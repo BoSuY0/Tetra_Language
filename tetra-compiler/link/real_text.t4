@@ -122,6 +122,28 @@ uses io:
         drop -= 1
     return host.fail("cannot serialize floating point value")
 
+// Append the exact decimal digits of the upper rounding boundary of a
+// finite nonnegative binary64 magnitude. Return the decimal point position
+// relative to the first digit. For the largest finite value this is the
+// overflow threshold. No conversion from a decimal input is involved.
+pub func upper_boundary(magnitude: u64) -> Int
+uses io:
+    if magnitude > 0x7fefffffffffffffu64:
+        return host.fail("invalid binary64 magnitude")
+    var exponent = (magnitude >> 52) as Int
+    var fraction = (magnitude & 0xfffffffffffffu64) as i64
+    if exponent == 0:
+        exponent = 1
+    else:
+        fraction += 4503599627370496i64
+    let power = exponent - 1076
+    let size = decimal(0, fraction * 2i64 + 1i64, power)
+    for i in 0..<size:
+        bin.byte0(48 + digits[size - 1 - i] as Int)
+    if power < 0:
+        return size + power
+    return size
+
 pub func write(value: f64) -> Int
 uses io:
     let bits = core.f64_bits(value)

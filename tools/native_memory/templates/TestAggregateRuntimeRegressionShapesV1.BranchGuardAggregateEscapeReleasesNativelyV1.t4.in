@@ -1,0 +1,35 @@
+
+struct Tree:
+    storage: []i32
+    len: Int
+    capacity: Int
+
+func node_stride() -> Int:
+    return 4
+
+func tree_init(capacity: Int) -> Tree
+uses alloc, mem:
+    var safe: Int = capacity
+    if safe < 0:
+        safe = 0
+    let storage: []i32 = core.make_i32(safe * node_stride())
+    return Tree(storage: storage, len: 0, capacity: safe)
+
+func step() -> Int
+uses alloc, mem:
+    let tree: Tree = tree_init(256)
+    return tree.capacity + tree.storage.len - 1280
+
+func step_clamped() -> Int
+uses alloc, mem:
+    let tree: Tree = tree_init(0 - 8)
+    return tree.capacity + tree.storage.len
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var total: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        total = total + step()
+        i = i + 1
+    return total

@@ -2,7 +2,6 @@
 // precedence over generic ones. Only late outputs may overlap inputs.
 module frontend.x86_assembly
 
-import codegen.abi as abi
 import frontend.asm_check as checks
 import frontend.attributes as attrs
 import frontend.lexer as lex
@@ -227,9 +226,9 @@ uses io:
     // These fixed, operand-free encodings also occur in the compiler itself.
     // Use the normal register wrapper and verify the bytes before lowering.
     if lex.eq(template, "\"cpuid\""):
-        bin.pair(0x0f, 0xa2)
+        bin.pair(0xf, 0xa2)
     else if lex.eq(template, "\"xgetbv\""):
-        bin.triple(0x0f, 0x01, 0xd0)
+        bin.triple(0xf, 0x1, 0xd0)
     if bin.pos() != start:
         let encoded = data.store(bin.tail(start))
         bin.rewind(start)
@@ -269,8 +268,8 @@ func saved(r: Int) -> Bool:
 // results, preserving every register that an external caller may own.
 func stack(op: Int, r: Int, offset: Int) -> Int:
     if host.i386():
-        return abi.address(op, r, 4, offset)
-    return abi.mem(op, r, 4, offset)
+        return assembler.address(op, r, 4, offset)
+    return assembler.mem(op, r, 4, offset)
 
 func wrap(code: wire.View) -> Int:
     var top = 0

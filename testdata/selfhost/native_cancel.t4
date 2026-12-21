@@ -1,0 +1,264 @@
+// Run in a new private fixture with ./tetra and lib/. Use an isolated PID
+// namespace: a broken candidate can leave descendants alive after exit.
+module main
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.control as control
+import runtime.files as files
+import runtime.host as host
+import runtime.process as worker
+import runtime.stream as stream
+
+var dir: Int
+var data: wire.Buffer
+var ids: [6]Int
+var limits: [2]i64
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(why)
+    return 0
+
+func save(name: borrow String, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(str.literal(name)), bytes, 384)
+
+func header() -> Int:
+    bin.raw("import lib.sys.linux as linux\nvar record: [3]Int\n")
+    bin.raw("func ready(path: borrow String, fork: Bool) -> Bool\nuses io:\n")
+    bin.raw("    record[0] = linux.syscall0(39u64) as Int\n")
+    bin.raw("    record[1] = linux.syscall0(110u64) as Int\n")
+    bin.raw("    if fork:\n        record[2] = linux.syscall0(57u64) as Int\n")
+    bin.raw("        if record[2] == 0:\n")
+    bin.raw("            linux.syscall3(7u64, 0u64, 0u64, 8000u64)\n")
+    bin.raw("            linux.syscall1(60u64, 0u64)\n")
+    bin.raw("        if record[2] < 0:\n            return false\n")
+    bin.raw("    unsafe:\n")
+    bin.raw("        let fd = linux.openat(-100i64, path.ptr as *const u8, 193u64, 384u32)\n")
+    bin.raw("        let wrote = linux.write(fd, record.ptr as *const u8, 12usize)\n")
+    return bin.raw("        return linux.close(fd) == 0i64 && wrote == 12i64\n\n")
+
+func emit(name: borrow String) -> Int
+uses io:
+    save(name, bin.view())
+    return bin.rewind(0)
+
+func fixtures(multi: Bool, omit_later: Bool) -> Int
+uses io:
+    header()
+    bin.raw("test \"leader\":\n    expect ready(\"cases/leader\\x00\", true)\n")
+    bin.raw("    linux.syscall3(7u64, 0u64, 0u64, 8000u64)\n")
+    if multi:
+        emit("a.t4")
+        header()
+    bin.raw("test \"peer\":\n    expect ready(\"cases/peer\\x00\", false)\n")
+    bin.raw("    let gate = \"cases/resume\\x00\"\n    for i in 0..<4000:\n")
+    bin.raw("        unsafe:\n")
+    bin.raw("            let name = gate.ptr as *const u8\n")
+    bin.raw("            if linux.syscall2(21u64, name as u64, 0u64) == 0i64:\n")
+    bin.raw("                break\n        linux.syscall3(7u64, 0u64, 0u64, 2u64)\n")
+    if multi:
+        emit("b.t4")
+        if omit_later:
+            return 0
+        header()
+    bin.raw("test \"later\":\n    expect ready(\"cases/unexpected\\x00\", false)\n")
+    return emit("c.t4")
+
+func observed(name: borrow String, offset: Int) -> Bool
+uses io:
+    if files.read(dir, wire.text_view(name), data) != 12:
+        return false
+    for i in 0..<3:
+        var value = 0
+        for j in 0..<4:
+            value = value | wire.byte_at(data, i * 4 + j) << (8 * j)
+        ids[offset + i] = value
+    return true
+
+func ready(child: borrow process.Child) -> Bool
+uses io:
+    let end = clock.now() + 5000000000i64
+    while clock.now() < end:
+        if observed("leader", 0) && observed("peer", 3):
+            return true
+        if control.poll(process.identity_descriptor(child), 2):
+            return false
+    return false
+
+func proc_id(pid: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("/proc/")
+    bin.number(pid)
+    return str.capture(mark)
+
+func gone(pid: Int) -> Bool
+uses io:
+    if pid <= 1:
+        return false
+    let path = str.text(proc_id(pid))
+    let fd = files.open(-100, path, 0x200000)
+    if fd >= 0:
+        linux.close(fd as i64)
+    if fd != -2:
+        host.message("surviving PID ")
+        host.number(pid)
+        host.message("\n")
+    return fd == -2
+
+// Restrict only the live test child, after both initial cases started.
+// For launch failures allow the current poll set, but no new descriptors.
+// For collection failures make the current poll set itself too large.
+func exhaust(pid: Int, poll_error: Bool, multi: Bool) -> Int
+uses io:
+    unsafe:
+        let p = limits.ptr as *mut i64
+        require(linux.syscall4(302u64, pid as u64, 7u64, 0u64, p as u64) == 0i64,
+            "cannot read descriptor limit")
+        limits[0] = 5i64
+        if multi:
+            limits[0] = 3i64
+        if poll_error:
+            limits[0] -= 1i64
+        require(linux.syscall4(302u64, pid as u64, 7u64, p as u64, 0u64) == 0i64,
+            "cannot limit descriptor creation")
+    return save("resume", wire.text_view(""))
+
+func terminate_file(root: Int, pid: Int) -> Int
+uses io:
+    // Pin the identity, then verify that the worker belongs to our compiler.
+    let fd = linux.syscall2(434u64, pid as u64, 0u64)
+    require(fd >= 0i64, "cannot pin file worker")
+    let base = proc_id(root)
+    let task = paths.join(paths.child(base, "task"), paths.leaf(base))
+    let n = files.read(-100, str.text(paths.child(task, "children")), data)
+    require(n > 0, "cannot verify worker ownership")
+    var i = 0
+    var own = false
+    while i < n:
+        var id = 0
+        while i < n && wire.byte_at(data, i) != 32:
+            let digit = wire.byte_at(data, i) - 48
+            require(digit >= 0 && digit <= 9, "invalid child list")
+            id = id * 10 + digit
+            i += 1
+        if id == pid:
+            own = true
+        i += 1
+    require(own && linux.syscall4(424u64, fd as u64, 9u64, 0u64, 0u64) == 0i64,
+        "cannot interrupt owned file worker")
+    return linux.close(fd) as Int
+
+func receive(fd: Int, name: borrow String) -> Int
+uses io:
+    require(linux.syscall3(72u64, fd as u64, 4u64, 2048u64) == 0i64,
+        "cannot configure capture")
+    let n = files.contents(fd, data)
+    require(n >= 0, "output pipe still open after exit")
+    save(name, wire.view(data, 0, n))
+    return n
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    let interrupt = host.argument(action, "inline")
+    let term = host.argument(action, "files")
+    let fault = host.argument(action, "worker")
+    let pressure = host.argument(action, "launch")
+    let collect = host.argument(action, "collect")
+    let file_launch = host.argument(action, "file-launch")
+    let file_poll = host.argument(action, "file-collect")
+    let multi = term || fault || file_launch || file_poll
+    require((interrupt || multi || pressure || collect) && host.next_arg(action) == end,
+        "native_cancel inline|files|worker|launch|collect|file-launch|file-collect")
+    linux.syscall1(95u64, 63u64)
+    dir = files.create_dir(-100, wire.text_view("cases"))
+    data = wire.allocate(65536)
+    defer:
+        wire.close(data)
+    fixtures(multi, file_poll)
+    let sentinel = worker.fork()
+    if sentinel == 0:
+        linux.syscall3(7u64, 0u64, 0u64, 12000u64)
+        return 0
+    var cmd = process.command("./tetra")
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0 &&
+        cmd.arg("test") == 0 && cmd.arg("-I") == 0 && cmd.arg(".") == 0 &&
+        cmd.arg("--jobs=2") == 0 && cmd.arg("--report=json") == 0 &&
+        cmd.arg("--require-tests") == 0 && cmd.arg("--timeout=7s") == 0 &&
+        cmd.arg("cases") == 0, "invalid command")
+    var child = process.spawn_group(cmd, process.PIPE_STDOUT | process.PIPE_STDERR)
+    process.close_command(cmd)
+    require(child.status == 0, "cannot launch compiler")
+    let pid = process.pid(child)
+    let identity = process.identity_descriptor(child)
+    let started = ready(child)
+    var signal = 15
+    if interrupt:
+        signal = 2
+    if started:
+        require(ids[0] > 1 && ids[2] > 1 && ids[3] > 1 && ids[3] != ids[0],
+            "invalid ready records")
+        if multi:
+            require(ids[1] > 1 && ids[4] > 1 && ids[1] != ids[4] && ids[1] != pid &&
+                ids[4] != pid, "expected two file workers")
+        else:
+            require(ids[1] == pid && ids[4] == pid, "expected inline cases")
+        if pressure || collect || file_launch || file_poll:
+            exhaust(pid, collect || file_poll, multi)
+        else if fault:
+            terminate_file(pid, ids[1])
+        else:
+            require(process.kill(child, signal) == 0, "cannot interrupt supervisor")
+    let ended = control.poll(identity, 2500)
+    if !ended:
+        process.kill(child, 9)
+    let exit = process.wait(child)
+    let out = receive(process.stdout(child), "stdout")
+    let err = receive(process.stderr(child), "stderr")
+    process.close_stdout(child)
+    process.close_stderr(child)
+    let survived = !worker.ended(sentinel)
+    if survived:
+        linux.syscall2(62u64, sentinel as u64, 9u64)
+    let status = worker.wait(sentinel, true)
+    require(started, "missing readiness")
+    require(ended, "slow supervisor exit")
+    require(survived && status == 9, "collateral signal")
+    require(out == 0 && exit.status == 0, "unexpected report or collection error")
+    require(gone(ids[0]) && gone(ids[2]) && gone(ids[3]) && gone(ids[1]) && gone(ids[4]),
+        "test tree was not reclaimed")
+    require(files.open(dir, wire.text_view("unexpected"), 0x200000) == -2,
+        "pending case started after cancellation")
+    if !interrupt && !term:
+        require(exit.code == 1 && exit.signal == 0 && err > 0, "missing worker failure")
+        let message = wire.view(data, 0, err)
+        if file_launch:
+            require(files.equal(message, "cannot allocate service descriptor\n"),
+                "expected file launch failure")
+        if file_poll:
+            require(files.equal(message, "cannot poll test file workers\n"),
+                "expected file collection failure")
+        if pressure:
+            require(files.equal(message, "cannot create test output pipe\n"),
+                "expected pipe creation failure")
+        if collect:
+            require(files.equal(message, "cannot poll test output\n"),
+                "expected output collection failure")
+        if fault:
+            require(files.equal(message, "test file worker terminated by signal 9\n"),
+                "expected file worker death")
+    else:
+        require(exit.signal == signal && exit.code == -1, "lost terminating signal")
+    stream.write(1, host.argument_view(action))
+    return stream.write(1, wire.text_view(": tree reclaimed, sibling alive, no report\n"))

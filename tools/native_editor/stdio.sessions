@@ -1,0 +1,800 @@
+@TestLSPStdioCodeActionReturnsMissingUsesQuickFix.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n    print(\"x\")\n
++    return 0\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"range":{"start":{"line":1,"character":4},"end":{"line":1,"character"
++:9}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"c
++haracter":9}},"severity":1,"code":"TETRA2001","source":"tetra","message":"function 'main' us
++es effect 'io' but does not declare it"}]}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"edit":{"changes":{"file:///sample.tetra":[{"newText":" u
++ses io","range":{"end":{"character":18,"line":0},"start":{"character":18,"line":0}}}]}},"kin
++d":"quickfix","title":"Add uses io to function main"}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioCompletionReturnsOpenDocumentSymbols.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"position":{"line":3,"character":11}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"detail":"const answer: i32","kind":21,"label":"answer"},
++{"detail":"func main() -> i32","kind":3,"label":"main"}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"position":{"line":3,"character":11}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///sample.tetra"}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDiagnosticsUseUTF16AfterUnicodeText.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func greeting() -\u003e String:\n    return \"Привіт 😀\"\n","uri":"file
++:///unicode-diagnostic.tetra","version":1}}}
+?{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"contentChanges":[{"text":"func
++ greeting() -\u003e String:\n    return \"Привіт 😀\" $\n"}],"textDocument":{"uri":"
++file:///unicode-diagnostic.tetra","version":2}}}
+?{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"contentChanges":[{"text":"func
++ greeting() -\u003e String:\n    return \"Привіт 😀\"\n"}],"textDocument":{"uri":"fi
++le:///unicode-diagnostic.tetra","version":3}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-diagnostic.tetra"}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA0001","message":"unexpected character: '$'","range":{"end":{"character":24,"line":1},
++"start":{"character":23,"line":1}},"severity":1,"source":"tetra"}],"uri":"file:///unicode-di
++agnostic.tetra"}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-diagnostic.tetra"}}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDidChangePublishesUpdatedDiagnostics.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n    return 0\n"}}}
+?{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///
++sample.tetra","version":2},"contentChanges":[{"text":"func main() -> Int:\n    print(\"x\")\
++n    return 0\n"}]}}
+?{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDidCloseClearsDiagnostics.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n    print(\"x\")\n
++    return 0\n"}}}
+?{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///s
++ample.tetra"}}}
+?{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///ef
++fect.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n    print(\"x\")\n
++    return 0\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///effect.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///pr
++ivacy.tetra","languageId":"tetra","version":1,"text":"func seal(token: consent.token) -> sec
++ret.i32\nuses privacy:\n    return core.secret_seal_i32(1, token)\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2104","message":"uses effect 'privacy' requires semantic clause 'privacy'","range":{"
++end":{"character":6,"line":0},"start":{"character":5,"line":0}},"severity":1,"source":"tetra
++"}],"uri":"file:///privacy.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+@TestLSPStdioDocumentSymbolsUseUTF16AfterUnicodeBlockComment.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"const /* Привіт 😀 answer */ answer: Int = 42\nconst /* Привіт
++ 😀 c */ c: Int = 7\n\nfunc f() -\u003e Int:\n    return answer + c\n","uri":"file:///unic
++ode-symbol.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/documentSymbol","params":{"textDocument":{"ur
++i":"file:///unicode-symbol.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-symbol.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"detail":"const answer: i32","kind":14,"name":"answer","r
++ange":{"end":{"character":35,"line":0},"start":{"character":29,"line":0}},"selectionRange":{
++"end":{"character":35,"line":0},"start":{"character":29,"line":0}}},{"detail":"const c: i32"
++,"kind":14,"name":"c","range":{"end":{"character":25,"line":1},"start":{"character":24,"line
++":1}},"selectionRange":{"end":{"character":25,"line":1},"start":{"character":24,"line":1}}},
++{"detail":"func f() -> i32","kind":12,"name":"f","range":{"end":{"character":6,"line":3},"st
++art":{"character":5,"line":3}},"selectionRange":{"end":{"character":6,"line":3},"start":{"ch
++aracter":5,"line":3}}}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioExpectDiagnosticUsesOriginalIndentedColumn.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"test \"Привіт 😀\":\r\n    expect @\r\n","uri":"file:///expect-position.
++tetra","version":1}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA0001","message":"expected expression, got ?","range":{"end":{"character":12,"line":1}
++,"start":{"character":11,"line":1}},"severity":1,"source":"tetra"}],"uri":"file:///expect-po
++sition.tetra"}}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioFormattingReturnsFullDocumentEdit.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n  return 0\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"options":{"tabSize":4,"insertSpaces":true}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"newText":"func main() -> Int:\n    return 0\n","range":{
++"end":{"character":0,"line":2},"start":{"character":0,"line":0}}}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioFormattingUsesUTF16EndAndPreservesComments__CRLF.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func greeting() -\u003e String: // заголовок\r\n  return \"Привіт
++ 😀 // literal\" // коментар 😀","uri":"file:///unicode-format.tetra","version":
++1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/formatting","params":{"options":{"insertSpace
++s":true,"tabSize":4},"textDocument":{"uri":"file:///unicode-format.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-format.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"newText":"func greeting() -> String: // заголово
++к\n    return \"Привіт 😀 // literal\" // коментар 😀\n","range":{"end":{
++"character":46,"line":1},"start":{"character":0,"line":0}}}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioFormattingUsesUTF16EndAndPreservesComments__CRLF.2
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func greeting() -\u003e String: // заголовок\n    return \"Привіт
++ 😀 // literal\" // коментар 😀\n","uri":"file:///unicode-format.tetra","version
++":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/formatting","params":{"options":{"insertSpace
++s":true,"tabSize":4},"textDocument":{"uri":"file:///unicode-format.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-format.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioFormattingUsesUTF16EndAndPreservesComments__LF.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func greeting() -\u003e String: // заголовок\n  return \"Привіт
++ 😀 // literal\" // коментар 😀","uri":"file:///unicode-format.tetra","version":
++1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/formatting","params":{"options":{"insertSpace
++s":true,"tabSize":4},"textDocument":{"uri":"file:///unicode-format.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-format.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"newText":"func greeting() -> String: // заголово
++к\n    return \"Привіт 😀 // literal\" // коментар 😀\n","range":{"end":{
++"character":46,"line":1},"start":{"character":0,"line":0}}}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioFormattingUsesUTF16EndAndPreservesComments__LF.2
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func greeting() -\u003e String: // заголовок\n    return \"Привіт
++ 😀 // literal\" // коментар 😀\n","uri":"file:///unicode-format.tetra","version
++":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/formatting","params":{"options":{"insertSpace
++s":true,"tabSize":4},"textDocument":{"uri":"file:///unicode-format.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode-format.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioInitializeAndDidOpen.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"func main() -> Int:\n    print(\"x\")\n
++    return 0\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+@TestLSPStdioInvalidJSONRPCVersionReturnsRequestError.1
+?{"jsonrpc":"1.0","id":7,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"error":{"code":-32600,"message":"invalid request: jsonrpc must be \"2.0\""},"id":7,"jsonrp
++c":"2.0"}
+!{"id":8,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:
++///sample.tetra"},"position":{"line":"bad","character":0}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"error":{"code":-32602,"message":"invalid params: json: cannot unmarshal string into Go str
++uct field lspHoverParams.position.line of type int"},"id":2,"jsonrpc":"2.0"}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__function_header.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func main() -\u003e Int: // примітка 😀: keep this colon\n    print(\"
++Привіт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"edit":{"changes":{"file:///comment-quickfix.tetra":[{"ne
++wText":" uses io","range":{"end":{"character":18,"line":0},"start":{"character":18,"line":0}
++}}]}},"kind":"quickfix","title":"Add uses io to function main"}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__function_header.2
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func main() -\u003e Int uses io: // примітка 😀: keep this colon\n
++    print(\"Привіт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","ve
++rsion":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__inline_uses_header.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func main() -\u003e Int uses mem: // примітка 😀: keep this colon\n
++    print(\"Привіт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","ve
++rsion":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":1},"start":{"character":4,"line":1}},"severity":1,"source":"tetra
++"}],"uri":"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"edit":{"changes":{"file:///comment-quickfix.tetra":[{"ne
++wText":", io","range":{"end":{"character":27,"line":0},"start":{"character":27,"line":0}}}]}
++},"kind":"quickfix","title":"Add uses io to function main"}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__inline_uses_header.2
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func main() -\u003e Int uses mem, io: // примітка 😀: keep this colon\
++n    print(\"Привіт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","v
++ersion":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__split_uses_header.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func worker(value: Int) -\u003e Int // примітка 😀: this is not a bloc
++k colon\nuses mem: // інша примітка 😀: keep this colon\n    print(\"Прив
++іт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'worker' uses effect 'io' but does not declare it","range":
++{"end":{"character":5,"line":2},"start":{"character":4,"line":2}},"severity":1,"source":"tet
++ra"}],"uri":"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"edit":{"changes":{"file:///comment-quickfix.tetra":[{"ne
++wText":", io","range":{"end":{"character":8,"line":1},"start":{"character":8,"line":1}}}]}},
++"kind":"quickfix","title":"Add uses io to function worker"}]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__split_uses_header.2
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"func worker(value: Int) -\u003e Int // примітка 😀: this is not a bloc
++k colon\nuses mem, io: // інша примітка 😀: keep this colon\n    print(\"Пр
++ивіт 😀\")\n    return 0\n","uri":"file:///comment-quickfix.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/codeAction","params":{"context":{"diagnostics
++":[]},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"textDocumen
++t":{"uri":"file:///comment-quickfix.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///comment-quickfix.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[]}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioNavigationUsesUTF16AfterUnicodeText.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"const answer: Int = 42\n\nfunc choose(label: String, value: Int) -\u003e Int:\n
++    return value\n\nfunc main() -\u003e Int:\n    return choose(\"Привіт 😀 // answe
++r\", answer) // answer stays in this comment\n","uri":"file:///unicode.tetra","version":1}}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"const answer: Int = 7\n","uri":"file:///other.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/definition","params":{"position":{"line":6,"c
++haracter":43},"textDocument":{"uri":"file:///unicode.tetra"}}}
+?{"id":2,"jsonrpc":"2.0","method":"textDocument/references","params":{"context":{"includeDecl
++aration":true},"position":{"line":6,"character":43},"textDocument":{"uri":"file:///unicode.t
++etra"}}}
+?{"id":3,"jsonrpc":"2.0","method":"textDocument/references","params":{"context":{"includeDecl
++aration":false},"position":{"line":6,"character":43},"textDocument":{"uri":"file:///unicode.
++tetra"}}}
+?{"id":4,"jsonrpc":"2.0","method":"textDocument/rename","params":{"newName":"resultValue","po
++sition":{"line":6,"character":43},"textDocument":{"uri":"file:///unicode.tetra"}}}
+?{"id":5,"jsonrpc":"2.0","method":"textDocument/definition","params":{"position":{"line":6,"c
++haracter":34},"textDocument":{"uri":"file:///unicode.tetra"}}}
+?{"id":6,"jsonrpc":"2.0","method":"textDocument/definition","params":{"position":{"line":6,"c
++haracter":27},"textDocument":{"uri":"file:///unicode.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///unicode.tetra"}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///other.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///unicode.tetra"}]}
+!{"id":2,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///unicode.tetra"},{"range":{"end":{"character":47,"line":6},"
++start":{"character":41,"line":6}},"uri":"file:///unicode.tetra"}]}
+!{"id":3,"jsonrpc":"2.0","result":[{"range":{"end":{"character":47,"line":6},"start":{"charac
++ter":41,"line":6}},"uri":"file:///unicode.tetra"}]}
+!{"id":4,"jsonrpc":"2.0","result":{"changes":{"file:///unicode.tetra":[{"newText":"resultValu
++e","range":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"newText":"r
++esultValue","range":{"end":{"character":47,"line":6},"start":{"character":41,"line":6}}}]}}}
+!{"id":5,"jsonrpc":"2.0","result":null}
+!{"id":6,"jsonrpc":"2.0","result":null}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioReferencesAndRenameSkipMultilineBlockComments.1
+?{"id":1000,"jsonrpc":"2.0","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"languageId":"tet
++ra","text":"const answer: Int = 42\n\nfunc main() -\u003e Int:\n    /* answer in a multiline
++ comment:\n       Привіт 😀 answer\n       answer */\n    return answer /* Прив
++іт 😀 answer */ + answer\n","uri":"file:///block-comments.tetra","version":1}}}
+?{"id":1,"jsonrpc":"2.0","method":"textDocument/references","params":{"context":{"includeDecl
++aration":true},"position":{"line":6,"character":13},"textDocument":{"uri":"file:///block-com
++ments.tetra"}}}
+?{"id":2,"jsonrpc":"2.0","method":"textDocument/rename","params":{"newName":"resultValue","po
++sition":{"line":6,"character":13},"textDocument":{"uri":"file:///block-comments.tetra"}}}
+?{"id":3,"jsonrpc":"2.0","method":"textDocument/definition","params":{"position":{"line":4,"c
++haracter":18},"textDocument":{"uri":"file:///block-comments.tetra"}}}
+?{"id":1001,"jsonrpc":"2.0","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1000,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionPr
++ovider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"docum
++entFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintPro
++vider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"tex
++tDocumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///block-comments.tetra"}}
+!{"id":1,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///block-comments.tetra"},{"range":{"end":{"character":17,"lin
++e":6},"start":{"character":11,"line":6}},"uri":"file:///block-comments.tetra"},{"range":{"en
++d":{"character":49,"line":6},"start":{"character":43,"line":6}},"uri":"file:///block-comment
++s.tetra"}]}
+!{"id":2,"jsonrpc":"2.0","result":{"changes":{"file:///block-comments.tetra":[{"newText":"res
++ultValue","range":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"newT
++ext":"resultValue","range":{"end":{"character":17,"line":6},"start":{"character":11,"line":6
++}}},{"newText":"resultValue","range":{"end":{"character":49,"line":6},"start":{"character":4
++3,"line":6}}}]}}}
+!{"id":3,"jsonrpc":"2.0","result":null}
+!{"id":1001,"jsonrpc":"2.0","result":null}
+@TestLSPStdioReferencesReturnsOpenDocumentLocations.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    return answer + answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"position":{"line":3,"character":11},"context":{"includeDeclaration":
++true}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///sample.tetra"},{"range":{"end":{"character":17,"line":3},"s
++tart":{"character":11,"line":3}},"uri":"file:///sample.tetra"},{"range":{"end":{"character":
++26,"line":3},"start":{"character":20,"line":3}},"uri":"file:///sample.tetra"}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioReferencesSkipsCommentsAndStrings.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    print(\"answer\")\n    // answer is documentation only\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{"textDocument":{"uri":"
++file:///sample.tetra"},"position":{"line":5,"character":11},"context":{"includeDeclaration":
++true}}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///sample.tetra"},{"range":{"end":{"character":17,"line":5},"s
++tart":{"character":11,"line":5}},"uri":"file:///sample.tetra"}]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioRenameRejectsInvalidNewName.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///sample.tetra"},"position":{"line":3,"character":11},"newName":"bad-name"}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"error":{"code":-32602,"message":"invalid params: rename newName must be a Tetra identifier
++"},"id":2,"jsonrpc":"2.0"}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioRenameRejectsLocalShadowing.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    let answer: Int = 7\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///sample.tetra"},"position":{"line":0,"character":7},"newName":"value"}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2001","message":"local 'answer' conflicts with global 'answer'","range":{"end":{"char
++acter":5,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"tetra"}],"uri":"
++file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":null}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    return answer + answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///sample.tetra"},"position":{"line":3,"character":11},"newName":"value"}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":{"changes":{"file:///sample.tetra":[{"newText":"value","ran
++ge":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"newText":"value","
++range":{"end":{"character":17,"line":3},"start":{"character":11,"line":3}}},{"newText":"valu
++e","range":{"end":{"character":26,"line":3},"start":{"character":20,"line":3}}}]}}}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioRenameSkipsCommentsAndStrings.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///sa
++mple.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main() -
++> Int:\n    print(\"answer\")\n    // answer is documentation only\n    return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///sample.tetra"},"position":{"line":5,"character":11},"newName":"value"}}
+?{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"tetra
++"}],"uri":"file:///sample.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":{"changes":{"file:///sample.tetra":[{"newText":"value","ran
++ge":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"newText":"value","
++range":{"end":{"character":17,"line":5},"start":{"character":11,"line":5}}}]}}}
+!{"id":3,"jsonrpc":"2.0","result":null}
+@TestLSPStdioStringRequestIDPreservesCorrelation.1
+?{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}
+?{"jsonrpc":"1.0","id":"bad-version","method":"initialize","params":{}}
+?{"jsonrpc":"2.0","id":"bad-1","method":"tetra/unknown","params":{}}
+?{"jsonrpc":"2.0","id":"stop-1","method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":"init-1","jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completi
++onProvider":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"d
++ocumentFormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHin
++tProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,
++"textDocumentSync":2}}}
+!{"error":{"code":-32600,"message":"invalid request: jsonrpc must be \"2.0\""},"id":"bad-vers
++ion","jsonrpc":"2.0"}
+!{"error":{"code":-32601,"message":"unknown method: tetra/unknown"},"id":"bad-1","jsonrpc":"2
++.0"}
+!{"id":"stop-1","jsonrpc":"2.0","result":null}
+@TestLSPStdioTranscriptFixtureCoversEditingRequests.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///fi
++xture.tetra","languageId":"tetra","version":1,"text":"const answer: Int = 42\n\nfunc main()
++ -> Int:\n  return answer\n"}}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"ur
++i":"file:///fixture.tetra"}}}
+?{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:
++///fixture.tetra"},"position":{"line":0,"character":6}}}
+?{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"
++file:///fixture.tetra"},"position":{"line":3,"character":9}}}
+?{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"
++file:///fixture.tetra"},"position":{"line":3,"character":9}}}
+?{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"
++file:///fixture.tetra"},"position":{"line":3,"character":9},"context":{"includeDeclaration":
++true}}}
+?{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///fixture.tetra"},"position":{"line":3,"character":9},"newName":"value"}}
+?{"jsonrpc":"2.0","id":8,"method":"textDocument/formatting","params":{"textDocument":{"uri":"
++file:///fixture.tetra"},"options":{"tabSize":4,"insertSpaces":true}}}
+?{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///
++fixture.tetra","version":2},"contentChanges":[{"text":"const answer: Int = 42\n\nfunc main()
++ -> Int:\n    print(\"x\")\n    return answer\n"}]}}
+?{"jsonrpc":"2.0","id":9,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"
++file:///fixture.tetra"},"range":{"start":{"line":3,"character":4},"end":{"line":3,"character
++":9}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":4},"end":{"line":3,"
++character":9}},"severity":1,"code":"TETRA2001","source":"tetra","message":"function 'main' u
++ses effect 'io' but does not declare it"}]}}}
+?{"jsonrpc":"2.0","id":10,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[],"uri"
++:"file:///fixture.tetra"}}
+!{"id":2,"jsonrpc":"2.0","result":[{"detail":"const answer: i32","kind":14,"name":"answer","r
++ange":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}},"selectionRange":{"
++end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"detail":"func main() ->
++ i32","kind":12,"name":"main","range":{"end":{"character":9,"line":2},"start":{"character":5
++,"line":2}},"selectionRange":{"end":{"character":9,"line":2},"start":{"character":5,"line":2
++}}}]}
+!{"id":3,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"const answer: i32"}
++}}
+!{"id":4,"jsonrpc":"2.0","result":[{"detail":"const answer: i32","kind":21,"label":"answer"},
++{"detail":"func main() -> i32","kind":3,"label":"main"}]}
+!{"id":5,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///fixture.tetra"}]}
+!{"id":6,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":0},"start":{"charac
++ter":6,"line":0}},"uri":"file:///fixture.tetra"},{"range":{"end":{"character":15,"line":3},"
++start":{"character":9,"line":3}},"uri":"file:///fixture.tetra"}]}
+!{"id":7,"jsonrpc":"2.0","result":{"changes":{"file:///fixture.tetra":[{"newText":"value","ra
++nge":{"end":{"character":12,"line":0},"start":{"character":6,"line":0}}},{"newText":"value",
++"range":{"end":{"character":15,"line":3},"start":{"character":9,"line":3}}}]}}}
+!{"id":8,"jsonrpc":"2.0","result":[{"newText":"const answer: Int = 42\n\nfunc main() -> Int:\
++n    return answer\n","range":{"end":{"character":0,"line":4},"start":{"character":0,"line":
++0}}}]}
+!{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"code"
++:"TETRA2103","message":"function 'main' uses effect 'io' but does not declare it","range":{"
++end":{"character":5,"line":3},"start":{"character":4,"line":3}},"severity":1,"source":"tetra
++"}],"uri":"file:///fixture.tetra"}}
+!{"id":9,"jsonrpc":"2.0","result":[{"edit":{"changes":{"file:///fixture.tetra":[{"newText":"
++ uses io","range":{"end":{"character":18,"line":2},"start":{"character":18,"line":2}}}]}},"k
++ind":"quickfix","title":"Add uses io to function main"}]}
+!{"id":10,"jsonrpc":"2.0","result":null}
+@TestLSPStdioUnknownRequestMethodReturnsJSONRPCError.1
+?{"jsonrpc":"2.0","id":99,"method":"tetra/unknown","params":{}}
+?{"jsonrpc":"2.0","id":100,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"error":{"code":-32601,"message":"unknown method: tetra/unknown"},"id":99,"jsonrpc":"2.0"}
+!{"id":100,"jsonrpc":"2.0","result":null}
+@TestLSPStdioUnopenedDocumentRequestsUseDocumentedEmptyPolicy.1
+?{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+?{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"ur
++i":"file:///missing.tetra"}}}
+?{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:
++///missing.tetra"},"position":{"line":0,"character":0}}}
+?{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{"textDocument":{"uri":"
++file:///missing.tetra"},"position":{"line":0,"character":0}}}
+?{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"
++file:///missing.tetra"},"position":{"line":0,"character":0}}}
+?{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"
++file:///missing.tetra"},"position":{"line":0,"character":0},"context":{"includeDeclaration":
++true}}}
+?{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file
++:///missing.tetra"},"position":{"line":0,"character":0},"newName":"value"}}
+?{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}
+?{"jsonrpc":"2.0","method":"exit","params":{}}
+!{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"codeActionProvider":true,"completionProvi
++der":{"resolveProvider":false,"triggerCharacters":["."]},"definitionProvider":true,"document
++FormattingProvider":true,"documentSymbolProvider":true,"hoverProvider":true,"inlayHintProvid
++er":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDo
++cumentSync":2}}}
+!{"id":2,"jsonrpc":"2.0","result":[]}
+!{"id":3,"jsonrpc":"2.0","result":null}
+!{"id":4,"jsonrpc":"2.0","result":[]}
+!{"id":5,"jsonrpc":"2.0","result":null}
+!{"id":6,"jsonrpc":"2.0","result":[]}
+!{"id":7,"jsonrpc":"2.0","result":null}
+!{"id":8,"jsonrpc":"2.0","result":null}

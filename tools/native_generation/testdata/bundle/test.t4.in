@@ -1,0 +1,6 @@
+import lib.other as other
+import lib.value as value
+
+test "generated value":
+    expect value.ok()
+    expect other.num() == 42

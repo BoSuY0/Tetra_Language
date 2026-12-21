@@ -1,0 +1,24 @@
+{
+  "target": "linux-x64",
+  "total": 2,
+  "passed": 1,
+  "failed": 1,
+  "results": [
+    {
+      "name": "dependent",
+      "filename": "examples/a.t4",
+      "index": 0,
+      "function_name": "__tetra_test_0_dependent",
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "independent",
+      "filename": "packages/b.t4",
+      "index": 0,
+      "function_name": "__tetra_test_0_independent",
+      "exit_code": 1,
+      "passed": false
+    }
+  ]
+}

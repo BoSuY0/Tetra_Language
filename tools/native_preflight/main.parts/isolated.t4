@@ -1,0 +1,94 @@
+// Only the host can see bwrap. Use a new PID, mount and network namespace
+// for each action and expose only its private output directory for writes.
+module main
+
+const BOX: String = "/usr/bin/bwrap"
+const LOADER: String = "/lib64/ld-linux-x86-64.so.2"
+var libc: Int
+
+func facility(path: Int) -> Int
+uses io:
+    let fd = files.source(str.text(path))
+    if fd < 0:
+        return host.failure("missing preflight facility: ", str.text(path))
+    bin.append(digest.measure(fd).hash)
+    linux.close(fd as i64)
+    bin.raw("  ")
+    str.emit(path)
+    return bin.byte0(10)
+
+func host_files() -> Int
+uses io:
+    facility(str.literal(BOX))
+    facility(str.literal(LOADER))
+    facility(libc)
+    return str.capture(0)
+
+func mount(cmd: inout process.Command, path: Int, target: borrow String) -> Int
+uses io:
+    arg(cmd, "--ro-bind")
+    argument(cmd, str.text(path))
+    return arg(cmd, target)
+
+func empty_box() -> process.Command
+uses io:
+    var cmd = begin(BOX)
+    words(cmd, "--unshare-all --die-with-parent --new-session --clearenv --proc /proc")
+    words(cmd, "--dev /dev --dir /empty --setenv PATH /empty")
+    mount(cmd, str.literal(LOADER), LOADER)
+    mount(cmd, libc, "/usr/lib/libc.so.6")
+    return cmd
+
+func isolated_action(base: Int, exe: Int, pin: Int, action: borrow String,
+    message: borrow String) -> Int
+uses io, link:
+    let commands = files.equal(wire.text_view(action), "commands")
+    if commands:
+        enter("flags")
+    else:
+        enter(action)
+    var cmd = empty_box()
+    mount(cmd, exe, "/driver")
+    mount(cmd, paths.child(base, "tetra"), "/compiler")
+    if commands:
+        mount(cmd, paths.child(base, "seed"), "/seed")
+        mount(cmd, paths.child(base, "standard.index"), "/standard.index")
+    arg(cmd, "--bind")
+    argument(cmd, files.current_dir())
+    words(cmd, "/work --chdir /work -- /driver")
+    arg(cmd, action)
+    if commands:
+        words(cmd, "/seed /standard.index")
+    arg(cmd, "/compiler")
+    argument(cmd, str.text(pin))
+    arg(cmd, "/work/results")
+    let status = launch(cmd, location, 45000)
+    if status != 0 || err.len != 0 || !files.equal(out, message):
+        stream.write(2, err)
+        return host.failure("isolated preflight failed: ", str.text(location))
+    let manifest = str.literal("results/evidence.sha256")
+    let evidence = read(folder, manifest)
+    require(evidence.len > 0, "missing isolated evidence")
+    return record(paths.join(location, manifest), evidence)
+
+func prepare_box() -> Int
+uses io:
+    libc = str.literal("/usr/lib/libc.so.6")
+    let fd = files.source(str.text(libc))
+    if fd == -2:
+        libc = str.literal("/usr/lib/x86_64-linux-gnu/libc.so.6")
+    else if fd >= 0:
+        linux.close(fd as i64)
+    let facilities = host_files()
+    save(str.literal("facilities.sha256"), str.text(facilities))
+    return facilities
+
+func isolated_cases(base: Int, exe: Int, pin: Int, seed: Int, index: Int) -> Int
+uses io, link:
+    save(str.literal("seed"), read(source, str.intern(host.argument_view(seed))))
+    save(str.literal("standard.index"), read(source, str.intern(host.argument_view(index))))
+    let facilities = prepare_box()
+    isolated_action(base, exe, pin, "commands", "commands: verified launches=65\n")
+    isolated_action(base, exe, pin, "cli", "cli: verified launches=14\n")
+    isolated_action(base, exe, pin, "capsule", "capsule: verified launches=16\n")
+    return require(host_files() == facilities, "changed preflight facilities")

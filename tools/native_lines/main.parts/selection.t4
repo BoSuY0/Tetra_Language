@@ -1,0 +1,156 @@
+module main
+
+var names: [262144]Int
+var ordered: [262144]Int
+var selected: Int
+
+func lower(c: Int) -> Int:
+    if c >= 65 && c <= 90:
+        return c + 32
+    return c
+
+func suffix(path: wire.View, tail: borrow String) -> Bool:
+    let start = path.len - tail.len
+    if start < 0:
+        return false
+    for i in 0..<tail.len:
+        if lower(wire.view_byte(path, start + i)) != tail[i] as Int:
+            return false
+    return true
+
+func roadmap(path: wire.View) -> Bool:
+    let prefix = "docs/contracts/release/v1-roadmap-"
+    if !lines.prefix(path, prefix):
+        return false
+    var i = prefix.len
+    while i < path.len:
+        let c = wire.view_byte(path, i)
+        if c != 45 && !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57):
+            break
+        i += 1
+    if i == prefix.len || wire.view_byte(path, i) != 46 || wire.view_byte(path, i + 1) != 118:
+        return false
+    i += 2
+    if wire.view_byte(path, i) < 49 || wire.view_byte(path, i) > 57:
+        return false
+    while wire.view_byte(path, i) >= 48 && wire.view_byte(path, i) <= 57:
+        i += 1
+    return files.equal(paths.slice(path, i, path.len), ".json")
+
+func maintained(path: wire.View) -> Bool:
+    if files.equal(path, "docs/release/v1_0/rust-repair-corpus.v1.json") || roadmap(path) ||
+       suffix(path, ".min.js") || suffix(path, "_report.json") || suffix(path, "-prompt.md"):
+        return false
+    return suffix(path, ".go") || suffix(path, ".tetra") || suffix(path, ".sh") ||
+        suffix(path, ".js") || suffix(path, ".mjs") || suffix(path, ".ts") ||
+        suffix(path, ".md") || suffix(path, ".yaml") || suffix(path, ".yml") ||
+        suffix(path, ".json") || suffix(path, ".toml")
+
+func excluded(path: Int) -> Bool
+uses io:
+    return str.is(path, "docs/baselines") || str.is(path, "docs/generated") ||
+        str.is(path, "docs/release/production/data") || str.is(path, "docs/release/v0_3/data") ||
+        str.is(path, "docs/release/v0_4/data") ||
+        str.is(path, "tools/cmd/validate/line-length/baseline.json")
+
+func skip(leaf: wire.View) -> Bool:
+    return files.equal(leaf, ".git") || files.equal(leaf, ".cache") ||
+        files.equal(leaf, ".tetra_cache") || files.equal(leaf, "graphify-out") ||
+        files.equal(leaf, "node_modules") || files.equal(leaf, "vendor") ||
+        files.equal(leaf, "reports") || files.equal(leaf, "dumps")
+
+func select_file(name: Int, kind: Int) -> Int
+uses io:
+    if maintained(str.text(name)):
+        if kind != 8:
+            return host.failure("expected a regular maintained file: ", str.text(name))
+        require(selected < names.len, "line-length file count limit")
+        names[selected] = name
+        selected += 1
+    return 0
+
+func walk(fd: Int, path: Int, level: Int) -> Int
+uses io:
+    entries.start(level)
+    while entries.advance(fd, level):
+        let leaf = entries.name(level)
+        let kind = entries.kind(level)
+        if kind == 4 && skip(leaf):
+            continue
+        let id = paths.join(path, str.intern(leaf))
+        if excluded(id):
+            continue
+        if kind == 4:
+            let child = files.directory(fd, leaf, false)
+            if child < 0:
+                return host.failure("cannot open directory: ", str.text(id))
+            walk(child, id, level + 1)
+            linux.close(child as i64)
+        else:
+            select_file(id, kind)
+    return 0
+
+// Never follow a directory link when reopening a sorted path.
+func parent_fd(path: Int, scanning: Bool) -> Int
+uses io:
+    var fd = -100
+    let name = str.text(path)
+    var first = 0
+    for i in 0..<name.len:
+        if wire.view_byte(name, i) != 47:
+            continue
+        let part = paths.slice(name, first, i)
+        if files.equal(part, "..") || files.equal(part, ".cache") || part.len == 0:
+            return host.fail("invalid line-length path")
+        let child = files.directory(fd, part, false)
+        if fd != -100:
+            linux.close(fd as i64)
+        if child < 0:
+            return host.failure("cannot open parent: ", name)
+        if scanning && excluded(str.intern(paths.slice(name, 0, i))):
+            linux.close(child as i64)
+            return -1
+        fd = child
+        first = i + 1
+    return fd
+
+func discover(path: Int) -> Int
+uses io:
+    if excluded(path):
+        return 0
+    let parent = parent_fd(path, true)
+    if parent == -1:
+        return 0
+    let leaf = str.text(paths.leaf(path))
+    let fd = files.open(parent, leaf, 2048)
+    if parent != -100:
+        linux.close(parent as i64)
+    if fd < 0:
+        return host.failure("cannot open scan root: ", str.text(path))
+    let kind = files.kind(fd)
+    if kind == 4:
+        if !skip(leaf):
+            walk(fd, path, 0)
+    else:
+        select_file(path, kind)
+    return linux.close(fd as i64) as Int
+
+func sort(lo: Int, hi: Int) -> Int
+uses io:
+    if hi - lo < 2:
+        return 0
+    let mid = (lo + hi) / 2
+    sort(lo, mid)
+    sort(mid, hi)
+    var left = lo
+    var right = mid
+    for i in lo..<hi:
+        if right == hi || left < mid && compare_items(names[left], names[right]) <= 0:
+            ordered[i] = names[left]
+            left += 1
+        else:
+            ordered[i] = names[right]
+            right += 1
+    for i in lo..<hi:
+        names[i] = ordered[i]
+    return 0

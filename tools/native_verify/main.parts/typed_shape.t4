@@ -1,0 +1,126 @@
+// Discover the parameter type from the predicate, never from generated
+// output. Nodes are in field order; shape_end skips an entire subtree.
+module main
+
+const NUMBER: Int = 1
+const BOOLEAN: Int = 2
+const TEXT: Int = 3
+const LIST: Int = 4
+const RECORD: Int = 5
+
+var typed: Bool
+var full_int: Bool
+var classified: Bool
+var depth_limit: Int = 4
+var byte_limit: Int = 1024
+var length_limit: Int = 8
+var draw_limit: Int = 4
+var shape_count: Int
+var shape_kind: [32]Int
+var shape_type: [32]Int
+var shape_field: [32]Int
+var shape_end: [32]Int
+
+func load_limits(d: borrow doc.Document) -> Int
+uses io:
+    full_int = doc.matches(d, doc.field(d, 0, "bound"), "full")
+    length_limit = doc.integer(d, 0, "max_length")
+    depth_limit = doc.integer(d, 0, "max_depth")
+    byte_limit = doc.integer(d, 0, "max_bytes")
+    draw_limit = doc.integer(d, 0, "attempts")
+    if length_limit < 1 || length_limit > 32 || depth_limit < 1 || depth_limit > 8 ||
+       byte_limit < 1 || byte_limit > 4096 || draw_limit < 1 || draw_limit > 8:
+        return reject("invalid typed generator limits")
+    return 0
+
+func generator_limits() -> Int
+uses io:
+    if full_int:
+        json.field("bound", "full")
+    else:
+        json.number("bound", bound)
+    if typed:
+        json.number("max_length", length_limit)
+        json.number("max_depth", depth_limit)
+        json.number("max_bytes", byte_limit)
+        json.number("attempts", draw_limit)
+        text_field("type", shape_type[0])
+        json.boolean("classified", classified)
+    return 0
+
+func record_row(name: Int) -> Int
+uses io:
+    var found = 0
+    var row = 1
+    while row <= outline.count():
+        if outline.field(row, 0) == symbols.STRUCT && str.token(outline.field(row, 1)) == name:
+            if found != 0 || !lex.eq(outline.field(row, 4), "struct"):
+                return reject("ambiguous property record type")
+            found = row
+        row += 1
+    if found == 0:
+        return reject("expected Int, Bool, String, []Int or a local property struct")
+    return found
+
+func shape(t: Int, label: Int, depth: Int) -> Int
+uses io:
+    if depth > depth_limit || shape_count >= 32:
+        return reject("property type exceeds depth or field limit")
+    let node = shape_count
+    shape_count += 1
+    shape_field[node] = label
+    shape_type[node] = str.token(t)
+    var next = t + 1
+    if lex.eq(t, "Int"):
+        shape_kind[node] = NUMBER
+    else if lex.eq(t, "Bool"):
+        shape_kind[node] = BOOLEAN
+    else if lex.eq(t, "String"):
+        shape_kind[node] = TEXT
+    else if lex.eq(t, "[") && lex.eq(t + 1, "]") && lex.eq(t + 2, "Int"):
+        if depth == depth_limit:
+            return reject("property type exceeds depth or field limit")
+        shape_type[node] = str.literal("[]Int")
+        shape_kind[node] = LIST
+        next = t + 3
+    else:
+        shape_kind[node] = RECORD
+        let row = record_row(shape_type[node])
+        let open = outline.field(row, 1) + 1
+        let end = outline.field(row, 6)
+        if !lex.eq(open, ":") && !lex.eq(open, "{"):
+            return reject("expected a non-generic property struct")
+        var at = open + 1
+        while at < end && !lex.eq(at, "}"):
+            if lex.eq(at, "pub"):
+                at += 1
+            if lex.kind(at) != 1 || !lex.eq(at + 1, ":") || at + 2 >= end:
+                return reject("invalid property field")
+            let key = str.token(at)
+            if str.text(key).len > 128:
+                return reject("oversized property field name")
+            var prior = node + 1
+            while prior < shape_count:
+                if shape_field[prior] == key:
+                    return reject("duplicate property field")
+                prior = shape_end[prior]
+            at = shape(at + 2, key, depth + 1)
+            if at < end && (lex.eq(at, ",") || lex.eq(at, ";")):
+                at += 1
+        if shape_count == node + 1:
+            return reject("empty property struct")
+    shape_end[node] = shape_count
+    return next
+
+func typed_signature(t: Int) -> Int
+uses io:
+    var at = t + 5
+    if lex.eq(at, "borrow"):
+        at += 1
+    shape_count = 0
+    let end = shape(at, 0, 1)
+    classified = lex.eq(end + 2, "Int")
+    if !lex.eq(end, ")") || !(lex.eq(end + 1, "->") || lex.eq(end + 1, ":")) ||
+       !(classified || lex.eq(end + 2, "Bool")):
+        return reject("expected a single typed argument and a Bool or Int result")
+    return shape_count

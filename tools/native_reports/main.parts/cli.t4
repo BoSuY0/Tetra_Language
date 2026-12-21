@@ -1,0 +1,143 @@
+module main
+
+func cli_command(command: Int) -> Bool
+uses io:
+    return host.argument(command, "validate-doctor") ||
+        host.argument(command, "validate-diagnostic") ||
+        host.argument(command, "validate-formats") ||
+        host.argument(command, "validate-features") ||
+        host.argument(command, "validate-targets") ||
+        host.argument(command, "validate-test-report")
+
+func validate_cli(first: Int) -> Int
+uses io:
+    let diagnostic = str.is(cli_report, "validate-diagnostic")
+    var spec = "report:"
+    if diagnostic:
+        spec = "diagnostic: code: severity: contains: require-position"
+    let rc = flags.parse(first, spec)
+    if rc != 0:
+        return rc
+    var path = flags.value("report")
+    if diagnostic:
+        path = flags.value("diagnostic")
+        if path == 0 || flags.size() != 0:
+            return host.usage_error("error: --diagnostic is required")
+    else if path == 0 || flags.size() != 0:
+        return host.usage_error("error: --report is required")
+    read_report(path, 0)
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    if diagnostic:
+        return validate_diagnostic()
+    if str.is(cli_report, "validate-doctor"):
+        return validate_doctor()
+    if str.is(cli_report, "validate-formats"):
+        return validate_formats()
+    if str.is(cli_report, "validate-test-report"):
+        return validate_test_report()
+    if str.is(cli_report, "validate-targets"):
+        return validate_targets()
+    return validate_features()
+
+// JSON strings have already passed UTF-8 validation. Go's TrimSpace also
+// recognizes non-ASCII whitespace, but does not strip unrelated controls.
+func white(s: wire.View, at: Int) -> Bool:
+    let c = wire.view_byte(s, at)
+    return c == 32 || c >= 9 && c <= 13 || c >= 128 && spaces.space_at(s, at)
+
+func blank(s: wire.View) -> Bool:
+    for i in 0..<s.len:
+        if wire.view_byte(s, i) & 192 != 128 && !white(s, i):
+            return false
+    return true
+
+func diagnostic_field(name: borrow String) -> Int
+uses io:
+    let id = label(0, name)
+    let value = str.text(id)
+    if blank(value):
+        return problem("diagnostic ", str.literal(name), " is required")
+    var last = value.len - 1
+    while last > 0 && wire.view_byte(value, last) & 192 == 128:
+        last -= 1
+    if white(value, 0) || white(value, last):
+        return problem("diagnostic ", str.literal(name),
+            " must not contain leading/trailing whitespace")
+    return id
+
+func validate_diagnostic() -> Int
+uses io:
+    object(0, "code message file line column severity hint")
+    let code = diagnostic_field("code")
+    let message = diagnostic_field("message")
+    let severity = diagnostic_field("severity")
+    label(0, "hint")
+    require(contains_key(severity, "error warning info hint"), "invalid diagnostic severity")
+    let file = !blank(str.text(label(0, "file")))
+    let line = integer(0, "line")
+    let column = integer(0, "column")
+    if file:
+        require(line > 0 && column > 0, "diagnostic file requires positive line and column")
+    else:
+        require(line <= 0 && column <= 0, "diagnostic line/column require file path")
+        require(!flags.has("require-position"), "diagnostic file is required")
+    let want = flags.value("code")
+    require(want == 0 || want == code, "diagnostic code mismatch")
+    var level = flags.value("severity")
+    if level == 0:
+        level = str.literal("error")
+    require(severity == level, "diagnostic severity mismatch")
+    let phrase = flags.value("contains")
+    return require(phrase == 0 || probe.find(str.text(message), str.text(phrase)) >= 0,
+        "diagnostic message does not contain expected text")
+
+func checked(name: borrow String) -> Bool
+uses io:
+    return seen[str.literal(name)]
+
+func doctor_check(name: borrow String) -> Int
+uses io:
+    if !checked(name):
+        return reject("doctor missing required check ", wire.text_view(name))
+    return 0
+
+func validate_doctor() -> Int
+uses io:
+    object(0, "status checks")
+    require(str.is(label(0, "status"), "pass"), "doctor status must be pass")
+    let list = field(0, "checks", json.ARRAY)
+    require(list >= 0 && list + 1 < next(list), "doctor checks must not be empty")
+    var row = list + 1
+    while row < next(list):
+        object(row, "name status detail")
+        let id = label(row, "name")
+        label(row, "detail")
+        require(id != 0, "doctor check missing name")
+        if seen[id]:
+            return reject("duplicate doctor check ", str.text(id))
+        seen[id] = true
+        if !str.is(label(row, "status"), "pass"):
+            return problem("doctor check ", id, " must pass")
+        row = next(row)
+    doctor_check("version")
+    doctor_check("supported targets")
+    doctor_check("build-only targets")
+    doctor_check("planned targets")
+    doctor_check("repo root")
+    doctor_check("runtime/selfhost/actors_sysv.tetra")
+    doctor_check("runtime/selfhost/actors_win64.tetra")
+    doctor_check("examples/cli/flow/flow_hello.tetra")
+    doctor_check("docs/generated/manifest.json")
+    doctor_check("docs manifest version")
+    doctor_check("docs manifest surface")
+    doctor_check("smoke sources")
+    doctor_check("runtime exports")
+    doctor_check("target metadata")
+    doctor_check("tooling commands")
+    let canonical = checked("runtime/selfhost/actor_scheduler.tetra") &&
+        checked("runtime/selfhost/actor_scheduler_linux_x64.tetra") &&
+        checked("runtime/selfhost/actor_scheduler_macos_x64.tetra")
+    let legacy = checked("__rt/actors_sysv.tetra") && checked("__rt/actors_win64.tetra")
+    return require(canonical || legacy, "doctor missing scheduler source checks")

@@ -1,0 +1,117 @@
+// Run only in a fresh private fixture directory with ./baseline and ./reference.
+// Change a single copy, never the supplied historical package.
+module main
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+var package: wire.Buffer
+var output: wire.Buffer
+var diagnostic: wire.Buffer
+var copy_fd: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func check(action: borrow String, file: borrow String, dest: borrow String,
+           status: Int, message: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("./baseline")
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0 &&
+        process.arg(cmd, action) == 0 && process.arg(cmd, file) == 0 &&
+        (dest.len == 0 || process.arg(cmd, dest) == 0), "cannot prepare control")
+    if files.equal(wire.text_view(action), "pack"):
+        require(process.arg(cmd, "unpublished.pack") == 0, "missing package path")
+    let result = capture.output_group(cmd, output, diagnostic, 90000)
+    process.close_command(cmd)
+    stream.write(2, wire.view(diagnostic, 0, result.stderr_len))
+    require(result.status == 0 && result.exit.signal == 0 && result.exit.code == status,
+        "unexpected baseline exit")
+    if status == 0:
+        return require(result.stderr_len == 0 && wire.equals_text(output, 0, message),
+            "wrong baseline digest")
+    require(result.stdout_len == 0 && result.stderr_len == message.len + 1 &&
+        wire.equals_text(diagnostic, 0, message), "wrong baseline refusal")
+    return require(paths.kind(str.literal("restored")) == 0 &&
+        paths.kind(str.literal("unpublished.pack")) == 0, "published a damaged package")
+
+func change(at: Int, data: wire.View) -> Int
+uses io:
+    return require(linux.lseek(copy_fd as i64, at as i64, 0) == at as i64 &&
+        files.write(copy_fd, data), "cannot edit the control copy")
+
+func damaged(at: Int, data: wire.View, reason: borrow String) -> Int
+uses io, link:
+    change(at, data)
+    check("restore", "damaged.pack", "restored", 2, reason)
+    return change(at, wire.view(package, at, data.len))
+
+func next_key(at: Int) -> Int
+uses io:
+    var end = at
+    while end < at + 4096:
+        if wire.equals_text(package, end, "\n \""):
+            return end + 1
+        end += 1
+    return host.fail("missing next baseline key")
+
+// Keep valid JSON, the same byte length and every original key and value.
+func reorder(cases: Int) -> Int
+uses io, link:
+    let first = cases + 2
+    let second = next_key(first)
+    let end = next_key(second)
+    var rows = wire.allocate(end - first)
+    defer:
+        wire.close(rows)
+    require(wire.put_view(rows, 0, wire.view(package, second, end - second)) &&
+        wire.put_view(rows, end - second, wire.view(package, first, second - first)),
+        "cannot reorder reference rows")
+    return damaged(first, wire.view(rows, 0, end - first), "baseline digest mismatch: cases.json")
+
+func main() -> Int
+uses io, link:
+    str.start()
+    package = wire.allocate(81595308)
+    output = wire.allocate(4096)
+    diagnostic = wire.allocate(4096)
+    defer:
+        wire.close(package)
+        wire.close(output)
+        wire.close(diagnostic)
+    let hash = "d6b8429808ff424361351ee36669c082add73d4d04dac6b06bdc28acd58c2d59"
+    let n = files.read(-100, wire.text_view("reference"), package)
+    require(n == 81595307, "missing reference package")
+    check("verify", "reference", "", 0, hash)
+    check("pack", ".", "reference", 2, "expected regular baseline input: original.sha256")
+    copy_fd = files.open(-100, wire.text_view("damaged.pack"), 193)
+    require(copy_fd >= 0 && files.write(copy_fd, wire.view(package, 0, n)), "cannot copy input")
+    defer:
+        linux.close(copy_fd as i64)
+    let header = "tetra.baseline.20261214.v1\n"
+    let manifest = header.len + 4
+    let cases = manifest + 793311 + 4
+    let ledger = cases + 2994114 + 4
+    let original = ledger + 159457 + 4
+    damaged(0, wire.text_view("x"), "unrecognized baseline format")
+    damaged(manifest - 4, wire.text_view("\xff"), "invalid baseline frame: original.sha256")
+    damaged(manifest, wire.text_view("0"), "baseline digest mismatch: original.sha256")
+    require(wire.equals_text(package, cases + 4, "00127f820280"), "unexpected first key")
+    reorder(cases)
+    damaged(ledger, wire.text_view("!"), "baseline digest mismatch: MIGRATION.md")
+    damaged(original, wire.text_view("!"), "baseline digest mismatch: original/AGENTS.md")
+    check("verify", "damaged.pack", "", 0, hash)
+    check("restore", "reference", "damaged.pack", 2,
+        "baseline destination must be new: damaged.pack")
+    check("verify", "absent", "", 2, "expected regular baseline input: absent")
+    return stream.write(1, wire.text_view("Native baseline controls passed.\n"))

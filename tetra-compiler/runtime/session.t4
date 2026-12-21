@@ -230,7 +230,7 @@ func eligible() -> Int:
 // descriptors the worker may have committed, so never launch a second writer.
 pub func forward() -> Int
 uses io:
-    if eligible() == 0 || !setup():
+    if process.nested() || eligible() == 0 || !setup():
         return -1
     let start = clock.now()
     let mask = linux.syscall1(95u64, 511u64)

@@ -1,0 +1,142 @@
+// Run in a private Linux PID namespace. Child modes are invoked by the
+// supervisor with literal arguments, a closed input and one environment entry.
+module main
+
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.children as children
+import runtime.clock as clock
+import runtime.files as files
+import runtime.host as host
+import runtime.process as worker
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+
+const SIZE: Int = 1048576
+var output: wire.Buffer
+var errors: wire.Buffer
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func validate(at: Int, end: Int) -> Int
+uses io:
+    let blank = host.next_arg(at)
+    let symbols = host.next_arg(blank)
+    let path = host.next_arg(symbols)
+    let cwd = host.next_arg(path)
+    require(host.argument(blank, "") && host.argument(symbols, " \t$*;'\"|&") &&
+        host.argument(path, "a b/δ.t4") && host.next_arg(cwd) == end &&
+        bin.compare(host.argument_view(cwd), files.current_dir()) == 0, "argv or cwd mismatch")
+    let n = files.read(-100, wire.text_view("/proc/self/environ"), errors)
+    require(n > 0 && files.equal(wire.view(errors, 0, n), "FLAG=one two\x00"),
+        "environment mismatch")
+    require(linux.read(0i64, wire.write_ptr(output, 0, 1), 1usize) == 0i64,
+        "inherited standard input")
+    return 0
+
+func flood(fd: Int) -> Int
+uses io:
+    for i in 0..<SIZE:
+        wire.put_byte(output, i, ((i + fd) % 251) as u8)
+    return stream.write(fd, wire.view(output, 0, SIZE))
+
+func child(at: Int, end: Int) -> Int
+uses io:
+    validate(at, end)
+    if host.argument(at, "flood"):
+        let writer = worker.fork()
+        if writer == 0:
+            return flood(2)
+        flood(1)
+        require(worker.wait(writer, true) == 0, "stderr writer failed")
+        return 17
+    if host.argument(at, "overflow"):
+        flood(1)
+        return stream.write(1, wire.text_view("!"))
+    let orphan = host.argument(at, "orphan")
+    require(orphan || host.argument(at, "hang"), "unknown child mode")
+    if orphan:
+        // A normal worker binds its lifetime to the parent. This fixture
+        // models a subprocess that keeps both pipes after the leader exits.
+        let pid = linux.syscall0(57u64)
+        require(pid >= 0i64, "cannot fork pipe holder")
+        if pid != 0i64:
+            return 0
+        require(linux.syscall2(109u64, 0u64, 0u64) == 0i64, "cannot create nested group")
+    bin.number(linux.syscall0(39u64) as Int)
+    bin.send(1)
+    linux.syscall3(7u64, 0u64, 0u64, 8000u64)
+    return 1
+
+func run(mode: borrow String, timeout: Int) -> capture.Output
+uses io, link:
+    var cmd = process.command("/proc/self/exe")
+    defer:
+        process.close_command(cmd)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("FLAG", "one two") == 0 &&
+        cmd.arg(mode) == 0 && cmd.arg("") == 0 && cmd.arg(" \t$*;'\"|&") == 0 &&
+        cmd.arg("a b/δ.t4") == 0 && process.arg_view(cmd, files.current_dir()) == 0,
+        "cannot prepare child")
+    let result = supervised.run(cmd, output, errors, timeout)
+    if result.stderr_len > 0 && result.stderr_len < 1024:
+        stream.write(2, wire.view(errors, 0, result.stderr_len))
+    return result
+
+func deadline(mode: borrow String, signal: Int) -> Int
+uses io, link:
+    let before = clock.now()
+    let result = run(mode, 500)
+    let elapsed = clock.now() - before
+    require(elapsed >= 490000000i64 && elapsed < 2500000000i64, "invalid deadline")
+    require(result.status == -linux.ETIMEDOUT && result.exit.status == 0 &&
+        result.exit.signal == signal && result.stderr_len == 0, "timeout lost terminal status")
+    if signal == 0:
+        require(result.exit.code == 0, "orphan leader did not exit normally")
+    let n = result.stdout_len
+    require(n > 0 && n < 10, "missing PID")
+    for i in 0..<n:
+        let c = wire.byte_at(output, i)
+        require(c >= 48 && c <= 57, "invalid PID")
+    bin.rewind(0)
+    bin.raw("/proc/")
+    bin.append(wire.view(output, 0, n))
+    return require(files.open(-100, bin.view(), 0x200000) == -2, "surviving child or zombie")
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let first = host.next_arg(0)
+    output = wire.allocate(SIZE)
+    errors = wire.allocate(SIZE)
+    defer:
+        wire.close(output)
+        wire.close(errors)
+    require(output.status == 0 && errors.status == 0, "cannot allocate buffers")
+    if first < end:
+        return child(first, end)
+    let sibling = worker.fork()
+    if sibling == 0:
+        linux.syscall3(7u64, 0u64, 0u64, 100u64)
+        return 23
+    require(!children.begin() && worker.wait(sibling, true) == 23 * 256,
+        "claimed unrelated child")
+    let result = run("flood", 5000)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0 &&
+        result.exit.code == 17 && result.stdout_len == SIZE && result.stderr_len == SIZE,
+        "lost simultaneous output or exit")
+    for i in 0..<SIZE:
+        require(wire.byte_at(output, i) == (i + 1) % 251 &&
+            wire.byte_at(errors, i) == (i + 2) % 251, "corrupt output")
+    let overflow = run("overflow", 5000)
+    require(overflow.status == -27 && overflow.stdout_len == SIZE &&
+        overflow.exit.status == 0, "missing capture limit")
+    deadline("hang", 9)
+    deadline("orphan", 0)
+    return stream.write(1, wire.text_view("capture: argv, streams, capacity, deadlines, reaping\n"))

@@ -1,0 +1,54 @@
+// W01 TestNativeExperiments. The legacy scanner worked on unchecked tokens.
+// Keep its print example as a negative control, then grade a checked version.
+module main
+
+func operator_controls(examples: Int) -> Int
+uses io, link:
+    let legacy = "// true\nfunc value() -> Bool:\n    print(\"true - false ==\")\n"
+    let body = "    return true\ntest \"case\":\n    expect value() == true\n"
+    put(examples, "value.t4", legacy, body)
+    var cmd = process.command("./compiler")
+    argument(cmd, str.literal("check"))
+    argument(cmd, str.literal("examples/value.t4"))
+    invoke(cmd, 1, "missing uses effect")
+    bin.rewind(0)
+    bin.raw("// true\nfunc value() -> Bool:\n    let label = \"true - false ==\"\n")
+    bin.raw(body)
+    replace_source(examples, "value.t4", bin.view())
+    let single = grade("--file examples/value.t4 --limit 10", 0, 1, 1)
+    let first = mutation_plan(single)
+    require(doc.integer(output, first, "line") == 4 && str.is(value(first, "from"), "true") &&
+        str.is(value(first, "to"), "false"), "mutation escaped production code")
+    bin.rewind(0)
+    bin.raw("func ok() -> Bool:\n    return 1 + 1 == 2\n")
+    bin.raw("test \"case\":\n    expect ok()\n")
+    replace_source(examples, "value.t4", bin.view())
+    let pair = grade("--file examples/value.t4 --limit 2", 0, 2, 2)
+    let plus = mutation_plan(pair)
+    let equal = doc.token(output, plus).next
+    return require(str.is(value(plus, "from"), "+") && str.is(value(equal, "from"), "==") &&
+        str.is(value(equal, "to"), "!=") && doc.integer(output, equal, "line") == 2 &&
+        doc.integer(output, equal, "offset") == 36, "comparison operator span changed")
+
+func experiment_checks(root: Int, examples: Int, tools: Int) -> Int
+uses io, link:
+    put(tools, "cases.json", "[[\"case\",0,\"examples/value.t4\",\"case\"]]", "")
+    operator_controls(examples)
+    let header = "func invariant(value: Int) -> Bool:\n    return "
+    put(root, "stable.t4", header, "value == value\n")
+    let flags = "--file stable.t4 --seed 5 --cases 20 --bound 60"
+    let a = experiment(flags, 0, 0, "")
+    let plan = str.intern(contents(a, "plan.json"))
+    signed_result("executed", 20)
+    let b = experiment(flags, 0, 0, "")
+    signed_result("executed", 20)
+    require(a != b && bin.compare(str.text(plan), contents(b, "plan.json")) == 0,
+        "same seed changed the generated sample plan")
+    put(root, "bounds.t4", header, "value > -7 && value < 7\n")
+    experiment("--file bounds.t4 --bound 80 --index 2", 0, 1, "")
+    signed_result("input", -80)
+    signed_result("shrunk", -7)
+    experiment("--file bounds.t4 --bound 80 --index 1", 0, 1, "")
+    signed_result("input", 80)
+    signed_result("shrunk", 7)
+    return stream.write(1, wire.text_view("Native experiment checks passed.\n"))

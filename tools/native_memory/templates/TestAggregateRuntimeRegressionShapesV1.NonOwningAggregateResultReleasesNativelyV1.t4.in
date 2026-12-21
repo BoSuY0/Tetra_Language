@@ -1,0 +1,36 @@
+
+struct Props:
+    values: []i32
+
+func props_word_count() -> Int:
+    return 8
+
+func make_props(values: inout []i32, seed: Int) -> Props
+uses mem:
+    if values.len < props_word_count():
+        return Props(values: values)
+    var i: Int = 0
+    while i < props_word_count():
+        values[i] = seed + i
+        i = i + 1
+    return Props(values: values)
+
+func read_props(props: Props, index: Int) -> Int:
+    if index < 0 || index >= props.values.len:
+        return 0
+    return props.values[index]
+
+func step() -> Int
+uses alloc, mem:
+    var raw: []i32 = core.make_i32(1024)
+    let props: Props = make_props(raw, 5)
+    return read_props(props, 0) + read_props(props, 7) + raw[3] - 25
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var total: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        total = total + step()
+        i = i + 1
+    return total

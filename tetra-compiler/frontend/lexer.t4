@@ -16,6 +16,7 @@ var count: Int
 var cursor: Int
 var half_close: Int
 var preview: Bool
+var syntax_only: Bool
 var scan_error: Int
 var limbs: [4]Int
 
@@ -221,12 +222,19 @@ pub func named_owner(t: Int, first: Int, last: Int, prefix: borrow String,
                      suffix: borrow String) -> Int
 uses io:
     diagnostic.mark(2101)
+    return named_error(t, first, last, prefix, suffix)
+
+func named_error(t: Int, first: Int, last: Int, prefix: borrow String,
+                 suffix: borrow String) -> Int
+uses io:
     let start = host.generated(host.view(begin(first), end(last) - begin(first)))
     host.append(suffix)
     let size = host.length() - start
     position(t)
     return host.failure(prefix, host.view(start, size))
 
+// Plain text already includes the offending token. Structured diagnostics
+// must identify the unresolved call and the function missing an effect.
 pub func readonly(t: Int, decl: Int) -> Int
 uses io:
     if analysis.active() && decl > 0 && eq(decl - 1, "let"):
@@ -237,7 +245,17 @@ pub func unresolved(t: Int, same_unit: Bool) -> Int
 uses io:
     if analysis.active() && same_unit && eq(t + 1, "."):
         analysis.qualifier()
+    if diagnostic.enabled() && same_unit && cursor == t + 1 && eq(cursor, "("):
+        return named_error(t, t, t, "unknown function '", "'")
     return error(t, "unknown identifier")
+
+pub func missing_io(t: Int, name: Int) -> Int
+uses io:
+    if diagnostic.enabled() && name > 0:
+        diagnostic.mark(2103)
+        return named_error(t, name, name, "function '",
+            "' uses effect 'io' but does not declare it")
+    return effects(t, "missing uses effect")
 
 pub func disjoint(t: Int, name: Int) -> Int
 uses io:
@@ -631,6 +649,76 @@ uses io:
         i += 1
     return scan_error
 
+// Syntax-only parsing has no later type checker to validate the digits
+// and suffix. Reuse the full magnitude reader without imposing i32 range.
+pub func syntax_document() -> Int
+uses io:
+    // The syntax grammar consumes a compound assignment as two tokens.
+    syntax_only = true
+    let bad = document()
+    syntax_only = false
+    preview = true
+    scan_error = 0
+    var t = 1
+    while t < count && scan_error == 0 && (bad == 0 || t < bad):
+        if kind(t) == 2:
+            magnitude(t, 1, false)
+        t += 1
+    preview = false
+    if scan_error == 0:
+        return bad
+    tape.clear(scan_error)
+    return scan_error
+
+// Only plain test modules with the same one explicit dependency can
+// share a package runner. Do not combine initializers or module policies.
+var test_import: Int
+
+pub func test_dependency() -> wire.View:
+    if test_import == 0:
+        return wire.text_view("")
+    return host.view(begin(5), test_import - begin(5))
+
+func package_header() -> Int:
+    if count < 10 || !eq(1, "module") || !eq(2, "tests") || !eq(3, ".") ||
+       kind(4) != 1 || !eq(5, "import") || kind(6) != 1 || !eq(7, "as") || kind(8) != 1:
+        return 0
+    var t = 9
+    while t < count:
+        if eq(t, ";") || eq(t, "@") || eq(t, "import") || eq(t, "main"):
+            return 0
+        if col(t) == 1 && !eq(t, "test") && !eq(t, "bench") && !eq(t, "func"):
+            return 0
+        t += 1
+    return end(8)
+
+// Discovery runs before forking compiler workers. Preview does not intern
+// identifiers; discard its tape so the next compilation starts at token 1.
+pub func document_words(word: borrow String) -> Int
+uses io:
+    test_import = 0
+    var offset = 0
+    let limit = host.length() - word.len
+    while offset <= limit && !matches(offset, word):
+        offset += 1
+    if offset > limit:
+        return 0
+    // Bound the number of cases before grouping. Reserve a separate worker
+    // on lexical error so the compiler can issue the real source diagnostic.
+    var found = 0
+    if document() != 0:
+        found = 4097
+    else if host.test_option(16) != 0 && host.length() <= 65536:
+        test_import = package_header()
+    var t = 1
+    while found <= 4096 && t < count:
+        if kind(t) == 1 && eq(t, word):
+            found += 1
+        t += 1
+    count = 0
+    scan_error = 0
+    return found
+
 // Skip complete ASCII words. On the first high bit, hand the entire
 // remaining suffix to the scalar validator at a known character boundary.
 pub func invalid_utf8(text: wire.View) -> Int:
@@ -776,28 +864,23 @@ uses io:
         if c == 32 || c == 13 || c == 9:
             i += 1
             continue
-        if c == 47 && host.byte_at(i + 1) == 47:
-            while i < limit && host.byte_at(i) != 10:
-                i += 1
-            continue
-        if c == 47 && host.byte_at(i + 1) == 42:
-            let opening = i
-            let opening_line = row
-            let column0 = i - margin + 1
-            i += 2
-            while i + 1 < limit && (host.byte_at(i) != 42 || host.byte_at(i + 1) != 47):
-                if host.byte_at(i) == 10:
-                    row += 1
-                    margin = i + 1
-                i += 1
-            if i + 1 >= limit:
+        if c == 47:
+            let stop = quoted.comment_end(i, limit)
+            if stop < 0:
                 if count >= tape.LIMIT - 1:
                     return host.fail("token arena exhausted")
-                tape.init(count + 1, opening, opening_line, column0)
+                tape.init(count + 1, i, row, i - margin + 1)
                 tape.set_size(count + 1, 2)
                 return syntax(count + 1, "unterminated block comment")
-            i += 2
-            continue
+            if stop != i:
+                if host.byte_at(i + 1) == 42:
+                    while i < stop:
+                        if host.byte_at(i) == 10:
+                            row += 1
+                            margin = i + 1
+                        i += 1
+                i = stop
+                continue
         count += 1
         if count >= tape.LIMIT:
             return host.fail("token arena exhausted")
@@ -852,12 +935,14 @@ uses io:
             tape.set_kind(t, c)
             let range_end = host.byte_at(i + 1)
             let range = range_end == 60 || range_end == 61 || range_end == 46
+            let assign = syntax_only && host.byte_at(i) == 61 && c != 33 && (c < 60 || c > 62)
             if c == 46 && host.byte_at(i) == 46 && range:
                 i += 2
-            else if pair(c, host.byte_at(i)):
+            else if !assign && pair(c, host.byte_at(i)):
                 tape.set_kind(t, c * 256 + host.byte_at(i))
                 i += 1
-                if (c == 60 || c == 62) && host.byte_at(i - 1) == c && host.byte_at(i) == 61:
+                if !syntax_only && (c == 60 || c == 62) && host.byte_at(i - 1) == c &&
+                   host.byte_at(i) == 61:
                     i += 1
         tape.set_size(t, i - tape.begin(t))
     return host.fail("truncated module")

@@ -1,0 +1,156 @@
+// Locate a transition between retained observations. A bounded source
+// interval cannot establish that a particular commit caused a failure.
+module main
+
+var probe_digest: Int
+
+func check_archive_interval() -> Int
+uses io:
+    let dir = archive_store(false)
+    if dir < 0:
+        return 0
+    defer:
+        linux.close(dir as i64)
+    entries.start(0)
+    while entries.advance(dir, 0):
+        let name = str.intern(entries.name(0))
+        let id = pathutil.join(str.literal(".cache/native-verify"), name)
+        if !attempt_id(id) || time_order(id, search_first) >= 0 &&
+           time_order(id, search_last) <= 0:
+            return reject("restore archived observations before searching this interval")
+    return 0
+
+func interval(d: inout doc.Document) -> Int
+uses io:
+    let dir = lock_store(false, false)
+    if dir < 0:
+        return reject("no saved native runs")
+    collect_attempts(dir, false)
+    let first = position(search_first)
+    let last = position(search_last)
+    if first < 0 || last < 0 || first >= last:
+        return reject("expected ordered, distinct regression endpoints")
+    // A tied neighbor can sort outside the requested pair of IDs.
+    if first > 0 && time_order(names[first - 1], search_first) == 0 ||
+       last + 1 < name_count && time_order(search_last, names[last + 1]) == 0:
+        return reject("ambiguous observation order")
+    check_archive_interval()
+    var bad = doc.allocate(CAPACITY)
+    defer:
+        doc.close(bad)
+    let end = endpoints(bad)
+    var i = first + 1
+    while i <= last:
+        if time_order(names[i - 1], names[i]) >= 0:
+            return reject("ambiguous observation order")
+        if i < last:
+            let at = observe_attempt(d, names[i])
+            if at >= 0:
+                add_point(d, names[i], at)
+        i += 1
+    return add_point(bad, search_last, end)
+
+func probe(d: inout doc.Document, index: Int, first: Int, end: Int) -> Int
+uses io, link:
+    if index < 0 || index >= points || replay_ids[index] != 0:
+        return 0
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        probe_digest = point_hashes[index]
+        let status = run(d, first, end, point_ids[index])
+        if status > 1 || mixed || changed:
+            return reject("unstable outcome at regression probe")
+        bin.rewind(0)
+        str.emit(attempt_name)
+        bin.send(pipe)
+        linux.syscall1(231u64, 0u64)
+    let n = read_worker(pid, pipe)
+    if n <= 0:
+        return reject("regression replay did not confirm the recorded outcome")
+    let replay = str.intern(wire.view(scratch, 0, n))
+    if !attempt_id(replay):
+        return reject("missing regression replay identity")
+    replay_ids[index] = replay
+    return 0
+
+func emit_interval(d: inout doc.Document, low: Int, high: Int) -> Int
+uses io:
+    let fd = open_prior(search_last)
+    evidence(d, fd, "cases.json", target_registry)
+    linux.close(fd as i64)
+    registry(d)
+    if target_row < 0 || target_row >= total || case_identity(target_row) != target_key:
+        return reject("regression identity changed")
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.verify.interval.v1")
+    text_field("key", keys[target_row])
+    text_field("filename", paths[target_row])
+    text_field("name", labels[target_row])
+    json.number("index", indices[target_row])
+    json.number("observations", points)
+    text_field("last_pass", point_ids[low])
+    text_field("first_fail", point_ids[high])
+    json.key("probes")
+    json.array()
+    var i = 0
+    while i < points:
+        if replay_ids[i] != 0:
+            json.item()
+            json.object()
+            text_field("attempt", point_ids[i])
+            text_field("receipt_sha256", point_hashes[i])
+            text_field("replay", replay_ids[i])
+            json.close()
+        i += 1
+    json.close()
+    json.close()
+    return bin.send(1)
+
+// Inspect every saved result for gaps and contradictions before replaying
+// either endpoint. Recheck the boundary and one adjacent point on each side.
+func bisect(d: inout doc.Document, first: Int, end: Int) -> Int
+uses io, link:
+    let second = host.next_arg(first)
+    let third = host.next_arg(second)
+    let fourth = host.next_arg(third)
+    if fourth >= end || host.next_arg(fourth) != end:
+        return reject("expected bisect GOOD BAD --compiler PATH")
+    var options = third
+    var limit = end
+    var left = first
+    var right = second
+    if host.argument(first, "--compiler"):
+        left = third
+        right = fourth
+        options = first
+        limit = third
+    search_first = str.intern(host.argument_view(left))
+    search_last = str.intern(host.argument_view(right))
+    if !attempt_id(search_first) || !attempt_id(search_last) ||
+       !host.argument(options, "--compiler"):
+        return reject("expected bisect GOOD BAD --compiler PATH")
+    let binary = host.argument_view(host.next_arg(options))
+    let fd = files.open(-100, binary, 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        return reject("expected a trusted compiler file")
+    search_compiler = str.intern(digest.measure(fd).hash)
+    linux.close(fd as i64)
+    interval(d)
+    var low = 0
+    var high = points - 1
+    probe(d, low, options, limit)
+    probe(d, high, options, limit)
+    while high - low > 1:
+        let mid = (low + high) / 2
+        probe(d, mid, options, limit)
+        if point_failed[mid]:
+            high = mid
+        else:
+            low = mid
+    probe(d, low - 1, options, limit)
+    probe(d, high + 1, options, limit)
+    return emit_interval(d, low, high)

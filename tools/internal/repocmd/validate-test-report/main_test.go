@@ -257,7 +257,14 @@ func runValidator(t *testing.T, report string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--report", path)
-	cmd.Dir = "."
+	cmd := exec.Command("go", "run", "./tools/cmd/repo", "validate-test-report", "--report", path)
+	cmd.Dir = "../../../.."
 	return cmd.CombinedOutput()
+}
+
+func TestValidateTestReportRejectsEmptySelection(t *testing.T) {
+	raw := []byte(`{"total":0,"passed":0,"failed":0,"duration_ms":0,"files":[],"results":[]}`)
+	if err := validateTestReport(raw, nil); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty report: %v", err)
+	}
 }

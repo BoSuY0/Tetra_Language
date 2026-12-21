@@ -18,6 +18,14 @@ var indent: Int
 var after: Int
 var columns: [128]Int
 
+// A table repeats its header for every row. Bound the expanded document,
+// leaving space for punctuation and all outstanding closing delimiters.
+func room(bytes: Int) -> Int
+uses io:
+    if bytes > 16777216 - 512 - bin.pos():
+        return host.fail("expanded TOON document exceeds output capacity")
+    return bytes
+
 func next(s: wire.View) -> Int:
     while after < s.len:
         let begin = after
@@ -66,6 +74,7 @@ uses io:
                 cursor += 1
             cursor += 1
         require(s, 34)
+        room(cursor - start)
         return bin.append(paths.slice(s, start, cursor))
     while cursor < end:
         let c = peek(s)
@@ -75,6 +84,7 @@ uses io:
     if start == cursor:
         return host.fail("missing TOON value")
     let part = paths.slice(s, start, cursor)
+    room(6 * part.len + 2)
     if !key:
         if files.equal(part, "true") || files.equal(part, "false") || files.equal(part, "null") ||
            files.equal(part, "[]") || toon.numeric(part):
@@ -108,6 +118,7 @@ uses io:
         if i != 0:
             require(s, 44)
             bin.byte0(44)
+        room(str.text(columns[i]).len + 1)
         str.emit(columns[i])
         bin.byte0(58)
         cell(s, false)
@@ -140,6 +151,7 @@ uses io:
     bin.byte0(91)
     var i: Int = 0
     while i < n:
+        room(4)
         if i > 0:
             bin.byte0(44)
         if inline:

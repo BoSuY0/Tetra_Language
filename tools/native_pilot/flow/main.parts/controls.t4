@@ -1,0 +1,66 @@
+module main
+
+// Change one part of the original snippet, then require the reference
+// diagnostic at the same source location. Never format or run the mutation.
+func fault(
+    index: Int,
+    before: borrow String,
+    replacement: borrow String,
+    line: Int,
+    column: Int,
+    message: borrow String
+) -> Int
+uses io:
+    let start = starts[index]
+    let end = start + lengths[index]
+    var at = start
+    while at + before.len <= end && !wire.equals_text(spec, at, before):
+        at += 1
+    let after = at + before.len
+    if after > end || !wire.copy(output, 0, spec, start, at - start) ||
+       !wire.put_text(output, at - start, replacement) ||
+       !wire.copy(output, at - start + replacement.len, spec, after, end - after):
+        return host.fail("missing Flow control site")
+    let size = lengths[index] + replacement.len - before.len
+    let bytes = wire.view(output, 0, size)
+    let name = wire.text_view("control.tetra")
+    if syntax.parse(bytes, name, syntax.FILE) || syntax.problems() != 1 || syntax.count() != 0:
+        return host.failure("expected one syntax failure after changing ", wire.text_view(before))
+    let d = syntax.diagnostic(0)
+    let mark = bin.pos()
+    bin.raw("control\t")
+    bin.number(index + 1)
+    bin.byte0(9)
+    bin.append(digest.hex(bytes))
+    bin.byte0(9)
+    bin.number(d.line)
+    bin.byte0(58)
+    bin.number(d.column)
+    bin.byte0(9)
+    bin.append(d.message)
+    bin.byte0(10)
+    stream.write(2, bin.tail(mark))
+    bin.rewind(mark)
+    if d.line != line || d.column != column || !files.equal(d.message, message) ||
+       !files.equal(d.code, "TETRA0001") || !files.equal(d.severity, "error") ||
+       bin.compare(d.file, name) != 0:
+        return host.failure("unexpected diagnostic after changing ", wire.text_view(before))
+    return 0
+
+func controls() -> Int
+uses io:
+    fault(0, "protocol Drawable:", "protocol :", 14, 10, "expected identifier, got {")
+    fault(0, "    func draw(self: Vec2) -> Int\n", "    func x() -> Int\n    func x() -> Int\n",
+        16, 10, "duplicate protocol requirement 'x'")
+    fault(0, "extension Vec2:", "extension :", 17, 11, "expected identifier, got {")
+    fault(0, "impl Vec2: Drawable", "impl Vec2 Drawable", 21, 11, "expected :, got identifier")
+    fault(1, "throws ReadError", "throws", 4, 37, "expected identifier, got {")
+    fault(1, "throw ReadError.denied(7)", "throw", 7, 5, "expected expression, got }")
+    fault(1, "if let value = maybe:", "if let = maybe:", 11, 12, "expected match pattern, got =")
+    fault(1, "case ReadError.denied(code):", "case ReadError.denied(): ", 15, 26,
+        "enum payload pattern requires at least one binding")
+    fault(2, "fn(borrow Int)", "fn(borrow)", 1, 19,
+        "ownership marker 'borrow' must be followed by a function type parameter")
+    fault(2, "fn(x: borrow Int)", "fn(x: borrow )", 5, 45,
+        "ownership marker 'borrow' must be followed by a parameter type")
+    return fault(2, "return x + 1", "return x +", 6, 9, "expected expression, got }")

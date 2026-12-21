@@ -1,0 +1,98 @@
+// Independent reader for the two desktop.mjs profiles. Check bounds
+// against the file length, not the capacity of the shared input buffer.
+module main
+
+func field32(image: wire.View, offset: Int) -> Int:
+    return elf.little(image, offset, 4) as Int
+
+func page_hashes(image: wire.View, signature: Int, code: Int) -> Bool
+uses io:
+    if signature > image.len - 20 || wire.u32be_at(scratch, signature) != 0xfade0cc0i64:
+        return false
+    let offset = wire.u32be_at(scratch, signature + 16)
+    if offset < 20i64 || offset > (image.len - signature - 80) as i64:
+        return false
+    let dir = signature + offset as Int
+    let pages = (signature + 4095) / 4096
+    if wire.u32be_at(scratch, dir) != 0xfade0c02i64 ||
+       wire.u32be_at(scratch, dir + 28) != pages as i64 ||
+       wire.u32be_at(scratch, dir + 32) != signature as i64 ||
+       wire.u32be_at(scratch, dir + 76) != code as i64:
+        return false
+    let table = wire.u32be_at(scratch, dir + 16)
+    if table < 80i64 || table > (image.len - dir - 32 * pages) as i64:
+        return false
+    for i in 0..<pages:
+        let start = dir + table as Int + i * 32
+        var end = (i + 1) * 4096
+        if end > signature:
+            end = signature
+        let hash = digest.bytes(paths.slice(image, 4096 * i, end))
+        if bin.compare(hash, paths.slice(image, start, start + 32)) != 0:
+            return false
+    return true
+
+func mach_image(size: Int, cpu: Int, alignment: Int) -> Bool
+uses io:
+    let image = wire.view(scratch, 0, size)
+    if size < 32 || elf.little(image, 0, 4) != 0xfeedfacfu64 ||
+       field32(image, 4) != cpu || field32(image, 24) & 0x200000 == 0:
+        return false
+    let commands = field32(image, 16)
+    let length = field32(image, 20)
+    if length < 0 || length > size - 32 || commands <= 0 || commands > length / 8:
+        return false
+    var at = 32
+    var code = 0
+    var entry = 0
+    var signature = 0
+    for i in 0..<commands:
+        if at > 32 + length - 8:
+            return false
+        let tag = elf.little(image, at, 4)
+        let n = field32(image, at + 4)
+        if n < 8 || n > 32 + length - at || n % 8 != 0:
+            return false
+        if tag == 0x19u64:
+            if n < 72:
+                return false
+            for j in 0..<3:
+                if elf.little(image, at + 24 + j * 8, 8) % (alignment as u64) != 0u64:
+                    return false
+            let protection = field32(image, at + 60)
+            if protection & 6 == 6:
+                return false
+            if protection == 5:
+                if code != 0 || elf.little(image, at + 48, 8) > size as u64:
+                    return false
+                code = field32(image, at + 48)
+        else if tag == 0x80000028u64:
+            if n < 24 || entry != 0 || elf.little(image, at + 8, 8) != alignment as u64:
+                return false
+            entry = alignment
+        else if tag == 0x1du64:
+            if n < 16 || signature != 0:
+                return false
+            signature = field32(image, at + 8)
+            if signature <= 0 || signature > size || field32(image, at + 12) != size - signature:
+                return false
+        at += n
+    return at == 32 + length && entry >= at && entry < code && code <= signature &&
+        page_hashes(image, signature, code)
+
+func mac_checks(size: Int, arm: Bool) -> Int
+uses io:
+    var cpu = 0x1000007
+    var alignment = 4096
+    if arm:
+        cpu = 0x100000c
+        alignment = 16384
+    require(mach_image(size, cpu, alignment), "invalid Mach-O layout or code signature")
+    require(!mach_image(size - 1, cpu, alignment) && !mach_image(size, cpu + 1, alignment),
+        "accepted truncated image or wrong Mach-O architecture")
+    let original = wire.byte_at(scratch, alignment)
+    require(wire.put_byte(scratch, alignment, (original ^ 1) as u8) &&
+        !mach_image(size, cpu, alignment), "accepted damaged Mach-O code page")
+    require(wire.put_byte(scratch, alignment, original as u8) &&
+        mach_image(size, cpu, alignment), "failed to restore Mach-O control")
+    return 0

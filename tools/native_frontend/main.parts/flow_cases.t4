@@ -1,0 +1,280 @@
+module main
+
+const PARSER: Int = 1
+const DIAGNOSTICS: Int = 2
+const VALID: Int = 3
+const ERRORS: Int = 4
+const SYNTAX_PREFIX: Int = 8192
+const SYNTAX_TRIALS: Int = 16384
+
+// Go independently generated each mutation and ran ParseFile and Parse.
+// Compare both decisions and every input without equating diagnostic text.
+func check_decisions(hash: wire.View, complete: Bool) -> Int
+uses io:
+    if complete:
+        if parse_target == PARSER:
+            return require(files.equal(hash,
+                "9530106dd377e6f343c4c46e02934a85ebfbf820b5b13f1b00805e5e6990feaf"),
+                "extended parser decisions differ from reference")
+        return require(files.equal(hash,
+            "5b047d69ad04d74db28e738f216ce136be26efe23269bc327c531004aaeda615"),
+            "extended diagnostic decisions differ from reference")
+    if parse_target == PARSER:
+        return require(files.equal(hash,
+            "80da9c1f3513e19e48e73beb63fa83c790a94db116bb019ffcaee1b069383a67"),
+            "parser decisions differ from reference")
+    return require(files.equal(hash,
+        "1be252be760d037df22e43cc194324f6284a99be1710c83512b09aa0b1693b80"),
+        "diagnostic corpus decisions differ from reference")
+
+func syntax_target(t: Int) -> Int:
+    if host.argument(t, "parser"):
+        return PARSER
+    if host.argument(t, "diagnostics"):
+        return DIAGNOSTICS
+    if host.argument(t, "valid"):
+        return VALID
+    if host.argument(t, "errors"):
+        return ERRORS
+    return 0
+
+func syntax_count() -> Int:
+    if parse_target == PARSER:
+        return 27
+    if parse_target == DIAGNOSTICS:
+        return 14
+    if parse_target == VALID:
+        return 2
+    return 7
+
+func syntax_seed(i: Int) -> Int:
+    if parse_target == VALID:
+        if i == 0:
+            return vector(0, 4, 0, 0)
+        return vector(8, 2, 1, 1)
+    if parse_target == ERRORS:
+        return vector(i, 6 - i, 4, 1 - i % 2)
+    if i == 0:
+        bin.raw("func answer() -> Int:\n")
+        return bin.raw("    return 42\n")
+    if i == 1:
+        bin.raw("module app.main\n")
+        bin.raw("import app.math as math\n")
+        bin.raw("func main() -> Int:\n")
+        return bin.raw("    return math.answer()\n")
+    if i == 2:
+        bin.raw("enum Result:\n")
+        bin.raw("    case ok(Int)\n")
+        bin.raw("    case empty\n")
+        bin.raw("func main() -> Int:\n")
+        bin.raw("    let value: Result = Result.ok(42)\n")
+        bin.raw("    match value:\n")
+        bin.raw("    case Result.ok(result):\n")
+        bin.raw("        return result\n")
+        bin.raw("    case Result.empty:\n")
+        return bin.raw("        return 0\n")
+    if i == 3:
+        bin.raw("func nested() -> Int:\n")
+        bin.raw("    var total: Int = 0\n")
+        bin.raw("    for i in 0..<4:\n")
+        bin.raw("        if i == 2:\n")
+        bin.raw("            continue\n")
+        bin.raw("        total += i\n")
+        bin.raw("    while total < 10:\n")
+        bin.raw("        total += 1\n")
+        return bin.raw("    return total\n")
+    if i == 4:
+        bin.raw("test \"Привіт 🌍\":\r\n")
+        return bin.raw("    expect 40 + 2 == 42\r\n")
+    if i == 5:
+        bin.raw("/* before */\n")
+        bin.raw("func main() -> Int: // header\n")
+        return bin.raw("    return 40 /* inline */ + 2\n")
+    if i == 6:
+        return bin.raw("func broken() -> Int: /* unterminated\n")
+    if i == 7:
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("\treturn 0\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 42\n")
+    if i == 8:
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 42\n")
+    if i == 9:
+        bin.raw("func broken() -> Int:\n")
+        return bin.raw("    return (\n")
+    if i == 10:
+        bin.raw("func first() -> Int:\n")
+        bin.raw("    let value: = 1\n")
+        bin.raw("func second() -> Int:\n")
+        bin.raw("    return\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 42\n")
+    if i == 11:
+        bin.raw("class Planned:\n")
+        bin.raw("    value: Int\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 42\n")
+    if i == 12:
+        return 0
+    if i == 13:
+        return bin.pair(255, 10)
+    if i == 14:
+        return bin.raw("fn main(): i32 { return 0 }")
+    if i == 15:
+        return bin.raw("fn f(a: i32, b: i32): i32 { return a * b + 1 }")
+    if i == 16:
+        return bin.raw("fun main(): i32 { val x: i32 = 1 + 2; return x }")
+    if i == 17:
+        return bin.raw("struct S { x: i32 } fn main() -> i32 { return 0 }")
+    if i == 18:
+        return bin.raw("fn main() -> i32 { if (1) { return 1 } else { return 0 } return 0 }")
+    if i == 19:
+        return bin.raw("fn main() -> i32 { while (0) { return 1 } return 0 }")
+    if i == 20:
+        return bin.raw("fn main() -> i32 { return a && b || c }")
+    if i == 21:
+        return bin.raw("fn main() -> i32 { return 6 * 7 }")
+    if i == 22:
+        return lexer_seed(9)
+    if i == 23:
+        bin.raw("test math:\n")
+        return bin.raw("    expect 1 == 1\n")
+    if i == 24:
+        bin.raw("test \"Привіт\":\r\n")
+        return bin.raw("    expect @\r\n")
+    if i == 25:
+        return 0
+    if i == 26:
+        return bin.pair(0, 255)
+    return 0
+
+func check_registration(id: Int) -> Int
+uses io:
+    var ok = false
+    if parse_target == VALID:
+        ok = str.is(id, "ae9e65b9dd6c5739a6678c888fa7a591c2b6047ec09367164648f7280acc6fb2")
+    if parse_target == ERRORS:
+        ok = str.is(id, "8056255213e3dfbab10a9b8707bff1576b42df64d6974e945bd3ba2b33ba1c3f")
+    if parse_target == DIAGNOSTICS:
+        ok = str.is(id, "d5616bf3d19b3ec0d474d9e19a5cf79573fc1f622c3256f05b471349774e8f5b")
+    if parse_target == PARSER:
+        ok = str.is(id, "d0146abfc0d18c65af7c083d3493d9cc8ac00c2c2ef624abea9237a6c5b1f525")
+    return require(ok, "syntax registrations differ from reference")
+
+func check_projection(hash: wire.View, complete: Bool) -> Int
+uses io:
+    if compare_syntax && complete:
+        if parse_target == PARSER:
+            return require(files.equal(hash,
+                "075f113c88c1219453e35be20f2ea47c87fb69a7655b6535acee5a10b91e19d2"),
+                "extended parser projections differ from reference")
+        return require(files.equal(hash,
+            "507be1937040b9a1837953c252133b74f524dcb79b70afe1cba1701fb4502420"),
+            "extended diagnostic projections differ from reference")
+    if compare_syntax:
+        // Same ordered mutations as decisions, including recovery and diagnostics here.
+        if parse_target == PARSER:
+            return require(files.equal(hash,
+                "b0b9fdc8bd42ec0d237d34084e86057b3da21b5e57c7aa8e7100b7d7eb0ac64d"),
+                "parser mutation projections differ from reference")
+        return require(files.equal(hash,
+            "d1ff5aae3edb34845298c7d79709508618869a04bf16f8c40b0fdfe442191c3d"),
+            "diagnostic mutation projections differ from reference")
+    if flow_properties:
+        if parse_target == PARSER:
+            return require(files.equal(hash, PARSER_EXPECTED), "parser properties differ from Go")
+        return require(files.equal(hash, FLOW_EXPECTED), "Flow properties differ from reference")
+    var ok = false
+    if parse_target == VALID && !sweeping:
+        ok = files.equal(hash, "82817fdc6f5a5a1df91d95de45635052bf093746fa2711df07ed7134d3e273d0")
+    if parse_target == VALID && sweeping:
+        ok = files.equal(hash, "63e3360c414e0ed3663d7018d0bf3f90c9dbc91aff01fec288a5e9f6c01cc4cb")
+    if parse_target == ERRORS && !sweeping:
+        ok = files.equal(hash, "e98b1a8d9b35885724694de17f2ee6c70d6ec7cc2c0a00e28e724f16938f322c")
+    if parse_target == ERRORS && sweeping:
+        ok = files.equal(hash, "8a67b270aada81dc5970280578e966f61047b48ea33e2d90f83852a260ff443e")
+    if parse_target == DIAGNOSTICS && !sweeping:
+        ok = files.equal(hash, "66de30425baf7467553f3d620c6b6124832085da01fbd114280c09400e59ef55")
+    if parse_target == PARSER && !sweeping:
+        ok = files.equal(hash, "82e21d4fda7103141ae4e438a73c291b33e7e50cce133de0af4ddd468d9cd3a2")
+    return require(ok, "syntax observations differ from Go reference")
+
+func parse_name() -> Int:
+    if parse_target == PARSER:
+        return bin.raw("FuzzParser")
+    if parse_target == DIAGNOSTICS:
+        return bin.raw("FuzzFlowFileDiagnostics")
+    if parse_target == VALID:
+        return bin.raw("FuzzFlowValidPrograms")
+    return bin.raw("FuzzFlowIndependentErrors")
+
+func parse_manifest(seeds: Int) -> Int
+uses io:
+    if flow_properties:
+        if parse_target == PARSER:
+            bin.raw("\nParserProperties\t")
+            bin.raw(PARSER_INPUTS)
+            return bin.raw("\nparser-properties-v1\t")
+        bin.raw("\nFlowProperties\t")
+        bin.raw(FLOW_INPUTS)
+        return bin.raw("\nflow-properties-v1\t")
+    bin.byte0(10)
+    parse_name()
+    bin.byte0(9)
+    str.emit(seeds)
+    if parse_target >= VALID:
+        return bin.raw("\nflow-vectors-v1\t")
+    return bin.raw("\nbyte-mutations-v1\t")
+
+func audit_syntax() -> Int
+uses io:
+    pinned(-100, "compiler/frontend/syntax/layout.go",
+        "e7301f93e9be751180857a16c710d04dc3da6e27505ad0ced57d599b513b4e70")
+    pinned(-100, "compiler/frontend/syntax/flow_source_locations.go",
+        "1301b51da9433f9a4c7e5240528140f9b0cef81e85d131324102af33c4081c18")
+    pinned(-100, "compiler/frontend/syntax/ergonomics.go",
+        "000314a5399096adb8f22a839eb85753b5d18549262a74c7487cb147eff33eee")
+    pinned(-100, "compiler/frontend/syntax/collection_optional_type_grouping.go",
+        "9697a10f848de188aa53c0f7188213477d89e35d4abafd507a69fe663a1f2f63")
+    pinned(-100, "compiler/frontend/syntax/match_patterns.go",
+        "add97b72bba5294849c5fd56775f63554838955c5b7362574566afba49409162")
+    pinned(-100, "compiler/frontend/syntax/parser_test.go",
+        "7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb")
+    pinned(-100, "compiler/frontend/syntax/parser_capsule_structs_test.go",
+        "cdd36fd1539f84ceb11df349cc71243bd3602a5c089bea6782a42709cd364c41")
+    pinned(-100, "compiler/frontend/syntax/parser_types_stmt_core.go",
+        "37500ceab69635322d38991ae1f7ef859740d41d86315210a127d4eac8a02901")
+    pinned(-100, "compiler/frontend/syntax/parser_exprs.go",
+        "03db3b51c8b50337969df1c44814259c5fcef2406dca21173b272871ec6a4cc1")
+    pinned(-100, "compiler/frontend/syntax/frontend_core_parse_view_decl.go",
+        "6762a9ede676de1237f3adaed78517cfcaddf75c5fd5fd0e17199d1eaf037995")
+    pinned(-100, "compiler/frontend/syntax/flow_parser_properties_test.go",
+        "0ac900f81d188eaab938b256d0d12dbb82712fb388d7d0cf9ca16b84a74b9164")
+    pinned(-100, "compiler/frontend/syntax/parser.go",
+        "d184b50681af68de5240d563e107c66b40ddc97fff1c1e6396c3add88b8f6dd7")
+    pinned(-100, "compiler/frontend/syntax/flow.go",
+        "e1fe08a043b38c5005b639f235b6564664b0e595f6de2aee520d4d4be130381e")
+    pinned(-100, "compiler/frontend/syntax/parser_recovery_flow.go",
+        "ea253bcabd462ee8f8cf48ec8c4f7ca8204313a7b56aeb4d866481614474506c")
+    pinned(-100, "compiler/frontend/syntax/frontend_core.go",
+        "77bbaf2760f1024809a37af0bb593e5a27595ac8ddb8cf3aaa9cb5aafcf5e4af")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzParser")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowFileDiagnostics")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowValidPrograms")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowIndependentErrors")
+    for t in 1..<5:
+        parse_target = t
+        if t == PARSER || t == DIAGNOSTICS:
+            verify_flow_properties()
+        let id = corpus()
+        parse_name()
+        field(count())
+        bin.byte0(9)
+        str.emit(id)
+        bin.byte0(10)
+        bin.send(1)
+        bin.rewind(0)
+    parse_target = 0
+    return 0

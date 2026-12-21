@@ -239,6 +239,21 @@ for scenario in dev dev_morph dev_watch dev_present; do
   timeout 30s node "testdata/selfhost/$scenario.mjs" "$stage0" "$stage2" "$work"
 done
 timeout 45s node testdata/selfhost/tests.mjs "$stage0" "$stage2" "$work"
+timeout 150s node testdata/selfhost/native_verify.mjs "$stage0" "$stage2" "$work"
+timeout 240s node testdata/selfhost/native_affected.mjs "$stage0" "$stage2" "$work"
+native "$stage2" build -I tetra-compiler -I . testdata/selfhost/native_history.t4 \
+  -o "$work/native-history"
+native "$stage2" build -I tetra-compiler -I . tools/native_verify/main.t4 -o "$work/native-verify"
+for scenario in bisect retention limits property typed mutate performance scheduling \
+  runners budget image units eviction cache-pressure costs reports gate instability workflow \
+  affected experiments assets asset-profiles generation; do
+  mkdir "$work/$scenario"
+  if [[ $scenario == budget ]]; then
+    cp -- testdata/selfhost/compiler_budget.t4src "$work/$scenario/"
+  fi
+  cp -- "$work/native-verify" "$work/$scenario/verify"
+  timeout 240s env -C "$work/$scenario" PATH='' "$work/native-history" "$stage2" "$scenario"
+done
 timeout 60s node testdata/selfhost/modules.mjs "$stage0" "$stage2" "$work"
 python3 -B scripts/tools/selfhost_assets.py
 timeout 45s node testdata/selfhost/scaffold.mjs "$stage0" "$stage2" "$work"

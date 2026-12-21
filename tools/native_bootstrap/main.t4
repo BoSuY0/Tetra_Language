@@ -1,0 +1,130 @@
+// Linux x64, from trusted sources only. The driver can itself be built
+// directly with the raw pinned seed. It never searches PATH for a compiler.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.sources as sources
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.bundle as bundle
+import runtime.clock as clock
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.inflate as inflate
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_elf as native
+
+const USAGE: String = "build DIR|recover DIR EXE SHA|prove DIR PINS|installed/samples DIR BIN PINS"
+var scratch: wire.Buffer
+var reference: wire.Buffer
+var output: wire.Buffer
+var errors: wire.Buffer
+var work: Int
+var temporary: Int
+var cache: Int
+var empty: Int
+var image: Int
+var logs: Int
+var release: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func argument(at: Int) -> Int
+uses io:
+    let s = host.argument_view(at)
+    let id = str.intern(s)
+    require(s.len > 0 && id == paths.clean(s) && !str.is(id, "/") &&
+        !str.is(id, ".") && !str.is(paths.leaf(id), ".."), "expected canonical path")
+    return id
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    let target = host.next_arg(action)
+    let prior = host.next_arg(target)
+    let hash = host.next_arg(prior)
+    let recover = host.argument(action, "recover")
+    let proving = host.argument(action, "prove")
+    let minimal = host.argument(action, "installed")
+    let samples = host.argument(action, "samples")
+    require(target < end && ((recover || minimal || samples) && hash < end &&
+        host.next_arg(hash) == end ||
+        proving && prior < end && hash == end ||
+        host.argument(action, "build") && prior == end), USAGE)
+    linux.syscall1(95u64, 63u64)
+    let dest = argument(target)
+    let parent = directory(-100, paths.parent(dest), false)
+    let leaf = paths.leaf(dest)
+    require(files.open(parent, str.text(leaf), 0x200000) == -2, "destination must be new")
+    scratch = wire.allocate(16777217)
+    reference = wire.allocate(16777217)
+    output = wire.allocate(1048576)
+    errors = wire.allocate(1048576)
+    defer:
+        wire.close(scratch)
+        wire.close(reference)
+        wire.close(output)
+        wire.close(errors)
+    require(scratch.status == 0 && reference.status == 0 && output.status == 0 &&
+        errors.status == 0, "cannot allocate bootstrap buffers")
+    let mark = bin.pos()
+    bin.raw(".native-bootstrap-")
+    bin.decimal64(clock.wall() as u64)
+    bin.byte0(45)
+    bin.number(linux.syscall0(39u64) as Int)
+    let staging = str.capture(mark)
+    let base = paths.absolute(paths.join(paths.parent(dest), staging))
+    work = files.create_dir(parent, str.text(staging))
+    stream.write(2, str.text(base))
+    stream.write(2, wire.text_view("\n"))
+    logs = files.create_dir(work, wire.text_view("logs"))
+    image = files.create_dir(work, wire.text_view("source"))
+    release = files.create_dir(work, wire.text_view("release"))
+    temporary = paths.child(base, "tmp")
+    cache = paths.child(base, "cache")
+    empty = paths.child(base, "empty")
+    linux.close(files.create_dir(work, wire.text_view("cache")) as i64)
+    linux.close(files.create_dir(work, wire.text_view("empty")) as i64)
+    linux.close(files.create_dir(work, wire.text_view("tmp")) as i64)
+    if samples:
+        sample_suite(base, argument(prior), argument(hash))
+    else if minimal:
+        installed(base, argument(prior), argument(hash))
+    else:
+        var expected = str.literal(RAW)
+        if recover:
+            expected = str.intern(host.argument_view(hash))
+            restore(argument(prior), expected)
+        else:
+            unpack()
+        let count = snapshot(recover)
+        if proving:
+            prove(base, count, argument(prior))
+        else:
+            require(linux.syscall1(81u64, image as u64) == 0i64, "cannot enter source snapshot")
+            build(recover, expected)
+    // Publish a release or a proof in a single no-replace rename.
+    let from = str.terminated(str.literal("release"))
+    let to = str.terminated(leaf)
+    require(linux.fsync(release as i64) == 0i64, "cannot sync release")
+    unsafe:
+        require(linux.syscall5(316u64, work as u64, from.data as u64, parent as u64,
+            to.data as u64, 1u64) == 0i64, "cannot publish new release")
+    require(linux.fsync(parent as i64) == 0i64 && linux.fsync(work as i64) == 0i64,
+        "published but cannot sync parent directories")
+    return stream.write(1, bin.view())

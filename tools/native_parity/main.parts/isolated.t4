@@ -1,0 +1,227 @@
+// The host profile is the reviewed 52-file list with one space between
+// digest and path. Authenticate it before interpreting any mount names.
+module main
+
+const PROFILE: String = "a827e51ab437057f743662ace662c85a533aeb095721c6c5ebed712ed842e578"
+const HOST_LIST: String = "28c81575730077e6f1f81bb2a7bd48677fc9356f0c15e2ae002c53edc4a893c8"
+const ORDERED: String = "ad4a4d401a399984ac93cefa0170c52621282eb570e94480a63f0468b958bf28"
+const BWRAP: String = "/usr/bin/bwrap"
+
+func operand(at: Int) -> Int
+uses io:
+    let name = host.argument_view(at)
+    require(name.len > 0 && paths.clean(name) == str.intern(name), "expected a canonical path")
+    return paths.absolute(str.intern(name))
+
+func hash_file(path: Int) -> Int
+uses io:
+    let fd = files.source(str.text(path))
+    if fd < 0:
+        return host.failure("missing replay input: ", str.text(path))
+    let hash = str.intern(digest.measure(fd).hash)
+    linux.close(fd as i64)
+    return hash
+
+func attest(profile: wire.View) -> Int
+uses io:
+    require(files.equal(digest.hex(profile), PROFILE), "unapproved isolation profile")
+    let mark = bin.pos()
+    var at = 0
+    for i in 0..<52:
+        let end = until(profile, at, 10)
+        let path = str.intern(paths.slice(profile, at + 65, end))
+        let hash = hash_file(path)
+        if hash != str.intern(paths.slice(profile, at, at + 64)):
+            return host.failure("changed system dependency: ", str.text(path))
+        str.emit(hash)
+        bin.raw("  ")
+        str.emit(path)
+        bin.byte0(10)
+        at = end + 1
+    require(at == profile.len && files.equal(digest.hex(bin.tail(mark)), HOST_LIST),
+        "historical host list differs")
+    return str.capture(mark)
+
+func option(id: Int) -> Int
+uses io:
+    str.emit(id)
+    return bin.byte0(0)
+
+func token_arg(value: borrow String) -> Int:
+    bin.raw(value)
+    return bin.byte0(0)
+
+func bind(id: Int, target: borrow String) -> Int
+uses io:
+    token_arg("--ro-bind")
+    option(id)
+    return token_arg(target)
+
+func arguments(profile: wire.View, file: Int, compiler: Int, dir: Int) -> Int
+uses io:
+    token_arg("--unshare-all")
+    token_arg("--die-with-parent")
+    token_arg("--new-session")
+    token_arg("--clearenv")
+    token_arg("--proc")
+    token_arg("/proc")
+    token_arg("--dev")
+    token_arg("/dev")
+    token_arg("--dir")
+    token_arg("/empty")
+    token_arg("--setenv")
+    token_arg("PATH")
+    token_arg("/empty")
+    var at = 0
+    while at < profile.len:
+        let end = until(profile, at, 10)
+        let file_id = str.intern(paths.slice(profile, at + 65, end))
+        token_arg("--ro-bind")
+        option(file_id)
+        option(file_id)
+        at = end + 1
+    bind(str.intern(files.executable()), "/parity")
+    bind(file, "/corpus")
+    bind(compiler, "/compiler")
+    token_arg("--bind")
+    option(dir)
+    token_arg("/out")
+    token_arg("--chdir")
+    token_arg("/out")
+    return bin.pos()
+
+func replay_arg(cmd: inout process.Command, value: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(value)) == 0, "invalid replay argument")
+    return option(value)
+
+func retain(dir: Int, name: borrow String, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(str.literal(name)), bytes, 256)
+
+// The mount list alone exceeds process.Command's 128 argument limit.
+// Pass a sealed, NUL-delimited argument file to bwrap, never a shell.
+func launch(dir: Int, key: Int) -> Int
+uses io, link:
+    retain(dir, "mounts.argv", bin.view())
+    let fd = worker.memory()
+    require(stream.send(fd, bin.view()) && linux.lseek(fd as i64, 0i64, 0) == 0i64,
+        "cannot prepare namespace arguments")
+    worker.seal(fd)
+    require(linux.syscall3(72u64, fd as u64, 2u64, 0u64) == 0i64, "cannot pass arguments")
+    bin.rewind(0)
+    bin.number(fd)
+    var cmd = process.command(BWRAP)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.arg("--args") == 0 &&
+        process.arg_view(cmd, bin.view()) == 0, "invalid namespace command")
+    bin.rewind(0)
+    require(cmd.arg("--") == 0, "cannot separate replay command")
+    replay_arg(cmd, str.literal("/parity"))
+    replay_arg(cmd, str.literal("run"))
+    replay_arg(cmd, str.literal("/corpus"))
+    replay_arg(cmd, str.literal("/compiler"))
+    replay_arg(cmd, str.literal("/out/replay"))
+    replay_arg(cmd, str.literal("4"))
+    if key != 0:
+        replay_arg(cmd, key)
+    retain(dir, "launch.argv", bin.view())
+    bin.rewind(0)
+    var out = wire.allocate(4096)
+    var err = wire.allocate(2097152)
+    defer:
+        wire.close(out)
+        wire.close(err)
+    let result = supervised.run(cmd, out, err, 3600000)
+    linux.close(fd as i64)
+    process.close_command(cmd)
+    let stdout = wire.view(out, 0, result.stdout_len)
+    let stderr = wire.view(err, 0, result.stderr_len)
+    retain(dir, "stdout", stdout)
+    retain(dir, "stderr", stderr)
+    bin.number(result.status)
+    bin.byte0(9)
+    bin.number(result.exit.status)
+    bin.byte0(9)
+    bin.number(result.exit.signal)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(10)
+    retain(dir, "exit", bin.view())
+    bin.rewind(0)
+    stream.write(2, stderr)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0 &&
+        result.exit.code == 0 && stderr.len == 0, "isolated replay failed")
+    return str.intern(stdout)
+
+func result_identity(dir: Int, compiler: Int, full: Bool) -> Int
+uses io:
+    var buf = wire.allocate(1048577)
+    defer:
+        wire.close(buf)
+    let n = files.read(dir, wire.text_view("replay/results.tsv"), buf)
+    let rows = wire.view(buf, 0, n)
+    bin.raw("corpus\t")
+    bin.append(corpus.fingerprint())
+    bin.raw("\ncompiler\t")
+    str.emit(compiler)
+    bin.byte0(10)
+    let begin = bin.pos()
+    require(n > begin && bin.compare(paths.slice(rows, 0, begin), bin.view()) == 0,
+        "replay identity mismatch")
+    bin.rewind(0)
+    if full:
+        require(files.equal(digest.hex(paths.slice(rows, begin, n)), ORDERED),
+            "ordered observations differ from the reviewed comparison")
+    return str.intern(digest.hex(rows))
+
+func proof_line(name: borrow String, hash: Int) -> Int
+uses io:
+    str.emit(hash)
+    bin.raw("  ")
+    bin.raw(name)
+    return bin.byte0(10)
+
+func isolated(path: Int, exe: Int, dest: Int, config: Int, selected: Int, end: Int) -> Int
+uses io, link:
+    linux.syscall1(95u64, 63u64)
+    let file = operand(path)
+    let compiler = operand(exe)
+    let directory = operand(dest)
+    var buf = wire.allocate(16385)
+    defer:
+        wire.close(buf)
+    let n = files.read(-100, host.argument_view(config), buf)
+    require(n > 0, "missing host profile")
+    let profile = wire.view(buf, 0, n)
+    let host_list = attest(profile)
+    let identity = hash_file(compiler)
+    let reader = hash_file(str.intern(files.executable()))
+    let sandbox = hash_file(str.literal(BWRAP))
+    require(bin.compare(str.text(hash_file(file)), corpus.fingerprint()) == 0,
+        "wrong portable corpus")
+    var key = 0
+    if selected < end:
+        key = str.intern(host.argument_view(selected))
+        require(key != 0, "empty historical key")
+    let dir = paths.directories(directory, true)
+    defer:
+        linux.close(dir as i64)
+    retain(dir, "host.sha256", str.text(host_list))
+    arguments(profile, file, compiler, directory)
+    let summary = launch(dir, key)
+    require(attest(profile) == host_list && hash_file(compiler) == identity &&
+        hash_file(str.intern(files.executable())) == reader &&
+        hash_file(str.literal(BWRAP)) == sandbox, "replay input changed")
+    let observed_hash = result_identity(dir, identity, key == 0)
+    proof_line("parity", reader)
+    proof_line(BWRAP, sandbox)
+    proof_line("host.sha256", str.literal(HOST_LIST))
+    proof_line("replay/candidate", identity)
+    proof_line("replay/results.tsv", observed_hash)
+    if key == 0:
+        let expected_text = "observations=12270 reviewed-check=444 reviewed-build=286 failures=0\n"
+        require(str.is(summary, expected_text), "incomplete full comparison")
+        retain(dir, "full.sha256", bin.view())
+    else:
+        retain(dir, "single.sha256", bin.view())
+    return stream.write(1, str.text(summary))

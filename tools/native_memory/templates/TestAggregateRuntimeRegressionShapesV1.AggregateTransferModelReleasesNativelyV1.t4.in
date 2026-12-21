@@ -1,0 +1,50 @@
+
+struct Model:
+    bytes: []u8
+    words: []i32
+    capacity: Int
+    limit: Int
+
+func header_words() -> Int:
+    return 4
+
+func line_base(model: borrow Model) -> Int:
+    return 1
+
+func model_init(bytes: []u8, words: []i32, capacity: Int, limit: Int) -> Model
+uses mem:
+    var model: Model = Model(
+        bytes: bytes,
+        words: words,
+        capacity: capacity,
+        limit: limit,
+    )
+    if capacity <= 0 || limit <= 0:
+        model.capacity = -1
+        return model
+    if header_words() > words.len:
+        model.capacity = -1
+        return model
+    var i: Int = 0
+    while i < header_words():
+        model.words[i] = 0
+        i = i + 1
+    model.words[0] = 7
+    model.words[line_base(model)] = 35
+    return model
+
+func step() -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(1024)
+    var slots: []i32 = core.make_i32(1024)
+    let model: Model = model_init(raw, slots, 1024, 8)
+    return model.words[0] + model.words[1] + model.capacity - 1066
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var total: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        total = total + step()
+        i = i + 1
+    return total

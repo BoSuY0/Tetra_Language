@@ -337,7 +337,9 @@ func TestTestAllValidatesTestRunnerJSONReport(t *testing.T) {
 		t.Fatalf("read test_all: %v", err)
 	}
 	want := `go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json"`
-	if !strings.Contains(string(raw), want) {
+	if !strings.Contains(string(raw), want) ||
+		!strings.Contains(string(raw), "--source-roots=examples,lib,packages") ||
+		!strings.Contains(string(raw), "validate-test-report --run-native=./tetra") {
 		t.Fatalf("test_all missing test report validation %q", want)
 	}
 }

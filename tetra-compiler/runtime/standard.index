@@ -226,7 +226,7 @@ lib.core.json
 4421a92556bd6c3611b5444b0dd27168d7d3d93ef24fb849550a881ac8eeae30
 lib.core.json.codec
 +lib/core/json/codec.tetra
-395655e3b88caf7a294efc3206bfa3d13b06cc621562b05ba8ba178c4406eca7
+4fc2c64673637aaa744f495551fb5a7727846ca0d955adaffe528d6b1b5dbebb
 lib.core.json.stream
 +lib/core/json/stream.tetra
 83a633d7115f21de64434dd1a3534eae9f4541932c62c01108914d3defbddf95

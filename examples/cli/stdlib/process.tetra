@@ -105,6 +105,14 @@ uses io, link:
     let timeout = capture.output(blocked, output, error, 50)
     if timeout.status != -110 || timeout.exit.signal != 9:
         return 19
+    // The leader exits first. Its child holds both pipes until the group
+    // deadline; preserve the leader's real status and cancel the descendant.
+    var tree = shell("/bin/sleep 30 & printf ready; exit 7")
+    defer:
+        process.close_command(tree)
+    let group = capture.output_group(tree, output, error, 250)
+    if group.status != -110 || group.exit.code != 7 || group.stdout_len != 5:
+        return 21
     return 0
 
 func main() -> Int

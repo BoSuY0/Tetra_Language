@@ -1,0 +1,124 @@
+// The parent recognizes only input diagnostics. A missing file, failed
+// allocation, panic or truncated frame must not count as a parser refusal.
+module main
+
+func capsule_reason(reason: wire.View) -> Bool:
+    return files.equal(reason, "invalid metadata escape\n") ||
+        files.equal(reason, "invalid byte in quoted value\n") ||
+        files.equal(reason, "unterminated quoted value\n") ||
+        files.equal(reason, "unterminated quoted argument\n") ||
+        files.equal(reason, "too many metadata fields\n") ||
+        files.equal(reason, "expected space after quoted value\n") ||
+        files.equal(reason, "empty value or too many Capsule fields\n") ||
+        files.equal(reason, "duplicate Capsule field\n") ||
+        files.equal(reason, "duplicate Capsule value\n") ||
+        files.equal(reason, "expected a relative path within the project\n") ||
+        files.equal(reason, "unsupported target in Capsule\n") ||
+        files.equal(reason, "only object artifacts have a target\n") ||
+        files.equal(reason, "invalid artifact kind or extension\n") ||
+        files.equal(reason, "invalid Capsule policy\n") ||
+        files.equal(reason, "expected a single nonempty value\n") ||
+        files.equal(reason, "invalid Capsule ID\n") ||
+        files.equal(reason, "invalid Capsule name\n") ||
+        files.equal(reason, "expected quoted Capsule field\n") ||
+        files.equal(reason, "invalid service ID\n") ||
+        files.equal(reason, "invalid service constraint\n") ||
+        files.equal(reason, "invalid native name\n") ||
+        files.equal(reason, "invalid native path\n") ||
+        files.equal(reason, "unknown native field\n") ||
+        files.equal(reason, "expected a native string list\n") ||
+        files.equal(reason, "invalid semantic version\n") ||
+        files.equal(reason, "invalid dependency ID or constraint\n") ||
+        files.equal(reason, "unknown Capsule field or missing value\n") ||
+        files.equal(reason, "invalid or duplicate manifest schema\n") ||
+        files.equal(reason, "unknown Capsule field\n") ||
+        files.equal(reason, "unknown permission\n") ||
+        files.equal(reason, "unknown permission scope\n") ||
+        files.equal(reason, "invalid scope argument\n") ||
+        files.equal(reason, "invalid Capsule scope\n") ||
+        files.equal(reason, "unknown effect\n")
+
+func capsule_diagnostic(src: wire.View, err: wire.View) -> Bool
+uses io:
+    if files.equal(err, "Capsule must declare a name, ID and version\n") ||
+       files.equal(err, "expected sha256 digest\n") ||
+       files.equal(err, "non-hexadecimal or non-canonical sha256 digest\n") ||
+       files.equal(err, "ffi.deny conflicts with delegated foreign access\n") ||
+       files.equal(err, "invalid path\n"):
+        return true
+    if err.len < 9 || !files.equal(response_slice(err, 0, 5), "line "):
+        return false
+    var row = 0
+    var at = 5
+    while at < 10:
+        let c = wire.view_byte(err, at)
+        if c < 48 || c > 57:
+            break
+        row = row * 10 + c - 48
+        at += 1
+    if row == 0 || wire.view_byte(err, 5) == 48 || wire.view_byte(err, at) != 58 ||
+       wire.view_byte(err, at + 1) != 32 || !capsule_reason(files.suffix(err, at + 2)):
+        return false
+    var current = 1
+    for i in 0..<src.len:
+        if current == row:
+            return true
+        if wire.view_byte(src, i) == 10:
+            current += 1
+    return false
+
+func capsule_refusal(src: wire.View, err: wire.View) -> Int
+uses io:
+    if controls:
+        let bad_id = index == 0 && files.equal(err, "line 2: invalid Capsule ID\n")
+        let outside = (index == 1 || index == 2) &&
+            files.equal(err, "line 4: expected a relative path within the project\n")
+        let duplicate = index == 3 && files.equal(err, "line 5: duplicate Capsule field\n")
+        require(bad_id || outside || duplicate, "wrong strict Capsule refusal")
+    if !capsule_diagnostic(src, err):
+        stream.write(2, err)
+        return host.fail("unexpected Capsule failure")
+    return record_encoding(src, wire.text_view("\x00"), -1)
+
+// Accepted manifests contain grouped fields. Check the original required
+// values and all tuple boundaries independently of the worker's row table.
+func inspect_capsule(src: wire.View, result: wire.View) -> Int
+uses io:
+    require(wire.view_byte(result, 0) == 1, "unframed Capsule refusal")
+    var at = 1
+    var previous = 0
+    var old_key = wire.text_view("")
+    var old_second = wire.text_view("")
+    var old_third = wire.text_view("")
+    while at < result.len:
+        let kind = wire.view_byte(result, at)
+        require(kind >= 1 && kind <= 13 && kind >= previous, "invalid Capsule field kind")
+        if previous < 3 || kind <= 4:
+            require(kind == previous + 1, "missing or duplicate Capsule field")
+        let key = response_blob(result, at + 1)
+        at += 5 + key.len
+        let second_field = response_blob(result, at)
+        at += 4 + second_field.len
+        let third = response_blob(result, at)
+        at += 4 + third.len
+        require(key.len > 0, "empty Capsule field")
+        if kind == 2:
+            require(key.len > 8 && files.equal(response_slice(key, 0, 8), "tetra://"),
+                "invalid Capsule identity")
+        if kind <= 8:
+            require(second_field.len == 0 && third.len == 0, "unexpected Capsule field data")
+        if kind == 9 || kind == 13:
+            require(third.len == 0, "unexpected third Capsule field")
+        if kind == previous:
+            var delta = bin.compare(old_key, key)
+            if delta == 0 && (kind == 11 || kind == 13):
+                delta = bin.compare(old_second, second_field)
+                if delta == 0:
+                    delta = bin.compare(old_third, third)
+            require(delta < 0, "duplicate or unsorted Capsule tuple")
+        previous = kind
+        old_key = key
+        old_second = second_field
+        old_third = third
+    require(previous >= 3 && at == result.len, "incomplete Capsule result")
+    return record_encoding(src, result, result.len)

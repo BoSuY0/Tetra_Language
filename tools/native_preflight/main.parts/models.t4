@@ -1,0 +1,173 @@
+// Exercise the freestanding objects in an ordinary Linux user process.
+// No driver or kernel image is installed or run.
+module main
+
+const API_SOURCE: String = "testdata/selfhost/code_models.t4"
+const API_SHA: String = "4a87d0bdc8dfa97b82c64530600511d4ede84664fe6d7bfd3a4936ac9c696f2b"
+const PEER_SOURCE: String = "testdata/selfhost/code_models.c"
+const PEER_SHA: String = "6d3861e08c03eb7fa9f333d60d17ac3b62cabe565bb2a733ad8fb38b57e2ebbf"
+const RING_SOURCE: String = "examples/drivers/tetra-linux-drv/module/ring.t4"
+const RING_SHA: String = "9f3d945b0e5d5422e7242709d6ed55c89242a9c942506c43b3f82f804fe5b669"
+const TARGET: String = "--target x86_64-freestanding"
+const THUNK: String = "--kernel-return-thunk"
+const THUNK_REASON: String = "--kernel-return-thunk requires --code-model=kernel and --emit obj"
+
+func model_tools() -> Int
+uses io:
+    facility(str.literal("/usr/bin/clang"))
+    facility(str.literal("/usr/bin/ld.lld"))
+    facility(str.literal("/usr/bin/readelf"))
+    facility(str.literal("/usr/bin/objdump"))
+    return str.capture(0)
+
+func model_inputs() -> Int
+uses io, link:
+    pinned_input(API_SOURCE, API_SHA)
+    pinned_input(PEER_SOURCE, PEER_SHA)
+    pinned_input(RING_SOURCE, RING_SHA)
+    bin.raw("ENTRY(_start)\n")
+    bin.raw("PHDRS { text PT_LOAD FLAGS(5); far PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }\n")
+    bin.raw("SECTIONS {\n")
+    bin.raw("  .text 0x400000 : { *(.text*) *(.ltext*) *(.rodata*) *(.lrodata*) } :text\n")
+    bin.raw("  .foreign 0x100000000 : AT(0x410000) { *(.foreign) } :far\n")
+    bin.raw("  .bss 0x120000000 : AT(0x420000) { *(.bss*) *(.lbss*) } :data\n}\n")
+    input("far.ld", str.text(str.capture(0)))
+    let entry = wire.text_view("@export(\"kernel_main\")\nfunc enter() -> Int:\n    return 42\n")
+    input("entry.t4", entry)
+    var cmd = command_env("/usr/bin/clang")
+    words(cmd, "-fno-pic -mcmodel=large -O2 -ffreestanding -fno-stack-protector -c")
+    arg(cmd, PEER_SOURCE)
+    words(cmd, "-o client.o")
+    asm_launch(cmd)
+    return asm_product("client.o", false)
+
+func model_object(model: borrow String, obj: borrow String, ring: Bool) -> Int
+uses io, link:
+    let thunk = files.equal(wire.text_view(model), "kernel")
+    let large = files.equal(wire.text_view(model), "large")
+    absent(obj)
+    var cmd = driver()
+    arg(cmd, "build")
+    words(cmd, TARGET)
+    words(cmd, "--emit obj --code-model")
+    arg(cmd, model)
+    arg(cmd, "--no-red-zone")
+    if thunk:
+        arg(cmd, THUNK)
+    if ring:
+        arg(cmd, RING_SOURCE)
+    else:
+        arg(cmd, API_SOURCE)
+    arg(cmd, "-o")
+    arg(cmd, obj)
+    asm_launch(cmd)
+    asm_product(obj, false)
+    var table = command_env("/usr/bin/readelf")
+    arg(table, "-Wr")
+    arg(table, obj)
+    asm_launch(table)
+    require(model_relocations(out, thunk, large, ring), "incorrect code model relocations")
+    var disasm = command_env("/usr/bin/objdump")
+    arg(disasm, "-d")
+    arg(disasm, obj)
+    asm_launch(disasm)
+    require(model_code(out, thunk), "unexpected return or vector instruction")
+    if ring && thunk:
+        var symbols = command_env("/usr/bin/readelf")
+        arg(symbols, "-Ws")
+        arg(symbols, obj)
+        asm_launch(symbols)
+        require(model_bodies(out) == 5, "expected five local ring bodies")
+    return 0
+
+// Check actual virtual addresses, not just the script supplied to ld.lld.
+func far_image(image: wire.View) -> Bool:
+    if image.len < 64 || elf.little(image, 54, 2) != 56u64:
+        return false
+    let segments = elf.little(image, 56, 2) as Int
+    let start = elf.little(image, 32, 8)
+    if segments * 56 > image.len || start > (image.len - segments * 56) as u64:
+        return false
+    var near = false
+    var foreign = false
+    var data = false
+    for i in 0..<segments:
+        let at = start as Int + i * 56
+        if elf.little(image, at, 4) != 1u64 || elf.little(image, at + 40, 8) == 0u64:
+            continue
+        let address = elf.little(image, at + 16, 8)
+        let flags = elf.little(image, at + 4, 4)
+        if address == 0x400000u64 && flags == 5u64:
+            near = true
+        if address == 0x100000000u64 && flags == 5u64:
+            foreign = true
+        if address == 0x120000000u64 && flags == 6u64:
+            data = true
+    return near && foreign && data
+
+func run_model(model: borrow String, api: borrow String, ring: borrow String,
+    exe: borrow String,
+    path: borrow String) -> Int
+uses io, link:
+    model_object(model, api, false)
+    model_object(model, ring, true)
+    var cmd = command_env("/usr/bin/ld.lld")
+    arg(cmd, "-static")
+    let large = files.equal(wire.text_view(model), "large")
+    if large:
+        words(cmd, "-T far.ld")
+    arg(cmd, "client.o")
+    arg(cmd, ring)
+    arg(cmd, api)
+    arg(cmd, "-o")
+    arg(cmd, exe)
+    asm_launch(cmd)
+    asm_product(exe, false)
+    require(far_image(read(folder, str.literal(exe))) == large, "incorrect code model layout")
+    return asm_run(path)
+
+func bad_model(options: borrow String, freestanding: Bool, reason: borrow String) -> Int
+uses io, link:
+    absent("kernel.bad")
+    var cmd = driver()
+    arg(cmd, "build")
+    if freestanding:
+        words(cmd, TARGET)
+    words(cmd, options)
+    words(cmd, "entry.t4 -o kernel.bad")
+    let id = command_id()
+    let code = launch(cmd, id, 24000)
+    if code != 1 || out.len != 0 || marker(err, reason) < 0:
+        stream.write(2, err)
+        return host.failure("wrong code model refusal: ", str.text(id))
+    return absent("kernel.bad")
+
+func model_cases() -> Int
+uses io, link:
+    deadline = clock.now() + 45000000000i64
+    native_stage = true
+    assembly_profile = true
+    enter("models")
+    let tools = model_tools()
+    save(str.literal("facilities.sha256"), str.text(tools))
+    model_controls()
+    model_inputs()
+    run_model("small", "small.o", "small-driver.o", "run-small", "./run-small")
+    run_model("kernel", "kernel.o", "kernel-driver.o", "run-kernel", "./run-kernel")
+    run_model("large", "large.o", "large-driver.o", "run-large", "./run-large")
+    require(calls == 26, "incomplete model executions")
+    var cmd = driver()
+    arg(cmd, "build")
+    words(cmd, TARGET)
+    words(cmd, "--code-model=kernel entry.t4 -o kernel")
+    asm_launch(cmd)
+    asm_product("kernel", false)
+    let image = read(folder, str.literal("kernel"))
+    require(elf.little(image, 24, 8) == 0xffffffff80000000u64, "incorrect kernel entry")
+    bad_model("--code-model=kernel", false, "--code-model requires a freestanding x86 target")
+    bad_model("--code-model=unknown", true, "expected --code-model small, kernel or large")
+    bad_model("--emit=obj --kernel-return-thunk", true, THUNK_REASON)
+    bad_model("--code-model=kernel --kernel-return-thunk", true, THUNK_REASON)
+    bad_model("--target=i386-freestanding --code-model=large", false,
+        "--code-model=kernel and large require x86-64")
+    return require(calls == 32 && model_tools() == tools, "incomplete or changed model checks")

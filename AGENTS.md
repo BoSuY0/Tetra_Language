@@ -21,6 +21,16 @@
   `docs/tooling/knowledge_graph_workflow.md`), and `./tetra inspect symbols [PATH...] --format=json`
   for exact Tetra symbols. Always verify decisive claims against current source.
 
+## Local task execution
+
+- Run routine local edits, formatting, builds, tests and index refreshes within the requested
+  scope without asking for confirmation. Respect explicit limits on load and endurance tests.
+- When drafting a `/goal` that includes the final gate, specify a local commit of only the
+  task's changes unless the user forbids commits. A draft does not authorize a commit.
+- If the user explicitly requests that commit directly or in a submitted `/goal`, make it
+  without asking again. If commits are forbidden, finish the permitted checks and report
+  the blocked gate once without asking for an exception.
+
 ## Validation
 
 - Before any heavy gate, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and

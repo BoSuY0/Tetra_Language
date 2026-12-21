@@ -1,0 +1,157 @@
+module main
+
+const PACK: String = "tetra-compiler/seed/linux-x64.gz"
+const PINS: String = "tetra-compiler/seed/linux-x64.sha256"
+const INDEX: String = "tetra-compiler/runtime/toolchain.index"
+const MANIFEST: String = "a787e2313e82dd26251778cede1e9783dcf62fc7d37f02c7250e661c2081c49c"
+const COMPRESSED: String = "7ac2c7e7d413585fcc0a3a32e266f563572eb8c5800c1a99ed3d40d798f83953"
+const RAW: String = "d17f68695f72613b940b9185b79fee0b4ddc2807b06aef759c44d48f1e936975"
+
+func directory(root: Int, id: Int, create: Bool) -> Int
+uses io:
+    let path = str.text(id)
+    var start = 0
+    var fd = files.directory(root, wire.text_view("."), false)
+    if wire.view_byte(path, 0) == 47:
+        linux.close(fd as i64)
+        fd = files.directory(-100, wire.text_view("/"), false)
+        start = 1
+    while start < path.len:
+        var end = start
+        while end < path.len && wire.view_byte(path, end) != 47:
+            end += 1
+        let part = paths.slice(path, start, end)
+        require(fd >= 0 && !files.equal(part, ".."), "invalid bootstrap directory")
+        let next = files.directory(fd, part, create)
+        linux.close(fd as i64)
+        fd = next
+        start = end + 1
+    if fd < 0:
+        host.failure("cannot open directory: ", path)
+    return fd
+
+func read(root: Int, id: Int, buf: inout wire.Buffer) -> wire.View
+uses io:
+    let parent = directory(root, paths.parent(id), false)
+    let name = paths.leaf(id)
+    let fd = files.open(parent, str.text(name), 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        host.failure("expected a regular file: ", str.text(id))
+    let n = files.contents(fd, buf)
+    if n < 0 || !files.current(parent, str.terminated(name).data):
+        host.failure("changed, unreadable or oversized file: ", str.text(id))
+    linux.close(fd as i64)
+    linux.close(parent as i64)
+    return wire.view(buf, 0, n)
+
+func save(dir: Int, name: borrow String, bytes: wire.View, mode: Int) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(str.literal(name)), bytes, mode)
+
+func unpack() -> Int
+uses io:
+    let pins = read(-100, str.literal(PINS), scratch)
+    require(files.equal(digest.hex(pins), MANIFEST), "unapproved seed manifest")
+    let packed = read(-100, str.literal(PACK), scratch)
+    require(files.equal(digest.hex(packed), COMPRESSED), "compressed seed checksum mismatch")
+    let n = inflate.decompress(packed, reference)
+    let raw = wire.view(reference, 0, n)
+    require(files.equal(digest.hex(raw), RAW), "native seed checksum mismatch")
+    require(native.compiler(raw), "invalid native seed")
+    return save(work, "stage0", raw, 320)
+
+// Only accept a previous compiler whose hash was supplied independently.
+func restore(prior: Int, expected: Int) -> Int
+uses io:
+    let bytes = read(-100, prior, scratch)
+    require(str.intern(digest.hex(bytes)) == expected, "prior compiler checksum mismatch")
+    require(native.compiler(bytes), "invalid prior compiler")
+    return save(work, "stage0", bytes, 320)
+
+func collect(root: Int, name: Int, level: Int, suite: Bool) -> Int
+uses io:
+    let dir = directory(root, name, false)
+    entries.start(level)
+    while entries.advance(dir, level):
+        let leaf = entries.name(level)
+        let kind = entries.kind(level)
+        let child = paths.join(name, str.intern(leaf))
+        if kind == 4:
+            if wire.view_byte(leaf, 0) != 46:
+                collect(root, child, level + 1, suite)
+        else if kind != 8:
+            if !suite || kind != 10 || !suite_alias(dir, child, str.intern(leaf)):
+                return host.failure("unexpected special input: ", str.text(child))
+        else if suite:
+            if suite_input(leaf):
+                sources.add_file(str.text(child))
+        else if sources.source(leaf):
+            sources.add(str.text(child))
+    return linux.close(dir as i64) as Int
+
+func fingerprint(id: Int, hash: Int) -> Int
+uses io:
+    str.emit(hash)
+    bin.raw("  ")
+    let name = str.text(id)
+    for i in 0..<name.len:
+        let c = wire.view_byte(name, i)
+        require(c >= 32 && c != 92, "invalid input name")
+    str.emit(id)
+    return bin.byte0(10)
+
+func copy_input(root: Int, id: Int, bytes: wire.View) -> Int
+uses io:
+    let dest = directory(root, paths.parent(id), true)
+    let fd = files.open_mode(dest, str.text(paths.leaf(id)), 193, 256)
+    require(fd >= 0 && stream.send(fd, bytes) && linux.close(fd as i64) == 0i64,
+        "cannot snapshot input")
+    return linux.close(dest as i64) as Int
+
+func snapshot(recover: Bool) -> Int
+uses io:
+    sources.inspect()
+    sources.testing()
+    collect(-100, str.literal("tetra-compiler"), 0, false)
+    collect(-100, str.literal("lib"), 0, false)
+    collect(-100, str.literal("runtime/selfhost"), 0, false)
+    collect(-100, str.literal("tools/native_verify"), 0, false)
+    collect(-100, str.literal("tools/native_bootstrap"), 0, false)
+    sources.add(wire.text_view("tools/native_elf.t4"))
+    sources.add(wire.text_view("examples/cli/smoke/basic/tooling_tests.tetra"))
+    sources.add(wire.text_view("testdata/selfhost/recursive.t4"))
+    if !recover:
+        sources.add(wire.text_view(PINS))
+        sources.add(wire.text_view(PACK))
+    sources.add(wire.text_view(INDEX))
+    let index = read(-100, str.literal(INDEX), reference)
+    require(bundle.trusted(index), "unexpected toolchain index")
+    var at = 0
+    while at < index.len:
+        let item = bundle.entry(index, at)
+        sources.add(item.path)
+        at = item.next
+    let count = sources.finish()
+    let mark = bin.pos()
+    for i in 0..<count:
+        let id = str.intern(sources.path(i))
+        let bytes = read(-100, id, scratch)
+        let hash = str.intern(digest.hex(bytes))
+        if str.is(id, INDEX):
+            require(bin.compare(bytes, index) == 0, "toolchain index changed")
+        if str.is(id, PINS) || str.is(id, PACK):
+            require(str.is(id, PINS) && str.is(hash, MANIFEST) ||
+                str.is(id, PACK) && str.is(hash, COMPRESSED), "seed changed")
+        copy_input(image, id, bytes)
+        fingerprint(id, hash)
+    at = 0
+    while at < index.len:
+        let item = bundle.entry(index, at)
+        let data = read(image, str.intern(item.path), scratch)
+        require(bundle.valid(item, data), "invalid toolchain asset")
+        at = item.next
+    save(work, "source.sha256", bin.tail(mark), 256)
+    let manifest = str.intern(digest.hex(bin.tail(mark)))
+    bin.rewind(mark)
+    fingerprint(str.literal("source.sha256"), manifest)
+    return count

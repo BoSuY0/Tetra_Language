@@ -1,0 +1,64 @@
+module main
+
+func sample(prefix: borrow String) -> Int
+uses io:
+    return str.join(str.literal(prefix), " ", str.literal(SAMPLE))
+
+func target(name: borrow String) -> Int
+uses io, link:
+    let base = str.join(0, "test -I . --target ", str.literal(name))
+    let filter = " -run (?i)^(WRI|fre|las)[a-z]{1,2}$ --timeout=8s --jobs=2 "
+    invoke(str.join(base, filter, str.literal(SAMPLE)), 0)
+    identical("PASS write\nPASS fresh\nPASS last\nTetra tests: 3/3 passed\n")
+    let prefix = str.join(0, "test -I . --report=json --target ", str.literal(name))
+    parsed(str.join(prefix, " --run=^(fresh|mismatch)$ ", str.literal(SAMPLE)), 1)
+    require(str.is(string(0, "target"), name), "wrong test target")
+    let bad = result(results(2, 1), SAMPLE, 1, "fresh", 0)
+    return result(bad, SAMPLE, 2, "mismatch", 1)
+
+func isolation() -> Int
+uses io, link:
+    for jobs in 1..<5:
+        let prefix = str.join(0, "test -I . --report=json --jobs ", number(jobs))
+        parsed(str.join(prefix, " ", str.literal(SAMPLE)), 1)
+        require(str.is(string(0, "target"), "linux-x64"), "unexpected default target")
+        counts(array("files", 1), 4, 3)
+        let fresh = result(results(4, 3), SAMPLE, 0, "write", 0)
+        let mismatch = result(fresh, SAMPLE, 1, "fresh", 0)
+        let last = result(mismatch, SAMPLE, 2, "mismatch", 1)
+        result(last, SAMPLE, 3, "last", 0)
+        require(str.is(string(mismatch, "error"), "exit code 1") &&
+            includes(stderr(), "test entry: __tetra_test_2_mismatch"),
+            "assertion failure lost its identity")
+    return target("linux-x64")
+
+func invalid(flag: borrow String) -> Int
+uses io, link:
+    let args = str.join(0, "test ", str.literal(flag))
+    invoke(str.join(args, " ", str.literal(SAMPLE)), 2)
+    return require(size == 0 && diagnostic > 0, "invalid option did not diagnose")
+
+func selection() -> Int
+uses io, link:
+    parsed(sample("test -I . --format=json --run=none"), 0)
+    results(0, 0)
+    array("files", 0)
+    let empty = str.intern(stdout())
+    parsed(sample("test --require-tests --report=json --run=none"), 2)
+    require(empty == str.intern(stdout()) && includes(stderr(), "no cases matched"),
+        "required selection lost empty report or diagnostic")
+    for jobs in 1..<5:
+        let base = str.literal("test -I . --require-tests --run=^(fresh|last)$")
+        let options = str.join(base, " --jobs=", number(jobs))
+        let paths0 = str.join(str.literal(SAMPLE), " ", str.literal(BASIC))
+        parsed(str.join(options, " --report=json ", paths0), 0)
+        let last = result(results(2, 2), SAMPLE, 1, "fresh", 0)
+        result(last, SAMPLE, 3, "last", 0)
+    invalid("--jobs=5")
+    invalid("--run=([")
+    invalid("--timeout=-2s")
+    invalid("--run=((){999}){999}")
+    parsed(sample("test -I . --list --report=json --run=mismatch"), 0)
+    identity(inventory(1), SAMPLE, 2, "mismatch")
+    invoke(sample("test -I . --list --run=mismatch"), 0)
+    return identical("testdata/selfhost/isolation.t4src:2 mismatch\n")

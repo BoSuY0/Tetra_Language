@@ -1,0 +1,95 @@
+module main
+
+// Verify the complete transcript against the saved inputs before a replay
+// and before publishing a new receipt. Do not execute stored binaries.
+func inspect_series(d: inout doc.Document, id: Int, parent: Int, hash: Int) -> Int
+uses io, link:
+    inspecting = true
+    let result = property_series(d)
+    inspecting = false
+    checked = checks
+    property_receipt(id, parent, result)
+    if str.intern(digest.hex(bin.view())) != hash:
+        return reject("invalid property receipt or trial evidence")
+    return 0
+
+func load_vector(d: borrow doc.Document) -> Int
+uses io:
+    sample_count = doc.integer(d, 0, "cases")
+    if doc.matches(d, doc.field(d, 0, "schema"), "tetra.verify.samples.v2"):
+        typed = true
+        generator = str.literal("tetra.typed.sha256.v1")
+        load_limits(d)
+    if !full_int:
+        bound = doc.integer(d, 0, "bound")
+    jobs = doc.integer(d, 0, "jobs")
+    shrink_limit = doc.integer(d, 0, "shrink_budget")
+    if sample_count < 1 || sample_count > 256 || bound < 1 || bound > 1000000000 ||
+       jobs < 1 || jobs > 4 || shrink_limit < 1 || shrink_limit > 32 ||
+       field(d, 0, "generator") != generator:
+        return reject("invalid property generator or profile")
+    if doc.field(d, 0, "index") != -1:
+        sample_index = doc.integer(d, 0, "index")
+        if sample_index < 0 || sample_index >= sample_count:
+            return reject("invalid sample selection")
+    seed = signed_seed(doc.string(d, doc.field(d, 0, "seed")))
+    compiler = hash_field(d, 0, "compiler_sha256")
+    snapshot = hash_field(d, 0, "source_sha256")
+    if typed:
+        return 0
+    let at = doc.field(d, 0, "samples")
+    let values = doc.token(d, at)
+    if values.kind != codec.ARRAY || values.next != at + sample_count + 1:
+        return reject("incomplete property sample vector")
+    var i = 0
+    while i < sample_count:
+        let item = at + 1 + i
+        let raw = doc.bytes(d, item)
+        if doc.token(d, item).kind != codec.NUMBER || raw.len < 1:
+            return reject("invalid property sample")
+        var x = 0
+        if wire.view_byte(raw, 0) == 45:
+            x = -positive(files.suffix(raw, 1), bound)
+        else if !files.equal(raw, "0"):
+            x = positive(raw, bound)
+        if x != sample(i):
+            return reject("recorded vector does not match generator")
+        samples[i] = x
+        i += 1
+    return i
+
+func load_property(d: inout doc.Document) -> Int
+uses io, link:
+    let base = files.directory(-100, wire.text_view(".cache"), false)
+    if base < 0:
+        return reject("missing property cache")
+    let dir = files.directory(base, wire.text_view("native-property"), false)
+    linux.close(base as i64)
+    if dir < 0 || !files.owned_directory(dir, false):
+        return reject("invalid property store")
+    experiment = files.directory(dir, files.basename(str.text(replay_property)), false)
+    linux.close(dir as i64)
+    if experiment < 0 || !files.owned_directory(experiment, true):
+        return reject("missing private property record")
+    defer:
+        linux.close(experiment as i64)
+    evidence(d, experiment, "receipt.json", 0)
+    let hash = str.intern(digest.hex(wire.view(d.body, 0, d.size)))
+    var parent = 0
+    if doc.field(d, 0, "replay_of") != -1:
+        parent = field(d, 0, "replay_of")
+        if !record_id(parent, ".cache/native-property") ||
+           time_order(parent, replay_property) >= 0:
+            return reject("invalid property replay parent")
+    plan = hash_field(d, 0, "plan_sha256")
+    evidence(d, experiment, "plan.json", plan)
+    load_vector(d)
+    let source = content(experiment, wire.text_view("predicate.t4"), d.body)
+    if source.len == 0 || !wire.no_nul(source) || str.intern(digest.hex(source)) != snapshot:
+        return reject("incorrect saved predicate")
+    predicate = str.intern(source)
+    invariant_signature(experiment)
+    if property_plan() != plan:
+        return reject("property plan mismatch")
+    check_hash(experiment, "compiler", compiler)
+    return inspect_series(d, replay_property, parent, hash)

@@ -1,0 +1,225 @@
+@TestTestCommandRunsDefaultTargetSuitesWithoutProject
+x86.0	target model
+x86.1	i386 SysV classifier
+x86.2	varargs and sret ABI
+x86.3	pointer FFI object smoke
+x86.4	c_int FFI object smoke
+x86.5	c_uint FFI object smoke
+x86.6	ILP32 native/libc FFI object smoke
+x86.7	ref FFI null-return diagnostics
+x86.8	function-pointer FFI diagnostics
+x86.9	source native scalar diagnostics
+x86.10	stdout executable smoke
+x86.11	stderr fd runtime smoke
+x86.12	allocator executable smoke
+x86.13	allocator failure executable smoke
+x86.14	raw memory bounds executable smoke
+x86.15	raw pointer slot executable smoke
+x86.16	raw pointer offset slot executable smoke
+x86.17	island free executable smoke
+x86.18	stdlib runtime boundary diagnostics
+x86.19	filesystem runtime smoke
+x86.20	filesystem scheduler composition smoke
+x86.21	time runtime smoke
+x86.22	single-actor self-host runtime smoke
+x86.23	single-task self-host runtime smoke
+x86.24	typed-task self-host runtime smoke
+x86.25	staged typed-task self-host runtime smoke
+x86.26	task-group self-host runtime smoke
+x86.27	typed-task-group self-host runtime smoke
+x86.28	actor-state self-host runtime smoke
+x86.29	ctx_switch object smoke
+x86.30	target runtime boundary diagnostics
+x86.31	networking runtime boundary diagnostics
+x86.32	networking lifecycle runtime smoke
+x86.33	surface/distributed runtime boundary diagnostics
+x86.34	pointer atomic ABI width
+x86.35	owner-token CallABI v3 unsupported diagnostic
+x86.36	object ABI smoke
+x86.37	atomic ABI object
+x86.38	executable matrix smoke
+x86.summary	Tetra tests: 39/39 passed	Tetra tests: 37/37 passed
+x86.list	0
+x64.0	target model
+x64.1	SysV classifier
+x64.2	SysV varargs and aggregates
+x64.3	source native scalar diagnostics
+x64.4	pointer FFI regression smoke
+x64.5	c_int FFI object smoke
+x64.6	c_uint FFI object smoke
+x64.7	filesystem scheduler composition smoke
+x64.8	networking runtime smoke
+x64.9	scheduler restriction regression smoke
+x64.10	pointer atomic ABI width
+x64.11	object ABI smoke
+x64.12	atomic ABI object
+x64.13	executable matrix smoke
+x64.summary	Tetra tests: 14/14 passed
+x64.list	0
+x32.0	target model
+x32.1	SysV classifier
+x32.2	SysV varargs and aggregates
+x32.3	pointer FFI object smoke
+x32.4	c_int FFI object smoke
+x32.5	c_uint FFI object smoke
+x32.6	ILP32 native/libc FFI object smoke
+x32.7	ref FFI null-return diagnostics
+x32.8	function-pointer FFI diagnostics
+x32.9	source native scalar diagnostics
+x32.10	stdout executable smoke
+x32.11	stderr fd runtime smoke
+x32.12	allocator executable smoke
+x32.13	allocator failure executable smoke
+x32.14	raw memory bounds executable smoke
+x32.15	raw pointer slot executable smoke
+x32.16	raw pointer offset slot executable smoke
+x32.17	island free executable smoke
+x32.18	stdlib runtime boundary diagnostics
+x32.19	time runtime smoke
+x32.20	filesystem runtime smoke
+x32.21	filesystem scheduler composition smoke
+x32.22	single-actor self-host runtime smoke
+x32.23	single-task self-host runtime smoke
+x32.24	typed-task self-host runtime smoke
+x32.25	staged typed-task self-host runtime smoke
+x32.26	task-group self-host runtime smoke
+x32.27	typed-task-group self-host runtime smoke
+x32.28	actor-state self-host runtime smoke
+x32.29	ctx_switch object smoke
+x32.30	target runtime boundary diagnostics
+x32.31	networking runtime boundary diagnostics
+x32.32	networking lifecycle runtime smoke
+x32.33	surface/distributed runtime boundary diagnostics
+x32.34	pointer atomic ABI width
+x32.35	owner-token CallABI v3 unsupported diagnostic
+x32.36	object ABI smoke
+x32.37	atomic ABI object
+x32.38	executable matrix smoke
+x32.summary	Tetra tests: 39/39 passed	Tetra tests: 37/37 passed
+x32.list	0
+@TestTestCommandJSONReport
+math.total	1
+math.passed	1
+math.failed	0
+math.files	1
+math.results	1
+math.target	linux-x64
+math.file.filename	sample.tetra
+math.file.total	1
+math.file.passed	1
+math.file.failed	0
+math.duration	positive-sum
+math.0.name	math
+math.0.index	0
+math.0.function_name	__tetra_test_0_math
+math.0.passed	true
+math.0.exit_code	0
+math.0.filename	sample.tetra
+@TestTestCommandJSONReportMultipleBlocks
+blocks.total	2
+blocks.passed	2
+blocks.failed	0
+blocks.files	1
+blocks.results	2
+blocks.target	linux-x64
+blocks.file.filename	sample.tetra
+blocks.file.total	2
+blocks.file.passed	2
+blocks.file.failed	0
+blocks.duration	positive-sum
+blocks.0.name	first
+blocks.0.index	0
+blocks.0.function_name	__tetra_test_0_first
+blocks.0.passed	true
+blocks.0.exit_code	0
+blocks.0.filename	sample.tetra
+blocks.1.name	second
+blocks.1.index	1
+blocks.1.function_name	__tetra_test_1_second
+blocks.1.passed	true
+blocks.1.exit_code	0
+blocks.1.filename	sample.tetra
+@TestTestCommandJSONReportUsesEmptyArraysWhenNoTestsExist
+empty.total	0
+empty.passed	0
+empty.failed	0
+empty.files	0
+empty.results	0
+@TestFormatSourceMalformedInputDiagnosticHasStableLocation
+tab.code	TETRA0001
+tab.severity	error
+tab.file	tabbed.tetra
+tab.line	2
+tab.column	1
+tab.message	tabs are not supported in Flow indentation
+@TestFormatSourceUnterminatedBlockCommentDiagnosticHasLocation
+comment.code	TETRA0001
+comment.severity	error
+comment.file	main.tetra
+comment.line	2
+comment.column	14
+comment.message	unterminated block comment
+@TestShaderSyntaxStageAndParameterAttributes
+enabled.stage	compute
+enabled.workgroup.0	8
+enabled.workgroup.1	4
+enabled.workgroup.2	1
+enabled.builtin	global_id
+enabled.binding	storage
+enabled.set	2
+enabled.slot	3
+enabled.stores	1
+enabled.branches	0
+enabled.product	matched
+disabled.stage	compute
+disabled.workgroup.0	8
+disabled.workgroup.1	4
+disabled.workgroup.2	1
+disabled.builtin	global_id
+disabled.binding	storage
+disabled.set	2
+disabled.slot	3
+disabled.stores	0
+disabled.branches	0
+disabled.product	matched
+@TestShaderSyntaxRejectsInvalidAttributes
+geometry.code	TETRA0001
+geometry.severity	error
+geometry.file	bad.tetra
+geometry.line	1
+geometry.column	9
+geometry.message	@shader requires vertex, fragment, or compute
+duplicate.code	TETRA0001
+duplicate.severity	error
+duplicate.file	bad.tetra
+duplicate.line	1
+duplicate.column	18
+duplicate.message	duplicate @shader
+workgroup.code	TETRA0001
+workgroup.severity	error
+workgroup.file	bad.tetra
+workgroup.line	2
+workgroup.column	1
+workgroup.message	@workgroup_size requires @shader(compute)
+global.code	TETRA0001
+global.severity	error
+global.file	bad.tetra
+global.line	2
+global.column	1
+global.message	invalid attributes on a global
+@TestTaskHandleFinalizationRejectsDoubleJoin
+double.code	TETRA2101
+double.severity	error
+double.file	test.tetra
+double.line	9
+double.column	39
+double.message	cannot use joined resource 'task'
+single.check	0
+journal.dead	0
+journal.joined	cannot use joined resource 'task'
+journal.closed	cannot use closed resource
+@TestActorRefLocalRoundTripRuntime
+actor.build	0
+actor.exit	7
+actor.O3.build	0
+actor.O3.exit	7

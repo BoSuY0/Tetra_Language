@@ -1,0 +1,12 @@
+{
+  "case": "./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap",
+  "caller_attempt_id": "ordinary-fixture",
+  "observed_soak_tier": "",
+  "observer": "exact-smaps",
+  "configured_rounds": 2000000,
+  "generated_source_sha256": "39631bb5e5dc9326b23f8c00bf43440a84ce711315c6b799de554c56aa04d133",
+  "selected_subject_name": "branch-arm-release-proof",
+  "selected_path_sha256": "933f1ac1c89fcc90cc46f494a009dce97a4f362f4574220b32ea1595ce00a7d8",
+  "receipt_size": 778,
+  "receipt_sha256": "89247f69a0f60a6f57fde7e41fd1e78f31880c66659b792a02eeb530b43ba2de"
+}

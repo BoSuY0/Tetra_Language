@@ -1,0 +1,71 @@
+module main
+
+func budget_run(name: borrow String, jobs: borrow String, total: Int, width: Int) -> Int
+uses io, link:
+    var cmd = process.command("./compiler")
+    argument(cmd, str.literal("test"))
+    argument(cmd, str.literal("--test-bundle"))
+    argument(cmd, str.literal("--report=json"))
+    argument(cmd, str.literal("--require-tests"))
+    argument(cmd, str.literal("--timings"))
+    argument(cmd, str.literal("--timeout=10s"))
+    argument(cmd, str.literal(jobs))
+    argument(cmd, str.literal(name))
+    invoke(cmd, 0, "")
+    require(doc.integer(output, 0, "total") == total && doc.integer(output, 0, "passed") == total,
+        "incomplete compiler budget workload")
+    if width == 1:
+        require(contains_error("file_workers=1 "), "expected one outer worker")
+    else:
+        require(contains_error("file_workers=2 "), "expected two outer workers")
+    return 0
+
+func budget_checks() -> Int
+uses io, link:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let lib = files.create_dir(root, wire.text_view("lib"))
+    let outer = files.create_dir(root, wire.text_view("outer"))
+    let multi = files.create_dir(root, wire.text_view("multi"))
+    let demand = files.create_dir(root, wire.text_view("demand"))
+    let count = files.read(root, wire.text_view("compiler_budget.t4src"), errors)
+    require(count > 0, "missing compiler budget fixture")
+    files.create_mode(lib, str.terminated(str.literal("probe.t4")), wire.view(errors, 0, count),
+        384)
+    let use = "import lib.probe as probe\n"
+    put(outer, "a.t4", use, "test \"occupy\":\n    expect probe.occupy()\n")
+    put(outer, "b.t4", use, "test \"contend\":\n    expect probe.contend()\n")
+    put(outer, "c.t4", "test \"survivor\":\n    expect true\n", "")
+    put(root, "ok.t4", "test \"recovery\":\n    expect true\n", "")
+    bin.rewind(0)
+    bin.raw("import lib.sys.linux as linux\ntest \"wait\":\n    unsafe:\n")
+    bin.raw("        let path = \"active\\x00\"\n")
+    bin.raw("        let fd = linux.openat(-100i64, path.ptr as *const u8, 193u64, 384u32)\n")
+    bin.raw("        expect fd >= 0i64\n        linux.close(fd)\n")
+    bin.raw("        linux.syscall3(7u64, 0u64, 0u64, 8000u64)\n        expect false\n")
+    files.create_mode(root, str.terminated(str.literal("hold.t4")), bin.view(), 384)
+    put(multi, "a.t4", "test \"first\":\n    expect true\n", "")
+    put(multi, "b.t4", "test \"second\":\n    expect true\n", "")
+    put(demand, "a.t4", use, "test \"capacity\":\n    expect probe.multi(false)\n")
+    put(demand, "b.t4", "test \"later\":\n    expect true\n", "")
+    put(root, "single.t4", use, "test \"capacity\":\n    expect probe.multi(true)\n")
+    put(root, "program.t4", "func main() -> Int\nuses io:\n",
+        "    print(\"OK\\n\")\n    return 0\n")
+    bin.rewind(0)
+    bin.raw(use)
+    for i in 0..<4:
+        bin.raw("test \"compile ")
+        bin.number(i)
+        bin.raw("\":\n    expect probe.build(\"./app-")
+        bin.number(i)
+        bin.raw("\")\n")
+    files.create_mode(root, str.terminated(str.literal("builds.t4")), bin.view(), 384)
+    linux.close(root as i64)
+    linux.close(lib as i64)
+    linux.close(outer as i64)
+    linux.close(multi as i64)
+    linux.close(demand as i64)
+    budget_run("outer", "--jobs=4", 3, 2)
+    budget_run("demand", "--jobs=4", 2, 2)
+    budget_run("single.t4", "--jobs=1", 1, 1)
+    budget_run("builds.t4", "--jobs=4", 4, 1)
+    return stream.write(1, wire.text_view("Native compiler budget checks passed.\n"))

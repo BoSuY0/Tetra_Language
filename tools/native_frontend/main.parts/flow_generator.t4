@@ -1,0 +1,169 @@
+module main
+
+func domain() -> Int:
+    if parse_target == VALID:
+        return 256
+    return 784
+
+func syntax_vector(i: Int) -> Int:
+    if parse_target == VALID:
+        return vector(i / 32, i / 4 % 8, i / 2 % 2, i % 2)
+    return vector(i / 112, i / 16 % 7, i / 2 % 8, i % 2)
+
+func syntax_case(ordinal: Int) -> Int
+uses io:
+    syntax_vector((ordinal - 1) * 257 % domain())
+    let v = bin.view()
+    // Vary ignored high bits without altering the reduced program.
+    if parse_target == VALID:
+        bin.put(0, wire.view_byte(v, 0) + 8 * (1 + ordinal % 31))
+    else:
+        bin.put(0, wire.view_byte(v, 0) + 7 * (1 + ordinal % 35))
+    require(wire.put_view(input, 0, v), "cannot store Flow vector")
+    bin.rewind(0)
+    return 4
+
+func pad(n: Int) -> Int:
+    for i in 0..<n:
+        bin.byte0(32)
+    return bin.pos()
+
+func valid_program(depth: Int, width: Int, module0: Bool) -> Int:
+    if module0:
+        bin.raw("module fuzz.main\nimport fuzz.math as math\n")
+    bin.raw("enum Result:\n")
+    pad(width)
+    bin.raw("case ok(Int)\n")
+    pad(width)
+    bin.raw("case empty\nfunc main() -> Int:\n")
+    pad(width)
+    bin.raw("let text: String = \"Привіт 🌍\"\n")
+    for level in 0..<depth:
+        pad(width * (level + 1))
+        bin.raw("if true:\n")
+    pad(width * (depth + 1))
+    bin.raw("return 42\n")
+    pad(width)
+    return bin.raw("return 0\n")
+
+func broken(name: borrow String, kind: Int, width: Int) -> Int:
+    if kind == 4:
+        bin.raw("enum Broken")
+        bin.raw(name)
+        bin.raw(":\n")
+        pad(width)
+        return bin.raw("case\n")
+    if kind == 6:
+        bin.raw("/* prefix */ class Planned")
+        bin.raw(name)
+        bin.raw(":\n")
+        pad(width)
+        return bin.raw("value: Int\n")
+    bin.raw("/* Привіт 🌍 */ func ")
+    bin.raw(name)
+    bin.raw("() -> Int")
+    if kind == 5:
+        bin.raw("\nuses io\nbudget(42)")
+    bin.raw(":\n")
+    if kind == 2:
+        return bin.pos()
+    if kind == 3:
+        return bin.raw("\treturn 0\n")
+    pad(width)
+    if kind == 1:
+        return bin.raw("return\n")
+    return bin.raw("let value: = 1\n")
+
+func keep(name: borrow String, width: Int) -> Int:
+    bin.raw("func ")
+    bin.raw(name)
+    bin.raw("() -> Int:\n")
+    pad(width)
+    return bin.raw("return 42\n")
+
+func error_program(a: Int, b: Int, width: Int) -> Int:
+    bin.raw("module fuzz.recovery\nimport fuzz.math as math\n")
+    keep("keepFirst", width)
+    broken("first", a, width)
+    keep("keepMiddle", width)
+    broken("second", b, width)
+    return keep("keepLast", width)
+
+func flow_source(data: wire.View) -> wire.View
+uses io:
+    if parse_target < VALID:
+        if !flow_properties:
+            filename = wire.text_view("fuzz.tetra")
+        if parse_target == DIAGNOSTICS:
+            var lines = 0
+            for i in 0..<data.len:
+                if wire.view_byte(data, i) == 10:
+                    lines += 1
+            require(lines <= 128, "diagnostic input exceeds line bound")
+        return data
+    require(data.len == 4, "Flow vector requires four bytes")
+    let a = wire.view_byte(data, 0)
+    let b = wire.view_byte(data, 1)
+    let c = wire.view_byte(data, 2)
+    let d = wire.view_byte(data, 3)
+    require(d <= 1 && (parse_target == ERRORS || c <= 1), "invalid Flow boolean")
+    var crlf = d == 1
+    if parse_target == VALID:
+        filename = wire.text_view("valid.tetra")
+        valid_program(a % 8 + 1, b % 8 + 1, d == 1)
+        crlf = c == 1
+    else:
+        filename = wire.text_view("errors.tetra")
+        error_program(a % 7, b % 7, c % 8 + 1)
+    if crlf:
+        convert_crlf(0)
+    let text = bin.view()
+    require(wire.put_view(second, 0, text), "Flow source exceeds buffer")
+    bin.rewind(0)
+    return wire.view(second, 0, text.len)
+
+func record_flow(v: wire.View) -> Int
+uses io:
+    bin.word(v.len)
+    bin.append(v)
+    stream.write(observations, bin.view())
+    return bin.rewind(0)
+
+func check_header(summary: wire.View) -> Bool
+uses io:
+    let strict = wire.view_byte(summary, 2)
+    let standalone = wire.view_byte(summary, 4)
+    let file = wire.view_byte(summary, 6)
+    require(strict >= 48 && strict <= 49 && standalone >= 48 && standalone <= strict &&
+        file >= strict && file <= 49, "contradictory syntax outcomes")
+    require(summary.len >= filename.len + 9 && wire.view_byte(summary, 0) == 115 &&
+        wire.view_byte(summary, 1) == 9 && wire.view_byte(summary, 3) == 9 &&
+        wire.view_byte(summary, 5) == 9 && wire.view_byte(summary, 7) == 9 &&
+        wire.view_byte(summary, filename.len + 8) == 10 &&
+        bin.compare(filename, wire.view(first, 8, filename.len)) == 0,
+        "wrong syntax header")
+    return strict == 49
+
+func evaluate_syntax(data: wire.View) -> Int
+uses io, link:
+    let src = flow_source(data)
+    if parse_target >= VALID:
+        store_input("vector", data)
+    store_input("input", src)
+    let n = observe("parse-flow", src, first)
+    let summary = wire.view(first, 0, n)
+    record_flow(data)
+    record_flow(src)
+    record_flow(summary)
+    if parse_target >= VALID:
+        check_generated(data, summary)
+    let accepted = check_header(summary)
+    if compare_syntax:
+        bin.word(src.len)
+        bin.append(src)
+        bin.pair(wire.view_byte(summary, 2) - 48, wire.view_byte(summary, 4) - 48)
+        stream.write(decisions, bin.view())
+        bin.rewind(0)
+    if !accepted:
+        return -1
+    return n

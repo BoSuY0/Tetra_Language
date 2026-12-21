@@ -1,0 +1,121 @@
+module main
+
+// Record the actual server parser separately from the Go contract.
+// A chunked head does not imply that its chunk stream is complete.
+func server_status(head: http.Head, n: Int) -> Int:
+    if head.status == http.NOT_FOUND:
+        return 1
+    if head.status == http.INVALID:
+        return 2
+    if head.status == http.UNSUPPORTED:
+        return 3
+    if head.status == http.LIMIT:
+        return 4
+    if head.status != 0:
+        return -1
+    if head.length > n - head.end:
+        return 5
+    if head.framing == http.CHUNKED:
+        return 6
+    return 0
+
+func server_head(src: borrow wire.Buffer, n: Int) -> http.Head:
+    let end = http.head_end(src, 0, n)
+    if end == 0:
+        return http.failed(http.NOT_FOUND)
+    return http.parse_request(src, end)
+
+func same_span(a: http.Span, b: http.Span) -> Bool:
+    return a.start == b.start && a.size == b.size
+
+func http_trial(src: borrow wire.Buffer, n: Int) -> Int
+uses io:
+    let head = server_head(src, n)
+    let server_code = server_status(head, n)
+    require(server_code >= 0, "unknown HTTP server status")
+    let req = read_request(src, n, 8192, 64, 1048576i64)
+    if head.status == 0:
+        require(head.end >= 4 && head.end <= n && head.length >= 0, "bad server bounds")
+        if req.status == 0:
+            require(server_code == 0 && head.end == req.head.end &&
+                head.length == req.head.length &&
+                same_span(head.method, req.head.method) && same_span(head.path, req.head.path) &&
+                same_span(head.query, req.head.query), "inconsistent HTTP request boundary")
+    bin.byte0(server_code)
+    bit(head.keep_alive)
+    write_request(src, req)
+    return HTTP
+
+func request_fixture(row: Int) -> Int
+uses io:
+    bin.rewind(0)
+    protocol_property(row)
+    let n = bin.pos()
+    require(n > 0 && wire.put_view(input, 0, bin.view()), "request fixture")
+    bin.rewind(0)
+    return n
+
+func request_control(row: Int, expected: Int, bytes: Int, fields: Int, body: i64) -> Int
+uses io:
+    let n = request_fixture(row)
+    let req = read_request(input, n, bytes, fields, body)
+    return require(req.status == expected && req.consumed == 0, "incorrect request error")
+
+func check_borrowing() -> Int
+uses io:
+    let line = "GET /json?queries=2 HTTP/1.1\r\n"
+    let fields = "Host: localhost\r\nConnection: keep-alive\r\n\r\n"
+    require(wire.put_text(input, 0, line) && wire.put_text(input, line.len, fields),
+        "cannot prepare borrowed request")
+    let n = line.len + fields.len
+    for i in 0..<1001:
+        let req = read_request(input, n, 4096, 8, 1048576i64)
+        require(req.status == 0 && req.consumed == n && req.fields == 2 && req.head.keep_alive &&
+            http.equals(input, req.head.path, "/json") &&
+            http.equals(input, req.head.query, "queries=2"), "incorrect HTTP view")
+        let value = http.header(input, req.head, "host")
+        require(value.start == line.len + 6 && http.equals(input, value, "localhost"),
+            "incorrect borrowed Host span")
+        if i == 1000:
+            require(wire.put_byte(input, value.start, 76u8) &&
+                http.equals(input, value, "Localhost"), "header did not borrow input")
+    let broken = "GET /plaintext HTTP/1.1\r\nBroken\r\n\r\n"
+    require(wire.put_text(input, 0, broken), "cannot prepare malformed request")
+    let bad = read_request(input, broken.len, 4096, 8, 1048576i64)
+    return require(bad.status == BAD_HEADER && bad.consumed == 0, "accepted malformed view")
+
+func check_requests() -> Int
+uses io:
+    check_borrowing()
+    request_control(0, SHORT_HTTP, 4096, 32, 1048576i64)
+    let n = request_fixture(1)
+    let a = read_request(input, n, 4096, 32, 1048576i64)
+    require(a.status == 0 && a.head.keep_alive && http.equals(input, a.head.method, "GET") &&
+        http.equals(input, a.head.path, "/plaintext") &&
+        http.equals(input, a.version, "HTTP/1.1") &&
+        http.equals(input, http.header(input, a.head, "host"), "localhost"), "first request")
+    let remaining = n - a.consumed
+    require(remaining > 0 && wire.copy(second, 0, input, a.consumed, remaining), "pipeline tail")
+    let b = read_request(second, remaining, 4096, 32, 1048576i64)
+    require(b.status == 0 && !b.head.keep_alive && b.consumed == remaining &&
+        http.equals(second, b.head.path, "/json"), "second request")
+    let size = request_fixture(3)
+    let echo = read_request(input, size, 4096, 32, 1048576i64)
+    require(echo.status == 0 && echo.head.length == 4 && echo.consumed == size &&
+        wire.equals_text(input, echo.head.end, "ping"), "body consumption")
+    request_control(4, SHORT_HTTP, 4096, 32, 1048576i64)
+    request_control(5, LARGE_BODY, 4096, 32, 4i64)
+    request_control(6, BAD_TRANSFER, 4096, 32, 4i64)
+    let query_size = request_fixture(7)
+    let head = server_head(input, query_size)
+    require(head.status == 0 && http.equals(input, head.path, "/queries") &&
+        http.query_parameter(input, head, "queries", false, second, 0) == 2 &&
+        wire.equals_text(second, 0, "20"), "server query split")
+    request_control(8, BAD_REQUEST, 64, 4, 1048576i64)
+    request_control(9, BAD_VERSION, 64, 4, 1048576i64)
+    request_control(10, BAD_HEADER, 64, 4, 1048576i64)
+    request_control(11, BAD_HEADER, 64, 4, 1048576i64)
+    request_control(12, FIELD_LIMIT, 64, 4, 1048576i64)
+    request_control(13, LARGE_HEAD, 64, 4, 1048576i64)
+    request_control(29, SHORT_HTTP, 8192, 64, 9223372036854775807i64)
+    return 0

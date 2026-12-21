@@ -8,7 +8,6 @@ import lib.core.wire as wire
 import link.image as bin
 import link.interface_paths as paths
 import link.interface_rules as rules
-import runtime.host as host
 import sema.effects as grants
 import sema.methods as methods
 import sema.signature as sig

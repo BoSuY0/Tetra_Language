@@ -1,0 +1,172 @@
+// The worker materializes TOBJ bytes only. No inputs are executable files.
+module main
+
+func short_field(mark: Int) -> Int:
+    let n = bin.pos() - mark - 2
+    bin.put(mark, n)
+    return bin.put(mark + 1, n >> 8)
+
+func short_text(value: borrow String) -> Int:
+    bin.pair(value.len, value.len >> 8)
+    return bin.raw(value)
+
+func stub() -> Int:
+    bin.byte0(232)
+    bin.word(0)
+    return bin.byte0(195)
+
+func code_bytes(op: Int) -> Int:
+    if op == 1:
+        return stub()
+    if op == 2:
+        bin.pair(255, 21)
+        bin.word(0)
+    if op == 4 || op == 8:
+        bin.triple(72, 141, 5)
+        bin.word(0)
+    return bin.byte0(195)
+
+func definition(i: Int, empty: Bool) -> Int:
+    let name = bin.pos()
+    bin.pair(0, 0)
+    if !empty:
+        code_symbol(i)
+    short_field(name)
+    bin.byte0(1)
+    if fixture == 8 || fixture == 9:
+        bin.word(fixture - 7)
+    else:
+        bin.word(0)
+    if fixture == 5 || fixture == 6:
+        bin.byte0(1)
+        bin.word(6 - fixture)
+        bin.word(fixture - 4)
+    else:
+        bin.fill_to(bin.pos() + 9)
+    return bin.pair(0, 0)
+
+func relocation(i: Int) -> Int:
+    let op = kinds[i]
+    if op == 0:
+        return bin.word(0)
+    bin.word(1)
+    if fixture == 20:
+        bin.byte0(255)
+    else:
+        bin.byte0(op)
+    if fixture == 14:
+        bin.word(3)
+    else if fixture == 24:
+        bin.word(1)
+    else if op == 1 || op == 2:
+        bin.word(op)
+    else:
+        bin.word(3)
+    if op == 8 || fixture >= 11 && fixture <= 13:
+        short_text("")
+    else if op == 2:
+        short_text("kernel32.VirtualAlloc")
+    else if fixture == 16:
+        short_text("missing")
+    else:
+        short_text("main")
+    return bin.word(addends[i])
+
+func encode_unit(i: Int, stale: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    let windows = kinds[i] == 2 && fixture != 23 || fixture == 7 && i == 1
+    bin.raw("TOBJ")
+    bin.byte0(10)
+    if fixture == 25 && !stale:
+        short_text("")
+    else if windows:
+        short_text("windows-x64")
+    else:
+        short_text("linux-x64")
+    let name = bin.pos()
+    bin.pair(0, 0)
+    unit_name(i)
+    short_field(name)
+    bin.fill_to(bin.pos() + 78)
+    short_text("portable")
+    while (bin.pos() - start) & 7 != 0:
+        bin.byte0(0)
+    if stale:
+        // The original in-memory registration has no contract table.
+        // Stop at this boundary: it cannot be marshalled as a v10 object.
+        return bin.word(0)
+    bin.word(4)
+    bin.fill_to(bin.pos() + 12)
+    let rows = bin.pos()
+    objects.x64_profile(windows)
+    if fixture == 18:
+        bin.put(rows + 8, 0)
+    let code = bin.word(0)
+    if fixture == 23 || fixture == 24:
+        stub()
+    else:
+        code_bytes(kinds[i])
+    bin.patch(code, bin.pos() - code - 4)
+    bin.word(0)
+    let data = bin.word(0)
+    unit_data(i)
+    bin.patch(data, bin.pos() - data - 4)
+    bin.fill_to(bin.pos() + 12)
+    if fixture == 7 && i == 1:
+        bin.word(0)
+    else:
+        if fixture == 10:
+            bin.word(2)
+            definition(i, true)
+        else:
+            bin.word(1)
+        definition(i, false)
+    relocation(i)
+    if fixture == 21:
+        bin.byte0(0)
+    return bin.pos()
+
+func blob(v: wire.View) -> Int:
+    bin.word(v.len)
+    return bin.append(v)
+
+func link_objects(src: wire.View) -> Int
+uses io:
+    generate_units(src)
+    objects.begin_portable()
+    encode_unit(order[0], true)
+    let raw_start = host.generated(bin.view())
+    let bad = objects.stage_portable(raw_start, host.length())
+    require(bad > 0, "missing profile accepted")
+    bin.rewind(0)
+    let mark = bin.word(0)
+    bin.raw("TOBJ v9 object contract table required; rebuild object: module \"")
+    bin.append(host.view(lex.begin(bad), lex.end(bad) - lex.begin(bad)))
+    bin.byte0(34)
+    bin.patch(mark, bin.pos() - mark - 4)
+    objects.begin_portable()
+    bin.word(unit_count)
+    for j in 0..<unit_count:
+        let length = bin.word(0)
+        encode_unit(order[j], false)
+        bin.patch(length, bin.pos() - length - 4)
+        let start = host.generated(bin.tail(length + 4))
+        require(objects.stage_portable(start, host.length()) == 0, "lost portable contract")
+    let prefix = host.generated(bin.view())
+    let size = bin.pos()
+    bin.rewind(0)
+    stub()
+    let entry = objects.link_portable(1, 0)
+    let text = objects.portable_text_size()
+    let data = objects.portable_data_size()
+    let sections = host.generated(bin.view())
+    require(bin.pos() == text + 176 + data, "invalid linked sections")
+    bin.rewind(0)
+    bin.append(host.view(prefix, size))
+    bin.word(entry)
+    blob(host.view(sections, text))
+    blob(host.view(sections + text, 176))
+    blob(host.view(sections + text + 176, data))
+    objects.portable_map()
+    return 88

@@ -100,8 +100,17 @@ uses io:
         bin.raw(" --stdio [--format=json] | --stdio-smoke FILE [--format=json|toon]\n")
     else if host.argument(op, commands.test_name()) || host.argument(op, "bench"):
         bin.raw(" [--run REGEXP] [--jobs 1..4] [--timeout DURATION] [PATH...]\n")
-        bin.raw("  --require-tests   exit with status 2 if no cases match\n")
         bin.raw("  --report, --format text|json|toon   choose a test result format\n")
+        bin.raw("  --require-tests   exit with status 2 if no cases match\n")
+        bin.raw("  --list            list selected cases without executing them\n")
+        bin.raw("  --timings         write source test phase timings to stderr\n")
+        bin.raw("  --test-cache      reuse compiled Linux x64 test programs\n")
+        bin.raw("  --test-graph      show resolved inputs with --list --report=json\n")
+        bin.raw("  --test-mutations FILE  add typed expression sites to the test graph\n")
+        bin.raw("  --test-products   include runner hashes in Linux x64 test JSON\n")
+        bin.raw("  --test-package    share Linux x64 runners across compatible sources\n")
+        bin.raw("  --test-schedule   prioritize measured work within a memory budget\n")
+        bin.raw("  --test-bundle     use bundled assets instead of compiler ancestor paths\n")
         if host.argument(op, commands.test_name()):
             bin.raw("  --target TRIPLE [--abi | --atomic-stress | --fuzz]\n")
             bin.raw("  --all-targets [--brutal]   run ABI or all target suites\n")

@@ -1,0 +1,164 @@
+module main
+
+const ACCEPT: Int = 1
+const REJECT: Int = 2
+const TIMEOUT: Int = 3
+const PROCESS: Int = 4
+const SIGNAL: Int = 5
+const EXIT: Int = 6
+const SILENT: Int = 7
+const MISSING: Int = 8
+const LEFTOVER: Int = 9
+const BAD_ELF: Int = 10
+const BAD_WASM: Int = 11
+const DIAGNOSTIC: Int = 12
+const STALE: Int = 13
+const UNREVIEWED: Int = 14
+const ENVIRONMENT: Int = 15
+
+func label(result: Int) -> Int:
+    if result == ACCEPT:
+        return bin.raw("accept")
+    if result == REJECT:
+        return bin.raw("reject")
+    if result == TIMEOUT:
+        return bin.raw("timeout")
+    if result == PROCESS:
+        return bin.raw("capture-error")
+    if result == SIGNAL:
+        return bin.raw("signal")
+    if result == EXIT:
+        return bin.raw("unexpected-exit")
+    if result == SILENT:
+        return bin.raw("no-diagnostic")
+    if result == MISSING:
+        return bin.raw("missing-or-unreadable-product")
+    if result == LEFTOVER:
+        return bin.raw("leftover-product")
+    if result == BAD_ELF:
+        return bin.raw("invalid-linux-x64-product")
+    if result == BAD_WASM:
+        return bin.raw("invalid-or-unsupported-wasm")
+    if result == DIAGNOSTIC:
+        return bin.raw("wrong-diagnostic")
+    if result == STALE:
+        return bin.raw("stale-review")
+    if result == ENVIRONMENT:
+        return bin.raw("missing-or-invalid-host-input")
+    return bin.raw("unreviewed-difference")
+
+func nonempty(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        let b = wire.view_byte(value, i)
+        if b != 32 && (b < 9 || b > 13):
+            return true
+    return false
+
+func contains_reason(stderr: wire.View, stdout: wire.View, reason: wire.View) -> Bool:
+    let mark = bin.pos()
+    bin.append(stderr)
+    bin.append(stdout)
+    let value = bin.tail(mark)
+    var found = false
+    var at = 0
+    while at <= value.len - reason.len:
+        if bin.compare(paths.slice(value, at, at + reason.len), reason) == 0:
+            found = true
+            break
+        at += 1
+    bin.rewind(mark)
+    return found
+
+func compare_result(slot: Int, code: Int, stderr: wire.View, stdout: wire.View) -> Int
+uses io:
+    if code == 1 && !nonempty(stderr):
+        return SILENT
+    // Host failures can share the exit code of a language rejection.
+    if code == 1:
+        let line = paths.slice(stderr, 0, until(stderr, 0, 10))
+        if files.equal(line, "cannot start the requested system tool") ||
+           files.equal(line, "system tool failed") ||
+           files.equal(line, "missing system library for dynamic executable") ||
+           files.equal(line, "unexpected compiler asset digest") ||
+           files.equal(line, "unverified actor runtime") ||
+           files.equal(line, "unverified heap runtime"):
+            return ENVIRONMENT
+    if code != expected[slot]:
+        if code == original[slot]:
+            return STALE
+        return UNREVIEWED
+    if code == 1 && original[slot] == 0 &&
+       !contains_reason(stderr, stdout, str.text(reasons[slot / 2])):
+        return DIAGNOSTIC
+    return code + 1
+
+func judge(slot: Int, artifact: Int, result: capture.Output, err: wire.View, out: wire.View) -> Int
+uses io:
+    if result.status == -linux.ETIMEDOUT:
+        return TIMEOUT
+    if result.status != 0 || result.exit.status != 0:
+        return PROCESS
+    if result.exit.signal != 0:
+        return SIGNAL
+    let code = result.exit.code
+    if code != 0 && code != 1:
+        return EXIT
+    if slot % 2 == 1:
+        let state = product(artifact, targets[slot / 2], code)
+        if state > REJECT:
+            return state
+    return compare_result(slot, code, err, out)
+
+func report(first: Int, end: Int, dest: Int, compiler_hash: Int) -> Int
+uses io:
+    var failed = 0
+    var checks = 0
+    var builds = 0
+    bin.rewind(0)
+    bin.raw("corpus\t")
+    bin.append(corpus.fingerprint())
+    bin.raw("\ncompiler\t")
+    str.emit(compiler_hash)
+    bin.raw("\nordinal\tkey\tmode\tgo\texpected\tstatus\tsignal\tcode\tresult\n")
+    for slot in (2 * first)..<(2 * end):
+        let i = slot / 2
+        let result = col.read(records, slot * 4)
+        require(result > 0 && result <= ENVIRONMENT, "missing terminal observation")
+        let mark = bin.pos()
+        bin.number(i)
+        field(keys[i])
+        if slot % 2 == 0:
+            bin.raw("\tcheck")
+        else:
+            bin.raw("\tbuild")
+        bin.triple(9, 48 + original[slot], 9)
+        bin.number(expected[slot])
+        for j in 1..<4:
+            bin.byte0(9)
+            bin.number(col.read(records, slot * 4 + j))
+        bin.byte0(9)
+        label(result)
+        bin.byte0(10)
+        if result > REJECT:
+            failed += 1
+            stream.write(2, bin.tail(mark))
+        else if original[slot] != expected[slot]:
+            if slot % 2 == 0:
+                checks += 1
+            else:
+                builds += 1
+    files.create_mode(dest, str.terminated(str.literal("results.tsv")), bin.view(), 256)
+    bin.rewind(0)
+    bin.raw("observations=")
+    bin.number(2 * (end - first))
+    bin.raw(" reviewed-check=")
+    bin.number(checks)
+    bin.raw(" reviewed-build=")
+    bin.number(builds)
+    bin.raw(" failures=")
+    bin.number(failed)
+    bin.byte0(10)
+    stream.write(1, bin.view())
+    if failed > 0:
+        return 1
+    return 0

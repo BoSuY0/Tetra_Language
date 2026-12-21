@@ -1,0 +1,92 @@
+module main
+
+// Eight files of 4,096 names. Four ASCII digits and 62 pi characters
+// occupy exactly 128 UTF-8 bytes. Vary each limit independently.
+func label(index: Int, bytes: Int) -> Int:
+    bin.byte0(48 + index / 1000)
+    bin.byte0(48 + index / 100 % 10)
+    bin.byte0(48 + index / 10 % 10)
+    bin.byte0(48 + index % 10)
+    var n = 4
+    if bytes == 129:
+        bin.byte0(120)
+        n += 1
+    while n + 2 <= bytes:
+        bin.raw("π")
+        n += 2
+    if n < bytes:
+        bin.byte0(120)
+    return 0
+
+func width(file: Int, index: Int, bytes: Int) -> Int:
+    if file == 0 && (index == 0 || bytes == 4):
+        return bytes
+    return 128
+
+func write_cases(dir: Int, file: Int, count: Int, bytes: Int) -> Int
+uses io:
+    let name = str.join(number(file), ".t4", 0)
+    // Match the reference's below-limit suffix and above-limit extra row.
+    var first = 0
+    if count == 4095:
+        first = 1
+    for i in first..<4096:
+        bin.raw("test \"")
+        label(i, width(file, i, bytes))
+        bin.raw("\":\n    expect true\n")
+    if count == 4097:
+        bin.raw("test \"extra\":\n    expect true\n")
+    source(dir, name, bin.view())
+    return bin.rewind(0)
+
+func boundary(files0: Int, count: Int, bytes: Int, failure: borrow String) -> Int
+uses io, link:
+    let args = str.literal("test --list --jobs=2 --require-tests core/limits")
+    var command = args
+    if files0 == 1:
+        command = str.join(args, "/0.t4", 0)
+    if failure.len > 0:
+        invoke(command, 1)
+        return refusal(failure)
+    invoke(command, 0)
+    for f in 0..<files0:
+        var length = 4096
+        if f == 0:
+            length = count
+        for i in 0..<length:
+            bin.raw("core/limits/")
+            bin.number(f)
+            bin.raw(".t4:")
+            bin.number(i)
+            bin.byte0(32)
+            if length == 4095:
+                label(i + 1, 128)
+            else:
+                label(i, width(f, i, bytes))
+            bin.byte0(10)
+    require(bin.compare(stdout(), bin.view()) == 0 && diagnostic == 0,
+        "boundary inventory differs from exact ordered IDs")
+    return bin.rewind(0)
+
+func boundaries() -> Int
+uses io, link:
+    let dir = files.create_dir(work, wire.text_view("limits"))
+    write_cases(dir, 0, 4095, 128)
+    boundary(1, 4095, 128, "")
+    write_cases(dir, 0, 4097, 128)
+    boundary(1, 4097, 128, "test limit reached")
+    for i in 1..<8:
+        write_cases(dir, i, 4096, 128)
+    write_cases(dir, 0, 4095, 128)
+    boundary(8, 4095, 128, "")
+    write_cases(dir, 0, 4096, 127)
+    boundary(8, 4096, 127, "")
+    write_cases(dir, 0, 4096, 128)
+    boundary(1, 4096, 128, "")
+    boundary(8, 4096, 128, "")
+    write_cases(dir, 0, 4096, 129)
+    boundary(8, 4096, 129, "test result capacity exceeded")
+    write_cases(dir, 0, 4096, 4)
+    fixture(dir, "8.t4", "test \"extra\":\n    expect true\n")
+    boundary(9, 4096, 4, "test result capacity exceeded")
+    return linux.close(dir as i64) as Int

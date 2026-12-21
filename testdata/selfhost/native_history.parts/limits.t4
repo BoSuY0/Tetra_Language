@@ -1,0 +1,78 @@
+// Exercise the two argument limits independently. The package test is
+// always reusable, so neither change should naturally select a full run.
+module main
+
+func wide_fixture(lib: Int) -> Int
+uses io:
+    let examples = files.directory(-100, wire.text_view("examples"), false)
+    let tools = paths.directories(str.literal("tools/native_verify"), false)
+    put(lib, "pair.t4", "module lib.pair\npub func ok() -> Bool:\n    return true\n", "")
+    put(lib, "long.t4", "module lib.long\npub func ok() -> Bool:\n    return true\n", "")
+    bin.rewind(0)
+    bin.raw("[")
+    var i = 0
+    while i < 113:
+        // Fixed three-digit prefix preserves lexical order. 110 paths cost
+        // 14,850 bytes with terminators. Two short paths fit; one long path does not.
+        var length = 125
+        var source = "import lib.value as v\n"
+        if i == 112:
+            length = 200
+            source = "import lib.long as v\n"
+        else if i >= 110:
+            length = 9
+            source = "import lib.pair as v\n"
+        let mark = bin.pos()
+        bin.raw("s")
+        bin.number(i + 100)
+        while bin.pos() - mark < length - 3:
+            bin.byte0(97)
+        bin.raw(".t4")
+        let name = str.capture(mark)
+        bin.raw(source)
+        bin.raw("test \"wide\":\n    expect v.ok()\n")
+        files.create_mode(examples, str.terminated(name), bin.tail(mark), 384)
+        bin.rewind(mark)
+        bin.raw("[\"case")
+        bin.number(i)
+        bin.raw("\",0,\"examples/")
+        str.emit(name)
+        bin.raw("\",\"wide\"],")
+        i += 1
+    bin.raw("[\"o\",0,\"examples/test.t4\",\"other\"],")
+    bin.raw("[\"target\",2,\"examples/test.t4\",\"regression\"],[\"p\",0,\"packages/b.t4\",\"b\"]]")
+    replace_source(tools, "cases.json", bin.view())
+    linux.close(examples as i64)
+    linux.close(tools as i64)
+    expected_total += i
+    return 0
+
+func check_fallback(id: Int) -> Int
+uses io:
+    require(doc.integer(output, 0, "selected") == expected_total &&
+        doc.token(output, doc.field(output, 0, "partial")).kind == codec.FALSE,
+        "oversized selection was not run in full")
+    let path = paths.child(id, "selection.json")
+    let fd = files.open(-100, str.text(path), 2048)
+    require(fd >= 0, "missing selection")
+    let n = files.contents(fd, output.body)
+    linux.close(fd as i64)
+    require(n > 0 && doc.parse(output, n) == 0, "invalid selection")
+    return require(str.is(value(0, "reason"), "argument_limit"), "wrong fallback reason")
+
+func limit_checks(lib: Int) -> Int
+uses io, link:
+    wide_fixture(lib)
+    record(lib, "", 0, "")
+    replace_source(lib, "pair.t4",
+        wire.text_view("module lib.pair\npub func ok() -> Bool:\n    return 1 == 1\n"))
+    let count = record(lib, "module lib.value\npub func ok() -> Bool:\n    return 1 == 1\n", 0,
+        "--affected")
+    check_fallback(count)
+    replace_source(lib, "long.t4",
+        wire.text_view("module lib.long\npub func ok() -> Bool:\n    return false\n"))
+    let size = record(lib, "module lib.value\npub func ok() -> Bool:\n    return 2 == 2\n", 1,
+        "--affected")
+    check_fallback(size)
+    retained(size, "verified")
+    return stream.write(1, wire.text_view("Native argument limits passed.\n"))

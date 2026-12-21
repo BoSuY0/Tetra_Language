@@ -1,0 +1,165 @@
+module main
+
+// Fixed tokens only. Never parse user-supplied command lines or run a shell.
+func run(tag: borrow String, exe: borrow String, args: borrow String, code: Int) -> Int
+uses io, link:
+    var cmd = process.command(exe)
+    require(process.inherit_environment(cmd, false) == 0 &&
+        process.env_view(cmd, "PATH", str.text(empty)) == 0 &&
+        process.env_view(cmd, "TMPDIR", str.text(temporary)) == 0 &&
+        process.env_view(cmd, "XDG_CACHE_HOME", str.text(cache)) == 0 &&
+        process.env(cmd, "TETRA_SELFHOST_SEED_TYPE", "native") == 0, "invalid environment")
+    let line = wire.text_view(args)
+    tokens(cmd, args, false)
+    let id = str.literal(tag)
+    let mark = bin.pos()
+    bin.raw(exe)
+    if line.len != 0:
+        bin.byte0(32)
+        bin.append(line)
+    bin.byte0(10)
+    files.create_mode(logs, str.terminated(str.join(id, ".start", 0)), bin.tail(mark), 256)
+    bin.rewind(mark)
+    let result = record(cmd, id, 30000, code)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    if code == 0 && err.len != 0 || code != 0 && (out.len != 0 ||
+       !files.equal(err, "../empty.json: missing, invalid or oversized document\n")):
+        stream.write(2, err)
+        return host.failure("unexpected process result: ", str.text(id))
+    return out.len
+
+func tokens(cmd: inout process.Command, args: borrow String, log: Bool) -> Int
+uses io:
+    let line = wire.text_view(args)
+    var first = 0
+    while first < line.len:
+        var end = first
+        while end < line.len && wire.view_byte(line, end) != 32:
+            end += 1
+        let value = paths.slice(line, first, end)
+        require(process.arg_view(cmd, value) == 0, "invalid argument")
+        if log:
+            bin.append(value)
+            bin.byte0(0)
+        first = end + 1
+    return 0
+
+func record(cmd: inout process.Command, id: Int, limit: Int, code: Int,
+            sample: Int = 0) -> capture.Output
+uses io, link:
+    let mark = bin.pos()
+    let result = supervised.run(cmd, output, errors, limit)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    files.create_mode(logs, str.terminated(str.join(id, ".out", 0)), out, 256)
+    files.create_mode(logs, str.terminated(str.join(id, ".err", 0)), err, 256)
+    bin.number(result.status)
+    bin.byte0(9)
+    bin.number(result.exit.status)
+    bin.byte0(9)
+    bin.number(result.exit.signal)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(10)
+    files.create_mode(logs, str.terminated(str.join(id, ".exit", 0)), bin.tail(mark), 256)
+    bin.rewind(mark)
+    if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
+       result.exit.code != code:
+        stream.write(2, err)
+        if sample != 0 && result.status == 0 && result.exit.status == 0 && result.exit.signal == 0:
+            str.emit(sample)
+            bin.raw(": expected exit ")
+            bin.number(code)
+            bin.raw(", got ")
+            bin.number(result.exit.code)
+            host.failure("", bin.tail(mark))
+        host.failure("unexpected process result: ", str.text(id))
+    return result
+
+func stage(name: borrow String, compare: Bool) -> Int
+uses io:
+    let id = str.literal(name)
+    let data = read(work, id, scratch)
+    require(native.compiler(data), "expected static Linux x86-64 compiler with separate loads")
+    if str.is(id, "stage2"):
+        native.assets(data)
+    if compare:
+        let expected = read(work, str.literal("stage2"), reference)
+        if bin.compare(data, expected) != 0:
+            return host.failure("compiler differs from stage2: ", str.text(id))
+    let hash = str.intern(digest.hex(data))
+    fingerprint(id, hash)
+    return hash
+
+func smoke() -> Int
+uses io, link:
+    run("recursive", "../stage2", "build testdata/selfhost/recursive.t4 -o ../recursive", 0)
+    let n = run("execute", "../recursive", "", 0)
+    require(files.equal(wire.view(output, 0, n), "native recursion\n"), "recursive smoke failed")
+    let m = run("test", "../stage2", "test examples/cli/smoke/basic/tooling_tests.tetra", 0)
+    require(files.equal(wire.view(output, 0, m), "PASS math\nTetra tests: 1/1 passed\n"),
+        "test smoke failed")
+    run("list", "../stage2",
+        "test --list --report=json examples/cli/smoke/basic/tooling_tests.tetra", 0)
+    run("report", "../stage2",
+        "test --require-tests --report=json examples/cli/smoke/basic/tooling_tests.tetra", 0)
+    let registry = "[[\"math\",0,\"examples/cli/smoke/basic/tooling_tests.tetra\",\"math\"]]\n"
+    save(work, "registry.json", wire.text_view(registry), 256)
+    save(work, "empty.json", wire.text_view(""), 256)
+    run("accept", "../verify", "check ../registry.json ../logs/list.out ../logs/report.out", 0)
+    return run("reject", "../verify", "check ../registry.json ../logs/list.out ../empty.json", 2)
+
+func deliver(name: borrow String, expected: Int) -> Int
+uses io:
+    let id = str.literal(name)
+    let data = read(work, id, scratch)
+    require(str.intern(digest.hex(data)) == expected, "product changed after verification")
+    if str.is(id, "stage2"):
+        save(release, "tetra", data, 320)
+        save(release, "t", data, 320)
+        fingerprint(str.literal("tetra"), expected)
+        return fingerprint(str.literal("t"), expected)
+    save(release, name, data, 320)
+    return fingerprint(id, expected)
+
+func build(recover: Bool, expected: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    bin.raw("PATH=")
+    str.emit(empty)
+    bin.raw("\nTMPDIR=")
+    str.emit(temporary)
+    bin.raw("\nXDG_CACHE_HOME=")
+    str.emit(cache)
+    bin.raw("\nTETRA_SELFHOST_SEED_TYPE=native\n")
+    save(logs, "environment", bin.tail(mark), 256)
+    bin.rewind(mark)
+    require(stage("stage0", false) == expected, "staged seed checksum mismatch")
+    if recover:
+        run("first", "../stage0", "build -I . -o ../stage1 tetra-compiler", 0)
+    else:
+        run("first", "../stage0", "build --memory-runtime-v2 -I . -o ../stage1 tetra-compiler", 0)
+    stage("stage1", false)
+    run("second", "../stage1", "build --bundle-toolchain -I . tetra-compiler -o ../stage2", 0)
+    let compiler = stage("stage2", false)
+    run("third", "../stage2", "build --bundle-toolchain -I . tetra-compiler -o ../stage3", 0)
+    stage("stage3", true)
+    run("check", "../stage3", "check -I . tetra-compiler", 0)
+    run("direct", "../stage3", "build --bundle-toolchain -o ../direct tetra-compiler", 0)
+    stage("direct", true)
+    run("coordinator", "../stage3",
+        "build -I tetra-compiler -I . tools/native_verify/main.t4 -o ../verify", 0)
+    let verify = str.intern(digest.hex(read(work, str.literal("verify"), scratch)))
+    run("driver", "../stage3",
+        "build -I tetra-compiler -I . tools/native_bootstrap/main.t4 -o ../bootstrap", 0)
+    let driver = str.intern(digest.hex(read(work, str.literal("bootstrap"), scratch)))
+    smoke()
+    save(work, "stages.sha256", bin.view(), 256)
+    bin.rewind(0)
+    deliver("stage2", compiler)
+    deliver("verify", verify)
+    deliver("bootstrap", driver)
+    save(release, "release.sha256", bin.view(), 256)
+    return 0

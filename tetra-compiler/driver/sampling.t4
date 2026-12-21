@@ -11,6 +11,7 @@ import driver.target_process as target
 import lib.core.wire as wire
 import runtime.clock as clock
 import runtime.host as host
+import runtime.process as process
 
 pub struct Run:
     pub pid: Int
@@ -40,7 +41,7 @@ uses io:
     if target.signal(pid, 15) != 0i64:
         return fail(pid, "cannot terminate measured process group")
     let until = clock.now() + 2000000000i64
-    while !target.ended(pid):
+    while !process.ended(pid):
         if clock.now() >= until:
             return fail(pid, "target ignored sampler SIGTERM")
         clock.until(clock.now() + 1000000i64)
@@ -59,7 +60,7 @@ uses io:
     let warm = start + s.warmup
     let deadline = warm + s.duration
     while clock.now() < warm:
-        if target.ended(pid):
+        if process.ended(pid):
             return fail(pid, "measured executable exited during warmup")
         var next = clock.now() + 10000000i64
         if next > warm:
@@ -73,7 +74,7 @@ uses io:
     while true:
         if driver:
             actions.done()
-        if target.ended(pid):
+        if process.ended(pid):
             let code = target.reap(pid)
             if code != 0 || ready != 0:
                 return host.fail("measured executable failed or exited before sampler stop")

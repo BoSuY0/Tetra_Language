@@ -1,0 +1,103 @@
+module main
+
+func local_arguments(cmd: inout process.Command, file: Int) -> Int
+uses io:
+    if control("auto-toon") || control("compile"):
+        return 0
+    argument(cmd, str.literal("--report-dir"))
+    argument(cmd, tag)
+    if str.is(file, "summary.toon"):
+        argument(cmd, str.literal("--format=toon"))
+    else:
+        argument(cmd, str.literal("--format=json"))
+    if control("empty-plan"):
+        return argument(cmd, str.literal("--shadow-plan="))
+    if control("only-observation"):
+        return argument(cmd, str.literal("--shadow-observation=missing"))
+    if control("only-digest"):
+        argument(cmd, str.literal("--shadow-contract-sha256"))
+        return argument(cmd, str.literal(CONTRACT))
+    if control("only-diagnostic"):
+        return argument(cmd, str.literal("--shadow-failure-json"))
+    return 0
+
+func local_reason(expected: Int) -> String
+uses io:
+    if control("empty-plan"):
+        return reason("expected option value", "SHADOW INCOMPLETE:")
+    if expected == 2:
+        return "SHADOW INCOMPLETE:"
+    if control("no-package"):
+        return reason("missing quick package step", "missing required step")
+    if control("missing-log"):
+        return reason("missing step log:", "step go test all packages missing log file")
+    if control("ordinal"):
+        return reason("wrong step log ordinal", "step go test all packages log ordinal")
+    if control("zero"):
+        return reason("failed row with zero exit", "fail step go test all packages has zero")
+    if control("no-exit"):
+        return reason("missing exit code", "step go test all packages missing exit code")
+    if control("duration"):
+        return reason("negative duration", "step go test all packages has negative duration")
+    if control("truncated"):
+        return reason("incorrect step count", "step_count mismatch")
+    if control("count"):
+        return reason("incorrect failure total", "failed_count mismatch")
+    if control("status"):
+        return reason("status disagrees", "fail summary contains no failing steps")
+    if control("duplicate"):
+        return reason("missing or duplicate step name", "duplicate step name")
+    if control("drop") || control("unplanned"):
+        return "missing required step"
+    if control("changed-copy"):
+        return reason("wrong smoke execution mode", "smoke evidence linux-smoke.json has wrong")
+    if control("missing-smoke"):
+        return reason("missing or oversized file: windows", "smoke evidence windows-smoke.json:")
+    if control("bad-toon"):
+        return "invalid TOON"
+    return refusal_reason()
+
+func local_result(out: wire.View, err: wire.View, expected: Int) -> Int
+uses io:
+    require(out.len == 0, "local validation gave execution credit: ")
+    if expected == 0:
+        return require(err.len == 0, "unexpected local diagnostic: ")
+    return require(lines.prefix(err, local_reason(expected)), "wrong local refusal: ")
+
+func local_trials() -> Int
+uses io, link:
+    trial("local-compile", "quick", 0)
+    trial("local-test", "quick", 0)
+    trial("local-quick", "quick", 0)
+    trial("local-full", "full", 0)
+    trial("local-stabilization", "stabilization", 0)
+    trial("local-toon", "full", 0)
+    trial("local-auto-toon", "stabilization", 0)
+    trial("local-first-failure", "full", 0)
+    trial("local-build-as-run", "full", 0)
+    trial("local-no-package", "quick", 1)
+    trial("local-missing-log", "quick", 1)
+    trial("local-log-path", "quick", 1)
+    trial("local-ordinal", "quick", 1)
+    trial("local-zero", "quick", 1)
+    trial("local-no-exit", "quick", 1)
+    trial("local-duration", "quick", 1)
+    trial("local-truncated", "quick", 1)
+    trial("local-count", "quick", 1)
+    trial("local-status", "quick", 1)
+    trial("local-duplicate", "quick", 1)
+    trial("local-drop", "stabilization", 1)
+    trial("local-unplanned", "full", 1)
+    trial("local-bad-command", "full", 1)
+    trial("local-changed-copy", "full", 1)
+    trial("local-run-as-build", "full", 1)
+    trial("local-missing-smoke", "full", 1)
+    trial("local-wrong-host", "full", 1)
+    trial("local-unsupported", "full", 1)
+    trial("local-time-reversal", "quick", 1)
+    trial("local-bad-release", "quick", 1)
+    trial("local-bad-toon", "quick", 1)
+    trial("local-empty-plan", "quick", 2)
+    trial("local-only-observation", "quick", 2)
+    trial("local-only-digest", "quick", 2)
+    return trial("local-only-diagnostic", "quick", 2)

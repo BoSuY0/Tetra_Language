@@ -1,0 +1,113 @@
+module main
+
+func has_key(parent: Int, name: borrow String) -> Bool
+uses io:
+    return prop(parent, name) >= 0
+
+func validate_publication(params: Int) -> Int
+uses io:
+    let list = prop(params, "diagnostics")
+    require(list >= 0, "publishDiagnostics missing diagnostics")
+    require(has_key(params, "uri"), "publishDiagnostics missing uri")
+    require(doc.is_array(reply, list), "publishDiagnostics diagnostics must be an array")
+    var i = list + 1
+    while i < next(list):
+        require(has_key(i, "range"), "publishDiagnostics diagnostic missing range")
+        require(has_key(i, "message"), "publishDiagnostics diagnostic missing message")
+        require(has_key(i, "severity"), "publishDiagnostics diagnostic missing severity")
+        require(has_key(i, "code"), "publishDiagnostics diagnostic missing code")
+        i = next(i)
+    return 0
+
+func provider(caps: Int, name: borrow String) -> Int
+uses io:
+    if !has_key(caps, name):
+        return host.failure("initialize capabilities missing ", wire.text_view(name))
+    return 0
+
+func array_has(list: Int, name: borrow String) -> Bool
+uses io:
+    if !doc.is_array(reply, list):
+        return false
+    var found = false
+    var i = list + 1
+    while i < next(list):
+        if doc.token(reply, i).kind != codec.OBJECT:
+            return false
+        if has_key(i, name):
+            found = true
+        i = next(i)
+    return found
+
+// Value has already passed strict JSON and UTF-8 validation.
+func nonblank(s: wire.View) -> Bool:
+    var i = 0
+    while i < s.len:
+        var c = wire.view_byte(s, i)
+        i += 1
+        if c >= 240:
+            return true
+        if c >= 192:
+            let wide = c >= 224
+            c = (c & 31) * 64 + (wire.view_byte(s, i) & 63)
+            i += 1
+            if wide:
+                c = (c & 1023) * 64 + (wire.view_byte(s, i) & 63)
+                i += 1
+        if c >= 9 && c <= 13 || c == 32 || c == 133 || c == 160 || c == 5760:
+            continue
+        if c >= 8192 && c <= 8202 || c == 8232 || c == 8233 || c == 8239:
+            continue
+        if c != 8287 && c != 12288:
+            return true
+    return false
+
+// Defer editor shape errors until after correlation, duplicate checks and
+// diagnostics. Report the first missing or malformed result in method order.
+func result_problem(slot: Int, value: Int) -> Int
+uses io:
+    if slot == 1:
+        let caps = prop(value, "capabilities")
+        require(caps >= 0, "initialize response missing capabilities")
+        provider(caps, "documentSymbolProvider")
+        provider(caps, "hoverProvider")
+        provider(caps, "definitionProvider")
+        provider(caps, "referencesProvider")
+        provider(caps, "renameProvider")
+        provider(caps, "completionProvider")
+        provider(caps, "documentFormattingProvider")
+        provider(caps, "codeActionProvider")
+    if slot == 2:
+        if !array_has(value, "name"):
+            return str.literal("documentSymbol response missing symbol name")
+        if !array_has(value, "kind"):
+            return str.literal("documentSymbol response missing symbol kind")
+        if !array_has(value, "range"):
+            return str.literal("documentSymbol response missing symbol range")
+    if slot == 3:
+        let contents = prop(value, "contents")
+        if !has_key(contents, "value"):
+            return str.literal("hover response missing markdown contents")
+        if !includes(str.text(label(contents, "kind")), "markdown"):
+            return str.literal("hover response contents must be markdown")
+        if !nonblank(str.text(label(contents, "value"))):
+            return str.literal("hover response markdown value must not be empty")
+    if slot == 4 && !array_has(value, "label"):
+        return str.literal("completion response missing item label")
+    if slot == 5 && !array_has(value, "uri"):
+        return str.literal("definition response missing location uri")
+    if slot == 6:
+        let end = next(value)
+        if !doc.is_array(reply, value) || end == value + 1 || next(value + 1) >= end:
+            return str.literal("references response must include declaration and usage locations")
+    if slot == 7:
+        let updates = prop(value, "changes")
+        if doc.token(reply, updates).kind != codec.OBJECT || next(updates) == updates + 1:
+            return str.literal("rename response missing workspace edit changes")
+    if slot == 8 && !array_has(value, "newText"):
+        return str.literal("formatting response missing text edit")
+    if slot == 9 && !array_has(value, "title"):
+        return str.literal("codeAction response missing action title")
+    if slot == 10 && doc.token(reply, value).kind != codec.NULL:
+        return str.literal("shutdown response must be null")
+    return 0

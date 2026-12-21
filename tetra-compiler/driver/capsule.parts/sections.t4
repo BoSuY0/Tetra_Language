@@ -1,0 +1,76 @@
+// Parse data only. Dependency resolution, service lookup and native build
+// actions must remain outside the manifest reader.
+module driver.capsule
+
+func service(doc: Int, id: Int, requirement: Int, contract: Int) -> Int
+uses io:
+    if !line.starts(id, "tetra://"):
+        return line.fail("invalid service ID")
+    var constraint = requirement
+    if line.starts(requirement, "^"):
+        let raw = str.text(requirement)
+        var dots = 0
+        for i in 0..<raw.len:
+            if wire.view_byte(raw, i) == 46:
+                dots += 1
+        if dots == 1:
+            constraint = str.join(requirement, ".0", 0)
+    if !version.constraint(str.text(constraint)):
+        return line.fail("invalid service constraint")
+    return insert(doc, SERVICE, id, constraint, structured.sha256(contract))
+
+func library_name(raw: wire.View) -> Bool:
+    for i in 0..<raw.len:
+        let c = wire.view_byte(raw, i)
+        if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95:
+            continue
+        if i == 0 || c != 46 && c != 43 && c != 45:
+            return false
+    return raw.len > 0
+
+func native_value(doc: Int, label: Int, item_id: Int) -> Int
+uses io:
+    let raw = str.text(item_id)
+    if str.is(label, "libs") || str.is(label, "pkg_config"):
+        if !library_name(raw):
+            return line.fail("invalid native name")
+        return insert(doc, NATIVE, label, item_id, 0)
+    for i in 0..<raw.len:
+        if wire.view_byte(raw, i) == 92:
+            return line.fail("invalid native path")
+    let path = local(item_id)
+    if str.is(label, "c_sources") && !files.ends(str.text(path), ".c"):
+        return line.fail("invalid native path")
+    return insert(doc, NATIVE, label, path, 0)
+
+func native_list(doc: Int, label: Int, raw: wire.View) -> Int
+uses io:
+    var list = data.allocate(raw.len + 1)
+    var decoded = wire.allocate(raw.len + 1)
+    defer:
+        wire.close(decoded)
+        data.close(list)
+    if list.body.status != 0 || list.tokens.status != 0 || decoded.status != 0 ||
+       !wire.put_view(list.body, 0, raw):
+        return host.fail("cannot allocate native field workspace")
+    if data.parse(list, raw.len) != 0 || !data.is_array(list, 0):
+        return line.fail("expected a native string list")
+    for i in 1..<list.count:
+        let n = data.decode(list, i, decoded, 0)
+        if n < 1:
+            return line.fail("expected a native string list")
+        native_value(doc, label, str.intern(wire.view(decoded, 0, n)))
+    return 0
+
+func native_values(doc: Int, label: Int, start: Int) -> Int
+uses io:
+    if !str.is(label, "libs") && !str.is(label, "pkg_config") &&
+       !str.is(label, "include_dirs") && !str.is(label, "c_sources"):
+        return line.fail("unknown native field")
+    if str.is(line.get(start), "="):
+        if line.size() != start + 2:
+            return line.fail("expected a native string list")
+        return native_list(doc, label, str.text(line.get(start + 1)))
+    for i in start..<line.size():
+        native_value(doc, label, line.get(i))
+    return 0

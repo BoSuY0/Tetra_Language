@@ -1710,6 +1710,12 @@ requested pipe descriptors. Close each pipe after use and call `wait` to reap
 the child. `kill` uses the process descriptor, so it cannot signal a later
 process that has reused the same PID.
 
+Inside a Linux x86-64 native source test, `spawn` and `spawn_group` can return
+`process.COMPILER_BUSY` when the same compiler is already in use by a nested command.
+There is no live child to reap on this result. Both capture functions retry admission
+within their original timeout. They return `-linux.ETIMEDOUT` if it expires.
+Changing the child's environment does not discard the compiler budget.
+
 `lib.core.process.capture.output` closes stdin and reads stdout and stderr into
 separate caller buffers. If the capture times out or fills either buffer, it
 stops and reaps the child. Discard partial output when the result reports an

@@ -1,0 +1,234 @@
+// W01: keep all six actions in a single store, with the same source edits,
+// trial count, job count and boundary inputs as TestNativeEndToEnd.
+module main
+
+// Trial routes exist only in the private installed fixture. Plain workflow
+// and comparison cases retain the original argv and coordinator location.
+var route: Int
+var route_log: Int
+var route_calls: Int
+var route_tag: Int
+var route_argv: Int
+
+func route_arg(id: Int) -> Int
+uses io:
+    let offset = bin.pos()
+    str.emit(route_argv)
+    str.emit(id)
+    bin.byte0(0)
+    route_argv = str.capture(offset)
+    return 0
+
+func workflow_command(action: borrow String, first: Int = 0, last: Int = 0) -> process.Command
+uses io:
+    var name = "./verify"
+    if route == 1:
+        name = "/bin/tetra"
+    else if route == 2:
+        name = "/bin/t"
+    else if route == 3:
+        name = "/bin/verify"
+    else if route == 4:
+        name = "/bin/coordinator"
+    var cmd = process.command(name)
+    if route_log > 0:
+        route_argv = 0
+        route_arg(str.literal(name))
+    if route == 1 || route == 2:
+        argument(cmd, str.literal("verify"))
+    if route >= 1 && route <= 3:
+        argument(cmd, str.literal("native"))
+    argument(cmd, str.literal(action))
+    argument(cmd, first)
+    argument(cmd, last)
+    if route != 1 && route != 3 && !files.equal(wire.text_view(action), "history"):
+        argument(cmd, str.literal("--compiler"))
+        argument(cmd, compiler)
+    return cmd
+
+func route_save(suffix: borrow String, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(route_log, str.terminated(str.join(route_tag, suffix, 0)), bytes, 256)
+
+func route_inputs() -> Int
+uses io:
+    for i in 0..<5:
+        if i != 4 || fixture_paths[i] != 0:
+            require(comparison_digest(fixture_paths[i]) == fixture_hashes[i],
+                "changed installed fixture")
+    return 0
+
+func route_start() -> Int
+uses io:
+    route_inputs()
+    let mark = bin.pos()
+    route_calls += 1
+    bin.number(route_calls)
+    route_tag = str.capture(mark)
+    route_save(".argv", str.text(route_argv))
+    route_save(".cwd", files.current_dir())
+    route_save(".env", wire.text_view("PATH=\x00"))
+    for i in 0..<5:
+        if fixture_paths[i] != 0:
+            str.emit(fixture_hashes[i])
+            bin.raw("  ")
+            str.emit(fixture_paths[i])
+            bin.byte0(10)
+    route_save(".inputs", bin.tail(mark))
+    bin.rewind(mark)
+    bin.decimal64(clock.now() as u64)
+    bin.byte0(10)
+    route_save(".start", bin.tail(mark))
+    return bin.rewind(mark)
+
+func route_result(result: borrow capture.Output) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.decimal64(clock.now() as u64)
+    bin.byte0(9)
+    bin.number(command_deadline_ms)
+    bin.byte0(9)
+    bin.number(result.status)
+    bin.byte0(9)
+    bin.number(result.exit.status)
+    bin.byte0(9)
+    bin.number(result.exit.signal)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(10)
+    route_save(".exit", bin.tail(mark))
+    bin.rewind(mark)
+    route_save(".out", wire.view(output.body, 0, result.stdout_len))
+    route_save(".err", wire.view(errors, 0, result.stderr_len))
+    return route_inputs()
+
+func workflow_replay(id: Int, repeats: Int, status: Int) -> Int
+uses io, link:
+    var cmd = workflow_command("repro", id)
+    if status == 2:
+        return invoke(cmd, status, "original compiler and input image")
+    invoke(cmd, status, "")
+    require(value(0, "replay_of") == id && doc.integer(output, 0, "repeat") == repeats &&
+        doc.integer(output, 0, "jobs") == workflow_jobs &&
+        doc.integer(output, 0, "exit_code") == status &&
+        doc.token(output, doc.field(output, 0, "outcomes_changed")).kind == codec.FALSE,
+        "replay diverged from original")
+    return value(0, "attempt")
+
+var workflow_ids: [5]Int
+var workflow_parents: [5]Int
+
+func workflow_history(good: Int, skipped: Int, delta: Int, bad: Int, a: Int, b: Int) -> Int
+uses io, link:
+    workflow_ids[0] = a
+    workflow_ids[1] = b
+    workflow_parents[0] = good
+    workflow_parents[1] = bad
+    let probes = doc.field(output, 0, "probes")
+    var row = probes + 1
+    for i in 2..<5:
+        require(row < doc.token(output, probes).next, "missing boundary probe")
+        workflow_ids[i] = value(row, "replay")
+        workflow_parents[i] = value(row, "attempt")
+        row = doc.token(output, row).next
+    require(row == doc.token(output, probes).next, "extra probe")
+    scan_history(0)
+    next_observation(good, "verified")
+    classification("history", 2, 0, 0, 0)
+    next_observation(skipped, "unchanged")
+    require(doc.field(output, 0, "exit_code") == -1, "skipped attempt acquired a verdict")
+    next_observation(delta, "partial")
+    require(value(0, "parent") == good, "wrong baseline")
+    classification("history", 1, 0, 0, 0)
+    next_observation(bad, "verified")
+    classification("history", 2, 1, 0, 0)
+    // Probe summaries are in interval order, history in execution order.
+    for i in 0..<5:
+        let id = read_observation()
+        var index = 0
+        while index < 5 && workflow_ids[index] != id:
+            index += 1
+        require(index < 5, "unexpected or duplicate replay")
+        workflow_ids[index] = 0
+        let parent = value(0, "replay_of")
+        let state = value(0, "state")
+        require(workflow_parents[index] == parent &&
+            (parent == delta && str.is(state, "partial") ||
+            (parent == good || parent == bad) && str.is(state, "verified")) &&
+            str.is(value(0, "comparison"), "replay") && doc.field(output, 0, "flaky") == -1,
+            "replay credited as a new measurement")
+    return require(cursor == str.text(scan).len, "unexpected history after replay")
+
+func workflow_checks(root: Int, examples: Int, lib: Int, packages: Int, tools: Int) -> Int
+uses io, link:
+    if comparison_log > 0:
+        linux.close(paths.directories(str.literal("prior/tools/native_verify"), true) as i64)
+        linux.close(paths.directories(str.literal("prior/examples"), true) as i64)
+        linux.close(paths.directories(str.literal("prior/lib"), true) as i64)
+        linux.close(paths.directories(str.literal("prior/packages"), true) as i64)
+    bin.rewind(0)
+    bin.raw("[[\"d\",0,\"examples/a.t4\",\"dependent\"],")
+    bin.raw("[\"i\",0,\"packages/b.t4\",\"independent\"]]\n")
+    workflow_input(0, tools, "tools/native_verify/cases.json", str.text(str.capture(0)))
+    workflow_input(1, examples, "examples/a.t4",
+        wire.text_view("import lib.value as v\ntest \"dependent\":\n    expect v.ok()\n"))
+    workflow_input(2, packages, "packages/b.t4",
+        wire.text_view("test \"independent\":\n    expect true\n"))
+    let original = "module lib.value\npub func ok() -> Bool:\n    return true\n"
+    workflow_input(3, lib, "lib/value.t4", wire.text_view(original))
+    workflow_run("--repeat 2", 0)
+    let good = value(0, "attempt")
+    require(doc.integer(output, 0, "repeat") == 2 && doc.integer(output, 0, "total") == 2,
+        "expected repeated complete run")
+    workflow_run("--affected", 1)
+    let skipped = value(0, "attempt")
+    require(str.is(value(0, "state"), "unchanged") && value(0, "parent") == good &&
+        doc.integer(output, 0, "selected") == 0, "unchanged request was not skipped")
+    grade("--file lib/value.t4 --limit 1", 0, 1, 1)
+    if comparison_log > 0:
+        compare_mutation()
+    bin.rewind(0)
+    bin.raw(original)
+    bin.raw("// changed\n")
+    workflow_input(3, lib, "lib/value.t4", str.text(str.capture(0)))
+    workflow_run("--affected", 0)
+    let delta = value(0, "attempt")
+    require(doc.integer(output, 0, "selected") == 1,
+        "expected dependent alone from repeated baseline")
+    workflow_input(3, lib, "lib/value.t4",
+        wire.text_view("module lib.value\npub func ok() -> Bool:\n    return false\n// changed\n"))
+    workflow_run("", 1)
+    let bad = value(0, "attempt")
+    let a = workflow_replay(good, 2, 0)
+    let b = workflow_replay(bad, 1, 1)
+    search(good, bad, "")
+    require(value(0, "last_pass") == delta && value(0, "first_fail") == bad &&
+        str.is(value(0, "key"), "d") && doc.integer(output, 0, "observations") == 3,
+        "wrong boundary after replay")
+    workflow_history(good, skipped, delta, bad, a, b)
+    workflow_input(4, root, "sample.t4",
+        wire.text_view("func invariant(value: Int) -> Bool:\n    return value < 7\n"))
+    experiment("--file sample.t4 --cases 8 --seed 4 --bound 99", 0, 1, "")
+    signed_result("input", 99)
+    signed_result("shrunk", 7)
+    if comparison_log > 0:
+        compare_boundary(bad)
+    if route_log > 0:
+        // Bypass the trial launcher for one read and a fresh replay. Check
+        // the old store before allowing the replay to append a new record.
+        let saved_route = route
+        let before = scan
+        route = 4
+        scan_history(0)
+        require(scan == before, "direct rollback changed history")
+        let replay = workflow_replay(bad, 1, 1)
+        require(replay != b && replay != bad, "rollback reused a verdict")
+        route = saved_route
+    let archived = files.directory(-100, str.text(paths.child(good, "image/lib")), false)
+    replace_fixture(archived, "value.t4", wire.text_view("changed"), 256)
+    linux.close(archived as i64)
+    workflow_replay(good, 2, 2)
+    if route_log > 0:
+        require(route_calls == 13, "incomplete installed workflow")
+        linux.close(route_log as i64)
+    return stream.write(1, wire.text_view("Native workflow checks passed.\n"))

@@ -5,6 +5,8 @@ import driver.build_manifest as attestation
 import driver.build_reports as evidence
 import driver.cpu_receipt as cpu_receipt
 import driver.cache_home as cache
+import driver.results as test_cache
+import runtime.cases as cases
 import driver.interface_file as interface_file
 import driver.memory_contract as budget
 import driver.memory_sites as sites
@@ -25,7 +27,6 @@ import frontend.surface_app as app
 import ir.decoder as decoder
 import ir.ui as ui
 import link.ui as bundle
-import link.image as bin
 import link.product as product
 import link.shader_object as shader_object
 import link.toolkit as toolkit
@@ -112,6 +113,8 @@ uses io:
         flow.check()
         if host.check_program() && sym.entry() == 0:
             return host.fail("missing main")
+    if cases.listing():
+        return 0
     stack.verify()
     selection.validate()
     reachability.select()
@@ -178,7 +181,11 @@ uses io:
         attestation.start()
     if host.cpu_receipt():
         cpu_receipt.prepare()
+    if host.testing() && test_cache.load():
+        return 0
     let result = generate()
+    if host.testing() && result == 0:
+        test_cache.save()
     if host.wasm() && host.running() && result == 0:
         if host.testing():
             return runner.remember()

@@ -1,0 +1,93 @@
+module main
+
+// The order is also the provenance header order of the Surface source.
+const BRACKET: Int = 0
+const BIDI: Int = 1
+const INDIC: Int = 2
+const CATEGORY: Int = 3
+const WIDTH: Int = 4
+const GRAPHEME: Int = 5
+const TESTS: Int = 6
+const LICENSE: Int = 7
+const BREAK: Int = 8
+const EMOJI: Int = 9
+const KIND: Int = 10
+var names: [10]Int
+var hashes: [10]Int
+var sources: [10]Int
+
+func find_byte(data: wire.View, start: Int, c: Int) -> Int:
+    var i = start
+    while i < data.len && wire.view_byte(data, i) != c:
+        i += 1
+    return i
+
+func content(row: wire.View) -> wire.View:
+    return lines.trim(paths.slice(row, 0, find_byte(row, 0, 35)))
+
+func pin(fd: Int, index: Int, file: borrow String, expected: borrow String) -> Int
+uses io:
+    names[index] = str.literal(file)
+    let data = read(fd, names[index])
+    if !files.equal(digest.hex(data), expected):
+        return host.failure("Unicode source digest mismatch: ", wire.text_view(file))
+    sources[index] = str.intern(data)
+    hashes[index] = str.literal(expected)
+    return receipt(names[index], str.text(hashes[index]))
+
+// Bind the compressed input as read, but check the official decoded text
+// independently. Repacking the same data must not change the tables.
+func fixture(fd: Int, file: borrow String, header: borrow String, count: Int,
+             expected: borrow String) -> Int
+uses io:
+    let name = str.literal(file)
+    let packed = read(fd, name)
+    receipt(name, digest.hex(packed))
+    var plain = wire.allocate(8388608)
+    require(plain.status == 0, "cannot allocate Unicode fixture buffer")
+    defer:
+        wire.close(plain)
+    let n = inflate.decompress(packed, plain)
+    let data = wire.view(plain, 0, n)
+    if !lines.prefix(data, header) || !files.equal(digest.hex(data), expected):
+        return host.failure("wrong Unicode fixture: ", str.text(name))
+    var at = 0
+    var rows = 0
+    while at < n:
+        let end = lines.end(data, at)
+        if content(paths.slice(data, at, end)).len > 0:
+            rows += 1
+        at = end + 1
+    require(rows == count, "Unicode fixture case count changed")
+    return 0
+
+func load_sources(source: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(source), false)
+    require(fd >= 0, "cannot open Unicode data directory")
+    pin(fd, BRACKET, "BidiBrackets.txt",
+        "dadbaf38a0d0246e5b805bf8725cb81b7c621f93d030595635f5ba2c2f179428")
+    pin(fd, BIDI, "DerivedBidiClass.txt",
+        "4867b4b7f0731ed1bfcd34cc6251211ff1542541fce0734b6fbda139ee80b3a4")
+    pin(fd, INDIC, "DerivedCoreProperties.txt",
+        "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08")
+    pin(fd, CATEGORY, "DerivedGeneralCategory.txt",
+        "d62e5bab70ca74f099343f71224fa051cb1fdd61a1ab45c0488c44cfc0b6102e")
+    pin(fd, WIDTH, "EastAsianWidth.txt",
+        "ea7ce50f3444a050333448dffef1cadd9325af55cbb764b4a2280faf52170a33")
+    pin(fd, GRAPHEME, "GraphemeBreakProperty.txt",
+        "d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89")
+    pin(fd, TESTS, "GraphemeBreakTest.txt",
+        "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec")
+    pin(fd, LICENSE, "LICENSE.txt",
+        "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96")
+    pin(fd, BREAK, "LineBreak.txt",
+        "e6a18fa91f8f6a6f8e534b1d3f128c21ada45bfe152eb6b1bcc5e15fd8ac92e6")
+    pin(fd, EMOJI, "emoji-data.txt",
+        "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b")
+    fixture(fd, "BidiCharacterTest.txt.gz", "# BidiCharacterTest-17.0.0.txt", 91707,
+        "a3e6e905ab5afbe318a96df5401d0372a04cd73ef139ab5e3cf0ae241c255488")
+    fixture(fd, "LineBreakTest.txt.gz", "# LineBreakTest-17.0.0.txt", 19338,
+        "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752")
+    linux.close(fd as i64)
+    return str.capture(0)

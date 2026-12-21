@@ -1,0 +1,199 @@
+// Run the installed language server with no checkout, project scripts or
+// verifier in its filesystem. The host retains both sides of every exchange.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as str
+import driver.toon_decode as decoder
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+
+const USAGE: String = "editor run|compare|protocol|edits EXE SHA256 NEW_DIR; inspect|pack|audit"
+const TRANSCRIPT: String = "cli/internal/cmd/testdata/lsp/full_session.jsonl"
+const BOUND: String = "testdata/selfhost/invalid_bound.t4"
+const BUFFER: String = "testdata/selfhost/buffer.t4"
+var root: Int
+var dir: Int
+var scratch: wire.Buffer
+var output: wire.Buffer
+var errors: wire.Buffer
+var reply: doc.Document
+var body: wire.View
+var cursor: Int
+var replies: Int
+var changed: Int
+var formatted: Int
+var bound: Int
+var buffer_source: Int
+var shared: Int
+var libc: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func read_at(parent: Int, path: Int, buf: inout wire.Buffer) -> wire.View
+uses io:
+    let n = files.read(parent, str.text(path), buf)
+    if n <= 0:
+        host.failure("expected nonempty regular input: ", str.text(path))
+    return wire.view(buf, 0, n)
+
+func fixture(path: borrow String, expected: borrow String) -> Int
+uses io:
+    let data = read_at(-100, str.literal(path), scratch)
+    if !files.equal(digest.hex(data), expected):
+        host.failure("fixture changed: ", wire.text_view(path))
+    return str.intern(data)
+
+func fixtures() -> Int
+uses io:
+    bound = fixture(BOUND, "f58c1cc936614c15ffb87d4f932c8e9745e4e8205540ec56697857ceb649a0d9")
+    buffer_source = fixture(BUFFER,
+        "249552f0c73461934efc4ea5d6ec43449303dd052dfc318a46fe055ecde173d4")
+    shared = fixture(TRANSCRIPT,
+        "45d6f3bd9522b4bea882db7f270a71b1c6ad37da5fe84f876a3f7d36cf7e9ec5")
+    return 0
+
+func save(name: Int, bytes: wire.View, mode: Int = 256) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(name), bytes, mode)
+
+func inspect(live: Bool, bytes: wire.View) -> Int
+uses io:
+    body = bytes
+    cursor = 0
+    replies = 0
+    if live:
+        live_results()
+    else:
+        shared_results()
+    return require(cursor == bytes.len, "unexpected trailing editor output")
+
+func setup(file: Int, approved: Int, dest: Int) -> Int
+uses io:
+    let compiler = read_at(-100, file, scratch)
+    require(str.intern(digest.hex(compiler)) == approved, "unexpected editor compiler digest")
+    root = paths.absolute(dest)
+    dir = paths.directories(root, true)
+    save(str.literal("tetra"), compiler, 320)
+    save(str.literal("buffer.t4"), str.text(buffer_source))
+    save(str.literal("invalid_bound.t4"), str.text(bound))
+    save(str.literal("full_session.jsonl"), str.text(shared))
+    return facilities()
+
+func seal(approved: Int) -> Int
+uses io:
+    require(str.intern(digest.hex(read_at(dir, str.literal("tetra"), scratch))) == approved,
+        "compiler changed during editor sessions")
+    save(str.literal("evidence.sha256"), bin.view())
+    require(linux.fsync(dir as i64) == 0i64, "cannot sync editor evidence")
+    return linux.close(dir as i64) as Int
+
+func run(approved: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    live_requests()
+    let a = exchange("live", str.text(str.capture(mark)), 0)
+    inspect(true, a)
+    let start = bin.pos()
+    shared_requests()
+    let b = exchange("shared", str.text(str.capture(start)), 0)
+    inspect(false, b)
+    execute_edit()
+    controls()
+    seal(approved)
+    let message = "Editor sessions passed: 17 + 12 replies; edit exit 42.\n"
+    return stream.write(1, wire.text_view(message))
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let mode = host.next_arg(0)
+    let first = host.next_arg(mode)
+    if host.argument(mode, "feed") && first == end:
+        return feed()
+    let second = host.next_arg(first)
+    let third = host.next_arg(second)
+    if host.argument(mode, "validate-lsp-smoke"):
+        return smoke_args(first, end)
+    if host.argument(mode, "validate-lsp-stdio"):
+        if !host.argument(first, "--transcript") || second >= end || third != end:
+            return host.usage_error("error: --transcript is required")
+        return validate_transcript(str.intern(host.argument_view(second)))
+    let live = host.argument(first, "live")
+    let single = host.argument(first, "lifetime")
+    let distinct = host.argument(first, "distinct")
+    let checking = host.argument(mode, "inspect")
+    let packing = host.argument(mode, "pack")
+    let comparing = host.argument(mode, "compare")
+    let protocol = host.argument(mode, "protocol")
+    let edits = host.argument(mode, "edits")
+    let reading = host.argument(mode, "audit")
+    let smoke = host.argument(mode, "check-smoke")
+    let validating = host.argument(mode, "check-validator") || smoke
+    let execute = host.argument(mode, "run") || comparing || protocol || edits
+    let session = live || single || distinct || host.argument(first, "shared")
+    let pair = checking && session || packing || reading || validating
+    require(pair && second < end && third == end || execute && third < end &&
+        host.next_arg(third) == end, USAGE)
+    linux.syscall1(95u64, 63u64)
+    scratch = wire.allocate(16777217)
+    output = wire.allocate(1048577)
+    errors = wire.allocate(1048577)
+    reply = doc.allocate(1048577)
+    defer:
+        doc.close(reply)
+        wire.close(errors)
+        wire.close(output)
+        wire.close(scratch)
+    require(scratch.status == 0 && output.status == 0 && errors.status == 0 &&
+        reply.body.status == 0 && reply.tokens.status == 0, "cannot allocate editor buffers")
+    json.canonical()
+    let a = str.intern(host.argument_view(first))
+    let b = str.intern(host.argument_view(second))
+    if packing:
+        return pack(a, b)
+    if reading:
+        return audit(a, b)
+    if validating:
+        return check_validator(a, b, smoke)
+    if !checking || !single && !distinct:
+        fixtures()
+    if checking:
+        if single || distinct:
+            protocol_input(read_at(-100, b, output))
+            if single:
+                lifetime_results()
+            else:
+                distinct_results()
+        else:
+            if !live:
+                shared_requests()
+                bin.rewind(0)
+            inspect(live, read_at(-100, b, output))
+        return stream.write(1, wire.text_view("Editor response structure only.\n"))
+    let dest = str.intern(host.argument_view(third))
+    require(dest != 0 && paths.clean(str.text(dest)) == dest, "expected a canonical path")
+    setup(a, b, dest)
+    if comparing:
+        return compare_sessions(b)
+    if protocol:
+        return protocol_checks(b)
+    if edits:
+        return comment_edits(b)
+    return run(b)

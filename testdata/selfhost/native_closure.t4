@@ -1,0 +1,75 @@
+// Inventory a successful check or build without adding a release CLI flag.
+// Report the frontend's actual loaded modules, including injected providers,
+// and the import edges that consume the bounded symbol table.
+module main
+
+import driver.context as context
+import driver.pipeline as pipeline
+import frontend.catalog as catalog
+import link.image as bin
+import link.json as json
+import runtime.host as host
+import runtime.process as process
+import sema.symbols as sym
+
+func measure() -> Int
+uses io:
+    let count = catalog.module_count()
+    if count <= 0 || count > 511:
+        return host.fail("unexpected compiler module count")
+    var parts = 0
+    var imports = 0
+    bin.rewind(0)
+    json.reset()
+    json.compact(true)
+    json.object()
+    json.field("schema", "tetra.compiler.closure.v1")
+    json.key("modules")
+    json.array()
+    for i in 1..<count + 1:
+        let files = catalog.files(i)
+        if files <= 0 || files - 1 > 4096 - parts:
+            return host.fail("unexpected fragment count")
+        parts += files - 1
+        json.item()
+        json.object()
+        json.key("request")
+        json.quoted(catalog.module_request(i))
+        json.number("fragments", files - 1)
+        json.key("targets")
+        json.array()
+        var edge = sym.first_import(i)
+        while edge != 0:
+            let target = sym.import_target(edge)
+            if target < 1 || target > count || imports >= 4095:
+                return host.fail("invalid import table")
+            json.item()
+            bin.number(target)
+            imports += 1
+            edge = sym.next_import(edge)
+        json.close()
+        json.close()
+    json.close()
+    json.number("module_count", count)
+    json.number("fragments", parts)
+    json.number("imports", imports)
+    json.close()
+    bin.byte0(10)
+    return bin.send(1)
+
+func main() -> Int
+uses alloc, io, islands, mem:
+    process.enter()
+    let command = host.options()
+    if (command != 1 && command != 2) || host.multiple() || host.testing() ||
+       host.running() || host.watching():
+        return host.fail("expected a single-target compiler check or build")
+    var capsule = -1
+    if !context.prepare():
+        capsule = host.manifest()
+    if capsule < 0 && !pipeline.configure():
+        return host.fail("expected one compilation")
+    let status = pipeline.compile(capsule)
+    if status != 0:
+        return status
+    return measure()

@@ -1,0 +1,250 @@
+// Linux x64 comparison probe. Run two trusted, freshly built actor fixtures.
+// The parent owns the local relay and records every original frame before
+// validation. It never connects to a broker or opens a network listener.
+module main
+
+import driver.actor_wire as packet
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.children as children
+import runtime.clock as clock
+import runtime.control as control
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.stream as stream
+
+var peers: [3]Int
+var programs: [3]Int
+var pids: [3]Int
+var outputs: [3]Int
+var counts: [15]Int
+var events: [4]Int
+var vector: [4]u64
+var raw: [60]u8
+var deadline: i64
+var line: Int
+
+// All 33 rows from actor_packets.py with the same two images. The reference
+// records incoming bytes before unpacking and outgoing bytes after routing.
+const TRACE: String = "54abad5df35ef4a76ec124129b5d4461aaf5908b94e912a811e5a9c49e73144a"
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func emit() -> Int
+uses io:
+    bin.byte0(10)
+    bin.send_from(1, line)
+    line = bin.pos()
+    return 0
+
+func record(action: borrow String, node: Int, data: wire.View) -> Int
+uses io:
+    let alphabet = "0123456789abcdef"
+    bin.raw(action)
+    bin.byte0(9)
+    bin.number(node)
+    bin.byte0(9)
+    for i in 0..<data.len:
+        let byte = wire.view_byte(data, i)
+        bin.pair(alphabet[byte >> 4] as Int, alphabet[byte & 15] as Int)
+    return emit()
+
+func snapshot(path: wire.View, node: Int) -> Int
+uses io:
+    let fd = files.source(path)
+    require(fd >= 0, "missing actor fixture")
+    var data = wire.allocate(16777217)
+    defer:
+        wire.close(data)
+    require(data.status == 0, "cannot allocate actor image")
+    let n = files.contents(fd, data)
+    require(linux.close(fd as i64) == 0i64 && n > 0, "invalid actor image")
+    let image = wire.view(data, 0, n)
+    let sealed = process.memory()
+    stream.write(sealed, image)
+    process.seal(sealed)
+    bin.raw("image\t")
+    bin.number(node)
+    bin.byte0(9)
+    bin.append(digest.hex(image))
+    emit()
+    return sealed
+
+func exec_peer(node: Int, client: Int, output: Int) -> Int
+uses io:
+    let fd = process.copy(programs[node])
+    let socket = process.copy(client)
+    let stdout = process.copy(output)
+    process.redirect(socket, 3)
+    process.redirect(stdout, 1)
+    let name = "actor-fixture\x00"
+    let path = "PATH=\x00"
+    let empty = "\x00"
+    unsafe:
+        vector[0] = name.ptr as u64
+        vector[2] = path.ptr as u64
+        let args = vector.ptr as *const u64
+        let env = args.offset(2isize)
+        linux.syscall5(322u64, fd as u64, empty.ptr as u64, args as u64, env as u64, 4096u64)
+    return host.fail("cannot launch actor fixture")
+
+func epoch(node: Int) -> Int:
+    return 2 + node * 11
+
+func membership(kind: Int, source: Int, dest: Int) -> Int
+uses io:
+    if kind == 2:
+        packet.hello(source)
+    packet.member(kind, source, dest, epoch(source))
+    record("membership", dest, packet.encoded())
+    return require(packet.send(peers[dest]), "cannot send actor membership")
+
+func remaining(limit: i64) -> Int
+uses io:
+    var end = limit
+    if end > deadline:
+        end = deadline
+    let left = end - clock.now()
+    require(left > 0i64, "actor protocol timed out")
+    return ((left + 999999i64) / 1000000i64) as Int
+
+func launch(node: Int) -> Int
+uses io:
+    peers[node] = process.pair(true)
+    let client = process.other()
+    outputs[node] = process.pipe()
+    let write_end = process.other()
+    let pid = process.fork_program()
+    if pid == 0:
+        return exec_peer(node, client, write_end)
+    pids[node] = pid
+    linux.close(client as i64)
+    linux.close(write_end as i64)
+    linux.close(programs[node] as i64)
+    membership(2, node, node)
+    let end = clock.now() + 4000000000i64
+    let ready = "ready\n"
+    for i in 0..<ready.len:
+        require(control.poll(outputs[node], remaining(end)), "actor readiness timed out")
+        unsafe:
+            let byte = raw.ptr as *mut u8
+            require(linux.read(outputs[node] as i64, byte, 1usize) == 1i64 &&
+                raw[0] == ready[i], "unexpected actor readiness")
+    record("ready", node, wire.text_view(ready))
+    return pid
+
+func ended(node: Int) -> Int
+uses io:
+    let limit = clock.now() + 2000000000i64
+    while !process.ended(pids[node]):
+        remaining(limit)
+        clock.until(clock.now() + 1000000i64)
+    let result = process.wait(pids[node], true)
+    bin.raw("exit\t")
+    bin.number(node)
+    bin.byte0(9)
+    bin.number(result)
+    emit()
+    require(result == 0, "actor fixture exited unsuccessfully")
+    linux.close(outputs[node] as i64)
+    linux.close(peers[node] as i64)
+    peers[node] = -1
+    let dest = 3 - node
+    if peers[dest] >= 0:
+        membership(11, node, dest)
+    return 0
+
+// Independent FNV-1a over the type name. Agreement between the two programs
+// is insufficient if both endpoints use the same incorrect tag.
+func typed_tag(node: Int) -> Int:
+    let name = "WireMessage"
+    var hash = -2128831035
+    for i in 0..<name.len:
+        hash = (hash ^ name[i] as Int) * 16777619
+    return (hash & 0x7fffff00) + node - 1
+
+func expected(kind: Int) -> Int:
+    if kind >= 3 && kind <= 7:
+        return 2
+    if kind == 12 || kind == 14:
+        return 1
+    return 0
+
+func relay(node: Int) -> Int
+uses io:
+    let dest = 3 - node
+    unsafe:
+        let buf = raw.ptr as *mut u8
+        let n = linux.syscall6(45u64, peers[node] as u64, buf as u64, 60u64, 96u64, 0u64, 0u64)
+        if n == 0i64:
+            return ended(node)
+        require(n == 60i64, "wrong actor packet size")
+        let data = wire.View(data: buf as *const u8, len: 60)
+        record("incoming", node, data)
+        require(packet.decode(data, 1) == 0, "malformed actor packet")
+    let kind = packet.kind()
+    require(packet.source() == node && packet.target() == dest && peers[dest] >= 0,
+        "invalid actor route")
+    counts[kind] += 1
+    require(counts[kind] <= expected(kind), "extra actor packet")
+    if kind == 7:
+        require(packet.tag() == typed_tag(node) && packet.slots() == 1, "wrong typed message")
+        for i in 32..<60:
+            require(raw[i] == 0u8, "inactive typed payload was not cleared")
+    if kind == 4:
+        require(packet.slots() == 2, "wrong spawn response width")
+    else if kind != 3:
+        require(packet.epoch() == epoch(dest), "wrong destination epoch")
+    packet.authenticate(epoch(node))
+    record("outgoing", dest, packet.encoded())
+    return require(packet.send(peers[dest]), "cannot relay actor packet")
+
+func run() -> Int
+uses io:
+    deadline = clock.now() + 12000000000i64
+    launch(2)
+    launch(1)
+    membership(10, 1, 2)
+    membership(10, 2, 1)
+    while peers[1] >= 0 || peers[2] >= 0:
+        let limit = clock.now() + 6000000000i64
+        events[0] = peers[2]
+        events[1] = 1
+        events[2] = peers[1]
+        events[3] = 1
+        unsafe:
+            let set = events.ptr as *mut i32
+            let ms = remaining(limit)
+            let n = linux.syscall3(7u64, set as u64, 2u64, ms as u64)
+            require(n > 0i64, "actor protocol stalled")
+        if events[1] >> 16 != 0:
+            relay(2)
+        if events[3] >> 16 != 0:
+            relay(1)
+    for kind in 1..<15:
+        require(counts[kind] == expected(kind), "missing actor packet")
+    return 0
+
+func main() -> Int
+uses io:
+    let end = host.read_args()
+    let first = host.next_arg(0)
+    let second = host.next_arg(first)
+    require(second < end && host.next_arg(second) == end, "actor_packets SENDER RECEIVER")
+    require(children.begin(), "cannot supervise actor fixtures")
+    programs[1] = snapshot(host.argument_view(first), 1)
+    programs[2] = snapshot(host.argument_view(second), 2)
+    let start = line
+    run()
+    require(children.finish(), "cannot reclaim actor fixtures")
+    require(files.equal(digest.hex(bin.tail(start)), TRACE), "actor packet transcript changed")
+    bin.raw("complete\t12\t")
+    bin.raw(TRACE)
+    return emit()

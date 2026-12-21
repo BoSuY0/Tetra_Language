@@ -1,0 +1,167 @@
+module main
+
+struct Call:
+    id: Int
+    control: Int
+    frame: Int
+    hash: Int
+    status: Int
+    code: Int
+
+var calls: [27]Call
+var indices: [27]Int
+var call_count: Int
+var prefix: Int
+var tag: Int
+
+func frame(first: Int, count: Int) -> Int
+uses io:
+    require(count > 0 && count <= 4096 && first >= 0 && first + count <= total,
+        "invalid Unicode range")
+    let data = paths.slice(str.text(packed_rows), offsets[first], offsets[first + count])
+    require(data.len > 0 && data.len <= 262144, "invalid Unicode payload length")
+    bin.byte0(tag)
+    bin.raw("170")
+    bin.word(first)
+    bin.word(count)
+    bin.word(data.len)
+    return bin.append(data)
+
+func record(name: Int, control: Int, status: Int, code: Int) -> Int
+uses io:
+    let input = str.capture(0)
+    let hash = str.intern(digest.hex(str.text(input)))
+    let id = str.join(prefix, "/", name)
+    require(call_count < 27, "too many checker calls")
+    calls[call_count] = Call(id: id, control: control, frame: input, hash: hash,
+        status: status,
+        code: code)
+    str.emit(id)
+    bin.byte0(9)
+    str.emit(control)
+    bin.byte0(9)
+    str.emit(hash)
+    bin.byte0(9)
+    str.emit(status)
+    bin.byte0(10)
+    let line = str.capture(0)
+    var i = call_count
+    while i > 0 && str.compare(indices[i - 1], line) > 0:
+        indices[i] = indices[i - 1]
+        i -= 1
+    indices[i] = line
+    call_count += 1
+    return call_count
+
+func number5(n: Int) -> Int:
+    var power = 10000
+    while power > 0:
+        bin.byte0(48 + n / power % 10)
+        power = power / 10
+    return n
+
+func hex6(n: Int) -> Int:
+    let alphabet = "0123456789abcdef"
+    var shift = 20
+    while shift >= 0:
+        bin.byte0(alphabet[n >> shift & 15] as Int)
+        shift -= 4
+    return n
+
+func batch(first: Int, count: Int) -> Int
+uses io:
+    number5(first)
+    bin.byte0(45)
+    number5(first + count - 1)
+    let name = str.capture(0)
+    bin.byte0(80)
+    hex6(count)
+    hex6(0)
+    let status = str.capture(0)
+    frame(first, count)
+    return record(name, 0, status, 42)
+
+func short_at(at: Int) -> Int:
+    return wire.view_byte(bin.view(), at) | wire.view_byte(bin.view(), at + 1) << 8
+
+func inline_error(index: Int, bidi: Bool) -> Int
+uses io:
+    bin.raw("inline-row-")
+    bin.number(index)
+    let control = str.capture(0)
+    bin.byte0(70)
+    hex6(index)
+    if bidi:
+        hex6(1)
+    else:
+        hex6(2)
+    let status = str.capture(0)
+    frame(0, 256)
+    let row = 16 + offsets[index]
+    var at = row + 7
+    if !bidi:
+        at = row + 4 + short_at(row)
+    bin.put(at, 1 - wire.view_byte(bin.view(), at))
+    return record(str.literal("failure-status"), control, status, 1)
+
+func failure(name: borrow String, status: borrow String) -> Int
+uses io:
+    let id = str.join(str.literal("failure-status"), "/", str.literal(name))
+    return record(id, 0, str.literal(status), 1)
+
+func bidi_errors() -> Int
+uses io:
+    frame(40, 2)
+    let a = 16 + offsets[41] - offsets[40]
+    bin.put(a + 8 + short_at(a) + 3, 1)
+    failure("removed-scalar-level", "F000029000005")
+    frame(254, 2)
+    let b = 16 + offsets[255] - offsets[254]
+    bin.put(b + 8 + short_at(b) + short_at(b + 2), 1)
+    return failure("visual-order", "F0000ff000006")
+
+func break_errors() -> Int
+uses io:
+    frame(0, 1)
+    bin.put(bin.pos() - 1, 1)
+    failure("terminal-boundary", "F000000000004")
+    frame(0, 1)
+    bin.put(0, 66)
+    failure("wrong-fixture", "F000000001005")
+    frame(0, 1)
+    bin.patch(12, 262145)
+    failure("oversized", "F000000001006")
+    frame(0, 1)
+    bin.put(16, 30)
+    bin.put(17, 1)
+    failure("malformed-row", "F000000001001")
+    frame(0, 1)
+    bin.rewind(bin.pos() - 1)
+    failure("truncated", "F000000001007")
+    frame(0, 1)
+    bin.byte0(0)
+    return failure("trailing", "F000000001008")
+
+func prepare(bidi: Bool, expected: borrow String) -> Int
+uses io:
+    call_count = 0
+    inline_error(41, bidi)
+    inline_error(255, bidi)
+    if bidi:
+        bidi_errors()
+    else:
+        break_errors()
+    var first = 0
+    while first < total:
+        var count = total - first
+        if count > 4096:
+            count = 4096
+        batch(first, count)
+        first += count
+    for i in 0..<call_count:
+        str.emit(indices[i])
+    let index = str.capture(0)
+    if !reference:
+        save(str.join(subject, ".tsv", 0), str.text(index))
+    require(files.equal(digest.hex(str.text(index)), expected), "checker call map changed")
+    return call_count

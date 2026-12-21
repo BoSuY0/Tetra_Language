@@ -58,7 +58,8 @@ var part_start: [512]Int
 var part_end: [512]Int
 var part_bodies: [4096]Int
 var part_count: Int
-var test_part: Int
+var test_sources: [512]Int
+var test_start: Int
 var states: [512]Int
 var total: Int
 var unit: Int
@@ -1469,6 +1470,40 @@ pub func register(offset: Int) -> Int
 uses io:
     return register_at(offset, 0, 0)
 
+// Append other test roots only after resolving the first root's graph.
+// They own separate namespaces and cannot introduce new dependencies.
+pub func package_root(source: Int) -> Int
+uses io:
+    test_sources[1] = source + 1
+    test_start = total + 1
+    if files(1) != 1:
+        return host.fail("test package gained module parts")
+    return test_start
+
+pub func package_member(offset: Int, source: Int) -> Int
+uses io:
+    if total >= 511:
+        return host.fail("test package module limit")
+    total += 1
+    test_sources[total] = source + 1
+    let id = register(offset)
+    let edge = sym.first_import(id)
+    let root = sym.first_import(1)
+    if id != total || files(id) != 1 || root == 0 || edge == 0 ||
+       sym.next_import(edge) != 0 || sym.next_import(root) != 0 ||
+       sym.import_target(edge) != sym.import_target(root):
+        return host.fail("test package dependency changed")
+    return id
+
+pub func declare_package() -> Int
+uses io:
+    var id = test_start
+    while id <= total:
+        declare_module(id)
+        id += 1
+    unit = 1
+    return manifest.activate(1)
+
 pub func bound(tokens0: Int) -> Int
 uses io:
     return register_at(host.length() - 1, tokens0, 0)
@@ -1575,10 +1610,15 @@ uses io:
         links.set_module(unit, name)
         if interfaces.imported(unit):
             interfaces.name(unit, names[unit], ends[unit])
-        if unit != 1 && unit != injected && (origins[unit] != lex.name(name) ||
+        if unit > 1 && test_sources[unit] != 0:
+            first[unit] = names[unit]
+            last[unit] = ends[unit]
+        else if unit != 1 && unit != injected && (origins[unit] != lex.name(name) ||
            import_sites[unit] != 0 && !same_path(unit, module_start, name)):
             return lex.error(name, "module name differs from import path")
         lex.accept(";")
+    else if test_sources[unit] != 0:
+        return host.fail("test package member lost its module declaration")
     else if import_sites[unit] != 0:
         return lex.error(import_sites[unit], "module declaration required")
     declarations[unit] = imports()
@@ -1618,7 +1658,7 @@ uses io:
         else if pack == 0 && !host.tool_imports():
             more = parts.open()
             if host.testing() && unit == 1:
-                test_part = parts.test_index()
+                parts.bind_tests()
         else if pack != 0:
             more = providers.size(pack) - 1
         if unicode && more != 2:
@@ -1905,6 +1945,9 @@ uses io:
             continue
         if lex.accept(";"):
             continue
+        if test_sources[id] != 0 && !lex.eq(lex.at(), "test") &&
+           !lex.eq(lex.at(), "bench") && !lex.eq(lex.at(), "func"):
+            return lex.error(lex.at(), "unsupported package test declaration")
         let exposed = lex.eq(lex.at() + 1, "export") && (host.native_scalars() || host.wasm())
         if lex.eq(lex.at(), "@") && lex.eq(lex.at() + 1, "surface_text_intrinsic"):
             lex.take()
@@ -1960,9 +2003,12 @@ uses io:
             let braces = lex.open_block()
             if !lex.inside(braces, 1):
                 return lex.syntax(label, "expected a test body")
-            let selected = host.testing() && part == part_start[unit] + test_part
-            if unit == 1 && (selected || host.check_only() && !host.listing()):
-                suite.register(label, manifest.test_effects(), benchmark)
+            if unit == 1 || test_sources[unit] != 0:
+                var owner = test_sources[unit]
+                if host.testing() && owner == 0:
+                    owner = parts.test_owner(part - part_start[unit])
+                if owner != 0 || host.check_only() && !host.listing():
+                    suite.register(label, manifest.test_effects(), benchmark, owner, unit)
             lex.skip_block(braces, 1)
             continue
         if lex.accept("typealias"):
@@ -2027,10 +2073,11 @@ uses io:
             if indent <= 1 || lex.kind(lex.at()) == 0:
                 return lex.syntax(actor_prefix, "expected an actor method")
             let state_base = actor_api.state_start()
+            let msg = "actor declarations currently support state fields and func methods only"
             while lex.col(lex.at()) == indent && !lex.eq(lex.at(), "func"):
                 let mutable = lex.accept("var")
-                if !mutable && !lex.accept("val"):
-                    lex.need("const")
+                if !mutable && !lex.accept("val") && !lex.accept("const"):
+                    return lex.syntax(lex.at(), msg)
                 let field = lex.ident()
                 lex.need(":")
                 let ty = type_id()
@@ -2039,7 +2086,8 @@ uses io:
             if lex.col(lex.at()) != indent:
                 return lex.syntax(actor_prefix, "expected an actor method")
             while lex.col(lex.at()) == indent && lex.kind(lex.at()) != 0:
-                lex.need("func")
+                if !lex.accept("func"):
+                    return lex.syntax(lex.at(), msg)
                 actor_api.state_method(state_base, function(exported, indent, 0))
             actor_prefix = 0
             continue

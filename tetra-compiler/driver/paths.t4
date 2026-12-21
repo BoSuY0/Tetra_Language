@@ -163,7 +163,7 @@ uses io:
     else if t != 4:
         return host.fail("cannot open input path")
     let project = files.equal(wire.text_view(file), "Capsule.t4")
-    while true:
+    while host.inside_image(str.text(dir)):
         var item: Int = 0
         if project:
             item = capsule(dir)
@@ -184,6 +184,15 @@ uses io:
 // directory for new projects, even when two processes race to install one.
 pub func directories(id: Int, exclusive: Bool) -> Int
 uses io:
+    let fd = try_directories(id, exclusive)
+    if fd == -2:
+        return host.fail("invalid project directory")
+    if fd < 0:
+        return host.fail("cannot open directory")
+    return fd
+
+pub func try_directories(id: Int, exclusive: Bool) -> Int
+uses io:
     let s = str.text(id)
     var base = "."
     if wire.view_byte(s, 0) == 47:
@@ -192,7 +201,7 @@ uses io:
     if initial < 0 || exclusive && (id == 0 || str.is(id, ".") || str.is(id, "/")):
         if initial >= 0:
             files.close(initial)
-        return host.fail("invalid project directory")
+        return -2
     var fd = initial
     var i: Int = 0
     while i < s.len:
@@ -208,7 +217,7 @@ uses io:
                 next = files.directory(fd, part, true)
             if next < 0:
                 files.close(fd)
-                return host.fail("cannot open directory")
+                return -1
             files.close(fd)
             fd = next
         i += 1

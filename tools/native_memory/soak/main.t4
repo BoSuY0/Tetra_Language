@@ -1,0 +1,125 @@
+// Linux x64 memory workloads. Planning, staging and measurement have
+// distinct results. No mode can admit the unresolved exact cold profile.
+module main
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.process as worker
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_memory.receipt as receipt
+import tools.native_memory.resident as accounting
+
+const USAGE: String = "soak plan|stage|run|reference direct|cold|exact [NEW_DIR [INPUT [CASE]]]"
+const MEMORY: String = "./compiler/tests/memory/"
+const TEMPLATES: String = "tools/native_memory/templates"
+const TIERS: String = "77814e7c50292ab88f6cdff0f4f044ee3a7a11ca505d895672e48d2be6badf4b"
+const EXACT: String = "1c9093c7912272b7d3731d812d386ea6e333eaa7129a83ae0310a3b662fa3565"
+const RAW: String = "8dcfdfdce75d67a0a5dab248bf21699de6ec7c094891ef1efdf5f64bb808d885"
+const LIGHT: String = "f5adf5330c70e2d542d454682e4f265b7800bbfad7aa51e6ab0241ee060a1fab"
+const SHORT: String = "fcd69a598428b1153de85b7dce39fef46f4673c5c9e2f8f75dbf2d0fa71a917f"
+const FULL: String = "a2461217559d7661b3f09c68c27d94b8fc38a1be184f6225d68f85a5c0abdad7"
+const LOW: String = "TestIsolatedNativeRSSProbeRefusesLowLimitV1"
+const BAD: String = "TestIsolatedNativeRSSProbeRejectsCapSetupFailureV1"
+const CASES: Int = 36
+var ids: [36]Int
+var names: [36]Int
+var programs: [36]Int
+var resident: [36]Int
+var samples: [36]Int
+var virtual_limit: Int
+var rounds: Int
+var tier: Int
+var policy: Int
+var caller: Int
+var scratch: wire.Buffer
+var plan: Int
+var root: Int
+var dir: Int
+var selected: Int
+var receipt_dir: Int
+var attempt: Int
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.usage_error(message)
+    return 0
+
+func save(name: Int, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(name), bytes, 256)
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    let mode = host.next_arg(action)
+    if mode == end && host.argument(action, "--transient"):
+        return discard(false)
+    if mode == end && host.argument(action, "--protected"):
+        return discard(true)
+    if mode == end && host.argument(action, "--fork-control"):
+        // TestNativeLightSoakRejectsIncompleteV19. A correct observer
+        // refuses the attempt before a second child exists.
+        let pid = worker.fork_program()
+        if pid == 0:
+            return 0
+        return worker.wait(pid, true)
+    str.start()
+    if host.argument(action, "--observe") && mode < end && host.next_arg(mode) == end:
+        return observe(mode)
+    let dest = host.next_arg(mode)
+    let exe = host.next_arg(dest)
+    let which = host.next_arg(exe)
+    let staging = host.argument(action, "stage")
+    let reference = host.argument(action, "reference")
+    let run = host.argument(action, "run") || reference
+    require(mode < end && (host.argument(action, "plan") && dest == end ||
+        staging && dest < end && exe == end || run && exe < end && host.next_arg(which) == end),
+        USAGE)
+    policy = str.intern(host.argument_view(mode))
+    require(str.is(policy, "direct") || str.is(policy, "cold") || str.is(policy, "exact"), USAGE)
+    scratch = wire.allocate(2097153)
+    defer:
+        wire.close(scratch)
+    require(scratch.status == 0, "cannot allocate memory profile buffer")
+    profile()
+    prepare()
+    selected = -1
+    if which < end:
+        require(run && str.is(policy, "direct"), "selection requires a direct memory run")
+        let wanted = str.intern(host.argument_view(which))
+        for i in 0..<CASES:
+            if ids[i] == wanted:
+                selected = i
+        require(selected >= 0, "unknown memory case")
+    if staging || run:
+        let path = str.intern(host.argument_view(dest))
+        require(path != 0 && paths.clean(str.text(path)) == path && !str.is(path, "..") &&
+            !lines.prefix(str.text(path), "../"), "invalid output directory")
+        linux.syscall1(95u64, 63u64)
+        root = paths.absolute(path)
+        dir = paths.directories(root, true)
+        for i in 0..<CASES:
+            save(names[i], str.text(programs[i]))
+        save(str.literal("plan.tsv"), str.text(plan))
+        var status = 0
+        if run:
+            status = execute(str.intern(host.argument_view(exe)), reference)
+        require(linux.fsync(dir as i64) == 0i64, "cannot sync memory plan")
+        linux.close(dir as i64)
+        if status != 0:
+            return status
+    return stream.write(1, str.text(plan))

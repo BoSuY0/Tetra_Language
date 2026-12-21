@@ -3,7 +3,7 @@
 module sema.callback_contract
 
 import lib.core.wire as wire
-import link.image as bin
+import runtime.output as bin
 import sema.effects as grants
 import sema.signature as sig
 import sema.symbols as sym

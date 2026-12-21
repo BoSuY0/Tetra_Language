@@ -1,0 +1,311 @@
+// Synthetic test-all evidence. Plans come from the independently frozen
+// tier list and contract. No recorded command or smoke case is executed.
+module main
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.supervised_capture as capture
+
+const TIERS: String = "77814e7c50292ab88f6cdff0f4f044ee3a7a11ca505d895672e48d2be6badf4b"
+const CONTRACT: String = "c7c7464e4bef07661f1f3aee7ef54f83c68a884f5f74cf4f44210c73f29eb774"
+const REFERENCE: String = "c367a5c7e89cdd8f56e8acca6b2cfc032f786cdc3b25205f42df004fdb4c13b0"
+const START: String = "2024-02-29T23:59:59.999999999Z"
+const END: String = "2024-03-01T02:00:00+02:00"
+var quick: [18]Int
+var full: [50]Int
+var targets: [6]Int
+var smoke_files: [6]Int
+var labels: [57]Int
+var pins: [57]Int
+var count: Int
+var total: Int
+var tag: Int
+var scenario: Int
+var local: Bool
+var mode: Int
+var root: Int
+var reference: Bool
+var diagnostic: Bool
+var output: wire.Buffer
+var errors: wire.Buffer
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.failure(message, str.text(tag))
+    return 0
+
+func control(name: borrow String) -> Bool
+uses io:
+    return str.is(scenario, name)
+
+func read(d: inout doc.Document, path: Int, pin: borrow String) -> Int
+uses io:
+    let size = files.read(-100, str.text(path), d.body)
+    require(size > 0 && files.equal(digest.hex(wire.view(d.body, 0, size)), pin) &&
+        doc.parse(d, size) == 0, "missing or changed frozen fixture")
+    return 0
+
+func inventory() -> Int
+uses io:
+    let end = host.read_args()
+    let tiers = host.next_arg(0)
+    let contract = host.next_arg(tiers)
+    let flag = host.next_arg(contract)
+    require(contract < end && (flag == end || host.argument(flag, "--reference") &&
+        host.next_arg(flag) == end), "expected controls TIERS CONTRACT [--reference]")
+    if flag < end:
+        let fd = files.source(wire.text_view("reference"))
+        require(fd >= 0 && files.equal(digest.measure(fd).hash, REFERENCE), "wrong reference")
+        linux.close(fd as i64)
+        reference = true
+    var d = doc.allocate(4194305)
+    defer:
+        doc.close(d)
+    read(d, str.intern(host.argument_view(tiers)), TIERS)
+    let legs = doc.field(d, 0, "legs")
+    var row = legs + 1
+    var n = 0
+    while row < doc.token(d, legs).next:
+        if doc.matches(d, doc.field(d, row, "id"), "separate.test-all-quick"):
+            let cases = doc.field(d, row, "cases")
+            for i in cases + 1..<doc.token(d, cases).next:
+                require(n < 18, "extra quick step")
+                quick[n] = str.intern(doc.string(d, i))
+                n += 1
+        row = doc.token(d, row).next
+    require(n == 18, "missing quick steps")
+    read(d, str.intern(host.argument_view(contract)), CONTRACT)
+    let list = doc.field(d, 0, "obligations")
+    row = list + 1
+    n = 0
+    var smoke = 0
+    while row < doc.token(d, list).next:
+        require(n < 38, "extra full obligation")
+        full[n] = str.intern(doc.string(d, doc.field(d, row, "id")))
+        let file = doc.field(d, row, "artifact")
+        if file >= 0:
+            require(smoke < 6, "extra smoke file")
+            smoke_files[smoke] = str.intern(doc.string(d, file))
+            targets[smoke] = str.intern(doc.string(d, doc.field(d, row, "target")))
+            smoke += 1
+        n += 1
+        row = doc.token(d, row).next
+    require(n == 38 && smoke == 6, "incomplete full contract")
+    full[38] = str.literal("Memory functional and Surface 2 truth gate")
+    full[39] = str.literal("compiler pipeline focused gate")
+    full[40] = str.literal("frontend callable focused gate")
+    full[41] = str.literal("safety runtime focused gate")
+    full[42] = str.literal("lowering ir focused gate")
+    full[43] = str.literal("wasm ui focused gate")
+    full[44] = str.literal("eco dx focused gate")
+    full[45] = str.literal("lsp docs validators focused gate")
+    full[46] = str.literal("wasi runner smoke")
+    full[47] = str.literal("web runtime browser smoke")
+    full[48] = str.literal("api diff review artifact")
+    full[49] = str.literal("working tree whitespace audit")
+    return 0
+
+func name_at(index: Int) -> Int
+uses io:
+    if total == 3:
+        if index == 1:
+            return str.literal("json diagnostic shape")
+        if index == 2:
+            return str.literal("host smoke linux-x64")
+        if control("compile"):
+            return str.literal("compile all Go test packages")
+        if control("no-package"):
+            return str.literal("unrelated command")
+        return str.literal("go test all packages")
+    if total == 18:
+        return quick[index]
+    return full[index]
+
+func text(key: borrow String, id: Int) -> Int
+uses io:
+    json.key(key)
+    return json.quoted(str.text(id))
+
+func save(fd: Int, name: Int, data: wire.View) -> Int
+uses io:
+    return files.create_mode(fd, str.terminated(name), data, 256)
+
+func artifact(fd: Int, name: Int, key: Int, damaged: Bool = false) -> Int
+uses io:
+    require(count < 57, "too many artifacts: ")
+    labels[count] = key
+    pins[count] = str.intern(digest.hex(bin.view()))
+    count += 1
+    if damaged:
+        bin.byte0(10)
+    save(fd, name, bin.view())
+    return bin.rewind(0)
+
+func identity(plan: Bool) -> Int
+uses io:
+    json.field("candidate_sha", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    json.field("candidate_tree", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    if !plan && (control("foreign") || control("diag-foreign")):
+        json.field("attempt_id", "another")
+    else:
+        text("attempt_id", tag)
+    text("mode", mode)
+    text("profile", str.join(0, "separate.test-all-", mode))
+    return 0
+
+func write_plan() -> Int
+uses io:
+    json.object()
+    identity(true)
+    if total == 38:
+        json.field("schema", "tetra.test-all.shadow-plan.v2")
+        json.field("platform", "linux-x64")
+        json.field("contract_sha256", CONTRACT)
+    else:
+        json.field("schema", "tetra.test-all.shadow-plan.v1")
+    json.key("required_steps")
+    json.array()
+    for i in 0..<total:
+        if i == 3 && control("partial"):
+            continue
+        json.item()
+        if control("quick-as-full"):
+            if i < 18:
+                json.quoted(str.text(quick[i]))
+            else:
+                json.string("other")
+        else:
+            json.quoted(str.text(name_at(i)))
+    json.close()
+    json.close()
+    let pin = str.intern(digest.hex(bin.view()))
+    if control("drift"):
+        bin.byte0(10)
+    save(root, str.literal("plan.json"), bin.view())
+    bin.rewind(0)
+    return pin
+
+func observation(pin: Int) -> Int
+uses io:
+    json.object()
+    json.field("schema", "tetra.test-all.shadow-observation.v1")
+    identity(false)
+    text("plan_sha256", pin)
+    let named = diagnostic && !control("diag-complete") && !control("diag-pass")
+    if control("retained") || control("unknown-failure") || named:
+        json.key("required_failure")
+        json.object()
+        if named:
+            json.field("step", "cross-target build smoke macos-x64")
+        else if control("retained"):
+            json.field("step", "tetra test sources")
+        else:
+            json.field("step", "unplanned command")
+        json.number("exit_code", 23)
+        json.close()
+    json.key("artifacts")
+    json.object()
+    for i in 0..<count:
+        json.item()
+        json.quoted(str.text(labels[i]))
+        bin.raw(": ")
+        json.quoted(str.text(pins[i]))
+    if control("extra"):
+        json.field("other.json", CONTRACT)
+    json.close()
+    json.close()
+    save(root, str.literal("observation.json"), bin.view())
+    return bin.rewind(0)
+
+func trial(name: borrow String, profile: borrow String, expected: Int) -> Int
+uses io, link:
+    tag = str.literal(name)
+    scenario = tag
+    local = lines.prefix(str.text(tag), "local-")
+    if local:
+        scenario = str.intern(files.suffix(str.text(tag), 6))
+    diagnostic = lines.prefix(str.text(tag), "diag-")
+    root = files.create_dir(-100, str.text(tag))
+    defer:
+        linux.close(root as i64)
+    count = 0
+    mode = str.literal(profile)
+    total = 18
+    if profile == "full":
+        total = 38
+    if profile == "stabilization":
+        total = 50
+    if control("compile") || control("test") || control("no-package"):
+        total = 3
+    var file = str.literal("summary.json")
+    if control("toon") || control("auto-toon") || control("bad-toon"):
+        file = str.literal("summary.toon")
+    if local:
+        write_reports(file)
+        return validate(file, expected)
+    let plan = write_plan()
+    if !control("retained") && !control("unknown-failure"):
+        write_reports(file)
+    observation(plan)
+    return validate(file, expected)
+
+func main() -> Int
+uses io, link:
+    str.start()
+    inventory()
+    output = wire.allocate(1048576)
+    errors = wire.allocate(1048576)
+    defer:
+        wire.close(output)
+        wire.close(errors)
+    trial("quick", "quick", 0)
+    trial("toon", "quick", 0)
+    trial("full", "full", 0)
+    trial("stabilization", "stabilization", 0)
+    trial("retained", "quick", 1)
+    trial("first-failure", "full", 1)
+    trial("unknown-failure", "quick", 2)
+    trial("drift", "full", 2)
+    trial("foreign", "quick", 2)
+    trial("partial", "quick", 2)
+    trial("quick-as-full", "full", 2)
+    trial("wrong-contract", "full", 2)
+    trial("drop", "stabilization", 2)
+    trial("duplicate", "quick", 2)
+    trial("unplanned", "full", 2)
+    trial("extra", "quick", 2)
+    trial("summary-drift", "quick", 2)
+    trial("log-drift", "quick", 2)
+    trial("log-path", "quick", 2)
+    trial("bad-command", "full", 2)
+    trial("wrong-day", "quick", 2)
+    trial("time-reversal", "quick", 2)
+    trial("bad-release", "quick", 2)
+    trial("run-as-build", "full", 2)
+    trial("build-as-run", "full", 2)
+    trial("wrong-host", "quick", 2)
+    trial("unsupported", "quick", 2)
+    trial("missing-smoke", "stabilization", 2)
+    trial("smoke-drift", "quick", 2)
+    trial("diag-pass", "full", 0)
+    trial("diag-complete", "full", 1)
+    trial("diag-summary", "full", 1)
+    trial("diag-log", "full", 1)
+    trial("diag-smoke", "full", 1)
+    trial("diag-target", "full", 1)
+    trial("diag-invalid", "full", 1)
+    trial("diag-later", "full", 1)
+    trial("diag-conflict", "full", 1)
+    trial("diag-foreign", "full", 2)
+    return local_trials()

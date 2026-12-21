@@ -1,0 +1,111 @@
+// Every worker uses the actual broker's local sequenced-packet path as
+// well as the buffer codec. No broker, network endpoint or child is needed.
+module main
+
+var reply: [60]u8
+
+func bit(value: Bool) -> Int:
+    if value:
+        return bin.byte0(1)
+    return bin.byte0(0)
+
+func actor_half(src: wire.View, at: Int) -> Int:
+    return wire.view_byte(src, at) + wire.view_byte(src, at + 1) * 256
+
+func actor_word(src: wire.View, at: Int) -> Int:
+    return actor_half(src, at) | actor_half(src, at + 2) << 16
+
+func through_peer(src: wire.View, status: Int, expected: wire.View) -> Int
+uses io:
+    let client = channel.pair(true)
+    let server = channel.other()
+    require(control.send(client, src), "actor peer send failed")
+    let delivered = packet.read(server)
+    if src.len == 0:
+        require(delivered == 0, "unexpected empty actor packet result")
+    else if status != 0 || src.len != 60:
+        require(delivered == -2, "malformed actor packet entered the broker")
+    else:
+        require(delivered == actor_half(src, 6) && packet.send(server), "actor peer relay failed")
+        unsafe:
+            let data = reply.ptr as *mut u8
+            let n = control.packet(client, data, 60)
+            let received = wire.View(data: data as *const u8, len: 60)
+            require(n == 60 && bin.compare(received, expected) == 0, "actor relay changed bytes")
+    require(linux.close(client as i64) == 0i64, "cannot close actor peer")
+    let eof = packet.read(server)
+    require(linux.close(server as i64) == 0i64 && eof == 0, "actor peer shutdown failed")
+    return 0
+
+func frame_trial(src: wire.View) -> Int
+uses io:
+    let wide = packet.decode(src, 2)
+    let status = packet.decode(src, 1)
+    var encode_status = packet.SHORT
+    if src.len >= 60:
+        let h = packet.header()
+        // Re-encode the decoded payload, not the original input. Also try
+        // the fields of malformed records to check encoder refusal order.
+        let view = packet.encoded()
+        unsafe:
+            let body = wire.View(data: view.data.offset(28isize), len: 32)
+            encode_status = packet.encode(h, body)
+    bin.triple(status, wide, encode_status)
+    var expected = wire.text_view("")
+    if status == 0:
+        require(encode_status == 0 && wide == packet.BAD_WIDTH, "incompatible actor ABI admission")
+        bit(packet.is_send())
+        bit(packet.monitor())
+        bit(packet.bound())
+        bit(packet.peer())
+        bin.append(packet.encoded())
+        expected = bin.tail(7)
+    through_peer(src, status, expected)
+    return 65
+
+func identity_trial(src: wire.View) -> Int
+uses io:
+    require(src.len == 8, "expected eight-byte actor identity")
+    check_actor_api()
+    let lo = actor_word(src, 0) as u32 as u64
+    let value = lo | actor_word(src, 4) as u64 << 32
+    let status = packet.check_ref(value)
+    bin.byte0(status)
+    if status != 0:
+        return 73
+    let ref = packet.parts(value)
+    let rebuilt = packet.identity(ref)
+    require(rebuilt.status == 0 && rebuilt.value == value, "actor reference changed identity")
+    bit(ref.remote)
+    half(ref.node)
+    half(ref.incarnation)
+    half(ref.slot)
+    half(ref.generation)
+    little64(rebuilt.value)
+    bin.byte0(packet.check_generation(value, ref.generation))
+    bin.byte0(packet.check_generation(value, 0))
+    bin.byte0(packet.check_generation(value, ref.generation % 65535 + 1))
+    bin.byte0(packet.check_epoch(value, ref.incarnation))
+    bin.byte0(packet.check_epoch(value, 0))
+    bin.byte0(packet.check_epoch(value, ref.incarnation % 65535 + 1))
+    return 73
+
+func check_actor_api() -> Int
+uses io:
+    let type_name = wire.text_view("RemoteMsg")
+    let start = host.generated(type_name)
+    let base = actor_api.entry_hash(start, start + type_name.len, -2128831035) & 0x7fffff00
+    require(base == 0x31b33200 && base + 7 == 0x31b33207, "typed actor message tag changed")
+    let old = packet.legacy_handle(2, 7)
+    let handle = packet.legacy_parts(old.value as Int)
+    require(old.status == 0 && handle.status == 0 && handle.node == 2 &&
+        handle.subject == 7 && packet.legacy_parts(7).status == packet.LOCAL_HANDLE,
+        "legacy actor handle changed identity")
+    require(packet.legacy_handle(0, 7).status == packet.BAD_NODE &&
+        packet.legacy_handle(128, 7).status == packet.BAD_NODE &&
+        packet.check_ref(old.value) == packet.BAD_REF_VERSION, "invalid legacy handle accepted")
+    let local = packet.Reference(remote: false, node: 0, incarnation: 0, slot: 42, generation: 0)
+    let remote = packet.Reference(remote: true, node: 7, incarnation: 0, slot: 42, generation: 9)
+    require(packet.identity(local).status == packet.BAD_GENERATION &&
+        packet.identity(remote).status == packet.BAD_EPOCH, "invalid actor counters accepted")
+    return 0

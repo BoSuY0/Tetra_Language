@@ -1,0 +1,181 @@
+module main
+
+const LIMIT: Int = 1114112
+var dense: [1114112]Int
+var flags: [1114112]Int
+var low: [8192]Int
+var high: [8192]Int
+var values: [8192]Int
+var classes: [64]Int
+var size: Int
+
+func scalar(token: wire.View) -> Int
+uses io:
+    require(token.len >= 1 && token.len <= 6, "invalid Unicode number")
+    var value = 0
+    for i in 0..<token.len:
+        let c = wire.view_byte(token, i)
+        if c >= 48 && c <= 57:
+            value = value * 16 + c - 48
+        else if c >= 65 && c <= 70:
+            value = value * 16 + c - 55
+        else:
+            return host.fail("invalid Unicode digit")
+    require(value < LIMIT, "Unicode number out of range")
+    return value
+
+func labels(start: Int, list: borrow String) -> Int
+uses io:
+    let data = wire.text_view(list)
+    var at = 0
+    var i = start
+    while at < data.len:
+        let end = find_byte(data, at, 32)
+        classes[i] = str.intern(paths.slice(data, at, end))
+        at = end + 1
+        i += 1
+    return i
+
+func vocabulary(kind: Int) -> Int
+uses io:
+    if kind == GRAPHEME:
+        let n = labels(0, "Other CR LF Control Extend ZWJ Regional_Indicator Prepend")
+        return labels(n, "SpacingMark L V T LV LVT")
+    if kind == BIDI:
+        let n = labels(0, "L R AL EN ES ET AN CS NSM BN B S WS ON")
+        return labels(n, "LRE LRO RLE RLO PDF LRI RLI FSI PDI")
+    if kind == BREAK:
+        let n = labels(0, "XX BK CR LF NL SP ZW WJ GL CB BA BB B2 HY CL CP EX IN NS OP QU IS")
+        let m = labels(n, "NU PO PR SY AL HL ID EB EM ZWJ CM RI JL JV JT H2 H3 AI CJ SA SG")
+        return labels(m, "AK AP AS VF VI HH")
+    if kind == CATEGORY:
+        return labels(0, "_ Pi Pf Mn Mc Cn")
+    if kind == INDIC:
+        return labels(0, "_ Consonant Linker Extend")
+    if kind == KIND:
+        return labels(0, "_ o c")
+    return 0
+
+func property(kind: Int, field: wire.View, extra: wire.View, count: Int) -> Int
+uses io:
+    if kind == WIDTH:
+        if files.equal(field, "F") || files.equal(field, "H") || files.equal(field, "W"):
+            return 1
+        return -1
+    if kind == EMOJI:
+        if files.equal(field, "Extended_Pictographic"):
+            return 1
+        return -1
+    if kind == BRACKET:
+        return scalar(field)
+    var id = str.intern(field)
+    if kind == INDIC:
+        if !str.is(id, "InCB"):
+            return -1
+        id = str.intern(extra)
+    if kind == KIND:
+        id = str.intern(extra)
+    for i in 0..<count:
+        if classes[i] == id:
+            return i
+    if kind == CATEGORY:
+        return 0
+    if kind == BIDI:
+        if str.is(id, "Left_To_Right"):
+            return 0
+        if str.is(id, "Right_To_Left"):
+            return 1
+        if str.is(id, "Arabic_Letter"):
+            return 2
+        if str.is(id, "European_Terminator"):
+            return 5
+    return host.failure("unknown Unicode property: ", str.text(id))
+
+func parse_row(kind: Int, line: wire.View, count: Int) -> Int
+uses io:
+    let split = find_byte(line, 0, 59)
+    require(split < line.len, "invalid Unicode property row")
+    let next = find_byte(line, split + 1, 59)
+    let field = lines.trim(paths.slice(line, split + 1, next))
+    var extra = wire.text_view("")
+    if next < line.len:
+        extra = lines.trim(paths.slice(line, next + 1, line.len))
+    let value = property(kind, field, extra, count)
+    if value < 0:
+        return 0
+    let span = lines.trim(paths.slice(line, 0, split))
+    let dots = find_byte(span, 0, 46)
+    let first = scalar(paths.slice(span, 0, dots))
+    var last = first
+    if dots < span.len:
+        require(wire.view_byte(span, dots + 1) == 46, "invalid Unicode range")
+        last = scalar(paths.slice(span, dots + 2, span.len))
+    require(last >= first, "reversed Unicode range")
+    var i = first
+    while i <= last:
+        dense[i] = value
+        i += 1
+    return 1
+
+func parse_table(kind: Int, fallback: Int) -> Int
+uses io:
+    let count = vocabulary(kind)
+    for i in 0..<LIMIT:
+        dense[i] = fallback
+    var index = kind
+    if kind == KIND:
+        index = BRACKET
+    let data = str.text(sources[index])
+    var at = 0
+    var rows = 0
+    while at < data.len:
+        let end = lines.end(data, at)
+        let raw = paths.slice(data, at, end)
+        // In the pinned Bidi data, ordered defaults precede explicit entries.
+        if kind == BIDI && lines.prefix(raw, "# @missing: "):
+            require(rows == 0, "late Bidi default")
+            parse_row(kind, paths.slice(raw, 12, raw.len), count)
+        else:
+            let line = content(raw)
+            if line.len > 0:
+                rows += parse_row(kind, line, count)
+        at = end + 1
+    require(rows > 0, "empty Unicode property table")
+    if kind == BREAK:
+        require(dense[0x1f8ff] == 0 && dense[0x1fffd] == 28, "wrong XX or ID line break")
+    // The engine computes Hangul syllables arithmetically and packs two
+    // independent properties above the four grapheme bits.
+    if kind == GRAPHEME:
+        for i in 0..<LIMIT:
+            if dense[i] < 12:
+                flags[i] = dense[i]
+    if kind == EMOJI || kind == INDIC:
+        var mask = 16
+        if kind == INDIC:
+            mask = 32
+        for i in 0..<LIMIT:
+            flags[i] += mask * dense[i]
+    return rows
+
+func compact(fallback: Int, brackets: Bool) -> Int
+uses io:
+    size = 0
+    var first = 0
+    while first < LIMIT:
+        let value = dense[first]
+        var end = first + 1
+        while end < LIMIT && dense[end] == value && !brackets:
+            end += 1
+        if value != fallback:
+            require(size < 8192, "Unicode range capacity")
+            if size > 0:
+                let prev = high[size - 1]
+                require(prev < first && (prev + 1 != first || values[size - 1] != value ||
+                    brackets), "overlapping or unmerged ranges")
+            low[size] = first
+            high[size] = end - 1
+            values[size] = value
+            size += 1
+        first = end
+    require(size > 0, "no Unicode ranges")
+    return size

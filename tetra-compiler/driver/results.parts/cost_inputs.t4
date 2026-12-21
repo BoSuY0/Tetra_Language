@@ -1,0 +1,70 @@
+// Each file worker journals the exact inputs it read, using the same
+// path/NUL/SHA-256 framing as the compiler's dependency tracker.
+module driver.results
+
+func current_input(name: wire.View, hash: wire.View, buf: inout wire.Buffer) -> Bool
+uses io:
+    if wire.view_byte(name, 0) != 47 || !host.inside_image(name):
+        return false
+    let fd = files.open(-100, name, 2097152)
+    if fd < 0:
+        return false
+    let regular = files.kind(fd) == 8
+    linux.close(fd as i64)
+    if !regular:
+        return false
+    let n = files.read(-100, name, buf)
+    return n >= 0 && bin.compare(digest.hex(wire.view(buf, 0, n)), hash) == 0
+
+func cost_dependencies(data: borrow wire.Buffer, first: Int, end: Int, gather: Bool) -> Bool
+uses io:
+    if cost_cases:
+        return end == first
+    if end <= first:
+        return false
+    var size = 1
+    if !gather:
+        size = 16777217
+    var scratch = wire.allocate(size)
+    defer:
+        wire.close(scratch)
+    var at = first
+    while at < end:
+        let start = at
+        while at < end && wire.byte_at(data, at) != 0:
+            at += 1
+        if at == start || at - start > 4095 || end - at < 65:
+            return false
+        let name = wire.view(data, start, at - start)
+        let hash = wire.view(data, at + 1, 64)
+        if gather:
+            let id = str.intern(name)
+            let prior = table.read(cost_inputs, id)
+            let value = str.intern(hash)
+            if prior != 0 && prior != value:
+                return false
+            if prior == 0:
+                if cost_count == 65536 || cost_bytes + name.len + 65 > COST_LIMIT:
+                    return false
+                table.write(cost_paths, cost_count, id)
+                table.write(cost_inputs, id, value)
+                cost_count += 1
+                cost_bytes += name.len + 65
+        else if !current_input(name, hash, scratch):
+            return false
+        at += 65
+    return true
+
+pub func gather_costs(fd: Int, complete: Bool) -> Int
+uses io:
+    defer:
+        linux.close(fd as i64)
+    if !cost_complete || !complete || linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        cost_complete = false
+        return 0
+    var data = wire.allocate(1052673)
+    defer:
+        wire.close(data)
+    let n = files.contents(fd, data)
+    cost_complete = cost_dependencies(data, 0, n, true)
+    return n

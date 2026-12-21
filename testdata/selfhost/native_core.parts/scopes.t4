@@ -1,0 +1,172 @@
+module main
+
+func outside(input: borrow String) -> Int
+uses io, link:
+    let path = str.literal(input)
+    invoke(str.join(0, "check ", path), 1)
+    refusal("outside its Capsule graph")
+    let build = str.join(0, "build ", path)
+    invoke(str.join(build, " -o core/outside", 0), 1)
+    refusal("outside its Capsule graph")
+    return no_product("outside")
+
+func ownership() -> Int
+uses io, link:
+    let links = files.create_dir(work, wire.text_view("links"))
+    let nested = files.create_dir(links, wire.text_view("helper"))
+    let outer = files.create_dir(work, wire.text_view("standalone"))
+    let guest = files.create_dir(work, wire.text_view("consumer"))
+    defer:
+        linux.close(nested as i64)
+        linux.close(links as i64)
+        linux.close(guest as i64)
+        linux.close(outer as i64)
+    project(nested, "Helper", "", "")
+    project(links, "App", "io", "tetra://helper 0.1.0 helper")
+    main_file(links, "alias")
+    foreign_file(nested, "body.t4", "alias")
+    symlink("helper/body.t4", links, "alias.t4")
+    run("check core/links", 1)
+    refusal("ffi.allow")
+    project(guest, "App", "", "")
+    fixture(outer, "main.t4", BARE_APP)
+    symlink("../standalone/main.t4", guest, "main.t4")
+    run("run core/standalone/main.t4", 0)
+    outside("core/consumer")
+    return outside("core/consumer/main.t4")
+
+func invalid_address(i: Int) -> String:
+    if i == 0:
+        return "[::1::2]:80"
+    if i == 1:
+        return "[1:2:3]:80"
+    if i == 2:
+        return "[1:2:3:4:5:6:7:8::]:80"
+    if i == 3:
+        return "[::ffff:256.0.0.1]:80"
+    if i == 4:
+        return "[:::]:80"
+    if i == 5:
+        return "[::1]:0"
+    if i == 6:
+        return "[::1]:65536"
+    return "[fe80::1%eth0]:80"
+
+func lock_permission(i: Int) -> String:
+    if i == 0:
+        return "fs.readWrite.userData"
+    if i == 1:
+        return "net.connect(\"127.0.0.1:8000\")"
+    if i == 2:
+        return "net.connect(\"[1:2::3:0:0:4]:500\")"
+    if i == 3:
+        return "net.connect(\"[2001:db8::1]:443\")"
+    if i == 4:
+        return "net.connect(\"[::]:80\")"
+    return "ui"
+
+func lock_grants(folder: Int) -> Int
+uses io, link:
+    run("project sync core/addresses", 0)
+    let n = files.read(folder, wire.text_view("Tetra.lock"), report.body)
+    require(n > 0 && doc.parse(report, n) == 0, "invalid generated lock")
+    let permissions = field(array("capsules", 1), "permissions")
+    let list = doc.token(report, permissions)
+    require(list.kind == codec.ARRAY && list.next == permissions + 7, "wrong grant count")
+    for i in 0..<6:
+        let length = doc.decode(report, permissions + 1 + i, scratch, 0)
+        require(length > 0 && files.equal(wire.view(scratch, 0, length), lock_permission(i)),
+            "incorrect normalized permission")
+    let before = str.intern(wire.view(report.body, 0, n))
+    use_seed = true
+    run("project sync --check core/addresses", 0)
+    use_seed = false
+    return require(saved(folder, "Tetra.lock") == before, "sync --check changed lock bytes")
+
+func addresses() -> Int
+uses io, link:
+    let folder = files.create_dir(work, wire.text_view("addresses"))
+    defer:
+        linux.close(folder as i64)
+    fixture(folder, "main.t4", BARE_APP)
+    for i in 0..<8:
+        bin.raw("net.connect(\"")
+        bin.raw(invalid_address(i))
+        bin.raw("\")")
+        let grant = str.capture(0)
+        manifest_file(folder, "App", grant, 0, false)
+        scope_probe("core/addresses", "invalid Capsule scope", false)
+    bin.raw("net.connect(\"[::]:80\")\nnet.connect(\"[2001:0DB8:0:0:0:0:0:1]:443\")\n")
+    bin.raw("net.connect(\"[::ffff:127.0.0.1]:8000\")\n")
+    bin.raw("net.connect(\"[1:2:0:0:3:0:0:4]:500\")\nui\nfs.readWrite.userData")
+    let grants = str.capture(0)
+    let repeated = str.join(grants, "\nnet.connect(\"[2001:db8::1]:443\")", 0)
+    manifest_file(folder, "App", repeated, 0, false)
+    scope_probe("core/addresses", "duplicate", false)
+    manifest_file(folder, "App", grants, 0, false)
+    scope_probe("core/addresses", "", false)
+    return lock_grants(folder)
+
+// Only check/build these inputs. No generated resolver or filesystem
+// program is ever run. Both source files are pinned independently.
+func authority() -> Int
+uses io, link:
+    let resolver = files.create_dir(work, wire.text_view("resolver"))
+    let metadata = files.create_dir(work, wire.text_view("metadata"))
+    defer:
+        linux.close(resolver as i64)
+        linux.close(metadata as i64)
+    project(resolver, "App", "io\nlink\nnet.connect(\"[2001:db8::1]:443\")", "")
+    let n = pinned_as("testdata/selfhost/resolver/main.t4",
+        "b9ff78a5477d6a1dbdbb84034261c6139d77cd82bfb65f9bf28dd9405593b7a6", str.literal("dns"))
+    let template = str.intern(wire.view(scratch, 0, n))
+    let raw = str.text(template)
+    let needle = "api.example.com"
+    var at = 0
+    while at + needle.len <= n && !files.equal(paths.slice(raw, at, at + needle.len), needle):
+        at += 1
+    require(at + needle.len <= n, "no resolver endpoint")
+    for i in 0..<2:
+        bin.append(paths.slice(raw, 0, at))
+        if i == 0:
+            bin.raw("[2001:db8:0:0:0:0:0:1]")
+        else:
+            bin.raw("[2001:db8::2]")
+        bin.append(paths.slice(raw, at + needle.len, n))
+        source(resolver, str.literal("main.t4"), bin.view())
+        bin.rewind(0)
+        if i == 0:
+            scope_probe("core/resolver", "", false)
+        else:
+            scope_probe("core/resolver", "net.connect", false)
+    project(metadata, "App", "io\ncapability\nui\nfs.readWrite.userData", "")
+    let count = pinned_as("testdata/selfhost/scoped/main.t4",
+        "e06fef5bbacb8d9a391767b8a7fc292c23e1067dcaedb1feb7ac4ef113b84704", str.literal("fs"))
+    source(metadata, str.literal("main.t4"), wire.view(scratch, 0, count))
+    return scope_probe("core/metadata", "fs.read", false)
+
+func capsule_scopes() -> Int
+uses io, link:
+    // The raw seed predates the current standard catalog. Resolve the
+    // original providers beside the seed, never beside the candidate.
+    scope_seed = true
+    pinned_input("reference/seed", SEED_HASH)
+    pinned_input("reference/tetra-compiler/runtime/standard.index",
+        "d43b6b26c881122414d2d94cfcd37a524fe94c8e6f113ff0565a9b360d278711")
+    pinned_input("reference/tetra-compiler/runtime/library.index",
+        "aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5")
+    pinned_input("reference/lib/core/net/resolver.tetra",
+        "c095d3e32e2c05e9020eb52cd5c3492c8880ee66cc2712415794ac1239c8aebb")
+    pinned_input("reference/lib/core/net/socket.tetra",
+        "6c27792fbe5482dc2e27de93e3a6abe2fabdcad41b6b93ab330fbd961d367799")
+    pinned_input("reference/lib/core/wire.tetra",
+        "e4236e48df442fbe48ac0c854179d193e3eb8ec3d4c303b8bc8a6a7a7d3b4fa9")
+    pinned_input("reference/lib/sys/linux.t4",
+        "b6fbe963e78217d30c48c61b9db380109619a9f6cf53de6b5e856e5cf8c22ef6")
+    delegation(false)
+    delegation(true)
+    transitive()
+    ownership()
+    addresses()
+    authority()
+    return require(calls == 128 && revisions == 40, "incomplete Capsule scope comparison")

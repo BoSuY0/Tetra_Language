@@ -1,0 +1,42 @@
+module main
+
+func damaged_copy(name: borrow String, index: Bool) -> Int
+uses io:
+    let data = read(work, str.literal("t"), scratch)
+    let assets = native.assets(data)
+    var at = 0
+    var offset = assets.offset
+    while at < assets.index.len:
+        let item = bundle.entry(assets.index, at)
+        if files.equal(item.path, "compiler/driver/feature_catalog.json"):
+            break
+        offset += item.length
+        at = item.next
+    require(at < assets.index.len, "missing feature catalog")
+    if index:
+        offset = data.len - 14
+    let changed = wire.view_byte(data, offset) ^ 1
+    require(wire.put_byte(scratch, offset, changed as u8), "cannot alter test copy")
+    save(work, name, data, 320)
+    launcher = str.literal(name)
+    return require(evidence(launcher) != approved, "ineffective damage control")
+
+func failed_doctor(tag: borrow String) -> Int
+uses io, link:
+    let result = installed_command(tag, "-- /bin/t doctor", 1, false)
+    return require(observed(wire.view(output, 0, result.stdout_len),
+        "missing or corrupt compiler bundle"), "doctor missed damaged bundle")
+
+func damaged_bundle() -> Int
+uses io, link:
+    damaged_copy("payload", false)
+    diagnostic(installed_command("bad-payload", "-- /bin/t features", 1, false),
+        "corrupt bundled compiler asset")
+    failed_doctor("payload-doctor")
+    damaged_copy("catalog", true)
+    diagnostic(installed_command("bad-catalog", "-- /bin/t features", 1, false),
+        "compiler asset not found")
+    failed_doctor("catalog-doctor")
+    launcher = str.literal("t")
+    return require(observed(user_run("rollback", "-- /bin/t doctor"), "verified compiler bundle"),
+        "cannot return to the good compiler")

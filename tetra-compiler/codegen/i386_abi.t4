@@ -13,7 +13,6 @@ import ir.code as ir
 import link.fixups as links
 import link.image as bin
 import link.reloc as rel
-import runtime.host as host
 import sema.symbols as sym
 
 var startup: Int

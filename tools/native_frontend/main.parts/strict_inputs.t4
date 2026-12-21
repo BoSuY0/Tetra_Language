@@ -1,0 +1,335 @@
+// Registrations and bounded stress vectors from internal/strictjson.
+module main
+
+const STRICT: Int = 83
+const JSON_SCAN: Int = 75
+
+func audit_strict() -> Int
+uses io:
+    pinned(-100, "internal/strictjson/strictjson.go",
+        "2cbebdc1a3fd12a26347439275834f74e3fee010d7fd55c9f368521c914ab092")
+    pinned(-100, "internal/strictjson/scan_accept.go",
+        "ea00806d49de98385e4c76ad1fd957ca587fc4b82f249d9ff7aca404f87ff3b6")
+    pinned(-100, "internal/strictjson/fuzz_test.go",
+        "6765cdc2460a7b0e8d14cb53362a1770b8c7cbf25ae4f4e59d60316b458e643f")
+    pinned(-100, "internal/strictjson/scan_accept_test.go",
+        "50ee423fe06b2c5a660b255a4adc4aa8aa4663925cea5cfc7cc4a4cc9bdfc0ba")
+    no_regressions("internal/strictjson/testdata/fuzz/FuzzScanAcceptsImpliesTokenWalk")
+    let path = wire.text_view("internal/strictjson/testdata/fuzz/FuzzStrictJSONValidate")
+    let fd = files.directory(-100, path, false)
+    require(fd >= 0, "missing strict JSON regressions")
+    pinned(fd, "regression-valid",
+        "1759908de015a90cfbe1e1d34363a7a60e6f7c81f05185a609bc7b8cdb7064b3")
+    entries.start(0)
+    require(entries.advance(fd, 0) && !entries.advance(fd, 0), "strict JSON inventory drift")
+    linux.close(fd as i64)
+    encoding = STRICT
+    let strict = corpus()
+    encoding = JSON_SCAN
+    let scan = corpus()
+    encoding = STRICT
+    encoding_registration(strict, true)
+    bin.byte0(10)
+    encoding = JSON_SCAN
+    encoding_registration(scan, true)
+    bin.byte0(10)
+    encoding = 0
+    bin.send(1)
+    return bin.rewind(0)
+
+func strict_hash() -> String:
+    if encoding == STRICT:
+        if fixed_table == 1:
+            return "d3e1fe05ddc31e8c9a29625183c76dce7f1874cce13dd659b8e8dbe287ac3298"
+        if fixed_table == 2:
+            return "e150c9f1a5159daffe6574c72e66769db0fc1ca38c5d51fb00837aeefa394378"
+        return "1a8248682ff037ef9c919764ee8865349f22ceb2ee46d44efe22d44e9179a322"
+    if fixed_table == 1:
+        return "79f2fa80b080b15464e7e54ef3fb74e89e9906de294902afedb0d4845de3c58d"
+    if fixed_table == 2:
+        return "455dfda7d10065c46376ff230d2e86d11adf8d61e54252ace21658a4458c12c7"
+    return "5df254426863ec5c7e249b2db063d7d80732f3686c88717ab3d2d90b160a2a07"
+
+func wide_object(n: Int, last: Int) -> Int:
+    bin.byte0(123)
+    for i in 0..<n:
+        bin.raw("\"key")
+        bin.number(i)
+        bin.pair(34, 58)
+        bin.number(i)
+        bin.byte0(44)
+    if last < 0:
+        bin.raw("\"last")
+    else:
+        bin.raw("\"key")
+        bin.number(last)
+    return bin.raw("\":null}")
+
+func strict_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("null")
+    if i == 1:
+        return bin.raw("{\"name\":\"tetra\",\"values\":[1,true,null]}")
+    if i == 2:
+        return bin.raw("{\"a\":1,\"a\":2}")
+    if i == 5:
+        return bin.raw("[] {}")
+    if encoding == STRICT:
+        if i == 3:
+            return bin.raw("\"\\ud83d\\ude00\"")
+        if i == 4:
+            return bin.raw("\"\\ud800\"")
+        return bin.raw("1e1000")
+    if i == 3:
+        return bin.raw("{\"a\":1,\"\\u0061\":2}")
+    if i == 4:
+        return bin.raw("\"\\ud83d\\ude00\"")
+    if i == 6:
+        return bin.raw("[1,]")
+    if i == 7:
+        return bin.raw("1e1000")
+    return wide_object(34, 3)
+
+func zero_array(n: Int) -> Int:
+    bin.byte0(91)
+    for j in 1..<n:
+        bin.pair(48, 44)
+    return bin.pair(48, 93)
+
+func decimal_case(j: Int) -> Int:
+    bin.byte0(45)
+    bin.number(j * 7919 % 99991)
+    bin.byte0(46)
+    bin.number(j % 111)
+    bin.byte0(101)
+    return bin.number(j * 83 % 723 - 380)
+
+func nested_json(n: Int, j: Int) -> Int:
+    for i in 0..<n:
+        bin.byte0(91)
+    if j >= 0:
+        decimal_case(j)
+    else if j == -2:
+        bin.byte0(48)
+    for i in 0..<n:
+        bin.byte0(93)
+    return bin.pos()
+
+func strict_vector(j: Int) -> Int:
+    let kind = j % 10
+    if kind == 0:
+        return nested_json(j % 73, j)
+    if kind == 1:
+        bin.raw("{\"k")
+        bin.number(j % 5)
+        bin.pair(34, 58)
+        decimal_case(j)
+        bin.raw(",\"k")
+        bin.number((j / 5) % 5)
+        return bin.raw("\":true}")
+    if kind == 2:
+        bin.pair(91, 34)
+        escaped_quad(j * 811 % 65536)
+        bin.pair(34, 44)
+        decimal_case(j)
+        return bin.byte0(93)
+    if kind == 3:
+        bin.raw("{\"\\u0061\":")
+        decimal_case(j)
+        bin.raw(",\"b\":[0,\"abc")
+        bin.number(j % 50)
+        return bin.triple(34, 93, 125)
+    if kind == 4:
+        return zero_array(j % 25 + 1)
+    if kind == 5:
+        return wide_object(j % 45, j % 33)
+    if kind == 6:
+        bin.raw("[{\"b\":false,\"a\":")
+        decimal_case(j)
+        return bin.raw("},null,\"\\n\"]")
+    if kind == 7:
+        bin.raw("{\"a\":")
+        decimal_case(j)
+        bin.raw(",\"\\u0061\":")
+        bin.number(j)
+        return bin.byte0(125)
+    if kind == 8:
+        return nested_json(j % 280, -1)
+    pad(j % 500)
+    return decimal_case(j)
+
+func strict_property(i: Int) -> Int:
+    // Row zero is the decoded on-disk regression, not an extra registration.
+    if i == 0:
+        return bin.raw("{\"nested\":[{\"emoji\":\"\\ud83d\\ude00\"}],\"empty\":\"\"}")
+    if i == 1:
+        return bin.raw("")
+    if i == 2:
+        return bin.raw("null")
+    if i == 3:
+        return bin.raw("1 -2")
+    if i == 4:
+        return bin.raw("true,")
+    if i == 5:
+        return bin.raw("1e1000")
+    if i == 6:
+        return bin.raw("1e-9999")
+    if i == 7:
+        return bin.raw("-0")
+    if i == 8:
+        return bin.raw("5e-324")
+    if i == 9:
+        return bin.raw("-2.2250738585072014e-308")
+    if i == 10:
+        return bin.raw("1.7976931348623157e308")
+    if i == 11:
+        return bin.raw("1.7976931348623159e308")
+    if i == 12:
+        return bin.raw("9007199254740993")
+    if i == 13:
+        return bin.raw("0.1000000000000000055511151231257827021181583404541015625")
+    if i == 14:
+        return bin.raw("{\"\\u0061\":1}")
+    if i == 15:
+        return bin.raw("{\"a\":1,\"\\u0061\":2}")
+    if i == 16:
+        return bin.raw("{\"\\ud83d\\ude00\":1,\"😀\":2}")
+    if i == 17:
+        return bin.raw("{\"\\u0000\":0,\"\":1}")
+    if i == 18:
+        return bin.raw("{\"a\":1,\"A\":2}")
+    if i == 19:
+        return bin.raw("{\"z\":{\"z\":0},\"a\":[true,false,null,\"\\u0000\"]}")
+    if i == 20:
+        return bin.raw("\"\\udc00\"")
+    if i == 21:
+        return bin.raw("\"\\ud800a\"")
+    if i == 22:
+        return bin.raw("\"\\u12xz\"")
+    if i == 23:
+        return bin.raw("\"\\ud800\\udc00\"")
+    if i == 24:
+        return bin.raw("\"\\u0061\"")
+    if i == 25:
+        return bin.raw("\"abcd\"")
+    if i == 26:
+        return bin.raw("\"abcde\"")
+    if i == 27:
+        return bin.raw("\"\\n\\n\\n\"")
+    if i == 28:
+        return bin.raw("{\"aaaaa\":1}")
+    if i == 29:
+        return bin.raw("[0,1,2]")
+    if i == 30:
+        return bin.raw("[0,1,2,3]")
+    if i == 31:
+        return bin.raw("{\"a\":1,\"b\":2,\"c\":3,\"d\":4}")
+    if i == 32:
+        return bin.raw("[[[]]]")
+    if i == 33:
+        return bin.raw("[[[1]]]")
+    if i == 34:
+        return bin.raw("[1,2,3,4,5]")
+    if i == 35:
+        return bin.raw("[1,2,3,4,5,6]")
+    if i == 36:
+        return bin.raw("[[1,2,3],[1,2,3],[1,2,3]]")
+    if i == 37:
+        return bin.raw("[{},{\"a\":0},{\"a\":1}]")
+    if i == 38:
+        return bin.raw("[true,]")
+    if i == 39:
+        return bin.raw("[1 2]")
+    if i == 40:
+        return bin.raw("{\"key\":}")
+    if i == 41:
+        return bin.raw("{\"a\":\"x\",\"a\":null}")
+    if i == 42:
+        return bin.raw("01")
+    if i == 43:
+        return bin.raw("1.")
+    if i == 44:
+        return bin.raw("[-0.1e+02,null,[],{}]")
+    if i == 45:
+        return bin.raw("\"\\\\ud800\"")
+    if i == 46:
+        return bin.raw("{\"ÿ\":1,\"水\":2,\"a\":3}")
+    if i == 47:
+        return bin.raw("[\"\\u007f\",\"\\u0080\",\"\\u0800\",\"\\udbff\\udfff\"]")
+    if i == 48:
+        return bin.triple(34, 255, 34)
+    if i == 49:
+        return bin.raw("\"\xc0\x80\"")
+    if i == 50:
+        return bin.triple(34, 0, 34)
+    if i == 51:
+        return wide_object(33, -1)
+    if i == 52:
+        return wide_object(34, 3)
+    if i < 55:
+        pad(396 + i - 53)
+        return bin.raw("true")
+    if i < 57:
+        return zero_array(4096 + i - 55)
+    if i == 57:
+        return zero_array(8191)
+    if i < 60:
+        return nested_json(64 + i - 58, -1)
+    if i < 63:
+        return nested_json(256 + i - 60, -1)
+    if i == 63:
+        return nested_json(2048, -1)
+    if i == 64:
+        return nested_json(8192, -1)
+    if i < 67:
+        return nested_json(64 + i - 65, -2)
+    if i < 69:
+        return nested_json(256 + i - 67, -2)
+    if i == 69:
+        return nested_json(2048, -2)
+    if i == 70:
+        return nested_json(8191, -2)
+    if i < 75:
+        bin.byte0(34)
+        let n = 65536 + (i - 71) / 2
+        for j in 0..<n:
+            if i % 2 == 0:
+                bin.raw("\\u0061")
+            else:
+                bin.byte0(120)
+        return bin.byte0(34)
+    if i < 77:
+        return wide_object(4095 + i - 75, -1)
+    if i < 79:
+        bin.byte0(91)
+        zero_array(4096)
+        bin.byte0(44)
+        zero_array(4093 + i - 77)
+        return bin.byte0(93)
+    if i < 81:
+        pad(1048572 + i - 79)
+        return bin.raw("null")
+    if i == 82 || i == 84:
+        bin.raw("1.00000000000000011102230246251565404236316680908203125")
+        if i == 84:
+            for j in 0..<800:
+                bin.byte0(48)
+            bin.byte0(49)
+        return bin.pos()
+    if i == 83:
+        return bin.raw("1.00000000000000033306690738754696212708950042724609375")
+    if i == 85:
+        return bin.raw("-0e9999999999999999")
+    if i == 86:
+        return bin.raw("-1e-9999999999999999")
+    if i == 87:
+        return bin.raw("1e9999999999999999")
+    bin.byte0(91)
+    for j in 0..<16:
+        if j > 0:
+            bin.byte0(44)
+        bin.byte0(34)
+        for k in 0..<65532:
+            bin.byte0(97)
+        bin.byte0(34)
+    return bin.byte0(93)

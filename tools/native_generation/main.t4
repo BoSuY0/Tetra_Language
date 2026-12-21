@@ -1,0 +1,278 @@
+// Independent Linux x64 comparison for multi-input generators. A history
+// record describes bytes, never authority to execute a retained program.
+module main
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.sources as sources
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_launch.pair as pair
+
+const USAGE: String = "generation [restore | prove DIR SHA256] ATTEMPT COMPILER GENERATOR NEW_DIR"
+const LIMIT: Int = 4194305
+const OLD_READER: String = "a1480dcfeda65f7ddd27aa98b003e4cb0a5c4104797b413da36dce77a9471f37"
+const TIMED_CC: String = "e6df8be85ce26cf5f21aa66a32a8a06afd7b2afe2ce8ff5adcbb0ba3d2004a28"
+const DIAG_CC: String = "0de3df11e61b6d052e3e7b73124d239628000fdcf00fef00e2fdb6ee688efb4f"
+const TIMED_READER: String = "636232f102ac16b3758df8a62f0c0ae305d2f4cbaa6650b1fe3e3e347c15fb17"
+const LEGACY: String = "8ec16a90b11f568c998c7f9772856f282b8d2821e5772fe6d9e45814bae395fe"
+const PRIOR: String = "747ffb0f3d80ce06669a08a0af12ba90fb99af05e17a52196fd38bab25df3d97"
+const OLD_CC: String = "2d750f02ea2aa66681e6a4d2f0f9333c7272af5510e983b31d1b0603015b0981"
+const MANIFEST: String = "tools/native_verify/inputs.json"
+var d: doc.Document
+var errors: wire.Buffer
+var scratch: wire.Buffer
+var root: Int
+var dest: Int
+var attempt: Int
+var receipt: Int
+var dependencies: Int
+var declared: Int
+var manifest: Int
+var generator: Int
+var compiler_pin: Int
+var reader_pin: Int
+var restoring: Bool
+var origin: Int
+var origin_pin: Int
+var source_pin: Int
+var registry_pin: Int
+var graph_pin: Int
+var inventory_pin: Int
+var tested: Int
+var tested_receipt: Int
+var products: Int
+var product: [4096]Bool
+var output_size: Int
+var stream_hash: Int
+var paths_by_row: [4096]Int
+var hashes: [4096]Int
+var lengths: [4096]Int
+var rows: Int
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.usage_error(message)
+    return 0
+
+func field(row: Int, key: borrow String) -> Int
+uses io:
+    let n = doc.decode(d, doc.field(d, row, key), scratch, 0)
+    let data = wire.view(scratch, 0, n)
+    require(n > 0 && wire.no_nul(data), "invalid source evidence field")
+    return str.intern(data)
+
+func save(name: Int, data: wire.View) -> Int
+uses io:
+    return files.create_mode(root, str.terminated(name), data, 256)
+
+// Walk each parent without accepting an intermediate link. No data from a
+// different directory may substitute for a path in the verified index.
+func parent(base: Int, name: Int, create: Bool) -> Int
+uses io:
+    let path = str.text(name)
+    var fd = base
+    var start = 0
+    for i in 0..<path.len:
+        if wire.view_byte(path, i) == 47:
+            let leaf = paths.slice(path, start, i)
+            require(leaf.len > 0 && !files.equal(leaf, "..") && !files.equal(leaf, "."),
+                "invalid relative path")
+            let next = files.directory(fd, leaf, create)
+            require(next >= 0, "missing or unsafe directory")
+            if fd != base:
+                linux.close(fd as i64)
+            fd = next
+            start = i + 1
+    return fd
+
+func read_bytes(base: Int, name: Int) -> wire.View
+uses io:
+    let fd = parent(base, name, false)
+    let n = files.read(fd, files.basename(str.text(name)), scratch)
+    if fd != base:
+        linux.close(fd as i64)
+    if n < 0:
+        host.error_status(2, "missing or changed input: ", str.text(name))
+    return wire.view(scratch, 0, n)
+
+func read(base: Int, name: Int, hash: Int) -> wire.View
+uses io:
+    let data = read_bytes(base, name)
+    if str.intern(digest.hex(data)) != hash:
+        host.error_status(2, "missing or changed input: ", str.text(name))
+    return data
+
+// Select the reader before running it. Neither the attempt nor its history
+// can authorize a compiler or a different pairing of known tools.
+func select_reader(compiler: Int) -> Int
+uses io:
+    compiler_pin = str.intern(digest.hex(read_bytes(-100, compiler)))
+    if str.is(compiler_pin, pair.CC):
+        return str.literal(pair.VERIFY)
+    if str.is(compiler_pin, TIMED_CC) || str.is(compiler_pin, DIAG_CC):
+        return str.literal(TIMED_READER)
+    require(str.is(compiler_pin, OLD_CC) || str.is(compiler_pin, PRIOR) ||
+        !restoring && origin == 0 && str.is(compiler_pin, LEGACY), "unapproved compiler")
+    return str.literal(OLD_READER)
+
+func load(name: borrow String, hash: Int) -> Int
+uses io:
+    let path = paths.child(attempt, name)
+    let bytes = read(-100, path, hash)
+    require(bytes.len < LIMIT && wire.put_view(d.body, 0, bytes) &&
+        doc.parse(d, bytes.len) == 0, "invalid bound document")
+    return save(str.literal(name), bytes)
+
+func index(expected: Int) -> Int
+uses io:
+    load("receipt.json", receipt)
+    require(str.is(field(0, "schema"), "tetra.verify.native.v2") &&
+        field(0, "attempt") == attempt && doc.field(d, 0, "replay_of") == -1,
+        "expected original source receipt")
+    dependencies = field(0, "dependencies_sha256")
+    source_pin = field(0, "sources_sha256")
+    registry_pin = field(0, "registry_sha256")
+    graph_pin = field(0, "graph_sha256")
+    inventory_pin = field(0, "inventory_sha256")
+    load("dependencies.json", dependencies)
+    require(str.is(field(0, "schema"), "tetra.verify.dependencies.v2") &&
+        field(0, "compiler_sha256") == compiler_pin, "missing declared input index")
+    declared = field(0, "declared_sha256")
+    manifest = field(0, "input_manifest_sha256")
+    save(str.literal("inputs.json"), read(-100, str.literal(MANIFEST), manifest))
+    let list = doc.field(d, 0, "declared")
+    require(doc.is_array(d, list), "missing declared files")
+    let end = doc.token(d, list).next
+    var row = list + 1
+    generator = -1
+    while row < end:
+        require(rows < 4096, "too many declared files")
+        let name = field(row, "path")
+        let role = field(row, "role")
+        if str.is(role, "generator"):
+            require(generator < 0 && name == expected && sources.source(str.text(name)),
+                "expected exactly the specified Tetra generator")
+            generator = rows
+        else if str.is(role, "generated"):
+            product[rows] = true
+            products += 1
+        else:
+            require(str.is(role, "asset") || str.is(role, "fixture"), "invalid input role")
+        paths_by_row[rows] = name
+        hashes[rows] = field(row, "sha256")
+        lengths[rows] = doc.integer(d, row, "bytes")
+        rows += 1
+        row = doc.token(d, row).next
+    require(products > 0 && generator >= 0 && rows > products + 1,
+        "expected generator, outputs and at least one data input")
+    return measure_outputs()
+
+func write_file(fd: Int, name: Int, bytes: wire.View) -> Int
+uses io:
+    let folder = parent(fd, name, true)
+    files.create_mode(folder, str.terminated(paths.leaf(name)), bytes, 256)
+    if folder != fd:
+        linux.close(folder as i64)
+    return 0
+
+func stage(fd: Int, create: Bool) -> Int
+uses io:
+    for i in 0..<rows:
+        let name = paths_by_row[i]
+        if product[i] && restoring:
+            continue
+        let bytes = read(-100, name, hashes[i])
+        require(bytes.len == lengths[i], "wrong input byte count")
+        if product[i]:
+            continue
+        if create:
+            write_file(fd, name, bytes)
+        else:
+            read(fd, name, hashes[i])
+    return 0
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    var id = host.next_arg(0)
+    require(id < end, USAGE)
+    if host.argument(id, "restore"):
+        restoring = true
+        id = host.next_arg(id)
+    else if host.argument(id, "prove"):
+        let folder = host.next_arg(id)
+        let pin = host.next_arg(folder)
+        id = host.next_arg(pin)
+        require(id < end, USAGE)
+        origin = str.intern(host.argument_view(folder))
+        origin_pin = str.intern(host.argument_view(pin))
+        require(origin != 0 && str.text(origin_pin).len == 64, USAGE)
+    let exe = host.next_arg(id)
+    let src = host.next_arg(exe)
+    let out = host.next_arg(src)
+    require(out < end && host.next_arg(out) == end, USAGE)
+    attempt = str.intern(host.argument_view(id))
+    let compiler = str.intern(host.argument_view(exe))
+    let expected = str.intern(host.argument_view(src))
+    let path = str.intern(host.argument_view(out))
+    require(path != 0 && paths.clean(str.text(path)) == path && !str.is(path, "..") &&
+        !lines.prefix(str.text(path), "../"), "invalid destination")
+    dest = paths.absolute(path)
+    linux.syscall1(95u64, 63u64)
+    scratch = wire.allocate(67108865)
+    errors = wire.allocate(LIMIT)
+    d = doc.allocate(LIMIT)
+    defer:
+        wire.close(scratch)
+        wire.close(errors)
+        doc.close(d)
+    require(scratch.status == 0 && errors.status == 0 && d.body.status == 0 &&
+        d.tokens.status == 0, "cannot allocate generation buffers")
+    reader_pin = select_reader(compiler)
+    root = paths.directories(dest, true)
+    defer:
+        linux.close(root as i64)
+    receipt = history("before")
+    index(expected)
+    let binary = read(-100, compiler, compiler_pin)
+    files.create_mode(root, str.terminated(str.literal("compiler")), binary, 320)
+    let inputs = files.create_dir(root, wire.text_view("inputs"))
+    defer:
+        linux.close(inputs as i64)
+    stage(inputs, true)
+    let facilities = system_inputs()
+    if origin != 0:
+        check_origin(facilities)
+    generate("first")
+    stage(inputs, false)
+    read(root, str.literal("compiler"), compiler_pin)
+    generate("second")
+    require(facilities == system_inputs(), "host inputs changed")
+    stage(inputs, false)
+    read(root, str.literal("compiler"), compiler_pin)
+    read(-100, str.literal(MANIFEST), manifest)
+    require(history("after") == receipt, "source receipt changed")
+    if restoring:
+        publish_products()
+    if origin != 0:
+        check_origin(facilities)
+        test_products(compiler)
+        stage(inputs, false)
+        read(-100, str.literal(MANIFEST), manifest)
+        require(facilities == system_inputs(), "host inputs changed during source test")
+        check_origin(facilities)
+    return seal(facilities)

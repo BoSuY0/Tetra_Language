@@ -1,0 +1,270 @@
+// Compare public CLI results, not calls to the checker in this process.
+// Only enter fresh directories. Every run retains its raw observations.
+module main
+
+var work: Int
+var cases: Int
+var output: wire.Buffer
+var errors: wire.Buffer
+var accepted: Int
+var changed: Int
+var catalog: Int
+
+func put(fd: Int, name: Int, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(fd, str.terminated(name), bytes, 256)
+
+func fixture(name: borrow String) -> Int
+uses io:
+    put(cases, str.literal(name), bin.view())
+    return bin.rewind(0)
+
+func repeat(b: Int, n: Int) -> Int:
+    for i in 0..<n:
+        bin.byte0(b)
+    return 0
+
+func make_dir(name: borrow String) -> Int
+uses io:
+    return linux.close(files.create_dir(cases, wire.text_view(name)) as i64) as Int
+
+func prepare(folder: borrow String) -> Int
+uses io:
+    cases = files.create_dir(work, wire.text_view(folder))
+    make_dir("compiler")
+    make_dir("cli")
+    make_dir("tools")
+    make_dir("tools/native_lines")
+    make_dir("lib")
+    make_dir("lib/vendor")
+    make_dir("packages")
+    make_dir("examples")
+    make_dir("docs")
+    make_dir("docs/generated")
+    make_dir("scripts")
+    make_dir(".github")
+    put(cases, str.literal("tools/native_lines/exceptions.txt"), str.text(catalog))
+    bin.raw("{\"schema\":\"tetra.line-length-baseline.v1\",\"max\":100,\"allowances\":[")
+    bin.raw("{\"path\":\"compiler/known.go\",\"length\":101,\"reason\":\"existing debt\",")
+    bin.raw("\"line_hash\":\"sha256:")
+    bin.raw("dec651a2cfdb388ffb5e01b69d4d79971b0a7af493a0865bb40784c545621354\"}]}\n")
+    fixture("baseline.json")
+    bin.raw("{\"schema\":\"other\",\"allowances\":[]}\n")
+    fixture("wrong.json")
+    bin.raw("{\"schema\":\"tetra.line-length-baseline.v1\",\"\\u0073chema\":\"other\"}\n")
+    fixture("duplicate.json")
+    repeat(107, 101)
+    bin.raw("\r\n")
+    repeat(107, 101)
+    fixture("compiler/known.go")
+    for i in 0..<100:
+        bin.raw("Ω")
+    fixture("cli/width.tetra")
+    bin.raw("   17) source: <https://example.invalid/")
+    repeat(97, 110)
+    bin.raw(">\t\n| field | https://example.invalid/")
+    repeat(97, 110)
+    bin.raw(" |\n|")
+    repeat(45, 110)
+    bin.raw("|\n~~~go\n")
+    repeat(120, 110)
+    bin.raw("\n~~~\n// line-length: ignore-next-line\n")
+    repeat(120, 110)
+    bin.raw("\n// line-length: ignore-next-line")
+    fixture("docs/guide.MD")
+    repeat(97, 105)
+    bin.raw(" // line-length: ignore\nproof SHA256:")
+    repeat(65, 100)
+    fixture("tools/ignore.go")
+    bin.raw("{\"n\":1.7976931348623157e308,\"s\":\"")
+    repeat(120, 110)
+    bin.raw("\"}\n")
+    fixture("lib/large.json")
+    // The reference counts enclosing containers at the start of a
+    // value. At depth 256 an empty container is valid; its child is not.
+    repeat(91, 256)
+    bin.raw("{ \t},[],\"escaped \\\"[\"")
+    repeat(93, 256)
+    fixture("lib/empty.json")
+    repeat(120, 110)
+    fixture("docs/generated/skip.md")
+    repeat(120, 110)
+    fixture("lib/vendor/skip.go")
+    repeat(120, 110)
+    fixture("examples/skipped-prompt.md")
+    repeat(120, 110)
+    fixture("packages/skipped_report.json")
+    repeat(120, 110)
+    fixture("scripts/skipped.min.js")
+    return 0
+
+func introduce() -> Int
+uses io:
+    repeat(120, 101)
+    fixture(".github/extra.yml")
+    for i in 0..<101:
+        bin.raw("Ω")
+    fixture("cli/width2.tetra")
+    repeat(110, 102)
+    fixture("compiler/new.go")
+    repeat(120, 103)
+    fixture("docs/next.md")
+    bin.raw("// line-length: ignore-next-line extra\n")
+    repeat(120, 104)
+    fixture("examples/directive.tetra")
+    repeat(107, 101)
+    fixture("lib/copied.go")
+    bin.raw("{\"padding\":\"")
+    repeat(120, 110)
+    bin.raw("\",\"v\":1,\"\\u0076\":2}\n")
+    fixture("packages/config.json")
+    repeat(91, 257)
+    bin.byte0(48)
+    repeat(93, 257)
+    fixture("packages/deep.json")
+    repeat(91, 256)
+    bin.raw("1[]")
+    repeat(93, 256)
+    fixture("packages/missing-comma.json")
+    bin.raw("{\"n\":1e309,\"s\":\"")
+    repeat(120, 110)
+    bin.raw("\"}")
+    fixture("packages/range.json")
+    bin.raw("value = \"https://example.com/")
+    repeat(120, 110)
+    bin.byte0(34)
+    fixture("scripts/assignment.mjs")
+    bin.raw("sha256:")
+    repeat(97, 100)
+    bin.byte0(122)
+    return fixture("tools/invalid.go")
+
+func expected() -> Int
+uses io:
+    bin.raw("line length violations above baseline:\n")
+    bin.raw("- .github/extra.yml:1: line is 101 chars, max 100\n")
+    bin.raw("- cli/width2.tetra:1: line is 101 chars, max 100\n")
+    bin.raw("- compiler/new.go:1: line is 102 chars, max 100\n")
+    bin.raw("- docs/next.md:1: line is 103 chars, max 100\n")
+    bin.raw("- examples/directive.tetra:2: line is 104 chars, max 100\n")
+    bin.raw("- lib/copied.go:1: line is 101 chars, max 100\n")
+    bin.raw("- packages/config.json:1: line is 141 chars, max 100\n")
+    bin.raw("- packages/deep.json:1: line is 515 chars, max 100\n")
+    bin.raw("- packages/missing-comma.json:1: line is 515 chars, max 100\n")
+    bin.raw("- packages/range.json:1: line is 128 chars, max 100\n")
+    bin.raw("- scripts/assignment.mjs:1: line is 140 chars, max 100\n")
+    bin.raw("- tools/invalid.go:1: line is 108 chars, max 100\n")
+    bin.raw("manual ignores: 3\n")
+    return str.capture(0)
+
+func control(tag: borrow String, file: borrow String, code: Int, message: Int,
+             prior: borrow String = "") -> Int
+uses io, link:
+    require(linux.syscall1(81u64, cases as u64) == 0i64, "cannot enter line-length fixture")
+    var cmd = process.command("/proc/self/exe")
+    require(process.inherit_environment(cmd, false) == 0 && process.env(cmd, "PATH", "") == 0,
+        "cannot clear line-length environment")
+    if prior.len == 0:
+        require(cmd.arg("--max") == 0 && cmd.arg("100") == 0 && cmd.arg("--ratchet") == 0,
+            "cannot configure ratchet")
+    else:
+        require(cmd.arg("--check-baseline-update") == 0 && cmd.arg(prior) == 0,
+            "cannot configure baseline update")
+    if file.len > 0:
+        require(cmd.arg("--baseline") == 0 && cmd.arg(file) == 0, "cannot select baseline")
+    let r = supervised.run(cmd, output, errors, 12000)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, r.stdout_len)
+    let err = wire.view(errors, 0, r.stderr_len)
+    let id = str.literal(tag)
+    put(work, str.join(id, ".out", 0), out)
+    put(work, str.join(id, ".err", 0), err)
+    bin.number(r.status)
+    bin.byte0(9)
+    bin.number(r.exit.status)
+    bin.byte0(9)
+    bin.number(r.exit.signal)
+    bin.byte0(9)
+    bin.number(r.exit.code)
+    bin.byte0(10)
+    put(work, str.join(id, ".exit", 0), bin.view())
+    bin.rewind(0)
+    let ok = code == 0 && bin.compare(out, str.text(message)) == 0 && err.len == 0
+    let bad = code != 0 && out.len == 0 && bin.compare(err, str.text(message)) == 0
+    if r.status != 0 || r.exit.status != 0 || r.exit.signal != 0 || r.exit.code != code ||
+       !ok && !bad:
+        return host.failure("unexpected line-length result: ", str.text(id))
+    return 0
+
+func controls(dest: Int) -> Int
+uses io, link:
+    output = wire.allocate(65537)
+    errors = wire.allocate(65537)
+    require(output.status == 0 && errors.status == 0, "cannot allocate control output")
+    catalog = str.intern(read(-100, str.literal("tools/native_lines/exceptions.txt")))
+    linux.syscall1(95u64, 63u64)
+    work = paths.directories(paths.absolute(dest), true)
+    defer:
+        linux.close(work as i64)
+        wire.close(output)
+        wire.close(errors)
+    accepted = str.literal("line length OK\nmanual ignores: 3\n")
+    changed = expected()
+    prepare("good")
+    control("pass", "baseline.json", 0, accepted)
+    let schema = "baseline schema = \"other\", want \"tetra.line-length-baseline.v1\"\n"
+    let duplicate = "parse baseline: strict JSON duplicate key \"schema\"\n"
+    control("wrong", "wrong.json", 1, str.literal(schema))
+    control("duplicate", "duplicate.json", 1, str.literal(duplicate))
+    control("missing", "", 2, str.literal("error: --ratchet requires --baseline\n"))
+    linux.close(cases as i64)
+    prepare("bad")
+    introduce()
+    control("debt", "baseline.json", 1, changed)
+    update_controls()
+    linux.close(cases as i64)
+    return stream.write(1, wire.text_view("line-length controls: 10 passed\n"))
+
+func update_controls() -> Int
+uses io, link:
+    bin.raw("{\"schema\":\"tetra.line-length-baseline.v1\",\"allowances\":[")
+    bin.raw("{\"path\":\"shared\",\"line_hash\":\"A\"},")
+    bin.raw("{\"path\":\"z\",\"line_hash\":\"M\"},")
+    bin.raw("{\"path\":\"b\",\"line_hash\":\"M\"},")
+    bin.raw("{\"path\":\"old\",\"line_hash\":\"R\"}]}\n")
+    fixture("previous.json")
+    let start = "{\"schema\":\"tetra.repo-health-baseline.v2\",\"rules\":{\"line_length\":{"
+    bin.raw(start)
+    bin.raw("\"entries\":[{\"content_fingerprint\":\"M\",\"occurrences\":2,")
+    bin.raw("\"path_hints\":[\"c\",\"c\",\"b\"]},")
+    bin.raw("{\"content_fingerprint\":\"A\",\"occurrences\":1},")
+    bin.raw("{\"content_fingerprint\":\"A\",\"occurrences\":1,\"path_hints\":[\"shared\"]}")
+    bin.raw("]}}}\n")
+    fixture("current.json")
+    bin.raw(start)
+    bin.raw("\"entries\":[{\"content_fingerprint\":\"A\",\"occurrences\":3}]}}}\n")
+    fixture("three.json")
+    bin.raw(start)
+    bin.raw("\"entries\":[{\"content_fingerprint\":\"A\",\"occurrences\":0}]}}}\n")
+    fixture("zero.json")
+    bin.raw("{\"schema\":\"tetra.line-length-baseline.v1\",\"allowance\":[]}\n")
+    fixture("unknown.json")
+    bin.raw("line length baseline update OK\nprevious allowances: 4\ncandidate allowances: 4\n")
+    bin.raw("added fingerprints:\n- A: 1 -> 2\n  previous paths: shared\n")
+    bin.raw("  candidate paths: shared\nremoved fingerprints:\n- R: 1 -> 0\n")
+    bin.raw("  previous paths: old\nmoved fingerprints:\n- M: 2 -> 2\n")
+    bin.raw("  previous paths: b, z\n  candidate paths: b, c\n")
+    control("move", "current.json", 0, str.capture(0), "previous.json")
+    bin.raw("line length baseline allowances cannot grow\nprevious allowances: 3\n")
+    bin.raw("candidate allowances: 4\nadded fingerprints:\n- M: 0 -> 2\n")
+    bin.raw("  candidate paths: b, c\nremoved fingerprints:\n- A: 3 -> 2\n")
+    bin.raw("  candidate paths: shared\n")
+    control("grow", "current.json", 1, str.capture(0), "three.json")
+    bin.raw("line length baseline update OK\nprevious allowances: 4\ncandidate allowances: 3\n")
+    bin.raw("added fingerprints:\n- A: 2 -> 3\n  previous paths: shared\n")
+    bin.raw("removed fingerprints:\n- M: 2 -> 0\n  previous paths: b, c\n")
+    control("shrink", "three.json", 0, str.capture(0), "current.json")
+    let zero = str.literal("compact baseline entry 0 has occurrences 0\n")
+    control("zero", "zero.json", 1, zero, "previous.json")
+    let unknown = str.literal("parse baseline: json: unknown field \"allowance\"\n")
+    return control("unknown", "unknown.json", 1, unknown, "previous.json")

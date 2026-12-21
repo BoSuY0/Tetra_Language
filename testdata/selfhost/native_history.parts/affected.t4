@@ -1,0 +1,96 @@
+// W01 TestAffectedFiles. Bind a bench gap, then vary content independently
+// of identity. A removed declaration must invalidate the previous registry.
+module main
+
+func check_inventory(id: Int, name: borrow String, diagnostic: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("./verify")
+    argument(cmd, str.literal("check"))
+    argument(cmd, paths.child(id, "cases.json"))
+    argument(cmd, str.literal(name))
+    argument(cmd, paths.child(id, "report.json"))
+    if diagnostic.len > 0:
+        return invoke(cmd, 2, diagnostic)
+    return require(captured(cmd, 0) == 0, "unexpected offline reader output")
+
+func list_fixture(root: Int, name: borrow String, first: Int, second: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("{\"schema\":\"tetra.test.inventory.v1\",\"total\":")
+    if first == 0:
+        bin.raw("0,\"tests\":[]}")
+    else:
+        bin.raw("2,\"tests\":[")
+        str.emit(first)
+        bin.byte0(44)
+        str.emit(second)
+        bin.raw("]}")
+    return files.create_mode(root, str.terminated(str.literal(name)), bin.view(), 384)
+
+func inventory_checks(root: Int, id: Int) -> Int
+uses io, link:
+    let a = str.literal("{\"filename\":\"examples/a.t4\",\"index\":0,\"name\":\"first\",")
+    let b = str.literal("{\"filename\":\"lib/b.t4\",\"index\":1,\"name\":\"second\",")
+    let empty = str.literal("\"inputs_sha256\":\"\"}")
+    let hash_a = str.literal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    let hash_b = str.literal("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    let suffix = str.literal("\"}")
+    let first = str.join(str.join(a, "\"inputs_sha256\":\"", hash_a), "", suffix)
+    let second = str.join(str.join(b, "\"inputs_sha256\":\"", hash_b), "", suffix)
+    list_fixture(root, "valid.json", first, second)
+    list_fixture(root, "empty.json", 0, 0)
+    list_fixture(root, "duplicate.json", first, first)
+    list_fixture(root, "reverse.json", second, first)
+    list_fixture(root, "hash.json", str.join(a, "", empty), second)
+    check_inventory(id, "valid.json", "")
+    let mismatch = "inventory does not match registry"
+    check_inventory(id, "empty.json", mismatch)
+    check_inventory(id, "duplicate.json", mismatch)
+    check_inventory(id, "reverse.json", mismatch)
+    return check_inventory(id, "hash.json", "nonempty JSON string")
+
+func selection_reason(id: Int, reason: borrow String) -> Int
+uses io:
+    let file = paths.child(id, "selection.json")
+    let n = files.read(-100, str.text(file), output.body)
+    return require(n > 0 && doc.parse(output, n) == 0 && str.is(value(0, "reason"), reason),
+        "wrong affected selection reason")
+
+func affected_checks(root: Int, examples: Int, lib: Int, tools: Int) -> Int
+uses io, link:
+    put(tools, "cases.json", "[[\"a\",0,\"examples/a.t4\",\"first\"],",
+        "[\"b\",1,\"lib/b.t4\",\"second\"]]")
+    put(examples, "a.t4", "test \"first\":\n    expect true\n", "")
+    put(lib, "b.t4", "bench \"gap\":\n    expect true\n", "test \"second\":\n    expect true\n")
+    let flags = "--affected"
+    lab_command("run", flags, 0, 0, "")
+    let initial = value(0, "attempt")
+    require(doc.integer(output, 0, "selected") == 2, "expected both cases")
+    selection_reason(initial, "no_baseline")
+    inventory_checks(root, initial)
+    lab_command("run", flags, 0, 1, "")
+    require(str.is(value(0, "state"), "unchanged") && doc.integer(output, 0, "selected") == 0,
+        "ran unchanged cases")
+    let changed = "bench \"gap\":\n    expect true\ntest \"second\":\n    expect 2 == 2\n"
+    replace_source(lib, "b.t4", wire.text_view(changed))
+    lab_command("run", flags, 0, 0, "")
+    let delta = value(0, "attempt")
+    require(doc.integer(output, 0, "selected") == 1, "expected a single affected test")
+    selection_reason(delta, "dependency_comparison")
+    let report = paths.child(delta, "report.json")
+    let n = files.read(-100, str.text(report), output.body)
+    require(n > 0 && doc.parse(output, n) == 0, "missing affected report")
+    let row = doc.field(output, 0, "results") + 1
+    require(doc.integer(output, 0, "total") == 1 && doc.integer(output, row, "index") == 1 &&
+        str.is(value(row, "filename"), "lib/b.t4") && str.is(value(row, "name"), "second"),
+        "affected selection lost its original identity")
+    replace_source(lib, "b.t4", wire.text_view("bench \"gap\":\n    expect true\n"))
+    replace_source(tools, "cases.json", wire.text_view("[[\"a\",0,\"examples/a.t4\",\"first\"]]"))
+    lab_command("run", flags, 0, 0, "")
+    let last = value(0, "attempt")
+    require(doc.integer(output, 0, "selected") == 1 && doc.integer(output, 0, "total") == 1 &&
+        doc.token(output, doc.field(output, 0, "partial")).kind == codec.FALSE,
+        "removed declaration did not force a full run")
+    selection_reason(last, "registry_changed")
+    retained(last, "verified")
+    return stream.write(1, wire.text_view("Native affected checks passed.\n"))

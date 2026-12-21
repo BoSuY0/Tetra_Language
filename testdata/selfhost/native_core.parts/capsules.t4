@@ -1,0 +1,178 @@
+// Black-box counterpart of capsule_scopes.mjs. Keep both compiler
+// observations, including all refused builds and their output checks.
+module main
+
+const BARE_APP: String = "module main\nfunc main() -> Int:\n    return 0\n"
+const MIDDLE: String = "tetra://middle 0.1.0 ../Middle"
+const HELPER_GRANT: String = "io\nffi.allow(\"tetra://helper\")"
+var revisions: Int
+
+func section(name: borrow String, rows: Int) -> Int
+uses io:
+    if rows == 0:
+        return 0
+    bin.raw("    ")
+    bin.raw(name)
+    bin.raw(":\n        ")
+    let items = str.text(rows)
+    for i in 0..<items.len:
+        let c = wire.view_byte(items, i)
+        bin.byte0(c)
+        if c == 10:
+            bin.raw("        ")
+    return bin.byte0(10)
+
+func manifest_file(
+    folder: Int, name: borrow String, grants: Int, deps: Int, other: Bool
+) -> Int
+uses io:
+    bin.raw("capsule ")
+    bin.raw(name)
+    bin.raw(":\n    id \"tetra://")
+    for i in 0..<name.len:
+        var c = name[i] as Int
+        if c >= 65 && c <= 90:
+            c += 32
+        bin.byte0(c)
+    bin.raw("\"\n    version \"0.1.0\"\n")
+    if name == "App":
+        if other:
+            bin.raw("    entry \"other/main.t4\"\n    source \"other\"\n    source \".\"\n")
+        else:
+            bin.raw("    entry \"main.t4\"\n")
+    section("deps", deps)
+    section("allow", grants)
+    revisions += 1
+    transcript(number(revisions), ".capsule", bin.view())
+    source(folder, str.literal("Capsule.t4"), bin.view())
+    return bin.rewind(0)
+
+func project(folder: Int, name: borrow String, grants: borrow String, deps: borrow String) -> Int
+uses io:
+    return manifest_file(folder, name, str.literal(grants), str.literal(deps), false)
+
+func main_file(folder: Int, name: borrow String) -> Int
+uses io:
+    bin.raw("module main\nimport ")
+    bin.raw(name)
+    bin.raw(" as h\nfunc main() -> Int\nuses io:\n    if h.value() != 17:\n")
+    bin.raw("        return 1\n    print(\"delegated\")\n    return 0\n")
+    source(folder, str.literal("main.t4"), bin.view())
+    return bin.rewind(0)
+
+func foreign_file(folder: Int, path: borrow String, name: borrow String) -> Int
+uses io:
+    bin.raw("module ")
+    bin.raw(name)
+    bin.raw("\npub func value() -> Int:\n    unsafe:\n        return 17\n    return 0\n")
+    source(folder, str.literal(path), bin.view())
+    return bin.rewind(0)
+
+func no_product(path: borrow String) -> Int
+uses io:
+    return require(files.open(work, wire.text_view(path), 2048) == -2,
+        "rejected build left an output")
+
+func scope_probe(path: borrow String, reason: borrow String, execute: Bool) -> Int
+uses io, link:
+    let target_id = str.literal(path)
+    for stage in 0..<2:
+        use_seed = stage == 0
+        let check = str.join(0, "check ", target_id)
+        if reason.len > 0:
+            invoke(check, 1)
+            if !use_seed:
+                let denied = reason == "foreign access denied" && includes(stderr(), "ffi.allow")
+                require(denied || includes(stderr(), reason), "wrong scope refusal")
+            invoke(str.join(0, "build -o core/rejected ", target_id), 1)
+            no_product("rejected")
+        else:
+            invoke(check, 0)
+            if execute:
+                invoke(str.join(0, "run ", target_id), 0)
+                require(files.equal(stdout(), "delegated") || files.equal(stdout(), "delegated\n"),
+                    "wrong delegated program output")
+    return 0
+
+func delegation(nested: Bool) -> Int
+uses io, link:
+    var base = "siblings"
+    var app_path = "core/siblings/App"
+    var include = "check -I core/siblings/helper core/siblings/App"
+    var root = "../helper"
+    var name = "helper"
+    if nested:
+        base = "nested"
+        app_path = "core/nested/App"
+        include = "check -I core/nested/App/pkgs/helper core/nested/App"
+        root = "pkgs/helper"
+        name = "pkgs.helper.helper"
+    let parent = files.create_dir(work, wire.text_view(base))
+    let app = files.create_dir(parent, wire.text_view("App"))
+    var directory = parent
+    if nested:
+        directory = files.create_dir(app, wire.text_view("pkgs"))
+    let pkg = files.create_dir(directory, wire.text_view("helper"))
+    defer:
+        linux.close(pkg as i64)
+        if nested:
+            linux.close(directory as i64)
+        linux.close(app as i64)
+        linux.close(parent as i64)
+    let dependency = str.join(0, "tetra://helper 0.1.0 ", str.literal(root))
+    foreign_file(pkg, "helper.t4", name)
+    main_file(app, name)
+    project(pkg, "Helper", "", "")
+    manifest_file(app, "App", str.literal("io"), dependency, false)
+    scope_probe(app_path, "ffi.allow", false)
+    run(include, 1)
+    refusal("ffi.allow")
+    manifest_file(app, "App", str.literal(HELPER_GRANT), dependency, false)
+    scope_probe(app_path, "", true)
+    project(pkg, "Helper", "ffi.deny", "")
+    scope_probe(app_path, "foreign access denied", false)
+    project(pkg, "Other", "", "")
+    scope_probe(app_path, "dependency", false)
+    project(pkg, "Helper", "", "")
+    let wrong = str.join(0, "tetra://helper 0.2.0 ", str.literal(root))
+    manifest_file(app, "App", str.literal(HELPER_GRANT), wrong, false)
+    return scope_probe(app_path, "dependency", false)
+
+func transitive() -> Int
+uses io, link:
+    let app = files.create_dir(work, wire.text_view("App"))
+    let mid = files.create_dir(work, wire.text_view("Middle"))
+    let leaf = files.create_dir(work, wire.text_view("Leaf"))
+    defer:
+        linux.close(app as i64)
+        linux.close(mid as i64)
+        linux.close(leaf as i64)
+    fixture(app, "main.t4", BARE_APP)
+    project(app, "App", "io\nfs.read(\"./data\")\nenv.read(\"PORT\")", MIDDLE)
+    project(mid, "Middle", "fs.read(\"./data/records\")", "tetra://leaf 0.1.0 ../Leaf")
+    project(leaf, "Leaf", "fs.read(\"./data/records/input\")", "")
+    scope_probe("core/App", "", false)
+    for i in 0..<5:
+        var grant = "env.read(\"PORT\")"
+        if i == 1:
+            grant = "fs.read(\"./data/other\")"
+        if i == 2:
+            grant = "fs.read(\"./data/records2\")"
+        if i == 3:
+            grant = "net.connect(\"example.org:443\")"
+        if i == 4:
+            grant = "ffi.allow(\"tetra://leaf\")"
+        project(leaf, "Leaf", grant, "")
+        scope_probe("core/App", "dependency", false)
+    project(mid, "Middle", "", "")
+    project(app, "App", "io", MIDDLE)
+    main_file(app, "shared")
+    let shared = "module shared\npub func value() -> Int:\n    return 17\n"
+    fixture(mid, "shared.tetra", shared)
+    fixture(app, "shared.t4", shared)
+    scope_probe("core/App", "duplicate module", false)
+    let other = files.create_dir(app, wire.text_view("other"))
+    main_file(other, "shared")
+    linux.close(other as i64)
+    manifest_file(app, "App", str.literal("io"), str.literal(MIDDLE), true)
+    return scope_probe("core/App", "", true)

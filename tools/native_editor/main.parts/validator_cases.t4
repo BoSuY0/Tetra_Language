@@ -1,0 +1,102 @@
+module main
+
+const CASE_PIN: String = "43ca13ca8a2cf77af32f9d56cfc4205ed716390185ff9b8ebe07d8f070b16e43"
+const SMOKE_PIN: String = "dde328495e8f57057871a81b8debe32ba2b1538cd6275facef99f995af7e8425"
+const SCHEMA_PIN: String = "1037a7f5ce5241842215c9dcc0b6813de96d339fd6b5b24c39f0c9fbd562f936"
+var samples: [18]Int
+var verdicts: [18]Int
+
+func read_cases(source: Int, total: Int, pin: borrow String) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(source), false)
+    require(fd >= 0, "cannot open transcript captures")
+    collect(fd, total)
+    let mark = bin.pos()
+    for i in 0..<total:
+        let folder = files.directory(fd, str.text(names[i]), false)
+        require(folder >= 0, "missing transcript case")
+        str.emit(names[i])
+        bin.byte0(10)
+        let input = read_at(folder, str.literal("input"), scratch)
+        samples[i] = str.intern(input)
+        bin.append(digest.hex(input))
+        bin.byte0(10)
+        let size = files.read(folder, wire.text_view("output"), scratch)
+        require(size >= 0, "missing expected diagnostic")
+        let expected = wire.view(scratch, 0, size)
+        verdicts[i] = str.intern(expected)
+        bin.append(digest.hex(expected))
+        bin.byte0(10)
+        linux.close(folder as i64)
+    linux.close(fd as i64)
+    require(files.equal(digest.hex(bin.tail(mark)), pin), "wrong validator reference")
+    return bin.rewind(mark)
+
+func exercise(name: Int, bytes: wire.View, code: Int, smoke: Bool) -> wire.View
+uses io, link:
+    log(name, ".in", bytes)
+    let mark = bin.pos()
+    var cmd = process.command("/proc/self/exe")
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear validator environment")
+    bin.raw("/proc/self/exe")
+    bin.byte0(0)
+    if smoke:
+        fixed(cmd, "validate-lsp-smoke --report")
+    else:
+        fixed(cmd, "validate-lsp-stdio --transcript")
+    arg(cmd, paths.join(root, str.join(name, ".in", 0)))
+    if smoke && str.is(name, "TestValidateLSPSmokeAcceptsTOONAnalysis"):
+        fixed(cmd, "--format=toon")
+    return launch(cmd, mark, name, code, 12000)
+
+func check_validator(source: Int, dest: Int, smoke: Bool) -> Int
+uses io, link:
+    var total = 18
+    if smoke:
+        total = 14
+        fixture("tools/internal/reportverify/schemas/lsp-smoke.json", SCHEMA_PIN)
+        read_cases(source, total, SMOKE_PIN)
+    else:
+        read_cases(source, total, CASE_PIN)
+    root = paths.absolute(dest)
+    dir = paths.directories(root, true)
+    facility(str.intern(files.executable()))
+    var passed = 0
+    for i in 0..<total:
+        let name = names[i]
+        let expected = str.text(verdicts[i])
+        log(name, ".expected", expected)
+        if expected.len == 0:
+            let out = exercise(name, str.text(samples[i]), 0, smoke)
+            require(out.len == 0, "unexpected validator output")
+            passed += 1
+        else:
+            let err = exercise(name, str.text(samples[i]), 1, smoke)
+            // The reference used go run, which adds its own status line.
+            let captured = str.join(str.intern(err), "exit status 1\n", 0)
+            if captured != verdicts[i]:
+                return host.failure("wrong validator refusal: ", str.text(name))
+    if smoke:
+        require(passed == 2, "wrong smoke acceptance count")
+    else:
+        require(passed == 4, "wrong transcript acceptance count")
+        parser_controls()
+    save(str.literal("evidence.sha256"), bin.view())
+    require(linux.fsync(dir as i64) == 0i64, "cannot sync validator evidence")
+    linux.close(dir as i64)
+    if smoke:
+        return stream.write(1, wire.text_view("Smoke: 2 accepted, 12 refused.\n"))
+    let message = "Validator: 4 accepted, 14 refused, 2 parser controls.\n"
+    return stream.write(1, wire.text_view(message))
+
+func parser_controls() -> Int
+uses io, link:
+    let large = wire.text_view("Content-Length: 4194305\r\n\r\n{}")
+    let refusal = exercise(str.literal("oversized"), large, 1, false)
+    require(includes(refusal, "Content-Length 4194305 too large"), "wrong transcript limit")
+    let at = bin.pos()
+    simple("exit", "{}", "")
+    body = str.text(str.capture(at))
+    transcript_message()
+    require(cursor == body.len && str.is(label(0, "method"), "exit"), "normal exit frame failed")
+    return 0

@@ -1,0 +1,284 @@
+// Bounded shape checks for the manifest fuzz target, never release approval.
+module tools.native_frontend.manifest_shape
+
+import driver.toon_decode as decoder
+import driver.toon_v33 as toon
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import link.image as bin
+import runtime.files as files
+import runtime.strict_json as tree
+
+pub const LIMIT: Int = 512
+pub const SKIP: Int = 0
+pub const EMPTY: Int = 1
+pub const TOON: Int = 2
+pub const DECODE: Int = 3
+pub const VERSION: Int = 4
+pub const FORMATS: Int = 5
+pub const TARGETS: Int = 6
+pub const BUILTINS: Int = 7
+pub const EMPTY_TARGETS: Int = 8
+pub const EMPTY_BUILTINS: Int = 9
+pub const ORDER: Int = 10
+pub const TRIPLE: Int = 11
+pub const OS: Int = 12
+pub const ARCH: Int = 13
+pub const ABI: Int = 14
+pub const FORMAT: Int = 15
+pub const INVENTORY: Int = 16
+
+// bytes.TrimSpace includes Unicode whitespace. A malformed final scalar
+// must remain in the document even if a preceding scalar was whitespace.
+func whitespace(v: wire.View, i: Int) -> Bool:
+    let c = wire.view_byte(v, i)
+    return c == 32 || c >= 9 && c <= 13 || c >= 128 && toon.space_at(v, i)
+
+func trimmed(v: wire.View) -> wire.View:
+    var start = 0
+    var end = v.len
+    while start < end && whitespace(v, start):
+        start += utf8.width(v.data, v.len, start)
+    while end > start:
+        var i = end - 1
+        while i > start && wire.view_byte(v, i) & 192 == 128:
+            i -= 1
+        if !whitespace(v, i) || i + utf8.width(v.data, end, i) != end:
+            break
+        end = i
+    unsafe:
+        return wire.View(data: v.data.offset(start as isize), len: end - start)
+
+func field(data: borrow wire.Buffer, obj: Int, name: borrow String) -> Int:
+    var i = obj + 1
+    var result = 0
+    while i < tree.after(obj):
+        if files.equal(tree.text(data, data, i), name):
+            result = i + 1
+        i = tree.after(i + 1)
+    return result
+
+func string_at(data: borrow wire.Buffer, obj: Int, name: borrow String) -> wire.View:
+    let i = field(data, obj, name)
+    if tree.kind(i) != 34:
+        return wire.text_view("")
+    return tree.text(data, data, i)
+
+func strings(i: Int) -> Bool:
+    if tree.kind(i) != 91:
+        return false
+    var j = i + 1
+    while j < tree.after(i):
+        if tree.kind(j) != 34 && tree.kind(j) != 110:
+            return false
+        j += 1
+    return true
+
+func abi_field(key: wire.View, i: Int) -> Bool:
+    if files.equal(key, "reserved_prefix"):
+        return tree.kind(i) == 34 || tree.kind(i) == 110
+    return (tree.kind(i) == 110 || strings(i)) &&
+        (files.equal(key, "actors_supported_targets") ||
+        files.equal(key, "actors_required_symbols") ||
+        files.equal(key, "actor_state_required_symbols") ||
+        files.equal(key, "task_required_symbols") ||
+        files.equal(key, "task_group_required_symbols") ||
+        files.equal(key, "typed_task_required_symbols") ||
+        files.equal(key, "time_required_symbols") ||
+        files.equal(key, "filesystem_required_symbols") ||
+        files.equal(key, "net_required_symbols") ||
+        files.equal(key, "surface_required_symbols") ||
+        files.equal(key, "actors_program_glue_symbols"))
+
+func row(json: borrow wire.Buffer, data: borrow wire.Buffer, obj: Int, target: Bool) -> Bool:
+    if tree.kind(obj) == 110:
+        return true
+    if tree.kind(obj) != 123:
+        return false
+    var k = obj + 1
+    while k < tree.after(obj):
+        let key = tree.text(data, data, k)
+        let i = k + 1
+        let kind = tree.kind(i)
+        if target:
+            if files.equal(key, "triple") || files.equal(key, "os") || files.equal(key, "arch") ||
+               files.equal(key, "abi") || files.equal(key, "format"):
+                if kind != 34 && kind != 110:
+                    return false
+            else if !target_option(json, key, i):
+                return false
+        else if files.equal(key, "name") || files.equal(key, "return_type") ||
+           files.equal(key, "unsafe_policy") || files.equal(key, "unsafe_details"):
+            if kind != 34 && kind != 110:
+                return false
+        else if files.equal(key, "aliases") || files.equal(key, "param_types") ||
+           files.equal(key, "effects"):
+            if kind != 110 && !strings(i):
+                return false
+        else:
+            return false
+        k = tree.after(i)
+    return true
+
+func target_option(json: borrow wire.Buffer, key: wire.View, i: Int) -> Bool:
+    let kind = tree.kind(i)
+    if files.equal(key, "evidence_artifacts") || files.equal(key, "syscall_arg_registers"):
+        return kind == 110 || strings(i)
+    if files.equal(key, "collect_imports") || files.equal(key, "supports_debug_info") ||
+       files.equal(key, "supports_release_optimize"):
+        return kind == 110 || kind == 116 || kind == 102
+    if files.equal(key, "atomic_width_bits"):
+        if kind != 91 && kind != 110:
+            return false
+        var j = i + 1
+        while j < tree.after(i):
+            if !integer(json, j):
+                return false
+            j += 1
+        return true
+    if files.equal(key, "pointer_width_bits") || files.equal(key, "register_width_bits") ||
+       files.equal(key, "native_int_width_bits") || files.equal(key, "stack_alignment_bytes") ||
+       files.equal(key, "max_atomic_width_bits") || files.equal(key, "atomic_pointer_width_bits"):
+        return integer(json, i)
+    return (kind == 34 || kind == 110) && (files.equal(key, "status") ||
+        files.equal(key, "data_model") || files.equal(key, "exe_ext") ||
+        files.equal(key, "run_mode") || files.equal(key, "ui_runtime_contract") ||
+        files.equal(key, "ui_runtime_status") || files.equal(key, "ui_runtime_evidence") ||
+        files.equal(key, "endian") || files.equal(key, "unsupported_reason") ||
+        files.equal(key, "runtime_status") || files.equal(key, "stdlib_status") ||
+        files.equal(key, "ffi_status") || files.equal(key, "memory_build") ||
+        files.equal(key, "memory_lower") || files.equal(key, "memory_run") ||
+        files.equal(key, "memory_raw_diagnostics") || files.equal(key, "memory_region_lowering") ||
+        files.equal(key, "memory_alignment_semantics") || files.equal(key, "memory_claim_level") ||
+        files.equal(key, "runner_probe_command") || files.equal(key, "release_gate") ||
+        files.equal(key, "syscall_instruction") || files.equal(key, "syscall_numbering") ||
+        files.equal(key, "syscall_error_range"))
+
+func integer(json: borrow wire.Buffer, i: Int) -> Bool:
+    let kind = tree.kind(i)
+    if kind == 110:
+        return true
+    if kind != 45 && (kind < 48 || kind > 57):
+        return false
+    let raw = tree.text(json, json, i)
+    var start = 0
+    var limit = "9223372036854775807"
+    if kind == 45:
+        start = 1
+        limit = "9223372036854775808"
+    for p in start..<raw.len:
+        let c = wire.view_byte(raw, p)
+        if c < 48 || c > 57:
+            return false
+    let digits = files.suffix(raw, start)
+    return digits.len < 19 || digits.len == 19 && bin.compare(digits, wire.text_view(limit)) <= 0
+
+func rows(json: borrow wire.Buffer, data: borrow wire.Buffer, i: Int, target: Bool) -> Bool:
+    if tree.kind(i) != 91:
+        return false
+    var j = i + 1
+    while j < tree.after(i):
+        if !row(json, data, j, target):
+            return false
+        j = tree.after(j)
+    return true
+
+func envelope(data: borrow wire.Buffer) -> Bool:
+    if tree.kind(1) != 123:
+        return false
+    var k = 2
+    while k < tree.after(1):
+        let name = tree.text(data, data, k)
+        let v = k + 1
+        let kind = tree.kind(v)
+        if files.equal(name, "compiler_version"):
+            if kind != 34 && kind != 110:
+                return false
+        else if files.equal(name, "runtime_abi"):
+            if kind != 123 && kind != 110:
+                return false
+            var a = v + 1
+            while a < tree.after(v):
+                if !abi_field(tree.text(data, data, a), a + 1):
+                    return false
+                a = tree.after(a + 1)
+        else if !files.equal(name, "targets") && !files.equal(name, "builtins") &&
+           !files.equal(name, "features") && !files.equal(name, "formats"):
+            return false
+        k = tree.after(v)
+    return true
+
+func required_target(data: borrow wire.Buffer, obj: Int) -> Int:
+    if string_at(data, obj, "triple").len == 0:
+        return TRIPLE
+    if string_at(data, obj, "os").len == 0:
+        return OS
+    if string_at(data, obj, "arch").len == 0:
+        return ARCH
+    if string_at(data, obj, "abi").len == 0:
+        return ABI
+    if string_at(data, obj, "format").len == 0:
+        return FORMAT
+    return INVENTORY
+
+func shape(json: borrow wire.Buffer, data: borrow wire.Buffer) -> Int:
+    if !envelope(data):
+        return DECODE
+    if string_at(data, 1, "compiler_version").len == 0:
+        return VERSION
+    // Group all format table failures. Even the ten mandatory rows with
+    // their required fields exceed the bounded JSON input.
+    if field(data, 1, "formats") != 0:
+        return FORMATS
+    let targets = field(data, 1, "targets")
+    if !rows(json, data, targets, true):
+        return TARGETS
+    let builtins = field(data, 1, "builtins")
+    if !rows(json, data, builtins, false):
+        return BUILTINS
+    if tree.after(targets) == targets + 1:
+        return EMPTY_TARGETS
+    if tree.after(builtins) == builtins + 1:
+        return EMPTY_BUILTINS
+    var previous = wire.text_view("")
+    var i = builtins + 1
+    while i < tree.after(builtins):
+        let name = string_at(data, i, "name")
+        if bin.compare(previous, name) > 0:
+            return ORDER
+        previous = name
+        i = tree.after(i)
+    return required_target(data, targets + 1)
+
+// Negative values indicate infrastructure failure. A stage is not a
+// verdict about any subsequent inventory or feature checks.
+pub func inspect(raw: wire.View) -> Int
+uses io:
+    if raw.len > LIMIT:
+        return SKIP
+    let body = trimmed(raw)
+    if body.len == 0:
+        return EMPTY
+    var json = wire.allocate(tree.MAX_BYTES)
+    var data = wire.allocate(tree.MAX_BYTES)
+    var token = wire.allocate(16)
+    defer:
+        wire.close(token)
+        wire.close(data)
+        wire.close(json)
+    if json.status != 0 || data.status != 0 || token.status != 0:
+        return -1
+    var n = body.len
+    let first = wire.view_byte(body, 0)
+    if first == 123 || first == 91:
+        if !wire.put_view(json, 0, body):
+            return -1
+    else:
+        n = decoder.decode(body, decoder.defaults(), json)
+        if n < 0:
+            return -1
+        if n == 0:
+            return TOON
+    if tree.ordered_extended(json, n, token, data) == 0:
+        return DECODE
+    return shape(json, data)

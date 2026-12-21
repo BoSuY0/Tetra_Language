@@ -841,6 +841,25 @@ func TestCIWorkflowIncludesMinimalActionAndShellLinting(t *testing.T) {
 	}
 }
 
+func TestPullRequestRunsNativeSources(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := workflowJobSection(string(raw), "fast-smoke-linux:")
+	for _, want := range []string{
+		"github.event_name == 'pull_request'",
+		"validate-test-report --run-native=./tetra",
+		"--source-roots=examples,lib,packages --source-target=linux-x64",
+		"--source-jobs=4",
+		"TETRA_NATIVE_TEST_COMPILER=\"$PWD/tetra\" go test -count=1 ./tools/internal/verify/native",
+	} {
+		if !strings.Contains(job, want) {
+			t.Errorf("native PR job missing %q", want)
+		}
+	}
+}
+
 func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),

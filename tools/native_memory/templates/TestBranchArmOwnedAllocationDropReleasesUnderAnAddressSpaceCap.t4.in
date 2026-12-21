@@ -1,0 +1,18 @@
+
+func main() -> Int
+uses alloc, mem:
+    var index: Int = 0
+    var total: Int = 0
+    while index < {{SOAK_ROUNDS}}:
+        if index < ({{SOAK_ROUNDS}} / 2):
+            var a: []u8 = core.make_u8(4096)
+            a[0] = 7
+            total = total + a[0]
+            drop(a)
+        else:
+            var b: []u8 = core.make_u8(4096)
+            b[0] = 3
+            total = total + b[0]
+            drop(b)
+        index = index + 1
+    return total - ({{SOAK_ROUNDS}} / 2) * 10

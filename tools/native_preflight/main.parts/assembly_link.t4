@@ -1,0 +1,123 @@
+module main
+
+func asm_tools() -> Int
+uses io:
+    facility(str.literal("/usr/bin/as"))
+    facility(str.literal("/usr/bin/readelf"))
+    facility(str.literal("/usr/bin/cc"))
+    if emulate:
+        facility(str.literal("/usr/bin/qemu-i386"))
+    return str.capture(0)
+
+func relocation(name: borrow String, flags: borrow String, kind: borrow String) -> Int
+uses io, link:
+    var cmd = command_env("/usr/bin/readelf")
+    arg(cmd, flags)
+    arg(cmd, name)
+    asm_launch(cmd)
+    var at = 0
+    while at < out.len:
+        let end = lines.end(out, at)
+        let row = paths.slice(out, at, end)
+        let index = marker(row, kind)
+        if index > 0 && word_end(row, index) == index + kind.len:
+            let tail = lines.trim(paths.slice(row, index + kind.len, row.len))
+            let symbol = lines.trim(paths.slice(tail, word_end(tail, 0), tail.len))
+            // ELF32 REL carries the addend in the section, ELF64 RELA in the row.
+            if files.equal(symbol, "answer") || files.equal(symbol, "answer - 4"):
+                return 0
+        at = end + 1
+    return host.fail("missing assembly relocation for answer")
+
+func link_peer(obj: borrow String, exe: borrow String, path: borrow String) -> Int
+uses io, link:
+    asm_build(KERNEL, obj, false)
+    relocation(obj, "-r", "R_X86_64_PLT32")
+    // Only the C compiler needs to locate its own assembler and linker.
+    search = str.literal("/usr/bin")
+    var cmd = command_env("/usr/bin/cc")
+    search = 0
+    words(cmd, "-no-pie -Wl,-z,noexecstack client.c")
+    arg(cmd, obj)
+    arg(cmd, "-o")
+    arg(cmd, exe)
+    asm_launch(cmd)
+    asm_product(exe, false)
+    return asm_run(path)
+
+func word_end(row: wire.View, start: Int) -> Int:
+    var i = start
+    while i < row.len && wire.view_byte(row, i) > 32:
+        i += 1
+    return i
+
+func start_symbol(row: wire.View, address: u64) -> Bool:
+    let index = marker(row, ":")
+    if index < 1 || !files.ends(row, " _start"):
+        return false
+    let fields = lines.trim(paths.slice(row, index + 1, row.len))
+    let end = word_end(fields, 0)
+    if end == 0 || end > 16:
+        return false
+    var value = 0u64
+    for i in 0..<end:
+        let c = wire.view_byte(fields, i)
+        if c >= 48 && c <= 57:
+            value = (value << 4) | (c - 48) as u64
+        else if c >= 97 && c <= 102:
+            value = (value << 4) | (c - 87) as u64
+        else:
+            return false
+    let rest = lines.trim(paths.slice(fields, end, fields.len))
+    let size = word_end(rest, 0)
+    let tail = lines.trim(paths.slice(rest, size, rest.len))
+    return value == address && files.equal(paths.slice(rest, 0, size), "0") &&
+        lines.prefix(tail, "NOTYPE ")
+
+func entry_point(name: borrow String, wide: Bool) -> Int
+uses io, link:
+    let bytes = read(folder, str.literal(name))
+    var size = 4
+    if wide:
+        size = 8
+    let address = elf.little(bytes, 24, size)
+    require(elf.little(bytes, 16, 2) == 2u64 && address != 0u64 &&
+        wire.view_byte(bytes, 4) == size / 4 && wire.view_byte(bytes, 5) == 1,
+        "invalid freestanding executable")
+    var cmd = command_env("/usr/bin/readelf")
+    arg(cmd, "-hs")
+    arg(cmd, name)
+    asm_launch(cmd)
+    var at = 0
+    var entries_seen = 0
+    while at < out.len:
+        let end = lines.end(out, at)
+        let row = lines.trim(paths.slice(out, at, end))
+        if start_symbol(row, address):
+            entries_seen += 1
+        at = end + 1
+    return require(entries_seen == 1, "entry point differs from _start")
+
+func freestanding(wide: Bool) -> Int
+uses io, link:
+    var name = "x86"
+    var copy = "x86.o"
+    var object = "--target=i386-freestanding --emit=obj"
+    var target = "--target=i386-freestanding"
+    var kind = "R_386_PC32"
+    if wide:
+        name = "x64"
+        copy = "x64.o"
+        object = "--target=x86_64-freestanding --emit=obj"
+        target = "--target=x86_64-freestanding"
+        kind = "R_X86_64_PLT32"
+    absent(name)
+    asm_compile(object, name, true)
+    let bytes = read(folder, str.literal(name))
+    require(bytes.len >= 52 && elf.little(bytes, 16, 2) == 1u64, "expected relocatable object")
+    input(copy, bytes)
+    relocation(name, "-rs", kind)
+    // Keep the original overwrite check as well as a copy of the intermediate object.
+    asm_compile(target, name, true)
+    asm_product(name, !wide)
+    return entry_point(name, wide)

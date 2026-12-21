@@ -10,6 +10,18 @@ import link.image as bin
 import link.tool as tool
 import runtime.host as host
 
+// Shared by the inline assembly wrapper and the x64 ABI. Encode a
+// base register and a signed 32-bit displacement, with a SIB for SP.
+pub func address(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.pair(op, 128 + (reg & 7) * 8 + base)
+    if base == 4:
+        bin.byte0(0x24)
+    return bin.word(offset)
+
+pub func mem(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.byte0(0x48 + (reg >> 3) * 4)
+    return address(op, reg, base, offset)
+
 pub func assemble(t: Int, start: Int) -> Int
 uses io:
     if bin.pos() - start > 1048576:

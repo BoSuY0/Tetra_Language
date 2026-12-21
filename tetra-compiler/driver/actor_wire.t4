@@ -27,24 +27,22 @@ pub func tag() -> Int:
 pub func epoch() -> Int:
     return frame[6] >> 16 & MASK
 
-func slots() -> Int:
+pub func slots() -> Int:
     return frame[4] >> 16 & MASK
 
 pub func monitor() -> Bool:
     return kind() >= 12 && kind() <= 14
 
+pub func is_send() -> Bool:
+    return kind() >= 5 && kind() <= 7
+
 pub func bound() -> Bool:
-    return monitor() || kind() >= 5 && kind() <= 7
+    return monitor() || is_send()
 
 pub func peer() -> Bool:
     return kind() == 3 || kind() == 4 || bound()
 
-func valid() -> Bool:
-    if frame[0] != MAGIC || frame[1] & MASK != 1 || kind() < 1 || kind() > 14 ||
-       source() == 0 || source() > 127 || target() == 0 || target() > 127 || slots() > 8:
-        return false
-    if !monitor():
-        return true
+func valid_monitor() -> Bool:
     if source() == target() || frame[4] & MASK >= 128 || frame[3] <= 0 ||
        epoch() == 0 || frame[6] & MASK == 0:
         return false
@@ -54,8 +52,7 @@ func valid() -> Bool:
 
 pub func send(fd: Int) -> Bool
 uses io:
-    unsafe:
-        return control.send(fd, wire.View(data: frame.ptr as *const u8, len: 60))
+    return control.send(fd, encoded())
 
 // recvmsg without control storage sets MSG_CTRUNC if any ancillary data
 // was offered. MSG_TRUNC reports the original length of oversized packets.
@@ -76,12 +73,9 @@ uses io:
             return -1
         if n == 0i64 && message[12] == 0:
             return 0
-        if n != 60i64 || message[12] & 40 != 0 || !valid():
+        if n != 60i64 || message[12] & 40 != 0 || check_record(1) != 0:
             return -2
-    var i = 7 + slots()
-    while i < 15:
-        frame[i] = 0
-        i += 1
+    clear_tail()
     return kind()
 
 pub func certified(fd: Int) -> Int
@@ -91,7 +85,7 @@ uses io:
             return 0
     return frame[0] & 255
 
-func set(code: Int, from: Int, dest: Int, sequence: Int, actor_id: Int, status: Int) -> Int:
+func assign(code: Int, from: Int, dest: Int, sequence: Int, actor_id: Int, status: Int) -> Int:
     frame[0] = MAGIC
     frame[1] = code << 16 | 1
     frame[2] = dest << 16 | from
@@ -99,10 +93,11 @@ func set(code: Int, from: Int, dest: Int, sequence: Int, actor_id: Int, status: 
     frame[4] = actor_id & MASK
     frame[5] = 0
     frame[6] = status
-    var i: Int = 7
-    while i < 15:
-        frame[i] = 0
-        i += 1
+    return code
+
+func set(code: Int, from: Int, dest: Int, sequence: Int, actor_id: Int, status: Int) -> Int:
+    assign(code, from, dest, sequence, actor_id, status)
+    clear_tail()
     return code
 
 pub func hello(node: Int) -> Int:

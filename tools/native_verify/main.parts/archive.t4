@@ -1,0 +1,108 @@
+// Retention moves complete attempt directories, never individual evidence
+// files. An interrupted move leaves every attempt in one of the two stores.
+module main
+
+func sum_size(a: i64, b: i64) -> i64
+uses io:
+    if b < 0i64 || a > 9223372036854775807i64 - b:
+        reject("invalid or overflowing retention size")
+    return a + b
+
+func tree_size(dir: Int, level: Int) -> i64
+uses io:
+    entries.start(level)
+    var bytes = 0i64
+    while entries.advance(dir, level):
+        let name = entries.name(level)
+        let kind = entries.kind(level)
+        if kind == 4:
+            let child = files.directory(dir, name, false)
+            if child < 0 || !files.owned_directory(child, false):
+                reject("unsafe directory in verification store")
+            bytes = sum_size(bytes, tree_size(child, level + 1))
+            linux.close(child as i64)
+        else if kind == 8:
+            let fd = files.open(dir, name, 2048)
+            if fd < 0 || !files.owned_file(fd):
+                reject("unexpected file ownership, permissions or link count")
+            bytes = sum_size(bytes, linux.lseek(fd as i64, 0i64, 2))
+            linux.close(fd as i64)
+        else:
+            reject("unexpected link or special file in verification store")
+    return bytes
+
+func pin_state(dir: Int) -> Int
+uses io:
+    let fd = files.open(dir, wire.text_view("retention.pin"), 2048)
+    if fd == -2:
+        return -1
+    if fd < 0 || !files.owned_file(fd) || files.contents(fd, scratch) != 1:
+        return reject("invalid retention pin")
+    let state = wire.byte_at(scratch, 0) - 48
+    linux.close(fd as i64)
+    if state < 0 || state > 1:
+        return reject("unrecognized retention pin")
+    return state
+
+func set_pin(id: Int, keep: Bool) -> Int
+uses io:
+    let dir = open_prior(id)
+    defer:
+        linux.close(dir as i64)
+    let current = pin_state(dir)
+    var data = "0"
+    if keep:
+        data = "1"
+    let name = str.terminated(str.literal("retention.pin"))
+    if current < 0 && keep:
+        files.create_mode(dir, name, wire.text_view(data), 384)
+    else if current >= 0 && (current == 1) != keep:
+        let fd = files.open(dir, wire.text_view("retention.pin"), 2048)
+        if fd < 0 || files.snapshot(fd) != 384:
+            return reject("unexpected retention pin permissions")
+        linux.close(fd as i64)
+        files.replace(dir, name, wire.text_view(data), 384)
+    bin.rewind(0)
+    json.object()
+    text_field("attempt", id)
+    json.boolean("pinned", keep)
+    json.close()
+    return bin.send(1)
+
+func move_attempt(src: Int, dest: Int, id: Int) -> Int
+uses io:
+    if !attempt_id(id):
+        return reject("invalid retention identity")
+    let leaf = str.intern(files.basename(str.text(id)))
+    let fd = files.directory(src, str.text(leaf), false)
+    if fd < 0 || !files.owned_directory(fd, true):
+        return reject("expected a private retained attempt")
+    defer:
+        linux.close(fd as i64)
+    let name = str.terminated(leaf)
+    unsafe:
+        let p = name.data as u64
+        if linux.syscall5(316u64, src as u64, p, dest as u64, p, 1u64) != 0i64:
+            return reject("cannot move attempt without replacing another entry")
+    let moved = files.directory(dest, str.text(leaf), false)
+    if moved < 0 || !files.same(fd, moved) || linux.fsync(dest as i64) != 0i64 ||
+       linux.fsync(src as i64) != 0i64:
+        return reject("check both stores: could not confirm the retention move")
+    linux.close(moved as i64)
+    stream.write(2, wire.text_view("moved: "))
+    stream.write(2, str.text(id))
+    return stream.write(2, wire.text_view("\n"))
+
+func restore_attempt(dir: Int, id: Int) -> Int
+uses io:
+    let archive = archive_store(false)
+    if archive < 0:
+        return reject("missing verification archive")
+    defer:
+        linux.close(archive as i64)
+    move_attempt(archive, dir, id)
+    bin.rewind(0)
+    json.object()
+    text_field("restored", id)
+    json.close()
+    return bin.send(1)

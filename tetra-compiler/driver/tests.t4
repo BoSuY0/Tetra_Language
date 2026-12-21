@@ -1,45 +1,308 @@
-// A file is compiled once, in a private worker. Every test starts from
+// A unit is compiled once, in a private worker. Every test starts from
 // a new process image, even with --jobs=1 and after a previous failure.
 module driver.tests
 
-import driver.case_host as workers
+import driver.context as context
+import driver.output as output
+import driver.runner as runner
 import driver.results as results
 import driver.sources as sources
 import driver.target_matrix as matrix
+import frontend.lexer as lex
 import frontend.parts as parts
+import ir.suite as suite
 import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
 import runtime.cases as cases
+import runtime.children as children
+import runtime.clock as clock
+import runtime.column as table
 import runtime.files as files
 import runtime.host as host
+import runtime.input_log as log
 import runtime.process as process
+import runtime.stream as stream
+import runtime.termination as stop
 
-func contains(name: wire.View, keyword: borrow String) -> Bool
+var selected: [32768]Int
+var boundaries: [32769]Int
+var packages: [32768]Bool
+var file_pids: [4]Int
+var out: [4]Int
+var err: [4]Int
+var buffer: [8192]u8
+var metrics: ptr
+var lane: Int
+var began: i64
+var compiled: i64
+var executed: i64
+var waited: i64
+var hits: Int
+var eligible: Int
+var first_diagnostic: i64
+const PHASES: Int = 7
+const EXECUTING: Int = 5
+const TRACKED: Int = 6
+
+var file_sequence: [4]Int
+var ends: [4]Int
+var limits: [4]Int
+var ordered: Bool
+var inline_file: Bool
+var inline_start: i64
+var inline_discovered: i64
+
+func slot_for(pid: Int, width: Int) -> Int
+uses io:
+    var i = 0
+    while i < width:
+        if file_pids[i] == pid:
+            return i
+        i += 1
+    return host.fail("unknown test worker")
+
+func launch(slot: Int, first: Int, end: Int, package: Bool, parallel: Bool) -> Int
+uses io:
+    check_stop()
+    file_sequence[slot] = first
+    ends[slot] = end
+    table.store(metrics, slot * PHASES + EXECUTING, 0i64)
+    if file_costs:
+        journals[slot] = process.memory()
+        table.store(metrics, slot * PHASES + TRACKED, 0i64)
+    if ordered:
+        out[slot] = process.memory()
+        err[slot] = process.memory()
+    if !inline_file:
+        let pid = process.fork_file()
+        if pid > 0:
+            file_pids[slot] = pid
+            track_file(slot, pid)
+            return pid
+        leave_parent()
+    began = clock.now()
+    first_diagnostic = 0i64
+    lane = slot
+    if parallel || file_costs:
+        cases.file_worker()
+    if ordered:
+        process.redirect(out[slot], 1)
+        process.redirect(err[slot], 2)
+    host.reset_document()
+    if host.test_option(12) != 0:
+        log.begin()
+    else if (host.test_option(11) != 0 || scheduled) && !cases.listing() && host.cacheable_test():
+        log.for_cache()
+        if file_costs:
+            log.journal(journals[slot])
+    var member = first
+    results.select_file(selected[member], slot)
+    while member < end:
+        let index = selected[member]
+        if package:
+            context.test_member(sources.path(index), index)
+        else:
+            parts.test_input(sources.path(index), index)
+        member += 1
+    if !host.wasm() && !cases.listing():
+        host.image(process.memory())
+    return 0
+
+// A retry keeps the same compiler slot. Never repeat a case, retry a
+// killed worker or reuse a partially compiled unit's result lane.
+func retry_file(slot: Int, first: Int, parallel: Bool) -> Int
+uses io:
+    if launch(slot, first, first + 1, false, parallel) == 0:
+        return -1
+    return -2
+
+func collect_file(width: Int, sent: Int) -> Int
+uses io:
+    let before = clock.now()
+    let parallel = width > 1
+    let slot = ready_file(width)
+    let status = process.wait(file_pids[slot], true)
+    if status & 127 != 0:
+        host.message("test file worker terminated by signal ")
+        host.number(status & 127)
+        host.message("\n")
+        return stream.terminate(1)
+    let peak = process.peak_kib()
+    waited += clock.now() - before
+    file_pids[slot] = 0
+    let index = file_sequence[slot]
+    let base = slot * PHASES
+    let end = ends[slot]
+    let retry = status == 256 && end > index + 1 && table.load(metrics, base + EXECUTING) == 0i64
+    if file_costs:
+        let tracked = status == 0 && table.load(metrics, base + TRACKED) != 0i64
+        results.gather_costs(journals[slot], tracked && !retried[slot])
+        if !retry && (status != 0 || end == limits[slot]):
+            let duration = table.load(metrics, base) + table.load(metrics, base + 1)
+            release_cost(slot, duration, peak)
+    if retry:
+        retried[slot] = true
+        linux.close(out[slot] as i64)
+        linux.close(err[slot] as i64)
+        host.message("test package compilation failed; retrying files separately\n")
+        return retry_file(slot, index, parallel)
+    let reported = table.load(metrics, base + 4)
+    if ordered:
+        file_output(index, out[slot], 1)
+        file_output(index, err[slot], 2)
+        var diagnostic = 0
+        if status == 0 && reported != 0i64:
+            diagnostic = 1
+        completed(index, diagnostic, false, 0, 0i64)
+        var member = index + 1
+        while member < end || status != 0 && member < limits[slot]:
+            completed(member, 0, false, 0, 0i64)
+            member += 1
+        publish(sent, 1, true)
+    if status == 0:
+        if results.merge(slot, index, parallel || file_costs) < 0:
+            return 1
+        compiled += table.load(metrics, base)
+        executed += table.load(metrics, base + 1)
+        hits += table.load(metrics, base + 2) as Int
+        eligible += table.load(metrics, base + 3) as Int
+        if !ordered && first_diagnostic == 0i64 && reported != 0i64:
+            first_diagnostic = reported
+        if end < limits[slot]:
+            return retry_file(slot, end, parallel)
+    return status
+
+func timings(start: i64, discovered: i64, width: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("test timings: discovery_ns=")
+    bin.decimal64((discovered - start) as u64)
+    bin.raw(" compile_ns=")
+    bin.decimal64(compiled as u64)
+    bin.raw(" wait_ns=")
+    bin.decimal64(waited as u64)
+    bin.raw(" execute_ns=")
+    bin.decimal64(executed as u64)
+    bin.raw(" wall_ns=")
+    bin.decimal64((clock.now() - start) as u64)
+    bin.raw(" file_workers=")
+    bin.number(width)
+    bin.raw(" cache_hits=")
+    bin.number(hits)
+    bin.raw(" cache_eligible=")
+    bin.number(eligible)
+    if first_diagnostic != 0i64:
+        bin.raw(" first_failure_ns=")
+        bin.decimal64((first_diagnostic - start) as u64)
+    bin.byte0(10)
+    bin.send(2)
+    return bin.rewind(0)
+
+func declarations(name: wire.View, keyword: borrow String) -> Int
 uses io:
     let fd = files.source(name)
     if fd < 0 || files.kind(fd) != 8:
         host.fail("cannot read test file")
     let length = host.read_document(fd)
-    var i: Int = 0
-    while i + keyword.len < length:
-        while i < length && (host.byte_at(i) == 32 || host.byte_at(i) == 9):
-            i += 1
-        var n: Int = 0
-        while n < keyword.len && i < length && host.byte_at(i) == keyword[n] as Int:
-            i += 1
-            n += 1
-        if n == keyword.len && (host.byte_at(i) == 32 || host.byte_at(i) == 9):
-            return true
-        while i < length && host.byte_at(i) != 10:
-            i += 1
+    let count = lex.document_words(keyword)
+    if scheduled && count > 0:
+        results.cost_input(name, host.view(0, length))
+    return count
+
+// Never cross an intervening unit: the worker lanes publish contiguous
+// ranges, including failed diagnostics and captured test output.
+func plan(count: Int) -> Int
+uses io:
+    let group = host.test_option(16) != 0
+    var keyword = "test"
+    if cases.benchmark():
+        keyword = "bench"
+    var total = 0
+    var members = 0
+    var bound = 0
+    var splits = 0
+    var prior = 0
+    var shared = 0
+    var i = 0
+    while i < count:
+        let name = sources.path(i)
+        let n = declarations(name, keyword)
+        if n > 0:
+            var key = 0
+            if group && lex.test_dependency().len != 0:
+                key = context.test_package(name, lex.test_dependency())
+            let sibling = key != 0 && prior == key
+            let same = sibling || group && members > 0 &&
+                parts.compatible(sources.path(selected[members - 1]), name)
+            if !same || bound + n > 4096 || sibling && members - boundaries[total - 1] >= 32:
+                if same:
+                    splits += 1
+                boundaries[total] = members
+                total += 1
+                bound = 0
+            else if sibling:
+                packages[total - 1] = true
+                shared += 1
+            prior = key
+            selected[members] = i
+            members += 1
+            bound += n
         i += 1
-    return false
+    boundaries[total] = members
+    if scheduled:
+        for id in 0..<total:
+            results.cost_group(boundaries[id], boundaries[id + 1], packages[id])
+    if group && host.test_option(10) != 0:
+        bin.rewind(0)
+        bin.raw("test units: sources=")
+        bin.number(members)
+        bin.raw(" distinct_runs=")
+        bin.number(total - splits)
+        bin.raw(" shared_modules=")
+        bin.number(shared)
+        bin.raw(" capacity_splits=")
+        bin.number(splits)
+        bin.byte0(10)
+        bin.send(2)
+        bin.rewind(0)
+    return total
 
 pub func prepare() -> Int
 uses io:
     cases.parse()
-    let status = matrix.run()
-    if status >= 0:
-        return status
+    scheduled = host.test_option(17) != 0
+    if scheduled:
+        if cases.listing() || host.test_option(7) != 0 || !host.cacheable_test():
+            return host.usage_error("--test-schedule requires Linux x64 source execution")
+        memory_limit = results.cost_limit()
+        reservation = results.cost_reserve()
+        if memory_limit <= 0i64 || reservation < 0i64 || reservation > memory_limit:
+            return host.usage_error("check TETRA_TEST_RESERVE_KIB and TETRA_TEST_MEMORY_KIB")
+    if host.test_option(16) != 0 && (cases.listing() || host.test_option(7) != 0 ||
+       !host.cacheable_test()):
+        return host.usage_error("--test-package requires cache-eligible Linux x64 source execution")
+    let sites = host.test_option(14)
+    if sites != 0 && (host.test_option(12) == 0 || host.argument(sites, "")):
+        return host.usage_error("--test-mutations FILE requires --test-graph")
+    if host.test_option(15) != 0 && (cases.listing() || cases.benchmark() ||
+       cases.format() != output.JSON || host.target_id() != 1 || host.test_option(7) != 0):
+        return host.usage_error("--test-products requires Linux x64 test --report=json")
+    if host.test_option(12) != 0 && (!cases.listing() || cases.benchmark() ||
+       cases.format() != output.JSON || host.test_option(1) != 0):
+        return host.usage_error("--test-graph requires unfiltered test --list --report=json")
+    let extra = host.test_option(10) != 0 || host.test_option(11) != 0 || host.test_option(13) != 0
+    if host.test_option(7) != 0 && (cases.listing() || extra):
+        return host.usage_error("source test options cannot select target suites")
+    // Listing owns only source records. Never probe a runner or synthesize
+    // target checks, which have neither source paths nor input fingerprints.
+    if !cases.listing():
+        let status = matrix.run()
+        if status >= 0:
+            return status
+    let start = clock.now()
+    if host.test_option(13) != 0:
+        host.bound_tests(files.current_dir())
     sources.testing()
     if host.test_paths() == 0:
         sources.add(wire.text_view("."))
@@ -47,28 +310,115 @@ uses io:
     while i < host.test_paths():
         sources.add(host.test_input(i))
         i += 1
-    let count = sources.finish()
+    let total = plan(sources.finish())
+    let members = boundaries[total]
+    let discovered = clock.now()
     results.start()
-    var keyword = "test"
-    if cases.benchmark():
-        keyword = "bench"
+    results.start_cache()
+    file_costs = scheduled && total > 1
+    if file_costs && start_costs(total) != 0:
+        return 2
+    metrics = table.shared(4 * PHASES * 2)
+    var requested = cases.parallel()
+    if requested > total:
+        requested = total
+    let width = process.file_limit(members, requested)
     i = 0
-    while i < count:
-        let name = sources.path(i)
-        if contains(name, keyword):
-            let worker = process.fork()
-            if worker == 0:
-                host.reset_document()
-                parts.test_input(name)
-                results.select_file(i)
-                if !host.wasm():
-                    host.image(process.memory())
-                return -1
-            if process.wait(worker, true) != 0:
-                return 1
+    while i < width:
+        results.lane(i)
         i += 1
+    var sent: Int = 0
+    var done: Int = 0
+    var failed = false
+    // Keep a supervisor for grouped compilation so a rejection can
+    // restore per-file behavior before any case starts.
+    if members == 1:
+        inline_file = true
+        inline_start = start
+        inline_discovered = discovered
+    ordered = width > 1 || members > total || file_costs
+    if ordered:
+        queue(members)
+    if !inline_file && width > 0:
+        supervise()
+    while done < sent || !failed && sent < total:
+        while !failed && sent < total && sent - done < width && (file_costs || accepting()):
+            let slot = slot_for(0, width)
+            var id = sent
+            if file_costs:
+                id = admit(slot)
+                if id < 0:
+                    break
+                retried[slot] = false
+            limits[slot] = boundaries[id + 1]
+            if launch(slot, boundaries[id], limits[slot], packages[id], width > 1) == 0:
+                return -1
+            sent += 1
+        if sent == done:
+            return host.fail("test schedule cannot admit pending work")
+        let status = collect_file(width, members)
+        if status == -1:
+            return -1
+        if status == -2:
+            continue
+        if status != 0:
+            failed = true
+        done += 1
+    if width > 0:
+        finish_supervision()
+    if file_costs:
+        if failed:
+            flush_diagnostics(members)
+        else:
+            finish_costs()
+    if host.test_option(10) != 0:
+        timings(start, discovered, width)
+    if failed:
+        return 1
+    if width > 1 || file_costs:
+        results.order(members)
     return results.finish()
 
 pub func execute() -> Int
 uses io:
-    return workers.execute()
+    table.store(metrics, lane * PHASES + EXECUTING, 1i64)
+    let ready = clock.now()
+    var status: Int = 0
+    var elapsed = 0i64
+    if suite.size() != 0:
+        if host.test_option(12) != 0:
+            results.record_graph()
+        else if cases.listing():
+            results.remember()
+            var i: Int = 0
+            while i < suite.size():
+                results.record(i, 0, false, 0, 0i64)
+                i += 1
+        else:
+            if host.test_option(15) != 0:
+                results.remember_product()
+            status = execute_cases()
+            elapsed = clock.now() - ready
+    let base = lane * PHASES
+    table.store(metrics, base, ready - began)
+    table.store(metrics, base + 1, elapsed)
+    var hits0 = 0i64
+    if suite.size() != 0 && results.hit():
+        hits0 = 1i64
+    table.store(metrics, base + 2, hits0)
+    var eligible0 = 0i64
+    if suite.size() != 0 && !cases.listing() && host.cacheable_test():
+        eligible0 = 1i64
+    table.store(metrics, base + 3, eligible0)
+    table.store(metrics, base + 4, first_diagnostic)
+    if file_costs && !interrupted_costs && log.cache_ready():
+        table.store(metrics, base + TRACKED, 1i64)
+    if inline_file && status == 0:
+        if host.test_option(10) != 0:
+            compiled = ready - began
+            executed = elapsed
+            hits = hits0 as Int
+            eligible = eligible0 as Int
+            timings(inline_start, inline_discovered, 1)
+        return results.finish()
+    return status

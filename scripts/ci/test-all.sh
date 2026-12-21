@@ -227,7 +227,7 @@ run_step "doctor json report" check_doctor_report
 run_step "tetra check flow hello" ./tetra check examples/cli/flow/flow_hello.tetra
 run_step "json diagnostic shape" check_json_diagnostic
 run_step "smoke list json report" check_smoke_list
-run_step "tetra test examples" run_examples_json
+run_step "tetra test sources" run_source_tests
 
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "tetra test json report" check_test_json
@@ -283,7 +283,7 @@ if [[ "$mode" == "stabilization" ]]; then
   lowering_ir_pattern='Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI'
   lowering_ir_pattern+='|Unsafe|Runtime|Island|Budget'
   run_step "lowering ir focused gate" \
-    require_go_results require-scope "$lowering_ir_pattern" ./compiler/ir/lower ./compiler
+    require_go_results require-scope "$lowering_ir_pattern" ./compiler/ir/lower ./compiler/driver
 
   run_step "wasm ui focused gate" \
     require_go_results require-scope \

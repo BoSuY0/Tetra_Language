@@ -1,0 +1,190 @@
+// Local CLI report stage. Run beside ./compiler and ./reader in a fresh
+// directory under the checkout. Never reuse an old output after a failure.
+module main
+
+import driver.document as doc
+import driver.fields as fields
+import driver.paths as paths
+import driver.spelling as str
+import driver.toon_decode as toon
+import lib.core.json.codec as json
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+import tools.native_reports.manifest_pins as pins
+
+var evidence: Int
+var stdout: wire.Buffer
+var stderr: wire.Buffer
+var calls: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func save(id: Int, suffix: borrow String, bytes: wire.View) -> Int
+uses io:
+    let leaf = str.join(id, suffix, 0)
+    files.create_mode(evidence, str.terminated(leaf), bytes, 256)
+    return paths.join(str.literal("evidence"), leaf)
+
+func argument(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "cannot add report argument")
+    str.emit(id)
+    return bin.byte0(0)
+
+func arg(cmd: inout process.Command, value: borrow String) -> Int
+uses io:
+    return argument(cmd, str.literal(value))
+
+func call(cmd: inout process.Command, tag: Int, expected: Int, diagnostic: Bool,
+          reader: Bool = false) -> Int
+uses io, link:
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    save(tag, ".argv", bin.view())
+    bin.rewind(0)
+    let child = capture.run(cmd, stdout, stderr, 30000)
+    process.close_command(cmd)
+    let out = wire.view(stdout, 0, child.stdout_len)
+    let err = wire.view(stderr, 0, child.stderr_len)
+    let output = save(tag, ".out", out)
+    let error = save(tag, ".err", err)
+    str.emit(tag)
+    bin.byte0(9)
+    bin.number(child.exit.code)
+    bin.byte0(9)
+    bin.append(digest.hex(out))
+    bin.byte0(9)
+    bin.append(digest.hex(err))
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    calls += 1
+    if child.status != 0 || child.exit.status != 0 || child.exit.signal != 0 ||
+       child.exit.code != expected || diagnostic != (err.len > 0):
+        stream.write(2, err)
+        return host.failure("unexpected report command result: ", str.text(tag))
+    if diagnostic:
+        require(out.len == 0, "diagnostic leaked to stdout")
+        return error
+    require(reader == (out.len == 0), "expected a compiler report and a silent validator")
+    return output
+
+func validate(tag: Int, command: Int, path: Int, phrase: borrow String = "",
+              position: Bool = false) -> Int
+uses io, link:
+    var cmd = process.command("./reader")
+    argument(cmd, command)
+    if phrase.len == 0:
+        arg(cmd, "--report")
+        argument(cmd, path)
+    else:
+        arg(cmd, "--diagnostic")
+        argument(cmd, path)
+        arg(cmd, "--contains")
+        arg(cmd, phrase)
+        if position:
+            arg(cmd, "--severity")
+            arg(cmd, "error")
+            arg(cmd, "--require-position")
+    return call(cmd, str.join(tag, ".check", 0), 0, false, true)
+
+func pair(name: borrow String, format: borrow String) -> Int
+uses io, link:
+    let id = str.literal(name)
+    let tag = str.join(id, ".", str.literal(format))
+    var cmd = process.command("./compiler")
+    argument(cmd, id)
+    argument(cmd, str.join(0, "--format=", str.literal(format)))
+    let path = call(cmd, tag, 0, false)
+    return validate(tag, str.join(0, "validate-", id), path)
+
+func unsupported(format: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("./compiler")
+    arg(cmd, "run")
+    argument(cmd, str.join(0, "--diagnostics=", str.literal(format)))
+    arg(cmd, "--target")
+    arg(cmd, "not-a-target")
+    let tag = str.join(0, "unsupported.", str.literal(format))
+    let path = call(cmd, tag, 2, true)
+    return validate(tag, str.literal("validate-diagnostic"), path, "unsupported target")
+
+func positioned(name: borrow String, phrase: borrow String, source: borrow String) -> Int
+uses io, link:
+    let tag = str.literal(name)
+    let path = save(tag, ".tetra", wire.text_view(source))
+    var cmd = process.command("./compiler")
+    arg(cmd, "check")
+    arg(cmd, "--diagnostics=json")
+    argument(cmd, path)
+    let report = call(cmd, tag, 1, true)
+    return validate(tag, str.literal("validate-diagnostic"), report, phrase, true)
+
+func test_report(path: Int, format: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("./compiler")
+    arg(cmd, "test")
+    argument(cmd, str.join(0, "--report=", str.literal(format)))
+    argument(cmd, path)
+    let tag = str.join(0, "tests.", str.literal(format))
+    let report = call(cmd, tag, 0, false)
+    return validate(tag, str.literal("validate-test-report"), report)
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let mode = host.next_arg(0)
+    if mode != end && (host.next_arg(mode) != end || !host.argument(mode, "targets") &&
+       !host.argument(mode, "smoke") &&
+       !host.argument(mode, "test-reports") && !host.argument(mode, "manifest")):
+        return host.usage_error("expected cli-gate [test-reports|manifest|targets|smoke]")
+    evidence = files.create_dir(-100, wire.text_view("evidence"))
+    stdout = wire.allocate(4194304)
+    stderr = wire.allocate(1048576)
+    defer:
+        linux.close(evidence as i64)
+        wire.close(stdout)
+        wire.close(stderr)
+    require(stdout.status == 0 && stderr.status == 0, "cannot allocate CLI capture buffers")
+    if mode != end:
+        if host.argument(mode, "smoke"):
+            return smoke_gate()
+        if host.argument(mode, "targets"):
+            pair("targets", "json")
+            pair("targets", "toon")
+            return require(calls == 4, "incomplete targets checks")
+        if host.argument(mode, "manifest"):
+            return manifest_gate()
+        let sample = "test \"toon report\":\n    expect 40 + 2 == 42\n"
+        let path = save(str.literal("toon_report"), ".tetra", wire.text_view(sample))
+        test_report(path, "json")
+        test_report(path, "toon")
+        return require(calls == 4, "incomplete test report checks")
+    pair("formats", "json")
+    pair("formats", "toon")
+    pair("features", "json")
+    pair("features", "toon")
+    pair("doctor", "json")
+    pair("doctor", "toon")
+    unsupported("json")
+    unsupported("toon")
+    positioned("invalid-diagnostic", "unknown function",
+        "func main() -> Int:\n    return missing_call()\n")
+    positioned("missing-effect-diagnostic", "uses effect 'io'",
+        "func main() -> Int:\n    print(\"missing uses\\n\")\n    return 0\n")
+    positioned("tabs-diagnostic", "tabs are not supported", "func main() -> Int:\n\treturn 0\n")
+    positioned("planned-actor-diagnostic",
+        "actor declarations currently support state fields and func methods only",
+        "actor Worker:\n    return 0\n")
+    return require(calls == 24, "incomplete CLI report checks")

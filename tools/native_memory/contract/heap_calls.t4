@@ -1,0 +1,23 @@
+// Negative control and typed object interface for the native allocator probe.
+// Linking this object instead of the ABI adapter must fail the campaign.
+module heap_calls
+
+pub struct Result:
+    pub status: usize
+    pub data: usize
+    pub token: usize
+    pub usable: usize
+    pub domain: usize
+    pub authority: usize
+
+pub func allocate(size: usize, alignment: usize) -> Result
+uses mem, alloc:
+    return Result { status: 99, data: 0, token: 0, usable: 0, domain: 0, authority: 0 }
+
+pub func begin(data: usize, token: usize) -> usize
+uses mem, alloc:
+    return 99
+
+pub func finish(data: usize, token: usize) -> usize
+uses mem, alloc:
+    return 99

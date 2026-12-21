@@ -4,7 +4,7 @@ module sema.constraints
 
 import frontend.lexer as lex
 import frontend.token_data as tape
-import link.image as bin
+import runtime.output as bin
 import runtime.analysis as analysis
 import runtime.column as column
 import runtime.host as host

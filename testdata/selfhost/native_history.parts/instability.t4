@@ -1,0 +1,132 @@
+// The private control file is outside the source image. Change its presence
+// between executions without changing the captured program or compiler.
+module main
+
+func classification(scope: borrow String, observed: Int, compared: Int, good: Int, bad: Int) -> Int
+uses io:
+    require(str.is(value(0, "comparison"), scope) &&
+        doc.integer(output, 0, "observed") == observed &&
+        doc.integer(output, 0, "compared") == compared, "wrong observation scope or counts")
+    let list = doc.field(output, 0, "flaky")
+    require(list > 0 && doc.token(output, list).kind == codec.ARRAY, "missing flaky list")
+    let row = list + 1
+    let end = doc.token(output, list).next
+    if good == 0:
+        return require(row == end, "unexpected flaky classification")
+    require(row < end && doc.token(output, row).next == end &&
+        str.is(value(row, "key"), "target") && doc.integer(output, row, "row") == 1 &&
+        value(row, "first_pass") == good && value(row, "first_fail") == bad,
+        "wrong pass/fail witnesses")
+    let signature = value(row, "signature_sha256")
+    require(str.text(signature).len == 64, "invalid observation signature")
+    return signature
+
+var scan: Int
+var cursor: Int
+
+func scan_history(status: Int) -> Int
+uses io, link:
+    var cmd = workflow_command("history")
+    let n = captured(cmd, status)
+    scan = str.intern(wire.view(output.body, 0, n))
+    cursor = 0
+    return stream.write(2, str.text(scan))
+
+func read_observation() -> Int
+uses io:
+    let rows = str.text(scan)
+    let start = cursor
+    while cursor < rows.len && wire.view_byte(rows, cursor) != 10:
+        cursor += 1
+    require(cursor > start && cursor < rows.len &&
+        wire.put_view(output.body, 0, paths.slice(rows, start, cursor)) &&
+        doc.parse(output, cursor - start) == 0, "missing or malformed history row")
+    cursor += 1
+    return value(0, "attempt")
+
+func next_observation(id: Int, state: borrow String) -> Int
+uses io:
+    return require(read_observation() == id && str.is(value(0, "state"), state),
+        "unexpected history row")
+
+func end_control() -> Int
+uses io:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let marker = str.terminated(str.literal("control"))
+    let saved = str.terminated(str.literal("control.used"))
+    defer:
+        linux.close(root as i64)
+    unsafe:
+        return require(linux.syscall5(316u64, root as u64, marker.data as u64,
+            root as u64, saved.data as u64, 1u64) == 0i64, "cannot move fixture marker")
+
+func wrong_target(id: Int, name: borrow String) -> Int
+uses io:
+    let dir = files.directory(-100, str.text(id), false)
+    let before = str.intern(contents(id, name))
+    replace_source(dir, name, str.text(alter(before, "linux-x64", "linux-arm64")))
+    return linux.close(dir as i64) as Int
+
+func instability_checks(lib: Int) -> Int
+uses io, link:
+    let examples = files.directory(-100, wire.text_view("examples"), false)
+    bin.rewind(0)
+    bin.raw("import lib.value as v\nimport lib.sys.linux as linux\n")
+    bin.raw("test \"other\":\n    expect true\nbench \"gap\":\n    expect true\n")
+    bin.raw("test \"regression\":\n    expect v.ok()\n")
+    bin.raw("    let path = \"../../../../control\\x00\"\n")
+    bin.raw("    unsafe:\n")
+    bin.raw("        let fd = linux.openat(-100i64, path.ptr as *const u8, 0u64, 0u32)\n")
+    bin.raw("        if fd >= 0i64:\n            linux.close(fd)\n        expect fd == -2i64\n")
+    replace_source(examples, "test.t4", bin.view())
+    linux.close(examples as i64)
+    let good = record(lib, "", 0, "--repeat")
+    let root = files.directory(-100, wire.text_view("."), false)
+    put(root, "control", "changed", "")
+    linux.close(root as i64)
+    let delta = record(lib, "", 1, "--affected")
+    let bad = record(lib, "", 1, "")
+    search(good, bad, "inconsistent outcomes for identical case inputs")
+    retained(bad, "verified")
+    classification("attempt", 3, 0, 0, 0)
+    let parallel = record(lib, "", 1, "--jobs")
+    let cached = record(lib, "", 1, "--cache")
+    end_control()
+    let restored = record(lib, "", 0, "--cache")
+    let changed = record(lib, "module lib.value\npub func ok() -> Bool:\n    return 1 == 1\n",
+        0, "")
+    scan_history(0)
+    next_observation(good, "verified")
+    classification("history", 3, 0, 0, 0)
+    next_observation(delta, "partial")
+    let key = classification("history", 2, 2, good, delta)
+    next_observation(bad, "verified")
+    require(classification("history", 3, 3, good, delta) == key, "lost partial witnesses")
+    next_observation(parallel, "verified")
+    classification("history", 3, 0, 0, 0)
+    next_observation(cached, "verified")
+    classification("history", 3, 0, 0, 0)
+    next_observation(restored, "verified")
+    require(classification("history", 3, 3, restored, cached) != key, "cache profile collision")
+    next_observation(changed, "verified")
+    classification("history", 3, 1, 0, 0)
+    require(cursor == str.text(scan).len, "unexpected extra history")
+    let trial = files.directory(-100, str.text(paths.child(good, "trial-2")), false)
+    replace_source(trial, "report.json", wire.text_view("{}"))
+    linux.close(trial as i64)
+    wrong_target(cached, "plan.json")
+    wrong_target(cached, "receipt.json")
+    scan_history(2)
+    next_observation(good, "invalid")
+    require(doc.field(output, 0, "flaky") == -1, "invalid attempt contributed witnesses")
+    next_observation(delta, "invalid")
+    next_observation(bad, "verified")
+    classification("history", 3, 0, 0, 0)
+    next_observation(parallel, "verified")
+    next_observation(cached, "invalid")
+    next_observation(restored, "verified")
+    classification("history", 3, 0, 0, 0)
+    next_observation(changed, "verified")
+    classification("history", 3, 1, 0, 0)
+    require(cursor == str.text(scan).len, "unexpected history after corruption")
+    return stream.write(1, wire.text_view("Native instability checks passed.\n"))

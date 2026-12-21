@@ -1,0 +1,19 @@
+module period
+
+import lib.calendar as cal
+
+pub func workdays(year: Int, month: Int) -> Int:
+    var count = 0
+    var day = 1
+    while day <= cal.month_days(year, month):
+        let w = cal.weekday(year, month, day)
+        if w >= 0 && w < 5:
+            count += 1
+        day += 1
+    return count
+
+pub func payday(year: Int, month: Int) -> Int:
+    var day = cal.month_days(year, month)
+    while day > 0 && cal.weekday(year, month, day) >= 5:
+        day -= 1
+    return day

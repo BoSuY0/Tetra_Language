@@ -130,11 +130,16 @@ var filenames: [513]Int
 var libraries: Int
 var program: Int
 var program_args: Int
-var case_options: [9]Int
+var case_options: [18]Int
+// Record spans only as the test parser consumes them. A filter, include path
+// or other option value can itself look like a reporting flag.
+var execution_end: [16385]Int
 var case_sources: [1024]Int
 var source_count: Int
 var program_fd: Int
 var test_path: [4096]u8
+var test_base: [4096]u8
+var test_base_size: Int
 var wasi_options: [64]Int
 var wasi_count: Int
 var argument_end: Int
@@ -573,8 +578,7 @@ uses io:
         if detail.len > 0:
             stream.write(2, detail)
         message("\n")
-    linux.syscall1(231u64, status as u64)
-    return status
+    return stream.terminate(status)
 
 pub func excerpt(start: Int, count: Int) -> Int
 uses io:
@@ -639,11 +643,41 @@ pub func testing() -> Bool:
 pub func test_option(field: Int) -> Int:
     return case_options[field]
 
+pub func cacheable_test() -> Bool:
+    return testing() && target_id() == 1 && !profiling() && runtime_object == 0 &&
+        external_count == 0 && object_total == 0 && library_total == 0 && script_path == 0 &&
+        !system_link() && !saving() && build_manifest_path == 0 && !reports.requested()
+
+pub func execution_option_end(at: Int) -> Int:
+    return execution_end[at]
+
 pub func test_paths() -> Int:
     return source_count
 
 pub func test_input(index: Int) -> wire.View:
     return argument_view(case_sources[index])
+
+// Capsule resolution changes a relative source path to an absolute one.
+// Its implicit provider and manifest searches must still stop at the image.
+pub func bound_tests(root: wire.View) -> Int
+uses io:
+    if root.len < 1 || root.len >= 4096 || wire.view_byte(root, 0) != 47:
+        return fail("invalid test image root")
+    test_base_size = root.len
+    for i in 0..<root.len:
+        test_base[i] = wire.view_byte(root, i) as u8
+    return root.len
+
+pub func inside_image(dir: wire.View) -> Bool:
+    if test_base_size == 0:
+        return true
+    if dir.len < test_base_size:
+        return false
+    for i in 0..<test_base_size:
+        if wire.view_byte(dir, i) != test_base[i] as Int:
+            return false
+    return test_base_size == 1 || dir.len == test_base_size ||
+        wire.view_byte(dir, test_base_size) == 47
 
 pub func retained() -> Int:
     return program_fd
@@ -1341,15 +1375,18 @@ uses io:
         if link_driver == 0:
             link_driver = 3
         return 0
-    if inputs || request:
-        if link_driver < 0:
-            return fail("native linker inputs require a system linker")
-        if link_driver == 0:
-            link_driver = 1
+    // Explicit internal linking excludes every -l input. Only automatic
+    // selection may satisfy known libraries with the built-in providers.
+    if link_driver < 0 && (inputs || request || library_total > 0):
+        return fail("native linker inputs require a system linker")
+    if link_driver == 0 && (inputs || request):
+        link_driver = 1
     if system_link():
         if target > 1 || command != 1 && command != 9 || representation != 0 && !sharedlib():
             return fail("system link requires a Linux x64 executable or shared library")
-        if debug() || runtime_object != 0 || external_count != 0:
+        if runtime_object != 0:
+            return fail("the system linker cannot consume authenticated runtime inputs")
+        if debug() || external_count != 0:
             return fail("debug and runtime object inputs require the internal linker")
     return 0
 
@@ -1424,14 +1461,42 @@ uses io:
         return next_arg(key)
     return 0
 
+func execution_option(i: Int, value: Int) -> Int:
+    execution_end[i] = next_arg(value)
+    return execution_end[i]
+
 func case_option(i: Int) -> Int
 uses io:
+    if argument(i, "--test-schedule"):
+        case_options[17] = i
+        return execution_option(i, i)
+    if argument(i, "--test-package"):
+        case_options[16] = i
+        return next_arg(i)
+    if argument(i, "--test-products"):
+        case_options[15] = i
+        return execution_option(i, i)
+    if argument(i, "--test-bundle"):
+        case_options[13] = i
+        return next_arg(i)
+    if argument(i, "--test-graph"):
+        case_options[12] = i
+        return next_arg(i)
+    if argument(i, "--list"):
+        case_options[9] = i
+        return next_arg(i)
+    if argument(i, "--timings"):
+        case_options[10] = i
+        return execution_option(i, i)
+    if argument(i, "--test-cache"):
+        case_options[11] = i
+        return next_arg(i)
     if argument(i, "--require-tests"):
         case_options[8] = i
-        return next_arg(i)
+        return execution_option(i, i)
     if argument(i, "--nocapture"):
         case_options[6] = i
-        return next_arg(i)
+        return execution_option(i, i)
     var suite: Int = 0
     if argument(i, "--all-targets"):
         suite = ALL_SUITES
@@ -1463,6 +1528,9 @@ uses io:
         key = 5
         value = setting(i, "--iterations")
     if value == 0:
+        key = 14
+        value = setting(i, "--test-mutations")
+    if value == 0:
         return 0
     if key == 4 && value < argument_end && case_options[key] != 0:
         let a = argument_view(case_options[key])
@@ -1471,11 +1539,13 @@ uses io:
         while j < a.len && j < b.len && wire.view_byte(a, j) == wire.view_byte(b, j):
             j += 1
         if j == a.len && j == b.len:
-            return next_arg(value)
+            return execution_option(i, value)
         return usage_error("--format and --report must match when both are provided")
     if value >= argument_end || case_options[key] != 0:
         return usage_error("missing or duplicate test option value")
     case_options[key] = value
+    if key >= 2 && key <= 4:
+        return execution_option(i, value)
     return next_arg(value)
 
 pub func options() -> Int
@@ -2581,6 +2651,10 @@ uses io:
     compiler_asset = false
     if declared >= 0:
         return declared
+    // Preserve pinned providers under the source roots. Never probe the
+    // compiler's ancestors for assets missing from a retained test image.
+    if testing() && case_options[13] != 0:
+        return standard_source(true)
     var dir: Int = 0
     unsafe:
         let exe = "/proc/self/exe\x00"
@@ -2607,11 +2681,17 @@ uses io:
     if !provider && (!lib || path[prefix + 2] != 98 || path[prefix + 3] != 47):
         return -1
     var dir = prefix
+    var floor = 0
+    if test_base_size != 0 && dir > 0 && path[0] == 47:
+        unsafe:
+            if !inside_image(wire.View(data: path.ptr as *const u8, len: dir)):
+                return -1
+        floor = test_base_size
     while dir > 0:
         dir -= 1
         while dir > 0 && path[dir - 1] != 47:
             dir -= 1
-        if dir == 0 && path[0] == 47:
+        if dir < floor || dir == 0 && path[0] == 47:
             break
         var i: Int = 0
         while i < dir:
@@ -2824,7 +2904,10 @@ uses io:
         if fd >= 0i64:
             return fd as Int
         i += 1
-    if prefer_installed:
+    // compiler_source must try the compiler's own pinned files before
+    // falling back to implicit source ancestors. A historical lib/ can
+    // contain another revision of the same installed module.
+    if prefer_installed || compiler_asset:
         return -1
     return standard_source(false)
 

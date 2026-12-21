@@ -1,0 +1,146 @@
+module main
+
+// The empty value has the same effective direct tier as an absent
+// variable. Keep the distinction in the plan, including for forced cold.
+func setting() -> Int
+uses io:
+    let key = "TETRA_MEMORY_SOAK_TIER="
+    let dest = "TETRA_MEMORY_NATIVE_RECEIPT_DIR="
+    let id = "TETRA_MEMORY_NATIVE_RECEIPT_ATTEMPT="
+    let n = files.read(-100, wire.text_view("/proc/self/environ"), scratch)
+    require(n >= 0, "cannot read memory tier")
+    var at = 0
+    var found = false
+    var has_dest = false
+    var has_id = false
+    while at < n:
+        let first = at
+        while at < n && wire.byte_at(scratch, at) != 0:
+            at += 1
+        if at - first >= key.len && wire.equals_text(scratch, first, key):
+            require(!found, "duplicate memory tier")
+            found = true
+            tier = str.intern(wire.view(scratch, first + key.len, at - first - key.len))
+        else if at - first >= dest.len && wire.equals_text(scratch, first, dest):
+            require(!has_dest, "duplicate memory receipt directory")
+            has_dest = true
+            receipt_dir = str.intern(wire.view(scratch, first + dest.len, at - first - dest.len))
+        else if at - first >= id.len && wire.equals_text(scratch, first, id):
+            require(!has_id, "duplicate memory receipt attempt")
+            has_id = true
+            attempt = str.intern(wire.view(scratch, first + id.len, at - first - id.len))
+        at += 1
+    wire.clear(scratch, 0, n)
+    if !found:
+        return str.literal("absent")
+    if tier == 0:
+        return str.literal("empty")
+    if !str.is(tier, "short") && !str.is(tier, "full") && !str.is(tier, "light"):
+        require(str.is(policy, "cold"), "unknown TETRA_MEMORY_SOAK_TIER")
+        return str.literal("other")
+    return tier
+
+func load_plan(d: inout doc.Document, file: borrow String, pin: borrow String) -> Int
+uses io:
+    let n = files.read(-100, wire.text_view(file), d.body)
+    require(n > 0 && files.equal(digest.hex(wire.view(d.body, 0, n)), pin),
+        "memory inventory changed; review the pinned profile")
+    require(doc.parse(d, n) == 0, "invalid memory inventory")
+    return n
+
+func ordinary(d: borrow doc.Document) -> Int
+uses io:
+    let env = doc.field(d, 0, "environment")
+    require(doc.matches(d, doc.field(d, env, "TETRA_MEMORY_SOAK_TIER"), "light") &&
+        doc.matches(d, doc.field(d, 0, "exact_memory_soak_tier"), "full"),
+        "unexpected cold tier policy")
+    let legs = doc.field(d, 0, "legs")
+    var at = legs + 1
+    var count = 0
+    while at < doc.token(d, legs).next:
+        if doc.matches(d, doc.field(d, at, "id"), "cold.sharded-historical-soaks"):
+            let list = doc.field(d, at, "cases")
+            require(count == 0 && doc.is_array(d, list) && doc.token(d, list).next == list + 37,
+                "unexpected cold memory roster")
+            for i in 0..<CASES:
+                ids[i] = str.intern(doc.string(d, list + i + 1))
+                count += 1
+        at = doc.token(d, at).next
+    require(count == CASES, "missing cold memory roster")
+    return count
+
+func historical(d: borrow doc.Document) -> Int
+uses io:
+    let controls = doc.field(d, 0, "controls")
+    require(doc.is_array(d, controls) && doc.token(d, controls).next == controls + 3 &&
+        doc.matches(d, controls + 1, LOW) && doc.matches(d, controls + 2, BAD),
+        "missing cap controls")
+    let unresolved = doc.field(d, 0, "unresolved")
+    require(doc.is_array(d, unresolved) && doc.token(d, unresolved).next == unresolved + 5,
+        "unexpected exact admission requirements")
+    if str.is(policy, "exact"):
+        return host.usage_error("exact cold refused: four unresolved requirements")
+    let table = doc.field(d, 0, "sample_counts")
+    var parent = table + 1
+    var parents = 0
+    var i = 0
+    var sum = 0
+    while parent < doc.token(d, table).next:
+        let owner = str.intern(doc.string(d, parent))
+        let children = parent + 1
+        var child = children + 1
+        while child < doc.token(d, children).next:
+            let leaf = str.intern(doc.string(d, child))
+            var name = owner
+            var base = owner
+            if leaf != 0:
+                name = str.join(owner, "/", leaf)
+                base = str.join(owner, ".", leaf)
+            require(i < CASES && str.join(str.literal(MEMORY), "", name) == ids[i],
+                "memory leaf differs across profiles")
+            names[i] = str.join(base, ".t4", 0)
+            resident[i] = 65536
+            if str.is(owner, "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap") ||
+               str.is(owner, "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap") ||
+               str.is(owner, "TestMatchExpressionDropReleaseUnderAnAddressSpaceCap") ||
+               str.is(owner, "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap") ||
+               str.is(owner, "TestShortCircuitDropReleaseUnderAnAddressSpaceCap"):
+                resident[i] = 73728
+            let raw = doc.bytes(d, child + 1)
+            var n = 6000036
+            if files.equal(raw, "12000038"):
+                n = 12000038
+            else:
+                require(files.equal(raw, "6000036"), "unexpected historical sample count")
+            sum += n
+            samples[i] = n
+            i += 1
+            child += 2
+        parents += 1
+        parent = doc.token(d, children).next
+    require(i == CASES && parents == 14 && sum == 240001304, "incomplete memory inventory")
+    return sum
+
+func profile() -> Int
+uses io:
+    var d = doc.allocate(131073)
+    defer:
+        doc.close(d)
+    require(d.body.status == 0 && d.tokens.status == 0, "cannot allocate inventory")
+    load_plan(d, "scripts/ci/test-tiers.json", TIERS)
+    ordinary(d)
+    load_plan(d, "scripts/ci/test-exact-cold.json", EXACT)
+    historical(d)
+    caller = setting()
+    if str.is(policy, "cold") || tier == 0:
+        tier = str.literal("light")
+    rounds = 2000000
+    virtual_limit = 4000000
+    if !str.is(tier, "full"):
+        rounds = 200000
+        virtual_limit = 1500000
+        for i in 0..<CASES:
+            resident[i] = 2048
+            if str.is(tier, "light"):
+                resident[i] = 1792
+    return tier

@@ -126,11 +126,55 @@ func hex_start(t: Int) -> Int:
         i += 1
     return i
 
+// Keep line breaks and tabs in their original layout. Hex escapes have
+// no meaning in raw literals, and interpolations contain nested code.
+func ordinary(t: Int) -> Bool:
+    return lex.kind(t) == 3 && host.byte_at(lex.begin(t)) == 34 &&
+        quoted.width(lex.begin(t), lex.end(t)) == 1
+
+func control(c: Int) -> Bool:
+    return c == 127 || c < 32 && c != 9 && c != 10 && c != 13
+
+func string_token(t: Int) -> Int:
+    let digits = "0123456789abcdef"
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        let c = host.byte_at(i)
+        if control(c):
+            bin.raw("\\x")
+            bin.byte0(digits[c >> 4] as Int)
+            bin.byte0(digits[c & 15] as Int)
+        else:
+            bin.byte0(c)
+        i += 1
+    return i
+
+// Verify each rewritten byte independently before fmt --write replaces a file.
+func same_string(t: Int, formatted: Int) -> Bool:
+    var i = lex.begin(t)
+    var j = lex.begin(formatted)
+    while i < lex.end(t):
+        let c = host.byte_at(i)
+        if control(c):
+            if j + 4 > lex.end(formatted) || host.byte_at(j) != 92 || host.byte_at(j + 1) != 120 ||
+               quoted.hex(host.byte_at(j + 2)) != c >> 4 ||
+               quoted.hex(host.byte_at(j + 3)) != (c & 15):
+                return false
+            j += 4
+        else:
+            if j >= lex.end(formatted) || host.byte_at(j) != c:
+                return false
+            j += 1
+        i += 1
+    return j == lex.end(formatted)
+
 func same_token(t: Int, formatted: Int) -> Bool:
     if lex.kind(t) != lex.kind(formatted):
         return false
     if lex.same(t, formatted):
         return true
+    if ordinary(t) && ordinary(formatted):
+        return same_string(t, formatted)
     var i = hex_start(t)
     if i == lex.begin(t) || !lex.prefix(formatted, "0x"):
         return false
@@ -184,6 +228,8 @@ func token(t: Int) -> Int:
     if lex.eq(t, "]") && lex.kind(t + 1) == 1 && !lex.eq(t + 1, "as"):
         tight = 1
     previous = t
+    if ordinary(t):
+        return string_token(t)
     let start = hex_start(t)
     if start != lex.begin(t):
         bin.raw("0x")
@@ -228,6 +274,17 @@ uses io:
     while lex.kind(lex.at()) != 0 && lex.begin(lex.at()) < end:
         let t = lex.take()
         let action = scopes.edit(t)
+        // Removing the last statement delimiter must not leave a bare
+        // Flow header. Locate the error at the start of the body line.
+        if action == scopes.END && t > 1 && lex.eq(t - 1, ":") &&
+           lex.line(t) > lex.line(t - 1):
+            var after = t + 1
+            while scopes.edit(after) == scopes.END:
+                after += 1
+            if lex.kind(after) == 0:
+                let offset = lex.begin(t) - lex.col(t) + 1
+                let mark = lex.placed(offset, lex.col(t), 59, lex.line(t), 1)
+                return lex.syntax(mark, "expected indented block after ':'")
         let delimiter = action == scopes.CLOSE || action == scopes.END
         while i < lex.begin(t) && horizontal(i):
             i += 1
@@ -245,6 +302,10 @@ uses io:
             separated = false
             spaces(margin)
         gap(i, lex.begin(t), !delimiter)
+        // A comment before an elided delimiter can be the only text
+        // on this line. Finish it before the next statement or EOF.
+        if delimiter && previous == 0 && i < lex.begin(t):
+            bin.byte0(10)
         i = lex.end(t)
         if action == scopes.OPEN || action == scopes.MATCH:
             bin.byte0(58)
@@ -297,30 +358,33 @@ uses io:
             if lex.kind(next) != 0 && lex.begin(next) == i:
                 i = lex.end(next)
                 next += 1
-            else if host.byte_at(i) == 47 && host.byte_at(i + 1) == 47:
-                while i < host.length() && host.byte_at(i) != 10:
-                    i += 1
-            else if host.byte_at(i) == 47 && host.byte_at(i + 1) == 42:
+            else if host.byte_at(i) == 47:
                 // Keep a block comment in one gap even if it spans lines.
-                i += 2
-                while i + 1 < host.length():
-                    if host.byte_at(i) == 42 && host.byte_at(i + 1) == 47:
-                        break
-                    i += 1
-                if i + 1 >= host.length():
+                let stop = quoted.comment_end(i, host.length())
+                if stop < 0:
                     return host.fail("unterminated block comment")
-                i += 2
+                if stop == i:
+                    i += 1
+                else:
+                    i = stop
             else:
                 i += 1
         var end = i
         while end > first && (host.byte_at(end - 1) == 32 || host.byte_at(end - 1) == 13):
             end -= 1
         if end > first:
+            let before = bin.pos()
             if blank == 1 && bin.pos() > 0:
                 bin.byte0(10)
                 separated = false
+            let content = bin.pos()
             line(first, end, next)
-            blank = 0
+            // A line of elided delimiters must not turn a pending
+            // blank into a trailing newline or duplicate separator.
+            if bin.pos() == content:
+                bin.rewind(before)
+            else:
+                blank = 0
         else:
             blank = 1
         first = i + 1

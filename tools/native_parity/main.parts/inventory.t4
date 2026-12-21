@@ -1,0 +1,188 @@
+module main
+
+func locate(id: Int) -> Int
+uses io:
+    var low = 0
+    var high = corpus.COUNT
+    while low < high:
+        let mid = (low + high) / 2
+        let cmp = str.compare(names[mid], id)
+        if cmp == 0:
+            return mid
+        if cmp < 0:
+            low = mid + 1
+        else:
+            high = mid
+    return -1
+
+// Resolve the first complete module declaration in a normalized literal.
+func filename(src: wire.View) -> Int
+uses io:
+    var start = 0
+    while start < src.len:
+        let end = until(src, start, 10)
+        var at = start + 7
+        let module0 = files.equal(paths.slice(src, start, at), "module ")
+        start = end + 1
+        if !module0:
+            continue
+        let mark = bin.pos()
+        while at < end:
+            let c = wire.view_byte(src, at)
+            if c == 46:
+                bin.byte0(47)
+            else if c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57:
+                bin.byte0(c)
+            else:
+                break
+            at += 1
+        while at < end && wire.view_byte(src, at) <= 32:
+            at += 1
+        if at == end && bin.pos() > mark:
+            bin.raw(".t4")
+            return str.capture(mark)
+        bin.rewind(mark)
+    return str.literal("main.t4")
+
+func escape(unit: Int) -> Int:
+    let hex = "0123456789abcdef"
+    bin.raw("\\u")
+    bin.pair(hex[unit >> 12] as Int, hex[unit >> 8 & 15] as Int)
+    return bin.pair(hex[unit >> 4 & 15] as Int, hex[unit & 15] as Int)
+
+// The frozen JSON used UTF-8. The logical fingerprint used ASCII JSON.
+func ascii_json(value: wire.View) -> Int
+uses io:
+    var at = 0
+    while at < value.len:
+        var c = wire.view_byte(value, at)
+        if c < 127:
+            bin.byte0(c)
+            at += 1
+            continue
+        let n = utf8.width(value.data, value.len, at)
+        require(n > 0, "invalid UTF-8 in case")
+        if n > 1:
+            c = c & (127 >> n)
+        for j in 1..<n:
+            c = (c << 6) | (wire.view_byte(value, at + j) & 63)
+        if c >= 65536:
+            c -= 65536
+            escape(55296 + (c >> 10))
+            c = 56320 + (c & 1023)
+        escape(c)
+        at += n
+    return 0
+
+func literal(d: borrow doc.Document, i: Int, entry: Int, src: Int, buf: inout wire.Buffer) -> Int
+uses io:
+    let n = doc.decode(d, src, buf, 0)
+    require(n > 1 && wire.byte_at(buf, n - 1) == 10, "bad normalized literal")
+    let short = paths.slice(digest.hex(wire.view(buf, 0, n - 1)), 0, 12)
+    require(str.intern(short) == keys[i], "literal key mismatch")
+    let bytes = wire.view(buf, 0, n)
+    sources[i] = str.intern(bytes)
+    filenames[i] = filename(bytes)
+    identities[i] = str.intern(digest.hex(bytes))
+    lines[i] = doc.integer(d, entry, "line")
+    require(lines[i] > 0 && files.ends(str.text(origins[i]), "_test.go"), "bad provenance")
+    bin.raw("{\"line\":")
+    bin.number(lines[i])
+    bin.raw(",\"path\":")
+    bin.append(doc.bytes(d, doc.field(d, entry, "path")))
+    bin.raw(",\"src\":")
+    ascii_json(doc.bytes(d, src))
+    return bin.byte0(125)
+
+func file_case(d: borrow doc.Document, i: Int, entry: Int) -> Int
+uses io:
+    var slot = locate(keys[i])
+    if slot < 0:
+        slot = locate(paths.child(keys[i], "Capsule.t4"))
+    let hash = doc.field(d, entry, "hash")
+    require(slot >= 0 && keys[i] == origins[i] &&
+        hashes[slot] == str.intern(doc.string(d, hash)), "file case mismatch")
+    identities[i] = hashes[slot]
+    filenames[i] = keys[i]
+    bin.raw("{\"hash\":")
+    bin.append(doc.bytes(d, hash))
+    bin.raw(",\"path\":")
+    bin.append(doc.bytes(d, doc.field(d, entry, "path")))
+    return bin.byte0(125)
+
+func finish_map(pin: borrow String) -> Int
+uses io:
+    bin.byte0(125)
+    if !files.equal(digest.hex(bin.view()), pin):
+        return host.failure("historical map mismatch; expected ", wire.text_view(pin))
+    return bin.rewind(0)
+
+func inventory(raw: wire.View) -> Int
+uses io:
+    var d = doc.allocate(raw.len)
+    var buf = wire.allocate(raw.len)
+    defer:
+        doc.close(d)
+        wire.close(buf)
+    require(buf.status == 0 && wire.put_view(d.body, 0, raw) &&
+        doc.parse(d, raw.len) == 0, "invalid historical inventory")
+    var token = 1
+    var literals = 0
+    bin.byte0(123)
+    for i in 0..<CASES:
+        let entry = token + 1
+        require(entry < d.count, "missing historical case")
+        keys[i] = str.intern(doc.string(d, token))
+        origins[i] = str.intern(doc.string(d, doc.field(d, entry, "path")))
+        targets[i] = str.literal("linux-x64")
+        if i > 0:
+            require(str.compare(keys[i - 1], keys[i]) < 0, "duplicate or unordered case")
+            bin.byte0(44)
+        bin.append(doc.bytes(d, token))
+        bin.byte0(58)
+        let src = doc.field(d, entry, "src")
+        if src >= 0:
+            literal(d, i, entry, src, buf)
+            literals += 1
+        else:
+            file_case(d, i, entry)
+        token = doc.token(d, entry).next
+    require(literals == 5234 && token == d.count, "incorrect inventory count")
+    return finish_map("37677889c899551044c43b845d6b50d95b0f5f8f44bc3814b11c8555e851f091")
+
+func target(file: wire.View) -> Int
+uses io:
+    var at = 0
+    var result = 0
+    while at < file.len:
+        let end = until(file, at, 10)
+        while at < end && wire.view_byte(file, at) <= 32:
+            at += 1
+        if files.equal(paths.slice(file, at, at + 8), "target \""):
+            require(result == 0 && until(file, at + 8, 34) == end - 1, "bad legacy target")
+            result = str.intern(paths.slice(file, at + 8, end - 1))
+        at = end + 1
+    require(result != 0, "missing legacy target")
+    return result
+
+func overrides() -> Int
+uses io:
+    var count = 0
+    bin.byte0(123)
+    for slot in 0..<corpus.COUNT:
+        if !str.is(paths.leaf(names[slot]), "Tetra.capsule"):
+            continue
+        let name = paths.child(paths.parent(names[slot]), "src/main.tetra")
+        for i in 0..<CASES:
+            if keys[i] == name:
+                targets[i] = target(body(slot))
+                if count > 0:
+                    bin.byte0(44)
+                bin.byte0(34)
+                str.emit(names[slot])
+                bin.raw("\":\"")
+                str.emit(hashes[slot])
+                bin.byte0(34)
+                count += 1
+    require(count == 6, "incomplete legacy targets")
+    return finish_map("62801a30e84bf8d85d3e8d8a8165f9664b97fd98dc9da13b7003445c72cae443")

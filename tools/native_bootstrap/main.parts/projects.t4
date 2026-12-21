@@ -1,0 +1,125 @@
+module main
+
+var providers: [16]Int
+var provider_count: Int
+
+func provider(cmd: inout process.Command, name: borrow String) -> Int
+uses io:
+    let from = system_library(name)
+    require(provider_count < 16, "too many desktop providers")
+    providers[provider_count] = from
+    provider_count += 1
+    parameter(cmd, str.literal("--ro-bind"))
+    parameter(cmd, from)
+    return parameter(cmd, paths.child(str.literal("/usr/lib"), name))
+
+func provider_receipt() -> Int
+uses io:
+    for i in 0..<provider_count:
+        facility(providers[i])
+    return provider_count
+
+func desktop_providers(cmd: inout process.Command) -> Int
+uses io:
+    provider_count = 0
+    provider(cmd, "libc.so.6")
+    provider(cmd, "libm.so.6")
+    provider(cmd, "libwayland-client.so.0")
+    provider(cmd, "libwayland-cursor.so.0")
+    provider(cmd, "libX11.so.6")
+    provider(cmd, "libX11-xcb.so.1")
+    provider(cmd, "libxcb.so.1")
+    provider(cmd, "libXi.so.6")
+    provider(cmd, "libXrandr.so.2")
+    provider(cmd, "libXcursor.so.1")
+    provider(cmd, "libxkbcommon.so.0")
+    provider(cmd, "libxkbcommon-x11.so.0")
+    provider(cmd, "libharfbuzz.so.0")
+    provider(cmd, "libfreetype.so.6")
+    return provider(cmd, "libvulkan.so.1")
+
+func artifact(name: borrow String) -> wire.View
+uses io:
+    let id = paths.child(project, name)
+    let data = read(work, id, scratch)
+    require(data.len > 0, "empty artifact")
+    fingerprint(id, str.intern(digest.hex(data)))
+    return data
+
+func same_file(path: borrow String) -> Int
+uses io:
+    let a = paths.child(str.literal("Tiny"), path)
+    let b = paths.child(str.literal("consumer"), path)
+    let src = read(project_fd, a, scratch)
+    let dst = read(project_fd, b, reference)
+    require(src.len > 0 && bin.compare(src, dst) == 0, "unpacked application differs")
+    return evidence(paths.join(project, b))
+
+func projects() -> Int
+uses io, link:
+    user_run("scaffold", "-- /bin/t new app --lock Tiny")
+    artifact("Tiny/Tetra.lock")
+    user_run("sync", "--chdir /project/Tiny -- /bin/tetra project sync --check .")
+    user_run("check", "--chdir /project/Tiny -- /bin/tetra check .")
+    let ran = str.intern(user_run("run", "--chdir /project/Tiny -- /bin/tetra run ."))
+    let tests = user_run("test", "--chdir /project/Tiny -- /bin/t test .")
+    require(observed(tests, "1/1 passed"), "installed application test did not pass")
+    user_run("compile", "-- /bin/t build Tiny -o tiny")
+    require(native.elf(artifact("tiny")), "expected a Linux application")
+    require(str.intern(user_run("execute", "-- ./tiny")) == ran, "executable output changed")
+    user_run("pack", "-- /bin/t eco pack --project Tiny/Capsule.t4 -o app.tdx")
+    artifact("app.tdx")
+    user_run("unpack", "-- /bin/tetra eco unpack app.tdx -C consumer")
+    same_file("Capsule.t4")
+    same_file("src/main.t4")
+    require(str.intern(user_run("consumer", "-- /bin/t run consumer")) == ran,
+        "unpacked application output changed")
+    user_run("studio", "-- /bin/t new surface-app --template=studio Studio")
+    user_run("wasm", "-- /bin/t build --target=wasm32-web Studio -o ui.wasm")
+    require(native.little(artifact("ui.wasm"), 0, 4) == 0x6d736100u64, "missing Web module")
+    require(native.little(artifact("ui.surface-v2-text.wasm"), 0, 4) == 0x6d736100u64,
+        "missing Web text runtime")
+    let args = "-- /bin/t build -O3 --allocator=arena Studio -o app"
+    diagnostic(installed_command("without-desktop", args, 1, false), "missing system library")
+    missing(project, "app")
+    installed_command("desktop", args, 0, true)
+    require(native.elf(artifact("app")), "invalid Linux desktop application")
+    let shader = "--shader-pixel-format=rgba8unorm --shader-gpu testdata/selfhost/color.t4"
+    let spirv = "-- /bin/t build --emit=spirv -o tint.spv --shader-entry=tint"
+    installed_command("spirv", spirv, 0, false, shader)
+    require(native.little(artifact("tint.spv"), 0, 4) == 0x7230203u64, "missing SPIR-V")
+    let c = "-- /bin/t build --emit=shader-c -o tint.c --shader-entry=tint"
+    installed_command("shader", c, 0, false, shader)
+    return require(observed(artifact("tint.c"), "tint"), "missing shader entry")
+
+func developer() -> Int
+uses io, link:
+    let mark = bin.pos()
+    bin.raw("module answer\n\nimport lib.core.math as math\n\n")
+    bin.raw("/// Return the answer.\n/// ```tetra\n/// expect answer() == 42\n/// ```\n")
+    bin.raw("pub func answer() -> Int:\n    return math.sqrt_u64(1764u64) as Int\n")
+    bin.raw("\nbench \"root\":\n    expect answer() == 42\n")
+    save(project_fd, "answer.t4", bin.tail(mark), 256)
+    bin.rewind(mark)
+    bin.raw("module wrong\n\n/// ```tetra\n/// expect answer() == 43\n/// ```\n")
+    bin.raw("pub func answer() -> Int:\n    return 42\n")
+    save(project_fd, "wrong.t4", bin.tail(mark), 256)
+    bin.rewind(mark)
+    artifact("answer.t4")
+    artifact("wrong.t4")
+    user_run("format", "-- /bin/t fmt --check answer.t4")
+    let bench = user_run("bench", "-- /bin/t bench --iterations=3 answer.t4")
+    require(observed(bench, "BENCH root: 3 iterations"), "benchmark did not run")
+    user_run("docs", "-- /bin/t doc -o answer.md answer.t4")
+    require(observed(artifact("answer.md"), "answer()"), "missing documented function")
+    let wrong = "-- /bin/t doc -o wrong.md wrong.t4"
+    diagnostic(installed_command("bad-doc", wrong, 1, false), "doctest")
+    missing(project, "wrong.md")
+    var d = doc.allocate(1048576)
+    defer:
+        doc.close(d)
+    parse(d, user_run("editor", "-- /bin/t lsp --stdio-smoke answer.t4 --format=json"))
+    rows(d, "diagnostics", 0, false)
+    let symbols = doc.field(d, 0, "symbols")
+    return require(doc.is_array(d, symbols) && doc.token(d, symbols).next > symbols + 1 &&
+        doc.matches(d, doc.field(d, symbols + 1, "name"), "answer"), "missing editor symbol")

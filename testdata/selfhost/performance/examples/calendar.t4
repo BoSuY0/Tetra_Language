@@ -1,0 +1,42 @@
+import lib.calendar as subject
+import lib.sys.linux as linux
+
+// The first worker stays busy while the four other files are ready.
+var pause: [4]Int
+
+test "calendar ordinal 2024-1-1":
+    pause[2] = 80000000
+    unsafe:
+        let spec = pause.ptr as *const u8
+        expect linux.syscall2(35u64, spec as u64, 0u64) == 0i64
+    expect subject.ordinal(2024, 1, 1) == 1
+
+test "calendar ordinal 2024-2-29":
+    expect subject.ordinal(2024, 2, 29) == 60
+
+test "calendar ordinal 2024-3-1":
+    expect subject.ordinal(2024, 3, 1) == 61
+
+test "calendar ordinal 1900-3-1":
+    expect subject.ordinal(1900, 3, 1) == 60
+
+test "extra ordinal 2000-3-1":
+    expect subject.ordinal(2000, 3, 1) == 61
+
+test "calendar ordinal 2023-12-31":
+    expect subject.ordinal(2023, 12, 31) == 365
+
+test "calendar ordinal 2024-12-31":
+    expect subject.ordinal(2024, 12, 31) == 366
+
+test "calendar ordinal 2024-5-1":
+    expect subject.ordinal(2024, 5, 1) == 122
+
+test "calendar ordinal 2100-10-1":
+    expect subject.ordinal(2100, 10, 1) == 274
+
+test "calendar ordinal 2023-2-29":
+    expect subject.ordinal(2023, 2, 29) == 0
+
+test "calendar ordinal 2019-10-1":
+    expect subject.ordinal(2019, 10, 1) == 274

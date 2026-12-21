@@ -9,7 +9,6 @@ import ir.device as d
 import ir.kernel as sig
 import ir.render as graph
 import ir.spirv_ops as sp
-import link.image as bin
 import link.product as product
 import runtime.host as host
 

@@ -1,25 +1,11 @@
 // Drain both output streams while the case runs, even when the capture
 // limit has been reached. Report in declaration order, not in exit order.
-module driver.case_host
-
-import driver.output as output
-import driver.results as results
-import driver.runner as runner
-import ir.suite as suite
-import lib.core.wire as wire
-import lib.sys.linux as linux
-import link.image as bin
-import runtime.cases as cases
-import runtime.clock as clock
-import runtime.column as table
-import runtime.host as host
-import runtime.process as process
-import runtime.stream as stream
+module driver.tests
 
 const LIMIT: Int = 1048576
 var data: ptr
 var pair: [2]Int
-var channel: [16]Int
+var channel: [18]Int
 var writer: [8]Int
 var sizes: [8]Int
 var truncated: [8]Bool
@@ -100,6 +86,7 @@ uses io:
 
 func child(i: Int, index: Int) -> Int
 uses io:
+    leave_parent()
     if linux.syscall2(109u64, 0u64, 0u64) != 0i64:
         return host.fail("cannot isolate test process group")
     let input = process.memory()
@@ -116,6 +103,8 @@ uses io:
     process.redirect(writer[2 * i + 1], 2)
     if host.wasm():
         return runner.run_test(index)
+    if context.test_count() != 0:
+        context.test_entry(suite.source(index))
     return host.launch(host.retained())
 
 func start(i: Int, index: Int) -> Int
@@ -124,7 +113,7 @@ uses io:
     pipe(i * 2 + 1)
     expired[i] = false
     save_time(i, clock.now())
-    let pid = process.fork()
+    let pid = process.fork_program()
     if pid == 0:
         child(i, index)
         return host.fail("test process did not execute")
@@ -142,16 +131,31 @@ uses io:
         return false
     drain(2 * i, 4)
     drain(2 * i + 1, 4)
-    var status = process.wait(pid, false)
+    let ended = process.ended(pid)
     let elapsed = clock.now() - load_time(i)
-    if status < 0:
+    if !ended:
         if elapsed < cases.timeout() as i64 * 1000000i64:
             return false
-        // The unreaped group leader still owns this process ID.
-        linux.syscall2(62u64, (0i64 - pid as i64) as u64, 9u64)
-        linux.syscall2(62u64, pid as u64, 9u64)
-        status = process.wait(pid, true)
         expired[i] = true
+    // A successful leader may still have descendants holding both pipes.
+    // Stop its group before releasing its PID, then reap adopted children.
+    let group = (0i64 - pid as i64) as u64
+    let stopped = linux.syscall2(62u64, group, 9u64)
+    if stopped != 0i64 && stopped != -3i64:
+        host.fail("cannot stop test process group")
+    if !ended:
+        linux.syscall2(62u64, pid as u64, 9u64)
+    let status = process.wait(pid, true)
+    if scheduled && (expired[i] || (status & 127) != 0):
+        interrupted_costs = true
+    if scheduled && !file_costs:
+        release_cost(i, elapsed, process.peak_kib())
+    while true:
+        let reaped = linux.syscall4(61u64, group, 0u64, 0u64, 0u64)
+        if reaped == -10i64:
+            break
+        if reaped < 0i64 && reaped != -4i64:
+            host.fail("cannot reap test descendants")
     pids[i] = 0
     save_time(i, elapsed)
     codes[i] = status >> 8 & 255
@@ -167,53 +171,85 @@ uses io:
     close(2 * i + 1)
     return true
 
-func batch(first: Int, count: Int, document: Bool) -> Int
+var running: [4]Int
+
+func capture_case(slot: Int, index: Int, fd: Int) -> Int
 uses io:
-    var i: Int = 0
-    while i < count:
-        start(i, first + i)
-        i += 1
-    var remaining = count
-    while remaining > 0:
-        unsafe:
-            let fds = channel.ptr as *mut Int
-            let rc = linux.syscall3(7u64, fds as u64, (count * 2) as u64, 2u64)
-            if rc < 0i64 && rc != -4i64:
-                return host.fail("cannot poll test output")
-        i = 0
-        while i < count:
-            if collect(i):
-                remaining -= 1
-            i += 1
-    var fd: Int = 1
+    if codes[slot] == 0 && !cases.show():
+        return 0
+    let a = slot * 2
+    if index == prefix:
+        show(a, fd)
+        return show(a + 1, 2)
+    if sizes[a] + sizes[a + 1] > 0:
+        show(a, destination())
+        mark(index, 1)
+        show(a + 1, destination())
+        mark(index, 2)
+    return 0
+
+func run_cases(total: Int, width: Int, document: Bool) -> Int
+uses io:
+    let measure = scheduled && !file_costs && !document
+    if measure && start_costs(total) != 0:
+        return 2
+    supervise()
+    channel[4 * width] = signal_fd
+    channel[4 * width + 1] = 1
+    queue(total)
+    var fd = 1
     if cases.format() != output.TEXT || document:
         fd = 2
-    i = 0
-    while i < count:
-        if codes[i] != 0 || cases.show():
-            show(2 * i, fd)
-            show(2 * i + 1, 2)
-        if document:
-            return codes[i]
-        results.record(first + i, codes[i], expired[i], signals[i], load_time(i))
-        i += 1
-    return first + count
+    var sent = 0
+    while prefix < total:
+        var i = 0
+        while i < width && sent < total && (measure || accepting()):
+            if pids[i] == 0:
+                check_stop()
+                var id = sent
+                if measure:
+                    id = admit(i)
+                    if id < 0:
+                        break
+                running[i] = id
+                start(i, id)
+                sent += 1
+            i += 1
+        unsafe:
+            let fds = channel.ptr as *mut Int
+            let rc = linux.syscall3(7u64, fds as u64, (width * 2 + 1) as u64, 2u64)
+            if rc < 0i64 && rc != -4i64:
+                return host.fail("cannot poll test output")
+        if channel[4 * width + 1] != 1:
+            cancel()
+        i = 0
+        while i < width:
+            if collect(i):
+                let index = running[i]
+                capture_case(i, index, fd)
+                if document:
+                    finish_supervision()
+                    return codes[i]
+                completed(index, codes[i], expired[i], signals[i], load_time(i))
+                publish(total, fd, false)
+            i += 1
+    finish_supervision()
+    if measure:
+        finish_costs()
+    return 0
 
 pub func example(fd: Int) -> Int
 uses io:
     host.retain(process.seal(fd))
     data = table.reserve(LIMIT / 2)
-    return batch(0, 1, true)
+    return run_cases(1, 1, true)
 
-pub func execute() -> Int
+func execute_cases() -> Int
 uses io:
     if !host.wasm():
         process.seal(host.retained())
-    data = table.reserve(cases.parallel() * (LIMIT / 2))
-    var index: Int = 0
-    while index < suite.size():
-        var count = suite.size() - index
-        if count > cases.parallel():
-            count = cases.parallel()
-        index = batch(index, count, false)
-    return 0
+    var width = cases.parallel()
+    if suite.size() < width:
+        width = suite.size()
+    data = table.reserve(width * (LIMIT / 2))
+    return run_cases(suite.size(), width, false)

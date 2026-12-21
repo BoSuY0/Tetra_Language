@@ -20,8 +20,8 @@ uses io:
             let c = wire.view_byte(name, j)
             let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
             let symbol = c == 43 || c == 45 || c == 46 || c == 95
-            if !letter && !symbol && (c < 48 || c > 57):
-                return host.fail("invalid native library name")
+            if j == 0 && (c == 45 || c == 46) || !letter && !symbol && (c < 48 || c > 57):
+                return host.fail("invalid library name")
             j += 1
         tool.option("-l", name)
         i += 1

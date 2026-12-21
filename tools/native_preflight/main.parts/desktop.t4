@@ -1,0 +1,128 @@
+// Build-only evidence on Linux. Use the same independent LLVM readers
+// as desktop.mjs. Never run cross-built images here.
+module main
+
+const COFF: String = "/usr/bin/llvm-readobj"
+const MACH: String = "/usr/bin/llvm-objdump"
+
+func marker(bytes: wire.View, text: borrow String, start: Int = 0) -> Int:
+    var at = start
+    while at <= bytes.len - text.len:
+        var i = 0
+        while i < text.len && wire.view_byte(bytes, at + i) == text[i] as Int:
+            i += 1
+        if i == text.len:
+            return at
+        at += 1
+    return -1
+
+func sections(bytes: wire.View) -> Bool:
+    var at = marker(bytes, "Section {")
+    if at < 0:
+        return false
+    while at >= 0:
+        let next = marker(bytes, "Section {", at + 9)
+        var end = next
+        if next < 0:
+            end = bytes.len
+        let section = paths.slice(bytes, at, end)
+        if marker(section, "MEM_WRITE") >= 0 && marker(section, "MEM_EXECUTE") >= 0:
+            return false
+        at = next
+    return true
+
+func pe_checks() -> Int
+uses io:
+    require(marker(out, "COFF-x86-64") >= 0 && marker(out, "DYNAMIC_BASE") >= 0 &&
+        marker(out, "NX_COMPAT") >= 0 && marker(out, "GetStdHandle") >= 0 &&
+        marker(out, "ExitProcess") >= 0 && marker(out, "WriteFile") >= 0 &&
+        marker(out, ".bss") >= 0 && marker(out, ".text") >= 0 && sections(out),
+        "unexpected Windows image or section permissions")
+    return 0
+
+func cross_build(path: Int, label: Int, target: borrow String, extension: borrow String) -> Int
+uses io, link:
+    let name = str.join(label, extension, 0)
+    var cmd = begin("../tetra")
+    if str.is(label, "from-go"):
+        arg(cmd, "materialize")
+    else:
+        arg(cmd, "build")
+    argument(cmd, str.text(path))
+    arg(cmd, "--target")
+    arg(cmd, target)
+    arg(cmd, "-o")
+    argument(cmd, str.text(name))
+    if str.is(label, "shared"):
+        words(cmd, "-O3 -I .")
+    let status = launch(cmd, str.join(name, ".build", 0), 30000)
+    if status != 0 || err.len != 0:
+        stream.write(2, err)
+        return host.failure("desktop build failed: ", str.text(name))
+    let image = read(folder, name)
+    require(image.len > 0, "empty desktop product")
+    if str.is(label, "target"):
+        require(marker(image, target) >= 0, "missing embedded desktop target")
+    return record(paths.join(location, name), image)
+
+func desktop_inspect(name: Int, windows: Bool, arm: Bool) -> Int
+uses io, link:
+    var tool = MACH
+    if windows:
+        tool = COFF
+    var cmd = begin(tool)
+    if windows:
+        words(cmd, "--coff-imports --file-headers --sections")
+    else:
+        words(cmd, "--macho --dyld-info")
+    argument(cmd, str.text(name))
+    let status = launch(cmd, str.join(name, ".inspect", 0), 10000)
+    if status != 0 || err.len != 0:
+        stream.write(2, err)
+        return host.failure("LLVM inspection failed: ", str.text(name))
+    if windows:
+        return pe_checks()
+    require(marker(out, "libSystem _write") >= 0 && marker(out, "libSystem _exit") >= 0,
+        "missing libSystem bindings")
+    return mac_checks(read(folder, name).len, arm)
+
+func desktop_profile(file: borrow String, pin: borrow String, id: borrow String) -> Int
+uses io, link:
+    let path = pinned_input(file, pin)
+    let label = str.literal(id)
+    cross_build(path, label, "windows-x64", ".exe")
+    cross_build(path, label, "macos-x64", ".macho")
+    cross_build(path, label, "macos-arm64", ".arm")
+    deadline = clock.now() + 10000000000i64
+    desktop_inspect(str.join(label, ".exe", 0), true, false)
+    desktop_inspect(str.join(label, ".macho", 0), false, false)
+    desktop_inspect(str.join(label, ".arm", 0), false, true)
+    require(clock.now() < deadline, "desktop inspection timed out")
+    deadline = 0i64
+    return 0
+
+func readers() -> Int
+uses io:
+    facility(str.literal(COFF))
+    facility(str.literal(MACH))
+    return str.capture(0)
+
+func desktop_cases() -> Int
+uses io, link:
+    enter("desktop")
+    let tools = readers()
+    save(str.literal("readers.sha256"), str.text(tools))
+    require(!sections(wire.text_view("Section { MEM_EXECUTE MEM_WRITE }")) &&
+        sections(wire.text_view("Section { MEM_EXECUTE } Section { MEM_WRITE }")),
+        "incorrect COFF section control")
+    desktop_profile("testdata/selfhost/desktop.t4",
+        "e2308f8309daf28ddc9d8bdcd7388c5c5978a5dd4d07bcbd165c3e29a1e2d34f", "desktop")
+    desktop_profile("testdata/selfhost/target.t4",
+        "17df08c5acf8ce50855378bc049c196a797dcf0b6a862bc8196784cf403eb7da", "target")
+    pinned_input("lib/core/http/request_line.tetra",
+        "c88c87dd98b9e7e52ba288d2f07cc34e747e5a440edded766bd04d0361f57c9a")
+    desktop_profile("examples/cli/platforms/shared_cli.t4",
+        "360f5f1005fba7c1b1ed21fa6bdc012b1012859ec1ba2676e64babe8519145df", "shared")
+    desktop_profile("examples/cli/todex_portable/app.tdx",
+        "48c177ad51ce1b877ec407994dee602bdf42ba2db0c907fc3e5cb797195d8e4f", "from-go")
+    return require(calls == 24 && readers() == tools, "incomplete or changed desktop checks")

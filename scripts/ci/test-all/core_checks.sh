@@ -40,16 +40,18 @@ check_bootstrap() {
   bash scripts/dev/bootstrap.sh
 }
 
-run_examples_json() {
-  ./tetra test --report=json examples >"$report_dir/tetra-test-report.json" || return 1
-  if [[ "$mode" == quick ]]; then
-    check_test_json
-  fi
+source_test_profile=(--source-roots=examples,lib,packages --source-target=linux-x64)
+
+run_source_tests() {
+  # The verifier checks the same bytes it emits, including in quick mode.
+  go run ./tools/cmd/repo validate-test-report --run-native=./tetra \
+    "${source_test_profile[@]}" >"$report_dir/tetra-test-report.json"
 }
 
 check_test_json() {
   test -s "$report_dir/tetra-test-report.json" || return 1
-  go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json"
+  go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json" \
+    "${source_test_profile[@]}"
 }
 
 check_tetra_doc() {

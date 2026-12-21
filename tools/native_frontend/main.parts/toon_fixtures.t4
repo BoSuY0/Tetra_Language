@@ -1,0 +1,130 @@
+// Decode the original strings and compare against independently supplied
+// upstream values. The parent JSON walker does not share the decoder's tree.
+module main
+
+var decode_rejections: Int
+
+func decode_options(suite: borrow doc.Document, row: Int) -> decoder.Options:
+    let options = doc.field(suite, row, "options")
+    var strict = true
+    var expand = false
+    var indent = 2
+    var configured = false
+    if options > 0:
+        let mode = doc.field(suite, options, "strict")
+        if mode > 0:
+            strict = doc.token(suite, mode).kind == codec.TRUE
+        if doc.field(suite, options, "indent") > 0:
+            configured = true
+            indent = doc.integer(suite, options, "indent")
+        let paths = doc.field(suite, options, "expandPaths")
+        if paths > 0:
+            configured = true
+            expand = doc.matches(suite, paths, "safe")
+    if configured:
+        option_cases += 1
+    else:
+        default_cases += 1
+    var opts = decoder.defaults()
+    opts.strict = strict
+    opts.expand = expand
+    opts.indent = indent
+    return opts
+
+func decode_case(
+    suite: borrow doc.Document, row: Int, source: inout wire.Buffer, json: inout wire.Buffer
+) -> Int
+uses io:
+    let n = doc.decode(suite, doc.field(suite, row, "input"), source, 0)
+    require(n >= 0, "missing TOON fixture input")
+    let opts = decode_options(suite, row)
+    let count = decoder.decode(wire.view(source, 0, n), opts, json)
+    let negative = doc.field(suite, row, "shouldError")
+    let label = doc.string(suite, doc.field(suite, row, "name"))
+    require(count >= 0, "TOON fixture exceeds workspace")
+    if negative > 0 && doc.token(suite, negative).kind == codec.TRUE:
+        if count > 0:
+            return host.failure("unexpected TOON acceptance: ", label)
+        decode_rejections += 1
+        return 0
+    if count == 0:
+        return host.failure("unexpected TOON refusal: ", label)
+    let got = wire.view(json, 0, count)
+    let want = doc.field(suite, row, "expected")
+    require(owned_document(got) > 0, "invalid decoded fixture JSON")
+    bin.rewind(0)
+    require(want > 0 && owned_document(doc.bytes(suite, want)) > 0, "invalid expected JSON")
+    let mark = bin.pos()
+    check_ordered_node(1, got, mark)
+    if bin.compare(bin.tail(mark), got) != 0:
+        return host.failure("TOON decoding differs: ", label)
+    return bin.rewind(0)
+
+func audit_toon() -> Int
+uses io:
+    pinned(-100, "internal/toon/decoder_test.go",
+        "2cc21a1050b8d381bfe052d5f90d990f396b84194612352391674df9d445be46")
+    pinned(-100, "internal/toon/limits_test.go",
+        "86c7ffa9174bb2f7cdf2529c1b91656b70b05739f09a9b6be11fcc5c78fcd6bb")
+    let path = wire.text_view("internal/toon/testdata/fuzz/FuzzConvertTOONToJSON")
+    let fd = files.directory(-100, path, false)
+    require(fd >= 0, "missing TOON corpus")
+    pinned(fd, "regression-root-array",
+        "1f896ffa31c8e8289dfac62c1e4a29a6fe295e7c38f6f7dd4a4ec171d09f35aa")
+    entries.start(0)
+    require(entries.advance(fd, 0) && !entries.advance(fd, 0), "TOON regression inventory drift")
+    linux.close(fd as i64)
+    encoding = TOON
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    encoding = 0
+    let fixtures = wire.text_view("internal/toon/testdata/upstream/v3.3.0/fixtures/decode")
+    let folder = files.directory(-100, fixtures, false)
+    require(folder >= 0, "missing TOON decode fixtures")
+    default_cases = 0
+    option_cases = 0
+    decode_rejections = 0
+    toon_cases(folder, true, "arrays-nested.json",
+        "011bed8e101307d4033adb1e155646d34958f73e08effc2edfe1660e166f24aa")
+    toon_cases(folder, true, "arrays-primitive.json",
+        "13063af32ec77964e89a4cc22c8624f68fe28a6e3574314aee67fec0c7258ca9")
+    toon_cases(folder, true, "arrays-tabular.json",
+        "f414b581acdd37f1f56008c133f552b28e185e3c807b2fde4f773cf3996bbdf4")
+    toon_cases(folder, true, "blank-lines.json",
+        "c13b7fa9c48f452d78845857e68c1756075c1a78a667f93865b73de5b0764135")
+    toon_cases(folder, true, "delimiters.json",
+        "c98a6de81c82a4e9ae6282dd92dbe4c3d19b3884b6441894ea862657a607154b")
+    toon_cases(folder, true, "indentation-errors.json",
+        "b921ff6a6fc2e78a515e32f38197d6ed70571bc1e9788f39b6b77ddb5f0a6236")
+    toon_cases(folder, true, "numbers.json",
+        "f464974ae23e6ec10f5861478fa361d43e7e9a608a985af031c8449c50249592")
+    toon_cases(folder, true, "objects.json",
+        "9e8186dd4ee2c90b4ca9875ffef01b21bdf69aef965d4617802db69656d6d44b")
+    toon_cases(folder, true, "path-expansion.json",
+        "134fcf29717df6d4285ac5b0d43daef88186fb8302c6fb67960f00a04a2aaf11")
+    toon_cases(folder, true, "primitives.json",
+        "ffd85234868a39ad51bc2a210afc3696c9709f435b38fcd47f6aab0d27538736")
+    toon_cases(folder, true, "root-form.json",
+        "6bc3e12a185cb2a2a85eb842e75d9490a3597c5b0488d04327063af5be5200e8")
+    toon_cases(folder, true, "validation-errors.json",
+        "d78952be76c9b8a6730b368a1f5d338fbaec04ebc483d46e9cbc29bac8aa7fba")
+    toon_cases(folder, true, "whitespace.json",
+        "d4b2b16c3801111dad61f88dd4b9b5f18f2ae784d6b36f4f91c4cb23d142bf80")
+    entries.start(0)
+    var n = 0
+    while entries.advance(folder, 0):
+        n += 1
+    linux.close(folder as i64)
+    require(n == 13 && default_cases == 218 && option_cases == 18 && decode_rejections == 38,
+        "TOON decode inventory drift")
+    bin.raw("TOON-v3.3-decode")
+    field(default_cases)
+    field(option_cases)
+    field(decode_rejections)
+    field(decode_limits())
+    bin.byte0(10)
+    bin.send(1)
+    return bin.rewind(0)

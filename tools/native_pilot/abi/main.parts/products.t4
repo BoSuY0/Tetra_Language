@@ -1,0 +1,216 @@
+module main
+
+const DARWIN: Int = 5
+const OBJECT: Int = 1
+const RELEASE: Int = 2
+const PIE: Int = 3
+const FIXED: Int = 4
+
+func identify(raw: wire.View, target: Int, kind: Int) -> Int:
+    if kind == OBJECT:
+        if target == SYSV:
+            return elf_export(raw)
+        if target == WIN64:
+            return coff_export(raw)
+        if target == DARWIN:
+            return darwin(raw, true)
+    else if target == SYSV && elf.elf(raw):
+        let image = half(raw, 16)
+        if kind == FIXED && image == 2 || (kind == PIE || kind == RELEASE) && image == 3:
+            return 24
+    else if kind == RELEASE:
+        if target == WIN64:
+            return pe_entry(raw)
+        if target == DARWIN:
+            return darwin(raw, false)
+    return -1
+
+func validate(raw: wire.View, target: Int, kind: Int, name: Int) -> Int
+uses io:
+    let field = identify(raw, target, kind)
+    if field < 0:
+        return host.failure("invalid C boundary product: ", str.text(name))
+    let short = paths.slice(raw, 0, 32)
+    require(identify(short, target, kind) < 0, "accepted truncated boundary product")
+    var other = SYSV
+    if target == SYSV:
+        other = WIN64
+    var wrong_kind = RELEASE
+    if kind == OBJECT:
+        wrong_kind = OBJECT
+    require(identify(raw, other, wrong_kind) < 0, "accepted wrong boundary target")
+    if target == SYSV && kind != OBJECT:
+        var swapped = FIXED
+        if kind == FIXED:
+            swapped = PIE
+        require(identify(raw, target, swapped) < 0, "accepted wrong PIE selection")
+    require(bin.pos() == 0, "dirty boundary product scratch")
+    bin.append(raw)
+    if kind == OBJECT:
+        bin.put(field, 0)
+    else:
+        bin.patch(field, -1)
+    require(identify(bin.view(), target, kind) < 0, "accepted undefined export or bad entry")
+    bin.rewind(0)
+    return field
+
+func contains(raw: wire.View, needle: borrow String) -> Bool:
+    for i in 0..<raw.len:
+        if wire.view_byte(raw, i) == needle[0] as Int &&
+           files.equal(paths.slice(raw, i, i + needle.len), needle):
+            return true
+    return false
+
+func syntax(raw: wire.View) -> Bool:
+    return contains(raw, "as tetra_rotate_pair") &&
+        contains(raw, "extern \"C\" fn(f64, i32) -> bool")
+
+func format_boundary(live: Bool) -> Int
+uses io, link:
+    if live:
+        var first = begin("../tetra", false)
+        arg(first, "fmt")
+        arg(first, "c_boundary.tetra")
+        launch(first, "fmt", false)
+        save("formatted.tetra", read(dir, "fmt.out"))
+        var again = begin("../tetra", false)
+        arg(again, "fmt")
+        arg(again, "formatted.tetra")
+        launch(again, "again", false)
+        let next = str.intern(read(dir, "again.out"))
+        require(next == str.intern(read(dir, "formatted.tetra")), "unstable C boundary format")
+    let bytes = read(dir, "formatted.tetra")
+    require(syntax(bytes), "lost C interop syntax")
+    require(files.equal(digest.hex(bytes), BOUNDARY), "C boundary format differs from original")
+    let original = str.intern(bytes)
+    let alias = contrary(original, "as tetra_rotate_pair", 3, 84)
+    let callback = contrary(original, "fn(f64, i32) -> bool", 3, 105)
+    require(!syntax(str.text(alias)) && !syntax(str.text(callback)), "missed C syntax change")
+    bin.raw("TestFormatCInterop\tformatted.tetra\t")
+    bin.raw(BOUNDARY)
+    if live:
+        bin.raw("\tidempotent\n")
+    else:
+        bin.raw("\tinspected\n")
+    rows[total] = str.capture(0)
+    total += 1
+    return 0
+
+func build_product(name: Int, target: Int, kind: Int) -> Int
+uses io, link:
+    var cmd = begin("../tetra", false)
+    arg(cmd, "build")
+    arg(cmd, "--jobs")
+    arg(cmd, "1")
+    arg(cmd, "--target")
+    if target == SYSV:
+        arg(cmd, "linux-x64")
+    else if target == WIN64:
+        arg(cmd, "windows-x64")
+    else:
+        arg(cmd, "macos-x64")
+    if kind == OBJECT:
+        arg(cmd, "--emit")
+        arg(cmd, "obj")
+    else if kind == RELEASE:
+        arg(cmd, "--release")
+    else if kind == FIXED:
+        arg(cmd, "--no-pie")
+    arg(cmd, "c_boundary.tetra")
+    arg(cmd, "-o")
+    argument(cmd, str.text(name))
+    return capture(cmd, str.join(name, ".build", 0), false)
+
+func run_product(kind: Int) -> Int
+uses io, link:
+    var path = "./linux-x64.exe"
+    var tag = "run-release"
+    if kind == PIE:
+        path = "./ET_DYN"
+        tag = "run-pie"
+    else if kind == FIXED:
+        path = "./ET_EXEC"
+        tag = "run-fixed"
+    var cmd = begin(path, false)
+    return require(launch(cmd, tag, true) == 0, "C boundary executable returned nonzero")
+
+func boundary_case(file: borrow String, target: Int, kind: Int, live: Bool) -> Int
+uses io, link:
+    let id = str.literal(file)
+    if live:
+        build_product(id, target, kind)
+    let raw = artifact(id)
+    if live:
+        record(id, raw)
+    let rejected = !live && identify(raw, target, kind) < 0
+    if rejected:
+        failures += 1
+    else:
+        validate(raw, target, kind, id)
+    let hash = str.intern(digest.hex(raw))
+    let execute = live && target == SYSV && kind != OBJECT
+    if execute:
+        run_product(kind)
+        require(hash == str.intern(digest.hex(artifact(id))), "changed C boundary executable")
+    if kind == OBJECT:
+        bin.raw("TestNativeObjectFormats")
+    else if kind == RELEASE:
+        bin.raw("TestBuildCInteropBoundaries")
+    else:
+        bin.raw("TestLinuxExecutableDefaultsToPIE")
+    bin.byte0(9)
+    str.emit(id)
+    bin.byte0(9)
+    str.emit(hash)
+    if rejected:
+        bin.raw("\trejected\n")
+    else if execute:
+        bin.raw("\texit=0\n")
+    else if live:
+        bin.raw("\tbuild-only\n")
+    else:
+        bin.raw("\tinspected\n")
+    rows[total] = str.capture(0)
+    total += 1
+    return 0
+
+func matrix(live: Bool) -> Int
+uses io, link:
+    format_boundary(live)
+    boundary_case("linux-x64.o", SYSV, OBJECT, live)
+    boundary_case("windows-x64.o", WIN64, OBJECT, live)
+    boundary_case("macos-x64.o", DARWIN, OBJECT, live)
+    boundary_case("linux-x64.exe", SYSV, RELEASE, live)
+    boundary_case("windows-x64.exe", WIN64, RELEASE, live)
+    boundary_case("macos-x64.exe", DARWIN, RELEASE, live)
+    boundary_case("ET_DYN", SYSV, PIE, live)
+    boundary_case("ET_EXEC", SYSV, FIXED, live)
+    require(total == 9, "incomplete C boundary matrix")
+    return bin.raw("case\tproduct\tsha256\tobservation\n")
+
+// No execution or evidence publication when inspecting supplied products.
+func inspect_products(folder: Int) -> Int
+uses io, link:
+    dir = files.directory(-100, host.argument_view(folder), false)
+    require(dir >= 0, "cannot open product directory")
+    matrix(false)
+    linux.close(dir as i64)
+    for i in 0..<total:
+        str.emit(rows[i])
+    bin.send(1)
+    return require(failures == 0, "C boundary product inspection failed")
+
+func products(compiler: Int, pin: Int, dest: Int) -> Int
+uses io, link:
+    let source = str.intern(read(-100, "examples/cli/ffi/c_boundary.tetra"))
+    pinned(source, BOUNDARY)
+    let expected = stage(compiler, pin, dest)
+    current = str.literal("products")
+    enter(files.create_dir(root, str.text(current)))
+    save("c_boundary.tetra", str.text(source))
+    matrix(true)
+    require(source == str.intern(read(dir, "c_boundary.tetra")), "changed ABI fixture")
+    linux.close(dir as i64)
+    current = 0
+    enter(root)
+    return finish(expected)

@@ -1,0 +1,248 @@
+// CI uses the closed v1/v2 decoder. Here v1 rows count separately,
+// unlike the path/hash membership test in the migration scan.
+module main
+
+const V1: String = "tetra.line-length-baseline.v1"
+const V2: String = "tetra.repo-health-baseline.v2"
+var fingerprints: [262144]Int
+var hints: [262144]Int
+var occurrences: [262144]Int
+var split: Int
+var total: Int
+
+func closed(object: Int, fields: borrow String) -> Int
+uses io:
+    let row = doc.token(input, object)
+    require(row.kind == json.OBJECT, "expected baseline object")
+    var at = object + 1
+    let list = wire.text_view(fields)
+    while at < row.next:
+        let key = str.text(string_token(at))
+        var start = 0
+        var known = false
+        while start < list.len:
+            var end = start
+            while end < list.len && wire.view_byte(list, end) != 32:
+                end += 1
+            if bin.compare(key, paths.slice(list, start, end)) == 0:
+                known = true
+                break
+            start = end + 1
+        if !known:
+            return baseline_error("parse baseline: json: unknown field ", key, "")
+        at = doc.token(input, at + 1).next
+    return 0
+
+func absent(i: Int) -> Bool:
+    return i < 0 || doc.token(input, i).kind == json.NULL
+
+func text_field(object: Int, name: borrow String) -> Int
+uses io:
+    let i = field(object, name)
+    if absent(i):
+        return 0
+    return string_token(i)
+
+func count_field(object: Int, name: borrow String) -> Int
+uses io:
+    let i = field(object, name)
+    if absent(i):
+        return 0
+    let n = decimal(doc.bytes(input, i))
+    require(n >= 0, "invalid baseline integer")
+    return n
+
+func array_end(i: Int) -> Int
+uses io:
+    if absent(i):
+        return i + 1
+    require(doc.is_array(input, i), "expected baseline array")
+    return doc.token(input, i).next
+
+func add(hash: Int, path: Int, count: Int) -> Int
+uses io:
+    require(selected < names.len && count <= 2147483647 - total, "baseline update limit")
+    total += count
+    if hash != 0:
+        require(str.text(hash).len <= 1048576, "baseline fingerprint limit")
+        names[selected] = selected
+        fingerprints[selected] = hash
+        hints[selected] = path
+        occurrences[selected] = count
+        selected += 1
+    return 0
+
+func legacy_rows(rows: Int, active: Bool) -> Int
+uses io:
+    var at = rows + 1
+    let end = array_end(rows)
+    while at < end:
+        closed(at, "path line_hash length reason")
+        count_field(at, "length")
+        text_field(at, "reason")
+        let hash = text_field(at, "line_hash")
+        let path = text_field(at, "path")
+        if active:
+            add(hash, path, 1)
+        at = doc.token(input, at).next
+    return 0
+
+func compact_rows(rules: Int, active: Bool) -> Int
+uses io:
+    if absent(rules):
+        return 0
+    closed(rules, "line_length")
+    let rule = field(rules, "line_length")
+    if absent(rule):
+        return 0
+    closed(rule, "max entries")
+    count_field(rule, "max")
+    let rows = field(rule, "entries")
+    var at = rows + 1
+    let end = array_end(rows)
+    var index = 0
+    while at < end:
+        closed(at, "class content_fingerprint occurrences path_hints")
+        text_field(at, "class")
+        let hash = text_field(at, "content_fingerprint")
+        let count = count_field(at, "occurrences")
+        if active:
+            if hash == 0 || count == 0:
+                bin.raw("compact baseline entry ")
+                bin.number(index)
+                if hash == 0:
+                    bin.raw(" missing content_fingerprint\n")
+                else:
+                    bin.raw(" has occurrences 0\n")
+                flush(2)
+                return stream.terminate(1)
+            add(hash, 0, count)
+        let list = field(at, "path_hints")
+        var i = list + 1
+        let last = array_end(list)
+        while i < last:
+            let path = string_token(i)
+            if active && path != 0:
+                add(hash, path, 0)
+            i = doc.token(input, i).next
+        at = doc.token(input, at).next
+        index += 1
+    return 0
+
+func collect(file: Int) -> Int
+uses io:
+    total = 0
+    let version = baseline_version(file)
+    closed(0, "schema max allowances policy_version base_sha rules")
+    count_field(0, "max")
+    text_field(0, "policy_version")
+    text_field(0, "base_sha")
+    if !str.is(version, V1) && !str.is(version, V2):
+        let want = ", want \"tetra.line-length-baseline.v1\" or \"tetra.repo-health-baseline.v2\""
+        return baseline_error("baseline schema = ", str.text(version), want)
+    legacy_rows(field(0, "allowances"), str.is(version, V1))
+    compact_rows(field(0, "rules"), str.is(version, V2))
+    return total
+
+// During an update sort event indices by fingerprint, side and hint.
+// During a scan the same merge sort orders relative path IDs.
+func compare_items(a: Int, b: Int) -> Int
+uses io:
+    if previous_file == 0:
+        return str.compare(a, b)
+    if fingerprints[a] != fingerprints[b]:
+        return str.compare(fingerprints[a], fingerprints[b])
+    if (a < split) != (b < split):
+        return a - b
+    return str.compare(hints[a], hints[b])
+
+func hint_set(start: Int, end: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    var last = 0
+    for i in start..<end:
+        let path = hints[names[i]]
+        if path != 0 && path != last:
+            require(wire.no_nul(str.text(path)), "invalid baseline path hint")
+            if last != 0:
+                bin.byte0(0)
+            require(bin.pos() + str.text(path).len <= 2097152, "baseline path hint limit")
+            str.emit(path)
+            last = path
+    return str.capture(mark)
+
+func display(label: borrow String, set: Int) -> Int
+uses io:
+    if set == 0:
+        return 0
+    bin.raw(label)
+    let data = str.text(set)
+    for i in 0..<data.len:
+        let b = wire.view_byte(data, i)
+        if b == 0:
+            bin.raw(", ")
+        else:
+            bin.byte0(b)
+    return bin.byte0(10)
+
+func changes(fd: Int, kind: Int, title: borrow String) -> Int
+uses io:
+    var i = 0
+    var printed = false
+    while i < selected:
+        let start = i
+        let hash = fingerprints[names[i]]
+        var old = 0
+        var current = 0
+        while i < selected && fingerprints[names[i]] == hash && names[i] < split:
+            old += occurrences[names[i]]
+            i += 1
+        let middle = i
+        while i < selected && fingerprints[names[i]] == hash:
+            current += occurrences[names[i]]
+            i += 1
+        if kind == 1 && current <= old || kind == 2 && current >= old:
+            continue
+        if kind == 3 && current != old:
+            continue
+        let before = hint_set(start, middle)
+        let after = hint_set(middle, i)
+        if kind == 3 && (before == 0 || after == 0 || before == after):
+            continue
+        if !printed:
+            bin.raw(title)
+            printed = true
+        bin.raw("- ")
+        str.emit(hash)
+        bin.raw(": ")
+        bin.number(old)
+        bin.raw(" -> ")
+        bin.number(current)
+        bin.byte0(10)
+        display("  previous paths: ", before)
+        display("  candidate paths: ", after)
+        flush(fd)
+    return 0
+
+func compare_update() -> Int
+uses io:
+    let old = collect(previous_file)
+    split = selected
+    let current = collect(baseline)
+    sort(0, selected)
+    var fd = 1
+    if current > old:
+        fd = 2
+        bin.raw("line length baseline allowances cannot grow\n")
+    else:
+        bin.raw("line length baseline update OK\n")
+    bin.raw("previous allowances: ")
+    bin.number(old)
+    bin.raw("\ncandidate allowances: ")
+    bin.number(current)
+    bin.byte0(10)
+    flush(fd)
+    changes(fd, 1, "added fingerprints:\n")
+    changes(fd, 2, "removed fingerprints:\n")
+    changes(fd, 3, "moved fingerprints:\n")
+    return fd - 1

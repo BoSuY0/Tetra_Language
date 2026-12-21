@@ -1,0 +1,221 @@
+// Linux x64 test runners only. Keep history and other Tetra caches outside
+// this directory. Count pinned and busy images against the same byte limit.
+module driver.results
+
+const MAX_RUNNERS: Int = 8192
+const RECORD: Int = 6
+var byte_limit: i64
+var lifetime: i64
+var reserve_bytes: i64
+var volume: [32]u64
+var stamps: ptr
+var heap: ptr
+var remaining: Int
+var population: Int
+var occupied: i64
+var pinned_bytes: i64
+var reclaimed: i64
+var removed: Int
+var replacing: Int = -1
+
+func cache_policy() -> Bool
+uses io:
+    byte_limit = cache.limit("TETRA_TEST_CACHE_BYTES", 536870912i64)
+    lifetime = cache.limit("TETRA_TEST_CACHE_AGE_SECONDS", 2592000i64)
+    reserve_bytes = cache.limit("TETRA_TEST_CACHE_RESERVE_BYTES", 67108864i64)
+    return byte_limit > 0i64 && lifetime > 0i64 && reserve_bytes >= 0i64
+
+func runner_lock(writer: Bool) -> Bool
+uses io:
+    var how = 5u64
+    if writer:
+        how = 6u64
+    let end = clock.now() + 500000000i64
+    while true:
+        let rc = linux.syscall2(73u64, directory as u64, how)
+        if rc == 0i64:
+            return true
+        let now = clock.now()
+        if rc != -11i64 && rc != -4i64 || now >= end:
+            return false
+        clock.until(now + 1000000i64)
+    return false
+
+// Check free space before touching an old entry. Do not promise to reclaim
+// physical blocks from sparse, compressed or copy-on-write files.
+func room_on_disk(size: Int) -> Bool
+uses io:
+    unsafe:
+        let dst = volume.ptr as *mut u64
+        if linux.syscall2(138u64, directory as u64, dst as u64) != 0i64:
+            return false
+    let block = volume[1]
+    let available = volume[4]
+    if block == 0u64 || block > 1073741824u64 || available > 9223372036854775807u64:
+        return false
+    let need = (reserve_bytes as u64 + block - 1u64) / block
+    let writing = (size as u64 + block - 1u64) / block
+    return available >= need + writing + 1u64
+
+func valid_stamp(entry: borrow files.CacheEntry) -> Bool
+uses io:
+    return entry.bytes >= 0i64 && entry.modified >= 0i64 && entry.changed >= 0i64 &&
+        entry.modified <= clock.wall()
+
+func expired(modified: i64) -> Bool
+uses io:
+    return (clock.wall() - modified) / 1000000000i64 >= lifetime
+
+func runner_name(name: wire.View) -> Bool:
+    if name.len != 64:
+        return false
+    for i in 0..<64:
+        let c = wire.view_byte(name, i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            return false
+    return true
+
+func runner_key(at: Int) -> Int
+uses io:
+    return table.load(stamps, at) as Int
+
+func earlier(a: Int, b: Int) -> Bool
+uses io:
+    let first = table.load(stamps, a + 1)
+    let second = table.load(stamps, b + 1)
+    return first < second || first == second && str.compare(runner_key(a), runner_key(b)) < 0
+
+func enqueue(at: Int) -> Int
+uses io:
+    var i = remaining
+    remaining += 1
+    while i > 0:
+        let parent = (i - 1) / 2
+        let prior = table.read(heap, parent)
+        if !earlier(at, prior):
+            break
+        table.write(heap, i, prior)
+        i = parent
+    return table.write(heap, i, at)
+
+func oldest() -> Int
+uses io:
+    let first = table.read(heap, 0)
+    remaining -= 1
+    let last = table.read(heap, remaining)
+    var i = 0
+    while i * 2 + 1 < remaining:
+        var j = i * 2 + 1
+        if j + 1 < remaining && earlier(table.read(heap, j + 1), table.read(heap, j)):
+            j += 1
+        let child = table.read(heap, j)
+        if !earlier(child, last):
+            break
+        table.write(heap, i, child)
+        i = j
+    table.write(heap, i, last)
+    return first
+
+func remember_entry(name: wire.View, entry: borrow files.CacheEntry) -> Bool
+uses io:
+    if population >= MAX_RUNNERS || !valid_stamp(entry) || entry.bytes >= 16777216i64:
+        return miss("cannot bound runner inventory")
+    let id = str.intern(name)
+    let at = population * RECORD
+    population += 1
+    table.store(stamps, at, id as i64)
+    table.store(stamps, at + 1, entry.modified)
+    table.store(stamps, at + 2, entry.changed)
+    table.store(stamps, at + 3, entry.device)
+    table.store(stamps, at + 4, entry.inode)
+    table.store(stamps, at + 5, entry.bytes)
+    if id == key:
+        if entry.mode != 384 || prior_runner.mode != 384 || !matches_entry(at, prior_runner):
+            return miss("runner already published or changed")
+        replacing = at
+    else:
+        occupied += entry.bytes
+        if entry.mode == 384:
+            enqueue(at)
+        else:
+            pinned_bytes += entry.bytes
+    return true
+
+func matches_entry(at: Int, entry: borrow files.CacheEntry) -> Bool
+uses io:
+    return entry.mode == 384 && entry.modified == table.load(stamps, at + 1) &&
+        entry.changed == table.load(stamps, at + 2) && entry.device == table.load(stamps, at + 3) &&
+        entry.inode == table.load(stamps, at + 4) && entry.bytes == table.load(stamps, at + 5)
+
+func inventory_runners() -> Bool
+uses io:
+    entries.start(0)
+    while true:
+        let step = entries.try_advance(directory, 0)
+        if step < 0:
+            return miss("incomplete runner inventory")
+        if step == 0:
+            return true
+        let name = entries.name(0)
+        if !runner_name(name):
+            continue
+        if entries.kind(0) != 8:
+            return miss("unexpected runner file type")
+        let fd = files.open(directory, name, 2097152)
+        if fd < 0:
+            return miss("runner disappeared during inventory")
+        let entry = files.cache_entry(fd)
+        linux.close(fd as i64)
+        if entry.mode != 384 && entry.mode != 256:
+            return miss("unsafe runner metadata during inventory")
+        if !remember_entry(name, entry):
+            return false
+    return false
+
+func record_reclaimed() -> Int
+uses io:
+    if removed > 0:
+        bin.rewind(0)
+        bin.raw("test cache: removed=")
+        bin.number(removed)
+        bin.raw(" reclaimed_bytes=")
+        bin.decimal64(reclaimed as u64)
+        bin.byte0(10)
+        bin.send(2)
+        bin.rewind(0)
+    return removed
+
+func make_room(size: Int) -> Bool
+uses io:
+    if size as i64 > byte_limit:
+        return miss("runner exceeds byte budget")
+    if !room_on_disk(size):
+        return miss("insufficient or unknown disk space")
+    stamps = table.wide(MAX_RUNNERS * RECORD)
+    heap = table.reserve(MAX_RUNNERS)
+    defer:
+        stamps = table.release(stamps)
+        heap = table.release(heap)
+        record_reclaimed()
+    if !inventory_runners():
+        return false
+    var count = population
+    if replacing < 0:
+        count += 1
+    let limit = byte_limit - size as i64
+    if pinned_bytes > limit:
+        return miss("pinned runners prevent publication within budget")
+    while remaining > 0:
+        let at = oldest()
+        if occupied <= limit && count <= MAX_RUNNERS && !expired(table.load(stamps, at + 1)):
+            break
+        if retire(at, false):
+            occupied -= table.load(stamps, at + 5)
+            count -= 1
+    if occupied > limit || count > MAX_RUNNERS:
+        return miss("protected runners prevent publication within budget")
+    if replacing >= 0 && !retire(replacing, repair):
+        return miss("prior runner is busy or changed")
+    if removed > 0 && linux.fsync(directory as i64) != 0i64:
+        return miss("cannot synchronize runner cleanup")
+    return room_on_disk(size) || miss("disk reserve changed before publication")

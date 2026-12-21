@@ -1,0 +1,55 @@
+module main
+
+func toon_trial(src: borrow wire.Buffer, n: Int) -> Int
+uses io:
+    var json = wire.allocate(strict_json.MAX_BYTES)
+    var token = wire.allocate(16)
+    var decoded = wire.allocate(strict_json.MAX_BYTES)
+    defer:
+        wire.close(json)
+        wire.close(token)
+        wire.close(decoded)
+    require(json.status == 0 && token.status == 0 && decoded.status == 0, "TOON workspace")
+    let size = decoder.decode(wire.view(src, 0, n), decoder.fuzz_options(), json)
+    require(size >= 0, "TOON decoder workspace exceeded")
+    if size == 0:
+        bin.byte0(0)
+        bin.raw(decoder.error_code())
+        return TOON
+    require(strict_json.ordered_extended(json, size, token, decoded) > 0,
+        "invalid or oversized decoded JSON")
+    bin.byte0(1)
+    blob(wire.view(json, 0, size))
+    require(toon.encode(json, decoded) >= 0, "TOON re-encoding failed")
+    return TOON
+
+func inspect_toon(src: wire.View, result: wire.View) -> Int
+uses io:
+    if wire.view_byte(result, 0) == 0:
+        let code = response_slice(result, 1, result.len - 1)
+        require(known_toon_code(code), "unknown TOON refusal")
+        return record_encoding(src, result, -1)
+    require(wire.view_byte(result, 0) == 1, "invalid TOON decision")
+    let compact = response_blob(result, 1)
+    require(owned_document(compact) > 0, "invalid TOON decoder JSON")
+    check_toon_body(result, compact.len)
+    bin.rewind(0)
+    return record_encoding(src, result, result.len)
+
+func known_toon_code(code: wire.View) -> Bool:
+    return files.equal(code, "TOON_PARSE_INVALID_SCALAR") ||
+        files.equal(code, "TOON_PARSE_INVALID_UTF8") ||
+        files.equal(code, "TOON_PARSE_MULTIPLE_TOP_LEVEL") ||
+        files.equal(code, "TOON_PARSE_DUPLICATE_KEY") ||
+        files.equal(code, "TOON_PARSE_BAD_ARRAY_LENGTH") ||
+        files.equal(code, "TOON_PARSE_ROW_COUNT_MISMATCH") ||
+        files.equal(code, "TOON_PARSE_COLUMN_COUNT_MISMATCH") ||
+        files.equal(code, "TOON_PARSE_INDENT") ||
+        files.equal(code, "TOON_LIMIT_INPUT") ||
+        files.equal(code, "TOON_LIMIT_OUTPUT") ||
+        files.equal(code, "TOON_LIMIT_DEPTH") ||
+        files.equal(code, "TOON_LIMIT_ARRAY_ITEMS") ||
+        files.equal(code, "TOON_LIMIT_OBJECT_KEYS") ||
+        files.equal(code, "TOON_LIMIT_VALUES") ||
+        files.equal(code, "TOON_LIMIT_LINE") ||
+        files.equal(code, "TOON_LIMIT_STRING")

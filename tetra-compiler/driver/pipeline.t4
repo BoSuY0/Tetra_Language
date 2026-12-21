@@ -37,7 +37,7 @@ uses io:
     var i: Int = 0
     while i < count:
         var n: Int = 0
-        while n < host.jobs() && i < count:
+        while n < process.compiler_limit(host.jobs()) && i < count:
             let pid = process.fork()
             if pid == 0:
                 host.configure(manifest.platform_at(i))
@@ -96,10 +96,18 @@ uses io:
                 if driver.reuse_declarations():
                     return driver.publish_link()
                 started = host.tick()
+            if context.test_count() != 0:
+                catalog.package_root(context.test_id(0))
+                var member = 1
+                while member < context.test_count():
+                    catalog.package_member(context.read_test(member), context.test_id(member))
+                    member += 1
             catalog.declare_module(1)
+            if context.test_count() != 0:
+                catalog.declare_package()
             if turns:
                 catalog.bind_turn()
-            if host.testing() && suite.size() == 0:
+            if host.testing() && suite.order() == 0:
                 return 0
             if !host.mesh():
                 break

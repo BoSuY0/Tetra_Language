@@ -1,0 +1,79 @@
+// The Go parser accepts the four controls in native_frontend. Exercise the
+// stricter policy through real callers, separately from the matching rows.
+module main
+
+const DEMO: String = "capsule Demo:\nid \"tetra://demo\"\nversion \"1.2.3\"\n"
+const OUTSIDE: String = "line 4: expected a relative path within the project\n"
+
+func policy_project(name: borrow String, fields: borrow String) -> Int
+uses io:
+    enter(name)
+    if fields.len == 0:
+        bin.raw("capsule Demo:\nid \"tetra://\"\nversion \"1.2.3\"\n")
+    else:
+        bin.raw(DEMO)
+        bin.raw(fields)
+    input("Capsule.t4", str.text(str.capture(0)))
+    // All possible entry names exist. A lookup error cannot explain a refusal.
+    input("main.t4", wire.text_view("func main() -> Int:\n    return 17\n"))
+    input("first.t4", wire.text_view("func main() -> Int:\n    return 23\n"))
+    return input("second.t4", wire.text_view("func main() -> Int:\n    return 42\n"))
+
+func policy_reject(options: borrow String, reason: borrow String) -> Int
+uses io, link:
+    var cmd = driver()
+    words(cmd, options)
+    let id = command_id()
+    let status = launch(cmd, id)
+    if status != 1 || out.len != 0 || !files.equal(err, reason):
+        stream.write(2, err)
+        return host.failure("wrong Capsule policy result: ", str.text(id))
+    absent("Tetra.lock")
+    return absent("product")
+
+func policy_case(name: borrow String, fields: borrow String, reason: borrow String) -> Int
+uses io, link:
+    policy_project(name, fields)
+    policy_reject("project info", reason)
+    policy_reject("check", reason)
+    return policy_reject("build -o product", reason)
+
+func policy_valid() -> Int
+uses io, link:
+    policy_project("valid", "entry second.t4\nsource src\n")
+    let src = files.create_dir(folder, wire.text_view("src"))
+    linux.close(src as i64)
+    let dir = str.intern(files.current_dir())
+    let path = paths.child(dir, "second.t4")
+    var info = driver()
+    words(info, "project info")
+    let mark = bin.pos()
+    bin.raw("Project root: ")
+    str.emit(dir)
+    bin.raw("\nCapsule: ")
+    str.emit(paths.child(dir, "Capsule.t4"))
+    bin.raw("\nEntry: ")
+    str.emit(path)
+    bin.raw("\nSource roots: src\nTargets: \n")
+    observe(info, 0, str.capture(mark))
+    var check_cmd = driver()
+    arg(check_cmd, "check")
+    let entry = str.join(path, "\n", 0)
+    observe(check_cmd, 0, str.join(0, "Checked: ", entry))
+    invoke("build -o product", 0, "Built: product\n")
+    execute("product", "./product", 42, "")
+    return absent("Tetra.lock")
+
+func capsule_cases() -> Int
+uses io, link:
+    native_stage = true
+    save(str.literal("main.t4"), wire.text_view("func main() -> Int:\n    return 37\n"))
+    enter("outside")
+    input("other.t4", wire.text_view("module other\n"))
+    policy_valid()
+    policy_case("id", "", "line 2: invalid Capsule ID\n")
+    policy_case("source", "source ../outside\n", OUTSIDE)
+    policy_case("entry", "entry ../main.t4\n", OUTSIDE)
+    let duplicate = "line 5: duplicate Capsule field\n"
+    policy_case("duplicate", "entry first.t4\nentry second.t4\n", duplicate)
+    return require(calls == 16, "incomplete Capsule policy checks")

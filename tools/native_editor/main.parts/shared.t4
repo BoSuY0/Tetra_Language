@@ -1,0 +1,79 @@
+module main
+
+func completion(index: Int) -> Int
+uses io:
+    var i = array(index, -1)
+    while i < next(index):
+        if str.is(string(i, "label"), "answer"):
+            return 0
+        i = next(i)
+    return host.fail("missing answer completion")
+
+// Inputs are decoded JSON strings. Count UTF-16 units, but splice at a
+// UTF-8 boundary. A position between surrogate halves is not an edit site.
+func insert_at(source: wire.View, index: Int) -> Int
+uses io:
+    let range = field(index, "range")
+    let start = field(range, "start")
+    let row = doc.integer(reply, start, "line")
+    let column = doc.integer(reply, start, "character")
+    require(row >= 0 && column >= 0, "missing insertion position")
+    span(range, row, column, column)
+    var line = 0
+    var col = 0
+    var i = 0
+    while i < source.len && (line != row || col != column):
+        let c = wire.view_byte(source, i)
+        if c == 10:
+            line += 1
+            col = 0
+        else:
+            col += 1
+            if c >= 240:
+                col += 1
+        i += 1
+        while i < source.len && (wire.view_byte(source, i) & 192) == 128:
+            i += 1
+    require(line == row && col == column, "edit outside document")
+    let inserted = string(index, "newText")
+    let mark = bin.pos()
+    bin.append(paths.slice(source, 0, i))
+    str.emit(inserted)
+    bin.append(paths.slice(source, i, source.len))
+    return str.capture(mark)
+
+func apply(index: Int) -> Int
+uses io:
+    require(includes(str.text(string(index, "newText")), "uses io"), "missing effect insertion")
+    let fixed = insert_at(str.text(changed), index)
+    if dir > 0:
+        return save(str.literal("fixed.t4"), str.text(fixed))
+    return 0
+
+func shared_results() -> Int
+uses io:
+    initialize("1")
+    publication(FIXTURE, 1, 0)
+    let symbol = array(result("2"), -1)
+    same(symbol, "name", "answer")
+    span(field(symbol, "selectionRange"), 0, 6, 12)
+    let hover = field(result("3"), "contents")
+    same(hover, "kind", "markdown")
+    require(includes(str.text(string(hover, "value")), "const answer:"), "missing constant hover")
+    completion(result("4"))
+    location(array(result("5"), 1), FIXTURE, 0, 6, 12)
+    let refs = array(result("6"), 2)
+    location(refs, FIXTURE, 0, 6, 12)
+    location(next(refs), FIXTURE, 3, 9, 15)
+    let rename = changes(result("7"), FIXTURE, 2)
+    edit(rename, 0, 6, 12, "value")
+    edit(next(rename), 3, 9, 15, "value")
+    require(string(array(result("8"), -1), "newText") == formatted, "wrong formatting edit")
+    let issue = publication(FIXTURE, 2, -1)
+    same(issue, "message", "function 'main' uses effect 'io' but does not declare it")
+    same(issue, "code", "TETRA2001")
+    let item = array(result("9"), -1)
+    same(item, "title", "Add uses io to function main")
+    apply(changes(field(item, "edit"), FIXTURE, 1))
+    shutdown("10")
+    return require(replies == 12, "incomplete shared session")

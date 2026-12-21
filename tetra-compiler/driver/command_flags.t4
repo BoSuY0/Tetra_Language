@@ -55,6 +55,8 @@ uses io:
         flags.declare("link-object* link-obj* l* L* linker: islands-debug")
     if testing:
         flags.declare("run: timeout: report: format: nocapture require-tests")
+        flags.declare("list timings test-cache test-graph test-bundle")
+        flags.declare("test-mutations: test-products test-package test-schedule")
         flags.declare("all-targets brutal abi atomic-stress fuzz")
         flags.declare("cpu: pgo-gen: pgo-use: no-pie nostdlib")
         if bench:
@@ -178,6 +180,10 @@ uses io:
     var state = 1
     if end < token.len:
         state = boolean(at + end + 1)
+    if switches[key] != 0 && (str.is(name, "test-graph") || str.is(name, "test-bundle") ||
+       str.is(name, "test-products") || str.is(name, "test-package") ||
+       str.is(name, "test-schedule")):
+        return host.error_status(2, "duplicate --", str.text(name))
     toggle(name, state)
     return host.next_arg(at)
 
@@ -221,6 +227,18 @@ uses io:
         i += 1
     return 0
 
+// Only an omitted operand can select a loose main file. Leave directories
+// and projects to the Capsule resolver, including any policy errors there.
+func default_source() -> Int
+uses io:
+    if paths.discover(str.literal("."), "Capsule.t4") != 0:
+        return 0
+    if paths.kind(str.literal("main.t4")) == 0 && paths.kind(str.literal("main.tetra")) == 8:
+        bin.raw("main.tetra")
+    else:
+        bin.raw("main.t4")
+    return bin.byte0(0)
+
 // -1: another command, 0: normalized, 1: show usage.
 pub func prepare(op: Int, first: Int) -> Int
 uses io:
@@ -236,6 +254,7 @@ uses io:
     grammar()
     bin.rewind(0)
     var literal = false
+    var positional = false
     var cursor = first
     while cursor < host.end_args():
         let arg = host.argument_view(cursor)
@@ -247,6 +266,7 @@ uses io:
             cursor = flag(cursor)
             continue
         else:
+            positional = true
             if listing && !help:
                 // Like the reference FlagSet, stop at the first positional.
                 literal = true
@@ -261,6 +281,8 @@ uses io:
         bin.rewind(0)
         return 1
     finish()
+    if !positional && (build || check || run) && op == host.next_arg(0):
+        default_source()
     while cursor < host.end_args():
         bin.append(host.argument_view(cursor))
         bin.byte0(0)

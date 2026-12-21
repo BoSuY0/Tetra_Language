@@ -1,0 +1,53 @@
+// A review is a local assertion, not a waiver. Bind it to the exact
+// baseline, mutant bytes and product set observed by the reviewer.
+module main
+
+var review_path: Int
+var review_hash: Int
+var reviewed_products: [100]Int
+
+func review_text(d: borrow doc.Document, row: Int, key: borrow String) -> Int
+uses io:
+    let value = str.text(field(d, row, key))
+    var i = 0
+    while i < value.len:
+        if wire.view_byte(value, i) > 32:
+            return 0
+        i += 1
+    return reject("missing mutation review text")
+
+func load_reviews(d: inout doc.Document) -> Int
+uses io:
+    evidence(d, experiment, "review.json", review_hash)
+    let at = doc.field(d, 0, "equivalents")
+    let list = doc.token(d, at)
+    if !object(d, 0, 9) || !doc.matches(d, doc.field(d, 0, "schema"),
+       "tetra.verify.equivalents.v1") || field(d, 0, "file") != experiment_file ||
+       hash_field(d, 0, "source_sha256") != hashes[subject] ||
+       hash_field(d, 0, "sources_sha256") != snapshot ||
+       hash_field(d, 0, "compiler_sha256") != compiler ||
+       hash_field(d, 0, "registry_sha256") != plan ||
+       hash_field(d, 0, "graph_sha256") != trial_graphs[0] ||
+       hash_field(d, 0, "products_sha256") != trial_products[0] ||
+       list.kind != codec.ARRAY || list.next == at + 1:
+        return reject("invalid or stale mutation review")
+    var row = at + 1
+    while row < list.next:
+        let index = doc.integer(d, row, "index")
+        if !object(d, row, 5) || index < 0 || index >= mutations || reviewed_products[index] != 0 ||
+           hash_field(d, row, "variant_sha256") != mutant_hashes[index]:
+            return reject("unknown or repeated mutation review")
+        review_text(d, row, "reviewer")
+        review_text(d, row, "reason")
+        reviewed_products[index] = hash_field(d, row, "products_sha256")
+        row = doc.token(d, row).next
+    return 0
+
+func verify_reviews() -> Int
+uses io:
+    var i = 0
+    while i < mutations:
+        if reviewed_products[i] != 0 && (i >= graded || grades[i] != EQUIVALENT):
+            return reject("equivalence review not confirmed by a unique surviving mutant")
+        i += 1
+    return 0

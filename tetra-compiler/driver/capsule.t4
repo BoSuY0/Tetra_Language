@@ -2,10 +2,12 @@
 // separately so graph traversal never depends on the current input buffer.
 module driver.capsule
 
+import driver.document as data
 import driver.fields as line
 import driver.grants as grants
 import driver.paths as paths
 import driver.spelling as str
+import driver.structured as structured
 import lib.core.wire as wire
 import runtime.column as table
 import runtime.files as files
@@ -32,6 +34,7 @@ var heads: ptr
 var locations: [1024]Int
 var documents: [1024]Int
 var policies: [1024]Bool
+var native_fields: [1024]Bool
 var count: Int
 var size: Int
 
@@ -47,6 +50,9 @@ pub func source(doc: Int) -> Int:
 
 pub func strict(doc: Int) -> Bool:
     return policies[doc]
+
+pub func declares_native(doc: Int) -> Bool:
+    return native_fields[doc]
 
 pub func first(doc: Int, kind: Int) -> Int
 uses io:
@@ -100,7 +106,7 @@ uses io:
     while i != 0:
         let order = compare(i, kind, a, b, c)
         if order == 0:
-            if kind == SOURCE:
+            if kind == SOURCE || kind == NATIVE:
                 return i
             return line.fail("duplicate Capsule value")
         if order > 0:
@@ -210,7 +216,16 @@ uses io:
     if a == 0 || n < 1 || kind < POLICY && n > 1:
         return line.fail("expected a single nonempty value")
     if kind == NAME:
-        return insert(doc, kind, line.trim(a, 58), 0, 0)
+        let name = line.trim(a, 58)
+        let raw = str.text(name)
+        for i in 0..<raw.len:
+            let c0 = wire.view_byte(raw, i)
+            if c0 == 47 || c0 == 92 || c0 == 0:
+                return line.fail("invalid Capsule name")
+        return insert(doc, kind, name, 0, 0)
+    if index == 1 && (kind == ID || kind == VERSION || kind == EFFECT ||
+       kind == PERMISSION) && !line.is_quoted(index):
+        return line.fail("expected quoted Capsule field")
     if kind == ID:
         if !line.starts(a, "tetra://") || str.text(a).len == 8:
             return line.fail("invalid Capsule ID")
@@ -227,26 +242,29 @@ uses io:
     else if kind == TARGET:
         return insert(doc, kind, platform(a), 0, 0)
     else if kind == EFFECT || kind == PERMISSION:
-        return insert(doc, kind, grants.normalize(a, kind == EFFECT), 0, 0)
+        let normalized = grants.normalize(a, kind == EFFECT)
+        if kind == PERMISSION && find(doc, EFFECT, normalized) != 0:
+            return line.fail("duplicate Capsule value")
+        return insert(doc, kind, normalized, 0, 0)
     else if kind == DEP && n >= 2 && n <= 3:
-        if !line.starts(a, "tetra://") || !version.constraint(str.text(b)):
+        if !version.constraint(str.text(b)):
             return line.fail("invalid dependency ID or constraint")
+        var id = a
+        if !line.starts(a, "tetra://"):
+            id = str.join(0, "tetra://", a)
         var path = c
         if c != 0 && !line.starts(c, "git+"):
             path = paths.clean(str.text(c))
-        return insert(doc, kind, a, b, path)
+        return insert(doc, kind, id, b, path)
     else if kind == POLICY && n == 2:
         return policy(doc, a, b)
     else if kind == ARTIFACT && n >= 2 && n <= 3:
         return artifact(doc, a, b, c)
     else if kind == SERVICE && n == 3:
-        return insert(doc, kind, a, b, c)
+        return service(doc, a, b, c)
     else if kind == NATIVE && n >= 2:
-        var i = index + 1
-        while i < line.size():
-            insert(doc, kind, line.trim(a, 58), line.get(i), 0)
-            i += 1
-        return 0
+        native_fields[doc] = true
+        return native_values(doc, line.trim(a, 58), index + 1)
     else:
         return line.fail("unknown Capsule field or missing value")
     return insert(doc, kind, a, b, c)
@@ -281,7 +299,7 @@ uses io:
     line.start(body)
     var section: Int = 0
     var schema = false
-    while line.next():
+    while line.next_capsule(section == NATIVE):
         let name = line.trim(line.get(0), 58)
         let kind = field(name)
         if str.is(name, "allow"):
@@ -289,7 +307,8 @@ uses io:
         if line.size() == 1 && kind >= SOURCE:
             section = kind
         else if str.is(name, "manifest"):
-            if schema || line.size() != 2 || !str.is(line.get(1), "tetra.capsule.v1"):
+            if schema || line.size() != 2 || !line.is_quoted(1) ||
+               !str.is(line.get(1), "tetra.capsule.v1"):
                 return line.fail("invalid or duplicate manifest schema")
             schema = true
             section = 0

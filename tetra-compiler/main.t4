@@ -10,14 +10,15 @@ import driver.lsp as lsp
 import driver.tests as tests
 import driver.watch as watch
 import frontend.catalog as catalog
-import ir.suite as suite
 import runtime.analysis as analysis
 import runtime.host as host
 import runtime.resident as resident
 import runtime.session as daemon
+import runtime.process as process
 
 func main() -> Int
 uses alloc, io, islands, mem:
+    process.enter()
     var early = cli.dispatch()
     if early == -2 && resident.active():
         early = cli.dispatch()
@@ -54,6 +55,8 @@ uses alloc, io, islands, mem:
         catalog.register(0)
     else:
         if !context.prepare():
+            if context.test_count() != 0:
+                return host.fail("test package lost its Capsule")
             capsule = host.manifest()
         if host.history() && capsule < 0:
             return host.fail("eco requires a Capsule directory")
@@ -62,7 +65,7 @@ uses alloc, io, islands, mem:
         if capsule < 0 && !pipeline.configure():
             return 0
     let result = pipeline.compile(capsule)
-    if host.testing() && result == 0 && suite.size() != 0:
+    if host.testing() && result == 0:
         return tests.execute()
     if host.writing():
         return history.run(command)

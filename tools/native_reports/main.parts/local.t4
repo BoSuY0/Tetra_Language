@@ -1,0 +1,106 @@
+// Local validation checks the report, not whether the run passed. It has
+// no plan or retained observation and cannot establish a shadow verdict.
+module main
+
+func local_log(fd: Int, path: Int) -> Int
+uses io:
+    // O_PATH checks the entry without reading a device or waiting on a FIFO.
+    let file = files.open(fd, files.suffix(str.text(path), 5), 2097152)
+    if file < 0:
+        return reject("missing step log: ", str.text(path))
+    defer:
+        linux.close(file as i64)
+    return require(files.kind(file) == 8, "expected regular step log")
+
+// A bound failure diagnostic checks the rows but binds its primary log
+// separately. Missing auxiliary logs must never replace that failure.
+func validate_rows(list: Int, failed: Int, logs: Int) -> Int
+uses io:
+    var ordinal = 1
+    var count = 0
+    var row = list + 1
+    while row < next(list):
+        if logs >= 0:
+            object(row, "name status duration_seconds exit_code command log")
+        let name = label(row, "name")
+        let command = label(row, "command")
+        require(name != 0 && !seen[name], "missing or duplicate step name")
+        seen[name] = true
+        require(command != 0, "missing command")
+        require(integer(row, "duration_seconds") >= 0, "negative duration")
+        require(field(row, "exit_code", json.NUMBER) >= 0, "missing exit code")
+        let status = label(row, "status")
+        let code = integer(row, "exit_code")
+        if str.is(status, "fail"):
+            require(code != 0, "failed row with zero exit")
+            count += 1
+        else:
+            require(str.is(status, "pass") && code == 0, "invalid passing step")
+        let path = label(row, "log")
+        log_name(path, ordinal)
+        if logs >= 0:
+            local_log(logs, path)
+            if step_count > 0 && str.is(name, "repo test script"):
+                require(canonical_command(command), "wrong repository test invocation")
+        ordinal += 1
+        row = next(row)
+    require(failed == count, "incorrect failure total")
+    return ordinal - 1
+
+func local_smoke(root: Int) -> Int
+uses io:
+    var host_pin = 0
+    for i in 0..<smoke_count:
+        let file = smoke_files[i]
+        read_shadow(root, file, 0)
+        var run = runtime_smoke[i]
+        // The wrapper may copy the host run to linux-smoke.json. Compare
+        // the raw JSON value, retaining whitespace inside the object.
+        if str.is(file, "host-smoke.json"):
+            host_pin = str.intern(digest.hex(doc.bytes(report, 0)))
+        else if str.is(file, "linux-smoke.json"):
+            run = host_pin == str.intern(digest.hex(doc.bytes(report, 0)))
+        check_smoke(i, run)
+    return 0
+
+func check_local(path: Int) -> Int
+uses io:
+    read_report(path, flags.value("format"))
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    let list = summary_fields()
+    mode_id = label(0, "mode")
+    let quick = str.is(mode_id, "quick")
+    require(quick || str.is(mode_id, "full") || str.is(mode_id, "stabilization"), "invalid mode")
+    let status = label(0, "status")
+    let pass = str.is(status, "pass")
+    require(pass || str.is(status, "fail"), "invalid status")
+    summary_times(label(0, "started_at"), label(0, "ended_at"))
+    release_fields()
+    let failed = integer(0, "failed_count")
+    if pass && !quick:
+        shadow_roster()
+    let root = files.directory(-100, str.text(report_folder), false)
+    require(root >= 0, "missing report directory")
+    defer:
+        linux.close(root as i64)
+    let logs = files.directory(root, wire.text_view("logs"), false)
+    require(logs >= 0, "missing or unsafe logs directory")
+    defer:
+        linux.close(logs as i64)
+    let rows = validate_rows(list, failed, logs)
+    require(rows > 0 && rows == integer(0, "step_count"), "incorrect step count")
+    require(pass == (failed == 0), "status disagrees with failed steps")
+    if !pass:
+        return 0
+    if quick:
+        require(seen[str.literal("compile all Go test packages")] ||
+            seen[str.literal("go test all packages")], "missing quick package step")
+        return require(seen[str.literal("json diagnostic shape")] &&
+            seen[str.literal("host smoke linux-x64")], "missing required quick step")
+    for i in 0..<step_count:
+        if !seen[required_ids[i]]:
+            return reject("missing required step: ", str.text(required_ids[i]))
+    require(rows == step_count, "unexpected additional step")
+    return local_smoke(root)

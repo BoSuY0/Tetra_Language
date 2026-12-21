@@ -1,0 +1,63 @@
+// Independent token walk, decoded object ordering and binary64 interval checks.
+module main
+
+func typed_owned(node: Int, result: wire.View, mark: Int) -> Bool
+uses io:
+    let kind = node_kind[node]
+    if kind == 34:
+        typed_text(owned_text(node))
+    else if kind == 91 || kind == 123:
+        bin.byte0(kind)
+        var item = children[node]
+        while item != 0:
+            if !typed_owned(item, result, mark):
+                return false
+            if kind == 123 && !typed_owned(item + 1, result, mark):
+                return false
+            item = following[item]
+        bin.byte0(kind + 2)
+    else if kind == 110 || kind == 116 || kind == 102:
+        bin.byte0(kind)
+    else:
+        return rounded_number(owned_text(node), result, bin.pos() - mark)
+    return true
+
+func scan_expected(valid: Bool, bytes: Int) -> Int:
+    let simple = valid && !escaped_key
+    let standard = valid && max_depth <= 256
+    let tight = valid && max_depth <= 3 && value_count <= 12 && max_keys <= 3 && max_items <= 3
+    bit(standard && simple)
+    bit(standard)
+    bit(simple)
+    bit(valid)
+    bit(standard && simple)
+    bit(standard)
+    bit(tight && simple && max_raw <= 4)
+    bit(tight && bytes <= 400 && max_string <= 4)
+    bit(simple && value_count <= 6)
+    bit(valid && value_count <= 6)
+    bit(simple && max_depth <= 1)
+    return bit(valid && max_depth <= 1)
+
+func inspect_strict(src: wire.View, result: wire.View) -> Int
+uses io:
+    let valid = owned_document(src) != 0
+    let mark = bin.pos()
+    var status = result.len
+    if encoding == JSON_SCAN:
+        scan_expected(valid, src.len)
+        if !valid || max_depth > 256:
+            status = -1
+    else if !valid || src.len > 1048576 || max_depth > 64 || max_keys > 4096 || max_items > 4096 ||
+       value_count > 8192 || max_string > 65536:
+        bin.byte0(0)
+        status = -1
+    else if wire.view_byte(result, 0) == 2:
+        require(contains_overflow(), "spurious typed JSON overflow")
+        bin.byte0(2)
+    else:
+        bin.byte0(1)
+        require(typed_owned(1, result, mark), "incorrect typed JSON number")
+    require(bin.compare(bin.tail(mark), result) == 0, "strict JSON observation mismatch")
+    bin.rewind(0)
+    return record_encoding(src, result, status)

@@ -6,7 +6,7 @@ import frontend.lexer as lex
 import ir.cleanup as cleanup
 import ir.code as ir
 import lib.core.wire as wire
-import link.image as bin
+import runtime.output as bin
 import runtime.diagnostic as diagnostic
 import runtime.host as host
 import sema.environments as environments
@@ -70,7 +70,7 @@ pub func borrow() -> Int:
 pub func reborrow(ty: Int) -> Int:
     if sym.slice(ty) && sources & (INPUT | PARAMETER) == INPUT:
         sources = sources | LOCAL_LOAN
-    return borrow()
+    return borrow ()
 
 pub func explicit_borrow() -> Bool:
     return sources & loans.BORROWED != 0
@@ -326,7 +326,7 @@ uses io:
         // earlier loans. A view of a retained owner has no earlier loan.
         if suspend && sources & (PARAMETER | loans.BORROWED) != 0:
             sources = sources | PAUSED
-        borrow()
+        borrow ()
         combine(before)
     else:
         restore(before)

@@ -1,0 +1,124 @@
+// Loaded as lib.probe in a private project. The compiler holds a live
+// nested test while a sibling tries admission, times out and retries.
+module lib.probe
+
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+func mark(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 193u64, 384u32)
+        return fd >= 0i64 && linux.close(fd) == 0i64
+
+func observed(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        for i in 0..<2000:
+            let fd = linux.openat(-100i64, name.ptr as *const u8, 0u64, 0u32)
+            if fd >= 0i64:
+                return linux.close(fd) == 0i64
+            if fd != -2i64:
+                return false
+            linux.syscall3(7u64, 0u64, 0u64, 2u64)
+    return false
+
+func nested(file: borrow String) -> process.Command
+uses io:
+    var cmd = process.command("./compiler")
+    process.inherit_environment(cmd, false)
+    cmd.arg("test")
+    cmd.arg("--test-bundle")
+    cmd.arg("--jobs=4")
+    cmd.arg("--require-tests")
+    cmd.arg(file)
+    return cmd
+
+pub func occupy() -> Bool
+uses io, link:
+    // Reap the nested case after its compiler is killed.
+    if linux.syscall5(157u64, 36u64, 1u64, 0u64, 0u64, 0u64) != 0i64:
+        return false
+    var cmd = nested("hold.t4")
+    var child = process.spawn_group(cmd, 0)
+    process.close_command(cmd)
+    if child.status != 0:
+        return false
+    let ready = observed("release\x00")
+    let stopped = process.kill(child, 9)
+    let exit = process.wait(child)
+    if stopped != 0 || exit.status != 0 || exit.signal != 9:
+        return false
+    let any = (0i64 - 1i64) as u64
+    let orphan = linux.syscall4(61u64, any, 0u64, 0u64, 0u64)
+    return ready && orphan > 1i64 && linux.syscall4(61u64, any, 0u64, 1u64, 0u64) == -10i64
+
+pub func contend() -> Bool
+uses io, link:
+    if !observed("active\x00"):
+        return false
+    var cmd = nested("ok.t4")
+    var out = wire.allocate(4096)
+    var err = wire.allocate(4096)
+    defer:
+        process.close_command(cmd)
+        wire.close(out)
+        wire.close(err)
+    var child = process.spawn(cmd, 0)
+    if child.status == 0:
+        process.wait(child)
+        return false
+    if child.status != process.COMPILER_BUSY:
+        return false
+    let blocked = capture.output_group(cmd, out, err, 40)
+    if blocked.status != -linux.ETIMEDOUT || blocked.stdout_len != 0 || blocked.stderr_len != 0:
+        return false
+    if !mark("release\x00"):
+        return false
+    let run = capture.output_group(cmd, out, err, 4000)
+    let expected = "PASS recovery\nTetra tests: 1/1 passed\n"
+    return run.status == 0 && run.exit.code == 0 && run.exit.signal == 0 &&
+        run.stderr_len == 0 && run.stdout_len == expected.len && wire.equals_text(out, 0, expected)
+
+pub func multi(allowed: Bool) -> Bool
+uses io, link:
+    var cmd = nested("multi")
+    var out = wire.allocate(4096)
+    var err = wire.allocate(4096)
+    defer:
+        process.close_command(cmd)
+        wire.close(out)
+        wire.close(err)
+    let run = capture.output_group(cmd, out, err, 4000)
+    if run.status != 0 || run.exit.signal != 0:
+        return false
+    if !allowed:
+        return run.exit.code != 0 && run.stdout_len == 0 &&
+            wire.equals_text(err, 0, "nested test needs a worker")
+    let expected = "PASS first\nPASS second\nTetra tests: 2/2 passed\n"
+    return run.exit.code == 0 && run.stderr_len == 0 && run.stdout_len == expected.len &&
+        wire.equals_text(out, 0, expected)
+
+pub func build(path: borrow String) -> Bool
+uses io, link:
+    var cmd = process.command("./compiler")
+    var app = process.command(path)
+    var out = wire.allocate(4096)
+    var err = wire.allocate(4096)
+    defer:
+        process.close_command(cmd)
+        process.close_command(app)
+        wire.close(out)
+        wire.close(err)
+    cmd.arg("build")
+    cmd.arg("program.t4")
+    cmd.arg("-o")
+    cmd.arg(path)
+    let product = capture.output_group(cmd, out, err, 4000)
+    if product.status != 0 || product.exit.signal != 0 || product.exit.code != 0:
+        return false
+    let run = capture.output_group(app, out, err, 4000)
+    return run.status == 0 && run.exit.code == 0 && run.exit.signal == 0 &&
+        run.stderr_len == 0 && run.stdout_len == 3 && wire.equals_text(out, 0, "OK\n")

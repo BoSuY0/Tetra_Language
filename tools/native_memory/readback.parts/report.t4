@@ -1,0 +1,47 @@
+module main
+
+func copy_value(i: Int) -> Int
+uses io:
+    bin.raw(",\"")
+    str.emit(keys[i])
+    bin.raw("\":")
+    return doc.raw(input, values[i])
+
+// Match the reference's sorted JSON keys. Only emit validated scalar
+// tokens, never the captured streams or a reconstructed execution claim.
+func report() -> Int
+uses io:
+    bin.raw("{\"caller_attempt_id\":")
+    doc.raw(input, values[2])
+    copy_value(1)
+    copy_value(5)
+    bin.raw(",\"expectation_sha256\":\"")
+    str.emit(pin)
+    bin.byte0(34)
+    copy_value(7)
+    copy_value(10)
+    copy_value(3)
+    copy_value(4)
+    copy_value(18)
+    copy_value(17)
+    copy_value(16)
+    bin.raw(",\"receipt_sha256\":\"")
+    str.emit(sum)
+    bin.raw("\",\"receipt_size\":")
+    bin.number(length)
+    copy_value(14)
+    copy_value(15)
+    copy_value(9)
+    copy_value(8)
+    bin.raw(",\"status\":\"bytes_verified\",\"stderr_bytes\":")
+    bin.number(stderr_bytes)
+    bin.raw(",\"stdout_bytes\":")
+    bin.number(stdout_bytes)
+    bin.raw(",\"unavailable\":[\"actual rounds\",\"executed image\",\"independent plan\",")
+    bin.raw("\"applicability\",\"origin\",\"custody\",\"parent verdict\",\"independent timing\"]")
+    copy_value(13)
+    copy_value(12)
+    bin.raw("}\n")
+    if !stream.send(1, bin.view()):
+        return host.usage_error("Memory original observation could not be written")
+    return 0

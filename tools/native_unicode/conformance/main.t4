@@ -1,0 +1,188 @@
+// Linux x64 whole-file Unicode conformance. No range or short mode.
+module main
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.base64 as base64
+import lib.core.process as process
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.inflate as inflate
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+
+const USAGE: String = "conformance reference DIR ID | run|verify DIR ID COMPILER SHA256 [PROOF]"
+const TEST: String = "./compiler/tests/semantics/TestSurfaceTextUnicode17Official"
+const INPUT: String = "compiler/tests/semantics/testdata/surface_text_unicode_"
+var scratch: wire.Buffer
+var root: Int
+var dir: Int
+var attempt: Int
+var verify: Bool
+var reference: Bool
+var subject: Int
+var fixture: Int
+var fixture_size: Int
+var fixture_hash: Int
+var total: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func piece(name: borrow String) -> Int
+uses io:
+    return str.intern(read(-100, str.join(str.literal(INPUT), name, 0)))
+
+func assemble(runner: borrow String, body: borrow String, pin: borrow String) -> Int
+uses io:
+    let template = str.text(piece("runner.t4"))
+    bin.raw("module app.main\nimport lib.core.text as text\nimport lib.core.io as io\n\n")
+    var i = 0
+    while i < template.len:
+        let tail = paths.slice(template, i, template.len)
+        if lines.prefix(tail, "@STATUS@\n"):
+            str.emit(piece("status.t4"))
+            i += 9
+        else if lines.prefix(tail, "@TAG@"):
+            bin.number(tag)
+            i += 5
+        else if lines.prefix(tail, "@ROWS@"):
+            bin.number(total)
+            i += 6
+        else if lines.prefix(tail, "@RUNNER@"):
+            bin.raw(runner)
+            i += 8
+        else:
+            bin.byte0(wire.view_byte(template, i))
+            i += 1
+    bin.byte0(10)
+    str.emit(piece(body))
+    require(files.equal(digest.hex(bin.view()), pin), "checker source changed")
+    let name = str.join(subject, ".t4", 0)
+    save(name, str.text(str.capture(0)))
+    return name
+
+func bidi_suite() -> Int
+uses io, link:
+    subject = str.literal("bidi")
+    tag = 66
+    prefix = str.join(str.literal(TEST), "BidiCharacterExhaustiveRuntime", 0)
+    total = 91707
+    fixture = str.literal("tools/unicodegen/testdata/17.0.0/BidiCharacterTest.txt.gz")
+    fixture_size = 409230
+    fixture_hash = str.literal("9dc3ac3d145e65988da136d6d29f261fe1856c0cde3b5cf9f73107f35d5dbb9a")
+    pack(true, "a3e6e905ab5afbe318a96df5401d0372a04cd73ef139ab5e3cf0ae241c255488")
+    prepare(true, "895ea18e84602320f97605f1e4839fb633aa078df57bc43ccd3a19a9ccfceb6c")
+    if reference:
+        return reference_facts("79eb4e02f035274f3e55b43a84839d269b6f646d9b0c511552b68aaf3208e402")
+    let source = assemble("run_packed_bidi", "bidi.t4",
+        "4535d2ef3789fada58ba6739957deec8fc41e3b0a548eb7988052fe4fd88a5ba")
+    return run_checker(source)
+
+func line_suite() -> Int
+uses io, link:
+    subject = str.literal("line-break")
+    tag = 76
+    prefix = str.join(str.literal(TEST), "LineBreakExhaustiveRuntime", 0)
+    total = 19338
+    fixture = str.literal("tools/unicodegen/testdata/17.0.0/LineBreakTest.txt.gz")
+    fixture_size = 222617
+    fixture_hash = str.literal("45ee5e5f541bccd988ccf54c28d9ce8dee6442e54d10d4d715b8a1642a165c98")
+    pack(false, "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752")
+    prepare(false, "b5e11878b1567b42aac6ddb5785067082f201096057c1330b258ac581129468f")
+    if reference:
+        return reference_facts("e2081d94f5a29cdfddd30036b8ff1a17d7860a96ac685bcd07c63d8eb9c5e624")
+    let source = assemble("run_packed_line_break", "line_break.t4",
+        "88dc88b1c08a07b4491187fee0d23beee16adc059ba62ab2ff900ab3c3a58c46")
+    return run_checker(source)
+
+func valid_attempt(s: wire.View) -> Bool:
+    if s.len < 1 || s.len > 64:
+        return false
+    for i in 0..<s.len:
+        let c = wire.view_byte(s, i)
+        if c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57:
+            continue
+        if i == 0 || c != 45 && c != 95:
+            return false
+    return true
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let mode = host.next_arg(0)
+    let dest = host.next_arg(mode)
+    if host.argument(mode, "--feed") && dest == end:
+        return feed()
+    reference = host.argument(mode, "reference")
+    verify = host.argument(mode, "verify") || reference
+    let label = host.next_arg(dest)
+    let exe = host.next_arg(label)
+    let sha = host.next_arg(exe)
+    let seal_arg = host.next_arg(sha)
+    if reference:
+        require(label < end && exe == end, USAGE)
+    else:
+        require(sha < end && (verify && seal_arg < end && host.next_arg(seal_arg) == end ||
+            host.argument(mode, "run") && seal_arg == end), USAGE)
+    require(valid_attempt(host.argument_view(label)), "invalid attempt ID")
+    attempt = str.intern(host.argument_view(label))
+    var expected = 0
+    let target = str.intern(host.argument_view(dest))
+    require(target != 0 && paths.clean(str.text(target)) == target &&
+        !lines.prefix(str.text(target), "../") && !str.is(target, ".."), "invalid evidence path")
+    root = paths.absolute(target)
+    linux.syscall1(95u64, 63u64)
+    scratch = wire.allocate(16777217)
+    output = wire.allocate(1048577)
+    errors = wire.allocate(1048577)
+    encoded = wire.allocate(350000)
+    defer:
+        wire.close(encoded)
+        wire.close(errors)
+        wire.close(output)
+        wire.close(scratch)
+    require(scratch.status == 0 && output.status == 0 && errors.status == 0 &&
+        encoded.status == 0, "cannot allocate conformance buffers")
+    controls()
+    if reference:
+        dir = files.directory(-100, str.text(root), false)
+        require(dir >= 0, "missing reference root")
+        bidi_suite()
+        line_suite()
+        linux.close(dir as i64)
+        return stream.write(1, wire.text_view("Reference only: 27 bidi and 13 line-break calls.\n"))
+    if verify:
+        expected = str.intern(host.argument_view(seal_arg))
+        require(str.text(expected).len == 64, USAGE)
+    let approved = str.intern(host.argument_view(sha))
+    let compiler = read(-100, str.intern(host.argument_view(exe)))
+    require(compiler.len > 0 && str.intern(digest.hex(compiler)) == approved,
+        "unapproved compiler")
+    let name = str.literal("tetra")
+    if verify:
+        dir = files.directory(-100, str.text(root), false)
+        require(dir >= 0, "missing evidence root")
+    else:
+        dir = paths.directories(root, true)
+        file(dir, name, compiler, 320)
+    root_count += 1
+    require(str.intern(digest.hex(read(dir, name))) == approved, "compiler copy changed")
+    remember(name, str.text(approved))
+    facilities()
+    bidi_suite()
+    line_suite()
+    require(str.intern(digest.hex(read(dir, name))) == approved, "compiler changed during run")
+    return seal(expected)

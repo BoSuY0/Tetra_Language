@@ -1,0 +1,104 @@
+// Opaque actor references at the ABI boundary. The scheduler's private
+// slot representation and legacy one-word remote handles are not v2 IDs.
+module driver.actor_wire
+
+pub const BAD_REF_VERSION: Int = 9
+pub const BAD_REF: Int = 10
+pub const BAD_EPOCH: Int = 11
+pub const BAD_GENERATION: Int = 12
+pub const LOCAL_HANDLE: Int = 13
+pub const STALE_GENERATION: Int = 14
+pub const STALE_EPOCH: Int = 15
+pub const BAD_SUBJECT: Int = 16
+
+pub struct Reference:
+    pub remote: Bool
+    pub node: Int
+    pub incarnation: Int
+    pub slot: Int
+    pub generation: Int
+
+pub struct Identity:
+    pub value: u64
+    pub status: Int
+
+func valid_counter(value: Int) -> Bool:
+    return value >= 1 && value <= MASK
+
+func ref_status(ref: Reference) -> Int:
+    if ref.remote:
+        if !node_ok(ref.node):
+            return BAD_NODE
+        if !valid_counter(ref.incarnation):
+            return BAD_EPOCH
+    else if ref.node != 0 || ref.incarnation != 0:
+        return BAD_REF
+    if !valid_counter(ref.generation):
+        return BAD_GENERATION
+    if ref.slot < 0 || ref.slot > MASK:
+        return BAD_SUBJECT
+    return 0
+
+pub func parts(value: u64) -> Reference:
+    let high = (value >> 32) as Int
+    return Reference(remote: high & 0x8000000 != 0, node: high >> 16 & 2047,
+        incarnation: high & MASK,
+        slot: value as Int >> 16 & MASK,
+        generation: value as Int & MASK)
+
+pub func check_ref(value: u64) -> Int:
+    if value >> 60 != 1u64:
+        return BAD_REF_VERSION
+    return ref_status(parts(value))
+
+pub func identity(ref: Reference) -> Identity:
+    let status = ref_status(ref)
+    if status != 0:
+        return Identity(value: 0u64, status: status)
+    var value = 1u64 << 60 | ref.slot as u64 << 16 | ref.generation as u64
+    if ref.remote:
+        value = value | 1u64 << 59 | ref.node as u64 << 48 | ref.incarnation as u64 << 32
+    return Identity(value: value, status: 0)
+
+pub func check_generation(value: u64, current: Int) -> Int:
+    let status = check_ref(value)
+    if status != 0:
+        return status
+    if !valid_counter(current):
+        return BAD_GENERATION
+    if parts(value).generation != current:
+        return STALE_GENERATION
+    return 0
+
+pub func check_epoch(value: u64, current: Int) -> Int:
+    let status = check_ref(value)
+    if status != 0:
+        return status
+    let ref = parts(value)
+    if !ref.remote:
+        return LOCAL_HANDLE
+    if !valid_counter(current):
+        return BAD_EPOCH
+    if ref.incarnation != current:
+        return STALE_EPOCH
+    return 0
+
+pub func legacy_handle(node: Int, subject: Int) -> Identity:
+    if !node_ok(node):
+        return Identity(value: 0u64, status: BAD_NODE)
+    if subject < 0 || subject > MASK:
+        return Identity(value: 0u64, status: BAD_SUBJECT)
+    return Identity(value: 0x80000000u64 | node as u64 << 16 | subject as u64, status: 0)
+
+pub struct Handle:
+    pub node: Int
+    pub subject: Int
+    pub status: Int
+
+pub func legacy_parts(handle: Int) -> Handle:
+    if handle >= 0:
+        return Handle(node: 0, subject: 0, status: LOCAL_HANDLE)
+    let node = handle >> 16 & 127
+    if !node_ok(node):
+        return Handle(node: 0, subject: 0, status: BAD_NODE)
+    return Handle(node: node, subject: handle & MASK, status: 0)

@@ -1,0 +1,36 @@
+module tests.weekend
+
+import shift as subject
+
+test "calendar weekend 2024-2-29":
+    expect subject.weekend(2024, 2, 29) == false
+
+test "calendar weekend 2024-3-2":
+    expect subject.weekend(2024, 3, 2) == true
+
+test "calendar weekend 2024-3-3":
+    expect subject.weekend(2024, 3, 3) == true
+
+test "calendar weekend 2024-3-4":
+    expect subject.weekend(2024, 3, 4) == false
+
+test "extra weekend 2000-1-1":
+    expect subject.weekend(2000, 1, 1) == true
+
+test "calendar weekend 1900-1-1":
+    expect subject.weekend(1900, 1, 1) == false
+
+test "calendar weekend 2026-12-17":
+    expect subject.weekend(2026, 12, 17) == false
+
+test "calendar weekend 2026-12-19":
+    expect subject.weekend(2026, 12, 19) == true
+
+test "calendar weekend 2023-12-31":
+    expect subject.weekend(2023, 12, 31) == true
+
+test "calendar weekend 2028-2-29":
+    expect subject.weekend(2028, 2, 29) == false
+
+test "calendar weekend 2029-2-28":
+    expect subject.weekend(2029, 2, 28) == false

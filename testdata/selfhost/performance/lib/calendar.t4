@@ -1,0 +1,15 @@
+module lib.calendar
+
+pub func leap(year: Int) -> Bool:
+    return year % 400 == 0 || year % 4 == 0 && year % 100 != 0
+
+pub func month_days(year: Int, month: Int) -> Int:
+    if month < 1 || month > 12:
+        return 0
+    if month == 2:
+        if leap(year):
+            return 29
+        return 28
+    if month == 4 || month == 6 || month == 9 || month == 11:
+        return 30
+    return 31

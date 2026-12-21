@@ -1,0 +1,72 @@
+module driver.toon_decode
+
+const SCALAR: Int = 1
+const UTF8: Int = 2
+const MULTIPLE: Int = 3
+const DUPLICATE: Int = 4
+const ARRAY_COUNT: Int = 5
+const ROW_COUNT: Int = 6
+const COLUMN_COUNT: Int = 7
+const INDENT: Int = 8
+const INPUT: Int = 9
+const OUTPUT: Int = 10
+const DEPTH: Int = 11
+const ITEMS: Int = 12
+const KEYS: Int = 13
+const VALUES: Int = 14
+const LINE: Int = 15
+const STRING_BYTES: Int = 16
+
+var reason: Int
+var values: Int
+
+func reject(error_id: Int) -> Int:
+    if reason == 0:
+        reason = error_id
+    return 0
+
+func invalid(error_id: Int) -> Bool:
+    reject(error_id)
+    return false
+
+func reserve(count: Int) -> Bool:
+    if count > settings.values - values:
+        return invalid(VALUES)
+    values += count
+    return true
+
+// Valid only for a rejected document, until the next decode.
+pub func error_code() -> String:
+    if reason == SCALAR:
+        return "TOON_PARSE_INVALID_SCALAR"
+    if reason == UTF8:
+        return "TOON_PARSE_INVALID_UTF8"
+    if reason == MULTIPLE:
+        return "TOON_PARSE_MULTIPLE_TOP_LEVEL"
+    if reason == DUPLICATE:
+        return "TOON_PARSE_DUPLICATE_KEY"
+    if reason == ARRAY_COUNT:
+        return "TOON_PARSE_BAD_ARRAY_LENGTH"
+    if reason == ROW_COUNT:
+        return "TOON_PARSE_ROW_COUNT_MISMATCH"
+    if reason == COLUMN_COUNT:
+        return "TOON_PARSE_COLUMN_COUNT_MISMATCH"
+    if reason == INDENT:
+        return "TOON_PARSE_INDENT"
+    if reason == INPUT:
+        return "TOON_LIMIT_INPUT"
+    if reason == OUTPUT:
+        return "TOON_LIMIT_OUTPUT"
+    if reason == DEPTH:
+        return "TOON_LIMIT_DEPTH"
+    if reason == ITEMS:
+        return "TOON_LIMIT_ARRAY_ITEMS"
+    if reason == KEYS:
+        return "TOON_LIMIT_OBJECT_KEYS"
+    if reason == VALUES:
+        return "TOON_LIMIT_VALUES"
+    if reason == LINE:
+        return "TOON_LIMIT_LINE"
+    if reason == STRING_BYTES:
+        return "TOON_LIMIT_STRING"
+    return ""

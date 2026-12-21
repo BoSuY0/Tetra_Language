@@ -192,6 +192,6 @@ uses io:
     plan(doc, mask)
     var i: Int = 0
     while i < count - 1:
-        i = batch(i, jobs)
+        i = batch(i, process.compiler_limit(jobs))
     contents[count - 1] = locks.seed_file(doc)
     return install(doc, mask)

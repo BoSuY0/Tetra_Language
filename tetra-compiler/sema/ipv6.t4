@@ -3,7 +3,7 @@
 module sema.ipv6
 
 import frontend.quoted as quoted
-import link.image as bin
+import runtime.output as bin
 import runtime.host as host
 
 var words: [8]Int

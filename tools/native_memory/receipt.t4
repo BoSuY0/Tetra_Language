@@ -1,0 +1,141 @@
+// Optional original observation for the full branch-arm memory fixture.
+// A receipt is not an assertion that the resident limit was met.
+module tools.native_memory.receipt
+
+import driver.spelling as str
+import lib.core.base64 as base64
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+
+pub const SUBJECT: String = "branch-arm-release-proof"
+pub const CASE: String = "TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap"
+pub const LIMIT: Int = 65536
+pub const BINDING: Int = 1
+pub const INCOMPLETE: Int = 2
+pub const TOO_LARGE: Int = 3
+pub const DIRECTORY: Int = 4
+pub const OUTPUT: Int = 5
+
+pub struct Peak:
+    pub exited: Bool
+    pub code: Int
+    pub matched: Bool
+    pub path: wire.View
+    pub virtual_kib: i64
+    pub resident_kib: i64
+    pub samples: i64
+    pub rss: i64
+    pub pss: i64
+    pub huge: i64
+    pub stdout: wire.View
+    pub stderr: wire.View
+
+pub func attempt_id(id: wire.View) -> Bool:
+    if id.len < 1 || id.len > 128:
+        return false
+    for i in 0..<id.len:
+        let c = wire.view_byte(id, i)
+        if c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57:
+            continue
+        if i == 0 || c != 46 && c != 95 && c != 45:
+            return false
+    return true
+
+pub func hash(value: wire.View) -> Bool:
+    if value.len != 64:
+        return false
+    for i in 0..<64:
+        let c = wire.view_byte(value, i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            return false
+    return true
+
+func present(data: wire.View) -> Bool:
+    unsafe:
+        return wire.valid_view(data) && data.data as usize != 0usize
+
+func stream(data: wire.View, buffer: inout wire.Buffer) -> Bool:
+    let n = base64.encoded_length(data.len)
+    let dst = wire.write_ptr(buffer, 0, n)
+    if base64.encode(data.data, data.len, dst, n) != n:
+        return false
+    bin.append(wire.view(buffer, 0, n))
+    return true
+
+// Preserve the original field order and the unavailable observations.
+// A waited exit never proves which image executed or how many rounds ran.
+func encode(id: wire.View, source: wire.View, peak: borrow Peak) -> Bool
+uses io:
+    var scratch = wire.allocate(base64.encoded_length(LIMIT))
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return false
+    bin.raw("{\"schema\":\"tetra.native-memory.branch-arm.v1\",\"case\":\"./compiler/tests/memory/")
+    bin.raw(CASE)
+    bin.raw("\",\"caller_attempt_id\":\"")
+    bin.append(id)
+    bin.raw("\",\"observed_soak_tier\":\"\",\"observer\":\"exact-smaps\",")
+    bin.raw("\"configured_rounds\":2000000,\"executed_rounds\":null,\"generated_source_sha256\":\"")
+    bin.append(source)
+    bin.raw("\",\"selected_subject_name\":\"")
+    bin.raw(SUBJECT)
+    bin.raw("\",\"selected_path_sha256\":\"")
+    bin.append(digest.hex(peak.path))
+    bin.raw("\",\"observed_exec_file_match\":")
+    if peak.matched:
+        bin.raw("true")
+    else:
+        bin.raw("null")
+    bin.raw(",\"executed_image_sha256\":null,\"waited_exit_code\":0,\"virtual_cap_kib\":4000000,")
+    bin.raw("\"resident_limit_kib\":65536,\"samples\":")
+    bin.decimal64(peak.samples as u64)
+    bin.raw(",\"peak_rss_kib\":")
+    bin.decimal64(peak.rss as u64)
+    bin.raw(",\"peak_pss_kib\":")
+    bin.decimal64(peak.pss as u64)
+    bin.raw(",\"peak_anon_huge_kib\":")
+    bin.decimal64(peak.huge as u64)
+    bin.raw(",\"stdout_base64\":\"")
+    if !stream(peak.stdout, scratch):
+        return false
+    bin.raw("\",\"stderr_base64\":\"")
+    if !stream(peak.stderr, scratch):
+        return false
+    bin.raw("\"}\n")
+    return true
+
+pub func write(dir: wire.View, id: wire.View, source: wire.View, peak: borrow Peak) -> Int
+uses io:
+    if wire.view_byte(dir, 0) != 47 || !attempt_id(id) || !hash(source):
+        return BINDING
+    if !peak.exited || peak.code != 0 || !files.equal(files.basename(peak.path), SUBJECT) ||
+       peak.virtual_kib != 4000000i64 || peak.resident_kib != 65536i64 || peak.samples < 2i64 ||
+       peak.rss <= 0i64 || peak.pss < 0i64 || peak.huge < 0i64 ||
+       !present(peak.stdout) || !present(peak.stderr):
+        return INCOMPLETE
+    if peak.stdout.len > LIMIT || peak.stderr.len > LIMIT - peak.stdout.len:
+        return TOO_LARGE
+    let parent = files.directory(-100, dir, false)
+    if parent < 0:
+        return DIRECTORY
+    let mark = bin.pos()
+    defer:
+        linux.close(parent as i64)
+        bin.rewind(mark)
+    if !files.owned_directory(parent, true):
+        return DIRECTORY
+    if mark > 16777216 - 98304:
+        return OUTPUT
+    bin.raw("branch-arm-memory-")
+    bin.append(id)
+    bin.raw(".json")
+    let name = str.terminated(str.capture(mark))
+    if !encode(id, source, peak):
+        return OUTPUT
+    if !files.publish_cache(parent, files.edit_lock(name), name, bin.tail(mark)):
+        return OUTPUT
+    return 0

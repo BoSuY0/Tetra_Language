@@ -1,0 +1,134 @@
+// A fresh process owns the compiler arenas for every pass. Never
+// interpret a compiler exit, panic or timeout as a lexer rejection.
+module main
+
+func trivia(first: Int, stop: Int) -> Bool:
+    var i = first
+    while i < stop:
+        let c = host.byte_at(i)
+        if c == 9 || c == 10 || c == 13 || c == 32:
+            i += 1
+        else if c == 47 && i + 1 < stop && host.byte_at(i + 1) == 47:
+            while i < stop && host.byte_at(i) != 10:
+                i += 1
+            if i == stop && i < host.length() - 1:
+                return false
+        else if c == 47 && i + 1 < stop && host.byte_at(i + 1) == 42:
+            i += 2
+            while i + 1 < stop && (host.byte_at(i) != 42 || host.byte_at(i + 1) != 47):
+                i += 1
+            if i + 1 >= stop:
+                return false
+            i += 2
+        else:
+            return false
+    return true
+
+func scan(n: Int) -> Int
+uses io:
+    let error = lex.document()
+    require(error >= 0 && error <= n + 1, "invalid lexer error index")
+    var offset = 0
+    var row = 1
+    var margin = 0
+    var previous = 0
+    var t = 1
+    // On a failed preview the lexer clears its lookahead, which may
+    // include the preceding token. Only the error position is public.
+    if error != 0:
+        t = error
+    while t <= n + 1:
+        let start = lex.begin(t)
+        require(start >= previous && start <= n, "lexer offsets out of order")
+        while offset < start:
+            if host.byte_at(offset) == 10:
+                row += 1
+                margin = offset + 1
+            offset += 1
+        require(lex.line(t) == row && lex.col(t) == start - margin + 1,
+            "wrong token coordinates")
+        if t == error:
+            require(start < n, "lexer error past input")
+            bin.byte0(start >> 8)
+            bin.byte0(start)
+            return 82
+        require(trivia(previous, start), "unaccounted input before token")
+        if lex.kind(t) == 0:
+            require(error == 0 && start == n, "premature end of input")
+            return 69
+        previous = lex.end(t)
+        require(previous > start && previous <= n, "lexer did not advance within input")
+        t += 1
+    return host.fail("missing end of input")
+
+func worker(action: Int, key: Int) -> Int
+uses io, mem, alloc:
+    var path = wire.text_view("evidence/input")
+    if host.argument(action, "again") || host.argument(action, "remask"):
+        path = wire.text_view("evidence/first")
+    let fd = files.open(-100, path, 2048)
+    require(fd >= 0 && files.kind(fd) == 8, "invalid worker input")
+    let lower = host.argument(action, "lower")
+    let parsing = host.argument(action, "parse-flow")
+    let objects_mode = host.argument(action, "link-set")
+    let frames = host.argument(action, "actor-frame")
+    let refs = host.argument(action, "actor-identity")
+    let mode = encoding_mode(action)
+    let generated = lower || parsing || objects_mode || frames || refs || mode > 0
+    var original = wire.empty()
+    defer:
+        if generated:
+            wire.close(original)
+    var source = wire.text_view("")
+    if generated:
+        original = wire.allocate(sample_capacity(mode))
+        require(original.status == 0, "cannot allocate generator input")
+        let length = files.contents(fd, original)
+        linux.close(fd as i64)
+        require(length >= 0, "invalid generator input")
+        source = wire.view(original, 0, length)
+    else:
+        let n = host.read_document(fd)
+        source = host.view(0, n)
+    let expected = host.argument_view(key)
+    require(bin.compare(digest.hex(source), expected) == 0, "worker input changed")
+    if host.argument(action, "ir-control"):
+        return ir_control(source)
+    var tag = 70
+    if mode == MANIFEST:
+        let stage = shape.inspect(source)
+        require(stage >= 0, "manifest workspace failure")
+        bin.byte0(stage)
+        tag = MANIFEST
+    else if mode == CAPSULE:
+        tag = capsule_trial(source, host.argument_view(host.next_arg(key)))
+    else if mode > 0:
+        tag = encoding_trial(mode, original, source.len)
+    else if frames:
+        tag = frame_trial(source)
+    else if refs:
+        tag = identity_trial(source)
+    else if objects_mode:
+        tag = link_objects(source)
+    else if parsing:
+        tag = parse_document(source, host.argument_view(host.next_arg(key)))
+    else if lower:
+        tag = compile_input(source)
+    else if host.argument(action, "scan"):
+        tag = scan(source.len)
+    else if host.argument(action, "tokens"):
+        tag = token_trace(source.len)
+    else if host.argument(action, "mask") || host.argument(action, "remask"):
+        tag = mask_document(source.len, host.argument_view(host.next_arg(key)))
+    else:
+        diagnostic.set(1)
+        diagnostic.remember(0, host.argument_view(host.next_arg(key)), wire.text_view(""))
+        format.source()
+    require(bin.compare(digest.hex(source), expected) == 0, "worker modified source")
+    // Frame even the empty formatted document. A truncated pipe or
+    // an early exit with status zero must never satisfy the oracle.
+    let hash = digest.hex(bin.view())
+    bin.byte0(tag)
+    bin.append(expected)
+    bin.append(hash)
+    return bin.send(1)

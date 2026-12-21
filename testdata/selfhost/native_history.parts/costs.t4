@@ -1,0 +1,219 @@
+// Force predictable costs without relying on timing inequalities. The
+// workload, selection, expected order and outcomes come from this fixture.
+module main
+
+func cost_sources() -> Int
+uses io:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let group = files.create_dir(root, wire.text_view("split"))
+    let lib = files.create_dir(root, wire.text_view("lib"))
+    put(root, "timeout.t4", "import lib.sys.linux as linux\ntest \"slow\":\n",
+        "    linux.syscall3(7u64, 0u64, 0u64, 200u64)\n    expect true\n")
+    put(lib, "value.t4", "module lib.value\npub func ok() -> Bool:\n    return true\n", "")
+    defer:
+        linux.close(group as i64)
+        linux.close(root as i64)
+    bin.rewind(0)
+    bin.raw("import lib.value as v\n")
+    for i in 0..<8:
+        let mark = bin.pos()
+        bin.raw("test \"")
+        bin.byte0(97 + i)
+        bin.raw("\":\n    print(\"")
+        bin.byte0(65 + i)
+        bin.raw("\")\n    expect ")
+        if i == 2:
+            bin.byte0(33)
+        bin.raw("v.ok()\n")
+        let end = bin.pos()
+        bin.number(i)
+        bin.raw(".t4")
+        let name = str.terminated(str.capture(end))
+        let body = str.intern(bin.tail(mark))
+        bin.raw("import lib.value as v\n")
+        str.emit(body)
+        files.create_mode(group, name, bin.tail(end), 384)
+        bin.rewind(end)
+    files.create_mode(root, str.terminated(str.literal("single.t4")), bin.view(), 384)
+    return lib
+
+func profile_path(split: Bool) -> Int
+uses io:
+    if split:
+        return str.literal("file-cache")
+    return str.literal("case-cache")
+
+// Keep the real profile identity, input hashes and timestamp. Replace
+// measured rows with independent known costs or truncate the record.
+func set_costs(split: Bool, partial: Bool) -> Int
+uses io:
+    let path = paths.child(profile_path(split), "tetra/test-schedules")
+    let dir = files.directory(-100, str.text(path), false)
+    require(dir >= 0, "missing schedule directory")
+    defer:
+        linux.close(dir as i64)
+    entries.start(0)
+    require(entries.advance(dir, 0), "missing schedule record")
+    let id = str.intern(entries.name(0))
+    require(!entries.advance(dir, 0), "unexpected extra schedule record")
+    let n = files.read(dir, str.text(id), errors)
+    let end = 144 + 8 * 16
+    require(n >= end + 64 &&
+        bin.compare(digest.hex(wire.view(errors, 0, n - 64)), wire.view(errors, n - 64, 64)) == 0,
+        "invalid recorded schedule")
+    bin.rewind(0)
+    bin.append(wire.view(errors, 0, 144))
+    if !partial:
+        for i in 0..<8:
+            var duration = (i + 1) * 10000
+            if !split && i < 6:
+                duration = 10000
+            bin.word(duration)
+            bin.word(0)
+            var kib = 250000
+            if i == 7:
+                kib = 600000
+            else if i == 6:
+                kib = 950000
+            bin.word(kib)
+            bin.word(0)
+        bin.append(wire.view(errors, end, n - end - 64))
+    bin.append(digest.hex(bin.view()))
+    let fd = files.open(dir, str.text(id), 2048)
+    require(fd >= 0 && files.snapshot(fd) == 384, "wrong schedule permissions")
+    linux.close(fd as i64)
+    return files.replace(dir, str.terminated(id), bin.view(), 384)
+
+func cost_number(offset: Int) -> Int
+uses io:
+    var i = offset
+    var n = 0
+    while i < logged:
+        let digit = wire.byte_at(errors, i) - 48
+        if digit < 0 || digit > 9:
+            break
+        require(n < 10000000, "oversized trace number")
+        n = n * 10 + digit
+        i += 1
+    require(i > offset, "missing trace number")
+    return n
+
+func dispatch_order(split: Bool, known: Bool, fallback: Bool) -> Int
+uses io:
+    let tag = "test dispatch: id="
+    let budget = " reserved_kib="
+    var mask = 0
+    var count = 0
+    var checked = 0
+    var i = 0
+    while i < logged:
+        if wire.equals_text(errors, i, tag):
+            let id = cost_number(i + tag.len)
+            require(id < 8 && mask & (1 << id) == 0, "lost or repeated job")
+            if fallback:
+                require(id == count, "unstable fallback queue")
+            if known:
+                if count == 0:
+                    require(id == 7, "longest job did not lead")
+                if count == 1:
+                    require(split && id == 5 || !split && id == 0, "wrong fitting job or tie")
+                if id == 0 || id == 6:
+                    require(count <= 4, "starved ready job")
+            mask |= 1 << id
+            count += 1
+        if wire.equals_text(errors, i, budget):
+            let used = cost_number(i + budget.len)
+            require(used > 0 && used <= 1000000, "admission exceeded memory budget")
+            checked += 1
+        i += 1
+    require(mask == 255 && checked == 8 && contains_error(" first_failure_ns=") &&
+        contains_error(" wall_ns="), "incomplete scheduling evidence")
+    return 0
+
+func cost_run(split: Bool, state: borrow String, known: Bool, refuse: Bool) -> Int
+uses io, link:
+    var cmd = process.command("./compiler")
+    let path = paths.absolute(profile_path(split))
+    require(process.env_view(cmd, "XDG_CACHE_HOME", str.text(path)) == 0, "bad schedule path")
+    var memory = "1000000"
+    if refuse:
+        memory = "500000"
+    require(cmd.env("TETRA_TEST_MEMORY_KIB", memory) == 0, "bad memory setting")
+    argument(cmd, str.literal("test"))
+    argument(cmd, str.literal("--test-schedule"))
+    argument(cmd, str.literal("--test-bundle"))
+    argument(cmd, str.literal("--jobs=4"))
+    argument(cmd, str.literal("--timings"))
+    argument(cmd, str.literal("--report=json"))
+    argument(cmd, str.literal("--nocapture"))
+    argument(cmd, str.literal("--require-tests"))
+    if split:
+        argument(cmd, str.literal("split"))
+        argument(cmd, str.literal("lib"))
+    else:
+        argument(cmd, str.literal("single.t4"))
+    if refuse:
+        invoke(cmd, 2, "request exceeds TETRA_TEST_MEMORY_KIB")
+        return require(!contains_error("FAIL c"), "partial run before impossible request")
+    invoke(cmd, 1, "")
+    require(contains_error(state) && !contains_error("history not published") &&
+        contains_error("ABCFAIL c") && contains_error("DEFGHtest dispatch:"),
+        "wrong history state, output order or failure")
+    dispatch_order(split, known, !contains_error("history=measured"))
+    require(doc.integer(output, 0, "total") == 8 && doc.integer(output, 0, "failed") == 1,
+        "schedule changed workload")
+    let items = doc.field(output, 0, "results")
+    var row = items + 1
+    for i in 0..<8:
+        var code = 0
+        if i == 2:
+            code = 1
+        var ordinal = i
+        if split:
+            ordinal = 0
+        bin.rewind(0)
+        bin.byte0(97 + i)
+        require(value(row, "name") == str.intern(bin.view()) &&
+            doc.integer(output, row, "index") == ordinal &&
+            doc.integer(output, row, "exit_code") == code, "wrong scheduled test result")
+        row = doc.token(output, row).next
+    return require(row == doc.token(output, items).next, "extra scheduled result")
+
+func timeout_costs() -> Int
+uses io, link:
+    let path = paths.absolute(str.literal("timeout-cache"))
+    for i in 0..<2:
+        var cmd = process.command("./compiler")
+        require(process.env_view(cmd, "XDG_CACHE_HOME", str.text(path)) == 0, "bad timeout path")
+        argument(cmd, str.literal("test"))
+        argument(cmd, str.literal("--test-schedule"))
+        argument(cmd, str.literal("--timings"))
+        argument(cmd, str.literal("--require-tests"))
+        argument(cmd, str.literal("--report=json"))
+        argument(cmd, str.literal("--timeout=10ms"))
+        argument(cmd, str.literal("timeout.t4"))
+        invoke(cmd, 1, "")
+        let row = doc.field(output, 0, "results") + 1
+        require(doc.integer(output, row, "exit_code") == 124 && contains_error("history=absent") &&
+            contains_error("history not published"), "timeout trained the scheduler")
+    return 0
+
+func cost_checks() -> Int
+uses io, link:
+    let lib = cost_sources()
+    defer:
+        linux.close(lib as i64)
+    for i in 0..<2:
+        let split = i == 0
+        cost_run(split, "history=absent", false, false)
+        cost_run(split, "history=measured", false, false)
+        set_costs(split, false)
+        cost_run(split, "", false, true)
+        cost_run(split, "history=measured", true, false)
+        set_costs(split, true)
+        cost_run(split, "history=stale", false, false)
+    let changed = "module lib.value\n// changed\npub func ok() -> Bool:\n    return true\n"
+    replace_source(lib, "value.t4", wire.text_view(changed))
+    cost_run(true, "history=stale", false, false)
+    timeout_costs()
+    return stream.write(1, wire.text_view("Native scheduling history checks passed.\n"))

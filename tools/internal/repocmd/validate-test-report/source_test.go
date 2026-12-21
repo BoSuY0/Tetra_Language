@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
+	"tetra_language/internal/toon"
 )
 
 const controlSource = `// test "comment does not run":
@@ -47,14 +48,18 @@ func TestSourceTestInventoryUsesCompilerDeclarations(t *testing.T) {
 	sourceTestWrite(t, root, "examples/Tetra.capsule", "invalid legacy capsule")
 	sourceTestWrite(t, root, "lib/main.t4", "func main() -> Int:\n    return 0\n")
 	sourceTestWrite(t, root, "compiler/frontend/syntax/testdata/test.t4", sameCaseSource)
-	got, err := declaredSourceTests(root, []string{"lib", "examples"})
+	s := sourceSelection{root: root, target: "linux-x64", roots: []string{"lib", "examples"}}
+	inv, err := s.inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []sourceTest{
 		{"examples/first.t4", 0, "first\n第二行"},
 		{"examples/first.t4", 1, "same name"},
 		{"examples/second.tetra", 0, "same name"},
 	}
-	if err != nil || !slices.Equal(got, want) {
-		t.Fatalf("declarations=%+v error=%v; want %+v", got, err, want)
+	if !slices.Equal(inv.tests, want) {
+		t.Fatalf("declarations=%+v; want %+v", inv.tests, want)
 	}
 }
 
@@ -66,7 +71,8 @@ func TestSourceTestInventoryRefusesSymlinksAndMalformedSources(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "outside.t4"), link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := declaredSourceTests(root, []string{"examples"}); err == nil ||
+	s := sourceSelection{root: root, target: "linux-x64", roots: []string{"examples"}}
+	if _, err := s.inventory(); err == nil ||
 		!strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("symlink error: %v", err)
 	}
@@ -74,7 +80,7 @@ func TestSourceTestInventoryRefusesSymlinksAndMalformedSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceTestWrite(t, root, "examples/malformed.t4", "test \"unfinished\":\n")
-	if _, err := declaredSourceTests(root, []string{"examples"}); err == nil ||
+	if _, err := s.inventory(); err == nil ||
 		!strings.Contains(err.Error(), "parse source-test input") {
 		t.Fatalf("malformed file error: %v", err)
 	}
@@ -95,7 +101,11 @@ func TestSourceTestReportMatchesEveryDeclaration(t *testing.T) {
 	if rows[0].FunctionName != rows[1].FunctionName {
 		t.Fatal("the independent files did not exercise a real generated name collision")
 	}
-	selection := &sourceSelection{root, "linux-x64", []string{"examples"}}
+	s := sourceSelection{root: root, target: "linux-x64", roots: []string{"examples"}}
+	selection, err := s.inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
 	jsonReport := func(t *testing.T, result []compiler.TestRunnerResult, target string) []byte {
 		t.Helper()
 		data, err := json.Marshal(compiler.NewTestRunnerReportForTarget(result, target))
@@ -107,6 +117,12 @@ func TestSourceTestReportMatchesEveryDeclaration(t *testing.T) {
 	good := jsonReport(t, rows, "linux-x64")
 	if err := validateTestReport(good, selection); err != nil {
 		t.Fatal(err)
+	}
+	for _, field := range []string{`"index":0`, `"exit_code":0`} {
+		bad := strings.Replace(string(good), field, strings.TrimSuffix(field, "0")+"null", 1)
+		if err := validateTestReport([]byte(bad), selection); err == nil {
+			t.Fatalf("accepted null instead of %s", field)
+		}
 	}
 	for _, test := range []struct {
 		name string
@@ -155,7 +171,106 @@ func TestSourceTestReportMatchesEveryDeclaration(t *testing.T) {
 		})
 	}
 	sourceTestWrite(t, root, paths[1], strings.Replace(sameCaseSource, "same name", "renamed", 1))
+	selection, err = s.inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := validateTestReport(good, selection); err == nil {
 		t.Fatal("accepted a stale report after a declaration rename")
+	}
+}
+
+func TestSourceSelectionOriginalOrdinals(t *testing.T) {
+	root := t.TempDir()
+	path := "packages/demo/math.parts/cases.t4"
+	sourceTestWrite(t, root, path, `module math
+test "first":
+    expect true
+test "second":
+    expect true
+bench "timed":
+    expect true
+test "last":
+    expect true
+`)
+	s := sourceSelection{root: root, target: "linux-x64", roots: []string{"packages"}}
+	full, err := s.inventory()
+	if err != nil || len(full.tests) != 3 {
+		t.Fatalf("full inventory: %+v, %v", full, err)
+	}
+	s.filter = "^(second|last)$"
+	filtered, err := s.inventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []compiler.TestRunnerResult{
+		{Name: "second", Index: 1, Filename: path, FunctionName: "__tetra_test_0_second", Passed: true},
+		{Name: "last", Index: 3, Filename: path, FunctionName: "__tetra_test_1_last", Passed: true},
+	}
+	raw, err := json.Marshal(compiler.NewTestRunnerReportForTarget(rows, s.target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{raw, mirror} {
+		if err := validateTestReport(data, filtered); err != nil {
+			t.Fatal(err)
+		}
+		if validateTestReport(data, full) == nil || validateTestReport(data, nil) == nil {
+			t.Fatal("accepted sparse results without matching filter")
+		}
+	}
+	for _, filter := range []string{"^timed$", "^missing$", "(", "(?i)foo"} {
+		s.filter = filter
+		if _, err := s.inventory(); err == nil {
+			t.Fatalf("accepted empty or unsupported selection %q", filter)
+		}
+	}
+}
+
+func TestSourceRunRejectsDriftAndStaleOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+	}{
+		{"unchanged", ":"},
+		{"body changed", "echo '// changed' >>lib/test.t4"},
+		{"added", "cp lib/test.t4 lib/added.t4"},
+		{"removed", "mv lib/test.t4 old.t4"},
+		{"nonzero exit", "exit 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			sourceTestWrite(t, root, "lib/test.t4", sameCaseSource)
+			s := sourceSelection{
+				root: root, target: "linux-x64", roots: []string{"lib"}, filter: "^same name$",
+			}
+			inv, err := s.inventory()
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := filepath.Join(root, "runner")
+			// Every invocation emits a valid report for the original selection.
+			script := `#!/bin/sh
+set -eu
+test "$#" = 6
+test "$*" = 'test --require-tests --report=json --target=linux-x64 --run=^same name$ lib'
+cat <<'JSON'
+{"target":"linux-x64","total":1,"passed":1,"failed":0,"duration_ms":1,
+"files":[{"filename":"lib/test.t4","total":1,"passed":1,"failed":0,"duration_ms":1}],
+"results":[{"filename":"lib/test.t4","index":0,"name":"same name","passed":true,
+"function_name":"__tetra_test_0_same_name","exit_code":0,"duration_ms":1}]}
+JSON
+` + tc.action + "\n"
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := s.run(bin, inv)
+			if (err == nil) != (tc.name == "unchanged") || validateTestReport(raw, inv) != nil {
+				t.Fatalf("source test run: error=%v output=%s", err, raw)
+			}
+		})
 	}
 }

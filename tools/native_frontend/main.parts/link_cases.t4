@@ -1,0 +1,197 @@
+// A nine-byte input is (uint64le seed, uint8 raw count). One-byte inputs
+// address the separate table of linkcore examples and refusal controls.
+module main
+
+// 0..4 are positive examples. 5..25 are refusal controls. 26..75 select
+// successive trials from TestLinkX64ObjectsRandomizedCallRel32Patches.
+const EXAMPLES: Int = 5
+const CALL_FIRST: Int = 26
+const LINK_CASES: Int = 76
+const LINK_TRIALS: Int = 1024
+const LINK_SEEDS: String = "c7706c61931a319104d645acee54e302c426d11b487ed24e6675a5d4075dfb31"
+
+var linking: Bool
+var link_log: Int
+var fixture: Int
+var unit_count: Int
+var entry_unit: Int
+var order: [10]Int
+var salts: [10]Int
+var kinds: [10]Int
+var pairs: [10]Int
+var addends: [10]Int
+
+func negative_link(src: wire.View) -> Bool:
+    if src.len != 1:
+        return false
+    let id = wire.view_byte(src, 0)
+    return id >= EXAMPLES && id < CALL_FIRST
+
+func link_input(seed: u64, raw_count: Int) -> Int:
+    bin.word(seed as Int)
+    bin.word((seed >> 32) as Int)
+    return bin.byte0(raw_count)
+
+func link_seed(i: Int) -> Int:
+    if i == 0:
+        return link_input(1u64, 3)
+    if i == 1:
+        return link_input(2u64, 6)
+    return link_input(123u64, 8)
+
+func link_case(i: Int) -> Int
+uses io:
+    require(i >= 1 && i <= 65535, "invalid link ordinal")
+    var seed = i as u64 * 0x9e3779b97f4a7c15u64
+    if i == 1:
+        seed = 0u64
+    else if i == 2:
+        seed = 1u64 << 63
+    else if i == 3:
+        seed = ~0u64
+    else if i == 4:
+        seed = 2147483647u64
+    else if i == 5:
+        seed = 1u64 << 32
+    link_input(seed, (i - 1) & 255)
+    require(wire.put_view(input, 0, bin.view()), "invalid link input")
+    bin.rewind(0)
+    return 9
+
+func fixed_objects() -> Int:
+    entry_unit = 0
+    unit_count = 1
+    order[0] = 0
+    kinds[0] = 0
+    addends[0] = 0
+    if fixture == 0 || fixture == 1 || fixture == 3 || fixture == 7 || fixture == 17:
+        unit_count = 2
+        order[0] = 1
+        order[1] = 0
+        kinds[1] = 0
+        addends[1] = 0
+        if fixture == 0:
+            kinds[1] = 1
+        if fixture == 1:
+            kinds[1] = 4
+        if fixture == 3:
+            kinds[1] = 8
+        if fixture == 7:
+            order[0] = 0
+            order[1] = 1
+    else if fixture == 2 || fixture == 15:
+        kinds[0] = 8
+        addends[0] = 1
+        if fixture == 15:
+            addends[0] = 4
+    else if fixture == 4 || fixture == 12 || fixture == 23:
+        kinds[0] = 2
+    else if fixture == 13 || fixture == 24:
+        kinds[0] = 4
+    else if fixture == 11 || fixture == 14 || fixture == 16 || fixture == 20 || fixture == 22:
+        kinds[0] = 1
+    if fixture >= 22 && fixture <= 24:
+        addends[0] = 7
+    return unit_count
+
+func generate_units(src: wire.View) -> Int
+uses io:
+    if src.len == 1:
+        fixture = wire.view_byte(src, 0)
+        require(fixture < LINK_CASES, "unknown link fixture")
+        if fixture < CALL_FIRST:
+            return fixed_objects()
+        // RandomizedCallRel32Patches uses one continuous stream. Replay
+        // earlier draws, including every shuffle, without linking them.
+        let draws = fixture - CALL_FIRST + 1
+        fixture = -1
+        start_random(1u64)
+        for i in 0..<draws:
+            unit_count = random_index(6) + 2
+            draw_units(true)
+        return unit_count
+    require(src.len == 9, "expected nine-byte link input")
+    fixture = -1
+    var seed = 0u64
+    for i in 0..<8:
+        seed = seed << 8 | wire.view_byte(src, 7 - i) as u64
+    start_random(seed)
+    unit_count = wire.view_byte(src, 8) % 10 + 1
+    if unit_count < 2:
+        unit_count = 2
+    return draw_units(false)
+
+func draw_units(calls_only: Bool) -> Int:
+    entry_unit = random_index(unit_count)
+    for i in 0..<unit_count:
+        salts[i] = random_word() as Int
+        kinds[i] = 0
+        order[i] = i
+        addends[i] = 0
+        if i != entry_unit:
+            kinds[i] = 1
+            if !calls_only && random_index(2) != 0:
+                kinds[i] = 8
+                let lo = random_word() as Int & 255
+                pairs[i] = lo | (random_word() as Int & 255) << 8
+                addends[i] = random_index(2)
+    var n = unit_count
+    while n > 1:
+        let j = shuffle_index(n)
+        n -= 1
+        let old = order[j]
+        order[j] = order[n]
+        order[n] = old
+    return unit_count
+
+func unit_name(i: Int) -> Int:
+    if fixture >= 0:
+        if unit_count == 1:
+            return bin.byte0(109)
+        return bin.byte0(97 + i)
+    bin.raw("m0")
+    bin.number(i)
+    bin.byte0(95)
+    return bin.hex32(salts[i])
+
+func code_symbol(i: Int) -> Int:
+    if fixture == 19:
+        return bin.raw("other")
+    if i == entry_unit || fixture == 17:
+        return bin.raw("main")
+    if fixture == 0:
+        return bin.raw("caller")
+    if fixture == 1:
+        return bin.raw("addr_user")
+    if fixture == 3:
+        return bin.raw("aligned_data_user")
+    if kinds[i] == 1:
+        bin.raw("caller_")
+    else:
+        bin.raw("sym_")
+    return unit_name(i)
+
+func unit_data(i: Int) -> Int:
+    if fixture == 3:
+        return bin.fill_to(bin.pos() + 8 + i * 8)
+    if kinds[i] == 8:
+        if fixture >= 0:
+            return bin.raw("ABCD")
+        return bin.pair(pairs[i], pairs[i] >> 8)
+    return 0
+
+func check_links(hash: wire.View) -> Int
+uses io:
+    if fixed_table == 1:
+        require(files.equal(hash,
+            "7bc4f167ce6e3601df99b885fa82b602c35eb139dff66dd08b2a3de7d006fa42"),
+            "link registrations differ from reference")
+    if fixed_table == 2:
+        require(files.equal(hash,
+            "82bf2fc4814b18dbfd5b87a9c80d044edc5fd1b1165040f1763e1792a68472f7"),
+            "link comparison differs from reference")
+    if fixed_table == 3:
+        require(files.equal(hash,
+            "a88a82d974854217010f33b6c6d4ecf669bcd05162293a56a48c2f8e0020bafe"),
+            "link examples differ from reference")
+    return 0

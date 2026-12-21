@@ -1,0 +1,209 @@
+module main
+
+var server_accepted: Int
+var server_only: Int
+var reference_only: Int
+var server_chunked: Int
+var persistence_changes: Int
+var http_decisions: Int
+
+func start_http_decisions() -> Int
+uses io:
+    http_decisions = create("http.tsv")
+    bin.raw("index\tinput\tnative\tcompat\tserver_keep\tcompat_keep\n")
+    stream.write(http_decisions, bin.view())
+    return bin.rewind(0)
+
+func record_http(src: wire.View, result: wire.View, native: Int, keep: Int) -> Int
+uses io:
+    let code = wire.view_byte(result, 0)
+    bin.number(index)
+    bin.byte0(9)
+    bin.append(digest.hex(src))
+    field(native)
+    field(code)
+    field(keep)
+    if code == 0:
+        field(wire.view_byte(result, 9))
+    else:
+        bin.raw("\t-")
+    bin.byte0(10)
+    stream.write(http_decisions, bin.view())
+    bin.rewind(0)
+    if code != 0:
+        return record_encoding(src, result, -1)
+    return record_encoding(src, result, result.len)
+
+// First two bytes of Q are local observations. Never substitute a reference
+// parser's decision for the real server result, even on rejected requests.
+func expected_server(row: Int) -> Int:
+    if fixed_table == 1:
+        if row == 0 || row == 1:
+            return 0
+        if row == 3:
+            return 3
+        return 2
+    if row == 0 || row == 35:
+        return 1
+    if row == 1 || row == 2 || row == 3 || row == 5 || row == 7 || row == 33 || row == 34:
+        return 0
+    if row == 4:
+        return 5
+    if row == 6 || row == 26:
+        return 6
+    if row == 9 || row >= 22 && row <= 25 || row == 31 || row == 32:
+        return 3
+    if row == 20 || row == 29:
+        return 4
+    return 2
+
+// Check offsets, raw start line, first header terminator, body and complete
+// field list against the original bytes, including embedded zeros in the body.
+func check_request_bytes(src: wire.View, result: wire.View) -> Int
+uses io:
+    require(result.len >= 14 && wire.view_byte(result, 9) <= 1, "short HTTP observation")
+    let consumed = actor_word(result, 1)
+    let length = actor_word(result, 5)
+    let fields = actor_word(result, 10)
+    require(consumed >= 4 && consumed <= src.len && length >= 0 && length <= consumed - 4 &&
+        fields >= 0 && fields <= 64, "HTTP observation out of range")
+    var end = 4
+    while end <= src.len && actor_word(src, end - 4) != 0xa0d0a0d:
+        end += 1
+    require(end <= 8192 && consumed - length == end, "HTTP body boundary changed")
+    let method = response_blob(result, 14)
+    let target = response_blob(result, 18 + method.len)
+    let path = response_blob(result, 22 + method.len + target.len)
+    var at = 26 + method.len + target.len + path.len
+    let query = response_blob(result, at)
+    let version = response_blob(result, at + query.len + 4)
+    at += 8 + query.len + version.len
+    require(method.len > 0 && wire.view_byte(target, 0) == 47 &&
+        (files.equal(version, "HTTP/1.0") || files.equal(version, "HTTP/1.1")),
+        "invalid HTTP start line")
+    bin.append(method)
+    bin.byte0(32)
+    bin.append(target)
+    bin.byte0(32)
+    bin.append(version)
+    bin.raw("\r\n")
+    let line = response_slice(src, 0, bin.pos())
+    require(bin.compare(bin.view(), line) == 0, "HTTP start line drift")
+    var field_at = bin.pos()
+    bin.rewind(0)
+    bin.append(path)
+    if target.len != path.len:
+        bin.byte0(63)
+    bin.append(query)
+    require(bin.compare(bin.view(), target) == 0, "HTTP target split drift")
+    bin.rewind(0)
+    for i in 0..<2:
+        at += 4 + response_blob(result, at).len
+    let body = response_blob(result, at)
+    require(bin.compare(body, response_slice(src, end, length)) == 0, "HTTP body drift")
+    at += 4 + body.len
+    for i in 0..<fields:
+        let name = response_blob(result, at)
+        let value = response_blob(result, at + 4 + name.len)
+        at += 8 + name.len + value.len
+        require(name.len > 0 && bin.compare(name, response_slice(src, field_at, name.len)) == 0,
+            "HTTP header name drift")
+        field_at += name.len
+        require(wire.view_byte(src, field_at) == 58, "HTTP header delimiter")
+        field_at += 1
+        while wire.view_byte(src, field_at) == 32 || wire.view_byte(src, field_at) == 9:
+            field_at += 1
+        require(bin.compare(value, response_slice(src, field_at, value.len)) == 0,
+            "HTTP header value drift")
+        field_at += value.len
+        while wire.view_byte(src, field_at) == 32 || wire.view_byte(src, field_at) == 9:
+            field_at += 1
+        require(actor_half(src, field_at) == 2573, "invalid HTTP field end")
+        field_at += 2
+    return require(field_at == end - 2 && at == result.len, "incomplete HTTP observation")
+
+// On generated structured rows, derive the expected outcomes from the
+// input recipe, not the parser. Native heads allow 128 fields, require
+// HTTP/1.1 and have no 8192-byte limit at this layer.
+func structured_http(n: Int, server_code: Int, keep: Int, code: Int) -> Int
+uses io:
+    let kind = n % 8
+    if kind == 7:
+        return 0
+    var native = 0
+    var expected = 0
+    if kind == 1 && n / 8 % 2 == 1:
+        native = 5
+        expected = SHORT_HTTP
+    if kind == 2 && n / 8 % 4 >= 2:
+        expected = FIELD_LIMIT
+    if kind == 3 && n / 8 % 4 + 8158 + 32 > 8192:
+        expected = LARGE_HEAD
+    if kind == 4:
+        native = 3
+    if kind == 5:
+        native = 5
+        expected = SHORT_HTTP
+        if n / 8 % 3 == 2:
+            expected = LARGE_BODY
+    require(server_code == native && code == expected, "HTTP vector outcome drift")
+    if native == 0:
+        require((keep == 0) == (kind == 6), "HTTP vector persistence drift")
+    return 0
+
+func inspect_http(src: wire.View, raw_result: wire.View) -> Int
+uses io:
+    require(raw_result.len >= 3, "missing HTTP observations")
+    let server_code = wire.view_byte(raw_result, 0)
+    let keep = wire.view_byte(raw_result, 1)
+    require(server_code <= 6 && keep <= 1, "invalid HTTP server outcome")
+    if fixed_table == 1 || fixed_table == 3:
+        require(server_code == expected_server(index), "HTTP server policy changed")
+        if server_code == 0:
+            let close = fixed_table == 1 && index == 1 ||
+                fixed_table == 3 && (index == 2 || index == 33)
+            require((keep == 0) == close, "HTTP server persistence changed")
+    if server_code == 0:
+        server_accepted += 1
+    if server_code == 6:
+        server_chunked += 1
+    let result = response_slice(raw_result, 2, raw_result.len - 2)
+    let code = wire.view_byte(result, 0)
+    var ordinal = index
+    if fixed_table == 2:
+        ordinal += 1
+    // A replay has index zero and need not come from this generator.
+    if (fixed_table == 0 || fixed_table == 2) && ordinal % 2 == 1:
+        structured_http(ordinal / 2, server_code, keep, code)
+    if code != 0:
+        require(result.len == 1 && code <= BAD_TRANSFER, "invalid HTTP refusal")
+        if server_code == 0:
+            server_only += 1
+    else:
+        check_request_bytes(src, result)
+        if server_code != 0:
+            reference_only += 1
+        else if keep != wire.view_byte(result, 9):
+            persistence_changes += 1
+    return record_http(src, result, server_code, keep)
+
+func http_summary(total: Int, rejected: Int, timed: Bool) -> Int
+uses io:
+    finish(http_decisions, "http.tsv")
+    require(server_accepted - server_only == total - rejected - reference_only,
+        "HTTP accounting mismatch")
+    if timed:
+        require(server_accepted > 0 && server_accepted < total, "no HTTP server coverage")
+    if fixed_table == 3:
+        require(persistence_changes == 1, "connection token policy drift")
+    bin.raw("server_complete\t")
+    bin.number(server_accepted)
+    bin.raw("\nserver_only\t")
+    bin.number(server_only)
+    bin.raw("\nreference_only\t")
+    bin.number(reference_only)
+    bin.raw("\nchunked_heads\t")
+    bin.number(server_chunked)
+    bin.raw("\nkeep_alive_changes\t")
+    bin.number(persistence_changes)
+    return bin.byte0(10)

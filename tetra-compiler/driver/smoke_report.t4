@@ -8,10 +8,8 @@ import driver.sources as sources
 import driver.spelling as str
 import driver.stamp as stamp
 import driver.structured as doc
-import lib.core.wire as wire
 import link.image as bin
 import link.json as json
-import runtime.host as host
 import runtime.targets as targets
 
 var artifacts: [256]Int
@@ -135,7 +133,7 @@ func static_check(name: borrow String, evidence: borrow String) -> Int:
     json.field("name", name)
     json.field("status", "static_only_nonclaim")
     json.field("evidence", evidence)
-    json.field("reason", "smoke does not execute a validation bypass")
+    json.field("reason", "static evidence only; no live validation bypass is claimed")
     return json.close()
 
 func scope(n: Int) -> Int

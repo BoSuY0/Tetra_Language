@@ -1,0 +1,132 @@
+// Offline Unicode 17 generator. Parse the verified bytes, never the installed tables.
+module main
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.inflate as inflate
+import runtime.stream as stream
+
+const USAGE: String = "unicode [--data DIR] [generate NEW_DIR | verify DIR | --emit NAME]"
+const SURFACE: String = "packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra"
+const ENGINE: String = "packages/tetra-surface/lib/engine/grapheme_data.t4"
+var buffer: wire.Buffer
+var surface: Int
+var engine: Int
+var corpus: Int
+var array: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func read(base: Int, name: Int) -> wire.View
+uses io:
+    let n = files.read(base, str.text(name), buffer)
+    if n <= 0:
+        host.failure("cannot read Unicode file: ", str.text(name))
+    return wire.view(buffer, 0, n)
+
+func check(base: Int, name: Int, id: Int) -> Int
+uses io:
+    if bin.compare(read(base, name), str.text(id)) != 0:
+        return host.failure("stale Unicode file: ", str.text(name))
+    return 0
+
+func receipt(name: Int, hash: wire.View) -> Int
+uses io:
+    bin.append(hash)
+    bin.raw("  ")
+    str.emit(name)
+    return bin.byte0(10)
+
+func result(name: borrow String, pin: borrow String) -> Int
+uses io:
+    let id = str.capture(0)
+    if !files.equal(digest.hex(str.text(id)), pin):
+        return host.failure("unexpected generated Unicode bytes: ", wire.text_view(name))
+    return id
+
+func product(fd: Int, name: borrow String, id: Int, verify: Bool) -> Int
+uses io:
+    let leaf = str.literal(name)
+    if verify:
+        return check(fd, leaf, id)
+    return files.create_mode(fd, str.terminated(leaf), str.text(id), 256)
+
+func main() -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    var mode = host.next_arg(0)
+    var source = str.literal("tools/unicodegen/testdata/17.0.0")
+    if host.argument(mode, "--data"):
+        let arg = host.next_arg(mode)
+        require(arg < end, USAGE)
+        source = str.intern(host.argument_view(arg))
+        mode = host.next_arg(arg)
+    let operand = host.next_arg(mode)
+    let emit = host.argument(mode, "--emit")
+    let generate = host.argument(mode, "generate")
+    let verify = host.argument(mode, "verify")
+    if mode < end:
+        require((emit || generate || verify) && operand < end &&
+            host.next_arg(operand) == end, USAGE)
+    buffer = wire.allocate(2097152)
+    require(buffer.status == 0, "cannot allocate Unicode input buffer")
+    defer:
+        wire.close(buffer)
+    let inputs = load_sources(source)
+    make_surface()
+    surface = result("surface",
+        "88c9d86862ae9ad7e37f762f9d5271718e133469fecaab82eb29418ef83e2577")
+    make_engine()
+    engine = result("engine",
+        "e5c01dbb7a63835a856d54b8b8ffade0745312979e151f6506ecd40e72054d61")
+    make_corpus()
+    corpus = result("corpus",
+        "4c425b42fc3f12215db1c4cee01a20cee3ac72b9144908de70d8b47476883d71")
+    if emit:
+        if host.argument(operand, "surface"):
+            return stream.write(1, str.text(surface))
+        if host.argument(operand, "engine"):
+            return stream.write(1, str.text(engine))
+        if host.argument(operand, "rows"):
+            bin.raw("module main\n\n")
+            str.emit(array)
+            return stream.write(1, bin.view())
+        require(host.argument(operand, "corpus"), USAGE)
+        return stream.write(1, str.text(corpus))
+    str.emit(inputs)
+    receipt(str.literal("grapheme_data.tetra"), digest.hex(str.text(surface)))
+    receipt(str.literal("grapheme_data.t4"), digest.hex(str.text(engine)))
+    receipt(str.literal("engine_grapheme_corpus.t4"), digest.hex(str.text(corpus)))
+    let manifest = str.capture(0)
+    if generate || verify:
+        let dest = str.intern(host.argument_view(operand))
+        require(dest != 0 && paths.clean(str.text(dest)) == dest && !str.is(dest, "..") &&
+            !lines.prefix(str.text(dest), "../"), "invalid output directory")
+        var fd = -1
+        if generate:
+            fd = paths.directories(dest, true)
+        else:
+            fd = files.directory(-100, str.text(dest), false)
+        require(fd >= 0, "cannot open Unicode output directory")
+        product(fd, "grapheme_data.tetra", surface, verify)
+        product(fd, "grapheme_data.t4", engine, verify)
+        product(fd, "engine_grapheme_corpus.t4", corpus, verify)
+        product(fd, "unicode.sha256", manifest, verify)
+        linux.close(fd as i64)
+    else:
+        check(-100, str.literal(SURFACE), surface)
+        check(-100, str.literal(ENGINE), engine)
+    return stream.write(1, str.text(manifest))

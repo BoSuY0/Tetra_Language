@@ -1,0 +1,167 @@
+// HOST-05/06 and RUN-05/07. Run only in a private fixture with a fresh store.
+module main
+
+func unfinished(id: Int) -> Int
+uses io, link:
+    require(paths.kind(paths.child(id, "receipt.json")) == 0 &&
+        paths.kind(paths.child(id, "skipped.json")) == 0, "published an interrupted attempt")
+    var cmd = process.command("./verify")
+    argument(cmd, str.literal("history"))
+    argument(cmd, id)
+    invoke(cmd, 0, "")
+    return require(value(0, "attempt") == id && str.is(value(0, "state"), "incomplete") &&
+        doc.field(output, 0, "exit_code") == -1, "interruption acquired a verdict")
+
+func start_verifier() -> process.Child
+uses io, link:
+    var cmd = process.command("./verify")
+    argument(cmd, str.literal("run"))
+    argument(cmd, str.literal("--compiler"))
+    argument(cmd, compiler)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0,
+        "cannot prepare verifier")
+    let child = process.spawn_group(cmd, process.PIPE_STDOUT | process.PIPE_STDERR)
+    process.close_command(cmd)
+    require(child.status == 0 && control.poll(process.stderr(child), 5000), "missing attempt")
+    return child
+
+func attempt_line(child: borrow process.Child) -> Int
+uses io:
+    logged = linux.read(process.stderr(child) as i64, wire.write_ptr(errors, 0, 1024),
+        1024usize) as Int
+    return reported_attempt()
+
+func slow_input() -> Int
+uses io:
+    let ex = files.directory(-100, wire.text_view("examples"), false)
+    require(ex >= 0, "missing examples directory")
+    bin.rewind(0)
+    bin.raw("{}")
+    while bin.pos() < 4194304:
+        bin.byte0(32)
+    files.create_mode(ex, str.terminated(str.literal("000.json")), bin.view(), 384)
+    return linux.close(ex as i64) as Int
+
+func handoff_checks() -> Int
+uses io, link:
+    let pkg = files.directory(-100, wire.text_view("packages"), false)
+    let watch = linux.syscall1(294u64, 524288u64)
+    require(pkg >= 0 && watch >= 0i64, "cannot prepare input observer")
+    defer:
+        linux.close(pkg as i64)
+        linux.close(watch)
+    // Sorted copy starts with this large input. An IN_ACCESS event means
+    // discovery has completed, not just that a name was enumerated.
+    slow_input()
+    put(pkg, "last.lock", "same bytes\n", "")
+    let original = files.open(pkg, wire.text_view("last.lock"), 0x200000)
+    let early = str.terminated(str.literal("examples/000.json"))
+    unsafe:
+        require(original >= 0 && linux.syscall3(254u64, watch as u64, early.data as u64,
+            1u64) >= 0i64, "cannot watch first read")
+    var child = start_verifier()
+    require(control.poll(watch as Int, 5000), "first read not observed")
+    require(process.kill(child, 19) == 0, "cannot pause owned verifier")
+    let id = attempt_line(child)
+    let last = paths.child(id, "image/packages/last.lock")
+    require(paths.kind(last) == 0, "missed enumeration window")
+    replace_source(pkg, "last.lock", wire.text_view("same bytes\n"))
+    let replacement = files.open(pkg, wire.text_view("last.lock"), 0x200000)
+    require(replacement >= 0 && !files.same(original, replacement), "identity did not change")
+    linux.close(original as i64)
+    linux.close(replacement as i64)
+    require(process.kill(child, 18) == 0 && control.poll(process.identity_descriptor(child),
+        10000), "verifier did not finish")
+    let result = process.wait(child)
+    let n = files.contents(process.stdout(child), output.body)
+    logged = files.contents(process.stderr(child), errors)
+    process.close_stdout(child)
+    process.close_stderr(child)
+    stream.write(2, str.text(id))
+    stream.write(2, wire.text_view("\n"))
+    stream.write(2, wire.view(errors, 0, logged))
+    require(result.status == 0 && result.code == 2 && result.signal == 0 && n == 0 &&
+        contains_error("last.lock: input identity changed"), "accepted swapped input")
+    require(paths.kind(last) == 0 && paths.kind(paths.child(id, "inventory.json")) == 0,
+        "copied a replaced file or launched inventory")
+    unfinished(id)
+    let clean = record(pkg, "", 0, "")
+    require(clean != id, "retry reused incomplete attempt")
+    return stream.write(1, wire.text_view("Native input handoff passed.\n"))
+
+func damage(lib: Int, name: borrow String, flags: borrow String) -> Int
+uses io, link:
+    // Change one previously saved file, without changing the case result.
+    bin.rewind(0)
+    bin.raw("module lib.value\nimport lib.sys.linux as linux\n")
+    bin.raw("pub func ok() -> Bool\nuses io:\n    unsafe:\n")
+    bin.raw("        let path = \"../")
+    bin.raw(name)
+    bin.raw("\\x00\"\n        let fd = linux.openat(-100i64, path.ptr as *const u8, ")
+    bin.raw("1025u64, 0u32)\n        if fd == -2i64:\n            return true\n")
+    bin.raw("        if fd < 0i64:\n            return false\n")
+    bin.raw("        let n = linux.write(fd, path.ptr as *const u8, 1usize)\n")
+    bin.raw("        return linux.close(fd) == 0i64 && n == 1i64\n")
+    replace_source(lib, "value.t4", bin.view())
+    lab_command("run", flags, 0, 2, "changed before publication")
+    let id = reported_attempt()
+    let data = paths.child(id, name)
+    let n = files.read(-100, str.text(data), errors)
+    require(n > 0 && wire.byte_at(errors, n - 1) == 46, "missing write control")
+    var report = "report.json"
+    if files.equal(wire.text_view(flags), "--repeat 2"):
+        report = "trial-2/report.json"
+    typed_document(id, report)
+    require(doc.integer(output, 0, "passed") == 3, "missing positive execution control")
+    return unfinished(id)
+
+func publication_checks(lib: Int) -> Int
+uses io, link:
+    damage(lib, "plan.json", "")
+    damage(lib, "cases.json", "")
+    damage(lib, "inputs.bin", "")
+    damage(lib, "inventory.json", "")
+    damage(lib, "inventory.stderr", "")
+    damage(lib, "graph.json", "")
+    damage(lib, "dependencies.json", "")
+    damage(lib, "selection.json", "--affected")
+    damage(lib, "trial-1/report.json", "--repeat 2")
+    return stream.write(1, wire.text_view("Native publication checks passed.\n"))
+
+func invalid_attempt(id: Int) -> Int
+uses io, link:
+    var cmd = process.command("./verify")
+    argument(cmd, str.literal("history"))
+    argument(cmd, id)
+    invoke(cmd, 2, "")
+    return require(value(0, "attempt") == id && str.is(value(0, "state"), "invalid") &&
+        doc.field(output, 0, "exit_code") == -1, "damaged attempt retained its status")
+
+func skip_checks(lib: Int) -> Int
+uses io, link:
+    lab_command("run", "--cache --cache", 0, 2, "repeated --cache option")
+    require(paths.kind(str.literal(".cache")) == 0, "invalid cache option created a store")
+    let good = record(lib, "", 0, "")
+    lab_command("run", "--affected", 0, 1, "")
+    let id = value(0, "attempt")
+    require(str.is(value(0, "state"), "unchanged") && value(0, "parent") == good,
+        "expected a skip")
+    retained(id, "unchanged")
+    let dir = files.directory(-100, str.text(id), false)
+    defer:
+        linux.close(dir as i64)
+    let n = files.read(dir, wire.text_view("graph.json"), errors)
+    require(n > 0, "missing skip graph")
+    let saved = str.intern(wire.view(errors, 0, n))
+    replace_source(dir, "graph.json", wire.text_view("{}"))
+    invalid_attempt(id)
+    replace_source(dir, "graph.json", str.text(saved))
+    retained(id, "unchanged")
+    put(dir, "report.json", "{}", "")
+    invalid_attempt(id)
+    lab_command("run", "--affected", 0, 0, "")
+    require(doc.integer(output, 0, "selected") == 3 &&
+        doc.token(output, doc.field(output, 0, "partial")).kind == codec.FALSE,
+        "invalid skip hid an intervening attempt")
+    selection_reason(value(0, "attempt"), "baseline_unverified")
+    return stream.write(1, wire.text_view("Native skip proof checks passed.\n"))

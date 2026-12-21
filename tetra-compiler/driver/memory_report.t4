@@ -9,7 +9,6 @@ import driver.routines as routines
 import driver.spelling as str
 import driver.structured as doc
 import ir.code as ir
-import link.image as bin
 import link.json as json
 import runtime.host as host
 

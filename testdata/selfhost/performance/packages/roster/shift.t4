@@ -1,0 +1,13 @@
+module shift
+
+import lib.calendar as cal
+
+pub func team(year: Int, month: Int, day: Int) -> Int:
+    let n = cal.ordinal(year, month, day)
+    if n == 0:
+        return -1
+    // Teams cover two days each. The cycle restarts on January 1.
+    return (n - 1) / 2 % 3
+
+pub func weekend(year: Int, month: Int, day: Int) -> Bool:
+    return cal.weekday(year, month, day) >= 5

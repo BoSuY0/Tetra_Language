@@ -1,0 +1,98 @@
+module main
+
+// TestFormatSourceIdempotencePropertySuite (0..5), parser-supported
+// escapes (6), malformed comments and input (7..9), control bytes (10).
+// The remaining checks are native regressions, not extra Go obligations.
+const PROPERTIES: Int = 16
+
+func property_input(i: Int) -> Int
+uses io:
+    if i == 0:
+        filename = wire.text_view("function.tetra")
+        return bin.raw("func main() -> Int:\n    return 42\n")
+    if i == 1:
+        filename = wire.text_view("comments.tetra")
+        bin.raw("// property fixture\nfunc main() -> Int:\n")
+        return bin.raw("    // stable body\n    return 0\n")
+    if i == 2:
+        filename = wire.text_view("inline_comments.tetra")
+        return bin.raw("func main() -> Int: // entry\n    return 42 // result\n")
+    if i == 3:
+        filename = wire.text_view("control_escape.tetra")
+        return bin.raw("func main() -> String:\n    return \"\x08\"\n")
+    if i == 4:
+        filename = wire.text_view("view.tetra")
+        bin.raw("state CounterState:\n    var count: Int = 0\n\n")
+        bin.raw("view CounterView(state: CounterState):\n")
+        bin.raw("    bind countValue: Int = state.count\n")
+        bin.raw("    event click -> increment\n    command increment:\n")
+        bin.raw("        state.count = state.count + 1\n")
+        return bin.raw("    accessibility label: String = \"Increment\"\n")
+    if i == 5:
+        filename = wire.text_view("test.tetra")
+        return bin.raw("test \"property math\":\n    expect 40 + 2 == 42\n")
+    if i == 6:
+        filename = wire.text_view("control_escape.tetra")
+        return bin.raw("func A()->A:\n    return \"\x08\"\n")
+    if i == 7:
+        filename = wire.text_view("unterminated_comment.tetra")
+        return bin.raw("func main() -> Int:\n    return 0 /* trailing\n")
+    if i == 8:
+        filename = wire.text_view("tabbed_indent.tetra")
+        return bin.raw("func main() -> Int:\n\treturn 0\n")
+    if i == 9:
+        filename = wire.text_view("incomplete_function_body.tetra")
+        return format_seed(6)
+    if i == 10:
+        filename = wire.text_view("control_string.tetra")
+        return bin.raw("func main() -> String:\n    return \"\x0b\"\n")
+    filename = wire.text_view("regression.tetra")
+    if i == 11:
+        return bin.raw("func A()->A:\n/* Привіт 🌍 */ ;")
+    if i == 12:
+        return bin.raw("func A()->A:\n \n ;")
+    if i == 13:
+        return bin.raw("func f():\n    return 1\n    /* tail */ ;")
+    if i == 14:
+        return bin.raw("func f():\n    return 1\n\n    ;")
+    if i == 15:
+        return bin.raw("let raw = r\"\x08\"\nlet plain = \"\x01\x1f\x7f\"\n")
+    return host.fail("unknown formatter property")
+
+func at_error(row: Int, column: Int, reason: borrow String) -> Bool:
+    return matches("code", "TETRA0001") && matches("message", reason) &&
+        doc.integer(report, 0, "line") == row && doc.integer(report, 0, "column") == column
+
+func missing_body(row: Int) -> Bool:
+    return at_error(row, 1, "expected indented block after ':'")
+
+func check_property(i: Int, n: Int) -> Int
+uses io:
+    if i == 7:
+        return require(n < 0 && at_error(2, 14, "unterminated block comment"),
+            "missing block comment error")
+    if i == 8:
+        return require(n < 0 && at_error(2, 1, "tabs are not supported in Flow indentation"),
+            "missing tab error")
+    if i == 9 || i == 11:
+        return require(n < 0 && missing_body(2), "missing body error on line two")
+    if i == 12:
+        return require(n < 0 && missing_body(3), "missing body error after blank line")
+    require(n > 0, "valid property did not produce formatted source")
+    let printed = wire.view(first, 0, n)
+    if i == 6:
+        return require(files.equal(printed, "func A() -> A:\n    return \"\\x08\"\n"),
+            "wrong backspace escape")
+    if i == 10:
+        return require(files.equal(printed, "func main() -> String:\n    return \"\\x0b\"\n"),
+            "wrong vertical tab escape")
+    if i == 13:
+        return require(files.equal(printed, "func f():\n    return 1\n    /* tail */\n"),
+            "missing comment line break")
+    if i == 14:
+        return require(files.equal(printed, "func f():\n    return 1\n"),
+            "spurious trailing blank line")
+    if i == 15:
+        let expected = "let raw = r\"\x08\"\nlet plain = \"\\x01\\x1f\\x7f\"\n"
+        return require(files.equal(printed, expected), "wrong raw or ordinary string")
+    return 0

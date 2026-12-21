@@ -1,0 +1,122 @@
+// The host provides isolation, not project logic. No host tool directory,
+// inherited environment, checkout or shared writable cache enters a child.
+module main
+
+const BOX: String = "/usr/bin/bwrap"
+const LOADER: String = "/lib64/ld-linux-x86-64.so.2"
+const LIBC: String = "/usr/lib/libc.so.6"
+var proof_root: Int
+var libc_path: Int
+
+func facility(path: Int) -> Int
+uses io:
+    let fd = files.source(str.text(path))
+    if fd < 0:
+        return host.failure("missing isolation facility: ", str.text(path))
+    let hash = str.intern(digest.measure(fd).hash)
+    linux.close(fd as i64)
+    return fingerprint(path, hash)
+
+func facilities(emit: Bool) -> Int
+uses io:
+    let mark = bin.pos()
+    facility(str.literal(BOX))
+    facility(libc_path)
+    facility(str.literal(LOADER))
+    let id = str.intern(digest.hex(bin.tail(mark)))
+    if !emit:
+        bin.rewind(mark)
+    return id
+
+func system_library(name: borrow String) -> Int
+uses io:
+    let path = paths.child(str.literal("/usr/lib"), name)
+    let fd = files.source(str.text(path))
+    if fd == -2:
+        return paths.child(str.literal("/usr/lib/x86_64-linux-gnu"), name)
+    if fd >= 0:
+        linux.close(fd as i64)
+    return path
+
+func parameter(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "invalid namespace argument")
+    str.emit(id)
+    return bin.byte0(0)
+
+func mount(cmd: inout process.Command, file: Int, to: borrow String) -> Int
+uses io:
+    parameter(cmd, str.literal("--ro-bind"))
+    parameter(cmd, file)
+    return parameter(cmd, str.literal(to))
+
+func namespace_command(root: Int, libc: Bool) -> process.Command
+uses io:
+    var cmd = process.command(BOX)
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    bin.raw(BOX)
+    bin.byte0(0)
+    tokens(cmd, "--unshare-all --die-with-parent --new-session --clearenv", true)
+    tokens(cmd, "--proc /proc --dev /dev --dir /empty --dir /temp", true)
+    tokens(cmd, "--setenv TMPDIR /temp --setenv XDG_CACHE_HOME /temp/cache", true)
+    tokens(cmd, "--setenv PATH /empty --bind", true)
+    parameter(cmd, paths.join(proof_root, root))
+    parameter(cmd, str.literal("/project"))
+    if libc:
+        mount(cmd, libc_path, LIBC)
+        mount(cmd, str.literal(LOADER), LOADER)
+    return cmd
+
+func invoke(cmd: inout process.Command, mark: Int, tag: Int, code: Int,
+            timeout: Int = 150000,
+            sample: Int = 0) -> capture.Output
+uses io, link:
+    files.create_mode(logs, str.terminated(str.join(tag, ".argv", 0)), bin.tail(mark), 256)
+    bin.rewind(mark)
+    let result = record(cmd, tag, timeout, code, sample)
+    let path = paths.join(str.literal("logs"), tag)
+    evidence(str.join(path, ".argv", 0))
+    evidence(str.join(path, ".out", 0))
+    evidence(str.join(path, ".err", 0))
+    evidence(str.join(path, ".exit", 0))
+    return result
+
+func new_root(name: borrow String) -> Int
+uses io:
+    let id = str.literal(name)
+    linux.close(files.create_dir(work, str.text(id)) as i64)
+    return id
+
+func missing(root: Int, file: borrow String) -> Int
+uses io:
+    let path = paths.child(root, file)
+    return require(files.open(work, str.text(path), 0x200000) == -2,
+        "failed command published output")
+
+func observed(data: wire.View, expected: borrow String) -> Bool:
+    let needle = wire.text_view(expected)
+    var i = 0
+    while i <= data.len - needle.len:
+        if bin.compare(paths.slice(data, i, i + needle.len), needle) == 0:
+            return true
+        i += 1
+    return false
+
+func diagnostic(result: capture.Output, expected: borrow String) -> Int
+uses io:
+    let err = wire.view(errors, 0, result.stderr_len)
+    if result.stdout_len != 0 || !observed(err, expected):
+        stream.write(2, err)
+        return host.fail("expected diagnostic was absent or stdout was not empty")
+    return 0
+
+// Both bootstrap and source-gate print exactly one generated path on success.
+func run_path(result: capture.Output, prefix: borrow String) -> Int
+uses io:
+    let line = wire.view(errors, 0, result.stderr_len)
+    require(line.len > prefix.len + 1 && files.ends(line, "\n") &&
+        files.equal(paths.slice(line, 0, prefix.len), prefix), "unexpected evidence location")
+    for i in prefix.len..<line.len - 1:
+        let b = wire.view_byte(line, i)
+        require(b == 45 || b >= 48 && b <= 57, "invalid evidence location")
+    return str.intern(paths.slice(line, 0, line.len - 1))

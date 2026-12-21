@@ -1,0 +1,150 @@
+// Check exact decimal equality without sharing the renderer or converting
+// through a machine-sized exponent. The output must also have canonical form.
+module main
+
+struct DecimalParts:
+    coefficient: wire.View
+    point: Int
+    power: Int
+    sign: Int
+
+func split_number(s: wire.View, canonical: Bool) -> DecimalParts
+uses io:
+    let mark = bin.pos()
+    var i = 0
+    if wire.view_byte(s, 0) == 45:
+        i = 1
+    var before = 0
+    var leading = 0
+    var dot = false
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c == 101 || c == 69:
+            break
+        if c == 46:
+            dot = true
+        else:
+            if !dot:
+                before += 1
+            if c == 48 && bin.pos() == mark:
+                leading += 1
+            else:
+                bin.byte0(c)
+        i += 1
+    if canonical:
+        require(!dot || wire.view_byte(s, i - 1) != 48, "redundant fractional zero")
+    while bin.pos() > mark && wire.view_byte(bin.view(), bin.pos() - 1) == 48:
+        bin.rewind(bin.pos() - 1)
+    var sign = 1
+    if i < s.len:
+        let c = wire.view_byte(s, i + 1)
+        if c == 45:
+            sign = -1
+        if canonical:
+            require(before == 1 && leading == 0 && wire.view_byte(s, i) == 101 &&
+                (c == 43 || c == 45), "invalid scientific spelling")
+        i += 1
+        if c == 43 || c == 45:
+            i += 1
+        if canonical:
+            require(wire.view_byte(s, i) != 48, "redundant exponent zero")
+            let leading_digit = wire.view_byte(s, i) - 48
+            if sign < 0:
+                require(s.len - i > 1 || leading_digit >= 7, "expected fixed fraction")
+            else:
+                let power = leading_digit * 10 + wire.view_byte(s, i + 1) - 48
+                require(s.len - i > 2 || s.len - i == 2 && power >= 21, "expected fixed integer")
+    else if canonical:
+        require(before - leading >= -5 && before - leading <= 21, "expected scientific notation")
+    return DecimalParts(coefficient: bin.tail(mark), point: before - leading, power: i, sign: sign)
+
+// Subtract signed exponents a digit at a time. The carry starts with
+// the displacement of the two significands' decimal points.
+func same_decimal(a: wire.View, b: wire.View) -> Bool
+uses io:
+    let x = split_number(a, false)
+    let y = split_number(b, true)
+    if x.coefficient.len == 0:
+        return files.equal(b, "0")
+    if (wire.view_byte(a, 0) == 45) != (wire.view_byte(b, 0) == 45):
+        return false
+    if bin.compare(x.coefficient, y.coefficient) != 0:
+        return false
+    var carry = x.point - y.point
+    var i = a.len
+    var j = b.len
+    while i > x.power || j > y.power:
+        if i > x.power:
+            i -= 1
+            carry += x.sign * (wire.view_byte(a, i) - 48)
+        if j > y.power:
+            j -= 1
+            carry -= y.sign * (wire.view_byte(b, j) - 48)
+        if carry % 10 != 0:
+            return false
+        carry /= 10
+    return carry == 0
+
+func check_ordered_node(node: Int, actual: wire.View, mark: Int) -> Int
+uses io:
+    let c = node_kind[node]
+    if c == 34:
+        return expected_quote(owned_text(node))
+    if c == 116 || c == 110 || c == 102:
+        return bin.append(owned_text(node))
+    if c == 91 || c == 123:
+        bin.byte0(c)
+        // The sorted lists detect duplicates. Preorder offsets retain
+        // the source order even when two keys compare out of order.
+        var i = node + 1
+        while i < owned_end[node]:
+            if i > node + 1:
+                bin.byte0(44)
+            if c == 123:
+                expected_quote(owned_text(i))
+                bin.byte0(58)
+                i += 1
+            check_ordered_node(i, actual, mark)
+            i = owned_end[i]
+        return bin.byte0(c + 2)
+    let at = bin.pos() - mark
+    var end = at
+    while end < actual.len:
+        let byte = wire.view_byte(actual, end)
+        if byte == 44 || byte == 93 || byte == 125:
+            break
+        end += 1
+    require(end > at, "missing ordered JSON number")
+    let text = response_slice(actual, at, end - at)
+    let temp = bin.pos()
+    require(same_decimal(owned_text(node), text), "ordered JSON number changed")
+    bin.rewind(temp)
+    return bin.append(text)
+
+func check_toon_body(result: wire.View, n: Int) -> Int
+uses io:
+    let body = response_slice(result, 5 + n, result.len - 5 - n)
+    let empty = node_kind[1] == 123 && owned_end[1] == 2
+    require((body.len == 0) == empty && wire.view_byte(body, body.len - 1) != 10,
+        "invalid TOON output length")
+    return require(utf8.invalid_at(body.data, body.len) < 0 && wire.no_nul(body),
+        "invalid TOON text")
+
+func inspect_ordered(src: wire.View, result: wire.View) -> Int
+uses io:
+    let valid = owned_document(src) > 0 && max_depth <= 256
+    var status = -1
+    if !valid:
+        require(result.len == 1 && wire.view_byte(result, 0) == 0, "ordered JSON false acceptance")
+    else:
+        require(wire.view_byte(result, 0) == 1, "ordered JSON false refusal")
+        let compact = response_blob(result, 1)
+        let mark = bin.pos()
+        check_ordered_node(1, compact, mark)
+        require(bin.compare(bin.tail(mark), compact) == 0, "ordered JSON projection mismatch")
+        check_toon_body(result, compact.len)
+        bin.rewind(0)
+        require(owned_document(compact) > 0, "invalid serialized JSON")
+        status = result.len
+    bin.rewind(0)
+    return record_encoding(src, result, status)

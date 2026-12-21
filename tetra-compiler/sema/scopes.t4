@@ -2,7 +2,7 @@
 module sema.scopes
 
 import frontend.lexer as lex
-import link.image as bin
+import runtime.output as bin
 import runtime.host as host
 import sema.ipv6 as ipv6
 

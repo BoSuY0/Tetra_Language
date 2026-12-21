@@ -17,7 +17,7 @@ import runtime.host as host
 
 pub func validate(doc: Int) -> Int
 uses io:
-    if cap.first(doc, cap.NATIVE) != 0:
+    if cap.declares_native(doc):
         return host.fail("fetched packages may not run native build steps")
     var dep = cap.first(doc, cap.DEP)
     while dep != 0:

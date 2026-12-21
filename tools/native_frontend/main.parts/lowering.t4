@@ -1,0 +1,108 @@
+// FuzzLoweringPipelineVerifiesIR consumes bytes, not arbitrary programs.
+// The first four bytes select one of four source templates and its constants.
+module main
+
+const PROGRAMS: Int = 12800
+const PROGRAM_HASH: String = "28d02e5f91489578164d976e6bdd9b4294997e2ce79effafdd2ebc7605444881"
+
+func vector(a: Int, b: Int, c: Int, kind: Int) -> Int:
+    bin.triple(a, b, c)
+    return bin.byte0(kind)
+
+func lowering_seed(i: Int) -> Int:
+    if i == 0:
+        return vector(0, 1, 2, 3)
+    if i == 1:
+        return vector(7, 11, 1, 0)
+    if i == 2:
+        return vector(19, 23, 2, 5)
+    return vector(41, 1, 3, 8)
+
+func part(data: wire.View, i: Int) -> Int:
+    if i >= data.len:
+        return 0
+    return wire.view_byte(data, i) % 64
+
+func program(data: wire.View) -> Int:
+    let a = part(data, 0)
+    let b = part(data, 1)
+    let kind = part(data, 3) % 4
+    if kind == 2:
+        bin.raw("func add(a: Int, b: Int) -> Int:\n    return a + b\n\n")
+    bin.raw("func main() -> Int:\n    ")
+    if kind == 0:
+        bin.raw("let x: Int = ")
+        bin.number(a)
+        bin.raw("\n    let y: Int = ")
+        bin.number(b)
+        return bin.raw("\n    return x + y\n")
+    if kind == 1:
+        bin.raw("if ")
+        bin.number(a)
+        bin.raw(" < ")
+        bin.number(b)
+        bin.raw(":\n        return ")
+        bin.number(b)
+        bin.raw("\n    return ")
+        bin.number(a)
+        return bin.byte0(10)
+    if kind == 2:
+        bin.raw("return add(")
+        bin.number(a)
+        bin.raw(", ")
+        bin.number(b)
+        return bin.raw(")\n")
+    bin.raw("var total: Int = ")
+    bin.number(a)
+    bin.raw("\n    for i in 0..<")
+    bin.number(part(data, 2) % 8)
+    return bin.raw(":\n        total = total + i\n    return total\n")
+
+// Independent of register allocation, instruction count and IR layout.
+func answer(data: wire.View) -> Int:
+    let a = part(data, 0)
+    let b = part(data, 1)
+    let kind = part(data, 3) % 4
+    if kind == 1:
+        if a < b:
+            return b
+        return a
+    if kind == 3:
+        let limit = part(data, 2) % 8
+        return a + limit * (limit - 1) / 2
+    return a + b
+
+// The sum, maximum and call templates each take 64 * 64 inputs.
+// Loops take 64 start values and 8 bounds. No registered seed uses add().
+func representative(i: Int) -> Int:
+    if i < 12288:
+        return vector(i / 64 % 64, i % 64, 0, i / 4096)
+    return vector((i - 12288) / 8, 0, i % 8, 3)
+
+func verify_programs() -> Int
+uses io:
+    bin.rewind(0)
+    for i in 0..<PROGRAMS:
+        bin.word(4)
+        let start = bin.pos()
+        representative(i)
+        let data = bin.tail(start)
+        let length = bin.word(0)
+        program(data)
+        bin.patch(length, bin.pos() - length - 4)
+    require(files.equal(digest.hex(bin.view()), PROGRAM_HASH),
+        "lowering generator differs from the Go enumeration")
+    return bin.rewind(0)
+
+// Traverse all programs in a different order during exploration.
+// 4099 is coprime to 12800. The high bits deliberately exercise
+// the reductions in the Go generator without replaying the raw seeds.
+func lowering_case(ordinal: Int) -> Int
+uses io:
+    representative((ordinal - 1) * 4099 % PROGRAMS)
+    let v = bin.view()
+    bin.put(0, wire.view_byte(v, 0) | 128)
+    bin.put(3, wire.view_byte(v, 3) | (ordinal & 252))
+    require(wire.put_view(input, 0, v), "cannot generate lowering case")
+    bin.rewind(0)
+    return 4

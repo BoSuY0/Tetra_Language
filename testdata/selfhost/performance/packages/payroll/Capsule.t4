@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Payroll:
+    id "tetra://performance/payroll"
+    version "0.1.0"
+    entry "period.t4"
+    source "."
+    target "linux-x64"

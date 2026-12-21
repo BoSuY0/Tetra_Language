@@ -1,0 +1,23 @@
+
+struct Box:
+    bytes: []u8
+
+func wrap(xs: []u8) -> Box
+uses mem:
+    return Box(bytes: xs)
+
+func step(size: Int) -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(size)
+    raw[0] = 42
+    let box: Box = wrap(raw)
+    return box.bytes[0] - 42
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(4096)
+        i = i + 1
+    return acc

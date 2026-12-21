@@ -1,0 +1,26 @@
+
+struct Buffer:
+    bytes: []u8?
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(4096)
+    raw[0] = 10
+    raw[1] = 11
+    raw[2] = 21
+    let box: Buffer = Buffer(bytes: raw)
+    if let payload = box.bytes:
+        let total: Int = payload[0] + payload[1] + payload[2]
+        if total == 42:
+            return 0
+        return total
+    return 99
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

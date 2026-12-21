@@ -14,6 +14,13 @@ var location: Int
 
 pub func root() -> Int
 uses io:
+    let path = optional_root()
+    if path < 0:
+        return host.fail("expected an absolute user cache directory")
+    return path
+
+func optional_root() -> Int
+uses io:
     if location != 0:
         return location
     str.start()
@@ -22,11 +29,71 @@ uses io:
         let home = env.value("HOME")
         if home == 0:
             return 0
+        if str.text(home).len > 4080:
+            return -1
         parent = paths.child(home, ".cache")
-    if wire.view_byte(str.text(parent), 0) != 47:
-        return host.fail("expected an absolute user cache directory")
+    if str.text(parent).len > 4088 || wire.view_byte(str.text(parent), 0) != 47:
+        return -1
     location = paths.child(parent, "tetra")
     return location
+
+// Verify Native sets XDG_CACHE_HOME to ATTEMPT/image while running.
+// Never treat a previous attempt as scratch, including after archiving.
+func writable_area(path: Int) -> Bool
+uses io:
+    if str.text(path).len > 4060:
+        return false
+    let home = paths.parent(path)
+    if paths.kind(paths.child(home, "retention.pin")) != 0:
+        return false
+    if !files.equal(files.basename(str.text(home)), "image"):
+        return true
+    let prior = paths.parent(home)
+    return paths.kind(paths.child(prior, "retention.pin")) == 0 &&
+        paths.kind(paths.child(prior, "receipt.json")) == 0 &&
+        paths.kind(paths.child(prior, "incomplete.json")) == 0
+
+pub func test_directory(name: borrow String) -> Int
+uses io:
+    let path = optional_root()
+    if path <= 0 || !writable_area(path):
+        return -1
+    let fd = paths.try_directories(path, false)
+    if fd < 0:
+        return -1
+    defer:
+        linux.close(fd as i64)
+    if !files.owned_directory(fd, false):
+        return -1
+    return files.directory(fd, wire.text_view(name), true)
+
+pub func current_directory(fd: Int, name: borrow String) -> Bool
+uses io:
+    if !files.owned_directory(fd, true) || !writable_area(location):
+        return false
+    let path = paths.child(location, name)
+    let check = files.directory(-100, str.text(path), false)
+    if check < 0:
+        return false
+    let same = files.same(fd, check)
+    linux.close(check as i64)
+    return same
+
+pub func limit(name: borrow String, fallback: i64) -> i64
+uses io:
+    let id = env.value(name)
+    if id == 0:
+        return fallback
+    let digits = str.text(id)
+    if digits.len > 19:
+        return -1i64
+    var value = 0i64
+    for i in 0..<digits.len:
+        let d = wire.view_byte(digits, i) - 48
+        if d < 0 || d > 9 || value > (9223372036854775807i64 - d as i64) / 10i64:
+            return -1i64
+        value = value * 10i64 + d as i64
+    return value
 
 pub func open(create: Bool) -> Int
 uses io:

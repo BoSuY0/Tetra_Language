@@ -1,0 +1,142 @@
+module main
+
+const A: String = "core/discovery/a.t4"
+const B: String = "core/discovery/b.tetra"
+
+func pair(list: Bool) -> Int
+uses io:
+    if list:
+        let row = inventory(2)
+        identity(identity(row, A, 0, "compact"), B, 0, "visible")
+    else:
+        let first = results(2, 1)
+        let second = result(first, A, 0, "compact", 1)
+        result(second, B, 0, "visible", 0)
+    return 0
+
+func paired(jobs: Int, roots: borrow String) -> Int
+uses io, link:
+    let args = str.join(number(jobs), " ", str.literal(roots))
+    let options = str.join(0, "--report=json --require-tests --jobs=", args)
+    parsed(str.join(0, "test -I . --list ", options), 0)
+    pair(true)
+    parsed(str.join(0, "test -I . ", options), 1)
+    return pair(false)
+
+func conflict(flag: borrow String) -> Int
+uses io, link:
+    invoke(str.join(0, "test --report=json --list ", str.literal(flag)), 2)
+    return refusal("source test options cannot select target suites")
+
+func enter(fd: Int, in_discovery: Bool) -> Int
+uses io:
+    local = in_discovery
+    return require(linux.syscall1(81u64, fd as u64) == 0i64, "cannot enter fixture directory")
+
+func discovery() -> Int
+uses io, link:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let dir = files.create_dir(work, wire.text_view("discovery"))
+    enter(dir, true)
+    json("test --report=json --target=linux-x64 --list", 0)
+    inventory(0)
+    require(report.count == 7, "unexpected empty inventory fields")
+    let empty = str.intern(stdout())
+    json("test --report=json --target=linux-x64 --list --require-tests", 2)
+    require(empty == str.intern(stdout()) && includes(stderr(), "no cases matched"),
+        "required empty list changed inventory or lost diagnostic")
+    conflict("--abi")
+    conflict("--atomic-stress")
+    conflict("--fuzz")
+    conflict("--brutal")
+    conflict("--all-targets")
+    json("test --report=json --target=linux-x64", 0)
+    results(14, 14)
+    require(str.is(string(array("files", 1), "filename"), "tetra:x64-abi"),
+        "implicit target suite changed")
+    enter(root, false)
+    fixture(dir, "a.t4", "test\"compact\":\n    expect false\n")
+    fixture(dir, "b.tetra", "test \"visible\":\n    expect true\n")
+    json("test -I . --list --report=json --require-tests core/discovery/a.t4", 0)
+    identity(inventory(1), A, 0, "compact")
+    json("test -I . --report=json --require-tests core/discovery/a.t4", 1)
+    result(results(1, 0), A, 0, "compact", 1)
+    require(includes(stderr(), "__tetra_test_0_compact"), "missing compact assertion")
+    for jobs in 1..<5:
+        if jobs == 1 || jobs == 4:
+            paired(jobs, "core/discovery/b.tetra core/discovery/a.t4")
+            paired(jobs, "core/discovery/a.t4 core/discovery/b.tetra")
+            paired(jobs, "core/discovery core/discovery/a.t4")
+    fixture(dir, "a.t4", "test \"compact\":\n    expect false\n")
+    json("test -I . --list --report=json core/discovery", 0)
+    pair(true)
+    json("test -I . --report=json --require-tests --jobs=4 core/discovery", 1)
+    pair(false)
+    bin.raw("manifest \"tetra.capsule.v1\"\ncapsule Discovery:\n")
+    bin.raw("    id \"tetra://tests/discovery\"\n    version \"0.1.0\"\n")
+    bin.raw("    entry \"b.tetra\"\n    target \"linux-x64\"\n")
+    source(dir, str.literal("Capsule.t4"), bin.view())
+    bin.rewind(0)
+    enter(dir, true)
+    json("test --report=json --target=linux-x64 --list --run=visible", 0)
+    identity(inventory(1), "b.tetra", 0, "visible")
+    enter(root, false)
+    bin.raw("// test \"not a case\":\r\n/*\r\nbench \"fake\":\r\ntest \"fake\":\r\n*/\r\n")
+    bin.raw("func testing() -> String:\r\n    return \x60test \"fake\":\x60\r\n")
+    source(dir, str.literal("lookalikes.t4"), bin.view())
+    bin.rewind(0)
+    bin.raw("test/* name */\"first\":\r\n    expect true\r\n\r\n")
+    bin.raw("bench\"compact\":\r\n    expect true\r\ntest\"last\":\r\n    expect true\r\n")
+    source(dir, str.literal("a.t4"), bin.view())
+    bin.rewind(0)
+    json("test -I . --list --report=json core/discovery", 0)
+    let last = identity(inventory(3), A, 0, "first")
+    identity(identity(last, A, 2, "last"), B, 0, "visible")
+    json("test -I . --report=json --run=last core/discovery/a.t4", 0)
+    result(results(1, 1), A, 2, "last", 0)
+    json("bench --list --report=json core/discovery", 0)
+    identity(inventory(1), A, 1, "compact")
+    fixture(dir, "a.t4", "test\"broken:\n    expect true\n")
+    run("test --list --jobs=2 core/discovery", 1)
+    refusal("unterminated string")
+    fixture(dir, "a.t4", "test \"same\":\n    expect true\ntest \"s\\x61me\":\n    expect true\n")
+    run("test --list core/discovery/a.t4", 1)
+    refusal("duplicate test name")
+    linux.close(dir as i64)
+    linux.close(root as i64)
+    return modes()
+
+func examples(dir: Int, valid: Bool) -> Int
+uses io:
+    bin.raw("module modes\n\n/// \x60\x60\x60tetra\n/// expect answer() == ")
+    if valid:
+        bin.raw("42")
+    else:
+        bin.raw("43")
+    bin.raw("\n/// \x60\x60\x60\npub func answer() -> Int:\n    return 42\n")
+    bin.raw("\ntest \"source\":\n    expect ")
+    if valid:
+        bin.raw("false")
+    else:
+        bin.raw("true")
+    bin.raw("\n\nbench \"speed\":\n    expect false\n")
+    source(dir, str.literal("modes.t4"), bin.view())
+    return bin.rewind(0)
+
+func modes() -> Int
+uses io, link:
+    // Each command has an intentionally failing declaration in another mode.
+    let dir = files.create_dir(work, wire.text_view("docs"))
+    examples(dir, true)
+    run("doc -o core/docs/answer.md core/docs/modes.t4", 0)
+    require(files.read(dir, wire.text_view("answer.md"), scratch) > 0, "missing documentation")
+    examples(dir, false)
+    run("doc -o core/docs/failed.md core/docs/modes.t4", 1)
+    require(includes(stderr(), "doctest") &&
+        files.open(dir, wire.text_view("failed.md"), 0x200000) == -2,
+        "invalid doctest was not rejected before publication")
+    json("test --require-tests --report=json core/docs/modes.t4", 0)
+    result(results(1, 1), "core/docs/modes.t4", 0, "source", 0)
+    json("bench --list --report=json core/docs/modes.t4", 0)
+    identity(inventory(1), "core/docs/modes.t4", 1, "speed")
+    return linux.close(dir as i64) as Int

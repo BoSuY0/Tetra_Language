@@ -1,0 +1,214 @@
+// Offline v1/v2 test-all comparison. A shadow pass never replaces a
+// protected capture. Missing evidence and observed failures stay distinct.
+module main
+
+var mode_id: Int
+var profile_id: Int
+var required_ids: [50]Int
+var step_count: Int
+var smoke_targets: [6]Int
+var smoke_files: [6]Int
+var runtime_smoke: [6]Bool
+var smoke_count: Int
+var artifact_names: [57]Int
+var artifact_pins: [57]Int
+var artifact_count: Int
+var planned_once: [50]Bool
+var executed: [50]Bool
+
+func register_step(id: Int, target: Int, name: Int, run: Bool) -> Int
+uses io:
+    require(step_count < 50, "too many expected steps")
+    required_ids[step_count] = id
+    step_count += 1
+    if name != 0:
+        require(smoke_count < 6, "too many expected smoke reports")
+        smoke_targets[smoke_count] = target
+        smoke_files[smoke_count] = name
+        runtime_smoke[smoke_count] = run
+        smoke_count += 1
+    return 0
+
+func shadow_roster() -> Int
+uses io:
+    if str.is(mode_id, "quick"):
+        gate("go test all packages")
+        common_steps()
+        return host_smoke()
+    full_profile()
+    if str.is(mode_id, "stabilization"):
+        gate("Memory functional and Surface 2 truth gate")
+        gate("compiler pipeline focused gate")
+        gate("frontend callable focused gate")
+        gate("safety runtime focused gate")
+        gate("lowering ir focused gate")
+        gate("wasm ui focused gate")
+        gate("eco dx focused gate")
+        gate("lsp docs validators focused gate")
+        gate("wasi runner smoke")
+        gate("web runtime browser smoke")
+        gate("api diff review artifact")
+        gate("working tree whitespace audit")
+    return 0
+
+func step_index(id: Int) -> Int:
+    for i in 0..<step_count:
+        if required_ids[i] == id:
+            return i
+    return -1
+
+func read_shadow(fd: Int, path: Int, pin: Int, as_toon: Bool = false) -> Int
+uses io:
+    let n = files.read(fd, str.text(path), scratch)
+    if n < 0:
+        return reject("missing or oversized file: ", str.text(path))
+    let data = wire.view(scratch, 0, n)
+    let measured = str.intern(digest.hex(data))
+    if pin != 0 && measured != pin:
+        return reject("artifact digest mismatch: ", str.text(path))
+    if as_toon:
+        report.size = toon.decode_report(data, report.body)
+        require(report.size > 0, "invalid or oversized TOON summary")
+    else:
+        require(wire.put_view(report.body, 0, data), "oversized JSON report")
+        report.size = n
+    parse_report(!local_summary)
+    return measured
+
+func shadow_plan(path: Int) -> Int
+uses io:
+    plan_pin = read_shadow(-100, path, 0)
+    object(0, "schema candidate_sha candidate_tree attempt_id mode profile",
+        "required_steps platform contract_sha256")
+    candidate = hex_field(0, "candidate_sha", true)
+    tree = hex_field(0, "candidate_tree", true)
+    require(str.text(tree).len == str.text(candidate).len, "inconsistent Git object widths")
+    attempt = attempt_id(0)
+    mode_id = label(0, "mode")
+    profile_id = label(0, "profile")
+    require((str.is(mode_id, "full") || str.is(mode_id, "quick") ||
+        str.is(mode_id, "stabilization")) &&
+        profile_id == str.join(0, "separate.test-all-", mode_id), "invalid plan mode or profile")
+    let schema = label(0, "schema")
+    let bound = str.is(schema, "tetra.test-all.shadow-plan.v2")
+    if bound:
+        require(str.is(mode_id, "full") && str.is(label(0, "platform"), PLATFORM) &&
+            hex_field(0, "contract_sha256") == flags.value("shadow-contract-sha256"),
+            "expected independently bound Linux full contract")
+    else:
+        require(str.is(schema, "tetra.test-all.shadow-plan.v1") && label(0, "platform") == 0 &&
+            label(0, "contract_sha256") == 0 && !flags.has("shadow-contract-sha256"),
+            "unsupported plan or legacy contract binding")
+    shadow_roster()
+    let list = array(0, "required_steps")
+    var row = list + 1
+    var count = 0
+    while row < next(list):
+        require(doc.token(report, row).kind == json.STRING, "invalid planned step")
+        let i = step_index(decoded(row))
+        require(i >= 0 && !planned_once[i], "unknown or duplicate planned step")
+        require(!bound || count == i, "wrong contract step order")
+        planned_once[i] = true
+        count += 1
+        row = next(row)
+    return require(count == step_count, "incomplete expected plan")
+
+func observed_failure(id: Int, code: Int) -> Int
+uses io:
+    require(step_index(id) >= 0 && code >= 1 && code <= 255, "invalid retained required failure")
+    primary_step = id
+    primary_code = code
+    if !failure_json:
+        return finish_failure()
+    return 0
+
+func shadow_observation(path: Int) -> Int
+uses io:
+    read_shadow(-100, path, 0)
+    object(0, "schema candidate_sha candidate_tree attempt_id mode profile",
+        "plan_sha256 artifacts required_failure")
+    require(str.is(label(0, "schema"), "tetra.test-all.shadow-observation.v1") &&
+        label(0, "candidate_sha") == candidate && label(0, "candidate_tree") == tree &&
+        label(0, "profile") == profile_id && label(0, "mode") == mode_id &&
+        label(0, "attempt_id") == attempt && label(0, "plan_sha256") == plan_pin,
+        "observation does not match expected candidate or attempt binding")
+    let failure = field(0, "required_failure", json.OBJECT)
+    if failure >= 0:
+        object(failure, "step exit_code")
+        observed_failure(label(failure, "step"), integer(failure, "exit_code"))
+    let list = field(0, "artifacts", json.OBJECT)
+    require(list >= 0, "missing observed artifacts")
+    var row = list + 1
+    while row < next(list):
+        require(artifact_count < 57, "unexpected artifact in observation")
+        require(doc.token(report, row + 1).kind == json.STRING, "invalid artifact digest")
+        artifact_names[artifact_count] = keys[row]
+        artifact_pins[artifact_count] = decoded(row + 1)
+        artifact_count += 1
+        row = next(row + 1)
+    return 0
+
+func take_pin(name: Int) -> Int
+uses io:
+    for i in 0..<artifact_count:
+        if artifact_names[i] == name:
+            let pin = artifact_pins[i]
+            require(str.text(pin).len == 64, "invalid artifact digest")
+            artifact_count -= 1
+            artifact_names[i] = artifact_names[artifact_count]
+            artifact_pins[i] = artifact_pins[artifact_count]
+            return pin
+    return reject("missing or repeated artifact: ", str.text(name))
+
+func check_summary(first: Int) -> Int
+uses io:
+    flags.reset()
+    flags.declare("summary: report-dir: format: shadow-plan: shadow-observation:")
+    flags.declare("shadow-contract-sha256: shadow-failure-json")
+    let rc = flags.scan(first)
+    if rc != 0:
+        return rc
+    let path = flags.value("summary")
+    let plan = flags.value("shadow-plan")
+    let observation = flags.value("shadow-observation")
+    failure_json = flags.has("shadow-failure-json") && flags.enabled("shadow-failure-json")
+    shadow = flags.has("shadow-plan") || flags.has("shadow-observation") ||
+        flags.has("shadow-contract-sha256") || failure_json
+    if flags.size() != 0 || path == 0:
+        return host.usage_error("expected --summary FILE")
+    report_folder = flags.value("report-dir")
+    if report_folder == 0:
+        report_folder = paths.parent(path)
+    if !shadow:
+        local_summary = true
+        return check_local(path)
+    require(plan != 0 && observation != 0,
+        "expected --summary FILE --shadow-plan PLAN --shadow-observation RECORD")
+    allocate_reader()
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    shadow_plan(plan)
+    shadow_observation(observation)
+    let name = paths.leaf(path)
+    let as_toon = str.is(name, "summary.toon")
+    require(as_toon || str.is(name, "summary.json"), "expected summary.json or summary.toon")
+    let format = lower_ascii(lines.trim(str.text(flags.value("format"))))
+    require(format == 0 || str.is(format, "auto") || as_toon && str.is(format, "toon") ||
+        !as_toon && str.is(format, "json"), "summary format does not match filename")
+    summary_name = name
+    summary_pin = take_pin(name)
+    read_shadow(-100, path, summary_pin, as_toon)
+    let list = summary_steps()
+    let root = files.directory(-100, str.text(report_folder), false)
+    require(root >= 0, "missing report directory")
+    defer:
+        linux.close(root as i64)
+    summary_logs(root, list)
+    for i in 0..<smoke_count:
+        read_shadow(root, smoke_files[i], take_pin(smoke_files[i]))
+        check_smoke(i, runtime_smoke[i])
+    require(artifact_count == 0, "unexpected artifact in observation")
+    if !failure_json:
+        bin.raw("SHADOW PASS\n")
+    return bin.send(1)

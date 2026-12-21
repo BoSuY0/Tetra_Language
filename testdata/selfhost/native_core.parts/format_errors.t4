@@ -1,0 +1,126 @@
+module main
+
+const ENTRY: String = "\n\nfunc main() -> Int:\n    return 0\n"
+const BROKEN: String = "func main() -> Int:\n    return (1\n"
+
+func unchanged(contents: Int, reason: borrow String) -> Int
+uses io, link:
+    main_source_id(contents)
+    failed("fmt --write core/fmt/main.t4", reason)
+    return require(saved(fmt_dir, "main.t4") == contents, "rejected write changed source")
+
+func crossed(expression: borrow String) -> Int
+uses io, link:
+    bin.raw("func main()->Int:\n  return ")
+    bin.raw(expression)
+    bin.byte0(10)
+    return unchanged(str.capture(0), "delimiter")
+
+func sample_source() -> Int
+uses io:
+    let id = str.capture(0)
+    source(diag_dir, str.literal("main.t4"), str.text(id))
+    return id
+
+func rejected(code: borrow String, row: Int, column: Int, reason: borrow String) -> Int
+uses io, link:
+    sample_source()
+    problem("check --diagnostics=json core/diagnostics/main.t4", 1, code)
+    located(DIAG, row, column)
+    let actual = string(0, "message")
+    if reason == "capability|effect":
+        return require(includes(str.text(actual), "capability") ||
+            includes(str.text(actual), "effect"), "wrong effects error")
+    if reason == "expected )" || reason == "cannot open module nowhere.missing":
+        return require(str.is(actual, reason), "wrong parser message")
+    return require(includes(str.text(actual), reason), "wrong diagnostic reason")
+
+func invalid_utf8(quoted: Bool) -> Int
+uses io, link:
+    bin.raw("func main() -> Int:\n    ")
+    var column = 8
+    if quoted:
+        bin.raw("let s = \"")
+        column = 14
+    else:
+        bin.raw("// ")
+    bin.word(0x838080f0u32 as Int)
+    if quoted:
+        bin.byte0(34)
+    bin.raw("\n    return 0\n")
+    return rejected("TETRA0001", 2, column, "invalid UTF-8")
+
+func toon(args: borrow String, prefix: borrow String) -> Int
+uses io, link:
+    failed(args, prefix)
+    return require(files.equal(wire.view(errors, 0, prefix.len), prefix), "wrong TOON prefix")
+
+func format_errors() -> Int
+uses io, link:
+    toon("check --diagnostics=toon testdata/selfhost/invalid_thread.t4",
+        "code: TETRA2101\nmessage: thread accesses shared mutable global")
+    problem("check --diagnostics json testdata/selfhost/invalid_raw_escape.t4", 1, "TETRA2102")
+    located("testdata/selfhost/invalid_raw_escape.t4", 9, 9)
+    main_source("func main() -> Int:\n    print(\"hello\")\n    return 0\n")
+    problem("check --diagnostics=json core/fmt/main.t4", 1, "TETRA2103")
+    unchanged(str.literal(BROKEN), "unclosed delimiter")
+    crossed("([123)]")
+    crossed("[{42]}")
+    crossed(")(")
+    bin.raw(BROKEN)
+    rejected("TETRA0001", 3, 1, "expected )")
+    bin.raw("func main() -> Int:\n    return (1")
+    rejected("TETRA0001", 2, 14, "expected )")
+    toon("check --diagnostics=toon core/diagnostics/main.t4",
+        "code: TETRA0001\nmessage: expected )")
+    bin.raw("import nowhere.missing\n")
+    bin.raw(CLEAN)
+    rejected("TETRA0001", 1, 8, "cannot open module nowhere.missing")
+    bin.raw("func main() -> Int\nuses runtime:\n")
+    bin.raw("    let task: task.i32 = core.task_spawn_i32(\"core.recv\")\n")
+    bin.raw("    return core.task_join_i32(task)\n")
+    rejected("TETRA2001", 3, 47, "unknown identifier")
+    bin.raw("func main() -> Int\nuses imaginary:\n    return 0\n")
+    rejected("TETRA2103", 2, 6, "capability|effect")
+    bin.raw("func work() -> Int uses budget budget(6):\n    return 2\n")
+    bin.raw("func main() -> Int uses budget budget(5):\n    return work()\n")
+    rejected("TETRA2105", 4, 12, "caller budget")
+    bin.raw("func main() -> Int\nuses budget:\n    return 0\n")
+    rejected("TETRA2105", 1, 6, "budget clause")
+    bin.raw("func main() -> Int:\n    free(1)\n    return 0\n")
+    rejected("TETRA2101", 2, 5, "use drop")
+    bin.raw("func edit(a: borrow Int, b: inout Int) -> Int:\n    b = a\n    return 0\n")
+    bin.raw("func main() -> Int:\n    var a = 0\n    return edit(a, a)\n")
+    rejected("TETRA2101", 6, 20, "overlapping mutable borrow")
+    bin.raw("func main() -> Int:\n    let f: fn(Int) -> Int = fn(x: Int) -> Int:\n")
+    bin.raw("        return x\n    return f<Int>(42)\n")
+    rejected("TETRA2102", 4, 12, "type arguments")
+    bin.raw("var saved: []u8\n\nfunc keep(xs: borrow []u8) -> Int:\n")
+    bin.raw("    saved = xs\n    return 0")
+    bin.raw(ENTRY)
+    rejected("TETRA2102", 4, 5, "global assignment")
+    bin.raw("struct Box:\n    data: []u8\n\nvar saved: Box\n\nfunc keep(xs: borrow []u8) -> Int:\n")
+    bin.raw("    saved = Box(data: xs)\n    return 0")
+    bin.raw(ENTRY)
+    rejected("TETRA2102", 7, 5, "global assignment")
+    bin.raw("func store(xs: borrow []u8?, out: inout []u8) -> Int:\n")
+    bin.raw("    if let raw = xs:\n        out = raw\n    return 0")
+    bin.raw(ENTRY)
+    rejected("TETRA2102", 3, 9, "inout assignment")
+    bin.raw("func bad(xs: borrow []u8) -> []u8:\n    return xs")
+    bin.raw(ENTRY)
+    rejected("TETRA2102", 2, 5, "cannot escape via return")
+    bin.raw("func bad(xs: borrow []u8) -> []u8:\n    return xs.borrow()")
+    bin.raw(ENTRY)
+    rejected("TETRA2101", 1, 30, "borrowed slice return requires '-> borrow []u8' or '.copy()'")
+    bin.raw("func bad(xs: borrow []u16) -> []u16:\n    let ys = xs\n    return ys")
+    bin.raw(ENTRY)
+    rejected("TETRA2101", 1, 31, "borrowed slice return requires '-> borrow []u16' or '.copy()'")
+    bin.raw("func main() -> Int:\n    var n = 0\n    let add: fn() -> Int = fn() -> Int:\n")
+    bin.raw("        n += 1\n        return n\n")
+    bin.raw("    let alias: fn() -> Int = add\n    return alias()\n")
+    rejected("TETRA2102", 4, 9, "mutable capture requires a direct local typed closure")
+    bin.raw("func main() -> Int\nuses privacy:\n    return 0\n")
+    rejected("TETRA2104", 1, 6, "privacy clause")
+    invalid_utf8(false)
+    return invalid_utf8(true)

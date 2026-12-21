@@ -1,0 +1,183 @@
+// Linux x64 read-branch-arm-memory. Verify an original against a separately
+// pinned expectation. Never report a workload or parent verdict.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.base64 as base64
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import tools.native_memory.receipt as receipt
+
+const EXPECTED: String = "independent expectation is absent or invalid"
+const SCOPE: String = "explicit private receipt path or independent Memory scope is invalid"
+const PRIVATE: String = "Memory receipt is not a private regular file of the pinned size"
+const SHAPE: String = "Memory receipt is not the supported exact wire shape"
+const ENCODING: String = "Memory receipt is not the exact producer encoding"
+const OBSERVATION: String = "Memory receipt observation does not match the supported scope"
+const BOUND: Int = 98304
+var original: Int
+var expectation: Int
+var pin: Int
+var input: doc.Document
+var scratch: wire.Buffer
+var stat: [18]u64
+
+func refuse(message: borrow String) -> Int
+uses io:
+    return host.error_status(2, "Memory original unavailable: ", wire.text_view(message))
+
+func usage(help: Bool) -> Int
+uses io:
+    bin.raw("usage: validate-test-all-summary read-branch-arm-memory ")
+    bin.raw("--receipt FILE --expectation FILE --expectation-sha256 SHA256\n")
+    if !help:
+        bin.send(2)
+        return 2
+    bin.raw("Linux/amd64 local receipt check. Use absolute paths and a private receipt.\n")
+    bin.raw("Expectation JSON must contain exactly these fields:\n")
+    bin.raw("  case, caller_attempt_id, observed_soak_tier, observer, configured_rounds,\n")
+    bin.raw("  generated_source_sha256, selected_subject_name, selected_path_sha256,\n")
+    bin.raw("  receipt_size, receipt_sha256\n")
+    bin.raw("Success verifies receipt bytes and scope only; it does not report a test verdict.\n")
+    return bin.send(1)
+
+func options(first: Int, end: Int) -> Bool
+uses io:
+    var at = first
+    while at < end:
+        let arg = host.argument_view(at)
+        at = host.next_arg(at)
+        if files.equal(arg, "--") && at == end:
+            break
+        if wire.view_byte(arg, 0) != 45:
+            return false
+        var start = 1
+        if wire.view_byte(arg, 1) == 45:
+            start = 2
+        var eq = start
+        while eq < arg.len && wire.view_byte(arg, eq) != 61:
+            eq += 1
+        let name = paths.slice(arg, start, eq)
+        var value = paths.slice(arg, eq + 1, arg.len)
+        if eq == arg.len:
+            value = host.argument_view(at)
+            at = host.next_arg(at)
+        if value.len == 0:
+            return false
+        if files.equal(name, "receipt") && original == 0:
+            original = str.intern(value)
+        else if files.equal(name, "expectation") && expectation == 0:
+            expectation = str.intern(value)
+        else if files.equal(name, "expectation-sha256") && pin == 0:
+            pin = str.intern(value)
+        else:
+            return false
+    return original != 0 && expectation != 0 && pin != 0
+
+func clean(id: Int) -> Bool
+uses io:
+    let path = str.text(id)
+    if path.len < 2 || path.len > 4095 || wire.view_byte(path, 0) != 47 || paths.clean(path) != id:
+        return false
+    let leaf = files.basename(path)
+    for i in 0..<leaf.len:
+        if wire.view_byte(leaf, i) == 92:
+            return false
+    return true
+
+// Linux x64 fstat: mode and uid share word three. A receipt may have
+// multiple hard links, so do not apply the compiler cache's link rule.
+func inspect(fd: Int) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall2(5u64, fd as u64, stat.ptr as u64) == 0i64
+
+func owned() -> Bool
+uses io:
+    return stat[3] >> 32 == linux.syscall0(107u64) as u64
+
+func read_expected() -> Int
+uses io:
+    if !clean(expectation) || !receipt.hash(str.text(pin)):
+        return refuse(EXPECTED)
+    let path = str.text(expectation)
+    let before = files.open(-100, path, 0x200000)
+    if before < 0:
+        return refuse(EXPECTED)
+    defer:
+        linux.close(before as i64)
+    if files.kind(before) != 8 || !inspect(before) || stat[6] > 4096u64:
+        return refuse(EXPECTED)
+    let size = stat[6] as Int
+    let fd = files.open(-100, path, 2048)
+    if fd < 0:
+        return refuse(EXPECTED)
+    defer:
+        linux.close(fd as i64)
+    if !files.same(before, fd) || !inspect(fd) || stat[6] != size as u64:
+        return refuse(EXPECTED)
+    if size <= 0 || files.contents(fd, input.body) != size:
+        return refuse(EXPECTED)
+    let raw = wire.view(input.body, 0, size)
+    if doc.compare(digest.hex(raw), str.text(pin)) != 0 || doc.parse(input, size) != 0:
+        return refuse(EXPECTED)
+    return scope()
+
+func read_original() -> Int
+uses io:
+    let dir = files.directory(-100, str.text(paths.parent(original)), false)
+    if dir < 0:
+        return refuse("private Memory receipt directory unavailable")
+    defer:
+        linux.close(dir as i64)
+    if !inspect(dir) || !owned() || (stat[3] & 511u64) != 448u64:
+        return refuse("Memory receipt directory is not private")
+    let fd = files.open(dir, files.basename(str.text(original)), 2048)
+    if fd < 0:
+        return refuse("private Memory receipt unavailable")
+    defer:
+        linux.close(fd as i64)
+    if files.kind(fd) != 8 || !inspect(fd) || (stat[3] & 511u64) != 384u64 ||
+       stat[6] != length as u64:
+        return refuse(PRIVATE)
+    if !owned():
+        return refuse("Memory receipt is not owned by the local reader")
+    wire.close(input.body)
+    input.body = wire.allocate(length + 1)
+    if input.body.status != 0:
+        return refuse("private Memory receipt unavailable")
+    let n = files.contents(fd, input.body)
+    if n != length || doc.compare(digest.hex(wire.view(input.body, 0, n)), str.text(sum)) != 0:
+        return refuse("Memory receipt bytes do not match the independent pin")
+    if doc.parse(input, n) != 0:
+        return refuse(SHAPE)
+    return validate()
+
+func main() -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    let first = host.next_arg(0)
+    let help = host.argument(first, "--help") || host.argument(first, "-h")
+    if host.next_arg(first) == end && help:
+        return usage(true)
+    if !options(first, end):
+        return usage(false)
+    input = doc.allocate(4097)
+    scratch = wire.allocate(BOUND)
+    defer:
+        doc.close(input)
+        wire.close(scratch)
+    if input.body.status != 0 || input.tokens.status != 0 || scratch.status != 0:
+        return refuse(EXPECTED)
+    read_expected()
+    read_original()
+    return report()

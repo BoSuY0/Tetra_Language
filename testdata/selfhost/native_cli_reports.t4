@@ -1,0 +1,317 @@
+// Compare the same edits to retained CLI reports against each reader.
+// Never run a compiler here or accept an absent mutation site.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as str
+import driver.target_probe as probe
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+import tools.native_reports.manifest_pins as pins
+
+var evidence: Int
+var input: Int
+var command: Int
+var out: wire.Buffer
+var err: wire.Buffer
+var passes: Int
+var refused: Int
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(message)
+    return 0
+
+func source(file: borrow String) -> Int
+uses io:
+    let n = files.read(input, wire.text_view(file), out)
+    if n <= 0:
+        return host.failure("missing report: ", wire.text_view(file))
+    return str.intern(wire.view(out, 0, n))
+
+func save(id: Int, ext: borrow String, data: wire.View) -> Int
+uses io:
+    let name = str.join(id, ext, 0)
+    files.create_mode(evidence, str.terminated(name), data, 256)
+    return paths.join(str.literal("controls"), name)
+
+func argument(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "cannot set argument")
+    str.emit(id)
+    return bin.byte0(0)
+
+func trial(tag: borrow String, body: Int, ok: Bool = false, opt: borrow String = "",
+           value: borrow String = "") -> Int
+uses io, link:
+    let id = str.literal(tag)
+    let path = save(id, ".input", str.text(body))
+    var cmd = process.command("./reader")
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    argument(cmd, command)
+    if str.is(command, "smoke-report-to-checklist"):
+        argument(cmd, str.literal("--validate-only"))
+    if str.is(command, "validate-diagnostic"):
+        argument(cmd, str.literal("--diagnostic"))
+    else if str.is(command, "validate-manifest"):
+        argument(cmd, str.literal("--manifest"))
+    else if !str.is(command, "--check"):
+        argument(cmd, str.literal("--report"))
+    argument(cmd, path)
+    if opt.len != 0:
+        argument(cmd, str.literal(opt))
+    if value.len != 0:
+        argument(cmd, str.literal(value))
+    save(id, ".argv", bin.view())
+    bin.rewind(0)
+    let result = capture.run(cmd, out, err, 10000)
+    process.close_command(cmd)
+    let stdout = wire.view(out, 0, result.stdout_len)
+    let stderr = wire.view(err, 0, result.stderr_len)
+    save(id, ".out", stdout)
+    save(id, ".err", stderr)
+    str.emit(id)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(9)
+    bin.append(digest.hex(str.text(body)))
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    var expected = 1
+    if ok:
+        expected = 0
+    if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
+       result.exit.code != expected || stdout.len != 0 || ok != (stderr.len == 0):
+        stream.write(2, stderr)
+        return host.failure("unexpected validator result: ", str.text(id))
+    if ok:
+        passes += 1
+    else:
+        refused += 1
+    return 0
+
+func replace(body: Int, before: borrow String, after: borrow String) -> Int
+uses io:
+    let raw = str.text(body)
+    let at = probe.find(raw, wire.text_view(before))
+    if at < 0:
+        return host.failure("missing control site: ", wire.text_view(before))
+    bin.append(paths.slice(raw, 0, at))
+    bin.raw(after)
+    bin.append(files.suffix(raw, at + before.len))
+    return str.capture(0)
+
+func change(tag: borrow String, body: Int, before: borrow String, after: borrow String) -> Int
+uses io, link:
+    return trial(tag, replace(body, before, after))
+
+func check_location(name: borrow String, code: borrow String, col: Int, text: borrow String) -> Int
+uses io, link:
+    let id = source(name)
+    let raw = str.text(id)
+    var d = doc.allocate(4096)
+    defer:
+        doc.close(d)
+    require(wire.put_view(d.body, 0, raw) && doc.parse(d, raw.len) == 0 &&
+        doc.integer(d, 0, "line") == 2 && doc.integer(d, 0, "column") == col &&
+        doc.matches(d, doc.field(d, 0, "code"), code) &&
+        doc.matches(d, doc.field(d, 0, "message"), text), "wrong diagnostic reason or location")
+    return trial(name, id, true, "--require-position")
+
+func diagnostics() -> Int
+uses io, link:
+    command = str.literal("validate-diagnostic")
+    check_location("invalid-diagnostic.err", "TETRA2001", 12, "unknown function 'missing_call'")
+    check_location("missing-effect-diagnostic.err", "TETRA2103", 5,
+        "function 'main' uses effect 'io' but does not declare it")
+    check_location("tabs-diagnostic.err", "TETRA0001", 1,
+        "tabs are not supported in Flow indentation")
+    check_location("planned-actor-diagnostic.err", "TETRA0001", 5,
+        "actor declarations currently support state fields and func methods only")
+    let body = source("unsupported.json.err")
+    trial("code", body, true, "--code", "TETRA0001")
+    trial("wrong-code", body, false, "--code", "TETRA2001")
+    trial("case-sensitive", body, false, "--contains", "Unsupported")
+    trial("missing-position", body, false, "--require-position")
+    let warning = replace(body, "error", "warning")
+    trial("default-error", warning)
+    trial("warning", warning, true, "--severity", "warning")
+    change("bad-level", body, "error", "fatal")
+    change("code-space", body, "TETRA0001", "TETRA0001\\u00a0")
+    change("blank", body, "unsupported target", "\\u3000")
+    change("partial", body, "{", "{\"line\":1,")
+    change("unknown", body, "{", "{\"other\":1,")
+    change("duplicate", body, "{", "{\"\\u0063ode\":\"TETRA0001\",")
+    change("negative-column", source("tabs-diagnostic.err"), "\"column\": 1", "\"column\": -1")
+    change("toon-level", source("unsupported.toon.err"), "error", "hint")
+    return 0
+
+func doctor() -> Int
+uses io, link:
+    command = str.literal("validate-doctor")
+    let body = source("doctor.json.out")
+    trial("doctor", body, true)
+    change("summary", body, "pass", "fail")
+    change("duplicate-name", body, "version", "repo root")
+    change("missing-export", body, "runtime exports", "other exports")
+    change("old-runtime", body, "runtime/selfhost/actors_win64", "compiler/selfhostrt/actors_win64")
+    change("no-mac", body, "actor_scheduler_macos_x64", "absent")
+    change("no-linux", body, "actor_scheduler_linux_x64", "absent")
+    let partial = replace(body, "runtime/selfhost/actor_scheduler_linux_x64", "__rt/actors_sysv")
+    trial("only-one-legacy", partial)
+    let legacy = replace(partial, "runtime/selfhost/actor_scheduler_macos_x64", "__rt/actors_win64")
+    trial("legacy", legacy, true)
+    change("wrong-detail", body, "\"v1.0.0\"", "true")
+    change("doctor-toon", source("doctor.toon.out"), "status: pass\n    detail: v",
+        "status: fail\n    detail: v")
+    return 0
+
+func formats() -> Int
+uses io, link:
+    command = str.literal("validate-formats")
+    let body = source("formats.json.out")
+    trial("formats", body, true)
+    change("primary", body, "\"primary\": true", "\"primary\": false")
+    change("legacy-flag", body, "\"legacy\": true", "\"legacy\": false")
+    change("wrong-role", body, "offline-seed", "source")
+    change("lock-path", body, "Tetra.lock", "nested/Tetra.lock")
+    change("file-and-ext", body, "\".t4\"", "\".t4\", \"file_name\": \"x\"")
+    change("format-null", body, "\".t4\"", "\".t4\", \"legacy\": null")
+    change("schema-case", body, "\"formats\"", "\"Formats\"")
+    change("format-duplicate", body, "\".tetra\"", "\".t4\"")
+    let swap = replace(body, "\".tdx\"", "\".tmp\"")
+    let moved = replace(replace(swap, "\".t4s\"", "\".tdx\""), "\".tmp\"", "\".t4s\"")
+    let roles = replace(moved, "todex-fragment", "tmp-role")
+    let seed = replace(roles, "offline-seed", "todex-fragment")
+    trial("wrong-order", replace(seed, "tmp-role", "offline-seed"))
+    change("format-toon", source("formats.toon.out"), "primary: true", "primary: false")
+    return 0
+
+func features() -> Int
+uses io, link:
+    command = str.literal("validate-features")
+    let body = source("features.json.out")
+    trial("features", body, true)
+    change("schema", body, "tetra.features.v1", "tetra.features.v2")
+    change("duplicate-id", body, "targets.native", "cli.core")
+    change("since", body, "\"since\": \"v0.2.0\"", "\"since\": \"\"")
+    change("status", body, "\"current\"", "\"promoted\"")
+    change("missing-block", body, "ui.surface-block-system", "other-block")
+    change("missing-morph", body, "ui.surface-morph-capsule", "other-morph")
+    change("block", body, "no production Block claim", "production Block claim")
+    change("morph", body, "does not add core widget primitives", "adds core widget primitives")
+    let path = "docs/spec/policy/cli_contracts.md"
+    change("doc-traversal", body, path, "docs/../contract.md")
+    change("missing-doc", body, path, "docs/no-such-report-doc.md")
+    change("dup-doc", body, path, "docs/spec/core/current_supported_surface.md")
+    change("not-markdown", body, path, "docs/generated/manifest.json")
+    change("feature-toon", source("features.toon.out"), "status: current", "status: invalid")
+    return 0
+
+func test_reports() -> Int
+uses io, link:
+    command = str.literal("validate-test-report")
+    trial("live-json", source("tests.json.out"), true)
+    let toon = source("tests.toon.out")
+    trial("live-toon", toon, true)
+    change("toon-missing-file", toon, "files[1]", "files[0]")
+    change("toon-wrong-total", toon, "total: 1", "total: 2")
+    bin.raw("{\"total\":2,\"passed\":1,\"failed\":1,\"duration_ms\":12,\"files\":[")
+    bin.raw("{\"filename\":\"a.t4\",\"total\":2,\"passed\":1,\"failed\":1,\"duration_ms\":12}")
+    bin.raw("],\"results\":[{\"name\":\"ok\",\"filename\":\"a.t4\",\"index\":0,")
+    bin.raw("\"function_name\":\"__tetra_test_0_ok\",\"exit_code\":0,\"passed\":true,")
+    bin.raw("\"duration_ms\":5},{\"name\":\"bad\",\"filename\":\"a.t4\",\"index\":1,")
+    bin.raw("\"function_name\":\"__tetra_test_1_bad\",\"exit_code\":1,\"passed\":false,")
+    bin.raw("\"duration_ms\":7}]}")
+    let mixed = str.capture(0)
+    trial("valid-failure", mixed, true)
+    let limit = replace(mixed, "\":5}", "\":9223372036854775800}")
+    let first = replace(limit, "\":12,", "\":9223372036854775807,")
+    let wide = replace(first, "\":12}", "\":9223372036854775807}")
+    trial("max-duration", wide, true)
+    change("sum-overflow", wide, "9223372036854775800", "9223372036854775801")
+    change("duration-overflow", wide, "9223372036854775807", "9223372036854775808")
+    let zero = replace(mixed, "\"exit_code\":1", "\"exit_code\":0")
+    trial("failure-detail", replace(zero, "\"passed\":false", "\"error\":\"timeout\""), true)
+    trial("no-detail", zero)
+    change("failed-count", mixed, "\"failed\":1", "\"failed\":0")
+    change("file-count", mixed, "\"total\":2,\"passed\":1,\"failed\":1,\"duration_ms\":12}",
+        "\"total\":1,\"passed\":1,\"failed\":0,\"duration_ms\":12}")
+    change("report-time", mixed, "12", "13")
+    change("file-time", mixed, "12}", "13}")
+    change("negative", mixed, "\":5}", "\":-5}")
+    change("missing-index", mixed, "\"index\":0,", "")
+    change("null-code", mixed, "\"exit_code\":0", "\"exit_code\":null")
+    change("pass-exit", mixed, "\"exit_code\":0", "\"exit_code\":1")
+    change("duplicate-name", mixed, "\"bad\"", "\"ok\"")
+    change("duplicate-function", mixed, "__tetra_test_1_bad", "__tetra_test_0_ok")
+    change("wrong-prefix", mixed, "__tetra_test_1_bad", "runner")
+    change("duplicate-index", mixed, "\"index\":1", "\"index\":0")
+    change("gap", mixed, "\"index\":1", "\"index\":2")
+    change("extra-field", mixed, "\"index\":0", "\"index\":0,\"ordinal\":0")
+    change("missing-file", mixed, "a.t4", "")
+    trial("empty", str.literal("{\"files\":[],\"results\":[]}"))
+    trial("null", str.literal("{\"files\":null,\"results\":null}"))
+    bin.raw("{\"target\":\"linux-x32\",\"total\":2,\"passed\":2,\"files\":[")
+    bin.raw("{\"filename\":\"a\",\"total\":1,\"passed\":1},")
+    bin.raw("{\"filename\":\"b\",\"total\":1,\"passed\":1}],\"results\":[")
+    bin.raw("{\"name\":\"x\",\"filename\":\"a\",\"index\":0,\"exit_code\":0,")
+    bin.raw("\"function_name\":\"__tetra_test_x\",\"passed\":true},")
+    bin.raw("{\"name\":\"x\",\"filename\":\"b\",\"index\":0,\"exit_code\":0,")
+    bin.raw("\"function_name\":\"__tetra_test_x\",\"passed\":true}]}")
+    let shared = str.capture(0)
+    trial("local-names", shared, true)
+    let reversed = replace(shared, "\"a\"", "\"z\"")
+    change("reversed", reversed, "\"a\"", "\"z\"")
+    change("wrong-target-type", shared, "\"linux-x32\"", "true")
+    change("bad-row", shared, "\"results\":[", "\"results\":[[0],")
+    return require(passes == 6 && refused == 25, "missing standalone test report controls")
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let path = host.next_arg(0)
+    let usage = "expected controls EVIDENCE [test-reports|manifest|builtins|targets|smoke]"
+    require(path < end, usage)
+    let mode = host.next_arg(path)
+    if mode != end:
+        require(host.next_arg(mode) == end && (host.argument(mode, "test-reports") ||
+            host.argument(mode, "manifest") || host.argument(mode, "builtins") ||
+            host.argument(mode, "targets") || host.argument(mode, "smoke")), usage)
+    input = files.directory(-100, host.argument_view(path), false)
+    require(input >= 0, "missing evidence directory")
+    evidence = files.create_dir(-100, wire.text_view("controls"))
+    out = wire.allocate(4194304)
+    err = wire.allocate(1048576)
+    defer:
+        wire.close(out)
+        wire.close(err)
+        linux.close(input as i64)
+        linux.close(evidence as i64)
+    require(out.status == 0 && err.status == 0, "cannot allocate buffers")
+    if mode != end:
+        if host.argument(mode, "smoke"):
+            return smoke_controls()
+        if host.argument(mode, "targets"):
+            return target_controls()
+        if host.argument(mode, "builtins"):
+            return builtin_controls()
+        if host.argument(mode, "manifest"):
+            return manifest_controls()
+        return test_reports()
+    diagnostics()
+    doctor()
+    formats()
+    features()
+    return require(passes == 10 && refused == 44, "missing report controls")

@@ -105,6 +105,10 @@ uses io:
             let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
             return host.error_status(2, "cannot run tests for target ", str.text(detail))
         return -1
+    if host.test_option(17) != 0:
+        return host.usage_error("--test-schedule cannot select target suites")
+    if host.test_option(16) != 0:
+        return host.usage_error("--test-package cannot select target suites")
     let hosted = id == 14 || id == 15 || id == 1 || id == 6 || id == 7
     let all = mask & (host.ALL_SUITES | host.BRUTAL) != 0
     let single = mask == host.FUZZ_SUITE || mask == host.ATOMIC_SUITE || mask == host.ABI_SUITE

@@ -9,7 +9,6 @@ import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import link.linux32 as elf32
-import runtime.host as host
 import runtime.process as process
 import runtime.targets as targets
 

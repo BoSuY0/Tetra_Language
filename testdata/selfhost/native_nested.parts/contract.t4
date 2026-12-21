@@ -1,0 +1,235 @@
+module main
+
+const REFERENCE: String = "c367a5c7e89cdd8f56e8acca6b2cfc032f786cdc3b25205f42df004fdb4c13b0"
+var plan_pin: Int
+var contract_pin: Int
+var compare: Bool
+var original_plan: Int
+var original_contract: Int
+var plan_file: Int
+var contract_file: Int
+var embedded: Bool
+
+// The independent ordered obligations of testallplan.FullObligations.
+func step(details: Bool, name: borrow String, mode: borrow String = "gate",
+          target: borrow String = "",
+          artifact: borrow String = "") -> Int
+uses io:
+    if !details && name == "tetra test sources" && control("short-plan"):
+        return 0
+    json.item()
+    if !details:
+        return json.string(name)
+    json.object()
+    json.field("id", name)
+    json.field("result_mode", mode)
+    let optional = name == "performance report schema" || name == "techempower report schemas"
+    if optional || name == "tetra test sources" && control("optional-source"):
+        json.field("disposition", "compatibility-optional-report")
+    else:
+        json.field("disposition", "required")
+    if target.len != 0:
+        json.field("target", target)
+        if target == "wasm32-web" && control("wrong-artifact"):
+            json.field("artifact", "wasm32-wasi-artifact-smoke.json")
+        else:
+            json.field("artifact", artifact)
+    return json.close()
+
+func steps(details: Bool) -> Int
+uses io:
+    json.array()
+    step(details, "repo test script")
+    step(details, "unsafe promotion blocker suite")
+    step(details, "bounds proof blocker suite")
+    step(details, "memory fuzz oracle artifact gate")
+    step(details, "RAM contract fuzz oracle artifact gate")
+    step(details, "host leak blocker suite")
+    step(details, "bootstrap")
+    step(details, "version preflight")
+    step(details, "short alias version")
+    step(details, "formatter check examples lib runtime")
+    step(details, "flow-only source scan")
+    step(details, "targets json report")
+    step(details, "doctor json report")
+    step(details, "tetra check flow hello")
+    step(details, "json diagnostic shape")
+    step(details, "smoke list json report")
+    step(details, "tetra test sources")
+    step(details, "tetra test json report")
+    step(details, "host smoke linux-x64", "run", "linux-x64", "host-smoke.json")
+    step(details, "docs manifest diff")
+    step(details, "docs verification")
+    step(details, "safety readiness evidence")
+    step(details, "ownership production audit")
+    step(details, "performance report schema")
+    step(details, "techempower report schemas")
+    if !details && control("reorder"):
+        step(details, "lsp json-rpc stdio")
+        step(details, "lsp stdio smoke")
+    else:
+        step(details, "lsp stdio smoke")
+        step(details, "lsp json-rpc stdio")
+    step(details, "tetra doc examples")
+    step(details, "generated api docs")
+    step(details, "eco dependency bundle vault")
+    step(details, "cross-target build smoke linux-x64", "build", "linux-x64", "linux-smoke.json")
+    step(details, "cross-target build smoke macos-x64", "build", "macos-x64", "macos-smoke.json")
+    step(details, "cross-target build smoke windows-x64", "build", "windows-x64",
+        "windows-smoke.json")
+    step(details, "cross-target build smoke wasm32-wasi", "build", "wasm32-wasi",
+        "wasm32-wasi-artifact-smoke.json")
+    step(details, "cross-target build smoke wasm32-web", "build", "wasm32-web",
+        "wasm32-web-artifact-smoke.json")
+    step(details, "wasm32-wasi smoke schema")
+    step(details, "wasm32-web smoke schema")
+    step(details, "tooling summary aggregation")
+    return json.close()
+
+func retained_plan() -> Int
+uses io:
+    let end = host.read_args()
+    let flag = host.next_arg(0)
+    if flag < end:
+        require(host.argument(flag, "--compare") && host.next_arg(flag) == end,
+            "expected controls [--compare]")
+        let fd = files.source(wire.text_view("reference"))
+        require(fd >= 0 && files.equal(digest.measure(fd).hash, REFERENCE),
+            "missing or changed comparison reference")
+        linux.close(fd as i64)
+        compare = true
+    folder = files.directory(-100, wire.text_view("."), false)
+    require(folder >= 0, "cannot open fixture directory")
+    defer:
+        linux.close(folder as i64)
+    write_inputs()
+    original_plan = plan_pin
+    original_contract = contract_pin
+    return 0
+
+func write_inputs() -> Int
+uses io:
+    json.object()
+    json.field("schema", "tetra.verify.test-all-contract.v1")
+    if control("wrong-tree"):
+        json.field("approved_commit", "3333333333333333333333333333333333333333")
+        json.field("approved_tree", "8888888888888888888888888888888888888888")
+    else:
+        approved()
+    json.field("profile", "separate.test-all-full")
+    json.field("platform", "linux-x64")
+    json.key("obligations")
+    steps(true)
+    if control("pending"):
+        json.key("native_suite_pending")
+        json.array()
+        json.item()
+        json.string("missing check")
+        json.close()
+    json.close()
+    if control("contract-bytes"):
+        bin.byte0(10)
+    contract_pin = save("contract.json")
+    if control("contract-bytes"):
+        contract_pin = original_contract
+    json.object()
+    plan_fields()
+    inventory()
+    json.close()
+    if control("plan-bytes"):
+        bin.byte0(10)
+    plan_pin = save("plan-v3.json")
+    if control("plan-bytes"):
+        plan_pin = original_plan
+    return 0
+
+func select_inputs(root: Int, variant: Bool) -> Int
+uses io:
+    if variant:
+        folder = root
+        plan_file = paths.child(tag, "plan-v3.json")
+        contract_file = paths.child(tag, "contract.json")
+        return write_inputs()
+    plan_pin = original_plan
+    contract_pin = original_contract
+    plan_file = str.literal("plan-v3.json")
+    contract_file = str.literal("contract.json")
+    return 0
+
+// The reference command never approves a full run. Even complete local
+// child records return 2. Retain the comparison for per-child inspection.
+func reference_reader(root: Int, refusal: borrow String) -> Int
+uses io, link:
+    var pin = plan_pin
+    if control("wrong-pin"):
+        pin = str.literal(D)
+    var cmd = process.command("./reference")
+    require(process.inherit_environment(cmd, false) == 0 &&
+        cmd.arg("validate-test-all-summary") == 0 && cmd.arg("compare-nested") == 0 &&
+        cmd.arg("--report-dir") == 0 && process.arg_view(cmd, str.text(tag)) == 0 &&
+        cmd.arg("--plan") == 0 && process.arg_view(cmd, str.text(plan_file)) == 0 &&
+        cmd.arg("--plan-sha256") == 0 && process.arg_view(cmd, str.text(pin)) == 0 &&
+        cmd.arg("--contract") == 0 && process.arg_view(cmd, str.text(contract_file)) == 0 &&
+        cmd.arg("--contract-sha256") == 0 && process.arg_view(cmd, str.text(contract_pin)) == 0,
+        "cannot build comparison command")
+    let result = capture.run(cmd, output, errors, 10000)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    files.create_mode(root, str.terminated(str.literal("reference.json")), out, 256)
+    files.create_mode(root, str.terminated(str.literal("reference.err")), err, 256)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0 &&
+        result.exit.code == 2, "unexpected comparison exit")
+    if control("wrong-pin") || refusal.len > 0:
+        let prefix = "test-all nested comparison incomplete: "
+        require(out.len == 0 && lines.prefix(err, prefix), "unexpected reference plan verdict")
+        let reason = files.suffix(err, prefix.len)
+        if control("wrong-pin"):
+            return require(lines.prefix(reason, "plan does not match"), "wrong plan pin response")
+        return require(lines.prefix(reason, refusal), "wrong reference plan refusal")
+    require(out.len > 0 && err.len == 0, "missing reference comparison")
+    var d = doc.allocate(65537)
+    defer:
+        doc.close(d)
+    require(wire.put_view(d.body, 0, out) && doc.parse(d, out.len) == 0 &&
+        doc.matches(d, doc.field(d, 0, "schema"), "tetra.test-all.nested-comparison.v1") &&
+        doc.matches(d, doc.field(d, 0, "local_status"), "incomplete") &&
+        doc.matches(d, doc.field(d, 0, "protected_status"), "incomplete") &&
+        doc.matches(d, doc.field(d, 0, "attempt_id"), "trial") &&
+        bin.compare(doc.string(d, doc.field(d, 0, "plan_sha256")), str.text(plan_pin)) == 0,
+        "wrong comparison identity or unexpected full verdict")
+    let list = doc.field(d, 0, "children")
+    require(doc.is_array(d, list), "missing comparison children")
+    var row = list + 1
+    var passed = 0
+    for i in 0..<13:
+        require(row < doc.token(d, list).next &&
+            bin.compare(doc.string(d, doc.field(d, row, "id")), str.text(ids[i])) == 0,
+            "wrong comparison child")
+        let status = doc.field(d, row, "status")
+        if doc.matches(d, status, "pass"):
+            passed += 1
+        else:
+            require(doc.matches(d, status, "incomplete"), "unexpected child outcome")
+        row = doc.token(d, row).next
+    return require(row == doc.token(d, list).next && (passed == 13) == control("good"),
+        "reference disagrees about nested completeness")
+
+func plan_controls() -> Int
+uses io, link:
+    let invalid = "plan does not match the pinned v3 Linux full attempt"
+    let contract = "pinned inventory does not match the approved full contract"
+    trial("other-attempt", "capture does not match retained plan identity")
+    trial("other-inventory", "capture does not match retained nested inventory")
+    trial("quick", "expected Linux full capture state", invalid)
+    trial("short-plan", "expected full step: tetra test sources", invalid)
+    trial("reorder", "expected full step: lsp stdio smoke", invalid)
+    trial("plan-bytes", "changed nested capture: plan-bytes/plan-v3.json", invalid)
+    trial("contract-link", "different retained contract pin", invalid)
+    trial("contract-bytes", "changed nested capture: contract-bytes/contract.json",
+        "contract bytes do not match the independent pin")
+    trial("wrong-tree", "retained contract does not match approved inventory", contract)
+    trial("optional-source", "wrong full obligation: tetra test sources", contract)
+    trial("wrong-artifact", "wrong full obligation: cross-target build smoke wasm32-web", contract)
+    return trial("pending", "retained contract has pending suites",
+        "invalid or duplicate nested family")

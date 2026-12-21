@@ -5,7 +5,6 @@ module driver.dev_compile
 import driver.build_sources as sources
 import driver.context as context
 import driver.dev_plan as plan
-import driver.paths as paths
 import driver.pipeline as pipeline
 import driver.spelling as str
 import frontend.catalog as catalog

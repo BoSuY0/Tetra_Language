@@ -1,0 +1,283 @@
+// Independent developer checks. A passing action is not the whole CI gate.
+module main
+
+import driver.command_flags as flags
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.todex as todex
+import runtime.bundle as bundle
+import runtime.clock as clock
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_elf as elf
+import tools.native_launch.pair as pair
+
+const USAGE: String = "audit | ACTION [SEED INDEX] CC SHA DIR (tools/native_preflight/README.md)"
+var deadline: i64
+var scratch: wire.Buffer
+var output: wire.Buffer
+var errors: wire.Buffer
+var root: Int
+var source: Int
+var folder: Int
+var location: Int
+var calls: Int
+var entries: [16384]Int
+var count: Int
+var out: wire.View
+var err: wire.View
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func read(fd: Int, path: Int) -> wire.View
+uses io:
+    let n = files.read(fd, str.text(path), scratch)
+    if n < 0:
+        host.failure("cannot read preflight input: ", str.text(path))
+    return wire.view(scratch, 0, n)
+
+func record(name: Int, bytes: wire.View) -> Int
+uses io:
+    require(count < entries.len, "preflight evidence limit")
+    let mark = bin.pos()
+    bin.append(digest.hex(bytes))
+    bin.raw("  ")
+    str.emit(name)
+    bin.byte0(10)
+    entries[count] = str.capture(mark)
+    count += 1
+    return 0
+
+func save(name: Int, bytes: wire.View) -> Int
+uses io:
+    files.create_mode(root, str.terminated(name), bytes, 256)
+    return record(name, bytes)
+
+func cd(fd: Int) -> Int
+uses io:
+    return require(linux.syscall1(81u64, fd as u64) == 0i64, "cannot enter preflight directory")
+
+func enter(name: borrow String) -> Int
+uses io:
+    return enter_id(str.literal(name))
+
+func enter_id(name: Int) -> Int
+uses io:
+    if folder > 0:
+        linux.close(folder as i64)
+    location = name
+    folder = files.create_dir(root, str.text(name))
+    return cd(folder)
+
+func input(name: borrow String, bytes: wire.View) -> Int
+uses io:
+    let leaf = str.literal(name)
+    files.create_mode(folder, str.terminated(leaf), bytes, 256)
+    return record(paths.join(location, leaf), bytes)
+
+func begin(path: borrow String) -> process.Command
+uses io:
+    let tmp = files.current_dir()
+    var cmd = process.command(path)
+    require(process.inherit_environment(cmd, false) == 0 &&
+        process.env(cmd, "PATH", "") == 0 && process.env(cmd, "LC_ALL", "C") == 0 &&
+        process.env_view(cmd, "TMPDIR", tmp) == 0 &&
+        process.env_view(cmd, "XDG_CACHE_HOME", tmp) == 0, "invalid preflight environment")
+    require(bin.pos() == 0, "nonempty argument buffer")
+    bin.raw(path)
+    bin.byte0(0)
+    return cmd
+
+func arg(cmd: inout process.Command, value: borrow String) -> Int
+uses io:
+    return argument(cmd, wire.text_view(value))
+
+func argument(cmd: inout process.Command, value: wire.View) -> Int
+uses io:
+    require(process.arg_view(cmd, value) == 0, "cannot stage preflight argument")
+    bin.append(value)
+    return bin.byte0(0)
+
+func launch(cmd: inout process.Command, id: Int, limit: Int = 12000) -> Int
+uses io, link:
+    save(str.join(id, ".argv", 0), bin.view())
+    bin.rewind(0)
+    save(str.join(id, ".cwd", 0), files.current_dir())
+    var timeout = limit
+    if deadline > 0i64:
+        let left = (deadline - clock.now()) / 1000000i64
+        require(left > 0i64, "command suite timed out")
+        if left < limit as i64:
+            timeout = left as Int
+    let child = supervised.run(cmd, output, errors, timeout)
+    process.close_command(cmd)
+    out = wire.view(output, 0, child.stdout_len)
+    err = wire.view(errors, 0, child.stderr_len)
+    save(str.join(id, ".out", 0), out)
+    save(str.join(id, ".err", 0), err)
+    bin.number(timeout)
+    bin.byte0(9)
+    bin.number(child.status)
+    bin.byte0(9)
+    bin.number(child.exit.status)
+    bin.byte0(9)
+    bin.number(child.exit.signal)
+    bin.byte0(9)
+    bin.number(child.exit.code)
+    bin.byte0(10)
+    save(str.join(id, ".exit", 0), bin.view())
+    bin.rewind(0)
+    calls += 1
+    if child.status != 0 || child.exit.status != 0 || child.exit.signal != 0:
+        return host.failure("preflight process failed: ", str.text(id))
+    return child.exit.code
+
+func original(path: borrow String, pin: borrow String) -> Int
+uses io:
+    let bytes = read(-100, str.literal(path))
+    if !files.equal(digest.hex(bytes), pin):
+        return host.failure("review changed reference: ", wire.text_view(path))
+    return 0
+
+func audit() -> Int
+uses io:
+    source_contract()
+    original("scripts/dev/selfhost.sh",
+        "8bf82d4fdb37931e5bc636e1b5c60fa6db86222599e09f86041e65ee6357014a")
+    original("testdata/selfhost/cli.mjs",
+        "8b367623c104ba07aec06b200b7b9a67f5fa570d30f2e49a27f3f32342c2bf8c")
+    original("testdata/selfhost/command_flags.mjs",
+        "bedb987c07d79c66813d4686f0a48944a8a00ee31e836dd09758b642c76c5c5e")
+    original("testdata/selfhost/desktop.mjs",
+        "6b7c59925c164cd3553b2faf09c0361d48d56bbe50334b65783b3028b402df00")
+    original("testdata/selfhost/assembly.mjs",
+        "48ad146026bfb329d488897d76399a20bdac33200f8562b92ccbb256566880f3")
+    original(ASSEMBLY_INPUT, ASSEMBLY_PIN)
+    original("testdata/selfhost/code_models.mjs",
+        "06ef9b871f755dbc05432b45693ee783ae42323aab8c59bb127834c872fa8ce5")
+    original(API_SOURCE, API_SHA)
+    original(RING_SOURCE, RING_SHA)
+    original(PEER_SOURCE, PEER_SHA)
+    original("cli/internal/cmd/capsule/manifest.go",
+        "9c1f2300b678cc98a0c5fa00cabf6382b4af1fc2cccab20290f96bb687ed49f1")
+    original("tools/native_frontend/main.parts/capsule_inputs.t4",
+        "285f4923d84357ab12d527db1210d53a76ecd6840363465b8eaae226c62cd474")
+    original("tools/native_frontend/main.parts/capsule_oracle.t4",
+        "36d31be73931df8bbd0e7e723fb62f54322ca8543534d6d3a8f33a864ae29590")
+    original("scripts/ci/preflight-fast.sh",
+        "889704048ca6d737b97164cb0256e5bac2310e9f3a69efac93b22edfb9089c83")
+    original("cli/internal/cmd/phase_tooling_test.go",
+        "870749ba558c4cd2e88ec203d4364137ddd711f5d7ea2ffbbe7e93f9a552749a")
+    original("cli/internal/cmd/check_test.go",
+        "790abfdb5dc5cdf169917ad301426338c1e08a50e77796197c8d96af4b2f697d")
+    original("cli/internal/cmd/build_test.go",
+        "4f5a27457670c6cac473ea9458a6b21fa0069ed3bc979fce14fb8441253aee9b")
+    original("cli/internal/cmd/run_test.go",
+        "3faaf09eeadbc8cea6f04e4ca578e459b208057fb189bab51a84b4bdb9e635f9")
+    return stream.write(1, wire.text_view("preflight reference pins matched\n"))
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    var compiler = host.next_arg(action)
+    str.start()
+    if action < end && host.argument(action, "run"):
+        return probe(action, compiler)
+    scratch = wire.allocate(16777217)
+    output = wire.allocate(4194305)
+    errors = wire.allocate(1048577)
+    defer:
+        wire.close(scratch)
+        wire.close(output)
+        wire.close(errors)
+    require(scratch.status == 0 && output.status == 0 && errors.status == 0, "preflight buffers")
+    if action < end && host.argument(action, "audit") && compiler == end:
+        return audit()
+    let commands = action < end && host.argument(action, "commands")
+    let assembly = action < end && host.argument(action, "assembly")
+    let isolated = action < end && host.argument(action, "isolated")
+    let routes = action < end && host.argument(action, "routes")
+    let suite = action < end && host.argument(action, "route-suite")
+    let ci = action < end && host.argument(action, "source-ci")
+    let seed = compiler
+    let index = host.next_arg(seed)
+    let extended = commands || isolated || assembly || routes || suite || ci
+    if extended:
+        compiler = host.next_arg(index)
+    let pin = host.next_arg(compiler)
+    let dest = host.next_arg(pin)
+    let desktop = action < end && host.argument(action, "desktop")
+    let models = action < end && host.argument(action, "models")
+    let capsule = action < end && host.argument(action, "capsule")
+    if dest >= end || host.next_arg(dest) != end || !extended && !desktop && !models && !capsule &&
+       !host.argument(action, "cli") && !host.argument(action, "format"):
+        return host.usage_error(USAGE)
+    let expected = str.intern(host.argument_view(pin))
+    let binary = read(-100, str.intern(host.argument_view(compiler)))
+    require(elf.compiler(binary) && str.intern(digest.hex(binary)) == expected,
+        "unexpected native compiler")
+    let assets = elf.assets(binary)
+    linux.syscall1(95u64, 63u64)
+    source = files.directory(-100, wire.text_view("."), false)
+    require(source >= 0, "missing checkout")
+    let destination = paths.absolute(str.intern(host.argument_view(dest)))
+    root = paths.directories(destination, true)
+    defer:
+        linux.close(root as i64)
+        linux.close(source as i64)
+    let name = str.literal("tetra")
+    files.create_mode(root, str.terminated(name), binary, 320)
+    record(name, binary)
+    if commands || assembly:
+        seed_providers(binary, assets, str.intern(host.argument_view(index)))
+    let exe = str.intern(files.executable())
+    record(exe, read(-100, exe))
+    if routes || suite || ci:
+        require(str.is(expected, pair.CC), "wrong installed trial compiler")
+        let dir = paths.parent(paths.absolute(str.intern(host.argument_view(compiler))))
+        if suite || ci:
+            let proof = paths.absolute(str.intern(host.argument_view(index)))
+            route_suite(destination, dir, seed, proof, ci)
+        else:
+            route_cases(destination, dir, seed, index)
+    else if isolated:
+        isolated_cases(destination, exe, expected, seed, index)
+    else if desktop:
+        desktop_cases()
+    else if models:
+        model_cases()
+    else if capsule:
+        capsule_cases()
+    else if commands || assembly:
+        seed_cases(str.intern(host.argument_view(seed)), assembly)
+    else if host.argument(action, "cli"):
+        cli_cases()
+    else:
+        changed_format()
+    require(expected == str.intern(digest.hex(read(root, name))), "changed compiler")
+    if commands || assembly || models:
+        require(clock.now() < deadline, "command suite timed out")
+    for i in 0..<count:
+        str.emit(entries[i])
+    files.create_mode(root, str.terminated(str.literal("evidence.sha256")), bin.view(), 256)
+    bin.rewind(0)
+    bin.append(host.argument_view(action))
+    bin.raw(": verified launches=")
+    bin.number(calls)
+    bin.byte0(10)
+    return bin.send(1)

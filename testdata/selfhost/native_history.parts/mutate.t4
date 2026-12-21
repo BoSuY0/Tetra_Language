@@ -1,0 +1,226 @@
+module main
+
+func grade(flags: borrow String, code: Int, count: Int, killed: Int) -> Int
+uses io, link:
+    lab_command("mutate", flags, 0, code, "")
+    require(str.is(value(0, "schema"), "tetra.verify.mutation.v2") &&
+        doc.integer(output, 0, "exit_code") == code &&
+        doc.integer(output, 0, "graded") == count && doc.integer(output, 0, "killed") == killed,
+        "unexpected mutation classification")
+    return value(0, "attempt")
+
+func contents(id: Int, name: borrow String) -> wire.View
+uses io:
+    let file = paths.child(id, name)
+    let n = files.read(-100, str.text(file), errors)
+    require(n > 0, "missing fixture evidence")
+    return wire.view(errors, 0, n)
+
+func mutation_plan(id: Int) -> Int
+uses io:
+    let path = paths.child(id, "plan.json")
+    let n = files.read(-100, str.text(path), output.body)
+    require(n > 0 && doc.parse(output, n) == 0, "missing mutation plan")
+    return doc.field(output, 0, "candidates") + 1
+
+func reviewed_field(row: Int, key: borrow String) -> Int
+uses io:
+    bin.raw(",\"")
+    bin.raw(key)
+    bin.raw("\":\"")
+    str.emit(value(row, key))
+    return bin.byte0(34)
+
+// The first expression is a constant 1 + 0. For the test review, prove
+// 1 - 0 = 1 independently of the observed test status and product hash.
+func duplicate_checks(lib: Int) -> Int
+uses io, link:
+    bin.rewind(0)
+    bin.raw("module lib.value\nconst A: Int = 1 + 0\nconst B: Int = 2 - 0\n")
+    bin.raw("pub func ok() -> Bool:\n    return A < B\n")
+    replace_source(lib, "value.t4", bin.view())
+    let run = grade("--file lib/value.t4", 1, 2, 0)
+    signed_result("survived", 1)
+    signed_result("duplicate", 1)
+    signed_result("reviewed_equivalent", 0)
+    let result = doc.field(output, 0, "results") + 1
+    let next = doc.token(output, result).next
+    let hash = value(result, "products_sha256")
+    require(value(next, "products_sha256") == hash &&
+        doc.integer(output, next, "duplicate_of") == 0, "duplicate runner sets not linked")
+    let first = mutation_plan(run)
+    require(value(0, "products_sha256") == hash && str.is(value(first, "from"), "+") &&
+        str.is(value(first, "to"), "-") && str.is(value(first, "declaration"), "A"),
+        "unexpected equivalent candidate")
+    bin.rewind(0)
+    bin.raw("{\"schema\":\"tetra.verify.equivalents.v1\"")
+    reviewed_field(0, "file")
+    reviewed_field(0, "source_sha256")
+    reviewed_field(0, "sources_sha256")
+    reviewed_field(0, "compiler_sha256")
+    reviewed_field(0, "registry_sha256")
+    reviewed_field(0, "graph_sha256")
+    reviewed_field(0, "products_sha256")
+    bin.raw(",\"equivalents\":[{\"index\":0,\"reviewer\":\"fixture\",")
+    bin.raw("\"reason\":\"1 + 0 and 1 - 0 both evaluate to 1\"")
+    reviewed_field(first, "variant_sha256")
+    reviewed_field(0, "products_sha256")
+    bin.raw("}]}")
+    let root = files.directory(-100, wire.text_view("."), false)
+    files.create_mode(root, str.terminated(str.literal("review.json")), bin.view(), 384)
+    linux.close(root as i64)
+    let options = "--file lib/value.t4 --equivalents review.json"
+    let checked = grade(options, 1, 2, 0)
+    signed_result("survived", 0)
+    signed_result("duplicate", 1)
+    signed_result("reviewed_equivalent", 1)
+    require(paths.kind(paths.child(checked, "review.json")) == 8, "missing review evidence")
+    let changed = "module lib.value\npub func ok() -> Bool:\n    return true\n"
+    replace_source(lib, "value.t4", wire.text_view(changed))
+    return lab_command("mutate", options, 0, 2, "stale mutation review")
+
+func syntax_checks(lib: Int) -> Int
+uses io, link:
+    bin.rewind(0)
+    bin.raw("module lib.value\npub func ok() -> Bool\nuses alloc, mem:\n")
+    bin.raw("    let name = \"a\" + \"b\"\n    let n = 2 * -1\n")
+    bin.raw("    return name == \"ab\" && n < 0\n")
+    replace_source(lib, "value.t4", bin.view())
+    let run = grade("--file lib/value.t4", 0, 1, 1)
+    let row = mutation_plan(run)
+    require(str.is(value(row, "operand"), "String") && str.is(value(row, "from"), "==") &&
+        str.is(value(row, "node"), "binary"), "selected concatenation or unary minus")
+    bin.rewind(0)
+    bin.raw("module lib.value\npub func ok() -> Bool:\n    let n = -7\n    return n < 0\n")
+    replace_source(lib, "value.t4", bin.view())
+    let signed = grade("--file lib/value.t4", 0, 1, 1)
+    let site = mutation_plan(signed)
+    require(str.is(value(site, "node"), "negation") && str.is(value(site, "to"), "0 + "),
+        "expected a typed negation")
+    bin.rewind(0)
+    bin.raw("module lib.value\nconst WIDTH: Int = 1 + 1\nvar flags: [WIDTH]Int\n")
+    bin.raw("pub func ok() -> Bool:\n    return flags[0] < 1\n")
+    replace_source(lib, "value.t4", bin.view())
+    let invalid = grade("--file lib/value.t4", 1, 1, 0)
+    signed_result("invalid", 1)
+    require(paths.kind(paths.child(invalid, "trial-3/report.json")) == 0,
+        "executed an invalid array type")
+    bin.rewind(0)
+    bin.raw("// Code generated by fixture; DO NOT EDIT.\nmodule lib.value\n")
+    bin.raw("pub func ok() -> Bool:\n    return true\n")
+    replace_source(lib, "value.t4", bin.view())
+    lab_command("mutate", "--file lib/value.t4", 0, 2, "generated files")
+    return duplicate_checks(lib)
+
+func shared_mutation(lib: Int) -> Int
+uses io, link:
+    // Two roots import the same fragment. Grade the one source edit once,
+    // and require both compiled units to exercise it in each trial.
+    replace_source(lib, "value.t4", wire.text_view("module lib.value\n"))
+    let parts = files.create_dir(lib, wire.text_view("value.parts"))
+    put(parts, "shared.t4", "module lib.value\npub func ok() -> Bool:\n", "    return true\n")
+    linux.close(parts as i64)
+    let packages = files.directory(-100, wire.text_view("packages"), false)
+    let source = "import lib.value as v\ntest \"b\":\n    expect v.ok()\n"
+    replace_source(packages, "b.t4", wire.text_view(source))
+    linux.close(packages as i64)
+    let id = grade("--file lib/value.parts/shared.t4 --jobs 4", 0, 1, 1)
+    let row = mutation_plan(id)
+    require(str.is(value(row, "node"), "boolean") && str.is(value(row, "operand"), "Bool") &&
+        doc.integer(output, row, "line") == 3, "fragment site mismatch")
+    var i = 3
+    while i <= 4:
+        var file = paths.child(id, "trial-3/report.json")
+        if i == 4:
+            file = paths.child(id, "trial-4/report.json")
+        let n = files.read(-100, str.text(file), output.body)
+        require(n > 0 && doc.parse(output, n) == 0 && doc.integer(output, 0, "failed") == 2 &&
+            doc.integer(output, 0, "passed") == 1, "missing dependent mutation outcome")
+        i += 1
+    return 0
+
+func mutation_checks(lib: Int) -> Int
+uses io, link:
+    lab_command("mutate", "--file lib/value.t4 --limit 0", 0, 2, "positive experiment limit")
+    lab_command("mutate", "--file lib/value.t4 --limit 101", 0, 2, "out of range")
+    require(paths.kind(str.literal(".cache/native-mutation")) == 0, "invalid limits made files")
+    let path = str.literal("lib")
+    let bad = "module lib.value\npub func ok() -> Bool:\n    return false\n"
+    replace_source(lib, "value.t4", wire.text_view(bad))
+    let failed = grade("--file lib/value.t4", 1, 0, 0)
+    require(str.is(value(0, "baseline"), "fail") && files.equal(contents(path, "value.t4"), bad),
+        "failing baseline graded or changed")
+    require(paths.kind(paths.child(failed, "trial-1/report.json")) == 8,
+        "lost failing baseline report")
+    let good = "module lib.value\npub func ok() -> Bool:\n    return true\n"
+    replace_source(lib, "value.t4", wire.text_view(good))
+    let examples = files.directory(-100, wire.text_view("examples"), false)
+    bin.rewind(0)
+    bin.raw("import lib.value as v\n// true + 1 == 2\nfunc check() -> Bool:\n")
+    bin.raw("    let name = \"true == false + -\"\n    return 1 + 1 == 2\n")
+    bin.raw("test \"other\":\n    expect true == true\nbench \"gap\":\n    expect 1 + 1 == 2\n")
+    bin.raw("test \"regression\":\n    expect v.ok() && check()\n")
+    let source = str.capture(0)
+    replace_source(examples, "test.t4", str.text(source))
+    linux.close(examples as i64)
+    let e = str.literal("examples")
+    let one = grade("--file=examples/test.t4 --limit=1 --jobs=4", 0, 1, 1)
+    let row = mutation_plan(one)
+    require(doc.integer(output, row, "line") == 5 && str.is(value(row, "from"), "+") &&
+        str.is(value(row, "to"), "-"), "wrong mutation span")
+    let all = grade("--file examples/test.t4 --limit 100", 0, 2, 2)
+    let first = mutation_plan(all)
+    let second = doc.token(output, first).next
+    require(str.is(value(0, "operators"), "tetra.typed.expressions.v1") &&
+        str.is(value(first, "operand"), "Int") && str.is(value(first, "node"), "binary") &&
+        doc.integer(output, second, "end") == doc.integer(output, second, "offset") + 2,
+        "missing typed expression identity")
+    require(str.is(value(first, "from"), "+") && str.is(value(second, "from"), "==") &&
+        str.is(value(second, "to"), "!="), "wrong production mutation order")
+    let start = doc.integer(output, second, "offset")
+    bin.rewind(0)
+    bin.append(paths.slice(str.text(source), 0, start))
+    bin.raw("!=")
+    bin.append(files.suffix(str.text(source), start + 2))
+    require(bin.compare(bin.view(), contents(all, "trial-5/examples/test.t4")) == 0,
+        "mutation changed more than one expression")
+    require(bin.compare(str.text(source), contents(e, "test.t4")) == 0, "changed project input")
+    syntax_checks(lib)
+    let unused = "module lib.value\npub func ok() -> Bool:\n    return true || false\n"
+    replace_source(lib, "value.t4", wire.text_view(unused))
+    grade("--file lib/value.t4", 1, 2, 1)
+    signed_result("survived", 1)
+    bin.rewind(0)
+    bin.raw("module lib.value\nconst LIMIT: Int = 2147483647 - 1\npub func ok() -> Bool:\n")
+    bin.raw("    var i = 0\n    while false:\n        i += 1\n    return i < LIMIT\n")
+    replace_source(lib, "value.t4", bin.view())
+    grade("--file lib/value.t4 --timeout-ms 200", 1, 2, 0)
+    signed_result("invalid", 1)
+    signed_result("timed_out", 1)
+    bin.rewind(0)
+    bin.raw("module lib.value\nimport lib.sys.linux as linux\npub func ok() -> Bool\nuses io:\n")
+    bin.raw("    if false:\n        linux.syscall1(231u64, 23u64)\n    return 1 < 2\n")
+    replace_source(lib, "value.t4", bin.view())
+    grade("--file lib/value.t4 --limit 1", 2, 1, 0)
+    signed_result("infrastructure", 1)
+    bin.rewind(0)
+    bin.raw("module lib.value\nimport lib.sys.linux as linux\npub func ok() -> Bool\nuses io:\n")
+    bin.raw("    if false:\n        let name = \"../once\\x00\"\n        unsafe:\n")
+    bin.raw("            let fd = linux.openat(-100i64, name.ptr as *const u8, 193u64, 384u32)\n")
+    bin.raw("            if fd >= 0i64:\n                linux.close(fd)\n")
+    bin.raw("            return fd < 0i64\n    return 1 < 2\n")
+    replace_source(lib, "value.t4", bin.view())
+    grade("--file lib/value.t4 --limit 1", 2, 1, 0)
+    signed_result("unstable", 1)
+    // Corrupt a previous trial in this fixture only. Even a repeated kill
+    // cannot justify publishing a pass after the baseline report changes.
+    bin.rewind(0)
+    bin.raw("module lib.value\nimport lib.sys.linux as linux\npub func ok() -> Bool\nuses io:\n")
+    bin.raw("    if false:\n        let name = \"../trial-1/report.json\\x00\"\n        unsafe:\n")
+    bin.raw("            let fd = linux.openat(-100i64, name.ptr as *const u8, 1025u64, 0u32)\n")
+    bin.raw("            if fd >= 0i64:\n                linux.write(fd, name.ptr as *const u8,")
+    bin.raw(" 1usize)\n                linux.close(fd)\n        return 0 > 1\n    return 1 < 2\n")
+    replace_source(lib, "value.t4", bin.view())
+    lab_command("mutate", "--file lib/value.t4 --limit 1", 0, 2, "report.json: missing or changed")
+    shared_mutation(lib)
+    return stream.write(1, wire.text_view("Native mutation checks passed.\n"))

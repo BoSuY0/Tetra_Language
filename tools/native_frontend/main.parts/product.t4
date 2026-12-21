@@ -1,0 +1,175 @@
+// Production comparison is opt-in. Only emit TSIR for fixed, closed
+// fixtures; neither replay nor exploration invokes an external compiler.
+module main
+
+const PRODUCT_CASES: Int = 12
+var compiler_id: Int
+
+func comparison_input(i: Int) -> Int
+uses io:
+    if i < 4:
+        return lowering_seed(i)
+    if i == 4:
+        return 0
+    if i == 5:
+        return vector(63, 63, 0, 0)
+    if i == 6:
+        return vector(63, 1, 0, 1)
+    if i == 7:
+        return vector(9, 9, 0, 1)
+    if i == 8:
+        return vector(18, 24, 0, 2)
+    if i == 9:
+        return vector(41, 0, 0, 3)
+    if i == 10:
+        return vector(0, 0, 7, 3)
+    if i == 11:
+        bin.word(-1)
+        return bin.byte0(0)
+    return host.fail("unknown product case")
+
+func compiler_hash() -> Int
+uses io:
+    let fd = files.open(-100, wire.text_view("tetra"), 2048)
+    require(fd >= 0 && files.kind(fd) == 8, "expected trusted ./tetra")
+    let id = str.intern(digest.measure(fd).hash)
+    linux.close(fd as i64)
+    if compiler_id != 0:
+        require(id == compiler_id, "comparison compiler changed")
+    compiler_id = id
+    return id
+
+// Reconstruct the public wire contract from validated graph observations
+// without importing the production serializer. Scalar lanes have tag one.
+func lanes(n: Int) -> Int:
+    bin.uleb(n)
+    for i in 0..<n:
+        bin.byte0(1)
+    return n
+
+func emit_edge(target: Int) -> Int
+uses io:
+    bin.uleb(target)
+    let width = read()
+    bin.uleb(width)
+    for i in 0..<width:
+        bin.uleb(read())
+    return width
+
+func emit_block() -> Int
+uses io:
+    lanes(read())
+    let n = read()
+    bin.uleb(n)
+    for i in 0..<n:
+        let op = read()
+        let imm = read()
+        bin.uleb(op)
+        if op == 1:
+            bin.uleb(imm * 2)
+        if op == 14:
+            bin.text("add")
+        let count = read()
+        bin.uleb(count)
+        for j in 0..<count:
+            bin.uleb(read())
+    let exit = read()
+    bin.uleb(exit)
+    bin.uleb(read())
+    if exit != 1:
+        let yes = read()
+        if exit == 3:
+            let no = read()
+            let edge_start = cursor
+            emit_edge(yes)
+            cursor = edge_start
+            emit_edge(no)
+        else:
+            emit_edge(yes)
+    return n
+
+func emit_function(id: Int) -> Int
+uses io:
+    if id == main_id:
+        bin.text("main")
+    else:
+        bin.text("add")
+    cursor = signatures[id]
+    lanes(read())
+    // Scalar result, no capabilities or specialization.
+    bin.triple(1, 0, 0)
+    let count = read()
+    bin.uleb(count)
+    for b in 0..<count:
+        emit_block()
+    return count
+
+func expected_product() -> Int
+uses io:
+    bin.text("main")
+    bin.pair(0, symbols)
+    if symbols == 2:
+        emit_function(3 - main_id)
+    emit_function(main_id)
+    // No allocation facts, render capabilities, kernels or extensions.
+    bin.word(0)
+    return bin.word(0)
+
+func artifact(id: Int, data: wire.View) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(id), data, 256)
+
+func relative(name: Int) -> Int
+uses io:
+    return str.join(0, "evidence/", name)
+
+func compare_product(data: wire.View) -> Int
+uses io, link:
+    bin.number(index)
+    let prefix = str.capture(0)
+    let src = str.join(prefix, ".t4", 0)
+    let dst = str.join(prefix, ".tsir", 0)
+    program(data)
+    let source_id = str.intern(digest.hex(bin.view()))
+    artifact(src, bin.view())
+    bin.rewind(0)
+    expected_product()
+    let expected = str.intern(bin.view())
+    artifact(str.join(prefix, ".expected", 0), bin.view())
+    bin.rewind(0)
+    var cmd = process.command("./tetra")
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0 &&
+        cmd.arg("build") == 0 && cmd.arg("--emit=tsir") == 0 &&
+        process.arg_view(cmd, str.text(relative(src))) == 0 && cmd.arg("-o") == 0 &&
+        process.arg_view(cmd, str.text(relative(dst))) == 0, "cannot prepare TSIR build")
+    let result = capture.run(cmd, second, errors, TIMEOUT)
+    process.close_command(cmd)
+    artifact(str.join(prefix, ".out", 0), wire.view(second, 0, result.stdout_len))
+    artifact(str.join(prefix, ".err", 0), wire.view(errors, 0, result.stderr_len))
+    bin.number(index)
+    field(result.status)
+    field(result.exit.status)
+    field(result.exit.signal)
+    field(result.exit.code)
+    bin.byte0(9)
+    str.emit(source_id)
+    bin.byte0(9)
+    bin.append(digest.hex(str.text(expected)))
+    bin.byte0(10)
+    bin.send(products)
+    bin.rewind(0)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0 &&
+        result.exit.code == 0 && result.stderr_len == 0, "TSIR build failed")
+    bin.raw("Built: ")
+    str.emit(relative(dst))
+    bin.byte0(10)
+    require(bin.compare(bin.view(), wire.view(second, 0, result.stdout_len)) == 0,
+        "wrong TSIR build acknowledgement")
+    bin.rewind(0)
+    let n = files.read(dir, str.text(dst), second)
+    require(n > 0 && bin.compare(wire.view(second, 0, n), str.text(expected)) == 0,
+        "public TSIR differs from verified SSA")
+    let length = files.read(dir, str.text(src), second)
+    require(length > 0 && bin.compare(digest.hex(wire.view(second, 0, length)),
+        str.text(source_id)) == 0, "product source changed")
+    return compiler_hash()

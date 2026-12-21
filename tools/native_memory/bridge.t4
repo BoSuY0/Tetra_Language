@@ -1,0 +1,79 @@
+// Linux x64 test adapter. Use the compiler's exact typed, memory-profiled
+// heap_calls interface. Only the code and its relocation sites are new.
+module main
+
+import lib.core.wire as wire
+import link.fixups as fixups
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+
+const CONTROL: String = "53431b07e10bb65fb574541bb76e61ac5d5150a032c0c29af83b8f078570f755"
+
+func result_slot(prefix: Int, modrm: Int, offset: Int) -> Int:
+    bin.triple(prefix, 0x8b, modrm)
+    return bin.pair(0x24, offset)
+
+func adapter(op: Int) -> Int:
+    let entry = bin.pos()
+    bin.byte0(0x55)
+    bin.triple(0x48, 0x89, 0xe5)
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    // Move hidden domain and authority behind the two explicit words.
+    bin.triple(0x48, 0x87, 0xd7)
+    bin.triple(0x48, 0x87, 0xce)
+    if op == 0:
+        bin.triple(0x48, 0x83, 0xec)
+        bin.byte0(48)
+        bin.triple(0x49, 0x89, 0xe0)
+        // Poison the entire output: a partial clear must be observable.
+        bin.triple(0x48, 0xc7, 0xc0)
+        bin.word(-1)
+        var offset = 0
+        while offset < 40:
+            bin.triple(0x48, 0x89, 0x44)
+            bin.pair(0x24, offset)
+            offset += 8
+    bin.byte0(0xe8)
+    fixups.imported(op)
+    if op == 0:
+        // Status stays in RAX. Return the five payload words in Tetra order.
+        result_slot(0x48, 0x54, 0)
+        result_slot(0x4c, 0x44, 8)
+        result_slot(0x4c, 0x4c, 16)
+        result_slot(0x4c, 0x54, 24)
+        result_slot(0x4c, 0x5c, 32)
+    bin.pair(0xc9, 0xc3)
+    return entry
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let path = host.next_arg(0)
+    if path >= end || host.next_arg(path) != end:
+        return host.fail("expected the heap_calls control object")
+    var control = wire.allocate(2037)
+    defer:
+        wire.close(control)
+    if control.status != 0 || files.read(-100, host.argument_view(path), control) != 2036:
+        return host.fail("cannot read heap_calls control")
+    if !files.equal(digest.hex(wire.view(control, 0, 2036)), CONTROL):
+        return host.fail("heap_calls ABI changed; review TOBJ layout")
+    // Pinned TOBJ v10: header + 13 contracts, 970 code bytes, empty
+    // constants/data and three typed definitions, then no relocations.
+    bin.append(wire.view(control, 0, 736))
+    let length = bin.word(0)
+    let start = bin.pos()
+    let allocate = adapter(0)
+    let begin = adapter(1)
+    let finish = adapter(2)
+    bin.patch(length, bin.pos() - start)
+    let table = bin.pos()
+    bin.append(wire.view(control, 1710, 322))
+    bin.patch(table + 46, allocate - start)
+    bin.patch(table + 144, begin - start)
+    bin.patch(table + 243, finish - start)
+    fixups.object_relocations(start, 0)
+    return bin.send(1)

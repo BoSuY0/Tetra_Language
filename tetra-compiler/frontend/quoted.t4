@@ -65,30 +65,69 @@ func escaped(at: Int, limit: Int) -> Int:
         return end + 1
     return -3
 
+// Return the original offset for ordinary text, -1 for an open block,
+// or the exclusive end. A line comment leaves its line ending intact.
+pub func comment_end(start: Int, limit: Int) -> Int:
+    if start + 1 >= limit || host.byte_at(start) != 47:
+        return start
+    let next = host.byte_at(start + 1)
+    var i = start + 2
+    if next == 47:
+        while i < limit && host.byte_at(i) != 10:
+            i += 1
+        if i > start + 2 && host.byte_at(i - 1) == 13:
+            i -= 1
+        return i
+    if next != 42:
+        return start
+    while i + 1 < limit:
+        if host.byte_at(i) == 42 && host.byte_at(i + 1) == 47:
+            return i + 2
+        i += 1
+    return -1
+
+func starts(i: Int, limit: Int) -> Bool:
+    let c = host.byte_at(i)
+    if c != 114 || i + 1 >= limit || host.byte_at(i + 1) != 34:
+        return c == 34 || c == 39 || c == 96
+    if i == 0:
+        return true
+    let left = host.byte_at(i - 1)
+    return !(left == 95 || left >= 48 && left <= 57 || left >= 65 && left <= 90 ||
+        left >= 97 && left <= 122)
+
+// Comment masking looks for boundaries even in invalid syntax. Do not
+// validate escapes or overwrite the lexer's interpolation flag here.
+pub func skip(start: Int, limit: Int) -> Int:
+    if start >= limit || !starts(start, limit):
+        return start
+    let stop = scan_literal(start, limit, 0, false)
+    if stop < 0:
+        return limit
+    return stop
+
 pub func hole(start: Int, limit: Int, depth: Int) -> Int:
+    return scan_hole(start, limit, depth, true)
+
+func scan_hole(start: Int, limit: Int, depth: Int, strict: Bool) -> Int:
     if depth >= 64:
         return -2
     var nesting = 1
     var i = start
     while i < limit:
         let c = host.byte_at(i)
-        let next = host.byte_at(i + 1)
-        if c == 34 || c == 39 || c == 96 || c == 114 && next == 34:
-            i = literal(i, limit, depth + 1)
+        if starts(i, limit):
+            i = scan_literal(i, limit, depth + 1, strict)
             if i < 0:
                 return -2
             continue
-        if c == 47 && next == 47:
-            i += 2
-            while i < limit && host.byte_at(i) != 10:
-                i += 1
-            continue
-        if c == 47 && next == 42:
-            i += 2
-            while i + 1 < limit && (host.byte_at(i) != 42 || host.byte_at(i + 1) != 47):
-                i += 1
-            i += 2
-            continue
+        if c == 47:
+            let end = comment_end(i, limit)
+            if end < 0:
+                return -2
+            if end != i:
+                i = end
+                continue
         if c == 40:
             nesting += 1
         if c == 41:
@@ -99,6 +138,9 @@ pub func hole(start: Int, limit: Int, depth: Int) -> Int:
     return -2
 
 pub func literal(start: Int, limit: Int, depth: Int) -> Int:
+    return scan_literal(start, limit, depth, true)
+
+func scan_literal(start: Int, limit: Int, depth: Int, strict: Bool) -> Int:
     let first = quote(start)
     let delimiter = host.byte_at(first)
     let n = width(first, limit)
@@ -108,19 +150,24 @@ pub func literal(start: Int, limit: Int, depth: Int) -> Int:
     while i < limit:
         let c = host.byte_at(i)
         if c == delimiter && (n == 1 || width(i, limit) == 3):
-            interpolated = found
+            if strict:
+                interpolated = found
             return i + n
         if c == 10 && delimiter == 39:
+            if !strict && depth == 0:
+                return i
             return -1
         if c == 92 && !plain:
             if i + 1 >= limit:
                 return -1
             if n == 1 && delimiter == 34 && host.byte_at(i + 1) == 40:
-                let stop = hole(i + 2, limit, depth)
+                let stop = scan_hole(i + 2, limit, depth, strict)
                 if stop < 0:
                     return stop
                 i = stop + 1
                 found = true
+            else if !strict:
+                i += 2
             else:
                 i = escaped(i + 1, limit)
                 if i < 0:

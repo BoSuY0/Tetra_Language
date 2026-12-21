@@ -1,0 +1,145 @@
+module main
+
+func reject(id: Int, command: borrow String, path: borrow String) -> Int
+uses io, link:
+    var cmd = begin("../tetra")
+    arg(cmd, command)
+    arg(cmd, "--diagnostics=json")
+    arg(cmd, path)
+    execute(cmd, id, 1)
+    return parse(wire.view(errors, 0, errs))
+
+func diagnostic(id: Int) -> Int
+uses io:
+    text_field(id, 0, "code")
+    text_field(id, 0, "severity")
+    text_field(id, 0, "file")
+    int_field(id, 0, "line")
+    int_field(id, 0, "column")
+    return text_field(id, 0, "message")
+
+func formatting() -> Int
+uses io, link:
+    let tab = str.literal("tab")
+    enter(tab)
+    input("tabbed.tetra", "func main() -> Int:\n\treturn 0\n")
+    reject(tab, "fmt", "tabbed.tetra")
+    diagnostic(tab)
+    let moved = str.literal("moved")
+    enter(moved)
+    input("tabbed.tetra", "func main() -> Int:\n\n\treturn 0\n")
+    reject(moved, "fmt", "tabbed.tetra")
+    require(number(0, "line") == 3 && number(0, "column") == 1 &&
+        string(field(0, "message")) == observed[lookup(key(tab, "message"))],
+        "tab location control failed")
+    let comment = str.literal("comment")
+    enter(comment)
+    input("main.tetra", "func main() -> Int:\n    return 0 /* trailing\n")
+    reject(comment, "fmt", "main.tetra")
+    return diagnostic(comment)
+
+func bad_shader(label: borrow String, source: borrow String) -> Int
+uses io, link:
+    let id = str.literal(label)
+    enter(id)
+    input("bad.tetra", source)
+    reject(id, "check", "bad.tetra")
+    diagnostic(id)
+    let reason = string(field(0, "message"))
+    let line = number(0, "line")
+    let column = number(0, "column")
+    var probe = begin("../probe")
+    arg(probe, "build")
+    arg(probe, "--emit=render-ir")
+    arg(probe, "--diagnostics=json")
+    arg(probe, "bad.tetra")
+    execute(probe, key(id, "parse"), 1)
+    parse(wire.view(errors, 0, errs))
+    return require(string(field(0, "message")) == reason && number(0, "line") == line &&
+        number(0, "column") == column,
+        "parser and public shader diagnostics differ")
+
+func journal(source: Int, path: borrow String, label: borrow String, status: Int) -> Int
+uses io, link:
+    emit(dir, str.literal(path), str.text(source))
+    let id = key(str.literal("journal"), label)
+    var cmd = begin("../probe")
+    arg(cmd, "check")
+    arg(cmd, "--diagnostics=json")
+    arg(cmd, path)
+    let code = execute(cmd, id, status)
+    if status == 0:
+        return record(id, decimal(code))
+    parse(wire.view(errors, 0, errs))
+    require(doc.matches(document, field(0, "code"), "TETRA2101"), "wrong resource phase")
+    return record(id, string(field(0, "message")))
+
+func tasks() -> Int
+uses io, link:
+    let start = bin.pos()
+    bin.raw("\nfunc worker() -> Int:\n    return 7\n\n")
+    bin.raw("func main() -> Int\nuses runtime:\n")
+    bin.raw("    let task: task.i32 = core.task_spawn_i32(\"worker\")\n")
+    bin.raw("    let first: Int = core.task_join_i32(task)\n")
+    bin.raw("    return first")
+    let single = str.literal("single")
+    enter(single)
+    let file = str.literal("test.tetra")
+    bin.byte0(10)
+    emit(dir, file, bin.tail(start))
+    bin.rewind(bin.pos() - 1)
+    bin.raw(" + core.task_join_i32(task)\n")
+    let source = str.capture(start)
+    var cmd = begin("../tetra")
+    arg(cmd, "check")
+    arg(cmd, "test.tetra")
+    fact(single, "check", execute(cmd, single, 0))
+    let joined = str.literal("double")
+    enter(joined)
+    emit(dir, file, str.text(source))
+    reject(joined, "check", "test.tetra")
+    diagnostic(joined)
+    journal(source, "dead.tetra", "dead", 0)
+    journal(source, "joined.tetra", "joined", 1)
+    return journal(source, "closed.tetra", "closed", 1)
+
+func actor(id: Int, optimized: Bool, slot: Int) -> Int
+uses io, link:
+    enter(id)
+    let mark = bin.pos()
+    bin.raw("\nfunc main() -> i32\nuses actors:\n    var slot: i32 = 0\n    unsafe:\n")
+    bin.raw("        let peer: actor = core.actor_ref_local(")
+    bin.number(slot)
+    if legacy:
+        bin.raw(", 1)")
+    else:
+        bin.raw(", 0x10000000)")
+    bin.raw("\n        slot = core.actor_ref_slot(peer)\n    return slot\n")
+    emit(dir, str.literal("actor_ref_roundtrip.tetra"), bin.tail(mark))
+    bin.rewind(mark)
+    var cmd = begin("../tetra")
+    arg(cmd, "build")
+    if optimized:
+        arg(cmd, "-O3")
+    arg(cmd, "-o")
+    arg(cmd, "actor_ref_roundtrip")
+    arg(cmd, "actor_ref_roundtrip.tetra")
+    let build = execute(cmd, key(id, "build"), 0)
+    var run = begin("./actor_ref_roundtrip")
+    // Check termination here, compare the actual exit to the independent
+    // oracle in finish(). A mismatching exit still has to reach the report.
+    let code = execute(run, key(id, "exit"), -1)
+    require(outs == 0 && errs == 0, "unexpected actor output")
+    if slot == 7:
+        fact(id, "build", build)
+        fact(id, "exit", code)
+    else:
+        require(code == 0 && decimal(code) != wanted[lookup(str.literal("actor.exit"))],
+            "wrong actor result accepted")
+    return 0
+
+func actors() -> Int
+uses io, link:
+    actor(str.literal("actor"), false, 7)
+    actor(str.literal("actor.O3"), true, 7)
+    return actor(str.literal("actor.zero"), false, 0)

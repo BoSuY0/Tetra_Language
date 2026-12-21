@@ -1,0 +1,246 @@
+// TOON v3.3 encoder for bounded ordered documents. CLI report
+// formatting retains its own newline and table conventions.
+module driver.toon_v33
+
+import driver.toon as toon
+import lib.core.wire as wire
+import link.image as bin
+import runtime.ordered_json as ordered
+import runtime.strict_json as tree
+
+var column: [16385]Int
+var separator: Int
+var width: Int
+var flatten: Int
+
+func indent(depth: Int) -> Int:
+    bin.byte0(10)
+    for i in 0..<(depth * width):
+        bin.byte0(32)
+    return bin.pos()
+
+// Non-ASCII White_Space at the edges also forces quotes. The input is
+// decoded UTF-8, not a JSON string with literal escape bytes.
+pub func space_at(v: wire.View, i: Int) -> Bool:
+    let a = wire.view_byte(v, i)
+    let b = wire.view_byte(v, i + 1)
+    if a == 194:
+        return b == 133 || b == 160
+    let c = wire.view_byte(v, i + 2)
+    if a == 225:
+        return b == 154 && c == 128
+    if a == 226 && b == 128:
+        return c >= 128 && c <= 138 || c == 168 || c == 169 || c == 175
+    return a == 226 && b == 129 && c == 159 || a == 227 && b == 128 && c == 128
+
+func primitive(src: borrow wire.Buffer, decoded: borrow wire.Buffer, at: Int) -> Int:
+    let c = tree.kind(at)
+    let raw = tree.text(src, decoded, at)
+    if c == 34:
+        var i = raw.len - 1
+        while i > 0 && wire.view_byte(raw, i) & 192 == 128:
+            i -= 1
+        if space_at(raw, 0) || space_at(raw, i):
+            return toon.quote_string(raw)
+        return toon.string(raw, false, separator)
+    if c == 116 || c == 102 || c == 110:
+        return bin.append(raw)
+    return ordered.number(raw)
+
+func scalar(at: Int) -> Bool:
+    return tree.kind(at) != 123 && tree.kind(at) != 91
+
+// Rows can have different insertion orders. Match decoded names against
+// the first row. Duplicate keys were rejected before entering the encoder.
+func match_row(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, first: Int, row: Int
+) -> Bool:
+    if tree.kind(row) != 123 || tree.after(row) - row != tree.after(first) - first:
+        return false
+    var cursor = row + 1
+    while cursor < tree.after(row):
+        if !scalar(cursor + 1):
+            return false
+        cursor += 2
+    var key = first + 1
+    var slot = row + 1
+    while key < tree.after(first):
+        let name = tree.text(src, decoded, key)
+        var found = slot
+        if bin.compare(name, tree.text(src, decoded, slot)) != 0:
+            found = row + 1
+            while found < tree.after(row) && bin.compare(name, tree.text(src, decoded, found)) != 0:
+                found = tree.after(found + 1)
+        if found >= tree.after(row):
+            return false
+        column[slot] = found + 1
+        slot += 2
+        key += 2
+    return true
+
+func table(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, first: Int, end: Int, depth: Int
+) -> Int:
+    bin.byte0(123)
+    var i = first + 1
+    while i < tree.after(first):
+        if i > first + 1:
+            bin.byte0(separator)
+        toon.string(tree.text(src, decoded, i), true, separator)
+        i += 2
+    bin.pair(125, 58)
+    var row = first
+    while row < end:
+        indent(depth + 1)
+        i = row + 1
+        while i < tree.after(row):
+            if i != row + 1:
+                bin.byte0(separator)
+            primitive(src, decoded, column[i])
+            i += 2
+        row = tree.after(row)
+    return bin.pos()
+
+pub func identifier(name: wire.View) -> Bool:
+    for i in 0..<name.len:
+        let c = wire.view_byte(name, i)
+        let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if !letter && (i == 0 || c < 48 || c > 57):
+            return false
+    return name.len > 0
+
+func single(at: Int) -> Bool:
+    return tree.kind(at) == 123 && tree.after(at) > at + 1 && tree.after(at + 2) == tree.after(at)
+
+// Return the first unconsumed value. A collision disables folding for
+// the original branch, as does reaching a configured flattening limit.
+func folded(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, object: Int, key: Int
+) -> Int:
+    let name = tree.text(src, decoded, key)
+    var child = key + 1
+    if flatten < 2 || !identifier(name):
+        toon.string(name, true, separator)
+        return child
+    let mark = bin.pos()
+    bin.append(name)
+    var count = 1
+    while count < flatten && single(child):
+        let next = tree.text(src, decoded, child + 1)
+        if !identifier(next):
+            break
+        bin.byte0(46)
+        bin.append(next)
+        child += 2
+        count += 1
+    if count > 1:
+        var i = object + 1
+        while i < tree.after(object):
+            if bin.compare(tree.text(src, decoded, i), bin.tail(mark)) == 0:
+                flatten = 0
+                bin.rewind(mark)
+                bin.append(name)
+                return key + 1
+            i = tree.after(i + 1)
+        if count == flatten && single(child):
+            flatten = 0
+    return child
+
+func fields(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, at: Int, depth: Int, list_item: Bool
+) -> Int:
+    var key = at + 1
+    while key < tree.after(at):
+        if at != 1 && !list_item || key != at + 1:
+            indent(depth)
+        let previous = flatten
+        var child = key + 1
+        if list_item:
+            toon.string(tree.text(src, decoded, key), true, separator)
+        else:
+            child = folded(src, decoded, at, key)
+        if tree.kind(child) == 123:
+            bin.byte0(58)
+            fields(src, decoded, child, depth + 1, false)
+        else if tree.kind(child) == 91:
+            array(src, decoded, child, depth, 1)
+        else:
+            bin.pair(58, 32)
+            primitive(src, decoded, child)
+        flatten = previous
+        key = tree.after(key + 1)
+    return bin.pos()
+
+// Context: root (0), named field (1), or nested list item (2).
+func array(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, at: Int, depth: Int, context: Int
+) -> Int:
+    let end = tree.after(at)
+    let first = at + 1
+    if first == end:
+        if context == 1:
+            bin.pair(58, 32)
+        if context == 2:
+            return bin.raw("[0]:")
+        return bin.pair(91, 93)
+    var rows = context != 2 && tree.kind(first) == 123 && tree.after(first) > first + 1
+    var flat = true
+    var size = 0
+    var i = first
+    while i < end:
+        rows = rows && match_row(src, decoded, first, i)
+        flat = flat && scalar(i)
+        size += 1
+        i = tree.after(i)
+    bin.byte0(91)
+    bin.number(size)
+    if separator != 44:
+        bin.byte0(separator)
+    bin.byte0(93)
+    if rows:
+        return table(src, decoded, first, end, depth)
+    bin.byte0(58)
+    i = first
+    while i < end:
+        if flat:
+            if i == first:
+                bin.byte0(32)
+            else:
+                bin.byte0(separator)
+            primitive(src, decoded, i)
+        else:
+            indent(depth + 1)
+            bin.byte0(45)
+            if tree.kind(i) == 123:
+                if tree.after(i) > i + 1:
+                    bin.byte0(32)
+                    fields(src, decoded, i, depth + 2, true)
+            else if tree.kind(i) == 91:
+                bin.byte0(32)
+                array(src, decoded, i, depth + 1, 2)
+            else:
+                bin.byte0(32)
+                primitive(src, decoded, i)
+        i = tree.after(i)
+    return bin.pos()
+
+// Call after strict_json.ordered. No final LF. Limit indentation to the
+// bounded fixture profiles so the expanded document fits the image arena.
+pub func encode_with(
+    src: borrow wire.Buffer, decoded: borrow wire.Buffer, delimiter: Int, spaces: Int, fold: Int
+) -> Int:
+    if tree.kind(1) < 0 || spaces < 1 || spaces > 4 || fold < 0:
+        return -1
+    if delimiter != 44 && delimiter != 9 && delimiter != 124:
+        return -1
+    width = spaces
+    separator = delimiter
+    flatten = fold
+    if tree.kind(1) == 123:
+        return fields(src, decoded, 1, 0, false)
+    if tree.kind(1) == 91:
+        return array(src, decoded, 1, 0, 0)
+    return primitive(src, decoded, 1)
+
+pub func encode(src: borrow wire.Buffer, decoded: borrow wire.Buffer) -> Int:
+    return encode_with(src, decoded, 44, 2, 0)

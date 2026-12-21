@@ -1,0 +1,45 @@
+// Emit the builtin array on its own, or compare the exact canonical section.
+module main
+
+import driver.document as doc
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.strict_json as tree
+import tools.native_reports.builtins as builtins
+
+func check(path: Int) -> Int
+uses io:
+    var source = doc.allocate(tree.MAX_BYTES)
+    var decoded = wire.allocate(tree.MAX_BYTES)
+    defer:
+        wire.close(decoded)
+        doc.close(source)
+    let n = files.read(-100, host.argument_view(path), source.body)
+    if n <= 0 || !tree.scan(source.body, n, false, source.tokens, decoded).valid ||
+       doc.parse(source, n) != 0:
+        return host.fail("cannot read reference manifest")
+    let at = doc.field(source, 0, "builtins")
+    if at < 0 || !doc.is_array(source, at):
+        return host.fail("expected reference builtin array")
+    if bin.compare(bin.view(), doc.bytes(source, at)) != 0:
+        return host.fail("builtin declarations differ from the reference manifest")
+    return 0
+
+func main() -> Int
+uses io:
+    let end = host.read_args()
+    let first = host.next_arg(0)
+    json.canonical()
+    builtins.emit()
+    if first == end:
+        if !stream.send(1, bin.view()):
+            return host.fail("cannot write builtin inventory")
+        return 0
+    let path = host.next_arg(first)
+    if !host.argument(first, "--check") || path >= end || host.next_arg(path) != end:
+        return host.usage_error("expected manifest-builtins [--check MANIFEST_JSON]")
+    return check(path)

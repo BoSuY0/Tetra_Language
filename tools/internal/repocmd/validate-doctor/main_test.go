@@ -21,8 +21,8 @@ func validDoctorReportJSON() []byte {
 		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"__rt/actors_w" +
 		"in64.tetra\",\"status\":\"pass\",\"detail\":\"found\"},\n    {" +
 		"\"name\":\"runtime/selfhost/actors_sysv.tetra\",\"status\":" +
-		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"compiler/self" +
-		"hostrt/actors_win64.tetra\",\"status\":\"pass\",\"detail\":\"f" +
+		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"runtime/selfhost/" +
+		"actors_win64.tetra\",\"status\":\"pass\",\"detail\":\"f" +
 		"ound\"},\n    {\"name\":\"examples/cli/flow/flow_hello.tetra\",\"s" +
 		"tatus\":\"pass\",\"detail\":\"found\"},\n    {\"name\":\"docs/" +
 		"generated/manifest.json\",\"status\":\"pass\",\"detail\":\"fou" +
@@ -42,6 +42,16 @@ func TestValidateDoctorReportAcceptsExpectedShape(t *testing.T) {
 	raw := validDoctorReportJSON()
 	if err := validateDoctorReport(raw); err != nil {
 		t.Fatalf("validate doctor: %v", err)
+	}
+}
+
+func TestValidateDoctorReportRejectsStaleWin64Path(t *testing.T) {
+	const required = "runtime/selfhost/actors_win64.tetra"
+	raw := strings.Replace(string(validDoctorReportJSON()), required,
+		"compiler/selfhostrt/actors_win64.tetra", 1)
+	if err := validateDoctorReport([]byte(raw)); err == nil ||
+		!strings.Contains(err.Error(), "missing required check "+required) {
+		t.Fatalf("expected missing Win64 runtime source, got %v", err)
 	}
 }
 

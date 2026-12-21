@@ -1,0 +1,92 @@
+// Keep automatic discovery inside the retained image. A package member
+// exercises the absolute path that Capsule resolution feeds to the frontend.
+module main
+
+func image_test(path: borrow String, status: Int, diagnostic: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("../compiler")
+    argument(cmd, str.literal("test"))
+    argument(cmd, str.literal("--test-bundle"))
+    argument(cmd, str.literal("--require-tests"))
+    argument(cmd, str.literal("--report=json"))
+    argument(cmd, str.literal(path))
+    invoke(cmd, status, diagnostic)
+    if status == 0:
+        require(doc.integer(output, 0, "passed") == 1 && doc.integer(output, 0, "total") == 1,
+            "missing source image case")
+    return 0
+
+func poison_catalog() -> Int
+uses io:
+    let tmp = paths.directories(str.literal("tetra-compiler/runtime"), true)
+    put(tmp, "standard.index", "foreign index\n", "")
+    put(tmp, "library.index", "foreign index\n", "")
+    return linux.close(tmp as i64) as Int
+
+// The compiler has its own on-disk standard library. The application
+// ancestor contains an incompatible revision of the installed provider.
+// Retained test images must still verify their own provider bytes.
+func provider_checks() -> Int
+uses io, link:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let image = files.create_dir(root, wire.text_view("historical"))
+    let nested = files.create_dir(image, wire.text_view("nested"))
+    let provider = paths.directories(str.literal("historical/lib/core/json"), true)
+    put(provider, "codec.tetra", "module lib.core.json.codec\n", "pub const ARRAY: Int = 42\n")
+    put(nested, "case.t4", "module sample\nimport lib.core.json.codec as codec\n",
+        "test \"installed\":\n    expect codec.ARRAY == 1\n")
+    require(linux.syscall1(81u64, image as u64) == 0i64, "cannot enter historical input")
+    var cmd = process.command("../compiler")
+    argument(cmd, str.literal("test"))
+    argument(cmd, str.literal("--require-tests"))
+    argument(cmd, str.literal("--report=json"))
+    argument(cmd, str.literal("nested/case.t4"))
+    invoke(cmd, 0, "")
+    require(doc.integer(output, 0, "passed") == 1 && doc.integer(output, 0, "total") == 1,
+        "compiler did not use its installed provider")
+    image_test("nested/case.t4", 1, "TSIR: provider content mismatch")
+    linux.close(provider as i64)
+    linux.close(nested as i64)
+    linux.close(image as i64)
+    linux.close(root as i64)
+    return stream.write(1, wire.text_view("Native provider precedence passed.\n"))
+
+func image_checks() -> Int
+uses io, link:
+    let root = files.directory(-100, wire.text_view("."), false)
+    let work = files.create_dir(root, wire.text_view("image"))
+    let pkg = files.create_dir(work, wire.text_view("pkg"))
+    let lib = files.create_dir(work, wire.text_view("lib"))
+    let outside = files.create_dir(root, wire.text_view("lib"))
+    let tests = files.create_dir(pkg, wire.text_view("tests"))
+    let manifest = "manifest \"tetra.capsule.v1\"\ncapsule Sample:\n    id \"tetra://sample\"\n"
+    put(pkg, "Capsule.t4", manifest,
+        "    version \"0.1.0\"\n    entry \"main.t4\"\n    source \".\"\n")
+    put(pkg, "main.t4", "module main\nimport lib.local as v\n",
+        "pub func ok() -> Bool:\n    return v.ok()\n")
+    put(lib, "local.t4", "module lib.local\npub func ok() -> Bool:\n    return true\n", "")
+    put(tests, "part.t4", "module tests.part\nimport main as app\n",
+        "test \"package\":\n    expect app.ok()\n")
+    put(outside, "alien.t4", "module lib.alien\npub func ok() -> Bool:\n    return true\n", "")
+    put(work, "single.t4", "test \"single\":\n    expect true\n", "")
+    put(root, "Capsule.t4", "manifest \"tetra.capsule.v1\"\ncapsule Broken:\n",
+        "    id \"bad\"\n    version \"bad\"\n")
+    poison_catalog()
+    require(linux.syscall1(81u64, work as u64) == 0i64, "cannot enter source image")
+    image_test("pkg/tests", 0, "")
+    image_test("single.t4", 0, "")
+    let alien = "module main\nimport lib.alien as v\npub func ok() -> Bool:\n    return v.ok()\n"
+    replace_source(pkg, "main.t4", wire.text_view(alien))
+    image_test("pkg/tests", 1, "cannot open module lib.alien")
+    let local = "module main\nimport lib.local as v\npub func ok() -> Bool:\n    return v.ok()\n"
+    replace_source(pkg, "main.t4", wire.text_view(local))
+    // A corrupt catalog inside the image is still subject to its compiler pin.
+    poison_catalog()
+    image_test("pkg/tests", 1, "unexpected compiler asset digest")
+    linux.close(tests as i64)
+    linux.close(outside as i64)
+    linux.close(lib as i64)
+    linux.close(pkg as i64)
+    linux.close(work as i64)
+    linux.close(root as i64)
+    return stream.write(1, wire.text_view("Native source image checks passed.\n"))

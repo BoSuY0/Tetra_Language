@@ -1,0 +1,134 @@
+module main
+
+// Index only the pinned rules, not every interned name in the report.
+var feature_rows: [4096]Int
+
+func feature_text(row: Int) -> Int
+uses io:
+    let scope = label(row, "scope")
+    let stability = label(row, "stability")
+    require(str.text(scope).len + str.text(stability).len < 16777216, "feature text too long")
+    return str.join(scope, " ", stability)
+
+func feature_rules(group: borrow String) -> Int
+uses io:
+    let rules = doc.field(policy, 0, group)
+    var key = rules + 1
+    while key < policy_end(rules):
+        let id = policy_string(key)
+        let rule = key + 1
+        let row = feature_rows[rule]
+        if row == 0:
+            return reject("missing required feature: ", str.text(id))
+        if label(row, "status") != policy_string(doc.field(policy, rule, "status")):
+            return reject("incorrect feature status: ", str.text(id))
+        let phrases = doc.field(policy, rule, "phrases")
+        if phrases >= 0:
+            let text = str.text(feature_text(row))
+            for i in phrases + 1..<policy_end(phrases):
+                let expected = doc.string(policy, i)
+                if probe.find(text, expected) < 0:
+                    return reject("missing feature scope phrase: ", expected)
+            let docs = field(row, "docs", json.ARRAY)
+            for i in docs + 1..<next(docs):
+                owner[decoded(i)] = docs
+            let required = doc.field(policy, rule, "docs")
+            for i in required + 1..<policy_end(required):
+                if owner[policy_string(i)] != docs:
+                    return reject("missing feature documentation: ", doc.string(policy, i))
+        key = policy_end(rule)
+    return 0
+
+func required_features() -> Int
+uses io:
+    feature_rules("features")
+    if checked("ui.surface-core"):
+        return feature_rules("surface")
+    return 0
+
+func claim_boundary(c: Int) -> Bool:
+    return c == 10 || c == 46 || c == 33 || c == 63 || c == 59
+
+func claim_clause(text: wire.View, at: Int, size: Int) -> wire.View:
+    var start = at
+    while start > 0 && at - start < 260 && !claim_boundary(wire.view_byte(text, start - 1)):
+        start -= 1
+    var end = at + size
+    while end < text.len && end - at - size < 260 && !claim_boundary(wire.view_byte(text, end)):
+        end += 1
+    return paths.slice(text, start, end)
+
+func has_marker(text: wire.View, markers: Int) -> Bool:
+    for i in markers + 1..<policy_end(markers):
+        if probe.find(text, doc.string(policy, i)) >= 0:
+            return true
+    return false
+
+func disclaimer(clause: wire.View, rules: Int, memory: Bool) -> Bool:
+    let mark = bin.pos()
+    for i in 0..<clause.len:
+        let c = wire.view_byte(clause, i)
+        if c != 34 && c != 39 && c != 96:
+            bin.byte0(c)
+    let normalized = bin.tail(mark)
+    let common = doc.field(policy, rules, "markers")
+    let extra = doc.field(policy, rules, "extra")
+    let explicit = has_marker(clause, common) || has_marker(normalized, common)
+    let limited = memory && (has_marker(clause, extra) || has_marker(normalized, extra))
+    bin.rewind(mark)
+    return explicit || limited
+
+func check_claims(text: wire.View, rules: Int, memory: Bool) -> Int
+uses io:
+    var phrases = doc.field(policy, rules, "persistent")
+    if memory:
+        phrases = doc.field(policy, rules, "memory")
+    let qualifiers = doc.field(policy, rules, "qualifiers")
+    for i in phrases + 1..<policy_end(phrases):
+        let needle = doc.string(policy, i)
+        var start = 0
+        while start < text.len:
+            let found = probe.find(files.suffix(text, start), needle)
+            if found < 0:
+                break
+            let clause = claim_clause(text, start + found, needle.len)
+            // The first four persistent-memory names require a positive
+            // qualifier in the same clause; the other names stand alone.
+            let claim = memory || i - phrases > 4 || has_marker(clause, qualifiers)
+            if claim && !disclaimer(clause, rules, memory):
+                return reject("forbidden memory claim: ", needle)
+            start += found + needle.len
+    return 0
+
+// In addition to A-Z, simple Unicode lowercasing maps the dotted capital I
+// and the Kelvin sign to letters in the ASCII claim vocabulary.
+func claim_text(value: wire.View) -> Int
+uses io:
+    let mark = bin.pos()
+    var at = 0
+    while at < value.len:
+        var c = wire.view_byte(value, at)
+        let second = wire.view_byte(value, at + 1)
+        if c >= 65 && c <= 90:
+            c += 32
+        else if c == 196 && second == 176:
+            c = 105
+            at += 1
+        else if c == 226 && second == 132 && wire.view_byte(value, at + 2) == 170:
+            c = 107
+            at += 2
+        bin.byte0(c)
+        at += 1
+    return str.capture(mark)
+
+func manifest_feature(row: Int, id: Int) -> Int
+uses io:
+    var rule = doc.find(policy, doc.field(policy, 0, "features"), str.text(id))
+    if rule < 0:
+        rule = doc.find(policy, doc.field(policy, 0, "surface"), str.text(id))
+    if rule >= 0:
+        feature_rows[rule] = row
+    let rules = doc.field(policy, 0, "claims")
+    let text = str.text(claim_text(str.text(feature_text(row))))
+    check_claims(text, rules, false)
+    return check_claims(text, rules, true)

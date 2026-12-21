@@ -1,0 +1,73 @@
+// Apply the candidate edit and require the exact source of the next
+// original session before continuing. Never derive expectations from it.
+module main
+
+const COMMENT: String = "file:///comment-quickfix.tetra"
+const PREFIX: String = "TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment__"
+
+func comment_source(input: wire.View) -> Int
+uses io:
+    body = input
+    cursor = 0
+    parse(take_frame())
+    same(0, "method", "initialize")
+    parse(take_frame())
+    same(0, "method", "textDocument/didOpen")
+    let header = field(field(0, "params"), "textDocument")
+    same(header, "uri", COMMENT)
+    return string(header, "text")
+
+func comment_case(name: Int, input: wire.View, prior: Int, index: Int) -> Int
+uses io, link:
+    let source = comment_source(input)
+    if prior != 0:
+        require(prior == source, "candidate insertion differs from the frozen next document")
+    log(name, ".source", str.text(source))
+    body = exchange_id(name, input, 0)
+    cursor = 0
+    replies = 0
+    initialize("1000")
+    var fixed = 0
+    if prior == 0:
+        let diagnostic = publication(COMMENT, 1, 1)
+        same(diagnostic, "code", "TETRA2001")
+        let action = array(result("1"), 1)
+        same(action, "kind", "quickfix")
+        let item = changes(field(action, "edit"), COMMENT, 1)
+        if index == 0:
+            edit(item, 0, 18, 18, " uses io")
+        else if index == 1:
+            edit(item, 0, 27, 27, ", io")
+        else:
+            edit(item, 1, 8, 8, ", io")
+        if index == 2:
+            same(action, "title", "Add uses io to function worker")
+        else:
+            same(action, "title", "Add uses io to function main")
+        fixed = insert_at(str.text(source), item)
+        log(name, ".applied", str.text(fixed))
+    else:
+        publication(COMMENT, 1, 0)
+        array(result("1"), 0)
+    shutdown("1001")
+    complete(4)
+    return fixed
+
+func comment_edits(approved: Int) -> Int
+uses io, link:
+    frozen(str.literal(SESSIONS))
+    log(str.literal("stdio"), ".sessions", archive)
+    var count = 0
+    var fixed = 0
+    for i in 0..<36:
+        require(tag_at() == 64, "missing reference session")
+        let name = str.intern(segment())
+        let input = str.text(unpack(63))
+        unpack(33)
+        if find(str.text(name), PREFIX) == 0:
+            fixed = comment_case(name, input, fixed, count / 2)
+            count += 1
+    require(position_in_file == archive.len && count == 6 && fixed == 0,
+        "incomplete comment edit comparison")
+    seal(approved)
+    return stream.write(1, wire.text_view("Three applied edits matched; six sessions passed.\n"))

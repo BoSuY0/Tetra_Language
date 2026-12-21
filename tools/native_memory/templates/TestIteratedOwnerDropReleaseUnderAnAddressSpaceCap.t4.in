@@ -1,0 +1,13 @@
+
+func main() -> Int
+uses alloc, mem:
+    var total: Int = 0
+    for i in 0..<{{SOAK_ROUNDS}}:
+        var a: []u8 = core.make_u8(4096)
+        a[0] = 3
+        var b: []u8 = core.make_u8(4)
+        for v in b:
+            total = total + a[0]
+        drop(b)
+        drop(a)
+    return total - {{SOAK_ROUNDS}} * 12

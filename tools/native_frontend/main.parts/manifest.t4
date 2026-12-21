@@ -1,0 +1,167 @@
+// Preserve the Go bound and distinguish discarded inputs from validator calls.
+module main
+
+const MANIFEST: Int = 77
+var stages: [17]Int
+
+func audit_manifest() -> Int
+uses io:
+    pinned(-100, "tools/internal/repocmd/validate-manifest/fuzz_test.go",
+        "d4aff52432254b02daadbde68c5e2f30ec407c1e7268f4fa54a2bb57d816b7cd")
+    pinned(-100, "tools/internal/repocmd/validate-manifest/main.go",
+        "df8cfc9e6426a7e3d23b7e009dec94c83a8ae0398760506bd492aea839d61d32")
+    pinned(-100, "tools/internal/reportdecode/reportdecode.go",
+        "67991679c8cbfb38c7d9d17d99c5a57417ef05d26a0cf102cd295114f1962ce6")
+    let path = wire.text_view("tools/internal/repocmd/validate-manifest")
+    let parent = files.directory(-100, path, false)
+    require(parent >= 0, "missing manifest validator")
+    no_regressions_at(parent, "testdata/fuzz/FuzzValidateManifestDoesNotPanic")
+    linux.close(parent as i64)
+    encoding = MANIFEST
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    bin.send(1)
+    encoding = 0
+    return bin.rewind(0)
+
+func manifest_hash() -> String:
+    if fixed_table == 1:
+        return "007937ce6897c6551a3d1a1cfbbb6eb87083a8c463c8bd0fd73645fec0d3e029"
+    if fixed_table == 2:
+        return "f85b117ac85008bb46f6498bb2ee2e155f7045145a5f85f1e14f0d4719b4cb12"
+    return "2ac00c94e5a72ba9c698a05af723dbf6b4d75b614b04dd1f5fa944706e738201"
+
+func manifest_seed(i: Int) -> Int:
+    if i == 0:
+        bin.raw("{\n  \"compiler_version\": \"v0.1.0\",\n  \"targets\": [],\n")
+        return bin.raw("  \"builtins\": [],\n  \"runtime_abi\": {}\n}")
+    if i == 1:
+        return bin.raw("{\"targets\":null,\"builtins\":[]}")
+    if i == 2:
+        return bin.pos()
+    return bin.raw("\x00\xff{}")
+
+func manifest_fields(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("\"targets\":null,\"builtins\":[]")
+    if i == 1:
+        return bin.raw("\"targets\":[],\"builtins\":null")
+    if i == 2:
+        return bin.raw("\"targets\":[],\"builtins\":[]")
+    if i == 3:
+        return bin.raw("\"targets\":[{}],\"builtins\":[]")
+    if i == 4:
+        return bin.raw("\"targets\":[{}],\"builtins\":[{}]")
+    if i == 5:
+        return bin.raw("\"targets\":[{}],\"builtins\":[{\"name\":\"z\"},{\"name\":\"a\"}]")
+    if i <= 9:
+        bin.raw("\"targets\":[{\"triple\":\"x\"")
+        if i > 6:
+            bin.raw(",\"os\":\"y\"")
+        if i > 7:
+            bin.raw(",\"arch\":\"z\"")
+        if i > 8:
+            bin.raw(",\"abi\":\"w\"")
+        return bin.raw("}],\"builtins\":[{}]")
+    if i == 10:
+        return bin.raw("\"targets\":[{\"extra\":1}],\"builtins\":[{}]")
+    if i == 11:
+        return bin.raw("\"targets\":[{}],\"builtins\":[{\"return_type\":false}]")
+    if i == 12:
+        return bin.raw("\"targets\":[],\"targets\":[]")
+    if i == 13:
+        return bin.raw("\"formats\":[]")
+    if i == 14:
+        return bin.raw("\"features\":null")
+    if i == 15:
+        return bin.raw("\"runtime_abi\":{\"unknown\":1}")
+    if i == 16:
+        bin.raw("\"runtime_abi\":{\"reserved_prefix\":\"t\"},")
+        return manifest_fields(2)
+    if i == 17:
+        return bin.raw("\"formats\":null")
+    if i == 18:
+        return bin.raw("\"compiler_version\":\"other\"")
+    return bin.raw("\"targets\":[null],\"builtins\":[null]")
+
+func manifest_vector(n: Int) -> Int:
+    // Reach both sides of the version and target checks in short runs,
+    // without depending on a fortuitous mutation of a registration.
+    if n >= 25 && n % 25 == 0:
+        if n % 50 == 0:
+            return manifest_property(35)
+        return manifest_property(0)
+    if n % 5 == 0:
+        bin.raw("compiler_version: v")
+        bin.number(n)
+        return bin.raw("\ntargets[0]:\nbuiltins[0]:")
+    bin.raw("{\"compiler_version\":\"v")
+    bin.number(n)
+    bin.raw("\",")
+    manifest_fields((n - n / 5 - 1) % 20)
+    return bin.byte0(125)
+
+func manifest_property(i: Int) -> Int:
+    if i < 3:
+        bin.byte0(123)
+        if i != 0:
+            bin.raw("\"compiler_version\":\"v0.1.0\",")
+        manifest_fields((i + 2) % 3)
+        return bin.raw(",\"runtime_abi\":{}}")
+    if i <= 4:
+        manifest_seed(0)
+        return repeat_byte(32, 509 + i - bin.pos())
+    if i == 5:
+        repeat_byte(91, 256)
+        return repeat_byte(93, 256)
+    if i == 6:
+        return bin.raw("compiler_version: v\ntargets[2]: a\n")
+    if i == 7:
+        return bin.raw("{\"compiler_version\":false}")
+    if i == 8:
+        return bin.raw("{\"compiler_version\":\"v\",\"targ\\u0065ts\":[],\"targets\":[]}")
+    if i == 9:
+        return bin.raw("\xc2\xa0{}\xe2\x80\x82")
+    if i >= 35:
+        bin.raw("{\"compiler_version\":\"v\",\"targets\":[{\"triple\":\"x\",\"os\":\"y\",")
+        bin.raw("\"arch\":\"z\",\"abi\":\"w\",\"format\":\"f\",\"pointer_width_bits\":")
+        if i == 35:
+            bin.raw("64")
+        else if i == 36:
+            bin.raw("1.5")
+        else if i == 37:
+            bin.raw("9223372036854775808")
+        else if i == 38:
+            bin.raw("-9223372036854775808")
+        else:
+            bin.raw("1e3")
+        return bin.raw("}],\"builtins\":[{\"name\":\"a\"},{\"name\":\"b\"}]}")
+    return manifest_vector(i - 10)
+
+func inspect_manifest(src: wire.View, result: wire.View) -> Int
+uses io:
+    let stage = wire.view_byte(result, 0)
+    require(result.len == 1 && stage >= 0 && stage <= shape.INVENTORY, "invalid manifest stage")
+    require((stage == shape.SKIP) == (src.len > 512), "wrong manifest size boundary")
+    stages[stage] += 1
+    if stage == shape.SKIP:
+        return record_encoding(src, result, 0)
+    return record_encoding(src, result, -1)
+
+func manifest_summary(timed: Bool, properties: Bool) -> Int
+uses io:
+    if timed || properties:
+        for stage in 2..<17:
+            require(stages[stage] > 0, "incomplete manifest stage coverage")
+    if timed:
+        require(stages[shape.EMPTY] > 0, "no empty manifest observation")
+    if properties:
+        require(stages[0] == 1, "missing oversized control")
+        require(stages[shape.INVENTORY] == 2, "expected two complete target shapes")
+    bin.raw("skipped_oversize\t")
+    bin.number(stages[0])
+    bin.raw("\nmanifest_stages")
+    for stage in 1..<17:
+        field(stages[stage])
+    return bin.byte0(10)

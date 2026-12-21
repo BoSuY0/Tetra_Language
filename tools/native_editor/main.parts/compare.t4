@@ -1,0 +1,193 @@
+module main
+
+var reference: doc.Document
+var matched: Int
+var different: Int
+var missing: Int
+var extra: Int
+var exits: Int
+var observations: [36]Int
+
+func decoded(d: borrow doc.Document, i: Int) -> Int
+uses io:
+    let n = doc.decode(d, i, scratch, 0)
+    require(n >= 0, "invalid JSON string in editor comparison")
+    return str.intern(wire.view(scratch, 0, n))
+
+func member(d: borrow doc.Document, parent: Int, key: Int) -> Int
+uses io:
+    let end = doc.token(d, parent).next
+    var i = parent + 1
+    var found = -1
+    while i < end:
+        if decoded(d, i) == key:
+            if found >= 0:
+                return -2
+            found = i + 1
+        i = doc.token(d, i + 1).next
+    return found
+
+// Keep the first differing path in the report. Quote keys to keep tabs,
+// line breaks and property names distinct from array indices.
+func different_at(a: Int, b: Int) -> Bool
+uses io:
+    let x = doc.token(reference, a)
+    let y = doc.token(reply, b)
+    if x.kind != y.kind:
+        return true
+    if x.kind == codec.STRING:
+        return decoded(reference, a) != decoded(reply, b)
+    var i = a + 1
+    var j = b + 1
+    let mark = bin.pos()
+    if x.kind == codec.OBJECT:
+        while i < x.next:
+            let key = decoded(reference, i)
+            require(member(reference, a, key) == i + 1, "duplicate reference member")
+            let found = member(reply, b, key)
+            bin.byte0(46)
+            doc.raw(reference, i)
+            if found < 0 || different_at(i + 1, found):
+                return true
+            bin.rewind(mark)
+            i = doc.token(reference, i + 1).next
+        while j < y.next:
+            if member(reference, a, decoded(reply, j)) < 0:
+                bin.byte0(46)
+                doc.raw(reply, j)
+                return true
+            j = next(j + 1)
+        return false
+    if x.kind == codec.ARRAY:
+        var index = 0
+        while i < x.next || j < y.next:
+            bin.byte0(91)
+            bin.number(index)
+            bin.byte0(93)
+            if i == x.next || j == y.next || different_at(i, j):
+                return true
+            bin.rewind(mark)
+            i = doc.token(reference, i).next
+            j = next(j)
+            index += 1
+        return false
+    return doc.compare(doc.bytes(reference, a), doc.bytes(reply, b)) != 0
+
+func compare_pair(name: Int, expected: wire.View, actual: wire.View) -> Int
+uses io:
+    let mark = bin.pos()
+    var ordinal = 0
+    var left = 0
+    var right = 0
+    while left < expected.len || right < actual.len:
+        ordinal += 1
+        str.emit(name)
+        bin.byte0(9)
+        bin.number(ordinal)
+        bin.byte0(9)
+        let want = left < expected.len
+        let got = right < actual.len
+        if want:
+            body = expected
+            cursor = left
+            let data = take_frame()
+            require(wire.put_view(reference.body, 0, data) && doc.parse(reference, data.len) == 0,
+                "invalid reference response")
+            left = cursor
+        if got:
+            body = actual
+            cursor = right
+            parse(take_frame())
+            right = cursor
+        if !want:
+            extra += 1
+            bin.raw("extra")
+        else if !got:
+            missing += 1
+            bin.raw("missing")
+        else:
+            let start = bin.pos()
+            bin.raw("different\t$")
+            if different_at(0, 0):
+                different += 1
+            else:
+                matched += 1
+                bin.rewind(start)
+                bin.raw("match")
+        bin.byte0(10)
+    return str.capture(mark)
+
+func replay(fd: Int) -> Int
+uses io, link:
+    reference = doc.allocate(1048577)
+    defer:
+        doc.close(reference)
+    require(reference.body.status == 0 && reference.tokens.status == 0,
+        "cannot allocate reference buffers")
+    for i in 0..<36:
+        require(tag_at() == 64, "missing reference session")
+        let name = str.intern(segment())
+        let input = str.text(unpack(63))
+        let expected = str.text(unpack(33))
+        if fd >= 0:
+            require(name == names[i], "capture name changed")
+            let folder = files.directory(fd, str.text(name), false)
+            require(folder >= 0, "missing reference directory")
+            require(doc.compare(input, read_at(folder, str.literal("input"), scratch)) == 0,
+                "request stream changed")
+            let data = read_at(folder, str.literal("output"), output)
+            linux.close(folder as i64)
+            observations[i] = compare_pair(name, expected, data)
+        else:
+            log(name, ".expected", expected)
+            let data = exchange_id(name, input, COMPARE_EXIT)
+            if editor_exit != 0:
+                exits += 1
+            observations[i] = compare_pair(name, expected, data)
+    require(position_in_file == archive.len && requests == 192 && expected_count == 156 &&
+        matched + different + missing == 156, "incomplete editor comparison")
+    let at = bin.pos()
+    for i in 0..<36:
+        str.emit(observations[i])
+    let table = str.text(str.capture(at))
+    if fd >= 0:
+        stream.write(1, table)
+    else:
+        log(str.literal("observations"), ".tsv", table)
+    let start = bin.pos()
+    bin.raw("36 sessions; 192 requests; responses: matched=")
+    bin.number(matched)
+    bin.raw(" different=")
+    bin.number(different)
+    bin.raw(" missing=")
+    bin.number(missing)
+    bin.raw(" extra=")
+    bin.number(extra)
+    bin.raw("; exit mismatches=")
+    bin.number(exits)
+    bin.byte0(10)
+    let summary = str.text(str.capture(start))
+    if fd < 0:
+        log(str.literal("comparison"), ".txt", summary)
+    stream.write(1, summary)
+    if different + missing + extra + exits > 0:
+        return 1
+    return 0
+
+func audit(path: Int, captures: Int) -> Int
+uses io, link:
+    frozen(path)
+    let fd = files.directory(-100, str.text(captures), false)
+    require(fd >= 0, "cannot open comparison captures")
+    collect(fd)
+    let code = replay(fd)
+    linux.close(fd as i64)
+    return code
+
+func compare_sessions(approved: Int) -> Int
+uses io, link:
+    frozen(str.literal(SESSIONS))
+    log(str.literal("stdio"), ".sessions", archive)
+    let code = replay(-1)
+    seal(approved)
+    return code

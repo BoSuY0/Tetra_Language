@@ -1,0 +1,190 @@
+// Reconcile the frozen selector projections with independent declaration
+// locations. A projection is not evidence of a build or a test execution.
+module main
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+
+const FILES: String = "dc6a0bdf69942f1bf121426714eeb404dbd052a8f177f563cd4fa924293a909c"
+const SYNTAX: String = "024a16a767534b3a0a9f4877cfa10dc6cefeb81300e0a079f8581fad3c06d24d"
+const REGISTER: String = "6f2720b8a3a92a25a01405298856516e6e5e9aac826c8d7ae93b7b668e976d01"
+
+var root: Int
+var input: wire.Buffer
+var cursor: Int
+var size: Int
+var file_hash: [1048577]Int
+var constraint: [1048577]Int
+var paths_by_id: [1048577]Int
+var lines: [1048577]Int
+var kinds: [1048577]Int
+var contexts: [1048577]Int
+var keys: [15506]Int
+
+func read(name: borrow String, pin: borrow String) -> Int
+uses io:
+    size = files.read(root, wire.text_view(name), input)
+    cursor = 0
+    if size <= 0:
+        return host.failure("missing or oversized table: ", wire.text_view(name))
+    if pin.len > 0 && !files.equal(digest.hex(wire.view(input, 0, size)), pin):
+        return host.failure("reference table changed: ", wire.text_view(name))
+    return size
+
+func field(end: Int) -> Int
+uses io:
+    let start = cursor
+    while cursor < size && wire.byte_at(input, cursor) >= 32:
+        cursor += 1
+    if cursor == start || cursor >= size || wire.byte_at(input, cursor) != end:
+        return host.fail("malformed roster field")
+    cursor += 1
+    return str.intern(wire.view(input, start, cursor - start - 1))
+
+func ordered(previous: Int) -> Int
+uses io:
+    let key = field(9)
+    if str.compare(previous, key) >= 0:
+        return host.failure("duplicate or unordered roster identity: ", str.text(key))
+    return key
+
+// Only a path from the pinned file inventory can reach the live checkout.
+// Resolve each component separately and reject links at every level.
+func check_source(id: Int) -> Int
+uses io:
+    let path = str.text(id)
+    var parent = -100
+    var start = 0
+    for i in 0..<path.len:
+        if wire.view_byte(path, i) == 47:
+            let dir = files.directory(parent, paths.slice(path, start, i), false)
+            if parent >= 0:
+                linux.close(parent as i64)
+            if dir < 0:
+                return host.failure("missing source directory: ", path)
+            parent = dir
+            start = i + 1
+    let fd = files.open(parent, files.basename(path), 2048)
+    if parent >= 0:
+        linux.close(parent as i64)
+    if fd < 0 || files.kind(fd) != 8 ||
+       bin.compare(digest.measure(fd).hash, str.text(file_hash[id])) != 0:
+        return host.failure("missing or changed roster source: ", path)
+    return linux.close(fd as i64) as Int
+
+func declarations(live: Bool) -> Int
+uses io:
+    read("files.tsv", FILES)
+    var previous = 0
+    while cursor < size:
+        let path = ordered(previous)
+        previous = path
+        file_hash[path] = field(9)
+        constraint[path] = field(10)
+        if live:
+            check_source(path)
+    read("syntax.tsv", SYNTAX)
+    previous = 0
+    var count = 0
+    while cursor < size:
+        let key = ordered(previous)
+        previous = key
+        let path = field(9)
+        if count == 15506 || file_hash[path] == 0:
+            return host.failure("unmapped declaration: ", str.text(key))
+        keys[count] = key
+        count += 1
+        paths_by_id[key] = path
+        kinds[key] = field(9)
+        lines[key] = field(10)
+    if count != 15506:
+        return host.fail("incomplete declaration inventory")
+    return count
+
+func project(name: borrow String, mask: Int) -> Int
+uses io:
+    read(name, "")
+    var previous = 0
+    while cursor < size:
+        let key = ordered(previous)
+        previous = key
+        let path = field(10)
+        if paths_by_id[key] != path:
+            return host.failure("unknown or relocated declaration: ", str.text(key))
+        let kind = kinds[key]
+        if !str.is(kind, "test") && !str.is(kind, "fuzz"):
+            return host.failure("non-test selected: ", str.text(key))
+        contexts[key] = contexts[key] | mask
+    return 0
+
+func column(id: Int) -> Int
+uses io:
+    bin.byte0(9)
+    return str.emit(id)
+
+func reconcile(count: Int, ledger: Int) -> Int
+uses io:
+    // All emitted fields except the five-bit mask came from pinned bytes.
+    // Include unselected declarations, setup and benchmarks in the digest.
+    bin.rewind(0)
+    for i in 0..<count:
+        let key = keys[i]
+        let path = paths_by_id[key]
+        if contexts[key] == 0 && str.is(kinds[key], "test") && str.is(constraint[path], "-"):
+            return host.failure("unexplained selector omission: ", str.text(key))
+        str.emit(key)
+        column(path)
+        column(lines[key])
+        column(kinds[key])
+        bin.byte0(9)
+        bin.number(contexts[key])
+        column(file_hash[path])
+        column(constraint[path])
+        bin.byte0(10)
+    if !files.equal(digest.hex(bin.view()), REGISTER):
+        return host.fail("projected declaration register differs from frozen reference")
+    if ledger != 0:
+        let n = files.read(-100, host.argument_view(ledger), input)
+        if n != bin.pos() || bin.compare(wire.view(input, 0, n), bin.view()) != 0:
+            return host.fail("submitted parent ledger differs from the complete register")
+    return bin.send(1)
+
+func main() -> Int
+uses io:
+    let end = host.read_args()
+    let dir = host.next_arg(0)
+    var option = host.next_arg(dir)
+    let live = option < end && host.argument(option, "--sources")
+    if live:
+        option = host.next_arg(option)
+    var ledger = 0
+    if option < end && host.argument(option, "--ledger"):
+        ledger = host.next_arg(option)
+        if ledger >= end:
+            return host.fail("missing parent ledger")
+        option = host.next_arg(ledger)
+    if dir >= end || option != end:
+        return host.fail("expected roster DIRECTORY [--sources] [--ledger FILE]")
+    root = files.directory(-100, host.argument_view(dir), false)
+    if root < 0:
+        return host.fail("expected roster table directory")
+    str.start()
+    input = wire.allocate(8388609)
+    defer:
+        wire.close(input)
+        linux.close(root as i64)
+    if input.status != 0:
+        return host.fail("cannot allocate roster buffer")
+    let count = declarations(live)
+    project("linux-amd64.tsv", 1)
+    project("linux-arm64.tsv", 2)
+    project("darwin-amd64.tsv", 4)
+    project("darwin-arm64.tsv", 8)
+    project("windows-amd64.tsv", 16)
+    return reconcile(count, ledger)

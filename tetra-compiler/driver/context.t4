@@ -190,6 +190,12 @@ uses io:
     if selected && graph.entry_path(doc) != input && !modules.member(doc, input):
         host.reset_document()
         return false
+    var member = 0
+    while member < test_count():
+        if !modules.member(doc, test_files[member]):
+            host.fail("test package membership changed")
+            return false
+        member += 1
     if host.automatic():
         doc = repair(doc)
     graph.require(doc)

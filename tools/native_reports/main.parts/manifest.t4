@@ -1,0 +1,137 @@
+// The release registry is independent of the compiler producing the report.
+// Load only the fixed, checked projection installed beside this reader.
+module main
+
+const POLICY_SHA: String = "1f7b3f5b64fb5e2359a9b4811b17260563e1468fb08e6b96286b1e2ad33406fd"
+var policy: doc.Document
+
+func policy_end(i: Int) -> Int:
+    return doc.token(policy, i).next
+
+func policy_string(i: Int) -> Int
+uses io:
+    if i < 0:
+        return 0
+    return str.intern(doc.string(policy, i))
+
+func read_policy() -> Int
+uses io:
+    let dir = paths.parent(str.intern(files.executable()))
+    let rules = paths.child(dir, "manifest-policy.json")
+    policy = doc.allocate(65536)
+    let n = files.read(-100, str.text(rules), policy.body)
+    if n <= 0 || !files.equal(digest.hex(wire.view(policy.body, 0, n)), POLICY_SHA) ||
+       doc.parse(policy, n) != 0 || policy.count > 4096:
+        return host.usage_error("missing or changed manifest-policy.json beside validator")
+    return 0
+
+func validate_manifest(first: Int) -> Int
+uses io:
+    let rc = flags.parse(first, "manifest: format:")
+    if rc != 0:
+        return rc
+    let path = flags.value("manifest")
+    if path == 0 || flags.size() != 0:
+        return host.usage_error("expected --manifest FILE [--format auto|json|toon]")
+    read_policy()
+    defer:
+        doc.close(policy)
+    read_report(path, flags.value("format"))
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    object(0, "compiler_version formats targets builtins runtime_abi features")
+    require(label(0, "compiler_version") != 0, "compiler_version is required")
+    // Omitted formats predate the format registry. Explicit null is invalid.
+    var key = 1
+    while key < next(0):
+        if str.is(keys[key], "formats"):
+            validate_formats(false)
+        key = next(key + 1)
+    manifest_targets()
+    manifest_builtins()
+    manifest_abi()
+    return validate_features(true)
+
+func string_list(row: Int, key: borrow String, nonempty: Bool = false) -> Int
+uses io:
+    let list = field(row, key, json.ARRAY)
+    if list < 0:
+        return 0
+    for i in list + 1..<next(list):
+        let kind = doc.token(report, i).kind
+        require(kind == json.STRING || kind == json.NULL, "expected string list")
+        if nonempty:
+            require(kind == json.STRING && decoded(i) != 0, "empty list item")
+    return 0
+
+func manifest_builtins() -> Int
+uses io:
+    let list = field(0, "builtins", json.ARRAY)
+    require(list >= 0 && list + 1 < next(list), "builtins must not be empty")
+    var row = list + 1
+    var prior = 0
+    while row < next(list):
+        object(row, "name aliases param_types return_type effects unsafe_policy unsafe_details")
+        let name = label(row, "name")
+        require(str.compare(name, prior) > 0, "missing, duplicate or unordered builtin name")
+        prior = name
+        require(label(row, "return_type") != 0, "missing builtin return_type")
+        let mode = label(row, "unsafe_policy")
+        let details = label(row, "unsafe_details")
+        require(contains_key(mode, "never always conditional"), "invalid unsafe_policy")
+        require(!str.is(mode, "conditional") || details != 0, "missing unsafe_details")
+        string_list(row, "aliases")
+        string_list(row, "param_types")
+        string_list(row, "effects", true)
+        row = next(row)
+    return 0
+
+func abi_list(at: Int, expected: Int, prefix: Int) -> Int
+uses io:
+    require(at >= 0 && doc.is_array(report, at), "expected runtime ABI symbol array")
+    let start = str.text(prefix)
+    for i in at + 1..<next(at):
+        require(doc.token(report, i).kind == json.STRING, "expected runtime ABI string")
+        let id = decoded(i)
+        let value = str.text(id)
+        require(value.len > 0 && value.len >= start.len &&
+            bin.compare(paths.slice(value, 0, start.len), start) == 0,
+            "empty or unreserved runtime symbol")
+        if expected >= 0:
+            require(owner[id] != at, "duplicate runtime ABI item")
+            owner[id] = at
+    if expected >= 0:
+        require(next(at) - at == policy_end(expected) - expected, "runtime ABI count mismatch")
+        for i in expected + 1..<policy_end(expected):
+            if owner[policy_string(i)] != at:
+                return reject("missing runtime ABI item: ", doc.string(policy, i))
+    return 0
+
+func manifest_abi() -> Int
+uses io:
+    let abi = field(0, "runtime_abi", json.OBJECT)
+    require(abi > 0, "runtime_abi is required")
+    let prefix = label(abi, "reserved_prefix")
+    require(prefix != 0, "runtime_abi.reserved_prefix is required")
+    let rules = doc.field(policy, 0, "abi")
+    var count = 0
+    var key = abi + 1
+    while key < next(abi):
+        let name = keys[key]
+        if str.is(name, "net_required_symbols"):
+            // The reference checks only this group's prefix, not a fixed roster.
+            if doc.token(report, key + 1).kind != json.NULL:
+                abi_list(key + 1, -1, prefix)
+        else if !str.is(name, "reserved_prefix"):
+            let expected = doc.find(policy, rules, str.text(name))
+            if expected < 0:
+                return invalid("unknown runtime ABI field ", name)
+            var reserved = prefix
+            if str.is(name, "actors_supported_targets"):
+                reserved = 0
+            abi_list(key + 1, expected, reserved)
+            count += 1
+        key = next(key + 1)
+    // Both allowed target sequences contain every required actor platform.
+    return require(count == 10, "missing required runtime ABI group")

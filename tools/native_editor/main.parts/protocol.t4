@@ -1,0 +1,208 @@
+module main
+
+func protocol_input(bytes: wire.View) -> Int:
+    body = bytes
+    cursor = 0
+    replies = 0
+    return 0
+
+func protocol_exchange(name: borrow String, mark: Int) -> Int
+uses io, link:
+    return protocol_input(exchange(name, str.text(str.capture(mark)), 0))
+
+func complete(count: Int) -> Int
+uses io:
+    return require(replies == count && cursor == body.len, "unexpected protocol responses")
+
+func envelopes() -> Int
+uses io, link:
+    let mark = bin.pos()
+    frame(wire.text_view("{\"jsonrpc\":\"1.0\",\"id\":\"version\",\"method\":\"initialize\"}"))
+    frame(wire.text_view("{\"jsonrpc\":\"1.0\",\"method\":\"initialize\"}"))
+    frame(wire.text_view("{\"jsonrpc\":\"2.0\",\"id\":0}"))
+    simple("bad\"method\n", "{}", "17")
+    simple("unknown-notification", "{}", "")
+    simple("shutdown", "null", "18")
+    simple("exit", "", "")
+    protocol_exchange("envelopes", mark)
+    failure("\"version\"", "-32600")
+    failure("0", "-32600")
+    let err = response("17", "error")
+    require(files.equal(doc.bytes(reply, field(err, "code")), "-32601"), "wrong unknown method")
+    same(err, "message", "unknown method: bad\"method\n")
+    shutdown("18")
+    return complete(4)
+
+func lookup_request(method: borrow String, id: borrow String, fields: borrow String) -> Int
+uses io:
+    let mark = document(method, URI)
+    bin.raw("}")
+    bin.raw(fields)
+    bin.raw("}")
+    return finish(mark, id)
+
+func no_result(id: borrow String) -> Int
+uses io:
+    return require(doc.token(reply, result(id)).kind == codec.NULL, "expected a null response")
+
+func lifetime() -> Int
+uses io, link:
+    let mark = bin.pos()
+    simple("initialize", "{}", "0")
+    close_document(URI)
+    target("textDocument/definition", "1")
+    target("textDocument/hover", "2")
+    lookup_request("textDocument/rename", "3",
+        ",\"position\":{\"line\":0,\"character\":0},\"newName\":\"fresh\"")
+    lookup_request("textDocument/documentSymbol", "4", "")
+    target("textDocument/completion", "5")
+    target("textDocument/references", "6")
+    lookup_request("textDocument/formatting", "7", "")
+    lookup_request("textDocument/codeAction", "8",
+        ",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}")
+    lookup_request("textDocument/hover", "9", ",\"position\":{\"line\":\"bad\",\"character\":0}")
+    lookup_request("textDocument/rename", "10",
+        ",\"position\":{\"line\":0,\"character\":0},\"newName\":\"1bad\"")
+    let correct = replace(bound, "positive(0)", "positive(1)")
+    opened(URI, correct)
+    target("textDocument/definition", "11")
+    close_document(URI)
+    target("textDocument/definition", "12")
+    opened(URI, correct)
+    target("textDocument/definition", "13")
+    simple("shutdown", "null", "14")
+    simple("exit", "", "")
+    protocol_exchange("lifetime", mark)
+    return lifetime_results()
+
+func lifetime_results() -> Int
+uses io:
+    initialize("0")
+    publication(URI, -1, 0)
+    no_result("1")
+    no_result("2")
+    no_result("3")
+    array(result("4"), 0)
+    array(result("5"), 0)
+    array(result("6"), 0)
+    array(result("7"), 0)
+    array(result("8"), 0)
+    failure("9", "-32602")
+    failure("10", "-32602")
+    publication(URI, 1, 0)
+    location(array(result("11"), 1), URI, 2, 5, 13)
+    publication(URI, -1, 0)
+    failure("12", "-32602")
+    publication(URI, 1, 0)
+    location(array(result("13"), 1), URI, 2, 5, 13)
+    shutdown("14")
+    return complete(19)
+
+// Two buffers may contain identical source. Only the URI owns the close
+// history. Keep the use site fixed when moving the declaration on reopen.
+func distinct_documents() -> Int
+uses io, link:
+    let correct = replace(bound, "positive(0)", "positive(1)")
+    let moved = replace(correct, "\n\nfunc positive", "\nfunc positive")
+    let reopened = replace(moved, "\nfunc main", "\n\nfunc main")
+    let mark = bin.pos()
+    simple("initialize", "{}", "0")
+    opened(URI, correct)
+    opened(SECOND, correct)
+    close_document(URI)
+    target_at("textDocument/definition", "1", SECOND)
+    target_at("textDocument/definition", "2", FIXTURE)
+    close_document(URI)
+    change(2, correct)
+    target("textDocument/definition", "\"closed\"")
+    close_document(SECOND)
+    target("textDocument/definition", "3")
+    target_at("textDocument/definition", "4", SECOND)
+    opened(URI, reopened)
+    target("textDocument/definition", "5")
+    target_at("textDocument/definition", "6", SECOND)
+    target_at("textDocument/definition", "7", FIXTURE)
+    simple("shutdown", "null", "8")
+    simple("exit", "", "")
+    protocol_exchange("distinct", mark)
+    return distinct_results()
+
+func distinct_results() -> Int
+uses io:
+    initialize("0")
+    publication(URI, 1, 0)
+    publication(SECOND, 1, 0)
+    publication(URI, -1, 0)
+    location(array(result("1"), 1), SECOND, 2, 5, 13)
+    no_result("2")
+    publication(URI, -1, 0)
+    failure("\"closed\"", "-32602")
+    publication(SECOND, -1, 0)
+    failure("3", "-32602")
+    failure("4", "-32602")
+    publication(URI, 1, 0)
+    location(array(result("5"), 1), URI, 1, 5, 13)
+    failure("6", "-32602")
+    no_result("7")
+    shutdown("8")
+    return complete(16)
+
+// Keep framing and request IDs valid. Only the answer to one definition
+// request changes. Reuse the inspector in a child so a failure is observable.
+func inspect_control(source: Int, name: borrow String, ordinal: Int, answer: wire.View,
+    diagnostic: borrow String) -> Int
+uses io, link:
+    protocol_input(str.text(source))
+    let start = bin.pos()
+    for i in 1..<17:
+        let current = take_frame()
+        if i == ordinal:
+            frame(answer)
+        else:
+            frame(current)
+    require(cursor == body.len, "unexpected control input")
+    let id = str.literal(name)
+    log(id, ".in", str.text(str.capture(start)))
+    let mark = bin.pos()
+    var cmd = process.command("/proc/self/exe")
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear inspector environment")
+    bin.raw("/proc/self/exe")
+    bin.byte0(0)
+    fixed(cmd, "inspect distinct")
+    arg(cmd, paths.join(root, str.join(id, ".in", 0)))
+    if ordinal == 0:
+        let out = launch(cmd, mark, id, 0, 12000)
+        return require(files.equal(out, "Editor response structure only.\n"), "inspector failed")
+    let err = launch(cmd, mark, id, 1, 12000)
+    return require(includes(err, diagnostic), "unexpected inspector refusal")
+
+func definition_controls() -> Int
+uses io, link:
+    let source = str.intern(body)
+    inspect_control(source, "unchanged", 0, wire.text_view(""), "")
+    let err = "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32602,\"message\":\"Closed\"}}"
+    inspect_control(source, "unknown-error", 6, wire.text_view(err),
+        "missing or repeated editor field: result")
+    inspect_control(source, "closed-null", 8,
+        wire.text_view("{\"jsonrpc\":\"2.0\",\"id\":\"closed\",\"result\":null}"),
+        "missing or repeated editor field: error")
+    inspect_control(source, "other-reset", 14,
+        wire.text_view("{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":null}"),
+        "missing or repeated editor field: error")
+    let mark = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":[{\"uri\":")
+    json.string(URI)
+    bin.raw(",\"range\":{\"start\":{\"line\":2,\"character\":5},")
+    bin.raw("\"end\":{\"line\":2,\"character\":13}}}]}")
+    let stale = str.capture(mark)
+    return inspect_control(source, "stale-location", 13, str.text(stale), "wrong UTF-16 position")
+
+func protocol_checks(approved: Int) -> Int
+uses io, link:
+    envelopes()
+    lifetime()
+    distinct_documents()
+    definition_controls()
+    seal(approved)
+    let message = "Editor: 4 + 19 + 16 replies; one accepted and four refused controls.\n"
+    return stream.write(1, wire.text_view(message))

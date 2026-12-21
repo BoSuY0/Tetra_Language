@@ -1,0 +1,96 @@
+module main
+
+func target_execution(row: Int, triple: Int, mode: Int) -> Int
+uses io:
+    let available = enabled(row, "run_supported")
+    let runner = label(row, "run_runner")
+    let reason = label(row, "run_unsupported_reason")
+    require(available == (reason == 0), "inconsistent run support and reason")
+    if str.is(mode, "host_native"):
+        // This validator runs on the Linux x64 native profile only.
+        return require(runner == 0 && available == str.is(triple, "linux-x64"),
+            "host_native run support does not match Linux x64")
+    if str.is(mode, "unsupported"):
+        let evidence = field(row, "evidence_artifacts", json.ARRAY)
+        require(!available && runner == 0 && label(row, "runner_probe_command") == 0 &&
+            label(row, "release_gate") == 0 &&
+            (evidence < 0 || next(evidence) == evidence + 1) &&
+            str.is(label(row, "runtime_status"), "none") &&
+            str.is(label(row, "stdlib_status"), "none"), "freestanding host or runtime claim")
+        return require(str.is(reason, "requires a boot environment"), "wrong boot requirement")
+    if str.is(mode, "host_probed"):
+        require(runner == 0, "unexpected runner for a host probe")
+        if !available:
+            let message = str.text(reason)
+            let cmd = str.text(label(row, "runner_probe_command"))
+            require(probe.find(message, wire.text_view("no host fallback")) >= 0 &&
+                probe.find(message, wire.text_view("host ")) >= 0 &&
+                probe.find(message, wire.text_view("probe command:")) >= 0 &&
+                cmd.len > 0 && probe.find(message, cmd) >= 0, "missing failed probe evidence")
+        return 0
+    require(available == (runner != 0), "inconsistent runner and run support")
+    if str.is(mode, "wasi_runner"):
+        if available:
+            return require(contains_key(runner, "wasmtime node-wasi"), "unknown WASI runner")
+        return require(probe.find(str.text(reason), wire.text_view("missing WASI runner")) >= 0,
+            "missing WASI runner explanation")
+    require(str.is(mode, "web_runner"), "unknown target run mode")
+    return require(available ||
+        probe.find(str.text(reason), wire.text_view("web runner unavailable")) >= 0 ||
+        probe.find(str.text(reason), wire.text_view("browser runner unavailable")) >= 0,
+        "missing web runner explanation")
+
+func target_promotion(row: Int, triple: Int, rule: Int) -> Int
+uses io:
+    expected_label(row, rule, "runtime_status")
+    expected_label(row, rule, "stdlib_status")
+    expected_label(row, rule, "ffi_status")
+    expected_label(row, rule, "release_gate")
+    let command = str.text(label(row, "runner_probe_command"))
+    require(command.len > 0, "missing Linux runner probe command")
+    if str.is(triple, "linux-x86"):
+        require(probe.find(command, wire.text_view("--target x86")) >= 0, "missing x86 probe")
+    if str.is(triple, "linux-x32"):
+        require(probe.find(command, wire.text_view("--target x32")) >= 0, "missing x32 probe")
+    // The CLI requires membership, not the manifest's exact sequence.
+    let list = field(row, "evidence_artifacts", json.ARRAY)
+    require(list >= 0, "missing Linux promotion artifacts")
+    for i in list + 1..<next(list):
+        if doc.token(report, i).kind == json.STRING:
+            owner[decoded(i)] = row
+    let expected = doc.field(policy, rule, "evidence_artifacts")
+    require(expected >= 0 && policy_end(expected) == expected + 8, "invalid promotion policy")
+    for i in expected + 1..<policy_end(expected):
+        let required = policy_string(i)
+        if owner[required] != row:
+            return reject("missing Linux promotion artifact: ", str.text(required))
+    return 0
+
+func target_evidence(row: Int, triple: Int, rule: Int) -> Int
+uses io:
+    let ui = label(row, "ui_runtime_status")
+    if ui != 0:
+        expected_label(row, rule, "ui_runtime_status")
+        if !str.is(ui, "unsupported"):
+            expected_label(row, rule, "ui_runtime_contract")
+            require(!blank(str.text(label(row, "ui_runtime_evidence"))),
+                "missing UI runtime evidence")
+    if contains_key(triple, "linux-x64 linux-x86 linux-x32"):
+        target_promotion(row, triple, rule)
+    if str.is(label(row, "os"), "linux"):
+        expected_label(row, rule, "syscall_instruction")
+        expected_label(row, rule, "syscall_numbering")
+        expected_label(row, rule, "syscall_error_range")
+        let registers = field(row, "syscall_arg_registers", json.ARRAY)
+        require(registers >= 0 && next(registers) > registers + 1, "missing syscall registers")
+        manifest_sequence(registers, doc.field(policy, rule, "syscall_arg_registers"), false)
+    // Exact per-triple memory tiers require the platform ABI above. Only
+    // production Linux x64 may claim runtime or raw diagnostics, and all
+    // three Linux region-lowering rows already require ABI artifacts.
+    expected_label(row, rule, "memory_build")
+    expected_label(row, rule, "memory_lower")
+    expected_label(row, rule, "memory_run")
+    expected_label(row, rule, "memory_raw_diagnostics")
+    expected_label(row, rule, "memory_region_lowering")
+    expected_label(row, rule, "memory_alignment_semantics")
+    return expected_label(row, rule, "memory_claim_level")

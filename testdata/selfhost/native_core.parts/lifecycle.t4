@@ -1,0 +1,102 @@
+module main
+
+func program(dir: Int) -> Int
+uses io:
+    bin.raw("import lib.sys.linux as linux\n")
+    bin.raw("\n")
+    bin.raw("var child: [1]Int\n")
+    bin.raw("var bytes: [8192]u8\n")
+    bin.raw("\n")
+    bin.raw("test \"descendant\":\n")
+    bin.raw("    child[0] = linux.syscall0(57u64) as Int\n")
+    bin.raw("    if child[0] == 0:\n")
+    bin.raw("        linux.syscall3(7u64, 0u64, 0u64, 4000u64)\n")
+    bin.raw("        linux.syscall1(60u64, 0u64)\n")
+    bin.raw("    expect child[0] > 0\n")
+    bin.raw("    unsafe:\n")
+    bin.raw("        linux.write(1i64, child.ptr as *const u8, 4usize)\n")
+    bin.raw("\n")
+    bin.raw("test \"signal\":\n")
+    bin.raw("    linux.syscall2(62u64, linux.syscall0(39u64) as u64, 15u64)\n")
+    bin.raw("    expect false\n")
+    bin.raw("\n")
+    bin.raw("test \"pressure\":\n")
+    bin.raw("    for i in 0..<132:\n")
+    bin.raw("        unsafe:\n")
+    bin.raw("            linux.write(1i64, bytes.ptr as *const u8, 8192usize)\n")
+    bin.raw("            linux.write(2i64, bytes.ptr as *const u8, 8192usize)\n")
+    bin.raw("    expect true\n")
+    bin.raw("\n")
+    bin.raw("test \"survivor\":\n")
+    bin.raw("    expect true\n")
+    source(dir, str.literal("lifecycle.t4"), bin.view())
+    return bin.rewind(0)
+
+func gone(pos: Int) -> Int
+uses io:
+    require(pos >= 0 && pos + 4 <= diagnostic, "missing descendant PID")
+    var pid = 0
+    for i in 0..<4:
+        pid = pid | wire.byte_at(errors, pos + i) << (8 * i)
+    require(pid > 1, "invalid descendant PID")
+    let path = str.join(0, "/proc/", number(pid))
+    return require(files.open(-100, str.text(path), 0x200000) == -2,
+        "test process or zombie survived collection")
+
+func interrupted(dir: Int) -> Int
+uses io, link:
+    // The child keeps both pipes. Its parent is terminated while another
+    // case is in flight. The final case must start in a clean slot.
+    bin.raw("import lib.sys.linux as linux\nvar child: [1]Int\n")
+    bin.raw("test \"interrupted\":\n    child[0] = linux.syscall0(57u64) as Int\n")
+    bin.raw("    if child[0] == 0:\n        linux.syscall3(7u64, 0u64, 0u64, 4000u64)\n")
+    bin.raw("        linux.syscall1(60u64, 0u64)\n    expect child[0] > 0\n")
+    bin.raw("    unsafe:\n        linux.write(1i64, child.ptr as *const u8, 4usize)\n")
+    bin.raw("    linux.syscall2(62u64, linux.syscall0(39u64) as u64, 15u64)\n")
+    bin.raw("test \"parallel\":\n    linux.syscall3(7u64, 0u64, 0u64, 80u64)\n")
+    bin.raw("    expect true\ntest \"later\":\n    expect child[0] == 0\n")
+    source(dir, str.literal("interrupt.t4"), bin.view())
+    bin.rewind(0)
+    json("test -I . --jobs=2 --report=json core/process/interrupt.t4", 1)
+    let path = "core/process/interrupt.t4"
+    let parallel = result(results(3, 2), path, 0, "interrupted", 143)
+    let later = result(parallel, path, 1, "parallel", 0)
+    result(later, path, 2, "later", 0)
+    return gone(0)
+
+func lifecycle() -> Int
+uses io, link:
+    let dir = files.create_dir(work, wire.text_view("process"))
+    bin.raw("test \"timeout\":\n    while true:\n        print(\"x\")\n")
+    bin.raw("test \"next\":\n    expect true\n")
+    source(dir, str.literal("busy.t4"), bin.view())
+    bin.rewind(0)
+    json("test -I . --report=json --timeout=8ms core/process/busy.t4", 1)
+    let first = results(2, 1)
+    let survivor = result(first, "core/process/busy.t4", 0, "timeout", 124)
+    result(survivor, "core/process/busy.t4", 1, "next", 0)
+    require(str.is(string(first, "error"), "timed out after 8ms"), "incorrect timeout reason")
+    program(dir)
+    json("test -I . --jobs=4 --nocapture --report=json core/process/lifecycle.t4", 1)
+    let path = "core/process/lifecycle.t4"
+    let signal = result(results(4, 3), path, 0, "descendant", 0)
+    let pressure = result(signal, path, 1, "signal", 143)
+    let last = result(pressure, path, 2, "pressure", 0)
+    result(last, path, 3, "survivor", 0)
+    require(str.is(string(signal, "error"), "terminated by signal 15"), "wrong signal")
+    gone(0)
+    var zeros = 0
+    var markers = 0
+    for i in 4..<diagnostic:
+        if wire.byte_at(errors, i) == 0:
+            zeros += 1
+        else if wire.equals_text(errors, i, "[test output truncated]"):
+            markers += 1
+    require(zeros == 2097152 && markers == 2, "stream capacity or truncation mismatch")
+    interrupted(dir)
+    fixture(dir, "invalid.t4", "test \"invalid\":\n    expect unknown_symbol\n")
+    run("test -I . --jobs=2 --report=json core/process/invalid.t4 core/process/interrupt.t4", 1)
+    refusal("unknown_symbol")
+    require(includes(stderr(), "__tetra_test_0_interrupted"), "lost admitted worker diagnostic")
+    gone(0)
+    return linux.close(dir as i64) as Int

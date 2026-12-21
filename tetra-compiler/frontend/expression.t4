@@ -8,7 +8,6 @@ import frontend.futures as futures
 import frontend.messages as messages
 import frontend.assembly as arm
 import frontend.x86_assembly as x86
-import codegen.sha256 as compression
 import frontend.attributes as attrs
 import frontend.constants as constants
 import frontend.decimal as decimal
@@ -18,6 +17,7 @@ import frontend.interpolation as interpolation
 import frontend.interfaces as interfaces
 import frontend.lexer as lex
 import frontend.manifest as manifest
+import frontend.mutations as mutations
 import frontend.numbers as numbers
 import frontend.quoted as quoted
 import ir.atomic as atom
@@ -925,7 +925,8 @@ uses io:
         ir.emit(ir.C_INDIRECT, id, i)
     else if sym.kind(id) == 18 && sym.owner(id) == catalog.gate():
         sensitive.broker(id, i)
-    else if sym.kind(id) == 18 && sym.owner(id) == catalog.trace_unit() && catalog.trace_unit() != 0:
+    else if sym.kind(id) == 18 && sym.owner(id) == catalog.trace_unit() &&
+       catalog.trace_unit() != 0:
         if lex.eq(sym.token(id), "trace_syscall"):
             ir.emit(ir.SYSTEM, -1, i)
         else:
@@ -935,7 +936,7 @@ uses io:
     else if dynamic:
         ir.emit(ir.DYNAMIC, id, i)
     else if i == 4 && catalog.native_blocks(id):
-        ir.emit(ir.X86_TEMPLATE, compression.blocks(), -3)
+        ir.emit(ir.X86_TEMPLATE, ir.DIGEST_BLOCKS_TEMPLATE, -3)
     else:
         ir.emit(ir.CALL, id, i)
     if sym.view_result(id):
@@ -2433,7 +2434,7 @@ uses io:
         lex.need(",")
         sym.compatible(t, widths.USIZE, parse(1))
         lex.need(")")
-        ir.emit(ir.X86_TEMPLATE, compression.blocks(), -3)
+        ir.emit(ir.X86_TEMPLATE, ir.HEAP_BLOCKS_TEMPLATE, -3)
         return 1
     if lex.eq(t, "heap_cas") && module_id != 0 && module_id == catalog.allocator_unit():
         // The lifecycle page is a private mapping, outside the user heap.
@@ -3097,9 +3098,11 @@ uses io:
             else if ty == 6 || ty == 8 || ty == widths.USIZE ||
                !sym.integer(ty) && ty != numbers.PENDING:
                 return lex.error(t, "unary '-' expects a signed number")
+            mutations.negation(t, ty)
             ir.emit(ir.NEG, 0, ty)
         return ty
     if lex.eq(t, "true") || lex.eq(t, "false"):
+        mutations.record(t, 2)
         var bit: Int = 0
         if lex.eq(t, "true"):
             bit = 1
@@ -3781,6 +3784,7 @@ uses io:
                 left = vector_binary(t, left, right)
                 continue
             if left == 3 && right == 3 && rank == 3:
+                mutations.record(t, 3)
                 members.hold_text()
                 strings.equal()
                 cleanup.commit(comparison)
@@ -3832,6 +3836,7 @@ uses io:
                 decimal.supported(t)
                 if rank >= 5 && rank <= 8 || lex.eq(t, "%") || left != right:
                     return lex.error(t, "invalid floating point operation")
+                mutations.record(t, left)
                 ir.emit(ir.BINARY, t, left)
                 if rank <= 4:
                     left = 2
@@ -3842,6 +3847,7 @@ uses io:
                 return lex.error(t, "invalid binary operands")
             if lex.eq(t, "/") || lex.eq(t, "%"):
                 constraints.divisor(start, lex.at())
+            mutations.record(t, left)
             ir.emit(ir.BINARY, t, left)
             if rank <= 4:
                 left = 2

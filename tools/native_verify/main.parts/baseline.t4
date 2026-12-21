@@ -1,0 +1,177 @@
+module main
+
+// An unchanged request is diagnostic, not a new baseline. Never step past
+// a failed, corrupt or interrupted execution in search of an older pass.
+func skipped(d: inout doc.Document, fd: Int, id: Int) -> Int
+uses io:
+    let marker = files.open(fd, wire.text_view("skipped.json"), 2048)
+    if marker == -2:
+        return 0
+    if marker < 0 || files.kind(marker) != 8:
+        return reject("invalid skipped marker")
+    linux.close(marker as i64)
+    evidence(d, fd, "skipped.json", 0)
+    let parent = field(d, 0, "parent")
+    let schema = doc.field(d, 0, "schema")
+    let legacy = doc.matches(d, schema, "tetra.verify.skipped.v1")
+    var fields = 7
+    if !legacy:
+        if !doc.matches(d, schema, "tetra.verify.skipped.v2"):
+            return reject("unsupported skipped marker")
+        fields += 4
+    if !object(d, 0, fields) || field(d, 0, "attempt") != id ||
+       !doc.matches(d, doc.field(d, 0, "state"), "unchanged") ||
+       doc.integer(d, 0, "selected") != 0 || !attempt_id(parent) || time_order(parent, id) >= 0:
+        return reject("unrecognized skipped marker")
+    // Keep the next baseline search independent of this record's profile.
+    let pid = worker.fork()
+    if pid == 0:
+        prove_skip(d, fd, id, parent, legacy)
+        linux.syscall1(231u64, 0u64)
+    if worker.wait(pid, true) != 0:
+        return reject("invalid skipped proof")
+    return parent
+
+func prove_skip(d: inout doc.Document, fd: Int, id: Int, parent: Int, legacy: Bool) -> Int
+uses io:
+    let link_hash = hash_field(d, 0, "parent_sha256")
+    let decisions_hash = hash_field(d, 0, "selection_sha256")
+    var plan_hash = 0
+    var list_hash = 0
+    var graph_digest = 0
+    var reverse_digest = 0
+    if legacy:
+        list_hash = artifact_hash(fd, "inventory.json")
+        graph_digest = artifact_hash(fd, "graph.json")
+        reverse_digest = artifact_hash(fd, "dependencies.json")
+    else:
+        plan_hash = hash_field(d, 0, "plan_sha256")
+        list_hash = hash_field(d, 0, "inventory_sha256")
+        graph_digest = hash_field(d, 0, "graph_sha256")
+        reverse_digest = hash_field(d, 0, "dependencies_sha256")
+    if files.open(fd, wire.text_view("report.json"), 0x200000) != -2 ||
+       files.open(fd, wire.text_view("report.stderr"), 0x200000) != -2 ||
+       files.open(fd, wire.text_view("trial-1"), 0x200000) != -2:
+        return reject("contradictory skip and execution artifacts")
+    evidence(d, fd, "plan.json", plan_hash)
+    profile(d, id, false)
+    if !affected || !with_graph || prior_parent != 0 || repeats != 1 ||
+       total != 0 && prior_registry != plan:
+        return reject("unexpected skipped profile")
+    // A skip is the zero-selected boundary of a delta, never a passing
+    // execution. Recompute every reuse decision against the passing parent.
+    partial = true
+    selected_count = 0
+    selection_hash = decisions_hash
+    prior_complete = true
+    prior_inventory = list_hash
+    prior_graph = graph_digest
+    prior_dependencies = reverse_digest
+    inspect_inputs(d, fd, id)
+    if base_id != parent || base_receipt != link_hash:
+        return reject("skip and selection parents disagree")
+    return verify_proof(d, fd, id)
+
+func latest(d: inout doc.Document) -> Int
+uses io:
+    let dir = history_store(false)
+    if dir < 0:
+        return 0
+    var n = collect_attempts(dir, false)
+    linux.close(dir as i64)
+    if n == 0 || names[n - 1] != attempt_name:
+        return reject("newer or ambiguous execution in store")
+    n -= 1
+    var expected = 0
+    while n > 0:
+        n -= 1
+        let id = names[n]
+        if time_order(id, names[n + 1]) >= 0 || n > 0 && time_order(names[n - 1], id) == 0:
+            return reject("newer or ambiguous execution in store")
+        let fd = open_prior(id)
+        let leaf = files.open(fd, wire.text_view("receipt.json"), 2048)
+        if leaf != -2:
+            linux.close(fd as i64)
+            if leaf < 0 || expected != 0 && expected != id:
+                return reject("inconsistent baseline history")
+            linux.close(leaf as i64)
+            return id
+        let parent = skipped(d, fd, id)
+        linux.close(fd as i64)
+        if parent == 0 || expected != 0 && expected != parent:
+            return reject("unverified attempt after baseline")
+        expected = parent
+    return 0
+
+func baseline_summary(d: inout doc.Document) -> Int
+uses io:
+    let id = latest(d)
+    if id == 0:
+        return str.literal("no_baseline")
+    let fd = open_prior(id)
+    defer:
+        linux.close(fd as i64)
+    evidence(d, fd, "receipt.json", 0)
+    if hash_field(d, 0, "registry_sha256") != plan:
+        return str.literal("registry_changed")
+    let width = jobs
+    let enabled = cache
+    let status = inspect_prior(d, fd, id)
+    if status != 0:
+        return str.literal("latest_failed")
+    if prior_parent != 0:
+        return str.literal("latest_is_replay")
+    if !with_graph || !prior_complete:
+        return str.literal("baseline_graph_unavailable")
+    // inspect_prior checked every trial. A full pass remains usable when
+    // it was repeated; only the new affected execution must be single-run.
+    if width != jobs || enabled != cache || gate_timing:
+        return str.literal("profile_changed")
+    verify_proof(d, fd, id)
+    bin.rewind(0)
+    bin.byte0(1)
+    str.emit(prior_compiler)
+    str.emit(receipt_hash)
+    str.emit(config_hash)
+    var i = 0
+    while i < total:
+        str.emit(unit_hash[i])
+        i += 1
+    str.emit(id)
+    return 0
+
+func baseline(d: inout doc.Document) -> Int
+uses io:
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        let why = baseline_summary(d)
+        if why != 0:
+            bin.rewind(0)
+            bin.byte0(0)
+            str.emit(why)
+        bin.send(pipe)
+        linux.syscall1(231u64, 0u64)
+    let n = read_worker(pid, pipe)
+    if n < 2:
+        selection_reason = str.literal("baseline_unverified")
+        return 0
+    if wire.byte_at(scratch, 0) == 0:
+        selection_reason = str.intern(wire.view(scratch, 1, n - 1))
+        return 0
+    let offset = 193 + 64 * total
+    if n <= offset:
+        return reject("truncated baseline data")
+    base_compiler = worker_hash(1)
+    base_receipt = worker_hash(65)
+    base_config = worker_hash(129)
+    var i = 0
+    while i < total:
+        base_units[i] = worker_hash(193 + i * 64)
+        i += 1
+    base_id = str.intern(wire.view(scratch, offset, n - offset))
+    if !attempt_id(base_id):
+        return reject("unexpected baseline identity")
+    return base_id

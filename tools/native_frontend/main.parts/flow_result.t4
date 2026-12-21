@@ -1,0 +1,279 @@
+// Strict file, standalone program and recovering document entry points
+// run on the same immutable bytes. Compare all native node fields, not
+// just the cross-compiler projection used for the frozen comparisons.
+module main
+
+func tree_snapshot(src: wire.View, file: wire.View, ok: Bool) -> Int
+uses io:
+    require(bin.compare(syntax.source(), src) == 0 && bin.compare(syntax.filename(), file) == 0,
+        "syntax file lost source or path")
+    require(ok || syntax.problems() > 0 && syntax.count() == 0,
+        "failed parse retained a tree or omitted its error")
+    let mark = bin.pos()
+    bin.word(syntax.count())
+    for i in 0..<syntax.count():
+        let v = syntax.node(i)
+        require(v.kind > 0 && v.start >= 0 && v.start < v.end && v.end <= src.len &&
+            v.row > 0 && v.column > 0 && v.after > i && v.after <= syntax.count() &&
+            v.depth >= -1 && v.depth <= 64 && wire.valid_view(v.name) && wire.valid_view(v.alias),
+            "invalid syntax node")
+        bin.word(v.kind)
+        bin.word(v.start)
+        bin.word(v.end)
+        bin.word(v.row)
+        bin.word(v.column)
+        bin.word(v.depth)
+        bin.word(v.count)
+        bin.word(v.flags)
+        bin.word(v.after)
+        bin.word(v.name.len)
+        bin.append(v.name)
+        bin.word(v.alias.len)
+        bin.append(v.alias)
+    var row = 0
+    var col = 0
+    bin.word(syntax.problems())
+    for j in 0..<syntax.problems():
+        let d = syntax.diagnostic(j)
+        require(files.equal(d.code, "TETRA0001") && d.message.len > 0 &&
+            files.equal(d.severity, "error") &&
+            bin.compare(file, d.file) == 0 && d.line > 0 && d.column > 0 &&
+            (d.line > row || d.line == row && d.column >= col), "bad syntax diagnostics")
+        row = d.line
+        col = d.column
+        bin.word(row)
+        bin.word(col)
+        bin.word(d.code.len)
+        bin.append(d.code)
+        bin.word(d.message.len)
+        bin.append(d.message)
+    return bin.pos() - mark
+
+func statement_kind(kind: Int) -> Int
+uses io:
+    if kind == syntax.RETURN:
+        return bin.raw("Return")
+    if kind == syntax.THROW:
+        return bin.raw("Throw")
+    if kind == syntax.IF_LET:
+        return bin.raw("IfLet")
+    if kind == syntax.LET:
+        return bin.raw("Let")
+    if kind == syntax.IF:
+        return bin.raw("If")
+    if kind == syntax.WHILE:
+        return bin.raw("While")
+    if kind == syntax.FOR:
+        return bin.raw("ForRange")
+    if kind == syntax.MATCH:
+        return bin.raw("Match")
+    if kind == syntax.CASE:
+        return bin.raw("Case")
+    if kind == syntax.EXPECT:
+        return bin.raw("Expect")
+    if kind == syntax.CONTINUE:
+        return bin.raw("Continue")
+    if kind == syntax.BREAK:
+        return bin.raw("Break")
+    if kind == syntax.ASSIGN:
+        return bin.raw("Assign")
+    require(kind == syntax.EXPR, "unknown syntax statement")
+    return bin.raw("Expr")
+
+func flag(value: Bool) -> Int:
+    if value:
+        return field(1)
+    return field(0)
+
+// FileAST groups declarations by category. Keep the native tree in
+// source order and only group complete subtrees on the comparison wire.
+func category(kind: Int) -> Int:
+    if kind == syntax.MODULE:
+        return 1
+    if kind == syntax.CAPSULE:
+        return 2
+    if kind == syntax.GLOBAL:
+        return 3
+    if kind == syntax.IMPORT:
+        return 4
+    if kind == syntax.ENUM:
+        return 5
+    if kind == syntax.FUNCTION || kind == syntax.EXTENSION:
+        return 6
+    if kind == syntax.TEST:
+        return 7
+    return 0
+
+var closures: [16385]Int
+
+// Go appends synthetic functions after all named functions, in completion
+// order. Preserve nested closures even under an unprojected statement.
+func emit_closures() -> Int
+uses io:
+    var count = 0
+    for i in 0..<syntax.count():
+        let node = syntax.node(i)
+        if node.kind == syntax.CLOSURE:
+            require(node.flags > 0 && node.flags <= syntax.count(), "invalid closure ordinal")
+            closures[node.flags] = i
+            count += 1
+    for ordinal in 1..<count + 1:
+        let i = closures[ordinal]
+        let node = syntax.node(i)
+        require(node.kind == syntax.CLOSURE && node.flags == ordinal && node.count == 1,
+            "missing or duplicate closure")
+        bin.raw("f\t__closure_")
+        bin.number(node.row)
+        bin.byte0(95)
+        bin.number(node.column)
+        bin.byte0(95)
+        bin.number(ordinal)
+        field(node.row)
+        field(node.column)
+        field(node.count)
+        bin.byte0(10)
+        emit_subtree(i + 1, node.after, node.depth + 1)
+    return 0
+
+func projection(strict: Bool, standalone: Bool, recovered: Bool) -> Int
+uses io:
+    bin.raw("s")
+    flag(strict)
+    flag(standalone)
+    flag(recovered)
+    bin.byte0(9)
+    bin.append(syntax.filename())
+    bin.byte0(10)
+    for group in 1..<8:
+        var i = 0
+        while i < syntax.count():
+            let root = syntax.node(i)
+            require(root.depth == -1 && root.after > i, "invalid top-level declaration")
+            if category(root.kind) == group:
+                emit_subtree(i, root.after, 0)
+            else if category(root.kind) == 0:
+                require(root.kind == syntax.STRUCT || root.kind == syntax.PROTOCOL ||
+                    root.kind == syntax.IMPLEMENTATION,
+                    "unknown declaration in syntax projection")
+            i = root.after
+        if group == 6:
+            emit_closures()
+    return emit_diagnostics()
+
+func emit_subtree(first_node: Int, stop: Int, offset: Int) -> Int
+uses io:
+    var next = first_node
+    let root = syntax.node(first_node)
+    var base = offset
+    for i in first_node..<stop:
+        if i < next:
+            continue
+        let v = syntax.node(i)
+        if v.kind == syntax.EXTENSION:
+            base = 1
+            continue
+        if v.kind == syntax.CLOSURE:
+            next = v.after
+            continue
+        // The Go walk descends through IfStmt but not IfLetStmt.
+        if v.kind == syntax.IF_LET:
+            next = v.after
+        if v.kind == syntax.MODULE:
+            bin.raw("m\t")
+            bin.append(v.name)
+        else if v.kind == syntax.IMPORT:
+            bin.raw("i\t")
+            bin.append(v.name)
+            bin.byte0(9)
+            bin.append(v.alias)
+        else if v.kind == syntax.ENUM || v.kind == syntax.VARIANT:
+            if v.kind == syntax.ENUM:
+                bin.raw("e\t")
+            else:
+                bin.raw("c\t")
+            bin.append(v.name)
+            field(v.count)
+        else if v.kind == syntax.FUNCTION:
+            bin.raw("f\t")
+            if root.kind == syntax.EXTENSION:
+                bin.append(root.name)
+                bin.byte0(46)
+            bin.append(v.name)
+            field(v.row)
+            field(v.column)
+            field(v.count)
+        else if v.kind == syntax.TEST:
+            bin.raw("t\t")
+            bin.append(v.name)
+            field(v.count)
+        else if v.kind == syntax.CAPSULE:
+            bin.raw("a\t")
+            bin.append(v.name)
+            field(v.count)
+        else if v.kind == syntax.ENTRY:
+            bin.raw("k\t")
+            bin.append(v.name)
+        else if v.kind == syntax.GLOBAL:
+            bin.raw("g\t")
+            bin.append(v.name)
+            flag(v.flags & syntax.MUTABLE != 0)
+            flag(v.flags & syntax.CONSTANT != 0)
+            flag(v.flags & syntax.INITIALIZED != 0)
+        else:
+            bin.raw("b\t")
+            statement_kind(v.kind)
+            field(v.depth - base)
+            field(v.row)
+            field(v.column)
+        bin.byte0(10)
+    return 0
+
+func emit_diagnostics() -> Int
+uses io:
+    for j in 0..<syntax.problems():
+        let d = syntax.diagnostic(j)
+        bin.raw("d")
+        field(d.line)
+        field(d.column)
+        bin.byte0(9)
+        bin.append(d.message)
+        bin.byte0(10)
+    return 80
+
+func parse_document(src: wire.View, file: wire.View) -> Int
+uses io:
+    defer:
+        syntax.close()
+    let strict = syntax.parse(src, file, syntax.FILE)
+    let n = tree_snapshot(src, file, strict)
+    let program_ok = syntax.parse(src, file, syntax.PROGRAM)
+    let m = tree_snapshot(src, file, program_ok)
+    if program_ok:
+        require(strict && n == m && bin.compare(bin.tail(n), bin_prefix(n)) == 0,
+            "standalone parser disagrees with strict file")
+    bin.rewind(n)
+    let recovered = syntax.parse(src, file, syntax.RECOVER)
+    let length = tree_snapshot(src, file, recovered)
+    require(strict == (syntax.problems() == 0), "strict and recovering decisions disagree")
+    if strict:
+        require(recovered && n == length && bin.compare(bin.tail(n), bin_prefix(n)) == 0,
+            "strict and recovering syntax trees differ")
+    let previous = bin.tail(n)
+    var caller = wire.allocate(src.len + 1)
+    defer:
+        wire.close(caller)
+    require(caller.status == 0 && wire.put_view(caller, 0, src), "cannot copy caller input")
+    let client = wire.view(caller, 0, src.len)
+    let again = syntax.parse(client, file, syntax.RECOVER)
+    require(bin.compare(src, client) == 0, "diagnostic parsing modified caller bytes")
+    if src.len > 0:
+        require(wire.put_byte(caller, 0, (wire.view_byte(src, 0) ^ 1) as u8),
+            "cannot check source ownership")
+    let repeated = tree_snapshot(src, file, again)
+    require(recovered == again && repeated == length &&
+        bin.compare(previous, bin.tail(n + length)) == 0, "nondeterministic syntax recovery")
+    bin.rewind(0)
+    return projection(strict, program_ok, recovered)
+
+func bin_prefix(n: Int) -> wire.View:
+    return wire.View(data: bin.view().data, len: n)

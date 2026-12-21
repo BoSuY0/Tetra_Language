@@ -1,0 +1,101 @@
+// Compare an already validated decimal lexeme with the exact midpoints
+// around the worker's proposed binary64 result. Never parse it as a float.
+module main
+
+func coefficient(raw: wire.View) -> Int:
+    var fractional = false
+    var places = 0
+    var significant = 0
+    var sticky = false
+    var i = 0
+    while i < raw.len:
+        let c = wire.view_byte(raw, i)
+        i += 1
+        if c == 101 || c == 69:
+            break
+        if c == 45:
+            continue
+        if c == 46:
+            fractional = true
+            continue
+        if fractional:
+            places += 1
+        if significant > 0 || c != 48:
+            significant += 1
+            // Every boundary has fewer than 800 significant decimal digits.
+            if significant <= 800:
+                bin.byte0(c)
+            else if c != 48:
+                sticky = true
+    if sticky:
+        bin.byte0(49)
+    let negative = wire.view_byte(raw, i) == 45
+    if negative || wire.view_byte(raw, i) == 43:
+        i += 1
+    var power = 0
+    // No exponent larger than this can cancel within the 1 MiB input.
+    while i < raw.len && power < 10000000:
+        power = power * 10 + wire.view_byte(raw, i) - 48
+        i += 1
+    if negative:
+        power = -power
+    return significant - places + power
+
+func compare_boundary(mantissa: wire.View, point_at: Int, bits: u64) -> Int
+uses io:
+    if mantissa.len == 0:
+        return -1
+    let start = bin.pos()
+    let point = real.upper_boundary(bits)
+    let boundary = bin.tail(start)
+    var delta = point_at - point
+    var i = 0
+    while delta == 0 && (i < mantissa.len || i < boundary.len):
+        var a = 48
+        var b = 48
+        if i < mantissa.len:
+            a = wire.view_byte(mantissa, i)
+        if i < boundary.len:
+            b = wire.view_byte(boundary, i)
+        delta = a - b
+        i += 1
+    bin.rewind(start)
+    return delta
+
+func contains_overflow() -> Bool
+uses io:
+    for i in 1..<(owned_nodes + 1):
+        let c = node_kind[i]
+        if c == 45 || c >= 48 && c <= 57:
+            let mark = bin.pos()
+            let point_at = coefficient(owned_text(i))
+            let overflow = compare_boundary(bin.tail(mark), point_at, 0x7fefffffffffffffu64) >= 0
+            bin.rewind(mark)
+            if overflow:
+                return true
+    return false
+
+func rounded_number(raw: wire.View, result: wire.View, at: Int) -> Bool
+uses io:
+    if at > result.len - 9 || wire.view_byte(result, at) != 100:
+        return false
+    var bits = 0u64
+    for i in 0..<8:
+        bits = (bits << 8) | (wire.view_byte(result, at + 8 - i) as u64)
+    let magnitude = bits & 0x7fffffffffffffffu64
+    if magnitude > 0x7fefffffffffffffu64 || (bits >> 63 != 0u64) != (wire.view_byte(raw, 0) == 45):
+        return false
+    let mark = bin.pos()
+    let point_at = coefficient(raw)
+    let mantissa = bin.tail(mark)
+    let even = magnitude & 1u64 == 0u64
+    let upper = compare_boundary(mantissa, point_at, magnitude)
+    var lower = 1
+    if magnitude > 0u64:
+        lower = compare_boundary(mantissa, point_at, magnitude - 1u64)
+    bin.rewind(mark)
+    if upper > 0 || lower < 0 || !even && (upper == 0 || lower == 0):
+        return false
+    bin.byte0(100)
+    little64(bits)
+    return true

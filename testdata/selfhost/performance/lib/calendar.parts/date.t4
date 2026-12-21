@@ -1,0 +1,19 @@
+module lib.calendar
+
+pub func ordinal(year: Int, month: Int, day: Int) -> Int:
+    if year < 1 || day < 1 || day > month_days(year, month):
+        return 0
+    var n = day
+    var i = 1
+    while i < month:
+        n += month_days(year, i)
+        i += 1
+    return n
+
+// Monday is zero. Use civil years 1..9999.
+pub func weekday(year: Int, month: Int, day: Int) -> Int:
+    let n = ordinal(year, month, day)
+    if n == 0 || year > 9999:
+        return -1
+    let y = year - 1
+    return (365 * y + y / 4 - y / 100 + y / 400 + n - 1) % 7

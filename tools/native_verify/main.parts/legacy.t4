@@ -1,0 +1,115 @@
+// Reference format from tools/internal/verify/native. These observations
+// cannot replace the independent declaration registry of a native attempt.
+module main
+
+var legacy_image_checked: Bool
+
+func legacy_id(value: wire.View) -> Bool:
+    if value.len != 26:
+        return false
+    var i = 0
+    while i < value.len:
+        let c = wire.view_byte(value, i)
+        if i == 8 || i == 15 || i == 25:
+            if i == 8 && c != 84 || i == 15 && c != 46 || i == 25 && c != 90:
+                return false
+        else if c < 48 || c > 57:
+            return false
+        i += 1
+    return true
+
+func legacy_path(id: Int) -> Bool
+uses io:
+    let name = str.text(id)
+    if !files.ends(name, ".t4") && !files.ends(name, ".tetra") || pathutil.clean(name) != id:
+        return false
+    var n = 0
+    while n < name.len && wire.view_byte(name, n) != 47:
+        n += 1
+    let base = pathutil.slice(name, 0, n)
+    return files.equal(base, "examples") || files.equal(base, "lib") ||
+        files.equal(base, "packages")
+
+func select_legacy(d: borrow doc.Document, at: Int, tests: Int) -> Int
+uses io:
+    let end = doc.token(d, at).next
+    let full = end == at + 4 && str.is(decode(d, at + 1), "examples") &&
+        str.is(decode(d, at + 2), "lib") && str.is(decode(d, at + 3), "packages")
+    var next = at + 1
+    var selected = full
+    var last = 0
+    var index = -1
+    var hash = 0
+    var i = tests + 1
+    while i < doc.token(d, tests).next:
+        if !object(d, i, 4):
+            return reject("invalid legacy inventory row")
+        let path = field(d, i, "filename")
+        let ordinal = doc.integer(d, i, "index")
+        let name = field(d, i, "name")
+        let fingerprint = hash_field(d, i, "inputs_sha256")
+        if !legacy_path(path) || ordinal < 0 || str.compare(path, last) < 0:
+            return reject("invalid legacy test identity")
+        if path != last:
+            selected = full || next < end && decode(d, next) == path
+            if selected && !full:
+                next += 1
+        else if ordinal <= index || hash != fingerprint:
+            return reject("inconsistent legacy inventory")
+        if last_path[name] == path:
+            return reject("duplicate legacy test")
+        last_path[name] = path
+        if selected:
+            if total >= 32768:
+                return reject("too many legacy cases")
+            paths[total] = path
+            indices[total] = ordinal
+            labels[total] = name
+            total += 1
+        last = path
+        index = ordinal
+        hash = fingerprint
+        i = doc.token(d, i).next
+    if total == 0 || !full && next != end:
+        return reject("legacy selection does not match the inventory")
+    return total
+
+// Go snapshots framed each file as decimal byte lengths followed by the
+// path and body. Recompute that exact stream without materializing a copy.
+func legacy_image(store: Int) -> Bool
+uses io:
+    let root = files.directory(store, str.text(prior_snapshot), false)
+    if root == -2:
+        return false
+    if root < 0 || linux.syscall1(81u64, root as u64) != 0i64:
+        reject("cannot inspect legacy source image")
+    linux.close(root as i64)
+    reading_image = true
+    sources.testing()
+    walk_inputs(true)
+    items = sources.finish()
+    var buf = wire.allocate(67108865)
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+        wire.close(buf)
+    var state = sha.stream()
+    var i = 0
+    while i < items:
+        let path = sources.path(i)
+        if !legacy_path(str.intern(path)):
+            reject("unexpected legacy source path")
+        let body = source_content(path, buf)
+        bin.rewind(0)
+        bin.number(path.len)
+        bin.byte0(58)
+        bin.append(path)
+        bin.number(body.len)
+        bin.byte0(58)
+        if !sha.update(state, bin.view(), work) || !sha.update(state, body, work):
+            reject("cannot hash legacy source image")
+        i += 1
+    bin.rewind(0)
+    if str.intern(digest.finish(state, work)) != prior_snapshot:
+        reject("legacy source image digest mismatch")
+    return true

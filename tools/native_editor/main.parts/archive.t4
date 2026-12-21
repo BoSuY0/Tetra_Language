@@ -1,0 +1,130 @@
+// Reversible projection of the Go test streams. No JSON reserialization.
+module main
+
+const SESSIONS: String = "tools/native_editor/stdio.sessions"
+const PIN: String = "91171dd42bb5ba247a002b0a8380110afeef7e950321c3751d33f456ec52b5dc"
+var names: [36]Int
+var archive: wire.View
+var position_in_file: Int
+var requests: Int
+var expected_count: Int
+
+func collect(fd: Int, total: Int = 36) -> Int
+uses io:
+    entries.start(0)
+    var count = 0
+    while entries.advance(fd, 0):
+        if total != 36 && entries.kind(0) == 8:
+            let name = entries.name(0)
+            if files.equal(name, "main_test.go") || files.equal(name, "overlay.json"):
+                continue
+        require(count < total && entries.kind(0) == 4, "unexpected capture entry")
+        let id = str.intern(entries.name(0))
+        var i = count
+        while i > 0 && str.compare(names[i - 1], id) > 0:
+            names[i] = names[i - 1]
+            i -= 1
+        names[i] = id
+        count += 1
+    return require(count == total, "incomplete capture")
+
+func wrap_frames(data: wire.View, prefix: Int) -> Int
+uses io:
+    body = data
+    cursor = 0
+    while cursor < body.len:
+        let message = take_frame()
+        let mark = bin.pos()
+        frame(message)
+        let size = bin.pos() - mark
+        require(size <= cursor && bin.compare(bin.tail(mark),
+            paths.slice(body, cursor - size, cursor)) == 0, "noncanonical reference header")
+        bin.rewind(mark)
+        var at = 0
+        var tag = prefix
+        while at < message.len:
+            var end = at + 92
+            if end >= message.len:
+                end = message.len
+            else:
+                while end > at:
+                    let lead = (wire.view_byte(message, end) & 192) != 128
+                    if lead && wire.view_byte(message, end - 1) != 32:
+                        break
+                    end -= 1
+            require(end > at, "cannot wrap reference frame")
+            bin.byte0(tag)
+            bin.append(paths.slice(message, at, end))
+            bin.byte0(10)
+            tag = 43
+            at = end
+    return 0
+
+func pack(source: Int, target: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(source), false)
+    require(fd >= 0, "cannot open reference directory")
+    collect(fd)
+    for i in 0..<36:
+        let folder = files.directory(fd, str.text(names[i]), false)
+        require(folder >= 0, "missing reference pair")
+        entries.start(1)
+        var n = 0
+        while entries.advance(folder, 1):
+            require(entries.kind(1) == 8, "unexpected reference type")
+            n += 1
+        require(n == 2, "unexpected reference files")
+        bin.byte0(64)
+        str.emit(names[i])
+        bin.byte0(10)
+        wrap_frames(read_at(folder, str.literal("input"), scratch), 63)
+        wrap_frames(read_at(folder, str.literal("output"), scratch), 33)
+        linux.close(folder as i64)
+    linux.close(fd as i64)
+    require(files.equal(digest.hex(bin.view()), PIN), "reference streams changed")
+    let path = paths.absolute(target)
+    let parent = files.directory(-100, str.text(paths.parent(path)), false)
+    require(parent >= 0, "cannot open archive destination")
+    files.create(parent, str.terminated(paths.leaf(path)), bin.view())
+    return linux.close(parent as i64) as Int
+
+func tag_at() -> Int:
+    if position_in_file >= archive.len:
+        return -1
+    return wire.view_byte(archive, position_in_file)
+
+func segment() -> wire.View
+uses io:
+    let start = position_in_file + 1
+    var i = start
+    while i < archive.len && wire.view_byte(archive, i) != 10:
+        i += 1
+    require(i < archive.len && i > start, "invalid reference line")
+    position_in_file = i + 1
+    return paths.slice(archive, start, i)
+
+func unpack(tag: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    require(tag_at() == tag, "missing session stream")
+    while tag_at() == tag:
+        let start = bin.pos()
+        bin.append(segment())
+        while tag_at() == 43:
+            bin.append(segment())
+        frame(str.text(str.capture(start)))
+        if tag == 63:
+            requests += 1
+        else:
+            expected_count += 1
+    return str.capture(mark)
+
+func frozen(path: Int) -> Int
+uses io:
+    let data = read_at(-100, path, scratch)
+    require(files.equal(digest.hex(data), PIN), "wrong editor reference digest")
+    archive = str.text(str.intern(data))
+    position_in_file = 0
+    requests = 0
+    expected_count = 0
+    return 0

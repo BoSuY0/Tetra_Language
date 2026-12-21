@@ -8,7 +8,6 @@ import driver.morph_evidence as morph
 import driver.paths as paths
 import driver.spelling as str
 import driver.temporary as stage
-import runtime.host as host
 
 func execute(p: borrow plan.Plan, root: Int) -> Int
 uses io:

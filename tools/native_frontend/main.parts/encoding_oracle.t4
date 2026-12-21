@@ -1,0 +1,163 @@
+// Independent byte and scalar checks. No calls to the runtime encoders.
+module main
+
+func response_slice(src: wire.View, start: Int, n: Int) -> wire.View
+uses io:
+    require(n >= 0 && start >= 0 && start <= src.len - n, "invalid response slice")
+    unsafe:
+        return wire.View(data: src.data.offset(start as isize), len: n)
+
+func response_blob(result: wire.View, at: Int) -> wire.View
+uses io:
+    require(at >= 0 && at <= result.len - 4, "missing response byte count")
+    return response_slice(result, at + 4, actor_word(result, at))
+
+func scalar_width(src: wire.View, i: Int) -> Int:
+    let c = wire.view_byte(src, i)
+    if c < 128:
+        return 1
+    if c < 194 || c > 244:
+        return 0
+    var n = 2
+    var value = c & 31
+    var minimum = 128
+    if c >= 240:
+        n = 4
+        value = c & 7
+        minimum = 65536
+    else if c >= 224:
+        n = 3
+        value = c & 15
+        minimum = 2048
+    var j = 1
+    while j < n:
+        let tail = wire.view_byte(src, i + j)
+        if tail < 128 || tail >= 192:
+            return 0
+        value = value * 64 + tail - 128
+        j += 1
+    if value < minimum || value > 1114111 || value >= 55296 && value <= 57343:
+        return 0
+    return n
+
+func expected_html(src: wire.View) -> Int:
+    for i in 0..<src.len:
+        let byte = wire.view_byte(src, i)
+        if byte == 34:
+            bin.raw("&quot;")
+        else if byte == 39:
+            bin.raw("&apos;")
+        else if byte == 60:
+            bin.raw("&lt;")
+        else if byte == 62:
+            bin.raw("&gt;")
+        else if byte == 38:
+            bin.raw("&amp;")
+        else:
+            bin.byte0(byte)
+    return bin.pos()
+
+func expected_quote(src: wire.View) -> Int:
+    bin.byte0(34)
+    var i = 0
+    while i < src.len:
+        let c = wire.view_byte(src, i)
+        if c == 92 || c == 34:
+            bin.pair(92, c)
+        else if c == 8:
+            bin.raw("\\b")
+        else if c == 9:
+            bin.raw("\\t")
+        else if c == 10:
+            bin.raw("\\n")
+        else if c == 12:
+            bin.raw("\\f")
+        else if c == 13:
+            bin.raw("\\r")
+        else if c < 32:
+            escaped_quad(c)
+        else:
+            let n = scalar_width(src, i)
+            if n == 0:
+                bin.raw("\\ufffd")
+            else:
+                for j in 0..<n:
+                    bin.byte0(wire.view_byte(src, i + j))
+                i += n - 1
+        i += 1
+    return bin.byte0(34)
+
+func check_decoded(src: wire.View, result: wire.View) -> Int
+uses io:
+    let root = owned_document(result)
+    require(root == 1 && node_kind[root] == 34, "invalid JSON string result")
+    let decoded = owned_text(root)
+    let start = bin.pos()
+    var i = 0
+    while i < src.len:
+        let n = scalar_width(src, i)
+        if n == 0:
+            bin.triple(239, 191, 189)
+            i += 1
+        else:
+            for j in 0..<n:
+                bin.byte0(wire.view_byte(src, i + j))
+            i += n
+    require(bin.compare(bin.tail(start), decoded) == 0, "decoded string differs")
+    return bin.rewind(0)
+
+func inspect_encoding(src: wire.View, result: wire.View, tag: Int) -> Int
+uses io:
+    require(tag == encoding, "wrong encoding response tag")
+    if encoding == MANIFEST:
+        return inspect_manifest(src, result)
+    if encoding == BROKER:
+        return inspect_broker(src, result)
+    if encoding == CAPSULE:
+        return inspect_capsule(src, result)
+    if encoding == TOON:
+        return inspect_toon(src, result)
+    if encoding == ORDERED:
+        return inspect_ordered(src, result)
+    if encoding == STRICT || encoding == JSON_SCAN:
+        return inspect_strict(src, result)
+    if encoding == HTTP:
+        return inspect_http(src, result)
+    var status = result.len
+    var mark = 0
+    if encoding == MEMORY:
+        expected_memory(src)
+        require(bin.compare(bin.view(), result) == 0, "allocator lifecycle mismatch")
+        bin.rewind(0)
+        return record_encoding(src, result, status)
+    else if encoding == PG_FRAME:
+        status = expected_postgres(src)
+    else if encoding == HTML:
+        expected_html(src)
+    else if encoding == JSON_STRING:
+        check_decoded(src, result)
+        expected_quote(src)
+    else:
+        let root = owned_document(src)
+        mark = bin.pos()
+        if root == 0:
+            status = -1
+            bin.byte0(0)
+        else:
+            bin.byte0(1)
+            bin.word(plain_count)
+            bin.word(escape_count)
+            bin.word(array_count)
+            bin.word(object_count)
+            emit_owned(root)
+    require(bin.compare(bin.tail(mark), result) == 0, "encoding projection mismatch")
+    bin.rewind(0)
+    return record_encoding(src, result, status)
+
+func record_encoding(src: wire.View, result: wire.View, status: Int) -> Int
+uses io:
+    blob(src)
+    blob(result)
+    stream.write(encoding_log, bin.view())
+    bin.rewind(0)
+    return status

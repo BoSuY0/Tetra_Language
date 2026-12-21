@@ -3,6 +3,18 @@ module runtime.stream
 
 import lib.core.wire as wire
 import lib.sys.linux as linux
+import runtime.children as children
+
+// Fatal diagnostics can originate below the scheduler (for example when
+// allocating a pipe). Do not exit with admitted test children still alive.
+pub func terminate(status: Int) -> Int
+uses io:
+    if !children.finish():
+        let message = "cannot reclaim test descendants\n"
+        unsafe:
+            linux.write(2i64, message.ptr as *const u8, message.len as usize)
+    linux.syscall1(231u64, status as u64)
+    return status
 
 pub func fail(text: borrow String) -> Int
 uses io:
@@ -10,8 +22,7 @@ uses io:
     unsafe:
         linux.write(2i64, text.ptr as *const u8, text.len as usize)
         linux.write(2i64, newline.ptr as *const u8, 1usize)
-    linux.syscall1(231u64, 1u64)
-    return 1
+    return terminate(1)
 
 pub func send(fd: Int, data: wire.View) -> Bool
 uses io:

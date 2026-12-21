@@ -222,6 +222,34 @@ uses io:
         return false
     return data0[4] == 1 && data0[5] == 0 && data0[6] & 3647 == 0
 
+pub struct CacheEntry:
+    pub mode: Int
+    pub device: i64
+    pub inode: i64
+    pub bytes: i64
+    pub modified: i64
+    pub changed: i64
+
+func stat_word(i: Int) -> i64:
+    return data0[i] as u32 as i64 | data0[i + 1] as i64 << 32
+
+func stat_time(i: Int) -> i64:
+    let seconds = stat_word(i)
+    if seconds < 0i64 || seconds > 9223372035i64:
+        return -1i64
+    return seconds * 1000000000i64 + stat_word(i + 2)
+
+// Keep the same snapshot for the final descriptor-relative identity check.
+pub func cache_entry(fd: Int) -> CacheEntry
+uses io:
+    var mode = -1
+    if owned_file(fd):
+        mode = data0[6] & 511
+    return CacheEntry(mode: mode, device: stat_word(0), inode: stat_word(2),
+        bytes: stat_word(12),
+        modified: stat_time(22),
+        changed: stat_time(26))
+
 // Snapshot a regular generated file that belongs to this user. Do not
 // replace links, protected files or files with special permission bits.
 pub func output_mode(fd: Int) -> Int
@@ -289,13 +317,24 @@ uses io:
         return false
     let ok = stat(fd as Int, 36)
     linux.close(fd)
+    return ok && unchanged()
+
+// A second read-open would break the exclusive file lease during eviction.
+pub func cache_current(parent: Int, leaf: *const u8) -> Bool
+uses io:
+    unsafe:
+        let dst = __method.offset(data0.ptr as *mut i32, 36isize)
+        let rc = linux.syscall4(262u64, parent as u64, leaf as u64, dst as u64, 256u64)
+        return rc == 0i64 && unchanged()
+
+func unchanged() -> Bool:
     var i: Int = 0
     while i < 30:
         // Reading the file may itself have changed atime.
         if (i < 18 || i >= 22) && data0[i] != data0[i + 36]:
             return false
         i += 1
-    return ok
+    return true
 
 pub func write(fd: Int, data: wire.View) -> Bool
 uses io:
@@ -361,6 +400,17 @@ pub func publish(
 ) -> Int
 uses io:
     return install(parent, wire.text_view(tmp), name, data, replace, -1)
+
+// The caller holds the cache directory lock. Use a per-attempt temporary
+// name and never replace a file that appeared since the inventory.
+pub func publish_cache(
+    parent: Int,
+    tmp: wire.View,
+    leaf: wire.View,
+    data: wire.View
+) -> Bool
+uses io:
+    return wire.c_string(leaf) && install(parent, tmp, leaf.data, data, false, 384) == 0
 
 // Only replace a previously inspected private scheduling record.
 pub func publish_costs(

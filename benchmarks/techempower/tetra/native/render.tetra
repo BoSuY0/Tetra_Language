@@ -39,7 +39,21 @@ pub func html_text(
     start: Int,
     size: Int
 ) -> Int:
-    if at < 0 || !wire.fits(bytes, start, size):
+    return escape(out, at, bytes, start, size, false)
+
+// Use named entities for all five special characters, including apostrophes.
+pub func escaped(out: inout wire.Buffer, at: Int, bytes: borrow wire.Buffer, size: Int) -> Int:
+    return escape(out, at, bytes, 0, size, true)
+
+func escape(
+    out: inout wire.Buffer,
+    at: Int,
+    bytes: borrow wire.Buffer,
+    start: Int,
+    size: Int,
+    named: Bool
+) -> Int:
+    if !wire.fits(out, at, 0) || !wire.fits(bytes, start, size):
         return -1
     var written = at
     var i: Int = 0
@@ -53,6 +67,8 @@ pub func html_text(
             written = append(out, written, "&gt;")
         else if byte == 34:
             written = append(out, written, "&quot;")
+        else if byte == 39 && named:
+            written = append(out, written, "&apos;")
         else if byte == 39:
             written = append(out, written, "&#39;")
         else:

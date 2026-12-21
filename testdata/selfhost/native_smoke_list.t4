@@ -1,0 +1,178 @@
+// Run beside the validator (./tetra), passing a directory with four
+// reference reports. The fixture never asks the validator for expectations.
+module main
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+
+var evidence: Int
+var buffer: wire.Buffer
+var errors: wire.Buffer
+var total: Int
+var accepted: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func read(fd: Int, file: borrow String, pin: borrow String) -> Int
+uses io:
+    let n = files.read(fd, wire.text_view(file), buffer)
+    require(n > 0, "missing smoke report fixture")
+    let data = wire.view(buffer, 0, n)
+    if !files.equal(digest.hex(data), pin):
+        return host.failure("wrong smoke report fixture: ", wire.text_view(file))
+    return str.intern(data)
+
+func save(name: Int, suffix: borrow String, data: wire.View) -> Int
+uses io:
+    let leaf = str.join(name, suffix, 0)
+    files.create_mode(evidence, str.terminated(leaf), data, 256)
+    return paths.join(str.literal("evidence"), leaf)
+
+func arg(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "validator argument failure")
+    str.emit(id)
+    return bin.byte0(0)
+
+func trial(tag: borrow String, source: Int, expected: Int, format: borrow String = "auto",
+           root: borrow String = "") -> Int
+uses io, link:
+    let id = str.literal(tag)
+    let path = save(id, ".input", str.text(source))
+    var cmd = process.command("./tetra")
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    let mark = bin.pos()
+    bin.raw("./tetra")
+    bin.byte0(0)
+    arg(cmd, str.literal("validate-smoke-list"))
+    arg(cmd, str.literal("--report"))
+    arg(cmd, path)
+    arg(cmd, str.join(str.literal("--format="), "", str.literal(format)))
+    if root.len > 0:
+        arg(cmd, str.literal("--examples-root"))
+        arg(cmd, str.literal(root))
+    save(id, ".argv", bin.tail(mark))
+    bin.rewind(mark)
+    let result = capture.run(cmd, buffer, errors, 10000)
+    process.close_command(cmd)
+    let out = wire.view(buffer, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    save(id, ".out", out)
+    save(id, ".err", err)
+    str.emit(id)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(9)
+    bin.append(digest.hex(str.text(source)))
+    bin.byte0(10)
+    if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
+       result.exit.code != expected || out.len != 0 || (err.len == 0) != (expected == 0):
+        stream.write(2, err)
+        return host.failure("unexpected smoke validator verdict: ", str.text(id))
+    if expected == 0:
+        accepted += 1
+    total += 1
+    return 0
+
+func change(tag: borrow String, source: Int, before: borrow String, after: borrow String,
+            expected: Int = 1) -> Int
+uses io, link:
+    let input = str.text(source)
+    let mark = bin.pos()
+    var i = 0
+    while i <= input.len - before.len:
+        if files.equal(paths.slice(input, i, i + before.len), before):
+            bin.append(paths.slice(input, 0, i))
+            bin.raw(after)
+            bin.append(paths.slice(input, i + before.len, input.len))
+            let altered = str.capture(mark)
+            require(altered != source, "unchanged smoke control")
+            return trial(tag, altered, expected)
+        i += 1
+    return host.failure("missing control anchor: ", str.text(str.literal(tag)))
+
+func example(dir: borrow String, name: borrow String) -> Int
+uses io:
+    let fd = paths.directories(str.literal(dir), true)
+    files.create_mode(fd, str.terminated(str.literal(name)), wire.text_view("module main\n"), 256)
+    return linux.close(fd as i64) as Int
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let arg0 = host.next_arg(0)
+    require(arg0 < end && host.next_arg(arg0) == end, "expected directory with frozen reports")
+    let fd = files.directory(-100, host.argument_view(arg0), false)
+    require(fd >= 0, "missing smoke reports")
+    buffer = wire.allocate(1048576)
+    errors = wire.allocate(1048576)
+    require(buffer.status == 0 && errors.status == 0, "cannot allocate fixture buffers")
+    let native = read(fd, "linux.json",
+        "40b9702aa834d323fd552c779cb9665c4f796017a90a4a8f166be4feac86db1c")
+    let toon = read(fd, "linux.toon",
+        "18f598c503a3868068b2f1dfd001ce790c7bf510ed61d58227c010a60503c214")
+    let web = read(fd, "web.json",
+        "4417893c7f5d7cd8375e66aeb97b05f07a213aebde74ec16b8a10cd8b4a36f27")
+    let wasi = read(fd, "wasi.json",
+        "d29fadc25a0bab7edcbd14131e356fdbfb5efaa2732623ce5032a215a0490273")
+    linux.close(fd as i64)
+    evidence = paths.directories(str.literal("evidence"), true)
+    defer:
+        linux.close(evidence as i64)
+        wire.close(buffer)
+        wire.close(errors)
+    example("evidence/covered/actors", "actors_decl_spawn.tetra")
+    example("evidence/covered/cli/memory/islands", "islands_hello.tetra")
+    example("evidence/uncovered/sub", "new.t4")
+    trial("native", native, 0, "json", "evidence/covered")
+    trial("toon", toon, 0, "toon", "evidence/covered")
+    trial("auto", toon, 0)
+    trial("wasi", wasi, 0)
+    trial("web", web, 0)
+    trial("unassigned", native, 1, "json", "evidence/uncovered")
+    trial("missing", native, 1, "auto", "evidence/missing")
+    trial("format", native, 1, "unknown")
+    change("wrong-total", native, "\"total\": 70", "\"total\": 69")
+    change("bad-count", toon, "cases[70]", "cases[69]")
+    change("unknown", native, "\"target\"", "\"foreign\"")
+    change("unknown-child", native, "\"target_group\"", "\"profile\"")
+    change("unknown-exclusion", native, "\"reason\"", "\"why\"")
+    change("duplicate-key", native, "\"total\"", "\"tot\\u0061l\":70,\"total\"")
+    change("escaped-key", native, "\"total\"", "\"tot\\u0061l\"", 0)
+    change("wrong-type", native, "\"run_supported\": true", "\"run_supported\": 1")
+    change("duplicate-name", native, "\"islands_hello\"", "\"islands_i32\"")
+    change("duplicate-path", native, "islands_hello.tetra", "islands_i32.tetra")
+    change("bad-source", native, "islands_hello.tetra", "islands_hello.txt")
+    change("bad-group", native, "\"native\"", "\"desktop\"")
+    change("no-group", native, "\"native\"", "\"\"")
+    change("exit", native, "\"expected_exit\": 0", "\"expected_exit\": 256")
+    change("negative", native, "\"expected_exit\": 0", "\"expected_exit\": -1")
+    change("debug", native, "\"name\"", "\"debug_only\":true,\"name\"")
+    change("unsupported", native, "\"name\"", "\"unsupported\":true,\"name\"")
+    change("diagnostic", web, "\"unsupported\": true", "\"unsupported\": false")
+    change("missing-flow", native, "\"flow_hello\"", "\"other\"")
+    change("missing-core", native, "\"core_math_smoke\"", "\"other\"")
+    change("missing-counter", native, "\"surface_counter\"", "\"other\"")
+    change("missing-text", native, "\"surface_text_input\"", "\"other\"")
+    change("missing-web", web, "\"surface_text_input\"", "\"other\"")
+    change("missing-wasi", wasi, "\"task_smoke\"", "\"other\"")
+    change("no-reason", native, "\"not part of linux-x64 smoke profile\"", "\"\"")
+    change("overlap", native, "actors/actors_decl_spawn.tetra",
+        "cli/memory/islands/islands_hello.tetra")
+    change("duplicate-exclusion", native, "actors_decl_spawn.tetra", "actors_tagged_stress.tetra")
+    require(total == 35 && accepted == 6, "wrong control count")
+    return stream.write(1, bin.view())

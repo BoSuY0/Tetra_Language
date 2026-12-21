@@ -1,0 +1,36 @@
+module tests.days
+
+import period as subject
+
+test "calendar workdays 2024-1":
+    expect subject.workdays(2024, 1) == 23
+
+test "calendar workdays 2024-2":
+    expect subject.workdays(2024, 2) == 21
+
+test "calendar workdays 2023-2":
+    expect subject.workdays(2023, 2) == 20
+
+test "calendar workdays 2023-4":
+    expect subject.workdays(2023, 4) == 20
+
+test "extra workdays 2025-11":
+    expect subject.workdays(2025, 11) == 20
+
+test "calendar workdays 2026-12":
+    expect subject.workdays(2026, 12) == 23
+
+test "calendar workdays 2000-2":
+    expect subject.workdays(2000, 2) == 21
+
+test "calendar workdays 1900-2":
+    expect subject.workdays(1900, 2) == 20
+
+test "calendar workdays 2021-5":
+    expect subject.workdays(2021, 5) == 21
+
+test "calendar workdays 2032-2":
+    expect subject.workdays(2032, 2) == 20
+
+test "calendar workdays 2100-2":
+    expect subject.workdays(2100, 2) == 20

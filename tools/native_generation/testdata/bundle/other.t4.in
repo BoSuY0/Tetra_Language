@@ -1,0 +1,3 @@
+module lib.other
+pub func num() -> Int:
+    return 42

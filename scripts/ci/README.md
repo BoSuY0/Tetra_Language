@@ -2,8 +2,9 @@
 
 CI-facing entrypoints live here.
 
-Pushes and pull requests run the Linux bootstrap, native smoke suite, a copied
-CLI outside the checkout, and frontend and CLI tests. The two slow Surface
+Pushes and pull requests run the Linux bootstrap, native smoke suite, all source
+tests in examples, lib and packages, a copied CLI outside the checkout, and
+frontend and CLI tests. The two slow Surface
 fixtures run in the full CLI suite at night. The nightly workflow also runs the
 full compiler, memory, semantics, and v1.0 release test packages.
 The other jobs remain manual.
@@ -129,6 +130,88 @@ Quick mode runs the Go stage once and writes its output under the report
 directory. Full and stabilization modes run the canonical `test.sh` once.
 Their safety-readiness stage requires that same run to pass, then validates
 the current CLI feature report. It does not repeat the safety Go tests.
+
+All three modes run the `tetra test sources` stage once. To run just this stage
+after building the native CLI, use:
+
+```sh
+go run ./tools/cmd/repo validate-test-report --run-native=./tetra \
+  --source-roots=examples,lib,packages --source-target=linux-x64
+```
+
+The verifier reads test declarations before starting the CLI. It checks each
+relative filename, declaration index and name in order, and requires every case
+to pass. It compares source file hashes before and after the run. Use an isolated
+checkout if concurrent edits are possible: a temporary edit restored during the
+run can escape that comparison. The stage saves stdout as `tetra-test-report.json`.
+The independent ABI, atomic and fuzz suites still run through `test.sh`.
+The PR job adds `--source-jobs=4` to enable parallel files and timing output.
+
+The roots may be a subset of the three shown above. Discovery includes fragments
+as separate files, skips hidden directories and capsule manifests, and ignores
+the Surface engine import alias. Other symlinks and duplicate roots fail.
+Benchmarks occupy declaration indices but are not source tests.
+For a subset, add `--source-run='^(first|last)$'`. The verifier accepts literal
+text, anchors, parentheses and alternatives, a subset of the native regular expressions.
+An empty selection fails. To check an existing JSON or TOON report, replace
+`--run-native=./tetra` with `--report=PATH` and use the same roots, target and filter.
+This checks the result against current declarations but cannot prove when it ran.
+Without a source selection, `--report` checks only the nonempty report structure
+and contiguous indices. It also accepts well-formed failure reports.
+
+## Verify native runs
+
+Use a current native compiler. Pass `--compiler=PATH` after the action to select
+a local bootstrap instead of `./tetra`. The Linux x64 runner uses the same three
+roots as CI. CI additionally compares the report with the independent Go parser.
+
+```sh
+scripts/ci/verify native run --jobs=4 --cache --repeat=3
+scripts/ci/verify native run --jobs=4 --affected
+scripts/ci/verify native history
+scripts/ci/verify native repro RUN_ID
+scripts/ci/verify native bisect GOOD_ID BAD_ID
+```
+
+Verify snapshots nonhidden source trees (`.t4` and `.tetra` only), stores reports
+under `.cache/verify/native`, and checks source and compiler hashes before and
+after execution. Each CLI invocation has a two-minute limit. A replay uses the
+same compiler digest, source image, jobs, cache option and selection. It cannot
+reproduce external files, host state or timing. History has no automatic expiry.
+Bisect replays recorded snapshots to locate the transition for the first common
+passing then failing case. It rejects inconsistent results. It does not search Git.
+
+`--affected` compares native input digests with the last passing run if the latest
+run passed with the same compiler and job count. A changed inventory or failed
+run forces a full run. If nothing changed, the command reports a skip, returns 1
+and records no pass. Use full runs for tests that read external data.
+`--repeat` runs the full selection 1–20 times. Mixed outcomes for the same case,
+input digest, compiler, job count and cache option are marked flaky. Any failed attempt fails
+the run. A failed replay returns 1 even when it reproduces the original failure.
+
+```sh
+scripts/ci/verify native mutate --file examples/cli/projects/dogfood_cli/src/main.tetra --limit 5
+scripts/ci/verify native property --file invariant.t4 --seed 9 --cases 32 --bound 100
+```
+
+Experiments run on private source copies. Mutation requires a passing baseline.
+It changes one boolean, equality or arithmetic operator at a time outside test
+and benchmark bodies. The budget is 1–100 mutations. Invalid mutants are counted
+separately. Survivors or no killed mutants return 1.
+
+For a property, supply a standalone source without tests, for example:
+
+```text
+func invariant(value: Int) -> Bool:
+    return value < 7
+```
+
+The runner generates up to 256 integer inputs, starting with boundary cases.
+It checks the first failure again, shrinks it toward zero and prints the saved
+source path. Run `./tetra test PATH` to replay it. The example shrinks to 7.
+For nonmonotone properties the result need not be the smallest failing input.
+
+## Reconcile test-all results
 
 To reconcile one attempt locally without changing how it runs:
 

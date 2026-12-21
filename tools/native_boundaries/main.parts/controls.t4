@@ -1,0 +1,54 @@
+module main
+
+func sample(input: borrow String) -> Int
+uses io:
+    host.reset_document()
+    host.append(input)
+    host.append("\n")
+    return classify(str.literal("lib/core/invalid.t4"))
+
+func controls() -> Int
+uses io:
+    core = true
+    // TestRejectsSurfaceImportFromCore and neighboring names.
+    let issue = sample("module lib.core.invalid\n\nimport lib.core.surface as ui\n")
+    require(str.is(issue, "lib/core/invalid.t4: core cannot import lib.core.surface"),
+        "wrong Surface import decision")
+    require(sample("module lib.core.sample\nimport lib.core.surface_area as a") != 0,
+        "missed Surface family")
+    require(sample("module lib.core.block.inner") != 0, "missed nested Surface module")
+    require(sample("module lib.core.sample\nimport lib.core.widgets.{button}") != 0,
+        "missed selective import")
+    require(sample("module lib.core.sample\nimport lib.core.text.extra as t") == 0,
+        "exact Surface module treated as prefix")
+    require(sample("module lib.core.surfacearea\n// import lib.core.surface") == 0,
+        "comment or unrelated prefix classified as a dependency")
+    require(external(wire.text_view("packages.tetra-surface.ui")), "missed package marker")
+
+    // TestRejectsTransitiveCompilerDependency, including its back edge.
+    core = false
+    let src = vertex(str.literal("frontend"))
+    let mid = vertex(str.literal("ir"))
+    edge(src, mid)
+    edge(mid, src)
+    edge(mid, vertex(str.literal("codegenerator")))
+    require(reaches(src, "codegen") == 0, "cycle or prefix is not a boundary")
+    edge(mid, vertex(str.literal("codegen.x64")))
+    require(str.is(reaches(src, "codegen"), "compiler boundary: frontend -> ir -> codegen.x64"),
+        "wrong transitive compiler path")
+    edge(src, vertex(str.literal("codegen")))
+    require(str.is(reaches(src, "codegen"), "compiler boundary: frontend -> codegen"),
+        "not a shortest path")
+    let check = vertex(str.literal("sema.types"))
+    edge(check, vertex(str.literal("link.object")))
+    require(str.is(reaches(check, "link"), "compiler boundary: sema.types -> link.object"),
+        "missed semantic dependency")
+    // The compatibility modules re-export selected names. A public import
+    // still adds a real edge, even across a line break or a module fragment.
+    sample("module sema.example\nimport shared.writer as w")
+    sample("module shared.writer\npub import link.image.{\n    pos, rewind\n}")
+    let example = vertex(str.literal("sema.example"))
+    require(str.is(reaches(example, "link"),
+        "compiler boundary: sema.example -> shared.writer -> link.image"),
+        "missed transitive re-export")
+    return stream.write(1, wire.text_view("Core and compiler boundary controls passed.\n"))

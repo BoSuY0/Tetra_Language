@@ -394,6 +394,8 @@ uses io:
                 return node
             return lex.ownership(t, "cannot use closed resource")
         if reasons[state] == JOINED as u8:
+            if lex.kind(t) == 1:
+                return lex.named_owner(t, t, t, "cannot use joined resource '", "'")
             return lex.ownership(t, "cannot use joined resource")
         return lex.ownership(t, "cannot use consumed value")
     if registering:

@@ -1,0 +1,89 @@
+// Limits are measured in bytes after unquoting, except the physical input
+// and line limits. Keep the work buffer larger than the configured output.
+module main
+
+var limit_checks: Int
+
+func decode_check(
+    raw: borrow String, opts: decoder.Options, expected: borrow String, out: inout wire.Buffer
+) -> Int
+uses io:
+    let n = decoder.decode(wire.text_view(raw), opts, out)
+    require(n >= 0, "TOON limit check exhausted workspace")
+    if n == 0:
+        require(files.equal(wire.text_view(decoder.error_code()), expected),
+            "wrong decoder refusal")
+    else:
+        require(files.equal(wire.view(out, 0, n), expected), "wrong decoder output")
+    limit_checks += 1
+    return 0
+
+func boundary(
+    raw: borrow String, opts: decoder.Options, below: Bool,
+    code: borrow String, result: borrow String, out: inout wire.Buffer
+) -> Int
+uses io:
+    if below:
+        return decode_check(raw, opts, code, out)
+    return decode_check(raw, opts, result, out)
+
+func decode_limits() -> Int
+uses io:
+    var out = wire.allocate(128)
+    defer:
+        wire.close(out)
+    require(out.status == 0, "TOON limits workspace")
+    limit_checks = 0
+    for i in 0..<3:
+        var opts = decoder.defaults()
+        opts.input = 3 + i
+        boundary("a: 1", opts, i == 0, "TOON_LIMIT_INPUT", "{\"a\":1}", out)
+        opts = decoder.defaults()
+        opts.depth = 1 + i
+        boundary("a:\n  b:\n    c: 1", opts, i == 0,
+            "TOON_LIMIT_DEPTH", "{\"a\":{\"b\":{\"c\":1}}}", out)
+        opts = decoder.defaults()
+        opts.items = 1 + i
+        boundary("a[2]: 1,2", opts, i == 0, "TOON_LIMIT_ARRAY_ITEMS", "{\"a\":[1,2]}", out)
+        opts = decoder.defaults()
+        opts.keys = 1 + i
+        boundary("a: 1\nb: 2", opts, i == 0, "TOON_LIMIT_OBJECT_KEYS", "{\"a\":1,\"b\":2}", out)
+        opts = decoder.defaults()
+        opts.values = 1 + i
+        boundary("a: 1", opts, i == 0, "TOON_LIMIT_VALUES", "{\"a\":1}", out)
+        opts = decoder.defaults()
+        opts.line = 3 + i
+        boundary("a: 1", opts, i == 0, "TOON_LIMIT_LINE", "{\"a\":1}", out)
+        opts = decoder.defaults()
+        opts.string_bytes = 2 + i
+        boundary("a: abc", opts, i == 0, "TOON_LIMIT_STRING", "{\"a\":\"abc\"}", out)
+        opts = decoder.defaults()
+        opts.output = 6 + i
+        boundary("a: 1", opts, i == 0, "TOON_LIMIT_OUTPUT", "{\"a\":1}", out)
+    var options = decoder.defaults()
+    options.string_bytes = 1
+    decode_check("value: \"\\u0061\"", options, "{\"value\":\"a\"}", out)
+    decode_check("value: \"é\"", options, "TOON_LIMIT_STRING", out)
+    options = decoder.defaults()
+    options.output = 3
+    decode_check("a: 1", options, "TOON_LIMIT_OUTPUT", out)
+    options = decoder.defaults()
+    options.items = 2
+    decode_check("items[3]: a,b,c", options, "TOON_LIMIT_ARRAY_ITEMS", out)
+    options = decoder.defaults()
+    options.depth = 1
+    decode_check("outer:\n  inner:\n    value: 1", options, "TOON_LIMIT_DEPTH", out)
+    options.expand = true
+    decode_check("a.b.c: 1", options, "TOON_LIMIT_DEPTH", out)
+    options.depth = 256
+    options.keys = 1
+    decode_check("a.b: 1\na.c: 2", options, "TOON_LIMIT_OBJECT_KEYS", out)
+    options.keys = 2
+    options.values = 2
+    decode_check("a.b: 1", options, "TOON_LIMIT_VALUES", out)
+    options = decoder.defaults()
+    options.strict = false
+    decode_check("items[1]:\n  - 1\n  - 2", options, "{\"items\":[1,2]}", out)
+    decode_check("items[1]{id}:\n  1\n  2", options, "{\"items\":[{\"id\":1},{\"id\":2}]}", out)
+    require(limit_checks == 34, "TOON decoder limit inventory drift")
+    return limit_checks

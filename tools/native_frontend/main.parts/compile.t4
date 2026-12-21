@@ -1,0 +1,128 @@
+// The worker can only lower the closed, import-free generator language.
+// Use normal compiler arenas and the TSIR stack-to-SSA conversion. Never
+// hand fuzz input to the filesystem resolver, linker or execution runtime.
+module main
+
+func octet(n: Int) -> Int
+uses io:
+    require(n >= 0 && n <= 255, "lowering observation out of range")
+    return bin.byte0(n)
+
+// The native stack verifier propagates heights. Also check the slot,
+// signature and control-flow invariants for this scalar subset before
+// SSA construction. Unknown instructions are not a valid observation.
+func linear(id: Int) -> Int
+uses io:
+    let start = sym.value(id)
+    let frame = ir.arg(start)
+    require(ir.op(start) == ir.ENTER && ir.aux(start) == id && frame >= 0 &&
+        frame % 8 == 0 && stack.height(start) == 0, "invalid function frame")
+    var end = start + 1
+    while end < ir.pc() && ir.op(end) != ir.ENTER:
+        end += 1
+    require(end > start + 1 && ir.op(end - 1) == ir.RET, "missing return")
+    for i in (start + 1)..<end:
+        let kind = ir.op(i)
+        let a = ir.arg(i)
+        let b = ir.aux(i)
+        let height = stack.height(i)
+        require(height >= 0, "missing stack height")
+        var need = 0
+        var produced = 0
+        if kind == ir.LOCAL || kind == ir.SAVE || kind == ir.INC:
+            let local = a < 0 && a >= -frame
+            let parameter = a >= 16 && a <= 8 + sym.size(id) * 8
+            require(a % 8 == 0 && (local || parameter && kind == ir.LOCAL),
+                "invalid scalar slot")
+            if kind == ir.LOCAL:
+                produced = 1
+            else if kind == ir.SAVE:
+                need = 1
+        else if kind == ir.IMM:
+            require(b == 1, "wrong constant type")
+            produced = 1
+        else if kind == ir.BINARY || kind == ir.LESS:
+            need = 2
+            produced = 1
+        else if kind == ir.CALL:
+            require(a > 0 && a <= sym.count() && a != sym.entry() && id == sym.entry() &&
+                b == sym.size(a), "wrong call signature")
+            need = b
+            produced = 1
+        else if kind == ir.RET:
+            require(height == 1, "wrong return width")
+            continue
+        else if kind == ir.JUMP || kind == ir.TRUE || kind == ir.FALSE:
+            require(a > start && a < end, "branch leaves function")
+            if kind != ir.JUMP:
+                need = 1
+            require(height >= need && stack.height(a) == height - need, "wrong edge height")
+            if kind == ir.JUMP:
+                continue
+        else:
+            return host.fail("unexpected scalar instruction")
+        require(height >= need && i + 1 < end && stack.height(i + 1) == height - need + produced,
+            "inconsistent scalar stack")
+    return end
+
+func graph(id: Int) -> Int
+uses io:
+    let blocks = ssa.prepare(id)
+    octet(blocks)
+    for b in 0..<blocks:
+        ssa.build(b)
+        octet(ssa.inputs())
+        octet(ssa.length())
+        for i in 1..<(ssa.length() + 1):
+            octet(ssa.op(i))
+            octet(ssa.imm(i))
+            octet(ssa.operands(i))
+            for j in 0..<ssa.operands(i):
+                octet(ssa.operand(i, j))
+        let exit = ssa.exit_kind()
+        octet(exit)
+        octet(ssa.result())
+        if exit != 1:
+            octet(ssa.target(b, false))
+            if exit == 3:
+                octet(ssa.target(b, true))
+            octet(ssa.outgoing())
+            for j in 0..<ssa.outgoing():
+                octet(ssa.argument(j))
+    return blocks
+
+func compile_input(bytes: wire.View) -> Int
+uses io:
+    host.configure(1)
+    program(bytes)
+    let n = bin.pos()
+    host.overlay(wire.text_view(""), bin.view())
+    bin.rewind(0)
+    catalog.register(0)
+    require(!catalog.pending(), "unexpected dependency")
+    catalog.declare_module(1)
+    flow.check()
+    stack.verify()
+    let entry = sym.entry()
+    let functions = sym.count()
+    require(entry > 0 && entry <= functions && functions <= 2 && ir.pc() > 0,
+        "missing entry or unexpected symbols")
+    bin.rewind(0)
+    bin.append(host.view(0, n))
+    octet(entry)
+    octet(functions)
+    octet(ir.pc())
+    var next = 0
+    for id in 1..<(functions + 1):
+        require(sym.owner(id) == 1 && sym.kind(id) == 3 && sym.typ(id) == 1 &&
+            sym.value(id) == next && sym.effect(id) == 0, "unexpected function metadata")
+        if id == entry:
+            require(lex.eq(sym.token(id), "main") && sym.size(id) == 0, "wrong main signature")
+        else:
+            require(lex.eq(sym.token(id), "add") && sym.size(id) == 2 &&
+                sym.argtype(id, 0) == 1 && sym.argtype(id, 1) == 1, "wrong add signature")
+        next = linear(id)
+        octet(sym.size(id))
+        graph(id)
+    require(next == ir.pc(), "unclaimed lowered instructions")
+    return 76

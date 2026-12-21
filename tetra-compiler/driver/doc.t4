@@ -11,11 +11,9 @@ import driver.projects as graph
 import driver.sources as sources
 import driver.spelling as str
 import driver.structured as doc
-import lib.core.wire as wire
 import link.image as bin
 import runtime.column as table
 import runtime.diagnostic as diagnostic
-import runtime.host as host
 
 var titles: [32768]Int
 var bodies: [32768]Int

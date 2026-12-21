@@ -169,19 +169,6 @@ uses io:
     linux.close(fd as i64)
     return pid
 
-// WNOWAIT keeps the PID reserved until the group has been drained.
-pub func ended(pid: Int) -> Bool
-uses io:
-    unsafe:
-        let info = result.ptr as *mut i32
-        result[4] = 0
-        let rc = linux.syscall5(247u64, 1u64, pid as u64, info as u64, 0x1000005u64, 0u64)
-        if rc == -4i64:
-            return false
-        if rc != 0i64:
-            host.fail("cannot observe measured process")
-        return result[4] == pid
-
 pub func reap(pid: Int) -> Int
 uses io:
     signal(pid, 9)

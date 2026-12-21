@@ -1,0 +1,5 @@
+// Historical CI fixture identities. Never learn these from a conversion.
+module tools.native_reports.manifest_pins
+
+pub const JSON: String = "c66aa958414a32e3d9f1784cde68a783e251d792c350d3cf9b989648f37e665d"
+pub const TOON: String = "4cdcdfdb138328c4dbd392d2b233c08eafdca225521e570b041a3c944f444a83"

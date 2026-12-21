@@ -202,12 +202,21 @@ uses io:
         j += 1
     return bin.send_from(1, i)
 
-pub func error(req: borrow data.Document, id: Int, code: Int, msg: borrow String) -> Int
+pub func error(
+    req: borrow data.Document,
+    id: Int,
+    code: Int,
+    msg: borrow String,
+    method: Int = -1
+) -> Int
 uses io:
     reply(req, id)
     bin.raw(",\"error\":{\"code\":")
     bin.number(code)
     bin.raw(",\"message\":\"")
     bin.raw(msg)
+    if method >= 0:
+        // Copy the validated, still JSON-escaped contents of the method string.
+        bin.append(data.string(req, method))
     bin.raw("\"}")
     return send()

@@ -125,6 +125,12 @@ uses io:
     files.close(fd)
     return count
 
+// Store a path already verified by a descriptor-relative walker. Do not
+// resolve it a second time with the CLI's directory and alias policy.
+pub func add_file(input: wire.View) -> Int
+uses io:
+    return record(append(0, input))
+
 pub func add(input: wire.View) -> Int
 uses io:
     var fd = files.open(-100, input, 0x200000)
@@ -137,16 +143,15 @@ uses io:
         return host.fail("cannot open source path")
     let kind = files.kind(fd)
     files.close(fd)
-    let n = append(0, input)
     if kind == 8:
         if source(input) || cases:
-            return record(n)
+            return add_file(input)
         return count
     if kind != 4:
         return host.fail("expected a regular file or directory")
     if files.equal(input, "."):
         return visit(-100, input, 0, 0)
-    return visit(-100, input, n, 0)
+    return visit(-100, input, append(0, input), 0)
 
 func sort(lo: Int, hi: Int) -> Int:
     if hi - lo <= 1:

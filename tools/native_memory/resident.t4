@@ -1,0 +1,238 @@
+// Linux page-table totals for one stopped sample. Do not substitute VmRSS,
+// VmHWM or the Pss breakdown for the Rss and Pss of each complete mapping.
+module tools.native_memory.resident
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+
+pub struct Totals:
+    pub valid: Bool
+    pub rss: i64
+    pub pss: i64
+    pub huge: i64
+
+func invalid() -> Totals:
+    return Totals(valid: false, rss: 0i64, pss: 0i64, huge: 0i64)
+
+// Match strings.Fields even for the non-ASCII separators in the reference
+// fixtures. Invalid UTF-8 in ignored fields is not a separator.
+func space(row: wire.View, at: Int) -> Int:
+    let a = wire.view_byte(row, at)
+    if a == 32 || a >= 9 && a <= 13:
+        return 1
+    if a < 128:
+        return 0
+    let b = wire.view_byte(row, at + 1)
+    if a == 194 && (b == 133 || b == 160):
+        return 2
+    let c = wire.view_byte(row, at + 2)
+    if a == 225 && b == 154 && c == 128 || a == 227 && b == 128 && c == 128:
+        return 3
+    let wide = c >= 128 && c <= 138 || c == 168 || c == 169 || c == 175
+    if a == 226 && (b == 128 && wide || b == 129 && c == 159):
+        return 3
+    return 0
+
+func field(row: wire.View, offset: inout Int) -> wire.View:
+    while offset < row.len:
+        let width = space(row, offset)
+        if width == 0:
+            break
+        offset += width
+    let start = offset
+    while offset < row.len && space(row, offset) == 0:
+        offset += 1
+    return paths.slice(row, start, offset)
+
+func hex(s: wire.View, start: Int, end: Int, bad: u64) -> u64:
+    if end <= start:
+        return bad
+    var n = 0u64
+    for i in start..<end:
+        if n > 0xfffffffffffffffu64:
+            return bad
+        let c = wire.view_byte(s, i)
+        if c >= 48 && c <= 57:
+            n = n * 16u64 + (c - 48) as u64
+        else if c >= 65 && c <= 70:
+            n = n * 16u64 + (c - 55) as u64
+        else if c >= 97 && c <= 102:
+            n = n * 16u64 + (c - 87) as u64
+        else:
+            return bad
+    return n
+
+func amount(s: wire.View) -> i64:
+    let sign = wire.view_byte(s, 0)
+    var i = 0
+    if sign == 43 || sign == 45:
+        i += 1
+    if i == s.len:
+        return -1i64
+    var n = 0i64
+    while i < s.len:
+        let d = wire.view_byte(s, i) - 48
+        if d < 0 || d > 9 || n > (9223372036854775807i64 - d as i64) / 10i64:
+            return -1i64
+        n = n * 10i64 + d as i64
+        i += 1
+    if sign == 45 && n != 0i64:
+        return -1i64
+    return n
+
+// A status field can be zero. The live observer requires positive evidence
+// separately. Keep the strict kernel units and reject ambiguous records.
+pub func status_kib(data: wire.View, key: borrow String) -> Int:
+    var start = 0
+    var result = -1
+    while start < data.len:
+        let end = lines.end(data, start)
+        if lines.prefix(paths.slice(data, start, end), key):
+            if result >= 0:
+                return -1
+            var i = start + key.len
+            while i < end && (wire.view_byte(data, i) == 32 || wire.view_byte(data, i) == 9):
+                i += 1
+            let first = i
+            while i < end && wire.view_byte(data, i) >= 48 && wire.view_byte(data, i) <= 57:
+                i += 1
+            if i == first || !files.equal(paths.slice(data, i, end), " kB"):
+                return -1
+            let value = amount(paths.slice(data, first, i))
+            if value < 0i64 || value > 2147483647i64:
+                return -1
+            result = value as Int
+        start = end + 1
+    return result
+
+func separator(key: wire.View) -> Int:
+    var dash = -1
+    for i in 0..<key.len:
+        if wire.view_byte(key, i) == 45:
+            if dash >= 0:
+                return -1
+            dash = i
+    return dash
+
+func counter(key: wire.View) -> Int:
+    if files.equal(key, "Rss:"):
+        return 1
+    if files.equal(key, "Pss:"):
+        return 2
+    if files.equal(key, "AnonHugePages:"):
+        return 4
+    return 0
+
+pub func parse(data: wire.View) -> Totals:
+    var total = invalid()
+    var high = 0u64
+    var seen = 0
+    var start = 0
+    while start < data.len:
+        let end = lines.end(data, start)
+        let row = paths.slice(data, start, end)
+        start = end + 1
+        var offset = 0
+        let key = field(row, offset)
+        let dash = separator(key)
+        if dash >= 0:
+            if high != 0u64 && (seen & 3) != 3:
+                return invalid()
+            let lo = hex(key, 0, dash, 0xffffffffffffffffu64)
+            let hi = hex(key, dash + 1, key.len, 0u64)
+            if hi <= lo || lo < high:
+                return invalid()
+            for i in 0..<4:
+                if field(row, offset).len == 0:
+                    return invalid()
+            high = hi
+            seen = 0
+            continue
+        let bit = counter(key)
+        if bit == 0:
+            continue
+        if high == 0u64 || (seen & bit) != 0:
+            return invalid()
+        seen = seen | bit
+        let n = amount(field(row, offset))
+        if n < 0i64 || !files.equal(field(row, offset), "kB") || field(row, offset).len != 0:
+            return invalid()
+        let bound = 9223372036854775807i64 - n
+        if bit == 1 && total.rss <= bound:
+            total.rss += n
+        else if bit == 2 && total.pss <= bound:
+            total.pss += n
+        else if bit == 4 && total.huge <= bound:
+            total.huge += n
+        else:
+            return invalid()
+    if (seen & 3) != 3:
+        return invalid()
+    total.valid = true
+    return total
+
+// A reader owns one descriptor per subject. Reread from offset zero and
+// confirm EOF every time. The caller reserves a byte beyond its input limit.
+pub struct Reader:
+    fd: Int
+    layout: wire.Buffer
+    header: Int
+    count: Int
+    pub reused: Bool
+
+pub func open(parent: Int) -> Reader
+uses io:
+    var fd = files.open(parent, wire.text_view("smaps_rollup"), 0)
+    var layout = wire.empty()
+    if fd == -2:
+        fd = files.open(parent, wire.text_view("smaps"), 0)
+    else if fd >= 0:
+        layout = wire.allocate(HEADER_BYTES + MAX_ROWS * SLOT)
+        if layout.status != 0:
+            linux.close(fd as i64)
+            fd = -1
+    return Reader(fd: fd, layout: layout, header: 0, count: 0, reused: false)
+
+pub func close(reader: inout Reader) -> Bool
+uses io:
+    let fd = reader.fd
+    reader.fd = -1
+    reader.count = 0
+    reader.reused = false
+    let released = wire.close(reader.layout)
+    return fd >= 0 && linux.close(fd as i64) == 0i64 && released == 0
+
+pub func snapshot(reader: inout Reader, buffer: inout wire.Buffer) -> Totals
+uses io:
+    reader.reused = false
+    if reader.fd < 0:
+        return invalid()
+    let capacity = wire.capacity(buffer)
+    var size = 0
+    while size < capacity:
+        var take = capacity - size
+        if take > 4096:
+            take = 4096
+        let dst = wire.write_ptr(buffer, size, take)
+        let n = linux.pread(reader.fd as i64, dst, take as usize, size as u64) as Int
+        if n == -4:
+            continue
+        if n < 0:
+            return invalid()
+        if n == 0:
+            let raw = wire.view(buffer, 0, size)
+            if reader.count > 0:
+                let current = fixed(reader, raw)
+                if current.valid:
+                    reader.reused = true
+                    return current
+            let total = parse(raw)
+            if total.valid && reader.layout.status == 0:
+                learn(reader, raw)
+            return total
+        size += n
+    return invalid()

@@ -185,23 +185,42 @@ uses io:
 
 pub func parse(unit: Int, first: Int, last: Int) -> Int
 uses io:
-    lex.need("shader")
-    lex.need("(")
-    let stage = lex.ident()
-    lex.need(")")
+    var stage = 0
+    var workgroup = false
     var x: Int = 0
     var y: Int = 0
     var z: Int = 0
-    if lex.accept("@"):
-        lex.need("workgroup_size")
-        lex.need("(")
-        x = lex.number(lex.take())
-        lex.need(",")
-        y = lex.number(lex.take())
-        lex.need(",")
-        z = lex.number(lex.take())
-        lex.need(")")
-    else if lex.eq(stage, "compute"):
+    // The catalog and standalone render path both consume the first @.
+    // Attributes can appear in either order, but never more than once.
+    while true:
+        let attr = lex.at()
+        if lex.accept("workgroup_size"):
+            if workgroup:
+                return lex.syntax(attr, "duplicate @workgroup_size")
+            workgroup = true
+            lex.need("(")
+            x = lex.number(lex.take())
+            lex.need(",")
+            y = lex.number(lex.take())
+            lex.need(",")
+            z = lex.number(lex.take())
+            lex.need(")")
+        else:
+            lex.need("shader")
+            if stage != 0:
+                return lex.syntax(attr, "duplicate @shader")
+            lex.need("(")
+            stage = lex.ident()
+            if !lex.eq(stage, "vertex") && !lex.eq(stage, "fragment") && !lex.eq(stage, "compute"):
+                return lex.syntax(stage, "@shader requires vertex, fragment, or compute")
+            lex.need(")")
+        if !lex.accept("@"):
+            break
+    if lex.eq(lex.at(), "var"):
+        return lex.syntax(lex.at(), "invalid attributes on a global")
+    if workgroup && (stage == 0 || !lex.eq(stage, "compute")):
+        return lex.syntax(lex.at(), "@workgroup_size requires @shader(compute)")
+    if !workgroup && lex.eq(stage, "compute"):
         x = 1
         y = 1
         z = 1
@@ -229,8 +248,10 @@ uses io:
             lex.need(",")
             if lex.accept(")"):
                 break
-    lex.need("->")
-    if lex.accept("("):
+    if !lex.accept("->"):
+        if sig.kind(k) != sig.COMPUTE:
+            return lex.syntax(lex.at(), "expected ->")
+    else if lex.accept("("):
         if sig.kind(k) != sig.VERTEX:
             return lex.error(t, "only vertex shaders have multiple results")
         sig.output(k, expr.type_id())
@@ -252,6 +273,7 @@ uses io:
     lex.seek(lex.scan(start))
     while lex.kind(lex.at()) != 0:
         let t = lex.take()
-        if lex.col(t) == 1 && lex.eq(t, "@") && lex.eq(lex.at(), "shader"):
+        let attr = lex.eq(lex.at(), "shader") || lex.eq(lex.at(), "workgroup_size")
+        if lex.col(t) == 1 && lex.eq(t, "@") && attr:
             parse(0, 0, 0)
     return sig.size()

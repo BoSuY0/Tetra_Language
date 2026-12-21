@@ -1,0 +1,199 @@
+// Test-only projection of httprt.ParseRequest. Its policy differs from the
+// HTTP/1.1 server's: do not reuse this adapter to admit requests to a server.
+module main
+
+struct Request:
+    status: Int
+    head: http.Head
+    target: http.Span
+    version: http.Span
+    fields: Int
+    consumed: Int
+
+const SHORT_HTTP: Int = 1
+const LARGE_HEAD: Int = 2
+const FIELD_LIMIT: Int = 3
+const LARGE_BODY: Int = 4
+const BAD_REQUEST: Int = 5
+const BAD_HEADER: Int = 6
+const BAD_VERSION: Int = 7
+const BAD_TRANSFER: Int = 8
+
+func span_between(begin: Int, end: Int) -> http.Span:
+    return http.Span(start: begin, size: end - begin)
+
+func find_byte(src: borrow wire.Buffer, begin: Int, end: Int, c: Int) -> Int:
+    var at = begin
+    while at < end && wire.byte_at(src, at) != c:
+        at += 1
+    return at
+
+// The reference splits on CRLF only. A lone CR/LF belongs to the field
+// being validated; it is not a line terminator.
+func crlf(src: borrow wire.Buffer, begin: Int, end: Int) -> Int:
+    var i = begin
+    while i < end - 1:
+        if wire.byte_at(src, i) == 13 && wire.byte_at(src, i + 1) == 10:
+            return i
+        i += 1
+    return end
+
+func request_line(src: borrow wire.Buffer, req: inout Request, end: Int) -> Int:
+    let space = find_byte(src, 0, end, 32)
+    if space <= 0 || space >= end - 1 || wire.byte_at(src, space + 1) != 47:
+        return BAD_REQUEST
+    for i in 0..<space:
+        if !http.is_token(wire.byte_at(src, i)):
+            return BAD_REQUEST
+    let start = space + 1
+    let stop = find_byte(src, start, end, 32)
+    if stop >= end - 1 || find_byte(src, stop + 1, end, 32) != end:
+        return BAD_REQUEST
+    req.version = span_between(stop + 1, end)
+    req.head.keep_alive = http.equals(src, req.version, "HTTP/1.1")
+    if !req.head.keep_alive && !http.equals(src, req.version, "HTTP/1.0"):
+        return BAD_VERSION
+    req.head.method = span_between(0, space)
+    req.target = span_between(start, stop)
+    let question = find_byte(src, start, stop, 63)
+    req.head.path = span_between(start, question)
+    if question < stop:
+        req.head.query = span_between(question + 1, stop)
+    return 0
+
+func decimal_length(src: borrow wire.Buffer, value: http.Span) -> i64:
+    if value.size == 0:
+        return -1i64
+    var number = 0i64
+    let maximum = 9223372036854775807i64
+    for i in 0..<value.size:
+        let digit = wire.byte_at(src, value.start + i) as i64 - 48i64
+        if digit < 0i64 || digit > 9i64 || number > (maximum - digit) / 10i64:
+            return -1i64
+        number = number * 10i64 + digit
+    return number
+
+func request_fields(src: borrow wire.Buffer, req: inout Request, n: Int,
+                    maximum: i64) -> Int:
+    var at = req.head.first_header
+    var framing = false
+    var connection = false
+    var length = 0i64
+    while at < req.head.last_header:
+        let item = http.header_at(src, req.head, at)
+        if item.next <= at:
+            return BAD_HEADER
+        if http.equal_fold(src, item.name, "content-length"):
+            if framing:
+                return BAD_HEADER
+            framing = true
+            length = decimal_length(src, item.value)
+            if length < 0i64:
+                return BAD_HEADER
+            if length > maximum:
+                return LARGE_BODY
+        else if http.equal_fold(src, item.name, "transfer-encoding"):
+            if framing:
+                return BAD_HEADER
+            framing = true
+            if !http.equal_fold(src, item.value, "identity"):
+                return BAD_TRANSFER
+        else if !connection && http.equal_fold(src, item.name, "connection"):
+            connection = true
+            if req.head.keep_alive:
+                req.head.keep_alive = !http.equal_fold(src, item.value, "close")
+            else:
+                req.head.keep_alive = http.equal_fold(src, item.value, "keep-alive")
+        at = item.next
+    if length > (n - req.head.end) as i64:
+        return SHORT_HTTP
+    req.head.length = length as Int
+    req.consumed = req.head.end + req.head.length
+    return 0
+
+func request_status(
+    src: borrow wire.Buffer,
+    n: Int,
+    max_head: Int,
+    max_fields: Int,
+    max_body: i64,
+    req: inout Request
+) -> Int:
+    let end = http.head_end(src, 0, n)
+    if end > max_head || end == 0 && n > max_head:
+        return LARGE_HEAD
+    if end <= 0:
+        return SHORT_HTTP
+    let line = crlf(src, 0, end)
+    let status = request_line(src, req, line)
+    if status != 0:
+        return status
+    req.head.first_header = line + 2
+    req.head.last_header = end - 2
+    req.head.end = end
+    // Field count errors precede syntax errors; syntax precedes framing.
+    var at = line + 2
+    var invalid = false
+    while at < end - 2:
+        let stop = crlf(src, at, end)
+        req.fields += 1
+        if req.fields > max_fields:
+            return FIELD_LIMIT
+        if http.read_header(src, at, stop).next < 0:
+            invalid = true
+        at = stop + 2
+    if invalid:
+        return BAD_HEADER
+    return request_fields(src, req, n, max_body)
+
+func read_request(src: borrow wire.Buffer, n: Int, bytes: Int, fields: Int, body: i64) -> Request:
+    var req = Request(status: 0, head: http.failed(0), target: http.absent(),
+        version: http.absent(),
+        fields: 0,
+        consumed: 0)
+    req.status = request_status(src, n, bytes, fields, body, req)
+    return req
+
+// Preserve raw first-match semantics here. The server's query_parameter
+// decodes escapes and rejects duplicate keys.
+func raw_parameter(src: borrow wire.Buffer, query: http.Span, key: borrow String) -> http.Span:
+    var at = query.start
+    let end = at + query.size
+    while at < end:
+        let next = find_byte(src, at, end, 38)
+        let equal = find_byte(src, at, next, 61)
+        if http.equals(src, span_between(at, equal), key):
+            if equal == next:
+                return http.absent()
+            return span_between(equal + 1, next)
+        at = next + 1
+    return http.absent()
+
+func span_blob(src: borrow wire.Buffer, span: http.Span) -> Int:
+    if span.size == 0:
+        return bin.word(0)
+    return blob(wire.view(src, span.start, span.size))
+
+func write_request(src: borrow wire.Buffer, req: borrow Request) -> Int:
+    bin.byte0(req.status)
+    if req.status != 0:
+        return 0
+    bin.word(req.consumed)
+    bin.word(req.head.length)
+    bit(req.head.keep_alive)
+    bin.word(req.fields)
+    span_blob(src, req.head.method)
+    span_blob(src, req.target)
+    span_blob(src, req.head.path)
+    span_blob(src, req.head.query)
+    span_blob(src, req.version)
+    span_blob(src, http.header(src, req.head, "host"))
+    span_blob(src, raw_parameter(src, req.head.query, "queries"))
+    blob(wire.view(src, req.head.end, req.head.length))
+    var at = req.head.first_header
+    for i in 0..<req.fields:
+        let item = http.header_at(src, req.head, at)
+        span_blob(src, item.name)
+        span_blob(src, item.value)
+        at = item.next
+    return bin.pos()

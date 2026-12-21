@@ -3,18 +3,17 @@
 // Return zero without changing the state when scalar compression is needed.
 module codegen.sha256
 
-import ir.assembly_data as data
 import link.image as bin
 import runtime.host as host
 
 func regs(op: Int, dst: Int, src: Int) -> Int:
     if op >= 0x100:
         if op < 0x200:
-            bin.pair(0x0f, 0x38)
+            bin.pair(0xf, 0x38)
         else:
-            bin.pair(0x0f, 0x3a)
+            bin.pair(0xf, 0x3a)
     else:
-        bin.byte0(0x0f)
+        bin.byte0(0xf)
     return bin.pair(op & 255, 0xc0 + (dst & 7) * 8 + (src & 7))
 
 func packed(op: Int, dst: Int, src: Int) -> Int:
@@ -34,7 +33,7 @@ func memory(op: Int, dst: Int, base: Int, displacement: Int) -> Int:
     bin.byte0(0xf3)
     if base >= 8:
         bin.byte0(0x41)
-    bin.triple(0x0f, op, 0x80 + dst * 8 + (base & 7))
+    bin.triple(0xf, op, 0x80 + dst * 8 + (base & 7))
     return bin.word(displacement)
 
 // Four vectors form a sliding sixteen-word message window. Each SHA256RNDS2
@@ -57,13 +56,13 @@ func block() -> Int:
         memory(0x6f, 0, 6, i * 16)
         packed(0xfe, 0, w)
         regs(0x1cb, 2, 1)
-        shuffle(0x70, 0, 0, 0x0e)
+        shuffle(0x70, 0, 0, 0xe)
         regs(0x1cb, 1, 2)
     packed(0xfe, 1, 8)
     return packed(0xfe, 2, 9)
 
 func branch(condition: Int) -> Int:
-    bin.pair(0x0f, condition)
+    bin.pair(0xf, condition)
     return bin.word(0)
 
 func bind(at: Int) -> Int:
@@ -76,12 +75,12 @@ func compressor() -> Int:
     bin.pair(0x41, 0x50)
     bin.pair(0x41, 0x51)
     bin.pair(0x31, 0xc0)
-    bin.pair(0x0f, 0xa2)
+    bin.pair(0xf, 0xa2)
     bin.triple(0x83, 0xf8, 7)
     let short = branch(0x82)
     bin.byte0(0xb8)
     bin.word(1)
-    bin.pair(0x0f, 0xa2)
+    bin.pair(0xf, 0xa2)
     bin.pair(0x81, 0xe1)
     bin.word(0x80200) // SSSE3, SSE4.1
     bin.pair(0x81, 0xf9)
@@ -90,7 +89,7 @@ func compressor() -> Int:
     bin.byte0(0xb8)
     bin.word(7)
     bin.pair(0x31, 0xc9)
-    bin.pair(0x0f, 0xa2)
+    bin.pair(0xf, 0xa2)
     bin.pair(0xf7, 0xc3)
     bin.word(0x20000000) // SHA
     let absent = branch(0x84)
@@ -109,7 +108,7 @@ func compressor() -> Int:
     let swap = bin.pos()
     for j in 0..<16:
         bin.byte0(j ^ 3)
-    bin.triple(0xf3, 0x44, 0x0f)
+    bin.triple(0xf3, 0x44, 0xf)
     bin.pair(0x6f, 0x15)
     bin.word(swap - bin.pos() - 4)
     memory(0x6f, 3, 7, 0)
@@ -124,7 +123,7 @@ func compressor() -> Int:
     bin.triple(0x49, 0x83, 0xc1)
     bin.byte0(64)
     bin.triple(0x83, 0xe9, 64)
-    bin.pair(0x0f, 0x85)
+    bin.pair(0xf, 0x85)
     bin.word(loop - bin.pos() - 4)
     shuffle(0x70, 3, 1, 0x1b)
     shuffle(0x70, 2, 2, 0xb1)
@@ -144,15 +143,10 @@ func compressor() -> Int:
     bin.pair(0x41, 0x58)
     return bin.triple(0x5f, 0x5e, 0x5b)
 
-pub func blocks() -> Int
-uses io:
-    let start = bin.pos()
+pub func blocks() -> Int:
     if host.no_sse():
         bin.pair(0x31, 0xc0)
     else:
         compressor()
     bin.triple(0x48, 0x83, 0xc4)
-    bin.pair(32, 0x50)
-    let code = data.store(bin.tail(start))
-    bin.rewind(start)
-    return code
+    return bin.pair(32, 0x50)

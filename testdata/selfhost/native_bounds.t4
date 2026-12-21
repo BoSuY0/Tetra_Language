@@ -1,0 +1,138 @@
+// HOST-07. Run once in a fresh directory with a trusted ./verify.
+// The report bytes and SHA-256 vectors do not come from a compiler test run.
+module main
+
+import driver.document as doc
+import driver.spelling as str
+import lib.core.crypto.sha256 as sha
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+
+const LIMIT: Int = 4194304
+var dir: Int
+var output: wire.Buffer
+var errors: wire.Buffer
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(why)
+    return 0
+
+func vector(size: Int, expected: borrow String) -> Int
+uses io:
+    let data = wire.view(output, 0, size)
+    require(files.equal(digest.hex(data), expected), "wrong SHA-256 digest")
+    var state = sha.stream()
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    var at = 0
+    while at < size:
+        var n = size - at
+        if n > 53:
+            n = 53
+        require(sha.update(state, wire.view(output, at, n), work), "failed SHA-256 update")
+        at += n
+    return require(files.equal(digest.finish(state, work), expected), "wrong streamed digest")
+
+func hashes() -> Int
+uses io:
+    vector(0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    wire.put_text(output, 0, "abc")
+    vector(3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    for i in 0..<1000000:
+        wire.put_byte(output, i, 97u8)
+    vector(55, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318")
+    vector(56, "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a")
+    vector(64, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb")
+    return vector(1000000, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+
+func report(toon: Bool, broken: Bool) -> Int:
+    bin.rewind(0)
+    if toon:
+        bin.raw("total: 1\npassed: 1\nfailed: 0\ntarget: linux-x64\nduration_ms: 1\n")
+        bin.raw("files[1]{filename,total,passed,failed,duration_ms}:\n  f.t4,1,1,0,1\n")
+        bin.raw("results[1]{filename,index,name,function_name,exit_code,passed,duration_ms}:\n")
+        bin.raw("  f.t4,0,\"")
+    else:
+        bin.raw("{\"total\":1,\"passed\":1,\"failed\":0,\"target\":\"linux-x64\",")
+        bin.raw("\"duration_ms\":1,\"files\":[{\"filename\":\"f.t4\",\"total\":1,")
+        bin.raw("\"passed\":1,\"failed\":0,\"duration_ms\":1}],\"results\":[{")
+        bin.raw("\"filename\":\"f.t4\",\"index\":0,\"name\":\"")
+    bin.raw("δ")
+    // U+10FFFF, or its incomplete prefix at the end of the string.
+    bin.byte0(244)
+    bin.byte0(143)
+    bin.byte0(191)
+    if !broken:
+        bin.byte0(191)
+    if toon:
+        return bin.raw("\",__tetra_test_0,0,true,1\n")
+    bin.raw("\",\"function_name\":\"__tetra_test_0\",\"exit_code\":0,")
+    return bin.raw("\"passed\":true,\"duration_ms\":1}]}")
+
+func inspect(name: borrow String, toon: Bool, size: Int, broken: Bool) -> Int
+uses io, link:
+    report(toon, broken)
+    while bin.pos() < size:
+        bin.byte0(10)
+    require(bin.pos() == size, "invalid boundary fixture")
+    files.create_mode(dir, str.terminated(str.literal(name)), bin.view(), 384)
+    var cmd = process.command("./verify")
+    defer:
+        process.close_command(cmd)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0 &&
+        cmd.arg("inspect-report") == 0 && cmd.arg(name) == 0, "cannot prepare inspection")
+    let result = supervised.run(cmd, output, errors, 5000)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0,
+        "missing inspection status")
+    let ok = !broken && size <= LIMIT
+    if ok:
+        if result.exit.code != 0:
+            stream.write(2, wire.view(errors, 0, result.stderr_len))
+        require(result.exit.code == 0 && result.stderr_len == 0, "valid report refused")
+        var d = doc.allocate(4096)
+        defer:
+            doc.close(d)
+        return require(wire.copy(d.body, 0, output, 0, result.stdout_len) &&
+            doc.parse(d, result.stdout_len) == 0 &&
+            doc.matches(d, doc.field(d, 0, "schema"), "tetra.verify.inspection.v1") &&
+            doc.token(d, doc.field(d, 0, "source_verified")).kind == codec.FALSE &&
+            doc.token(d, doc.field(d, 0, "test_failure")).kind == codec.FALSE &&
+            doc.integer(d, 0, "total") == 1 && doc.integer(d, 0, "passed") == 1 &&
+            doc.integer(d, 0, "failed") == 0,
+            "inspection changed the verdict or issued a source pass")
+    return require(result.exit.code == 2 && result.stdout_len == 0 && result.stderr_len > 0,
+        "invalid report accepted or missing diagnostic")
+
+func main() -> Int
+uses io, link:
+    str.start()
+    dir = files.directory(-100, wire.text_view("."), false)
+    require(dir >= 0, "cannot open fixture directory")
+    output = wire.allocate(1000000)
+    errors = wire.allocate(4096)
+    defer:
+        linux.close(dir as i64)
+        wire.close(output)
+        wire.close(errors)
+    require(output.status == 0 && errors.status == 0, "buffer allocation failed")
+    hashes()
+    inspect("below.json", false, LIMIT - 1, false)
+    inspect("exact.json", false, LIMIT, false)
+    inspect("above.json", false, LIMIT + 1, false)
+    inspect("broken.json", false, LIMIT, true)
+    inspect("below.toon", true, LIMIT - 1, false)
+    inspect("exact.toon", true, LIMIT, false)
+    inspect("above.toon", true, LIMIT + 1, false)
+    inspect("broken.toon", true, LIMIT, true)
+    return stream.write(1, wire.text_view("6 SHA-256 vectors and 8 report boundaries passed\n"))

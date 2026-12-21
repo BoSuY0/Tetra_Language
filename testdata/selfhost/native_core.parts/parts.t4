@@ -1,0 +1,119 @@
+module main
+
+const PRIMARY: String = "core/parts/math.t4"
+const FRAGMENT: String = "core/parts/math.parts/extra.t4"
+
+func benchmark(target0: borrow String) -> Int
+uses io, link:
+    let prefix = str.join(0, "bench --target ", str.literal(target0))
+    let args = str.join(prefix, " ", str.literal(PRIMARY))
+    invoke(str.join(args, " --iterations=3", 0), 0)
+    require(includes(stdout(), "BENCH counter: 3 iterations"), "wrong iteration count")
+    invoke(str.join(args, " --iterations=4", 0), 1)
+    return require(includes(stdout(), "FAIL counter") || includes(stderr(), "FAIL counter"),
+        "benchmark did not reach failing iteration")
+
+func siblings(list: Bool) -> Int
+uses io:
+    if list:
+        let first = inventory(2)
+        let other = identity(first, FRAGMENT, 0, "part")
+        identity(other, PRIMARY, 0, "first")
+        return string(other, "inputs_sha256")
+    let f = array("files", 2)
+    require(str.is(string(f, "filename"), FRAGMENT) && str.is(string(next(f), "filename"), PRIMARY),
+        "wrong fragment file order")
+    let second = result(results(2, 2), FRAGMENT, 0, "part", 0)
+    return result(second, PRIMARY, 0, "first", 0)
+
+func timing(start: Int, key: borrow String) -> Int
+uses io:
+    require(wire.equals_text(errors, start, key), "missing timing field")
+    let first = start + key.len
+    var i = first
+    while i < diagnostic && wire.byte_at(errors, i) >= 48 && wire.byte_at(errors, i) <= 57:
+        i += 1
+    require(i > first && i < diagnostic && wire.byte_at(errors, i) == 32, "invalid timing")
+    return i
+
+func cached(hits: Int) -> Int
+uses io, link:
+    json("test --jobs=2 --timings --test-cache --require-tests --report=json core/parts", 0)
+    siblings(false)
+    var offset = 0
+    if hits == 1:
+        require(includes(stderr(), "invalid runner size"), "damaged cache not diagnosed")
+        while offset < diagnostic && !wire.equals_text(errors, offset, "test timings:"):
+            offset += 1
+    let a = timing(offset, "test timings: discovery_ns=")
+    let b = timing(a, " compile_ns=")
+    let c = timing(b, " wait_ns=")
+    let d = timing(c, " execute_ns=")
+    let end = timing(d, " wall_ns=")
+    let key = str.join(0, " file_workers=2 cache_hits=", number(hits))
+    let value = str.text(str.join(key, " ", 0))
+    return require(bin.compare(paths.slice(stderr(), end, end + value.len), value) == 0,
+        "wrong cache hits or worker count")
+
+func damage_runner() -> Int
+uses io:
+    let dir = files.directory(-100, wire.text_view("core/cache/tetra/test-runners"), false)
+    require(dir >= 0, "missing runner cache")
+    entries.start(0)
+    var file = 0
+    var count = 0
+    while entries.advance(dir, 0):
+        let name = entries.name(0)
+        if entries.kind(0) == 8 && wire.view_byte(name, 0) != 46:
+            let id = str.intern(name)
+            if file == 0 || str.compare(id, file) < 0:
+                file = id
+            count += 1
+    require(count == 2, "unexpected cache population")
+    let fd = files.open(dir, str.text(file), 2048)
+    require(fd >= 0, "missing runner")
+    let mode = files.snapshot(fd)
+    linux.close(fd as i64)
+    files.replace(dir, str.terminated(file), wire.text_view("broken"), mode)
+    return linux.close(dir as i64) as Int
+
+func parts(check: Bool) -> Int
+uses io, link:
+    let dir = files.create_dir(work, wire.text_view("parts"))
+    let sub = files.create_dir(dir, wire.text_view("math.parts"))
+    bin.raw("module math\nvar n: Int\n\nfunc answer() -> Int:\n    return 42\n\n")
+    bin.raw("test \"first\":\n    print(\"captured\\n\")\n    expect answer() == 42\n\n")
+    bin.raw("bench \"counter\":\n    n += 1\n    expect n < 4\n")
+    source(dir, str.literal("math.t4"), bin.view())
+    bin.rewind(0)
+    fixture(sub, "extra.t4", "module math\ntest \"part\":\n    expect answer() == 42\n")
+    if check:
+        run("test -I . core/parts/math.parts/extra.t4", 0)
+        identical("PASS part\nTetra tests: 1/1 passed\n")
+        json("test -I . --format=json --report=json core/parts core/parts/math.t4", 0)
+        siblings(false)
+        json("test -I . --list --report=json --jobs=2 core/parts", 0)
+        let hash = siblings(true)
+        let listed = str.intern(stdout())
+        json("test -I . --list --report=json --jobs=1 core/parts", 0)
+        require(listed == str.intern(stdout()), "unstable fragment inventory")
+        cached(0)
+        cached(2)
+        damage_runner()
+        cached(1)
+        cached(2)
+        fixture(sub, "extra.t4", "module math\ntest \"part\":\n    expect answer() != 41\n")
+        json("test -I . --list --report=json core/parts", 0)
+        require(hash != siblings(true), "stale parent fingerprint")
+        cached(0)
+        run("test -I . --jobs=2 --nocapture core/parts", 0)
+        identical("PASS part\ncaptured\nPASS first\nTetra tests: 2/2 passed\n")
+        run("test -I . core/parts/math.t4", 0)
+        identical("PASS first\nTetra tests: 1/1 passed\n")
+        run("test -I . --nocapture core/parts/math.t4", 0)
+        identical("captured\nPASS first\nTetra tests: 1/1 passed\n")
+        run("test -I . --format=toon core/parts", 0)
+        require(includes(stdout(), "passed: 2"), "incorrect TOON result")
+        benchmark("linux-x64")
+    linux.close(sub as i64)
+    return linux.close(dir as i64) as Int

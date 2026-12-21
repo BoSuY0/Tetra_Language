@@ -3,6 +3,7 @@
 module frontend.constants
 
 import frontend.lexer as lex
+import frontend.mutations as mutations
 import ir.code as ir
 import ir.members as members
 import runtime.host as host
@@ -176,9 +177,11 @@ uses io:
         if current_type != 1:
             return lex.syntax(t, "expected a signed integer constant")
         if lex.eq(t, "-"):
+            mutations.negation(t, current_type)
             return checked(t, -(n as i64))
         return ~n
     if lex.eq(t, "true") || lex.eq(t, "false"):
+        mutations.record(t, 2)
         return boolean(lex.eq(t, "true"))
     if lex.kind(t) == 2:
         current_type = lex.literal_type(t)
@@ -219,10 +222,12 @@ uses io:
                 n = n & rhs
             continue
         if rank == 3 && current_type == left && (left == 1 || left == 2):
+            mutations.record(op, left)
             n = boolean((n == rhs) == lex.eq(op, "=="))
             continue
         if left != 1 || current_type != 1:
             return lex.syntax(op, "expected i32 constant operands")
+        mutations.record(op, left)
         if lex.eq(op, "<"):
             n = boolean(n < rhs)
         else if lex.eq(op, ">"):

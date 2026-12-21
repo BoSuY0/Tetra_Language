@@ -1,0 +1,23 @@
+// Shared projection of the validated historical snapshot. Keep support
+// files even when only a transitive import or a Capsule can name them.
+module tools.native_corpus
+
+import lib.core.wire as wire
+import runtime.files as files
+
+pub const SIZE: Int = 33249751
+pub const COUNT: Int = 2266
+
+pub func magic() -> wire.View:
+    return wire.text_view("tetra.corpus.20261214.v1\n")
+
+pub func fingerprint() -> wire.View:
+    return wire.text_view("223a67d5007b44113824a985d8cb9a9a936deab4f4e9b67de46ed0694baf78f3")
+
+pub func included(path: wire.View) -> Bool:
+    let leaf = files.basename(path)
+    if path.len >= 6 && files.equal(wire.View(data: path.data, len: 6), "tools/"):
+        return false
+    return !(files.ends(leaf, ".go") ||
+             files.equal(leaf, "go.mod") || files.equal(leaf, "go.sum") ||
+             files.equal(leaf, "go.work") || files.equal(leaf, "go.work.sum"))

@@ -1,0 +1,142 @@
+// Validate all function bodies. Branch tables here target only empty
+// block signatures. The outer frame can return zero or one value.
+module main
+
+var locals: [4096]Int
+var local_count: Int
+var stack: [4096]Int
+var height: Int
+var floors: [256]Int
+var dead: [256]Bool
+var depth: Int
+
+func push(t: Int) -> Bool:
+    if t == 0:
+        return true
+    if height == 4096:
+        return false
+    stack[height] = t
+    height += 1
+    return true
+
+func pop(t: Int) -> Bool:
+    if t == 0:
+        return true
+    if height == floors[depth]:
+        return dead[depth]
+    height -= 1
+    return stack[height] == t
+
+func abandon() -> Bool:
+    height = floors[depth]
+    dead[depth] = true
+    return true
+
+func invoke() -> Bool:
+    let f = uint()
+    if f >= functions:
+        return false
+    let t = signatures[f]
+    var j = arity[t]
+    while j > 0:
+        j -= 1
+        if !pop(parameters[16 * t + j]):
+            return false
+    return push(results[t])
+
+func instruction(op: Int, result: Int) -> Bool:
+    if op == 0:
+        return abandon()
+    if op == 2 || op == 3 || op == 4:
+        if depth == 255 || byte() != 64 || op == 4 && !pop(I32):
+            return false
+        depth += 1
+        floors[depth] = height
+        dead[depth] = false
+        return true
+    if op == 14:
+        let n = uint()
+        if n > 4096 || !pop(I32):
+            return false
+        for i in 0..<(n + 1):
+            if uint() >= depth:
+                return false
+        return abandon()
+    if op == 15:
+        return pop(result) && abandon()
+    if op == 16:
+        return invoke()
+    if op == 32 || op == 33:
+        let id = uint()
+        if id >= local_count:
+            return false
+        if op == 32:
+            return push(locals[id])
+        return pop(locals[id])
+    if op == 35 || op == 36:
+        if uint() >= globals:
+            return false
+        if op == 35:
+            return push(I32)
+        return pop(I32)
+    if op == 41 || op == 54:
+        let align = uint()
+        uint()
+        if op == 41:
+            return align <= 3 && pop(I32) && push(I64)
+        return align <= 2 && pop(I32) && pop(I32)
+    if op == 65:
+        return signed(false) && push(I32)
+    if op == 66:
+        return signed(true) && push(I64)
+    if op == 75 || op == 106 || op == 107:
+        return pop(I32) && pop(I32) && push(I32)
+    if op == 167:
+        return pop(I64) && push(I32)
+    if op == 173:
+        return pop(I32) && push(I64)
+    return false
+
+func function_body(t: Int) -> Bool:
+    local_count = arity[t]
+    for j in 0..<local_count:
+        locals[j] = parameters[16 * t + j]
+    let count = uint()
+    if count > 4096:
+        return false
+    for j in 0..<count:
+        let n = uint()
+        let kind = value_type()
+        if n > 4096 - local_count:
+            return false
+        for k in 0..<n:
+            locals[local_count] = kind
+            local_count += 1
+    height = 0
+    depth = 0
+    dead[0] = false
+    while offset < limit && !invalid:
+        let op = byte()
+        if op == 11:
+            if depth == 0:
+                return offset == limit && pop(results[t]) && height == 0
+            if height != floors[depth]:
+                return false
+            depth -= 1
+        else if !instruction(op, results[t]):
+            return false
+    return false
+
+func code_section() -> Bool:
+    let end = limit
+    if uint() != functions - imports:
+        return false
+    for f in imports..<functions:
+        let n = uint()
+        if invalid || n > end - offset:
+            return false
+        limit = offset + n
+        if !function_body(signatures[f]):
+            return false
+        limit = end
+    return !invalid

@@ -1,0 +1,282 @@
+// HTTP and PostgreSQL share the encoding driver's worker and replay format.
+module main
+
+const HTTP: Int = 81
+const PG_FRAME: Int = 71
+
+func protocol_hash() -> String:
+    if encoding == HTTP:
+        if fixed_table == 1:
+            return "8b3bbb03e2e7c63eed253231318d4b665785226b7b6204938cd063d27b0198c4"
+        if fixed_table == 2:
+            return "364b1e71cfd30bbda2dee8324558874cbb3b3d48e518c3b9f7d2574e8a2894cf"
+        return "2150fe1894d2f696c9cb22eb884c1e9184ca07fdf8f57af6f506638ca16a0388"
+    if encoding == PG_FRAME:
+        if fixed_table == 1:
+            return "1a6c5f7dcc5ba3b6939c90481940c7fb7fb52baec27f3c8fc96ac51fe7bc9b56"
+        if fixed_table == 2:
+            return "0257a8b7cab049638d8d90c8a61bf3c7afdaac882fcac97b884271af8ea50e6b"
+        return "5f2991dd26f6ef5af35da05dd765caeb089e513d59b8c3a3d16f0596e890de6a"
+    return ""
+
+func check_protocol_seeds(hash: Int) -> Int
+uses io:
+    if encoding == HTTP:
+        return require(str.is(hash,
+            "84fda93777f1bcd080353419c776d5225830fe858d1ad4f014d3cfb30a8b2afd"),
+            "http registration drift")
+    if encoding == PG_FRAME:
+        return require(str.is(hash,
+            "fbbc219ed680b938e5ab03de9c69e931b37a89621313967c595c4620d5f2c9c9"),
+            "pg-frame registration drift")
+    return host.fail("unknown protocol")
+
+func audit_protocols() -> Int
+uses io:
+    pinned(-100, "compiler/runtime/httprt/http1.go",
+        "dc201164eea6ea8146da0eab3817c8cea2384b78d414c6d807dbe66e25437cd9")
+    pinned(-100, "compiler/runtime/httprt/http1_test.go",
+        "9bc183c107b513f5372c17665fcf531ae655d522f1d4e5bb69e086c602cc7df4")
+    pinned(-100, "compiler/runtime/httprt/framing.go",
+        "5671fcd82095f6d4da98922c2aae8651b9a16f6556ba9fa7aea75e840f654978")
+    pinned(-100, "compiler/runtime/httprt/framing_test.go",
+        "ff1e5e839f37449ccfe639f9fffe6ec63cd4cd5e9a805f5200c0239abd2d99e6")
+    pinned(-100, "compiler/runtime/httprt/request_view.go",
+        "f93008dff1ecd5f0273588368bbaea7ceb2e1ceb7d5894cd0f5f921c6090c717")
+    pinned(-100, "compiler/runtime/httprt/request_view_test.go",
+        "a3b7fd65f7ff80dca61fbf51c68c1228cd96f50357823e35240e5bc75f15147c")
+    pinned(-100, "compiler/runtime/pgrt/wire.go",
+        "0bee02c7b389522f4a9ff66cd4794861a9145366f71aa22a63096c886454c1a1")
+    pinned(-100, "compiler/runtime/pgrt/wire_test.go",
+        "1549efe8a2e411d154981b6bc9bcc5d64f189ac3f0f57e28f4c46dc639f34ac1")
+    no_regressions("compiler/runtime/httprt/testdata/fuzz/FuzzHTTPParseRequest")
+    no_regressions("compiler/runtime/pgrt/testdata/fuzz/FuzzReadFrameDoesNotPanic")
+    encoding = HTTP
+    let requests = corpus()
+    encoding = PG_FRAME
+    let frames = corpus()
+    encoding = HTTP
+    encoding_registration(requests, true)
+    bin.byte0(10)
+    encoding = PG_FRAME
+    encoding_registration(frames, true)
+    bin.byte0(10)
+    encoding = 0
+    bin.send(1)
+    return bin.rewind(0)
+
+func protocol_seed(i: Int) -> Int:
+    if encoding == HTTP:
+        if i == 0:
+            return bin.raw("GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        if i == 1:
+            bin.raw("GET /a HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            return bin.raw("GET /b HTTP/1.1\r\n\r\n")
+        if i == 2:
+            return bin.raw("POST /echo HTTP/1.1\r\nContent-Length: 4\r\n\r\nping")
+        if i == 3:
+            return bin.raw("GET / HTTP/2.0\r\n\r\n")
+        if i == 4:
+            return bin.raw("GET / HTTP/1.1\r\nBroken\r\n\r\n")
+    if encoding == PG_FRAME:
+        if i == 0:
+            return bin.raw("R\x00\x00\x00\x08\x00\x00\x00\x00")
+        if i == 1:
+            return bin.raw("Z\x00\x00\x00\x05I")
+        if i == 2:
+            return bin.raw("T\x00\x00\x00\x04")
+        if i == 3:
+            return bin.raw("R\x00\x00\x00\x03")
+        if i == 4:
+            return bin.raw("D\x00\x00\x04\x01")
+    return -1
+
+func protocol_property(i: Int) -> Int:
+    if encoding == HTTP:
+        if i == 0:
+            bin.raw("GET /plaintext HTTP/1.1\r\nHost: localhost\r\n")
+            return bin.raw("Connection: keep-alive\r\n")
+        if i == 1:
+            bin.raw("GET /plaintext HTTP/1.1\r\nHost: localhost\r\n")
+            bin.raw("Connection: keep-alive\r\n\r\nGET /json HTTP/1.1\r\n")
+            return bin.raw("Host: localhost\r\nConnection: close\r\n\r\n")
+        if i == 2:
+            return bin.raw("GET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        if i == 3:
+            bin.raw("POST /echo HTTP/1.1\r\nHost: localhost\r\n")
+            return bin.raw("Content-Length: 4\r\n\r\nping")
+        if i == 4:
+            return bin.raw("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\npin")
+        if i == 5:
+            bin.raw("POST /echo HTTP/1.1\r\nHost: localhost\r\n")
+            return bin.raw("Content-Length: 5\r\n\r\nhello")
+        if i == 6:
+            bin.raw("POST /echo HTTP/1.1\r\nHost: localhost\r\n")
+            return bin.raw("Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+        if i == 7:
+            return bin.raw("GET /queries?queries=20&unused=yes HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        if i == 8:
+            return bin.raw("GET /only-two-parts\r\n\r\n")
+        if i == 9:
+            return bin.raw("GET / HTTP/2.0\r\n\r\n")
+        if i == 10:
+            return bin.raw("GET / HTTP/1.1\r\nNoColon\r\n\r\n")
+        if i == 11:
+            return bin.raw("POST / HTTP/1.1\r\nContent-Length: nope\r\n\r\n")
+        if i == 12:
+            return bin.raw("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3\r\nD: 4\r\nE: 5\r\n\r\n")
+        if i == 13:
+            bin.raw("GET / HTTP/1.1\r\n")
+            bin.raw("Long: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+            return bin.raw("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\r\n")
+        if i == 14:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Content-Length: 0\r\nContent-Length: 5\r\n\r\nHELLO")
+        if i == 15:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Content-Length: 5\r\nContent-Length: 5\r\n\r\nHELLO")
+        if i == 16:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Content-Length: 0\r\ncontent-length: 5\r\n\r\nHELLO")
+        if i == 17:
+            return bin.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length:\r\n\r\nHELLO")
+        if i == 18:
+            return bin.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: +5\r\n\r\nHELLO")
+        if i == 19:
+            return bin.raw("POST / HTTP/1.1\r\nHost: local\r\nContent-Length: 0, 5\r\n\r\nHELLO")
+        if i == 20:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Content-Length: 25000000000000000000\r\n\r\nHELLO")
+        if i == 21:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Content-Length: 0\r\nTransfer-Encoding: identity\r\n\r\nHELLO")
+        if i == 22:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Transfer-Encoding: identity\r\nContent-Length: 0\r\n\r\nHELLO")
+        if i == 23:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            bin.raw("Transfer-Encoding: identity\r\n")
+            return bin.raw("Transfer-Encoding: identity\r\n\r\nHELLO")
+        if i == 24:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Transfer-Encoding: identity\r\nTransfer-Encoding: chunked\r\n\r\nHELLO")
+        if i == 25:
+            return bin.raw("POST / HTTP/1.1\r\nHost: local\r\nTransfer-Encoding:\r\n\r\nHELLO")
+        if i == 26:
+            bin.raw("POST / HTTP/1.1\r\nHost: local\r\n")
+            return bin.raw("Transfer-Encoding: chunked\r\n\r\nHELLO")
+        if i == 27:
+            bin.raw("POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n")
+            return bin.raw("HELLOGET / HTTP/1.1\r\n\r\n")
+        if i == 28:
+            bin.raw("POST / HTTP/1.1\r\ncontent-length: 005\r\n\r\n")
+            return bin.raw("HELLOGET / HTTP/1.1\r\n\r\n")
+        if i == 29:
+            return bin.raw("POST / HTTP/1.1\r\nContent-Length: 9223372036854775807\r\n\r\n")
+        if i == 30:
+            return bin.raw("GET / HTTP/1.1\r\n\r\n")
+        if i == 31:
+            return bin.raw("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
+        if i == 32:
+            return bin.raw("GET / HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: identity\r\n\r\n")
+        if i == 33:
+            return bin.raw("GET / HTTP/1.1\r\nHost: local\r\nConnection: keep-alive, close\r\n\r\n")
+        if i == 34:
+            return bin.raw("GET / HTTP/1.1\r\nHost: local\r\nX: \tA\t b  \r\n\r\n")
+        if i == 35:
+            return bin.raw("")
+    if encoding == PG_FRAME:
+        if i == 0:
+            return bin.raw("R\x00\x00\x00\x03")
+        if i == 1:
+            return bin.raw("D\x00\x00\x04\x01")
+        if i == 2:
+            return bin.raw("")
+        if i == 3:
+            return bin.raw("Z")
+        if i == 4:
+            return bin.raw("Z\x00\x00\x00")
+        if i == 5:
+            return bin.raw("Z\x00\x00\x00\x06")
+        if i == 6:
+            return bin.raw("Z\x00\x00\x00\x06A")
+        if i == 7:
+            return bin.raw("Z\x00\x00\x00\x06AB")
+        if i == 8:
+            return bin.raw("R\x00\x00\x00\x08\x00\x00\x00\x00Z\x00\x00\x00\x05I")
+        if i == 9:
+            return bin.raw("Z\xff\xff\xff\xff")
+        if i == 10:
+            return bin.raw("T\x80\x00\x00\x00")
+        if i == 11:
+            return bin.raw("X\x00\x00\x04\x05")
+        if i == 12:
+            return bin.raw("\x00\x00\x00\x00\x04")
+        if i == 13:
+            return bin.raw("D\x00\x00\x00\x00")
+        if i == 14:
+            return bin.raw("D\x00\x00\x00\x05\xff")
+    return -1
+
+func postgres_vector(n: Int) -> Int:
+    var length = n % 257
+    var size = length + 4
+    let kind = n % 8
+    if kind == 1:
+        size = n / 8 % 4
+    if kind == 2:
+        size = 1029 + n
+    if kind == 3:
+        size = 1028
+        length = 1024
+    if kind == 4:
+        size += 1
+    if kind == 5:
+        size = 4
+    if kind == 6:
+        size = (-2147483647 - 1) + n
+    bin.triple(n, size >> 24, size >> 16)
+    bin.pair(size >> 8, size)
+    for j in 0..<length:
+        bin.byte0(n + j * 59)
+    return bin.pos()
+
+func http_vector(n: Int) -> Int:
+    let kind = n % 8
+    if kind == 0:
+        bin.raw("GET /")
+        bin.number(n)
+        bin.raw("?queries=")
+        bin.number(n)
+        return bin.raw("&z HTTP/1.1\r\nHost: x\r\n\r\n")
+    if kind == 1:
+        bin.raw("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: ")
+        bin.number(n % 67 + n / 8 % 2)
+        bin.raw("\r\n\r\n")
+        let length = n % 67
+        for j in 0..<length:
+            bin.byte0(120)
+        return bin.pos()
+    if kind == 2:
+        bin.raw("GET / HTTP/1.1\r\nHost: x\r\n")
+        let fields = 62 + n / 8 % 4
+        for j in 0..<fields:
+            bin.raw("X:\r\n")
+        return bin.raw("\r\n")
+    if kind == 3:
+        bin.raw("GET / HTTP/1.1\r\nHost: x\r\nX: ")
+        let length = 8158 + n / 8 % 4
+        for j in 0..<length:
+            bin.byte0(97)
+        return bin.raw("\r\n\r\n")
+    if kind == 4:
+        bin.raw("GET / HTTP/1.0\r\nX: ")
+        bin.number(n)
+        return bin.raw("\r\nConnection: keep-alive\r\n\r\n")
+    if kind == 5:
+        bin.raw("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: ")
+        bin.number(1048575 + n / 8 % 3)
+        return bin.raw("\r\n\r\n")
+    bin.raw("GET /")
+    bin.number(n)
+    return bin.raw(" HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\nTAIL")

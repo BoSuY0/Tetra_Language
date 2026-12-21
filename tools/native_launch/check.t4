@@ -1,0 +1,195 @@
+// Read a completed trial without invoking its compiler, verifier or harness.
+module main
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.output as bin
+import runtime.stream as stream
+import tools.native_launch.pair as pair
+
+var root: Int
+var lane: Int
+var step: Int
+var raw: wire.Buffer
+var d: doc.Document
+var leaves: [510]Int
+var pins: [510]Int
+var ids: [14]Int
+var inputs: [14]Int
+var facts: [14]Int
+var reports: Int
+var bound: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        if lane != 0:
+            let mark = bin.pos()
+            str.emit(lane)
+            bin.raw(" command ")
+            bin.number(step)
+            bin.raw(": ")
+            stream.write(2, bin.tail(mark))
+        return host.fail(reason)
+    return 0
+
+// Only the reviewed driver can be absolute. Resolve every retained input
+// under the trial root one ordinary directory at a time, without creation.
+func open_leaf(path: Int) -> Int
+uses io:
+    let name = str.text(path)
+    var parent = root
+    var start = 0
+    for i in 0..<(name.len + 1):
+        if i == name.len || wire.view_byte(name, i) == 47:
+            let part = paths.slice(name, start, i)
+            require(part.len > 0 && !files.equal(part, ".") && !files.equal(part, ".."),
+                "invalid trial path")
+            let last = i == name.len
+            var fd = -1
+            if last:
+                fd = files.open(parent, part, 2048)
+            else:
+                fd = files.directory(parent, part, false)
+            if parent != root:
+                linux.close(parent as i64)
+            if fd < 0 || last && files.kind(fd) != 8:
+                return host.failure("missing trial input: ", name)
+            parent = fd
+            start = i + 1
+    return parent
+
+func get(path: Int) -> wire.View
+uses io:
+    let fd = open_leaf(path)
+    let length = files.contents(fd, raw)
+    linux.close(fd as i64)
+    require(length >= 0, "trial record exceeds readback limit")
+    return wire.view(raw, 0, length)
+
+func manifest(driver: Int, pin: Int, count: Int = 510, verifier: Int = 5) -> Int
+uses io:
+    require(count > 1 && count <= leaves.len, "invalid trial size")
+    bound = count
+    let bytes = get(str.literal("evidence.sha256"))
+    require(str.intern(digest.hex(bytes)) == pin, "unexpected trial manifest")
+    var at = 0
+    for i in 0..<bound:
+        let end = lines.end(bytes, at)
+        require(end > at + 66 && end < bytes.len &&
+            files.equal(paths.slice(bytes, at + 64, at + 66), "  "), "invalid evidence row")
+        let path = str.intern(paths.slice(bytes, at + 66, end))
+        for j in 0..<i:
+            require(leaves[j] != path, "duplicate evidence path")
+        leaves[i] = path
+        pins[i] = str.intern(paths.slice(bytes, at, at + 64))
+        var fd = -1
+        if i == 1:
+            require(path == driver, "wrong driver path")
+            fd = files.open(-100, str.text(driver), 2048)
+            require(fd >= 0 && files.kind(fd) == 8, "missing trial driver")
+        else:
+            fd = open_leaf(path)
+        let actual = str.intern(digest.measure(fd).hash)
+        linux.close(fd as i64)
+        if actual != pins[i]:
+            return host.failure("changed trial input: ", str.text(path))
+        at = end + 1
+    require(at == bytes.len && str.is(leaves[0], "tetra") && str.is(pins[0], pair.CC),
+        "wrong trial compiler or manifest size")
+    if verifier >= 0:
+        require(verifier < bound && str.is(leaves[verifier], "coordinator") &&
+            str.is(pins[verifier], pair.VERIFY), "wrong trial coordinator")
+    return 0
+
+func measured(name: Int) -> wire.View
+uses io:
+    for i in 0..<bound:
+        if leaves[i] == name:
+            let bytes = get(name)
+            require(str.intern(digest.hex(bytes)) == pins[i], "changed trace during readback")
+            return bytes
+    host.failure("unbound trial input: ", str.text(name))
+    return wire.text_view("")
+
+func traced(suffix: borrow String) -> wire.View
+uses io:
+    let mark = bin.pos()
+    str.emit(lane)
+    bin.raw("/commands/")
+    bin.number(step)
+    bin.raw(suffix)
+    return measured(str.capture(mark))
+
+func parse(bytes: wire.View) -> Int
+uses io:
+    return require(bytes.len > 0 && wire.put_view(d.body, 0, bytes) &&
+        doc.parse(d, bytes.len) == 0 && doc.token(d, 0).kind == codec.OBJECT, "invalid result JSON")
+
+func field(row: Int, key: borrow String) -> Int
+uses io:
+    let i = doc.field(d, row, key)
+    require(i > 0 && doc.token(d, i).kind == codec.STRING, "missing or repeated string field")
+    return str.intern(doc.string(d, i))
+
+func attempt(prefix: borrow String) -> Int
+uses io:
+    let id = field(0, "attempt")
+    let path = str.text(id)
+    let leaf = files.basename(path)
+    require(lines.prefix(path, prefix) && path.len == prefix.len + leaf.len &&
+        leaf.len >= 21 && leaf.len <= 30 && wire.view_byte(leaf, 19) == 45, "invalid attempt path")
+    for i in 0..<leaf.len:
+        let c = wire.view_byte(leaf, i)
+        require(i == 19 || c >= 48 && c <= 57, "invalid attempt ID")
+    for j in 1..<step:
+        require(ids[j] != id, "attempt reused")
+    ids[step] = id
+    return paths.join(lane, id)
+
+func retained(dir: Int, name: borrow String, expected: Int) -> Int
+uses io:
+    let bytes = get(paths.child(dir, name))
+    require(str.intern(digest.hex(bytes)) == expected, "retained result hash differs")
+    return parse(bytes)
+
+func main() -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    let trial = host.next_arg(0)
+    let driver = host.next_arg(trial)
+    let pin = host.next_arg(driver)
+    raw = wire.allocate(1048577)
+    d = doc.allocate(1048577)
+    defer:
+        wire.close(raw)
+        doc.close(d)
+    if host.argument(trial, "source-ci"):
+        return source_comparison(driver, end)
+    if host.argument(trial, "failed-report") && driver < end && pin == end:
+        let n = files.read(-100, host.argument_view(driver), raw)
+        require(n > 0, "missing report")
+        parse(wire.view(raw, 0, n))
+        return report(2, 1)
+    if pin >= end || host.next_arg(pin) != end:
+        return host.usage_error("check TRIAL DRIVER MANIFEST_SHA256 | failed-report PATH")
+    root = files.directory(-100, host.argument_view(trial), false)
+    require(root >= 0, "missing trial directory")
+    let exe = paths.absolute(str.intern(host.argument_view(driver)))
+    manifest(exe, str.intern(host.argument_view(pin)))
+    inspect("direct", 0)
+    inspect("installed", 1)
+    inspect("alias", 2)
+    inspect("wrapper", 3)
+    linux.close(root as i64)
+    require(reports == 32, "incomplete trial reports")
+    return stream.write(1, wire.text_view("Verified 510 entries, 52 commands and 32 reports.\n"))

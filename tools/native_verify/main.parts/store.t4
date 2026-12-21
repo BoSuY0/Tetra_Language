@@ -1,0 +1,76 @@
+// Locks stay open until the command exits. CLOEXEC keeps them out of the
+// launched compiler. Maintenance cannot race an active run or replay.
+module main
+
+func lock_store(exclusive: Bool, create: Bool) -> Int
+uses io:
+    var dir = history_store(false)
+    if dir < 0 && create:
+        let base = files.directory(-100, wire.text_view(".cache"), true)
+        if base < 0:
+            return reject("cannot create verification cache")
+        dir = files.directory(base, wire.text_view("native-verify"), true)
+        linux.close(base as i64)
+        if dir < 0 || !files.owned_directory(dir, false):
+            return reject("cannot create verification store")
+    if dir < 0:
+        return -1
+    var flags = 5u64
+    if exclusive:
+        flags = 6u64
+    if linux.syscall2(73u64, dir as u64, flags) != 0i64:
+        return reject("verification store is busy or cannot be locked")
+    return dir
+
+func archive_store(create: Bool) -> Int
+uses io:
+    let cache_fd = files.directory(-100, wire.text_view(".cache"), false)
+    if cache_fd < 0:
+        return reject("missing verification cache")
+    let dir = files.directory(cache_fd, wire.text_view("native-verify-archive"), create)
+    linux.close(cache_fd as i64)
+    if dir == -2 && !create:
+        return -1
+    if dir < 0 || !files.owned_directory(dir, true):
+        return reject("expected a private verification archive")
+    return dir
+
+func position(id: Int) -> Int
+uses io:
+    var low = 0
+    var high = name_count
+    while low < high:
+        let mid = (low + high) / 2
+        let order = str.compare(names[mid], id)
+        if order == 0:
+            return mid
+        if order < 0:
+            low = mid + 1
+        else:
+            high = mid
+    return -1
+
+// Only a maintenance worker can read its root record from the archive.
+// All proof links still have to resolve against the active store.
+var archive_id: Int
+
+// Read one attempt in an isolated process with empty compiler and registry
+// state. A crash or malformed record never becomes an empty observation.
+func survey(d: inout doc.Document, id: Int, detail: Bool, archived: Bool) -> Int
+uses io:
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        if archived:
+            archive_id = id
+        history_output = pipe
+        with_cases = detail
+        inspect_native(d, id)
+        linux.syscall1(231u64, 0u64)
+    let n = read_worker(pid, pipe)
+    if n <= 0 || !wire.put_view(d.body, 0, wire.view(scratch, 0, n)) ||
+       doc.parse(d, n) != 0 || field(d, 0, "attempt") != id:
+        return reject("cannot validate recorded attempt")
+    return field(d, 0, "state")

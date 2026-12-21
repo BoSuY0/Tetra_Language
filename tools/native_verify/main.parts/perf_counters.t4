@@ -1,0 +1,193 @@
+// Each sample is the only command of a freshly forked observer. Linux
+// RUSAGE_CHILDREN therefore covers precisely its reaped process tree.
+module main
+
+const ELAPSED: Int = 0
+const DISCOVERY: Int = 1
+const COMPILE: Int = 2
+const WAIT: Int = 3
+const EXECUTION: Int = 4
+const DRIVER: Int = 5
+const WORKERS: Int = 6
+const HITS: Int = 7
+const ELIGIBLE: Int = 8
+const FIRST_FAILURE: Int = 9
+const CPU: Int = 10
+const RSS: Int = 11
+const WRITTEN: Int = 12
+const COUNTERS: Int = 13
+
+var measurements: ptr
+var observation: Int
+var measured_report: Int
+var measured_errors: Int
+var process_hash: Int
+var started: i64
+var prior_writes: i64
+var usage_data: [36]Int
+var counter_buffer: wire.Buffer
+
+func metric_name(key: Int) -> String:
+    if key == ELAPSED:
+        return "elapsed_ns"
+    if key == DISCOVERY:
+        return "discovery_ns"
+    if key == COMPILE:
+        return "compile_ns"
+    if key == WAIT:
+        return "wait_ns"
+    if key == EXECUTION:
+        return "execute_ns"
+    if key == DRIVER:
+        return "wall_ns"
+    if key == WORKERS:
+        return "file_workers"
+    if key == HITS:
+        return "cache_hits"
+    if key == ELIGIBLE:
+        return "cache_eligible"
+    if key == FIRST_FAILURE:
+        return "first_failure_ns"
+    if key == CPU:
+        return "cpu_us"
+    if key == RSS:
+        return "peak_rss_kib"
+    return "write_bytes"
+
+func measure(index: Int, key: Int) -> i64
+uses io:
+    return table.load(measurements, index * COUNTERS + key)
+
+func metric(key: Int, value: i64) -> Int
+uses io:
+    return table.store(measurements, observation * COUNTERS + key, value)
+
+func unsigned_counter(data: wire.View) -> i64:
+    if data.len == 0 || data.len > 19:
+        return -1i64
+    var n = 0i64
+    var i = 0
+    while i < data.len:
+        let digit = wire.view_byte(data, i) - 48
+        if digit < 0 || digit > 9 || n > (9223372036854775807i64 - digit as i64) / 10i64:
+            return -1i64
+        n = n * 10i64 + digit as i64
+        i += 1
+    return n
+
+// Count bytes accepted by write-like calls, including pipes and memfds.
+// Do not confuse wchar with the physical storage counter named write_bytes.
+func written() -> i64
+uses io:
+    let n = files.read(-100, wire.text_view("/proc/self/io"), counter_buffer)
+    if n <= 0:
+        return -1i64
+    let bytes = wire.view(counter_buffer, 0, n)
+    var i = 0
+    while i < n:
+        let start = i
+        while i < n && wire.view_byte(bytes, i) != 10:
+            i += 1
+        if i - start > 7 && wire.equals_text(counter_buffer, start, "wchar: "):
+            return unsigned_counter(pathutil.slice(bytes, start + 7, i))
+        i += 1
+    return -1i64
+
+func begin_measurement() -> Int
+uses io:
+    var i = 0
+    while i < COUNTERS:
+        metric(i, -1i64)
+        i += 1
+    counter_buffer = wire.allocate(8192)
+    prior_writes = written()
+    started = clock.now()
+    return 0
+
+func usage_word(i: Int) -> i64:
+    return usage_data[i] as u32 as i64 | usage_data[i + 1] as i64 << 32
+
+func end_measurement() -> Int
+uses io:
+    metric(ELAPSED, clock.now() - started)
+    let current_writes = written()
+    wire.close(counter_buffer)
+    if prior_writes >= 0i64 && current_writes >= prior_writes:
+        metric(WRITTEN, current_writes - prior_writes)
+    unsafe:
+        let data = usage_data.ptr as *mut Int
+        if linux.syscall2(98u64, (-1i64) as u64, data as u64) == 0i64:
+            let seconds = usage_word(0) + usage_word(4)
+            metric(CPU, seconds * 1000000i64 + usage_word(2) + usage_word(6))
+            if usage_word(8) > 0i64:
+                metric(RSS, usage_word(8))
+    return 0
+
+func record_process(child: capture.Output) -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    json.number("capture_status", child.status)
+    json.number("exit_code", child.exit.code)
+    json.number("signal", child.exit.signal)
+    json.number("stdout_bytes", child.stdout_len)
+    json.number("stderr_bytes", child.stderr_len)
+    byte_field("elapsed_ns", measure(observation, ELAPSED))
+    json.close()
+    save("process.json", bin.view())
+    process_hash = str.intern(digest.hex(bin.view()))
+    return bin.rewind(0)
+
+func timing_pair(bytes: wire.View) -> Int
+uses io:
+    var at = 0
+    while at < bytes.len && wire.view_byte(bytes, at) != 61:
+        at += 1
+    let name = pathutil.slice(bytes, 0, at)
+    var key = DISCOVERY
+    while key <= FIRST_FAILURE && !files.equal(name, metric_name(key)):
+        key += 1
+    if key > FIRST_FAILURE || at == bytes.len || measure(observation, key) >= 0i64:
+        return reject("invalid or repeated timing counter")
+    let value = unsigned_counter(files.suffix(bytes, at + 1))
+    if value < 0i64:
+        return reject("malformed timing counter")
+    return metric(key, value)
+
+func read_timings(bytes: wire.View, code: Int) -> Int
+uses io:
+    if candidate_schedule && !control:
+        verify_dispatch(bytes)
+    var i = 0
+    while i < bytes.len:
+        let start = i
+        while i < bytes.len && wire.view_byte(bytes, i) != 10:
+            i += 1
+        if i - start >= 14 && files.equal(pathutil.slice(bytes, start, start + 14),
+           "test timings: "):
+            if i + 1 != bytes.len:
+                return reject("ambiguous timing output")
+            var at = start + 14
+            while at < i:
+                let begin = at
+                while at < i && wire.view_byte(bytes, at) != 32:
+                    at += 1
+                timing_pair(pathutil.slice(bytes, begin, at))
+                at += 1
+        i += 1
+    let elapsed = measure(observation, ELAPSED)
+    let wall = measure(observation, DRIVER)
+    let width = measure(observation, WORKERS)
+    let first = measure(observation, FIRST_FAILURE)
+    let hits = measure(observation, HITS)
+    let eligible = measure(observation, ELIGIBLE)
+    if elapsed <= 0i64 || wall == 0i64 || wall > elapsed || width == 0i64 || width > jobs as i64 ||
+       first >= 0i64 && (code == 0 || first > wall) || eligible > perf_files as i64 ||
+       hits > perf_files as i64 || eligible >= 0i64 && hits > eligible ||
+       hits > 0i64 && (!cache || !warming):
+        return reject("contradictory timing or cache counters")
+    if wall > 0i64 && (measure(observation, DISCOVERY) > wall ||
+       measure(observation, WAIT) > wall || measure(observation, EXECUTION) > wall * jobs as i64 ||
+       measure(observation, COMPILE) > wall * jobs as i64):
+        return reject("impossible phase timing")
+    return 0

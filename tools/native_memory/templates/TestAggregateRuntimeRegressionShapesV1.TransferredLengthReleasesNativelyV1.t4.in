@@ -1,0 +1,24 @@
+
+struct Buffer:
+    bytes: []u8
+    len: Int
+    capacity: Int
+
+func buffer_init(storage: []u8) -> Buffer:
+    return Buffer(bytes: storage, len: 0, capacity: storage.len)
+
+func step() -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(4096)
+    raw[0] = 42
+    let buf: Buffer = buffer_init(raw)
+    return buf.bytes[0] + buf.capacity - 4138
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var total: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        total = total + step()
+        i = i + 1
+    return total

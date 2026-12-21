@@ -1,0 +1,178 @@
+// Preserve the source stage's raw-report contract. A previous successful
+// report must not be emitted for a failed, changed or incomplete invocation.
+module main
+
+const GOOD_INPUT: String = "module lib.value\npub func ok() -> Bool:\n    return true\n"
+const BAD_INPUT: String = "module lib.value\npub func ok() -> Bool:\n    return false\n"
+
+// Deliberately replay the previous passing output with a failing process
+// exit. These bytes are an invalid observation, never the expected verdict.
+func stale_compiler(first: Int, end: Int) -> Int
+uses io:
+    if paths.kind(str.literal("lib/signal.json")) == 8:
+        stream.write(1, wire.text_view("prefix"))
+        stream.write(2, wire.text_view("interrupted"))
+        linux.syscall2(62u64, linux.syscall0(39u64) as u64, 15u64)
+        return 2
+    var list = false
+    var graph = false
+    var timed = false
+    var at = first
+    while at < end:
+        list = list || host.argument(at, "--list")
+        graph = graph || host.argument(at, "--test-graph")
+        timed = timed || host.argument(at, "--timings")
+        at = host.next_arg(at)
+    var name = "lib/report.json"
+    if list:
+        name = "lib/inventory.json"
+    if graph:
+        name = "lib/graph.json"
+    var data = wire.allocate(4194305)
+    let n = files.read(-100, wire.text_view(name), data)
+    require(n > 0, "missing stale input")
+    stream.write(1, wire.view(data, 0, n))
+    if timed:
+        require(!list, "unexpected timed listing")
+        let size = files.read(-100, wire.text_view("lib/timing.json"), data)
+        require(size >= 0, "missing timing control")
+        stream.write(2, wire.view(data, 0, size))
+        wire.close(data)
+        return 0
+    wire.close(data)
+    if list:
+        return 0
+    return 1
+
+func stale_input(dir: Int, lib: Int, name: borrow String) -> Int
+uses io:
+    let n = files.read(dir, wire.text_view(name), errors)
+    require(n > 0, "cannot retain previous response")
+    return files.create_mode(lib, str.terminated(str.literal(name)), wire.view(errors, 0, n), 256)
+
+func reported_attempt() -> Int
+uses io:
+    return reported_record(".cache/native-verify/")
+
+func reported_record(prefix: borrow String) -> Int
+uses io:
+    var end = 0
+    while end < logged && wire.byte_at(errors, end) != 10:
+        end += 1
+    let path = wire.view(errors, 0, end)
+    require(end < logged && end > prefix.len && wire.equals_text(errors, 0, prefix),
+        "missing attempt path")
+    return str.intern(path)
+
+func gate_result(code: Int, flags: borrow String, diagnostic: borrow String) -> Int
+uses io, link:
+    var cmd = process.command("./verify")
+    argument(cmd, str.literal("source-gate"))
+    argument(cmd, str.literal("--compiler"))
+    argument(cmd, compiler)
+    argument(cmd, str.literal("--jobs"))
+    argument(cmd, str.literal("4"))
+    if flags.len > 0:
+        argument(cmd, str.literal(flags))
+    invoke(cmd, code, diagnostic)
+    if code == 2:
+        return 0
+    let count = doc.integer(output, 0, "total")
+    let cases = doc.field(output, 0, "results")
+    require(count == 3 && doc.integer(output, 0, "failed") == code &&
+        doc.integer(output, 0, "passed") == count - code &&
+        doc.matches(output, doc.field(output, 0, "target"), "linux-x64"),
+        "wrong source gate outcome")
+    let target = doc.token(output, cases + 1).next
+    require(doc.integer(output, target, "exit_code") == code &&
+        doc.integer(output, target, "index") == 2, "lost source failure or benchmark gap")
+    let attempt = reported_attempt()
+    let timed = files.equal(wire.text_view(flags), "--timings")
+    var timing = 0
+    if timed:
+        let start = str.text(attempt).len + 1
+        require(logged > start && contains_error("test timings: discovery_ns=") &&
+            (code != 0 || wire.equals_text(errors, start, "test timings: ")) &&
+            (code != 1 || contains_error("FAIL regression (exit code 1)") &&
+            contains_error(" first_failure_ns=")), "missing source timings or failure diagnostic")
+        timing = str.intern(digest.hex(wire.view(errors, start, logged - start)))
+    let report = str.intern(digest.hex(wire.view(output.body, 0, output.size)))
+    let fd = files.directory(-100, str.text(attempt), false)
+    require(fd >= 0, "source gate did not name a private attempt")
+    defer:
+        linux.close(fd as i64)
+    let n = files.read(fd, wire.text_view("report.json"), errors)
+    require(n == output.size && str.intern(digest.hex(wire.view(errors, 0, n))) == report,
+        "source gate emitted different bytes")
+    let size = files.read(fd, wire.text_view("receipt.json"), output.body)
+    require(size > 0 && doc.parse(output, size) == 0 && value(0, "attempt") == attempt &&
+        value(0, "report_sha256") == report && doc.integer(output, 0, "exit_code") == code,
+        "source gate receipt does not bind the report")
+    if timed:
+        require(str.is(value(0, "schema"), "tetra.verify.native.v4") &&
+            value(0, "report_stderr_sha256") == timing &&
+            str.intern(digest.hex(contents(attempt, "report.stderr"))) == timing,
+            "gate did not bind the emitted timings")
+    else:
+        require(str.is(value(0, "schema"), "tetra.verify.native.v2") &&
+            doc.field(output, 0, "report_stderr_sha256") == -1, "unexpected timing profile")
+    return attempt
+
+func gate_checks() -> Int
+uses io, link:
+    let lib = setup()
+    defer:
+        linux.close(lib as i64)
+    gate_result(2, "--affected", "accepts only")
+    gate_result(2, "--cache", "accepts only")
+    require(paths.kind(str.literal(".cache")) == 0, "invalid gate options created an attempt")
+    let good = gate_result(0, "", "")
+    // Compare both real inputs before adding the stale compiler's private files.
+    // Its report contains wall times, which would change the second input hash.
+    replace_source(lib, "value.t4", wire.text_view(BAD_INPUT))
+    require(gate_result(1, "", "") != good, "source gate reused the passing attempt")
+    replace_source(lib, "value.t4", wire.text_view(GOOD_INPUT))
+    let dir = files.directory(-100, str.text(good), false)
+    stale_input(dir, lib, "inventory.json")
+    stale_input(dir, lib, "graph.json")
+    stale_input(dir, lib, "report.json")
+    linux.close(dir as i64)
+    let real = compiler
+    compiler = str.intern(files.executable())
+    gate_result(2, "", "compiler exit and test results disagree")
+    compiler = real
+    // Add, edit and move only this fixture's newly created file. Each
+    // sealed run completes, but the live checkout no longer matches it.
+    let cwd = files.current_dir()
+    for i in 0..<cwd.len:
+        let c = wire.view_byte(cwd, i)
+        require(c != 34 && c != 92 && c >= 32, "unsupported fixture directory name")
+    for action in 0..<3:
+        bin.rewind(0)
+        bin.raw("module lib.value\nimport lib.sys.linux as linux\n")
+        bin.raw("pub func ok() -> Bool\nuses io:\n    unsafe:\n        let path = \"")
+        bin.append(cwd)
+        bin.raw("/lib/added.t4\\x00\"\n")
+        if action == 2:
+            bin.raw("        let dst = \"")
+            bin.append(cwd)
+            bin.raw("/lib/moved.txt\\x00\"\n")
+            bin.raw("        let here = -100i64\n")
+            bin.raw("        return linux.syscall5(316u64, here as u64, path.ptr as u64, ")
+            bin.raw("here as u64, dst.ptr as u64, 1u64) == 0i64\n")
+        else:
+            bin.raw("        let fd = linux.openat(-100i64, path.ptr as *const u8, ")
+            if action == 0:
+                bin.raw("193u64, 384u32)\n")
+            else:
+                bin.raw("1025u64, 0u32)\n        let note = \"// changed\\n\"\n")
+                bin.raw("        if linux.write(fd, note.ptr as *const u8, 11usize) != 11i64:\n")
+                bin.raw("            return false\n")
+            bin.raw("        return fd >= 0i64 && linux.close(fd) == 0i64\n")
+        replace_source(lib, "value.t4", bin.view())
+        gate_result(2, "", "inputs changed during execution")
+    let n = files.read(lib, wire.text_view("moved.txt"), errors)
+    require(n == 11 && wire.equals_text(errors, 0, "// changed\n"), "missing drift evidence")
+    put(lib, "pending.t4", "test \"not registered\":\n    expect true\n", "")
+    gate_result(2, "", "source declarations differ from registry")
+    return stream.write(1, wire.text_view("Native source gate checks passed.\n"))

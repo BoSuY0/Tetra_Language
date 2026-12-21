@@ -1,0 +1,89 @@
+module main
+
+func write_sample() -> Int
+uses io, link:
+    ok("fmt --write core/diagnostics/main.t4")
+    return saved(diag_dir, "main.t4")
+
+func guarded_write(reason: borrow String) -> Int
+uses io, link:
+    let id = sample_source()
+    failed("fmt --write core/diagnostics/main.t4", reason)
+    return require(saved(diag_dir, "main.t4") == id, "failed write changed input")
+
+func guard_error(guard: borrow String, reason: borrow String) -> Int
+uses io, link:
+    bin.raw("@cfg(")
+    bin.raw(guard)
+    bin.raw(")\n")
+    bin.raw(CLEAN)
+    let id = sample_source()
+    for stage in 0..<2:
+        use_seed = stage == 0
+        run("check core/diagnostics/main.t4", 1)
+        refusal(reason)
+    failed("fmt --write core/diagnostics/main.t4", reason)
+    return require(saved(diag_dir, "main.t4") == id, "guard rejection changed source")
+
+func checked_sample() -> Int
+uses io, link:
+    ok("fmt --check core/diagnostics/main.t4")
+    return ok("run core/diagnostics/main.t4")
+
+func effects(annotated: Bool) -> Int:
+    bin.raw("// doc\nfunc main() -> Int uses mem, ")
+    if annotated:
+        bin.raw("/* annotation */ ")
+    bin.raw("io, alloc:\n    // retain the radix\n")
+    return bin.raw("    let x = 0x00001au32\n    return (x as Int) - 26\n")
+
+func format_writes() -> Int
+uses io, link:
+    bin.raw("func main()->Int:\n    /* first */ let x = 1 /* a\n      b */ + 2\n")
+    bin.raw("    return x-3 // last /*\n")
+    sample_source()
+    let comments = str.text(write_sample())
+    require(includes(comments, "/* first */ let x = 1 /* a\n      b */ + 2") &&
+        includes(comments, "return x - 3 // last /*"), "formatter lost comments")
+    checked_sample()
+    effects(false)
+    sample_source()
+    let sorted = str.text(write_sample())
+    let prefix = "// doc\nfunc main() -> Int\nuses alloc, io, mem:\n    // retain the radix\n"
+    require(sorted.len >= prefix.len && files.equal(paths.slice(sorted, 0, prefix.len), prefix) &&
+        includes(sorted, "let x = 0x1au32"), "wrong effect order or radix")
+    checked_sample()
+    effects(true)
+    guarded_write("cannot reorder annotated effects")
+    guard_error("target=\"linux\"", "unknown @cfg key")
+    guard_error("target_os=\"linux\", target_os=\"windows\"", "duplicate @cfg key")
+    guard_error("target_arch=\"\"", "empty @cfg value")
+    guard_error("memory_runtime=\"v1\"", "memory_runtime expects")
+    bin.raw("@cfg(target_os=\"windows\")\n@export(\"wrong\")\n")
+    bin.raw("func incompatible() -> Int:\n    return missing\n")
+    bin.raw("@cfg(target_os=\"lin\\x75x\")\n")
+    bin.raw(CLEAN)
+    sample_source()
+    for stage in 0..<2:
+        use_seed = stage == 0
+        ok("run core/diagnostics/main.t4")
+    bin.raw("struct Point { x: Int; y: Int; }\n")
+    bin.raw("fun main() -> Int { let p = Point(x: 3, y: 5); return p.x + p.y - 8; }\n")
+    sample_source()
+    use_seed = true
+    ok("fmt core/diagnostics/main.t4")
+    let flow = str.intern(stdout())
+    use_seed = false
+    ok("fmt core/diagnostics/main.t4")
+    require(files.ends(str.text(flow), "\n") && str.intern(stdout()) == flow &&
+        write_sample() == flow, "brace conversion differs from seed")
+    checked_sample()
+    bin.raw("struct Pair<A, B> { a: A; b: B; }\n")
+    bin.raw("struct Box { values: Pair<Int, Int>; }\n")
+    bin.raw("func apply(f: fn() -> Int) -> Int {return f();}\n")
+    bin.raw("func main() -> Int { let x = apply { 42 }; return x - 42; }\n")
+    sample_source()
+    let values = str.text(write_sample())
+    require(includes(values, "values: Pair<Int, Int>") &&
+        includes(values, "apply { 42 }"), "formatter changed generic or trailing callback")
+    return checked_sample()

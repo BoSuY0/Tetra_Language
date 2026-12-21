@@ -1,0 +1,80 @@
+// The path sort must not turn a second lookup into a new observation.
+// Keep local Linux x64 stat records only while sealing an image. Neither
+// inode numbers nor timestamps are portable replay keys.
+module main
+
+const MAX_STAMPS: Int = 32768 + 4096 + 1
+var capturing: Bool
+var slots_by_path: ptr
+var stamps: ptr
+var pinned_inputs: Int
+var stat_words: [36]Int
+
+func begin_capture() -> Int
+uses io:
+    slots_by_path = table.reserve(1048577)
+    stamps = table.reserve(MAX_STAMPS * 30)
+    pinned_inputs = 0
+    capturing = true
+    return 0
+
+func end_capture() -> Int
+uses io:
+    capturing = false
+    slots_by_path = table.release(slots_by_path)
+    stamps = table.release(stamps)
+    return 0
+
+func changed_input(id: Int) -> Int
+uses io:
+    stream.write(2, str.text(id))
+    return reject(": input identity changed during capture")
+
+func observe_input(id: Int, fd: Int, inode: i64, register: Bool) -> Int
+uses io:
+    if !capturing:
+        return 0
+    unsafe:
+        let p = stat_words.ptr as *mut i32
+        if linux.syscall2(5u64, fd as u64, p as u64) != 0i64:
+            return changed_input(id)
+    let actual = stat_words[2] as u32 as i64 | stat_words[3] as i64 << 32
+    if stat_words[6] >> 12 & 15 != 8 || inode != 0i64 && inode != actual:
+        return changed_input(id)
+    var row = table.read(slots_by_path, id)
+    let fresh = row == 0
+    if fresh:
+        if !register || pinned_inputs >= MAX_STAMPS:
+            return changed_input(id)
+        pinned_inputs += 1
+        row = table.write(slots_by_path, id, pinned_inputs)
+    // Compare through ctime, excluding atime which our own read can change.
+    let base = (row - 1) * 30
+    for i in 0..<30:
+        if i < 18 || i >= 22:
+            if fresh:
+                table.write(stamps, base + i, stat_words[i])
+            else if table.read(stamps, base + i) != stat_words[i]:
+                return changed_input(id)
+    return 0
+
+func pin_input(parent: Int, leaf: wire.View, id: Int, inode: i64, register: Bool) -> Int
+uses io:
+    let fd = files.open(parent, leaf, 0x200000)
+    if fd < 0 || files.kind(fd) != 8:
+        if register && inode == 0i64:
+            stream.write(2, str.text(id))
+            return reject(": missing or unsafe declared input")
+        return changed_input(id)
+    observe_input(id, fd, inode, register)
+    return linux.close(fd as i64) as Int
+
+func pin_declared() -> Int
+uses io:
+    for i in 0..<declared_count:
+        let id = input_paths[i]
+        let path = str.text(id)
+        let parent = source_parent(path)
+        pin_input(parent, files.basename(path), id, 0i64, true)
+        linux.close(parent as i64)
+    return 0

@@ -5,7 +5,7 @@ module driver.toon
 import driver.document as data
 import lib.core.json.codec as json
 import lib.core.wire as wire
-import link.image as bin
+import runtime.output as bin
 import runtime.stream as stream
 
 func digit(c: Int) -> Bool:
@@ -35,7 +35,7 @@ pub func numeric(text: wire.View) -> Bool:
             i += 1
     return i == text.len
 
-func quoted(text: wire.View, key: Bool) -> Bool:
+pub func quoted(text: wire.View, key: Bool, delimiter: Int) -> Bool:
     let first = wire.view_byte(text, 0)
     if first <= 32 || first == 45 || wire.view_byte(text, text.len - 1) <= 32:
         return true
@@ -50,15 +50,18 @@ func quoted(text: wire.View, key: Bool) -> Bool:
             let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
             if !letter && (i == 0 || c != 46 && !digit(c)):
                 return true
-        else if c < 32 || c == 34 || c == 44 || c == 58 || c == 91 || c == 92 ||
+        else if c < 32 || c == 34 || c == delimiter || c == 58 || c == 91 || c == 92 ||
            c == 93 || c == 123 || c == 125:
             return true
         i += 1
     return false
 
-func string(text: wire.View, key: Bool) -> Int:
-    if !quoted(text, key):
+pub func string(text: wire.View, key: Bool, delimiter: Int) -> Int:
+    if !quoted(text, key, delimiter):
         return bin.append(text)
+    return quote_string(text)
+
+pub func quote_string(text: wire.View) -> Int:
     let digits = "0123456789abcdef"
     bin.byte0(34)
     var i: Int = 0
@@ -81,7 +84,10 @@ func string(text: wire.View, key: Bool) -> Int:
     return bin.byte0(34)
 
 func cell(
-    doc: borrow data.Document, i: Int, key: Bool, scratch: inout wire.Buffer
+    doc: borrow data.Document,
+    i: Int,
+    key: Bool,
+    scratch: inout wire.Buffer
 ) -> Int
 uses io:
     if data.token(doc, i).kind != json.STRING:
@@ -89,7 +95,7 @@ uses io:
     let n = data.decode(doc, i, scratch, 0)
     if n < 0:
         return stream.fail("invalid string in structured output")
-    return string(wire.view(scratch, 0, n), key)
+    return string(wire.view(scratch, 0, n), key, 44)
 
 func indent(depth: Int) -> Int:
     var n = depth
@@ -114,7 +120,11 @@ func matches(doc: borrow data.Document, first: Int, row: Int) -> Bool:
     return true
 
 func table(
-    doc: borrow data.Document, first: Int, end: Int, depth: Int, scratch: inout wire.Buffer
+    doc: borrow data.Document,
+    first: Int,
+    end: Int,
+    depth: Int,
+    scratch: inout wire.Buffer
 ) -> Int
 uses io:
     var row = first
@@ -143,7 +153,11 @@ uses io:
     return bin.pos()
 
 func object(
-    doc: borrow data.Document, at: Int, depth: Int, item: Bool, scratch: inout wire.Buffer
+    doc: borrow data.Document,
+    at: Int,
+    depth: Int,
+    item: Bool,
+    scratch: inout wire.Buffer
 ) -> Int
 uses io:
     let end = data.token(doc, at).next
@@ -166,7 +180,10 @@ uses io:
     return bin.pos()
 
 func array(
-    doc: borrow data.Document, at: Int, depth: Int, scratch: inout wire.Buffer
+    doc: borrow data.Document,
+    at: Int,
+    depth: Int,
+    scratch: inout wire.Buffer
 ) -> Int
 uses io:
     let end = data.token(doc, at).next

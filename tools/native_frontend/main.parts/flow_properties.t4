@@ -1,0 +1,224 @@
+// Ordered fixtures from flow_parser_properties_test.go and
+// source_comments_test.go. Preserve comment and string bytes exactly.
+module main
+
+const FLOW_PROPERTIES: Int = 33
+const FLOW_INPUTS: String = "0f242e5883476d4903d3f602ab3cdb26e5881fd20e2ad6e86cb1d5e4e126226b"
+const FLOW_EXPECTED: String = "a25e10e271ec3ae6250072a6e751b4be6582d1fa9535ecec82c10f5de0f02218"
+
+func flow_property(i: Int) -> Int:
+    let start = bin.pos()
+    if i == 0:
+        filename = wire.text_view("raw.tetra")
+        bin.raw("func main() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 1:
+        filename = wire.text_view("raw.tetra")
+        bin.raw("// Привіт 🌍\r\n")
+        bin.raw("func main() -> Int:\r\n")
+        bin.raw("    return 42\r\n")
+    if i == 2:
+        filename = wire.text_view("raw.tetra")
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("    let value: = 1\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 3:
+        filename = wire.text_view("raw.tetra")
+        bin.raw("class Planned:\r\n")
+        bin.raw("    value: Int\r\n")
+        bin.raw("func keep() -> Int:\r\n")
+        bin.raw("    return 42\r\n")
+    if i == 4:
+        filename = wire.text_view("missing_body.tetra")
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 5:
+        filename = wire.text_view("missing_body.tetra")
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("    if true:\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 6:
+        filename = wire.text_view("missing_body.tetra")
+        bin.raw("func broken() -> Int\n")
+        bin.raw("uses io:\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 7:
+        filename = wire.text_view("clauses.tetra")
+        bin.raw("@export(\"broken\")\n")
+        bin.raw("func broken() -> Int\n")
+        bin.raw("uses io\n")
+        bin.raw("noalloc\n")
+        bin.raw("budget(42):\n")
+        bin.raw("    let value: = 1\n")
+        bin.raw("\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 8:
+        filename = wire.text_view("invalid_utf8.tetra")
+        bin.raw("class Planned:\r\n")
+        bin.raw("    // Привіт ")
+        bin.byte0(255)
+        bin.raw("\r\n")
+        bin.raw("func keep() -> Int:\r\n")
+        bin.raw("    return 42\r\n")
+    if i == 9:
+        filename = wire.text_view("ordered.tetra")
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("    let value: = 1\n")
+        bin.raw("class Planned:\n")
+        bin.raw("    value: Int\n")
+        bin.raw("func keep() -> Int:\n")
+        bin.raw("    return 42\n")
+    if i == 10:
+        filename = wire.text_view("boundaries.tetra")
+        bin.raw("func broken() -> Int: // header\n")
+        bin.raw("    /* ignored\n")
+        bin.raw("func falseBoundary() -> Int:\n")
+        bin.raw("class NotAFeature:\n")
+        bin.raw("    */\n")
+        bin.raw("    let value: = 1\n")
+        bin.raw("func keep() -> Int: // safe\n")
+        bin.raw("    return 42\n")
+    if i == 11:
+        filename = wire.text_view("prefixes.tetra")
+        bin.raw("/* prefix */ func broken() -> Int:\n")
+        bin.raw("    /* Привіт 🌍 */ let value: = 1\n")
+        bin.raw("/* prefix */ class Planned:\n")
+        bin.raw("    value: Int\n")
+        bin.raw("/* prefix */ func keep() -> Int:\n")
+        bin.raw("    /* body */ return 42\n")
+    if i == 12 || i == 14:
+        filename = wire.text_view("positions.tetra")
+        bin.raw("func first() -> Int:\n")
+        bin.raw("    if true:\n")
+        bin.raw("        return 42\n")
+        bin.raw("    return 0\n")
+        bin.raw("func /* Привіт 🌍 */ second() -> Int:\n")
+        bin.raw("    return 7\n")
+    if i == 13 || i == 15:
+        filename = wire.text_view("positions.tetra")
+        bin.raw("func first() -> Int:\n")
+        bin.raw("    return 42\n")
+        bin.raw("func /* Привіт 🌍 */ broken(value: ) -> Int:\n")
+        bin.raw("    return 0\n")
+    if i == 16:
+        filename = wire.text_view("truncated.tetra")
+        bin.raw("func unfinished(")
+    if i == 17:
+        filename = wire.text_view("truncated.tetra")
+        bin.raw("func /* Привіт 🌍 */ unfinished(")
+    if i == 18:
+        filename = wire.text_view("truncated.tetra")
+        bin.raw("func first() -> Int:\r\n")
+        bin.raw("    return 42\r\n")
+        bin.raw("func unfinished(")
+    if i == 19 || i == 20:
+        filename = wire.text_view("expect.tetra")
+        bin.raw("test \"Привіт 🌍\":\n")
+        bin.raw("    expect @\n")
+    if i == 21 || i == 22:
+        filename = wire.text_view("expect.tetra")
+        bin.raw("test \"Привіт 🌍\":\n")
+        bin.raw("    if true:\n")
+        bin.raw("        expect \"Привіт 🌍\" == @\n")
+    if i == 23 || i == 24:
+        filename = wire.text_view("expect.tetra")
+        bin.raw("test \"Привіт 🌍\":\n")
+        bin.raw("    if true:\n")
+        bin.raw("        expect true\n")
+        bin.raw("    expect @\n")
+    if i == 25:
+        filename = wire.text_view("comments.tetra")
+        bin.raw("/* before\r\n")
+        bin.raw("class NotADeclaration:\r\n")
+        bin.raw("    value: Int\r\n")
+        bin.raw("*/\r\n")
+        bin.raw("module comments.main\r\n")
+        bin.raw("import comments.math as math // import\r\n")
+        bin.raw("enum Result: /* cases */\r\n")
+        bin.raw("    case ok(Int) // payload\r\n")
+        bin.raw("    case empty\r\n")
+        bin.raw("func main() -> Int: // header\r\n")
+        bin.raw("    let text: String = \"Привіт 🌍 // /* \\\" */\" // string\r\n")
+        bin.raw("    /* body\r\n")
+        bin.raw("func NotABoundary() -> Int:\r\n")
+        bin.raw("    let value: = 1\r\n")
+        bin.raw("    */\r\n")
+        bin.raw("    if true: /* nested */\r\n")
+        bin.raw("        return 40 /* arithmetic */ + 2\r\n")
+        bin.raw("    return 0\r\n")
+    if i == 26:
+        filename = wire.text_view("only_comments.tetra")
+        bin.raw("// Привіт 🌍\r\n")
+        bin.raw("/* func falseBoundary():\r\n")
+        bin.raw("class NotAFeature:\r\n")
+        bin.raw("*/\r\n")
+    if i == 27:
+        filename = wire.text_view("prefixes.tetra")
+        bin.raw("/* Привіт 🌍 */ func main() -> Int:\r\n")
+        bin.raw("    /* body */ let value: Int = 42\r\n")
+        bin.raw("    /* nested */ if true:\r\n")
+        bin.raw("        return value\r\n")
+        bin.raw("    return 0\r\n")
+    if i == 28 || i == 29:
+        filename = wire.text_view("recovery.tetra")
+        if i == 29:
+            filename = wire.text_view("capsule_decl.tetra")
+            bin.byte0(10)
+        bin.raw("capsule App:\n    id: \"tetra://app\"\n    version: \"0.1.0\"\n")
+        if i == 29:
+            bin.raw("    target: \"linux-x64\"\n    flags.enabled: true\n")
+        bin.raw("\nfunc main() -> Int:\n    return 0\n")
+    if i == 30 || i == 31:
+        filename = wire.text_view("test.tetra")
+        if i == 30:
+            bin.raw("var g: i32 = 1\nvar ok: bool = true\nval c = 42\nconst k: i32 = 7\n")
+        else:
+            bin.raw("var g = 1\n")
+        bin.raw("fn main() -> i32 { return 0 }")
+    if i == 32:
+        filename = wire.text_view("import.tetra")
+        bin.raw("import app.lib as lib\n")
+        syntax_seed(0)
+    if i == 14 || i == 15 || i == 20 || i == 22 || i == 24:
+        convert_crlf(start)
+    return bin.pos()
+
+func convert_crlf(start: Int) -> Int:
+    let end = bin.pos()
+    let v = bin.tail(start)
+    for j in 0..<v.len:
+        let c = wire.view_byte(v, j)
+        if c == 10:
+            bin.byte0(13)
+        bin.byte0(c)
+    let crlf = bin.tail(end)
+    bin.rewind(start)
+    return bin.append(crlf)
+
+func property_count() -> Int:
+    if parse_target == PARSER:
+        return PARSER_PROPERTIES
+    return FLOW_PROPERTIES
+
+func property_source(i: Int) -> Int:
+    if parse_target == PARSER:
+        return parser_property(i)
+    return flow_property(i)
+
+func verify_flow_properties() -> Int
+uses io:
+    for i in 0..<property_count():
+        let at = bin.word(0)
+        property_source(i)
+        bin.patch(at, bin.pos() - at - 4)
+    let hash = digest.hex(bin.view())
+    if parse_target == PARSER:
+        require(files.equal(hash, PARSER_INPUTS), "parser property input drift")
+    else:
+        require(files.equal(hash, FLOW_INPUTS), "Flow property input drift")
+    return bin.rewind(0)

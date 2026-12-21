@@ -1,0 +1,223 @@
+// FuzzOrderedJSONParser registrations and v3.3 value-model comparisons.
+module main
+
+const ORDERED: Int = 79
+
+func ordered_hash() -> String:
+    if fixed_table == 1:
+        return "6c75d8d247bc02e6c263c9c5de4c9cf32277296948a9a559a79592a083f7ef17"
+    if fixed_table == 2:
+        return "91ca7f4bff00a7a96e1e391268b74bf7b6a3096ae811ff96d15cb278daf9b387"
+    return "43e078c16b00728c5fb489ede31485bf99a62e4c8fdccd6b30b57e99f4183112"
+
+func repeat_byte(c: Int, n: Int) -> Int:
+    for j in 0..<n:
+        bin.byte0(c)
+    return bin.pos()
+
+func ordered_property(i: Int) -> Int:
+    // Row zero decodes regression-number-order from the audited corpus.
+    if i == 0:
+        return bin.raw("{\"z\":1e6,\"a\":-0,\"empty\":[]}")
+    if i == 1:
+        return bin.raw("")
+    if i == 2:
+        return bin.raw("{}")
+    if i == 3:
+        return bin.raw("\"x\"")
+    if i == 4:
+        return bin.raw("1.0e+20")
+    if i == 5:
+        return bin.raw("1e21")
+    if i == 6:
+        return bin.raw("0.0000010")
+    if i == 7:
+        return bin.raw("1e-7")
+    if i == 8:
+        return bin.raw("-0.00e-999")
+    if i == 9:
+        return bin.raw("1.23450E+22")
+    if i == 10:
+        return bin.raw("1000000000000000000000")
+    if i == 11:
+        return bin.raw("0.123400e-5")
+    if i == 12:
+        return bin.raw("0.001e+00000024")
+    if i == 13:
+        return bin.raw("4.22000e+0000000000000000000000000000000000000000000000000000002")
+    if i == 14:
+        return bin.raw("1.20e999999999999999999999999999")
+    if i == 15:
+        return bin.raw("123e-10000000000000000000000000000")
+    if i == 16:
+        return bin.raw("0.0001e-99999999999999999999999999")
+    if i == 17:
+        return bin.raw("100e999999999999999999999999999")
+    if i == 18:
+        return bin.raw("-9.9e-8")
+    if i == 19:
+        return bin.raw("9007199254740993.125")
+    if i == 20:
+        return bin.raw("{\"b\":2,\"\\u0061\":1,\"c\":{\"z\":0,\"a\":1}}")
+    if i == 21:
+        return bin.raw("{\"a\":0,\"\\u0061\":1}")
+    if i == 22:
+        return bin.raw("{\"a\":{\"a\":1},\"b\":[{\"a\":2}]}")
+    if i == 23:
+        return bin.raw("{\"a\":1,\"a\":1}")
+    if i == 24:
+        return bin.raw("{\"a\":1} []")
+    if i == 25:
+        return bin.raw("[{\"z\":1,\"a\":2},{\"a\":3,\"z\":4}]")
+    if i == 26:
+        return bin.raw("[{\"z\":1},{\"a\":2}]")
+    if i == 27:
+        return bin.raw("[{\"a\":[]},{\"a\":{\"b\":2}},null,true,[],[1,2],{}]")
+    if i == 28:
+        return bin.raw("{\"\":{\"\":[],\"_\":true},\"1a\":1,\"a.0\":2,\"a-b\":3}")
+    if i == 29:
+        bin.raw("[\"\\b\",\"\\f\",\"\\n\",\"\\r\",")
+        return bin.raw("\"\\t\",\"\\u0000\",\"\\u001f\",\"\\u2028\",\"<>&\"]")
+    if i == 30:
+        bin.raw("[\"true\",\"False\",\"0\",\"01\",")
+        return bin.raw("\"1E2\",\"2e-4\",\"a:b\",\"a,b\",\"a\\\\b\",\"-x\"]")
+    if i == 31:
+        return bin.raw("[\"\\u0085a\",\"a\\u00a0\",\"\\u2000a\",\"b\\u3000\",\"a b\",\"\"]")
+    if i == 32:
+        return bin.raw("{\"\\ud83d\\ude00\":\"Привіт\",\"café\":true}")
+    if i == 33:
+        return bin.raw("\"\\udc00\"")
+    if i == 34:
+        return bin.raw("\"\\ud800a\"")
+    if i == 35:
+        return bin.raw("\"\\x01\"")
+    if i == 36:
+        return bin.raw("\"\\u12zz\"")
+    if i == 37:
+        return bin.raw("-")
+    if i == 38:
+        return bin.raw("01")
+    if i == 39:
+        return bin.raw("-01")
+    if i == 40:
+        return bin.raw("1.")
+    if i == 41:
+        return bin.raw("1e")
+    if i == 42:
+        return bin.raw("[1,]")
+    if i == 43:
+        return bin.raw("{\"k\":}")
+    if i == 44:
+        return bin.raw("{\"\\u0000\":0,\"\\u0000\":1}")
+    if i == 45:
+        return bin.raw("[\"\\u000b\",\"\\u001b\"]")
+    if i == 46:
+        return bin.raw("{\"nested\":[{\"a\":true,\"b\":false},{\"b\":2,\"a\":3}]}")
+    if i == 47:
+        return bin.raw("[\"\\ud83d\\ude00\",\"😀\"]")
+    if i == 48:
+        return bin.raw("[-1.2e-10,0,true,false,null]")
+    if i == 49:
+        return bin.raw("[[{\"a\":1},{\"a\":2}],[{},[]]]")
+    if i < 53:
+        return strict_property(i - 2)
+    if i < 61:
+        let depth = 255 + (i - 53) / 2
+        repeat_byte(91, depth)
+        if i % 2 == 0:
+            bin.raw("null")
+        return repeat_byte(93, depth)
+    if i == 61:
+        bin.raw("1e")
+        return repeat_byte(57, 16382)
+    if i == 62:
+        bin.raw("99e-")
+        return repeat_byte(57, 16380)
+    if i == 63:
+        bin.pair(48, 46)
+        repeat_byte(48, 16381)
+        return bin.byte0(49)
+    if i == 64:
+        bin.pair(91, 32)
+        for k in 0..<3276:
+            bin.raw("1e20,")
+        return bin.pair(48, 93)
+    if i == 65:
+        pad(16380)
+        return bin.raw("null")
+    repeat_byte(91, 254)
+    bin.raw("[{},")
+    for k in 0..<7600:
+        bin.pair(48, 44)
+    bin.pair(48, 93)
+    return repeat_byte(93, 254)
+
+func ordered_decimal(j: Int) -> Int:
+    bin.byte0(45)
+    bin.number(j * 7919 % 99991)
+    bin.byte0(46)
+    bin.number(j % 111)
+    bin.raw("00e")
+    return bin.number(j * 83 % 75 - 40)
+
+func ordered_vector(j: Int) -> Int:
+    let k = j % 12
+    if k == 0:
+        bin.raw("{\"z\":")
+        ordered_decimal(j)
+        bin.raw(",\"a\":[true,null,")
+        bin.number(j)
+        return bin.pair(93, 125)
+    if k == 1:
+        bin.raw("{\"a\":")
+        bin.number(j)
+        bin.raw(",\"\\u0061\":")
+        ordered_decimal(j)
+        return bin.byte0(125)
+    if k == 2:
+        bin.pair(91, 34)
+        escaped_quad(j * 811 % 65536)
+        bin.pair(34, 44)
+        ordered_decimal(j)
+        return bin.byte0(93)
+    if k == 3:
+        repeat_byte(91, j % 270)
+        ordered_decimal(j)
+        return repeat_byte(93, j % 270)
+    if k == 4:
+        bin.raw("[{\"b\":")
+        ordered_decimal(j)
+        bin.raw(",\"a\":")
+        bin.number(j)
+        return bin.raw("},{\"a\":null,\"b\":\"true\"}]")
+    if k == 5:
+        bin.raw("100.2e")
+        return repeat_byte(57, j % 90 + 1)
+    if k == 6:
+        bin.raw("0.00001e-")
+        return repeat_byte(57, j % 83 + 1)
+    if k == 7:
+        bin.raw("[\"")
+        bin.number(j)
+        bin.raw("e-3\",{\"x\":")
+        ordered_decimal(j)
+        return bin.raw("},[1,2],{}]")
+    if k == 8:
+        bin.raw("{\"z")
+        bin.number(j)
+        bin.raw("\":[],\"a\":{},\"key\":{\"q\":")
+        ordered_decimal(j)
+        return bin.pair(125, 125)
+    if k == 9:
+        bin.byte0(91)
+        ordered_decimal(j)
+        bin.byte0(44)
+        ordered_decimal(j)
+        return bin.raw(",\"\\n\",true]")
+    if k == 10:
+        bin.raw("{\"a\":[\"x\",\"a:")
+        bin.number(j)
+        bin.raw("\"],\"b\":")
+        ordered_decimal(j)
+        return bin.byte0(125)
+    return ordered_decimal(j)

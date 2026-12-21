@@ -1,0 +1,173 @@
+module driver.toon_decode
+
+// Header scratch is consumed before descending. Only table and inline
+// rows need field names or a delimiter, and their cells are primitives.
+var header_name: Int
+var declared: Int
+var delimiter: Int
+var columns: Int
+var field: [16385]Int
+var inline_text: Int
+
+func count_field(v: wire.View) -> Int:
+    let c = wire.view_byte(v, 0)
+    if v.len == 0 || c == 48 && v.len > 1:
+        return -1
+    var i = 0
+    if c == 43 || c == 45:
+        i += 1
+    if i == v.len:
+        return -1
+    var n = 0i64
+    while i < v.len:
+        let d = wire.view_byte(v, i) - 48
+        if d < 0 || d > 9 || n > (9223372036854775807i64 - d as i64) / 10i64:
+            return -1
+        n = n * 10i64 + d as i64
+        i += 1
+    if c == 45 && n != 0:
+        return -1
+    if n > settings.items as i64:
+        return -2
+    return n as Int
+
+// Mode 0 reads a header, 91 an inline array and 123 a table row.
+func cells(raw: wire.View, mode: Int, parent: Int) -> Bool:
+    var start = 0
+    var count = 0
+    while start <= raw.len:
+        var stop = find_byte(raw, start, delimiter)
+        if stop == -2:
+            return false
+        if stop == -1:
+            stop = raw.len
+        let cell = trim(part(raw, start, stop))
+        if mode == 0:
+            if count >= field.len:
+                overflow = true
+                return false
+            field[count] = key_name(cell)
+            if field[count] == 0:
+                return false
+        else:
+            var key = 0
+            if mode == 123:
+                if count >= columns:
+                    return false
+                key = field[count]
+            if !attach(parent, key, primitive(cell)):
+                return false
+        count += 1
+        start = stop + 1
+    if mode == 0:
+        columns = count
+    if mode == 123:
+        return columns == count
+    return true
+
+// 0 means absent; -1 means malformed. A bracket inside an ordinary
+// object value is not a malformed key, even in strict mode.
+func header(v: wire.View) -> Int:
+    let open = find_byte(v, 0, 91)
+    if open < 0:
+        return 0
+    let close = find_byte(v, open + 1, 93)
+    if close < 0:
+        return -1
+    var end = close
+    delimiter = 44
+    let suffix = wire.view_byte(v, end - 1)
+    if suffix == 9 || suffix == 124:
+        delimiter = suffix
+        end -= 1
+    declared = count_field(part(v, open + 1, end))
+    if declared == -1:
+        return -1
+    header_name = 0
+    if open > 0:
+        header_name = key_name(part(v, 0, open))
+        if header_name == 0:
+            return -1
+    var colon = close + 1
+    columns = 0
+    if wire.view_byte(v, colon) == 123:
+        let brace = find_byte(v, colon + 1, 125)
+        if brace < 0 || !cells(part(v, colon + 1, brace), 0, 0):
+            return -1
+        colon = brace + 1
+    if wire.view_byte(v, colon) != 58:
+        return -1
+    inline_text = copy_text(trim(part(v, colon + 1, v.len)))
+    return 1
+
+// Check the full row width before interpreting cells. A bad count takes
+// precedence over a scalar error; an unbalanced quote prevents splitting.
+func arity(raw: wire.View) -> Int:
+    var count = 1
+    var start = 0
+    while start <= raw.len:
+        let stop = find_byte(raw, start, delimiter)
+        if stop == -2:
+            return reject(SCALAR)
+        if stop == -1:
+            break
+        count += 1
+        start = stop + 1
+    return count
+
+func array_value(depth: Int) -> Int:
+    if declared == -2:
+        return reject(ITEMS)
+    if length[inline_text] > 0:
+        let count = arity(text(inline_text))
+        if settings.strict && count != declared:
+            return reject(ARRAY_COUNT)
+        if count > settings.items:
+            return reject(ITEMS)
+        if count == 0 || !reserve(count):
+            return 0
+        let result = node(91)
+        if !cells(text(inline_text), 91, result):
+            return 0
+        return result
+    if declared == 0:
+        return node(91)
+    if columns > settings.keys:
+        return reject(KEYS)
+    if settings.strict:
+        for i in 0..<columns:
+            for j in 0..<i:
+                if bin.compare(text(field[i]), text(field[j])) == 0:
+                    return reject(DUPLICATE)
+    return rows(depth, declared, columns > 0)
+
+func rows(depth: Int, want: Int, table: Bool) -> Int:
+    let result = node(91)
+    let bounded = settings.strict && want >= 0
+    while cursor < lines && (!bounded || size[result] < want):
+        if line_id[cursor] == 0:
+            if bounded:
+                return reject(INDENT)
+            cursor += 1
+            continue
+        let v = text(line_id[cursor])
+        if level[cursor] != depth || !table && !marker(v):
+            break
+        if size[result] >= settings.items:
+            return reject(ITEMS)
+        cursor += 1
+        if table:
+            if arity(v) != columns:
+                return reject(COLUMN_COUNT)
+            if !reserve(1 + columns):
+                return 0
+            let row = node(123)
+            if !cells(v, 123, row) || !attach(result, 0, row):
+                return 0
+        else if !reserve(1) || !attach(result, 0, list_item(trim(part(v, 1, v.len)), depth)):
+            return 0
+    if bounded && size[result] != want:
+        if table:
+            return reject(ROW_COUNT)
+        return reject(ARRAY_COUNT)
+    return result

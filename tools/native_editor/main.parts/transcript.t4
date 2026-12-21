@@ -1,0 +1,255 @@
+// Repository transcript validation. Unlike the native server, the Go
+// validator accepts LF headers and up to four MiB per JSON message.
+module main
+
+var owners: [1048577]Int
+var object_id: Int
+var method_names: [11]Int
+var response_names: [11]Int
+var request_keys: [11]Int
+var observed: [11]Bool
+var problem: [11]Int
+var saw_request: Bool
+var diagnostics_seen: Bool
+var awaiting_change: Bool
+
+func reject(message: Int) -> Int
+uses io:
+    return host.failure("", str.text(message))
+
+func header_line() -> wire.View
+uses io:
+    let start = cursor
+    while cursor < body.len && wire.view_byte(body, cursor) != 10:
+        cursor += 1
+    require(cursor < body.len, "truncated LSP header")
+    var end = cursor
+    cursor += 1
+    if end > start && wire.view_byte(body, end - 1) == 13:
+        end -= 1
+    return paths.slice(body, start, end)
+
+func padding(c: Int) -> Bool:
+    return c == 32 || c == 9
+
+func transcript_message() -> Int
+uses io:
+    consume ("Content-Length:")
+    let header = header_line()
+    var at = 0
+    var end = header.len
+    while at < end && padding(wire.view_byte(header, at)):
+        at += 1
+    while end > at && padding(wire.view_byte(header, end - 1)):
+        end -= 1
+    if at < end && wire.view_byte(header, at) == 43:
+        at += 1
+    require(at < end, "invalid Content-Length")
+    var size = 0
+    while at < end:
+        let v = wire.view_byte(header, at) - 48
+        require(v >= 0 && v <= 9 && size <= 4194304, "invalid Content-Length")
+        size = size * 10 + v
+        at += 1
+    if size > 4194304:
+        bin.raw("Content-Length ")
+        bin.number(size)
+        bin.raw(" too large (max 4194304)")
+        return reject(str.capture(0))
+    while header_line().len != 0:
+        continue
+    require(size <= body.len - cursor, "message body truncated")
+    require(wire.put_view(reply.body, 0, paths.slice(body, cursor, cursor + size)),
+        "cannot copy LSP transcript body")
+    cursor += size
+    return validate_json(size)
+
+func validate_json(size: Int) -> Int
+uses io:
+    let parsed = codec.parse_bounded(reply.body, 0, size, reply.tokens, 256)
+    reply.size = size
+    reply.count = parsed.count
+    require(parsed.status == 0 && doc.token(reply, 0).kind == codec.OBJECT, "invalid LSP JSON")
+    var values = reply.count
+    for i in 0..<reply.count:
+        if doc.token(reply, i).kind == codec.OBJECT:
+            object_id += 1
+            var j = i + 1
+            var n = 0
+            while j < next(i):
+                let key = decoded(reply, j)
+                require(owners[key] != object_id, "duplicate LSP object key")
+                owners[key] = object_id
+                values -= 1
+                n += 1
+                require(n <= 100000, "LSP object too large")
+                j = next(j + 1)
+        else if doc.is_array(reply, i):
+            var item = i + 1
+            var count = 0
+            while item < next(i):
+                count += 1
+                require(count <= 1000000, "LSP array too large")
+                item = next(item)
+    require(values <= 2000000, "too many LSP values")
+    return 0
+
+func prop(parent: Int, key: borrow String) -> Int
+uses io:
+    if doc.token(reply, parent).kind != codec.OBJECT:
+        return -1
+    return member(reply, parent, str.literal(key))
+
+func label(parent: Int, key: borrow String) -> Int
+uses io:
+    let i = prop(parent, key)
+    if i < 0 || doc.token(reply, i).kind == codec.NULL:
+        return 0
+    return decoded(reply, i)
+
+func methods() -> Int
+uses io:
+    response_names[1] = str.literal("initialize")
+    response_names[2] = str.literal("documentSymbol")
+    response_names[3] = str.literal("hover")
+    response_names[4] = str.literal("completion")
+    response_names[5] = str.literal("definition")
+    response_names[6] = str.literal("references")
+    response_names[7] = str.literal("rename")
+    response_names[8] = str.literal("formatting")
+    response_names[9] = str.literal("codeAction")
+    response_names[10] = str.literal("shutdown")
+    for i in 1..<11:
+        method_names[i] = response_names[i]
+        if i > 1 && i < 10:
+            method_names[i] = str.join(0, "textDocument/", response_names[i])
+    return 0
+
+func numeric_key(index: Int) -> Int
+uses io:
+    let bytes = doc.bytes(reply, index)
+    let negative = wire.view_byte(bytes, 0) == 45
+    var i = 0
+    if negative:
+        i = 1
+    let digits = paths.slice(bytes, i, bytes.len)
+    let limit = "9223372036854775807"
+    var maximum = wire.text_view(limit)
+    if negative:
+        maximum = wire.text_view("9223372036854775808")
+    require(digits.len < 19 || digits.len == 19 && doc.compare(digits, maximum) <= 0,
+        "invalid JSON-RPC id number")
+    var n = 0
+    while i < bytes.len:
+        let digit = wire.view_byte(bytes, i) - 48
+        require(digit >= 0 && digit <= 9, "invalid JSON-RPC id number")
+        if n <= 10:
+            n = n * 10 + digit
+        i += 1
+    if !negative && n > 0 && n <= 10:
+        return n
+    return -str.intern(bytes)
+
+func typed_key(index: Int) -> Int
+uses io:
+    let kind = doc.token(reply, index).kind
+    if kind == codec.STRING:
+        return 11 + decoded(reply, index)
+    require(kind == codec.NUMBER, "invalid JSON-RPC id")
+    return numeric_key(index)
+
+func record_request(key: Int, method: Int) -> Int
+uses io:
+    if key >= 1 && key <= 10 && method_names[key] != method:
+        bin.raw("request id ")
+        bin.number(key)
+        bin.raw(" method ")
+        str.emit(method)
+        bin.raw(", expected ")
+        str.emit(method_names[key])
+        return reject(str.capture(0))
+    for i in 1..<11:
+        require(request_keys[i] != key, "repeated LSP request ID")
+        if !saw_request && observed[i]:
+            return host.fail("request after uncorrelated LSP response")
+    saw_request = true
+    for i in 1..<11:
+        if method_names[i] == method:
+            require(request_keys[i] == 0, "duplicate LSP request method")
+            request_keys[i] = key
+    return 0
+
+func response_error(prefix: borrow String, index: Int) -> Int
+uses io:
+    return reject(str.join(str.join(0, prefix, response_names[index]), " response", 0))
+
+func record_message() -> Int
+uses io:
+    require(str.is(label(0, "jsonrpc"), "2.0"), "message missing jsonrpc 2.0")
+    let error = prop(0, "error")
+    require(error < 0 || doc.token(reply, error).kind == codec.NULL, "LSP error response present")
+    let method = label(0, "method")
+    let id = prop(0, "id")
+    if id < 0 || doc.token(reply, id).kind == codec.NULL:
+        if str.is(method, "textDocument/didChange"):
+            awaiting_change = true
+        if str.is(method, "textDocument/publishDiagnostics"):
+            validate_publication(prop(0, "params"))
+            diagnostics_seen = true
+            awaiting_change = false
+        return 0
+    let key = typed_key(id)
+    if method != 0:
+        return record_request(key, method)
+    var slot = 0
+    for i in 1..<11:
+        if key == request_keys[i]:
+            slot = i
+    if slot == 0 && key >= 1 && key <= 10 && !saw_request:
+        slot = key
+    require(slot != 0, "uncorrelated LSP response")
+    if observed[slot]:
+        return response_error("duplicate ", slot)
+    observed[slot] = true
+    problem[slot] = result_problem(slot, prop(0, "result"))
+    return 0
+
+func validation_buffers() -> Int
+uses io:
+    scratch = wire.allocate(4194305)
+    output = wire.allocate(16777217)
+    reply.body = wire.allocate(4194305)
+    reply.tokens = wire.allocate(33554432)
+    return require(scratch.status == 0 && output.status == 0 && reply.body.status == 0 &&
+        reply.tokens.status == 0, "cannot allocate transcript buffers")
+
+func close_validation() -> Int
+uses io:
+    doc.close(reply)
+    wire.close(output)
+    return wire.close(scratch)
+
+func validate_transcript(path: Int) -> Int
+uses io:
+    validation_buffers()
+    defer:
+        close_validation()
+    body = read_at(-100, path, output)
+    methods()
+    while cursor < body.len:
+        transcript_message()
+        record_message()
+    require(observed[1], "missing initialize response")
+    if saw_request:
+        for i in 1..<11:
+            if request_keys[i] == 0:
+                return reject(str.join(str.join(0, "missing ", method_names[i]), " request", 0))
+    require(diagnostics_seen, "missing textDocument/publishDiagnostics notification")
+    require(!awaiting_change,
+        "missing textDocument/publishDiagnostics notification after textDocument/didChange")
+    for i in 2..<11:
+        if !observed[i]:
+            return response_error("missing ", i)
+        if problem[i] != 0:
+            return reject(problem[i])
+    return 0

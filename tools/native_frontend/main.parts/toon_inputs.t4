@@ -1,0 +1,263 @@
+// FuzzConvertTOONToJSON: registration order, boundary rows and generated cases.
+module main
+
+const TOON: Int = 85
+
+func toon_hash() -> String:
+    if fixed_table == 1:
+        return "900d1aa424a997eef921d03e89819657116c0a1fee3177209783448792695f76"
+    if fixed_table == 2:
+        return "964e4910fba1ff17f5af292bcfce794ff2e76d4e04562a86c2b8222147490c20"
+    return "9ce70d1199407fb397c1bdc140d10521b4c712cca54d92b9e3eac63dbc390ae7"
+
+func toon_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("name: Ada\nactive: true\nscore: 42")
+    if i == 1:
+        return bin.raw("items[2]{id,name}:\n  1,Ada\n  2,Linus")
+    if i == 2:
+        return bin.raw("nested:\n  message: \"hello: toon\"\n  tags[2]: compiler,tools")
+    if i == 3:
+        return bin.raw("empty_array: []\nempty_object:")
+    if i == 4:
+        return bin.raw("bad[2]{a,b}:\n  1")
+    return -1
+
+func toon_property(i: Int) -> Int:
+    // Row zero is the decoded regression-root-array file.
+    if i == 0:
+        return bin.raw("[2]: one,two")
+    if i == 1:
+        return bin.raw("")
+    if i == 2:
+        return bin.raw("\n  \n")
+    if i == 3:
+        return bin.raw("[]")
+    if i == 4:
+        return bin.raw("[0]:")
+    if i == 5:
+        return bin.raw("[1]:")
+    if i == 6:
+        return bin.raw("[2]: 0,")
+    if i == 7:
+        return bin.raw("[1]: a,b")
+    if i == 8:
+        return bin.raw("[2|]: \"a|b\"|c")
+    if i == 9:
+        return bin.raw("[2\t]: a\tb")
+    if i == 10:
+        return bin.raw("[1]: \"\\uD800\"")
+    if i == 11:
+        return bin.raw("[2]: \"a\", \"\\u0000\"")
+    if i == 12:
+        return bin.raw("[1]{a,a}:\n  0,0")
+    if i == 13:
+        return bin.raw("[1]{a,b}:\n  0")
+    if i == 14:
+        return bin.raw("[1]{a}:\n  0\n  1")
+    if i == 15:
+        return bin.raw("[1]{\"\"}:\n  true")
+    if i == 16:
+        return bin.raw("[2]{a}:\n  1\n\n  2")
+    if i == 17:
+        return bin.raw("items[1]:\n  - a: 1\n    b: 2")
+    if i == 18:
+        return bin.raw("- a: []")
+    if i == 19:
+        return bin.raw("- []")
+    if i == 20:
+        return bin.raw("-")
+    if i == 21:
+        return bin.raw("- -12.0e-3\n- true\n- \"true\"")
+    if i == 22:
+        return bin.raw("- [2]: null,false")
+    if i == 23:
+        return bin.raw("- x[1]:\n    - y")
+    if i == 24:
+        return bin.raw("- a:\n    x: 1\n  b: 2")
+    if i == 25:
+        return bin.raw("a: 1\na: 2")
+    if i == 26:
+        return bin.raw("a:\r\n  b:\r\n    c: []\r\n")
+    if i == 27:
+        return bin.raw("a:\n b: 1")
+    if i == 28:
+        return bin.raw("a:\n\tb: true")
+    if i == 29:
+        return bin.raw("a:\n    b: 1")
+    if i == 30:
+        return bin.raw("a.b: true\n\"a\": false")
+    if i == 31:
+        return bin.raw("\"\": 1")
+    if i == 32:
+        return bin.raw("9: true")
+    if i == 33:
+        return bin.raw("\"a:b\": \"\\u2713\"")
+    if i == 34:
+        return bin.raw("a: 001")
+    if i == 35:
+        return bin.raw("a: -0")
+    if i == 36:
+        return bin.raw("a: -1.2e-999999999999999999999999999")
+    if i == 37:
+        return bin.raw("a: 1.02e+23")
+    if i == 38:
+        return bin.raw("a: \\x")
+    if i == 39:
+        return bin.raw("a: \"\\x20\"")
+    if i == 40:
+        return bin.raw("a: \"\\b\"")
+    if i == 41:
+        return bin.raw("a: \"\\n\\t\\r\\\"\\\\\"")
+    if i == 42:
+        return bin.raw("a: \"\\u000a\"")
+    if i == 43:
+        return bin.raw("a: \"\\uD83D\\uDE00\"")
+    if i == 44:
+        return bin.raw("\"\\uFFFF\"")
+    if i == 45:
+        return bin.raw("\"< & >\"")
+    if i == 46:
+        return bin.raw(" name: Ada　")
+    if i == 47:
+        return bin.raw("[01]: x")
+    if i == 48:
+        return bin.raw("[+1]: x")
+    if i == 49:
+        return bin.raw("[-0]:")
+    if i == 50:
+        return bin.raw("[1025]:")
+    if i == 51:
+        return bin.raw("[9223372036854775808]:")
+    if i == 52:
+        return bin.raw("[2]{a|b}: 1,2")
+    if i == 53:
+        return bin.raw("[1]{\"a,b\",b}:\n  \"x,y\",true")
+    if i == 54:
+        return bin.raw("[1|]{x|y}:\n  3|4")
+    if i == 55:
+        return bin.raw("\"unterminated")
+    if i == 56:
+        return bin.raw("a[1]: a\"b")
+    if i == 57:
+        return bin.raw("[2]: a,\"b")
+    if i == 58:
+        return bin.raw("[2]: ,")
+    if i == 59:
+        return bin.raw("[2]: a,\n\nx: false")
+    if i == 60:
+        return bin.raw("a: true\n- b")
+    if i == 61:
+        return bin.raw("- b\na: false")
+    if i == 62:
+        return bin.raw("a\nb")
+    if i == 63:
+        return bin.raw("a: []\n  b: false")
+    if i == 64:
+        return bin.raw("a: [broken")
+    if i == 65:
+        return bin.raw("é: x")
+    if i == 66:
+        return bin.raw("\"é\": \"Ā\"")
+    if i == 67:
+        return bin.byte0(255)
+    if i == 68:
+        repeat_byte(32, 64)
+        return bin.raw("a: x")
+    if i < 71:
+        let depth = i - 37
+        for j in 0..<depth:
+            repeat_byte(32, j * 2)
+            bin.raw("a:\n")
+        repeat_byte(32, depth * 2)
+        return bin.raw("z: 1")
+    if i == 77:
+        bin.raw("[1024]{")
+        repeat_byte(120, 480)
+        bin.raw("}:\n")
+        for j in 0..<1024:
+            bin.raw("  1\n")
+        return bin.pos()
+    if i == 78:
+        return repeat_byte(120, 16384)
+    if i == 79:
+        return bin.raw("name: Ada\nname: Grace")
+    if i == 80:
+        return bin.raw("users[2]{id,name}:\n  1,Ada")
+    if i == 81:
+        return bin.raw("users[1]{id,name}:\n  1")
+    if i == 82:
+        return bin.pair(255, 254)
+    if i == 83:
+        return bin.raw("hello\nworld")
+    if i == 84:
+        return bin.raw("outer:\n child: 1")
+    let limit = 1024 + (i - 71) / 3
+    let kind = (i - 71) % 3
+    if kind == 1:
+        bin.byte0(91)
+        bin.number(limit)
+        bin.raw("]: ")
+    for j in 0..<limit:
+        if kind == 0:
+            bin.byte0(107)
+            bin.number(j)
+            bin.raw(": x\n")
+        if kind == 1:
+            if j > 0:
+                bin.byte0(44)
+            bin.byte0(49)
+        if kind == 2:
+            bin.raw("- a\n")
+    return bin.pos()
+
+func toon_vector(n: Int) -> Int:
+    let kind = n % 12
+    if kind == 0:
+        bin.raw("a")
+        bin.number(n)
+        bin.raw(": -0.012300e+2")
+    if kind == 1:
+        bin.raw("[2|]{x|y}:\n  ")
+        bin.number(n)
+        bin.raw("|true\n  -2|\"a|b\"")
+    if kind == 2:
+        bin.raw("- name: ")
+        bin.number(n)
+        bin.raw("\n  flag: false\n-")
+    if kind == 3:
+        bin.raw("[3]: 1,")
+        bin.number(n)
+        bin.raw(",\"c,d\"")
+    if kind == 4:
+        bin.raw("[2]: ")
+        bin.number(n)
+    if kind == 5:
+        bin.raw("k")
+        bin.number(n)
+        bin.raw(": null\nk")
+        bin.number(n)
+        bin.raw(": false")
+    if kind == 6:
+        bin.raw("a:\n  b[1]:\n    - id: ")
+        bin.number(n)
+    if kind == 7:
+        bin.raw("[1]: \"\\u00fa-")
+        bin.number(n)
+        bin.raw("\"")
+    if kind == 8:
+        bin.raw("[1]{x}:\n\n  ")
+        bin.number(n)
+    if kind == 9:
+        bin.raw("[1]:\n  - [")
+        bin.number(n)
+        bin.raw("]:")
+    if kind == 10:
+        bin.raw("\"key:")
+        bin.number(n)
+        bin.raw("\": -1e-")
+        bin.number(n)
+    if kind == 11:
+        bin.raw("n: \"abc")
+        bin.number(n)
+    return bin.pos()

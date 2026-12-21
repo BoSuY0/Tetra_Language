@@ -1,0 +1,27 @@
+
+struct Box<T>:
+    value: T
+
+func wrap<T>(value: T) -> Box<T>:
+    return Box<T>(value: value)
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var flags: []bool = core.make_bool(4096)
+    flags[0] = true
+    let box: Box<[]bool> = wrap(flags)
+    let maybe: Box<[]bool>? = box
+    if let returned = maybe:
+        if returned.value[0]:
+            return 0
+        return 1
+    return 99
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

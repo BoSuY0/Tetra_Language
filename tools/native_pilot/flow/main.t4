@@ -1,0 +1,173 @@
+// TestPlan250FlowSyntaxSourceOfTruthExamplesCompileAndFormat generates
+// its children from the specification. No selector hint names these cases.
+module main
+
+import driver.spelling as str
+import frontend.flow_syntax as syntax
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+
+const SPEC: String = "69a9fc56ea13884d36d4144a5dff5cbf27e05716f582f86437301d1e1bde4df8"
+const CHILDREN: String = "c2a0ff837f0954203511267ff1548b0a6b8305e25f05b0ba52c6ec278ea56d53"
+
+var spec: wire.Buffer
+var dir: Int
+var output: wire.Buffer
+var errors: wire.Buffer
+var references: wire.Buffer
+var names: [3]Int
+var starts: [3]Int
+var lengths: [3]Int
+
+func extract(n: Int) -> Int
+uses io:
+    var section = false
+    var start = -1
+    var count = 0
+    var line = 0
+    while line < n:
+        var end = line
+        while end < n && wire.byte_at(spec, end) != 10:
+            end += 1
+        let body = wire.view(spec, line, end - line)
+        if files.equal(body, "## Flow Source-Of-Truth Examples"):
+            section = true
+        else if section && files.equal(body, "## Blocks And Indentation"):
+            if start >= 0 || count != 3:
+                return host.fail("expected three complete Flow examples")
+            return count
+        else if section && wire.equals_text(spec, line, "```tetra"):
+            if start >= 0 || count == 3:
+                return host.fail("unexpected Flow example fence")
+            start = end + 1
+        else if start >= 0 && wire.equals_text(spec, line, "```"):
+            // Each pinned body already has exactly one trailing newline.
+            starts[count] = start
+            lengths[count] = line - start
+            let mark = bin.pos()
+            bin.raw("flow_source_of_truth_")
+            bin.number(count + 1)
+            bin.raw(".tetra")
+            names[count] = str.capture(mark)
+            count += 1
+            start = -1
+        line = end + 1
+    return host.fail("incomplete Flow example section")
+
+func save(name: Int, bytes: wire.View) -> Int
+uses io:
+    return files.create_mode(dir, str.terminated(name), bytes, 256)
+
+func accepted(source: wire.View, name: Int, stage: borrow String) -> Bool
+uses io:
+    if syntax.parse(source, str.text(name), syntax.FILE) && syntax.problems() == 0:
+        return true
+    let mark = bin.pos()
+    str.emit(name)
+    bin.raw(stage)
+    if syntax.problems() > 0:
+        let detail = syntax.diagnostic(0)
+        bin.number(detail.line)
+        bin.byte0(58)
+        bin.number(detail.column)
+        bin.byte0(9)
+        bin.append(detail.message)
+    bin.byte0(10)
+    stream.write(2, bin.tail(mark))
+    bin.rewind(mark)
+    return false
+
+func observe(i: Int) -> Int
+uses io, link:
+    let name = names[i]
+    let source = wire.view(spec, starts[i], lengths[i])
+    save(name, source)
+    let parsed = accepted(source, name, "\tparse\t")
+    var cmd = process.command("./tetra")
+    if process.inherit_environment(cmd, false) != 0 ||
+       process.env_view(cmd, "PATH", wire.text_view("")) != 0 ||
+       cmd.arg("fmt") != 0 || process.arg_view(cmd, str.text(name)) != 0:
+        return host.fail("cannot prepare formatter")
+    let child = capture.run(cmd, output, errors, 45000)
+    process.close_command(cmd)
+    let formatted = wire.view(output, 0, child.stdout_len)
+    save(str.join(name, ".out", 0), formatted)
+    save(str.join(name, ".err", 0), wire.view(errors, 0, child.stderr_len))
+    let mark = bin.pos()
+    str.emit(name)
+    bin.byte0(9)
+    bin.number(child.status)
+    bin.byte0(9)
+    bin.number(child.exit.status)
+    bin.byte0(9)
+    bin.number(child.exit.signal)
+    bin.byte0(9)
+    bin.number(child.exit.code)
+    bin.byte0(10)
+    stream.write(2, bin.tail(mark))
+    bin.rewind(mark)
+    if child.status != 0 || child.exit.status != 0 || child.exit.signal != 0:
+        return host.failure("formatter process failed for ", str.text(name))
+    let printed = child.exit.code == 0 && child.stderr_len == 0 && formatted.len > 0
+    str.emit(name)
+    bin.byte0(9)
+    bin.append(digest.hex(source))
+    if parsed:
+        bin.raw("\t1")
+    else:
+        bin.raw("\t0")
+    if printed:
+        bin.raw("\t1\n")
+    else:
+        bin.raw("\t0\n")
+    if printed && !accepted(formatted, name, "\treparse\t"):
+        return 1
+    return 0
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    if host.next_arg(0) != end:
+        return host.fail("expected no arguments")
+    str.start()
+    dir = files.directory(-100, wire.text_view("."), false)
+    if dir < 0 || !files.owned_directory(dir, true):
+        return host.fail("expected a private Flow directory")
+    spec = wire.allocate(65537)
+    references = wire.allocate(4097)
+    output = wire.allocate(1048577)
+    errors = wire.allocate(1048577)
+    defer:
+        linux.close(dir as i64)
+        syntax.close()
+        wire.close(spec)
+        wire.close(references)
+        wire.close(output)
+        wire.close(errors)
+    if spec.status != 0 || references.status != 0 || output.status != 0 || errors.status != 0:
+        return host.fail("cannot allocate Flow buffers")
+    let n = files.read(dir, wire.text_view("flow_syntax_v1.md"), spec)
+    if n <= 0 || !files.equal(digest.hex(wire.view(spec, 0, n)), SPEC):
+        return host.fail("missing or changed Flow specification")
+    let size = files.read(dir, wire.text_view("flow.tsv"), references)
+    if size <= 0 || !files.equal(digest.hex(wire.view(references, 0, size)), CHILDREN):
+        return host.fail("missing or changed generated child ledger")
+    let count = extract(n)
+    bin.rewind(0)
+    var failures = 0
+    for i in 0..<count:
+        failures += observe(i)
+    save(str.literal("observations.tsv"), bin.view())
+    if bin.compare(bin.view(), wire.view(references, 0, size)) != 0:
+        return host.fail("Flow child order, input or outcome mismatch")
+    if failures != 0:
+        return host.fail("invalid formatter output")
+    controls()
+    return bin.send(1)

@@ -1,0 +1,154 @@
+module main
+
+var proof: [320]Int
+var proof_count: Int
+var root_count: Int
+var facts: Int
+var checker_size: Int
+var checker_hash: Int
+var encoded: wire.Buffer
+
+func read(fd: Int, name: Int) -> wire.View
+uses io:
+    let n = files.read(fd, str.text(name), scratch)
+    if n < 0:
+        host.failure("cannot read: ", str.text(name))
+    return wire.view(scratch, 0, n)
+
+func remember(name: Int, hash: wire.View) -> Int
+uses io:
+    let at = bin.pos()
+    bin.append(hash)
+    bin.raw("  ")
+    str.emit(name)
+    bin.byte0(10)
+    require(proof_count < 320, "too many evidence files")
+    proof[proof_count] = str.capture(at)
+    proof_count += 1
+    return proof_count
+
+func file(fd: Int, name: Int, data: wire.View, mode: Int) -> Int
+uses io:
+    if verify:
+        if bin.compare(read(fd, name), data) != 0:
+            return host.failure("changed Unicode evidence: ", str.text(name))
+        return 0
+    return files.create_mode(fd, str.terminated(name), data, mode)
+
+func save(name: Int, data: wire.View) -> Int
+uses io:
+    file(dir, name, data, 256)
+    root_count += 1
+    return remember(name, digest.hex(data))
+
+func directory(name: Int) -> Int
+uses io:
+    root_count += 1
+    if verify:
+        let fd = files.directory(dir, str.text(name), false)
+        require(fd >= 0, "missing evidence directory")
+        return fd
+    return files.create_dir(dir, str.text(name))
+
+func finish(fd: Int, count: Int) -> Int
+uses io:
+    let scan = files.directory(fd, wire.text_view("."), false)
+    require(scan >= 0, "cannot reopen evidence directory")
+    entries.start(0)
+    var n = 0
+    while entries.advance(scan, 0):
+        n += 1
+    linux.close(scan as i64)
+    if n != count:
+        let at = bin.pos()
+        bin.number(n)
+        bin.raw(" entries; expected ")
+        bin.number(count)
+        return host.failure("unexpected evidence inventory: ", bin.tail(at))
+    require(verify || linux.fsync(fd as i64) == 0i64, "cannot sync evidence directory")
+    return linux.close(fd as i64) as Int
+
+func seal(expected: Int) -> Int
+uses io:
+    for i in 0..<proof_count:
+        str.emit(proof[i])
+    file(dir, str.literal("evidence.sha256"), bin.view(), 256)
+    finish(dir, root_count + 1)
+    let id = str.intern(digest.hex(bin.view()))
+    require(!verify || id == expected, "unapproved evidence digest")
+    bin.rewind(0)
+    str.emit(id)
+    bin.raw("  evidence.sha256\n")
+    return bin.send(1)
+
+func field_id(name: borrow String, id: Int) -> Int
+uses io:
+    json.key(name)
+    return json.quoted(str.text(id))
+
+func identity(name: borrow String, size: Int, hash: Int) -> Int
+uses io:
+    json.key(name)
+    json.object()
+    json.number("size", size)
+    field_id("sha256", hash)
+    return json.close()
+
+// Emit a facts record only after exact exit and stream comparisons. On
+// readback reconstruct the same bytes, without executing retained programs.
+func retain(call: Call) -> Int
+uses io:
+    str.emit(call.id)
+    bin.byte0(0)
+    str.emit(call.control)
+    let hash = str.intern(digest.hex(bin.view()))
+    bin.rewind(0)
+    let name = str.join(hash, ".json", 0)
+    let frame_bytes = str.text(call.frame)
+    let cap = wire.capacity(encoded)
+    let n = base64.encode(frame_bytes.data, frame_bytes.len, wire.write_ptr(encoded, 0, cap), cap)
+    require(n > 0, "cannot encode frame")
+    json.reset()
+    json.compact(true)
+    json.object()
+    json.field("schema", "tetra.test.unicode-checker-facts.v1")
+    field_id("attempt", attempt)
+    json.field("scope", "whole-file")
+    json.field("target", "linux-x64")
+    field_id("subject", subject)
+    field_id("case_id", call.id)
+    if call.control != 0:
+        field_id("control", call.control)
+    if call.code == 42:
+        json.field("mode", "run")
+    else:
+        json.field("mode", "rejection")
+    field_id("fixture_path", fixture)
+    identity("fixture", fixture_size, fixture_hash)
+    identity("checker", checker_size, checker_hash)
+    identity("frame", frame_bytes.len, call.hash)
+    json.key("frame_bytes")
+    json.quoted(wire.view(encoded, 0, n))
+    json.field("process_state", "exited")
+    json.number("exit_code", call.code)
+    json.boolean("interrupted", false)
+    field_id("status", call.status)
+    json.number("stdout_size", 13)
+    json.number("stderr_size", 0)
+    json.close()
+    bin.byte0(10)
+    file(facts, name, bin.view(), 256)
+    let path = paths.join(str.join(attempt, ".", subject), name)
+    remember(path, digest.hex(bin.view()))
+    return bin.rewind(0)
+
+// The pre-migration checker identities belong only to this read-only
+// comparison. Live facts always identify the executable just compiled.
+func reference_facts(pin: borrow String) -> Int
+uses io:
+    checker_hash = str.literal(pin)
+    checker_size = 16393424
+    facts = directory(str.join(attempt, ".", subject))
+    for i in 0..<call_count:
+        retain(calls[i])
+    return finish(facts, call_count)

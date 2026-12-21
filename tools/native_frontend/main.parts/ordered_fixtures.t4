@@ -1,0 +1,157 @@
+// Run the pinned upstream encoder fixtures with their original source text.
+// Re-serializing the fixture through a map would lose member order.
+module main
+
+var default_cases: Int
+var option_cases: Int
+
+func encode_case(
+    suite: borrow doc.Document, row: Int, source: inout wire.Buffer,
+    token: inout wire.Buffer, decoded: inout wire.Buffer, expected: inout wire.Buffer
+) -> Int
+uses io:
+    let item = doc.field(suite, row, "input")
+    let want = doc.field(suite, row, "expected")
+    let options = doc.field(suite, row, "options")
+    require(item > 0 && want > 0 && options != -2, "invalid TOON fixture")
+    var delimiter = 44
+    var width = 2
+    var fold = 0
+    if options < 0:
+        default_cases += 1
+    else:
+        option_cases += 1
+        let sep = doc.field(suite, options, "delimiter")
+        if sep > 0:
+            require(doc.decode(suite, sep, expected, 0) == 1, "invalid delimiter")
+            delimiter = wire.byte_at(expected, 0)
+        if doc.field(suite, options, "indent") > 0:
+            width = doc.integer(suite, options, "indent")
+        let mode = doc.field(suite, options, "keyFolding")
+        if mode > 0 && doc.matches(suite, mode, "safe"):
+            fold = 257
+            if doc.field(suite, options, "flattenDepth") > 0:
+                fold = doc.integer(suite, options, "flattenDepth")
+    let source_bytes = doc.bytes(suite, item)
+    require(wire.put_view(source, 0, source_bytes) &&
+        strict_json.ordered(source, source_bytes.len, token, decoded) > 0,
+        "invalid ordered JSON in upstream fixture")
+    let n = doc.decode(suite, want, expected, 0)
+    bin.rewind(0)
+    let end = toon.encode_with(source, decoded, delimiter, width, fold)
+    if n < 0 || end != n || bin.compare(bin.view(), wire.view(expected, 0, n)) != 0:
+        let label = doc.string(suite, doc.field(suite, row, "name"))
+        return host.failure("TOON encoding differs: ", label)
+    return bin.rewind(0)
+
+func toon_cases(
+    folder: Int, decode: Bool, name: borrow String, hash: borrow String
+) -> Int
+uses io:
+    var suite = doc.allocate(16385)
+    var source = wire.allocate(16384)
+    var token = wire.allocate(16)
+    var decoded = wire.allocate(16384)
+    var expected = wire.allocate(16384)
+    defer:
+        doc.close(suite)
+        wire.close(source)
+        wire.close(token)
+        wire.close(decoded)
+        wire.close(expected)
+    require(suite.body.status == 0 && suite.tokens.status == 0 && source.status == 0 &&
+        token.status == 0 && decoded.status == 0 && expected.status == 0, "TOON fixture workspace")
+    let n = files.read(folder, wire.text_view(name), suite.body)
+    require(n > 0 && files.equal(digest.hex(wire.view(suite.body, 0, n)), hash),
+        "TOON fixture changed")
+    require(doc.parse(suite, n) == 0, "invalid TOON fixture document")
+    let tests = doc.field(suite, 0, "tests")
+    let list = doc.token(suite, tests)
+    require(tests > 0 && list.kind == codec.ARRAY && list.next > tests + 1, "missing TOON cases")
+    var row = tests + 1
+    while row < list.next:
+        if decode:
+            decode_case(suite, row, source, decoded)
+        else:
+            encode_case(suite, row, source, token, decoded, expected)
+        row = doc.token(suite, row).next
+    return 0
+
+func upstream_encode() -> Int
+uses io:
+    let path = wire.text_view("internal/toon/testdata/upstream/v3.3.0/fixtures/encode")
+    let folder = files.directory(-100, path, false)
+    require(folder >= 0, "missing TOON encode fixtures")
+    default_cases = 0
+    option_cases = 0
+    toon_cases(folder, false, "arrays-nested.json",
+        "d91dbfcb93177daeb578a3b8031f72daa4f7fce9443ba7a1bb92689ac1710319")
+    toon_cases(folder, false, "arrays-objects.json",
+        "cba01a200aec19f35d8e24b95a97a69c635542df5c1563c49e3f89256f581d89")
+    toon_cases(folder, false, "arrays-primitive.json",
+        "76502e12bcfc784a1085ba53143a1eb93a04e7a85a295b679029cc27b8dd762a")
+    toon_cases(folder, false, "arrays-tabular.json",
+        "2e7c0f4eb3a68ba4405ad3a60419a18c4acb9ceb44fa80254f91b913a047a1d3")
+    toon_cases(folder, false, "delimiters.json",
+        "03a548fa28daf8a4bd247b08e997b77cb90e3be8c4b3e1f2f879beb0e21b5a78")
+    toon_cases(folder, false, "key-folding.json",
+        "2b1e06ced03847e5bf48cfeff201fb127f8b77b21fd25e37ab997bbce8f9c9b6")
+    toon_cases(folder, false, "objects.json",
+        "6c4108e105217898f9bf2adcd3d12fa82ed6d6888d006973d97de903aa516488")
+    toon_cases(folder, false, "primitives.json",
+        "78cd2fb93518e8fd29db00aebe3ef0ef7225ba5fd2fb74c2acda402b96e39716")
+    toon_cases(folder, false, "whitespace.json",
+        "21d9f175980a2dbad5dfeb02a6c7510d694e5e94fb61258c69ccf2f854e98125")
+    entries.start(0)
+    var n = 0
+    while entries.advance(folder, 0):
+        n += 1
+    linux.close(folder as i64)
+    require(n == 9 && default_cases == 118 && option_cases == 35, "TOON case inventory drift")
+    bin.raw("TOON-v3.3-encode")
+    field(default_cases)
+    field(option_cases)
+    bin.byte0(10)
+    bin.send(1)
+    return bin.rewind(0)
+
+func audit_ordered() -> Int
+uses io:
+    pinned(-100, "internal/toon/api_v33.go",
+        "800ed06a2d88b01c9a403f9aaec8c2b53f55497f369aa314a084c49aa325c8e4")
+    pinned(-100, "internal/toon/number_v33.go",
+        "4d67f6c0af3f5860b55c28d72faaa0e66e07dcd0d41da88b411773f26a233b82")
+    pinned(-100, "internal/toon/model.go",
+        "221b2e6cf50750e9f40068dacf2847346e67d7225f99d0fb36f6e6834574737f")
+    pinned(-100, "internal/toon/json_ordered.go",
+        "f3f7f2c0aa0c127f5057b390f40c4cebec1058c1fc60105500cee1e37e53cd9c")
+    pinned(-100, "internal/toon/errors.go",
+        "11378863442de87e4b6ed9cf07341f3f3b96aacdc5b82cae87792d761864c60d")
+    pinned(-100, "internal/toon/host_normalize.go",
+        "5126a87487bbbfc1129ae6331e4b518247c25eb6bd2f28a3dff79257532001f2")
+    pinned(-100, "internal/toon/encoder_v33.go",
+        "181e58cf76d5fabc50fb731c7640dc0c59db1652141a5fb58cfc3a5b79288f24")
+    pinned(-100, "internal/toon/decoder_v33.go",
+        "df63c192b88ddc820f2eb4e12b556283e3927bba89f988817bac1df2f230a6a7")
+    pinned(-100, "internal/toon/toon.go",
+        "b87e2daf3c1f1ae827e93663f4844144495ea3dfc0d03f5a281f646de67bf573")
+    pinned(-100, "internal/toon/fuzz_test.go",
+        "3fbb0931a2aab51f6f2e2d2f2979642043dd1e49e5ed8e5c9d4ae897921f8d76")
+    pinned(-100, "internal/toon/v33_conformance_test.go",
+        "d6310599b3ad5aa786c9993e9c864d0ddc4f0d1281cdd285f20ac68ec67944d9")
+    let path = wire.text_view("internal/toon/testdata/fuzz/FuzzOrderedJSONParser")
+    let fd = files.directory(-100, path, false)
+    require(fd >= 0, "missing ordered JSON corpus")
+    pinned(fd, "regression-number-order",
+        "209f88eb89e596ca047ccc3fc614a2d3f717690a4d10c7e463086426e05155ff")
+    entries.start(0)
+    require(entries.advance(fd, 0) && !entries.advance(fd, 0), "ordered JSON inventory drift")
+    linux.close(fd as i64)
+    encoding = ORDERED
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    encoding = 0
+    return upstream_encode()

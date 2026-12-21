@@ -11,6 +11,7 @@ import codegen.scan as scan
 import codegen.profile as profile
 import codegen.storage as storage
 import codegen.heap as heap
+import codegen.sha256 as compression
 import ir.allocator as plan
 import codegen.abi as abi
 import codegen.fault_abi as fault
@@ -587,6 +588,14 @@ uses io:
     if tag == ir.BARRIER:
         return atomic.barrier(a)
     if tag == ir.X86_TEMPLATE:
+        if a == ir.DIGEST_BLOCKS_TEMPLATE:
+            if b != -3 || !host.standalone_linux():
+                return host.fail("invalid digest block template")
+            return compression.blocks()
+        if a == ir.HEAP_BLOCKS_TEMPLATE:
+            if b != -3 || !plan.process_heap():
+                return host.fail("invalid heap block template")
+            return compression.blocks()
         return bin.append(assembly_data.load(a))
     if tag == ir.ASSEMBLY && b == 0 && (a == 0xf3 || a == 0x90):
         return bin.byte0(a)

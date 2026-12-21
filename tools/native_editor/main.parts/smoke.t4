@@ -1,0 +1,198 @@
+// Specialization of the pinned lsp-smoke schema plus the cross-row
+// checks from reportverify. This is not a general JSON Schema evaluator.
+module main
+
+var symbol_seen: [1048577]Bool
+var position_seen: [1048577]Bool
+var hover_seen: [1048577]Bool
+
+func smoke_args(start: Int, end: Int) -> Int
+uses io:
+    var path = 0
+    var format = 0
+    var i = start
+    while i < end:
+        let arg = host.argument_view(i)
+        let after = host.next_arg(i)
+        if host.argument(i, "--report") && after < end:
+            path = str.intern(host.argument_view(after))
+            i = host.next_arg(after)
+        else if host.argument(i, "--format") && after < end:
+            format = str.intern(host.argument_view(after))
+            i = host.next_arg(after)
+        else if find(arg, "--format=") == 0:
+            format = str.intern(paths.slice(arg, 9, arg.len))
+            i = after
+        else if find(arg, "--report=") == 0:
+            path = str.intern(paths.slice(arg, 9, arg.len))
+            i = after
+        else:
+            return host.usage_error("expected --report PATH [--format=auto|json|toon]")
+    if path == 0:
+        return host.usage_error("error: --report is required")
+    validation_buffers()
+    defer:
+        close_validation()
+    let data = read_at(-100, path, output)
+    var first = 0
+    while first < data.len && wire.view_byte(data, first) <= 32:
+        first += 1
+    require(first < data.len, "empty report")
+    let auto = format == 0 || str.is(format, "auto")
+    let c = wire.view_byte(data, first)
+    if str.is(format, "toon") || auto && c != 123 && c != 91:
+        let size = decoder.decode(data, decoder.defaults(), reply.body)
+        require(size > 0, "invalid TOON or decoder capacity exceeded")
+        validate_json(size)
+    else:
+        require(auto || str.is(format, "json"), "unsupported report format")
+        require(wire.put_view(reply.body, 0, data), "smoke report exceeds reader capacity")
+        validate_json(data.len)
+    return smoke_report()
+
+func suffix(bytes: wire.View, ending: borrow String) -> Bool:
+    let start = bytes.len - ending.len
+    return start >= 0 && files.equal(paths.slice(bytes, start, bytes.len), ending)
+
+func smoke_fields(index: Int, group: Int) -> Int
+uses io:
+    require(doc.token(reply, index).kind == codec.OBJECT, "expected smoke report object")
+    var i = index + 1
+    while i < next(index):
+        let key = decoded(reply, i)
+        let kind = doc.token(reply, i + 1).kind
+        var allowed = false
+        var text_field = true
+        if group == 0:
+            text_field = str.is(key, "uri")
+            allowed = text_field || str.is(key, "diagnostics") || str.is(key, "symbols") ||
+                str.is(key, "hovers")
+        else if str.is(key, "line") || str.is(key, "column"):
+            text_field = false
+            allowed = true
+        else if str.is(group, "diagnostics"):
+            allowed = str.is(key, "message") || str.is(key, "severity") || str.is(key, "code") ||
+                str.is(key, "file") || str.is(key, "hint")
+        else if str.is(group, "symbols"):
+            allowed = str.is(key, "name") || str.is(key, "kind") || str.is(key, "detail")
+        else:
+            allowed = str.is(key, "name") || str.is(key, "contents")
+        if !allowed:
+            if group != 0:
+                str.emit(group)
+                bin.raw(": ")
+            bin.raw("json: unknown field ")
+            json.quoted(str.text(key))
+            return reject(str.capture(0))
+        require(!text_field || kind == codec.STRING, "expected smoke string field")
+        i = next(i + 1)
+    return 0
+
+func coordinate(index: Int, key: borrow String) -> Int
+uses io:
+    let value = prop(index, key)
+    if doc.token(reply, value).kind != codec.NUMBER:
+        return 0
+    let bytes = doc.bytes(reply, value)
+    if wire.view_byte(bytes, 0) <= 48:
+        return 0
+    numeric_key(value)
+    return str.intern(bytes)
+
+func smoke_diagnostic(i: Int) -> Int
+uses io:
+    let message = label(i, "message")
+    require(message != 0, "diagnostic missing message")
+    let severity = label(i, "severity")
+    let valid = str.is(severity, "error") || str.is(severity, "warning") ||
+        str.is(severity, "info") || str.is(severity, "hint")
+    if !valid || coordinate(i, "line") == 0 || coordinate(i, "column") == 0:
+        bin.raw("diagnostic ")
+        json.quoted(str.text(message))
+        if !valid:
+            bin.raw(" has invalid severity ")
+            json.quoted(str.text(severity))
+        else:
+            bin.raw(" has invalid position")
+        return reject(str.capture(0))
+    return 0
+
+func smoke_declaration(i: Int, hover: Bool) -> Int
+uses io:
+    let name = label(i, "name")
+    let row = coordinate(i, "line")
+    let col = coordinate(i, "column")
+    var category = str.literal("symbol")
+    var kind = 0
+    if hover:
+        category = str.literal("hover")
+        require(name != 0, "hover missing name")
+        if label(i, "contents") == 0:
+            return reject(str.join(str.join(category, " ", name), " missing contents", 0))
+    else:
+        require(name != 0, "symbol missing name")
+        kind = label(i, "kind")
+        if kind == 0:
+            return reject(str.join(str.join(category, " ", name), " missing kind", 0))
+    if row == 0 || col == 0:
+        return reject(str.join(str.join(category, " ", name), " has invalid position", 0))
+    // Use interned identities, not delimiter-separated user text.
+    let at = bin.pos()
+    bin.number(name)
+    bin.byte0(58)
+    bin.number(row)
+    bin.byte0(58)
+    bin.number(col)
+    let point = str.intern(bin.tail(at))
+    bin.byte0(58)
+    bin.number(kind)
+    let symbol = str.capture(at)
+    let duplicate = hover && hover_seen[point] || !hover && symbol_seen[symbol]
+    if duplicate || hover && !position_seen[point]:
+        if duplicate:
+            bin.raw("duplicate ")
+        str.emit(category)
+        bin.byte0(32)
+        str.emit(name)
+        bin.raw(" at ")
+        str.emit(row)
+        bin.byte0(58)
+        str.emit(col)
+        if !duplicate:
+            bin.raw(" has no matching symbol")
+        return reject(str.capture(at))
+    if hover:
+        hover_seen[point] = true
+    else:
+        position_seen[point] = true
+        symbol_seen[symbol] = true
+    return 0
+
+func collection(key: borrow String) -> Int
+uses io:
+    let list = prop(0, key)
+    let group = str.literal(key)
+    if list < 0:
+        return reject(str.join(group, " must be an array", 0))
+    if !doc.is_array(reply, list):
+        return reject(str.join(group, " must be an array, not null", 0))
+    var i = list + 1
+    while i < next(list):
+        smoke_fields(i, group)
+        if str.is(group, "diagnostics"):
+            smoke_diagnostic(i)
+        else:
+            smoke_declaration(i, str.is(group, "hovers"))
+        i = next(i)
+    return 0
+
+func smoke_report() -> Int
+uses io:
+    smoke_fields(0, 0)
+    let uri = str.text(label(0, "uri"))
+    require(uri.len > 0, "uri is required")
+    require(suffix(uri, ".tetra") || suffix(uri, ".t4"),
+        "uri must reference a .tetra file or a .t4 file")
+    collection("diagnostics")
+    collection("symbols")
+    return collection("hovers")

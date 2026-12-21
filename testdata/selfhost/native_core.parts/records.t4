@@ -1,0 +1,91 @@
+module main
+
+func field(parent: Int, key: borrow String) -> Int
+uses io:
+    let index = doc.field(report, parent, key)
+    require(index > 0, "missing or repeated field")
+    return index
+
+func integer(parent: Int, key: borrow String) -> Int
+uses io:
+    let n = doc.integer(report, parent, key)
+    require(n >= 0, "missing or invalid integer")
+    return n
+
+func string(parent: Int, key: borrow String) -> Int
+uses io:
+    let n = doc.decode(report, field(parent, key), scratch, 0)
+    require(n > 0, "expected nonempty string")
+    return str.intern(wire.view(scratch, 0, n))
+
+func array(key: borrow String, expected: Int) -> Int
+uses io:
+    let index = field(0, key)
+    let token = doc.token(report, index)
+    require(token.kind == codec.ARRAY, "missing report array")
+    var i = index + 1
+    var count = 0
+    while i < token.next:
+        let row = doc.token(report, i)
+        require(row.kind == codec.OBJECT && row.next > i, "invalid report row")
+        count += 1
+        i = row.next
+    require(count == expected, "wrong number of report rows")
+    return index + 1
+
+func next(i: Int) -> Int:
+    return doc.token(report, i).next
+
+func inventory(total: Int) -> Int
+uses io:
+    require(str.is(string(0, "schema"), "tetra.test.inventory.v1") &&
+        integer(0, "total") == total && doc.field(report, 0, "passed") == -1,
+        "invalid inventory header")
+    let first = array("tests", total)
+    var at = first
+    for i in 0..<total:
+        let hash = str.text(string(at, "inputs_sha256"))
+        require(hash.len == 64, "missing inventory digest")
+        for j in 0..<64:
+            let c = wire.view_byte(hash, j)
+            require(c >= 48 && c <= 57 || c >= 97 && c <= 102, "non-hex inventory digest")
+        at = next(at)
+    return first
+
+func counts(at: Int, total: Int, passed: Int) -> Int
+uses io:
+    return require(integer(at, "total") == total && integer(at, "passed") == passed &&
+        integer(at, "failed") == total - passed, "wrong report summary")
+
+func results(total: Int, passed: Int) -> Int
+uses io:
+    counts(0, total, passed)
+    return array("results", total)
+
+func identity(at: Int, path: borrow String, index: Int, name: borrow String) -> Int
+uses io:
+    require(str.is(string(at, "filename"), path) && integer(at, "index") == index &&
+        str.is(string(at, "name"), name), "wrong case identity or order")
+    return next(at)
+
+func outcome(at: Int, code: Int) -> Int
+uses io:
+    let flag = doc.token(report, field(at, "passed")).kind
+    require(integer(at, "exit_code") == code &&
+        (code == 0 && flag == codec.TRUE || code != 0 && flag == codec.FALSE),
+        "incorrect case outcome")
+    return next(at)
+
+func result(at: Int, path: borrow String, index: Int, name: borrow String, code: Int) -> Int
+uses io:
+    identity(at, path, index, name)
+    return outcome(at, code)
+
+func identical(expected: borrow String) -> Int
+uses io:
+    return require(files.equal(stdout(), expected), "unexpected stdout bytes")
+
+func refusal(message: borrow String) -> Int
+uses io:
+    return require(size == 0 && diagnostic > 0 && includes(stderr(), message),
+        "missing diagnostic or partial output")

@@ -1,0 +1,141 @@
+module main
+
+var approved: Int
+var coordinator: Int
+
+func measured(id: Int) -> Int
+uses io:
+    return str.intern(digest.hex(read(work, id, scratch)))
+
+func evidence(id: Int) -> Int
+uses io:
+    let hash = measured(id)
+    fingerprint(id, hash)
+    return hash
+
+func recovery_image(count: Int) -> Int
+uses io:
+    let dst = files.create_dir(work, wire.text_view("restore-inputs"))
+    let mark = bin.pos()
+    for i in 0..<count:
+        let id = str.intern(sources.path(i))
+        if !str.is(id, PACK) && !str.is(id, PINS):
+            let data = read(image, id, scratch)
+            copy_input(dst, id, data)
+            fingerprint(id, str.intern(digest.hex(data)))
+    linux.close(dst as i64)
+    save(work, "restore.sha256", bin.tail(mark), 256)
+    bin.rewind(mark)
+    return evidence(str.literal("restore.sha256"))
+
+func seed_driver(root: Int, available: Bool) -> Int
+uses io, link:
+    let mark = bin.pos()
+    var cmd = namespace_command(root, available)
+    mount(cmd, paths.child(proof_root, "source"), "/src")
+    mount(cmd, paths.child(proof_root, "stage0"), "/seed")
+    tokens(cmd, "--chdir /src -- /seed build --memory-runtime-v2 -I tetra-compiler -I .", true)
+    tokens(cmd, "tools/native_bootstrap/main.t4 -o /project/driver", true)
+    let id = str.join(root, "-seed", 0)
+    if !available:
+        diagnostic(invoke(cmd, mark, id, 1), "missing system library")
+        return missing(root, "driver")
+    let result = invoke(cmd, mark, id, 0)
+    require(files.equal(wire.view(output, 0, result.stdout_len), "Built: /project/driver\n") &&
+        result.stderr_len == 0, "unexpected seed output")
+    return evidence(paths.child(root, "driver"))
+
+func product(dir: Int, name: borrow String, hash: Int) -> Int
+uses io:
+    let id = str.literal(name)
+    let actual = measured(paths.join(dir, id))
+    if hash != 0 && hash != actual:
+        return host.failure("unexpected product digest: ", str.text(id))
+    return fingerprint(id, actual)
+
+func check_build(root: Int, result: capture.Output, inputs: Int, initial: Int) -> Int
+uses io:
+    let path = run_path(result, "/project/.native-bootstrap-")
+    let stages = paths.join(root, paths.leaf(path))
+    require(evidence(paths.child(stages, "source.sha256")) == inputs, "input mismatch")
+    let mark = bin.pos()
+    fingerprint(str.literal("source.sha256"), inputs)
+    product(stages, "stage0", initial)
+    product(stages, "stage1", 0)
+    product(stages, "stage2", approved)
+    product(stages, "stage3", approved)
+    product(stages, "direct", approved)
+    let manifest = paths.child(stages, "stages.sha256")
+    require(bin.compare(read(work, manifest, scratch), bin.tail(mark)) == 0,
+        "stage records disagree with outputs")
+    bin.rewind(mark)
+    let stage_hash = evidence(manifest)
+    let dir = paths.child(root, "release")
+    let start = bin.pos()
+    product(dir, "tetra", approved)
+    product(dir, "t", approved)
+    product(dir, "verify", coordinator)
+    product(dir, "bootstrap", measured(paths.child(stages, "bootstrap")))
+    let record_path = paths.child(dir, "release.sha256")
+    require(bin.compare(read(work, record_path, scratch), bin.tail(start)) == 0 &&
+        bin.compare(wire.view(output, 0, result.stdout_len), bin.tail(start)) == 0,
+        "release records disagree with outputs")
+    bin.rewind(start)
+    evidence(record_path)
+    return stage_hash
+
+func cold(root: Int, inputs: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    var cmd = namespace_command(root, true)
+    mount(cmd, paths.child(proof_root, "source"), "/src")
+    tokens(cmd, "--chdir /src -- /project/driver build /project/release", true)
+    let result = invoke(cmd, mark, str.join(root, "-build", 0), 0)
+    return check_build(root, result, inputs, str.literal(RAW))
+
+func rescue(root: Int, prior: Int, inputs: Int, damaged: Bool) -> Int
+uses io, link:
+    let mark = bin.pos()
+    var cmd = namespace_command(root, true)
+    mount(cmd, paths.child(proof_root, "restore-inputs"), "/src")
+    mount(cmd, paths.child(proof_root, "second/release/bootstrap"), "/driver")
+    mount(cmd, paths.join(proof_root, prior), "/prior")
+    tokens(cmd, "--chdir /src -- /driver recover /project/release /prior", true)
+    parameter(cmd, approved)
+    if damaged:
+        diagnostic(invoke(cmd, mark, root, 1), "prior compiler checksum mismatch")
+        return missing(root, "release")
+    return check_build(root, invoke(cmd, mark, root, 0), inputs, approved)
+
+func prove(base: Int, count: Int, pins: Int) -> Int
+uses io, link:
+    proof_root = base
+    libc_path = system_library("libc.so.6")
+    let host_inputs = facilities(true)
+    let inputs = measured(str.literal("source.sha256"))
+    let restored = recovery_image(count)
+    suite_image(pins)
+    require(evidence(str.literal("stage0")) == str.literal(RAW), "changed seed")
+    seed_driver(new_root("without-libc"), false)
+    let a = new_root("first")
+    let b = new_root("second")
+    let driver = seed_driver(a, true)
+    let stages = cold(a, inputs)
+    require(seed_driver(b, true) == driver, "seed-built drivers differ")
+    require(cold(b, inputs) == stages, "cold stages differ")
+    let record_a = measured(paths.child(a, "release/release.sha256"))
+    require(measured(paths.child(b, "release/release.sha256")) == record_a,
+        "cold releases differ")
+    let prior = paths.child(a, "release/t")
+    let data = read(work, prior, scratch)
+    save(work, "damaged", paths.slice(data, 0, data.len / 2), 256)
+    rescue(new_root("refused"), str.literal("damaged"), restored, true)
+    let c = new_root("recovery")
+    rescue(c, prior, restored, false)
+    require(measured(paths.child(c, "release/release.sha256")) == record_a,
+        "recovered release differs")
+    source_gate(a)
+    source_gate(b)
+    source_gate(c)
+    require(facilities(false) == host_inputs, "host facilities changed")
+    return save(release, "proof.sha256", bin.view(), 256)

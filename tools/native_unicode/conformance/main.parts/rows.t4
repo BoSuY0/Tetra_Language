@@ -1,0 +1,190 @@
+module main
+
+// Parse one official row at a time. Keep offsets into the immutable packed
+// body so every rejection starts again from the original expectation.
+var offsets: [91708]Int
+var cursor: Int
+var packed_rows: Int
+var scalar_bytes: [4]u8
+var boundaries: [200]Int
+
+func field(row: wire.View, separator: Int) -> wire.View:
+    let start = cursor
+    if start > row.len:
+        return wire.text_view("")
+    while cursor < row.len && wire.view_byte(row, cursor) != separator:
+        cursor += 1
+    cursor += 1
+    return lines.trim(paths.slice(row, start, cursor - 1))
+
+func space(c: Int) -> Bool:
+    return c == 32 || c == 9
+
+func token(row: wire.View) -> wire.View:
+    while cursor < row.len && space(wire.view_byte(row, cursor)):
+        cursor += 1
+    let first = cursor
+    while cursor < row.len && !space(wire.view_byte(row, cursor)):
+        cursor += 1
+    return paths.slice(row, first, cursor)
+
+func value(s: wire.View, radix: Int, limit: Int) -> Int:
+    if s.len == 0:
+        return -1
+    var n = 0
+    for i in 0..<s.len:
+        let c = wire.view_byte(s, i)
+        var digit = c - 48
+        if c >= 65 && c <= 70:
+            digit = c - 55
+        else if c >= 97 && c <= 102:
+            digit = c - 87
+        else if c < 48 || c > 57:
+            return -1
+        n = n * radix + digit
+        if digit >= radix || n > limit:
+            return -1
+    return n
+
+func scalar(s: wire.View) -> Int:
+    let cp = value(s, 16, 1114111)
+    if cp < 0 || cp >= 55296 && cp <= 57343:
+        return -1
+    var n = 0
+    unsafe:
+        n = utf8.encode(cp, scalar_bytes.ptr, 4)
+    if n <= 0:
+        return -1
+    for i in 0..<n:
+        bin.byte0(scalar_bytes[i] as Int)
+    return cp
+
+func bidi_row(row: wire.View) -> Bool:
+    cursor = 0
+    let chars = field(row, 59)
+    let direction = value(field(row, 59), 10, 2)
+    let paragraph = value(field(row, 59), 10, 1)
+    let levels = field(row, 59)
+    let order = field(row, 59)
+    if cursor != row.len + 1 || direction < 0 || paragraph < 0:
+        return false
+    let start = bin.pos()
+    bin.word(0)
+    bin.word(0)
+    cursor = 0
+    var count = 0
+    while cursor < chars.len:
+        if count == 130 || scalar(token(chars)) < 0:
+            return false
+        count += 1
+    let bytes = bin.pos() - start - 8
+    if count == 0 || bytes > 130:
+        return false
+    var visible = 0
+    let first = bin.pos()
+    cursor = 0
+    for i in 0..<count:
+        let level = token(levels)
+        if files.equal(level, "x"):
+            bin.byte0(0)
+        else:
+            let n = value(level, 10, 126)
+            if n < 0:
+                return false
+            bin.byte0(n + 1)
+            visible += 1
+    if cursor != levels.len:
+        return false
+    cursor = 0
+    for i in 0..<visible:
+        let index = value(token(order), 10, count - 1)
+        if index < 0 || wire.view_byte(bin.view(), first + index) == 0:
+            return false
+        bin.byte0(index)
+    bin.patch(start, bytes | count << 16)
+    bin.patch(start + 4, visible | direction << 16 | paragraph << 24)
+    return cursor == order.len
+
+func mandatory(cp: Int) -> Bool:
+    return cp >= 10 && cp <= 13 || cp == 133 || cp == 8232 || cp == 8233
+
+func break_row(row: wire.View) -> Bool:
+    cursor = 0
+    if !files.equal(token(row), "×"):
+        return false
+    let start = bin.pos()
+    bin.word(0)
+    boundaries[0] = 0
+    var count = 0
+    while cursor < row.len:
+        let cp = scalar(token(row))
+        if cp < 0 || count == 199:
+            return false
+        count += 1
+        let mark = token(row)
+        if files.equal(mark, "÷"):
+            boundaries[count] = 1
+            if cursor == row.len || mandatory(cp):
+                boundaries[count] = 2
+        else if files.equal(mark, "×") && cursor < row.len:
+            boundaries[count] = 0
+        else:
+            return false
+    let bytes = bin.pos() - start - 4
+    if count == 0 || bytes > 285:
+        return false
+    bin.patch(start, bytes | count << 16)
+    for i in 0..<(count + 1):
+        bin.byte0(boundaries[i])
+    return true
+
+func reject(sample: borrow String, bidi: Bool) -> Int
+uses io:
+    let row = wire.text_view(sample)
+    if bidi && bidi_row(row) || !bidi && break_row(row):
+        return host.failure("accepted malformed Unicode row: ", row)
+    return bin.rewind(0)
+
+func controls() -> Int
+uses io:
+    reject("0061;bad;0;0;0", true)
+    reject("0061;0;bad;0;0", true)
+    reject("0061;0;0;bad;0", true)
+    reject("0061;0;0;0;bad", true)
+    reject("0061 0062;0;0;0;0", true)
+    reject("202A 0061;0;0;x 2;0", true)
+    reject("× 0041", false)
+    reject("× 0041 ×", false)
+    reject("× 0041 ? 0042 ÷", false)
+    return reject("× D800 ÷", false)
+
+func pack(bidi: Bool, plain_hash: borrow String) -> Int
+uses io:
+    let data = read(-100, fixture)
+    require(data.len == fixture_size && str.intern(digest.hex(data)) == fixture_hash,
+        "compressed Unicode fixture changed")
+    var plain = wire.allocate(8388608)
+    require(plain.status == 0, "cannot allocate fixture buffer")
+    defer:
+        wire.close(plain)
+    let length = inflate.decompress(data, plain)
+    require(length > 0, "invalid compressed fixture")
+    let text = wire.view(plain, 0, length)
+    require(files.equal(digest.hex(text), plain_hash), "decoded Unicode fixture changed")
+    var at = 0
+    var rows = 0
+    offsets[0] = 0
+    while at < length:
+        let end = lines.end(text, at)
+        cursor = 0
+        let row = field(paths.slice(text, at, end), 35)
+        if row.len > 0:
+            require(rows < total, "extra Unicode row")
+            if bidi && !bidi_row(row) || !bidi && !break_row(row):
+                return host.failure("invalid Unicode row: ", row)
+            rows += 1
+            offsets[rows] = bin.pos()
+        at = end + 1
+    require(rows == total, "missing Unicode row")
+    packed_rows = str.capture(0)
+    return rows

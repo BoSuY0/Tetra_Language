@@ -1,0 +1,30 @@
+// Recovery accepts only the independently pinned pair.
+module main
+
+import lib.core.wire as wire
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.strict_json as tree
+import tools.native_reports.manifest_pair as pair
+import tools.native_reports.manifest_pins as pins
+
+func main() -> Int
+uses io:
+    let end = host.read_args()
+    let input = host.next_arg(0)
+    let dest = host.next_arg(input)
+    if dest >= end || host.next_arg(dest) != end:
+        return host.usage_error("expected manifest-fixture MANIFEST_JSON NEW_DIRECTORY")
+    var source = wire.allocate(tree.MAX_BYTES)
+    defer:
+        wire.close(source)
+    let n = files.read(-100, host.argument_view(input), source)
+    if n <= 0 || !files.equal(digest.hex(wire.view(source, 0, n)), pins.JSON):
+        return host.fail("wrong canonical manifest fixture")
+    let canonical = wire.view(source, 0, n)
+    pair.render(canonical)
+    if !files.equal(digest.hex(bin.view()), pins.TOON):
+        return host.fail("TOON fixture mismatch")
+    return pair.write(host.argument_view(dest), canonical, bin.view())

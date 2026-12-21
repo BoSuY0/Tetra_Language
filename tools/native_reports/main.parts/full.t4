@@ -1,0 +1,160 @@
+// The full profile is an ordered contract. Neither a stored capture nor
+// the list of successful commands determines the required work.
+module main
+
+const OPTIONAL: String = "compatibility-optional-report"
+var step_row: Int
+var step_limit: Int
+var obligations: Bool
+
+func expected_step(id: Int, mode: borrow String = "gate", disposition: borrow String = "required",
+                   target: Int = 0,
+                   file: Int = 0) -> Int
+uses io:
+    if shadow || local_summary:
+        return register_step(id, target, file, mode == "run")
+    let row = step_row
+    if row >= step_limit:
+        return host.failure("missing full step: ", str.text(id))
+    step_row = next(row)
+    if obligations:
+        object(row, "id result_mode disposition target artifact")
+        if label(row, "id") != id || !str.is(label(row, "result_mode"), mode) ||
+           !str.is(label(row, "disposition"), disposition) || label(row, "target") != target ||
+           label(row, "artifact") != file:
+            return host.failure("wrong full obligation: ", str.text(id))
+    else if doc.token(report, row).kind != json.STRING || decoded(row) != id:
+        return host.failure("expected full step: ", str.text(id))
+    return 0
+
+func gate(name: borrow String) -> Int
+uses io:
+    return expected_step(str.literal(name))
+
+func cross_smoke(target: borrow String, file: borrow String) -> Int
+uses io:
+    let platform = str.literal(target)
+    let name = str.join(0, "cross-target build smoke ", platform)
+    return expected_step(name, "build", "required", platform, str.literal(file))
+
+func common_steps() -> Int
+uses io:
+    gate("unsafe promotion blocker suite")
+    gate("bounds proof blocker suite")
+    gate("memory fuzz oracle artifact gate")
+    gate("RAM contract fuzz oracle artifact gate")
+    gate("host leak blocker suite")
+    gate("bootstrap")
+    gate("version preflight")
+    gate("short alias version")
+    gate("formatter check examples lib runtime")
+    gate("flow-only source scan")
+    gate("targets json report")
+    gate("doctor json report")
+    gate("tetra check flow hello")
+    gate("json diagnostic shape")
+    gate("smoke list json report")
+    return gate("tetra test sources")
+
+func host_smoke() -> Int
+uses io:
+    return expected_step(str.literal("host smoke linux-x64"), "run", "required",
+        str.literal(PLATFORM), str.literal("host-smoke.json"))
+
+func full_profile() -> Int
+uses io:
+    gate("repo test script")
+    common_steps()
+    gate("tetra test json report")
+    host_smoke()
+    gate("docs manifest diff")
+    gate("docs verification")
+    gate("safety readiness evidence")
+    gate("ownership production audit")
+    expected_step(str.literal("performance report schema"), "gate", OPTIONAL)
+    expected_step(str.literal("techempower report schemas"), "gate", OPTIONAL)
+    gate("lsp stdio smoke")
+    gate("lsp json-rpc stdio")
+    gate("tetra doc examples")
+    gate("generated api docs")
+    gate("eco dependency bundle vault")
+    cross_smoke(PLATFORM, "linux-smoke.json")
+    cross_smoke("macos-x64", "macos-smoke.json")
+    cross_smoke("windows-x64", "windows-smoke.json")
+    cross_smoke("wasm32-wasi", "wasm32-wasi-artifact-smoke.json")
+    cross_smoke("wasm32-web", "wasm32-web-artifact-smoke.json")
+    gate("wasm32-wasi smoke schema")
+    gate("wasm32-web smoke schema")
+    return gate("tooling summary aggregation")
+
+func full_steps(parent: Int, details: Bool) -> Int
+uses io:
+    var name = "required_steps"
+    if details:
+        name = "obligations"
+    let list = array(parent, name)
+    step_row = list + 1
+    step_limit = next(list)
+    obligations = details
+    full_profile()
+    return require(step_row == step_limit, "unexpected extra full step")
+
+// The writer indents the embedded copy differently. Preserve string bytes,
+// key order, child order and every unresolved requirement in the comparison.
+func inventory_digest(row: Int) -> Int
+uses io:
+    let raw = doc.bytes(report, row)
+    var quoted = false
+    var escaped = false
+    var n = 0
+    for i in 0..<raw.len:
+        let c = wire.view_byte(raw, i)
+        if !quoted && c <= 32:
+            continue
+        if escaped:
+            escaped = false
+        else if c == 34:
+            quoted = !quoted
+        else if c == 92:
+            escaped = true
+        require(wire.put_byte(scratch, n, c as u8), "nested inventory exceeds limit")
+        n += 1
+    return str.intern(digest.hex(wire.view(scratch, 0, n)))
+
+func four_args(first: Int, end: Int) -> Bool
+uses io:
+    var cursor = first
+    for i in 0..<4:
+        if cursor >= end:
+            return false
+        cursor = host.next_arg(cursor)
+    return cursor == end
+
+func retained_expectations(first: Int, inventory: Int) -> Int
+uses io:
+    let pin = host.next_arg(first)
+    let path = host.next_arg(pin)
+    let hash = host.next_arg(path)
+    require(str.intern(host.argument_view(pin)) == plan_pin, "different retained plan pin")
+    require(str.intern(host.argument_view(hash)) == contract, "different retained contract pin")
+    document(-100, str.intern(host.argument_view(first)), plan_pin)
+    object(0, "schema candidate_sha candidate_tree attempt_id profile mode required_steps",
+        "platform contract_sha256 nested_inventory")
+    require(str.is(label(0, "schema"), "tetra.test-all.shadow-plan.v3") &&
+        str.is(label(0, "mode"), "full") && str.is(label(0, "profile"), PROFILE) &&
+        str.is(label(0, "platform"), PLATFORM), "expected retained Linux full plan")
+    require(label(0, "candidate_sha") == candidate && label(0, "candidate_tree") == tree &&
+        label(0, "attempt_id") == attempt && label(0, "contract_sha256") == contract,
+        "capture does not match retained plan identity")
+    full_steps(0, false)
+    let original = field(0, "nested_inventory", json.OBJECT)
+    require(original >= 0 && inventory_digest(original) == inventory,
+        "capture does not match retained nested inventory")
+    document(-100, str.intern(host.argument_view(path)), contract)
+    require(str.is(label(0, "schema"), "tetra.verify.test-all-contract.v1") &&
+        str.is(label(0, "profile"), PROFILE) && str.is(label(0, "platform"), PLATFORM) &&
+        label(0, "approved_commit") == approved && label(0, "approved_tree") == approved_tree,
+        "retained contract does not match approved inventory")
+    let pending = field(0, "native_suite_pending", json.ARRAY)
+    require(pending < 0 || next(pending) == pending + 1, "retained contract has pending suites")
+    return full_steps(0, true)

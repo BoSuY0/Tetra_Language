@@ -1,0 +1,158 @@
+module main
+
+const BOX: String = "/usr/bin/bwrap"
+const LOADER: String = "/lib64/ld-linux-x86-64.so.2"
+const LIBC: String = "/usr/lib/libc.so.6"
+var libc: Int
+var driver: Int
+var output: wire.Buffer
+var errors: wire.Buffer
+
+// Run only in the empty namespace. The outer supervisor drains both
+// streams and enforces the deadline even if the checker stops reading.
+func feed() -> Int
+uses io, link:
+    scratch = wire.allocate(262162)
+    defer:
+        wire.close(scratch)
+    let data = read(-100, str.literal("/frame"))
+    require(data.len >= 16, "missing checker frame")
+    var cmd = process.command("/checker")
+    var child = process.spawn(cmd, process.PIPE_STDIN)
+    process.close_command(cmd)
+    require(child.status == 0, "cannot start Unicode checker")
+    let sent = stream.send(process.stdin(child), data)
+    process.close_stdin(child)
+    let exit = process.wait(child)
+    require(sent && exit.status == 0 && exit.signal == 0, "Unicode checker transport failed")
+    return exit.code
+
+func measure(name: Int) -> digest.File
+uses io:
+    let fd = files.source(str.text(name))
+    if fd < 0:
+        host.failure("missing host input: ", str.text(name))
+    defer:
+        linux.close(fd as i64)
+    return digest.measure(fd)
+
+func facilities() -> Int
+uses io:
+    driver = str.intern(files.executable())
+    libc = str.literal(LIBC)
+    let fd = files.source(str.text(libc))
+    if fd == -2:
+        libc = str.literal("/usr/lib/x86_64-linux-gnu/libc.so.6")
+    else if fd >= 0:
+        linux.close(fd as i64)
+    remember(driver, measure(driver).hash)
+    remember(libc, measure(libc).hash)
+    remember(str.literal(BOX), measure(str.literal(BOX)).hash)
+    return remember(str.literal(LOADER), measure(str.literal(LOADER)).hash)
+
+func arg(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "invalid process argument")
+    str.emit(id)
+    return bin.byte0(0)
+
+func fixed(cmd: inout process.Command, literal: borrow String) -> Int
+uses io:
+    let s = wire.text_view(literal)
+    cursor = 0
+    while cursor < s.len:
+        arg(cmd, str.intern(token(s)))
+    return 0
+
+func mount(cmd: inout process.Command, from: Int, to: borrow String) -> Int
+uses io:
+    arg(cmd, str.literal("--ro-bind"))
+    arg(cmd, from)
+    return arg(cmd, str.literal(to))
+
+func sandbox() -> process.Command
+uses io:
+    var cmd = process.command(BOX)
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    bin.raw(BOX)
+    bin.byte0(0)
+    fixed(cmd, "--unshare-all --die-with-parent --new-session --clearenv --proc /proc")
+    fixed(cmd, "--dev /dev --dir /empty --setenv PATH /empty --chdir /empty")
+    mount(cmd, libc, LIBC)
+    mount(cmd, str.literal(LOADER), LOADER)
+    return cmd
+
+func launch(cmd: inout process.Command, id: Int, code: Int, status: Int) -> Int
+uses io, link:
+    save(str.join(id, ".argv", 0), str.text(str.capture(0)))
+    var out = str.text(status)
+    var err = str.text(0)
+    var ok = true
+    bin.raw("30000\t")
+    if verify:
+        bin.raw("0\t0\t0\t")
+        bin.number(code)
+    else:
+        let result = supervised.run(cmd, output, errors, 30000)
+        out = wire.view(output, 0, result.stdout_len)
+        err = wire.view(errors, 0, result.stderr_len)
+        bin.number(result.status)
+        bin.byte0(9)
+        bin.number(result.exit.status)
+        bin.byte0(9)
+        bin.number(result.exit.signal)
+        bin.byte0(9)
+        bin.number(result.exit.code)
+        ok = result.status == 0 && result.exit.status == 0 &&
+            result.exit.signal == 0 && result.exit.code == code
+    process.close_command(cmd)
+    bin.byte0(10)
+    save(str.join(id, ".exit", 0), str.text(str.capture(0)))
+    save(str.join(id, ".out", 0), out)
+    save(str.join(id, ".err", 0), err)
+    if !ok || err.len != 0 || bin.compare(out, str.text(status)) != 0:
+        stream.write(2, err)
+        stream.write(2, out)
+        return host.failure("unexpected Unicode result: ", str.text(id))
+    return 0
+
+func run_checker(source: Int) -> Int
+uses io, link:
+    let work = str.join(subject, ".build", 0)
+    let fd = directory(work)
+    let checker = paths.child(work, "checker")
+    let path = paths.join(root, checker)
+    var cmd = sandbox()
+    mount(cmd, paths.child(root, "tetra"), "/bin/tetra")
+    mount(cmd, paths.join(root, source), "/app/main.t4")
+    fixed(cmd, "--bind")
+    arg(cmd, paths.join(root, work))
+    fixed(cmd, "/out -- /bin/tetra build --target linux-x64 /app/main.t4 -o /out/checker")
+    launch(cmd, work, 0, str.literal("Built: /out/checker\n"))
+    let file_fd = files.open(fd, wire.text_view("checker"), 2048)
+    require(file_fd >= 0 && files.kind(file_fd) == 8, "missing checker executable")
+    let product = digest.measure(file_fd)
+    linux.close(file_fd as i64)
+    require(product.bytes > 0 && product.bytes < 67108864, "invalid checker size")
+    checker_hash = str.intern(product.hash)
+    checker_size = product.bytes as Int
+    remember(checker, str.text(checker_hash))
+    finish(fd, 1)
+    facts = directory(str.join(attempt, ".", subject))
+    for i in 0..<call_count:
+        let call = calls[i]
+        str.emit(subject)
+        bin.byte0(45)
+        number5(i)
+        let id = str.capture(0)
+        let input = str.join(id, ".in", 0)
+        save(input, str.text(call.frame))
+        var child = sandbox()
+        mount(child, path, "/checker")
+        mount(child, driver, "/driver")
+        mount(child, paths.join(root, input), "/frame")
+        fixed(child, "-- /driver --feed")
+        launch(child, id, call.code, call.status)
+        retain(call)
+    require(str.intern(measure(path).hash) == checker_hash, "checker changed during run")
+    return finish(facts, call_count)

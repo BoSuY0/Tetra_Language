@@ -1,0 +1,182 @@
+// Decode the worker's SSA graph in the parent. Each function has at most
+// 16 blocks, each with at most 255 one-based scalar values. Validate all
+// blocks, not just the path taken by this pair of operands.
+module main
+
+var payload: wire.View
+var cursor: Int
+var main_id: Int
+var symbols: Int
+var signatures: [3]Int
+var begins: [48]Int
+var widths: [48]Int
+var incoming: [48]Int
+var values: [512]Int
+var arguments: [256]Int
+var calls: Int
+var branches: Int
+
+func read() -> Int
+uses io:
+    require(cursor < payload.len, "truncated lowering observation")
+    let byte = wire.view_byte(payload, cursor)
+    cursor += 1
+    return byte
+
+func reference(limit: Int) -> Int
+uses io:
+    let id = read()
+    require(id > 0 && id <= limit, "undefined SSA reference")
+    return id
+
+func block(base: Int, count: Int) -> Int
+uses io:
+    let dest = read()
+    require(dest > 0 && dest < count, "invalid SSA block target")
+    return base + dest
+
+func edge(dest: Int, width: Int) -> Int
+uses io:
+    require(incoming[dest] == -1 || incoming[dest] == width, "incompatible SSA join")
+    incoming[dest] = width
+    return dest
+
+func validate_graph(id: Int) -> Int
+uses io:
+    let base = id * 16
+    signatures[id] = cursor
+    let arity = read()
+    require(id == main_id && arity == 0 || id != main_id && arity == 2,
+        "invalid exported arity")
+    let count = read()
+    require(count >= 2 && count <= 16, "invalid SSA block count")
+    for b in 0..<count:
+        incoming[base + b] = -1
+    incoming[base] = arity
+    var returns = 0
+    for b in 0..<count:
+        begins[base + b] = cursor
+        let params = read()
+        require(incoming[base + b] == params, "unreachable or malformed SSA block")
+        widths[base + b] = params
+        let nodes = read()
+        let limit = params + nodes
+        require(limit <= 255, "SSA value limit")
+        for i in 0..<nodes:
+            let op = read()
+            let imm = read()
+            let n = read()
+            if op == 1:
+                require(n == 0, "invalid SSA constant")
+            else:
+                require(n == 2, "invalid SSA operand count")
+                if op == 14:
+                    require(id == main_id && imm != id && imm > 0 && imm <= symbols,
+                        "invalid SSA call")
+                    calls += 1
+                else:
+                    require((op == 2 || op == 10) && imm == 0, "invalid SSA binary operation")
+                reference(params + i)
+                reference(params + i)
+        let exit = read()
+        if exit == 1:
+            reference(limit)
+            returns += 1
+        else:
+            require(exit == 2 || exit == 3, "invalid SSA terminator")
+            if exit == 2:
+                require(read() == 0, "unexpected condition")
+            else:
+                reference(limit)
+                branches += 1
+            let yes = block(base, count)
+            var no = yes
+            if exit == 3:
+                no = block(base, count)
+            let out = read()
+            edge(yes, out)
+            edge(no, out)
+            for i in 0..<out:
+                reference(limit)
+    for b in 0..<count:
+        require(incoming[base + b] == widths[base + b], "missing or malformed SSA input")
+    return require(returns > 0, "no SSA return")
+
+// Calls can only go from main to add. Separate value banks preserve the
+// caller, and a scratch array implements parallel edge assignments.
+func interpret(id: Int, left: Int, right: Int) -> Int
+uses io:
+    let base = id * 16
+    let frame = (id - 1) * 256
+    values[frame + 1] = left
+    values[frame + 2] = right
+    var b = 0
+    for step in 0..<96:
+        cursor = begins[base + b]
+        let params = read()
+        let nodes = read()
+        for i in 0..<nodes:
+            let op = read()
+            let imm = read()
+            read()
+            var value = imm
+            if op != 1:
+                let a = values[frame + read()]
+                let c = values[frame + read()]
+                if op == 2:
+                    value = a + c
+                else if op == 10:
+                    value = 0
+                    if a < c:
+                        value = 1
+                else:
+                    let resume = cursor
+                    value = interpret(imm, a, c)
+                    cursor = resume
+            values[frame + params + i + 1] = value
+        let exit = read()
+        let result = read()
+        if exit == 1:
+            return values[frame + result]
+        b = read()
+        if exit == 3:
+            let other = read()
+            if values[frame + result] == 0:
+                b = other
+        let n = read()
+        for j in 0..<n:
+            arguments[j] = values[frame + read()]
+        for j in 0..<n:
+            values[frame + j + 1] = arguments[j]
+    return host.fail("lowered program exceeded scalar step limit")
+
+func inspect_lowering(data: wire.View, n: Int) -> Int
+uses io:
+    payload = wire.view(first, 0, n)
+    program(data)
+    cursor = bin.pos()
+    require(cursor < n && bin.compare(bin.view(), wire.view(first, 0, cursor)) == 0,
+        "wrong generated source")
+    bin.rewind(0)
+    bin.word(data.len)
+    bin.append(data)
+    bin.word(cursor)
+    bin.append(wire.view(first, 0, cursor))
+    stream.write(programs, bin.view())
+    bin.rewind(0)
+    let kind = part(data, 3) % 4
+    main_id = read()
+    symbols = read()
+    require(main_id >= 1 && main_id <= symbols && read() > 0, "invalid lowering header")
+    require(kind == 2 && symbols == 2 || kind != 2 && symbols == 1, "wrong function count")
+    calls = 0
+    branches = 0
+    for id in 1..<(symbols + 1):
+        validate_graph(id)
+    require(cursor == n, "trailing lowering data")
+    require(kind == 2 && calls == 1 || kind != 2 && calls == 0, "wrong call graph")
+    require((kind == 1 || kind == 3) && branches == 1 ||
+        (kind == 0 || kind == 2) && branches == 0, "wrong branch count")
+    let result = interpret(main_id, 0, 0)
+    require(result == answer(data), "SSA result disagrees with source arithmetic")
+    return n

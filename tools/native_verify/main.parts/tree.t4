@@ -1,0 +1,100 @@
+module main
+
+func source_parent(path: wire.View) -> Int
+uses io:
+    var first = 0
+    var i = 0
+    var parent = -100
+    while i < path.len:
+        if wire.view_byte(path, i) == 47:
+            let next = files.directory(parent, pathutil.slice(path, first, i), false)
+            if parent >= 0:
+                linux.close(parent as i64)
+            if next < 0:
+                reject("source directory changed")
+            parent = next
+            first = i + 1
+        i += 1
+    return parent
+
+func source_content(path: wire.View, buf: inout wire.Buffer) -> wire.View
+uses io:
+    return declared_bytes(str.intern(path), buf)
+
+func alias(parent: Int, path: Int, leaf: Int) -> Bool
+uses io:
+    if !str.is(path, "packages/tetra-ui/surface-engine/lib/engine"):
+        return false
+    let name = str.terminated(leaf)
+    let out = wire.write_ptr(scratch, 0, 256)
+    unsafe:
+        let n = linux.syscall4(267u64, parent as u64, name.data as u64, out as u64, 256u64)
+        return files.equal(wire.view(scratch, 0, n as Int), "../../../tetra-surface/lib/engine")
+
+func lower_bound(path: Int) -> Int
+uses io:
+    var lo = 0
+    var hi = items
+    while lo < hi:
+        let mid = lo + (hi - lo) / 2
+        let order = bin.compare(str.text(path), sources.path(mid))
+        if order == 0:
+            return mid
+        if order < 0:
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+func input_index(path: Int) -> Int
+uses io:
+    let i = lower_bound(path)
+    if i < items && bin.compare(str.text(path), sources.path(i)) == 0:
+        return i
+    return -1
+
+func walk(parent: Int, base: Int, leaf: Int, level: Int, collect: Bool) -> Int
+uses io:
+    let fd = files.directory(parent, str.text(leaf), false)
+    if fd < 0:
+        return reject("cannot open ordinary source directory")
+    defer:
+        linux.close(fd as i64)
+    entries.start(level)
+    var count = 0
+    while entries.advance(fd, level):
+        let name = entries.name(level)
+        let kind = entries.kind(level)
+        let id = str.intern(name)
+        let path = pathutil.join(base, id)
+        if kind == 4:
+            if wire.view_byte(name, 0) != 46:
+                count += walk(fd, path, id, level + 1, collect)
+        else if kind != 8:
+            if (!collect && !capturing) || reading_image || kind != 10 || !alias(fd, path, id):
+                stream.write(2, str.text(path))
+                return reject(": unexpected link or special file")
+        else if input_name(name):
+            if capturing:
+                pin_input(fd, name, path, entries.inode(level), collect)
+            if collect:
+                sources.add_file(str.text(path))
+            else if input_index(path) < 0:
+                return reject("unexpected file in source snapshot")
+            count += 1
+    return count
+
+func input_name(name: wire.View) -> Bool:
+    return files.ends(name, ".t4") || files.ends(name, ".tetra") ||
+        files.ends(name, ".capsule") || files.ends(name, ".lock") || files.ends(name, ".json") ||
+        with_graph && files.ends(name, ".workspace")
+
+func walk_inputs(collect: Bool) -> Int
+uses io:
+    let a = str.literal("examples")
+    let b = str.literal("lib")
+    let c = str.literal("packages")
+    var count = walk(-100, a, a, 0, collect)
+    count += walk(-100, b, b, 0, collect)
+    count += walk(-100, c, c, 0, collect)
+    return count

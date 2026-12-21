@@ -11,7 +11,6 @@ import link.state_schema as schema
 import link.web_assets as assets
 import link.web_imports as web
 import runtime.digest as sha
-import runtime.host as host
 
 var checksums: [128]u8
 var sizes: [4]Int

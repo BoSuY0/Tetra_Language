@@ -3,7 +3,7 @@
 module sema.intervals
 
 import frontend.lexer as lex
-import link.image as bin
+import runtime.output as bin
 import sema.symbols as sym
 import sema.widths as widths
 

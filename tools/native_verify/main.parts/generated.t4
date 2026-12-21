@@ -1,0 +1,165 @@
+// Opt-in proof for one trusted standalone generator. Neither a history read
+// nor an ordinary run executes source just because it has the generator role.
+module main
+
+func generation_role(role: borrow String) -> Int
+uses io:
+    var found = -1
+    for i in 0..<declared_count:
+        if str.is(input_roles[i], role):
+            if found >= 0:
+                return reject("ambiguous generator or generated output")
+            found = i
+    if found < 0:
+        return reject("expected one declared generator and one generated output")
+    return found
+
+func enter_generation(dir: Int) -> Int
+uses io:
+    if dir < 0 || linux.syscall1(81u64, dir as u64) != 0i64:
+        return reject("cannot enter generation directory")
+    return 0
+
+func generate_once(
+    dir: Int, root: Int, d: inout doc.Document, binary: wire.View, source: wire.View, dst: Int
+) -> Int
+uses io, link:
+    copy_into(dir, wire.text_view("compiler"), binary, 320)
+    copy_into(dir, wire.text_view("main.t4"), source, 256)
+    enter_generation(dir)
+    var cmd = process.command("./compiler")
+    compiler_environment(cmd)
+    option(cmd, "run")
+    option(cmd, "main.t4")
+    let child = supervised.run(cmd, d.body, scratch, 120000)
+    process.close_command(cmd)
+    enter_generation(root)
+    let stdout = wire.view(d.body, 0, child.stdout_len)
+    let stderr = wire.view(scratch, 0, child.stderr_len)
+    copy_into(dir, wire.text_view("stdout"), stdout, 256)
+    copy_into(dir, wire.text_view("stderr"), stderr, 256)
+    bin.rewind(0)
+    json.object()
+    json.number("capture", child.status)
+    json.number("wait", child.exit.status)
+    json.number("signal", child.exit.signal)
+    json.number("exit_code", child.exit.code)
+    json.close()
+    copy_into(dir, wire.text_view("status.json"), bin.view(), 256)
+    let status = str.intern(digest.hex(bin.view()))
+    bin.rewind(0)
+    if child.status != 0 || child.exit.status != 0 || child.exit.signal != 0 ||
+       child.exit.code != 0 || stderr.len != 0:
+        stream.write(2, stderr)
+        return reject("generator failed or wrote diagnostics")
+    if stdout.len != input_lengths[dst] || str.intern(digest.hex(stdout)) != input_digests[dst]:
+        return reject("generator stdout differs from the recorded output")
+    return status
+
+func generation_check(dir: Int, name: borrow String, src: Int, dst: Int, status: Int) -> Int
+uses io:
+    let current = files.directory(attempt, wire.text_view(name), false)
+    if current < 0 || !files.same(current, dir) || !files.owned_directory(dir, true):
+        return reject("generator directory changed")
+    linux.close(current as i64)
+    check_hash(dir, "compiler", prior_compiler)
+    check_hash(dir, "main.t4", input_digests[src])
+    check_hash(dir, "status.json", status)
+    check_hash(dir, "stderr", str.intern(digest.hex(wire.text_view(""))))
+    check_hash(dir, "stdout", input_digests[dst])
+    return 0
+
+func generation_receipt(id: Int, src: Int, dst: Int, status: Int) -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.verify.generation.v1")
+    text_field("attempt", attempt_name)
+    text_field("source_attempt", id)
+    text_field("receipt_sha256", receipt_hash)
+    text_field("compiler_sha256", prior_compiler)
+    text_field("sources_sha256", prior_snapshot)
+    text_field("input_manifest_sha256", input_document)
+    text_field("declared_sha256", declared_digest)
+    text_field("generator", input_paths[src])
+    text_field("generator_sha256", input_digests[src])
+    text_field("generated", input_paths[dst])
+    text_field("generated_sha256", input_digests[dst])
+    text_field("status_sha256", status)
+    json.number("bytes", input_lengths[dst])
+    json.number("runs", 2)
+    json.close()
+    save("receipt.json", bin.view())
+    return bin.send(1)
+
+func check_generated(d: inout doc.Document, first: Int, end: Int) -> Int
+uses io, link:
+    let flag1 = host.next_arg(first)
+    let compiler_arg = host.next_arg(flag1)
+    let flag2 = host.next_arg(compiler_arg)
+    let path = host.next_arg(flag2)
+    if path >= end || host.next_arg(path) != end || !host.argument(flag1, "--compiler") ||
+       !host.argument(flag2, "--generator"):
+        return reject("expected check-generated ATTEMPT --compiler PATH --generator PATH")
+    let id = str.intern(host.argument_view(first))
+    let root = files.directory(-100, wire.text_view("."), false)
+    if root < 0 || lock_store(false, false) < 0:
+        return reject("missing generation source store")
+    let fd = open_prior(id)
+    defer:
+        linux.close(root as i64)
+        linux.close(fd as i64)
+    if inspect_prior(d, fd, id) != 0 || partial || !with_graph || !prior_complete ||
+       prior_parent != 0:
+        return reject("generation requires a complete original passing run")
+    archived_image(d, fd, id)
+    enter_generation(root)
+    let src = generation_role("generator")
+    let dst = generation_role("generated")
+    let name = host.argument_view(path)
+    if str.intern(name) != input_paths[src] || !sources.source(name):
+        return reject("expected the declared Tetra generator path")
+    if input_lengths[dst] > CAPACITY - 1:
+        return reject("generated output exceeds capture bound")
+    // Do not run a compiler or a generator from history. Bind caller-supplied
+    // bytes to the retained image before creating a private execution root.
+    var executable = wire.allocate(67108865)
+    var program = wire.allocate(CAPACITY)
+    defer:
+        wire.close(executable)
+        wire.close(program)
+    if executable.status != 0 || program.status != 0:
+        return reject("cannot allocate generation inputs")
+    let binary = content(-100, host.argument_view(compiler_arg), executable)
+    if str.intern(digest.hex(binary)) != prior_compiler:
+        return reject("generation requires the recorded compiler")
+    let source = source_content(name, program)
+    checked_input(input_paths[src], source, input_digests[src])
+    let work = reserve_record(".cache/native-generation", 0)
+    let a = files.create_dir(work, wire.text_view("first"))
+    let b = files.create_dir(work, wire.text_view("second"))
+    defer:
+        linux.close(a as i64)
+        linux.close(b as i64)
+        linux.close(work as i64)
+    let status = generate_once(a, root, d, binary, source, dst)
+    if generate_once(b, root, d, binary, source, dst) != status:
+        return reject("generator exit records differ")
+    generation_check(a, "first", src, dst, status)
+    generation_check(b, "second", src, dst, status)
+    // The first pass already populated the source index. Recheck against
+    // that index, without appending a second copy of the recorded files.
+    let parent = open_prior(id)
+    if !files.same(parent, fd):
+        return reject("generation source attempt changed")
+    linux.close(parent as i64)
+    check_hash(fd, "receipt.json", receipt_hash)
+    enter_prior(id)
+    compiler = prior_compiler
+    verify_image(false)
+    enter_generation(root)
+    let active = pathutil.directories(attempt_name, false)
+    if active < 0 || !files.same(active, work) || !files.owned_directory(work, true):
+        return reject("generation attempt directory changed")
+    linux.close(active as i64)
+    return generation_receipt(id, src, dst, status)

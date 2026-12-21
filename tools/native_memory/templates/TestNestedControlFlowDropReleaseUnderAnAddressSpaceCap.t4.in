@@ -1,0 +1,27 @@
+
+enum Kind:
+    case small
+    case big
+
+func main() -> Int
+uses alloc, mem:
+    let k: Kind = Kind.small
+    let j: Kind = Kind.big
+    var index: Int = 0
+    var total: Int = 0
+    while index < {{SOAK_ROUNDS}}:
+        var a: []u8 = core.make_u8(4096)
+        a[0] = 7
+        let n: Int = match k:
+        case Kind.small:
+            match j:
+            case Kind.small:
+                0
+            case Kind.big:
+                a[0]
+        case Kind.big:
+            9
+        total = total + n
+        drop(a)
+        index = index + 1
+    return total - {{SOAK_ROUNDS}} * 7

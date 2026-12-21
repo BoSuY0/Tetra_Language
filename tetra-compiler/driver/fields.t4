@@ -4,6 +4,7 @@ module driver.fields
 
 import driver.paths as paths
 import driver.spelling as str
+import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import link.image as bin
 import runtime.host as host
@@ -14,6 +15,7 @@ var row: Int
 var begin: Int
 var indent: Int
 var values: [64]Int
+var quoted_field: [64]Bool
 var count: Int
 
 pub func start(source: Int) -> Int:
@@ -42,6 +44,9 @@ pub func get(i: Int) -> Int:
         return 0
     return values[i]
 
+pub func is_quoted(i: Int) -> Bool:
+    return i >= 0 && i < count && quoted_field[i]
+
 pub func fail(message: borrow String) -> Int
 uses io:
     bin.rewind(0)
@@ -54,11 +59,13 @@ uses io:
 func space(c: Int) -> Bool:
     return c == 32 || c == 9 || c == 13
 
-func quoted(s: wire.View, at: Int) -> Int
+func quoted(s: wire.View, at: Int, capsule: Bool) -> Int
 uses io:
     let first0 = bin.pos()
     var i = at + 1
     while i < s.len:
+        if bin.pos() > 16777212:
+            return host.fail("metadata string workspace exhausted")
         var c = wire.view_byte(s, i)
         i += 1
         if c == 34:
@@ -77,6 +84,15 @@ uses io:
                 return fail("invalid metadata escape")
         else if c < 32:
             return fail("invalid byte in quoted value")
+        else if capsule && c >= 128:
+            // The v1 reader repairs each invalid byte in a quoted string.
+            let n = utf8.width(s.data, s.len, i - 1)
+            if n == 0:
+                bin.triple(239, 191, 189)
+            else:
+                bin.append(paths.slice(s, i - 1, i - 1 + n))
+                i += n - 1
+            continue
         bin.byte0(c)
     return fail("unterminated quoted value")
 
@@ -97,6 +113,49 @@ uses io:
     return i
 
 pub func next() -> Bool
+uses io:
+    return read_line(false, false)
+
+// The Capsule declaration has a literal name, not a list of arguments.
+// Keep the existing comment syntax and the original line edit offsets.
+func declaration(s: wire.View, start: Int) -> Int
+uses io:
+    var i = start
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if space(wire.view_byte(s, i - 1)) && (c == 35 ||
+           c == 47 && wire.view_byte(s, i + 1) == 47):
+            break
+        i += 1
+    while i > start && space(wire.view_byte(s, i - 1)):
+        i -= 1
+    return str.intern(paths.slice(s, start, i))
+
+// Split a native assignment once, before the ordinary whitespace lexer
+// can interpret punctuation or spaces in the JSON array as field boundaries.
+func assignment(s: wire.View, start: Int) -> Bool
+uses io:
+    var i = start
+    while i < s.len && !space(wire.view_byte(s, i)) && wire.view_byte(s, i) != 61:
+        i += 1
+    let stop = i
+    while i < s.len && space(wire.view_byte(s, i)):
+        i += 1
+    if wire.view_byte(s, i) != 61:
+        return false
+    values[0] = str.intern(paths.slice(s, start, stop))
+    values[1] = str.literal("=")
+    values[2] = str.intern(paths.slice(s, i + 1, s.len))
+    for j in 0..<3:
+        quoted_field[j] = false
+    count = 3
+    return true
+
+pub func next_capsule(native_section: Bool) -> Bool
+uses io:
+    return read_line(true, native_section)
+
+func read_line(capsule: Bool, native_section: Bool) -> Bool
 uses io:
     let body = str.text(input)
     while cursor < body.len:
@@ -120,10 +179,16 @@ uses io:
                 fail("too many metadata fields")
             if count == 0:
                 indent = i
+                if native_section && assignment(s, i):
+                    return true
+            quoted_field[count] = c == 34
             if c == 34:
-                i = quoted(s, i)
+                i = quoted(s, i, capsule)
                 if i < s.len && !space(wire.view_byte(s, i)):
                     fail("expected space after quoted value")
+            else if capsule && count == 1 && str.is(values[0], "capsule"):
+                values[count] = declaration(s, i)
+                i = s.len
             else:
                 i = bare(s, i)
             count += 1

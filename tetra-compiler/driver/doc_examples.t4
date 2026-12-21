@@ -2,7 +2,7 @@
 // bytes from the open document; no source directory needs write access.
 module driver.doc_examples
 
-import driver.case_host as worker
+import driver.tests as worker
 import driver.lines as lines
 import driver.outline as outline
 import driver.paths as paths
@@ -11,7 +11,6 @@ import driver.spelling as str
 import frontend.catalog as catalog
 import frontend.lexer as lex
 import ir.suite as suite
-import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.image as bin
 import runtime.cases as cases

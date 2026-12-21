@@ -1,0 +1,142 @@
+// Independent layout for these tiny fixtures: all text bodies fit in
+// one 16-byte slot and every nonempty data block fits in one cache line.
+// The worker must also match the pinned Go transcripts in fixed campaigns.
+module main
+
+func expected_text() -> Int:
+    let length = bin.word(0)
+    let main_at = 16 * (1 + entry_unit)
+    bin.byte0(232)
+    bin.word(main_at - 5)
+    bin.byte0(195)
+    for i in 0..<unit_count:
+        let at = (i + 1) * 16
+        bin.fill_to(length + 4 + at)
+        let op = kinds[i]
+        if op == 1:
+            bin.byte0(232)
+            bin.word(main_at - at - 5)
+        else if op == 2:
+            bin.pair(255, 21)
+            bin.word(0)
+        else if op == 4 || op == 8:
+            bin.triple(72, 141, 5)
+            if op == 4:
+                bin.word(main_at - at - 7)
+            else:
+                bin.word(0)
+        bin.byte0(195)
+    return bin.patch(length, bin.pos() - length - 4)
+
+func expected_map() -> Int:
+    let data = bin.word(0)
+    var blocks = 0
+    var displacements = 0
+    for i in 0..<unit_count:
+        if kinds[i] == 8 || fixture == 3:
+            bin.fill_to(data + 4 + 64 * blocks)
+            unit_data(i)
+            blocks += 1
+        if kinds[i] == 8:
+            displacements += 1
+    bin.patch(data, bin.pos() - data - 4)
+    bin.word(unit_count)
+    for i in 0..<unit_count:
+        let name = bin.word(0)
+        code_symbol(i)
+        bin.patch(name, bin.pos() - name - 4)
+        bin.word((i + 1) * 16)
+    bin.word(displacements)
+    var base = 0
+    for i in 0..<unit_count:
+        if kinds[i] == 8:
+            bin.word((i + 1) * 16 + 3)
+            bin.word(base + addends[i])
+        if kinds[i] == 8 || fixture == 3:
+            base += 64
+    if fixture == 4:
+        bin.word(1)
+        bin.word(18)
+        return blob(wire.text_view("kernel32.VirtualAlloc"))
+    return bin.word(0)
+
+func inspect_link(src: wire.View, result: wire.View) -> Int
+uses io:
+    generate_units(src)
+    let mark = bin.word(0)
+    bin.raw("TOBJ v9 object contract table required; rebuild object: module \"")
+    unit_name(order[0])
+    bin.byte0(34)
+    bin.patch(mark, bin.pos() - mark - 4)
+    bin.word(unit_count)
+    for i in 0..<unit_count:
+        let start = bin.word(0)
+        encode_unit(order[i], false)
+        bin.patch(start, bin.pos() - start - 4)
+    bin.word(0)
+    expected_text()
+    bin.word(176)
+    bin.word(4)
+    bin.fill_to(bin.pos() + 12)
+    objects.x64_profile(fixture == 4)
+    expected_map()
+    require(bin.compare(bin.view(), result) == 0, "invalid linked image or relocations")
+    bin.rewind(0)
+    blob(src)
+    blob(result)
+    stream.write(link_log, bin.view())
+    bin.rewind(0)
+    return result.len
+
+func refusal(i: Int, err: wire.View) -> Bool:
+    if i == 5 || i == 6:
+        return files.equal(err, "entry symbol \"main\" has incompatible signature\n")
+    if i == 7:
+        return files.equal(err, "mixed TOBJ targets\n")
+    if i == 8 || i == 9:
+        return files.equal(err, "symbol offset out of range\n")
+    if i == 10:
+        return files.equal(err, "invalid symbol name\n")
+    if i == 11 || i == 22:
+        return files.equal(err, "code relocation kind 1 has invalid name or addend\n")
+    if i == 12 || i == 23:
+        return files.equal(err, "IAT relocation has invalid name or addend\n")
+    if i == 13 || i == 24:
+        return files.equal(err, "code relocation kind 4 has invalid name or addend\n")
+    if i == 14:
+        return files.equal(err, "invalid TOBJ relocation\n")
+    if i == 15:
+        return files.equal(err, "invalid TOBJ data displacement\n")
+    if i == 16:
+        return files.equal(err, "unresolved TOBJ function\n")
+    if i == 17:
+        return files.equal(err, "duplicate TOBJ definition\n")
+    if i == 18:
+        return files.equal(err, "incompatible TOBJ ABI profile\n")
+    if i == 19:
+        return files.equal(err, "missing TOBJ entry\n")
+    if i == 20:
+        return files.equal(err, "unsupported portable TOBJ relocation\n")
+    if i == 21:
+        return files.equal(err, "trailing TOBJ bytes\n")
+    return i == 25 && files.equal(err, "unsupported TOBJ target\n")
+
+func audit_link() -> Int
+uses io:
+    pinned(-100, "compiler/link/linker/linkcore/linkcore_fuzz_test.go",
+        "1896755e04b8c7ea061941d70877a643303fc58a8ab8e62e7ea03e71d7dbb721")
+    pinned(-100, "compiler/link/linker/linkcore/linkcore_test.go",
+        "058c54560299b7159242331ad206fc6900b71832986208cde8b027db283d073d")
+    pinned(-100, "compiler/link/linker/linkcore/linkcore.go",
+        "acb3fc1f56fe3f278a26257658521b18d1eda548e8d0e807ef8b57d3e5d7a606")
+    pinned(-100, "compiler/ir/format/tobj/object.go",
+        "e620761f6fa7f5064da38cce707cde1138ec65f5256d15300f4d991c59829530")
+    pinned(-100, "compiler/ir/format/tobj/requirements.go",
+        "e066a3588f57959979d2da49065ce2df424b3f304871df34e2570e841e523783")
+    pinned(-100, "compiler/ir/format/tobj/contract_digests.go",
+        "2c0953d5d7d2efc9c87968a79208a8424bcf705a85a51ac10b246769350a0b30")
+    no_regressions("compiler/link/linker/linkcore/testdata/fuzz/FuzzLinkX64ObjectsDoesNotPanic")
+    linking = true
+    let registration = corpus()
+    linking = false
+    return registration

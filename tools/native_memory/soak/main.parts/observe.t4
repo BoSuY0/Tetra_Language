@@ -1,0 +1,227 @@
+module main
+
+// One freshly forked child, one fixed read-only executable in the private
+// namespace. The outer process group owns the 30-second deadline.
+var limits: [2]u64
+var argv: [3]u64
+var wait_status: [1]Int
+var instructions: [32]u64
+var descriptor: [2]u64
+var syscall_info: [16]u64
+var used: Int
+var branch: Bool
+var fork_control: Bool
+const BRANCH_PATH: String = "/branch-arm-release-proof"
+
+func instruction(code: Int, yes: Int, no: Int, operand: u64) -> Int:
+    instructions[used] = code as u64 | yes as u64 << 16 | no as u64 << 24 | operand << 32
+    used += 1
+    return used
+
+func notify(number: Int) -> Int:
+    instruction(21, 0, 1, number as u64)
+    return instruction(6, 0, 0, 0x7ff00000u64)
+
+// As in the light reference, stop at writes and reject process creation.
+// The other calls run without an observation stop.
+func monitor() -> Bool
+uses io:
+    instruction(32, 0, 0, 4u64)
+    instruction(21, 1, 0, 0xc000003eu64)
+    instruction(6, 0, 0, 0x7ff00000u64)
+    instruction(32, 0, 0, 0u64)
+    notify(1)
+    notify(56)
+    notify(57)
+    notify(58)
+    notify(435)
+    instruction(6, 0, 0, 0x7fff0000u64)
+    descriptor[0] = used as u64
+    unsafe:
+        descriptor[1] = instructions.ptr as u64
+        return linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
+            linux.syscall3(317u64, 1u64, 0u64, descriptor.ptr as u64) == 0i64
+
+func subject(kib_limit: i64, light: Bool) -> Int
+uses io:
+    let name = "/subject\x00"
+    let named = "/branch-arm-release-proof\x00"
+    unsafe:
+        if kib_limit != 0i64:
+            limits[0] = kib_limit as u64 * 1024u64
+            limits[1] = limits[0]
+            require(linux.syscall2(160u64, 9u64, limits.ptr as u64) == 0i64,
+                "cannot set virtual memory limit")
+            limits[0] = 0u64
+            limits[1] = 0u64
+            require(linux.syscall2(97u64, 9u64, limits.ptr as u64) == 0i64 &&
+                limits[0] == kib_limit as u64 * 1024u64 && limits[1] == limits[0],
+                "kernel virtual memory limit differs")
+        require(linux.syscall4(101u64, 0u64, 0u64, 0u64, 0u64) == 0i64,
+            "cannot start child observation")
+        require(!light || monitor(), "cannot install loop observer")
+        argv[0] = name.ptr as u64
+        if branch:
+            argv[0] = named.ptr as u64
+        argv[1] = 0u64
+        let plain = "--transient\x00"
+        let protected0 = "--protected\x00"
+        let fork_arg = "--fork-control\x00"
+        if transient == 1:
+            argv[1] = plain.ptr as u64
+        if transient == 2:
+            argv[1] = protected0.ptr as u64
+        if fork_control:
+            argv[1] = fork_arg.ptr as u64
+        argv[2] = 0u64
+        linux.syscall3(59u64, argv[0], argv.ptr as u64, 0u64)
+    return host.fail("cannot execute memory fixture")
+
+func stopped() -> Int
+uses io:
+    var rc = -4i64
+    unsafe:
+        while rc == -4i64:
+            rc = linux.syscall4(61u64, child_pid as u64, wait_status.ptr as u64, 0u64, 0u64)
+    require(rc == child_pid as i64, "lost memory fixture")
+    return wait_status[0]
+
+func attach() -> Int
+uses io:
+    let initial = stopped()
+    if initial != 0x57f:
+        bin.number(initial)
+        return host.failure("missing initial executable stop: ", bin.view())
+    bin.raw("/proc/")
+    bin.number(child_pid)
+    let path = str.capture(0)
+    child_proc = files.directory(-100, str.text(path), false)
+    require(child_proc >= 0, "missing child accounting")
+    let actual = files.input(str.text(paths.child(path, "exe")))
+    var name = wire.text_view("/subject")
+    if branch:
+        name = wire.text_view(BRANCH_PATH)
+    let pinned = files.open(-100, name, 0)
+    require(actual >= 0 && pinned >= 0 && files.same(actual, pinned), "wrong memory executable")
+    linux.close(actual as i64)
+    linux.close(pinned as i64)
+    // TRACESYSGOOD | TRACEEXEC | TRACEEXIT | TRACESECCOMP | EXITKILL.
+    require(linux.syscall4(101u64, 0x4200u64, child_pid as u64, 0u64, 0x1000d1u64) == 0i64,
+        "cannot set observation options")
+    return 0
+
+func write_event() -> Int
+uses io:
+    unsafe:
+        let info = syscall_info.ptr as u64
+        let bytes = linux.syscall4(101u64, 0x420eu64, child_pid as u64, 128u64, info)
+        require(bytes >= 48i64 && syscall_info[0] >> 32 == 0xc000003eu64 &&
+            syscall_info[0] & 255u64 == 3u64, "missing loop syscall evidence")
+    require(syscall_info[3] == 1u64, "light soak rejected child creation")
+    require(syscall_info[4] == 1u64 && syscall_info[6] == MARKER.len as u64,
+        "unexpected boundary write")
+    return boundary()
+
+func measure(virtual_kib: i64, maximum: Int, light: Bool, tight: Bool) -> Int
+uses io:
+    require(virtual_kib >= 0i64 && virtual_kib <= 9007199254740991i64 && maximum > 0,
+        "native RSS virtual limit out of range")
+    child_pid = worker.fork_program()
+    if child_pid == 0:
+        return subject(virtual_kib, light)
+    attach()
+    var writes = 0
+    var peak = 0
+    var virtual_peak = 0
+    var exited = false
+    var code = -1
+    while true:
+        require(linux.syscall4(101u64, 7u64, child_pid as u64, 0u64, 0u64) == 0i64,
+            "cannot resume memory fixture")
+        let status = stopped()
+        if status & 255 == 0:
+            code = status >> 8
+            break
+        require(status & 65535 == 0x57f && !exited, "unexpected memory fixture stop")
+        let event = status >> 16
+        if event == 7 && light && writes == 0:
+            writes = write_event()
+        else if event == 6:
+            exited = true
+            if light:
+                let status_data = proc_file("status")
+                peak = kib(status_data, "VmHWM:")
+                virtual_peak = kib(status_data, "VmPeak:")
+            else if tight:
+                peak = kib(proc_file("status"), "VmPeak:")
+            else:
+                peak = terminal_rss()
+        else:
+            return host.fail("unexpected observation event")
+    linux.close(child_proc as i64)
+    require(exited, "missing exit event")
+    if tight:
+        bin.raw("\nVmPeak=")
+        bin.number(peak)
+        bin.raw(" KiB tight_exit=")
+        bin.number(code)
+        bin.byte0(10)
+        bin.send(1)
+        if code == 0:
+            return host.fail("reference address space cap did not bind")
+        return 0
+    require(code == 0, "incomplete memory fixture")
+    require(!light || writes == 1, "incomplete memory fixture: boundary=false")
+    check_resident(peak as i64, maximum)
+    require(light, "low RSS control unexpectedly succeeded")
+    bin.raw("\nlive_count=0 live_bytes=0 VmHWM=")
+    bin.number(peak)
+    bin.raw(" KiB VmPeak=")
+    bin.number(virtual_peak)
+    bin.raw(" KiB exit=0\n")
+    return bin.send(1)
+
+func check_resident(peak: i64, maximum: Int) -> Int
+uses io:
+    if peak > maximum as i64:
+        bin.raw("isolated native peak resident set ")
+        bin.decimal64(peak as u64)
+        bin.raw(" kB, want at most ")
+        bin.number(maximum)
+        bin.raw(" kB")
+        return host.failure("", bin.view())
+    return 0
+
+func observe(mode: Int) -> Int
+uses io:
+    scratch = wire.allocate(1048577)
+    page = wire.allocate(16384)
+    defer:
+        wire.close(page)
+        wire.close(scratch)
+    require(scratch.status == 0 && page.status == 0, "cannot allocate observer buffers")
+    if host.argument(mode, "low"):
+        return measure(0i64, 1, false, false)
+    if host.argument(mode, "invalid"):
+        return measure(9223372036854775807i64, 73728, false, false)
+    if host.argument(mode, "tight"):
+        return measure(1000000i64, 1, false, true)
+    if host.argument(mode, "calibrate"):
+        return measure(12288i64, 1, false, true)
+    if host.argument(mode, "short"):
+        return measure_peak(1500000i64, 2048)
+    branch = host.argument(mode, "branch")
+    if host.argument(mode, "full64") || branch:
+        return measure_peak(4000000i64, 65536)
+    if host.argument(mode, "full72"):
+        return measure_peak(4000000i64, 73728)
+    if host.argument(mode, "peak-low"):
+        return measure_peak(0i64, 1)
+    if host.argument(mode, "transient") || host.argument(mode, "protected"):
+        transient = 1
+        if host.argument(mode, "protected"):
+            transient = 2
+        return measure_peak(65536i64, 65536)
+    fork_control = host.argument(mode, "light-fork")
+    require(fork_control || host.argument(mode, "light"), USAGE)
+    return measure(1500000i64, 1792, true, false)

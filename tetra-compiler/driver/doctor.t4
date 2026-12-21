@@ -16,7 +16,6 @@ import link.json as json
 import link.tool as tool
 import runtime.bundle as bundle
 import runtime.commands as commands
-import runtime.host as host
 import runtime.targets as targets
 
 var checks: [64]Int

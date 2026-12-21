@@ -1,0 +1,144 @@
+// Replay only the historical, independently reviewed corpus. This is not
+// an inventory generator. A new snapshot requires a separate review.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.bundle as bundle
+import runtime.column as col
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.process as worker
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_corpus as corpus
+import tools.native_elf as product_elf
+
+const CASES: Int = 6135
+var data: wire.Buffer
+var cursor: Int
+var names: [2266]Int
+var hashes: [2266]Int
+var starts: [2266]Int
+var sizes: [2266]Int
+var keys: [6135]Int
+var origins: [6135]Int
+var lines: [6135]Int
+var sources: [6135]Int
+var filenames: [6135]Int
+var identities: [6135]Int
+var targets: [6135]Int
+var groups: [6135]Int
+var reasons: [6135]Int
+var original: [12270]Int
+var expected: [12270]Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func until(s: wire.View, start: Int, delimiter: Int) -> Int:
+    var i = start
+    while i < s.len && wire.view_byte(s, i) != delimiter:
+        i += 1
+    return i
+
+func frame() -> wire.View
+uses io:
+    let n = wire.u32be_at(data, cursor)
+    require(n >= 0i64 && n <= (corpus.SIZE - cursor - 4) as i64, "bad corpus frame")
+    cursor += 4
+    let value = wire.view(data, cursor, n as Int)
+    cursor += n as Int
+    return value
+
+func body(i: Int) -> wire.View:
+    return wire.view(data, starts[i], sizes[i])
+
+func files_index(rows: wire.View) -> Int
+uses io:
+    var at = 0
+    var count = 0
+    for row in 0..<6681:
+        let end = until(rows, at, 10)
+        let name = paths.slice(rows, at + 66, end)
+        let hash = paths.slice(rows, at, at + 64)
+        at = end + 1
+        if !corpus.included(name):
+            continue
+        require(count < corpus.COUNT, "unexpected supporting file")
+        names[count] = str.intern(name)
+        require(paths.clean(name) == names[count] && wire.view_byte(name, 0) != 47 &&
+            (count == 0 || str.compare(names[count - 1], names[count]) < 0), "bad corpus path")
+        let file = frame()
+        require(bin.compare(hash, digest.hex(file)) == 0, "changed supporting file")
+        hashes[count] = str.intern(hash)
+        starts[count] = cursor - file.len
+        sizes[count] = file.len
+        count += 1
+    return require(count == corpus.COUNT && at == rows.len && cursor == corpus.SIZE,
+        "incomplete supporting files")
+
+func load(path: wire.View) -> Int
+uses io:
+    data = wire.allocate(corpus.SIZE + 1)
+    require(data.status == 0 && files.read(-100, path, data) == corpus.SIZE, "bad corpus size")
+    let hash = digest.hex(wire.view(data, 0, corpus.SIZE))
+    require(bin.compare(hash, corpus.fingerprint()) == 0, "portable corpus digest mismatch")
+    cursor = corpus.magic().len
+    let rows = frame()
+    let cases = frame()
+    let ledger = frame()
+    files_index(rows)
+    inventory(cases)
+    overrides()
+    verdicts(ledger, 0, "### Go check", 3078,
+        "dcc7de15c378544ef8219b7ec326e83673339cd9187f00bb32435f333827c3c0")
+    verdicts(ledger, 1, "### Go build", 3175,
+        "ca194910b412a8502c81a8626bbfdcdcadb11584e9f67f6e1e09455ed652058b")
+    decisions(ledger)
+    return index_rows()
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    let path = host.next_arg(action)
+    let compiler = host.next_arg(path)
+    let dest = host.next_arg(compiler)
+    let jobs = host.next_arg(dest)
+    let selected = host.next_arg(jobs)
+    if host.argument(action, "isolated"):
+        require(jobs < end && host.next_arg(selected) >= end,
+            "parity isolated CORPUS COMPILER NEW_DIR PROFILE [KEY]")
+        return isolated(path, compiler, dest, jobs, selected, end)
+    let index = host.argument(action, "index")
+    require(index && path < end && compiler == end ||
+        host.argument(action, "run") && jobs < end && host.next_arg(selected) >= end,
+        "parity index CORPUS | run CORPUS COMPILER NEW_DIR JOBS [KEY]")
+    load(host.argument_view(path))
+    defer:
+        wire.close(data)
+    if index:
+        return stream.write(1, bin.view())
+    let width = wire.view_byte(host.argument_view(jobs), 0) - 48
+    require(host.argument_view(jobs).len == 1 && width >= 1 && width <= 4, "expected 1-4 jobs")
+    let directory = paths.absolute(str.intern(host.argument_view(dest)))
+    if selected < end:
+        let id = str.intern(host.argument_view(selected))
+        for i in 0..<CASES:
+            if keys[i] == id:
+                return run(i, i + 1, 1, host.argument_view(compiler), directory)
+        return host.fail("unknown historical case")
+    return run(0, CASES, width, host.argument_view(compiler), directory)

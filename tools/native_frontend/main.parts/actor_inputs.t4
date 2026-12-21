@@ -1,0 +1,253 @@
+// Reproduce the actorwire registrations and original table cases without a
+// codec call. Otherwise an encoder defect could change the test inputs too.
+module main
+
+const FRAME: Int = 1
+const IDENTITY: Int = 2
+const ACTOR_TRIALS: Int = 1024
+var actor_target: Int
+var actor_log: Int
+
+func little64(value: u64) -> Int:
+    bin.word(value as Int)
+    return bin.word((value >> 32) as Int)
+
+func half(value: Int) -> Int:
+    return bin.pair(value, value >> 8)
+
+func base_frame(code: Int, sequence: Int, id: Int, count: Int, label: Int, status: Int) -> Int:
+    bin.raw("TADR")
+    half(1)
+    half(code)
+    half(1)
+    half(2)
+    bin.word(sequence)
+    half(id)
+    half(count)
+    bin.word(label)
+    return bin.word(status)
+
+func actor_seed(i: Int) -> Int:
+    if actor_target == IDENTITY:
+        if i == 1:
+            return little64(0x1000000000020003u64)
+        if i == 2:
+            return little64(0x1801000200030004u64)
+        return little64(0u64)
+    if i != 0:
+        let start = bin.pos()
+        base_frame(i, 3, 4, 2, 5, 0)
+        bin.word(6)
+        bin.word(-7)
+        bin.fill_to(start + 60)
+    return bin.pos()
+
+func identity_row(i: Int) -> Int:
+    let local = 0x10000000002a0009u64
+    let remote = 0x1807000b002a0009u64
+    if i == 0:
+        return little64(local)
+    if i == 1:
+        return little64(remote)
+    if i == 2:
+        return little64(0x80020007u64)
+    if i == 3:
+        return little64(local - 9u64)
+    if i == 4:
+        return little64(remote - (11u64 << 32))
+    if i == 5:
+        return little64(remote - (7u64 << 48))
+    if i == 6:
+        return little64(remote + (121u64 << 48))
+    if i == 7:
+        return little64(local | 1u64 << 32)
+    if i == 8:
+        return little64(local | 1u64 << 48)
+    if i == 9:
+        return little64(0x10000000ffffffffu64)
+    if i == 10:
+        return little64(0x187fffffffffffffu64)
+    return little64(~0u64)
+
+func frame_row(i: Int) -> Int:
+    if i == 0:
+        base_frame(7, 99, 7, 3, 42, 0)
+        bin.word(11)
+        bin.word(-22)
+        bin.word(33)
+    else if i == 6:
+        base_frame(7, 0, 3, 9, 0, 0)
+        for j in 1..<9:
+            bin.word(j)
+    else if i == 7:
+        base_frame(5, 0, 0, 1, 0, 0)
+        bin.put(8, 128)
+        bin.word(1)
+    else if i >= 8 && i <= 20:
+        let status = 6 << 16 | 2
+        if i == 10:
+            base_frame(14, 19, 3, 1, 0, status)
+            bin.word(-123456)
+        else if i >= 18:
+            base_frame(14, 19, 3, 1, 7, status)
+            if i == 18:
+                bin.word(3)
+            else:
+                bin.word(i - 18)
+        else:
+            base_frame(12, 19, 3, 0, 0, status)
+            if i == 9:
+                bin.put(6, 13)
+            if i == 11:
+                bin.put(10, 1)
+            if i == 12:
+                bin.put(26, 0)
+            if i == 13:
+                bin.put(24, 0)
+            if i == 14:
+                bin.put(16, 128)
+            if i == 15:
+                bin.patch(12, 1 << 31)
+            if i == 16:
+                bin.put(18, 1)
+                bin.word(1)
+            if i == 17:
+                bin.put(6, 14)
+    else:
+        base_frame(5, 1, 3, 1, 0, 0)
+        bin.word(5)
+        if i == 2:
+            bin.put(0, 171)
+        if i == 3:
+            bin.put(4, 2)
+        if i == 4:
+            bin.put(18, 9)
+        if i == 5:
+            return bin.fill_to(59)
+    bin.fill_to(60)
+    if i == 21:
+        bin.put(59, 255)
+    if i == 22:
+        bin.byte0(99)
+    return bin.pos()
+
+func generated_identity(i: Int) -> u64:
+    let k = (i - 1) % 16
+    let x = i as u64 * 0x9e3779b97f4a7c15u64
+    let local = 1u64 << 60 | x & 0xffffffffu64 | 1u64
+    let epoch = x >> 32 & 65535u64 | 1u64
+    let remote = local | 1u64 << 59 | (i % 127 + 1) as u64 << 48 | epoch << 32
+    if k == 0:
+        return local
+    if k == 1:
+        return remote
+    if k == 2:
+        return x
+    if k == 3:
+        return local & ~65535u64
+    if k == 4:
+        return remote & ~65535u64
+    if k == 5:
+        return remote & ~(65535u64 << 32)
+    if k == 6:
+        return remote & ~(2047u64 << 48)
+    if k == 7:
+        return remote | 128u64 << 48
+    if k == 8:
+        return local | 1u64 << 48
+    if k == 9:
+        return local | 1u64 << 32
+    let bit = 1u64 << (i / 16 % 64)
+    if k == 10:
+        return local ^ bit
+    if k == 11:
+        return remote ^ bit
+    if k == 12:
+        return x & 0xffffffffu64
+    if k == 13:
+        return local | 65535u64
+    if k == 14:
+        return remote | 65535u64 << 32
+    return remote | 65535u64 << 16
+
+func generated_frame(i: Int) -> Int:
+    let k = (i - 1) % 32
+    let x = i * -1640531535
+    base_frame(i % 11 + 1, x, i, i % 9, -i, 0)
+    bin.put(8, 1 + i % 127)
+    bin.put(10, 1 + (i + 1) % 127)
+    for j in 0..<8:
+        bin.word(x + j)
+    if k == 0:
+        return bin.rewind((x as u32 as u64 % 60u64) as Int)
+    if k == 1:
+        bin.put(2, 196)
+    if k == 2:
+        bin.put(4, 0)
+    if k == 3 || k == 29:
+        bin.put(4, 2)
+    if k == 4 || k == 27:
+        bin.put(6, 0)
+    if k == 5 || k == 26:
+        bin.put(6, 15)
+    if k == 6 || k == 26 || k == 27:
+        bin.put(8, 0)
+    if k == 7:
+        bin.put(10, 128)
+    if k == 8:
+        bin.put(18, 9)
+    if k == 9:
+        bin.put(19, 255)
+    if k >= 10 && k <= 12:
+        bin.put(6, k + 2)
+    if k == 13:
+        bin.byte0(x)
+    if k == 14:
+        bin.put(9, 1)
+    if k == 15:
+        bin.put(7, 255)
+    if k >= 16 && k <= 23:
+        let code = 12 + (k - 16) % 3
+        bin.put(6, code)
+        bin.patch(12, (x >> 1 & 0x7fffffff) | 1)
+        bin.patch(16, i % 128)
+        bin.patch(20, 0)
+        bin.patch(24, x | 65537)
+        if code == 14 || k == 23:
+            bin.put(18, 1)
+        if k == 19:
+            bin.put(10, 1 + i % 127)
+        if k == 20:
+            bin.put(16, 128)
+        if k == 21:
+            bin.put(20, 7)
+            bin.put(28, 3)
+        if k == 22:
+            bin.put(15, 128)
+    if k == 24:
+        bin.put(18, 8)
+    if k == 25:
+        bin.put(18, 0)
+    if k == 26:
+        bin.put(18, 255)
+    if k == 28:
+        bin.put(5, 1)
+    if k == 29:
+        bin.put(0, 0)
+    if k == 30:
+        bin.patch(24, x)
+    if k == 31:
+        bin.put(8, 127)
+        bin.put(10, 127)
+    return bin.pos()
+
+func actor_case(i: Int) -> Int
+uses io:
+    if actor_target == FRAME:
+        generated_frame(i)
+    else:
+        little64(generated_identity(i))
+    let n = bin.pos()
+    require(wire.put_view(input, 0, bin.view()), "actor input too large")
+    bin.rewind(0)
+    return n

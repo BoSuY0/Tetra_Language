@@ -1,0 +1,152 @@
+// The parent reads the bytes by field offset. It never calls the broker
+// decoder or the reference constructors to decide whether a case is valid.
+module main
+
+func monitor_admission(src: wire.View, code: Int, n: Int) -> Bool:
+    if actor_half(src, 8) == actor_half(src, 10) || actor_half(src, 16) >= 128:
+        return false
+    if actor_word(src, 12) <= 0 || actor_half(src, 24) == 0 || actor_half(src, 26) == 0:
+        return false
+    let reason = actor_word(src, 20)
+    if code < 14:
+        return n == 0 && reason == 0
+    let detail = actor_word(src, 28)
+    return n == 1 && (reason == 0 || reason == 7 && (detail == 1 || detail == 2))
+
+func expected_frame(src: wire.View) -> Int:
+    if src.len < 60:
+        bin.triple(1, 1, 1)
+        return 1
+    let code = actor_half(src, 6)
+    let source = actor_half(src, 8)
+    let target = actor_half(src, 10)
+    let count = actor_half(src, 18)
+    var fields = 0
+    if code == 0 || code > 14:
+        fields = 5
+    else if source == 0 || source >= 128 || target == 0 || target >= 128:
+        fields = 6
+    else if count > 8:
+        fields = 4
+    else if code > 11 && !monitor_admission(src, code, count):
+        fields = 7
+    var status = fields
+    let version = actor_half(src, 4)
+    var wide = 8
+    if actor_word(src, 0) != 0x52444154:
+        status = 2
+        wide = 2
+    else if version != 1:
+        status = 3
+        if version > 1:
+            wide = 3
+    else if count > 8:
+        status = 4
+    bin.triple(status, wide, fields)
+    if status == 0:
+        let send = code == 5 || code == 6 || code == 7
+        bit(send)
+        bit(code > 11)
+        bit(send || code > 11)
+        bit(code == 3 || code == 4 || send || code > 11)
+        bin.append(wire.View(data: src.data, len: 28 + count * 4))
+        bin.fill_to(67)
+    return status
+
+func expected_identity(src: wire.View) -> Int
+uses io:
+    require(src.len == 8, "invalid actor reference size")
+    let high = wire.view_byte(src, 7)
+    let remote = high % 16 >= 8
+    let node = high % 8 * 256 + wire.view_byte(src, 6)
+    let epoch = actor_half(src, 4)
+    let generation = actor_half(src, 0)
+    var status = 0
+    if high / 16 != 1:
+        status = 9
+    else if remote && (node == 0 || node > 127):
+        status = 6
+    else if remote && epoch == 0:
+        status = 11
+    else if !remote && (node != 0 || epoch != 0):
+        status = 10
+    else if generation == 0:
+        status = 12
+    bin.byte0(status)
+    if status == 0:
+        bit(remote)
+        half(node)
+        half(epoch)
+        half(actor_half(src, 2))
+        half(generation)
+        bin.append(src)
+        bin.triple(0, 12, 14)
+        if remote:
+            bin.triple(0, 11, 15)
+        else:
+            bin.triple(13, 13, 13)
+    return status
+
+func inspect_actor(src: wire.View, result: wire.View, tag: Int) -> Int
+uses io:
+    var status = 0
+    if actor_target == FRAME:
+        require(tag == 65, "wrong actor frame result")
+        status = expected_frame(src)
+    else:
+        require(tag == 73, "wrong actor identity result")
+        status = expected_identity(src)
+    require(bin.compare(bin.view(), result) == 0, "actor wire projection mismatch")
+    bin.rewind(0)
+    blob(src)
+    blob(result)
+    stream.write(actor_log, bin.view())
+    bin.rewind(0)
+    if status != 0:
+        return -1
+    return result.len
+
+func actor_hash() -> String:
+    if actor_target == FRAME:
+        if fixed_table == 1:
+            return "08a62e07a48939cc987fa895c3168401fce04c6d3dbbaead109499e1ad161a12"
+        if fixed_table == 2:
+            return "5c760ceab51083da1b3ad2feeca3f515fda10f36166bce71978e5bb369cdbd54"
+        // Rows 19 and 20 use Go EncodeFrame. Go DecodeFrame checks the
+        // monitor rejection reason before loading its payload. See W08.
+        return "444954c1a434ec6437be1ffc58df1e234172be958fba72d15171a4a1c8eb7926"
+    if fixed_table == 1:
+        return "49a2a807c382a767e5563649f2dd40481b29d1b1e402aaface2a5d9a4fc92094"
+    if fixed_table == 2:
+        return "d665f8cc1f5e1995b3ec1210eca65b7e26a2bd876a6e6bfbb7d3819663e21a2a"
+    return "0d87586aaedf48506bc9b5dee127e667f7a47da34b556e7b6c02c66b25b451c7"
+
+func check_actor_seeds(hash: Int) -> Int
+uses io:
+    if actor_target == FRAME:
+        return require(str.is(hash,
+            "e7f7fb71d22aea671a711caa1da6dbc2c5d8e665116021a8aafde3f98a499352"),
+            "actor frame registration drift")
+    return require(str.is(hash,
+        "8c3deb74cab9e5094ca59f1e43631cc489caa234e82a16fb96f3286e65c28a48"),
+        "actor reference registration drift")
+
+func audit_actor() -> Int
+uses io:
+    pinned(-100, "testdata/selfhost/actor_packets.py",
+        "dcea5b4c33e5d814efad1f179a202888f1b3cd17152fa2f4aa2bb5bfc973dfd3")
+    pinned(-100, "examples/actors/distributed/sender.tetra",
+        "d62379149694cb804484cd66a5b1044f0ed06b706699f78db7c6e2b5285018a5")
+    pinned(-100, "examples/actors/distributed/receiver.tetra",
+        "caba2bb960f91dea2aae2182dbea11a4301c1c1a9afe4592a1bb72496653451d")
+    pinned(-100, "compiler/actorwire/frame.go",
+        "80445939dbd1188919887a159642f46ca75fab80b8d3317d561e8b6a55a19c07")
+    pinned(-100, "compiler/actorwire/frame_test.go",
+        "f7e342ab4df331b3a2483eec04285bc5dbb74e5fa301dd5d6a46f2fd8e9fdd2f")
+    pinned(-100, "compiler/actorwire/monitor_test.go",
+        "ddde950d1eba6b9093531efdb57aaf237515162c345e1bc7d0772f25ba60a024")
+    pinned(-100, "compiler/actorwire/frame_fuzz_test.go",
+        "c80a98246d35e9ec31987c524415d9f6521efe61839313992ca137a893a37c9c")
+    no_regressions("compiler/actorwire/testdata/fuzz/FuzzActorFrameRoundTrip")
+    no_regressions("compiler/actorwire/testdata/fuzz/FuzzActorRefIdentityRoundTrip")
+    return 0

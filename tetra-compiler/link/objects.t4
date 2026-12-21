@@ -156,19 +156,33 @@ uses io:
         return host.fail("incompatible TOBJ ABI profile")
     return kind
 
+func x64_abi(windows: Bool) -> String:
+    if windows:
+        return "4cd25f614a87e8cd39ff1af3058a6ed4c0a9a96f5c07b6f76b16609a051aa1cf"
+    return "8211f85401d37de51375a81e1bfcd9b936f566b25660af352f804f1e8e234521"
+
+func abi_digest(write: Bool) -> String:
+    if write && host.i386() || !write && lex.eq(module_target, "linux-x86"):
+        return "ef85fadedcd0af1d2c3be96f218acacb271e726dcbc843819f37ca2494485762"
+    if write && host.x32() || !write && lex.eq(module_target, "linux-x32"):
+        return "ca01d3c0d1e3efbd674a920d9cd5472f840e00d6b3267d62a794ed14c9696eec"
+    if write && host.macos() || !write && lex.eq(module_target, "macos-x64"):
+        return "94649934257980b69c4ea970fe07c6dba509fb5651544e370b2a890fcf5983f0"
+    return x64_abi(write && host.windows() || !write && lex.eq(module_target, "windows-x64"))
+
 pub func profile(write: Bool, domain: Bool, turns: Bool) -> Int
 uses io:
+    return profile_rows(write, domain, turns, abi_digest(write))
+
+// A portable set can be produced for another target without changing host flags.
+pub func x64_profile(windows: Bool) -> Int
+uses io:
+    return profile_rows(true, false, false, x64_abi(windows))
+
+func profile_rows(write: Bool, domain: Bool, turns: Bool, abi: borrow String) -> Int
+uses io:
     row(1, "c2b351cfd1e87f5bea6dfa312671d0a5b6fc09e0ac438df5d51d204ba5cde87e", write)
-    if write && host.i386() || !write && lex.eq(module_target, "linux-x86"):
-        row(2, "ef85fadedcd0af1d2c3be96f218acacb271e726dcbc843819f37ca2494485762", write)
-    else if write && host.x32() || !write && lex.eq(module_target, "linux-x32"):
-        row(2, "ca01d3c0d1e3efbd674a920d9cd5472f840e00d6b3267d62a794ed14c9696eec", write)
-    else if write && host.windows() || !write && lex.eq(module_target, "windows-x64"):
-        row(2, "4cd25f614a87e8cd39ff1af3058a6ed4c0a9a96f5c07b6f76b16609a051aa1cf", write)
-    else if write && host.macos() || !write && lex.eq(module_target, "macos-x64"):
-        row(2, "94649934257980b69c4ea970fe07c6dba509fb5651544e370b2a890fcf5983f0", write)
-    else:
-        row(2, "8211f85401d37de51375a81e1bfcd9b936f566b25660af352f804f1e8e234521", write)
+    row(2, abi, write)
     if turns:
         row(3, "591668f1d210e217c10f75cf769453a8b49746b8eceb10d17fc1d10831dcd4aa", write)
     if domain:
@@ -196,6 +210,10 @@ uses io:
 
 func header() -> Int
 uses io:
+    return read_header(false)
+
+func read_header(portable: Bool) -> Int
+uses io:
     if word() != 0x4a424f54 || byte0() != 10:
         return host.fail("expected TOBJ v10")
     module_target = string0(false)
@@ -218,6 +236,8 @@ uses io:
             return host.fail("TOBJ compiler version mismatch")
         if i == 1:
             module_api = field
+        if portable && i >= 2 && i <= 5 && !lex.eq(field, ""):
+            return host.fail("unsupported TOBJ memory metadata")
         let empty = scheduler || lex.eq(module_target, "linux-x86")
         let baseline = lex.eq(field, "portable") || empty && lex.eq(field, "")
         if i == 6 && !lex.eq(field, "") || i == 7 && !baseline:
@@ -226,7 +246,10 @@ uses io:
     while (cursor - base) & 7 != 0:
         if byte0() != 0:
             return host.fail("invalid TOBJ padding")
+    let table_start = cursor
     let records = word()
+    if portable && records == 0:
+        return -1
     let providers = word()
     let requirements = word()
     memory_profile = requirements & 1 != 0
@@ -253,6 +276,11 @@ uses io:
     constants = take(constant_size)
     data_size = word()
     data_pos = take(data_size)
+    if portable:
+        if word() != 0 || word() != 0 || word() != 0 || constant_size != 0 ||
+           memory_profile || turn_profile || narrow || lex.eq(module_target, "macos-x64"):
+            return host.fail("unsupported portable TOBJ profile")
+        return table_start
     boundary = alignment()
     zero_size = word()
     if zero_size < 0 || zero_size > 16777216:
@@ -305,9 +333,11 @@ pub func c_name(alias: wire.View) -> Bool:
         i += 1
     return i > 0
 
-func symbol() -> Int
+func symbol(portable: Bool) -> Int
 uses io:
     let name = string0(true)
+    if portable && (lex.eq(name, "") || !valid_name(name)):
+        return host.fail("invalid symbol name")
     let i = index(name)
     if lex.eq(name, "") || names[i] != 0 || memory_api.operation(name) >= 0 ||
        lex.eq(name, links.runtime_symbol(links.AWAIT)):
@@ -328,6 +358,8 @@ uses io:
     else if section != 1:
         return host.fail("unsupported TOBJ symbol section")
     if offset < 0 || offset >= size:
+        if portable:
+            return host.fail("symbol offset out of range")
         return host.fail("invalid TOBJ symbol offset")
     let signature = flag()
     let parameters = word()
@@ -340,6 +372,11 @@ uses io:
         return host.fail("invalid TOBJ call slots")
     if section != 1 && signature != 0:
         return host.fail("unexpected data signature")
+    if portable:
+        if tag != 1 || contract != 0 || abi != 0 || lex.prefix(name, "__tetra_"):
+            return host.fail("unsupported portable TOBJ symbol")
+        if lex.eq(name, "main") && signature != 0 && (parameters != 0 || results != 1):
+            return host.fail("entry symbol \"main\" has incompatible signature")
     names[i] = lex.name(name)
     offsets[i] = offset
     sections[i] = section as u8
@@ -358,7 +395,7 @@ uses io:
         return name
     return bind(name, section, offset, parameters, results, signature | contract | abi)
 
-func symbols(minimum: Int) -> Int
+func symbol_count(minimum: Int) -> Int
 uses io:
     let count = word()
     if count < minimum || count > 4096:
@@ -367,9 +404,14 @@ uses io:
     while i < 8192:
         names[i] = 0
         i += 1
-    i = 0
+    return count
+
+func symbols(minimum: Int) -> Int
+uses io:
+    let count = symbol_count(minimum)
+    var i: Int = 0
     while i < count:
-        symbol()
+        symbol(false)
         i += 1
     return count
 
@@ -458,15 +500,30 @@ uses io:
         return host.fail("privacy broker exceeds linker limit")
     return slots + 4097 * 64
 
-func relocate(data_start: Int) -> Int
+struct Site:
+    op: Int
+    offset: Int
+    label: Int
+    addend: Int
+
+func site() -> Site
 uses io:
     let op = byte0()
     let offset = word()
     let label = string0(true)
     let addend = word()
-    let i = index(label)
     if offset < 0 || offset > code_size - 4 || addend < 0:
-        return host.fail("invalid TOBJ relocation")
+        host.fail("invalid TOBJ relocation")
+    return Site(op: op, offset: offset, label: label, addend: addend)
+
+func relocate(data_start: Int) -> Int
+uses io:
+    let record = site()
+    let op = record.op
+    let offset = record.offset
+    let label = record.label
+    let addend = record.addend
+    let i = index(label)
     let at = code_start + offset
     var target = addend
     let named = !lex.eq(label, "")

@@ -1,0 +1,89 @@
+// Byte mutations v1. Select the parent cyclically. Each ordinal has
+// independent state: no need to replay a campaign to regenerate a case.
+module main
+
+var state: i64
+
+func advance_state() -> i64:
+    state = state * 48271i64 % 2147483647i64
+    return state
+
+func choose(n: Int) -> Int:
+    return (advance_state() % (n as i64)) as Int
+
+func insert() -> Int:
+    let kind = choose(10)
+    if kind == 0:
+        return bin.raw("/* Привіт 🌍 */")
+    if kind == 1:
+        return bin.raw("//\r\n")
+    if kind == 2:
+        return bin.raw("/*")
+    if kind == 3:
+        return bin.raw("\r\n\t")
+    if kind == 4:
+        return bin.raw(" -> ")
+    if kind == 5:
+        return bin.raw("0x0_f")
+    if kind == 6:
+        return bin.raw("\"\\n\"")
+    if kind == 7:
+        return bin.raw("    ")
+    if kind == 8:
+        return bin.raw("..=")
+    return bin.byte0(choose(256))
+
+func mutate(index: Int) -> Int
+uses io:
+    if encoding > 0:
+        return encoding_case(index)
+    if actor_target > 0:
+        return actor_case(index)
+    if linking:
+        return link_case(index)
+    if parse_target >= VALID:
+        return syntax_case(index)
+    if lowering:
+        return lowering_case(index)
+    state = index as i64
+    choose(1)
+    let parent = (index - 1) % count()
+    seed(parent)
+    let original = bin.view()
+    let n = original.len
+    let cut = choose(n + 1)
+    let kind = choose(6)
+    for i in 0..<cut:
+        bin.byte0(wire.view_byte(original, i))
+    var after = cut
+    if kind == 0 || cut == n:
+        insert()
+    else if kind == 1:
+        after += 1 + choose(n - cut)
+    else if kind == 2:
+        bin.byte0(wire.view_byte(original, cut) ^ (1 << choose(8)))
+        after += 1
+    else if kind == 3:
+        let end = cut + 1 + choose(n - cut)
+        for i in cut..<end:
+            bin.byte0(wire.view_byte(original, i))
+    else if kind == 4:
+        let bytes_added = 1 + choose(16)
+        for i in 0..<bytes_added:
+            bin.byte0(choose(256))
+    else:
+        seed(choose(count()))
+    for i in after..<n:
+        bin.byte0(wire.view_byte(original, i))
+    // Deletion can yield the empty seed and splicing can be a no-op.
+    let bytes = bin.tail(n)
+    require(wire.put_view(input, 0, bytes), "mutation exceeds input bound")
+    var length = bytes.len
+    for i in 0..<count():
+        bin.rewind(0)
+        seed(i)
+        if bin.compare(wire.view(input, 0, length), bin.view()) == 0:
+            require(wire.put_byte(input, length, 255u8), "cannot distinguish mutation")
+            length += 1
+    bin.rewind(0)
+    return length

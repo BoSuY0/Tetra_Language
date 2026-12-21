@@ -30,7 +30,32 @@ pub func name(level: Int) -> wire.View:
 pub func kind(level: Int) -> Int:
     return types[level]
 
+// The caller may check that an opened file is the one returned by
+// getdents64. Only valid until the next advance at this level.
+pub func inode(level: Int) -> i64:
+    let offset = first[level] - 19
+    var result = 0i64
+    for i in 0..<8:
+        result = result | (block[offset + i] as i64 << (8 * i))
+    return result
+
 pub func advance(dir: Int, level: Int) -> Bool
+uses io:
+    let status = try_advance(dir, level)
+    if status == -1:
+        host.fail("cannot read directory")
+    if status == -2:
+        host.fail("truncated directory entry")
+    if status == -3:
+        host.fail("invalid directory entry")
+    if status == -4:
+        host.fail("invalid directory name")
+    if status == -5:
+        host.fail("cannot inspect directory entry")
+    return status > 0
+
+// Optional caches must never turn a directory read error into EOF.
+pub func try_advance(dir: Int, level: Int) -> Int
 uses io:
     let base = level * 8192
     while true:
@@ -41,25 +66,25 @@ uses io:
                 if got == -4:
                     continue
                 if got < 0:
-                    host.fail("cannot read directory")
+                    return -1
                 if got == 0:
-                    return false
+                    return 0
                 limit[level] = base + got
                 cursor[level] = base
         let at = cursor[level]
         if limit[level] - at < 20:
-            host.fail("truncated directory entry")
+            return -2
         let bytes = block[at + 16] as Int | block[at + 17] as Int << 8
         let end = at + bytes
         if bytes < 20 || end > limit[level]:
-            host.fail("invalid directory entry")
+            return -3
         cursor[level] = end
         var i = at + 19
         first[level] = i
         while i < end && block[i] != 0:
             i += 1
         if i == end || i == at + 19:
-            host.fail("invalid directory name")
+            return -4
         length[level] = i - first[level]
         let entry = name(level)
         if files.equal(entry, ".") || files.equal(entry, ".."):
@@ -69,8 +94,8 @@ uses io:
             // Some filesystems do not supply d_type; use O_PATH | O_NOFOLLOW.
             let fd = files.open(dir, entry, 0x200000)
             if fd < 0:
-                host.fail("cannot inspect directory entry")
+                return -5
             types[level] = files.kind(fd)
             linux.close(fd as i64)
-        return true
-    return false
+        return 1
+    return 0

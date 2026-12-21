@@ -1,0 +1,160 @@
+module main
+
+func encoding_trial(mode: Int, src: borrow wire.Buffer, n: Int) -> Int
+uses io, mem, alloc:
+    if mode == TOON:
+        return toon_trial(src, n)
+    if mode == ORDERED:
+        return ordered_trial(src, n)
+    if mode == STRICT || mode == JSON_SCAN:
+        return strict_trial(mode, src, n)
+    if mode == PG_FRAME:
+        return postgres_trial(src, n)
+    if mode == HTTP:
+        return http_trial(src, n)
+    var out = wire.allocate(6 * n + 16)
+    defer:
+        wire.close(out)
+    require(n <= view.LIMIT && wire.put_byte(out, 0, 37u8), "encoding workspace")
+    if mode == HTML:
+        let end = render.escaped(out, 1, src, n)
+        require(end > 0 && wire.byte_at(out, 0) == 37, "HTML append failed")
+        bin.append(wire.view(out, 1, end - 1))
+    else if mode == JSON_STRING:
+        let length = codec.write_repaired_string(wire.view(src, 0, n), out, 1)
+        require(length >= 2 && wire.byte_at(out, 0) == 37, "JSON append failed")
+        bin.append(wire.view(out, 1, length))
+    else:
+        var table = wire.allocate(16 * n + 16)
+        var region = wire.allocate(n + 1)
+        defer:
+            wire.close(table)
+            wire.close(region)
+        require(table.status == 0 && region.status == 0, "view workspace")
+        let stats = view.parse(src, n, table, region, view.defaults())
+        if stats.count == 0:
+            require(stats.borrowed == 0 && stats.copied == 0 && stats.arrays == 0 &&
+                stats.objects == 0, "partial view report")
+            bin.byte0(0)
+        else:
+            bin.byte0(1)
+            bin.word(stats.borrowed)
+            bin.word(stats.copied)
+            bin.word(stats.arrays)
+            bin.word(stats.objects)
+            require(view.compact(src, table, region, out), "cannot encode view")
+    return mode
+
+func check_rendered(n: Int, want: borrow String) -> Int
+uses io:
+    return require(n == want.len && files.equal(wire.view(first, 0, n), want),
+        "rendered payload differs")
+
+func check_html() -> Int
+uses io:
+    let text = "'<>\"&"
+    require(wire.put_text(second, 3, text), "cannot set HTML input")
+    check_rendered(render.html_text(first, 0, second, 3, text.len),
+        "&#39;&lt;&gt;&quot;&amp;")
+    var list = fortunes.open()
+    defer:
+        fortunes.close(list)
+    require(fortunes.add(list, 7, "Zulu") &&
+        fortunes.add(list, 11, "<script>alert(\"x\");</script>") &&
+        fortunes.add(list, 5, "Alpha & Beta"), "cannot create fortune list")
+    let n = fortunes.template(list, first)
+    require(n > 0, "cannot render fortunes")
+    return require(files.equal(digest.hex(wire.view(first, 0, n)),
+        "4b247bfed76461e40046a3a7524d105fb6bd6fa9b302de72e940349733b799eb"),
+        "wrong fortune sort order, markup or escaping")
+
+func check_payloads() -> Int
+uses io:
+    check_rendered(render.message(first, second), "{\"message\":\"Hello, World!\"}")
+    check_rendered(render.world(first, 0, 3217, 2149), "{\"id\":3217,\"randomNumber\":2149}")
+    var at = render.append(first, 0, "[")
+    at = render.world(first, at, 1, 42)
+    at = render.append(first, at, ",")
+    at = render.world(first, at, 2, 84)
+    check_rendered(render.append(first, at, "]"),
+        "[{\"id\":1,\"randomNumber\":42},{\"id\":2,\"randomNumber\":84}]")
+    var small = wire.allocate(8)
+    defer:
+        wire.close(small)
+    require(wire.put_text(small, 0, "12345678") && wire.put_byte(second, 0, 255u8),
+        "cannot set capacity fixture")
+    let bad = wire.view(second, 0, 1)
+    require(codec.write_string(second, 0, 1, small, 0) == codec.SYNTAX,
+        "strict encoder repaired bad input")
+    require(codec.write_repaired_string(bad, small, 1) == codec.CAPACITY &&
+        files.equal(wire.view(small, 0, 8), "12345678"), "partial write on failure")
+    return require(codec.write_repaired_string(bad, small, 0) == 8 &&
+        files.equal(wire.view(small, 0, 8), "\"\\ufffd\""), "exact capacity refused")
+
+func parse_fixture(text: borrow String, limits: view.Limits) -> view.Report
+uses io:
+    require(wire.put_text(input, 0, text), "invalid view fixture")
+    return view.parse(input, text.len, first, second, limits)
+
+func check_boundary(text: borrow String, limits: view.Limits) -> Int
+uses io:
+    require(parse_fixture(text, view.defaults()).count > 0, "invalid positive control")
+    let refused = parse_fixture(text, limits)
+    return require(refused.count == 0 && refused.copied == 0 && refused.borrowed == 0 &&
+        !view.compact(input, first, second, errors), "limit bypass or stale view")
+
+func check_views() -> Int
+uses io:
+    let mark = bin.pos()
+    require(!view.append_atom(codec.NUMBER, wire.text_view("01"), errors) &&
+        !view.append_atom(99, wire.text_view("true"), errors) && bin.pos() == mark,
+        "accepted unsupported JSON kind or invalid number")
+    var limits = view.defaults()
+    limits.depth = 1
+    check_boundary("[[1]]", limits)
+    limits.items = 1
+    check_boundary("[1,2]", limits)
+    limits.keys = 1
+    check_boundary("{\"x\":1,\"y\":2}", limits)
+    limits.values = 2
+    limits.keys = 2
+    check_boundary("{\"x\":1,\"y\":2}", limits)
+    limits.string_bytes = 1
+    check_boundary("{\"ab\":1}", limits)
+    check_boundary("\"\\u0061\\u0062\"", limits)
+    limits.bytes = 7
+    check_boundary("\"\\u0061\"", limits)
+    limits.bytes = 8
+    require(parse_fixture("\"\\u0061\"", limits).copied == 1, "exact decoded limit")
+    let plain = parse_fixture("{\"message\":\"hello\",\"id\":123}", view.defaults())
+    require(plain.count == 5 && plain.copied == 0 && plain.borrowed == 3 &&
+        files.equal(view.string_at(input, second, 2), "hello"), "incorrect borrowed string")
+    unsafe:
+        let ptr_value = view.string_at(input, second, 2).data as usize
+        require(ptr_value == wire.read_ptr(input, 12, 5) as usize,
+            "plain value not borrowed from input")
+    let mixed = parse_fixture("{\"message\":\"hello\\nworld\",\"plain\":\"ok\"}", view.defaults())
+    require(mixed.copied == 1 && mixed.borrowed == 3 &&
+        files.equal(view.string_at(input, second, 4), "ok") &&
+        files.equal(view.string_at(input, second, 2), "hello\nworld"), "incorrect mixed storage")
+    for i in 0..<1001:
+        let result = parse_fixture("\"hello\\nworld\"", view.defaults())
+        let decoded = view.string_at(input, second, 0)
+        require(result.copied == 1 && result.borrowed == 0 &&
+            files.equal(decoded, "hello\nworld"), "incorrect region contents")
+        unsafe:
+            require(decoded.data as usize == wire.read_ptr(second, 0, 11) as usize,
+                "escaped value not decoded in place")
+    return 0
+
+func encoding_checks() -> Int
+uses io:
+    if encoding == PG_FRAME:
+        return check_postgres()
+    if encoding == HTTP:
+        return check_requests()
+    if encoding == HTML:
+        return check_html()
+    if encoding == JSON_STRING:
+        return check_payloads()
+    return check_views()

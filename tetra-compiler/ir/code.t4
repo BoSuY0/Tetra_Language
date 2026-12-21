@@ -170,8 +170,12 @@ pub const FRAME_SLICE: Int = 106
 pub const UNWIND: Int = 107
 // Ordered with memory operations. The low bits request read and write fences.
 pub const BARRIER: Int = 108
-// Index in ir.assembly_data, with the net change in evaluation stack depth.
+// Positive handles select bytes in ir.assembly_data. The allocator intrinsic
+// has no source bytes: the backend expands it at the final instruction site.
+// Both forms carry their net change in evaluation stack depth in aux.
 pub const X86_TEMPLATE: Int = 109
+pub const HEAP_BLOCKS_TEMPLATE: Int = -1
+pub const DIGEST_BLOCKS_TEMPLATE: Int = -2
 // A separately compiled await yields to the consumer's scheduler. Arguments
 // stay on the evaluation stack until the call that follows the handoff.
 pub const AWAIT_TURN: Int = 110
@@ -307,6 +311,10 @@ pub func controlled_by(branch: Int) -> Int:
 
 pub func emit(tag: Int, operand: Int, detail: Int) -> Int
 uses io:
+    // Zero reserves a patch site. Reject unknown operations before the
+    // byte conversion can turn them into a valid instruction or a hole.
+    if tag < 0 || tag > AWAIT_TURN:
+        return host.fail("unknown IR instruction kind")
     if count >= 1048576:
         return host.fail("instruction arena exhausted")
     if tag == CALL || tag == FUNCTION || tag == THREAD || tag == C_ENTRY:

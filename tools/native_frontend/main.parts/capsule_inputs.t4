@@ -1,0 +1,382 @@
+// Original FuzzParseCapsuleDoesNotPanic seeds plus explicit parser controls.
+module main
+
+const CAPSULE: Int = 67
+
+func audit_capsule() -> Int
+uses io:
+    pinned(-100, "cli/internal/cmd/eco_fuzz_test.go",
+        "fd8d2531145c25b23f4b5dc26ea2fe3c6b54789b11c66d670dfeb6cab5fd835c")
+    pinned(-100, "cli/internal/cmd/capsule_adapter.go",
+        "13e69eb6d7193bd18813372eb7b69784ff3b428ed4c538e1d87196b464f929e7")
+    pinned(-100, "cli/internal/cmd/capsule/manifest.go",
+        "9c1f2300b678cc98a0c5fa00cabf6382b4af1fc2cccab20290f96bb687ed49f1")
+    pinned(-100, "cli/internal/cmd/eco/version.go",
+        "746fb7040186d8cf915ad50196e01b3e42e8307cd3323709e8e16529adfe133f")
+    no_regressions("cli/internal/cmd/testdata/fuzz/FuzzParseCapsuleDoesNotPanic")
+    encoding = CAPSULE
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    bin.send(1)
+    encoding = 0
+    return bin.rewind(0)
+
+func capsule_hash() -> String:
+    if controls:
+        return "4bf6b4bac39e2af3d180f1e6d9e2ca8a68f13dcc026e69c3d86c826053ae8e89"
+    if fixed_table == 1:
+        return "440b9a4ee9766440d0a783de7adacf267740cabb013a1696170ae55acda900b2"
+    if fixed_table == 2:
+        return "1f6b102d764bd7d8e9a1cfe72ef8ec134bf51cd72e534f23fa481a5ee8b08d15"
+    return "bba883a5a1430baded43a5764637a4a0e70f8b5a60427c85a4f44c8d5f911ebb"
+
+func capsule_seed(i: Int) -> Int:
+    if i == 0:
+        bin.raw("manifest \"tetra.capsule.v1\"\ncapsule App:\n")
+        bin.raw("    id \"tetra://app\"\n    version \"0.1.0\"\n")
+        return bin.raw("    target \"linux-x64\"\n")
+    if i == 1:
+        return bin.raw("capsule Broken:\n")
+    if i == 2:
+        return bin.pos()
+    if i == 3:
+        return bin.raw("manifest \"wrong\"\n")
+    return -1
+
+func demo_capsule() -> Int:
+    return bin.raw("capsule Demo:\nid \"tetra://demo\"\nversion \"1.2.3\"\n")
+
+// Go accepts these four documents. Require the existing stricter native
+// policy separately, without reporting them as a successful comparison.
+func capsule_control(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("capsule Demo:\nid \"tetra://\"\nversion \"1.2.3\"\n")
+    demo_capsule()
+    if i == 1:
+        return bin.raw("source ../outside\n")
+    if i == 2:
+        return bin.raw("entry ../main.t4\n")
+    if i == 3:
+        return bin.raw("entry first.t4\nentry second.t4\n")
+    return -1
+
+func capsule_property(i: Int) -> Int:
+    if i == 0:
+        return bin.pos()
+    if i == 1:
+        return bin.raw("# comment\n// line\n")
+    if i == 2:
+        return bin.raw("capsule Demo:\n")
+    if i == 3:
+        return bin.raw("capsule :\nid \"tetra://demo\"\nversion \"1.2.3\"\n")
+    if i >= 4 && i <= 6:
+        if i == 4:
+            bin.raw("manifest \"tetra.capsule.v1\"\nmanifest \"tetra.capsule.v1\"\n")
+        if i == 5:
+            bin.raw("manifest \"v2\"\n")
+        if i == 6:
+            bin.raw("manifest \"bad\\q\"\n")
+        return demo_capsule()
+    if i == 7:
+        return bin.raw("capsule Demo:\nid \"tetra://demo\"\n")
+    if i == 8:
+        return bin.raw("capsule Demo:\nversion \"1.2.3\"\n")
+    if i == 9:
+        return bin.raw("id \"tetra://demo\"\nversion \"1.2.3\"\n")
+    if i == 10:
+        return bin.raw("capsule A:\nid \"wrong\"\nversion \"1.2.3\"\n")
+    if i == 11:
+        return bin.raw("capsule A:\nid \"tetra://x\"\nversion \"1.2\"\n")
+    if i == 12:
+        return bin.raw("capsule A:\nid \"tetra://x\"\nversion \"1.02.3\"\n")
+    if i == 13:
+        return bin.raw("capsule A:\nid \"tetra://x\"\nversion \"1.2.3-rc.1+001\"\n")
+    if i == 14:
+        return bin.raw("capsule A:\nid \"tetra://é\"\nversion \"1.2.3\"\n")
+    if i == 15:
+        return bin.raw("capsule Demo:\r\nid \"tetra://demo\"\r\nversion \"1.2.3\"\r\n")
+    if i == 16:
+        return bin.raw("capsule Demo:\nid \"tetra://demo\"\nversion \"1.2.3\"")
+    if i == 17:
+        return bin.raw("capsule Demo:\n\tid \"tetra://demo\"\n\tversion \"1.2.3\"\n\t")
+    if i == 18:
+        return capsule_seed(0)
+    if i == 61:
+        return bin.pair(255, 254)
+    if i == 62:
+        bin.byte0(35)
+        return repeat_byte(120, 16383)
+    if i == 63:
+        bin.raw("capsule Huge:\nid \"tetra://x\"\nversion \"1.2.3\"\n#")
+        return repeat_byte(122, 16338)
+    if i == 64:
+        bin.raw("capsule Demo:\nid \"tetra://x\"\nversion \"1.2.3\"\n")
+        for j in 0..<65:
+            bin.raw("unknown ")
+        return bin.pos()
+    if i == 65:
+        return bin.raw("id tetra://demo\ncapsule Demo:\nversion \"1.2.3\"\n")
+    if i == 66:
+        return bin.raw("capsule Demo Two:\nid \"tetra://demo\"\nversion \"1.2.3\"\n")
+    demo_capsule()
+    if i == 19:
+        return bin.raw("capsule App:\n\n")
+    if i == 20:
+        return bin.raw("id \"tetra://again\"\n")
+    if i == 21:
+        return bin.raw("version \"1.0.0\"\n")
+    if i == 22:
+        return bin.raw("effect \"io\"\neffect \"io\"\n")
+    if i == 23:
+        return bin.raw("permission \"ui\"\npermission \"ui\"\n")
+    if i == 24:
+        return bin.raw("target \"linux-x64\"\ntarget \"linux\"\n")
+    if i == 25:
+        return bin.raw("target \"unknown\"\n")
+    if i == 26:
+        return bin.raw("bogus \"x\"\n")
+    if i == 27:
+        return bin.raw("entry \"src/../main.t4\"\n")
+    if i == 28:
+        return bin.raw("sources:\n  zed\n  alpha\n  zed\n  .\n")
+    if i == 29:
+        return bin.raw("targets:\n  windows\n  linux\n  web\n")
+    if i == 30:
+        return bin.raw("target \"wasi\"\n")
+    if i == 31:
+        return bin.raw("effect \"cap.io\"\neffect \"mem\"\n")
+    if i == 32:
+        return bin.raw("effect \"bad\"\n")
+    if i == 33:
+        return bin.raw("permission \"ui\"\n")
+    if i == 34:
+        return bin.raw("allow:\n  io\n  ffi.deny\n")
+    if i == 35:
+        return bin.raw("allow:\n  invalid\n")
+    if i == 36:
+        return bin.raw("policy:\n  unsafe deny\n  reproducible required\n")
+    if i == 37:
+        return bin.raw("policy:\n  unsafe bad\n")
+    if i == 38:
+        return bin.raw("policy:\n  unsafe deny\n  unsafe allow\n")
+    if i == 39:
+        return bin.raw("dependency \"tetra://lib\" \"^1.2.0\" \"./libs/lib\"\n")
+    if i == 40:
+        return bin.raw("deps:\n  tetra://lib ^1.0.0 ../lib\n")
+    if i == 41:
+        return bin.raw("deps:\n  tetra://lib broken\n")
+    if i == 42:
+        return bin.raw("artifacts:\n  interface api.t4i\n  object linux-x64 app.tobj\n")
+    if i == 43:
+        return bin.raw("artifact \"interface\" \"file.txt\"\n")
+    if i == 44:
+        return bin.raw("artifact \"unknown\" \"thing\"\n")
+    if i == 45:
+        bin.raw("services:\n  tetra://api ^1.2.3 sha256:")
+        repeat_byte(48, 64)
+        return bin.raw("\n")
+    if i == 46:
+        bin.raw("native:\n  libs z c\n  include_dirs inc\n")
+        return bin.raw("  c_sources src/x.c\n  pkg_config zlib\n")
+    if i == 47:
+        return bin.raw("target \"incomplete\n")
+    if i == 48:
+        return bin.raw("entry \"a\\tb\"\n")
+    if i == 49:
+        return bin.raw("source ./src\nsource ./src\n")
+    if i == 50:
+        return bin.raw("// tail\n")
+    if i == 51:
+        return bin.raw("\n\n\n\n")
+    if i == 52:
+        return bin.raw("source \"xxxxxxxxxxxxxxxxxxxx\"\n")
+    if i == 53:
+        return bin.raw("entry \"unterminated\n")
+    if i == 54:
+        return bin.raw("version \"1.2.3\" unexpected\n")
+    if i == 55:
+        return bin.raw("policy:\n  only\n")
+    if i == 56:
+        return bin.raw("dependency \"tetra://id\"\n")
+    if i == 57:
+        return bin.raw("target \"\"\n")
+    if i == 58:
+        return bin.raw("target 1 2\n")
+    if i == 59:
+        return bin.raw("allow:\n  unknown(\"x\")\n")
+    if i == 60:
+        return bin.raw("effect \"not-a-capability\"\n")
+    if i == 67:
+        bin.raw("services:\n  tetra://api ^1.2 sha256:")
+        repeat_byte(97, 64)
+        return bin.raw("\n")
+    if i == 68:
+        return bin.raw("services:\n  bad invalid invalid\n")
+    if i == 69:
+        return bin.raw("native:\n  libs = [\"foo\",\"bar\"]\n")
+    if i == 70:
+        return bin.raw("native:\n  unknown abc\n")
+    if i == 71:
+        return bin.raw("deps:\n  short ^1.0.0\n")
+    if i == 72:
+        return bin.raw("effect \"io\"\npermission \"io\"\n")
+    if i == 73:
+        return bin.raw("services:\n  tetra://api ^1.2.3 sha256:AA\n")
+    if i == 74:
+        bin.raw("services:\n")
+        bin.raw("  tetra://api ^1.2.3 sha256:AAAAAAAAAAAA")
+        return bin.raw("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n")
+    if i == 75:
+        bin.raw("services:\n  tetra://api bad sha256:")
+        repeat_byte(48, 64)
+        return bin.raw("\n")
+    if i == 76:
+        bin.raw("services:\n  tetra://api ^1.2 sha256:")
+        repeat_byte(48, 64)
+        bin.raw("\n")
+        bin.raw("  tetra://api ^1.3 sha256:11111111111111")
+        return bin.raw("11111111111111111111111111111111111111111111111111\n")
+    if i == 77:
+        return bin.raw("native:\n  libs = [\"bad name\"]\n")
+    if i == 78:
+        return bin.raw("native:\n  libs = [1]\n")
+    if i == 79:
+        return bin.raw("native:\n  libs = \"a\"\n")
+    if i == 80:
+        return bin.raw("native:\n  libs = [\"z\", \"a\", \"a\"]\n")
+    if i == 81:
+        return bin.raw("native:\n  include_dirs = [\"inc\", \"src/../src\"]\n")
+    if i == 82:
+        return bin.raw("native:\n  libs = []\n")
+    if i == 83:
+        return bin.raw("native:\n  libs = [\"a\", null]\n")
+    if i == 84:
+        return bin.raw("native:\n  pkg_config bad/name\n")
+    if i == 85:
+        return bin.raw("native:\n  c_sources app.t4\n")
+    if i == 86:
+        return bin.raw("native:\n  c_sources = [\"../a.c\"]\n")
+    if i == 87:
+        return bin.raw("native:\n  pkg_config=[\"zlib\"]\n")
+    if i == 88:
+        return bin.raw("native:\n  include_dirs = [\"a\\\\b\"]\n")
+    if i == 89:
+        return bin.raw("native:\n  c_sources = [\"a.c\", \"b.c\"]\n")
+    if i == 90:
+        return bin.raw("native:\n  libs=[\"\\u006d\"]\n")
+    if i == 91:
+        return bin.raw("native:\n  libs = [\"crypto\", \"ssl\"]\n  pkg_config zlib\n")
+    if i == 92:
+        return bin.raw("policy:\n  unsafe deny\nsources:\n  src\nnative:\n  libs = [\"m\"]\n")
+    return -1
+
+// Keep the literal name and quoted invalid-UTF-8 regressions even in
+// short campaigns that do not reach these mutation ordinals.
+func capsule_regression(i: Int) -> Int:
+    if i == 93:
+        return 1162
+    if i == 94:
+        return 1306
+    if i < 98:
+        return 2154 + (i - 95) * 8
+    return 3010 + (i - 98) * 8
+
+func capsule_vector(n: Int) -> Int:
+    bin.raw("manifest \"tetra.capsule.v1\"\ncapsule App")
+    bin.number(n)
+    bin.raw(":\n    id \"tetra://app")
+    bin.number(n)
+    bin.raw("\"\n    version \"1.2.")
+    bin.number(n)
+    bin.raw("\"\n")
+    let i = n % 24
+    if i == 0:
+        return bin.raw("target \"linux-x64\"\n")
+    if i == 1:
+        bin.raw("target \"windows\"\nentry src/bin")
+        bin.number(n)
+        return bin.raw(".t4\n")
+    if i == 2:
+        bin.raw("source lib")
+        bin.number(n)
+        return bin.raw("\nsource app/../src\n")
+    if i == 3:
+        return bin.raw("targets:\n  linux\n  web\n")
+    if i == 4:
+        return bin.raw("effect \"io\"\npermission \"ui\"\n")
+    if i == 5:
+        return bin.raw("policy:\n  unsafe deny\n  reproducible required\n")
+    if i == 6:
+        bin.raw("deps:\n  tetra://lib")
+        bin.number(n)
+        bin.raw(" ^1.0.0 ./libs/dep")
+        bin.number(n)
+        return bin.raw("\n")
+    if i == 7:
+        bin.raw("artifacts:\n  interface api")
+        bin.number(n)
+        return bin.raw(".t4i\n")
+    if i == 8:
+        bin.raw("native:\n  libs z c\n  c_sources code")
+        bin.number(n)
+        return bin.raw(".c\n")
+    if i == 9:
+        bin.raw("services:\n  tetra://host")
+        bin.number(n)
+        bin.raw(" ^1.0.0 sha256:")
+        repeat_byte(97, 64)
+        return bin.raw("\n")
+    if i == 10:
+        bin.raw("effect \"bad")
+        bin.number(n)
+        return bin.raw("\"\n")
+    if i == 11:
+        bin.raw("version \"1.2.")
+        bin.number(n)
+        return bin.raw("\"\n")
+    if i == 12:
+        bin.raw("id \"tetra://other")
+        bin.number(n)
+        return bin.raw("\"\n")
+    if i == 13:
+        bin.raw("unknown")
+        bin.number(n)
+        return bin.raw(" x\n")
+    if i == 14:
+        bin.raw("target \"os-")
+        bin.number(n)
+        return bin.raw("\"\n")
+    if i == 15:
+        return bin.raw("target \"linux\"\ntarget \"linux-x64\"\n")
+    if i == 16:
+        bin.raw("policy:\n  bad")
+        bin.number(n)
+        return bin.raw(" value\n")
+    if i == 17:
+        bin.raw("dependency \"tetra://lib")
+        bin.number(n)
+        return bin.raw("\" \"bad\"\n")
+    if i == 18:
+        bin.raw("artifacts:\n  object wrong")
+        bin.number(n)
+        return bin.raw(".txt\n")
+    if i == 19:
+        bin.raw("entry \"unterminated")
+        bin.number(n)
+        return bin.raw("\n")
+    if i == 20:
+        bin.raw("permission \"bad")
+        bin.number(n)
+        return bin.raw("\"\n")
+    if i == 21:
+        return bin.raw("allow:\n  ffi.deny\n  io\n")
+    if i == 22:
+        return bin.raw("targets:\n  macos\n  wasi\n")
+    if i == 23:
+        bin.raw("entry \"file ")
+        bin.number(n)
+        bin.raw(".t4\"\n# comment ")
+        bin.number(n)
+        return bin.raw("\n")
+    return -1

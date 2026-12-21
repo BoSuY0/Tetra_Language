@@ -1,0 +1,172 @@
+// A selection is separate from the full declaration registry and inventory.
+// Only executed cases can appear in a report, always in registry order.
+module main
+
+const FULL: Int = 1
+const CHANGED: Int = 2
+const OPAQUE: Int = 3
+const REUSE: Int = 4
+
+var affected: Bool
+var partial: Bool
+var selected_count: Int
+var decisions: [32768]Int
+var selection_hash: Int
+var selection_reason: Int
+var base_id: Int
+var base_receipt: Int
+var base_compiler: Int
+var base_config: Int
+var base_units: [32768]Int
+
+func decision_name(action: Int) -> String:
+    if action == REUSE:
+        return "reuse"
+    if action == OPAQUE:
+        return "opaque"
+    if action == CHANGED:
+        return "changed"
+    return "full"
+
+func decide(after: Int, before: Int, dynamic: Bool) -> Int:
+    if after != before:
+        return CHANGED
+    if dynamic:
+        return OPAQUE
+    return REUSE
+
+func full_selection(why: Int) -> Int:
+    selection_reason = why
+    partial = false
+    selected_count = total
+    base_id = 0
+    base_receipt = 0
+    var i = 0
+    while i < total:
+        decisions[i] = FULL
+        i += 1
+    return total
+
+func choose() -> Int
+uses io:
+    if selection_reason != 0:
+        return full_selection(selection_reason)
+    if !complete:
+        return full_selection(str.literal("incomplete_graph"))
+    if compiler != base_compiler:
+        return full_selection(str.literal("compiler_changed"))
+    if configuration() != base_config:
+        return full_selection(str.literal("configuration_or_paths_changed"))
+    var count = 0
+    var bytes = 0
+    var i = 0
+    while i < total:
+        decisions[i] = decide(unit_hash[i], base_units[i], always[i])
+        if decisions[i] != REUSE:
+            selected_count += 1
+            if i == 0 || paths[i] != paths[i - 1]:
+                count += 1
+                bytes += str.text(paths[i]).len + 1
+        i += 1
+    // Leave room for the profile, compiler and environment in process.Command.
+    if count > 112 || bytes > 15000:
+        return full_selection(str.literal("argument_limit"))
+    if selected_count == total:
+        return full_selection(str.literal("all_affected"))
+    partial = selected_count > 0
+    selection_reason = str.literal("dependency_comparison")
+    return selected_count
+
+func selection_document() -> Int
+uses io:
+    bin.rewind(0)
+    json.compact(true)
+    json.object()
+    json.field("schema", "tetra.verify.selection.v1")
+    text_field("reason", selection_reason)
+    if base_id != 0:
+        text_field("parent", base_id)
+        text_field("parent_sha256", base_receipt)
+    json.key("decisions")
+    json.array()
+    var i = 0
+    while i < total:
+        json.item()
+        json.array()
+        include_name(str.text(keys[i]))
+        json.item()
+        json.string(decision_name(decisions[i]))
+        json.close()
+        i += 1
+    json.close()
+    json.close()
+    json.compact(false)
+    bin.byte0(10)
+    return str.intern(digest.hex(bin.view()))
+
+func publish_selection() -> Int
+uses io:
+    let hash = selection_document()
+    if previous != 0 && hash != selection_hash:
+        return reject("replay selection changed")
+    selection_hash = hash
+    save("selection.json", bin.view())
+    stream.write(2, wire.text_view("selection: "))
+    stream.write(2, str.text(selection_reason))
+    stream.write(2, wire.text_view("\n"))
+    return bin.rewind(0)
+
+func read_selection(d: inout doc.Document, fd: Int, id: Int) -> Int
+uses io:
+    evidence(d, fd, "selection.json", selection_hash)
+    selection_reason = field(d, 0, "reason")
+    if partial:
+        base_id = field(d, 0, "parent")
+        base_receipt = hash_field(d, 0, "parent_sha256")
+        if !attempt_id(base_id) || time_order(base_id, id) >= 0 ||
+           !str.is(selection_reason, "dependency_comparison"):
+            return reject("invalid selection parent")
+    let at = doc.field(d, 0, "decisions")
+    let rows = doc.token(d, at)
+    if rows.kind != codec.ARRAY || rows.next != at + 1 + total * 3:
+        return reject("invalid selection length")
+    var i = 0
+    var count = 0
+    while i < total:
+        let row = at + 1 + i * 3
+        let item = doc.token(d, row)
+        if item.kind != codec.ARRAY || item.next != row + 3 || decode(d, row + 1) != keys[i]:
+            return mismatch(i, "invalid selection identity")
+        var action = FULL
+        while action <= REUSE && !doc.matches(d, row + 2, decision_name(action)):
+            action += 1
+        if action > REUSE || partial == (action == FULL) ||
+           i > 0 && paths[i] == paths[i - 1] && decisions[i - 1] != action:
+            return mismatch(i, "invalid compilation unit selection")
+        decisions[i] = action
+        if action != REUSE:
+            count += 1
+        i += 1
+    if count != selected_count || selection_document() != selection_hash:
+        return reject("historical selection mismatch")
+    return bin.rewind(0)
+
+func skip_unchanged() -> Int
+uses io:
+    json.object()
+    json.field("schema", "tetra.verify.skipped.v2")
+    text_field("attempt", attempt_name)
+    text_field("parent", base_id)
+    text_field("parent_sha256", base_receipt)
+    text_field("selection_sha256", selection_hash)
+    text_field("plan_sha256", staged_plan)
+    text_field("inventory_sha256", listed)
+    text_field("graph_sha256", graph_hash)
+    text_field("dependencies_sha256", dependency_hash)
+    json.field("state", "unchanged")
+    json.number("selected", 0)
+    json.close()
+    bin.byte0(10)
+    save("skipped.json", bin.view())
+    stream.write(1, bin.view())
+    return 1

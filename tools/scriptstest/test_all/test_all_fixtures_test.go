@@ -256,6 +256,10 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		`if [[ "${1-} ${2-}" == "run ./tools/cmd/repo" ]]; then
   set -- run "$3" "${@:4}"
 fi
+if [[ "${1-} ${2-} ${3-}" == "run validate-test-report --run-native=./tetra" ]]; then
+  [[ "$4 $5" == "--source-roots=examples,lib,packages --source-target=linux-x64" ]]
+  exec ./tetra test --require-tests --report=json --target=linux-x64 examples lib packages
+fi
 ` +
 		"emit_tetra_api_metadata() {\n  printf '%s' '<!-- tetra-api-met" +
 		"adata: {\"schema\":\"tetra.api.v1alpha1\",'\n  printf '%s' '\"api_" +
@@ -446,7 +450,12 @@ shift || true
   test)
     for arg in "$@"; do
       if [[ "$arg" == "--report=json" ]]; then
-        echo '{"total":0,"passed":0,"failed":0,"files":[],"results":[]}'
+        cat <<'JSON'
+{"total":1,"passed":1,"failed":0,"target":"linux-x64","duration_ms":1,
+"files":[{"filename":"examples/a.t4","total":1,"passed":1,"failed":0,"duration_ms":1}],
+"results":[{"name":"ok","filename":"examples/a.t4","index":0,
+"function_name":"__tetra_test_0_ok","exit_code":0,"passed":true,"duration_ms":1}]}
+JSON
         exit 0
       fi
     done

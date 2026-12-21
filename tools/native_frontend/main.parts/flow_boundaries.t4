@@ -1,0 +1,119 @@
+// Additional recovery controls, independent of the registered fuzz seeds.
+// The frozen projection includes every diagnostic and surviving declaration.
+module main
+
+const PARSER_PROPERTIES: Int = 24
+const PARSER_INPUTS: String = "a95552ffb77007f692d99bb404ce1a314083b31808e5b14acb0d06de15e81b15"
+const PARSER_EXPECTED: String = "a8a11aea30742190fadcc6a5ff6830d8bc3002de7b6a1288fd0deae75b567f94"
+
+func parser_property(i: Int) -> Int:
+    filename = wire.text_view("fuzz.tetra")
+    if i == 0:
+        for k in 0..<5461:
+            bin.raw("fn\n")
+        return bin.pos()
+    if i == 1:
+        bin.raw("fn good(): i32 { return 0 }\n")
+        bin.raw("fn\n")
+        bin.raw("fn\n")
+        return bin.raw("fn keep(): i32 { return 3 }\n")
+    if i == 2:
+        bin.raw("fn one(): i32 { return 1 }\n")
+        bin.raw("fn broken(): i32 { return @ }\n")
+        return bin.raw("fn ok(): i32 { return 2 }")
+    if i == 3:
+        bin.raw("module app/* gap */.main\n")
+        bin.raw("import foo.\n")
+        bin.raw("bar\n")
+        bin.raw("test \"one\":\n")
+        bin.raw("    expect true\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 1\n")
+    if i == 4:
+        bin.raw("func one() -> Int:\n")
+        bin.raw("    return 1\n")
+        bin.raw("func bad() -> Int:\n")
+        bin.raw("    if true:\n")
+        bin.raw("        return\n")
+        bin.raw("    return 3\n")
+        bin.raw("func ok() -> Int:\n")
+        return bin.raw("    return 4\n")
+    if i == 5:
+        bin.raw("func main() -> Int:\n")
+        return bin.raw("    return 3ethi\n")
+    if i == 6:
+        bin.raw("func one() -> Int:\n")
+        bin.raw("    var x: Int = 0\n")
+        bin.raw("    x + = 1\n")
+        return bin.raw("    return x\n")
+    if i == 7:
+        bin.raw("func one() -> Int:\n")
+        return bin.raw("    return +$\n")
+    if i == 8:
+        bin.raw("func one() -> Int:\n")
+        return bin.raw("    return 2abc\n")
+    if i == 9:
+        bin.raw("func one() -> Int:\n")
+        return bin.raw("    return 0x0_fx\n")
+    if i == 10:
+        bin.raw("func main() -> (Int):\r\n")
+        return bin.raw("    return 1\r\n")
+    if i == 11:
+        bin.raw("trait T:\n")
+        bin.raw("    thing: Int\n")
+        bin.raw("func ok() -> Int:\n")
+        bin.raw("    return 3\n")
+        bin.raw("macro stuff\n")
+        return bin.raw("interface X\n")
+    if i == 12:
+        bin.raw("fn main(): i32 { return 2 }\n")
+        bin.raw("fn broken(\n")
+        return bin.raw("fn next(): i32 { return 3 }\n")
+    if i == 13:
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("    let value: = 0\n")
+        bin.raw("func missing() -> Int:\n")
+        bin.raw("func keep() -> Int:\n")
+        return bin.raw("    return 0\n")
+    if i == 14:
+        bin.raw("func a() -> Int:\n")
+        bin.raw("    return 1\n")
+        bin.raw("import x.y\n")
+        return bin.raw("module b\n")
+    if i == 15:
+        bin.raw("func f(x: fn(Int) -> Int) -> Int:\n")
+        return bin.raw("    return x(1)\n")
+    if i == 16:
+        bin.raw("func x() -> Int:\n")
+        return bin.raw("    return Point{x: 1, y: 2}.x\n")
+    if i == 17:
+        bin.raw("func main() -> Int:\n")
+        return bin.raw("    return addition(a: 1, b: 2)\n")
+    if i == 18:
+        bin.raw("func main() -> Int:\n")
+        bin.raw("    return 1\n")
+        bin.raw("func broken() -> Int:\n")
+        bin.raw("    return (\n")
+        return bin.raw("    3\n")
+    if i == 19:
+        for k in 0..<600:
+            bin.raw("fn main(): i32 { return 1 }")
+        return bin.pos()
+    if i == 20:
+        for k in 0..<16384:
+            bin.raw("\n")
+        return bin.pos()
+    if i == 21:
+        for k in 0..<5400:
+            bin.raw("fn\n")
+        bin.raw("func good() -> Int:\n")
+        return bin.raw("    return 2\n")
+    if i == 22:
+        for k in 0..<2300:
+            bin.raw("func x\n")
+        return bin.pos()
+    if i == 23:
+        for k in 0..<1600:
+            bin.raw("func f():\n")
+        return bin.pos()
+    return 0

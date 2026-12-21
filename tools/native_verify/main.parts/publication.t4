@@ -1,0 +1,130 @@
+// A successful child cannot vouch for the files left by earlier phases.
+// Keep expected digests in the writer, independent of the attempt directory.
+// Check even empty stderr logs. No new receipt schema is needed.
+module main
+
+var checkout: Int = -1
+var publishing: Int
+var staged: Int
+var staged_plan: Int
+var staged_names: [64]Int
+var staged_trials: [64]Int
+var staged_sizes: [64]Int
+var staged_hashes: [64]Int
+
+func begin_publication() -> Int
+uses io:
+    checkout = files.directory(-100, wire.text_view("."), false)
+    if checkout < 0:
+        return reject("cannot retain verification root")
+    publishing = attempt
+    staged = 0
+    return 0
+
+func stage_evidence(name: Int, body: wire.View) -> Int
+uses io:
+    // At most 9 common files plus stdout and stderr for 20 trials.
+    if staged >= 64:
+        return reject("too many staged verification artifacts")
+    staged_names[staged] = name
+    staged_trials[staged] = 0
+    if attempt != publishing:
+        staged_trials[staged] = trial_name(trial)
+    staged_sizes[staged] = body.len
+    staged_hashes[staged] = str.intern(digest.hex(body))
+    if str.is(name, "plan.json"):
+        staged_plan = staged_hashes[staged]
+    staged += 1
+    return 0
+
+func unchanged_evidence(parent: Int, index: Int) -> Bool
+uses io:
+    let name = staged_names[index]
+    let fd = files.open(parent, str.text(name), 2048)
+    if fd < 0:
+        return false
+    defer:
+        linux.close(fd as i64)
+    if files.kind(fd) != 8 || linux.lseek(fd as i64, 0i64, 2) != staged_sizes[index] as i64 ||
+       linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        return false
+    let measured_file = digest.measure(fd)
+    let path = str.terminated(name)
+    return measured_file.bytes == staged_sizes[index] as i64 &&
+        str.intern(measured_file.hash) == staged_hashes[index] &&
+        files.cache_current(parent, path.data)
+
+func require_capture(dir: Int) -> Int
+uses io:
+    if files.open(dir, wire.text_view("capture-error.json"), 0x200000) != -2 ||
+       files.open(dir, wire.text_view("capture.stdout"), 0x200000) != -2 ||
+       files.open(dir, wire.text_view("capture.stderr"), 0x200000) != -2:
+        return reject("conflicting capture failure evidence")
+    return 0
+
+func verify_publication() -> Int
+uses io:
+    let cwd = files.directory(-100, wire.text_view("."), false)
+    let image = files.directory(publishing, wire.text_view("image"), false)
+    if attempt != publishing || cwd < 0 || image < 0 || !files.same(cwd, image) ||
+       !files.owned_directory(image, true) || linux.syscall1(81u64, checkout as u64) != 0i64:
+        return reject("image directory changed before publication")
+    linux.close(cwd as i64)
+    linux.close(image as i64)
+    linux.close(checkout as i64)
+    checkout = -1
+    let current = open_prior(attempt_name)
+    if !files.same(current, publishing):
+        return reject("attempt directory changed before publication")
+    linux.close(current as i64)
+    require_capture(publishing)
+    for i in 0..<staged:
+        var parent = publishing
+        let folder = staged_trials[i]
+        if folder != 0:
+            parent = files.directory(publishing, str.text(folder), false)
+            if parent < 0 || !files.owned_directory(parent, true):
+                return reject("trial directory changed before publication")
+            require_capture(parent)
+        if !unchanged_evidence(parent, i):
+            stream.write(2, str.text(staged_names[i]))
+            return reject(": evidence changed before publication")
+        if parent != publishing:
+            linux.close(parent as i64)
+    if files.open(publishing, wire.text_view("receipt.json"), 0x200000) != -2 ||
+       files.open(publishing, wire.text_view("skipped.json"), 0x200000) != -2:
+        return reject("unexpected terminal record before publication")
+    return 0
+
+// A transport failure cannot be parsed as a report. Preserve bounded
+// prefixes separately for diagnosis, never as a successful observation.
+func capture_error(result: capture.Output, d: borrow doc.Document, listing: Bool,
+    graph: Bool) -> Int
+uses io:
+    let out = wire.view(d.body, 0, result.stdout_len)
+    let err = wire.view(scratch, 0, result.stderr_len)
+    save("capture.stdout", out)
+    save("capture.stderr", err)
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    json.field("schema", "tetra.verify.capture-error.v1")
+    text_field("attempt", attempt_name)
+    if graph:
+        json.field("phase", "graph")
+    else if listing:
+        json.field("phase", "inventory")
+    else:
+        json.field("phase", "execution")
+        json.number("trial", trial + 1)
+    json.number("capture_status", result.status)
+    json.number("wait_status", result.exit.status)
+    json.number("signal", result.exit.signal)
+    json.number("exit_code", result.exit.code)
+    json.number("stdout_bytes", out.len)
+    json.number("stderr_bytes", err.len)
+    text_field("stdout_sha256", str.intern(digest.hex(out)))
+    text_field("stderr_sha256", str.intern(digest.hex(err)))
+    json.close()
+    bin.byte0(10)
+    return save("capture-error.json", bin.view())

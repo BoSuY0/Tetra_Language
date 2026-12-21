@@ -1,0 +1,78 @@
+// An exit-zero report alone cannot prove that a requested measurement ran.
+module main
+
+func timed_control(lib: Int, bytes: borrow String, diagnostic: borrow String) -> Int
+uses io, link:
+    replace_source(lib, "timing.json", wire.text_view(bytes))
+    gate_result(2, "--timings", diagnostic)
+    let id = reported_attempt()
+    return require(paths.kind(paths.child(id, "receipt.json")) == 0,
+        "bad timing control acquired a receipt")
+
+func timed_history(id: Int, code: Int) -> Int
+uses io, link:
+    var cmd = workflow_command("history", id)
+    invoke(cmd, code, "")
+    require(value(0, "attempt") == id, "history named the wrong attempt")
+    if code == 2:
+        return require(str.is(value(0, "state"), "invalid"), "damaged timing evidence admitted")
+    return require(str.is(value(0, "state"), "verified") &&
+        value(0, "report_stderr_sha256") == str.intern(digest.hex(contents(id, "report.stderr"))),
+        "history timing digest mismatch")
+
+func timed_gate_checks() -> Int
+uses io, link:
+    let lib = setup()
+    defer:
+        linux.close(lib as i64)
+    let flag = str.literal("--timings")
+    var duplicate = workflow_command("source-gate", flag, flag)
+    invoke(duplicate, 2, "accepted once")
+    var wrong = workflow_command("run", flag)
+    invoke(wrong, 2, "source-gate only")
+    require(paths.kind(str.literal(".cache")) == 0, "invalid timing flags started work")
+    let good = gate_result(0, "--timings", "")
+    timed_history(good, 0)
+    var delta = workflow_command("run", str.literal("--affected"))
+    argument(delta, str.literal("--jobs"))
+    argument(delta, str.literal("4"))
+    invoke(delta, 0, "")
+    require(doc.integer(output, 0, "selected") == 3, "untimed call reused timed results")
+    typed_document(value(0, "attempt"), "selection.json")
+    require(str.is(value(0, "reason"), "profile_changed"), "lost timing profile boundary")
+    var replay = workflow_command("repro", good)
+    invoke(replay, 0, "")
+    require(contains_error("test timings: discovery_ns="), "timed replay lost telemetry")
+    let child = value(0, "attempt")
+    require(child != good && value(0, "replay_of") == good &&
+        str.is(value(0, "schema"), "tetra.verify.native.v4"), "lost timing plan on replay")
+    timed_history(child, 0)
+    replace_source(lib, "value.t4", wire.text_view(BAD_INPUT))
+    timed_history(gate_result(1, "--timings", ""), 0)
+    replace_source(lib, "value.t4", wire.text_view(GOOD_INPUT))
+    let dir = files.directory(-100, str.text(good), false)
+    require(dir >= 0, "missing timed attempt")
+    defer:
+        linux.close(dir as i64)
+    stale_input(dir, lib, "inventory.json")
+    stale_input(dir, lib, "graph.json")
+    stale_input(dir, lib, "report.json")
+    put(lib, "timing.json", "", "")
+    let real = compiler
+    compiler = str.intern(files.executable())
+    timed_control(lib, "", "missing source timing counter")
+    timed_control(lib, "test timings: wall_ns=1\n", "missing source timing counter")
+    timed_control(lib, "test timings: wall_ns=1 wall_ns=1\n", "repeated timing counter")
+    timed_control(lib, "test timings: wall_ns=1\nextra\n", "ambiguous timing output")
+    timed_control(lib, "test timings: file_workers=5\n", "contradictory timing")
+    compiler = real
+    let original = str.intern(contents(good, "report.stderr"))
+    replace_source(dir, "report.stderr", wire.text_view("changed\n"))
+    timed_history(good, 2)
+    timed_history(child, 2)
+    var damaged = workflow_command("repro", good)
+    invoke(damaged, 2, "missing or changed source timings")
+    replace_source(dir, "report.stderr", str.text(original))
+    timed_history(good, 0)
+    timed_history(child, 0)
+    return stream.write(1, wire.text_view("Timed source gate checks passed.\n"))

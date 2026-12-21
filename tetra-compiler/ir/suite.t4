@@ -4,6 +4,7 @@ module ir.suite
 
 import frontend.lexer as lex
 import ir.code as ir
+import lib.core.wire as wire
 import link.image as bin
 import link.product as product
 import runtime.cases as cases
@@ -14,6 +15,11 @@ import sema.symbols as sym
 pub const TEST: Int = 23
 var tests: [4096]Int
 var ordinals: [4096]Int
+var sources: [4096]Int
+var owner: Int
+var names: [8192]Int
+var scopes: [8192]Int
+var name_bytes: Int
 var count: Int
 var total: Int
 
@@ -26,8 +32,67 @@ pub func label(i: Int) -> Int:
 pub func ordinal(i: Int) -> Int:
     return ordinals[i]
 
-pub func register(name: Int, mask: Int, benchmark: Bool) -> Int
+pub func source(i: Int) -> Int:
+    return sources[i]
+
+func reverse(first: Int, end: Int) -> Int:
+    var i = first
+    var j = end - 1
+    while i < j:
+        let id = tests[i]
+        let index = ordinals[i]
+        let file = sources[i]
+        tests[i] = tests[j]
+        ordinals[i] = ordinals[j]
+        sources[i] = sources[j]
+        tests[j] = id
+        ordinals[j] = index
+        sources[j] = file
+        i += 1
+        j -= 1
+    return end
+
+// The compiler declares the primary first. Source order puts .parts/
+// before .t4 and .tetra. Rotate once, before hashing or emitting selectors.
+pub func order() -> Int:
+    var i = 1
+    while i < count && sources[i] == sources[0]:
+        i += 1
+    if i < count && sources[i] < sources[0]:
+        reverse(0, i)
+        reverse(i, count)
+        reverse(0, count)
+    return count
+
+// Compare decoded bytes, including escaped spellings. Ordinals and names
+// belong to the selected source file, never to another module fragment.
+func unique(name: Int, value: wire.View) -> Int
 uses io:
+    if value.len > 4194304 - name_bytes:
+        return lex.error(name, "test result capacity exceeded")
+    name_bytes += value.len
+    var slot = 0
+    var i = 0
+    while i < value.len:
+        slot = (slot * 127 + wire.view_byte(value, i)) & 8191
+        i += 1
+    while scopes[slot] == owner && names[slot] != 0:
+        let at = bin.pos()
+        product.string_data(names[slot])
+        let same = bin.compare(value, bin.tail(at)) == 0
+        bin.rewind(at)
+        if same:
+            return lex.error(name, "duplicate test name")
+        slot = (slot + 1) & 8191
+    names[slot] = name
+    scopes[slot] = owner
+    return slot
+
+pub func register(name: Int, mask: Int, benchmark: Bool, file: Int, unit: Int) -> Int
+uses io:
+    if owner != file:
+        owner = file
+        total = 0
     let index = total
     total += 1
     if host.testing():
@@ -36,16 +101,19 @@ uses io:
         let at = bin.pos()
         product.string_data(name)
         let keep = pattern.matches(bin.tail(at))
+        if keep:
+            unique(name, bin.tail(at))
         bin.rewind(at)
         if !keep:
             return 0
     if count == 4096:
         return lex.error(name, "test limit reached")
-    let id = sym.fresh(1, name, TEST, false)
+    let id = sym.fresh(unit, name, TEST, false)
     sym.policy(id, 1, 0)
     sym.signature(id, 1, mask, lex.at())
     tests[count] = id
     ordinals[count] = index
+    sources[count] = file - 1
     count += 1
     return ir.request(id)
 

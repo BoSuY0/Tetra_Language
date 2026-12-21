@@ -1,0 +1,22 @@
+module main
+
+func ordered_trial(src: borrow wire.Buffer, n: Int) -> Int
+uses io:
+    var token = wire.allocate(16)
+    var decoded = wire.allocate(n + 1)
+    var scratch = wire.allocate(n * 6 + 16)
+    defer:
+        wire.close(token)
+        wire.close(decoded)
+        wire.close(scratch)
+    require(token.status == 0 && decoded.status == 0 && scratch.status == 0,
+        "ordered JSON workspace")
+    if strict_json.ordered(src, n, token, decoded) == 0:
+        bin.byte0(0)
+        return ORDERED
+    bin.byte0(1)
+    let mark = bin.word(0)
+    require(ordered_json.compact(src, decoded, scratch), "ordered JSON serialization failed")
+    bin.patch(mark, bin.pos() - mark - 4)
+    require(toon.encode(src, decoded) >= 0, "TOON serialization failed")
+    return ORDERED

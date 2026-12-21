@@ -1,0 +1,101 @@
+module tools.native_elf
+
+import driver.paths as paths
+import lib.core.wire as wire
+import runtime.bundle as bundle
+import runtime.files as files
+import runtime.host as host
+
+pub func little(v: wire.View, at: Int, n: Int) -> u64:
+    var result = 0u64
+    var i = n
+    while i > 0:
+        i -= 1
+        result = (result << 8) | (wire.view_byte(v, at + i) as u64)
+    return result
+
+pub func elf(v: wire.View) -> Bool:
+    if v.len < 64 || little(v, 0, 7) != 0x010102464c457fu64:
+        return false
+    let kind = little(v, 16, 2)
+    if kind != 2u64 && kind != 3u64 || little(v, 18, 6) != 0x1003eu64:
+        return false
+    let entry = little(v, 24, 8)
+    let start = little(v, 32, 8)
+    let count = little(v, 56, 2) as Int
+    let size = v.len as u64
+    if little(v, 52, 4) != 0x380040u64 || start < 64u64 || start > size ||
+       (count * 56) as u64 > size - start:
+        return false
+    let end = start + (count * 56) as u64
+    var executable = false
+    var stack_ok = false
+    for i in 0..<count:
+        let p = start as Int + i * 56
+        let tag = little(v, p, 4)
+        let flags = little(v, p + 4, 4) as Int
+        if tag == 0x6474e551u64:
+            if flags & 1 != 0:
+                return false
+            stack_ok = true
+        if tag != 1u64:
+            continue
+        let file = little(v, p + 8, 8)
+        let va = little(v, p + 16, 8)
+        let disk = little(v, p + 32, 8)
+        let memory = little(v, p + 40, 8)
+        let align = little(v, p + 48, 8)
+        if flags & 3 == 3 || disk > memory || file > size || disk > size - file:
+            return false
+        if align > 1u64 && (align & (align - 1u64) != 0u64 || va % align != file % align):
+            return false
+        if flags & 1 != 0 && va <= entry && entry - va < disk && file + (entry - va) >= end:
+            executable = true
+    return executable && stack_ok
+
+// The Linux native compiler has no interpreter, dynamic dependencies or
+// section table. Require its two separate load segments and non-executable stack.
+pub func compiler(v: wire.View) -> Bool:
+    if !elf(v) || little(v, 40, 8) != 0u64 || little(v, 58, 6) != 0u64 ||
+       little(v, 56, 2) != 3u64:
+        return false
+    let p = little(v, 32, 8) as Int
+    return little(v, p, 8) == 0x500000001u64 && little(v, p + 56, 8) == 0x600000001u64 &&
+        little(v, p + 112, 8) == 0x66474e551u64
+
+pub struct Assets:
+    pub index: wire.View
+    pub offset: Int
+
+// Authenticating just the index is insufficient: check the actual bytes of
+// every provider before accepting the compiler or restoring any resources.
+pub func assets(bytes: wire.View) -> Assets
+uses io:
+    let end = bytes.len - 12
+    if end < 256 || !files.equal(files.suffix(bytes, end + 4), bundle.magic()):
+        host.fail("missing compiler assets")
+    let size = little(bytes, end, 4)
+    if size > bundle.LIMIT as u64 || size > end as u64:
+        host.fail("bad asset index size")
+    let start = end - size as Int
+    let index = paths.slice(bytes, start, end)
+    if !bundle.trusted(index):
+        host.fail("unexpected compiler asset index")
+    var at = 0
+    var offset = start
+    while at < index.len:
+        let item = bundle.entry(index, at)
+        offset -= item.length
+        if offset < 256:
+            host.fail("missing compiler asset payload")
+        at = item.next
+    var pos = offset
+    at = 0
+    while at < index.len:
+        let item = bundle.entry(index, at)
+        let value = paths.slice(bytes, pos, pos + item.length)
+        if !bundle.valid(item, value):
+            host.fail("compiler asset digest mismatch")
+        pos += item.length
+        at = item.next
+    return Assets(index: index, offset: offset)

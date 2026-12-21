@@ -154,7 +154,7 @@ var requiredCases = map[string][]string{
 		"host leak blocker suite", "bootstrap", "version preflight", "short alias version",
 		"formatter check examples lib runtime", "flow-only source scan", "targets json report",
 		"doctor json report", "tetra check flow hello", "json diagnostic shape",
-		"smoke list json report", "tetra test examples", "host smoke linux-x64",
+		"smoke list json report", "tetra test sources", "host smoke linux-x64",
 	},
 }
 

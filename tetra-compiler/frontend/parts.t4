@@ -18,44 +18,90 @@ var used: Int
 var directory: Int
 var current: Int
 var legacy: Bool
-var selected: [4096]u8
+var selected: [65536]u8
 var length: Int
+var requested: [1024]Int
+var requests: Int
+var owners: [1025]Int
 
-// Always load the complete module. Only schedule declarations from the
-// requested file, even if several fragments in the module contain tests.
-pub func test_input(input: wire.View) -> Int
-uses io:
+func fragment(input: wire.View) -> Bool:
     let leaf = files.basename(input)
     let n = input.len - leaf.len - 1
-    if n < 6 || !files.ends(wire.View(data: input.data, len: n), ".parts"):
-        return host.select_input(input)
-    length = leaf.len
-    var i: Int = 0
-    while i < length:
-        selected[i] = wire.view_byte(leaf, i) as u8
-        i += 1
-    bin.rewind(0)
-    bin.append(wire.View(data: input.data, len: n - 6))
+    return n >= 6 && files.ends(wire.View(data: input.data, len: n), ".parts")
+
+// Identical primary paths imply the same Capsule, include search, module
+// visibility and full fragment set. Never infer this from a module label.
+func primary(input: wire.View) -> wire.View
+uses io:
+    if !fragment(input):
+        return input
+    let leaf = files.basename(input)
+    let mark = bin.pos()
+    bin.append(wire.View(data: input.data, len: input.len - leaf.len - 7))
     if files.ends(leaf, ".tetra"):
         bin.raw(".tetra")
     else:
         bin.raw(".t4")
-    host.select_input(bin.view())
-    return bin.rewind(0)
+    return bin.tail(mark)
 
-pub func test_index() -> Int
+pub func compatible(a: wire.View, b: wire.View) -> Bool
 uses io:
-    if length == 0:
-        return 0
-    var i: Int = 0
-    while i < count:
-        var j: Int = 0
-        while j < length && names[offsets[i] + j] == selected[j]:
-            j += 1
-        if j == length && names[offsets[i] + j] == 0:
-            return i + 1
+    let mark = bin.pos()
+    let left = primary(a)
+    let same = bin.compare(left, primary(b)) == 0
+    bin.rewind(mark)
+    return same
+
+pub func test_input(input: wire.View, source: Int) -> Int
+uses io:
+    if requests == 0 && owners[0] == 0:
+        let mark = bin.pos()
+        host.select_input(primary(input))
+        bin.rewind(mark)
+    if !fragment(input):
+        owners[0] = source + 1
+        return source
+    let leaf = files.basename(input)
+    if requests == 1024 || length + leaf.len >= 65536:
+        return host.fail("module parts directory is too large")
+    requested[requests] = source + 1
+    requests += 1
+    var i = 0
+    while i < leaf.len:
+        selected[length] = wire.view_byte(leaf, i) as u8
+        length += 1
         i += 1
-    return host.fail("test fragment not found in primary module")
+    selected[length] = 0u8
+    length += 1
+    return source
+
+// Both lists use byte order. Map only explicit requests, even if other
+// parts of the same module also declare tests.
+pub func bind_tests() -> Int
+uses io:
+    var start = 0
+    var next = 0
+    var i = 0
+    while next < requests:
+        if i >= count:
+            return host.fail("test fragment not found in primary module")
+        var j = 0
+        while selected[start + j] != 0 && names[offsets[i] + j] == selected[start + j]:
+            j += 1
+        if selected[start + j] == 0 && names[offsets[i] + j] == 0:
+            owners[i + 1] = requested[next]
+            next += 1
+            start += j + 1
+        i += 1
+    return next
+
+pub func test_owner(part: Int) -> Int:
+    // Generated documentation examples have no source list.
+    if part == 0 && owners[0] == 0 && requests == 0:
+        return 1
+    if part > 1024:
+        return 0
+    return owners[part]
 
 func before(first: Int, second: Int) -> Bool:
     var i: Int = 0

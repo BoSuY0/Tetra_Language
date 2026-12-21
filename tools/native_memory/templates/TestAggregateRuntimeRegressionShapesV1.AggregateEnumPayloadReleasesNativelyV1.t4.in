@@ -1,0 +1,24 @@
+
+enum Buffer:
+    case bytes([]u8)
+    case empty
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(4096)
+    raw[0] = 7
+    let box: Buffer = Buffer.bytes(raw)
+    match box:
+    case Buffer.bytes(payload):
+        return payload[0] - 7
+    case Buffer.empty:
+        return 99
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

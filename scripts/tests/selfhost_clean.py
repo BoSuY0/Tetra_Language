@@ -34,7 +34,59 @@ def stage(root):
         Path("examples/cli/smoke/basic/tooling_tests.tetra"),
         Path("testdata/selfhost/actor_state.t4"), Path("testdata/selfhost/recursive.t4"),
         Path("testdata/selfhost/invalid_bound.t4"),
+        Path("testdata/selfhost/isolation.t4src"),
+        Path("testdata/selfhost/native_bounds.t4"),
+        Path("testdata/selfhost/native_cancel.t4"),
+        Path("testdata/selfhost/native_capture.t4"),
+        Path("testdata/selfhost/native_closure.t4"),
+        Path("testdata/selfhost/native_core.t4"),
+        Path("testdata/selfhost/native_core.parts/capsules.t4"),
+        Path("testdata/selfhost/native_core.parts/discovery.t4"),
+        Path("testdata/selfhost/native_core.parts/format.t4"),
+        Path("testdata/selfhost/native_core.parts/format_errors.t4"),
+        Path("testdata/selfhost/native_core.parts/format_write.t4"),
+        Path("testdata/selfhost/native_core.parts/lifecycle.t4"),
+        Path("testdata/selfhost/native_core.parts/limits.t4"),
+        Path("testdata/selfhost/native_core.parts/parts.t4"),
+        Path("testdata/selfhost/native_core.parts/records.t4"),
+        Path("testdata/selfhost/native_core.parts/scopes.t4"),
+        Path("testdata/selfhost/native_core.parts/selection.t4"),
+        Path("testdata/selfhost/native_core.parts/suites.t4"),
+        Path("testdata/selfhost/native_history.t4"),
+        Path("testdata/selfhost/compiler_budget.t4src"),
+        Path("testdata/selfhost/native_history.parts/affected.t4"),
+        Path("testdata/selfhost/native_history.parts/assets.t4"),
+        Path("testdata/selfhost/native_history.parts/budget.t4"),
+        Path("testdata/selfhost/native_history.parts/comparison.t4"),
+        Path("testdata/selfhost/native_history.parts/costs.t4"),
+        Path("testdata/selfhost/native_history.parts/eviction.t4"),
+        Path("testdata/selfhost/native_history.parts/experiments.t4"),
+        Path("testdata/selfhost/native_history.parts/gate.t4"),
+        Path("testdata/selfhost/native_history.parts/instability.t4"),
+        Path("testdata/selfhost/native_history.parts/interrupt.t4"),
+        Path("testdata/selfhost/native_history.parts/lineage.t4"),
+        Path("testdata/selfhost/native_history.parts/image.t4"),
+        Path("testdata/selfhost/native_history.parts/limits.t4"),
+        Path("testdata/selfhost/native_history.parts/mutate.t4"),
+        Path("testdata/selfhost/native_history.parts/packages.t4"),
+        Path("testdata/selfhost/native_history.parts/performance.t4"),
+        Path("testdata/selfhost/native_history.parts/property.t4"),
+        Path("testdata/selfhost/native_history.parts/publication.t4"),
+        Path("testdata/selfhost/native_history.parts/reports.t4"),
+        Path("testdata/selfhost/native_history.parts/retention.t4"),
+        Path("testdata/selfhost/native_history.parts/runners.t4"),
+        Path("testdata/selfhost/native_history.parts/scheduling.t4"),
+        Path("testdata/selfhost/native_history.parts/typed.t4"),
+        Path("testdata/selfhost/native_history.parts/units.t4"),
+        Path("testdata/selfhost/native_history.parts/workflow.t4"),
+        Path("tools/native_verify/cases.json"),
     }
+    # Never silently drop the source coordinator's runtime input contract.
+    # Additional fixture files must also be admitted by this clean-room allowlist.
+    manifest = Path("tools/native_verify/inputs.json")
+    if os.path.lexists(ROOT / manifest):
+        require((ROOT / manifest).is_file(), manifest)
+        inputs.add(manifest)
     for name in ("bootstrap", "selfhost", "format"):
         inputs.add(Path(f"scripts/dev/{name}.sh"))
     catalog = ROOT / "tetra-compiler/runtime/toolchain.index"
@@ -49,11 +101,14 @@ def stage(root):
             path = Path(line.strip())
             require(path.suffix in (".t4", ".tetra"), path)
             inputs.add(path)
-    for base in ("tetra-compiler", "lib", "runtime/selfhost"):
+    for base in ("tetra-compiler", "lib", "runtime/selfhost", "tools/native_verify",
+                 "examples", "packages"):
         for here, dirs, files in os.walk(ROOT / base):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for name in files:
-                if name.endswith((".t4", ".tetra", ".index")):
+                selected = name.endswith((".t4", ".tetra", ".index", ".capsule", ".lock"))
+                if selected or (base in ("lib", "examples", "packages") and
+                                name.endswith((".json", ".workspace"))):
                     inputs.add((Path(here) / name).relative_to(ROOT))
     for rel in sorted(inputs):
         source = ROOT / rel
@@ -81,25 +136,30 @@ def shell_tools():
     return mounts
 
 
-def desktop_libraries():
+def linux_libraries(names):
     # The native linker reads the symbol tables of the application's Linux providers.
-    # Expose those inputs only for this one dynamic link, without any loader or tools.
+    # Bind the requested shared objects without mounting any host tool directories.
     search = ("/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib")
     mounts = []
-    for name in (
-        "libc.so.6", "libm.so.6", "libwayland-client.so.0", "libwayland-cursor.so.0",
-        "libX11.so.6", "libX11-xcb.so.1", "libxcb.so.1", "libXi.so.6", "libXrandr.so.2",
-        "libXcursor.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libharfbuzz.so.0",
-        "libfreetype.so.6", "libvulkan.so.1",
-    ):
+    for name in names:
         source = next((Path(d) / name for d in search if (Path(d) / name).is_file()), None)
-        require(source, "missing Linux Surface system library: " + name)
+        require(source, "missing Linux system library: " + name)
         mounts += ["--ro-bind", str(source), "/usr/lib/" + name]
     return mounts
 
 
+def desktop_libraries():
+    return linux_libraries((
+        "libc.so.6", "libm.so.6", "libwayland-client.so.0", "libwayland-cursor.so.0",
+        "libX11.so.6", "libX11-xcb.so.1", "libxcb.so.1", "libXi.so.6", "libXrandr.so.2",
+        "libXcursor.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libharfbuzz.so.0",
+        "libfreetype.so.6", "libvulkan.so.1",
+    ))
+
+
 class Sandbox:
     def __init__(self, root, project):
+        self.root = root
         self.tools = shell_tools()
         self.base = [
             "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -218,6 +278,53 @@ def editor(box):
     require(reports[0]["uri"] == document["uri"] and reports[0]["diagnostics"], replies)
 
 
+def supervision(box, project, runtime):
+    box.run("./t", "build", "-I", "tetra-compiler", "-I", ".",
+            "testdata/selfhost/native_capture.t4", "-o", "/project/native-capture", extra=runtime)
+    folder = "capture space δ"
+    (project / folder).mkdir()
+    result = box.run("/project/native-capture", cwd=f"/project/{folder}", extra=runtime,
+                     data=b"must not reach the child")
+    require(result == b"capture: argv, streams, capacity, deadlines, reaping\n", result)
+    box.run("./t", "build", "-I", "tetra-compiler", "-I", ".",
+            "testdata/selfhost/native_cancel.t4", "-o", "/project/native-cancel", extra=runtime)
+    for mode in ("inline", "files", "worker", "launch", "collect", "file-launch", "file-collect"):
+        (project / mode).mkdir()
+        cwd = f"/project/{mode}"
+        mounts = runtime + ["--ro-bind", str(box.root / "tetra"), cwd + "/tetra",
+                            "--ro-bind", str(box.root / "lib"), cwd + "/lib"]
+        output = box.run("/project/native-cancel", mode, cwd=cwd, extra=mounts)
+        require(output == f"{mode}: tree reclaimed, sibling alive, no report\n".encode(), output)
+
+
+def closures(box, project, runtime):
+    probe = "/project/native-closure"
+    box.run("./t", "build", "-I", "tetra-compiler", "-I", ".",
+            "testdata/selfhost/native_closure.t4", "-o", probe, extra=runtime)
+    for product, args in (
+        (box.root / "tetra", ("--bundle-toolchain", "-I", ".", "tetra-compiler")),
+        (project / "verify", ("-I", "tetra-compiler", "-I", ".", "tools/native_verify/main.t4")),
+    ):
+        target = "measured-" + product.name
+        data = box.run(probe, "build", *args, "-o", "/project/" + target, extra=runtime)
+        graph = json.loads(data)
+        nodes = graph["modules"]
+        require(graph["schema"] == "tetra.compiler.closure.v1" and
+                len(nodes) == graph["module_count"] > 0 and
+                sum(len(n["targets"]) for n in nodes) == graph["imports"] > 0 and
+                sum(n["fragments"] for n in nodes) == graph["fragments"], target)
+        require(sha(product) == sha(project / target), target)
+    require(not box.run(probe, "check", "testdata/selfhost/invalid_bound.t4",
+                        fail=b"does not prove where", extra=runtime), "graph on failed check")
+    path = "examples/cli/smoke/basic/tooling_tests.tetra"
+    graph = json.loads(box.run("./t", "test", "--list", "--require-tests", "--report=json",
+                               "--test-graph", path))
+    require(graph == {"schema": "tetra.test.graph.v1", "units": [
+        {"filename": path, "modules": [{"name": "@root", "imports": [],
+                                        "files": [[path, sha(box.root / path)]]}]}
+    ]}, graph)
+
+
 def workflows(box, project):
     run = box.run
     require(run("./tetra", "version") == run("./t", "version") != b"", "version mismatch")
@@ -234,6 +341,94 @@ def workflows(box, project):
     run("./t", "check", "testdata/selfhost/invalid_bound.t4", fail=b"does not prove where")
     require(b"PASS math" in run("./t", "test", "examples/cli/smoke/basic/tooling_tests.tetra"),
             "test runner did not run math")
+    # lib.core.process imports environ. Expose libc only for this executable,
+    # and the ELF interpreter only when running it. No shell or SDK is mounted.
+    libc = linux_libraries(("libc.so.6",))
+    loader = "/lib64/ld-linux-x86-64.so.2"
+    runtime = libc + ["--ro-bind", loader, loader]
+    # The compiler's WebAssembly execution backends are not in this filesystem.
+    # The native lane must still run every host-side check, including the ABI matrix.
+    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "testdata/selfhost/native_core.t4",
+        "-o", "/project/native-core", extra=libc)
+    core = run("/project/native-core", "native", extra=runtime)
+    require(core == b"native: verified 85 native core invocations\n", core)
+    supervision(box, project, runtime)
+    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "tools/native_verify/main.t4",
+        "-o", "/project/verify", extra=libc)
+    closures(box, project, runtime)
+    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "testdata/selfhost/native_bounds.t4",
+        "-o", "/project/native-bounds", extra=runtime)
+    (project / "bounds").mkdir(mode=0o700)
+    shutil.copy(project / "verify", project / "bounds/verify")
+    bounds = run("/project/native-bounds", cwd="/project/bounds", extra=runtime)
+    require(bounds == b"6 SHA-256 vectors and 8 report boundaries passed\n", bounds)
+    receipt = json.loads(run("/project/verify", "run", "--compiler", "./t", "--jobs", "4",
+                             extra=runtime))
+    expected = json.loads((ROOT / "tools/native_verify/cases.json").read_bytes())
+    require(receipt["exit_code"] == 0 and receipt["total"] == len(expected) > 0, receipt)
+    require(receipt["graph_complete"] and receipt["schema"] == "tetra.verify.native.v2",
+            receipt)
+    subset = json.loads(run("/project/verify", "run", "--compiler", "./t", "--jobs", "4",
+                            "--affected", extra=runtime))
+    require(subset["partial"] and 0 < subset["selected"] < len(expected) and
+            subset["sources_sha256"] == receipt["sources_sha256"], subset)
+    derived = json.loads(run("/project/verify", "history", subset["attempt"], extra=runtime))
+    require(derived["state"] == "partial" and derived["parent"] == receipt["attempt"] and
+            derived["selected"] == subset["selected"] and derived["exit_code"] == 0, derived)
+    replay = json.loads(run("/project/verify", "repro", receipt["attempt"], "--compiler", "./t",
+                            extra=runtime))
+    require(not replay["outcomes_changed"] and replay["replay_of"] == receipt["attempt"], replay)
+    require(replay["graph_sha256"] == receipt["graph_sha256"] and
+            replay["dependencies_sha256"] == receipt["dependencies_sha256"], replay)
+    saved = json.loads(run("/project/verify", "history", replay["attempt"], extra=runtime))
+    require(saved["state"] == "verified" and saved["outcome"] == "pass" and
+            saved["total"] == len(expected) and saved["attempt"] == replay["attempt"], saved)
+    gate = json.loads(run("/project/verify", "source-gate", "--compiler", "./t",
+                          extra=runtime))
+    observed = [[r["index"], r["filename"], r["name"]] for r in gate["results"]]
+    require(gate["total"] == gate["passed"] == len(expected) and gate["failed"] == 0 and
+            observed == [r[1:] for r in expected], "source gate did not emit the full suite")
+    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "testdata/selfhost/native_history.t4",
+        "-o", "/project/native-history", extra=libc)
+    for mode, expected_message in (
+        ("bisect", b"Native regression intervals passed."),
+        ("retention", b"Native retention and recovery passed."),
+        ("limits", b"Native argument limits passed."),
+        ("property", b"Native property and replay passed."),
+        ("typed", b"Native typed properties passed."),
+        ("mutate", b"Native mutation checks passed."),
+        ("performance", b"Native performance checks passed."),
+        ("reports", b"Native report checks passed."),
+        ("gate", b"Native source gate checks passed."),
+        ("instability", b"Native instability checks passed."),
+        ("workflow", b"Native workflow checks passed."),
+        ("affected", b"Native affected checks passed."),
+        ("lineage", b"Native lineage: 17 selections, 6 full witnesses."),
+        ("assets", b"Native declared inputs passed."),
+        ("asset-profiles", b"Native asset profiles passed."),
+        ("generation", b"Native generated inputs passed."),
+        ("handoff", b"Native input handoff passed."),
+        ("publication", b"Native publication checks passed."),
+        ("interrupt", b"Native interruption checks passed."),
+        ("skips", b"Native skip proof checks passed."),
+        ("experiments", b"Native experiment checks passed."),
+        ("scheduling", b"Native scheduling checks passed."),
+        ("runners", b"Native runner cache checks passed."),
+        ("budget", b"Native compiler budget checks passed."),
+        ("image", b"Native source image checks passed."),
+        ("units", b"Native compilation unit checks passed."),
+        ("eviction", b"Native runner eviction checks passed."),
+        ("cache-pressure", b"Native runner inventory pressure passed."),
+        ("costs", b"Native scheduling history checks passed."),
+    ):
+        directory = project / mode
+        directory.mkdir(mode=0o700)
+        if mode == "budget":
+            shutil.copy(box.root / "testdata/selfhost/compiler_budget.t4src", directory)
+        shutil.copy(project / "verify", directory / "verify")
+        result = run("/project/native-history", "/src/t", mode, cwd=f"/project/{mode}",
+                     extra=runtime)
+        require(result.strip() == expected_message, (mode, result))
 
     sample = project / "format me.t4"
     sample.write_text("func main()->Int:\n  return 0\n")

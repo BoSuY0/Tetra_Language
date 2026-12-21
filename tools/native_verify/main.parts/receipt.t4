@@ -1,0 +1,167 @@
+module main
+
+var prior_count: Int
+var prior_registry: Int
+var prior_parent: Int
+var prior_outcome: Int
+var prior_changed: Bool
+var prior_graph: Int
+var prior_dependencies: Int
+var prior_complete: Bool
+
+func outcome(code: Int) -> Int
+uses io:
+    if mixed:
+        return str.literal("mixed")
+    if code == 0:
+        return str.literal("pass")
+    return str.literal("stable_fail")
+
+func trial_name(i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("trial-")
+    bin.number(i + 1)
+    return str.capture(mark)
+
+func hash_field(d: borrow doc.Document, at: Int, name: borrow String) -> Int
+uses io:
+    let id = field(d, at, name)
+    if !hash_value(str.text(id)):
+        return reject("invalid historical SHA-256")
+    return id
+
+func flag(d: borrow doc.Document, name: borrow String) -> Bool
+uses io:
+    let tag = doc.token(d, doc.field(d, 0, name)).kind
+    if tag != codec.TRUE && tag != codec.FALSE:
+        reject("missing or invalid historical flag")
+    return tag == codec.TRUE
+
+func duration_valid(d: borrow doc.Document) -> Bool:
+    let at = doc.field(d, 0, "elapsed_ns")
+    if doc.token(d, at).kind != codec.NUMBER:
+        return false
+    let bytes = doc.bytes(d, at)
+    if bytes.len > 19 || bytes.len == 19 &&
+       bin.compare(bytes, wire.text_view("9223372036854775807")) > 0:
+        return false
+    var i = 0
+    while i < bytes.len:
+        let c = wire.view_byte(bytes, i)
+        if c < 48 || c > 57:
+            return false
+        i += 1
+    return true
+
+// Validate the plan independently, then require the same profile on the
+// receipt. A matching report alone is not evidence of the requested work.
+func profile(d: borrow doc.Document, id: Int, receipt: Bool) -> Int
+uses io:
+    let schema = doc.field(d, 0, "schema")
+    let incremental = doc.matches(d, schema, "tetra.verify.native.v3")
+    let timed = doc.matches(d, schema, TIMED_SCHEMA)
+    let graph = timed || incremental || doc.matches(d, schema, "tetra.verify.native.v2")
+    if !graph && !doc.matches(d, schema, "tetra.verify.native.v1") ||
+       !doc.matches(d, doc.field(d, 0, "target"), "linux-x64") || field(d, 0, "attempt") != id:
+        return reject("unrecognized historical receipt or plan")
+    let width = doc.integer(d, 0, "jobs")
+    let count = doc.integer(d, 0, "repeat")
+    let n = doc.integer(d, 0, "total")
+    let enabled = flag(d, "cache")
+    if timed && (enabled || count != 1):
+        return reject("invalid timed execution profile")
+    if width < 1 || width > 4 || count < 1 || count > 20 || n < 1 || n > 32768:
+        return reject("invalid historical execution profile")
+    let binary = hash_field(d, 0, "compiler_sha256")
+    let image = hash_field(d, 0, "sources_sha256")
+    let ids = hash_field(d, 0, "registry_sha256")
+    var parent = 0
+    var fields = 10
+    if doc.field(d, 0, "replay_of") != -1:
+        parent = field(d, 0, "replay_of")
+        if !attempt_id(parent) || parent == id:
+            return reject("invalid historical replay parent")
+        fields += 1
+    if receipt:
+        if gate_timing != timed || affected != incremental || with_graph != graph ||
+           jobs != width || repeats != count || cache != enabled || n != prior_count ||
+           prior_registry != ids || prior_compiler != binary || prior_snapshot != image ||
+           prior_parent != parent:
+            return reject("receipt differs from the original plan")
+        fields += 5
+        if doc.field(d, 0, "outcome") != -1:
+            prior_outcome = field(d, 0, "outcome")
+            fields += 1
+        if !duration_valid(d):
+            return reject("invalid historical duration")
+        if timed:
+            timing_limit = unsigned_counter(doc.bytes(d, doc.field(d, 0, "elapsed_ns")))
+            timing_hash = hash_field(d, 0, "report_stderr_sha256")
+            fields += 1
+        prior_changed = flag(d, "outcomes_changed")
+        prior_inventory = hash_field(d, 0, "inventory_sha256")
+        if affected:
+            partial = flag(d, "partial")
+            selected_count = doc.integer(d, 0, "selected")
+            selection_hash = hash_field(d, 0, "selection_sha256")
+            if selected_count <= 0 || selected_count > n ||
+               partial != (selected_count < n) || repeats != 1:
+                return reject("invalid historical selection size")
+            fields += 3
+        if graph:
+            prior_graph = hash_field(d, 0, "graph_sha256")
+            prior_dependencies = hash_field(d, 0, "dependencies_sha256")
+            prior_complete = flag(d, "graph_complete")
+            fields += 3
+    else:
+        gate_timing = timed
+        with_graph = graph
+        affected = incremental
+        selected_count = n
+        partial = false
+        selection_hash = 0
+        base_id = 0
+        base_receipt = 0
+        prior_graph = 0
+        prior_dependencies = 0
+        jobs = width
+        repeats = count
+        cache = enabled
+        prior_count = n
+        prior_registry = ids
+        prior_compiler = binary
+        prior_snapshot = image
+        prior_parent = parent
+    if !object(d, 0, fields):
+        return reject("unexpected historical profile fields")
+    return fields
+
+func report_links(d: borrow doc.Document) -> Int
+uses io:
+    let status = doc.integer(d, 0, "exit_code")
+    if status != 0 && status != 1:
+        return reject("invalid historical exit code")
+    if repeats == 1:
+        reports[0] = hash_field(d, 0, "report_sha256")
+        statuses[0] = status
+        return status
+    let at = doc.field(d, 0, "trials")
+    let rows = doc.token(d, at)
+    if rows.kind != codec.ARRAY:
+        return reject("missing historical trials")
+    var row = at + 1
+    var i = 0
+    var code = 0
+    while i < repeats:
+        if row >= rows.next || !object(d, row, 3) || doc.integer(d, row, "trial") != i + 1:
+            return reject("missing or misordered historical trial")
+        reports[i] = hash_field(d, row, "report_sha256")
+        statuses[i] = doc.integer(d, row, "exit_code")
+        if statuses[i] != 0:
+            code = 1
+        row = doc.token(d, row).next
+        i += 1
+    if row != rows.next || code != status:
+        return reject("historical trial summary mismatch")
+    return status

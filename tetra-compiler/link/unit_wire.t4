@@ -6,7 +6,6 @@ import ir.reader as reader
 import ir.unit as g
 import link.image as bin
 import link.product as product
-import runtime.host as host
 
 func wide(low: Int, high: Int) -> Int:
     var n = (high as u32 as u64 << 32) | (low as u32 as u64)

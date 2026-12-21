@@ -1,0 +1,80 @@
+// Expected positions are computed from the reduced parameters, never
+// recovered from the candidate's syntax tree or generated source.
+module main
+
+func expected_statement(kind: borrow String, depth: Int, line: Int, col: Int) -> Int:
+    bin.raw("b\t")
+    bin.raw(kind)
+    field(depth)
+    field(line)
+    field(col)
+    return bin.byte0(10)
+
+func valid_result(n: Int, width: Int, module0: Bool) -> Int:
+    var line = 4
+    if module0:
+        line += 2
+        bin.raw("s\t1\t0\t1\tvalid.tetra\nm\tfuzz.main\ni\tfuzz.math\tmath\n")
+    else:
+        bin.raw("s\t1\t1\t1\tvalid.tetra\n")
+    bin.raw("e\tResult\t2\nc\tok\t1\nc\tempty\t0\nf\tmain")
+    field(line)
+    bin.raw("\t6\t3\n")
+    expected_statement("Let", 0, line + 1, width + 1)
+    for j in 0..<n:
+        expected_statement("If", j, line + j + 2, width * (j + 1) + 1)
+    expected_statement("Return", n, line + n + 2, width * (n + 1) + 1)
+    return expected_statement("Return", 0, line + n + 3, width + 1)
+
+func kept(name: borrow String, line: Int, width: Int) -> Int:
+    bin.raw("f\t")
+    bin.raw(name)
+    field(line)
+    bin.raw("\t6\t1\n")
+    return expected_statement("Return", 0, line + 1, width + 1)
+
+func broken_lines(kind: Int) -> Int:
+    if kind == 2:
+        return 1
+    if kind == 5:
+        return 4
+    return 2
+
+func expected_problem(kind: Int, start: Int, width: Int) -> Int:
+    bin.raw("d")
+    if kind == 6:
+        field(start)
+        bin.raw("\t14\tplanned feature 'class declarations' is not implemented in ")
+        return bin.raw("the Tetra v1.0 profile\n")
+    if kind == 4:
+        field(start)
+        return bin.raw("\t1\tenum must appear before globals/functions\n")
+    if kind == 0 || kind == 5:
+        field(start + broken_lines(kind) - 1)
+        field(width + 12)
+        return bin.raw("\texpected identifier, got =\n")
+    field(start + 1)
+    if kind == 1:
+        field(width + 1)
+        return bin.raw("\texpected expression, got }\n")
+    if kind == 2:
+        return bin.raw("\t1\texpected indented block after ':'\n")
+    return bin.raw("\t1\ttabs are not supported in Flow indentation\n")
+
+func check_generated(data: wire.View, summary: wire.View) -> Int
+uses io:
+    let a = wire.view_byte(data, 0)
+    let b = wire.view_byte(data, 1)
+    if parse_target == VALID:
+        valid_result(a % 8 + 1, b % 8 + 1, wire.view_byte(data, 3) != 0)
+    else:
+        let width = wire.view_byte(data, 2) % 8 + 1
+        let middle = 5 + broken_lines(a % 7)
+        bin.raw("s\t0\t0\t1\terrors.tetra\nm\tfuzz.recovery\ni\tfuzz.math\tmath\n")
+        kept("keepFirst", 3, width)
+        kept("keepMiddle", middle, width)
+        kept("keepLast", middle + 2 + broken_lines(b % 7), width)
+        expected_problem(a % 7, 5, width)
+        expected_problem(b % 7, middle + 2, width)
+    require(bin.compare(bin.view(), summary) == 0, "unexpected generated Flow observation")
+    return bin.rewind(0)

@@ -1,0 +1,92 @@
+// A proposed edit is retained only if the original failure class
+// recurs. Passing, rejected and differently failing inputs are distinct.
+module main
+
+var shrink_steps: Int
+
+func try_edit(d: inout doc.Document) -> Bool
+uses io, link:
+    let candidate = packed_input()
+    var accepted = false
+    if candidate != reduced && shrink_steps < shrink_limit &&
+       encoded_size(candidate) <= byte_limit:
+        shrink_steps += 1
+        let mark = bin.pos()
+        bin.raw("step-")
+        bin.number(shrink_steps)
+        let name = str.capture(mark)
+        if typed_probe(d, name, candidate):
+            reduced = candidate
+            accepted = true
+    unpack_input(reduced)
+    return accepted
+
+func reduce_number(d: inout doc.Document, slot: Int) -> Int
+uses io, link:
+    let n = cell[slot]
+    if n == 0 || shrink_steps >= shrink_limit:
+        return n
+    cell[slot] = 0
+    if try_edit(d):
+        return 0
+    var low = 0i64
+    var high = n as i64
+    while shrink_steps < shrink_limit:
+        if high - low <= 1i64 && low - high <= 1i64:
+            break
+        let mid = low + (high - low) / 2i64
+        cell[slot] = mid as Int
+        if try_edit(d):
+            high = mid
+        else:
+            low = mid
+    return cell[slot]
+
+// Delete contiguous ranges, ending with single code points or elements.
+// Each accepted deletion shortens the input; no byte slices of UTF-8.
+func reduce_ranges(d: inout doc.Document, start: Int) -> Int
+uses io, link:
+    var width = cell[start]
+    while width > 0 && shrink_steps < shrink_limit:
+        var offset = 0
+        while offset + width <= cell[start] && shrink_steps < shrink_limit:
+            let shorter = cell[start] - width
+            var i = offset
+            while i < shorter:
+                cell[start + 1 + i] = cell[start + 1 + i + width]
+                i += 1
+            cell[start] = shorter
+            if !try_edit(d):
+                if offset == shorter:
+                    break
+                offset += width
+                if offset > shorter:
+                    offset = shorter
+        width = width / 2
+    return cell[start]
+
+func reduce_typed(d: inout doc.Document) -> Int
+uses io, link:
+    shrink_steps = 0
+    unpack_input(reduced)
+    var node = 0
+    while node < shape_count && shrink_steps < shrink_limit:
+        let start = node * 33
+        let kind = shape_kind[node]
+        if kind == RECORD && node != 0:
+            var child = node + 1
+            while child < shape_end[node]:
+                cell[child * 33] = 0
+                child += 1
+            try_edit(d)
+        else if kind == NUMBER || kind == BOOLEAN:
+            reduce_number(d, start)
+        else if kind == LIST || kind == TEXT:
+            let n = reduce_ranges(d, start)
+            if kind == LIST:
+                var i = 1
+                while i <= n && shrink_steps < shrink_limit:
+                    reduce_number(d, start + i)
+                    i += 1
+        node += 1
+    return shrink_steps

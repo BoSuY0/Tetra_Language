@@ -1,6 +1,7 @@
 // Shared x64 ABI encodings for an unaligned native stack and C call frames.
 module codegen.abi
 
+pub import link.assembly.{ address, mem }
 import link.image as bin
 import link.fixups as links
 import runtime.host as host
@@ -71,16 +72,6 @@ pub func normalize(ty: Int) -> Int:
         bin.triple(0x48, 0xf, 0xbf)
         bin.byte0(0xc0)
     return bin.pos()
-
-pub func address(op: Int, reg: Int, base: Int, offset: Int) -> Int:
-    bin.pair(op, 128 + (reg & 7) * 8 + base)
-    if base == 4:
-        bin.byte0(0x24)
-    return bin.word(offset)
-
-pub func mem(op: Int, reg: Int, base: Int, offset: Int) -> Int:
-    bin.byte0(0x48 + (reg >> 3) * 4)
-    return address(op, reg, base, offset)
 
 pub func clear(at: Int, bytes: Int) -> Int:
     mem(0x8d, 7, 4, at)

@@ -1,0 +1,96 @@
+// Byte 0 is the CA flag. The remaining bytes are one length-delimited DNS name.
+module main
+
+const BROKER: Int = 66
+
+func audit_broker() -> Int
+uses io:
+    pinned(-100, "cli/internal/actornet/broker_fuzz_test.go",
+        "e4c2fc6e3cbc78cc3c03a4f571b0f3ed832eb7ad43d46c9f07083f1fb61a612c")
+    pinned(-100, "cli/internal/actornet/broker_tls.go",
+        "24d6f71ae03bb8172c0dd044e0c2ec29a0539431d7adba259588aee294be2b65")
+    pinned(-100, "tetra-compiler/runtime/actor_certs.t4",
+        "b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37")
+    pinned(-100, "lib/core/tls.tetra",
+        "886e408fac3eb0194a08cc515ba50270b594b51644e03d1317fc7bb232491f79")
+    no_regressions("cli/internal/actornet/testdata/fuzz/FuzzBrokerCertificateNodeID")
+    encoding = BROKER
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    bin.send(1)
+    encoding = 0
+    return bin.rewind(0)
+
+func broker_hash() -> String:
+    if fixed_table == 1:
+        return "177b36f00086a5fa6a7b01f6d3628f54c563219dbdf664149ed739e94485b147"
+    if fixed_table == 2:
+        return "d0ddffdc4ff82744fdd3a348a95eea54696ba8df558955118f5b3790509971f2"
+    return "43e463e740651bf602ec9e2012fd0bc0c593e9f5df871eddcedf3d8dcc2c54f3"
+
+func broker_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("\x00tetra-node-1")
+    if i == 1:
+        return bin.raw("\x00TETRA-NODE-127")
+    if i == 2:
+        return bin.raw("\x00localhost")
+    return bin.raw("\x01tetra-node-1")
+
+func broker_property(i: Int) -> Int:
+    if i < 260:
+        bin.byte0(i / 130)
+        bin.raw("tetra-node-")
+        return bin.number(i % 130)
+    bin.raw("\x00tetra-node-")
+    if i == 260:
+        return bin.pos()
+    if i == 261:
+        return bin.raw("01")
+    if i == 262:
+        return bin.raw("+1")
+    if i == 263:
+        return bin.raw("-1")
+    if i == 264:
+        return bin.raw("1.")
+    if i == 265:
+        return bin.raw("1\x00")
+    if i == 266:
+        return bin.raw("1 ")
+    if i == 267:
+        return bin.raw(" 1")
+    if i == 268:
+        return bin.raw("9999999999999999999999")
+    if i == 269:
+        return bin.raw("１")
+    if i == 270:
+        return bin.byte0(255)
+    return bin.raw("1\n")
+
+// Enumerate the canonical spellings rather than parsing a numeric suffix.
+func expected_node(src: wire.View) -> Int:
+    if src.len < 13 || src.len > 15 || wire.view_byte(src, 0) != 0:
+        return 0
+    for i in 1..<src.len:
+        let c = wire.view_byte(src, i)
+        if c >= 65 && c <= 90:
+            bin.byte0(c + 32)
+        else:
+            bin.byte0(c)
+    let name = bin.view()
+    for id in 1..<128:
+        bin.raw("tetra-node-")
+        bin.number(id)
+        if bin.compare(name, bin.tail(name.len)) == 0:
+            return id
+        bin.rewind(name.len)
+    return 0
+
+func inspect_broker(src: wire.View, result: wire.View) -> Int
+uses io:
+    require(result.len == 2 && wire.view_byte(result, 1) == 0, "accepted an unverified peer")
+    let id = expected_node(src)
+    bin.rewind(0)
+    require(wire.view_byte(result, 0) == id, "wrong certificate node identity")
+    return record_encoding(src, result, id - 1)

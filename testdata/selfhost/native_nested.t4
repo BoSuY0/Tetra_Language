@@ -1,0 +1,472 @@
+// Synthetic full step list with only two capture families. The recorded
+// commands are data. Only --compare launches the pinned reference reader.
+module main
+
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.supervised_capture as capture
+
+// Independent SHA-256 of the two compact ChildFamily encodings with empty
+// revision_sha256. The state below deliberately uses a different key order.
+const C: String = "90fa7e51fe7485a4d68c22cc1268575fdb0e256b912edcdd1ac0106c7e1efb37"
+const D: String = "b2502405cd56465c088f522ee8cf73218ca65fc2e19d368a6800f91cf5ad9753"
+const NATIVE: String = "merge.linux-native-reports"
+const CGO: String = "merge.cgo-refusals"
+var ids: [14]Int
+var targets: [13]Int
+var leaves: [14]Int
+var hashes: [14]Int
+var names: [4]Int
+var packages: [4]Int
+var folder: Int
+var tag: Int
+var state_pin: Int
+var output: wire.Buffer
+var errors: wire.Buffer
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(message)
+    return 0
+
+func control(name: borrow String) -> Bool
+uses io:
+    return str.is(tag, name)
+
+func text(key: borrow String, id: Int) -> Int
+uses io:
+    json.key(key)
+    return json.quoted(str.text(id))
+
+func save(file: borrow String) -> Int
+uses io:
+    let pin = str.intern(digest.hex(bin.view()))
+    files.create_mode(folder, str.terminated(str.literal(file)), bin.view(), 256)
+    bin.rewind(0)
+    return pin
+
+func suite(i: Int, arch: borrow String, suffix: borrow String, kind: borrow String) -> Int
+uses io:
+    targets[i] = str.join(0, "linux-", str.literal(arch))
+    ids[i] = str.join(str.join(0, "native/", targets[i]), "/", str.literal(kind))
+    leaves[i] = str.join(str.literal(arch), suffix, 0)
+    return 0
+
+func arch_group(i: Int, arch: borrow String) -> Int
+uses io:
+    suite(i, arch, "-abi.json", "abi")
+    suite(i + 1, arch, "-atomic.json", "atomic-stress")
+    return suite(i + 2, arch, "-fuzz.json", "fuzz")
+
+func refusal(i: Int, name: borrow String) -> Int
+uses io:
+    names[i] = str.literal(name)
+    targets[i + 9] = str.literal("linux-x64")
+    var path = str.literal("./compiler/tests/memory/")
+    var file = str.literal("nested-compiler-tests-memory-")
+    packages[i] = str.literal("tetra_language/compiler/tests/memory")
+    if i == 0:
+        path = str.literal("./compiler/driver/")
+        file = str.literal("nested-compiler-driver-")
+        packages[i] = str.literal("tetra_language/compiler/driver")
+    ids[i + 9] = str.join(path, "", names[i])
+    leaves[i + 9] = str.join(str.join(file, "", names[i]), "-events.json", 0)
+    return 0
+
+func identity(plan: Bool) -> Int
+uses io:
+    json.field("candidate_sha", "1111111111111111111111111111111111111111")
+    json.field("candidate_tree", "2222222222222222222222222222222222222222")
+    if !plan && control("foreign") || embedded && control("other-attempt"):
+        json.field("attempt_id", "previous")
+    else:
+        json.field("attempt_id", "trial")
+    json.field("profile", "separate.test-all-full")
+    if control("quick"):
+        json.field("mode", "quick")
+    else:
+        json.field("mode", "full")
+    if !plan:
+        text("plan_sha256", plan_pin)
+    return 0
+
+func approved() -> Int:
+    json.field("approved_commit", "3333333333333333333333333333333333333333")
+    return json.field("approved_tree", "4444444444444444444444444444444444444444")
+
+func environment(cgo: Bool) -> Int:
+    json.key("environment")
+    json.object()
+    if cgo:
+        json.field("CGO_ENABLED", "1")
+    return json.close()
+
+func child(i: Int) -> Int
+uses io:
+    text("id", ids[i])
+    text("target", targets[i])
+    if i < 9:
+        return json.field("result_mode", "native-suite-report")
+    return json.field("result_mode", "rejection")
+
+func plan_fields() -> Int
+uses io:
+    json.field("schema", "tetra.test-all.shadow-plan.v3")
+    identity(true)
+    json.field("platform", "linux-x64")
+    if control("contract-link"):
+        json.field("contract_sha256", C)
+    else:
+        text("contract_sha256", contract_pin)
+    json.key("required_steps")
+    return steps(false)
+
+func inventory() -> Int
+uses io:
+    json.key("nested_inventory")
+    json.object()
+    json.field("schema", "tetra.verify.nested-inventory.v1")
+    approved()
+    json.field("profile", "separate.test-all-full")
+    json.field("platform", "linux-x64")
+    if embedded && control("other-inventory"):
+        json.key("unresolved")
+        json.array()
+        json.item()
+        json.string("unreviewed wrapper")
+        json.close()
+    json.key("families")
+    json.array()
+    for family in 0..<2:
+        json.item()
+        json.object()
+        json.field("parent_step", "repo test script")
+        if family == 0:
+            json.field("id", NATIVE)
+            json.field("protocol", "native-suites-only.v1")
+            json.field("revision_sha256", C)
+        else:
+            json.field("id", CGO)
+            json.field("protocol", "cgo-prewrite-refusal.v2")
+            json.field("revision_sha256", D)
+            environment(true)
+        json.key("inputs")
+        json.array()
+        json.item()
+        json.object()
+        json.field("path", "scripts/ci/test.sh")
+        if family == 0 && control("stale-revision"):
+            json.field("git_oid", "6666666666666666666666666666666666666666")
+        else:
+            json.field("git_oid", "5555555555555555555555555555555555555555")
+        json.close()
+        json.close()
+        json.key("required")
+        json.array()
+        for i in 0..<13:
+            if (family == 0) != (i < 9):
+                continue
+            json.item()
+            json.object()
+            child(i)
+            if i < 9:
+                text("artifact", leaves[i])
+            json.close()
+        json.close()
+        json.close()
+    json.close()
+    return json.close()
+
+func state() -> Int
+uses io:
+    embedded = true
+    json.object()
+    json.key("plan")
+    json.object()
+    plan_fields()
+    json.close()
+    text("plan_sha256", plan_pin)
+    inventory()
+    json.close()
+    let pin = save("plan.json")
+    embedded = false
+    if state_pin == 0:
+        state_pin = pin
+    let changed = control("stale-revision") || control("other-attempt") ||
+        control("other-inventory") || plan_pin != original_plan
+    require((state_pin != pin) == changed, "fixture changed planned work")
+    return pin
+
+func event(i: Int, action: borrow String) -> Int
+uses io:
+    json.item()
+    json.object()
+    json.field("Action", action)
+    text("Package", packages[i])
+    text("Test", names[i])
+    return json.close()
+
+func artifact_files() -> Int
+uses io:
+    let fd = files.create_dir(folder, wire.text_view("nested-artifacts"))
+    for i in 0..<14:
+        if i < 9:
+            bin.raw("{\"total\":1,\"passed\":1,\"failed\":0,\"target\":")
+            json.quoted(str.text(targets[i]))
+            if i == 7 && control("alias"):
+                bin.raw(",\"Failed\":1")
+            bin.raw(",\"files\":[{\"filename\":\"a.t4\"}],\"results\":[")
+            bin.raw("{\"filename\":\"a.t4\",\"name\":\"ok\",\"passed\":true,")
+            if i == 3 && control("failed"):
+                bin.raw("\"exit_code\":1}]}")
+            else:
+                bin.raw("\"exit_code\":0}]}")
+        else if i == 13:
+            bin.raw("{\"fixture\":true}")
+        else:
+            json.array()
+            event(i - 9, "run")
+            if i == 12 && control("wrong-event"):
+                event(2, "pass")
+            else:
+                event(i - 9, "pass")
+            json.close()
+        hashes[i] = str.intern(digest.hex(bin.view()))
+        if i == 6 && control("changed"):
+            bin.byte0(10)
+        files.create_mode(fd, str.terminated(leaves[i]), bin.view(), 256)
+        bin.rewind(0)
+    return linux.close(fd as i64) as Int
+
+func reference(i: Int) -> Int
+uses io:
+    text("path", str.join(0, "shadow-capture/nested-artifacts/", leaves[i]))
+    return text("sha256", hashes[i])
+
+func terminal(i: Int) -> Int
+uses io:
+    json.item()
+    json.object()
+    if i == 4 && control("substitute"):
+        json.field("id", "native/linux-x64/extra")
+        json.field("target", "linux-x64")
+        json.field("result_mode", "native-suite-report")
+    else:
+        child(i)
+    if i < 9:
+        json.field("family_id", NATIVE)
+        json.field("family_revision_sha256", C)
+        json.number("exit_code", 0)
+    else:
+        json.field("family_id", CGO)
+        json.field("family_revision_sha256", D)
+        if control("leaf-exit"):
+            json.number("exit_code", 0)
+    environment(i >= 9)
+    if i == 10 && control("skip"):
+        json.field("status", "skip")
+    else:
+        json.field("status", "pass")
+    if i == 0 && control("double-key"):
+        bin.raw(",\"sta\\u0074us\":\"pass\"")
+    json.key("artifact")
+    json.object()
+    reference(i)
+    json.close()
+    return json.close()
+
+func observation() -> Int
+uses io:
+    if control("missing"):
+        return 0
+    json.object()
+    identity(false)
+    json.field("schema", "tetra.test-all.nested-observation.v1")
+    json.key("terminals")
+    json.array()
+    for j in 0..<13:
+        let i = 12 - j
+        if i == 4 && control("drop"):
+            continue
+        if i == 4 && control("duplicate"):
+            terminal(5)
+        else:
+            terminal(i)
+    json.close()
+    json.close()
+    return save("nested-observation.json")
+
+func invocations() -> Int
+uses io:
+    json.object()
+    identity(false)
+    json.number("exit_code", 0)
+    json.field("target", "linux-x64")
+    environment(true)
+    json.key("argv")
+    bin.raw("[\"go\",\"test\",\"-json\",\"./compiler/driver\",")
+    bin.raw("\"./compiler/tests/memory\",\"-run\",\"^(")
+    for i in 0..<4:
+        if i != 0:
+            bin.byte0(124)
+        str.emit(names[i])
+    if control("wrong-run"):
+        bin.raw("|TestExtra")
+    bin.raw(")$\",\"-count=1\",\"-timeout=10m\"]")
+    json.close()
+    save("nested-cgo-invocation.json")
+    json.object()
+    identity(false)
+    json.key("artifact")
+    json.object()
+    reference(13)
+    json.close()
+    json.close()
+    save("nested-native-targets.json")
+    if control("no-confirmation"):
+        return 0
+    json.object()
+    identity(false)
+    approved()
+    json.field("schema", "tetra.test-all.native-validation.v1")
+    json.field("protocol", "native-suites-only.v1")
+    json.field("validator_mode", "suites-only")
+    text("contract_sha256", contract_pin)
+    json.field("family_id", NATIVE)
+    json.field("family_revision_sha256", C)
+    json.number("exit_code", 0)
+    json.key("payloads")
+    json.array()
+    for j in 0..<10:
+        var i = j
+        if j == 9:
+            i = 13
+        json.item()
+        json.object()
+        text("id", ids[i])
+        reference(i)
+        json.key("snapshot_path")
+        if i == 2 && control("mixed-owner"):
+            bin.raw("\"/proc/22/fd/")
+        else:
+            bin.raw("\"/proc/11/fd/")
+        bin.number(j + 3)
+        bin.byte0(34)
+        json.close()
+    json.close()
+    json.key("argv")
+    bin.raw("[\"go\",\"run\",\"-buildvcs=false\",\"./tools/cmd/repo\",")
+    bin.raw("\"validate-linux-native-targets\",\"--suites-only\",\"--targets\",")
+    bin.raw("\"/proc/11/fd/12\"")
+    for i in 0..<3:
+        bin.raw(",\"--target\",\"")
+        str.emit(targets[i * 3])
+        for j in 0..<3:
+            bin.raw(":/proc/11/fd/")
+            bin.number(i * 3 + j + 3)
+        bin.byte0(34)
+    bin.byte0(93)
+    json.close()
+    return save("nested-native-validation.json")
+
+func trial(name: borrow String, diagnostic: borrow String, refusal: borrow String = "") -> Int
+uses io, link:
+    tag = str.literal(name)
+    let root = files.create_dir(-100, wire.text_view(name))
+    select_inputs(root, refusal.len > 0)
+    folder = files.create_dir(root, wire.text_view("shadow-capture"))
+    defer:
+        linux.close(folder as i64)
+        linux.close(root as i64)
+    var pin = state()
+    artifact_files()
+    observation()
+    invocations()
+    if control("wrong-pin"):
+        pin = str.literal(D)
+    var cmd = process.command("./reader")
+    let dir = paths.child(tag, "shadow-capture")
+    require(process.inherit_environment(cmd, false) == 0 && cmd.arg("audit-nested") == 0 &&
+        process.arg_view(cmd, str.text(dir)) == 0 && process.arg_view(cmd, str.text(pin)) == 0,
+        "cannot build command")
+    require(process.arg_view(cmd, str.text(plan_file)) == 0 &&
+        process.arg_view(cmd, str.text(plan_pin)) == 0 &&
+        process.arg_view(cmd, str.text(contract_file)) == 0 &&
+        process.arg_view(cmd, str.text(contract_pin)) == 0, "cannot supply plan or contract")
+    let result = capture.run(cmd, output, errors, 10000)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    files.create_mode(root, str.terminated(str.literal("stdout")), out, 256)
+    files.create_mode(root, str.terminated(str.literal("stderr")), err, 256)
+    str.emit(tag)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(9)
+    str.emit(pin)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0,
+        "nested capture failed")
+    if diagnostic.len == 0:
+        let prefix = "Bound 38 steps to the retained plan and contract.\n"
+        require(result.exit.code == 0 && err.len == 0 && lines.prefix(out, prefix) &&
+            files.equal(paths.slice(out, prefix.len, out.len),
+                "Audited 9 native reports and 4 cgo event pairs. No full verdict.\n"),
+            "audit failed")
+    else:
+        require(result.exit.code == 1 && out.len == 0 && err.len >= diagnostic.len &&
+            files.equal(paths.slice(err, 0, diagnostic.len), diagnostic), "wrong audit refusal")
+    if compare:
+        return reference_reader(root, refusal)
+    return 0
+
+func main() -> Int
+uses io, link:
+    str.start()
+    output = wire.allocate(65537)
+    errors = wire.allocate(65537)
+    defer:
+        wire.close(output)
+        wire.close(errors)
+    arch_group(0, "x86")
+    arch_group(3, "x64")
+    arch_group(6, "x32")
+    refusal(0, "TestAutoIslandStandaloneRunsNatively")
+    refusal(1, "TestAutoIslandClosedSourceRouteV2Native")
+    refusal(2, "TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal")
+    refusal(3, "TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal")
+    ids[13] = str.literal("targets-metadata")
+    leaves[13] = str.literal("targets.json")
+    retained_plan()
+    trial("good", "")
+    trial("wrong-pin", "changed nested capture: plan.json")
+    trial("stale-revision", "stale nested family revision")
+    trial("missing", "missing or invalid nested capture: nested-observation.json")
+    trial("foreign", "nested capture belongs to another attempt")
+    trial("drop", "missing nested terminal: native/linux-x64/atomic-stress")
+    trial("duplicate", "duplicate nested terminal")
+    trial("substitute", "foreign nested child")
+    trial("skip", "nested child did not pass")
+    trial("double-key", "invalid nested capture: strict JSON duplicate key")
+    trial("alias", "invalid nested capture: strict JSON duplicate key")
+    trial("leaf-exit", "cgo child claimed group exit")
+    trial("wrong-run", "wrong nested command arguments")
+    trial("no-confirmation", "missing or invalid nested capture: nested-native-validation.json")
+    trial("mixed-owner", "mixed snapshot owners")
+    trial("changed", "changed nested capture: x32-abi.json")
+    trial("failed", "missing or nonzero command exit")
+    trial("wrong-event", "wrong cgo event")
+    return plan_controls()

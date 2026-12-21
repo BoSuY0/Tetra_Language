@@ -1,0 +1,175 @@
+// Reconcile the compiler's ordered module graph with an independent scan
+// of the retained files. Never grant selective reuse on incomplete edges.
+module main
+
+var with_graph: Bool = true
+var graph_hash: Int
+var dependency_hash: Int
+var complete: Bool = true
+var module_rows: [512]Int
+var module_names: [512]Int
+var first_edge: [513]Int
+var targets: [4096]Int
+var marks: [512]Int
+var edges: Int
+var opaque: Bool
+var unit_hash: [32768]Int
+
+func target_id(d: borrow doc.Document, row: Int, count: Int) -> Int
+uses io:
+    let token = doc.token(d, row)
+    if token.kind != codec.NUMBER || token.end - token.start > 3:
+        return reject("invalid graph import")
+    var n = 0
+    var i = token.start
+    while i < token.end:
+        let c = wire.byte_at(d.body, i) - 48
+        if c < 0 || c > 9:
+            return reject("invalid graph import index")
+        n = n * 10 + c
+        i += 1
+    if n < 1 || n > count:
+        return reject("graph import outside unit")
+    return n
+
+func module_table(d: borrow doc.Document, unit: Int) -> Int
+uses io:
+    let at = doc.field(d, unit, "modules")
+    let list = doc.token(d, at)
+    if list.kind != codec.ARRAY || list.next == at + 1:
+        return reject("missing graph modules")
+    var i = at + 1
+    var count = 0
+    while i < list.next:
+        if count == 511 || !object(d, i, 3):
+            return reject("invalid graph module")
+        count += 1
+        module_rows[count] = i
+        module_names[count] = field(d, i, "name")
+        marks[count] = 0
+        var j = 1
+        while j < count:
+            if module_names[j] == module_names[count]:
+                return reject("duplicate graph module")
+            j += 1
+        i = doc.token(d, i).next
+    if !str.is(module_names[1], "@root"):
+        return reject("missing graph root")
+    i = 1
+    edges = 0
+    while i <= count:
+        first_edge[i] = edges
+        let imports = doc.field(d, module_rows[i], "imports")
+        let rows = doc.token(d, imports)
+        if rows.kind != codec.ARRAY:
+            return reject("missing module imports")
+        var row = imports + 1
+        while row < rows.next:
+            if edges >= 4095:
+                return reject("too many graph edges")
+            let target = target_id(d, row, count)
+            if marks[target] == i:
+                return reject("duplicate graph edge")
+            marks[target] = i
+            targets[edges] = target
+            edges += 1
+            row += 1
+        i += 1
+    first_edge[i] = edges
+    return count
+
+func visit(id: Int) -> Int:
+    if marks[id] == 1:
+        complete = false
+    if marks[id] != 0:
+        return 0
+    marks[id] = 1
+    var i = first_edge[id]
+    while i < first_edge[id + 1]:
+        visit(targets[i])
+        i += 1
+    marks[id] = 2
+    return id
+
+// Fold exact file digests in frontend order, using tetra.test.inputs.v1.
+func nybble(c: Int) -> Int:
+    if c <= 57:
+        return c - 48
+    return c - 87
+
+func append_digest(hash: Int) -> Int
+uses io:
+    let value = str.text(hash)
+    if !hash_value(value):
+        return reject("invalid graph source digest")
+    var i = 0
+    while i < 64:
+        let high = nybble(wire.view_byte(value, i))
+        bin.byte0(high * 16 + nybble(wire.view_byte(value, i + 1)))
+        i += 2
+    return i
+
+func graph_unit(d: borrow doc.Document, unit: Int, first: Int, end: Int) -> Int
+uses io:
+    let count = module_table(d, unit)
+    subject_in_unit = false
+    bin.rewind(0)
+    bin.raw("tetra.test.inputs.v1")
+    opaque = false
+    var i = 1
+    while i <= count:
+        marks[i] = 0
+        graph_sources(d, i, first, end)
+        i += 1
+    if str.intern(digest.hex(bin.view())) != fingerprints[first]:
+        return mismatch(first, "graph disagrees with compiler input fingerprint")
+    if mutating:
+        check_sites(d, unit, first)
+    visit(1)
+    i = 2
+    while i <= count:
+        // Injected runtime modules have no lexical import from the root.
+        if marks[i] == 0:
+            if !runtime_name(module_names[i]):
+                complete = false
+            visit(i)
+        i += 1
+    mark_opaque(first, end, opaque)
+    return bin.rewind(0)
+
+func dependencies(d: borrow doc.Document, binary: Int, source: Int, ids: Int) -> Int
+uses io:
+    let at = doc.field(d, 0, "units")
+    let list = doc.token(d, at)
+    let schema = doc.field(d, 0, "schema")
+    var fields = 2
+    if mutating:
+        if !object(d, 0, 3) || !doc.matches(d, schema, "tetra.test.mutations.v1") ||
+           field(d, 0, "file") != experiment_file:
+            return reject("invalid typed mutation graph")
+        fields = 3
+    else if !object(d, 0, 2) || !doc.matches(d, schema, "tetra.test.graph.v1"):
+        return reject("invalid test graph envelope")
+    if list.kind != codec.ARRAY:
+        return reject("invalid test graph envelope")
+    let expected = list.next
+    var unit = at + 1
+    var first = 0
+    while first < total:
+        if unit >= expected || !object(d, unit, fields) ||
+           field(d, unit, "filename") != paths[first]:
+            return mismatch(first, "missing or misordered graph unit")
+        var end = first + 1
+        while end < total && paths[end] == paths[first]:
+            end += 1
+        graph_unit(d, unit, first, end)
+        // Include paths, imports and fragment order, even if the compiler's
+        // content-only fingerprint happens to be unchanged.
+        let hash = str.intern(digest.hex(doc.bytes(d, unit)))
+        while first < end:
+            unit_hash[first] = hash
+            first += 1
+        unit = doc.token(d, unit).next
+    if unit != expected:
+        return reject("unexpected graph unit")
+    return reverse_index(binary, source, ids)

@@ -199,6 +199,10 @@ uses io:
         if tag == ir.SAVE || tag == ir.STORE || tag == ir.RET || tag == ir.POP:
             depth -= 1
         if tag == ir.BINARY || tag == ir.INDEX || tag == ir.OFFSET || tag == ir.LESS:
+            // A net change of -1 can hide a missing operand: consume
+            // both inputs before counting the result.
+            if depth < 2:
+                return host.fail("IR binary stack underflow")
             depth -= 1
         if tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT:
             if ir.aux(i) != 0 || depth < 2:
@@ -212,6 +216,10 @@ uses io:
         if tag == ir.RECORD:
             depth = depth + 1 - sym.size(ir.aux(i))
         if tag == ir.CALL || tag == ir.SYSTEM || tag == ir.FOREIGN || tag == ir.DESCRIPTOR:
+            if ir.aux(i) < 0:
+                return host.fail("negative IR call arity")
+            if depth < ir.aux(i):
+                return host.fail("IR call stack underflow")
             depth = depth + 1 - ir.aux(i)
         if depth < 0 || tag == ir.RET && depth != 0:
             return host.fail("unbalanced expression stack")

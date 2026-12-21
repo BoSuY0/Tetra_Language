@@ -2,7 +2,7 @@ module driver.document
 
 import lib.core.json.codec as json
 import lib.core.wire as wire
-import link.image as bin
+import runtime.output as bin
 
 pub struct Document:
     pub body: wire.Buffer

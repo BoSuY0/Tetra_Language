@@ -1,0 +1,192 @@
+// Parse the complete output independently of the server's framing reader.
+module main
+
+func parse(data: wire.View) -> Int
+uses io:
+    require(data.len > 0 && wire.put_view(reply.body, 0, data) &&
+        doc.parse(reply, data.len) == 0, "invalid editor JSON")
+    return require(doc.token(reply, 0).kind == codec.OBJECT, "expected editor object")
+
+func field(parent: Int, key: borrow String) -> Int
+uses io:
+    let index = doc.field(reply, parent, key)
+    if index < 0:
+        return host.failure("missing or repeated editor field: ", wire.text_view(key))
+    return index
+
+func string(parent: Int, key: borrow String) -> Int
+uses io:
+    let n = doc.decode(reply, field(parent, key), scratch, 0)
+    require(n >= 0, "invalid editor string")
+    return str.intern(wire.view(scratch, 0, n))
+
+func same(parent: Int, key: borrow String, expected: borrow String) -> Int
+uses io:
+    if !str.is(string(parent, key), expected):
+        return host.failure("wrong editor field: ", wire.text_view(key))
+    return 0
+
+func next(index: Int) -> Int:
+    return doc.token(reply, index).next
+
+func shape(index: Int, size: Int) -> Int
+uses io:
+    require(doc.token(reply, index).kind == codec.OBJECT, "missing editor object")
+    var i = index + 1
+    var n = 0
+    while i < next(index):
+        i = next(i + 1)
+        n += 1
+    return require(n == size, "unexpected editor object fields")
+
+func array(index: Int, size: Int) -> Int
+uses io:
+    require(doc.is_array(reply, index), "expected editor array")
+    var i = index + 1
+    var n = 0
+    while i < next(index):
+        i = next(i)
+        n += 1
+    require(size == -1 && n > 0 || n == size, "wrong editor array length")
+    return index + 1
+
+func consume(text: borrow String) -> Int
+uses io:
+    let end = cursor + text.len
+    require(end <= body.len && files.equal(paths.slice(body, cursor, end), text),
+        "missing or invalid response frame")
+    cursor = end
+    return end
+
+func take_frame() -> wire.View
+uses io:
+    consume ("Content-Length: ")
+    var length = 0
+    while cursor < body.len && wire.view_byte(body, cursor) != 13:
+        let digit = wire.view_byte(body, cursor) - 48
+        require(digit >= 0 && digit <= 9 && length <= (1048576 - digit) / 10,
+            "invalid editor frame length")
+        length = length * 10 + digit
+        cursor += 1
+    consume ("\r\n\r\n")
+    require(length > 0 && length <= body.len - cursor, "truncated editor frame")
+    let data = paths.slice(body, cursor, cursor + length)
+    cursor += length
+    return data
+
+func receive() -> Int
+uses io:
+    parse(take_frame())
+    replies += 1
+    shape(0, 3)
+    return same(0, "jsonrpc", "2.0")
+
+func response(id: borrow String, name: borrow String) -> Int
+uses io:
+    receive()
+    require(files.equal(doc.bytes(reply, field(0, "id")), id), "wrong editor correlation ID")
+    return field(0, name)
+
+func result(id: borrow String) -> Int
+uses io:
+    return response(id, "result")
+
+func failure(id: borrow String, expected: borrow String) -> Int
+uses io:
+    let err = response(id, "error")
+    return require(files.equal(doc.bytes(reply, field(err, "code")), expected),
+        "wrong JSON-RPC error code")
+
+func shutdown(id: borrow String) -> Int
+uses io:
+    return require(doc.token(reply, result(id)).kind == codec.NULL, "missing null shutdown")
+
+func initialize(id: borrow String) -> Int
+uses io:
+    let caps = field(result(id), "capabilities")
+    same(caps, "positionEncoding", "utf-16")
+    require(doc.token(reply, field(caps, "completionProvider")).kind == codec.OBJECT,
+        "missing completion capability")
+    capability(caps, "definitionProvider")
+    capability(caps, "referencesProvider")
+    capability(caps, "renameProvider")
+    capability(caps, "documentFormattingProvider")
+    return capability(caps, "codeActionProvider")
+
+func capability(caps: Int, name: borrow String) -> Int
+uses io:
+    return require(doc.token(reply, field(caps, name)).kind == codec.TRUE,
+        "missing editor capability")
+
+func publication(uri: borrow String, version: Int, count: Int) -> Int
+uses io:
+    receive()
+    same(0, "method", "textDocument/publishDiagnostics")
+    let params = field(0, "params")
+    same(params, "uri", uri)
+    if version >= 0:
+        require(doc.integer(reply, params, "version") == version, "wrong document version")
+    return array(field(params, "diagnostics"), count)
+
+func position(index: Int, row: Int, column: Int) -> Int
+uses io:
+    shape(index, 2)
+    return require(doc.integer(reply, index, "line") == row &&
+        doc.integer(reply, index, "character") == column, "wrong UTF-16 position")
+
+func span(index: Int, row: Int, first: Int, end: Int) -> Int
+uses io:
+    shape(index, 2)
+    position(field(index, "start"), row, first)
+    return position(field(index, "end"), row, end)
+
+func location(index: Int, uri: borrow String, row: Int, first: Int, end: Int) -> Int
+uses io:
+    shape(index, 2)
+    same(index, "uri", uri)
+    return span(field(index, "range"), row, first, end)
+
+func edit(index: Int, row: Int, first: Int, end: Int, text: borrow String) -> Int
+uses io:
+    shape(index, 2)
+    same(index, "newText", text)
+    return span(field(index, "range"), row, first, end)
+
+func changes(index: Int, uri: borrow String, count: Int) -> Int
+uses io:
+    let updates = field(index, "changes")
+    shape(updates, 1)
+    return array(field(updates, uri), count)
+
+func correction(id: borrow String, end: Int) -> Int
+uses io:
+    let item = array(result(id), -1)
+    return edit(changes(field(item, "edit"), URI, 1), 6, 20, end, "1")
+
+func live_results() -> Int
+uses io:
+    initialize("0")
+    failure("null", "-32700")
+    let issue = publication(URI, 1, -1)
+    span(field(issue, "range"), 6, 20, 21)
+    require(includes(str.text(string(issue, "message")), "where contract"),
+        "lost bound diagnostic")
+    correction("\"fix\"", 21)
+    array(result("\"stale\""), 0)
+    let unicode = publication(SECOND, 1, -1)
+    position(field(field(unicode, "range"), "start"), 3, 17)
+    publication(URI, 2, 0)
+    location(array(result("3"), 1), URI, 2, 5, 13)
+    let hover = field(result("4"), "contents")
+    shape(hover, 2)
+    same(hover, "kind", "markdown")
+    same(hover, "value", "    func positive(n: Int where n > 0) -> Int:")
+    array(result("\"clean\""), 0)
+    publication(SECOND, -1, 0)
+    publication(URI, 3, -1)
+    correction("\"negative\"", 22)
+    publication(URI, -1, 0)
+    failure("5", "-32602")
+    publication(SAMPLE, 1, 0)
+    shutdown("6")
+    return require(replies == 17, "incomplete live session")

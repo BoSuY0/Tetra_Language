@@ -1,0 +1,160 @@
+module main
+
+// The hashes come from recordRoundTripSources and the original value
+// fixtures. The generator must reproduce the input, including whitespace.
+const LEGACY: String = "b27b234a601405107fe721955c9a25728ba35a1e1ef8c8d92dc07a95261c0142"
+const RECORDS: String = "4b935f56556ab6f48702d02c2feba7d0eae693b64cd4332df0c9d8fe7423399f"
+const CLIENT: String = "64ef7f9f75da17f2e55fc56f12f0d9fe2f5b000cc10c9aace18b3e3b80aeb1a5"
+const VALUES: String = "a4bcf7fa8d8a04679702491c7e02ebeabe72e623b66c86cdc102063c95c6375e"
+const SCALARS: String = "c44accc4005f416c553ac2e4557a47249464212211def9299eee8451417c1b17"
+const ARTIFACTS: String = "3c40a79a0c7622fc499adadfa8475df6e99fa91d5ab299a6f5c16675e363491b"
+const INTEROP: String = "d3e3a484e69565a85ddaf3c75d3c9a04376837085f2de011433aa3eae76b3f73"
+const EXAMPLES: String = "b7d6c006ffa7563ef882af3bf0b0b409c125ae560c1658c32b360465be73b527"
+const HELPERS: String = "6ec98f4be34feb58e312bb835bbf4c545bdf1c729caf61ac6fd6ea26992dd849"
+const BOUNDARY: String = "78b823ed8ffe8b77d1ab798343f799d1cffe73a85d6c06f9054beb758b22a48d"
+const PACKET: String = "5302b9f24bde9fde6c4f9b82f361a99a1f1ee9c1fe21e918ff25354e0881295f"
+const CALLBACK: String = "c881c4e1a53961e5a80f9118299d5bbbb1bf18847af16b29ff14e82b4e9e5fa3"
+const READING: String = "1d9692a5eed2056ca638a9729669d9ba57aedbcc30532208fc0d1fb21f62a207"
+
+func original(name: borrow String, pin: borrow String) -> Int
+uses io:
+    if !files.equal(digest.hex(read(-100, name)), pin):
+        return host.failure("changed ABI parent or helper: ", wire.text_view(name))
+    return 0
+
+func audit() -> Int
+uses io:
+    original("compiler/tests/ffi/abi_roundtrip_test.go", LEGACY)
+    original("compiler/tests/ffi/native_artifacts_test.go", ARTIFACTS)
+    original("compiler/tests/ffi/c_ffi_test.go", INTEROP)
+    original("compiler/tests/ffi/system_link_test.go", SYSTEM_LINK)
+    original("compiler/tests/ffi/ffi_examples_test.go", EXAMPLES)
+    original("compiler/tests/testkit/files.go", HELPERS)
+    fixture(false)
+    fixture(true)
+    library(false)
+    library(true)
+    system_inputs()
+    return stream.write(1, wire.text_view("ABI source pins matched\n"))
+
+func expand(pattern: borrow String, size: Int) -> Int:
+    for i in 0..<pattern.len:
+        if pattern[i] == 36:
+            bin.number(size)
+        else:
+            bin.byte0(pattern[i] as Int)
+    return bin.pos()
+
+func records() -> Int
+uses io:
+    let mark = bin.pos()
+    for n in 1..<65:
+        expand("repr(C) struct Bytes$:\n", n)
+        for i in 0..<n:
+            expand("    byte_$: u8\n", i)
+    bin.raw("\nextern \"C\":\n")
+    for n in 1..<65:
+        expand("    func c_bytes_$(value: Bytes$, marker: u8) -> Bytes$\n", n)
+    for n in 1..<65:
+        expand("\n@export(\"tetra_bytes_$\")\n", n)
+        expand("func round_trip_$(value: Bytes$, marker: u8) -> Bytes$ uses link:\n", n)
+        expand("    unsafe:\n        return c_bytes_$(value, marker)\n", n)
+    return str.capture(mark)
+
+func client() -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("\n#include <stdint.h>\n#if TETRA_TEST_WIN64\n")
+    bin.raw("#define C_ABI __attribute__((ms_abi))\n#else\n#define C_ABI\n#endif\n")
+    for n in 1..<65:
+        expand("\ntypedef struct { uint8_t bytes[$]; } Bytes$;\n", n)
+        expand("_Static_assert(sizeof(Bytes$) == $, \"record layout\");\n", n)
+        expand("extern Bytes$ C_ABI tetra_bytes_$(Bytes$, uint8_t);\n", n)
+        expand("Bytes$ C_ABI c_bytes_$(Bytes$ x, uint8_t marker) {\n", n)
+        expand("    for (unsigned i = 0; i < $; i++) x.bytes[i] ^= (uint8_t)(marker + i);\n", n)
+        bin.raw("    return x;\n}\n")
+        expand("static int check_$(void) {\n    Bytes$ x;\n", n)
+        expand("    for (unsigned i = 0; i < $; i++) x.bytes[i] = (uint8_t)(17 + 3*i);\n", n)
+        expand("    Bytes$ got = tetra_bytes_$(x, $ + 40);\n", n)
+        expand("    for (unsigned i = 0; i < $; i++) {\n", n)
+        expand("        if (got.bytes[i] != (uint8_t)(x.bytes[i] ^ ($ + 40 + i))) return $;\n", n)
+        bin.raw("    }\n    return 0;\n}\n")
+    bin.raw("\nint main(void) {\n    int failed;\n")
+    for n in 1..<65:
+        expand("    if ((failed = check_$()) != 0) return failed;\n", n)
+    bin.raw("    return 0;\n}\n")
+    return str.capture(mark)
+
+func pinned(data: Int, hash: borrow String) -> Int
+uses io:
+    require(files.equal(digest.hex(str.text(data)), hash), "ABI input differs from reference")
+    return data
+
+// Introduce exactly one wrong input to the real peer. Do not replace
+// the expected exit in the good case or change the Tetra object.
+func contrary(data: Int, needle: borrow String, change: Int, digit: Int) -> Int
+uses io:
+    let raw = str.text(data)
+    let mark = bin.pos()
+    bin.append(raw)
+    var found = 0
+    for i in 0..<raw.len:
+        if wire.view_byte(raw, i) == needle[0] as Int &&
+           files.equal(paths.slice(raw, i, i + needle.len), needle):
+            bin.put(mark + i + change, digit)
+            found += 1
+    let changed = str.capture(mark)
+    require(found == 1 && changed != data, "ambiguous ABI control")
+    return changed
+
+struct Fixture:
+    parent: Int
+    source: Int
+    peer: Int
+    control: Int
+    failure: Int
+    variadic: Bool
+    plain_cc: Bool
+
+func fixture(scalar: Bool) -> Fixture
+uses io:
+    if scalar:
+        let source = str.intern(read(-100, "compiler/testdata/ffi/abi_values.tetra"))
+        let peer = str.intern(read(-100, "compiler/testdata/ffi/abi_values.c"))
+        return Fixture(parent: str.literal("TestSystemCABIValuesAndVariadics"),
+            source: pinned(source, VALUES),
+            peer: pinned(peer, SCALARS),
+            control: contrary(peer, "1.25f", 2, 51),
+            failure: 81,
+            variadic: true,
+            plain_cc: false)
+    let generated = pinned(client(), CLIENT)
+    return Fixture(parent: str.literal("TestSystemCABIRecordRoundTrips"),
+        source: pinned(records(), RECORDS),
+        peer: generated,
+        control: contrary(generated, "64 + 40);", 6, 49),
+        failure: 64,
+        variadic: false,
+        plain_cc: false)
+
+func library(callback: Bool) -> Fixture
+uses io:
+    if callback:
+        let source = str.intern(read(-100, "examples/cli/ffi/callback_library.tetra"))
+        let peer = str.intern(read(-100, "examples/cli/ffi/callback_client.c"))
+        return Fixture(parent: str.literal("TestCInteropLibraryCallbacksBothWays"),
+            source: pinned(source, CALLBACK),
+            peer: pinned(peer, READING),
+            control: contrary(peer, "weight != 8.0", 10, 57),
+            failure: 4,
+            variadic: false,
+            plain_cc: false)
+    let boundary = str.intern(read(-100, "examples/cli/ffi/c_boundary.tetra"))
+    let packet = str.intern(read(-100, "compiler/testdata/ffi/library_client.c"))
+    return Fixture(parent: str.literal("TestNativeLibrariesLinkWithCC"),
+        source: pinned(boundary, BOUNDARY),
+        peer: pinned(packet, PACKET),
+        control: contrary(packet, "p.e != 1", 7, 50),
+        failure: 3,
+        variadic: false,
+        plain_cc: true)

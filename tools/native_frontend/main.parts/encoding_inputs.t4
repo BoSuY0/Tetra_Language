@@ -1,0 +1,501 @@
+// Registrations from htmlrt and jsonrt. Pins cover input and output of each row.
+module main
+
+const HTML: Int = 72
+const JSON_STRING: Int = 74
+const JSON_VIEW: Int = 86
+var encoding: Int
+var encoding_log: Int
+
+func encoding_mode(arg: Int) -> Int:
+    if host.argument(arg, "manifest"):
+        return MANIFEST
+    if host.argument(arg, "capsule"):
+        return CAPSULE
+    if host.argument(arg, "toon"):
+        return TOON
+    if host.argument(arg, "ordered-json"):
+        return ORDERED
+    if host.argument(arg, "strict-json"):
+        return STRICT
+    if host.argument(arg, "json-scan"):
+        return JSON_SCAN
+    if host.argument(arg, "http"):
+        return HTTP
+    if host.argument(arg, "pg-frame"):
+        return PG_FRAME
+    if host.argument(arg, "html"):
+        return HTML
+    if host.argument(arg, "json-string"):
+        return JSON_STRING
+    if host.argument(arg, "json-view"):
+        return JSON_VIEW
+    return 0
+
+func encoding_registration(hash: Int, audit: Bool) -> Int
+uses io:
+    if encoding == MANIFEST:
+        bin.raw("FuzzValidateManifestDoesNotPanic\t")
+    if encoding == BROKER:
+        bin.raw("FuzzBrokerCertificateNodeID\t")
+    if encoding == CAPSULE:
+        bin.raw("FuzzParseCapsuleDoesNotPanic\t")
+    if encoding == TOON:
+        bin.raw("FuzzConvertTOONToJSON\t")
+    if encoding == ORDERED:
+        bin.raw("FuzzOrderedJSONParser\t")
+    if encoding == STRICT:
+        bin.raw("FuzzStrictJSONValidate\t")
+    if encoding == JSON_SCAN:
+        bin.raw("FuzzScanAcceptsImpliesTokenWalk\t")
+    if encoding == MEMORY:
+        bin.raw("FuzzMemoryAllocationLifecycle\t")
+    if encoding == HTTP:
+        bin.raw("FuzzHTTPParseRequest\t")
+    if encoding == PG_FRAME:
+        bin.raw("FuzzReadFrameDoesNotPanic\t")
+    if encoding == HTML:
+        bin.raw("FuzzAppendEscapedRemovesRawHTMLSpecials\t")
+    if encoding == JSON_STRING:
+        bin.raw("FuzzAppendStringProducesValidJSON\t")
+    if encoding == JSON_VIEW:
+        bin.raw("FuzzParseValueView\t")
+    if audit:
+        bin.number(count())
+        bin.byte0(9)
+    return str.emit(hash)
+
+func check_encoding_seeds(hash: Int) -> Int
+uses io:
+    if encoding == MANIFEST:
+        return require(str.is(hash,
+            "a57df45513afc7e07917434adff0e18cd55c6976ccaffebeee1836892587618f"),
+            "manifest registration drift")
+    if encoding == BROKER:
+        return require(str.is(hash,
+            "18a4a1892d8f9c6d39f7380e403b0f714723380e53fcbcf78642b2c4d06e9393"),
+            "broker registration drift")
+    if encoding == CAPSULE:
+        return require(str.is(hash,
+            "c2185ab4573be3b342a0ca3cdd51957132a96e53df91caad3ce3819743c3c567"),
+            "Capsule registration drift")
+    if encoding == TOON:
+        return require(str.is(hash,
+            "6a8a7dbca86ec878c38040068489f4db26c5abb50feb5cc9ecfd6f8951b4dbfe"),
+            "TOON registration drift")
+    if encoding == ORDERED:
+        return require(str.is(hash,
+            "702e98471d31ffb55d5d9da51807acfcb32d1942e41c5ae4070dc1f70e33b427"),
+            "ordered JSON registration drift")
+    if encoding == STRICT:
+        return require(str.is(hash,
+            "32621c707b31522555ab7e9d84f358b9a02ebf9939179198b766cf84e1723870"),
+            "strict JSON registration drift")
+    if encoding == JSON_SCAN:
+        return require(str.is(hash,
+            "b61e9fee97727f6621b748fc9216d39bfde8b9f901c171a738f73bedba42933e"),
+            "JSON scan registration drift")
+    if encoding == MEMORY:
+        return require(str.is(hash,
+            "110713a0112c5b1e0226042537e6a28141f709ca996ab699febe48f84fc9830a"),
+            "memory registration drift")
+    if encoding == HTML:
+        return require(str.is(hash,
+            "85045683404be87dab9698192cb1c85b307441b3192d16c2fd04230d649c7e3c"),
+            "html registration drift")
+    if encoding == JSON_STRING:
+        return require(str.is(hash,
+            "aa6f67502995cc15dcb357f6ed84994bdd0786f0beb44a8786311dc31546468b"),
+            "json-string registration drift")
+    if encoding == JSON_VIEW:
+        return require(str.is(hash,
+            "79127cc727c61aca91ec72f6567ed6428865574e8ebc21394c0c6de3b79886d8"),
+            "json-view registration drift")
+    return check_protocol_seeds(hash)
+
+func encoding_hash() -> String:
+    if encoding == MANIFEST:
+        return manifest_hash()
+    if encoding == BROKER:
+        return broker_hash()
+    if encoding == CAPSULE:
+        return capsule_hash()
+    if encoding == TOON:
+        return toon_hash()
+    if encoding == ORDERED:
+        return ordered_hash()
+    if encoding == STRICT || encoding == JSON_SCAN:
+        return strict_hash()
+    if encoding == MEMORY:
+        return memory_hash()
+    if encoding == HTML:
+        if fixed_table == 1:
+            return "a45965a1c5b4e7389347f88b3612f49dc45cecc1a15878aecaf37381995bcf2c"
+        if fixed_table == 2:
+            return "066d0dc833e7f22a7a4e956b0e68ec49710cd66afa1c16b93b1d064a7b393457"
+        return "828d7f5f7e1cc044447918cb98ad7341e12e16765f5bc666a85b4ab8018ec334"
+    if encoding == JSON_STRING:
+        if fixed_table == 1:
+            return "c0160559032c3b572d1d80028713fe2c0fef3ed347dad0e5eb6cfbdc9b155f8f"
+        if fixed_table == 2:
+            return "5f2aceeb6c5ca5004868192d48495ff25702acec2070566b201450eba136b3eb"
+        return "89cc215ee5fe571d48e1d73804cef343dd5a7f5cb462a747134529382101709a"
+    if encoding == JSON_VIEW:
+        if fixed_table == 1:
+            return "a0a0af2263236c55910b4a83db0f62166598d3214c7bb790290f81c4cc904b04"
+        if fixed_table == 2:
+            return "72fb636c576bd7b630f318aedc257a0b384a99ffc26ecf9f8029042db0ded1eb"
+        return "4edfccaf63f1294cdcf142e8659a4fd4743edb931e348a22beeb12e18d889ca6"
+    return protocol_hash()
+
+func audit_encodings() -> Int
+uses io:
+    audit_protocols()
+    pinned(-100, "compiler/runtime/htmlrt/html.go",
+        "f7f5c716ac82089a4e0f8fefa2a694672f8e72e1821eef91f3ce2535ac56211c")
+    pinned(-100, "compiler/runtime/htmlrt/html_test.go",
+        "090a46c6e409e08790077f379c323c183d62a31b8ccc36254afe33ae394ae95d")
+    pinned(-100, "compiler/runtime/jsonrt/json.go",
+        "3f69b07d0e985305691c3f8be5cbe3a97f343623632727fd4df5d7ae9976a5de")
+    pinned(-100, "compiler/runtime/jsonrt/json_test.go",
+        "9fd5a4377d6dd4765687ec49eefe429b08ae067155867013dbec4aea2cd60e51")
+    pinned(-100, "compiler/runtime/jsonrt/view.go",
+        "4d6449380cef1ecd69200bc6f32feb9fc25fd7c201f77fae7e62365bc3208c5d")
+    pinned(-100, "compiler/runtime/jsonrt/view_test.go",
+        "69fca89aed11fe37a8a67a89b7b8c70a2042a7374ce9813bfac453ce82830268")
+    pinned(-100, "internal/strictjson/strictjson.go",
+        "2cbebdc1a3fd12a26347439275834f74e3fee010d7fd55c9f368521c914ab092")
+    pinned(-100, "internal/strictjson/scan_accept.go",
+        "ea00806d49de98385e4c76ad1fd957ca587fc4b82f249d9ff7aca404f87ff3b6")
+    no_regressions("compiler/runtime/htmlrt/testdata/fuzz/FuzzAppendEscapedRemovesRawHTMLSpecials")
+    encoding = HTML
+    let html_hash = corpus()
+    no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzAppendStringProducesValidJSON")
+    encoding = JSON_STRING
+    let string_hash = corpus()
+    no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzParseValueView")
+    encoding = JSON_VIEW
+    let view_hash = corpus()
+    encoding = HTML
+    encoding_registration(html_hash, true)
+    bin.byte0(10)
+    encoding = JSON_STRING
+    encoding_registration(string_hash, true)
+    bin.byte0(10)
+    encoding = JSON_VIEW
+    encoding_registration(view_hash, true)
+    bin.byte0(10)
+    encoding = 0
+    bin.send(1)
+    return bin.rewind(0)
+
+func encoding_seed(i: Int) -> Int:
+    if encoding == MANIFEST:
+        return manifest_seed(i)
+    if encoding == BROKER:
+        return broker_seed(i)
+    if encoding == CAPSULE:
+        return capsule_seed(i)
+    if encoding == TOON:
+        return toon_seed(i)
+    if encoding == STRICT || encoding == JSON_SCAN:
+        return strict_seed(i)
+    if encoding == MEMORY:
+        return memory_seed(i)
+    if encoding == PG_FRAME || encoding == HTTP:
+        return protocol_seed(i)
+    if encoding == HTML:
+        if i == 0:
+            return bin.raw("<script>alert(\"x\");</script>")
+        if i == 1:
+            return bin.raw("Tom & Jerry's")
+        if i == 2:
+            return bin.raw("plain")
+        if i == 3:
+            return bin.raw("日本語")
+    if encoding == JSON_STRING:
+        if i == 0:
+            return bin.raw("Hello, World!")
+        if i == 1:
+            return bin.raw("quote \" slash \\")
+        if i == 2:
+            return bin.raw("control \x00 \x1f")
+        if i == 3:
+            return bin.raw("Привіт")
+        if i == 4:
+            return bin.raw("x\xffy")
+    if encoding == JSON_VIEW || encoding == ORDERED:
+        if i == 0:
+            return bin.raw("null")
+        if i == 1:
+            return bin.raw("[]")
+        if i == 2:
+            return bin.raw("{\"a\":1}")
+        // The registrations differ only in the order of the last pair.
+        if (i == 3 && encoding == JSON_VIEW) || (i == 4 && encoding == ORDERED):
+            return bin.raw("\"\\ud83d\\ude00\"")
+        return bin.raw("{\"a\":1,\"a\":2}")
+    return -1
+
+func encoding_properties() -> Int:
+    if encoding == MANIFEST:
+        return 40
+    if encoding == BROKER:
+        return 272
+    if encoding == CAPSULE:
+        return 101
+    if encoding == TOON:
+        return 85
+    if encoding == ORDERED:
+        return 67
+    if encoding == STRICT:
+        return 88
+    if encoding == JSON_SCAN:
+        return 71
+    if encoding == MEMORY:
+        return 31
+    if encoding == PG_FRAME:
+        return 15
+    if encoding == HTTP:
+        return 36
+    if encoding == HTML:
+        return 6
+    if encoding == JSON_STRING:
+        return 9
+    if encoding == JSON_VIEW:
+        return 35
+    return 0
+
+func encoding_property(i: Int) -> Int:
+    if encoding == MANIFEST:
+        return manifest_property(i)
+    if encoding == BROKER:
+        return broker_property(i)
+    if encoding == CAPSULE:
+        return capsule_property(i)
+    if encoding == TOON:
+        return toon_property(i)
+    if encoding == ORDERED:
+        return ordered_property(i)
+    if encoding == STRICT || encoding == JSON_SCAN:
+        return strict_property(i)
+    if encoding == MEMORY:
+        return memory_property(i)
+    if encoding == PG_FRAME || encoding == HTTP:
+        return protocol_property(i)
+    if encoding == HTML:
+        if i == 0:
+            return bin.raw("<tag attr=\"Tom & Jerry's\">日本語</tag>")
+        if i == 1:
+            return bin.raw("")
+        if i == 2:
+            return bin.raw("'<&>\"")
+        if i == 3:
+            return bin.raw("&amp;&apos;")
+        if i == 4:
+            return bin.raw("\xff\x00<")
+        if i == 5:
+            return bin.raw("a\n🦀\r")
+    if encoding == JSON_STRING:
+        if i == 0:
+            bin.raw("quote \" slash \\ backspace \x08 tab \t")
+            return bin.raw(" newline \n formfeed \x0c carriage \r nul \x00\x1f")
+        if i == 1:
+            return bin.raw("Hello, Привіт, 世界")
+        if i == 2:
+            return bin.raw("ok\xffx")
+        if i == 3:
+            return bin.raw("")
+        if i == 4:
+            return bin.raw("\xc0\x80\xed\xa0\x80")
+        if i == 5:
+            return bin.raw("\xf0\x9f\x92")
+        if i == 6:
+            return bin.raw("\xf4\x90\x80\x80")
+        if i == 7:
+            return bin.raw("\xe2\x80\xa8\xe2\x80\xa9<&>/�😀")
+        if i == 8:
+            for j in 0..<32:
+                bin.byte0(j)
+            return bin.pos()
+    if encoding == JSON_VIEW:
+        if i == 0:
+            return bin.raw("{\"message\":\"hello\",\"id\":123}")
+        if i == 1:
+            return bin.raw("{\"message\":\"hello\\nworld\",\"plain\":\"ok\"}")
+        if i == 2:
+            return bin.raw("\"hello\\nworld\"")
+        if i == 3:
+            return bin.raw("{\"latin\":\"\\u00e9\",\"emoji\":\"\\ud83d\\ude00\"}")
+        if i == 4:
+            return bin.raw("{\"b\":2,\"a\":[true,null,\"x\\n\"],\"nested\":{\"z\":false}}")
+        if i == 5:
+            return bin.raw("{\"message\":")
+        if i == 6:
+            return bin.raw("{\"a\":")
+        if i == 7:
+            return bin.raw("\"\\ud800\"")
+        if i == 8:
+            return bin.raw("\xff")
+        if i == 9:
+            return bin.raw("[[1]]")
+        if i == 10:
+            return bin.raw("[1,2]")
+        if i == 11:
+            return bin.raw("{\"ab\":1}")
+        if i == 12:
+            return bin.raw("\"\\u0061\\u0062\"")
+        if i == 13:
+            return bin.raw("{\"\\u0061\":0,\"a\":null}")
+        if i == 14:
+            return bin.raw("{\"z\":0,\"\":{},\"a\":-0.20E-7}")
+        if i == 15:
+            return bin.raw("\"\\udc00\"")
+        if i == 16:
+            return bin.raw("\"\\ud800\\u0041\"")
+        if i == 17:
+            return bin.raw("01")
+        if i == 18:
+            return bin.raw("true false")
+        if i == 19:
+            return bin.raw("[2,]")
+        if i == 20:
+            return bin.raw("\"\xff\"")
+        if i == 21:
+            return bin.raw("")
+        if i == 22:
+            return bin.raw("\"\\/\\\\\\\"\\t\\r\\n\\u000c\\u0008\\u001f\"")
+        if i == 23:
+            return bin.raw("[\"a\",{},{\"x\":[0.0]}]")
+        if i == 24:
+            return bin.raw("{\"a\":1,\"a\\u0000\":2}")
+        if i == 25:
+            return bin.raw("1e5000")
+        // TestParseValueViewDifferentialValidCorpusAgainstEncodingJSON
+        if i == 26:
+            return bin.raw("null")
+        if i == 27:
+            return bin.raw("true")
+        if i == 28:
+            return bin.raw("-12.50e+3")
+        if i == 29:
+            return bin.raw("\"plain\"")
+        if i == 30:
+            return bin.raw("\"\\u00e9\"")
+        if i == 31:
+            return bin.raw("\"\\ud83d\\ude00\"")
+        if i == 32:
+            return bin.raw("[]")
+        if i == 33:
+            return bin.raw("[1,\"two\",false,null]")
+        if i == 34:
+            return bin.raw("{\"a\":1,\"nested\":{\"b\":[2,3]}}")
+    return -1
+
+func escaped_quad(code: Int) -> Int:
+    let alphabet = "0123456789abcdef"
+    bin.raw("\\u")
+    for j in 0..<4:
+        bin.byte0(alphabet[(code >> ((3 - j) * 4)) & 15] as Int)
+    return bin.pos()
+
+func encoding_vector(i: Int) -> Int:
+    let n = i / 2
+    if encoding == MANIFEST:
+        return manifest_vector(n)
+    if encoding == BROKER:
+        if n % 5 == 0:
+            bin.raw("\x00TeTrA-NoDe-")
+            return bin.number(n % 127 + 1)
+        return broker_property(n % 272)
+    if encoding == CAPSULE:
+        return capsule_vector(n)
+    if encoding == TOON:
+        return toon_vector(n)
+    if encoding == ORDERED:
+        return ordered_vector(n)
+    if encoding == STRICT || encoding == JSON_SCAN:
+        return strict_vector(n)
+    if encoding == PG_FRAME && n % 8 != 7:
+        return postgres_vector(n)
+    if encoding == HTTP && n % 8 != 7:
+        return http_vector(n)
+    if encoding == JSON_VIEW:
+        let kind = n % 8
+        if kind == 0:
+            bin.raw(" [ ")
+            bin.number(n)
+            return bin.raw(", {\"x\":true},null ] ")
+        if kind == 1:
+            bin.raw("{\"b\":-0.")
+            bin.number(n)
+            bin.raw("e+4,\"a\":\"")
+            escaped_quad(n)
+            return bin.raw("\"}")
+        if kind == 2:
+            bin.raw("{\"")
+            bin.number(n)
+            bin.raw("\":1,\"")
+            bin.number(n)
+            return bin.raw("\":2}")
+        if kind == 3:
+            let depth = 255 + n / 8 % 3
+            for j in 0..<depth:
+                bin.byte0(91)
+            bin.byte0(49)
+            for j in 0..<depth:
+                bin.byte0(93)
+            return bin.pos()
+        if kind == 4:
+            bin.byte0(34)
+            escaped_quad(0xd800 + n % 1024)
+            escaped_quad(0xdc00 + n % 1024)
+            return bin.byte0(34)
+        if kind == 5:
+            bin.raw("[{\"a\":")
+            bin.number(n)
+            return bin.raw("},false,\"abc\\n\",{}]")
+        if kind == 6:
+            bin.raw("1e-")
+            bin.number(n)
+            return bin.byte0(46)
+    var x = i as i64
+    let size = n % 257
+    for j in 0..<size:
+        x = x * 48271i64 % 2147483647i64
+        bin.byte0(x as Int)
+    return bin.pos()
+
+func encoding_case(i: Int) -> Int
+uses io:
+    require(i >= 1 && i <= 65535, "encoding ordinal outside 1..65535")
+    var begin = 0
+    if encoding == MEMORY:
+        memory_vector(i)
+    else if i % 2 == 1:
+        encoding_vector(i)
+    else:
+        let j = i / 2 - 1
+        encoding_seed(j % count())
+        let parent = bin.view()
+        begin = parent.len
+        let k = j / count()
+        var pos = k % (parent.len + 1)
+        if encoding == BROKER:
+            // Preserve the bool and mutate only the string argument.
+            pos = 1 + k % parent.len
+        let byte = (i * 37 + k / 3) & 255
+        for p in 0..<parent.len:
+            let c = wire.view_byte(parent, p)
+            if p != pos:
+                bin.byte0(c)
+            else if k / 3 % 3 == 2:
+                bin.byte0(c ^ byte)
+            else if k / 3 % 3 == 0:
+                bin.pair(byte, c)
+        if pos == parent.len:
+            bin.byte0(byte)
+    let size = bin.pos() - begin
+    require(wire.put_view(input, 0, bin.tail(begin)), "cannot store encoding vector")
+    bin.rewind(0)
+    return size

@@ -1,0 +1,99 @@
+// Actorwire v1 uses one 32-bit actor slot. A buffer can contain further
+// frames; the sequenced-packet reader separately enforces an exact length.
+module driver.actor_wire
+
+pub const SHORT: Int = 1
+pub const BAD_MAGIC: Int = 2
+pub const BAD_VERSION: Int = 3
+pub const BAD_COUNT: Int = 4
+pub const BAD_KIND: Int = 5
+pub const BAD_NODE: Int = 6
+pub const BAD_MONITOR: Int = 7
+pub const BAD_WIDTH: Int = 8
+
+pub struct Header:
+    pub code: Int
+    pub from: Int
+    pub dest: Int
+    pub sequence: Int
+    pub subject: Int
+    pub count: Int
+    pub label: Int
+    pub status: Int
+
+func node_ok(node: Int) -> Bool:
+    return node >= 1 && node <= 127
+
+func check_record(width: Int) -> Int:
+    if frame[0] != MAGIC:
+        return BAD_MAGIC
+    let version = frame[1] & MASK
+    if width > 1 && version <= 1:
+        return BAD_WIDTH
+    if version != 1:
+        return BAD_VERSION
+    if slots() > 8:
+        return BAD_COUNT
+    if kind() < 1 || kind() > 14:
+        return BAD_KIND
+    if !node_ok(source()) || !node_ok(target()):
+        return BAD_NODE
+    if monitor() && !valid_monitor():
+        return BAD_MONITOR
+    return 0
+
+func clear_tail() -> Int:
+    var i = 7 + slots()
+    while i < 15:
+        frame[i] = 0
+        i += 1
+    return 0
+
+func little(data: wire.View, at: Int) -> Int:
+    let low = wire.view_byte(data, at) | wire.view_byte(data, at + 1) << 8
+    return low | wire.view_byte(data, at + 2) << 16 | wire.view_byte(data, at + 3) << 24
+
+// Both decode and encode replace the module's current frame. A full record
+// is available for diagnostics on rejection. Never forward rejected bytes.
+pub func decode(data: wire.View, width: Int) -> Int:
+    if !wire.valid_view(data) || data.len < 60:
+        return SHORT
+    for i in 0..<15:
+        frame[i] = little(data, i * 4)
+    let status = check_record(width)
+    if status == 0:
+        clear_tail()
+    return status
+
+pub func header() -> Header:
+    return Header(code: kind(), from: source(), dest: target(), sequence: frame[3],
+        subject: frame[4] & MASK,
+        count: slots(),
+        label: tag(),
+        status: frame[6])
+
+pub func encoded() -> wire.View:
+    unsafe:
+        return wire.View(data: frame.ptr as *const u8, len: 60)
+
+// Supply wire bytes or the current frame's own payload (starting at byte 28).
+// The header assignment does not overwrite that payload before the copy.
+// Read a monitor's reason before validating it, including rejected requests.
+pub func encode(h: Header, payload: wire.View) -> Int:
+    if h.code < 1 || h.code > 14:
+        return BAD_KIND
+    if !node_ok(h.from) || !node_ok(h.dest):
+        return BAD_NODE
+    if h.count < 0 || h.count > 8:
+        return BAD_COUNT
+    if h.subject < 0 || h.subject > MASK:
+        return BAD_SUBJECT
+    if !wire.valid_view(payload) || payload.len < h.count * 4:
+        return SHORT
+    assign(h.code, h.from, h.dest, h.sequence, h.subject, h.status)
+    frame[4] = h.count << 16 | h.subject
+    frame[5] = h.label
+    for i in 0..<h.count:
+        frame[7 + i] = little(payload, i * 4)
+    clear_tail()
+    return check_record(1)

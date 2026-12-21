@@ -1,0 +1,50 @@
+// FuzzParseCapsuleDoesNotPanic reads a fresh file named Tetra.capsule.
+// Keep the per-case files and the original replay input. Never resolve
+// any path, service, dependency or native library declared by the input.
+module main
+
+func capsule_file(src: wire.View) -> wire.View
+uses io:
+    bin.raw("case-")
+    bin.number(index)
+    let leaf = str.capture(0)
+    let folder = files.create_dir(dir, str.text(leaf))
+    let fd = files.open_mode(folder, wire.text_view("Tetra.capsule"), 193, 384)
+    require(fd >= 0, "cannot create Capsule input")
+    stream.write(fd, src)
+    require(linux.close(fd as i64) == 0i64 && linux.close(folder as i64) == 0i64,
+        "cannot close Capsule input")
+    bin.raw("evidence/")
+    str.emit(leaf)
+    bin.raw("/Tetra.capsule")
+    return str.text(str.capture(0))
+
+func capsule_trial(src: wire.View, path: wire.View) -> Int
+uses io:
+    str.start()
+    let prefix = "evidence/case-"
+    let end = path.len - 14
+    require(end > prefix.len && end <= prefix.len + 5 &&
+        files.equal(response_slice(path, 0, prefix.len), prefix) &&
+        files.ends(path, "/Tetra.capsule"), "invalid Capsule input path")
+    for i in prefix.len..<end:
+        let c = wire.view_byte(path, i)
+        require(c >= 48 && c <= 57, "invalid Capsule case number")
+    let file = str.intern(path)
+    // Split capsule.load at the read/parse boundary. A normal parser refusal
+    // exits the worker, so attest the loaded bytes before entering the parser.
+    let body = project_paths.read(file)
+    require(bin.compare(str.text(body), src) == 0, "Capsule file differs from replay input")
+    stream.write(1, digest.hex(str.text(body)))
+    let id = capsule.parse(file, body)
+    require(id > 0 && capsule.file(id) == file && capsule.source(id) == body,
+        "Capsule parser lost document identity")
+    bin.byte0(1)
+    for kind in 1..<14:
+        var row = capsule.first(id, kind)
+        while row != 0:
+            bin.byte0(kind)
+            for column in 0..<3:
+                blob(str.text(capsule.get(row, column)))
+            row = capsule.next(row)
+    return CAPSULE

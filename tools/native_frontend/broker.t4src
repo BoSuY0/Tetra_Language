@@ -1,0 +1,103 @@
+// Offline unit worker. Compile with the unmodified TLS and actor certificate
+// sources as sibling parts. No socket, trust store, keys or handshake.
+module lib.core.tls
+
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+
+extern "C":
+    func X509_new() -> ptr
+
+extern "C":
+    func GENERAL_NAME_new() -> ptr
+
+extern "C":
+    func ASN1_IA5STRING_new() -> ptr
+
+extern "C":
+    func ASN1_STRING_set(s: ptr, data: *const u8, n: c_int) -> c_int
+
+extern "C":
+    func GENERAL_NAME_set0_value(name: ptr, kind: c_int, value: ptr) -> void
+
+extern "C":
+    func X509_add1_ext_i2d(cert: ptr, nid: c_int, data: ptr, crit: c_int, flags: u64) -> c_int
+
+extern "C":
+    func X509V3_EXT_conf_nid(conf: ptr, ctx: ptr, nid: c_int, value: *const u8) -> ptr
+
+extern "C":
+    func X509_add_ext(cert: ptr, ext: ptr, loc: c_int) -> c_int
+
+// The process owns exactly one fixture. Pass arbitrary bytes with explicit
+// lengths, including interior zeros, through the actual X.509 SAN reader.
+func fixture(name: wire.View, ca: Bool) -> Int
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        let cert = X509_new()
+        let names = OPENSSL_sk_new_null()
+        let entry = GENERAL_NAME_new()
+        let value = ASN1_IA5STRING_new()
+        if cert == nil || names == nil || entry == nil || value == nil ||
+           ASN1_STRING_set(value, name.data, name.len) != 1:
+            return host.fail("cannot create name")
+        GENERAL_NAME_set0_value(entry, 2, value)
+        if OPENSSL_sk_push(names, entry) != 1 || X509_add1_ext_i2d(cert, 85, names, 0, 0u64) != 1:
+            return host.fail("cannot set SAN")
+        if ca:
+            let flag = "CA:TRUE\x00"
+            let ext = X509V3_EXT_conf_nid(nil, nil, 87, flag.ptr as *const u8)
+            if ext == nil || X509_add_ext(cert, ext, -1) != 1:
+                return host.fail("cannot set CA")
+        if (X509_check_ca(cert) != 0) != ca || X509_get_ext_by_NID(cert, 85, -1) < 0:
+            return host.fail("wrong certificate metadata")
+        return identity(cert)
+
+func missing_chain() -> Bool
+uses io, link:
+    let nil: ptr = 0
+    let ctx = new_context(true)
+    if ctx.status != 0:
+        host.fail("cannot create context")
+    unsafe:
+        SSL_CTX_set_verify(ctx.handle, 3, nil)
+        let handle = SSL_new(ctx.handle)
+        if handle == nil || SSL_get0_verified_chain(handle) != nil:
+            host.fail("expected an unverified context")
+        return !actor_verified(Stream(handle: handle, pending: 0, status: 0))
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let action = host.next_arg(0)
+    let key = host.next_arg(action)
+    let name = host.next_arg(key)
+    if !host.argument(action, "broker-trial") || name >= end || host.next_arg(name) != end:
+        return host.fail("expected broker-trial and input hash")
+    var data = wire.allocate(16385)
+    defer:
+        wire.close(data)
+    if data.status != 0:
+        return host.fail("cannot allocate broker input")
+    let n = files.read(-100, wire.text_view("evidence/input"), data)
+    if n < 1 || wire.byte_at(data, 0) > 1:
+        return host.fail("expected CA byte and DNS name")
+    let expected = host.argument_view(key)
+    if bin.compare(digest.hex(wire.view(data, 0, n)), expected) != 0:
+        return host.fail("broker input changed")
+    let id = fixture(wire.view(data, 1, n - 1), wire.byte_at(data, 0) == 1)
+    if !missing_chain() || id > 127:
+        return host.fail("invalid peer decision")
+    if id > 0:
+        bin.byte0(id)
+    else:
+        bin.byte0(0)
+    bin.byte0(0)
+    let hash = digest.hex(bin.view())
+    bin.byte0(66)
+    bin.append(expected)
+    bin.append(hash)
+    return bin.send(1)

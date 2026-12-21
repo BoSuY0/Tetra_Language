@@ -1,0 +1,44 @@
+// Distinguish an unknown value from a missing callee. Keep the plain
+// diagnostic interface separate from the structured message contract.
+module main
+
+func valid_neighbor() -> Int
+uses io, link:
+    sample_source()
+    ok("check core/diagnostics/main.t4")
+    return require(includes(stdout(), "Checked"), "expected successful source check")
+
+func diagnostic_neighbors() -> Int
+uses io, link:
+    trace_format = true
+    diag_dir = files.create_dir(work, wire.text_view("diagnostics"))
+    bin.raw("func main() -> Int:\n    return unresolved\n")
+    rejected("TETRA2001", 2, 12, "unknown identifier")
+    bin.raw("func main() -> Int:\n    return unresolved(42)\n")
+    rejected("TETRA2001", 2, 12, "unknown function 'unresolved'")
+    failed("check core/diagnostics/main.t4", "'unresolved': unknown identifier")
+    toon("check --diagnostics=toon core/diagnostics/main.t4", "code: TETRA2001\n")
+    require(includes(stderr(), "unknown function 'unresolved'"), "wrong TOON call error")
+    bin.raw("func unresolved(n: Int) -> Int:\n    return n\n\n")
+    bin.raw("func main() -> Int:\n    return unresolved(42)\n")
+    valid_neighbor()
+    bin.raw("func emit() -> Int:\n    print(\"hello\")\n    return 0")
+    bin.raw(ENTRY)
+    rejected("TETRA2103", 2, 5, "function 'emit' uses effect 'io' but does not declare it")
+    failed("check core/diagnostics/main.t4", "'print': missing uses effect")
+    bin.raw("func emit() -> Int\nuses io:\n    print(\"hello\")\n    return 0")
+    bin.raw(ENTRY)
+    valid_neighbor()
+    let reason = "actor declarations currently support state fields and func methods only"
+    bin.raw("actor Worker:\n    return 0")
+    bin.raw(ENTRY)
+    rejected("TETRA0001", 2, 5, reason)
+    let method = "actor Worker:\n    func run() -> Int\n    uses actors:\n        return 0"
+    bin.raw(method)
+    bin.raw("\n    return 1")
+    bin.raw(ENTRY)
+    rejected("TETRA0001", 5, 5, reason)
+    bin.raw(method)
+    bin.raw(ENTRY)
+    valid_neighbor()
+    return require(calls == 11, "incomplete diagnostic controls")

@@ -1,0 +1,61 @@
+// Compile with the generated rows in surface.parts/rows.t4. The Surface
+// oracle checks every byte position, including UTF-8 continuation bytes.
+module main
+
+import lib.core.text as text
+
+func failed(row: Int) -> Int
+uses alloc, io, mem:
+    // Same 13-byte failure record as the compiler's Unicode checker.
+    var status = core.make_u8(13)
+    status[0] = 70
+    for i in 1..<13:
+        status[i] = 48
+    var n = row
+    for i in 0..<6:
+        let digit = n % 16
+        if digit < 10:
+            status[6 - i] = (48 + digit) as u8
+        else:
+            status[6 - i] = (87 + digit) as u8
+        n = n / 16
+    status[12] = 49
+    print(status)
+    return 1
+
+func main() -> Int
+uses alloc, io, mem:
+    var storage = core.make_u8(128)
+    var buf = text.buffer_init(storage)
+    var row = 0
+    var at = 0
+    while at < CASES.len:
+        let length = CASES[at]
+        let count = CASES[at + 1]
+        at += 2
+        var bytes = core.make_u8(length)
+        for i in 0..<length:
+            bytes[i] = CASES[at + i] as u8
+        at += length
+        text.buffer_clear(buf)
+        var cursor = text.caret_start(buf)
+        let result = text.insert_bytes(buf, cursor, bytes)
+        if !result.ok:
+            return failed(row)
+        var next = 0
+        var i = 0
+        while i <= length:
+            var expected = i == 0
+            if next < count && CASES[at + next] == i:
+                expected = true
+                next += 1
+            if text.grapheme_break_at(buf, i) != expected:
+                return failed(row)
+            i += 1
+        if next != count:
+            return failed(row)
+        at += count
+        row += 1
+    if row != 766 || at != CASES.len:
+        return failed(row)
+    return 42

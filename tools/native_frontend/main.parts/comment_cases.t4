@@ -1,0 +1,118 @@
+module main
+
+const MASK_CASES: Int = 29
+const MASK_INPUTS: String = "2426b61abc593be5827ee7b5e06033320786e3f4af2f4e009aaf7b6e7e5a229a"
+
+func mask_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("")
+    if i == 1:
+        return bin.raw("/* closed */")
+    if i == 2:
+        return bin.raw("/* unterminated")
+    if i == 3:
+        return bin.raw("// Привіт 🌍\r\nfunc main() -> Int: // header\n    return 42\n")
+    if i == 4:
+        return bin.raw("\"// /* \\\" */\" /* real */ \"\\\\\" // tail")
+    return bin.raw("/* outer /* inner */ still code")
+
+// First the five TestMaskSourceComments rows and two diagnostic rows,
+// then quote boundaries, mixed endings and the full input limit.
+func mask_input(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("func main() -> Int = 42\n")
+    if i == 1:
+        return bin.raw("x // Привіт 🌍\r\ny // next\n// eof")
+    if i == 2:
+        return bin.raw("x/* Привіт\r\n🌍 */+1\n")
+    if i == 3:
+        return mask_seed(4)
+    if i == 4:
+        return mask_seed(5)
+    if i == 5:
+        return bin.raw("// Привіт 🌍\r\n    /* never closed\r\n")
+    if i == 6:
+        bin.raw("/* Привіт ")
+        bin.byte0(255)
+        return bin.raw("")
+    if i == 7:
+        return bin.raw("// trailing\r")
+    if i == 8:
+        return bin.raw("x//a\rb\r\r\ny/")
+    if i == 9:
+        return bin.raw("/**//***/***/")
+    if i == 10:
+        return bin.raw("/**//*")
+    if i == 11:
+        return bin.raw("a/\n/*/\n")
+    if i == 12:
+        return bin.raw("'/' //line\n'bad\n/**/")
+    if i == 13:
+        return bin.raw("'\\\n//' /* block */")
+    if i == 14:
+        return bin.raw("r\"\\\"//tail")
+    if i == 15:
+        return bin.raw("ar\"\\\"//inside\"/*outside*/")
+    if i == 16:
+        return bin.raw("`//literal` //tail")
+    if i == 17:
+        return bin.raw("\"\"\"x\\\"//y\n/*z*/\"\"\"/**/")
+    if i == 18:
+        return bin.raw("\"\\q//text\"//end")
+    if i == 19:
+        return bin.raw("\"\\(\"/*inside*/\" /* ) */ + (1))\"//end")
+    if i == 20:
+        return bin.raw("\"\\(x//)\n)\"/*ok*/")
+    if i == 21:
+        return bin.raw("\"\\(bad /*")
+    if i == 22:
+        bin.raw("α\n/*")
+        bin.byte0(255)
+        return bin.raw("*/")
+    if i == 23:
+        return bin.raw("/*\n\x00\r\n*/\x00")
+    if i == 24 || i == 25:
+        let depth = i + 40
+        for j in 0..<depth:
+            bin.raw("\"\\(")
+        bin.byte0(48)
+        for j in 0..<depth:
+            bin.raw(")\"")
+        if i == 24:
+            return bin.raw("//end")
+        return bin.raw("//hidden")
+    if i == 26:
+        for j in 0..<4096:
+            bin.raw("/**/")
+        return bin.pos()
+    if i == 27:
+        for j in 0..<16382:
+            bin.byte0(97)
+        return bin.raw("/*")
+    for j in 0..<16383:
+        bin.byte0(98)
+    return bin.byte0(255)
+
+func verify_mask_inputs() -> Int
+uses io:
+    for i in 0..<MASK_CASES:
+        let mark = bin.word(0)
+        mask_input(i)
+        bin.patch(mark, bin.pos() - mark - 4)
+    let hash = digest.hex(bin.view())
+    require(files.equal(hash, MASK_INPUTS), "comment comparison inputs differ from reference")
+    return bin.rewind(0)
+
+// The Go reference emitted input, result and framing for both passes.
+// Include actual bytes, not just a count or an accept/reject decision.
+func check_mask_stream(hash: wire.View) -> Int
+uses io:
+    if mask_reference:
+        require(files.equal(hash,
+            "782de292162c206b67158d0ee9dc7126a9458c70c43b077527bb6958914dff9a"),
+            "comment comparison differs from reference")
+    else:
+        require(files.equal(hash,
+            "1ec8acaa2783c4184bc03ff671a9291b1643cdd360429e7d4240b951db5b405b"),
+            "comment seed results differ from reference")
+    return 0

@@ -20,6 +20,7 @@ import (
 
 	"tetra_language/tools/internal/verify/answer"
 	"tetra_language/tools/internal/verify/ledger"
+	"tetra_language/tools/internal/verify/native"
 	"tetra_language/tools/internal/verify/selector"
 	"tetra_language/tools/internal/verify/slot"
 	"tetra_language/tools/internal/verify/trust"
@@ -126,6 +127,8 @@ func run(args []string) int {
 		}
 	}
 	switch args[0] {
+	case "native":
+		return native.Run(root, args[1:], os.Stdout, os.Stderr)
 	case "full":
 		code := runFull(root, args[1:])
 		launchRetiredCleaner(root)
@@ -258,6 +261,7 @@ func readyJobHome(root string) bool {
 }
 
 func usage() {
+	fmt.Fprintln(os.Stderr, "       verify native run|history|repro|bisect|mutate|property")
 	fmt.Fprintln(os.Stderr, "usage: verify run <selector>... [--budget=120s] [--fail-fast]"+
 		" [--record] [--fresh [--no-retain-pass]] [--retain-pass] [--mutate]"+
 		" [--jsonl] [--no-wait] [--graph-inputs] [--own PATH] [--run=ID]")

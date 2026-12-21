@@ -1,0 +1,136 @@
+module main
+
+var changed: [8192]Int
+var hashes: [8192]Int
+var selected: Int
+var batches: Int
+
+func status(tag: borrow String) -> Int
+uses io, link:
+    var cmd = begin("/usr/bin/git")
+    arg(cmd, "--no-optional-locks")
+    arg(cmd, "-c")
+    arg(cmd, "core.fsmonitor=false")
+    arg(cmd, "status")
+    arg(cmd, "--porcelain=v1")
+    arg(cmd, "-z")
+    arg(cmd, "--no-renames")
+    arg(cmd, "--untracked-files=all")
+    arg(cmd, "--")
+    arg(cmd, "lib")
+    arg(cmd, "examples")
+    require(launch(cmd, str.literal(tag)) == 0 && err.len == 0, "cannot inspect source changes")
+    return str.intern(digest.hex(out))
+
+// Disabling rename detection turns a move into deletion plus addition.
+// Never interpret an old name as a separate status record. Request all
+// untracked paths so Git cannot collapse a new folder into one entry.
+func select_files() -> Int
+uses io:
+    var at = 0
+    while at < out.len:
+        var end = at
+        while end < out.len && wire.view_byte(out, end) != 0:
+            end += 1
+        require(end < out.len && end >= at + 4 && wire.view_byte(out, at + 2) == 32,
+            "malformed Git status")
+        let x = wire.view_byte(out, at)
+        let y = wire.view_byte(out, at + 1)
+        let path = paths.slice(out, at + 3, end)
+        require(lines.prefix(path, "lib/") || lines.prefix(path, "examples/"),
+            "unexpected Git path")
+        require(x != 85 && y != 85 && !(x == y && (x == 65 || x == 68)),
+            "unmerged source changes")
+        if x != 68 && y != 68 && (files.ends(path, ".t4") || files.ends(path, ".tetra")):
+            require(selected < changed.len && paths.clean(path) == str.intern(path),
+                "too many or invalid source paths")
+            changed[selected] = str.intern(path)
+            selected += 1
+        at = end + 1
+    return selected
+
+func source_file(base: Int, name: Int, create: Bool) -> Int
+uses io:
+    let path = str.text(name)
+    var parent = base
+    var start = 0
+    for i in 0..<path.len:
+        if wire.view_byte(path, i) == 47:
+            let part = paths.slice(path, start, i)
+            require(part.len > 0 && !files.equal(part, "..") && !files.equal(part, "."),
+                "invalid source directory")
+            let next = files.directory(parent, part, create)
+            require(next >= 0, "missing or linked source directory")
+            if parent != base:
+                linux.close(parent as i64)
+            parent = next
+            start = i + 1
+    require(parent != base, "source outside formatting roots")
+    return parent
+
+func snapshot(create: Bool) -> Int
+uses io:
+    for i in 0..<selected:
+        let path = changed[i]
+        let leaf = paths.leaf(path)
+        let original = source_file(source, path, false)
+        let bytes = read(original, leaf)
+        linux.close(original as i64)
+        let staged = source_file(folder, path, create)
+        let hash = str.intern(digest.hex(bytes))
+        if create:
+            files.create_mode(staged, str.terminated(leaf), bytes, 256)
+            hashes[i] = hash
+            str.emit(hash)
+            bin.byte0(0)
+            str.emit(path)
+            bin.byte0(0)
+        else:
+            require(hash == hashes[i] && str.intern(digest.hex(read(staged, leaf))) == hash,
+                "changed formatter input")
+        linux.close(staged as i64)
+    if create:
+        save(str.literal("selection.nul"), bin.view())
+        bin.rewind(0)
+    return 0
+
+func changed_format() -> Int
+uses io, link:
+    let git = str.literal("/usr/bin/git")
+    record(git, read(-100, git))
+    let before = status("before")
+    select_files()
+    enter("stage")
+    snapshot(true)
+    var i = 0
+    var failed = false
+    while i < selected:
+        bin.raw("fmt-")
+        bin.number(batches)
+        let tag = str.capture(0)
+        var cmd = begin("../tetra")
+        arg(cmd, "fmt")
+        arg(cmd, "--check")
+        let start = i
+        while i < selected && i - start < 64 && bin.pos() + str.text(changed[i]).len < 12000:
+            argument(cmd, str.text(changed[i]))
+            i += 1
+        require(i > start, "formatter path too long")
+        let code = launch(cmd, tag)
+        stream.write(1, out)
+        stream.write(2, err)
+        if code != 0 || err.len != 0 || out.len != 0:
+            failed = true
+        batches += 1
+    cd(source)
+    require(before == status("after"), "Git status changed during formatting")
+    snapshot(false)
+    linux.close(folder as i64)
+    bin.raw("changed Tetra files=")
+    bin.number(selected)
+    bin.raw(" batches=")
+    bin.number(batches)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    return require(!failed, "Tetra formatting failed")

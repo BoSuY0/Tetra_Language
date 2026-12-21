@@ -83,16 +83,19 @@ func TestTestAllQuickShadowBindsRunnerReports(t *testing.T) {
 		"build",
 		"-o",
 		validator,
-		"./tools/internal/repocmd/validate-test-all-summary",
+		"./tools/cmd/repo",
 	)
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build validator: %v\n%s", err, out)
 	}
+	validate := func(path string, flags ...string) *exec.Cmd {
+		args := []string{"validate-test-all-summary", "--summary", path}
+		return exec.Command(validator, append(args, flags...)...)
+	}
 	check := func(path string, code int, want string, flags ...string) {
 		t.Helper()
-		args := append([]string{"--summary", path, "--report-dir", reportDir}, flags...)
-		cmd := exec.Command(validator, args...)
+		cmd := validate(path, append([]string{"--report-dir", reportDir}, flags...)...)
 		out, err := cmd.CombinedOutput()
 		got := 0
 		if err != nil {
@@ -150,8 +153,7 @@ func TestTestAllQuickShadowBindsRunnerReports(t *testing.T) {
 			log:            fmt.Sprintf("%x", sha256.Sum256(read(filepath.Join(failedDir, log)))),
 		}
 		write(observationPath, identity)
-		cmd := exec.Command(validator, append([]string{"--summary", path, "--shadow-failure-json"},
-			binding...)...)
+		cmd := validate(path, append([]string{"--shadow-failure-json"}, binding...)...)
 		raw, err := cmd.Output()
 		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
 			t.Fatalf("diagnostic changed original exit: %v\n%s", err, raw)

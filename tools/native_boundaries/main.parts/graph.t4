@@ -1,0 +1,99 @@
+module main
+
+var names: [8192]Int
+var heads: [8192]Int
+var tails: [8192]Int
+var targets: [65536]Int
+var links: [65536]Int
+var parent: [8192]Int
+var queue: [8192]Int
+var vertices: Int
+var edges: Int
+
+func inside(name: wire.View, prefix: borrow String) -> Bool:
+    return name.len >= prefix.len && files.equal(paths.slice(name, 0, prefix.len), prefix) &&
+        (name.len == prefix.len || wire.view_byte(name, prefix.len) == 46)
+
+// compiler/frontend/surfacebundle.OwnsModule distinguishes exact names,
+// submodules, and the underscore family unique to lib.core.surface.
+func surface(name: wire.View) -> Bool:
+    return files.equal(name, "lib.surface.canvas") || files.equal(name, "lib.core.accessibility") ||
+        files.equal(name, "lib.core.component") || files.equal(name, "lib.core.draw") ||
+        files.equal(name, "lib.core.i18n") || files.equal(name, "lib.core.scene") ||
+        files.equal(name, "lib.core.style") || files.equal(name, "lib.core.text") ||
+        inside(name, "lib.core.surface") || inside(name, "lib.core.block") ||
+        inside(name, "lib.core.morph") || inside(name, "lib.core.widgets") ||
+        files.equal(paths.slice(name, 0, 17), "lib.core.surface_")
+
+func external(name: wire.View) -> Bool:
+    let word = "tetra-surface"
+    var i = 0
+    while i + word.len <= name.len:
+        if files.equal(paths.slice(name, i, i + word.len), word):
+            return true
+        i += 1
+    return false
+
+func vertex(name: Int) -> Int
+uses io:
+    for i in 1..<vertices + 1:
+        if names[i] == name:
+            return i
+    vertices += 1
+    require(vertices < names.len, "module count limit")
+    names[vertices] = name
+    return vertices
+
+func edge(a: Int, b: Int) -> Int
+uses io:
+    edges += 1
+    require(edges < targets.len, "import count limit")
+    targets[edges] = b
+    if heads[a] == 0:
+        heads[a] = edges
+    else:
+        links[tails[a]] = edges
+    tails[a] = edges
+    return edges
+
+// Breadth first, in file and declaration order. Once the search stops the
+// queue can hold the reverse witness without a recursive walk.
+func witness(last: Int) -> Int
+uses io:
+    var n = 0
+    var v = last
+    while v > 0:
+        queue[n] = v
+        v = parent[v]
+        n += 1
+    let mark = bin.pos()
+    bin.raw("compiler boundary: ")
+    while n > 0:
+        n -= 1
+        str.emit(names[queue[n]])
+        if n > 0:
+            bin.raw(" -> ")
+    return str.capture(mark)
+
+func reaches(start: Int, limit: borrow String) -> Int
+uses io:
+    for i in 1..<vertices + 1:
+        parent[i] = 0
+    parent[start] = -1
+    queue[0] = start
+    var used = 1
+    var at = 0
+    while at < used:
+        let id = queue[at]
+        var e = heads[id]
+        while e > 0:
+            let next = targets[e]
+            if parent[next] == 0:
+                parent[next] = id
+                if inside(str.text(names[next]), limit):
+                    return witness(next)
+                queue[used] = next
+                used += 1
+            e = links[e]
+        at += 1
+    return 0

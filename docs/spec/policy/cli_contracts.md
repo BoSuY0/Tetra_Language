@@ -64,6 +64,10 @@ Command records:
 - `run`:
   - Behavior: build and execute one host-runnable input or project directory.
   - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
+  - For `check`, `build` and `run`, if the input is omitted and no Capsule is found,
+    use `main.t4` in the working directory. If it is absent, try `main.tetra`.
+    Explicit directory operands still require a project. Arguments after
+    `run`'s `--` belong to the program, including empty strings.
 - `fmt`:
   - Behavior: format one file to stdout, rewrite, or verify with `--check`.
   - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
@@ -111,9 +115,11 @@ the request id value and type. Notifications omit `id` and do not receive respon
 requests, unknown request methods, and malformed params return JSON-RPC error objects when the
 request id is available. Unknown request methods return `-32601`; malformed params return `-32602`;
 invalid request envelopes, including non-`"2.0"` `jsonrpc`, return `-32600`; invalid JSON returns
-`-32700`. For unopened documents, read-only textDocument requests use protocol empty results:
+`-32700`. For documents never opened in this session, use protocol empty results:
 document symbols, completion, formatting, code actions, and references return empty arrays; hover,
-definition, and rename return `null`. Rename support is a conservative single-file top-level symbol
+definition, and rename return `null`. After closing an open document, a definition request
+returns `-32602` until the next open. Closing an unknown URI does not change its state.
+Rename support is a conservative single-file top-level symbol
 operation. It renames identifiers that match an open document's top-level LSP symbol table, skips
 common line comments and string literals, validates `newName` as a Tetra identifier, and returns
 JSON-RPC `-32602` for invalid rename names. If the document contains a same-named local binding or

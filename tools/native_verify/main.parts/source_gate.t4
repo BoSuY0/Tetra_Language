@@ -1,0 +1,107 @@
+// The compatibility gate emits the exact checked report, never an old
+// artifact. Its supervisor stays in the caller's checkout. The execution
+// and historical proof readers each begin with empty discovery state.
+module main
+
+// V4 is a full, single, uncached run with measured compiler diagnostics.
+// The ordinary source gate and all prior schemas keep their old wire format.
+const TIMED_SCHEMA: String = "tetra.verify.native.v4"
+var gate_timing: Bool
+var timing_hash: Int
+var timing_limit: i64
+
+func gate_counters(bytes: wire.View, code: Int, elapsed: i64) -> Int
+uses io:
+    measurements = table.reserve(COUNTERS * 2)
+    defer:
+        table.release(measurements)
+    for i in 0..<COUNTERS:
+        metric(i, -1i64)
+    metric(ELAPSED, elapsed)
+    perf_files = 0
+    for i in 0..<total:
+        if i == 0 || paths[i] != paths[i - 1]:
+            perf_files += 1
+    read_timings(bytes, code)
+    for i in DISCOVERY..<(ELIGIBLE + 1):
+        if measure(0, i) < 0i64:
+            return reject("missing source timing counter")
+    if measure(0, WORKERS) > perf_files as i64:
+        return reject("too many timed source workers")
+    return 0
+
+func gate_stream(fd: Int, hash: Int) -> wire.View
+uses io:
+    let n = files.read(fd, wire.text_view("report.stderr"), scratch)
+    let bytes = wire.view(scratch, 0, n)
+    if n <= 0 || str.intern(digest.hex(bytes)) != hash:
+        reject("missing or changed source timings")
+    return bytes
+
+func live_inputs(binary: Int) -> Int
+uses io:
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        var buf = wire.allocate(67108865)
+        let image = manifest(-1, buf, false)
+        bin.rewind(0)
+        str.emit(image)
+        bin.append(digest.hex(content(-100, str.text(binary), buf)))
+        let registry_path = wire.text_view("tools/native_verify/cases.json")
+        bin.append(digest.hex(source_content(registry_path, buf)))
+        bin.send(pipe)
+        linux.syscall1(231u64, 0u64)
+    if read_worker(pid, pipe) != 192:
+        return reject("cannot measure live source gate inputs")
+    return str.intern(wire.view(scratch, 0, 192))
+
+func source_gate(d: inout doc.Document, binary: Int) -> Int
+uses io, link:
+    let initial = live_inputs(binary)
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        worker.redirect(pipe, 1)
+        let status = execute_run(d, binary, 0)
+        // A completed test failure is also valid data. Send either receipt
+        // to the parent; all infrastructure failures abort before this point.
+        if status == 0 || status == 1:
+            linux.syscall1(231u64, 0u64)
+        linux.syscall1(231u64, 2u64)
+    let n = read_worker(pid, pipe)
+    if n <= 0 || !wire.put_view(d.body, 0, wire.view(scratch, 0, n)) || doc.parse(d, n) != 0:
+        return reject("source gate did not produce a receipt")
+    let receipt = str.intern(digest.hex(wire.view(d.body, 0, n)))
+    let id = field(d, 0, "attempt")
+    let report = hash_field(d, 0, "report_sha256")
+    let code = doc.integer(d, 0, "exit_code")
+    if gate_timing:
+        if !doc.matches(d, doc.field(d, 0, "schema"), TIMED_SCHEMA):
+            return reject("expected a timed source receipt")
+        timing_hash = hash_field(d, 0, "report_stderr_sha256")
+    bin.rewind(0)
+    str.emit(hash_field(d, 0, "sources_sha256"))
+    str.emit(hash_field(d, 0, "compiler_sha256"))
+    str.emit(hash_field(d, 0, "registry_sha256"))
+    if str.capture(0) != initial:
+        return reject("source gate inputs changed during capture")
+    if !attempt_id(id) || !str.is(survey(d, id, false, false), "verified") ||
+       hash_field(d, 0, "receipt_sha256") != receipt || doc.integer(d, 0, "exit_code") != code ||
+       doc.integer(d, 0, "repeat") != 1 || doc.integer(d, 0, "jobs") != jobs ||
+       flag(d, "cache") || !flag(d, "graph_complete"):
+        return reject("source gate requires a verified full run with complete dependencies")
+    if live_inputs(binary) != initial:
+        return reject("source gate inputs changed during execution")
+    let fd = open_prior(id)
+    defer:
+        linux.close(fd as i64)
+    let size = evidence(d, fd, "report.json", report)
+    if gate_timing:
+        stream.write(2, gate_stream(fd, timing_hash))
+    stream.write(1, wire.view(d.body, 0, size))
+    return code

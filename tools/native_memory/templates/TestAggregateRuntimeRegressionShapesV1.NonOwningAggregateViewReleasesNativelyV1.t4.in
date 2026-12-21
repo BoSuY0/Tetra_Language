@@ -1,0 +1,51 @@
+
+struct Buffer:
+    bytes: []u8
+    len: Int
+    capacity: Int
+
+struct Editable:
+    bytes: []u8
+    len: Int
+    capacity: Int
+    caret: Int
+
+func make_editable() -> Editable
+uses alloc, mem:
+    var storage: []u8 = core.make_u8(4096)
+    return Editable(bytes: storage, len: 0, capacity: 4096, caret: 0)
+
+func push(buf: inout Buffer, at: Int, value: u8) -> Int
+uses mem:
+    if at < 0 || at >= buf.bytes.len:
+        return -1
+    buf.bytes[at] = value
+    buf.len = buf.len + 1
+    return 0
+
+func editable_input(editable: inout Editable, value: u8) -> Int
+uses mem:
+    var buf: Buffer = Buffer(
+        bytes: editable.bytes,
+        len: editable.len,
+        capacity: editable.capacity,
+    )
+    let rc: Int = push(buf, editable.caret, value)
+    editable.len = buf.len
+    editable.caret = editable.caret + 1
+    return rc
+
+func step() -> Int
+uses alloc, mem:
+    var editable: Editable = make_editable()
+    let rc: Int = editable_input(editable, 42)
+    return rc + editable.bytes[0] + editable.len - 43
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var total: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        total = total + step()
+        i = i + 1
+    return total

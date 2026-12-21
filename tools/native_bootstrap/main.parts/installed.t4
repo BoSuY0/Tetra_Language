@@ -1,0 +1,125 @@
+// The minimal installation contains two launchers, no verifier and no
+// checkout. Even the negative controls run on copies of the bundle.
+module main
+
+var project: Int
+var launcher: Int
+var project_fd: Int
+
+func installed_command(
+    tag: borrow String,
+    args: borrow String,
+    code: Int,
+    desktop: Bool,
+    suffix: borrow String = ""
+) -> capture.Output
+uses io, link:
+    let id = str.literal(tag)
+    let mark = bin.pos()
+    var cmd = namespace_command(project, false)
+    mount(cmd, paths.join(proof_root, launcher), "/bin/t")
+    mount(cmd, paths.child(proof_root, "tetra"), "/bin/tetra")
+    if desktop:
+        desktop_providers(cmd)
+    if !observed(wire.text_view(args), "--chdir "):
+        tokens(cmd, "--chdir /project", true)
+    tokens(cmd, args, true)
+    tokens(cmd, suffix, true)
+    let result = invoke(cmd, mark, id, code)
+    if desktop:
+        provider_receipt()
+    if code == 0 && result.stderr_len != 0:
+        stream.write(2, wire.view(errors, 0, result.stderr_len))
+        host.failure("unexpected diagnostic: ", str.text(id))
+    return result
+
+func user_run(tag: borrow String, args: borrow String) -> wire.View
+uses io, link:
+    let result = installed_command(tag, args, 0, false)
+    return wire.view(output, 0, result.stdout_len)
+
+func rows(d: borrow doc.Document, key: borrow String, count: Int, check_pass: Bool) -> Int
+uses io:
+    let start = doc.field(d, 0, key)
+    require(start > 0 && doc.is_array(d, start), "missing result array")
+    let end = doc.token(d, start).next
+    var i = start + 1
+    for n in 0..<count:
+        require(i < end && doc.token(d, i).kind == codec.OBJECT, "missing result")
+        if check_pass:
+            require(doc.token(d, doc.field(d, i, "passed")).kind == codec.TRUE,
+                "ABI case did not pass")
+        i = doc.token(d, i).next
+    return require(i == end, "unexpected result count")
+
+func abi(tag: borrow String, args: borrow String, target: borrow String, count: Int) -> Int
+uses io, link:
+    var d = doc.allocate(1048576)
+    defer:
+        doc.close(d)
+    parse(d, user_run(tag, args))
+    require(doc.matches(d, doc.field(d, 0, "target"), target) &&
+        doc.integer(d, 0, "failed") == 0 && doc.integer(d, 0, "total") == count &&
+        doc.integer(d, 0, "passed") == count, "wrong ABI summary")
+    return rows(d, "results", count, true)
+
+func bare() -> Int
+uses io, link:
+    var d = doc.allocate(1048576)
+    defer:
+        doc.close(d)
+    parse(d, user_run("doctor", "-- /bin/tetra doctor --format=json"))
+    require(doc.matches(d, doc.field(d, 0, "status"), "pass"), "failed installed doctor")
+    require(observed(user_run("bundle", "-- /bin/t doctor"), "verified compiler bundle"),
+        "doctor did not verify installed bundle")
+    abi("linux", "-- /bin/t test --target linux-x64 --abi --report=json", "linux-x64", 14)
+    abi("wasi", "-- /bin/t test --target wasm32-wasi --abi --report=json", "wasm32-wasi", 5)
+    abi("web", "-- /bin/t test --target wasm32-web --abi --report=json", "wasm32-web", 5)
+    let args = "-- /bin/t test --target=wasm32-web --atomic-stress"
+    diagnostic(installed_command("unsupported", args, 2, false), "not implemented")
+    parse(d, user_run("features", "-- /bin/t features --format=json"))
+    rows(d, "features", 69, false)
+    user_run("actor", "-- /bin/tetra run --actor-workers=1 testdata/selfhost/actor_state.t4")
+    return 0
+
+func fixture(path: borrow String, pin0: borrow String) -> Int
+uses io:
+    let id = str.literal(path)
+    let data = read(-100, id, scratch)
+    require(files.equal(digest.hex(data), pin0), "changed installed test fixture")
+    copy_input(project_fd, id, data)
+    return evidence(paths.join(project, id))
+
+func install_copy(dir: Int, name: borrow String) -> Int
+uses io:
+    let data = read(dir, str.literal(name), scratch)
+    require(str.intern(digest.hex(data)) == approved && native.compiler(data),
+        "unexpected installed compiler")
+    native.assets(data)
+    save(work, name, data, 320)
+    return evidence(str.literal(name))
+
+func installed(base: Int, dir: Int, pins: Int) -> Int
+uses io, link:
+    proof_root = base
+    baseline(pins)
+    let source = directory(-100, dir, false)
+    install_copy(source, "t")
+    install_copy(source, "tetra")
+    linux.close(source as i64)
+    launcher = str.literal("t")
+    project = new_root("project")
+    project_fd = directory(work, project, false)
+    fixture("testdata/selfhost/actor_state.t4",
+        "7e8cf8abfd42212c3cd9e15ecec9d9026ab33a6f9973a18ace963649cb851bcd")
+    fixture("testdata/selfhost/color.t4",
+        "7c326395c06b6437ce95dc8e15cd892af91ff03f0193b7ff1c1ea8035a79a80c")
+    facility(str.literal(BOX))
+    bare()
+    projects()
+    developer()
+    damaged_bundle()
+    require(measured(str.literal("t")) == approved && measured(str.literal("tetra")) == approved,
+        "installed pair changed")
+    linux.close(project_fd as i64)
+    return save(release, "installed.sha256", bin.view(), 256)

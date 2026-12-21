@@ -1,0 +1,334 @@
+// Order is significant. Preserve the two raw bytes, embedded controls,
+// trailing line endings and minimized cases from the reference corpus.
+module main
+
+func lexer_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("fn main(): i32 { return 42 }")
+    if i == 1:
+        return bin.raw("let x = 1 + 2 * 3")
+    if i == 2:
+        return bin.raw("if (a > b) { return a } else { return b }")
+    if i == 3:
+        return 0
+    if i == 4:
+        bin.byte0(0)
+        return bin.byte0(255)
+    if i == 5:
+        return bin.raw("a && b || c != d >= e <= f")
+    if i == 6:
+        return bin.raw("10 / 3 % 2 * 5")
+    if i == 7:
+        return bin.raw("\"hello\\n\\t\\\\\\\"world\"")
+    if i == 8:
+        return bin.raw("// comment\n42")
+    if i == 9:
+        return bin.raw("test \"math\":\n    expect 40 + 2 == 42\n")
+    if i == 10:
+        return bin.raw("test \"bad\\q\":\n    expect 1 == 1\n")
+    return bin.raw("test \"Привіт\":\r\n\texpect 1 == 1\r\n")
+
+func format_seed(i: Int) -> Int:
+    if i == 0:
+        return bin.raw("func main() -> Int:\n    return 0\n")
+    if i == 1:
+        bin.raw("// leading comment\nfunc main() -> Int:\n")
+        return bin.raw("    let x: Int = 1\n    return x\n")
+    if i == 2:
+        bin.raw("func add(a: Int, b: Int) -> Int:\n    return a + b\n\n")
+        return bin.raw("func main() -> Int:\n    return add(1, 2)\n")
+    if i == 3:
+        return bin.raw("func main() -> Int:\n    if 1 < 2:\n        return 1\n    return 0\n")
+    if i == 4:
+        return bin.raw("func A() -> A:\n    return \"\x0b\"\n")
+    if i == 5:
+        return bin.raw("func A()->A:\n return \"\x08\"")
+    return bin.raw("func A()->A:\n ;")
+
+func seed(i: Int) -> Int:
+    if encoding > 0:
+        return encoding_seed(i)
+    if actor_target > 0:
+        return actor_seed(i)
+    if linking:
+        return link_seed(i)
+    if parse_target > 0:
+        return syntax_seed(i)
+    if masking:
+        return mask_seed(i)
+    if lowering:
+        return lowering_seed(i)
+    if formatting:
+        return format_seed(i)
+    return lexer_seed(i)
+
+func count() -> Int:
+    if encoding == STRICT:
+        return 7
+    if encoding == JSON_SCAN:
+        return 9
+    if encoding == MEMORY:
+        return 2
+    if encoding > 0:
+        if encoding == HTML || encoding == CAPSULE || encoding == BROKER || encoding == MANIFEST:
+            return 4
+        return 5
+    if actor_target == FRAME:
+        return 12
+    if actor_target == IDENTITY:
+        return 3
+    if linking:
+        return 3
+    if parse_target > 0:
+        return syntax_count()
+    if masking:
+        return 6
+    if lowering:
+        return 4
+    if formatting:
+        return 7
+    return 12
+
+func fixed_count(properties: Bool, reference: Bool) -> Int:
+    if encoding > 0:
+        if controls && encoding == CAPSULE:
+            return 4
+        if reference:
+            return 1024
+        if properties:
+            return encoding_properties()
+        return count()
+    if actor_target > 0 && reference:
+        return ACTOR_TRIALS
+    if properties && actor_target == FRAME:
+        return 23
+    if properties && actor_target == IDENTITY:
+        return 12
+    if linking && properties:
+        return LINK_CASES
+    if linking && reference:
+        return LINK_TRIALS
+    if compare_syntax:
+        return SYNTAX_TRIALS
+    if flow_properties:
+        return property_count()
+    if sweeping && parse_target > 0:
+        return domain()
+    if archive:
+        return CRASHERS
+    if token_table:
+        return TOKEN_CASES
+    if mask_reference:
+        return MASK_CASES
+    if properties:
+        return PROPERTIES
+    if sweeping:
+        return PROGRAMS
+    if controls:
+        return PAIRS * 2
+    if lowering && reference:
+        return PRODUCT_CASES
+    return count()
+
+func fixed_input(properties: Bool, reference: Bool) -> Int
+uses io:
+    if encoding > 0 && reference:
+        return encoding_case(index + 1)
+    if actor_target > 0 && reference:
+        return actor_case(index + 1)
+    if linking && reference:
+        return link_case(index + 1)
+    if controls && encoding == CAPSULE:
+        capsule_control(index)
+    else if properties && encoding == CAPSULE && index >= 93:
+        return encoding_case(capsule_regression(index))
+    else if properties && encoding > 0:
+        encoding_property(index)
+    else if properties && actor_target == FRAME:
+        frame_row(index)
+    else if properties && actor_target == IDENTITY:
+        identity_row(index)
+    else if linking && properties:
+        bin.byte0(index)
+    else if archive:
+        crasher(index)
+    else if token_table:
+        token_input(index)
+    else if mask_reference:
+        mask_input(index)
+    else if flow_properties:
+        property_source(index)
+    else if properties:
+        property_input(index)
+    else if sweeping && parse_target > 0:
+        syntax_vector(index)
+    else if sweeping:
+        representative(index)
+    else if controls:
+        bin.pair(index / 2, index % 2)
+    else if lowering && reference:
+        comparison_input(index)
+    else:
+        seed(index)
+    let length = bin.pos()
+    require(wire.put_view(input, 0, bin.view()), "fixture too large")
+    bin.rewind(0)
+    return length
+
+// SHA-256 of the concatenated uint32le length and bytes of each Go
+// registration. Targets with separate regression tables pin those independently.
+func corpus() -> Int
+uses io:
+    bin.rewind(0)
+    for i in 0..<count():
+        let mark = bin.word(0)
+        seed(i)
+        bin.patch(mark, bin.pos() - mark - 4)
+    let hash = str.intern(digest.hex(bin.view()))
+    bin.rewind(0)
+    if encoding > 0:
+        check_encoding_seeds(hash)
+    else if actor_target > 0:
+        check_actor_seeds(hash)
+    else if linking:
+        require(str.is(hash, LINK_SEEDS), "link seeds differ from reference")
+    else if parse_target > 0:
+        check_registration(hash)
+    else if masking:
+        require(str.is(hash, "a92d157a7da775a2b9f85570dc2332e649049d7320d1622bd74f0b3f1b83d759"),
+            "comment seeds differ from reference")
+    else if lowering:
+        require(str.is(hash, "9411ee3a96a41001d54af3a1a6ccd4f2d51e7b043b6a929f54d88c976263cff4"),
+            "lowering seeds differ from reference")
+    else if formatting:
+        require(str.is(hash, "24c34ad87275a012b726fbd3e145f280363b6e8776c88511105a73b1c707ffcf"),
+            "formatter seeds differ from reference")
+    else:
+        require(str.is(hash, "6a3607322ad0b2f5bdf5509d99b9973f5a3bee8a39dd854a945b46e5c2c4d88c"),
+            "lexer seeds differ from reference")
+    return hash
+
+func pinned(dir: Int, path: borrow String, hash: borrow String) -> Int
+uses io:
+    let file = wire.text_view(path)
+    let fd = files.open(dir, file, 2048)
+    if fd < 0 || files.kind(fd) != 8 || !files.equal(digest.measure(fd).hash, hash):
+        return host.failure("reference drift: ", file)
+    return linux.close(fd as i64) as Int
+
+func no_regressions(path: borrow String) -> Int
+uses io:
+    return no_regressions_at(-100, path)
+
+func no_regressions_at(parent: Int, path: borrow String) -> Int
+uses io:
+    let extra = files.directory(parent, wire.text_view(path), false)
+    if extra == -2:
+        return 0
+    require(extra >= 0, "cannot check regression inventory")
+    entries.start(0)
+    require(!entries.advance(extra, 0), "unexpected on-disk regression")
+    return linux.close(extra as i64) as Int
+
+func audit() -> Int
+uses io:
+    audit_manifest()
+    audit_broker()
+    audit_capsule()
+    audit_toon()
+    audit_ordered()
+    audit_strict()
+    audit_memory()
+    audit_encodings()
+    audit_actor()
+    actor_target = FRAME
+    let frames = corpus()
+    actor_target = IDENTITY
+    let refs = corpus()
+    actor_target = 0
+    let link_hash = audit_link()
+    audit_syntax()
+    pinned(-100, "compiler/frontend/syntax/lexer_test.go",
+        "e1dabf425e374760168f31b3f00c5675c124c69b3502a27eef0ecde964768bde")
+    audit_crashers()
+    verify_token_inputs(true)
+    verify_token_inputs(false)
+    pinned(-100, "compiler/frontend/syntax/source_comments_test.go",
+        "b2c086c0b800d94f647fd2e5fe3cf78e0808fdf5f97c25496e74866bf1de12fb")
+    pinned(-100, "compiler/frontend/syntax/source_comments.go",
+        "aafe04681199fad51eeaa1c53953f3e8b22d3f31877dac810a5ce138bb90fcf4")
+    pinned(-100, "compiler/frontend/syntax/literals.go",
+        "058dc3952045c99dbf063d5c14c5c3f49fac23c1584224118f57e5e73866bdcb")
+    pinned(-100, "compiler/frontend/syntax/lexer.go",
+        "c6e418ba2a70bffb25a305f578d2a58bece2f5d6cf5ac438ed5c7868105b7914")
+    pinned(-100, "compiler/frontend/syntax/diagnostics.go",
+        "b8e9686e34fb46d239c581dbb42d34048a7c8807f37b5232d214d31fbae40785")
+    pinned(-100, "compiler/frontend/syntax/fuzz_test.go",
+        "199a4164caba8368ff1c1d6e68474c893d63d07e7ee1b613dbd17ed6ee66cf77")
+    pinned(-100, "compiler/tests/fuzz/fuzz_pipeline_test.go",
+        "5ebb5c39eb7a578e0ae8c522f99c1137680dad584b1757f6e6d2ce7ca948a3d4")
+    pinned(-100, "compiler/ir/lower/verify.go",
+        "3088ed7019410c5eb6ea204012f78365a96b058977de954b8b67bf1333c5fbd0")
+    pinned(-100, "compiler/ir/lower/verify_test.go",
+        "63185984f8b78344e2a2f1bbce46b0cc0f0da7fec83b4ff2418f958c5b1870af")
+    pinned(-100, "compiler/tests/frontend/format_property_test.go",
+        "1aef5397e3852dfeffe96e0cc04cc81d96d42267640e81edf0ff80e8134047c0")
+    pinned(-100, "compiler/tests/frontend/format_test.go",
+        "d0c7ebd9b1dbd3c18704c8e056dd765fbc0eb3a62c3bb5467f4a551efca977e1")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzLexer")
+    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzSourceCommentMask")
+    no_regressions("compiler/tests/fuzz/testdata/fuzz/FuzzLoweringPipelineVerifiesIR")
+    let root = wire.text_view("compiler/tests/fuzz/testdata/fuzz/FuzzFormatSourceIdempotent")
+    let fd = files.directory(-100, root, false)
+    require(fd >= 0, "missing formatter regressions")
+    pinned(fd, "a6f92f521222550c",
+        "7bd2afac88f6071bfc184d23d1d9157e75785a15292c651ca5727e705a8b99e4")
+    pinned(fd, "b30b51ae0aa4bb8a",
+        "b324166a0bde4ec2049f4eb1eccdbcc86d4f3430a3ccd1904f7a362595dd580d")
+    pinned(fd, "de8e366ada9dcad3",
+        "de8e366ada9dcad3bc92c724901cfc52050e1c53cb68927c3a5db28a19232291")
+    entries.start(0)
+    var n = 0
+    while entries.advance(fd, 0):
+        n += 1
+    linux.close(fd as i64)
+    require(n == 3, "formatter regression inventory changed")
+    let a = corpus()
+    formatting = true
+    let b = corpus()
+    formatting = false
+    lowering = true
+    let c = corpus()
+    verify_programs()
+    lowering = false
+    masking = true
+    let d = corpus()
+    verify_mask_inputs()
+    bin.raw("FuzzLexer\t12\t")
+    str.emit(a)
+    bin.raw("\nFuzzLinkX64ObjectsDoesNotPanic\t3\t")
+    str.emit(link_hash)
+    bin.raw("\nFuzzActorFrameRoundTrip\t12\t")
+    str.emit(frames)
+    bin.raw("\nFuzzActorRefIdentityRoundTrip\t3\t")
+    str.emit(refs)
+    bin.raw("\nFuzzFormatSourceIdempotent\t7\t")
+    str.emit(b)
+    bin.raw("\nFuzzLoweringPipelineVerifiesIR\t4\t")
+    str.emit(c)
+    bin.raw("\nprograms\t")
+    bin.number(PROGRAMS)
+    bin.byte0(9)
+    bin.raw(PROGRAM_HASH)
+    bin.raw("\nFuzzSourceCommentMask\t6\t")
+    str.emit(d)
+    bin.raw("\nLexerChecks\t")
+    bin.number(TOKEN_CASES)
+    bin.byte0(9)
+    bin.raw(TOKEN_INPUTS)
+    bin.raw("\nTestLexArchivedFuzzCrashers\t")
+    bin.number(CRASHERS)
+    bin.byte0(9)
+    bin.raw(ARCHIVE_HASH)
+    bin.byte0(10)
+    return bin.send(1)

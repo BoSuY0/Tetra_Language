@@ -1,0 +1,181 @@
+// The direct runs and smoke loops have different flags and exit contracts
+// from the CLI smoke catalog. Keep the script order and pin the inputs
+// together with the mode, output name and expected status.
+module main
+
+const SAMPLE_PIN: String = "926b3e1751d62ca742b6a7aef5ff7dee9b7e6e65cfe57446ca9798e88e40e77b"
+var sample_names: [42]Int
+var sample_sources: [42]Int
+var sample_modes: [42]Int
+var sample_codes: [42]Int
+var sample_count: Int
+var launches: Int
+
+func add_sample(name: Int, file: Int, mode: borrow String, code: Int) -> Int
+uses io:
+    let i = sample_count
+    require(i < sample_names.len, "too many self-host samples")
+    sample_names[i] = name
+    sample_sources[i] = file
+    sample_modes[i] = str.literal(mode)
+    sample_codes[i] = code
+    sample_count += 1
+    let data = read(-100, file, scratch)
+    copy_input(image, file, data)
+    bin.append(digest.hex(data))
+    bin.byte0(9)
+    str.emit(name)
+    bin.byte0(9)
+    bin.raw(mode)
+    bin.byte0(9)
+    bin.number(code)
+    bin.byte0(9)
+    str.emit(file)
+    return bin.byte0(10)
+
+func optimized(name: borrow String, mode: borrow String = "optimized") -> Int
+uses io:
+    let id = str.literal(name)
+    let file = paths.join(str.literal("testdata/selfhost"), str.join(id, ".t4", 0))
+    return add_sample(id, file, mode, 0)
+
+func example(group: borrow String, name: borrow String, code: Int = 42) -> Int
+uses io:
+    let id = str.literal(name)
+    let folder = paths.child(str.literal("examples/cli/smoke"), group)
+    let file = paths.join(folder, str.join(id, "_smoke.tetra", 0))
+    return add_sample(id, file, "build", code)
+
+func sample_inputs() -> Int
+uses io:
+    let mark = bin.pos()
+    let hello = str.literal("examples/cli/smoke/basic/hello.tetra")
+    add_sample(str.literal("hello"), hello, "build", 0)
+    let isolation = str.literal("testdata/selfhost/isolation.t4src")
+    add_sample(str.literal("isolation"), isolation, "test", 1)
+    optimized("outcomes")
+    optimized("nested_try")
+    optimized("optional_chain")
+    optimized("ranges")
+    optimized("portable_values")
+    optimized("dynamic_islands")
+    optimized("initialization")
+    optimized("array_values")
+    optimized("inline_records")
+    optimized("checked_numbers")
+    optimized("vectors")
+    optimized("actor_results")
+    optimized("actor_state", "cooperative")
+    optimized("intervals")
+    let views = str.literal("testdata/selfhost/frame_views.t4")
+    add_sample(str.literal("views"), views, "no-heap", 0)
+    example("language", "generic")
+    example("language", "generic_struct")
+    example("language", "struct_ctor", 94)
+    example("language", "protocol_impl")
+    example("language", "extension")
+    example("language", "globals", 49)
+    example("errors", "typed_errors")
+    example("scalars", "bool")
+    example("scalars", "compound_assignment")
+    example("scalars", "const")
+    example("scalars", "const_bool")
+    example("scalars", "local_const")
+    example("scalars", "unary_not")
+    example("control", "complex_control_flow")
+    example("control", "else_if")
+    example("control", "for_collection")
+    example("control", "for_collection_u8")
+    example("control", "loop_control")
+    example("control", "for_range", 55)
+    example("types", "optional")
+    example("types", "optional_match")
+    example("types", "optional_match_some")
+    example("types", "enum_match")
+    example("types", "enum_exhaustive_match")
+    example("types", "enum_payload")
+    save(work, "samples.tsv", bin.tail(mark), 256)
+    bin.rewind(mark)
+    let pin0 = evidence(str.literal("samples.tsv"))
+    return require(sample_count == 42 && str.is(pin0, SAMPLE_PIN), "self-host sample set changed")
+
+func sample_command() -> process.Command
+uses io:
+    var cmd = namespace_command(project, false)
+    mount(cmd, paths.child(proof_root, "tetra"), "/bin/tetra")
+    mount(cmd, paths.child(proof_root, "source"), "/src")
+    tokens(cmd, "--setenv TETRA_SELFHOST_SEED_TYPE native --chdir /src --", true)
+    launches += 1
+    return cmd
+
+func check_sample_output(name: Int, result: capture.Output) -> Int
+uses io:
+    let mark = bin.pos()
+    if str.is(name, "hello"):
+        bin.raw("Hello from Tetra!\n")
+    if str.is(name, "isolation"):
+        bin.raw("PASS write\nPASS fresh\nFAIL mismatch (exit code 1)\n")
+        bin.raw("test entry: __tetra_test_2_mismatch (testdata/selfhost/isolation.t4src:12)\n")
+        bin.raw("PASS last\nTetra tests: 3/4 passed\n")
+    if result.stderr_len != 0 ||
+       bin.compare(bin.tail(mark), wire.view(output, 0, result.stdout_len)) != 0:
+        return host.failure("unexpected sample streams: ", str.text(name))
+    return bin.rewind(mark)
+
+func run_sample(i: Int) -> Int
+uses io, link:
+    let name = sample_names[i]
+    let mode = sample_modes[i]
+    let code = sample_codes[i]
+    let mark = bin.pos()
+    var cmd = sample_command()
+    if str.is(mode, "test"):
+        tokens(cmd, "/bin/tetra test", true)
+    else if str.is(mode, "optimized") || str.is(mode, "cooperative"):
+        tokens(cmd, "/bin/tetra run -O3", true)
+        if str.is(mode, "cooperative"):
+            tokens(cmd, "--actor-workers=1", true)
+    else:
+        tokens(cmd, "/bin/tetra build", true)
+        if str.is(mode, "no-heap"):
+            tokens(cmd, "--fail-if-heap -O3", true)
+    parameter(cmd, sample_sources[i])
+    if !str.is(mode, "build") && !str.is(mode, "no-heap"):
+        let ran = invoke(cmd, mark, name, code, 30000, name)
+        return check_sample_output(name, ran)
+    let binary = paths.join(str.literal("/project"), name)
+    tokens(cmd, "-o", true)
+    parameter(cmd, binary)
+    let tag = str.join(name, "-build", 0)
+    let built = invoke(cmd, mark, tag, 0, 30000)
+    let expected = str.join(str.join(str.literal("Built: "), "", binary), "\n", 0)
+    require(built.stderr_len == 0 && str.intern(wire.view(output, 0, built.stdout_len)) ==
+        expected, "unexpected sample build streams")
+    let file = paths.join(project, name)
+    let before = evidence(file)
+    let start = bin.pos()
+    var child = sample_command()
+    parameter(child, binary)
+    let result = invoke(child, start, name, code, 30000, name)
+    require(measured(file) == before, "sample binary changed")
+    return check_sample_output(name, result)
+
+func sample_suite(base: Int, dir: Int, pins: Int) -> Int
+uses io, link:
+    proof_root = base
+    baseline(pins)
+    let source = directory(-100, dir, false)
+    install_copy(source, "tetra")
+    linux.close(source as i64)
+    facility(str.literal(BOX))
+    project = new_root("programs")
+    sample_inputs()
+    for i in 0..<sample_count:
+        let id = sample_sources[i]
+        let data = read(image, id, scratch)
+        require(bin.compare(data, read(-100, id, reference)) == 0, "sample input changed")
+        evidence(paths.join(str.literal("source"), id))
+        run_sample(i)
+    require(launches == 69 && measured(str.literal("tetra")) == approved,
+        "incomplete self-host samples or compiler changed")
+    return save(release, "samples.sha256", bin.view(), 256)

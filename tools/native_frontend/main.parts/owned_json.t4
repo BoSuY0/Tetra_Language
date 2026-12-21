@@ -1,0 +1,334 @@
+// Materialize JSON in the parent's image arena. Tokenization, decoding,
+// object ordering and storage accounting are independent of the view worker.
+module main
+
+var document_bytes: wire.View
+var cursor_byte: Int
+var owned_nodes: Int
+var node_kind: [16385]Int
+var starts: [16385]Int
+var lengths: [16385]Int
+var children: [16385]Int
+var following: [16385]Int
+var owned_end: [16385]Int
+var plain_count: Int
+var escape_count: Int
+var array_count: Int
+var object_count: Int
+
+func owned_text(node: Int) -> wire.View:
+    return wire.View(data: bin.tail(starts[node]).data, len: lengths[node])
+
+func peek() -> Int:
+    return wire.view_byte(document_bytes, cursor_byte)
+
+func take(byte: Int) -> Bool:
+    if peek() != byte:
+        return false
+    cursor_byte += 1
+    return true
+
+func spaces() -> Int:
+    while take(32) || take(9) || take(10) || take(13):
+        continue
+    return cursor_byte
+
+func digits() -> Bool:
+    let begin = cursor_byte
+    while peek() >= 48 && peek() <= 57:
+        cursor_byte += 1
+    return cursor_byte > begin
+
+func number_token() -> Bool:
+    take(45)
+    if !take(48) && !digits():
+        return false
+    if take(46) && !digits():
+        return false
+    if take(69) || take(101):
+        if !take(43):
+            take(45)
+        return digits()
+    return true
+
+func literal_token(text: borrow String) -> Bool:
+    for i in 0..<text.len:
+        if !take(text[i] as Int):
+            return false
+    return true
+
+func quad_value() -> Int:
+    var code = 0
+    for i in 0..<4:
+        let c = peek()
+        cursor_byte += 1
+        code = code * 16
+        if c >= 48 && c <= 57:
+            code += c - 48
+        else if c >= 65 && c <= 70:
+            code += c - 55
+        else if c >= 97 && c <= 102:
+            code += c - 87
+        else:
+            return -1
+    return code
+
+func escaped_scalar() -> Int:
+    let c = peek()
+    cursor_byte += 1
+    if c == 34 || c == 92 || c == 47:
+        return c
+    if c == 98:
+        return 8
+    if c == 102:
+        return 12
+    if c == 110:
+        return 10
+    if c == 114:
+        return 13
+    if c == 116:
+        return 9
+    if c != 117:
+        return -1
+    let high = quad_value()
+    if high < 55296 || high > 57343:
+        return high
+    if high >= 56320 || !take(92) || !take(117):
+        return -1
+    let low = quad_value()
+    if low < 56320 || low >= 57344:
+        return -1
+    return 65536 + (high - 55296) * 1024 + low - 56320
+
+func put_scalar(c: Int) -> Int:
+    if c < 128:
+        return bin.byte0(c)
+    if c < 2048:
+        bin.byte0(192 + c / 64)
+    else:
+        if c < 65536:
+            bin.byte0(224 + c / 4096)
+        else:
+            bin.pair(240 + c / 262144, 128 + c / 4096 % 64)
+        bin.byte0(128 + c / 64 % 64)
+    return bin.byte0(128 + c % 64)
+
+func string_token() -> Bool:
+    if !take(34):
+        return false
+    var copied = false
+    while !take(34):
+        if peek() < 32:
+            return false
+        if take(92):
+            copied = true
+            let c = escaped_scalar()
+            if c < 0:
+                return false
+            put_scalar(c)
+        else:
+            let width = scalar_width(document_bytes, cursor_byte)
+            if width == 0:
+                return false
+            for i in 0..<width:
+                bin.byte0(peek())
+                cursor_byte += 1
+    if copied:
+        escape_count += 1
+    else:
+        plain_count += 1
+    return true
+
+// Linked merge sort. No object keys can repeat, even under different escapes.
+func ordered(head: Int, n: Int) -> Int:
+    if n < 2:
+        return head
+    var middle = head
+    var i = 1
+    while i < n / 2:
+        middle = following[middle]
+        i += 1
+    let rest = following[middle]
+    following[middle] = 0
+    var a = ordered(head, n / 2)
+    var b = ordered(rest, n - n / 2)
+    if a == 0 || b == 0:
+        return 0
+    var last = 0
+    while a != 0 && b != 0:
+        let delta = bin.compare(owned_text(a), owned_text(b))
+        if delta == 0:
+            return 0
+        if delta < 0:
+            following[last] = a
+            last = a
+            a = following[a]
+        else:
+            following[last] = b
+            last = b
+            b = following[b]
+    following[last] = a + b
+    return following[0]
+
+func make_node(kind: Int) -> Int:
+    owned_nodes += 1
+    node_kind[owned_nodes] = kind
+    starts[owned_nodes] = bin.pos()
+    following[owned_nodes] = 0
+    children[owned_nodes] = 0
+    owned_end[owned_nodes] = owned_nodes + 1
+    return owned_nodes
+
+// Keep the walk iterative: an unlimited scan can see 8,192 nested
+// containers. A view still rejects more than 256 open containers.
+var owned_frames: [8193]Int
+var owned_counts: [8193]Int
+var owned_tails: [8193]Int
+var max_depth: Int
+var max_string: Int
+var max_raw: Int
+var max_items: Int
+var max_keys: Int
+var value_count: Int
+var escaped_key: Bool
+
+func owned_string(node: Int, key: Bool) -> Bool:
+    let begin_quote = cursor_byte
+    let before = escape_count
+    if !string_token():
+        return false
+    if key && before != escape_count:
+        escaped_key = true
+    let n = bin.pos() - starts[node]
+    lengths[node] = n
+    if n > max_string:
+        max_string = n
+    let bytes = cursor_byte - begin_quote - 2
+    if bytes > max_raw:
+        max_raw = bytes
+    return true
+
+func owned_atom(node: Int, c: Int) -> Bool:
+    if c == 34:
+        return owned_string(node, false)
+    else:
+        let begin = cursor_byte
+        if c == 116:
+            if !literal_token("true"):
+                return false
+        else if c == 102:
+            if !literal_token("false"):
+                return false
+        else if c == 110:
+            if !literal_token("null"):
+                return false
+        else if !number_token():
+            return false
+        var i = begin
+        while i < cursor_byte:
+            bin.byte0(wire.view_byte(document_bytes, i))
+            i += 1
+    lengths[node] = bin.pos() - starts[node]
+    return true
+
+func owned_walk() -> Bool:
+    var depth = 0
+    while true:
+        if depth > max_depth:
+            max_depth = depth
+        let c = peek()
+        if c < 0 || owned_nodes >= 16384:
+            return false
+        let node = make_node(c)
+        value_count += 1
+        var opened = false
+        if c == 91 || c == 123:
+            if depth >= 8192 || encoding == JSON_VIEW && depth >= 256:
+                return false
+            if c == 91:
+                array_count += 1
+            else:
+                object_count += 1
+            cursor_byte += 1
+            spaces()
+            if !take(c + 2):
+                depth += 1
+                owned_frames[depth] = node
+                owned_counts[depth] = 0
+                opened = true
+        else if !owned_atom(node, c):
+            return false
+        if !opened:
+            spaces()
+            while depth > 0 && take(node_kind[owned_frames[depth]] + 2):
+                let parent = owned_frames[depth]
+                owned_end[parent] = owned_nodes + 1
+                if node_kind[parent] == 123:
+                    children[parent] = ordered(children[parent], owned_counts[depth])
+                    if children[parent] == 0:
+                        return false
+                depth -= 1
+                spaces()
+            if depth == 0:
+                return true
+            if !take(44):
+                return false
+            spaces()
+        let parent = owned_frames[depth]
+        let child = owned_nodes + 1
+        if owned_counts[depth] == 0:
+            children[parent] = child
+        else:
+            following[owned_tails[depth]] = child
+        owned_counts[depth] += 1
+        owned_tails[depth] = child
+        if node_kind[parent] == 123:
+            if owned_nodes >= 16384 || !owned_string(make_node(34), true):
+                return false
+            if owned_counts[depth] > max_keys:
+                max_keys = owned_counts[depth]
+            spaces()
+            if !take(58):
+                return false
+            spaces()
+        else if owned_counts[depth] > max_items:
+            max_items = owned_counts[depth]
+    return false
+
+func owned_document(src: wire.View) -> Int:
+    document_bytes = src
+    owned_nodes = 0
+    cursor_byte = 0
+    plain_count = 0
+    escape_count = 0
+    array_count = 0
+    object_count = 0
+    max_depth = 0
+    max_raw = 0
+    max_string = 0
+    max_items = 0
+    max_keys = 0
+    value_count = 0
+    escaped_key = false
+    spaces()
+    if !owned_walk() || spaces() != src.len:
+        return 0
+    return 1
+
+func emit_owned(node: Int) -> Int:
+    let kind = node_kind[node]
+    if kind == 34:
+        return expected_quote(owned_text(node))
+    if kind != 91 && kind != 123:
+        return bin.append(owned_text(node))
+    bin.byte0(kind)
+    var item = children[node]
+    while item != 0:
+        if item != children[node]:
+            bin.byte0(44)
+        emit_owned(item)
+        if kind == 123:
+            bin.byte0(58)
+            emit_owned(item + 1)
+        item = following[item]
+    return bin.byte0(kind + 2)

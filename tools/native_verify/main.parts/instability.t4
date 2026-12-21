@@ -1,0 +1,118 @@
+// Full history compares observations in attempt order. Each isolated reader
+// inherits the last verified witnesses. Send only fixed-width signatures
+// and outcome bits back; the parent ignores every byte of a failed reader.
+module main
+
+var comparison_fd: Int = -1
+var compare_history: Bool
+var first_pass: ptr
+var first_fail: ptr
+var signatures: Int
+
+func start_comparison(all: Bool) -> Int
+uses io:
+    compare_history = all
+    first_pass = table.reserve(1048577)
+    first_fail = table.reserve(1048577)
+    return 0
+
+// Case inputs include the unit graph, shared configuration and, for
+// opaque effects, the entire recorded source image. The receipt reader
+// independently checks that this is a Linux x64 source test profile.
+func observation_key(i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("tetra.verify.observation.linux-x64.v1")
+    str.emit(prior_compiler)
+    bin.byte0(jobs)
+    if cache:
+        bin.byte0(1)
+    else:
+        bin.byte0(0)
+    str.emit(case_identity(i))
+    str.emit(case_inputs(i))
+    let signature = str.intern(digest.hex(bin.tail(mark)))
+    bin.rewind(mark)
+    return signature
+
+func trial_mask(i: Int) -> Int:
+    var mask = 0
+    for t in 0..<repeats:
+        if original[t * 32768 + i] == 0u8:
+            mask = mask | 1
+        else:
+            mask = mask | 2
+    return mask
+
+func compare_outcomes(id: Int) -> Int
+uses io:
+    if prior_parent != 0:
+        return json.field("comparison", "replay")
+    if !with_graph || !prior_complete:
+        return json.field("comparison", "incomplete_graph")
+    if compare_history:
+        json.field("comparison", "history")
+    else:
+        json.field("comparison", "attempt")
+    var compared = 0
+    var observed_cases = 0
+    json.key("flaky")
+    json.array()
+    for i in 0..<total:
+        if !executed_case(i):
+            continue
+        let signature = observation_key(i)
+        let mask = trial_mask(i)
+        var good = table.read(first_pass, signature)
+        var bad = table.read(first_fail, signature)
+        if good != 0 || bad != 0:
+            compared += 1
+        else:
+            signatures += 1
+            if signatures > 131072:
+                return reject("history comparison exceeds 131072 distinct signatures")
+        if good == 0 && mask & 1 != 0:
+            good = id
+        if bad == 0 && mask & 2 != 0:
+            bad = id
+        let mark = bin.pos()
+        str.emit(signature)
+        bin.byte0(mask)
+        bin.send_from(comparison_fd, mark)
+        bin.rewind(mark)
+        observed_cases += 1
+        if good != 0 && bad != 0:
+            if str.text(keys[i]).len > (CAPACITY - bin.pos() - 512) / 6:
+                return reject("history comparison exceeds output limit")
+            json.item()
+            json.object()
+            text_field("key", keys[i])
+            json.number("row", i)
+            text_field("signature_sha256", signature)
+            text_field("first_pass", good)
+            text_field("first_fail", bad)
+            json.close()
+    json.close()
+    json.number("observed", observed_cases)
+    return json.number("compared", compared)
+
+func keep_observations(id: Int, n: Int) -> Int
+uses io:
+    if n % 65 != 0 || n > 32768 * 65:
+        return reject("incomplete history comparison")
+    var at = 0
+    while at < n:
+        let signature = worker_hash(at)
+        let mask = wire.byte_at(scratch, at + 64)
+        if mask < 1 || mask > 3:
+            return reject("invalid history observation")
+        let good = table.read(first_pass, signature)
+        let bad = table.read(first_fail, signature)
+        if good == 0 && bad == 0:
+            signatures += 1
+        if mask & 1 != 0 && good == 0:
+            table.write(first_pass, signature, id)
+        if mask & 2 != 0 && bad == 0:
+            table.write(first_fail, signature, id)
+        at += 65
+    return 0

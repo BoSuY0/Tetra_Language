@@ -256,7 +256,7 @@ lib/core/io/net.tetra
 lib/core/io/networking.tetra
 00024562 0f4b4de416803b9446103f7dd78002ab96887b1a6922cc609d6715d8c2180367
 lib/core/io/postgres.tetra
-00018955 395655e3b88caf7a294efc3206bfa3d13b06cc621562b05ba8ba178c4406eca7
+00020630 4fc2c64673637aaa744f495551fb5a7727846ca0d955adaffe528d6b1b5dbebb
 lib/core/json/codec.tetra
 00003889 83a633d7115f21de64434dd1a3534eae9f4541932c62c01108914d3defbddf95
 lib/core/json/stream.tetra
@@ -680,7 +680,7 @@ tetra-compiler/runtime/heap.parts/workers.t4
 tetra-compiler/runtime/heap.t4
 00009696 aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5
 tetra-compiler/runtime/library.index
-00024665 cde67bf4d511b599da81d35f1e39428cf4cb22f84423c2e7f170590edca247f1
+00024665 5a43b8406d7992fd81b08285e7ffa5d5e502aa0396ce2970192e1e431a4be165
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4

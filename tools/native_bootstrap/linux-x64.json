@@ -1,0 +1,11 @@
+{
+  "schema": "tetra.bootstrap.proof.v1",
+  "total": 48,
+  "compiler_sha256": "1975fcb0c710b9ba7da1642287162b73b58eb2058862a918b45f905fd011eb02",
+  "verify_sha256": "636232f102ac16b3758df8a62f0c0ae305d2f4cbaa6650b1fe3e3e347c15fb17",
+  "sources_sha256": "094d15200a9d004db161c621164f2a2de6ec3a8bc24cd125818315788d74e936",
+  "registry_sha256": "c8b6cc5ebc7b27d31fbe464c88b4b391efe905448b625116d812fb218fcd6f87",
+  "inventory_sha256": "fc376287746934924c871fd9888c6e225ebeab08203276dbb660423e2d6d3d12",
+  "graph_sha256": "c85c060a3bc033d81839ed8c1e2ec5af70cac8b1b2a650f9eadc75de42d84148",
+  "dependencies_sha256": "1b72f7445995ea5320f2350b7d56c3de1515e7204f2ffbd78912a0aca463c7a6"
+}

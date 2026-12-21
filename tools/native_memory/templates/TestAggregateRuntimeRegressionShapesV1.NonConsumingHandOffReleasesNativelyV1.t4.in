@@ -1,0 +1,27 @@
+
+struct Box:
+    words: []i32
+    count: Int
+
+func pack(words: []i32, count: Int) -> Box:
+    return Box(words: words, count: count)
+
+func total(box: Box) -> Int:
+    return box.count
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(1024)
+    words[0] = n
+    let first: Box = pack(words, 1)
+    let second: Box = pack(words, 2)
+    return first.words[0] + words[0] + total(second) + second.count - 6
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

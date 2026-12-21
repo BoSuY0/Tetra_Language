@@ -1,0 +1,185 @@
+// FuzzMemoryAllocationLifecycle uses the same length-framed binary tables as
+// the wire targets, but runs a separately linked memory-runtime-v2 worker.
+module main
+
+const MEMORY: Int = 89
+var worker_key: Int
+var memory_acquired: Int
+var memory_stack: [64]Int
+var memory_refused: Int
+var memory_popped: Int
+var memory_cleaned: Int
+
+func bind_worker(key: Int, name: borrow String) -> Int
+uses io:
+    require(key < host.end_args() && host.argument_view(key).len == 64,
+        "expected SHA-256 of external worker")
+    var storage = wire.allocate(16777217)
+    defer:
+        wire.close(storage)
+    require(storage.status == 0, "cannot allocate worker image")
+    let n = files.read(-100, wire.text_view(name), storage)
+    require(n > 0, "cannot read external worker")
+    let image = wire.view(storage, 0, n)
+    require(bin.compare(digest.hex(image), host.argument_view(key)) == 0,
+        "external worker digest mismatch")
+    // Execute the checked bytes for every sample, never reopen the path.
+    let fd = channel.memory()
+    stream.write(fd, image)
+    channel.seal(fd)
+    require(linux.syscall3(72u64, fd as u64, 1030u64, 100u64) == 100i64,
+        "cannot reserve worker descriptor")
+    linux.close(fd as i64)
+    worker_key = key
+    return host.next_arg(key)
+
+func audit_memory() -> Int
+uses io:
+    pinned(-100, "compiler/runtime/runtimeabi/memory_allocator_fuzz_test.go",
+        "42bb6700e70796e9c17e45db20ed85b2cce302c09b850ffdf9fc7900e35754b1")
+    pinned(-100, "compiler/runtime/runtimeabi/memory_allocator.go",
+        "afdcd893027088d5e77a06f9ed55027865efbfeda446e076263f3a5636dcf0fe")
+    pinned(-100, "compiler/runtime/runtimeabi/memory_runtime.go",
+        "f3ea17c538c890b764f21cfdcdd4ddf8d682c6e6ba39605297cdaa4bb8d3f032")
+    pinned(-100, "compiler/runtime/runtimeabi/memory_values.go",
+        "f0d1aafdbb2c9f92a07a62473fb58231d5f18e359fc7f871a5e41b0599d903a3")
+    no_regressions("compiler/runtime/runtimeabi/testdata/fuzz/FuzzMemoryAllocationLifecycle")
+    encoding = MEMORY
+    let hash = corpus()
+    encoding_registration(hash, true)
+    bin.byte0(10)
+    encoding = 0
+    bin.send(1)
+    return bin.rewind(0)
+
+func memory_hash() -> String:
+    if fixed_table == 1:
+        return "62185d5da6c4a875b33c5e57dc99f491fae2d7d47c4d4fa3fa883b1c7a2f03ae"
+    if fixed_table == 2:
+        return "36fd923ba41aec916b24978aba597d465f976de212b22acc23b12a23dfacc305"
+    return "d4f31190fd7ef115f451830eeac1b60c35b0a31fa0f7fc6ef6df8eae561f8336"
+
+func memory_seed(i: Int) -> Int:
+    if i == 0:
+        bin.pair(1, 16)
+        bin.pair(2, 1)
+        bin.pair(0, 0)
+        return bin.pair(5, 3)
+    bin.pair(0, 16)
+    bin.pair(255, 16)
+    return bin.pair(1, 32)
+
+func memory_property(i: Int) -> Int:
+    if i == 0:
+        return bin.pos()
+    if i == 1:
+        return bin.byte0(1)
+    if i == 2:
+        bin.pair(0, 0)
+        bin.pair(0, 16)
+        bin.pair(0, 17)
+        return bin.pair(0, 34)
+    if i == 3:
+        bin.pair(20, 1)
+        bin.pair(32, 2)
+        bin.pair(0, 3)
+        bin.pair(32, 4)
+        bin.pair(0, 255)
+        bin.pair(0, 0)
+        bin.pair(0, 8)
+        return bin.pair(1, 16)
+    if i <= 6:
+        for j in 0..<64:
+            bin.pair(255, 16)
+        bin.pair(0, 1)
+        return bin.rewind(bin.pos() - (6 - i))
+    // All byte sizes at each supported alignment, then all alignment bytes.
+    for j in 0..<64:
+        let k = (i - 7) % 4 * 64 + j
+        if i < 27:
+            bin.pair(k, 1 << ((i - 7) / 4))
+        else:
+            bin.pair(1, k)
+    return bin.pos()
+
+func memory_vector(i: Int) -> Int:
+    state = i as i64
+    let n = i * 37 % 139
+    let end = bin.pos() + n
+    while bin.pos() < end:
+        var size = choose(65536) >> 8
+        var alignment = choose(65536) >> 8
+        if size % 7 == 0:
+            size = 0
+        if alignment % 3 != 0:
+            alignment = 1 << (alignment % 5)
+        bin.pair(size, alignment)
+    return bin.rewind(end)
+
+// Independent from runtime.heap.usable_bytes. Only byte-sized requests occur.
+func memory_class(n: Int) -> Int:
+    if n == 0:
+        return 0
+    // Four classes in each bucket above 16 bytes.
+    if n <= 16:
+        return 16
+    if n <= 32:
+        return ((n + 3) / 4) * 4
+    if n <= 64:
+        return ((n + 7) / 8) * 8
+    if n <= 128:
+        return ((n + 15) / 16) * 16
+    return ((n + 31) / 32) * 32
+
+func expected_memory(src: wire.View) -> Int:
+    var limit = src.len / 2
+    if limit > 64:
+        limit = 64
+    bin.pair(1, limit)
+    var depth = 0
+    var bytes = 0
+    for i in 0..<limit:
+        let n = wire.view_byte(src, 2 * i)
+        let a = wire.view_byte(src, 2 * i + 1) % 33
+        if n == 0 && depth > 0:
+            depth -= 1
+            let id = memory_stack[depth]
+            bytes -= wire.view_byte(src, 2 * id)
+            bin.pair(2, id)
+            bin.pair(0, 0)
+            memory_popped += 1
+        else if a != 1 && a != 2 && a != 4 && a != 8 && a != 16:
+            bin.triple(1, i, 3)
+            bin.pair(0, 0)
+            memory_refused += 1
+        else:
+            let usable = memory_class(n)
+            bin.triple(1, i, 0)
+            bin.pair(usable, usable >> 8)
+            if n > 0:
+                memory_stack[depth] = i
+                depth += 1
+                bytes += n
+                memory_acquired += 1
+        bin.triple(depth, bytes, bytes >> 8)
+    for i in 0..<depth:
+        let id = memory_stack[i]
+        bytes -= wire.view_byte(src, 2 * id)
+        bin.pair(3, id)
+        bin.pair(0, 0)
+        bin.triple(depth - i - 1, bytes, bytes >> 8)
+        memory_cleaned += 1
+    return bin.pos()
+
+func memory_summary(timed: Bool) -> Int
+uses io:
+    require(memory_acquired == memory_popped + memory_cleaned, "unbalanced memory observations")
+    if timed:
+        require(memory_refused > 0 && memory_popped > 0 && memory_cleaned > 0,
+            "incomplete memory exploration")
+    bin.raw("allocate\trefuse\tpop\tcleanup\n")
+    bin.number(memory_acquired)
+    field(memory_refused)
+    field(memory_popped)
+    field(memory_cleaned)
+    return bin.byte0(10)

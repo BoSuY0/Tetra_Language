@@ -1,0 +1,203 @@
+module main
+
+const BOX: String = "/usr/bin/bwrap"
+const LOADER: String = "/lib64/ld-linux-x86-64.so.2"
+const COMPARE_EXIT: Int = -1
+var editor_exit: Int
+
+// Inside the namespace. Only stdin needs a pipe here: the supervisor
+// concurrently drains stdout and stderr and owns the entire deadline.
+func feed() -> Int
+uses io, link:
+    var buf = wire.allocate(65537)
+    defer:
+        wire.close(buf)
+    let bytes = read_at(-100, str.literal("/request"), buf)
+    var cmd = process.command("/bin/tetra")
+    require(cmd.arg("lsp") == 0 && cmd.arg("--stdio") == 0, "cannot configure editor")
+    var child = process.spawn(cmd, process.PIPE_STDIN)
+    process.close_command(cmd)
+    require(child.status == 0, "cannot start editor")
+    let sent = stream.send(process.stdin(child), bytes)
+    process.close_stdin(child)
+    let exit = process.wait(child)
+    require(sent && exit.status == 0 && exit.signal == 0, "editor transport failed")
+    return exit.code
+
+func fingerprint(name: Int, hash: wire.View) -> Int
+uses io:
+    bin.append(hash)
+    bin.raw("  ")
+    str.emit(name)
+    return bin.byte0(10)
+
+func facility(name: Int) -> Int
+uses io:
+    let fd = files.source(str.text(name))
+    if fd < 0:
+        return host.failure("missing editor facility: ", str.text(name))
+    fingerprint(name, digest.measure(fd).hash)
+    return linux.close(fd as i64) as Int
+
+func retained(name: borrow String) -> Int
+uses io:
+    let id = str.literal(name)
+    return fingerprint(id, digest.hex(read_at(dir, id, scratch)))
+
+func facilities() -> Int
+uses io:
+    libc = str.literal("/usr/lib/libc.so.6")
+    let fd = files.source(str.text(libc))
+    if fd == -2:
+        libc = str.literal("/usr/lib/x86_64-linux-gnu/libc.so.6")
+    else if fd >= 0:
+        linux.close(fd as i64)
+    facility(str.literal(BOX))
+    facility(str.literal(LOADER))
+    facility(libc)
+    facility(str.intern(files.executable()))
+    retained("tetra")
+    retained("invalid_bound.t4")
+    retained("buffer.t4")
+    retained("full_session.jsonl")
+    let env = "PATH=/empty\ncwd=/project\neditor=/bin/tetra lsp --stdio\n"
+    save(str.literal("environment"), wire.text_view(env))
+    return retained("environment")
+
+func log(id: Int, suffix: borrow String, data: wire.View) -> Int
+uses io:
+    let name = str.join(id, suffix, 0)
+    save(name, data)
+    return fingerprint(name, digest.hex(data))
+
+func arg(cmd: inout process.Command, id: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(id)) == 0, "invalid process argument")
+    str.emit(id)
+    return bin.byte0(0)
+
+func fixed(cmd: inout process.Command, line: borrow String) -> Int
+uses io:
+    let s = wire.text_view(line)
+    var i = 0
+    while i < s.len:
+        var end = i
+        while end < s.len && wire.view_byte(s, end) != 32:
+            end += 1
+        arg(cmd, str.intern(paths.slice(s, i, end)))
+        i = end + 1
+    return 0
+
+func mount(cmd: inout process.Command, from: Int, to: borrow String) -> Int
+uses io:
+    arg(cmd, str.literal("--ro-bind"))
+    arg(cmd, from)
+    return arg(cmd, str.literal(to))
+
+func sandbox() -> process.Command
+uses io:
+    var cmd = process.command(BOX)
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear environment")
+    bin.raw(BOX)
+    bin.byte0(0)
+    fixed(cmd, "--unshare-all --die-with-parent --new-session --clearenv --proc /proc")
+    fixed(cmd, "--dev /dev --dir /empty --dir /project --setenv PATH /empty --chdir /project")
+    mount(cmd, paths.child(root, "tetra"), "/bin/tetra")
+    return cmd
+
+func launch(cmd: inout process.Command, at: Int, id: Int, code: Int, limit: Int) -> wire.View
+uses io, link:
+    log(id, ".argv", str.text(str.capture(at)))
+    let result = supervised.run(cmd, output, errors, limit)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    log(id, ".out", out)
+    log(id, ".err", err)
+    let mark = bin.pos()
+    bin.number(limit)
+    bin.byte0(9)
+    bin.number(result.status)
+    bin.byte0(9)
+    bin.number(result.exit.status)
+    bin.byte0(9)
+    bin.number(result.exit.signal)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(10)
+    log(id, ".exit", str.text(str.capture(mark)))
+    editor_exit = result.exit.code
+    let comparing = code == COMPARE_EXIT
+    let allowed = comparing && (editor_exit == 0 || editor_exit == 1) ||
+        !comparing && editor_exit == code
+    if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
+       !allowed || (comparing || code == 0 || code == 42) && err.len != 0:
+        stream.write(2, err)
+        host.failure("unexpected editor process result: ", str.text(id))
+    if code == 1 || code == 2:
+        require(out.len == 0 && err.len > 0, "expected a diagnostic only")
+        return err
+    return out
+
+func exchange(tag: borrow String, input: wire.View, code: Int) -> wire.View
+uses io, link:
+    return exchange_id(str.literal(tag), input, code)
+
+func exchange_id(id: Int, input: wire.View, code: Int) -> wire.View
+uses io, link:
+    log(id, ".in", input)
+    let at = bin.pos()
+    var cmd = sandbox()
+    mount(cmd, libc, "/usr/lib/libc.so.6")
+    mount(cmd, str.literal(LOADER), LOADER)
+    mount(cmd, str.intern(files.executable()), "/feed")
+    mount(cmd, paths.join(root, str.join(id, ".in", 0)), "/request")
+    mount(cmd, paths.child(root, "buffer.t4"), "/project/testdata/selfhost/buffer.t4")
+    fixed(cmd, "-- /feed feed")
+    return launch(cmd, at, id, code, 12000)
+
+func compile_edit(file: borrow String, tag: borrow String, code: Int) -> wire.View
+uses io, link:
+    let at = bin.pos()
+    var cmd = sandbox()
+    mount(cmd, paths.child(root, file), "/project/main.t4")
+    fixed(cmd, "--bind")
+    arg(cmd, paths.child(root, "build"))
+    fixed(cmd, "/build -- /bin/tetra build main.t4 -o /build/edited")
+    return launch(cmd, at, str.literal(tag), code, 30000)
+
+func execute_edit() -> Int
+uses io, link:
+    save(str.literal("changed.t4"), str.text(changed))
+    retained("changed.t4")
+    retained("fixed.t4")
+    linux.close(files.create_dir(dir, wire.text_view("build")) as i64)
+    let err = compile_edit("changed.t4", "before", 1)
+    require(files.equal(err, "4:5: 'print': missing uses effect\n") &&
+        files.open(dir, wire.text_view("build/edited"), 0x200000) == -2,
+        "unedited source failed for another reason or left a product")
+    compile_edit("fixed.t4", "compile", 0)
+    retained("build/edited")
+    let start = bin.pos()
+    var exec = sandbox()
+    mount(exec, paths.child(root, "build/edited"), "/project/edited")
+    fixed(exec, "-- ./edited")
+    let run_out = launch(exec, start, str.literal("execute"), 42, 30000)
+    return require(files.equal(run_out, "x"), "wrong edited program output")
+
+func controls() -> Int
+uses io, link:
+    let at = bin.pos()
+    var cmd = sandbox()
+    fixed(cmd, "-- /bin/tetra lsp --stdio --format=toon")
+    let refusal = launch(cmd, at, str.literal("toon"), 2, 12000)
+    require(includes(refusal, "stdio uses framed JSON-RPC"), "wrong TOON refusal")
+    let bad = wire.text_view("Content-Length: 1048577\r\n\r\n")
+    require(files.equal(exchange("oversize", bad, 1), "invalid Content-Length framing\n"),
+        "oversized input was not rejected")
+    let huge = wire.text_view("Content-Length: 16777217\r\n\r\n")
+    require(files.equal(exchange("go-limit", huge, 1), "invalid Content-Length framing\n"),
+        "oversized reference input was not rejected")
+    let short = wire.text_view("Content-Length: 8\r\n\r\n{}")
+    return require(files.equal(exchange("short", short, 1), "invalid Content-Length framing\n"),
+        "truncated input was not rejected")

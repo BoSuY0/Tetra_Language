@@ -1,0 +1,85 @@
+// A known failure must not become a speedup. Keep a passing later case
+// in the same file and independent work in a second file.
+module main
+
+func performance_fixture() -> Int
+uses io:
+    let ex = files.create_dir(-100, wire.text_view("examples"))
+    let pkg = files.create_dir(-100, wire.text_view("packages"))
+    linux.close(files.create_dir(-100, wire.text_view("lib")) as i64)
+    let dir = paths.directories(str.literal("tools/native_verify"), true)
+    put(ex, "a.t4", "test \"run first\":\n    expect false\ntest \"skip\":\n    expect true\n",
+        "test \"run last\":\n    expect true\n")
+    put(pkg, "b.t4", "test \"run other\":\n    expect true\n", "")
+    bin.rewind(0)
+    bin.raw("[[\"a\",0,\"examples/a.t4\",\"run first\"],")
+    bin.raw("[\"b\",1,\"examples/a.t4\",\"skip\"],")
+    bin.raw("[\"c\",2,\"examples/a.t4\",\"run last\"],")
+    bin.raw("[\"d\",0,\"packages/b.t4\",\"run other\"]]")
+    files.create_mode(dir, str.terminated(str.literal("cases.json")), bin.view(), 384)
+    linux.close(ex as i64)
+    linux.close(pkg as i64)
+    return linux.close(dir as i64) as Int
+
+func positive_sample(row: Int, key: borrow String) -> Int
+uses io:
+    let at = doc.field(output, row, key)
+    require(doc.token(output, at).kind == codec.NUMBER &&
+        !files.equal(doc.bytes(output, at), "0"), "missing performance measurement")
+    return 0
+
+func performance_checks() -> Int
+uses io, link:
+    performance_fixture()
+    lab_command("performance", "--pairs 2", compiler, 2, "3..10 performance pairs")
+    lab_command("performance", "--prefix absent", compiler, 2, "selected no registered tests")
+    lab_command("performance", "--prefix .*", compiler, 2, "invalid literal performance prefix")
+    lab_command("performance", "--candidate-units 3", compiler, 2, "units exceed selected files")
+    lab_command("performance", "--candidate-schedule", compiler, 2, "requires --cache")
+    lab_command("performance", "--candidate-schedule --cache --candidate-units 1",
+        compiler, 2, "requires --cache and file mode")
+    require(paths.kind(str.literal(".cache/native-performance")) == 0,
+        "refused performance options left files")
+    lab_command("performance", "--jobs 2 --pairs 3 --prefix run --cache", compiler, 1, "")
+    require(str.is(value(0, "schema"), "tetra.verify.performance.v1") &&
+        doc.integer(output, 0, "selected") == 3 && doc.integer(output, 0, "exit_code") == 1 &&
+        doc.token(output, doc.field(output, 0, "test_failure")).kind == codec.TRUE &&
+        doc.token(output, doc.field(output, 0, "outcomes_changed")).kind == codec.FALSE,
+        "failed performance workload credited")
+    let cold = doc.field(output, 0, "cold")
+    require(str.is(value(doc.field(output, cold, "elapsed_ns"), "trend"), "unknown"),
+        "performance claim for failing workload")
+    let at = doc.field(output, 0, "samples")
+    var row = at + 1
+    var i = 0
+    var outcome = 0
+    while row < doc.token(output, at).next:
+        if i == 0:
+            outcome = value(row, "outcomes_sha256")
+        let hits = doc.integer(output, row, "cache_hits")
+        require(doc.integer(output, row, "exit_code") == 1 &&
+            value(row, "outcomes_sha256") == outcome &&
+            doc.integer(output, row, "cache_eligible") == 2 &&
+            (i < 6 && hits == 0 || i >= 6 && hits == 2), "wrong cold/warm sample")
+        positive_sample(row, "elapsed_ns")
+        positive_sample(row, "first_failure_ns")
+        positive_sample(row, "wait_ns")
+        positive_sample(row, "cpu_us")
+        positive_sample(row, "peak_rss_kib")
+        positive_sample(row, "write_bytes")
+        row = doc.token(output, row).next
+        i += 1
+    require(i == 12, "missing paired samples")
+    let dir = value(0, "attempt")
+    let path = paths.child(dir, "trial-12/report.json")
+    let n = files.read(-100, str.text(path), output.body)
+    require(n > 0 && doc.parse(output, n) == 0 && doc.integer(output, 0, "passed") == 2 &&
+        doc.integer(output, 0, "failed") == 1, "lost the failing sample or its later controls")
+    let flags = "--jobs 2 --pairs 3 --prefix run --cache --candidate-schedule"
+    lab_command("performance", flags, compiler, 1, "")
+    require(str.is(value(0, "candidate_option"), "--test-schedule") &&
+        doc.token(output, doc.field(output, 0, "test_failure")).kind == codec.TRUE &&
+        doc.token(output, doc.field(output, 0, "outcomes_changed")).kind == codec.FALSE &&
+        doc.token(output, doc.field(output, 0, "missing_measurements")).kind == codec.FALSE,
+        "scheduled benchmark lost the failure or its measurements")
+    return stream.write(1, wire.text_view("Native performance checks passed.\n"))

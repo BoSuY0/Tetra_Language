@@ -1,0 +1,83 @@
+module main
+
+func darwin_symbol(raw: wire.View, table: Int, text: Int) -> Int:
+    if table == 0 || text == 0:
+        return -1
+    let start = word(raw, table + 8)
+    let count = word(raw, table + 12)
+    let labels = word(raw, table + 16)
+    let size = word(raw, table + 20)
+    if !span(raw, labels, size) || count < 1 || count > raw.len / 16 ||
+       !span(raw, start, count * 16):
+        return -1
+    let names = paths.slice(raw, labels, labels + size)
+    for i in 0..<count:
+        let at = start + 16 * i
+        if named(names, word(raw, at), "_tetra_rotate_pair") &&
+           wire.view_byte(raw, at + 5) == text && (wire.view_byte(raw, at + 4) & 14) == 14:
+            return at + 5
+    return -1
+
+// LC_SEGMENT_64, LC_SYMTAB and LC_MAIN have different roles. An entry
+// in a data section is not a program, and an executable is not an object.
+func darwin(raw: wire.View, object: Bool) -> Int:
+    if raw.len < 32 || elf.little(raw, 0, 8) != 0x1000007feedfacfu64:
+        return -1
+    let kind = word(raw, 12)
+    if object && kind != 1 || !object && kind != 2:
+        return -1
+    let count = word(raw, 16)
+    let size = word(raw, 20)
+    if !span(raw, 32, size) || count < 1 || count > size / 8:
+        return -1
+    var text = 0
+    var section = 0
+    var table = 0
+    var entry0 = 0
+    var offset = 0
+    var length = 0u64
+    var at = 32
+    let end = at + size
+    for i in 0..<count:
+        if end - at < 8:
+            return -1
+        let op = word(raw, at)
+        let step = word(raw, at + 4)
+        if step < 8 || step > end - at || step % 8 != 0:
+            return -1
+        if op == 25:
+            if step < 72 || (step - 72) % 80 != 0 || word(raw, at + 64) != (step - 72) / 80:
+                return -1
+            for j in 0..<(step - 72) / 80:
+                let item = at + 72 + 80 * j
+                section += 1
+                if !named(raw, item, "__text") || !named(raw, item + 16, "__TEXT"):
+                    continue
+                offset = word(raw, item + 48)
+                length = elf.little(raw, item + 40, 8)
+                if text != 0 || offset < end || length == 0u64 || length > raw.len as u64 ||
+                   !span(raw, offset, length as Int) || (word(raw, at + 60) & 4) == 0:
+                    return -1
+                text = section
+                let fixes = word(raw, item + 60)
+                if object && (fixes <= 0 || fixes > raw.len / 8 ||
+                   !span(raw, word(raw, item + 56), fixes * 8)):
+                    return -1
+        else if op == 2:
+            if step != 24 || table != 0:
+                return -1
+            table = at
+        else if op as u32 == 0x80000028u32:
+            if step != 24 || entry0 != 0:
+                return -1
+            entry0 = at + 8
+        at += step
+    if at != end || text == 0:
+        return -1
+    if object:
+        return darwin_symbol(raw, table, text)
+    if entry0 != 0:
+        let location = elf.little(raw, entry0, 8)
+        if location >= offset as u64 && location - offset as u64 < length:
+            return entry0
+    return -1

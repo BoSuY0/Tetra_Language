@@ -1,0 +1,136 @@
+// The release JSON is canonical, but the TOON writer receives fields in
+// declaration order. Keep the order identical for new and recovered data.
+module tools.native_reports.manifest_pair
+
+import driver.document as doc
+import driver.paths as paths
+import driver.toon_v33 as toon
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+import runtime.strict_json as tree
+
+var source: doc.Document
+var emitted: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func fields(row: Int, order: borrow String) -> Int:
+    let names = wire.text_view(order)
+    var start = 0
+    while start < names.len:
+        var end = start
+        while end < names.len && wire.view_byte(names, end) != 32:
+            end += 1
+        let at = doc.find(source, row, paths.slice(names, start, end))
+        if at >= 0:
+            if emitted > 0:
+                bin.byte0(44)
+            doc.raw(source, at - 1)
+            bin.byte0(58)
+            doc.raw(source, at)
+            emitted += 1
+        start = end + 1
+    return emitted
+
+func ordered_row(row: Int, group: borrow String) -> Int
+uses io:
+    require(doc.token(source, row).kind == json.OBJECT, "expected manifest object")
+    emitted = 0
+    bin.byte0(123)
+    if group == "formats":
+        fields(row, "name extension file_name role description primary legacy")
+    else if group == "targets":
+        fields(row, "triple status os arch abi data_model format exe_ext collect_imports run_mode")
+        fields(row, "ui_runtime_contract ui_runtime_status ui_runtime_evidence pointer_width_bits")
+        fields(row, "register_width_bits native_int_width_bits endian stack_alignment_bytes")
+        fields(row, "max_atomic_width_bits atomic_width_bits atomic_pointer_width_bits")
+        fields(row, "unsupported_reason runtime_status stdlib_status ffi_status")
+        fields(row, "memory_build memory_lower memory_run memory_raw_diagnostics")
+        fields(row, "memory_region_lowering memory_alignment_semantics memory_claim_level")
+        fields(row, "runner_probe_command release_gate evidence_artifacts syscall_instruction")
+        fields(row, "syscall_numbering syscall_arg_registers syscall_error_range")
+        fields(row, "supports_debug_info supports_release_optimize")
+    else if group == "builtins":
+        fields(row, "name aliases param_types return_type effects unsafe_policy unsafe_details")
+    else if group == "runtime_abi":
+        fields(row, "reserved_prefix actors_supported_targets actors_required_symbols")
+        fields(row,
+            "actor_state_required_symbols task_required_symbols task_group_required_symbols")
+        fields(row, "typed_task_required_symbols time_required_symbols filesystem_required_symbols")
+        fields(row, "net_required_symbols surface_required_symbols actors_program_glue_symbols")
+    else:
+        fields(row, "id name status since scope stability docs")
+    var at = row + 1
+    while at < doc.token(source, row).next:
+        emitted -= 1
+        at = doc.token(source, at + 1).next
+    require(emitted == 0, "unmapped manifest field")
+    return bin.byte0(125)
+
+func section(group: borrow String) -> Int
+uses io:
+    let at = doc.field(source, 0, group)
+    require(at > 0, "missing release section")
+    bin.byte0(44)
+    doc.raw(source, at - 1)
+    bin.byte0(58)
+    if group == "runtime_abi":
+        return ordered_row(at, group)
+    require(doc.is_array(source, at), "expected release array")
+    bin.byte0(91)
+    var row = at + 1
+    while row < doc.token(source, at).next:
+        if row != at + 1:
+            bin.byte0(44)
+        ordered_row(row, group)
+        row = doc.token(source, row).next
+    return bin.byte0(93)
+
+// The input must remain valid while this function replaces the output buffer.
+pub func render(input: wire.View) -> Int
+uses io:
+    source = doc.allocate(tree.MAX_BYTES)
+    var ordered = wire.allocate(tree.MAX_BYTES)
+    var decoded = wire.allocate(tree.MAX_BYTES)
+    var token = wire.allocate(16)
+    defer:
+        doc.close(source)
+        wire.close(ordered)
+        wire.close(decoded)
+        wire.close(token)
+    require(ordered.status == 0 && decoded.status == 0 && token.status == 0,
+        "cannot allocate manifest fixture buffers")
+    require(wire.put_view(source.body, 0, input) && doc.parse(source, input.len) == 0,
+        "cannot parse canonical manifest")
+    bin.rewind(0)
+    bin.byte0(123)
+    fields(0, "compiler_version")
+    section("formats")
+    section("targets")
+    section("builtins")
+    section("runtime_abi")
+    section("features")
+    bin.byte0(125)
+    require(bin.pos() == source.size && wire.put_view(ordered, 0, bin.view()),
+        "ordered release fields changed size")
+    require(tree.ordered_extended(ordered, bin.pos(), token, decoded) > 0,
+        "invalid ordered release model")
+    bin.rewind(0)
+    require(toon.encode(ordered, decoded) >= 0, "cannot encode release model")
+    return bin.pos()
+
+pub func write(dest: wire.View, canonical: wire.View, encoded: wire.View) -> Int
+uses io:
+    let fd = files.create_dir(-100, dest)
+    defer:
+        linux.close(fd as i64)
+    files.create_mode(fd, wire.text_view("manifest.json\x00"), canonical, 256)
+    return files.create_mode(fd, wire.text_view("manifest.toon\x00"), encoded, 256)

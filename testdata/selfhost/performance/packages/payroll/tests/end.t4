@@ -1,0 +1,36 @@
+module tests.end
+
+import period as subject
+
+test "calendar payday 2024-2":
+    expect subject.payday(2024, 2) == 29
+
+test "calendar payday 2024-3":
+    expect subject.payday(2024, 3) == 29
+
+test "calendar payday 2024-8":
+    expect subject.payday(2024, 8) == 30
+
+test "calendar payday 2023-4":
+    expect subject.payday(2023, 4) == 28
+
+test "extra payday 2020-2":
+    expect subject.payday(2020, 2) == 28
+
+test "calendar payday 2026-1":
+    expect subject.payday(2026, 1) == 30
+
+test "calendar payday 2025-12":
+    expect subject.payday(2025, 12) == 31
+
+test "calendar payday 2023-12":
+    expect subject.payday(2023, 12) == 29
+
+test "calendar payday 2023-6":
+    expect subject.payday(2023, 6) == 30
+
+test "calendar payday 1999-12":
+    expect subject.payday(1999, 12) == 31
+
+test "calendar payday 2000-2":
+    expect subject.payday(2000, 2) == 29

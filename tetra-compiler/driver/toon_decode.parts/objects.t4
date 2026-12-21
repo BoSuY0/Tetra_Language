@@ -1,0 +1,79 @@
+module driver.toon_decode
+
+func value_after(v: wire.View, colon: Int, child_depth: Int) -> Int:
+    let raw = trim(part(v, colon + 1, v.len))
+    if same(raw, "[]"):
+        return node(91)
+    if raw.len > 0:
+        return primitive(raw)
+    let next = nonblank(cursor)
+    if next < lines && level[next] > child_depth:
+        return reject(INDENT)
+    if next < lines && level[next] == child_depth:
+        cursor = next
+        return block(child_depth)
+    return node(123)
+
+func members(depth: Int, parent: Int) -> Int:
+    while cursor < lines:
+        cursor = nonblank(cursor)
+        if cursor == lines || level[cursor] < depth:
+            break
+        if level[cursor] > depth:
+            return reject(INDENT)
+        let v = text(line_id[cursor])
+        if marker(v):
+            break
+        if !reserve(1):
+            return 0
+        cursor += 1
+        let status = header(v)
+        var key = 0
+        var item = 0
+        if status == 1 && header_name != 0:
+            key = header_name
+            item = array_value(depth + 1)
+        else:
+            let colon = find_byte(v, 0, 58)
+            if status < 0 && settings.strict && (colon < 0 || find_byte(v, 0, 91) < colon):
+                return reject(SCALAR)
+            if colon < 0:
+                return reject(MULTIPLE)
+            key = key_name(part(v, 0, colon))
+            if key == 0:
+                return reject(SCALAR)
+            item = value_after(v, colon, depth + 1)
+        if key == 0 || item == 0:
+            return 0
+        if settings.expand && wire.view_byte(v, 0) != 34:
+            if !expand(parent, key, item, depth):
+                return 0
+        else if !insert(parent, key, item):
+            return 0
+    return parent
+
+func list_item(v: wire.View, depth: Int) -> Int:
+    if v.len == 0:
+        return node(123)
+    let status = header(v)
+    var key = 0
+    var item = 0
+    if status == 1:
+        key = header_name
+        if key == 0:
+            return array_value(depth + 1)
+        item = array_value(depth + 2)
+    else:
+        if status < 0 && settings.strict:
+            return reject(SCALAR)
+        let colon = find_byte(v, 0, 58)
+        if colon < 0:
+            return primitive(v)
+        key = key_name(part(v, 0, colon))
+        if key == 0:
+            return reject(SCALAR)
+        item = value_after(v, colon, depth + 2)
+    let parent = node(123)
+    if !insert(parent, key, item):
+        return 0
+    return members(depth + 1, parent)

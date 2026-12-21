@@ -1,0 +1,186 @@
+// Validate the executed or build-only report, independently of the case list.
+module main
+
+const OVERFLOW_SOURCE: String = "examples/cli/memory/islands/islands_overflow.tetra"
+const GATE_DIAGNOSTIC: String = "ISLANDV2001 target \"linux-x64\""
+
+func smoke_profile(target: Int, build: Bool) -> Int
+uses io:
+    let small = contains_key(target, "linux-x86 linux-x32 x86_64-freestanding") ||
+        contains_key(target, "i386-freestanding aarch64-freestanding")
+    require(small == build, "wrong smoke build_only flag")
+    if small || contains_key(target, "linux-arm64 macos-arm64"):
+        return 0
+    if contains_key(target, "wasm32-web wasm32-wasi"):
+        mandatory("legacy_hello")
+        mandatory("effects_io_smoke")
+        mandatory("ui_web_smoke")
+        mandatory("dogfood_wasi")
+        return mandatory("dogfood_web_ui")
+    require(contains_key(target, "linux-x64 windows-x64 macos-x64"), "unsupported smoke target")
+    mandatory("flow_hello")
+    mandatory("flow_struct_smoke")
+    mandatory("flow_islands_smoke")
+    mandatory("flow_unsafe_cap_mem_smoke")
+    mandatory("core_slices_smoke")
+    return core_cases()
+
+func trap_mode(row: Int) -> Int
+uses io:
+    require(row > 0, "missing overflow trap case")
+    require(str.is(label(row, "src_path"), OVERFLOW_SOURCE) &&
+        integer(row, "expected_exit") != 0 && enabled(row, "pass"), "invalid overflow trap")
+    // case_result has already checked the actual exit and diagnostics.
+    if enabled(row, "ran"):
+        return str.literal("live_trap")
+    let diagnostic = str.text(label(row, "diagnostic"))
+    require(enabled(row, "unsupported") &&
+        str.is(label(row, "expected_diagnostic"), GATE_DIAGNOSTIC) &&
+        probe.find(diagnostic, wire.text_view("cannot lower island_new")) >= 0,
+        "missing exact island overflow gate")
+    return str.literal("gated_unavailable")
+
+func scope_row(row: Int, mode: Int) -> Int
+uses io:
+    if mode == 0 && doc.token(report, row).kind == json.NULL:
+        return 0
+    object(row, "name status case_name src_path evidence reason")
+    let name = label(row, "name")
+    let status = label(row, "status")
+    let evidence = str.text(label(row, "evidence"))
+    let reason = str.text(label(row, "reason"))
+    let which = label(row, "case_name")
+    let path = label(row, "src_path")
+    if mode == 0:
+        return 0
+    require(!blank(evidence) && !blank(reason), "empty island scope evidence or reason")
+    require(!excluded[name], "duplicate island scope")
+    excluded[name] = true
+    if str.is(name, "overflow_trap"):
+        require(status == mode && str.is(which, "islands_overflow") &&
+            str.is(path, OVERFLOW_SOURCE), "scope does not match overflow case")
+        if str.is(mode, "gated_unavailable"):
+            require(probe.find(evidence, wire.text_view("ISLANDV2001")) >= 0 &&
+                probe.find(reason, wire.text_view("no live")) >= 0, "missing gated nonclaim")
+        return 0
+    require(contains_key(name, "double_free use_after_free stale_epoch wrong_island") &&
+        str.is(status, "static_only_nonclaim"), "invalid static island scope")
+    let text = str.text(claim_text(reason))
+    return require(probe.find(text, wire.text_view("static")) >= 0 &&
+        probe.find(text, wire.text_view("no live")) >= 0 &&
+        probe.find(text, wire.text_view("claimed")) >= 0, "missing static-only explanation")
+
+func smoke_scope(trap: Int, debug: Bool) -> Int
+uses io:
+    let list = field(0, "islands_debug_scope", json.ARRAY)
+    var mode = 0
+    if debug:
+        mode = trap_mode(trap)
+    var count = 0
+    if list >= 0:
+        var i = list + 1
+        while i < next(list):
+            scope_row(i, mode)
+            i = next(i)
+            count += 1
+    return require(!debug || count == 5, "missing island scope evidence")
+
+func case_result(row: Int, counted: Bool, may_run: Bool) -> Int
+uses io:
+    if !counted && doc.token(report, row).kind == json.NULL:
+        return 0
+    object(row, "name src_path out_path expected_exit unsupported expected_diagnostic",
+        "diagnostic actual_exit ran pass error")
+    let name = label(row, "name")
+    let path = label(row, "src_path")
+    let product = label(row, "out_path")
+    let unsupported = enabled(row, "unsupported")
+    let expected = label(row, "expected_diagnostic")
+    let diagnostic = label(row, "diagnostic")
+    let ran = enabled(row, "ran")
+    let passed = enabled(row, "pass")
+    let error = label(row, "error")
+    let actual = field(row, "actual_exit", json.NUMBER)
+    if !counted:
+        let wanted = field(row, "expected_exit", json.NUMBER)
+        if wanted >= 0:
+            report_int64(wanted)
+        if actual >= 0:
+            report_int64(actual)
+        return 0
+    require(name != 0 && !seen[name], "missing or duplicate smoke case name")
+    seen[name] = true
+    require(files.ends(str.text(path), ".tetra") && !active[path], "invalid smoke source path")
+    active[path] = true
+    let code = integer(row, "expected_exit")
+    require(code >= 0 && code <= 255, "invalid expected exit")
+    if unsupported:
+        require(!ran && actual < 0 && product == 0, "unsupported case ran or has a product")
+        require(expected != 0 && diagnostic != 0 &&
+            probe.find(str.text(diagnostic), str.text(expected)) >= 0,
+            "unsupported smoke case lacks the expected diagnostic")
+    else:
+        require(expected == 0 && diagnostic == 0, "unexpected smoke diagnostic")
+    require(!ran || may_run && actual >= 0, "missing smoke exit or required runner")
+    if actual >= 0:
+        let exit = integer(row, "actual_exit")
+        require(exit >= 0 && exit <= 255, "invalid actual exit")
+        require(!ran || !passed || exit == code, "passing smoke case has wrong exit")
+    require(!passed || error == 0, "passing smoke case has an error")
+    if str.is(name, "islands_overflow"):
+        return row
+    return 0
+
+func smoke_result() -> Int
+uses io:
+    if doc.token(report, 0).kind == json.NULL:
+        return 0
+    object(0, "timestamp target build_only runner host version git_head islands_debug",
+        "islands_debug_scope total passed failed cases")
+    label(0, "timestamp")
+    label(0, "git_head")
+    let target = label(0, "target")
+    let build = enabled(0, "build_only")
+    let may_run = label(0, "runner") != 0 || !build
+    let debug = enabled(0, "islands_debug")
+    let machine = label(0, "host")
+    let version = label(0, "version")
+    let total = field(0, "total", json.NUMBER) >= 0
+    let passed = field(0, "passed", json.NUMBER) >= 0
+    let failed = field(0, "failed", json.NUMBER) >= 0
+    require(total == passed && total == failed, "incomplete smoke counts")
+    let list = field(0, "cases", json.ARRAY)
+    var count = 0
+    var good = 0
+    var trap = 0
+    if list >= 0:
+        var i = list + 1
+        while i < next(list):
+            let overflow = case_result(i, total, may_run)
+            if overflow != 0:
+                trap = overflow
+            if total && enabled(i, "pass"):
+                good += 1
+            count += 1
+            i = next(i)
+    if total:
+        require(integer(0, "total") == count && integer(0, "passed") == good &&
+            integer(0, "failed") == count - good, "smoke report counts mismatch")
+        require(machine != 0 && lines.prefix(str.text(version), "v"), "invalid host or version")
+        smoke_profile(target, build)
+    return smoke_scope(trap, total && debug)
+
+func check_smoke_report(first: Int) -> Int
+uses io:
+    let rc = flags.parse(first, "report: format: validate-only")
+    if rc != 0:
+        return rc
+    let path = flags.value("report")
+    if path == 0 || flags.size() != 0 || !flags.has("validate-only") ||
+       !flags.enabled("validate-only"):
+        return host.usage_error("expected --validate-only --report FILE [--format auto|json|toon]")
+    read_report(path, flags.value("format"))
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    return smoke_result()

@@ -1,0 +1,145 @@
+module main
+
+var graded: Int
+var grades: [100]Int
+var counts_by_grade: [8]Int
+var duplicate_of: [100]Int
+var trial_start: [100]Int
+var trial_stop: [100]Int
+
+func baseline_grade(code: Int) -> String:
+    if code == SURVIVED:
+        return "pass"
+    if code == KILLED:
+        return "fail"
+    return grade_name(code)
+
+func mutation_summary(hash: Int, baseline_code: Int, code: Int) -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.verify.mutation.v2")
+    text_field("attempt", attempt_name)
+    text_field("plan_sha256", hash)
+    json.field("baseline", baseline_grade(baseline_code))
+    json.number("exit_code", code)
+    json.number("candidates", mutations)
+    json.number("graded", graded)
+    var i = 0
+    while i <= EQUIVALENT:
+        json.number(grade_name(i), counts_by_grade[i])
+        i += 1
+    json.key("results")
+    json.array()
+    i = 0
+    while i < graded:
+        json.item()
+        json.object()
+        json.number("index", i)
+        json.field("classification", grade_name(grades[i]))
+        if grades[i] == DUPLICATE:
+            json.number("duplicate_of", duplicate_of[i])
+        if trial_start[i] < trial_stop[i] && trial_products[trial_start[i]] != 0:
+            text_field("products_sha256", trial_products[trial_start[i]])
+        json.number("first_trial", trial_start[i] + 1)
+        json.number("trials", trial_stop[i] - trial_start[i])
+        json.close()
+        i += 1
+    json.close()
+    json.key("trial_hashes")
+    json.array()
+    i = 0
+    while i < trial_count:
+        json.item()
+        json.quoted(str.text(trial_hashes[i]))
+        i += 1
+    json.close()
+    json.close()
+    save("receipt.json", bin.view())
+    bin.send(1)
+    return code
+
+// Equal runner sets with different results are evidence of instability.
+// Do not infer equivalence from a match with the unmutated image.
+func classify(index: Int, grade: Int) -> Int
+uses io:
+    if grade != SURVIVED && grade != KILLED:
+        return grade
+    let start = trial_start[index]
+    let hash = trial_products[start]
+    if hash == trial_products[0] && trial_outcomes[start] != trial_outcomes[0]:
+        return UNSTABLE
+    var i = 0
+    while i < index:
+        let other = trial_start[i]
+        if trial_products[other] == hash:
+            if trial_outcomes[other] != trial_outcomes[start]:
+                return UNSTABLE
+            duplicate_of[index] = i
+            return DUPLICATE
+        i += 1
+    if reviewed_products[index] != 0:
+        if grade != SURVIVED || reviewed_products[index] != hash:
+            return reject("equivalence review contradicts observed mutation")
+        return EQUIVALENT
+    return grade
+
+func mutate(d: inout doc.Document, first: Int, end: Int) -> Int
+uses io, link:
+    mutating = true
+    experiment_options(first, end)
+    source_registry(d)
+    experiment = reserve_record(".cache/native-mutation", 0)
+    let ids = wire.view(d.body, 0, d.size)
+    plan = str.intern(digest.hex(ids))
+    save("cases.json", ids)
+    if review_path != 0:
+        read(d, str.text(review_path))
+        let bytes = wire.view(d.body, 0, d.size)
+        review_hash = str.intern(digest.hex(bytes))
+        save("review.json", bytes)
+    let root = files.directory(experiment, wire.text_view("."), false)
+    if root < 0:
+        return reject("cannot open mutation root")
+    copy(root, str.text(experiment_binary))
+    verify_image(true)
+    var buf = wire.allocate(67108865)
+    defer:
+        wire.close(buf)
+        linux.close(experiment as i64)
+    mutation_source()
+    let base = confirmed_grade(d, buf, -1)
+    let hash = mutation_plan(buf)
+    if review_hash != 0 && base == SURVIVED:
+        load_reviews(d)
+    var code = 0
+    if base != SURVIVED:
+        stream.write(2, wire.text_view("mutation requires a passing baseline\n"))
+        code = 1
+        if base != KILLED:
+            code = 2
+    else:
+        while graded < mutations:
+            trial_start[graded] = trial_count
+            let grade = classify(graded, confirmed_grade(d, buf, graded))
+            trial_stop[graded] = trial_count
+            grades[graded] = grade
+            counts_by_grade[grade] += 1
+            graded += 1
+            if grade == INFRASTRUCTURE || grade == UNSTABLE:
+                code = 2
+                break
+            if grade != KILLED:
+                code = 1
+        if code == 0 && counts_by_grade[KILLED] == 0:
+            code = 1
+    audit_variants(d)
+    verify_image(false)
+    if review_hash != 0:
+        check_hash(experiment, "review.json", review_hash)
+        if base == SURVIVED:
+            verify_reviews()
+    check_hash(experiment, "plan.json", hash)
+    check_hash(experiment, "cases.json", plan)
+    check_hash(experiment, "inputs.bin", snapshot)
+    return mutation_summary(hash, base, code)

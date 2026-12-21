@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Roster:
+    id "tetra://performance/roster"
+    version "0.1.0"
+    entry "shift.t4"
+    source "."
+    target "linux-x64"

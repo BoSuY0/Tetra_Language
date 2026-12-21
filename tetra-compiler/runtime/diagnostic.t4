@@ -4,8 +4,8 @@ module runtime.diagnostic
 
 import driver.toon as toon
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
+import runtime.json_writer as json
+import runtime.output as bin
 import runtime.stream as stream
 
 var mode: Int

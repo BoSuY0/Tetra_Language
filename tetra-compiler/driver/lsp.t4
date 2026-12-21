@@ -17,7 +17,23 @@ import runtime.diagnostic as diagnostic
 import runtime.host as host
 
 var state: Int
+var closed: [65536]Int
 var other: Int
+
+// Keep only the names of documents that were actually open. Arbitrary
+// queries for missing names must not consume space in the string pool.
+func close_slot(uri: wire.View) -> Int
+uses io:
+    var h = 0
+    var i = 0
+    while i < uri.len:
+        h = (h * 127 + wire.view_byte(uri, i)) & 65535
+        i += 1
+    for n in 0..<65536:
+        if closed[h] == 0 || data.compare(str.text(closed[h]), uri) == 0:
+            return h
+        h = (h + 1) & 65535
+    return -1
 
 func function_name(doc: wire.View) -> Int:
     return docs.name(doc, analysis.effect_start(), analysis.effect_end())
@@ -100,8 +116,18 @@ func selected(req: borrow data.Document, params: Int, doc: wire.View) -> Bool:
     let range0 = data.field(req, params, "range")
     let first = point(req, data.field(req, range0, "start"), doc)
     let last = point(req, data.field(req, range0, "end"), doc)
-    if first < 0 || last < first || first > analysis.last() || last < analysis.first():
+    if first < 0 || last < first:
         return false
+    if first > analysis.last() || last < analysis.first():
+        // An effect edit belongs to the declaring header as well as the
+        // offending call. The compiler supplies the colon, not a text search.
+        if analysis.insert() == 0 || first > analysis.insert():
+            return false
+        var start = analysis.effect_start()
+        while start > 0 && wire.view_byte(doc, start - 1) != 10:
+            start -= 1
+        if last < start:
+            return false
     let context = data.field(req, params, "context")
     let list = data.field(req, context, "diagnostics")
     let array = data.token(req, list)
@@ -202,6 +228,20 @@ uses io:
         nav.definition(data.matches(req, method, "textDocument/hover"))
     return rpc.send()
 
+func unopened(req: borrow data.Document, method: Int, id: Int, uri: wire.View) -> Int
+uses io:
+    let slot = close_slot(uri)
+    if slot >= 0 && closed[slot] != 0:
+        return rpc.error(req, id, -32602, "Document is not open")
+    rpc.result(req, id)
+    if data.matches(req, method, "textDocument/definition") ||
+       data.matches(req, method, "textDocument/hover") ||
+       data.matches(req, method, "textDocument/rename"):
+        bin.raw("null")
+    else:
+        bin.raw("[]")
+    return rpc.send()
+
 func document(
     req: borrow data.Document,
     method: Int,
@@ -222,10 +262,26 @@ uses io:
     let uri = wire.view(temp, 0, n)
     let found = docs.lookup(pool, uri)
     if id >= 0:
+        if data.matches(req, method, "textDocument/rename") &&
+           !nav.identifier(req, data.field(req, params, "newName")):
+            return rpc.error(req, id, -32602,
+                "invalid params: rename newName must be a Tetra identifier")
+        let op = nav.mode(req, method)
+        if op == analysis.REFERENCES || data.matches(req, method, "textDocument/completion") ||
+           data.matches(req, method, "textDocument/definition") ||
+           data.matches(req, method, "textDocument/hover"):
+            let pos = data.field(req, params, "position")
+            if data.integer(req, pos, "line") < 0 || data.integer(req, pos, "character") < 0:
+                return rpc.error(req, id, -32602, "invalid params: expected a UTF-16 position")
         if found == 0:
-            return rpc.error(req, id, -32602, "Document is not open")
+            return unopened(req, method, id, uri)
         return query(req, params, method, id, key, pool, found, docs.document(pool, found))
     if data.matches(req, method, "textDocument/didClose"):
+        if found > 0:
+            let slot = close_slot(uri)
+            if slot < 0:
+                return host.fail("editor closed document history exhausted")
+            closed[slot] = str.intern(uri)
         docs.close(pool, found)
         return diagnostics(req, key, uri, uri, -1, 0)
     let version = data.integer(req, header, "version")
@@ -281,10 +337,14 @@ uses io:
     let id = data.field(req, 0, "id")
     let ident = data.token(req, id)
     let name = data.token(req, method)
-    if !data.matches(req, data.field(req, 0, "jsonrpc"), "2.0") || name.kind != json.STRING:
-        return rpc.error(req, -1, -32600, "Invalid request")
     if id != -1 && ident.kind != json.NUMBER && ident.kind != json.STRING:
         return rpc.error(req, -1, -32600, "Invalid request id")
+    if !data.matches(req, data.field(req, 0, "jsonrpc"), "2.0"):
+        if id == -1 && name.kind == json.STRING:
+            return 0
+        return rpc.error(req, id, -32600, "invalid request: jsonrpc must be \\\"2.0\\\"")
+    if name.kind != json.STRING || name.end == name.start + 2:
+        return rpc.error(req, id, -32600, "invalid request: method is required")
     if id == -1 && data.matches(req, method, "exit"):
         return 1
     if state == 0 && id >= 0 && data.matches(req, method, "initialize"):
@@ -298,11 +358,7 @@ uses io:
         bin.raw("\"definitionProvider\":true,\"hoverProvider\":true,\"codeActionProvider\":true,")
         bin.raw("\"positionEncoding\":\"utf-16\"}}")
         return rpc.send()
-    if state != 1:
-        if id >= 0:
-            return rpc.error(req, id, -32002, "Server is not running")
-        return 0
-    if id >= 0:
+    if id >= 0 && state != 2:
         if data.matches(req, method, "shutdown"):
             state = 2
             rpc.result(req, id)
@@ -312,8 +368,12 @@ uses io:
            !data.matches(req, method, "textDocument/definition") &&
            !data.matches(req, method, "textDocument/hover") &&
            !data.matches(req, method, "textDocument/codeAction"):
-            return rpc.error(req, id, -32601, "Method not found")
-    else if !data.matches(req, method, "textDocument/didOpen") &&
+            return rpc.error(req, id, -32601, "unknown method: ", method)
+    if state != 1:
+        if id >= 0:
+            return rpc.error(req, id, -32002, "Server is not running")
+        return 0
+    if id == -1 && !data.matches(req, method, "textDocument/didOpen") &&
        !data.matches(req, method, "textDocument/didChange") &&
        !data.matches(req, method, "textDocument/didClose"):
         return 0
@@ -360,6 +420,7 @@ uses io:
 
 func session() -> Int
 uses io:
+    str.start()
     var req = data.allocate(rpc.MAX_BODY)
     var temp = wire.allocate(rpc.MAX_BODY)
     var pool = wire.allocate(docs.CAPACITY)

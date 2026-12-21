@@ -1,0 +1,125 @@
+module main
+
+var suite_hash: Int
+var registry_hash: Int
+var inventory_hash: Int
+var graph_hash: Int
+var dependencies_hash: Int
+var total: Int
+
+func pin(d: borrow doc.Document, key: borrow String) -> Int
+uses io:
+    let value = doc.string(d, doc.field(d, 0, key))
+    require(value.len == 64, "expected SHA-256 field")
+    for i in 0..<64:
+        let c = wire.view_byte(value, i)
+        require(c >= 48 && c <= 57 || c >= 97 && c <= 102, "expected lowercase SHA-256")
+    return str.intern(value)
+
+func parse(d: inout doc.Document, data: wire.View) -> Int
+uses io:
+    return require(data.len > 0 && wire.put_view(d.body, 0, data) &&
+        doc.parse(d, data.len) == 0, "invalid evidence document")
+
+func baseline(path: Int) -> Int
+uses io:
+    var d = doc.allocate(65536)
+    defer:
+        doc.close(d)
+    let data = read(-100, path, scratch)
+    parse(d, data)
+    total = doc.integer(d, 0, "total")
+    require(doc.matches(d, doc.field(d, 0, "schema"), "tetra.bootstrap.proof.v1") &&
+        total > 0, "expected nonempty bootstrap proof baseline")
+    approved = pin(d, "compiler_sha256")
+    coordinator = pin(d, "verify_sha256")
+    suite_hash = pin(d, "sources_sha256")
+    registry_hash = pin(d, "registry_sha256")
+    inventory_hash = pin(d, "inventory_sha256")
+    graph_hash = pin(d, "graph_sha256")
+    dependencies_hash = pin(d, "dependencies_sha256")
+    save(work, "baseline.json", data, 256)
+    return evidence(str.literal("baseline.json"))
+
+// Match native_verify's graph inputs. Never follow the Surface alias;
+// its canonical target is already enumerated under packages.
+func suite_input(name: wire.View) -> Bool:
+    return files.ends(name, ".t4") || files.ends(name, ".tetra") ||
+        files.ends(name, ".capsule") || files.ends(name, ".lock") ||
+        files.ends(name, ".json") || files.ends(name, ".workspace")
+
+func suite_alias(dir: Int, id: Int, leaf: Int) -> Bool
+uses io:
+    if !str.is(id, "packages/tetra-ui/surface-engine/lib/engine"):
+        return false
+    let name = str.terminated(leaf)
+    let out = wire.write_ptr(scratch, 0, 256)
+    unsafe:
+        let n = linux.syscall4(267u64, dir as u64, name.data as u64, out as u64, 256u64)
+        return files.equal(wire.view(scratch, 0, n as Int), "../../../tetra-surface/lib/engine")
+
+func suite_image(pins: Int) -> Int
+uses io:
+    baseline(pins)
+    let extra = wire.text_view("tools/native_verify/inputs.json")
+    require(files.open(-100, extra, 0x200000) == -2, "additional suite inputs need review")
+    let dst = files.create_dir(work, wire.text_view("suite"))
+    let registry = str.literal("tools/native_verify/cases.json")
+    let cases = read(-100, registry, scratch)
+    require(str.intern(digest.hex(cases)) == registry_hash, "unexpected case registry")
+    copy_input(dst, registry, cases)
+    sources.modules()
+    collect(-100, str.literal("examples"), 0, true)
+    collect(-100, str.literal("lib"), 0, true)
+    collect(-100, str.literal("packages"), 0, true)
+    let count = sources.finish()
+    let mark = bin.pos()
+    for i in 0..<count:
+        let path = sources.path(i)
+        let id = str.intern(path)
+        let data = read(-100, id, scratch)
+        copy_input(dst, id, data)
+        bin.word(path.len)
+        bin.append(path)
+        bin.append(digest.hex(data))
+    linux.close(dst as i64)
+    require(str.intern(digest.hex(bin.tail(mark))) == suite_hash, "unexpected suite inputs")
+    save(work, "suite.inputs", bin.tail(mark), 256)
+    bin.rewind(mark)
+    return evidence(str.literal("suite.inputs"))
+
+func source_gate(root: Int) -> Int
+uses io, link:
+    let dest = str.join(root, "-suite", 0)
+    linux.close(files.create_dir(work, str.text(dest)) as i64)
+    let dir = paths.join(proof_root, root)
+    let mark = bin.pos()
+    var cmd = namespace_command(dest, true)
+    mount(cmd, paths.child(dir, "release/tetra"), "/bin/tetra")
+    mount(cmd, paths.child(dir, "release/verify"), "/bin/verify")
+    mount(cmd, paths.child(proof_root, "suite/examples"), "/project/examples")
+    mount(cmd, paths.child(proof_root, "suite/lib"), "/project/lib")
+    mount(cmd, paths.child(proof_root, "suite/packages"), "/project/packages")
+    mount(cmd, paths.child(proof_root, "suite/tools"), "/project/tools")
+    tokens(cmd, "--chdir /project -- /bin/verify source-gate --compiler /bin/tetra --jobs 4", true)
+    let result = invoke(cmd, mark, dest, 0)
+    let attempt = paths.join(dest, run_path(result, ".cache/native-verify/"))
+    let report = wire.view(output, 0, result.stdout_len)
+    var d = doc.allocate(1048576)
+    defer:
+        doc.close(d)
+    parse(d, report)
+    require(doc.integer(d, 0, "total") == total && doc.integer(d, 0, "passed") == total &&
+        doc.integer(d, 0, "failed") == 0, "expected all registered cases to pass")
+    let path = paths.child(attempt, "receipt.json")
+    parse(d, read(work, path, scratch))
+    require(doc.integer(d, 0, "total") == total && doc.integer(d, 0, "exit_code") == 0 &&
+        doc.matches(d, doc.field(d, 0, "outcome"), "pass") &&
+        pin(d, "compiler_sha256") == approved && pin(d, "registry_sha256") == registry_hash &&
+        pin(d, "sources_sha256") == suite_hash && pin(d, "inventory_sha256") == inventory_hash &&
+        pin(d, "graph_sha256") == graph_hash &&
+        pin(d, "dependencies_sha256") == dependencies_hash &&
+        pin(d, "report_sha256") == str.intern(digest.hex(report)), "source evidence mismatch")
+    evidence(path)
+    return require(evidence(paths.child(attempt, "report.json")) == pin(d, "report_sha256"),
+        "retained report changed")

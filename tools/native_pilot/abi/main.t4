@@ -1,0 +1,406 @@
+// W07. Exercise both x64 calling conventions with real Linux C peers.
+// Only pinned programs and their single-byte controls enter the linker.
+module main
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as process
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as supervised
+import tools.native_elf as elf
+
+var scratch: wire.Buffer
+var output: wire.Buffer
+var errors: wire.Buffer
+var root: Int
+var dir: Int
+const SYSV: Int = 1
+const WIN64: Int = 2
+const ARCHIVE: Int = 3
+const SHARED: Int = 4
+var rows: [32]Int
+var total: Int
+var failures: Int
+var current: Int
+var entries: [1024]Int
+var recorded: Int
+
+func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(message)
+    return 0
+
+func read(parent: Int, name: borrow String) -> wire.View
+uses io:
+    let size = files.read(parent, wire.text_view(name), scratch)
+    if size <= 0:
+        host.failure("missing or oversized ABI input: ", wire.text_view(name))
+    return wire.view(scratch, 0, size)
+
+func record(name: Int, data: wire.View) -> Int
+uses io:
+    require(recorded < 1024, "ABI evidence limit exceeded")
+    let mark = bin.pos()
+    bin.append(digest.hex(data))
+    bin.raw("  ")
+    if current != 0:
+        str.emit(current)
+        bin.byte0(47)
+    str.emit(name)
+    bin.byte0(10)
+    entries[recorded] = str.capture(mark)
+    recorded += 1
+    return recorded
+
+func retain(name: Int, data: wire.View, mode: Int) -> Int
+uses io:
+    files.create_mode(dir, str.terminated(name), data, mode)
+    return record(name, data)
+
+func save(name: borrow String, data: wire.View) -> Int
+uses io:
+    return retain(str.literal(name), data, 256)
+
+func enter(folder: Int) -> Int
+uses io:
+    dir = folder
+    return require(linux.syscall1(81u64, dir as u64) == 0i64, "cannot enter ABI directory")
+
+func begin(exe: borrow String, system: Bool) -> process.Command
+uses io:
+    let tmp = files.current_dir()
+    var cmd = process.command(exe)
+    var path = ""
+    if system:
+        path = "/usr/bin"
+    require(process.inherit_environment(cmd, false) == 0 &&
+        process.env(cmd, "PATH", path) == 0 && process.env(cmd, "LC_ALL", "C") == 0 &&
+        process.env_view(cmd, "TMPDIR", tmp) == 0 &&
+        process.env_view(cmd, "XDG_CACHE_HOME", tmp) == 0, "cannot set ABI environment")
+    require(bin.pos() == 0, "dirty argument list")
+    bin.raw(exe)
+    bin.byte0(0)
+    return cmd
+
+func arg(cmd: inout process.Command, value: borrow String) -> Int
+uses io:
+    return argument(cmd, wire.text_view(value))
+
+func argument(cmd: inout process.Command, value: wire.View) -> Int
+uses io:
+    require(process.arg_view(cmd, value) == 0, "invalid ABI argument")
+    bin.append(value)
+    return bin.byte0(0)
+
+func log_file(id: Int, suffix: borrow String, data: wire.View) -> Int
+uses io:
+    return retain(str.join(id, suffix, 0), data, 256)
+
+func launch(cmd: inout process.Command, label: borrow String, peer: Bool) -> Int
+uses io, link:
+    return capture(cmd, str.literal(label), peer)
+
+func capture(cmd: inout process.Command, id: Int, peer: Bool) -> Int
+uses io, link:
+    return collect(cmd, id, peer, false)
+
+// A refusal fixture inspects both streams, the exact exit and the
+// destination itself. Capture and wait failures are always fatal.
+func collect(cmd: inout process.Command, id: Int, peer: Bool, refusal: Bool) -> Int
+uses io, link:
+    log_file(id, ".argv", bin.view())
+    bin.rewind(0)
+    let result = supervised.run(cmd, output, errors, 45000)
+    process.close_command(cmd)
+    let out = wire.view(output, 0, result.stdout_len)
+    let err = wire.view(errors, 0, result.stderr_len)
+    log_file(id, ".out", out)
+    log_file(id, ".err", err)
+    bin.raw("45000\t")
+    bin.number(result.status)
+    bin.byte0(9)
+    bin.number(result.exit.status)
+    bin.byte0(9)
+    bin.number(result.exit.signal)
+    bin.byte0(9)
+    bin.number(result.exit.code)
+    bin.byte0(10)
+    log_file(id, ".exit", bin.view())
+    bin.rewind(0)
+    if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
+       !refusal && (err.len != 0 || peer && out.len != 0 || !peer && result.exit.code != 0):
+        stream.write(2, err)
+        return host.failure("ABI process failed: ", str.text(id))
+    return result.exit.code
+
+func version(exe: borrow String, name: borrow String) -> Int
+uses io, link:
+    var cmd = begin(exe, true)
+    arg(cmd, "--version")
+    return launch(cmd, name, false)
+
+func product(f: Fixture, mode: Int) -> Int
+uses io:
+    if mode == SYSV:
+        return str.literal("tetra.o")
+    if mode == WIN64:
+        return str.literal("win64.o")
+    var name = str.literal("libcallback")
+    if f.plain_cc:
+        name = str.literal("libcheck")
+    if mode == ARCHIVE:
+        return str.join(name, ".a", 0)
+    require(mode == SHARED, "unknown ABI product")
+    return str.join(name, ".so", 0)
+
+func artifact(name: Int) -> wire.View
+uses io:
+    let n = files.read(dir, str.text(name), scratch)
+    require(n > 0, "missing ABI product")
+    return wire.view(scratch, 0, n)
+
+func compile(mode: Int, level: Int, object: Int) -> Int
+uses io, link:
+    var cmd = begin("../tetra", false)
+    arg(cmd, "build")
+    arg(cmd, "--jobs")
+    arg(cmd, "1")
+    arg(cmd, "--target")
+    if mode == WIN64:
+        arg(cmd, "windows-x64")
+    else:
+        arg(cmd, "linux-x64")
+    arg(cmd, "--emit")
+    if mode == ARCHIVE:
+        arg(cmd, "staticlib")
+    else if mode == SHARED:
+        arg(cmd, "sharedlib")
+    else:
+        arg(cmd, "obj")
+    if level == 1:
+        arg(cmd, "-O0")
+    if level == 2:
+        arg(cmd, "-O3")
+    arg(cmd, "input.tetra")
+    arg(cmd, "-o")
+    if mode == WIN64:
+        arg(cmd, "tetra.obj")
+    else:
+        argument(cmd, str.text(object))
+    launch(cmd, "build", false)
+    if mode == ARCHIVE || mode == SHARED:
+        let data = artifact(object)
+        require(library_format(data, mode), "invalid ABI library")
+        require(library_format(data, ARCHIVE) != library_format(data, SHARED),
+            "ambiguous library format")
+        return 0
+    if mode == SYSV:
+        let raw = read(dir, "tetra.o")
+        require(!coff(raw), "wrong Linux ABI product")
+        let calls = relocations(raw, false)
+        require(calls > 0, "missing Linux ABI relocations")
+        return calls
+    let original = read(dir, "tetra.obj")
+    require(coff(original) && relocations(original, false) < 0, "wrong Windows ABI product")
+    record(str.literal("tetra.obj"), original)
+    var convert = begin("/usr/bin/objcopy", true)
+    arg(convert, "-I")
+    arg(convert, "pe-x86-64")
+    arg(convert, "-O")
+    arg(convert, "elf64-x86-64")
+    arg(convert, "tetra.obj")
+    arg(convert, "converted.o")
+    launch(convert, "convert", false)
+    let converted_bytes = read(dir, "converted.o")
+    record(str.literal("converted.o"), converted_bytes)
+    return converted(converted_bytes)
+
+func link_peer(f: Fixture, mode: Int, object: Int, negative: Bool) -> Int
+uses io, link:
+    var exe = "/usr/bin/cc"
+    if mode == WIN64 && f.variadic:
+        exe = "/usr/bin/clang"
+    var cmd = begin(exe, true)
+    if !f.plain_cc:
+        arg(cmd, "-O2")
+        arg(cmd, "-Wl,-z,noexecstack")
+    arg(cmd, "-o")
+    if negative:
+        arg(cmd, "wrong")
+        arg(cmd, "wrong.c")
+    else:
+        arg(cmd, "client")
+        arg(cmd, "client.c")
+    argument(cmd, str.text(paths.absolute(object)))
+    if mode == WIN64:
+        arg(cmd, "-DTETRA_TEST_WIN64=1")
+    if negative:
+        launch(cmd, "link-wrong", false)
+        let contrary_binary = read(dir, "wrong")
+        require(elf.elf(contrary_binary), "invalid contrary ABI client")
+        record(str.literal("wrong"), contrary_binary)
+        var wrong = begin("./wrong", false)
+        return launch(wrong, "negative", true)
+    launch(cmd, "link", false)
+    let binary = read(dir, "client")
+    require(elf.elf(binary), "invalid ABI client")
+    record(str.literal("client"), binary)
+    var peer = begin("./client", false)
+    return launch(peer, "positive", true)
+
+func trial(f: Fixture, mode: Int, level: Int) -> Int
+uses io, link:
+    let object = product(f, mode)
+    str.emit(f.parent)
+    if mode == WIN64:
+        bin.raw(".windows-x64")
+    else:
+        bin.raw(".linux-x64")
+        if mode == ARCHIVE || mode == SHARED:
+            bin.byte0(46)
+            str.emit(object)
+    if level == 0:
+        bin.raw(".default")
+    else if level == 1:
+        bin.raw(".O0")
+    else:
+        bin.raw(".O3")
+    let id = str.capture(0)
+    stream.write(2, str.text(id))
+    stream.write(2, wire.text_view("\n"))
+    enter(files.create_dir(root, str.text(id)))
+    current = id
+    save("input.tetra", str.text(f.source))
+    save("client.c", str.text(f.peer))
+    save("wrong.c", str.text(f.control))
+    let calls = compile(mode, level, object)
+    let bytes = artifact(object)
+    if mode != WIN64:
+        record(object, bytes)
+    let hash = str.intern(digest.hex(bytes))
+    let positive = link_peer(f, mode, object, false)
+    let negative = link_peer(f, mode, object, true)
+    require(hash == str.intern(digest.hex(artifact(object))) &&
+        f.source == str.intern(read(dir, "input.tetra")) &&
+        f.peer == str.intern(read(dir, "client.c")) &&
+        f.control == str.intern(read(dir, "wrong.c")), "ABI input changed during comparison")
+    str.emit(id)
+    bin.byte0(9)
+    str.emit(hash)
+    bin.byte0(9)
+    if mode == ARCHIVE || mode == SHARED:
+        bin.raw("n/a")
+    else:
+        bin.number(calls)
+    bin.byte0(9)
+    bin.number(positive)
+    bin.byte0(9)
+    bin.number(negative)
+    bin.byte0(9)
+    bin.number(f.failure)
+    if positive == 0 && negative == f.failure:
+        bin.raw("\tpassed\n")
+    else:
+        failures += 1
+        bin.raw("\tfailed\n")
+    rows[total] = str.capture(0)
+    total += 1
+    current = 0
+    linux.close(dir as i64)
+    return enter(root)
+
+func stage(compiler: Int, pin: Int, dest: Int) -> Int
+uses io:
+    let n = files.read(-100, host.argument_view(compiler), scratch)
+    require(n > 0, "cannot read native compiler")
+    let binary = wire.view(scratch, 0, n)
+    let expected = str.intern(host.argument_view(pin))
+    require(elf.compiler(binary) && expected == str.intern(digest.hex(binary)),
+        "unexpected native compiler")
+    elf.assets(binary)
+    linux.syscall1(95u64, 63u64)
+    root = paths.directories(paths.absolute(str.intern(host.argument_view(dest))), true)
+    enter(root)
+    retain(str.literal("tetra"), binary, 320)
+    return expected
+
+func peers(compiler: Int, pin: Int, dest: Int) -> Int
+uses io, link:
+    let aggregate = fixture(false)
+    let values = fixture(true)
+    let packed = library(false)
+    let callbacks = library(true)
+    let expected = stage(compiler, pin, dest)
+    version("/usr/bin/cc", "cc")
+    version("/usr/bin/clang", "clang")
+    version("/usr/bin/objcopy", "objcopy")
+    for level in 0..<3:
+        trial(aggregate, SYSV, level)
+        trial(aggregate, WIN64, level)
+        trial(values, SYSV, level)
+        trial(values, WIN64, level)
+        trial(packed, ARCHIVE, level)
+        trial(packed, SHARED, level)
+        trial(callbacks, ARCHIVE, level)
+        trial(callbacks, SHARED, level)
+    require(total == 24, "incomplete ABI trials")
+    bin.raw("case\tlink_input_sha256\trelocations\texit\tcontrol\texpected_control\toutcome\n")
+    return finish(expected)
+
+func finish(expected: Int) -> Int
+uses io:
+    require(expected == str.intern(digest.hex(read(root, "tetra"))), "changed compiler")
+    for i in 0..<total:
+        str.emit(rows[i])
+    save("observations.tsv", bin.view())
+    bin.send(1)
+    bin.rewind(0)
+    for i in 0..<recorded:
+        str.emit(entries[i])
+    var manifest = "evidence.sha256"
+    if failures != 0:
+        manifest = "failed.sha256"
+    files.create_mode(root, str.terminated(str.literal(manifest)), bin.view(), 256)
+    linux.close(root as i64)
+    return require(failures == 0, "C ABI observations differ")
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    let first = host.next_arg(0)
+    let second = host.next_arg(first)
+    str.start()
+    scratch = wire.allocate(16777217)
+    output = wire.allocate(1048577)
+    errors = wire.allocate(1048577)
+    defer:
+        wire.close(errors)
+        wire.close(output)
+        wire.close(scratch)
+    require(scratch.status == 0 && errors.status == 0 && output.status == 0, "ABI buffers")
+    if first < end && host.argument(first, "audit") && second == end:
+        return audit()
+    if first < end && host.argument(first, "inspect"):
+        require(second < end && host.next_arg(second) == end, "abi inspect DIR")
+        return inspect_products(second)
+    let artifacts = first < end && host.argument(first, "products")
+    let linking = first < end && host.argument(first, "system")
+    var compiler = first
+    if artifacts || linking:
+        compiler = second
+    let pin = host.next_arg(compiler)
+    let dest = host.next_arg(pin)
+    if dest >= end || host.next_arg(dest) != end:
+        return host.usage_error("abi audit | inspect DIR | [products|system] COMPILER SHA256 DIR")
+    if linking:
+        return system_links(compiler, pin, dest)
+    if artifacts:
+        return products(compiler, pin, dest)
+    return peers(compiler, pin, dest)

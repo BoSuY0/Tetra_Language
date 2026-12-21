@@ -1,0 +1,88 @@
+// Each test module must resolve its own helper and the same package
+// dependency. An unrelated package with identical names is independent.
+module main
+
+func test_project(name: borrow String, other: Bool) -> Int
+uses io:
+    let root = files.create_dir(-100, wire.text_view(name))
+    let dir = files.create_dir(root, wire.text_view("tests"))
+    defer:
+        linux.close(root as i64)
+    bin.rewind(0)
+    bin.raw("manifest \"tetra.capsule.v1\"\ncapsule Example:\n    id \"tetra://example/")
+    bin.raw(name)
+    bin.raw("\"\n    version \"0.1.0\"\n    entry \"subject.t4\"\n    source \".\"\n")
+    bin.raw("    target \"linux-x64\"\n")
+    bin.raw("    permission \"io\"\n")
+    files.create_mode(root, str.terminated(str.literal("Capsule.t4")), bin.view(), 384)
+    let shared = "module subject\nvar n: Int\npub func next() -> Int:\n    n += 1\n"
+    if other:
+        put(root, "subject.t4", shared, "    return n + 6\n")
+        put(dir, "a.t4", "module tests.a\nimport subject as s\n",
+            "test \"shared\":\n    print(\"Z\")\n    expect s.next() == 7\n")
+    else:
+        put(root, "subject.t4", shared, "    return n\n")
+        put(dir, "a.t4", "module tests.a\nimport subject as s\nfunc helper() -> Int:\n",
+            "    return s.next()\ntest \"shared\":\n    print(\"X\")\n    expect helper() == 1\n")
+        put(dir, "b.t4", "module tests.b\nimport subject as s\nfunc helper() -> Int:\n",
+            "    return s.next()+1\ntest \"shared\":\n    print(\"Y\")\n    expect helper()==2\n")
+    return dir
+
+func project_run(group: Bool, invalid: Bool) -> Int
+uses io, link:
+    var cmd = process.command("./compiler")
+    argument(cmd, str.literal("test"))
+    argument(cmd, str.literal("--test-bundle"))
+    argument(cmd, str.literal("--test-products"))
+    argument(cmd, str.literal("--timings"))
+    argument(cmd, str.literal("--nocapture"))
+    argument(cmd, str.literal("--require-tests"))
+    argument(cmd, str.literal("--report=json"))
+    if invalid:
+        argument(cmd, str.literal("--jobs=1"))
+    else:
+        argument(cmd, str.literal("--jobs=4"))
+    if group:
+        argument(cmd, str.literal("--test-package"))
+    argument(cmd, str.literal("left/tests"))
+    argument(cmd, str.literal("right/tests"))
+    if invalid:
+        invoke(cmd, 1, "X4:24: 'helper': unknown identifier")
+        require(contains_error("retrying files separately") == group &&
+            contains_error("cache_eligible=1"), "incorrect package rejection or retry")
+        return 0
+    invoke(cmd, 0, "")
+    require(doc.integer(output, 0, "passed") == 3 && contains_error("XYZtest timings:"),
+        "changed package execution")
+    if group:
+        require(contains_error("shared_modules=1") && contains_error("cache_eligible=2"),
+            "did not share a package runner")
+    else:
+        require(contains_error("cache_eligible=3"), "expected three file runners")
+    let at = doc.field(output, 0, "results")
+    var row = unit_row(at + 1, "left/tests/a.t4", 0, 0)
+    row = unit_row(row, "left/tests/b.t4", 0, 0)
+    row = unit_row(row, "right/tests/a.t4", 0, 0)
+    require(row == doc.token(output, at).next, "unexpected package results")
+    let first = doc.field(output, 0, "files") + 1
+    let next = doc.token(output, first).next
+    let hash = value(first, "product_sha256")
+    require((hash == value(next, "product_sha256")) == group &&
+        hash != value(doc.token(output, next).next, "product_sha256"), "wrong package image")
+    return 0
+
+func package_checks() -> Int
+uses io, link:
+    let dir = test_project("left", false)
+    linux.close(test_project("right", true) as i64)
+    defer:
+        linux.close(dir as i64)
+    project_run(false, false)
+    project_run(true, false)
+    // A helper in the first root must remain invisible to the second.
+    bin.rewind(0)
+    bin.raw("module tests.b\nimport subject as s\ntest \"shared\":\n")
+    bin.raw("    expect s.next() == helper()\n")
+    replace_source(dir, "b.t4", bin.view())
+    project_run(false, true)
+    return project_run(true, true)

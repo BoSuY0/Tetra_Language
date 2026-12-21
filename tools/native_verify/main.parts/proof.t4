@@ -1,0 +1,134 @@
+// Summaries cross a process boundary as fixed-width hashes, never as
+// process-local string IDs. Only the child enters a historical source tree.
+module main
+
+var config_hash: Int
+var expected_decisions: [32768]Int
+var expected_opaque: [32768]Bool
+
+func configuration() -> Int
+uses io:
+    bin.rewind(0)
+    var i = 0
+    while i < items:
+        let path = sources.path(i)
+        if bin.pos() > 16777140 - path.len:
+            return reject("configuration index too large")
+        bin.word(path.len)
+        bin.append(path)
+        if shared_input(path):
+            str.emit(hashes[i])
+        i += 1
+    if input_document != 0:
+        bin.word(0)
+        str.emit(input_document)
+        str.emit(declared_digest)
+    let id = str.intern(digest.hex(bin.view()))
+    bin.rewind(0)
+    return id
+
+func read_worker(pid: Int, fd: Int) -> Int
+uses io:
+    if worker.wait(pid, true) != 0:
+        return -1
+    worker.seal(fd)
+    if linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        return reject("cannot read verification worker output")
+    return files.contents(fd, scratch)
+
+func worker_hash(offset: Int) -> Int
+uses io:
+    let bytes = wire.view(scratch, offset, 64)
+    if !hash_value(bytes):
+        return reject("invalid verification worker digest")
+    return str.intern(bytes)
+
+func image_facts(d: inout doc.Document, fd: Int, id: Int) -> Int
+uses io:
+    let pipe = worker.memory()
+    defer:
+        linux.close(pipe as i64)
+    let pid = worker.fork()
+    if pid == 0:
+        archived_image(d, fd, id)
+        if with_graph:
+            let config = configuration()
+            str.emit(config)
+            var row = 0
+            while row < total:
+                str.emit(unit_hash[row])
+                if always[row]:
+                    bin.byte0(1)
+                else:
+                    bin.byte0(0)
+                row += 1
+            bin.send(pipe)
+        linux.syscall1(231u64, 0u64)
+    let n = read_worker(pid, pipe)
+    if n < 0:
+        return reject("invalid historical source evidence")
+    if !with_graph:
+        return 0
+    if n != 64 + 65 * total:
+        return reject("missing historical unit fingerprints")
+    config_hash = worker_hash(0)
+    var i = 0
+    while i < total:
+        unit_hash[i] = worker_hash(64 + i * 65)
+        always[i] = wire.byte_at(scratch, 128 + i * 65) != 0
+        i += 1
+    return 0
+
+// Each reused result must lead to a real passing test in the same context.
+// Read one parent at a time, with descending IDs to rule out cycles.
+func check_deltas(d: inout doc.Document) -> Int
+uses io:
+    while partial:
+        if !prior_complete:
+            return reject("partial run without a complete graph")
+        let parent = base_id
+        let proof = base_receipt
+        let binary = prior_compiler
+        let registry_hash = prior_registry
+        let config = config_hash
+        let width = jobs
+        let enabled = cache
+        var i = 0
+        while i < total:
+            base_units[i] = unit_hash[i]
+            expected_opaque[i] = always[i]
+            expected_decisions[i] = decisions[i]
+            i += 1
+        trial = 0
+        previous = 0
+        mixed = false
+        changed = false
+        let fd = open_prior(parent)
+        let status = inspect_prior(d, fd, parent)
+        if status != 0 || receipt_hash != proof || prior_parent != 0 || !with_graph ||
+           !prior_complete || prior_registry != registry_hash || binary != prior_compiler ||
+           jobs != width || cache != enabled:
+            return reject("missing or incompatible selection proof")
+        image_facts(d, fd, parent)
+        linux.close(fd as i64)
+        if config != config_hash:
+            return reject("configuration changed across partial runs")
+        i = 0
+        while i < total:
+            let action = decide(base_units[i], unit_hash[i], expected_opaque[i])
+            if action != expected_decisions[i]:
+                return mismatch(i, "unproven historical selection")
+            i += 1
+    return 0
+
+func verify_proof(d: inout doc.Document, fd: Int, id: Int) -> Int
+uses io:
+    image_facts(d, fd, id)
+    if partial:
+        let pid = worker.fork()
+        if pid == 0:
+            check_deltas(d)
+            linux.syscall1(231u64, 0u64)
+        if worker.wait(pid, true) != 0:
+            return reject("invalid partial proof chain")
+    return 0

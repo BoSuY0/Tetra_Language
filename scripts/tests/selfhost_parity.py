@@ -28,10 +28,37 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def files(roots, *suffixes):
-    args = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots]
-    for name in sorted(subprocess.check_output(args).decode().split("\0")):
-        if name and name.endswith(suffixes) and Path(name).is_file():
+def restore(snapshot, destination, ledger):
+    """Copy only the ledger's inputs. Unlisted files must not affect import resolution."""
+    manifest = (snapshot / "original.sha256").read_bytes()
+    if digest(manifest) != pinned(ledger, "6,681 starting files"):
+        raise ValueError("starting file manifest fingerprint mismatch")
+    source = (snapshot / "original").resolve(strict=True)
+    names = []
+    for line in manifest.decode().splitlines():
+        expected, name = line.split("  ", 1)
+        path = source / name
+        if (Path(name).is_absolute() or ".." in Path(name).parts or
+                path.resolve(strict=True) != path or not path.is_file()):
+            raise ValueError(f"invalid frozen input: {name}")
+        data = path.read_bytes()
+        if digest(data) != expected:
+            raise ValueError(f"frozen input fingerprint mismatch: {name}")
+        output = destination / name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("xb") as handle:
+            handle.write(data)
+        names.append(name)
+    return names
+
+
+def files(roots, *suffixes, root=ROOT, names=None):
+    if names is None:
+        args = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *roots]
+        names = subprocess.check_output(args, cwd=root).decode().split("\0")
+    prefixes = tuple(directory + "/" for directory in roots)
+    for name in sorted(names):
+        if name.startswith(prefixes) and name.endswith(suffixes) and (root / name).is_file():
             yield Path(name)
 
 
@@ -50,10 +77,10 @@ def literals(data):
         yield match.start(), value
 
 
-def inventory():
+def inventory(root=ROOT, names=None):
     cases = {}
-    for path in files(TESTS, "_test.go"):
-        data = path.read_text()
+    for path in files(TESTS, "_test.go", root=root, names=names):
+        data = (root / path).read_text()
         for offset, source in literals(data):
             source = source.strip("\n")
             if not ENTRY.search(source) or TEMPLATE.search(source) or "\0" in source:
@@ -62,12 +89,12 @@ def inventory():
             value = dict(path=str(path), line=data.count("\n", 0, offset) + 1, src=source + "\n")
             if cases.setdefault(key, value)["src"] != value["src"]:
                 raise ValueError(f"collision at {key}")
-    for path in files(PROGRAMS, ".t4", ".tetra", ".t4src"):
+    for path in files(PROGRAMS, ".t4", ".tetra", ".t4src", root=root, names=names):
         capsule = path.name == "Capsule.t4"
-        if not capsule and not ENTRY.search(path.read_text(errors="replace")):
+        if not capsule and not ENTRY.search((root / path).read_text(errors="replace")):
             continue
         name = str(path.parent if capsule else path)
-        cases[name] = dict(path=name, hash=digest(path.read_bytes()))
+        cases[name] = dict(path=name, hash=digest((root / path).read_bytes()))
     return {key: cases[key] for key in sorted(cases)}
 
 
@@ -129,15 +156,15 @@ def decisions(ledger, expected):
     return notes
 
 
-def legacy_targets(ledger, cases):
+def legacy_targets(ledger, cases, root=ROOT, names=None):
     """The frozen legacy app manifests have one target and a conventional entry."""
     inputs = {}
     targets = {}
-    for path in files(PROGRAMS, "Tetra.capsule"):
+    for path in files(PROGRAMS, "Tetra.capsule", root=root, names=names):
         entry = str(path.parent / "src/main.tetra")
         if entry not in cases:
             continue
-        raw = path.read_bytes()
+        raw = (root / path).read_bytes()
         inputs[str(path)] = digest(raw)
         target, = re.findall(r'(?m)^\s*target "([^"]+)"$', raw.decode())
         targets[entry] = target
@@ -216,7 +243,7 @@ def product_error(path, target="linux-x64"):
     return ""
 
 
-def compile_case(compiler, work, case, modes, target="linux-x64"):
+def compile_case(compiler, work, case, modes, target="linux-x64", root=ROOT):
     with tempfile.TemporaryDirectory(dir=work) as name:
         folder = Path(name)
         env = {"PATH": str(work / "empty"), "TMPDIR": name, "XDG_CACHE_HOME": name}
@@ -234,7 +261,7 @@ def compile_case(compiler, work, case, modes, target="linux-x64"):
             if mode == "build":
                 args.extend(["-O3", "-o", artifact])
             try:
-                proc = subprocess.run(args + [source], env=env, stdin=subprocess.DEVNULL,
+                proc = subprocess.run(args + [source], cwd=root, env=env, stdin=subprocess.DEVNULL,
                                       capture_output=True, timeout=45)
             except subprocess.TimeoutExpired:
                 results.append((mode, -1, "timeout"))
@@ -256,6 +283,7 @@ def compile_case(compiler, work, case, modes, target="linux-x64"):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("compiler", type=Path)
+    cli.add_argument("--frozen", type=Path, help="directory with original.sha256 and original/")
     cli.add_argument("--jobs", type=int, choices=range(1, 5), default=3)
     cli.add_argument("--mode", choices=["check", "build", "both"], default="both")
     cli.add_argument("--only", help="regular expression matching a key or source path")
@@ -268,10 +296,23 @@ def main():
         cli.error("run from the repository root")
     compiler = args.compiler.resolve(strict=True)
     ledger = LEDGER.read_text()
-    cases = inventory()
+    if not args.frozen:
+        return replay(cli, args, compiler, ledger, ROOT, None)
+    (ROOT / ".cache").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / ".cache", prefix="frozen-") as name:
+        root = Path(name)
+        try:
+            names = restore(args.frozen, root, ledger)
+        except (ValueError, OSError) as error:
+            cli.error(str(error))
+        return replay(cli, args, compiler, ledger, root, names)
+
+
+def replay(cli, args, compiler, ledger, root, names):
+    cases = inventory(root, names)
     if fingerprint(cases) != pinned(ledger, "Corpus SHA-256"):
         cli.error("corpus changed; use the frozen source inputs")
-    targets = legacy_targets(ledger, cases)
+    targets = legacy_targets(ledger, cases, root, names)
     modes = ["check", "build"] if args.mode == "both" else [args.mode]
     expected = {mode: verdicts(ledger, mode, cases) for mode in modes}
     notes = decisions(ledger, expected) if args.reviewed else {}
@@ -289,7 +330,8 @@ def main():
         (work / "empty").mkdir()
 
         def run(key):
-            return compile_case(compiler, work, cases[key], modes, targets.get(key, "linux-x64"))
+            return compile_case(compiler, work, cases[key], modes,
+                                targets.get(key, "linux-x64"), root)
 
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             for key, results in zip(keys, pool.map(run, keys), strict=True):

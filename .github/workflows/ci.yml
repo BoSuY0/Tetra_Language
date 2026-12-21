@@ -59,6 +59,11 @@ jobs:
           ./t doctor
           ./tetra check -I . tetra-compiler
           ./tetra smoke --target linux-x64 --run=true
+          go run ./tools/cmd/repo validate-test-report --run-native=./tetra \
+            --source-roots=examples,lib,packages --source-target=linux-x64 \
+            --source-jobs=4 \
+            > "$RUNNER_TEMP/native-tests.json"
+          TETRA_NATIVE_TEST_COMPILER="$PWD/tetra" go test -count=1 ./tools/internal/verify/native
           bash scripts/ci/standalone-cli.sh ./tetra
   fast-go-linux:
     if: github.event_name == 'push' || github.event_name == 'pull_request'

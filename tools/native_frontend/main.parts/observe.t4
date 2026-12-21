@@ -1,0 +1,263 @@
+module main
+
+func create(name: borrow String) -> Int
+uses io:
+    let fd = files.open_mode(dir, wire.text_view(name), 193, 384)
+    require(fd >= 0, "cannot create trace")
+    return fd
+
+func publish(name: borrow String) -> Int
+uses io:
+    files.create_mode(dir, str.terminated(str.literal(name)), bin.view(), 256)
+    return bin.rewind(0)
+
+func store_input(name: borrow String, data: wire.View) -> Int
+uses io:
+    let file = wire.text_view(name)
+    var fd = files.open_mode(dir, file, 193, 384)
+    if fd == -17:
+        fd = files.open(dir, file, 513)
+    require(fd >= 0 && files.kind(fd) == 8, "cannot open worker input")
+    stream.write(fd, data)
+    return require(linux.close(fd as i64) == 0i64, "cannot finish worker input")
+
+func field(n: Int) -> Int:
+    bin.byte0(9)
+    return bin.number(n)
+
+func matches(name: borrow String, expected: borrow String) -> Bool:
+    return doc.matches(report, doc.field(report, 0, name), expected)
+
+func lexical(message: wire.View) -> Bool:
+    return files.equal(message, "invalid UTF-8 encoding") ||
+        files.equal(message, "tabs are not supported in Flow indentation") ||
+        files.equal(message, "unterminated block comment") ||
+        files.equal(message, "digit separator must appear between digits") ||
+        files.equal(message, "unterminated or too deeply nested string interpolation") ||
+        files.equal(message, "unsupported escape in literal") ||
+        files.equal(message, "unterminated character") ||
+        files.equal(message, "unterminated string") || files.equal(message, "invalid source byte")
+
+func allowed(src: wire.View, reason: wire.View) -> Bool:
+    if !wire.put_view(report.body, 0, reason) || doc.parse(report, reason.len) != 0 ||
+       !matches("severity", "error"):
+        return false
+    let message = doc.string(report, doc.field(report, 0, "message"))
+    let incomplete = rejected_at < 0 && matches("code", "TETRA0001") &&
+        files.equal(message, "expected indented block after ':'")
+    if rejected_at >= 0:
+        if !matches("code", "TETRA0001") || !lexical(message):
+            return false
+    else if !incomplete && !matches("code", "TETRA_FMT001"):
+        return false
+    else if report.count == 7:
+        return files.equal(message, "unclosed delimiter") ||
+            files.equal(message, "unexpected closing delimiter") ||
+            files.equal(message, "expected an effect name") ||
+            files.equal(message, "cannot reorder annotated effects") ||
+            files.equal(message, "too many effects") || files.equal(message, "indentation limit")
+    if !incomplete && rejected_at < 0 && !files.equal(message, "mismatched delimiter") &&
+       !files.equal(message, "unexpected closing delimiter"):
+        return false
+    let name = doc.string(report, doc.field(report, 0, "file"))
+    if report.count != 13 || bin.compare(name, filename) != 0:
+        return false
+    let line = doc.integer(report, 0, "line")
+    let col = doc.integer(report, 0, "column")
+    var row = 1
+    var margin = 0
+    for i in 0..<src.len:
+        let c = wire.view_byte(src, i)
+        if row == line && i - margin + 1 == col:
+            if rejected_at >= 0:
+                return i == rejected_at
+            if incomplete:
+                var j = i
+                while j < src.len && wire.view_byte(src, j) != 10:
+                    if wire.view_byte(src, j) == 59:
+                        return col == 1
+                    j += 1
+                return false
+            return c == 41 || c == 93 || c == 125
+        if c == 10:
+            row += 1
+            margin = i + 1
+    return false
+
+// Negative length: explicit initial rejection. All other failures terminate
+// the campaign with the original input and worker observations still present.
+func observe(phase: borrow String, src: wire.View, dst: inout wire.Buffer) -> Int
+uses io, link:
+    let key = digest.hex(src)
+    var executable = "/proc/self/exe"
+    if phase == "memory-trial" || phase == "broker-trial":
+        executable = "/proc/self/fd/100"
+    var cmd = process.command(executable)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.arg(phase) == 0 &&
+        process.arg_view(cmd, key) == 0 && process.arg_view(cmd, filename) == 0,
+        "cannot prepare worker")
+    let run = capture.run(cmd, dst, errors, TIMEOUT)
+    process.close_command(cmd)
+    var out = wire.view(dst, 0, run.stdout_len)
+    let err = wire.view(errors, 0, run.stderr_len)
+    bin.number(index)
+    bin.byte0(9)
+    bin.raw(phase)
+    bin.byte0(9)
+    bin.append(key)
+    field(src.len)
+    field(run.status)
+    field(run.exit.status)
+    field(run.exit.signal)
+    field(run.exit.code)
+    field(out.len)
+    field(err.len)
+    bin.byte0(10)
+    bin.send(trace)
+    bin.rewind(0)
+    require(wire.valid_view(out) && wire.valid_view(err), "invalid worker capture")
+    stream.write(raw, src)
+    stream.write(raw, out)
+    stream.write(raw, err)
+    require(run.status == 0 && run.exit.status == 0 && run.exit.signal == 0,
+        "worker timeout, signal or capture error")
+    if encoding == CAPSULE:
+        require(bin.compare(response_slice(out, 0, 64), key) == 0,
+            "missing Capsule file identity")
+        out = response_slice(out, 64, out.len - 64)
+        if run.exit.code == 1 && out.len == 0:
+            return capsule_refusal(src, err)
+    if phase == "ir-control":
+        return control_result(run.exit.code, out, err)
+    if phase == "link-set" && negative_link(src):
+        require(run.exit.code == 1 && out.len == 0 && refusal(wire.view_byte(src, 0), err),
+            "unexpected link refusal")
+        return -1
+    if run.exit.code == 1 && phase == "format" && out.len == 0 && allowed(src, err):
+        return -1
+    if err.len != 0:
+        stream.write(2, err)
+    let n = out.len - 129
+    require(run.exit.code == 0 && err.len == 0 && n >= 0, "worker failed or incomplete")
+    let tag = wire.view_byte(out, n)
+    require(bin.compare(response_slice(out, n + 1, 64), key) == 0, "wrong worker input")
+    let observed = response_slice(out, 0, n)
+    let hash = digest.hex(observed)
+    require(bin.compare(response_slice(out, n + 65, 64), hash) == 0, "wrong worker payload")
+    if encoding > 0:
+        return inspect_encoding(src, observed, tag)
+    if phase == "actor-frame" || phase == "actor-identity":
+        return inspect_actor(src, wire.view(dst, 0, n), tag)
+    if phase == "link-set":
+        require(tag == 88 && n > 0, "missing linker observation")
+        return inspect_link(src, wire.view(dst, 0, n))
+    if phase == "parse-flow":
+        require(tag == 80 && n >= 9, "missing syntax projection")
+        return n
+    if phase == "lower":
+        require(tag == 76, "wrong lowering observation")
+        return inspect_lowering(src, n)
+    if phase == "mask" || phase == "remask":
+        return inspect_mask(src, dst, n, tag, phase == "remask")
+    if phase == "tokens":
+        require(tag == 84 && n >= 16 || tag == 82 && n == 2, "missing token transcript")
+        if tag == 82:
+            return -1
+        return n
+    if phase == "scan":
+        rejected_at = -1
+        require(n == 0 && tag == 69 || n == 2 && tag == 82, "invalid lexer observation")
+        if tag == 82:
+            rejected_at = wire.u16be_at(dst, 0)
+            require(rejected_at >= 0 && rejected_at < src.len, "invalid lexer error position")
+            return -1
+    else:
+        require(tag == 70, "invalid formatter observation")
+    return n
+
+func evaluate(src: wire.View) -> Int
+uses io, link:
+    if parse_target > 0:
+        return evaluate_syntax(src)
+    store_input("input", src)
+    if encoding == MANIFEST:
+        return observe("manifest", src, first)
+    if encoding == BROKER:
+        return observe("broker-trial", src, first)
+    if encoding == CAPSULE:
+        filename = capsule_file(src)
+        return observe("capsule", src, first)
+    if encoding == TOON:
+        return observe("toon", src, first)
+    if encoding == ORDERED:
+        return observe("ordered-json", src, first)
+    if encoding == STRICT:
+        return observe("strict-json", src, first)
+    if encoding == JSON_SCAN:
+        return observe("json-scan", src, first)
+    if encoding == MEMORY:
+        return observe("memory-trial", src, first)
+    if encoding == PG_FRAME:
+        return observe("pg-frame", src, first)
+    if encoding == HTTP:
+        return observe("http", src, first)
+    if encoding == HTML:
+        return observe("html", src, first)
+    if encoding == JSON_STRING:
+        return observe("json-string", src, first)
+    if encoding == JSON_VIEW:
+        return observe("json-view", src, first)
+    if actor_target == FRAME:
+        return observe("actor-frame", src, first)
+    if actor_target == IDENTITY:
+        return observe("actor-identity", src, first)
+    if linking:
+        return observe("link-set", src, first)
+    if controls:
+        return observe("ir-control", src, first)
+    if lowering:
+        return observe("lower", src, first)
+    if token_table:
+        return observe("tokens", src, first)
+    var n = 0
+    if masking:
+        n = observe("mask", src, first)
+    else:
+        let scan_result = observe("scan", src, first)
+        if !formatting:
+            return scan_result
+        n = observe("format", src, first)
+        require(scan_result == 0 || n < 0, "formatter accepted a lexer error")
+    if n < 0:
+        return -1
+    let printed = wire.view(first, 0, n)
+    store_input("first", printed)
+    var m = 0
+    if masking:
+        m = observe("remask", printed, second)
+    else:
+        m = observe("again", printed, second)
+    require(m == n && bin.compare(printed, wire.view(second, 0, m)) == 0,
+        "second pass differs from the first")
+    return n
+
+// Compare the reference decision and bytes separately from idempotence.
+// Never make a new golden file from a native observation.
+func compare(n: Int) -> Int
+uses io:
+    if index < 4:
+        format_seed(index)
+    else if index == 4:
+        bin.raw("func A() -> A:\n    return \"\\x0b\"\n")
+    else if index == 5:
+        bin.raw("func A() -> A:\n    return \"\\x08\"\n")
+    var same = n < 0 && index == 6 && missing_body(2)
+    if index < 6 && n >= 0:
+        same = bin.compare(bin.view(), wire.view(first, 0, n)) == 0
+    bin.rewind(0)
+    if !same:
+        host.message("reference formatter differs at index ")
+        host.number(index)
+        host.message("\n")
+        return 1
+    return 0

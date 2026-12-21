@@ -1,0 +1,212 @@
+module main
+
+var items: Int
+var hashes: [32768]Int
+var attempt_name: Int
+var reading_image: Bool
+
+func save(name: borrow String, bytes: wire.View) -> Int
+uses io:
+    let id = str.literal(name)
+    files.create_mode(attempt, str.terminated(id), bytes, 384)
+    if checkout >= 0:
+        return stage_evidence(id, bytes)
+    return 0
+
+func reserve() -> Int
+uses io:
+    reserve_record(".cache/native-verify", previous)
+    return files.create_dir(attempt, wire.text_view("image"))
+
+func reserve_record(folder: borrow String, prior: Int) -> Int
+uses io:
+    linux.syscall1(95u64, 63u64)
+    let mark = bin.pos()
+    bin.raw(folder)
+    bin.byte0(47)
+    bin.decimal64(clock.wall() as u64)
+    bin.byte0(45)
+    bin.number(linux.syscall0(39u64) as Int)
+    attempt_name = str.capture(mark)
+    if !record_id(attempt_name, folder) || prior != 0 && time_order(attempt_name, prior) <= 0:
+        return reject("invalid or out-of-order attempt time")
+    attempt = pathutil.directories(attempt_name, true)
+    stream.write(2, str.text(attempt_name))
+    stream.write(2, wire.text_view("\n"))
+    return attempt
+
+// Resolve each directory component relative to the open parent. New files
+// are exclusive to this attempt. Never rewrite a previous image.
+func copy_into(root: Int, path: wire.View, bytes: wire.View, mode: Int) -> Int
+uses io:
+    var parent = root
+    var first = 0
+    var i = 0
+    while i < path.len:
+        if wire.view_byte(path, i) == 47:
+            let next = files.directory(parent, pathutil.slice(path, first, i), true)
+            if parent != root:
+                linux.close(parent as i64)
+            if next < 0:
+                return reject("cannot create source directory")
+            parent = next
+            first = i + 1
+        i += 1
+    let fd = files.open_mode(parent, files.suffix(path, first), 193, mode)
+    if parent != root:
+        linux.close(parent as i64)
+    if fd < 0 || !stream.send(fd, bytes) || linux.close(fd as i64) != 0i64:
+        return reject("cannot write input snapshot")
+    return 0
+
+func content(parent: Int, path: wire.View, buf: inout wire.Buffer) -> wire.View
+uses io:
+    let fd = files.open(parent, path, 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        stream.write(2, path)
+        reject(": not a regular input")
+    let n = files.contents(fd, buf)
+    let name = str.terminated(str.intern(path))
+    if n < 0 || !files.current(parent, name.data) || linux.close(fd as i64) != 0i64:
+        stream.write(2, path)
+        reject(": changed, unreadable or oversized input")
+    return wire.view(buf, 0, n)
+
+func copy(root: Int, binary: wire.View) -> Int
+uses io:
+    var buf = wire.allocate(67108865)
+    defer:
+        wire.close(buf)
+    let exe = content(-100, binary, buf)
+    compiler = str.intern(digest.hex(exe))
+    copy_into(root, wire.text_view("compiler"), exe, 320)
+    linux.close(files.create_dir(root, wire.text_view("examples")) as i64)
+    linux.close(files.create_dir(root, wire.text_view("lib")) as i64)
+    linux.close(files.create_dir(root, wire.text_view("packages")) as i64)
+    snapshot = manifest(root, buf, previous != 0)
+    save("inputs.bin", bin.view())
+    bin.rewind(0)
+    if linux.syscall1(81u64, root as u64) != 0i64:
+        return reject("cannot enter input snapshot")
+    return linux.close(root as i64) as Int
+
+// History and source-gate can rebuild the manifest without writing files.
+// Only a live checkout may contain the known Surface import alias.
+func manifest(root: Int, buf: inout wire.Buffer, archived: Bool) -> Int
+uses io:
+    reading_image = archived
+    begin_capture()
+    load_inputs()
+    pin_declared()
+    sources.testing()
+    let found = walk_inputs(true)
+    items = sources.finish()
+    if items != found:
+        return reject("duplicate paths during source enumeration")
+    input_bytes = 0i64
+    var i = 0
+    while i < items:
+        let path = sources.path(i)
+        let data = source_content(path, buf)
+        input_bytes = sum_size(input_bytes, data.len as i64)
+        hashes[i] = str.intern(digest.hex(data))
+        if root >= 0:
+            copy_into(root, path, data, 256)
+        i += 1
+    sync_inputs(root, buf, true)
+    if walk_inputs(false) != items:
+        return reject("source file set changed during capture")
+    if input_document != 0:
+        sync_inputs(-1, buf, false)
+    else if has_inputs():
+        return reject("input manifest presence changed")
+    end_capture()
+    return manifest_digest()
+
+func manifest_digest() -> Int
+uses io:
+    bin.rewind(0)
+    var i = 0
+    while i < items:
+        let path = sources.path(i)
+        if bin.pos() > 16777140 - path.len:
+            return reject("input manifest exceeds capacity")
+        bin.word(path.len)
+        bin.append(path)
+        str.emit(hashes[i])
+        i += 1
+    if input_document != 0:
+        bin.word(0)
+        bin.raw("tetra.verify.inputs.v1")
+        str.emit(input_document)
+        str.emit(declared_digest)
+    return str.intern(digest.hex(bin.view()))
+
+// Independent of driver.tests: scan every eligible document, including
+// files which the compiler's discovery pass did not select.
+func declarations(path: wire.View, first: Int, expected: Int) -> Int
+uses io:
+    let fd = files.open(-100, path, 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        return reject("cannot read source declarations")
+    let size = host.read_document(fd)
+    if expected != 0 && str.intern(digest.hex(host.view(0, size))) != expected:
+        return reject("source snapshot changed")
+    if lex.document() != 0:
+        stream.write(2, path)
+        return reject(": cannot tokenize source")
+    var i = first
+    var ordinal = 0
+    var t = 1
+    while lex.kind(t) != 0:
+        if lex.kind(t) == 1 && lex.kind(t + 1) == 3 && (lex.eq(t, "test") || lex.eq(t, "bench")):
+            let colon = lex.eq(t + 2, ":")
+            if lex.kind(t + 3) == 0 || colon && (lex.line(t + 3) == lex.line(t + 2) ||
+               lex.col(t + 3) <= 1) || !colon && (!lex.eq(t + 2, "{") || lex.eq(t + 3, "}")):
+                stream.write(2, path)
+                return reject(": expected a nonempty test or benchmark body")
+            if lex.eq(t, "test"):
+                let mark = bin.pos()
+                product.string_data(t + 1)
+                let name = str.capture(mark)
+                if i == total || paths[i] != str.intern(path) || labels[i] != name ||
+                   indices[i] != ordinal:
+                    stream.write(2, path)
+                    stream.write(2, wire.text_view(": "))
+                    return mismatch(i, "source declarations differ from registry")
+                i += 1
+            ordinal += 1
+        t += 1
+    return i
+
+func reconcile_declarations(scan: Bool, verify: Bool) -> Int
+uses io:
+    var found = 0
+    for i in 0..<items:
+        let path = sources.path(i)
+        if scan && sources.source(path):
+            found = declarations(path, found, hashes[i])
+        else if verify:
+            let fd = files.open(-100, path, 2048)
+            if fd < 0 || files.kind(fd) != 8 || str.intern(digest.measure(fd).hash) != hashes[i]:
+                return reject("source snapshot changed")
+            linux.close(fd as i64)
+    if scan && found != total:
+        return mismatch(found, "missing registered declaration")
+    return found
+
+func verify_sources(scan: Bool) -> Int
+uses io:
+    if walk_inputs(false) != items:
+        return reject("source file set changed")
+    verify_inputs()
+    reconcile_declarations(scan, true)
+    return 0
+
+func verify_image(scan: Bool) -> Int
+uses io:
+    verify_sources(scan)
+    let exe = files.open(-100, wire.text_view("compiler"), 2048)
+    if exe < 0 || files.kind(exe) != 8 || str.intern(digest.measure(exe).hash) != compiler:
+        return reject("compiler snapshot changed")
+    return linux.close(exe as i64) as Int

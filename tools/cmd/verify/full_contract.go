@@ -444,6 +444,9 @@ func fullGoPackage(ctx context.Context, root, name, oid string) (string, error) 
 var fullRequiredInputs = []string{
 	fullTierSource, fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh",
 	"scripts/dev/selfhost.sh", "tetra-compiler/driver/target_matrix.t4",
+	"tetra-compiler/driver/tests.t4", "tetra-compiler/driver/results.t4",
+	"tools/internal/repocmd/validate-test-report/main.go",
+	"tools/internal/repocmd/validate-test-report/source.go",
 	"cli/internal/cmd/tetra_lsp_smoke.go", "compiler/driver/compiler_evidence_gates.go",
 	"examples/cli/smoke/basic/hello.tetra", "go.work", "go.mod", "compiler/go.mod", "cli/go.mod",
 	"tools/go.mod", "tools/internal/repocmd/validate-test-all-summary/main.go",
@@ -502,6 +505,11 @@ func fullInputRole(name string) string {
 	case slices.Contains([]string{"go.work", "go.work.sum", "go.mod", "go.sum"}, path.Base(name)):
 		return "discovery"
 	case strings.HasPrefix(name, "tools/cmd/validate-"),
+		strings.HasPrefix(name, "tools/internal/repocmd/validate-test-report/"),
+		slices.Contains([]string{"tetra-compiler/driver/tests.t4", "tetra-compiler/driver/results.t4",
+			"tetra-compiler/driver/case_host.t4", "tetra-compiler/driver/sources.t4",
+			"tetra-compiler/runtime/cases.t4", "tetra-compiler/runtime/pattern.t4",
+			"tetra-compiler/ir/suite.t4"}, name),
 		strings.HasPrefix(name, "tools/internal/repocmd/validate-linux-native-targets/"),
 		strings.HasPrefix(name, "tools/internal/repocmd/validate-ownership-audit/"),
 		strings.HasPrefix(name, "tetra-compiler/driver/target_"),
@@ -513,6 +521,8 @@ func fullInputRole(name string) string {
 		strings.HasSuffix(name, "_test.go"):
 		return "oracle"
 	case strings.Contains("/"+name, "/testdata/"),
+		(strings.HasPrefix(name, "lib/") || strings.HasPrefix(name, "packages/")) &&
+			(strings.HasSuffix(name, ".t4") || strings.HasSuffix(name, ".tetra")),
 		strings.HasPrefix(name, "compiler/tests/"),
 		strings.HasPrefix(name, "examples/"), strings.HasPrefix(name, "docs/benchmarks/"):
 		return "fixture"

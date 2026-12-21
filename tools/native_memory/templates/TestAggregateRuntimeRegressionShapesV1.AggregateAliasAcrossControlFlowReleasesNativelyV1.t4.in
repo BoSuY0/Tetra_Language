@@ -1,0 +1,29 @@
+
+struct Window:
+    bytes: []u8
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var raw: []u8 = core.make_u8(4096)
+    var i: Int = 0
+    while i < 4:
+        raw[i] = i + 9
+        i = i + 1
+    let window: Window = Window(bytes: raw)
+    var total: Int = 0
+    var j: Int = 0
+    while j < 4:
+        total = total + window.bytes[j]
+        j = j + 1
+    if total == 42:
+        return 0
+    return total
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

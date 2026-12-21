@@ -1,0 +1,6 @@
+// Linux x64 trial pair from tools/native_bootstrap/linux-x64.json.
+// Never take the expected identity from a file in the invoking project.
+module tools.native_launch.pair
+
+pub const CC: String = "1975fcb0c710b9ba7da1642287162b73b58eb2058862a918b45f905fd011eb02"
+pub const VERIFY: String = "636232f102ac16b3758df8a62f0c0ae305d2f4cbaa6650b1fe3e3e347c15fb17"

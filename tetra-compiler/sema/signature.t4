@@ -4,7 +4,7 @@ module sema.signature
 
 import frontend.lexer as lex
 import lib.core.wire as wire
-import link.image as bin
+import runtime.output as bin
 import runtime.host as host
 import sema.effects as grants
 import sema.intervals as spans

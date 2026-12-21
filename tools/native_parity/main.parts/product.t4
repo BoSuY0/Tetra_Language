@@ -1,0 +1,33 @@
+module main
+
+func validate_product(target_id: Int, mode: Int, v: wire.View) -> Int
+uses io:
+    if str.is(target_id, "linux-x64"):
+        if mode & 64 == 0 || !product_elf.elf(v):
+            return BAD_ELF
+    else:
+        let wasi = str.is(target_id, "wasm32-wasi")
+        if (!wasi && !str.is(target_id, "wasm32-web")) || !wasm_product(v, wasi):
+            return BAD_WASM
+    return ACCEPT
+
+func product(path: Int, target_id: Int, code: Int) -> Int
+uses io:
+    if code != 0:
+        let leaf = files.open(-100, str.text(path), 0x200000)
+        if leaf >= 0:
+            linux.close(leaf as i64)
+        if leaf != -2:
+            return LEFTOVER
+        return REJECT
+    let fd = files.open(-100, str.text(path), 2048)
+    if fd < 0:
+        return MISSING
+    defer:
+        linux.close(fd as i64)
+    if files.kind(fd) != 8:
+        return MISSING
+    let n = files.contents(fd, product_bytes)
+    if n < 0:
+        return MISSING
+    return validate_product(target_id, files.permissions(fd), wire.view(product_bytes, 0, n))

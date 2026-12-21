@@ -1,7 +1,7 @@
 // Stable capability order for signatures and declarations.
 module sema.effects
 
-import link.image as bin
+import runtime.output as bin
 
 const MASKS: [14]i32 = [32, 2, 16, 512, 8192, 1, 4, 128, 8, 1024, 4096, 64, 2048, 256]
 

@@ -1,0 +1,114 @@
+// The worker uses the library's scalar codec, native strict preflight and
+// sorted view. The parent separately tokenizes the original bytes.
+module main
+
+func scan_limits(i: Int) -> view.Limits:
+    if i == 0 || i == 2:
+        return view.Limits(bytes: 67108864, depth: 256, items: 1000000,
+            keys: 100000, values: 2000000, string_bytes: 16777216)
+    if i == 3:
+        return view.Limits(bytes: 400, depth: 3, items: 3, keys: 3, values: 12, string_bytes: 4)
+    var limits = view.Limits(bytes: 0, depth: 0, items: 0, keys: 0, values: 0, string_bytes: 0)
+    if i == 4:
+        limits.values = 6
+    if i == 5:
+        limits.depth = 1
+    return limits
+
+func scan_decisions(
+    src: borrow wire.Buffer, n: Int, tokens: inout wire.Buffer, region: inout wire.Buffer
+) -> Int
+uses io:
+    let fast = strict_json.scan(src, n, true, tokens, region)
+    let walk = strict_json.scan(src, n, false, tokens, region)
+    for i in 0..<6:
+        let limits = scan_limits(i)
+        let ok = strict_json.accepts(fast, limits)
+        let full = strict_json.accepts(walk, limits)
+        require(!ok || full, "fast JSON acceptance contradicts token walk")
+        // scanAccepts itself has no byte limit. Validate checks it first.
+        let fits = limits.bytes == 0 || n <= limits.bytes
+        let accepted = strict_json.validate(src, n, limits, tokens, region)
+        require(accepted == (fits && full), "strict JSON validation differs from token walk")
+        bit(ok)
+        bit(accepted)
+    return JSON_SCAN
+
+// An unrepresentable number rejects the typed decode, not the document.
+// Encode IEEE 754 bits, including the sign of a rounded zero.
+func typed_number(raw: wire.View) -> Bool
+uses mem, alloc:
+    var bytes = core.make_u8(raw.len)
+    for i in 0..<raw.len:
+        bytes[i] = wire.view_byte(raw, i) as u8
+    unsafe:
+        let text = core.string_view_u8_unchecked(bytes)
+        let result = decimal.parse(text)
+        if !result.ok:
+            return false
+        let bits = core.f64_bits(result.value)
+        bin.byte0(100)
+        little64(bits)
+    return true
+
+func typed_text(raw: wire.View) -> Int:
+    bin.byte0(115)
+    return blob(raw)
+
+func typed_value(
+    src: borrow wire.Buffer, tokens: borrow wire.Buffer, region: borrow wire.Buffer,
+    total: Int, at: Int
+) -> Bool
+uses mem, alloc:
+    let v = codec.value_at(tokens, at, total)
+    if v.kind == codec.STRING:
+        typed_text(view.string_at(src, region, at))
+    else if v.kind == codec.NUMBER:
+        return typed_number(wire.view(src, v.start, v.end - v.start))
+    else if v.kind == codec.ARRAY:
+        bin.byte0(91)
+        var item = at + 1
+        while item < v.next:
+            if !typed_value(src, tokens, region, total, item):
+                return false
+            item = codec.value_at(tokens, item, total).next
+        bin.byte0(93)
+    else if v.kind == codec.OBJECT:
+        bin.byte0(123)
+        var key = view.first_key(tokens, at)
+        while key != 0:
+            typed_text(view.string_at(src, region, key))
+            if !typed_value(src, tokens, region, total, key + 1):
+                return false
+            key = view.next_key(key)
+        bin.byte0(125)
+    else:
+        bin.byte0(wire.byte_at(src, v.start))
+    return true
+
+func strict_trial(mode: Int, src: borrow wire.Buffer, n: Int) -> Int
+uses io, mem, alloc:
+    var tokens = wire.allocate(16 * view.LIMIT)
+    var region = wire.allocate(n + 1)
+    defer:
+        wire.close(tokens)
+        wire.close(region)
+    require(tokens.status == 0 && region.status == 0, "strict JSON workspace")
+    if mode == JSON_SCAN:
+        return scan_decisions(src, n, tokens, region)
+    var limits = view.Limits(bytes: 1048576, depth: 64, items: 4096,
+        keys: 4096, values: 8192, string_bytes: 65536)
+    if !strict_json.validate(src, n, limits, tokens, region):
+        bin.byte0(0)
+        return STRICT
+    // Empty containers at depth 64 are valid. The view counts the container
+    // itself, whereas the strict limit counts only enclosing containers.
+    limits.depth += 1
+    let stats = view.parse_extended(src, n, tokens, region, limits)
+    require(stats.count > 0, "strict validation accepted invalid JSON")
+    let mark = bin.pos()
+    bin.byte0(1)
+    if !typed_value(src, tokens, region, stats.count, 0):
+        bin.rewind(mark)
+        bin.byte0(2)
+    return STRICT

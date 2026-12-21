@@ -1,0 +1,110 @@
+// Closed-schema validators for repository reports. No compiler or reference
+// subprocess participates in a verdict.
+module main
+
+import driver.document as doc
+import driver.flags as flags
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import driver.target_probe as probe
+import driver.toon_decode as toon
+import driver.toon_v33 as spaces
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as encoding
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const USAGE: String = "validate-smoke-list --report FILE [--format FORMAT] [--examples-root DIR]"
+var report: doc.Document
+var scratch: wire.Buffer
+var nested: Bool
+var shadow: Bool
+var local_summary: Bool
+var cli_report: Int
+
+func reject(message: borrow String, detail: wire.View) -> Int
+uses io:
+    if !shadow:
+        return host.failure(message, detail)
+    // A later evidence error cannot erase an already bound failure.
+    if primary_step != 0:
+        return finish_failure()
+    bin.rewind(0)
+    bin.raw(message)
+    if detail.len <= 65536:
+        bin.append(detail)
+    return host.error_status(2, "SHADOW INCOMPLETE: ", bin.view())
+
+func problem(prefix: borrow String, name: Int, suffix: borrow String) -> Int
+uses io:
+    if str.text(name).len > 65536:
+        return host.fail("report value too long for diagnostic")
+    bin.rewind(0)
+    str.emit(name)
+    bin.raw(suffix)
+    return host.failure(prefix, bin.view())
+
+func invalid(reason: borrow String, name: Int) -> Int
+uses io:
+    if shadow:
+        return reject(reason, str.text(name))
+    if str.text(name).len > 65536:
+        return host.fail("report field too long for diagnostic")
+    bin.rewind(0)
+    bin.raw(reason)
+    encoding.quoted(str.text(name))
+    if nested:
+        return host.failure("invalid nested capture: ", bin.view())
+    if local_summary:
+        return host.failure("invalid test-all summary: ", bin.view())
+    if cli_report != 0:
+        return host.failure("invalid CLI report: ", bin.view())
+    return host.failure("invalid smoke list report: ", bin.view())
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return reject(reason, wire.text_view(""))
+    return 0
+
+func main() -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    let command = host.next_arg(0)
+    if command < end && host.argument(command, "validate-test-all-summary"):
+        return check_summary(host.next_arg(command))
+    if command < end && host.argument(command, "audit-nested"):
+        nested = true
+        return audit_nested(host.next_arg(command), end)
+    if command < end && host.argument(command, "validate-manifest"):
+        cli_report = str.literal("validate-manifest")
+        return validate_manifest(host.next_arg(command))
+    if command < end && host.argument(command, "smoke-report-to-checklist"):
+        cli_report = str.literal("smoke-report-to-checklist")
+        return check_smoke_report(host.next_arg(command))
+    if command < end && cli_command(command):
+        cli_report = str.intern(host.argument_view(command))
+        return validate_cli(host.next_arg(command))
+    if command >= end || !host.argument(command, "validate-smoke-list"):
+        return host.usage_error(USAGE)
+    let rc = flags.parse(host.next_arg(command), "report: format: examples-root:")
+    if rc != 0:
+        return rc
+    if flags.size() != 0:
+        return host.usage_error(USAGE)
+    let path = flags.value("report")
+    if path == 0:
+        return host.usage_error("error: --report is required")
+    read_report(path, flags.value("format"))
+    defer:
+        doc.close(report)
+        wire.close(scratch)
+    return smoke_list(flags.value("examples-root"))

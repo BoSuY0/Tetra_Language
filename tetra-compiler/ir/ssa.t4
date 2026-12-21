@@ -5,7 +5,6 @@ module ir.ssa
 import frontend.lexer as lex
 import ir.code as ir
 import ir.memory as graph
-import link.image as bin
 import link.product as product
 import opt.stack as stack
 import runtime.host as host

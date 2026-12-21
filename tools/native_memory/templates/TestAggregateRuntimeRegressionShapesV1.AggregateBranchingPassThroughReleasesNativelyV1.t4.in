@@ -1,0 +1,36 @@
+
+struct Cat:
+    words: []i32
+    bytes: []u8
+    count: Int
+
+func cat_empty(words: []i32, bytes: []u8, tag: Int) -> Cat:
+    return Cat(words: words, bytes: bytes, count: tag)
+
+func cat_append(cat: inout Cat, key: Int) -> Int:
+    cat.count = cat.count + key
+    return cat.count
+
+func build(words: []i32, bytes: []u8, tag: Int) -> Cat:
+    var cat: Cat = cat_empty(words, bytes, tag)
+    if bytes.len < 4:
+        return cat_empty(words, bytes, 0)
+    let _first: Int = cat_append(cat, 1)
+    return cat
+
+func step(n: Int) -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(4)
+    var bytes: []u8 = core.make_u8(4096)
+    bytes[0] = 7
+    let cat: Cat = build(words, bytes, 41)
+    return cat.bytes[0] - 7
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var acc: Int = 0
+    while i < {{SOAK_ROUNDS}}:
+        acc = acc + step(1)
+        i = i + 1
+    return acc

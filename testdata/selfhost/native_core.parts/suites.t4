@@ -1,0 +1,85 @@
+module main
+
+func wasm_row(at: Int, target0: Int, name: borrow String) -> Int
+uses io:
+    let expected = str.join(target0, " ", str.literal(name))
+    require(string(at, "name") == expected, "wrong WebAssembly ABI name")
+    return outcome(at, 0)
+
+func abi(target0: borrow String) -> Int
+uses io, link:
+    let id = str.literal(target0)
+    let prefix = str.join(0, "test -I . --target ", id)
+    parsed(str.join(prefix, " --abi --format=json", 0), 0)
+    require(string(0, "target") == id, "wrong WebAssembly ABI target")
+    var pos = results(5, 5)
+    pos = wasm_row(pos, id, "target model")
+    pos = wasm_row(pos, id, "slot ABI metadata")
+    pos = wasm_row(pos, id, "struct/enum/slice/String return layout")
+    pos = wasm_row(pos, id, "call boundary validation")
+    return wasm_row(pos, id, "FFI repr(C) boundary policy")
+
+var labels: [39]Int
+
+func suite(prefix: Int, suffix: borrow String, count: Int) -> Int
+uses io:
+    let path = str.join(str.join(0, "tetra:", prefix), "-", str.literal(suffix))
+    let start = str.text(str.join(prefix, " ", 0))
+    var file = array("files", 15)
+    var seen = 0
+    for i in 0..<15:
+        if string(file, "filename") == path:
+            counts(file, count, count)
+            seen += 1
+        file = next(file)
+    require(seen == 1, "missing or repeated target suite")
+    var at = results(140, 140)
+    var n = 0
+    for j in 0..<140:
+        if string(at, "filename") == path:
+            let label0 = string(at, "name")
+            let head = paths.slice(str.text(label0), 0, start.len)
+            require(n < count && bin.compare(head, start) == 0 && integer(at, "index") == n,
+                "wrong target check order or name")
+            for k in 0..<n:
+                require(labels[k] != label0, "duplicate target check")
+            labels[n] = label0
+            outcome(at, 0)
+            n += 1
+        at = next(at)
+    return require(n == count, "incomplete target checks")
+
+func matrix(prefix: borrow String, layout: Int, atomic: Int) -> Int
+uses io:
+    let id = str.literal(prefix)
+    suite(id, "abi", layout)
+    suite(id, "atomic-stress", atomic)
+    return suite(id, "fuzz", 3)
+
+func suites() -> Int
+uses io, link:
+    abi("wasm32-web")
+    abi("wasm32-wasi")
+    run("test --target=wasm32-web --atomic-stress --report=json", 2)
+    refusal("not implemented yet")
+    json("test -I . --all-targets --brutal --report=json", 0)
+    matrix("x64", 14, 5)
+    matrix("x86", 39, 5)
+    matrix("x32", 39, 5)
+    matrix("macos-x64", 6, 3)
+    matrix("windows-x64", 6, 3)
+    bad_stress = true
+    json("test --target=x64 --atomic-stress --report=json", 1)
+    bad_stress = false
+    var at = results(5, 4)
+    var found = 0
+    for i in 0..<5:
+        if doc.token(report, field(at, "passed")).kind == codec.FALSE:
+            require(str.is(string(at, "name"), "x64 atomic concurrency stress oracle") &&
+                includes(str.text(string(at, "error")), "TETRA_ATOMIC_STRESS_ITERS"),
+                "wrong invalid stress result")
+            found += 1
+        else:
+            outcome(at, 0)
+        at = next(at)
+    return require(found == 1, "missing or repeated stress failure")

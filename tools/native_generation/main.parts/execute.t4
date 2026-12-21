@@ -1,0 +1,202 @@
+module main
+
+const BOX: String = "/usr/bin/bwrap"
+const LIBC: String = "/usr/lib/libc.so.6"
+const LOADER: String = "/lib64/ld-linux-x86-64.so.2"
+var libc: Int
+var artifacts: [24]Int
+var count: Int
+
+func host_input(name: Int) -> Int
+uses io:
+    let fd = files.source(str.text(name))
+    require(fd >= 0, "missing host facility")
+    bin.append(digest.measure(fd).hash)
+    bin.raw("  ")
+    str.emit(name)
+    bin.byte0(10)
+    return linux.close(fd as i64) as Int
+
+func system_inputs() -> Int
+uses io:
+    libc = str.literal(LIBC)
+    let fd = files.source(str.text(libc))
+    if fd == -2:
+        libc = str.literal("/usr/lib/x86_64-linux-gnu/libc.so.6")
+    else if fd >= 0:
+        linux.close(fd as i64)
+    host_input(str.intern(files.executable()))
+    host_input(str.literal(BOX))
+    host_input(libc)
+    host_input(str.literal(LOADER))
+    return str.capture(0)
+
+func log(tag: Int, suffix: borrow String, data: wire.View) -> Int
+uses io:
+    let name = str.join(tag, suffix, 0)
+    save(name, data)
+    bin.append(digest.hex(data))
+    bin.raw("  ")
+    str.emit(name)
+    bin.byte0(10)
+    require(count < 24, "unexpected launch count")
+    artifacts[count] = str.capture(0)
+    count += 1
+    return count
+
+func arg(cmd: inout process.Command, value: Int) -> Int
+uses io:
+    require(process.arg_view(cmd, str.text(value)) == 0, "invalid command argument")
+    str.emit(value)
+    return bin.byte0(0)
+
+func fixed(cmd: inout process.Command, args: borrow String) -> Int
+uses io:
+    let s = wire.text_view(args)
+    var i = 0
+    while i < s.len:
+        var end = i
+        while end < s.len && wire.view_byte(s, end) != 32:
+            end += 1
+        arg(cmd, str.intern(paths.slice(s, i, end)))
+        i = end + 1
+    return 0
+
+func launch(cmd: inout process.Command, tag: Int) -> wire.View
+uses io, link:
+    require(process.inherit_environment(cmd, false) == 0, "cannot clear command environment")
+    log(tag, ".argv", str.text(str.capture(0)))
+    let child = supervised.run(cmd, d.body, errors, 120000)
+    process.close_command(cmd)
+    let out = wire.view(d.body, 0, child.stdout_len)
+    let err = wire.view(errors, 0, child.stderr_len)
+    log(tag, ".stdout", out)
+    log(tag, ".stderr", err)
+    bin.raw("120000\t")
+    bin.number(child.status)
+    bin.byte0(9)
+    bin.number(child.exit.status)
+    bin.byte0(9)
+    bin.number(child.exit.signal)
+    bin.byte0(9)
+    bin.number(child.exit.code)
+    bin.byte0(10)
+    log(tag, ".status", str.text(str.capture(0)))
+    if child.status != 0 || child.exit.status != 0 || child.exit.signal != 0 ||
+       child.exit.code != 0 || err.len != 0 && !str.is(tag, "test"):
+        stream.write(2, err)
+        host.error_status(2, "failed generation step: ", str.text(tag))
+    return out
+
+func history(tag: borrow String) -> Int
+uses io, link:
+    read(-100, str.literal("verify"), reader_pin)
+    var cmd = process.command("./verify")
+    bin.raw("./verify")
+    bin.byte0(0)
+    fixed(cmd, "history")
+    arg(cmd, attempt)
+    let out = launch(cmd, str.literal(tag))
+    require(doc.parse(d, out.len) == 0 && field(0, "attempt") == attempt &&
+        str.is(field(0, "state"), "verified") && str.is(field(0, "outcome"), "pass") &&
+        doc.integer(d, 0, "exit_code") == 0 && doc.field(d, 0, "replay_of") == -1 &&
+        doc.token(d, doc.field(d, 0, "graph_complete")).kind == codec.TRUE,
+        "expected complete source pass")
+    require(field(0, "compiler_sha256") == compiler_pin, "changed source compiler")
+    return field(0, "receipt_sha256")
+
+func mount(cmd: inout process.Command, source: Int, target: borrow String) -> Int
+uses io:
+    fixed(cmd, "--ro-bind")
+    arg(cmd, source)
+    return arg(cmd, str.literal(target))
+
+func generate(tag: borrow String) -> Int
+uses io, link:
+    var cmd = process.command(BOX)
+    bin.raw(BOX)
+    bin.byte0(0)
+    fixed(cmd, "--unshare-all --die-with-parent --new-session --clearenv --proc /proc")
+    fixed(cmd, "--dev /dev --dir /empty --dir /temp --setenv TMPDIR /temp")
+    fixed(cmd, "--setenv XDG_CACHE_HOME /temp/cache --setenv PATH /empty")
+    fixed(cmd, "--setenv TZ UTC --setenv LC_ALL C")
+    mount(cmd, paths.child(dest, "compiler"), "/compiler")
+    mount(cmd, libc, LIBC)
+    mount(cmd, str.literal(LOADER), LOADER)
+    mount(cmd, paths.child(dest, "inputs"), "/src")
+    fixed(cmd, "--chdir /src -- /compiler run")
+    arg(cmd, paths_by_row[generator])
+    return check_stream(launch(cmd, str.literal(tag)), -1)
+
+func text_field(name: borrow String, id: Int) -> Int
+uses io:
+    json.key(name)
+    return json.quoted(str.text(id))
+
+func render(source: Int, record: Int, logs: Int, restore: Bool, prior: Int) -> Int
+uses io:
+    let single = products == 1 && !restore && prior == 0
+    json.object()
+    if single:
+        json.field("schema", "tetra.verify.generation.isolated.v1")
+    else:
+        json.field("schema", "tetra.verify.generation.isolated.v2")
+        if restore:
+            json.field("operation", "restore")
+        else if prior != 0:
+            json.field("operation", "prove")
+            text_field("origin_sha256", prior)
+            text_field("test_attempt", tested)
+            text_field("test_receipt_sha256", tested_receipt)
+        else:
+            json.field("operation", "compare")
+        text_field("stdout_sha256", stream_hash)
+        json.number("stdout_bytes", output_size)
+    text_field("source_attempt", source)
+    text_field("receipt_sha256", record)
+    text_field("dependencies_sha256", dependencies)
+    text_field("input_manifest_sha256", manifest)
+    text_field("declared_sha256", declared)
+    text_field("reader_sha256", reader_pin)
+    text_field("compiler_sha256", compiler_pin)
+    text_field("generator", paths_by_row[generator])
+    text_field("generator_sha256", hashes[generator])
+    if single:
+        for i in 0..<rows:
+            if product[i]:
+                text_field("generated", paths_by_row[i])
+                text_field("generated_sha256", hashes[i])
+                text_field("artifacts_sha256", logs)
+                json.number("bytes", lengths[i])
+    else:
+        text_field("artifacts_sha256", logs)
+        json.key("outputs")
+        json.array()
+        for i in 0..<rows:
+            if product[i]:
+                json.item()
+                json.object()
+                text_field("path", paths_by_row[i])
+                text_field("sha256", hashes[i])
+                json.number("bytes", lengths[i])
+                json.close()
+        json.close()
+    json.number("data_inputs", rows - products - 1)
+    json.number("runs", 2)
+    return json.close()
+
+func seal(facilities: Int) -> Int
+uses io:
+    require(origin == 0 && count == 16 || origin != 0 && count == 24,
+        "missing generation evidence")
+    str.emit(facilities)
+    for i in 0..<count:
+        str.emit(artifacts[i])
+    let logs = str.intern(digest.hex(bin.view()))
+    save(str.literal("artifacts.sha256"), bin.view())
+    bin.rewind(0)
+    check_files(root, facilities, logs, receipt, restoring)
+    render(attempt, receipt, logs, restoring, origin_pin)
+    save(str.literal("generation.json"), bin.view())
+    require(linux.fsync(root as i64) == 0i64, "cannot sync generation evidence")
+    return bin.send(1)

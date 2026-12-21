@@ -1,0 +1,134 @@
+// Every sample has its own deterministic stream. The first five values
+// preserve the reference boundary order, including duplicates at bound 1.
+module main
+
+var generator: Int
+var seed: Int
+var sample_count: Int = 32
+var bound: Int = 1000
+var samples: [256]Int
+var shrink_limit: Int = 32
+
+func positive(value: wire.View, maximum: Int) -> Int
+uses io:
+    if value.len < 1 || value.len > 10 || wire.view_byte(value, 0) == 48:
+        return reject("expected a positive experiment limit")
+    var n = 0i64
+    var i = 0
+    while i < value.len:
+        let digit = wire.view_byte(value, i) - 48
+        n = n * 10i64 + digit as i64
+        if digit < 0 || digit > 9 || n > maximum as i64:
+            return reject("experiment limit out of range")
+        i += 1
+    return n as Int
+
+// Keep all signed 64-bit seeds exact, even for JSON readers using binary64.
+func signed_seed(value: wire.View) -> Int
+uses io:
+    var start = 0
+    let negative = wire.view_byte(value, 0) == 45
+    if negative || wire.view_byte(value, 0) == 43:
+        start = 1
+    if start == value.len:
+        return reject("invalid property seed")
+    while start + 1 < value.len && wire.view_byte(value, start) == 48:
+        start += 1
+    let digits = pathutil.slice(value, start, value.len)
+    var maximum = "9223372036854775807"
+    if negative:
+        maximum = "9223372036854775808"
+    if digits.len > 19 || digits.len == 19 && bin.compare(digits, wire.text_view(maximum)) > 0:
+        return reject("property seed outside signed 64-bit range")
+    var i = 0
+    while i < digits.len:
+        let c = wire.view_byte(digits, i)
+        if c < 48 || c > 57:
+            return reject("invalid property seed")
+        i += 1
+    let mark = bin.pos()
+    if negative && !files.equal(digits, "0"):
+        bin.byte0(45)
+    bin.append(digits)
+    return str.capture(mark)
+
+func sample(index: Int) -> Int
+uses io:
+    if index == 0:
+        return 0
+    if index == 1:
+        return bound
+    if index == 2:
+        return -bound
+    if index == 3:
+        return 1
+    if index == 4:
+        return -1
+    let width = 2i64 * bound as i64 + 1i64
+    let cutoff = 4294967296i64 / width * width
+    let mark = bin.pos()
+    var retry = 0
+    while retry < 64:
+        str.emit(generator)
+        bin.byte0(58)
+        str.emit(seed)
+        bin.byte0(58)
+        bin.number(index)
+        bin.byte0(58)
+        bin.number(retry)
+        let hash = digest.bytes(bin.tail(mark))
+        bin.rewind(mark)
+        let word = sample_word(hash, 0)
+        if word < cutoff:
+            return (word % width) as Int - bound
+        retry += 1
+    return reject("property generator exhausted")
+
+func sample_word(hash: wire.View, at: Int) -> i64:
+    var word = 0i64
+    var i = at
+    while i < at + 4:
+        word = word * 256i64 + wire.view_byte(hash, i) as i64
+        i += 1
+    return word
+
+func sample_vector() -> Int
+uses io:
+    var i = 0
+    while i < sample_count:
+        samples[i] = sample(i)
+        i += 1
+    return i
+
+func property_plan() -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    if typed:
+        json.field("schema", "tetra.verify.samples.v2")
+    else:
+        json.field("schema", "tetra.verify.samples.v1")
+    text_field("generator", generator)
+    text_field("seed", seed)
+    json.number("cases", sample_count)
+    generator_limits()
+    json.number("shrink_budget", shrink_limit)
+    json.number("jobs", jobs)
+    if sample_index >= 0:
+        json.number("index", sample_index)
+    json.field("target", "linux-x64")
+    text_field("compiler_sha256", compiler)
+    text_field("source_sha256", snapshot)
+    if typed:
+        json.close()
+        return str.intern(digest.hex(bin.view()))
+    json.key("samples")
+    json.array()
+    var i = 0
+    while i < sample_count:
+        json.item()
+        bin.number(samples[i])
+        i += 1
+    json.close()
+    json.close()
+    return str.intern(digest.hex(bin.view()))

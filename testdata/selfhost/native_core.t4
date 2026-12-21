@@ -1,0 +1,233 @@
+// Independent black-box checks of the source runner. Use a private fixture
+// tree, ./tetra and the inputs listed in docs/testing/native_core.md.
+module main
+
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.json.codec as codec
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const SAMPLE: String = "testdata/selfhost/isolation.t4src"
+const BASIC: String = "examples/cli/smoke/basic/tooling_tests.tetra"
+const SEED_HASH: String = "d17f68695f72613b940b9185b79fee0b4ddc2807b06aef759c44d48f1e936975"
+var report: doc.Document
+var errors: wire.Buffer
+var scratch: wire.Buffer
+var calls: Int
+var size: Int
+var diagnostic: Int
+var logs: Int
+var work: Int
+var cache: Int
+var temp: Int
+var local: Bool
+var bad_stress: Bool
+var use_seed: Bool
+var scope_seed: Bool
+var short_error: Bool
+var trace_format: Bool
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        let at = bin.pos()
+        bin.raw("native core call ")
+        bin.number(calls)
+        bin.raw(": ")
+        stream.write(2, bin.tail(at))
+        return host.fail(why)
+    return 0
+
+func source(dir: Int, name: Int, data: wire.View) -> Int
+uses io:
+    let fd = files.open(dir, str.text(name), 2048)
+    if fd == -2:
+        return files.create_mode(dir, str.terminated(name), data, 384)
+    require(fd >= 0 && files.snapshot(fd) == 384, "unexpected fixture file")
+    linux.close(fd as i64)
+    return files.replace(dir, str.terminated(name), data, 384)
+
+func fixture(dir: Int, name: borrow String, data: borrow String) -> Int
+uses io:
+    return source(dir, str.literal(name), wire.text_view(data))
+
+func number(n: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.number(n)
+    return str.capture(mark)
+
+func transcript(tag: Int, ext: borrow String, data: wire.View) -> Int
+uses io:
+    return files.create_mode(logs, str.terminated(str.join(tag, ext, 0)), data, 256)
+
+func stdout() -> wire.View:
+    return wire.view(report.body, 0, size)
+
+func stderr() -> wire.View:
+    return wire.view(errors, 0, diagnostic)
+
+func includes(data: wire.View, part: borrow String) -> Bool:
+    var i = 0
+    while i <= data.len - part.len:
+        if files.equal(paths.slice(data, i, i + part.len), part):
+            return true
+        i += 1
+    return false
+
+// All words are authored here. Regex metacharacters are passed literally.
+func invoke(args: Int, status: Int) -> Int
+uses io, link:
+    calls += 1
+    let tag = number(calls)
+    var exe = "./tetra"
+    if use_seed:
+        exe = "./seed"
+        if scope_seed:
+            exe = "./reference/seed"
+    if local:
+        exe = "../../tetra"
+    var cmd = process.command(exe)
+    require(process.inherit_environment(cmd, false) == 0 && cmd.env("PATH", "") == 0,
+        "cannot clear environment")
+    var timeout = 24000
+    if short_error:
+        timeout = 8000
+    else:
+        require(process.env_view(cmd, "TMPDIR", str.text(temp)) == 0 &&
+            process.env_view(cmd, "XDG_CACHE_HOME", str.text(cache)) == 0, "cannot set environment")
+    if bad_stress:
+        require(cmd.env("TETRA_ATOMIC_STRESS_ITERS", "100001") == 0, "cannot set stress limit")
+    let words = str.text(args)
+    var first = 0
+    while first < words.len:
+        var end = first
+        while end < words.len && wire.view_byte(words, end) != 32:
+            end += 1
+        require(first < end && process.arg_view(cmd, paths.slice(words, first, end)) == 0,
+            "invalid argument")
+        if trace_format && end == words.len:
+            record_format_input(tag, paths.slice(words, first, end))
+        first = end + 1
+    let mark = bin.pos()
+    bin.append(files.current_dir())
+    bin.byte0(10)
+    bin.raw(exe)
+    bin.byte0(32)
+    bin.append(words)
+    bin.byte0(10)
+    if bad_stress:
+        bin.raw("TETRA_ATOMIC_STRESS_ITERS=100001\n")
+    if short_error:
+        bin.raw("PATH only; timeout=8000\n")
+    transcript(tag, ".start", bin.tail(mark))
+    bin.rewind(mark)
+    let r = capture.output_group(cmd, report.body, errors, timeout)
+    process.close_command(cmd)
+    size = r.stdout_len
+    diagnostic = r.stderr_len
+    transcript(tag, ".out", stdout())
+    transcript(tag, ".err", stderr())
+    bin.number(r.status)
+    bin.byte0(9)
+    bin.number(r.exit.status)
+    bin.byte0(9)
+    bin.number(r.exit.signal)
+    bin.byte0(9)
+    bin.number(r.exit.code)
+    bin.byte0(10)
+    transcript(tag, ".exit", bin.tail(mark))
+    bin.rewind(mark)
+    return require(r.status == 0 && r.exit.status == 0 && r.exit.signal == 0 &&
+        r.exit.code == status, "unexpected process result")
+
+func run(args: borrow String, status: Int) -> Int
+uses io, link:
+    return invoke(str.literal(args), status)
+
+func parsed(args: Int, status: Int) -> Int
+uses io, link:
+    invoke(args, status)
+    return require(size > 0 && doc.parse(report, size) == 0, "expected a JSON report")
+
+func json(args: borrow String, status: Int) -> Int
+uses io, link:
+    return parsed(str.literal(args), status)
+
+func setup() -> Int
+uses io:
+    linux.syscall1(95u64, 63u64)
+    work = files.create_dir(-100, wire.text_view("core"))
+    logs = files.create_dir(work, wire.text_view("logs"))
+    linux.close(files.create_dir(work, wire.text_view("tmp")) as i64)
+    linux.close(files.create_dir(work, wire.text_view("cache")) as i64)
+    temp = paths.absolute(str.literal("core/tmp"))
+    cache = paths.absolute(str.literal("core/cache"))
+    let n = files.read(-100, wire.text_view("tetra"), scratch)
+    require(n > 0, "cannot read candidate")
+    bin.raw("PATH=\nTMPDIR=")
+    str.emit(temp)
+    bin.raw("\nXDG_CACHE_HOME=")
+    str.emit(cache)
+    bin.raw("\ncompiler_sha256=")
+    bin.append(digest.hex(wire.view(scratch, 0, n)))
+    bin.byte0(10)
+    files.create_mode(logs, str.terminated(str.literal("environment")), bin.view(), 256)
+    return bin.rewind(0)
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let at = host.next_arg(0)
+    let all = host.argument(at, "all")
+    let native = host.argument(at, "native")
+    let wasm = host.argument(at, "wasm")
+    let formatter = host.argument(at, "format")
+    let diagnostics = host.argument(at, "diagnostics")
+    let scopes = host.argument(at, "scopes")
+    require((native || wasm || all || formatter || diagnostics || scopes) &&
+        host.next_arg(at) == end, "native_core native|wasm|all|format|diagnostics|scopes")
+    report = doc.allocate(12582912)
+    errors = wire.allocate(3145728)
+    scratch = wire.allocate(16777217)
+    defer:
+        doc.close(report)
+        wire.close(errors)
+        wire.close(scratch)
+    require(report.body.status == 0 && report.tokens.status == 0 && errors.status == 0 &&
+        scratch.status == 0, "allocation failed")
+    setup()
+    if diagnostics:
+        diagnostic_neighbors()
+    else if scopes:
+        capsule_scopes()
+    else if formatter:
+        format_cli()
+    else if !wasm:
+        discovery()
+        isolation()
+        selection()
+        boundaries()
+        lifecycle()
+        suites()
+    if !formatter && !scopes && !diagnostics:
+        parts(!wasm)
+    if wasm || all:
+        target("wasm32-wasi")
+        target("wasm32-web")
+        benchmark("wasm32-web")
+    stream.write(1, host.argument_view(at))
+    stream.write(1, wire.text_view(": verified "))
+    stream.write(1, str.text(number(calls)))
+    return stream.write(1, wire.text_view(" native core invocations\n"))

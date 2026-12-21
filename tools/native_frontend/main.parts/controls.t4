@@ -1,0 +1,142 @@
+// Stack-level fixtures, independent of the scalar generator. Cases 0..8
+// correspond to TestVerifyFuncRejects* in compiler/ir/lower/verify_test.go.
+// Each runs first with a balanced neighbor, then with one deliberate defect.
+module main
+
+const PAIRS: Int = 12
+
+func control_name(id: Int) -> String:
+    if id == 0:
+        return "UnbalancedReturnStack"
+    if id == 1:
+        return "UnknownBranchLabel"
+    if id == 2:
+        return "NegativeBranchLabel"
+    if id == 3:
+        return "InconsistentBranchStack"
+    if id == 4:
+        return "CallStackUnderflow"
+    if id == 5:
+        return "NegativeCallABISlots"
+    if id == 6:
+        return "UnknownInstructionKind"
+    if id == 7:
+        return "UnreachableUnknownInstructionKind"
+    if id == 8:
+        return "UnreachableLinearStackUnderflow"
+    if id == 9:
+        return "MissingOneCallArgument"
+    if id == 10:
+        return "OpcodeWouldTruncateToImmediate"
+    return "MissingOneBinaryOperand"
+
+func control_error(id: Int) -> String:
+    if id == 1 || id == 2:
+        return "invalid jump target\n"
+    if id == 3:
+        return "inconsistent IR stack height\n"
+    if id == 4 || id == 9:
+        return "IR call stack underflow\n"
+    if id == 5:
+        return "negative IR call arity\n"
+    if id == 6 || id == 7 || id == 10:
+        return "unknown IR instruction kind\n"
+    if id == 8 || id == 11:
+        return "IR binary stack underflow\n"
+    return "unbalanced expression stack\n"
+
+func constant() -> Int
+uses io:
+    return ir.emit(ir.IMM, 1, 1)
+
+func ir_control(data: wire.View) -> Int
+uses io:
+    let id = wire.view_byte(data, 0)
+    let mode = wire.view_byte(data, 1)
+    require(data.len == 2 && id >= 0 && id < PAIRS && (mode == 0 || mode == 1),
+        "invalid control selection")
+    let bad = mode == 1
+    host.reset_document()
+    host.append("+\n")
+    let plus = lex.scan(0)
+    stream.write(1, wire.text_view(control_name(id)))
+    ir.emit(ir.ENTER, 0, 1)
+    if id == 0:
+        if !bad:
+            constant()
+    else if id == 1 || id == 2:
+        var dest = 2
+        if bad:
+            dest = 99
+            if id == 2:
+                dest = -1
+        ir.emit(ir.JUMP, dest, 0)
+        constant()
+    else if id == 3:
+        constant()
+        ir.emit(ir.FALSE, 5, 0)
+        constant()
+        ir.emit(ir.JUMP, 7, 0)
+        constant()
+        if bad:
+            constant()
+        else:
+            ir.emit(0, 0, 0)
+    else if id == 4 || id == 5 || id == 9:
+        var arity = 2
+        if !bad || id == 9:
+            constant()
+        if !bad:
+            constant()
+        if id == 5 && bad:
+            arity = -1
+        ir.emit(ir.CALL, 1, arity)
+        if id == 9 && bad:
+            // Hide the missing argument from a net-height-only check.
+            constant()
+    else if id == 6 || id == 7 || id == 10:
+        if id == 7:
+            ir.emit(ir.JUMP, 3, 0)
+        var op = ir.IMM
+        if id == 7:
+            op = 0
+        if bad:
+            op = 999
+            if id == 10:
+                op = 257
+        ir.emit(op, 1, 1)
+        if id == 7:
+            constant()
+    else if id == 8:
+        ir.emit(ir.JUMP, 3, 0)
+        if bad:
+            ir.emit(ir.BINARY, plus, 1)
+        else:
+            ir.emit(0, 0, 0)
+        constant()
+    else:
+        constant()
+        if !bad:
+            constant()
+        ir.emit(ir.BINARY, plus, 1)
+        if bad:
+            constant()
+    ir.emit(ir.RET, 0, 0)
+    stack.verify()
+    return stream.write(1, wire.text_view(": verified\n"))
+
+func control_result(status: Int, out: wire.View, err: wire.View) -> Int
+uses io:
+    let id = index / 2
+    let bad = index % 2 == 1
+    bin.raw(control_name(id))
+    if !bad:
+        bin.raw(": verified\n")
+    let same = bin.compare(out, bin.view()) == 0
+    bin.rewind(0)
+    if bad:
+        require(same && status == 1 && files.equal(err, control_error(id)),
+            "missing or wrong IR refusal")
+        return -1
+    require(same && status == 0 && err.len == 0, "balanced IR control failed")
+    return 0

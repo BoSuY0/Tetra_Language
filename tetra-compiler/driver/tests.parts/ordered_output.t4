@@ -1,0 +1,138 @@
+// Each supervisor owns a private queue. Keep one spool for delayed bytes, not
+// a pair of descriptors per completed job. Stop admitting work at the high
+// water mark until all buffered output has drained. Live pipes still get polled.
+module driver.tests
+
+var pending: ptr
+var prefix: Int
+var spool: Int = -1
+var stored: i64
+var buffered: Int
+
+const FIELDS: Int = 7
+
+func queue(total: Int) -> Int
+uses io:
+    pending = table.wide(total * FIELDS)
+    prefix = 0
+    spool = -1
+    stored = 0i64
+    buffered = 0
+    return 0
+
+func accepting() -> Bool:
+    return stored < 16777216i64
+
+func destination() -> Int
+uses io:
+    if spool < 0:
+        spool = process.memory()
+    return spool
+
+func mark(index: Int, field: Int) -> Int
+uses io:
+    var end = 0i64
+    if spool >= 0:
+        end = linux.lseek(spool as i64, 0i64, 1)
+        if end < stored:
+            return host.fail("cannot measure buffered test output")
+    let base = index * FIELDS
+    if field == 1:
+        table.store(pending, base, stored)
+    table.store(pending, base + field, end)
+    if field == 2:
+        if end > stored:
+            buffered += 1
+        stored = end
+    return index
+
+func completed(index: Int, code: Int, timeout: Bool, signal: Int, elapsed: i64) -> Int
+uses io:
+    let base = index * FIELDS
+    table.store(pending, base + 3, code as i64 + 1i64)
+    table.store(pending, base + 4, signal as i64)
+    table.store(pending, base + 5, elapsed)
+    if timeout:
+        table.store(pending, base + 6, 1i64)
+    return index
+
+func copy_output(fd: Int, target: Int, first: i64, end: i64) -> Int
+uses io:
+    if end == first:
+        return 0
+    if linux.lseek(fd as i64, first, 0) != first:
+        return host.fail("cannot rewind test output")
+    var remaining = end - first
+    unsafe:
+        let ptr0 = buffer.ptr as *mut u8
+        while remaining > 0i64:
+            var chunk = 8192i64
+            if remaining < chunk:
+                chunk = remaining
+            let n = linux.read(fd as i64, ptr0, chunk as usize) as Int
+            if n == -4:
+                continue
+            if n <= 0:
+                return host.fail("cannot read test output")
+            stream.write(target, wire.View(data: ptr0 as *const u8, len: n))
+            remaining -= n as i64
+    return 0
+
+func file_output(index: Int, fd: Int, target: Int) -> Int
+uses io:
+    let end = linux.lseek(fd as i64, 0i64, 2)
+    if end < 0i64:
+        return host.fail("cannot measure test output")
+    if index == prefix:
+        copy_output(fd, target, 0i64, end)
+    else:
+        if end != 0i64:
+            copy_output(fd, destination(), 0i64, end)
+        mark(index, target)
+    return linux.close(fd as i64) as Int
+
+func emit(base: Int, fd: Int) -> Int
+uses io:
+    let first = table.load(pending, base)
+    let middle = table.load(pending, base + 1)
+    let end = table.load(pending, base + 2)
+    if first == end:
+        return 0
+    copy_output(spool, fd, first, middle)
+    copy_output(spool, 2, middle, end)
+    buffered -= 1
+    if buffered == 0:
+        linux.close(spool as i64)
+        spool = -1
+        stored = 0i64
+    else if linux.lseek(spool as i64, stored, 0) != stored:
+        return host.fail("cannot restore buffered test output")
+    return 0
+
+// After a compiler error, an unstarted earlier unit must not hide the
+// diagnostics of a later one. Never fabricate rows for missing work.
+func flush_diagnostics(total: Int) -> Int
+uses io:
+    while prefix < total:
+        let base = prefix * FIELDS
+        if table.load(pending, base + 3) != 0i64:
+            emit(base, 1)
+        prefix += 1
+    return prefix
+
+func publish(sent: Int, fd: Int, files0: Bool) -> Int
+uses io:
+    while prefix < sent:
+        let base = prefix * FIELDS
+        let code = table.load(pending, base + 3) as Int - 1
+        if code < 0:
+            break
+        emit(base, fd)
+        if !files0:
+            let signal = table.load(pending, base + 4) as Int
+            let timeout = table.load(pending, base + 6) != 0i64
+            results.record(prefix, code, timeout, signal, table.load(pending, base + 5))
+        if code != 0 && first_diagnostic == 0i64 && host.test_option(10) != 0:
+            first_diagnostic = clock.now()
+        prefix += 1
+    return prefix

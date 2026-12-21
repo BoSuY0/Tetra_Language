@@ -1,0 +1,51 @@
+// Compile separately from the graph reader. A clean import graph alone
+// cannot detect two output cursors or two independent JSON writer states.
+module main
+
+import codegen.abi as abi
+import lib.core.wire as wire
+import link.assembly as assembler
+import link.image as image
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+import runtime.json_writer as writer
+import runtime.output as output
+
+func main() -> Int
+uses io:
+    output.raw("prefix:")
+    let start = image.pos()
+    writer.canonical()
+    json.object()
+    writer.number("line", 42)
+    json.field("text", "<a>\n")
+    writer.close()
+    if start != 7 || !files.equal(image.view(), "prefix:{\"line\":42,\"text\":\"<a>\\n\"}"):
+        return host.fail("writers did not share output or JSON state")
+    image.rewind(start)
+    json.reset()
+    writer.object()
+    json.field("text", "<")
+    writer.close()
+    if !files.equal(output.tail(start), "{\n  \"text\": \"\\u003c\"\n}\n"):
+        return host.fail("writer reset lost the shared prefix or escaping mode")
+
+    // mov r10, [rsp - 8] and mov [esp + 4], eax. Alternate public APIs.
+    output.rewind(start)
+    abi.mem(0x8b, 10, 4, -8)
+    assembler.address(0x89, 0, 4, 4)
+    let data = image.tail(start)
+    if data.len != 15 || wire.view_byte(data, 0) != 0x4c || wire.view_byte(data, 1) != 0x8b ||
+       wire.view_byte(data, 2) != 0x94 || wire.view_byte(data, 3) != 0x24 ||
+       wire.view_byte(data, 4) != 0xf8 || wire.view_byte(data, 8) != 0x89 ||
+       wire.view_byte(data, 9) != 0x84 || wire.view_byte(data, 10) != 0x24 ||
+       wire.view_byte(data, 11) != 4:
+        return host.fail("wrong register or stack operand")
+    for i in 0..<3:
+        if wire.view_byte(data, 5 + i) != 255 || wire.view_byte(data, 12 + i) != 0:
+            return host.fail("wrong signed displacement")
+    image.rewind(start)
+    if !files.equal(output.view(), "prefix:"):
+        return host.fail("lost prefix after rewind")
+    return 0

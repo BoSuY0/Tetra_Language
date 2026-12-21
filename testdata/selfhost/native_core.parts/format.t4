@@ -1,0 +1,184 @@
+// Black-box counterpart of format.mjs. Keep the historical seed distinct
+// from the candidate, including in the usage and guard comparisons.
+module main
+
+const RAW: String = "func main()->Int:\n  let x=1+2  \n  return x-3\n"
+const CLEAN: String = "func main() -> Int:\n    let x = 1 + 2\n    return x - 3\n"
+const MAIN: String = "core/fmt/main.t4"
+const DIAG: String = "core/diagnostics/main.t4"
+var fmt_dir: Int
+var diag_dir: Int
+
+func record_format_input(tag: Int, path: wire.View) -> Int
+uses io:
+    if !files.ends(path, ".t4") && !files.ends(path, ".tetra"):
+        return 0
+    // The link must not be followed, even by the evidence recorder.
+    if files.equal(path, "core/fmt/link.t4"):
+        return 0
+    let n = files.read(-100, path, scratch)
+    require(n >= 0, "cannot record formatter input")
+    return transcript(tag, ".input", wire.view(scratch, 0, n))
+
+func ok(args: borrow String) -> Int
+uses io, link:
+    run(args, 0)
+    return require(diagnostic == 0, "unexpected command diagnostic")
+
+func failed(args: borrow String, reason: borrow String) -> Int
+uses io, link:
+    short_error = true
+    run(args, 1)
+    short_error = false
+    return refusal(reason)
+
+func problem(args: borrow String, status: Int, code: borrow String) -> Int
+uses io, link:
+    short_error = true
+    run(args, status)
+    short_error = false
+    require(size == 0 && diagnostic > 0 && wire.put_view(report.body, 0, stderr()) &&
+        doc.parse(report, diagnostic) == 0, "expected one JSON error")
+    return require(str.is(string(0, "code"), code) &&
+        str.is(string(0, "severity"), "error"), "wrong diagnostic")
+
+func usage(args: borrow String, reason: borrow String) -> Int
+uses io, link:
+    problem(args, 2, "TETRA0001")
+    return require(str.is(string(0, "message"), reason), "wrong usage error")
+
+func located(path: borrow String, row: Int, column: Int) -> Int
+uses io:
+    return require(str.is(string(0, "file"), path) && integer(0, "line") == row &&
+        integer(0, "column") == column, "wrong source location")
+
+func saved(dir: Int, name: borrow String) -> Int
+uses io:
+    let n = files.read(dir, wire.text_view(name), scratch)
+    require(n >= 0, "cannot read formatter fixture")
+    return str.intern(wire.view(scratch, 0, n))
+
+func main_source(contents: borrow String) -> Int
+uses io:
+    return main_source_id(str.literal(contents))
+
+func main_source_id(contents: Int) -> Int
+uses io:
+    let fd = files.open(fmt_dir, wire.text_view("main.t4"), 2048)
+    require(fd >= 0 && files.snapshot(fd) == 416, "formatter changed mode")
+    linux.close(fd as i64)
+    return files.replace(fmt_dir, str.terminated(str.literal("main.t4")), str.text(contents), 416)
+
+func symlink(target0: borrow String, dir: Int, name: borrow String) -> Int
+uses io:
+    let dest = str.terminated(str.literal(target0))
+    let link0 = str.terminated(str.literal(name))
+    unsafe:
+        return require(linux.syscall3(266u64, dest.data as u64, dir as u64,
+            link0.data as u64) == 0i64, "cannot create symlink")
+
+func pinned_input(path: borrow String, expected: borrow String) -> Int
+uses io:
+    return pinned_as(path, expected, str.intern(files.basename(wire.text_view(path))))
+
+func pinned_as(path: borrow String, expected: borrow String, label: Int) -> Int
+uses io:
+    let name = wire.text_view(path)
+    let n = files.read(-100, name, scratch)
+    require(n > 0, "missing core fixture input")
+    let hash = digest.hex(wire.view(scratch, 0, n))
+    require(files.equal(hash, expected), "core fixture differs from reference")
+    transcript(label, ".sha256", hash)
+    return n
+
+func layout() -> Int
+uses io:
+    pinned_input("seed", SEED_HASH)
+    pinned_input("testdata/selfhost/invalid_thread.t4",
+        "317994de7d8cb84b417e7084a6557e06992a71012f082b026ccca392f7189d15")
+    pinned_input("testdata/selfhost/invalid_raw_escape.t4",
+        "be78284a108fc9b732a2989dd1e8bb86b6bcddef32fa72ae97b54918da81f9cb")
+    fmt_dir = files.create_dir(work, wire.text_view("fmt"))
+    diag_dir = files.create_dir(work, wire.text_view("diagnostics"))
+    linux.close(files.create_dir(work, wire.text_view("empty-format")) as i64)
+    let nested = files.create_dir(fmt_dir, wire.text_view("src"))
+    let hidden = files.create_dir(fmt_dir, wire.text_view(".hidden"))
+    fixture(hidden, "example.t4", RAW)
+    fixture(fmt_dir, "Capsule.t4", "capsule Sample:\n    entry \"main.t4\"\n")
+    files.create_mode(fmt_dir, str.terminated(str.literal("main.t4")), wire.text_view(RAW), 416)
+    fixture(nested, "lib.tetra", "module lib\n\nfunc answer()->Int:\n  return 42\n")
+    symlink(".hidden/example.t4", fmt_dir, "link.t4")
+    symlink("..", nested, "alias")
+    linux.close(nested as i64)
+    return hidden
+
+func cli_flags() -> Int
+uses io, link:
+    ok("fmt core/fmt/main.t4")
+    identical(CLEAN)
+    ok("fmt core/fmt/main.t4")
+    let candidate = str.intern(stdout())
+    use_seed = true
+    ok("fmt core/fmt/main.t4")
+    require(str.intern(stdout()) == candidate, "stdout differs from seed")
+    require(str.is(saved(fmt_dir, "main.t4"), RAW), "stdout mode modified source")
+    for stage in 0..<2:
+        use_seed = stage == 0
+        usage("fmt --diagnostics=json", "fmt requires at least one path")
+        usage("fmt --diagnostics=json --write -check core/fmt/main.t4",
+            "fmt accepts only one of --check or --write")
+        usage("fmt --diagnostics=json core/fmt", "fmt stdout mode accepts exactly one file")
+        usage("fmt --diagnostics=json core/empty-format",
+            "fmt stdout mode accepts exactly one file")
+        ok("fmt -check core/empty-format")
+        identical("")
+        ok("fmt --write=false -- core/fmt/main.t4")
+        identical(CLEAN)
+        require(str.is(saved(fmt_dir, "main.t4"), RAW), "disabled writes modified source")
+    failed("fmt --check core/fmt core/fmt/src core/fmt/main.t4", "not formatted")
+    bin.raw("core/fmt/main.t4: not formatted\ncore/fmt/src/lib.tetra: not formatted\n")
+    require(bin.compare(bin.view(), stderr()) == 0, "duplicate, omitted or reordered paths")
+    bin.rewind(0)
+    problem("fmt --check --diagnostics=json core/fmt/main.t4", 1, "TETRA_FMT002")
+    located(MAIN, 1, 12)
+    return require(includes(str.text(string(0, "hint")), "--write"), "missing format hint")
+
+func format_cli() -> Int
+uses io, link:
+    let hidden = layout()
+    trace_format = true
+    cli_flags()
+    ok("fmt --write core/fmt")
+    ok("fmt --check core/fmt")
+    require(str.is(saved(fmt_dir, "main.t4"), CLEAN) &&
+        str.is(saved(hidden, "example.t4"), RAW), "wrong format traversal")
+    linux.close(hidden as i64)
+    failed("fmt --write core/fmt/link.t4", "regular file")
+    require(files.open(fmt_dir, wire.text_view(".tetra-edit.lock"), 2048) == -2,
+        "unexpected edit lock")
+    let before = files.open(fmt_dir, wire.text_view("main.t4"), 2048)
+    require(before >= 0 && files.permissions(before) == 416, "changed permissions")
+    ok("fmt --write core/fmt/main.t4")
+    let after = files.open(fmt_dir, wire.text_view("main.t4"), 2048)
+    require(after >= 0 && files.same(before, after), "clean write replaced inode")
+    linux.close(before as i64)
+    linux.close(after as i64)
+    ok("run core/fmt/main.t4")
+    identical("")
+    ok("check --interface-only core/fmt/src/lib.tetra")
+    require(includes(stdout(), "Checked"), "missing interface check")
+    ok("build --interface-only core/fmt/src/lib.tetra")
+    require(includes(stdout(), "Interface-only"), "missing interface build")
+    failed("check core/fmt/src/lib.tetra", "missing main")
+    format_errors()
+    format_writes()
+    main_source(RAW)
+    let leaf = str.terminated(str.literal("main.t4"))
+    let link0 = str.terminated(str.literal("another.t4"))
+    unsafe:
+        let dir = fmt_dir as u64
+        require(linux.syscall5(265u64, dir, leaf.data as u64, dir, link0.data as u64, 0u64) == 0i64,
+            "cannot create hard link")
+    failed("fmt --write core/fmt/main.t4", "single link")
+    require(calls == 83, "incomplete formatter comparison")
+    return require(str.is(saved(fmt_dir, "main.t4"), RAW), "hard link changed")

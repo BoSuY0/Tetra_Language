@@ -1,0 +1,167 @@
+module main
+
+const URI: String = "file:///untitled/editor.t4"
+const SECOND: String = "file:///untitled/другий.t4"
+const SAMPLE: String = "file:///project/testdata/selfhost/buffer.t4"
+const FIXTURE: String = "file:///fixture.tetra"
+
+func find(data: wire.View, needle: borrow String) -> Int:
+    let part = wire.text_view(needle)
+    var i = 0
+    while i <= data.len - part.len:
+        if bin.compare(paths.slice(data, i, i + part.len), part) == 0:
+            return i
+        i += 1
+    return -1
+
+func includes(data: wire.View, needle: borrow String) -> Bool:
+    return find(data, needle) >= 0
+
+func replace(value: Int, needle: borrow String, text: borrow String) -> Int
+uses io:
+    let data = str.text(value)
+    let index = find(data, needle)
+    require(index >= 0, "fixture no longer contains substitution site")
+    let rest = paths.slice(data, index + needle.len, data.len)
+    require(!includes(rest, needle), "ambiguous fixture substitution")
+    let mark = bin.pos()
+    bin.append(paths.slice(data, 0, index))
+    bin.raw(text)
+    bin.append(rest)
+    return str.capture(mark)
+
+func frame(data: wire.View) -> Int:
+    bin.raw("Content-Length: ")
+    bin.number(data.len)
+    bin.raw("\r\n\r\n")
+    return bin.append(data)
+
+func begin(method: borrow String) -> Int:
+    let mark = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":")
+    json.string(method)
+    return mark
+
+func finish(mark: Int, id: borrow String) -> Int
+uses io:
+    if id.len > 0:
+        bin.raw(",\"id\":")
+        bin.raw(id)
+    bin.byte0(125)
+    return frame(str.text(str.capture(mark)))
+
+func simple(method: borrow String, params: borrow String, id: borrow String) -> Int
+uses io:
+    let mark = begin(method)
+    if params.len > 0:
+        bin.raw(",\"params\":")
+        bin.raw(params)
+    return finish(mark, id)
+
+func document(method: borrow String, uri: borrow String) -> Int:
+    let mark = begin(method)
+    bin.raw(",\"params\":{\"textDocument\":{\"uri\":")
+    json.string(uri)
+    return mark
+
+func opened(uri: borrow String, source: Int) -> Int
+uses io:
+    let mark = document("textDocument/didOpen", uri)
+    bin.raw(",\"version\":1,\"languageId\":\"tetra\",\"text\":")
+    json.quoted(str.text(source))
+    bin.raw("}}")
+    return finish(mark, "")
+
+func change(version: Int, source: Int) -> Int
+uses io:
+    let mark = document("textDocument/didChange", URI)
+    bin.raw(",\"version\":")
+    bin.number(version)
+    bin.raw("},\"contentChanges\":[{\"text\":")
+    json.quoted(str.text(source))
+    bin.raw("}]}")
+    return finish(mark, "")
+
+func close_document(uri: borrow String) -> Int
+uses io:
+    let mark = document("textDocument/didClose", uri)
+    bin.raw("}}")
+    return finish(mark, "")
+
+func selection() -> Int:
+    bin.raw("{\"start\":{\"line\":6,\"character\":20},")
+    return bin.raw("\"end\":{\"line\":6,\"character\":21}}")
+
+func action(id: borrow String, stale: Bool) -> Int
+uses io:
+    let mark = document("textDocument/codeAction", URI)
+    bin.raw("},\"range\":")
+    selection()
+    bin.raw(",\"context\":{\"diagnostics\":[")
+    if stale:
+        bin.raw("{\"range\":")
+        selection()
+        bin.raw(",\"message\":\"not from the compiler\"}")
+    bin.raw("]}}")
+    return finish(mark, id)
+
+func target_at(method: borrow String, id: borrow String, uri: borrow String) -> Int
+uses io:
+    let mark = document(method, uri)
+    bin.raw("},\"position\":{\"line\":6,\"character\":15}}")
+    return finish(mark, id)
+
+func target(method: borrow String, id: borrow String) -> Int
+uses io:
+    return target_at(method, id, URI)
+
+func live_requests() -> Int
+uses io:
+    simple("initialize", "{}", "0")
+    simple("initialized", "{}", "")
+    frame(wire.text_view("{\"bad\""))
+    opened(URI, bound)
+    action("\"fix\"", false)
+    action("\"stale\"", true)
+    let mark = bin.pos()
+    bin.raw("module second\nfunc main() -> Int\nuses io:\n")
+    bin.raw("    print(\"🌎\" + missing)\n")
+    opened(SECOND, str.capture(mark))
+    change(2, replace(bound, "positive(0)", "positive(1)"))
+    change(1, bound)
+    target("textDocument/definition", "3")
+    target("textDocument/hover", "4")
+    action("\"clean\"", false)
+    close_document(SECOND)
+    change(3, replace(bound, "positive(0)", "positive(-2)"))
+    action("\"negative\"", false)
+    close_document(URI)
+    target("textDocument/definition", "5")
+    opened(SAMPLE, buffer_source)
+    simple("shutdown", "null", "6")
+    return simple("exit", "", "")
+
+func shared_requests() -> Int
+uses io:
+    let data = str.text(shared)
+    var first = 0
+    var count = 0
+    while first < data.len:
+        var end = first
+        while end < data.len && wire.view_byte(data, end) != 10:
+            end += 1
+        let line = paths.slice(data, first, end)
+        parse(line)
+        let method = field(0, "method")
+        if doc.matches(reply, method, "textDocument/didOpen"):
+            let info = field(field(0, "params"), "textDocument")
+            same(info, "uri", FIXTURE)
+            formatted = replace(string(info, "text"), "  return", "    return")
+        if doc.matches(reply, method, "textDocument/didChange"):
+            let params = field(0, "params")
+            same(field(params, "textDocument"), "uri", FIXTURE)
+            changed = string(array(field(params, "contentChanges"), 1), "text")
+        frame(line)
+        count += 1
+        first = end + 1
+    return require(count == 13 && formatted != 0 && changed != 0, "missing editing requests")

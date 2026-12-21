@@ -55,7 +55,7 @@ func CommonSteps() []string {
 		"tetra check flow hello",
 		"json diagnostic shape",
 		"smoke list json report",
-		"tetra test examples",
+		"tetra test sources",
 	}
 }
 
