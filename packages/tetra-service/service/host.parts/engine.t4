@@ -174,7 +174,7 @@ uses alloc, io, link, mem:
             f.wait = h.now + f.x.first as i64
     else if op == FETCH && !f.x.open:
         begin_call(h, f, index)
-    else if op == RECEIVE && f.streams && !f.x.open:
+    else if op == RECEIVE && f.streams && !f.x.open && !f.x.streaming:
         f.phase = RECEIVING
         f.wait = far()
         f.again = true

@@ -7,8 +7,11 @@ import orders.order as order
 import service.error as error
 import service.host as svc
 
-pub func create(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+typealias Exchange = svc.Exchange
+typealias Work = order.Work
+typealias Next = svc.Next<order.Work>
+
+pub func create(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     let key = try svc.header(x, "Idempotency-Key")
     w.key = try svc.text(x, key, "Idempotency-Key", 1, 64)
     let input = try svc.object(x)
@@ -18,13 +21,11 @@ pub func create(x: inout svc.Exchange, w: inout order.Work)
         throw error.invalid("body")
     return svc.begin(x, read_stock)
 
-func read_stock(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func read_stock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.bind(x, w.sku)
     return svc.query(x, "SELECT price_cents FROM stock WHERE sku = $1", 1, take_stock)
 
-func take_stock(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func take_stock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if !svc.next_row(x):
         throw error.reject(error.Reason.missing)
     w.price = svc.cell_long(x, 0)
@@ -38,8 +39,7 @@ func take_stock(x: inout svc.Exchange, w: inout order.Work)
         insert_order
     )
 
-func insert_order(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func insert_order(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.bind_number(x, w.user)
     svc.bind(x, w.key)
     if !svc.next_row(x):
@@ -62,8 +62,7 @@ func insert_order(x: inout svc.Exchange, w: inout order.Work)
         insert_message
     )
 
-func insert_message(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func insert_message(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if !svc.next_row(x):
         // A repeated request. Give the stock back before the answer.
         return svc.rollback(x, find_earlier)
@@ -84,20 +83,17 @@ func insert_message(x: inout svc.Exchange, w: inout order.Work)
         commit
     )
 
-func commit(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func commit(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     return svc.commit(x, tell_peer)
 
 // The order is durable from here on. The outbox job repeats a delivery that fails.
-func tell_peer(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func tell_peer(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.write_text(x, w.message)
     let target = svc.literal(x, "/orders")
     svc.within(x, 2000)
     return svc.otherwise(svc.submit(x, order.PEER, target, told), accepted)
 
-func told(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func told(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if svc.answer_status(x) != 200:
         return svc.jump(x, accepted)
     svc.bind_long(x, w.id)
@@ -110,33 +106,29 @@ func told(x: inout svc.Exchange, w: inout order.Work)
     )
     return svc.otherwise(next, accepted)
 
-func confirmed(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func confirmed(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     show(x, w.id)
     svc.field_word(x, "state", "confirmed")
     svc.close_object(x)
-    return svc.send<order.Work>(x, 201)
+    return svc.send<Work>(x, 201)
 
-func accepted(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func accepted(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     show(x, w.id)
     svc.field_word(x, "state", "accepted")
     svc.close_object(x)
-    return svc.send<order.Work>(x, 202)
+    return svc.send<Work>(x, 202)
 
-func show(x: inout svc.Exchange, id: i64) -> void:
+func show(x: inout Exchange, id: i64) -> void:
     svc.rewrite(x)
     svc.open_object(x, "")
     svc.field_long(x, "id", id)
 
-func earlier_or_sold_out(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func earlier_or_sold_out(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if svc.rows(x) == 0:
         throw error.reject(error.Reason.conflict)
     return svc.jump(x, earlier)
 
-func find_earlier(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func find_earlier(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.bind_number(x, w.user)
     svc.bind(x, w.key)
     return svc.query(
@@ -146,8 +138,7 @@ func find_earlier(x: inout svc.Exchange, w: inout order.Work)
         earlier
     )
 
-func earlier(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func earlier(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if !svc.next_row(x):
         throw error.reject(error.Reason.conflict)
     let id = svc.cell_long(x, 0)
@@ -155,4 +146,4 @@ func earlier(x: inout svc.Exchange, w: inout order.Work)
     let state = svc.cell(x, 1)
     svc.field(x, "state", state)
     svc.close_object(x)
-    return svc.send<order.Work>(x, 200)
+    return svc.send<Work>(x, 200)

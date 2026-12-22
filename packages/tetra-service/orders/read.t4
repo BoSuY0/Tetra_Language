@@ -5,10 +5,13 @@ import orders.order as order
 import service.error as error
 import service.host as svc
 
+typealias Exchange = svc.Exchange
+typealias Work = order.Work
+typealias Next = svc.Next<order.Work>
+
 const BATCH: Int = 200
 
-pub func one(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+pub func one(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     let id = try svc.path(x, "id")
     w.id = try svc.long(x, id, "id", 1i64, 9223372036854775807i64)
     svc.bind_long(x, w.id)
@@ -22,14 +25,13 @@ pub func one(x: inout svc.Exchange, w: inout order.Work)
         send_one
     )
 
-func send_one(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func send_one(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     if !svc.next_row(x):
         throw error.reject(error.Reason.missing)
     member(x)
-    return svc.send<order.Work>(x, 200)
+    return svc.send<Work>(x, 200)
 
-func member(x: inout svc.Exchange) -> void:
+func member(x: inout Exchange) -> void:
     svc.open_object(x, "")
     let id = svc.cell_long(x, 0)
     svc.field_long(x, "id", id)
@@ -43,8 +45,7 @@ func member(x: inout svc.Exchange) -> void:
     svc.field(x, "state", state)
     svc.close_object(x)
 
-pub func page(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+pub func page(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     w.batch = 20
     let limit = try svc.query_value(x, "limit")
     if !svc.is_absent(limit):
@@ -55,10 +56,10 @@ pub func page(x: inout svc.Exchange, w: inout order.Work)
     return jump_batch(x, w, send_page)
 
 func jump_batch(
-    x: inout svc.Exchange,
-    w: inout order.Work,
-    then: fn(inout svc.Exchange, inout order.Work) -> svc.Next<order.Work> throws svc.Error
-) -> svc.Next<order.Work>:
+    x: inout Exchange,
+    w: inout Work,
+    then: fn(inout Exchange, inout Work) -> Next throws svc.Error
+) -> Next:
     svc.bind_number(x, w.user)
     svc.bind_long(x, w.id)
     svc.bind_number(x, w.batch)
@@ -70,8 +71,7 @@ func jump_batch(
         then
     )
 
-func send_page(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func send_page(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.open_object(x, "")
     svc.open_array(x, "orders")
     while svc.next_row(x):
@@ -80,27 +80,23 @@ func send_page(x: inout svc.Exchange, w: inout order.Work)
     svc.close_array(x)
     svc.field_long(x, "next", w.id)
     svc.close_object(x)
-    return svc.send<order.Work>(x, 200)
+    return svc.send<Work>(x, 200)
 
 // Any number of rows in constant memory: read a batch, send it, wait until the client
 // took it, and forget it.
-pub func export(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+pub func export(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     w.batch = BATCH
     svc.set_header_word(x, "Content-Disposition", "attachment; filename=orders.csv")
     return svc.stream(x, 200, "text/csv; charset=utf-8", export_head)
 
-func export_head(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func export_head(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.write(x, "id,sku,quantity,total_cents,state\r\n")
     return svc.flush(x, export_batch)
 
-func export_batch(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func export_batch(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     return jump_batch(x, w, export_rows)
 
-func export_rows(x: inout svc.Exchange, w: inout order.Work)
--> svc.Next<order.Work> throws svc.Error:
+func export_rows(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     let count = svc.rows(x)
     while svc.next_row(x):
         for column in 0..<5:
@@ -112,5 +108,5 @@ func export_rows(x: inout svc.Exchange, w: inout order.Work)
         w.id = svc.cell_long(x, 0)
     svc.drop_rows(x)
     if count < w.batch:
-        return svc.finish<order.Work>(x)
+        return svc.finish<Work>(x)
     return svc.flush(x, export_batch)

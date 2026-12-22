@@ -110,7 +110,8 @@ pub func submit<W>(
     x.argument = target
     return chain(FETCH, then)
 
-// Streaming routes only: wait for the next part of the request body.
+// Streaming routes only: wait for the next part of the request body. Finish reading
+// before the response starts; the HTTP session cannot do both at once.
 pub func receive<W>(
     x: inout Exchange,
     then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
