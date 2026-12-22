@@ -92,12 +92,11 @@ func number(cmd: inout proc.Command, name: borrow String, value: Int, work: inou
     let end = enc.unsigned(work, 0, value, 10)
     proc.env_view(cmd, name, w.view(work, 0, end))
 
-pub func start(s: inout Stand, binary: borrow String, o: Options) -> Bool
-uses alloc, io, link, mem:
-    var cmd = fx.command(binary)
+// Give a service command its whole configuration. A later proc.env replaces a value.
+pub func configure(s: borrow Stand, cmd: inout proc.Command, o: Options) -> void
+uses alloc, io, mem:
     var work = w.allocate(256)
     defer:
-        proc.close_command(cmd)
         w.close(work)
     proc.env(cmd, "SERVICE_LISTEN", "127.0.0.1:0")
     proc.env(cmd, "SERVICE_DB_HOST", "127.0.0.1")
@@ -122,8 +121,19 @@ uses alloc, io, link, mem:
         end = enc.unsigned(work, 10, s.peer_port, 10)
         proc.env_view(cmd, "SERVICE_UPSTREAM1_ADDRESS", w.view(work, 0, end))
         proc.env(cmd, "SERVICE_UPSTREAM1_CA", "peer.pem")
+
+pub func start(s: inout Stand, binary: borrow String, o: Options) -> Bool
+uses alloc, io, link, mem:
+    var cmd = fx.command(binary)
+    defer:
+        proc.close_command(cmd)
+    configure(s, cmd, o)
+    return launch(s, cmd, o.log)
+
+pub func launch(s: inout Stand, cmd: borrow proc.Command, log: Bool) -> Bool
+uses alloc, io, link, mem:
     var pipes = proc.PIPE_STDOUT
-    if o.log:
+    if log:
         pipes = pipes | proc.PIPE_STDERR
     s.service = proc.spawn_group(cmd, pipes)
     if s.service.status != 0:

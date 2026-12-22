@@ -59,6 +59,12 @@ uses io:
         let n = linux.write(fd, bytes.data, bytes.len as usize)
         return linux.close(fd) == 0i64 && n == bytes.len as i64
 
+// Let every user read the file.
+pub func expose(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall2(90u64, name.ptr as u64, 420u64) == 0i64
+
 pub func remove(name: borrow String) -> Bool
 uses io:
     unsafe:

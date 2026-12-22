@@ -455,11 +455,12 @@ uses io:
 pub func from_environment(c: inout Config) -> Bool
 uses io:
     var data = wire.allocate(1048576)
-    defer:
-        wire.clear(data, 0, 0)
-        wire.close(data)
     let path = wire.text_view("/proc/self/environ\x00")
     let size = contents(path, data)
+    defer:
+        // A misplaced secret may be among the unknown variables.
+        wire.clear(data, 0, max(size, 0))
+        wire.close(data)
     if size < 0 || c.text.status != 0:
         complain(wire.text_view(""), "cannot read the environment")
         return false
@@ -485,6 +486,11 @@ uses io:
             complain(wire.text_view(""), broken)
             ok = false
     return ok
+
+func max(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
 
 // The supervisor passes these to its workers. They are not configuration.
 func internal(name: wire.View) -> Bool:
