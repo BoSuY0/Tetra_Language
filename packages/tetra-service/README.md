@@ -214,10 +214,10 @@ sessions with one scheduler worker (`prototype/compare.t4`, 20000 requests, thre
 
 | Clients | Steps, requests/s | Tasks, requests/s | Steps p99 | Tasks p99 | KiB, steps/tasks |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 7741-8530 | 5018-5056 | 0.29-0.36 ms | 0.49-0.55 ms | 10300/10300 |
-| 16 | 9438-10820 | 5438-5906 | 2.7-4.1 ms | 5.0-6.2 ms | 10370/10450 |
-| 128 | 6595-6915 | 3795-3829 | 28-29 ms | 51-56 ms | 10800/11300 |
-| 250 | 4064-4731 | 2441-2631 | 79-86 ms | 138-142 ms | 11300/12400 |
+| 1 | 3347-4030 | 2359-2567 | 0.8-1.5 ms | 1.2-1.6 ms | 10240/10230 |
+| 16 | 4823-6226 | 3270-3442 | 4.0-12.7 ms | 10-14 ms | 10330/10410 |
+| 128 | 3950-4517 | 2375-2577 | 38-59 ms | 81-82 ms | 10810/11320 |
+| 250 | 3038-3136 | 1663-1965 | 123-135 ms | 204-254 ms | 11330/12360 |
 
 Tasks read better, because locals survive a wait. Steps are faster, use less memory, and let the
 host see every wait, so a deadline or a disconnect can end a request at any point.
@@ -239,22 +239,23 @@ the last 90000 requests.
 
 | Workers | Clients | Commit | Requests/s | p50 ms | p95 ms | p99 ms | KiB in all | Descriptors |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 32 | disk | 850 | 28.4 | 80.0 | 166.1 | 12052 | 48 |
-| 4 | 32 | disk | 2115 | 8.6 | 45.3 | 67.7 | 45768 | 104 |
-| 1 | 128 | disk | 807 | 132.7 | 357.9 | 543.3 | 14336 | 144 |
-| 4 | 128 | disk | 3037 | 36.8 | 82.9 | 108.6 | 48092 | 200 |
-| 1 | 32 | fast | 1809 | 16.3 | 31.2 | 46.8 | 12172 | 49 |
-| 4 | 32 | fast | 5653 | 4.3 | 12.4 | 28.6 | 46056 | 104 |
-| 1 | 128 | fast | 1813 | 66.6 | 121.9 | 154.5 | 14444 | 145 |
-| 4 | 128 | fast | 7682 | 15.6 | 28.7 | 37.3 | 48492 | 200 |
+| 1 | 32 | disk | 989 | 26.8 | 74.3 | 124.4 | 12044 | 47 |
+| 4 | 32 | disk | 2326 | 8.3 | 40.3 | 72.1 | 46116 | 96 |
+| 1 | 128 | disk | 802 | 135.2 | 348.5 | 534.6 | 14532 | 143 |
+| 4 | 128 | disk | 2688 | 35.4 | 101.3 | 174.1 | 48700 | 192 |
+| 1 | 32 | fast | 1941 | 14.8 | 31.1 | 44.9 | 12072 | 47 |
+| 4 | 32 | fast | 6593 | 4.2 | 13.0 | 19.2 | 45704 | 96 |
+| 1 | 128 | fast | 1953 | 60.0 | 111.7 | 150.2 | 14548 | 143 |
+| 4 | 128 | fast | 6796 | 16.3 | 34.6 | 54.5 | 48868 | 192 |
 
 Every answer was checked, and stock, orders, outbox and peer agreed at the end of each run. The
-machine was shared with builds: the load average was 12 to 22 on 32 threads. An earlier pair of
-runs with 32 clients and disk commits reached 1259 requests/s with one worker and 4094 with four,
-so expect such differences.
+machine was shared with builds: the load average was 16 to 21 on 32 threads. Earlier runs with
+32 clients and disk commits gave 818 to 1259 requests/s with one worker and 2115 to 4094 with
+four, so expect such differences.
 
 "Fast" sets `synchronous_commit = off`, which shows the cost of the service without the
-disk. Resident memory grew by at most 64 KiB after the first tenth and descriptors never grew.
+disk. Resident memory grew by at most 240 KiB after the first tenth. The number of descriptors
+was the same after the first tenth and at the end, counted without idle upstream connections.
 
 ## Checks
 
@@ -272,7 +273,7 @@ the build command above. Then run each driver in a fresh directory next to them,
 | `drivers/features.t4` | Routing, protocol errors, streaming, timers, jobs, drain. |
 | `drivers/workers.t4` | Sharing, crashes, backoff, a group stop. |
 | `drivers/settings.t4` | Refused configuration, no secret in any output. |
-| `drivers/chaos.t4` | Clients that leave and sessions that die at any moment. Arguments: rounds, workers. |
+| `drivers/chaos.t4` | Leaving clients and dying sessions. Arguments: rounds, workers. |
 | `drivers/mixed.t4` | Volume. Arguments: workers, sessions, clients, requests, 0 for fast commit. |
 
 ## Limits
