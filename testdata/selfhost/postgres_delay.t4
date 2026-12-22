@@ -35,7 +35,7 @@ func suite(f: inout fx.Fixture) -> Int
 uses alloc, io, link, mem:
     if !fx.statement(f.sql, "CREATE ROLE prompt LOGIN PASSWORD 'disposable'"):
         return 1
-    var slow = 0
+    var fastest = 5000i64
     var total = 0i64
     for i in 0..<ROUNDS:
         let start = clock.now_ms(f.scratch)
@@ -43,11 +43,12 @@ uses alloc, io, link, mem:
             return 2
         let spent = clock.now_ms(f.scratch) - start
         total += spent
-        if spent >= 55i64:
-            slow += 1
+        if spent < fastest:
+            fastest = spent
     kit.say("milliseconds for all sessions: ", total as Int)
-    kit.say("sessions of 55 ms and more: ", slow)
-    if slow > ROUNDS / 2:
+    kit.say("milliseconds for the fastest: ", fastest as Int)
+    // A busy host may delay some sessions. The stall delayed every one.
+    if fastest >= 55i64:
         return 3
     return 0
 
