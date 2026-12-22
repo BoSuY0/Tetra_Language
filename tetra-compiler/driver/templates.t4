@@ -80,7 +80,7 @@ uses io:
     add("workspace/Tetra.workspace")
     add("workspace/app/Capsule.t4")
     add("workspace/app/src/main.t4")
-    let pin = "892f4e6a34c62deb0b6dfda867f7b37909b638462cc35e365aa485a9959d6ebc"
+    let pin = "692cfab86f3d834aa3f2f6c0e157d18f50ca78a0c76838885d66682ca7c9c9cb"
     if !files.equal(sha.hex(bin.view()), pin):
         return host.fail("unexpected project template digest")
     return bin.rewind(0)

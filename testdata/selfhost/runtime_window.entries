@@ -1,0 +1,71 @@
+module app.main
+
+import lib.core.morph as morph
+import lib.core.scene as scene
+import lib.core.surface_runtime as runtime
+
+// Two labels take turns on one button. Each key press selects the other one.
+func draw(window: inout scene.WindowRuntime, other: Bool) -> Int
+uses alloc, mem:
+    var token_words = core.make_i32(morph.precision_token_word_count())
+    var layout_words = core.make_i32(scene.layout_constraints_word_count())
+    var slots = core.make_i32(morph.ui_stack_capacity())
+    var epochs = core.make_i32(morph.ui_stack_capacity())
+    let tokens = morph.precision_token_table(token_words)
+    var ui = morph.ui_init(
+        tokens,
+        layout_words,
+        slots,
+        epochs,
+        morph.theme_light_id(),
+        morph.contrast_standard_id(),
+        morph.density_normal_id(),
+        65536
+    )
+    if !morph.ui_begin(window, ui, morph.ui_key(1)):
+        return 0
+    let box = morph.ui_box_fixed(morph.px(200), morph.px(48))
+    if other:
+        let _second = morph.ui_button_primary(window, ui, morph.ui_key(2), "WWWWWW", 7, box)
+    else:
+        let _first = morph.ui_button_primary(window, ui, morph.ui_key(2), "iiii", 7, box)
+    return morph.ui_end(window, ui)
+
+func run(app: inout runtime.App) -> Int
+uses alloc, capability, mem, surface:
+    var other: Bool = false
+    while true:
+        let turn = runtime.begin_turn(app, -1)
+        if turn == runtime.turn_events():
+            while runtime.next_event(app):
+                let event = runtime.current_event(app)
+                if event.kind == scene.event_kind_key_down():
+                    other = !other
+                    if runtime.request_rebuild(app) != scene.error_ok():
+                        return 2
+            if runtime.end_events(app) != scene.error_ok():
+                return 3
+        else if turn == runtime.turn_build():
+            let nodes = draw(app.window, other)
+            if nodes <= 0 || runtime.end_build(app, nodes) != scene.error_ok():
+                return 4
+        else if turn == runtime.turn_quit():
+            return 0
+        else:
+            return 5
+    return 6
+
+func main() -> Int
+uses alloc, capability, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    if runtime.set_gpu_mode(app, runtime.gpu_mode_cpu()) != scene.error_ok():
+        return 1
+    if runtime.open(app, "Tetra runtime window", 320, 200) != scene.error_ok():
+        return 7
+    if runtime.focus(app, morph.ui_key(2)) != scene.error_ok():
+        return 9
+    let status: Int = run(app)
+    let closed: Int = runtime.close(app)
+    if status == 0 && closed != scene.error_ok():
+        return 8
+    return status

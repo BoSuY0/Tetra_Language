@@ -95,6 +95,9 @@ var button: Int
 var daemon: proc.Child
 var account: Int
 var usage: w.Buffer
+var kept: [8]Int
+var keeps: Int
+var holding: Bool
 
 func word(at: Int) -> Int:
     let from = link * PAGE + at
@@ -383,8 +386,13 @@ uses io:
     else if shown && window != 0 && acked == 0 && frames == 0:
         configure(0, 0)
     if buffer > 0:
-        begin(buffer)
-        send(0, -1)
+        if holding && shown:
+            t.require(keeps < 8, "too many window buffers")
+            kept[keeps] = buffer
+            keeps += 1
+        else:
+            begin(buffer)
+            send(0, -1)
         attached[own(id)] = 0
     for i in 0..<waits:
         time += 16
@@ -587,6 +595,26 @@ uses io:
     while still("Studio did not settle on a new image") == before:
         step("Studio did not show a new image")
     return seen
+
+// Give back every window buffer that the compositor kept. The program must
+// then draw the changes of its refused frames.
+func give() -> Int
+uses io:
+    holding = false
+    t.require(keeps == 2, "the program did not use both window buffers")
+    for i in 0..<keeps:
+        begin(kept[i])
+        send(0, -1)
+    keeps = 0
+    return 0
+
+func pause(length: i64) -> Int
+uses io:
+    let end = poll.now_ms(clock) + length
+    patience()
+    while poll.now_ms(clock) < end:
+        step("the program closed without window buffers")
+    return 0
 
 func same(image: Int) -> Int
 uses io:
@@ -803,13 +831,48 @@ uses io, link:
     return t.require(result.status == 0 && result.signal == 0 && result.code == 0,
         "the program did not close its window normally")
 
-// One small window: a Vulkan frame, a rejected frame and a CPU fallback.
-func presenter(folder: Int, own_dir: Int, bus: Int) -> Int
+// A small program of the shared runtime loses both buffers and presses on.
+func starved(folder: Int, own_dir: Int, bus: Int) -> Int
 uses io, link:
-    let source = paths.join(folder, s.literal("presenter.tetra"))
-    let text = paths.read(s.literal("testdata/selfhost/presenter.entries"))
-    t.write("desktop/presenter.tetra", text)
-    let binary = paths.join(folder, s.literal("presenter"))
+    let source = paths.join(folder, s.literal("runtime.tetra"))
+    let text = paths.read(s.literal("testdata/selfhost/runtime_window.entries"))
+    t.write("desktop/runtime.tetra", text)
+    let binary = paths.join(folder, s.literal("runtime"))
+    build(binary, source)
+    t.require(children.begin(), "runtime supervisor")
+    var child = launch(binary, folder, own_dir, bus)
+    patience()
+    while frames == 0 || keyboard == 0:
+        step("the runtime did not show its window")
+    focus()
+    let first = still("the runtime did not settle")
+    press()
+    let second = changed(first)
+    press()
+    same(first)
+    holding = true
+    for _ in 0..<2:
+        let count = frames
+        press()
+        patience()
+        while frames == count:
+            step("the runtime did not use its free buffer")
+    press()
+    pause(300i64)
+    give()
+    same(second)
+    begin(window)
+    send(1, -1)
+    leave(child)
+    return t.require(children.finish(), "leftover runtime processes")
+
+func press() -> Int
+uses io:
+    key(30, 1)
+    return key(30, 0)
+
+func build(binary: Int, source: Int) -> Int
+uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
     t.arg(cmd, "--no-incremental")
@@ -820,7 +883,16 @@ uses io, link:
     t.arg(cmd, "-o")
     t.path(cmd, binary)
     t.path(cmd, source)
-    t.run(cmd, 0)
+    return t.run(cmd, 0)
+
+// One small window: a Vulkan frame, a rejected frame and a CPU fallback.
+func presenter(folder: Int, own_dir: Int, bus: Int) -> Int
+uses io, link:
+    let source = paths.join(folder, s.literal("presenter.tetra"))
+    let text = paths.read(s.literal("testdata/selfhost/presenter.entries"))
+    t.write("desktop/presenter.tetra", text)
+    let binary = paths.join(folder, s.literal("presenter"))
+    build(binary, source)
     t.require(children.begin(), "presenter supervisor")
     var child = launch(binary, folder, own_dir, bus)
     leave(child)
@@ -849,6 +921,8 @@ uses io, link:
     t.require(listener.status == 0, "cannot open the compositor socket")
     door = net.listener_descriptor(listener)
     presenter(folder, home, s.literal("unix:path=/nonexistent"))
+    starved(folder, home, s.literal("unix:path=/nonexistent"))
+    print("PASS refused frames of the shared runtime\n")
     t.require(children.begin(), "window supervisor")
     let host_bus = session(folder, home)
     let reply = ask(host_bus, s.literal("org.a11y.Bus"), s.literal("/org/a11y/bus"),
@@ -866,6 +940,13 @@ uses io, link:
     shortcut(25, false)
     changed(compact)
     shortcut(25, false)
+    same(compact)
+    shortcut(25, false)
+    changed(compact)
+    shortcut(25, false)
+    holding = true
+    pause(1000i64)
+    give()
     same(compact)
     shortcut(20, true)
     scaled(folder, 2)

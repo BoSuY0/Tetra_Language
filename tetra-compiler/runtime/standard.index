@@ -441,7 +441,7 @@ lib.core.surface_renderer
 1969bb02be3ead3efe67c1b93a32814081a2aeb4358c4a6fbd8f7faee6d8cbb7
 lib.core.surface_runtime
 +packages/tetra-surface/lib/core/surface_runtime.tetra
-07f286cc198aef81349393bded5964599096a732daaa4fc6b5b9d47459bcfd22
+5fa9ee1c289c9e447edde2e2d36dc6b1baa0e445587eef534eb8bec7d5918d8b
 lib.core.surface_text_frame
 +packages/tetra-surface/lib/core/surface_text_frame.tetra
 04a230be3c41a279b36ac85f400dd20f24a2048e7cb41080195de2aa0b5b93b2

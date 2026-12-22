@@ -1475,6 +1475,9 @@ uses alloc, capability, mem, surface:
         // state and let the blocking application step wait for compositor
         // progress before retrying this exact canonical frame.
         if present_status == scene.error_busy():
+            // The scene moved on, but the window did not. No later comparison
+            // of scenes finds this damage, so the retry repaints the window.
+            runtime.scale_26_6 = 0
             return scene.error_busy()
         return 90 + present_status
     var gpu_finish_status: Int = scene.error_ok()
