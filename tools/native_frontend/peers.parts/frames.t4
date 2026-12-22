@@ -325,12 +325,17 @@ func h2_output() -> Int:
     var away = false
     out_count = 0
     while pos < h2_end:
+        // A full buffer may end inside a frame.
         if h2_end - pos < 9:
+            if h2_end == OUT_LIMIT:
+                break
             return 140
         let size = (w.u32be_at(h2_answer, pos) >> 8) as Int
         let kind = w.byte_at(h2_answer, pos + 3)
         let flags = w.byte_at(h2_answer, pos + 4)
         let id = w.u32be_at(h2_answer, pos + 5) as Int
+        if size <= 16384 && pos + 9 + size > h2_end && h2_end == OUT_LIMIT:
+            break
         if size > 16384 || pos + 9 + size > h2_end:
             return 141
         if first && (kind != 4 || flags != 0):
