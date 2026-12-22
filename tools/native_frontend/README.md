@@ -733,6 +733,10 @@ cd "$(mktemp -d "$work/run-XXXXXXXX")"
   and strict llhttp. A message that both sides accept must have the same
   boundaries, fields and body. `h2_excused` lists the errors where nghttp2 ends
   the connection and RFC 9113 asks for a stream reset.
+- llhttp ignores a `Connection` option beside a tab, where RFC 9110 allows
+  white space, and obeys the obsolete `Proxy-Connection`. Only for such a
+  message the RFC model decides whether the connection stays open. Its
+  boundaries, fields and body must still agree.
 - `reactor`, `server`, `client` and `pool` run random operation orders against a
   model. Watches, leases, descriptors and mappings must return to their start.
   `pool` starts its own PostgreSQL. Its working directory needs the file

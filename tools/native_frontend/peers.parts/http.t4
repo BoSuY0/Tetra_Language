@@ -60,6 +60,10 @@ var http_head: w.Buffer
 var http_listener: net.TcpListener
 var native_open: Bool
 var native_trim: Int
+// The current field is Connection. llhttp may read this message's options
+// in its own way: one has a tab, or an obsolete Proxy-Connection field exists.
+var native_option: Bool
+var native_odd: Bool
 var http_status: Int
 var http_strict: Bool
 var piece_state: Int
@@ -117,12 +121,20 @@ func native_field(parser: ptr, data: *const u8, count: usize) -> c_int:
         log_view(NATIVE, w.View(data: data, len: count as Int))
         log_byte(NATIVE, 2)
         native_trim = http_end[NATIVE]
+    unsafe:
+        let start = (data as i64 - g.view(0, 0).data as i64) as Int
+        let end = start + count as Int
+        native_option = rfc_word(start, end, "connection")
+        native_odd = native_odd || rfc_word(start, end, "proxy-connection")
     return 0
 
 @export("tetra_campaign_llhttp_value")
 func native_value(parser: ptr, data: *const u8, count: usize) -> c_int:
+    let value = w.View(data: data, len: count as Int)
     if native_open:
-        log_view(NATIVE, w.View(data: data, len: count as Int))
+        log_view(NATIVE, value)
+    for i in 0..<value.len:
+        native_odd = native_odd || native_option && w.view_byte(value, i) == 9
     return 0
 
 @export("tetra_campaign_llhttp_head")
@@ -142,6 +154,7 @@ func native_body(parser: ptr, data: *const u8, count: usize) -> c_int:
 @export("tetra_campaign_llhttp_begin")
 func native_begin(parser: ptr) -> c_int:
     native_open = true
+    native_odd = false
     native_trim = http_end[NATIVE]
     return 0
 
@@ -159,8 +172,18 @@ uses link:
         if http_response():
             log_byte(NATIVE, code / 100)
             log_byte(NATIVE, code % 100)
-        log_message(NATIVE, llhttp_should_keep_alive(parser) == 1)
+        log_message(NATIVE, native_keeps(llhttp_should_keep_alive(parser) == 1))
     return 0
+
+// llhttp ignores a connection option beside a tab, which RFC 9110 calls optional
+// white space, and obeys Proxy-Connection, which no RFC defines, also in a
+// trailer. The boundaries stay the same, so take only this flag from the model.
+func native_keeps(native: Bool) -> Bool:
+    let index = http_count[NATIVE]
+    if !native_odd || index >= http_count[MODEL]:
+        return native
+    let end = http_marks[MODEL * MESSAGES + index]
+    return w.byte_at(http_log, MODEL * LOG + end - 1) == 1
 
 // llhttp may keep optional white space at the end of a value.
 func native_trimmed() -> Int:
