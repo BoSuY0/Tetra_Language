@@ -1,0 +1,128 @@
+// The volume proof and the throughput measurement. Arguments: worker processes,
+// database connections for each, client connections, total requests, and 0 to commit
+// without waiting for the disk.
+module drivers.mixed
+
+import drivers.fixture as fx
+import drivers.load as load
+import drivers.samples as samples
+import drivers.stand as stand
+import lib.core.process as proc
+import lib.core.wire as w
+import orders.schema as schema
+
+func migrate(s: inout stand.Stand, durable: Bool) -> Bool
+uses io, link:
+    var ok = true
+    if !durable:
+        // Leave out the wait for the disk to see the cost of the service itself.
+        ok = fx.statement(s.f.sql, "ALTER ROLE CURRENT_USER SET synchronous_commit = off")
+    for i in 0..<schema.COUNT:
+        ok = ok && fx.statement(s.f.sql, schema.statement(i))
+    ok = ok && fx.statement(s.f.sql, "INSERT INTO sessions VALUES
+        (encode(sha256('alpha-token-000001'::bytea), 'hex'), 1, now() + interval '1 hour')")
+    return ok && fx.statement(s.f.sql, "INSERT INTO stock
+        SELECT 'load-' || n, 100000000, 125 FROM generate_series(0, 15) n")
+
+// The sums over all worker processes.
+func total(s: inout stand.Stand, workers: Int, label: borrow String) -> i64
+uses alloc, io, link, mem:
+    var sum = 0i64
+    for i in 0..<workers:
+        let digit = load.number("{worker=\"", i) + "\"} "
+        let name = label + digit
+        sum += stand.metric(s, name)
+    return sum
+
+// Processor time of the service process in milliseconds, without its workers.
+func processor(s: inout stand.Stand) -> i64
+uses io:
+    return fx.processor_ms(proc.pid(s.service))
+
+func equal(s: inout stand.Stand, sql: borrow String, value: i64) -> Bool
+uses io, link:
+    var out = w.allocate(256)
+    let size = fx.scalar(s.f.sql, sql, out)
+    var total = 0i64
+    for i in 0..<size:
+        total = total * 10i64 + (w.byte_at(out, i) - 48) as i64
+    w.close(out)
+    if size < 1 || total != value:
+        fx.note("  expected", value)
+        fx.note("  found", total)
+        return false
+    return true
+
+func measure(s: inout stand.Stand, workers: Int, clients: Int, count: Int) -> void
+uses alloc, io, link, mem:
+    var l = load.open(s.port, clients, count)
+    let warm = count / 10
+    load.run(l, warm)
+    fx.pause(s.f.scratch, 600)
+    var first = total(s, workers, "tetra_rss_kib")
+    let handles = total(s, workers, "tetra_descriptors")
+    var elapsed = 0i64
+    var last = first
+    samples.reset(l.all)
+    samples.reset(l.reads)
+    samples.reset(l.writes)
+    for part in 1..<10:
+        elapsed += load.run(l, warm)
+        fx.pause(s.f.scratch, 600)
+        last = total(s, workers, "tetra_rss_kib")
+        fx.note("  resident KiB", last)
+    samples.report(l.all, "all requests", elapsed)
+    samples.report(l.reads, "reads", 0i64)
+    samples.report(l.writes, "orders", 0i64)
+    fx.note("  client processor ms", fx.processor_ms(fx.own_pid()))
+    fx.note("  service processor ms", processor(s))
+    fx.note("  orders created", l.created as i64)
+    fx.note("  overload answers", l.busy as i64)
+    var proof = l.finished == count && l.wrong == 0 && l.dropped == 0
+    if !proof:
+        fx.note("  wrong", l.wrong as i64)
+        fx.note("  dropped", l.dropped as i64)
+    stand.check(s, proof, "every request finished with the right result")
+    proof = last <= first + 2048i64 * workers as i64
+    fx.note("  resident KiB after the first tenth", first)
+    fx.note("  resident KiB at the end", last)
+    stand.check(s, proof, "memory is stable")
+    // Idle upstream connections close after five seconds, so the count may only fall.
+    let open = total(s, workers, "tetra_descriptors")
+    fx.note("  descriptors after the first tenth", handles)
+    fx.note("  descriptors at the end", open)
+    stand.check(s, open <= handles, "descriptors are stable")
+    if l.busy == 0:
+        let sold = "SELECT sum(100000000 - available) FROM stock"
+        proof = equal(s, "SELECT count(*) FROM orders", l.created as i64) &&
+            equal(s, sold, l.units) &&
+            equal(s, "SELECT coalesce(sum(quantity), 0) FROM orders", l.units)
+        stand.check(s, proof, "stock and orders add up exactly")
+        let pending = "SELECT count(*) FROM outbox WHERE delivered_at IS NULL"
+        proof = fx.until(s.f, pending, "0", 30000)
+        let told = stand.peer_count(s)
+        proof = proof && told % 10000000i64 == l.created as i64
+        stand.check(s, proof, "the peer knows every order")
+    proof = total(s, workers, "tetra_pool_held") == 0i64 &&
+        total(s, workers, "tetra_requests_running") == 0i64
+    stand.check(s, proof, "no lease and no request is left")
+    load.close(l)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    let workers = fx.argument(1, 1)
+    var o = stand.options()
+    o.workers = workers
+    o.pool = fx.argument(2, 2)
+    o.wait_ms = 5000
+    o.request_ms = 10000
+    let clients = fx.argument(3, 32)
+    let count = fx.argument(4, 100000)
+    let durable = fx.argument(5, 1) != 0
+    var s = stand.open("../peer")
+    var proof = s.failed == 0 && migrate(s, durable) && stand.start(s, "../orders", o)
+    if stand.check(s, proof, "the service starts"):
+        measure(s, workers, clients, count)
+        proof = stand.stop(s, 8000)
+        stand.check(s, proof, "the service drains and exits with status 0")
+    return stand.close(s)

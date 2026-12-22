@@ -18,6 +18,9 @@ pub func close(s: inout Samples) -> void
 uses io:
     w.close(s.data)
 
+pub func reset(s: inout Samples) -> void:
+    s.count = 0
+
 pub func add(s: inout Samples, value: i64) -> void:
     if s.count < s.capacity:
         w.put_u32be(s.data, s.count * 4, value as u32)
@@ -69,8 +72,8 @@ uses io:
     print(label)
     print("\n")
     fx.note("  requests", s.count as i64)
-    fx.note("  elapsed ms", elapsed_us / 1000i64)
     if elapsed_us > 0i64:
+        fx.note("  elapsed ms", elapsed_us / 1000i64)
         fx.note("  requests per second", s.count as i64 * 1000000i64 / elapsed_us)
     fx.note("  p50 us", quantile(s, 500))
     fx.note("  p95 us", quantile(s, 950))

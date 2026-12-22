@@ -158,7 +158,7 @@ uses alloc, io, link, mem:
         frame_bytes: h.c.body_bytes + 65536
     )
     h.db = pool.start(
-        h.q, 0, h.c.db_pool, min(h.flow_count, 1024), options, context,
+        h.q, 0, h.c.db_pool, h.c.db_pool, options, context,
         config.terminated(h.c, name), config.view(h.c, h.c.db_user),
         config.view(h.c, h.c.db_name)
     )
@@ -211,6 +211,9 @@ uses alloc, io, link, mem:
         ready: wire.allocate(flows * 4),
         ready_at: 0,
         ready_count: 0,
+        line: wire.allocate(flows * 4),
+        line_at: 0,
+        line_count: 0,
         jobs: open_jobs(c.job_queue),
         board: wire.allocate(c.workers * BOARD_BYTES),
         work: wire.allocate(65536),
@@ -245,7 +248,7 @@ uses alloc, io, link, mem:
     if h.q.status != 0 || h.e.status != 0 || h.m.status != 0 || h.secret.status != 0 ||
        h.flows.status != 0 || h.conns.status != 0 || h.spare.status != 0 ||
        h.jobs.status != 0 || h.board.status != 0 || h.work.status != 0 ||
-       h.paths.status != 0 || h.ready.status != 0 || h.inbox.status != 0:
+       h.paths.status != 0 || h.ready.status != 0 || h.line.status != 0 || h.inbox.status != 0:
         explain("", "cannot allocate the service tables")
         return h
     for i in 0..<c.clients:
@@ -322,6 +325,7 @@ uses alloc, io, link, mem:
     wire.close(h.conns)
     wire.close(h.spare)
     wire.close(h.ready)
+    wire.close(h.line)
     wire.close(h.jobs)
     wire.close(h.board)
     wire.close(h.work)

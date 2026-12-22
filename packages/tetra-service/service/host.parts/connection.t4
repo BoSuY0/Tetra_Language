@@ -755,7 +755,7 @@ uses alloc, io, link, mem:
     release(h, f, index, code)
     if f.phase == CALLING:
         end_call(h, f, index)
-    leave_queue(h, f)
+    leave_queue(h, f, index)
     events.release(h.e, flow_slot(h, index))
     let elapsed = h.now - f.start
     if f.conn >= 0:
@@ -870,6 +870,7 @@ uses io:
     f.ticket = pool.no_ticket()
     f.lease = pool.no_lease()
     f.leased = false
+    f.ticketed = false
     f.implicit = false
     f.retries = 0
     f.call = client.no_call()

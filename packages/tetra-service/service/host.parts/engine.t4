@@ -152,6 +152,10 @@ uses alloc, io, link, mem:
         next = refused<W>(f.x, error.problem(error.Reason.internal, f.x.broken))
     let op = next.op
     f.next = next
+    // Consecutive statements of one request share a session. Any other operation gives
+    // it back first, so a request never keeps one while it waits for something else.
+    if f.leased && !f.x.open && op != BEGIN && op != QUERY:
+        release(h, f, index, 200)
     if op == SEND:
         respond(h, f, index)
     else if op == FAIL:
@@ -234,7 +238,7 @@ uses alloc, io, link, mem:
             drive(h, f, index, cap)
             return
         if f.phase == LEASING || f.phase == QUEUED:
-            leave_queue(h, f)
+            leave_queue(h, f, index)
             failed(h, f, index, error.problem(error.Reason.overloaded, pool.WAIT_TIMEOUT))
             drive(h, f, index, cap)
             return
@@ -304,6 +308,8 @@ uses alloc, io, link, mem:
             h.m.discarded += 1i64
     if pool.for_request(result) && result.tag >= 0 && result.tag < h.flow_count:
         database_event(h, result, cap)
+    if h.line_count > 0:
+        serve_line(h, cap)
 
 func begin_drain<W>(h: inout Host<W>) -> void
 uses alloc, io, link, mem:

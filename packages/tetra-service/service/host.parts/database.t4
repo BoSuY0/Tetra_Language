@@ -13,6 +13,10 @@ uses alloc, io, link, mem:
     if !h.database || op == BEGIN && f.x.open || (op == COMMIT || op == ROLLBACK) && !f.x.open:
         misuse(h, f, index)
         return
+    if op == BEGIN && f.leased:
+        f.phase = BEGINNING
+        control(h, f, index, pool.BEGIN)
+        return
     if op == BEGIN || op == QUERY && !f.leased:
         f.implicit = op == QUERY
         f.retries = 0
@@ -38,38 +42,81 @@ uses alloc, io, link, mem:
         release(h, f, index, 500)
         failed(h, f, index, error.describe(fault.Operation.query, status))
 
-// Join the bounded wait queue. The lease outlives the request deadline a little, so that
-// the host always acts first and can still roll back.
+// Lease a free session, or stand in line for one. The line is here and not in the
+// library pool, which scans its whole wait table at every lease.
 func acquire<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
 uses alloc, io, link, mem:
-    f.ticket = pool.acquire(h.db, h.q, index, f.until + LEASE_SLACK_MS as i64)
-    // Canceled statements can cost every session at once. The pool reconnects within
-    // milliseconds, so wait for that, but not for a database that is really gone.
-    let recent = h.now - h.live_at < 1500i64
-    if f.ticket.status == pool.EMPTY && recent && h.now < f.patience:
-        f.phase = RECONNECTING
-        f.wait = h.now + RECONNECT_MS as i64
-        return
-    if f.ticket.status != 0:
-        failed(h, f, index, error.describe(fault.Operation.acquire, f.ticket.status))
-        return
-    f.phase = LEASING
     f.since = h.now
     f.wait = f.patience
+    f.ticketed = false
+    if !is_live(h):
+        // Canceled statements can cost every session at once. The pool reconnects within
+        // milliseconds, so wait for that, but not for a database that is really gone.
+        if h.now - h.live_at < 1500i64 && h.now < f.patience:
+            f.phase = RECONNECTING
+            f.wait = h.now + RECONNECT_MS as i64
+        else:
+            failed(h, f, index, error.describe(fault.Operation.acquire, pool.EMPTY))
+        return
+    f.phase = LEASING
     h.m.queued += 1i64
-    let depth = pool.waiting(h.db)
-    if depth > h.m.high:
-        h.m.high = depth
+    if h.line_count == 0 && free_sessions(h) > 0:
+        take_ticket(h, f, index)
+        return
+    let at = (h.line_at + h.line_count) % h.flow_count
+    wire.put_u32be(h.line, at * 4, index as u32)
+    h.line_count += 1
+    if h.line_count > h.m.high:
+        h.m.high = h.line_count
+
+func free_sessions<W>(h: borrow Host<W>) -> Int:
+    return pool.stats(h.db).idle - pool.waiting(h.db)
+
+// The lease outlives the request deadline a little, so that the host always acts first
+// and can still roll back.
+func take_ticket<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    f.ticket = pool.acquire(h.db, h.q, index, f.until + LEASE_SLACK_MS as i64)
+    f.ticketed = true
+    if f.ticket.status != 0:
+        f.phase = RUNNING
+        failed(h, f, index, error.describe(fault.Operation.acquire, f.ticket.status))
+
+// Sessions came back to the pool. Hand them to the head of the line.
+func serve_line<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    while h.line_count > 0 && free_sessions(h) > 0:
+        let index = wire.u32be_at(h.line, h.line_at * 4) as Int
+        h.line_at = (h.line_at + 1) % h.flow_count
+        h.line_count -= 1
+        var f = load(h, index)
+        take_ticket(h, f, index)
+        if f.phase == LEASING:
+            save(h, index, f)
+        else:
+            drive(h, f, index, cap)
+
+func leave_line<W>(h: inout Host<W>, ticket: i64) -> void:
+    var kept = 0
+    for i in 0..<h.line_count:
+        let from = wire.u32be_at(h.line, (h.line_at + i) % h.flow_count * 4)
+        if from != ticket:
+            wire.put_u32be(h.line, (h.line_at + kept) % h.flow_count * 4, from as u32)
+            kept += 1
+    h.line_count = kept
 
 func waited<W>(h: inout Host<W>, f: inout Flow<W>) -> void:
     h.m.wait_ms += h.now - f.since
     h.m.waits += 1i64
 
 // Leave the queue for a database session or an upstream connection.
-func leave_queue<W>(h: inout Host<W>, f: inout Flow<W>) -> void
+func leave_queue<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
 uses io:
     if f.phase == LEASING:
-        pool.cancel_wait(h.db, h.q, f.ticket)
+        if f.ticketed:
+            pool.cancel_wait(h.db, h.q, f.ticket)
+        else:
+            leave_line(h, index as i64)
         waited(h, f)
         f.phase = RUNNING
     if f.phase == QUEUED:
@@ -170,8 +217,6 @@ uses alloc, io, link, mem:
         if phase == COMMITTING || phase == REVERTING:
             f.x.open = false
             f.x.left = 0
-        if !f.x.open:
-            release(h, f, index, 200)
     drive(h, f, index, cap)
 
 func trace_child<W>(h: inout Host<W>, f: borrow Flow<W>) -> trace.Context
@@ -199,7 +244,7 @@ uses alloc, io, link, mem:
 // discards the connection if a statement is still running.
 func release<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, code: Int) -> void
 uses io, link:
-    leave_queue(h, f)
+    leave_queue(h, f, index)
     if !f.leased:
         return
     f.leased = false

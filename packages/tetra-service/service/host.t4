@@ -159,6 +159,7 @@ struct Flow<W>:
     serial: i64
     ticket: pool.Ticket
     lease: pool.Lease
+    ticketed: Bool
     leased: Bool
     implicit: Bool
     retries: Int
@@ -211,6 +212,9 @@ struct Host<W>:
     ready: wire.Buffer
     ready_at: Int
     ready_count: Int
+    line: wire.Buffer
+    line_at: Int
+    line_count: Int
     jobs: wire.Buffer
     board: wire.Buffer
     work: wire.Buffer

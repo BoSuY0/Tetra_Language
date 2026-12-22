@@ -54,7 +54,7 @@ uses io:
     var queue = 0
     if h.database:
         state = pool.stats(h.db)
-        queue = pool.waiting(h.db)
+        queue = pool.waiting(h.db) + h.line_count
     var size = tel.render(h.m, state, queue)
     if size < 0:
         size = 0
