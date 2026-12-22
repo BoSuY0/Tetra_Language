@@ -1,0 +1,516 @@
+module peers
+
+import identity
+import lib.core.http.origin as origin
+import lib.core.http.server as srv
+import lib.core.http2.server as h2
+import lib.core.net.reactor as r
+import lib.core.tls as tls
+
+// Input: a mode byte, two bytes for chunk sizes, then the client's frames. The
+// real server reads them over TLS on a Unix socket. A nghttp2 server session
+// reads the same bytes. Each request that reaches a handler must be one that
+// nghttp2 also saw complete, with the same method, path, fields and body.
+// Mode bits 0 and 1 choose the reply size, bit 2 holds every second request,
+// bit 3 answers held requests at the end, bit 4 leaves out the preface.
+typealias Raw = *const u8
+typealias HeaderCallback = extern "C" fn(ptr, ptr, Raw, usize, Raw, usize, u8, ptr) -> c_int
+typealias FrameCallback = extern "C" fn(ptr, ptr, ptr) -> c_int
+typealias BodyCallback = extern "C" fn(ptr, u8, i32, *const u8, usize, ptr) -> c_int
+
+extern "C":
+    func nghttp2_session_callbacks_new(out: *mut ptr) -> c_int
+
+extern "C":
+    func nghttp2_session_callbacks_del(callbacks: ptr) -> void
+
+extern "C":
+    func nghttp2_session_callbacks_set_on_header_callback(c: ptr, f: HeaderCallback) -> void
+
+extern "C":
+    func nghttp2_session_callbacks_set_on_frame_recv_callback(c: ptr, f: FrameCallback) -> void
+
+extern "C":
+    func nghttp2_session_callbacks_set_on_data_chunk_recv_callback(c: ptr, f: BodyCallback) -> void
+
+extern "C":
+    func nghttp2_session_server_new(out: *mut ptr, callbacks: ptr, user: ptr) -> c_int
+
+extern "C":
+    func nghttp2_session_del(session: ptr) -> void
+
+extern "C":
+    func nghttp2_submit_settings(session: ptr, flags: u8, entries: *const u8, n: usize) -> c_int
+
+extern "C":
+    func nghttp2_session_mem_send2(session: ptr, out: *mut ptr) -> isize
+
+extern "C":
+    func nghttp2_session_mem_recv2(session: ptr, data: *const u8, n: usize) -> isize
+
+const RECORD: Int = 4096
+const RECORDS: Int = 48
+const OUT_LIMIT: Int = 262144
+const H2_PREFACE: Int = 24
+
+var h2_queue: r.Queue
+var h2_state: w.Buffer
+var h2_server: srv.Server
+var h2_bounds: srv.Bounds
+var h2_trust: tls.Context
+var h2_callbacks: ptr
+// Requests that nghttp2 has seen.
+var h2_seen: w.Buffer
+var h2_records: Int
+// The error code of a GOAWAY from nghttp2.
+var h2_stopped: Int
+var h2_sent: w.Buffer
+var h2_size: Int
+var h2_answer: w.Buffer
+var h2_end: Int
+var h2_ended: Bool
+var h2_reply: w.Buffer
+var h2_path: w.Buffer
+var h2_token: w.Buffer
+var h2_extra: w.Buffer
+var h2_data: w.Buffer
+var h2_held: [8]srv.Request
+var h2_holding: Int
+var h2_count: Int
+var h2_canceled: Int
+var h2_base: Int
+var h2_fault: Int
+
+func h2_word(frame: ptr, offset: Int) -> Int:
+    unsafe:
+        return ((frame as usize + offset as usize) as *const i32).read() as Int
+
+func h2_record(id: Int, create: Bool) -> Int:
+    for i in 0..<h2_records:
+        if w.u32be_at(h2_seen, i * RECORD) == id as i64:
+            return i * RECORD
+    if !create || h2_records == RECORDS:
+        return -1
+    let at = h2_records * RECORD
+    w.clear(h2_seen, at, 16)
+    for part in 0..<5:
+        w.put_u16be(h2_seen, at + 32 + part * 768, 0u16)
+    w.put_u32be(h2_seen, at, id as u32)
+    h2_records += 1
+    return at
+
+// Parts: method 0, path 1, x-a 2, authorization 3 and the body 4.
+func h2_part(base: Int, part: Int) -> Int:
+    return base + 32 + part * 768
+
+@export("tetra_campaign_nghttp2_header")
+func h2_native_header(
+    session: ptr,
+    frame: ptr,
+    name: *const u8,
+    name_size: usize,
+    value: *const u8,
+    value_size: usize,
+    flags: u8,
+    user: ptr
+) -> c_int:
+    let base = h2_record(h2_word(frame, 8), true)
+    let key = w.View(data: name, len: name_size as Int)
+    let data = w.View(data: value, len: value_size as Int)
+    var part = -1
+    if h2_equal(key, ":method"):
+        part = 0
+    if h2_equal(key, ":path"):
+        part = 1
+    if h2_equal(key, "x-a"):
+        part = 2
+    if h2_equal(key, "authorization"):
+        part = 3
+    if base >= 0 && part >= 0:
+        let at = h2_part(base, part)
+        // Copy only the first field of a name, as the service does.
+        if w.byte_at(h2_seen, base + 8 + part) == 0:
+            w.put_byte(h2_seen, base + 8 + part, 1u8)
+            h2_append(at, data)
+    return 0
+
+func h2_equal(data: w.View, text: borrow String) -> Bool:
+    if data.len != text.len:
+        return false
+    var i = 0
+    for c in text:
+        if w.view_byte(data, i) != c as Int:
+            return false
+        i += 1
+    return true
+
+func h2_append(at: Int, data: w.View) -> Int:
+    let had = w.u16be_at(h2_seen, at)
+    if had + data.len > 760:
+        w.put_u16be(h2_seen, at, 761u16)
+        return -1
+    w.put_view(h2_seen, at + 2 + had, data)
+    w.put_u16be(h2_seen, at, (had + data.len) as u16)
+    return had + data.len
+
+@export("tetra_campaign_nghttp2_frame")
+func h2_native_frame(session: ptr, frame: ptr, user: ptr) -> c_int:
+    let kind = h2_word(frame, 12) & 255
+    let flags = h2_word(frame, 12) >> 8 & 255
+    if kind <= 1 && flags & 1 != 0:
+        let base = h2_record(h2_word(frame, 8), false)
+        if base >= 0:
+            w.put_byte(h2_seen, base + 4, 1u8)
+    return 0
+
+@export("tetra_campaign_nghttp2_body")
+func h2_native_body(
+    session: ptr,
+    flags: u8,
+    id: i32,
+    data: *const u8,
+    count: usize,
+    user: ptr
+) -> c_int:
+    let base = h2_record(id as Int, false)
+    if base >= 0:
+        h2_append(h2_part(base, 4), w.View(data: data, len: count as Int))
+    return 0
+
+func h2_open() -> Int
+uses io, link:
+    if !identity.create("edge.key", "edge.pem"):
+        return 1
+    h2_seen = w.allocate(RECORD * RECORDS)
+    h2_sent = w.allocate(32768)
+    h2_answer = w.allocate(OUT_LIMIT)
+    h2_reply = w.allocate(65536)
+    h2_path = w.allocate(4096)
+    h2_token = w.allocate(4096)
+    h2_extra = w.allocate(4096)
+    h2_data = w.allocate(4096)
+    for i in 0..<65536:
+        w.put_byte(h2_reply, i, (i % 251) as u8)
+    h2_trust = tls.client_context("edge.pem\x00")
+    if !tls.offer_protocols(h2_trust, w.text_view("\x02h2")):
+        return 2
+    let path = "h2.sock\x00"
+    unsafe:
+        linux.syscall1(87u64, path.ptr as u64)
+        let out = w.write_ptr(h2_path, 0, 8) as *mut ptr
+        if nghttp2_session_callbacks_new(out) != 0:
+            return 3
+        h2_callbacks = out.read()
+        nghttp2_session_callbacks_set_on_header_callback(
+            h2_callbacks,
+            h2_native_header as HeaderCallback
+        )
+        nghttp2_session_callbacks_set_on_frame_recv_callback(
+            h2_callbacks,
+            h2_native_frame as FrameCallback
+        )
+        nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
+            h2_callbacks,
+            h2_native_body as BodyCallback
+        )
+    h2_queue = r.open(9)
+    let limits = http.Limits(head_bytes: 4096, body_bytes: 1024, timeout_ms: 20000)
+    let options = srv.Options(clients: 8, idle_ms: 15000, limits: limits)
+    h2_server = srv.open(net.unix_listen(path, 8, 0), options, h2_queue)
+    h2_bounds = srv.Bounds(connections: 2, streams: 4, body: 700, deadline_ms: 3000, drain_ms: 500)
+    if h2_server.status != 0 ||
+       !origin.start(h2_server, h2_queue, h2_state, h2.transport(h2_bounds)):
+        return 4
+    h2_turns()
+    h2_base = r.active(h2_queue)
+    return 0
+
+func h2_close() -> Int
+uses io, link:
+    h2_drive(srv.CLOSE)
+    srv.close(h2_server, h2_queue)
+    r.close(h2_queue)
+    tls.close_context(h2_trust)
+    unsafe:
+        nghttp2_session_callbacks_del(h2_callbacks)
+    w.close(h2_seen)
+    w.close(h2_sent)
+    w.close(h2_answer)
+    return w.close(h2_reply)
+
+func h2_drive(command: Int) -> srv.Turn
+uses io, link:
+    let driver = h2.transport(h2_bounds)
+    return driver.drive(h2_server, h2_queue, h2_state, h2_bounds, command)
+
+// Drive the server until it waits for a socket or a timer.
+func h2_turns() -> Int
+uses io, link:
+    for i in 0..<20000:
+        let turn = h2_drive(srv.POLL)
+        if turn.kind == 0:
+            return i
+        if turn.kind == srv.REQUEST:
+            h2_request(turn.request)
+        else if turn.kind == srv.CANCELED:
+            h2_canceled += 1
+            h2_forget(turn.request)
+        else:
+            h2_fault = 130 + turn.kind
+            return i
+    h2_fault = 131
+    return -1
+
+func h2_forget(request: srv.Request) -> Int:
+    for i in 0..<h2_holding:
+        if h2_held[i].id == request.id:
+            h2_holding -= 1
+            h2_held[i] = h2_held[h2_holding]
+            return i
+    h2_fault = 132
+    return -1
+
+func h2_send_reply(request: srv.Request) -> Int
+uses io, link:
+    var size = 2
+    if g.at(0) & 3 == 1:
+        size = 0
+    if g.at(0) & 3 == 2:
+        size = 5000
+    if g.at(0) & 3 == 3:
+        size = 60000
+    if srv.respond(h2_server, h2_queue, request, 200, "text/plain", h2_reply, size) != 0:
+        h2_fault = 133
+    return size
+
+func h2_request(request: srv.Request) -> Int
+uses io, link:
+    h2_count += 1
+    g.accept()
+    if !h2_known(request) && !h2_excused():
+        h2_fault = 134
+        g.mark(70000 + h2_stopped)
+    if g.at(0) & 4 != 0 && h2_count % 2 == 0 && h2_holding < 8:
+        h2_held[h2_holding] = request
+        h2_holding += 1
+        return 0
+    return h2_send_reply(request)
+
+// RFC 9113 answers a flow, size or state error on one stream with a reset of
+// that stream. nghttp2 may end the connection and miss later requests. It also
+// does so for a zero window update and a GOAWAY that names a client stream.
+func h2_excused() -> Bool:
+    if h2_stopped == 3 || h2_stopped == 5 || h2_stopped == 6:
+        return true
+    var pos = H2_PREFACE
+    while h2_stopped == 1 && pos + 9 <= h2_size:
+        let size = (sent_word(pos) >> 8) as Int
+        let kind = w.byte_at(h2_sent, pos + 3)
+        if kind == 7 && sent_word(pos + 9) != 0i64 || kind == 8 && sent_word(pos + 9) == 0i64:
+            return true
+        pos += 9 + size
+    return false
+
+func h2_matches(base: Int, part: Int, count: Int, data: borrow w.Buffer) -> Bool:
+    let at = h2_part(base, part)
+    if count < 0:
+        return w.byte_at(h2_seen, base + 8 + part) == 0
+    if w.u16be_at(h2_seen, at) != count:
+        return false
+    for i in 0..<count:
+        if w.byte_at(h2_seen, at + 2 + i) != w.byte_at(data, i):
+            return false
+    return true
+
+// Find one complete request with the same content and use it up.
+func h2_known(request: srv.Request) -> Bool:
+    let get0 = srv.method_is(h2_server, request, "GET")
+    if !get0 && !srv.method_is(h2_server, request, "POST"):
+        return false
+    // A tail with another slash or a query is not available. Compare the rest.
+    let path = srv.path_tail(h2_server, request, "/", h2_path)
+    let token = srv.copy_header(h2_server, request, "authorization", h2_token)
+    let extra = srv.copy_header(h2_server, request, "x-a", h2_extra)
+    let body = srv.copy_body(h2_server, request, h2_data)
+    for i in 0..<h2_records:
+        let base = i * RECORD
+        if w.byte_at(h2_seen, base + 4) != 1:
+            continue
+        let start = h2_part(base, 1) + 2
+        w.put_u16be(h2_path, 4094, w.u16be_at(h2_seen, start - 2) as u16)
+        if get0 != (w.byte_at(h2_seen, h2_part(base, 0) + 2) == 71):
+            continue
+        if !h2_matches(base, 3, token, h2_token) || !h2_matches(base, 2, extra, h2_extra):
+            continue
+        if w.u16be_at(h2_seen, h2_part(base, 4)) != body:
+            continue
+        if body > 0 && !h2_matches(base, 4, body, h2_data):
+            continue
+        if path >= 0 && !h2_same_path(base, path):
+            continue
+        w.put_byte(h2_seen, base + 4, 2u8)
+        return true
+    return false
+
+func h2_same_path(base: Int, count: Int) -> Bool:
+    let at = h2_part(base, 1)
+    let size = w.u16be_at(h2_seen, at)
+    if size < count + 1:
+        return false
+    for i in 0..<count:
+        if w.byte_at(h2_seen, at + 3 + i) != w.byte_at(h2_path, i):
+            return false
+    return size == count + 1 || w.byte_at(h2_seen, at + 3 + count) == 63
+
+// Feed the same bytes to nghttp2 and drain what it wants to send.
+func h2_native() -> Int
+uses link:
+    var used = 0
+    unsafe:
+        let out = w.write_ptr(h2_path, 0, 8) as *mut ptr
+        let nil: ptr = 0
+        if nghttp2_session_server_new(out, h2_callbacks, nil) != 0:
+            return -1
+        let session = out.read()
+        // No indexing, as the library advertises. The other limits stay loose.
+        w.put_text(h2_path, 16, "\x00\x00\x00\x00")
+        let entry = w.write_ptr(h2_path, 16, 16) as *mut i32
+        entry.write(1i32)
+        entry.offset(1isize).write(0i32)
+        entry.offset(2isize).write(3i32)
+        entry.offset(3isize).write(1000i32)
+        nghttp2_submit_settings(session, 0u8, w.read_ptr(h2_path, 16, 16), 2usize)
+        while nghttp2_session_mem_send2(session, out) > 0isize:
+            used += 0
+        while used < h2_size:
+            var part = h2_size - used
+            if part > 512:
+                part = 512
+            let n = nghttp2_session_mem_recv2(
+                session,
+                w.read_ptr(h2_sent, used, part),
+                part as usize
+            ) as Int
+            if n <= 0:
+                break
+            used += n
+            while true:
+                let sent = nghttp2_session_mem_send2(session, out) as Int
+                if sent <= 0:
+                    break
+                let data = w.View(data: out.read() as *const u8, len: sent)
+                if w.view_byte(data, 3) == 7 && h2_stopped == 0:
+                    h2_stopped = w.view_byte(data, 16)
+        nghttp2_session_del(session)
+    return used
+
+func h2_compose() -> Int:
+    h2_size = 0
+    if g.at(0) & 16 == 0:
+        w.put_text(h2_sent, 0, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        h2_size = H2_PREFACE
+    let data = g.view(3, g.size() - 3)
+    w.put_view(h2_sent, h2_size, data)
+    h2_size += data.len
+    return h2_size
+
+func h2_run() -> Int
+uses io, link:
+    if g.size() < 3:
+        return 0
+    piece_state = g.half(1) | 1
+    h2_records = 0
+    h2_stopped = 0
+    h2_holding = 0
+    h2_count = 0
+    h2_canceled = 0
+    h2_fault = 0
+    h2_end = 0
+    h2_ended = false
+    h2_compose()
+    let native = h2_native()
+    if native < 0:
+        return 120
+    var client = net.unix_connect("h2.sock\x00", 0)
+    net.nonblocking(client)
+    var stream = tls.begin_connect(h2_trust, net.descriptor(client), "localhost\x00")
+    var result = h2_exchange(stream)
+    tls.close(stream)
+    net.close(client)
+    // Without its peer the server must release every stream and watch.
+    h2_turns()
+    if result == 0:
+        result = h2_fault
+    if result == 0 && srv.active(h2_server) != 0:
+        result = 121
+    if result == 0 && (r.active(h2_queue) != h2_base || h2_holding != 0):
+        result = 122
+    if result == 0:
+        result = h2_output()
+    g.mark(h2_count * 64 + h2_canceled * 8 + g.at(0) % 8)
+    g.mark(3900 + h2_stopped)
+    g.mark(4000 + native * 100 / (h2_size + 1))
+    return result
+
+func h2_exchange(stream: inout tls.Stream) -> Int
+uses io, link:
+    var ready = false
+    for i in 0..<20:
+        let status = tls.handshake(stream)
+        if status == 0:
+            ready = true
+            break
+        h2_turns()
+    if !ready || !tls.negotiated_h2(stream):
+        return 123
+    var pos = 0
+    var idle = 0
+    while pos < h2_size && idle < 3:
+        var next = piece(900)
+        if g.cut_at() >= 0:
+            next = h2_size - pos
+            let place = g.cut_at() - 3 + H2_PREFACE
+            if pos < place:
+                next = place - pos
+        if next > h2_size - pos:
+            next = h2_size - pos
+        unsafe:
+            let n = tls.write_raw(stream, w.read_ptr(h2_sent, pos, next), next)
+            if n > 0:
+                pos += n
+                idle = 0
+            else if n == tls.WANT_WRITE || n == tls.WANT_READ:
+                idle += 1
+            else:
+                break
+        h2_turns()
+        h2_collect(stream)
+    h2_settle(stream)
+    if g.at(0) & 8 != 0:
+        while h2_holding > 0:
+            h2_holding -= 1
+            h2_send_reply(h2_held[h2_holding])
+        h2_settle(stream)
+    return 0
+
+// Continue until neither side makes progress.
+func h2_settle(stream: borrow tls.Stream) -> Int
+uses io, link:
+    var before = -1
+    while before != h2_end:
+        before = h2_end
+        h2_turns()
+        h2_collect(stream)
+    return h2_end
+
+func h2_collect(stream: borrow tls.Stream) -> Int
+uses io, link:
+    while h2_end < OUT_LIMIT && !h2_ended:
+        unsafe:
+            let room = w.write_ptr(h2_answer, h2_end, OUT_LIMIT - h2_end)
+            let n = tls.read_raw(stream, room, OUT_LIMIT - h2_end)
+            if n <= 0:
+                h2_ended = n != tls.WANT_READ && n != tls.WANT_WRITE
+                break
+            h2_end += n
+    return h2_end

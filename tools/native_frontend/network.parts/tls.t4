@@ -1,6 +1,6 @@
 module network
 
-import lib.core.process as proc
+import identity
 import lib.core.tls as tls
 
 // Two real TLS endpoints in one process. A relay between their sockets sees
@@ -42,38 +42,9 @@ const OPEN: Int = 0
 const CLEAN: Int = 1
 const BROKEN: Int = 2
 
-func tls_identity() -> Bool
-uses io, link:
-    var cmd = proc.command("/usr/bin/openssl")
-    defer:
-        proc.close_command(cmd)
-    proc.arg(cmd, "req")
-    proc.arg(cmd, "-x509")
-    proc.arg(cmd, "-nodes")
-    proc.arg(cmd, "-newkey")
-    proc.arg(cmd, "ec")
-    proc.arg(cmd, "-pkeyopt")
-    proc.arg(cmd, "ec_paramgen_curve:P-256")
-    proc.arg(cmd, "-days")
-    proc.arg(cmd, "2")
-    proc.arg(cmd, "-subj")
-    proc.arg(cmd, "/CN=campaign")
-    proc.arg(cmd, "-addext")
-    proc.arg(cmd, "subjectAltName=DNS:localhost")
-    proc.arg(cmd, "-keyout")
-    proc.arg(cmd, "tls.key")
-    proc.arg(cmd, "-out")
-    proc.arg(cmd, "tls.pem")
-    var child = proc.spawn_group(cmd, proc.PIPE_STDERR)
-    if child.status != 0:
-        return false
-    let status = proc.wait(child)
-    proc.close_stderr(child)
-    return status.status == 0 && status.code == 0 && status.signal == 0
-
 func tls_open() -> Int
 uses io, link:
-    if !tls_identity():
+    if !identity.create("tls.key", "tls.pem"):
         return 1
     tls_server = tls.server_context("tls.pem\x00", "tls.key\x00")
     tls_client = tls.client_context("tls.pem\x00")

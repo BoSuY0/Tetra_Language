@@ -3,6 +3,7 @@
 module peers
 
 import campaign as g
+import lib.core.http.encode as enc
 import lib.core.net.socket as net
 import lib.core.wire as w
 import lib.sys.linux as linux
@@ -22,5 +23,35 @@ uses io, link:
             seed: hpack_seed,
             build: hpack_build,
             run: hpack_run
+        ))
+    if g.selected("http"):
+        return g.perform(g.Target(
+            name: "http",
+            streamed: true,
+            open: http_open,
+            close: http_close,
+            seed: http_seed,
+            build: http_build,
+            run: http_run
+        ))
+    if g.selected("chunk"):
+        return g.perform(g.Target(
+            name: "chunk",
+            streamed: true,
+            open: chunk_open,
+            close: chunk_close,
+            seed: chunk_seed,
+            build: chunk_build,
+            run: chunk_run
+        ))
+    if g.selected("h2"):
+        return g.perform(g.Target(
+            name: "h2",
+            streamed: true,
+            open: h2_open,
+            close: h2_close,
+            seed: h2_seed,
+            build: h2_build,
+            run: h2_run
         ))
     return g.usage()

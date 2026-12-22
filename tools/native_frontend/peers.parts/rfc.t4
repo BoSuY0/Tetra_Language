@@ -1,0 +1,433 @@
+module peers
+
+// A second reader for HTTP/1 written from RFC 9110 and RFC 9112. It finds the
+// end of each message and logs the same facts as the library. The flag rfc_odd
+// marks valid forms that this server may refuse on purpose. The library must
+// accept every message before the first odd one.
+var rfc_odd: Bool
+var rfc_starts: [24]Int
+var rfc_code: Int
+var rfc_length: Int
+var rfc_chunked: Bool
+var rfc_hosts: Int
+var rfc_expects: Int
+// Messages before the first odd one. The library must accept all of them.
+var rfc_demand: Int
+var rfc_closing: Bool
+var rfc_keeping: Bool
+var rfc_old: Bool
+
+const RFC_INVALID: Int = -1
+const RFC_MORE: Int = -2
+
+func rfc_start(index: Int) -> Int:
+    if index < 0 || index >= 24:
+        return -1
+    return rfc_starts[index]
+
+func rfc_alnum(c: Int) -> Bool:
+    return c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 122
+
+func rfc_in(c: Int, set0: borrow String) -> Bool:
+    for item in set0:
+        if item as Int == c:
+            return true
+    return false
+
+func rfc_tchar(c: Int) -> Bool:
+    return rfc_alnum(c) || rfc_in(c, "!#$%&'*+-.^_`|~")
+
+func rfc_hex(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    if (c | 32) >= 97 && (c | 32) <= 102:
+        return (c | 32) - 87
+    return -1
+
+func rfc_blank(c: Int) -> Bool:
+    return c == 32 || c == 9
+
+func rfc_text(c: Int) -> Bool:
+    return c == 9 || c >= 32 && c != 127
+
+// The offset of CRLF. A lone CR or LF is never a line end.
+func rfc_line(pos: Int) -> Int:
+    for i in pos..<g.size():
+        if g.at(i) == 10:
+            return RFC_INVALID
+        if g.at(i) == 13:
+            if i + 1 == g.size():
+                return RFC_MORE
+            if g.at(i + 1) != 10:
+                return RFC_INVALID
+            return i
+    return RFC_MORE
+
+func rfc_word(start: Int, end: Int, word: borrow String) -> Bool:
+    if end - start != word.len:
+        return false
+    var i = start
+    for c in word:
+        var have = g.at(i)
+        if have >= 65 && have <= 90:
+            have += 32
+        if have != c as Int:
+            return false
+        i += 1
+    return true
+
+func rfc_exact(start: Int, word: borrow String) -> Bool:
+    var i = start
+    for c in word:
+        if g.at(i) != c as Int:
+            return false
+        i += 1
+    return i <= g.size()
+
+func rfc_target(start: Int, end: Int, options: Bool) -> Bool:
+    if start == end:
+        return false
+    if g.at(start) == 42 && end == start + 1 && options:
+        return true
+    if g.at(start) != 47:
+        return false
+    var i = start
+    while i < end:
+        let c = g.at(i)
+        if c == 37:
+            if i + 2 >= end || rfc_hex(g.at(i + 1)) < 0 || rfc_hex(g.at(i + 2)) < 0:
+                return false
+            i += 3
+        else:
+            if !rfc_alnum(c) && !rfc_in(c, "-._~!$&'()*+,;=:@/?"):
+                return false
+            i += 1
+    return true
+
+func rfc_number(start: Int, end: Int) -> Int:
+    if start == end:
+        return RFC_INVALID
+    var value = 0
+    for i in start..<end:
+        let c = g.at(i)
+        if c < 48 || c > 57:
+            return RFC_INVALID
+        if value <= 100000000:
+            value = value * 10 + c - 48
+    return value
+
+// host = reg-name with an optional port. Leave the rest to the library.
+func rfc_host(start: Int, end: Int) -> Int:
+    rfc_hosts += 1
+    if rfc_hosts > 1 || start == end:
+        return RFC_INVALID
+    var colon = false
+    var before = 46
+    for i in start..<end:
+        let c = g.at(i)
+        if c == 58 && !colon:
+            colon = true
+            rfc_odd = rfc_odd || !rfc_alnum(before) || i + 1 == end || g.at(i + 1) == 48
+        else if colon:
+            rfc_odd = rfc_odd || c < 48 || c > 57 || end - i > 4 && g.at(i - 1) == 58
+        else:
+            rfc_odd = rfc_odd || !rfc_alnum(c) && (c != 46 || before == 46)
+        before = c
+    rfc_odd = rfc_odd || end - start > 60 || before == 46 || g.at(start) == 46
+    return 0
+
+func rfc_connection(start: Int, end: Int) -> Int:
+    var i = start
+    var items = 0
+    while i <= end:
+        var stop = i
+        while stop < end && g.at(stop) != 44:
+            stop += 1
+        var first = i
+        var last = stop
+        while first < last && rfc_blank(g.at(first)):
+            first += 1
+        while last > first && rfc_blank(g.at(last - 1)):
+            last -= 1
+        for j in first..<last:
+            if !rfc_tchar(g.at(j)):
+                return RFC_INVALID
+        if last > first:
+            items += 1
+        rfc_closing = rfc_closing || rfc_word(first, last, "close")
+        rfc_keeping = rfc_keeping || rfc_word(first, last, "keep-alive")
+        if rfc_framing(first, last):
+            rfc_odd = true
+        i = stop + 1
+    if items == 0:
+        rfc_odd = true
+    return 0
+
+func rfc_framing(start: Int, end: Int) -> Bool:
+    return rfc_word(start, end, "content-length") || rfc_word(start, end, "host") ||
+        rfc_word(start, end, "transfer-encoding")
+
+// Check one field line. Trailer fields never change the framing.
+func rfc_field(pos: Int, end: Int, trailer: Bool) -> Int:
+    var colon = pos
+    while colon < end && rfc_tchar(g.at(colon)):
+        colon += 1
+    if colon == pos || colon == end || g.at(colon) != 58:
+        return RFC_INVALID
+    var first = colon + 1
+    var last = end
+    while first < last && rfc_blank(g.at(first)):
+        first += 1
+    while last > first && rfc_blank(g.at(last - 1)):
+        last -= 1
+    for i in first..<last:
+        if !rfc_text(g.at(i)):
+            return RFC_INVALID
+    if trailer:
+        if rfc_framing(pos, colon) || rfc_word(pos, colon, "connection") ||
+           rfc_word(pos, colon, "trailer"):
+            rfc_odd = true
+        return 0
+    log_byte(MODEL, 1)
+    log_view(MODEL, g.view(pos, colon - pos))
+    log_byte(MODEL, 2)
+    log_view(MODEL, g.view(first, last - first))
+    if rfc_word(pos, colon, "content-length"):
+        if rfc_length >= 0 || rfc_chunked:
+            return RFC_INVALID
+        rfc_length = rfc_number(first, last)
+        if rfc_length < 0:
+            return RFC_INVALID
+        // The library refuses 2 GiB and more, even without a body.
+        rfc_odd = rfc_odd || rfc_length > 100000000
+    if rfc_word(pos, colon, "transfer-encoding"):
+        if rfc_length >= 0 || rfc_chunked || rfc_old:
+            return RFC_INVALID
+        var tab = false
+        for i in colon..<end:
+            tab = tab || g.at(i) == 9
+        if tab || !rfc_word(first, last, "chunked"):
+            // This server knows no other coding and takes no tab beside it.
+            rfc_odd = true
+            return RFC_INVALID
+        rfc_chunked = true
+    if rfc_word(pos, colon, "host") && !http_response():
+        return rfc_host(first, last)
+    if rfc_word(pos, colon, "connection"):
+        return rfc_connection(first, last)
+    if rfc_word(pos, colon, "expect") && !http_response():
+        rfc_expects += 1
+        if !rfc_word(first, last, "100-continue") || rfc_expects > 1:
+            rfc_odd = true
+    return 0
+
+func rfc_request(pos: Int, end: Int) -> Int:
+    var i = pos
+    while i < end && rfc_tchar(g.at(i)):
+        i += 1
+    if i == pos || i == end || g.at(i) != 32:
+        return RFC_INVALID
+    let target = i + 1
+    var stop = target
+    while stop < end && g.at(stop) != 32:
+        stop += 1
+    if stop == end || end - stop != 9 || !rfc_exact(stop + 1, "HTTP/1."):
+        return RFC_INVALID
+    // CONNECT asks for a tunnel. This server never opens one.
+    if i - pos == 7 && rfc_exact(pos, "CONNECT"):
+        return RFC_INVALID
+    if g.at(end - 1) != 49:
+        rfc_odd = true
+    if !rfc_target(target, stop, i - pos == 7 && rfc_exact(pos, "OPTIONS")):
+        return RFC_INVALID
+    return log_view(MODEL, g.view(pos, stop - pos))
+
+func rfc_status(pos: Int, end: Int) -> Int:
+    if end - pos < 13 || !rfc_exact(pos, "HTTP/1.") || g.at(pos + 8) != 32:
+        return RFC_INVALID
+    if g.at(pos + 7) != 48 && g.at(pos + 7) != 49 || g.at(pos + 12) != 32:
+        return RFC_INVALID
+    rfc_old = g.at(pos + 7) == 48
+    rfc_code = rfc_number(pos + 9, pos + 12)
+    if rfc_code < 100 || rfc_code > 599:
+        return RFC_INVALID
+    for i in (pos + 13)..<end:
+        if !rfc_text(g.at(i)):
+            return RFC_INVALID
+    return 0
+
+// Read a head at the offset. Return the offset of the body or a negative code.
+func rfc_head(start: Int) -> Int:
+    rfc_length = -1
+    rfc_chunked = false
+    rfc_hosts = 0
+    rfc_expects = 0
+    rfc_closing = false
+    rfc_keeping = false
+    rfc_old = false
+    rfc_code = 0
+    var pos = start
+    var fields = 0
+    while true:
+        let end = rfc_line(pos)
+        if end < 0:
+            return end
+        var status = 0
+        if pos == start && http_response():
+            status = rfc_status(pos, end)
+        else if pos == start:
+            status = rfc_request(pos, end)
+        else if end == pos:
+            break
+        else:
+            status = rfc_field(pos, end, false)
+            fields += 1
+        if status < 0:
+            return status
+        pos = end + 2
+    if !http_response() && rfc_hosts != 1:
+        return RFC_INVALID
+    if fields > 100 || pos + 2 - start > HEAD_LIMIT:
+        rfc_odd = true
+    log_byte(MODEL, 3)
+    return pos + 2
+
+// chunk-ext = *( BWS ";" BWS name [ BWS "=" BWS ( token / quoted-string ) ] )
+func rfc_extension(start: Int, end: Int) -> Int:
+    var i = start
+    while i < end:
+        i = rfc_spaces(i, end)
+        if i == end || g.at(i) != 59:
+            return RFC_INVALID
+        i = rfc_spaces(i + 1, end)
+        let name = i
+        while i < end && rfc_tchar(g.at(i)):
+            i += 1
+        if i == name:
+            return RFC_INVALID
+        let after = rfc_spaces(i, end)
+        if after == end || g.at(after) != 61:
+            continue
+        i = rfc_spaces(after + 1, end)
+        let value = i
+        if i < end && g.at(i) == 34:
+            i += 1
+            while i < end && g.at(i) != 34:
+                if g.at(i) == 92:
+                    i += 1
+                if i >= end || !rfc_text(g.at(i)):
+                    return RFC_INVALID
+                i += 1
+            if i >= end:
+                return RFC_INVALID
+            i += 1
+        else:
+            while i < end && rfc_tchar(g.at(i)):
+                i += 1
+            if i == value:
+                return RFC_INVALID
+    return 0
+
+func rfc_spaces(start: Int, end: Int) -> Int:
+    var i = start
+    while i < end && rfc_blank(g.at(i)):
+        i += 1
+    return i
+
+func rfc_chunks(start: Int) -> Int:
+    var pos = start
+    var total = 0
+    while true:
+        let end = rfc_line(pos)
+        if end < 0:
+            return end
+        var size = 0
+        var i = pos
+        while i < end && rfc_hex(g.at(i)) >= 0:
+            if size < 1000000:
+                size = size * 16 + rfc_hex(g.at(i))
+            i += 1
+        if i == pos || rfc_extension(i, end) < 0:
+            return RFC_INVALID
+        rfc_odd = rfc_odd || end - pos > 1000
+        pos = end + 2
+        if size == 0:
+            break
+        total += size
+        if total > BODY_LIMIT:
+            rfc_odd = true
+            return RFC_INVALID
+        if g.size() - pos < size + 2:
+            return RFC_MORE
+        log_view(MODEL, g.view(pos, size))
+        if g.at(pos + size) != 13 || g.at(pos + size + 1) != 10:
+            return RFC_INVALID
+        pos += size + 2
+    let trailers = pos
+    while true:
+        let end = rfc_line(pos)
+        if end < 0:
+            return end
+        if end == pos:
+            break
+        if rfc_field(pos, end, true) < 0:
+            return RFC_INVALID
+        pos = end + 2
+    rfc_odd = rfc_odd || pos - trailers > HEAD_LIMIT - 8
+    return pos + 2
+
+func rfc_body(start: Int) -> Int:
+    let informal = rfc_code >= 100 && rfc_code < 200 || rfc_code == 204
+    if informal && (rfc_length >= 0 || rfc_chunked):
+        return RFC_INVALID
+    if http_response() && (informal || rfc_code == 304 || http_bodiless()):
+        return start
+    if rfc_chunked:
+        return rfc_chunks(start)
+    if rfc_length >= 0:
+        if rfc_length > BODY_LIMIT:
+            rfc_odd = true
+            return RFC_INVALID
+        if g.size() - start < rfc_length:
+            return RFC_MORE
+        log_view(MODEL, g.view(start, rfc_length))
+        return start + rfc_length
+    if http_response():
+        let rest = g.size() - start
+        rfc_odd = rfc_odd || rest > BODY_LIMIT
+        rfc_closing = true
+        log_view(MODEL, g.view(start, rest))
+        return g.size()
+    return start
+
+// Log every message up to the first problem. Return 0 when the bytes ended
+// between messages and 1 for a broken or partial one.
+func rfc_messages() -> Int:
+    var pos = HTTP_GAP
+    var begun = 0
+    rfc_odd = false
+    rfc_demand = 0
+    while pos < g.size() && http_count[MODEL] < MESSAGES:
+        rfc_starts[http_count[MODEL]] = pos
+        let body = rfc_head(pos)
+        if body < 0:
+            return 1
+        let end = rfc_body(body)
+        if end < 0:
+            return 1
+        pos = end
+        begun += 1
+        if http_response() && rfc_code < 200:
+            rfc_odd = rfc_odd || rfc_code == 101 || begun > 14
+            http_end[MODEL] = 0
+            continue
+        if http_response():
+            log_byte(MODEL, rfc_code / 100)
+            log_byte(MODEL, rfc_code % 100)
+        let keep = !rfc_closing && (!rfc_old || rfc_keeping)
+        log_message(MODEL, keep)
+        if !rfc_odd:
+            rfc_demand += 1
+        if http_response() || !keep:
+            break
+    return 0
