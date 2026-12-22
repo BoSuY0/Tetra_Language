@@ -1,0 +1,11 @@
+// A u64 constant above the i32 range is accepted inside a function but a
+// module constant is refused with "integer outside i32 range".
+module const_u64
+
+const LIMIT: u64 = 0x4B3B4CA85A86C47Au64
+
+func main() -> Int:
+    let inside = 0x4B3B4CA85A86C47Au64
+    if inside == LIMIT:
+        return 0
+    return 1

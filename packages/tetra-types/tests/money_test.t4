@@ -1,0 +1,132 @@
+module tests.money_test
+
+import lib.core.wire as wire
+import types.decimal as dec
+import types.money as money
+import types.reject as reject
+
+typealias Mode = dec.Rounding
+typealias Error = reject.Reject
+
+func cash(text: borrow String) -> money.Money throws Error:
+    return try money.parse(wire.text_view(text))
+
+func matches(value: money.Money, text: borrow String) -> String throws Error
+uses io:
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    let end = try money.write(out, 0, value)
+    if end == text.len && wire.equals_text(out, 0, text):
+        return "same"
+    return "different"
+
+func calculated(op: Int, a: borrow String, b: borrow String, want: borrow String)
+-> String throws Error
+uses io:
+    let x = try cash(a)
+    if op == 42:
+        let factor = try dec.parse(wire.text_view(b))
+        let scaled = try money.multiply(x, factor, Mode.half_even)
+        return try matches(scaled, want)
+    let y = try cash(b)
+    if op == 43:
+        let sum = try money.add(x, y)
+        return try matches(sum, want)
+    if op == 60:
+        let order = try money.compare(x, y)
+        if order < 0:
+            return "less"
+        return "not less"
+    let left = try money.subtract(x, y)
+    return try matches(left, want)
+
+func math(op: Int, a: borrow String, b: borrow String, want: borrow String) -> String
+uses io:
+    return catch calculated(op, a, b, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func written(a: borrow String, want: borrow String) -> String throws Error
+uses io:
+    let x = try cash(a)
+    return try matches(x, want)
+
+func reads(a: borrow String, want: borrow String) -> String
+uses io:
+    return catch written(a, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+test "money text uses the minor digits of its currency":
+    expect reads("USD 12.3", "USD 12.30") == "same"
+    expect reads("JPY 500", "JPY 500") == "same"
+    expect reads("KWD -1.005", "KWD -1.005") == "same"
+    expect reads("CLF 1.0001", "CLF 1.0001") == "same"
+    expect reads("UAH 0", "UAH 0.00") == "same"
+    expect reads("JPY 1.5", "") == "inexact"
+    expect reads("USD 0.001", "") == "inexact"
+    expect reads("USD 0.100", "USD 0.10") == "same"
+    expect reads("XAU 1", "") == "unsupported"
+    expect reads("usd 1", "") == "unsupported"
+    expect reads("AED1", "") == "malformed"
+    expect reads("USD  1", "") == "malformed"
+
+test "money refuses mixed currencies":
+    expect math(43, "USD 1", "EUR 1", "") == "currency_mismatch"
+    expect math(45, "USD 1", "EUR 1", "") == "currency_mismatch"
+    expect math(60, "USD 1", "EUR 1", "") == "currency_mismatch"
+    expect math(43, "USD 1.10", "USD 2.20", "USD 3.30") == "same"
+    expect math(45, "USD 1.10", "USD 2.20", "USD -1.10") == "same"
+    expect math(60, "USD 1.10", "USD 2.20", "") == "less"
+
+test "money rounds a product once and reports overflow":
+    expect math(42, "USD 0.05", "0.5", "USD 0.02") == "same"
+    expect math(42, "USD 19.99", "0.0825", "USD 1.65") == "same"
+    let most = "JPY 99999999999999999999999999999999999999"
+    expect math(43, most, "JPY 1", "") == "overflow"
+
+func exchanged(a: borrow String, code: borrow String, rate: borrow String, want: borrow String)
+-> String throws Error
+uses io:
+    let x = try cash(a)
+    let unit = try money.currency(wire.text_view(code))
+    let price = try dec.parse(wire.text_view(rate))
+    let out = try money.convert(x, unit, price, Mode.half_even)
+    return try matches(out, want)
+
+func exchange(a: borrow String, code: borrow String, rate: borrow String, want: borrow String)
+-> String
+uses io:
+    return catch exchanged(a, code, rate, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+test "money converts with an explicit positive rate":
+    expect exchange("USD 10.00", "JPY", "149.375", "JPY 1494") == "same"
+    expect exchange("JPY 1494", "KWD", "0.00205", "KWD 3.063") == "same"
+    expect exchange("USD 1", "EUR", "0", "") == "out_of_range"
+
+func shares(text: borrow String, count: Int) -> String throws Error
+uses io:
+    let whole = try cash(text)
+    var rest = whole
+    var sum = try money.subtract(whole, whole)
+    for i in 0..<count:
+        let part = try money.split(rest, 1, count - i)
+        sum = try money.add(sum, part.share)
+        rest = part.rest
+    let order = try money.compare(sum, whole)
+    if order != 0:
+        return "lost"
+    return try matches(rest, "USD 0.00")
+
+test "money split never creates or loses a cent":
+    let result = catch shares("USD 100.00", 7):
+        case _:
+            "refused"
+    expect result == "same"
+    let debt = catch shares("USD -0.05", 3):
+        case _:
+            "refused"
+    expect debt == "same"

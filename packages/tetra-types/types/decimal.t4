@@ -1,0 +1,458 @@
+// Exact decimal numbers with up to 38 significant digits and scale 0..38.
+// An operation returns the exact result, rounds as told, or refuses. No floating point.
+module types.decimal
+
+import lib.core.wire as wire
+import types.reject as reject
+
+// The magnitude is high * 2^64 + low, always below 10^38. Zero is never negative.
+pub struct Decimal:
+    negative: Bool
+    scale: Int
+    high: u64
+    low: u64
+
+pub enum Rounding:
+    // Refuse a result that would lose a digit.
+    case exact
+    // Away from zero, and toward zero.
+    case up
+    case down
+    // Toward positive and negative infinity.
+    case ceiling
+    case floor
+    // To the nearest value. The name decides ties.
+    case half_up
+    case half_down
+    case half_even
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+// Little-endian 32-bit limbs. The widest dividend is 10^114, which needs 12 limbs.
+struct Wide:
+    limb: [14]u64
+
+struct Division:
+    quotient: Wide
+    rest: Wide
+
+pub const MAX_DIGITS: Int = 38
+pub const MAX_SCALE: Int = 38
+// Sign, leading zero, point and 38 digits.
+pub const TEXT_BYTES: Int = 41
+const MAX_INPUT: Int = 128
+const LIMBS: Int = 14
+const TEN: [10]i32 = [
+    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000
+]
+
+func wide(high: u64, low: u64) -> Wide:
+    return Wide(
+        limb: [
+            low & 0xffffffffu64, low >> 32, high & 0xffffffffu64, high >> 32, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64,
+            0u64, 0u64, 0u64, 0u64
+        ]
+    )
+
+func used(value: borrow Wide) -> Int:
+    var n = LIMBS
+    while n > 0 && value.limb[n - 1] == 0u64:
+        n -= 1
+    return n
+
+// Bounds on every operand keep the last carry at zero.
+func scale_small(value: inout Wide, factor: u64, addend: u64) -> void:
+    var carry = addend
+    let n = used(value)
+    for i in 0..<n:
+        let word = value.limb[i] * factor + carry
+        value.limb[i] = word & 0xffffffffu64
+        carry = word >> 32
+    if n < LIMBS:
+        value.limb[n] = carry
+
+func divide_small(value: inout Wide, divisor: u64) -> u64:
+    var rest = 0u64
+    var i = used(value)
+    while i > 0:
+        i -= 1
+        let word = rest << 32 | value.limb[i]
+        value.limb[i] = word / divisor
+        rest = word % divisor
+    return rest
+
+func shift_digits(value: inout Wide, digits: Int) -> void:
+    var left = digits
+    while left > 0:
+        var step = left
+        if step > 9:
+            step = 9
+        scale_small(value, TEN[step] as u64, 0u64)
+        left -= step
+
+func multiply(a: borrow Wide, b: borrow Wide) -> Wide:
+    var out = wide(0u64, 0u64)
+    let m = used(a)
+    let n = used(b)
+    for i in 0..<m:
+        var carry = 0u64
+        for j in 0..<n:
+            let word = a.limb[i] * b.limb[j] + out.limb[i + j] + carry
+            out.limb[i + j] = word & 0xffffffffu64
+            carry = word >> 32
+        out.limb[i + n] = carry
+    return out
+
+func order(a: borrow Wide, b: borrow Wide) -> Int:
+    var i = LIMBS
+    while i > 0:
+        i -= 1
+        if a.limb[i] != b.limb[i]:
+            if a.limb[i] < b.limb[i]:
+                return -1
+            return 1
+    return 0
+
+func plus(a: borrow Wide, b: borrow Wide) -> Wide:
+    var out = wide(0u64, 0u64)
+    var carry = 0u64
+    for i in 0..<LIMBS:
+        let word = a.limb[i] + b.limb[i] + carry
+        out.limb[i] = word & 0xffffffffu64
+        carry = word >> 32
+    return out
+
+// Require a >= b.
+func minus(a: borrow Wide, b: borrow Wide) -> Wide:
+    var out = wide(0u64, 0u64)
+    var debt = 0u64
+    for i in 0..<LIMBS:
+        let word = (a.limb[i] | 0x100000000u64) - b.limb[i] - debt
+        out.limb[i] = word & 0xffffffffu64
+        debt = 1u64 - (word >> 32)
+    return out
+
+func shifted(value: borrow Wide, bits: Int) -> Wide:
+    var out = wide(0u64, 0u64)
+    var carry = 0u64
+    for i in 0..<LIMBS:
+        let word = value.limb[i] << bits | carry
+        out.limb[i] = word & 0xffffffffu64
+        carry = word >> 32
+    return out
+
+// Knuth, The Art of Computer Programming volume 2, 4.3.1, algorithm D.
+func divide(top: Wide, bottom: Wide) -> Division:
+    let n = used(bottom)
+    let m = used(top)
+    var quotient = wide(0u64, 0u64)
+    if order(top, bottom) < 0:
+        return Division(quotient: quotient, rest: top)
+    if n == 1:
+        quotient = top
+        let rest = divide_small(quotient, bottom.limb[0])
+        return Division(quotient: quotient, rest: wide(0u64, rest))
+    var bits = 0
+    while bottom.limb[n - 1] << bits < 0x80000000u64:
+        bits += 1
+    var u = shifted(top, bits)
+    let v = shifted(bottom, bits)
+    var j = m - n + 1
+    while j > 0:
+        j -= 1
+        let head = u.limb[j + n] << 32 | u.limb[j + n - 1]
+        var guess = head / v.limb[n - 1]
+        var rest = head % v.limb[n - 1]
+        while rest <= 0xffffffffu64 &&
+           (guess > 0xffffffffu64 || guess * v.limb[n - 2] > (rest << 32 | u.limb[j + n - 2])):
+            guess -= 1u64
+            rest += v.limb[n - 1]
+        var carry = 0u64
+        var debt = 0u64
+        for i in 0..<n:
+            let word = guess * v.limb[i] + carry
+            carry = word >> 32
+            let part = (u.limb[i + j] | 0x100000000u64) - (word & 0xffffffffu64) - debt
+            u.limb[i + j] = part & 0xffffffffu64
+            debt = 1u64 - (part >> 32)
+        let last = (u.limb[j + n] | 0x100000000u64) - carry - debt
+        u.limb[j + n] = last & 0xffffffffu64
+        if last >> 32 == 0u64:
+            guess -= 1u64
+            carry = 0u64
+            for i in 0..<n:
+                let word = u.limb[i + j] + v.limb[i] + carry
+                u.limb[i + j] = word & 0xffffffffu64
+                carry = word >> 32
+            u.limb[j + n] = u.limb[j + n] + carry & 0xffffffffu64
+        quotient.limb[j] = guess
+    for i in 0..<n:
+        u.limb[i] = u.limb[i] >> bits | u.limb[i + 1] << 32 - bits & 0xffffffffu64
+    for i in n..<LIMBS:
+        u.limb[i] = 0u64
+    return Division(quotient: quotient, rest: u)
+
+// 10^38 is 0x4b3b4ca85a86c47a * 2^64 + 0x098a224000000000.
+func too_large(high: u64, low: u64) -> Bool:
+    let limit = 0x4b3b4ca85a86c47au64
+    return high > limit || high == limit && low >= 0x98a224000000000u64
+
+func pack(value: borrow Wide, negative: Bool, scale: Int) -> Decimal throws Error:
+    let high = value.limb[3] << 32 | value.limb[2]
+    let low = value.limb[1] << 32 | value.limb[0]
+    if used(value) > 4 || too_large(high, low):
+        throw reject.of(Reason.overflow)
+    if scale < 0 || scale > MAX_SCALE:
+        throw reject.of(Reason.range)
+    return Decimal(
+        negative: negative && (high != 0u64 || low != 0u64),
+        scale: scale,
+        high: high,
+        low: low
+    )
+
+func away(mode: Rounding, negative: Bool, odd: Bool, half: Int) -> Bool:
+    match mode:
+        case Rounding.up:
+            return true
+        case Rounding.ceiling:
+            return !negative
+        case Rounding.floor:
+            return negative
+        case Rounding.half_up:
+            return half >= 0
+        case Rounding.half_down:
+            return half > 0
+        case Rounding.half_even:
+            return half > 0 || half == 0 && odd
+        case _:
+            return false
+
+func rounded(top: Wide, bottom: Wide, negative: Bool, scale: Int, mode: Rounding)
+-> Decimal throws Error:
+    var result = divide(top, bottom)
+    if used(result.rest) != 0:
+        if mode == Rounding.exact:
+            throw reject.of(Reason.inexact)
+        let half = order(shifted(result.rest, 1), bottom)
+        if away(mode, negative, result.quotient.limb[0] & 1u64 == 1u64, half):
+            result.quotient = plus(result.quotient, wide(0u64, 1u64))
+    return try pack(result.quotient, negative, scale)
+
+func magnitude(value: Decimal) -> Wide:
+    return wide(value.high, value.low)
+
+pub func zero() -> Decimal:
+    return Decimal(negative: false, scale: 0, high: 0u64, low: 0u64)
+
+// Return units * 10^-scale.
+pub func from_units(units: i64, scale: Int) -> Decimal throws Error:
+    var low = units as u64
+    if units < 0i64:
+        low = 0u64 - low
+    return try pack(wide(0u64, low), units < 0i64, scale)
+
+pub func from_int(value: i64) -> Decimal:
+    var low = value as u64
+    if value < 0i64:
+        low = 0u64 - low
+    return Decimal(negative: value < 0i64, scale: 0, high: 0u64, low: low)
+
+// Accept [+-]digits[.digits]. Refuse exponents, blanks, separators and more than 38
+// significant digits. Keep trailing zeros in the scale.
+pub func parse(text: wire.View) -> Decimal throws Error:
+    if text.len > MAX_INPUT:
+        throw reject.of(Reason.limit)
+    let sign = wire.view_byte(text, 0)
+    var i = 0
+    if sign == 45 || sign == 43:
+        i = 1
+    var value = wide(0u64, 0u64)
+    var scale = 0
+    var digits = 0
+    var point = false
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if c == 46 && !point && digits > 0:
+            point = true
+        else:
+            if c < 48 || c > 57:
+                throw reject.of(Reason.malformed)
+            if used(value) > 4:
+                throw reject.of(Reason.overflow)
+            scale_small(value, 10u64, (c - 48) as u64)
+            digits += 1
+            if point:
+                scale += 1
+        i += 1
+    if digits == 0 || point && scale == 0:
+        throw reject.of(Reason.malformed)
+    return try pack(value, sign == 45, scale)
+
+// Write the canonical text and return the end offset. At most TEXT_BYTES.
+pub func write(out: inout wire.Buffer, at: Int, value: Decimal) -> Int throws Error:
+    var rest = magnitude(value)
+    var digits: [48]u8 = [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ]
+    var count = 0
+    while used(rest) != 0:
+        var part = divide_small(rest, 1000000000u64)
+        for i in 0..<9:
+            digits[count + i] = (part % 10u64) as u8
+            part = part / 10u64
+        count += 9
+    while count > value.scale + 1 && digits[count - 1] == 0u8:
+        count -= 1
+    if count <= value.scale:
+        count = value.scale + 1
+    var size = count
+    if value.negative:
+        size += 1
+    if value.scale > 0:
+        size += 1
+    if !wire.fits(out, at, size):
+        throw reject.of(Reason.limit)
+    var pos = at
+    if value.negative:
+        wire.put_byte(out, pos, 45u8)
+        pos += 1
+    while count > 0:
+        count -= 1
+        wire.put_byte(out, pos, 48u8 + digits[count])
+        pos += 1
+        if count == value.scale && count > 0:
+            wire.put_byte(out, pos, 46u8)
+            pos += 1
+    return pos
+
+pub func scale_of(value: Decimal) -> Int:
+    return value.scale
+
+// Return -1, 0 or 1.
+pub func sign(value: Decimal) -> Int:
+    if value.negative:
+        return -1
+    if value.high == 0u64 && value.low == 0u64:
+        return 0
+    return 1
+
+pub func negate(value: Decimal) -> Decimal:
+    var out = value
+    out.negative = sign(value) > 0
+    return out
+
+pub func absolute(value: Decimal) -> Decimal:
+    var out = value
+    out.negative = false
+    return out
+
+func combine(a: Decimal, b: Decimal) -> Decimal throws Error:
+    var x = magnitude(a)
+    var y = magnitude(b)
+    var scale = a.scale
+    if b.scale > scale:
+        scale = b.scale
+    shift_digits(x, scale - a.scale)
+    shift_digits(y, scale - b.scale)
+    if a.negative == b.negative:
+        return try pack(plus(x, y), a.negative, scale)
+    if order(x, y) < 0:
+        return try pack(minus(y, x), b.negative, scale)
+    return try pack(minus(x, y), a.negative, scale)
+
+// The result keeps the larger scale.
+pub func add(a: Decimal, b: Decimal) -> Decimal throws Error:
+    return try combine(a, b)
+
+pub func subtract(a: Decimal, b: Decimal) -> Decimal throws Error:
+    return try combine(a, negate(b))
+
+// Compare numeric values: 1.0 equals 1.00.
+pub func compare(a: Decimal, b: Decimal) -> Int:
+    let left = sign(a)
+    let right = sign(b)
+    if left != right:
+        if left < right:
+            return -1
+        return 1
+    var x = magnitude(a)
+    var y = magnitude(b)
+    if a.scale < b.scale:
+        shift_digits(x, b.scale - a.scale)
+    else:
+        shift_digits(y, a.scale - b.scale)
+    return order(x, y) * left
+
+pub func equal(a: Decimal, b: Decimal) -> Bool:
+    return compare(a, b) == 0
+
+// Round to the requested scale. A larger scale only appends zeros.
+pub func rescale(value: Decimal, scale: Int, mode: Rounding) -> Decimal throws Error:
+    if scale < 0 || scale > MAX_SCALE:
+        throw reject.of(Reason.range)
+    var top = magnitude(value)
+    var bottom = wide(0u64, 1u64)
+    if scale >= value.scale:
+        shift_digits(top, scale - value.scale)
+        return try pack(top, value.negative, scale)
+    shift_digits(bottom, value.scale - scale)
+    return try rounded(top, bottom, value.negative, scale, mode)
+
+pub func multiply_exact(a: Decimal, b: Decimal) -> Decimal throws Error:
+    return try pack(multiply(magnitude(a), magnitude(b)), a.negative != b.negative,
+        a.scale + b.scale)
+
+// Round once, from the exact product.
+pub func multiply_round(a: Decimal, b: Decimal, scale: Int, mode: Rounding)
+-> Decimal throws Error:
+    if scale < 0 || scale > MAX_SCALE:
+        throw reject.of(Reason.range)
+    var top = multiply(magnitude(a), magnitude(b))
+    var bottom = wide(0u64, 1u64)
+    let drop = a.scale + b.scale - scale
+    if drop > 0:
+        shift_digits(bottom, drop)
+    else:
+        shift_digits(top, -drop)
+    return try rounded(top, bottom, a.negative != b.negative, scale, mode)
+
+// Round once, from the exact quotient.
+pub func divide_round(a: Decimal, b: Decimal, scale: Int, mode: Rounding)
+-> Decimal throws Error:
+    if scale < 0 || scale > MAX_SCALE:
+        throw reject.of(Reason.range)
+    if sign(b) == 0:
+        throw reject.of(Reason.division)
+    var top = magnitude(a)
+    var bottom = magnitude(b)
+    let grow = scale - a.scale + b.scale
+    if grow > 0:
+        shift_digits(top, grow)
+    else:
+        shift_digits(bottom, -grow)
+    return try rounded(top, bottom, a.negative != b.negative, scale, mode)
+
+// Drop trailing fractional zeros.
+pub func normalize(value: Decimal) -> Decimal:
+    var out = value
+    while out.scale > 0:
+        var next = magnitude(out)
+        if divide_small(next, 10u64) != 0u64:
+            return out
+        out.high = next.limb[3] << 32 | next.limb[2]
+        out.low = next.limb[1] << 32 | next.limb[0]
+        out.scale -= 1
+    return out
+
+// Refuse a fraction or a value outside i64.
+pub func to_int(value: Decimal) -> i64 throws Error:
+    let whole = try rescale(value, 0, Rounding.exact)
+    if whole.high != 0u64 || whole.low > 0x8000000000000000u64 ||
+       whole.low == 0x8000000000000000u64 && !whole.negative:
+        throw reject.of(Reason.overflow)
+    if whole.negative:
+        return (0u64 - whole.low) as i64
+    return whole.low as i64

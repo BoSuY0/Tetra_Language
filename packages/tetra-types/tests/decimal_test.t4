@@ -1,0 +1,232 @@
+module tests.decimal_test
+
+import lib.core.wire as wire
+import types.decimal as dec
+import types.reject as reject
+
+typealias Mode = dec.Rounding
+typealias Error = reject.Reject
+
+func num(text: borrow String) -> dec.Decimal throws Error:
+    return try dec.parse(wire.text_view(text))
+
+func matches(value: dec.Decimal, text: borrow String) -> Bool throws Error
+uses io:
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    let end = try dec.write(out, 0, value)
+    return end == text.len && wire.equals_text(out, 0, text)
+
+func evaluate(op: Int, a: borrow String, b: borrow String, scale: Int, mode: Mode)
+-> dec.Decimal throws Error:
+    let x = try num(a)
+    let y = try num(b)
+    if op == 43:
+        return try dec.add(x, y)
+    if op == 45:
+        return try dec.subtract(x, y)
+    if op == 42:
+        return try dec.multiply_exact(x, y)
+    if op == 120:
+        return try dec.multiply_round(x, y, scale, mode)
+    return try dec.divide_round(x, y, scale, mode)
+
+func checked(op: Int, a: borrow String, b: borrow String, scale: Int, mode: Mode,
+    want: borrow String) -> String throws Error
+uses io:
+    let value = try evaluate(op, a, b, scale, mode)
+    let same = try matches(value, want)
+    if same:
+        return "same"
+    return "different"
+
+// Return "same", "different" or the reason of a refusal.
+func math(op: Int, a: borrow String, b: borrow String, want: borrow String) -> String
+uses io:
+    return catch checked(op, a, b, 0, Mode.exact, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func ratio(a: borrow String, b: borrow String, scale: Int, mode: Mode, want: borrow String)
+-> String
+uses io:
+    return catch checked(47, a, b, scale, mode, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func product(a: borrow String, b: borrow String, scale: Int, want: borrow String) -> String
+uses io:
+    return catch checked(120, a, b, scale, Mode.half_even, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func rescaled(text: borrow String, scale: Int, mode: Mode, want: borrow String)
+-> String throws Error
+uses io:
+    let value = try num(text)
+    let short = try dec.rescale(value, scale, mode)
+    let same = try matches(short, want)
+    if same:
+        return "same"
+    return "different"
+
+func scaled(text: borrow String, scale: Int, mode: Mode, want: borrow String) -> String
+uses io:
+    return catch rescaled(text, scale, mode, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func reads(text: borrow String, want: borrow String) -> String
+uses io:
+    return math(43, text, "0", want)
+
+func column(i: Int) -> Mode:
+    if i == 0:
+        return Mode.up
+    if i == 1:
+        return Mode.down
+    if i == 2:
+        return Mode.ceiling
+    if i == 3:
+        return Mode.floor
+    if i == 4:
+        return Mode.half_up
+    if i == 5:
+        return Mode.half_down
+    return Mode.half_even
+
+// The columns are up, down, ceiling, floor, half_up, half_down, half_even.
+func row(text: borrow String, want: [7]Int) -> Bool
+uses io:
+    for i in 0..<7:
+        let result = catch whole(text, column(i)):
+            case _:
+                -999i64
+        if result != want[i] as i64:
+            return false
+    return true
+
+func whole(text: borrow String, mode: Mode) -> i64 throws Error:
+    let value = try num(text)
+    let round = try dec.rescale(value, 0, mode)
+    return try dec.to_int(round)
+
+test "decimal text keeps every digit and the scale":
+    expect reads("0", "0") == "same"
+    expect reads("-0.00", "0.00") == "same"
+    expect reads("+7.50", "7.50") == "same"
+    expect reads("-0.007", "-0.007") == "same"
+    expect reads("0001", "1") == "same"
+    let most = "99999999999999999999999999999999999999"
+    expect reads(most, most) == "same"
+    let least = "0.00000000000000000000000000000000000001"
+    expect reads(least, least) == "same"
+    let mixed = "-1234567890123456789.0123456789012345678"
+    expect reads(mixed, mixed) == "same"
+
+test "decimal parsing refuses anything but plain digits":
+    expect reads("", "") == "malformed"
+    expect reads("-", "") == "malformed"
+    expect reads(".5", "") == "malformed"
+    expect reads("5.", "") == "malformed"
+    expect reads("1.2.3", "") == "malformed"
+    expect reads("1e3", "") == "malformed"
+    expect reads("1,5", "") == "malformed"
+    expect reads(" 1", "") == "malformed"
+    expect reads("NaN", "") == "malformed"
+    expect reads("1\x00", "") == "malformed"
+    expect reads("100000000000000000000000000000000000000", "") == "overflow"
+    expect reads("0.000000000000000000000000000000000000001", "") == "out_of_range"
+
+test "decimal addition and subtraction are exact or refuse":
+    expect math(43, "0.1", "0.2", "0.3") == "same"
+    expect math(43, "1.25", "-1.250", "0.000") == "same"
+    expect math(45, "1", "0.0001", "0.9999") == "same"
+    expect math(45, "-5", "3", "-8") == "same"
+    let most = "99999999999999999999999999999999999999"
+    expect math(43, most, "1", "") == "overflow"
+    expect math(45, most, most, "0") == "same"
+    expect math(43, most, "0.1", "") == "overflow"
+
+test "decimal multiplication and division are exact or round once":
+    let nines = "9999999999999999999"
+    expect math(42, nines, nines, "99999999999999999980000000000000000001") == "same"
+    expect math(42, "0.1", "-0.1", "-0.01") == "same"
+    expect math(42, "10000000000000000000", "10000000000000000000", "") == "overflow"
+    expect math(42, "0.00000000000000000001", "0.0000000000000000001", "") == "out_of_range"
+    expect ratio("1", "3", 38, Mode.down, "0.33333333333333333333333333333333333333") == "same"
+    expect ratio("2", "3", 37, Mode.half_up, "0.6666666666666666666666666666666666667") == "same"
+    expect ratio("1", "8", 3, Mode.exact, "0.125") == "same"
+    expect ratio("1", "3", 5, Mode.exact, "") == "inexact"
+    expect ratio("1", "0.00", 5, Mode.down, "") == "division_by_zero"
+    expect ratio("-7", "2", 0, Mode.floor, "-4") == "same"
+    expect product("1.005", "100.5", 2, "101.00") == "same"
+    expect product("0.5", "0.5", 1, "0.2") == "same"
+
+// Source: java.math.RoundingMode, "Result of rounding input to one digit".
+test "decimal rounding modes match the published table":
+    expect row("5.5", [6, 5, 6, 5, 6, 5, 6])
+    expect row("2.5", [3, 2, 3, 2, 3, 2, 2])
+    expect row("1.6", [2, 1, 2, 1, 2, 2, 2])
+    expect row("1.1", [2, 1, 2, 1, 1, 1, 1])
+    expect row("1.0", [1, 1, 1, 1, 1, 1, 1])
+    expect row("-1.0", [-1, -1, -1, -1, -1, -1, -1])
+    expect row("-1.1", [-2, -1, -1, -2, -1, -1, -1])
+    expect row("-1.6", [-2, -1, -1, -2, -2, -2, -2])
+    expect row("-2.5", [-3, -2, -2, -3, -3, -2, -2])
+    expect row("-5.5", [-6, -5, -5, -6, -6, -5, -6])
+
+test "decimal rescale appends zeros and refuses lost digits":
+    expect scaled("1.5", 3, Mode.exact, "1.500") == "same"
+    expect scaled("1.55", 1, Mode.exact, "") == "inexact"
+    expect scaled("9.99", 1, Mode.half_up, "10.0") == "same"
+    expect scaled("1", 39, Mode.down, "") == "out_of_range"
+    expect scaled("10", 37, Mode.down, "") == "overflow"
+
+func compared(a: borrow String, b: borrow String) -> Int throws Error:
+    let x = try num(a)
+    let y = try num(b)
+    return dec.compare(x, y)
+
+func ordered(a: borrow String, b: borrow String) -> Int:
+    return catch compared(a, b):
+        case _:
+            9
+
+test "decimal comparison ignores scale":
+    expect ordered("1.0", "1.000") == 0
+    expect ordered("-2", "1") == -1
+    expect ordered("-2", "-3") == 1
+    expect ordered("0.1", "0.09999") == 1
+    expect ordered("-0", "0.00") == 0
+    let least = "0.00000000000000000000000000000000000001"
+    expect ordered("99999999999999999999999999999999999999", least) == 1
+
+func integer(text: borrow String) -> i64:
+    return catch whole(text, Mode.exact):
+        case _:
+            -77i64
+
+test "decimal converts to i64 only when it fits":
+    expect integer("-9223372036854775808") == -9223372036854775808i64
+    expect integer("9223372036854775807") == 9223372036854775807i64
+    expect integer("9223372036854775808") == -77i64
+    expect integer("1.5") == -77i64
+    expect integer("42.000") == 42i64
+
+func trimmed(text: borrow String, want: borrow String) -> Bool throws Error
+uses io:
+    let value = try num(text)
+    return try matches(dec.normalize(value), want)
+
+func trims(text: borrow String, want: borrow String) -> Bool
+uses io:
+    return catch trimmed(text, want):
+        case _:
+            false
+
+test "decimal normalize drops only trailing fractional zeros":
+    expect trims("1.500", "1.5")
+    expect trims("100.00", "100")
+    expect trims("0.000", "0")

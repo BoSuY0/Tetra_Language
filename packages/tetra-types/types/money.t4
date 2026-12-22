@@ -1,0 +1,164 @@
+// Money is an exact amount in minor units of one ISO 4217 currency.
+// An operation on two currencies is refused. Convert explicitly instead.
+module types.money
+
+import lib.core.wire as wire
+import types.decimal as dec
+import types.reject as reject
+
+pub struct Currency:
+    // Three ASCII capitals packed as a big-endian number.
+    code: Int
+    digits: Int
+
+pub struct Money:
+    amount: dec.Decimal
+    currency: Currency
+
+pub struct Part:
+    pub share: Money
+    pub rest: Money
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+// "USD " and the longest amount.
+pub const TEXT_BYTES: Int = 45
+
+// ISO 4217 list one with amendments up to 2026, without metals, test and no-currency codes.
+func minor_digits(code: Int) -> Int:
+    if listed("BIFCLPDJFGNFISKJPYKMFKRWPYGRWFUGXUYIVNDVUVXAFXOFXPF", code):
+        return 0
+    if listed("BHDIQDJODKWDLYDOMRTND", code):
+        return 3
+    if listed("CLFUYW", code):
+        return 4
+    if listed("AEDAFNALLAMDAOAARSAUDAWGAZNBAMBBDBDTBMDBNDBOBBOVBRLBSDBTNBWP", code) ||
+       listed("BYNBZDCADCDFCHECHFCHWCNYCOPCOUCRCCUPCVECZKDKKDOPDZDEGPERNETB", code) ||
+       listed("EURFJDFKPGBPGELGHSGIPGMDGTQGYDHKDHNLHTGHUFIDRILSINRIRRJMDKES", code) ||
+       listed("KGSKHRKPWKYDKZTLAKLBPLKRLRDLSLMADMDLMGAMKDMMKMNTMOPMRUMURMVR", code) ||
+       listed("MWKMXNMXVMYRMZNNADNGNNIONOKNPRNZDPABPENPGKPHPPKRPLNQARRONRSD", code) ||
+       listed("RUBSARSBDSCRSDGSEKSGDSHPSLESOSSRDSSPSTNSVCSYPSZLTHBTJSTMTTOP", code) ||
+       listed("TRYTTDTWDTZSUAHUSDUSNUYUUZSVEDVESWSTXADXCDXCGYERZARZMWZWG", code):
+        return 2
+    return -1
+
+func listed(codes: borrow String, code: Int) -> Bool:
+    let text = wire.text_view(codes)
+    var i = 0
+    while i < text.len:
+        if packed(text, i) == code:
+            return true
+        i += 3
+    return false
+
+func packed(text: wire.View, at: Int) -> Int:
+    var code = 0
+    for i in 0..<3:
+        code = code << 8 | wire.view_byte(text, at + i) & 255
+    return code
+
+// Accept exactly three capitals of a listed currency.
+pub func currency(text: wire.View) -> Currency throws Error:
+    if text.len != 3:
+        throw reject.of(Reason.malformed)
+    let code = packed(text, 0)
+    let digits = minor_digits(code)
+    if digits < 0:
+        throw reject.of(Reason.unsupported)
+    return Currency(code: code, digits: digits)
+
+pub func same_currency(a: Currency, b: Currency) -> Bool:
+    return a.code == b.code
+
+pub func minor(value: Currency) -> Int:
+    return value.digits
+
+// Refuse an amount with more digits than the currency has.
+pub func from_decimal(amount: dec.Decimal, unit: Currency) -> Money throws Error:
+    return try round_to(amount, unit, dec.Rounding.exact)
+
+pub func round_to(amount: dec.Decimal, unit: Currency, mode: dec.Rounding) -> Money throws Error:
+    let exact = try dec.rescale(amount, unit.digits, mode)
+    return Money(amount: exact, currency: unit)
+
+// Build money from a count of minor units, such as cents.
+pub func from_minor(units: i64, unit: Currency) -> Money throws Error:
+    let amount = try dec.from_units(units, unit.digits)
+    return Money(amount: amount, currency: unit)
+
+pub func amount_of(value: Money) -> dec.Decimal:
+    return value.amount
+
+pub func currency_of(value: Money) -> Currency:
+    return value.currency
+
+func matched(a: Money, b: Money) -> Currency throws Error:
+    if a.currency.code != b.currency.code:
+        throw reject.of(Reason.currency)
+    return a.currency
+
+pub func add(a: Money, b: Money) -> Money throws Error:
+    let unit = try matched(a, b)
+    let sum = try dec.add(a.amount, b.amount)
+    return Money(amount: sum, currency: unit)
+
+pub func subtract(a: Money, b: Money) -> Money throws Error:
+    let unit = try matched(a, b)
+    let left = try dec.subtract(a.amount, b.amount)
+    return Money(amount: left, currency: unit)
+
+pub func compare(a: Money, b: Money) -> Int throws Error:
+    let _ = try matched(a, b)
+    return dec.compare(a.amount, b.amount)
+
+pub func negate(value: Money) -> Money:
+    return Money(amount: dec.negate(value.amount), currency: value.currency)
+
+pub func multiply(value: Money, factor: dec.Decimal, mode: dec.Rounding) -> Money throws Error:
+    let amount = try dec.multiply_round(value.amount, factor, value.currency.digits, mode)
+    return Money(amount: amount, currency: value.currency)
+
+// The rate is the number of target units for one source unit.
+pub func convert(value: Money, target: Currency, rate: dec.Decimal, mode: dec.Rounding)
+-> Money throws Error:
+    if dec.sign(rate) <= 0:
+        throw reject.of(Reason.range)
+    let amount = try dec.multiply_round(value.amount, rate, target.digits, mode)
+    return Money(amount: amount, currency: target)
+
+// Take weight / total of the money, toward zero, and return what is left. Splitting
+// the rest again with the remaining weight never creates or loses a minor unit.
+pub func split(value: Money, weight: Int, total: Int) -> Part throws Error:
+    if weight < 0 || weight > total || total <= 0:
+        throw reject.of(Reason.range)
+    let unit = value.currency
+    let units = try dec.rescale(value.amount, unit.digits, dec.Rounding.exact)
+    let raised = try dec.multiply_exact(units, dec.from_int(weight as i64))
+    let amount = try dec.divide_round(raised, dec.from_int(total as i64), unit.digits,
+        dec.Rounding.down)
+    let share = Money(amount: amount, currency: unit)
+    let rest = try subtract(value, share)
+    return Part(share: share, rest: rest)
+
+// Read "USD 12.30". Fewer fraction digits are allowed, more are refused.
+pub func parse(text: wire.View) -> Money throws Error:
+    if text.len < 5 || wire.view_byte(text, 3) != 32:
+        throw reject.of(Reason.malformed)
+    unsafe:
+        let head = wire.View(data: text.data, len: 3)
+        let tail = wire.View(data: text.data.offset(4isize), len: text.len - 4)
+        let unit = try currency(head)
+        let amount = try dec.parse(tail)
+        return try from_decimal(amount, unit)
+
+pub func write(out: inout wire.Buffer, at: Int, value: Money) -> Int throws Error:
+    let code = value.currency.code
+    if code == 0 || !wire.fits(out, at, 4):
+        throw reject.of(Reason.limit)
+    let end = try dec.write(out, at + 4, value.amount)
+    wire.put_byte(out, at, (code >> 16) as u8)
+    wire.put_byte(out, at + 1, (code >> 8) as u8)
+    wire.put_byte(out, at + 2, code as u8)
+    wire.put_byte(out, at + 3, 32u8)
+    return end
