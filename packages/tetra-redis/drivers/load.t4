@@ -285,7 +285,7 @@ uses alloc, capability, io, link, mem, runtime:
         let cap = core.cap_io()
         let plain = bench.login(s.port, "", "secret")
         let secure = bench.named("good.test", s.secure, p.names)
-        let news = bench.login(s.port, "", "secret")
+        let news = bench.named("good.test", s.secure, p.names)
         var w = Load(
             q: r.open(256),
             a: client.open(options(8), plain, p.trust, 0),
