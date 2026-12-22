@@ -693,6 +693,64 @@ an empty search path and a 12-second deadline. It checks the typed tag
 independently and observes the original padding before the codec clears it.
 The Python gate remains required pending review.
 
+## Network campaigns
+
+Two more drivers test the network modules of `lib/core` in process. The
+[engine](campaign.t4) forks one worker with limits of 768 MiB of memory, the
+run time plus 120 s of CPU and 15 s without progress. It keeps inputs that
+reach a new state and mutates them. This is state-guided, not
+coverage-guided search. Every seed is fixed.
+
+| Driver | Targets | System libraries |
+| --- | --- | --- |
+| [network](network.t4) | `dns`, `values`, `websocket`, `jwt`, `tls`, `reactor`, `server`, `pool` | `ssl`, `crypto` |
+| [peers](peers.t4) | `hpack`, `http`, `chunk`, `h2` | also `nghttp2`, `llhttp` |
+
+```sh
+include='-I . -I tetra-compiler -I testdata/selfhost -I tools/native_frontend
+  -I examples/services/integrations/jobstream/src -I examples/services/integrations/jobwire/src'
+"$compiler" build -O2 $include -l ssl -l crypto \
+  -o "$work/network" tools/native_frontend/network.t4
+"$compiler" build -O2 $include -l ssl -l crypto -l nghttp2 -l llhttp \
+  -o "$work/peers" tools/native_frontend/peers.t4
+cd "$(mktemp -d "$work/run-XXXXXXXX")"
+"$work/network" dns splits
+"$work/network" dns explore 1800000 1
+"$work/network" dns replay "$PWD/failure-dns-11"
+```
+
+- Use a fresh private directory for each command. `explore MS SEED` writes
+  `corpus-TARGET-SEED` (rows of 4,096 bytes: a big-endian 16-bit length, then
+  the input), `failure-TARGET-CODE` for the first input of each failure code,
+  and `stop-TARGET-N` for an input that crashed or stopped the worker.
+- `splits` runs every fixed input cut at every offset. `websocket`, `tls`,
+  `http`, `chunk` and `h2` deliver both parts and require the same outcome for
+  each cut. The other targets get the first part only.
+- `accepted` counts inputs that reach past the first refusal. `states` counts
+  distinct observations. Exit status 1 means a failure, a crash or a stall.
+- `hpack` compares with the nghttp2 decoder and `h2` with an nghttp2 server
+  session. `http` and `chunk` compare with [a model of RFC 9112](peers.parts/rfc.t4)
+  and strict llhttp. A message that both sides accept must have the same
+  boundaries, fields and body. `h2_excused` lists the errors where nghttp2 ends
+  the connection and RFC 9113 asks for a stream reset.
+- `reactor`, `server` and `pool` run random operation orders against a model.
+  Watches, leases, descriptors and mappings must return to their start.
+  `pool` starts its own PostgreSQL. Its working directory needs the file
+  `../project/api/migrations/001_jobs.sql`, as for the other database fixtures.
+- The engine reports 9001 for a descriptor leak, 9002 for 32 MiB of growth in
+  resident memory, 9003 for a cut that changes the outcome and 9004 for 1,024
+  pages of growth in mappings. Other codes are in the source of each target.
+
+Run [the planted defects](planted.t4) after a change to a campaign. For each
+target the driver plants one defect in a copy of the library and requires the
+campaign to find it. The unchanged copy must pass with the same seed and time.
+
+```sh
+"$compiler" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+  -o "$work/planted" tools/native_frontend/planted.t4
+"$work/planted" "$compiler" "$(mktemp -d "$work/planted-XXXXXXXX")"
+```
+
 ## Evidence
 
 Keep the entire working directory and the process exit. Require both a
