@@ -1,0 +1,1462 @@
+// A bounded HTTP/1.1 client addressed by URL. One owner drives it from one
+// reactor: launch a call, pass each reactor event to advance, and act on the
+// returned turn. The client uses calls + 1 consecutive reactor slots.
+// Applications that use TLS must ignore SIGPIPE.
+module edge.client
+
+import edge.address as address
+import edge.codec as codec
+import edge.dial as dial
+import edge.dns as dns
+import edge.text as text
+import edge.url as url
+import lib.core.crypto.random as random
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.http.transport as stream
+import lib.core.net.reactor as r
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Options:
+    pub servers: dns.Servers
+    pub guard: address.Guard
+    pub calls: Int
+    pub connections: Int
+    pub per_origin: Int
+    pub idle_ms: Int
+    pub connect_ms: Int
+    pub read_ms: Int
+    pub total_ms: Int
+    pub head_bytes: Int
+    pub body_bytes: Int
+    pub decoded_bytes: i64
+    pub ratio: Int
+    pub redirects: Int
+    pub retries: Int
+    pub backoff_ms: Int
+    pub backoff_cap_ms: Int
+    pub budget_percent: Int
+    pub breaker: Int
+    pub breaker_ms: Int
+
+pub struct Stats:
+    pub active: Int
+    pub live: Int
+    pub idle: Int
+    pub waiting: Int
+    pub opened: i64
+    pub reused: i64
+    pub retried: i64
+    pub redirected: i64
+    pub tripped: i64
+
+pub struct Client:
+    options: Options
+    trust: tls.Context
+    slots: wire.Buffer
+    parked: wire.Buffer
+    origins: wire.Buffer
+    work: wire.Buffer
+    names: []u8
+    cache: dns.Cache
+    base: Int
+    owner: u64
+    serial: u64
+    reaper: u64
+    credit: Int
+    counts: Stats
+    pub status: Int
+
+// A copied handle is valid until DONE, FAILED or cancel.
+pub struct Call:
+    owner: u64
+    slot: Int
+    serial: u64
+    pub status: Int
+
+pub struct Turn:
+    pub kind: Int
+    pub call: Call
+    pub tag: Int
+    pub code: Int
+    pub length: Int
+    pub data: wire.View
+    pub status: Int
+    // A failed call may have reached the server.
+    pub sent: Bool
+
+struct Slot:
+    stage: Int
+    serial: u64
+    watch: u64
+    tag: Int
+    total: i64
+    phase: i64
+    origin: Int
+    held: Bool
+    waiting: Bool
+    memory: wire.Buffer
+    plain: wire.Buffer
+    url: url.Url
+    method: Int
+    headers: Int
+    body: wire.Buffer
+    size: Int
+    length: Int
+    streamed: Bool
+    started: Bool
+    ended: Bool
+    offset: Int
+    dial: dial.Dial
+    session: http.Session
+    reused: Bool
+    wrote: Bool
+    crossed: Bool
+    bare: Bool
+    idempotent: Bool
+    decode: Bool
+    decoder: codec.Decoder
+    have: Int
+    used: Int
+    code: Int
+    redirects: Int
+    retries: Int
+    attempt: Int
+
+struct Parked:
+    session: http.Session
+    origin: Int
+    expires: i64
+    live: Bool
+
+struct Origin:
+    size: Int
+    secure: Bool
+    refs: Int
+    live: Int
+    failures: Int
+    until: i64
+    probing: Bool
+    touched: u64
+
+pub const NONE: Int = 0
+pub const HEAD: Int = 1
+pub const WRITABLE: Int = 2
+pub const DATA: Int = 3
+pub const DONE: Int = 4
+pub const FAILED: Int = 5
+
+pub const INVALID: Int = -7501
+pub const STALE: Int = -7502
+pub const BUSY: Int = -7503
+pub const OPEN: Int = -7504
+pub const REDIRECTS: Int = -7505
+pub const DOWNGRADE: Int = -7506
+pub const REPLAY: Int = -7507
+pub const CONNECT_TIMEOUT: Int = -7508
+pub const READ_TIMEOUT: Int = -7509
+pub const TOTAL_TIMEOUT: Int = -7510
+pub const RESET: Int = -7511
+pub const PROTOCOL: Int = -7512
+pub const LIMIT: Int = -7513
+
+const VACANT: Int = 0
+const PREPARED: Int = 1
+const QUEUED: Int = 2
+const DIALING: Int = 3
+const PUSH: Int = 4
+const OFFERED: Int = 5
+const RECEIVE: Int = 6
+const HOLD: Int = 7
+const READ: Int = 8
+const SLEEP: Int = 9
+const CONTINUE: Int = -1
+
+const MAX_CALLS: Int = 512
+const ORIGINS: Int = 128
+const AUTHORITY: Int = 264
+const METHOD: Int = 4640
+const HEADERS: Int = 4672
+const HEADER_BYTES: Int = 8192
+const CHUNK: Int = 12864
+const CHUNK_BYTES: Int = 16384
+const SLOT_BYTES: Int = 29248
+const CREDIT: Int = 1000
+const MAX_CREDIT: Int = 10000
+const SECRET: Int = 1
+const ENTITY: Int = 2
+
+pub func defaults(servers: dns.Servers) -> Options:
+    return Options(
+        servers: servers,
+        guard: address.open_guard(),
+        calls: 64,
+        connections: 64,
+        per_origin: 16,
+        idle_ms: 15000,
+        connect_ms: 5000,
+        read_ms: 10000,
+        total_ms: 30000,
+        head_bytes: 16384,
+        body_bytes: 67108864,
+        decoded_bytes: 67108864i64,
+        ratio: 200,
+        redirects: 5,
+        retries: 2,
+        backoff_ms: 50,
+        backoff_cap_ms: 2000,
+        budget_percent: 10,
+        breaker: 8,
+        breaker_ms: 5000,
+    )
+
+func no_stats() -> Stats:
+    return Stats(
+        active: 0,
+        live: 0,
+        idle: 0,
+        waiting: 0,
+        opened: 0i64,
+        reused: 0i64,
+        retried: 0i64,
+        redirected: 0i64,
+        tripped: 0i64,
+    )
+
+func limits(options: Options) -> http.Limits:
+    return http.Limits(
+        head_bytes: options.head_bytes,
+        body_bytes: options.body_bytes,
+        timeout_ms: options.read_ms,
+    )
+
+func vacant(options: Options, memory: wire.Buffer, plain: wire.Buffer) -> Slot:
+    return Slot(
+        stage: VACANT,
+        serial: 0u64,
+        watch: 0u64,
+        tag: 0,
+        total: 0i64,
+        phase: 0i64,
+        origin: -1,
+        held: false,
+        waiting: false,
+        memory: memory,
+        plain: plain,
+        url: url.failed(INVALID),
+        method: 0,
+        headers: 0,
+        body: wire.empty(),
+        size: 0,
+        length: 0,
+        streamed: false,
+        started: false,
+        ended: false,
+        offset: 0,
+        dial: dial.empty(),
+        session: http.closed_client(limits(options)),
+        reused: false,
+        wrote: false,
+        crossed: false,
+        bare: false,
+        idempotent: false,
+        decode: false,
+        decoder: codec.closed(),
+        have: 0,
+        used: 0,
+        code: 0,
+        redirects: 0,
+        retries: 0,
+        attempt: 0,
+    )
+
+func load(c: borrow Client, index: Int) -> Slot:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let from = wire.read_ptr(c.slots, index * size, size) as *const Slot
+        return from.read()
+
+func save(c: inout Client, index: Int, x: Slot) -> void:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let to = wire.write_ptr(c.slots, index * size, size) as *mut Slot
+        to.write(x)
+
+func parked(c: borrow Client, index: Int) -> Parked:
+    let size = sizeof(Parked) as Int
+    unsafe:
+        let from = wire.read_ptr(c.parked, index * size, size) as *const Parked
+        return from.read()
+
+func park(c: inout Client, index: Int, value: Parked) -> void:
+    let size = sizeof(Parked) as Int
+    unsafe:
+        let to = wire.write_ptr(c.parked, index * size, size) as *mut Parked
+        to.write(value)
+
+func origin(c: borrow Client, index: Int) -> Origin:
+    let size = sizeof(Origin) as Int
+    unsafe:
+        let from = wire.read_ptr(c.origins, index * (size + AUTHORITY), size) as *const Origin
+        return from.read()
+
+func store(c: inout Client, index: Int, value: Origin) -> void:
+    let size = sizeof(Origin) as Int
+    unsafe:
+        let to = wire.write_ptr(c.origins, index * (size + AUTHORITY), size) as *mut Origin
+        to.write(value)
+
+func valid_options(o: Options) -> Bool:
+    return o.calls > 0 && o.calls <= MAX_CALLS && o.connections > 0 && o.connections <= 1024 &&
+        o.per_origin > 0 && o.idle_ms > 0 && o.connect_ms > 0 && o.read_ms > 0 &&
+        o.total_ms > 0 && o.head_bytes >= 1024 && o.head_bytes <= 65536 && o.body_bytes >= 0 &&
+        o.decoded_bytes >= 0i64 && o.ratio > 0 && o.redirects >= 0 && o.redirects <= 20 &&
+        o.retries >= 0 && o.retries <= 10 && o.backoff_ms > 0 &&
+        o.backoff_cap_ms >= o.backoff_ms && o.budget_percent >= 0 && o.breaker >= 0 &&
+        o.breaker_ms > 0
+
+// The caller keeps ownership of trust and closes it after the client.
+pub func open(options: Options, trust: tls.Context, base: Int) -> Client
+uses alloc, io, link, mem:
+    var c = Client(
+        options: options,
+        trust: trust,
+        slots: wire.empty(),
+        parked: wire.empty(),
+        origins: wire.empty(),
+        work: wire.empty(),
+        names: core.make_u8(8192),
+        cache: dns.open_cache(),
+        base: base,
+        owner: 0u64,
+        serial: 0u64,
+        reaper: 0u64,
+        credit: MAX_CREDIT,
+        counts: no_stats(),
+        status: INVALID,
+    )
+    if !valid_options(options) || base < 0 || c.cache.status != 0:
+        return c
+    c.slots = wire.allocate(options.calls * sizeof(Slot) as Int)
+    c.parked = wire.allocate(options.connections * sizeof(Parked) as Int)
+    c.origins = wire.allocate(ORIGINS * (sizeof(Origin) as Int + AUTHORITY))
+    c.work = wire.allocate(url.MAX_BYTES * 2)
+    if c.slots.status != 0 || c.parked.status != 0 || c.origins.status != 0 ||
+       c.work.status != 0 || random.fill_raw(wire.write_ptr(c.work, 0, 8), 8) != 8:
+        return c
+    unsafe:
+        let key = wire.read_ptr(c.work, 0, 8) as *const u64
+        c.owner = key.read() | 1u64
+    for i in 0..<options.calls:
+        save(c, i, vacant(options, wire.empty(), wire.empty()))
+    c.status = 0
+    return c
+
+// Stop every call, then release all memory and connections.
+pub func close(c: inout Client, q: inout r.Queue) -> void
+uses io, link:
+    if c.status == 0:
+        for i in 0..<c.options.calls:
+            var x = load(c, i)
+            if x.watch != 0u64:
+                r.cancel(q, x.watch)
+            http.close(x.session)
+            dial.close(x.dial)
+            codec.close(x.decoder)
+            wire.close(x.body)
+            wire.close(x.memory)
+            wire.close(x.plain)
+            save(c, i, vacant(c.options, wire.empty(), wire.empty()))
+        for i in 0..<c.options.connections:
+            var p = parked(c, i)
+            if p.live:
+                http.close(p.session)
+        if c.reaper != 0u64:
+            r.cancel(q, c.reaper)
+    wire.close(c.slots)
+    wire.close(c.parked)
+    wire.close(c.origins)
+    wire.close(c.work)
+    dns.close_cache(c.cache)
+    c.status = INVALID
+
+pub func stats(c: borrow Client) -> Stats:
+    return c.counts
+
+pub func no_call(status: Int) -> Call:
+    return Call(owner: 0u64, slot: -1, serial: 0u64, status: status)
+
+func valid(c: borrow Client, call: Call) -> Bool:
+    return c.status == 0 && call.owner == c.owner && call.slot >= 0 &&
+        call.slot < c.options.calls && call.serial != 0u64 &&
+        load(c, call.slot).serial == call.serial
+
+pub func same_call(a: Call, b: Call) -> Bool:
+    return a.owner == b.owner && a.slot == b.slot && a.serial == b.serial
+
+// Reserve a call. length is the body size, zero for none, or -1 for a chunked
+// stream. tag returns with every turn. Attach or stream a nonempty body.
+pub func prepare(
+    c: inout Client,
+    q: inout r.Queue,
+    method: borrow String,
+    target: wire.View,
+    length: Int,
+    tag: Int
+) -> Call
+uses io:
+    if c.status != 0 || length < -1 || method.len > 16 || !text.token(wire.text_view(method)):
+        return no_call(INVALID)
+    var index = 0
+    while index < c.options.calls && load(c, index).stage != VACANT:
+        index += 1
+    if index == c.options.calls:
+        return no_call(BUSY)
+    var x = load(c, index)
+    var memory = x.memory
+    if memory.status != 0:
+        memory = wire.allocate(SLOT_BYTES)
+        if memory.status != 0:
+            return no_call(memory.status)
+    x = vacant(c.options, memory, x.plain)
+    x.url = url.parse(target, x.memory, 0)
+    let status = x.url.status
+    if status != 0 || x.url.websocket:
+        save(c, index, vacant(c.options, memory, x.plain))
+        if status != 0:
+            return no_call(status)
+        return no_call(url.SCHEME)
+    c.serial += 1u64
+    x.serial = c.serial
+    x.stage = PREPARED
+    x.tag = tag
+    x.length = length
+    x.total = r.now(q) + c.options.total_ms as i64
+    x.redirects = c.options.redirects
+    x.retries = c.options.retries
+    x.method = method.len
+    wire.put_text(x.memory, METHOD, method)
+    x.idempotent = safe_method(wire.text_view(method))
+    x.decode = true
+    x.streamed = length != 0
+    save(c, index, x)
+    c.counts.active += 1
+    return Call(owner: c.owner, slot: index, serial: x.serial, status: 0)
+
+func safe_method(name: wire.View) -> Bool:
+    return text.is(name, "GET") || text.is(name, "HEAD") || text.is(name, "PUT") ||
+        text.is(name, "DELETE") || text.is(name, "OPTIONS") || text.is(name, "TRACE")
+
+func editable(c: borrow Client, call: Call) -> Bool:
+    return valid(c, call) && load(c, call.slot).stage == PREPARED
+
+// The caller guarantees that a repeated request has one effect, for example
+// because it carries an idempotency key. This permits retries.
+pub func idempotent(c: inout Client, call: Call) -> Int:
+    if !editable(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    x.idempotent = true
+    save(c, call.slot, x)
+    return 0
+
+// Return body bytes as sent. Do not offer or decode a content encoding.
+pub func raw(c: inout Client, call: Call) -> Int:
+    if !editable(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    x.decode = false
+    save(c, call.slot, x)
+    return 0
+
+// Override the total deadline, redirect limit and retry limit of one call.
+pub func tune(
+    c: inout Client,
+    q: inout r.Queue,
+    call: Call,
+    total_ms: Int,
+    redirects: Int,
+    retries: Int
+) -> Int
+uses io:
+    if !editable(c, call):
+        return STALE
+    if total_ms < 1 || redirects < 0 || redirects > 20 || retries < 0 || retries > 10:
+        return INVALID
+    var x = load(c, call.slot)
+    x.total = r.now(q) + total_ms as i64
+    x.redirects = redirects
+    x.retries = retries
+    save(c, call.slot, x)
+    return 0
+
+func managed(name: wire.View) -> Bool:
+    return text.is_fold(name, "host") || text.is_fold(name, "connection") ||
+        text.is_fold(name, "content-length") || text.is_fold(name, "transfer-encoding") ||
+        text.is_fold(name, "upgrade") || text.is_fold(name, "te") ||
+        text.is_fold(name, "expect") || text.is_fold(name, "accept-encoding")
+
+func credential(name: wire.View) -> Bool:
+    return text.is_fold(name, "authorization") || text.is_fold(name, "cookie") ||
+        text.is_fold(name, "proxy-authorization")
+
+pub func header(c: inout Client, call: Call, name: borrow String, value: wire.View) -> Int:
+    return add_field(c, call, wire.text_view(name), value, false)
+
+// Like header, but a redirect to another origin drops the field. The client
+// always treats Authorization, Cookie and Proxy-Authorization this way.
+pub func secret(c: inout Client, call: Call, name: borrow String, value: wire.View) -> Int:
+    return add_field(c, call, wire.text_view(name), value, true)
+
+pub func add_field(
+    c: inout Client,
+    call: Call,
+    name: wire.View,
+    value: wire.View,
+    private: Bool
+) -> Int:
+    if !editable(c, call):
+        return STALE
+    if !text.token(name) || name.len > 255 || managed(name) || !text.field(value):
+        return INVALID
+    var x = load(c, call.slot)
+    if value.len > 65535 || x.headers + 4 + name.len + value.len > HEADER_BYTES:
+        return LIMIT
+    var flags = 0
+    if private || credential(name):
+        flags = flags | SECRET
+    if text.is_fold(text.slice(name, 0, 8), "content-"):
+        flags = flags | ENTITY
+    let at = HEADERS + x.headers
+    wire.put_byte(x.memory, at, flags as u8)
+    wire.put_byte(x.memory, at + 1, name.len as u8)
+    wire.put_u16be(x.memory, at + 2, value.len as u16)
+    wire.put_view(x.memory, at + 4, name)
+    if value.len > 0:
+        wire.put_view(x.memory, at + 4 + name.len, value)
+    x.headers += 4 + name.len + value.len
+    save(c, call.slot, x)
+    return 0
+
+// Copy a complete body. The client can then replay it for a safe retry or a
+// 307 or 308 redirect. Its size must equal the prepared length.
+pub func attach(c: inout Client, call: Call, data: wire.View) -> Int
+uses io:
+    if !editable(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if data.len < 1 || data.len != x.length || !wire.valid_view(data) || !x.streamed:
+        return INVALID
+    x.body = wire.allocate(data.len)
+    if x.body.status != 0:
+        return x.body.status
+    wire.put_view(x.body, 0, data)
+    x.size = data.len
+    x.streamed = false
+    save(c, call.slot, x)
+    return 0
+
+pub func launch(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io:
+    if !editable(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    x.stage = QUEUED
+    c.credit += c.options.budget_percent * CREDIT / 100
+    if c.credit > MAX_CREDIT:
+        c.credit = MAX_CREDIT
+    let status = soon(c, q, x, call.slot)
+    save(c, call.slot, x)
+    return status
+
+// A plain GET in one step.
+pub func get(c: inout Client, q: inout r.Queue, target: wire.View, tag: Int) -> Call
+uses io:
+    let call = prepare(c, q, "GET", target, 0, tag)
+    if call.status == 0:
+        launch(c, q, call)
+    return call
+
+func arm(
+    c: borrow Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    fd: Int,
+    interest: Int,
+    until: i64
+) -> Int
+uses io:
+    var deadline = until
+    if deadline > x.total:
+        deadline = x.total
+    if x.watch != 0u64:
+        r.cancel(q, x.watch)
+        x.watch = 0u64
+    let event = r.watch(q, c.base + index, fd, interest, deadline)
+    x.watch = event.token
+    return event.status
+
+// Run again without waiting for the network.
+func soon(c: borrow Client, q: inout r.Queue, x: inout Slot, index: Int) -> Int
+uses io:
+    let now = r.now(q)
+    return arm(c, q, x, index, -1, 0, now)
+
+func quiet() -> Turn:
+    return Turn(
+        kind: NONE,
+        call: no_call(0),
+        tag: 0,
+        code: 0,
+        length: 0,
+        data: wire.text_view(""),
+        status: 0,
+        sent: false,
+    )
+
+func again() -> Turn:
+    var t = quiet()
+    t.kind = CONTINUE
+    return t
+
+func turn(c: borrow Client, x: borrow Slot, index: Int, kind: Int) -> Turn:
+    var t = quiet()
+    t.kind = kind
+    t.call = Call(owner: c.owner, slot: index, serial: x.serial, status: 0)
+    t.tag = x.tag
+    t.code = x.code
+    t.sent = x.wrote
+    return t
+
+func wait(
+    c: borrow Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    fd: Int,
+    interest: Int,
+    until: i64
+) -> Turn
+uses io:
+    let status = arm(c, q, x, index, fd, interest, until)
+    if status != 0:
+        var t = quiet()
+        t.kind = FAILED
+        t.status = status
+        return t
+    return quiet()
+
+pub func owns(c: borrow Client, event: r.Event) -> Bool:
+    return c.status == 0 && event.slot >= c.base && event.slot <= c.base + c.options.calls
+
+// Give the client one reactor event. A NONE turn needs no action. After HEAD
+// and after each DATA, call read for more. After WRITABLE, call write or end.
+pub func advance(c: inout Client, q: inout r.Queue, event: r.Event) -> Turn
+uses io, link, mem:
+    if !owns(c, event):
+        return quiet()
+    let index = event.slot - c.base
+    let now = r.now(q)
+    if index == c.options.calls:
+        if event.token == c.reaper:
+            c.reaper = 0u64
+            reap(c, q, now)
+        return quiet()
+    var x = load(c, index)
+    if x.watch == 0u64 || event.token != x.watch:
+        return quiet()
+    x.watch = 0u64
+    var result = quiet()
+    if event.status != 0 && event.status != r.TIMEOUT:
+        result = failure(c, q, x, index, event.status, now)
+    else:
+        result = run(c, q, x, index, now)
+        if result.kind == FAILED && result.call.slot < 0:
+            result = failure(c, q, x, index, result.status, now)
+    if result.kind == FAILED || result.kind == DONE:
+        retire(c, x)
+    save(c, index, x)
+    if c.counts.waiting > 0:
+        wake(c, q)
+    return result
+
+func run(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link, mem:
+    if now >= x.total:
+        return failure(c, q, x, index, TOTAL_TIMEOUT, now)
+    for step in 0..<16:
+        var t = quiet()
+        if x.stage == QUEUED:
+            t = admit(c, q, x, index, now)
+        else if x.stage == DIALING:
+            t = connect(c, q, x, index, now)
+        else if x.stage == PUSH:
+            t = push(c, q, x, index, now)
+        else if x.stage == RECEIVE:
+            t = receive(c, q, x, index, now)
+        else if x.stage == READ:
+            t = pull(c, q, x, index, now)
+        else if x.stage == SLEEP:
+            if now < x.phase:
+                return wait(c, q, x, index, -1, 0, x.phase)
+            x.stage = QUEUED
+            t = again()
+        else:
+            // The owner has not asked for more. Keep only the total deadline.
+            return wait(c, q, x, index, -1, 0, x.total)
+        if t.kind == FAILED:
+            t = failure(c, q, x, index, t.status, now)
+        if t.kind != CONTINUE:
+            return t
+    soon(c, q, x, index)
+    return quiet()
+
+func problem(status: Int) -> Turn:
+    var t = quiet()
+    t.kind = FAILED
+    t.status = status
+    return t
+
+// Find or create the origin row for the current URL. Reuse an unreferenced
+// row, oldest first.
+func route(c: inout Client, x: inout Slot) -> Int:
+    let name = wire.view(x.memory, x.url.authority.start, x.url.authority.size)
+    let size = sizeof(Origin) as Int
+    var oldest = -1
+    for i in 0..<ORIGINS:
+        let entry = origin(c, i)
+        let at = i * (size + AUTHORITY) + size
+        if entry.size == name.len && entry.secure == x.url.secure &&
+           text.same(wire.view(c.origins, at, entry.size), name):
+            x.origin = i
+            return i
+        if entry.refs == 0 && entry.live == 0 &&
+           (oldest < 0 || entry.touched < origin(c, oldest).touched):
+            oldest = i
+    if oldest < 0 || name.len > AUTHORITY:
+        return -1
+    wire.put_view(c.origins, oldest * (size + AUTHORITY) + size, name)
+    let created = Origin(
+        size: name.len,
+        secure: x.url.secure,
+        refs: 0,
+        live: 0,
+        failures: 0,
+        until: 0i64,
+        probing: false,
+        touched: c.serial,
+    )
+    store(c, oldest, created)
+    x.origin = oldest
+    return oldest
+
+func admit(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link, mem:
+    if x.origin < 0:
+        if route(c, x) < 0:
+            return problem(BUSY)
+        var fresh = origin(c, x.origin)
+        fresh.refs += 1
+        fresh.touched = c.serial
+        store(c, x.origin, fresh)
+    var row = origin(c, x.origin)
+    if row.until != 0i64:
+        if now < row.until || row.probing:
+            return problem(OPEN)
+        row.probing = true
+        store(c, x.origin, row)
+    if x.waiting:
+        x.waiting = false
+        c.counts.waiting -= 1
+    if reuse(c, x, now):
+        x.reused = true
+        c.counts.reused += 1i64
+        x.stage = PUSH
+        return prepare_head(c, x, now)
+    if row.live >= c.options.per_origin || c.counts.live >= c.options.connections && !evict(c):
+        // The breaker probe also waits for a connection. Give the probe back.
+        if row.probing:
+            row.probing = false
+            store(c, x.origin, row)
+        x.waiting = true
+        c.counts.waiting += 1
+        return wait(c, q, x, index, -1, 0, x.total)
+    row = origin(c, x.origin)
+    row.live += 1
+    store(c, x.origin, row)
+    c.counts.live += 1
+    c.counts.opened += 1i64
+    x.held = true
+    x.reused = false
+    let host = wire.view(x.memory, x.url.host.start, x.url.host.size)
+    if x.url.literal.valid:
+        x.dial = dial.open(dns.literal(x.url.literal), c.options.guard, x.url.port, x.url.secure)
+    else:
+        let lookup = dns.begin(c.cache, c.options.servers, host, now)
+        x.dial = dial.open(lookup, c.options.guard, x.url.port, x.url.secure)
+    x.stage = DIALING
+    x.phase = now + c.options.connect_ms as i64
+    if x.phase > x.total:
+        x.phase = x.total
+    return again()
+
+// A closed peer is readable. Pending bytes are not a response either, so do
+// not send on that connection.
+func quiet_socket(session: borrow http.Session, scratch: inout wire.Buffer) -> Bool
+uses io:
+    unsafe:
+        let fd = http.descriptor(session) as u64
+        let to = wire.write_ptr(scratch, 0, 1) as u64
+        return linux.syscall6(45u64, fd, to, 1u64, 0x42u64, 0u64, 0u64) == -11i64
+
+func reuse(c: inout Client, x: inout Slot, now: i64) -> Bool
+uses io, link:
+    while true:
+        var best = -1
+        for i in 0..<c.options.connections:
+            let p = parked(c, i)
+            if p.live && p.origin == x.origin &&
+               (best < 0 || p.expires > parked(c, best).expires):
+                best = i
+        if best < 0:
+            return false
+        var chosen = parked(c, best)
+        chosen.live = false
+        park(c, best, chosen)
+        c.counts.idle -= 1
+        if chosen.expires > now && quiet_socket(chosen.session, c.work):
+            x.session = chosen.session
+            x.held = true
+            return true
+        http.close(chosen.session)
+        dropped(c, x.origin)
+    return false
+
+func dropped(c: inout Client, index: Int) -> void:
+    var row = origin(c, index)
+    row.live -= 1
+    store(c, index, row)
+    c.counts.live -= 1
+
+// Close the idle connection nearest to its expiry, whatever its origin.
+func evict(c: inout Client) -> Bool
+uses io, link:
+    var best = -1
+    for i in 0..<c.options.connections:
+        let p = parked(c, i)
+        if p.live && (best < 0 || p.expires < parked(c, best).expires):
+            best = i
+    if best < 0:
+        return false
+    discard(c, best)
+    return true
+
+func discard(c: inout Client, index: Int) -> void
+uses io, link:
+    var p = parked(c, index)
+    http.close(p.session)
+    p.live = false
+    park(c, index, p)
+    c.counts.idle -= 1
+    dropped(c, p.origin)
+
+func reap(c: inout Client, q: inout r.Queue, now: i64) -> void
+uses io, link:
+    var next = 0i64
+    for i in 0..<c.options.connections:
+        let p = parked(c, i)
+        if p.live:
+            if p.expires <= now:
+                discard(c, i)
+            else if next == 0i64 || p.expires < next:
+                next = p.expires
+    if next != 0i64 && c.reaper == 0u64:
+        c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, next).token
+
+func name_text(c: inout Client, x: borrow Slot, span: msg.Span, at: Int, extra: Int) -> void
+uses mem:
+    for i in 0..<(span.size + extra):
+        c.names[at + i] = wire.byte_at(x.memory, span.start + i) as u8
+
+func connect(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link, mem:
+    name_text(c, x, x.url.host, 0, 1)
+    var step = dial.Step(status: 0, fd: -1, interest: 0, until: 0i64)
+    unsafe:
+        let bytes = core.slice_window_u8(c.names, 0, x.url.host.size + 1)
+        let name = core.string_view_u8_unchecked(bytes)
+        step = dial.step(x.dial, c.trust, name, now, x.phase)
+    if step.status == dial.PENDING:
+        return wait(c, q, x, index, step.fd, step.interest, step.until)
+    let host = wire.view(x.memory, x.url.host.start, x.url.host.size)
+    if step.status != 0:
+        dns.forget(c.cache, host)
+        if step.status == dial.TIMEOUT || step.status == dns.TIMEOUT:
+            return problem(CONNECT_TIMEOUT)
+        return problem(step.status)
+    if !x.url.literal.valid:
+        dial.remember(x.dial, c.cache, host, now)
+    x.session = http.from_connected(dial.take(x.dial), limits(c.options))
+    if x.session.status != 0:
+        return problem(x.session.status)
+    x.stage = PUSH
+    return prepare_head(c, x, now)
+
+func skip_field(x: borrow Slot, flags: Int) -> Bool:
+    return flags & SECRET != 0 && x.crossed || flags & ENTITY != 0 && x.bare
+
+// Serialize the head. The session copies every part before this returns.
+func prepare_head(c: inout Client, x: inout Slot, now: i64) -> Turn
+uses io, link, mem:
+    x.phase = now + c.options.read_ms as i64
+    x.offset = 0
+    x.ended = false
+    x.wrote = false
+    let method = msg.Span(start: METHOD, size: x.method)
+    name_text(c, x, method, 0, 0)
+    name_text(c, x, x.url.target, 32, 0)
+    name_text(c, x, x.url.authority, 5120, 0)
+    var status = 0
+    unsafe:
+        let a = core.slice_window_u8(c.names, 0, x.method)
+        let b = core.slice_window_u8(c.names, 32, x.url.target.size)
+        let d = core.slice_window_u8(c.names, 5120, x.url.authority.size)
+        let verb = core.string_view_u8_unchecked(a)
+        let target = core.string_view_u8_unchecked(b)
+        let host = core.string_view_u8_unchecked(d)
+        status = http.begin_request(x.session, verb, target, host, x.length, true)
+    var at = HEADERS
+    while status == 0 && at < HEADERS + x.headers:
+        let flags = wire.byte_at(x.memory, at)
+        let name = msg.Span(start: at + 4, size: wire.byte_at(x.memory, at + 1))
+        let size = wire.u16be_at(x.memory, at + 2)
+        let value = at + 4 + name.size
+        at = value + size
+        if skip_field(x, flags):
+            continue
+        name_text(c, x, name, 0, 0)
+        unsafe:
+            let e = core.slice_window_u8(c.names, 0, name.size)
+            let field = core.string_view_u8_unchecked(e)
+            status = http.add_header_bytes(x.session, field, x.memory, value, size)
+    if status == 0 && x.decode:
+        status = http.add_header(x.session, "Accept-Encoding", "zstd, gzip")
+    if status == 0:
+        status = http.queue_head(x.session)
+    if status != 0:
+        return problem(translate(status))
+    return again()
+
+func translate(status: Int) -> Int:
+    if status == stream.IO || status == http.END || status == http.INCOMPLETE:
+        return RESET
+    if status == msg.INVALID || status == msg.UNSUPPORTED || status == http.STATE:
+        return PROTOCOL
+    if status == msg.LIMIT:
+        return LIMIT
+    return status
+
+func socket_wait(c: borrow Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io:
+    if now >= x.phase:
+        return problem(READ_TIMEOUT)
+    return wait(c, q, x, index, http.descriptor(x.session), http.interest(x.session), x.phase)
+
+func push(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link:
+    x.wrote = true
+    let status = http.flush_step(x.session)
+    if status == http.PENDING:
+        return socket_wait(c, q, x, index, now)
+    if status == http.AGAIN:
+        x.phase = now + c.options.read_ms as i64
+        return again()
+    if status != 0:
+        return problem(translate(status))
+    if !x.streamed && x.offset < x.size:
+        var count = x.size - x.offset
+        if count > c.options.head_bytes:
+            count = c.options.head_bytes
+        if http.queue_body(x.session, x.body, x.offset, count) != 0:
+            return problem(INVALID)
+        x.offset += count
+        return again()
+    if x.streamed && !x.ended:
+        x.stage = OFFERED
+        let armed = wait(c, q, x, index, -1, 0, x.total)
+        if armed.kind != NONE:
+            return armed
+        var t = turn(c, x, index, WRITABLE)
+        t.length = c.options.head_bytes - 32
+        return t
+    let last = http.finish_step(x.session)
+    if last == http.PENDING:
+        return socket_wait(c, q, x, index, now)
+    if last == http.AGAIN:
+        return again()
+    if last != 0:
+        return problem(translate(last))
+    x.stage = RECEIVE
+    x.phase = now + c.options.read_ms as i64
+    return again()
+
+// Send the next body bytes after a WRITABLE turn, at most turn.length. The
+// bytes are copied, so the caller can reuse the buffer at once.
+pub func write(
+    c: inout Client,
+    q: inout r.Queue,
+    call: Call,
+    data: borrow wire.Buffer,
+    at: Int,
+    count: Int
+) -> Int
+uses io:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.stage != OFFERED || count < 1 || count > c.options.head_bytes - 32:
+        return INVALID
+    let status = http.queue_body(x.session, data, at, count)
+    if status != 0:
+        return translate(status)
+    x.started = true
+    x.offset += count
+    if x.length > 0 && x.offset == x.length:
+        x.ended = true
+    x.stage = PUSH
+    x.phase = r.now(q) + c.options.read_ms as i64
+    let armed = soon(c, q, x, call.slot)
+    save(c, call.slot, x)
+    return armed
+
+// Finish a chunked body. A fixed-length body ends with its last byte.
+pub func end(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.stage != OFFERED || x.length > 0:
+        return INVALID
+    x.ended = true
+    x.started = true
+    x.stage = PUSH
+    x.phase = r.now(q) + c.options.read_ms as i64
+    let armed = soon(c, q, x, call.slot)
+    save(c, call.slot, x)
+    return armed
+
+func receive(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link:
+    let status = http.receive_step(x.session)
+    if status == http.PENDING:
+        return socket_wait(c, q, x, index, now)
+    if status == http.AGAIN:
+        return again()
+    if status <= 0:
+        return problem(translate(status))
+    x.code = status
+    let trouble = status == 502 || status == 503 || status == 504
+    verdict(c, x, !trouble, now)
+    if trouble || status == 429:
+        if postpone(c, x, now, status):
+            return again()
+    if status == 301 || status == 302 || status == 303 || status == 307 || status == 308:
+        let moved = redirect(c, x, now)
+        if moved.kind != NONE:
+            return moved
+    if x.decode:
+        let size = http.single_header(x.session, "Content-Encoding", c.work)
+        if size == msg.INVALID:
+            return problem(codec.UNSUPPORTED)
+        if size > 0:
+            let kind = codec.content_kind(wire.view(c.work, 0, size))
+            if kind < 0:
+                return problem(kind)
+            if kind != codec.IDENTITY:
+                x.decoder = codec.decoder(kind, c.options.decoded_bytes, c.options.ratio)
+                if x.plain.status != 0:
+                    x.plain = wire.allocate(CHUNK_BYTES)
+                if x.decoder.status != 0 || x.plain.status != 0:
+                    return problem(codec.MEMORY)
+    x.stage = HOLD
+    let armed = wait(c, q, x, index, -1, 0, x.total)
+    if armed.kind != NONE:
+        return armed
+    var t = turn(c, x, index, HEAD)
+    t.length = -1
+    if x.decoder.status != 0:
+        let size = http.single_header(x.session, "Content-Length", c.work)
+        if size > 0:
+            t.length = text.decimal(wire.view(c.work, 0, size), 2147483647i64) as Int
+        else if http.body_complete(x.session):
+            t.length = 0
+    return t
+
+// Copy a response header into out. Return its size, or a negative status if
+// it is absent, repeated or too long. Valid from HEAD until the last turn.
+pub func response_header(
+    c: borrow Client,
+    call: Call,
+    name: borrow String,
+    out: inout wire.Buffer
+) -> Int:
+    if !valid(c, call):
+        return STALE
+    let x = load(c, call.slot)
+    if x.stage != HOLD && x.stage != READ:
+        return INVALID
+    return http.single_header(x.session, name, out)
+
+// Ask for the next DATA or DONE turn. Without this, the peer is not read and
+// TCP flow control holds it back.
+pub func read(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.stage != HOLD:
+        return INVALID
+    x.stage = READ
+    x.phase = r.now(q) + c.options.read_ms as i64
+    let armed = soon(c, q, x, call.slot)
+    save(c, call.slot, x)
+    return armed
+
+func deliver(
+    c: borrow Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    data: wire.View
+) -> Turn
+uses io:
+    x.stage = HOLD
+    let armed = wait(c, q, x, index, -1, 0, x.total)
+    if armed.kind != NONE:
+        return armed
+    var t = turn(c, x, index, DATA)
+    t.length = data.len
+    t.data = data
+    return t
+
+func pull(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link:
+    let decoding = x.decoder.status == 0
+    if decoding:
+        let left = x.have - x.used
+        let step = codec.decode(x.decoder, x.memory, CHUNK + x.used, left, x.plain, 0, CHUNK_BYTES)
+        if step.status != 0:
+            return problem(step.status)
+        x.used += step.consumed
+        if step.produced > 0:
+            return deliver(c, q, x, index, wire.view(x.plain, 0, step.produced))
+        if step.consumed > 0:
+            return again()
+    let size = http.read_step(x.session, x.memory, CHUNK, CHUNK_BYTES)
+    if size == http.PENDING:
+        return socket_wait(c, q, x, index, now)
+    if size == http.AGAIN:
+        return again()
+    if size < 0:
+        return problem(translate(size))
+    if size == 0:
+        if decoding:
+            let status = codec.finish(x.decoder)
+            if status != 0:
+                return problem(status)
+        detach(c, q, x, true, now)
+        return turn(c, x, index, DONE)
+    x.phase = now + c.options.read_ms as i64
+    if decoding:
+        x.have = size
+        x.used = 0
+        return again()
+    return deliver(c, q, x, index, wire.view(x.memory, CHUNK, size))
+
+// Release the connection and the origin. Keep a clean connection for reuse.
+func detach(c: inout Client, q: inout r.Queue, x: inout Slot, clean: Bool, now: i64) -> void
+uses io, link:
+    dial.close(x.dial)
+    codec.close(x.decoder)
+    x.have = 0
+    x.used = 0
+    if x.held:
+        x.held = false
+        var room = -1
+        if clean && http.reusable(x.session):
+            for i in 0..<c.options.connections:
+                if !parked(c, i).live:
+                    room = i
+                    break
+        if room >= 0:
+            let expires = now + c.options.idle_ms as i64
+            park(c, room, Parked(
+                session: x.session,
+                origin: x.origin,
+                expires: expires,
+                live: true
+            ))
+            c.counts.idle += 1
+            if c.reaper == 0u64:
+                c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, expires).token
+        else:
+            http.close(x.session)
+            dropped(c, x.origin)
+        x.session = http.closed_client(limits(c.options))
+    if x.origin >= 0:
+        var row = origin(c, x.origin)
+        row.refs -= 1
+        store(c, x.origin, row)
+        x.origin = -1
+
+func retire(c: inout Client, x: inout Slot) -> void
+uses io:
+    if x.waiting:
+        c.counts.waiting -= 1
+    wire.close(x.body)
+    x = vacant(c.options, x.memory, x.plain)
+    c.counts.active -= 1
+
+// Record one attempt for the circuit breaker.
+func verdict(c: inout Client, x: borrow Slot, ok: Bool, now: i64) -> void:
+    if x.origin < 0 || c.options.breaker == 0:
+        return
+    var row = origin(c, x.origin)
+    if ok:
+        row.failures = 0
+        row.until = 0i64
+    else:
+        row.failures += 1
+        if row.failures >= c.options.breaker || row.probing:
+            if row.until <= now:
+                c.counts.tripped += 1i64
+            row.until = now + c.options.breaker_ms as i64
+    row.probing = false
+    store(c, x.origin, row)
+
+func repeatable(x: borrow Slot) -> Bool:
+    return (x.idempotent || !x.wrote) && !(x.streamed && x.started)
+
+func afford(c: inout Client, x: inout Slot) -> Bool:
+    if x.attempt >= x.retries || c.credit < CREDIT:
+        return false
+    c.credit -= CREDIT
+    x.attempt += 1
+    c.counts.retried += 1i64
+    return true
+
+// Exponential backoff with full jitter.
+func delay(c: inout Client, attempt: Int) -> i64
+uses io:
+    var top = c.options.backoff_ms as i64
+    for i in 1..<attempt:
+        top = top * 2i64
+    if top > c.options.backoff_cap_ms as i64:
+        top = c.options.backoff_cap_ms as i64
+    if random.fill_raw(wire.write_ptr(c.work, 0, 4), 4) != 4:
+        return top
+    return 1i64 + wire.u32be_at(c.work, 0) % top
+
+// Retry a response that asks for patience. Honor Retry-After in seconds, but
+// deliver the response if that would pass the deadline.
+func postpone(c: inout Client, x: inout Slot, now: i64, code: Int) -> Bool
+uses io, link:
+    var pause = 0i64
+    let size = http.single_header(x.session, "Retry-After", c.work)
+    if size > 0:
+        let seconds = text.decimal(wire.view(c.work, 0, size), 86400i64)
+        if seconds > 0i64:
+            pause = seconds * 1000i64
+    if !repeatable(x) || now + pause + c.options.backoff_cap_ms as i64 >= x.total &&
+       pause > 0i64 || !afford(c, x):
+        return false
+    rest(c, x, now, pause)
+    return true
+
+// Give up the connection and wait. The next attempt starts from admission.
+func rest(c: inout Client, x: inout Slot, now: i64, least: i64) -> void
+uses io, link:
+    drop_connection(c, x)
+    x.stage = SLEEP
+    x.phase = now + least + delay(c, x.attempt)
+
+func drop_connection(c: inout Client, x: inout Slot) -> void
+uses io, link:
+    dial.close(x.dial)
+    codec.close(x.decoder)
+    x.have = 0
+    x.used = 0
+    if x.held:
+        x.held = false
+        http.close(x.session)
+        x.session = http.closed_client(limits(c.options))
+        dropped(c, x.origin)
+
+func transient(status: Int) -> Bool:
+    return status == RESET || status == CONNECT_TIMEOUT || status == READ_TIMEOUT ||
+        status == dial.REFUSED || status == dial.HANDSHAKE || status == dns.SERVER
+
+func failure(
+    c: inout Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    status: Int,
+    now: i64
+) -> Turn
+uses io, link:
+    let headed = x.stage == HOLD || x.stage == READ
+    let network = transient(status) || status == PROTOCOL
+    if x.held && !headed && (network || status == TOTAL_TIMEOUT):
+        verdict(c, x, false, now)
+    if !headed && transient(status) && repeatable(x):
+        // One stale pooled connection does not consume the retry budget.
+        if x.reused && status == RESET && x.stage != DIALING:
+            x.reused = false
+            drop_connection(c, x)
+            x.stage = QUEUED
+            c.counts.retried += 1i64
+            return again_soon(c, q, x, index)
+        if afford(c, x):
+            rest(c, x, now, 0i64)
+            return again_soon(c, q, x, index)
+    var t = turn(c, x, index, FAILED)
+    t.status = status
+    if x.origin >= 0:
+        var row = origin(c, x.origin)
+        if row.probing && status != OPEN:
+            row.probing = false
+            store(c, x.origin, row)
+    detach(c, q, x, false, now)
+    return t
+
+func again_soon(c: borrow Client, q: inout r.Queue, x: inout Slot, index: Int) -> Turn
+uses io:
+    let status = soon(c, q, x, index)
+    if status != 0:
+        return problem(status)
+    return quiet()
+
+// Return NONE to deliver the response as it is.
+func redirect(c: inout Client, x: inout Slot, now: i64) -> Turn
+uses io, link:
+    if x.redirects < 0 || c.options.redirects == 0:
+        return quiet()
+    let size = http.single_header(x.session, "Location", c.work)
+    if size == msg.NOT_FOUND:
+        return quiet()
+    if size < 0:
+        return problem(PROTOCOL)
+    if x.redirects == 0:
+        return problem(REDIRECTS)
+    // Resolve into the second half of the work buffer, then replace the URL.
+    if size > url.MAX_BYTES:
+        return problem(LIMIT)
+    let place = wire.view(c.work, 0, size)
+    var next = url.resolve(x.url, x.memory, place, c.work, url.MAX_BYTES)
+    if next.status != 0:
+        return problem(next.status)
+    if next.websocket:
+        return problem(url.SCHEME)
+    if x.url.secure && !next.secure:
+        return problem(DOWNGRADE)
+    if !url.same_origin(x.url, x.memory, next, c.work):
+        x.crossed = true
+    let verb = wire.view(x.memory, METHOD, x.method)
+    let post = text.is(verb, "POST")
+    if x.code == 303 && !text.is(verb, "HEAD") || post && (x.code == 301 || x.code == 302):
+        x.method = 3
+        wire.put_text(x.memory, METHOD, "GET")
+        x.length = 0
+        x.size = 0
+        x.streamed = false
+        x.bare = true
+        x.idempotent = true
+    else if x.streamed:
+        return problem(REPLAY)
+    x.redirects -= 1
+    c.counts.redirected += 1i64
+    wire.copy(x.memory, 0, c.work, url.MAX_BYTES, next.end - url.MAX_BYTES)
+    next.host.start -= url.MAX_BYTES
+    next.authority.start -= url.MAX_BYTES
+    next.target.start -= url.MAX_BYTES
+    next.end -= url.MAX_BYTES
+    x.url = next
+    leave(c, x, now)
+    x.stage = QUEUED
+    return again()
+
+// Leave the origin of a completed hop.
+func leave(c: inout Client, x: inout Slot, now: i64) -> void
+uses io, link:
+    drop_connection(c, x)
+    var row = origin(c, x.origin)
+    row.refs -= 1
+    store(c, x.origin, row)
+    x.origin = -1
+
+// Admit parked calls in arrival order while a connection is available.
+func wake(c: inout Client, q: inout r.Queue) -> void
+uses io:
+    var room = c.options.connections - c.counts.live + c.counts.idle
+    while room > 0:
+        var best = -1
+        var ticket = 0u64
+        for i in 0..<c.options.calls:
+            let x = load(c, i)
+            if x.waiting && (best < 0 || x.serial < ticket) && open_seat(c, x.origin):
+                best = i
+                ticket = x.serial
+        if best < 0:
+            return
+        var chosen = load(c, best)
+        chosen.waiting = false
+        c.counts.waiting -= 1
+        soon(c, q, chosen, best)
+        save(c, best, chosen)
+        room -= 1
+
+func open_seat(c: borrow Client, index: Int) -> Bool:
+    if origin(c, index).live < c.options.per_origin:
+        return true
+    for i in 0..<c.options.connections:
+        let p = parked(c, i)
+        if p.live && p.origin == index:
+            return true
+    return false
+
+// Stop a call at any point. Its connection closes, because the exchange is
+// incomplete. No further turn mentions the call.
+pub func cancel(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io, link:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.watch != 0u64:
+        r.cancel(q, x.watch)
+        x.watch = 0u64
+    if x.origin >= 0:
+        var row = origin(c, x.origin)
+        if row.probing && !x.waiting:
+            row.probing = false
+            store(c, x.origin, row)
+    let now = r.now(q)
+    detach(c, q, x, false, now)
+    retire(c, x)
+    save(c, call.slot, x)
+    if c.counts.waiting > 0:
+        wake(c, q)
+    return 0
+
+// For a program that uses the reactor only for this client.
+pub func next(c: inout Client, q: inout r.Queue, cap: cap.io) -> Turn
+uses io, link, mem, runtime:
+    while c.counts.active > 0:
+        let event = r.next(q, cap)
+        let result = advance(c, q, event)
+        if result.kind != NONE:
+            return result
+    return quiet()
