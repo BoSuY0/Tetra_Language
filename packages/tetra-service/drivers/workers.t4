@@ -138,6 +138,8 @@ uses alloc, io, link, mem:
     var least = 100i64
     proof = true
     for i in 0..<4:
+        if !proof:
+            break
         // The newest child is the replacement.
         let begin = clock.now_ms(s.f.scratch)
         kill(fx.child(parent, WORKERS - 1), 9)
