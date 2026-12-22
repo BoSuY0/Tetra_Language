@@ -1,0 +1,460 @@
+// AWS Signature Version 4 for S3: header signatures, presigned queries and
+// signed upload chunks. One Signer holds the credentials and builds one
+// request at a time. Views from it are valid until the next call.
+module edge.sigv4
+
+import edge.text as text
+import lib.core.crypto.sha256 as sha
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+
+pub struct Signer:
+    store: wire.Buffer
+    work: wire.Buffer
+    text: wire.Buffer
+    access: Int
+    secret: Int
+    token: Int
+    region: Int
+    service: Int
+    used: Int
+    rows: Int
+    method: Int
+    path: Int
+    pub status: Int
+
+// The running signature of one chunked upload.
+pub struct Chain:
+    store: wire.Buffer
+    work: wire.Buffer
+    scope: Int
+
+struct Row:
+    kind: Int
+    name: wire.View
+    value: wire.View
+
+pub const INVALID: Int = -7901
+pub const LIMIT: Int = -7902
+pub const UNSIGNED: String = "UNSIGNED-PAYLOAD"
+pub const STREAMING: String = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"
+pub const EMPTY: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+const CHAIN_KEY: Int = 0
+const CHAIN_DIGEST: Int = 32
+const CHAIN_LAST: Int = 64
+const CHAIN_LINE: Int = 128
+const QUERY: Int = 0
+const HEADER: Int = 1
+// Layout of the store. SECRET leaves room for the "AWS4" prefix.
+const ACCESS: Int = 0
+const SECRET: Int = 128
+const TOKEN: Int = 272
+const REGION: Int = 2320
+const SERVICE: Int = 2384
+const KEY: Int = 2416
+const DAY: Int = 2448
+const STAMP: Int = 2456
+const DIGEST: Int = 2480
+const SIGNATURE: Int = 2512
+const HASH: Int = 2576
+const LINE: Int = 2640
+const ROWS: Int = 3200
+const MAX_ROWS: Int = 48
+const ROW_BYTES: Int = 10
+const BYTES: Int = 3680
+const STORE_BYTES: Int = 28672
+const TEXT_BYTES: Int = 32768
+
+pub func signer(
+    access: wire.View,
+    secret: wire.View,
+    token: wire.View,
+    region: wire.View,
+    service: borrow String
+) -> Signer
+uses io:
+    var s = Signer(
+        store: wire.allocate(STORE_BYTES),
+        work: wire.allocate(sha.WORK_BYTES),
+        text: wire.allocate(TEXT_BYTES),
+        access: access.len,
+        secret: secret.len,
+        token: token.len,
+        region: region.len,
+        service: service.len,
+        used: 0,
+        rows: 0,
+        method: 0,
+        path: 0,
+        status: INVALID,
+    )
+    if s.store.status != 0 || s.work.status != 0 || s.text.status != 0:
+        return s
+    if access.len < 1 || access.len > 128 || secret.len < 1 || secret.len > 128 ||
+       token.len < 0 || token.len > 2048 || region.len < 1 || region.len > 64 ||
+       service.len < 1 || service.len > 32 || !text.field(access) || !text.field(token) ||
+       !text.field(region):
+        return s
+    wire.put_view(s.store, ACCESS, access)
+    wire.put_text(s.store, SECRET, "AWS4")
+    wire.put_view(s.store, SECRET + 4, secret)
+    if token.len > 0:
+        wire.put_view(s.store, TOKEN, token)
+    wire.put_view(s.store, REGION, region)
+    wire.put_text(s.store, SERVICE, service)
+    s.status = 0
+    return s
+
+pub func close(s: inout Signer) -> void
+uses io:
+    wire.clear(s.store, 0, wire.capacity(s.store))
+    wire.clear(s.text, 0, wire.capacity(s.text))
+    wire.close(s.store)
+    wire.close(s.work)
+    wire.close(s.text)
+    s.status = INVALID
+
+func two(out: inout wire.Buffer, c: inout text.Cursor, value: Int) -> void:
+    text.byte(out, c, 48 + value / 10)
+    text.byte(out, c, 48 + value % 10)
+
+func hmac(s: inout Signer, key: Int, size: Int, input: wire.View, out: Int) -> void:
+    let secret = wire.read_ptr(s.store, key, size)
+    let target = wire.write_ptr(s.store, out, 32)
+    sha.hmac(secret, size, input.data, input.len, target, s.work)
+
+// Set the signing time. Servers reject a clock that is wrong by 15 minutes.
+pub func set_time(s: inout Signer, unix: i64) -> Bool:
+    let now = calendar.from_unix(unix)
+    if s.status != 0 || !now.valid || now.year < 1000:
+        return false
+    var c = text.start(STAMP)
+    text.number(s.store, c, now.year as i64)
+    two(s.store, c, now.month)
+    two(s.store, c, now.day)
+    text.add(s.store, c, "T")
+    two(s.store, c, now.hour)
+    two(s.store, c, now.minute)
+    two(s.store, c, now.second)
+    text.add(s.store, c, "Z")
+    // The key changes once a day.
+    if !text.same(wire.view(s.store, DAY, 8), day(s)):
+        wire.move_within(s.store, DAY, STAMP, 8)
+        let size = s.secret + 4
+        let date = day(s)
+        let region = wire.view(s.store, REGION, s.region)
+        let service = wire.view(s.store, SERVICE, s.service)
+        hmac(s, SECRET, size, date, KEY)
+        hmac(s, KEY, 32, region, KEY)
+        hmac(s, KEY, 32, service, KEY)
+        hmac(s, KEY, 32, wire.text_view("aws4_request"), KEY)
+    return true
+
+func day(s: borrow Signer) -> wire.View:
+    return wire.view(s.store, STAMP, 8)
+
+// The x-amz-date value.
+pub func stamp(s: borrow Signer) -> wire.View:
+    return wire.view(s.store, STAMP, 16)
+
+pub func session_token(s: borrow Signer) -> wire.View:
+    return wire.view(s.store, TOKEN, s.token)
+
+// Start a request. path is percent-encoded exactly as it is sent.
+pub func begin(s: inout Signer, method: borrow String, path: wire.View) -> void:
+    s.rows = 0
+    s.used = BYTES
+    s.method = method.len
+    s.path = path.len
+    if s.status != 0 && s.status != LIMIT:
+        return
+    s.status = 0
+    if path.len < 1 || path.len > 8192 || method.len > 16:
+        s.status = LIMIT
+        return
+    wire.put_text(s.store, s.used, method)
+    wire.put_view(s.store, s.used + method.len, path)
+    s.used += method.len + path.len
+
+func row(store: borrow wire.Buffer, index: Int) -> Row:
+    let at = ROWS + index * ROW_BYTES
+    let name = wire.view(store, wire.u16be_at(store, at + 2), wire.u16be_at(store, at + 4))
+    let value = wire.view(store, wire.u16be_at(store, at + 6), wire.u16be_at(store, at + 8))
+    return Row(kind: wire.u16be_at(store, at), name: name, value: value)
+
+func compare(a: wire.View, b: wire.View) -> Int:
+    var i = 0
+    while i < a.len && i < b.len:
+        let left = wire.view_byte(a, i)
+        let right = wire.view_byte(b, i)
+        if left != right:
+            return left - right
+        i += 1
+    return a.len - b.len
+
+// Add a row in canonical order. The bytes are already at s.used.
+func insert(s: inout Signer, kind: Int, name: Int, value: Int) -> void:
+    if s.status != 0 || s.rows == MAX_ROWS:
+        s.status = LIMIT
+        return
+    let start = s.used
+    let key = wire.view(s.store, start, name)
+    let content = wire.view(s.store, start + name, value)
+    var index = s.rows
+    while index > 0:
+        let other = row(s.store, index - 1)
+        var order = other.kind - kind
+        if order == 0:
+            order = compare(other.name, key)
+        if order == 0:
+            order = compare(other.value, content)
+        if order <= 0:
+            break
+        index -= 1
+    let at = ROWS + index * ROW_BYTES
+    wire.move_within(s.store, at + ROW_BYTES, at, (s.rows - index) * ROW_BYTES)
+    wire.put_u16be(s.store, at, kind as u16)
+    wire.put_u16be(s.store, at + 2, start as u16)
+    wire.put_u16be(s.store, at + 4, name as u16)
+    wire.put_u16be(s.store, at + 6, (start + name) as u16)
+    wire.put_u16be(s.store, at + 8, value as u16)
+    s.rows += 1
+    s.used += name + value
+
+// Add a query parameter. Name and value are not yet encoded.
+pub func query(s: inout Signer, name: wire.View, value: wire.View) -> void:
+    var c = text.start(s.used)
+    text.percent(s.store, c, name, false)
+    let size = c.at - s.used
+    text.percent(s.store, c, value, false)
+    if c.status != 0:
+        s.status = LIMIT
+        return
+    insert(s, QUERY, size, c.at - s.used - size)
+
+pub func query_text(s: inout Signer, name: borrow String, value: wire.View) -> void:
+    query(s, wire.text_view(name), value)
+
+// Add a header field to the signature. Do not repeat a name.
+pub func header(s: inout Signer, name: wire.View, value: wire.View) -> void:
+    var c = text.start(s.used)
+    for i in 0..<name.len:
+        text.byte(s.store, c, text.lower(wire.view_byte(name, i)))
+    let trimmed = text.trim(value)
+    var space = false
+    for i in 0..<trimmed.len:
+        let next = wire.view_byte(trimmed, i)
+        if next != 32 || !space:
+            text.byte(s.store, c, next)
+        space = next == 32
+    if c.status != 0:
+        s.status = LIMIT
+        return
+    insert(s, HEADER, name.len, c.at - s.used - name.len)
+
+pub func header_text(s: inout Signer, name: borrow String, value: wire.View) -> void:
+    header(s, wire.text_view(name), value)
+
+// Join the rows of one kind: "name=value&..." for a query, "name:value\n"
+// for fields and "name;..." for the list of signed fields.
+func join(
+    store: borrow wire.Buffer,
+    rows: Int,
+    kind: Int,
+    between: borrow String,
+    assign: borrow String,
+    end: borrow String,
+    out: inout wire.Buffer,
+    c: inout text.Cursor
+) -> void:
+    var first = true
+    for i in 0..<rows:
+        let x = row(store, i)
+        if x.kind == kind:
+            if !first:
+                text.add(out, c, between)
+            first = false
+            text.view(out, c, x.name)
+            if assign.len > 0:
+                text.add(out, c, assign)
+                text.view(out, c, x.value)
+            text.add(out, c, end)
+
+// Write the canonical query, which is also the one to send.
+pub func write_query(s: borrow Signer, out: inout wire.Buffer, c: inout text.Cursor) -> void:
+    join(s.store, s.rows, QUERY, "&", "=", "", out, c)
+
+func write_scope(s: borrow Signer, out: inout wire.Buffer, c: inout text.Cursor) -> void:
+    text.view(out, c, day(s))
+    text.add(out, c, "/")
+    text.view(out, c, wire.view(s.store, REGION, s.region))
+    text.add(out, c, "/")
+    text.view(out, c, wire.view(s.store, SERVICE, s.service))
+    text.add(out, c, "/aws4_request")
+
+// Hash data and write 64 hex digits into the store.
+func hash_hex(s: inout Signer, data: wire.View, at: Int) -> void:
+    let digest = wire.write_ptr(s.store, DIGEST, 32)
+    sha.digest(data.data, data.len, digest, s.work)
+    var c = text.start(at)
+    let bits = wire.view(s.store, DIGEST, 32)
+    text.hex(s.store, c, bits)
+
+// Hash a payload for the x-amz-content-sha256 field.
+pub func payload_hash(s: inout Signer, data: wire.View) -> wire.View:
+    hash_hex(s, data, HASH)
+    return wire.view(s.store, HASH, 64)
+
+// The canonical request, for tests and for diagnosis of a refused signature.
+pub func canonical(s: inout Signer, payload: wire.View) -> wire.View:
+    var c = text.start(0)
+    text.view(s.text, c, wire.view(s.store, BYTES, s.method))
+    text.add(s.text, c, "\n")
+    text.view(s.text, c, wire.view(s.store, BYTES + s.method, s.path))
+    text.add(s.text, c, "\n")
+    join(s.store, s.rows, QUERY, "&", "=", "", s.text, c)
+    text.add(s.text, c, "\n")
+    join(s.store, s.rows, HEADER, "", ":", "\n", s.text, c)
+    text.add(s.text, c, "\n")
+    join(s.store, s.rows, HEADER, ";", "", "", s.text, c)
+    text.add(s.text, c, "\n")
+    text.view(s.text, c, payload)
+    if c.status != 0:
+        s.status = LIMIT
+    return wire.view(s.text, 0, c.at)
+
+// Sign the lines at LINE and leave 64 hex digits at SIGNATURE.
+func seal(s: inout Signer, size: Int) -> wire.View:
+    let lines = wire.view(s.store, LINE, size)
+    hmac(s, KEY, 32, lines, DIGEST)
+    var c = text.start(SIGNATURE)
+    let bits = wire.view(s.store, DIGEST, 32)
+    text.hex(s.store, c, bits)
+    return wire.view(s.store, SIGNATURE, 64)
+
+// Start the string to sign at LINE: algorithm, time and scope.
+func start_lines(s: inout Signer, algorithm: borrow String) -> text.Cursor:
+    var c = text.start(LINE)
+    text.add(s.store, c, algorithm)
+    text.add(s.store, c, "\n")
+    let time = stamp(s)
+    text.view(s.store, c, time)
+    text.add(s.store, c, "\n")
+    let date = day(s)
+    let region = wire.view(s.store, REGION, s.region)
+    let service = wire.view(s.store, SERVICE, s.service)
+    text.view(s.store, c, date)
+    text.add(s.store, c, "/")
+    text.view(s.store, c, region)
+    text.add(s.store, c, "/")
+    text.view(s.store, c, service)
+    text.add(s.store, c, "/aws4_request\n")
+    return c
+
+// Return the 64 hex digits of the signature. payload is a payload hash,
+// UNSIGNED or STREAMING. The length is negative if the request has no valid
+// signature.
+pub func signature(s: inout Signer, payload: wire.View) -> wire.View:
+    let request = canonical(s, payload)
+    if s.status != 0:
+        return wire.View(data: payload.data, len: -1)
+    var c = start_lines(s, "AWS4-HMAC-SHA256")
+    let at = c.at
+    hash_hex(s, request, at)
+    return seal(s, at + 64 - LINE)
+
+// Start a chunk chain from the request that was just signed. The chain keeps
+// its own key and time, so the signer can serve other requests meanwhile.
+pub func chain(s: inout Signer) -> Chain
+uses io:
+    var x = Chain(store: wire.allocate(1024), work: wire.allocate(sha.WORK_BYTES), scope: 0)
+    let c = start_lines(s, "AWS4-HMAC-SHA256-PAYLOAD")
+    x.scope = c.at - LINE
+    wire.copy(x.store, CHAIN_KEY, s.store, KEY, 32)
+    wire.copy(x.store, CHAIN_LINE, s.store, LINE, x.scope)
+    wire.copy(x.store, CHAIN_LAST, s.store, SIGNATURE, 64)
+    return x
+
+pub func close_chain(x: inout Chain) -> void
+uses io:
+    wire.clear(x.store, 0, wire.capacity(x.store))
+    wire.close(x.store)
+    wire.close(x.work)
+
+// Sign the next chunk of a STREAMING upload. An empty chunk ends the body.
+pub func chunk(x: inout Chain, data: wire.View) -> wire.View:
+    var c = text.start(CHAIN_LINE + x.scope)
+    let last = wire.view(x.store, CHAIN_LAST, 64)
+    text.view(x.store, c, last)
+    text.add(x.store, c, "\n")
+    text.add(x.store, c, EMPTY)
+    text.add(x.store, c, "\n")
+    let digest = wire.write_ptr(x.store, CHAIN_DIGEST, 32)
+    sha.digest(data.data, data.len, digest, x.work)
+    let bits = wire.view(x.store, CHAIN_DIGEST, 32)
+    text.hex(x.store, c, bits)
+    let key = wire.read_ptr(x.store, CHAIN_KEY, 32)
+    let size = c.at - CHAIN_LINE
+    sha.hmac(key, 32, wire.read_ptr(x.store, CHAIN_LINE, size), size, digest, x.work)
+    c = text.start(CHAIN_LAST)
+    text.hex(x.store, c, bits)
+    return last
+
+// Write the Authorization value. Return zero or a failure.
+pub func authorization(
+    s: inout Signer,
+    payload: wire.View,
+    out: inout wire.Buffer,
+    c: inout text.Cursor
+) -> Int:
+    let signed = signature(s, payload)
+    text.add(out, c, "AWS4-HMAC-SHA256 Credential=")
+    text.view(out, c, wire.view(s.store, ACCESS, s.access))
+    text.add(out, c, "/")
+    write_scope(s, out, c)
+    text.add(out, c, ",SignedHeaders=")
+    join(s.store, s.rows, HEADER, ";", "", "", out, c)
+    text.add(out, c, ",Signature=")
+    text.view(out, c, signed)
+    if s.status != 0:
+        return s.status
+    return c.status
+
+// Turn the current request into a presigned one and write its query. Only the
+// signed header fields and the lifetime restrict who can use the result.
+pub func presign(
+    s: inout Signer,
+    seconds: Int,
+    out: inout wire.Buffer,
+    c: inout text.Cursor
+) -> Int
+uses io:
+    if seconds < 1 || seconds > 604800:
+        return INVALID
+    var work = wire.allocate(2048)
+    defer:
+        wire.close(work)
+    var at = text.start(0)
+    text.view(work, at, wire.view(s.store, ACCESS, s.access))
+    text.add(work, at, "/")
+    write_scope(s, work, at)
+    let time = stamp(s)
+    query_text(s, "X-Amz-Algorithm", wire.text_view("AWS4-HMAC-SHA256"))
+    query_text(s, "X-Amz-Credential", wire.view(work, 0, at.at))
+    query_text(s, "X-Amz-Date", time)
+    let from = at.at
+    text.number(work, at, seconds as i64)
+    query_text(s, "X-Amz-Expires", wire.view(work, from, at.at - from))
+    let names = at.at
+    join(s.store, s.rows, HEADER, ";", "", "", work, at)
+    query_text(s, "X-Amz-SignedHeaders", wire.view(work, names, at.at - names))
+    if s.token > 0:
+        let token = session_token(s)
+        query_text(s, "X-Amz-Security-Token", token)
+    let signed = signature(s, wire.text_view(UNSIGNED))
+    write_query(s, out, c)
+    text.add(out, c, "&X-Amz-Signature=")
+    text.view(out, c, signed)
+    if s.status != 0 || at.status != 0:
+        return LIMIT
+    return c.status
