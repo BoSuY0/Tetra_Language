@@ -563,8 +563,18 @@ uses io:
     c.credit += c.options.budget_percent * CREDIT / 100
     if c.credit > MAX_CREDIT:
         c.credit = MAX_CREDIT
-    let status = soon(c, q, x, call.slot)
-    save(c, call.slot, x)
+    // Join the queue now, so calls take connections in launch order. The
+    // reactor reports simultaneous events in any order.
+    var status = 0
+    if assign(c, x):
+        x.waiting = true
+        c.counts.waiting += 1
+        status = arm(c, q, x, call.slot, -1, 0, x.total)
+        save(c, call.slot, x)
+        wake(c, q)
+    else:
+        status = soon(c, q, x, call.slot)
+        save(c, call.slot, x)
     return status
 
 // A plain GET in one step.
@@ -749,15 +759,22 @@ func route(c: inout Client, x: inout Slot) -> Int:
     x.origin = oldest
     return oldest
 
+// Hold a reference to the origin row until the call leaves that origin.
+func assign(c: inout Client, x: inout Slot) -> Bool:
+    if x.origin >= 0:
+        return true
+    if route(c, x) < 0:
+        return false
+    var row = origin(c, x.origin)
+    row.refs += 1
+    row.touched = c.serial
+    store(c, x.origin, row)
+    return true
+
 func admit(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
 uses io, link, mem:
-    if x.origin < 0:
-        if route(c, x) < 0:
-            return problem(BUSY)
-        var fresh = origin(c, x.origin)
-        fresh.refs += 1
-        fresh.touched = c.serial
-        store(c, x.origin, fresh)
+    if !assign(c, x):
+        return problem(BUSY)
     var row = origin(c, x.origin)
     if row.until != 0i64:
         if now < row.until || row.probing:

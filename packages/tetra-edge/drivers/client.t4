@@ -396,7 +396,6 @@ uses alloc, io, link, mem, runtime:
     o.connections = 3
     reopen(b, o)
     let target = rig.url(b.rig, b.line, false, "good.test", "/slow/30")
-    var last = -1
     var ordered = true
     for i in 0..<10:
         client.get(b.c, b.q, target, i)
@@ -411,11 +410,10 @@ uses alloc, io, link, mem, runtime:
         if turn.kind == client.HEAD || turn.kind == client.DATA:
             client.read(b.c, b.q, turn.call)
         else if turn.kind == client.DONE:
-            // The first two start at once. The others must keep their order.
-            if done >= 2:
-                if turn.tag < last:
-                    ordered = false
-                last = turn.tag
+            // Two equal calls run side by side and can finish in either order.
+            // Any other change of order means that a waiting call was passed.
+            if turn.tag < done - 1 || turn.tag > done + 1:
+                ordered = false
             done += 1
         else:
             break
