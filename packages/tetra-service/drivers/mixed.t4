@@ -78,7 +78,7 @@ uses alloc, io, link, mem:
     fx.note("  service processor ms", processor(s))
     fx.note("  orders created", l.created as i64)
     fx.note("  overload answers", l.busy as i64)
-    var proof = l.finished == count && l.wrong == 0 && l.dropped == 0
+    var proof = l.finished == count && l.wrong == 0 && l.dropped == 0 && l.busy == 0
     if !proof:
         fx.note("  wrong", l.wrong as i64)
         fx.note("  dropped", l.dropped as i64)
@@ -92,17 +92,16 @@ uses alloc, io, link, mem:
     fx.note("  descriptors after the first tenth", handles)
     fx.note("  descriptors at the end", open)
     stand.check(s, open <= handles, "descriptors are stable")
-    if l.busy == 0:
-        let sold = "SELECT sum(100000000 - available) FROM stock"
-        proof = equal(s, "SELECT count(*) FROM orders", l.created as i64) &&
-            equal(s, sold, l.units) &&
-            equal(s, "SELECT coalesce(sum(quantity), 0) FROM orders", l.units)
-        stand.check(s, proof, "stock and orders add up exactly")
-        let pending = "SELECT count(*) FROM outbox WHERE delivered_at IS NULL"
-        proof = fx.until(s.f, pending, "0", 30000)
-        let told = stand.peer_count(s)
-        proof = proof && told % 10000000i64 == l.created as i64
-        stand.check(s, proof, "the peer knows every order")
+    let sold = "SELECT sum(100000000 - available) FROM stock"
+    proof = equal(s, "SELECT count(*) FROM orders", l.created as i64) &&
+        equal(s, sold, l.units) &&
+        equal(s, "SELECT coalesce(sum(quantity), 0) FROM orders", l.units)
+    stand.check(s, proof, "stock and orders add up exactly")
+    let pending = "SELECT count(*) FROM outbox WHERE delivered_at IS NULL"
+    proof = fx.until(s.f, pending, "0", 30000)
+    let told = stand.peer_count(s)
+    proof = proof && told % 10000000i64 == l.created as i64
+    stand.check(s, proof, "the peer knows every order")
     proof = total(s, workers, "tetra_pool_held") == 0i64 &&
         total(s, workers, "tetra_requests_running") == 0i64
     stand.check(s, proof, "no lease and no request is left")

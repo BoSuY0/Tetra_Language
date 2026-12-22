@@ -183,13 +183,19 @@ uses io, link:
     call_release(h, f)
     f.call = client.no_call()
     if h.waiting_upstream > 0:
-        h.released = f.upstream
+        h.released = h.released | 1 << f.upstream
 
 // Give freed connections to the flows that waited longest.
 func admit_calls<W>(h: inout Host<W>, cap: cap.io) -> void
 uses alloc, io, link, mem:
-    let upstream = h.released
+    let released = h.released
     h.released = 0
+    for upstream in 1..<5:
+        if released & (1 << upstream) != 0:
+            admit_calls_of(h, upstream, cap)
+
+func admit_calls_of<W>(h: inout Host<W>, upstream: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
     while h.waiting_upstream > 0:
         var first = -1
         var serial = 0i64

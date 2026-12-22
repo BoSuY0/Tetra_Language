@@ -86,6 +86,7 @@ pub struct Exchange:
     streaming: Bool
     ended: Bool
     chunk: Text
+    part: Int
     jobs: wire.Buffer
     work: wire.Buffer
     received: i64
@@ -116,7 +117,11 @@ struct Job<W>:
     run: fn(inout Exchange, inout W) -> Next<W> throws error.Error
     every_ms: Int
     due: i64
+    // The schedule queued a run, or one is in progress.
     busy: Bool
+    running: Bool
+    // Someone asked for a run while one was in progress.
+    again: Bool
 
 // The complete application: a value for each new request, routes, middleware and jobs.
 // W holds what a request remembers between steps. It must be a plain record of numbers,
@@ -176,6 +181,8 @@ struct Conn:
     flow: Int
     since: i64
     until: i64
+    // Part of the next head arrived.
+    begun: Bool
     hang: Bool
     linger: Bool
     page: wire.Buffer
@@ -220,6 +227,10 @@ struct Host<W>:
     work: wire.Buffer
     date: wire.Buffer
     second: i64
+    // The request ID and trace of the request that is being admitted.
+    identity: wire.Buffer
+    identity_size: Int
+    trace: trace.Context
     paths: wire.Buffer
     text: []u8
     log_since: i64
@@ -238,6 +249,7 @@ struct Host<W>:
     expired: Bool
     live_at: i64
     waiting_upstream: Int
+    // One bit for each upstream that has a free connection for a waiting call.
     released: Int
     inbox: wire.Buffer
     tracing: Bool
@@ -461,7 +473,9 @@ func add_job<W>(
     if app.job_count == MAX_JOBS || every_ms < 0:
         mistake(app, wire.text_view("too many jobs or a negative interval"))
         return -1
-    set_job(app, app.job_count, Job<W>(run: run, every_ms: every_ms, due: 0i64, busy: false))
+    set_job(app, app.job_count, Job<W>(run: run, every_ms: every_ms, due: 0i64, busy: false,
+        running: false,
+        again: false))
     app.job_count += 1
     return app.job_count - 1
 
@@ -472,8 +486,9 @@ pub func job<W>(
 ) -> Int:
     return add_job(app, 0, run)
 
-// Run a job at a fixed interval in the first worker. A run never overlaps itself. The
-// returned number also starts it early through enqueue.
+// Run a job at a fixed interval in the first worker. The returned number also starts it
+// early through enqueue, in the worker of that request. Runs never overlap in one worker:
+// calls that arrive during a run lead to one more run after it, without their payload.
 pub func every<W>(
     app: inout App<W>,
     ms: Int,

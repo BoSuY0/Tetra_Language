@@ -65,9 +65,14 @@ uses alloc, io, link, mem:
         wire.put_u32be(h.jobs, 4, (count - 1) as u32)
         if number >= h.app.job_count:
             continue
-        h.spare_jobs -= 1
         var job = job_at(h.app, number)
+        if job.running && job.every_ms > 0:
+            job.again = true
+            set_job(h.app, number, job)
+            continue
+        h.spare_jobs -= 1
         job.busy = true
+        job.running = true
         set_job(h.app, number, job)
         // Offset zero means "no record" in the arena, so a payload starts after it.
         f.x.used = 8
@@ -88,5 +93,9 @@ func end_job<W>(h: inout Host<W>, f: borrow Flow<W>, code: Int) -> void:
     else:
         h.jobs_failed += 1i64
     var job = job_at(h.app, f.job)
-    job.busy = false
+    job.running = false
+    job.busy = job.again
+    if job.again && !push_job(h.jobs, f.job, h.work, Text(at: 0, length: 0)):
+        job.busy = false
+    job.again = false
     set_job(h.app, f.job, job)

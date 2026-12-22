@@ -43,6 +43,7 @@ uses alloc, io, link, mem:
     if f.x.session.status != 0:
         // The request framing is broken, so only an empty reply and a close are safe.
         release(h, f, index, reply.status)
+        note_unread(h, f)
         if http.queue_error(f.x.session, reply.status) != 0:
             retire(h, f, index, 499)
             return
@@ -64,11 +65,15 @@ uses alloc, io, link, mem:
 func header_bytes(x: borrow Exchange) -> Int:
     var at = x.headers
     var total = 0
+    var count = 0
     while at > 0:
+        count += 1
         // The label follows its record in the arena.
         total += wire.u32be_at(x.arena, at + 8) as Int + wire.u32be_at(x.arena, at + 12) as Int
         total += 4
         at = wire.u32be_at(x.arena, at) as Int
+    if count > MAX_HEADERS:
+        return 1 << 30
     return total
 
 func add_headers<W>(h: inout Host<W>, f: inout Flow<W>) -> Int
@@ -232,7 +237,7 @@ uses alloc, io, link, mem:
         give(h, h.c.clients + h.c.requests, h.spare_jobs, index)
         h.spare_jobs += 1
     pg.clear_parameters(f.x.bind)
-    if f.x.used > KEEP_BYTES || f.x.written > KEEP_BYTES:
+    if f.x.used > KEEP_BYTES || f.x.written > KEEP_BYTES || f.x.count > KEEP_TOKENS:
         drop_buffers(f)
     f.phase = FREE
 
@@ -249,10 +254,10 @@ uses io:
 func fresh_flow<W>(h: inout Host<W>, f: inout Flow<W>) -> Bool
 uses io:
     if !f.built:
-        f.x.arena = wire.allocate(h.c.body_bytes + h.c.arena_bytes)
+        f.x.arena = wire.allocate(config.arena_bytes(h.c))
         f.x.reply = wire.allocate(h.c.reply_bytes)
-        f.x.tokens = wire.allocate(TOKEN_BYTES)
-        f.x.bind = pg.parameters(BIND_BYTES)
+        f.x.tokens = wire.allocate(config.token_bytes(h.c))
+        f.x.bind = pg.parameters(config.bind_bytes(h.c))
         f.built = true
         if f.x.arena.status != 0 || f.x.reply.status != 0 || f.x.tokens.status != 0 ||
            f.x.bind.status != 0:
@@ -298,6 +303,7 @@ uses io:
         streaming: false,
         ended: false,
         chunk: Text(at: 0, length: 0),
+        part: 0,
         jobs: h.jobs,
         work: h.work,
         received: 0i64

@@ -22,8 +22,17 @@ struct Refusal:
 // Run the order service with one changed variable and keep what it prints.
 func attempt(s: inout stand.Stand, name: borrow String, value: borrow String) -> Refusal
 uses alloc, io, link, mem:
+    return attempt_with(s, name, value, stand.options())
+
+func attempt_with(
+    s: inout stand.Stand,
+    name: borrow String,
+    value: borrow String,
+    o: stand.Options
+) -> Refusal
+uses alloc, io, link, mem:
     var cmd = fx.command("../orders")
-    stand.configure(s, cmd, stand.options())
+    stand.configure(s, cmd, o)
     proc.env(cmd, name, value)
     var printed = w.allocate(65536)
     let result = capture.output_group(cmd, printed, s.out, 5000)
@@ -70,6 +79,23 @@ uses alloc, io, link, mem:
         refused(s, "SERVICE_DB_PASSWORD_FILE", "open.pass", 3, "must not be accessible") &&
         !web.has(s.out, w.capacity(s.out), LEAK)
     stand.check(s, proof, "a password file that others can read is refused")
+    var o = stand.options()
+    o.workers = 4
+    let got = attempt_with(s, "SERVICE_DB_PASSWORD_FILE", name, o)
+    proof = got.code == 3 && web.has(s.out, got.size, "SERVICE_DB_PASSWORD_FILE: cannot")
+    stand.check(s, proof, "missing files stop the start of several workers too")
+    proof = fx.create("split.token\x00", w.text_view("do-not-print-0451\r\nX: y")) &&
+        refused(s, "SERVICE_UPSTREAM1_TOKEN_FILE", "split.token", 3, "SERVICE_UPSTREAM") &&
+        !web.has(s.out, w.capacity(s.out), LEAK)
+    stand.check(s, proof, "a token that could split a header is refused")
+    proof = refused(s, "SERVICE_WORKER_INDEX", "5", 78, "SERVICE_WORKER_") &&
+        refused(s, "SERVICE_WORKER_LISTENER", "0", 78, "SERVICE_WORKER_")
+    stand.check(s, proof, "the variables of the supervisor are not configuration")
+    o.pool = 40
+    o.workers = 1
+    let wide = attempt_with(s, "SERVICE_BODY_BYTES", "8388608", o)
+    proof = wide.code == 78 && web.has(s.out, wide.size, "SERVICE_DB_POOL")
+    stand.check(s, proof, "a pool with too large buffers is refused by name")
 
 // Collect everything the service prints until it exits.
 func drain_log(s: inout stand.Stand, from: Int) -> Int

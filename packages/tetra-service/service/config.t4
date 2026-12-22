@@ -378,6 +378,30 @@ pub func apply(c: inout Config, name: wire.View, value: wire.View) -> Int:
         return number(value, 16384, 268435456, c.memory_kib)
     return UNKNOWN
 
+// Sizes that follow from the limits. Buffers cost memory only where a request writes.
+const FRAME_LIMIT: Int = 8388608
+const POOL_FRAMES: i64 = 268435456i64
+
+// A buffered body, the path and the texts of one request.
+pub func arena_bytes(c: borrow Config) -> Int:
+    return c.body_bytes + c.head_bytes + c.arena_bytes
+
+// Sixteen bytes for each JSON value.
+pub func token_bytes(c: borrow Config) -> Int:
+    return max(16384, max(c.body_bytes, c.reply_bytes))
+
+func capped(bytes: Int) -> Int:
+    if bytes > FRAME_LIMIT:
+        return FRAME_LIMIT
+    return bytes
+
+// The parameters of one statement, and one message to or from the database.
+pub func bind_bytes(c: borrow Config) -> Int:
+    return capped(c.body_bytes + 65536)
+
+pub func frame_bytes(c: borrow Config) -> Int:
+    return capped(c.body_bytes + 131072)
+
 func missing(c: borrow Config, up: Upstream) -> Bool:
     let named = up.address.length + up.ca.length + up.token_file.length > 0
     return named && !up.used
@@ -395,6 +419,8 @@ pub func conflict(c: borrow Config) -> String:
             return "SERVICE_DB_WAIT_MS must not exceed SERVICE_REQUEST_MS"
         if c.db_pool * c.workers > 1024:
             return "SERVICE_DB_POOL times SERVICE_WORKERS must not exceed 1024"
+        if c.db_pool as i64 * frame_bytes(c) as i64 > POOL_FRAMES:
+            return "SERVICE_DB_POOL sessions with SERVICE_BODY_BYTES exceed 256 MiB"
     let loose = c.db_name.length + c.db_user.length + c.db_ca.length + c.db_tls_name.length +
         c.db_password_file.length
     if !c.database && loose > 0:
@@ -404,7 +430,8 @@ pub func conflict(c: borrow Config) -> String:
     if c.stream_bytes < c.body_bytes:
         return "SERVICE_STREAM_BYTES must not be less than SERVICE_BODY_BYTES"
     let active = c.requests as i64 + c.job_slots as i64
-    let each = c.body_bytes as i64 + c.reply_bytes as i64 + c.arena_bytes as i64
+    let each = arena_bytes(c) as i64 + c.reply_bytes as i64 + token_bytes(c) as i64 +
+        bind_bytes(c) as i64
     if active * each / 1024i64 > c.memory_kib as i64:
         return "SERVICE_REQUESTS with these buffer limits exceeds SERVICE_MEMORY_KIB"
     if missing(c, c.up1) || missing(c, c.up2) || missing(c, c.up3) || missing(c, c.up4):
@@ -466,6 +493,7 @@ uses io:
         return false
     var ok = true
     var from = 0
+    var inherited = 0
     for i in 0..<size:
         if wire.byte_at(data, i) == 0:
             let entry = wire.view(data, from, i - from)
@@ -475,11 +503,16 @@ uses io:
                 while equals < entry.len && wire.view_byte(entry, equals) != 61:
                     equals += 1
                 if internal(part(entry, 8, equals)):
+                    inherited += 1
                     continue
                 let status = apply(c, part(entry, 8, equals), part(entry, equals + 1, entry.len))
                 if status != OK:
                     complain(part(entry, 0, equals), reason(status))
                     ok = false
+    // The supervisor sets all four of them for its workers and nobody else sets any.
+    if inherited != 0 && (inherited != 4 || c.workers == 1):
+        complain(wire.text_view(""), "SERVICE_WORKER_ variables are reserved")
+        ok = false
     if ok:
         let broken = conflict(c)
         if broken.len > 0:
@@ -496,6 +529,14 @@ func max(a: Int, b: Int) -> Int:
 func internal(name: wire.View) -> Bool:
     return same(name, "WORKER_INDEX") || same(name, "WORKER_SHARED") ||
         same(name, "WORKER_LISTENER") || same(name, "WORKER_LEASH")
+
+// True for one word of visible ASCII, which is safe inside a header.
+pub func visible(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        let b = wire.view_byte(value, i)
+        if b < 33 || b > 126:
+            return false
+    return value.len > 0
 
 pub func contents(path: wire.View, out: inout wire.Buffer) -> Int
 uses io:

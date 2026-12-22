@@ -11,9 +11,8 @@ uses alloc, io, link, mem:
     if !health && !ready && !metrics:
         return false
     if !http.method_is(conn.session, "GET") && !http.method_is(conn.session, "HEAD"):
-        let refusal = "{\"error\":{\"code\":\"method_not_allowed\"}}"
-        wire.put_text(h.work, 0, refusal)
-        quick(h, index, 405, refusal.len, router.GET | router.HEAD, false, cap)
+        let size = refusal(h, "method_not_allowed")
+        quick(h, index, 405, size, router.GET | router.HEAD, false, cap)
         return true
     if metrics:
         send_metrics(h, index, cap)
@@ -154,6 +153,8 @@ uses alloc, io, link, mem:
     var status = http.begin_response(conn.session, 200, size, !h.draining)
     if status == 0:
         status = http.add_header(conn.session, "Content-Type", "text/plain; version=0.0.4")
+    if status == 0:
+        status = add_identity(h, conn.session)
     var queued = -1
     if status == 0:
         queued = http.queue_response(conn.session, page, size)

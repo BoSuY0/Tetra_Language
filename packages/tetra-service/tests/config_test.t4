@@ -105,6 +105,27 @@ test "impossible combinations are refused":
     expect set(e, "DB_WAIT_MS", "20000") == 0
     expect config.conflict(e) == "SERVICE_DB_WAIT_MS must not exceed SERVICE_REQUEST_MS"
 
+test "a pool with too large messages is refused":
+    var c = config.defaults()
+    expect full(c)
+    expect set(c, "REQUESTS", "1") == 0
+    expect set(c, "MEMORY_KIB", "1000000") == 0
+    expect set(c, "STREAM_BYTES", "8388608") == 0
+    expect set(c, "BODY_BYTES", "8388608") == 0
+    expect config.frame_bytes(c) == 8388608
+    expect set(c, "DB_POOL", "32") == 0
+    expect config.conflict(c).len == 0
+    expect set(c, "DB_POOL", "33") == 0
+    expect config.conflict(c) ==
+        "SERVICE_DB_POOL sessions with SERVICE_BODY_BYTES exceed 256 MiB"
+
+test "a token is one visible word":
+    expect config.visible(wire.text_view("abc.DEF-123~"))
+    expect !config.visible(wire.text_view(""))
+    expect !config.visible(wire.text_view("a b"))
+    expect !config.visible(wire.text_view("a\r\nb"))
+    expect !config.visible(wire.text_view("a\x7f"))
+
 test "text storage is bounded":
     var c = config.defaults()
     var status = 0

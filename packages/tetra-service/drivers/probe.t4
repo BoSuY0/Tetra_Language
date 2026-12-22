@@ -172,6 +172,56 @@ func split_header(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.set_header_word(x, "X-Bad", "a\r\nSet-Cookie: b")
     return svc.send<Work>(x, 204)
 
+// The host owns framing. A handler that sets it would let a client be misled.
+func framing(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.set_header_word(x, "Content-Length", "3")
+    return try plain(x, w)
+
+// Never wait. Only the deadline can end this request.
+func spin(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.jump(x, spin)
+
+// One call to a numbered upstream.
+func relay(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.path(x, "number")
+    let number = try svc.integer(x, text, "number", 0, 9)
+    let target = svc.literal(x, "/")
+    return svc.fetch(x, number, target, relayed)
+
+func relayed(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = svc.answer_body(x)
+    let status = svc.answer_status(x)
+    svc.write_text(x, text)
+    return svc.send<Work>(x, status)
+
+// Show how a JSON body and a bearer token arrive.
+func parse(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let input = try svc.object(x)
+    let list = try svc.member(x, input, "list")
+    let count = svc.size(x, list)
+    svc.open_object(x, "")
+    svc.field_number(x, "count", count)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+func token(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.bearer(x)
+    svc.write_text(x, text)
+    return svc.send<Work>(x, 200)
+
+// Send the whole body to the database as one parameter.
+func measure(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = svc.body(x)
+    svc.bind(x, text)
+    return svc.query(x, "SELECT octet_length($1::text)", 1, measured)
+
+func measured(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.internal)
+    let size = svc.cell_long(x, 0)
+    svc.write_long(x, size)
+    return svc.send<Work>(x, 200)
+
 func overflow(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     for i in 0..<100000:
         svc.write(x, "0123456789")
@@ -190,15 +240,26 @@ func tick_job(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     return svc.query(x, "INSERT INTO ran (payload) VALUES ($1)", 0, tick_nap)
 
 func tick_nap(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
-    return svc.sleep(x, 150, job_done)
+    return svc.sleep(x, 150, tock)
+
+// A tick that follows a tick without a tock between them shows an overlap.
+func tock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_word(x, "tock")
+    return svc.query(x, "INSERT INTO ran (payload) VALUES ($1)", 0, job_done)
 
 func enqueue(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return try enqueue_as(x, 0)
+
+func enqueue_tick(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return try enqueue_as(x, 1)
+
+func enqueue_as(x: inout Exchange, job: Int) -> Next throws svc.Error:
     let count = try svc.path(x, "count")
     let asked = try svc.integer(x, count, "count", 0, 100000)
     let payload = svc.request_id(x)
     var taken = 0
     for i in 0..<asked:
-        if svc.enqueue(x, 0, payload):
+        if svc.enqueue(x, job, payload):
             taken += 1
     svc.open_object(x, "")
     svc.field_number(x, "taken", taken)
@@ -235,6 +296,13 @@ uses alloc, capability, io, link, mem, runtime:
     svc.get(app, "/split-header", split_header)
     svc.get(app, "/overflow", overflow)
     svc.post(app, "/enqueue/{count}", enqueue)
+    svc.post(app, "/enqueue-tick/{count}", enqueue_tick)
+    svc.post(app, "/parse", parse)
+    svc.get(app, "/token", token)
+    svc.post(app, "/measure", measure)
+    svc.get(app, "/framing", framing)
+    svc.get(app, "/spin", spin)
+    svc.get(app, "/relay/{number}", relay)
     svc.before(app, first)
     svc.before(app, second)
     svc.after(app, outer)

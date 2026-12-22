@@ -135,8 +135,25 @@ pub func take(x: inout Exchange) -> Text:
 pub func media(x: inout Exchange, value: borrow String) -> void:
     x.mime = wire.text_view(value)
 
-// Add a response header. The host sets framing, Date, Content-Type and X-Request-Id.
-// Bytes that could split a header are refused when the reply is sent.
+const OWN_HEADERS: Int = 7
+
+func own_header(index: Int) -> String:
+    if index == 0:
+        return "content-length"
+    if index == 1:
+        return "transfer-encoding"
+    if index == 2:
+        return "connection"
+    if index == 3:
+        return "host"
+    if index == 4:
+        return "date"
+    if index == 5:
+        return "content-type"
+    return "x-request-id"
+
+// Add a response header. The host sets framing, Date, Content-Type and X-Request-Id
+// itself. Such a name, or a byte that could split a header, ends the request with a 500.
 pub func set_header(x: inout Exchange, name: borrow String, value: Text) -> void:
     let at = reserve(x, 16)
     let label = literal(x, name)
@@ -145,6 +162,8 @@ pub func set_header(x: inout Exchange, name: borrow String, value: Text) -> void
         valid = valid && msg.is_token(byte(x, label, i))
     for i in 0..<value.length:
         valid = valid && msg.is_field_byte(byte(x, value, i))
+    for i in 0..<OWN_HEADERS:
+        valid = valid && !folded(x, label, own_header(i))
     if !valid:
         x.broken = msg.INVALID
         return

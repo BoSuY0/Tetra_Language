@@ -56,6 +56,44 @@ uses alloc, io, link, mem:
     raw.close(c)
     stand.check(s, proof, "HEAD has no body and a pipelined request follows")
 
+// Replies that no handler wrote must be as traceable as the others.
+func identity(s: inout stand.Stand, line: borrow String, start: borrow String) -> Bool
+uses alloc, io, mem:
+    var c = raw.open(s.port)
+    raw.send(c, line + " HTTP/1.1\r\nHost: x\r\nX-Request-Id: named-0001\r\n")
+    raw.send(c, "Content-Length: 6000\r\n\r\n")
+    raw.read(c, "\"}}", 2000)
+    let ok = raw.starts(c, start) && raw.has(c, "X-Request-Id: named-0001\r\n") &&
+        raw.has(c, "\"request_id\":\"named-0001\"")
+    raw.close(c)
+    return ok
+
+func identities(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = identity(s, "GET /nothing", "HTTP/1.1 404 ") &&
+        identity(s, "PUT /plain", "HTTP/1.1 405 ") &&
+        identity(s, "POST /healthz", "HTTP/1.1 405 ") &&
+        identity(s, "POST /body", "HTTP/1.1 413 ")
+    stand.check(s, proof, "a refusal without a handler names its request")
+    var c = raw.open(s.port)
+    raw.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+    raw.read(c, "ok", 2000)
+    proof = raw.has(c, "X-Request-Id: ")
+    raw.close(c)
+    stand.check(s, proof, "a health check has a request ID")
+    c = raw.open(s.port)
+    raw.send(c, "GET /token HTTP/1.1\r\nHost: x\r\nAuthorization: bEaReR abc\r\n\r\n")
+    raw.read(c, "abc", 2000)
+    proof = raw.starts(c, "HTTP/1.1 200 ") && raw.has(c, "\r\n\r\nabc")
+    raw.close(c)
+    c = raw.open(s.port)
+    raw.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Length: 14\r\n")
+    raw.send(c, "Content-Type: Application/JSON; charset=utf-8\r\n\r\n{\"list\":[1,2]}")
+    raw.read(c, "2}", 2000)
+    proof = proof && raw.starts(c, "HTTP/1.1 200 ") && raw.has(c, "{\"count\":2}")
+    raw.close(c)
+    stand.check(s, proof, "the case of a scheme and of a media type does not matter")
+
 func protocol(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
     var proof = answers(s, "GET / HTTP/1.1\r\n\r\n", "HTTP/1.1 400 ") &&
@@ -67,7 +105,19 @@ uses alloc, io, link, mem:
         "HTTP/1.1 400 "
     )
     stand.check(s, proof, "ambiguous framing gives 400")
+    // One segment for each byte, faster than the service reads them.
     var c = raw.open(s.port)
+    let slow = "GET /plain HTTP/1.1\r\nHost: x\r\nX-Long: "
+    for i in 0..<slow.len:
+        raw.send(c, core.string_window(slow, i, 1))
+    for i in 0..<1500:
+        raw.send(c, "a")
+    raw.send(c, "\r\n\r\n")
+    raw.read(c, "plain", 2000)
+    proof = raw.starts(c, "HTTP/1.1 200 ")
+    raw.close(c)
+    stand.check(s, proof, "a head in single bytes is read")
+    c = raw.open(s.port)
     raw.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\n")
     var ok = true
     for i in 0..<300:
@@ -97,10 +147,10 @@ uses alloc, io, link, mem:
         for part in 0..<10:
             raw.send(c, "0123456789")
         raw.send(c, "\r\n")
-    raw.read(c, "too_large", 2000)
+    raw.read(c, "\r\n\r\n", 2000)
     proof = raw.starts(c, "HTTP/1.1 413 ")
-    raw.close(c)
     stand.check(s, proof, "a chunked body above the limit gives 413")
+    raw.close(c)
     c = raw.open(s.port)
     raw.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
     raw.read(c, "request_timeout", 6000)
@@ -144,8 +194,8 @@ uses alloc, io, link, mem:
     stand.check(s, proof, "a chunked download arrives whole")
     var c = raw.open(s.port)
     raw.send(c, "GET /broken HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "0\r\n\r\n", 2000)
-    proof = c.closed && raw.has(c, "partial") && !raw.has(c, "0\r\n\r\n")
+    raw.read(c, "\r\n0\r\n\r\n", 2000)
+    proof = c.closed && raw.has(c, "partial") && !raw.has(c, "\r\n0\r\n\r\n")
     raw.close(c)
     stand.check(s, proof, "a failure in a stream cuts the body visibly")
 
@@ -191,6 +241,10 @@ uses alloc, io, link, mem:
     stand.check(s, proof, "a timer continues on time")
     proof = get(s, "/nap/30000", 504, "\"code\":\"deadline_exceeded\"")
     stand.check(s, proof, "a deadline ends a timer")
+    let first = clock.now_ms(s.f.scratch)
+    proof = get(s, "/spin", 504, "\"code\":\"deadline_exceeded\"") &&
+        clock.now_ms(s.f.scratch) - first < 6000i64
+    stand.check(s, proof, "a deadline ends steps that never wait")
     // 100 sleepers wait together, not one after another.
     let limits = clock.now_ms(s.f.scratch)
     var links = w.allocate(100 * sizeof(http.Session) as Int)
@@ -253,8 +307,40 @@ uses alloc, io, link, mem:
     proof = get(s, "/too-many", 500, "\"code\":\"internal\"") &&
         get(s, "/wait-in-transaction", 500, "\"code\":\"internal\"") &&
         get(s, "/split-header", 500, "\"code\":\"internal\"") &&
-        get(s, "/overflow", 500, "\"code\":\"internal\"") && get(s, "/recover", 200, "42")
+        get(s, "/overflow", 500, "\"code\":\"internal\"") &&
+        get(s, "/framing", 500, "\"code\":\"internal\"") && get(s, "/recover", 200, "42")
     stand.check(s, proof, "mistakes in a step give 500 and nothing else")
+
+// A trigger that runs at COMMIT makes the commit itself slow or impossible.
+func commits(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var ok = fx.statement(s.f.sql, "CREATE FUNCTION late() RETURNS trigger LANGUAGE plpgsql AS
+        'BEGIN
+            IF NEW.ms = 71 THEN PERFORM pg_sleep(8); END IF;
+            IF NEW.ms = 72 THEN RAISE EXCEPTION ''no''; END IF;
+            RETURN NULL;
+        END'") && fx.statement(s.f.sql, "CREATE CONSTRAINT TRIGGER late AFTER INSERT ON held
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION late()")
+    let running = "SELECT count(*) FROM pg_stat_activity
+        WHERE query = 'COMMIT' AND state = 'active'"
+    var one = web.connect(s.port)
+    ok = ok && web.start(one, "POST", "/hold/71", "", "", "") && fx.until(s.f, running, "1", 2000)
+    ok = ok && fx.check(s.f.sql, "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+        WHERE query = 'COMMIT' AND state = 'active'", "1")
+    var reply = web.receive(one, s.out)
+    http.close(one)
+    var proof = ok && reply.status == 500 &&
+        web.has(s.out, reply.size, "\"code\":\"unknown_outcome\"")
+    stand.check(s, proof, "a session lost during COMMIT gives an unknown outcome")
+    reply = web.call(s.port, "POST", "/hold/71", "", "", "", s.out)
+    proof = reply.status == 500 && web.has(s.out, reply.size, "\"code\":\"unknown_outcome\"")
+    stand.check(s, proof, "a deadline during COMMIT gives an unknown outcome")
+    reply = web.call(s.port, "POST", "/hold/72", "", "", "", s.out)
+    proof = reply.status == 500 && web.has(s.out, reply.size, "\"code\":\"internal\"") &&
+        fx.until(s.f, running, "0", 2000) &&
+        fx.check(s.f.sql, "SELECT count(*) FROM held WHERE ms IN (71, 72)", "0")
+    stand.check(s, proof, "a refused COMMIT is an error and keeps nothing")
+    fx.statement(s.f.sql, "DROP TRIGGER late ON held")
 
 func jobs(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
@@ -286,7 +372,13 @@ uses alloc, io, link, mem:
     fx.pause(s.f.scratch, 2000)
     let ticks = "SELECT count(*) BETWEEN 5 AND 13 FROM ran WHERE payload = 'tick'"
     proof = fx.check(s.f.sql, ticks, "t")
-    stand.check(s, proof, "a scheduled job runs and never overlaps itself")
+    stand.check(s, proof, "a scheduled job runs on time")
+    reply = web.call(s.port, "POST", "/enqueue-tick/6", "", "", "", s.out)
+    fx.pause(s.f.scratch, 1200)
+    proof = reply.status == 202 && fx.check(s.f.sql, "SELECT count(*) FROM (SELECT payload,
+        lag(payload) OVER (ORDER BY at) AS before FROM ran WHERE length(payload) = 4) t
+        WHERE payload = 'tick' AND before = 'tick'", "0")
+    stand.check(s, proof, "a scheduled job never overlaps itself, also when it starts early")
 
 func draining(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
@@ -308,6 +400,111 @@ uses alloc, io, link, mem:
     proof = fx.stopped(s.service, 0, 0, 3000)
     stand.check(s, proof, "a drained service exits with status 0")
 
+func answers_of_relays(s: inout stand.Stand) -> Int
+uses alloc, io, link, mem:
+    var good = 0
+    for round in 0..<10:
+        var a = web.connect(s.port)
+        var b = web.connect(s.port)
+        var c = web.connect(s.port)
+        var d = web.connect(s.port)
+        web.start(a, "GET", "/relay/1", "", "", "")
+        web.start(b, "GET", "/relay/2", "", "", "")
+        web.start(c, "GET", "/relay/1", "", "", "")
+        web.start(d, "GET", "/relay/2", "", "", "")
+        if web.receive(a, s.out).status == 200:
+            good += 1
+        if web.receive(b, s.out).status == 200:
+            good += 1
+        if web.receive(c, s.out).status == 200:
+            good += 1
+        if web.receive(d, s.out).status == 200:
+            good += 1
+        http.close(a)
+        http.close(b)
+        http.close(c)
+        http.close(d)
+    return good
+
+// Two upstreams with one connection each, and larger buffers.
+func upstreams(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var o = stand.options()
+    o.second = true
+    var cmd = fx.command("../probe")
+    stand.configure(s, cmd, o)
+    proc.env(cmd, "SERVICE_BODY_BYTES", "300000")
+    var proof = stand.launch(s, cmd, false)
+    proc.close_command(cmd)
+    // Both answers come back together, so both connections become free together.
+    stand.peer_mode(s, "w")
+    let good = answers_of_relays(s)
+    stand.peer_mode(s, "o")
+    fx.note("  of 40 calls over two single connections, answered", good as i64)
+    stand.check(s, proof && good == 40, "waiting calls of two upstreams do not forget each other")
+    var data = w.allocate(200000)
+    var many = w.allocate(200000)
+    for i in 0..<200000:
+        w.put_byte(data, i, 97u8)
+    w.put_text(many, 0, "{\"list\":[1")
+    for i in 0..<9999:
+        w.put_text(many, 10 + i * 2, ",1")
+    w.put_text(many, 10 + 9999 * 2, "]}")
+    var c = raw.open(s.port)
+    raw.send(c, "POST /measure HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n")
+    raw.send_bytes(c, data, 200000)
+    raw.read(c, "\r\n\r\n200000", 3000)
+    proof = raw.has(c, "\r\n\r\n200000")
+    raw.close(c)
+    stand.check(s, proof, "one parameter can be as large as the body")
+    c = raw.open(s.port)
+    raw.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n")
+    raw.send(c, "Content-Length: 20010\r\n\r\n")
+    raw.send_bytes(c, many, 20010)
+    raw.read(c, "}", 3000)
+    proof = raw.has(c, "{\"count\":10000}")
+    raw.close(c)
+    w.close(data)
+    w.close(many)
+    stand.check(s, proof, "a JSON body of 10000 values is read")
+    proof = stand.stop(s, 3000)
+    stand.check(s, proof, "the wide service drains")
+
+// The smallest buffers must still answer every request.
+func narrow(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var cmd = fx.command("../probe")
+    stand.configure(s, cmd, stand.options())
+    proc.env(cmd, "SERVICE_BODY_BYTES", "1024")
+    proc.env(cmd, "SERVICE_ARENA_BYTES", "1024")
+    proc.env(cmd, "SERVICE_REPLY_BYTES", "1024")
+    proc.env(cmd, "SERVICE_STREAM_BYTES", "2000")
+    var proof = stand.launch(s, cmd, false)
+    proc.close_command(cmd)
+    var c = raw.open(s.port)
+    raw.send(c, "GET /nap/")
+    for i in 0..<700:
+        raw.send(c, "0123456789")
+    raw.send(c, " HTTP/1.1\r\nHost: x\r\n\r\n")
+    raw.read(c, "}}", 2000)
+    proof = proof && raw.starts(c, "HTTP/1.1 400 ") && raw.has(c, "\"field\":\"ms\"")
+    raw.close(c)
+    stand.check(s, proof, "a path longer than the arena gets an answer")
+    // Most of the body is still under way when the answer leaves. A reset could destroy
+    // the answer before the client reads it.
+    var rest = w.allocate(400000)
+    c = raw.open(s.port)
+    raw.send(c, "POST /upload HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n")
+    raw.send(c, "\r\n61a80\r\n")
+    let sent = raw.send_bytes(c, rest, 400000)
+    raw.read(c, "never", 3000)
+    proof = sent && raw.starts(c, "HTTP/1.1 413 ") && c.closed && !c.reset
+    raw.close(c)
+    w.close(rest)
+    stand.check(s, proof, "a refused chunk ends without a reset")
+    proof = stand.stop(s, 3000)
+    stand.check(s, proof, "the narrow service drains")
+
 func crowded(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
     var o = stand.options()
@@ -327,6 +524,16 @@ uses alloc, io, link, mem:
     raw.close(b)
     raw.close(c)
     raw.close(d)
+    // A head must be complete within the request time, counted from its first byte.
+    var late = raw.open(s.port)
+    raw.send(late, "GET /plain HTTP/1.1\r\n")
+    let start = clock.now_ms(s.f.scratch)
+    raw.read(late, "never", 5000)
+    let took = clock.now_ms(s.f.scratch) - start
+    fx.note("  an unfinished head was closed after ms", took)
+    proof = late.closed && took >= 950i64 && took < 1500i64
+    raw.close(late)
+    stand.check(s, proof, "an unfinished head ends after the request time")
     proof = stand.stop(s, 3000)
     stand.check(s, proof, "it drains as well")
 
@@ -335,17 +542,24 @@ uses alloc, io, link, mem:
     var s = stand.open("../peer")
     var proof = s.failed == 0 && fx.statement(s.f.sql, "CREATE TABLE held
         (ms int, pid int, leftover text)") &&
-        fx.statement(s.f.sql, "CREATE TABLE ran (payload text)") &&
+        fx.statement(s.f.sql, "ALTER ROLE CURRENT_USER SET
+            client_connection_check_interval = '250ms'") &&
+        fx.statement(s.f.sql, "CREATE TABLE ran (payload text,
+            at timestamptz DEFAULT clock_timestamp())") &&
         fx.statement(s.f.sql, "CREATE TABLE own AS SELECT pid FROM pg_stat_activity
             WHERE usename = 'tetra_service'") && stand.start(s, "../probe", stand.options())
     if stand.check(s, proof, "the probe service starts"):
         routing(s)
+        identities(s)
         protocol(s)
         streaming(s)
         backpressure(s)
         time(s)
         transactions(s)
+        commits(s)
         jobs(s)
         draining(s)
         crowded(s)
+        upstreams(s)
+        narrow(s)
     return stand.close(s)

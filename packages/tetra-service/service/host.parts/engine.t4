@@ -23,13 +23,14 @@ const ACTIVE: Int = 2
 const REPLYING: Int = 3
 const LINGERING: Int = 4
 
-const TOKEN_BYTES: Int = 16384
-const BIND_BYTES: Int = 65536
 const TURN: Int = 32
 const TICK_MS: Int = 250
 const LEASE_SLACK_MS: Int = 2000
 const PART_BYTES: Int = 16384
 const KEEP_BYTES: Int = 131072
+const KEEP_TOKENS: Int = 8192
+// The HTTP encoder takes 128 headers in all.
+const MAX_HEADERS: Int = 100
 
 func far() -> i64:
     return 4000000000000000i64
@@ -115,6 +116,10 @@ uses alloc, io, link, mem:
             pump(h, f, index)
         else if f.phase == CALLING:
             exchange(h, f, index, cap)
+    if f.again && f.phase == RUNNING && h.now >= f.until:
+        // Steps that never wait cannot meet the timer, so look at the clock here.
+        f.x.problem = error.problem(error.Reason.deadline, r.TIMEOUT)
+        conclude(h, f, index)
     if f.phase != FREE:
         if f.again && !f.queued:
             f.queued = true

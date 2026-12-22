@@ -80,6 +80,18 @@ pub func byte(x: borrow Exchange, text: Text, index: Int) -> Int:
 pub func equals(x: borrow Exchange, text: Text, value: borrow String) -> Bool:
     return text.length == value.len && wire.equals_text(x.arena, text.at, value)
 
+// Compare with a lowercase literal and ignore the case of ASCII letters.
+pub func folded(x: borrow Exchange, text: Text, value: borrow String) -> Bool:
+    if text.length != value.len:
+        return false
+    for i in 0..<value.len:
+        var b = byte(x, text, i)
+        if b >= 65 && b <= 90:
+            b += 32
+        if b != value[i] as Int:
+            return false
+    return true
+
 pub func same(x: borrow Exchange, first: Text, second: Text) -> Bool:
     if first.length != second.length:
         return false
@@ -180,8 +192,9 @@ pub func bearer(x: inout Exchange) -> Text throws error.Error:
     let value = catch header(x, "Authorization"):
         case error.Error.rejected(issue):
             absent()
-    let prefix = "Bearer "
-    if value.length <= prefix.len || !wire.equals_text(x.arena, value.at, prefix):
+    let prefix = "bearer "
+    let scheme = Text(at: value.at, length: prefix.len)
+    if value.length <= prefix.len || !folded(x, scheme, prefix):
         throw error.reject(error.Reason.unauthorized)
     return Text(at: value.at + prefix.len, length: value.length - prefix.len)
 
@@ -206,13 +219,16 @@ pub func digest(x: inout Exchange, value: Text) -> Text:
 pub func body(x: borrow Exchange) -> Text:
     return x.body
 
-// Parse one JSON document. Its values stay readable until the next call.
+// Parse one JSON document. Its values stay readable until the next call. A document with
+// more values than one for each 16 bytes of the buffered body limit gives 413.
 pub func parse(x: inout Exchange, source: Text) -> Value throws error.Error:
     x.count = 0
     x.document = source
     if source.length < 1:
         throw error.invalid("body")
     let doc = json.parse_bounded(x.arena, source.at, source.length, x.tokens, 32)
+    if doc.status == json.CAPACITY:
+        throw error.reject(error.Reason.too_large)
     if doc.status != 0:
         throw error.invalid("body")
     x.count = doc.count
@@ -222,7 +238,7 @@ pub func parse(x: inout Exchange, source: Text) -> Value throws error.Error:
 pub func object(x: inout Exchange) -> Value throws error.Error:
     let mime = try header(x, "Content-Type")
     let wanted = "application/json"
-    let exact = equals(x, Text(at: mime.at, length: wanted.len), wanted)
+    let exact = folded(x, Text(at: mime.at, length: wanted.len), wanted)
     let next = byte(x, mime, wanted.len)
     if mime.length < wanted.len || !exact || next != -1 && next != 59 && next != 32:
         throw error.reject(error.Reason.unsupported)

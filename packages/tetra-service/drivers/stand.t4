@@ -18,6 +18,8 @@ pub struct Options:
     pub wait_ms: Int
     pub drain_ms: Int
     pub upstream: Bool
+    // Name the peer twice and give each name one connection.
+    pub second: Bool
     // Keep standard error in a pipe for the driver.
     pub log: Bool
 
@@ -41,6 +43,7 @@ pub func options() -> Options:
         wait_ms: 1000,
         drain_ms: 5000,
         upstream: true,
+        second: false,
         log: false
     )
 
@@ -113,6 +116,16 @@ uses alloc, io, mem:
     number(cmd, "SERVICE_REQUESTS", o.requests, work)
     number(cmd, "SERVICE_REQUEST_MS", o.request_ms, work)
     number(cmd, "SERVICE_DRAIN_MS", o.drain_ms, work)
+    if o.second:
+        w.put_text(work, 0, "https://peer.test:")
+        let tail = enc.unsigned(work, 18, s.peer_port, 10)
+        proc.env_view(cmd, "SERVICE_UPSTREAM2_URL", w.view(work, 0, tail))
+        w.put_text(work, 0, "127.0.0.1:")
+        let port = enc.unsigned(work, 10, s.peer_port, 10)
+        proc.env_view(cmd, "SERVICE_UPSTREAM2_ADDRESS", w.view(work, 0, port))
+        proc.env(cmd, "SERVICE_UPSTREAM2_CA", "peer.pem")
+        proc.env(cmd, "SERVICE_UPSTREAM1_CONNECTIONS", "1")
+        proc.env(cmd, "SERVICE_UPSTREAM2_CONNECTIONS", "1")
     if o.upstream:
         w.put_text(work, 0, "https://peer.test:")
         var end = enc.unsigned(work, 18, s.peer_port, 10)

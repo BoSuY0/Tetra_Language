@@ -14,6 +14,8 @@ import service.config as config
 struct Worker:
     child: proc.Child
     alive: Bool
+    // False until the first process of this row ended.
+    replaced: Bool
     started: i64
     due: i64
     backoff: Int
@@ -23,6 +25,7 @@ const MAX_BACKOFF_MS: Int = 5000
 const STABLE_MS: Int = 10000
 const BOARD_BYTES: Int = 16384
 const EXIT_CONFIGURATION: Int = 78
+const EXIT_START: Int = 3
 const POLL_BYTES: Int = 8
 
 func load(table: borrow wire.Buffer, index: Int) -> Worker:
@@ -148,6 +151,7 @@ uses io, link, runtime:
         let row = Worker(
             child: child,
             alive: child.status == 0,
+            replaced: false,
             started: begin,
             due: begin,
             backoff: FIRST_BACKOFF_MS
@@ -202,6 +206,11 @@ uses io:
     if status.code == EXIT_CONFIGURATION:
         // Another start would fail the same way.
         return EXIT_CONFIGURATION
+    if status.code == EXIT_START && !row.replaced:
+        // A file or a host that does not work at the start is for the operator. Later the
+        // same failure can pass, so a replacement keeps trying.
+        return EXIT_START
+    row.replaced = true
     if time - row.started >= STABLE_MS as i64:
         row.backoff = FIRST_BACKOFF_MS
     let pause = row.backoff

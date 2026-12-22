@@ -48,6 +48,7 @@ uses alloc, io, link, mem, runtime:
             flow: -1,
             since: h.now,
             until: h.now + h.c.idle_ms as i64,
+            begun: false,
             hang: false,
             linger: false,
             page: wire.empty(),
@@ -158,15 +159,15 @@ uses alloc, io, link, mem:
     while turns > 0:
         turns -= 1
         var conn = load_conn(h, index)
-        let started = http.has_unread(conn.session)
         let status = http.receive_step(conn.session)
+        // The first byte of a head fixes its deadline. Later bytes do not extend it.
+        if !conn.begun && http.has_unread(conn.session):
+            conn.begun = true
+            conn.until = h.now + min(h.c.idle_ms, h.c.request_ms) as i64
         if status == http.AGAIN:
             save_conn(h, index, conn)
             continue
         if status == http.PENDING:
-            // The first byte of a head fixes its deadline. Later bytes do not extend it.
-            if !started && http.has_unread(conn.session):
-                conn.until = h.now + min(h.c.idle_ms, h.c.request_ms) as i64
             save_conn(h, index, conn)
             let fd = http.descriptor(conn.session)
             events.watch(h.e, index, fd, http.interest(conn.session), conn.until)
@@ -179,8 +180,10 @@ uses alloc, io, link, mem:
         else:
             protocol_error(h, index, head_status(conn.session, status), cap)
         return
-    // Unreachable with one refill per turn, but never spin on a client.
-    close_conn(h, index)
+    // A head in very many small segments. Let others run and continue in the next turn. A
+    // writable socket reports at once, also when the bytes already wait in memory.
+    let left = load_conn(h, index)
+    events.watch(h.e, index, http.descriptor(left.session), r.WRITE, left.until)
 
 func protocol_error<W>(h: inout Host<W>, index: Int, code: Int, cap: cap.io) -> void
 uses alloc, io, link, mem:
@@ -225,6 +228,8 @@ uses alloc, io, link, mem:
     if status == 0:
         refresh_date(h)
         status = http.add_header_bytes(conn.session, "Date", h.date, 0, 29)
+    if status == 0:
+        status = add_identity(h, conn.session)
     if status == 0 && retry:
         status = http.add_header(conn.session, "Retry-After", "1")
     if status == 0 && allow != 0:
@@ -293,6 +298,7 @@ uses alloc, io, link, mem:
     var conn = load_conn(h, index)
     conn.phase = IDLE
     conn.flow = -1
+    conn.begun = false
     conn.hang = false
     conn.since = h.now
     conn.until = h.now + h.c.idle_ms as i64
@@ -365,20 +371,25 @@ func method_of(session: borrow http.Session) -> Int:
             return 1 << i
     return 0
 
+// Write the same error body as a request with a flow gets. Return its size.
+func refusal<W>(h: inout Host<W>, code: borrow String) -> Int:
+    var end = append(h.work, 0, "{\"error\":{\"code\":\"")
+    end = append(h.work, end, code)
+    end = append(h.work, end, "\",\"request_id\":\"")
+    wire.copy(h.work, end, h.identity, 0, h.identity_size)
+    return append(h.work, end + h.identity_size, "\"}}")
+
 func quick_error<W>(h: inout Host<W>, index: Int, reason: error.Reason, cap: cap.io) -> void
 uses alloc, io, link, mem:
     let reply = error.response(reason)
-    let start = "{\"error\":{\"code\":\""
-    wire.put_text(h.work, 0, start)
-    wire.put_text(h.work, start.len, reply.code)
-    wire.put_text(h.work, start.len + reply.code.len, "\"}}")
-    let size = start.len + reply.code.len + 3
+    let size = refusal(h, reply.code)
     quick(h, index, reply.status, size, 0, reply.retry, cap)
 
 // A complete head arrived. Answer it here, or give the request a flow.
 func admit<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
 uses alloc, io, link, mem:
     var conn = load_conn(h, index)
+    name_request(h, conn.session)
     if system(h, index, cap):
         return
     let method = method_of(conn.session)
@@ -393,9 +404,8 @@ uses alloc, io, link, mem:
         else if method == router.OPTIONS:
             quick(h, index, 204, 0, match_.allow, false, cap)
         else:
-            let text = "{\"error\":{\"code\":\"method_not_allowed\"}}"
-            wire.put_text(h.work, 0, text)
-            quick(h, index, 405, text.len, match_.allow, false, cap)
+            let length = refusal(h, "method_not_allowed")
+            quick(h, index, 405, length, match_.allow, false, cap)
         return
     if h.spare_flows == 0 || h.m.resident >= h.m.budget:
         quick_error(h, index, error.Reason.overloaded, cap)
@@ -456,29 +466,34 @@ uses alloc, io, link, mem:
         f.phase = RUNNING
     drive(h, f, slot, cap)
 
-func identify<W>(h: inout Host<W>, f: inout Flow<W>) -> void
+// Keep a valid X-Request-Id of the client, or make one from the trace.
+func name_request<W>(h: inout Host<W>, session: borrow http.Session) -> void
 uses io:
-    let size = http.copy_header(f.x.session, "traceparent", h.work, 0)
-    f.x.trace = trace.child(trace.parse(wire.view(h.work, 0, size)), h.work)
-    let given = http.single_header(f.x.session, "X-Request-Id", h.work)
+    let size = http.copy_header(session, "traceparent", h.work, 0)
+    h.trace = trace.child(trace.parse(wire.view(h.work, 0, size)), h.work)
+    let given = http.single_header(session, "X-Request-Id", h.identity)
     var valid = given >= 8 && given <= 64
     var i = 0
     while valid && i < given:
-        let b = wire.byte_at(h.work, i)
+        let b = wire.byte_at(h.identity, i)
         let word = b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122
         valid = word || b == 45 || b == 46 || b == 95
         i += 1
-    if valid:
-        let at = reserve(f.x, given)
-        if at >= 0:
-            wire.copy(f.x.arena, at, h.work, 0, given)
-            f.x.identity = Text(at: at, length: given)
-        return
-    let start = reserve(f.x, 32)
-    if start >= 0:
-        trace.hex(f.x.arena, start, f.x.trace.high)
-        trace.hex(f.x.arena, start + 16, f.x.trace.low)
-        f.x.identity = Text(at: start, length: 32)
+    h.identity_size = given
+    if !valid:
+        trace.hex(h.identity, 0, h.trace.high)
+        trace.hex(h.identity, 16, h.trace.low)
+        h.identity_size = 32
+
+func add_identity<W>(h: borrow Host<W>, session: inout http.Session) -> Int:
+    return http.add_header_bytes(session, "X-Request-Id", h.identity, 0, h.identity_size)
+
+func identify<W>(h: borrow Host<W>, f: inout Flow<W>) -> void:
+    f.x.trace = h.trace
+    let at = reserve(f.x, h.identity_size)
+    if at >= 0:
+        wire.copy(f.x.arena, at, h.identity, 0, h.identity_size)
+        f.x.identity = Text(at: at, length: h.identity_size)
 
 // Wait for the client socket, no longer than one idle period.
 func await_client<W>(h: inout Host<W>, f: borrow Flow<W>) -> void
@@ -533,15 +548,17 @@ func read_part<W>(h: inout Host<W>, f: inout Flow<W>) -> void
 uses alloc, io, link, mem:
     let index = load_conn(h, f.conn).flow
     if f.x.chunk.at == 0:
-        let at = reserve(f.x, PART_BYTES)
-        if at < 0:
+        // Leave the other half of a small arena to the steps.
+        f.x.part = min(PART_BYTES, (wire.capacity(f.x.arena) - f.x.used) / 2)
+        let at = reserve(f.x, f.x.part)
+        if at < 0 || f.x.part < 1:
             f.x.problem = error.problem(error.Reason.internal, msg.LIMIT)
             conclude(h, f, index)
             return
         f.x.chunk.at = at
     f.x.chunk.length = 0
     let left = f.cap as i64 - f.x.received
-    var room = PART_BYTES
+    var room = f.x.part
     if left < room as i64:
         room = left as Int
     let status = http.read_step(f.x.session, f.x.arena, f.x.chunk.at, room)
