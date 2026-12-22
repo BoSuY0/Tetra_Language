@@ -102,7 +102,11 @@ uses io, link:
 
 pub func dial(address: net.SocketAddr, timeout_ms: Int) -> Connection
 uses io, link:
-    return from_socket(net.tcp_connect(address, timeout_ms))
+    let socket = net.tcp_connect(address, timeout_ms)
+    // A request can take two writes. Do not hold the second one for an ACK.
+    if socket.status == 0:
+        net.prompt(socket)
+    return from_socket(socket)
 
 pub func accept(listener: borrow net.TcpListener) -> Connection
 uses io, link:

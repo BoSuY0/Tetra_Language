@@ -1,10 +1,11 @@
-// The second write of a response must not wait for a delayed ACK. Such a wait
-// costs 40 ms for each HTTP/2 body and each larger HTTP/1.1 response.
+// The second write of a message must not wait for a delayed ACK. Such a wait
+// costs 40 ms for each HTTP/2 body, larger HTTP/1.1 response and blocking POST.
 module http_delay
 
 import backend_fixture as fx
 import h2peer as peer
 import lib.core.http.proxy as proxy
+import lib.core.http.session as http
 import lib.core.net.poll as clock
 import lib.core.net.socket as net
 import lib.core.tls as tls
@@ -44,6 +45,22 @@ uses io:
     for i in 0..<ROUNDS:
         let start = clock.now_ms(time)
         if !large(stream, data):
+            return 5000
+        let spent = (clock.now_ms(time) - start) as Int
+        if spent < fastest && i > 0:
+            fastest = spent
+    return fastest
+
+func posted(port: Int, data: inout w.Buffer, time: inout w.Buffer) -> Int
+uses io, link:
+    var client = http.connect(net.loopback4(port), http.default_limits())
+    defer:
+        http.close(client)
+    var fastest = 5000
+    for i in 0..<ROUNDS:
+        let start = clock.now_ms(time)
+        if http.post(client, "/ok", "localhost", "text/plain", data, 100) != 200 ||
+           http.read_all(client, data, 0, 4096) != 2:
             return 5000
         let spent = (clock.now_ms(time) - start) as Int
         if spent < fastest && i > 0:
@@ -109,6 +126,7 @@ uses io, link, runtime:
         w.close(data)
     let first = origin.start(false, -1, 20, cap)
     let one = plain(first.port, data, time)
+    let four = posted(first.port, data, time)
     kit.kill(first.pid, 9)
     kit.reap(first.pid)
     let second = origin.start(true, -1, 20, cap)
@@ -119,8 +137,9 @@ uses io, link, runtime:
     kit.say("HTTP/1.1, fastest ms: ", one)
     kit.say("HTTP/2, fastest ms: ", two)
     kit.say("proxy, fastest ms: ", three)
+    kit.say("blocking POST, fastest ms: ", four)
     var slow = 0
-    for spent in [one, two, three]:
+    for spent in [one, two, three, four]:
         if spent >= 30:
             slow += 1
     return slow
