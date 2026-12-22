@@ -50,7 +50,8 @@ uses alloc, io, link, mem:
     shows(b, "../ex-form", "", "", "title = Holiday\nphoto = sand and sea\n")
     shows(b, "../ex-compress", "", "gzip,zstd;q=0.5", "gzip\ndecoded 100000\n")
     shows(b, "../ex-compress", "", "zstd", "zstd\ndecoded 100000\n")
-    shows(b, "../ex-objects", "/", "edge-bucket local-1 EDGEACCESS edge/secret+key",
+    kit.write_file("s3.key\x00", wire.text_view("edge/secret+key\n"))
+    shows(b, "../ex-objects", "/", "edge-bucket local-1 EDGEACCESS s3.key",
         "status 200\nstatus 200\nhello objects\nstatus 200\n")
     let part = "connection lost, resuming\n"
     var cmd = kit.command("../ex-events")

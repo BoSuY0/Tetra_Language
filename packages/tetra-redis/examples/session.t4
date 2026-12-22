@@ -37,6 +37,7 @@ uses alloc, io, mem:
         wire.put_byte(work, words[3].len, 0u8)
         size = secret(work)
     if size < 0:
+        wire.close(work)
         say.line("cannot read the password file")
         return link.no_login()
     let port = text.decimal(wire.text_view(words[2]), 65535i64) as Int

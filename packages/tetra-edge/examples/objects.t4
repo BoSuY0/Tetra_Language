@@ -1,5 +1,6 @@
 // Store, read and share an object:
-// objects ENDPOINT BUCKET REGION ACCESS_KEY SECRET_KEY
+// objects ENDPOINT BUCKET REGION ACCESS_KEY SECRET-FILE
+// The secret key comes from a file, so it does not appear in the process list.
 module examples.objects
 
 import edge.client as client
@@ -11,6 +12,7 @@ import lib.core.net.socket as net
 import lib.core.os.argv as argv
 import lib.core.tls as tls
 import lib.core.wire as wire
+import lib.sys.linux as linux
 
 // Drive one call and keep its small answer.
 func run(
@@ -30,11 +32,32 @@ uses io, link, mem, runtime:
     say.number("status ", reply.code)
     return !s3.failed(reply)
 
+// Read a file into work, without a final line break. Return the size or -1.
+func secret(path: borrow String, work: inout wire.Buffer) -> Int
+uses io:
+    if path.len > 1000 || !wire.put_text(work, 0, path):
+        return -1
+    wire.put_byte(work, path.len, 0u8)
+    unsafe:
+        let fd = linux.openat(-100i64, wire.read_ptr(work, 0, 1024), 524288u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let size = linux.read(fd, wire.write_ptr(work, 0, 1024), 1024usize) as Int
+        linux.close(fd)
+        if size > 0 && wire.byte_at(work, size - 1) == 10:
+            return size - 1
+        return size
+
 func main() -> Int
 uses alloc, capability, io, link, mem, runtime:
     let words = argv.arguments()
     if words.len != 6:
-        say.line("usage: objects ENDPOINT BUCKET REGION ACCESS_KEY SECRET_KEY")
+        say.line("usage: objects ENDPOINT BUCKET REGION ACCESS_KEY SECRET-FILE")
+        return 2
+    var link = wire.allocate(8192)
+    let size = secret(words[5], link)
+    if size < 1:
+        say.line("cannot read the secret key")
         return 2
     net.ignore_sigpipe()
     let options = client.defaults(dns.system())
@@ -46,12 +69,12 @@ uses alloc, capability, io, link, mem, runtime:
         wire.text_view(words[2]),
         true,
         wire.text_view(words[4]),
-        wire.text_view(words[5]),
+        wire.view(link, 0, size),
         wire.text_view(""),
         wire.text_view(words[3])
     )
     var reply = s3.reply(65536)
-    var link = wire.allocate(8192)
+    wire.clear(link, 0, 1024)
     let key = wire.text_view("notes/hello.txt")
     let kind = wire.text_view("text/plain")
     var good = bucket.status == 0
