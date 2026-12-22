@@ -109,7 +109,7 @@ directory with mode 0700. The status is the number of failed checks. `records.t4
 | `tokens_gnutls.t4` | Signatures agree with GnuTLS, 100000 per algorithm | `-l gnutls` |
 | `pem_openssl.t4` | Keys written by the `openssl` command | |
 | `passwords.t4` | The RFC 9106 vector, libargon2, PHC texts, memory bound, costs | `-l argon2` |
-| `records.t4` | Sessions and API keys on PostgreSQL, races, lost connections, secrets | |
+| `records.t4` | Sessions and API keys on PostgreSQL, races, least rights, lost connections | |
 | `guard.t4` | Roles and limiter against plain models, floods, threads | |
 | `logins.t4` | Logins, attacks and lost peers at an HTTPS provider, escapes | `-l curl` |
 | `traces.t4` | No secret is left in the memory of the process | |

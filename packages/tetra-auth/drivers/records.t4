@@ -471,12 +471,37 @@ uses alloc, io, link, mem:
     try api_keys(t, b)
     try key_rotation(t, b)
     try races(t, c, b)
+    try least_rights(t, b)
     try losses(t, c, b)
     try search(t, b)
     try session_groups(t, b)
     try speed(b)
     close(b)
     return 0
+
+// The rights that the README names are enough, and without them nothing works.
+func least_rights(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    tally.check(t, "role", cluster.execute(b.db, "CREATE ROLE service"))
+    tally.check(t, "schema right", cluster.execute(b.db, "GRANT USAGE ON SCHEMA auth TO service"))
+    tally.check(t, "become it", cluster.execute(b.db, "SET ROLE service"))
+    tally.same(t, "no table right", starting(b, "ann"), "unavailable")
+    tally.check(t, "back", cluster.execute(b.db, "RESET ROLE"))
+    tally.check(t, "function rights", cluster.execute(b.db,
+        "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO service"))
+    tally.check(t, "table rights", cluster.execute(b.db,
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA auth TO service"))
+    tally.check(t, "become it again", cluster.execute(b.db, "SET ROLE service"))
+    let at = b.used
+    let id = try begin(b, "ann", "acme", NOW)
+    tally.same(t, "session with few rights", look(b, id, NOW + 100i64), "accepted")
+    tally.same(t, "rotation with few rights", rotate(b, id, NOW + 100i64), "accepted")
+    let next = wire.view(b.secrets, at + 44, 43)
+    tally.check(t, "revocation with few rights", try session.revoke(b.sessions, b.db, next))
+    let key = try issue(b, "a", 86400)
+    tally.same(t, "key with few rights", key_says(b, key, "a", NOW), "accepted")
+    tally.same(t, "successor with few rights", succeed(b, key, "acme", 60), "accepted")
+    tally.check(t, "back again", cluster.execute(b.db, "RESET ROLE"))
 
 // Another connection cancels a statement, then cuts the connection. Both read as unavailable.
 func losses(t: inout tally.Tally, c: borrow cluster.Cluster, b: inout Bench) -> void
