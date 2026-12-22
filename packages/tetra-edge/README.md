@@ -7,15 +7,17 @@ descriptors need an explicit `close`.
 
 Link with `-l z -l zstd -l ssl -l crypto` and add `-I packages/tetra-edge`.
 
-| Module | Purpose | Example |
-| --- | --- | --- |
-| `edge.client` | Requests by URL with pools, redirects, retries and a circuit breaker | `examples/fetch.t4` |
-| `edge.address`, `edge.url`, `edge.dns`, `edge.dial` | Outbound guard, URL rules, lookup, connect | `examples/fetch.t4` |
-| `edge.codec` | gzip and zstd streams with size and ratio limits | `examples/compress.t4` |
-| `edge.multipart` | Form parsing and writing with limits | `examples/form.t4` |
-| `edge.sse` | Server-sent events with resume | `examples/events.t4` |
-| `edge.websocket`, `edge.frame` | WebSocket client | `examples/chat.t4` |
-| `edge.s3`, `edge.sigv4` | S3-compatible objects and Signature Version 4 | `examples/objects.t4` |
+- `edge.client`: requests by URL with pools, redirects, retries and a circuit breaker.
+  Example: `examples/fetch.t4`.
+- `edge.address`, `edge.url`, `edge.dns`, `edge.dial`: outbound guard, URL rules, lookup and
+  connect. Example: `examples/fetch.t4` with the word `public`.
+- `edge.codec`: gzip and zstd streams with size and ratio limits. Example:
+  `examples/compress.t4`.
+- `edge.multipart`: form parsing and writing with limits. Example: `examples/form.t4`.
+- `edge.sse`: server-sent events with resume. Example: `examples/events.t4`.
+- `edge.websocket`, `edge.frame`: WebSocket client. Example: `examples/chat.t4`.
+- `edge.s3`, `edge.sigv4`: S3-compatible objects and Signature Version 4. Example:
+  `examples/objects.t4`.
 
 Build an example from the repository root:
 
@@ -88,12 +90,11 @@ The drivers need OpenSSL, zlib and libzstd, so they are programs. Build `drivers
 `.cache/run/work` (mode 0700). Each driver starts its own peer process on free loopback ports,
 prints one line per check and returns zero only if all passed.
 
-| Driver | Covers |
-| --- | --- |
-| `client` | DNS, pools, deadlines, redirects, retries, breaker, guard, TLS failures, hostile peers |
-| `live` | Server-sent events and WebSocket, with 16 kinds of faulty peers |
-| `forms` | Forms sent by curl and by the client |
-| `objects` | S3 operations, checked against signatures that curl makes |
-| `codec` | gzip and zstd against the command line tools, corruption and bombs |
-| `soak` | 100000 mixed operations with latency, memory and descriptors |
-| `examples` | Output of every example (build them as `ex-NAME`) |
+- `client`: DNS, pools, deadlines, redirects, retries, breaker, guard, TLS failures and hostile
+  peers.
+- `live`: server-sent events and WebSocket, with 16 kinds of faulty peers.
+- `forms`: forms sent by curl and by the client.
+- `objects`: S3 operations, checked against signatures that curl makes.
+- `codec`: gzip and zstd against the command line tools, corruption and bombs.
+- `soak`: 100000 mixed operations with latency, memory and descriptors.
+- `examples`: the output of every example (build them as `ex-NAME`).
