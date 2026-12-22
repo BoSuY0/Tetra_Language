@@ -273,7 +273,7 @@ uses alloc, io, link, mem, runtime:
         else:
             resume(h, index, cap)
     else if event.slot == listen_slot(h):
-        accept_some(h, cap)
+        accept_some(h, event.timeout, cap)
     else:
         tick(h, cap)
 
@@ -299,6 +299,11 @@ uses alloc, io, link, mem:
         h.signal = 0u64
         begin_drain(h)
         return
+    if event.token == h.leash:
+        // The supervisor closed its end of the pipe.
+        h.leash = 0u64
+        begin_drain(h)
+        return
     let secret = wire.view(h.secret, 0, h.secret_size)
     let result = pool.advance(h.db, h.q, event, secret)
     if result.kind == pool.RELEASED:
@@ -313,6 +318,8 @@ uses alloc, io, link, mem:
 
 func begin_drain<W>(h: inout Host<W>) -> void
 uses alloc, io, link, mem:
+    if h.draining:
+        return
     h.draining = true
     h.drain_until = h.now + h.c.drain_ms as i64
     if h.accepting:

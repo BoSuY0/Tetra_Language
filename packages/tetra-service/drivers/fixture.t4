@@ -318,12 +318,9 @@ pub func pause(scratch: inout w.Buffer, ms: Int) -> void
 uses io:
     linux.syscall3(7u64, 0u64, 0u64, ms as u64)
 
-// Read one decimal field of a /proc/PID file, such as "VmRSS:". Return -1 if absent.
-pub func measure(pid: Int, file: borrow String, field: borrow String) -> i64
+// Read a file of /proc/PID. Return its size, or a negative number.
+func process_file(pid: Int, file: borrow String, data: inout w.Buffer) -> Int
 uses io:
-    var data = w.allocate(16384)
-    defer:
-        w.close(data)
     w.put_text(data, 0, "/proc/")
     let at = enc.unsigned(data, 6, pid, 10)
     w.put_text(data, at, "/")
@@ -331,9 +328,57 @@ uses io:
     w.put_byte(data, at + 1 + file.len, 0u8)
     let fd = linux.openat(-100i64, w.read_ptr(data, 0, at + 2 + file.len), 0x80000u64, 0u32)
     if fd < 0i64:
-        return -1i64
-    let n = linux.read(fd, w.write_ptr(data, 0, 16384), 16384usize) as Int
+        return -1
+    let size = w.capacity(data)
+    let n = linux.read(fd, w.write_ptr(data, 0, size), size as usize) as Int
     linux.close(fd)
+    return n
+
+// The process identifier of one child, or -1 after the last one.
+pub func child(pid: Int, index: Int) -> Int
+uses io:
+    var data = w.allocate(4096)
+    defer:
+        w.close(data)
+    var name = w.allocate(64)
+    w.put_text(name, 0, "/proc/")
+    var at = enc.unsigned(name, 6, pid, 10)
+    w.put_text(name, at, "/task/")
+    at = enc.unsigned(name, at + 6, pid, 10)
+    w.put_text(name, at, "/children\x00")
+    let fd = linux.openat(-100i64, w.read_ptr(name, 0, at + 10), 0x80000u64, 0u32)
+    w.close(name)
+    if fd < 0i64:
+        return -1
+    let size = linux.read(fd, w.write_ptr(data, 0, 4096), 4096usize) as Int
+    linux.close(fd)
+    var word = 0
+    var value = 0
+    for i in 0..<size:
+        let byte = w.byte_at(data, i)
+        if byte == 32:
+            if word == index:
+                return value
+            word += 1
+            value = 0
+        else:
+            value = value * 10 + byte - 48
+    return -1
+
+pub func children(pid: Int) -> Int
+uses io:
+    var count = 0
+    while child(pid, count) > 0:
+        count += 1
+    return count
+
+// Read one decimal field of a /proc/PID file, such as "VmRSS:". Return -1 if absent.
+pub func measure(pid: Int, file: borrow String, field: borrow String) -> i64
+uses io:
+    var data = w.allocate(16384)
+    defer:
+        w.close(data)
+    let n = process_file(pid, file, data)
     for i in 0..<(n - field.len):
         if (i == 0 || w.byte_at(data, i - 1) == 10) && w.equals_text(data, i, field):
             var j = i + field.len
@@ -405,12 +450,7 @@ uses io:
     var data = w.allocate(4096)
     defer:
         w.close(data)
-    w.put_text(data, 0, "/proc/")
-    let at = enc.unsigned(data, 6, pid, 10)
-    w.put_text(data, at, "/stat\x00")
-    let fd = linux.openat(-100i64, w.read_ptr(data, 0, at + 6), 0x80000u64, 0u32)
-    let size = linux.read(fd, w.write_ptr(data, 0, 4096), 4096usize) as Int
-    linux.close(fd)
+    let size = process_file(pid, "stat", data)
     // Fields 14 and 15 follow the name, which ends at the last parenthesis.
     var i = size - 1
     while i > 0 && w.byte_at(data, i) != 41:

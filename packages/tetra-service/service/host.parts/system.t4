@@ -39,6 +39,7 @@ func is_live<W>(h: borrow Host<W>) -> Bool:
 const BOARD_BYTES: Int = 16384
 const BOARD_HALF: Int = 8192
 const BOARD_HEAD: Int = 16
+const BOARD_LOAD: Int = 12
 
 func gauge(out: inout wire.Buffer, at: Int, name: borrow String, value: i64) -> Int:
     var end = append(out, at, name)
@@ -79,6 +80,18 @@ uses io:
     end = gauge(h.board, end, "tetra_ready", up)
     wire.put_u32be(h.board, base + 4 + half * 4, (end - start) as u32)
     wire.put_byte(h.board, base, half as u8)
+
+func share_load<W>(h: inout Host<W>) -> void:
+    let base = h.index * BOARD_BYTES
+    wire.put_u32be(h.board, base + BOARD_LOAD, h.open_conns as u32)
+
+// True when another worker has clearly fewer connections than this one.
+func ahead<W>(h: borrow Host<W>) -> Bool:
+    for i in 0..<h.c.workers:
+        let other = wire.u32be_at(h.board, i * BOARD_BYTES + BOARD_LOAD) as Int
+        if other + 1 < h.open_conns:
+            return true
+    return false
 
 func name_ends(byte: Int) -> Bool:
     return byte == 32 || byte == 123

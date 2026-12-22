@@ -231,6 +231,8 @@ struct Host<W>:
     nested: u64
     signal: u64
     signal_fd: Int
+    leash: u64
+    leash_fd: Int
     draining: Bool
     drain_until: i64
     expired: Bool

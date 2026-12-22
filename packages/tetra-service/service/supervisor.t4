@@ -62,10 +62,12 @@ uses io:
     var line = wire.allocate(256)
     var end = put(line, 0, "{\"event\":\"worker_exit\",\"worker\":")
     end = enc.unsigned(line, end, index, 10)
-    end = put(line, end, ",\"code\":")
-    end = enc.unsigned(line, end, code, 10)
-    end = put(line, end, ",\"signal\":")
-    end = enc.unsigned(line, end, signal, 10)
+    if signal > 0:
+        end = put(line, end, ",\"signal\":")
+        end = enc.unsigned(line, end, signal, 10)
+    else:
+        end = put(line, end, ",\"code\":")
+        end = enc.unsigned(line, end, code, 10)
     end = put(line, end, ",\"restart_ms\":")
     end = enc.unsigned(line, end, delay, 10)
     end = put(line, end, "}\n")
@@ -77,12 +79,19 @@ func number(cmd: inout proc.Command, name: borrow String, value: Int, work: inou
     let end = enc.unsigned(work, 0, value, 10)
     proc.env_view(cmd, name, wire.view(work, 0, end))
 
-func start(index: Int, listener: Int, shared: Int, work: inout wire.Buffer) -> proc.Child
+// The descriptors that every worker inherits.
+struct Shared:
+    listener: Int
+    board: Int
+    leash: Int
+
+func start(index: Int, shared: Shared, work: inout wire.Buffer) -> proc.Child
 uses io, link:
     var cmd = proc.command("/proc/self/exe")
     number(cmd, "SERVICE_WORKER_INDEX", index, work)
-    number(cmd, "SERVICE_WORKER_LISTENER", listener, work)
-    number(cmd, "SERVICE_WORKER_SHARED", shared, work)
+    number(cmd, "SERVICE_WORKER_LISTENER", shared.listener, work)
+    number(cmd, "SERVICE_WORKER_SHARED", shared.board, work)
+    number(cmd, "SERVICE_WORKER_LEASH", shared.leash, work)
     let child = proc.spawn_group(cmd, 0)
     proc.close_command(cmd)
     return child
@@ -101,23 +110,41 @@ uses io:
             return -1
         return fd as Int
 
+// Open a pipe that carries no data. The parent keeps the write end, so closing it, or a
+// lost parent, reaches every worker at once. Return the write end.
+func leash(work: inout wire.Buffer) -> Int
+uses io:
+    unsafe:
+        let ends = wire.write_ptr(work, 0, 8) as u64
+        if linux.syscall2(293u64, ends, (linux.O_CLOEXEC | 2048) as u64) != 0i64:
+            return -1
+    return leash_end(work, 1)
+
+func leash_end(work: borrow wire.Buffer, index: Int) -> Int:
+    unsafe:
+        let at = wire.read_ptr(work, index * 4, 4) as *const i32
+        return at.read()
+
 pub func run(c: borrow config.Config, cap: cap.io) -> Int
 uses io, link, runtime:
     var listener = net.tcp_listen(c.listen, 1024, 1000)
     if listener.status != 0:
         config.complain(wire.text_view("SERVICE_LISTEN"), "cannot listen on the address")
         return 3
-    let shared = shared_memory(c.workers * BOARD_BYTES)
+    let board = shared_memory(c.workers * BOARD_BYTES)
     let socket = net.listener_descriptor(listener)
     var table = wire.allocate(c.workers * sizeof(Worker) as Int)
     var work = wire.allocate(4096)
+    let hold = leash(work)
+    let shared = Shared(listener: socket, board: board, leash: leash_end(work, 0))
     let stop = core.shutdown_fd(cap)
-    if shared < 0 || !inheritable(socket) || table.status != 0 || work.status != 0 || stop < 0:
+    if board < 0 || !inheritable(socket) || table.status != 0 || work.status != 0 || stop < 0 ||
+       hold < 0 || !inheritable(shared.leash):
         config.complain(wire.text_view(""), "cannot prepare the workers")
         return 3
     let begin = clock.now_ms(work)
     for i in 0..<c.workers:
-        let child = start(i, socket, shared, work)
+        let child = start(i, shared, work)
         let row = Worker(
             child: child,
             alive: child.status == 0,
@@ -142,16 +169,18 @@ uses io, link, runtime:
                 if fatal != 0:
                     break
             else if !row.alive && time >= row.due:
-                row.child = start(i, socket, shared, work)
+                row.child = start(i, shared, work)
                 row.alive = row.child.status == 0
                 row.started = time
                 if !row.alive:
                     delay(row, time)
                 save(table, i, row)
     net.close_listener(listener)
+    linux.close(hold as i64)
     let clean = stop_all(table, c, work)
     linux.close(stop as i64)
-    linux.close(shared as i64)
+    linux.close(board as i64)
+    linux.close(shared.leash as i64)
     wire.close(table)
     wire.close(work)
     if fatal != 0:
@@ -224,12 +253,10 @@ func ready(work: borrow wire.Buffer, index: Int) -> Bool:
 func ended(table: borrow wire.Buffer, index: Int, work: borrow wire.Buffer) -> Bool:
     return ready(work, index + 1)
 
+// The closed pipe asks for a drain. A signal would end a worker at once if a process
+// manager had already sent one to the whole group.
 func stop_all(table: inout wire.Buffer, c: borrow config.Config, work: inout wire.Buffer) -> Bool
 uses io:
-    for i in 0..<c.workers:
-        let row = load(table, i)
-        if row.alive:
-            proc.kill(row.child, 15)
     let until = clock.now_ms(work) + c.drain_ms as i64 + 2000i64
     var clean = true
     for i in 0..<c.workers:

@@ -18,6 +18,8 @@ pub struct Options:
     pub wait_ms: Int
     pub drain_ms: Int
     pub upstream: Bool
+    // Keep standard error in a pipe for the driver.
+    pub log: Bool
 
 pub struct Stand:
     pub f: fx.Fixture
@@ -38,7 +40,8 @@ pub func options() -> Options:
         request_ms: 5000,
         wait_ms: 1000,
         drain_ms: 5000,
-        upstream: true
+        upstream: true,
+        log: false
     )
 
 pub func check(s: inout Stand, ok: Bool, label: borrow String) -> Bool
@@ -119,7 +122,10 @@ uses alloc, io, link, mem:
         end = enc.unsigned(work, 10, s.peer_port, 10)
         proc.env_view(cmd, "SERVICE_UPSTREAM1_ADDRESS", w.view(work, 0, end))
         proc.env(cmd, "SERVICE_UPSTREAM1_CA", "peer.pem")
-    s.service = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    var pipes = proc.PIPE_STDOUT
+    if o.log:
+        pipes = pipes | proc.PIPE_STDERR
+    s.service = proc.spawn_group(cmd, pipes)
     if s.service.status != 0:
         return false
     s.port = port_line(proc.stdout(s.service), "\"port\":")

@@ -10,11 +10,21 @@ uses io:
     if status != 0:
         h.status = 5
 
-func accept_some<W>(h: inout Host<W>, cap: cap.io) -> void
+// Every worker wakes for a new client and the first one to accept gets it. A worker that
+// is ahead of another waits one millisecond, so long-lived connections spread evenly. It
+// then accepts in any case, because the other worker may be busy or gone.
+func accept_some<W>(h: inout Host<W>, patient: Bool, cap: cap.io) -> void
 uses alloc, io, link, mem, runtime:
     if !h.accepting:
         return
     var turns = 4
+    if h.c.workers > 1:
+        turns = 1
+        if !patient && ahead(h):
+            let fd = net.listener_descriptor(h.listener)
+            if events.watch(h.e, listen_slot(h), fd, 0, h.now + 1i64) != 0:
+                h.status = 5
+            return
     while turns > 0:
         turns -= 1
         if h.spare_conns == 0 && !evict(h):
@@ -45,6 +55,7 @@ uses alloc, io, link, mem, runtime:
             sent: 0
         )
         h.open_conns += 1
+        share_load(h)
         save_conn(h, index, conn)
         if conn.session.status != 0:
             close_conn(h, index)
@@ -81,6 +92,7 @@ uses alloc, io, link, mem:
     give(h, 0, h.spare_conns, index)
     h.spare_conns += 1
     h.open_conns -= 1
+    share_load(h)
     if h.accepting && h.spare_conns == 1:
         listening(h)
 

@@ -489,7 +489,7 @@ uses io:
 // The supervisor passes these to its workers. They are not configuration.
 func internal(name: wire.View) -> Bool:
     return same(name, "WORKER_INDEX") || same(name, "WORKER_SHARED") ||
-        same(name, "WORKER_LISTENER")
+        same(name, "WORKER_LISTENER") || same(name, "WORKER_LEASH")
 
 pub func contents(path: wire.View, out: inout wire.Buffer) -> Int
 uses io:

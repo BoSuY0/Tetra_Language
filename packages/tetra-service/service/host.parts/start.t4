@@ -11,6 +11,9 @@ func nested_slot<W>(h: borrow Host<W>) -> Int:
 func signal_slot<W>(h: borrow Host<W>) -> Int:
     return h.c.db_pool + 2
 
+func leash_slot<W>(h: borrow Host<W>) -> Int:
+    return h.c.db_pool + 3
+
 func explain(what: borrow String, why: borrow String) -> void
 uses io:
     config.complain(wire.text_view(what), why)
@@ -184,7 +187,7 @@ uses alloc, io, link, mem:
     var h = Host<W>(
         app: app,
         c: c,
-        q: r.open(c.db_pool + 3),
+        q: r.open(c.db_pool + 4),
         e: events.open(slots),
         m: tel.open(),
         db: no_database(),
@@ -230,6 +233,8 @@ uses alloc, io, link, mem:
         nested: 0u64,
         signal: 0u64,
         signal_fd: -1,
+        leash: 0u64,
+        leash_fd: -1,
         draining: false,
         drain_until: 0i64,
         expired: false,
@@ -288,6 +293,7 @@ uses alloc, io, link, mem:
         explain("SERVICE_LISTEN", "cannot listen on the address")
         return h
     h.accepting = true
+    share_load(h)
     h.status = 0
     return h
 
@@ -313,6 +319,10 @@ uses alloc, io, link, mem:
         r.cancel(h.q, h.nested)
     if h.signal != 0u64:
         r.cancel(h.q, h.signal)
+    if h.leash != 0u64:
+        r.cancel(h.q, h.leash)
+    if h.leash_fd >= 0:
+        linux.close(h.leash_fd as i64)
     if h.signal_fd >= 0:
         linux.close(h.signal_fd as i64)
     tel.drain(h.m, r.active(h.q), h.expired)
@@ -340,6 +350,7 @@ uses alloc, io, link, mem, runtime:
     var work = wire.allocate(64)
     let shared_fd = setting("SERVICE_WORKER_SHARED\x00", work)
     let socket = setting("SERVICE_WORKER_LISTENER\x00", work)
+    let leash = setting("SERVICE_WORKER_LEASH\x00", work)
     let port = setting("TETRA_TRACE_PORT\x00", work)
     wire.close(work)
     var h = open_host(app, c, max(index, 0), shared_fd, socket)
@@ -355,6 +366,14 @@ uses alloc, io, link, mem, runtime:
     if armed.status != 0:
         close_host(h)
         return EXIT_START
+    if leash >= 0:
+        // The end of this pipe asks for a drain. It cannot count as a second signal.
+        h.leash_fd = leash
+        let tied = r.watch(h.q, leash_slot(h), leash, r.READ, far())
+        h.leash = tied.token
+        if tied.status != 0:
+            close_host(h)
+            return EXIT_START
     listening(h)
     for i in 0..<h.app.job_count:
         var job = job_at(h.app, i)
