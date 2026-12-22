@@ -226,6 +226,21 @@ extern "C":
 extern "C":
     func PEM_read_bio_PrivateKey(bio: ptr, out: ptr, callback: ptr, argument: ptr) -> ptr
 
+extern "C":
+    func EVP_KDF_fetch(library: ptr, name: *const u8, properties: ptr) -> ptr
+
+extern "C":
+    func EVP_KDF_free(kdf: ptr) -> void
+
+extern "C":
+    func EVP_KDF_CTX_new(kdf: ptr) -> ptr
+
+extern "C":
+    func EVP_KDF_CTX_free(ctx: ptr) -> void
+
+extern "C":
+    func EVP_KDF_derive(ctx: ptr, out: *mut u8, count: usize, params: ptr) -> c_int
+
 func c_text(text: borrow String) -> *const u8:
     return wire.text_view(text).data
 
@@ -686,3 +701,79 @@ uses io, link:
         // A failed check leaves its reason in a queue that later calls would misread.
         ERR_clear_error()
         return good
+
+// Fill one 40-byte OSSL_PARAM. A null name ends the list.
+func param(list: inout wire.Buffer, index: Int, name: borrow String, kind: u32, data: usize,
+    size: Int) -> void:
+    unsafe:
+        let words = wire.write_ptr(list, index * 40, 40) as *mut usize
+        words.write(0usize)
+        if name.len > 0:
+            words.write(c_text(name) as usize)
+        words.offset(1isize).write(kind as usize)
+        words.offset(2isize).write(data)
+        words.offset(3isize).write(size as usize)
+        words.offset(4isize).write(0usize)
+
+func number_param(list: inout wire.Buffer, index: Int, name: borrow String, value: Int) -> void:
+    let at = 480 + index * 4
+    unsafe:
+        let cell = wire.write_ptr(list, at, 4) as *mut u32
+        cell.write(value as u32)
+        param(list, index, name, 2u32, cell as usize, 4)
+
+func bytes_param(list: inout wire.Buffer, index: Int, name: borrow String, value: wire.View)
+-> void:
+    unsafe:
+        param(list, index, name, 5u32, value.data as usize, value.len)
+
+// Argon2id version 1.3 of RFC 9106. Memory is in KiB. The secret and the extra data may be
+// empty. The password stays where it is: OpenSSL reads it through this list and clears its
+// own copy. Lanes are computed one after another in the calling thread.
+pub func argon2id(
+    password: wire.View,
+    salt: wire.View,
+    secret: wire.View,
+    extra: wire.View,
+    memory: Int,
+    passes: Int,
+    lanes: Int,
+    out: inout wire.Buffer,
+    at: Int,
+    count: Int
+) -> void throws Error
+uses io, link:
+    let nil: ptr = 0
+    let target = wire.write_ptr(out, at, count)
+    var list = wire.allocate(528)
+    defer:
+        wire.close(list)
+    var good = false
+    unsafe:
+        if list.status != 0 || target as usize == 0usize || count < 4 || salt.len < 8 ||
+           password.len < 1 || lanes < 1 || passes < 1 || memory < lanes * 8:
+            throw refusal.of(Reason.limit)
+        number_param(list, 0, "iter\x00", passes)
+        number_param(list, 1, "memcost\x00", memory)
+        number_param(list, 2, "lanes\x00", lanes)
+        number_param(list, 3, "threads\x00", 1)
+        number_param(list, 4, "version\x00", 0x13)
+        bytes_param(list, 5, "pass\x00", password)
+        bytes_param(list, 6, "salt\x00", salt)
+        var next = 7
+        if secret.len > 0:
+            bytes_param(list, next, "secret\x00", secret)
+            next += 1
+        if extra.len > 0:
+            bytes_param(list, next, "ad\x00", extra)
+            next += 1
+        param(list, next, "", 0u32, 0usize, 0)
+        let kdf = EVP_KDF_fetch(nil, c_text("ARGON2ID\x00"), nil)
+        let ctx = EVP_KDF_CTX_new(kdf)
+        let head = wire.write_ptr(list, 0, 400) as ptr
+        good = ctx != nil && EVP_KDF_derive(ctx, target, count as usize, head) == 1
+        EVP_KDF_CTX_free(ctx)
+        EVP_KDF_free(kdf)
+        ERR_clear_error()
+    if !good:
+        throw refusal.of(Reason.unavailable)
