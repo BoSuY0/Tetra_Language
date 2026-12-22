@@ -3,6 +3,7 @@
 // password, the code, the redirect address and PKCE. A mode makes it misbehave.
 module drivers.provider
 
+import auth.base64url as base64url
 import auth.crypto as crypto
 import auth.doc as doc
 import auth.jwks as jwks
@@ -49,6 +50,7 @@ pub const WRONG_RESPONSE_ISSUER: Int = 21
 pub const DENIED: Int = 22
 pub const TWO_WITH_PARTY: Int = 23
 pub const GARBAGE_KEYS: Int = 24
+pub const CRITICAL: Int = 25
 
 // What the thread owns while it runs. The driver and the thread share only the control words:
 // mode, stop, token requests, key requests, refused token requests, and the time at byte 24.
@@ -396,6 +398,8 @@ uses io, link:
         try keys.add(s.ring, wire.text_view("second"), try crypto.generate(crypto.Algorithm.es256))
     let id = keys.id_at(s.ring, 0)
     let done = try jwt.sign(try keys.at(s.ring, 0), id, kind, body, s.page, at)
+    if mode == CRITICAL:
+        return try critical(s, id, body, at)
     if mode == UNSIGNED:
         // Replace the header by {"alg":"none"} and drop the signature.
         var last = done
@@ -409,3 +413,20 @@ uses io, link:
         wire.move_within(s.page, at + 19, at + 20, last - first)
         return at + 19 + last - first
     return done
+
+// A well signed token whose header demands an extension that the client does not know.
+func critical(s: inout Shared, id: wire.View, claims: wire.View, at: Int) -> Int throws Error
+uses io, link:
+    let key = try keys.at(s.ring, 0)
+    var header = try doc.writer(512)
+    defer:
+        doc.finish(header)
+    doc.put(header, "alg", wire.text_view(jwt.name(crypto.algorithm_of(key))))
+    doc.put(header, "kid", id)
+    doc.put_two(header, "crit", wire.text_view("exp"), wire.text_view("exp"))
+    var end = try base64url.encode(try doc.object(header), s.page, at)
+    wire.put_byte(s.page, end, 46u8)
+    end = try base64url.encode(claims, s.page, end + 1)
+    wire.put_byte(s.page, end, 46u8)
+    let size = try crypto.sign(key, wire.view(s.page, at, end - at), s.work, 0)
+    return try base64url.encode(wire.view(s.work, 0, size), s.page, end + 1)

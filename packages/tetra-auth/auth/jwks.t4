@@ -135,27 +135,24 @@ uses io, link:
     if list < 0 || doc.kind(d, list) != json.ARRAY:
         throw refusal.of(Reason.malformed)
     var ring = try keys.open()
-    let good = catch fill(d, list, ring, work):
+    let done = catch fill(d, list, ring, work):
         case refusal.Refusal.because(why):
-            close_with(ring, why)
-    if good != Reason.unsupported:
-        throw refusal.of(good)
+            try dropped(ring, why)
     return ring
 
-func close_with(ring: inout keys.Ring, why: Reason) -> Reason
+func dropped(ring: inout keys.Ring, why: Reason) -> Bool throws Error
 uses io, link:
     keys.close(ring)
-    return why
+    throw refusal.of(why)
 
-// Return unsupported as the sign of success: no key check gives that reason.
-func fill(d: inout doc.Doc, list: Int, ring: inout keys.Ring, work: inout wire.Buffer) -> Reason
+func fill(d: inout doc.Doc, list: Int, ring: inout keys.Ring, work: inout wire.Buffer) -> Bool
 throws Error
 uses io, link:
     var item = doc.next_item(d, list, list)
     while item >= 0:
         try add_key(d, item, ring, work)
         item = doc.next_item(d, list, item)
-    return Reason.unsupported
+    return true
 
 // Write the public halves of every key in the ring as a set to publish. Return the end offset.
 pub func write(ring: borrow keys.Ring, out: inout wire.Buffer, at: Int) -> Int throws Error

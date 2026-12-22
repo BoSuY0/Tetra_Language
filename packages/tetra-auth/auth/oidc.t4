@@ -150,23 +150,18 @@ uses alloc, io, link, mem:
             return
         throw refusal.of(Reason.unavailable)
     c.tried = now
-    let good = catch configure(c):
+    let done = catch configure(c):
         case refusal.Refusal.because(why):
-            kept(c, why)
-    if good != Reason.unsupported:
-        throw refusal.of(good)
+            try kept(c, why)
     c.discovered = now
     c.tried = 0i64
 
-func kept(c: borrow Client, why: Reason) -> Reason:
-    if c.discovered > 0i64:
-        return Reason.unsupported
-    if why == Reason.unsupported:
-        return Reason.provider
-    return why
+func kept(c: borrow Client, why: Reason) -> Bool throws Error:
+    if c.discovered == 0i64:
+        throw refusal.of(why)
+    return true
 
-// Return unsupported as the sign of success, like jwks.fill.
-func configure(c: inout Client) -> Reason throws Error
+func configure(c: inout Client) -> Bool throws Error
 uses alloc, io, link, mem:
     let issuer = slot(c, ISSUER)
     var size = issuer.len
@@ -194,7 +189,7 @@ uses alloc, io, link, mem:
     try endpoint(c, d, "token_endpoint", TOKEN)
     try endpoint(c, d, "jwks_uri", KEYS)
     c.names_issuer = names_issuer
-    return Reason.unsupported
+    return true
 
 // A provider that lists its PKCE methods must list S256.
 func supports_pkce(d: inout doc.Doc) -> void throws Error:
@@ -418,22 +413,29 @@ func check_identity(c: inout Client, login: wire.View, size: Int, now: i64) -> v
 uses alloc, io, link, mem:
     if jwks.due(c.cache, now):
         load_keys(c, now)
-    let first = try checked(c, size, now)
-    if first == Reason.unknown_key && jwks.may_retry(c.cache, now):
-        load_keys(c, now)
-        let second = try checked(c, size, now)
-        if second != Reason.unsupported:
-            throw refusal.of(second)
-    else if first != Reason.unsupported:
-        throw refusal.of(first)
+    let known = catch accepted(c, size, now):
+        case refusal.Refusal.because(why):
+            try renewed(c, why, now)
+    if !known:
+        try accepted(c, size, now)
     let nonce_key = key_of(c)
     let nonce = try bound(nonce_key, "nonce:", login, c.work, 12000)
-    let good = catch bound_to_login(c, wire.view(c.work, 12000, nonce - 12000)):
+    let own = catch bound_to_login(c, wire.view(c.work, 12000, nonce - 12000)):
         case refusal.Refusal.because(why):
-            why
-    if good != Reason.unsupported:
-        jwt.forget(c.identity)
-        throw refusal.of(good)
+            try forgotten(c, why)
+
+func forgotten(c: inout Client, why: Reason) -> Bool throws Error
+uses link:
+    jwt.forget(c.identity)
+    throw refusal.of(why)
+
+// Load the keys once more if the token names an unknown one. Other refusals stand.
+func renewed(c: inout Client, why: Reason, now: i64) -> Bool throws Error
+uses alloc, io, link, mem:
+    if why != Reason.unknown_key || !jwks.may_retry(c.cache, now):
+        throw refusal.of(why)
+    load_keys(c, now)
+    return false
 
 func load_keys(c: inout Client, now: i64) -> void
 uses alloc, io, link, mem:
@@ -450,19 +452,13 @@ uses alloc, io, link, mem:
     try jwks.accept(c.cache, wire.view(c.page, 0, length), now)
     return true
 
-func checked(c: inout Client, size: Int, now: i64) -> Reason throws Error
-uses io, link:
-    return catch accepted(c, size, now):
-        case refusal.Refusal.because(why):
-            why
-
-func accepted(c: inout Client, size: Int, now: i64) -> Reason throws Error
+func accepted(c: inout Client, size: Int, now: i64) -> Bool throws Error
 uses io, link:
     try jwks.verify(c.cache, c.identity, wire.view(c.work, 0, size), now)
-    return Reason.unsupported
+    return true
 
 // OpenID Connect Core section 3.1.3.7, rules 4, 5 and 11.
-func bound_to_login(c: inout Client, nonce: wire.View) -> Reason throws Error:
+func bound_to_login(c: inout Client, nonce: wire.View) -> Bool throws Error:
     if !(try jwt.has(c.identity, "nonce")):
         throw refusal.of(Reason.nonce)
     if !doc.same(try jwt.text(c.identity, "nonce"), nonce):
@@ -474,7 +470,7 @@ func bound_to_login(c: inout Client, nonce: wire.View) -> Reason throws Error:
         throw refusal.of(Reason.audience)
     if !(try jwt.has(c.identity, "sub")) || try jwt.text(c.identity, "sub").len < 1:
         throw refusal.of(Reason.malformed)
-    return Reason.unsupported
+    return true
 
 const SWEEP: String = "SELECT auth.login_sweep($1::bigint)"
 

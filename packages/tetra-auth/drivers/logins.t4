@@ -256,6 +256,7 @@ uses alloc, io, link, mem:
     bad(t, b, p, "no issuer in the redirect", provider.NO_RESPONSE_ISSUER, "wrong_issuer")
     bad(t, b, p, "another issuer in the redirect", provider.WRONG_RESPONSE_ISSUER, "wrong_issuer")
     bad(t, b, p, "user refused", provider.DENIED, "provider_error")
+    bad(t, b, p, "critical extension", provider.CRITICAL, "unsupported")
     // Without a signature the token has an empty third part.
     bad(t, b, p, "alg none", provider.UNSIGNED, "malformed")
     tally.same(t, "all good again", attempt(b, NOW), "accepted")
