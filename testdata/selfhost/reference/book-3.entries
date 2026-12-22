@@ -84828,8 +84828,7 @@ H7f6e6d64bba2de17e89ca3f845b05755e0a1db6a1c5723afbe76b064cd289e6a
 -func main() -> Int:|
 -    return 0|
 =
-+actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.stored: forbidden Actor st|
-+ate|
++actor state requires a bounded, inline sendable value|
 =
 -|
 -async func bad(allocation: consume raw.Allocation) -> Int:|

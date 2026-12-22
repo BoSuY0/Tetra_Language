@@ -55,10 +55,11 @@ func abbrev() -> Int:
     bin.pair(0x11, 1)
     bin.pair(0x12, 1)
     bin.pair(0, 0)
-    // subprogram: name, external, decl_file, decl_line, low_pc, high_pc,
-    // frame_base
+    // subprogram: name, linkage_name, external, decl_file, decl_line, low_pc,
+    // high_pc, frame_base
     bin.triple(2, 0x2e, 1)
     bin.pair(3, 8)
+    bin.pair(0x6e, 8)
     bin.pair(0x3f, 0x19)
     bin.pair(0x3a, 0xf)
     bin.pair(0x3b, 0xf)
@@ -238,6 +239,7 @@ uses io:
         let id = ir.aux(i)
         bin.byte0(2)
         text(sym.token(id))
+        name(id)
         bin.uleb(sym.owner(id))
         bin.uleb(lex.line(sym.token(id)))
         addr(elf.location(i))

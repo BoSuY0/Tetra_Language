@@ -54951,8 +54951,7 @@ H4703da8212e23a42b9b81b897b6b3269edb71e3e7aa36b83a267fbbbe69a85f5
 =
 +%{ROOT}/t1/main|
 =
-+actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.title: forbidden Actor sta|
-+te|
++actor state requires a bounded, inline sendable value|
 =
 -|
 -actor Counter:|
@@ -55044,8 +55043,6 @@ H4703da8212e23a42b9b81b897b6b3269edb71e3e7aa36b83a267fbbbe69a85f5
 -uses actors:|
 -    let peer: actor = core.spawn("Worker.run")|
 -    return 0|
-=
-+actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state|
 =
 -|
 -actor Worker:|
@@ -55324,36 +55321,36 @@ NTestActorDeclarationAllowsExtendedScalarStateFieldTypes
 !w $1 $44 i420
 !x $3 $0 $4 i0 $5 $6 $7
 ?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $45))
+?0 (not (contains (diagnostic o3.2) $35))
 NTestActorDeclarationRejectsPtrStateFieldType
 :TestActorDeclarationRejectsNonConstStateInitializer
 @compiler/driver/actors_declaration_state_test.go:384
 !m $0
-!w $1 $46 i420
+!w $1 $45 i420
 !x $3 $0 $4 i0 $5 $6 $7
 ?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $47))
+?0 (not (contains (diagnostic o3.2) $46))
 NTestActorDeclarationRejectsNonConstStateInitializer
 :TestActorDeclarationMethodRequiresExplicitUsesActors
 @compiler/driver/actors_declaration_state_test.go:400
 !m $0
-!w $1 $48 i420
+!w $1 $47 i420
 !x $3 $0 $4 i0 $5 $6 $7
 ?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $49))
+?0 (not (contains (diagnostic o3.2) $48))
 !m $10
-!w $11 $50 i420
+!w $11 $49 i420
 !x $3 $10 $4 i0 $5 $6 $7
 ?0 (not (eq o6.0 i0))
 NTestActorDeclarationMethodRequiresExplicitUsesActors
 :TestActorDeclarationSpawnBuildAndRunBuiltinRuntime
 @compiler/driver/actors_declaration_state_test.go:428
-!s $51 i1
+!s $50 i1
 ?0 (not (eq o1.0 i0))
 !m $0
-!x $3 $24 $4 i0 $14 $6 $25 $26 $27 $52 $15 $53 $51
+!x $3 $24 $4 i0 $14 $6 $25 $26 $27 $51 $15 $52 $50
 ?0 (not (eq o3.0 i0))
-!x $53 $31 $4 i0
+!x $52 $31 $4 i0
 ?0 (not (eq (join o4.1 o4.2)))
 ?0 (not (eq o4.0 i0))
 NTestActorDeclarationSpawnBuildAndRunBuiltinRuntime
@@ -75027,6 +75024,7 @@ H9d2d330ce96221029a0dcbdc7ab1a189f14314d12d87dfe4f1755fb893261601
 =
 +%{ROOT}/t3/importer.tetra|
 =
+-module importer|
 -import lib.callbacks as described|
 -func main() -> Int:|
 -    return 0|
@@ -102787,6 +102785,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t4/importer.tetra|
 =
+-module importer|
 -import lib.generic_buffers as described|
 -func main() -> Int:|
 -    return 0|
@@ -102841,6 +102840,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t2/importer.tetra|
 =
+-module importer|
 -import lib.generic_return_u8 as described|
 -func main() -> Int:|
 -    return 0|
@@ -102858,6 +102858,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t4/lib/generic_return_u16.t4i|
 =
+-module importer|
 -import lib.generic_return_u16 as described|
 -func main() -> Int:|
 -    return 0|
@@ -102885,6 +102886,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t6/importer.tetra|
 =
+-module importer|
 -import lib.generic_return_i32 as described|
 -func main() -> Int:|
 -    return 0|
@@ -102955,6 +102957,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t2/lib/buffers.t4i|
 =
+-module importer|
 -import lib.buffers as described|
 -func main() -> Int:|
 -    return 0|
@@ -103219,6 +103222,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t2/core/buffers.t4i|
 =
+-module importer|
 -import core.buffers as described|
 -func main() -> Int:|
 -    return 0|
@@ -103257,6 +103261,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t2/lib/callbacks.t4i|
 =
+-module importer|
 -import lib.callbacks as described|
 -func main() -> Int:|
 -    return 0|
@@ -103313,6 +103318,7 @@ H573dd18e07151b8827fab9e931d9f8bbce5eea4ad3f8cb78ef8c15195ed26cc9
 =
 +%{ROOT}/t2/lib/memory.t4i|
 =
+-module importer|
 -import lib.memory as described|
 -func main() -> Int:|
 -    return 0|

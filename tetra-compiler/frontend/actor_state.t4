@@ -119,7 +119,8 @@ uses io:
         bin.raw(": descriptor depth cap exceeded")
     else:
         bin.raw(": forbidden Actor state")
-    return lex.detail(name, "actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.",
+    return lex.detail(name,
+        "actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.",
         bin.tail(start))
 
 func value(unit: Int, ty: Int, slot: Int) -> Int

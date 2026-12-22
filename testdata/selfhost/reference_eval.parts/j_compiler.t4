@@ -212,7 +212,8 @@ uses io, link:
     var op = 0
     if module_of(va[source]) != 0 && files.ends(s.text(place), ".t4i"):
         // An interface describes an imported module.
-        let user = s.join(s.literal("import "), "", module_of(va[source]))
+        let user = s.join(s.literal("module importer\nimport "), "",
+            module_of(va[source]))
         let rest = s.literal(" as described\nfunc main() -> Int:\n    return 0\n")
         write_op(paths.join(dir, s.literal("importer.tetra")), text(s.join(user, "", rest)), 420)
         op = check_path(dir, s.literal("importer.tetra"), false)
@@ -255,6 +256,8 @@ uses io, link:
     // Failures of the module loader rather than of the checked program.
     if ops.find(m, s.literal("cannot open "), 0) >= 0:
         return s.literal("cannot open ")
+    if ops.find(m, s.literal("missing T4I identity"), 0) >= 0:
+        return s.literal("missing T4I identity")
     if ops.find(m, s.literal("duplicate import path"), 0) >= 0:
         return s.literal("duplicate import path")
     if ops.find(m, s.literal("circular import"), 0) >= 0:

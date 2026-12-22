@@ -74368,6 +74368,7 @@ Hc48a7a6571dfb3cb1264147d23b2161dad4f1bce8923d2c9d89745a689ed2062
 =
 +%{ROOT}/t1/importer.tetra|
 =
+-module importer|
 -import lib.api as described|
 -func main() -> Int:|
 -    return 0|
@@ -74381,9 +74382,7 @@ Hc48a7a6571dfb3cb1264147d23b2161dad4f1bce8923d2c9d89745a689ed2062
 =
 +importer.tetra|
 =
-+code|
-=
-+TETRA0001|
++missing T4I identity|
 =
 +%{ROOT}/t2|
 =
@@ -74406,6 +74405,10 @@ Hc48a7a6571dfb3cb1264147d23b2161dad4f1bce8923d2c9d89745a689ed2062
 +%{ROOT}/t1/lib/api.t4|
 =
 +lib/api.t4|
+=
++code|
+=
++TETRA0001|
 =
 +%{ROOT}/t2/lib/api.t4|
 =
@@ -74467,13 +74470,13 @@ ETestResolutionImportPathRequiredBoundary
 !w $2 $3 i420
 !w $4 $5 i420
 !x $6 $0 $7 i0 $8 $9 $10
-?0 (not (not (eq (json_text o5.2 $11) $12)))
+?0 (not (contains (diagnostic o5.2) $11))
+!m $12
 !m $13
-!m $14
-!w $15 $16 i420
-!x $6 $13 $7 i0 $8 $9 $17
+!w $14 $15 i420
+!x $6 $12 $7 i0 $8 $9 $16
 ?0 (eq o9.0 i0)
-?1 (not (contains (diagnostic o9.2) $18))
+?1 (not (contains (diagnostic o9.2) $17))
 ?1 (eq o9.0 i1)
 ~15
 NTestCheckWorldRejectsInterfaceMissingV3Contract
@@ -74481,15 +74484,15 @@ NTestCheckWorldRejectsInterfaceMissingV3Contract
 @compiler/sema/semantics/resolution_epic04_test.go:171
 !m $0
 !m $1
-!w $19 $16 i420
-!x $6 $0 $7 i0 $8 $9 $20
-?0 (not (not (eq (json_text o4.2 $11) $12)))
+!w $18 $15 i420
+!x $6 $0 $7 i0 $8 $9 $19
+?0 (not (not (eq (json_text o4.2 $20) $21)))
+!m $12
 !m $13
-!m $14
-!w $21 $16 i420
-!x $6 $13 $7 i0 $8 $9 $20
+!w $22 $15 i420
+!x $6 $12 $7 i0 $8 $9 $19
 ?0 (eq o8.0 i0)
-?0 (not (contains (diagnostic o8.2) $22))
+?0 (not (contains (diagnostic o8.2) $23))
 NTestCheckWorldRejectsDuplicateSourceFunctionParams
 Fcompiler/sema/semantics/resolution_test.go
 H1776f73d597ff73869fc627c9aec08364c1e01e8416f901703625f11f1bf914b

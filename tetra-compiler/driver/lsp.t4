@@ -17,7 +17,23 @@ import runtime.diagnostic as diagnostic
 import runtime.host as host
 
 var state: Int
+var closed: [65536]Int
 var other: Int
+
+// Keep only the names of documents that were actually open. Arbitrary
+// queries for missing names must not consume space in the string pool.
+func close_slot(uri: wire.View) -> Int
+uses io:
+    var h = 0
+    var i = 0
+    while i < uri.len:
+        h = (h * 127 + wire.view_byte(uri, i)) & 65535
+        i += 1
+    for n in 0..<65536:
+        if closed[h] == 0 || data.compare(str.text(closed[h]), uri) == 0:
+            return h
+        h = (h + 1) & 65535
+    return -1
 
 func function_name(doc: wire.View) -> Int:
     return docs.name(doc, analysis.effect_start(), analysis.effect_end())
@@ -205,9 +221,13 @@ uses io:
         nav.definition(data.matches(req, method, "textDocument/hover"))
     return rpc.send()
 
-// Requests for a document that is not open have empty results.
-func unopened(req: borrow data.Document, params: Int, method: Int, id: Int) -> Int
+// Requests for a document that was never open have empty results.
+func unopened(req: borrow data.Document, params: Int, method: Int, id: Int,
+        uri: wire.View) -> Int
 uses io:
+    let slot = close_slot(uri)
+    if slot >= 0 && closed[slot] != 0:
+        return rpc.error(req, id, -32602, "Document is not open")
     let single = data.matches(req, method, "textDocument/hover") ||
         data.matches(req, method, "textDocument/definition") ||
         data.matches(req, method, "textDocument/rename")
@@ -244,9 +264,14 @@ uses io:
     let found = docs.lookup(pool, uri)
     if id >= 0:
         if found == 0:
-            return unopened(req, params, method, id)
+            return unopened(req, params, method, id, uri)
         return query(req, params, method, id, key, pool, found, docs.document(pool, found))
     if data.matches(req, method, "textDocument/didClose"):
+        if found > 0:
+            let slot = close_slot(uri)
+            if slot < 0:
+                return host.fail("editor closed document history exhausted")
+            closed[slot] = str.intern(uri)
         docs.close(pool, found)
         return diagnostics(req, key, uri, uri, -1, 0)
     let version = data.integer(req, header, "version")

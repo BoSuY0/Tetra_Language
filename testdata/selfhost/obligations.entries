@@ -1278,6 +1278,7 @@ $ ./image_dump app
 > row reading.t4:9
 > entry tag=17
 > entry tag=46 measure
+> linkage reading.measure
 > entry tag=5 adjustment
 > entry tag=52 measured
 > entry tag=19 reading.Reading
@@ -1294,6 +1295,7 @@ $ ./image_dump app
 > row reading.t4:9
 > entry tag=17
 > entry tag=46 measure
+> linkage reading.measure
 > entry tag=5 adjustment
 > entry tag=52 measured
 > entry tag=19 reading.Reading
@@ -1310,6 +1312,7 @@ $ ./image_dump app
 > row reading.t4:9
 > entry tag=17
 > entry tag=46 measure
+> linkage reading.measure
 > entry tag=5 adjustment
 > entry tag=52 measured
 > entry tag=19 reading.Reading
@@ -10967,12 +10970,14 @@ $ tetra lsp --stdio
 | {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///sample.tetra","version":2},"contentChanges":[{"text":"func greeting() -> String:\n    return \"Привіт 😀\" $\nfunc main() -> Int:\n    return 0\n"}]}}
 | {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///sample.tetra","version":3},"contentChanges":[{"text":"func greeting() -> String:\n    return \"Привіт 😀\"\nfunc main() -> Int:\n    return 0\n"}]}}
 | {"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///sample.tetra"}}}
+| {"jsonrpc":"2.0","id":9,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":0,"character":6}}}
 | {"jsonrpc":"2.0","id":1001,"method":"shutdown","params":{}}
 | {"jsonrpc":"2.0","method":"exit","params":{}}
 $ tetra lsp --stdio
 > "id":1000,"result":{"capabilities":{
 > "positionEncoding":"utf-16"
 > "id":1001,"result":null}
+> "id":9,"error":{"code":-32602,
 > "method":"textDocument/publishDiagnostics","params":{"uri":"file:///sample.tetra","version":1,"diagnostics":[]}}
 > "method":"textDocument/publishDiagnostics","params":{"uri":"file:///sample.tetra","version":3,"diagnostics":[]}}
 > "version":2,"diagnostics":[{"severity":1,"source":"tetra","range":{"start":{"character":23,"line":1},"end":{"character":24,"line":1}},"code":"TETRA0001","message":
@@ -15190,6 +15195,13 @@ $ tetra check app/main.t4
 $ tetra check nomod.t4
 ? 1
 ! module declaration required for imports
+: lost.t4
++ import lib.absent as absent
++ func main() -> Int:
++     return 0
+$ tetra check lost.t4
+? 1
+! cannot open module lib.absent
 : app/main.t4
 + module app.wrong
 + func main() -> Int:

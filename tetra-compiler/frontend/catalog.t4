@@ -63,6 +63,7 @@ var part_count: Int
 var test_part: Int
 var states: [512]Int
 var total: Int
+var unnamed: Int
 var unit: Int
 var requirement: Int
 var binding_self: Int
@@ -1602,7 +1603,7 @@ uses io:
         return lex.error(import_sites[unit], "module declaration required")
     else if unit == 1 && tokens0 == 0 && !analysis.active() &&
        !host.listing() && import_next():
-        return lex.error(lex.at(), "module declaration required for imports")
+        unnamed = lex.at()
     declarations[unit] = imports()
     discover()
     part_start[unit] = part_count
@@ -1894,6 +1895,9 @@ uses io:
 
 pub func declare_module(id: Int) -> Int
 uses io:
+    // A missing import is the more useful error, so every module loads first.
+    if id == 1 && unnamed != 0:
+        return lex.error(unnamed, "module declaration required for imports")
     if states[id] == 2:
         return id
     if states[id] == 1:

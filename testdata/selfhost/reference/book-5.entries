@@ -46440,8 +46440,7 @@ Hfd046e191c991ed67c9d1905d7b683517695fd429612255634717137d36f74ad
 =
 +%{ROOT}/t4/privacy_storage_v1.tetra|
 =
-+actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.token: forbidden Actor sta|
-+te|
++actor state requires a bounded, inline sendable value|
 =
 -|
 -enum Message:|
@@ -58791,8 +58790,8 @@ H2d80d95ab91493d055ff5037b953a1d2d4eee1a6a2104c6e8166a7a1569442fc
 =
 +%{ROOT}/t12/test.tetra|
 =
-+actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.state.item[63].item[62]: d|
-+escriptor item cap exceeded|
++actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.state.item|
++[63].item[62]: descriptor item cap exceeded|
 =
 -struct Holder:|
 -    raw: ptr|
@@ -74989,6 +74988,7 @@ Hb132b7c4262aa088e784619820812a83bf284a281601f328474447058b100c5b
 =
 +%{ROOT}/t2/importer.tetra|
 =
+-module importer|
 -import lib.views as described|
 -func main() -> Int:|
 -    return 0|
@@ -75060,6 +75060,7 @@ Hb132b7c4262aa088e784619820812a83bf284a281601f328474447058b100c5b
 =
 +%{ROOT}/t2/lib/maker.t4i|
 =
+-module importer|
 -import lib.maker as described|
 -func main() -> Int:|
 -    return 0|
@@ -75304,6 +75305,7 @@ Hb132b7c4262aa088e784619820812a83bf284a281601f328474447058b100c5b
 =
 +%{ROOT}/t2/engine/vec.t4i|
 =
+-module importer|
 -import engine.vec as described|
 -func main() -> Int:|
 -    return 0|
@@ -75348,6 +75350,7 @@ Hb132b7c4262aa088e784619820812a83bf284a281601f328474447058b100c5b
 =
 +%{ROOT}/t2/engine/core.t4i|
 =
+-module importer|
 -import engine.core as described|
 -func main() -> Int:|
 -    return 0|
@@ -75452,6 +75455,7 @@ Hb132b7c4262aa088e784619820812a83bf284a281601f328474447058b100c5b
 =
 +%{ROOT}/t2/app/protocols.t4i|
 =
+-module importer|
 -import app.protocols as described|
 -func main() -> Int:|
 -    return 0|
@@ -174658,7 +174662,7 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 &(piece o69.1 $1 i1)
 ?0 (not (eq v147 $309))
 ?1 (contains o69.1 $310)
-?1 (eq v145 i897)
+?1 (eq v145 i900)
 ?0 (eq (fields (trim v146)) i3)
 &(trim v147)
 ?1 (eq (fields v148) i3)

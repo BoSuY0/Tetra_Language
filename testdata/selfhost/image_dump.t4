@@ -393,6 +393,7 @@ uses io:
             while leb(false) + leb(false) != 0:
                 tag = 0
         var title = 0
+        var linked = 0
         while true:
             let name = leb(false)
             let form = leb(false)
@@ -402,6 +403,8 @@ uses io:
                 let id = text(at, 65536)
                 if name == 3:
                     title = id
+                if name == 0x6e:
+                    linked = id
                 at += s.text(id).len + 1
             else:
                 at += form_size(form, at)
@@ -410,6 +413,10 @@ uses io:
         if title != 0:
             put(title)
         line()
+        if linked != 0:
+            bin.raw("linkage")
+            put(linked)
+            line()
     return 0
 
 func form_size(form: Int, at: Int) -> Int

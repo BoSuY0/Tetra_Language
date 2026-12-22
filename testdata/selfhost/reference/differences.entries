@@ -4489,8 +4489,8 @@
 =the native check refuses the same source for an earlier reason
 :compiler/tests/semantics/actor_sendable_boundary_test.go
 @TestActorSendableBoundaryV1SourceItemCap
-<diagnostic = test.tetra:3:9: actor state requires a sendable
->diagnostic = test.tetra:3:9: actor state requires a sendable
+<diagnostic = test.tetra:3:9: actor state requires a bounded, inline sendable
+>diagnostic = test.tetra:3:9: actor state requires a bounded, inline sendable
 !refused
 =the native check refuses the same source for an earlier reason
 :compiler/tests/semantics/async_inout_ownership_test.go

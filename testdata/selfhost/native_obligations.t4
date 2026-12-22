@@ -640,7 +640,7 @@ uses io, link:
     t.open("obligations", 2)
     folder = t.path_in("w")
     book = paths.read(s.literal("testdata/selfhost/obligations.entries"))
-    let pin = "f6c883ef17f1e4bbcc6706eed39140a883df661f3032effc88985414b8f323bf"
+    let pin = "1e933b3dbad684f461d82ea41ec3499cf95d914e370b777a170bbb08d2df863c"
     let reviewed = s.is(content.hash(s.text(book)), pin)
     settled = true
     let v = s.text(book)

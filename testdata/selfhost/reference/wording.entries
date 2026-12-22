@@ -43,11 +43,13 @@
 <E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr
 >actor state requires a bounded, inline sendable value
 <E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr
->actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.raw: forbidden Acto
++ r state
 <actor state field 'title' initializer must be a complete bounded compile-time value of 'str'
 >actor state requires a bounded, inline sendable value
 <actor state field 'title' initializer must be a complete bounded compile-time value of 'str'
->actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.title: forbidden Actor state
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.title: forbidden Ac
++ tor state
 <function 'Worker.run' uses effect 'actors'
 >missing uses effect
 <initializer must be a compile-time constant Int/Bool expression
@@ -1139,7 +1141,8 @@
 <actor state field 'stored' type 'raw.Allocation' is not supported
 >actor state requires a bounded, inline sendable value
 <actor state field 'stored' type 'raw.Allocation' is not supported
->actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.stored: forbidden Actor state
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.stored: forbidden A
++ ctor state
 <cannot be passed to non-borrow parameter 2 of 'core.store_ptr'
 >a raw allocation borrow cannot escape via store_ptr
 <cannot compare 'raw.Allocation' and 'raw.Allocation'
@@ -1789,7 +1792,8 @@
 <actor state field 'token' type 'consent.token' is not supported
 >actor state requires a bounded, inline sendable value
 <actor state field 'token' type 'consent.token' is not supported
->actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.token: forbidden Actor state
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.token: forbidden Ac
++ tor state
 <consent token 'consent.token' cannot be stored in async function 'hold'
 >consent and secrets cannot enter async storage
 <global 'leaked' has unsupported type 'ConsentBox'
@@ -1865,8 +1869,8 @@
 >consent references unknown parameter
 :compiler/tests/semantics/actor_sendable_boundary_test.go
 <array element type '[63]i32' is not supported
->actor state requires a sendable value: E_ACTOR_SENDABLE_V1 at $.state.item[63].item[62]: descriptor
-+  item cap exceeded
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.state.item[63].item
++ [62]: descriptor item cap exceeded
 <array element type '[64]i32' is not supported
 >actor state requires a bounded, inline sendable value
 <array element type 'ptr' is not supported
