@@ -51,7 +51,8 @@ uses alloc, io, link, mem:
     c = raw.open(s.port)
     raw.send(c, "HEAD /trail HTTP/1.1\r\nHost: x\r\n\r\nGET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
     raw.read(c, "plain", 2000)
-    proof = raw.has(c, "Content-Length: 13\r\n") && !raw.has(c, "trail") && raw.has(c, "\r\n\r\nplain")
+    proof = raw.has(c, "Content-Length: 13\r\n") && !raw.has(c, "trail") &&
+        raw.has(c, "\r\n\r\nplain")
     raw.close(c)
     stand.check(s, proof, "HEAD has no body and a pipelined request follows")
 

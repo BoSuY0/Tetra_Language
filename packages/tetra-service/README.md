@@ -1,0 +1,256 @@
+# tetra-service
+
+A service host for Linux x64, written in Tetra. A handler is a chain of small functions. Each
+function returns the next operation: a query, a transaction step, a timer, an outbound call or a
+reply. The host waits for the result and then calls the next function with it. Handlers contain
+no `unsafe` code, pointers, system calls or event loops.
+
+## Tutorial
+
+This service answers a greeting and stores notes. The complete file is
+[tutorial/notes.t4](tutorial/notes.t4).
+
+`Work` is what one request remembers between its steps. Every request starts with a fresh copy.
+
+```tetra
+module tutorial.notes
+
+import service.error as error
+import service.host as svc
+
+struct Work:
+    title: svc.Text
+
+typealias Exchange = svc.Exchange
+typealias Next = svc.Next<Work>
+
+func hello(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let name = try svc.path(x, "name")
+    svc.open_object(x, "")
+    svc.field(x, "hello", name)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+```
+
+A step that needs the database binds its parameters and names the step that continues:
+
+```tetra
+func create(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let input = try svc.object(x)
+    w.title = try svc.member_string(x, input, "title", 1, 200)
+    svc.bind(x, w.title)
+    return svc.query(x, "INSERT INTO notes (title) VALUES ($1) RETURNING id", 1, created)
+
+func created(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.internal)
+    let id = svc.cell_long(x, 0)
+    svc.open_object(x, "")
+    svc.field_long(x, "id", id)
+    svc.field(x, "title", w.title)
+    svc.close_object(x)
+    return svc.send<Work>(x, 201)
+```
+
+`main` registers the routes and runs until SIGTERM:
+
+```tetra
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var app = svc.service(fresh())
+    svc.get(app, "/hello/{name}", hello)
+    svc.post(app, "/notes", create)
+    svc.body_limit(app, 2048)
+    return svc.run(app)
+```
+
+Build and run it from the repository root:
+
+```sh
+./tetra build -O2 -I . -I packages/tetra-service --actor-workers=1 -l ssl -l crypto \
+    -o notes packages/tetra-service/tutorial/notes.t4
+SERVICE_LISTEN=127.0.0.1:8080 ./notes
+curl http://127.0.0.1:8080/hello/Ada
+```
+
+`/notes` needs `SERVICE_DB_HOST` and its companions from the table below. Without them it answers
+500 and `/hello` still works.
+
+[orders/](orders/) is a larger example: bearer tokens, a conditional stock update, an order and an
+outbox row in one transaction, and a call to an HTTPS peer after the commit.
+
+## Handlers
+
+| Step returns | Meaning |
+| --- | --- |
+| `query(x, sql, max_rows, then)` | One statement with the bound parameters. |
+| `begin(x, then)`, `commit(x, then)`, `rollback(x, then)` | A transaction on one session. |
+| `sleep(x, ms, then)` | Continue later. |
+| `fetch(x, upstream, target, then)` | GET from a configured upstream. |
+| `submit(x, upstream, target, then)` | POST the JSON written so far. |
+| `receive(x, then)` | The next part of a streamed request body. |
+| `stream(x, status, type, then)`, `flush(x, then)`, `finish(x)` | A streamed response. |
+| `send(x, status)` | The written text as the whole response. |
+| `jump(x, then)` | Another step at once. |
+| `forward(x)` | Middleware only: go on. |
+| `done(x)` | Jobs only: success. |
+
+- `otherwise(next, step)` handles a failure of one operation. `failure(x)` tells what happened.
+  Without it, the request ends with the matching error response.
+- `within(x, ms)` gives the next outbound call less time than the request has left.
+- A disconnect, a deadline or an error before `commit` rolls the transaction back. The session
+  returns to the pool clean, or the pool replaces it.
+- No operation may leave the database while a transaction is open. The host refuses it.
+- The host never repeats a statement or a POST. A lost connection during `commit` gives
+  `unknown_outcome`, so let clients send an idempotency key.
+- `svc.Text` values live in the request arena until the reply is complete. `mark` and `rewind`
+  release them earlier in long loops.
+- For a streaming route, finish reading before the response starts.
+
+Input: `path`, `query_value`, `header`, `bearer`, `object`, `member_string`, `member_number`,
+`element`, `text`, `integer`, `long`. A bad value gives 400 with the field name and never repeats
+the value. Output: `open_object`, `field`, `field_number`, `field_long`, `field_true`, `item`,
+`write`, `write_text`, `set_header`, `media`.
+
+## Routes, middleware and jobs
+
+```tetra
+svc.before(app, authenticate)       // applies to every later route
+svc.after(app, add_header)          // runs before the response head, also for errors
+svc.get(app, "/files/{name}", file)
+svc.deadline(app, 60000)            // options change the route added last
+svc.stream_body(app, 50000000)
+let mail = svc.job(app, send_mail)  // start it with svc.enqueue(x, mail, payload)
+svc.every(app, 500, deliver)
+```
+
+- A literal segment wins over a parameter. An unknown path gives 404. A known path with another
+  method gives 405 with `Allow`. HEAD uses the GET route.
+- The host keeps a valid `X-Request-Id` or creates one, and returns it with every reply.
+- Errors look like `{"error":{"code":"invalid_input","field":"title","request_id":"..."}}`.
+- The job queue lives in memory and refuses work when full. Use an outbox row for work that must
+  survive a crash. A scheduled job runs in the first worker and never overlaps itself.
+- `/healthz`, `/readyz` and `/metrics` answer even when every request slot is busy. They are
+  public on the service address, so hide them at the proxy if that matters.
+
+| Code | Status | Cause |
+| --- | --- | --- |
+| `invalid_input` | 400 | A missing or bad value. |
+| `unauthorized`, `forbidden` | 401, 403 | Thrown by a handler or middleware. |
+| `not_found`, `conflict` | 404, 409 | Thrown by a handler. |
+| `request_timeout` | 408 | The body stopped arriving. |
+| `too_large` | 413 | The body exceeds the limit of the route. |
+| `unsupported_media_type` | 415 | A JSON route got another type. |
+| `overloaded`, `unavailable` | 503 | No free slot or session, or no database. |
+| `deadline_exceeded` | 504 | The request deadline passed. |
+| `upstream_failed` | 502 | An outbound call failed. |
+| `unknown_outcome`, `internal` | 500 | A lost commit, or a bug in a handler. |
+
+## Configuration
+
+Only environment variables that start with `SERVICE_` count. An unknown name, a bad value or a
+contradiction stops the start with exit code 78 and names the variable, never the value. Exit
+code 3 means that a file, address or host does not work.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SERVICE_LISTEN` | `127.0.0.1:8080` | IPv4, `[::1]` or `[::]` with a port. Zero picks one. |
+| `SERVICE_WORKERS` | 1 | Worker processes. |
+| `SERVICE_CLIENTS` | 256 | Client connections of one worker. |
+| `SERVICE_REQUESTS` | 128 | Requests in progress in one worker. |
+| `SERVICE_HEAD_BYTES` | 8192 | Request head limit. |
+| `SERVICE_BODY_BYTES` | 65536 | Buffered body limit. A route can change it. |
+| `SERVICE_STREAM_BYTES` | 67108864 | Largest streamed body. |
+| `SERVICE_REPLY_BYTES` | 65536 | Buffered reply and one streamed part. |
+| `SERVICE_ARENA_BYTES` | 65536 | Texts and rows of one request. |
+| `SERVICE_REQUEST_MS` | 10000 | Request deadline. |
+| `SERVICE_IDLE_MS` | 30000 | Idle connection and head timeout. |
+| `SERVICE_DRAIN_MS` | 10000 | Time to finish after SIGTERM. |
+| `SERVICE_JOB_SLOTS`, `SERVICE_JOB_QUEUE` | 2, 64 | Running and waiting jobs. |
+| `SERVICE_MEMORY_KIB` | 524288 | Memory above which readiness fails. |
+| `SERVICE_DB_HOST`, `SERVICE_DB_PORT` | none, 5432 | The host turns the database on. |
+| `SERVICE_DB_NAME`, `SERVICE_DB_USER` | none | Required with a host. |
+| `SERVICE_DB_PASSWORD_FILE` | none | Required. Only its owner may have access. |
+| `SERVICE_DB_CA`, `SERVICE_DB_TLS_NAME` | system, host | Trust file and certificate name. |
+| `SERVICE_DB_POOL` | 4 | Sessions of one worker. |
+| `SERVICE_DB_WAIT_MS` | 1000 | Longest wait for a session. |
+| `SERVICE_DB_CONNECT_MS` | 3000 | Connection timeout. |
+| `SERVICE_UPSTREAM<n>_URL` | none | Upstream 1 to 4, `http://` or `https://`. |
+| `SERVICE_UPSTREAM<n>_ADDRESS` | from DNS | Fixed address. |
+| `SERVICE_UPSTREAM<n>_CA` | system | Trust file. |
+| `SERVICE_UPSTREAM<n>_TOKEN_FILE` | none | Bearer token for each call. |
+| `SERVICE_UPSTREAM<n>_CONNECTIONS` | 8 | Connections of one worker. |
+
+SIGTERM or SIGINT starts the drain: idle connections close, running requests finish and the
+process exits with status 0. A second signal exits at once. Set these for the database role, so
+that PostgreSQL stops the work of a client that is gone:
+
+```sql
+ALTER ROLE app SET client_connection_check_interval = '250ms';
+ALTER ROLE app SET idle_in_transaction_session_timeout = '15s';
+```
+
+## Decisions
+
+**Steps and not a task for each request.** Both models ran the same five steps against two
+sessions with one scheduler worker (`prototype/compare.t4`, 20000 requests, three rounds):
+
+| Clients | Steps, requests/s | Tasks, requests/s | Steps p99 | Tasks p99 | KiB, steps/tasks |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 7741-8530 | 5018-5056 | 0.29-0.36 ms | 0.49-0.55 ms | 10300/10300 |
+| 16 | 9438-10820 | 5438-5906 | 2.7-4.1 ms | 5.0-6.2 ms | 10370/10450 |
+| 128 | 6595-6915 | 3795-3829 | 28-29 ms | 51-56 ms | 10800/11300 |
+| 250 | 4064-4731 | 2441-2631 | 79-86 ms | 138-142 ms | 11300/12400 |
+
+Tasks read better, because locals survive a wait. Steps are faster, use less memory, and let the
+host see every wait, so a deadline or a disconnect can end a request at any point.
+
+**One inherited listener and not `SO_REUSEPORT`.** `prototype/listener.t4` connects 64 clients to
+four listeners and lets one worker die before it accepts. With `SO_REUSEPORT`, the 15 to 20
+clients in its queue are reset. With one shared queue, all 64 are served. A worker that is ahead
+of another waits 1 ms before it accepts, which gave 16, 17, 16 and 16 of 65 connections.
+
+The parent process owns the listener and replaces a worker that dies after 100 ms, then 200 ms and
+so on up to 5 s. A worker that ran for 10 s starts again at 100 ms.
+
+## Measurements
+
+100000 requests of the order service: half list or read orders, a fifth create one, the rest
+are other reads and requests that must fail. TLS to PostgreSQL and to the peer, two sessions for
+each worker, everything on one shared machine. The numbers cover the last 90000.
+
+MEASUREMENTS
+
+"Fast commit" sets `synchronous_commit = off`, which shows the cost of the service without the
+disk. Resident memory and descriptors did not grow.
+
+## Checks
+
+```sh
+./tetra test --require-tests packages/tetra-service
+```
+
+The drivers start a private PostgreSQL, an HTTPS peer and the service, and stop them again. Build
+`orders/main.t4` as `orders`, `drivers/peer.t4` as `peer` and `drivers/probe.t4` as `probe` with
+the build command above. Then run each driver in a fresh directory next to them, with mode 0700:
+
+| Driver | What it proves |
+| --- | --- |
+| `drivers/orders.t4` | Locks, cancellation, deadlines, overload, restart of PostgreSQL. |
+| `drivers/features.t4` | Routing, protocol errors, streaming, timers, jobs, drain. |
+| `drivers/workers.t4` | Sharing, crashes, backoff, a group stop. |
+| `drivers/settings.t4` | Refused configuration, no secret in any output. |
+| `drivers/mixed.t4` | Volume. Arguments: workers, sessions, clients, requests, 0 for fast commit. |
+
+## Limits
+
+- Linux x64 only. Clients speak plain HTTP/1.1, so put a TLS proxy in front.
+- Addresses of the database and the upstreams are resolved once, at the start.
+- PostgreSQL and HTTPS peers must offer TLS 1.3.
+- Outbound calls are GET, or POST with JSON, without own headers. An answer is at most 8 MiB.
+- Statement errors carry no SQLSTATE. Detect conflicts in SQL, for example with `ON CONFLICT`.
+- The log gives the cause of a failed statement, but the pool hides why it cannot connect.
+- A client that closes its sending side counts as gone.
+- A request head that stops halfway ends without an answer.
+- If the parent process is killed, its workers end at once.
+- [gaps/](gaps/) has a small program for each compiler and library limit met here.

@@ -1,0 +1,15 @@
+// Limit: a slice view over memory from mmap traps with exit code 70 on its first
+// access, while pointer reads of the same bytes work. Expected exit code 0.
+module gaps.mapped_slice
+
+import lib.core.wire as wire
+
+func main() -> Int
+uses capability, io, mem:
+    var page = wire.allocate(4096)
+    wire.put_byte(page, 0, 7u8)
+    unsafe:
+        let data = wire.write_ptr(page, 0, 4096)
+        let memory = core.cap_mem()
+        let bytes = core.raw_slice_u8_from_parts(data, 4096, memory)
+        return bytes[0] as Int - 7

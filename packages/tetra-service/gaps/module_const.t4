@@ -1,0 +1,10 @@
+// Limit: a module constant cannot name a constant of another module. Expected to build
+// and exit 0. The package repeats such values as literals.
+module gaps.module_const
+
+import lib.core.net.reactor as r
+
+const READ: Int = r.READ
+
+func main() -> Int:
+    return READ - r.READ

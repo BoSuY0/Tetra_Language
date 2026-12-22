@@ -10,7 +10,10 @@ func load(out: inout wire.Buffer, text: borrow String) -> Int:
 
 test "hosts matches any alias and ignores comments":
     var data = wire.allocate(4096)
-    let size = load(data, "# 9.9.9.9 db\n::1 db\n10.0.0.7\tdb.internal  DB # other\n10.0.0.8 other\n")
+    let size = load(
+        data,
+        "# 9.9.9.9 db\n::1 db\n10.0.0.7\tdb.internal  DB # other\n10.0.0.8 other\n"
+    )
     let hit = names.hosts(data, size, wire.text_view("db"), 5432)
     expect hit.status == 0
     expect net.same_address(hit.address, net.ipv4(0xa000007u32, 5432))
@@ -22,7 +25,10 @@ test "hosts matches any alias and ignores comments":
 
 test "resolver configuration skips IPv6 servers":
     var data = wire.allocate(4096)
-    let size = load(data, "search example\nnameserver ::1\nnameserver  127.0.0.53\nnameserver 1.1.1.1")
+    let size = load(
+        data,
+        "search example\nnameserver ::1\nnameserver  127.0.0.53\nnameserver 1.1.1.1"
+    )
     let hit = names.server(data, size)
     expect hit.status == 0
     expect net.same_address(hit.address, net.ipv4(0x7f000035u32, 53))

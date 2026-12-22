@@ -1,0 +1,15 @@
+// Limit: with the package manifest in force, the blocking dial accepts only literal
+// ports, so a configured or kernel-chosen peer needs begin_connect and finish_connect.
+// Expected to build when the manifest allows dynamic endpoints. It has no such entry.
+module gaps.dynamic_dial
+
+import lib.core.net.socket as net
+
+func main() -> Int
+uses io:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 100)
+    var client = net.tcp_connect(net.loopback4(net.local_port(listener)), 100)
+    let status = client.status
+    net.close(client)
+    net.close_listener(listener)
+    return status

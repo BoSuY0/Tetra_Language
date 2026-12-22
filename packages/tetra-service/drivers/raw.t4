@@ -22,7 +22,11 @@ uses io:
             linux.syscall3(7u64, 0u64, 0u64, 1u64)
         status = net.finish_connect(socket)
     return Raw(
-        socket: socket, work: w.allocate(64), out: w.allocate(1048576), size: 0, closed: false
+        socket: socket,
+        work: w.allocate(64),
+        out: w.allocate(1048576),
+        size: 0,
+        closed: false
     )
 
 pub func close(c: inout Raw) -> void
