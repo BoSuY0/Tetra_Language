@@ -1,0 +1,269 @@
+// API keys in PostgreSQL. A key reads PREFIX_ID_SECRET: the prefix helps secret scanners, the
+// ID of 24 hex digits may appear in logs, and the secret of 43 characters is shown once. The
+// database holds only its SHA-256. Install sql/auth.sql.
+module auth.apikey
+
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.refusal as refusal
+import auth.store as store
+import lib.core.postgres.client as pg
+import lib.core.wire as wire
+
+// Working memory of one worker. The fields of the last accepted key stay readable until the
+// next call that uses the database.
+pub struct Keys:
+    prefix: wire.Buffer
+    work: wire.Buffer
+    values: pg.Parameters
+    owner: Int
+    tenant: Int
+    scopes: Int
+    found: Bool
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub const ID: Int = 24
+pub const MAX_PREFIX: Int = 16
+pub const MAX_SCOPES: Int = 1024
+const TAIL: Int = 68
+const OWNER: Int = 0
+const TENANT: Int = 256
+const HASH: Int = 512
+const SCOPES: Int = 640
+
+func lower_or_digit(c: Int) -> Bool:
+    return c >= 97 && c <= 122 || c >= 48 && c <= 57
+
+// Take a prefix of 1 to 16 lower-case letters and digits, for example "acme".
+pub func open(prefix: wire.View) -> Keys throws Error
+uses io:
+    if !wire.valid_view(prefix) || prefix.len < 1 || prefix.len > MAX_PREFIX:
+        throw refusal.of(Reason.malformed)
+    for i in 0..<prefix.len:
+        if !lower_or_digit(wire.view_byte(prefix, i)):
+            throw refusal.of(Reason.malformed)
+    var k = Keys(
+        prefix: wire.allocate(prefix.len),
+        work: wire.allocate(SCOPES + MAX_SCOPES),
+        values: pg.parameters(4096),
+        owner: 0,
+        tenant: 0,
+        scopes: 0,
+        found: false,
+    )
+    if k.work.status != 0 || k.values.status != 0 || !wire.put_view(k.prefix, 0, prefix):
+        throw refusal.of(Reason.unavailable)
+    return k
+
+pub func close(k: inout Keys) -> void
+uses io:
+    wire.close(k.prefix)
+    wire.close(k.work)
+    pg.close_parameters(k.values)
+    k.found = false
+
+// A scope is 1 to 64 lower-case letters, digits, dots, colons, dashes or underscores. It has
+// no wildcards: a key can do exactly what its list says.
+func scope(text: wire.View, start: Int, end: Int) -> void throws Error:
+    if end - start < 1 || end - start > 64:
+        throw refusal.of(Reason.malformed)
+    for i in start..<end:
+        let c = wire.view_byte(text, i)
+        if !lower_or_digit(c) && c != 46 && c != 58 && c != 45 && c != 95:
+            throw refusal.of(Reason.malformed)
+
+// Check a list of scopes with one space between two. An empty list is refused.
+func scope_list(text: wire.View) -> void throws Error:
+    if !wire.valid_view(text) || text.len < 1 || text.len > MAX_SCOPES:
+        throw refusal.of(Reason.malformed)
+    var start = 0
+    for i in 0..<text.len + 1:
+        if i == text.len || wire.view_byte(text, i) == 32:
+            try scope(text, start, i)
+            start = i + 1
+
+// Write a new key text and bind its ID and the hash of its secret.
+func compose(k: inout Keys, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses io, link:
+    let prefix = wire.capacity(k.prefix)
+    let first = at + prefix + 1
+    if !wire.fits(out, at, prefix + 1 + TAIL):
+        throw refusal.of(Reason.limit)
+    wire.copy(out, at, k.prefix, 0, prefix)
+    wire.put_byte(out, first - 1, 95u8)
+    var raw = wire.allocate(12)
+    defer:
+        wire.close(raw)
+    try crypto.random(raw, 0, 12)
+    for i in 0..<ID:
+        var half = wire.byte_at(raw, i / 2) / 16
+        if i % 2 == 1:
+            half = wire.byte_at(raw, i / 2) % 16
+        if half > 9:
+            half += 39
+        wire.put_byte(out, first + i, (48 + half) as u8)
+    wire.put_byte(out, first + ID, 95u8)
+    let end = try store.new_secret(out, first + ID + 1)
+    try store.bind(k.values, wire.view(out, first, ID))
+    try store.bind_hash(k.values, wire.view(out, first + ID + 1, store.SECRET_TEXT))
+    return end
+
+const CREATE: String = "SELECT auth.key_create($1, $2, $3, $4, $5, $6::bigint, $7::bigint)"
+
+// Issue a key that lives for the given seconds, at most two years, and write it. Show it once:
+// it cannot be read back.
+pub func issue(
+    k: inout Keys,
+    db: inout pg.Connection,
+    owner: wire.View,
+    tenant: wire.View,
+    scopes: wire.View,
+    seconds: Int,
+    now: i64,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int throws Error
+uses io, link:
+    k.found = false
+    try store.name(owner)
+    try store.name(tenant)
+    try scope_list(scopes)
+    try lifetime(seconds)
+    store.start(k.values)
+    let end = try compose(k, out, at)
+    try store.bind(k.values, owner)
+    try store.bind(k.values, tenant)
+    try store.bind(k.values, scopes)
+    try store.bind_number(k.values, now)
+    try store.bind_number(k.values, now + seconds as i64)
+    try store.changed(db, CREATE, k.values)
+    return end
+
+func lifetime(seconds: Int) -> void throws Error:
+    if seconds < 1 || seconds > 63072000:
+        throw refusal.of(Reason.limit)
+
+// Return the offset of the ID if the text has the form of a key, or refuse it.
+func id_offset(k: borrow Keys, text: wire.View) -> Int throws Error:
+    let prefix = wire.capacity(k.prefix)
+    if !wire.valid_view(text) || text.len != prefix + 1 + TAIL:
+        throw refusal.of(Reason.credential)
+    for i in 0..<prefix:
+        if wire.view_byte(text, i) != wire.byte_at(k.prefix, i):
+            throw refusal.of(Reason.credential)
+    if wire.view_byte(text, prefix) != 95 || wire.view_byte(text, prefix + 1 + ID) != 95:
+        throw refusal.of(Reason.credential)
+    for i in 0..<ID:
+        let c = wire.view_byte(text, prefix + 1 + i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            throw refusal.of(Reason.credential)
+    return prefix + 1
+
+func part(text: wire.View, at: Int, count: Int) -> wire.View:
+    unsafe:
+        return wire.View(data: text.data.offset(at as isize), len: count)
+
+const FIND: String = "SELECT * FROM auth.key_find($1, $2::bigint)"
+
+// Accept a live key and return its expiry. The secret is compared in constant time. Unknown,
+// wrong, expired and revoked keys give the same refusal.
+pub func check(k: inout Keys, db: inout pg.Connection, text: wire.View, now: i64) -> i64
+throws Error
+uses io, link:
+    k.found = false
+    let id = try id_offset(k, text)
+    store.start(k.values)
+    try store.bind(k.values, part(text, id, ID))
+    try store.bind_number(k.values, now)
+    if !(try store.first(db, FIND, k.values)):
+        throw refusal.of(Reason.credential)
+    let hash = try store.text(db, 0, k.work, HASH) - HASH
+    k.owner = try store.text(db, 1, k.work, OWNER) - OWNER
+    k.tenant = try store.text(db, 2, k.work, TENANT) - TENANT
+    k.scopes = try store.text(db, 3, k.work, SCOPES) - SCOPES
+    var given = wire.allocate(80)
+    defer:
+        crypto.destroy(given)
+    let expires = try store.number(db, 4, given)
+    try store.drain(db)
+    let end = try store.hash_text(part(text, id + ID + 1, store.SECRET_TEXT), given)
+    if !crypto.equal(wire.view(given, 32, end - 32), wire.view(k.work, HASH, hash)):
+        throw refusal.of(Reason.credential)
+    k.found = true
+    return expires
+
+pub func owner(k: borrow Keys) -> wire.View throws Error:
+    if !k.found:
+        throw refusal.of(Reason.credential)
+    return wire.view(k.work, OWNER, k.owner)
+
+pub func tenant(k: borrow Keys) -> wire.View throws Error:
+    if !k.found:
+        throw refusal.of(Reason.credential)
+    return wire.view(k.work, TENANT, k.tenant)
+
+// Refuse the request unless the accepted key lists exactly this scope.
+pub func require(k: borrow Keys, wanted: wire.View) -> void throws Error:
+    if !k.found:
+        throw refusal.of(Reason.credential)
+    let list = wire.view(k.work, SCOPES, k.scopes)
+    var start = 0
+    for i in 0..<list.len + 1:
+        if i == list.len || wire.view_byte(list, i) == 32:
+            if i > start && doc.same(part(list, start, i - start), wanted):
+                return
+            start = i + 1
+    throw refusal.of(Reason.forbidden)
+
+const ROTATE: String = "SELECT auth.key_rotate($3, $4, $1, $2, $5::bigint, $6::bigint, $7::bigint)"
+
+// Issue a successor with the same owner and scopes and write it. The old key stays valid for
+// overlap seconds, at most 30 days, so that clients can change over. Zero ends it now. A key
+// can be rotated once; rotate its successor next.
+pub func rotate(
+    k: inout Keys,
+    db: inout pg.Connection,
+    tenant: wire.View,
+    id: wire.View,
+    seconds: Int,
+    overlap: Int,
+    now: i64,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int throws Error
+uses io, link:
+    k.found = false
+    try store.name(tenant)
+    try store.name(id)
+    try lifetime(seconds)
+    if overlap < 0 || overlap > 2592000:
+        throw refusal.of(Reason.limit)
+    store.start(k.values)
+    let end = try compose(k, out, at)
+    try store.bind(k.values, tenant)
+    try store.bind(k.values, id)
+    try store.bind_number(k.values, now)
+    try store.bind_number(k.values, now + seconds as i64)
+    try store.bind_number(k.values, overlap as i64)
+    if !(try store.changed(db, ROTATE, k.values)):
+        crypto.cleanse(out, at, end - at)
+        throw refusal.of(Reason.credential)
+    return end
+
+const REVOKE: String = "SELECT auth.key_revoke($1, $2)"
+
+// End a key of this tenant now. Return false if there is no such live key.
+pub func revoke(k: inout Keys, db: inout pg.Connection, tenant: wire.View, id: wire.View) -> Bool
+throws Error
+uses io, link:
+    k.found = false
+    store.start(k.values)
+    try store.bind(k.values, tenant)
+    try store.bind(k.values, id)
+    return try store.changed(db, REVOKE, k.values)
+
+// The public ID inside a key text, for lists and logs.
+pub func id_of(k: borrow Keys, text: wire.View) -> wire.View throws Error:
+    return part(text, try id_offset(k, text), ID)

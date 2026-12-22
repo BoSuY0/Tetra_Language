@@ -245,6 +245,26 @@ uses io, link:
     wire.close(c.scratch)
     return clean
 
+// Run a file of statements with psql and stop at the first error.
+pub func load(c: inout Cluster, file: wire.View) -> Bool
+uses io, link:
+    var cmd = tool("/usr/bin/psql")
+    let end = enc.unsigned(c.scratch, 0, c.port, 10)
+    proc.env(cmd, "PGHOST", "127.0.0.1")
+    proc.env_view(cmd, "PGPORT", wire.view(c.scratch, 0, end))
+    proc.env(cmd, "PGUSER", "tetra")
+    proc.env_view(cmd, "PGPASSWORD", wire.view(c.secret, 0, SECRET))
+    proc.env(cmd, "PGSSLMODE", "verify-ca")
+    proc.env(cmd, "PGSSLROOTCERT", "db.pem")
+    proc.arg(cmd, "-Xq")
+    proc.arg(cmd, "-v")
+    proc.arg(cmd, "ON_ERROR_STOP=1")
+    proc.arg(cmd, "-d")
+    proc.arg(cmd, "postgres")
+    proc.arg(cmd, "-f")
+    proc.arg_view(cmd, file)
+    return run(cmd)
+
 // Run one statement without parameters or rows.
 pub func execute(db: inout pg.Connection, sql: borrow String) -> Bool
 uses io, link:

@@ -1,0 +1,524 @@
+// Sessions and API keys against a real PostgreSQL over TLS: life cycle, races between
+// connections, and a search of the server's files and log for secrets.
+// Arguments: cookie and CSRF round trips, path of auth.sql.
+module drivers.records
+
+import auth.apikey as apikey
+import auth.doc as doc
+import auth.refusal as refusal
+import auth.session as session
+import auth.store as store
+import drivers.cluster as cluster
+import drivers.kit as kit
+import drivers.tally as tally
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.sync.thread as thread
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const NOW: i64 = 1700000000i64
+const RACES: Int = 100
+
+struct Bench:
+    db: pg.Connection
+    sessions: session.Sessions
+    keys: apikey.Keys
+    // Every secret made here, one per line.
+    secrets: wire.Buffer
+    used: Int
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func secret_key() -> wire.View:
+    return v("0123456789abcdef0123456789abcdef")
+
+func remember(b: inout Bench, secret: wire.View) -> void:
+    wire.put_view(b.secrets, b.used, secret)
+    wire.put_byte(b.secrets, b.used + secret.len, 10u8)
+    b.used += secret.len + 1
+
+// Start a session and return its ID, which lives in b.secrets.
+func begin(b: inout Bench, who: borrow String, place: borrow String, now: i64) -> wire.View
+throws Error
+uses io, link:
+    let at = b.used
+    let end = try session.create(b.sessions, b.db, v(who), v(place), now, b.secrets, at)
+    wire.put_byte(b.secrets, end, 10u8)
+    b.used = end + 1
+    return wire.view(b.secrets, at, end - at)
+
+func looks(b: inout Bench, id: wire.View, now: i64) -> String throws Error
+uses io, link:
+    try session.find(b.sessions, b.db, id, now)
+    return "accepted"
+
+func look(b: inout Bench, id: wire.View, now: i64) -> String
+uses io, link:
+    return catch looks(b, id, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func rotates(b: inout Bench, id: wire.View, now: i64) -> String throws Error
+uses io, link:
+    let at = b.used
+    let end = try session.rotate(b.sessions, b.db, id, now, b.secrets, at)
+    wire.put_byte(b.secrets, end, 10u8)
+    b.used = end + 1
+    return "accepted"
+
+func rotate(b: inout Bench, id: wire.View, now: i64) -> String
+uses io, link:
+    return catch rotates(b, id, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func session_life(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    let id = try begin(b, "ann", "acme", NOW)
+    tally.check(t, "ID of 43 characters", id.len == 43)
+    let times = try session.find(b.sessions, b.db, id, NOW + 10i64)
+    tally.check(t, "times", times.created == NOW && times.seen == NOW &&
+        times.expires == NOW + 7200i64)
+    tally.check(t, "subject", doc.same(try session.subject(b.sessions), v("ann")))
+    tally.check(t, "tenant", doc.same(try session.tenant(b.sessions), v("acme")))
+    tally.check(t, "last use not written yet", (try session.find(b.sessions, b.db, id, NOW +
+        59i64)).seen == NOW)
+    tally.same(t, "idle limit", look(b, id, NOW + 599i64), "accepted")
+    tally.check(t, "last use written", (try session.find(b.sessions, b.db, id, NOW + 600i64)).seen
+        == NOW + 599i64)
+    tally.same(t, "one second before idle expiry", look(b, id, NOW + 1198i64), "accepted")
+    tally.same(t, "idle expiry", look(b, id, NOW + 1798i64), "wrong_credential")
+    let busy = try begin(b, "ann", "acme", NOW)
+    var now = NOW
+    while now < NOW + 7200i64:
+        tally.same(t, "session in use", look(b, busy, now), "accepted")
+        now += 300i64
+    tally.same(t, "absolute expiry", look(b, busy, NOW + 7200i64), "wrong_credential")
+    tally.same(t, "rotation after expiry", rotate(b, busy, NOW + 7200i64), "wrong_credential")
+    tally.same(t, "future clock", look(b, busy, NOW - 5i64), "accepted")
+
+func session_ids(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    let id = try begin(b, "bob", "acme", NOW)
+    tally.same(t, "unknown ID", look(b, v("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), NOW),
+        "wrong_credential")
+    tally.same(t, "empty ID", look(b, v(""), NOW), "wrong_credential")
+    tally.same(t, "injection", look(b, v("' OR 1=1 --aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), NOW),
+        "wrong_credential")
+    tally.same(t, "short ID", look(b, wire.View(data: id.data, len: 42), NOW), "wrong_credential")
+    let at = b.used
+    tally.same(t, "rotate", rotate(b, id, NOW + 5i64), "accepted")
+    let next = wire.view(b.secrets, at, 43)
+    tally.same(t, "old ID", look(b, id, NOW + 5i64), "wrong_credential")
+    tally.same(t, "new ID", look(b, next, NOW + 5i64), "accepted")
+    tally.check(t, "same subject", doc.same(try session.subject(b.sessions), v("bob")))
+    tally.check(t, "rotation keeps the start", (try session.find(b.sessions, b.db, next, NOW +
+        5i64)).created == NOW)
+    tally.check(t, "revoke", try session.revoke(b.sessions, b.db, next))
+    tally.check(t, "revoke again", !(try session.revoke(b.sessions, b.db, next)))
+    tally.same(t, "revoked", look(b, next, NOW + 5i64), "wrong_credential")
+    let one = try begin(b, "eve'); DROP TABLE auth.sessions; --", "tenant \"1\"", NOW)
+    tally.same(t, "odd names", look(b, one, NOW), "accepted")
+    tally.check(t, "odd names kept", doc.same(try session.subject(b.sessions),
+        v("eve'); DROP TABLE auth.sessions; --")))
+    tally.same(t, "NUL name", starting(b, "a\x00b"), "malformed")
+    tally.same(t, "empty name", starting(b, ""), "malformed")
+    tally.same(t, "invalid UTF-8", starting(b, "\xff\xfe"), "malformed")
+    tally.same(t, "still connected", look(b, one, NOW), "accepted")
+
+func starts(b: inout Bench, who: borrow String) -> String throws Error
+uses io, link:
+    try begin(b, who, "acme", NOW)
+    return "accepted"
+
+func starting(b: inout Bench, who: borrow String) -> String
+uses io, link:
+    return catch starts(b, who):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func session_groups(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    let one = try begin(b, "cat", "acme", NOW)
+    let two = try begin(b, "cat", "acme", NOW)
+    let other = try begin(b, "cat", "other", NOW)
+    let dan = try begin(b, "dan", "acme", NOW)
+    tally.check(t, "end all of one account",
+        try session.revoke_all(b.sessions, b.db, v("cat"), v("acme")) == 2i64)
+    tally.same(t, "first ended", look(b, one, NOW), "wrong_credential")
+    tally.same(t, "second ended", look(b, two, NOW), "wrong_credential")
+    tally.same(t, "other tenant lives", look(b, other, NOW), "accepted")
+    tally.same(t, "other subject lives", look(b, dan, NOW), "accepted")
+    let live = try begin(b, "dan", "acme", NOW + 100000i64)
+    let swept = try session.sweep(b.sessions, b.db, NOW + 100000i64)
+    tally.check(t, "sweep", swept >= 4i64)
+    tally.check(t, "sweep again", try session.sweep(b.sessions, b.db, NOW + 100000i64) == 0i64)
+    tally.same(t, "live one stays", look(b, live, NOW + 100000i64), "accepted")
+
+func forged(b: borrow Bench, id: wire.View, token: wire.View) -> String throws Error
+uses io, link:
+    try session.check_csrf(b.sessions, id, token)
+    return "accepted"
+
+func csrf_says(b: borrow Bench, id: wire.View, token: wire.View) -> String
+uses io, link:
+    return catch forged(b, id, token):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func cookie_says(header: borrow String) -> String:
+    return catch cookie_reads(header):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func cookie_reads(header: borrow String) -> String throws Error:
+    let id = try session.read_cookie(v(header))
+    if !doc.same(id, v("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")):
+        return "another value"
+    return "accepted"
+
+func cookies(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses alloc, io, link, mem:
+    let good = "__Host-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    let twice = "__Host-session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    tally.same(t, "one cookie", cookie_says(good), "accepted")
+    tally.same(t, "between others", cookie_says("a=b; " + good + "; c=d"), "accepted")
+    tally.same(t, "two sessions", cookie_says(good + "; " + twice), "wrong_credential")
+    tally.same(t, "other name", cookie_says("x" + good), "wrong_credential")
+    tally.same(t, "name without prefix", cookie_says(
+        "session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), "wrong_credential")
+    tally.same(t, "no cookie", cookie_says(""), "wrong_credential")
+    tally.same(t, "cut", cookie_says("__Host-session=AAAA"), "wrong_credential")
+    tally.same(t, "long", cookie_says(good + "A"), "wrong_credential")
+    var out = wire.allocate(512)
+    defer:
+        wire.close(out)
+    let id = v("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    let end = try session.set_cookie(out, 0, id, 7200)
+    let want = good + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=7200"
+    tally.check(t, "Set-Cookie", end == want.len && wire.equals_text(out, 0, want))
+    let gone = try session.clear_cookie(out, 0)
+    let blank = "__Host-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"
+    tally.check(t, "cleared cookie", gone == blank.len && wire.equals_text(out, 0, blank))
+    let stop = try session.csrf(b.sessions, id, out, 100)
+    let token = wire.view(out, 100, stop - 100)
+    tally.same(t, "CSRF token", csrf_says(b, id, token), "accepted")
+    tally.same(t, "CSRF of another session",
+        csrf_says(b, v("BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), token), "forbidden")
+    tally.same(t, "no CSRF token", csrf_says(b, id, v("")), "forbidden")
+    tally.same(t, "cut CSRF token", csrf_says(b, id, wire.view(out, 100, 63)), "forbidden")
+    var other = try session.open(600, 7200, v("another key of 32 bytes is here."))
+    let foreign = try session.csrf(other, id, out, 300)
+    tally.same(t, "CSRF by another key", csrf_says(b, id, wire.view(out, 300, foreign - 300)),
+        "forbidden")
+    session.close(other)
+
+// Random IDs through Set-Cookie, Cookie and CSRF tokens, and one changed character.
+func cookie_rounds(b: borrow Bench, rounds: Int) -> Int throws Error
+uses io, link:
+    var out = wire.allocate(1024)
+    defer:
+        wire.close(out)
+    var r = kit.seeded(3)
+    var wrong = 0
+    for i in 0..<rounds:
+        let id_end = try store.new_secret(out, 0)
+        let id = wire.view(out, 0, id_end)
+        try session.set_cookie(out, 64, id, 60)
+        let back = try session.read_cookie(wire.view(out, 64, 15 + 43))
+        let end = try session.csrf(b.sessions, back, out, 256)
+        let token = wire.view(out, 256, end - 256)
+        if !doc.same(id, back) || csrf_says(b, id, token) != "accepted":
+            wrong += 1
+        let at = 256 + kit.below(r, 64)
+        let old = wire.byte_at(out, at)
+        var next = 65 + kit.below(r, 26)
+        if next == old:
+            next = 48
+        wire.put_byte(out, at, next as u8)
+        if csrf_says(b, id, token) != "forbidden":
+            wrong += 1
+    return wrong
+
+// Issue a key into b.secrets and return its text.
+func issue(b: inout Bench, scopes: borrow String, seconds: Int) -> wire.View throws Error
+uses io, link:
+    let at = b.used
+    let end = try apikey.issue(b.keys, b.db, v("robot"), v("acme"), v(scopes), seconds, NOW,
+        b.secrets, at)
+    wire.put_byte(b.secrets, end, 10u8)
+    b.used = end + 1
+    return wire.view(b.secrets, at, end - at)
+
+func opens(b: inout Bench, key: wire.View, scope: borrow String, now: i64) -> String
+throws Error
+uses io, link:
+    try apikey.check(b.keys, b.db, key, now)
+    try apikey.require(b.keys, v(scope))
+    return "accepted"
+
+func key_says(b: inout Bench, key: wire.View, scope: borrow String, now: i64) -> String
+uses io, link:
+    return catch opens(b, key, scope, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func issues(b: inout Bench, scopes: borrow String, seconds: Int) -> String throws Error
+uses io, link:
+    try issue(b, scopes, seconds)
+    return "accepted"
+
+func issue_says(b: inout Bench, scopes: borrow String, seconds: Int) -> String
+uses io, link:
+    return catch issues(b, scopes, seconds):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func succeeds(b: inout Bench, key: wire.View, tenant: borrow String, overlap: Int) -> String
+throws Error
+uses io, link:
+    let at = b.used
+    let id = try apikey.id_of(b.keys, key)
+    let end = try apikey.rotate(b.keys, b.db, v(tenant), id, 86400, overlap, NOW + 10i64,
+        b.secrets, at)
+    wire.put_byte(b.secrets, end, 10u8)
+    b.used = end + 1
+    return "accepted"
+
+func succeed(b: inout Bench, key: wire.View, tenant: borrow String, overlap: Int) -> String
+uses io, link:
+    return catch succeeds(b, key, tenant, overlap):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func api_keys(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    let key = try issue(b, "orders:read orders:write", 86400)
+    tally.check(t, "key form", key.len == 73 && wire.view_byte(key, 4) == 95)
+    tally.same(t, "first scope", key_says(b, key, "orders:read", NOW), "accepted")
+    tally.same(t, "second scope", key_says(b, key, "orders:write", NOW), "accepted")
+    tally.check(t, "owner", doc.same(try apikey.owner(b.keys), v("robot")))
+    tally.check(t, "tenant", doc.same(try apikey.tenant(b.keys), v("acme")))
+    tally.same(t, "missing scope", key_says(b, key, "orders:delete", NOW), "forbidden")
+    tally.same(t, "scope prefix", key_says(b, key, "orders", NOW), "forbidden")
+    tally.same(t, "two scopes at once", key_says(b, key, "orders:read orders:write", NOW),
+        "forbidden")
+    tally.same(t, "empty scope", key_says(b, key, "", NOW), "forbidden")
+    tally.same(t, "before expiry", key_says(b, key, "orders:read", NOW + 86399i64), "accepted")
+    tally.same(t, "expired", key_says(b, key, "orders:read", NOW + 86400i64), "wrong_credential")
+    var wrong = 0
+    for i in 0..<key.len:
+        let place = b.used - 1 - key.len + i
+        let old = wire.byte_at(b.secrets, place)
+        wire.put_byte(b.secrets, place, (old ^ 1) as u8)
+        if key_says(b, key, "orders:read", NOW) != "wrong_credential":
+            wrong += 1
+        wire.put_byte(b.secrets, place, old as u8)
+    tally.check(t, "one changed character", wrong == 0)
+    tally.same(t, "repaired", key_says(b, key, "orders:read", NOW), "accepted")
+    tally.same(t, "empty key", key_says(b, v(""), "orders:read", NOW), "wrong_credential")
+    tally.same(t, "no scopes", issue_says(b, "", 60), "malformed")
+    tally.same(t, "wildcard", issue_says(b, "orders:*", 60), "malformed")
+    tally.same(t, "two spaces", issue_says(b, "a  b", 60), "malformed")
+    tally.same(t, "no lifetime", issue_says(b, "a", 0), "too_large")
+    tally.same(t, "long lifetime", issue_says(b, "a", 63072001), "too_large")
+
+func key_rotation(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    let key = try issue(b, "a b", 86400)
+    tally.same(t, "rotation by another tenant", succeed(b, key, "other", 60), "wrong_credential")
+    let at = b.used
+    tally.same(t, "rotation", succeed(b, key, "acme", 60), "accepted")
+    let next = wire.view(b.secrets, at, 73)
+    tally.same(t, "second successor", succeed(b, key, "acme", 60), "wrong_credential")
+    tally.same(t, "successor", key_says(b, next, "b", NOW + 10i64), "accepted")
+    tally.same(t, "old key in the overlap", key_says(b, key, "a", NOW + 69i64), "accepted")
+    tally.same(t, "old key after it", key_says(b, key, "a", NOW + 70i64), "wrong_credential")
+    tally.check(t, "foreign revocation", !(try apikey.revoke(b.keys, b.db, v("other"),
+        try apikey.id_of(b.keys, next))))
+    tally.same(t, "still valid", key_says(b, next, "b", NOW + 10i64), "accepted")
+    tally.check(t, "revocation", try apikey.revoke(b.keys, b.db, v("acme"),
+        try apikey.id_of(b.keys, next)))
+    tally.same(t, "revoked", key_says(b, next, "b", NOW + 10i64), "wrong_credential")
+    tally.same(t, "revoked key does not rotate", succeed(b, next, "acme", 60), "wrong_credential")
+
+struct Racer:
+    bench: Bench
+    // RACES session IDs of 43 characters, then as many API keys of 73.
+    targets: wire.Buffer
+
+// Rotate every target once and return the sessions won plus 1000 times the keys won.
+@export("tetra_auth_racer")
+func racer(context: ptr) -> ptr
+uses io, link:
+    var won = 0
+    unsafe:
+        let cell = context as *mut Racer
+        var r = cell.read()
+        for i in 0..<RACES:
+            let id = wire.view(r.targets, i * 43, 43)
+            if rotate(r.bench, id, NOW + 1i64) == "accepted":
+                won += 1
+            let key = wire.view(r.targets, RACES * 43 + i * 73, 73)
+            if succeed(r.bench, key, "acme", 60) == "accepted":
+                won += 1000
+        cell.write(r)
+        return (won as usize) as ptr
+
+func bench(c: borrow cluster.Cluster) -> Bench throws Error
+uses io, link:
+    return Bench(
+        db: cluster.connect(c, 32768),
+        sessions: try session.open(600, 7200, secret_key()),
+        keys: try apikey.open(v("acme")),
+        secrets: wire.allocate(262144),
+        used: 0
+    )
+
+func close(b: inout Bench) -> void
+uses io, link:
+    pg.close(b.db)
+    session.close(b.sessions)
+    apikey.close(b.keys)
+    wire.close(b.secrets)
+
+func finish(worker: inout thread.Thread) -> Int
+uses io, link:
+    let done = thread.join(worker)
+    unsafe:
+        return done.value as usize as Int
+
+// Three connections rotate the same sessions and keys at once. Each must have one winner.
+func races(t: inout tally.Tally, c: borrow cluster.Cluster, b: inout Bench) -> void throws Error
+uses io, link:
+    var targets = wire.allocate(RACES * 116)
+    for i in 0..<RACES:
+        wire.put_view(targets, i * 43, try begin(b, "race", "acme", NOW))
+        wire.put_view(targets, RACES * 43 + i * 73, try issue(b, "a", 86400))
+    var cells = wire.allocate(24576)
+    unsafe:
+        let one = wire.write_ptr(cells, 0, 8192) as *mut Racer
+        let two = wire.write_ptr(cells, 8192, 8192) as *mut Racer
+        let three = wire.write_ptr(cells, 16384, 8192) as *mut Racer
+        one.write(Racer(bench: try bench(c), targets: targets))
+        two.write(Racer(bench: try bench(c), targets: targets))
+        three.write(Racer(bench: try bench(c), targets: targets))
+        let entry = racer as extern "C" fn(ptr) -> ptr
+        var first = thread.spawn(entry, one as ptr)
+        var second = thread.spawn(entry, two as ptr)
+        var third = thread.spawn(entry, three as ptr)
+        let a = finish(first)
+        let d = finish(second)
+        let e = finish(third)
+        kit.report("races won by the first connection", (a % 1000) as i64)
+        kit.report("races won by the second connection", (d % 1000) as i64)
+        kit.report("races won by the third connection", (e % 1000) as i64)
+        tally.check(t, "one winner per session and key", a + d + e == RACES * 1001)
+        var x = one.read()
+        close(x.bench)
+        var y = two.read()
+        close(y.bench)
+        var z = three.read()
+        close(z.bench)
+    wire.close(targets)
+    wire.close(cells)
+
+// Return the exit code of grep: 0 if a line of patterns occurs in the tree, 1 if none does.
+func grep(patterns: borrow String, tree: borrow String) -> Int
+uses io, link:
+    var cmd = cluster.tool("/usr/bin/grep")
+    proc.arg(cmd, "-rqaF")
+    proc.arg(cmd, "-f")
+    proc.arg(cmd, patterns)
+    proc.arg(cmd, tree)
+    var child = proc.spawn_group(cmd, 0)
+    let exit = proc.wait(child)
+    proc.close_command(cmd)
+    return exit.code
+
+// Nothing under db/ (tables, indexes and the write-ahead log) or logs/ may hold a secret. The
+// search must find the hash of a secret, or it would prove nothing.
+func search(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    var hash = wire.allocate(80)
+    defer:
+        wire.close(hash)
+    let end = try store.hash_text(wire.view(b.secrets, 0, 43), hash)
+    tally.check(t, "checkpoint", cluster.execute(b.db, "CHECKPOINT"))
+    cluster.create("hash.txt\x00", wire.view(hash, 32, end - 32))
+    // Search for the secret part of API keys, because their IDs may be logged.
+    var parts = wire.allocate(262144)
+    defer:
+        wire.close(parts)
+    var at = 0
+    var start = 0
+    var count = 0
+    for i in 0..<b.used:
+        if wire.byte_at(b.secrets, i) == 10:
+            wire.copy(parts, at, b.secrets, i - 43, 44)
+            at += 44
+            count += 1
+            start = i + 1
+    cluster.create("secrets.txt\x00", wire.view(parts, 0, at))
+    kit.report("secrets searched for", count as i64)
+    tally.check(t, "hash found in the log", grep("hash.txt", "logs") == 0)
+    tally.check(t, "hash found in the database", grep("hash.txt", "db") == 0)
+    tally.check(t, "no secret in the log", grep("secrets.txt", "logs") == 1)
+    tally.check(t, "no secret in the database", grep("secrets.txt", "db") == 1)
+
+func all(t: inout tally.Tally, c: inout cluster.Cluster, rounds: Int) -> Int throws Error
+uses alloc, io, link, mem:
+    var b = try bench(c)
+    tally.check(t, "connected", b.db.status == 0)
+    try session_life(t, b)
+    try session_ids(t, b)
+    try cookies(t, b)
+    let since = kit.ticks()
+    tally.check(t, "cookies and CSRF tokens", try cookie_rounds(b, rounds) == 0)
+    kit.report("cookie and CSRF round trips", rounds as i64)
+    kit.report("  ns per round", (kit.ticks() - since) / rounds as i64)
+    try api_keys(t, b)
+    try key_rotation(t, b)
+    try races(t, c, b)
+    try search(t, b)
+    try session_groups(t, b)
+    try speed(b)
+    close(b)
+    return 0
+
+func speed(b: inout Bench) -> void throws Error
+uses io, link:
+    let id = try begin(b, "fast", "acme", NOW)
+    let since = kit.ticks()
+    for i in 0..<2000:
+        try session.find(b.sessions, b.db, id, NOW)
+    kit.report("microseconds per session lookup", (kit.ticks() - since) / 2000000i64)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var t = tally.start()
+    var path = wire.allocate(4096)
+    var size = kit.argument(2, path)
+    if size <= 0:
+        size = kit.put(path, 0, "../../../packages/tetra-auth/sql/auth.sql")
+    var c = cluster.start(true)
+    tally.check(t, "cluster", c.status == 0)
+    if c.status == 0:
+        tally.check(t, "schema", cluster.load(c, wire.view(path, 0, size)))
+        // A migration may run twice.
+        tally.check(t, "schema again", cluster.load(c, wire.view(path, 0, size)))
+        let done = catch all(t, c, kit.setting(1, 100000)):
+            case refusal.Refusal.because(why):
+                stopped(t, why)
+        tally.check(t, "clean stop", cluster.stop(c))
+    wire.close(path)
+    return tally.finish(t)
+
+func stopped(t: inout tally.Tally, why: Reason) -> Int
+uses io:
+    tally.same(t, "unexpected refusal", refusal.name(why), "none")
+    return 1
