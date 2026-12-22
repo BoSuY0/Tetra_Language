@@ -1547,11 +1547,14 @@ uses io, link:
         wake(c, q)
     return 0
 
-// For a program that uses the reactor only for this client.
+// For a program that uses the reactor only for this client. A reactor failure
+// gives FAILED without a call.
 pub func next(c: inout Client, q: inout r.Queue, cap: cap.io) -> Turn
 uses io, link, mem, runtime:
     while c.counts.active > 0:
         let event = r.next(q, cap)
+        if event.slot < 0:
+            return problem(event.status)
         let result = advance(c, q, event)
         if result.kind != NONE:
             return result

@@ -256,8 +256,7 @@ uses io, link:
     if c.status == 0:
         for i in 0..<c.options.calls:
             var x = load(c, i)
-            if x.watch != 0u64:
-                r.cancel(q, x.watch)
+            unwatch(q, x)
             link.close(x.link)
             wire.close(x.data)
         for i in 0..<c.counts.idle:
@@ -388,9 +387,10 @@ uses io, link:
     var x = load(c, call.slot)
     if x.stage != HELD:
         return INVALID
+    unwatch(q, x)
     let now = r.now(q)
     detach(c, q, x, !x.locked, now)
-    retire(c, q, x)
+    retire(c, x)
     save(c, call.slot, x)
     wake(c, q)
     return 0
@@ -401,9 +401,10 @@ uses io, link:
     if !valid(c, call):
         return STALE
     var x = load(c, call.slot)
+    unwatch(q, x)
     let now = r.now(q)
     detach(c, q, x, false, now)
-    retire(c, q, x)
+    retire(c, x)
     save(c, call.slot, x)
     wake(c, q)
     return 0
@@ -418,9 +419,7 @@ func arm(
     until: i64
 ) -> Int
 uses io:
-    if x.watch != 0u64:
-        r.cancel(q, x.watch)
-        x.watch = 0u64
+    unwatch(q, x)
     var deadline = until
     if deadline > x.total:
         deadline = x.total
@@ -455,10 +454,14 @@ uses io:
         save(c, best, x)
         spare -= 1
 
-func retire(c: inout Client, q: inout r.Queue, x: inout Slot) -> void
+// The reactor must forget a descriptor before it closes.
+func unwatch(q: inout r.Queue, x: inout Slot) -> void
 uses io:
     if x.watch != 0u64:
         r.cancel(q, x.watch)
+        x.watch = 0u64
+
+func retire(c: inout Client, x: inout Slot) -> void:
     if x.stage == WAITING:
         c.counts.waiting -= 1
     if x.stage == START:
@@ -544,10 +547,10 @@ uses io, link, mem:
         t.status = status
         t.sent = x.at > 0
         detach(c, q, x, false, now)
-        retire(c, q, x)
+        retire(c, x)
     else if t.kind == DONE && !x.rules.keep:
         detach(c, q, x, !x.locked, now)
-        retire(c, q, x)
+        retire(c, x)
     save(c, index, x)
     if c.counts.waiting > 0:
         wake(c, q)
@@ -725,11 +728,14 @@ uses io, link:
         let next = parked(c, 0).expires
         c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, next).token
 
-// For a program that uses the reactor only for this client.
+// For a program that uses the reactor only for this client. A reactor failure
+// gives FAILED without a call.
 pub func next(c: inout Client, q: inout r.Queue, cap: cap.io) -> Turn
 uses io, link, mem, runtime:
     while c.counts.active > 0:
         let event = r.next(q, cap)
+        if event.slot < 0:
+            return problem(event.status)
         let result = advance(c, q, event)
         if result.kind != NONE:
             return result
