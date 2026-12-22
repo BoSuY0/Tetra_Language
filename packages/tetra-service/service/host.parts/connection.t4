@@ -1,6 +1,8 @@
 // Client connections: admission, bodies, responses and keep-alive.
 module service.host
 
+const EVICT_MS: i64 = 100i64
+
 func listening<W>(h: inout Host<W>) -> void
 uses io:
     if !h.accepting:
@@ -28,8 +30,12 @@ uses alloc, io, link, mem, runtime:
     while turns > 0:
         turns -= 1
         if h.spare_conns == 0 && !evict(h):
-            // Leave new clients in the kernel queue until a connection ends.
-            events.cancel(h.e, listen_slot(h))
+            // Leave new clients in the kernel queue until a connection ends or one that is
+            // idle now has waited long enough.
+            let fd = net.listener_descriptor(h.listener)
+            let soon = h.now + EVICT_MS
+            if events.watch(h.e, listen_slot(h), fd, 0, soon) != 0:
+                h.status = 5
             return
         var socket = net.try_accept(h.listener)
         if socket.status != 0:
@@ -75,7 +81,7 @@ uses alloc, io, link, mem:
             oldest = i
             since = conn.since
     // A connection that just arrived deserves a moment to send its request.
-    if oldest < 0 || h.now - since < 100i64:
+    if oldest < 0 || h.now - since < EVICT_MS:
         return false
     close_conn(h, oldest)
     return true

@@ -272,6 +272,7 @@ the build command above. Then run each driver in a fresh directory next to them,
 | `drivers/features.t4` | Routing, protocol errors, streaming, timers, jobs, drain. |
 | `drivers/workers.t4` | Sharing, crashes, backoff, a group stop. |
 | `drivers/settings.t4` | Refused configuration, no secret in any output. |
+| `drivers/chaos.t4` | Clients that leave and sessions that die at any moment. Arguments: rounds, workers. |
 | `drivers/mixed.t4` | Volume. Arguments: workers, sessions, clients, requests, 0 for fast commit. |
 
 ## Limits

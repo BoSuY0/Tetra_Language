@@ -3,7 +3,7 @@ module drivers.features
 
 import drivers.fixture as fx
 import drivers.load as load
-import drivers.raw as raw
+import drivers.raw as plug
 import drivers.stand as stand
 import drivers.web as web
 import lib.core.http.session as http
@@ -19,11 +19,11 @@ uses alloc, io, link, mem:
 // Send raw bytes on a new connection and compare the start of the answer.
 func answers(s: inout stand.Stand, request: borrow String, start: borrow String) -> Bool
 uses io:
-    var c = raw.open(s.port)
-    raw.send(c, request)
-    raw.read(c, "\r\n\r\n", 3000)
-    let ok = raw.starts(c, start)
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, request)
+    plug.read(c, "\r\n\r\n", 3000)
+    let ok = plug.starts(c, start)
+    plug.close(c)
     return ok
 
 func routing(s: inout stand.Stand) -> void
@@ -32,41 +32,41 @@ uses alloc, io, link, mem:
     stand.check(s, proof, "middleware runs in order and may wait")
     proof = get(s, "/trail?stop=yes", 403, "\"code\":\"forbidden\"")
     stand.check(s, proof, "middleware can end a request with a typed error")
-    var c = raw.open(s.port)
-    raw.send(c, "GET /trail HTTP/1.1\r\nHost: x\r\nX-Request-Id: my-id_0001\r\n\r\n")
-    raw.read(c, "}", 2000)
-    proof = raw.has(c, "X-Request-Id: my-id_0001\r\n") && raw.has(c, "X-Inner: 1\r\n") &&
-        raw.has(c, "X-Outer: 2\r\n")
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, "GET /trail HTTP/1.1\r\nHost: x\r\nX-Request-Id: my-id_0001\r\n\r\n")
+    plug.read(c, "}", 2000)
+    proof = plug.has(c, "X-Request-Id: my-id_0001\r\n") && plug.has(c, "X-Inner: 1\r\n") &&
+        plug.has(c, "X-Outer: 2\r\n")
+    plug.close(c)
     stand.check(s, proof, "a valid request ID returns and response functions add headers")
-    c = raw.open(s.port)
-    raw.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\nX-Request-Id: bad id\r\n\r\n")
-    raw.read(c, "plain", 2000)
-    proof = !raw.has(c, "bad id") && raw.has(c, "X-Request-Id: ")
-    raw.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\nX-Request-Id: bad id\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = !plug.has(c, "bad id") && plug.has(c, "X-Request-Id: ")
+    plug.close(c)
     stand.check(s, proof, "an invalid request ID is replaced")
     proof = get(s, "/nothing", 404, "\"code\":\"not_found\"") &&
         answers(s, "DELETE /trail HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.1 405 ") &&
         answers(s, "BREW /trail HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.1 405 ")
     stand.check(s, proof, "404 and 405 differ")
-    c = raw.open(s.port)
-    raw.send(c, "HEAD /trail HTTP/1.1\r\nHost: x\r\n\r\nGET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "plain", 2000)
-    proof = raw.has(c, "Content-Length: 13\r\n") && !raw.has(c, "trail") &&
-        raw.has(c, "\r\n\r\nplain")
-    raw.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "HEAD /trail HTTP/1.1\r\nHost: x\r\n\r\nGET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = plug.has(c, "Content-Length: 13\r\n") && !plug.has(c, "trail") &&
+        plug.has(c, "\r\n\r\nplain")
+    plug.close(c)
     stand.check(s, proof, "HEAD has no body and a pipelined request follows")
 
 // Replies that no handler wrote must be as traceable as the others.
 func identity(s: inout stand.Stand, line: borrow String, start: borrow String) -> Bool
 uses alloc, io, mem:
-    var c = raw.open(s.port)
-    raw.send(c, line + " HTTP/1.1\r\nHost: x\r\nX-Request-Id: named-0001\r\n")
-    raw.send(c, "Content-Length: 6000\r\n\r\n")
-    raw.read(c, "\"}}", 2000)
-    let ok = raw.starts(c, start) && raw.has(c, "X-Request-Id: named-0001\r\n") &&
-        raw.has(c, "\"request_id\":\"named-0001\"")
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, line + " HTTP/1.1\r\nHost: x\r\nX-Request-Id: named-0001\r\n")
+    plug.send(c, "Content-Length: 6000\r\n\r\n")
+    plug.read(c, "\"}}", 2000)
+    let ok = plug.starts(c, start) && plug.has(c, "X-Request-Id: named-0001\r\n") &&
+        plug.has(c, "\"request_id\":\"named-0001\"")
+    plug.close(c)
     return ok
 
 func identities(s: inout stand.Stand) -> void
@@ -76,23 +76,23 @@ uses alloc, io, link, mem:
         identity(s, "POST /healthz", "HTTP/1.1 405 ") &&
         identity(s, "POST /body", "HTTP/1.1 413 ")
     stand.check(s, proof, "a refusal without a handler names its request")
-    var c = raw.open(s.port)
-    raw.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "ok", 2000)
-    proof = raw.has(c, "X-Request-Id: ")
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "ok", 2000)
+    proof = plug.has(c, "X-Request-Id: ")
+    plug.close(c)
     stand.check(s, proof, "a health check has a request ID")
-    c = raw.open(s.port)
-    raw.send(c, "GET /token HTTP/1.1\r\nHost: x\r\nAuthorization: bEaReR abc\r\n\r\n")
-    raw.read(c, "abc", 2000)
-    proof = raw.starts(c, "HTTP/1.1 200 ") && raw.has(c, "\r\n\r\nabc")
-    raw.close(c)
-    c = raw.open(s.port)
-    raw.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Length: 14\r\n")
-    raw.send(c, "Content-Type: Application/JSON; charset=utf-8\r\n\r\n{\"list\":[1,2]}")
-    raw.read(c, "2}", 2000)
-    proof = proof && raw.starts(c, "HTTP/1.1 200 ") && raw.has(c, "{\"count\":2}")
-    raw.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "GET /token HTTP/1.1\r\nHost: x\r\nAuthorization: bEaReR abc\r\n\r\n")
+    plug.read(c, "abc", 2000)
+    proof = plug.starts(c, "HTTP/1.1 200 ") && plug.has(c, "\r\n\r\nabc")
+    plug.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Length: 14\r\n")
+    plug.send(c, "Content-Type: Application/JSON; charset=utf-8\r\n\r\n{\"list\":[1,2]}")
+    plug.read(c, "2}", 2000)
+    proof = proof && plug.starts(c, "HTTP/1.1 200 ") && plug.has(c, "{\"count\":2}")
+    plug.close(c)
     stand.check(s, proof, "the case of a scheme and of a media type does not matter")
 
 func protocol(s: inout stand.Stand) -> void
@@ -107,56 +107,56 @@ uses alloc, io, link, mem:
     )
     stand.check(s, proof, "ambiguous framing gives 400")
     // One segment for each byte, faster than the service reads them.
-    var c = raw.open(s.port)
+    var c = plug.open(s.port)
     let slow = "GET /plain HTTP/1.1\r\nHost: x\r\nX-Long: "
     for i in 0..<slow.len:
-        raw.send(c, core.string_window(slow, i, 1))
+        plug.send(c, core.string_window(slow, i, 1))
     for i in 0..<1500:
-        raw.send(c, "a")
-    raw.send(c, "\r\n\r\n")
-    raw.read(c, "plain", 2000)
-    proof = raw.starts(c, "HTTP/1.1 200 ")
-    raw.close(c)
+        plug.send(c, "a")
+    plug.send(c, "\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = plug.starts(c, "HTTP/1.1 200 ")
+    plug.close(c)
     stand.check(s, proof, "a head in single bytes is read")
-    c = raw.open(s.port)
-    raw.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\n")
+    c = plug.open(s.port)
+    plug.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\n")
     var ok = true
     for i in 0..<300:
-        ok = ok && raw.send(c, "X-Filler: 0123456789012345678901234567890123456789\r\n")
-    raw.read(c, "\r\n\r\n", 2000)
-    proof = raw.starts(c, "HTTP/1.1 431 ") || c.closed
-    raw.close(c)
+        ok = ok && plug.send(c, "X-Filler: 0123456789012345678901234567890123456789\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
+    proof = plug.starts(c, "HTTP/1.1 431 ") || c.closed
+    plug.close(c)
     stand.check(s, proof, "an oversized head is refused")
-    c = raw.open(s.port)
-    raw.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n")
-    raw.send(c, "Transfer-Encoding: chunked\r\n\r\n")
-    proof = raw.read(c, "100 Continue\r\n\r\n", 2000)
-    raw.send(c, "3\r\nabc\r\n")
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n")
+    plug.send(c, "Transfer-Encoding: chunked\r\n\r\n")
+    proof = plug.read(c, "100 Continue\r\n\r\n", 2000)
+    plug.send(c, "3\r\nabc\r\n")
     fx.pause(s.f.scratch, 30)
-    raw.send(c, "2;ext=1\r\nde\r\n0\r\nX-Trailer: 1\r\n\r\n")
-    proof = proof && raw.read(c, "abcde", 2000)
-    raw.close(c)
+    plug.send(c, "2;ext=1\r\nde\r\n0\r\nX-Trailer: 1\r\n\r\n")
+    proof = proof && plug.read(c, "abcde", 2000)
+    plug.close(c)
     stand.check(s, proof, "a chunked body arrives after 100 Continue")
     proof = answers(
         s, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 5001\r\n\r\n", "HTTP/1.1 413 "
     )
     stand.check(s, proof, "a declared body above the route limit gives 413 at once")
-    c = raw.open(s.port)
-    raw.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n")
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n")
     for i in 0..<60:
-        raw.send(c, "64\r\n")
+        plug.send(c, "64\r\n")
         for part in 0..<10:
-            raw.send(c, "0123456789")
-        raw.send(c, "\r\n")
-    raw.read(c, "\r\n\r\n", 2000)
-    proof = raw.starts(c, "HTTP/1.1 413 ")
+            plug.send(c, "0123456789")
+        plug.send(c, "\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
+    proof = plug.starts(c, "HTTP/1.1 413 ")
     stand.check(s, proof, "a chunked body above the limit gives 413")
-    raw.close(c)
-    c = raw.open(s.port)
-    raw.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
-    raw.read(c, "request_timeout", 6000)
-    proof = raw.starts(c, "HTTP/1.1 408 ")
-    raw.close(c)
+    plug.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+    plug.read(c, "request_timeout", 6000)
+    proof = plug.starts(c, "HTTP/1.1 408 ")
+    plug.close(c)
     stand.check(s, proof, "a body that stops gives 408")
 
 func streaming(s: inout stand.Stand) -> void
@@ -193,11 +193,11 @@ uses alloc, io, link, mem:
     reply = web.call(s.port, "GET", "/download/1000", "", "", "", s.out)
     proof = reply.status == 200 && reply.size == 1000000
     stand.check(s, proof, "a chunked download arrives whole")
-    var c = raw.open(s.port)
-    raw.send(c, "GET /broken HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "\r\n0\r\n\r\n", 2000)
-    proof = c.closed && raw.has(c, "partial") && !raw.has(c, "\r\n0\r\n\r\n")
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, "GET /broken HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "\r\n0\r\n\r\n", 2000)
+    proof = c.closed && plug.has(c, "partial") && !plug.has(c, "\r\n0\r\n\r\n")
+    plug.close(c)
     stand.check(s, proof, "a failure in a stream cuts the body visibly")
 
 // A client that stops reading must stop the producer, not fill memory.
@@ -205,28 +205,28 @@ func backpressure(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
     let pid = proc.pid(s.service)
     let before = fx.measure(pid, "status", "VmRSS:")
-    var c = raw.open(s.port)
-    raw.small_window(c)
-    raw.send(c, "GET /download/100000 HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "\r\n\r\n", 2000)
+    var c = plug.open(s.port)
+    plug.small_window(c)
+    plug.send(c, "GET /download/100000 HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
     fx.pause(s.f.scratch, 300)
     let start = fx.processor_ms(pid)
     fx.pause(s.f.scratch, 500)
     let busy = fx.processor_ms(pid) - start
     let after = fx.measure(pid, "status", "VmRSS:")
-    raw.close(c)
+    plug.close(c)
     var proof = after - before < 512i64 && busy <= 50i64
     fx.note("  resident KiB growth with a stalled reader", after - before)
     stand.check(s, proof, "a stalled reader stops a 100 MB producer")
     // The other direction: a step that sleeps does not read, so the sender must stop.
     var data = w.allocate(20000000)
-    c = raw.open(s.port)
-    raw.send(c, "POST /slow-upload HTTP/1.1\r\nHost: x\r\nContent-Length: 20000000\r\n\r\n")
+    c = plug.open(s.port)
+    plug.send(c, "POST /slow-upload HTTP/1.1\r\nHost: x\r\nContent-Length: 20000000\r\n\r\n")
     fx.pause(s.f.scratch, 50)
-    var sent = raw.push(c, data, 20000000)
+    var sent = plug.push(c, data, 20000000)
     fx.pause(s.f.scratch, 300)
-    sent += raw.push(c, data, 20000000 - sent)
-    raw.close(c)
+    sent += plug.push(c, data, 20000000 - sent)
+    plug.close(c)
     w.close(data)
     fx.note("  bytes the kernel took from a fast sender", sent as i64)
     let later = fx.measure(pid, "status", "VmRSS:")
@@ -400,15 +400,15 @@ uses alloc, io, link, mem:
 func draining(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
     var slow = web.connect(s.port)
-    var idle = raw.open(s.port)
-    raw.send(idle, "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(idle, "plain", 2000)
+    var idle = plug.open(s.port)
+    plug.send(idle, "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(idle, "plain", 2000)
     var ok = web.start(slow, "GET", "/nap/700", "", "", "")
     fx.pause(s.f.scratch, 100)
     proc.kill(s.service, 15)
-    raw.read(idle, "never", 400)
+    plug.read(idle, "never", 400)
     var proof = idle.closed
-    raw.close(idle)
+    plug.close(idle)
     stand.check(s, proof, "drain closes an idle connection")
     let reply = web.receive(slow, s.out)
     http.close(slow)
@@ -467,20 +467,20 @@ uses alloc, io, link, mem:
     for i in 0..<9999:
         w.put_text(many, 10 + i * 2, ",1")
     w.put_text(many, 10 + 9999 * 2, "]}")
-    var c = raw.open(s.port)
-    raw.send(c, "POST /measure HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n")
-    raw.send_bytes(c, data, 200000)
-    raw.read(c, "\r\n\r\n200000", 3000)
-    proof = raw.has(c, "\r\n\r\n200000")
-    raw.close(c)
+    var c = plug.open(s.port)
+    plug.send(c, "POST /measure HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n")
+    plug.send_bytes(c, data, 200000)
+    plug.read(c, "\r\n\r\n200000", 3000)
+    proof = plug.has(c, "\r\n\r\n200000")
+    plug.close(c)
     stand.check(s, proof, "one parameter can be as large as the body")
-    c = raw.open(s.port)
-    raw.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n")
-    raw.send(c, "Content-Length: 20010\r\n\r\n")
-    raw.send_bytes(c, many, 20010)
-    raw.read(c, "}", 3000)
-    proof = raw.has(c, "{\"count\":10000}")
-    raw.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n")
+    plug.send(c, "Content-Length: 20010\r\n\r\n")
+    plug.send_bytes(c, many, 20010)
+    plug.read(c, "}", 3000)
+    proof = plug.has(c, "{\"count\":10000}")
+    plug.close(c)
     w.close(data)
     w.close(many)
     stand.check(s, proof, "a JSON body of 10000 values is read")
@@ -498,29 +498,36 @@ uses alloc, io, link, mem:
     proc.env(cmd, "SERVICE_STREAM_BYTES", "2000")
     var proof = stand.launch(s, cmd, false)
     proc.close_command(cmd)
-    var c = raw.open(s.port)
-    raw.send(c, "GET /nap/")
+    var c = plug.open(s.port)
+    plug.send(c, "GET /nap/")
     for i in 0..<700:
-        raw.send(c, "0123456789")
-    raw.send(c, " HTTP/1.1\r\nHost: x\r\n\r\n")
-    raw.read(c, "}}", 2000)
-    proof = proof && raw.starts(c, "HTTP/1.1 400 ") && raw.has(c, "\"field\":\"ms\"")
-    raw.close(c)
+        plug.send(c, "0123456789")
+    plug.send(c, " HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "}}", 2000)
+    proof = proof && plug.starts(c, "HTTP/1.1 400 ") && plug.has(c, "\"field\":\"ms\"")
+    plug.close(c)
     stand.check(s, proof, "a path longer than the arena gets an answer")
     // Most of the body is still under way when the answer leaves. A reset could destroy
     // the answer before the client reads it.
     var rest = w.allocate(400000)
-    c = raw.open(s.port)
-    raw.send(c, "POST /upload HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n")
-    raw.send(c, "\r\n61a80\r\n")
-    let sent = raw.send_bytes(c, rest, 400000)
-    raw.read(c, "never", 3000)
-    proof = sent && raw.starts(c, "HTTP/1.1 413 ") && c.closed && !c.reset
-    raw.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /upload HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n")
+    plug.send(c, "\r\n61a80\r\n")
+    let sent = plug.send_bytes(c, rest, 400000)
+    plug.read(c, "never", 3000)
+    proof = sent && plug.starts(c, "HTTP/1.1 413 ") && c.closed && !c.reset
+    plug.close(c)
     w.close(rest)
     stand.check(s, proof, "a refused chunk ends without a reset")
     proof = stand.stop(s, 3000)
     stand.check(s, proof, "the narrow service drains")
+
+func served(s: borrow stand.Stand) -> plug.Raw
+uses io:
+    var c = plug.open(s.port)
+    plug.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "ok", 2000)
+    return c
 
 func crowded(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
@@ -529,27 +536,42 @@ uses alloc, io, link, mem:
     o.requests = 2
     o.request_ms = 1000
     var proof = stand.start(s, "../probe", o)
-    var a = raw.open(s.port)
-    var b = raw.open(s.port)
-    var c = raw.open(s.port)
-    var d = raw.open(s.port)
+    var a = plug.open(s.port)
+    var b = plug.open(s.port)
+    var c = plug.open(s.port)
+    var d = plug.open(s.port)
     fx.pause(s.f.scratch, 200)
     // All four connection slots are idle now. A fifth client takes the oldest one.
     proof = proof && stand.status_of(s, "/healthz") == 200
     stand.check(s, proof, "a new client replaces the oldest idle connection")
-    raw.close(a)
-    raw.close(b)
-    raw.close(c)
-    raw.close(d)
+    plug.close(a)
+    plug.close(b)
+    plug.close(c)
+    plug.close(d)
+    // Four clients that were just served stay connected. A fifth must not wait until one
+    // of them leaves.
+    a = served(s)
+    b = served(s)
+    c = served(s)
+    d = served(s)
+    let asked = clock.now_ms(s.f.scratch)
+    proof = stand.status_of(s, "/healthz") == 200
+    let waited = clock.now_ms(s.f.scratch) - asked
+    fx.note("  a fifth client waited ms", waited)
+    stand.check(s, proof && waited < 1000i64, "recently served clients do not block a new one")
+    plug.close(a)
+    plug.close(b)
+    plug.close(c)
+    plug.close(d)
     // A head must be complete within the request time, counted from its first byte.
-    var late = raw.open(s.port)
-    raw.send(late, "GET /plain HTTP/1.1\r\n")
+    var late = plug.open(s.port)
+    plug.send(late, "GET /plain HTTP/1.1\r\n")
     let start = clock.now_ms(s.f.scratch)
-    raw.read(late, "never", 5000)
+    plug.read(late, "never", 5000)
     let took = clock.now_ms(s.f.scratch) - start
     fx.note("  an unfinished head was closed after ms", took)
     proof = late.closed && took >= 950i64 && took < 1500i64
-    raw.close(late)
+    plug.close(late)
     stand.check(s, proof, "an unfinished head ends after the request time")
     proof = stand.stop(s, 3000)
     stand.check(s, proof, "it drains as well")

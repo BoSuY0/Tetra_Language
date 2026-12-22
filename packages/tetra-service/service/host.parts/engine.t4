@@ -318,8 +318,6 @@ uses alloc, io, link, mem:
             h.m.discarded += 1i64
     if pool.for_request(result) && result.tag >= 0 && result.tag < h.flow_count:
         database_event(h, result, cap)
-    if h.line_count > 0:
-        serve_line(h, cap)
 
 func begin_drain<W>(h: inout Host<W>) -> void
 uses alloc, io, link, mem:
@@ -391,6 +389,11 @@ uses alloc, io, link, mem, runtime:
             reactor_event(h, ready, cap)
         else if ready.status != r.IDLE:
             return 5
+        // Look here and not only after a pool event: a request that leaves before its lease
+        // is granted frees a session without any event.
+        if h.line_count > 0 && free_sessions(h) > 0:
+            idle = false
+            serve_line(h, cap)
         if h.e.status != 0 || h.database && h.db.status != 0:
             return 5
         if idle:
