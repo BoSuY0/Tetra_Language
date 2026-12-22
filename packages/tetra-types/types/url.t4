@@ -1,0 +1,147 @@
+// Absolute http and https URLs in the strict grammar of RFC 3986.
+// Refuse user information, blanks, raw non-ASCII bytes and unusual IPv4 spellings,
+// which other parsers read in different ways. The path stays as written: decode it and
+// resolve "." and ".." before comparing it with a file or a rule.
+module types.url
+
+import lib.core.wire as wire
+import types.host as host
+import types.reject as reject
+
+pub enum HostKind:
+    case name
+    case ipv4
+    case ipv6
+
+pub struct Span:
+    pub start: Int
+    pub end: Int
+
+// Every span indexes the parsed text. An IPv6 host span excludes the brackets.
+pub struct Url:
+    pub secure: Bool
+    pub kind: HostKind
+    pub host: Span
+    // The written port, or 80 or 443.
+    pub port: Int
+    // Empty or starting with "/".
+    pub path: Span
+    // Without "?" and "#". Absent and empty parts both have an empty span.
+    pub query: Span
+    pub fragment: Span
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+pub const MAX_BYTES: Int = 2048
+
+// unreserved, sub-delims, ":" and "@".
+func plain(c: Int) -> Bool:
+    if host.letter(c) || host.digit(c):
+        return true
+    return c == 33 || c == 36 || c >= 38 && c <= 46 || c == 58 || c == 59 || c == 61 ||
+        c == 64 || c == 95 || c == 126
+
+// Return the end of a component. Check characters and percent escapes on the way.
+func component(text: wire.View, start: Int, query: Bool, stop: Int, other: Int) -> Int throws Error:
+    var at = start
+    while at < text.len:
+        let c = wire.view_byte(text, at)
+        if c == stop || c == other:
+            return at
+        if c == 37:
+            if host.hex(wire.view_byte(text, at + 1)) < 0 ||
+               host.hex(wire.view_byte(text, at + 2)) < 0:
+                throw reject.of(Reason.malformed)
+            at += 3
+        else:
+            if !plain(c) && c != 47 && !(query && c == 63):
+                throw reject.of(Reason.malformed)
+            at += 1
+    return at
+
+func scheme(text: wire.View, want: borrow String) -> Bool:
+    if text.len <= want.len:
+        return false
+    for i in 0..<want.len:
+        let c = wire.view_byte(text, i)
+        if c != want[i] as Int && !(host.letter(c) && c | 32 == want[i] as Int):
+            return false
+    return true
+
+func port_at(text: wire.View, start: Int, end: Int) -> Int throws Error:
+    if start == end || end - start > 5 || wire.view_byte(text, start) == 48:
+        throw reject.of(Reason.malformed)
+    var value = 0
+    for i in start..<end:
+        let c = wire.view_byte(text, i)
+        if !host.digit(c):
+            throw reject.of(Reason.malformed)
+        value = value * 10 + c - 48
+    if value > 65535:
+        throw reject.of(Reason.range)
+    return value
+
+pub func parse(text: wire.View) -> Url throws Error:
+    if !wire.valid_view(text) || text.len > MAX_BYTES:
+        throw reject.of(Reason.limit)
+    let secure = scheme(text, "https://")
+    if !secure && !scheme(text, "http://"):
+        throw reject.of(Reason.malformed)
+    var start = 7
+    var port = 80
+    if secure:
+        start = 8
+        port = 443
+    var end = start
+    while end < text.len && wire.view_byte(text, end) != 47 && wire.view_byte(text, end) != 63 &&
+       wire.view_byte(text, end) != 35:
+        if wire.view_byte(text, end) == 64:
+            throw reject.of(Reason.unsupported)
+        end += 1
+    var kind = HostKind.name
+    var name = Span(start: start, end: end)
+    var after = start
+    if wire.view_byte(text, start) == 91:
+        name.start = start + 1
+        while after < end && wire.view_byte(text, after) != 93:
+            after += 1
+        name.end = after
+        kind = HostKind.ipv6
+        if after == end || !host.ipv6(host.slice(text, name.start, after)).valid:
+            throw reject.of(Reason.malformed)
+        after += 1
+    else:
+        while after < end && wire.view_byte(text, after) != 58:
+            after += 1
+        name.end = after
+        let part = host.slice(text, start, after)
+        if host.ipv4(part):
+            kind = HostKind.ipv4
+        else if !host.dns_name(part):
+            throw reject.of(Reason.malformed)
+    if after < end:
+        if wire.view_byte(text, after) != 58:
+            throw reject.of(Reason.malformed)
+        port = try port_at(text, after + 1, end)
+    let path_end = try component(text, end, false, 63, 35)
+    var query = Span(start: path_end, end: path_end)
+    if wire.view_byte(text, path_end) == 63:
+        query.start = path_end + 1
+        query.end = try component(text, path_end + 1, true, 35, 35)
+    var fragment = Span(start: query.end, end: query.end)
+    if wire.view_byte(text, query.end) == 35:
+        fragment.start = query.end + 1
+        fragment.end = try component(text, query.end + 1, true, -2, -2)
+    return Url(
+        secure: secure,
+        kind: kind,
+        host: name,
+        port: port,
+        path: Span(start: end, end: path_end),
+        query: query,
+        fragment: fragment
+    )
+
+pub func part(text: wire.View, span: Span) -> wire.View:
+    return host.slice(text, span.start, span.end)

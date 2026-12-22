@@ -1,0 +1,129 @@
+// UUID versions 4 and 7 (RFC 9562), on the codec PostgreSQL parameters already use.
+module types.uuid
+
+import lib.core.postgres.value as value
+import lib.core.service.fault as fault
+import lib.core.wire as wire
+import types.reject as reject
+import types.time as time
+
+pub typealias Uuid = value.Uuid
+
+// One owner per generator. It orders IDs of the same millisecond, which plain v7 does not.
+pub struct Generator:
+    millis: i64
+    counter: Int
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+pub const TEXT_BYTES: Int = 36
+pub const BYTES: Int = 16
+
+// Accept the 36-character form of version 4 or 7 in either case. Refuse braces and URNs.
+pub func parse(text: wire.View) -> Uuid throws Error:
+    let id = catch value.uuid(text):
+        case fault.Fault.failed(issue):
+            Uuid(high: 0u64, low: 0u64)
+    if value.version(id) == 0:
+        throw reject.of(Reason.malformed)
+    return id
+
+pub func version(id: Uuid) -> Int:
+    return value.version(id)
+
+// Write lower-case text and return the end offset.
+pub func write(out: inout wire.Buffer, at: Int, id: Uuid) -> Int throws Error:
+    if !wire.fits(out, at, TEXT_BYTES):
+        throw reject.of(Reason.limit)
+    if version(id) != 4 && version(id) != 7:
+        throw reject.of(Reason.malformed)
+    var bits = id.high
+    for i in 0..<36:
+        if i == 8 || i == 13 || i == 18 || i == 23:
+            wire.put_byte(out, at + i, 45u8)
+        else:
+            if i == 19:
+                bits = id.low
+            let digit = (bits >> 60) as Int
+            var c = 48 + digit
+            if digit > 9:
+                c = 87 + digit
+            wire.put_byte(out, at + i, c as u8)
+            bits = bits << 4
+    return at + TEXT_BYTES
+
+// Write the 16 bytes in network order.
+pub func write_bytes(out: inout wire.Buffer, at: Int, id: Uuid) -> Int throws Error:
+    if !wire.fits(out, at, BYTES):
+        throw reject.of(Reason.limit)
+    wire.put_u32be(out, at, (id.high >> 32) as u32)
+    wire.put_u32be(out, at + 4, id.high as u32)
+    wire.put_u32be(out, at + 8, (id.low >> 32) as u32)
+    wire.put_u32be(out, at + 12, id.low as u32)
+    return at + BYTES
+
+pub func read_bytes(data: borrow wire.Buffer, at: Int) -> Uuid throws Error:
+    if !wire.fits(data, at, BYTES):
+        throw reject.of(Reason.limit)
+    let high = wire.u32be_at(data, at) as u64 << 32 | wire.u32be_at(data, at + 4) as u64
+    let low = wire.u32be_at(data, at + 8) as u64 << 32 | wire.u32be_at(data, at + 12) as u64
+    let id = Uuid(high: high, low: low)
+    if version(id) != 4 && version(id) != 7:
+        throw reject.of(Reason.malformed)
+    return id
+
+func generate(kind: Int, millis: i64) -> Uuid throws Error
+uses io:
+    var scratch = wire.allocate(16)
+    defer:
+        wire.clear(scratch, 0, 16)
+        wire.close(scratch)
+    let id = catch value.generate(scratch, kind, millis):
+        case fault.Fault.failed(issue):
+            Uuid(high: 0u64, low: 0u64)
+    if version(id) != kind:
+        throw reject.of(Reason.unavailable)
+    return id
+
+// 122 random bits from the operating system.
+pub func random() -> Uuid throws Error
+uses io:
+    return try generate(4, 0i64)
+
+pub func generator() -> Generator:
+    return Generator(millis: -1i64, counter: 0)
+
+// RFC 9562, section 6.2, method 1: a 12-bit counter in rand_a, seeded below 2^11. If
+// it runs out or the clock steps back, the ID takes the next millisecond instead.
+pub func ordered(source: inout Generator, now: time.Moment) -> Uuid throws Error
+uses io:
+    let millis = time.unix_millis(now)
+    if millis < 0i64:
+        throw reject.of(Reason.range)
+    var id = try generate(7, millis)
+    if millis > source.millis:
+        source.millis = millis
+        source.counter = (id.high & 2047u64) as Int
+    else:
+        source.counter += 1
+        if source.counter > 4095:
+            source.millis += 1i64
+            source.counter = (id.high & 2047u64) as Int
+    id.high = source.millis as u64 << 16 | 0x7000u64 | source.counter as u64
+    return id
+
+// Read the creation time of a version 7 ID.
+pub func created(id: Uuid) -> time.Moment throws Error:
+    if version(id) != 7:
+        throw reject.of(Reason.unsupported)
+    let millis = (id.high >> 16) as i64
+    return try time.from_unix(millis / 1000i64, (millis % 1000i64) as Int * 1000000)
+
+// Byte order, which is also creation order for version 7.
+pub func compare(a: Uuid, b: Uuid) -> Int:
+    if a.high < b.high || a.high == b.high && a.low < b.low:
+        return -1
+    if a.high == b.high && a.low == b.low:
+        return 0
+    return 1

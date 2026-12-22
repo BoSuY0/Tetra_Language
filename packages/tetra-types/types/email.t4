@@ -1,0 +1,62 @@
+// Mailbox addresses for sign-up forms: a dot-atom and a host name of RFC 5321.
+// Quoted local parts, comments, IP literals and unencoded international text are refused.
+// A valid address may still not exist. Only a delivered message proves that.
+module types.email
+
+import lib.core.wire as wire
+import types.host as host
+import types.reject as reject
+
+pub struct Email:
+    pub at: Int
+    pub length: Int
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+// RFC 5321, sections 4.5.3.1.1 to 4.5.3.1.3: the path of 256 bytes includes "<" and ">".
+pub const MAX_BYTES: Int = 254
+pub const MAX_LOCAL: Int = 64
+
+// RFC 5322 atext.
+func atom(c: Int) -> Bool:
+    if host.letter(c) || host.digit(c):
+        return true
+    return c == 33 || c >= 35 && c <= 39 || c == 42 || c == 43 || c == 45 || c == 47 ||
+        c == 61 || c == 63 || c >= 94 && c <= 96 || c >= 123 && c <= 126
+
+// Return the position of "@" and the length. The domain needs two or more labels.
+pub func parse(text: wire.View) -> Email throws Error:
+    if !wire.valid_view(text) || text.len > MAX_BYTES:
+        throw reject.of(Reason.limit)
+    var at = 0
+    var before = 46
+    while at < text.len && wire.view_byte(text, at) != 64:
+        let c = wire.view_byte(text, at)
+        if !atom(c) && (c != 46 || before == 46):
+            throw reject.of(Reason.malformed)
+        before = c
+        at += 1
+    if at == 0 || at == text.len || before == 46:
+        throw reject.of(Reason.malformed)
+    if at > MAX_LOCAL:
+        throw reject.of(Reason.limit)
+    let domain = host.slice(text, at + 1, text.len)
+    var dotted = false
+    for i in 0..<domain.len:
+        dotted = dotted || wire.view_byte(domain, i) == 46
+    if !dotted || !host.dns_name(domain):
+        throw reject.of(Reason.malformed)
+    return Email(at: at, length: text.len)
+
+// Write the address with a lower-case domain. The local part keeps its case, because
+// only the receiving host may decide that two spellings are the same mailbox.
+pub func write(out: inout wire.Buffer, at: Int, text: wire.View) -> Int throws Error:
+    let parts = try parse(text)
+    if !wire.put_view(out, at, text):
+        throw reject.of(Reason.limit)
+    for i in parts.at..<text.len:
+        let c = wire.view_byte(text, i)
+        if c >= 65 && c <= 90:
+            wire.put_byte(out, at + i, (c + 32) as u8)
+    return at + text.len

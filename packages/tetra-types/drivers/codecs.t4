@@ -1,0 +1,351 @@
+// Random round trips for every text codec, and differential checks of host and URL
+// parsing against glibc inet_pton and the libcurl URL parser. Link with -l curl.
+// Arguments: rounds, seed.
+module drivers.codecs
+
+import drivers.kit as kit
+import lib.core.wire as wire
+import types.decimal as dec
+import types.email as email
+import types.host as host
+import types.money as money
+import types.reject as reject
+import types.rfc3339 as rfc
+import types.slug as slug
+import types.time as time
+import types.url as url
+import types.uuid as uuid
+
+typealias Error = reject.Reject
+
+extern "C":
+    func inet_pton(family: c_int, text: *const u8, out: *mut u8) -> c_int
+
+extern "C":
+    func curl_url() -> ptr
+
+extern "C":
+    func curl_url_cleanup(handle: ptr) -> void
+
+extern "C":
+    func curl_url_set(handle: ptr, part: c_int, text: *const u8, flags: u32) -> c_int
+
+extern "C":
+    func curl_url_get(handle: ptr, part: c_int, out: *mut u8, flags: u32) -> c_int
+
+extern "C":
+    func curl_free(text: ptr) -> void
+
+struct Seen:
+    accepted: Int
+    refused: Int
+
+func same(page: borrow wire.Buffer, a: Int, b: Int, count: Int) -> Bool:
+    for i in 0..<count:
+        if wire.byte_at(page, a + i) != wire.byte_at(page, b + i):
+            return false
+    return true
+
+func stamps(r: inout kit.Random, page: inout wire.Buffer) -> Bool throws Error:
+    var nanos = kit.below(r, 1000000000)
+    if kit.below(r, 3) == 0:
+        nanos = nanos / 1000000 * 1000000
+    let seconds = (kit.bits(r) >> 1) as i64 % 315537724800i64 - 62167132800i64
+    let instant = try time.from_unix(seconds, nanos)
+    let offset = (kit.below(r, 2879) - 1439) * 60
+    let stamp = rfc.Stamp(instant: instant, offset: offset, known: true)
+    let end = try rfc.write_stamp(page, 0, stamp)
+    let back = try rfc.parse(wire.view(page, 0, end))
+    let last = try rfc.write_stamp(page, 100, back)
+    return time.compare(back.instant, instant) == 0 && back.offset == offset &&
+        last - 100 == end && same(page, 0, 100, end)
+
+func dates(r: inout kit.Random, page: inout wire.Buffer) -> Bool throws Error:
+    let day = try time.from_days(kit.below(r, 3652425) - 719528)
+    let end = try rfc.write_date(page, 0, day)
+    let back = try rfc.parse_date(wire.view(page, 0, end))
+    return time.compare_dates(day, back) == 0
+
+func ids(r: inout kit.Random, page: inout wire.Buffer) -> Bool throws Error:
+    var kind = 4u64
+    if kit.below(r, 2) == 0:
+        kind = 7u64
+    let id = uuid.Uuid(
+        high: kit.bits(r) & 0xffffffffffff0fffu64 | kind << 12,
+        low: kit.bits(r) & 0x3fffffffffffffffu64 | 0x8000000000000000u64
+    )
+    let end = try uuid.write(page, 0, id)
+    let back = try uuid.parse(wire.view(page, 0, end))
+    let last = try uuid.write_bytes(page, 100, back)
+    let raw = try uuid.read_bytes(page, 100)
+    return last == 116 && uuid.compare(id, back) == 0 && uuid.compare(id, raw) == 0
+
+func currency(r: inout kit.Random) -> money.Currency throws Error:
+    let codes = "USDEURJPYUAHKWDCLFBHDXOFGBPCHF"
+    let at = kit.below(r, codes.len / 3) * 3
+    return try money.currency(host.slice(wire.text_view(codes), at, at + 3))
+
+func sums(r: inout kit.Random, page: inout wire.Buffer) -> Bool throws Error:
+    let unit = try currency(r)
+    let shift = kit.below(r, 63)
+    let value = try money.from_minor((kit.bits(r) as i64) >> shift, unit)
+    let end = try money.write(page, 0, value)
+    let back = try money.parse(wire.view(page, 0, end))
+    let last = try money.write(page, 100, back)
+    let order = try money.compare(value, back)
+    return order == 0 && last - 100 == end && same(page, 0, 100, end)
+
+func decimals(r: inout kit.Random, page: inout wire.Buffer) -> Bool throws Error:
+    var end = 0
+    let digits = 1 + kit.below(r, 38)
+    let scale = kit.below(r, digits)
+    for i in 0..<digits:
+        if scale > 0 && i == digits - scale:
+            wire.put_byte(page, end, 46u8)
+            end += 1
+        wire.put_byte(page, end, (49 + kit.below(r, 9)) as u8)
+        end += 1
+    let value = try dec.parse(wire.view(page, 0, end))
+    let last = try dec.write(page, 100, value)
+    return last - 100 == end && same(page, 0, 100, end)
+
+func round_trips(r: inout kit.Random, rounds: Int, page: inout wire.Buffer) -> Int:
+    for i in 0..<rounds:
+        let a = catch stamps(r, page):
+            case _:
+                false
+        let b = catch dates(r, page):
+            case _:
+                false
+        let c = catch ids(r, page):
+            case _:
+                false
+        let d = catch sums(r, page):
+            case _:
+                false
+        let e = catch decimals(r, page):
+            case _:
+                false
+        if !a || !b || !c || !d || !e:
+            return 1
+    return 0
+
+// Mutate a seed text from the page start. Return the new length.
+func mutate(r: inout kit.Random, page: inout wire.Buffer, length: Int, alphabet: borrow String)
+-> Int:
+    var size = length
+    for i in 0..<(1 + kit.below(r, 3)):
+        let at = kit.below(r, size + 1)
+        let byte = alphabet[kit.below(r, alphabet.len)] as u8
+        let act = kit.below(r, 3)
+        if act == 0 && at < size:
+            wire.put_byte(page, at, byte)
+        else if act == 1 && size < 240:
+            wire.move_within(page, at + 1, at, size - at)
+            wire.put_byte(page, at, byte)
+            size += 1
+        else if at < size:
+            wire.move_within(page, at, at + 1, size - at - 1)
+            size -= 1
+    return size
+
+func address_seed(which: Int) -> String:
+    if which == 0:
+        return "2001:db8:0:0:8:800:200c:417a"
+    if which == 1:
+        return "::ffff:129.144.52.38"
+    if which == 2:
+        return "1:2:3:4:5:6:7:8"
+    if which == 3:
+        return "fe80::1:0:2"
+    return "1:2:3:4:5:6:1.2.3.4"
+
+func addresses(r: inout kit.Random, rounds: Int, page: inout wire.Buffer, seen: inout Seen) -> Bool
+uses link:
+    for i in 0..<rounds:
+        let seed = address_seed(kit.below(r, 5))
+        wire.put_text(page, 0, seed)
+        let size = mutate(r, page, seed.len, "0129af::.:G")
+        wire.put_byte(page, size, 0u8)
+        let mine = host.ipv6(wire.view(page, 0, size))
+        wire.clear(page, 300, 16)
+        unsafe:
+            let out = wire.write_ptr(page, 300, 16)
+            let theirs = inet_pton(10, wire.read_ptr(page, 0, size + 1), out) == 1
+            if theirs != mine.valid:
+                return false
+        if mine.valid:
+            seen.accepted += 1
+            wire.put_u32be(page, 320, (mine.high >> 32) as u32)
+            wire.put_u32be(page, 324, mine.high as u32)
+            wire.put_u32be(page, 328, (mine.low >> 32) as u32)
+            wire.put_u32be(page, 332, mine.low as u32)
+            if !same(page, 300, 320, 16):
+                return false
+        else:
+            seen.refused += 1
+    return true
+
+func curl_part(handle: ptr, part: Int, page: inout wire.Buffer, want: wire.View, flags: u32) -> Bool
+uses link:
+    unsafe:
+        let cell = wire.write_ptr(page, 400, 8)
+        let slot = cell as *mut usize
+        slot.write(0usize)
+        let status: Int = curl_url_get(handle, part, cell, flags)
+        let text = slot.read()
+        if status != 0:
+            return want.len == 0
+        let bytes = text as *const u8
+        var good = true
+        for i in 0..<want.len:
+            // libcurl rewrites percent escapes in upper case.
+            let c = __method.read(bytes.offset(i as isize)) as Int
+            let mine = wire.view_byte(want, i)
+            if good && c != mine && !(host.hex(c) > 9 && host.hex(c) == host.hex(mine)):
+                good = false
+        good = good && __method.read(bytes.offset(want.len as isize)) == 0u8
+        curl_free(text as ptr)
+        return good
+
+func dotted(path: wire.View) -> Bool:
+    for i in 0..<(path.len - 1):
+        if wire.view_byte(path, i) == 47:
+            let c = wire.view_byte(path, i + 1)
+            if c == 46 || c == 37:
+                return true
+    return false
+
+// libcurl accepts more than this package. Whatever both accept must mean the same.
+func agrees(page: inout wire.Buffer, size: Int, u: url.Url) -> Bool
+uses link:
+    let whole = wire.view(page, 0, size)
+    let nil: ptr = 0
+    var port = 420
+    var digits = 0
+    var left = u.port
+    while left > 0:
+        digits += 1
+        port -= 1
+        wire.put_byte(page, port, (48 + left % 10) as u8)
+        left = left / 10
+    unsafe:
+        let handle = curl_url()
+        if handle == nil:
+            return false
+        // CURLUPART_URL. CURLU_PATH_AS_IS is 1 << 7, CURLU_DEFAULT_PORT 1 << 0.
+        var good = curl_url_set(handle, 0, whole.data, 128u32) == 0
+        var name = url.part(whole, u.host)
+        if u.kind == url.HostKind.ipv6:
+            name = host.slice(whole, u.host.start - 1, u.host.end + 1)
+            // libcurl prints its own canonical IPv6 text, so compare only names and IPv4.
+        else:
+            good = good && curl_part(handle, 5, page, name, 0u32)
+        good = good && curl_part(handle, 6, page, wire.view(page, port, digits), 1u32)
+        // libcurl also resolves dot segments, which this package leaves to the caller.
+        if u.path.end > u.path.start && !dotted(url.part(whole, u.path)):
+            good = good && curl_part(handle, 7, page, url.part(whole, u.path), 0u32)
+        good = good && curl_part(handle, 8, page, url.part(whole, u.query), 0u32)
+        good = good && curl_part(handle, 9, page, url.part(whole, u.fragment), 0u32)
+        curl_url_cleanup(handle)
+        return good
+
+func url_seed(which: Int) -> String:
+    if which == 0:
+        return "https://example.com:8443/a/b;c=1/%7Euser?q=1/2?&x=%20#top"
+    if which == 1:
+        return "http://127.0.0.1/index.html"
+    if which == 2:
+        return "http://[2001:db8::1]:80/x"
+    if which == 3:
+        return "https://a.bc?q"
+    return "http://user.example.org/%2e%2e/a@b:c"
+
+func parsed(page: borrow wire.Buffer, size: Int) -> url.Url throws Error:
+    return try url.parse(wire.view(page, 0, size))
+
+func links(r: inout kit.Random, rounds: Int, page: inout wire.Buffer, seen: inout Seen) -> Bool
+uses io, link:
+    let gone = url.Span(start: 0, end: 0)
+    let bad = url.Url(
+        secure: false,
+        kind: url.HostKind.name,
+        host: gone,
+        port: 0,
+        path: gone,
+        query: gone,
+        fragment: gone
+    )
+    for i in 0..<rounds:
+        let seed = url_seed(kit.below(r, 5))
+        wire.put_text(page, 0, seed)
+        let size = mutate(r, page, seed.len, "ab1.:/?#@%[]\\ -0x\t")
+        wire.put_byte(page, size, 0u8)
+        let u = catch parsed(page, size):
+            case _:
+                bad
+        if u.port == 0:
+            seen.refused += 1
+        else:
+            seen.accepted += 1
+            if !agrees(page, size, u):
+                kit.show(wire.view(page, 0, size))
+                return false
+    return true
+
+func mailbox(page: inout wire.Buffer, size: Int) -> Bool throws Error:
+    let end = try email.write(page, 500, wire.view(page, 0, size))
+    let last = try email.write(page, 1000, wire.view(page, 500, end - 500))
+    return last - 1000 == size && same(page, 500, 1000, size)
+
+func slugged(page: inout wire.Buffer, size: Int) -> Bool throws Error:
+    let end = try slug.write(page, 500, wire.view(page, 0, size), 40)
+    let again = try slug.write(page, 1000, wire.view(page, 500, end - 500), 40)
+    return slug.valid(wire.view(page, 500, end - 500)) && again - 1000 == end - 500 &&
+        same(page, 500, 1000, end - 500)
+
+// Accepted text must be stable: writing it again changes nothing.
+func stable(r: inout kit.Random, rounds: Int, page: inout wire.Buffer) -> Int:
+    var accepted = 0
+    for i in 0..<rounds:
+        let seed = "First.Last+tag@mail.example.com"
+        wire.put_text(page, 0, seed)
+        var size = mutate(r, page, seed.len, "a.@-_ \x00\x80Z9")
+        let mail = catch mailbox(page, size):
+            case reject.Reject.because(why):
+                why != reject.Reason.limit
+        size = kit.below(r, 60)
+        for j in 0..<size:
+            wire.put_byte(page, j, (32 + kit.below(r, 95)) as u8)
+        let words = catch slugged(page, size):
+            case reject.Reject.because(why):
+                why == reject.Reason.malformed
+        if !mail || !words:
+            return -1
+        accepted += 1
+    return accepted
+
+func main() -> Int
+uses alloc, io, link, mem:
+    let rounds = kit.setting(1, 200000)
+    var r = kit.seeded(kit.setting(2, 20261222))
+    var page = wire.allocate(2048)
+    defer:
+        wire.close(page)
+    if round_trips(r, rounds, page) != 0:
+        return 1
+    kit.report("round trips each for RFC 3339, dates, UUID, money and decimals", rounds as i64)
+    var seen = Seen(accepted: 0, refused: 0)
+    if !addresses(r, rounds, page, seen):
+        return 2
+    kit.report("IPv6 texts judged as glibc does", rounds as i64)
+    kit.report("of these valid", seen.accepted as i64)
+    seen = Seen(accepted: 0, refused: 0)
+    if !links(r, rounds, page, seen):
+        return 3
+    kit.report("accepted URLs that libcurl splits alike", seen.accepted as i64)
+    kit.report("refused URLs", seen.refused as i64)
+    if stable(r, rounds, page) != rounds:
+        return 4
+    kit.report("stable emails and slugs", rounds as i64)
+    return 0
