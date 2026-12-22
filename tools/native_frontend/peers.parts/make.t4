@@ -156,6 +156,10 @@ func make_chunk(size: Int) -> Int:
         digits += 1 + g.pick(8)
     if g.chance(1):
         digits = 1100
+    // The right size plus a multiple of 2^32 or 2^64.
+    if g.chance(3):
+        digits = 8 << g.pick(2)
+        g.put(49)
     for i in 0..<digits:
         var nibble = 0
         if digits - i <= 3:

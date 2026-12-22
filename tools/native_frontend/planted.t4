@@ -1,0 +1,235 @@
+// Prove that each network campaign finds a defect. Every case copies the
+// library, plants one defect, builds the campaign driver with that copy and
+// requires a failure. The same seed and time must pass with the unchanged copy.
+// Arguments: COMPILER PRIVATE_DIR. The compiler and the checkout are trusted.
+module planted
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import runtime.files as files
+import runtime.stream as stream
+
+struct Plant:
+    target: String
+    ms: String
+    file: String
+    before: String
+    after: String
+    count: Int
+
+const STREAM: String = "examples/services/integrations/jobstream/src"
+const WIRE: String = "examples/services/integrations/jobwire/src"
+
+var turn: Int
+
+func plant(index: Int) -> Plant:
+    if index == 0:
+        // An answer of another type and class is used as an address.
+        return Plant(
+            target: "dns",
+            ms: "4000",
+            file: "lib/core/net/dns.tetra",
+            before: " || !same(request.data, size - 4, at, 4)",
+            after: "",
+            count: 1
+        )
+    if index == 1:
+        // A decimal wraps around instead of being refused.
+        return Plant(
+            target: "values",
+            ms: "4000",
+            file: "lib/core/postgres/value.tetra",
+            before: "value >= 100000000000000000i64",
+            after: "value >= 9000000000000000000i64",
+            count: 1
+        )
+    if index == 2:
+        // A message may exceed its limit by one frame.
+        return Plant(
+            target: "websocket",
+            ms: "4000",
+            file: "examples/services/integrations/jobstream/src/jobstream.parts/frames.t4",
+            before: "x.total + n > MAX_TEXT",
+            after: "x.total > MAX_TEXT",
+            count: 1
+        )
+    if index == 3:
+        // An expired token still names its tenant.
+        return Plant(
+            target: "jwt",
+            ms: "4000",
+            file: "lib/core/service/principal.tetra",
+            before: "expiry as i64 <= now",
+            after: "expiry as i64 < 0i64",
+            count: 1
+        )
+    if index == 4:
+        // A cut connection looks like a complete response.
+        return Plant(
+            target: "tls",
+            ms: "8000",
+            file: "lib/core/tls.tetra",
+            before: "handle, got)\n        if code == 6:",
+            after: "handle, got)\n        if code == 6 || code == 1 || code == 5:",
+            count: 1
+        )
+    if index == 5:
+        // An old token cancels the watch that took its slot.
+        return Plant(
+            target: "reactor",
+            ms: "4000",
+            file: "lib/core/net/reactor.tetra",
+            before: "if row.token != token:",
+            after: "if row.token == 0u64:",
+            count: 1
+        )
+    if index == 6:
+        // Each connection keeps its body buffer.
+        return Plant(
+            target: "server",
+            ms: "4000",
+            file: "lib/core/http/server.tetra",
+            before: "    wire.close(client.body)\n    client.phase = NONE",
+            after: "    client.phase = NONE",
+            count: 1
+        )
+    if index == 7:
+        // A returned session keeps the state of the last tenant.
+        return Plant(
+            target: "pool",
+            ms: "15000",
+            file: "lib/core/postgres/pool.parts/steps.tetra",
+            before: "\"DISCARD ALL\"",
+            after: "\"DISCARD PLANS\"",
+            count: 3
+        )
+    if index == 8:
+        // The dynamic table keeps one entry too many.
+        return Plant(
+            target: "hpack",
+            ms: "4000",
+            file: "lib/core/http2/hpack.tetra",
+            before: "if next > available:",
+            after: "if end > available:",
+            count: 1
+        )
+    if index == 9:
+        // Another parser reads a body that this one frames as chunked.
+        return Plant(
+            target: "http",
+            ms: "8000",
+            file: "lib/core/http/message.tetra",
+            before: " || tabbed(input, field)",
+            after: "",
+            count: 1
+        )
+    if index == 10:
+        // A large chunk size wraps around.
+        return Plant(
+            target: "chunk",
+            ms: "8000",
+            file: "lib/core/http/message.tetra",
+            before: "result > (maximum - digit) / 16",
+            after: "result < 0",
+            count: 1
+        )
+    // A reset may name a stream that nobody opened.
+    return Plant(
+        target: "h2",
+        ms: "15000",
+        file: "lib/core/http2/server.parts/input.tetra",
+        before: "        if h.stream > p.last || (h.stream & 1) == 0:\n            return f.SIZE",
+        after: "",
+        count: 1
+    )
+
+func peers(p: borrow Plant) -> Bool:
+    return p.target == "hpack" || p.target == "http" || p.target == "chunk" || p.target == "h2"
+
+// Import the copy first, then the reviewed checkout.
+func build(p: borrow Plant) -> Int
+uses io, link:
+    var cmd = t.build("driver", false, true)
+    t.arg(cmd, "-O2")
+    var source = "tools/native_frontend/network.t4"
+    if peers(p):
+        t.arg(cmd, "-l")
+        t.arg(cmd, "nghttp2")
+        t.arg(cmd, "-l")
+        t.arg(cmd, "llhttp")
+        source = "tools/native_frontend/peers.t4"
+    for i in 0..<8:
+        t.arg(cmd, "-I")
+        if i == 0:
+            t.path(cmd, t.root())
+        if i == 1:
+            t.path(cmd, t.path_in(STREAM))
+        if i == 2:
+            t.path(cmd, t.repo())
+        if i == 3:
+            t.path(cmd, paths.child(t.repo(), "tetra-compiler"))
+        if i == 4:
+            t.path(cmd, paths.child(t.repo(), "testdata/selfhost"))
+        if i == 5:
+            t.path(cmd, paths.child(t.repo(), "tools/native_frontend"))
+        if i == 6:
+            t.path(cmd, paths.child(t.repo(), STREAM))
+        if i == 7:
+            t.path(cmd, paths.child(t.repo(), WIRE))
+    return t.compile(cmd, paths.child(t.repo(), source), "")
+
+// One campaign in a fresh directory. Show its report.
+func campaign(p: borrow Plant, expected: Int) -> Int
+uses io, link:
+    turn += 1
+    let place = paths.join(t.path_in("run"), t.numeric(turn))
+    files.close(paths.directories(place, true))
+    t.enter(place)
+    var cmd = t.command(t.path_in("driver"))
+    t.arg(cmd, p.target)
+    t.arg(cmd, "explore")
+    t.arg(cmd, p.ms)
+    t.arg(cmd, "20261222")
+    let report = t.run(cmd, expected)
+    stream.write(1, str.text(report))
+    return t.enter(t.root())
+
+// Copy a directory of the checkout to the same place below the private root.
+func copy(from: borrow String) -> Int
+uses io, link:
+    let to = t.path_in(from)
+    files.close(paths.directories(paths.parent(to), false))
+    var cmd = t.command(str.literal("/usr/bin/cp"))
+    t.arg(cmd, "-R")
+    t.arg(cmd, "--")
+    t.path(cmd, paths.child(t.repo(), from))
+    t.path(cmd, to)
+    return t.run(cmd, 0)
+
+func examine(p: borrow Plant, index: Int) -> Int
+uses io, link:
+    let saved = t.read(p.file)
+    t.require(t.occurrences(saved, p.before) == p.count, "planted defect anchor changed")
+    t.log("case", index)
+    print("unchanged\n")
+    build(p)
+    campaign(p, 0)
+    print("planted\n")
+    t.write(p.file, t.replace(saved, p.before, str.literal(p.after)))
+    build(p)
+    campaign(p, 1)
+    return t.write(p.file, saved)
+
+func main() -> Int
+uses io, link:
+    t.open("planted", 2)
+    copy("lib")
+    copy(STREAM)
+    copy("examples/services/tetra-api/migrations")
+    let from = t.read("examples/services/tetra-api/migrations/001_jobs.sql")
+    t.write("run/project/api/migrations/001_jobs.sql", from)
+    for i in 0..<12:
+        examine(plant(i), i)
+    t.log("planted defects found", 12)
+    return t.close()
