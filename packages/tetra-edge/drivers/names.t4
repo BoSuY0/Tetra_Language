@@ -93,7 +93,8 @@ pub func answer(x: inout line.Line) -> Bool:
     else if text.is(name, "alias.test"):
         at = alias(at, kind)
     else if kind == 1:
-        if text.is(name, "good.test") || text.is(name, "other.test"):
+        if text.is(name, "good.test") || text.is(name, "other.test") ||
+           text.is(name, "edge-bucket.good.test"):
             at = four(at, 0x7f000001u32, 30)
         else if text.is(name, "short.test"):
             at = four(at, 0x7f000001u32, 1)

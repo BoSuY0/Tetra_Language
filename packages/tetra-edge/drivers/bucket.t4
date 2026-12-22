@@ -1,0 +1,516 @@
+// The object store of the test peer: one bucket in memory with ranges, lists
+// and multipart uploads. It checks every signature, payload hash and chunk.
+// drivers/objects.t4 also points curl at it, so that a second independent
+// signer confirms the checks.
+module drivers.bucket
+
+import edge.s3 as s3
+import edge.sigv4 as sigv4
+import edge.text as text
+import lib.core.http.message as msg
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+struct Object:
+    live: Bool
+    key: Int
+    data: wire.Buffer
+    size: Int
+    tag: i64
+    upload: Int
+    part: Int
+
+pub struct Answer:
+    pub code: Int
+    pub size: Int
+    pub first: Int
+    pub total: Int
+    pub tag: i64
+
+pub const ACCESS: String = "EDGEACCESS"
+pub const SECRET: String = "edge/secret+key"
+pub const REGION: String = "local-1"
+pub const NAME: String = "edge-bucket"
+const ROWS: Int = 128
+const KEYS: Int = 1024
+
+var table: wire.Buffer
+var keys: wire.Buffer
+var work: wire.Buffer
+var signer: sigv4.Signer
+var uploads: Int
+
+pub func open() -> Bool
+uses io:
+    table = wire.allocate(ROWS * sizeof(Object) as Int)
+    keys = wire.allocate(ROWS * KEYS)
+    work = wire.allocate(65536)
+    signer = sigv4.signer(wire.text_view(ACCESS), wire.text_view(SECRET), wire.text_view(""),
+        wire.text_view(REGION), "s3")
+    return table.status == 0 && keys.status == 0 && work.status == 0 && signer.status == 0
+
+func load(index: Int) -> Object:
+    let size = sizeof(Object) as Int
+    unsafe:
+        let from = wire.read_ptr(table, index * size, size) as *const Object
+        return from.read()
+
+func save(index: Int, x: Object) -> void:
+    let size = sizeof(Object) as Int
+    unsafe:
+        let to = wire.write_ptr(table, index * size, size) as *mut Object
+        to.write(x)
+
+func answer(code: Int) -> Answer:
+    return Answer(code: code, size: 0, first: 0, total: 0, tag: -1i64)
+
+// Return the text after a marker, up to a comma, a space or the end.
+func after(data: wire.View, marker: borrow String) -> wire.View:
+    var i = 0
+    while i + marker.len <= data.len:
+        if text.is(text.slice(data, i, i + marker.len), marker):
+            var stop = i + marker.len
+            while stop < data.len && wire.view_byte(data, stop) != 44 &&
+               wire.view_byte(data, stop) != 32:
+                stop += 1
+            return text.slice(data, i + marker.len, stop)
+        i += 1
+    return wire.View(data: data.data, len: -1)
+
+func digits(data: wire.View, from: Int, to: Int) -> Int:
+    return text.decimal(text.slice(data, from, to), 9999i64) as Int
+
+// "20130524T000000Z" to Unix seconds, or -1.
+func seconds(stamp: wire.View) -> i64:
+    if stamp.len != 16 || wire.view_byte(stamp, 8) != 84 || wire.view_byte(stamp, 15) != 90:
+        return -1i64
+    let month = digits(stamp, 4, 6)
+    var year = digits(stamp, 0, 4)
+    if month < 3:
+        year -= 1
+    let shifted = (month + 9) % 12
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + (shifted * 153 + 2) / 5 +
+        digits(stamp, 6, 8) - 719469
+    let rest = digits(stamp, 9, 11) * 3600 + digits(stamp, 11, 13) * 60 + digits(stamp, 13, 15)
+    return days as i64 * 86400i64 + rest as i64
+
+func wall() -> i64
+uses io:
+    unsafe:
+        let at = wire.write_ptr(work, 65000, 16)
+        linux.clock_gettime(0u64, at)
+        let value = at as *const i64
+        return value.read()
+
+// Percent-decode into the work buffer. Queries here never use '+' for space.
+func decoded(data: wire.View, at: Int) -> wire.View:
+    var i = 0
+    var to = at
+    while i < data.len:
+        var value = wire.view_byte(data, i)
+        if value == 37:
+            value = msg.hex_digit(wire.view_byte(data, i + 1)) * 16 +
+                msg.hex_digit(wire.view_byte(data, i + 2))
+            i += 2
+        wire.put_byte(work, to, value as u8)
+        to += 1
+        i += 1
+    return wire.view(work, at, to - at)
+
+func field(input: borrow wire.Buffer, head: msg.Head, name: borrow String) -> wire.View:
+    let span = msg.header(input, head, name)
+    return wire.view(input, span.start, span.size)
+
+// Read one decoded query parameter into the work buffer at an offset.
+func parameter(query: wire.View, name: borrow String, at: Int) -> wire.View:
+    var from = 0
+    while from <= query.len && query.len > 0:
+        var stop = text.find(query, 38, from)
+        if stop < 0:
+            stop = query.len
+        let pair = text.slice(query, from, stop)
+        var split = text.find(pair, 61, 0)
+        if split < 0:
+            split = pair.len
+        if text.is(text.slice(pair, 0, split), name):
+            if split == pair.len:
+                return text.slice(pair, split, split)
+            return decoded(text.slice(pair, split + 1, pair.len), at)
+        from = stop + 1
+    return wire.View(data: query.data, len: -1)
+
+// Rebuild the signature from what arrived. Return the payload rule, or a
+// view with negative length if the request is not genuine.
+func verify(input: borrow wire.Buffer, head: msg.Head, method: borrow String) -> wire.View
+uses io:
+    let bad = wire.View(data: wire.text_view("").data, len: -1)
+    let query = wire.view(input, head.query.start, head.query.size)
+    let proof = field(input, head, "Authorization")
+    var names = after(proof, "SignedHeaders=")
+    var claimed = after(proof, "Signature=")
+    var stamp = field(input, head, "x-amz-date")
+    var scope = after(proof, "Credential=")
+    var payload = field(input, head, "x-amz-content-sha256")
+    let presigned = proof.len < 0
+    var allowed = 900i64
+    if presigned:
+        names = parameter(query, "X-Amz-SignedHeaders", 1000)
+        claimed = parameter(query, "X-Amz-Signature", 2000)
+        stamp = parameter(query, "X-Amz-Date", 3000)
+        scope = parameter(query, "X-Amz-Credential", 4000)
+        payload = wire.text_view(sigv4.UNSIGNED)
+        allowed = text.decimal(parameter(query, "X-Amz-Expires", 5000), 604800i64)
+    let time = seconds(stamp)
+    let now = wall()
+    if time < 0i64 || now - time > allowed || time - now > 900i64 || !sigv4.set_time(signer, time):
+        return bad
+    if !text.is(text.slice(scope, 0, ACCESS.len), ACCESS) || payload.len < 1:
+        return bad
+    sigv4.begin(signer, method, wire.view(input, head.path.start, head.path.size))
+    var from = 0
+    while from < query.len:
+        var stop = text.find(query, 38, from)
+        if stop < 0:
+            stop = query.len
+        let pair = text.slice(query, from, stop)
+        from = stop + 1
+        var split = text.find(pair, 61, 0)
+        if split < 0:
+            split = pair.len
+        let name = decoded(text.slice(pair, 0, split), 8000)
+        var value = wire.text_view("")
+        if split < pair.len:
+            value = decoded(text.slice(pair, split + 1, pair.len), 12000)
+        if !text.is(name, "X-Amz-Signature"):
+            sigv4.query(signer, name, value)
+    var at = head.first_header
+    var host = false
+    while at < head.last_header:
+        let item = msg.header_at(input, head, at)
+        at = item.next
+        let label = wire.view(input, item.name.start, item.name.size)
+        if listed(names, label):
+            sigv4.header(signer, label, wire.view(input, item.value.start, item.value.size))
+            if text.is_fold(label, "host"):
+                host = true
+    if !host || !text.same(sigv4.signature(signer, payload), claimed):
+        return bad
+    return payload
+
+func listed(names: wire.View, label: wire.View) -> Bool:
+    var from = 0
+    while from < names.len:
+        var stop = text.find(names, 59, from)
+        if stop < 0:
+            stop = names.len
+        if text.same_fold(text.slice(names, from, stop), label):
+            return true
+        from = stop + 1
+    return false
+
+// Check the body against the payload rule. Unwrap signed chunks in place.
+// Return the size of the object data, or -1.
+func unwrap(
+    input: borrow wire.Buffer,
+    head: msg.Head,
+    rule: wire.View,
+    body: inout wire.Buffer,
+    got: Int
+) -> Int
+uses io:
+    if text.is(rule, sigv4.UNSIGNED):
+        return got
+    if !text.is(rule, sigv4.STREAMING):
+        let all = wire.view(body, 0, got)
+        if text.same(sigv4.payload_hash(signer, all), rule):
+            return got
+        return -1
+    var chain = sigv4.chain(signer)
+    defer:
+        sigv4.close_chain(chain)
+    var at = 0
+    var to = 0
+    while at < got:
+        let line = msg.line_end(body, at, got)
+        if line < 0:
+            return -1
+        let head_line = wire.view(body, at, line - at)
+        let split = text.find(head_line, 59, 0)
+        var size = 0
+        for i in 0..<split:
+            size = size * 16 + msg.hex_digit(wire.view_byte(head_line, i))
+        at = line + 2
+        let signed = sigv4.chunk(chain, wire.view(body, at, size))
+        if split < 1 || at + size + 2 > got ||
+           !text.same(after(head_line, "chunk-signature="), signed):
+            return -1
+        if size == 0:
+            let length = field(input, head, "x-amz-decoded-content-length")
+            if at + 2 != got || text.decimal(length, 2147483647i64) != to as i64:
+                return -1
+            return to
+        wire.move_within(body, to, at, size)
+        to += size
+        at += size + 2
+    return -1
+
+func tag_of(data: wire.View) -> i64:
+    var total = data.len as i64
+    for i in 0..<data.len:
+        total = (total * 131i64 + wire.view_byte(data, i) as i64) % 1000000007i64
+    return total
+
+func key_of(x: Object, index: Int) -> wire.View:
+    return wire.view(keys, index * KEYS, x.key)
+
+func find(key: wire.View, upload: Int, part: Int) -> Int:
+    for i in 0..<ROWS:
+        let x = load(i)
+        if x.live && x.upload == upload && x.part == part && text.same(key_of(x, i), key):
+            return i
+    return -1
+
+func vacate(index: Int) -> void
+uses io:
+    var x = load(index)
+    wire.close(x.data)
+    x.live = false
+    save(index, x)
+
+// Copy data into a new or replaced row.
+func store(key: wire.View, upload: Int, part: Int, data: wire.View) -> Int
+uses io:
+    let old = find(key, upload, part)
+    if old >= 0:
+        vacate(old)
+    for i in 0..<ROWS:
+        if !load(i).live:
+            var x = Object(
+                live: true,
+                key: key.len,
+                data: wire.empty(),
+                size: data.len,
+                tag: tag_of(data),
+                upload: upload,
+                part: part,
+            )
+            if data.len > 0:
+                x.data = wire.allocate(data.len)
+                wire.put_view(x.data, 0, data)
+            wire.put_view(keys, i * KEYS, key)
+            save(i, x)
+            return i
+    return -1
+
+func put_text(body: inout wire.Buffer, x: inout Answer, value: borrow String) -> void:
+    var c = text.start(x.size)
+    text.add(body, c, value)
+    x.size = c.at
+
+func put_number(body: inout wire.Buffer, x: inout Answer, value: Int) -> void:
+    var c = text.start(x.size)
+    text.number(body, c, value as i64)
+    x.size = c.at
+
+func put_escaped(body: inout wire.Buffer, x: inout Answer, value: wire.View) -> void:
+    var c = text.start(x.size)
+    for i in 0..<value.len:
+        let next = wire.view_byte(value, i)
+        if next == 38 || next == 60 || next == 62 || next > 126:
+            // Numeric references, so that the client's decoder is tested.
+            if next > 126:
+                text.byte(body, c, next)
+            else:
+                text.add(body, c, "&#")
+                text.number(body, c, next as i64)
+                text.add(body, c, ";")
+        else:
+            text.byte(body, c, next)
+    x.size = c.at
+
+func error(body: inout wire.Buffer, code: Int, name: borrow String) -> Answer:
+    var x = answer(code)
+    put_text(body, x, "<?xml version=\"1.0\"?>\n<Error><Code>")
+    put_text(body, x, name)
+    put_text(body, x, "</Code></Error>")
+    return x
+
+func room(body: inout wire.Buffer, size: Int) -> void
+uses io:
+    if wire.capacity(body) < size:
+        wire.close(body)
+        body = wire.allocate(size)
+
+// Serve one request. body holds got request bytes and then the answer.
+pub func handle(input: borrow wire.Buffer, head: msg.Head, body: inout wire.Buffer, got: Int)
+-> Answer
+uses io:
+    var method = "GET"
+    if msg.equals(input, head.method, "PUT"):
+        method = "PUT"
+    else if msg.equals(input, head.method, "POST"):
+        method = "POST"
+    else if msg.equals(input, head.method, "DELETE"):
+        method = "DELETE"
+    else if msg.equals(input, head.method, "HEAD"):
+        method = "HEAD"
+    let rule = verify(input, head, method)
+    if rule.len < 0:
+        return error(body, 403, "SignatureDoesNotMatch")
+    let size = unwrap(input, head, rule, body, got)
+    if size < 0:
+        return error(body, 400, "XAmzContentSHA256Mismatch")
+    let path = wire.view(input, head.path.start, head.path.size)
+    var from = NAME.len + 2
+    if !text.is(text.slice(path, 1, NAME.len + 1), NAME):
+        from = 1
+    let query = wire.view(input, head.query.start, head.query.size)
+    if from >= path.len:
+        return listing(query, body)
+    let key = decoded(text.slice(path, from, path.len), 20000)
+    let upload = parameter(query, "uploadId", 24000)
+    if text.is(wire.text_view(method), "PUT"):
+        if upload.len >= 0:
+            let part = text.decimal(parameter(query, "partNumber", 25000), 10000i64) as Int
+            return saved(store(key, upload_number(upload), part, wire.view(body, 0, size)))
+        return saved(store(key, 0, 0, wire.view(body, 0, size)))
+    if text.is(wire.text_view(method), "POST"):
+        if upload.len >= 0:
+            return finish(key, upload_number(upload), body, size)
+        uploads += 1
+        var x = answer(200)
+        put_text(body, x, "<InitiateMultipartUploadResult><UploadId>up/1+x=")
+        put_number(body, x, uploads)
+        put_text(body, x, "</UploadId></InitiateMultipartUploadResult>")
+        return x
+    if text.is(wire.text_view(method), "DELETE"):
+        if upload.len >= 0:
+            discard(key, upload_number(upload))
+        else if find(key, 0, 0) >= 0:
+            vacate(find(key, 0, 0))
+        return answer(204)
+    let index = find(key, 0, 0)
+    if index < 0:
+        return error(body, 404, "NoSuchKey")
+    return read(load(index), field(input, head, "Range"), body)
+
+func upload_number(id: wire.View) -> Int:
+    if !text.is(text.slice(id, 0, 7), "up/1+x="):
+        return -1
+    return text.decimal(text.slice(id, 7, id.len), 1000000i64) as Int
+
+func saved(index: Int) -> Answer:
+    if index < 0:
+        return answer(507)
+    var x = answer(200)
+    x.tag = load(index).tag
+    return x
+
+func read(x: Object, range: wire.View, body: inout wire.Buffer) -> Answer
+uses io:
+    var result = answer(200)
+    result.tag = x.tag
+    var last = x.size - 1
+    if range.len > 6:
+        let split = text.find(range, 45, 0)
+        result.first = text.decimal(text.slice(range, 6, split), 2147483647i64) as Int
+        let end = text.decimal(text.slice(range, split + 1, range.len), 2147483647i64) as Int
+        if end >= 0 && end < last:
+            last = end
+        if result.first > last:
+            return error(body, 416, "InvalidRange")
+        result.code = 206
+        result.total = x.size
+    result.size = last + 1 - result.first
+    if result.size > 0:
+        room(body, result.size)
+        wire.copy(body, 0, x.data, result.first, result.size)
+    return result
+
+func discard(key: wire.View, upload: Int) -> Int
+uses io:
+    var count = 0
+    for i in 0..<ROWS:
+        let x = load(i)
+        if x.live && x.upload == upload && upload != 0 && text.same(key_of(x, i), key):
+            vacate(i)
+            count += 1
+    return count
+
+func finish(key: wire.View, upload: Int, body: inout wire.Buffer, size: Int) -> Answer
+uses io:
+    if text.is(key, "late-error"):
+        return error(body, 200, "InternalError")
+    var list = wire.allocate(size)
+    wire.copy(list, 0, body, 0, size)
+    defer:
+        wire.close(list)
+    let xml = wire.view(list, 0, size)
+    var total = 0
+    var at = 0
+    var previous = 0
+    // Check every listed part before joining them.
+    for pass in 0..<2:
+        if pass == 1:
+            room(body, total + 1)
+            total = 0
+        at = 0
+        previous = 0
+        while true:
+            let part = s3.element(xml, "Part", at)
+            if part.next < 0:
+                break
+            at = part.next
+            let field = s3.element(part.value, "PartNumber", 0).value
+            let number = text.decimal(field, 10000i64) as Int
+            let index = find(key, upload, number)
+            if index < 0 || number <= previous:
+                return error(body, 400, "InvalidPart")
+            previous = number
+            let x = load(index)
+            var c = text.start(30000)
+            text.add(work, c, "&quot;")
+            text.number(work, c, x.tag)
+            text.add(work, c, "&quot;")
+            let tag = s3.element(part.value, "ETag", 0).value
+            if !text.same(tag, wire.view(work, 30000, c.at - 30000)):
+                return error(body, 400, "InvalidPart")
+            if pass == 1 && x.size > 0:
+                wire.copy(body, total, x.data, 0, x.size)
+            total += x.size
+    if previous == 0:
+        return error(body, 400, "MalformedXML")
+    let joined = store(key, 0, 0, wire.view(body, 0, total))
+    discard(key, upload)
+    var result = saved(joined)
+    put_text(body, result, "<CompleteMultipartUploadResult/>")
+    return result
+
+func listing(query: wire.View, body: inout wire.Buffer) -> Answer:
+    let prefix = parameter(query, "prefix", 26000)
+    let after_index = parameter(query, "continuation-token", 28000)
+    let maximum = text.decimal(parameter(query, "max-keys", 29000), 1000i64) as Int
+    var from = 0
+    if after_index.len > 0:
+        from = text.decimal(text.slice(after_index, 5, after_index.len), 1000i64) as Int
+    var x = answer(200)
+    put_text(body, x, "<?xml version=\"1.0\"?><ListBucketResult xmlns=\"x\">")
+    var count = 0
+    for i in from..<ROWS:
+        let item = load(i)
+        if !item.live || item.upload != 0 ||
+           !text.same(text.slice(key_of(item, i), 0, prefix.len), prefix):
+            continue
+        if count == maximum:
+            put_text(body, x, "<NextContinuationToken>a/+= ")
+            put_number(body, x, i)
+            put_text(body, x, "</NextContinuationToken>")
+            break
+        count += 1
+        put_text(body, x, "<Contents><Key>")
+        put_escaped(body, x, key_of(item, i))
+        put_text(body, x, "</Key><Size>")
+        put_number(body, x, item.size)
+        put_text(body, x, "</Size></Contents>")
+    put_text(body, x, "</ListBucketResult>")
+    return x

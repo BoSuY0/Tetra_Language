@@ -43,7 +43,7 @@ pub func number(out: inout wire.Buffer, c: inout Cursor, value: i64) -> void:
         number(out, c, value / 10i64)
     byte(out, c, 48 + (value % 10i64) as Int)
 
-func hex_character(value: Int, upper: Bool) -> Int:
+pub func hex_character(value: Int, upper: Bool) -> Int:
     if value < 10:
         return 48 + value
     if upper:

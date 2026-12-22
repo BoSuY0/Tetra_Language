@@ -5,6 +5,7 @@
 module drivers.peer
 
 import drivers.assets as assets
+import drivers.bucket as bucket
 import drivers.kit as kit
 import drivers.line as line
 import drivers.names as names
@@ -37,10 +38,14 @@ struct Conn:
     chunked: Bool
     keep: Bool
     headless: Bool
+    first: Int
+    total: Int
+    tag: i64
 
 const CONNS: Int = 512
 const FIRST: Int = 4
 const BODY: Int = 1048576
+const LARGE: Int = 67108864
 const FREE: Int = 0
 const HEAD: Int = 1
 const INPUT: Int = 2
@@ -96,6 +101,9 @@ func fresh(body: wire.Buffer) -> Conn:
         chunked: false,
         keep: false,
         headless: false,
+        first: 0,
+        total: 0,
+        tag: -1i64,
     )
 
 func starts(value: wire.View, prefix: borrow String) -> Bool:
@@ -194,6 +202,12 @@ uses io:
     x.length = c.at
     x.source = STORED
 
+// Does the request address the object store, by path or by host?
+func stored(x: borrow Conn) -> Bool:
+    let path = x.head.path
+    return starts(wire.view(x.line.input, path.start, path.size), "/edge-bucket") ||
+        starts(field(x, "Host"), "edge-bucket.")
+
 // Decide on a response after the complete request body.
 func route(x: inout Conn, now: i64) -> Int
 uses io, link:
@@ -210,6 +224,17 @@ uses io, link:
     x.headless = msg.equals(x.line.input, x.head.method, "HEAD")
     x.due = now
     x.stage = DELAY
+    x.total = 0
+    x.tag = -1i64
+    if stored(x):
+        let result = bucket.handle(x.line.input, x.head, x.body, x.got)
+        x.code = result.code
+        x.length = result.size
+        x.first = result.first
+        x.total = result.total
+        x.tag = result.tag
+        x.source = STORED
+        return GO
     if starts(target, "/echo"):
         x.source = STORED
         x.length = x.got
@@ -319,6 +344,18 @@ func respond(x: inout Conn) -> void:
         line.add(x.line, "Content-Length: ")
         line.number(x.line, x.length as i64)
         line.add(x.line, "\r\n")
+    if x.tag >= 0i64:
+        line.add(x.line, "ETag: \"")
+        line.number(x.line, x.tag)
+        line.add(x.line, "\"\r\n")
+    if x.total > 0:
+        line.add(x.line, "Content-Range: bytes ")
+        line.number(x.line, x.first as i64)
+        line.add(x.line, "-")
+        line.number(x.line, (x.first + x.length - 1) as i64)
+        line.add(x.line, "/")
+        line.number(x.line, x.total as i64)
+        line.add(x.line, "\r\n")
     if x.code == 429:
         line.add(x.line, "Retry-After: 1\r\n")
     if x.code >= 300 && x.code < 400:
@@ -378,9 +415,9 @@ func hex_size(x: inout Conn, count: Int) -> void:
         shift -= 4
     line.add(x.line, ";ext=1\r\n")
 
-// Consume body bytes into the store. Keep the first BODY bytes only.
+// Consume body bytes into the store. Drop what does not fit.
 func take(x: inout Conn, count: Int) -> void:
-    if x.got + count <= BODY:
+    if x.got + count <= wire.capacity(x.body):
         wire.copy(x.body, x.got, x.line.input, x.head.end, count)
     x.got += count
     let from = x.head.end + count
@@ -496,6 +533,9 @@ uses io, link:
                 line.add(x.line, "HTTP/1.1 400 Bad\r\nContent-Length: 0\r\n\r\n")
                 line.flush(x.line)
                 return DROP
+            if x.head.length > wire.capacity(x.body) && x.head.length < LARGE && stored(x):
+                wire.close(x.body)
+                x.body = wire.allocate(x.head.length)
             x.got = 0
             x.left = x.head.length
             x.stage = INPUT
@@ -641,7 +681,7 @@ uses capability, io, link, runtime:
     for i in 0..<CONNS:
         save(i, fresh(wire.empty()))
     var trust = tls.server_context("peer.pem\x00", "peer.key\x00")
-    if trust.status != 0 || !assets.prepare():
+    if trust.status != 0 || !assets.prepare() || !bucket.open():
         return 1
     unsafe:
         return serve(trust, core.cap_io())

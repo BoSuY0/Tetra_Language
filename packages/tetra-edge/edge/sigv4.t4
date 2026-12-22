@@ -65,6 +65,23 @@ const BYTES: Int = 3680
 const STORE_BYTES: Int = 28672
 const TEXT_BYTES: Int = 32768
 
+pub func no_signer() -> Signer:
+    return Signer(
+        store: wire.empty(),
+        work: wire.empty(),
+        text: wire.empty(),
+        access: 0,
+        secret: 0,
+        token: 0,
+        region: 0,
+        service: 0,
+        used: 0,
+        rows: 0,
+        method: 0,
+        path: 0,
+        status: INVALID,
+    )
+
 pub func signer(
     access: wire.View,
     secret: wire.View,
@@ -73,21 +90,15 @@ pub func signer(
     service: borrow String
 ) -> Signer
 uses io:
-    var s = Signer(
-        store: wire.allocate(STORE_BYTES),
-        work: wire.allocate(sha.WORK_BYTES),
-        text: wire.allocate(TEXT_BYTES),
-        access: access.len,
-        secret: secret.len,
-        token: token.len,
-        region: region.len,
-        service: service.len,
-        used: 0,
-        rows: 0,
-        method: 0,
-        path: 0,
-        status: INVALID,
-    )
+    var s = no_signer()
+    s.store = wire.allocate(STORE_BYTES)
+    s.work = wire.allocate(sha.WORK_BYTES)
+    s.text = wire.allocate(TEXT_BYTES)
+    s.access = access.len
+    s.secret = secret.len
+    s.token = token.len
+    s.region = region.len
+    s.service = service.len
     if s.store.status != 0 || s.work.status != 0 || s.text.status != 0:
         return s
     if access.len < 1 || access.len > 128 || secret.len < 1 || secret.len > 128 ||
@@ -374,6 +385,9 @@ uses io:
     wire.copy(x.store, CHAIN_LINE, s.store, LINE, x.scope)
     wire.copy(x.store, CHAIN_LAST, s.store, SIGNATURE, 64)
     return x
+
+pub func no_chain() -> Chain:
+    return Chain(store: wire.empty(), work: wire.empty(), scope: 0)
 
 pub func close_chain(x: inout Chain) -> void
 uses io:

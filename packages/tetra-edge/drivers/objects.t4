@@ -1,0 +1,414 @@
+// The S3 client against the object store of the peer process. curl signs the
+// same requests independently, so client and store cannot share one mistake.
+module drivers.objects
+
+import drivers.assets as assets
+import drivers.bucket as bucket
+import drivers.kit as kit
+import drivers.rig as rig
+import edge.client as client
+import edge.s3 as s3
+import edge.text as text
+import lib.core.net.reactor as r
+import lib.core.process as proc
+import lib.core.wire as wire
+
+struct Bench:
+    rig: rig.Rig
+    q: r.Queue
+    c: client.Client
+    b: s3.Bucket
+    line: wire.Buffer
+    source: wire.Buffer
+    reply: s3.Reply
+    cap: cap.io
+
+const SOURCE: Int = 5242880
+
+func bucket_at(b: inout Bench, secure: Bool, path_style: Bool, secret: borrow String) -> s3.Bucket
+uses io:
+    let endpoint = rig.url(b.rig, b.line, secure, "good.test", "")
+    return s3.open(
+        endpoint,
+        wire.text_view(bucket.NAME),
+        path_style,
+        wire.text_view(bucket.ACCESS),
+        wire.text_view(secret),
+        wire.text_view("session/token+1="),
+        wire.text_view(bucket.REGION)
+    )
+
+// Drive one call to its end and keep the small answer.
+func finish(b: inout Bench, call: client.Call) -> Int
+uses io, link, mem, runtime:
+    s3.restart(b.reply)
+    if call.status != 0:
+        return call.status
+    while true:
+        let turn = client.next(b.c, b.q, b.cap)
+        let status = s3.take(b.reply, b.c, b.q, turn)
+        if status != s3.PENDING:
+            if status == s3.DONE:
+                return b.reply.code
+            return status
+    return -1
+
+// Send an upload from the source pattern. Return the HTTP code.
+func drive(b: inout Bench, u: inout s3.Upload, size: Int) -> Int
+uses io, link, mem, runtime:
+    var at = 0
+    s3.restart(b.reply)
+    if u.status != 0:
+        return u.status
+    while true:
+        let turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.WRITABLE:
+            while s3.pump(u, b.c, b.q, turn) == s3.PENDING && at < size:
+                var count = size - at
+                if count > 30000:
+                    count = 30000
+                at += s3.supply(u, wire.view(b.source, at, count))
+            continue
+        let status = s3.take(b.reply, b.c, b.q, turn)
+        if status != s3.PENDING:
+            s3.close_upload(u)
+            if status == s3.DONE:
+                return b.reply.code
+            return status
+    return -1
+
+// Download and compare with the pattern, which restarts after each period.
+func intact(b: inout Bench, call: client.Call, first: Int, size: Int, period: Int) -> Bool
+uses io, link, mem, runtime:
+    var at = 0
+    var good = call.status == 0
+    while good:
+        let turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.HEAD:
+            good = turn.code == 200 || turn.code == 206
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.DATA:
+            for i in 0..<turn.data.len:
+                let expected = wire.byte_at(b.source, (first + at + i) % period)
+                if wire.view_byte(turn.data, i) != expected:
+                    good = false
+                    break
+            at += turn.data.len
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.DONE:
+            return good && at == size
+        else:
+            return false
+    client.cancel(b.c, b.q, call)
+    return false
+
+func fetch(b: inout Bench, key: borrow String, size: Int) -> Bool
+uses io, link, mem, runtime:
+    let call = s3.get(b.b, b.c, b.q, wire.text_view(key), -1i64, -1i64, 0)
+    return intact(b, call, 0, size, SOURCE)
+
+func code_is(b: borrow Bench, name: borrow String) -> Bool:
+    return text.is(s3.element(s3.body(b.reply), "Code", 0).value, name)
+
+func simple(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    let key = "dir/a b+c%&'<\xc3\xa9>~.txt"
+    let kind = wire.text_view("text/plain; charset=utf-8")
+    var call = s3.put(b.b, b.c, b.q, wire.text_view(key), wire.view(b.source, 0, 1000), kind, 0)
+    kit.equal(finish(b, call) as i64, 200i64, "put a small object with a difficult key")
+    kit.check(s3.entity_tag(b.reply).len > 2, "the answer has an entity tag")
+    kit.check(fetch(b, key, 1000), "get the same bytes")
+    call = s3.get(b.b, b.c, b.q, wire.text_view(key), 100i64, 199i64, 0)
+    kit.check(intact(b, call, 100, 100, SOURCE), "get a range")
+    call = s3.get(b.b, b.c, b.q, wire.text_view(key), 990i64, -1i64, 0)
+    kit.check(intact(b, call, 990, 10, SOURCE), "get an open range")
+    call = s3.head(b.b, b.c, b.q, wire.text_view(key), 0)
+    kit.equal(finish(b, call) as i64, 200i64, "head")
+    call = s3.remove(b.b, b.c, b.q, wire.text_view(key), 0)
+    kit.equal(finish(b, call) as i64, 204i64, "delete")
+    call = s3.get(b.b, b.c, b.q, wire.text_view(key), -1i64, -1i64, 0)
+    kit.check(finish(b, call) == 404 && code_is(b, "NoSuchKey"), "a missing key is a 404")
+    let empty = wire.text_view("")
+    call = s3.put(b.b, b.c, b.q, wire.text_view("empty"), empty, empty, 0)
+    kit.check(finish(b, call) == 200 && fetch(b, "empty", 0), "an empty object")
+    kit.check(s3.get(b.b, b.c, b.q, wire.text_view("a/../b"), -1i64, -1i64, 0).status == s3.KEY &&
+        s3.head(b.b, b.c, b.q, wire.text_view("./b"), 0).status == s3.KEY &&
+        s3.get(b.b, b.c, b.q, empty, -1i64, -1i64, 0).status == s3.KEY,
+        "dot segments and empty keys are refused")
+
+func streaming(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    let sizes = [0, 1, 15, 65535, 65536, 65537, 131072, 1000000]
+    let plain = wire.text_view("")
+    var good = 0
+    for i in 0..<8:
+        let size = sizes[i]
+        let key = wire.text_view("stream")
+        var w = s3.upload(b.b, b.c, b.q, key, size, plain, 0)
+        if drive(b, w, size) == 200 && fetch(b, "stream", size):
+            good += 1
+    kit.equal(good as i64, 8i64, "signed chunk uploads at each boundary size")
+    kit.equal(s3.upload(b.b, b.c, b.q, wire.text_view("x"), 2147483647, plain, 0).status as i64,
+        s3.LIMIT as i64, "one PUT has a size limit")
+    // Two uploads share the bucket. Each keeps its own signature chain.
+    var u = s3.upload(b.b, b.c, b.q, wire.text_view("one"), 200000, plain, 1)
+    var v = s3.upload(b.b, b.c, b.q, wire.text_view("two"), 200000, plain, 2)
+    var first = 0
+    var second = 0
+    var done = 0
+    good = 0
+    while done < 2:
+        let turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.WRITABLE && turn.tag == 1:
+            while s3.pump(u, b.c, b.q, turn) == s3.PENDING:
+                first += s3.supply(u, wire.view(b.source, first, 200000 - first))
+        else if turn.kind == client.WRITABLE:
+            while s3.pump(v, b.c, b.q, turn) == s3.PENDING:
+                second += s3.supply(v, wire.view(b.source, second, 200000 - second))
+        else if turn.kind == client.HEAD:
+            if turn.code == 200:
+                good += 1
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.DATA:
+            client.read(b.c, b.q, turn.call)
+        else:
+            done += 1
+    s3.close_upload(u)
+    s3.close_upload(v)
+    kit.check(good == 2 && fetch(b, "one", 200000) && fetch(b, "two", 200000),
+        "two concurrent chunked uploads")
+    // Stop an upload in the middle. The object must not appear.
+    u = s3.upload(b.b, b.c, b.q, wire.text_view("cut"), 200000, plain, 0)
+    while true:
+        let turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.WRITABLE:
+            s3.pump(u, b.c, b.q, turn)
+            s3.supply(u, wire.view(b.source, 0, 65536))
+            s3.pump(u, b.c, b.q, turn)
+            break
+    kit.check(client.cancel(b.c, b.q, u.call) == 0, "cancel an upload")
+    s3.close_upload(u)
+    let call = s3.head(b.b, b.c, b.q, wire.text_view("cut"), 0)
+    kit.equal(finish(b, call) as i64, 404i64, "a canceled upload leaves no object")
+
+func start(b: inout Bench, key: borrow String, id: inout wire.Buffer) -> Int
+uses io, link, mem, runtime:
+    let kind = wire.text_view("application/octet-stream")
+    let call = s3.create(b.b, b.c, b.q, wire.text_view(key), kind, 0)
+    if finish(b, call) != 200:
+        return -1
+    var c = text.start(0)
+    s3.plain(id, c, s3.element(s3.body(b.reply), "UploadId", 0).value)
+    return c.at
+
+func multipart(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    var id = wire.allocate(1024)
+    var parts = s3.parts(10)
+    let key = "big/object"
+    var size = start(b, key, id)
+    kit.check(size > 7, "create a multipart upload")
+    var good = 0
+    for number in 1..<4:
+        var bytes = SOURCE
+        if number == 3:
+            bytes = 1000
+        let name = wire.text_view(key)
+        var u = s3.upload_part(b.b, b.c, b.q, name, wire.view(id, 0, size), number, bytes, 0)
+        if drive(b, u, bytes) == 200 && s3.remember(parts, number, s3.entity_tag(b.reply)):
+            good += 1
+    kit.check(good == 3 && parts.count == 3, "upload two parts of 5 MiB and a short one")
+    var call = s3.complete(b.b, b.c, b.q, wire.text_view(key), wire.view(id, 0, size), parts, 0)
+    kit.check(finish(b, call) == 200 && !s3.failed(b.reply), "complete the upload")
+    call = s3.get(b.b, b.c, b.q, wire.text_view(key), -1i64, -1i64, 0)
+    kit.check(intact(b, call, 0, SOURCE * 2 + 1000, SOURCE), "the joined object is intact")
+    call = s3.complete(b.b, b.c, b.q, wire.text_view(key), wire.view(id, 0, size), parts, 0)
+    kit.check(finish(b, call) == 400 && s3.failed(b.reply), "a finished upload cannot repeat")
+    size = start(b, "late-error", id)
+    let late = wire.text_view("late-error")
+    call = s3.complete(b.b, b.c, b.q, late, wire.view(id, 0, size), parts, 0)
+    kit.check(finish(b, call) == 200 && s3.failed(b.reply), "an error inside a 200 answer is seen")
+    call = s3.abort(b.b, b.c, b.q, wire.text_view(key), wire.view(id, 0, size), 0)
+    kit.equal(finish(b, call) as i64, 204i64, "abort an upload")
+    s3.close_parts(parts)
+    wire.close(id)
+
+func listing(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    let empty = wire.text_view("")
+    for i in 0..<5:
+        var c = text.start(4000)
+        text.add(b.line, c, "list/<&> ")
+        text.number(b.line, c, i as i64)
+        let name = wire.view(b.line, 4000, c.at - 4000)
+        let call = s3.put(b.b, b.c, b.q, name, empty, empty, 0)
+        finish(b, call)
+    var token = wire.allocate(256)
+    var token_size = 0
+    var seen = 0
+    var pages = 0
+    var valid = true
+    while pages < 9:
+        let prefix = wire.text_view("list/<")
+        let after = wire.view(token, 0, token_size)
+        let page = s3.list(b.b, b.c, b.q, prefix, after, 2, 0)
+        if finish(b, page) != 200:
+            break
+        pages += 1
+        var at = 0
+        while true:
+            let item = s3.element(s3.body(b.reply), "Contents", at)
+            if item.next < 0:
+                break
+            at = item.next
+            var c = text.start(5000)
+            s3.plain(b.line, c, s3.element(item.value, "Key", 0).value)
+            if c.at != 5010 || !wire.equals_text(b.line, 5000, "list/<&> ") ||
+               wire.byte_at(b.line, 5009) != 48 + seen:
+                valid = false
+            seen += 1
+        let next = s3.element(s3.body(b.reply), "NextContinuationToken", 0)
+        if next.next < 0:
+            break
+        var t = text.start(0)
+        s3.plain(token, t, next.value)
+        token_size = t.at
+    wire.close(token)
+    kit.check(pages == 3 && seen == 5 && valid, "list five escaped keys on three pages")
+
+func curl(b: inout Bench, words: borrow String, target: wire.View, expected: borrow String) -> Bool
+uses io, link:
+    var out = wire.allocate(4096)
+    var cmd = kit.command("/usr/bin/curl")
+    kit.words(cmd, wire.text_view("-q -sS --max-time 10 -o curl.out -w %{http_code}"))
+    kit.words(cmd, wire.text_view("--cacert peer.pem --resolve"))
+    var c = text.start(0)
+    text.add(out, c, "good.test:")
+    text.number(out, c, b.rig.secure as i64)
+    text.add(out, c, ":127.0.0.1")
+    proc.arg_view(cmd, wire.view(out, 0, c.at))
+    kit.words(cmd, wire.text_view(words))
+    proc.arg_view(cmd, target)
+    let size = kit.run(cmd, out)
+    let good = text.is(wire.view(out, 0, size), expected)
+    if !good:
+        kit.put(wire.view(out, 0, size))
+    wire.close(out)
+    return good
+
+func file_intact(b: inout Bench, size: Int) -> Bool
+uses io:
+    var out = wire.allocate(200000)
+    let count = kit.read_file("curl.out\x00", out)
+    let good = count == size && text.same(wire.view(out, 0, size), wire.view(b.source, 0, size))
+    wire.close(out)
+    return good
+
+func presigned(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    kit.write_file("curl.in\x00", wire.view(b.source, 0, 100000))
+    let key = wire.text_view("signed/by curl")
+    var out = wire.allocate(4096)
+    var size = s3.presign(b.b, "PUT", key, 60, out)
+    kit.check(size > 0 && curl(b, "-T curl.in", wire.view(out, 0, size), "200"),
+        "curl uploads through a presigned URL")
+    size = s3.presign(b.b, "GET", key, 60, out)
+    kit.check(curl(b, "-X GET", wire.view(out, 0, size), "200") && file_intact(b, 100000),
+        "curl downloads through a presigned URL")
+    let call = client.get(b.c, b.q, wire.view(out, 0, size), 0)
+    kit.check(intact(b, call, 0, 100000, SOURCE), "edge.client uses the same URL")
+    kit.check(curl(b, "-X DELETE", wire.view(out, 0, size), "403"),
+        "the URL does not permit another method")
+    // Extend the lifetime without a new signature.
+    let end = wire.view(out, 0, size)
+    var at = 0
+    while !text.is(text.slice(end, at, at + 14), "X-Amz-Expires="):
+        at += 1
+    wire.put_byte(out, at + 14, 57u8)
+    kit.check(curl(b, "-X GET", wire.view(out, 0, size), "403"), "a changed lifetime is refused")
+    size = s3.presign(b.b, "GET", key, 1, out)
+    kit.pause(2100)
+    kit.check(curl(b, "-X GET", wire.view(out, 0, size), "403"), "an expired URL is refused")
+    wire.close(out)
+
+func independent(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    var target = rig.url(b.rig, b.line, false, "127.0.0.1", "/edge-bucket/from-curl")
+    kit.check(signed_curl(b, target, true), "the store accepts a PUT signed by curl")
+    target = rig.url(b.rig, b.line, false, "127.0.0.1", "/edge-bucket/from-curl")
+    kit.check(signed_curl(b, target, false) && file_intact(b, 100000),
+        "the store accepts a GET signed by curl")
+    kit.check(fetch(b, "from-curl", 100000), "edge.s3 reads what curl stored")
+
+func signed_curl(b: inout Bench, target: wire.View, upload: Bool) -> Bool
+uses io, link:
+    var out = wire.allocate(4096)
+    var cmd = kit.command("/usr/bin/curl")
+    kit.words(cmd, wire.text_view("-q -sS --max-time 10 -o curl.out -w %{http_code}"))
+    kit.words(cmd, wire.text_view("--aws-sigv4 aws:amz:local-1:s3 --user"))
+    proc.arg(cmd, "EDGEACCESS:edge/secret+key")
+    if upload:
+        kit.words(cmd, wire.text_view("-T curl.in"))
+    proc.arg_view(cmd, target)
+    let size = kit.run(cmd, out)
+    let good = text.is(wire.view(out, 0, size), "200")
+    wire.close(out)
+    return good
+
+func refusals(b: inout Bench) -> void
+uses io, link, mem, runtime:
+    var wrong = bucket_at(b, true, true, "edge/secret-key")
+    var call = s3.head(wrong, b.c, b.q, wire.text_view("empty"), 0)
+    kit.equal(finish(b, call) as i64, 403i64, "a wrong secret is refused")
+    call = s3.get(wrong, b.c, b.q, wire.text_view("empty"), -1i64, -1i64, 0)
+    let refused = finish(b, call) == 403
+    kit.check(refused && code_is(b, "SignatureDoesNotMatch"), "the reason is readable")
+    s3.close(wrong)
+    var host = bucket_at(b, false, false, bucket.SECRET)
+    call = s3.get(host, b.c, b.q, wire.text_view("from-curl"), -1i64, -1i64, 0)
+    kit.check(intact(b, call, 0, 100000, SOURCE), "virtual-host addressing")
+    s3.close(host)
+    let good = wire.text_view("abc")
+    let bad = wire.text_view("Not_A.Bucket")
+    let place = wire.text_view("https://x.test/path")
+    let site = wire.text_view("https://x.test")
+    kit.check(s3.open(site, bad, true, good, good, good, good).status != 0 &&
+        s3.open(place, good, true, good, good, good, good).status != 0,
+        "a bad bucket name or endpoint is refused")
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    let before = kit.descriptors()
+    unsafe:
+        var rig_state = rig.start()
+        var b = Bench(
+            rig: rig_state,
+            q: r.open(64),
+            c: client.open(rig.options(rig_state), rig_state.trust, 0),
+            b: s3.closed(),
+            line: wire.allocate(16384),
+            source: wire.allocate(SOURCE),
+            reply: s3.reply(65536),
+            cap: core.cap_io(),
+        )
+        if !kit.check(b.rig.status == 0, "the peer process is ready"):
+            rig.stop(b.rig)
+            return 1
+        for i in 0..<SOURCE:
+            wire.put_byte(b.source, i, assets.pattern(i) as u8)
+        b.b = bucket_at(b, true, true, bucket.SECRET)
+        kit.check(b.b.status == 0, "the bucket opens")
+        simple(b)
+        streaming(b)
+        multipart(b)
+        listing(b)
+        presigned(b)
+        independent(b)
+        refusals(b)
+        s3.close(b.b)
+        s3.close_reply(b.reply)
+        client.close(b.c, b.q)
+        r.close(b.q)
+        kit.check(rig.stop(b.rig), "the peer stops on SIGTERM")
+    kit.equal(kit.descriptors() as i64, before as i64, "no descriptor leaks")
+    return kit.finish("objects")
