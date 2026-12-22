@@ -86,7 +86,9 @@ uses io, link:
         p.need += h.size
         if h.size > 0:
             return 0
-    let status = input(p, now)
+    var status = input(p, now)
+    if status == 0 && p.abandoned > MAX_ABANDONED:
+        status = f.CALM
     p.need = 9
     p.used = 0
     if status != 0:

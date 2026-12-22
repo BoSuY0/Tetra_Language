@@ -5,6 +5,7 @@ module h2peer
 import lib.core.net.socket as net
 import lib.core.tls as tls
 import lib.core.wire as w
+import lib.sys.linux as linux
 
 pub struct Peer:
     socket: net.TcpStream
@@ -86,6 +87,18 @@ uses io, link:
         size: 0,
         ready: secure.status == 0 && tls.negotiated_h2(secure)
     )
+
+// Many small frames per round trip otherwise wait for delayed ACKs.
+pub func prompt(p: borrow Peer) -> Bool
+uses io:
+    var word = w.allocate(4)
+    defer:
+        w.close(word)
+    unsafe:
+        let one = w.write_ptr(word, 0, 4) as *mut i32
+        one.write(1)
+        let fd = net.descriptor(p.socket) as u64
+        return linux.syscall5(54u64, fd, 6u64, 1u64, one as u64, 4u64) == 0i64
 
 pub func rejected(p: inout Peer) -> Bool
 uses io, link:
