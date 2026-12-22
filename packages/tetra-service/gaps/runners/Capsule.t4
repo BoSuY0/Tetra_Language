@@ -7,5 +7,5 @@ capsule TetraServiceRunners:
     target "linux-x64"
     permission "io"
     permission "runtime"
-    permission "actors"
+    permission "tasks"
     permission "link"
