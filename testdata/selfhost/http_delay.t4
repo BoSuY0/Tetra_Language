@@ -1,0 +1,133 @@
+// The second write of a response must not wait for a delayed ACK. Such a wait
+// costs 40 ms for each HTTP/2 body and each larger HTTP/1.1 response.
+module http_delay
+
+import backend_fixture as fx
+import h2peer as peer
+import lib.core.http.proxy as proxy
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import security_kit as kit
+import security_origin as origin
+
+const ROUNDS: Int = 12
+
+// Read one response with a fixed body on a blocking connection.
+func large(stream: borrow net.TcpStream, data: inout w.Buffer) -> Bool
+uses io:
+    let text = "GET /large HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    w.put_text(data, 0, text)
+    if net.write(stream, data, 0, text.len) != text.len:
+        return false
+    var size = 0
+    var head = 0
+    while head == 0 || size < head + origin.LARGE:
+        let n = net.read(stream, data, size, 16384 - size)
+        if n <= 0:
+            return false
+        size += n
+        for i in 0..<(size - 3):
+            if head == 0 && w.equals_text(data, i, "\r\n\r\n"):
+                head = i + 4
+    return size == head + origin.LARGE && w.equals_text(data, 0, "HTTP/1.1 200 ")
+
+// A busy host may delay some rounds. The stall delays every one.
+func plain(port: Int, data: inout w.Buffer, time: inout w.Buffer) -> Int
+uses io:
+    var stream = net.tcp_connect(net.loopback4(port), 3000)
+    defer:
+        net.close(stream)
+    var fastest = 5000
+    for i in 0..<ROUNDS:
+        let start = clock.now_ms(time)
+        if !large(stream, data):
+            return 5000
+        let spent = (clock.now_ms(time) - start) as Int
+        if spent < fastest && i > 0:
+            fastest = spent
+    return fastest
+
+func multiplexed(port: Int, time: inout w.Buffer) -> Int
+uses io, link:
+    var ctx = tls.client_context("edge.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if !tls.offer_protocols(ctx, w.text_view("\x02h2")):
+        return 5000
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    if !peer.prompt(p) || !peer.hello(p, 65535):
+        return 5000
+    var fastest = 5000
+    for i in 0..<ROUNDS:
+        let id = 2 * i + 1
+        let start = clock.now_ms(time)
+        if !peer.ask(p, id, "/ok") || !peer.status(p, id, 200) || !peer.body(p, id, "ok"):
+            return 5000
+        let spent = (clock.now_ms(time) - start) as Int
+        if spent < fastest && i > 0:
+            fastest = spent
+    return fastest
+
+func relayed(data: inout w.Buffer, time: inout w.Buffer, cap: cap.io) -> Int
+uses io, link, runtime:
+    unsafe:
+        linux.syscall1(87u64, "delay.sock\x00".ptr as u64)
+    let server = origin.start_on(net.unix_listen("delay.sock\x00", 8, 0), 0, false, -1, 20, cap)
+    var listener = net.tcp_listen(net.loopback4(0), 8, 0)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        let limits = proxy.Limits(
+            clients: 4,
+            head_bytes: 4096,
+            body_bytes: 1024,
+            idle_ms: 15000,
+            total_ms: 20000
+        )
+        kit.leave(proxy.serve(listener, "delay.sock\x00", limits, cap) & 1)
+    net.close_listener(listener)
+    let fastest = plain(port, data, time)
+    kit.kill(pid, 9)
+    kit.kill(server.pid, 9)
+    kit.reap(pid)
+    kit.reap(server.pid)
+    return fastest
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    if !fx.certificate("edge.key", "edge.pem"):
+        return 1
+    var time = w.allocate(64)
+    var data = w.allocate(16384)
+    defer:
+        w.close(time)
+        w.close(data)
+    let first = origin.start(false, -1, 20, cap)
+    let one = plain(first.port, data, time)
+    kit.kill(first.pid, 9)
+    kit.reap(first.pid)
+    let second = origin.start(true, -1, 20, cap)
+    let two = multiplexed(second.port, time)
+    kit.kill(second.pid, 9)
+    kit.reap(second.pid)
+    let three = relayed(data, time, cap)
+    kit.say("HTTP/1.1, fastest ms: ", one)
+    kit.say("HTTP/2, fastest ms: ", two)
+    kit.say("proxy, fastest ms: ", three)
+    var slow = 0
+    for spent in [one, two, three]:
+        if spent >= 30:
+            slow += 1
+    return slow
+
+func main() -> Int
+uses capability, io, link, runtime:
+    if !net.ignore_sigpipe():
+        return 90
+    unsafe:
+        return run(core.cap_io())
