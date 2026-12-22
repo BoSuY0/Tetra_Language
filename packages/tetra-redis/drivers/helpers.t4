@@ -1,0 +1,607 @@
+// The cache, limit, lease and queue helpers under concurrency, dead owners
+// and a server crash.
+module drivers.helpers
+
+import drivers.bench as bench
+import drivers.kit as kit
+import drivers.rig as rig
+import drivers.server as server
+import edge.text as text
+import lib.core.net.reactor as r
+import lib.core.wire as wire
+import redis.batch as batch
+import redis.cache as cache
+import redis.client as client
+import redis.command as command
+import redis.lease as lease
+import redis.limit as limit
+import redis.queue as queue
+import redis.resp as resp
+
+// One simulated caller. The reactor slot TIMER + index is its own.
+struct Caller:
+    token: batch.Token
+    state: Int
+    loads: Int
+    waits: Int
+    kind: Int
+
+const CALLERS: Int = 200
+const TIMER: Int = 260
+const ASKING: Int = 1
+const LOADING: Int = 2
+const STORING: Int = 3
+const WAITING: Int = 4
+const FINISHED: Int = 5
+
+struct Crowd:
+    rows: wire.Buffer
+    loads: Int
+    waits: Int
+    stale: Int
+    fresh: Int
+    wrong: Int
+    left: Int
+    lease_ms: Int
+    // The first loader never finishes.
+    dies: Bool
+
+func v(value: borrow String) -> wire.View:
+    return wire.text_view(value)
+
+func token() -> batch.Token
+uses io:
+    var ok = false
+    let t = batch.token(ok)
+    if !ok:
+        kit.check(false, "make a token")
+    return t
+
+func caller(w: borrow Crowd, i: Int) -> Caller:
+    let size = sizeof(Caller) as Int
+    unsafe:
+        let from = wire.read_ptr(w.rows, i * size, size) as *const Caller
+        return from.read()
+
+func store(w: inout Crowd, i: Int, x: Caller) -> void:
+    let size = sizeof(Caller) as Int
+    unsafe:
+        let to = wire.write_ptr(w.rows, i * size, size) as *mut Caller
+        to.write(x)
+
+func look(x: inout bench.Bench, w: inout Crowd, i: Int) -> void
+uses io:
+    var row = caller(w, i)
+    row.state = ASKING
+    row.token = token()
+    cache.look(x.b, v("page"), row.token, w.lease_ms)
+    if client.launch(x.c, x.q, x.b, i).status != 0:
+        w.wrong += 1
+    batch.clear(x.b)
+    store(w, i, row)
+
+func pause(x: inout bench.Bench, i: Int, ms: Int) -> void
+uses io:
+    let now = r.now(x.q)
+    r.watch(x.q, TIMER + i, -1, 0, now + ms as i64)
+
+// Every caller wants the page at the same moment. A load takes 50 ms.
+func crowd(x: inout bench.Bench, lease_ms: Int, dies: Bool) -> Crowd
+uses io, link, mem, runtime:
+    var w = Crowd(
+        rows: wire.allocate(CALLERS * sizeof(Caller) as Int),
+        loads: 0,
+        waits: 0,
+        stale: 0,
+        fresh: 0,
+        wrong: 0,
+        left: CALLERS,
+        lease_ms: lease_ms,
+        dies: dies,
+    )
+    let empty = token()
+    for i in 0..<CALLERS:
+        store(w, i, Caller(token: empty, state: 0, loads: 0, waits: 0, kind: 0))
+        look(x, w, i)
+    while w.left > 0:
+        let event = r.next(x.q, x.cap)
+        if event.slot >= TIMER:
+            let i = event.slot - TIMER
+            var row = caller(w, i)
+            if row.state == WAITING:
+                look(x, w, i)
+            else:
+                row.state = STORING
+                store(w, i, row)
+                cache.store(x.b, v("page"), row.token, v("content"), 100, 10000)
+                client.launch(x.c, x.q, x.b, i)
+                batch.clear(x.b)
+            continue
+        let t = client.advance(x.c, x.q, event)
+        if t.kind == client.FAILED:
+            w.wrong += 1
+            w.left -= 1
+        if t.kind != client.REPLY:
+            continue
+        var row = caller(w, t.tag)
+        if row.state == STORING:
+            if resp.integer(t.value, 0i64) != 1i64:
+                w.wrong += 1
+            w.left -= 1
+            row.state = FINISHED
+            store(w, t.tag, row)
+            continue
+        let found = cache.found(t.value)
+        if found.has_data && !text.is(found.data, "content"):
+            w.wrong += 1
+        if found.kind == cache.LOAD:
+            w.loads += 1
+            if w.dies && w.loads == 1:
+                w.left -= 1
+                row.state = FINISHED
+            else:
+                row.state = LOADING
+                pause(x, t.tag, 50)
+        else if found.kind == cache.WAIT:
+            w.waits += 1
+            row.state = WAITING
+            // Look earlier than the lease ends: the load is often shorter.
+            pause(x, t.tag, 10 + t.tag % 10)
+        else:
+            if found.kind == cache.STALE:
+                w.stale += 1
+            else if found.kind == cache.FRESH:
+                w.fresh += 1
+            else:
+                w.wrong += 1
+            w.left -= 1
+            row.state = FINISHED
+        store(w, t.tag, row)
+    // Let the last calls return their connections.
+    while client.stats(x.c).active > 0:
+        client.next(x.c, x.q, x.cap)
+    wire.close(w.rows)
+    return w
+
+func caches(x: inout bench.Bench) -> void
+uses io, link, mem, runtime:
+    // Wait for the server. Its start would spread the callers over time.
+    command.exists(x.b, v("page"))
+    kit.equal(bench.number(x), 0i64, "the server is ready")
+    var w = crowd(x, 2000, false)
+    kit.equal(w.loads as i64, 1i64, "200 callers of an empty key cause one load")
+    kit.check(w.wrong == 0 && w.fresh == 199 && w.waits >= 199, "the others wait for its value")
+    w = crowd(x, 2000, false)
+    kit.check(w.loads == 0 && w.fresh == 200, "a fresh value needs no load")
+    kit.pause(120)
+    w = crowd(x, 2000, false)
+    kit.check(w.loads == 1 && w.waits == 0 && w.stale + w.fresh == 199 && w.wrong == 0,
+        "one caller refreshes an old value and the others do not wait")
+    cache.invalidate(x.b, v("page"))
+    kit.equal(bench.number(x), 1i64, "invalidate drops the value")
+    bench.drain(x)
+    let started = kit.micros()
+    w = crowd(x, 200, true)
+    let took = kit.micros() - started
+    kit.check(w.loads == 2 && w.wrong == 0 && took > 200000i64 && took < 600000i64,
+        "another caller loads after the first loader died")
+    // An invalidation during a load wins over the older value.
+    cache.invalidate(x.b, v("page"))
+    let one = token()
+    cache.look(x.b, v("page"), one, 1000)
+    var found = cache.found(bench.ask(x))
+    kit.check(found.kind == cache.LOAD && !found.has_data, "take the load lease")
+    cache.invalidate(x.b, v("page"))
+    cache.store(x.b, v("page"), one, v("old"), 100, 1000)
+    kit.equal(bench.number(x), 0i64, "a store after an invalidation is refused")
+    let two = token()
+    cache.look(x.b, v("page"), two, 1000)
+    bench.ask(x)
+    cache.store(x.b, v("page"), one, v("old"), 100, 1000)
+    kit.equal(bench.number(x), 0i64, "a store with a foreign lease is refused")
+    cache.abandon(x.b, v("page"), two)
+    kit.equal(bench.number(x), 1i64, "a failed load gives up its lease")
+    cache.look(x.b, v("page"), one, 1000)
+    kit.equal(cache.found(bench.ask(x)).kind as i64, cache.LOAD as i64, "the next caller loads")
+    cache.store(x.b, v("page"), one, v("new"), 30, 60)
+    bench.ask(x)
+    kit.pause(80)
+    cache.look(x.b, v("page"), one, 1000)
+    found = cache.found(bench.ask(x))
+    kit.check(found.kind == cache.LOAD && !found.has_data, "a value is dropped after keep_ms")
+    cache.look(x.b, v("name"), one, 0)
+    bench.ask(x)
+    kit.equal(x.status as i64, client.INVALID as i64, "an invalid lease time is refused")
+
+func limits(x: inout bench.Bench, y: inout bench.Bench) -> void
+uses io, link, mem, runtime:
+    // Two pools ask as fast as they can: 50 per second, at most 10 at once.
+    let started = kit.micros()
+    var allowed = 0
+    var asked = 0
+    var valid = true
+    while kit.micros() - started < 1500000i64:
+        for i in 0..<8:
+            limit.take(x.b, v("rate"), 50, 1000, 10, 1)
+            limit.take(y.b, v("rate"), 50, 1000, 10, 1)
+        client.launch(x.c, x.q, x.b, 0)
+        client.launch(y.c, y.q, y.b, 0)
+        batch.clear(x.b)
+        batch.clear(y.b)
+        for turn in 0..<18:
+            var t = client.next(x.c, x.q, x.cap)
+            if t.kind == client.NONE:
+                t = client.next(y.c, y.q, y.cap)
+            if t.kind != client.REPLY:
+                continue
+            let answer = limit.verdict(t.value)
+            asked += 1
+            if !answer.ok || !answer.allowed && (answer.retry_ms < 1 || answer.retry_ms > 21):
+                valid = false
+            if answer.allowed:
+                allowed += 1
+    let most = 10i64 + (kit.micros() - started) * 50i64 / 1000000i64 + 1i64
+    kit.check(valid && allowed as i64 <= most && allowed as i64 >= most - 4i64,
+        "two pools share one exact limit")
+    kit.number(asked as i64)
+    kit.say(" asked, ")
+    kit.number(allowed as i64)
+    kit.say(" allowed, bound ")
+    kit.number(most)
+    kit.say("\n")
+    limit.take(x.b, v("other"), 10, 1000, 5, 5)
+    var one = limit.verdict(bench.ask(x))
+    kit.check(one.allowed && one.left == 0, "one request can take the whole burst")
+    limit.take(x.b, v("other"), 10, 1000, 5, 2)
+    one = limit.verdict(bench.ask(x))
+    kit.check(!one.allowed && one.retry_ms > 150 && one.retry_ms <= 200, "retry_ms is exact")
+    let pause_ms = one.retry_ms
+    kit.pause(pause_ms)
+    limit.take(x.b, v("other"), 10, 1000, 5, 2)
+    kit.check(limit.verdict(bench.ask(x)).allowed, "the same request passes after retry_ms")
+    limit.take(x.b, v("other"), 10, 1000, 5, 6)
+    bench.ask(x)
+    kit.equal(x.status as i64, client.INVALID as i64, "a cost above the burst is refused")
+
+func acquire(x: inout bench.Bench, t: batch.Token, ttl: Int) -> lease.Grant
+uses io, link, mem, runtime:
+    lease.acquire(x.b, v("lock"), v("lock:fence"), t, ttl)
+    return lease.grant(bench.ask(x))
+
+func leases(x: inout bench.Bench, s: inout server.Server) -> void
+uses io, link, mem, runtime:
+    let one = token()
+    let two = token()
+    let first = acquire(x, one, 150)
+    kit.check(first.held && first.fence > 0i64, "acquire a free lease")
+    var other = acquire(x, two, 150)
+    kit.check(!other.held && other.wait_ms > 0 && other.wait_ms <= 150, "a second owner must wait")
+    let same = acquire(x, one, 150)
+    kit.check(same.held && same.fence == first.fence, "the same token repeats safely")
+    lease.renew(x.b, v("lock"), one, 150)
+    kit.equal(bench.number(x), 1i64, "renew")
+    lease.release(x.b, v("lock"), two)
+    kit.equal(bench.number(x), 0i64, "only the owner can release")
+    kit.pause(170)
+    other = acquire(x, two, 5000)
+    kit.check(other.held && other.fence > first.fence, "an expired lease passes on, fence grows")
+    lease.renew(x.b, v("lock"), one, 150)
+    kit.equal(bench.number(x), 0i64, "the old owner cannot renew")
+    // The paused owner still writes. The resource checks the fence.
+    let guard = """
+if tonumber(ARGV[1]) < tonumber(redis.call('HGET', KEYS[1], 'fence') or 0) then return 0 end
+redis.call('HSET', KEYS[1], 'fence', ARGV[1], 'by', ARGV[2])
+return 1
+"""
+    write(x, guard, other.fence, "new owner")
+    kit.equal(bench.number(x), 1i64, "the resource accepts the new fence")
+    write(x, guard, first.fence, "old owner")
+    kit.equal(bench.number(x), 0i64, "the resource refuses the old fence")
+    lease.release(x.b, v("lock"), two)
+    kit.equal(bench.number(x), 1i64, "release")
+    bench.drain(x)
+    server.stop(s, 9)
+    server.restart(s)
+    let after = acquire(x, one, 1000)
+    kit.check(after.held && after.fence > other.fence, "fences grow across a server crash")
+    // Read, add and write back without atomic commands.
+    command.delete(x.b, v("sum"))
+    lease.release(x.b, v("lock"), one)
+    bench.ask(x)
+    contest(x)
+
+func write(x: inout bench.Bench, script: borrow String, fence: i64, by: borrow String) -> void
+uses io:
+    command.eval(x.b, v(script), 1, 2)
+    batch.arg(x.b, v("resource"))
+    batch.arg_number(x.b, fence)
+    batch.arg_text(x.b, by)
+
+// 20 owners each add one 10 times. Only the lease keeps the sum right.
+func contest(x: inout bench.Bench) -> void
+uses io, link, mem, runtime:
+    var w = Crowd(
+        rows: wire.allocate(CALLERS * sizeof(Caller) as Int),
+        loads: 0,
+        waits: 0,
+        stale: 0,
+        fresh: 0,
+        wrong: 0,
+        left: 200,
+        lease_ms: 5000,
+        dies: false,
+    )
+    for i in 0..<20:
+        store(w, i, Caller(token: token(), state: ASKING, loads: 0, waits: 0, kind: 0))
+        seek(x, w, i)
+    while w.left > 0:
+        let event = r.next(x.q, x.cap)
+        if event.slot >= TIMER:
+            seek(x, w, event.slot - TIMER)
+            continue
+        let t = client.advance(x.c, x.q, event)
+        if t.kind == client.FAILED:
+            kit.check(false, "a lease call failed")
+            break
+        if t.kind != client.REPLY:
+            continue
+        var row = caller(w, t.tag)
+        if row.state == ASKING:
+            if lease.grant(t.value).held:
+                row.state = LOADING
+                command.get(x.b, v("sum"))
+            else:
+                w.waits += 1
+                pause(x, t.tag, 1 + (t.tag + w.waits) % 7)
+                continue
+        else if row.state == LOADING:
+            row.state = STORING
+            let sum = resp.integer(t.value, 0i64) + 1i64
+            var number = wire.allocate(32)
+            var c = text.start(0)
+            text.number(number, c, sum)
+            command.set(x.b, v("sum"), wire.view(number, 0, c.at))
+            wire.close(number)
+            lease.release(x.b, v("lock"), row.token)
+        else if t.index == 1:
+            w.left -= 1
+            row.loads += 1
+            row.state = ASKING
+            // A new hold is a new owner.
+            row.token = token()
+            store(w, t.tag, row)
+            if row.loads < 10:
+                seek(x, w, t.tag)
+            continue
+        else:
+            continue
+        store(w, t.tag, row)
+        client.launch(x.c, x.q, x.b, t.tag)
+        batch.clear(x.b)
+    while client.stats(x.c).active > 0:
+        client.next(x.c, x.q, x.cap)
+    command.get(x.b, v("sum"))
+    kit.equal(bench.number(x), 200i64, "200 unprotected updates under a lease")
+    kit.check(w.waits > 0, "the owners did compete")
+    wire.close(w.rows)
+
+func seek(x: inout bench.Bench, w: borrow Crowd, i: Int) -> void
+uses io:
+    lease.acquire(x.b, v("lock"), v("lock:fence"), caller(w, i).token, 5000)
+    client.launch(x.c, x.q, x.b, i)
+    batch.clear(x.b)
+
+const JOBS: Int = 3000
+const WORKERS: Int = 8
+
+func jobs() -> queue.Queue:
+    return queue.Queue(key: v("jobs"), group: v("workers"), dead: v("jobs:dead"))
+
+func number_of(data: wire.View) -> Int:
+    return wire.view_byte(data, 0) * 256 + wire.view_byte(data, 1)
+
+func pushes(x: inout bench.Bench) -> void
+uses io, link, mem, runtime:
+    let q = jobs()
+    queue.prepare(x.b, q)
+    kit.check(bench.says(x, "OK"), "create a queue")
+    queue.prepare(x.b, q)
+    kit.check(resp.error_is(bench.ask(x), "BUSYGROUP"), "a second prepare is harmless")
+    queue.take(x.b, q, v("w"), 1, 0)
+    kit.equal(resp.count(queue.taken(bench.ask(x))) as i64, 0i64, "an empty queue gives no job")
+    queue.push_once(x.b, q, v("\x00\x00"), 5000i64, v("once:1"), 60000)
+    queue.push_once(x.b, q, v("\x00\x00"), 5000i64, v("once:1"), 60000)
+    command.stream_length(x.b, q.key)
+    kit.equal(bench.number(x), 1i64, "push_once adds one job")
+    queue.push(x.b, q, v("\x00\x00"), 1i64)
+    kit.check(resp.error_is(bench.ask(x), "QUEUEFULL"), "a full queue refuses a job")
+    queue.take(x.b, q, v("w"), 1, 0)
+    let job = queue.job(resp.first(queue.taken(bench.ask(x))))
+    queue.finish(x.b, q, v("thief"), job.id)
+    queue.extend(x.b, q, v("w"), job.id)
+    queue.finish(x.b, q, v("w"), job.id)
+    queue.finish(x.b, q, v("w"), job.id)
+    command.stream_length(x.b, q.key)
+    bench.drain(x)
+    client.launch(x.c, x.q, x.b, 1)
+    batch.clear(x.b)
+    var seen = 0
+    while true:
+        let t = client.next(x.c, x.q, x.cap)
+        if t.kind != client.REPLY:
+            break
+        seen = seen * 2 + resp.integer(t.value, 9i64) as Int
+    kit.equal(seen as i64, 12i64, "only the owner finishes a job, once")
+    var data = wire.allocate(16)
+    for i in 0..<JOBS:
+        wire.put_u16be(data, 0, i as u16)
+        queue.push(x.b, q, wire.view(data, 0, 2), 5000i64)
+    let last = bench.ask(x)
+    kit.check(!resp.is_error(last) && x.replies == JOBS, "3000 pushes")
+    wire.close(data)
+
+struct Work:
+    // How often each job was processed.
+    runs: wire.Buffer
+    names: wire.Buffer
+    handled: Int
+    skipped: Int
+    failures: Int
+    length: i64
+    rounds: Int
+
+func worker(w: borrow Work, i: Int) -> wire.View:
+    return wire.view(w.names, i, 1)
+
+// A worker looks for lost jobs in every fourth round.
+func round(x: inout bench.Bench, w: inout Work, i: Int) -> void
+uses io:
+    let q = jobs()
+    w.rounds += 1
+    if w.rounds % 4 == 0:
+        queue.recover(x.b, q, worker(w, i), 150, 3, 20)
+        command.stream_length(x.b, q.key)
+        client.launch(x.c, x.q, x.b, 100 + i)
+    else:
+        queue.take(x.b, q, worker(w, i), 10, 20)
+        client.launch(x.c, x.q, x.b, i)
+    batch.clear(x.b)
+
+// Process jobs and finish them. Every 500th job always fails. Every 20th
+// delivery is dropped, as if the worker died.
+func process(x: inout bench.Bench, w: inout Work, i: Int, list: resp.Value) -> Bool
+uses io:
+    var entry = resp.first(list)
+    let q = jobs()
+    while resp.kind(entry) != resp.MISSING:
+        let job = queue.job(entry)
+        let number = number_of(job.data)
+        w.handled += 1
+        if w.handled % 20 == 0:
+            w.skipped += 1
+        else if number % 500 != 499:
+            wire.put_byte(w.runs, number, (wire.byte_at(w.runs, number) + 1) as u8)
+            queue.finish(x.b, q, worker(w, i), job.id)
+        entry = resp.after(entry)
+    if x.b.commands == 0:
+        return false
+    client.launch(x.c, x.q, x.b, 200 + i)
+    batch.clear(x.b)
+    return true
+
+func work(x: inout bench.Bench, s: inout server.Server) -> void
+uses io, link, mem, runtime:
+    var w = Work(
+        runs: wire.allocate(JOBS),
+        names: wire.allocate(16),
+        handled: 0,
+        skipped: 0,
+        failures: 0,
+        length: -1i64,
+        rounds: 0,
+    )
+    wire.put_text(w.names, 0, "abcdefgh")
+    for i in 0..<WORKERS:
+        round(x, w, i)
+    var crashed = false
+    while client.stats(x.c).active > 0:
+        let t = client.next(x.c, x.q, x.cap)
+        let i = t.tag % 100
+        if t.kind == client.REPLY && t.tag < 100:
+            if process(x, w, i, queue.taken(t.value)):
+                store_busy(w, i, true)
+        else if t.kind == client.REPLY && t.tag < 200:
+            if t.index == 0:
+                if process(x, w, i, queue.recovered(t.value)):
+                    store_busy(w, i, true)
+            else:
+                w.length = resp.integer(t.value, -1i64)
+        else if t.kind != client.REPLY:
+            if t.kind == client.FAILED:
+                w.failures += 1
+            // The take is over but its finish batch still runs.
+            if t.tag < 200 && busy(w, i):
+                continue
+            store_busy(w, i, false)
+            if w.length != 0i64:
+                round(x, w, i)
+        if w.handled > 1000 && !crashed:
+            crashed = true
+            server.stop(s, 9)
+            server.restart(s)
+    // Three dropped deliveries also kill a good job. It must be in the list
+    // of dead jobs then.
+    command.stream_range(x.b, v("jobs:dead"), v("-"), v("+"), 1000)
+    var entry = resp.first(bench.ask(x))
+    var hopeless = 0
+    var dead = 0
+    while resp.kind(entry) != resp.MISSING:
+        let number = number_of(queue.job(entry).data)
+        dead += 1
+        if number % 500 == 499:
+            hopeless += 1
+        else if wire.byte_at(w.runs, number) == 0:
+            wire.put_byte(w.runs, number, 1u8)
+        entry = resp.after(entry)
+    var missing = 0
+    var repeated = 0
+    for i in 0..<JOBS:
+        let count = wire.byte_at(w.runs, i)
+        if i % 500 != 499 && count == 0:
+            missing += 1
+        if count > 1:
+            repeated += 1
+    kit.equal(missing as i64, 0i64, "no job is lost, across dead workers and kill -9")
+    kit.check(w.skipped > 100 && w.failures > 0, "workers and the server did fail")
+    kit.number(w.handled as i64)
+    kit.say(" deliveries, ")
+    kit.number(w.skipped as i64)
+    kit.say(" dropped, ")
+    kit.number(repeated as i64)
+    kit.say(" jobs ran twice, ")
+    kit.number(w.failures as i64)
+    kit.say(" calls failed in the crash\n")
+    kit.check(hopeless == 6 && dead < 30, "the jobs that always fail are dead jobs")
+    batch.begin(x.b, "XPENDING", 2)
+    batch.arg_text(x.b, "jobs")
+    batch.arg_text(x.b, "workers")
+    kit.equal(resp.integer(resp.item(bench.ask(x), 0), -1i64), 0i64, "nothing is pending")
+    wire.close(w.runs)
+    wire.close(w.names)
+
+func busy(w: borrow Work, i: Int) -> Bool:
+    return wire.byte_at(w.names, 8 + i) == 1
+
+func store_busy(w: inout Work, i: Int, value: Bool) -> void:
+    if value:
+        wire.put_byte(w.names, 8 + i, 1u8)
+    else:
+        wire.put_byte(w.names, 8 + i, 0u8)
+
+func options(calls: Int) -> client.Options:
+    var o = client.defaults()
+    o.calls = calls
+    o.total_ms = 15000
+    return o
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var p = rig.start()
+    var s = server.start()
+    let before = kit.descriptors()
+    unsafe:
+        let cap = core.cap_io()
+        let mine = bench.login(s.port, "", "secret")
+        let other = bench.login(s.port, "", "secret")
+        var x = bench.open(options(250), mine, p.trust, cap)
+        var y = bench.open(options(4), other, p.trust, cap)
+        caches(x)
+        limits(x, y)
+        leases(x, s)
+        pushes(x)
+        work(x, s)
+        kit.check(bench.close(x) && bench.close(y), "no watch is left")
+    kit.equal(kit.descriptors() as i64, before as i64, "no descriptor is left")
+    kit.check(server.stop(s, 15), "the server stops")
+    rig.stop(p)
+    return kit.finish("helpers")

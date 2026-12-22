@@ -1,0 +1,102 @@
+// A lease: a lock that expires, with a fencing number.
+//
+// Guarantees and limits:
+// - The server gives a key to one token at a time, until ttl_ms ends or the
+//   owner releases it. Count the time from before the launch.
+// - This alone is not mutual exclusion. A holder that pauses, or whose reply
+//   is late, can still act after its lease ended. Send the fence with every
+//   write, and let the protected resource refuse a fence lower than the
+//   highest one it saw. Only that check makes the writes safe.
+// - Fences grow while the server keeps its data. They start from its clock,
+//   so they also grow after lost data unless the clock went back.
+// - With asynchronous replicas, a failover can lose a lease that was given.
+module redis.lease
+
+import lib.core.wire as wire
+import redis.batch as batch
+import redis.resp as resp
+
+pub struct Grant:
+    pub held: Bool
+    // Valid if held.
+    pub fence: i64
+    // If not held, when the current lease ends at the latest.
+    pub wait_ms: Int
+
+const ACQUIRE: String = """
+local owner = redis.call('HGET', KEYS[1], 'o')
+if owner and owner ~= ARGV[1] then return {0, 0, redis.call('PTTL', KEYS[1])} end
+local fence = redis.call('HGET', KEYS[1], 'f')
+if not owner then
+  local t = redis.call('TIME')
+  local f = t[1] * 1000000 + t[2]
+  local last = tonumber(redis.call('GET', KEYS[2]) or 0)
+  if f <= last then f = last + 1 end
+  fence = string.format('%.0f', f)
+  redis.call('SET', KEYS[2], fence)
+  redis.call('HSET', KEYS[1], 'o', ARGV[1], 'f', fence)
+end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return {1, fence, 0}
+"""
+
+const RENEW: String = """
+if redis.call('HGET', KEYS[1], 'o') ~= ARGV[1] then return 0 end
+return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+"""
+
+const RELEASE: String = """
+if redis.call('HGET', KEYS[1], 'o') ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])
+"""
+
+// Ask for the lease. fence_key keeps the last fence and never expires. Use a
+// new token for each owner. The same token gets the same lease again, so the
+// batch can be repeatable.
+pub func acquire(
+    b: inout batch.Batch,
+    key: wire.View,
+    fence_key: wire.View,
+    token: batch.Token,
+    ttl_ms: Int
+) -> void
+uses io:
+    if ttl_ms < 1:
+        batch.refuse(b)
+        return
+    batch.begin(b, "EVAL", 6)
+    batch.arg_text(b, ACQUIRE)
+    batch.arg_number(b, 2i64)
+    batch.arg(b, key)
+    batch.arg(b, fence_key)
+    batch.arg_token(b, token)
+    batch.arg_number(b, ttl_ms as i64)
+
+pub func grant(reply: resp.Value) -> Grant:
+    return Grant(
+        held: resp.integer(resp.item(reply, 0), 0i64) == 1i64,
+        fence: resp.integer(resp.item(reply, 1), 0i64),
+        wait_ms: resp.integer(resp.item(reply, 2), 0i64) as Int,
+    )
+
+// Extend the lease from now. Reply: 1, or 0 if it is not held any more.
+pub func renew(b: inout batch.Batch, key: wire.View, token: batch.Token, ttl_ms: Int) -> void
+uses io:
+    if ttl_ms < 1:
+        batch.refuse(b)
+        return
+    batch.begin(b, "EVAL", 5)
+    batch.arg_text(b, RENEW)
+    batch.arg_number(b, 1i64)
+    batch.arg(b, key)
+    batch.arg_token(b, token)
+    batch.arg_number(b, ttl_ms as i64)
+
+// End the lease. Reply: 1, or 0 if it is not held any more.
+pub func release(b: inout batch.Batch, key: wire.View, token: batch.Token) -> void
+uses io:
+    batch.begin(b, "EVAL", 4)
+    batch.arg_text(b, RELEASE)
+    batch.arg_number(b, 1i64)
+    batch.arg(b, key)
+    batch.arg_token(b, token)

@@ -4,6 +4,7 @@
 module redis.batch
 
 import edge.text as text
+import lib.core.crypto.random as random
 import lib.core.wire as wire
 import redis.resp as resp
 
@@ -123,6 +124,45 @@ uses io:
         return
     if room(b, 48):
         resp.number(b.data, b.cursor, value)
+        b.words -= 1
+
+// Mark the batch as invalid. A launch then fails with INVALID.
+pub func refuse(b: inout Batch) -> void:
+    b.status = INVALID
+
+// A random value that identifies one owner.
+pub struct Token:
+    high: u64
+    low: u64
+
+// Make a new token for each attempt. ok is false without system randomness.
+pub func token(ok: inout Bool) -> Token
+uses io:
+    var work = wire.allocate(16)
+    ok = work.status == 0 && random.fill_raw(wire.write_ptr(work, 0, 16), 16) == 16
+    var t = Token(high: 0u64, low: 0u64)
+    if ok:
+        unsafe:
+            let from = wire.read_ptr(work, 0, 16) as *const Token
+            t = from.read()
+    wire.close(work)
+    return t
+
+// Write a token as 32 hexadecimal digits.
+pub func arg_token(b: inout Batch, t: Token) -> void
+uses io:
+    if b.words == 0:
+        b.status = INVALID
+        return
+    if room(b, 48):
+        text.add(b.data, b.cursor, "$32\r\n")
+        for i in 0..<32:
+            var half = t.high
+            if i >= 16:
+                half = t.low
+            let digit = (half >> (60 - i % 16 * 4) as u64 & 15u64) as Int
+            text.byte(b.data, b.cursor, text.hex_character(digit, false))
+        text.add(b.data, b.cursor, "\r\n")
         b.words -= 1
 
 // The encoded commands, or a view with negative length after an error.

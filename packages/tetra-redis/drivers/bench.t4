@@ -39,7 +39,8 @@ pub func open(options: client.Options, login: link.Login, trust: tls.Context, ca
 -> Bench
 uses alloc, io, mem:
     return Bench(
-        q: r.open(options.calls + 40),
+        // The slots above the client serve timers.
+        q: r.open(options.calls + 240),
         c: client.open(options, login, trust, 0),
         b: batch.open(67108864),
         status: 0,
