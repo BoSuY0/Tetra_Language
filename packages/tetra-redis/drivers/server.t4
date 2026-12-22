@@ -1,0 +1,87 @@
+// A real valkey-server with disposable data in the working directory.
+module drivers.server
+
+import drivers.kit as kit
+import edge.text as text
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as wire
+
+pub struct Server:
+    child: proc.Child
+    pub port: Int
+    // A TLS port with the certificate of drivers.rig.
+    pub secure: Int
+
+// A port that the kernel chose and nobody uses now.
+func port() -> Int
+uses io:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 0)
+    let value = net.local_port(listener)
+    net.close_listener(listener)
+    return value
+
+func numbered(cmd: inout proc.Command, before: borrow String, value: Int, after: borrow String)
+-> void
+uses io:
+    var work = wire.allocate(100)
+    var c = text.start(0)
+    text.add(work, c, before)
+    text.number(work, c, value as i64)
+    text.add(work, c, after)
+    proc.arg_view(cmd, wire.view(work, 0, c.at))
+    wire.close(work)
+
+// The default user needs "secret". The user app needs "app-secret". Each
+// acknowledged write is on disk.
+func spawn(plain: Int, secure: Int) -> proc.Child
+uses io, link:
+    var cmd = kit.command("/usr/bin/valkey-server")
+    let first = "--bind 127.0.0.1 --daemonize no --appendonly yes --appendfsync always --port"
+    kit.words(cmd, wire.text_view(first))
+    numbered(cmd, "", plain, "")
+    kit.words(cmd, wire.text_view("--maxmemory 256mb --requirepass secret --save"))
+    proc.arg(cmd, "")
+    kit.words(cmd, wire.text_view("--appenddirname"))
+    numbered(cmd, "aof-", plain, "")
+    kit.words(cmd, wire.text_view("--logfile"))
+    numbered(cmd, "server-", plain, ".log")
+    kit.words(cmd, wire.text_view("--user app on >app-secret ~* &* +@all"))
+    kit.words(cmd, wire.text_view("--tls-port"))
+    numbered(cmd, "", secure, "")
+    let last = "--tls-cert-file peer.pem --tls-key-file peer.key --tls-auth-clients no"
+    kit.words(cmd, wire.text_view(last))
+    kit.words(cmd, wire.text_view("--tls-ca-cert-file peer.pem"))
+    let child = proc.spawn_group(cmd, 0)
+    proc.close_command(cmd)
+    return child
+
+// Requires peer.pem and peer.key. Clients retry until the server is ready.
+pub func start() -> Server
+uses io, link:
+    let plain = port()
+    let secure = port()
+    return Server(child: spawn(plain, secure), port: plain, secure: secure)
+
+// Start again on the same ports with the same data.
+pub func restart(s: inout Server) -> void
+uses io, link:
+    s.child = spawn(s.port, s.secure)
+
+pub func signal(s: borrow Server, number: Int) -> void
+uses io:
+    proc.kill(s.child, number)
+
+pub func stop(s: inout Server, number: Int) -> Bool
+uses io:
+    return kit.stop(s.child, number, 5000)
+
+// Ask through valkey-cli, an independent client. words has no quoting. Return
+// the size of the raw answer in out.
+pub func ask(s: borrow Server, words: borrow String, out: inout wire.Buffer) -> Int
+uses io, link:
+    var cmd = kit.command("/usr/bin/valkey-cli")
+    kit.words(cmd, wire.text_view("--raw --no-auth-warning -a secret -h 127.0.0.1 -p"))
+    numbered(cmd, "", s.port, "")
+    kit.words(cmd, wire.text_view(words))
+    return kit.run(cmd, out)

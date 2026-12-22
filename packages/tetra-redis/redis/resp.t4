@@ -107,6 +107,12 @@ pub func restart(p: inout Parser) -> void:
     p.need = 0
     p.done = false
 
+// The encoded size of the finished reply.
+pub func size(p: borrow Parser) -> Int:
+    if !p.done:
+        return 0
+    return p.at
+
 func node(nodes: borrow wire.Buffer, index: Int) -> Node:
     unsafe:
         let from = wire.read_ptr(nodes, index * NODE_BYTES, NODE_BYTES) as *const Node

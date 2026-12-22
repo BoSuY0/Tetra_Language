@@ -1,0 +1,109 @@
+// Run one batch at a time through a client.
+module drivers.bench
+
+import edge.dns as dns
+import edge.text as text
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import redis.batch as batch
+import redis.client as client
+import redis.link as link
+import redis.resp as resp
+
+pub struct Bench:
+    pub q: r.Queue
+    pub c: client.Client
+    pub b: batch.Batch
+    // The outcome of the last call.
+    pub status: Int
+    pub sent: Bool
+    pub replies: Int
+    busy: Bool
+    cap: cap.io
+
+pub func login(port: Int, name: borrow String, password: borrow String) -> link.Login
+uses io:
+    var x = link.login(v("127.0.0.1"), port, false, v(name), v(password))
+    return x
+
+// A TLS login by name through the test name server.
+pub func named(host: borrow String, port: Int, names: Int) -> link.Login
+uses io:
+    var x = link.login(v(host), port, true, v(""), v("secret"))
+    link.configure(x, dns.one(net.loopback4(names)), v("bench"), 0)
+    return x
+
+pub func open(options: client.Options, login: link.Login, trust: tls.Context, cap: cap.io)
+-> Bench
+uses alloc, io, mem:
+    return Bench(
+        q: r.open(options.calls + 40),
+        c: client.open(options, login, trust, 0),
+        b: batch.open(67108864),
+        status: 0,
+        sent: false,
+        replies: 0,
+        busy: false,
+        cap: cap,
+    )
+
+pub func close(x: inout Bench) -> Bool
+uses io, link:
+    client.close(x.c, x.q)
+    batch.close(x.b)
+    let clean = r.active(x.q) == 0
+    r.close(x.q)
+    return clean
+
+pub func v(value: borrow String) -> wire.View:
+    return wire.text_view(value)
+
+// Wait for the rest of the last call.
+pub func drain(x: inout Bench) -> void
+uses io, link, mem, runtime:
+    while x.busy:
+        let t = client.next(x.c, x.q, x.cap)
+        note(x, t)
+
+func note(x: inout Bench, t: client.Turn) -> void:
+    if t.kind == client.REPLY:
+        x.replies += 1
+    else:
+        x.busy = false
+        x.status = t.status
+        x.sent = t.sent
+
+// Send the batch and return its last reply, or a missing value. The value is
+// valid until the next call. The batch is empty afterwards.
+pub func ask(x: inout Bench) -> resp.Value
+uses io, link, mem, runtime:
+    let usual = client.rules(x.c)
+    return ask_with(x, usual)
+
+pub func ask_with(x: inout Bench, rules: client.Rules) -> resp.Value
+uses io, link, mem, runtime:
+    drain(x)
+    let commands = x.b.commands
+    x.replies = 0
+    x.sent = false
+    let call = client.launch_with(x.c, x.q, x.b, rules, 7)
+    batch.clear(x.b)
+    x.status = call.status
+    x.busy = call.status == 0
+    while x.busy:
+        let t = client.next(x.c, x.q, x.cap)
+        note(x, t)
+        if t.kind == client.REPLY && x.replies == commands:
+            return t.value
+    return resp.missing()
+
+pub func number(x: inout Bench) -> i64
+uses io, link, mem, runtime:
+    return resp.integer(ask(x), -999i64)
+
+pub func says(x: inout Bench, value: borrow String) -> Bool
+uses io, link, mem, runtime:
+    let reply = ask(x)
+    return !resp.is_error(reply) && text.is(resp.bytes(reply), value)

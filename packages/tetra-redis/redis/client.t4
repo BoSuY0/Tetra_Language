@@ -1,0 +1,736 @@
+// A bounded connection pool for one server. A call sends one batch and
+// reports each reply, then DONE. It owns its connection meanwhile, so a slow
+// call delays no other. The client never repeats a batch that the server may
+// have seen, unless the caller marks it repeatable.
+module redis.client
+
+import edge.dial as dial
+import lib.core.crypto.random as random
+import lib.core.net.reactor as r
+import lib.core.tls as tls
+import lib.core.wire as wire
+import redis.batch as batch
+import redis.link as link
+import redis.resp as resp
+
+pub struct Options:
+    pub limits: resp.Limits
+    pub calls: Int
+    pub connections: Int
+    pub connect_ms: Int
+    // The default deadline of a batch, including the wait for a connection.
+    pub total_ms: Int
+    pub idle_ms: Int
+    pub backoff_ms: Int
+    pub backoff_cap_ms: Int
+
+// Rules for one batch.
+pub struct Rules:
+    pub total_ms: Int
+    // Repeat after a lost connection. Every command must allow this.
+    pub repeatable: Bool
+    // Keep the connection for another batch, for example after WATCH.
+    pub keep: Bool
+
+pub struct Stats:
+    pub active: Int
+    pub waiting: Int
+    pub live: Int
+    pub idle: Int
+    pub opened: i64
+    pub reused: i64
+    pub retried: i64
+
+pub struct Call:
+    owner: u64
+    slot: Int
+    serial: u64
+    pub status: Int
+
+pub struct Turn:
+    pub kind: Int
+    pub call: Call
+    pub tag: Int
+    // For REPLY, the position of the command in its batch.
+    pub index: Int
+    pub value: resp.Value
+    pub status: Int
+    // For FAILED, whether the server may have run a part of the batch.
+    pub sent: Bool
+
+struct Slot:
+    serial: u64
+    stage: Int
+    tag: Int
+    watch: u64
+    total: i64
+    phase: i64
+    rules: Rules
+    data: wire.Buffer
+    size: Int
+    at: Int
+    blocked: Bool
+    commands: Int
+    replies: Int
+    shown: Bool
+    link: link.Link
+    held: Bool
+    locked: Bool
+    attempts: Int
+
+struct Parked:
+    link: link.Link
+    expires: i64
+
+struct Brief:
+    serial: u64
+    waiting: Bool
+
+pub struct Client:
+    options: Options
+    login: link.Login
+    gate: dial.Gate
+    slots: wire.Buffer
+    briefs: wire.Buffer
+    parked: wire.Buffer
+    work: wire.Buffer
+    base: Int
+    owner: u64
+    serial: u64
+    reaper: u64
+    // Calls told to take a connection that have not taken it yet.
+    granted: Int
+    counts: Stats
+    pub status: Int
+
+pub const NONE: Int = 0
+pub const REPLY: Int = 1
+pub const DONE: Int = 2
+pub const FAILED: Int = 3
+const CONTINUE: Int = 100
+
+pub const INVALID: Int = -8301
+pub const STALE: Int = -8302
+pub const BUSY: Int = -8303
+pub const TIMEOUT: Int = -8304
+// The connection ended. Other statuses come from redis.link, redis.resp and
+// edge.dial.
+pub const LOST: Int = -8101
+const MAX_CALLS: Int = 1000
+const FIRST_BYTES: Int = 4096
+const VACANT: Int = 0
+const WAITING: Int = 1
+const START: Int = 2
+const DIALING: Int = 3
+const EXCHANGE: Int = 4
+const SLEEP: Int = 5
+const HELD: Int = 6
+
+pub func defaults() -> Options:
+    return Options(
+        limits: resp.defaults(),
+        calls: 256,
+        connections: 16,
+        connect_ms: 2000,
+        total_ms: 5000,
+        idle_ms: 60000,
+        backoff_ms: 20,
+        backoff_cap_ms: 1000,
+    )
+
+func vacant(data: wire.Buffer) -> Slot:
+    return Slot(
+        serial: 0u64,
+        stage: VACANT,
+        tag: 0,
+        watch: 0u64,
+        total: 0i64,
+        phase: 0i64,
+        rules: Rules(total_ms: 0, repeatable: false, keep: false),
+        data: data,
+        size: 0,
+        at: 0,
+        blocked: false,
+        commands: 0,
+        replies: 0,
+        shown: false,
+        link: link.closed(),
+        held: false,
+        locked: false,
+        attempts: 0,
+    )
+
+func write_slot(slots: inout wire.Buffer, index: Int, x: Slot) -> void:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let to = wire.write_ptr(slots, index * size, size) as *mut Slot
+        to.write(x)
+
+func load(c: borrow Client, index: Int) -> Slot:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let from = wire.read_ptr(c.slots, index * size, size) as *const Slot
+        return from.read()
+
+// The brief row keeps queue scans short.
+func save(c: inout Client, index: Int, x: Slot) -> void:
+    write_slot(c.slots, index, x)
+    unsafe:
+        let to = wire.write_ptr(c.briefs, index * 16, 16) as *mut Brief
+        to.write(Brief(serial: x.serial, waiting: x.stage == WAITING))
+
+func brief(c: borrow Client, index: Int) -> Brief:
+    unsafe:
+        let from = wire.read_ptr(c.briefs, index * 16, 16) as *const Brief
+        return from.read()
+
+func parked(c: borrow Client, index: Int) -> Parked:
+    let size = sizeof(Parked) as Int
+    unsafe:
+        let from = wire.read_ptr(c.parked, index * size, size) as *const Parked
+        return from.read()
+
+func park(c: inout Client, index: Int, x: Parked) -> void:
+    let size = sizeof(Parked) as Int
+    unsafe:
+        let to = wire.write_ptr(c.parked, index * size, size) as *mut Parked
+        to.write(x)
+
+func valid_options(o: Options) -> Bool:
+    return o.calls > 0 && o.calls <= MAX_CALLS && o.connections > 0 && o.connections <= 1024 &&
+        o.connect_ms > 0 && o.total_ms > 0 && o.idle_ms > 0 && o.backoff_ms > 0 &&
+        o.backoff_cap_ms >= o.backoff_ms
+
+// The client owns login from now on. The caller closes trust after the
+// client. The client uses options.calls + 1 reactor slots from base.
+pub func open(options: Options, login: link.Login, trust: tls.Context, base: Int) -> Client
+uses alloc, io, mem:
+    var slots = wire.empty()
+    var briefs = wire.empty()
+    var rows = wire.empty()
+    var work = wire.empty()
+    var owner = 0u64
+    var status = INVALID
+    if valid_options(options) && login.status == 0 && base >= 0:
+        slots = wire.allocate(options.calls * sizeof(Slot) as Int)
+        briefs = wire.allocate(options.calls * 16)
+        rows = wire.allocate(options.connections * sizeof(Parked) as Int)
+        work = wire.allocate(4096)
+        if slots.status == 0 && briefs.status == 0 && rows.status == 0 && work.status == 0 &&
+           random.fill_raw(wire.write_ptr(work, 0, 8), 8) == 8:
+            unsafe:
+                let key = wire.read_ptr(work, 0, 8) as *const u64
+                owner = key.read() | 1u64
+            for i in 0..<options.calls:
+                write_slot(slots, i, vacant(wire.empty()))
+            status = 0
+    let counts = Stats(
+        active: 0,
+        waiting: 0,
+        live: 0,
+        idle: 0,
+        opened: 0i64,
+        reused: 0i64,
+        retried: 0i64
+    )
+    return Client(
+        options: options,
+        login: login,
+        gate: dial.gate(trust),
+        slots: slots,
+        briefs: briefs,
+        parked: rows,
+        work: work,
+        base: base,
+        owner: owner,
+        serial: 0u64,
+        reaper: 0u64,
+        granted: 0,
+        counts: counts,
+        status: status,
+    )
+
+// Stop every call and close every connection.
+pub func close(c: inout Client, q: inout r.Queue) -> void
+uses io, link:
+    if c.status == 0:
+        for i in 0..<c.options.calls:
+            var x = load(c, i)
+            if x.watch != 0u64:
+                r.cancel(q, x.watch)
+            link.close(x.link)
+            wire.close(x.data)
+        for i in 0..<c.counts.idle:
+            var p = parked(c, i)
+            link.close(p.link)
+        if c.reaper != 0u64:
+            r.cancel(q, c.reaper)
+    link.close_login(c.login)
+    wire.close(c.slots)
+    wire.close(c.briefs)
+    wire.close(c.parked)
+    wire.close(c.work)
+    c.status = INVALID
+
+pub func stats(c: borrow Client) -> Stats:
+    return c.counts
+
+pub func rules(c: borrow Client) -> Rules:
+    return Rules(total_ms: c.options.total_ms, repeatable: false, keep: false)
+
+pub func no_call(status: Int) -> Call:
+    return Call(owner: 0u64, slot: -1, serial: 0u64, status: status)
+
+pub func same_call(a: Call, b: Call) -> Bool:
+    return a.owner == b.owner && a.slot == b.slot && a.serial == b.serial && a.serial != 0u64
+
+func valid(c: borrow Client, call: Call) -> Bool:
+    return c.status == 0 && call.owner == c.owner && call.slot >= 0 &&
+        call.slot < c.options.calls && brief(c, call.slot).serial == call.serial &&
+        call.serial != 0u64
+
+func fill(x: inout Slot, b: borrow batch.Batch) -> Int
+uses io:
+    let data = batch.encoded(b)
+    if data.len < 0:
+        return INVALID
+    if wire.capacity(x.data) < data.len || wire.capacity(x.data) > 65536:
+        var size = FIRST_BYTES
+        while size < data.len:
+            size = size * 2
+        wire.close(x.data)
+        x.data = wire.allocate(size)
+        if x.data.status != 0:
+            return x.data.status
+    wire.put_view(x.data, 0, data)
+    x.size = data.len
+    x.at = 0
+    x.blocked = false
+    x.commands = b.commands
+    x.replies = 0
+    x.shown = false
+    x.locked = b.locked
+    return 0
+
+pub func launch(c: inout Client, q: inout r.Queue, b: borrow batch.Batch, tag: Int) -> Call
+uses io:
+    let usual = rules(c)
+    return launch_with(c, q, b, usual, tag)
+
+// Copy the batch and queue it. BUSY means that every call slot is in use.
+pub func launch_with(
+    c: inout Client,
+    q: inout r.Queue,
+    b: borrow batch.Batch,
+    rules: Rules,
+    tag: Int
+) -> Call
+uses io:
+    if c.status != 0 || rules.total_ms < 1:
+        return no_call(INVALID)
+    var index = 0
+    while index < c.options.calls && brief(c, index).serial != 0u64:
+        index += 1
+    if index == c.options.calls:
+        return no_call(BUSY)
+    var x = load(c, index)
+    var status = fill(x, b)
+    if status == 0:
+        c.serial += 1u64
+        x.serial = c.serial
+        x.stage = WAITING
+        x.tag = tag
+        x.rules = rules
+        x.total = r.now(q) + rules.total_ms as i64
+        let until = x.total
+        status = arm(c, q, x, index, -1, 0, until)
+    if status != 0:
+        x.serial = 0u64
+        x.stage = VACANT
+        save(c, index, x)
+        return no_call(status)
+    c.counts.active += 1
+    c.counts.waiting += 1
+    let call = Call(owner: c.owner, slot: index, serial: x.serial, status: 0)
+    save(c, index, x)
+    wake(c, q)
+    return call
+
+// Send another batch on the connection that a call with keep still holds.
+pub func again(c: inout Client, q: inout r.Queue, call: Call, b: borrow batch.Batch, rules: Rules)
+-> Int
+uses io:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.stage != HELD || rules.total_ms < 1:
+        return INVALID
+    let status = fill(x, b)
+    if status != 0:
+        save(c, call.slot, x)
+        return status
+    x.stage = EXCHANGE
+    // A repeat would run on a new connection without the old state.
+    x.rules = rules
+    x.rules.repeatable = false
+    x.attempts = 1
+    x.total = r.now(q) + rules.total_ms as i64
+    let armed = soon(c, q, x, call.slot)
+    save(c, call.slot, x)
+    return armed
+
+// Return a kept connection to the pool. It closes if it still watches keys or
+// has an open transaction.
+pub func release(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io, link:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    if x.stage != HELD:
+        return INVALID
+    let now = r.now(q)
+    detach(c, q, x, !x.locked, now)
+    retire(c, q, x)
+    save(c, call.slot, x)
+    wake(c, q)
+    return 0
+
+// Stop a call. If its batch was sent, the server may still run it.
+pub func cancel(c: inout Client, q: inout r.Queue, call: Call) -> Int
+uses io, link:
+    if !valid(c, call):
+        return STALE
+    var x = load(c, call.slot)
+    let now = r.now(q)
+    detach(c, q, x, false, now)
+    retire(c, q, x)
+    save(c, call.slot, x)
+    wake(c, q)
+    return 0
+
+func arm(
+    c: borrow Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    fd: Int,
+    interest: Int,
+    until: i64
+) -> Int
+uses io:
+    if x.watch != 0u64:
+        r.cancel(q, x.watch)
+        x.watch = 0u64
+    var deadline = until
+    if deadline > x.total:
+        deadline = x.total
+    let event = r.watch(q, c.base + index, fd, interest, deadline)
+    x.watch = event.token
+    return event.status
+
+func soon(c: borrow Client, q: inout r.Queue, x: inout Slot, index: Int) -> Int
+uses io:
+    let now = r.now(q)
+    return arm(c, q, x, index, -1, 0, now)
+
+// Give free connections to the calls that wait longest.
+func wake(c: inout Client, q: inout r.Queue) -> void
+uses io:
+    var spare = c.options.connections - c.counts.live + c.counts.idle - c.granted
+    while c.counts.waiting > 0 && spare > 0:
+        var best = -1
+        var ticket = 0u64
+        for i in 0..<c.options.calls:
+            let row = brief(c, i)
+            if row.waiting && (best < 0 || row.serial < ticket):
+                best = i
+                ticket = row.serial
+        if best < 0:
+            return
+        var x = load(c, best)
+        x.stage = START
+        c.counts.waiting -= 1
+        c.granted += 1
+        soon(c, q, x, best)
+        save(c, best, x)
+        spare -= 1
+
+func retire(c: inout Client, q: inout r.Queue, x: inout Slot) -> void
+uses io:
+    if x.watch != 0u64:
+        r.cancel(q, x.watch)
+    if x.stage == WAITING:
+        c.counts.waiting -= 1
+    if x.stage == START:
+        c.granted -= 1
+    c.counts.active -= 1
+    x = vacant(x.data)
+
+// Return the connection to the pool if it is clean, or close it.
+func detach(c: inout Client, q: inout r.Queue, x: inout Slot, clean: Bool, now: i64) -> void
+uses io, link:
+    if !x.held:
+        return
+    x.held = false
+    if clean:
+        link.trim(x.link)
+        let expires = now + c.options.idle_ms as i64
+        park(c, c.counts.idle, Parked(link: x.link, expires: expires))
+        c.counts.idle += 1
+        if c.reaper == 0u64:
+            c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, expires).token
+    else:
+        link.close(x.link)
+        c.counts.live -= 1
+    x.link = link.closed()
+
+func blank() -> Turn:
+    return Turn(
+        kind: NONE,
+        call: no_call(0),
+        tag: 0,
+        index: 0,
+        value: resp.missing(),
+        status: 0,
+        sent: false,
+    )
+
+func plain(kind: Int) -> Turn:
+    var t = blank()
+    t.kind = kind
+    return t
+
+func problem(status: Int) -> Turn:
+    var t = blank()
+    t.kind = FAILED
+    t.status = status
+    return t
+
+func turn(c: borrow Client, x: borrow Slot, index: Int, kind: Int) -> Turn:
+    var t = plain(kind)
+    t.call = Call(owner: c.owner, slot: index, serial: x.serial, status: 0)
+    t.tag = x.tag
+    return t
+
+pub func owns(c: borrow Client, event: r.Event) -> Bool:
+    return c.status == 0 && event.slot >= c.base && event.slot <= c.base + c.options.calls
+
+// Give the client one reactor event. A reply is valid until the next advance.
+pub func advance(c: inout Client, q: inout r.Queue, event: r.Event) -> Turn
+uses io, link, mem:
+    if !owns(c, event):
+        return blank()
+    let index = event.slot - c.base
+    let now = r.now(q)
+    if index == c.options.calls:
+        if event.token == c.reaper:
+            c.reaper = 0u64
+            reap(c, q, now)
+        return blank()
+    var x = load(c, index)
+    if x.watch == 0u64 || event.token != x.watch:
+        return blank()
+    x.watch = 0u64
+    var t = blank()
+    if event.status != 0 && event.status != r.TIMEOUT:
+        t = problem(event.status)
+    else if now >= x.total:
+        t = problem(TIMEOUT)
+    else:
+        t = run(c, q, x, index, now)
+    if t.kind == FAILED:
+        let status = t.status
+        t = turn(c, x, index, FAILED)
+        t.status = status
+        t.sent = x.at > 0
+        detach(c, q, x, false, now)
+        retire(c, q, x)
+    else if t.kind == DONE && !x.rules.keep:
+        detach(c, q, x, !x.locked, now)
+        retire(c, q, x)
+    save(c, index, x)
+    if c.counts.waiting > 0:
+        wake(c, q)
+    return t
+
+func run(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link, mem:
+    var t = plain(CONTINUE)
+    while t.kind == CONTINUE:
+        if x.stage == START:
+            t = begin(c, x, now)
+        else if x.stage == DIALING:
+            t = connect(c, q, x, index, now)
+        else if x.stage == EXCHANGE:
+            t = exchange(c, q, x, index, now)
+        else if x.stage == SLEEP && now >= x.phase:
+            x.stage = WAITING
+            c.counts.waiting += 1
+            t = wait(c, q, x, index, -1, 0, x.total)
+        else:
+            t = wait(c, q, x, index, -1, 0, x.total)
+    return t
+
+func wait(
+    c: borrow Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    fd: Int,
+    interest: Int,
+    until: i64
+) -> Turn
+uses io:
+    let status = arm(c, q, x, index, fd, interest, until)
+    if status != 0:
+        return problem(status)
+    return blank()
+
+func begin(c: inout Client, x: inout Slot, now: i64) -> Turn
+uses io, link:
+    c.granted -= 1
+    x.stage = DIALING
+    while c.counts.idle > 0:
+        c.counts.idle -= 1
+        var p = parked(c, c.counts.idle)
+        if p.expires > now && link.quiet(p.link, c.work):
+            x.link = p.link
+            x.held = true
+            c.counts.reused += 1i64
+            x.stage = EXCHANGE
+            return plain(CONTINUE)
+        link.close(p.link)
+        c.counts.live -= 1
+    x.link = link.open(c.login, c.options.limits)
+    x.held = true
+    c.counts.live += 1
+    c.counts.opened += 1i64
+    if x.link.status != 0:
+        return problem(x.link.status)
+    x.phase = now + c.options.connect_ms as i64
+    if x.phase > x.total:
+        x.phase = x.total
+    return plain(CONTINUE)
+
+func connect(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link, mem:
+    let step = link.step(x.link, c.login, c.gate, now, x.phase)
+    if step.status == dial.PENDING:
+        return wait(c, q, x, index, step.fd, step.interest, step.until)
+    if step.status == 0:
+        x.stage = EXCHANGE
+        return plain(CONTINUE)
+    if step.status == link.AUTH || step.status == link.UNSUPPORTED ||
+       step.status == dial.BLOCKED || step.status == dial.CERTIFICATE ||
+       step.status == resp.PROTOCOL || step.status == resp.LIMIT:
+        return problem(step.status)
+    // Nothing was sent yet, so another connection is always safe.
+    return repeat(c, q, x, index, now)
+
+// Pause with full jitter, then queue for a connection again.
+func repeat(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link:
+    detach(c, q, x, false, now)
+    x.at = 0
+    x.blocked = false
+    var limit = c.options.backoff_ms as i64
+    for i in 0..<x.attempts:
+        limit = limit * 2i64
+        if limit > c.options.backoff_cap_ms as i64:
+            limit = c.options.backoff_cap_ms as i64
+    x.attempts += 1
+    c.counts.retried += 1i64
+    var pause = limit
+    if random.fill_raw(wire.write_ptr(c.work, 0, 4), 4) == 4:
+        pause = wire.u32be_at(c.work, 0) % limit + 1i64
+    x.phase = now + pause
+    x.stage = SLEEP
+    return wait(c, q, x, index, -1, 0, x.phase)
+
+func broken(
+    c: inout Client,
+    q: inout r.Queue,
+    x: inout Slot,
+    index: Int,
+    now: i64,
+    status: Int
+) -> Turn
+uses io, link:
+    if status == LOST && (x.at == 0 || x.rules.repeatable && x.replies == 0):
+        return repeat(c, q, x, index, now)
+    return problem(status)
+
+func exchange(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
+uses io, link:
+    if x.shown:
+        x.shown = false
+        x.replies += 1
+        link.consume_reply(x.link)
+        if x.replies == x.commands:
+            if x.rules.keep:
+                x.stage = HELD
+                let status = arm(c, q, x, index, -1, 0, x.total)
+                if status != 0:
+                    return problem(status)
+            return turn(c, x, index, DONE)
+    // Write and read together. A server can stop reading while its replies
+    // wait.
+    var interest = 0
+    while x.at < x.size:
+        let count = link.write(x.link, x.data, x.at, x.size - x.at)
+        if count < 0:
+            return broken(c, q, x, index, now, count)
+        if count == 0:
+            interest = x.link.interest
+            break
+        x.at += count
+    while true:
+        let status = link.receive(x.link)
+        if status < 0:
+            return broken(c, q, x, index, now, status)
+        if status == link.AGAIN:
+            soon(c, q, x, index)
+            return blank()
+        if status == link.WAIT:
+            interest = interest | x.link.interest
+            return wait(c, q, x, index, link.descriptor(x.link), interest, x.total)
+        let value = link.reply(x.link)
+        if resp.kind(value) == resp.PUSH:
+            link.consume_reply(x.link)
+            continue
+        x.shown = true
+        let armed = soon(c, q, x, index)
+        if armed != 0:
+            return problem(armed)
+        var t = turn(c, x, index, REPLY)
+        t.index = x.replies
+        t.value = value
+        return t
+    return blank()
+
+// Close idle connections that expired. The oldest are at the bottom.
+func reap(c: inout Client, q: inout r.Queue, now: i64) -> void
+uses io, link:
+    var old = 0
+    while old < c.counts.idle && parked(c, old).expires <= now:
+        var p = parked(c, old)
+        link.close(p.link)
+        c.counts.live -= 1
+        old += 1
+    for i in old..<c.counts.idle:
+        let p = parked(c, i)
+        park(c, i - old, p)
+    c.counts.idle -= old
+    if c.counts.idle > 0:
+        let next = parked(c, 0).expires
+        c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, next).token
+
+// For a program that uses the reactor only for this client.
+pub func next(c: inout Client, q: inout r.Queue, cap: cap.io) -> Turn
+uses io, link, mem, runtime:
+    while c.counts.active > 0:
+        let event = r.next(q, cap)
+        let result = advance(c, q, event)
+        if result.kind != NONE:
+            return result
+    return blank()

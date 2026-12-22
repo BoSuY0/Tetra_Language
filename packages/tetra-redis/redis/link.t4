@@ -1,0 +1,363 @@
+// One server connection: lookup, TCP, TLS and the RESP3 greeting, then raw
+// sends and parsed replies. No step waits.
+module redis.link
+
+import edge.address as address
+import edge.dial as dial
+import edge.dns as dns
+import edge.text as text
+import lib.core.http.transport as stream
+import lib.core.net.reactor as r
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import redis.resp as resp
+
+// The server address and credentials. Close it after the last link.
+pub struct Login:
+    place: wire.Buffer
+    host: Int
+    user: Int
+    password: Int
+    name: Int
+    port: Int
+    database: Int
+    literal: address.Address
+    servers: dns.Servers
+    guard: address.Guard
+    pub secure: Bool
+    pub status: Int
+
+pub struct Link:
+    dial: dial.Dial
+    link: stream.Connection
+    input: wire.Buffer
+    from: Int
+    have: Int
+    parser: resp.Parser
+    out: wire.Buffer
+    queued: Int
+    sent: Int
+    greetings: Int
+    stage: Int
+    pub interest: Int
+    pub status: Int
+
+pub const INVALID: Int = -8100
+pub const LOST: Int = -8101
+// The server refused the user or password. Do not retry.
+pub const AUTH: Int = -8102
+pub const UNSUPPORTED: Int = -8103
+// The server is starting, loading its data or full. Try again later.
+pub const NOT_READY: Int = -8104
+pub const READY: Int = 1
+pub const WAIT: Int = 0
+pub const AGAIN: Int = 2
+const PART: Int = 512
+const INPUT: Int = 16384
+const PIECE: Int = 16384
+const DIALING: Int = 0
+const GREETING: Int = 1
+const OPEN: Int = 2
+
+pub func no_login() -> Login:
+    return Login(
+        place: wire.empty(),
+        host: 0,
+        user: 0,
+        password: 0,
+        name: 0,
+        port: 0,
+        database: 0,
+        literal: address.unset(),
+        servers: dns.one(address.socket(address.four(0u32), 0)),
+        guard: address.open_guard(),
+        secure: false,
+        status: INVALID,
+    )
+
+// host is a name or an IP address. Use an empty password for a server without
+// authentication and an empty user for the default one.
+pub func login(host: wire.View, port: Int, secure: Bool, user: wire.View, password: wire.View)
+-> Login
+uses io:
+    var x = no_login()
+    if host.len < 1 || host.len > 253 || port < 1 || port > 65535 || user.len < 0 ||
+       user.len > PART || password.len < 0 || password.len > PART || !wire.no_nul(host) ||
+       user.len > 0 && password.len == 0:
+        return x
+    x.place = wire.allocate(PART * 4)
+    if x.place.status != 0:
+        return x
+    wire.put_view(x.place, 0, host)
+    if user.len > 0:
+        wire.put_view(x.place, PART, user)
+    if password.len > 0:
+        wire.put_view(x.place, PART * 2, password)
+    x.host = host.len
+    x.user = user.len
+    x.password = password.len
+    x.port = port
+    x.secure = secure
+    x.literal = address.parse_four(host)
+    if !x.literal.valid:
+        x.literal = address.parse_six(host)
+    x.servers = dns.system()
+    x.status = 0
+    return x
+
+// Optional settings: name servers, a client name and a database number.
+pub func configure(x: inout Login, servers: dns.Servers, name: wire.View, database: Int) -> Bool:
+    if x.status != 0 || name.len < 0 || name.len > 64 || database < 0:
+        return false
+    for i in 0..<name.len:
+        if wire.view_byte(name, i) < 33 || wire.view_byte(name, i) > 126:
+            return false
+    if name.len > 0:
+        wire.put_view(x.place, PART * 3, name)
+    x.name = name.len
+    x.servers = servers
+    x.database = database
+    return true
+
+pub func close_login(x: inout Login) -> void
+uses io:
+    wire.clear(x.place, 0, wire.capacity(x.place))
+    wire.close(x.place)
+    x.status = INVALID
+
+pub func closed() -> Link:
+    return Link(
+        dial: dial.empty(),
+        link: stream.empty(),
+        input: wire.empty(),
+        from: 0,
+        have: 0,
+        parser: resp.closed(),
+        out: wire.empty(),
+        queued: 0,
+        sent: 0,
+        greetings: 0,
+        stage: DIALING,
+        interest: 0,
+        status: INVALID,
+    )
+
+// Start to connect.
+pub func open(x: borrow Login, limits: resp.Limits) -> Link
+uses io:
+    var k = closed()
+    if x.status != 0:
+        return k
+    k.input = wire.allocate(INPUT)
+    k.out = wire.allocate(PART * 5)
+    k.parser = resp.parser(limits)
+    if k.input.status != 0 || k.out.status != 0 || k.parser.status != 0:
+        return k
+    if x.literal.valid:
+        k.dial = dial.open(dns.literal(x.literal), x.guard, x.port, x.secure)
+    else:
+        let lookup = dns.start(x.servers, wire.view(x.place, 0, x.host))
+        k.dial = dial.open(lookup, x.guard, x.port, x.secure)
+    k.status = 0
+    return k
+
+pub func close(k: inout Link) -> void
+uses io, link:
+    dial.close(k.dial)
+    stream.close(k.link)
+    wire.close(k.input)
+    wire.clear(k.out, 0, wire.capacity(k.out))
+    wire.close(k.out)
+    resp.close(k.parser)
+    k.status = INVALID
+
+pub func descriptor(k: borrow Link) -> Int:
+    return stream.descriptor(k.link)
+
+func waiting(fd: Int, interest: Int, until: i64) -> dial.Step:
+    return dial.Step(status: dial.PENDING, fd: fd, interest: interest, until: until)
+
+func ended(status: Int) -> dial.Step:
+    return dial.Step(status: status, fd: -1, interest: 0, until: 0i64)
+
+func greet(k: inout Link, x: borrow Login) -> Bool:
+    var c = text.start(0)
+    var words = 2
+    if x.password > 0:
+        words += 3
+    if x.name > 0:
+        words += 2
+    resp.command(k.out, c, words)
+    resp.word(k.out, c, wire.text_view("HELLO"))
+    resp.word(k.out, c, wire.text_view("3"))
+    if x.password > 0:
+        resp.word(k.out, c, wire.text_view("AUTH"))
+        if x.user > 0:
+            resp.word(k.out, c, wire.view(x.place, PART, x.user))
+        else:
+            resp.word(k.out, c, wire.text_view("default"))
+        resp.word(k.out, c, wire.view(x.place, PART * 2, x.password))
+    if x.name > 0:
+        resp.word(k.out, c, wire.text_view("SETNAME"))
+        resp.word(k.out, c, wire.view(x.place, PART * 3, x.name))
+    k.greetings = 2
+    if x.database > 0:
+        resp.command(k.out, c, 2)
+        resp.word(k.out, c, wire.text_view("SELECT"))
+        resp.number(k.out, c, x.database as i64)
+        k.greetings = 3
+    // PING reports a server that still loads its data.
+    resp.command(k.out, c, 1)
+    resp.word(k.out, c, wire.text_view("PING"))
+    k.queued = c.at
+    return c.status == 0
+
+func judged(v: resp.Value) -> Int:
+    if resp.error_is(v, "WRONGPASS") || resp.error_is(v, "NOAUTH") || resp.error_is(v, "NOPERM"):
+        return AUTH
+    if resp.error_is(v, "LOADING") || resp.error_is(v, "MASTERDOWN") ||
+       resp.error_is(v, "BUSY") || text.is(resp.bytes(v), "ERR max number of clients reached"):
+        return NOT_READY
+    return UNSUPPORTED
+
+// Connect and greet. Status zero means that the link is ready.
+pub func step(k: inout Link, x: borrow Login, gate: inout dial.Gate, now: i64, until: i64)
+-> dial.Step
+uses io, link, mem:
+    if k.status != 0:
+        return ended(k.status)
+    if k.stage == DIALING:
+        let progress = dial.step(k.dial, gate, wire.view(x.place, 0, x.host), now, until)
+        if progress.status != 0:
+            return progress
+        k.link = dial.take(k.dial)
+        if !greet(k, x):
+            return ended(INVALID)
+        k.stage = GREETING
+    if now >= until:
+        return ended(dial.TIMEOUT)
+    while k.sent < k.queued:
+        let count = send(k.link, k.interest, k.out, k.sent, k.queued - k.sent)
+        if count < 0:
+            return ended(LOST)
+        if count == 0:
+            return waiting(descriptor(k), k.interest, until)
+        k.sent += count
+    while k.greetings > 0:
+        let status = receive(k)
+        if status < 0:
+            return ended(status)
+        if status == AGAIN:
+            continue
+        if status == WAIT:
+            return waiting(descriptor(k), k.interest, until)
+        let v = reply(k)
+        if resp.is_error(v):
+            return ended(judged(v))
+        if resp.kind(v) == resp.MAP && resp.integer(resp.field(v, "proto"), 0i64) != 3i64:
+            return ended(UNSUPPORTED)
+        consume_reply(k)
+        k.greetings -= 1
+    wire.clear(k.out, 0, k.queued)
+    k.stage = OPEN
+    return ended(0)
+
+// Write up to one record. Return the byte count, zero with an interest, or a
+// failure. Repeat a blocked write with the same range, as OpenSSL requires.
+func send(
+    link: borrow stream.Connection,
+    interest: inout Int,
+    data: borrow wire.Buffer,
+    at: Int,
+    left: Int
+) -> Int
+uses io, link:
+    var count = left
+    if count > PIECE:
+        count = PIECE
+    let progress = stream.write_step(link, data, at, count)
+    interest = progress.interest
+    if progress.status != 0:
+        return LOST
+    if progress.interest != 0:
+        return 0
+    return progress.bytes
+
+pub func write(k: inout Link, data: borrow wire.Buffer, at: Int, left: Int) -> Int
+uses io, link:
+    return send(k.link, k.interest, data, at, left)
+
+// Return READY when a whole reply is available, WAIT with an interest, AGAIN
+// to continue without waiting, or a failure.
+pub func receive(k: inout Link) -> Int
+uses io, link:
+    for turn in 0..<16:
+        let size = resp.parse(k.parser, k.input, k.from, k.have)
+        if size > 0:
+            return READY
+        if size < 0:
+            return size
+        if !room(k):
+            return resp.LIMIT
+        let at = k.from + k.have
+        let count = wire.capacity(k.input) - at
+        let progress = stream.read_step(k.link, k.input, at, count)
+        k.interest = progress.interest
+        if progress.status != 0:
+            return LOST
+        if progress.interest != 0:
+            return WAIT
+        if progress.bytes == 0:
+            return LOST
+        k.have += progress.bytes
+    return AGAIN
+
+// Make space for more input. The parser keeps offsets from the reply start,
+// so the reply can move.
+func room(k: inout Link) -> Bool
+uses io:
+    if k.from > 0:
+        wire.move_within(k.input, 0, k.from, k.have)
+        k.from = 0
+    if k.have < wire.capacity(k.input):
+        return true
+    var size = wire.capacity(k.input) * 2
+    var larger = wire.allocate(size)
+    if larger.status != 0:
+        return false
+    wire.copy(larger, 0, k.input, 0, k.have)
+    wire.close(k.input)
+    k.input = larger
+    return true
+
+// The current reply after READY. It is valid until consume_reply.
+pub func reply(k: borrow Link) -> resp.Value:
+    return resp.value(k.parser, k.input, k.from)
+
+pub func consume_reply(k: inout Link) -> void:
+    let size = resp.size(k.parser)
+    k.from += size
+    k.have -= size
+    if k.have == 0:
+        k.from = 0
+    resp.restart(k.parser)
+
+// Prepare an idle link for the pool. Release a large input buffer.
+pub func trim(k: inout Link) -> void
+uses io:
+    if k.have == 0 && wire.capacity(k.input) > 65536:
+        var small = wire.allocate(INPUT)
+        if small.status == 0:
+            wire.close(k.input)
+            k.input = small
+
+// Is an idle link still usable? A closed peer and unread bytes both make the
+// socket readable.
+pub func quiet(k: borrow Link, scratch: inout wire.Buffer) -> Bool
+uses io:
+    if k.status != 0 || k.have != 0:
+        return false
+    unsafe:
+        let fd = descriptor(k) as u64
+        let to = wire.write_ptr(scratch, 0, 1) as u64
+        return linux.syscall6(45u64, fd, to, 1u64, 0x42u64, 0u64, 0u64) == -11i64
