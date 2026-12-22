@@ -1,0 +1,150 @@
+// A rate limiter with fixed memory: the generic cell rate algorithm of ITU-T I.371 over a
+// table of hashed names. One limiter may serve several threads.
+module auth.limiter
+
+import auth.crypto as crypto
+import auth.refusal as refusal
+import lib.core.sync.locks as locks
+import lib.core.wire as wire
+
+// Copies share the same table.
+pub struct Limiter:
+    lock: locks.Mutex<Counts>
+    table: wire.Buffer
+    key: wire.Buffer
+    sets: Int
+    // Nanoseconds that one request costs, and that may be used up in advance.
+    cost: i64
+    burst: i64
+
+pub struct Counts:
+    pub allowed: i64
+    pub refused: i64
+    // Requests counted against a shared slot, because their set was full of active names.
+    pub shared: i64
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+// A set has seven slots of a 128-bit name and a time, and one time shared by all other names.
+const WAYS: Int = 7
+const SLOT: Int = 24
+const SET: Int = 176
+const COUNTS: Int = 64
+
+// Allow count requests per seconds for each name and up to burst of them at once. Remember
+// about slots names; memory use is about 25 bytes per slot and never grows.
+pub func open(count: Int, seconds: Int, burst: Int, slots: Int) -> Limiter throws Error
+uses io, link:
+    if count < 1 || seconds < 1 || seconds > 86400 || burst < 1 || burst > 1000000 ||
+       slots < WAYS || slots > 10000000:
+        throw refusal.of(Reason.limit)
+    let cost = seconds as i64 * 1000000000i64 / count as i64
+    if cost < 1i64:
+        throw refusal.of(Reason.limit)
+    let sets = (slots + WAYS - 1) / WAYS
+    var table = wire.allocate(COUNTS + sets * SET)
+    var key = wire.allocate(32)
+    if table.status != 0 || key.status != 0:
+        throw refusal.of(Reason.unavailable)
+    // A secret key keeps callers from choosing names that fall into one set.
+    try crypto.random(key, 0, 32)
+    unsafe:
+        let counts = wire.write_ptr(table, 0, COUNTS) as *mut Counts
+        let lock = locks.mutex<Counts>(counts)
+        if lock.status != 0:
+            throw refusal.of(Reason.unavailable)
+        return Limiter(
+            lock: lock,
+            table: table,
+            key: key,
+            sets: sets,
+            cost: cost,
+            burst: cost * burst as i64,
+        )
+
+// Close after every thread has stopped using it.
+pub func close(l: inout Limiter) -> void
+uses io, link:
+    locks.close_mutex<Counts>(l.lock)
+    wire.close(l.table)
+    crypto.destroy(l.key)
+
+func word(l: borrow Limiter, at: Int) -> *mut i64:
+    unsafe:
+        // The table is the shared mutable state behind the lock.
+        return wire.read_ptr(l.table, at, 8) as *mut i64
+
+// Count one request of a name, for example an account or an address, at a time in
+// nanoseconds of a clock that never runs backwards. Return 0 if it is allowed, or the
+// nanoseconds to wait. A refused request costs nothing.
+pub func ask(l: borrow Limiter, name: wire.View, now: i64) -> i64 throws Error
+uses io, link:
+    var mac = wire.allocate(32)
+    defer:
+        wire.close(mac)
+    if now < 0i64:
+        throw refusal.of(Reason.limit)
+    try crypto.hmac_sha256(wire.view(l.key, 0, 32), name, mac, 0)
+    let set = (wire.u32be_at(mac, 16) % l.sets as i64) as Int
+    if locks.lock<Counts>(l.lock) != 0:
+        throw refusal.of(Reason.unavailable)
+    unsafe:
+        let tag = wire.read_ptr(mac, 0, 16) as *const i64
+        let wait = count(l, COUNTS + set * SET, tag.read(), tag.offset(1isize).read(), now)
+        locks.unlock<Counts>(l.lock)
+        return wait
+
+// Take the slot of the name, else a slot whose name has used up nothing, else the shared one.
+func count(l: borrow Limiter, base: Int, high: i64, low: i64, now: i64) -> i64
+uses link:
+    unsafe:
+        var place = -1
+        var idle = -1
+        for i in 0..<WAYS:
+            let slot = base + i * SLOT
+            if word(l, slot).read() == high && word(l, slot + 8).read() == low:
+                place = slot
+            else if word(l, slot + 16).read() <= now:
+                idle = slot
+        let counts = locks.locked_cell<Counts>(l.lock)
+        var total = counts.read()
+        if place < 0 && idle >= 0:
+            place = idle
+            word(l, place).write(high)
+            word(l, place + 8).write(low)
+            word(l, place + 16).write(0i64)
+        var clock = place + 16
+        if place < 0:
+            clock = base + WAYS * SLOT
+            total.shared += 1i64
+        // The time when everything used so far is paid off.
+        var paid = word(l, clock).read()
+        if paid < now:
+            paid = now
+        let wait = paid + l.cost - now - l.burst
+        if wait > 0i64:
+            total.refused += 1i64
+        else:
+            total.allowed += 1i64
+            word(l, clock).write(paid + l.cost)
+        counts.write(total)
+        if wait > 0i64:
+            return wait
+        return 0i64
+
+// Count one request and refuse it with throttled if it is one too many.
+pub func require(l: borrow Limiter, name: wire.View, now: i64) -> void throws Error
+uses io, link:
+    if try ask(l, name, now) > 0i64:
+        throw refusal.of(Reason.throttled)
+
+// Counts for metrics. They hold no names.
+pub func counts(l: borrow Limiter) -> Counts
+uses io, link:
+    if locks.lock<Counts>(l.lock) != 0:
+        return Counts(allowed: 0i64, refused: 0i64, shared: 0i64)
+    unsafe:
+        let now = locks.locked_cell<Counts>(l.lock).read()
+        locks.unlock<Counts>(l.lock)
+        return now
