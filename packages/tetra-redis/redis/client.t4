@@ -76,6 +76,10 @@ struct Slot:
     link: link.Link
     held: Bool
     locked: Bool
+    // An earlier attempt was sent.
+    sent: Bool
+    // The batch depends on the state of this connection.
+    bound: Bool
     attempts: Int
 
 struct Parked:
@@ -157,6 +161,8 @@ func vacant(data: wire.Buffer) -> Slot:
         link: link.closed(),
         held: false,
         locked: false,
+        sent: false,
+        bound: false,
         attempts: 0,
     )
 
@@ -372,7 +378,8 @@ uses io:
     // A repeat would run on a new connection without the old state.
     x.rules = rules
     x.rules.repeatable = false
-    x.attempts = 1
+    x.bound = true
+    x.sent = false
     x.total = r.now(q) + rules.total_ms as i64
     let armed = soon(c, q, x, call.slot)
     save(c, call.slot, x)
@@ -545,7 +552,7 @@ uses io, link, mem:
         let status = t.status
         t = turn(c, x, index, FAILED)
         t.status = status
-        t.sent = x.at > 0
+        t.sent = x.sent || x.at > 0
         detach(c, q, x, false, now)
         retire(c, x)
     else if t.kind == DONE && !x.rules.keep:
@@ -634,6 +641,7 @@ uses io, link, mem:
 func repeat(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
 uses io, link:
     detach(c, q, x, false, now)
+    x.sent = x.sent || x.at > 0
     x.at = 0
     x.blocked = false
     var limit = c.options.backoff_ms as i64
@@ -659,7 +667,7 @@ func broken(
     status: Int
 ) -> Turn
 uses io, link:
-    if status == LOST && (x.at == 0 || x.rules.repeatable && x.replies == 0):
+    if status == LOST && !x.bound && (x.at == 0 || x.rules.repeatable && x.replies == 0):
         return repeat(c, q, x, index, now)
     return problem(status)
 

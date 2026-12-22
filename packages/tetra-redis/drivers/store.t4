@@ -236,6 +236,7 @@ uses io, link, mem, runtime:
         "a connection with an open MULTI is closed")
     command.get(x.b, v("t"))
     kit.check(!text.is(resp.bytes(bench.ask(x)), "QUEUED"), "the next call has a clean connection")
+    severed(x, s)
 
 func watch(x: inout bench.Bench, s: borrow server.Server, change: Bool, label: borrow String)
 -> void
@@ -265,6 +266,30 @@ uses io, link, mem, runtime:
         if t.kind != client.REPLY:
             break
     kit.check(empty == change && client.release(x.c, x.q, call) == 0, label)
+
+// The connection of a WATCH dies. A new one would not know the watched key.
+func severed(x: inout bench.Bench, s: borrow server.Server) -> void
+uses io, link, mem, runtime:
+    bench.drain(x)
+    var rules = client.rules(x.c)
+    rules.keep = true
+    rules.repeatable = true
+    command.watch(x.b, v("t"))
+    let call = client.launch_with(x.c, x.q, x.b, rules, 1)
+    batch.clear(x.b)
+    until_done(x)
+    var out = wire.allocate(4096)
+    server.ask(s, "CLIENT KILL TYPE normal SKIPME yes", out)
+    command.multi(x.b)
+    command.set(x.b, v("t"), v("unwatched"))
+    command.exec(x.b)
+    client.again(x.c, x.q, call, x.b, rules)
+    batch.clear(x.b)
+    let kind = until_done(x)
+    let size = server.ask(s, "GET t", out)
+    kit.check(kind == client.FAILED && !text.is(wire.view(out, 0, size), "unwatched\n"),
+        "a held batch never moves to another connection")
+    wire.close(out)
 
 func until_done(x: inout bench.Bench) -> Int
 uses io, link, mem, runtime:
@@ -427,6 +452,12 @@ uses alloc, io, link, mem, runtime:
     let reply = bench.ask_with(x, rules)
     kit.check(text.is(resp.bytes(reply), "fine") && client.stats(x.c).retried == 1i64,
         "repeat a repeatable batch after a lost connection")
+    bench.close(x)
+    // The first visit drops the sent batch. Then no greeting arrives.
+    x = fault(port, 16, p.trust, cap)
+    command.get(x.b, v("k"))
+    bench.ask_with(x, rules)
+    kit.check(x.status == client.TIMEOUT && x.sent, "a repeated batch still counts as sent")
     bench.close(x)
     x = fault(port, 13, p.trust, cap)
     command.get(x.b, v("k"))
