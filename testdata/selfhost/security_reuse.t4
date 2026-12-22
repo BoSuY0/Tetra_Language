@@ -1,0 +1,175 @@
+// An upstream can send bytes that no request asked for. A pooled connection
+// with such bytes, or with a pending EOF, must not serve another caller.
+module security_reuse
+
+import backend_fixture as fx
+import lib.core.http.client as client
+import lib.core.http.session as http
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import security_kit as kit
+
+const SAME: Int = 0
+const LATER: Int = 1
+const CLOSED: Int = 2
+const QUIET: Int = 3
+
+struct Peer:
+    socket: net.TcpStream
+    session: tls.Stream
+    secure: Bool
+
+func take(listener: borrow net.TcpListener, ctx: borrow tls.Context, secure: Bool) -> Peer
+uses io, link:
+    let socket = net.accept(listener)
+    var session = tls.closed_stream()
+    if secure && socket.status == 0:
+        session = tls.accept(ctx, net.descriptor(socket))
+    return Peer(socket: socket, session: session, secure: secure)
+
+func give(p: borrow Peer, text: borrow String) -> Bool
+uses io, link:
+    if p.secure:
+        return tls.write_text(p.session, text) == text.len
+    var data = w.allocate(256)
+    defer:
+        w.close(data)
+    return w.put_text(data, 0, text) && net.write(p.socket, data, 0, text.len) == text.len
+
+// Requests here always fit one segment or record.
+func hear(p: borrow Peer) -> Bool
+uses io, link:
+    var data = w.allocate(1024)
+    defer:
+        w.close(data)
+    if p.secure:
+        return tls.read_raw(p.session, w.write_ptr(data, 0, 1024), 1024) > 0
+    return net.read(p.socket, data, 0, 1024) > 0
+
+func hang_up(p: inout Peer) -> Int
+uses io, link:
+    if p.secure:
+        tls.shutdown(p.session)
+    tls.close(p.session)
+    return net.close(p.socket)
+
+func upstream(listener: borrow net.TcpListener, secure: Bool, mode: Int) -> Int
+uses io, link:
+    var ctx = tls.closed_context()
+    if secure:
+        ctx = tls.server_context("reuse.pem\x00", "reuse.key\x00")
+    var a = take(listener, ctx, secure)
+    if !hear(a):
+        return 1
+    let first = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    let extra = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\npoison"
+    let clean = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nclean"
+    let both = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokHTTP/1.1 200 OK\r\n\r\npoison"
+    if mode == SAME && !give(a, both) || mode != SAME && !give(a, first):
+        return 2
+    if mode == LATER:
+        kit.pause(60)
+        if !give(a, extra):
+            return 3
+    if mode == CLOSED:
+        hang_up(a)
+    if mode == QUIET:
+        if !hear(a) || !give(a, clean):
+            return 4
+        hang_up(a)
+        return 0
+    var b = take(listener, ctx, secure)
+    if b.socket.status != 0 || !hear(b) || !give(b, clean):
+        return 5
+    hang_up(b)
+    hang_up(a)
+    return 0
+
+func advance(pool: inout client.Pool, call: client.Call, data: inout w.Buffer,
+    time: inout w.Buffer) -> client.Step
+uses io, link:
+    while true:
+        let step = client.step(pool, call, clock.now_ms(time), data)
+        if step.state == client.WAIT:
+            if clock.until(time, step.fd, step.interest, call.until) != 0:
+                return step
+        else if step.state != client.AGAIN:
+            return step
+    return client.Step(state: -98, fd: -1, interest: 0, code: 0, bytes: 0)
+
+func fetch(pool: inout client.Pool, post: Bool, expected: borrow String) -> Int
+uses io, link:
+    var data = w.allocate(256)
+    var time = w.allocate(64)
+    defer:
+        w.close(data)
+        w.close(time)
+    let now = clock.now_ms(time)
+    let call = client.checkout(pool, now, now + 3000i64)
+    if call.status != 0 || advance(pool, call, data, time).state != client.READY:
+        return 1
+    if client.submit(pool, call, "/", post, data, 0, "") != 0:
+        return 2
+    let head = advance(pool, call, data, time)
+    if head.state != client.HEAD || head.code != 200:
+        client.release(pool, call, clock.now_ms(time))
+        return 3
+    let body = advance(pool, call, data, time)
+    var status = 0
+    if body.bytes != expected.len || !w.equals_text(data, 0, expected):
+        status = 4
+    if advance(pool, call, data, time).state != client.DONE:
+        status = 5
+    if client.release(pool, call, clock.now_ms(time)) != 0:
+        return 6
+    return status
+
+func round(secure: Bool, mode: Int) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 4, 1500)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        kit.leave(upstream(listener, secure, mode))
+    net.close_listener(listener)
+    var ctx = tls.closed_context()
+    var name = ""
+    if secure:
+        ctx = tls.client_context("reuse.pem\x00")
+        name = "localhost\x00"
+    let origin = client.Origin(endpoint: net.loopback4(port), authority: "test", tls_name: name)
+    var pool = client.open(origin, ctx, http.default_limits(), 1, 5000)
+    let first = fetch(pool, false, "ok")
+    kit.pause(200)
+    let second = fetch(pool, mode == CLOSED, "clean")
+    client.close(pool)
+    tls.close_context(ctx)
+    let peer = kit.reap(pid)
+    if first != 0:
+        return kit.fail("first exchange: ", first)
+    if second != 0:
+        kit.say("second exchange: ", second)
+        return 10 + mode
+    if peer != 0:
+        return kit.fail("upstream: ", peer)
+    return 0
+
+func main() -> Int
+uses io, link:
+    if !net.ignore_sigpipe() || !fx.certificate("reuse.key", "reuse.pem"):
+        return 90
+    let before = kit.descriptors()
+    var failed = 0
+    for i in 0..<8:
+        let status = round(i >= 4, i % 4)
+        if status != 0:
+            kit.say("case failed: ", i)
+            failed += 1
+    if kit.descriptors() != before:
+        return 91
+    if failed != 0:
+        return failed
+    print("reuse: 6 dirty connections replaced, 2 quiet connections reused\n")
+    return 0

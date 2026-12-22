@@ -443,6 +443,24 @@ uses io:
         result = linux.read(stream.fd as i64, address, count as usize)
     return result as Int
 
+// True only if nothing is waiting: no byte, no EOF and no socket error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func quiet(stream: borrow TcpStream) -> Bool
+uses io:
+    var byte = wire.allocate(1)
+    defer:
+        wire.close(byte)
+    if byte.status != 0 || stream.fd < 0:
+        return false
+    unsafe:
+        // MSG_PEEK with MSG_DONTWAIT.
+        let at = wire.write_ptr(byte, 0, 1) as u64
+        let fd = stream.fd as u64
+        var n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
+        while n == -linux.EINTR as i64:
+            n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
+        return n == -linux.EAGAIN as i64
+
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func write(stream: borrow TcpStream, buffer: borrow wire.Buffer, at: Int, count: Int) -> Int
 uses io:

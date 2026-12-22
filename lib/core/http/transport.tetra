@@ -62,6 +62,15 @@ pub func write_step(connection: borrow Connection, data: borrow wire.Buffer, at:
 uses io, link:
     return flow.write(connection.socket, connection.stream, connection.secure, data, at, count)
 
+// An idle connection may be reused only while its peer has sent nothing.
+pub func quiet(connection: borrow Connection) -> Bool
+uses io, link:
+    if connection.status != 0:
+        return false
+    if connection.secure:
+        return tls.quiet(connection.stream)
+    return net.quiet(connection.socket)
+
 pub func close(connection: inout Connection) -> Int
 uses io, link:
     tls.close(connection.stream)

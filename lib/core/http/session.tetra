@@ -201,6 +201,11 @@ pub func descriptor(session: borrow Session) -> Int:
 pub func has_unread(session: borrow Session) -> Bool:
     return session.available > session.consumed
 
+// No response can already be waiting when the next request starts.
+pub func quiet(session: borrow Session) -> Bool
+uses io, link:
+    return reusable(session) && !has_unread(session) && transport.quiet(session.io)
+
 func fail(session: inout Session, status: Int) -> Int:
     if session.stepping && (status == PENDING || status == AGAIN):
         return status
