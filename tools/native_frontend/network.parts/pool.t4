@@ -146,7 +146,7 @@ uses io, link:
     return w.close(pl_cell)
 
 func pool_seed(index: Int) -> Bool:
-    if index > 3:
+    if index > 4:
         return false
     g.put(index)
     if index == 0:
@@ -159,7 +159,23 @@ func pool_seed(index: Int) -> Bool:
     if index == 3:
         g.text("\x00\x02\x09\x20\x02\x06\x09\x20\x02\x05\x09\x20\x05\x00\x09\x20\x00\x02\x09\x20")
         g.text("\x02\x06\x09\x20\x02\x00\x09\x20\x03\x00\x09\x20\x04\x03\x09\x20\x02\x02\x09\x20")
+    if index == 4:
+        // Leave a marker in a session. The next owner of the same one reads it.
+        pl_patient(0, 2)
+        pl_patient(2, Q_SET)
+        pl_patient(3, 0)
+        pl_patient(5, 0)
+        pl_patient(0, 2)
+        pl_patient(2, Q_MARK)
     return true
+
+// One operation, then enough turns for a busy server.
+func pl_patient(op: Int, arg: Int) -> Int:
+    g.put(op)
+    g.put(arg)
+    for i in 0..<4:
+        g.text("\x0a\x03\x09\x20")
+    return g.size()
 
 func pool_build() -> Int:
     g.put(g.pick(256))
