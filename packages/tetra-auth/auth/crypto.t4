@@ -1,0 +1,688 @@
+// The only module that calls OpenSSL. Link with -l ssl -l crypto.
+// Each key carries exactly one signature algorithm, chosen when the key is made.
+module auth.crypto
+
+import lib.core.wire as wire
+import auth.refusal as refusal
+
+pub enum Algorithm:
+    // Ed25519, RFC 8037.
+    case eddsa
+    // ECDSA with P-256 and SHA-256, RFC 7518 section 3.4.
+    case es256
+    // RSASSA-PKCS1-v1_5 with SHA-256, RFC 7518 section 3.3.
+    case rs256
+
+// Free once. Copies share the handle.
+pub struct Key:
+    handle: ptr
+    algorithm: Algorithm
+    private: Bool
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub const HASH: Int = 32
+pub const MIN_RSA_BITS: Int = 2048
+pub const MAX_RSA_BITS: Int = 4096
+// The largest signature, an RSA one of 4096 bits.
+pub const MAX_SIGNATURE: Int = 512
+const PUBLIC: Int = 0x86
+const PAIR: Int = 0x87
+
+extern "C":
+    func RAND_bytes(out: *mut u8, count: c_int) -> c_int
+
+extern "C":
+    func CRYPTO_memcmp(a: *const u8, b: *const u8, count: usize) -> c_int
+
+extern "C":
+    func OPENSSL_cleanse(bytes: *mut u8, count: usize) -> void
+
+extern "C":
+    func ERR_clear_error() -> void
+
+extern "C":
+    func EVP_sha256() -> ptr
+
+extern "C":
+    func EVP_Digest(
+        data: *const u8,
+        count: usize,
+        out: *mut u8,
+        size: ptr,
+        md: ptr,
+        engine: ptr
+    ) -> c_int
+
+extern "C":
+    func HMAC(
+        md: ptr,
+        key: *const u8,
+        key_len: c_int,
+        data: *const u8,
+        count: usize,
+        out: *mut u8,
+        size: ptr
+    ) -> ptr
+
+extern "C":
+    func EVP_PKEY_new_raw_public_key(kind: c_int, engine: ptr, data: *const u8, n: usize) -> ptr
+
+extern "C":
+    func EVP_PKEY_new_raw_private_key(kind: c_int, engine: ptr, data: *const u8, n: usize) -> ptr
+
+extern "C":
+    func EVP_PKEY_get_raw_public_key(key: ptr, out: *mut u8, size: *mut usize) -> c_int
+
+extern "C":
+    func EVP_PKEY_free(key: ptr) -> void
+
+extern "C":
+    func EVP_PKEY_up_ref(key: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_get_bits(key: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_is_a(key: ptr, name: *const u8) -> c_int
+
+extern "C":
+    func EVP_PKEY_get_group_name(key: ptr, out: *mut u8, room: usize, size: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_get_bn_param(key: ptr, name: *const u8, out: *mut usize) -> c_int
+
+extern "C":
+    func EVP_PKEY_CTX_new_from_name(library: ptr, name: *const u8, query: ptr) -> ptr
+
+extern "C":
+    func EVP_PKEY_CTX_new_from_pkey(library: ptr, key: ptr, query: ptr) -> ptr
+
+extern "C":
+    func EVP_PKEY_CTX_free(ctx: ptr) -> void
+
+extern "C":
+    func EVP_PKEY_public_check(ctx: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_fromdata_init(ctx: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_fromdata(ctx: ptr, out: *mut usize, selection: c_int, params: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_keygen_init(ctx: ptr) -> c_int
+
+extern "C":
+    func EVP_PKEY_CTX_set_group_name(ctx: ptr, name: *const u8) -> c_int
+
+extern "C":
+    func EVP_PKEY_CTX_set_rsa_keygen_bits(ctx: ptr, bits: c_int) -> c_int
+
+extern "C":
+    func EVP_PKEY_generate(ctx: ptr, out: *mut usize) -> c_int
+
+extern "C":
+    func OSSL_PARAM_BLD_new() -> ptr
+
+extern "C":
+    func OSSL_PARAM_BLD_free(builder: ptr) -> void
+
+extern "C":
+    func OSSL_PARAM_BLD_to_param(builder: ptr) -> ptr
+
+extern "C":
+    func OSSL_PARAM_free(params: ptr) -> void
+
+extern "C":
+    func OSSL_PARAM_BLD_push_BN(builder: ptr, name: *const u8, value: ptr) -> c_int
+
+extern "C":
+    func OSSL_PARAM_BLD_push_utf8_string(
+        builder: ptr,
+        name: *const u8,
+        text: *const u8,
+        count: usize
+    ) -> c_int
+
+extern "C":
+    func OSSL_PARAM_BLD_push_octet_string(
+        builder: ptr,
+        name: *const u8,
+        data: *const u8,
+        count: usize
+    ) -> c_int
+
+extern "C":
+    func BN_bin2bn(data: *const u8, count: c_int, out: ptr) -> ptr
+
+extern "C":
+    func BN_bn2binpad(value: ptr, out: *mut u8, count: c_int) -> c_int
+
+extern "C":
+    func BN_num_bits(value: ptr) -> c_int
+
+extern "C":
+    func BN_free(value: ptr) -> void
+
+extern "C":
+    func EVP_MD_CTX_new() -> ptr
+
+extern "C":
+    func EVP_MD_CTX_free(ctx: ptr) -> void
+
+extern "C":
+    func EVP_DigestSignInit(ctx: ptr, op: ptr, md: ptr, engine: ptr, key: ptr) -> c_int
+
+extern "C":
+    func EVP_DigestSign(
+        ctx: ptr,
+        out: *mut u8,
+        size: *mut usize,
+        data: *const u8,
+        count: usize
+    ) -> c_int
+
+extern "C":
+    func EVP_DigestVerifyInit(ctx: ptr, op: ptr, md: ptr, engine: ptr, key: ptr) -> c_int
+
+extern "C":
+    func EVP_DigestVerify(
+        ctx: ptr,
+        signature: *const u8,
+        size: usize,
+        data: *const u8,
+        count: usize
+    ) -> c_int
+
+extern "C":
+    func ECDSA_SIG_new() -> ptr
+
+extern "C":
+    func ECDSA_SIG_free(signature: ptr) -> void
+
+extern "C":
+    func ECDSA_SIG_set0(signature: ptr, r: ptr, s: ptr) -> c_int
+
+extern "C":
+    func ECDSA_SIG_get0_r(signature: ptr) -> ptr
+
+extern "C":
+    func ECDSA_SIG_get0_s(signature: ptr) -> ptr
+
+extern "C":
+    func i2d_ECDSA_SIG(signature: ptr, out: *mut usize) -> c_int
+
+extern "C":
+    func d2i_ECDSA_SIG(out: ptr, input: *mut usize, count: isize) -> ptr
+
+extern "C":
+    func BIO_new_mem_buf(data: *const u8, count: c_int) -> ptr
+
+extern "C":
+    func BIO_free(bio: ptr) -> c_int
+
+extern "C":
+    func PEM_read_bio_PrivateKey(bio: ptr, out: ptr, callback: ptr, argument: ptr) -> ptr
+
+func c_text(text: borrow String) -> *const u8:
+    return wire.text_view(text).data
+
+// Overwrite bytes in a way the optimizer keeps.
+pub func cleanse(buffer: inout wire.Buffer, at: Int, count: Int) -> void
+uses link:
+    let target = wire.write_ptr(buffer, at, count)
+    unsafe:
+        if count > 0 && target as usize != 0usize:
+            OPENSSL_cleanse(target, count as usize)
+
+// Cleanse and release a whole buffer.
+pub func destroy(buffer: inout wire.Buffer) -> void
+uses io, link:
+    cleanse(buffer, 0, wire.capacity(buffer))
+    wire.close(buffer)
+
+pub func random(out: inout wire.Buffer, at: Int, count: Int) -> Int throws Error
+uses link:
+    let target = wire.write_ptr(out, at, count)
+    unsafe:
+        if count <= 0 || target as usize == 0usize:
+            throw refusal.of(Reason.limit)
+        if RAND_bytes(target, count) != 1:
+            throw refusal.of(Reason.unavailable)
+    return at + count
+
+// Compare secrets in time that depends on the length only.
+pub func equal(a: wire.View, b: wire.View) -> Bool
+uses link:
+    if a.len != b.len || a.len <= 0 || !wire.valid_view(a) || !wire.valid_view(b):
+        return false
+    unsafe:
+        return CRYPTO_memcmp(a.data, b.data, a.len as usize) == 0
+
+pub func sha256(data: wire.View, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses link:
+    let nil: ptr = 0
+    let target = wire.write_ptr(out, at, HASH)
+    unsafe:
+        if !wire.valid_view(data) || target as usize == 0usize:
+            throw refusal.of(Reason.limit)
+        if EVP_Digest(data.data, data.len as usize, target, nil, EVP_sha256(), nil) != 1:
+            throw refusal.of(Reason.unavailable)
+    return at + HASH
+
+pub func hmac_sha256(key: wire.View, data: wire.View, out: inout wire.Buffer, at: Int)
+-> Int throws Error
+uses link:
+    let nil: ptr = 0
+    let target = wire.write_ptr(out, at, HASH)
+    unsafe:
+        if key.len < 16 || !wire.valid_view(key) || !wire.valid_view(data) ||
+           target as usize == 0usize:
+            throw refusal.of(Reason.limit)
+        let count = data.len as usize
+        if HMAC(EVP_sha256(), key.data, key.len, data.data, count, target, nil) == nil:
+            throw refusal.of(Reason.unavailable)
+    return at + HASH
+
+pub func no_key() -> Key:
+    let nil: ptr = 0
+    return Key(handle: nil, algorithm: Algorithm.eddsa, private: false)
+
+pub func present(key: Key) -> Bool:
+    let nil: ptr = 0
+    return key.handle != nil
+
+pub func algorithm_of(key: Key) -> Algorithm:
+    return key.algorithm
+
+pub func can_sign(key: Key) -> Bool:
+    return key.private
+
+pub func release(key: inout Key) -> void
+uses link:
+    let nil: ptr = 0
+    if key.handle != nil:
+        unsafe:
+            EVP_PKEY_free(key.handle)
+    key.handle = nil
+    key.private = false
+
+// Take one more reference. Free the result as well.
+pub func share(key: Key) -> Key throws Error
+uses link:
+    if !present(key):
+        throw refusal.of(Reason.unknown_key)
+    unsafe:
+        if EVP_PKEY_up_ref(key.handle) != 1:
+            throw refusal.of(Reason.unavailable)
+    return key
+
+func made(handle: ptr, algorithm: Algorithm, private: Bool) -> Key throws Error
+uses link:
+    let nil: ptr = 0
+    if handle == nil:
+        unsafe:
+            ERR_clear_error()
+        throw refusal.of(Reason.weak_key)
+    return Key(handle: handle, algorithm: algorithm, private: private)
+
+pub func ed25519_public(raw: wire.View) -> Key throws Error
+uses link:
+    let nil: ptr = 0
+    if raw.len != 32:
+        throw refusal.of(Reason.weak_key)
+    unsafe:
+        let handle = EVP_PKEY_new_raw_public_key(1087, nil, raw.data, 32usize)
+        return try made(handle, Algorithm.eddsa, false)
+
+pub func ed25519_private(seed: wire.View) -> Key throws Error
+uses link:
+    let nil: ptr = 0
+    if seed.len != 32:
+        throw refusal.of(Reason.weak_key)
+    unsafe:
+        let handle = EVP_PKEY_new_raw_private_key(1087, nil, seed.data, 32usize)
+        return try made(handle, Algorithm.eddsa, true)
+
+// Build a key from parameters. The builder and the numbers are always released here.
+func from_params(kind: borrow String, builder: ptr, algorithm: Algorithm) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    var cell = wire.allocate(8)
+    var handle: ptr = 0
+    unsafe:
+        let params = OSSL_PARAM_BLD_to_param(builder)
+        OSSL_PARAM_BLD_free(builder)
+        let ctx = EVP_PKEY_CTX_new_from_name(nil, c_text(kind), nil)
+        let slot = wire.write_ptr(cell, 0, 8) as *mut usize
+        if params != nil && ctx != nil && cell.status == 0:
+            slot.write(0usize)
+            if EVP_PKEY_fromdata_init(ctx) == 1 &&
+               EVP_PKEY_fromdata(ctx, slot, PUBLIC, params) == 1:
+                handle = slot.read() as ptr
+        EVP_PKEY_CTX_free(ctx)
+        OSSL_PARAM_free(params)
+    wire.close(cell)
+    var key = try made(handle, algorithm, false)
+    if !valid_public(key):
+        release(key)
+        throw refusal.of(Reason.weak_key)
+    return key
+
+func valid_public(key: Key) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        let ctx = EVP_PKEY_CTX_new_from_pkey(nil, key.handle, nil)
+        if ctx == nil:
+            return false
+        let good = EVP_PKEY_public_check(ctx) == 1
+        EVP_PKEY_CTX_free(ctx)
+        ERR_clear_error()
+        return good
+
+// Join the two 32-byte coordinates of a JWK. A point off the curve is refused.
+pub func p256_public(x: wire.View, y: wire.View) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    if x.len != 32 || y.len != 32:
+        throw refusal.of(Reason.weak_key)
+    var point = wire.allocate(65)
+    defer:
+        wire.close(point)
+    wire.put_byte(point, 0, 4u8)
+    if !wire.put_view(point, 1, x) || !wire.put_view(point, 33, y):
+        throw refusal.of(Reason.unavailable)
+    unsafe:
+        let builder = OSSL_PARAM_BLD_new()
+        if builder == nil:
+            throw refusal.of(Reason.unavailable)
+        let raw = wire.read_ptr(point, 0, 65)
+        let group = c_text("prime256v1\x00")
+        if OSSL_PARAM_BLD_push_utf8_string(builder, c_text("group\x00"), group, 0usize) != 1 ||
+           OSSL_PARAM_BLD_push_octet_string(builder, c_text("pub\x00"), raw, 65usize) != 1:
+            OSSL_PARAM_BLD_free(builder)
+            throw refusal.of(Reason.unavailable)
+        return try from_params("EC\x00", builder, Algorithm.es256)
+
+// Accept a modulus of 2048 to 4096 bits without leading zeros and an odd exponent of
+// 65537 or more in at most four bytes. Larger keys would only cost time.
+pub func rsa_public(modulus: wire.View, exponent: wire.View) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    if modulus.len > MAX_RSA_BITS / 8:
+        throw refusal.of(Reason.limit)
+    if modulus.len < MIN_RSA_BITS / 8 || wire.view_byte(modulus, 0) == 0 || exponent.len < 3 ||
+       exponent.len > 4 || wire.view_byte(exponent, 0) == 0 ||
+       wire.view_byte(exponent, exponent.len - 1) % 2 == 0:
+        throw refusal.of(Reason.weak_key)
+    unsafe:
+        let n = BN_bin2bn(modulus.data, modulus.len, nil)
+        let e = BN_bin2bn(exponent.data, exponent.len, nil)
+        var builder = OSSL_PARAM_BLD_new()
+        var good = n != nil && e != nil && builder != nil
+        good = good && BN_num_bits(n) >= MIN_RSA_BITS && BN_num_bits(e) >= 17
+        good = good && OSSL_PARAM_BLD_push_BN(builder, c_text("n\x00"), n) == 1
+        good = good && OSSL_PARAM_BLD_push_BN(builder, c_text("e\x00"), e) == 1
+        if !good:
+            OSSL_PARAM_BLD_free(builder)
+            BN_free(n)
+            BN_free(e)
+            throw refusal.of(Reason.weak_key)
+        let result = catch from_params("RSA\x00", builder, Algorithm.rs256):
+            case _:
+                no_key()
+        BN_free(n)
+        BN_free(e)
+        if !present(result):
+            throw refusal.of(Reason.weak_key)
+        return result
+
+// Return 1 for Ed25519, 2 for P-256, 3 for RSA of an accepted size and 0 otherwise.
+func classify(handle: ptr) -> Int
+uses io, link:
+    let nil: ptr = 0
+    var text = wire.allocate(64)
+    defer:
+        wire.close(text)
+    unsafe:
+        if EVP_PKEY_is_a(handle, c_text("ED25519\x00")) == 1:
+            return 1
+        if EVP_PKEY_is_a(handle, c_text("RSA\x00")) == 1:
+            let bits: Int = EVP_PKEY_get_bits(handle)
+            if bits >= MIN_RSA_BITS && bits <= MAX_RSA_BITS:
+                return 3
+        if EVP_PKEY_is_a(handle, c_text("EC\x00")) == 1 &&
+           EVP_PKEY_get_group_name(handle, wire.write_ptr(text, 0, 64), 64usize, nil) == 1 &&
+           wire.equals_text(text, 0, "prime256v1\x00"):
+            return 2
+    return 0
+
+func private_key(handle: ptr) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        ERR_clear_error()
+        if handle == nil:
+            throw refusal.of(Reason.malformed)
+        let kind = classify(handle)
+        if kind == 1:
+            return Key(handle: handle, algorithm: Algorithm.eddsa, private: true)
+        if kind == 2:
+            return Key(handle: handle, algorithm: Algorithm.es256, private: true)
+        if kind == 3:
+            return Key(handle: handle, algorithm: Algorithm.rs256, private: true)
+        EVP_PKEY_free(handle)
+    throw refusal.of(Reason.weak_key)
+
+// Read an unencrypted PEM private key. The key kind decides the one algorithm.
+pub func private_pem(pem: wire.View) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    if pem.len < 32 || pem.len > 16384 || !wire.valid_view(pem):
+        throw refusal.of(Reason.malformed)
+    unsafe:
+        let bio = BIO_new_mem_buf(pem.data, pem.len)
+        if bio == nil:
+            throw refusal.of(Reason.unavailable)
+        // An empty password stops OpenSSL from prompting for one.
+        let handle = PEM_read_bio_PrivateKey(bio, nil, nil, c_text("\x00") as ptr)
+        BIO_free(bio)
+        return try private_key(handle)
+
+// Make a new signing key. RSA keys have 2048 bits.
+pub func generate(algorithm: Algorithm) -> Key throws Error
+uses io, link:
+    let nil: ptr = 0
+    var kind = "ED25519\x00"
+    if algorithm == Algorithm.es256:
+        kind = "EC\x00"
+    if algorithm == Algorithm.rs256:
+        kind = "RSA\x00"
+    var cell = wire.allocate(8)
+    defer:
+        wire.close(cell)
+    if cell.status != 0:
+        throw refusal.of(Reason.unavailable)
+    unsafe:
+        let ctx = EVP_PKEY_CTX_new_from_name(nil, c_text(kind), nil)
+        let slot = wire.write_ptr(cell, 0, 8) as *mut usize
+        slot.write(0usize)
+        var good = ctx != nil && EVP_PKEY_keygen_init(ctx) == 1
+        if algorithm == Algorithm.es256:
+            good = good && EVP_PKEY_CTX_set_group_name(ctx, c_text("P-256\x00")) == 1
+        if algorithm == Algorithm.rs256:
+            good = good && EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, MIN_RSA_BITS) == 1
+        good = good && EVP_PKEY_generate(ctx, slot) == 1
+        EVP_PKEY_CTX_free(ctx)
+        if !good:
+            throw refusal.of(Reason.unavailable)
+        return try private_key(slot.read() as ptr)
+
+// Write one public number, padded to count bytes.
+func number(key: Key, name: borrow String, out: inout wire.Buffer, at: Int, count: Int) -> Bool
+uses io, link:
+    let nil: ptr = 0
+    var cell = wire.allocate(8)
+    defer:
+        wire.close(cell)
+    let target = wire.write_ptr(out, at, count)
+    unsafe:
+        let slot = wire.write_ptr(cell, 0, 8) as *mut usize
+        if cell.status != 0 || target as usize == 0usize:
+            return false
+        slot.write(0usize)
+        if EVP_PKEY_get_bn_param(key.handle, c_text(name), slot) != 1:
+            return false
+        let value = slot.read() as ptr
+        let good = BN_bn2binpad(value, target, count) == count
+        BN_free(value)
+        return good
+
+// Write the public part: 32 bytes for Ed25519, x and y for P-256, and a four-byte
+// exponent followed by the modulus for RSA. Return the end offset.
+pub func public_bytes(key: Key, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses io, link:
+    if !present(key):
+        throw refusal.of(Reason.unknown_key)
+    var end = -1
+    if key.algorithm == Algorithm.es256:
+        if number(key, "qx\x00", out, at, 32) && number(key, "qy\x00", out, at + 32, 32):
+            end = at + 64
+    if key.algorithm == Algorithm.rs256:
+        unsafe:
+            let bits: Int = EVP_PKEY_get_bits(key.handle)
+            let size = (bits + 7) / 8
+            if number(key, "e\x00", out, at, 4) && number(key, "n\x00", out, at + 4, size):
+                end = at + 4 + size
+    if key.algorithm == Algorithm.eddsa:
+        end = ed25519_bytes(key, out, at)
+    if end < 0:
+        throw refusal.of(Reason.limit)
+    return end
+
+func ed25519_bytes(key: Key, out: inout wire.Buffer, at: Int) -> Int
+uses io, link:
+    var cell = wire.allocate(8)
+    defer:
+        wire.close(cell)
+    let target = wire.write_ptr(out, at, 32)
+    unsafe:
+        let size = wire.write_ptr(cell, 0, 8) as *mut usize
+        if cell.status != 0 || target as usize == 0usize:
+            return -1
+        size.write(32usize)
+        if EVP_PKEY_get_raw_public_key(key.handle, target, size) != 1:
+            return -1
+        return at + 32
+
+func digest(algorithm: Algorithm) -> ptr
+uses link:
+    let nil: ptr = 0
+    if algorithm == Algorithm.eddsa:
+        return nil
+    unsafe:
+        return EVP_sha256()
+
+// Turn r and s of the DER form into the 64 bytes that JWS uses, in place.
+func unwrap_ecdsa(work: inout wire.Buffer, size: Int) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        let slot = wire.write_ptr(work, 0, 8) as *mut usize
+        slot.write(wire.read_ptr(work, 8, size) as usize)
+        let pair = d2i_ECDSA_SIG(nil, slot, size as isize)
+        if pair == nil:
+            return false
+        let good = BN_bn2binpad(ECDSA_SIG_get0_r(pair), wire.write_ptr(work, 8, 32), 32) == 32 &&
+            BN_bn2binpad(ECDSA_SIG_get0_s(pair), wire.write_ptr(work, 40, 32), 32) == 32
+        ECDSA_SIG_free(pair)
+        return good
+
+// Turn 64 bytes of r and s into DER after the first eight bytes. Return its length.
+func wrap_ecdsa(work: inout wire.Buffer, signature: wire.View) -> Int
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        let pair = ECDSA_SIG_new()
+        let r = BN_bin2bn(signature.data, 32, nil)
+        let s = BN_bin2bn(signature.data.offset(32isize), 32, nil)
+        if pair == nil || r == nil || s == nil || ECDSA_SIG_set0(pair, r, s) != 1:
+            BN_free(r)
+            BN_free(s)
+            ECDSA_SIG_free(pair)
+            return -1
+        let slot = wire.write_ptr(work, 0, 8) as *mut usize
+        slot.write(wire.write_ptr(work, 8, 80) as usize)
+        let size: Int = i2d_ECDSA_SIG(pair, slot)
+        ECDSA_SIG_free(pair)
+        return size
+
+// Sign with the bound algorithm and return the end offset of the JWS signature bytes.
+pub func sign(key: Key, data: wire.View, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses io, link:
+    let nil: ptr = 0
+    if !present(key) || !key.private:
+        throw refusal.of(Reason.unknown_key)
+    var work = wire.allocate(8 + MAX_SIGNATURE)
+    defer:
+        destroy(work)
+    if work.status != 0 || !wire.valid_view(data):
+        throw refusal.of(Reason.unavailable)
+    var size = 0
+    unsafe:
+        let ctx = EVP_MD_CTX_new()
+        let room = wire.write_ptr(work, 0, 8) as *mut usize
+        room.write(MAX_SIGNATURE as usize)
+        let target = wire.write_ptr(work, 8, MAX_SIGNATURE)
+        if ctx != nil &&
+           EVP_DigestSignInit(ctx, nil, digest(key.algorithm), nil, key.handle) == 1 &&
+           EVP_DigestSign(ctx, target, room, data.data, data.len as usize) == 1:
+            size = room.read() as Int
+        EVP_MD_CTX_free(ctx)
+        ERR_clear_error()
+    if size > 0 && key.algorithm == Algorithm.es256:
+        if unwrap_ecdsa(work, size):
+            size = 64
+        else:
+            size = 0
+    if size <= 0:
+        throw refusal.of(Reason.unavailable)
+    if !wire.copy(out, at, work, 8, size):
+        throw refusal.of(Reason.limit)
+    return at + size
+
+// Check a JWS signature with the bound algorithm. The length must fit the key exactly.
+pub func verify(key: Key, data: wire.View, signature: wire.View) -> Bool
+uses io, link:
+    let nil: ptr = 0
+    if !present(key) || !wire.valid_view(data) || !wire.valid_view(signature):
+        return false
+    var want = 64
+    if key.algorithm == Algorithm.rs256:
+        unsafe:
+            let bits: Int = EVP_PKEY_get_bits(key.handle)
+            want = (bits + 7) / 8
+    if signature.len != want:
+        return false
+    var work = wire.allocate(96)
+    defer:
+        wire.close(work)
+    var bytes = signature
+    if key.algorithm == Algorithm.es256:
+        let size = wrap_ecdsa(work, signature)
+        if size <= 0:
+            return false
+        bytes = wire.view(work, 8, size)
+    unsafe:
+        let ctx = EVP_MD_CTX_new()
+        let good = ctx != nil &&
+            EVP_DigestVerifyInit(ctx, nil, digest(key.algorithm), nil, key.handle) == 1 &&
+            EVP_DigestVerify(ctx, bytes.data, bytes.len as usize, data.data,
+                data.len as usize) == 1
+        EVP_MD_CTX_free(ctx)
+        // A failed check leaves its reason in a queue that later calls would misread.
+        ERR_clear_error()
+        return good
