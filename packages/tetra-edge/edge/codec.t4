@@ -438,11 +438,13 @@ func weight(parameter: wire.View) -> Int:
     return total
 
 // Choose a response encoding from an Accept-Encoding header. Prefer the higher
-// weight, then zstd over gzip. A malformed header selects identity.
+// weight, then zstd over gzip. Identity wins only with an explicit higher
+// weight or a malformed header.
 pub func negotiate(header: wire.View) -> Int:
     var gzip = -1
     var zstd = -1
     var any = -1
+    var plain = -1
     var from = 0
     while from < header.len:
         var stop = text.find(header, 44, from)
@@ -463,14 +465,16 @@ pub func negotiate(header: wire.View) -> Int:
             gzip = quality
         else if text.is_fold(name, "zstd"):
             zstd = quality
+        else if text.is_fold(name, "identity"):
+            plain = quality
         else if text.is(name, "*"):
             any = quality
     if gzip < 0:
         gzip = any
     if zstd < 0:
         zstd = any
-    if zstd > 0 && zstd >= gzip:
+    if zstd > 0 && zstd >= gzip && zstd >= plain:
         return ZSTD
-    if gzip > 0:
+    if gzip > 0 && gzip >= plain:
         return GZIP
     return IDENTITY

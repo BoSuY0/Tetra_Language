@@ -17,6 +17,7 @@ import lib.core.wire as wire
 struct Bench:
     rig: rig.Rig
     q: r.Queue
+    gate: dial.Gate
     line: wire.Buffer
     big: wire.Buffer
     cap: cap.io
@@ -124,7 +125,7 @@ func wait(b: inout Bench, s: inout websocket.Socket) -> websocket.Notice
 uses alloc, io, link, mem, runtime:
     while true:
         let event = r.next(b.q, b.cap)
-        let item = websocket.advance(s, b.q, b.rig.trust, event)
+        let item = websocket.advance(s, b.q, b.gate, event)
         if item.kind != websocket.NONE:
             return item
     return websocket.Notice(kind: 0, data: wire.text_view(""), code: 0, status: 0)
@@ -168,7 +169,7 @@ uses alloc, io, link, mem, runtime:
         item = websocket.Notice(kind: 0, data: item.data, code: 0, status: 0)
         while i < 4 && r.active(b.q) > 0 && item.kind == 0 && !drained(s):
             let event = r.next(b.q, b.cap)
-            item = websocket.advance(s, b.q, b.rig.trust, event)
+            item = websocket.advance(s, b.q, b.gate, event)
     item = wait(b, s)
     var whole = item.kind == websocket.BINARY && item.data.len == 250000
     for i in 0..<item.data.len:
@@ -286,7 +287,7 @@ uses alloc, io, link, mem, runtime:
         let event = r.next(b.q, b.cap)
         if event.slot == SLOT + 1:
             break
-        if websocket.advance(s, b.q, b.rig.trust, event).kind != websocket.NONE:
+        if websocket.advance(s, b.q, b.gate, event).kind != websocket.NONE:
             early = true
     kit.check(!early, "a paused socket delivers nothing and stays open")
     websocket.pause(s, b.q, false)
@@ -302,8 +303,10 @@ func main() -> Int
 uses alloc, capability, io, link, mem, runtime:
     let before = kit.descriptors()
     unsafe:
+        let rig_state = rig.start()
         var b = Bench(
-            rig: rig.start(),
+            rig: rig_state,
+            gate: dial.gate(rig_state.trust),
             q: r.open(64),
             line: wire.allocate(8192),
             big: wire.allocate(250000),

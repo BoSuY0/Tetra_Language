@@ -166,8 +166,25 @@ uses io, link:
     let status = expand(kind, packed, n, out, 4096, 16384, 100000000i64, 100)
     kit.equal(status as i64, codec.RATIO as i64, "stop at the expansion ratio limit")
 
+func picks(header: borrow String, kind: Int) -> Bool:
+    return codec.negotiate(wire.text_view(header)) == kind
+
+func negotiation() -> void
+uses io:
+    kit.check(picks("gzip, deflate, br, zstd", codec.ZSTD) && picks("gzip", codec.GZIP) &&
+        picks("GZIP;Q=0.5, zstd;q=0.4", codec.GZIP) && picks("*", codec.ZSTD),
+        "negotiate the best shared encoding")
+    kit.check(picks("", codec.IDENTITY) && picks("br", codec.IDENTITY) &&
+        picks("gzip;q=0, zstd;q=0.000", codec.IDENTITY) &&
+        picks("zstd;q=0, *;q=0.1", codec.GZIP) &&
+        picks("identity, gzip;q=0.5", codec.IDENTITY) && picks("*;q=0", codec.IDENTITY),
+        "respect refused encodings")
+    kit.check(picks("gzip;q=2", codec.IDENTITY) && picks("gzip;q=0.1234", codec.IDENTITY) &&
+        picks("gzip;x", codec.IDENTITY), "a malformed weight selects identity")
+
 func main() -> Int
 uses io, link:
+    negotiation()
     kit.say("gzip\n")
     exercise(codec.GZIP, "/usr/bin/gzip", "-9 -c plain.bin", "-d -c -S .bin ours.bin")
     joined(codec.GZIP)

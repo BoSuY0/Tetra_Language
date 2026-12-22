@@ -52,10 +52,24 @@ pub struct Stats:
     pub redirected: i64
     pub tripped: i64
 
+// Short copies of the slot and connection rows. The queue scans run on every
+// event and must not copy whole rows.
+struct Brief:
+    serial: u64
+    origin: Int
+    state: Int
+
+struct Seat:
+    expires: i64
+    origin: Int
+    live: Bool
+
 pub struct Client:
     options: Options
-    trust: tls.Context
+    gate: dial.Gate
     slots: wire.Buffer
+    briefs: wire.Buffer
+    seats: wire.Buffer
     parked: wire.Buffer
     origins: wire.Buffer
     work: wire.Buffer
@@ -163,6 +177,11 @@ pub const RESET: Int = -7511
 pub const PROTOCOL: Int = -7512
 pub const LIMIT: Int = -7513
 
+// States of a Brief.
+const NO_CALL: Int = 0
+const BUSY_CALL: Int = 1
+const WAITING_CALL: Int = 2
+const WOKEN_CALL: Int = 3
 const VACANT: Int = 0
 const PREPARED: Int = 1
 const QUEUED: Int = 2
@@ -285,6 +304,25 @@ func save(c: inout Client, index: Int, x: Slot) -> void:
     unsafe:
         let to = wire.write_ptr(c.slots, index * size, size) as *mut Slot
         to.write(x)
+        var state = BUSY_CALL
+        if x.stage == QUEUED && x.waiting:
+            state = WAITING_CALL
+        else if x.stage == QUEUED && x.woken:
+            state = WOKEN_CALL
+        else if x.stage == VACANT:
+            state = NO_CALL
+        let row = wire.write_ptr(c.briefs, index * 16, 16) as *mut Brief
+        row.write(Brief(serial: x.serial, origin: x.origin, state: state))
+
+func brief(c: borrow Client, index: Int) -> Brief:
+    unsafe:
+        let from = wire.read_ptr(c.briefs, index * 16, 16) as *const Brief
+        return from.read()
+
+func seat(c: borrow Client, index: Int) -> Seat:
+    unsafe:
+        let from = wire.read_ptr(c.seats, index * 16, 16) as *const Seat
+        return from.read()
 
 func parked(c: borrow Client, index: Int) -> Parked:
     let size = sizeof(Parked) as Int
@@ -297,6 +335,8 @@ func park(c: inout Client, index: Int, value: Parked) -> void:
     unsafe:
         let to = wire.write_ptr(c.parked, index * size, size) as *mut Parked
         to.write(value)
+        let row = wire.write_ptr(c.seats, index * 16, 16) as *mut Seat
+        row.write(Seat(expires: value.expires, origin: value.origin, live: value.live))
 
 func origin(c: borrow Client, index: Int) -> Origin:
     let size = sizeof(Origin) as Int
@@ -324,8 +364,10 @@ pub func open(options: Options, trust: tls.Context, base: Int) -> Client
 uses alloc, io, link, mem:
     var c = Client(
         options: options,
-        trust: trust,
+        gate: dial.gate(trust),
         slots: wire.empty(),
+        briefs: wire.empty(),
+        seats: wire.empty(),
         parked: wire.empty(),
         origins: wire.empty(),
         work: wire.empty(),
@@ -342,11 +384,13 @@ uses alloc, io, link, mem:
     if !valid_options(options) || base < 0 || c.cache.status != 0:
         return c
     c.slots = wire.allocate(options.calls * sizeof(Slot) as Int)
+    c.briefs = wire.allocate(options.calls * 16)
     c.parked = wire.allocate(options.connections * sizeof(Parked) as Int)
+    c.seats = wire.allocate(options.connections * 16)
     c.origins = wire.allocate(ORIGINS * (sizeof(Origin) as Int + AUTHORITY))
     c.work = wire.allocate(url.MAX_BYTES * 2)
     if c.slots.status != 0 || c.parked.status != 0 || c.origins.status != 0 ||
-       c.work.status != 0 || random.fill_raw(wire.write_ptr(c.work, 0, 8), 8) != 8:
+       c.briefs.status != 0 || c.seats.status != 0 || c.work.status != 0 || random.fill_raw(wire.write_ptr(c.work, 0, 8), 8) != 8:
         return c
     unsafe:
         let key = wire.read_ptr(c.work, 0, 8) as *const u64
@@ -379,6 +423,8 @@ uses io, link:
             r.cancel(q, c.reaper)
     wire.close(c.slots)
     wire.close(c.parked)
+    wire.close(c.briefs)
+    wire.close(c.seats)
     wire.close(c.origins)
     wire.close(c.work)
     dns.close_cache(c.cache)
@@ -412,7 +458,7 @@ uses io:
     if c.status != 0 || length < -1 || method.len > 16 || !text.token(wire.text_view(method)):
         return no_call(INVALID)
     var index = 0
-    while index < c.options.calls && load(c, index).stage != VACANT:
+    while index < c.options.calls && brief(c, index).state != NO_CALL:
         index += 1
     if index == c.options.calls:
         return no_call(BUSY)
@@ -785,7 +831,7 @@ uses io, link, mem:
         x.waiting = false
         c.counts.waiting -= 1
     // Arrivals queue behind the calls that already wait for this origin.
-    let behind = !x.woken && c.counts.waiting > 0 && queued(c, x.origin, true) > 0
+    let behind = !x.woken && c.counts.waiting > 0 && queued(c, x.origin, WAITING_CALL) > 0
     x.woken = false
     if !behind && reuse(c, x, now):
         x.reused = true
@@ -834,9 +880,9 @@ uses io, link:
     while true:
         var best = -1
         for i in 0..<c.options.connections:
-            let p = parked(c, i)
+            let p = seat(c, i)
             if p.live && p.origin == x.origin &&
-               (best < 0 || p.expires > parked(c, best).expires):
+               (best < 0 || p.expires > seat(c, best).expires):
                 best = i
         if best < 0:
             return false
@@ -863,8 +909,8 @@ func evict(c: inout Client) -> Bool
 uses io, link:
     var best = -1
     for i in 0..<c.options.connections:
-        let p = parked(c, i)
-        if p.live && (best < 0 || p.expires < parked(c, best).expires):
+        let p = seat(c, i)
+        if p.live && (best < 0 || p.expires < seat(c, best).expires):
             best = i
     if best < 0:
         return false
@@ -884,7 +930,7 @@ func reap(c: inout Client, q: inout r.Queue, now: i64) -> void
 uses io, link:
     var next = 0i64
     for i in 0..<c.options.connections:
-        let p = parked(c, i)
+        let p = seat(c, i)
         if p.live:
             if p.expires <= now:
                 discard(c, i)
@@ -893,22 +939,17 @@ uses io, link:
     if next != 0i64 && c.reaper == 0u64:
         c.reaper = r.watch(q, c.base + c.options.calls, -1, 0, next).token
 
-func name_text(c: inout Client, x: borrow Slot, span: msg.Span, at: Int, extra: Int) -> void
+func name_text(c: inout Client, x: borrow Slot, span: msg.Span, at: Int) -> void
 uses mem:
-    for i in 0..<(span.size + extra):
+    for i in 0..<span.size:
         c.names[at + i] = wire.byte_at(x.memory, span.start + i) as u8
 
 func connect(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
 uses io, link, mem:
-    name_text(c, x, x.url.host, 0, 1)
-    var step = dial.Step(status: 0, fd: -1, interest: 0, until: 0i64)
-    unsafe:
-        let bytes = core.slice_window_u8(c.names, 0, x.url.host.size + 1)
-        let name = core.string_view_u8_unchecked(bytes)
-        step = dial.step(x.dial, c.trust, name, now, x.phase)
+    let host = wire.view(x.memory, x.url.host.start, x.url.host.size)
+    let step = dial.step(x.dial, c.gate, host, now, x.phase)
     if step.status == dial.PENDING:
         return wait(c, q, x, index, step.fd, step.interest, step.until)
-    let host = wire.view(x.memory, x.url.host.start, x.url.host.size)
     if step.status != 0:
         dns.forget(c.cache, host)
         if step.status == dial.TIMEOUT || step.status == dns.TIMEOUT:
@@ -933,18 +974,23 @@ uses io, link, mem:
     x.ended = false
     x.wrote = false
     let method = msg.Span(start: METHOD, size: x.method)
-    name_text(c, x, method, 0, 0)
-    name_text(c, x, x.url.target, 32, 0)
-    name_text(c, x, x.url.authority, 5120, 0)
+    name_text(c, x, method, 0)
+    name_text(c, x, x.url.target, 32)
+    name_text(c, x, x.url.authority, 5120)
     var status = 0
     unsafe:
-        let a = core.slice_window_u8(c.names, 0, x.method)
-        let b = core.slice_window_u8(c.names, 32, x.url.target.size)
-        let d = core.slice_window_u8(c.names, 5120, x.url.authority.size)
-        let verb = core.string_view_u8_unchecked(a)
-        let target = core.string_view_u8_unchecked(b)
-        let host = core.string_view_u8_unchecked(d)
-        status = http.begin_request(x.session, verb, target, host, x.length, true)
+        // A String view that is bound to a name leaves a copy on the heap. As
+        // a direct argument it does not.
+        status = http.begin_request(
+            x.session,
+            core.string_view_u8_unchecked(core.slice_window_u8(c.names, 0, x.method)),
+            core.string_view_u8_unchecked(core.slice_window_u8(c.names, 32, x.url.target.size)),
+            core.string_view_u8_unchecked(
+                core.slice_window_u8(c.names, 5120, x.url.authority.size)
+            ),
+            x.length,
+            true
+        )
     var at = HEADERS
     while status == 0 && at < HEADERS + x.headers:
         let flags = wire.byte_at(x.memory, at)
@@ -954,11 +1000,15 @@ uses io, link, mem:
         at = value + size
         if skip_field(x, flags):
             continue
-        name_text(c, x, name, 0, 0)
+        name_text(c, x, name, 0)
         unsafe:
-            let e = core.slice_window_u8(c.names, 0, name.size)
-            let field = core.string_view_u8_unchecked(e)
-            status = http.add_header_bytes(x.session, field, x.memory, value, size)
+            status = http.add_header_bytes(
+                x.session,
+                core.string_view_u8_unchecked(core.slice_window_u8(c.names, 0, name.size)),
+                x.memory,
+                value,
+                size
+            )
     if status == 0 && x.decode:
         status = http.add_header(x.session, "Accept-Encoding", "zstd, gzip")
     if status == 0:
@@ -1205,7 +1255,7 @@ uses io, link:
         var room = -1
         if clean && http.reusable(x.session):
             for i in 0..<c.options.connections:
-                if !parked(c, i).live:
+                if !seat(c, i).live:
                     room = i
                     break
         if room >= 0:
@@ -1415,29 +1465,34 @@ uses io, link:
     store(c, x.origin, row)
     x.origin = -1
 
-// Count the calls of an origin that wait, or that run next. -1 means any.
-func queued(c: borrow Client, index: Int, waiting: Bool) -> Int:
+// Count calls of one origin, or of all origins for -1, that wait for a
+// connection or that were just given one.
+func queued(c: borrow Client, index: Int, state: Int) -> Int:
     var count = 0
     for i in 0..<c.options.calls:
-        let x = load(c, i)
-        if x.stage == QUEUED && x.waiting == waiting && (index < 0 || x.origin == index) &&
-           (waiting || x.woken):
+        let x = brief(c, i)
+        if x.state == state && (index < 0 || x.origin == index):
             count += 1
     return count
 
-// Admit parked calls in arrival order while a connection is available.
 func wake(c: inout Client, q: inout r.Queue) -> void
 uses io:
     let spare = c.options.connections - c.counts.live + c.counts.idle
-    var room = spare - queued(c, -1, false)
+    var room = spare - queued(c, -1, WOKEN_CALL)
     while room > 0:
         var best = -1
         var ticket = 0u64
+        // Remember the last full origin. Usually most calls wait for it.
+        var shut = -1
         for i in 0..<c.options.calls:
-            let x = load(c, i)
-            if x.waiting && (best < 0 || x.serial < ticket) && open_seat(c, x.origin):
+            let x = brief(c, i)
+            if x.state != WAITING_CALL || best >= 0 && x.serial > ticket || x.origin == shut:
+                continue
+            if open_seat(c, x.origin):
                 best = i
                 ticket = x.serial
+            else:
+                shut = x.origin
         if best < 0:
             return
         var chosen = load(c, best)
@@ -1449,9 +1504,9 @@ uses io:
         room -= 1
 
 func open_seat(c: borrow Client, index: Int) -> Bool:
-    var seats = c.options.per_origin - origin(c, index).live - queued(c, index, false)
+    var seats = c.options.per_origin - origin(c, index).live - queued(c, index, WOKEN_CALL)
     for i in 0..<c.options.connections:
-        let p = parked(c, i)
+        let p = seat(c, i)
         if p.live && p.origin == index:
             seats += 1
     return seats > 0

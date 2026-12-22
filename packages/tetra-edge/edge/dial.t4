@@ -25,6 +25,12 @@ pub struct Dial:
     last: Int
     pub status: Int
 
+// The TLS trust and one name buffer, shared by all connections of an owner.
+// Create it once: the heap keeps a []u8 until the process ends.
+pub struct Gate:
+    trust: tls.Context
+    name: []u8
+
 pub struct Step:
     pub status: Int
     pub fd: Int
@@ -38,12 +44,18 @@ pub const CERTIFICATE: Int = -7303
 pub const HANDSHAKE: Int = -7304
 pub const TIMEOUT: Int = -7305
 pub const CLOSED: Int = -7306
+const NAME_BYTES: Int = 256
 const NAME: Int = 0
 const NEXT: Int = 1
 const CONNECT: Int = 2
 const TLS: Int = 3
 const READY: Int = 4
 const MIN_ATTEMPT_MS: i64 = 250i64
+
+// The caller keeps the context open for as long as it uses the gate.
+pub func gate(trust: tls.Context) -> Gate
+uses alloc, mem:
+    return Gate(trust: trust, name: core.make_u8(NAME_BYTES))
 
 pub func empty() -> Dial:
     return Dial(
@@ -133,15 +145,25 @@ uses io:
         d.last = REFUSED
     return false
 
-// name is the NUL-terminated TLS identity. until is the connect deadline.
-pub func step(
-    d: inout Dial,
-    trust: borrow tls.Context,
-    name: borrow String,
-    now: i64,
-    until: i64
-) -> Step
-uses io, link:
+// A String view that is bound to a name leaves a copy on the heap. As a
+// direct argument it does not.
+func secured(d: inout Dial, gate: inout Gate, host: wire.View) -> Bool
+uses link, mem:
+    if host.len < 1 || host.len >= NAME_BYTES:
+        return false
+    for i in 0..<host.len:
+        gate.name[i] = wire.view_byte(host, i) as u8
+    gate.name[host.len] = 0u8
+    unsafe:
+        return stream.begin_tls(
+            d.link,
+            gate.trust,
+            core.string_view_u8_unchecked(core.slice_window_u8(gate.name, 0, host.len + 1))
+        ) == 0
+
+// host is the TLS identity without a NUL. until is the connect deadline.
+pub func step(d: inout Dial, gate: inout Gate, host: wire.View, now: i64, until: i64) -> Step
+uses io, link, mem:
     if d.status != 0:
         return failed(d, d.status)
     if now >= until:
@@ -180,7 +202,7 @@ uses io, link:
             quick(d)
             d.stage = READY
             if d.secure:
-                if stream.begin_tls(d.link, trust, name) != 0:
+                if !secured(d, gate, host):
                     return failed(d, HANDSHAKE)
                 d.stage = TLS
     if d.stage == TLS:

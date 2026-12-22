@@ -16,7 +16,6 @@ import lib.core.http.message as msg
 import lib.core.http.transport as stream
 import lib.core.net.reactor as r
 import lib.core.string.utf8 as utf8
-import lib.core.tls as tls
 import lib.core.wire as wire
 
 // RFC 6455 fixes SHA-1 for the handshake echo. It protects nothing here.
@@ -397,10 +396,10 @@ pub func owns(s: borrow Socket, event: r.Event) -> Bool:
 pub func advance(
     s: inout Socket,
     q: inout r.Queue,
-    trust: borrow tls.Context,
+    gate: inout dial.Gate,
     event: r.Event
 ) -> Notice
-uses alloc, io, link, mem:
+uses io, link, mem:
     if !owns(s, event):
         return quiet()
     s.watch = 0u64
@@ -408,22 +407,17 @@ uses alloc, io, link, mem:
         return finish(s, event.status)
     let now = r.now(q)
     if s.state == DIALING:
-        return connect(s, q, trust, now)
+        return connect(s, q, gate, now)
     if s.state == REQUEST || s.state == RESPONSE:
         return handshake(s, q, now)
     if s.state == OPEN || s.state == CLOSING:
         return exchange(s, q, now)
     return quiet()
 
-func connect(s: inout Socket, q: inout r.Queue, trust: borrow tls.Context, now: i64) -> Notice
-uses alloc, io, link, mem:
-    var name = core.make_u8(s.url.host.size + 1)
-    for i in 0..<(s.url.host.size + 1):
-        name[i] = wire.byte_at(s.place, s.url.host.start + i) as u8
-    var step = dial.Step(status: 0, fd: -1, interest: 0, until: 0i64)
-    unsafe:
-        let label = core.string_view_u8_unchecked(name)
-        step = dial.step(s.dial, trust, label, now, s.deadline)
+func connect(s: inout Socket, q: inout r.Queue, gate: inout dial.Gate, now: i64) -> Notice
+uses io, link, mem:
+    let host = wire.view(s.place, s.url.host.start, s.url.host.size)
+    let step = dial.step(s.dial, gate, host, now, s.deadline)
     if step.status == dial.PENDING:
         return waited(s, q, step.fd, step.interest, step.until)
     if step.status != 0:
