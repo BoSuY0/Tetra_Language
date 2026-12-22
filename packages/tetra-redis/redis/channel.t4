@@ -1,0 +1,461 @@
+// Publish and subscribe on one dedicated connection. The server does not
+// store messages: a subscriber gets each message at most once, and misses
+// everything that is sent while it is not connected. LOST and then READY with
+// resumed mark such a gap. Use redis.queue if every message matters.
+module redis.channel
+
+import edge.dial as dial
+import edge.text as text
+import lib.core.crypto.random as random
+import lib.core.net.reactor as r
+import lib.core.tls as tls
+import lib.core.wire as wire
+import redis.link as link
+import redis.resp as resp
+
+pub struct Options:
+    pub limits: resp.Limits
+    pub topics: Int
+    pub connect_ms: Int
+    // Without traffic, check the connection this often.
+    pub heartbeat_ms: Int
+    pub backoff_ms: Int
+    pub backoff_cap_ms: Int
+
+pub struct Notice:
+    pub kind: Int
+    // For MESSAGE. The views are valid until the next advance.
+    pub topic: wire.View
+    pub data: wire.View
+    // The pattern that matched, or an empty view.
+    pub pattern: wire.View
+    // For READY: the connection was lost before, so messages can be missing.
+    pub resumed: Bool
+    pub status: Int
+
+struct Topic:
+    state: Int
+    pattern: Bool
+    size: Int
+
+pub struct Channel:
+    options: Options
+    login: link.Login
+    gate: dial.Gate
+    link: link.Link
+    rows: wire.Buffer
+    names: wire.Buffer
+    out: wire.Buffer
+    queued: Int
+    sent: Int
+    slot: Int
+    watch: u64
+    stage: Int
+    phase: i64
+    beat: i64
+    pinged: Bool
+    shown: Bool
+    ready: Bool
+    down: Bool
+    seen: Bool
+    attempts: Int
+    pub status: Int
+
+pub const NONE: Int = 0
+pub const MESSAGE: Int = 1
+// Every wanted topic is subscribed.
+pub const READY: Int = 2
+// The connection ended or cannot start. The channel keeps trying.
+pub const LOST: Int = 3
+// The channel stopped, for example because the server refused the password.
+pub const CLOSED: Int = 4
+const CONTINUE: Int = 100
+
+pub const INVALID: Int = -8400
+pub const FULL: Int = -8401
+// The topic is still being unsubscribed.
+pub const BUSY: Int = -8402
+const NAME: Int = 256
+const VACANT: Int = 0
+const WANTED: Int = 1
+const ASKED: Int = 2
+const JOINED: Int = 3
+const LEAVING: Int = 4
+const LEFT: Int = 5
+const IDLE: Int = 0
+const DIALING: Int = 1
+const OPEN: Int = 2
+const SLEEP: Int = 3
+const ENDED: Int = 4
+
+pub func defaults() -> Options:
+    return Options(
+        limits: resp.defaults(),
+        topics: 32,
+        connect_ms: 2000,
+        heartbeat_ms: 15000,
+        backoff_ms: 50,
+        backoff_cap_ms: 5000,
+    )
+
+// The channel owns login from now on and uses one reactor slot.
+pub func open(options: Options, login: link.Login, trust: tls.Context, slot: Int) -> Channel
+uses alloc, io, mem:
+    var x = Channel(
+        options: options,
+        login: login,
+        gate: dial.gate(trust),
+        link: link.closed(),
+        rows: wire.empty(),
+        names: wire.empty(),
+        out: wire.empty(),
+        queued: 0,
+        sent: 0,
+        slot: slot,
+        watch: 0u64,
+        stage: IDLE,
+        phase: 0i64,
+        beat: 0i64,
+        pinged: false,
+        shown: false,
+        ready: false,
+        down: false,
+        seen: false,
+        attempts: 0,
+        status: INVALID,
+    )
+    if login.status != 0 || slot < 0 || options.topics < 1 || options.topics > 1024 ||
+       options.connect_ms < 1 || options.heartbeat_ms < 1 || options.backoff_ms < 1 ||
+       options.backoff_cap_ms < options.backoff_ms:
+        return x
+    x.rows = wire.allocate(options.topics * sizeof(Topic) as Int)
+    x.names = wire.allocate(options.topics * NAME)
+    x.out = wire.allocate(options.topics * (NAME + 64) + 64)
+    if x.rows.status == 0 && x.names.status == 0 && x.out.status == 0:
+        for i in 0..<options.topics:
+            store(x, i, Topic(state: VACANT, pattern: false, size: 0))
+        x.status = 0
+    return x
+
+pub func close(x: inout Channel, q: inout r.Queue) -> void
+uses io, link:
+    unwatch(x, q)
+    link.close(x.link)
+    link.close_login(x.login)
+    wire.close(x.rows)
+    wire.close(x.names)
+    wire.close(x.out)
+    x.status = INVALID
+
+func row(x: borrow Channel, index: Int) -> Topic:
+    let size = sizeof(Topic) as Int
+    unsafe:
+        let from = wire.read_ptr(x.rows, index * size, size) as *const Topic
+        return from.read()
+
+func store(x: inout Channel, index: Int, t: Topic) -> void:
+    let size = sizeof(Topic) as Int
+    unsafe:
+        let to = wire.write_ptr(x.rows, index * size, size) as *mut Topic
+        to.write(t)
+
+func find(x: borrow Channel, name: wire.View, pattern: Bool) -> Int:
+    for i in 0..<x.options.topics:
+        let t = row(x, i)
+        if t.state != VACANT && t.pattern == pattern && t.size == name.len &&
+           text.same(wire.view(x.names, i * NAME, t.size), name):
+            return i
+    return -1
+
+// Add a topic, or a pattern such as news.*. It takes effect with the next
+// READY. Topics stay subscribed across reconnects.
+pub func subscribe(x: inout Channel, q: inout r.Queue, name: wire.View, pattern: Bool) -> Int
+uses io:
+    if x.status != 0 || x.stage == ENDED || name.len < 1 || name.len > NAME:
+        return INVALID
+    var index = find(x, name, pattern)
+    if index >= 0:
+        if row(x, index).state >= LEAVING:
+            return BUSY
+        return 0
+    index = 0
+    while index < x.options.topics && row(x, index).state != VACANT:
+        index += 1
+    if index == x.options.topics:
+        return FULL
+    wire.put_view(x.names, index * NAME, name)
+    store(x, index, Topic(state: WANTED, pattern: pattern, size: name.len))
+    x.ready = false
+    return poke(x, q)
+
+pub func unsubscribe(x: inout Channel, q: inout r.Queue, name: wire.View, pattern: Bool) -> Int
+uses io:
+    let index = find(x, name, pattern)
+    if x.status != 0 || index < 0:
+        return INVALID
+    var t = row(x, index)
+    if t.state == WANTED:
+        t.state = VACANT
+    else if t.state != LEFT:
+        t.state = LEAVING
+    store(x, index, t)
+    return poke(x, q)
+
+pub func start(x: inout Channel, q: inout r.Queue) -> Int
+uses io:
+    if x.status != 0 || x.stage != IDLE:
+        return INVALID
+    x.stage = SLEEP
+    x.phase = r.now(q)
+    let until = x.phase
+    return arm(x, q, -1, 0, until)
+
+// Run the next turn soon, to send changed subscriptions.
+func poke(x: inout Channel, q: inout r.Queue) -> Int
+uses io:
+    if x.stage != OPEN:
+        return 0
+    let now = r.now(q)
+    return arm(x, q, -1, 0, now)
+
+func unwatch(x: inout Channel, q: inout r.Queue) -> void
+uses io:
+    if x.watch != 0u64:
+        r.cancel(q, x.watch)
+        x.watch = 0u64
+
+func arm(x: inout Channel, q: inout r.Queue, fd: Int, interest: Int, until: i64) -> Int
+uses io:
+    unwatch(x, q)
+    let event = r.watch(q, x.slot, fd, interest, until)
+    x.watch = event.token
+    return event.status
+
+func notice(kind: Int, status: Int) -> Notice:
+    let blank = wire.text_view("")
+    return Notice(
+        kind: kind,
+        topic: blank,
+        data: blank,
+        pattern: blank,
+        resumed: false,
+        status: status
+    )
+
+pub func owns(x: borrow Channel, event: r.Event) -> Bool:
+    return x.status == 0 && event.slot == x.slot
+
+// Give the channel one reactor event.
+pub func advance(x: inout Channel, q: inout r.Queue, event: r.Event) -> Notice
+uses io, link, mem:
+    if !owns(x, event) || x.watch == 0u64 || event.token != x.watch:
+        return notice(NONE, 0)
+    x.watch = 0u64
+    if event.status != 0 && event.status != r.TIMEOUT:
+        return stop(x, event.status)
+    let now = r.now(q)
+    var item = notice(CONTINUE, 0)
+    while item.kind == CONTINUE:
+        if x.stage == SLEEP:
+            if now < x.phase:
+                item = wait(x, q, -1, 0, x.phase)
+            else:
+                begin(x, now)
+        else if x.stage == DIALING:
+            item = connect(x, q, now)
+        else if x.stage == OPEN:
+            item = exchange(x, q, now)
+        else:
+            return notice(NONE, 0)
+    return item
+
+func wait(x: inout Channel, q: inout r.Queue, fd: Int, interest: Int, until: i64) -> Notice
+uses io:
+    let status = arm(x, q, fd, interest, until)
+    if status != 0:
+        return stop(x, status)
+    return notice(NONE, 0)
+
+func stop(x: inout Channel, status: Int) -> Notice:
+    x.stage = ENDED
+    return notice(CLOSED, status)
+
+func begin(x: inout Channel, now: i64) -> void
+uses io, link:
+    x.link = link.open(x.login, x.options.limits)
+    x.phase = now + x.options.connect_ms as i64
+    x.stage = DIALING
+
+func connect(x: inout Channel, q: inout r.Queue, now: i64) -> Notice
+uses io, link, mem:
+    let step = link.step(x.link, x.login, x.gate, now, x.phase)
+    if step.status == dial.PENDING:
+        return wait(x, q, step.fd, step.interest, step.until)
+    if step.status == link.AUTH || step.status == link.UNSUPPORTED ||
+       step.status == dial.BLOCKED || step.status == dial.CERTIFICATE:
+        link.close(x.link)
+        return stop(x, step.status)
+    if step.status != 0:
+        return lost(x, q, now, step.status)
+    x.stage = OPEN
+    x.queued = 0
+    x.sent = 0
+    x.pinged = false
+    x.shown = false
+    x.ready = false
+    x.beat = now + x.options.heartbeat_ms as i64
+    return notice(CONTINUE, 0)
+
+// Sleep with full jitter, then connect again. Report each outage once.
+func lost(x: inout Channel, q: inout r.Queue, now: i64, status: Int) -> Notice
+uses io, link:
+    link.close(x.link)
+    for i in 0..<x.options.topics:
+        var t = row(x, i)
+        if t.state == LEAVING || t.state == LEFT:
+            t.state = VACANT
+        else if t.state != VACANT:
+            t.state = WANTED
+        store(x, i, t)
+    var limit = x.options.backoff_ms as i64
+    for i in 0..<x.attempts:
+        limit = limit * 2i64
+        if limit > x.options.backoff_cap_ms as i64:
+            limit = x.options.backoff_cap_ms as i64
+    if x.attempts < 30:
+        x.attempts += 1
+    var pause = limit
+    if random.fill_raw(wire.write_ptr(x.out, 0, 4), 4) == 4:
+        pause = wire.u32be_at(x.out, 0) % limit + 1i64
+    x.phase = now + pause
+    x.stage = SLEEP
+    let until = x.phase
+    var item = wait(x, q, -1, 0, until)
+    if item.kind == NONE && !x.down:
+        x.down = true
+        item = notice(LOST, status)
+    return item
+
+// Queue the commands that change subscriptions. Call it when out is empty.
+func compose(x: inout Channel) -> void:
+    var c = text.start(0)
+    for i in 0..<x.options.topics:
+        var t = row(x, i)
+        if t.state != WANTED && t.state != LEAVING:
+            continue
+        var verb = wire.text_view("SUBSCRIBE")
+        if t.pattern:
+            verb = wire.text_view("PSUBSCRIBE")
+        if t.state == LEAVING:
+            verb = wire.text_view("UNSUBSCRIBE")
+            if t.pattern:
+                verb = wire.text_view("PUNSUBSCRIBE")
+        resp.command(x.out, c, 2)
+        resp.word(x.out, c, verb)
+        resp.word(x.out, c, wire.view(x.names, i * NAME, t.size))
+        t.state += 1
+        store(x, i, t)
+    x.sent = 0
+    x.queued = c.at
+
+func exchange(x: inout Channel, q: inout r.Queue, now: i64) -> Notice
+uses io, link:
+    if x.shown:
+        x.shown = false
+        link.consume_reply(x.link)
+    if x.sent == x.queued:
+        compose(x)
+    if now >= x.beat:
+        if x.pinged:
+            return lost(x, q, now, dial.TIMEOUT)
+        x.pinged = true
+        x.beat = now + x.options.heartbeat_ms as i64
+        if x.sent == x.queued:
+            wire.put_text(x.out, 0, "*1\r\n$4\r\nPING\r\n")
+            x.sent = 0
+            x.queued = 14
+    var interest = 0
+    while x.sent < x.queued:
+        let count = link.write(x.link, x.out, x.sent, x.queued - x.sent)
+        if count < 0:
+            return lost(x, q, now, count)
+        if count == 0:
+            interest = x.link.interest
+            break
+        x.sent += count
+    while true:
+        let status = link.receive(x.link)
+        if status == link.AGAIN:
+            return wait(x, q, -1, 0, now)
+        if status == link.WAIT:
+            interest = interest | x.link.interest
+            let fd = link.descriptor(x.link)
+            let until = x.beat
+            return wait(x, q, fd, interest, until)
+        if status < 0:
+            return lost(x, q, now, status)
+        x.pinged = false
+        x.beat = now + x.options.heartbeat_ms as i64
+        let value = link.reply(x.link)
+        if resp.is_error(value):
+            // The server refused a subscription.
+            link.close(x.link)
+            return stop(x, link.AUTH)
+        let item = arrived(x, value)
+        if item.kind == MESSAGE:
+            x.shown = true
+        else:
+            link.consume_reply(x.link)
+        if item.kind != NONE:
+            let armed = wait(x, q, -1, 0, now)
+            if armed.kind != NONE:
+                return armed
+            return item
+    return notice(NONE, 0)
+
+func arrived(x: inout Channel, value: resp.Value) -> Notice:
+    if resp.kind(value) != resp.PUSH:
+        return notice(NONE, 0)
+    let kind = resp.first(value)
+    let one = resp.after(kind)
+    let two = resp.after(one)
+    if resp.is(kind, "message"):
+        var item = notice(MESSAGE, 0)
+        item.topic = resp.bytes(one)
+        item.data = resp.bytes(two)
+        return item
+    if resp.is(kind, "pmessage"):
+        var item = notice(MESSAGE, 0)
+        item.pattern = resp.bytes(one)
+        item.topic = resp.bytes(two)
+        item.data = resp.bytes(resp.after(two))
+        return item
+    let pattern = resp.is(kind, "psubscribe") || resp.is(kind, "punsubscribe")
+    let index = find(x, resp.bytes(one), pattern)
+    if index < 0:
+        return notice(NONE, 0)
+    var t = row(x, index)
+    if resp.is(kind, "subscribe") || resp.is(kind, "psubscribe"):
+        // A LEAVING topic still needs its command.
+        if t.state == ASKED:
+            t.state = JOINED
+    else if t.state == LEFT:
+        t.state = VACANT
+    store(x, index, t)
+    return settled(x)
+
+// READY once every wanted topic is subscribed.
+func settled(x: inout Channel) -> Notice:
+    if x.ready:
+        return notice(NONE, 0)
+    for i in 0..<x.options.topics:
+        let state = row(x, i).state
+        if state == WANTED || state == ASKED:
+            return notice(NONE, 0)
+    x.ready = true
+    var item = notice(READY, 0)
+    item.resumed = x.seen && x.down
+    x.seen = true
+    x.down = false
+    x.attempts = 0
+    return item
