@@ -160,7 +160,8 @@ func lower(c: Int) -> Int:
         return c + 32
     return c
 
-func same_kind(a: wire.View, b: wire.View) -> Bool:
+// Compare names that ignore case.
+pub func same_kind(a: wire.View, b: wire.View) -> Bool:
     if a.len != b.len:
         return false
     for i in 0..<a.len:
@@ -223,6 +224,24 @@ func check_audience(v: inout Verifier) -> void throws Error:
             return
         item = doc.next_item(v.claims, at, item)
     throw refusal.of(Reason.audience)
+
+// Forget the accepted token and its claims.
+pub func forget(v: inout Verifier) -> void
+uses link:
+    v.accepted = false
+    doc.reset(v.claims)
+
+// The number of audiences of the accepted token.
+pub func audiences(v: inout Verifier) -> Int throws Error:
+    let at = try index(v, "aud")
+    if doc.kind(v.claims, at) != json.ARRAY:
+        return 1
+    var total = 0
+    var item = doc.next_item(v.claims, at, at)
+    while item >= 0:
+        total += 1
+        item = doc.next_item(v.claims, at, item)
+    return total
 
 func index(v: inout Verifier, claim: borrow String) -> Int throws Error:
     if !v.accepted:

@@ -1,0 +1,486 @@
+// OpenID Connect login with the authorization code flow: OpenID Connect Core 1.0 and
+// Discovery 1.0, PKCE with S256 (RFC 7636), one-time state and the issuer check of RFC 9207.
+//
+// The browser keeps one cookie during a login: a random 256-bit value and a time. State, nonce
+// and code verifier are HMAC-SHA256 values over that cookie under a key of this service, so
+// nothing has to be stored before the user comes back.
+module auth.oidc
+
+import auth.base64url as b64
+import auth.cookie as cookie
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.jwks as jwks
+import auth.jwt as jwt
+import auth.refusal as refusal
+import auth.store as store
+import auth.web as web
+import lib.core.base64 as base64
+import lib.core.json.codec as json
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+// One worker owns a client. Requests to the provider block for at most five seconds each.
+pub struct Client:
+    // Read the claims of the last login here, for example jwt.text(client.identity, "sub").
+    pub identity: jwt.Verifier
+    web: web.Web
+    // Texts of 2048 bytes each with their length in front.
+    texts: wire.Buffer
+    key: wire.Buffer
+    cache: jwks.Cache
+    page: wire.Buffer
+    work: wire.Buffer
+    query: wire.Buffer
+    values: pg.Parameters
+    discovered: i64
+    tried: i64
+    // The provider promises an iss parameter in every answer.
+    names_issuer: Bool
+
+pub struct Login:
+    pub url: Int
+    pub cookie: Int
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const ISSUER: Int = 0
+const CLIENT: Int = 1
+const SECRET: Int = 2
+const REDIRECT: Int = 3
+const SCOPE: Int = 4
+const AUTHORIZE: Int = 5
+const TOKEN: Int = 6
+const KEYS: Int = 7
+const SLOTS: Int = 8
+const SLOT: Int = 2052
+pub const MAX_TEXT: Int = 2048
+// Seconds a user has for the login at the provider.
+pub const LOGIN_SECONDS: Int = 600
+pub const URL_BYTES: Int = 16384
+const DAY: i64 = 86400i64
+
+func slot(c: borrow Client, index: Int) -> wire.View:
+    return wire.view(c.texts, index * SLOT + 4, wire.u16be_at(c.texts, index * SLOT))
+
+func set_slot(texts: inout wire.Buffer, index: Int, value: wire.View) -> void throws Error:
+    if !wire.valid_view(value) || value.len > MAX_TEXT:
+        throw refusal.of(Reason.limit)
+    wire.put_u16be(texts, index * SLOT, value.len as u16)
+    wire.put_view(texts, index * SLOT + 4, value)
+
+// Describe this service to one provider. The secret may be empty for a public client. The
+// scope must contain "openid". The key of at least 32 bytes signs logins; use the same one in
+// every worker. The client owns the TLS context and closes it.
+pub func open(
+    issuer: wire.View,
+    client: wire.View,
+    secret: wire.View,
+    redirect: wire.View,
+    scope: wire.View,
+    key: wire.View,
+    trust: consume tls.Context
+) -> Client throws Error
+uses io, link:
+    try web.check(issuer)
+    if key.len < 32 || key.len > 256 || client.len < 1 || redirect.len < 1:
+        throw refusal.of(Reason.malformed)
+    var c = Client(
+        identity: try jwt.verifier(issuer, client, wire.text_view("JWT")),
+        web: try web.open(trust),
+        texts: wire.allocate(SLOTS * SLOT),
+        key: wire.allocate(key.len),
+        cache: try jwks.cache(3600, 86400, 30),
+        page: wire.allocate(web.MAX_PAGE),
+        work: wire.allocate(16384),
+        query: wire.allocate(URL_BYTES),
+        values: pg.parameters(256),
+        discovered: 0i64,
+        tried: 0i64,
+        names_issuer: false,
+    )
+    if c.texts.status != 0 || c.page.status != 0 || c.work.status != 0 || c.query.status != 0 ||
+       c.values.status != 0 || !wire.put_view(c.key, 0, key):
+        throw refusal.of(Reason.unavailable)
+    try set_slot(c.texts, ISSUER, issuer)
+    try set_slot(c.texts, CLIENT, client)
+    try set_slot(c.texts, SECRET, secret)
+    try set_slot(c.texts, REDIRECT, redirect)
+    try set_slot(c.texts, SCOPE, scope)
+    return c
+
+pub func close(c: inout Client) -> void
+uses io, link:
+    jwt.close(c.identity)
+    web.close(c.web)
+    crypto.destroy(c.texts)
+    crypto.destroy(c.key)
+    jwks.close(c.cache)
+    crypto.destroy(c.page)
+    crypto.destroy(c.work)
+    crypto.destroy(c.query)
+    pg.close_parameters(c.values)
+    c.discovered = 0i64
+
+// Allow requests to one host of the provider at an address that the application resolved. Call
+// it for the host of the issuer and of the token and key endpoints, up to 8 in all, and again
+// when an address changes. An answer that names any other host is refused.
+pub func route(c: inout Client, name: wire.View, address: net.SocketAddr) -> void throws Error:
+    try web.route(c.web, name, address)
+
+func append(out: inout wire.Buffer, at: Int, value: wire.View) -> Int throws Error:
+    if !wire.put_view(out, at, value):
+        throw refusal.of(Reason.limit)
+    return at + value.len
+
+func literal(out: inout wire.Buffer, at: Int, value: borrow String) -> Int throws Error:
+    return try append(out, at, wire.text_view(value))
+
+// Read the provider's configuration, OpenID Connect Discovery section 4. It is read again
+// after a day. If that fails, the old one stays in use.
+func discover(c: inout Client, now: i64) -> void throws Error
+uses alloc, io, link, mem:
+    if c.discovered > 0i64 && now < c.discovered + DAY:
+        return
+    if c.tried > 0i64 && now >= c.tried && now < c.tried + 10i64:
+        if c.discovered > 0i64:
+            return
+        throw refusal.of(Reason.unavailable)
+    c.tried = now
+    let good = catch configure(c):
+        case refusal.Refusal.because(why):
+            kept(c, why)
+    if good != Reason.unsupported:
+        throw refusal.of(good)
+    c.discovered = now
+    c.tried = 0i64
+
+func kept(c: borrow Client, why: Reason) -> Reason:
+    if c.discovered > 0i64:
+        return Reason.unsupported
+    if why == Reason.unsupported:
+        return Reason.provider
+    return why
+
+// Return unsupported as the sign of success, like jwks.fill.
+func configure(c: inout Client) -> Reason throws Error
+uses alloc, io, link, mem:
+    let issuer = slot(c, ISSUER)
+    var size = issuer.len
+    // Discovery section 4.1: remove a final slash before adding the well-known path.
+    if wire.view_byte(issuer, size - 1) == 47:
+        size -= 1
+    var end = try append(c.query, 0, wire.View(data: issuer.data, len: size))
+    end = try literal(c.query, end, "/.well-known/openid-configuration")
+    let blank = wire.empty()
+    let address = wire.view(c.query, 0, end)
+    let length = try web.fetch(c.web, address, blank, 0, blank, 0, c.page)
+    var d = try doc.open(web.MAX_PAGE, 2048)
+    defer:
+        doc.close(d)
+    try doc.load(d, wire.view(c.page, 0, length))
+    let named = try doc.member(d, 0, "issuer")
+    if named < 0 || !doc.same(try doc.text(d, named), issuer):
+        throw refusal.of(Reason.issuer)
+    try supports_pkce(d)
+    let promise = try doc.member(d, 0, "authorization_response_iss_parameter_supported")
+    var names_issuer = false
+    if promise >= 0:
+        names_issuer = try doc.flag(d, promise)
+    try endpoint(c, d, "authorization_endpoint", AUTHORIZE)
+    try endpoint(c, d, "token_endpoint", TOKEN)
+    try endpoint(c, d, "jwks_uri", KEYS)
+    c.names_issuer = names_issuer
+    return Reason.unsupported
+
+// A provider that lists its PKCE methods must list S256.
+func supports_pkce(d: inout doc.Doc) -> void throws Error:
+    let list = try doc.member(d, 0, "code_challenge_methods_supported")
+    if list < 0:
+        return
+    var item = doc.next_item(d, list, list)
+    while item >= 0:
+        if doc.same(try doc.text(d, item), wire.text_view("S256")):
+            return
+        item = doc.next_item(d, list, item)
+    throw refusal.of(Reason.provider)
+
+func endpoint(c: inout Client, d: inout doc.Doc, name: borrow String, index: Int) -> void
+throws Error:
+    let value = try doc.member(d, 0, name)
+    if value < 0:
+        throw refusal.of(Reason.provider)
+    let text = try doc.text(d, value)
+    try web.check(text)
+    try set_slot(c.texts, index, text)
+
+func key_of(c: borrow Client) -> wire.View:
+    return wire.view(c.key, 0, wire.capacity(c.key))
+
+// Write HMAC-SHA256(key, label, cookie) as 43 characters.
+func bound(key: wire.View, label: borrow String, value: wire.View, out: inout wire.Buffer,
+    at: Int) -> Int throws Error
+uses io, link:
+    var text = wire.allocate(128)
+    defer:
+        crypto.destroy(text)
+    let middle = try literal(text, 0, label)
+    let end = try append(text, middle, value)
+    try crypto.hmac_sha256(key, wire.view(text, 0, end), text, 96)
+    return try b64.encode(wire.view(text, 96, 32), out, at)
+
+func pair(out: inout wire.Buffer, at: Int, name: borrow String, value: wire.View) -> Int
+throws Error:
+    let first = try literal(out, at, name)
+    return try web.escape(out, first, value)
+
+// RFC 7636 section 4.2: BASE64URL(SHA256(verifier)).
+pub func challenge(verifier: wire.View, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses io, link:
+    if verifier.len < 43 || verifier.len > 128:
+        throw refusal.of(Reason.limit)
+    var hash = wire.allocate(32)
+    defer:
+        wire.close(hash)
+    try crypto.sha256(verifier, hash, 0)
+    return try b64.encode(wire.view(hash, 0, 32), out, at)
+
+// Start a login. Send the user to the URL and set the cookie with the Set-Cookie value. Both
+// outputs start at offset 0; the URL needs up to URL_BYTES, the cookie 200 bytes.
+pub func begin(
+    c: inout Client,
+    now: i64,
+    address: inout wire.Buffer,
+    header: inout wire.Buffer
+) -> Login throws Error
+uses alloc, io, link, mem:
+    try discover(c, now)
+    var value = wire.allocate(256)
+    defer:
+        crypto.destroy(value)
+    let dot = try store.new_secret(value, 0)
+    wire.put_byte(value, dot, 46u8)
+    let digits = doc.digits(value, dot + 1, now)
+    if digits < 0:
+        throw refusal.of(Reason.limit)
+    let login = wire.view(value, 0, dot + 1 + digits)
+    let start = slot(c, AUTHORIZE)
+    var end = try append(address, 0, start)
+    var mark = "?"
+    for i in 0..<start.len:
+        if wire.view_byte(start, i) == 63:
+            mark = "&"
+    end = try literal(address, end, mark)
+    end = try pair(address, end, "response_type=code&client_id=", slot(c, CLIENT))
+    end = try pair(address, end, "&redirect_uri=", slot(c, REDIRECT))
+    end = try pair(address, end, "&scope=", slot(c, SCOPE))
+    let state = try bound(key_of(c), "state:", login, value, 128)
+    end = try pair(address, end, "&state=", wire.view(value, 128, state - 128))
+    let nonce = try bound(key_of(c), "nonce:", login, value, 128)
+    end = try pair(address, end, "&nonce=", wire.view(value, 128, nonce - 128))
+    let verifier = try bound(key_of(c), "verifier:", login, value, 128)
+    let hash = try challenge(wire.view(value, 128, verifier - 128), value, 180)
+    end = try pair(address, end, "&code_challenge=", wire.view(value, 180, hash - 180))
+    end = try literal(address, end, "&code_challenge_method=S256")
+    let size = try cookie.set(header, 0, "login", login, LOGIN_SECONDS)
+    return Login(url: end, cookie: size)
+
+// Check the login cookie: 43 characters, a dot and the time of its start.
+func fresh(login: wire.View, now: i64) -> i64 throws Error:
+    if login.len < 45 || login.len > 62 || wire.view_byte(login, 43) != 46:
+        throw refusal.of(Reason.state)
+    var since = 0i64
+    for i in 44..<login.len:
+        let digit = wire.view_byte(login, i) - 48
+        if digit < 0 || digit > 9:
+            throw refusal.of(Reason.state)
+        since = since * 10i64 + digit as i64
+    if now < since || now >= since + LOGIN_SECONDS as i64:
+        throw refusal.of(Reason.expired)
+    return since
+
+const USE: String = "SELECT auth.login_use($1, $2::bigint)"
+
+// Finish a login. Pass the Cookie header and the query of the redirect without its question
+// mark. It checks in this order: the state against the cookie, that the state is used for the
+// first time, the issuer, the code at the provider, and signature, issuer, audience, times
+// and nonce of the ID token. Clear the login cookie afterwards, whatever the result.
+pub func finish(
+    c: inout Client,
+    db: inout pg.Connection,
+    header: wire.View,
+    query: wire.View,
+    now: i64
+) -> void throws Error
+uses alloc, io, link, mem:
+    jwt.forget(c.identity)
+    defer:
+        crypto.cleanse(c.work, 0, wire.capacity(c.work))
+        crypto.cleanse(c.page, 0, wire.capacity(c.page))
+        crypto.cleanse(c.query, 0, wire.capacity(c.query))
+    let login = catch cookie.read(header, "login"):
+        case _:
+            wire.text_view("")
+    let since = try fresh(login, now)
+    let size = try append(c.query, 0, query)
+    let given = try web.parameter(c.query, size, "state", c.work, 0)
+    let wanted_key = key_of(c)
+    let wanted = try bound(wanted_key, "state:", login, c.work, 4096)
+    let expected = wire.view(c.work, 4096, wanted - 4096)
+    if given < 0 || !crypto.equal(wire.view(c.work, 0, given), expected):
+        throw refusal.of(Reason.state)
+    store.start(c.values)
+    try store.bind_hash(c.values, wire.view(c.work, 0, given))
+    try store.bind_number(c.values, since + LOGIN_SECONDS as i64)
+    if !(try store.changed(db, USE, c.values)):
+        throw refusal.of(Reason.state)
+    try check_issuer(c, size)
+    if try web.parameter(c.query, size, "error", c.work, 0) >= 0:
+        throw refusal.of(Reason.provider)
+    let code = try web.parameter(c.query, size, "code", c.work, 0)
+    if code <= 0 || code > MAX_TEXT:
+        throw refusal.of(Reason.malformed)
+    try discover(c, now)
+    let length = try exchange(c, login, code)
+    try check_identity(c, login, length, now)
+
+// RFC 9207 section 2.4. A provider that promises the parameter must send it.
+func check_issuer(c: inout Client, size: Int) -> void throws Error:
+    let end = try web.parameter(c.query, size, "iss", c.work, 0)
+    if end < 0 && c.names_issuer:
+        throw refusal.of(Reason.issuer)
+    if end >= 0 && !doc.same(wire.view(c.work, 0, end), slot(c, ISSUER)):
+        throw refusal.of(Reason.issuer)
+
+// Trade the code at 0..code of the work area for the token answer in the page. A failure of
+// the provider here is final: the user has to log in again. Return the size of the ID token,
+// which replaces the code in the work area.
+func exchange(c: inout Client, login: wire.View, code: Int) -> Int throws Error
+uses alloc, io, link, mem:
+    var body = wire.allocate(16384)
+    var basic = wire.allocate(16384)
+    defer:
+        crypto.destroy(body)
+        crypto.destroy(basic)
+    var end = try pair(body, 0, "grant_type=authorization_code&code=", wire.view(c.work, 0, code))
+    end = try pair(body, end, "&redirect_uri=", slot(c, REDIRECT))
+    end = try literal(body, end, "&code_verifier=")
+    end = try bound(key_of(c), "verifier:", login, body, end)
+    var header = 0
+    if slot(c, SECRET).len == 0:
+        end = try pair(body, end, "&client_id=", slot(c, CLIENT))
+    else:
+        header = try credentials(c, basic)
+    let length = try web.fetch(c.web, slot(c, TOKEN), body, end, basic, header, c.page)
+    return try id_token(c, length)
+
+// RFC 6749 section 2.3.1: escape both parts before joining them.
+func credentials(c: inout Client, out: inout wire.Buffer) -> Int throws Error
+uses link:
+    var end = try web.escape(c.work, 4096, slot(c, CLIENT))
+    end = try literal(c.work, end, ":")
+    end = try web.escape(c.work, end, slot(c, SECRET))
+    let first = try literal(out, 0, "Basic ")
+    let count = end - 4096
+    let room = wire.capacity(out) - first
+    let size = base64.encode(
+        wire.read_ptr(c.work, 4096, count),
+        count,
+        wire.write_ptr(out, first, room),
+        room
+    )
+    crypto.cleanse(c.work, 4096, count)
+    if size < 0:
+        throw refusal.of(Reason.limit)
+    return first + size
+
+func id_token(c: inout Client, length: Int) -> Int throws Error
+uses io, link:
+    var d = try doc.open_wide(web.MAX_PAGE, 2048, jwt.MAX_TOKEN)
+    defer:
+        doc.close(d)
+    try doc.load(d, wire.view(c.page, 0, length))
+    crypto.cleanse(c.page, 0, length)
+    let kind = try doc.member(d, 0, "token_type")
+    if kind < 0 || !jwt.same_kind(try doc.text(d, kind), wire.text_view("Bearer")):
+        throw refusal.of(Reason.provider)
+    let token = try doc.member(d, 0, "id_token")
+    if token < 0:
+        throw refusal.of(Reason.provider)
+    return try append(c.work, 0, try doc.text(d, token))
+
+// Check the ID token at the start of the work area. An unknown key ID leads to one fetch of the
+// keys, at most every 30 seconds.
+func check_identity(c: inout Client, login: wire.View, size: Int, now: i64) -> void throws Error
+uses alloc, io, link, mem:
+    if jwks.due(c.cache, now):
+        load_keys(c, now)
+    let first = try checked(c, size, now)
+    if first == Reason.unknown_key && jwks.may_retry(c.cache, now):
+        load_keys(c, now)
+        let second = try checked(c, size, now)
+        if second != Reason.unsupported:
+            throw refusal.of(second)
+    else if first != Reason.unsupported:
+        throw refusal.of(first)
+    let nonce_key = key_of(c)
+    let nonce = try bound(nonce_key, "nonce:", login, c.work, 12000)
+    let good = catch bound_to_login(c, wire.view(c.work, 12000, nonce - 12000)):
+        case refusal.Refusal.because(why):
+            why
+    if good != Reason.unsupported:
+        jwt.forget(c.identity)
+        throw refusal.of(good)
+
+func load_keys(c: inout Client, now: i64) -> void
+uses alloc, io, link, mem:
+    let good = catch fetch_keys(c, now):
+        case _:
+            false
+    if !good:
+        jwks.failed(c.cache, now)
+
+func fetch_keys(c: inout Client, now: i64) -> Bool throws Error
+uses alloc, io, link, mem:
+    let blank = wire.empty()
+    let length = try web.fetch(c.web, slot(c, KEYS), blank, 0, blank, 0, c.page)
+    try jwks.accept(c.cache, wire.view(c.page, 0, length), now)
+    return true
+
+func checked(c: inout Client, size: Int, now: i64) -> Reason throws Error
+uses io, link:
+    return catch accepted(c, size, now):
+        case refusal.Refusal.because(why):
+            why
+
+func accepted(c: inout Client, size: Int, now: i64) -> Reason throws Error
+uses io, link:
+    try jwks.verify(c.cache, c.identity, wire.view(c.work, 0, size), now)
+    return Reason.unsupported
+
+// OpenID Connect Core section 3.1.3.7, rules 4, 5 and 11.
+func bound_to_login(c: inout Client, nonce: wire.View) -> Reason throws Error:
+    if !(try jwt.has(c.identity, "nonce")):
+        throw refusal.of(Reason.nonce)
+    if !doc.same(try jwt.text(c.identity, "nonce"), nonce):
+        throw refusal.of(Reason.nonce)
+    let party = try jwt.has(c.identity, "azp")
+    if !party && try jwt.audiences(c.identity) > 1:
+        throw refusal.of(Reason.audience)
+    if party && !doc.same(try jwt.text(c.identity, "azp"), slot(c, CLIENT)):
+        throw refusal.of(Reason.audience)
+    if !(try jwt.has(c.identity, "sub")) || try jwt.text(c.identity, "sub").len < 1:
+        throw refusal.of(Reason.malformed)
+    return Reason.unsupported
+
+const SWEEP: String = "SELECT auth.login_sweep($1::bigint)"
+
+// Delete up to 1000 old marks of used logins and return their number.
+pub func sweep(c: inout Client, db: inout pg.Connection, now: i64) -> i64 throws Error
+uses io, link:
+    store.start(c.values)
+    try store.bind_number(c.values, now)
+    return try store.counted(db, SWEEP, c.values)

@@ -132,3 +132,29 @@ RETURNS bigint LANGUAGE sql AS $$
         RETURNING 1
     ) SELECT count(*) FROM gone
 $$;
+
+-- Logins that came back from an identity provider. A state works once. Rows are written only
+-- for states this service signed, so requests that never log in cost no storage.
+CREATE TABLE IF NOT EXISTS auth.used_logins (
+    state_hash text COLLATE "C" PRIMARY KEY CHECK (length(state_hash) = 43),
+    expires bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS used_logins_expires ON auth.used_logins (expires);
+
+-- Mark a state as used. Return 0 if it was used before.
+CREATE OR REPLACE FUNCTION auth.login_use(hash text, until bigint)
+RETURNS bigint LANGUAGE sql AS $$
+    WITH made AS (
+        INSERT INTO auth.used_logins VALUES (hash, until) ON CONFLICT DO NOTHING RETURNING 1
+    ) SELECT count(*) FROM made
+$$;
+
+CREATE OR REPLACE FUNCTION auth.login_sweep(moment bigint)
+RETURNS bigint LANGUAGE sql AS $$
+    WITH gone AS (
+        DELETE FROM auth.used_logins WHERE state_hash IN (
+            SELECT l.state_hash FROM auth.used_logins l WHERE l.expires <= moment
+            LIMIT 1000 FOR UPDATE SKIP LOCKED
+        ) RETURNING 1
+    ) SELECT count(*) FROM gone
+$$;

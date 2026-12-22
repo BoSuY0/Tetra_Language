@@ -24,15 +24,21 @@ typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
 
 pub const MAX_DEPTH: Int = 8
+// The longest single text that open makes room for.
 pub const MAX_TEXT: Int = 2048
 
 // Reserve room for documents up to bytes long with at most values JSON values and names.
 pub func open(bytes: Int, values: Int) -> Doc throws Error
 uses io, link:
+    return try open_wide(bytes, values, MAX_TEXT)
+
+// The same with room for texts of up to longest bytes.
+pub func open_wide(bytes: Int, values: Int, longest: Int) -> Doc throws Error
+uses io, link:
     var d = Doc(
         bytes: wire.allocate(bytes),
         tokens: wire.allocate(values * 16),
-        scratch: wire.allocate(MAX_TEXT),
+        scratch: wire.allocate(longest),
         length: 0,
         count: 0,
     )
@@ -202,6 +208,15 @@ func name_of(w: inout Writer, name: borrow String) -> void:
 pub func put(w: inout Writer, name: borrow String, value: wire.View) -> void:
     name_of(w, name)
     quoted(w, value)
+
+// Write an array of two texts.
+pub func put_two(w: inout Writer, name: borrow String, one: wire.View, two: wire.View) -> void:
+    name_of(w, name)
+    raw(w, "[")
+    quoted(w, one)
+    raw(w, ",")
+    quoted(w, two)
+    raw(w, "]")
 
 pub func put_number(w: inout Writer, name: borrow String, value: i64) -> void:
     name_of(w, name)
