@@ -1,4 +1,4 @@
-// The real local peer for the driver programs: DNS over UDP plus HTTP/1.1 and
+// The real local peer for the driver programs: DNS over TCP plus HTTP/1.1 and
 // HTTPS on loopback, in one process with its own reactor. It prints the DNS,
 // HTTP and HTTPS ports on three lines. Test support only: some paths violate
 // the protocol on purpose.

@@ -299,11 +299,15 @@ func load(c: borrow Client, index: Int) -> Slot:
         let from = wire.read_ptr(c.slots, index * size, size) as *const Slot
         return from.read()
 
-func save(c: inout Client, index: Int, x: Slot) -> void:
+func write_slot(slots: inout wire.Buffer, index: Int, x: Slot) -> void:
     let size = sizeof(Slot) as Int
     unsafe:
-        let to = wire.write_ptr(c.slots, index * size, size) as *mut Slot
+        let to = wire.write_ptr(slots, index * size, size) as *mut Slot
         to.write(x)
+
+func save(c: inout Client, index: Int, x: Slot) -> void:
+    write_slot(c.slots, index, x)
+    unsafe:
         var state = BUSY_CALL
         if x.stage == QUEUED && x.waiting:
             state = WAITING_CALL
@@ -359,46 +363,55 @@ func valid_options(o: Options) -> Bool:
         o.backoff_cap_ms >= o.backoff_ms && o.budget_percent >= 0 && o.breaker >= 0 &&
         o.breaker_ms > 0
 
-// The caller keeps ownership of trust and closes it after the client.
+// The caller keeps ownership of trust and closes it after the client. Open
+// one client per reactor, not one per request: about 8 KiB of name buffers
+// stay on the heap after close (gaps/heap_bytes.t4).
 pub func open(options: Options, trust: tls.Context, base: Int) -> Client
 uses alloc, io, link, mem:
-    var c = Client(
+    var slots = wire.empty()
+    var briefs = wire.empty()
+    var seats = wire.empty()
+    var connections = wire.empty()
+    var origins = wire.empty()
+    var work = wire.empty()
+    let cache = dns.open_cache()
+    var owner = 0u64
+    var status = INVALID
+    if valid_options(options) && base >= 0 && cache.status == 0:
+        slots = wire.allocate(options.calls * sizeof(Slot) as Int)
+        briefs = wire.allocate(options.calls * 16)
+        connections = wire.allocate(options.connections * sizeof(Parked) as Int)
+        seats = wire.allocate(options.connections * 16)
+        origins = wire.allocate(ORIGINS * (sizeof(Origin) as Int + AUTHORITY))
+        work = wire.allocate(url.MAX_BYTES * 2)
+        if slots.status == 0 && briefs.status == 0 && connections.status == 0 &&
+           seats.status == 0 && origins.status == 0 && work.status == 0 &&
+           random.fill_raw(wire.write_ptr(work, 0, 8), 8) == 8:
+            unsafe:
+                let key = wire.read_ptr(work, 0, 8) as *const u64
+                owner = key.read() | 1u64
+            for i in 0..<options.calls:
+                write_slot(slots, i, vacant(options, wire.empty(), wire.empty()))
+            status = 0
+    return Client(
         options: options,
         gate: dial.gate(trust),
-        slots: wire.empty(),
-        briefs: wire.empty(),
-        seats: wire.empty(),
-        parked: wire.empty(),
-        origins: wire.empty(),
-        work: wire.empty(),
+        slots: slots,
+        briefs: briefs,
+        seats: seats,
+        parked: connections,
+        origins: origins,
+        work: work,
         names: core.make_u8(8192),
-        cache: dns.open_cache(),
+        cache: cache,
         base: base,
-        owner: 0u64,
+        owner: owner,
         serial: 0u64,
         reaper: 0u64,
         credit: MAX_CREDIT,
         counts: no_stats(),
-        status: INVALID,
+        status: status,
     )
-    if !valid_options(options) || base < 0 || c.cache.status != 0:
-        return c
-    c.slots = wire.allocate(options.calls * sizeof(Slot) as Int)
-    c.briefs = wire.allocate(options.calls * 16)
-    c.parked = wire.allocate(options.connections * sizeof(Parked) as Int)
-    c.seats = wire.allocate(options.connections * 16)
-    c.origins = wire.allocate(ORIGINS * (sizeof(Origin) as Int + AUTHORITY))
-    c.work = wire.allocate(url.MAX_BYTES * 2)
-    if c.slots.status != 0 || c.parked.status != 0 || c.origins.status != 0 ||
-       c.briefs.status != 0 || c.seats.status != 0 || c.work.status != 0 || random.fill_raw(wire.write_ptr(c.work, 0, 8), 8) != 8:
-        return c
-    unsafe:
-        let key = wire.read_ptr(c.work, 0, 8) as *const u64
-        c.owner = key.read() | 1u64
-    for i in 0..<options.calls:
-        save(c, i, vacant(options, wire.empty(), wire.empty()))
-    c.status = 0
-    return c
 
 // Stop every call, then release all memory and connections.
 pub func close(c: inout Client, q: inout r.Queue) -> void

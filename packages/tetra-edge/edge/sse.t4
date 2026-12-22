@@ -210,6 +210,10 @@ func nothing() -> Event:
 func notice(kind: Int, status: Int) -> Notice:
     return Notice(kind: kind, event: nothing(), status: status)
 
+// An empty notice, as the start value of an owner's loop.
+pub func nothing_yet() -> Notice:
+    return notice(NONE, 0)
+
 // Open a stream. slot is a reactor slot outside the client's range. failures
 // limits consecutive attempts without an event. The client's read_ms must be
 // longer than the server's heartbeat interval.

@@ -1,0 +1,57 @@
+// lib.core.net.dns rejects an answer that starts with a CNAME record, which
+// is what most content networks send. The program answers its own query with
+// an alias and its address. It returns 1 on BAD_REPLY, 0 after a fix.
+module gaps.dns_alias
+
+import drivers.kit as kit
+import lib.core.net.dns as dns
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+// "www.test CNAME a.test" and "a.test A 192.0.2.1".
+const ALIAS: String = "\xc0\x0c\x00\x05\x00\x01\x00\x00\x00\x1e\x00\x08\x01a\x04test\x00"
+const TARGET: String = "\x01a\x04test\x00\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04\xc0\x00\x02\x01"
+
+func main() -> Int
+uses io:
+    var q = r.open(1)
+    var server = net.udp_bind(net.loopback4(0), 1000)
+    let address = net.udp_local_address(server).address
+    let until = r.now(q) + 2000i64
+    var lookup = dns.start(address, "www.test", 443, false, until)
+    var answer = dns.step(lookup, until - 2000i64)
+    var data = wire.allocate(1024)
+    // Raw recvfrom and sendto: net.udp_send_to accepts literal endpoints only.
+    let fd = net.udp_descriptor(server) as u64
+    var size = 0
+    var buffer = 0u64
+    var peer = 0u64
+    unsafe:
+        buffer = wire.write_ptr(data, 0, 512) as u64
+        peer = wire.write_ptr(data, 900, 16) as u64
+        let room = wire.write_ptr(data, 920, 4) as *mut i32
+        room.write(16)
+        size = linux.syscall6(45u64, fd, buffer, 512u64, 0u64, peer, room as u64) as Int
+    wire.put_u16be(data, 2, 0x8180u16)
+    wire.put_u16be(data, 6, 2u16)
+    let middle = size + ALIAS.len
+    wire.put_text(data, size, ALIAS)
+    wire.put_text(data, middle, TARGET)
+    linux.syscall6(44u64, fd, buffer, (middle + TARGET.len) as u64, 0u64, peer, 16u64)
+    for i in 0..<100:
+        answer = dns.step(lookup, until - 1000i64)
+        if answer.status != dns.PENDING:
+            break
+        kit.pause(10)
+    kit.say("status ")
+    kit.number(answer.status as i64)
+    kit.say("\n")
+    dns.close(lookup)
+    net.udp_close(server)
+    wire.close(data)
+    r.close(q)
+    if answer.status == 0:
+        return 0
+    return 1

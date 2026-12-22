@@ -1,0 +1,26 @@
+// Output for the examples.
+module examples.say
+
+import edge.text as text
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub func view(data: wire.View) -> void
+uses io:
+    if data.len > 0:
+        linux.write(1i64, data.data, data.len as usize)
+
+pub func line(data: borrow String) -> void
+uses io:
+    view(wire.text_view(data))
+    view(wire.text_view("\n"))
+
+pub func number(label: borrow String, value: Int) -> void
+uses io:
+    var out = wire.allocate(256)
+    var c = text.start(0)
+    text.add(out, c, label)
+    text.number(out, c, value as i64)
+    text.add(out, c, "\n")
+    view(wire.view(out, 0, c.at))
+    wire.close(out)

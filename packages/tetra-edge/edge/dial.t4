@@ -26,7 +26,7 @@ pub struct Dial:
     pub status: Int
 
 // The TLS trust and one name buffer, shared by all connections of an owner.
-// Create it once: the heap keeps a []u8 until the process ends.
+// Create it once: its 256 bytes stay on the heap (gaps/heap_bytes.t4).
 pub struct Gate:
     trust: tls.Context
     name: []u8
