@@ -1,0 +1,64 @@
+// Two HTTP parsers that disagree about one request let its sender smuggle the
+// next one. Send forms that llhttp and lib.core once read in different ways to
+// a real server and expect a refusal. Ordinary framing must keep working.
+module security_framing
+
+import lib.core.net.socket as net
+import lib.core.wire as w
+import security_kit as kit
+import security_origin as origin
+
+func ask(port: Int, head: borrow String, field: borrow String, body: borrow String) -> Int
+uses io:
+    var data = w.allocate(4096)
+    var stream = net.tcp_connect(net.loopback4(port), 3000)
+    defer:
+        net.close(stream)
+        w.close(data)
+    let host = " HTTP/1.1\r\nHost: localhost\r\n"
+    w.put_text(data, 0, head)
+    w.put_text(data, head.len, host)
+    w.put_text(data, head.len + host.len, field)
+    w.put_text(data, head.len + host.len + field.len, body)
+    let size = head.len + host.len + field.len + body.len
+    if stream.status != 0 || net.write(stream, data, 0, size) != size:
+        return -1
+    if net.read(stream, data, 0, 4096) < 12 || !w.equals_text(data, 0, "HTTP/1.1 "):
+        return -2
+    return w.byte_at(data, 9) * 100 + w.byte_at(data, 10) * 10 + w.byte_at(data, 11) - 5328
+
+func check(port: Int, head: borrow String, field: borrow String, code: Int) -> Int
+uses io:
+    let got = ask(port, head, field, "\r\n0\r\n\r\n")
+    if got == code:
+        return 0
+    print(head)
+    kit.say(" got status: ", got)
+    return 1
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    let server = origin.start(false, -1, 20, cap)
+    let port = server.port
+    var bad = 0
+    bad += check(port, "POST /ok", "Transfer-Encoding: chunked\r\n", 200)
+    bad += check(port, "POST /ok", "transfer-encoding:  Chunked  \r\n", 200)
+    bad += check(port, "POST /ok", "X-Tab:\tvalue\t\r\nTransfer-Encoding:chunked\r\n", 200)
+    // After a trailing tab llhttp reads a response body up to the connection's end.
+    bad += check(port, "POST /ok", "Transfer-Encoding: chunked\t\r\n", 400)
+    bad += check(port, "POST /ok", "Transfer-Encoding:\tchunked\r\n", 400)
+    bad += check(port, "POST /ok", "Transfer-Encoding: chunked \t \r\n", 400)
+    // A gateway turns the connection into a tunnel after any 2xx reply to CONNECT.
+    bad += check(port, "CONNECT /ok", "Transfer-Encoding: chunked\r\n", 400)
+    bad += check(port, "CONNECT /ok", "Content-Length: 5\r\n", 400)
+    kit.kill(server.pid, 9)
+    kit.reap(server.pid)
+    kit.say("wrong answers: ", bad)
+    return bad
+
+func main() -> Int
+uses capability, io, link, runtime:
+    if !net.ignore_sigpipe():
+        return 90
+    unsafe:
+        return run(core.cap_io())
