@@ -1,0 +1,584 @@
+module network
+
+import backend_fixture as fx
+import lib.core.postgres.pool as pool
+
+// Input: a mode byte, then two bytes for each operation on a pool of three
+// sessions in a disposable PostgreSQL cluster. Owners wait, cancel, query, read
+// rows, use transactions, let deadlines pass, lose their backend and keep old
+// leases. A model checks each result. A new owner must never find the marker,
+// the temporary table or the transaction of an earlier one. In the end all
+// sessions are idle, nobody waits and only three watches remain.
+const PL_SIZE: Int = 3
+const PL_WAIT: Int = 4
+const LV_NONE: Int = 0
+const LV_READY: Int = 1
+const LV_RUNNING: Int = 2
+const LV_ROW: Int = 3
+const Q_MARK: Int = 0
+const Q_ROWS: Int = 1
+const Q_ERROR: Int = 2
+const Q_SLEEP: Int = 3
+const Q_WIDE: Int = 4
+const Q_SET: Int = 5
+const Q_TEMP: Int = 6
+const Q_SHORT: Int = 7
+const Q_CONTROL: Int = 8
+
+var pl_fixture_port: Int
+var pl_queue: r.Queue
+var pl_pool: pool.Service
+var pl_admin: pg.Connection
+var pl_none: pg.Parameters
+var pl_text: pg.Parameters
+var pl_cell: w.Buffer
+var pl_tags: Int
+var pl_kills: Int
+var pl_time: i64
+var wt_ticket: [4]pool.Ticket
+var wt_tag: [4]Int
+var wt_until: [4]i64
+var wt_count: Int
+var lv_lease: [3]pool.Lease
+var lv_state: [3]Int
+var lv_tag: [3]Int
+var lv_until: [3]i64
+var lv_query: [3]Int
+var lv_mark: [3]Int
+var lv_temp: [3]Bool
+var lv_failed: [3]Bool
+var pl_old: pool.Lease
+var pl_dropped: pool.Ticket
+var pl_finishing: Int
+
+func pool_suite(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    pl_fixture_port = f.port
+    if !fx.statement(f.sql, "CREATE ROLE campaign LOGIN PASSWORD 'disposable'") ||
+       !fx.statement(f.sql, "GRANT TEMP ON DATABASE postgres TO campaign"):
+        return 192
+    let view = "CREATE VIEW campaign_sessions AS SELECT pid FROM pg_stat_activity " +
+        "WHERE usename='campaign' AND pid<>pg_backend_pid() ORDER BY pid"
+    let one = "CREATE VIEW campaign_one AS SELECT * FROM campaign_sessions LIMIT 1"
+    if !fx.statement(f.sql, view) || !fx.statement(f.sql, one) ||
+       !fx.statement(f.sql, "GRANT SELECT ON campaign_one TO campaign") ||
+       !fx.statement(f.sql, "GRANT SELECT ON campaign_sessions TO campaign"):
+        return 192
+    return pool_campaign()
+
+func pool_campaign() -> Int
+uses io, link:
+    return g.perform(g.Target(
+        name: "pool",
+        streamed: false,
+        open: pool_open,
+        close: pool_close,
+        seed: pool_seed,
+        build: pool_build,
+        run: pool_run
+    ))
+
+func pl_secret() -> w.View:
+    return w.text_view("disposable")
+
+func pl_options() -> pg.Options:
+    return pg.Options(
+        endpoint: net.loopback4(pl_fixture_port),
+        timeout_ms: 5000,
+        frame_bytes: 8192
+    )
+
+func pl_start() -> Int
+uses io, link:
+    pl_queue = open_queue(PL_SIZE + 1)
+    let ctx = tls.client_context("ca.pem\x00")
+    pl_pool = pool.start(
+        pl_queue,
+        0,
+        PL_SIZE,
+        PL_WAIT,
+        pl_options(),
+        ctx,
+        w.text_view("localhost\x00"),
+        w.text_view("campaign"),
+        w.text_view("postgres")
+    )
+    if pl_pool.status != 0:
+        return 193
+    return pl_settle()
+
+func pool_open() -> Int
+uses io, link:
+    pl_none = pg.parameters(64)
+    pl_text = pg.parameters(64)
+    pl_cell = w.allocate(8192)
+    var trust = tls.client_context("ca.pem\x00")
+    let secret = pl_secret()
+    pl_admin = pg.open(
+        pl_options(),
+        trust,
+        "localhost\x00",
+        "campaign",
+        "postgres",
+        secret.data,
+        secret.len
+    )
+    tls.close_context(trust)
+    if pl_admin.status != 0 || pl_cell.status != 0:
+        return 1
+    wt_count = 0
+    pl_finishing = 0
+    pl_kills = 0
+    pl_tags = 0
+    for i in 0..<PL_SIZE:
+        lv_state[i] = LV_NONE
+    pl_old = pool.no_lease()
+    pl_dropped = pool.no_ticket()
+    return pl_start()
+
+func pool_close() -> Int
+uses io, link:
+    pool.stop(pl_pool, pl_queue)
+    r.close(pl_queue)
+    pg.close(pl_admin)
+    pg.close_parameters(pl_none)
+    pg.close_parameters(pl_text)
+    return w.close(pl_cell)
+
+func pool_seed(index: Int) -> Bool:
+    if index > 3:
+        return false
+    g.put(index)
+    if index == 0:
+        g.text("\x00\x02\x09\x05\x02\x05\x09\x20\x02\x00\x09\x20\x04\x00\x09\x20\x02\x01\x09\x20")
+        g.text("\x03\x00\x09\x20\x03\x00\x09\x20\x05\x00\x09\x20\x07\x00")
+    if index == 1:
+        g.text("\x00\x02\x00\x02\x00\x02\x00\x02\x09\x20\x01\x00\x06\x00\x09\x20\x02\x04\x05\x00")
+    if index == 2:
+        g.text("\x00\x02\x09\x20\x02\x03\x08\x00\x09\x20\x09\x20\x0a\x00\x09\x20\x00\x02\x09\x20")
+    if index == 3:
+        g.text("\x00\x02\x09\x20\x02\x06\x09\x20\x02\x05\x09\x20\x05\x00\x09\x20\x00\x02\x09\x20")
+        g.text("\x02\x06\x09\x20\x02\x00\x09\x20\x03\x00\x09\x20\x04\x03\x09\x20\x02\x02\x09\x20")
+    return true
+
+func pool_build() -> Int:
+    g.put(g.pick(256))
+    for i in 0..<(4 + g.pick(40)):
+        if g.chance(45):
+            g.put(9)
+            g.put(1 + g.pick(40))
+        else:
+            g.put(g.pick(12))
+            g.put(g.pick(256))
+    return g.size()
+
+func pl_lease_of(tag: Int) -> Int:
+    for i in 0..<PL_SIZE:
+        if lv_state[i] != LV_NONE && lv_tag[i] == tag:
+            return i
+    return -1
+
+func pl_acquire(arg: Int) -> Int
+uses io:
+    let now = r.now(pl_queue)
+    var until = now + 3000i64
+    if arg % 8 == 0:
+        until = now + (arg / 8 % 3) as i64
+    if arg % 8 == 1:
+        until = now + 25i64
+    pl_tags += 1
+    let ticket = pool.acquire(pl_pool, pl_queue, pl_tags, until)
+    if ticket.status == 0:
+        if wt_count >= PL_WAIT:
+            return 194
+        wt_ticket[wt_count] = ticket
+        wt_tag[wt_count] = pl_tags
+        wt_until[wt_count] = until
+        wt_count += 1
+        return 0
+    if ticket.status == pool.WAIT_TIMEOUT && until <= r.now(pl_queue):
+        return 0
+    if ticket.status == pool.OVERLOAD && wt_count == PL_WAIT:
+        return 0
+    if ticket.status == pool.EMPTY && pool.stats(pl_pool).vacant == PL_SIZE:
+        return 0
+    return 195
+
+func pl_unwait(index: Int) -> Int:
+    wt_count -= 1
+    for i in index..<wt_count:
+        wt_ticket[i] = wt_ticket[i + 1]
+        wt_tag[i] = wt_tag[i + 1]
+        wt_until[i] = wt_until[i + 1]
+    return wt_count
+
+func pl_cancel_wait(arg: Int) -> Int
+uses io:
+    if pool.cancel_wait(pl_pool, pl_queue, pl_dropped) != pool.STALE:
+        return 196
+    if wt_count == 0:
+        return 0
+    let i = arg % wt_count
+    pl_dropped = wt_ticket[i]
+    if pool.cancel_wait(pl_pool, pl_queue, wt_ticket[i]) != 0:
+        return 197
+    pl_unwait(i)
+    return 0
+
+func pl_submit(i: Int, kind: Int) -> Int
+uses io:
+    let lease = lv_lease[i]
+    var values = pl_none
+    var sql = "SELECT coalesce(current_setting('app.mark',true),'')"
+    var rows = 10
+    if kind == Q_ROWS:
+        sql = "SELECT generate_series(1,3)::text"
+    if kind == Q_ERROR:
+        sql = "SELECT 1/0"
+    if kind == Q_SLEEP:
+        sql = "SELECT pg_sleep(0.02)::text"
+    if kind == Q_WIDE:
+        sql = "SELECT repeat('w',7000)"
+    if kind == Q_TEMP:
+        sql = "CREATE TEMP TABLE campaign_leak(x int)"
+    if kind == Q_SHORT:
+        sql = "SELECT generate_series(1,2000)::text"
+        rows = 1
+    if kind == Q_SET:
+        sql = "SELECT set_config('app.mark',$1,false)"
+        let end = enc.unsigned(pl_cell, 0, lv_tag[i], 10)
+        pg.clear_parameters(pl_text)
+        pg.add_text_bytes(pl_text, pl_cell, 0, end)
+        values = pl_text
+    let status = pool.submit(pl_pool, pl_queue, lease, sql, values, rows)
+    if lv_state[i] != LV_READY:
+        if status == 0:
+            return 198
+        return 0
+    if status == r.TIMEOUT && lv_until[i] <= r.now(pl_queue):
+        return 0
+    if status != 0:
+        return 199
+    lv_state[i] = LV_RUNNING
+    lv_query[i] = kind
+    return 0
+
+func pl_query(arg: Int) -> Int
+uses io:
+    let i = arg / 8 % PL_SIZE
+    var kind = arg % 8
+    if lv_state[i] == LV_NONE:
+        return 0
+    let state = pool.transaction(pl_pool, lv_lease[i])
+    // A rollback would undo these two, so run them outside a transaction.
+    if (kind == Q_SET || kind == Q_TEMP) && state != pg.TRANSACTION_IDLE:
+        kind = Q_MARK
+    return pl_submit(i, kind)
+
+func pl_control(arg: Int) -> Int
+uses io:
+    let i = arg % PL_SIZE
+    if lv_state[i] == LV_NONE:
+        return 0
+    let op = pool.BEGIN + arg / 3 % 6
+    let status = pool.control(pl_pool, pl_queue, lv_lease[i], op)
+    if status == 0:
+        if lv_state[i] != LV_READY:
+            return 200
+        lv_state[i] = LV_RUNNING
+        lv_query[i] = Q_CONTROL
+    return 0
+
+func pl_resume(arg: Int) -> Int
+uses io:
+    let i = arg % PL_SIZE
+    if lv_state[i] == LV_NONE:
+        return 0
+    let status = pool.resume(pl_pool, pl_queue, lv_lease[i])
+    if (status == 0) != (lv_state[i] == LV_ROW):
+        return 201
+    if status == 0:
+        lv_state[i] = LV_RUNNING
+    return 0
+
+func pl_finish(i: Int, cancel: Bool) -> Int
+uses io, link:
+    if lv_state[i] == LV_NONE:
+        return 0
+    pl_old = lv_lease[i]
+    let ready = lv_state[i] == LV_READY
+    lv_state[i] = LV_NONE
+    if cancel:
+        let ended = pool.cancel(pl_pool, pl_queue, pl_old)
+        if ended != pool.DISCARDED && ended != pool.UNKNOWN_COMMIT:
+            return 202
+        return 0
+    let status = pool.finish(pl_pool, pl_queue, pl_old)
+    if status == 0:
+        if !ready:
+            return 203
+        pl_finishing += 1
+        return 0
+    if ready && status != pool.DISCARDED:
+        return 204
+    return 0
+
+func pl_stale() -> Int
+uses io, link:
+    if pool.submit(pl_pool, pl_queue, pl_old, "SELECT 1", pl_none, 1) != pool.STALE ||
+       pool.control(pl_pool, pl_queue, pl_old, pool.BEGIN) != pool.STALE ||
+       pool.resume(pl_pool, pl_queue, pl_old) != pool.STALE ||
+       pool.finish(pl_pool, pl_queue, pl_old) != pool.STALE ||
+       pool.cancel(pl_pool, pl_queue, pl_old) != pool.STALE ||
+       pool.column(pl_pool, pl_old, 0, pl_cell, 0).status != pool.STALE:
+        return 205
+    return 0
+
+func pl_kill(arg: Int) -> Int
+uses io, link:
+    if arg < 225:
+        return 0
+    let sql = "SELECT count(pg_terminate_backend(pid))::text FROM (SELECT pid FROM campaign_one) x"
+    pl_kills += 1
+    if fx.scalar(pl_admin, sql, pl_cell) < 0:
+        return 206
+    return 0
+
+// The first column of a row belongs to this lease and to its last query.
+func pl_row(i: Int) -> Int:
+    let cell = pool.column(pl_pool, lv_lease[i], 0, pl_cell, 0)
+    if cell.status != 0 || cell.is_null:
+        return 207
+    let kind = lv_query[i]
+    if kind == Q_MARK || kind == Q_SET:
+        var end = 0
+        if kind == Q_SET || lv_mark[i] != 0:
+            end = enc.unsigned(pl_cell, 4096, lv_tag[i], 10) - 4096
+        if cell.length != end:
+            return 208
+        for j in 0..<end:
+            if w.byte_at(pl_cell, j) != w.byte_at(pl_cell, 4096 + j):
+                return 208
+        if kind == Q_SET:
+            lv_mark[i] = 1
+    if kind == Q_WIDE && cell.length != 7000:
+        return 209
+    if kind == Q_TEMP || kind == Q_CONTROL || kind == Q_ERROR:
+        return 210
+    return 0
+
+func pl_grant(result: pool.Result) -> Int
+uses io, link:
+    var index = -1
+    for i in 0..<wt_count:
+        if wt_tag[i] == result.tag:
+            index = i
+    if index < 0:
+        return 211
+    let until = wt_until[index]
+    pl_unwait(index)
+    if result.status == pool.WAIT_TIMEOUT:
+        if until > r.now(pl_queue):
+            return 212
+        return 0
+    if result.status == pool.EMPTY:
+        return 0
+    if result.status != 0:
+        return 213
+    // The oldest waiter that still has time comes first.
+    if index != 0 && wt_until[0] > r.now(pl_queue):
+        return 214
+    for i in 0..<PL_SIZE:
+        if lv_state[i] == LV_NONE:
+            lv_state[i] = LV_READY
+            lv_lease[i] = result.lease
+            lv_tag[i] = result.tag
+            lv_until[i] = until
+            lv_mark[i] = 0
+            lv_temp[i] = false
+            if pool.transaction(pl_pool, result.lease) != pg.TRANSACTION_IDLE:
+                return 215
+            g.accept()
+            return 0
+    return 216
+
+func pl_result(result: pool.Result) -> Int
+uses io, link:
+    g.mark(90000 + result.kind * 64 + wt_count * 8 + pl_finishing)
+    if result.kind == pool.CONNECTED:
+        return 0
+    if result.kind == pool.PROGRESS:
+        if result.status != 0:
+            return 217
+        return 0
+    if result.kind == pool.GRANTED:
+        return pl_grant(result)
+    if result.kind == pool.RELEASED:
+        pl_finishing -= 1
+        if pl_finishing < 0:
+            return 218
+        return 0
+    let i = pl_lease_of(result.tag)
+    if i < 0:
+        return 219
+    if result.kind == pool.LOST:
+        pl_old = lv_lease[i]
+        lv_state[i] = LV_NONE
+        if lv_until[i] > r.now(pl_queue) && pl_kills == 0 && lv_query[i] != Q_SHORT:
+            return 220
+        return 0
+    if lv_state[i] != LV_RUNNING:
+        return 221
+    let kind = lv_query[i]
+    if result.kind == pool.ROW:
+        lv_state[i] = LV_ROW
+        return pl_row(i)
+    lv_state[i] = LV_READY
+    let state = pool.transaction(pl_pool, lv_lease[i])
+    if result.status == 0:
+        if kind == Q_ERROR || kind == Q_TEMP && lv_temp[i]:
+            return 222
+        if kind == Q_TEMP:
+            lv_temp[i] = true
+        return 0
+    if result.status != pg.SERVER_ERROR:
+        return 223
+    // Only a failed transaction or the division may end with an error.
+    if state != pg.TRANSACTION_FAILED && kind != Q_ERROR && kind != Q_CONTROL &&
+       !(kind == Q_TEMP && lv_temp[i]) && pl_kills == 0:
+        return 224
+    return 0
+
+func pl_check() -> Int:
+    let c = pool.stats(pl_pool)
+    var leases = pl_finishing
+    for i in 0..<PL_SIZE:
+        if lv_state[i] != LV_NONE:
+            leases += 1
+    if c.capacity != PL_SIZE || c.idle + c.leased + c.vacant != PL_SIZE || c.idle < 0:
+        return 225
+    if c.leased < leases || pool.waiting(pl_pool) != wt_count:
+        return 226
+    if r.active(pl_queue) > PL_SIZE + 1 || r.active(pl_queue) < PL_SIZE:
+        return 227
+    return 0
+
+func pl_expecting() -> Bool:
+    for i in 0..<PL_SIZE:
+        if lv_state[i] == LV_RUNNING:
+            return true
+    return pl_finishing > 0 || pool.stats(pl_pool).vacant > 0
+
+// Handle up to count events. Wait only briefly for the server.
+func pl_pump(count: Int) -> Int
+uses io, link:
+    var quiet = 0
+    var left = count
+    while left > 0 && quiet < 24:
+        let event = r.poll_one(pl_queue)
+        if event.slot < 0:
+            if event.status != r.IDLE:
+                return 228
+            quiet += 1
+            if !pl_expecting():
+                return 0
+            if quiet > 20:
+                kit.pause(1)
+            continue
+        quiet = 0
+        left -= 1
+        var status = pl_result(pool.advance(pl_pool, pl_queue, event, pl_secret()))
+        if status == 0:
+            status = pl_check()
+        if status != 0:
+            return status
+    return 0
+
+func pl_step(op: Int, arg: Int) -> Int
+uses io, link:
+    if op == 0 || op == 11:
+        return pl_acquire(arg)
+    if op == 1:
+        return pl_cancel_wait(arg)
+    if op == 2:
+        return pl_query(arg)
+    if op == 3:
+        return pl_resume(arg)
+    if op == 4:
+        return pl_control(arg)
+    if op == 5:
+        return pl_finish(arg % PL_SIZE, false)
+    if op == 6 && arg > 100:
+        return pl_finish(arg % PL_SIZE, true)
+    if op == 7:
+        return pl_stale()
+    if op == 8:
+        return pl_kill(arg)
+    if op == 9:
+        return pl_pump(arg % 64)
+    if op == 10:
+        kit.pause(1 + arg % 4)
+    return 0
+
+// Give everything back and wait until the pool is whole again.
+func pl_settle() -> Int
+uses io, link:
+    var status = 0
+    for i in 0..<PL_SIZE:
+        if status == 0:
+            status = pl_finish(i, false)
+    while wt_count > 0 && status == 0:
+        status = pl_cancel_wait(0)
+    if status != 0:
+        return status
+    let until = r.now(pl_queue) + 8000i64
+    while r.now(pl_queue) < until:
+        status = pl_pump(8)
+        if status != 0:
+            return status
+        if pool.stats(pl_pool).idle == PL_SIZE:
+            if pl_finishing != 0 || r.active(pl_queue) != PL_SIZE:
+                return 229
+            return 0
+    return 230
+
+func pool_run() -> Int
+uses io, link:
+    var result = 0
+    var pos = 1
+    while pos + 1 < g.size() && pos < 300 && result == 0:
+        result = pl_step(g.at(pos) % 12, g.at(pos + 1))
+        if result == 0:
+            result = pl_check()
+        pos += 2
+    if result == 0:
+        result = pl_settle()
+    // A pool learns about a dead idle session only when somebody uses it.
+    if result == 0 && g.at(0) % 32 != 0 && pl_kills == 0:
+        return 0
+    // Start a fresh pool in the other cases.
+    pl_kills = 0
+    pool.stop(pl_pool, pl_queue)
+    if result == 0 && r.active(pl_queue) != 0:
+        result = 231
+    r.close(pl_queue)
+    wt_count = 0
+    pl_finishing = 0
+    for i in 0..<PL_SIZE:
+        lv_state[i] = LV_NONE
+    let started = pl_start()
+    if result == 0:
+        result = started
+    if result == 0:
+        result = pl_backends()
+    return result
+
+// Closed sessions must not stay behind in the server.
+func pl_backends() -> Int
+uses io, link:
+    let sql = "SELECT count(*)::text FROM campaign_sessions"
+    for i in 0..<200:
+        if fx.scalar(pl_admin, sql, pl_cell) == 1 && w.byte_at(pl_cell, 0) == 48 + PL_SIZE:
+            return 0
+        kit.pause(10)
+    return 232

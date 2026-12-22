@@ -12,8 +12,10 @@ import security_kit as kit
 var scratch: w.Buffer
 
 func main() -> Int
-uses io, link:
+uses alloc, io, link, mem:
     scratch = w.allocate(65536)
+    if g.selected("pool"):
+        return fx.run_local(pool_suite)
     if g.selected("dns"):
         return g.perform(g.Target(
             name: "dns",
@@ -63,5 +65,25 @@ uses io, link:
             seed: tls_seed,
             build: tls_build,
             run: tls_run
+        ))
+    if g.selected("reactor"):
+        return g.perform(g.Target(
+            name: "reactor",
+            streamed: false,
+            open: reactor_open,
+            close: reactor_close,
+            seed: reactor_seed,
+            build: reactor_build,
+            run: reactor_run
+        ))
+    if g.selected("server"):
+        return g.perform(g.Target(
+            name: "server",
+            streamed: false,
+            open: server_open,
+            close: server_close,
+            seed: server_seed,
+            build: server_build,
+            run: server_run
         ))
     return g.usage()

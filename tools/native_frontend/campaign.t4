@@ -41,6 +41,8 @@ const FIRST_RSS: Int = 6
 const LAST_RSS: Int = 7
 const CASES: Int = 8
 const CODES: Int = 64
+// Address space in pages after the first tenth of a run.
+const FIRST_MAP: Int = 9
 
 var input: w.Buffer
 var filled: Int
@@ -303,7 +305,8 @@ uses io:
         linux.close(fd)
         return sent == data.len as i64
 
-func resident() -> Int
+// A field of statm in pages, or -1.
+func memory(field: Int) -> Int
 uses io:
     let path = "/proc/self/statm\x00"
     unsafe:
@@ -313,14 +316,24 @@ uses io:
         let n = linux.read(fd, w.write_ptr(scratch, 0, 128), 128usize) as Int
         linux.close(fd)
         var i = 0
-        while i < n && w.byte_at(scratch, i) != 32:
+        for skip in 0..<field:
+            while i < n && w.byte_at(scratch, i) != 32:
+                i += 1
             i += 1
-        i += 1
         var pages = 0
         while i < n && w.byte_at(scratch, i) >= 48:
             pages = pages * 10 + w.byte_at(scratch, i) - 48
             i += 1
-        return pages * 4
+        return pages
+
+func resident() -> Int
+uses io:
+    return memory(1) * 4
+
+// Pages of address space. Each wire buffer is a mapping of its own.
+pub func mapped() -> Int
+uses io:
+    return memory(0)
 
 func count_failure(subject: borrow Target, code: Int) -> Int
 uses io:
@@ -384,6 +397,7 @@ uses io, link:
                 break
             if get(FIRST_RSS) == 0i64 && now * 10i64 >= ms:
                 set(FIRST_RSS, resident() as i64)
+                set(FIRST_MAP, mapped() as i64)
         ordinal += 1
         filled = 0
         if chance(45) || !recall():
@@ -393,15 +407,19 @@ uses io, link:
                 mutate_once()
         once(subject)
     set(LAST_RSS, resident() as i64)
+    let grown = mapped() as i64 - get(FIRST_MAP)
     if kit.descriptors() != files:
         kit.say("descriptors before: ", files)
         kit.say("descriptors after: ", kit.descriptors())
         filled = 0
         count_failure(subject, 9001)
     subject.close()
-    if get(LAST_RSS) - get(FIRST_RSS) > 32768i64:
+    if get(FIRST_RSS) > 0i64 && get(LAST_RSS) - get(FIRST_RSS) > 32768i64:
         filled = 0
         count_failure(subject, 9002)
+    if get(FIRST_MAP) > 0i64 && grown > 1024i64:
+        filled = 0
+        count_failure(subject, 9004)
     save(subject, "corpus-", seed, w.view(corpus, 0, kept * ENTRY))
     return 0
 

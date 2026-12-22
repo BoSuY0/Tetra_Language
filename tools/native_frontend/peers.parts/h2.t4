@@ -306,7 +306,11 @@ func h2_excused() -> Bool:
     while h2_stopped == 1 && pos + 9 <= h2_size:
         let size = (sent_word(pos) >> 8) as Int
         let kind = w.byte_at(h2_sent, pos + 3)
-        if kind == 7 && sent_word(pos + 9) != 0i64 || kind == 8 && sent_word(pos + 9) == 0i64:
+        let value = sent_word(pos + 9) & 2147483647i64
+        if kind == 7 && value != 0i64 || kind == 8 && value == 0i64:
+            return true
+        // HTTP/2 priority is obsolete. The library skips it without a check.
+        if kind == 2 || kind == 1 && w.byte_at(h2_sent, pos + 4) & 32 != 0:
             return true
         pos += 9 + size
     return false
