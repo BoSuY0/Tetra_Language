@@ -355,6 +355,15 @@ pub func next_row(x: inout Exchange) -> Bool:
     x.left -= 1
     return true
 
+// Release the storage of the last result, with every cell and later text. A chain that
+// walks many batches stays within its arena this way.
+pub func drop_rows(x: inout Exchange) -> void:
+    if x.rows > 0:
+        x.used = x.found
+    x.rows = 0
+    x.left = 0
+    x.row = -1
+
 // A column of the current row, counted from zero. NULL is an absent text.
 pub func cell(x: inout Exchange, column: Int) -> Text:
     if x.row < 0 || column < 0 || column >= x.columns:

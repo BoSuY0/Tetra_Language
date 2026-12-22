@@ -1,0 +1,116 @@
+// GET /orders/{id}, GET /orders and the streamed GET /orders.csv.
+module orders.read
+
+import orders.order as order
+import service.error as error
+import service.host as svc
+
+const BATCH: Int = 200
+
+pub func one(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    let id = try svc.path(x, "id")
+    w.id = try svc.long(x, id, "id", 1i64, 9223372036854775807i64)
+    svc.bind_long(x, w.id)
+    svc.bind_number(x, w.user)
+    // An order of another user looks exactly like a missing one.
+    return svc.query(
+        x,
+        "SELECT id, sku, quantity, total_cents, state FROM orders
+            WHERE id = $1 AND user_id = $2",
+        1,
+        send_one
+    )
+
+func send_one(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.missing)
+    member(x)
+    return svc.send<order.Work>(x, 200)
+
+func member(x: inout svc.Exchange) -> void:
+    svc.open_object(x, "")
+    let id = svc.cell_long(x, 0)
+    svc.field_long(x, "id", id)
+    let sku = svc.cell(x, 1)
+    svc.field(x, "sku", sku)
+    let quantity = svc.cell_number(x, 2)
+    svc.field_number(x, "quantity", quantity)
+    let total = svc.cell_long(x, 3)
+    svc.field_long(x, "total_cents", total)
+    let state = svc.cell(x, 4)
+    svc.field(x, "state", state)
+    svc.close_object(x)
+
+pub func page(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    w.batch = 20
+    let limit = try svc.query_value(x, "limit")
+    if !svc.is_absent(limit):
+        w.batch = try svc.integer(x, limit, "limit", 1, 100)
+    let after = try svc.query_value(x, "after")
+    if !svc.is_absent(after):
+        w.id = try svc.long(x, after, "after", 0i64, 9223372036854775807i64)
+    return jump_batch(x, w, send_page)
+
+func jump_batch(
+    x: inout svc.Exchange,
+    w: inout order.Work,
+    then: fn(inout svc.Exchange, inout order.Work) -> svc.Next<order.Work> throws svc.Error
+) -> svc.Next<order.Work>:
+    svc.bind_number(x, w.user)
+    svc.bind_long(x, w.id)
+    svc.bind_number(x, w.batch)
+    return svc.query(
+        x,
+        "SELECT id, sku, quantity, total_cents, state FROM orders
+            WHERE user_id = $1 AND id > $2 ORDER BY id LIMIT $3",
+        w.batch,
+        then
+    )
+
+func send_page(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    svc.open_object(x, "")
+    svc.open_array(x, "orders")
+    while svc.next_row(x):
+        member(x)
+        w.id = svc.cell_long(x, 0)
+    svc.close_array(x)
+    svc.field_long(x, "next", w.id)
+    svc.close_object(x)
+    return svc.send<order.Work>(x, 200)
+
+// Any number of rows in constant memory: read a batch, send it, wait until the client
+// took it, and forget it.
+pub func export(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    w.batch = BATCH
+    svc.set_header_word(x, "Content-Disposition", "attachment; filename=orders.csv")
+    return svc.stream(x, 200, "text/csv; charset=utf-8", export_head)
+
+func export_head(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    svc.write(x, "id,sku,quantity,total_cents,state\r\n")
+    return svc.flush(x, export_batch)
+
+func export_batch(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    return jump_batch(x, w, export_rows)
+
+func export_rows(x: inout svc.Exchange, w: inout order.Work)
+-> svc.Next<order.Work> throws svc.Error:
+    let count = svc.rows(x)
+    while svc.next_row(x):
+        for column in 0..<5:
+            if column > 0:
+                svc.write(x, ",")
+            let value = svc.cell(x, column)
+            svc.write_text(x, value)
+        svc.write(x, "\r\n")
+        w.id = svc.cell_long(x, 0)
+    svc.drop_rows(x)
+    if count < w.batch:
+        return svc.finish<order.Work>(x)
+    return svc.flush(x, export_batch)

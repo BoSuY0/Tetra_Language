@@ -818,7 +818,9 @@ uses io:
         broken: 0,
         first: 0,
         second: 0,
+        budget: 0,
         argument: absent(),
+        found: 0,
         ahead: 0,
         left: 0,
         row: -1,
@@ -862,6 +864,8 @@ uses io:
     f.until = far()
     f.wait = far()
     f.since = 0i64
+    f.limit = far()
+    f.patience = 0i64
     f.serial = h.serial
     f.ticket = pool.no_ticket()
     f.lease = pool.no_lease()

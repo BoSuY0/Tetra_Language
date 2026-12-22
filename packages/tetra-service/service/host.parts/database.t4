@@ -1,6 +1,8 @@
 // Leases, transactions and statements over lib.core.postgres.pool.
 module service.host
 
+const RECONNECT_MS: Int = 10
+
 func misuse<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
 uses alloc, io, link, mem:
     f.x.problem = error.problem(error.Reason.internal, http.STATE)
@@ -14,6 +16,7 @@ uses alloc, io, link, mem:
     if op == BEGIN || op == QUERY && !f.leased:
         f.implicit = op == QUERY
         f.retries = 0
+        f.patience = h.now + h.c.pool_wait_ms as i64
         acquire(h, f, index)
         return
     if op == QUERY:
@@ -40,12 +43,19 @@ uses alloc, io, link, mem:
 func acquire<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
 uses alloc, io, link, mem:
     f.ticket = pool.acquire(h.db, h.q, index, f.until + LEASE_SLACK_MS as i64)
+    // Canceled statements can cost every session at once. The pool reconnects within
+    // milliseconds, so wait for that, but not for a database that is really gone.
+    let recent = h.now - h.live_at < 1500i64
+    if f.ticket.status == pool.EMPTY && recent && h.now < f.patience:
+        f.phase = RECONNECTING
+        f.wait = h.now + RECONNECT_MS as i64
+        return
     if f.ticket.status != 0:
         failed(h, f, index, error.describe(fault.Operation.acquire, f.ticket.status))
         return
     f.phase = LEASING
     f.since = h.now
-    f.wait = h.now + h.c.pool_wait_ms as i64
+    f.wait = f.patience
     h.m.queued += 1i64
     let depth = pool.waiting(h.db)
     if depth > h.m.high:
@@ -87,6 +97,7 @@ uses alloc, io, link, mem:
     f.x.left = 0
     f.x.row = -1
     f.x.ahead = f.x.used
+    f.x.found = f.x.used
     f.phase = QUERYING
     f.wait = far()
     f.since = h.now
@@ -139,6 +150,7 @@ uses alloc, io, link, mem:
         // yet at BEGIN, so another session is safe. A sent statement is never repeated.
         if phase == BEGINNING && f.retries <= h.c.db_pool && h.now < f.until:
             f.retries += 1
+            f.patience = h.now + h.c.pool_wait_ms as i64
             acquire(h, f, index)
         else:
             var op = fault.Operation.query
@@ -187,8 +199,7 @@ uses alloc, io, link, mem:
 // discards the connection if a statement is still running.
 func release<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, code: Int) -> void
 uses io, link:
-    if f.phase == LEASING:
-        leave_queue(h, f)
+    leave_queue(h, f)
     if !f.leased:
         return
     f.leased = false

@@ -230,6 +230,7 @@ uses alloc, io, link, mem:
         draining: false,
         drain_until: 0i64,
         expired: false,
+        live_at: 0i64,
         waiting_upstream: 0,
         released: 0,
         inbox: wire.allocate(16384),
@@ -351,6 +352,10 @@ uses alloc, io, link, mem, runtime:
         close_host(h)
         return EXIT_START
     listening(h)
+    for i in 0..<h.app.job_count:
+        var job = job_at(h.app, i)
+        job.due = h.now + job.every_ms as i64
+        set_job(h.app, i, job)
     tick(h, cap)
     if index < 0:
         supervisor.announce(net.local_port(h.listener), 1)

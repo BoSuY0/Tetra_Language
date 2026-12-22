@@ -13,7 +13,11 @@ uses alloc, io, link, mem:
     f.x.answer = absent()
     if f.x.second == 0:
         rewrite(f.x)
-    f.wait = h.now + h.c.pool_wait_ms as i64
+    f.limit = f.until
+    if f.x.budget > 0:
+        f.limit = sooner(f.until, h.now + f.x.budget as i64)
+        f.x.budget = 0
+    f.wait = sooner(f.limit, h.now + h.c.pool_wait_ms as i64)
     checkout(h, f, index)
 
 func checkout<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
@@ -38,12 +42,12 @@ uses alloc, io, link, mem:
 func call_checkout<W>(h: inout Host<W>, f: inout Flow<W>) -> client.Call
 uses io, link:
     if f.upstream == 1:
-        return client.checkout(h.up1, h.now, f.until)
+        return client.checkout(h.up1, h.now, f.limit)
     if f.upstream == 2:
-        return client.checkout(h.up2, h.now, f.until)
+        return client.checkout(h.up2, h.now, f.limit)
     if f.upstream == 3:
-        return client.checkout(h.up3, h.now, f.until)
-    return client.checkout(h.up4, h.now, f.until)
+        return client.checkout(h.up3, h.now, f.limit)
+    return client.checkout(h.up4, h.now, f.limit)
 
 func call_step<W>(h: inout Host<W>, f: inout Flow<W>) -> client.Step
 uses io, link:
@@ -123,7 +127,7 @@ uses alloc, io, link, mem:
     let result = call_step(h, f)
     if result.state == client.WAIT:
         let slot = flow_slot(h, index)
-        events.watch(h.e, slot, result.fd, result.interest, f.until)
+        events.watch(h.e, slot, result.fd, result.interest, f.limit)
         return
     f.again = true
     if result.state == client.AGAIN:

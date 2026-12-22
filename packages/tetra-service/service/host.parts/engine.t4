@@ -16,6 +16,7 @@ const CALLING: Int = 10
 const RECEIVING: Int = 11
 const SENDING: Int = 12
 const FLUSHING: Int = 13
+const RECONNECTING: Int = 14
 
 const IDLE: Int = 1
 const ACTIVE: Int = 2
@@ -218,9 +219,18 @@ uses alloc, io, link, mem:
     var f = load(h, index)
     if f.phase == FREE:
         return
+    if f.phase == CALLING:
+        // The pool checks the limit of the call and frees its connection.
+        drive(h, f, index, cap)
+        return
     if h.now < f.until:
         if f.phase == SLEEPING:
             f.phase = RUNNING
+            drive(h, f, index, cap)
+            return
+        if f.phase == RECONNECTING:
+            f.phase = RUNNING
+            acquire(h, f, index)
             drive(h, f, index, cap)
             return
         if f.phase == LEASING || f.phase == QUEUED:
@@ -269,6 +279,8 @@ uses alloc, io, link, mem, runtime:
     events.watch(h.e, clock_slot(h), -1, 0, due)
     tel.sample(h.m, core.live_tasks(cap), 0i64)
     prune(h)
+    if h.database && is_live(h):
+        h.live_at = h.now
     if !h.draining:
         schedule(h)
     start_jobs(h, cap)

@@ -61,7 +61,9 @@ pub struct Exchange:
     broken: Int
     first: Int
     second: Int
+    budget: Int
     argument: Text
+    found: Int
     ahead: Int
     left: Int
     row: Int
@@ -152,6 +154,8 @@ struct Flow<W>:
     until: i64
     wait: i64
     since: i64
+    limit: i64
+    patience: i64
     serial: i64
     ticket: pool.Ticket
     lease: pool.Lease
@@ -226,6 +230,7 @@ struct Host<W>:
     draining: Bool
     drain_until: i64
     expired: Bool
+    live_at: i64
     waiting_upstream: Int
     released: Int
     inbox: wire.Buffer

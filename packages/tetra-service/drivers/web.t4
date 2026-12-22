@@ -1,0 +1,113 @@
+// Blocking HTTP calls for the drivers. Start sends a request; receive waits for its
+// answer. Several started calls run side by side on their own connections.
+module drivers.web
+
+import lib.core.http.session as http
+import lib.core.http.transport as transport
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+pub struct Reply:
+    pub status: Int
+    pub size: Int
+
+pub func connect(port: Int) -> http.Session
+uses io, link:
+    let limits = http.Limits(head_bytes: 8192, body_bytes: 1073741824, timeout_ms: 30000)
+    // The package manifest refuses the blocking dial to a computed port.
+    var socket = net.begin_connect(net.loopback4(port))
+    var status = net.finish_connect(socket)
+    while status == net.CONNECTING:
+        unsafe:
+            linux.syscall3(7u64, 0u64, 0u64, 1u64)
+        status = net.finish_connect(socket)
+    return http.from_connected(transport.from_socket(socket), limits)
+
+pub func start(
+    s: inout http.Session,
+    method: borrow String,
+    target: borrow String,
+    token: borrow String,
+    key: borrow String,
+    body: borrow String
+) -> Bool
+uses alloc, io, link, mem:
+    var status = http.begin_request(s, method, target, "localhost", body.len, true)
+    if token.len > 0:
+        let value = "Bearer " + token
+        status = status + http.add_header(s, "Authorization", value)
+    if key.len > 0:
+        status = status + http.add_header(s, "Idempotency-Key", key)
+    if body.len > 0:
+        status = status + http.add_header(s, "Content-Type", "application/json")
+    if status != 0 || http.send_head(s) != 0:
+        return false
+    if body.len > 0:
+        var data = w.allocate(body.len)
+        w.put_text(data, 0, body)
+        status = http.send_body(s, data, 0, body.len)
+        w.close(data)
+    return status == 0 && http.finish_body(s) == 0
+
+// Return the status and the body size. A negative status is a transport failure.
+pub func receive(s: inout http.Session, out: inout w.Buffer) -> Reply
+uses io, link:
+    let code = http.receive_response(s)
+    if code < 0:
+        return Reply(status: code, size: 0)
+    let size = http.read_all(s, out, 0, w.capacity(out))
+    if size < 0:
+        return Reply(status: size, size: 0)
+    return Reply(status: code, size: size)
+
+pub func call(
+    port: Int,
+    method: borrow String,
+    target: borrow String,
+    token: borrow String,
+    key: borrow String,
+    body: borrow String,
+    out: inout w.Buffer
+) -> Reply
+uses alloc, io, link, mem:
+    var s = connect(port)
+    var reply = Reply(status: -1, size: 0)
+    if start(s, method, target, token, key, body):
+        reply = receive(s, out)
+    http.close(s)
+    return reply
+
+pub func has(out: borrow w.Buffer, size: Int, text: borrow String) -> Bool:
+    for i in 0..<(size - text.len + 1):
+        if w.equals_text(out, i, text):
+            return true
+    return false
+
+// Read one line of a child's output pipe. Return its length.
+pub func line(fd: Int, out: inout w.Buffer) -> Int
+uses io:
+    var size = 0
+    while size < w.capacity(out):
+        let got = linux.read(fd as i64, w.write_ptr(out, size, 1), 1usize)
+        if got <= 0i64 && got != -linux.EINTR as i64:
+            return -1
+        if got == 1i64:
+            if w.byte_at(out, size) == 10:
+                return size
+            size += 1
+    return -1
+
+// The first number after a label.
+pub func number_after(out: borrow w.Buffer, size: Int, label: borrow String) -> i64:
+    for i in 0..<(size - label.len + 1):
+        if w.equals_text(out, i, label):
+            var total = -1i64
+            var at = i + label.len
+            while at < size && w.byte_at(out, at) >= 48 && w.byte_at(out, at) <= 57:
+                if total < 0i64:
+                    total = 0i64
+                total = total * 10i64 + (w.byte_at(out, at) - 48) as i64
+                at += 1
+            return total
+    return -1i64

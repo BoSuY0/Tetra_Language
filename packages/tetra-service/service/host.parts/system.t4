@@ -30,10 +30,11 @@ uses alloc, io, link, mem:
 func is_ready<W>(h: borrow Host<W>) -> Bool:
     if h.draining || h.m.resident >= h.m.budget:
         return false
-    if h.database:
-        let state = pool.stats(h.db)
-        return state.idle + state.leased > 0
-    return true
+    return !h.database || is_live(h)
+
+func is_live<W>(h: borrow Host<W>) -> Bool:
+    let state = pool.stats(h.db)
+    return state.idle + state.leased > 0
 
 const BOARD_BYTES: Int = 16384
 const BOARD_HALF: Int = 8192

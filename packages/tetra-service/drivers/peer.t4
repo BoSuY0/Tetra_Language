@@ -1,0 +1,228 @@
+// A local HTTPS peer for the drivers. It serves peer.pem from its directory, prints its
+// port and records every order number it is told. Single letters on standard input
+// change its behavior: o answers 200, f answers 503, h never answers, c closes without
+// an answer, w waits 200 ms, and r prints "calls distinct" to standard output.
+module drivers.peer
+
+import drivers.fixture as fx
+import lib.core.http.session as http
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import service.events as events
+
+struct Client:
+    session: http.Session
+    phase: Int
+    size: Int
+
+struct Peer:
+    e: events.Events
+    listener: net.TcpListener
+    context: tls.Context
+    table: w.Buffer
+    seen: w.Buffer
+    body: w.Buffer
+    mode: Int
+    calls: Int
+    distinct: Int
+    open: Int
+
+const CLIENTS: Int = 128
+const LISTENER: Int = 128
+const INPUT: Int = 129
+const FREE: Int = 0
+const HEAD: Int = 1
+const BODY: Int = 2
+const REPLY: Int = 3
+const DELAY: Int = 4
+const ORDERS: Int = 4000000
+
+func load(p: borrow Peer, index: Int) -> Client:
+    let size = sizeof(Client) as Int
+    unsafe:
+        let at = w.read_ptr(p.table, index * size, size) as *const Client
+        return at.read()
+
+func save(p: inout Peer, index: Int, client: Client) -> void:
+    let size = sizeof(Client) as Int
+    unsafe:
+        let at = w.write_ptr(p.table, index * size, size) as *mut Client
+        at.write(client)
+
+func far() -> i64:
+    return 4000000000000000i64
+
+func close(p: inout Peer, index: Int) -> void
+uses io, link:
+    var client = load(p, index)
+    events.release(p.e, index)
+    http.close(client.session)
+    client.phase = FREE
+    save(p, index, client)
+    p.open -= 1
+
+func accept(p: inout Peer) -> void
+uses io, link:
+    let limits = http.Limits(head_bytes: 8192, body_bytes: 65536, timeout_ms: 3000)
+    let session = http.accept_tls(p.listener, p.context, limits)
+    events.watch(p.e, LISTENER, net.listener_descriptor(p.listener), 1, far())
+    if session.status != 0:
+        var failed = session
+        http.close(failed)
+        return
+    for i in 0..<CLIENTS:
+        if load(p, i).phase == FREE:
+            save(p, i, Client(session: session, phase: HEAD, size: 0))
+            p.open += 1
+            drive(p, i)
+            return
+    var extra = session
+    http.close(extra)
+
+// Find the number after "order": and count each one once.
+func record(p: inout Peer, size: Int) -> void:
+    p.calls += 1
+    let key = "\"order\":"
+    for i in 0..<size:
+        if w.equals_text(p.body, i, key):
+            var number = 0
+            var at = i + key.len
+            while w.byte_at(p.body, at) >= 48 && w.byte_at(p.body, at) <= 57:
+                number = number * 10 + w.byte_at(p.body, at) - 48
+                at += 1
+            if number < ORDERS && w.byte_at(p.seen, number) == 0:
+                w.put_byte(p.seen, number, 1u8)
+                p.distinct += 1
+            return
+
+func answer(p: inout Peer, client: inout Client) -> Int:
+    var code = 200
+    if p.mode == 102:
+        code = 503
+    w.put_text(p.body, 0, "{\"ok\":true}")
+    let status = http.begin_response(client.session, code, 11, true)
+    if status != 0:
+        return status
+    http.add_header(client.session, "Content-Type", "application/json")
+    let queued = http.queue_response(client.session, p.body, 11)
+    if queued != 11:
+        return -1
+    client.phase = REPLY
+    return 0
+
+func drive(p: inout Peer, index: Int) -> void
+uses io, link:
+    var client = load(p, index)
+    while true:
+        var status = 0
+        if client.phase == HEAD:
+            status = http.receive_step(client.session)
+            if status == 0:
+                client.phase = BODY
+                client.size = 0
+                continue
+        else if client.phase == BODY:
+            let room = 65536 - client.size
+            // Order messages are small, so one shared buffer holds one body at a time.
+            status = http.read_step(client.session, p.body, client.size, room)
+            if status > 0:
+                client.size += status
+                continue
+            if status == 0:
+                record(p, client.size)
+                if p.mode == 99:
+                    close(p, index)
+                    return
+                if p.mode == 104 || p.mode == 119:
+                    client.phase = DELAY
+                    save(p, index, client)
+                    var until = far()
+                    if p.mode == 119:
+                        until = events.now(p.e) + 200i64
+                    events.watch(p.e, index, http.descriptor(client.session), 8192, until)
+                    return
+                if answer(p, client) != 0:
+                    close(p, index)
+                    return
+                continue
+        else:
+            status = http.flush_step(client.session)
+            if status == 0:
+                status = http.finish_step(client.session)
+            if status == 0:
+                client.phase = HEAD
+                continue
+        if status == http.AGAIN:
+            continue
+        save(p, index, client)
+        if status != http.PENDING:
+            close(p, index)
+            return
+        let fd = http.descriptor(client.session)
+        events.watch(p.e, index, fd, http.interest(client.session), far())
+        return
+
+func control(p: inout Peer) -> Bool
+uses io, link:
+    var data = w.allocate(8)
+    let got = linux.read(0i64, w.write_ptr(data, 0, 1), 1usize)
+    let letter = w.byte_at(data, 0)
+    w.close(data)
+    if got <= 0i64:
+        return false
+    if letter == 114:
+        fx.note("", (p.calls as i64) * 10000000i64 + p.distinct as i64)
+    else:
+        p.mode = letter
+    return true
+
+func main() -> Int
+uses io, link:
+    var p = Peer(
+        e: events.open(130),
+        listener: net.tcp_listen(net.loopback4(0), 128, 1000),
+        context: tls.server_context("peer.pem\x00", "peer.key\x00"),
+        table: w.allocate(CLIENTS * sizeof(Client) as Int),
+        seen: w.allocate(ORDERS),
+        body: w.allocate(65536),
+        mode: 111,
+        calls: 0,
+        distinct: 0,
+        open: 0
+    )
+    if !net.ignore_sigpipe() || p.listener.status != 0 || p.context.status != 0:
+        return 1
+    fx.note("port", net.local_port(p.listener) as i64)
+    events.watch(p.e, LISTENER, net.listener_descriptor(p.listener), 1, far())
+    events.watch(p.e, INPUT, 0, 1, far())
+    var scratch = w.allocate(64)
+    while true:
+        let time = events.now(p.e)
+        let event = events.poll(p.e, time)
+        if event.slot == events.NONE:
+            wait(p.e, scratch, events.next_due(p.e, time) - time)
+        else if event.slot == LISTENER:
+            accept(p)
+        else if event.slot == INPUT:
+            if !control(p):
+                return 0
+            events.watch(p.e, INPUT, 0, 1, far())
+        else:
+            var client = load(p, event.slot)
+            if client.phase == DELAY:
+                if !event.timeout || answer(p, client) != 0:
+                    close(p, event.slot)
+                    continue
+                save(p, event.slot, client)
+            drive(p, event.slot)
+    return 0
+
+func wait(e: borrow events.Events, scratch: inout w.Buffer, ms: i64) -> void
+uses io:
+    unsafe:
+        let row = w.write_ptr(scratch, 0, 8) as *mut i32
+        row.write(events.descriptor(e))
+        __method.write(row.offset(1isize), 1)
+        linux.syscall3(7u64, row as u64, 1u64, ms as u64)

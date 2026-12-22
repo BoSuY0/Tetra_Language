@@ -77,6 +77,13 @@ pub func sleep<W>(
         x.broken = msg.INVALID
     return chain(SLEEP, then)
 
+// Give the next fetch or submit less time than the request has left, so that a step
+// can still act on a peer that does not answer.
+pub func within(x: inout Exchange, ms: Int) -> void:
+    x.budget = ms
+    if ms < 1:
+        x.broken = msg.INVALID
+
 // GET a target such as "/stock/7" from the configured upstream 1 to 4. The next step
 // reads answer_status and answer_body. Not allowed while a transaction is open.
 pub func fetch<W>(
