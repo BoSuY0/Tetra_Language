@@ -2,9 +2,12 @@
 // a new process image, even with --jobs=1 and after a previous failure.
 module driver.tests
 
+import driver.capsule as cap
 import driver.case_host as workers
+import driver.paths as paths
 import driver.results as results
 import driver.sources as sources
+import driver.spelling as str
 import driver.target_matrix as matrix
 import frontend.parts as parts
 import lib.core.wire as wire
@@ -34,6 +37,27 @@ uses io:
         i += 1
     return false
 
+// A project directory contributes its declared source roots. Without a
+// source list every directory below the project root is a source root.
+func add(input: wire.View) -> Int
+uses io:
+    let dir = paths.clean(input)
+    var file = 0
+    if paths.kind(dir) == 4:
+        file = paths.capsule(dir)
+    if file == 0 || paths.kind(file) != 8:
+        return sources.add(input)
+    let doc = cap.load(file)
+    var row = cap.first(doc, cap.SOURCE)
+    if row == 0:
+        return sources.add(input)
+    while row != 0:
+        let root = paths.join(dir, cap.key(row))
+        if paths.kind(root) != 0:
+            sources.add(str.text(root))
+        row = cap.next(row)
+    return doc
+
 pub func prepare() -> Int
 uses io:
     cases.parse()
@@ -41,11 +65,12 @@ uses io:
     if status >= 0:
         return status
     sources.testing()
+    str.start()
     if host.test_paths() == 0:
-        sources.add(wire.text_view("."))
+        add(wire.text_view("."))
     var i: Int = 0
     while i < host.test_paths():
-        sources.add(host.test_input(i))
+        add(host.test_input(i))
         i += 1
     let count = sources.finish()
     results.start()

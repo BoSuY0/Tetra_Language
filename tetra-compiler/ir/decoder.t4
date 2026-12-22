@@ -7,10 +7,12 @@ import ir.memory as graph
 import ir.reader as reader
 import ir.render_wire as shaders
 import ir.spans as spans
+import ir.surface as surface
+import runtime.column as column
 import runtime.host as host
 import sema.symbols as sym
 
-var operators: [14]Int
+var operators: [19]Int
 var labels: [2048]Int
 var inputs: [2048]Int
 var seen: [2048]Int
@@ -24,13 +26,32 @@ var top: Int
 var calls: [65536]Int
 var owners: [65536]Int
 var n_calls: Int
+// Two bits per parameter: a scalar, or a span of bytes, halves or words.
+// Calls precede functions in this table.
+var shapes: ptr
+var declared: Int
 var callable: [65536]Int
 var active: Int
 var allowance: Int
+var entry_name: Int
 var blocks: Int
 
 pub func stdout() -> Bool:
     return allowance & 1 != 0
+
+func shape_of(i: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if shapes == nil:
+        return 0
+    return column.read(shapes, i)
+
+func keep_shape(i: Int, shape: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if shapes == nil:
+        shapes = column.reserve(131072)
+    return column.write(shapes, i, shape)
 
 func operator(op: Int, text: borrow String) -> Int
 uses io:
@@ -48,14 +69,33 @@ uses io:
     let argc = reader.count(16)
     if n_calls >= 65536:
         return host.fail("TSIR: call limit")
-    var i: Int = 0
-    while i < argc:
-        reference()
-        i += 1
-    calls[n_calls] = ir.emit(ir.CALL, t, argc)
+    var shape = 0
+    var words = argc
+    for i in 0..<argc:
+        let ref0 = spans.operand(top)
+        spans.load(ref0)
+        if graph.kind(ref0) != 1:
+            ir.emit(ir.LOCAL, spans.bound(ref0), 0)
+            shape = shape | (graph.view(graph.kind(ref0)) - 6) << i * 2
+            words += 1
+    keep_shape(n_calls, shape)
+    calls[n_calls] = ir.emit(ir.CALL, t, words)
     owners[n_calls] = active
     n_calls += 1
     return 0
+
+func packet(wait: Bool) -> Int
+uses io:
+    if wait:
+        reader.require_word(1)
+        let request = graph.packet(0, spans.operand(top))
+        return surface.attach(entry_name, spans.base(request), 0, 0, true)
+    reader.require_word(3)
+    let words = graph.packet(0, spans.operand(top))
+    let bytes = graph.packet(1, spans.operand(top))
+    let reply = graph.packet(2, spans.operand(top))
+    return surface.attach(entry_name, spans.base(words), spans.base(bytes), spans.base(reply),
+        false)
 
 func integer_kind() -> Int
 uses io:
@@ -70,7 +110,7 @@ uses io:
 
 func instruction(f: Int, b: Int, index: Int) -> Int
 uses io:
-    let op = reader.count(graph.LITERAL)
+    let op = reader.count(graph.WAIT)
     if op == 0 || op == 17:
         return host.fail("TSIR: unknown opcode")
     let effects = sym.effect(active)
@@ -80,6 +120,13 @@ uses io:
         spans.literal(f, b, index, top + 1, op == 15)
         top += 1
         return top
+    if op >= graph.EXCHANGE:
+        if effects & 10 != 10:
+            return host.fail("TSIR: missing Surface effects")
+        packet(op == graph.WAIT)
+        top += 1
+        graph.define(top, 1, 0)
+        return ir.emit(ir.SAVE, spans.base(top), 0)
     if op >= graph.NEW:
         if effects & 2 == 0 || (op == graph.NEW || op == graph.DROP) && effects & 4 == 0:
             return host.fail("TSIR: missing buffer effects")
@@ -101,7 +148,19 @@ uses io:
         reader.require_word(0)
         ir.emit(ir.IMM, unsigned, 1)
     else if op == 18:
-        reader.require_word(25)
+        let numeric = reader.count(25)
+        if numeric >= 12 && numeric <= 16:
+            reader.require_word(3)
+            reader.require_word(numeric / 15 * 3)
+            reader.require_word(2)
+            reference()
+            reference()
+            ir.emit(ir.BINARY, operators[numeric + 2], 1)
+            top += 1
+            graph.define(top, 1, 0)
+            return ir.emit(ir.SAVE, spans.base(top), 0)
+        if numeric != 25:
+            return host.fail("TSIR: unsupported or inconsistent field")
         let source = integer_kind()
         let target = integer_kind()
         reader.require_word(1)
@@ -148,6 +207,29 @@ uses io:
     n_edges += 1
     return dest
 
+func carried(i: Int) -> Int
+uses io:
+    let k = shape_of(65536 + active) >> i * 2 & 3
+    if k == 0:
+        return 1
+    return k + 6
+
+// A span reaches the callee with the bound of the caller's buffer.
+func arguments(name: Int) -> Int
+uses io:
+    declared = reader.count(16)
+    var shape = 0
+    for i in 0..<declared:
+        let k = reader.count(9)
+        if k != 1 && k < 7:
+            return host.fail("TSIR: unsupported or inconsistent field")
+        if k != 1:
+            shape = shape | (k - 6) << i * 2
+            sym.parameter(active, name, 19)
+        sym.parameter(active, name, 1)
+    keep_shape(65536 + active, shape)
+    return declared
+
 func block(f: Int, b: Int) -> Int
 uses io:
     labels[b] = ir.pc()
@@ -156,17 +238,23 @@ uses io:
     graph.enter()
     top = reader.count(256)
     inputs[b] = top
-    if b == 0 && top != sym.size(active):
+    if b == 0 && top != declared:
         return host.fail("TSIR: invalid entry arguments")
     var i: Int = 0
+    var depth = sym.size(active) + 1
     while i < top:
         let k = reader.count(9)
-        if k == 0 || b == 0 && k != 1:
+        if k == 0 || b == 0 && k != carried(i):
             return host.fail("TSIR: invalid entry carrier")
         graph.parameter(b, i, k)
         if b == 0:
-            ir.emit(ir.LOCAL, 8 * (top - i + 1), 0)
+            ir.emit(ir.LOCAL, 8 * depth, 0)
             ir.emit(ir.SAVE, spans.base(i + 1), 0)
+            depth -= 1
+            if k != 1:
+                ir.emit(ir.LOCAL, 8 * depth, 0)
+                ir.emit(ir.SAVE, spans.bound(i + 1), 0)
+                depth -= 1
         i += 1
     graph.shape(b, top)
     let n = reader.count(8192)
@@ -263,14 +351,10 @@ uses io:
     if previous != 0 && !lex.before(previous, name):
         return host.fail("TSIR: unordered functions")
     active = sym.declare(2, name, 3, false)
-    let argc = reader.carriers(16)
-    var i: Int = 0
-    while i < argc:
-        sym.parameter(active, name, 1)
-        i += 1
+    arguments(name)
     reader.require_word(1)
-    let effects = reader.count(7)
-    if effects & 1 > allowance:
+    let effects = reader.count(15)
+    if effects & 9 & ~allowance != 0:
         return host.fail("TSIR: undeclared capability")
     sym.signature(active, 1, effects, 0)
     if reader.count(1) == 1:
@@ -285,7 +369,7 @@ uses io:
     graph.prepare(blocks)
     n_edges = 0
     var maximum: Int = 0
-    i = 0
+    var i = 0
     while i < blocks:
         let slots = block(f, i)
         if slots > maximum:
@@ -301,7 +385,8 @@ uses io:
     while i < n_calls:
         let pc = calls[i]
         let id = sym.lookup_from(2, 2, ir.arg(pc))
-        if sym.size(id) != ir.aux(pc) || sym.effect(id) & sym.effect(owners[i]) != sym.effect(id):
+        if sym.size(id) != ir.aux(pc) || shape_of(65536 + id) != shape_of(i) ||
+           sym.effect(id) & sym.effect(owners[i]) != sym.effect(id):
             return host.fail("TSIR: call signature mismatch")
         ir.patch(pc, id)
         i += 1
@@ -321,13 +406,19 @@ uses io:
     operator(11, "<=")
     operator(12, ">")
     operator(13, ">=")
+    operator(14, "&")
+    operator(15, "|")
+    operator(16, "^")
+    operator(17, "<<")
+    operator(18, ">>")
     let entry = reader.identifier()
-    allowance = reader.count(33)
-    let family = allowance & 62
-    if family == 24 || family == 32:
+    entry_name = entry
+    allowance = reader.count(65)
+    let family = allowance & 126
+    if family == 24 || family == 32 || family == 64:
         host.units(allowance)
         return entry
-    if family != 0:
+    if family != 0 && family != 8:
         return host.fail("TSIR: invalid capabilities")
     let count = reader.count(4096)
     var previous: Int = 0

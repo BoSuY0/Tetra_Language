@@ -28,6 +28,7 @@ import link.fixups as links
 import link.image as bin
 import link.linux32 as elf
 import link.objects as objects
+import link.reloc as place
 import link.tobj as tobj
 import opt.lifetime as lifetime
 import runtime.host as host
@@ -35,6 +36,7 @@ import sema.symbols as sym
 
 var bounds: Int
 var scalar_fail: Int
+var exhausted_fail: Int
 
 func invoke(tag: Int, id: Int, args: Int) -> Int:
     var count = args
@@ -88,6 +90,9 @@ uses io:
         return bin.pair(0xc9, 0xc3)
     if tag == ir.POP:
         return ops.adjust(8)
+    if tag == ir.PANIC && a == ir.EXHAUSTED:
+        bin.byte0(0xe9)
+        return links.relative(exhausted_fail)
     if tag == ir.UNWIND:
         return ops.adjust(a * 8)
     if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC:
@@ -210,6 +215,7 @@ uses io:
     else if host.object():
         tobj.begin()
     else:
+        place.export_reject_imports()
         elf.header(size)
         arena.initialize()
         objects.initialize()
@@ -223,13 +229,17 @@ uses io:
         linux.exit()
     island_faults.emit(bounds)
     scalar_fail = bounds
-    if !host.kernel() && scalar.required():
+    exhausted_fail = bounds
+    if !host.kernel() && (scalar.required() || scalar.exhausted()):
         var shutdown = bounds
         if host.relocatable() || host.object():
             shutdown = bin.pos()
             ops.move(0, scalar.EXIT)
             linux.exit()
-        scalar_fail = island_faults.report(scalar.diagnostic(), shutdown)
+        if scalar.required():
+            scalar_fail = island_faults.report(scalar.diagnostic(), shutdown)
+        if scalar.exhausted():
+            exhausted_fail = island_faults.report(scalar.mismatch(), shutdown)
     objects.emit()
     let serial = plan.sequential()
     var scoped = false
@@ -238,6 +248,8 @@ uses io:
     var i: Int = 0
     while i < ir.pc():
         let b = ir.aux(i)
+        if place.place_divided() && ir.op(i) == ir.ENTER:
+            place.place_enter(b)
         if host.kernel() && ir.op(i) == ir.ENTER && (attrs.naked(b) || attrs.interrupt(b)):
             i = raw(b, i)
             continue
@@ -253,6 +265,8 @@ uses io:
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             arena.checkpoint(byte_scope)
         i += 1
+    if host.relocatable():
+        place.place_enter(0)
     links.label(ir.pc())
     if host.relocatable():
         return library.finish(size)

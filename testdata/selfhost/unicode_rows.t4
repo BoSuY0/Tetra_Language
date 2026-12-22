@@ -1,0 +1,342 @@
+// Check official Unicode rows against the public text model.
+// Usage: unicode_rows bidi|line|grapheme FILE. Prints "passed ROWS", or the
+// first "wrong ROW CHECK" or "malformed ROW" and exits 1.
+// Check 1 is the call result. Later checks number the levels, orders or breaks.
+module unicode_rows
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.text as text
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+const SCALARS: Int = 256
+
+var raw: w.Buffer
+var field: Int
+var values: [1024]Int
+var count: Int
+
+func space(c: Int) -> Bool:
+    return c == 32 || c == 9 || c == 13
+
+func trim(v: w.View) -> w.View
+uses io:
+    var first = 0
+    var last = v.len
+    while first < last && space(w.view_byte(v, first)):
+        first += 1
+    while last > first && space(w.view_byte(v, last - 1)):
+        last -= 1
+    return paths.slice(v, first, last)
+
+func token(v: w.View) -> w.View
+uses io:
+    // The next space-separated token at the shared field position.
+    while field < v.len && space(w.view_byte(v, field)):
+        field += 1
+    let first = field
+    while field < v.len && !space(w.view_byte(v, field)):
+        field += 1
+    return paths.slice(v, first, field)
+
+func number(v: w.View, base: Int, most: Int) -> Int
+uses io:
+    if v.len == 0:
+        return -1
+    var n = 0
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        var d = 99
+        if c >= 48 && c <= 57:
+            d = c - 48
+        if c >= 65 && c <= 70:
+            d = c - 55
+        if d >= base || n > most:
+            return -1
+        n = n * base + d
+    if n > most:
+        return -1
+    return n
+
+func scalar(v: w.View) -> Int
+uses io:
+    let n = number(v, 16, 1114111)
+    if n >= 55296 && n <= 57343:
+        return -1
+    return n
+
+func mark(v: w.View) -> Int
+uses io:
+    // The multiplication sign forbids a break and the division sign allows it.
+    if v.len != 2 || w.view_byte(v, 0) != 195:
+        return -1
+    if w.view_byte(v, 1) == 151:
+        return 0
+    if w.view_byte(v, 1) == 183:
+        return 1
+    return -1
+
+func width(c: Int) -> Int:
+    if c < 128:
+        return 1
+    if c < 2048:
+        return 2
+    if c < 65536:
+        return 3
+    return 4
+
+func encode(dst: inout []u8, at: Int, c: Int) -> Int
+uses mem:
+    let n = width(c)
+    if n == 1:
+        dst[at] = c as u8
+        return n
+    var rest = c
+    var i = n - 1
+    while i > 0:
+        dst[at + i] = (128 + rest % 64) as u8
+        rest = rest / 64
+        i -= 1
+    if n == 2:
+        dst[at] = (192 + rest) as u8
+    else if n == 3:
+        dst[at] = (224 + rest) as u8
+    else:
+        dst[at] = (240 + rest) as u8
+    return n
+
+func hard(c: Int) -> Bool:
+    return c >= 10 && c <= 13 || c == 133 || c == 8232 || c == 8233
+
+func bytes_of(scalars: Int) -> Int:
+    var n = 0
+    for i in 0..<scalars:
+        n += width(values[i])
+    return n
+
+func breaks(v: w.View) -> Bool
+uses io:
+    // Scalars go to values[0..], their leading markers to values[SCALARS..].
+    count = 0
+    field = 0
+    let first = mark(token(v))
+    if first < 0:
+        return false
+    values[SCALARS] = first
+    while true:
+        let c = token(v)
+        if c.len == 0:
+            return count > 0 && values[SCALARS + count] == 1
+        let n = scalar(c)
+        let m = mark(token(v))
+        if n < 0 || m < 0 || count + 1 >= SCALARS:
+            return false
+        values[count] = n
+        count += 1
+        values[SCALARS + count] = m
+    return false
+
+func line_row(v: w.View) -> Int
+uses alloc, io, mem:
+    if !breaks(v) || values[SCALARS] != 0:
+        return -1
+    let size = bytes_of(count)
+    var storage: []u8 = core.make_u8(size)
+    var input: []u8 = core.make_u8(size)
+    var at = 0
+    for i in 0..<count:
+        at += encode(input, at, values[i])
+    var buf: text.TextBuffer = text.buffer_init(storage)
+    var caret: text.TextCursor = text.caret_start(buf)
+    let edit = text.insert_bytes(buf, caret, __method.borrow(input.window(0, size)))
+    var scalars: []i32 = core.make_i32((count + 1) * 2)
+    var classes: []i32 = core.make_i32(count)
+    var found: []i32 = core.make_i32(count + 1)
+    var area: text.LineBreakWorkspace = text.line_break_workspace(scalars, classes, found)
+    let result = text.line_break_resolve(buf, area)
+    if !edit.ok || !result.ok || result.scalar_count != count:
+        return 1
+    for i in 0..<count + 1:
+        var want = text.line_break_prohibited()
+        if values[SCALARS + i] == 1:
+            want = text.line_break_allowed()
+            if i == count || i > 0 && hard(values[i - 1]):
+                want = text.line_break_mandatory()
+        if area.breaks[i] != want:
+            return i + 2
+    return 0
+
+func grapheme_row(v: w.View) -> Int
+uses alloc, io, mem:
+    if !breaks(v):
+        return -1
+    let size = bytes_of(count)
+    var storage: []u8 = core.make_u8(size)
+    var input: []u8 = core.make_u8(size)
+    var at = 0
+    for i in 0..<count:
+        at += encode(input, at, values[i])
+    var buf: text.TextBuffer = text.buffer_init(storage)
+    var caret: text.TextCursor = text.caret_start(buf)
+    let edit = text.insert_bytes(buf, caret, __method.borrow(input.window(0, size)))
+    if !edit.ok:
+        return 1
+    // A break is never allowed inside the encoding of one scalar.
+    at = 0
+    var next = 0
+    for offset in 0..<size + 1:
+        let want = offset == next && values[SCALARS + at] == 1
+        if text.grapheme_break_at(buf, offset) != want:
+            return offset + 2
+        if offset == next && at < count:
+            next += width(values[at])
+            at += 1
+    return 0
+
+func part(v: w.View, index: Int) -> w.View
+uses io:
+    var first = 0
+    for i in 0..<index + 1:
+        var last = first
+        while last < v.len && w.view_byte(v, last) != 59:
+            last += 1
+        if i == index:
+            return trim(paths.slice(v, first, last))
+        first = last + 1
+        if first > v.len:
+            return paths.slice(v, 0, 0)
+    return paths.slice(v, 0, 0)
+
+func bidi_row(v: w.View) -> Int
+uses alloc, io, mem:
+    var separators = 0
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 59:
+            separators += 1
+    let direction = number(part(v, 1), 10, 2)
+    let paragraph = number(part(v, 2), 10, 1)
+    if separators != 4 || direction < 0 || paragraph < 0:
+        return -1
+    count = 0
+    field = 0
+    let source = part(v, 0)
+    while true:
+        let c = token(source)
+        if c.len == 0:
+            break
+        let n = scalar(c)
+        if n < 0 || count >= SCALARS:
+            return -1
+        values[count] = n
+        count += 1
+    // Levels use one more than their value, so zero is a removed scalar.
+    field = 0
+    let levels = part(v, 3)
+    var visible = 0
+    for i in 0..<count:
+        let c = token(levels)
+        if c.len == 1 && w.view_byte(c, 0) == 120:
+            values[SCALARS + i] = 0
+        else:
+            let n = number(c, 10, 126)
+            if n < 0:
+                return -1
+            values[SCALARS + i] = n + 1
+            visible += 1
+    if count == 0 || token(levels).len != 0:
+        return -1
+    field = 0
+    let orders = part(v, 4)
+    for i in 0..<visible:
+        let n = number(token(orders), 10, count - 1)
+        if n < 0 || values[SCALARS + n] == 0:
+            return -1
+        values[SCALARS * 2 + i] = n
+    if token(orders).len != 0:
+        return -1
+    let size = bytes_of(count)
+    var storage: []u8 = core.make_u8(size)
+    var input: []u8 = core.make_u8(size)
+    var at = 0
+    for i in 0..<count:
+        at += encode(input, at, values[i])
+    var buf: text.TextBuffer = text.buffer_init(storage)
+    var caret: text.TextCursor = text.caret_start(buf)
+    let edit = text.insert_bytes(buf, caret, __method.borrow(input.window(0, size)))
+    var scalars: []i32 = core.make_i32((count + 1) * 2)
+    var visual: []i32 = core.make_i32(count * 2)
+    var scratch: []i32 = core.make_i32(448 + count)
+    var area: text.BidiWorkspace = text.bidi_workspace(scalars, visual, scratch)
+    let result = text.bidi_resolve(buf, direction, area)
+    if !edit.ok || result.error != text.error_none() || result.scalar_count != count ||
+       result.paragraph_level != paragraph ||
+       text.bidi_visual_count(area, count) != visible:
+        return 1
+    for i in 0..<count:
+        if area.visual[i * 2] != values[SCALARS + i] - 1:
+            return i + 2
+    for i in 0..<visible:
+        if area.visual[i * 2 + 1] != values[SCALARS * 2 + i]:
+            return i + count + 2
+    return 0
+
+func report(word: borrow String, row: Int, check: Int) -> Int
+uses io:
+    bin.rewind(0)
+    s.emit(s.literal(word))
+    bin.byte0(32)
+    bin.number(row)
+    if check > 0:
+        bin.byte0(32)
+        bin.number(check)
+    bin.byte0(10)
+    return bin.send(1)
+
+func main() -> Int
+uses alloc, io, mem:
+    s.start()
+    host.read_args()
+    let first = host.next_arg(0)
+    let mode = s.intern(host.argument_view(first))
+    let path = s.intern(host.argument_view(host.next_arg(first)))
+    raw = w.allocate(16777216)
+    let size = files.read(-100, s.text(path), raw)
+    if size <= 0:
+        return host.fail("unreadable Unicode rows")
+    if text.unicode_version_major() != 17 || text.unicode_version_minor() != 0 ||
+       text.unicode_version_patch() != 0:
+        report("version", text.unicode_version_major(), 0)
+        return 1
+    let v = w.view(raw, 0, size)
+    var at = 0
+    var rows = 0
+    while at < size:
+        let whole = paths.slice(v, at, lines.end(v, at))
+        at += whole.len + 1
+        var last = 0
+        while last < whole.len && w.view_byte(whole, last) != 35:
+            last += 1
+        let row = trim(paths.slice(whole, 0, last))
+        if row.len > 0:
+            var result = 0
+            if s.is(mode, "bidi"):
+                result = bidi_row(row)
+            else if s.is(mode, "line"):
+                result = line_row(row)
+            else if s.is(mode, "grapheme"):
+                result = grapheme_row(row)
+            else:
+                return host.fail("unknown Unicode test")
+            if result < 0:
+                report("malformed", rows, 0)
+                return 1
+            if result > 0:
+                report("wrong", rows, result)
+                return 1
+            rows += 1
+    report("passed", rows, 0)
+    return 0

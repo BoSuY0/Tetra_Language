@@ -218,6 +218,10 @@ uses io:
     returned(id)
     return bin.byte0(10)
 
+func foreign(unit: Int, ty: Int) -> Bool:
+    return sym.record(ty) && sym.owner(ty - 32) != unit
+
+// A conformance between imported names keeps their source spelling.
 pub func implementations(unit: Int) -> Int
 uses io:
     var i = 1
@@ -227,9 +231,20 @@ uses io:
         if methods.provider(i) == unit && sym.accessible(spec) &&
            (!sym.record(ty) || sym.accessible(ty - 32)):
             bin.raw("impl ")
-            type_name(ty, sym.token(spec))
-            bin.raw(": ")
-            sig.token(sym.token(spec))
+            let t = methods.statement(i)
+            var first = t
+            while lex.line(first - 1) == lex.line(t) && !lex.eq(first, "impl"):
+                first -= 1
+            if lex.eq(first, "impl") && (foreign(unit, ty) || sym.owner(spec) != unit):
+                sig.imported(first + 1)
+                bin.raw(": ")
+                while !lex.eq(first, ":"):
+                    first += 1
+                sig.imported(first + 1)
+            else:
+                type_name(ty, sym.token(spec))
+                bin.raw(": ")
+                sig.token(sym.token(spec))
             bin.raw("\n\n")
         i += 1
     return bin.pos()

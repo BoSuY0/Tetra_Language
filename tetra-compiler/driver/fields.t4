@@ -127,7 +127,9 @@ uses io:
             quotes[count] = c == 34
             if c == 34:
                 i = quoted(s, i)
-                if i < s.len && !space(wire.view_byte(s, i)):
+                let after = wire.view_byte(s, i)
+                // Native lists can close or separate a quoted item directly.
+                if i < s.len && !space(after) && after != 44 && after != 93:
                     fail("expected space after quoted value")
             else:
                 i = bare(s, i)

@@ -731,6 +731,70 @@ uses io, mem:
         field.write(0usize)
         return release(data, bytes - 16usize)
 
+// Skip one encoded element shape. Zero reports a malformed trailer.
+func shape_end(record: *mut u64, at: usize, last: usize, depth: Int) -> usize
+uses mem:
+    if at >= last || depth > 32:
+        return 0usize
+    unsafe:
+        let kind = record.offset(at as isize).read()
+        if kind == 2u64:
+            return shape_end(record, at + 1usize, last, depth + 1)
+        if kind & 3u64 != 3u64:
+            return at + 1usize
+        var next = at + 1usize
+        var i = 0u64
+        while i < kind >> 2u64:
+            next = shape_end(record, next + 1usize, last, depth + 1)
+            if next == 0usize:
+                return 0usize
+            i += 1u64
+        return next
+
+// Release every element of an owned slice before its backing.
+func retire_items(cell: usize, record: *mut u64, at: usize, last: usize) -> Int
+uses io, mem:
+    unsafe:
+        let value = (cell as *mut usize).read()
+        if value == 0usize:
+            return 1
+        if lookup(value + 8usize) == 0usize:
+            return 0
+        let n = ((value - 8usize) as *mut u32).read() as usize
+        var i = 0usize
+        while i < n:
+            if retire_shape(value + 8usize + i * 8usize, record, at, last) == 0:
+                return 0
+            i += 1usize
+        return retire(cell)
+
+// Release one stored owner by its shape. An empty slot owns nothing.
+func retire_shape(cell: usize, record: *mut u64, at: usize, last: usize) -> Int
+uses io, mem:
+    unsafe:
+        let kind = record.offset(at as isize).read()
+        if kind == 0u64:
+            return retire(cell)
+        if kind == 1u64:
+            return retire_closure(cell)
+        let value = (cell as *mut usize).read()
+        if value == 0usize:
+            return 1
+        if kind == 2u64:
+            return retire_items(cell, record, at + 1usize, last)
+        var next = at + 1usize
+        var i = 0u64
+        while i < kind >> 2u64:
+            let offset = record.offset(next as isize).read() as usize
+            if retire_shape(value + offset * 8usize, record, next + 1usize, last) == 0:
+                return 0
+            next = shape_end(record, next + 1usize, last, 0)
+            i += 1u64
+        // The private descriptor of a box is one word below its first field.
+        let slot = cell as *mut usize
+        slot.write(value - 8usize)
+        return retire(cell)
+
 // Only a managed closure carries both high bits. A scalar snapshot
 // contains a code address, captured words and a zero-length trailer.
 // Validate the exact allocation and its trailer before following offsets.
@@ -758,11 +822,16 @@ uses io, mem:
         var i = words - 1usize - count
         while i < words - 1usize:
             let item = record.offset(i as isize).read() as usize
-            let offset = item >> 1usize
+            let offset = item >> 2usize
             if offset == 0usize || offset >= words - 1usize - count:
                 return 0
             let slot = data + offset * 8usize
-            if item & 1usize != 0usize:
+            if item & 2usize != 0usize:
+                let end = shape_end(record, i + 1usize, words - 1usize, 0)
+                if end == 0usize || retire_items(slot, record, i + 1usize, words - 1usize) == 0:
+                    return 0
+                i = end - 1usize
+            else if item & 1usize != 0usize:
                 if retire_closure(slot) == 0:
                     return 0
             else if retire(slot) == 0:

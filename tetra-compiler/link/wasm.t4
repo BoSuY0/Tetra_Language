@@ -431,7 +431,7 @@ uses io:
             constant_size += 16 + sym.stride(sym.typ(id)) * sym.size(id)
         id += 1
     cursor = data_start + constant_size + data_size
-    if scalar.required():
+    if scalar.required() || scalar.exhausted():
         if host.wasi():
             writes = 1
             trap_body = 1
@@ -471,6 +471,12 @@ pub func zero_guard() -> Int:
     bin.byte0(0x10)
     u(scalar_index())
     return bin.pair(0, 0xb)
+
+pub func exhausted() -> Int:
+    i32(scalar.ABI_MISMATCH)
+    bin.byte0(0x10)
+    u(scalar_index())
+    return bin.byte0(0)
 
 pub func write_vector(fd: Int) -> Int:
     i32(fd)

@@ -1,0 +1,420 @@
+# Programs and packets of the authenticated actor node interface.
+# = case, + source, $ extra build option, > packet to the node, < packet from it,
+# " standard output, ? exit status. A packet is KIND SOURCE TARGET SEQUENCE ACTOR TAG
+# STATUS and its payload. H:L joins two halves, #TYPE:CASE is a typed tag, * accepts
+# any word and =N repeats word N of the last packet from the node.
+= A verified node reports itself active
++ func main() -> Int
++ uses actors, runtime:
++     let connected: Int = core.actor_node_connect(1, 0)
++     let status: Int = core.actor_node_status(1)
++     return connected + status
+? 0
+= A registered peer does not change the connection
++ enum RemoteMsg:
++     case ping(Int)
++ func worker() -> Int:
++     return 0
++ func main() -> Int
++ uses actors, runtime:
++     return core.actor_node_connect(1, 0)
+> 10 2 1 0 0 0 0 1
+? 0
+= A program cannot claim another node or a plain port
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 4000) != -1 || core.actor_node_status(1) != -1:
++         return 1
++     return core.actor_node_connect(2, 0) + 3
+? 2
+= Remote handles route messages to the peer
++ func worker() -> Int:
++     return 0
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     while core.actor_node_status(2) != 0:
++         let _wait = core.sleep_ms(2)
++     let peer: actor = core.spawn_remote(2, "worker")
++     if core.send(peer, 7) != 7 || core.send_msg(peer, 8, 99) != 8:
++         return 11
++     return 0
+> 10 2 1 0 0 0 0 24
+< 3 1 2 * 0 * 0
+> 4 2 1 =3 3 0 0 1 24
+< 5 1 2 * 3 0 24:1 7
+< 6 1 2 * 3 99 24:1 8
+? 0
+= Remote typed messages carry their type and payload
++ enum RemoteMsg:
++     case ping(Int)
++ func worker() -> Int:
++     return 0
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     while core.actor_node_status(2) != 0:
++         let _wait = core.sleep_ms(2)
++     let peer: actor = core.spawn_remote(2, "worker")
++     return core.send_typed(peer, RemoteMsg.ping(11))
+> 10 2 1 0 0 0 0 1
+< 3 1 2 * 0 * 0
+> 4 2 1 =3 3 0 0 1 1
+< 7 1 2 * 3 #RemoteMsg:0 1:1 11
+? 0
+= A refused remote spawn has no handle
++ func worker() -> Int:
++     return 0
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     while core.actor_node_status(2) != 0:
++         let _wait = core.sleep_ms(2)
++     let peer: actor = core.spawn_remote(2, "worker")
++     return core.send(peer, 7) + 3
+> 10 2 1 0 0 0 0 1
+< 3 1 2 * 0 * 0
+> 4 2 1 =3 0 0 1 0 0
+? 0
+= A remote message reaches recv
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     let msg: Int = core.recv()
++     if msg != 42:
++         return 80 + msg
++     return 42
+> 10 2 1 0 0 0 0 1
+> 5 2 1 1 0 0 1:1 42
+? 42
+= A remote typed packet keeps its raw tag
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     var raw: actor.msg = core.recv_msg()
++     return raw.tag
+> 10 2 1 0 0 0 0 1
+> 7 2 1 1 0 42 1:1 7
+? 42
+= A remote enum case without a payload
++ enum RemoteMsg:
++     case ping
++     case reset
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     let msg: RemoteMsg = core.recv_typed<RemoteMsg>()
++     match msg:
++     case RemoteMsg.ping:
++         return 42
++     case RemoteMsg.reset:
++         return 90
+> 10 2 1 0 0 0 0 1
+> 7 2 1 1 0 #RemoteMsg:0 1:1
+? 42
+= A remote enum case with two payload words
++ enum RemoteMsg:
++     case ping(Int, Int)
++     case reset
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     let msg: RemoteMsg = core.recv_typed<RemoteMsg>()
++     match msg:
++     case RemoteMsg.ping(lhs, rhs):
++         return lhs + rhs
++     case RemoteMsg.reset:
++         return 90
+> 10 2 1 0 0 0 0 1
+> 7 2 1 1 0 #RemoteMsg:0 1:1 20 22
+? 42
+= Remote and local messages share one mailbox count
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     let msg: Int = core.recv()
++     if msg != 42:
++         return 20 + msg
++     let ack: Int = core.send(core.self(), 7)
++     if ack != 7:
++         return 40
++     let local: actor.recv_result_i32 = core.recv_poll()
++     if local.error != 0:
++         return 50 + local.error
++     if local.value != 7:
++         return 60 + local.value
++     return 0
+> 10 2 1 0 0 0 0 1
+> 5 2 1 1 0 0 1:1 42
+? 0
+= Inbound packets respect the mailbox limit
+$ --actor-mailbox-depth=2
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     while core.actor_node_status(2) != 0:
++         let _wait = core.sleep_ms(2)
++     let _drain = core.actor_node_status(1)
++     for expected in 1..<3:
++         let kept = core.recv_until(core.deadline_ms(1000))
++         if kept.error != 0 || kept.value != expected:
++             return 20 + expected
++     let dropped = core.recv_until(core.deadline_ms(30))
++     if dropped.error != 2:
++         return 50 + dropped.error
++     return core.actor_node_status(1)
+> 5 2 1 9 0 0 1:1 9
+> 10 2 1 0 0 0 0 1
+> 5 2 1 1 0 0 1:1 1
+> 5 2 1 2 0 0 1:1 2
+> 5 2 1 3 0 0 1:1 3
+? 0
+= Stale epochs and generations never reach the mailbox
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     return core.recv()
+> 10 2 1 0 0 0 0 5
+> 5 2 1 1 0 0 4:1 11
+> 5 2 1 2 0 0 5:2 12
+> 5 2 1 3 9 0 5:1 13
+> 5 2 1 4 0 0 5:1 14
+? 14
+= A lost relay session marks the node unavailable
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     if core.actor_node_status(1) != 0:
++         return 20
++     let msg: Int = core.recv()
++     if msg != 7:
++         return 40 + msg
++     while core.actor_node_status(2) == 0:
++         let _wait = core.sleep_ms(2)
++     if core.actor_node_status(1) == 1:
++         return 0
++     return 30
+> 10 2 1 0 0 0 0 1
+> 5 2 1 1 0 0 1:1 7
+> 8 1 1 0 0 0 1
+? 0
+= A departed member is unavailable until a newer epoch
++ func main() -> Int
++ uses actors, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 10
++     let first = core.recv()
++     while core.actor_node_status(2) == 0:
++         let _down = core.sleep_ms(2)
++     if core.send(core.sender(), 1) != -1:
++         return 11
++     let second = core.recv()
++     return core.actor_node_status(2) + first + second
+> 10 2 1 0 0 0 0 1
+> 5 2 1 1 0 0 1:1 3
+> 11 2 1 0 0 0 0 1
+> 5 2 1 2 0 0 1:1 90
+> 10 2 1 0 0 0 0 2
+> 5 2 1 3 0 0 2:1 4
+? 7
+# Broker cases use new certificates. & starts a broker, p opens peer N with a
+# certificate, @ selects a peer, r sends only the first N bytes of a packet, x expects
+# a closed peer, q expects N quiet milliseconds, z closes a peer, n runs a node
+# program in slot N, w waits for its status, l listens as a broker, a accepts a node
+# with the broker certificate, t sends plain text, o runs OpenSSL with an exact status
+# and j compares a number of the final report. d starts a program with an invalid
+# descriptor 3 and compares its status.
+= Only the packet socket of the direct parent is adopted
+d missing 17
+d stream 17
+d oversized 17
+d status 17
+d epoch 17
+d nested 17
+= Two nodes spawn, exchange, monitor and exit through the broker
+&
+n 1 client2 broker.test receiver
+n 2 client1 broker.test sender
+w 2 0 ready
+w 1 0 ready
+j accepted_connections 2
+j routed_frames 12
+j dropped_frames 0
+j decode_errors 0
+j connected_nodes 0
+= The broker routes exact packets between two peers
+&
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+p 2 client2
+> 1 2 2 1 0 0 0
+< 2 2 2 1 0 0 0 1
+@ 1
+> 7 1 2 12 7 44 0 10 20 30
+@ 2
+< 7 1 2 12 7 44 0 10 20 30
+j accepted_connections 2
+j routed_frames 1
+j dropped_frames 0
+= A missing destination answers once
+&
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+> 5 1 2 88 3 0 0 99
+< 8 2 1 88 3 0 1
+> 3 1 2 99 4 0 0
+< 8 2 1 99 4 0 1
+q 50
+j accepted_connections 1
+j dropped_frames 2
+j routed_frames 0
+= A second session of one node is refused
+&
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+p 2 client1
+> 1 1 1 1 0 0 0
+< 9 1 1 0 0 0 2
+x
+@ 1
+q 20
+j dropped_frames 1
+= A peer cannot speak for another node
+&
+p 2 client2
+> 1 2 2 1 0 0 0
+< 2 2 2 1 0 0 0 1
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+> 5 2 2 41 0 0 0 99
+< 9 1 1 41 0 0 3
+x
+@ 2
+q 50
+j dropped_frames 1
+j routed_frames 0
+= Registration must match the certificate
+&
+p 1 client1
+> 1 2 2 1 0 0 0
+< 9 1 1 1 0 0 3
+x
+j routed_frames 0
+= Malformed packets close the session and are counted
+&
+p 1 client1
+r 59 5 1 1 1 0 0 0 1
+z 1
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+> 65535 1 1 2 0 0 0 1
+x
+z 1
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 2
+> 7 1 1 3 9:0 0 0
+x
+p 2 client2
+> 1 2 2 1 0 0 0
+< 2 2 2 1 0 0 0 1
+j decode_errors 3
+= A reconnected node gets a newer epoch and drops old packets
+&
+p 1 client1
+r 3 1 1 1 1 0 1 0
+r 0 1 1 1 1 0 1 0
+< 2 1 1 1 0 0 0 1
+p 2 client2
+> 1 2 2 1 0 1 0
+< 2 2 2 1 0 0 0 1
+< 10 1 2 0 0 0 0 1
+@ 1
+< 10 2 1 0 0 0 0 1
+> 12 1 2 19 3 0 1:9
+@ 2
+< 12 1 2 19 3 0 1:9
+> 14 2 1 19 3 0 1:9 -123456
+@ 1
+< 14 2 1 19 3 0 1:9 -123456
+z 2
+< 11 2 1 0 0 0 0 1
+p 2 client2
+> 1 2 2 1 0 1 0
+< 2 2 2 1 0 0 0 2
+@ 1
+< 10 2 1 0 0 0 0 2
+> 12 1 2 19 3 0 1:9
+< 8 2 1 19 3 12 1
+> 5 1 2 20 0 0 2:1 6
+@ 2
+< 10 1 2 0 0 0 0 1
+< 5 1 2 20 0 0 1:1 6
+j routed_frames 3
+j dropped_frames 1
+= Only a verified TLS 1.3 client reaches the broker
+&
+t 1 plaintext
+x
+p 2 revoked
+> 1 3 3 1 0 0 0
+x
+p 3 conflict
+> 1 2 2 1 0 0 0
+x
+o 1 s_client -connect {address} -tls1_2 -cert client1.pem -key client1.key
+o 0 s_client -connect {address} -tls1_3 -cert client1.pem -key client1.key -CAfile ca.pem
+n 1 revoked broker.test sender
+w 1 !
+n 1 conflict broker.test sender
+w 1 !
+n 1 client1 wrong.test sender
+w 1 !
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+j routed_frames 0
+= An unfinished handshake cannot delay the shutdown
+&
+t 1
+q 50
+j accepted_connections 1
+j connected_nodes 0
+= A node reconnects when the broker session closes
+l
+n 1 client1 broker.test reconnect
+a
+< 1 1 1 1 0 1 0
+> 2 1 1 1 0 0 0 11
+z 1
+a
+< 1 1 1 1 0 1 0
+> 2 1 1 1 0 0 0 12
+w 1 0 connected
+= A reconnection without a newer epoch ends the node
+l
+n 1 client1 broker.test reconnect
+a
+< 1 1 1 1 0 1 0
+> 2 1 1 1 0 0 0 11
+z 1
+a
+< 1 1 1 1 0 1 0
+> 2 1 1 1 0 0 0 11
+w 1 1 connected

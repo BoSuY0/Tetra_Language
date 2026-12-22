@@ -1,0 +1,698 @@
+// Decode an executable, object or archive without the compiler's own writers.
+// Usage: image_dump FILE. Prints one fact per line in file order.
+module image_dump
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+var data: w.Buffer
+var size: Int
+
+func byte(at: Int) -> Int
+uses io:
+    if at < 0 || at >= size:
+        return host.fail("truncated image")
+    return w.byte_at(data, at)
+
+func half(at: Int) -> Int
+uses io:
+    return byte(at) + byte(at + 1) * 256
+
+func word(at: Int) -> Int
+uses io:
+    // Images and offsets of the tests stay below 2 GiB. Addresses use long().
+    return half(at) + (byte(at + 2) << 16) + (byte(at + 3) << 24)
+
+func big(at: Int) -> Int
+uses io:
+    return (byte(at) << 24) + (byte(at + 1) << 16) + byte(at + 2) * 256 + byte(at + 3)
+
+func long(at: Int) -> i64
+uses io:
+    var n = 0i64
+    for i in 0..<8:
+        n = n * 256i64 + byte(at + 7 - i) as i64
+    return n
+
+func size_at(at: Int) -> Int
+uses io:
+    let n = long(at)
+    if n < 0i64 || n > 2147483647i64:
+        return -1
+    return n as Int
+
+func text(at: Int, most: Int) -> Int
+uses io:
+    // An interned string that ends at a zero or at the field limit.
+    var n = 0
+    while n < most && byte(at + n) != 0:
+        n += 1
+    return s.intern(w.view(data, at, n))
+
+func put(id: Int) -> Int
+uses io:
+    bin.byte0(32)
+    return s.emit(id)
+
+func number(n: Int) -> Int
+uses io:
+    bin.byte0(32)
+    return bin.number(n)
+
+func field(name: borrow String, n: Int) -> Int
+uses io:
+    bin.byte0(32)
+    bin.raw(name)
+    bin.byte0(61)
+    return bin.number(n)
+
+func line() -> Int
+uses io:
+    bin.byte0(10)
+    if bin.pos() > 65536:
+        bin.send(1)
+        bin.rewind(0)
+    return 0
+
+func present(at: Int) -> Int:
+    if at < 0:
+        return 0
+    return 1
+
+// ELF
+
+var wide: Bool
+var table: Int
+var stride: Int
+var count: Int
+var names: Int
+
+func native(at32: Int, at64: Int) -> Int
+uses io:
+    // A native-width field at its 32-bit or 64-bit place.
+    if wide:
+        return size_at(at64)
+    return word(at32)
+
+func header(i: Int) -> Int:
+    return table + i * stride
+
+func section_name(i: Int) -> Int
+uses io:
+    if i <= 0 || i >= count:
+        return s.literal("-")
+    return text(names + word(header(i)), 4096)
+
+func contents(i: Int) -> Int
+uses io:
+    return native(header(i) + 16, header(i) + 24)
+
+func extent(i: Int) -> Int
+uses io:
+    return native(header(i) + 20, header(i) + 32)
+
+func section_kind(i: Int) -> Int
+uses io:
+    return word(header(i) + 4)
+
+func symbol(symbols: Int, index: Int) -> Int
+uses io:
+    var entry = 16
+    if wide:
+        entry = 24
+    return contents(symbols) + index * entry
+
+func symbol_text(symbols: Int, index: Int) -> Int
+uses io:
+    let strings = word(header(symbols) + 24 + link_shift())
+    return text(contents(strings) + word(symbol(symbols, index)), 4096)
+
+func link_shift() -> Int:
+    if wide:
+        return 16
+    return 0
+
+func elf_symbols(i: Int) -> Int
+uses io:
+    var entry = 16
+    if wide:
+        entry = 24
+    for k in 1..<(extent(i) / entry):
+        let at = symbol(i, k)
+        var info = byte(at + 12)
+        var owner = half(at + 14)
+        var visible = byte(at + 13)
+        var value = word(at + 4)
+        if wide:
+            info = byte(at + 4)
+            visible = byte(at + 5)
+            owner = half(at + 6)
+            value = size_at(at + 8)
+        if info & 15 == 3:
+            continue
+        bin.raw("symbol")
+        put(symbol_text(i, k))
+        field("bind", info >> 4)
+        field("type", info & 15)
+        field("visibility", visible & 3)
+        if owner == 0:
+            bin.raw(" undefined")
+        else if owner >= 65280:
+            bin.raw(" absolute")
+        else:
+            bin.raw(" in")
+            put(section_name(owner))
+            field("page", value % 4096)
+        line()
+    return 0
+
+func elf_relocations(i: Int) -> Int
+uses io:
+    var entry = 12
+    if wide:
+        entry = 24
+    if section_kind(i) == 9:
+        entry -= 4
+        if wide:
+            entry = 16
+    let symbols = word(header(i) + 24 + link_shift())
+    for k in 0..<(extent(i) / entry):
+        let at = contents(i) + k * entry
+        var kind = byte(at + 4)
+        var target = word(at + 4) >> 8 & 16777215
+        if wide:
+            kind = word(at + 8)
+            target = word(at + 12)
+        bin.raw("reloc")
+        put(section_name(i))
+        field("type", kind)
+        put(symbol_text(symbols, target))
+        line()
+    return 0
+
+func elf_segments(start: Int, n: Int) -> Int
+uses io:
+    var entry = 32
+    if wide:
+        entry = 56
+    var place = 0i64
+    if wide:
+        place = long(24)
+    else:
+        place = word(24) as i64
+    var inside = false
+    for i in 0..<n:
+        let at = start + i * entry
+        var flags = word(at + 24)
+        var base = word(at + 8) as i64
+        var memory = word(at + 20) as i64
+        if wide:
+            flags = word(at + 4)
+            base = long(at + 16)
+            memory = long(at + 40)
+        bin.raw("segment")
+        field("type", word(at) & 2147483647)
+        field("flags", flags & 7)
+        line()
+        if word(at) == 1 && flags & 1 != 0 && place >= base && place < base + memory:
+            inside = true
+            if half(18) == 183:
+                arm64_code(size_at(at + 8), size_at(at + 32))
+            if half(18) == 62:
+                x64_code(native(at + 4, at + 8), native(at + 16, at + 32))
+    if inside:
+        bin.raw("entry in executable segment\n")
+    return 0
+
+func elf() -> Int
+uses io:
+    wide = byte(4) == 2
+    table = native(32, 40)
+    stride = half(46)
+    count = half(48)
+    var programs = half(44)
+    if wide:
+        stride = half(58)
+        count = half(60)
+        programs = half(56)
+    bin.raw("elf")
+    field("class", byte(4) * 32)
+    field("type", half(16))
+    field("machine", half(18))
+    field("segments", programs)
+    line()
+    elf_segments(native(28, 32), programs)
+    if count == 0:
+        return line()
+    var last = half(50)
+    if wide:
+        last = half(62)
+    names = contents(last)
+    for i in 1..<count:
+        bin.raw("section")
+        put(section_name(i))
+        field("type", section_kind(i))
+        field("flags", native(header(i) + 8, header(i) + 8))
+        field("align", native(header(i) + 32, header(i) + 48))
+        if extent(i) == 0:
+            bin.raw(" empty")
+        line()
+    for i in 1..<count:
+        if section_kind(i) == 2 || section_kind(i) == 11:
+            elf_symbols(i)
+        if section_kind(i) == 4 || section_kind(i) == 9:
+            elf_relocations(i)
+        if s.is(section_name(i), ".debug_line"):
+            rows(contents(i), extent(i))
+        if s.is(section_name(i), ".debug_info"):
+            for k in 1..<count:
+                if s.is(section_name(k), ".debug_abbrev"):
+                    entries(contents(i), extent(i), contents(k))
+        if s.is(section_name(i), ".eh_frame"):
+            for k in 1..<count:
+                if s.is(section_name(k), ".text"):
+                    frames(contents(i), extent(i), long(header(k) + 16), extent(k) as i64)
+    return 0
+
+// DWARF 4
+
+var at_leb: Int
+
+func leb(signed: Bool) -> Int
+uses io:
+    var n = 0
+    var shift = 0
+    while true:
+        let c = byte(at_leb)
+        at_leb += 1
+        if shift < 32:
+            n = n | (c & 127) << shift
+        shift += 7
+        if c < 128:
+            if signed && c & 64 != 0 && shift < 32:
+                n = n - (1 << shift)
+            return n
+    return 0
+
+func file_name(first: Int, index: Int) -> Int
+uses io:
+    at_leb = first
+    var i = 1
+    while byte(at_leb) != 0:
+        let id = text(at_leb, 4096)
+        at_leb += s.text(id).len + 1
+        leb(false)
+        leb(false)
+        leb(false)
+        if i == index:
+            return s.intern(files.basename(s.text(id)))
+        i += 1
+    return s.literal("-")
+
+func rows(start: Int, length: Int) -> Int
+uses io:
+    // Every statement row of the single line program.
+    let program = start + 10 + word(start + 6)
+    let special = byte(start + 15)
+    let range = byte(start + 14)
+    let base = byte(start + 13) - 256
+    var files_at = start + 15 + special
+    while byte(files_at) != 0:
+        files_at += s.text(text(files_at, 4096)).len + 1
+    files_at += 1
+    let end = start + 4 + word(start)
+    if half(start + 4) != 4 || end > start + length:
+        return host.fail("unexpected line table")
+    at_leb = program
+    var source = 1
+    var shown = file_name(files_at, 1)
+    at_leb = program
+    var number0 = 1
+    while at_leb < end:
+        let op = byte(at_leb)
+        at_leb += 1
+        if op >= special:
+            number0 += base + (op - special) % range
+            row(shown, number0)
+        else if op == 0:
+            let n = leb(false)
+            if byte(at_leb) == 1:
+                number0 = 1
+                source = 1
+            at_leb += n
+        else if op == 1:
+            row(shown, number0)
+        else if op == 3:
+            number0 += leb(true)
+        else if op == 4:
+            source = leb(false)
+            let resume = at_leb
+            shown = file_name(files_at, source)
+            at_leb = resume
+        else if op == 2 || op == 5 || op == 12:
+            leb(false)
+        else if op == 9:
+            at_leb += 2
+    return 0
+
+func row(name: Int, n: Int) -> Int
+uses io:
+    bin.raw("row")
+    put(name)
+    bin.byte0(58)
+    bin.number(n)
+    return line()
+
+func entries(start: Int, length: Int, abbrev: Int) -> Int
+uses io:
+    // Tags and names of all debug entries of the first unit.
+    let end = start + 4 + word(start)
+    if half(start + 4) != 4 || end > start + length:
+        return host.fail("unexpected debug information")
+    var at = start + 11
+    while at < end:
+        at_leb = at
+        let code = leb(false)
+        at = at_leb
+        if code == 0:
+            continue
+        at_leb = abbrev
+        var tag = 0
+        while true:
+            let known = leb(false)
+            if known == 0:
+                return host.fail("missing debug abbreviation")
+            tag = leb(false)
+            at_leb += 1
+            if known == code:
+                break
+            while leb(false) + leb(false) != 0:
+                tag = 0
+        var title = 0
+        while true:
+            let name = leb(false)
+            let form = leb(false)
+            if name == 0 && form == 0:
+                break
+            if form == 8:
+                let id = text(at, 65536)
+                if name == 3:
+                    title = id
+                at += s.text(id).len + 1
+            else:
+                at += form_size(form, at)
+        bin.raw("entry")
+        field("tag", tag)
+        if title != 0:
+            put(title)
+        line()
+    return 0
+
+func form_size(form: Int, at: Int) -> Int
+uses io:
+    if form == 1:
+        return 8
+    if form == 0xb || form == 0xc || form == 0x11:
+        return 1
+    if form == 5 || form == 0x12:
+        return 2
+    if form == 6 || form == 0x13 || form == 0x17 || form == 0xe:
+        return 4
+    if form == 7 || form == 0x14:
+        return 8
+    if form == 0x19:
+        return 0
+    let resume = at_leb
+    at_leb = at
+    let n = leb(false)
+    let used = at_leb - at
+    at_leb = resume
+    if form == 0x18:
+        return used + n
+    if form == 0xf || form == 0xd:
+        return used
+    return host.fail("unknown debug form")
+
+// Machine code. Report the presence of vector operations by their encoding.
+
+// Packed operations that the vector programs must keep.
+func arm64_operation(op: Int, mask: u32, value: u32) -> Bool:
+    return op as u32 & mask == value
+
+func arm64_code(start: Int, length: Int) -> Int
+uses io:
+    var add = 0
+    var multiply = 0
+    var single = 0
+    var double = 0
+    for i in 0..<(length / 4):
+        let op = word(start + i * 4)
+        if arm64_operation(op, 0xffe0fc00u32, 0x4ee08400u32):
+            add += 1
+        if arm64_operation(op, 0xffe0fc00u32, 0x4ea09c00u32):
+            multiply += 1
+        if arm64_operation(op, 0xffe0fc00u32, 0x4e20d400u32):
+            single += 1
+        if arm64_operation(op, 0xffe0fc00u32, 0x6e60dc00u32):
+            double += 1
+    presence("add.2d", add)
+    presence("mul.4s", multiply)
+    presence("fadd.4s", single)
+    return presence("fmul.2d", double)
+
+func x64_code(start: Int, length: Int) -> Int
+uses io:
+    var single = 0
+    var wide_add = 0
+    var middle = 0
+    var widest = 0
+    for i in 2..<(length - 2):
+        let at = start + i
+        if byte(at) == 15 && byte(at + 2) >= 192:
+            var prefix = byte(at - 1)
+            if prefix >> 4 == 4:
+                prefix = byte(at - 2)
+            if byte(at + 1) == 88 && prefix != 102 && prefix != 242 && prefix != 243:
+                single += 1
+            if byte(at + 1) == 212 && prefix == 102:
+                wide_add += 1
+        // VPMULLD between registers, with a VEX or an EVEX prefix.
+        if byte(at) == 64 && byte(at + 1) >= 192 && byte(at - 2) & 31 == 2:
+            if byte(at - 1) & 135 == 5 && i > 2 && byte(at - 3) == 196:
+                middle += 1
+        if byte(at) == 72 && byte(at + 1) == 64 && byte(at - 2) & 15 == 2:
+            if byte(at - 1) & 135 == 5 && i > 2 && byte(at - 3) == 98:
+                widest += 1
+    presence("addps", single)
+    presence("vpmulld.ymm", middle)
+    presence("vpmulld.zmm", widest)
+    return presence("paddq", wide_add)
+
+func presence(name: borrow String, n: Int) -> Int
+uses io:
+    if n > 0:
+        bin.raw("uses ")
+        bin.raw(name)
+        line()
+    return 0
+
+// Every frame record must name the leading CIE and an ordered code range.
+func frames(start: Int, length: Int, first: i64, code: i64) -> Int
+uses io:
+    if byte(start + 9) != 0:
+        // A system linker joins records with other pointer encodings.
+        bin.raw("foreign frame records")
+        return line()
+    var at = start
+    var n = 0
+    var before = first
+    while at + 4 <= start + length && word(at) != 0:
+        if word(at + 4) != 0:
+            let begin = long(at + 8)
+            let extent = long(at + 16)
+            if at + 4 - word(at + 4) != start || begin < before || extent <= 0i64 ||
+               begin + extent > first + code:
+                return host.fail("invalid frame record")
+            before = begin + extent
+            n += 1
+        else if at != start || byte(at + 8) != 1:
+            return host.fail("invalid frame header")
+        at += word(at) + 4
+    if at + 4 != start + length || n == 0:
+        return host.fail("unterminated frame records")
+    bin.raw("frames in .text\n")
+    return n
+
+// PE and COFF
+
+var code_place: Int
+
+func mapped(first: Int, n: Int, address: Int) -> Int
+uses io:
+    for i in 0..<n:
+        let place = first + i * 40
+        let base = word(place + 12)
+        if address >= base && address < base + word(place + 16):
+            return address - base + word(place + 20)
+    return host.fail("address outside the image")
+
+// The system searches ordered rows; each names a version 1 record that
+// restores the caller from rbp, and starts at a matching prologue.
+func unwind(first: Int, n: Int, table: Int, length: Int) -> Int
+uses io:
+    var before = word(code_place + 12)
+    let limit = before + word(code_place + 8)
+    var direct = 0
+    if length == 0 || length % 12 != 0:
+        return host.fail("invalid function table")
+    for i in 0..<(length / 12):
+        let at = mapped(first, n, table) + i * 12
+        let record = mapped(first, n, word(at + 8))
+        if word(at) < before || word(at + 4) <= word(at) || word(at + 4) > limit ||
+           byte(record) != 1 || byte(record + 3) & 15 != 5:
+            return host.fail("invalid function row")
+        before = word(at + 4)
+        if byte(record + 1) != 0 && big(mapped(first, n, word(at))) != 0x554889e5:
+            return host.fail("function row without its prologue")
+        direct += 1
+    bin.raw("functions unwind through rbp\n")
+    return direct
+
+func coff(at: Int, optional: Bool) -> Int
+uses io:
+    bin.raw("coff")
+    field("machine", half(at))
+    field("optional", present(half(at + 16) - 1))
+    line()
+    let first = at + 20 + half(at + 16)
+    if optional:
+        bin.raw("subsystem")
+        number(half(at + 20 + 68))
+        line()
+    let symbols = word(at + 8)
+    let total = word(at + 12)
+    for i in 0..<half(at + 2):
+        let place = first + i * 40
+        bin.raw("section")
+        put(text(place, 8))
+        field("relocations", present(half(place + 32) - 1))
+        line()
+        if optional && s.is(text(place, 8), ".text"):
+            code_place = place
+    if optional && word(at + 20 + 112 + 24) != 0:
+        unwind(first, half(at + 2), word(at + 20 + 112 + 24), word(at + 20 + 112 + 28))
+    var k = 0
+    while k < total:
+        let entry = symbols + k * 18
+        var name = 0
+        if word(entry) == 0:
+            name = text(symbols + total * 18 + word(entry + 4), 4096)
+        else:
+            name = text(entry, 8)
+        bin.raw("symbol")
+        put(name)
+        field("section", half(entry + 12))
+        field("class", byte(entry + 16))
+        line()
+        k += 1 + byte(entry + 17)
+    return 0
+
+// Mach-O
+
+func macho() -> Int
+uses io:
+    bin.raw("macho")
+    field("cpu", word(4) & 16777215)
+    field("type", word(12))
+    line()
+    var at = 32
+    var code_at = 0
+    var code_file = 0
+    var code_size = 0
+    var entry = -1
+    var ordinal = 0
+    for i in 0..<word(16):
+        let command = word(at)
+        bin.raw("command")
+        number(command & 2147483647)
+        line()
+        if command == 25:
+            bin.raw("segment")
+            put(text(at + 8, 16))
+            field("file", size_at(at + 48))
+            bin.raw(" memory=")
+            bin.decimal64(long(at + 32) as u64)
+            line()
+            for k in 0..<word(at + 64):
+                let place = at + 72 + k * 80
+                ordinal += 1
+                bin.raw("section")
+                put(text(place + 16, 16))
+                put(text(place, 16))
+                field("relocations", present(word(place + 60) - 1))
+                line()
+                if s.is(text(place, 16), "__text"):
+                    code_at = word(place + 32)
+                    code_file = word(place + 48)
+                    code_size = size_at(place + 40)
+        if command == 12:
+            bin.raw("library")
+            put(text(at + word(at + 8), 1024))
+            line()
+        if command & 2147483647 == 40:
+            entry = size_at(at + 8)
+        if command == 2:
+            macho_symbols(at)
+        at += word(at + 4)
+    if entry >= code_file && entry < code_file + code_size:
+        bin.raw("entry in __text\n")
+    return 0
+
+func macho_symbols(at: Int) -> Int
+uses io:
+    let symbols = word(at + 8)
+    let strings = word(at + 16)
+    for i in 0..<word(at + 12):
+        let entry = symbols + i * 16
+        let name = text(strings + word(entry), 4096)
+        bin.raw("symbol")
+        put(name)
+        if byte(entry + 4) & 14 == 0:
+            bin.raw(" undefined")
+        else:
+            field("section", byte(entry + 5))
+        line()
+    return 0
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let first = host.next_arg(0)
+    let path = s.intern(host.argument_view(first))
+    data = w.allocate(67108864)
+    size = files.read(-100, s.text(path), data)
+    bin.rewind(0)
+    let magic = big(0)
+    if magic == 0x7f454c46:
+        elf()
+    else if magic == 0xcffaedfeu32 as Int:
+        macho()
+    else if half(0) == 23117:
+        coff(word(60) + 4, true)
+    else if half(0) == 34404:
+        coff(0, false)
+    else if magic == 0x213c6172:
+        bin.raw("archive\n")
+    else if magic == 0x0061736d:
+        bin.raw("wasm")
+        field("version", word(4))
+        line()
+    else:
+        return host.fail("unknown image format")
+    bin.send(1)
+    return 0

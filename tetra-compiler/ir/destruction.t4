@@ -9,6 +9,7 @@ import ir.members as members
 import ir.slots as slots
 import ir.raw_owners as owners
 import sema.generic as gen
+import sema.loans as loans
 import sema.places as places
 import sema.raw as raw
 import sema.symbols as sym
@@ -110,6 +111,108 @@ pub func throwing(t: Int, ty: Int) -> Int
 uses io:
     return move_value(t, ty, 0, true)
 
+// A field handed to a callee or a caller leaves its owner in place.
+// Clear only the moved descriptors; the siblings keep their cleanup.
+pub func vacate(root: Int, stop: Int, moved: Bool) -> Int
+uses io:
+    if root + 1 >= stop || !sym.local_name(root) || !loans.path_to(root, stop):
+        return 0
+    let id = sym.local_id(root)
+    if !places.retired(id):
+        return 0
+    var ty = sym.typ(id)
+    var offset: Int = 0
+    var p = root + 1
+    while p < stop:
+        if !sym.record(ty):
+            return 0
+        let field = sym.field_index(ty - 32, p + 1)
+        if field < 0:
+            return 0
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    if members.leaves(ty, 0) <= 0:
+        return 0
+    if !moved:
+        places.complete(id, root)
+        sym.consume_field(id, root)
+    return members.vacate(id, offset, ty)
+
+// A String that takes a place with its own cleanup leaves the old one.
+pub func move_text(t: Int) -> Bool
+uses io:
+    var root = t
+    var stop = lex.at()
+    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+        root += 1
+        stop -= 1
+    if !sym.local_name(root) || !loans.path_to(root, stop):
+        return false
+    let id = sym.local_id(root)
+    if root + 1 < stop && places.retired(id):
+        return vacate(root, stop, false) != 0
+    if !views.sole_text(id) || places.guard_slot(id) != 0:
+        return false
+    if root + 1 < stop:
+        places.complete(id, root)
+        sym.consume_field(id, root)
+        return true
+    // A constant names the same program text any number of times.
+    if sym.kind(id) == 5 || !views.constant_text(id):
+        places.complete(id, root)
+        sym.consume(id, root)
+    return true
+
+// The same for a slice in a record that its consumer releases.
+pub func move_slice(t: Int, ty: Int) -> Bool
+uses io:
+    var root = t
+    var stop = lex.at()
+    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+        root += 1
+        stop -= 1
+    if !sym.slice(ty) || slots.managed(ty) || !sym.local_name(root) ||
+       !loans.path_to(root, stop):
+        return false
+    let id = sym.local_id(root)
+    if sym.view(id) != 0 || sym.origin(id) != 0 || views.parameter(id):
+        return false
+    if root + 1 < stop && places.retired(id):
+        return vacate(root, stop, false) != 0
+    places.complete(id, root)
+    if root + 1 < stop:
+        sym.consume_field(id, root)
+    else:
+        cleanup.transfer(id)
+        sym.consume(id, root)
+    return true
+
+// The callee releases what it consumes. Its caller must own all of it.
+pub func take_argument(ty: Int, root: Int, stop: Int, before: u64) -> Int
+uses io:
+    if members.leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0:
+        return 0
+    let text = views.textual(ty, 0)
+    if sym.local_name(root) && loans.path_to(root, stop):
+        let id = sym.local_id(root)
+        let guard = places.guard_slot(id) != 0
+        if places.payload_base(id) != 0:
+            return id
+        if !text && (root + 1 == stop || !views.parameter(id)):
+            return id
+        if guard && !(text && views.shared_text(id)):
+            return id
+        if !guard && (views.sole_text(id) || views.constant_text(id)):
+            return members.require_text(root)
+        return lex.named_owner(root, root, root, "cannot consume '",
+            "': its storage belongs to another owner; use .copy()")
+    if (ty == 3 || sym.record(ty)) && !views.unowned_text(before):
+        return lex.ownership(root, "cannot consume borrowed storage; use .copy()")
+    if text:
+        return members.require_text(root)
+    return 0
+
 func move_value(t: Int, ty: Int, target: Int, result: Bool) -> Int
 uses io:
     if slots.take(t, ty):
@@ -123,6 +226,8 @@ uses io:
     while lex.eq(name, "(") && lex.eq(end - 1, ")"):
         name += 1
         end -= 1
+    if result && name + 1 < end:
+        return vacate(name, end, false)
     if name + 1 != end || !sym.local_name(name):
         return 0
     let id = sym.lookup(sym.owner(sym.current()), name)
@@ -135,6 +240,11 @@ uses io:
             return 0
         if target == id:
             return lex.ownership(name, "cannot move an owner over itself")
+        if views.textual(ty, 0) && views.shared_text(id):
+            if !result:
+                return lex.named_owner(name, name, name, "cannot move '",
+                    "': its String can belong to another owner; use .copy()")
+            sym.share_text(sym.current())
         places.complete(id, name)
         cleanup.transfer(id)
         sym.consume(id, name)

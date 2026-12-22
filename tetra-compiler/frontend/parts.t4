@@ -5,7 +5,6 @@ module frontend.parts
 import lib.sys.linux as linux
 import lib.core.wire as wire
 import link.image as bin
-import runtime.diagnostic as diagnostic
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
@@ -138,17 +137,15 @@ uses io:
         let fd = linux.openat(directory as i64, name, 0x20800u64, 0u32)
         if fd < 0i64:
             return host.fail("cannot open module part")
-        if host.locations():
-            var n: Int = 0
-            while path[n] != 0:
-                n += 1
-            var len0: Int = 0
-            while names[offsets[current] + len0] != 0:
-                len0 += 1
-            let base = wire.View(data: path.ptr as *const u8, len: n)
-            let leaf = wire.View(data: name, len: len0)
-            if diagnostic.remember(host.length(), base, leaf) < 0:
-                return host.fail("diagnostic source path limit")
+        var n: Int = 0
+        while path[n] != 0:
+            n += 1
+        var len0: Int = 0
+        while names[offsets[current] + len0] != 0:
+            len0 += 1
+        let base = wire.View(data: path.ptr as *const u8, len: n)
+        let leaf = wire.View(data: name, len: len0)
+        host.locate_file(base, leaf)
         start = host.read_module(fd as Int)
     current += 1
     if current == count:

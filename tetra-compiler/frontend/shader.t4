@@ -183,29 +183,47 @@ uses io:
         statement(indent, braced)
     return expr.leave(mark)
 
+// The leading '@' is already consumed. Attributes can come in any order.
 pub func parse(unit: Int, first: Int, last: Int) -> Int
 uses io:
-    lex.need("shader")
-    lex.need("(")
-    let stage = lex.ident()
-    lex.need(")")
-    var x: Int = 0
-    var y: Int = 0
-    var z: Int = 0
-    if lex.accept("@"):
-        lex.need("workgroup_size")
-        lex.need("(")
-        x = lex.number(lex.take())
-        lex.need(",")
-        y = lex.number(lex.take())
-        lex.need(",")
-        z = lex.number(lex.take())
+    var stage: Int = 0
+    var group: Int = 0
+    var x: Int = 1
+    var y: Int = 1
+    var z: Int = 1
+    while true:
+        let key = lex.ident()
+        if lex.eq(key, "shader"):
+            if stage != 0:
+                return lex.syntax(key, "duplicate @shader attribute")
+            lex.need("(")
+            stage = lex.ident()
+            if !lex.eq(stage, "vertex") && !lex.eq(stage, "fragment") && !lex.eq(stage, "compute"):
+                return lex.syntax(stage, "@shader requires vertex, fragment, or compute")
+        else if lex.eq(key, "workgroup_size"):
+            if group != 0:
+                return lex.syntax(key, "duplicate @workgroup_size attribute")
+            group = key
+            lex.need("(")
+            x = lex.number(lex.take())
+            lex.need(",")
+            y = lex.number(lex.take())
+            lex.need(",")
+            z = lex.number(lex.take())
+        else:
+            return lex.syntax(key, "unknown declaration attribute")
         lex.need(")")
-    else if lex.eq(stage, "compute"):
-        x = 1
-        y = 1
-        z = 1
+        if !lex.accept("@"):
+            break
+    if group != 0 && (stage == 0 || !lex.eq(stage, "compute")):
+        return lex.syntax(group, "@workgroup_size requires @shader(compute)")
+    if !lex.eq(stage, "compute"):
+        x = 0
+        y = 0
+        z = 0
     let indent = lex.col(lex.at())
+    if lex.eq(lex.at(), "var") || lex.eq(lex.at(), "val") || lex.eq(lex.at(), "const"):
+        return lex.syntax(lex.at(), "invalid attributes on a global")
     if !lex.accept("fn"):
         lex.need("func")
     let t = lex.ident()
@@ -229,16 +247,19 @@ uses io:
             lex.need(",")
             if lex.accept(")"):
                 break
-    lex.need("->")
-    if lex.accept("("):
-        if sig.kind(k) != sig.VERTEX:
-            return lex.error(t, "only vertex shaders have multiple results")
-        sig.output(k, expr.type_id())
-        while lex.accept(","):
+    // A compute entry writes through its bindings and needs no result clause.
+    let plain = sig.kind(k) == sig.COMPUTE && (lex.eq(lex.at(), "{") || lex.eq(lex.at(), ":"))
+    if !plain:
+        lex.need("->")
+        if lex.accept("("):
+            if sig.kind(k) != sig.VERTEX:
+                return lex.error(t, "only vertex shaders have multiple results")
             sig.output(k, expr.type_id())
-        lex.need(")")
-    else if !lex.accept("void"):
-        sig.output(k, expr.type_id())
+            while lex.accept(","):
+                sig.output(k, expr.type_id())
+            lex.need(")")
+        else if !lex.accept("void"):
+            sig.output(k, expr.type_id())
     sig.finish(k)
     graph.begin(k)
     block(indent)
@@ -252,6 +273,7 @@ uses io:
     lex.seek(lex.scan(start))
     while lex.kind(lex.at()) != 0:
         let t = lex.take()
-        if lex.col(t) == 1 && lex.eq(t, "@") && lex.eq(lex.at(), "shader"):
+        if lex.col(t) == 1 && lex.eq(t, "@") &&
+           (lex.eq(lex.at(), "shader") || lex.eq(lex.at(), "workgroup_size")):
             parse(0, 0, 0)
     return sig.size()

@@ -4,6 +4,7 @@ module ir.suite
 
 import frontend.lexer as lex
 import ir.code as ir
+import lib.core.wire as wire
 import link.image as bin
 import link.product as product
 import runtime.cases as cases
@@ -48,6 +49,45 @@ uses io:
     ordinals[count] = index
     count += 1
     return ir.request(id)
+
+func quoted(text: wire.View) -> Int
+uses io:
+    for i in 0..<text.len:
+        let c = wire.view_byte(text, i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        if c < 32:
+            bin.byte0(32)
+        else:
+            bin.byte0(c)
+    return text.len
+
+// The child reports its own failed condition. Its exit status still selects
+// the result, so a program that prints the same words cannot fail a test.
+pub func explain(t: Int, first: Int, stop: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("\"expect failed: ")
+    let start = lex.begin(first)
+    quoted(host.view(start, lex.end(stop - 1) - start))
+    bin.raw("\\nstacktrace:\\n  ")
+    // The label is already an escaped literal.
+    let label0 = sym.token(sym.current())
+    bin.append(host.view(lex.begin(label0) + 1, lex.end(label0) - lex.begin(label0) - 2))
+    bin.raw(" (")
+    quoted(host.source_input())
+    bin.byte0(58)
+    bin.number(lex.line(t))
+    bin.byte0(58)
+    bin.number(lex.col(t))
+    bin.raw(")\\n\"")
+    let back = lex.at()
+    let message = lex.scan(host.generated(bin.tail(mark)))
+    lex.seek(back)
+    bin.rewind(mark)
+    ir.emit(ir.TEXT, message, 0)
+    ir.emit(ir.OUTPUT, 0, 0)
+    return ir.emit(ir.POP, 0, 0)
 
 func invoke(id: Int, minus: Int) -> Int
 uses io:

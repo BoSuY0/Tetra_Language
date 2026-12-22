@@ -1,4 +1,4 @@
-module raw_storage
+module storage
 
 enum ValueFirst:
     case value(Bool)

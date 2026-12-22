@@ -3,12 +3,13 @@ module driver.platforms
 import driver.capabilities as caps
 import driver.output as output
 import driver.runner as runner
+import driver.spelling as str
 import driver.structured as doc
-import driver.web_runner as browser
 import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import link.linux32 as elf32
+import runtime.diagnostic as diagnostic
 import runtime.host as host
 import runtime.process as process
 import runtime.targets as targets
@@ -44,6 +45,16 @@ uses io:
             linux.syscall5(322u64, fd as u64, name as u64, 0u64, 0u64, 4096u64)
             linux.syscall1(231u64, 1u64)
     return process.wait(child, true) == 42 << 8
+
+// Refuse a foreign target before opening the program or its project.
+pub func require_host(action: borrow String) -> Int
+uses io:
+    let id = host.target_id()
+    if host.wasm() || probe(id):
+        return id
+    diagnostic.mark(3003)
+    let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
+    return host.error_status(2, action, str.text(detail))
 
 func mode(id: Int) -> String:
     if targets.bare(id):
@@ -98,10 +109,8 @@ uses io:
     json.boolean("run_supported", available)
     if !available:
         doc.property("run_unsupported_reason", caps.unavailable(id))
-    else if id == 2:
-        doc.property("run_runner", browser.executable())
-    else if id == 12:
-        json.field("run_runner", "node-wasi")
+    else if id == 2 || id == 12:
+        doc.property("run_runner", runner.program(id))
     caps.display(id)
     caps.layout(id)
     if limitation(id).len != 0:

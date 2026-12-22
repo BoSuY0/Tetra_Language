@@ -78,6 +78,9 @@ uses io:
         darwin.header()
     else:
         dynamic.prepare(memory + 16)
+    if host.relocatable():
+        rel.place_prepare()
+        rel.place_enter(0)
     var size = memory
     if size > 0 || constants.initializer_id() != 0:
         size = size + 7 & -8
@@ -96,6 +99,7 @@ uses io:
             if host.kernel_model():
                 while (bin.pos() & 15) != 0:
                     bin.byte0(0xcc)
+            rel.place_enter(id)
             let start = bin.align(16)
             if host.windows():
                 win.thunk(id)
@@ -105,6 +109,8 @@ uses io:
                 sysv.thunk(id)
             rel.expose(id, start, bin.pos())
         id += 1
+    rel.place_enter(0)
+    rel.place_publish()
     return size
 
 pub func raw_entry(id: Int, start: Int) -> Int

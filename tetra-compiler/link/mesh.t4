@@ -5,6 +5,7 @@ module link.mesh
 import frontend.catalog as catalog
 import frontend.lexer as lex
 import frontend.services as links
+import ir.outcome as budgets
 import ir.code as ir
 import lib.core.wire as wire
 import link.image as bin
@@ -251,7 +252,7 @@ uses io:
     source = host.generated(bin.view())
     bin.rewind(0)
     generated = catalog.inject(source)
-    return generated
+    return budgets.budget_uncharged(generated)
 
 pub func bind() -> Int
 uses io:

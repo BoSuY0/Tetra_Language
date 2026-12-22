@@ -88,6 +88,19 @@ pub func pending() -> Bool:
 pub func pending_export() -> Bool:
     return flags[0] & EXPOSED != 0
 
+func clause(start: Int, word: borrow String) -> Bool:
+    var t = start
+    var depth = 0
+    while lex.kind(t) != 0 && (depth != 0 || !lex.eq(t, ":")):
+        if lex.eq(t, "("):
+            depth += 1
+        else if lex.eq(t, ")"):
+            depth -= 1
+        else if depth == 0 && lex.eq(t, word):
+            return true
+        t += 1
+    return false
+
 pub func attach(id: Int) -> Int
 uses io:
     let bits = flags[0]
@@ -96,7 +109,8 @@ uses io:
        bits & (NAKED | INTERRUPT | INLINE | OUTLINE) != 0):
         return lex.error(t, "attribute does not apply to this declaration")
     if bits & INTERRUPT != 0:
-        if bits & NAKED != 0 || sym.typ(id) != 0 || sym.size(id) != 1:
+        if bits & NAKED != 0 || sym.typ(id) != 0 ||
+           sym.size(id) != 1 && (sym.size(id) != 2 || sym.argtype(id, 1) != 8):
             return lex.syntax(t, "expected an interrupt frame parameter and void result")
         let ty = sym.argtype(id, 0)
         if !sym.pointer(ty) || ty & 1 != 0 || !sym.record(sym.pointed(ty)):
@@ -109,6 +123,8 @@ uses io:
             if sym.argtype(frame, i) != 8:
                 return lex.error(t, "interrupt frame fields must be u64")
             i += 1
+        if !clause(t, "noalloc") || !clause(t, "noblock") || !clause(t, "realtime"):
+            return lex.error(t, "@interrupt requires noalloc, noblock and realtime")
     if bits & NAKED != 0 && (sym.size(id) != 0 || sym.typ(id) != 0):
         return lex.error(t, "naked functions must have no arguments or result")
     if bits & EXPOSED != 0 && sym.kind(id) == 3:
@@ -237,6 +253,9 @@ pub func naked(id: Int) -> Bool:
 
 pub func interrupt(id: Int) -> Bool:
     return flags[id] & INTERRUPT != 0
+
+pub func used(id: Int) -> Bool:
+    return flags[id] & USED != 0
 
 pub func weak(id: Int) -> Bool:
     return flags[id] & WEAK != 0

@@ -1,0 +1,130 @@
+// The other side of a loopback connection with a compiled program.
+// net_peer port                               prints a free port
+// net_peer ask PORT PROGRAM REQUEST REPLY     connects to the program
+// net_peer serve PORT PROGRAM REQUEST REPLY   accepts the program
+// A dash is an empty text. The status is the status of the program.
+module net_peer
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import link.image as bin
+import runtime.control as control
+import runtime.host as host
+
+const FOREIGN: Int = -8
+
+var argument: Int
+var data: w.Buffer
+var program: proc.Child
+
+func next() -> Int
+uses io:
+    argument = host.next_arg(argument)
+    let id = s.intern(host.argument_view(argument))
+    if s.is(id, "-"):
+        return 0
+    return id
+
+func number(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var n = 0
+    for i in 0..<v.len:
+        n = n * 10 + w.view_byte(v, i) - 48
+    return n
+
+func launch(path: Int) -> Bool
+uses io, link:
+    var cmd = proc.command_view(s.text(path))
+    proc.inherit_environment(cmd, false)
+    program = proc.spawn(cmd, 0)
+    proc.close_command(cmd)
+    if program.status == FOREIGN:
+        // This kernel has no loader for the program format.
+        print("foreign\n")
+        return false
+    if program.status != 0:
+        host.fail("cannot start the program")
+    return true
+
+func stop(detail: borrow String) -> Int
+uses io:
+    proc.kill(program, 9)
+    proc.wait(program)
+    return host.fail(detail)
+
+func say(stream: borrow net.TcpStream, text: Int) -> Int
+uses io:
+    let v = s.text(text)
+    w.put_view(data, 0, v)
+    if v.len > 0 && net.write(stream, data, 0, v.len) != v.len:
+        stop("cannot send to the program")
+    return v.len
+
+func hear(stream: borrow net.TcpStream, text: Int) -> Int
+uses io:
+    let v = s.text(text)
+    var n = 0
+    while n < v.len:
+        let got = net.read(stream, data, n, v.len - n)
+        if got <= 0:
+            stop("program closed the connection")
+        n += got
+    if bin.compare(w.view(data, 0, n), v) != 0:
+        stop("different bytes from the program")
+    return n
+
+func finish() -> Int
+uses io:
+    if !control.poll(proc.identity_descriptor(program), 10000):
+        return stop("program did not finish")
+    let status = proc.wait(program)
+    if status.signal != 0:
+        return host.fail("program ended by a signal")
+    if status.code == 0:
+        print("done\n")
+    return status.code
+
+func main() -> Int
+uses io, link:
+    s.start()
+    host.read_args()
+    data = w.allocate(65536)
+    let mode = next()
+    if s.is(mode, "port"):
+        var free_listener = net.tcp_listen(net.loopback4(0), 1, 0)
+        bin.rewind(0)
+        bin.number(net.local_port(free_listener))
+        bin.byte0(10)
+        return net.close_listener(free_listener) + bin.send(1) * 0
+    let port = number(next())
+    let path = next()
+    let request = next()
+    let reply = next()
+    if s.is(mode, "ask"):
+        if !launch(path):
+            return 0
+        for i in 0..<400:
+            var stream = net.tcp_connect(net.loopback4(port), 1000)
+            if stream.status == 0:
+                say(stream, request)
+                hear(stream, reply)
+                net.close(stream)
+                return finish()
+            control.poll(-1, 5)
+        return stop("program did not listen")
+    var listener = net.tcp_listen(net.loopback4(port), 4, 0)
+    if listener.status != 0:
+        return host.fail("cannot listen for the program")
+    if !launch(path):
+        return 0
+    if !control.poll(net.listener_descriptor(listener), 5000):
+        return stop("program did not connect")
+    var peer = net.accept(listener)
+    hear(peer, request)
+    say(peer, reply)
+    net.close(peer)
+    return finish()

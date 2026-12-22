@@ -34,6 +34,9 @@ uses io:
     let count = manifest.count_targets()
     if count == 0:
         host.usage_error("--all-targets requires targets in Capsule.t4")
+    // Every target must accept the allocator before the first artifact exists.
+    for k in 0..<count:
+        host.check_allocator(manifest.platform_at(k))
     var i: Int = 0
     while i < count:
         var n: Int = 0

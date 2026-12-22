@@ -1,0 +1,142 @@
+{
+  "schema": "tetra.surface2.performance.raw.v2",
+  "sampler": {
+    "schema": "tetra.surface2.performance.sampler.v1",
+    "resolved_path": "@SAMPLER@",
+    "sha256": "@HASH@"
+  },
+  "executable": {
+    "requested_path": "@ROOT@/packages/electron/app",
+    "resolved_path": "@ROOT@/packages/electron/app",
+    "sha256": "4559f89bf01ffc69fb6b48a9d457c428d271e7ef01ffaf9732300d3d54c256bc",
+    "runtime_path": "@ROOT@/packages/electron/app",
+    "runtime_sha256": "4559f89bf01ffc69fb6b48a9d457c428d271e7ef01ffaf9732300d3d54c256bc"
+  },
+  "package": {
+    "requested_path": "@ROOT@/packages/electron",
+    "resolved_path": "@ROOT@/packages/electron",
+    "kind": "directory",
+    "sha256": "32f835e05f93d42930c1842206df3842ea2bc92545cb1e1584fb8ec8ceba1ace",
+    "bytes": 100,
+    "file_count": 1
+  },
+  "build_manifest": {
+    "schema": "tetra.surface2.build-manifest.v2",
+    "target": "electron-linux-x64",
+    "emit": "exe",
+    "release_optimize": true,
+    "input_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "compiler_version": "tetra.surface2.electron-producer.v1 electron/42.1.0",
+    "compiler_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+    "source_closure_sha256": "ba7700b55e44ea62753aa98ef2248c177036af5da9c3e879d3b670d58ce2cd49",
+    "source_units": [
+      {
+        "module": "electron-app/main.js",
+        "sha256": "9999999999999999999999999999999999999999999999999999999999999999"
+      }
+    ],
+    "output_set_sha256": "1389270b0ad5154f9260f53a0896eab3ebdb88222589bc6e3b8d1de745469ff9",
+    "output_artifacts": [
+      {
+        "role": "app",
+        "file": "app",
+        "sha256": "4559f89bf01ffc69fb6b48a9d457c428d271e7ef01ffaf9732300d3d54c256bc",
+        "bytes": 100
+      }
+    ],
+    "vcs": {
+      "kind": "git",
+      "commit": "6666666666666666666666666666666666666666",
+      "dirty": false
+    },
+    "binary_sha256": "4559f89bf01ffc69fb6b48a9d457c428d271e7ef01ffaf9732300d3d54c256bc"
+  },
+  "build_manifest_sha256": "9e7301c2664bff9a5295e5f322bcc673cf8e18060465e7e08ebef153909be592",
+  "args": [
+    "--studio"
+  ],
+  "pid": @PID@,
+  "process_group_id": @PID@,
+  "started_unix_nano": 100,
+  "finished_unix_nano": 10000002000,
+  "sample_interval_micros": 10000,
+  "warmup_duration_micros": 1000000,
+  "max_duration_micros": 10000000,
+  "samples": [
+    {
+      "unix_nano": 1100,
+      "process_count": 1,
+      "rss_bytes": 62914560,
+      "pss_bytes": 41943040,
+      "user_cpu_ticks": 2,
+      "system_cpu_ticks": 0
+    },
+    {
+      "unix_nano": 10000001100,
+      "process_count": 1,
+      "rss_bytes": 94371840,
+      "pss_bytes": 62914560,
+      "user_cpu_ticks": 5,
+      "system_cpu_ticks": 0
+    }
+  ],
+  "peak_rss_bytes": 125829120,
+  "wait4_peak_rss_bytes": 125829120,
+  "peak_rss_method": "linux_process_group_procfs_plus_root_wait4_v1",
+  "exit_status": -1,
+  "termination": "sampler_sigterm",
+  "environment": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "kernel_release": "pinned",
+    "cpuinfo_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "page_size": 4096,
+    "clock_ticks_per_second": 100,
+    "clock_ticks_method": "linux_auxv_at_clktck_v1"
+  },
+  "workload": {
+    "pair_id": "studio-pair-@II@",
+    "run_index": @I@,
+    "workload_id": "studio-1280x800",
+    "phase": "idle",
+    "variant": "electron",
+    "dataset_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "font_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "action_trace_sha256": "96788aadb3a524a7d13737dca69c541b7ad15b72b9220e234b5c0d0246817121",
+    "width": 1280,
+    "height": 800,
+    "release_mode": true
+  },
+  "action_trace": {
+    "sha256": "96788aadb3a524a7d13737dca69c541b7ad15b72b9220e234b5c0d0246817121",
+    "step_count": 3,
+    "steps": [
+      {
+        "sequence": 1,
+        "kind": "launch",
+        "target": "studio",
+        "value": ""
+      },
+      {
+        "sequence": 2,
+        "kind": "wait-ready",
+        "target": "studio",
+        "value": ""
+      },
+      {
+        "sequence": 3,
+        "kind": "wait-idle",
+        "target": "studio",
+        "value": "1000ms"
+      }
+    ],
+    "completed_steps": 3,
+    "driver": "runner-process+target-ready-v1",
+    "target_completed_steps": 2,
+    "target_driver": "electron-studio-v1"
+  },
+  "promotion_eligible": false,
+  "nonclaims": [
+    "raw only"
+  ]
+}

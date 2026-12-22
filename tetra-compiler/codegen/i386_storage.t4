@@ -50,7 +50,7 @@ pub func reserve(fail: Int) -> Int:
     if plan.enabled():
         return heap.reserve(false, fail)
     bin.pair(0x81, 0xfa)
-    bin.word(storage.LIMIT)
+    bin.word(storage.capacity())
     ops.guard(0x87, fail)
     bin.triple(0x83, 0xc2, 7)
     bin.triple(0x83, 0xe2, -8)
@@ -60,7 +60,7 @@ pub func reserve(fail: Int) -> Int:
     bin.byte0(0x38)
     bin.pair(1, 0xfa)
     bin.pair(0x81, 0xfa)
-    bin.word(storage.LIMIT)
+    bin.word(storage.capacity())
     ops.guard(0x87, fail)
     bin.triple(0x8d, 0x7c, 0x38)
     return bin.byte0(32)
@@ -82,7 +82,7 @@ pub func buffer(offset: Int, length: Int, bytes: Int) -> Int:
 // Check the element count before scaling it to avoid wrapping a 32-bit size.
 func extent(width: Int, prefix: Int, fail: Int) -> Int:
     bin.pair(0x81, 0xf9)
-    var limit = storage.LIMIT
+    var limit = storage.capacity()
     if plan.enabled():
         limit = 2147483647
     bin.word((limit - prefix) / width)

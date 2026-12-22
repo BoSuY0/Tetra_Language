@@ -46,7 +46,23 @@ uses io:
     while host.link_argument(1, i).len != 0:
         tool.operand(host.link_argument(1, i), false)
         i += 1
+    tool.source_operands()
     return libraries()
+
+// Every Capsule compiles its sources with its own include directories.
+func sources() -> Int
+uses io:
+    for i in 0..<host.native_inputs():
+        if host.native_kind(i) != host.C_SOURCE:
+            continue
+        tool.reset()
+        tool.arg("/usr/bin/cc")
+        tool.arg("-fPIC")
+        for j in 0..<i:
+            if host.native_kind(j) == host.C_FLAG && host.native_owner(j) == host.native_owner(i):
+                tool.option("", host.native_input(j))
+        tool.add_source(host.native_input(i))
+    return host.native_inputs()
 
 func kernel() -> Int
 uses io:
@@ -82,6 +98,7 @@ uses io:
 pub func save() -> Int
 uses io:
     let member = global_assembly.member()
+    sources()
     tool.reset()
     let cc = host.linker() == 1
     let lld = host.linker() == 3

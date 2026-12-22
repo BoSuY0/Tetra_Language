@@ -206,7 +206,8 @@ uses io, link:
         t.require(t.run(cmd, 1) == 0, "text diagnostic on stdout")
         t.require(t.occurrences(t.err(), diagnostic) > 0, "wrong diagnostic")
         if s.is(s.literal(name), "effect"):
-            t.require(s.is(t.err(), "4:5: 'print': missing uses effect 'io'\n"), name)
+            let line = s.literal("4:5: 'print': missing uses effect 'io'\n")
+            t.require(t.err() == s.join(file, ":", line), name)
         if i == 0:
             reference = t.err()
         else if t.err() != reference:

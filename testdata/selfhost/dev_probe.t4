@@ -1,0 +1,229 @@
+// Use the live web development server as its user does: open the page, save
+// good and broken edits, and stop the server.
+// Usage: dev_probe COMPILER. The folder holds the sources and the edits.
+module dev_probe
+
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.control as control
+import runtime.host as host
+
+const REPORT: String = "watch.json"
+const GENERATION: String = "app.wasm-web-generation.json"
+
+var server: proc.Child
+var data: w.Buffer
+var port: Int
+var body: Int
+var length: Int
+
+func require(good: Bool, why: borrow String) -> Int
+uses io:
+    if !good:
+        if proc.pid(server) > 0:
+            proc.kill(server, 9)
+            proc.wait(server)
+        return host.fail(why)
+    return 0
+
+func occurrences(text: w.View, want: borrow String) -> Int:
+    let mark = w.text_view(want)
+    var n = 0
+    for i in 0..<(text.len - mark.len + 1):
+        var j = 0
+        while j < mark.len && w.view_byte(text, i + j) == w.view_byte(mark, j):
+            j += 1
+        if j == mark.len:
+            n += 1
+    return n
+
+func answer() -> w.View:
+    return w.view(data, body, length - body)
+
+// Request one path and return the status. The answer stays in data.
+func get(path: borrow String) -> Int
+uses io:
+    var stream = net.tcp_connect(net.loopback4(port), 2000)
+    require(stream.status == 0, "cannot reach the live address")
+    let mark = bin.pos()
+    bin.raw("GET /")
+    bin.raw(path)
+    bin.raw(" HTTP/1.1\r\nHost: 127.0.0.1:")
+    bin.number(port)
+    bin.raw("\r\nConnection: close\r\n\r\n")
+    let request = bin.tail(mark)
+    w.put_view(data, 0, request)
+    let size = request.len
+    bin.rewind(mark)
+    require(net.write(stream, data, 0, size) == size, "cannot send a request")
+    length = 0
+    while true:
+        let got = net.read(stream, data, length, w.capacity(data) - length)
+        require(got >= 0, "cannot read an answer")
+        if got == 0:
+            break
+        length += got
+    net.close(stream)
+    body = 4
+    while body <= length && !blank(body - 4):
+        body += 1
+    require(body <= length, "cannot find an answer body")
+    return digit(9) * 100 + digit(10) * 10 + digit(11)
+
+func digit(at: Int) -> Int:
+    return w.byte_at(data, at) - 48
+
+func blank(at: Int) -> Bool:
+    return w.byte_at(data, at) == 13 && w.byte_at(data, at + 1) == 10 &&
+           w.byte_at(data, at + 2) == 13 && w.byte_at(data, at + 3) == 10
+
+// Wait for the report of one more build. A failing build also fails the
+// report as a whole.
+func built(count: Int, failures: Int, good: Bool) -> Int
+uses io:
+    for i in 0..<2000:
+        let id = paths.prior(s.literal(REPORT))
+        if id >= 0 && occurrences(s.text(id), "\"duration_ms\"") == count:
+            let steps = occurrences(s.text(id), "\"watch rebuild rejected\"")
+            let whole = occurrences(s.text(id), "\n  \"pass\": true") == 1
+            return require(steps == failures && whole == good, "unexpected report results")
+        control.poll(-1, 5)
+    return require(false, "a build is missing from the report")
+
+func save(target: borrow String, edit: borrow String) -> Int
+uses io:
+    let id = s.literal(target)
+    let text = paths.read(s.literal(edit))
+    paths.install(id, paths.prior(id), s.text(text))
+    return require(paths.prior(id) == text, "cannot save an edit")
+
+func generation() -> Int
+uses io:
+    require(get(GENERATION) == 200, "no generation manifest")
+    return s.intern(answer())
+
+func say(fact: borrow String) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw(fact)
+    bin.byte0(10)
+    return bin.send(1)
+
+func receive(output: Int, one: inout w.Buffer) -> Int
+uses io:
+    unsafe:
+        return linux.read(output as i64, w.write_ptr(one, 0, 1), 1usize) as Int
+
+func listen(output: Int) -> Int
+uses io:
+    let mark = "Surface dev live URL: http://127.0.0.1:"
+    var one = w.allocate(1)
+    for i in 0..<mark.len:
+        require(control.poll(output, 15000) && receive(output, one) == 1,
+                "the server printed no address")
+        require(w.byte_at(one, 0) == mark[i] as Int, "unexpected address")
+    while receive(output, one) == 1 && w.byte_at(one, 0) != 47:
+        port = port * 10 + w.byte_at(one, 0) - 48
+    w.close(one)
+    return port
+
+func main() -> Int
+uses io, link:
+    s.start()
+    host.read_args()
+    data = w.allocate(16777216)
+    var cmd = proc.command_view(host.argument_view(host.next_arg(0)))
+    proc.inherit_environment(cmd, false)
+    for i in 0..<12:
+        proc.arg(cmd, option(i))
+    server = proc.spawn(cmd, proc.PIPE_STDOUT)
+    proc.close_command(cmd)
+    require(server.status == 0, "cannot start the server")
+    listen(proc.stdout(server))
+    require(get("") == 200, "no live page")
+    require(occurrences(answer(), "watchTetraDevGenerations") > 0 &&
+            occurrences(answer(), "height:100%") > 0 &&
+            occurrences(answer(), "tetraLastStep") > 0, "incomplete live page")
+    require(occurrences(w.view(data, 0, body), "no-store") == 1, "the live page is stored")
+    say("the live page follows generations")
+    require(get("main.tetra") == 404 && get("watch.json") == 404 &&
+            get("app.private") == 404, "a private file is served")
+    let first = generation()
+    require(get("app.wasm?t=1") == 200 &&
+            occurrences(w.view(data, 0, body), "application/wasm") == 1, "no program")
+    require(occurrences(s.text(first), "\"generation_sha256\"") == 1, "no generation name")
+    let old = content.hash(answer())
+    built(1, 0, true)
+    say("only generated files are served")
+    save("design/tokens.tetra", "broken.txt")
+    built(2, 1, false)
+    require(generation() == first, "a broken edit replaced the generation")
+    say("a broken edit keeps the generation")
+    save("output/live/app.private", "foreign.txt")
+    save("design/tokens.tetra", "changed.txt")
+    built(3, 1, true)
+    let second = generation()
+    require(second != first && get("app.wasm") == 200, "no new generation")
+    let digest = content.hash(answer())
+    require(digest != old && names(second, digest), "the manifest names another program")
+    say("a dependency edit publishes a new generation")
+    require(get("app.private") == 404 &&
+            s.is(paths.prior(s.literal("output/live/app.private")), "unrelated user file\n"),
+            "an unrelated file changed")
+    save("app/main.tetra", "incompatible.txt")
+    built(4, 2, false)
+    require(generation() == second, "incompatible state replaced the generation")
+    save("app/main.tetra", "original.txt")
+    built(5, 2, true)
+    say("an incompatible state is refused until it is restored")
+    save("output/live/app.mjs", "broken.txt")
+    require(get("app.mjs") == 409, "a changed output is served")
+    say("a changed output is not served")
+    proc.kill(server, 15)
+    require(control.poll(proc.identity_descriptor(server), 10000), "the server did not stop")
+    let result = proc.wait(server)
+    require(result.signal == 0 && result.code == 0, "the server failed")
+    let report = s.text(paths.prior(s.literal(REPORT)))
+    require(occurrences(report, "\"mode\": \"live-hot-reload\"") == 1 &&
+            occurrences(report, "\"hot_reload_claim\": true") == 1, "unexpected report mode")
+    return say("the server stops cleanly")
+
+func names(manifest: Int, digest: Int) -> Bool
+uses io:
+    let text = s.text(manifest)
+    let want = s.text(digest)
+    for i in 0..<(text.len - want.len + 1):
+        if bin.compare(paths.slice(text, i, i + want.len), want) == 0:
+            return true
+    return false
+
+func option(index: Int) -> String:
+    if index == 0:
+        return "surface"
+    if index == 1:
+        return "dev"
+    if index == 2:
+        return "--watch"
+    if index == 3:
+        return "--source"
+    if index == 4:
+        return "app/main.tetra"
+    if index == 5:
+        return "--target=wasm32-web"
+    if index == 6:
+        return "--poll-interval=25ms"
+    if index == 7:
+        return "--report"
+    if index == 8:
+        return REPORT
+    if index == 9:
+        return "--listen=127.0.0.1:0"
+    if index == 10:
+        return "--out-dir"
+    return "output"

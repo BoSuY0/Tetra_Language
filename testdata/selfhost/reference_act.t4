@@ -1,0 +1,451 @@
+// Bounded operations of a replayed reference test. Maintenance and replay
+// use the same implementation, so a book cannot describe another action.
+module reference_act
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.children as children
+import runtime.entries as entries
+import runtime.files as files
+import runtime.stream as stream
+
+pub const LIMIT: Int = 65536
+pub const SIGNALED: Int = -1
+pub const EXPIRED: Int = -2
+pub const ABSENT: Int = -3
+pub const FOREIGN: Int = -4
+
+var code: [65536]Int
+var out: [65536]Int
+var err: [65536]Int
+var rss: [65536]Int
+var helper: Int
+var count: Int
+var arg: [1024]Int
+var args: Int
+var stdout: w.Buffer
+var stderr: w.Buffer
+var block: w.Buffer
+var started: Bool
+var companion: Bool
+var names: [65536]Int
+var name_top: Int
+
+// A running companion process belongs to the caller, so the supervisor cannot
+// require that every child has gone.
+pub func accompany(active: Bool) -> Int:
+    companion = active
+    return 0
+
+pub func start() -> Int
+uses io:
+    count = 0
+    args = 0
+    if !started:
+        stdout = w.allocate(16777216)
+        stderr = w.allocate(16777216)
+        block = w.allocate(4096)
+        started = true
+    return 0
+
+pub func push(id: Int) -> Int
+uses io:
+    t.require(args < 1024, "operation argument limit")
+    arg[args] = id
+    args += 1
+    return args
+
+pub func pending() -> Int:
+    return args
+
+pub func discard() -> Int:
+    args = 0
+    return 0
+
+pub func size() -> Int:
+    return count
+
+pub func status(op: Int) -> Int:
+    return code[op]
+
+pub func output(op: Int) -> Int:
+    return out[op]
+
+pub func errors(op: Int) -> Int:
+    return err[op]
+
+pub func resident(op: Int) -> Int:
+    return rss[op]
+
+func result(status9: Int, a: Int, b: Int) -> Int
+uses io:
+    t.require(count + 1 < LIMIT, "operation limit")
+    count += 1
+    code[count] = status9
+    out[count] = a
+    err[count] = b
+    rss[count] = 0
+    args = 0
+    return count
+
+func status_of(rc: i64) -> Int
+uses io:
+    if rc < 0i64:
+        return result((0i64 - rc) as Int, 0, 0)
+    return result(0, 0, 0)
+
+func pointer(id: Int) -> u64
+uses io:
+    unsafe:
+        return s.terminated(id).data as u64
+
+func write_file(path: Int, data: Int, mode: Int, flags: Int) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), flags, mode)
+    if fd < 0:
+        return result(0 - fd, 0, 0)
+    let ok = stream.send(fd, s.text(data))
+    files.close(fd)
+    if ok:
+        return result(0, 0, 0)
+    return result(5, 0, 0)
+
+func make_directory(path: Int) -> Int
+uses io:
+    // Create the missing parents too.
+    let v = s.text(path)
+    var end = 1
+    var rc = 0i64
+    while end <= v.len:
+        while end < v.len && w.view_byte(v, end) != 47:
+            end += 1
+        rc = linux.syscall2(83u64, pointer(s.intern(paths.slice(v, 0, end))), 493u64)
+        end += 1
+    if rc == -17i64:
+        rc = 0i64
+    return status_of(rc)
+
+func field32(at: Int) -> Int:
+    var n = 0
+    for i in 0..<4:
+        n = n * 256 + w.byte_at(block, at + 3 - i)
+    return n
+
+func inspect(path: Int, follow: Bool) -> Int
+uses io:
+    // Type, permission bits and size.
+    var number = 4u64
+    if !follow:
+        number = 6u64
+    var rc = 0i64
+    unsafe:
+        rc = linux.syscall2(number, pointer(path), w.write_ptr(block, 0, 144) as u64)
+    if rc < 0i64:
+        return result((0i64 - rc) as Int, 0, 0)
+    let mode = field32(24)
+    let mark = bin.pos()
+    bin.number(mode / 4096)
+    bin.byte0(32)
+    bin.number(mode % 4096)
+    bin.byte0(32)
+    bin.number(field32(48))
+    return result(0, s.capture(mark), 0)
+
+func read_file(path: Int, limit: Int) -> Int
+uses io:
+    let fd = files.open(-100, s.text(path), 0)
+    if fd < 0:
+        return result(0 - fd, 0, 0)
+    var got = 0
+    var most = w.capacity(stdout)
+    if limit > 0:
+        most = limit
+    while got < most:
+        var n = 0
+        unsafe:
+            let p = w.write_ptr(stdout, got, most - got)
+            n = linux.syscall3(0u64, fd as u64, p as u64, (most - got) as u64) as Int
+        if n < 0:
+            files.close(fd)
+            return result(0 - n, 0, 0)
+        if n == 0:
+            break
+        got += n
+    files.close(fd)
+    t.require(limit > 0 || got < most, "observed file is too large")
+    return result(0, s.intern(w.view(stdout, 0, got)), 0)
+
+// Name sources of the reference implementation. A replay runs without them.
+pub func reference_name(name: Int) -> Bool
+uses io:
+    let v = s.text(name)
+    return files.ends(v, ".go") || files.ends(v, "go.mod") || files.ends(v, "go.sum") ||
+        files.ends(v, "go.work") || files.ends(v, "go.work.sum")
+
+// Commands may leave these caches in the checkout.
+func cache_name(name: Int) -> Bool
+uses io:
+    return s.is(name, ".cache") || s.is(name, ".tetra_cache") ||
+        s.is(name, ".tetra-incremental") || s.is(name, ".git")
+
+func listing(path: Int) -> Int
+uses io:
+    // Names in spelling order. A directory name ends with a slash.
+    let v = s.text(path)
+    let root = s.text(t.repo())
+    let checkout = v.len >= root.len && s.intern(paths.slice(v, 0, root.len)) == t.repo()
+    let fd = files.directory(-100, s.text(path), false)
+    if fd < 0:
+        return result(0 - fd, 0, 0)
+    var n = 0
+    entries.start(0)
+    while entries.advance(fd, 0):
+        t.require(n < 4096, "directory entry limit")
+        var name = s.intern(entries.name(0))
+        if checkout && (cache_name(name) || reference_name(name)):
+            continue
+        if entries.kind(0) == 4:
+            name = s.join(name, "/", 0)
+        var j = n - 1
+        while j >= 0 && s.compare(names[j], name) > 0:
+            names[j + 1] = names[j]
+            j -= 1
+        names[j + 1] = name
+        n += 1
+    files.close(fd)
+    let mark = bin.pos()
+    for i in 0..<n:
+        s.emit(names[i])
+        bin.byte0(10)
+    return result(0, s.capture(mark), 0)
+
+func remove(fd: Int, name: Int, level: Int) -> i64
+uses io:
+    // Never follow links. The parent stays open during the recursion.
+    let rc = linux.syscall3(263u64, fd as u64, pointer(name), 0u64)
+    if rc != -21i64:
+        return rc
+    let child = files.directory(fd, s.text(name), false)
+    if child < 0:
+        return child as i64
+    let base = name_top
+    entries.start(level)
+    while entries.advance(child, level):
+        t.require(name_top < 65536, "removed directory entry limit")
+        names[name_top] = s.intern(entries.name(level))
+        name_top += 1
+    while name_top > base:
+        name_top -= 1
+        remove(child, names[name_top], level + 1)
+    files.close(child)
+    return linux.syscall3(263u64, fd as u64, pointer(name), 512u64)
+
+func remove_all(path: Int) -> Int
+uses io:
+    let v = s.text(path)
+    let home = s.text(t.root())
+    let inside = v.len > home.len + 1 && w.view_byte(v, home.len) == 47 &&
+        bin.compare(paths.slice(v, 0, home.len), home) == 0
+    t.require(inside, "removal outside the private test directory")
+    let fd = files.directory(-100, s.text(paths.parent(path)), false)
+    if fd < 0:
+        return result(0, 0, 0)
+    remove(fd, paths.leaf(path), 1)
+    files.close(fd)
+    return result(0, 0, 0)
+
+func environment(cmd: inout proc.Command, pair: Int) -> Int
+uses io:
+    let v = s.text(pair)
+    var i = 0
+    while i < v.len && w.view_byte(v, i) != 61:
+        i += 1
+    let name = s.intern(paths.slice(v, 0, i))
+    let data = paths.slice(v, i + 1, v.len)
+    var rc = -1
+    if s.is(name, "HOME"):
+        rc = proc.env_view(cmd, "HOME", data)
+    else if s.is(name, "PATH"):
+        rc = proc.env_view(cmd, "PATH", data)
+    else if s.is(name, "TMPDIR"):
+        rc = proc.env_view(cmd, "TMPDIR", data)
+    else if s.is(name, "XDG_CACHE_HOME"):
+        rc = proc.env_view(cmd, "XDG_CACHE_HOME", data)
+    else if s.is(name, "XDG_RUNTIME_DIR"):
+        rc = proc.env_view(cmd, "XDG_RUNTIME_DIR", data)
+    else if s.is(name, "WAYLAND_DISPLAY"):
+        rc = proc.env_view(cmd, "WAYLAND_DISPLAY", data)
+    else if s.is(name, "DISPLAY"):
+        rc = proc.env_view(cmd, "DISPLAY", data)
+    else if s.is(name, "TETRA_CACHE_DIR"):
+        rc = proc.env_view(cmd, "TETRA_CACHE_DIR", data)
+    else if s.is(name, "TETRA_REGISTRY"):
+        rc = proc.env_view(cmd, "TETRA_REGISTRY", data)
+    else if s.is(name, "TETRA_REGISTRY_TOKEN"):
+        rc = proc.env_view(cmd, "TETRA_REGISTRY_TOKEN", data)
+    else if s.is(name, "TETRA_FILTER_TEST"):
+        rc = proc.env_view(cmd, "TETRA_FILTER_TEST", data)
+    else if s.is(name, "LD_LIBRARY_PATH"):
+        rc = proc.env_view(cmd, "LD_LIBRARY_PATH", data)
+    else if s.is(name, "TETRA_ENV_RESOLVER_FIXTURE"):
+        rc = proc.env_view(cmd, "TETRA_ENV_RESOLVER_FIXTURE", data)
+    else if s.is(name, "TETRA_SURFACE2_ACTION_ACK_PATH"):
+        rc = proc.env_view(cmd, "TETRA_SURFACE2_ACTION_ACK_PATH", data)
+    else if s.is(name, "TETRA_SURFACE2_ACTION_TRACE_SHA256"):
+        rc = proc.env_view(cmd, "TETRA_SURFACE2_ACTION_TRACE_SHA256", data)
+    else if s.is(name, "TETRA_SURFACE2_WORKLOAD_ID"):
+        rc = proc.env_view(cmd, "TETRA_SURFACE2_WORKLOAD_ID", data)
+    else if s.is(name, "T6_P"):
+        rc = proc.env_view(cmd, "T6_P", data)
+    else if s.is(name, "T6_K"):
+        rc = proc.env_view(cmd, "T6_K", data)
+    if rc != 0:
+        stream.write(2, s.text(pair))
+    return t.require(rc == 0, "unsupported replay environment variable")
+
+pub func environment_name(name: Int) -> Bool
+uses io:
+    return s.is(name, "HOME") || s.is(name, "PATH") || s.is(name, "TMPDIR") ||
+        s.is(name, "XDG_CACHE_HOME") || s.is(name, "XDG_RUNTIME_DIR") ||
+        s.is(name, "WAYLAND_DISPLAY") || s.is(name, "DISPLAY") ||
+        s.is(name, "TETRA_CACHE_DIR") || s.is(name, "TETRA_FILTER_TEST") ||
+        s.is(name, "LD_LIBRARY_PATH") || s.is(name, "TETRA_ENV_RESOLVER_FIXTURE") ||
+        s.is(name, "TETRA_SURFACE2_ACTION_ACK_PATH") ||
+        s.is(name, "TETRA_SURFACE2_ACTION_TRACE_SHA256") ||
+        s.is(name, "TETRA_SURFACE2_WORKLOAD_ID") ||
+        s.is(name, "T6_P") || s.is(name, "T6_K")
+
+func execute() -> Int
+uses io, link:
+    // exe, working directory, standard input, number of variables, variables, argv.
+    if linux.syscall2(21u64, pointer(arg[0]), 0u64) != 0i64:
+        return result(ABSENT, 0, 0)
+    var cmd = proc.command_view(s.text(arg[0]))
+    defer:
+        proc.close_command(cmd)
+    t.require(proc.inherit_environment(cmd, false) == 0 && proc.env(cmd, "PATH", "") == 0,
+        "cannot isolate replay environment")
+    let variables = arg[3]
+    for i in 0..<variables:
+        environment(cmd, arg[4 + i])
+    for i in (4 + variables)..<args:
+        t.path(cmd, arg[i])
+    if arg[1] != 0:
+        if paths.kind(arg[1]) != 4:
+            return result(ABSENT, 0, 0)
+        t.enter(arg[1])
+    t.require(companion || children.begin(), "cannot start replay supervisor")
+    let run = capture.exchange_group(cmd, s.text(arg[2]), stdout, stderr, 120000)
+    t.require(companion || children.finish(), "orphaned replay child")
+    if arg[1] != 0:
+        t.enter(t.repo())
+    let a = s.intern(w.view(stdout, 0, run.stdout_len))
+    let b = s.intern(w.view(stderr, 0, run.stderr_len))
+    if run.status == -8:
+        // The kernel has no loader for this program format.
+        return result(FOREIGN, a, b)
+    if run.status != 0 || run.exit.status != 0:
+        return result(EXPIRED, a, b)
+    if run.exit.signal != 0:
+        return result(SIGNALED, a, b)
+    return result(run.exit.code, a, b)
+
+// Decimal fields of the final report line of the resident-set helper.
+func report_field(data: w.View, index: Int) -> Int:
+    var at = data.len - 1
+    while at > 0 && w.view_byte(data, at - 1) != 10:
+        at -= 1
+    var n = 0
+    while at < data.len && n < index:
+        if w.view_byte(data, at) == 32:
+            n += 1
+        at += 1
+    var sign = 1
+    var result0 = 0
+    while at < data.len && w.view_byte(data, at) > 32:
+        if w.view_byte(data, at) == 45:
+            sign = -1
+        else:
+            result0 = result0 * 10 + w.view_byte(data, at) - 48
+        at += 1
+    return result0 * sign
+
+func measure() -> Int
+uses io, link:
+    // Address-space limit in KiB and program.
+    let limit = t.numeric(arg[0])
+    let program = arg[1]
+    if helper == 0:
+        helper = t.path_in("resident")
+        var make = t.command(t.cc())
+        t.arg(make, "build")
+        t.arg(make, "--no-incremental")
+        t.arg(make, "-I")
+        t.arg(make, ".")
+        t.arg(make, "-I")
+        t.arg(make, "tetra-compiler")
+        t.arg(make, "-o")
+        t.path(make, helper)
+        t.arg(make, "testdata/selfhost/resident.t4")
+        t.run(make, 0)
+    return resident_run(limit, program)
+
+func resident_run(limit: Int, program: Int) -> Int
+uses io, link:
+    args = 0
+    push(helper)
+    push(t.root())
+    push(0)
+    push(0)
+    push(limit)
+    push(program)
+    let op = execute()
+    let data = s.text(err[op])
+    if code[op] != 0 || data.len < 12:
+        code[op] = ABSENT
+        return op
+    code[op] = report_field(data, 1)
+    rss[op] = report_field(data, 2)
+    // The kernel counter can miss the few pages of a small program.
+    if rss[op] < 4:
+        rss[op] = 4
+    var end = data.len - 1
+    while end > 0 && w.view_byte(data, end - 1) != 10:
+        end -= 1
+    err[op] = s.intern(paths.slice(data, 0, end - 1))
+    return op
+
+pub func perform(kind: Int) -> Int
+uses io, link:
+    if kind == 119:
+        return write_file(arg[0], arg[1], arg[2], 577)
+    if kind == 97:
+        return write_file(arg[0], arg[1], arg[2], 1089)
+    if kind == 109:
+        return make_directory(arg[0])
+    if kind == 114:
+        return read_file(arg[0], arg[1])
+    if kind == 115:
+        return inspect(arg[0], arg[1] != 0)
+    if kind == 100:
+        return listing(arg[0])
+    if kind == 107:
+        return remove_all(arg[0])
+    if kind == 108:
+        return status_of(linux.syscall2(88u64, pointer(arg[0]), pointer(arg[1])))
+    if kind == 110:
+        return status_of(linux.syscall2(82u64, pointer(arg[0]), pointer(arg[1])))
+    if kind == 99:
+        return status_of(linux.syscall2(90u64, pointer(arg[0]), arg[1] as u64))
+    if kind == 120:
+        return execute()
+    if kind == 117:
+        return measure()
+    t.require(false, "unknown replay operation")
+    return 0

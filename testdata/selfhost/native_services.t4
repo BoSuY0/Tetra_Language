@@ -1,0 +1,651 @@
+// Run the TLS, HTTPS and PostgreSQL example programs against real peers. The
+// database is a private local cluster. The hostile peers speak the PostgreSQL
+// protocol directly, so an accepted downgrade or forged proof is visible.
+module native_services
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.base64 as b64
+import lib.core.crypto.random as random
+import lib.core.crypto.sha256 as sha
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.control as control
+import runtime.files as files
+
+const SECRET: Int = 48
+const WEAK: Int = 1
+const FORGED: Int = 2
+const HONEST: Int = 3
+
+var secret: w.Buffer
+var wrong: w.Buffer
+var scratch: w.Buffer
+var data: w.Buffer
+var work: w.Buffer
+var log_out: w.Buffer
+var log_err: w.Buffer
+var server_side: tls.Context
+var client_side: tls.Context
+var database: proc.Child
+var database_port: Int
+var checks: Int
+
+func check(ok: Bool, message: borrow String) -> Int
+uses io:
+    checks += 1
+    return t.require(ok, message)
+
+func collect(cmd: inout proc.Command, input: w.View, limit: Int) -> Int
+uses io, link:
+    // The database of this suite stays a child while other commands run.
+    let run = capture.exchange_group(cmd, input, log_out, log_err, limit)
+    proc.close_command(cmd)
+    if run.status != 0 || run.exit.status != 0 || run.exit.signal != 0:
+        return -1
+    return run.exit.code
+
+func words(cmd: inout proc.Command, text: borrow String) -> Int
+uses io:
+    let v = w.text_view(text)
+    var first = 0
+    for i in 0..<v.len + 1:
+        if i == v.len || w.view_byte(v, i) == 32:
+            t.path(cmd, s.intern(paths.slice(v, first, i)))
+            first = i + 1
+    return first
+
+func openssl(text: borrow String) -> Int
+uses io, link:
+    var cmd = proc.command("/usr/bin/openssl")
+    t.require(proc.inherit_environment(cmd, false) == 0, "cannot isolate OpenSSL")
+    words(cmd, text)
+    return t.require(collect(cmd, w.text_view(""), 10000) == 0, "cannot create certificate")
+
+func authority(name: borrow String) -> Int
+uses io, link:
+    var cmd = proc.command("/usr/bin/openssl")
+    t.require(proc.inherit_environment(cmd, false) == 0, "cannot isolate OpenSSL")
+    words(cmd, "req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -x509 -days 1 -subj")
+    let id = s.literal(name)
+    t.path(cmd, s.join(s.literal("/CN"), "=", id))
+    t.arg(cmd, "-keyout")
+    t.path(cmd, s.join(id, ".key", 0))
+    t.arg(cmd, "-out")
+    t.path(cmd, s.join(id, ".pem", 0))
+    words(cmd, "-addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign")
+    return t.require(collect(cmd, w.text_view(""), 10000) == 0, "cannot create authority")
+
+func credentials() -> Int
+uses alloc, io, link, mem:
+    authority("ca")
+    authority("wrong-ca")
+    openssl("req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -subj /CN=localhost " +
+        "-keyout key.pem -out leaf.csr")
+    t.put("ext", "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n" +
+        "subjectAltName=DNS:localhost\n")
+    openssl("x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 " +
+        "-extfile ext -out certificate.pem")
+    server_side = tls.server_context("certificate.pem\x00", "key.pem\x00")
+    client_side = tls.client_context("ca.pem\x00")
+    return t.require(server_side.status == 0 && client_side.status == 0, "cannot load certificate")
+
+func compile(name: borrow String, optimized: Bool) -> Int
+uses io, link:
+    let exe = t.path_in(name)
+    let mark = bin.pos()
+    bin.raw("examples/cli/stdlib/")
+    bin.raw(name)
+    bin.raw(".tetra")
+    let source = paths.join(t.repo(), s.capture(mark))
+    var cmd = t.command(t.cc())
+    words(cmd, "build --target linux-x64 -l ssl -l crypto")
+    if optimized:
+        t.arg(cmd, "-O3")
+    t.arg(cmd, "-o")
+    t.path(cmd, exe)
+    t.path(cmd, source)
+    t.run(cmd, 0)
+    return exe
+
+func number(n: Int) -> Int
+uses io:
+    return t.numeric(n)
+
+func setting(cmd: inout proc.Command, name: borrow String, n: Int) -> Int
+uses io:
+    return t.require(proc.env_view(cmd, name, s.text(number(n))) == 0, "invalid environment")
+
+func environment(cmd: inout proc.Command, name: borrow String, value: borrow String) -> Int
+uses io:
+    return t.require(proc.env(cmd, name, value) == 0, "invalid environment")
+
+func password() -> w.View:
+    return w.view(secret, 0, SECRET)
+
+func random_text(output: inout w.Buffer) -> Int
+uses io:
+    let digits = "0123456789abcdef"
+    t.require(random.fill_raw(w.write_ptr(scratch, 0, 24), 24) == 24, "cannot create password")
+    for i in 0..<24:
+        let byte = w.byte_at(scratch, i)
+        w.put_byte(output, i * 2, digits[byte >> 4])
+        w.put_byte(output, i * 2 + 1, digits[byte & 15])
+    return SECRET
+
+// The TLS example takes a connected socket on descriptor 3.
+func start_socket(exe: Int, socket: inout net.TcpStream, mode: borrow String) -> proc.Child
+uses io, link:
+    let fd = net.descriptor(socket)
+    t.require(linux.syscall3(72u64, fd as u64, 0u64, 3u64) == 3i64, "descriptor 3 is in use")
+    var cmd = t.command(exe)
+    environment(cmd, "TETRA_TLS_TEST_MODE", mode)
+    let child = proc.spawn_group(cmd, 0)
+    files.close(3)
+    proc.close_command(cmd)
+    net.close(socket)
+    t.require(child.status == 0, "cannot start TLS program")
+    return child
+
+func dial(port: Int) -> net.TcpStream
+uses io:
+    let stream = net.tcp_connect(net.loopback4(port), 5000)
+    t.require(stream.status == 0, "cannot connect test socket")
+    return stream
+
+func listen() -> net.TcpListener
+uses io:
+    let listener = net.tcp_listen(net.loopback4(0), 4, 10000)
+    t.require(listener.status == 0, "cannot listen for test program")
+    return listener
+
+func greeting(fd: Int, part: borrow String) -> Bool
+uses io:
+    // Leave the first flight in the socket for the TLS library.
+    t.require(control.poll(fd, 5000), "client sent no TLS greeting")
+    unsafe:
+        let out = w.write_ptr(data, 0, 4096) as u64
+        let n = linux.syscall6(45u64, fd as u64, out, 4096u64, 2u64, 0u64, 0u64)
+        if n <= 0i64:
+            return false
+        let seen = w.view(data, 0, n as Int)
+        for i in 0..<seen.len - part.len + 1:
+            if bin.compare(paths.slice(seen, i, i + part.len), w.text_view(part)) == 0:
+                return true
+    return false
+
+func read_until(stream: borrow tls.Stream, tail: borrow String) -> Int
+uses io, link:
+    // Return the byte count when the input ends with the text. An empty text
+    // reads up to the end of the stream.
+    var used = 0
+    while used < 8192:
+        let n = tls.read_raw(stream, w.write_ptr(data, used, 8192 - used), 8192 - used)
+        if n <= 0:
+            if tail.len == 0 && n == 0:
+                return used
+            return -1
+        used += n
+        if tail.len > 0 && used >= tail.len:
+            let v = w.view(data, used - tail.len, tail.len)
+            if bin.compare(v, w.text_view(tail)) == 0:
+                return used
+    return -1
+
+func client_case(exe: Int, mode: borrow String) -> Int
+uses alloc, io, link, mem:
+    var listener = listen()
+    var own = dial(net.local_port(listener))
+    var accepted = net.accept(listener)
+    net.close_listener(listener)
+    t.require(accepted.status == 0, "cannot accept test socket")
+    var child = start_socket(exe, own, mode)
+    let fd = net.descriptor(accepted)
+    if mode[0] == 99:
+        // One supported version, TLS 1.3, and the requested host name.
+        check(greeting(fd, "\x00\x2b\x00\x03\x02\x03\x04"), "client offers another TLS version")
+        check(greeting(fd, "\x00\x0c\x00\x00\x09localhost"), "client names another host")
+    var stream = tls.accept(server_side, fd)
+    let request = "GET /api HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    if mode[0] == 99:
+        check(stream.status == 0, "client refused a valid certificate")
+        let n = read_until(stream, "\r\n\r\n")
+        check(n == request.len && w.equals_text(data, 0, request), "different HTTPS request")
+        tls.write_text(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+            "Content-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}")
+        tls.shutdown(stream)
+    else:
+        // A rejecting client may finish its side first. It never sends data.
+        if stream.status == 0:
+            check(tls.read_raw(stream, w.write_ptr(data, 0, 16), 16) <= 0, "request after refusal")
+    check(t.stopped(child, 0, 8000), "TLS client program failed")
+    tls.close(stream)
+    return net.close(accepted)
+
+func server_case(exe: Int) -> Int
+uses alloc, io, link, mem:
+    var listener = listen()
+    var own = dial(net.local_port(listener))
+    var accepted = net.accept(listener)
+    net.close_listener(listener)
+    var child = start_socket(exe, accepted, "server")
+    var stream = tls.connect(client_side, net.descriptor(own), "localhost\x00")
+    check(stream.status == 0, "server certificate was not verified")
+    tls.write_text(stream, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    let n = read_until(stream, "")
+    let reply = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}"
+    check(n == reply.len && w.equals_text(data, 0, reply), "different HTTPS response")
+    tls.shutdown(stream)
+    check(t.stopped(child, 0, 8000), "TLS server program failed")
+    tls.close(stream)
+    return net.close(own)
+
+func start_database() -> Int
+uses alloc, io, link, mem:
+    w.put_byte(secret, SECRET, 10u8)
+    let line = s.intern(w.view(secret, 0, SECRET + 1))
+    t.write("init-password", line)
+    var cmd = proc.command("/usr/bin/initdb")
+    proc.inherit_environment(cmd, false)
+    environment(cmd, "LC_ALL", "C")
+    words(cmd, "-D cluster -U tetra_db_probe --auth=scram-sha-256 --pwfile=init-password " +
+        "--no-locale -E UTF8 --no-sync")
+    t.require(collect(cmd, w.text_view(""), 60000) == 0, "cannot create PostgreSQL cluster")
+    t.write("init-password", 0)
+    t.put("allow.conf", "hostssl all all 127.0.0.1/32 scram-sha-256\n")
+    var reserve = listen()
+    database_port = net.local_port(reserve)
+    net.close_listener(reserve)
+    var run = proc.command("/usr/bin/postgres")
+    proc.inherit_environment(run, false)
+    environment(run, "LC_ALL", "C")
+    words(run, "-D cluster -c listen_addresses=127.0.0.1 -c unix_socket_directories= " +
+        "-c hba_file=allow.conf -c ssl=on -c ssl_cert_file=../certificate.pem " +
+        "-c ssl_key_file=../key.pem -c ssl_min_protocol_version=TLSv1.3 " +
+        "-c log_min_messages=panic -c log_min_error_statement=panic -c fsync=off -p")
+    t.path(run, number(database_port))
+    database = proc.spawn_group(run, 0)
+    proc.close_command(run)
+    t.require(database.status == 0, "cannot start PostgreSQL")
+    return database_port
+
+func example(exe: Int, port: Int, mode: borrow String, key: w.View) -> Int
+uses io, link:
+    var cmd = t.command(exe)
+    setting(cmd, "TETRA_TEST_DB_PORT", port)
+    environment(cmd, "TETRA_TEST_DB_MODE", mode)
+    return collect(cmd, key, 15000)
+
+func ready(exe: Int) -> Int
+uses io, link:
+    // PostgreSQL accepts connections after its recovery scan.
+    for i in 0..<200:
+        if example(exe, database_port, "query", password()) == 0:
+            return i
+        control.poll(-1, 50)
+    return t.require(false, "PostgreSQL query exchange failed")
+
+func start_program(cmd: inout proc.Command, flags: Int, input: w.View) -> proc.Child
+uses io, link:
+    let child = proc.spawn_group(cmd, flags | proc.PIPE_STDIN)
+    proc.close_command(cmd)
+    t.require(child.status == 0, "cannot start example program")
+    unsafe:
+        let n = linux.write(proc.stdin(child) as i64, input.data, input.len as usize)
+        t.require(n == input.len as i64, "cannot send program input")
+    return child
+
+func start_example(exe: Int, port: Int, mode: borrow String) -> proc.Child
+uses io, link:
+    var cmd = t.command(exe)
+    setting(cmd, "TETRA_TEST_DB_PORT", port)
+    environment(cmd, "TETRA_TEST_DB_MODE", mode)
+    var child = start_program(cmd, 0, password())
+    proc.close_stdin(child)
+    return child
+
+func receive(fd: Int, count: Int) -> Bool
+uses io:
+    var used = 0
+    while used < count:
+        if !control.poll(fd, 5000):
+            return false
+        let n = linux.read(fd as i64, w.write_ptr(data, used, count - used),
+            (count - used) as usize)
+        if n <= 0i64:
+            return false
+        used += n as Int
+    return true
+
+func silent(fd: Int) -> Bool
+uses io:
+    // The client must close without sending another byte.
+    if !control.poll(fd, 5000):
+        return false
+    return linux.read(fd as i64, w.write_ptr(data, 0, 16), 16usize) <= 0i64
+
+func exact(stream: borrow tls.Stream, at: Int, count: Int) -> Bool
+uses io, link:
+    var used = 0
+    while used < count:
+        let n = tls.read_raw(stream, w.write_ptr(data, at + used, count - used), count - used)
+        if n <= 0:
+            return false
+        used += n
+    return true
+
+func big(at: Int) -> Int
+uses io:
+    return w.byte_at(data, at) << 24 | w.byte_at(data, at + 1) << 16 |
+        w.byte_at(data, at + 2) << 8 | w.byte_at(data, at + 3)
+
+func holds(size: Int, part: borrow String) -> Bool
+uses io:
+    let v = w.view(data, 0, size)
+    for i in 0..<size - part.len + 1:
+        if bin.compare(paths.slice(v, i, i + part.len), w.text_view(part)) == 0:
+            return true
+    return false
+
+func word32(n: Int) -> Int
+uses io:
+    bin.byte0(n >> 24 & 255)
+    bin.byte0(n >> 16 & 255)
+    bin.byte0(n >> 8 & 255)
+    return bin.byte0(n & 255)
+
+func send(stream: borrow tls.Stream, code: Int, body: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    bin.byte0(82)
+    word32(8 + s.text(body).len)
+    word32(code)
+    s.emit(body)
+    let v = bin.tail(mark)
+    check(tls.write_raw(stream, v.data, v.len) == v.len, "cannot send authentication message")
+    return bin.rewind(mark)
+
+// Read one password message and return its body as text.
+func answer(stream: borrow tls.Stream) -> Int
+uses io, link:
+    check(exact(stream, 0, 5) && w.byte_at(data, 0) == 112, "expected a password message")
+    let size = big(1) - 4
+    check(size >= 0 && size <= 4096 && exact(stream, 0, size), "invalid password message")
+    return s.intern(w.view(data, 0, size))
+
+func mac(key: Int, size: Int, input: w.View, out: Int) -> Int
+uses io:
+    let ok = sha.hmac(w.read_ptr(scratch, key, size), size, input.data, input.len,
+        w.write_ptr(scratch, out, 32), work)
+    return t.require(ok, "cannot derive test proof")
+
+func encoded(at: Int, size: Int) -> Int
+uses io:
+    let n = b64.encode(w.read_ptr(scratch, at, size), size, w.write_ptr(scratch, 512, 64), 64)
+    return s.intern(w.view(scratch, 512, n))
+
+func startup(stream: borrow tls.Stream) -> Int
+uses io, link:
+    check(exact(stream, 0, 8), "missing startup message")
+    let size = big(0) - 8
+    check(size >= 0 && size <= 4096 && big(4) == 196608, "expected protocol 3.0 inside TLS")
+    check(exact(stream, 0, size), "short startup message")
+    check(holds(size, "user\x00tetra_db_probe\x00"), "missing user parameter")
+    check(holds(size, "database\x00postgres\x00"), "missing database parameter")
+    return size
+
+func authenticate(stream: borrow tls.Stream, kind: Int) -> Int
+uses alloc, io, link, mem:
+    startup(stream)
+    send(stream, 10, s.literal("SCRAM-SHA-256\x00\x00"))
+    let first = s.text(answer(stream))
+    let mechanism = "SCRAM-SHA-256\x00"
+    let opening = "n,,n=,r="
+    let at = mechanism.len + 4
+    check(first.len == at + opening.len + 24, "different first SCRAM message")
+    check(bin.compare(paths.slice(first, 0, mechanism.len), w.text_view(mechanism)) == 0,
+        "different SCRAM mechanism")
+    check(w.view_byte(first, at - 1) == opening.len + 24, "different SCRAM message length")
+    let text = paths.slice(first, at, first.len)
+    check(bin.compare(paths.slice(text, 0, opening.len), w.text_view(opening)) == 0,
+        "invalid first SCRAM message")
+    let mark = bin.pos()
+    bin.raw("r=")
+    bin.append(paths.slice(text, opening.len, text.len))
+    bin.raw("peerNonce,s=")
+    let salt = "local test salt!"
+    w.put_text(scratch, 0, salt)
+    s.emit(encoded(0, salt.len))
+    if kind == WEAK:
+        bin.raw(",i=1")
+    else:
+        bin.raw(",i=4096")
+    let challenge = s.capture(mark)
+    send(stream, 11, challenge)
+    if kind == WEAK:
+        return check(tls.read_raw(stream, w.write_ptr(data, 0, 16), 16) <= 0, "weak exchange")
+    let final = s.text(answer(stream))
+    bin.raw("c=biws,r=")
+    bin.append(paths.slice(text, opening.len, text.len))
+    bin.raw("peerNonce")
+    let bare = s.capture(mark)
+    let size = s.text(bare).len
+    check(final.len == size + 3 + 44, "different final SCRAM message")
+    check(bin.compare(paths.slice(final, 0, size), s.text(bare)) == 0, "invalid final message")
+    bin.append(paths.slice(text, 3, text.len))
+    bin.byte0(44)
+    s.emit(challenge)
+    bin.byte0(44)
+    s.emit(bare)
+    let transcript = s.text(s.capture(mark))
+    verify(paths.slice(final, size + 3, final.len), transcript)
+    var tail = encoded(224, 32)
+    if kind == FORGED:
+        w.clear(scratch, 256, 32)
+        tail = encoded(256, 32)
+    send(stream, 12, s.join(s.literal("v"), "=", tail))
+    if kind == FORGED:
+        return check(tls.read_raw(stream, w.write_ptr(data, 0, 16), 16) <= 0, "forged exchange")
+    send(stream, 0, 0)
+    return tls.write_text(stream, "Z\x00\x00\x00\x05I")
+
+// Check the client proof. Leave the server signature at scratch byte 224.
+func verify(proof: w.View, transcript: w.View) -> Int
+uses io:
+    // Salt at 0, derived key 64, client key 96, stored key 128, signature 160,
+    // server key 192, server signature 224, decoded proof 288.
+    let key = password()
+    t.require(sha.pbkdf2(key.data, key.len, w.read_ptr(scratch, 0, 16), 16, 4096,
+        w.write_ptr(scratch, 64, 32), work), "cannot derive test key")
+    mac(64, 32, w.text_view("Client Key"), 96)
+    t.require(sha.digest(w.read_ptr(scratch, 96, 32), 32, w.write_ptr(scratch, 128, 32), work),
+        "cannot hash test key")
+    mac(128, 32, transcript, 160)
+    let n = b64.decode(proof.data, proof.len, w.write_ptr(scratch, 288, 64), 64)
+    check(n == 32, "invalid client proof text")
+    var same = true
+    for i in 0..<32:
+        let expected = w.byte_at(scratch, 160 + i) ^ w.byte_at(scratch, 96 + i)
+        if w.byte_at(scratch, 288 + i) != expected:
+            same = false
+    check(same, "client proof did not verify")
+    mac(64, 32, w.text_view("Server Key"), 192)
+    return mac(192, 32, transcript, 224)
+
+func hostile(exe: Int, kind: Int) -> Int
+uses alloc, io, link, mem:
+    var listener = listen()
+    var mode = "bad"
+    if kind == 0:
+        mode = "tls_required"
+    var child = start_example(exe, net.local_port(listener), mode)
+    var accepted = net.accept(listener)
+    net.close_listener(listener)
+    check(accepted.status == 0, "client did not connect")
+    let fd = net.descriptor(accepted)
+    check(receive(fd, 8) && big(0) == 8 && big(4) == 80877103, "expected an SSL request")
+    var stream = tls.closed_stream()
+    if kind == 0:
+        w.put_byte(data, 0, 78u8)
+        t.require(net.write(accepted, data, 0, 1) == 1, "cannot refuse TLS")
+        check(silent(fd), "plaintext fallback")
+    else:
+        w.put_byte(data, 0, 83u8)
+        t.require(net.write(accepted, data, 0, 1) == 1, "cannot accept TLS")
+        stream = tls.accept(server_side, fd)
+        check(stream.status == 0, "database client refused a valid certificate")
+        authenticate(stream, kind)
+    tls.close(stream)
+    net.close(accepted)
+    if kind != HONEST:
+        return check(t.stopped(child, 0, 8000), "database client accepted a hostile peer")
+    // The same exchange with a true proof authenticates. The example then
+    // reports status 4, so the refusals above come from the changed step.
+    return check(t.stopped(child, 4, 8000), "database client refused a valid peer")
+
+func line(child: borrow proc.Child) -> Int
+uses io:
+    var n = 0
+    for i in 0..<6:
+        if !control.poll(proc.stdout(child), 10000):
+            return -1
+        let got = linux.read(proc.stdout(child) as i64, w.write_ptr(data, 0, 1), 1usize)
+        if got != 1i64:
+            return -1
+        let c = w.byte_at(data, 0)
+        if c == 10:
+            return n
+        if c < 48 || c > 57:
+            return -1
+        n = n * 10 + c - 48
+    return -1
+
+func lower(text: w.View) -> Int
+uses io:
+    let mark = bin.pos()
+    for i in 0..<text.len:
+        var c = w.view_byte(text, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        bin.byte0(c)
+    return s.capture(mark)
+
+// Decode the chunked body that starts at the position. Return its text.
+func chunks(v: w.View, start: Int) -> Int
+uses io:
+    var at = start
+    let mark = bin.pos()
+    while at < v.len:
+        var size = 0
+        while at < v.len && w.view_byte(v, at) != 13:
+            let c = w.view_byte(v, at)
+            var digit = c - 48
+            if c >= 97:
+                digit = c - 87
+            else if c >= 65:
+                digit = c - 55
+            check(digit >= 0 && digit < 16, "invalid chunk size")
+            size = size * 16 + digit
+            at += 1
+        at += 2
+        check(size + at + 2 <= v.len, "short response chunk")
+        bin.append(paths.slice(v, at, at + size))
+        at += size + 2
+        if size == 0:
+            check(at == v.len, "bytes after the last chunk")
+            return s.capture(mark)
+    return check(false, "unfinished chunked response")
+
+func post(port: Int) -> Int
+uses alloc, io, link, mem:
+    var own = dial(port)
+    var stream = tls.connect(client_side, net.descriptor(own), "localhost\x00")
+    check(stream.status == 0, "HTTPS certificate was not verified")
+    tls.write_text(stream, "POST /items?copies=4 HTTP/1.1\r\nHost: localhost\r\n" +
+        "Content-Type: application/json\r\nExpect: 100-continue\r\n" +
+        "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+    let first = read_until(stream, "\r\n\r\n")
+    check(first > 0 && w.equals_text(data, 0, "HTTP/1.1 100 Continue\r\n"), "no 100 Continue")
+    tls.write_text(stream, "11\r\n{\"name\":\"Go ☀\"}\r\n0\r\n\r\n")
+    let size = read_until(stream, "")
+    check(size > 0 && w.equals_text(data, 0, "HTTP/1.1 200 "), "different HTTPS status")
+    let v = w.view(data, 0, size)
+    var body = 0
+    while body + 4 < size && !(w.view_byte(v, body) == 13 && w.view_byte(v, body + 2) == 13):
+        body += 1
+    let head = lower(paths.slice(v, 0, body + 2))
+    check(t.occurrences(head, "\r\ncontent-type: application/json\r\n") == 1, "wrong content type")
+    check(t.occurrences(head, "\r\ntransfer-encoding: chunked\r\n") == 1, "response not chunked")
+    let text = chunks(v, body + 4)
+    check(s.is(text, "{\"item\":\"Go ☀Go ☀Go ☀Go ☀\"}"), "different database result")
+    tls.close(stream)
+    return net.close(own)
+
+func https(server: Int, client: Int) -> Int
+uses alloc, io, link, mem:
+    var cmd = t.command(server)
+    setting(cmd, "TETRA_TEST_DB_PORT", database_port)
+    setting(cmd, "TETRA_TEST_HTTP_CONNECTIONS", 2)
+    var child = start_program(cmd, proc.PIPE_STDOUT, password())
+    proc.close_stdin(child)
+    let port = line(child)
+    check(port > 0 && port < 65536, "invalid HTTPS listener port")
+    var peer = t.command(client)
+    setting(peer, "TETRA_TEST_HTTP_PORT", port)
+    check(collect(peer, w.text_view(""), 12000) == 0, "HTTPS client program failed")
+    post(port)
+    return check(t.stopped(child, 0, 8000), "HTTPS server program failed")
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.enter(t.open("services", 2))
+    log_out = w.allocate(262144)
+    log_err = w.allocate(262144)
+    scratch = w.allocate(4096)
+    data = w.allocate(65536)
+    work = w.allocate(sha.WORK_BYTES)
+    secret = w.allocate(64)
+    wrong = w.allocate(64)
+    credentials()
+    random_text(secret)
+    random_text(wrong)
+    let socket = compile("tls_socket", false)
+    let query = compile("postgres_tls", true)
+    let pool = compile("postgres_pool", true)
+    let session = compile("http_session", true)
+    let server = compile("https_json_server", true)
+    let client = compile("https_json_client", true)
+    client_case(socket, "client")
+    client_case(socket, "mismatch")
+    client_case(socket, "untrusted")
+    server_case(socket)
+    print("PASS TLS 1.3 client, server and certificate refusals\n")
+    for kind in 0..<4:
+        hostile(query, kind)
+    print("PASS database peers: no plaintext fallback, weak or forged SCRAM\n")
+    var cmd = t.command(session)
+    check(collect(cmd, w.text_view(""), 20000) == 0, "HTTP session program failed")
+    start_database()
+    ready(query)
+    check(example(query, database_port, "query", password()) == 0, "database query failed")
+    check(example(query, database_port, "bad", w.view(wrong, 0, SECRET)) == 0,
+        "wrong password was accepted")
+    check(example(query, database_port, "query", w.view(wrong, 0, SECRET)) != 0,
+        "query ran with a wrong password")
+    check(example(pool, database_port, "pool", password()) == 0, "connection pool failed")
+    https(server, client)
+    proc.kill(database, 2)
+    check(t.stopped(database, 0, 15000), "PostgreSQL did not stop cleanly")
+    w.clear(secret, 0, 64)
+    t.enter(t.repo())
+    t.log("service checks", checks)
+    t.require(checks == 105, "unreviewed service checks")
+    print("PASS local PostgreSQL queries, pool and HTTPS JSON service\n")
+    return 0

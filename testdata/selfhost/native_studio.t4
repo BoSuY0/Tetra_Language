@@ -20,6 +20,7 @@ import runtime.children as children
 import runtime.files as files
 import runtime.host as host
 import runtime.stream as stream
+import studio_window as desktop
 
 var input: Int
 var output: Int
@@ -47,7 +48,13 @@ uses io, link:
     t.arg(cmd, "--disable-dev-shm-usage")
     t.arg(cmd, "--no-first-run")
     t.arg(cmd, "--enable-unsafe-webgpu")
-    t.arg(cmd, "--use-angle=vulkan")
+    // Chromium's own Vulkan rasterizer serves both WebGPU and the page. With
+    // two GPUs they may pick different ones, and a lost shared image then
+    // stops the first frame.
+    t.arg(cmd, "--use-angle=swiftshader")
+    t.arg(cmd, "--use-vulkan=swiftshader")
+    t.arg(cmd, "--use-webgpu-adapter=swiftshader")
+    t.arg(cmd, "--enable-unsafe-swiftshader")
     t.arg(cmd, "--enable-features=Vulkan")
     t.arg(cmd, "--disable-vulkan-surface")
     t.arg(cmd, "--enable-logging=stderr")
@@ -227,7 +234,7 @@ uses io, link:
     t.path(cmd, t.path_in("studio.wasm"))
     t.arg(cmd, "examples/apps/tetra_studio/main.t4")
     t.run(cmd, 0)
-    let launch = t.read("studio.surface.html")
+    let launch = t.read("index.html")
     return t.require(t.occurrences(launch, "fillRoot: true") == 1 &&
         t.occurrences(launch, "./studio.mjs") == 1 && t.err() == 0, "responsive Studio launch")
 
@@ -255,4 +262,5 @@ uses io, link:
     t.require(gpu && ui, "Studio did not reach its final assertion")
     print("PASS Studio presentation, pixels, input, resize and close\n")
     print("PASS Studio adaptive interaction and clipboard\n")
+    desktop.check()
     return 0

@@ -1,0 +1,2 @@
+# Reference data keeps the exact spacing of recorded inputs and output.
+*.entries -whitespace

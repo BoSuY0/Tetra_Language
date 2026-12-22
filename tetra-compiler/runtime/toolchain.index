@@ -646,7 +646,7 @@ tetra-compiler/runtime/actors.parts/futures.t4
 tetra-compiler/runtime/actors.parts/reactor.t4
 00015539 464966c600ee915c2ff197f212853516e89360acd2d7db700dec2698b0116ac5
 tetra-compiler/runtime/actors.parts/workers.t4
-00052597 3a45b3e5aee9a1ff2b1f4c7ad45e525f353f66fb158a1dd708469e6311758921
+00054001 c99f5d6eff518ffe5d3f6e4a2b2a8e2c063b78da09fe4ba728ace0e2f2495bb6
 tetra-compiler/runtime/actors.t4
 00017451 ebf0c8b7f33d635f16fcfebeb0e263d07aa90c4773dc00b830d15d7e614b3e2a
 tetra-compiler/runtime/execution.t4
@@ -676,7 +676,7 @@ tetra-compiler/runtime/heap.parts/snapshot.t4
 tetra-compiler/runtime/heap.parts/system.t4
 00005328 43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90
 tetra-compiler/runtime/heap.parts/workers.t4
-00028011 f525f1f20a2ecd26ba525ace905f39352004d759ead29cfc570e077e482c0331
+00030645 705829da3adfa1c972f334a89a6a58536f347689779b630fc02957571807fe1b
 tetra-compiler/runtime/heap.t4
 00009696 aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5
 tetra-compiler/runtime/library.index

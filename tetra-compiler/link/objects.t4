@@ -9,6 +9,7 @@ import frontend.interfaces as interfaces
 import frontend.lexer as lex
 import lib.core.wire as wire
 import link.actor_provider as provider
+import link.reloc as relocs
 import link.image as bin
 import link.fixups as links
 import link.macho as macho
@@ -59,6 +60,7 @@ var needs_turn: Bool
 var loaded: Int
 var turn_entry: Int
 var inspecting: Bool
+var collecting: Bool
 var linking: Int
 var inputs: [32]Int
 var stops: [32]Int
@@ -317,7 +319,7 @@ uses io:
     if tag != section:
         let alias = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
         if section != 1 || !c_name(alias) || lex.prefix(name, "__tetra_") ||
-           scheduler || !inspecting && linking == 0:
+           scheduler || !inspecting && !collecting && linking == 0:
             return host.fail("invalid TOBJ native export")
     let offset = word()
     var size = code_size
@@ -343,7 +345,11 @@ uses io:
     names[i] = lex.name(name)
     offsets[i] = offset
     sections[i] = section as u8
-    if inspecting || tag != section:
+    if collecting:
+        return relocs.export_declare(name, tag != section, parameters, results)
+    if tag != section && !inspecting:
+        return relocs.export_place(name, code_start + offset)
+    if inspecting || linking < 0:
         return name
     if scheduler:
         if broker && lex.prefix(name, "__tetra_privacy_"):
@@ -382,6 +388,9 @@ uses io:
         cursor = base
         limit = host.length() - 1
         header()
+        if host.optional_object(loaded) && !interfaces.requires(module_id):
+            host.drop_object(loaded)
+            continue
         inputs[loaded] = base
         stops[loaded] = limit
         needs_turn = needs_turn || turn_profile
@@ -404,7 +413,7 @@ uses io:
 
 pub func prepare(memory: Int, required: Bool) -> Int
 uses io:
-    let n = interfaces.require_inputs()
+    let n = host.external_files()
     if n != loaded || needs_turn && actors.linked_turn() == 0:
         return host.fail("unresolved TOBJ runtime requirements")
     var end = memory
@@ -414,8 +423,16 @@ uses io:
         cursor = base
         limit = stops[input]
         let alignment0 = header()
-        owners[input] = interfaces.claim(module_id, module_api)
+        // An object without an interface can only define C functions.
+        owners[input] = -1
+        if interfaces.requires(module_id):
+            owners[input] = interfaces.claim(module_id, module_api)
         end = reserve(end, alignment0)
+        let entries = cursor
+        collecting = true
+        symbols(1)
+        collecting = false
+        cursor = entries
         if host.windows():
             // The PE writer lays out imports before placing any linked text.
             inspecting = true
@@ -423,6 +440,7 @@ uses io:
             references(0)
             inspecting = false
         input += 1
+    interfaces.require_inputs()
     if !host.has_provider() && !required:
         return end
     broker = required
@@ -651,7 +669,8 @@ uses io:
         data_at = locations[i]
         code_start = bin.align(16)
         symbols(1)
-        interfaces.complete(linking)
+        if linking > 0:
+            interfaces.complete(linking)
         place()
         i += 1
     return i

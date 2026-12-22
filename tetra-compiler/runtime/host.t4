@@ -69,6 +69,9 @@ var native_directories: [32]Int
 var directory_total: Int
 var library_names: [64]Int
 var library_total: Int
+var native_values: [256]Int
+var native_kinds: [256]Int
+var native_total: Int
 var link_driver: Int
 var object_driver: Int
 var red_zone_disabled: Bool
@@ -94,6 +97,7 @@ var capsule_size: [128]Int
 var capsule_count: Int
 var capsule_member: Bool
 var project_paths: Bool
+var artifact_root: Int = 2048
 var compiler_asset: Bool
 var toolchain_assets: Bool
 var embedded_file: Int
@@ -101,6 +105,7 @@ var dependency_count: Int
 var dependency_origin: Int
 var prefix: Int
 var path_size: Int
+var root_scratch: [4096]u8
 var adjacent: Bool
 var used: Int
 var optimization: Int
@@ -222,14 +227,15 @@ pub func signer() -> wire.View:
 pub func sandboxed() -> Bool:
     return sandbox_on
 
-pub func authorize(local: Bool) -> Int
+pub func authorize(local: Bool, windows: Bool) -> Int
 uses io:
     if !local && sandbox_mode == 3:
         return fail("Todex: a foreign signer requires the sandbox")
     sandbox_on = !local || sandbox_mode == 2
-    if sandbox_on && structured() & 16 != 0:
+    let surface = windows || structured() & 16 != 0
+    if sandbox_on && surface:
         return fail("TSIR: the native sandbox does not support Surface")
-    if adaptive && (sandbox_on || optimization != 0 || structured() & 16 != 0):
+    if adaptive && (sandbox_on || optimization != 0 || surface):
         return usage_error(
             "Todex: --adaptive-opt requires unsandboxed Linux x64 and -O1 without Surface"
         )
@@ -526,8 +532,14 @@ pub func library_source() -> Bool:
 pub func filename(id: Int) -> Int:
     return filenames[id]
 
-pub func locations() -> Bool:
-    return diagnostic.enabled() || reports.analyzing()
+// Name the source that begins at the end of the arena. A text diagnostic
+// can lose a name past the limit. Structured output and reports cannot.
+pub func locate_file(base: wire.View, leaf: wire.View) -> Int
+uses io:
+    if diagnostic.remember(used, base, leaf) < 0 &&
+       (diagnostic.enabled() || reports.analyzing()):
+        return fail("diagnostic source path limit")
+    return used
 
 pub func message(text: borrow String) -> Int
 uses io:
@@ -566,8 +578,68 @@ pub func usage_error(text: borrow String) -> Int
 uses io:
     return error_status(2, text, wire.text_view(""))
 
+// Replace the source of the abandoned attempt by the complete environment.
+func inherit_all() -> Int
+uses io:
+    var n: Int = 0
+    unsafe:
+        let name = "/proc/self/environ\x00"
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 0u64, 0u32)
+        let base = source.ptr as *mut u8
+        while fd >= 0i64 && n < 2097152:
+            let got = linux.read(fd, __method.offset(base, n as isize), 65536usize) as Int
+            if got == 0 || got < 0 && got != -4:
+                break
+            if got > 0:
+                n += got
+        let table = environment.ptr as *mut u64
+        var used0: Int = 0
+        var i: Int = 0
+        while i < n && used0 < 4112:
+            __method.offset(table, used0 as isize).write(__method.offset(base, i as isize) as u64)
+            used0 += 1
+            while i < n && source[i] != 0:
+                i += 1
+            i += 1
+        __method.offset(table, used0 as isize).write(0u64)
+    return n
+
+// The scalar graph of a portable program carries integers and borrowed buffers
+// only. If it cannot express the program, start again with structured units.
+// The second attempt also owns the diagnostic of an invalid program.
+pub func widen_portable() -> Int
+uses io:
+    if representation != 3 || command != 1 || unit_grants != 0:
+        return 0
+    let exe = "/proc/self/exe\x00"
+    let name = "tetra-units\x00"
+    unsafe:
+        let base = arguments.ptr as *const u8
+        let argv = vector.ptr as *mut u64
+        __method.write(argv, name.ptr as *const u8 as u64)
+        var i = next_arg(0)
+        var n: Int = 1
+        while i < argument_end && n < 512:
+            let slot = __method.offset(argv, n as isize)
+            slot.write(__method.offset(base, i as isize) as u64)
+            n += 1
+            i = next_arg(i)
+        if n == 512:
+            return 0
+        let end = __method.offset(argv, n as isize)
+        end.write(0u64)
+        let file = exe.ptr as *const u8
+        let table = environment.ptr as *const u64
+        inherit_all()
+        linux.syscall3(59u64, file as u64, argv as u64, table as u64)
+    message("cannot restart the compiler\n")
+    linux.syscall1(231u64, 1u64)
+    return 0
+
 pub func error_status(status: Int, text: borrow String, detail: wire.View) -> Int
 uses io:
+    if status == 1:
+        widen_portable()
     if analysis.active():
         return analysis.failure(text, detail)
     if diagnostic.enabled():
@@ -903,13 +975,76 @@ pub func nostdlib() -> Bool:
 pub func start_symbol() -> Bool:
     return no_stdlib || link_driver > 1
 
+// Capsule rows live in the source arena; command-line inputs keep their
+// argument offsets. A negative index selects the first kind.
+func link_name(id: Int) -> wire.View:
+    if id >= 0:
+        return argument_view(id)
+    var end = -id
+    while source[end] != 0:
+        end += 1
+    unsafe:
+        let base = __method.offset(source.ptr as *const u8, -id as isize)
+        return wire.View(data: base, len: end + id)
+
+pub const C_FLAG: Int = 5
+pub const C_SOURCE: Int = 6
+
+pub func native_inputs() -> Int:
+    return native_total
+
+pub func native_kind(index: Int) -> Int:
+    return native_kinds[index] & 7
+
+pub func native_owner(index: Int) -> Int:
+    return native_kinds[index] >> 3
+
+pub func native_input(index: Int) -> wire.View:
+    return link_name(native_values[index])
+
+// Trusted Capsule inputs require the same tool as an explicit --linker cc.
+pub func native_link() -> Int
+uses io:
+    if target_id() != 1 || freestanding != 0 || link_driver != 0 && link_driver != 1:
+        return fail("native Capsule dependencies require linux-x64 and the cc linker")
+    if representation != 0 && !sharedlib():
+        return fail("native Capsule dependencies require executable or shared-library output")
+    if link_driver == 0:
+        link_driver = 1
+        link_options()
+    return link_driver
+
+pub func add_native(group: Int, owner: Int, name: wire.View) -> Int
+uses io:
+    let at = -generated(name)
+    source[used] = 0
+    used += 1
+    if group == 2:
+        if directory_total >= 32:
+            return fail("too many library directories")
+        native_directories[directory_total] = at
+        directory_total += 1
+    else if group == 3:
+        if library_total >= 64:
+            return fail("too many libraries")
+        library_names[library_total] = at
+        library_total += 1
+        custom_libraries = true
+    else:
+        if native_total >= 256:
+            return fail("too many native build inputs")
+        native_values[native_total] = at
+        native_kinds[native_total] = owner * 8 + group
+        native_total += 1
+    return at
+
 pub func link_argument(group: Int, index: Int) -> wire.View:
     if group == 1 && index < object_total:
         return argument_view(object_paths[index])
     if group == 2 && index < directory_total:
-        return argument_view(native_directories[index])
+        return link_name(native_directories[index])
     if group == 3 && index < library_total:
-        return argument_view(library_names[index])
+        return link_name(library_names[index])
     if group == 4 && index == 0 && script_path != 0:
         return argument_view(script_path)
     return wire.text_view("")
@@ -1345,7 +1480,7 @@ uses io:
         if link_driver == 0:
             link_driver = 3
         return 0
-    if inputs || request:
+    if inputs || request || link_driver < 0 && library_total > 0:
         if link_driver < 0:
             return fail("native linker inputs require a system linker")
         if link_driver == 0:
@@ -2059,6 +2194,8 @@ uses io:
         return fail("empty input path")
     if all_targets && (command != 1 || target != 0 || supervising()):
         return usage_error("--all-targets requires build without an explicit target")
+    if representation == 3 && command == 1 && argument(0, "tetra-units"):
+        units(64)
     if signing_key != 0 && !todex():
         return usage_error("--sign-key requires --emit todex")
     if automatic() && (todex() || mesh()):
@@ -2165,6 +2302,12 @@ uses io:
     return part(n, suffix())
 
 // Target-specific options must be checked after reading the root Capsule.
+pub func check_allocator(id: Int) -> Int
+uses io:
+    if explicit_memory_v2() && id > 1 && id != 14 && id != 15:
+        return usage_error("the global allocator requires Linux x64, x86 or x32")
+    return id
+
 pub func configure(project: Int) -> Int
 uses io:
     if target == 0 && (command == 1 || command == 2 || command == 9 || testing()):
@@ -2173,13 +2316,13 @@ uses io:
         target = 5
     if freestanding != 0 && target == 14:
         target = 16
-    if kernel():
+    if bare():
+        // The target names the mode. The flag is not needed again.
         freestanding = 1
     if toolchain_assets && (command != 1 || target_id() != 1 || representation != 0 ||
        interface_only || all_targets || debug() || automatic() || system_link() || mesh()):
         return usage_error("--bundle-toolchain requires a static Linux x64 compiler build")
-    if explicit_memory_v2() && target_id() != 1 && target != 14 && target != 15:
-        return usage_error("the global allocator requires Linux x64, x86 or x32")
+    check_allocator(target)
     if guard_islands && (target_id() != 1 && !ilp32() || materializing() || tsir()):
         return fail("--islands-debug requires native Linux x64, x86 or x32 source")
     if code_model != 0 && !kernel():
@@ -2323,8 +2466,8 @@ uses io:
     path[bucket(prefix, "Capsule.t4")] = 0
     unsafe:
         let fd = linux.openat(-100i64, path.ptr as *const u8, 133120u64, 0u32)
-        if locations() && fd >= 0i64:
-            diagnostic.remember(used, path_view(), wire.text_view(""))
+        if fd >= 0i64:
+            locate_file(path_view(), wire.text_view(""))
         var i = prefix
         while i <= path_size:
             if testing():
@@ -2373,8 +2516,7 @@ uses io:
     let fd = candidate(false)
     if fd < 0:
         return fail("project requires Capsule.t4")
-    if locations():
-        diagnostic.remember(used, path_view(), wire.text_view(""))
+    locate_file(path_view(), wire.text_view(""))
     return fd
 
 pub func has_provider() -> Bool:
@@ -2383,9 +2525,36 @@ pub func has_provider() -> Bool:
 pub func external_files() -> Int:
     return external_count
 
+// A project may declare more objects than one program imports. The linker
+// drops the unused ones; an explicit --link-object is always required.
+pub func project_object(name: wire.View) -> Int
+uses io:
+    if external_count >= 32:
+        return fail("expected at most 32 TOBJ inputs")
+    externals[external_count] = -generated(name)
+    source[used] = 0
+    used += 1
+    external_count += 1
+    return external_count
+
+pub func optional_object(index: Int) -> Bool:
+    return externals[index] < 0
+
+pub func drop_object(index: Int) -> Int:
+    external_count -= 1
+    for i in index..<external_count:
+        externals[i] = externals[i + 1]
+    return external_count
+
 pub func external_file(index: Int) -> Int
 uses io:
-    let input = argument_view(externals[index])
+    var input = argument_view(0)
+    if externals[index] < 0:
+        unsafe:
+            input = wire.View(data: __method.offset(source.ptr as *const u8,
+                -externals[index] as isize), len: 1)
+    else:
+        input = argument_view(externals[index])
     let fd = linux.openat(-100i64, input.data, 0u64, 0u32)
     if fd < 0i64:
         return fail("cannot open TOBJ input")
@@ -2438,26 +2607,64 @@ uses io:
 // A file whose declared name matches its path can import siblings from
 // the module root (app/main.t4 importing lib.worker, for example). Unnamed
 // entries and Capsule paths retain their own resolution rules.
-pub func module_root(first: Int, end: Int) -> Int:
+pub func module_root(first: Int, end: Int) -> Int
+uses io:
     if root_size != 0 || first == end || path_size == 0:
         return prefix
+    var start = placed(first, end)
+    if start < 0 && complete_path():
+        start = placed(first, end)
+    if start >= 0:
+        prefix = start
+    return prefix
+
+// The offset where the declared module path begins in the entry path, or
+// -1 if the file is not where that module must be.
+pub func placed(first: Int, end: Int) -> Int:
     var stem = path_size
-    while stem > prefix && path[stem - 1] != 46:
+    while stem > 0 && path[stem - 1] != 46:
         stem -= 1
     let start = stem - 1 - (end - first)
     if start < 0 || start > 0 && path[start - 1] != 47:
-        return prefix
+        return -1
     var i = first
     while i < end:
         var c = source[i]
         if c == 46:
             c = 47u8
         if path[start + i - first] != c:
-            return prefix
+            return -1
         i += 1
-    prefix = start
-    return prefix
+    return start
 
+// The current directory can lie inside the module root.
+func complete_path() -> Bool
+uses io:
+    if path_size == 0 || path[0] == 47:
+        return false
+    var n = 0
+    unsafe:
+        n = linux.syscall2(79u64, root_scratch.ptr as u64, 4096u64) as Int
+    if n <= 1 || n + path_size >= 4095:
+        return false
+    root_scratch[n - 1] = 47
+    var first = 0
+    while first + 1 < path_size && path[first] == 46 && path[first + 1] == 47:
+        first += 2
+    let moved = n - first
+    var i = path_size
+    while i >= first:
+        path[i + moved] = path[i]
+        i -= 1
+    i = 0
+    while i < n:
+        path[i] = root_scratch[i]
+        i += 1
+    path_size += moved
+    prefix += moved
+    return true
+
+// Whether the entry file is where its declared module must be.
 // Reuse the input arena only between independent tooling documents.
 pub func reset_document() -> Int:
     used = 0
@@ -2674,8 +2881,7 @@ uses io:
         i += 1
     path[prefix + i] = 0
     let fd = compiler_source()
-    if locations() && diagnostic.remember(used, name, wire.text_view("")) < 0:
-        return fail("diagnostic source path limit")
+    locate_file(name, wire.text_view(""))
     if fd >= 0:
         return read_source(fd)
     let data = bundle.lookup(name)
@@ -2739,6 +2945,17 @@ uses io:
     dependency_start[dependency_count] = generated(root)
     dependency_end[dependency_count] = used
     return dependency_count
+
+// Declared interfaces are a fallback for modules without project sources.
+pub func interface_source(root: wire.View) -> Int
+uses io:
+    let id = project_source(0, root)
+    if artifact_root > id:
+        artifact_root = id
+    return id
+
+pub func links_objects() -> Bool:
+    return native_scalars() && !kernel() && representation == 0 && (command == 1 || command == 9)
 
 func package_path(id: Int) -> Int:
     var n: Int = 0
@@ -3013,7 +3230,7 @@ uses io:
     var found = -1
     var selected_interface = false
     var id = 1
-    while id <= dependency_count:
+    while id <= dependency_count && (found < 0 || id < artifact_root):
         interface_file = false
         let fd = variants(start, end, route, id)
         if fd >= 0:
@@ -3079,8 +3296,7 @@ func path_view() -> wire.View:
 func remember_path() -> Int
 uses io:
     opened = 1
-    if locations() && diagnostic.remember(used, path_view(), wire.text_view("")) < 0:
-        return fail("diagnostic source path limit")
+    locate_file(path_view(), wire.text_view(""))
     if debug():
         if file_count == 512 || used > 16777216 - 4096:
             return fail("debug source path limit")

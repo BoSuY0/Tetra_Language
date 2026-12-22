@@ -8,6 +8,7 @@ import driver.document as data
 import driver.flags as flags
 import driver.measure_report as report
 import driver.measure_spec as spec
+import driver.output as output
 import driver.paths as paths
 import driver.release_package as pkg
 import driver.samples as samples
@@ -41,6 +42,13 @@ uses io:
     bin.raw("       tetra surface measure web-latency --manifest FILE --out FILE\n")
     bin.raw("Collect raw process group samples before comparing runs.\n")
     return bin.send(1)
+
+// A usage error prints the usage on standard output, as --help does.
+func misused() -> Int
+uses io:
+    bin.rewind(0)
+    help()
+    return 2
 
 func sample(out: Int, ready: Int, w: borrow spec.Work, schedule: borrow spec.Schedule) -> Int
 uses io:
@@ -85,10 +93,13 @@ uses io:
     if host.argument(first, "freeze-pairs"):
         return comparison.freeze(host.next_arg(first))
     if spec.parse(first) != 0:
-        return 2
+        return misused()
     let raw = paths.bounded(flags.path("action-trace"), 1048576)
     let w = spec.workload(content.hash(str.text(raw)))
     let schedule = spec.schedule()
+    if !spec.valid(w) || !spec.bounded(schedule):
+        output.invalid("invalid measurement workload, duration or sample interval")
+        return misused()
     trace.plan(raw, w, schedule)
     let out = paths.absolute(flags.path("out"))
     let dir = paths.parent(out)

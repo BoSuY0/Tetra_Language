@@ -12,21 +12,34 @@ import link.image as bin
 var input: Int
 var cursor: Int
 
+var window: w.View
+
 pub func open(id: Int) -> Int:
     input = id
     cursor = 0
     return 0
 
+// Read records that stay in the caller's buffer.
+pub func open_view(data: w.View) -> Int:
+    window = data
+    return open(0)
+
+func body() -> w.View
+uses io:
+    if input == 0:
+        return window
+    return s.text(input)
+
 pub func tag() -> Int
 uses io:
-    let data = s.text(input)
+    let data = body()
     if cursor >= data.len:
         return 0
     return w.view_byte(data, cursor)
 
 pub func take(kind: Int) -> Int
 uses io:
-    let data = s.text(input)
+    let data = body()
     t.require(kind > 0 && tag() == kind, "unexpected field")
     let start = bin.pos()
     while true:
@@ -38,6 +51,26 @@ uses io:
             break
         cursor += 1
     return s.capture(start)
+
+pub func place() -> Int:
+    return cursor
+
+// Continue at a place that was returned before.
+pub func move(to: Int) -> Int:
+    cursor = to
+    return 0
+
+// Pass over a record of any form without a copy.
+pub func skip() -> Int
+uses io:
+    let data = body()
+    while true:
+        let end = lines.end(data, cursor)
+        t.require(end < data.len, "truncated field")
+        cursor = end + 1
+        if tag() != 43 && tag() != 45:
+            break
+    return cursor
 
 pub func put(kind: Int, id: Int) -> Int
 uses io:
@@ -63,8 +96,10 @@ uses io:
     bin.byte0(kind)
     bin.byte0(10)
     var i = 0
+    var end = -1
     while i < data.len:
-        let end = lines.end(data, i)
+        if i > end:
+            end = lines.end(data, i)
         var part = end
         if part > i + 90:
             part = i + 90
@@ -84,7 +119,7 @@ uses io:
 
 pub func field(kind: Int) -> Int
 uses io:
-    let data = s.text(input)
+    let data = body()
     t.require(tag() == kind && cursor + 1 < data.len &&
         w.view_byte(data, cursor + 1) == 10, "missing case field")
     cursor += 2

@@ -10,6 +10,7 @@ import frontend.quoted as quoted
 import ir.code as ir
 import ir.members as members
 import ir.outcome as outcome
+import ir.slots as slots
 import link.image as bin
 import runtime.column as column
 import runtime.diagnostic as diagnostic
@@ -200,6 +201,23 @@ func returned(t: Int, stop: Int) -> Bool:
         i += 1
     return seen
 
+func releasable(ty: Int, depth: Int) -> Bool
+uses io:
+    // Region headers and unknown layouts inside an element need the frame.
+    if depth > 16 || sym.fixed(ty):
+        return false
+    if slots.managed(ty):
+        let item = sym.item(ty)
+        return members.leaves(item, 0) > 0 && sym.island_fields(item) == 0 &&
+            releasable(item, depth + 1)
+    if sym.record(ty):
+        var i = 0
+        while i < sym.size(ty - 32):
+            if !releasable(sym.argtype(ty - 32, i), depth + 1):
+                return false
+            i += 1
+    return true
+
 func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
 uses io:
     let outer = sym.lookup(sym.owner(sym.current()), token)
@@ -232,9 +250,9 @@ uses io:
     let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
         sym.record(ty) && sym.carries_view(ty, 0)
     if resource:
-        if sym.kind(outer) == 5 || sym.aliases_storage(outer):
-            return lex.ownership(token, "capture requires a unique immutable owner")
-        if !members.supported() || members.leaves(ty, 0) <= 0:
+        if sym.aliases_storage(outer) || places.is_renamed(outer):
+            return lex.ownership(token, "capture requires a unique owner")
+        if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")
         sym.pass(record, field, 3)
         ir.emit(ir.LOCAL, sym.value(outer), 0)
@@ -330,9 +348,10 @@ uses io:
     lex.need("}")
     return result
 
-// Encode only owned leaves. Each trailer entry is (word offset << 1) plus
-// one for a nested callable. The final word counts entries, so erased
-// callbacks with the same signature may have different release layouts.
+// Encode only owned leaves. A trailer entry is (word offset << 2) plus one
+// for a nested callable or two for a slice whose elements own storage. The
+// element shape follows such an entry. The final word counts all of them, so
+// erased callbacks of one signature may have different release layouts.
 func trailer(record: Int, ty: Int, offset: Int) -> Int
 uses io:
     if sym.record(ty):
@@ -341,12 +360,47 @@ uses io:
             let at = offset + sym.offset(ty - 32, i)
             trailer(record, sym.argtype(ty - 32, i), at)
             i += 1
+    else if slots.managed(ty):
+        word(record, offset * 4 + 2)
+        shape(record, sym.item(ty))
     else if sym.slice(ty) || ty == 3 || sym.callable(ty):
-        var entry = offset * 2
+        var entry = offset * 4
         if sym.callable(ty):
             entry += 1
-        sym.parameter(record, 0, 1)
-        ir.emit(ir.IMM, entry, 1)
+        word(record, entry)
+    return record
+
+func word(record: Int, n: Int) -> Int
+uses io:
+    sym.parameter(record, 0, 1)
+    return ir.emit(ir.IMM, n, 1)
+
+// One stored element: 0 is a buffer, 1 a callable, 2 a slice followed by the
+// shape of its elements, and n * 4 + 3 a boxed record with n owned leaves.
+func shape(record: Int, ty: Int) -> Int
+uses io:
+    if sym.callable(ty):
+        return word(record, 1)
+    if slots.managed(ty):
+        word(record, 2)
+        return shape(record, sym.item(ty))
+    if !sym.record(ty):
+        return word(record, 0)
+    word(record, members.leaves(ty, 0) * 4 + 3)
+    return boxed(record, ty, 0)
+
+func boxed(record: Int, ty: Int, offset: Int) -> Int
+uses io:
+    var i = 0
+    while i < sym.size(ty - 32):
+        let field = sym.argtype(ty - 32, i)
+        let at = offset + sym.offset(ty - 32, i)
+        if sym.record(field):
+            boxed(record, field, at)
+        else if sym.slice(field) || field == 3 || sym.callable(field):
+            word(record, at)
+            shape(record, field)
+        i += 1
     return record
 
 func build(t: Int, id: Int, expected: Int, generic: Bool, stop: Int) -> Int

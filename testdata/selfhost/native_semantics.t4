@@ -149,7 +149,7 @@ uses io, link:
         parity_errors += 1
     var matches = code == 0 && err == 0
     if exact:
-        matches = code == 1 && out == 0 && err == expected
+        matches = code == 1 && out == 0 && err == s.join(input, ":", expected)
     else if expected != 0:
         matches = code == 1 && out == 0 && contains(err, expected)
     if !matches || !parity:

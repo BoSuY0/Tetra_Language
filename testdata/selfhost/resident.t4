@@ -1,0 +1,109 @@
+// Run one program below an address-space limit and report its peak resident
+// set. The small parent keeps the pages of a test driver out of the result,
+// so it loads no string pool.
+// Usage: resident LIMIT_KIB PROGRAM
+module resident
+
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.host as host
+
+func parameter(index: Int) -> w.View
+uses io:
+    var at = host.next_arg(0)
+    for i in 0..<index:
+        at = host.next_arg(at)
+    return host.argument_view(at)
+
+func limit(kib: Int, area: inout w.Buffer) -> Int
+uses io:
+    // Lower only the soft limit. The child inherits it.
+    if kib == 0:
+        return 0
+    unsafe:
+        let p = w.write_ptr(area, 0, 16)
+        let known = linux.syscall2(97u64, 9u64, p as u64)
+        if known != 0i64:
+            return host.fail("cannot read the address-space limit")
+    var rest = kib as i64 * 1024i64
+    for i in 0..<8:
+        w.put_byte(area, i, (rest & 255i64) as u8)
+        rest = rest >> 8i64
+    unsafe:
+        let p = w.write_ptr(area, 0, 16)
+        if linux.syscall2(160u64, 9u64, p as u64) != 0i64:
+            return host.fail("cannot set the address-space limit")
+    return 0
+
+// The kernel keeps page counts per processor and adds them up in batches. On
+// one processor the peak misses at most one batch instead of one for each.
+func settle(area: inout w.Buffer) -> Int
+uses io:
+    unsafe:
+        let at = w.write_ptr(area, 1024, 8) as u64
+        if linux.syscall3(309u64, at, 0u64, 0u64) != 0i64:
+            return host.fail("cannot read the processor number")
+    let cpu = word(area, 1024)
+    if cpu < 0 || cpu >= 8192:
+        return host.fail("unsupported processor number")
+    for i in 0..<1024:
+        w.put_byte(area, 2048 + i, 0u8)
+    w.put_byte(area, 2048 + cpu / 8, (1 << (cpu % 8)) as u8)
+    unsafe:
+        let mask = w.write_ptr(area, 2048, 1024) as u64
+        if linux.syscall3(203u64, 0u64, 1024u64, mask) != 0i64:
+            return host.fail("cannot select one processor")
+    return 0
+
+// A fixed address layout keeps the number of touched stack and file pages.
+func fixed_layout() -> Int
+uses io:
+    unsafe:
+        if linux.syscall1(135u64, 0x40000u64) < 0i64:
+            return host.fail("cannot fix the address layout")
+    return 0
+
+func word(area: borrow w.Buffer, at: Int) -> Int:
+    var n = 0
+    for i in 0..<4:
+        n = n * 256 + w.byte_at(area, at + 3 - i)
+    return n
+
+func main() -> Int
+uses io, link:
+    host.read_args()
+    var area = w.allocate(4096)
+    var kib = 0
+    let digits = parameter(0)
+    for i in 0..<digits.len:
+        kib = kib * 10 + w.view_byte(digits, i) - 48
+    var cmd = proc.command_view(parameter(1))
+    if proc.inherit_environment(cmd, false) != 0 || proc.env(cmd, "PATH", "") != 0:
+        return host.fail("cannot isolate the environment")
+    limit(kib, area)
+    settle(area)
+    fixed_layout()
+    var child = proc.spawn(cmd, 0)
+    if child.status != 0:
+        return host.fail("cannot start the program")
+    unsafe:
+        let status = w.write_ptr(area, 0, 8) as u64
+        let usage = w.write_ptr(area, 64, 256) as u64
+        var rc = -4i64
+        while rc == -4i64:
+            rc = linux.syscall4(61u64, proc.pid(child) as u64, status, 0u64, usage)
+        if rc < 0i64:
+            return host.fail("cannot wait for the program")
+    let result = word(area, 0)
+    bin.raw("\nresident ")
+    if result % 128 != 0:
+        bin.raw("-1")
+    else:
+        bin.number(result / 256 % 256)
+    bin.byte0(32)
+    bin.number(word(area, 96))
+    bin.byte0(10)
+    bin.send(2)
+    return 0

@@ -439,6 +439,8 @@ uses io:
     if op == ir.BINARY && scalar.division(i):
         value(h - 1)
         out.zero_guard()
+    if op == ir.PANIC && a == ir.EXHAUSTED:
+        return out.exhausted()
     if op == ir.BOUND:
         value(h - 2)
         value(h - 1)

@@ -423,10 +423,18 @@ uses io:
         id += 1
     return unit
 
+pub func requires(module0: Int) -> Bool
+uses io:
+    for unit in 1..<512:
+        if imported(unit) && doc.compare(identifier(module0), module_name(unit)) == 0:
+            return true
+    return false
+
 pub func require_inputs() -> Int
 uses io:
-    if count != host.external_files():
-        return host.fail("each imported T4I requires exactly one --link-object")
+    for unit in 1..<512:
+        if imported(unit) && claimed[unit] == 0:
+            return host.fail("each imported T4I requires exactly one --link-object")
     return count
 
 pub func claim(module0: Int, api: Int) -> Int

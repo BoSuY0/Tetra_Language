@@ -7,6 +7,7 @@ import codegen.abi as abi
 import codegen.addressing as addressing
 import frontend.lexer as lex
 import link.dynamic as dynamic
+import link.reloc as definitions
 import link.fixups as links
 import link.image as bin
 import opt.layout as layout
@@ -200,6 +201,9 @@ uses io:
     if indirect:
         abi.address(0xff, 2, RBX, (count + 1) * 8)
         cleanup += 1
+    else if definitions.export_target(id) != 0:
+        bin.byte0(0xe8)
+        links.relative(definitions.export_target(id))
     else if host.large_model():
         addressing.base(links.EXTERNAL + id)
         bin.triple(0x41, 0xff, 0xd3)

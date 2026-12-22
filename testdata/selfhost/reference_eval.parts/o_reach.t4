@@ -1,0 +1,269 @@
+// Reachability of the public facade from the text of a test, the effects of
+// private calls on their operands, and the public command.
+module reference_eval
+
+var de: [524288]Int
+var method_key: [524288]Int
+var hidden_first: Int
+var hidden_calls: Int
+var hidden_static: Int
+
+func public_name(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "Parse") || s.is(name, "ParseFile") || s.is(name, "Check") ||
+        s.is(name, "CheckWorld") || s.is(name, "CheckWorldOpt") || s.is(name, "LoadWorld") ||
+        s.is(name, "LoadWorldOpt") || s.is(name, "Lower") || s.is(name, "BuildFile") ||
+        s.is(name, "BuildFileWithStats") || s.is(name, "BuildFileWithStatsOpt") ||
+        s.is(name, "FormatSource") || s.is(name, "GenerateInterfaceFromSource") ||
+        s.is(name, "GenerateInterfaceFile") ||
+        s.is(name, "GenerateAPIDocsFromSource") || s.is(name, "GenerateAPIDocs") ||
+        s.is(name, "DiagnosticFromError") ||
+        s.is(name, "NewIncrementalBuildSession") || command_name(name)
+
+func command_name(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "runCLI") || s.is(name, "runCLIWithDeps") || s.is(name, "defaultCLI") ||
+        s.is(name, "newCLIInvocation") || s.is(name, "findRepoRoot")
+
+// The working directory and injected host functions of one command.
+func command_record(dir: Int, hooks: Int) -> Int
+uses io, link:
+    var made = record(0, 0, s.literal("cliInvocation"))
+    made = with_field(made, s.literal("workDir"), dir)
+    if hooks == 0:
+        return with_field(made, s.literal("deps"), record(0, 0, s.literal("cliDeps")))
+    return with_field(made, s.literal("deps"), hooks)
+
+func public_directory(dir: Int) -> Bool
+uses io, link:
+    return facade_directory(dir) || s.is(dir, "cli/internal/cmd")
+
+// True when a declaration may reach the public facade.
+func reaches(key: Int, pkg: Int) -> Bool
+uses io, link:
+    if used_name[key] == epoch:
+        return false
+    used_name[key] = epoch
+    let held = current
+    current = file_at(dp[key])
+    var i = dp[key] + 1
+    let end = de[key]
+    var found = false
+    while i < end && !found:
+        if tk[i] == IDENT:
+            let dotted = tk[i - 1] == PUNCT && s.is(ts[i - 1], ".")
+            let path = import_path(ts[i])
+            if dotted:
+                let m = method_key[key_of(pkg, ts[i])]
+                if m != 0 && m != key:
+                    found = reaches(m, pkg)
+            else if path != 0 && tk[i + 1] == PUNCT && s.is(ts[i + 1], "."):
+                found = member_reaches(path, ts[i], ts[i + 2])
+                i += 2
+            else:
+                let next = key_of(pkg, ts[i])
+                if dk[next] == D_FUNC || dk[next] == D_VALUE:
+                    found = reaches(next, pkg)
+                else if public_directory(pkg) && public_name(ts[i]):
+                    found = true
+                else if hidden_static == 0 && dk[next] == 0 && hidden_name(pkg, i):
+                    hidden_static = s.join(paths.leaf(pkg), ".", ts[i])
+        i += 1
+    current = held
+    return found
+
+func member_reaches(path: Int, name: Int, item9: Int) -> Bool
+uses io, link:
+    let dir = package_directory(path)
+    if dir == 0:
+        return false
+    let helper0 = helper_package(name)
+    if helper0 != 0:
+        if intrinsic(s.join(s.literal("cc"), ".", item9)):
+            return true
+        let key = key_of(helper0, item9)
+        return dk[key] == D_FUNC && reaches(key, helper0)
+    if s.is(name, "lsp") && s.is(item9, "RunStdio"):
+        return true
+    if public_directory(dir):
+        if public_name(item9):
+            return true
+    if hidden_static == 0:
+        hidden_static = s.join(name, ".", item9)
+    return false
+
+// Exclude a complete test that never reaches a public action.
+func wholly_private(key: Int, name: Int) -> Bool
+uses io, link:
+    hidden_static = 0
+    if reaches(key, test_home):
+        return false
+    var symbol0 = hidden_first
+    if symbol0 == 0:
+        symbol0 = hidden_static
+    if symbol0 == 0:
+        return false
+    records0 = 0
+    atoms = 0
+    completions = 1
+    completed[0] = name
+    completed_kind[0] = 87
+    exclusions = 0
+    bad = 0
+    act.discard()
+    exclude(dp[key], de[key] - 1, private(symbol0))
+    return true
+
+func note_hidden(callee: Int, at: Int, count: Int) -> Int
+uses io, link:
+    // Private code may change everything that its operands refer to.
+    hidden_calls += 1
+    if hidden_first == 0:
+        hidden_first = va[callee]
+    for i in 0..<count:
+        let v = cell[at + i]
+        if vk[v] == V_REF && vk[load(v)] != V_OPAQUE && vk[load(v)] != V_PRIVATE:
+            save(v, private(va[callee]))
+    return hidden_calls
+
+func lost_file(path: Int) -> Int
+uses io, link:
+    let v = private(s.join(s.literal("file"), " ", paths.leaf(path)))
+    return pair(v, v)
+
+func command_line(at: Int, count: Int, made: Int) -> Int
+uses io, link:
+    var dir = entry_dir
+    if made != 0:
+        let place = member(made, "workDir")
+        let hooks = deref(member(made, "deps"))
+        if vk[hooks] != V_STRUCT || vb[hooks] != 0:
+            // The test replaces a host function inside the Go process.
+            return private(s.literal("cmd.cliDeps"))
+        if va[place] != 0 && s.text(va[place]).len > 0:
+            dir = va[named_path(place)]
+    // The command of cli/internal/cmd is the native program itself.
+    let args = deref(item(at, count, 0))
+    if vk[args] != V_SLICE && vk[args] != V_NIL:
+        unsupported("command operands")
+        return nothing()
+    generation += 1
+    give_text(t.cc())
+    give_text(dir)
+    give_text(0)
+    give_number(0)
+    for i in 0..<vb[args]:
+        give(cell[va[args] + i])
+    if bad != 0:
+        act.discard()
+        return nothing()
+    let op = reviewed_run()
+    deliver(item(at, count, 1), seen_output(op, 1))
+    deliver(item(at, count, 2), seen_output(op, 2))
+    return code_of(op)
+
+// JSON text of untracked values.
+func encoded(v0: Int, prefix: Int, step0: Int, level0: Int) -> Int
+uses io, link:
+    let v = deref(v0)
+    if level0 > 40 || bad != 0:
+        unsupported("encoded depth")
+        return 0
+    if vk[v] == V_PRIVATE:
+        return barrier(v)
+    let part = document_part(v)
+    if part != 0:
+        return part
+    if vp[v] != 0 && (vk[v] == V_TEXT || vk[v] == V_INT):
+        return leaf_token(v, vk[v] == V_TEXT)
+    if vp[v] != 0 && vk[v] != V_SLICE && vk[v] != V_MAP:
+        unsupported("encoded observation")
+        return 0
+    if vp[v] != 0:
+        decide(derive("eq", length_of(v), number(vi[length_of(v)] as Int), nothing()))
+    if vk[v] == V_NIL:
+        return s.literal("null")
+    if vk[v] == V_BOOL:
+        if va[v] != 0:
+            return s.literal("true")
+        return s.literal("false")
+    if vk[v] == V_INT:
+        return ops.spelled(vi[v])
+    if vk[v] == V_FLOAT:
+        if va[v] == 0:
+            return s.literal("0")
+        return va[v]
+    if vk[v] == V_TEXT:
+        return va[derive("json_quote", v, nothing(), nothing())]
+    let array = vk[v] == V_SLICE
+    if !array && vk[v] != V_MAP && !(vk[v] == V_STRUCT && vc[v] == 0):
+        return barrier(private(s.join(s.literal("json.Marshal"), " ", vt[v])))
+    var next = 0
+    var between = s.literal(",")
+    var colon = s.literal(":")
+    if prefix != 0:
+        next = s.join(prefix, "", step0)
+        between = s.join(s.literal(","), "", next)
+        colon = s.literal(": ")
+    var out = 0
+    var n = 0
+    if array:
+        for i in 0..<vb[v]:
+            let shown = encoded(cell[va[v] + i], next, step0, level0 + 1)
+            if n > 0:
+                out = s.join(out, "", between)
+            out = s.join(out, "", shown)
+            n += 1
+    else if vk[v] == V_STRUCT:
+        for i in 0..<vb[v]:
+            let name = cn[va[v] + i]
+            let tag = ct[va[v] + i]
+            let inner = cell[va[v] + i]
+            let label = json_field(tag, name)
+            let short = ops.find(tag, s.literal(",omitempty"), 0) >= 0
+            if s.is(label, "-") || short && empty_value(inner):
+                continue
+            let shown = encoded(inner, next, step0, level0 + 1)
+            if n > 0:
+                out = s.join(out, "", between)
+            out = s.join(s.join(out, "", quoted_key(label)), "", s.join(colon, "", shown))
+            n += 1
+    else:
+        // Object members of a map are ordered by name.
+        var last = 0
+        for i in 0..<map_size(v):
+            var best = 0
+            var e = cell[va[v]]
+            while e != 0:
+                let k = va[cell[e]]
+                if (i == 0 || s.compare(k, last) > 0) &&
+                   (best == 0 || s.compare(k, va[cell[best]]) < 0):
+                    best = e
+                e = cn[e]
+            last = va[cell[best]]
+            let shown = encoded(cell[best + 1], next, step0, level0 + 1)
+            if n > 0:
+                out = s.join(out, "", between)
+            out = s.join(s.join(out, "", quoted_key(last)), "", s.join(colon, "", shown))
+            n += 1
+    var head = s.literal("{")
+    var tail = s.literal("}")
+    if array:
+        head = s.literal("[")
+        tail = s.literal("]")
+    if n == 0:
+        return s.join(head, "", tail)
+    if prefix != 0:
+        head = s.join(head, "", next)
+        tail = s.join(prefix, "", tail)
+    return s.join(s.join(head, "", out), "", tail)
+
+func quoted_key(name: Int) -> Int
+uses io, link:
+    return va[derive("json_quote", text(name), nothing(), nothing())]
+
+func empty_value(v: Int) -> Bool
+uses io, link:
+    return vk[v] == V_NIL || textual(v) && va[v] == 0 || vk[v] == V_BOOL && va[v] == 0 ||
+        vk[v] == V_INT && vi[v] == 0i64 || vk[v] == V_SLICE && vb[v] == 0 ||
+        vk[v] == V_MAP && map_size(v) == 0

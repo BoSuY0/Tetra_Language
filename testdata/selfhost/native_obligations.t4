@@ -1,0 +1,661 @@
+// Run the table of public behaviors that are not covered by another suite.
+// obligations.entries holds complete inputs, commands and observations:
+//   = case name              @ reference test covered by the case
+//   : file                   + source line, \ escaped text without a newline
+//   $ command                & NAME=VALUE for the next command
+//   < text, { hexadecimal and [ count scale bias append to its input
+//   ? exit status (0)        > stdout part, ! stderr part, - absent from both
+//   " exact stdout           ' exact stderr           } SHA-256 of stdout
+//   f present file           x absent path
+//   t file finds its text in stdout after the text of the previous t row
+//   r file reads its content as stdout; m and d compare two files
+//   s program starts a server until the end of the case. Its first line ends
+//     with a port. Later rows may name it as {port}, its process
+//     as {server} and the directory as {dir}. {compiler} is the compiler's path.
+//   c name|prefix keeps the output word after a prefix as {name}
+//   u text repeats the last command until its stdout contains the text
+//   a path text appends to a file
+//   k pid kills a process       p path source copies a repository file
+//     or {compiler}
+//   ~ file|old|new replaces one occurrence
+// A word of a command may be quoted; @/path is a repository file. "tetra" is the
+// compiler under test, other programs are paths in the private directory of the case.
+module native_obligations
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import frontend.quoted as quoted
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import reference_act as act
+import runtime.children as children
+import runtime.control as control
+import runtime.files as files
+import runtime.stream as stream
+
+const CASES: Int = 181
+const CHECKS: Int = 3860
+
+var book: Int
+var folder: Int
+var title: Int
+var row: Int
+var command: Int
+var input: Int
+var variable: [16]Int
+var variables: Int
+var file: Int
+var body: Int
+var op: Int
+var found: Int
+var settled: Bool
+var broken: Bool
+var service: proc.Child
+var serving: Bool
+var port: Int
+var name: [16]Int
+var kept: [16]Int
+var names: Int
+var cases: Int
+var checks: Int
+var failures: Int
+
+func escaped(v: w.View) -> Int
+uses io:
+    let mark = bin.pos()
+    var i = 0
+    while i < v.len:
+        var c = w.view_byte(v, i)
+        i += 1
+        if c == 92:
+            t.require(i < v.len, "incomplete escape in an obligation")
+            c = w.view_byte(v, i)
+            i += 1
+            if c == 110:
+                c = 10
+            else if c == 116:
+                c = 9
+            else if c == 114:
+                c = 13
+            else if c == 120:
+                c = quoted.hex(w.view_byte(v, i)) * 16 + quoted.hex(w.view_byte(v, i + 1))
+                i += 2
+        bin.byte0(c)
+    return s.capture(mark)
+
+func show(label: borrow String, id: Int) -> Int
+uses io:
+    let text = s.text(id)
+    bin.raw(label)
+    if text.len > 1200:
+        bin.append(paths.slice(text, 0, 1200))
+    else:
+        bin.append(text)
+    return bin.byte0(10)
+
+func fail(reason: borrow String) -> Int
+uses io:
+    failures += 1
+    broken = true
+    let mark = bin.pos()
+    bin.raw("FAIL obligations.entries:")
+    bin.number(row)
+    show(" ", title)
+    show("  ", s.literal(reason))
+    if op > 0:
+        show("  command ", command)
+        show("  status ", t.numeric(act.status(op)))
+        show("  stdout ", act.output(op))
+        show("  stderr ", act.errors(op))
+    bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+func inside(name: Int) -> Int
+uses io:
+    let v = s.text(name)
+    t.require(v.len > 0 && w.view_byte(v, 0) != 47 && t.occurrences(name, "..") == 0,
+        "obligation path outside its directory")
+    return paths.join(folder, name)
+
+func settle() -> Int
+uses io:
+    // A command without an explicit status must succeed.
+    if !settled && !broken:
+        observe(act.status(op) == 0, "unexpected exit status")
+    settled = true
+    return 0
+
+func save() -> Int
+uses io, link:
+    if file != 0:
+        act.push(paths.parent(file))
+        act.perform(109)
+        act.push(file)
+        act.push(s.capture(body))
+        act.push(384)
+        act.perform(119)
+    file = 0
+    return 0
+
+func observe(ok: Bool, reason: borrow String) -> Int
+uses io:
+    checks += 1
+    if ok:
+        return 0
+    return fail(reason)
+
+func contains(text: Int, part: w.View) -> Bool
+uses io:
+    let v = s.text(text)
+    t.require(part.len > 0, "empty obligation")
+    for i in 0..<(v.len - part.len + 1):
+        if w.view_byte(v, i) == w.view_byte(part, 0) &&
+           bin.compare(paths.slice(v, i, i + part.len), part) == 0:
+            return true
+    return false
+
+func follows(part: w.View) -> Bool
+uses io:
+    let v = s.text(act.output(op))
+    t.require(part.len > 0, "empty obligation")
+    for i in found..<(v.len - part.len + 1):
+        if w.view_byte(v, i) == w.view_byte(part, 0) &&
+           bin.compare(paths.slice(v, i, i + part.len), part) == 0:
+            found = i + part.len
+            return true
+    return false
+
+func placed(text: Int) -> Int
+uses io:
+    // Restore the private directory and the port of the running server.
+    var id = text
+    if t.occurrences(id, "{dir}") > 0:
+        id = t.replace(id, "{dir}", folder)
+    if t.occurrences(id, "{compiler}") > 0:
+        id = t.replace(id, "{compiler}", t.cc())
+    if t.occurrences(id, "{port}") > 0:
+        id = t.replace(id, "{port}", t.numeric(port))
+    if t.occurrences(id, "{server}") > 0:
+        id = t.replace(id, "{server}", t.numeric(proc.pid(service)))
+    for i in 0..<names:
+        id = swap(id, name[i], kept[i])
+    return id
+
+func swap(text: Int, from: Int, to: Int) -> Int
+uses io:
+    // Replace every occurrence of an interned mark.
+    let v = s.text(text)
+    let part = s.text(from)
+    let mark = bin.pos()
+    var i = 0
+    while i < v.len:
+        if i + part.len <= v.len &&
+           bin.compare(paths.slice(v, i, i + part.len), part) == 0:
+            s.emit(to)
+            i += part.len
+        else:
+            bin.byte0(w.view_byte(v, i))
+            i += 1
+    return s.capture(mark)
+
+func word_byte(c: Int) -> Bool:
+    return c > 32 && c != 34 && c != 44
+
+func keep(v: w.View) -> Int
+uses io:
+    var i = 0
+    while w.view_byte(v, i) != 124:
+        i += 1
+    t.require(names < 16, "obligation name limit")
+    let mark = bin.pos()
+    bin.byte0(123)
+    bin.append(paths.slice(v, 0, i))
+    bin.byte0(125)
+    name[names] = s.capture(mark)
+    let prefix = paths.slice(v, i + 1, v.len)
+    let out = s.text(act.output(op))
+    for at in 0..<(out.len - prefix.len + 1):
+        if bin.compare(paths.slice(out, at, at + prefix.len), prefix) == 0:
+            let start = at + prefix.len
+            var end = start
+            while end < out.len && word_byte(w.view_byte(out, end)):
+                end += 1
+            kept[names] = s.intern(paths.slice(out, start, end))
+            names += 1
+            return observe(end > start, "empty output word")
+    return observe(false, "missing output word")
+
+func patient(v: w.View) -> Int
+uses io, link:
+    for i in 0..<100:
+        if act.status(op) == 0 && (contains(act.output(op), v) || contains(act.errors(op), v)):
+            return observe(true, "")
+        control.poll(-1, 100)
+        execute(command)
+    return observe(false, "output did not appear")
+
+func appended(v: w.View) -> Int
+uses io, link:
+    var i = 0
+    while w.view_byte(v, i) != 32:
+        i += 1
+    let path = inside(s.intern(paths.slice(v, 0, i)))
+    let old = paths.read(path)
+    file = path
+    body = bin.pos()
+    s.emit(old)
+    s.emit(escaped(paths.slice(v, i + 1, v.len)))
+    return save()
+
+// The compiler exceeds the limit of a source file. Let the kernel copy it.
+func moved(source: Int, target: Int) -> Int
+uses io:
+    paths.directories(paths.parent(target), false)
+    unsafe:
+        let from = linux.syscall2(2u64, s.terminated(source).data as u64, 524288u64)
+        let to = linux.syscall3(2u64, s.terminated(target).data as u64, 524481u64, 448u64)
+        t.require(from >= 0i64 && to >= 0i64, "cannot copy the compiler")
+        while linux.syscall4(40u64, to as u64, from as u64, 0u64, 1073741824u64) > 0i64:
+            file = 0
+        linux.syscall1(3u64, from as u64)
+        linux.syscall1(3u64, to as u64)
+    return t.require(paths.kind(target) == 8, "missing compiler copy")
+
+func copied(v: w.View) -> Int
+uses io, link:
+    var i = 0
+    while w.view_byte(v, i) != 32:
+        i += 1
+    file = inside(s.intern(paths.slice(v, 0, i)))
+    body = bin.pos()
+    let source = s.intern(paths.slice(v, i + 1, v.len))
+    if s.is(source, "{compiler}"):
+        return moved(t.cc(), file)
+    if w.view_byte(s.text(source), 0) == 64:
+        s.emit(paths.read(shared(source)))
+    else:
+        s.emit(paths.read(inside(source)))
+    return save()
+
+func terminate(v: w.View) -> Int
+uses io:
+    let pid = rec.decimal(placed(s.intern(v)))
+    t.require(pid > 1, "invalid process number")
+    return observe(linux.syscall2(62u64, pid as u64, 9u64) == 0i64, "cannot stop process")
+
+func shared(name: Int) -> Int
+uses io:
+    // @/path names a file of the repository.
+    let word = placed(name)
+    let v = s.text(word)
+    if v.len < 2 || w.view_byte(v, 0) != 64 || w.view_byte(v, 1) != 47:
+        return word
+    return paths.join(t.repo(), s.intern(paths.slice(v, 2, v.len)))
+
+func execute(text: Int) -> Int
+uses io, link:
+    // act.execute operands: program, directory, input, variables and arguments.
+    let v = s.text(text)
+    act.discard()
+    command = text
+    var i = 0
+    var n = 0
+    while i < v.len:
+        let mark = bin.pos()
+        var quoted = false
+        while i < v.len && (quoted || w.view_byte(v, i) != 32):
+            if w.view_byte(v, i) == 34:
+                quoted = !quoted
+            else:
+                bin.byte0(w.view_byte(v, i))
+            i += 1
+        t.require(!quoted, "unfinished quotation in an obligation command")
+        let word = s.capture(mark)
+        i += 1
+        if n > 0:
+            act.push(shared(word))
+        else:
+            act.push(program(word))
+            act.push(folder)
+            act.push(input)
+            act.push(variables)
+            for k in 0..<variables:
+                act.push(variable[k])
+        n += 1
+    op = act.perform(120)
+    found = 0
+    input = 0
+    variables = 0
+    settled = false
+    return op
+
+func program(word: Int) -> Int
+uses io:
+    if s.is(word, "tetra"):
+        return t.cc()
+    if s.is(word, "/usr/bin/git") || s.is(word, "/usr/bin/cc") ||
+       s.is(word, "/usr/bin/ar") || s.is(word, "/usr/bin/spirv-val") ||
+       s.is(word, "/usr/bin/clang") || s.is(word, "/usr/bin/objcopy"):
+        return word
+    return inside(word)
+
+func quit() -> Int
+uses io:
+    if serving:
+        proc.kill(service, 9)
+        proc.wait(service)
+        proc.close_stdout(service)
+        serving = false
+        act.accompany(false)
+        // Workers of a killed server are adopted and stopped here.
+        t.require(children.finish(), "orphaned server worker")
+    return 0
+
+func announced(fd: Int) -> Int
+uses io:
+    // The decimal digits that end the first output line, 0 without any.
+    var data = w.allocate(4096)
+    defer:
+        w.close(data)
+    let until = poll.now_ms(data) + 10000i64
+    var n = 0
+    while n < 512 && poll.until(data, fd, poll.READ, until) == 0:
+        var got = 0
+        unsafe:
+            got = linux.read(fd as i64, w.write_ptr(data, 1024 + n, 1), 1usize) as Int
+        if got != 1:
+            return -1
+        if w.byte_at(data, 1024 + n) == 10:
+            var i = n
+            while i > 0 && w.byte_at(data, 1023 + i) >= 48 && w.byte_at(data, 1023 + i) < 58:
+                i -= 1
+            var value = 0
+            for k in i..<n:
+                value = value * 10 + w.byte_at(data, 1024 + k) - 48
+            return value
+        n += 1
+    return -1
+
+func serve(v: w.View) -> Int
+uses io, link:
+    t.require(!serving, "second obligation server")
+    var i = 0
+    while i < v.len && w.view_byte(v, i) != 32:
+        i += 1
+    var cmd = t.command(program(s.intern(paths.slice(v, 0, i))))
+    defer:
+        proc.close_command(cmd)
+    while i < v.len:
+        let start = i + 1
+        i = start
+        while i < v.len && w.view_byte(v, i) != 32:
+            i += 1
+        t.path(cmd, shared(s.intern(paths.slice(v, start, i))))
+    t.require(proc.env(cmd, "TETRA_HUB_TOKEN", "local-fixture") == 0, "obligation token")
+    t.enter(folder)
+    t.require(children.begin(), "cannot start server supervisor")
+    service = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    t.enter(t.repo())
+    serving = service.status == 0
+    act.accompany(serving)
+    if !serving:
+        children.finish()
+    else:
+        port = announced(proc.stdout(service))
+    return observe(serving && port >= 0, "server did not start")
+
+func begin(name: Int) -> Int
+uses io, link:
+    quit()
+    title = name
+    cases += 1
+    broken = false
+    op = 0
+    settled = true
+    input = 0
+    variables = 0
+    names = 0
+    act.start()
+    act.push(folder)
+    act.perform(107)
+    act.push(folder)
+    act.perform(109)
+    return 0
+
+func edit(v: w.View) -> Int
+uses io, link:
+    var a = 0
+    while w.view_byte(v, a) != 124:
+        a += 1
+    var b = a + 1
+    while w.view_byte(v, b) != 124:
+        b += 1
+    let path = inside(s.intern(paths.slice(v, 0, a)))
+    let old = paths.read(path)
+    let from = placed(escaped(paths.slice(v, a + 1, b)))
+    let text = s.text(old)
+    let part = s.text(from)
+    var at = -1
+    for i in 0..<(text.len - part.len + 1):
+        if bin.compare(paths.slice(text, i, i + part.len), part) == 0:
+            t.require(at < 0, "ambiguous obligation edit")
+            at = i
+    t.require(at >= 0, "missing obligation edit anchor")
+    let mark = bin.pos()
+    bin.append(paths.slice(text, 0, at))
+    s.emit(placed(escaped(paths.slice(v, b + 1, v.len))))
+    bin.append(paths.slice(text, at + part.len, text.len))
+    file = path
+    body = mark
+    return save()
+
+func extend(part: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(input)
+    s.emit(part)
+    input = s.capture(mark)
+    return input
+
+func operand(v: w.View, index: Int) -> Int
+uses io:
+    var n = 0
+    var k = 0
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 32:
+            k += 1
+        else:
+            t.require(c >= 48 && c < 58, "invalid obligation pattern")
+            if k == index:
+                n = n * 10 + c - 48
+    t.require(k == 2, "invalid obligation pattern")
+    return n
+
+func pattern(v: w.View) -> Int
+uses io:
+    // Byte i is i * scale + bias.
+    let scale = operand(v, 1)
+    let bias = operand(v, 2)
+    let mark = bin.pos()
+    for i in 0..<operand(v, 0):
+        bin.byte0((i * scale + bias) & 255)
+    return extend(s.capture(mark))
+
+func compare(v: w.View, same: Bool) -> Int
+uses io:
+    var i = 0
+    while i < v.len && w.view_byte(v, i) != 32:
+        i += 1
+    t.require(i > 0 && i + 1 < v.len, "invalid obligation comparison")
+    let a = paths.read(inside(s.intern(paths.slice(v, 0, i))))
+    let b = paths.read(inside(s.intern(paths.slice(v, i + 1, v.len))))
+    return observe(a > 0 && b > 0 && (a == b) == same, "different file relation")
+
+func step(kind: Int, v: w.View) -> Int
+uses io, link:
+    if kind == 36:
+        settle()
+        if broken:
+            return 0
+        return execute(s.intern(v))
+    if kind == 115:
+        settle()
+        return serve(v)
+    if kind == 38:
+        t.require(variables < 16, "obligation variable limit")
+        let mark = bin.pos()
+        bin.append(v)
+        variable[variables] = placed(s.capture(mark))
+        variables += 1
+        return 0
+    if kind == 60:
+        return extend(escaped(v))
+    if kind == 123:
+        let mark = bin.pos()
+        for i in 0..<(v.len / 2):
+            bin.byte0(quoted.hex(w.view_byte(v, i * 2)) * 16 +
+                quoted.hex(w.view_byte(v, i * 2 + 1)))
+        return extend(s.capture(mark))
+    if kind == 124:
+        // One message of the editor protocol.
+        let mark = bin.pos()
+        bin.raw("Content-Length: ")
+        bin.number(v.len)
+        bin.raw("\r\n\r\n")
+        bin.append(v)
+        return extend(s.capture(mark))
+    if kind == 91:
+        return pattern(v)
+    if kind == 126:
+        settle()
+        return edit(v)
+    if kind == 112:
+        settle()
+        return copied(v)
+    if kind == 97:
+        settle()
+        return appended(v)
+    if kind == 107:
+        return terminate(v)
+    if kind == 114:
+        settle()
+        act.discard()
+        act.push(inside(s.intern(v)))
+        act.push(0)
+        op = act.perform(114)
+        settled = false
+        return 0
+    if kind == 109 || kind == 100:
+        return compare(v, kind == 109)
+    t.require(op > 0 || kind == 102 || kind == 120, "obligation without a command")
+    if kind == 99:
+        settle()
+        return keep(v)
+    if kind == 117:
+        settled = true
+        return patient(v)
+    if kind == 63:
+        let n = status(v)
+        settled = true
+        return observe(act.status(op) == n, "unexpected exit status")
+    if kind == 62:
+        return observe(contains(act.output(op), s.text(placed(s.intern(v)))),
+            "missing standard output")
+    if kind == 116:
+        return observe(follows(s.text(paths.read(inside(s.intern(v))))), "missing ordered text")
+    if kind == 33:
+        return observe(contains(act.errors(op), s.text(placed(s.intern(v)))),
+            "missing diagnostic")
+    if kind == 45:
+        let absent = s.text(placed(s.intern(v)))
+        return observe(!contains(act.output(op), absent) && !contains(act.errors(op), absent),
+            "forbidden output")
+    if kind == 34:
+        return observe(act.output(op) == escaped(v), "different standard output")
+    if kind == 39:
+        return observe(act.errors(op) == escaped(v), "different standard error")
+    if kind == 125:
+        return observe(content.hash(s.text(act.output(op))) == s.intern(v),
+            "different standard output digest")
+    let path = inside(s.intern(v))
+    if kind == 102:
+        return observe(paths.kind(path) == 8, "missing file")
+    t.require(kind == 120, "unknown obligation row")
+    return observe(paths.kind(path) == 0, "unexpected file")
+
+func status(v: w.View) -> Int
+uses io:
+    t.require(v.len > 0 && v.len < 4, "invalid obligation status")
+    var n = 0
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i) - 48
+        t.require(c >= 0 && c < 10, "invalid obligation status")
+        n = n * 10 + c
+    return n
+
+func line(v: w.View) -> Int
+uses io, link:
+    if v.len == 0 || w.view_byte(v, 0) == 35:
+        return 0
+    let kind = w.view_byte(v, 0)
+    t.require(v.len == 1 || w.view_byte(v, 1) == 32, "malformed obligation row")
+    var rest = paths.slice(v, 1, v.len)
+    if v.len > 1:
+        rest = paths.slice(v, 2, v.len)
+    if kind == 43 || kind == 92:
+        if broken:
+            return 0
+        t.require(file != 0, "obligation text without a file")
+        if kind == 43:
+            bin.append(rest)
+            return bin.byte0(10)
+        return s.emit(escaped(rest))
+    save()
+    if kind == 61:
+        if op > 0:
+            settle()
+        let before = title
+        begin(s.intern(rest))
+        return t.require(before == 0 || title != before, "duplicate obligation")
+    t.require(title != 0, "obligation row without a case")
+    if kind == 64 || broken:
+        return 0
+    if kind == 58:
+        settle()
+        file = inside(s.intern(rest))
+        body = bin.pos()
+        return 0
+    return step(kind, rest)
+
+func main() -> Int
+uses io, link:
+    t.open("obligations", 2)
+    folder = t.path_in("w")
+    book = paths.read(s.literal("testdata/selfhost/obligations.entries"))
+    let pin = "f6c883ef17f1e4bbcc6706eed39140a883df661f3032effc88985414b8f323bf"
+    let reviewed = s.is(content.hash(s.text(book)), pin)
+    settled = true
+    let v = s.text(book)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        row += 1
+        line(paths.slice(v, at, end))
+        at = end + 1
+    save()
+    settle()
+    quit()
+    t.log("obligation cases", cases)
+    t.log("obligation checks", checks)
+    t.require(failures == 0, "failed public obligations")
+    t.require(reviewed && cases == CASES && checks == CHECKS, "unreviewed public obligations")
+    print("PASS public obligations with exact inputs, commands and observations\n")
+    return 0

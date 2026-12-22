@@ -70,6 +70,8 @@ uses io:
     if i != 0:
         let stem = str.intern(artifact.filename(true))
         leaf = str.join(stem, receipts.extension(i), 0)
+        if receipts.extension(i)[0] != 46u8:
+            leaf = str.literal(receipts.extension(i))
     let file = paths.join(paths.parent(product), leaf)
     let actual = content.file(file)
     if actual.bytes != receipts.size(i) as i64 || actual.hash != str.intern(receipts.hash(i)):

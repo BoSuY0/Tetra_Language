@@ -1,0 +1,238 @@
+// Write the fixtures of the `tetra surface measure` obligations.
+//   measure_fixture MODE ROOT TEMPLATES SAMPLER [EDIT...]
+// MODE is pairs (60 reports and pairs.json), soak GROWTH or web (30 traces).
+// EDIT is FILES:RUN:TIME:OLD=>NEW and replaces the first occurrence.
+//   An apostrophe stands for a double quotation mark. @ROOT@, @SAMPLER@
+//   and @HASH@ are the directory, the compiler and its digest.
+//   FILES: s surface, e electron, a both, w web trace   RUN: 0 is every run
+//   TIME:  m before the build manifest digest, r before the report digest,
+//          u after the report digest, so that the pair manifest is stale
+module measure_fixture
+
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import reference_text as ops
+import runtime.host as host
+
+const RUNS: Int = 30
+
+var root: Int
+var templates: Int
+var sampler: Int
+var digest: Int
+var edits: Int
+
+func argument(index: Int) -> Int
+uses io:
+    var at = 0
+    for i in 0..<index:
+        at = host.next_arg(at)
+    if at >= host.end_args():
+        return 0
+    return s.intern(host.argument_view(at))
+
+func save(path: Int, text: Int, mode: Int) -> Int
+uses io:
+    paths.directories(paths.parent(path), false)
+    unsafe:
+        let fd = linux.syscall3(2u64, s.terminated(path).data as u64, 524865u64, mode as u64)
+        if fd < 0i64:
+            return host.fail("cannot create a measurement fixture")
+        let data = s.text(text)
+        var done = 0
+        while done < data.len:
+            let n = linux.syscall3(1u64, fd as u64, data.data as u64 + done as u64,
+                (data.len - done) as u64)
+            if n <= 0i64:
+                return host.fail("cannot write a measurement fixture")
+            done += n as Int
+        linux.syscall1(3u64, fd as u64)
+    return 0
+
+func repeated(letter: Int, count: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    for i in 0..<count:
+        bin.byte0(letter)
+    return s.capture(mark)
+
+func spelled(value: Int, width: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    if width == 2 && value < 10:
+        bin.byte0(48)
+    bin.number(value)
+    return s.capture(mark)
+
+func filled(text: Int, mark: borrow String, value: Int) -> Int
+uses io:
+    return ops.replaced(text, s.literal(mark), value, -1)
+
+func edited(text: Int, variant: Int, run: Int, time: Int) -> Int
+uses io:
+    var result = text
+    var i = edits
+    while argument(i) != 0:
+        var edit = ops.replaced(argument(i), s.literal("'"), s.literal("\""), -1)
+        edit = filled(edit, "@ROOT@", root)
+        edit = filled(edit, "@SAMPLER@", sampler)
+        edit = filled(edit, "@HASH@", digest)
+        let v = s.text(edit)
+        let first = ops.find(edit, s.literal(":"), 2)
+        let arrow = ops.find(edit, s.literal("=>"), 0)
+        if first < 3 || arrow < first + 3:
+            return host.fail("invalid measurement edit")
+        let files = w.view_byte(v, 0)
+        var number = 0
+        for k in 2..<first:
+            number = number * 10 + w.view_byte(v, k) - 48
+        if (files == variant || files == 97) && (number == 0 || number == run) &&
+           w.view_byte(v, first + 1) == time:
+            let next = ops.replaced(result, ops.cut(edit, first + 3, arrow),
+                ops.cut(edit, arrow + 2, v.len), 1)
+            if next == result:
+                return host.fail("a measurement edit does not apply")
+            result = next
+        i += 1
+    return result
+
+// The report binds the canonical text of its own build manifest.
+func sealed(text: Int) -> Int
+uses io:
+    let from = ops.find(text, s.literal("  \"build_manifest\": {"), 0) + 20
+    let to = ops.find(text, s.literal("\n  },\n  \"build_manifest_sha256\": \""), from)
+    let part = ops.replaced(ops.cut(text, from, to), s.literal("\n  "), s.literal("\n"), -1)
+    let hash = content.hash(s.text(s.join(part, "\n}\n", 0)))
+    let mark = bin.pos()
+    s.emit(ops.cut(text, 0, to + 34))
+    s.emit(hash)
+    s.emit(ops.cut(text, to + 98, s.text(text).len))
+    return s.capture(mark)
+
+func filled_report(name: borrow String, variant: Int, run: Int) -> Int
+uses io:
+    var text = paths.read(paths.child(templates, name))
+    text = filled(text, "@ROOT@", root)
+    text = filled(text, "@SAMPLER@", sampler)
+    text = filled(text, "@HASH@", digest)
+    text = filled(text, "@II@", spelled(run, 2))
+    text = filled(text, "@I@", spelled(run, 1))
+    text = filled(text, "@PID@", spelled(run + 100, 1))
+    return text
+
+func place(folder: borrow String, run: Int) -> Int
+uses io:
+    return s.join(s.join(s.literal(folder), "/", spelled(run, 2)), ".json", 0)
+
+func reports(folder: borrow String, name: borrow String, variant: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    for run in 1..<(RUNS + 1):
+        var text = filled_report(name, variant, run)
+        text = sealed(edited(text, variant, run, 109))
+        text = edited(text, variant, run, 114)
+        let hash = content.hash(s.text(text))
+        let file = place(folder, run)
+        save(paths.join(root, file), edited(text, variant, run, 117), 384)
+        bin.raw("    {\n      \"file\": \"")
+        s.emit(file)
+        bin.raw("\",\n      \"sha256\": \"")
+        s.emit(hash)
+        bin.raw("\"\n    }")
+        if run < RUNS:
+            bin.byte0(44)
+        bin.byte0(10)
+    return s.capture(mark)
+
+func pairs() -> Int
+uses io:
+    save(paths.child(root, "packages/surface/app"), repeated(115, 20), 448)
+    save(paths.child(root, "packages/electron/app"), repeated(101, 100), 448)
+    let surface = reports("surface", "surface.json", 115)
+    let electron = reports("electron", "electron.json", 101)
+    let mark = bin.pos()
+    bin.raw("{\n  \"schema\": \"tetra.surface2.performance.pairs.v2\",\n")
+    bin.raw("  \"surface_reports\": [\n")
+    s.emit(surface)
+    bin.raw("  ],\n  \"electron_reports\": [\n")
+    s.emit(electron)
+    bin.raw("  ]\n}\n")
+    return save(paths.child(root, "pairs.json"), s.capture(mark), 384)
+
+// Thirty minutes of samples whose last five minutes grow by the given MiB.
+func soak(growth: Int) -> Int
+uses io:
+    var text = filled_report("surface.json", 115, 1)
+    let from = ops.find(text, s.literal("  \"samples\": [\n"), 0) + 15
+    let to = ops.find(text, s.literal("  ],\n  \"peak_rss_bytes\""), from)
+    let mark = bin.pos()
+    s.emit(ops.cut(text, 0, from))
+    for i in 0..<1801:
+        var rss = 30
+        if i >= 1500:
+            rss += growth
+        bin.raw("    {\n      \"unix_nano\": ")
+        bin.number(i + 1)
+        bin.raw("000000000,\n      \"process_count\": 1,\n      \"rss_bytes\": ")
+        bin.number(rss * 1048576)
+        bin.raw(",\n      \"pss_bytes\": ")
+        bin.number(rss * 524288)
+        bin.raw(",\n      \"user_cpu_ticks\": ")
+        bin.number(i / 10)
+        bin.raw(",\n      \"system_cpu_ticks\": 0\n    }")
+        if i < 1800:
+            bin.byte0(44)
+        bin.byte0(10)
+    s.emit(ops.cut(text, to, s.text(text).len))
+    text = s.capture(mark)
+    text = filled(text, "\"phase\": \"idle\"", s.literal("\"phase\": \"soak\""))
+    text = filled(text, "\"started_unix_nano\": 100,",
+        s.literal("\"started_unix_nano\": 1000000000,"))
+    text = filled(text, "\"finished_unix_nano\": 10000002000,",
+        s.literal("\"finished_unix_nano\": 1801000000001,"))
+    text = filled(text, "\"sample_interval_micros\": 10000,",
+        s.literal("\"sample_interval_micros\": 1000000,"))
+    return save(paths.child(root, "soak.json"), edited(sealed(text), 115, 1, 114), 384)
+
+func web() -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("{\n  \"schema\": \"tetra.surface2.performance.web-latency-manifest.v1\",\n")
+    bin.raw("  \"traces\": [\n")
+    for run in 1..<(RUNS + 1):
+        let text = filled_report("trace.json", 119, run)
+        let file = place("traces", run)
+        save(paths.join(root, file), edited(text, 119, run, 114), 384)
+        bin.raw("    \"")
+        s.emit(file)
+        bin.byte0(34)
+        if run < RUNS:
+            bin.byte0(44)
+        bin.byte0(10)
+    bin.raw("  ]\n}\n")
+    return save(paths.child(root, "web.json"), s.capture(mark), 384)
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let mode = argument(1)
+    root = argument(2)
+    templates = argument(3)
+    sampler = argument(4)
+    if sampler == 0:
+        return host.fail("expected a mode, a directory, the templates and the compiler")
+    digest = content.file(sampler).hash
+    edits = 5
+    if s.is(mode, "pairs"):
+        return pairs()
+    if s.is(mode, "web"):
+        return web()
+    edits = 6
+    if s.is(mode, "soak"):
+        return soak(w.view_byte(s.text(argument(5)), 0) - 48)
+    return host.fail("unknown measurement fixture")

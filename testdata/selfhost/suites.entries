@@ -29,6 +29,7 @@ PASS caller budget denial and executable result
 :native_studio
 PASS Studio presentation, pixels, input, resize and close
 PASS Studio adaptive interaction and clipboard
+PASS Studio desktop window, keyboard, accessibility, clipboard and close
 :native_fixtures
 PASS six legacy manifests, lock digest and generated NeedMap
 PASS source and Capsule check, build, execution and test discovery
@@ -79,6 +80,20 @@ PASS mutual TLS renewal, two-way revocation, trust change, outage and restart
 PASS signals: 6 exits and 4 refused builds
 PASS scoped owned session and 7 independent ownership refusals
 PASS matched allocation profiles, four remote checkpoints, three drains
+:native_numbers
+PASS 705 elementary functions and 151 decimal conversions
+:native_unicode
+PASS 91707 bidi, 19338 line-break and 766 grapheme rows
+:native_obligations
+PASS public obligations with exact inputs, commands and observations
+:native_actor_net
+PASS actor packets, broker identity, routing and reconnection
+:native_services
+PASS TLS 1.3 client, server and certificate refusals
+PASS database peers: no plaintext fallback, weak or forged SCRAM
+PASS local PostgreSQL queries, pool and HTTPS JSON service
+:native_reference
+PASS recorded reference observations
 :native_corpus
 PASS 6135 clean, bare and project checks, 183 additional JSON cases
 PASS 6135 checks and 6135 builds against reviewed outcomes

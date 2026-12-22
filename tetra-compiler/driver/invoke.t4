@@ -62,6 +62,10 @@ pub func collect(pid: Int, capture: Int) -> Int
 uses io:
     return finish(pid, capture, capture)
 
+pub func collect_split(pid: Int, capture: Int, second: Int) -> Int
+uses io:
+    return finish(pid, capture, second)
+
 func read(capture: Int, trim: Bool) -> Int
 uses io:
     // A build can query VCS metadata while the parsed source is live.

@@ -1,4 +1,4 @@
-module models
+module code_models
 
 var count: i32 = 2
 var buckets: [8]Int

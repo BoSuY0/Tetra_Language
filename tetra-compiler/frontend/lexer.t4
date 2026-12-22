@@ -8,6 +8,7 @@ import runtime.host as host
 import runtime.resident as resident
 import runtime.analysis as analysis
 import runtime.diagnostic as diagnostic
+import runtime.stream as stream
 import sema.widths as widths
 
 // Tokens use byte offsets. Identifier keys compare content, not hash alone.
@@ -283,6 +284,8 @@ pub func unresolved(t: Int, same_unit: Bool) -> Int
 uses io:
     if analysis.active() && same_unit && eq(t + 1, "."):
         analysis.qualifier()
+    if diagnostic.enabled() && same_unit && cursor == t + 1 && eq(cursor, "("):
+        return named(t, t, t, "unknown function '", "'")
     return error(t, "unknown identifier")
 
 pub func disjoint(t: Int, name: Int) -> Int
@@ -298,6 +301,11 @@ pub func effects(t: Int, msg: borrow String) -> Int
 uses io:
     diagnostic.mark(2103)
     return error(t, msg)
+
+pub func effects_detail(t: Int, msg: borrow String, data: wire.View) -> Int
+uses io:
+    diagnostic.mark(2103)
+    return detail(t, msg, data)
 
 pub func confidential(t: Int, msg: borrow String) -> Int
 uses io:
@@ -324,10 +332,15 @@ uses io:
 
 func position(t: Int) -> Int
 uses io:
+    host.widen_portable()
     if analysis.active():
         return analysis.location(begin(t), end(t), line(t), col(t), diagnostic.number())
     if diagnostic.enabled():
         return diagnostic.locate(tape.begin(t), tape.line(t), tape.col(t))
+    let file = diagnostic.filename(tape.begin(t))
+    if file.len > 0:
+        stream.write(2, file)
+        host.message(":")
     host.number(tape.line(t))
     host.message(":")
     host.number(tape.col(t))

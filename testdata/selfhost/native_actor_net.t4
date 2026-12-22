@@ -1,0 +1,840 @@
+// Exercise compiled actor nodes over their packet interface, then the TLS
+// broker and relay commands. actor_nodes.entries holds the exact packets.
+module native_actor_net
+
+import backend_tool as t
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import link.tool as tool
+import runtime.control as control
+import runtime.files as files
+import runtime.process as process
+
+const PEERS: Int = 3
+const WORDS: Int = 15
+const LOCAL: Int = 0
+
+var title: w.View
+var row: w.View
+var at: Int
+var cases: Int
+var checks: Int
+var broken: Bool
+var failures: Int
+var source: Int
+var option: Int
+var endpoint: Int
+var program: Int
+var builds: Int
+var finished: Int
+var peer: Int
+var stream_a: tls.Stream
+var stream_b: tls.Stream
+var stream_c: tls.Stream
+var descriptors: [3]Int
+var node_a: proc.Child
+var node_b: proc.Child
+var active: [3]Bool
+var broker: proc.Child
+var serving: Bool
+var address: Int
+var listener: net.TcpListener
+var listening: Bool
+var client: tls.Context
+var frame: [15]Int
+var fields: [15]Int
+var seen: [15]Int
+var block: w.Buffer
+var report: Int
+var log_out: w.Buffer
+var log_err: w.Buffer
+
+func fail(detail: borrow String) -> Int
+uses io:
+    if !broken:
+        failures += 1
+    broken = true
+    let mark = bin.pos()
+    bin.raw("FAIL ")
+    bin.append(title)
+    bin.raw("\n  ")
+    bin.append(row)
+    bin.raw("\n  ")
+    bin.raw(detail)
+    for i in 0..<WORDS:
+        bin.byte0(32)
+        bin.number(seen[i])
+    bin.byte0(10)
+    bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+func observe(ok: Bool, detail: borrow String) -> Bool
+uses io:
+    checks += 1
+    if !ok:
+        fail(detail)
+    return ok
+
+func token() -> w.View
+uses io:
+    while at < row.len && w.view_byte(row, at) == 32:
+        at += 1
+    let first = at
+    while at < row.len && w.view_byte(row, at) != 32:
+        at += 1
+    return paths.slice(row, first, at)
+
+func decimal(v: w.View) -> Int
+uses io:
+    var n = 0
+    var i = 0
+    if v.len > 0 && w.view_byte(v, 0) == 45:
+        i = 1
+    t.require(i < v.len, "missing packet number")
+    while i < v.len:
+        let c = w.view_byte(v, i)
+        t.require(c >= 48 && c <= 57, "invalid packet number")
+        n = n * 10 + c - 48
+        i += 1
+    if w.view_byte(v, 0) == 45:
+        return -n
+    return n
+
+func split(v: w.View) -> Int
+uses io:
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 58:
+            return i
+    return -1
+
+func word(v: w.View) -> Int
+uses io:
+    let first = w.view_byte(v, 0)
+    if first == 61:
+        return seen[decimal(paths.slice(v, 1, v.len))]
+    let i = split(v)
+    if first == 35:
+        // The tag is an FNV-1a hash of the type name with the case ordinal.
+        var hash = 2166136261u32
+        for k in 1..<i:
+            hash = (hash ^ w.view_byte(v, k) as u32) * 16777619u32
+        return ((hash & 0x7fffff00u32) as Int) + decimal(paths.slice(v, i + 1, v.len))
+    if i >= 0:
+        return decimal(paths.slice(v, 0, i)) << 16 | decimal(paths.slice(v, i + 1, v.len))
+    return decimal(v)
+
+// Encode the row. A star leaves a word that a received packet may choose.
+func packet(expected: Bool) -> Int
+uses io:
+    var any_word = 0
+    var n = 0
+    while true:
+        let v = token()
+        if v.len == 0:
+            break
+        t.require(n < WORDS, "packet has too many words")
+        if w.view_byte(v, 0) == 42:
+            t.require(expected, "free word in a sent packet")
+            any_word = any_word | 1 << n
+        else:
+            fields[n] = word(v)
+        n += 1
+    t.require(n >= 7, "packet has too few words")
+    for i in 0..<WORDS:
+        frame[i] = 0
+        if i >= n:
+            fields[i] = 0
+    frame[0] = 0x52444154
+    frame[1] = fields[0] << 16 | 1
+    frame[2] = fields[2] << 16 | fields[1]
+    frame[3] = fields[3]
+    frame[4] = (n - 7) << 16 | fields[4]
+    if n == 7 && fields[4] >> 16 != 0:
+        frame[4] = fields[4]
+    frame[5] = fields[5]
+    frame[6] = fields[6]
+    for i in 7..<n:
+        frame[i] = fields[i]
+    return any_word
+
+func store() -> w.View
+uses io:
+    for i in 0..<WORDS:
+        for k in 0..<4:
+            w.put_byte(block, i * 4 + k, (frame[i] >> k * 8 & 255) as u8)
+    return w.view(block, 0, WORDS * 4)
+
+func session(i: Int) -> tls.Stream:
+    if i == 0:
+        return stream_a
+    if i == 1:
+        return stream_b
+    return stream_c
+
+func keep(i: Int, stream: tls.Stream) -> Int:
+    if i == 0:
+        stream_a = stream
+    else if i == 1:
+        stream_b = stream
+    else:
+        stream_c = stream
+    return i
+
+func child_of(i: Int) -> proc.Child:
+    if i == 1:
+        return node_a
+    return node_b
+
+func started(i: Int, child: proc.Child) -> Int:
+    if i == 1:
+        node_a = child
+    else:
+        node_b = child
+    return i
+
+func write(v: w.View) -> Bool
+uses io, link:
+    if endpoint >= 0:
+        return control.send(endpoint, v)
+    return tls.write_raw(session(peer), v.data, v.len) == v.len
+
+func load() -> Bool
+uses io:
+    for i in 0..<WORDS:
+        seen[i] = 0
+        for k in 0..<4:
+            seen[i] = seen[i] | w.byte_at(block, 100 + i * 4 + k) << k * 8
+    return true
+
+// Return 1 for one packet, 0 for a closed endpoint and -1 after the limit.
+func read(limit: Int) -> Int
+uses io, link:
+    if endpoint >= 0:
+        if !control.poll(endpoint, limit):
+            return -1
+        let n = control.packet(endpoint, w.write_ptr(block, 100, 61), 61)
+        if n == WORDS * 4:
+            load()
+            return 1
+        return 0
+    var used = 0
+    while used < WORDS * 4:
+        if tls.pending_bytes(session(peer)) == 0 && !control.poll(descriptors[peer], limit):
+            return -1
+        let got = tls.read_raw(session(peer), w.write_ptr(block, 100 + used, WORDS * 4 - used),
+            WORDS * 4 - used)
+        if got <= 0:
+            return 0
+        used += got
+    load()
+    return 1
+
+func matches(any_word: Int) -> Bool:
+    for i in 0..<WORDS:
+        // Fields 3 to 6 of a row are packet words 3 to 6.
+        let any = i >= 3 && any_word >> i & 1 == 1
+        if !any && seen[i] != frame[i]:
+            return false
+    return true
+
+func receive() -> Int
+uses io, link:
+    let any_word = packet(true)
+    if observe(read(5000) == 1, "packet did not arrive"):
+        observe(matches(any_word), "different packet")
+    return 0
+
+func out_path() -> Int
+uses io:
+    return t.path_in("stdout")
+
+func spawn(exe: Int, fd: Int, nested: Bool) -> Int
+uses io:
+    // The test process creates the socket and is the direct parent of the node.
+    t.write("stdout", 0)
+    let log = files.open(-100, s.text(out_path()), 1)
+    let child = process.try_fork()
+    if child == 0:
+        if log >= 0:
+            process.redirect(process.copy(log), 1)
+        if fd >= 0:
+            process.redirect(process.copy(fd), 3)
+        if nested:
+            let inner = process.fork()
+            if inner != 0:
+                linux.syscall1(231u64, (process.wait(inner, true) >> 8 & 255) as u64)
+        tool.reset()
+        tool.option("", s.text(exe))
+        return tool.exec(false)
+    if log >= 0:
+        linux.close(log as i64)
+    return child
+
+func reap(pid: Int, limit: Int) -> Int
+uses io:
+    var left = limit
+    while left > 0:
+        let status = process.wait(pid, false)
+        if status >= 0:
+            if status & 127 != 0:
+                return -(status & 127)
+            return status >> 8 & 255
+        control.poll(-1, 5)
+        left -= 5
+    linux.syscall2(62u64, pid as u64, 9u64)
+    process.wait(pid, true)
+    return -1000
+
+func remove(path: Int) -> Int
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        return linux.syscall1(87u64, name.data as u64) as Int
+
+func compile(file: Int, name: borrow String, extra: Int) -> Int
+uses io, link:
+    let exe = t.path_in(name)
+    var make = t.command(t.cc())
+    t.arg(make, "build")
+    t.arg(make, "--no-incremental")
+    if extra != 0:
+        t.path(make, extra)
+    t.arg(make, "-o")
+    t.path(make, exe)
+    t.path(make, file)
+    t.run(make, 0)
+    builds += 1
+    return exe
+
+func welcome(epoch: Int, status: Int) -> w.View
+uses io:
+    for i in 0..<WORDS:
+        frame[i] = 0
+    frame[0] = 0x52444154
+    frame[1] = 2 << 16 | 1
+    frame[2] = 1 << 16 | 1
+    frame[3] = 1
+    frame[4] = 1 << 16
+    frame[6] = status
+    frame[7] = epoch
+    return store()
+
+func prepare() -> Int
+uses io, link:
+    if endpoint >= 0 || broken || source == 0:
+        return 0
+    t.write("node.tetra", source)
+    source = 0
+    let exe = t.path_in("node")
+    remove(exe)
+    compile(t.path_in("node.tetra"), "node", option)
+    endpoint = process.pair(true)
+    let app = process.other()
+    control.send(endpoint, welcome(1, 0))
+    program = spawn(exe, app, false)
+    return linux.close(app as i64) as Int
+
+func words(cmd: inout proc.Command, text: borrow String) -> Int
+uses io:
+    // Separate literal operands with one space.
+    let v = w.text_view(text)
+    var first = 0
+    for i in 0..<v.len + 1:
+        if i == v.len || w.view_byte(v, i) == 32:
+            t.path(cmd, s.intern(paths.slice(v, first, i)))
+            first = i + 1
+    return first
+
+func adopt() -> Int
+uses io:
+    let kind = s.intern(token())
+    var fd = -1
+    var app = -1
+    if !s.is(kind, "missing"):
+        fd = process.pair(!s.is(kind, "stream"))
+        app = process.other()
+        var epoch = 1
+        var status = 0
+        if s.is(kind, "epoch"):
+            epoch = 0
+        if s.is(kind, "status"):
+            status = 1
+        var v = welcome(epoch, status)
+        if s.is(kind, "oversized"):
+            v = w.view(block, 0, v.len + 1)
+        t.require(control.send(fd, v), "cannot queue a registration")
+    let child = spawn(t.path_in("reconnect"), app, s.is(kind, "nested"))
+    seen[0] = reap(child, 10000)
+    observe(seen[0] == decimal(token()), "program adopted an invalid descriptor")
+    observe(s.text(t.read("stdout")).len == 0, "unexpected program output")
+    if fd >= 0:
+        linux.close(fd as i64)
+        linux.close(app as i64)
+    return 0
+
+func label(v: w.View, tail: borrow String) -> Int
+uses io:
+    return s.join(s.intern(v), tail, 0)
+
+func dial() -> Int
+uses io:
+    var port = 0
+    let v = s.text(address)
+    var i = split(v) + 1
+    while i < v.len:
+        port = port * 10 + w.view_byte(v, i) - 48
+        i += 1
+    var stream = net.tcp_connect(net.loopback4(port), 2000)
+    t.require(stream.status == 0, "cannot reach the actor broker")
+    let fd = linux.syscall3(72u64, net.descriptor(stream) as u64, 1030u64, 16u64) as Int
+    net.close(stream)
+    return fd
+
+func close_peer(i: Int) -> Int
+uses io, link:
+    if descriptors[i] >= 0:
+        var old = session(i)
+        tls.close(old)
+        linux.close(descriptors[i] as i64)
+    descriptors[i] = -1
+    return i
+
+func identity(name: w.View) -> tls.Context
+uses io, link:
+    let ca = "ca.pem\x00"
+    let crl = "list.pem\x00"
+    let id = s.intern(name)
+    if s.is(id, "client1"):
+        return tls.mutual_context(false, "client1.pem\x00", "client1.key\x00", ca, crl)
+    if s.is(id, "client2"):
+        return tls.mutual_context(false, "client2.pem\x00", "client2.key\x00", ca, crl)
+    if s.is(id, "revoked"):
+        return tls.mutual_context(false, "revoked.pem\x00", "revoked.key\x00", ca, crl)
+    t.require(s.is(id, "conflict"), "unknown test certificate")
+    return tls.mutual_context(false, "conflict.pem\x00", "conflict.key\x00", ca, crl)
+
+func open_peer() -> Int
+uses io, link:
+    peer = decimal(token()) - 1
+    close_peer(peer)
+    var ctx = identity(token())
+    t.require(ctx.status == 0, "cannot load a test certificate")
+    descriptors[peer] = dial()
+    keep(peer, tls.connect(ctx, descriptors[peer], "broker.test\x00"))
+    tls.close_context(ctx)
+    return peer
+
+func accept_node() -> Int
+uses io, link:
+    peer = 0
+    close_peer(0)
+    if !observe(control.poll(net.listener_descriptor(listener), 6000), "node did not connect"):
+        return 0
+    var stream = net.accept(listener)
+    descriptors[0] = linux.syscall3(72u64, net.descriptor(stream) as u64, 1030u64, 16u64) as Int
+    net.close(stream)
+    var ctx = tls.mutual_context(true, "broker.pem\x00", "broker.key\x00", "ca.pem\x00",
+        "list.pem\x00")
+    keep(0, tls.accept(ctx, descriptors[0]))
+    tls.close_context(ctx)
+    observe(session(0).status == 0, "node failed the TLS handshake")
+    return 0
+
+func line(fd: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    while control.poll(fd, 10000):
+        var got = 0
+        unsafe:
+            got = linux.read(fd as i64, w.write_ptr(block, 0, 1), 1usize) as Int
+        if got != 1 || w.byte_at(block, 0) == 10:
+            break
+        bin.byte0(w.byte_at(block, 0))
+    return s.capture(mark)
+
+func start_broker() -> Int
+uses io, link:
+    report = t.path_in("report.json")
+    remove(report)
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "actor-net")
+    words(cmd, "--tls-cert broker.pem --tls-key broker.key --client-ca ca.pem")
+    words(cmd, "--client-crl bundle.pem --report")
+    t.path(cmd, report)
+    broker = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    serving = broker.status == 0
+    let banner = line(proc.stdout(broker))
+    let prefix = "Actor network broker listening on "
+    let v = s.text(banner)
+    let ready = v.len > prefix.len &&
+        bin.compare(paths.slice(v, 0, prefix.len), w.text_view(prefix)) == 0
+    if observe(ready, "broker did not start"):
+        address = s.intern(paths.slice(v, prefix.len, v.len))
+    return 0
+
+func leave(child: inout proc.Child, limit: Int) -> Int
+uses io, link:
+    // Return the exit code, or a negative signal or timeout.
+    let ended = control.poll(proc.identity_descriptor(child), limit)
+    if !ended:
+        proc.kill(child, 9)
+    let status = proc.wait(child)
+    proc.close_stdout(child)
+    if !ended:
+        return -1000
+    if status.signal != 0:
+        return -status.signal
+    return status.code
+
+func leave_slot(i: Int, limit: Int) -> Int
+uses io, link:
+    var child = child_of(i)
+    return leave(child, limit)
+
+func stop_broker() -> Int
+uses io, link:
+    if serving:
+        serving = false
+        proc.kill(broker, 15)
+        observe(leave(broker, 5000) == 0, "broker did not stop")
+    return 0
+
+func launch_node() -> Int
+uses io, link:
+    let i = decimal(token())
+    let cert = token()
+    let server = token()
+    let exe = paths.join(t.root(), s.intern(token()))
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "actor-net")
+    t.arg(cmd, "node")
+    t.arg(cmd, "--addr")
+    t.path(cmd, address)
+    t.arg(cmd, "--tls-cert")
+    t.path(cmd, label(cert, ".pem"))
+    t.arg(cmd, "--tls-key")
+    t.path(cmd, label(cert, ".key"))
+    words(cmd, "--broker-ca ca.pem --broker-crl list.der --server-name")
+    t.path(cmd, s.intern(server))
+    t.arg(cmd, "--")
+    t.path(cmd, exe)
+    started(i, proc.spawn_group(cmd, proc.PIPE_STDOUT))
+    active[i] = child_of(i).status == 0
+    observe(active[i], "node command did not start")
+    return i
+
+func finish_node() -> Int
+uses io, link:
+    let i = decimal(token())
+    let want = token()
+    let mark = bin.pos()
+    let code = leave_output(i)
+    active[i] = false
+    if w.view_byte(want, 0) == 33:
+        observe(code > 0, "node command was not refused")
+    else:
+        observe(code == decimal(want), "different node status")
+    let text = token()
+    observe(bin.compare(s.text(finished), text) == 0, "different node output")
+    return bin.rewind(mark)
+
+func leave_output(i: Int) -> Int
+uses io, link:
+    finished = line(proc.stdout(child_of(i)))
+    return leave_slot(i, 10000)
+
+func openssl(v: w.View, expected: Int) -> Int
+uses io, link:
+    // Placeholders name the current broker address.
+    var cmd = proc.command("/usr/bin/openssl")
+    t.require(proc.inherit_environment(cmd, false) == 0, "cannot isolate OpenSSL")
+    var first = 0
+    for i in 0..<v.len + 1:
+        if i == v.len || w.view_byte(v, i) == 32:
+            let id = s.intern(paths.slice(v, first, i))
+            first = i + 1
+            if s.is(id, "{address}"):
+                t.path(cmd, address)
+            else:
+                t.path(cmd, id)
+    // The broker of a case stays a child of this process while OpenSSL runs.
+    let run = capture.exchange_group(cmd, w.text_view(""), log_out, log_err, 10000)
+    proc.close_command(cmd)
+    let done = run.status == 0 && run.exit.status == 0 && run.exit.signal == 0
+    observe(done && run.exit.code == expected, "different OpenSSL status")
+    return expected
+
+func ssl(text: borrow String) -> Int
+uses io, link:
+    return openssl(w.text_view(text), 0)
+
+func issue(name: borrow String, purpose: borrow String, subject: borrow String) -> Int
+uses io, link:
+    let id = s.literal(name)
+    let mark = bin.pos()
+    bin.raw("req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -subj /CN=")
+    s.emit(id)
+    bin.raw(" -keyout ")
+    s.emit(id)
+    bin.raw(".key -out ")
+    s.emit(id)
+    bin.raw(".csr")
+    openssl(s.text(s.capture(mark)), 0)
+    bin.raw("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n")
+    bin.raw("extendedKeyUsage=")
+    bin.raw(purpose)
+    bin.raw("\nsubjectAltName=")
+    bin.raw(subject)
+    bin.byte0(10)
+    t.write("ext", s.capture(mark))
+    bin.raw("ca -batch -config ca.conf -notext -extfile ext -in ")
+    s.emit(id)
+    bin.raw(".csr -out ")
+    s.emit(id)
+    bin.raw(".pem")
+    return openssl(s.text(s.capture(mark)), 0)
+
+func credentials() -> Int
+uses alloc, io, link, mem:
+    ssl("req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -subj /CN=actor-test " +
+        "-keyout ca.key -x509 -days 1 -out ca.pem " +
+        "-addext basicConstraints=critical,CA:TRUE " +
+        "-addext keyUsage=critical,keyCertSign,cRLSign -addext subjectKeyIdentifier=hash")
+    t.put("index", "")
+    t.put("serial", "1000\n")
+    t.put("sequence", "01\n")
+    t.put("ca.conf", "[ca]\ndefault_ca = test\n[test]\ndatabase = index\nserial = serial\n" +
+        "crlnumber = sequence\ndefault_md = sha256\nnew_certs_dir = .\ndefault_days = 1\n" +
+        "default_crl_days = 1\ncertificate = ca.pem\nprivate_key = ca.key\npolicy = names\n" +
+        "crl_extensions = links\n[links]\nauthorityKeyIdentifier = keyid:always\n" +
+        "[names]\ncommonName = supplied\n")
+    issue("broker", "serverAuth", "DNS:broker.test")
+    issue("client1", "clientAuth", "DNS:tetra-node-1")
+    issue("client2", "clientAuth", "URI:urn:tetra:actor-node:2")
+    issue("conflict", "clientAuth", "DNS:tetra-node-2,DNS:tetra-node-3")
+    issue("revoked", "clientAuth", "DNS:tetra-node-3")
+    ssl("ca -batch -config ca.conf -gencrl -out old.pem")
+    ssl("ca -batch -config ca.conf -revoke revoked.pem")
+    ssl("ca -batch -config ca.conf -gencrl -out list.pem")
+    ssl("crl -in list.pem -outform der -out list.der")
+    let mark = bin.pos()
+    s.emit(t.read("old.pem"))
+    s.emit(t.read("list.pem"))
+    return t.write("bundle.pem", s.capture(mark))
+
+func exits(v: w.View) -> Int
+uses io, link:
+    prepare()
+    let status = reap(program, 10000)
+    program = 0
+    seen[0] = status
+    observe(status == decimal(v), "different node status")
+    // A node must not send a packet that the case does not name.
+    observe(read(20) != 1, "unexpected final packet")
+    linux.close(endpoint as i64)
+    endpoint = -1
+    return status
+
+func digit(v: w.View, i: Int) -> Bool
+uses io:
+    return i < v.len && w.view_byte(v, i) >= 48 && w.view_byte(v, i) <= 57
+
+func compare_report() -> Int
+uses io, link:
+    stop_broker()
+    let mark = bin.pos()
+    bin.byte0(34)
+    bin.append(token())
+    bin.raw("\": ")
+    bin.append(token())
+    let part = s.text(s.capture(mark))
+    let whole = s.text(paths.read(report))
+    var found = false
+    for i in 0..<whole.len:
+        let end = i + part.len
+        if end < whole.len && !digit(whole, end) &&
+           bin.compare(paths.slice(whole, i, end), part) == 0:
+            found = true
+    observe(found, "different broker report")
+    return bin.rewind(mark)
+
+func quiet(v: w.View) -> Int
+uses io, link:
+    observe(read(decimal(v)) == -1, "unexpected packet")
+    return 0
+
+func plain() -> Int
+uses io, link:
+    peer = decimal(token()) - 1
+    close_peer(peer)
+    descriptors[peer] = dial()
+    keep(peer, tls.closed_stream())
+    let text = token()
+    if text.len > 0:
+        unsafe:
+            linux.syscall3(1u64, descriptors[peer] as u64, text.data as u64, text.len as u64)
+    return peer
+
+func closed() -> Int
+uses io, link:
+    observe(read(5000) == 0, "peer stayed open")
+    return 0
+
+// Send the first bytes of one packet. A later zero sends the missing ones.
+func part(v: w.View) -> Int
+uses io, link:
+    let size = decimal(v)
+    packet(false)
+    let whole = store()
+    if size > 0:
+        observe(write(paths.slice(whole, 0, size)), "cannot send a partial packet")
+        finished = size
+        return size
+    observe(write(paths.slice(whole, finished, whole.len)), "cannot send a packet tail")
+    return whole.len
+
+func step(kind: Int) -> Int
+uses io, link:
+    if kind == 43:
+        var line0 = paths.slice(row, 0, 0)
+        if row.len > 2:
+            line0 = paths.slice(row, 2, row.len)
+        source = s.join(source, "\n", s.intern(line0))
+        return source
+    if kind == 36:
+        option = s.intern(token())
+        return option
+    if kind == 63:
+        return exits(token())
+    if broken:
+        return 0
+    if kind == 62:
+        prepare()
+        packet(false)
+        let done = write(store())
+        // A broker may refuse the session first. The next row observes that.
+        observe(done || endpoint < 0, "cannot send a packet")
+        return 0
+    if kind == 60:
+        prepare()
+        return receive()
+    if kind == 38:
+        return start_broker()
+    if kind == 112:
+        return open_peer()
+    if kind == 64:
+        peer = decimal(token()) - 1
+        return peer
+    if kind == 122:
+        return close_peer(decimal(token()) - 1)
+    if kind == 114:
+        return part(token())
+    if kind == 120:
+        return closed()
+    if kind == 113:
+        return quiet(token())
+    if kind == 110:
+        return launch_node()
+    if kind == 119:
+        return finish_node()
+    if kind == 106:
+        return compare_report()
+    if kind == 100:
+        return adopt()
+    if kind == 97:
+        return accept_node()
+    if kind == 116:
+        return plain()
+    if kind == 111:
+        let status = decimal(token())
+        return openssl(paths.slice(row, at + 1, row.len), status)
+    t.require(kind == 108, "unknown actor node row")
+    listener = net.tcp_listen(net.loopback4(0), 4, 0)
+    t.require(listener.status == 0, "cannot listen as a broker")
+    listening = true
+    address = s.join(s.literal("127.0.0.1"), ":", t.numeric(net.local_port(listener)))
+    return 0
+
+func quit() -> Int
+uses io, link:
+    // End every process and endpoint of the previous case.
+    if program > 0:
+        linux.syscall2(62u64, program as u64, 9u64)
+        process.wait(program, true)
+        program = 0
+    if endpoint >= 0:
+        linux.close(endpoint as i64)
+        endpoint = -1
+    for i in 0..<PEERS:
+        close_peer(i)
+        if active[i]:
+            proc.kill(child_of(i), 9)
+            leave_slot(i, 1000)
+            active[i] = false
+    stop_broker()
+    if listening:
+        net.close_listener(listener)
+        listening = false
+    source = 0
+    option = 0
+    broken = false
+    peer = 0
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("actor-net", 2)
+    log_out = w.allocate(262144)
+    log_err = w.allocate(262144)
+    block = w.allocate(256)
+    endpoint = -1
+    for i in 0..<PEERS:
+        descriptors[i] = -1
+    let examples = paths.join(t.repo(), s.literal("examples/actors/distributed"))
+    compile(paths.child(examples, "sender.tetra"), "sender", 0)
+    compile(paths.child(examples, "receiver.tetra"), "receiver", 0)
+    compile(paths.join(t.repo(), s.literal("testdata/selfhost/reconnect.t4")), "reconnect", 0)
+    let book = paths.read(paths.join(t.repo(), s.literal("testdata/selfhost/actor_nodes.entries")))
+    t.enter(t.root())
+    credentials()
+    t.require(!broken, "cannot create test certificates")
+    let v = s.text(book)
+    var next = 0
+    while next < v.len:
+        let end = lines.end(v, next)
+        row = paths.slice(v, next, end)
+        next = end + 1
+        at = 1
+        if row.len == 0:
+            continue
+        let kind = w.view_byte(row, 0)
+        if kind == 61:
+            quit()
+            title = paths.slice(row, 2, row.len)
+            cases += 1
+        else if kind != 35:
+            step(kind)
+    quit()
+    t.enter(t.repo())
+    t.log("actor network cases", cases)
+    t.log("actor network checks", checks)
+    let pinned = s.is(content.hash(s.text(book)),
+        "e8443a93667c76f6f589d470a4fce9a046bda38338072b164020ce8a8ad049bb")
+    if !pinned || cases != 28 || checks != 286:
+        return t.require(false, "unreviewed actor network cases")
+    t.require(failures == 0, "different actor network behavior")
+    print("PASS actor packets, broker identity, routing and reconnection\n")
+    return 0

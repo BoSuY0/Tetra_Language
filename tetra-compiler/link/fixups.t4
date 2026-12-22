@@ -105,7 +105,33 @@ pub func label(i: Int) -> Int:
 pub func offset(i: Int) -> Int:
     return labels[i]
 
+// The position that a local code reference reaches, or -1 for data and
+// external names.
+pub func code_at(i: Int) -> Int:
+    if destinations[i] < 0 || destinations[i] == IMAGE_SIZE:
+        return -1
+    if destinations[i] >= NEAR:
+        return destinations[i] - NEAR
+    return labels[destinations[i]]
+
+// Displacements to fixed positions need no link step while all code stays
+// together. An object with several code sections keeps a list of them.
+const NEAR: Int = 4194304
+var tracked: Bool
+
+pub func track_relative() -> Int:
+    tracked = true
+    return 0
+
+func stale(i: Int) -> Bool:
+    return destinations[i] >= NEAR && fixes[i] >= bin.pos()
+
 pub func relative(target: Int) -> Int:
+    if tracked:
+        // A rewound sequence leaves later sites behind.
+        while pending > 0 && stale(pending - 1):
+            pending -= 1
+        record(bin.pos(), NEAR + target)
     return bin.word(target - bin.pos() - 4)
 
 func record(at: Int, id: Int) -> Int:
@@ -234,6 +260,8 @@ uses io:
         i += 1
         if id == IMAGE_SIZE:
             bin.patch(at, bin.pos())
+            continue
+        if tracked && id >= NEAR:
             continue
         if (host.arm64() || host.riscv()) && id >= 200000000:
             let symbol = id - 200000000

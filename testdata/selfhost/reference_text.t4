@@ -1,0 +1,771 @@
+// Operations on observed text shared by reference replay and maintenance.
+// Every result depends only on its operands. Unknown names stop the run.
+module reference_text
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.json.codec as json
+import lib.core.wire as w
+import link.image as bin
+import reference_regex as regex
+
+pub const BOOL: Int = 1
+pub const NUMBER: Int = 2
+pub const TEXT: Int = 3
+
+pub struct Scalar:
+    pub kind: Int
+    pub text: Int
+    pub number: i64
+
+var body: w.Buffer
+var table: w.Buffer
+var held: Int
+var ready: Bool
+var total: Int
+var digits: [24]Int
+
+pub func text(id: Int) -> Scalar:
+    return Scalar(kind: TEXT, text: id, number: 0i64)
+
+pub func number(n: i64) -> Scalar:
+    return Scalar(kind: NUMBER, text: 0, number: n)
+
+pub func boolean(b: Bool) -> Scalar:
+    if b:
+        return Scalar(kind: BOOL, text: 0, number: 1i64)
+    return Scalar(kind: BOOL, text: 0, number: 0i64)
+
+pub func same(a: Scalar, b: Scalar) -> Bool:
+    return a.kind == b.kind && a.text == b.text && a.number == b.number
+
+func matches(a: w.View, at: Int, b: w.View) -> Bool:
+    if at < 0 || at + b.len > a.len:
+        return false
+    var i = 0
+    while i < b.len:
+        if w.view_byte(a, at + i) != w.view_byte(b, i):
+            return false
+        i += 1
+    return true
+
+pub func find(a: Int, b: Int, from: Int) -> Int
+uses io:
+    let x = s.text(a)
+    let y = s.text(b)
+    var i = from
+    while i + y.len <= x.len:
+        if matches(x, i, y):
+            return i
+        i += 1
+    return -1
+
+func find_last(a: Int, b: Int) -> Int
+uses io:
+    let x = s.text(a)
+    let y = s.text(b)
+    var i = x.len - y.len
+    while i >= 0 && !matches(x, i, y):
+        i -= 1
+    return i
+
+pub func cut(id: Int, from: Int, end: Int) -> Int
+uses io:
+    return s.intern(paths.slice(s.text(id), from, end))
+
+func member(set: w.View, c: Int) -> Bool:
+    for i in 0..<set.len:
+        if w.view_byte(set, i) == c:
+            return true
+    return false
+
+func trimmed(id: Int, set: Int, left: Bool, right: Bool) -> Int
+uses io:
+    let v = s.text(id)
+    let chars = s.text(set)
+    var a = 0
+    var b = v.len
+    while left && a < b && member(chars, w.view_byte(v, a)):
+        a += 1
+    while right && b > a && member(chars, w.view_byte(v, b - 1)):
+        b -= 1
+    return cut(id, a, b)
+
+pub func trimmed_right(id: Int, set: borrow String) -> Int
+uses io:
+    return trimmed(id, s.literal(set), false, true)
+
+func blank() -> Int
+uses io:
+    return s.literal(" \t\n\r")
+
+func cased(id: Int, from: Int, delta: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let mark = bin.pos()
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c >= from && c < from + 26:
+            bin.byte0(c + delta)
+        else:
+            bin.byte0(c)
+    return s.capture(mark)
+
+pub func replaced(id: Int, old: Int, next: Int, limit: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let needle = s.text(old)
+    let mark = bin.pos()
+    var n = limit
+    var i = 0
+    while i < v.len:
+        if n != 0 && needle.len > 0 && matches(v, i, needle):
+            s.emit(next)
+            i += needle.len
+            n -= 1
+        else:
+            bin.byte0(w.view_byte(v, i))
+            i += 1
+    return s.capture(mark)
+
+pub func occurrences(id: Int, part: Int) -> Int
+uses io:
+    var n = 0
+    if part == 0:
+        return -1
+    var at = find(id, part, 0)
+    while at >= 0:
+        n += 1
+        at = find(id, part, at + s.text(part).len)
+    return n
+
+pub func piece(id: Int, separator: Int, index: Int) -> Int
+uses io:
+    var from = 0
+    for i in 0..<index:
+        let at = find(id, separator, from)
+        if at < 0:
+            return 0
+        from = at + s.text(separator).len
+    let end = find(id, separator, from)
+    if end < 0:
+        return cut(id, from, s.text(id).len)
+    return cut(id, from, end)
+
+func white(c: Int) -> Bool:
+    return c == 32 || c >= 9 && c <= 13
+
+pub func fields(id: Int, index: Int) -> Int
+uses io:
+    // A negative index returns the field count.
+    let v = s.text(id)
+    var n = 0
+    var i = 0
+    while i < v.len:
+        while i < v.len && white(w.view_byte(v, i)):
+            i += 1
+        let start = i
+        while i < v.len && !white(w.view_byte(v, i)):
+            i += 1
+        if i > start:
+            if n == index:
+                return cut(id, start, i)
+            n += 1
+    if index < 0:
+        return n
+    return 0
+
+// Join the fields of a text again with one separator.
+func respaced(id: Int, separator: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let mark = bin.pos()
+    var i = 0
+    while i < v.len:
+        while i < v.len && white(w.view_byte(v, i)):
+            i += 1
+        let start = i
+        while i < v.len && !white(w.view_byte(v, i)):
+            i += 1
+        if i > start:
+            if bin.pos() > mark:
+                s.emit(separator)
+            bin.append(paths.slice(v, start, i))
+    return s.capture(mark)
+
+pub func decimal(id: Int) -> i64
+uses io:
+    let v = s.text(id)
+    var i = 0
+    var negative = false
+    if w.view_byte(v, 0) == 45:
+        negative = true
+        i = 1
+    var n = 0i64
+    while i < v.len:
+        let d = w.view_byte(v, i) - 48
+        if d < 0 || d > 9:
+            break
+        n = n * 10i64 + d as i64
+        i += 1
+    if negative:
+        return 0i64 - n
+    return n
+
+pub func spelled(n: i64) -> Int
+uses io:
+    var count = 0
+    var rest = n
+    let mark = bin.pos()
+    if n < 0i64:
+        bin.byte0(45)
+    while rest != 0i64 || count == 0:
+        var d = (rest % 10i64) as Int
+        if d < 0:
+            d = 0 - d
+        digits[count] = d
+        count += 1
+        rest = rest / 10i64
+    for i in 0..<count:
+        bin.byte0(48 + digits[count - 1 - i])
+    return s.capture(mark)
+
+func document(id: Int) -> Bool
+uses io:
+    if !ready:
+        body = w.allocate(16777216)
+        table = w.allocate(8388608)
+        ready = true
+        held = -1
+    if held == id:
+        return total > 0
+    held = id
+    let v = s.text(id)
+    let result = json.parse(body, 0, 0, table)
+    total = 0
+    if v.len == 0 || !w.put_view(body, 0, v):
+        return false
+    let parsed = json.parse(body, 0, v.len, table)
+    if parsed.status == 0:
+        total = parsed.count
+    return total > 0
+
+func decoded(at: Int) -> Int
+uses io:
+    let v = json.value_at(table, at, total)
+    var out = w.allocate(v.end - v.start + 1)
+    defer:
+        w.close(out)
+    let n = json.read_string(body, 0, s.text(held).len, v, out, 0)
+    if n < 0:
+        return 0
+    return s.intern(w.view(out, 0, n))
+
+// Steps are separated by a slash. A decimal step selects an array element;
+// a hash followed by a decimal selects the name of an object member.
+pub func locate(id: Int, path: Int) -> Int
+uses io:
+    if !document(id):
+        return -1
+    var at = 0
+    let v = s.text(path)
+    var i = 0
+    while i < v.len:
+        let start = i
+        while i < v.len && w.view_byte(v, i) != 47:
+            i += 1
+        var key = cut(path, start, i)
+        if find(key, s.literal("~"), 0) >= 0:
+            key = replaced(key, s.literal("~1"), s.literal("/"), -1)
+            key = replaced(key, s.literal("~0"), s.literal("~"), -1)
+        i += 1
+        let item = json.value_at(table, at, total)
+        if item.kind == json.ARRAY:
+            var n = decimal(key) as Int
+            at += 1
+            while n > 0 && at < item.next:
+                at = json.value_at(table, at, total).next
+                n -= 1
+            if at >= item.next:
+                return -1
+        else if item.kind == json.OBJECT:
+            at += 1
+            var found = -1
+            while at < item.next:
+                if decoded(at) == key:
+                    found = at + 1
+                at = json.value_at(table, at + 1, total).next
+            if found < 0:
+                return -1
+            at = found
+        else:
+            return -1
+    return at
+
+pub func member_name(id: Int, path: Int, index: Int) -> Int
+uses io:
+    let at = locate(id, path)
+    if at < 0:
+        return 0
+    let item = json.value_at(table, at, total)
+    var i = at + 1
+    var n = 0
+    while i < item.next:
+        if n == index:
+            return decoded(i)
+        n += 1
+        i = json.value_at(table, i + 1, total).next
+    return 0
+
+pub func json_kind(id: Int, path: Int) -> Int
+uses io:
+    let at = locate(id, path)
+    if at < 0:
+        return 0
+    return json.value_at(table, at, total).kind
+
+pub func json_length(id: Int, path: Int) -> Int
+uses io:
+    let at = locate(id, path)
+    if at < 0:
+        return 0
+    let item = json.value_at(table, at, total)
+    var i = at + 1
+    var n = 0
+    while i < item.next:
+        if item.kind == json.OBJECT:
+            i += 1
+        i = json.value_at(table, i, total).next
+        n += 1
+    return n
+
+func sextet(c: Int) -> Int:
+    if c >= 65 && c <= 90:
+        return c - 65
+    if c >= 97 && c <= 122:
+        return c - 71
+    if c >= 48 && c <= 57:
+        return c + 4
+    if c == 43:
+        return 62
+    if c == 47:
+        return 63
+    return -1
+
+// Standard base64 text with padding.
+func unpacked(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let mark = bin.pos()
+    var i = 0
+    while i + 4 <= v.len:
+        let a = sextet(w.view_byte(v, i))
+        let b = sextet(w.view_byte(v, i + 1))
+        let c = sextet(w.view_byte(v, i + 2))
+        let d = sextet(w.view_byte(v, i + 3))
+        t.require(a >= 0 && b >= 0 && (c >= 0 || d < 0), "invalid base64 text")
+        bin.byte0(a * 4 + b / 16)
+        if c >= 0:
+            bin.byte0((b & 15) * 16 + c / 4)
+        if d >= 0:
+            bin.byte0((c & 3) * 64 + d)
+        i += 4
+    return s.capture(mark)
+
+pub func json_part(id: Int, path: Int) -> Int
+uses io:
+    let at = locate(id, path)
+    if at < 0:
+        return 0
+    let item = json.value_at(table, at, total)
+    return s.intern(w.view(body, item.start, item.end - item.start))
+
+pub func json_text(id: Int, path: Int) -> Int
+uses io:
+    let at = locate(id, path)
+    if at < 0:
+        return 0
+    let item = json.value_at(table, at, total)
+    if item.kind == json.STRING:
+        return decoded(at)
+    if item.kind == json.NULL:
+        return 0
+    return s.intern(w.view(body, item.start, item.end - item.start))
+
+func compared(a: Int, b: Int) -> Int
+uses io:
+    return bin.compare(s.text(a), s.text(b))
+
+func ordered(name: Int, delta: Int) -> Bool
+uses io:
+    if s.is(name, "lt"):
+        return delta < 0
+    if s.is(name, "le"):
+        return delta <= 0
+    if s.is(name, "gt"):
+        return delta > 0
+    return delta >= 0
+
+func relation(name: Int, a: Scalar, b: Scalar) -> Scalar
+uses io:
+    var delta = 0
+    if a.kind == TEXT:
+        delta = compared(a.text, b.text)
+    else if a.number < b.number:
+        delta = -1
+    else if a.number > b.number:
+        delta = 1
+    return boolean(ordered(name, delta))
+
+func searched(name: Int, a: Scalar, b: Scalar) -> Scalar
+uses io:
+    let v = s.text(a.text)
+    let part = s.text(b.text)
+    if s.is(name, "contains"):
+        return boolean(find(a.text, b.text, 0) >= 0)
+    if s.is(name, "starts"):
+        return boolean(matches(v, 0, part))
+    if s.is(name, "ends"):
+        return boolean(matches(v, v.len - part.len, part))
+    if s.is(name, "index"):
+        return number(find(a.text, b.text, 0) as i64)
+    if s.is(name, "last"):
+        return number(find_last(a.text, b.text) as i64)
+    if s.is(name, "count"):
+        return number(occurrences(a.text, b.text) as i64)
+    if s.is(name, "cut_prefix"):
+        if matches(v, 0, part):
+            return text(cut(a.text, part.len, v.len))
+        return a
+    if s.is(name, "cut_suffix"):
+        if matches(v, v.len - part.len, part):
+            return text(cut(a.text, 0, v.len - part.len))
+        return a
+    if s.is(name, "join"):
+        return text(s.join(a.text, "", b.text))
+    if s.is(name, "trim_set"):
+        return text(trimmed(a.text, b.text, true, true))
+    if s.is(name, "trim_left"):
+        return text(trimmed(a.text, b.text, true, false))
+    if s.is(name, "trim_right"):
+        return text(trimmed(a.text, b.text, false, true))
+    if s.is(name, "json_kind"):
+        return number(json_kind(a.text, b.text) as i64)
+    if s.is(name, "json_length"):
+        return number(json_length(a.text, b.text) as i64)
+    if s.is(name, "json_text"):
+        return text(json_text(a.text, b.text))
+    if s.is(name, "json_int"):
+        return number(decimal(json_text(a.text, b.text)))
+    if s.is(name, "json_true"):
+        return boolean(json_kind(a.text, b.text) == json.TRUE)
+    if s.is(name, "lt") || s.is(name, "le") || s.is(name, "gt") || s.is(name, "ge"):
+        return relation(name, a, b)
+    if s.is(name, "any_of"):
+        return boolean(first_of(a.text, b.text) >= 0)
+    if s.is(name, "index_any"):
+        return number(first_of(a.text, b.text) as i64)
+    return converted(name, a)
+
+func digit(n: Int) -> Int:
+    if n < 10:
+        return bin.byte0(48 + n)
+    return bin.byte0(87 + n)
+
+func hexadecimal(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let mark = bin.pos()
+    for i in 0..<v.len:
+        digit(w.view_byte(v, i) / 16)
+        digit(w.view_byte(v, i) % 16)
+    return s.capture(mark)
+
+func digest(id: Int) -> Int
+uses io:
+    // The raw bytes of a SHA-256 value.
+    let v = s.text(content.hash(s.text(id)))
+    t.require(v.len == 64, "digest spelling")
+    let mark = bin.pos()
+    for i in 0..<32:
+        var n = 0
+        for j in 0..<2:
+            var c = w.view_byte(v, i * 2 + j) - 48
+            if c > 9:
+                c -= 39
+            n = n * 16 + c
+        bin.byte0(n)
+    return s.capture(mark)
+
+// Number of bytes in a valid UTF-8 sequence, or zero.
+func sequence(v: w.View, i: Int) -> Int:
+    let c = w.view_byte(v, i)
+    if c < 128:
+        return 1
+    var n = 0
+    var low = 128
+    var high = 191
+    if c >= 194 && c <= 223:
+        n = 2
+    else if c >= 224 && c <= 239:
+        n = 3
+        if c == 224:
+            low = 160
+        if c == 237:
+            high = 159
+    else if c >= 240 && c <= 244:
+        n = 4
+        if c == 240:
+            low = 144
+        if c == 244:
+            high = 143
+    if n == 0 || i + n > v.len:
+        return 0
+    for k in 1..<n:
+        let q = w.view_byte(v, i + k)
+        if k == 1 && (q < low || q > high) || q < 128 || q > 191:
+            return 0
+    return n
+
+func valid(id: Int) -> Bool
+uses io:
+    let v = s.text(id)
+    var i = 0
+    while i < v.len:
+        let n = sequence(v, i)
+        if n == 0:
+            return false
+        i += n
+    return true
+
+func quoted(id: Int, document0: Bool) -> Int
+uses io:
+    // A Go literal, or a JSON string with HTML characters escaped.
+    let v = s.text(id)
+    let mark = bin.pos()
+    bin.byte0(34)
+    var i = 0
+    while i < v.len:
+        let c = w.view_byte(v, i)
+        let n = sequence(v, i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+            bin.byte0(c)
+        else if c == 10:
+            bin.raw("\\n")
+        else if c == 13:
+            bin.raw("\\r")
+        else if c == 9:
+            bin.raw("\\t")
+        else if c < 32 || c == 127 || n == 0 || document0 && (c == 60 || c == 62 || c == 38):
+            if document0:
+                bin.raw("\\u00")
+            else:
+                bin.raw("\\x")
+            digit(c / 16)
+            digit(c % 16)
+        else:
+            bin.append(paths.slice(v, i, i + n))
+            i += n - 1
+        i += 1
+    bin.byte0(34)
+    return s.capture(mark)
+
+func first_of(id: Int, set: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let chars = s.text(set)
+    for i in 0..<v.len:
+        if member(chars, w.view_byte(v, i)):
+            return i
+    return -1
+
+// The reference spelling of a structured compiler error.
+func diagnostic(id: Int) -> Int
+uses io:
+    if !document(id):
+        return trimmed(id, blank(), true, true)
+    let message = json_text(id, s.literal("message"))
+    let line = json_text(id, s.literal("line"))
+    if line == 0:
+        return message
+    let column = json_text(id, s.literal("column"))
+    let file = json_text(id, s.literal("file"))
+    let place = s.join(line, ":", s.join(column, ": ", message))
+    if file == 0:
+        return place
+    return s.join(file, ":", place)
+
+func little(id: Int) -> i64
+uses io:
+    let v = s.text(id)
+    t.require(v.len <= 8, "integer width")
+    var n = 0i64
+    for i in 0..<v.len:
+        n = n * 256i64 + w.view_byte(v, v.len - 1 - i) as i64
+    return n
+
+func compacted(id: Int) -> Int
+uses io:
+    // Canonical spacing of one JSON document.
+    if !document(id):
+        return 0
+    var out = w.allocate(s.text(id).len + 1)
+    defer:
+        w.close(out)
+    let whole = json.value_at(table, 0, total)
+    let n = json.write_compact(body, 0, s.text(id).len, whole, out, 0)
+    if n < 0:
+        return 0
+    return s.intern(w.view(out, 0, n))
+
+func converted(name: Int, a: Scalar) -> Scalar
+uses io:
+    if s.is(name, "quote"):
+        return text(quoted(a.text, false))
+    if s.is(name, "json_quote"):
+        return text(quoted(a.text, true))
+    if s.is(name, "unbase64"):
+        return text(unpacked(a.text))
+    if s.is(name, "hex"):
+        return text(hexadecimal(a.text))
+    if s.is(name, "digest"):
+        return text(digest(a.text))
+    if s.is(name, "json_compact"):
+        return text(compacted(a.text))
+    if s.is(name, "utf8"):
+        return boolean(valid(a.text))
+    if s.is(name, "leaf"):
+        return text(paths.leaf(a.text))
+    if s.is(name, "diagnostic"):
+        return text(diagnostic(a.text))
+    if s.is(name, "little"):
+        return number(little(a.text))
+    return missing(name)
+
+func missing(name: Int) -> Scalar
+uses io:
+    s.emit(name)
+    bin.byte0(10)
+    bin.send(2)
+    t.require(false, "unknown reference operation")
+    return text(0)
+
+// One Content-Length message, or with a negative index their number in text.
+func framed(id: Int, index: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var i = 0
+    var n = 0
+    while i < v.len:
+        let head = find(id, s.literal("Content-Length: "), i)
+        if head != i:
+            break
+        var size = 0
+        i += 16
+        while i < v.len && w.view_byte(v, i) >= 48 && w.view_byte(v, i) < 58 && size < 16777216:
+            size = size * 10 + w.view_byte(v, i) - 48
+            i += 1
+        if find(id, s.literal("\r\n\r\n"), i) != i || size > v.len - i - 4:
+            break
+        i += 4
+        if n == index:
+            return cut(id, i, i + size)
+        i += size
+        n += 1
+    if i < v.len:
+        return s.literal("incomplete")
+    if index >= 0:
+        return 0
+    return spelled(n as i64)
+
+pub func apply(name: Int, a: Scalar, b: Scalar, c: Scalar) -> Scalar
+uses io:
+    if s.is(name, "eq"):
+        return boolean(same(a, b))
+    if s.is(name, "not"):
+        return boolean(a.number == 0i64)
+    if s.is(name, "len"):
+        return number(s.text(a.text).len as i64)
+    if s.is(name, "trim"):
+        return text(trimmed(a.text, blank(), true, true))
+    if s.is(name, "lower"):
+        return text(cased(a.text, 65, 32))
+    if s.is(name, "upper"):
+        return text(cased(a.text, 97, -32))
+    if s.is(name, "integer"):
+        return number(decimal(a.text))
+    if s.is(name, "spell"):
+        return text(spelled(a.number))
+    if s.is(name, "sha256"):
+        return text(content.hash(s.text(a.text)))
+    if s.is(name, "json_valid"):
+        return boolean(document(a.text))
+    if s.is(name, "fields"):
+        return number(fields(a.text, -1) as i64)
+    if s.is(name, "respaced"):
+        return text(respaced(a.text, b.text))
+    if s.is(name, "field"):
+        return text(fields(a.text, b.number as Int))
+    if s.is(name, "spell_byte"):
+        let mark = bin.pos()
+        bin.byte0((a.number & 255i64) as Int)
+        return text(s.capture(mark))
+    if s.is(name, "add"):
+        return number(a.number + b.number)
+    if s.is(name, "max"):
+        if a.number > b.number:
+            return a
+        return b
+    if s.is(name, "and"):
+        return number(a.number & b.number)
+    if s.is(name, "or"):
+        return number(a.number | b.number)
+    if s.is(name, "sub"):
+        return number(a.number - b.number)
+    if s.is(name, "mul"):
+        return number(a.number * b.number)
+    if s.is(name, "byte"):
+        return number(w.view_byte(s.text(a.text), b.number as Int) as i64)
+    if s.is(name, "slice"):
+        return text(cut(a.text, b.number as Int, c.number as Int))
+    if s.is(name, "replace"):
+        return text(replaced(a.text, b.text, c.text, -1))
+    if s.is(name, "replace_one"):
+        return text(replaced(a.text, b.text, c.text, 1))
+    if s.is(name, "piece"):
+        return text(piece(a.text, b.text, c.number as Int))
+    if s.is(name, "json_name"):
+        return text(member_name(a.text, b.text, c.number as Int))
+    if s.is(name, "match"):
+        let n = c.number as Int
+        let from = regex.bound(a.text, b.text, n / 64, n % 64 * 2)
+        if from < 0:
+            return text(0)
+        return text(cut(a.text, from, regex.bound(a.text, b.text, n / 64, n % 64 * 2 + 1)))
+    if s.is(name, "json_part"):
+        return text(json_part(a.text, b.text))
+    if s.is(name, "frame"):
+        return text(framed(a.text, b.number as Int))
+    if s.is(name, "matches"):
+        return number(regex.total(a.text, b.text) as i64)
+    return searched(name, a, b)
+
+pub func unhex(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let mark = bin.pos()
+    var i = 0
+    while i + 1 < v.len:
+        bin.byte0(nibble(w.view_byte(v, i)) * 16 + nibble(w.view_byte(v, i + 1)))
+        i += 2
+    return s.capture(mark)
+
+func nibble(c: Int) -> Int
+uses io:
+    if c >= 48 && c < 58:
+        return c - 48
+    t.require(c >= 97 && c < 103 || c >= 65 && c < 71, "hexadecimal text")
+    return (c & 15) + 9

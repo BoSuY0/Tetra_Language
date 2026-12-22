@@ -252,6 +252,7 @@ uses io:
             item = sym.argtype(item - 32, member)
         leases.finish(t, item)
         loans.member(id, t, 2, mark, offset, item)
+        places.expire(id, t, sym.depth(), t)
         check_store(t, id, item)
         var by_address: Int = 1
         if sym.slice(item) && !(writeback && members.by_cell(item)):
@@ -259,6 +260,7 @@ uses io:
         ir.emit(ir.FIELD, offset, by_address)
         return item
     loans.take(id, t, 2, mark)
+    places.expire(id, t, sym.depth(), t)
     check_store(t, id, ty)
     views.read(id)
     leases.read(id)
@@ -450,6 +452,13 @@ uses io:
         ir.emit(ir.LOCAL, slot, 0)
     return construct(expected)
 
+// A field that was evaluated before a throwing one still needs its release.
+func owned_operand(ty: Int) -> Bool
+uses io:
+    if ty == 3 || sym.slice(ty):
+        return members.temporary(ty) || ir.pc() > 0 && members.produced(ir.pc() - 1)
+    return sym.record(ty) && members.leaves(ty, 0) > 0
+
 func variant(id: Int) -> Int
 uses io:
     lex.need(".")
@@ -485,9 +494,8 @@ uses io:
                 members.into_bundle(start, ty)
             destruction.transfer(start, ty, 0)
             if i < n && outcome.checked(sym.typ(sym.current())) &&
-               (sym.slice(ty) || ty == 3 && members.temporary(ty) ||
-                sym.record(ty) && members.bundle(ty)) &&
-               leases.region() == 0 && views.private_result():
+               (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
+               views.private_result():
                 members.pending(ty)
             views.combine(prior)
             if i < n && outcome.checked(sym.typ(sym.current())):
@@ -870,7 +878,13 @@ uses io:
             callback_type(sym.argtype(id, index))
             if single && mode == 3:
                 places.taking(start, transfers)
+            let adopting = views.adopts()
+            if mode == 3 && sym.kind(id) != 6:
+                views.adopt(views.OWNERS)
+            else if sym.kind(id) != 6:
+                views.adopt(0)
             ty = parse(1)
+            views.adopt(adopting)
             if single && mode == 3:
                 places.taking(0, 0)
             mode = sym.concrete(mode, ty)
@@ -885,6 +899,10 @@ uses io:
                 mode = 3
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
+            if adopting != 0 && sym.kind(id) == 6 &&
+               (ty == 3 && destruction.move_text(start) ||
+               adopting == views.OWNERS && destruction.move_slice(start, ty)):
+                views.extract(ty)
             if mode == 3 && sym.callable(ty):
                 views.check_argument(start, ty, id)
             if mode == 3:
@@ -908,14 +926,24 @@ uses io:
                 if root + 1 == stop || catalog.resolve(caller, root) == 0:
                     let local = sym.lookup(caller, root)
                     loans.project_to(local, root, mode, mark, stop)
+                    if mode == 3:
+                        destruction.vacate(root, stop, true)
                     if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                        root + 1 == stop && members.supported():
                         members.handoff(local)
+            if mode == 3 && members.supported():
+                destruction.take_argument(ty, root, stop, parent_view)
             if mode == 1 && destruction.fresh(ty):
                 if sym.borrowed_result(id):
                     return lex.lifetime(start, "borrowed result would outlive temporary owner")
                 destruction.temporary(start, ty, true)
-            if mode == 1 || mode == 0 && views.callbacks_only(ty):
+            if mode == 0 && sym.borrowed_result(id) && sym.record(ty) &&
+               sym.carries_view(ty, 0) && views.ownerless(parent_view):
+                return lex.lifetime(start, "borrowed result would outlive temporary owner")
+            // A by-value slice may still be stored by the callee. The
+            // release remains only if every body proves the opposite.
+            if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
+               sym.slice(ty) && members.produced(ir.pc() - 1)):
                 members.lend(t, id, ty)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
@@ -929,8 +957,8 @@ uses io:
                (members.produced(ir.pc() - 1) || ir.op(ir.pc() - 1) == ir.SAVE &&
                ir.aux(ir.pc() - 1) == ir.HANDOFF)):
                 members.pending(ty)
-            else if sym.kind(id) == 6 && members.bundle(id + 32) &&
-               sym.slice(ty) && leases.region() == 0 && views.private_result():
+            else if sym.kind(id) == 6 && leases.region() == 0 && views.private_result() &&
+               (owned_operand(ty) || sym.slice(ty) && members.bundle(id + 32)):
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
         let literal = sym.kind(id) == 6 || foreign
@@ -1036,7 +1064,8 @@ uses io:
         ir.emit(ir.C_INDIRECT, id, i)
     else if sym.kind(id) == 18 && sym.owner(id) == catalog.gate():
         sensitive.broker(id, i)
-    else if sym.kind(id) == 18 && sym.owner(id) == catalog.trace_unit() && catalog.trace_unit() != 0:
+    else if sym.kind(id) == 18 && sym.owner(id) == catalog.trace_unit() &&
+       catalog.trace_unit() != 0:
         if lex.eq(sym.token(id), "trace_syscall"):
             ir.emit(ir.SYSTEM, -1, i)
         else:
@@ -2107,7 +2136,9 @@ uses io:
             version = 7
         ir.emit(ir.IMM, version, 1)
         return 1
-    if !checking_unused && !web && (!host.native_scalars() || host.macos() || host.windows()):
+    let portable = host.tsir() && surface.packet(t)
+    if !checking_unused && !web && !portable &&
+       (!host.native_scalars() || host.macos() || host.windows()):
         return lex.error(t, "Surface provider requires Linux x64 or wasm32-web")
     var result: Int = 1
     let unit = sym.owner(sym.current())
@@ -2118,7 +2149,7 @@ uses io:
     let args = surface.signature(t)
     let exchange = surface.packet(t)
     var slots = 0
-    if exchange:
+    if exchange && !portable:
         slots = sym.reserve(args.len * 8)
     let mark = loans.mark()
     var pending = 0
@@ -2141,7 +2172,8 @@ uses io:
             if ty != 3:
                 sym.require(t, 8)
             if exchange:
-                ir.emit(ir.SAVE, slots + 8 * i, 0)
+                if !portable:
+                    ir.emit(ir.SAVE, slots + 8 * i, 0)
             else:
                 surface.expand(k)
         i += 1
@@ -2486,6 +2518,7 @@ uses io:
             return lex.effects(t, "capability acquisition requires unsafe")
         lex.need("(")
         lex.need(")")
+        ir.charge()
         ir.emit(ir.IMM, 1, 1)
         if memory:
             return sym.CAP_MEM
@@ -2710,7 +2743,8 @@ uses io:
             views.text_copy()
             ir.emit(ir.STRING_COPY, 3, 0)
         else:
-            if sym.record(sym.item(ty)) || sym.nested_slice(ty):
+            let item = sym.item(ty)
+            if sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item):
                 return lex.error(t, "copy requires a plain element type")
             members.project(ty, ir.SLICE_COPY, sym.stride(ty))
     else if lex.eq(t, "borrow"):
@@ -3305,6 +3339,13 @@ uses io:
         if sym.slice(owned) || sym.record(owned) && sym.carries_view(owned, 0) ||
            views.environment(owner):
             places.check_drop(owner, t)
+        // Erase a secret here. Its payload is not an ordinary owned member.
+        if sensitive.payload(owned) != 0:
+            loans.take(owner, binding, 3, loans.mark())
+            lex.need(")")
+            sensitive.drop_local(owner)
+            ir.emit(ir.IMM, 0, 0)
+            return 0
         if destruction.release(owner, binding):
             lex.need(")")
             return 0
@@ -3325,12 +3366,6 @@ uses io:
         if raw.handle(owned) || raw.pending(owned):
             lex.need(")")
             return owners.drop(owner, binding)
-        if sensitive.payload(owned) != 0:
-            loans.take(owner, binding, 3, loans.mark())
-            lex.need(")")
-            sensitive.drop_local(owner)
-            ir.emit(ir.IMM, 0, 0)
-            return 0
         if !sym.slice(owned):
             return lex.ownership(t, "drop expects an owned value")
         if !host.native_scalars():
@@ -3499,6 +3534,9 @@ uses io:
             physical.pointer(ir.READPTR, ty, decoded)
         else:
             ir.emit(ir.FIELD, sym.offset(shape, field), sym.returned(ty))
+            let base = ir.op(ir.pc() - 2)
+            if ty == 3 && base != ir.CALL && base != ir.DYNAMIC && base != ir.RECORD:
+                views.text_field()
         return ty
     if lex.eq(lex.at(), "ptr") && unsafe_depth == 0:
         return lex.effects(t, "pointer requires unsafe")
@@ -3787,6 +3825,7 @@ uses io:
     let source_view = views.mark()
     let first_op = ir.pc()
     var left = postfix(true, false)
+    var compared = 0
     while lex.at() != numeric_stop:
         let t = lex.at()
         if ranges && level == 1 && (lex.eq(t, "..=") || lex.eq(t, "..<")):
@@ -3848,6 +3887,12 @@ uses io:
         let rank = lex.precedence(t)
         if rank < level:
             break
+        if rank == compared:
+            if rank == 3:
+                return lex.syntax(t, "chaining equality operators is not supported")
+            return lex.syntax(t, "chaining relational operators is not supported")
+        if rank == 3 || rank == 4:
+            compared = rank
         lex.take()
         if rank <= 2:
             sym.compatible(t, 2, left)

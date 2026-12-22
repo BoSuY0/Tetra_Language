@@ -141,6 +141,8 @@ uses io:
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
     sym.local_declaration(t, ty, level > 1)
     let id = sym.slot(t, ty, mutable, 0)
+    if mutable && sym.slice(ty) && start + 1 == lex.at() && sym.local_name(start):
+        places.rename(id)
     interfaces.local_root(ty)
     constraints.binding(id, start)
     sym.remember_callback(id, callback)
@@ -165,6 +167,34 @@ uses io:
         owners.manage(id)
     return id
 
+// One element of a process-root array owns its fields independently. The
+// checked address stays fixed while the new value is built. Retire the old
+// fields only after that value has left its source.
+func owned_element(t: Int, record: Int) -> Int
+uses io:
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if sym.ordinal(id) <= 0 || !lex.eq(lex.at(), "="):
+        return lex.ownership(t, "owned fixed record put requires checked transfer authority")
+    let address = sym.reserve(8)
+    ir.emit(ir.SAVE, address, 0)
+    ir.emit(ir.LOCAL, address, 0)
+    lex.need("=")
+    let mark = sensitive.source()
+    let input = lex.at()
+    views.restore(0)
+    expr.convert(t, record, value(lex.col(t), record))
+    if lex.kind(input) != 1 || lex.at() != input + 1:
+        return lex.ownership(t,
+            "collection put requires a named owned element with transfer authority")
+    destruction.transfer(input, record, 0)
+    sensitive.escape(t, mark, record)
+    if !views.private_result():
+        views.claim_record(input)
+    if !views.private_result() || leases.region() != 0:
+        return lex.ownership(t, "replacement requires an independent owner")
+    members.release_bundle(address, record)
+    return ir.emit(ir.SETFIELD, 0, sym.returned(record))
+
 func element(t: Int, ty: Int) -> Int
 uses io:
     leases.verify(t)
@@ -173,7 +203,7 @@ uses io:
         // calls in its index cannot replace a backing slice.
         var record = expr.record_address(t, ty)
         if members.leaves(record, 0) > 0:
-            return lex.ownership(t, "owned fixed record put requires checked transfer authority")
+            return owned_element(t, record)
         var offset = 0
         while lex.accept("."):
             if !sym.record(record):
@@ -410,7 +440,15 @@ uses io:
         let from = lex.at()
         let previous_field = leases.value()
         views.restore(0)
+        let adopting = views.adopts()
+        if places.guard_slot(id) != 0 && sym.record(target):
+            views.adopt(views.TEXTS)
         let actual_field = assignment_value(operation, lex.col(t), target)
+        views.adopt(adopting)
+        let wrapped = actual_field == 3 && target != 3 && places.guard_slot(id) != 0 &&
+            destruction.move_text(from)
+        if wrapped:
+            views.extract(3)
         expr.convert(t, target, actual_field)
         if previous_field == 0 || previous_field != leases.value():
             loans.overwrite(id, t, target, previous_field, offset)
@@ -421,7 +459,10 @@ uses io:
             views.transfer(from, target, id)
         else if sym.slice(target) && members.supported():
             views.transfer(from, target, 0)
-        destruction.transfer(from, target, id)
+        if !wrapped:
+            destruction.transfer(from, target, id)
+        if target == 3 && places.guard_slot(id) != 0 && destruction.move_text(from):
+            views.extract(target)
         views.destination(id, target, t)
         members.replace(id, target, offset)
         regions.bind(id, target)
@@ -431,6 +472,7 @@ uses io:
         constraints.argument(owner, field, from, lex.at())
         if lex.assignment(operation):
             update(operation, from, target)
+        places.expire(id, t, sym.depth(), t)
         places.replace(id, t)
         if repairing:
             var index = 0
@@ -461,6 +503,7 @@ uses io:
         views.bind(id, ty)
         leases.bind(id, ty)
         sensitive.escape(t, previous, ty)
+        places.expire(id, t, sym.depth(), t)
         places.replace(id, t)
         return ir.emit(ir.SETFIELD, 0, sym.returned(ty))
     if sym.slice(ty):
@@ -577,6 +620,8 @@ uses io:
         physical.pointer(ir.WRITEPTR, ty, 0)
         return ir.emit(ir.POP, 0, 0)
     if sym.kind(id) == 2:
+        if ty == 3 && lex.eq(op, "="):
+            members.overwrite_image(id)
         return ir.emit(ir.STORE, sym.value(id), 0)
     if text_cell:
         return members.rebind_text(id)
@@ -608,6 +653,7 @@ uses io:
     var full: Int = 1
     if tagged:
         full = variants.count(ty - 32)
+    let subject_end = lex.at()
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     let error_scope = cleanup.mark()
@@ -650,6 +696,7 @@ uses io:
         if opaque && !lex.eq(token, "_"):
             return lex.syntax(token, "expected a wildcard for a record error")
         leases.set(matched_source)
+        patterns.subject(t, subject_end)
         let tag = patterns.choice(slot, ty, true)
         views.payload(mark, parent)
         let rejected = patterns.rejected()
@@ -754,6 +801,7 @@ uses io:
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     let end = lex.at()
+    patterns.subject(input, end)
     lex.seek(first)
     var tag: Int = 1
     if variants.optional(ty) && !lex.eq(first, "none") && !lex.eq(first + 1, "("):
@@ -796,8 +844,16 @@ uses io:
     let retained = leases.value()
     if !variants.optional(ty):
         return lex.error(name, "guard let requires an optional")
+    let stop = lex.at()
     lex.need("else")
-    lex.open_block()
+    // The exit may follow the colon as one statement on the same line.
+    let row = lex.line(lex.at())
+    let single = lex.eq(lex.at(), ":") && lex.kind(lex.at() + 1) != 0 &&
+        lex.line(lex.at() + 1) == row
+    if single:
+        lex.need(":")
+    else:
+        lex.open_block()
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
@@ -806,9 +862,12 @@ uses io:
     let incoming = places.checkpoint()
     if block(indent) != 1:
         return lex.error(name, "guard else must leave the current block")
+    if single && lex.line(lex.at() - 1) != row:
+        return lex.syntax(lex.at() - 1, "expected one statement after 'else:'")
     places.next_path(incoming, sym.depth(), false)
     ir.patch(success, ir.pc())
     leases.set(retained)
+    patterns.subject(source, stop)
     patterns.optional(ty - 32, slot, name)
     views.payload(sym.depth() - 1, parent)
     return 0
@@ -875,17 +934,21 @@ uses io:
     places.join_paths(incoming, ways)
     return 0
 
-func finish_loop(indent: Int, end: Int, prior: Int, chain: Int) -> Int
+// A literal bound can prove that a body never runs or never repeats.
+const REPEATS: Int = 2
+
+func finish_loop(indent: Int, end: Int, prior: Int, chain: Int, t: Int, runs: Int) -> Int
 uses io:
     let outer = loop_mark
     loop_mark = cleanup.mark()
     let incoming = places.checkpoint()
     let saved = places.edge_mark()
-    let base = places.loop_start(incoming)
+    let base = places.loop_start(incoming, t)
     let falls = block(indent) != 1
-    if falls:
+    if falls && runs == REPEATS:
         places.loop_ready(lex.at(), false)
-    places.next_path(incoming, sym.depth(), falls)
+        leases.repeats(lex.at())
+    places.next_path(incoming, sym.depth(), falls && runs != 0)
     places.join_paths(incoming, 2)
     places.loop_end(base, saved, lex.at())
     loop_mark = outer
@@ -908,10 +971,13 @@ uses io:
     repeat_at = ir.pc()
     exits = 0
     let t = lex.at()
+    var runs = REPEATS
+    if lex.eq(t, "false") && (lex.eq(t + 1, ":") || lex.eq(t + 1, "{")):
+        runs = 0
     condition(t)
     lex.open_block()
     let end = ir.emit(ir.FALSE, 0, 0)
-    finish_loop(indent, end, prior, chain)
+    finish_loop(indent, end, prior, chain, t, runs)
     places.loop_scope(nesting)
     return 0
 
@@ -930,6 +996,21 @@ func grouped_range() -> Bool:
         i += 1
     return false
 
+func iterations(t: Int) -> Int
+uses io:
+    let inclusive = lex.eq(t + 1, "..=")
+    if lex.kind(t) != 2 || !inclusive && !lex.eq(t + 1, "..<") || lex.kind(t + 2) != 2 ||
+       !lex.eq(t + 3, ":") && !lex.eq(t + 3, "{") && !lex.eq(t + 3, ")"):
+        return REPEATS
+    var span = lex.number(t + 2) - lex.number(t)
+    if inclusive:
+        span += 1
+    if span <= 0:
+        return 0
+    if span == 1:
+        return 1
+    return REPEATS
+
 func iteration(indent: Int) -> Int
 uses io:
     let prior = repeat_at
@@ -940,6 +1021,7 @@ uses io:
     let grouped = grouped_range()
     if grouped:
         lex.take()
+    let runs = iterations(lex.at())
     let source = expr.iterable()
     let index = sym.reserve(8)
     let bound = sym.reserve(8)
@@ -1033,7 +1115,7 @@ uses io:
             ir.emit(ir.INDEX, layout, 0)
         ir.emit(ir.SAVE, sym.value(binding), 0)
     let nesting = places.loop_scope(mark)
-    finish_loop(indent, end, prior, chain)
+    finish_loop(indent, end, prior, chain, lex.at(), runs)
     places.loop_scope(nesting)
     sym.scope(mark)
     return 0
@@ -1113,8 +1195,11 @@ uses io:
     if lex.accept("expect"):
         if sym.kind(sym.current()) != suite.TEST || deferring != 0:
             return lex.error(t, "expect requires a test body")
+        let condition = lex.at()
         sym.compatible(t, 2, expr.parse(1))
         let passed = ir.emit(ir.TRUE, 0, 0)
+        if host.testing():
+            suite.explain(t, condition, lex.at())
         ir.emit(ir.IMM, 1, 1)
         outcome.finish(false)
         ir.patch(passed, ir.pc())
@@ -1200,6 +1285,7 @@ uses io:
             if !expr.implicit_integer(start, ty, actual):
                 expr.convert(t, ty, actual)
             destruction.returning(start, ty)
+            views.lending(ty)
             sensitive.escape(t, source, ty)
             constraints.check_alias(ty, 0, start, lex.at())
         return outcome.finish(false)
@@ -1218,6 +1304,9 @@ uses io:
             return lex.error(t, "loop control outside loop")
         places.stable(0, sym.depth(), 0, t)
         places.loop_edge(t)
+        if !lex.eq(t, "break"):
+            leases.repeats(t)
+        places.settle(0)
         cleanup.emit(loop_mark)
         if lex.eq(t, "break"):
             exits = ir.emit(ir.JUMP, exits, 0)
@@ -1277,6 +1366,7 @@ uses io:
     var stops: Int = 0
     var unreachable: Int = 0
     var prior_loop: Int = 0
+    var reachable = false
     while lex.inside(braces, margin):
         if lex.accept(";"):
             continue
@@ -1291,11 +1381,13 @@ uses io:
             unreachable = places.checkpoint()
             // A move in dead code cannot reach a loop back edge.
             prior_loop = places.loop_scope(0)
+            reachable = places.unreachable(true)
         ui.statement(at, level)
     lex.close_block(braces)
     level -= 1
     if stops != 1:
         sym.finish_scope(mark, lex.at() - 1)
+        places.settle(holds)
         cleanup.emit(deferred)
     cleanup.leave(deferred)
     cleanup.block(outer_frame)
@@ -1305,6 +1397,7 @@ uses io:
         places.next_path(unreachable, mark, false)
     if stops == 1:
         places.loop_scope(prior_loop)
+        places.unreachable(reachable)
     sym.scope(mark)
     return stops
 
@@ -1546,6 +1639,7 @@ uses io:
             id = ir.next_function()
             continue
         let deferred = cleanup.mark()
+        ir.opened()
         destruction.parameters(id)
         owners.parameters(id)
         sensitive.enter(id)
@@ -1556,6 +1650,7 @@ uses io:
             cleanup.leave(deferred)
             id = ir.next_function()
             continue
+        let counter = outcome.budget_enter(id)
         var stop: Int = 1
         let trailing = lex.eq(sym.token(id), "{")
         if trailing || lex.eq(sym.body(id) - 1, "="):
@@ -1575,6 +1670,7 @@ uses io:
             views.returning(first, result)
             raw.lifetime(first, 0, result)
             destruction.returning(first, result)
+            views.lending(result)
             if trailing:
                 lex.need("}")
             else if defaults.end_of(id) != 0:
@@ -1593,6 +1689,7 @@ uses io:
                 return lex.error(sym.token(id), "missing return")
             ir.emit(ir.IMM, 0, 0)
             outcome.finish(false)
+        outcome.budget_finish(id, head, counter)
         leases.verify_returns()
         cleanup.leave(deferred)
         ir.patch(head, sym.stack())

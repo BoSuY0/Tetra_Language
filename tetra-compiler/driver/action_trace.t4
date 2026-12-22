@@ -130,6 +130,8 @@ uses io:
 
 pub func ready(file: Int, w: borrow spec.Work) -> Int
 uses io:
+    if paths.kind(file) != 8:
+        return host.fail("missing target action acknowledgement")
     let raw = paths.bounded(file, 4096)
     var d = doc.parse(raw)
     driver = valid_driver(doc.required(d, 0, "driver"))

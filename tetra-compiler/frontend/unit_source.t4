@@ -163,8 +163,8 @@ uses io:
 func file(start: Int, phase: Int) -> Int
 uses io:
     lex.seek(start)
-    lex.need("module")
-    values.path()
+    if lex.accept("module"):
+        values.path()
     while lex.accept("import"):
         let path = values.path()
         var alias: Int = 0

@@ -8,8 +8,13 @@ import frontend.lexer as lex
 import lib.core.wire as wire
 import link.fixups as links
 import link.image as bin
+import runtime.column as column
 import runtime.host as host
 import sema.symbols as sym
+import frontend.constants as constants
+import ir.code as ir
+import runtime.output as output
+import sema.signature as sig
 
 pub const START: Int = 512
 var ids: [4096]Int
@@ -71,7 +76,7 @@ func spelling(id: Int) -> wire.View:
         if host.start_symbol():
             return wire.text_view("_start")
         return wire.text_view("main")
-    if sym.kind(id) == 3:
+    if sym.kind(id) == 3 || sym.global_storage(id):
         return attrs.exported(id)
     let t = sym.body(id)
     return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
@@ -102,6 +107,23 @@ uses io:
         if sym.mode(id, k) != 0 || !catalog.c_type(sym.argtype(id, k), false):
             return lex.error(t, "unsupported C export parameter")
         k += 1
+    return insert(id, at, end - at)
+
+// A driver global with a link name belongs to a data section.
+pub func publish(id: Int) -> Int
+uses io:
+    if n >= 4096:
+        return lex.error(sym.token(id), "too many native symbols")
+    return insert(id, START, 0)
+
+pub func data(i: Int) -> Int:
+    if ids[i] > 0 && ids[i] < SYSTEM && sym.global_storage(ids[i]):
+        return ids[i]
+    return 0
+
+func insert(id: Int, at: Int, bytes: Int) -> Int
+uses io:
+    let t = sym.token(id)
     let key = spelling(id)
     var j: Int = 0
     while j < key.len:
@@ -125,7 +147,7 @@ uses io:
     positions[i] = at - START
     if !host.relocatable():
         positions[i] = at
-    sizes[i] = end - at
+    sizes[i] = bytes
     n += 1
     exposed = n
     return i
@@ -227,3 +249,306 @@ uses io:
         systems = systems >> 1
         i += 1
     return total
+
+// ELF sections requested by driver attributes. Machine code stays in one
+// buffer. A piece is a range of it that the object names as its own section,
+// so a displacement between two pieces becomes a relocation.
+const PLACE_PIECES: Int = 512
+const PLACE_GLOBALS: Int = 512
+pub const PLACE_RETAIN: Int = 2097152
+var place_starts: [513]Int
+var place_owners: [512]Int
+var place_pieces: Int
+var place_split: Int
+var place_placed: [512]Int
+var place_globals: Int
+var place_retained: Int
+
+func place_separate(id: Int) -> Bool:
+    return attrs.alignment(id) != 0 || attrs.used(id) ||
+        output.compare(attrs.section(id), wire.text_view(".text")) != 0
+
+// Assign writable symbols and decide whether any function leaves .text.
+pub func place_prepare() -> Int
+uses io:
+    if !host.kernel():
+        return 0
+    for id in 1..<(sym.count() + 1):
+        if sym.kind(id) == 3 && ir.needed(id) && place_separate(id):
+            place_split = 1
+        if sym.kind(id) != 3 && attrs.attributed(id):
+            if place_globals == PLACE_GLOBALS:
+                return lex.error(sym.token(id), "too many placed globals")
+            place_placed[place_globals] = id
+            place_globals += 1
+            if attrs.used(id):
+                place_retained = 1
+    if place_split != 0:
+        links.track_relative()
+    return place_split
+
+pub func place_enter(id: Int) -> Int
+uses io:
+    // The first piece is ordinary .text, even when it stays empty.
+    if place_pieces == 0:
+        place_pieces = 1
+        place_starts[0] = bin.pos()
+    if place_split == 0:
+        return 0
+    var owner = id
+    if owner != 0 && !place_separate(owner):
+        owner = 0
+    if owner == 0 && place_owners[place_pieces - 1] == 0:
+        return place_pieces
+    if place_pieces == PLACE_PIECES:
+        return host.fail("too many object sections")
+    if owner != 0 && attrs.used(owner):
+        place_retained = 1
+    place_starts[place_pieces] = bin.align(16)
+    place_owners[place_pieces] = owner
+    place_pieces += 1
+    return place_pieces
+
+pub func place_count() -> Int:
+    return place_pieces
+
+pub func place_divided() -> Bool:
+    return place_split != 0
+
+pub func place_retains() -> Bool:
+    return place_retained != 0
+
+pub func place_start(k: Int) -> Int:
+    return place_starts[k]
+
+pub func place_close(end: Int) -> Int:
+    place_starts[place_pieces] = end
+    return end
+
+pub func place_length(k: Int) -> Int:
+    return place_starts[k + 1] - place_starts[k]
+
+pub func place_name(k: Int) -> wire.View:
+    if place_owners[k] == 0:
+        return wire.text_view(".text")
+    return attrs.section(place_owners[k])
+
+func place_retention(id: Int) -> Int:
+    if id != 0 && attrs.used(id):
+        return PLACE_RETAIN
+    return 0
+
+pub func place_flags(k: Int) -> Int:
+    return 6 | place_retention(place_owners[k])
+
+pub func place_alignment(k: Int) -> Int:
+    if place_owners[k] != 0 && attrs.alignment(place_owners[k]) > 16:
+        return attrs.alignment(place_owners[k])
+    return 16
+
+pub func place_piece(at: Int) -> Int:
+    var low = 0
+    var high = place_pieces
+    while high - low > 1:
+        let middle = (low + high) / 2
+        if place_starts[middle] <= at:
+            low = middle
+        else:
+            high = middle
+    return low
+
+// Section indexes: .text, .rodata, .data, .bss, placed globals, other code.
+pub func place_piece_section(k: Int) -> Int:
+    if k == 0:
+        return 1
+    return 4 + place_globals + k
+
+pub func place_variable_section(j: Int) -> Int:
+    return 5 + j
+
+// Symbols: null, .bss, placed globals, then every piece of a divided text.
+pub func place_variable_symbol(j: Int) -> Int:
+    return 2 + j
+
+pub func place_piece_symbol(k: Int) -> Int:
+    return 2 + place_globals + k
+
+pub func place_locals() -> Int:
+    if place_split != 0:
+        return 2 + place_globals + place_pieces
+    return 2 + place_globals
+
+pub func place_local_section(i: Int) -> Int:
+    if i == 1:
+        return 4
+    if i < 2 + place_globals:
+        return 3 + i
+    return place_piece_section(i - 2 - place_globals)
+
+pub func place_variables() -> Int:
+    return place_globals
+
+pub func place_variable(j: Int) -> Int:
+    return place_placed[j]
+
+pub func place_variable_flags(j: Int) -> Int:
+    return 3 | place_retention(place_placed[j])
+
+pub func place_variable_alignment(j: Int) -> Int:
+    if attrs.alignment(place_placed[j]) > 8:
+        return attrs.alignment(place_placed[j])
+    return 8
+
+// An array starts with its descriptor. Its elements carry the alignment.
+pub func place_lead(j: Int) -> Int:
+    if sym.size(place_placed[j]) == 0 || place_variable_alignment(j) <= 16:
+        return 0
+    return place_variable_alignment(j) - 16
+
+pub func place_extent(j: Int) -> Int:
+    let base = sym.value(place_placed[j])
+    var end = sym.storage()
+    for id in 1..<(sym.count() + 1):
+        if sym.global_storage(id) && sym.value(id) > base && sym.value(id) < end:
+            end = sym.value(id)
+    return end - base
+
+// Publish each placed global that has a link name.
+pub func place_publish() -> Int
+uses io:
+    for j in 0..<place_globals:
+        if attrs.exported(place_placed[j]).len != 0:
+            publish(place_placed[j])
+    return place_globals
+
+pub func place_symbol_offset(j: Int) -> Int:
+    if sym.size(place_placed[j]) == 0:
+        return 0
+    return place_lead(j) + 16
+
+pub func place_variable_size(j: Int) -> Int:
+    return place_lead(j) + place_extent(j)
+
+pub func place_inside(j: Int, target: Int) -> Int:
+    return place_lead(j) + target - sym.value(place_placed[j])
+
+pub func place_find(target: Int) -> Int:
+    for j in 0..<place_globals:
+        let base = sym.value(place_placed[j])
+        if target >= base && target < base + place_extent(j):
+            return j
+    return -1
+
+pub func place_index(id: Int) -> Int:
+    return place_find(sym.value(id))
+
+// Scalars are complete at load time. Runtime entry fills array descriptors.
+pub func place_emit_variable(j: Int) -> Int:
+    let at = bin.align(8)
+    let id = place_placed[j]
+    bin.fill_to(at + place_variable_size(j))
+    if sym.size(id) == 0 && constants.static_data(id):
+        for i in 0..<constants.size():
+            if constants.binding(i) == id:
+                bin.patch(at, constants.source(i))
+                bin.patch(at + 4, constants.source(i) >> 31)
+    return at
+
+// C definitions in the TOBJ inputs of an executable. An extern "C"
+// declaration may bind to one of them without a system linker.
+const EXPORT_SLOTS: Int = 16384
+const EXPORT_LIMIT: Int = 12288
+
+// Rows hold a name, a place and the C signature of an adapter.
+var export_rows: ptr
+var export_used: Int
+var export_active: Bool
+
+func export_read(i: Int, field: Int) -> Int
+uses io:
+    return column.read(export_rows, i * 4 + field)
+
+func export_write(i: Int, field: Int, n0: Int) -> Int
+uses io:
+    return column.write(export_rows, i * 4 + field, n0)
+
+func export_slot(name0: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if export_rows == nil:
+        export_rows = column.reserve(EXPORT_SLOTS * 4)
+    var i = name0 & EXPORT_SLOTS - 1
+    while export_read(i, 0) != 0 && export_read(i, 0) != name0:
+        i = i + 1 & EXPORT_SLOTS - 1
+    return i
+
+func export_duplicate(t: Int) -> Int
+uses io:
+    let start = host.append("'")
+    host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    host.append("'")
+    let detail = host.view(start, host.length() - start)
+    return host.failure("duplicate symbol in link objects: ", detail)
+
+// Every definition is unique across the inputs. A Tetra entry has another
+// calling convention, so only an adapter satisfies a C declaration.
+pub func export_declare(t: Int, adapter: Bool, params: Int, result: Int) -> Int
+uses io:
+    let i = export_slot(lex.name(t))
+    if export_read(i, 0) != 0:
+        return export_duplicate(t)
+    export_used += 1
+    if export_used > EXPORT_LIMIT:
+        return host.fail("TOBJ symbol limit exceeded")
+    export_write(i, 0, lex.name(t))
+    export_write(i, 2, -1)
+    if adapter:
+        export_write(i, 2, params)
+        export_write(i, 3, result)
+        export_active = true
+    return i
+
+pub func export_place(t: Int, at: Int) -> Int
+uses io:
+    let i = export_slot(lex.name(t))
+    export_write(i, 1, at)
+    return at
+
+func export_matching(t: Int) -> Int
+uses io:
+    if !export_active:
+        return -1
+    let i = export_slot(lex.name(t))
+    if export_read(i, 0) == 0 || export_read(i, 2) < 0:
+        return -1
+    return i
+
+// Report whether an input defines this C function.
+pub func export_defines(id: Int) -> Bool
+uses io:
+    let i = export_matching(sym.body(id))
+    if i < 0 || sym.kind(id) == sym.C_STATIC:
+        return false
+    let wanted = sig.parameters(id)
+    let result = sig.returns(id)
+    let differs = wanted >= 0 && wanted != export_read(i, 2)
+    if differs || result > 0 && result != export_read(i, 3):
+        lex.error(sym.token(id), "TOBJ signature mismatch")
+        return false
+    return true
+
+pub func export_target(id: Int) -> Int
+uses io:
+    let i = export_matching(sym.body(id))
+    if i < 0 || sym.kind(id) == sym.C_STATIC:
+        return 0
+    return export_read(i, 1)
+
+// A static image without a dynamic linker cannot bind a C declaration.
+pub func export_reject_imports() -> Int
+uses io:
+    for pc in 0..<ir.pc():
+        if ir.op(pc) == ir.FOREIGN:
+            return lex.error(sym.body(ir.arg(pc)),
+                "unresolved C symbol; link its native definition")
+    return 0

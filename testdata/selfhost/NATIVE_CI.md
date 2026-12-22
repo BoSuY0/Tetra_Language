@@ -28,12 +28,27 @@ start from another clean path with empty caches and use a fresh work directory.
 Do not promote a compiler built from a failed check.
 
 No Go, Node or Python installation, package download, external network or Go result
-cache is needed. The host must provide Linux procfs, executable temporary storage,
-the native desktop and TLS libraries, gzip, binutils including objdump, OpenSSL and
-PostgreSQL tools. Bootstrap also uses Bash, coreutils and standard Unix text tools.
-Studio requires /usr/lib/chromium/chromium, its resources, fonts, a Vulkan driver
-and a working render node. The test runs trusted local pages with Chromium's internal
-sandbox disabled. Keep an outer namespace sandbox. No debugging port is opened.
+cache is needed. The checkout may omit every Go source, module and workspace file.
+Commands create their caches in the checkout, so it must be writable; a throwaway
+overlay over a read-only tree is enough. The host must provide:
+
+- Linux procfs, executable temporary storage and a writable /tmp for short socket names;
+- nested user and mount namespaces, and kernel support for 32-bit x86 programs;
+- Bash, coreutils, grep, gzip and the standard Unix text tools;
+- a C toolchain: cc, clang, as, ar, ld, lld, objcopy and objdump;
+- the native desktop, SQLite and TLS libraries with their linker names, OpenSSL and the
+  PostgreSQL server tools;
+- a Vulkan driver that the loader finds, for example SwiftShader in
+  /usr/share/vulkan/icd.d;
+- curl, spirv-val, git and a D-Bus session: dbus-daemon, dbus-run-session, busctl and the
+  AT-SPI service of at-spi2-core.
+
+A missing tool fails its suite. No suite skips a check that it cannot run.
+Studio requires /usr/lib/chromium/chromium with its resources and software Vulkan
+driver, the Vulkan loader, fonts and dbus-daemon. It needs no GPU and no desktop session.
+The test runs trusted local pages with Chromium's internal sandbox disabled. Keep an outer
+namespace sandbox. No debugging port is opened. The desktop programs draw into a small
+Wayland compositor in `studio_window.t4`, which also sends keys and owns the clipboard.
 Use a local filesystem that permits executable files, locks,
 rename and sync. Keep loopback available when isolating the network. The regular
 bootstrap can build a bundled launcher from the verified seed without Go. Its
@@ -43,7 +58,7 @@ separate `--self-host-check` integration tests need additional host tools.
 
 The runner checks a two-test control before and after breaking one assertion. It checks
 the JSON test report against all 48 file, name and ordinal entries in `source_tests.entries`.
-It builds these 28 executables without incremental compilation. The ordered PASS records
+It builds these 34 executables without incremental compilation. The ordered PASS records
 must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
 unexpected test names and unfinished coverage review all fail the gate. Look for the final
 `PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
@@ -58,7 +73,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | native_semantics | 418 complete direct helper cases, including 363 required rejections |
 | native_projects | 457 compiled ELF executions, 159 complete rejection cases and controls |
 | native_public | Wasm and x32, reproducible UI packages, option errors and budget limits |
-| native_studio | First frame, pixels, resize and adaptive interaction in Chromium |
+| native_studio | First frame, pixels, input and resize in Chromium and a desktop window |
 | native_fixtures | Current paths for the legacy Capsule matrix, lock digest and NeedMap |
 | native_products | Web sidecars and hashes, native events, traps, Surface and PE images |
 | native_examples | Kernels, bounded actor tasks, islands, services and runtime traps |
@@ -76,6 +91,12 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | backend_editor | Live stdio, denied and canceled edits and a real API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
 | backend_controls | Signals, resource misuse, heap and allocation profiles |
+| native_numbers | 705 elementary function and 151 decimal results at -O0 and -O3 |
+| native_unicode | Official bidi, line-break and grapheme rows in compiled programs |
+| native_obligations | Exact inputs, commands and observations of ported public tests |
+| native_actor_net | Packets, authenticated brokers, routing and reconnection of nodes |
+| native_services | TLS 1.3 peers, PostgreSQL authentication, queries and an HTTPS service |
+| native_reference | Recorded public actions and assertions of the legacy tests |
 | native_corpus | 6,135 three-way checks, 183 extra JSON cases and 6,135 clean builds |
 | native_coverage | Versioned source, outcome, assertion location and native evidence checks |
 
@@ -105,10 +126,11 @@ K retains the old classification: U unmapped, L literal only, I internal or API,
 T tooling, S semantic, B lifetime, J diagnostic pair, O other. No classification
 waives a test. S/P/L/O proof numbers index the semantic, project, lifetime and
 ownership books respectively, starting at one. Named roles refer to `review.entries`
-and its documented command cases. The runner checks uniqueness, declaration identity,
-book pins and suite procedure names. The integrity check can pass with open rows.
-The outer gate requires zero unresolved rows. Never infer coverage from a matching
-literal, a passing historical result or a label such as internal.
+and its documented command cases. A question mark refers to the reference books below.
+The suite checks uniqueness, declaration identity, book pins, suite procedure names and
+the revision of each source file. It fails on a missing, stale or duplicate decision and
+on any unresolved row. Never infer coverage from a matching literal, a passing historical
+result or a label such as internal.
 
 For maintenance only, use a read-only reference checkout, the archived test map and
 three-run inventory, and the matching historical source tree for removed declarations.
@@ -126,6 +148,52 @@ Compare the ledger and `inventory/{projects,studio}.entries` in that directory t
 the reviewed files. Reconcile every difference with source assertions and rerun the
 affected suite before updating pins. The ordinary gate does not use these inputs
 or execute the inventory generator.
+
+## Reference books
+
+`reference/index.entries` lists the shards with their tests, checks and SHA-256. A shard
+holds the public behavior of the legacy tests as data. F/H name a test file and its
+revision. `=` rows hold the inputs and `%` rows the reasons of that file. Below each test,
+`!` rows are actions, `?` rows assertions and `&` rows expressions that later rows share.
+Actions write files below a private directory, run the compiler or a finished program, and
+read results. An assertion compares observations of this run with a constant, or with
+each other. A changed observation fails the test. No book holds expected output that was
+copied from the native compiler. Each test ends with its decisions:
+
+- N: replayed. Notes (`~`) mark assertions about private Go values, which have no credit.
+- W: one decision for the whole test, either a port (`ported: suite case`) or an exclusion
+  (`reviewed: reason`). A port must name an existing case.
+- E: the test only inspects a private Go value; the first note names its symbol and lines.
+- L: the test has no assertion about an observation.
+
+A test that never runs a native program or reads a repository file has no native evidence.
+It needs a reviewed reason. `reference/differences.entries` is the reviewed table. A row
+names a reference assertion, the native result and one proof: `!run` builds the accepted
+program at -O0 and -O3 and compares both executions, `!refused` requires a refusal of the
+same source, and `!none` marks a difference in wording or in a private report. `wording.entries`
+pairs a fragment of a reference diagnostic with the native text of the same error. The
+decisions behind these reasons are in [the migration record](../../tetra-compiler/MIGRATION.md).
+
+`obligations.entries` holds the ports. The comment in `native_obligations.t4` defines its
+rows. An `@` row names the covered reference test. `scheduler.object` is an object file of
+the reference compiler with the digest in `runtime_object.py`. The native linker must accept it.
+
+The books change only in maintenance. `reference_eval.t4` interprets legacy test source as
+data. It never runs Go. It maps public helper calls to compiler commands and refuses to
+continue on an unknown construct. Build the tools with the include flags of the runner:
+
+```sh
+books=testdata/selfhost/reference
+"$out/reference_eval" ./t "$out/work" DIR "$out/raw/FILE.entries" FILE \
+    $books/wording.entries - $books/differences.entries
+"$out/reference_books" ./t "$out/pack" "$out/raw" "$out/reference"
+```
+
+Evaluate in a disposable overlay of the checkout, because commands leave caches there.
+DIR is a package directory and FILE one of its test files; the raw name replaces each
+slash of the path with an underscore. If the ledger lists a second revision of a file, put
+the first eight digits of its digest before `.entries`. Read every FAIL, OPEN and VACANT
+row of the output. Fix the compiler, port the test or review the difference before packing.
 
 ## Oracle and boundaries
 

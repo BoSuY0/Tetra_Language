@@ -1,4 +1,4 @@
-module editor_test
+module text_editor
 
 import lib.core.surface as surface
 import lib.core.widgets.text_editor as text

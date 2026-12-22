@@ -12,9 +12,11 @@ import link.fixups as links
 import link.image as bin
 import link.product as product
 import link.tables as tables
+import runtime.host as host
 import sema.symbols as sym
 
 pub const LIMIT: Int = 67108864
+const EMBEDDED: Int = 8388608
 var channel_table: Int
 var environments: Bool
 
@@ -47,6 +49,12 @@ uses io:
     bin.patch(jump, bin.pos() - jump - 4)
     return start
 
+// An i386 TOBJ stores its reserved bytes in the file, so its arena must stay small.
+pub func capacity() -> Int:
+    if host.object() && host.i386():
+        return EMBEDDED
+    return LIMIT
+
 pub func bytes() -> Int:
     objects.configure()
     var i: Int = 0
@@ -62,7 +70,7 @@ pub func bytes() -> Int:
         if plan.required(i) && !objects.reserved(op):
             space = sym.storage() + 32
             if !plan.enabled():
-                space += LIMIT
+                space += capacity()
         i += 1
     i = 0
     while i < ir.pc():

@@ -102,6 +102,7 @@ uses io:
     var produced = 0
     if (ty == 3 || sym.slice(ty) || sym.callable(ty) || sym.record(ty)) && !host.tsir():
         produced = ir.pc()
+    places.settle(0)
     cleanup.emit(0)
     ir.emit(ir.RET, words, produced)
     return 1
@@ -129,3 +130,95 @@ uses io:
         return lex.error(t,
             "throw type mismatch: error does not match the enclosing throws declaration")
     return finish(true)
+
+// Local budget guards. Each charged instruction takes one unit from a frame
+// counter immediately before it runs. The table is in the policy specification.
+const BUDGET_CLAUSE: Int = 16
+
+var budget_transport: Int
+
+// A generated service loop repeats the budget of its methods for the effect
+// rules. Each call spends its own budget, so the loop itself is not charged.
+pub func budget_uncharged(unit: Int) -> Int:
+    budget_transport = unit
+    return unit
+
+func budget_limited(id: Int) -> Bool:
+    return sym.effect(id) & BUDGET_CLAUSE != 0 &&
+        (budget_transport == 0 || sym.owner(id) != budget_transport)
+
+pub func budget_enter(id: Int) -> Int
+uses io:
+    ir.charged(false)
+    if !budget_limited(id) || host.check_only():
+        return 0
+    let counter = sym.reserve(8)
+    ir.emit(ir.IMM, -sym.budget_limit(id), 1)
+    ir.emit(ir.SAVE, counter, 0)
+    ir.charged(true)
+    return counter
+
+// The counter runs from the negated limit to zero.
+func budget_guard(first: Int, counter: Int, exit: Int) -> Int:
+    var i = ir.rewrite(first, ir.LOCAL, counter, 0)
+    i = ir.rewrite(i, ir.TRUE, first + 4, 0)
+    i = ir.rewrite(i, ir.UNWIND, 0, 0)
+    i = ir.rewrite(i, ir.JUMP, exit, 0)
+    return ir.rewrite(i, ir.INC, counter, 0)
+
+func budget_default(ty: Int) -> Int
+uses io:
+    if ty == 3 || sym.slice(ty):
+        var item = 4
+        if ty != 3:
+            item = sym.item(ty)
+        ir.emit(ir.IMM, 0, 1)
+        return ir.emit(ir.NEW, item, 0)
+    if !sym.record(ty) || variants.tagged(ty):
+        return zero(ty)
+    let id = ty - 32
+    if sym.kind(id) != 6 && sym.kind(id) != sym.TUPLE || sym.overlay(id):
+        return zero(ty)
+    var i = 0
+    while i < sym.size(id):
+        budget_default(sym.argtype(id, i))
+        i += 1
+    return ir.emit(ir.RECORD, sym.reserve(sym.returned(ty) * 8), id)
+
+// Without a planned release the caller receives the declared shape.
+func budget_denied(ty: Int) -> Int
+uses io:
+    let result0 = result(ty)
+    if sym.view_result(sym.current()):
+        budget_default(ty)
+        ir.emit(ir.FIELD, -1, 1)
+        return ir.emit(ir.RET, 2, 0)
+    if result0 == ty:
+        budget_default(ty)
+        return ir.emit(ir.RET, sym.returned(ty), 0)
+    let shape = ty - 32
+    ir.emit(ir.IMM, 1, 0)
+    zero(result0)
+    budget_default(sym.argtype(shape, 2))
+    ir.emit(ir.RECORD, sym.reserve(sym.returned(ty) * 8), shape)
+    return ir.emit(ir.RET, sym.returned(ty), 0)
+
+pub func budget_finish(id: Int, head: Int, counter: Int) -> Int
+uses io:
+    ir.charged(false)
+    if counter == 0:
+        return 0
+    let last = ir.pc()
+    if ir.terminal():
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.PANIC, ir.EXHAUSTED, 0)
+        ir.emit(ir.POP, 0, 0)
+    budget_denied(sym.typ(id))
+    var i = head
+    while i < last:
+        if ir.op(i) == 0 && ir.arg(i) == ir.CHARGE:
+            budget_guard(i, counter, last)
+            i += ir.GUARD_SIZE
+        else:
+            i += 1
+    return last

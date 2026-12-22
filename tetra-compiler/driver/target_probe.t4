@@ -212,12 +212,11 @@ uses io:
     var status = 0
     if target == 2:
         status = runner.web_file(dir, file, path(""))
+    else if target == 12:
+        status = runner.wasi_file(file, dir, timeout(), true)
     else:
-        if target == 12:
-            runner.wasi_file(str.text(file))
-        else:
-            tool.reset()
-            tool.option("", str.text(file))
+        tool.reset()
+        tool.option("", str.text(file))
         status = invoke.exact(dir, timeout())
     if invoke.signaled() || status != code:
         let at = bin.pos()

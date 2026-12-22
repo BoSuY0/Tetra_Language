@@ -50,14 +50,22 @@ uses io:
     live += 1
     return id
 
+func element_type(ty: Int) -> Int
+uses io:
+    if ty < d.VEC2 || ty > d.VEC4 || !lex.accept("<"):
+        return ty
+    var shape = ty
+    if ty == d.VEC3 && lex.accept("u32"):
+        shape = d.UVEC3
+    else:
+        lex.need("f32")
+    lex.type_close()
+    return shape
+
 pub func type_id() -> Int
 uses io:
     let t = lex.ident()
-    let ty = d.type_id(t)
-    if ty == d.VEC3 && lex.accept("<"):
-        lex.need("u32")
-        lex.type_close()
-        return d.UVEC3
+    let ty = element_type(d.type_id(t))
     if ty == 0:
         return lex.error(t, "unknown shader type")
     return ty
@@ -155,11 +163,7 @@ uses io:
         return add(node(t, op, 0), parse(11))
     if lex.kind(t) != 1:
         return lex.syntax(t, "expected a shader value")
-    var shape = d.type_id(t)
-    if shape == d.VEC3 && lex.accept("<"):
-        lex.need("u32")
-        lex.type_close()
-        shape = d.UVEC3
+    let shape = element_type(d.type_id(t))
     if lex.accept("("):
         return call(t, shape)
     return node(t, IDENT, 0)

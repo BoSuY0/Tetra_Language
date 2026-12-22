@@ -220,6 +220,29 @@ uses io:
         pending = 0
     return 0
 
+func compound(t: Int) -> Bool:
+    if lex.eq(t, "func") || lex.eq(t, "if") || lex.eq(t, "else"):
+        return true
+    return lex.eq(t, "while") || lex.eq(t, "for")
+
+// Source with a missing statement or body has no canonical layout to print.
+func structure(t: Int, nested: Bool) -> Int
+uses io:
+    if lex.eq(t, "@") && (lex.kind(t + 1) != 1 || lex.line(t + 1) != lex.line(t)):
+        return lex.error(t, "expected an attribute name")
+    if nested || lex.line(t) == lex.line(t - 1):
+        return 0
+    if lex.eq(t, ";"):
+        return lex.error(t, "expected a statement")
+    if !compound(t):
+        return 0
+    var next = t + 1
+    while lex.kind(next) != 0 && lex.line(next) == lex.line(t):
+        next += 1
+    if lex.eq(next - 1, ":") && (lex.kind(next) == 0 || lex.col(next) <= lex.col(t)):
+        return lex.error(next - 1, "expected an indented block")
+    return 0
+
 pub func prepare(start: Int) -> Int
 uses io:
     first = start
@@ -238,6 +261,7 @@ uses io:
             let left = column.read(opening, level)
             if lex.eq(left, "(") != lex.eq(t, ")") || lex.eq(left, "[") != lex.eq(t, "]"):
                 return lex.error(t, "mismatched delimiter")
+        structure(t, brackets != 0)
         inspect(t, brackets)
         if lex.eq(t, "(") || lex.eq(t, "["):
             brackets += 1

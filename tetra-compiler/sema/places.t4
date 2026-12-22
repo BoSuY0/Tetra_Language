@@ -46,6 +46,9 @@ var call_mark: Int
 var guards: [4096]Int
 var owners: [4096]u8
 var bases: [4096]Int
+// The matched place that a record payload binding still refers to.
+var matched: [4096]u16
+var matched_at: [4096]Int
 var columns: [4096]Int
 var slots: [16384]u16
 var previous: [16384]u16
@@ -72,12 +75,23 @@ var loop_values: [16384]Int
 var loop_states: [16384]u8
 var edge_count: Int
 
+// A read that precedes the replacement of its owner runs again after the
+// back edge. Keep the last such read of each binding and the outermost
+// loop whose next iteration can reach it without a rebinding in between.
+var loop_depth: Int
+var loop_tokens: [128]Int
+var loop_marks: [128]Int
+var touched: [4096]Int
+var reach: [4096]u8
+var dead: Bool
+
 // A defer holds each path it reads until that block's cleanup runs.
 // Consumption inside a defer takes effect at cleanup, not at registration.
 var held: [8192]u16
 var held_path: [8192]Int
 var held_write: [8192]Int
 var inherited: [4096]u8
+var renamed: [4096]u8
 var releases: [8192]u8
 var count: Int
 var registering: Bool
@@ -96,6 +110,8 @@ pub func enter() -> Int:
     repeated = 0
     loop_base = 0
     edge_count = 0
+    loop_depth = 0
+    dead = false
     count = 0
     registering = false
     return 0
@@ -103,6 +119,7 @@ pub func enter() -> Int:
 pub func declare(slot: Int, t: Int) -> Int:
     updates[slot] += 1
     unstable[slot] = 0u8
+    touched[slot] = 0
     if t == repeated_name:
         unstable[slot] = 1u8
     heads[slot] = 0u16
@@ -113,8 +130,19 @@ pub func declare(slot: Int, t: Int) -> Int:
     guards[slot] = 0
     owners[slot] = 0u8
     bases[slot] = 0
+    matched[slot] = 0u16
     inherited[slot] = 0u8
+    renamed[slot] = 0u8
     return slot
+
+// A mutable binding that starts as another name for the same storage has
+// no producer of its own. An erased closure must not adopt it.
+pub func rename(id: Int) -> Int:
+    renamed[id - 65536] = 1u8
+    return id
+
+pub func is_renamed(id: Int) -> Bool:
+    return id > 65536 && renamed[id - 65536] != 0
 
 pub func inherit_backing(id: Int) -> Int:
     inherited[id - 65536] = 1u8
@@ -148,6 +176,23 @@ pub func capture(id: Int, base: Int, field: Int) -> Int:
     columns[id - 65536] = field
     return id
 
+pub func refer(id: Int, root: Int, path: Int) -> Int:
+    matched[id - 65536] = (root - 65536) as u16
+    matched_at[id - 65536] = path
+    return id
+
+// Replacing a matched place ends every record binding of its payload.
+pub func expire(id: Int, path: Int, live: Int, t: Int) -> Int
+uses io:
+    if id <= 65536:
+        return id
+    var i = live
+    while i > id - 65536:
+        if matched[i] as Int == id - 65536 && overlaps(matched_at[i], path) && !gone(i):
+            invalidate(i, t)
+        i -= 1
+    return id
+
 pub func pattern_binding(id: Int) -> Bool:
     return id > 65536 && bases[id - 65536] != 0
 
@@ -158,6 +203,13 @@ pub func payload_base(id: Int) -> Int:
     if guards[parents[i] as Int] == 0:
         return 0
     return bases[i]
+
+// The cleanup of a record payload belongs to its matched parent.
+pub func retired(id: Int) -> Bool:
+    if id <= 65536:
+        return false
+    let i = id - 65536
+    return guards[i] != 0 || parents[i] != 0u16 && guards[parents[i] as Int] != 0
 
 pub func payload_field(id: Int) -> Int:
     return columns[id - 65536]
@@ -378,7 +430,13 @@ uses io:
         return lex.ownership(t, "collection element take requires a stable index")
     if holes == 16383:
         return lex.ownership(t, "collection element tracking limit")
-    pending(slot, t, t)
+    // A deferred read runs after any refill in the same scope. Check it
+    // where that cleanup starts; a deferred release claims the slot now.
+    var h = 0
+    while h < count:
+        if releases[h] != 0 && held[h] as Int == slot && overlaps(held_path[h], t):
+            pending(slot, t, t)
+        h += 1
     holes += 1
     receivers[holes] = t
     indices[holes] = key
@@ -686,6 +744,10 @@ uses io:
 
 pub func read(slot: Int, t: Int) -> Int
 uses io:
+    if dead:
+        return slot
+    if loop_depth != 0 && !lex.eq(t + 1, "="):
+        touch(slot, t)
     if heads[slot] != 0:
         if !lex.eq(t + 1, "="):
             var i = heads[slot] as Int
@@ -809,6 +871,25 @@ uses io:
         i += 1
     return slot
 
+// Cleanup from this mark runs next. An emptied element still has a
+// length around it, but a deferred element read needs a refilled slot.
+pub func settle(from: Int) -> Int
+uses io:
+    if holes == 0 || registering:
+        return from
+    var h = from
+    while h < count:
+        let t = held_path[h]
+        var i = heads[held[h] as Int] as Int
+        while i != 0 && !(lex.eq(t + 1, ".") && lex.eq(t + 2, "len")):
+            if reasons[i] == EMPTY as u8 && !restored(i) && lex.kind(t) == 1:
+                let base = receivers[-paths[i]]
+                if covers(base, t) || covers(t, base):
+                    return lex.ownership(t, "deferred cleanup would use a moved value")
+            i = previous[i] as Int
+        h += 1
+    return from
+
 pub func consume(slot: Int, path: Int, t: Int) -> Int
 uses io:
     var index = slot
@@ -847,10 +928,83 @@ uses io:
 pub func checkpoint() -> Int:
     return changes
 
-pub func loop_start(mark: Int) -> Int:
+pub func loop_start(mark: Int, t: Int) -> Int
+uses io:
     let previous_base = loop_base
     loop_base = mark
+    if loop_depth >= 127:
+        return lex.ownership(t, "loop nesting limit")
+    loop_depth += 1
+    loop_tokens[loop_depth] = t
+    loop_marks[loop_depth] = mark
     return previous_base
+
+// Reads after a statement that always leaves the block never run.
+pub func unreachable(flag: Bool) -> Bool:
+    let before = dead
+    dead = flag
+    return before
+
+func touch(slot: Int, t: Int) -> Int:
+    var i = heads[slot] as Int
+    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], t)):
+        i = previous[i] as Int
+    var d = 1
+    while d <= loop_depth && loop_marks[d] < i:
+        d += 1
+    if d > loop_depth:
+        return slot
+    let old = reach[slot] as Int
+    if touched[slot] != 0 && old <= loop_depth && touched[slot] >= loop_tokens[old] && old < d:
+        d = old
+    touched[slot] = t
+    reach[slot] = d as u8
+    return slot
+
+// The replacement at journal entry i happened in this loop. Reject an
+// outer view that the next iteration reads before it is bound again.
+func carried(i: Int) -> Int
+uses io:
+    let slot = slots[i] as Int
+    let t = touched[slot]
+    if slot > repeated || t < loop_tokens[loop_depth] || t == 0 || restored(i) ||
+       reach[slot] as Int > loop_depth:
+        return 0
+    if reasons[i] == WATCH as u8:
+        return writeback.preserve(-16384 - paths[i], t)
+    if reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0:
+        return lex.disjoint(t, t)
+    return 0
+
+// The resource that journal entry i of this loop finalized, or zero.
+pub func finalized(i: Int) -> Int:
+    let slot = slots[i] as Int
+    if slot < RESOURCES || slot >= CELLS || heads[slot] as Int != i:
+        return 0
+    if reasons[i] < JOINED as u8 || reasons[i] > RELEASED as u8:
+        return 0
+    return slot - RESOURCES
+
+// The next iteration would finalize the resource of journal entry i again.
+pub func repeated_use(i: Int, t: Int, name: Int) -> Int
+uses io:
+    if reasons[i] == CLOSED as u8:
+        return lex.named_owner(t, name, name, "cannot use closed resource '",
+            "': it may have been closed after control-flow merge")
+    if reasons[i] == JOINED as u8:
+        return lex.named_owner(t, name, name, "cannot use joined resource '",
+            "': it may have been joined after control-flow merge")
+    return lex.named_owner(t, name, name, "cannot use dropped resource '",
+        "': it may have been dropped after control-flow merge")
+
+pub func source_token(i: Int) -> Int:
+    return revoked[i]
+
+pub func loop_mark() -> Int:
+    return loop_base
+
+pub func outer_slots() -> Int:
+    return repeated
 
 pub func edge_mark() -> Int:
     return edge_count
@@ -863,6 +1017,8 @@ uses io:
     while i < changes:
         i += 1
         let slot = slots[i] as Int
+        if slot < ALIASES && !(explicit && lex.eq(t, "break")):
+            carried(i)
         if slot <= repeated && reasons[i] == CONSUMED as u8 && !restored(i) &&
            !(explicit && lex.eq(t, "break")):
             let source = paths[i]
@@ -887,7 +1043,8 @@ uses io:
         i += 1
         let slot = slots[i] as Int
         if slot < ALIASES:
-            let moved = reasons[i] == CONSUMED as u8 && lex.eq(t, "break")
+            let moved = lex.eq(t, "break") && (reasons[i] == CONSUMED as u8 ||
+                reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
             if slot > repeated || !moved && reasons[i] != WATCH as u8 || restored(i):
                 continue
         else:
@@ -908,6 +1065,7 @@ uses io:
 pub func loop_end(base: Int, saved: Int, t: Int) -> Int
 uses io:
     loop_base = base
+    loop_depth -= 1
     while edge_count > saved:
         edge_count -= 1
         let slot = loop_slots[edge_count] as Int

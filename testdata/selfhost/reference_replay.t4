@@ -1,0 +1,290 @@
+// Replay consecutive tests of one reference book. The book holds every input,
+// public action and expected observation, so no reference source is needed.
+// A section holds one source file: inputs, notes and then its tests. An & row
+// names an expression that later rows of the same test use as v and a number.
+// Usage: reference_replay COMPILER PRIVATE_DIR BOOK FIRST COUNT
+module reference_replay
+
+import backend_tool as t
+import case_records as rec
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import reference_act as act
+import reference_text as ops
+import runtime.files as files
+
+const NAMES: Int = 65536
+
+var constant: [262144]Int
+var placed: [262144]Int
+var constants: Int
+var shared: [65536]ops.Scalar
+var names: Int
+var folder: Int
+var line: Int
+var at: Int
+var failures: Int
+var checks: Int
+var title: Int
+
+func local(id: Int) -> Int
+uses io:
+    // Restore private locations.
+    let own = ops.replaced(id, s.literal("%{ROOT}"), folder, -1)
+    let tool = ops.replaced(own, s.literal("%{CC}"), t.cc(), -1)
+    return ops.replaced(tool, s.literal("%{REPO}"), t.repo(), -1)
+
+func byte() -> Int
+uses io:
+    let v = s.text(line)
+    if at >= v.len:
+        return 0
+    return w.view_byte(v, at)
+
+func decimal() -> i64
+uses io:
+    var sign = 1i64
+    if byte() == 45:
+        sign = -1i64
+        at += 1
+    t.require(byte() >= 48 && byte() < 58, "malformed book number")
+    var n = 0i64
+    while byte() >= 48 && byte() < 58:
+        n = n * 10i64 + (byte() - 48) as i64
+        at += 1
+    return n * sign
+
+func reference() -> Int
+uses io:
+    let n = decimal() as Int
+    t.require(n >= 0 && n < constants, "missing book constant")
+    if placed[n] == 0:
+        // Large sections hold more text than one lane uses.
+        let next = rec.place()
+        rec.move(constant[n])
+        constant[n] = local(rec.field(61))
+        rec.move(next)
+        placed[n] = 1
+    return constant[n]
+
+func value() -> ops.Scalar
+uses io:
+    let c = byte()
+    at += 1
+    if c == 36:
+        return ops.text(reference())
+    if c == 105:
+        return ops.number(decimal())
+    if c == 116:
+        return ops.boolean(true)
+    if c == 102:
+        return ops.boolean(false)
+    if c == 118:
+        let named = decimal() as Int
+        t.require(named >= 0 && named < names, "missing book expression")
+        return shared[named]
+    if c == 111:
+        let op = decimal() as Int
+        t.require(byte() == 46 && op > 0 && op <= act.size(), "missing book action")
+        at += 1
+        let which = decimal()
+        if which == 0i64:
+            return ops.number(act.status(op) as i64)
+        if which == 1i64:
+            return ops.text(act.output(op))
+        if which == 2i64:
+            return ops.text(act.errors(op))
+        t.require(which == 3i64, "unknown book observation")
+        return ops.number(act.resident(op) as i64)
+    t.require(c == 40, "malformed book expression")
+    let from = at
+    while byte() > 32:
+        at += 1
+    let name = s.intern(paths.slice(s.text(line), from, at))
+    var a = ops.text(0)
+    var b = ops.text(0)
+    var d = ops.text(0)
+    var n = 0
+    while byte() == 32:
+        at += 1
+        if n == 0:
+            a = value()
+        else if n == 1:
+            b = value()
+        else:
+            d = value()
+        n += 1
+    t.require(byte() == 41 && n > 0 && n < 4, "malformed book call")
+    at += 1
+    return ops.apply(name, a, b, d)
+
+func action() -> Int
+uses io, link:
+    line = rec.take(33)
+    at = 1
+    let kind = w.view_byte(s.text(line), 0)
+    while byte() == 32:
+        at += 1
+        let operand = value()
+        if operand.kind == ops.TEXT:
+            act.push(operand.text)
+        else:
+            t.require(operand.kind == ops.NUMBER, "malformed book operand")
+            act.push(operand.number as Int)
+    t.require(at == s.text(line).len, "malformed book action")
+    return act.perform(kind)
+
+func check() -> Int
+uses io:
+    line = rec.take(63)
+    at = 0
+    let expected = byte() == 49
+    at = 2
+    let seen = value()
+    t.require(at == s.text(line).len && seen.kind == ops.BOOL, "malformed book assertion")
+    checks += 1
+    if (seen.number != 0i64) == expected:
+        return 0
+    failures += 1
+    let mark = bin.pos()
+    bin.raw("FAIL ")
+    s.emit(title)
+    bin.raw(": ")
+    s.emit(line)
+    bin.byte0(10)
+    if act.size() > 0:
+        s.emit(act.errors(act.size()))
+        bin.byte0(10)
+    bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+func fresh() -> Int
+uses io, link:
+    act.start()
+    act.push(folder)
+    act.perform(107)
+    act.push(folder)
+    act.perform(109)
+    return act.start()
+
+// The inputs of a source file. Its notes describe decisions, not actions.
+func inputs() -> Int
+uses io:
+    constants = 0
+    rec.take(70)
+    rec.take(72)
+    while rec.tag() == 61 || rec.tag() == 37:
+        if rec.tag() == 61:
+            t.require(constants < 262144, "book constant limit")
+            constant[constants] = rec.place()
+            placed[constants] = 0
+            rec.skip()
+            constants += 1
+        else:
+            rec.skip()
+    return constants
+
+func name() -> Int
+uses io:
+    line = rec.take(38)
+    at = 0
+    t.require(names < NAMES, "book expression limit")
+    shared[names] = value()
+    t.require(at == s.text(line).len, "malformed book expression")
+    names += 1
+    return names
+
+func replay() -> Int
+uses io, link:
+    title = rec.take(58)
+    rec.take(64)
+    names = 0
+    fresh()
+    let before = failures
+    while rec.tag() == 33 || rec.tag() == 63 || rec.tag() == 38:
+        if failures != before:
+            rec.take(rec.tag())
+        else if rec.tag() == 33:
+            action()
+        else if rec.tag() == 38:
+            name()
+        else:
+            check()
+    while rec.tag() == 126 || rec.tag() >= 65 && rec.tag() < 91 && rec.tag() != 70:
+        rec.take(rec.tag())
+    return 0
+
+var starts: [4096]Int
+var tests: [4096]Int
+var ends: [4096]Int
+var parts: Int
+
+// Keep the selected tests with the inputs of their files. Every field
+// continuation has its own mark, so F and : at the start of a line always
+// open a section and a test.
+func select(data: w.View, first: Int, end: Int) -> Int
+uses io:
+    var n = -1
+    var i = 0
+    var opened = 0
+    var head = true
+    while i < data.len:
+        let mark = w.view_byte(data, i)
+        if mark == 70:
+            opened = i
+            head = true
+            if parts > 0 && ends[parts - 1] == 0:
+                ends[parts - 1] = i
+        if mark == 58:
+            n += 1
+            if n == end && parts > 0 && ends[parts - 1] == 0:
+                ends[parts - 1] = i
+            if n >= first && n < end && (head || n == first):
+                t.require(parts < 4096, "book section limit")
+                starts[parts] = opened
+                tests[parts] = i
+                ends[parts] = 0
+                parts += 1
+            head = false
+        i = lines.end(data, i) + 1
+    if parts > 0 && ends[parts - 1] == 0:
+        ends[parts - 1] = data.len
+    return parts
+
+func number(index: Int) -> Int
+uses io:
+    let n = rec.decimal(paths.leaf(t.parameter(index)))
+    t.require(n >= 0, "malformed replay range")
+    return n
+
+func main() -> Int
+uses io, link:
+    t.open("replay", 5)
+    defer:
+        t.close()
+    folder = paths.join(t.root(), s.literal("w"))
+    let first = number(3)
+    let count = number(4)
+    var book = w.allocate(8388608)
+    let size = files.read(-100, s.text(t.parameter(2)), book)
+    t.require(size > 0 && size < 8388608, "empty or oversized reference book")
+    let data = w.view(book, 0, size)
+    select(data, first, first + count)
+    var n = 0
+    for i in 0..<parts:
+        rec.open_view(paths.slice(data, 0, ends[i]))
+        rec.move(starts[i])
+        inputs()
+        rec.move(tests[i])
+        while rec.tag() != 0:
+            replay()
+            n += 1
+    t.require(n == count && count > 0, "short reference book")
+    t.log("replayed tests", count)
+    t.log("replayed checks", checks)
+    t.require(failures == 0, "reference observations differ")
+    print("PASS replay\n")
+    return 0

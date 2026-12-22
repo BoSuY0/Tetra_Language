@@ -1,0 +1,97 @@
+// Replay every fourth chunk of the reference books in bounded processes.
+// Usage: reference_lane COMPILER PRIVATE_DIR WORKER INDEX LANE
+module reference_lane
+
+import backend_tool as t
+import case_records as rec
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import reference_text as ops
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+const LANES: Int = 4
+const CHUNK: Int = 24
+const PATIENCE: Int = 600000
+
+var data: w.Buffer
+var notes: w.Buffer
+var turn: Int
+var tests: Int
+var checks: Int
+var failed: Int
+
+func counted(report: Int, label: borrow String) -> Int
+uses io:
+    let from = ops.find(report, s.literal(label), 0)
+    if from < 0:
+        return -1
+    let start = from + label.len
+    return rec.decimal(ops.cut(report, start, ops.find(report, s.literal("\n"), start)))
+
+func chunk(book: Int, first: Int, count: Int) -> Int
+uses io, link:
+    let folder = paths.join(t.root(), s.join(s.literal("chunk"), "", t.numeric(turn)))
+    files.close(paths.directories(folder, true))
+    var cmd = t.command(t.parameter(2))
+    defer:
+        proc.close_command(cmd)
+    t.path(cmd, t.cc())
+    t.path(cmd, folder)
+    t.path(cmd, book)
+    t.path(cmd, t.numeric(first))
+    t.path(cmd, t.numeric(count))
+    t.require(children.begin(), "missing replay supervisor")
+    let seen = capture.output_group(cmd, data, notes, PATIENCE)
+    let reaped = children.finish()
+    let report = s.intern(w.view(data, 0, seen.stdout_len))
+    let ran = counted(report, "replayed tests ")
+    let held = counted(report, "replayed checks ")
+    let clean = reaped && seen.status == 0 && seen.exit.status == 0 && seen.exit.code == 0 &&
+        seen.exit.signal == 0 && files.ends(s.text(report), "\nPASS replay\n")
+    // A chunk may hold only reviewed decisions. The totals are pinned.
+    if ran == count && held >= 0:
+        tests += ran
+        checks += held
+    if clean && ran == count && held >= 0:
+        return 0
+    failed += 1
+    stream.write(2, s.text(s.join(book, " ", t.numeric(first))))
+    stream.write(2, w.text_view("\n"))
+    return stream.write(2, w.view(notes, 0, seen.stderr_len))
+
+func main() -> Int
+uses io, link:
+    t.open("lane", 5)
+    defer:
+        t.close()
+    data = w.allocate(65536)
+    notes = w.allocate(1048576)
+    let lane = rec.decimal(paths.leaf(t.parameter(4)))
+    let index = paths.read(t.parameter(3))
+    let home = paths.parent(t.parameter(3))
+    t.require(lane >= 0 && lane < LANES, "replay lane range")
+    rec.open(index)
+    while rec.tag() != 0:
+        let book = paths.join(home, rec.take(58))
+        let total = rec.decimal(rec.take(35))
+        rec.take(33)
+        rec.take(61)
+        var first = 0
+        while first < total:
+            var size = CHUNK
+            if size > total - first:
+                size = total - first
+            if turn % LANES == lane:
+                chunk(book, first, size)
+            turn += 1
+            first += size
+    t.log("lane tests", tests)
+    t.log("lane checks", checks)
+    t.require(failed == 0, "failed reference chunks")
+    print("PASS lane\n")
+    return 0

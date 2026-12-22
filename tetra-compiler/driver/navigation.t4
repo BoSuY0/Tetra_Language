@@ -152,6 +152,9 @@ func declarations(doc: wire.View, completion: Bool) -> Int:
         docs.name(doc, start, end)
         bin.raw("\",\"kind\":")
         bin.number(symbol_kind(analysis.item(i, 3), completion))
+        bin.raw(",\"detail\":\"")
+        docs.declaration(doc, start, docs.DETAIL)
+        bin.byte0(34)
         if !completion:
             bin.raw(",\"range\":")
             docs.span(doc, start, end)
@@ -295,7 +298,7 @@ pub func definition(hover: Bool) -> Int:
     let base = analysis.sheet_base(id)
     if hover:
         bin.raw("{\"contents\":{\"kind\":\"markdown\",\"value\":\"    ")
-        docs.declaration(doc, start - base)
+        docs.declaration(doc, start - base, doc.len)
         return bin.raw("\"}}")
     bin.raw("[{\"uri\":")
     writer.quoted(analysis.sheet_uri(id))

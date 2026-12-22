@@ -1,0 +1,142 @@
+{
+  "schema": "tetra.surface2.performance.raw.v2",
+  "sampler": {
+    "schema": "tetra.surface2.performance.sampler.v1",
+    "resolved_path": "@SAMPLER@",
+    "sha256": "@HASH@"
+  },
+  "executable": {
+    "requested_path": "@ROOT@/packages/surface/app",
+    "resolved_path": "@ROOT@/packages/surface/app",
+    "sha256": "181740c8adf9a7470372a4b3faa32d313a707d70833b0445b17dc37488ac851d",
+    "runtime_path": "@ROOT@/packages/surface/app",
+    "runtime_sha256": "181740c8adf9a7470372a4b3faa32d313a707d70833b0445b17dc37488ac851d"
+  },
+  "package": {
+    "requested_path": "@ROOT@/packages/surface",
+    "resolved_path": "@ROOT@/packages/surface",
+    "kind": "directory",
+    "sha256": "81fe1dbdc4559cfbbbde4feb83a78d12e67f008019e1b270daf3f4b85dd1f906",
+    "bytes": 20,
+    "file_count": 1
+  },
+  "build_manifest": {
+    "schema": "tetra.surface2.build-manifest.v2",
+    "target": "linux-x64",
+    "emit": "exe",
+    "release_optimize": true,
+    "input_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+    "compiler_version": "test",
+    "compiler_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+    "source_closure_sha256": "17d8971a362887665a469ba9a7d085713c6b9fb13230357c8344cd32a09cb906",
+    "source_units": [
+      {
+        "module": "__entry",
+        "sha256": "9999999999999999999999999999999999999999999999999999999999999999"
+      }
+    ],
+    "output_set_sha256": "6e329fca1475feeb3e5f4253855d6503ea4ad8b41665e76d041d91adfc95f388",
+    "output_artifacts": [
+      {
+        "role": "app",
+        "file": "app",
+        "sha256": "181740c8adf9a7470372a4b3faa32d313a707d70833b0445b17dc37488ac851d",
+        "bytes": 20
+      }
+    ],
+    "vcs": {
+      "kind": "git",
+      "commit": "6666666666666666666666666666666666666666",
+      "dirty": false
+    },
+    "binary_sha256": "181740c8adf9a7470372a4b3faa32d313a707d70833b0445b17dc37488ac851d"
+  },
+  "build_manifest_sha256": "4d811b04ee07eab5e64643075cbf0795293ca8312e4584137b0af74f0c85b9d7",
+  "args": [
+    "--studio"
+  ],
+  "pid": @PID@,
+  "process_group_id": @PID@,
+  "started_unix_nano": 100,
+  "finished_unix_nano": 10000002000,
+  "sample_interval_micros": 10000,
+  "warmup_duration_micros": 1000000,
+  "max_duration_micros": 10000000,
+  "samples": [
+    {
+      "unix_nano": 1100,
+      "process_count": 1,
+      "rss_bytes": 20971520,
+      "pss_bytes": 13981013,
+      "user_cpu_ticks": 2,
+      "system_cpu_ticks": 0
+    },
+    {
+      "unix_nano": 10000001100,
+      "process_count": 1,
+      "rss_bytes": 31457280,
+      "pss_bytes": 20971520,
+      "user_cpu_ticks": 3,
+      "system_cpu_ticks": 0
+    }
+  ],
+  "peak_rss_bytes": 41943040,
+  "wait4_peak_rss_bytes": 41943040,
+  "peak_rss_method": "linux_process_group_procfs_plus_root_wait4_v1",
+  "exit_status": -1,
+  "termination": "sampler_sigterm",
+  "environment": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "kernel_release": "pinned",
+    "cpuinfo_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "page_size": 4096,
+    "clock_ticks_per_second": 100,
+    "clock_ticks_method": "linux_auxv_at_clktck_v1"
+  },
+  "workload": {
+    "pair_id": "studio-pair-@II@",
+    "run_index": @I@,
+    "workload_id": "studio-1280x800",
+    "phase": "idle",
+    "variant": "surface",
+    "dataset_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "font_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "action_trace_sha256": "96788aadb3a524a7d13737dca69c541b7ad15b72b9220e234b5c0d0246817121",
+    "width": 1280,
+    "height": 800,
+    "release_mode": true
+  },
+  "action_trace": {
+    "sha256": "96788aadb3a524a7d13737dca69c541b7ad15b72b9220e234b5c0d0246817121",
+    "step_count": 3,
+    "steps": [
+      {
+        "sequence": 1,
+        "kind": "launch",
+        "target": "studio",
+        "value": ""
+      },
+      {
+        "sequence": 2,
+        "kind": "wait-ready",
+        "target": "studio",
+        "value": ""
+      },
+      {
+        "sequence": 3,
+        "kind": "wait-idle",
+        "target": "studio",
+        "value": "1000ms"
+      }
+    ],
+    "completed_steps": 3,
+    "driver": "runner-process+target-ready-v1",
+    "target_completed_steps": 2,
+    "target_driver": "surface-studio-v1"
+  },
+  "promotion_eligible": false,
+  "nonclaims": [
+    "raw only"
+  ]
+}

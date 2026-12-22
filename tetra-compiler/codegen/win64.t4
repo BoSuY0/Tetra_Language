@@ -6,6 +6,7 @@ import codegen.foreign as foreign
 import frontend.attributes as attrs
 import frontend.lexer as lex
 import ir.code as ir
+import link.reloc as definitions
 import link.fixups as links
 import link.image as bin
 import link.pe as pe
@@ -168,6 +169,9 @@ uses io:
     if indirect:
         abi.address(0xff, 2, RBX, (count + 1) * 8)
         cleanup += 1
+    else if definitions.export_target(id) != 0:
+        bin.byte0(0xe8)
+        links.relative(definitions.export_target(id))
     else if host.relocatable():
         bin.byte0(0xe8)
         links.imported(id)
@@ -241,6 +245,8 @@ uses io:
         reg -= 1
     bin.triple(0x5f, 0x5e, 0x5b)
     bin.pair(0x5d, 0xc3)
+    if !host.object() && !host.relocatable():
+        pe.adapter(abi.thunk(id))
     return abi.thunk(id)
 
 pub func callback(id: Int) -> Int

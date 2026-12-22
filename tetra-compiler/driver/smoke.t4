@@ -74,12 +74,11 @@ uses io:
     var code: Int = 0
     if target == 2:
         code = runner.web_file(directory, file, stem)
+    else if wasm:
+        code = runner.wasi_file(file, root, 30, false)
     else:
-        if wasm:
-            runner.wasi_file(str.text(file))
-        else:
-            tool.reset()
-            tool.option("", str.text(file))
+        tool.reset()
+        tool.option("", str.text(file))
         code = invoke.execute(root, 30)
     if invoke.signaled() || code != profile.expected(i):
         let failed = str.join(0, "unexpected process exit: ", invoke.text())

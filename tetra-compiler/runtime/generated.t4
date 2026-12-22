@@ -16,6 +16,7 @@ var stamp: [64]u8
 var wanted: [64]u8
 var target: [4096]u8
 var length: Int
+var part: [4096]u8
 var parent: Int
 var prior: Int
 var prior_mode: Int
@@ -71,12 +72,53 @@ uses io:
     linux.close(item as i64)
     return fd
 
+// 0 for an absent file, 1 for the same bytes and -1 for any other object.
+pub func compare(path: wire.View, data: wire.View) -> Int
+uses io:
+    let fd = linux.openat(-100i64, path.data, 657408u64, 0u32)
+    if fd == -2i64:
+        return 0
+    if fd < 0i64:
+        return -1
+    var same = files.kind(fd as Int) == 8 && linux.lseek(fd, 0i64, 2) == data.len as i64 &&
+        linux.lseek(fd, 0i64, 0) == 0i64
+    var at = 0
+    while same && at < data.len:
+        unsafe:
+            let n = linux.read(fd, part.ptr as *mut u8, 4096usize) as Int
+            if n <= 0 || at + n > data.len:
+                same = false
+            for i in 0..<n:
+                if same && part[i] as Int != wire.view_byte(data, at + i):
+                    same = false
+            at += n
+    linux.close(fd)
+    if same:
+        return 1
+    return -1
+
 pub func check(path: wire.View) -> Int
 uses io:
     let fd = existing(-100, path, true)
     if fd >= 0:
         linux.close(fd as i64)
     return 0
+
+// Remove an output that the new build no longer has. Keep a file that the
+// user edited or that another tool wrote.
+pub func discard(path: wire.View) -> Int
+uses io:
+    let dir = files.parent_dir(path)
+    if dir < 0:
+        return host.fail("cannot open output directory")
+    let name = files.basename(path)
+    let fd = files.open(dir, name, 2048)
+    if fd >= 0:
+        if marked(fd) && files.current(dir, name.data):
+            unsafe:
+                linux.syscall3(263u64, dir as u64, name.data as u64, 0u64)
+        linux.close(fd as i64)
+    return files.close(dir)
 
 func leaf() -> wire.View:
     unsafe:

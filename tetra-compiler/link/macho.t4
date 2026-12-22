@@ -65,7 +65,7 @@ uses io:
     slots_used = 2
     var i: Int = 0
     while i < ir.pc():
-        if ir.op(i) == ir.FOREIGN:
+        if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):
             let id = ir.arg(i)
             sym.bind(id, imported(sym.body(id)))
         i += 1

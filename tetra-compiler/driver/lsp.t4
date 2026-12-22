@@ -181,6 +181,9 @@ uses io:
         offset = point(req, data.field(req, params, "position"), doc)
         if offset < 0:
             return rpc.error(req, id, -32602, "Invalid UTF-16 position")
+    if data.matches(req, method, "textDocument/rename") &&
+       !nav.identifier(req, data.field(req, params, "newName")):
+        return rpc.error(req, id, -32602, "Invalid params: newName must be a Tetra identifier")
     let status = nav.analyze(pool, found, offset, operation)
     if status == 0:
         return 1
@@ -200,6 +203,24 @@ uses io:
         actions(req, params, key, doc, import_at)
     else:
         nav.definition(data.matches(req, method, "textDocument/hover"))
+    return rpc.send()
+
+// Requests for a document that is not open have empty results.
+func unopened(req: borrow data.Document, params: Int, method: Int, id: Int) -> Int
+uses io:
+    let single = data.matches(req, method, "textDocument/hover") ||
+        data.matches(req, method, "textDocument/definition") ||
+        data.matches(req, method, "textDocument/rename")
+    if single || data.matches(req, method, "textDocument/references") ||
+       data.matches(req, method, "textDocument/completion"):
+        let position = data.field(req, params, "position")
+        if data.integer(req, position, "line") < 0 || data.integer(req, position, "character") < 0:
+            return rpc.error(req, id, -32602, "Invalid params: invalid position")
+    rpc.result(req, id)
+    if single:
+        bin.raw("null")
+    else:
+        bin.raw("[]")
     return rpc.send()
 
 func document(
@@ -223,7 +244,7 @@ uses io:
     let found = docs.lookup(pool, uri)
     if id >= 0:
         if found == 0:
-            return rpc.error(req, id, -32602, "Document is not open")
+            return unopened(req, params, method, id)
         return query(req, params, method, id, key, pool, found, docs.document(pool, found))
     if data.matches(req, method, "textDocument/didClose"):
         docs.close(pool, found)
@@ -281,10 +302,10 @@ uses io:
     let id = data.field(req, 0, "id")
     let ident = data.token(req, id)
     let name = data.token(req, method)
-    if !data.matches(req, data.field(req, 0, "jsonrpc"), "2.0") || name.kind != json.STRING:
-        return rpc.error(req, -1, -32600, "Invalid request")
     if id != -1 && ident.kind != json.NUMBER && ident.kind != json.STRING:
         return rpc.error(req, -1, -32600, "Invalid request id")
+    if !data.matches(req, data.field(req, 0, "jsonrpc"), "2.0") || name.kind != json.STRING:
+        return rpc.error(req, id, -32600, "Invalid request")
     if id == -1 && data.matches(req, method, "exit"):
         return 1
     if state == 0 && id >= 0 && data.matches(req, method, "initialize"):

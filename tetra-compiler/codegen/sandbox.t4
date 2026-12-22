@@ -5,15 +5,29 @@ module codegen.sandbox
 import ir.decoder as decoder
 import link.fixups as links
 import link.image as bin
+import runtime.host as host
 
 const LOAD: Int = 32
 const EQUAL: Int = 21
+const OVERLAP: Int = 69
 const RETURN: Int = 6
 const PERMIT: Int = 0x7fff0000
 
 func rule(op: Int, yes: Int, no: Int, value: Int) -> Int:
     bin.word(op | yes << 16 | no << 24)
     return bin.word(value)
+
+// A structured program owns private anonymous pages. They are never executable.
+func pages(deny: Int) -> Int:
+    rule(EQUAL, 0, 1, 11)
+    rule(RETURN, 0, 0, PERMIT)
+    rule(EQUAL, 0, 6, 9)
+    rule(LOAD, 0, 0, 32)
+    rule(OVERLAP, 3, 0, ~3)
+    rule(LOAD, 0, 0, 40)
+    rule(EQUAL, 0, 1, 0x22)
+    rule(RETURN, 0, 0, PERMIT)
+    return rule(RETURN, 0, 0, deny)
 
 func filter() -> Int:
     let deny = 0x80000000u32 as Int
@@ -25,6 +39,8 @@ func filter() -> Int:
     rule(RETURN, 0, 0, PERMIT)
     rule(EQUAL, 0, 1, 231)
     rule(RETURN, 0, 0, PERMIT)
+    if host.structured() != 0:
+        pages(deny)
     if decoder.stdout():
         rule(EQUAL, 0, 3, 1)
         rule(LOAD, 0, 0, 16)

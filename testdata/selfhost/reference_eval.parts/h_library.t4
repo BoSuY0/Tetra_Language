@@ -1,0 +1,1165 @@
+// Standard library calls used by the reference tests.
+module reference_eval
+
+func item(at: Int, count: Int, i: Int) -> Int
+uses io, link:
+    if i >= count:
+        unsupported("library argument count")
+        return nothing()
+    return cell[at + i]
+
+func word(at: Int, count: Int, i: Int) -> Int
+uses io, link:
+    // A text operand. A buffer passed by reference is read in place.
+    let v = deref(item(at, count, i))
+    if vk[v] == V_TEXT || vk[v] == V_BYTES:
+        return v
+    if vk[v] == V_BUFFER || vk[v] == V_NIL && vp[v] == 0:
+        return retagged(v, V_TEXT)
+    if vk[v] == V_PRIVATE:
+        barrier(v)
+        return text(0)
+    unsupported("text operand")
+    return text(0)
+
+func scalar_at(at: Int, count: Int, i: Int) -> Int
+uses io, link:
+    let v = item(at, count, i)
+    if is_private(v):
+        barrier(v)
+        return number(0)
+    if vk[v] != V_INT:
+        unsupported("number operand")
+        return number(0)
+    return v
+
+func list(base: Int, n: Int) -> Int
+uses io, link:
+    let at = space(n)
+    for i in 0..<n:
+        cell[at + i] = stack[base + i]
+    return slice_of(at, n)
+
+// Pieces of a text. The replay checks their number where the test uses it.
+func divided(v: Int, separator: Int, limit: Int) -> Int
+uses io, link:
+    var n = ops.occurrences(va[v], va[separator]) + 1
+    if va[separator] == 0:
+        unsupported("empty separator")
+        return nothing()
+    if limit > 0 && n > limit:
+        n = limit
+        if vp[v] != 0:
+            return divided(pinned(v), separator, limit)
+    let at = space(n)
+    var rest = v
+    for i in 0..<n:
+        if limit > 0 && i == n - 1:
+            cell[at + i] = rest
+        else:
+            cell[at + i] = derive("piece", v, separator, number(i))
+            if limit > 0:
+                let skip = s.text(va[cell[at + i]]).len + s.text(va[separator]).len
+                rest = text(ops.cut(va[rest], skip, s.text(va[rest]).len))
+    let r = slice_of(at, n)
+    if vp[v] != 0:
+        let total = derive("add", derive("count", v, separator, nothing()), number(1), nothing())
+        observed(r, vp[total])
+    return r
+
+func worded(v: Int) -> Int
+uses io, link:
+    let total = derive("fields", v, nothing(), nothing())
+    let n = vi[total] as Int
+    // The cell after the fields keeps their source.
+    let at = space(n + 1)
+    for i in 0..<n:
+        cell[at + i] = derive("field", v, number(i), nothing())
+    cell[at + n] = v
+    return observed(slice_of(at, n), vp[total])
+
+// Tell whether a long slice still holds every field of one text.
+func all_fields(v: Int) -> Bool
+uses io, link:
+    if vk[v] != V_SLICE || vb[v] < 64 || !shape_source(vp[v], "fields"):
+        return false
+    let source = cell[va[v] + vb[v]]
+    if source == 0 || !textual(source) || vp[source] == 0:
+        return false
+    if ops.fields(va[source], -1) != vb[v]:
+        return false
+    for i in 0..<vb[v]:
+        let x = vp[cell[va[v] + i]]
+        if !shape_source(x, "field") || xa[x] != vp[source] || xi[xb[x]] != i as i64:
+            return false
+    return true
+
+func joined(v: Int, separator: Int) -> Int
+uses io, link:
+    if all_fields(v):
+        return derive("respaced", cell[va[v] + vb[v]], separator, nothing())
+    let x = deref(v)
+    if vk[x] == V_NIL:
+        return text(0)
+    if vk[x] != V_SLICE:
+        unsupported("joined value")
+        return nothing()
+    // Known parts need no step for each prefix.
+    var known = vp[separator] == 0
+    for i in 0..<vb[x]:
+        known = known && vp[cell[va[x] + i]] == 0
+    if known:
+        let mark = bin.pos()
+        for i in 0..<vb[x]:
+            if i > 0:
+                s.emit(va[separator])
+            s.emit(va[cell[va[x] + i]])
+        return text(s.capture(mark))
+    var r = text(0)
+    for i in 0..<vb[x]:
+        if i > 0:
+            r = derive("join", r, separator, nothing())
+        r = derive("join", r, cell[va[x] + i], nothing())
+    return r
+
+func replaced_by(v: Int, pairs0: Int) -> Int
+uses io, link:
+    // Go performs one pass. Reject pairs whose results could match again.
+    var r = v
+    for i in 0..<(vb[pairs0] / 2):
+        let old = cell[va[pairs0] + i * 2]
+        let next = cell[va[pairs0] + i * 2 + 1]
+        for j in (i + 1)..<(vb[pairs0] / 2):
+            if ops.find(va[next], va[cell[va[pairs0] + j * 2]], 0) >= 0:
+                unsupported("overlapping replacer")
+        r = derive("replace", r, old, next)
+    return r
+
+func repeated(v: Int, n: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    for i in 0..<n:
+        s.emit(va[v])
+    return retagged(text(s.capture(mark)), vk[v])
+
+func text_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "NewReplacer"):
+        let r = record(0, 0, s.literal("strings.Replacer"))
+        vc[r] = 1
+        return with_field(r, s.literal("%pairs"), slice_of(at, count))
+    if s.is(name, "NewBuffer") || s.is(name, "NewBufferString") || s.is(name, "NewReader"):
+        let v = word(at, count, 0)
+        return reference(retagged(v, V_BUFFER))
+    if s.is(name, "Join"):
+        return joined(item(at, count, 0), word(at, count, 1))
+    if s.is(name, "Clone"):
+        return item(at, count, 0)
+    let a = word(at, count, 0)
+    if bad != 0:
+        return nothing()
+    if s.is(name, "TrimSpace"):
+        return retagged(derive("trim", a, nothing(), nothing()), vk[a])
+    if s.is(name, "ToLower"):
+        return retagged(derive("lower", a, nothing(), nothing()), vk[a])
+    if s.is(name, "ToUpper"):
+        return retagged(derive("upper", a, nothing(), nothing()), vk[a])
+    if s.is(name, "Fields"):
+        return worded(a)
+    if s.is(name, "Repeat"):
+        return repeated(a, vi[scalar_at(at, count, 1)] as Int)
+    if s.is(name, "IndexByte") || s.is(name, "ContainsRune") || s.is(name, "IndexRune"):
+        let mark = bin.pos()
+        emit_rune(vi[scalar_at(at, count, 1)] as Int)
+        let c = text(s.capture(mark))
+        if s.is(name, "ContainsRune"):
+            return derive("contains", a, c, nothing())
+        return derive("index", a, c, nothing())
+    let b = word(at, count, 1)
+    if bad != 0:
+        return nothing()
+    if s.is(name, "Contains"):
+        let plain = derive("contains", a, b, nothing())
+        if va[plain] == 0 && vp[a] != 0:
+            let reviewed = wording(a, b)
+            if reviewed != 0:
+                return reviewed
+        return plain
+    if s.is(name, "HasPrefix"):
+        return derive("starts", a, b, nothing())
+    if s.is(name, "HasSuffix"):
+        return derive("ends", a, b, nothing())
+    if s.is(name, "Index"):
+        return derive("index", a, b, nothing())
+    if s.is(name, "LastIndex"):
+        return derive("last", a, b, nothing())
+    if s.is(name, "Count") && va[b] != 0:
+        return derive("count", a, b, nothing())
+    if s.is(name, "Equal"):
+        return derive("eq", retagged(a, V_TEXT), retagged(b, V_TEXT), nothing())
+    if s.is(name, "EqualFold"):
+        let x = derive("lower", a, nothing(), nothing())
+        return derive("eq", x, derive("lower", b, nothing(), nothing()), nothing())
+    if s.is(name, "TrimPrefix"):
+        return retagged(derive("cut_prefix", a, b, nothing()), vk[a])
+    if s.is(name, "TrimSuffix"):
+        return retagged(derive("cut_suffix", a, b, nothing()), vk[a])
+    if s.is(name, "Trim"):
+        return retagged(derive("trim_set", a, b, nothing()), vk[a])
+    if s.is(name, "TrimLeft"):
+        return retagged(derive("trim_left", a, b, nothing()), vk[a])
+    if s.is(name, "TrimRight"):
+        return retagged(derive("trim_right", a, b, nothing()), vk[a])
+    if s.is(name, "ContainsAny"):
+        return derive("any_of", a, b, nothing())
+    if s.is(name, "IndexAny"):
+        return derive("index_any", a, b, nothing())
+    if s.is(name, "Split"):
+        return divided(a, b, 0)
+    if s.is(name, "SplitN"):
+        return divided(a, b, vi[scalar_at(at, count, 2)] as Int)
+    if s.is(name, "SplitAfter"):
+        return split_after(a, b)
+    if s.is(name, "SplitSeq"):
+        return divided(a, b, 0)
+    if s.is(name, "ReplaceAll"):
+        return retagged(derive("replace", a, b, word(at, count, 2)), vk[a])
+    if s.is(name, "Replace"):
+        let n = vi[scalar_at(at, count, 3)] as Int
+        if n < 0:
+            return retagged(derive("replace", a, b, word(at, count, 2)), vk[a])
+        if n == 1:
+            return retagged(derive("replace_one", a, b, word(at, count, 2)), vk[a])
+    if s.is(name, "Cut"):
+        let found = derive("contains", a, b, nothing())
+        decide(found)
+        if va[found] == 0:
+            return triplet(a, retagged(text(0), vk[a]), found)
+        let left = derive("index", a, b, nothing())
+        let from = derive("add", left, number(s.text(va[b]).len), nothing())
+        let end = derive("len", a, nothing(), nothing())
+        let head = retagged(derive("slice", a, number(0), left), vk[a])
+        return triplet(head, retagged(derive("slice", a, from, end), vk[a]), found)
+    if s.is(name, "CutPrefix") || s.is(name, "CutSuffix"):
+        if s.is(name, "CutPrefix"):
+            let rest = retagged(derive("cut_prefix", a, b, nothing()), vk[a])
+            return pair(rest, derive("starts", a, b, nothing()))
+        let rest = retagged(derive("cut_suffix", a, b, nothing()), vk[a])
+        return pair(rest, derive("ends", a, b, nothing()))
+    unsupported_name("text function", name)
+    return nothing()
+
+// One formatted operand. A diagnostic message may be approximate.
+var lenient: Bool
+
+func shown(v0: Int, verb: Int, depth0: Int) -> Int
+uses io, link:
+    var v = v0
+    if vk[v] == V_REF && (verb == 115 || verb == 118):
+        v = deref(v)
+    let kind = vk[v]
+    if kind == V_PRIVATE && !lenient:
+        barrier(v)
+        return text(0)
+    if verb == 113:
+        if textual(v):
+            return derive("quote", retagged(v, V_TEXT), nothing(), nothing())
+        if kind == V_ERROR:
+            let m = observed(text(va[v]), vb[v])
+            return derive("quote", m, nothing(), nothing())
+        if kind == V_INT:
+            let mark = bin.pos()
+            bin.byte0(39)
+            emit_rune(vi[v] as Int)
+            bin.byte0(39)
+            return text(s.capture(mark))
+    if kind == V_ERROR:
+        return observed(text(va[v]), vb[v])
+    if verb == 120 && textual(v):
+        return derive("hex", v, nothing(), nothing())
+    if verb == 120 && kind == V_INT && vp[v] == 0:
+        return text(hex_number(vi[v]))
+    if verb == 99 && kind == V_INT:
+        let mark = bin.pos()
+        emit_rune(vi[v] as Int)
+        return text(s.capture(mark))
+    if kind == V_TEXT || kind == V_BYTES && (verb == 115 || lenient):
+        return retagged(v, V_TEXT)
+    if kind == V_INT:
+        return derive("spell", v, nothing(), nothing())
+    if kind == V_BOOL && vp[v] == 0:
+        if va[v] != 0:
+            return text(s.literal("true"))
+        return text(s.literal("false"))
+    if kind == V_NIL:
+        return text(s.literal("<nil>"))
+    if kind == V_SLICE && depth0 < 3:
+        var r = text(s.literal("["))
+        for i in 0..<vb[v]:
+            if i > 0:
+                r = derive("join", r, text(s.literal(" ")), nothing())
+            r = derive("join", r, shown(cell[va[v] + i], verb, depth0 + 1), nothing())
+        return derive("join", r, text(s.literal("]")), nothing())
+    if lenient:
+        if kind == V_STRUCT:
+            var r = text(s.literal("{"))
+            for i in 0..<vb[v]:
+                if depth0 < 3:
+                    r = derive("join", r, text(s.join(0, " ", cn[va[v] + i])), nothing())
+                    r = derive("join", r, text(s.literal(":")), nothing())
+                    let x = shown(cell[va[v] + i], verb, depth0 + 1)
+                    r = derive("join", r, x, nothing())
+            return derive("join", r, text(s.literal("}")), nothing())
+        return text(s.literal("(value)"))
+    unsupported("formatted value")
+    return text(0)
+
+var digits: [16]Int
+
+func hex_number(n: i64) -> Int
+uses io, link:
+    var count = 0
+    var rest = n
+    while count == 0 || rest != 0i64 && count < 16:
+        digits[count] = (rest & 15i64) as Int
+        rest = (rest >> 4i64) & 1152921504606846975i64
+        count += 1
+    let mark = bin.pos()
+    for i in 0..<count:
+        let d = digits[count - 1 - i]
+        if d < 10:
+            bin.byte0(48 + d)
+        else:
+            bin.byte0(87 + d)
+    return s.capture(mark)
+
+func padded(v: Int, width: Int, fill: Int, left: Bool) -> Int
+uses io, link:
+    let n = width - s.text(va[v]).len
+    if n <= 0:
+        return v
+    if vp[v] != 0 && !lenient:
+        unsupported("padded observation")
+        return v
+    let mark = bin.pos()
+    if left:
+        s.emit(va[v])
+    for i in 0..<n:
+        bin.byte0(fill)
+    if !left:
+        s.emit(va[v])
+    return text(s.capture(mark))
+
+func format_flag(c: Int) -> Bool:
+    return c == 45 || c == 48 || c == 43 || c == 35
+
+func formatted(at: Int, count: Int) -> Int
+uses io, link:
+    let f = word(at, count, 0)
+    if bad != 0:
+        return text(0)
+    if vp[f] != 0:
+        unsupported("observed format")
+        return text(0)
+    let v = s.text(va[f])
+    var r = text(0)
+    var i = 0
+    var next = 1
+    while i < v.len && bad == 0:
+        let start = i
+        while i < v.len && w.view_byte(v, i) != 37:
+            i += 1
+        if i > start:
+            r = derive("join", r, text(s.intern(paths.slice(v, start, i))), nothing())
+        if i >= v.len:
+            break
+        i += 1
+        var fill = 32
+        var left = false
+        var width = 0
+        while format_flag(w.view_byte(v, i)):
+            if w.view_byte(v, i) == 45:
+                left = true
+            else if w.view_byte(v, i) == 48:
+                fill = 48
+            else if !lenient && w.view_byte(v, i) == 35:
+                unsupported("alternate format")
+            i += 1
+        while w.view_byte(v, i) >= 48 && w.view_byte(v, i) <= 57:
+            width = width * 10 + w.view_byte(v, i) - 48
+            i += 1
+        let verb = w.view_byte(v, i)
+        i += 1
+        if verb == 37:
+            r = derive("join", r, text(s.literal("%")), nothing())
+            continue
+        if verb != 100 && verb != 115 && verb != 118 && verb != 113 && verb != 120 &&
+           verb != 99 && verb != 119 && verb != 116 && !lenient:
+            unsupported("format verb")
+            break
+        if next >= count:
+            unsupported("format operands")
+            break
+        var used = verb
+        if verb == 119:
+            used = 118
+        let x = shown(cell[at + next], used, 0)
+        next += 1
+        r = derive("join", r, padded(x, width, fill, left), nothing())
+    return r
+
+func printed(at: Int, count: Int, lines: Bool) -> Int
+uses io, link:
+    var r = text(0)
+    for i in 0..<count:
+        if i > 0 && lines:
+            r = derive("join", r, text(s.literal(" ")), nothing())
+        r = derive("join", r, shown(cell[at + i], 118, 0), nothing())
+    if lines:
+        r = derive("join", r, text(s.literal("\n")), nothing())
+    return r
+
+func appended(ref: Int, more: Int) -> Int
+uses io, link:
+    if vk[ref] != V_REF:
+        return unsupported("writer")
+    let old = load(ref)
+    if vk[old] != V_BUFFER && vk[old] != V_NIL:
+        return unsupported("writer kind")
+    let next = derive("join", retagged(old, V_TEXT), retagged(more, V_TEXT), nothing())
+    return save(ref, retagged(next, V_BUFFER))
+
+func format_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "Sprintf"):
+        return formatted(at, count)
+    if s.is(name, "Errorf"):
+        let m = formatted(at, count)
+        let e = failure(va[m])
+        vb[e] = vp[m]
+        return e
+    if s.is(name, "Sprint"):
+        return printed(at, count, false)
+    if s.is(name, "Sprintln"):
+        return printed(at, count, true)
+    if count > 0 && (s.is(name, "Fprintf") || s.is(name, "Fprint") || s.is(name, "Fprintln")):
+        var m = 0
+        if s.is(name, "Fprintf"):
+            m = formatted(at + 1, count - 1)
+        else:
+            m = printed(at + 1, count - 1, s.is(name, "Fprintln"))
+        appended(cell[at], m)
+        return pair(length_of(m), nothing())
+    unsupported_name("fmt function", name)
+    return nothing()
+
+func path_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "Glob"):
+        return globbed(word(at, count, 0))
+    if s.is(name, "WalkDir") || s.is(name, "Walk"):
+        return walk(at, count)
+    if s.is(name, "Join"):
+        var r = 0
+        for i in 0..<count:
+            let v = pinned(word(at, count, i))
+            if va[v] != 0:
+                if r == 0:
+                    r = va[v]
+                else:
+                    r = s.join(r, "/", va[v])
+        if r == 0:
+            return text(0)
+        return text(paths.clean(s.text(r)))
+    var v2 = word(at, count, 0)
+    if bad != 0:
+        return nothing()
+    if s.is(name, "FromSlash") || s.is(name, "ToSlash"):
+        return v2
+    if vp[v2] != 0:
+        if s.is(name, "Base"):
+            return derive("leaf", v2, nothing(), nothing())
+        v2 = pinned(v2)
+    if s.is(name, "Dir"):
+        if ops.find(va[v2], s.literal("/"), 0) < 0:
+            return text(s.literal("."))
+        return text(paths.parent(va[v2]))
+    if s.is(name, "Base"):
+        return text(paths.leaf(va[v2]))
+    if s.is(name, "Clean"):
+        return text(paths.clean(s.text(va[v2])))
+    if s.is(name, "Ext"):
+        let leaf = s.text(paths.leaf(va[v2]))
+        var i = leaf.len - 1
+        while i >= 0 && w.view_byte(leaf, i) != 46:
+            i -= 1
+        if i < 0:
+            return text(0)
+        return text(s.intern(paths.slice(leaf, i, leaf.len)))
+    if s.is(name, "IsAbs"):
+        return truth(w.view_byte(s.text(va[v2]), 0) == 47)
+    if s.is(name, "Abs"):
+        return pair(text(located(va[v2])), nothing())
+    if s.is(name, "EvalSymlinks"):
+        return pair(v2, nothing())
+    if s.is(name, "Rel"):
+        let to = word(at, count, 1)
+        return pair(text(paths.relative(va[v2], va[to])), nothing())
+    unsupported_name("filepath function", name)
+    return nothing()
+
+func error_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "New"):
+        let v = word(at, count, 0)
+        let e = failure(va[v])
+        vb[e] = vp[v]
+        return e
+    let v2 = item(at, count, 0)
+    if s.is(name, "As"):
+        let target = item(at, count, 1)
+        if vk[target] != V_REF:
+            unsupported("errors.As target")
+            return nothing()
+        let slot = load(target)
+        let shape = vt[slot]
+        if vk[v2] == V_ERROR && shape != 0 && nk[shape] == N_STAR &&
+           s.is(external(na[shape]), "exec.ExitError") && vc[v2] != 0:
+            save(target, v2)
+            return truth(true)
+        if vk[v2] == V_NIL:
+            return truth(false)
+        unsupported("errors.As")
+        return nothing()
+    unsupported_name("errors function", name)
+    return nothing()
+
+func number_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "Itoa"):
+        return derive("spell", scalar_at(at, count, 0), nothing(), nothing())
+    if s.is(name, "FormatInt") || s.is(name, "FormatUint"):
+        if vi[scalar_at(at, count, 1)] == 10i64:
+            return derive("spell", scalar_at(at, count, 0), nothing(), nothing())
+    if s.is(name, "Quote"):
+        return derive("quote", word(at, count, 0), nothing(), nothing())
+    if s.is(name, "FormatBool"):
+        return shown(item(at, count, 0), 118, 0)
+    if s.is(name, "Atoi") || s.is(name, "ParseInt") || s.is(name, "ParseUint"):
+        let v = word(at, count, 0)
+        if !s.is(name, "Atoi") && vi[scalar_at(at, count, 1)] != 10i64:
+            let base = vi[scalar_at(at, count, 1)]
+            if vp[v] != 0 || base != 16i64 && base != 0i64:
+                unsupported("number base")
+                return nothing()
+            var digits0 = va[v]
+            if base == 16i64:
+                digits0 = s.join(0, "0x", digits0)
+            return pair(integer(integral(digits0)), nothing())
+        let n = derive("integer", v, nothing(), nothing())
+        let back = derive("spell", n, nothing(), nothing())
+        let good = derive("eq", back, retagged(v, V_TEXT), nothing())
+        var e = nothing()
+        if va[good] == 0:
+            e = failure(s.literal("invalid syntax"))
+        return pair(n, observed(e, vp[good]))
+    unsupported_name("strconv function", name)
+    return nothing()
+
+func slice_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    let x = deref(item(at, count, 0))
+    if s.is(name, "Strings") || s.is(name, "Sort"):
+        if vk[x] != V_SLICE:
+            return nothing()
+        if tracked(x, 0):
+            // The recorded order holds only for the recorded elements.
+            if vp[x] != 0:
+                decide(derive("eq", length_of(x), number(vb[x]), nothing()))
+                vp[x] = 0
+            for i in 0..<vb[x]:
+                if is_private(cell[va[x] + i]):
+                    return barrier(cell[va[x] + i])
+                cell[va[x] + i] = pinned(cell[va[x] + i])
+        for i in 1..<vb[x]:
+            let v = cell[va[x] + i]
+            var j = i - 1
+            while j >= 0 && s.compare(va[cell[va[x] + j]], va[v]) > 0:
+                cell[va[x] + j + 1] = cell[va[x] + j]
+                j -= 1
+            cell[va[x] + j + 1] = v
+            if !textual(v):
+                unsupported("sorted kind")
+        return nothing()
+    if s.is(name, "Equal"):
+        return deep_equal(x, deref(item(at, count, 1)))
+    if s.is(name, "Clone"):
+        if vk[x] == V_NIL:
+            return x
+        let n = vb[x]
+        let to = space(n)
+        for i in 0..<n:
+            cell[to + i] = cell[va[x] + i]
+        return observed(slice_of(to, n), vp[x])
+    if s.is(name, "Contains") || s.is(name, "Index"):
+        let wanted = item(at, count, 1)
+        if vk[x] == V_SLICE:
+            if vp[x] != 0:
+                decide(derive("eq", length_of(x), number(vb[x]), nothing()))
+            for i in 0..<vb[x]:
+                let same0 = compare_values(cell[va[x] + i], wanted)
+                decide(same0)
+                if va[same0] != 0:
+                    if s.is(name, "Index"):
+                        return number(i)
+                    return truth(true)
+        if s.is(name, "Index"):
+            return number(-1)
+        return truth(false)
+    if s.is(name, "Slice") || s.is(name, "SliceStable"):
+        return ordered_by(x, item(at, count, 1), true)
+    if s.is(name, "SortFunc") || s.is(name, "SortStableFunc"):
+        return ordered_by(x, item(at, count, 1), false)
+    if s.is(name, "ContainsFunc"):
+        if vk[x] == V_SLICE:
+            for i in 0..<vb[x]:
+                let hit = invoke(item(at, count, 1), va[x] + i, 1, 0)
+                if !live():
+                    return nothing()
+                decide(hit)
+                if va[hit] != 0:
+                    return truth(true)
+        return truth(false)
+    unsupported_name("slice function", name)
+    return nothing()
+
+func duration(name: Int) -> Int
+uses io, link:
+    if s.is(name, "Nanosecond"):
+        return number(1)
+    if s.is(name, "Microsecond"):
+        return number(1000)
+    if s.is(name, "Millisecond"):
+        return number(1000000)
+    if s.is(name, "Second"):
+        return number(1000000000)
+    if s.is(name, "Minute"):
+        return integer(60000000000i64)
+    return 0
+
+// Values of packages, resolved without a call.
+func constant(name: Int) -> Int
+uses io, link:
+    let v = s.text(name)
+    if files.suffix(v, 0).len > 5 && ops.find(name, s.literal("time."), 0) == 0:
+        return duration(ops.cut(name, 5, v.len))
+    if s.is(name, "runtime.GOOS"):
+        return text(s.literal("linux"))
+    if s.is(name, "runtime.GOARCH"):
+        return text(s.literal("amd64"))
+    if s.is(name, "os.PathSeparator") || s.is(name, "filepath.Separator"):
+        return number(47)
+    if s.is(name, "base64.StdEncoding"):
+        return opaque("base64.StdEncoding")
+    if s.is(name, "binary.LittleEndian"):
+        return opaque("binary.LittleEndian")
+    if s.is(name, "os.PathListSeparator") || s.is(name, "filepath.ListSeparator"):
+        return number(58)
+    if s.is(name, "io.EOF"):
+        return failure(s.literal("EOF"))
+    if s.is(name, "filepath.SkipDir") || s.is(name, "fs.SkipDir"):
+        return opaque("filepath.SkipDir")
+    if s.is(name, "context.DeadlineExceeded"):
+        return opaque("context.DeadlineExceeded")
+    if s.is(name, "context.Canceled"):
+        return opaque("context.Canceled")
+    if s.is(name, "os.ErrNotExist") || s.is(name, "fs.ErrNotExist"):
+        return opaque("os.ErrNotExist")
+    if s.is(name, "binary.BigEndian"):
+        return opaque("binary.BigEndian")
+    if s.is(name, "os.Args"):
+        return process_arguments()
+    if ops.find(name, s.literal("syscall."), 0) == 0 || ops.find(name, s.literal("unix."), 0) == 0:
+        if !calling:
+            return private(name)
+    if ops.find(name, s.literal("cc."), 0) == 0:
+        return compiler_constant(ops.cut(name, 3, v.len))
+    return 0
+
+func builtin(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "len"):
+        return length_of(deref(item(at, count, 0)))
+    if s.is(name, "cap"):
+        return length_of(deref(item(at, count, 0)))
+    if s.is(name, "append"):
+        let x = deref(item(at, count, 0))
+        if vk[x] == V_BYTES || vk[x] == V_TEXT:
+            return extended(x, at + 1, count - 1)
+        if vk[x] == V_NIL && count == 2 && textual(cell[at + 1]) && vk[cell[at + 1]] == V_BYTES &&
+           spread_bytes:
+            return retagged(cell[at + 1], V_BYTES)
+        if vk[x] == V_NIL && vt[x] != 0 && nk[vt[x]] == T_ARRAY && byte_type(nb[vt[x]]):
+            return extended(retagged(text(0), V_BYTES), at + 1, count - 1)
+        var n = 0
+        if vk[x] == V_SLICE:
+            n = vb[x]
+        else if vk[x] != V_NIL:
+            unsupported("appended value")
+            return nothing()
+        let to = space(n + count - 1)
+        for i in 0..<n:
+            cell[to + i] = cell[va[x] + i]
+        for i in 1..<count:
+            cell[to + n + i - 1] = cell[at + i]
+        let r = slice_of(to, n + count - 1)
+        if vp[x] != 0:
+            let grown = derive("add", length_of(x), number(count - 1), nothing())
+            observed(r, vp[grown])
+        return r
+    if s.is(name, "make"):
+        let ty = item(at, count, 0)
+        let shape = resolve(va[ty], vb[ty])
+        if nk[shape] == T_MAP:
+            return map_new()
+        if nk[shape] == T_ARRAY:
+            let n = vi[scalar_at(at, count, 1)] as Int
+            if byte_type(nb[shape]):
+                return bytes(zeros(n))
+            let to = space(n)
+            for i in 0..<n:
+                cell[to + i] = zero(nb[shape], vb[ty])
+            return slice_of(to, n)
+        if nk[shape] == T_CHAN:
+            return channel()
+        unsupported("make")
+        return nothing()
+    if s.is(name, "new"):
+        let ty = item(at, count, 0)
+        return reference(zero(va[ty], vb[ty]))
+    if s.is(name, "close"):
+        let ch = deref(item(at, count, 0))
+        if vk[ch] == V_CHAN:
+            cell[va[ch] + 2] = 1
+        return nothing()
+    if s.is(name, "delete"):
+        edits += 1
+        let m = item(at, count, 0)
+        let e = map_find(m, item(at, count, 1))
+        if e != 0:
+            cell[va[m] + 1] = 1
+            var before = cell[va[m]]
+            if before == e:
+                cell[va[m]] = cn[e]
+            else:
+                while cn[before] != e:
+                    before = cn[before]
+                cn[before] = cn[e]
+        return nothing()
+    if s.is(name, "min") || s.is(name, "max"):
+        var best = scalar_at(at, count, 0)
+        for i in 1..<count:
+            let v = scalar_at(at, count, i)
+            if s.is(name, "min") && vi[v] < vi[best] || s.is(name, "max") && vi[v] > vi[best]:
+                best = v
+        return best
+    unsupported_name("builtin", name)
+    return nothing()
+
+var spread_bytes: Bool
+
+func extended(x: Int, at: Int, count: Int) -> Int
+uses io, link:
+    var r = retagged(x, V_TEXT)
+    for i in 0..<count:
+        let v = cell[at + i]
+        if textual(v):
+            r = derive("join", r, retagged(v, V_TEXT), nothing())
+        else if vk[v] == V_INT && vp[v] == 0:
+            let mark = bin.pos()
+            bin.byte0((vi[v] & 255i64) as Int)
+            r = derive("join", r, text(s.capture(mark)), nothing())
+        else if vk[v] == V_INT:
+            // An observed character keeps its text form.
+            r = derive("join", r, derive("spell_byte", v, nothing(), nothing()), nothing())
+        else:
+            unsupported("appended byte")
+    return retagged(r, V_BYTES)
+
+func private_argument(at: Int, count: Int) -> Int
+uses io, link:
+    for i in 0..<count:
+        if is_private(cell[at + i]):
+            return deref(cell[at + i])
+    return 0
+
+func byte_buffer(v: Int) -> Bool
+uses io, link:
+    let x = deref(v)
+    return textual(x) || vk[x] == V_NIL && vt[x] != 0 && nk[vt[x]] == T_ARRAY &&
+        byte_type(nb[vt[x]])
+
+func library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    let dot = ops.find(name, s.literal("."), 0)
+    var shown = count
+    if s.is(name, "cc.RunStdio") && count > 3:
+        // The workspace resolver of the server belongs to the command.
+        shown = 3
+    let hidden = private_argument(at, shown)
+    if hidden != 0:
+        if dot < 0:
+            if s.is(name, "append") || s.is(name, "new") || s.is(name, "make"):
+                if !is_private(cell[at]) && !byte_buffer(cell[at]):
+                    return builtin(name, at, count)
+            return hidden
+        if ops.find(name, s.literal("os."), 0) == 0 || ops.find(name, s.literal("exec."), 0) == 0 ||
+           ops.find(name, s.literal("fmt.F"), 0) == 0 ||
+           ops.find(name, s.literal("cc.Build"), 0) == 0:
+            barrier(hidden)
+            return nothing()
+        return hidden
+    if dot < 0:
+        return builtin(name, at, count)
+    let pkg = ops.cut(name, 0, dot)
+    let member0 = ops.cut(name, dot + 1, s.text(name).len)
+    if s.is(pkg, "strings") || s.is(pkg, "bytes"):
+        return text_library(member0, at, count)
+    if s.is(pkg, "fmt"):
+        return format_library(member0, at, count)
+    if s.is(pkg, "filepath") || s.is(pkg, "path"):
+        return path_library(member0, at, count)
+    if s.is(pkg, "errors"):
+        if s.is(member0, "Is"):
+            return error_is(item(at, count, 0), item(at, count, 1))
+        return error_library(member0, at, count)
+    if s.is(pkg, "strconv"):
+        return number_library(member0, at, count)
+    if s.is(pkg, "slices") || s.is(pkg, "sort"):
+        return slice_library(member0, at, count)
+    if s.is(name, "bufio.NewReader") && vk[cell[at]] == V_REF &&
+       vk[load(cell[at])] == V_BUFFER:
+        return cell[at]
+    if s.is(name, "reflect.DeepEqual"):
+        return deep_equal(item(at, count, 0), item(at, count, 1))
+    if s.is(name, "utf8.Valid") || s.is(name, "utf8.ValidString"):
+        return derive("utf8", word(at, count, 0), nothing(), nothing())
+    if s.is(name, "sha256.Sum256"):
+        return retagged(derive("digest", word(at, count, 0), nothing(), nothing()), V_BYTES)
+    if s.is(name, "hex.EncodeToString"):
+        return derive("hex", word(at, count, 0), nothing(), nothing())
+    if s.is(name, "time.Duration"):
+        return item(at, count, 0)
+    if s.is(name, "close"):
+        return nothing()
+    if s.is(name, "time.After") || s.is(name, "time.Now"):
+        return channel()
+    if s.is(name, "context.Background") || s.is(name, "context.TODO"):
+        return opaque("context")
+    if s.is(name, "context.WithTimeout") || s.is(name, "context.WithCancel"):
+        return pair(opaque("context"), value(V_NATIVE, s.literal("time.stop"), 0, 0))
+    if s.is(name, "runtime.Version"):
+        return text(s.literal("go1.26.5"))
+    if s.is(name, "runtime.NumCPU"):
+        return number(4)
+    if s.is(name, "exec.LookPath") && host_tool(va[item(at, count, 0)]):
+        let place = s.join(s.literal("/usr/bin"), "/", va[item(at, count, 0)])
+        return pair(text(place), nothing())
+    if s.is(name, "exec.LookPath") && s.is(va[item(at, count, 0)], "node"):
+        // Native runs have no Node. The behavior needs a reviewed native test.
+        return private(s.literal("host tool node"))
+    if s.is(name, "ctarget.Parse"):
+        return target_record(item(at, count, 0))
+    if s.is(name, "ctarget.Host") || s.is(name, "target.Host"):
+        var own = record(0, 0, s.literal("target.Target"))
+        vc[own] = 1
+        own = with_field(own, s.literal("Triple"), text(s.literal("linux-x64")))
+        own = with_field(own, s.literal("ExeExt"), text(0))
+        return pair(own, truth(true))
+    if s.is(name, "cc.findRepoRoot"):
+        return pair(text(t.repo()), nothing())
+    if s.is(name, "exec.LookPath"):
+        // The replay has no command search path.
+        if s.is(va[item(at, count, 0)], "go") || tool_package():
+            return private(s.join(s.literal("host tool"), " ", va[item(at, count, 0)]))
+        return pair(text(0), failure(s.literal("executable file not found in $PATH")))
+    if s.is(name, "utf8.ValidRune"):
+        let c = vi[scalar_at(at, count, 0)]
+        return truth(c >= 0i64 && c < 55296i64 || c > 57343i64 && c < 1114112i64)
+    if s.is(name, "runtime.LockOSThread") || s.is(name, "runtime.UnlockOSThread"):
+        return nothing()
+    if s.is(name, "sync.done") || s.is(name, "time.stop"):
+        return nothing()
+    if s.is(name, "io.ReadAll"):
+        let r = item(at, count, 0)
+        return pair(retagged(load(r), V_BYTES), nothing())
+    if s.is(name, "io.WriteString"):
+        appended(item(at, count, 0), word(at, count, 1))
+        return pair(length_of(word(at, count, 1)), nothing())
+    if s.is(name, "json.Valid"):
+        return derive("json_valid", word(at, count, 0), nothing(), nothing())
+    if s.is(name, "json.Unmarshal"):
+        return unmarshal(word(at, count, 0), item(at, count, 1))
+    if s.is(name, "json.MarshalIndent"):
+        let start = s.join(s.literal("\n"), "", va[word(at, count, 1)])
+        return pair(document_of(item(at, count, 0), start, va[word(at, count, 2)]), nothing())
+    if s.is(name, "sync.OnceValue") || s.is(name, "sync.OnceValues") || s.is(name, "sync.OnceFunc"):
+        return item(at, count, 0)
+    if s.is(name, "json.Marshal"):
+        return marshal(item(at, count, 0))
+    if s.is(pkg, "syscall") || s.is(pkg, "unsafe") || s.is(pkg, "synctest") ||
+       s.is(pkg, "debug") || s.is(pkg, "reflect") || s.is(pkg, "time") || s.is(pkg, "token") ||
+       s.is(pkg, "parser") || s.is(pkg, "ast") || s.is(pkg, "types") || s.is(pkg, "flag") ||
+       s.is(pkg, "unix") || s.is(pkg, "debugelf"):
+        // Facilities of the reference toolchain or its host process.
+        return private(name)
+    return host_library(name, pkg, member0, at, count)
+
+func target_record(name: Int) -> Int
+uses io, link:
+    // Only the triple and the executable suffix are public.
+    let triple = va[name]
+    var own = record(0, 0, s.literal("target.Target"))
+    vc[own] = 1
+    if !textual(name) || vp[name] != 0 || !s.is(triple, "linux-x64") &&
+       !s.is(triple, "linux-x86") && !s.is(triple, "linux-x32") && !s.is(triple, "windows-x64") &&
+       !s.is(triple, "macos-x64") && !s.is(triple, "wasm32-web") && !s.is(triple, "wasm32-wasi"):
+        return private(s.literal("ctarget.Parse"))
+    var suffix = 0
+    if s.is(triple, "windows-x64"):
+        suffix = s.literal(".exe")
+    else if ops.find(triple, s.literal("wasm"), 0) == 0:
+        suffix = s.literal(".wasm")
+    own = with_field(own, s.literal("Triple"), name)
+    own = with_field(own, s.literal("ExeExt"), text(suffix))
+    return pair(own, nothing())
+
+func error_is(e: Int, target: Int) -> Int
+uses io, link:
+    if vk[e] == V_NIL:
+        return truth(vk[target] == V_NIL)
+    if vk[target] == V_OPAQUE && s.is(va[target], "os.ErrNotExist") && vc[e] < 0:
+        return absent_error(e)
+    if vk[target] == V_OPAQUE && ops.find(va[target], s.literal("context."), 0) == 0:
+        if vc[e] > 0:
+            return derive("eq", code_of(vc[e]), number(act.EXPIRED), nothing())
+        return truth(false)
+    if vk[target] == V_ERROR && vp[e] == 0:
+        return truth(e == target)
+    unsupported("errors.Is")
+    return nothing()
+
+func absent_error(e: Int) -> Int
+uses io, link:
+    // File operations store the negative operation number.
+    let status = code_of(0 - vc[e])
+    return derive("eq", status, number(2), nothing())
+
+// Decode into the declared shape. Missing members keep their zero value.
+func unmarshal(data: Int, target: Int) -> Int
+uses io, link:
+    if vk[target] != V_REF:
+        unsupported("decode target")
+        return nothing()
+    let good = derive("json_valid", data, nothing(), nothing())
+    if va[good] != 0:
+        save(target, decoded(load(target), retagged(data, V_TEXT), 0, 0))
+        return observed(nothing(), vp[good])
+    return observed(failure(s.literal("invalid JSON")), vp[good])
+
+func json_field(tag: Int, name: Int) -> Int
+uses io, link:
+    let mark0 = s.literal("json:\"")
+    let start = ops.find(tag, mark0, 0)
+    if start < 0:
+        return name
+    let from = start + s.text(mark0).len
+    let v = s.text(tag)
+    var end = from
+    while end < v.len && w.view_byte(v, end) != 34 && w.view_byte(v, end) != 44:
+        end += 1
+    if end == from:
+        return name
+    return ops.cut(tag, from, end)
+
+func step(path: Int, next: Int) -> Int
+uses io, link:
+    var name = next
+    if ops.find(name, s.literal("~"), 0) >= 0:
+        name = ops.replaced(name, s.literal("~"), s.literal("~0"), -1)
+    if ops.find(name, s.literal("/"), 0) >= 0:
+        name = ops.replaced(name, s.literal("/"), s.literal("~1"), -1)
+    if path == 0:
+        return name
+    return s.join(path, "/", name)
+
+func decoded(shape: Int, data: Int, path: Int, level0: Int) -> Int
+uses io, link:
+    let at = text(path)
+    let kind = vk[shape]
+    if level0 > 24 || bad != 0:
+        unsupported("JSON depth")
+        return nothing()
+    if kind == V_TEXT:
+        return derive("json_text", data, at, nothing())
+    if kind == V_INT:
+        return derive("json_int", data, at, nothing())
+    if kind == V_BOOL:
+        return derive("json_true", data, at, nothing())
+    if kind == V_REF:
+        return reference(decoded(load(shape), data, path, level0 + 1))
+    if kind == V_STRUCT && vc[shape] == 0:
+        var r = shape
+        for i in 0..<vb[shape]:
+            let name = cn[va[shape] + i]
+            let label = json_field(ct[va[shape] + i], name)
+            let inner = cell[va[shape] + i]
+            if !s.is(label, "-"):
+                r = with_field(r, name, decoded(inner, data, step(path, label), level0 + 1))
+        return r
+    if kind == V_NIL:
+        let ty = vt[shape]
+        let env = vc[shape]
+        if ty != 0 && nk[ty] == N_STAR:
+            let there = derive("json_kind", data, at, nothing())
+            decide(derive("eq", there, number(vi[there] as Int), nothing()))
+            if vi[there] == 0i64 || vi[there] == 7i64:
+                return shape
+            return reference(decoded(zero(na[ty], env), data, path, level0 + 1))
+        if ty != 0 && (nk[ty] == T_ARRAY || nk[ty] == T_MAP):
+            return collection(ty, env, data, path, level0)
+        if ty != 0 && (nk[ty] == T_ANY || is_name(ty, "any")):
+            return dynamic(data, path, level0)
+    if kind == V_STRUCT && ops.find(vt[shape], s.literal("cc."), 0) == 0 && vi[shape] != 0i64:
+        return schema_of(shape, data, path, level0)
+    if kind == V_FLOAT:
+        return derive("json_text", data, at, nothing())
+    if kind == V_SLICE:
+        // A fixed array decodes in place.
+        let n = vb[shape]
+        let to = space(n)
+        for i in 0..<n:
+            let next = step(path, ops.spelled(i as i64))
+            cell[to + i] = decoded(cell[va[shape] + i], data, next, level0 + 1)
+        return slice_of(to, n)
+    unsupported("decoded kind")
+    return nothing()
+
+func collection(ty: Int, env: Int, data: Int, path: Int, level0: Int) -> Int
+uses io, link:
+    let at = text(path)
+    let total = derive("json_length", data, at, nothing())
+    let n = vi[total] as Int
+    if nk[ty] == T_ARRAY:
+        if byte_type(nb[ty]):
+            unsupported("decoded bytes")
+            return nothing()
+        let to = space(n)
+        for i in 0..<n:
+            let next = step(path, ops.spelled(i as i64))
+            cell[to + i] = decoded(zero(nb[ty], env), data, next, level0 + 1)
+        return observed(slice_of(to, n), vp[total])
+    let m = map_new()
+    for i in 0..<n:
+        let name = derive("json_name", data, at, number(i))
+        let inner = decoded(zero(nb[ty], env), data, step(path, va[name]), level0 + 1)
+        map_put(m, text(va[name]), inner)
+    cell[va[m] + 1] = 0
+    return observed(m, vp[total])
+
+func dynamic(data: Int, path: Int, level0: Int) -> Int
+uses io, link:
+    let v = dynamic_value(data, path, level0)
+    if vp[v] != 0 && xk[vp[v]] == X_CALL:
+        // Retain the document of a decoded value for another encoding.
+        let origin = expr(X_TEXT, 0, data, 0)
+        xc[vp[v]] = origin
+    return v
+
+func dynamic_value(data: Int, path: Int, level0: Int) -> Int
+uses io, link:
+    let at = text(path)
+    let kind = vi[derive("json_kind", data, at, nothing())]
+    if kind == 3i64:
+        return derive("json_text", data, at, nothing())
+    if kind == 4i64:
+        return derive("json_int", data, at, nothing())
+    if kind == 5i64 || kind == 6i64:
+        return derive("json_true", data, at, nothing())
+    if kind == 7i64 || kind == 0i64:
+        return observed(nothing(), vp[derive("json_kind", data, at, nothing())])
+    let total = derive("json_length", data, at, nothing())
+    let n = vi[total] as Int
+    if kind == 1i64:
+        let to = space(n)
+        for i in 0..<n:
+            cell[to + i] = dynamic(data, step(path, ops.spelled(i as i64)), level0 + 1)
+        return observed(slice_of(to, n), vp[total])
+    let m = map_new()
+    for i in 0..<n:
+        let name = derive("json_name", data, at, number(i))
+        map_put(m, text(va[name]), dynamic(data, step(path, va[name]), level0 + 1))
+    cell[va[m] + 1] = 0
+    return observed(m, vp[total])
+
+// Record why a decoded map or interface has the observed shape.
+func shape_source(x: Int, name: borrow String) -> Bool
+uses io, link:
+    return x != 0 && xk[x] == X_CALL && s.is(xi[x] as Int, name)
+
+func note_member(m: Int, key: Int, found: Bool) -> Int
+uses io, link:
+    let x = vp[m]
+    if !shape_source(x, "json_length") || !textual(key):
+        return unsupported("observed map lookup")
+    let data = observed(text(0), xa[x])
+    let where = observed(text(0), xb[x])
+    if xk[xb[x]] != X_TEXT:
+        return unsupported("observed map path")
+    let at = step(xa[xb[x]], va[key])
+    if cell[va[m] + 1] != 0:
+        let known = derive("json_kind", data, text(at), nothing())
+        if (vi[known] != 0i64) != found:
+            // The test itself added or removed this member.
+            return 0
+    let k = expr(X_CALL, vp[data], expr(X_TEXT, at, 0, 0), expr(X_TEXT, 0, 0, 0))
+    xi[k] = s.literal("json_kind") as i64
+    let none0 = expr(X_NUMBER, 0, 0, 0)
+    let test0 = expr(X_CALL, k, none0, expr(X_TEXT, 0, 0, 0))
+    xi[test0] = s.literal("eq") as i64
+    return atom(test0, !found)
+
+func note_kind(v: Int) -> Int
+uses io, link:
+    let x = vp[v]
+    if shape_source(x, "json_kind"):
+        return 0
+    var expected = 0
+    if shape_source(x, "json_text"):
+        expected = 3
+    else if shape_source(x, "json_int"):
+        expected = 4
+    else if shape_source(x, "json_true") || shape_source(x, "json_length"):
+        return 0
+    else:
+        return decide(compare_values(v, nothing()))
+    let k = expr(X_CALL, xa[x], xb[x], expr(X_TEXT, 0, 0, 0))
+    xi[k] = s.literal("json_kind") as i64
+    let want = expr(X_NUMBER, 0, 0, 0)
+    xi[want] = expected as i64
+    let test0 = expr(X_CALL, k, want, expr(X_TEXT, 0, 0, 0))
+    xi[test0] = s.literal("eq") as i64
+    return atom(test0, true)
+
+func marshal(v: Int) -> Int
+uses io, link:
+    let x = deref(v)
+    if textual(x) && vp[x] == 0 && vk[x] == V_TEXT:
+        return pair(retagged(derive("json_quote", x, nothing(), nothing()), V_BYTES), nothing())
+    if vk[x] != V_STRUCT || vc[x] == 0:
+        return pair(document_of(x, 0, 0), nothing())
+    if vk[x] == V_STRUCT && s.is(vt[x], "cc.Diagnostic"):
+        let data = member(x, "%json")
+        return pair(retagged(derive("json_compact", data, nothing(), nothing()), V_BYTES),
+            nothing())
+    return pair(private(s.join(s.literal("json.Marshal"), " ", vt[x])), nothing())

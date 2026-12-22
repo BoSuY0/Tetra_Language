@@ -100,10 +100,7 @@ uses io:
     let id = host.target_id()
     let mask = selection(id)
     if mask == 0:
-        if !host.wasm() && !platforms.probe(id):
-            diagnostic.mark(3003)
-            let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
-            return host.error_status(2, "cannot run tests for target ", str.text(detail))
+        platforms.require_host("cannot run tests for target ")
         return -1
     let hosted = id == 14 || id == 15 || id == 1 || id == 6 || id == 7
     let all = mask & (host.ALL_SUITES | host.BRUTAL) != 0

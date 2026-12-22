@@ -1,0 +1,152 @@
+// Run every official Unicode 17 bidi, line-break and grapheme row against the
+// public text model, then prove that changed expectations are rejected.
+module native_unicode
+
+import backend_tool as t
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import runtime.inflate as inflate
+
+const FIXTURES: String = "tools/unicodegen/testdata/17.0.0"
+
+var failures: Int
+var controls: Int
+
+func fixture(name: borrow String, pin: borrow String) -> Int
+uses io:
+    let folder = paths.join(t.repo(), s.literal(FIXTURES))
+    let data = paths.read(paths.join(folder, s.literal(name)))
+    t.require(s.is(content.hash(s.text(data)), pin), "unreviewed Unicode rows")
+    return data
+
+func expand(data: Int) -> Int
+uses io:
+    var text = w.allocate(16777216)
+    let n = inflate.decompress(s.text(data), text)
+    return s.intern(w.view(text, 0, n))
+
+func check(mode: borrow String, rows: Int, status: Int, want: borrow String) -> Int
+uses io, link:
+    t.write("rows.txt", rows)
+    var cmd = t.command(t.path_in("rows"))
+    t.arg(cmd, mode)
+    t.path(cmd, t.path_in("rows.txt"))
+    let got = t.run(cmd, status)
+    if s.is(got, want) && t.err() == 0:
+        return 1
+    failures += 1
+    let at = bin.pos()
+    bin.raw("FAIL ")
+    bin.raw(mode)
+    bin.raw(": want ")
+    bin.raw(want)
+    bin.raw(", got ")
+    s.emit(got)
+    bin.byte0(10)
+    bin.send_from(2, at)
+    return bin.rewind(at)
+
+func data_row(v: w.View) -> Bool:
+    return v.len > 0 && w.view_byte(v, 0) != 35
+
+func edit(rows: Int, row: Int, count: Int, old: borrow String, new: borrow String) -> Int
+uses io:
+    // Keep the first rows and replace one exact row.
+    let v = s.text(rows)
+    let mark = bin.pos()
+    var at = 0
+    var n = 0
+    while at < v.len && n < count:
+        let line = paths.slice(v, at, lines.end(v, at))
+        at += line.len + 1
+        if data_row(line):
+            if n == row:
+                t.require(line.len >= old.len && bin.compare(paths.slice(line, 0, old.len),
+                    w.text_view(old)) == 0, "stale Unicode control row")
+                bin.raw(new)
+                bin.append(paths.slice(line, old.len, line.len))
+            else:
+                bin.append(line)
+            bin.byte0(10)
+            n += 1
+    t.require(n == count, "missing Unicode control row")
+    return s.capture(mark)
+
+func control(
+    mode: borrow String, rows: Int, row: Int, count: Int,
+    old: borrow String, new: borrow String, want: borrow String
+) -> Int
+uses io, link:
+    controls += 1
+    return check(mode, edit(rows, row, count, old, new), 1, want)
+
+func malformed(mode: borrow String, row: borrow String) -> Int
+uses io, link:
+    controls += 1
+    return check(mode, s.join(s.literal(row), "\n", 0), 1, "malformed 0\n")
+
+func main() -> Int
+uses io, link:
+    t.open("unicode", 2)
+    let exe = t.path_in("rows")
+    var make = t.command(t.cc())
+    t.arg(make, "build")
+    t.arg(make, "--no-incremental")
+    t.arg(make, "-O2")
+    t.arg(make, "-I")
+    t.path(make, t.repo())
+    t.arg(make, "-I")
+    t.path(make, paths.join(t.repo(), s.literal("tetra-compiler")))
+    t.arg(make, "-I")
+    t.path(make, paths.join(t.repo(), s.literal("packages/tetra-surface")))
+    t.arg(make, "-o")
+    t.path(make, exe)
+    t.path(make, paths.join(t.repo(), s.literal("testdata/selfhost/unicode_rows.t4")))
+    t.run(make, 0)
+    let bidi = expand(fixture("BidiCharacterTest.txt.gz",
+        "9dc3ac3d145e65988da136d6d29f261fe1856c0cde3b5cf9f73107f35d5dbb9a"))
+    let line = expand(fixture("LineBreakTest.txt.gz",
+        "45ee5e5f541bccd988ccf54c28d9ce8dee6442e54d10d4d715b8a1642a165c98"))
+    let grapheme = fixture("GraphemeBreakTest.txt",
+        "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec")
+    check("bidi", bidi, 0, "passed 91707\n")
+    check("line", line, 0, "passed 19338\n")
+    check("grapheme", grapheme, 0, "passed 766\n")
+    // A changed level, paragraph, visual order or break names its exact row.
+    control("bidi", bidi, 12, 13,
+        "202E 0061 202A 0062 202C 2066 0063 2069 202A 0064 202C 0065 202C;2;0;x 1",
+        "202E 0061 202A 0062 202C 2066 0063 2069 202A 0064 202C 0065 202C;2;0;x 2",
+        "wrong 12 3\n")
+    control("bidi", bidi, 41, 256, "0041 200F 005B 200D 20D6 05D0 005D;1;1;",
+        "0041 200F 005B 200D 20D6 05D0 005D;1;0;", "wrong 41 1\n")
+    control("bidi", bidi, 41, 42, "0041 200F 005B 200D 20D6 05D0 005D;1;1;2 1 1 x 1 1 1;6 5",
+        "0041 200F 005B 200D 20D6 05D0 005D;1;1;2 1 1 0 1 1 1;3 6 5", "wrong 41 1\n")
+    control("bidi", bidi, 255, 256, "0028 2680 0029 2681;0;0;", "0028 2680 0029 2681;0;1;",
+        "wrong 255 1\n")
+    control("bidi", bidi, 255, 256, "0028 2680 0029 2681;0;0;0 0 0 0;0",
+        "0028 2680 0029 2681;0;0;0 0 0 0;1", "wrong 255 6\n")
+    control("line", line, 41, 128, "× 2757 × 0020", "× 2757 ÷ 0020", "wrong 41 3\n")
+    control("line", line, 255, 256, "× 2757 × 0308 × 0020 ÷ 3041",
+        "× 2757 × 0308 × 0020 × 3041", "wrong 255 5\n")
+    control("line", line, 553, 768, "× 1B05 × 0020", "× 1B05 ÷ 0020", "wrong 553 3\n")
+    control("line", line, 767, 768, "× 1B05 × 0308", "× 1B05 ÷ 0308", "wrong 767 3\n")
+    control("grapheme", grapheme, 40, 41, "÷ 000A", "× 000A", "wrong 40 2\n")
+    // Malformed expectations are never counted as rows.
+    malformed("bidi", "0061;bad;0;0;0")
+    malformed("bidi", "0061;0;bad;0;0")
+    malformed("bidi", "0061;0;0;bad;0")
+    malformed("bidi", "0061;0;0;0;bad")
+    malformed("bidi", "0061 0062;0;0;0;0")
+    malformed("bidi", "202A 0061;0;0;x 2;0")
+    malformed("bidi", "0061;0;0;0")
+    malformed("line", "× 0041")
+    malformed("line", "× 0041 ×")
+    malformed("line", "× 0041 ? 0042 ÷")
+    malformed("line", "× D800 ÷")
+    t.require(failures == 0 && controls == 21, "different Unicode results")
+    print("PASS 91707 bidi, 19338 line-break and 766 grapheme rows\n")
+    return 0

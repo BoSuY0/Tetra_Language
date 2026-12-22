@@ -2,6 +2,7 @@
 module link.kernel
 
 import frontend.attributes as attrs
+import frontend.constants as constants
 import frontend.lexer as lex
 import ir.code as ir
 import link.elf as elf
@@ -74,6 +75,13 @@ func variable(id: Int) -> Int
 uses io:
     let count = sym.size(id)
     if count == 0:
+        // No startup code runs before the entry, so the image holds the value.
+        for i in 0..<constants.size():
+            if constants.binding(i) == id:
+                if sym.typ(id) == 3 || sym.callable(sym.typ(id)):
+                    return lex.error(sym.token(id), "bare images need a scalar initial value")
+                bin.word(constants.source(i))
+                return bin.word(constants.source(i) >> 31)
         bin.word(0)
         return bin.word(0)
     var size = count

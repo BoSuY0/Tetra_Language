@@ -9,6 +9,7 @@ import link.toolchain as toolchain
 import runtime.host as host
 
 var origin: Int
+var first: Int
 
 pub func start_at(offset: Int) -> Int:
     origin = offset
@@ -35,6 +36,13 @@ pub func writable() -> Int:
 pub func address() -> Int:
     return base() + bin.pos()
 
+pub func start() -> Int:
+    return base()
+
+// The operating system starts the image here, before the first function.
+pub func entry() -> Int:
+    return first
+
 pub func location(i: Int) -> Int:
     return base() + links.offset(i)
 
@@ -59,7 +67,8 @@ uses io:
     else:
         bin.patch(16, 0x3e0002)
     bin.patch(20, 1)
-    bin.patch(24, address())
+    first = address()
+    bin.patch(24, first)
     bin.patch(32, 64)
     bin.patch(52, 0x380040)
     bin.patch(56, 3)
@@ -82,6 +91,10 @@ uses io:
     bin.patch(224, 16)
     return bin.pos()
 
+// A static image can carry data after its load segments.
+pub func extensible() -> Bool:
+    return !dynamic.active() && !host.bare() && !host.kernel()
+
 pub func save() -> Int
 uses io:
     if dynamic.active():
@@ -89,6 +102,11 @@ uses io:
             return host.fail("cannot bundle the toolchain in a dynamic executable")
         links.resolve(writable() - base())
         return dynamic.finish()
+    finish()
+    return product.save()
+
+pub func finish() -> Int
+uses io:
     var storage = writable()
     // Linux reserves the whole span of a PIE while loading it. Keep zero-fill
     // next to the last RX page, including under a small address-space limit.
@@ -104,4 +122,4 @@ uses io:
     bin.patch(104, n)
     if host.bundling():
         toolchain.append()
-    return product.save()
+    return bin.pos()

@@ -49,6 +49,10 @@ func suffix(t: Int) -> Bool:
 func value(id: Int) -> Bool:
     return g.op(id) >= g.INTEGER
 
+// A portable program can allocate and narrow checked buffers.
+func buffer(t: Int) -> Bool:
+    return mask & 64 != 0 && (lex.prefix(t, "core.make_") || lex.prefix(t, "core.slice_"))
+
 func form(i: Int, j: Int) -> Int:
     return g.op(g.arg(i, j))
 
@@ -90,7 +94,7 @@ func expression(i: Int) -> Bool:
         else:
             if labels != 0 && labels != n || ty != 0 || !name(t, 0, true):
                 return false
-            if lex.prefix(t, "core.") && !lex.eq(t, "core.make_u8"):
+            if lex.prefix(t, "core.") && !lex.eq(t, "core.make_u8") && !buffer(t):
                 return false
         j = 0
         var named = false
@@ -148,6 +152,8 @@ func statement(i: Int) -> Bool:
         return n == 2 && value(g.arg(i, 1))
     if k == g.LOOP:
         return n == 2 && form(i, 1) == g.REGION
+    if k == g.RANGE && n == 2:
+        return mask & 64 != 0 && form(i, 1) == g.REGION && ident(t)
     if k == g.RANGE:
         return n == 3 && value(g.arg(i, 1)) && form(i, 2) == g.REGION && ident(t)
     if k == g.IF || k == g.BIND:
@@ -192,7 +198,7 @@ func function(i: Int) -> Bool:
                 if mask & 8 == 0:
                     return false
             else if !lex.eq(label, "budget") && !lex.eq(label, "mem") &&
-              !lex.eq(label, "alloc") && !lex.eq(label, "link"):
+              !lex.eq(label, "alloc") && (!lex.eq(label, "link") || mask & 64 != 0):
                 return false
         j += 1
     return true
@@ -215,7 +221,7 @@ func declaration(i: Int) -> Bool:
         return i == g.size() && ty == 0 && t == 0
     if k == g.IMPORT:
         if lex.prefix(t, "lib."):
-            if mask & 16 == 0 || !lex.prefix(t, "lib.ui.") && !lex.prefix(t, "lib.engine.") &&
+            if mask & 80 == 0 || !lex.prefix(t, "lib.ui.") && !lex.prefix(t, "lib.engine.") &&
                !lex.prefix(t, "lib.core.math."):
                 return false
         return n == 0 && name(t, 0, true) && (ty == 0 || ident(ty))

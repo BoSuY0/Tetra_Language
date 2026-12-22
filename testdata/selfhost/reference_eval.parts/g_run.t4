@@ -1,0 +1,954 @@
+module reference_eval
+
+var deferred: [65536]Int
+var deferred_env: [65536]Int
+var deferrals: Int
+var branch_label: Int
+
+func push(v: Int) -> Int
+uses io, link:
+    t.require(top + 1 < 65536, "reference stack limit")
+    stack[top] = v
+    top += 1
+    return top
+
+func called(n: Int, env: Int) -> Int
+uses io, link:
+    let held = calling
+    calling = true
+    let callee = eval(na[n], env)
+    calling = false
+    if !live():
+        return nothing()
+    if vk[callee] == V_TYPE:
+        return conversion(callee, eval(nb[n], env), env)
+    let written = written_part(callee, n, env)
+    if written != 0 || !live():
+        calling = held
+        return written
+    // The first argument of make and new is a type.
+    let base = top
+    var item9 = nb[n]
+    let types = vk[callee] == V_NATIVE && (s.is(va[callee], "make") || s.is(va[callee], "new"))
+    if types:
+        push(value(V_TYPE, item9, env, 0))
+        item9 = nn[item9]
+    while item9 != 0 && live():
+        let v = eval(item9, env)
+        if vk[v] == V_TUPLE:
+            for i in 0..<vb[v]:
+                push(cell[va[v] + i])
+        else:
+            push(v)
+        item9 = nn[item9]
+    if !live():
+        top = base
+        return nothing()
+    if nc[n] == 1:
+        // Expand the final slice of a variadic call.
+        top -= 1
+        let tail = deref(stack[top])
+        if vk[tail] == V_SLICE:
+            if vp[tail] != 0:
+                decide(derive("eq", length_of(tail), number(vb[tail]), nothing()))
+            for i in 0..<vb[tail]:
+                push(cell[va[tail] + i])
+        else if vk[tail] != V_NIL:
+            push(tail)
+            spread_bytes = true
+    let count = top - base
+    let at = space(count)
+    for i in 0..<count:
+        cell[at + i] = stack[base + i]
+    top = base
+    calling = held
+    let result = invoke(callee, at, count, np[n])
+    spread_bytes = false
+    return result
+
+// The value of a machine integer after a conversion to a shorter type.
+func narrowed(shape: Int, v: i64) -> i64
+uses io, link:
+    if is_name(shape, "byte") || is_name(shape, "uint8"):
+        return v & 255i64
+    if is_name(shape, "uint16"):
+        return v & 65535i64
+    if is_name(shape, "uint32"):
+        return v & 4294967295i64
+    var width = 0i64
+    if is_name(shape, "int8"):
+        width = 256i64
+    else if is_name(shape, "int16"):
+        width = 65536i64
+    else if is_name(shape, "int32") || is_name(shape, "rune"):
+        width = 4294967296i64
+    else:
+        return v
+    let low = v & (width - 1i64)
+    if low >= width / 2i64:
+        return low - width
+    return low
+
+func conversion(ty: Int, v: Int, env: Int) -> Int
+uses io, link:
+    if !live() || is_private(v):
+        return v
+    let shape = resolve(va[ty], vb[ty])
+    let name = type_name
+    if is_name(shape, "string"):
+        if vk[v] == V_INT:
+            let mark = bin.pos()
+            emit_rune(vi[v] as Int)
+            return text(s.capture(mark))
+        if textual(v) || vk[v] == V_NIL:
+            return retagged(v, V_TEXT)
+        if vk[v] == V_OPAQUE:
+            let level1 = level_text(va[v])
+            if level1 != 0:
+                return text(level1)
+            return v
+    if nk[shape] == T_ARRAY && byte_type(nb[shape]):
+        if textual(v) || vk[v] == V_NIL:
+            return retagged(v, V_BYTES)
+    if numeric_type(shape) && vk[v] == V_INT:
+        let next = narrowed(shape, vi[v])
+        if next == vi[v]:
+            return v
+        if vp[v] != 0:
+            unsupported("narrowed observation")
+        return integer(next)
+    if is_name(shape, "float64") && (vk[v] == V_INT || vk[v] == V_FLOAT):
+        return v
+    if vk[v] == V_STRUCT && name != 0:
+        let copy = with_field(v, 0, 0)
+        vb[copy] = vb[v]
+        vt[copy] = name
+        return copy
+    if vk[v] == V_NIL || vk[v] == V_SLICE || vk[v] == V_FUNC || vk[v] == V_OPAQUE ||
+       vk[v] == V_MAP || textual(v):
+        return v
+    unsupported("conversion")
+    return nothing()
+
+func level_text(name: Int) -> Int
+uses io, link:
+    if s.is(name, "OptimizeNone"):
+        return s.literal("0")
+    if s.is(name, "OptimizeBasic"):
+        return s.literal("1")
+    if s.is(name, "OptimizeRelease"):
+        return s.literal("2")
+    if s.is(name, "OptimizeAggressive"):
+        return s.literal("3")
+    if s.is(name, "OptimizeSize"):
+        return s.literal("s")
+    return 0
+
+func invoke(callee: Int, at: Int, count: Int, where: Int) -> Int
+uses io, link:
+    if vk[callee] == V_NATIVE:
+        var made = 0
+        if vb[callee] != 0:
+            made = method_call(va[callee], vb[callee], at, count)
+        else:
+            made = library(va[callee], at, count)
+        if vk[made] == V_PRIVATE:
+            note_hidden(made, at, count)
+        return made
+    if vk[callee] == V_PRIVATE:
+        note_hidden(callee, at, count)
+        return callee
+    if vk[callee] != V_FUNC:
+        unsupported("called value")
+        return nothing()
+    let was_barred = barred
+    let fun0 = va[callee]
+    let key = declaration_name(fun0, vc[callee])
+    if key != 0 && intrinsic(key):
+        return library(key, at, count)
+    depth += 1
+    if depth > 200:
+        depth -= 1
+        unsupported("call depth")
+        return nothing()
+    let held = here
+    let file = current
+    let base = deferrals
+    here = vc[callee]
+    current = file_at(np[fun0])
+    let outer = frame
+    var env = vb[callee]
+    let entry = env
+    var formal = na[fun0]
+    var i = 0
+    while formal != 0:
+        var v = 0
+        if nk[nb[formal]] == T_SPREAD:
+            let n = count - i
+            let rest = space(n)
+            for k in 0..<n:
+                cell[rest + k] = cell[at + i + k]
+            v = slice_of(rest, n)
+            i = count
+        else:
+            if i >= count:
+                unsupported("argument count")
+                break
+            v = converted(cell[at + i], nb[formal], 0)
+            i += 1
+        if na[formal] != 0:
+            env = define(env, na[formal], boxed(v))
+        formal = nn[formal]
+    var output = nb[fun0]
+    let named0 = output != 0 && na[output] != 0
+    while named0 && output != 0:
+        env = define(env, na[output], boxed(zero(nb[output], 0)))
+        output = nn[output]
+    returned = 0
+    if live():
+        statements_in(na[nc[fun0]], env, entry)
+    if named0 && returned != 0 && live():
+        fill_results(nb[fun0], env, returned)
+    if named0:
+        returned = named_results(nb[fun0], env)
+    let result = returned
+    let outcome9 = signal
+    if deferrals > base:
+        run_deferred(base)
+        if named0:
+            returned = named_results(nb[fun0], env)
+    signal = GO
+    if outcome9 == HALTED:
+        signal = HALTED
+    here = held
+    current = file
+    frame = outer
+    depth -= 1
+    if barred && !was_barred && !sealed && key != 0 && depth > 0:
+        // A named helper reached a private value. Its result is private too.
+        let lost0 = private(s.join(key, "", 0))
+        lost_helpers += 1
+        exclude(np[fun0], site, lost0)
+        bad = 0
+        act.discard()
+        barred = false
+        signal = GO
+        return lost0
+    if named0:
+        return returned
+    if result == 0:
+        return nothing()
+    return result
+
+func named_results(first0: Int, env: Int) -> Int
+uses io, link:
+    var n = 0
+    var item9 = first0
+    while item9 != 0:
+        n += 1
+        item9 = nn[item9]
+    if n == 1:
+        return cell[lookup(env, na[first0])]
+    let at = space(n)
+    item9 = first0
+    for i in 0..<n:
+        cell[at + i] = cell[lookup(env, na[item9])]
+        item9 = nn[item9]
+    return value(V_TUPLE, at, n, 0)
+
+func declaration_name(fun0: Int, pkg: Int) -> Int
+uses io, link:
+    // A named helper may have a direct observation instead of a body.
+    if nk[fun0] != N_FUNC || nd[fun0] != 0:
+        return 0
+    let i = np[fun0]
+    if tk[i] == IDENT && s.is(ts[i], "func") && tk[i + 1] == IDENT:
+        return s.join(s.literal("cc"), ".", ts[i + 1])
+    return 0
+
+func run_deferred(base: Int) -> Int
+uses io, link:
+    let keep = signal
+    let held = returned
+    signal = GO
+    while deferrals > base && bad == 0:
+        deferrals -= 1
+        let call = deferred[deferrals]
+        let env = deferred_env[deferrals]
+        eval(call, env)
+    if signal == GO:
+        signal = keep
+    returned = held
+    return 0
+
+func run_block(n: Int, env: Int) -> Int
+uses io, link:
+    if nk[n] != S_BLOCK:
+        return unsupported("block")
+    return statements_in(na[n], env, env)
+
+// Bindings newer than the frame belong to the current block.
+var frame: Int
+
+func statements_in(first0: Int, env: Int, entry: Int) -> Int
+uses io, link:
+    var scope = env
+    var item9 = first0
+    let outer = frame
+    while item9 != 0 && bad == 0 && signal == GO:
+        frame = entry
+        scope = execute(item9, scope)
+        item9 = nn[item9]
+    frame = outer
+    return 0
+
+func initialize(n: Int, env: Int) -> Int
+uses io, link:
+    let outer = frame
+    frame = env
+    let scope = execute(n, env)
+    frame = outer
+    return scope
+
+func test_of(n: Int, env: Int) -> Bool
+uses io, link:
+    var v = eval(n, env)
+    if !live():
+        return false
+    if is_private(v):
+        barrier(v)
+        return false
+    if vk[v] == V_NIL && vb[v] == 1:
+        v = truth(false)
+    if vk[v] != V_BOOL:
+        unsupported("condition value")
+        return false
+    decide(v)
+    return va[v] != 0
+
+// Statements whose only effect is to report a failure.
+func asserting(first0: Int) -> Bool
+uses io, link:
+    var n = first0
+    while n != 0:
+        let kind = nk[n]
+        if kind == S_IF:
+            if na[n] != 0 && !asserting_one(na[n]) || !asserting(na[nc[n]]):
+                return false
+            if nd[n] != 0:
+                if nk[nd[n]] == S_IF && !asserting_one(nd[n]):
+                    return false
+                if nk[nd[n]] == S_BLOCK && !asserting(na[nd[n]]):
+                    return false
+        else if kind == S_RANGE || kind == S_FOR:
+            if !asserting(na[nd[n]]):
+                return false
+        else if kind == S_ASSIGN:
+            if !s.is(nc[n], ":="):
+                return false
+        else if kind != S_EXPR && kind != S_VAR && kind != S_CONTINUE:
+            return false
+        n = nn[n]
+    return true
+
+func asserting_one(n: Int) -> Bool
+uses io, link:
+    let next = nn[n]
+    nn[n] = 0
+    let result = asserting(n)
+    nn[n] = next
+    return result
+
+func failing(first0: Int) -> Bool
+uses io, link:
+    // A direct call of a failure method of the test.
+    var n = first0
+    while n != 0:
+        if nk[n] == S_EXPR && nk[na[n]] == N_CALL && nk[na[na[n]]] == N_FIELD:
+            let name = nb[na[na[n]]]
+            if s.is(name, "Fatal") || s.is(name, "Fatalf") || s.is(name, "Error") ||
+               s.is(name, "Errorf"):
+                return true
+        n = nn[n]
+    return false
+
+func private_branch(n: Int, v: Int, scope: Int) -> Int
+uses io, link:
+    // The failing arm is not taken. A pure assertion needs neither arm.
+    let arm = na[nc[n]]
+    let other = nd[n]
+    if failing(arm):
+        exclude(np[n], ne[n], v)
+        if other != 0:
+            if nk[other] == S_IF:
+                execute(other, scope)
+            else:
+                run_block(other, scope)
+        return 0
+    var clean = asserting(arm)
+    if other != 0:
+        if nk[other] == S_IF:
+            clean = clean && asserting_one(other)
+        else:
+            clean = clean && asserting(na[other])
+    if !clean:
+        return barrier(v)
+    exclude(np[n], ne[n], v)
+    return 0
+
+func execute(n: Int, env: Int) -> Int
+uses io, link:
+    site = np[n]
+    // Return the environment seen by the following statement.
+    let kind = nk[n]
+    if kind == S_EXPR:
+        eval(na[n], env)
+        return env
+    if kind == S_ASSIGN:
+        return assign(n, env)
+    if kind == S_VAR:
+        return bind_values(n, env, false)
+    if kind == S_TYPE:
+        return define(env, na[n], boxed(value(V_TYPE, nb[n], env, na[n])))
+    if kind == S_BLOCK:
+        run_block(n, env)
+        return env
+    if kind == S_IF:
+        if raises(n) && raised(n, env):
+            return env
+        var scope = env
+        if na[n] != 0:
+            scope = initialize(na[n], env)
+        var v = eval(nb[n], scope)
+        if !live():
+            return env
+        if is_private(v):
+            private_branch(n, v, scope)
+            return env
+        if vk[v] == V_NIL && vb[v] == 1:
+            v = truth(false)
+        if vk[v] != V_BOOL:
+            unsupported("condition value")
+            return env
+        decide(v)
+        if va[v] != 0:
+            run_block(nc[n], scope)
+        else if nd[n] != 0 && live():
+            if nk[nd[n]] == S_IF:
+                execute(nd[n], scope)
+            else:
+                run_block(nd[n], scope)
+        return env
+    if kind == S_RETURN:
+        returned = 0
+        if na[n] != 0 && nn[na[n]] == 0:
+            returned = eval(na[n], env)
+        else if na[n] != 0:
+            let base = top
+            var item9 = na[n]
+            while item9 != 0 && live():
+                push(eval(item9, env))
+                item9 = nn[item9]
+            let count = top - base
+            let at = space(count)
+            for i in 0..<count:
+                cell[at + i] = stack[base + i]
+            top = base
+            returned = value(V_TUPLE, at, count, 0)
+        if live():
+            signal = RETURNED
+        return env
+    if kind == S_FOR:
+        run_loop(n, env, 0)
+        return env
+    if kind == S_RANGE:
+        run_range(n, env, 0)
+        return env
+    if kind == S_BREAK || kind == S_CONTINUE:
+        branch_label = na[n]
+        signal = BROKEN
+        if kind == S_CONTINUE:
+            signal = CONTINUED
+        return env
+    if kind == S_LABEL:
+        let inner = nb[n]
+        if nk[inner] == S_FOR:
+            run_loop(inner, env, na[n])
+        else if nk[inner] == S_RANGE:
+            run_range(inner, env, na[n])
+        else:
+            return execute(inner, env)
+        return env
+    if kind == S_STEP:
+        let one = number(1)
+        var op = s.literal("+")
+        if s.is(nc[n], "--"):
+            op = s.literal("-")
+        store(na[n], operate(op, eval(na[n], env), one), env)
+        return env
+    if kind == S_SWITCH:
+        run_switch(n, env)
+        return env
+    if kind == S_DEFER:
+        return defer_call(n, env)
+    if kind == S_GO:
+        return start_routine(n, env)
+    if kind == S_OTHER:
+        return send(n, env)
+    if kind == S_SELECT:
+        select_case(n, env)
+        return env
+    unsupported("statement kind")
+    return env
+
+func fill_results(first0: Int, env: Int, v: Int) -> Int
+uses io, link:
+    // An explicit return assigns the named results before deferred calls.
+    if nn[first0] == 0:
+        cell[lookup(env, na[first0])] = v
+        return v
+    if vk[v] != V_TUPLE:
+        return unsupported("returned values")
+    var item9 = first0
+    for i in 0..<vb[v]:
+        cell[lookup(env, na[item9])] = cell[va[v] + i]
+        item9 = nn[item9]
+    return v
+
+func defer_call(n: Int, env: Int) -> Int
+uses io, link:
+    // Bind the callee and arguments now, as the language requires.
+    let call = na[n]
+    if nk[call] != N_CALL:
+        unsupported("deferred expression")
+        return env
+    calling = true
+    let callee = eval(na[call], env)
+    calling = false
+    var scope = env
+    var arguments0 = 0
+    var last = 0
+    var item9 = nb[call]
+    var i = 0
+    while item9 != 0 && live():
+        let name = s.join(s.literal("%argument"), "", ops.spelled(i as i64))
+        scope = define(scope, name, boxed(eval(item9, env)))
+        let use0 = node(N_NAME, name, 0, 0)
+        if arguments0 == 0:
+            arguments0 = use0
+        else:
+            nn[last] = use0
+        last = use0
+        i += 1
+        item9 = nn[item9]
+    let target = s.literal("%callee")
+    scope = define(scope, target, boxed(callee))
+    let copy = node(N_CALL, node(N_NAME, target, 0, 0), arguments0, nc[call])
+    np[copy] = np[call]
+    t.require(deferrals < 65535, "deferred call limit")
+    deferred[deferrals] = copy
+    deferred_env[deferrals] = scope
+    deferrals += 1
+    return env
+
+func loop_done(label: Int) -> Bool:
+    // Consume a break or continue that targets this loop.
+    if signal == BROKEN && (branch_label == 0 || branch_label == label):
+        signal = GO
+        return true
+    if signal == CONTINUED && (branch_label == 0 || branch_label == label):
+        signal = GO
+        return false
+    return signal != GO
+
+func run_loop(n: Int, env: Int, label: Int) -> Int
+uses io, link:
+    var scope = env
+    if na[n] != 0:
+        scope = initialize(na[n], env)
+    while live():
+        if nb[n] != 0 && !test_of(na[nb[n]], scope):
+            break
+        run_block(nd[n], scope)
+        if loop_done(label) || !live():
+            break
+        // Each iteration has its own copy of the loop variables.
+        if scope != env && nk[na[n]] == S_ASSIGN:
+            var e = scope
+            var fresh = env
+            while e != env:
+                fresh = define(fresh, en[e], boxed(cell[ec[e]]))
+                e = eo[e]
+            scope = fresh
+        if nc[n] != 0:
+            execute(nc[n], scope)
+    return 0
+
+func range_bind(n: Int, env: Int, k: Int, v: Int) -> Int
+uses io, link:
+    let left = na[n]
+    if left == 0:
+        return env
+    if s.is(nc[n], "="):
+        store(left, k, env)
+        if nn[left] != 0:
+            store(nn[left], v, env)
+        return env
+    var scope = define(env, na[left], boxed(k))
+    if nn[left] != 0:
+        scope = define(scope, na[nn[left]], boxed(v))
+    return scope
+
+func run_range(n: Int, env: Int, label: Int) -> Int
+uses io, link:
+    var x = deref(eval(nb[n], env))
+    if !live() || vk[x] == V_NIL:
+        return 0
+    if textual(x):
+        x = pinned(x)
+    if vk[x] == V_CHAN:
+        while ready(x):
+            let next1 = received(x, true)
+            if va[cell[va[next1] + 1]] == 0:
+                break
+            run_block(nd[n], range_bind(n, env, cell[va[next1]], nothing()))
+            if loop_done(label) || !live():
+                break
+        return 0
+    if vk[x] == V_PRIVATE:
+        if !asserting(na[nd[n]]):
+            return barrier(x)
+        exclude(np[n], ne[n], x)
+        return 0
+    if vp[x] != 0 && vk[x] != V_TEXT:
+        decide(derive("eq", length_of(x), untracked_length(x), nothing()))
+    if vk[x] == V_INT:
+        for i in 0..<(vi[x] as Int):
+            run_block(nd[n], range_bind(n, env, number(i), nothing()))
+            if loop_done(label) || !live():
+                break
+        return 0
+    if vk[x] == V_SLICE:
+        for i in 0..<vb[x]:
+            run_block(nd[n], range_bind(n, env, number(i), cell[va[x] + i]))
+            if loop_done(label) || !live():
+                break
+        return 0
+    if vk[x] == V_MAP:
+        var e = cell[va[x]]
+        while e != 0:
+            run_block(nd[n], range_bind(n, env, cell[e], cell[e + 1]))
+            if loop_done(label) || !live():
+                break
+            e = cn[e]
+        return 0
+    if vk[x] == V_TEXT && vp[x] == 0:
+        var at = 0
+        while at < s.text(va[x]).len:
+            let c = first_rune(s.text(va[x]), at)
+            let width = rune_width
+            run_block(nd[n], range_bind(n, env, number(at), number(c)))
+            if loop_done(label) || !live():
+                break
+            at += width
+        return 0
+    if vk[x] == V_BYTES && vp[x] == 0:
+        for i in 0..<s.text(va[x]).len:
+            let c = w.view_byte(s.text(va[x]), i)
+            run_block(nd[n], range_bind(n, env, number(i), number(c)))
+            if loop_done(label) || !live():
+                break
+        return 0
+    return unsupported("range operand")
+
+func untracked_length(x: Int) -> Int
+uses io, link:
+    if vk[x] == V_MAP:
+        return number(map_size(x))
+    if vk[x] == V_INT:
+        return integer(vi[x])
+    if textual(x):
+        return number(s.text(va[x]).len)
+    return number(vb[x])
+
+func type_switch(n: Int, x: Int, bound: Int, env: Int) -> Int
+uses io, link:
+    if !live():
+        return 0
+    if is_private(x):
+        return barrier(x)
+    if vp[x] != 0:
+        note_kind(x)
+    var item9 = nc[n]
+    var chosen = 0
+    var fallback = 0
+    while item9 != 0 && chosen == 0:
+        if nc[item9] == 1:
+            fallback = item9
+        var test0 = na[item9]
+        while test0 != 0 && chosen == 0:
+            if is_name(test0, "nil"):
+                if vk[x] == V_NIL:
+                    chosen = item9
+            else if conforms(x, resolve(test0, env)):
+                chosen = item9
+            if !live():
+                return 0
+            test0 = nn[test0]
+        item9 = nn[item9]
+    if chosen == 0:
+        chosen = fallback
+    if chosen == 0:
+        return 0
+    var scope = env
+    if bound != 0:
+        scope = define(env, bound, boxed(x))
+    statements_in(nb[chosen], scope, scope)
+    if signal == BROKEN && branch_label == 0:
+        signal = GO
+    return 0
+
+func run_switch(n: Int, env: Int) -> Int
+uses io, link:
+    var scope = env
+    if na[n] != 0:
+        scope = initialize(na[n], env)
+    var tag = 0
+    if nb[n] != 0:
+        var subject = nb[n]
+        var bound = 0
+        if nk[subject] == S_ASSIGN:
+            bound = na[na[subject]]
+            subject = nb[subject]
+        else:
+            subject = na[subject]
+        if nk[subject] == N_ASSERT && nb[subject] == 0:
+            return type_switch(n, eval(na[subject], scope), bound, scope)
+        if nk[nb[n]] != S_EXPR:
+            return unsupported("switch header")
+        tag = eval(na[nb[n]], scope)
+        if live() && is_private(tag):
+            return barrier(tag)
+    var item9 = nc[n]
+    var fallback = 0
+    var chosen = 0
+    while item9 != 0 && chosen == 0 && live():
+        if nc[item9] == 1:
+            fallback = item9
+        var test0 = na[item9]
+        while test0 != 0 && chosen == 0 && live():
+            var hit = 0
+            if tag != 0:
+                hit = compare_values(tag, eval(test0, scope))
+            else:
+                hit = eval(test0, scope)
+            if !live():
+                return 0
+            if is_private(hit):
+                return barrier(hit)
+            decide(hit)
+            if va[hit] != 0:
+                chosen = item9
+            test0 = nn[test0]
+        item9 = nn[item9]
+    if chosen == 0:
+        chosen = fallback
+    if chosen != 0 && live():
+        statements_in(nb[chosen], scope, scope)
+        if signal == BROKEN && branch_label == 0:
+            signal = GO
+    return 0
+
+// Recognize if a > b { b = a }.
+func raises(n: Int) -> Bool
+uses io:
+    let test2 = nb[n]
+    let body = na[nc[n]]
+    if na[n] != 0 || nd[n] != 0 || nk[test2] != N_BINARY || !s.is(nc[test2], ">"):
+        return false
+    if body == 0 || nn[body] != 0 || nk[body] != S_ASSIGN || !s.is(nc[body], "="):
+        return false
+    let high = na[test2]
+    let kept = nb[test2]
+    if nk[high] != N_NAME || nk[kept] != N_NAME:
+        return false
+    if nk[na[body]] != N_NAME || nk[nb[body]] != N_NAME:
+        return false
+    return na[na[body]] == na[kept] && na[nb[body]] == na[high]
+
+// A maximum of measurements does not depend on which one was larger.
+func raised(n: Int, env: Int) -> Bool
+uses io, link:
+    let a = eval(na[nb[n]], env)
+    let b = eval(nb[nb[n]], env)
+    if !live() || vk[a] != V_INT || vk[b] != V_INT || vp[a] == 0 && vp[b] == 0:
+        return false
+    store(na[na[nc[n]]], retagged(derive("max", b, a, nothing()), V_INT), env)
+    return true
+
+func assign(n: Int, env: Int) -> Int
+uses io, link:
+    let op = nc[n]
+    let define0 = s.is(op, ":=")
+    if !define0 && !s.is(op, "="):
+        let text0 = s.text(op)
+        let base = ops.cut(op, 0, text0.len - 1)
+        let old = eval(na[n], env)
+        let next = eval(nb[n], env)
+        if live() && (is_private(old) || is_private(next)):
+            if is_private(old):
+                store(na[n], old, env)
+            else:
+                store(na[n], next, env)
+        else if live():
+            store(na[n], operate(base, old, next), env)
+        return env
+    var left = na[n]
+    var right = nb[n]
+    let base2 = top
+    if nn[left] != 0 && nn[right] == 0:
+        if nk[right] == N_INDEX:
+            var m = deref(eval(na[right], env))
+            let k = eval(nb[right], env)
+            if !live():
+                return env
+            if vk[m] == V_PRIVATE || is_private(k):
+                var hidden = m
+                if vk[m] != V_PRIVATE:
+                    hidden = k
+                push(hidden)
+                push(hidden)
+                m = map_new()
+            else if vk[m] != V_MAP && vk[m] != V_NIL:
+                unsupported("two results")
+                return env
+            var found = 0
+            if top == base2 && vk[m] == V_MAP:
+                found = map_find(m, k)
+                if vp[m] != 0:
+                    note_member(m, k, found != 0)
+            if top == base2:
+                if found != 0:
+                    push(cell[found + 1])
+                else:
+                    push(value(V_NIL, 0, 1, 0))
+                push(truth(found != 0))
+        else:
+            tuple_context = nk[right] == N_ASSERT || nk[right] == N_UNARY
+            let v = eval(right, env)
+            tuple_context = false
+            if !live():
+                top = base2
+                return env
+            if is_private(v):
+                var each = left
+                while each != 0:
+                    push(deref(v))
+                    each = nn[each]
+            else:
+                if vk[v] != V_TUPLE:
+                    unsupported("assignment count")
+                    return env
+                for i in 0..<vb[v]:
+                    push(cell[va[v] + i])
+    else:
+        while right != 0 && live():
+            push(eval(right, env))
+            right = nn[right]
+    var scope = env
+    var i2 = base2
+    while left != 0 && live():
+        if i2 >= top:
+            unsupported("assignment values")
+            break
+        let v = stack[i2]
+        if define0:
+            let fresh = !redeclared(scope, na[left])
+            if s.is(na[left], "_"):
+                scope = scope
+            else if fresh:
+                scope = define(scope, na[left], boxed(v))
+            else:
+                cell[lookup(scope, na[left])] = v
+        else:
+            store(left, v, scope)
+        i2 += 1
+        left = nn[left]
+    top = base2
+    return scope
+
+// A short declaration reuses only names from the same block.
+func redeclared(scope: Int, name: Int) -> Bool:
+    var e = scope
+    while e != 0 && e != frame:
+        if en[e] == name:
+            return true
+        e = eo[e]
+    return false
+
+func store(n: Int, v: Int, env: Int) -> Int
+uses io, link:
+    if !live():
+        return 0
+    if nk[n] == N_NAME:
+        if s.is(na[n], "_"):
+            return 0
+        let at = lookup(env, na[n])
+        if at != 0:
+            cell[at] = v
+            return at
+        if lookup_global(na[n], here) == 0:
+            // The test replaces a hook inside the reference process.
+            return barrier(private(s.join(paths.leaf(here), ".", na[n])))
+        cell[gc[key_of(here, na[n])]] = v
+        return 0
+    if nk[n] == N_STAR:
+        let r = eval(na[n], env)
+        if vk[r] == V_PRIVATE:
+            return 0
+        if vk[r] != V_REF:
+            return unsupported("assigned pointer")
+        return save(r, v)
+    if nk[n] == N_FIELD:
+        let x = eval(na[n], env)
+        if !live():
+            return 0
+        if is_private(x):
+            return 0
+        if vk[x] == V_REF:
+            let inner = load(x)
+            if vk[inner] != V_STRUCT:
+                return unsupported("assigned field")
+            return save(x, with_field(inner, nb[n], v))
+        if vk[x] != V_STRUCT:
+            return unsupported("assigned field")
+        return store(na[n], with_field(x, nb[n], v), env)
+    if nk[n] == N_INDEX:
+        let x = deref(eval(na[n], env))
+        let i = eval(nb[n], env)
+        if !live():
+            return 0
+        if vk[x] == V_PRIVATE:
+            return 0
+        if is_private(i):
+            return barrier(i)
+        edits += 1
+        if vk[x] == V_MAP:
+            return map_put(x, i, v)
+        let at = vi[i] as Int
+        if vk[x] == V_SLICE && at >= 0 && at < vb[x]:
+            cell[va[x] + at] = v
+            return 0
+        if vk[x] == V_BYTES && at >= 0 && at < s.text(va[x]).len:
+            let mark = bin.pos()
+            let old = s.text(va[x])
+            for k in 0..<old.len:
+                if k == at:
+                    bin.byte0(vi[v] as Int)
+                else:
+                    bin.byte0(w.view_byte(old, k))
+            let changed = bytes(s.capture(mark))
+            if vp[x] != 0 || vp[v] != 0:
+                unknown(changed)
+            return store(na[n], changed, env)
+    return unsupported("assignment target")

@@ -615,6 +615,25 @@ pub func references(slot: Int, tree: Int) -> Bool:
         index = places.alternative(index)
     return false
 
+// A resource finalized through a wrapper has no journal entry for the
+// variable that owns it. The next iteration would use the same owner again.
+pub func repeats(t: Int) -> Int
+uses io:
+    var i = places.loop_mark()
+    while i < places.checkpoint():
+        i += 1
+        let node = places.finalized(i)
+        if node == 0:
+            continue
+        for slot in 1..=places.outer_slots():
+            if places.binding(slot) != 0 && references(slot, node):
+                let name = sym.token(65536 + slot)
+                var at = places.source_token(i)
+                if at <= 0:
+                    at = t
+                return places.repeated_use(i, at, name)
+    return t
+
 // The transfer journal already rejects reads of the exact retired slice
 // through an ordinary record. Killing the entire binding here would also
 // hide its independent fields. A wrapper whose only field is that slice
@@ -989,6 +1008,17 @@ uses io:
                 result = add(t, result, CHOICE, member0)
             row += 1
         return result
+    var place = projections.region(id)
+    if place != 0:
+        if sym.field_index(id, place) != index:
+            return tree
+        var ty = sym.argtype(id, index)
+        while lex.eq(place + 1, "."):
+            place += 2
+            let part = sym.field_index(ty - 32, place)
+            ty = sym.argtype(ty - 32, part)
+            project(current, part, t)
+        return add(t, tree, CHOICE, current)
     let start = sym.body(id)
     if start != 0 && lex.eq(start, "return") && lex.kind(start + 1) == 1:
         let param = sym.field_index(id, start + 1)

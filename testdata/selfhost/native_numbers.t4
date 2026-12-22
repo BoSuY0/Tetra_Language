@@ -1,0 +1,188 @@
+// Compare the standard library with independently rounded reference values.
+// numbers.entries: sin, cos, tan, exp, log and pow with operand and result
+// bits; "=" and "!" hold a valid or invalid decimal, "+" its earlier parts.
+module native_numbers
+
+import backend_tool as t
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import frontend.quoted as quoted
+import lib.core.wire as w
+import link.image as bin
+
+const SAMPLES: Int = 705
+const DECIMALS: Int = 151
+
+var input: w.Buffer
+var used: Int
+var book: Int
+var failures: Int
+var samples: Int
+var decimals: Int
+
+func hexadecimal(v: w.View, at: Int) -> u64
+uses io:
+    var n = 0u64
+    for i in 0..<16:
+        n = n * 16u64 + quoted.hex(w.view_byte(v, at + i)) as u64
+    return n
+
+func append(byte: Int) -> Int
+uses io:
+    t.require(w.put_byte(input, used, byte as u8), "reference input limit")
+    used += 1
+    return used
+
+func observed(data: w.View, at: Int) -> u64:
+    var n = 0u64
+    for i in 0..<8:
+        n = n * 256u64 + w.view_byte(data, at + i) as u64
+    return n
+
+func program(name: borrow String) -> Int
+uses io, link:
+    let exe = t.path_in(name)
+    var make = t.command(t.cc())
+    t.arg(make, "build")
+    t.arg(make, "--no-incremental")
+    t.arg(make, "-O2")
+    t.arg(make, "-o")
+    t.path(make, exe)
+    t.path(make, paths.join(paths.join(t.repo(), s.literal("examples/cli/stdlib")),
+        s.join(s.literal(name), ".tetra", 0)))
+    t.run(make, 0)
+    var cmd = t.command(exe)
+    return t.feed(cmd, s.intern(w.view(input, 0, used)), 0)
+
+func operation(v: w.View) -> Int
+uses io:
+    let c = w.view_byte(v, 0)
+    if c == 115:
+        return 0
+    if c == 99:
+        return 1
+    if c == 116:
+        return 2
+    if c == 101:
+        return 3
+    if c == 108:
+        return 4
+    return 5
+
+func close(got: u64, want: u64, limit: u64) -> Bool:
+    let magnitude = 0x7fffffffffffffffu64
+    let infinity = 0x7ff0000000000000u64
+    if (want & magnitude) > infinity:
+        return (got & magnitude) > infinity
+    if got == want:
+        return true
+    if got >> 63 != want >> 63 || (got & magnitude) >= infinity ||
+       (want & magnitude) >= infinity:
+        return false
+    if got > want:
+        return got - want <= limit
+    return want - got <= limit
+
+func fail(row: w.View) -> Int
+uses io:
+    failures += 1
+    let mark = bin.pos()
+    bin.raw("FAIL ")
+    bin.append(row)
+    bin.byte0(10)
+    bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+func functions(v: w.View) -> Int
+uses io, link:
+    var at = 0
+    used = 0
+    while at < v.len:
+        let row = paths.slice(v, at, lines.end(v, at))
+        let c = w.view_byte(row, 0)
+        if c >= 97 && c <= 122:
+            append(operation(row))
+            for k in 0..<2:
+                for i in 0..<8:
+                    let p = 4 + k * 17 + i * 2
+                    append(quoted.hex(w.view_byte(row, p)) * 16 +
+                        quoted.hex(w.view_byte(row, p + 1)))
+            samples += 1
+        at += row.len + 1
+    let result = program("math_values")
+    let out = s.text(result)
+    t.require(out.len == samples * 8, "incomplete math results")
+    at = 0
+    var n = 0
+    while at < v.len:
+        let row = paths.slice(v, at, lines.end(v, at))
+        let c = w.view_byte(row, 0)
+        if c >= 97 && c <= 122:
+            var limit = 8u64
+            if operation(row) == 5:
+                limit = 1351u64
+            if !close(observed(out, n * 8), hexadecimal(row, 38), limit):
+                fail(row)
+            n += 1
+        at += row.len + 1
+    return n
+
+func parsing(v: w.View) -> Int
+uses io, link:
+    var at = 0
+    used = 0
+    while at < v.len:
+        let row = paths.slice(v, at, lines.end(v, at))
+        let c = w.view_byte(row, 0)
+        var i = row.len
+        if c == 43:
+            i = 2
+        if c == 61:
+            i = 19
+        if c == 33:
+            i = 4
+        while i < row.len:
+            var x = w.view_byte(row, i)
+            if x == 92:
+                x = quoted.hex(w.view_byte(row, i + 2)) * 16 +
+                    quoted.hex(w.view_byte(row, i + 3))
+                i += 3
+            append(x)
+            i += 1
+        if c == 61 || c == 33:
+            append(10)
+            decimals += 1
+        at += row.len + 1
+    let result = program("decimal_values")
+    let out = s.text(result)
+    t.require(out.len == decimals * 9, "incomplete decimal results")
+    at = 0
+    var n = 0
+    while at < v.len:
+        let row = paths.slice(v, at, lines.end(v, at))
+        let c = w.view_byte(row, 0)
+        if c == 61 && (w.view_byte(out, n * 9) != 1 ||
+           observed(out, n * 9 + 1) != hexadecimal(row, 2)):
+            fail(row)
+        if c == 33 && w.view_byte(out, n * 9) != 0:
+            fail(row)
+        if c == 61 || c == 33:
+            n += 1
+        at += row.len + 1
+    return n
+
+func main() -> Int
+uses io, link:
+    t.open("numbers", 2)
+    book = paths.read(s.literal("testdata/selfhost/numbers.entries"))
+    let pin = "56ad7325bb8d7b24e1877b31be5d33556f9c5e71a61181b5884729f76b5e349f"
+    t.require(s.is(content.hash(s.text(book)), pin), "unreviewed reference values")
+    input = w.allocate(262144)
+    functions(s.text(book))
+    parsing(s.text(book))
+    t.require(failures == 0 && samples == SAMPLES && decimals == DECIMALS,
+        "different or missing reference values")
+    print("PASS 705 elementary functions and 151 decimal conversions\n")
+    return 0

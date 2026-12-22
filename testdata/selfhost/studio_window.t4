@@ -1,0 +1,863 @@
+// The desktop Studio on a private Wayland compositor. The compositor offers
+// shared memory buffers, one keyboard and a clipboard. Vulkan runs in software.
+module studio_window
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+const PAGE: Int = 65536
+const PIXELS: Int = 33554432
+const SPAN: Int = 8192
+const LINKS: Int = 8
+
+const DISPLAY: Int = 1
+const REGISTRY: Int = 2
+const COMPOSITOR: Int = 3
+const SURFACE: Int = 4
+const MEMORY: Int = 5
+const POOL: Int = 6
+const BUFFER: Int = 7
+const SHELL: Int = 8
+const ROLE: Int = 9
+const WINDOW: Int = 10
+const SEAT: Int = 11
+const KEYBOARD: Int = 12
+const CLIPBOARDS: Int = 13
+const CLIPBOARD: Int = 14
+const SOURCE: Int = 15
+const OFFER: Int = -16777216
+
+const CONTROL: Int = 29
+const SHIFT: Int = 42
+const STATE: String = ".tetra-surface-state-v2.tetra.studio.state"
+const TEXT: String = "module studio.main\n\nfunc main() -> Int:\n    return 42"
+
+var kind: [65536]Int
+var pool_of: [65536]Int
+var offset_of: [65536]Int
+var wide: [65536]Int
+var high: [65536]Int
+var stride_of: [65536]Int
+var attached: [65536]Int
+var waiting: [64]Int
+var queue: [64]Int
+var queued: Int
+var taken: Int
+var waits: Int
+var spot: [2048]Int
+var spots: Int
+var input: w.Buffer
+var output: w.Buffer
+var control: w.Buffer
+var pixels: w.Buffer
+var clock: w.Buffer
+var answer: w.Buffer
+var streams: [8]Int
+var fills: [8]Int
+var links: Int
+var link: Int
+var owner: Int
+var door: Int
+var filled: Int
+var used: Int
+var limit: i64
+var serial: Int
+var time: Int
+var surface: Int
+var role: Int
+var window: Int
+var keyboard: Int
+var clipboard: Int
+var selection: Int
+var formats: Int
+var pasted: Int
+var acked: Int
+var title: Int
+var frames: Int
+var width: Int
+var height: Int
+var seen: Int
+var edges: Int
+var closed: Bool
+var editor: Int
+var button: Int
+var daemon: proc.Child
+
+func word(at: Int) -> Int:
+    let from = link * PAGE + at
+    return w.byte_at(input, from) | w.byte_at(input, from + 1) << 8 |
+        w.byte_at(input, from + 2) << 16 | w.byte_at(input, from + 3) << 24
+
+func set(buffer: inout w.Buffer, at: Int, value: i64) -> void:
+    unsafe:
+        let cell = w.write_ptr(buffer, at, 8) as *mut i64
+        cell.write(value)
+
+func put(value: Int) -> void:
+    unsafe:
+        let cell = w.write_ptr(output, used, 4) as *mut i32
+        cell.write(value as i32)
+    used += 4
+
+// Strings carry their length with the final NUL and padding to four bytes.
+func put_name(text: borrow String) -> void
+uses io:
+    put(text.len + 1)
+    set(output, used + text.len / 4 * 4, 0i64)
+    w.put_text(output, used, text)
+    used += (text.len + 4) / 4 * 4
+
+func string(at: Int) -> Int
+uses io:
+    let n = word(at)
+    t.require(n > 0 && at + 4 + n <= filled, "malformed Wayland string")
+    return s.intern(w.view(input, link * PAGE + at + 4, n - 1))
+
+func begin(id: Int) -> void:
+    used = 0
+    put(id)
+    put(0)
+
+// Send one event and, for a keymap or a transfer, one descriptor.
+func send(opcode: Int, extra: Int) -> Int
+uses io:
+    let size = used
+    used = 4
+    put(size << 16 | opcode)
+    unsafe:
+        set(control, 0, 0i64)
+        set(control, 8, 0i64)
+        set(control, 16, (w.read_ptr(control, 64, 16) as usize) as i64)
+        set(control, 24, 1i64)
+        set(control, 32, 0i64)
+        set(control, 40, 0i64)
+        set(control, 48, 0i64)
+        set(control, 64, (w.read_ptr(output, 0, size) as usize) as i64)
+        set(control, 72, size as i64)
+        if extra >= 0:
+            set(control, 32, (w.read_ptr(control, 128, 24) as usize) as i64)
+            set(control, 40, 24i64)
+            set(control, 128, 20i64)
+            set(control, 136, 4294967297i64)
+            set(control, 144, extra as i64)
+        let head = w.read_ptr(control, 0, 56) as u64
+        let n = linux.syscall3(46u64, streams[link] as u64, head, 16384u64)
+        if n != size as i64:
+            hang_up()
+    return 0
+
+func event(id: Int, opcode: Int, value: Int) -> Int
+uses io:
+    begin(id)
+    put(value)
+    return send(opcode, -1)
+
+func fill() -> Bool
+uses io:
+    unsafe:
+        set(control, 0, 0i64)
+        set(control, 8, 0i64)
+        set(control, 16, (w.read_ptr(control, 64, 16) as usize) as i64)
+        set(control, 24, 1i64)
+        set(control, 32, (w.read_ptr(control, 128, 256) as usize) as i64)
+        set(control, 40, 256i64)
+        set(control, 48, 0i64)
+        set(control, 64, (w.write_ptr(input, link * PAGE + filled, PAGE - filled) as usize) as i64)
+        set(control, 72, (PAGE - filled) as i64)
+        let head = w.write_ptr(control, 0, 56) as u64
+        let n = linux.syscall3(47u64, streams[link] as u64, head, 1073741824u64)
+        if n <= 0i64:
+            hang_up()
+            return false
+        filled += n as Int
+    var at = 0
+    let total = w.byte_at(control, 40) | w.byte_at(control, 41) << 8
+    while at + 16 < total:
+        let size = w.byte_at(control, 128 + at)
+        t.require(size >= 20, "malformed Wayland descriptors")
+        var next = at + 16
+        while next + 4 <= at + size:
+            t.require(queued - taken < 64, "too many Wayland descriptors")
+            queue[queued % 64] = w.byte_at(control, 128 + next) |
+                w.byte_at(control, 129 + next) << 8
+            queued += 1
+            next += 4
+        at += (size + 7) / 8 * 8
+    return true
+
+func descriptor() -> Int
+uses io:
+    t.require(taken < queued, "missing Wayland descriptor")
+    taken += 1
+    return queue[(taken - 1) % 64]
+
+// Each connection numbers its own objects.
+func own(id: Int) -> Int
+uses io:
+    t.require(id > 0 && id < SPAN, "Wayland object limit")
+    return link * SPAN + id
+
+func create(id: Int, value: Int) -> Int
+uses io:
+    kind[own(id)] = value
+    return id
+
+func hang_up() -> Int
+uses io:
+    if streams[link] >= 0:
+        files.close(streams[link])
+        streams[link] = -1
+        if link == owner:
+            closed = true
+    return 0
+
+func global(registry: Int, name: Int, interface: borrow String, version: Int) -> Int
+uses io:
+    begin(registry)
+    put(name)
+    put_name(interface)
+    put(version)
+    return send(0, -1)
+
+func bind(at: Int) -> Int
+uses io:
+    let name = word(at)
+    let n = (word(at + 4) + 3) / 4 * 4
+    let id = word(at + 12 + n)
+    create(id, name)
+    if name == MEMORY:
+        event(id, 0, 0)
+        event(id, 0, 1)
+    if name == SEAT:
+        event(id, 0, 2)
+    return 0
+
+func keymap(id: Int) -> Int
+uses io:
+    keyboard = create(id, KEYBOARD)
+    let map = paths.read(s.literal("testdata/selfhost/studio_keymap.xkb"))
+    let text = s.text(map)
+    unsafe:
+        let name = "keymap\x00"
+        let fd = linux.memfd_create(name.ptr as *const u8, 1u32) as Int
+        t.require(fd >= 0 && stream.send(fd, text) && stream.send(fd, w.text_view("\x00")),
+            "cannot store the keymap")
+        begin(id)
+        put(1)
+        put(text.len + 1)
+        send(0, fd)
+        files.close(fd)
+    return 0
+
+// The window receives the keyboard when its first image is visible.
+func focus() -> Int
+uses io:
+    t.require(keyboard != 0, "Studio did not ask for a keyboard")
+    begin(keyboard)
+    put(next_serial())
+    put(surface)
+    put(0)
+    send(1, -1)
+    return modifiers(0)
+
+func next_serial() -> Int:
+    serial += 1
+    return serial
+
+func modifiers(mask: Int) -> Int
+uses io:
+    begin(keyboard)
+    put(next_serial())
+    put(mask)
+    put(0)
+    put(0)
+    put(0)
+    return send(4, -1)
+
+func key(code: Int, down: Int) -> Int
+uses io:
+    begin(keyboard)
+    put(next_serial())
+    time += 5
+    put(time)
+    put(code)
+    put(down)
+    return send(3, -1)
+
+// Press one key with Control and, for some shortcuts, Shift.
+func shortcut(code: Int, shifted: Bool) -> Int
+uses io:
+    key(CONTROL, 1)
+    modifiers(4)
+    if shifted:
+        key(SHIFT, 1)
+        modifiers(5)
+    key(code, 1)
+    key(code, 0)
+    if shifted:
+        key(SHIFT, 0)
+    key(CONTROL, 0)
+    return modifiers(0)
+
+func configure(x: Int, y: Int) -> Int
+uses io:
+    begin(window)
+    put(x)
+    put(y)
+    put(4)
+    put(4)
+    send(0, -1)
+    return event(role, 0, next_serial())
+
+// Copy the damaged part of the shared buffer. The program draws only that part.
+func show(named: Int) -> Int
+uses io:
+    let buffer = own(named)
+    if width != wide[buffer] || height != high[buffer]:
+        width = wide[buffer]
+        height = high[buffer]
+        t.require(width > 0 && height > 0 && width <= 4096 && height <= 2048, "window size")
+        w.clear(pixels, 0, width * height * 4)
+    for i in 0..<spots:
+        let left = clamp(spot[i * 4], width)
+        let right = clamp(spot[i * 4] + spot[i * 4 + 2], width)
+        let bottom = clamp(spot[i * 4 + 1] + spot[i * 4 + 3], height)
+        for row in clamp(spot[i * 4 + 1], height)..<bottom:
+            copy_row(buffer, row, left, (right - left) * 4)
+    spots = 0
+    let size = width * height * 4
+    seen = content.hash(w.view(pixels, 0, size))
+    edges = 0
+    for i in 1..<width * height:
+        if w.byte_at(pixels, i * 4) != w.byte_at(pixels, i * 4 - 4):
+            edges += 1
+    frames += 1
+    return 0
+
+func clamp(value: Int, top: Int) -> Int:
+    if value < 0:
+        return 0
+    if value > top:
+        return top
+    return value
+
+func copy_row(buffer: Int, row: Int, left: Int, size: Int) -> Int
+uses io:
+    if size <= 0:
+        return 0
+    let from = offset_of[buffer] + row * stride_of[buffer] + left * 4
+    unsafe:
+        let to = w.write_ptr(pixels, (row * width + left) * 4, size)
+        let n = linux.pread(pool_of[buffer] as i64, to, size as usize, from as u64)
+        return t.require(n == size as i64, "short window buffer")
+
+func damage(id: Int, at: Int) -> Int
+uses io:
+    if link != owner || id != surface:
+        return 0
+    t.require(spots < 512, "too many damaged areas")
+    for i in 0..<4:
+        spot[spots * 4 + i] = word(at + i * 4)
+    spots += 1
+    return 0
+
+func commit(id: Int) -> Int
+uses io:
+    let shown = link == owner && id == surface
+    let buffer = attached[own(id)]
+    if shown && buffer > 0:
+        show(buffer)
+    else if shown && window != 0 && acked == 0 && frames == 0:
+        configure(0, 0)
+    if buffer > 0:
+        begin(buffer)
+        send(0, -1)
+        attached[own(id)] = 0
+    for i in 0..<waits:
+        time += 16
+        event(waiting[i], 0, time)
+    waits = 0
+    return 0
+
+func request(id: Int, opcode: Int, at: Int) -> Int
+uses io:
+    var role_of = 0
+    if id > 0:
+        role_of = kind[own(id)]
+    if id < 0 && opcode == 1:
+        // The program asks for the text of the other application.
+        let to = descriptor()
+        stream.send(to, w.text_view("Зовнішній буфер 👋"))
+        files.close(to)
+        pasted += 1
+    else if role_of == DISPLAY && opcode == 0:
+        event(word(at), 0, next_serial())
+    else if role_of == DISPLAY && opcode == 1:
+        let registry = create(word(at), REGISTRY)
+        global(registry, COMPOSITOR, "wl_compositor", 4)
+        global(registry, MEMORY, "wl_shm", 1)
+        global(registry, SHELL, "xdg_wm_base", 1)
+        global(registry, SEAT, "wl_seat", 3)
+        global(registry, CLIPBOARDS, "wl_data_device_manager", 3)
+    else if role_of == REGISTRY:
+        bind(at)
+    else if role_of == COMPOSITOR && opcode == 0:
+        create(word(at), SURFACE)
+    else if role_of == MEMORY:
+        create(word(at), POOL)
+        pool_of[own(word(at))] = descriptor()
+    else if role_of == POOL && opcode == 0:
+        create(word(at), BUFFER)
+        let made = own(word(at))
+        pool_of[made] = pool_of[own(id)]
+        offset_of[made] = word(at + 4)
+        wide[made] = word(at + 8)
+        high[made] = word(at + 12)
+        stride_of[made] = word(at + 16)
+    else if role_of == SURFACE && opcode == 1:
+        attached[own(id)] = word(at)
+    else if role_of == SURFACE && (opcode == 2 || opcode == 9):
+        damage(id, at)
+    else if role_of == SURFACE && opcode == 3:
+        t.require(waits < 64, "too many frame callbacks")
+        waiting[waits] = word(at)
+        waits += 1
+    else if role_of == SURFACE && opcode == 6:
+        commit(id)
+    else if role_of == SHELL && opcode == 2:
+        role = create(word(at), ROLE)
+        surface = word(at + 4)
+        owner = link
+    else if role_of == ROLE && opcode == 1:
+        window = create(word(at), WINDOW)
+    else if role_of == ROLE && opcode == 4:
+        acked = word(at)
+    else if role_of == WINDOW && opcode == 2:
+        title = string(at)
+    else if role_of == SEAT && opcode == 1:
+        keymap(word(at))
+    else if role_of == CLIPBOARDS && opcode == 0:
+        create(word(at), SOURCE)
+    else if role_of == CLIPBOARDS && opcode == 1:
+        clipboard = create(word(at), CLIPBOARD)
+    else if role_of == SOURCE && opcode == 0:
+        if s.is(string(at), "text/plain;charset=utf-8"):
+            formats = id
+    else if role_of == CLIPBOARD && opcode == 1:
+        selection = word(at)
+    return 0
+
+func messages() -> Int
+uses io:
+    filled = fills[link]
+    if !fill():
+        return 0
+    var at = 0
+    while filled - at >= 8:
+        let size = word(at + 4) >> 16 & 65535
+        t.require(size >= 8, "malformed Wayland request")
+        if filled - at < size:
+            break
+        request(word(at), word(at + 4) & 65535, at + 8)
+        at += size
+    w.move_within(input, link * PAGE, link * PAGE + at, filled - at)
+    fills[link] = filled - at
+    return 0
+
+func ready(fd: Int, wait: i64) -> Bool
+uses io:
+    let due = poll.now_ms(clock) + wait
+    return poll.until(clock, fd, poll.READ, due) == 0
+
+// Serve every connection once. The program may open more than one.
+func turn() -> Int
+uses io:
+    if ready(door, 1i64):
+        let fd = linux.syscall4(288u64, door as u64, 0u64, 0u64, 524288u64) as Int
+        t.require(fd >= 0 && links < LINKS, "cannot accept a Wayland connection")
+        streams[links] = fd
+        kind[links * SPAN + 1] = DISPLAY
+        links += 1
+    for i in 0..<links:
+        if streams[i] >= 0 && ready(streams[i], 2i64):
+            link = i
+            messages()
+    if owner >= 0:
+        link = owner
+    return 0
+
+func saved(folder: Int) -> Int
+uses io:
+    let path = paths.join(folder, s.literal(STATE))
+    if paths.kind(path) != 8:
+        return 0
+    return paths.read(path)
+
+func patience() -> void
+uses io:
+    limit = poll.now_ms(clock) + 30000i64
+
+// The state file can change without a request, so wait in short steps.
+func step(message: borrow String) -> Int
+uses io:
+    turn()
+    return t.require(!closed && poll.now_ms(clock) < limit, message)
+
+// The state file names the scale in its tenth byte and ends with the text.
+func scaled(folder: Int, factor: Int) -> Int
+uses io:
+    patience()
+    while true:
+        let v = s.text(saved(folder))
+        if v.len > 20 && w.view_byte(v, 9) == factor:
+            return 0
+        step("Studio did not save its text scale")
+    return 0
+
+func holds(folder: Int, text: borrow String) -> Int
+uses io:
+    patience()
+    while true:
+        let v = s.text(saved(folder))
+        if v.len == 20 + text.len && s.is(s.intern(paths.slice(v, 20, v.len)), text):
+            return 0
+        step("Studio did not save its editor text")
+    return 0
+
+// Wait until the window animations end and return the last image.
+func still() -> Int
+uses io:
+    var last = frames
+    var from = poll.now_ms(clock)
+    while poll.now_ms(clock) - from < 500i64:
+        step("Studio did not finish its animations")
+        if frames != last:
+            last = frames
+            from = poll.now_ms(clock)
+    return seen
+
+func changed(before: Int) -> Int
+uses io:
+    patience()
+    while still() == before:
+        step("Studio did not show a new image")
+    return seen
+
+func same(image: Int) -> Int
+uses io:
+    patience()
+    while still() != image:
+        step("Studio did not return to its earlier image")
+    return 0
+
+func sized(x: Int, y: Int) -> Int
+uses io:
+    patience()
+    configure(x, y)
+    while width != x || height != y:
+        step("Studio did not follow the window size")
+    still()
+    return t.require(edges > 500, "empty Studio window")
+
+func copied() -> Int
+uses io:
+    patience()
+    while selection == 0 || selection != formats:
+        step("Studio did not offer its selection")
+    var ends = w.allocate(8)
+    unsafe:
+        t.require(linux.syscall2(293u64, w.write_ptr(ends, 0, 8) as u64, 524288u64) == 0i64,
+            "cannot open the clipboard pipe")
+    begin(selection)
+    put_name("text/plain;charset=utf-8")
+    send(1, w.byte_at(ends, 4))
+    files.close(w.byte_at(ends, 4))
+    let from = w.byte_at(ends, 0)
+    let n = files.contents(from, control)
+    files.close(from)
+    t.require(n > 0, "empty Studio clipboard")
+    w.close(ends)
+    return s.intern(w.view(control, 0, n))
+
+// Another application takes the clipboard from the program.
+func offer() -> Int
+uses io:
+    begin(selection)
+    send(2, -1)
+    event(clipboard, 0, OFFER)
+    begin(OFFER)
+    put_name("text/plain;charset=utf-8")
+    send(0, -1)
+    return event(clipboard, 5, OFFER)
+
+// Start a private session bus. Its services run the accessibility bus.
+func session(folder: Int, own_dir: Int) -> Int
+uses io, link:
+    var cmd = t.command(s.literal("/usr/bin/dbus-daemon"))
+    t.arg(cmd, "--session")
+    t.arg(cmd, "--nofork")
+    t.arg(cmd, "--print-address")
+    t.require(proc.inherit_environment(cmd, false) == 0 &&
+        proc.env(cmd, "PATH", "/usr/bin") == 0 &&
+        proc.env(cmd, "ATSPI_DBUS_IMPLEMENTATION", "dbus-daemon") == 0 &&
+        proc.env(cmd, "GIO_USE_VFS", "local") == 0 &&
+        proc.env_view(cmd, "XDG_RUNTIME_DIR", s.text(own_dir)) == 0 &&
+        proc.env_view(cmd, "HOME", s.text(folder)) == 0, "private bus environment")
+    daemon = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    t.require(daemon.status == 0, "cannot start the session bus")
+    var n = 0
+    while n == 0 || w.byte_at(control, n - 1) != 10:
+        t.require(n < 1024 && ready(proc.stdout(daemon), 10000i64), "no session bus address")
+        unsafe:
+            let to = w.write_ptr(control, n, 1)
+            t.require(linux.read(proc.stdout(daemon) as i64, to, 1usize) == 1i64,
+                "session bus ended")
+        n += 1
+    return s.intern(w.view(control, 0, n - 1))
+
+// The supervisor of the window also owns these short commands.
+func reply_of(cmd: inout proc.Command) -> Int
+uses io, link:
+    defer:
+        proc.close_command(cmd)
+    let run = capture.output_group(cmd, answer, control, 10000)
+    t.require(run.status == 0 && run.exit.status == 0 && run.exit.signal == 0 &&
+        run.exit.code == 0, "accessibility request")
+    return s.intern(w.view(answer, 0, run.stdout_len))
+
+func ask(bus: Int, name: Int, path: Int, interface: borrow String, method: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(s.literal("/usr/bin/busctl"))
+    t.path(cmd, s.join(s.literal("--address="), "", bus))
+    t.arg(cmd, "call")
+    t.path(cmd, name)
+    t.path(cmd, path)
+    t.arg(cmd, interface)
+    t.arg(cmd, method)
+    if s.is(s.literal(method), "GetExtents"):
+        t.arg(cmd, "u")
+        t.arg(cmd, "1")
+    if s.is(s.literal(method), "DoAction"):
+        t.arg(cmd, "i")
+        t.arg(cmd, "0")
+    return reply_of(cmd)
+
+// The text between two quotes of a reply, counted from one.
+func quoted(reply: Int, index: Int) -> Int
+uses io:
+    let v = s.text(reply)
+    var marks = 0
+    var from = 0
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 34:
+            marks += 1
+            if marks == index * 2 - 1:
+                from = i + 1
+            else if marks == index * 2:
+                return s.intern(paths.slice(v, from, i))
+    return 0
+
+const OBJECT: String = "org.a11y.atspi.Accessible"
+
+// Find the editor and the Inspector button below one accessible object.
+func explore(bus: Int, app: Int, path: Int) -> Int
+uses io, link:
+    var cmd = t.command(s.literal("/usr/bin/busctl"))
+    t.path(cmd, s.join(s.literal("--address="), "", bus))
+    t.arg(cmd, "get-property")
+    t.path(cmd, app)
+    t.path(cmd, path)
+    t.arg(cmd, OBJECT)
+    t.arg(cmd, "Name")
+    let label = reply_of(cmd)
+    if t.occurrences(label, "\"module studio.main\\n\\nfunc main() -> Int:\\n") == 1:
+        editor = path
+    if t.occurrences(label, "\"Inspector\"") == 1:
+        button = path
+    let below = ask(bus, app, path, OBJECT, "GetChildren")
+    var index = 2
+    while quoted(below, index) != 0:
+        explore(bus, app, quoted(below, index))
+        index += 2
+    return 0
+
+func accessible(bus: Int, compact: Int) -> Int
+uses io, link:
+    let entry = s.literal("/org/a11y/atspi/accessible/root")
+    let registry = s.literal("org.a11y.atspi.Registry")
+    var app = 0
+    patience()
+    while app == 0:
+        step("Studio did not join the accessibility bus")
+        app = quoted(ask(bus, registry, entry, OBJECT, "GetChildren"), 1)
+    explore(bus, app, entry)
+    t.require(editor != 0 && button != 0, "missing accessible Studio controls")
+    let place = ask(bus, app, editor, "org.a11y.atspi.Component", "GetExtents")
+    t.require(s.is(place, "(iiii) 48 216 272 256\n"), "compact editor bounds at 200% text")
+    let done = ask(bus, app, button, "org.a11y.atspi.Action", "DoAction")
+    t.require(s.is(done, "b true\n"), "accessible Inspector action")
+    changed(compact)
+    ask(bus, app, button, "org.a11y.atspi.Action", "DoAction")
+    return same(compact)
+
+func program(folder: Int) -> Int
+uses io, link:
+    let app = paths.join(folder, s.literal("app"))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "new")
+    t.arg(cmd, "surface-app")
+    t.arg(cmd, "--template")
+    t.arg(cmd, "studio")
+    t.path(cmd, app)
+    t.run(cmd, 0)
+    let binary = paths.join(folder, s.literal("studio"))
+    cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "--allocator=arena")
+    t.arg(cmd, "-o")
+    t.path(cmd, binary)
+    t.path(cmd, app)
+    t.run(cmd, 0)
+    return binary
+
+// Start one program with the compositor as its only display.
+func launch(binary: Int, folder: Int, own_dir: Int, bus: Int) -> proc.Child
+uses io, link:
+    owner = -1
+    closed = false
+    frames = 0
+    window = 0
+    keyboard = 0
+    acked = 0
+    var cmd = t.command(binary)
+    t.require(proc.inherit_environment(cmd, false) == 0 &&
+        proc.env_view(cmd, "XDG_RUNTIME_DIR", s.text(own_dir)) == 0 &&
+        proc.env(cmd, "WAYLAND_DISPLAY", "peer") == 0 &&
+        proc.env_view(cmd, "DBUS_SESSION_BUS_ADDRESS", s.text(bus)) == 0 &&
+        proc.env_view(cmd, "HOME", s.text(folder)) == 0 &&
+        proc.env(cmd, "VK_DRIVER_FILES", "/usr/lib/chromium/vk_swiftshader_icd.json") == 0,
+        "private window environment")
+    t.enter(folder)
+    let child = proc.spawn_group(cmd, 0)
+    t.enter(t.repo())
+    t.require(child.status == 0, "cannot start the window program")
+    return child
+
+func leave(child: inout proc.Child) -> Int
+uses io, link:
+    patience()
+    while !closed:
+        turn()
+        t.require(poll.now_ms(clock) < limit, "the program kept its window")
+    let result = proc.wait(child)
+    return t.require(result.status == 0 && result.signal == 0 && result.code == 0,
+        "the program did not close its window normally")
+
+// One small window: a Vulkan frame, a rejected frame and a CPU fallback.
+func presenter(folder: Int, own_dir: Int, bus: Int) -> Int
+uses io, link:
+    let source = paths.join(folder, s.literal("presenter.tetra"))
+    let text = paths.read(s.literal("testdata/selfhost/presenter.entries"))
+    t.write("desktop/presenter.tetra", text)
+    let binary = paths.join(folder, s.literal("presenter"))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "packages/tetra-surface")
+    t.arg(cmd, "-o")
+    t.path(cmd, binary)
+    t.path(cmd, source)
+    t.run(cmd, 0)
+    t.require(children.begin(), "presenter supervisor")
+    var child = launch(binary, folder, own_dir, bus)
+    leave(child)
+    return t.require(children.finish() && frames == 2 && width == 32 && height == 32,
+        "presented frame count")
+
+pub func check() -> Int
+uses io, link:
+    let folder = t.path_in("desktop")
+    files.close(paths.directories(folder, true))
+    let binary = program(folder)
+    input = w.allocate(PAGE * LINKS)
+    output = w.allocate(4096)
+    control = w.allocate(4096)
+    pixels = w.allocate(PIXELS)
+    clock = w.allocate(64)
+    answer = w.allocate(65536)
+    // A path through the descriptor keeps the socket name short.
+    let dir = files.directory(-100, s.text(folder), false)
+    let home = s.join(s.literal("/proc/"), "",
+        s.join(t.numeric(linux.syscall0(39u64) as Int), "/fd/", t.numeric(dir)))
+    t.enter(folder)
+    var listener = net.unix_listen("peer\x00", 4, 30000)
+    t.enter(t.repo())
+    t.require(listener.status == 0, "cannot open the compositor socket")
+    door = net.listener_descriptor(listener)
+    presenter(folder, home, s.literal("unix:path=/nonexistent"))
+    t.require(children.begin(), "window supervisor")
+    let host_bus = session(folder, home)
+    let reply = ask(host_bus, s.literal("org.a11y.Bus"), s.literal("/org/a11y/bus"),
+        "org.a11y.Bus", "GetAddress")
+    let bus = quoted(reply, 1)
+    var child = launch(binary, folder, home, host_bus)
+    patience()
+    while frames == 0:
+        step("Studio did not show its window")
+    t.require(s.is(title, "Tetra Studio") && edges > 1000, "first desktop frame")
+    focus()
+    sized(960, 640)
+    sized(320, 640)
+    let compact = seen
+    shortcut(25, false)
+    changed(compact)
+    shortcut(25, false)
+    same(compact)
+    shortcut(20, true)
+    scaled(folder, 2)
+    accessible(bus, changed(compact))
+    shortcut(20, true)
+    scaled(folder, 1)
+    shortcut(3, false)
+    let board = changed(compact)
+    shortcut(4, false)
+    let settings = changed(board)
+    shortcut(109, false)
+    t.require(changed(settings) != board, "diagnostics page")
+    shortcut(104, false)
+    same(settings)
+    shortcut(2, false)
+    same(compact)
+    shortcut(30, false)
+    shortcut(46, false)
+    t.require(s.is(copied(), TEXT) && settings != compact, "copied editor text")
+    offer()
+    shortcut(30, false)
+    shortcut(47, false)
+    holds(folder, "Зовнішній буфер 👋")
+    t.require(pasted == 1, "clipboard transfer count")
+    begin(window)
+    send(1, -1)
+    leave(child)
+    proc.kill(daemon, 15)
+    proc.wait(daemon)
+    t.require(children.finish(), "leftover window processes")
+    print("PASS Studio desktop window, keyboard, accessibility, clipboard and close\n")
+    return 0

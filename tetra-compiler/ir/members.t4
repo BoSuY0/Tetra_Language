@@ -28,8 +28,12 @@ pub const SENT: Int = 137
 pub const CALLBACK_ERROR: Int = 138
 pub const TEXT_REPLACE: Int = 139
 pub const ENVIRONMENT: Int = 144
+// Unwind of a call result that waits for the operands after it.
+pub const OPERAND: Int = 143
+pub const OPERAND_FIELD: Int = 145
 pub const OMIT: Int = 256
 var needed: Bool
+var shared_source: [4097]u8
 var staged: Int
 var staged_in: Int
 var staging_at: Int
@@ -168,6 +172,17 @@ uses io:
         i += 1
     return count
 
+func collected(ty: Int, level: Int) -> Bool
+uses io:
+    if sym.slice(ty):
+        return slots.managed(ty)
+    if !sym.record(ty) || sym.fixed(ty) || level > 32:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if collected(sym.argtype(ty - 32, i), level + 1):
+            return true
+    return false
+
 func retire_span(ty: Int, depth: Int, data: Int, index: Int, stop: Int) -> Int
 uses io:
     let loop = ir.pc()
@@ -274,7 +289,11 @@ uses io:
         ir.emit(ir.FIELD, offset, 1)
         if mode == ir.RETIRE && slots.managed(ty):
             return retire(ty, depth)
-        ir.emit(ir.COLLECTION, mode, 1)
+        if mode == ir.RETIRE && ty == 3:
+            // A field can also name program text.
+            ir.emit(ir.COLLECTION, ir.RETIRE_TEXT, 1)
+        else:
+            ir.emit(ir.COLLECTION, mode, 1)
         return ir.emit(ir.POP, 0, 0)
     if sym.record(ty):
         var i = 0
@@ -471,6 +490,17 @@ uses io:
     ir.emit(ir.LOCAL, value, 0)
     return ir.emit(ir.SETFIELD, 0, 0)
 
+// A mutable global may start as program text and own a heap String later.
+// Keep the release only if the finished program proves every load local.
+pub func overwrite_image(id: Int) -> Int
+uses io:
+    if !supported() || sym.kind(id) != 2 || sym.ordinal(id) != 0 || !host.managed_memory():
+        return id
+    needed = true
+    ir.emit(ir.ARRAY, sym.value(id), 0)
+    ir.emit(ir.COLLECTION, TEXT_REPLACE, 1)
+    return ir.emit(ir.POP, 0, 0)
+
 // The RHS has completed. Preserve it on the evaluation stack while the
 // old cell is retired. Keep this operation conditional on the same whole
 // function proof as the lexical cleanup.
@@ -498,7 +528,7 @@ uses io:
     let skip = ir.emit(ir.FALSE, 0, 0)
     if sym.record(ty):
         emit(id, ty, 0, ir.RETIRE)
-    else if ty == 3 && sym.kind(id) == 5:
+    else if ty == 3:
         ir.emit(ir.REF, sym.value(id), 0)
         ir.emit(ir.COLLECTION, ir.RETIRE_TEXT, 1)
         ir.emit(ir.POP, 0, 0)
@@ -543,12 +573,13 @@ uses io:
 pub func site(i: Int) -> Bool:
     let kind = ir.arg(i) & ~OMIT
     return ir.op(i) == ir.COLLECTION && ir.aux(i) == 1 &&
-        (kind >= LEAVE && kind <= ERROR ||
+        (kind >= LEAVE && kind <= ERROR || kind == OPERAND_FIELD ||
          kind == CAUGHT || kind == SENT || kind == CALLBACK_ERROR)
 
 pub func local_site(i: Int) -> Bool:
     let kind = ir.arg(i) & ~OMIT
-    return ir.op(i) == ir.COLLECTION && (kind == LOCAL_SLICE || kind == ir.PRIVATE_RELEASE)
+    return ir.op(i) == ir.COLLECTION && (kind == LOCAL_SLICE ||
+        kind == OPERAND || kind == ir.PRIVATE_RELEASE)
 
 func buffer_cleanup(offset: Int) -> Int
 uses io:
@@ -655,23 +686,36 @@ uses io:
     let op = ir.op(i)
     return op == ir.CALL || op == ir.DYNAMIC || op == ir.ENCLOSE || op == ir.RECORD
 
+// A statement that ignores a call result is the last owner of that value.
 pub func discarded(ty: Int) -> Bool
 uses io:
-    if !callback_value(ty, ir.pc() - 1):
+    if callback_value(ty, ir.pc() - 1):
+        let cell = sym.reserve(8)
+        ir.emit(ir.SAVE, cell, 0)
+        if sym.record(ty):
+            fields(cell, ty, 0, ir.RETIRE, 0)
+        else:
+            ir.emit(ir.REF, cell, 0)
+            retire(ty, 0)
+        return true
+    let op = ir.op(ir.pc() - 1)
+    if !supported() || leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0 ||
+       op != ir.CALL && op != ir.DYNAMIC || sym.borrowed_result(ir.arg(ir.pc() - 1)) ||
+       !views.private_result() || leases.region() != 0:
         return false
-    let cell = sym.reserve(8)
-    ir.emit(ir.SAVE, cell, 0)
-    if sym.record(ty):
-        fields(cell, ty, 0, ir.RETIRE, 0)
-    else:
-        ir.emit(ir.REF, cell, 0)
-        retire(ty, 0)
+    let made = !sym.record(ty) && !slots.managed(ty) && produced(ir.pc() - 1)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    release_operand(slot, ty, made)
     return true
 
 pub func manage(id: Int) -> Int
 uses io:
     let ty = sym.typ(id)
     if !supported():
+        if sym.value(id) < 0 && sym.view(id) == 0 && sym.origin(id) == 0 && leaves(ty, 0) > 0 &&
+           ty != 3:
+            ir.holding()
         return id
     if sym.slice(ty) && sym.value(id) < 0 && ir.pc() >= 4 && ir.share_site(ir.pc() - 2) &&
        ir.op(ir.pc() - 3) == ir.FIELD && ir.op(ir.pc() - 1) == ir.SAVE:
@@ -683,6 +727,9 @@ uses io:
         places.protect(id, sym.reserve(8))
         if sym.callable(ty) && !views.environment(id):
             cleanup.arm(id, 0)
+        else if views.textual(ty, 0) && ir.op(ir.pc() - 1) == ir.SAVE &&
+           ir.arg(ir.pc() - 1) == sym.value(id):
+            cleanup.adopt(id)
         else:
             cleanup.arm(id, 1)
         let first = ir.pc()
@@ -703,6 +750,33 @@ uses io:
         emit(id, ty, 0, LEAVE)
         cleanup.capture(mark)
     return id
+
+// A move of one field leaves its siblings with the enclosing cleanup.
+// Empty the moved descriptors, or that cleanup would release them again.
+pub func vacate(id: Int, offset: Int, ty: Int) -> Int
+uses io:
+    if !supported() || !places.retired(id) || !sym.record(sym.typ(id)):
+        return id
+    if sym.record(ty):
+        if leaves(ty, 0) <= 0:
+            return id
+        // The nested record still aliases the storage emptied below.
+        let words = sym.returned(ty)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    return empty(sym.value(id), ty, offset)
+
+func empty(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.callable(ty) || sym.slice(ty) || ty == 3:
+        ir.emit(ir.LOCAL, base, ir.HANDOFF)
+        ir.emit(ir.IMM, 0, 0)
+        return ir.emit(ir.SETFIELD, offset, 0)
+    if sym.record(ty):
+        var i = 0
+        while i < sym.size(ty - 32):
+            empty(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i))
+            i += 1
+    return offset
 
 pub func release_bundle(base: Int, ty: Int) -> Int
 uses io:
@@ -754,22 +828,46 @@ uses io:
             return ty
     return lex.ownership(t, "cannot transfer borrowed fields with an island")
 
+// Every owning field is one descriptor cell of the record itself.
+func flat(ty: Int) -> Bool:
+    if sym.callable(ty) || sym.slice(ty) && slots.managed(ty):
+        return false
+    if !sym.record(ty):
+        return true
+    for i in 0..<sym.size(ty - 32):
+        if !flat(sym.argtype(ty - 32, i)):
+            return false
+    return true
+
 // Argument evaluation can leave the function before the call takes
 // ownership. The caller still owns the region headers on this edge.
 pub func pending(ty: Int) -> Int
 uses io:
     if !supported() || leaves(ty, 0) <= 0:
         return 0
+    // A result can be program text or a lasting buffer of the callee. Only
+    // the ownership pass knows.
+    let result = !sym.record(ty) && !slots.managed(ty) && produced(ir.pc() - 1)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, ir.PENDING)
     let first = ir.pc()
-    if sym.record(ty):
-        release_bundle(slot, ty)
-    else:
-        ir.emit(ir.REF, slot, 0)
-        retire(ty, 0)
+    release_operand(slot, ty, result)
     return cleanup.argument(first)
+
+func release_operand(slot: Int, ty: Int, made: Bool) -> Int
+uses io:
+    if sym.record(ty) && sym.island_fields(ty) == 0 && flat(ty):
+        return fields(slot, ty, 0, OPERAND_FIELD, 0)
+    if sym.record(ty):
+        return release_bundle(slot, ty)
+    if made:
+        needed = true
+        ir.emit(ir.REF, slot, 0)
+        ir.emit(ir.COLLECTION, OPERAND, 1)
+        return ir.emit(ir.POP, 0, 0)
+    ir.emit(ir.REF, slot, 0)
+    return retire(ty, 0)
 
 // Global record fields live inline, while a slice or String occupies
 // one descriptor cell. The same recursive cleanup handles either form.
@@ -806,6 +904,12 @@ uses io:
             i += 1
     return id
 
+// The next owner releases this String, so no producer can keep it.
+pub func require_text(t: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, t, ir.REQUIRE_TEXT)
+    return ir.emit(ir.POP, 0, 0)
+
 pub func replace(id: Int, ty: Int, offset: Int) -> Int
 uses io:
     if sym.ordinal(id) != 0:
@@ -822,15 +926,37 @@ uses io:
         if ty == sym.typ(id):
             let literal = ty == 3 && ir.pc() != 0 && ir.op(ir.pc() - 1) == ir.TEXT
             guarded(id, ty)
-            if literal || views.private_result() && views.private_callbacks():
+            if literal:
                 cleanup.arm(id, 1)
+            else if views.private_result() && views.private_callbacks():
+                if views.textual(ty, 0):
+                    cleanup.adopt(id)
+                else:
+                    cleanup.arm(id, 1)
             else:
                 cleanup.arm(id, 0)
         else:
+            // The guard releases every field. A field that aliases the
+            // storage of another record would have two owners.
+            if collected(ty, 0) && (!views.private_result() || leases.region() != 0):
+                return lex.ownership(lex.at() - 1,
+                    "collection replacement requires an owned allocation")
+            if views.textual(ty, 0):
+                if !views.private_text():
+                    return lex.ownership(lex.at() - 1,
+                        "String field replacement requires an owned String; use .copy()")
+                require_text(lex.at() - 1)
+            ir.emit(ir.LOCAL, places.guard_slot(id), 0)
+            let live = ir.emit(ir.FALSE, 0, 0)
             emit(id, ty, offset, ir.RETIRE)
+            ir.patch(live, ir.pc())
         return id
     if supported() && id > 65536 && (sym.value(id) < 0 || sym.inout_binding(id)) &&
        sym.record(sym.typ(id)) && leaves(ty, 0) > 0 && leaves(sym.typ(id), 0) > 0:
+        // The old collection of a borrowed copy still belongs to its lender.
+        if !sym.inout_binding(id) && sym.view(id) != 0 &&
+           collected(ty, 0):
+            return lex.ownership(lex.at() - 1, "cannot replace a borrowed collection")
         // A fresh backing takes the place of the old one. Require the
         // caller to own that field, even through another inout argument.
         // Transferred slots are empty; retire any that were left behind.
@@ -838,10 +964,31 @@ uses io:
            views.private_result() && leases.region() == 0 && !views.references(id):
             loans.replace_field(id, offset)
             return emit(id, ty, offset, ir.RETIRE)
+        if sym.inout_binding(id) && collected(ty, 0):
+            if !views.private_result() || leases.region() != 0 || views.references(id):
+                return lex.ownership(lex.at() - 1,
+                    "collection replacement requires an owned allocation")
+            return exchange_fields(id, ty, offset, 0)
         if sym.inout_binding(id) && sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0 &&
            ir.pc() > 0 && ir.op(ir.pc() - 1) == ir.LOCAL && ir.arg(ir.pc() - 1) > 0:
             ir.share_candidate()
         emit(id, ty, offset, REPLACE)
+    return id
+
+// The caller owns every collection in an inout record. Release the old
+// one with its elements; plain fields keep the private-origin proof.
+func exchange_fields(id: Int, ty: Int, offset: Int, level: Int) -> Int
+uses io:
+    if sym.slice(ty) && slots.managed(ty):
+        loans.replace_field(id, offset)
+        return emit(id, ty, offset, ir.RETIRE)
+    if !sym.record(ty) || variants.tagged(ty) || !collected(ty, level):
+        return emit(id, ty, offset, REPLACE)
+    var i = 0
+    while i < sym.size(ty - 32):
+        let part = offset + sym.offset(ty - 32, i)
+        exchange_fields(id, sym.argtype(ty - 32, i), part, level + 1)
+        i += 1
     return id
 
 pub func drop(id: Int, t: Int) -> Bool
@@ -870,8 +1017,15 @@ uses io:
         return true
     if supported() && ty == 3:
         if !views.owns_text(id):
-            lex.ownership(t, "drop requires an owned String")
-            return false
+            // A call result has no static origin yet. End its lifetime
+            // here and release it once every producer proves a new copy.
+            if !views.unknown_text(id) || sym.value(id) >= 0 || places.guard_slot(id) != 0:
+                lex.ownership(t, "drop requires an owned String")
+                return false
+            loans.take(id, t, 3, loans.mark())
+            release_candidate(sym.value(id))
+            ir.emit(ir.IMM, 0, 0)
+            return true
         loans.take(id, t, 3, loans.mark())
         ir.emit(ir.REF, sym.value(id), 0)
         ir.emit(ir.COLLECTION, ir.RETIRE_TEXT, 1)
@@ -899,6 +1053,7 @@ uses io:
         lex.ownership(t, "field does not contain an owned slice")
         return false
     leases.verify(t)
+    staged_sources(id)
     leases.finalize(t, places.TRANSFER)
     // Record leases already invalidate their matching projections. An
     // erased environment also owns the views returned by its callback.
@@ -908,7 +1063,36 @@ uses io:
         loans.member(id, t, 3, loans.mark(), offset, ty)
     var mode = DROP
     if places.guard_slot(id) != 0:
+        // This release happens now, so no matched payload can outlive it.
         mode = ir.RETIRE
+        sym.revoke_views(id, t)
     emit(id, ty, offset, mode)
+    retire_sources(id)
     ir.emit(ir.IMM, 0, 0)
     return true
+
+// A record field can share its buffer with the local it came from. Note
+// the live locals that this drop is about to invalidate.
+func staged_sources(id: Int) -> Int:
+    var i = sym.depth()
+    while i > 0:
+        shared_source[i] = 0u8
+        let local = 65536 + i
+        if local != id && sym.slice(sym.typ(local)) && sym.derived(id, local) &&
+           !places.gone(i) && leases.references(i, leases.value()):
+            shared_source[i] = 1u8
+        i -= 1
+    return id
+
+// Drop their references as well. The storage is then free here and not
+// at the end of the scope. The cells are empty for the lexical exits.
+func retire_sources(id: Int) -> Int
+uses io:
+    var i = sym.depth()
+    while i > 0:
+        let local = 65536 + i
+        if shared_source[i] != 0u8 && sym.value(local) < 0 &&
+           places.guard_slot(local) == 0 && ir.scalar_width(sym.item(sym.typ(local))) != 0:
+            release_candidate(sym.value(local))
+        i -= 1
+    return id

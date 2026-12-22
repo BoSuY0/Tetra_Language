@@ -18,6 +18,7 @@ var type_values: [8192]Int
 var type_count: Int
 var defaults: [8192]u16
 var bindings: [4096]Int
+var places: [4096]Int
 var destructors: [65536]u16
 
 pub func destructor(ty: Int) -> Int:
@@ -182,6 +183,16 @@ uses io:
         i += 1
     return id
 
+// Another module can state that a type conforms. The methods beside the
+// declaration of the type then satisfy the protocol, even private ones.
+func provided(pair: Int, name: Int) -> Int
+uses io:
+    let ty = types[pair]
+    let id = extension_method(providers[pair], ty, name)
+    if id == 0 && sym.record(ty):
+        return find(sym.owner(ty - 32), ty, name)
+    return id
+
 pub func resolve(unit: Int, ty: Int, name: Int) -> Int
 uses io:
     let caller = sym.owner(sym.current())
@@ -196,7 +207,7 @@ uses io:
         var i: Int = 0
         while i < pairs:
             if types[i] == ty && find(sym.owner(protocols[i]), -protocols[i], name) != 0:
-                let actual = extension_method(providers[i], ty, name)
+                let actual = provided(i, name)
                 if id != 0 && id != actual:
                     return lex.error(name, "ambiguous protocol method")
                 id = actual
@@ -244,6 +255,10 @@ pub func implementations() -> Int:
 pub func provider(pair: Int) -> Int:
     return providers[pair - 1]
 
+// The last name of the protocol in the source of the conformance.
+pub func statement(pair: Int) -> Int:
+    return places[pair - 1]
+
 pub func target_type(pair: Int) -> Int:
     return types[pair - 1]
 
@@ -252,7 +267,7 @@ uses io:
     var i: Int = 0
     while i < pairs:
         if types[i] == ty && protocols[i] == spec:
-            let implementation = extension_method(providers[i], ty, name)
+            let implementation = provided(i, name)
             if implementation != 0:
                 return implementation
             return find(sym.owner(spec), ty, name)
@@ -295,7 +310,7 @@ uses io:
 
 pub func candidate(pair: Int, t: Int) -> Int
 uses io:
-    return extension_method(providers[pair - 1], types[pair - 1], t)
+    return provided(pair - 1, t)
 
 pub func protocol_id(pair: Int) -> Int:
     return protocols[pair - 1]
@@ -309,5 +324,6 @@ uses io:
     providers[pairs] = unit
     protocols[pairs] = spec
     bindings[pairs] = check_bindings(spec, list)
+    places[pairs] = t
     pairs += 1
     return pairs

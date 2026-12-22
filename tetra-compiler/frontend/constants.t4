@@ -2,6 +2,7 @@
 // expressions use the same precedence and the same integer widths.
 module frontend.constants
 
+import frontend.attributes as attrs
 import frontend.lexer as lex
 import ir.code as ir
 import ir.members as members
@@ -51,6 +52,11 @@ uses io:
     values[i] = id
     return ir.request(id)
 
+// A placed driver scalar has its value in the object, before any entry runs.
+pub func static_data(id: Int) -> Bool:
+    return host.relocatable() && attrs.attributed(id) &&
+        sym.typ(id) != 3 && !sym.callable(sym.typ(id))
+
 // A separate entry initializes mutable data once per process. A recursive call
 // of the user's main must not reset globals.
 pub func startup() -> Int
@@ -79,7 +85,7 @@ uses io:
     var i: Int = 0
     while i < count:
         let variable = initialized[i]
-        if sym.kind(variable) == 1:
+        if sym.kind(variable) == 1 || static_data(variable):
             i += 1
             continue
         if sym.typ(variable) == 3:

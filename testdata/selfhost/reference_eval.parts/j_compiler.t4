@@ -1,0 +1,902 @@
+// The compiler facade of the reference expressed with the native command.
+module reference_eval
+
+func compiler_constant(name: Int) -> Int
+uses io, link:
+    if s.is(name, "DiagnosticCodeParse"):
+        return text(s.literal("TETRA0001"))
+    if s.is(name, "DiagnosticCodeSemantic"):
+        return text(s.literal("TETRA2001"))
+    if s.is(name, "DiagnosticCodeSafetyOwnership"):
+        return text(s.literal("TETRA2101"))
+    if s.is(name, "DiagnosticCodeSafetyLifetime"):
+        return text(s.literal("TETRA2102"))
+    if s.is(name, "DiagnosticCodeSafetyEffect"):
+        return text(s.literal("TETRA2103"))
+    if s.is(name, "DiagnosticCodeSafetyPrivacy"):
+        return text(s.literal("TETRA2104"))
+    if s.is(name, "DiagnosticCodeSafetyBudget"):
+        return text(s.literal("TETRA2105"))
+    if s.is(name, "DiagnosticCodeSurfaceTextSealedV1"):
+        return text(s.literal("TETRA2704"))
+    if s.is(name, "DiagnosticCodeIRVerifier"):
+        return text(s.literal("TETRA3001"))
+    if s.is(name, "DiagnosticCodeLowerUnsupported"):
+        return text(s.literal("TETRA3002"))
+    if s.is(name, "DiagnosticCodeTargetRuntime"):
+        return text(s.literal("TETRA3003"))
+    if s.is(name, "DiagnosticCodeFormatter"):
+        return text(s.literal("TETRA_FMT001"))
+    if s.is(name, "DiagnosticCodeFormatterCheck"):
+        return text(s.literal("TETRA_FMT002"))
+    if s.is(name, "MemoryRuntimeAuto") || s.is(name, "MemoryRuntimeLegacy") ||
+       s.is(name, "MemoryRuntimeV2") || s.is(name, "EmitExe") || s.is(name, "EmitObject") ||
+       s.is(name, "EmitLibrary") || s.is(name, "EmitNativeObject") || s.is(name, "EmitBinary") ||
+       s.is(name, "EmitStaticLib") || s.is(name, "EmitSharedLib") || s.is(name, "RuntimeAuto") ||
+       s.is(name, "RuntimeSelfHost") || s.is(name, "RuntimeBuiltin") ||
+       s.is(name, "OptimizeNone") || s.is(name, "OptimizeBasic") ||
+       s.is(name, "OptimizeRelease") || s.is(name, "OptimizeAggressive") ||
+       s.is(name, "OptimizeSize"):
+        return value(V_OPAQUE, name, 0, 0)
+    return 0
+
+func intrinsic(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "cc.CheckProgram") || s.is(name, "cc.CheckFileProgram") ||
+        s.is(name, "cc.CheckFileSemanticProgram") || s.is(name, "cc.RunBinary") ||
+        s.is(name, "cc.RunBinaryCombined") || s.is(name, "cc.runBinaryProcess") ||
+        s.is(name, "cc.RunNative") || s.is(name, "cc.NativeCombinedOutput") ||
+        s.is(name, "cc.NativeCombinedOutputContext") || s.is(name, "cc.runBinaryCombined") ||
+        measured_name(name) || s.is(name, "cc.hostTarget") || s.is(name, "cc.runBinary") ||
+        s.is(name, "cc.RunCommandContinuingEvidenceStops") || s.is(name, "cc.RunRetryLaunch") ||
+        s.is(name, "cc.RetryLaunch")
+
+// The module declared by a source, or zero.
+func module_of(source: Int) -> Int
+uses io, link:
+    let v = s.text(source)
+    var i = 0
+    while i < v.len:
+        var end = i
+        while end < v.len && w.view_byte(v, end) != 10:
+            end += 1
+        let line = paths.slice(v, i, end)
+        if line.len > 7 && files.equal(paths.slice(line, 0, 7), "module "):
+            return ops.fields(s.intern(paths.slice(line, 7, line.len)), 0)
+        i = end + 1
+    return 0
+
+func has_main(source: Int) -> Bool
+uses io, link:
+    return entry_name(source, s.literal("func main(")) ||
+        entry_name(source, s.literal("fun main(")) || entry_name(source, s.literal("fn main("))
+
+func entry_name(source: Int, head: Int) -> Bool
+uses io, link:
+    // The declaration may have modifiers but no comment before it.
+    let v = s.text(source)
+    var at = ops.find(source, head, 0)
+    while at >= 0:
+        var from = at
+        while from > 0 && w.view_byte(v, from - 1) != 10:
+            from -= 1
+        if ops.find(ops.cut(source, from, at), s.literal("/"), 0) < 0:
+            return true
+        at = ops.find(source, head, at + 1)
+    return false
+
+func with_main(source: Int) -> Int
+uses io, link:
+    // Reference checks do not require an entry point. The command does.
+    if has_main(va[source]):
+        return source
+    let tail = text(s.literal("\nfunc main() -> Int:\n    return 0\n"))
+    return derive("join", retagged(source, V_TEXT), tail, nothing())
+
+func extension(path: Int) -> Int
+uses io, link:
+    let v = s.text(path)
+    var i = v.len - 1
+    while i > 0 && w.view_byte(v, i) != 46 && w.view_byte(v, i) != 47:
+        i -= 1
+    if i <= 0 || w.view_byte(v, i) != 46:
+        return s.literal(".tetra")
+    return ops.cut(path, i, v.len)
+
+func placed(path: Int, source: Int) -> Int
+uses io, link:
+    // Module names select the location of a file below its root.
+    let name = module_of(source)
+    if name == 0:
+        if path == 0 || w.view_byte(s.text(path), 0) == 47:
+            return s.literal("test.tetra")
+        // Sources named above the working directory stay inside the private one.
+        var from = 0
+        while ops.find(path, s.literal("../"), from) == from:
+            from += 3
+        return ops.cut(path, from, s.text(path).len)
+    let place = ops.replaced(name, s.literal("."), s.literal("/"), -1)
+    return s.join(place, "", extension(path))
+
+var system_link: Bool
+
+func tool(verb: borrow String, dir: Int) -> Int
+uses io, link:
+    // Start the operands of a compiler run.
+    give_text(t.cc())
+    give_text(dir)
+    give_text(0)
+    if system_link:
+        give_number(1)
+        give_text(s.literal("PATH=/usr/bin"))
+    else:
+        give_number(0)
+    give_text(s.literal(verb))
+    return 0
+
+func remembered(key: Int) -> Int:
+    if memo_at[key] == generation:
+        return memo_op[key]
+    return 0
+
+func remember(key: Int, op: Int) -> Int:
+    memo_at[key] = generation
+    memo_op[key] = op
+    return op
+
+var check_target: Int
+
+// The reference finds these packages through its repository root.
+func package_roots() -> Int
+uses io, link:
+    give_text(s.literal("-I"))
+    give_text(paths.join(t.repo(), s.literal("packages/tetra-surface")))
+    give_text(s.literal("-I"))
+    give_text(paths.join(t.repo(), s.literal("packages/tetra-ui")))
+    return 0
+
+func check_path(dir: Int, path: Int, v2: Bool) -> Int
+uses io, link:
+    tool("check", dir)
+    give_text(s.literal("--diagnostics=json"))
+    if v2:
+        give_text(s.literal("--memory-runtime-v2"))
+    if check_target != 0:
+        give_text(s.literal("--target"))
+        give_text(check_target)
+    if repository_check:
+        give_text(s.literal("-I"))
+        give_text(t.repo())
+        package_roots()
+    if world_options != 0:
+        root_flags(world_options)
+    give_text(path)
+    return reviewed_run()
+
+var repository_check: Bool
+var world_options: Int
+
+func reviewed_run() -> Int
+uses io, link:
+    let n = act.pending()
+    let from = operands - n
+    let op = perform(120)
+    consult(op, from, n)
+    refused_op = 0
+    if act.status(op) == 0:
+        accepted_from = from
+        accepted_size = n
+    else:
+        refused_op = op
+    return op
+
+func source_run(kind: borrow String, source: Int, path: Int) -> Int
+uses io, link:
+    // One source checked or built in a directory of its own.
+    let key = s.join(s.join(s.literal(kind), "\t", va[path]), "\t", va[source])
+    let known = remembered(key)
+    if known != 0:
+        refused_op = 0
+        if act.status(known) != 0:
+            refused_op = known
+        return known
+    let dir = new_folder()
+    let place = placed(va[path], va[source])
+    if ops.find(place, s.literal("/"), 0) >= 0:
+        give_text(paths.parent(paths.join(dir, place)))
+        perform(109)
+    var body = source
+    if !files.ends(s.text(place), ".t4i"):
+        body = with_main(source)
+    write_op(paths.join(dir, place), body, 420)
+    var op = 0
+    if module_of(va[source]) != 0 && files.ends(s.text(place), ".t4i"):
+        // An interface describes an imported module.
+        let user = s.join(s.literal("import "), "", module_of(va[source]))
+        let rest = s.literal(" as described\nfunc main() -> Int:\n    return 0\n")
+        write_op(paths.join(dir, s.literal("importer.tetra")), text(s.join(user, "", rest)), 420)
+        op = check_path(dir, s.literal("importer.tetra"), false)
+    else if s.is(s.literal(kind), "build"):
+        op = lower_path(dir, place)
+    else:
+        op = check_path(dir, place, false)
+    return remember(key, op)
+
+func lower_path(dir: Int, path: Int) -> Int
+uses io, link:
+    tool("build", dir)
+    give_text(s.literal("--diagnostics=json"))
+    give_text(s.literal("-o"))
+    give_text(paths.join(dir, s.literal("%lowered")))
+    if world_options != 0:
+        root_flags(world_options)
+    give_text(path)
+    return reviewed_run()
+
+func compiler_error(op: Int) -> Int
+uses io, link:
+    let m = derive("diagnostic", seen_output(op, 2), nothing(), nothing())
+    return outcome(succeeded(op), m, op)
+
+func parse_error(op: Int) -> Int
+uses io, link:
+    // The module loader shares its diagnostic code with the parser.
+    let data = seen_output(op, 2)
+    let code = derive("json_text", data, text(s.literal("code")), nothing())
+    let syntax = derive("eq", code, text(s.literal("TETRA0001")), nothing())
+    let m = derive("diagnostic", data, nothing(), nothing())
+    let loader = loader_phrase(va[m])
+    if va[syntax] != 0 && loader != 0:
+        return outcome(derive("contains", m, text(loader), nothing()), m, op)
+    return outcome(derive("not", syntax, nothing(), nothing()), m, op)
+
+func loader_phrase(m: Int) -> Int
+uses io, link:
+    // Failures of the module loader rather than of the checked program.
+    if ops.find(m, s.literal("cannot open "), 0) >= 0:
+        return s.literal("cannot open ")
+    if ops.find(m, s.literal("duplicate import path"), 0) >= 0:
+        return s.literal("duplicate import path")
+    if ops.find(m, s.literal("circular import"), 0) >= 0:
+        return s.literal("circular import")
+    if ops.find(m, s.literal("module name differs from import path"), 0) >= 0:
+        return s.literal("module name differs from import path")
+    return 0
+
+func load_error(op: Int) -> Int
+uses io, link:
+    let data = seen_output(op, 2)
+    let code = derive("json_text", data, text(s.literal("code")), nothing())
+    let syntax = derive("eq", code, text(s.literal("TETRA0001")), nothing())
+    let m = derive("diagnostic", data, nothing(), nothing())
+    let loader = loader_phrase(va[m])
+    if loader != 0:
+        let clean = derive("contains", m, text(loader), nothing())
+        return outcome(derive("not", clean, nothing(), nothing()), m, op)
+    return outcome(derive("not", syntax, nothing(), nothing()), m, op)
+
+func source_file(source: Int, path: Int) -> Int
+uses io, link:
+    var f = record(0, 0, s.literal("cc.FileAST"))
+    vc[f] = 1
+    f = with_field(f, s.literal("Path"), path)
+    f = with_field(f, s.literal("Src"), retagged(source, V_BYTES))
+    f = with_field(f, s.literal("Module"), text(module_of(va[source])))
+    return f
+
+func parsed(source: Int, path: Int) -> Int
+uses io, link:
+    let op = source_run("check", source, path)
+    let e = parse_error(op)
+    refused_op = 0
+    if act.status(op) != 0:
+        refused_op = op
+    if vk[e] == V_ERROR:
+        return pair(nothing(), e)
+    return pair(source_file(source, path), e)
+
+func world_files(world: Int) -> Int
+uses io, link:
+    let list0 = member(world, "Files")
+    if list0 != 0 && vk[list0] == V_SLICE:
+        return list0
+    barrier(private(s.literal("cc.World.Files")))
+    return 0
+
+// A file record assembled from the members of one parsed source.
+func parsed_origin(f: Int) -> Int
+uses io, link:
+    if vk[f] != V_STRUCT || member(f, "Src") != 0:
+        return f
+    for i in 0..<vb[f]:
+        let part9 = deref(cell[va[f] + i])
+        if vk[part9] == V_PRIVATE && vb[part9] != 0:
+            return vb[part9]
+    return f
+
+func world_run(world0: Int, build0: Bool, main0: Bool, v2: Bool) -> Int
+uses io, link:
+    // Check a loaded path or write the parsed files of a world.
+    let world = deref(world0)
+    if vk[world] != V_STRUCT || vc[world] != 1:
+        barrier(private(s.literal("cc.World")))
+        return 0
+    let path = member(world, "%path")
+    if path != 0:
+        let dir = paths.parent(va[path])
+        world_options = member(world, "%options")
+        defer:
+            world_options = 0
+        if build0:
+            return lower_path(dir, va[path])
+        return entry_check(va[path], main0, v2)
+    let list0 = world_files(world)
+    if list0 == 0:
+        return 0
+    let entry0 = member(world, "EntryModule")
+    var main1 = 0
+    let dir2 = new_folder()
+    for i in 0..<vb[list0]:
+        let f = parsed_origin(deref(cell[va[list0] + i]))
+        if vk[f] == V_PRIVATE:
+            barrier(f)
+            return 0
+        if vk[f] != V_STRUCT || member(f, "Src") == 0:
+            unsupported("world file")
+            return 0
+        var source = member(f, "Src")
+        let place = placed(va[member(f, "Path")], va[source])
+        if vb[list0] == 1 || entry0 != 0 && va[entry0] == va[member(f, "Module")]:
+            main1 = place
+            if !main0:
+                source = with_main(source)
+        give_text(paths.parent(paths.join(dir2, place)))
+        perform(109)
+        write_op(paths.join(dir2, place), source, 420)
+    if main1 == 0 && entry0 == 0:
+        // A parsed program is the first file of its world.
+        let f0 = parsed_origin(deref(cell[va[list0]]))
+        main1 = placed(va[member(f0, "Path")], va[member(f0, "Src")])
+        if !main0:
+            write_op(paths.join(dir2, main1), with_main(member(f0, "Src")), 420)
+    if main1 == 0:
+        unsupported("world entry")
+        return 0
+    if build0:
+        return lower_path(dir2, main1)
+    return check_path(dir2, main1, v2)
+
+func entry_check(path: Int, main0: Bool, v2: Bool) -> Int
+uses io, link:
+    // Supply a missing entry point only while the check runs.
+    let key = s.join(s.literal("path"), "\t", path)
+    let known = remembered(key)
+    if known != 0 && !main0 && !v2:
+        return known
+    let dir = paths.parent(path)
+    var source = 0
+    if paths.kind(path) == 8:
+        source = paths.read(path)
+    repository_check = !inside(path, folder)
+    defer:
+        repository_check = false
+    if repository_check && !main0 && source != 0 && !has_main(source):
+        // Repository inputs are read-only. Complete a private copy instead.
+        let home0 = new_folder()
+        let copy9 = paths.join(home0, paths.relative(t.repo(), path))
+        give_text(paths.parent(copy9))
+        perform(109)
+        write_op(copy9, with_main(text(source)), 420)
+        return remember(key, check_path(home0, copy9, v2))
+    if !main0 && source != 0 && !has_main(source):
+        write_op(path, with_main(text(source)), 420)
+        let op = check_path(dir, path, v2)
+        write_op(path, text(source), 420)
+        return remember(key, op)
+    let op2 = check_path(dir, path, v2)
+    if !main0 && !v2:
+        remember(key, op2)
+    return op2
+
+func loaded_world(path: Int, options: Int) -> Int
+uses io, link:
+    generation += 1
+    note_missing(va[path])
+    if options != 0:
+        for i in 0..<vb[options]:
+            let name = cn[va[options] + i]
+            let v = cell[va[options] + i]
+            if !s.is(name, "SourceRoots") && !s.is(name, "DependencyRoots") &&
+               vk[v] != V_NIL && (va[v] != 0 || vk[v] == V_REF):
+                barrier(private(s.join(s.literal("cc.WorldOptions"), ".", name)))
+                return nothing()
+    world_options = options
+    defer:
+        world_options = 0
+    let op = entry_check(va[path], false, false)
+    let e = load_error(op)
+    if vk[e] == V_ERROR:
+        return pair(nothing(), e)
+    var world = record(0, 0, s.literal("cc.World"))
+    vc[world] = 1
+    world = with_field(world, s.literal("%path"), path)
+    if options != 0:
+        world = with_field(world, s.literal("%options"), options)
+    return pair(world, e)
+
+func checked_world(world: Int, options: Int) -> Int
+uses io, link:
+    var main0 = false
+    var v2 = false
+    if options != 0:
+        for i in 0..<vb[options]:
+            let name = cn[va[options] + i]
+            let on = va[cell[va[options] + i]] != 0
+            if s.is(name, "RequireMain"):
+                main0 = on
+            else if s.is(name, "ExplicitMemoryRuntimeV2"):
+                v2 = v2 || on
+            else if s.is(name, "CanonicalAggregateReleaseV1"):
+                v2 = v2 || on
+            else if s.is(name, "TargetTriple"):
+                check_target = va[cell[va[options] + i]]
+            else if on && internal_option(name):
+                barrier(private(name))
+                return nothing()
+            else if on:
+                unsupported_name("check option", name)
+                return nothing()
+    let op = world_run(world, false, main0, v2)
+    check_target = 0
+    if op == 0:
+        return nothing()
+    let e = compiler_error(op)
+    if vk[e] == V_ERROR:
+        return pair(nothing(), e)
+    var r = record(0, 0, s.literal("cc.CheckedProgram"))
+    vc[r] = 1
+    r = with_field(r, s.literal("%world"), world)
+    return pair(r, e)
+
+func lowered(checked: Int) -> Int
+uses io, link:
+    let v = deref(checked)
+    if vk[v] != V_STRUCT || member(v, "%world") == 0:
+        return private(s.literal("cc.Lower"))
+    let op = world_run(member(v, "%world"), true, false, false)
+    if op == 0:
+        return nothing()
+    var r = record(0, 0, s.literal("cc.IRProgram"))
+    vc[r] = 1
+    return pair(r, compiler_error(op))
+
+func switch0(options: Int, name: borrow String, flag: borrow String) -> Int
+uses io, link:
+    let v = member(options, name)
+    if v != 0 && vk[v] == V_BOOL && va[v] != 0:
+        give_text(s.literal(flag))
+    return 0
+
+func setting(options: Int, name: borrow String, flag: borrow String) -> Int
+uses io, link:
+    let v = member(options, name)
+    if v == 0:
+        return 0
+    if vk[v] == V_INT:
+        if vi[v] != 0i64:
+            give_text(s.literal(flag))
+            give(derive("spell", v, nothing(), nothing()))
+        return 0
+    if textual(v):
+        if va[v] != 0:
+            give_text(s.literal(flag))
+            give(v)
+        return 0
+    if vk[v] == V_SLICE:
+        for i in 0..<vb[v]:
+            give_text(s.literal(flag))
+            give(cell[va[v] + i])
+        return 0
+    if vk[v] != V_NIL:
+        unsupported("build option value")
+    return 0
+
+func known_option(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "Jobs") || s.is(name, "IslandsDebug") || s.is(name, "DebugInfo") ||
+        s.is(name, "CPU") || s.is(name, "ReleaseOptimize") || s.is(name, "Explain") ||
+        s.is(name, "EmitPLIR") || s.is(name, "EmitProof") || s.is(name, "EmitAllocReport") ||
+        s.is(name, "EmitBoundsReport") || s.is(name, "EmitMemoryReport") ||
+        s.is(name, "EmitRAMContractReport") || s.is(name, "EmitRuntimeHeapTelemetry") ||
+        s.is(name, "RuntimeHeapTelemetryDir") || s.is(name, "MemoryRuntimePolicy") ||
+        s.is(name, "MemoryRuntimeV2") || s.is(name, "FailIfHeap") || s.is(name, "FailIfCopy") ||
+        s.is(name, "FailIfUnbounded") || s.is(name, "MemoryBudgetBytes") ||
+        s.is(name, "RAMContractFile") || s.is(name, "Emit") || s.is(name, "NoPIE") ||
+        s.is(name, "Linker") || s.is(name, "Libraries") || s.is(name, "LibraryPaths") ||
+        s.is(name, "NativeLinkObjects") || s.is(name, "LinkerScript") ||
+        s.is(name, "NoStdlib") || s.is(name, "Freestanding") || s.is(name, "NoRedZone") ||
+        s.is(name, "NoSSE") || s.is(name, "CodeModel") || s.is(name, "KernelReturnThunk") ||
+        s.is(name, "DeterministicClock") || s.is(name, "ActorMailboxBytes") ||
+        s.is(name, "ActorMailboxDepth") || s.is(name, "ActorLimit") ||
+        s.is(name, "ActorWorkers") || s.is(name, "RuntimeObjectPath") ||
+        s.is(name, "LinkObjectPaths") || s.is(name, "SourceRoots") ||
+        s.is(name, "DependencyRoots") || s.is(name, "Optimization") || s.is(name, "Runtime") ||
+        s.is(name, "InterfaceOnly")
+
+func internal_option(name: Int) -> Bool
+uses io, link:
+    // Switches of the reference pipeline that no command exposes.
+    return s.is(name, "OwnedAllocDropLowering") || s.is(name, "EmitCompilerPhaseReport") ||
+        s.is(name, "PhysicalOwnerTokenABI") || s.is(name, "PlanCollectionFieldResultsV1")
+
+func root_flags(options: Int) -> Int
+uses io, link:
+    setting(options, "SourceRoots", "-I")
+    let roots = member(options, "DependencyRoots")
+    if roots != 0 && vk[roots] == V_SLICE:
+        for i in 0..<vb[roots]:
+            let root = member(deref(cell[va[roots] + i]), "Root")
+            if root != 0:
+                give_text(s.literal("-I"))
+                let place = named_path(root)
+                give(place)
+                if va[place] == t.repo():
+                    package_roots()
+    return 0
+
+func option_flags(options: Int) -> Int
+uses io, link:
+    for i in 0..<vb[options]:
+        if !known_option(cn[va[options] + i]):
+            let v = cell[va[options] + i]
+            if s.is(cn[va[options] + i], "TrustedRuntimeBundleID") &&
+               s.is(va[v], "surface-v2-core"):
+                // The compiler always owns this bundle.
+                continue
+            if vk[v] != V_NIL && (va[v] != 0 || vi[v] != 0i64 || vk[v] == V_REF):
+                if internal_option(cn[va[options] + i]):
+                    return barrier(private(cn[va[options] + i]))
+                return unsupported_name("build option", cn[va[options] + i])
+    switch0(options, "IslandsDebug", "--islands-debug")
+    switch0(options, "InterfaceOnly", "--interface-only")
+    switch0(options, "DebugInfo", "-g")
+    switch0(options, "ReleaseOptimize", "--release")
+    switch0(options, "Explain", "--explain")
+    switch0(options, "EmitPLIR", "--emit-plir")
+    switch0(options, "EmitProof", "--emit-proof")
+    switch0(options, "EmitAllocReport", "--emit-alloc-report")
+    switch0(options, "EmitBoundsReport", "--emit-bounds-report")
+    switch0(options, "EmitMemoryReport", "--emit-memory-report")
+    switch0(options, "EmitRAMContractReport", "--emit-ram-contract-report")
+    switch0(options, "EmitRuntimeHeapTelemetry", "--emit-runtime-heap-telemetry")
+    switch0(options, "MemoryRuntimeV2", "--memory-runtime-v2")
+    switch0(options, "FailIfHeap", "--fail-if-heap")
+    switch0(options, "FailIfCopy", "--fail-if-copy")
+    switch0(options, "FailIfUnbounded", "--fail-if-unbounded")
+    switch0(options, "NoPIE", "--no-pie")
+    switch0(options, "NoStdlib", "--nostdlib")
+    switch0(options, "Freestanding", "--freestanding")
+    switch0(options, "NoRedZone", "--no-red-zone")
+    switch0(options, "NoSSE", "--no-sse")
+    switch0(options, "KernelReturnThunk", "--kernel-return-thunk")
+    switch0(options, "DeterministicClock", "--deterministic-clock")
+    setting(options, "Jobs", "--jobs")
+    setting(options, "CPU", "--cpu")
+    setting(options, "RuntimeHeapTelemetryDir", "--runtime-heap-telemetry-dir")
+    setting(options, "MemoryBudgetBytes", "--memory-budget")
+    setting(options, "RAMContractFile", "--ram-contract")
+    setting(options, "Linker", "--linker")
+    setting(options, "Libraries", "-l")
+    setting(options, "LibraryPaths", "-L")
+    setting(options, "NativeLinkObjects", "--link-obj")
+    setting(options, "LinkerScript", "--linker-script")
+    setting(options, "CodeModel", "--code-model")
+    setting(options, "ActorMailboxBytes", "--actor-mailbox-bytes")
+    setting(options, "ActorMailboxDepth", "--actor-mailbox-depth")
+    setting(options, "ActorLimit", "--actor-limit")
+    setting(options, "ActorWorkers", "--actor-workers")
+    setting(options, "RuntimeObjectPath", "--runtime-object")
+    setting(options, "LinkObjectPaths", "--link-object")
+    root_flags(options)
+    let policy = member(options, "MemoryRuntimePolicy")
+    if policy != 0 && vk[policy] == V_OPAQUE:
+        if s.is(va[policy], "MemoryRuntimeV2"):
+            give_text(s.literal("--memory-runtime-v2"))
+        else if s.is(va[policy], "MemoryRuntimeLegacy"):
+            give_text(s.literal("--legacy-memory-runtime"))
+    let level0 = member(options, "Optimization")
+    if level0 != 0 && vk[level0] == V_OPAQUE:
+        if s.is(va[level0], "OptimizeNone"):
+            give_text(s.literal("-O0"))
+        else if s.is(va[level0], "OptimizeBasic"):
+            give_text(s.literal("-O1"))
+        else if s.is(va[level0], "OptimizeRelease"):
+            give_text(s.literal("-O2"))
+        else if s.is(va[level0], "OptimizeAggressive"):
+            give_text(s.literal("-O3"))
+        else:
+            give_text(s.literal("-Os"))
+    let runtime0 = member(options, "Runtime")
+    if runtime0 != 0 && vk[runtime0] == V_OPAQUE:
+        give_text(s.literal("--runtime"))
+        if s.is(va[runtime0], "RuntimeSelfHost"):
+            give_text(s.literal("selfhost"))
+        else if s.is(va[runtime0], "RuntimeBuiltin"):
+            give_text(s.literal("builtin"))
+        else:
+            give_text(s.literal("auto"))
+    let emit0 = member(options, "Emit")
+    if emit0 != 0 && vk[emit0] == V_OPAQUE:
+        let name = va[emit0]
+        if !s.is(name, "EmitExe"):
+            give_text(s.literal("--emit"))
+            if s.is(name, "EmitObject"):
+                give_text(s.literal("object"))
+            else if s.is(name, "EmitNativeObject"):
+                give_text(s.literal("obj"))
+            else if s.is(name, "EmitLibrary"):
+                give_text(s.literal("library"))
+            else if s.is(name, "EmitBinary"):
+                give_text(s.literal("bin"))
+            else if s.is(name, "EmitStaticLib"):
+                give_text(s.literal("staticlib"))
+            else if s.is(name, "EmitSharedLib"):
+                give_text(s.literal("sharedlib"))
+            else:
+                return unsupported_name("emit mode", name)
+    return 0
+
+func built(source: Int, output: Int, target: Int, options: Int) -> Int
+uses io, link:
+    if !textual(target) || vp[target] != 0 || bad != 0:
+        unsupported("build target")
+        return nothing()
+    generation += 1
+    let origin0 = va[named_path(source)]
+    note_missing(origin0)
+    system_link = false
+    if options != 0:
+        let linker = member(options, "Linker")
+        let objects = member(options, "NativeLinkObjects")
+        system_link = linker != 0 && va[linker] != 0 || objects != 0 && vk[objects] == V_SLICE
+    tool("build", folder)
+    system_link = false
+    give_text(s.literal("--diagnostics=json"))
+    give_text(s.literal("--target"))
+    give(target)
+    if options != 0:
+        option_flags(options)
+    give_text(s.literal("-o"))
+    give(named_path(output))
+    give(named_path(source))
+    if bad != 0:
+        act.discard()
+        return nothing()
+    return compiler_error(reviewed_run())
+
+func diagnostic_record(e: Int) -> Int
+uses io, link:
+    let op = vi[e] as Int
+    if vk[e] != V_ERROR || op == 0:
+        // An error that no command produced exists only in the Go interface.
+        return private(s.literal("cc.DiagnosticFromError"))
+    let data = seen_output(op, 2)
+    var d = record(0, 0, s.literal("cc.Diagnostic"))
+    vc[d] = 1
+    d = with_field(d, s.literal("%json"), data)
+    let names = "Code Message File Severity Hint"
+    for i in 0..<5:
+        let name = ops.fields(s.literal(names), i)
+        let key = va[derive("lower", text(name), nothing(), nothing())]
+        d = with_field(d, name, derive("json_text", data, text(key), nothing()))
+    d = with_field(d, s.literal("Line"), derive("json_int", data, text(s.literal("line")),
+        nothing()))
+    return with_field(d, s.literal("Column"), derive("json_int", data,
+        text(s.literal("column")), nothing()))
+
+func printed_tool(verb: borrow String, source: Int, path: Int) -> Int
+uses io, link:
+    // Format or describe one source on standard output.
+    let dir = new_folder()
+    let place = placed(va[path], va[source])
+    give_text(paths.parent(paths.join(dir, place)))
+    perform(109)
+    write_op(paths.join(dir, place), retagged(source, V_TEXT), 420)
+    tool(verb, dir)
+    give_text(s.literal("--diagnostics=json"))
+    give_text(place)
+    let op = reviewed_run()
+    return pair(retagged(seen_output(op, 1), V_BYTES), compiler_error(op))
+
+func compiler_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "Parse") || s.is(name, "CheckProgram") || s.is(name, "CheckFileProgram") ||
+       s.is(name, "CheckFileSemanticProgram"):
+        let source = word(at, count, 0)
+        if bad != 0:
+            return nothing()
+        let path = text(s.literal("test.tetra"))
+        if s.is(name, "Parse"):
+            return parsed(source, path)
+        if s.is(name, "CheckFileProgram"):
+            let op = source_run("check", source, path)
+            if act.status(op) != 0:
+                return compiler_error(op)
+            return compiler_error(source_run("build", source, path))
+        return compiler_error(source_run("check", source, path))
+    if s.is(name, "ParseFile"):
+        let source = word(at, count, 0)
+        let path = word(at, count, 1)
+        if bad != 0:
+            return nothing()
+        return parsed(source, path)
+    if s.is(name, "Check"):
+        let file = deref(item(at, count, 0))
+        if vk[file] != V_STRUCT || member(file, "Src") == 0:
+            return private(s.literal("cc.Check"))
+        let to = space(1)
+        cell[to] = file
+        var world = record(0, 0, s.literal("cc.World"))
+        vc[world] = 1
+        world = with_field(world, s.literal("Files"), slice_of(to, 1))
+        return checked_world(world, 0)
+    if s.is(name, "LoadWorld"):
+        let path = named_path(item(at, count, 0))
+        if bad != 0:
+            return nothing()
+        return loaded_world(path, 0)
+    if s.is(name, "LoadWorldOpt"):
+        let path = named_path(item(at, count, 0))
+        let options = deref(item(at, count, 1))
+        if bad != 0:
+            return nothing()
+        return loaded_world(path, options)
+    if s.is(name, "CheckWorld"):
+        return checked_world(item(at, count, 0), 0)
+    if s.is(name, "CheckWorldOpt"):
+        return checked_world(item(at, count, 0), deref(item(at, count, 1)))
+    if s.is(name, "Lower"):
+        return lowered(item(at, count, 0))
+    if s.is(name, "BuildFile"):
+        return built(item(at, count, 0), item(at, count, 1), item(at, count, 2), 0)
+    if s.is(name, "BuildFileWithStats") || s.is(name, "BuildFileWithStatsOpt"):
+        var options = 0
+        if count > 3:
+            options = deref(cell[at + 3])
+            if vk[options] != V_STRUCT:
+                unsupported("build options")
+        let e = built(item(at, count, 0), item(at, count, 1), item(at, count, 2), options)
+        var stats = record(0, 0, s.literal("cc.BuildStats"))
+        vc[stats] = 1
+        return pair(stats, e)
+    if s.is(name, "NewIncrementalBuildSession"):
+        let session = record(0, 0, s.literal("cc.IncrementalBuildSession"))
+        vc[session] = 1
+        return reference(session)
+    if s.is(name, "hostTarget"):
+        return pair(text(s.literal("linux-x64")), truth(true))
+    if s.is(name, "runCLI"):
+        return command_line(at, count, 0)
+    if s.is(name, "defaultCLI"):
+        return command_record(text(0), 0)
+    if s.is(name, "newCLIInvocation"):
+        return command_record(item(at, count, 0), deref(item(at, count, 1)))
+    if s.is(name, "runCLIWithDeps"):
+        let made = command_record(item(at, count, 1), deref(item(at, count, 2)))
+        cell[at + 1] = cell[at + 3]
+        cell[at + 2] = cell[at + 4]
+        return command_line(at, 3, made)
+    if s.is(name, "DiagnosticFromError"):
+        return diagnostic_record(item(at, count, 0))
+    if s.is(name, "FormatSource"):
+        return printed_tool("fmt", word(at, count, 0), word(at, count, 1))
+    if s.is(name, "GenerateInterfaceFile"):
+        let file = word(at, count, 0)
+        if bad != 0:
+            return nothing()
+        tool("interface", paths.parent(va[file]))
+        give_text(s.literal("--diagnostics=json"))
+        give(file)
+        let op = reviewed_run()
+        return pair(retagged(seen_output(op, 1), V_BYTES), compiler_error(op))
+    if s.is(name, "GenerateInterfaceFromSource"):
+        return printed_tool("interface", word(at, count, 0), word(at, count, 1))
+    if s.is(name, "GenerateAPIDocs"):
+        let list = deref(item(at, count, 0))
+        if vk[list] != V_SLICE:
+            unsupported("documented paths")
+            return nothing()
+        generation += 1
+        tool("doc", folder)
+        give_text(s.literal("--diagnostics=json"))
+        for i in 0..<vb[list]:
+            give(named_path(cell[va[list] + i]))
+        if bad != 0:
+            act.discard()
+            return nothing()
+        let op = reviewed_run()
+        return pair(retagged(seen_output(op, 1), V_BYTES), compiler_error(op))
+    if s.is(name, "GenerateAPIDocsFromSource"):
+        return printed_tool("doc", word(at, count, 0), word(at, count, 1))
+    return program_library(name, at, count)
+
+func language_server(at: Int, count: Int) -> Int
+uses io, link:
+    // The stdio server of the reference is the native command itself.
+    let from = item(at, count, 0)
+    if vk[from] != V_REF || vk[load(from)] != V_BUFFER:
+        unsupported("server input")
+        return nothing()
+    generation += 1
+    let dir = new_folder()
+    give_text(t.cc())
+    give_text(dir)
+    give(retagged(load(from), V_TEXT))
+    give_number(0)
+    give_text(s.literal("lsp"))
+    give_text(s.literal("--stdio"))
+    if bad != 0:
+        act.discard()
+        return nothing()
+    let op = reviewed_run()
+    deliver(item(at, count, 1), seen_output(op, 1))
+    deliver(item(at, count, 2), seen_output(op, 2))
+    return code_of(op)
+
+func framed_message(from: Int) -> Int
+uses io, link:
+    // Messages leave the reader in order. The position belongs to the reader.
+    if vk[from] != V_REF || vk[load(from)] != V_BUFFER:
+        unsupported("message reader")
+        return nothing()
+    let data = load(from)
+    let index = vb[data]
+    let total = derive("integer", derive("frame", retagged(data, V_TEXT), number(-1), nothing()),
+        nothing(), nothing())
+    decide(derive("eq", total, number(index), nothing()))
+    if vi[total] == index as i64:
+        return pair(nothing(), failure(s.literal("EOF")))
+    let body = derive("frame", retagged(data, V_TEXT), number(index), nothing())
+    save(from, observed(value(V_BUFFER, va[data], index + 1, 0), vp[data]))
+    return pair(retagged(body, V_BYTES), nothing())
+
+func program_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    var path = 0
+    for i in 0..<count:
+        if vk[cell[at + i]] == V_TEXT:
+            path = cell[at + i]
+    if measured_name(s.join(s.literal("cc"), ".", name)):
+        return measured_library(name, at, count)
+    if s.is(name, "RunStdio"):
+        return language_server(at, count)
+    if s.is(name, "ReadMessage"):
+        return framed_message(item(at, count, 0))
+    if s.is(name, "RetryLaunch"):
+        return invoke(item(at, count, 0), at, 0, 0)
+    if s.is(name, "RunRetryLaunch"):
+        return command_method(s.literal(".Run"), invoke(item(at, count, 0), at, 0, 0))
+    if s.is(name, "RunCommandContinuingEvidenceStops"):
+        return command_method(s.literal(".Run"), item(at, count, 0))
+    if path == 0 || !intrinsic(s.join(s.literal("cc"), ".", name)):
+        return private(s.join(s.literal("cc"), ".", name))
+    let op = simple_run(path)
+    if op == 0:
+        return nothing()
+    if s.is(name, "RunNative"):
+        return exit_error(op)
+    if s.is(name, "NativeCombinedOutput") || s.is(name, "NativeCombinedOutputContext"):
+        return pair(retagged(combined_output(op), V_BYTES), exit_error(op))
+    if s.is(name, "runBinaryProcess"):
+        let at0 = space(4)
+        cell[at0] = seen_output(op, 1)
+        cell[at0 + 1] = seen_output(op, 2)
+        cell[at0 + 2] = exit_code(op)
+        cell[at0 + 3] = nothing()
+        return value(V_TUPLE, at0, 4, 0)
+    if act.status(op) == act.ABSENT || act.status(op) == act.EXPIRED:
+        fail_with(text(s.literal("run binary: missing or timed out")), true)
+        return nothing()
+    if s.is(name, "RunBinary"):
+        return pair(seen_output(op, 1), exit_code(op))
+    return pair(combined_output(op), exit_code(op))

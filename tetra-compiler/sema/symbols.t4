@@ -3,6 +3,7 @@ module sema.symbols
 
 import frontend.lexer as lex
 import lib.core.wire as wire
+import link.image as image
 import runtime.analysis as analysis
 import runtime.column as column
 import runtime.diagnostic as diagnostic
@@ -27,6 +28,8 @@ var kinds: [69632]u8
 var formal_starts: [65536]Int
 var formal_counts: [65536]u16
 var visible: [69632]u8
+var unit_starts: [512]Int
+var unit_sizes: [512]Int
 var import_heads: [512]u16
 var import_tails: [512]u16
 var successors: [8192]u16
@@ -72,6 +75,7 @@ var editor_module: Int
 var region_masks: [4096]Int
 var direct: [4096]u8
 var returns_view: [65536]u8
+var text_lenders: [65536]u8
 var view_state: [4096]Int
 var provenance: [4096]u16
 var dependents: [4096]u16
@@ -99,7 +103,7 @@ pub const C_CALLBACK: Int = 24
 pub const C_STATIC: Int = 25
 pub const ENUM_TEMPLATE: Int = 26
 pub const OPAQUE: Int = 28
-const SELECTED: Int = 29
+pub const SELECTED: Int = 29
 var selections: [512]Int
 pub const FUTURE: Int = 600000
 pub const FUTURE_ARRAY: Int = 400000
@@ -605,6 +609,9 @@ pub func current() -> Int:
 pub func storage() -> Int:
     return space
 
+pub func global_storage(id: Int) -> Bool:
+    return kinds[id] == 2 || kinds[id] == ROWS
+
 // Reserve optional process storage only after laying out source globals.
 // Unlike an explicit declaration, a failed placement can stay on the heap.
 pub func place_snapshot(words: Int) -> Int:
@@ -716,6 +723,19 @@ uses io:
         return pattern_name(t, -ty - 1, -1)
     return pattern_name(t, -1, -1)
 
+// Each written function type has its own signature entry. Disjoint arms
+// can still bind the same name to two spellings of one calling convention.
+func same_binding(a: Int, b: Int) -> Bool:
+    if a == -1 || b == -1:
+        return a == b
+    var x = a
+    var y = b
+    if x < 0:
+        x = -x - 1
+    if y < 0:
+        y = -y - 1
+    return equivalent(x, y)
+
 // Positive types denote pattern bindings, -1 denotes the root scope.
 // Other negative entries encode ordinary block locals.
 pub func pattern_name(t: Int, ty: Int, base: Int) -> Int
@@ -736,10 +756,10 @@ uses io:
     while column.read(declarations, h * 3) == local_epoch:
         if column.read(declarations, h * 3 + 1) == name:
             let prior = column.read(declarations, h * 3 + 2)
-            if base < 0 && ty < -1 && (ty == prior || ty == -prior - 1) && !local_name(t):
+            if base < 0 && ty < -1 && same_binding(ty, prior) && !local_name(t):
                 column.write(declarations, h * 3 + 2, ty)
                 return places.redeclare(t)
-            if base < 0 || prior != ty && prior != -ty - 1:
+            if base < 0 || !same_binding(ty, prior):
                 return lex.error(t, "duplicate local")
             var i = live
             while i > base:
@@ -1290,6 +1310,9 @@ pub func derived(id: Int, source: Int) -> Bool:
         p = next_loan[p] as Int
     return false
 
+pub func depends(id: Int) -> Bool:
+    return id > 65536 && dependents[id - 65536] != 0u16
+
 pub func aliased(id: Int) -> Bool:
     return dependent(id, 0) != 0
 
@@ -1392,8 +1415,39 @@ uses io:
         return index
     let i = field_index(id, t)
     if i >= 0:
+        if owners[active] != owners[id] && hidden(id, i):
+            return private_field(id, t)
         return lex.reference(t, argname(id, i), i)
     return lex.error(t, "unknown field")
+
+// A struct that marks any field 'pub' keeps the others in its module.
+func hidden(id: Int, field0: Int) -> Bool:
+    if kinds[id] != 6u8 || argname(id, field0) < 2 || lex.eq(argname(id, field0) - 1, "pub"):
+        return false
+    var i = 0
+    while i < lengths[id]:
+        if argname(id, i) > 1 && lex.eq(argname(id, i) - 1, "pub"):
+            return true
+        i += 1
+    return false
+
+pub func unit_name(unit: Int, start: Int, end: Int) -> Int:
+    unit_starts[unit] = start
+    unit_sizes[unit] = end - start
+    return unit
+
+func private_field(id: Int, t: Int) -> Int
+uses io:
+    let start = image.pos()
+    image.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    image.raw("' of '")
+    let unit = owners[id]
+    if unit_sizes[unit] != 0:
+        image.append(host.view(unit_starts[unit], unit_sizes[unit]))
+        image.byte0(46)
+    image.append(host.view(lex.begin(ids[id]), lex.end(ids[id]) - lex.begin(ids[id])))
+    image.raw("' is private")
+    return lex.detail(t, "field '", image.tail(start))
 
 pub func signature(id: Int, ty: Int, mask: Int, first: Int) -> Int
 uses io:
@@ -1452,6 +1506,27 @@ pub func set_view(id: Int, state: Int) -> Int:
     view_state[id - 65536] = state
     return id
 
+// The function can return a String that something else still owns.
+pub func lend_text(id: Int) -> Int:
+    if text_lenders[id] == 0:
+        text_lenders[id] = 1u8
+    return id
+
+// The returned binding holds the String of an argument on some path.
+pub func share_text(id: Int) -> Int:
+    text_lenders[id] = 2u8
+    return id
+
+pub func shares_text(id: Int) -> Bool:
+    return text_lenders[id] == 2
+
+pub func own_text(id: Int) -> Int:
+    text_lenders[id] = 0u8
+    return id
+
+pub func lends_text(id: Int) -> Bool:
+    return text_lenders[id] != 0
+
 pub func source_flags(id: Int) -> Int:
     if id <= 65536:
         return 0
@@ -1508,6 +1583,12 @@ uses io:
         values[id] = -frame
     else:
         values[id] = at
+    if host.debug():
+        // A constant has no frame slot. Zero is never a location.
+        var place0 = values[id]
+        if at == 1:
+            place0 = 0
+        widths.local_declare(active, t, ty, place0)
     return id
 
 pub func local_constant(t: Int, ty: Int, n: Int) -> Int
@@ -1583,6 +1664,8 @@ uses io:
     places.enter()
     frame = 0
     active = id
+    if host.debug():
+        widths.local_enter(id)
     let base = parameter_base(id)
     var i: Int = 0
     while i < lengths[id]:

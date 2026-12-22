@@ -1,0 +1,415 @@
+// The small regular-expression subset used by the recorded observations.
+// Bytes, classes, groups, alternation, bounded repeats and anchors.
+module reference_regex
+
+import backend_tool as t
+import driver.spelling as s
+import lib.core.wire as w
+
+const LITERAL: Int = 1
+const CLASS: Int = 2
+const PAIR: Int = 3
+const CHOICE: Int = 4
+const REPEAT: Int = 5
+const GROUP: Int = 6
+const START: Int = 7
+const END: Int = 8
+const EDGE: Int = 9
+const EMPTY: Int = 10
+const SPLIT: Int = 11
+const JUMP: Int = 12
+const MARK: Int = 13
+const ACCEPT: Int = 14
+const SPACE: Int = 4096
+const FUEL: Int = 100000000
+
+var node: [4096]Int
+var left: [4096]Int
+var right: [4096]Int
+var least: [4096]Int
+var most: [4096]Int
+var nodes: Int
+var member: [65536]u8
+var classes: Int
+var op: [4096]Int
+var first: [4096]Int
+var second: [4096]Int
+var size: Int
+var place: [64]Int
+var groups: Int
+var source: Int
+var at: Int
+var compiled: Int
+var fuel: Int
+
+func peek() -> Int
+uses io:
+    let v = s.text(source)
+    if at >= v.len:
+        return -1
+    return w.view_byte(v, at)
+
+func make(kind: Int, a: Int, b: Int) -> Int
+uses io:
+    nodes += 1
+    t.require(nodes < SPACE, "expression size")
+    node[nodes] = kind
+    left[nodes] = a
+    right[nodes] = b
+    return nodes
+
+func class() -> Int
+uses io:
+    t.require(classes < 255, "expression classes")
+    classes += 1
+    for i in 0..<256:
+        member[classes * 256 + i] = 0u8
+    return classes
+
+func include(set: Int, from: Int, to: Int) -> Int:
+    var c = from
+    while c <= to:
+        member[set * 256 + c] = 1u8
+        c += 1
+    return set
+
+func invert(set: Int) -> Int:
+    for i in 0..<256:
+        member[set * 256 + i] = 1u8 - member[set * 256 + i]
+    return set
+
+func shorthand(set: Int, c: Int) -> Bool
+uses io:
+    if c == 100:
+        include(set, 48, 57)
+        return true
+    if c == 119:
+        include(set, 48, 57)
+        include(set, 65, 90)
+        include(set, 95, 95)
+        include(set, 97, 122)
+        return true
+    if c == 115:
+        include(set, 9, 10)
+        include(set, 12, 13)
+        include(set, 32, 32)
+        return true
+    return false
+
+func escaped(c: Int) -> Int:
+    if c == 110:
+        return 10
+    if c == 116:
+        return 9
+    if c == 114:
+        return 13
+    return c
+
+func brackets() -> Int
+uses io:
+    let set = class()
+    var negative = false
+    if peek() == 94:
+        negative = true
+        at += 1
+    var begin = true
+    while begin || peek() != 93:
+        begin = false
+        var c = peek()
+        t.require(c >= 0, "unterminated expression class")
+        at += 1
+        if c == 92:
+            c = peek()
+            at += 1
+            if shorthand(set, c):
+                continue
+            c = escaped(c)
+        var last = c
+        if peek() == 45:
+            at += 1
+            if peek() == 93:
+                include(set, 45, 45)
+            else:
+                last = peek()
+                at += 1
+                if last == 92:
+                    last = escaped(peek())
+                    at += 1
+        include(set, c, last)
+    at += 1
+    if negative:
+        invert(set)
+    return make(CLASS, set, 0)
+
+func atom() -> Int
+uses io:
+    let c = peek()
+    at += 1
+    if c == 40:
+        var number = 0
+        if peek() == 63:
+            at += 1
+            t.require(peek() == 58, "expression group flag")
+            at += 1
+        else:
+            groups += 1
+            number = groups
+        let inner = choice()
+        t.require(peek() == 41, "unterminated expression group")
+        at += 1
+        if number == 0:
+            return inner
+        return make(GROUP, inner, number)
+    if c == 91:
+        return brackets()
+    if c == 46:
+        let set = include(class(), 10, 10)
+        return make(CLASS, invert(set), 0)
+    if c == 94:
+        return make(START, 0, 0)
+    if c == 36:
+        return make(END, 0, 0)
+    if c == 92:
+        let next = peek()
+        at += 1
+        if next == 98:
+            return make(EDGE, 0, 0)
+        if next == 100 || next == 119 || next == 115:
+            let set = class()
+            shorthand(set, next)
+            return make(CLASS, set, 0)
+        if next == 68 || next == 87 || next == 83:
+            let set = class()
+            shorthand(set, next + 32)
+            return make(CLASS, invert(set), 0)
+        return make(LITERAL, escaped(next), 0)
+    return make(LITERAL, c, 0)
+
+func counted() -> Int
+uses io:
+    var n = 0
+    t.require(peek() >= 48 && peek() < 58, "expression repeat")
+    while peek() >= 48 && peek() < 58:
+        n = n * 10 + peek() - 48
+        at += 1
+    return n
+
+func repeated() -> Int
+uses io:
+    var item = atom()
+    while true:
+        let c = peek()
+        var low = 0
+        var high = -1
+        if c == 63:
+            high = 1
+        else if c == 43:
+            low = 1
+        else if c != 42 && c != 123:
+            break
+        at += 1
+        if c == 123:
+            low = counted()
+            high = low
+            if peek() == 44:
+                at += 1
+                high = -1
+                if peek() != 125:
+                    high = counted()
+            t.require(peek() == 125, "expression repeat end")
+            at += 1
+        var lazy = 0
+        if peek() == 63:
+            lazy = 1
+            at += 1
+        item = make(REPEAT, item, lazy)
+        least[item] = low
+        most[item] = high
+    return item
+
+func sequence() -> Int
+uses io:
+    var all = make(EMPTY, 0, 0)
+    while peek() >= 0 && peek() != 124 && peek() != 41:
+        let next = repeated()
+        all = make(PAIR, all, next)
+    return all
+
+func choice() -> Int
+uses io:
+    var all = sequence()
+    while peek() == 124:
+        at += 1
+        let next = sequence()
+        all = make(CHOICE, all, next)
+    return all
+
+func put(kind: Int, a: Int, b: Int) -> Int
+uses io:
+    t.require(size < SPACE, "expression code size")
+    op[size] = kind
+    first[size] = a
+    second[size] = b
+    size += 1
+    return size - 1
+
+func emit(n: Int) -> Int
+uses io:
+    let kind = node[n]
+    if kind == EMPTY:
+        return 0
+    if kind == PAIR:
+        emit(left[n])
+        return emit(right[n])
+    if kind == CHOICE:
+        let fork = put(SPLIT, 0, 0)
+        first[fork] = size
+        emit(left[n])
+        let leave = put(JUMP, 0, 0)
+        second[fork] = size
+        emit(right[n])
+        first[leave] = size
+        return 0
+    if kind == GROUP:
+        put(MARK, right[n] * 2, 0)
+        emit(left[n])
+        return put(MARK, right[n] * 2 + 1, 0)
+    if kind == REPEAT:
+        for i in 0..<least[n]:
+            emit(left[n])
+        if most[n] < 0:
+            let fork = put(SPLIT, 0, 0)
+            branch(fork, right[n] == 1, size)
+            emit(left[n])
+            put(JUMP, fork, 0)
+            return branch(fork, right[n] == 0, size)
+        for j in least[n]..<most[n]:
+            let fork2 = put(SPLIT, 0, 0)
+            branch(fork2, right[n] == 1, size)
+            emit(left[n])
+            branch(fork2, right[n] == 0, size)
+        return 0
+    return put(kind, left[n], 0)
+
+func branch(fork: Int, other: Bool, target: Int) -> Int:
+    if other:
+        second[fork] = target
+    else:
+        first[fork] = target
+    return 0
+
+func compile(pattern: Int) -> Int
+uses io:
+    if compiled == pattern && pattern != 0:
+        return 0
+    source = pattern
+    at = 0
+    nodes = 0
+    classes = 0
+    groups = 0
+    size = 0
+    let root = choice()
+    t.require(peek() < 0 && groups < 31, "malformed expression")
+    put(MARK, 0, 0)
+    emit(root)
+    put(MARK, 1, 0)
+    put(ACCEPT, 0, 0)
+    compiled = pattern
+    return 0
+
+func wordy(v: w.View, i: Int) -> Bool:
+    if i < 0 || i >= v.len:
+        return false
+    let c = w.view_byte(v, i)
+    return c >= 48 && c < 58 || c >= 65 && c < 91 || c == 95 || c >= 97 && c < 123
+
+func matched(v: w.View, from: Int, code: Int) -> Bool
+uses io:
+    var pc = code
+    var i = from
+    while true:
+        fuel += 1
+        t.require(fuel < FUEL, "expression work limit")
+        let kind = op[pc]
+        if kind == ACCEPT:
+            return true
+        if kind == JUMP:
+            pc = first[pc]
+            continue
+        if kind == SPLIT:
+            if matched(v, i, first[pc]):
+                return true
+            pc = second[pc]
+            continue
+        if kind == MARK:
+            let old = place[first[pc]]
+            place[first[pc]] = i
+            if matched(v, i, pc + 1):
+                return true
+            place[first[pc]] = old
+            return false
+        if kind == START:
+            if i != 0:
+                return false
+        else if kind == END:
+            if i != v.len:
+                return false
+        else if kind == EDGE:
+            if wordy(v, i - 1) == wordy(v, i):
+                return false
+        else:
+            if i >= v.len:
+                return false
+            let c = w.view_byte(v, i)
+            if kind == LITERAL && c != first[pc]:
+                return false
+            if kind == CLASS && member[first[pc] * 256 + c] == 0u8:
+                return false
+            i += 1
+        pc += 1
+    return false
+
+func search(id: Int, from: Int) -> Bool
+uses io:
+    let v = s.text(id)
+    var i = from
+    while i <= v.len:
+        for k in 0..<64:
+            place[k] = -1
+        if matched(v, i, 0):
+            return true
+        i += 1
+    return false
+
+pub func count_groups(pattern: Int) -> Int
+uses io:
+    compile(pattern)
+    return groups
+
+// Start or end of one group of the numbered match, or -1.
+pub func bound(id: Int, pattern: Int, index: Int, which: Int) -> Int
+uses io:
+    compile(pattern)
+    fuel = 0
+    var from = 0
+    for i in 0..<index + 1:
+        if !search(id, from):
+            return -1
+        from = place[1]
+        if place[1] == place[0]:
+            from += 1
+    return place[which]
+
+// Number of successive matches.
+pub func total(id: Int, pattern: Int) -> Int
+uses io:
+    compile(pattern)
+    fuel = 0
+    var n = 0
+    var from = 0
+    while search(id, from):
+        n += 1
+        from = place[1]
+        if place[1] == place[0]:
+            from += 1
+    return n

@@ -74,18 +74,18 @@ func compare(a: Int, b: Int) -> Int:
 func add(id: Int) -> Int
 uses io:
     let t = sym.token(id)
-    if functions >= 4096 || sym.effect(id) & -12 != 0:
+    if functions >= 4096 || sym.effect(id) & ~2059 != 0:
         return lex.error(t, "unsupported TSIR function or effect")
     if sym.typ(id) != 1 && sym.typ(id) != 2:
         return lex.error(t, "expected a portable scalar result")
     var i: Int = 0
     while i < sym.size(id):
         let ty = sym.argtype(id, i)
-        if ty != 1 && ty != 2 || sym.mode(id, i) == 2:
+        if graph.carrier(ty, sym.mode(id, i) < 2) == 0:
             return lex.error(t, "expected a portable scalar argument")
         i += 1
     make_name(id)
-    allow = allow | sym.effect(id) & 1
+    allow = allow | sym.effect(id) & 1 | (sym.effect(id) & 2048) >> 8
     i = functions
     while i > 0 && compare(order[i - 1], id) > 0:
         order[i] = order[i - 1]
@@ -112,6 +112,20 @@ func carriers(n: Int) -> Int:
         i += 1
     return n
 
+// Every span is followed by its element count.
+func signature(id: Int) -> Int:
+    var n = sym.size(id)
+    for i in 0..<sym.size(id):
+        if graph.carrier(sym.argtype(id, i), true) > 1:
+            n += 1
+    bin.uleb(n)
+    for i in 0..<sym.size(id):
+        let k = graph.carrier(sym.argtype(id, i), true)
+        bin.uleb(k)
+        if k > 1:
+            bin.uleb(1)
+    return n
+
 func literal(fn0: Int, block: Int, index: Int, t: Int) -> Int
 uses io:
     let n = product.string_size(t)
@@ -120,6 +134,15 @@ uses io:
     graph.record(fn0, block, index, n)
     bin.uleb(n)
     return product.string_data(t)
+
+func numeric(data: Int) -> Int:
+    if data < ssa.NUMERIC:
+        return bin.triple(25, 3, data)
+    // A shift also names the type of its count.
+    var aux = 0
+    if data >= ssa.NUMERIC + 15:
+        aux = 3
+    return bin.triple(data - ssa.NUMERIC, 3, aux)
 
 func edge(b: Int, zero: Bool) -> Int:
     bin.uleb(ssa.target(b, zero))
@@ -151,7 +174,7 @@ uses io:
         if op == 15 || op == graph.LITERAL:
             literal(f, b, i - 1, data)
         if op == 18:
-            bin.triple(25, 3, data)
+            numeric(data)
         if op == graph.NEW:
             graph.record(f, b, i - 1, graph.MAX_BYTES)
             bin.uleb(data)
@@ -173,10 +196,10 @@ func emit_function(f: Int) -> Int
 uses io:
     let id = order[f]
     name(id)
-    carriers(sym.size(id))
+    signature(id)
     bin.uleb(1)
     let mask = sym.effect(id)
-    bin.uleb(mask & 1 | (mask & 8) >> 2 | (mask & 2) << 1)
+    bin.uleb(mask & 1 | (mask & 8) >> 2 | (mask & 2) << 1 | (mask & 2048) >> 8)
     if parameters(id) > 0:
         bin.uleb(1)
         product.identifier(sym.token(id))

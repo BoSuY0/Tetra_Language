@@ -1,0 +1,58 @@
+{
+  "schema": "tetra.surface.web-runner-trace.v1",
+  "wasm_path": "",
+  "stage": "complete",
+  "exit_code": 0,
+  "artifact_identity": {
+    "package_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "wasm_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "loader_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "support_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "runner_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "environment_identity": {
+    "runtime": "node-browser-harness",
+    "runtime_version": "v24.1.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu_info_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "workload_identity": {
+    "run_index": @I@,
+    "workload_id": "studio-1280x800",
+    "dataset_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "font_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "width": 1280,
+    "height": 800,
+    "release_mode": true
+  },
+  "timings_ms": {
+    "bootstrap": 100,
+    "initial_present": 20,
+    "interaction_step": 50,
+    "interaction_present": 10
+  },
+  "frame_metrics": [
+    {
+      "flags": 5,
+      "frameBuildMicros": 4000,
+      "rasterMicros": 3000,
+      "inputTimestampMS": 1000,
+      "inputSerial": @I@,
+      "presentedTimestampMS": 1015,
+      "inputToPresentMS": 15
+    }
+  ],
+  "frames": null,
+  "application_steps": null,
+  "accessibility_generations": null,
+  "accessibility_history_generations": null,
+  "accessibility_texts": null,
+  "clipboard_writes": null,
+  "reloads": null,
+  "reload_rejections": null,
+  "settings_operations": null,
+  "frame_boundaries": null,
+  "settings": null,
+  "idle": null
+}

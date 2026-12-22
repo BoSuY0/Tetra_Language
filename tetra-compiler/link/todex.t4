@@ -62,7 +62,7 @@ uses io:
     bin.send_from(2, start)
     return bin.rewind(start)
 
-pub func authorize(dir: Int, stdout: Bool) -> Int
+pub func authorize(dir: Int, stdout: Bool, windows: Bool) -> Int
 uses io:
     var local = false
     if dir >= 0:
@@ -77,7 +77,7 @@ uses io:
     if pin.len != 0 && bin.compare(pin, digest) != 0:
         return host.fail("untrusted Todex signer: supplied signer pin does not match")
     if host.running():
-        return host.authorize(local)
+        return host.authorize(local, windows)
     return 0
 
 pub func authentic(data: wire.View) -> Bool
