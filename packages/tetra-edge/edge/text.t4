@@ -157,3 +157,10 @@ pub func field(data: wire.View) -> Bool:
         if !msg.is_field_byte(wire.view_byte(data, i)):
             return false
     return true
+
+// Header fields that only the client itself can write.
+pub func managed(name: wire.View) -> Bool:
+    return is_fold(name, "host") || is_fold(name, "connection") ||
+        is_fold(name, "content-length") || is_fold(name, "transfer-encoding") ||
+        is_fold(name, "upgrade") || is_fold(name, "te") || is_fold(name, "expect") ||
+        is_fold(name, "accept-encoding")

@@ -1,0 +1,139 @@
+// The WebSocket side of the test peer. Paths /ws/MODE select an echo server
+// or one deliberate fault. It shares no frame code with edge.frame.
+module drivers.sockets
+
+import drivers.line as line
+import lib.core.base64 as b64
+import lib.core.http.message as msg
+import lib.core.wire as wire
+
+extern "C":
+    func SHA1(data: *const u8, count: usize, out: *mut u8) -> *mut u8
+
+pub const GO: Int = 0
+pub const PARK: Int = 1
+pub const DROP: Int = 2
+pub const ABORT: Int = 3
+
+func accepted(x: inout line.Line, head: msg.Head) -> void
+uses io, link:
+    let key = msg.header(x.input, head, "Sec-WebSocket-Key")
+    var work = wire.allocate(128)
+    wire.copy(work, 0, x.input, key.start, 24)
+    wire.put_text(work, 24, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    unsafe:
+        SHA1(wire.read_ptr(work, 0, 60), 60usize, wire.write_ptr(work, 64, 20))
+    b64.encode(wire.read_ptr(work, 64, 20), 20, wire.write_ptr(work, 90, 28), 28)
+    line.put(x, wire.view(work, 90, 28))
+    wire.close(work)
+
+func size_field(x: inout line.Line, first: Int, size: Int) -> void:
+    wire.put_byte(x.out, x.queued, first as u8)
+    if size < 126:
+        wire.put_byte(x.out, x.queued + 1, size as u8)
+        x.queued += 2
+    else if size < 65536:
+        wire.put_byte(x.out, x.queued + 1, 126u8)
+        wire.put_u16be(x.out, x.queued + 2, size as u16)
+        x.queued += 4
+    else:
+        wire.put_byte(x.out, x.queued + 1, 127u8)
+        wire.put_u32be(x.out, x.queued + 2, 0u32)
+        wire.put_u32be(x.out, x.queued + 6, size as u32)
+        x.queued += 10
+
+func send(x: inout line.Line, first: Int, data: borrow String) -> void:
+    size_field(x, first, data.len)
+    line.add(x, data)
+
+// Answer the handshake and queue the mode's opening frames.
+pub func begin(x: inout line.Line, head: msg.Head, mode: Int) -> Int
+uses io, link:
+    if mode == 14:
+        return PARK
+    if mode == 15:
+        line.add(x, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+        return DROP
+    line.add(x, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: WebSocket\r\n")
+    line.add(x, "Connection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: ")
+    accepted(x, head)
+    if mode == 11:
+        // Break the last character before "=".
+        wire.put_byte(x.out, x.queued - 2, 33u8)
+    if mode == 17:
+        line.add(x, "\r\nSec-WebSocket-Extensions: permessage-deflate")
+    let offer = msg.header(x.input, head, "Sec-WebSocket-Protocol")
+    if offer.size > 0:
+        line.add(x, "\r\nSec-WebSocket-Protocol: two")
+    line.add(x, "\r\n\r\n")
+    line.consume_bytes(x, head.end)
+    if mode == 1:
+        send(x, 1, "hel")
+        send(x, 137, "mid")
+        send(x, 128, "lo")
+        send(x, 130, "")
+    else if mode == 2:
+        send(x, 193, "rsv")
+    else if mode == 3:
+        line.add(x, "\x81\x83\x01\x01\x01\x01abc")
+    else if mode == 4:
+        size_field(x, 130, 67000000)
+    else if mode == 6:
+        size_field(x, 136, 5)
+        line.add(x, "\x0f\xa1bye")
+    else if mode == 8:
+        send(x, 129, "bad \xc3\x28")
+    else if mode == 9:
+        send(x, 128, "orphan")
+    else if mode == 10:
+        send(x, 9, "part")
+    else if mode == 12:
+        send(x, 136, "\x03\xed")
+    else if mode == 13:
+        line.add(x, "\x81\x7e\x00\x03abc")
+    else if mode == 16:
+        send(x, 1, "half")
+        return DROP
+    else if mode == 5:
+        line.flush(x)
+        return ABORT
+    return GO
+
+// Echo one complete frame. PARK asks for more input.
+pub func step(x: inout line.Line, mode: Int) -> Int:
+    if mode == 14 || mode == 7 || x.have < 6:
+        if x.have > 90000:
+            return DROP
+        return PARK
+    let first = wire.byte_at(x.input, 0)
+    var size = wire.byte_at(x.input, 1) - 128
+    var at = 2
+    if size < 0:
+        return DROP
+    if size == 126:
+        size = wire.u16be_at(x.input, 2)
+        at = 4
+    else if size == 127:
+        if x.have < 14:
+            return PARK
+        size = wire.u32be_at(x.input, 6) as Int
+        at = 10
+    if x.have < at + 4 + size:
+        return PARK
+    if line.room(x) < size + 10:
+        return DROP
+    let opcode = first & 15
+    var reply = first
+    if opcode == 9:
+        reply = 138
+    if opcode != 10:
+        size_field(x, reply, size)
+        for i in 0..<size:
+            let key = wire.byte_at(x.input, at + i % 4)
+            let value = wire.byte_at(x.input, at + 4 + i) ^ key
+            wire.put_byte(x.out, x.queued + i, value as u8)
+        x.queued += size
+    line.consume_bytes(x, at + 4 + size)
+    if opcode == 8:
+        return DROP
+    return GO

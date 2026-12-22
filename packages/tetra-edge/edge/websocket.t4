@@ -1,0 +1,742 @@
+// A WebSocket client (RFC 6455) on one reactor slot. The owner passes each
+// event for that slot to advance and acts on the notice. Messages arrive
+// whole, within a size limit. Output is a bounded queue: send returns BUSY
+// when it is full. The client answers pings, sends its own and closes cleanly.
+module edge.websocket
+
+import edge.address as address
+import edge.dial as dial
+import edge.dns as dns
+import edge.frame as frame
+import edge.text as text
+import edge.url as url
+import lib.core.base64 as b64
+import lib.core.crypto.random as random
+import lib.core.http.message as msg
+import lib.core.http.transport as stream
+import lib.core.net.reactor as r
+import lib.core.string.utf8 as utf8
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+// RFC 6455 fixes SHA-1 for the handshake echo. It protects nothing here.
+extern "C":
+    func SHA1(data: *const u8, count: usize, out: *mut u8) -> *mut u8
+
+pub struct Options:
+    pub servers: dns.Servers
+    pub guard: address.Guard
+    pub connect_ms: Int
+    pub ping_ms: Int
+    pub pong_ms: Int
+    pub close_ms: Int
+    pub message_bytes: Int
+    pub queue_bytes: Int
+
+pub struct Notice:
+    pub kind: Int
+    pub data: wire.View
+    pub code: Int
+    pub status: Int
+
+pub struct Socket:
+    options: Options
+    dial: dial.Dial
+    link: stream.Connection
+    url: url.Url
+    place: wire.Buffer
+    head: Int
+    offer: Int
+    offer_size: Int
+    input: wire.Buffer
+    have: Int
+    used: Int
+    message: wire.Buffer
+    size: Int
+    kind: Int
+    left: Int
+    last: Bool
+    out: wire.Buffer
+    queued: Int
+    sent: Int
+    pending: Int
+    state: Int
+    slot: Int
+    watch: u64
+    deadline: i64
+    beat: i64
+    waiting_pong: Bool
+    paused: Bool
+    sending: Bool
+    close_sent: Bool
+    peer_closed: Bool
+    code: Int
+    pub status: Int
+
+pub const NONE: Int = 0
+pub const OPENED: Int = 1
+pub const TEXT: Int = 2
+pub const BINARY: Int = 3
+pub const PONG: Int = 4
+// The connection ended. code is the peer's close code, or 1005 or 1006.
+pub const CLOSED: Int = 5
+
+pub const INVALID: Int = -7710
+pub const BUSY: Int = -7711
+pub const REJECTED: Int = -7712
+pub const TIMEOUT: Int = -7713
+pub const LOST: Int = -7714
+pub const ENCODING: Int = -7715
+const INPUT_BYTES: Int = 16640
+const HEAD_BYTES: Int = 8192
+const KEY: Int = 4640
+const ACCEPT: Int = 4704
+const HEAD: Int = 4800
+const FIELD_BYTES: Int = 3072
+const PLACE_BYTES: Int = 7936
+const CONTROL_ROOM: Int = 512
+// The payload of a keepalive ping. Its pong also arrives as a PONG notice.
+pub const BEAT: String = "tetra"
+const DIALING: Int = 0
+const REQUEST: Int = 1
+const RESPONSE: Int = 2
+const OPEN: Int = 3
+const CLOSING: Int = 4
+const DEAD: Int = 5
+
+pub func defaults(servers: dns.Servers) -> Options:
+    return Options(
+        servers: servers,
+        guard: address.open_guard(),
+        connect_ms: 5000,
+        ping_ms: 20000,
+        pong_ms: 10000,
+        close_ms: 2000,
+        message_bytes: 1048576,
+        queue_bytes: 262144,
+    )
+
+func empty(options: Options, slot: Int) -> Socket:
+    return Socket(
+        options: options,
+        dial: dial.empty(),
+        link: stream.empty(),
+        url: url.failed(INVALID),
+        place: wire.empty(),
+        head: 0,
+        offer: 0,
+        offer_size: 0,
+        input: wire.empty(),
+        have: 0,
+        used: 0,
+        message: wire.empty(),
+        size: 0,
+        kind: 0,
+        left: 0,
+        last: false,
+        out: wire.empty(),
+        queued: 0,
+        sent: 0,
+        pending: 0,
+        state: DEAD,
+        slot: slot,
+        watch: 0u64,
+        deadline: 0i64,
+        beat: 0i64,
+        waiting_pong: false,
+        paused: false,
+        sending: false,
+        close_sent: false,
+        peer_closed: false,
+        code: 1006,
+        status: INVALID,
+    )
+
+func valid(o: Options) -> Bool:
+    return o.connect_ms > 0 && o.ping_ms > 0 && o.pong_ms > 0 && o.close_ms > 0 &&
+        o.message_bytes >= 125 && o.message_bytes <= 67108864 && o.queue_bytes >= 1024 &&
+        o.queue_bytes <= 67108864
+
+// Prepare a ws or wss URL. Add fields, then call start.
+pub func open(options: Options, target: wire.View, slot: Int) -> Socket
+uses io, link:
+    var s = empty(options, slot)
+    if !valid(options) || slot < 0:
+        return s
+    s.place = wire.allocate(PLACE_BYTES)
+    s.input = wire.allocate(INPUT_BYTES)
+    s.message = wire.allocate(options.message_bytes)
+    s.out = wire.allocate(options.queue_bytes + CONTROL_ROOM + HEAD_BYTES)
+    if s.place.status != 0 || s.input.status != 0 || s.message.status != 0 || s.out.status != 0:
+        release(s)
+        return s
+    s.url = url.parse(target, s.place, 0)
+    s.status = s.url.status
+    if s.status == 0 && !s.url.websocket:
+        s.status = url.SCHEME
+    if s.status == 0 && !challenge(s):
+        s.status = INVALID
+    let status = s.status
+    if status != 0:
+        release(s)
+        s.status = status
+        return s
+    s.state = REQUEST
+    return s
+
+func challenge(s: inout Socket) -> Bool
+uses io, link:
+    let seed = wire.write_ptr(s.place, KEY + 60, 16)
+    if random.fill_raw(seed, 16) != 16:
+        return false
+    let raw = wire.read_ptr(s.place, KEY + 60, 16)
+    if b64.encode(raw, 16, wire.write_ptr(s.place, KEY, 24), 24) != 24:
+        return false
+    wire.put_text(s.place, KEY + 24, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    let digest = wire.write_ptr(s.place, ACCEPT + 32, 20)
+    unsafe:
+        SHA1(wire.read_ptr(s.place, KEY, 60), 60usize, digest)
+    let hash = wire.read_ptr(s.place, ACCEPT + 32, 20)
+    return b64.encode(hash, 20, wire.write_ptr(s.place, ACCEPT, 28), 28) == 28
+
+// Add an Authorization, Origin or Sec-WebSocket-Protocol field before start.
+pub func field(s: inout Socket, name: borrow String, value: wire.View) -> Int:
+    let label = wire.text_view(name)
+    let offer = text.is_fold(label, "sec-websocket-protocol")
+    let private = text.is_fold(text.slice(label, 0, 4), "sec-") && !offer
+    if s.state != REQUEST || s.watch != 0u64 || !text.token(label) || !text.field(value) ||
+       text.managed(label) || private || offer && s.offer_size > 0:
+        return INVALID
+    var c = text.start(HEAD + s.head)
+    text.add(s.place, c, name)
+    text.add(s.place, c, ": ")
+    let at = c.at
+    text.view(s.place, c, value)
+    text.add(s.place, c, "\r\n")
+    if c.status != 0 || c.at > HEAD + FIELD_BYTES:
+        return frame.TOO_BIG
+    if offer:
+        s.offer = at
+        s.offer_size = value.len
+    s.head = c.at - HEAD
+    return 0
+
+pub func start(s: inout Socket, q: inout r.Queue) -> Int
+uses io, link:
+    if s.status != 0 || s.state != REQUEST || s.watch != 0u64:
+        return INVALID
+    var lookup = dns.closed()
+    if s.url.literal.valid:
+        lookup = dns.literal(s.url.literal)
+    else:
+        lookup = dns.start(s.options.servers, wire.view(s.place, s.url.host.start, s.url.host.size))
+    s.dial = dial.open(lookup, s.options.guard, s.url.port, s.url.secure)
+    s.state = DIALING
+    let now = r.now(q)
+    s.deadline = now + s.options.connect_ms as i64
+    return arm(s, q, -1, 0, now)
+
+func release(s: inout Socket) -> void
+uses io, link:
+    dial.close(s.dial)
+    stream.close(s.link)
+    wire.close(s.place)
+    wire.close(s.input)
+    wire.close(s.message)
+    wire.close(s.out)
+    s.state = DEAD
+    s.status = INVALID
+
+// Drop the connection at once and free everything.
+pub func destroy(s: inout Socket, q: inout r.Queue) -> void
+uses io, link:
+    if s.watch != 0u64:
+        r.cancel(q, s.watch)
+        s.watch = 0u64
+    release(s)
+
+func arm(s: inout Socket, q: inout r.Queue, fd: Int, interest: Int, until: i64) -> Int
+uses io:
+    if s.watch != 0u64:
+        r.cancel(q, s.watch)
+    let event = r.watch(q, s.slot, fd, interest, until)
+    s.watch = event.token
+    return event.status
+
+func notice(kind: Int, data: wire.View, code: Int, status: Int) -> Notice:
+    return Notice(kind: kind, data: data, code: code, status: status)
+
+func quiet() -> Notice:
+    return notice(NONE, wire.text_view(""), 0, 0)
+
+// End the connection. Keep the buffers, so the last notice stays readable.
+func finish(s: inout Socket, status: Int) -> Notice
+uses io, link:
+    dial.close(s.dial)
+    stream.close(s.link)
+    s.state = DEAD
+    s.status = LOST
+    return notice(CLOSED, wire.text_view(""), s.code, status)
+
+func queue_frame(s: inout Socket, opcode: Int, last: Bool, data: wire.View, room: Int) -> Int
+uses io:
+    if s.sent == s.queued:
+        s.sent = 0
+        s.queued = 0
+    // Compact between TLS retries only. A pending write must not move.
+    if s.sent > 0 && s.pending == 0:
+        let left = s.queued - s.sent
+        wire.move_within(s.out, 0, s.sent, left)
+        s.sent = 0
+        s.queued = left
+    if s.queued + data.len + frame.HEADER_BYTES > room:
+        return BUSY
+    // The key lives in the unused tail of the place buffer.
+    if random.fill_raw(wire.write_ptr(s.place, KEY, 4), 4) != 4:
+        return INVALID
+    let key = wire.u32be_at(s.place, KEY) as u32
+    let size = frame.write(s.out, s.queued, opcode, last, data, key)
+    if size == 0:
+        return BUSY
+    s.queued += size
+    return 0
+
+func enqueue(s: inout Socket, q: inout r.Queue, opcode: Int, last: Bool, data: wire.View) -> Int
+uses io:
+    var room = s.options.queue_bytes
+    if opcode >= 8:
+        room += CONTROL_ROOM
+    let status = queue_frame(s, opcode, last, data, room)
+    if status != 0:
+        return status
+    // Run soon. The current watch may wait for input only.
+    let now = r.now(q)
+    return arm(s, q, -1, 0, now)
+
+pub func send_text(s: inout Socket, q: inout r.Queue, data: wire.View) -> Int
+uses io:
+    return fragment(s, q, frame.TEXT, data, true)
+
+pub func send_binary(s: inout Socket, q: inout r.Queue, data: wire.View) -> Int
+uses io:
+    return fragment(s, q, frame.BINARY, data, true)
+
+// Send one fragment of a message. Pass frame.TEXT or frame.BINARY for each
+// part. UTF-8 is checked for unfragmented text only.
+pub func fragment(s: inout Socket, q: inout r.Queue, opcode: Int, data: wire.View, last: Bool)
+-> Int
+uses io:
+    if s.state != OPEN || opcode != frame.TEXT && opcode != frame.BINARY ||
+       !wire.valid_view(data):
+        return INVALID
+    if opcode == frame.TEXT && last && !s.sending && data.len > 0 &&
+       utf8.invalid_at(data.data, data.len) >= 0:
+        return ENCODING
+    var code = opcode
+    if s.sending:
+        code = frame.CONTINUATION
+    let status = enqueue(s, q, code, last, data)
+    if status == 0:
+        s.sending = !last
+    return status
+
+pub func ping(s: inout Socket, q: inout r.Queue, data: wire.View) -> Int
+uses io:
+    if s.state != OPEN || data.len > 125 || !wire.valid_view(data):
+        return INVALID
+    return enqueue(s, q, frame.PING, true, data)
+
+// Bytes that wait in the send queue.
+pub func buffered(s: borrow Socket) -> Int:
+    return s.queued - s.sent
+
+// Stop or resume reading. A paused socket leaves data in the kernel.
+pub func pause(s: inout Socket, q: inout r.Queue, stopped: Bool) -> Int
+uses io:
+    if s.state != OPEN:
+        return INVALID
+    s.paused = stopped
+    let now = r.now(q)
+    return arm(s, q, -1, 0, now)
+
+// Start the closing handshake. A CLOSED notice follows within close_ms.
+pub func close(s: inout Socket, q: inout r.Queue, code: Int, reason: wire.View) -> Int
+uses io:
+    if s.state != OPEN:
+        return INVALID
+    if !frame.valid_close(code) || reason.len < 0 || reason.len > 123:
+        return INVALID
+    let now = r.now(q)
+    s.deadline = now + s.options.close_ms as i64
+    s.state = CLOSING
+    s.paused = false
+    return send_close(s, q, code, reason)
+
+func send_close(s: inout Socket, q: inout r.Queue, code: Int, reason: wire.View) -> Int
+uses io:
+    if s.close_sent:
+        return 0
+    s.close_sent = true
+    var work = wire.allocate(128)
+    var size = 0
+    if code != 1005:
+        wire.put_u16be(work, 0, code as u16)
+        size = 2
+        if reason.len > 0:
+            wire.put_view(work, 2, reason)
+            size += reason.len
+    let status = enqueue(s, q, frame.CLOSE, true, wire.view(work, 0, size))
+    wire.close(work)
+    return status
+
+pub func owns(s: borrow Socket, event: r.Event) -> Bool:
+    return s.watch != 0u64 && event.token == s.watch
+
+// Give the socket its reactor event. A TEXT or BINARY view is valid until the
+// next call for this socket. After CLOSED, only destroy is useful.
+pub func advance(
+    s: inout Socket,
+    q: inout r.Queue,
+    trust: borrow tls.Context,
+    event: r.Event
+) -> Notice
+uses alloc, io, link, mem:
+    if !owns(s, event):
+        return quiet()
+    s.watch = 0u64
+    if event.status != 0 && event.status != r.TIMEOUT:
+        return finish(s, event.status)
+    let now = r.now(q)
+    if s.state == DIALING:
+        return connect(s, q, trust, now)
+    if s.state == REQUEST || s.state == RESPONSE:
+        return handshake(s, q, now)
+    if s.state == OPEN || s.state == CLOSING:
+        return exchange(s, q, now)
+    return quiet()
+
+func connect(s: inout Socket, q: inout r.Queue, trust: borrow tls.Context, now: i64) -> Notice
+uses alloc, io, link, mem:
+    var name = core.make_u8(s.url.host.size + 1)
+    for i in 0..<(s.url.host.size + 1):
+        name[i] = wire.byte_at(s.place, s.url.host.start + i) as u8
+    var step = dial.Step(status: 0, fd: -1, interest: 0, until: 0i64)
+    unsafe:
+        let label = core.string_view_u8_unchecked(name)
+        step = dial.step(s.dial, trust, label, now, s.deadline)
+    if step.status == dial.PENDING:
+        return waited(s, q, step.fd, step.interest, step.until)
+    if step.status != 0:
+        return finish(s, step.status)
+    s.link = dial.take(s.dial)
+    var c = text.start(0)
+    text.add(s.out, c, "GET ")
+    text.view(s.out, c, wire.view(s.place, s.url.target.start, s.url.target.size))
+    text.add(s.out, c, " HTTP/1.1\r\nHost: ")
+    text.view(s.out, c, wire.view(s.place, s.url.authority.start, s.url.authority.size))
+    text.add(s.out, c, "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n")
+    text.add(s.out, c, "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")
+    text.view(s.out, c, wire.view(s.place, KEY, 24))
+    text.add(s.out, c, "\r\n")
+    if s.head > 0:
+        text.view(s.out, c, wire.view(s.place, HEAD, s.head))
+    text.add(s.out, c, "\r\n")
+    if c.status != 0:
+        return finish(s, frame.TOO_BIG)
+    s.queued = c.at
+    s.state = REQUEST
+    return handshake(s, q, now)
+
+func waited(s: inout Socket, q: inout r.Queue, fd: Int, interest: Int, until: i64) -> Notice
+uses io, link:
+    let status = arm(s, q, fd, interest, until)
+    if status != 0:
+        return finish(s, status)
+    return quiet()
+
+// Write queued bytes. Return zero when done, an interest, or a failure.
+func flush(s: inout Socket) -> Int
+uses io, link:
+    while s.sent < s.queued:
+        // OpenSSL requires the same range after a WANT result.
+        var count = s.pending
+        if count == 0:
+            count = s.queued - s.sent
+            if count > 16384:
+                count = 16384
+        let step = stream.write_step(s.link, s.out, s.sent, count)
+        if step.status != 0:
+            return LOST
+        if step.interest != 0:
+            s.pending = count
+            return step.interest
+        s.pending = 0
+        s.sent += step.bytes
+    return 0
+
+func handshake(s: inout Socket, q: inout r.Queue, now: i64) -> Notice
+uses io, link:
+    if now >= s.deadline:
+        return finish(s, TIMEOUT)
+    let fd = stream.descriptor(s.link)
+    if s.state == REQUEST:
+        let status = flush(s)
+        if status < 0:
+            return finish(s, status)
+        if status > 0:
+            return waited(s, q, fd, status, s.deadline)
+        s.state = RESPONSE
+    while true:
+        let end = msg.head_end(s.input, 0, s.have)
+        if end > 0:
+            return accept(s, q, end, now)
+        if s.have >= HEAD_BYTES:
+            return finish(s, frame.TOO_BIG)
+        let step = stream.read_step(s.link, s.input, s.have, HEAD_BYTES - s.have)
+        if step.status != 0:
+            return finish(s, LOST)
+        if step.interest != 0:
+            return waited(s, q, fd, step.interest, s.deadline)
+        if step.bytes == 0:
+            return finish(s, LOST)
+        s.have += step.bytes
+    return finish(s, LOST)
+
+func one(s: borrow Socket, head: msg.Head, name: borrow String) -> wire.View:
+    var found = wire.View(data: wire.text_view("").data, len: -1)
+    var at = head.first_header
+    while at < head.last_header:
+        let item = msg.header_at(s.input, head, at)
+        if item.next < 0:
+            break
+        if msg.equal_fold(s.input, item.name, name):
+            if found.len >= 0:
+                return wire.View(data: found.data, len: -2)
+            found = wire.view(s.input, item.value.start, item.value.size)
+        at = item.next
+    return found
+
+// Is value an element of a comma-separated list?
+func lists(list: wire.View, value: borrow String) -> Bool:
+    var from = 0
+    while from < list.len:
+        var stop = text.find(list, 44, from)
+        if stop < 0:
+            stop = list.len
+        if text.is_fold(text.trim(text.slice(list, from, stop)), value):
+            return true
+        from = stop + 1
+    return false
+
+// The server can choose one offered subprotocol or none.
+func chosen(s: borrow Socket, answer: wire.View) -> Bool:
+    if answer.len == -1:
+        return true
+    let offer = wire.view(s.place, s.offer, s.offer_size)
+    var from = 0
+    while from < offer.len:
+        var stop = text.find(offer, 44, from)
+        if stop < 0:
+            stop = offer.len
+        if text.same(text.trim(text.slice(offer, from, stop)), answer):
+            return true
+        from = stop + 1
+    return false
+
+func accept(s: inout Socket, q: inout r.Queue, end: Int, now: i64) -> Notice
+uses io, link:
+    let head = msg.parse_response(s.input, end, false)
+    let expected = wire.view(s.place, ACCEPT, 28)
+    let ok = head.status == 0 && head.code == 101 &&
+        text.is_fold(one(s, head, "upgrade"), "websocket") &&
+        lists(one(s, head, "connection"), "upgrade") &&
+        text.same(one(s, head, "sec-websocket-accept"), expected) &&
+        one(s, head, "sec-websocket-extensions").len == -1 &&
+        chosen(s, one(s, head, "sec-websocket-protocol"))
+    if !ok:
+        s.code = head.code
+        return finish(s, REJECTED)
+    s.used = end
+    s.state = OPEN
+    s.queued = 0
+    s.sent = 0
+    s.beat = now + s.options.ping_ms as i64
+    let status = arm(s, q, -1, 0, now)
+    if status != 0:
+        return finish(s, status)
+    return notice(OPENED, wire.text_view(""), 101, 0)
+
+// Report a protocol error to the peer, then stop.
+func abort(s: inout Socket, q: inout r.Queue, status: Int) -> Notice
+uses io, link:
+    var code = 1002
+    if status == frame.TOO_BIG:
+        code = 1009
+    else if status == ENCODING:
+        code = 1007
+    send_close(s, q, code, wire.text_view(""))
+    if s.watch != 0u64:
+        r.cancel(q, s.watch)
+        s.watch = 0u64
+    flush(s)
+    return finish(s, status)
+
+func exchange(s: inout Socket, q: inout r.Queue, now: i64) -> Notice
+uses io, link:
+    if s.state == CLOSING && now >= s.deadline:
+        return finish(s, TIMEOUT)
+    if now >= s.beat && s.state == OPEN:
+        if s.waiting_pong && !s.paused:
+            return finish(s, TIMEOUT)
+        s.beat = now + s.options.ping_ms as i64
+        if !s.paused:
+            let room = s.options.queue_bytes + CONTROL_ROOM
+            queue_frame(s, frame.PING, true, wire.text_view(BEAT), room)
+            s.waiting_pong = true
+            s.beat = now + s.options.pong_ms as i64
+    var again = true
+    var wanted = 0
+    if s.paused || s.peer_closed:
+        again = false
+    for turn in 0..<8:
+        if !again:
+            break
+        let result = take(s, q, now)
+        if s.state == DEAD:
+            return result
+        if result.kind != NONE:
+            let status = arm(s, q, -1, 0, now)
+            if status != 0:
+                return finish(s, status)
+            return result
+        if s.peer_closed:
+            again = false
+        else:
+            wanted = read_more(s, now)
+            if wanted < 0:
+                return finish(s, LOST)
+            again = wanted == 0
+    let interest = flush(s)
+    if interest < 0:
+        return finish(s, LOST)
+    if interest == 0 && s.peer_closed:
+        let size = s.size
+        let result = finish(s, 0)
+        return notice(CLOSED, wire.view(s.message, 0, size), result.code, 0)
+    if again:
+        return waited(s, q, -1, 0, now)
+    var due = s.beat
+    if s.state == CLOSING:
+        due = s.deadline
+    let wait = interest | wanted
+    if wait == 0:
+        return waited(s, q, -1, 0, due)
+    return waited(s, q, stream.descriptor(s.link), wait, due)
+
+// Return zero after new bytes, an interest, or a failure.
+func read_more(s: inout Socket, now: i64) -> Int
+uses io, link:
+    if s.used > 0:
+        wire.move_within(s.input, 0, s.used, s.have - s.used)
+        s.have -= s.used
+        s.used = 0
+    let step = stream.read_step(s.link, s.input, s.have, INPUT_BYTES - s.have)
+    if step.status != 0:
+        return LOST
+    if step.interest != 0:
+        return step.interest
+    if step.bytes == 0:
+        return LOST
+    s.have += step.bytes
+    s.waiting_pong = false
+    s.beat = now + s.options.ping_ms as i64
+    return 0
+
+// Consume buffered frames up to one notice.
+func take(s: inout Socket, q: inout r.Queue, now: i64) -> Notice
+uses io, link:
+    while s.used < s.have:
+        if s.left > 0:
+            var count = s.have - s.used
+            if count > s.left:
+                count = s.left
+            wire.copy(s.message, s.size, s.input, s.used, count)
+            s.used += count
+            s.size += count
+            s.left -= count
+            if s.left > 0:
+                return quiet()
+            if s.last:
+                return deliver(s, q)
+            continue
+        let have = s.have - s.used
+        let head = frame.parse(s.input, s.used, have, s.options.message_bytes)
+        if head.status == frame.MORE:
+            return quiet()
+        if head.status != 0:
+            return abort(s, q, head.status)
+        let at = s.used + head.header
+        if head.opcode >= 8:
+            if have < head.header + head.size:
+                return quiet()
+            s.used = at + head.size
+            let result = control(s, q, head.opcode, at, head.size)
+            if result.kind != NONE || s.peer_closed:
+                return result
+            continue
+        if (head.opcode == frame.CONTINUATION) != (s.kind != 0):
+            return abort(s, q, frame.PROTOCOL)
+        if s.kind == 0:
+            s.kind = head.opcode
+            s.size = 0
+        if head.size > s.options.message_bytes - s.size:
+            return abort(s, q, frame.TOO_BIG)
+        s.used = at
+        s.left = head.size
+        s.last = head.last
+        if s.left == 0 && s.last:
+            return deliver(s, q)
+    return quiet()
+
+func deliver(s: inout Socket, q: inout r.Queue) -> Notice
+uses io, link:
+    let data = wire.view(s.message, 0, s.size)
+    let kind = s.kind
+    s.kind = 0
+    if kind == frame.BINARY:
+        return notice(BINARY, data, 0, 0)
+    if data.len > 0 && utf8.invalid_at(data.data, data.len) >= 0:
+        return abort(s, q, ENCODING)
+    return notice(TEXT, data, 0, 0)
+
+func control(s: inout Socket, q: inout r.Queue, opcode: Int, at: Int, size: Int) -> Notice
+uses io, link:
+    let data = wire.view(s.input, at, size)
+    if opcode == frame.PONG:
+        return notice(PONG, data, 0, 0)
+    if opcode == frame.PING:
+        // A full queue drops the reply. The peer then sees a missing pong.
+        if s.state == OPEN:
+            queue_frame(s, frame.PONG, true, data, s.options.queue_bytes + CONTROL_ROOM)
+        return quiet()
+    var code = 1005
+    if size == 1:
+        return abort(s, q, frame.PROTOCOL)
+    if size >= 2:
+        code = wire.u16be_at(s.input, at)
+        if !frame.valid_close(code):
+            return abort(s, q, frame.PROTOCOL)
+        if size > 2 && utf8.invalid_at(wire.read_ptr(s.input, at + 2, size - 2), size - 2) >= 0:
+            return abort(s, q, ENCODING)
+    s.code = code
+    s.size = 0
+    if size > 2:
+        s.size = size - 2
+        wire.copy(s.message, 0, s.input, at + 2, s.size)
+    s.peer_closed = true
+    if s.state == OPEN:
+        let now = r.now(q)
+        s.deadline = now + s.options.close_ms as i64
+        s.state = CLOSING
+        send_close(s, q, code, wire.text_view(""))
+    return quiet()

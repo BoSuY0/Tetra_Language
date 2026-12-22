@@ -494,12 +494,6 @@ uses io:
     save(c, call.slot, x)
     return 0
 
-func managed(name: wire.View) -> Bool:
-    return text.is_fold(name, "host") || text.is_fold(name, "connection") ||
-        text.is_fold(name, "content-length") || text.is_fold(name, "transfer-encoding") ||
-        text.is_fold(name, "upgrade") || text.is_fold(name, "te") ||
-        text.is_fold(name, "expect") || text.is_fold(name, "accept-encoding")
-
 func credential(name: wire.View) -> Bool:
     return text.is_fold(name, "authorization") || text.is_fold(name, "cookie") ||
         text.is_fold(name, "proxy-authorization")
@@ -521,7 +515,7 @@ pub func add_field(
 ) -> Int:
     if !editable(c, call):
         return STALE
-    if !text.token(name) || name.len > 255 || managed(name) || !text.field(value):
+    if !text.token(name) || name.len > 255 || text.managed(name) || !text.field(value):
         return INVALID
     var x = load(c, call.slot)
     if value.len > 65535 || x.headers + 4 + name.len + value.len > HEADER_BYTES:

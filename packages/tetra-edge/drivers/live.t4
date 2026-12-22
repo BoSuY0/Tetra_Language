@@ -1,0 +1,328 @@
+// Server-sent events and WebSocket against the peer process.
+module drivers.live
+
+import drivers.kit as kit
+import drivers.rig as rig
+import edge.address as address
+import edge.client as client
+import edge.dial as dial
+import edge.frame as frame
+import edge.sse as sse
+import edge.text as text
+import edge.url as url
+import edge.websocket as websocket
+import lib.core.net.reactor as r
+import lib.core.wire as wire
+
+struct Bench:
+    rig: rig.Rig
+    q: r.Queue
+    line: wire.Buffer
+    big: wire.Buffer
+    cap: cap.io
+
+const SLOT: Int = 60
+
+func events(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = rig.options(b.rig)
+    var c = client.open(o, b.rig.trust, 0)
+    let target = rig.url(b.rig, b.line, true, "good.test", "/events")
+    var s = sse.open(c, b.q, target, SLOT, 4096, 3)
+    kit.check(sse.start(s, c, b.q) == 0, "event stream starts")
+    var opened = 0
+    var lost = 0
+    var seen = 0
+    var valid = true
+    var closed = 1
+    while closed == 1:
+        let event = r.next(b.q, b.cap)
+        var item = sse.Notice(kind: sse.NONE, event: sse.event(s.parser), status: 0)
+        if event.slot == SLOT:
+            item = sse.expired(s, c, b.q, event)
+        else:
+            let turn = client.advance(c, b.q, event)
+            if sse.owns(s, turn):
+                item = sse.advance(s, c, b.q, turn)
+        while item.kind != sse.NONE:
+            if item.kind == sse.OPENED:
+                opened += 1
+            else if item.kind == sse.LOST:
+                lost += 1
+            else if item.kind == sse.CLOSED:
+                closed = item.status
+            else:
+                seen += 1
+                var at = text.start(4000)
+                text.add(b.line, at, "first ")
+                text.number(b.line, at, seen as i64)
+                text.add(b.line, at, "\nsecond")
+                let expected = wire.view(b.line, 4000, at.at - 4000)
+                if !text.same(item.event.data, expected) || !text.is(item.event.name, "tick"):
+                    valid = false
+            item = sse.next(s, c, b.q)
+    kit.check(closed == 0 && opened == 3 && lost == 3, "204 ends the stream after three resumes")
+    kit.check(seen == 9 && valid && s.parser.retry == 15, "nine events arrive once, in order")
+    sse.close(s, c, b.q)
+    failing(b, c, "/bytes/5", sse.REJECTED, "a non-event response is rejected")
+    failing(b, c, "/drop", sse.EXHAUSTED, "repeated failures exhaust the attempts")
+    client.close(c, b.q)
+
+func failing(
+    b: inout Bench,
+    c: inout client.Client,
+    path: borrow String,
+    status: Int,
+    name: borrow String
+) -> void
+uses alloc, io, link, mem, runtime:
+    let target = rig.url(b.rig, b.line, false, "good.test", path)
+    var s = sse.open(c, b.q, target, SLOT, 4096, 2)
+    s.parser.retry = 5
+    var result = sse.start(s, c, b.q)
+    while result == 0:
+        let event = r.next(b.q, b.cap)
+        if event.slot == SLOT:
+            result = sse.expired(s, c, b.q, event).status
+        else:
+            let turn = client.advance(c, b.q, event)
+            if sse.owns(s, turn):
+                let item = sse.advance(s, c, b.q, turn)
+                if item.kind == sse.CLOSED:
+                    result = item.status
+    kit.equal(result as i64, status as i64, name)
+    sse.close(s, c, b.q)
+
+func options(b: borrow Bench) -> websocket.Options:
+    let base = rig.options(b.rig)
+    var o = websocket.defaults(base.servers)
+    o.guard = base.guard
+    return o
+
+func target(b: inout Bench, secure: Bool, host: borrow String, mode: Int) -> wire.View:
+    var c = text.start(0)
+    var port = b.rig.plain
+    if secure:
+        port = b.rig.secure
+        text.add(b.line, c, "wss://")
+    else:
+        text.add(b.line, c, "ws://")
+    text.add(b.line, c, host)
+    text.add(b.line, c, ":")
+    text.number(b.line, c, port as i64)
+    text.add(b.line, c, "/ws/")
+    text.number(b.line, c, mode as i64)
+    return wire.view(b.line, 0, c.at)
+
+func connect(b: inout Bench, o: websocket.Options, secure: Bool, mode: Int) -> websocket.Socket
+uses io, link:
+    var s = websocket.open(o, target(b, secure, "good.test", mode), SLOT)
+    websocket.start(s, b.q)
+    return s
+
+func wait(b: inout Bench, s: inout websocket.Socket) -> websocket.Notice
+uses alloc, io, link, mem, runtime:
+    while true:
+        let event = r.next(b.q, b.cap)
+        let item = websocket.advance(s, b.q, b.rig.trust, event)
+        if item.kind != websocket.NONE:
+            return item
+    return websocket.Notice(kind: 0, data: wire.text_view(""), code: 0, status: 0)
+
+func got(item: websocket.Notice, kind: Int, data: borrow String) -> Bool:
+    return item.kind == kind && text.is(item.data, data)
+
+func pattern(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        if wire.view_byte(value, i) != i * 7 % 251:
+            return false
+    return true
+
+func echo(b: inout Bench, secure: Bool) -> void
+uses alloc, io, link, mem, runtime:
+    let o = options(b)
+    var s = connect(b, o, secure, 1)
+    var item = wait(b, s)
+    kit.check(item.kind == websocket.OPENED, "WebSocket opens")
+    kit.check(got(wait(b, s), websocket.TEXT, "hello"), "fragments around a ping form one text")
+    kit.check(got(wait(b, s), websocket.BINARY, ""), "an empty binary message arrives")
+    // The peer answered our automatic pong with nothing, so the next notice
+    // belongs to this ping.
+    websocket.ping(s, b.q, wire.text_view("mine"))
+    kit.check(got(wait(b, s), websocket.PONG, "mine"), "a ping gets its pong")
+    websocket.send_text(s, b.q, wire.text_view("caf\xc3\xa9"))
+    kit.check(got(wait(b, s), websocket.TEXT, "caf\xc3\xa9"), "text echo")
+    let sizes = [125, 126, 65535, 65536, 150000]
+    var intact = true
+    for i in 0..<5:
+        let size = sizes[i]
+        if websocket.send_binary(s, b.q, wire.view(b.big, 0, size)) != 0:
+            intact = false
+        item = wait(b, s)
+        if item.kind != websocket.BINARY || item.data.len != size || !pattern(item.data):
+            intact = false
+    kit.check(intact, "binary echo at each length encoding boundary")
+    for i in 0..<5:
+        let part = wire.view(b.big, i * 50000, 50000)
+        websocket.fragment(s, b.q, frame.BINARY, part, i == 4)
+        item = websocket.Notice(kind: 0, data: item.data, code: 0, status: 0)
+        while i < 4 && r.active(b.q) > 0 && item.kind == 0 && !drained(s):
+            let event = r.next(b.q, b.cap)
+            item = websocket.advance(s, b.q, b.rig.trust, event)
+    item = wait(b, s)
+    var whole = item.kind == websocket.BINARY && item.data.len == 250000
+    for i in 0..<item.data.len:
+        if wire.view_byte(item.data, i) != wire.byte_at(b.big, i):
+            whole = false
+            break
+    kit.check(whole, "a fragmented 250000 byte message returns whole")
+    var full = 0
+    for i in 0..<100:
+        full = websocket.send_binary(s, b.q, wire.view(b.big, 0, 50000))
+        if full != 0:
+            break
+    kit.equal(full as i64, websocket.BUSY as i64, "a full send queue reports BUSY")
+    for i in 0..<5:
+        item = wait(b, s)
+    kit.check(item.data.len == 50000, "queued messages still arrive")
+    kit.equal(websocket.send_text(s, b.q, wire.text_view("\xff")) as i64,
+        websocket.ENCODING as i64, "invalid outgoing text is refused")
+    kit.check(websocket.close(s, b.q, 1005, wire.text_view("")) != 0, "code 1005 cannot be sent")
+    kit.check(websocket.close(s, b.q, 1000, wire.text_view("done")) == 0, "close starts")
+    item = wait(b, s)
+    kit.check(got(item, websocket.CLOSED, "done") && item.code == 1000 && item.status == 0,
+        "the closing handshake completes")
+    kit.check(websocket.send_text(s, b.q, wire.text_view("x")) != 0, "a closed socket refuses data")
+    websocket.destroy(s, b.q)
+
+func drained(s: borrow websocket.Socket) -> Bool:
+    return websocket.buffered(s) == 0
+
+func fault(
+    b: inout Bench,
+    mode: Int,
+    status: Int,
+    code: Int,
+    name: borrow String
+) -> void
+uses alloc, io, link, mem, runtime:
+    var o = options(b)
+    o.connect_ms = 300
+    o.ping_ms = 100
+    o.pong_ms = 100
+    var s = connect(b, o, false, mode)
+    var item = wait(b, s)
+    if item.kind == websocket.OPENED:
+        item = wait(b, s)
+    kit.check(item.kind == websocket.CLOSED && item.status == status && item.code == code, name)
+    if item.kind == websocket.CLOSED && (item.status != status || item.code != code):
+        kit.number(item.status as i64)
+        kit.say(" ")
+        kit.number(item.code as i64)
+        kit.say("\n")
+    websocket.destroy(s, b.q)
+
+func faults(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    fault(b, 2, frame.PROTOCOL, 1006, "reserved bits are a protocol error")
+    fault(b, 3, frame.PROTOCOL, 1006, "a masked server frame is a protocol error")
+    fault(b, 4, frame.TOO_BIG, 1006, "an oversized message stops at its header")
+    fault(b, 5, websocket.LOST, 1006, "a reset is reported")
+    fault(b, 6, 0, 4001, "the server's close code is reported")
+    fault(b, 7, websocket.TIMEOUT, 1006, "a missing pong ends the connection")
+    fault(b, 8, websocket.ENCODING, 1006, "invalid UTF-8 text is refused")
+    fault(b, 9, frame.PROTOCOL, 1006, "an orphan continuation is a protocol error")
+    fault(b, 10, frame.PROTOCOL, 1006, "a fragmented ping is a protocol error")
+    fault(b, 11, websocket.REJECTED, 101, "a wrong accept value is rejected")
+    fault(b, 12, frame.PROTOCOL, 1006, "close code 1005 on the wire is a protocol error")
+    fault(b, 13, frame.PROTOCOL, 1006, "a long encoding of a short size is refused")
+    fault(b, 14, websocket.TIMEOUT, 1006, "a silent handshake times out")
+    fault(b, 15, websocket.REJECTED, 403, "an HTTP refusal reports its code")
+    fault(b, 16, websocket.LOST, 1006, "a cut inside a message is a loss")
+    fault(b, 17, websocket.REJECTED, 101, "an extension that was not offered is rejected")
+
+func policy(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = options(b)
+    var s = websocket.open(o, target(b, true, "other.test", 0), SLOT)
+    websocket.start(s, b.q)
+    kit.equal(wait(b, s).status as i64, dial.CERTIFICATE as i64, "a name mismatch is refused")
+    websocket.destroy(s, b.q)
+    o.guard = address.public_guard()
+    s = connect(b, o, false, 0)
+    kit.equal(wait(b, s).status as i64, dial.BLOCKED as i64, "the guard blocks loopback")
+    websocket.destroy(s, b.q)
+    s = websocket.open(o, wire.text_view("https://good.test/"), SLOT)
+    kit.equal(s.status as i64, url.SCHEME as i64, "an https URL is not a WebSocket URL")
+    websocket.destroy(s, b.q)
+    o = options(b)
+    s = websocket.open(o, target(b, false, "good.test", 0), SLOT)
+    let list = wire.text_view("one, two")
+    kit.check(websocket.field(s, "Sec-WebSocket-Protocol", list) == 0 &&
+        websocket.field(s, "Authorization", wire.text_view("Bearer x")) == 0, "fields are accepted")
+    kit.check(websocket.field(s, "Sec-WebSocket-Key", list) != 0 &&
+        websocket.field(s, "Host", list) != 0 &&
+        websocket.field(s, "X", wire.text_view("a\r\nb: c")) != 0, "unsafe fields are refused")
+    websocket.start(s, b.q)
+    let item = wait(b, s)
+    kit.check(item.kind == websocket.OPENED, "an offered subprotocol is accepted")
+    // Destroy a live socket at once.
+    websocket.destroy(s, b.q)
+    kit.check(r.active(b.q) == 0, "destroy leaves no watch")
+
+func pausing(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = options(b)
+    o.ping_ms = 60
+    o.pong_ms = 60
+    var s = connect(b, o, false, 0)
+    var item = wait(b, s)
+    websocket.pause(s, b.q, true)
+    websocket.send_text(s, b.q, wire.text_view("later"))
+    let until = r.now(b.q) + 300i64
+    r.watch(b.q, SLOT + 1, -1, 0, until)
+    var early = false
+    while true:
+        let event = r.next(b.q, b.cap)
+        if event.slot == SLOT + 1:
+            break
+        if websocket.advance(s, b.q, b.rig.trust, event).kind != websocket.NONE:
+            early = true
+    kit.check(!early, "a paused socket delivers nothing and stays open")
+    websocket.pause(s, b.q, false)
+    kit.check(got(wait(b, s), websocket.TEXT, "later"), "resume delivers the waiting message")
+    var beats = 0
+    for i in 0..<3:
+        if got(wait(b, s), websocket.PONG, websocket.BEAT):
+            beats += 1
+    kit.equal(beats as i64, 3i64, "keepalive pings run on an idle socket")
+    websocket.destroy(s, b.q)
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    let before = kit.descriptors()
+    unsafe:
+        var b = Bench(
+            rig: rig.start(),
+            q: r.open(64),
+            line: wire.allocate(8192),
+            big: wire.allocate(250000),
+            cap: core.cap_io(),
+        )
+        if !kit.check(b.rig.status == 0, "the peer process is ready"):
+            rig.stop(b.rig)
+            return 1
+        for i in 0..<250000:
+            wire.put_byte(b.big, i, (i * 7 % 251) as u8)
+        events(b)
+        echo(b, false)
+        echo(b, true)
+        faults(b)
+        policy(b)
+        pausing(b)
+        r.close(b.q)
+        wire.close(b.line)
+        wire.close(b.big)
+        kit.check(rig.stop(b.rig), "the peer stops on SIGTERM")
+    kit.equal(kit.descriptors() as i64, before as i64, "no descriptor leaks")
+    return kit.finish("live")

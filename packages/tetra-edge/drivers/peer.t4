@@ -8,6 +8,7 @@ import drivers.assets as assets
 import drivers.kit as kit
 import drivers.line as line
 import drivers.names as names
+import drivers.sockets as sockets
 import edge.codec as codec
 import edge.text as text
 import lib.core.http.message as msg
@@ -46,6 +47,7 @@ const DELAY: Int = 3
 const SEND: Int = 4
 const EVENTS: Int = 5
 const NAMES: Int = 6
+const SOCKET: Int = 7
 // Response sources.
 const PATTERN: Int = 0
 const STORED: Int = 1
@@ -137,7 +139,8 @@ func describe(x: inout Conn, target: wire.View) -> void:
     x.source = STORED
 
 // Decide on a response after the complete request body.
-func route(x: inout Conn, now: i64) -> Int:
+func route(x: inout Conn, now: i64) -> Int
+uses io, link:
     let path = x.head.path
     let target = wire.view(x.line.input, path.start, path.size)
     x.code = 200
@@ -220,6 +223,10 @@ func route(x: inout Conn, now: i64) -> Int:
     else if starts(target, "/hang"):
         // Answer, then close the kept connection after a pause.
         x.pace = -1
+    else if starts(target, "/ws/"):
+        x.stage = SOCKET
+        x.step = after(target, "/ws/")
+        return sockets.begin(x.line, x.head, x.step)
     else if starts(target, "/events"):
         x.stage = EVENTS
         x.step = 0
@@ -323,7 +330,8 @@ func take(x: inout Conn, count: Int) -> void:
     x.line.have -= count
 
 // Return GO when more progress is possible, PARK for input, or DROP.
-func input(x: inout Conn, now: i64) -> Int:
+func input(x: inout Conn, now: i64) -> Int
+uses io, link:
     let start = x.head.end
     let ready = x.line.have - start
     if x.head.framing != msg.CHUNKED:
@@ -413,6 +421,11 @@ uses io, link:
         if names.answer(x.line):
             return GO
         return more(x)
+    if x.stage == SOCKET:
+        let result = sockets.step(x.line, x.step)
+        if result == PARK:
+            return more(x)
+        return result
     if x.stage == HEAD:
         if x.line.have > 0 && wire.byte_at(x.line.input, 0) == 22:
             // A TLS handshake on the plain port.
