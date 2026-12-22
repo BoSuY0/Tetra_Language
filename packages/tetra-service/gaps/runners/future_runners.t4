@@ -2,7 +2,7 @@
 // four runner fibers drain the queue and a suspended future keeps its runner.
 // Expected with one runner per task: about 50 ms for 64 sleepers. Exit 0 means the
 // limit still exists, 1 means it has been lifted.
-module gaps.future_runners
+module gaps.runners.future_runners
 
 async func sleeper(ms: Int) -> Int
 uses runtime:

@@ -94,8 +94,10 @@ test "upstream URLs carry an origin only":
 
 test "impossible combinations are refused":
     var c = config.defaults()
-    expect set(c, "REQUESTS", "257") == 0
-    expect config.conflict(c).len > 0
+    expect set(c, "REQUESTS", "256") == 0
+    expect config.conflict(c) == "SERVICE_REQUESTS must be less than SERVICE_CLIENTS"
+    expect set(c, "REQUESTS", "255") == 0
+    expect config.conflict(c).len == 0
     var d = config.defaults()
     expect set(d, "REQUESTS", "200") == 0
     expect set(d, "BODY_BYTES", "8388608") == 0

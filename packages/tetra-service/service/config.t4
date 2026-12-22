@@ -425,8 +425,9 @@ pub func conflict(c: borrow Config) -> String:
         c.db_password_file.length
     if !c.database && loose > 0:
         return "SERVICE_DB_HOST is required with other SERVICE_DB variables"
-    if c.requests > c.clients:
-        return "SERVICE_REQUESTS must not exceed SERVICE_CLIENTS"
+    // The connections in excess carry health checks while every request slot is busy.
+    if c.requests >= c.clients:
+        return "SERVICE_REQUESTS must be less than SERVICE_CLIENTS"
     if c.stream_bytes < c.body_bytes:
         return "SERVICE_STREAM_BYTES must not be less than SERVICE_BODY_BYTES"
     let active = c.requests as i64 + c.job_slots as i64

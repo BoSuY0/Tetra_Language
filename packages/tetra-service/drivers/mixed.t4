@@ -53,6 +53,13 @@ uses io, link:
         return false
     return true
 
+// Count descriptors after the idle upstream connections closed, which takes five seconds.
+// What is left belongs to the service and to the open client connections.
+func descriptors(s: inout stand.Stand, workers: Int) -> i64
+uses alloc, io, link, mem:
+    fx.pause(s.f.scratch, 6500)
+    return total(s, workers, "tetra_descriptors")
+
 func measure(s: inout stand.Stand, workers: Int, clients: Int, count: Int) -> void
 uses alloc, io, link, mem:
     var l = load.open(s.port, clients, count)
@@ -60,7 +67,7 @@ uses alloc, io, link, mem:
     load.run(l, warm)
     fx.pause(s.f.scratch, 600)
     var first = total(s, workers, "tetra_rss_kib")
-    let handles = total(s, workers, "tetra_descriptors")
+    let handles = descriptors(s, workers)
     var elapsed = 0i64
     var last = first
     samples.reset(l.all)
@@ -87,11 +94,10 @@ uses alloc, io, link, mem:
     fx.note("  resident KiB after the first tenth", first)
     fx.note("  resident KiB at the end", last)
     stand.check(s, proof, "memory is stable")
-    // Idle upstream connections close after five seconds, so the count may only fall.
-    let open = total(s, workers, "tetra_descriptors")
+    let open = descriptors(s, workers)
     fx.note("  descriptors after the first tenth", handles)
     fx.note("  descriptors at the end", open)
-    stand.check(s, open <= handles, "descriptors are stable")
+    stand.check(s, open == handles, "descriptors are stable")
     let sold = "SELECT sum(100000000 - available) FROM stock"
     proof = equal(s, "SELECT count(*) FROM orders", l.created as i64) &&
         equal(s, sold, l.units) &&

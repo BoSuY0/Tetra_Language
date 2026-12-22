@@ -426,11 +426,12 @@ func adjust<W>(app: inout App<W>, streams: Bool, bytes: Int, ms: Int) -> void:
         entry.request_ms = ms
     set_spec(app, index, entry)
 
-// Lower or raise the buffered body limit of the route added last.
+// Lower the buffered body limit of the route added last. SERVICE_BODY_BYTES stays the most.
 pub func body_limit<W>(app: inout App<W>, bytes: Int) -> void:
     adjust(app, false, bytes, 0)
 
-// Hand the body of the route added last to its steps in parts, up to this total.
+// Hand the body of the route added last to its steps in parts, up to this total and at most
+// SERVICE_STREAM_BYTES.
 pub func stream_body<W>(app: inout App<W>, bytes: Int) -> void:
     adjust(app, true, bytes, 0)
 

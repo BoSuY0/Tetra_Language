@@ -68,7 +68,7 @@ uses alloc, io, link, mem:
         refused(s, "SERVICE_LISTEN", "localhost", 78, "SERVICE_LISTEN: expected IPv4:PORT") &&
         refused(s, "SERVICE_UPSTREAM1_URL", "ftp://a.test", 78, "SERVICE_UPSTREAM1_URL: ")
     stand.check(s, proof, "malformed values are refused")
-    proof = refused(s, "SERVICE_REQUESTS", "300", 78, "SERVICE_REQUESTS must not exceed") &&
+    proof = refused(s, "SERVICE_REQUESTS", "300", 78, "SERVICE_REQUESTS must be less") &&
         refused(s, "SERVICE_DB_WAIT_MS", "6000", 78, "SERVICE_DB_WAIT_MS must not exceed")
     stand.check(s, proof, "values that contradict each other are refused")
     var name = "/proc/self/none/file"
