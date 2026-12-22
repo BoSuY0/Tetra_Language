@@ -3,8 +3,8 @@
 module auth.session
 
 import auth.base64url as b64
+import auth.cookie as cookie
 import auth.crypto as crypto
-import auth.doc as doc
 import auth.refusal as refusal
 import auth.store as store
 import lib.core.postgres.client as pg
@@ -30,7 +30,6 @@ pub struct Times:
 typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
 
-pub const COOKIE: String = "__Host-session"
 pub const CSRF_TEXT: Int = 64
 const SUBJECT: Int = 0
 const TENANT: Int = 256
@@ -247,66 +246,18 @@ uses io, link:
     if !crypto.equal(wire.view(raw, 16, 32), wire.view(raw, 48, 32)):
         throw refusal.of(Reason.forbidden)
 
-// Write the value of a Set-Cookie header. The __Host- prefix makes browsers insist on HTTPS,
-// the path / and no Domain, so no sibling host can set or read it.
+// Write the value of a Set-Cookie header. See auth.cookie for its attributes.
 pub func set_cookie(out: inout wire.Buffer, at: Int, id: wire.View, max_age: Int) -> Int
 throws Error:
     try well_formed(id)
-    if max_age <= 0:
-        throw refusal.of(Reason.limit)
-    let value = try put(out, at, "__Host-session=")
-    if !wire.put_view(out, value, id):
-        throw refusal.of(Reason.limit)
-    let age = try put(
-        out,
-        value + id.len,
-        "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="
-    )
-    let size = doc.digits(out, age, max_age as i64)
-    if size < 0:
-        throw refusal.of(Reason.limit)
-    return age + size
+    return try cookie.set(out, at, "session", id, max_age)
 
 // Write the Set-Cookie value that makes the browser forget the session.
 pub func clear_cookie(out: inout wire.Buffer, at: Int) -> Int throws Error:
-    return try put(
-        out,
-        at,
-        "__Host-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"
-    )
+    return try cookie.clear(out, at, "session")
 
-func put(out: inout wire.Buffer, at: Int, text: borrow String) -> Int throws Error:
-    if !wire.put_text(out, at, text):
-        throw refusal.of(Reason.limit)
-    return at + text.len
-
-func matches(text: wire.View, at: Int, name: borrow String) -> Bool:
-    for i in 0..<name.len:
-        if wire.view_byte(text, at + i) != wire.view_byte(wire.text_view(name), i):
-            return false
-    return true
-
-// Take the session ID out of a Cookie header. Two session cookies are refused, because one of
-// them was planted.
+// Take the session ID out of a Cookie header.
 pub func read_cookie(header: wire.View) -> wire.View throws Error:
-    var found = -1
-    var size = 0
-    var start = 0
-    while start < header.len:
-        var end = start
-        while end < header.len && wire.view_byte(header, end) != 59:
-            end += 1
-        while start < end && wire.view_byte(header, start) == 32:
-            start += 1
-        if matches(header, start, "__Host-session="):
-            if found >= 0:
-                throw refusal.of(Reason.credential)
-            found = start + 15
-            size = end - found
-        start = end + 1
-    if found < 0:
-        throw refusal.of(Reason.credential)
-    unsafe:
-        let id = wire.View(data: header.data.offset(found as isize), len: size)
-        try well_formed(id)
-        return id
+    let id = try cookie.read(header, "session")
+    try well_formed(id)
+    return id
