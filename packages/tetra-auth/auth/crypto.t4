@@ -287,6 +287,7 @@ uses link:
             throw refusal.of(Reason.unavailable)
     return at + HASH
 
+// RFC 2104 with SHA-256. A key of less than 16 bytes is refused as a likely mistake.
 pub func hmac_sha256(key: wire.View, data: wire.View, out: inout wire.Buffer, at: Int)
 -> Int throws Error
 uses link:

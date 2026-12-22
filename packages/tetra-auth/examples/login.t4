@@ -1,0 +1,154 @@
+// A login with OpenID Connect. The provider is the test fixture of drivers/provider.t4 and the
+// browser is curl. A private PostgreSQL server in the current directory, which must be empty,
+// remembers used logins. Argument: path of auth.sql.
+module examples.login
+
+import auth.jwt as jwt
+import auth.oidc as oidc
+import auth.refusal as refusal
+import auth.web as web
+import drivers.cluster as cluster
+import drivers.kit as kit
+import drivers.provider as provider
+import examples.show as show
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+
+const NOW: i64 = 1800000000i64
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func describe(issuer: wire.View, port: Int) -> oidc.Client throws Error
+uses io, link:
+    var c = try oidc.open(
+        issuer,
+        v(provider.CLIENT),
+        v(provider.SECRET),
+        v(provider.CALLBACK),
+        v("openid email"),
+        v("at least 32 bytes from a secret store"),
+        // A real service uses the certificates of the system here.
+        tls.client_context("idp.pem\x00")
+    )
+    // Only hosts with a route are ever contacted. Resolve the address in the application.
+    try oidc.route(c, v("localhost"), net.loopback4(port))
+    return c
+
+// Open the login page and return the redirect address that the provider answers with.
+func browse(url: wire.View, out: inout wire.Buffer) -> Int
+uses io, link:
+    var cmd = cluster.tool("/usr/bin/curl")
+    var errors = wire.allocate(4096)
+    defer:
+        wire.close(errors)
+        proc.close_command(cmd)
+    proc.arg(cmd, "-s")
+    proc.arg(cmd, "--cacert")
+    proc.arg(cmd, "idp.pem")
+    proc.arg(cmd, "-o")
+    proc.arg(cmd, "/dev/null")
+    proc.arg(cmd, "-w")
+    proc.arg(cmd, "%{redirect_url}")
+    proc.arg_view(cmd, url)
+    return capture.output_group(cmd, out, errors, 20000).stdout_len
+
+func login(p: inout show.Page, c: inout oidc.Client, db: inout pg.Connection) -> void
+throws Error
+uses alloc, io, link, mem:
+    var url = wire.allocate(oidc.URL_BYTES)
+    var header = wire.allocate(512)
+    defer:
+        wire.close(url)
+        wire.close(header)
+    // GET /login: redirect the browser to the URL and set the cookie.
+    let start = try oidc.begin(c, NOW, url, header)
+    let end = browse(wire.view(url, 0, start.url), p.out)
+    // GET /callback: the cookie comes back with the query of the redirect.
+    var size = 0
+    while size < start.cookie && wire.byte_at(header, size) != 59:
+        size += 1
+    var at = 0
+    while at < end && wire.byte_at(p.out, at) != 63:
+        at += 1
+    let query = wire.view(p.out, at + 1, end - at - 1)
+    try oidc.finish(c, db, wire.view(header, 0, size), query, NOW + 5i64)
+    // Now start a session for this subject, as examples/accounts.t4 does.
+    show.value(p, "subject", try jwt.text(c.identity, "sub"), "user-1")
+    show.value(p, "email", try jwt.text(c.identity, "email"), "ann@example.test")
+    // A daily task forgets old logins.
+    show.fact(p, "nothing to forget", try oidc.sweep(c, db, NOW) == 0i64)
+
+// auth.web is the small HTTPS client behind it.
+func pages(p: inout show.Page, issuer: wire.View, port: Int) -> void throws Error
+uses alloc, io, link, mem:
+    try web.check(issuer)
+    var w = try web.open(tls.client_context("idp.pem\x00"))
+    defer:
+        web.close(w)
+    try web.route(w, v("localhost"), net.loopback4(port))
+    var page = wire.allocate(web.MAX_PAGE)
+    var none_sent = wire.empty()
+    defer:
+        wire.close(page)
+    wire.put_view(p.out, 0, issuer)
+    let end = kit.put(p.out, issuer.len, "/.well-known/openid-configuration")
+    let size = try web.fetch(w, wire.view(p.out, 0, end), none_sent, 0, none_sent, 0, page)
+    show.fact(p, "a JSON page", size > 100 && wire.byte_at(page, 0) == 123)
+    // Build and read a query.
+    let head = kit.put(p.out, 0, "from=")
+    let last = try web.escape(p.out, head, v("a&b=ї"))
+    show.text(p, "escaped", last, "from=a%26b%3D%D1%97")
+    let back = try web.parameter(p.out, last, "from", page, 0)
+    show.value(p, "read back", wire.view(page, 0, back), "a&b=ї")
+    // RFC 7636, appendix B.
+    let proof = try oidc.challenge(v("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), p.out, 0)
+    show.text(p, "PKCE challenge", proof, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+
+func all(p: inout show.Page, c: borrow cluster.Cluster) -> Int throws Error
+uses alloc, io, link, mem:
+    show.fact(p, "certificate", cluster.certificate("idp.key", "idp.pem"))
+    var server = try provider.start("idp.pem\x00", "idp.key\x00", NOW)
+    var issuer = wire.allocate(256)
+    var size = kit.put(issuer, 0, "https://localhost:")
+    size = kit.number(issuer, size, server.port as i64)
+    size = kit.put(issuer, size, "/realm")
+    let status = catch visit(p, c, wire.view(issuer, 0, size), server.port):
+        case refusal.Refusal.because(why):
+            show.refused(refusal.name(why))
+    provider.stop(server)
+    wire.close(issuer)
+    return status
+
+func visit(p: inout show.Page, c: borrow cluster.Cluster, issuer: wire.View, port: Int)
+-> Int throws Error
+uses alloc, io, link, mem:
+    var client = try describe(issuer, port)
+    var db = cluster.connect(c, 32768)
+    defer:
+        pg.close(db)
+        oidc.close(client)
+    try login(p, client, db)
+    try pages(p, issuer, port)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var p = show.open()
+    var size = kit.argument(1, p.out)
+    if size <= 0:
+        size = kit.put(p.out, 0, "../../../packages/tetra-auth/sql/auth.sql")
+    var c = cluster.start(false)
+    var status = 1
+    if c.status == 0 && cluster.load(c, wire.view(p.out, 0, size)):
+        status = catch all(p, c):
+            case refusal.Refusal.because(why):
+                show.refused(refusal.name(why))
+    show.fact(p, "clean stop", cluster.stop(c))
+    return status + show.close(p)

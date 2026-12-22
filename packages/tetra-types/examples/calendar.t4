@@ -2,6 +2,7 @@
 module examples.calendar
 
 import examples.show as show
+import lib.core.fs as fs
 import lib.core.wire as wire
 import types.reject as reject
 import types.rfc3339 as rfc3339
@@ -129,12 +130,34 @@ uses alloc, io, mem:
     let start = try zone.resolve(kyiv, local, zone.Choice.refuse)
     try moment(p, "start of the day", start.instant, "2026-06-30T21:00:00Z")
 
+// A zone file from another place, here one that the package reads itself.
+func loaded(p: inout show.Page) -> void throws Error
+uses alloc, io, mem:
+    let name = "/usr/share/zoneinfo/Asia/Tokyo"
+    var path = core.make_u8(name.len + 1)
+    for i in 0..<name.len:
+        path[i] = name[i] as u8
+    path[name.len] = 0
+    var file = fs.open(path)
+    var data = core.make_u8(65536)
+    let size = fs.read(file, data, 0, 65536) as Int
+    fs.close(file)
+    // Until a file is loaded, this one stands for UTC.
+    var z = zone.absent()
+    let epoch = try time.from_unix(0i64, 0)
+    show.fact(p, "UTC", zone.offset_at(z, epoch) == 0)
+    unsafe:
+        z = try zone.from_bytes(wire.View(data: data.ptr as *const u8, len: size))
+    show.fact(p, "Tokyo", zone.offset_at(z, epoch) == 32400)
+    zone.close(z)
+
 func all(p: inout show.Page) -> Int throws Error
 uses alloc, io, mem:
     try dates(p)
     try durations(p)
     try text(p)
     try zones(p)
+    try loaded(p)
     return 0
 
 func main() -> Int

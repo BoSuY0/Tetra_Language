@@ -48,12 +48,15 @@ const TEN: [10]i32 = [
 ]
 
 func wide(high: u64, low: u64) -> Wide:
-    return Wide(
-        limb: [
-            low & 0xffffffffu64, low >> 32, high & 0xffffffffu64, high >> 32, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64,
-            0u64, 0u64, 0u64, 0u64
-        ]
-    )
+    let half = 0xffffffffu64
+    var out = Wide(limb: [
+        0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64
+    ])
+    out.limb[0] = low & half
+    out.limb[1] = low >> 32
+    out.limb[2] = high & half
+    out.limb[3] = high >> 32
+    return out
 
 func used(value: borrow Wide) -> Int:
     var n = LIMBS

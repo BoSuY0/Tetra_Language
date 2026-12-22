@@ -13,6 +13,17 @@ func address(text: wire.View) -> Bool throws Error:
     try email.parse(text)
     return true
 
+// Checks of an application can refuse with the same reasons.
+func adult(age: i64) -> Bool throws Error:
+    if age < 18i64:
+        throw reject.of(reject.Reason.range)
+    return true
+
+func grown(age: i64) -> Bool:
+    return catch adult(age):
+        case _:
+            false
+
 func check(r: inout fields.Report, name: borrow String, mail: borrow String, age: i64) -> Bool:
     fields.text(r, "name", wire.text_view(name), 1, 40)
     fields.between(r, "age", age, 18i64, 120i64)
@@ -27,6 +38,7 @@ uses io:
     defer:
         fields.close(r)
     show.fact(p, "a good form", check(r, "Olena", "olena@shop.example", 30i64))
+    show.fact(p, "an own check", grown(30i64) && !grown(7i64))
     show.fact(p, "a bad form", !check(r, "", "olena@", 7i64))
     show.fact(p, "three problems", fields.count(r) == 3)
     show.fact(p, "the first field", fields.field_is(r, 0, "name"))
