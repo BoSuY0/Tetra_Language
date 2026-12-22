@@ -1,0 +1,64 @@
+// Move credit between two keys with WATCH: transfer HOST PORT [PASSWORD-FILE]
+module examples.transfer
+
+import examples.say as say
+import examples.session as session
+import redis.batch as batch
+import redis.client as client
+import redis.command as command
+import redis.resp as resp
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var s = session.open()
+    let from = session.view("example:from")
+    let to = session.view("example:to")
+    command.set(s.b, from, session.view("100"))
+    command.set(s.b, to, session.view("5"))
+    session.ask(s)
+
+    // keep holds the connection, because WATCH belongs to it.
+    var rules = client.rules(s.c)
+    rules.keep = true
+    command.watch(s.b, from)
+    command.get(s.b, from)
+    let call = client.launch_with(s.c, s.q, s.b, rules, 1)
+    batch.clear(s.b)
+    var result = 1
+    unsafe:
+        let cap = core.cap_io()
+        var credit = 0i64
+        var phase = 0
+        while phase < 2 && call.status == 0:
+            let turn = client.next(s.c, s.q, cap)
+            if turn.kind == client.FAILED:
+                break
+            if !client.same_call(turn.call, call):
+                continue
+            if turn.kind == client.REPLY:
+                if phase == 0 && turn.index == 1:
+                    credit = resp.integer(turn.value, 0i64)
+                if phase == 1 && turn.index == 3:
+                    // Null means that somebody changed the key. Start again.
+                    if resp.is_null(turn.value):
+                        say.line("conflict")
+                    else:
+                        result = 0
+                continue
+            phase += 1
+            if phase == 1:
+                if credit < 30i64:
+                    say.line("not enough credit")
+                    break
+                command.multi(s.b)
+                command.increment(s.b, from, -30i64)
+                command.increment(s.b, to, 30i64)
+                command.exec(s.b)
+                client.again(s.c, s.q, call, s.b, rules)
+                batch.clear(s.b)
+    client.release(s.c, s.q, call)
+    command.get(s.b, to)
+    let reply = session.ask(s)
+    session.show(s, "to ", reply)
+    session.close(s)
+    return result

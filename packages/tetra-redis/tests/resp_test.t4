@@ -130,3 +130,35 @@ test "commands":
     expect c.status == 0
     expect wire.equals_text(out, 0, "*3\r\n$3\r\nSET\r\n$0\r\n\r\n$4\r\n-120\r\n")
     wire.close(out)
+
+// Change random bytes of a valid reply. The parser must stay inside the
+// input, and every value it accepts must be readable.
+test "damaged replies never confuse the parser":
+    var b = bench()
+    let digits = "0123456789+-:$*%~>|=!#,(_\r\nabt\x00\xff"
+    var seed = 12345u32
+    var accepted = 0
+    var rejected = 0
+    var total = 0
+    for i in 0..<20000:
+        wire.put_text(b.data, 5, NESTED)
+        for k in 0..<3:
+            seed = seed * 1103515245u32 + 12345u32
+            let at = (seed >> 8) as Int % NESTED.len
+            let value = wire.view_byte(wire.text_view(digits), (seed >> 20) as Int % digits.len)
+            wire.put_byte(b.data, 5 + at, value as u8)
+        resp.restart(b.parser)
+        b.parser.status = 0
+        let size = resp.parse(b.parser, b.data, 5, NESTED.len)
+        if size > NESTED.len:
+            total = -1000000
+        if size > 0:
+            accepted += 1
+            var item = resp.first(value(b))
+            while resp.kind(item) != resp.MISSING:
+                total += resp.bytes(item).len + resp.count(item)
+                item = resp.after(item)
+        else if size < 0:
+            rejected += 1
+    expect total > 0 && accepted > 500 && rejected > 1000
+    close(b)

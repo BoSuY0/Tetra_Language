@@ -104,3 +104,7 @@ uses io, link:
     numbered(cmd, "", s.port, "")
     kit.words(cmd, wire.text_view(words))
     return kit.run(cmd, out)
+
+pub func port_argument(s: borrow Server, cmd: inout proc.Command) -> void
+uses io:
+    numbered(cmd, "", s.port, "")

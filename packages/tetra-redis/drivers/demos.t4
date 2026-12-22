@@ -1,0 +1,66 @@
+// Run every example program against a real server and compare its output.
+// Build the examples first as ../ex-r-NAME.
+module drivers.demos
+
+import drivers.kit as kit
+import drivers.server as server
+import edge.text as text
+import lib.core.process as proc
+import lib.core.wire as wire
+
+// Each example runs twice: it must not depend on an empty server.
+func shows(s: borrow server.Server, program: borrow String, expected: borrow String) -> void
+uses io, link:
+    var out = wire.allocate(65536)
+    for i in 0..<2:
+        var cmd = kit.command(program)
+        proc.arg(cmd, "127.0.0.1")
+        server.port_argument(s, cmd)
+        proc.arg(cmd, "password")
+        let size = kit.run(cmd, out)
+        if !kit.check(text.is(wire.view(out, 0, size), expected), program):
+            kit.put(wire.view(out, 0, size))
+    wire.close(out)
+
+func main() -> Int
+uses io, link:
+    kit.certificate("good.test", "peer.key", "peer.pem")
+    kit.write_file("password\x00", wire.text_view("secret\n"))
+    var s = server.start()
+    shows(s, "../ex-r-store", """name Ada
+count 100
+left 60
+name Ada Lovelace
+count 60
+script 420
+name is not a set
+""")
+    shows(s, "../ex-r-transfer", "to 35\n")
+    shows(s, "../ex-r-page", """loaded: <h1>Hello</h1>
+cached: <h1>Hello</h1>
+loaded: <h1>Hello</h1>
+""")
+    shows(s, "../ex-r-throttle", """allowed, left 4
+allowed, left 3
+allowed, left 2
+allowed, left 1
+allowed, left 0
+refused, try again in a second
+""")
+    shows(s, "../ex-r-holder", """the second owner must wait
+written
+written
+refused: an old lease
+""")
+    shows(s, "../ex-r-worker", """welcome Ada: done
+welcome Alan: done
+broken: failed
+broken: failed
+broken: failed
+dead jobs 1
+""")
+    shows(s, "../ex-r-news", """listening
+example:news: hello
+""")
+    kit.check(server.stop(s, 15), "the server stops")
+    return kit.finish("demos")

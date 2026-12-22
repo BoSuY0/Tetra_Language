@@ -1,0 +1,117 @@
+// One client that answers one batch at a time, for the examples.
+module examples.session
+
+import edge.text as text
+import examples.say as say
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.os.argv as argv
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import redis.batch as batch
+import redis.client as client
+import redis.link as link
+import redis.resp as resp
+
+pub struct Session:
+    pub q: r.Queue
+    pub c: client.Client
+    pub b: batch.Batch
+    pub status: Int
+    trust: tls.Context
+
+// Read the server address from the arguments and the password from a file, so
+// that it does not appear in the process list. For TLS pass true as the third
+// value of link.login. The certificate must then match the host name.
+pub func login() -> link.Login
+uses alloc, io, mem:
+    let words = argv.arguments()
+    if words.len < 3 || words.len > 4:
+        say.line("usage: NAME HOST PORT [PASSWORD-FILE]")
+        return link.no_login()
+    var work = wire.allocate(1024)
+    var size = 0
+    if words.len == 4 && words[3].len < 500:
+        wire.put_text(work, 0, words[3])
+        wire.put_byte(work, words[3].len, 0u8)
+        size = secret(work)
+    if size < 0:
+        say.line("cannot read the password file")
+        return link.no_login()
+    let port = text.decimal(wire.text_view(words[2]), 65535i64) as Int
+    let host = wire.text_view(words[1])
+    let nobody = wire.text_view("")
+    let x = link.login(host, port, false, nobody, wire.view(work, 512, size))
+    wire.clear(work, 0, 1024)
+    wire.close(work)
+    return x
+
+// Read the file named at offset 0 to offset 512, without a final line break.
+func secret(work: inout wire.Buffer) -> Int
+uses io:
+    unsafe:
+        let fd = linux.openat(-100i64, wire.read_ptr(work, 0, 512), 524288u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let size = linux.read(fd, wire.write_ptr(work, 512, 512), 512usize) as Int
+        linux.close(fd)
+        if size > 0 && wire.byte_at(work, 511 + size) == 10:
+            return size - 1
+        return size
+
+pub func open() -> Session
+uses alloc, io, link, mem:
+    net.ignore_sigpipe()
+    let options = client.defaults()
+    var trust = tls.client_context("")
+    let place = login()
+    // The client uses calls + 1 slots. The rest is free for timers.
+    let q = r.open(options.calls + 8)
+    let c = client.open(options, place, trust, 0)
+    return Session(q: q, c: c, b: batch.open(1048576), status: 0, trust: trust)
+
+pub func close(s: inout Session) -> void
+uses io, link:
+    client.close(s.c, s.q)
+    batch.close(s.b)
+    r.close(s.q)
+    tls.close_context(s.trust)
+
+// Send the batch, wait, and return its last reply. A server with many tasks
+// launches many batches and handles the turns of all of them in one loop.
+pub func ask(s: inout Session) -> resp.Value
+uses capability, io, link, mem, runtime:
+    let commands = s.b.commands
+    let call = client.launch(s.c, s.q, s.b, 0)
+    batch.clear(s.b)
+    s.status = call.status
+    unsafe:
+        let cap = core.cap_io()
+        // First finish the call before this one.
+        while s.status == 0:
+            let turn = client.next(s.c, s.q, cap)
+            if !client.same_call(turn.call, call):
+                continue
+            if turn.kind == client.REPLY && turn.index == commands - 1:
+                return turn.value
+            if turn.kind == client.FAILED:
+                s.status = turn.status
+    return resp.missing()
+
+// Print one reply. Errors are replies too.
+pub func show(s: borrow Session, label: borrow String, value: resp.Value) -> void
+uses io:
+    say.view(wire.text_view(label))
+    if s.status != 0:
+        say.number("failed ", s.status)
+    else if resp.is_null(value):
+        say.line("null")
+    else if resp.kind(value) == resp.INTEGER:
+        say.number("", resp.integer(value, 0i64) as Int)
+    else:
+        say.view(resp.bytes(value))
+        say.line("")
+
+pub func view(value: borrow String) -> wire.View:
+    return wire.text_view(value)
