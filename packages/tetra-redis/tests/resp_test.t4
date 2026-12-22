@@ -1,0 +1,132 @@
+module tests.resp_test
+
+import edge.text as text
+import lib.core.wire as wire
+import redis.resp as resp
+
+struct Bench:
+    parser: resp.Parser
+    data: wire.Buffer
+
+func bench() -> Bench
+uses io:
+    let limits = resp.Limits(bytes: 1000, depth: 3, nodes: 20)
+    return Bench(parser: resp.parser(limits), data: wire.allocate(4096))
+
+func close(b: inout Bench) -> void
+uses io:
+    resp.close(b.parser)
+    wire.close(b.data)
+
+// Feed the text in one piece. Return the size, zero or a failure.
+func parse(b: inout Bench, input: borrow String) -> Int:
+    resp.restart(b.parser)
+    b.parser.status = 0
+    wire.put_text(b.data, 5, input)
+    return resp.parse(b.parser, b.data, 5, input.len)
+
+func value(b: borrow Bench) -> resp.Value:
+    return resp.value(b.parser, b.data, 5)
+
+// Feed one byte at a time. Every prefix must ask for more.
+func slowly(b: inout Bench, input: borrow String) -> Bool:
+    resp.restart(b.parser)
+    b.parser.status = 0
+    wire.put_text(b.data, 5, input)
+    for size in 0..<input.len:
+        if resp.parse(b.parser, b.data, 5, size) != 0:
+            return false
+    return resp.parse(b.parser, b.data, 5, input.len) == input.len
+
+test "scalars":
+    var b = bench()
+    expect parse(b, "+OK\r\nrest") == 5 && resp.is_ok(value(b))
+    expect parse(b, "-WRONGTYPE bad\r\n") == 16
+    expect resp.error_is(value(b), "WRONGTYPE") && !resp.error_is(value(b), "WRONG")
+    expect parse(b, ":-42\r\n") == 6 && resp.integer(value(b), 0i64) == -42i64
+    expect parse(b, ":-9223372036854775808\r\n") > 0
+    expect resp.integer(value(b), 0i64) < -9223372036854775807i64
+    expect parse(b, "$5\r\na\r\nb\0\r\n") == 11 && resp.bytes(value(b)).len == 5
+    expect parse(b, "$0\r\n\r\n") == 6 && resp.kind(value(b)) == resp.TEXT
+    expect parse(b, "$-1\r\n") == 5 && resp.is_null(value(b))
+    expect parse(b, "*-1\r\n") == 5 && resp.is_null(value(b))
+    expect parse(b, "_\r\n") == 3 && resp.is_null(value(b))
+    expect parse(b, "#t\r\n") == 4 && resp.integer(value(b), 0i64) == 1i64
+    expect parse(b, ",-1.5e3\r\n") == 9 && text.is(resp.bytes(value(b)), "-1.5e3")
+    expect parse(b, ",inf\r\n") == 6 && resp.kind(value(b)) == resp.DOUBLE
+    expect parse(b, "(12345678901234567890\r\n") == 23 && resp.kind(value(b)) == resp.BIG
+    expect parse(b, "=7\r\ntxt:abc\r\n") == 13 && resp.is(value(b), "abc")
+    expect parse(b, "!5\r\nERR x\r\n") == 11 && resp.error_is(value(b), "ERR")
+    close(b)
+
+const NESTED: String = "*3\r\n:1\r\n%2\r\n+a\r\n*2\r\n:2\r\n_\r\n$1\r\nb\r\n~1\r\n#f\r\n+z\r\n"
+
+func nested(v: resp.Value) -> Bool:
+    let map = resp.item(v, 1)
+    let list = resp.field(map, "a")
+    let set = resp.field(map, "b")
+    return resp.count(v) == 3 && resp.integer(resp.first(v), 0i64) == 1i64 &&
+        resp.kind(map) == resp.MAP && resp.count(map) == 4 && resp.count(list) == 2 &&
+        resp.is_null(resp.item(list, 1)) && resp.kind(resp.item(list, 2)) == resp.MISSING &&
+        resp.kind(set) == resp.SET && resp.integer(resp.first(set), 9i64) == 0i64 &&
+        resp.is(resp.item(v, 2), "z") && resp.kind(resp.after(resp.item(v, 2))) == resp.MISSING &&
+        resp.kind(resp.field(map, "c")) == resp.MISSING
+
+test "nested aggregates in any split":
+    var b = bench()
+    expect parse(b, NESTED) == NESTED.len && nested(value(b))
+    expect slowly(b, NESTED) && nested(value(b))
+    expect parse(b, "*0\r\n") == 4 && resp.count(value(b)) == 0
+    expect resp.kind(resp.first(value(b))) == resp.MISSING
+    close(b)
+
+test "attributes are skipped":
+    var b = bench()
+    let input = "|1\r\n+k\r\n+v\r\n*2\r\n|1\r\n+k\r\n:9\r\n:1\r\n:2\r\n"
+    expect slowly(b, input)
+    let v = value(b)
+    expect resp.kind(v) == resp.LIST && resp.integer(resp.first(v), 0i64) == 1i64
+    expect resp.integer(resp.item(v, 1), 0i64) == 2i64
+    close(b)
+
+test "malformed replies":
+    var b = bench()
+    let bad = resp.PROTOCOL
+    expect parse(b, "hello\r\n") == bad
+    expect parse(b, ":1x\r\n") == bad
+    expect parse(b, ":9223372036854775808\r\n") == bad
+    expect parse(b, "$x\r\n") == bad
+    expect parse(b, "$-2\r\n") == bad
+    expect parse(b, "$3\r\nabcde") == bad
+    expect parse(b, "*-2\r\n") == bad
+    expect parse(b, "$?\r\n") == bad
+    expect parse(b, "+a\nb\r\n") == bad
+    expect parse(b, "+a\rb\r\n") == bad
+    expect parse(b, "#x\r\n") == bad
+    expect parse(b, "_x\r\n") == bad
+    expect parse(b, ",abc\r\n") == bad
+    expect parse(b, "=3\r\nabc\r\n") == bad
+    expect parse(b, "\r\n") == bad
+    close(b)
+
+test "limits hold before data arrives":
+    var b = bench()
+    expect parse(b, "$2000\r\n") == resp.LIMIT
+    expect parse(b, "$2147483647\r\n") == resp.LIMIT
+    expect parse(b, "*1000000\r\n") == resp.LIMIT
+    expect parse(b, "*1\r\n*1\r\n*1\r\n*1\r\n") == resp.LIMIT
+    expect parse(b, "*1\r\n*1\r\n*1\r\n:1\r\n") == 16
+    expect parse(b, "%10\r\n") == resp.LIMIT
+    expect b.parser.status == resp.LIMIT
+    close(b)
+
+test "commands":
+    var out = wire.allocate(256)
+    var c = text.start(0)
+    resp.command(out, c, 3)
+    resp.word(out, c, wire.text_view("SET"))
+    resp.word(out, c, wire.text_view(""))
+    resp.number(out, c, -120i64)
+    expect c.status == 0
+    expect wire.equals_text(out, 0, "*3\r\n$3\r\nSET\r\n$0\r\n\r\n$4\r\n-120\r\n")
+    wire.close(out)

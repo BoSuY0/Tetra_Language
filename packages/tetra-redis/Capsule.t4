@@ -1,0 +1,13 @@
+manifest "tetra.capsule.v1"
+capsule TetraRedis:
+    id "tetra://packages/tetra-redis"
+    version "0.1.0"
+    source "."
+    target "linux-x64"
+    permission "io"
+    permission "link"
+    permission "runtime"
+    permission "capability"
+    allow:
+        ffi.allow("tetra://packages/tetra-edge")
+    dependency "tetra://packages/tetra-edge" "0.1.0" "../tetra-edge"
