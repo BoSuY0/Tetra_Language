@@ -7,6 +7,7 @@ import driver.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import link.image as bin
+import runtime.clock as clock
 import runtime.files as files
 import runtime.host as host
 
@@ -220,10 +221,28 @@ uses io:
             return n
     return host.fail("missing process field")
 
+// The program prints its first line before the runtime maps the stacks of its
+// first wait. Return the size that did not change for a while.
+func steady(pid: Int) -> Int
+uses io:
+    let deadline = clock.now() + 1000000000i64
+    var size = 0
+    var since = clock.now()
+    while clock.now() < deadline:
+        let current = field(w.view(text, 0, read(path(pid, "/status"))), "VmSize:")
+        if current != size:
+            size = current
+            since = clock.now()
+        if clock.now() - since > 200000000i64:
+            return size
+        clock.until(clock.now() + 2000000i64)
+    return host.fail("the waiting program still maps memory")
+
 func guards() -> Int
 uses io:
     let pid = start(-1, -1, -1, -1, -1)
     line(output, "ready\n")
+    steady(pid)
     let maps = w.view(text, 0, read(path(pid, "/maps")))
     require(guarded(maps, 131072u64), "no actor stack between guard pages")
     require(guarded(maps, 65536u64), "no reactor stack between guard pages")
@@ -243,7 +262,7 @@ func exhaustion() -> Int
 uses io:
     let pid = start(-1, -1, -1, -1, -1)
     line(output, "ready\n")
-    let before = field(w.view(text, 0, read(path(pid, "/status"))), "VmSize:")
+    let before = steady(pid)
     unsafe:
         let at = (limits.ptr as u64) + 16u64
         let rc = linux.syscall4(302u64, pid as u64, 9u64, 0u64, at)
