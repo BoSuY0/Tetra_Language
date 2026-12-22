@@ -139,7 +139,7 @@ uses io:
 pub func start() -> Int
 uses io, link:
     suites = paths.read(s.literal("testdata/selfhost/suites.entries"))
-    let pin = "96e02c0d2394673684d99b63103005499562a4e9fdcf1fcdab4ad50e812c6692"
+    let pin = "c562bc9376cf892949b709b16a1168e955e572897005399ca8c36a69a7e1909b"
     t.require(s.is(content.hash(s.text(suites)), pin), "suite roster changed")
     let expected = w.text_view("PASS one\nPASS two\n")
     t.require(complete(expected, expected) && !complete(w.text_view(""), expected) &&

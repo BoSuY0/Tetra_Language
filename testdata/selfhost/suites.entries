@@ -29,6 +29,7 @@ PASS caller budget denial and executable result
 :native_studio
 PASS Studio presentation, pixels, input, resize and close
 PASS Studio adaptive interaction and clipboard
+PASS refused frames of the shared runtime
 PASS Studio desktop window, keyboard, accessibility, clipboard and close
 :native_fixtures
 PASS six legacy manifests, lock digest and generated NeedMap
