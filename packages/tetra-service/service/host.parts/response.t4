@@ -114,6 +114,12 @@ uses alloc, io, mem:
         status = add_headers(h, f)
     return status
 
+func one_line(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        if !msg.is_field_byte(wire.view_byte(value, i)):
+            return false
+    return true
+
 // Run the after functions and check that a head can be built from the exchange.
 func presentable<W>(h: inout Host<W>, f: inout Flow<W>) -> Bool:
     var i = f.hooks
@@ -121,6 +127,8 @@ func presentable<W>(h: inout Host<W>, f: inout Flow<W>) -> Bool:
         i -= 1
         let run = hook(h.app, i).run
         run(f.x, f.w)
+    if !one_line(f.x.mime):
+        return false
     let code = f.x.status
     let empty = code == 204 || code == 304
     return f.conn >= 0 && f.x.broken == 0 && f.x.depth == 0 && code >= 200 && code <= 599 &&

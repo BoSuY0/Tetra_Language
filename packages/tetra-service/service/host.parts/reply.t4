@@ -17,9 +17,10 @@ pub func write(x: inout Exchange, value: borrow String) -> void:
         wire.put_text(x.reply, at, value)
 
 pub func write_text(x: inout Exchange, value: Text) -> void:
+    // A range outside the arena must not uncover what an earlier reply left here.
     let at = space(x, value.length)
-    if at >= 0:
-        wire.copy(x.reply, at, x.arena, value.at, value.length)
+    if at >= 0 && !wire.copy(x.reply, at, x.arena, value.at, value.length):
+        x.broken = msg.INVALID
 
 pub func write_long(x: inout Exchange, value: i64) -> void:
     let start = space(x, 24)

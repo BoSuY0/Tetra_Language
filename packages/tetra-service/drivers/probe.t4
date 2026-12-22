@@ -222,6 +222,88 @@ func measured(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     svc.write_long(x, size)
     return svc.send<Work>(x, 200)
 
+// One wrong use of the interface for each number.
+func misuse(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.path(x, "number")
+    let number = try svc.integer(x, text, "number", 0, 99)
+    if number == 1:
+        return svc.commit(x, plain)
+    if number == 2:
+        return svc.rollback(x, plain)
+    if number == 3:
+        return svc.begin(x, begin_twice)
+    if number == 4:
+        return svc.forward<Work>(x)
+    if number == 5:
+        return svc.done<Work>(x)
+    if number == 6:
+        return svc.flush(x, plain)
+    if number == 7:
+        return svc.receive(x, plain)
+    if number == 8:
+        return svc.sleep(x, -1, plain)
+    if number == 9:
+        svc.open_object(x, "")
+        return svc.send<Work>(x, 200)
+    if number == 10:
+        return svc.send<Work>(x, 100)
+    if number == 11:
+        svc.write_text(x, svc.Text(at: 2000000000, length: 64))
+        return svc.send<Work>(x, 200)
+    if number == 12:
+        svc.write_text(x, svc.Text(at: -64, length: 64))
+        return svc.send<Work>(x, 200)
+    if number == 13:
+        let missing = svc.cell(x, 0)
+        svc.write_text(x, missing)
+        return svc.send<Work>(x, 200)
+    if number == 14:
+        return svc.query(x, "", 1, misuse)
+    if number == 15:
+        let target = svc.literal(x, "/ HTTP/1.1\r\nX: y\r\n\r\nGET /")
+        return svc.fetch(x, 1, target, plain)
+    if number == 16:
+        let forged = svc.Text(at: 2000000000, length: 8)
+        svc.set_header(x, "X-Forged", forged)
+        return svc.send<Work>(x, 204)
+    if number == 17:
+        for i in 0..<120:
+            svc.set_header_word(x, "A", "")
+        return svc.send<Work>(x, 204)
+    if number == 18:
+        let forged = svc.Text(at: 2000000000, length: 8)
+        let joined = svc.join(x, forged, forged)
+        svc.write_text(x, joined)
+        return svc.send<Work>(x, 200)
+    if number == 19:
+        svc.write(x, "text")
+        return svc.send<Work>(x, 204)
+    if number == 20:
+        return svc.stream(x, 204, "text/plain", plain)
+    if number == 21:
+        svc.media(x, "text/plain\r\nX: y")
+        svc.write(x, "text")
+        return svc.send<Work>(x, 200)
+    if number == 22:
+        let missing = try svc.path(x, "absent")
+        svc.write_text(x, missing)
+        return svc.send<Work>(x, 200)
+    if number == 23:
+        let nothing = svc.Text(at: 0, length: -1)
+        if svc.same(x, nothing, nothing):
+            svc.write(x, "equal")
+            return svc.send<Work>(x, 200)
+        throw error.reject(error.Reason.internal)
+    if number == 24:
+        svc.open_object(x, "")
+        svc.field(x, "text", svc.Text(at: 2000000000, length: 8))
+        svc.close_object(x)
+        return svc.send<Work>(x, 200)
+    return svc.send<Work>(x, 204)
+
+func begin_twice(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.begin(x, plain)
+
 func overflow(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
     for i in 0..<100000:
         svc.write(x, "0123456789")
@@ -301,6 +383,7 @@ uses alloc, capability, io, link, mem, runtime:
     svc.get(app, "/token", token)
     svc.post(app, "/measure", measure)
     svc.get(app, "/framing", framing)
+    svc.get(app, "/misuse/{number}", misuse)
     svc.get(app, "/spin", spin)
     svc.get(app, "/relay/{number}", relay)
     svc.before(app, first)

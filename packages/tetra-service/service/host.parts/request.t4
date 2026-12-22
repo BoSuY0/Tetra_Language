@@ -68,8 +68,10 @@ pub func join(x: inout Exchange, first: Text, second: Text) -> Text:
     if at < 0:
         return absent()
     let source = shared(x.arena)
-    wire.copy(x.arena, at, source, first.at, first.length)
-    wire.copy(x.arena, at + first.length, source, second.at, second.length)
+    if !wire.copy(x.arena, at, source, first.at, first.length) ||
+       !wire.copy(x.arena, at + first.length, source, second.at, second.length):
+        x.broken = msg.INVALID
+        return absent()
     return Text(at: at, length: first.length + second.length)
 
 pub func byte(x: borrow Exchange, text: Text, index: Int) -> Int:
@@ -92,8 +94,9 @@ pub func folded(x: borrow Exchange, text: Text, value: borrow String) -> Bool:
             return false
     return true
 
+// An absent text equals nothing, so a missing token never matches a missing secret.
 pub func same(x: borrow Exchange, first: Text, second: Text) -> Bool:
-    if first.length != second.length:
+    if first.length != second.length || first.length < 0:
         return false
     for i in 0..<first.length:
         if wire.byte_at(x.arena, first.at + i) != wire.byte_at(x.arena, second.at + i):

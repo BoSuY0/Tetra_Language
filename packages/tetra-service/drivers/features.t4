@@ -2,6 +2,7 @@
 module drivers.features
 
 import drivers.fixture as fx
+import drivers.load as load
 import drivers.raw as raw
 import drivers.stand as stand
 import drivers.web as web
@@ -311,6 +312,22 @@ uses alloc, io, link, mem:
         get(s, "/framing", 500, "\"code\":\"internal\"") && get(s, "/recover", 200, "42")
     stand.check(s, proof, "mistakes in a step give 500 and nothing else")
 
+// Numbers 1 to 24 of the probe are wrong uses. None may answer as if it were right.
+func misuses(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = web.call(s.port, "GET", "/misuse/0", "", "", "", s.out).status == 204
+    for i in 1..<25:
+        let target = load.number("/misuse/", i)
+        let reply = web.call(s.port, "GET", target, "", "", "", s.out)
+        var code = 500
+        if i == 15:
+            code = 502
+        if reply.status != code:
+            fx.note("  wrong use answered", i as i64)
+            proof = false
+    proof = proof && stand.metric(s, "tetra_pool_held{worker=\"0\"} ") == 0i64
+    stand.check(s, proof, "24 wrong uses of the interface give an error and leave no lease")
+
 // A trigger that runs at COMMIT makes the commit itself slow or impossible.
 func commits(s: inout stand.Stand) -> void
 uses alloc, io, link, mem:
@@ -556,6 +573,7 @@ uses alloc, io, link, mem:
         backpressure(s)
         time(s)
         transactions(s)
+        misuses(s)
         commits(s)
         jobs(s)
         draining(s)
