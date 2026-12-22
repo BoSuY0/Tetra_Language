@@ -563,17 +563,20 @@ func in_set(run: borrow Run, first: Int, count: Int, c: Int) -> Bool:
             return true
     return false
 
-func consumes(run: borrow Run, step: Step, c: Int) -> Bool:
-    if step.op == CHAR:
-        return c == step.a || run.options & IGNORE_CASE != 0 && lower(c) == step.a
-    if step.op == ANY:
+// The matching loop reads single words: returning a Step is much slower.
+func consumes(run: borrow Run, op: Int, base: Int, c: Int) -> Bool:
+    let a = word(run.code, base + 1)
+    if op == CHAR:
+        return c == a || run.options & IGNORE_CASE != 0 && lower(c) == a
+    if op == ANY:
         return c != 10 || run.options & DOT_ALL != 0
-    if step.op != SET && step.op != OUTSIDE:
+    if op != SET && op != OUTSIDE:
         return false
-    var inside = in_set(run, step.a, step.b, c)
+    let count = word(run.code, base + 2)
+    var inside = in_set(run, a, count, c)
     if !inside && run.options & IGNORE_CASE != 0:
-        inside = in_set(run, step.a, step.b, lower(c)) || in_set(run, step.a, step.b, upper(c))
-    return inside == (step.op == SET)
+        inside = in_set(run, a, count, lower(c)) || in_set(run, a, count, upper(c))
+    return inside == (op == SET)
 
 func holds(run: borrow Run, op: Int, text: wire.View, at: Int) -> Bool:
     let lines = run.options & MULTILINE != 0
@@ -605,23 +608,25 @@ func follow(run: borrow Run, list: inout List, start: Int, text: wire.View, at: 
             put(list.dense, list.count, pc)
             let row = list.count * run.slots
             list.count += 1
-            let step = step_at(run.code, pc)
-            if step.op == JUMP:
-                pc += step.a
-            else if step.op == SPLIT:
-                put(run.stack, top * 2, pc + step.b)
+            let base = pc * 3
+            let op = word(run.code, base)
+            if op == JUMP:
+                pc += word(run.code, base + 1)
+            else if op == SPLIT:
+                put(run.stack, top * 2, pc + word(run.code, base + 2))
                 put(run.stack, top * 2 + 1, -1)
                 top += 1
-                pc += step.a
-            else if step.op == SAVE:
-                if step.a < run.slots:
-                    put(run.stack, top * 2, -step.a - 1)
-                    put(run.stack, top * 2 + 1, word(run.current, step.a))
+                pc += word(run.code, base + 1)
+            else if op == SAVE:
+                let slot = word(run.code, base + 1)
+                if slot < run.slots:
+                    put(run.stack, top * 2, -slot - 1)
+                    put(run.stack, top * 2 + 1, word(run.current, slot))
                     top += 1
-                    put(run.current, step.a, at)
+                    put(run.current, slot, at)
                 pc += 1
-            else if step.op >= LINE_START:
-                if !holds(run, step.op, text, at):
+            else if op >= LINE_START:
+                if !holds(run, op, text, at):
                     break
                 pc += 1
             else:
@@ -650,9 +655,9 @@ func execute(run: borrow Run, a: List, b: List, text: wire.View, from: Int, whol
         var i = 0
         while i < now.count:
             let pc = word(now.dense, i)
-            let step = step_at(run.code, pc)
+            let op = word(run.code, pc * 3)
             let row = i * run.slots
-            if step.op == MATCH:
+            if op == MATCH:
                 if !whole || at == text.len:
                     for j in 0..<run.slots:
                         put(run.best, j, word(now.saved, row + j))
@@ -660,7 +665,7 @@ func execute(run: borrow Run, a: List, b: List, text: wire.View, from: Int, whol
                     found = true
                     // Threads after this one have lower priority.
                     i = now.count
-            else if c >= 0 && consumes(run, step, c):
+            else if c >= 0 && consumes(run, op, pc * 3, c):
                 for j in 0..<run.slots:
                     put(run.current, j, word(now.saved, row + j))
                 follow(run, next, pc + 1, text, after)
