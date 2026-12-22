@@ -1,0 +1,246 @@
+// Several cores through several processes. The parent owns the listening socket and the
+// shared metrics memory, starts the workers and replaces one that dies. It never
+// handles a request, so a worker fault cannot take the listener down.
+module service.supervisor
+
+import lib.core.http.encode as enc
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import service.config as config
+
+struct Worker:
+    child: proc.Child
+    alive: Bool
+    started: i64
+    due: i64
+    backoff: Int
+
+const FIRST_BACKOFF_MS: Int = 100
+const MAX_BACKOFF_MS: Int = 5000
+const STABLE_MS: Int = 10000
+const BOARD_BYTES: Int = 16384
+const EXIT_CONFIGURATION: Int = 78
+const POLL_BYTES: Int = 8
+
+func load(table: borrow wire.Buffer, index: Int) -> Worker:
+    let size = sizeof(Worker) as Int
+    unsafe:
+        let at = wire.read_ptr(table, index * size, size) as *const Worker
+        return at.read()
+
+func save(table: inout wire.Buffer, index: Int, worker: Worker) -> void:
+    let size = sizeof(Worker) as Int
+    unsafe:
+        let at = wire.write_ptr(table, index * size, size) as *mut Worker
+        at.write(worker)
+
+func put(line: inout wire.Buffer, at: Int, text: borrow String) -> Int:
+    wire.put_text(line, at, text)
+    return at + text.len
+
+func emit(line: borrow wire.Buffer, fd: Int, size: Int) -> void
+uses io:
+    linux.write(fd as i64, wire.read_ptr(line, 0, size), size as usize)
+
+// Print the bound port, which matters when the configured port is zero.
+pub func announce(port: Int, workers: Int) -> void
+uses io:
+    var line = wire.allocate(256)
+    var end = put(line, 0, "{\"event\":\"listening\",\"port\":")
+    end = enc.unsigned(line, end, port, 10)
+    end = put(line, end, ",\"workers\":")
+    end = enc.unsigned(line, end, workers, 10)
+    end = put(line, end, "}\n")
+    emit(line, 1, end)
+    wire.close(line)
+
+func report(index: Int, code: Int, signal: Int, delay: Int) -> void
+uses io:
+    var line = wire.allocate(256)
+    var end = put(line, 0, "{\"event\":\"worker_exit\",\"worker\":")
+    end = enc.unsigned(line, end, index, 10)
+    end = put(line, end, ",\"code\":")
+    end = enc.unsigned(line, end, code, 10)
+    end = put(line, end, ",\"signal\":")
+    end = enc.unsigned(line, end, signal, 10)
+    end = put(line, end, ",\"restart_ms\":")
+    end = enc.unsigned(line, end, delay, 10)
+    end = put(line, end, "}\n")
+    emit(line, 2, end)
+    wire.close(line)
+
+func number(cmd: inout proc.Command, name: borrow String, value: Int, work: inout wire.Buffer)
+-> void:
+    let end = enc.unsigned(work, 0, value, 10)
+    proc.env_view(cmd, name, wire.view(work, 0, end))
+
+func start(index: Int, listener: Int, shared: Int, work: inout wire.Buffer) -> proc.Child
+uses io, link:
+    var cmd = proc.command("/proc/self/exe")
+    number(cmd, "SERVICE_WORKER_INDEX", index, work)
+    number(cmd, "SERVICE_WORKER_LISTENER", listener, work)
+    number(cmd, "SERVICE_WORKER_SHARED", shared, work)
+    let child = proc.spawn_group(cmd, 0)
+    proc.close_command(cmd)
+    return child
+
+// Let the next exec keep a descriptor.
+func inheritable(fd: Int) -> Bool
+uses io:
+    return linux.syscall3(72u64, fd as u64, 2u64, 0u64) == 0i64
+
+func shared_memory(size: Int) -> Int
+uses io:
+    let name = wire.text_view("tetra-service\x00")
+    unsafe:
+        let fd = linux.memfd_create(name.data, 0u32)
+        if fd < 0i64 || linux.syscall2(77u64, fd as u64, size as u64) != 0i64:
+            return -1
+        return fd as Int
+
+pub func run(c: borrow config.Config, cap: cap.io) -> Int
+uses io, link, runtime:
+    var listener = net.tcp_listen(c.listen, 1024, 1000)
+    if listener.status != 0:
+        config.complain(wire.text_view("SERVICE_LISTEN"), "cannot listen on the address")
+        return 3
+    let shared = shared_memory(c.workers * BOARD_BYTES)
+    let socket = net.listener_descriptor(listener)
+    var table = wire.allocate(c.workers * sizeof(Worker) as Int)
+    var work = wire.allocate(4096)
+    let stop = core.shutdown_fd(cap)
+    if shared < 0 || !inheritable(socket) || table.status != 0 || work.status != 0 || stop < 0:
+        config.complain(wire.text_view(""), "cannot prepare the workers")
+        return 3
+    let begin = clock.now_ms(work)
+    for i in 0..<c.workers:
+        let child = start(i, socket, shared, work)
+        let row = Worker(
+            child: child,
+            alive: child.status == 0,
+            started: begin,
+            due: begin,
+            backoff: FIRST_BACKOFF_MS
+        )
+        save(table, i, row)
+    announce(net.local_port(listener), c.workers)
+    var fatal = 0
+    while fatal == 0:
+        let now = clock.now_ms(work)
+        let ready = wait(table, c.workers, stop, now, work)
+        if ready == -1:
+            break
+        let time = clock.now_ms(work)
+        for i in 0..<c.workers:
+            var row = load(table, i)
+            if row.alive && ended(table, i, work):
+                fatal = collect(row, i, time)
+                save(table, i, row)
+                if fatal != 0:
+                    break
+            else if !row.alive && time >= row.due:
+                row.child = start(i, socket, shared, work)
+                row.alive = row.child.status == 0
+                row.started = time
+                if !row.alive:
+                    delay(row, time)
+                save(table, i, row)
+    net.close_listener(listener)
+    let clean = stop_all(table, c, work)
+    linux.close(stop as i64)
+    linux.close(shared as i64)
+    wire.close(table)
+    wire.close(work)
+    if fatal != 0:
+        return fatal
+    if !clean:
+        return 1
+    return 0
+
+func delay(row: inout Worker, time: i64) -> void:
+    row.due = time + row.backoff as i64
+    row.backoff = row.backoff * 2
+    if row.backoff > MAX_BACKOFF_MS:
+        row.backoff = MAX_BACKOFF_MS
+
+func collect(row: inout Worker, index: Int, time: i64) -> Int
+uses io:
+    let status = proc.wait(row.child)
+    row.alive = false
+    if status.code == EXIT_CONFIGURATION:
+        // Another start would fail the same way.
+        return EXIT_CONFIGURATION
+    if time - row.started >= STABLE_MS as i64:
+        row.backoff = FIRST_BACKOFF_MS
+    let pause = row.backoff
+    delay(row, time)
+    report(index, status.code, status.signal, pause)
+    return 0
+
+// Sleep until a worker exits, a restart is due or a stop signal arrives (-1). The poll
+// rows follow the stop descriptor in worker order.
+func wait(
+    table: borrow wire.Buffer,
+    workers: Int,
+    stop: Int,
+    now: i64,
+    work: inout wire.Buffer
+) -> Int
+uses io:
+    var until = now + 60000i64
+    entry(work, 0, stop)
+    for i in 0..<workers:
+        let row = load(table, i)
+        if row.alive:
+            entry(work, i + 1, proc.identity_descriptor(row.child))
+        else:
+            entry(work, i + 1, -1)
+            if row.due < until:
+                until = row.due
+    var left = until - now
+    if left < 0i64:
+        left = 0i64
+    unsafe:
+        let rows = wire.write_ptr(work, POLL_AT, (workers + 1) * POLL_BYTES) as u64
+        linux.syscall3(7u64, rows, (workers + 1) as u64, left as u64)
+    if ready(work, 0):
+        return -1
+    return 0
+
+const POLL_AT: Int = 1024
+
+func entry(work: inout wire.Buffer, index: Int, fd: Int) -> void:
+    unsafe:
+        let at = wire.write_ptr(work, POLL_AT + index * POLL_BYTES, POLL_BYTES) as *mut i32
+        at.write(fd)
+        __method.write(at.offset(1isize), 1)
+
+func ready(work: borrow wire.Buffer, index: Int) -> Bool:
+    return wire.byte_at(work, POLL_AT + index * POLL_BYTES + 6) != 0
+
+func ended(table: borrow wire.Buffer, index: Int, work: borrow wire.Buffer) -> Bool:
+    return ready(work, index + 1)
+
+func stop_all(table: inout wire.Buffer, c: borrow config.Config, work: inout wire.Buffer) -> Bool
+uses io:
+    for i in 0..<c.workers:
+        let row = load(table, i)
+        if row.alive:
+            proc.kill(row.child, 15)
+    let until = clock.now_ms(work) + c.drain_ms as i64 + 2000i64
+    var clean = true
+    for i in 0..<c.workers:
+        var row = load(table, i)
+        if row.alive:
+            let fd = proc.identity_descriptor(row.child)
+            if clock.until(work, fd, clock.READ, until) != 0:
+                proc.kill(row.child, 9)
+                clean = false
+            let status = proc.wait(row.child)
+            clean = clean && status.code == 0 && status.signal == 0
+            row.alive = false
+            save(table, i, row)
+    return clean

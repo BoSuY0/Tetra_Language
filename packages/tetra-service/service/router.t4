@@ -175,7 +175,13 @@ func score(v: wire.View, path: borrow wire.Buffer, size: Int) -> Int:
         return 0
     return bits
 
-func capture(v: wire.View, path: borrow wire.Buffer, size: Int, out: inout wire.Buffer) -> Int:
+func capture(
+    v: wire.View,
+    path: borrow wire.Buffer,
+    size: Int,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int:
     var i = 1
     var j = 1
     var count = 0
@@ -184,8 +190,8 @@ func capture(v: wire.View, path: borrow wire.Buffer, size: Int, out: inout wire.
         while second < size && wire.byte_at(path, second) != 47:
             second += 1
         if is_parameter(v, i):
-            wire.put_u32be(out, count * 8, j as u32)
-            wire.put_u32be(out, count * 8 + 4, (second - j) as u32)
+            wire.put_u32be(out, at + count * 8, j as u32)
+            wire.put_u32be(out, at + count * 8 + 4, (second - j) as u32)
             count += 1
         i = segment_end(v, i) + 1
         j = second + 1
@@ -197,7 +203,8 @@ pub func find(
     method: Int,
     path: borrow wire.Buffer,
     size: Int,
-    captures: inout wire.Buffer
+    captures: inout wire.Buffer,
+    at: Int
 ) -> Match:
     var best = -1
     var weight = 0
@@ -221,22 +228,19 @@ pub func find(
             weight = rank
     var count = 0
     if best >= 0:
-        count = capture(read(t, best).pattern, path, size, captures)
+        count = capture(read(t, best).pattern, path, size, captures, at)
     if allow != 0:
         allow = allow | OPTIONS
     return Match(route: best, allow: allow, captures: count)
 
 // Locate a parameter by its name in the pattern.
 pub func parameter(
-    t: borrow Router,
-    index: Int,
+    v: wire.View,
     name: borrow String,
-    captures: borrow wire.Buffer
+    captures: borrow wire.Buffer,
+    at: Int
 ) -> Capture:
     let missing = Capture(at: 0, length: -1)
-    if index < 0 || index >= t.count:
-        return missing
-    let v = read(t, index).pattern
     var i = 1
     var count = 0
     while i <= v.len:
@@ -248,8 +252,8 @@ pub func parameter(
                     same = false
             if same:
                 return Capture(
-                    at: wire.u32be_at(captures, count * 8) as Int,
-                    length: wire.u32be_at(captures, count * 8 + 4) as Int
+                    at: wire.u32be_at(captures, at + count * 8) as Int,
+                    length: wire.u32be_at(captures, at + count * 8 + 4) as Int
                 )
             count += 1
         i = end + 1

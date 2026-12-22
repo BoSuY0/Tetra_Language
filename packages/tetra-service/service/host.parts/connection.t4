@@ -1,0 +1,915 @@
+// Client connections: admission, bodies, responses and keep-alive.
+module service.host
+
+func listening<W>(h: inout Host<W>) -> void
+uses io:
+    if !h.accepting:
+        return
+    let fd = net.listener_descriptor(h.listener)
+    let status = events.watch(h.e, listen_slot(h), fd, r.READ, far())
+    if status != 0:
+        h.status = 5
+
+func accept_some<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    if !h.accepting:
+        return
+    var turns = 4
+    while turns > 0:
+        turns -= 1
+        if h.spare_conns == 0 && !evict(h):
+            // Leave new clients in the kernel queue until a connection ends.
+            events.cancel(h.e, listen_slot(h))
+            return
+        var socket = net.try_accept(h.listener)
+        if socket.status != 0:
+            break
+        core.net_set_tcp_nodelay(net.descriptor(socket), cap)
+        h.spare_conns -= 1
+        let index = take_spare(h, 0, h.spare_conns + 1)
+        let limits = http.Limits(
+            head_bytes: h.c.head_bytes,
+            body_bytes: h.c.stream_bytes,
+            timeout_ms: h.c.idle_ms
+        )
+        let conn = Conn(
+            session: http.from_accepted(socket, limits),
+            phase: IDLE,
+            flow: -1,
+            since: h.now,
+            until: h.now + h.c.idle_ms as i64,
+            hang: false,
+            linger: false,
+            page: wire.empty(),
+            size: 0,
+            sent: 0
+        )
+        h.open_conns += 1
+        save_conn(h, index, conn)
+        if conn.session.status != 0:
+            close_conn(h, index)
+        else:
+            read_head(h, index, cap)
+    listening(h)
+
+// Close the connection that waited longest for its next request.
+func evict<W>(h: inout Host<W>) -> Bool
+uses alloc, io, link, mem:
+    var oldest = -1
+    var since = far()
+    for i in 0..<h.c.clients:
+        let conn = load_conn(h, i)
+        if conn.phase == IDLE && conn.since < since && !http.has_unread(conn.session):
+            oldest = i
+            since = conn.since
+    // A connection that just arrived deserves a moment to send its request.
+    if oldest < 0 || h.now - since < 100i64:
+        return false
+    close_conn(h, oldest)
+    return true
+
+func close_conn<W>(h: inout Host<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    if conn.phase == FREE:
+        return
+    events.release(h.e, index)
+    http.close(conn.session)
+    wire.close(conn.page)
+    conn.phase = FREE
+    save_conn(h, index, conn)
+    give(h, 0, h.spare_conns, index)
+    h.spare_conns += 1
+    h.open_conns -= 1
+    if h.accepting && h.spare_conns == 1:
+        listening(h)
+
+func connection_event<W>(h: inout Host<W>, index: Int, timeout: Bool, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    var conn = load_conn(h, index)
+    if conn.phase == ACTIVE:
+        let flow = conn.flow
+        if conn.hang:
+            conn.hang = false
+            save_conn(h, index, conn)
+            abandon(h, flow)
+            return
+        if timeout:
+            stalled(h, flow, cap)
+        else:
+            resume(h, flow, cap)
+    else if conn.phase == IDLE:
+        if timeout:
+            // Silence between requests is normal. A partial head deserves an answer.
+            if http.has_unread(conn.session):
+                protocol_error(h, index, 408, cap)
+            else:
+                close_conn(h, index)
+        else:
+            read_head(h, index, cap)
+    else if conn.phase == REPLYING:
+        if timeout:
+            close_conn(h, index)
+        else:
+            push_reply(h, index, cap)
+    else if conn.phase == LINGERING:
+        if timeout:
+            close_conn(h, index)
+        else:
+            linger(h, index)
+
+// The client accepts or sends nothing for a whole idle period.
+func stalled<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    let f = load(h, index)
+    if f.phase == READING || f.phase == RECEIVING:
+        h.now = sooner(h.now, f.until)
+        var late = f
+        late.x.problem = error.problem(error.Reason.slow, r.TIMEOUT)
+        conclude(h, late, index)
+        drive(h, late, index, cap)
+    else:
+        abandon(h, index)
+
+func head_status(session: borrow http.Session, status: Int) -> Int:
+    if status == msg.LIMIT:
+        if session.head.status == 0:
+            return 413
+        return 431
+    if status == msg.UNSUPPORTED:
+        return 501
+    return 400
+
+func read_head<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var turns = TURN
+    while turns > 0:
+        turns -= 1
+        var conn = load_conn(h, index)
+        let started = http.has_unread(conn.session)
+        let status = http.receive_step(conn.session)
+        if status == http.AGAIN:
+            save_conn(h, index, conn)
+            continue
+        if status == http.PENDING:
+            // The first byte of a head fixes its deadline. Later bytes do not extend it.
+            if !started && http.has_unread(conn.session):
+                conn.until = h.now + min(h.c.idle_ms, h.c.request_ms) as i64
+            save_conn(h, index, conn)
+            let fd = http.descriptor(conn.session)
+            events.watch(h.e, index, fd, http.interest(conn.session), conn.until)
+            return
+        save_conn(h, index, conn)
+        if status == 0:
+            admit(h, index, cap)
+        else if status == http.END || status == http.INCOMPLETE || conn.session.status == -4201:
+            close_conn(h, index)
+        else:
+            protocol_error(h, index, head_status(conn.session, status), cap)
+        return
+    // Unreachable with one refill per turn, but never spin on a client.
+    close_conn(h, index)
+
+func protocol_error<W>(h: inout Host<W>, index: Int, code: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    var status = code
+    if conn.session.status == 0:
+        // The head is incomplete, so the session cannot frame a reply. Close without one.
+        close_conn(h, index)
+        return
+    status = http.queue_error(conn.session, code)
+    conn.phase = REPLYING
+    conn.linger = true
+    conn.size = 0
+    conn.sent = 0
+    save_conn(h, index, conn)
+    if status != 0:
+        close_conn(h, index)
+    else:
+        tel.start(h.m)
+        tel.finish(h.m, code, 0i64)
+        push_reply(h, index, cap)
+
+// Send a complete reply without a flow. The body is already in h.work.
+func quick<W>(
+    h: inout Host<W>,
+    index: Int,
+    code: Int,
+    size: Int,
+    allow: Int,
+    retry: Bool,
+    cap: cap.io
+) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    conn.linger = !http.body_complete(conn.session)
+    var length = size
+    if code == 204:
+        length = -2
+    var status = http.begin_response(conn.session, code, length, !h.draining)
+    if status == 0 && size > 0:
+        status = http.add_header(conn.session, "Content-Type", "application/json")
+    if status == 0:
+        refresh_date(h)
+        status = http.add_header_bytes(conn.session, "Date", h.date, 0, 29)
+    if status == 0 && retry:
+        status = http.add_header(conn.session, "Retry-After", "1")
+    if status == 0 && allow != 0:
+        let end = router.allow_text(allow, h.date)
+        status = http.add_header_bytes(conn.session, "Allow", h.date, 0, end)
+        h.second = -1i64
+    if status != 0:
+        close_conn(h, index)
+        return
+    let queued = http.queue_response(conn.session, h.work, size)
+    conn.phase = REPLYING
+    conn.size = size
+    conn.sent = queued
+    if queued < 0 || queued < size && !http.method_is(conn.session, "HEAD"):
+        save_conn(h, index, conn)
+        close_conn(h, index)
+        return
+    conn.sent = size
+    save_conn(h, index, conn)
+    tel.start(h.m)
+    tel.finish(h.m, code, 0i64)
+    push_reply(h, index, cap)
+
+func refresh_date<W>(h: inout Host<W>) -> void
+uses io:
+    h.second = date.refresh(h.date, h.second)
+
+// Finish a reply that no flow owns, including the metrics page.
+func push_reply<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var turns = TURN
+    while turns > 0:
+        turns -= 1
+        var conn = load_conn(h, index)
+        var status = http.flush_step(conn.session)
+        if status == 0:
+            if conn.sent < conn.size:
+                let part = min(conn.size - conn.sent, h.c.head_bytes)
+                status = http.queue_body(conn.session, conn.page, conn.sent, part)
+                conn.sent += part
+                if status == 0:
+                    status = http.AGAIN
+            else:
+                status = http.finish_step(conn.session)
+        save_conn(h, index, conn)
+        if status == http.PENDING:
+            let fd = http.descriptor(conn.session)
+            let until = h.now + h.c.idle_ms as i64
+            events.watch(h.e, index, fd, http.interest(conn.session), until)
+            return
+        if status == 0:
+            wire.close(conn.page)
+            conn.page = wire.empty()
+            save_conn(h, index, conn)
+            settle(h, index)
+            return
+        if status != http.AGAIN:
+            close_conn(h, index)
+            return
+    // Continue in the next loop turn through a due timer.
+    events.watch(h.e, index, -1, 0, h.now + 1i64)
+
+// The response is out: reuse the connection, or close it without losing the response.
+func settle<W>(h: inout Host<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    conn.phase = IDLE
+    conn.flow = -1
+    conn.hang = false
+    conn.since = h.now
+    conn.until = h.now + h.c.idle_ms as i64
+    let fd = http.descriptor(conn.session)
+    if http.reusable(conn.session) && !(h.draining && !http.has_unread(conn.session)):
+        save_conn(h, index, conn)
+        if http.has_unread(conn.session):
+            // A pipelined request waits in memory, where no descriptor event reports it.
+            events.watch(h.e, index, fd, r.WRITE, conn.until)
+        else:
+            events.watch(h.e, index, fd, r.READ, conn.until)
+        return
+    if !conn.linger:
+        close_conn(h, index)
+        return
+    // Closing with unread input resets the connection and can destroy the response in
+    // transit. Stop sending, then discard a bounded amount of input.
+    conn.phase = LINGERING
+    conn.size = 0
+    linux.syscall2(48u64, fd as u64, 1u64)
+    save_conn(h, index, conn)
+    events.watch(h.e, index, fd, r.READ, h.now + 1000i64)
+
+func linger<W>(h: inout Host<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    let fd = http.descriptor(conn.session)
+    let room = wire.capacity(h.work)
+    let got = linux.read(fd as i64, wire.write_ptr(h.work, 0, room), room as usize)
+    if got <= 0i64 && got != -linux.EINTR as i64 && got != -linux.EAGAIN as i64:
+        close_conn(h, index)
+        return
+    if got > 0i64:
+        conn.size += got as Int
+    save_conn(h, index, conn)
+    if conn.size > 1048576:
+        close_conn(h, index)
+        return
+    events.watch(h.e, index, fd, r.READ, h.now + 1000i64)
+
+// The library exposes no accessor for the whole path. Move the public path span over
+// single bytes and segments, which its comparison and copy functions do read.
+func copy_path(session: inout http.Session, out: inout wire.Buffer, scratch: inout wire.Buffer)
+-> Int:
+    let whole = session.head.path
+    if whole.size < 1 || !wire.fits(out, 0, whole.size):
+        return -1
+    var end = whole.size
+    var i = whole.size - 1
+    var ok = true
+    while i >= 0 && ok:
+        session.head.path = msg.Span(start: whole.start + i, size: 1)
+        if http.path_is(session, "/"):
+            if end - i > 1:
+                session.head.path = msg.Span(start: whole.start + i, size: end - i)
+                let size = http.path_tail(session, "/", scratch)
+                ok = size == end - i - 1 && wire.copy(out, i + 1, scratch, 0, size)
+            wire.put_byte(out, i, 47u8)
+            end = i
+        i -= 1
+    session.head.path = whole
+    if !ok || end != 0:
+        return -1
+    return whole.size
+
+func method_of(session: borrow http.Session) -> Int:
+    for i in 0..<router.METHODS:
+        let name = router.method_name(1 << i)
+        if http.method_is(session, name):
+            return 1 << i
+    return 0
+
+func quick_error<W>(h: inout Host<W>, index: Int, reason: error.Reason, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    let reply = error.response(reason)
+    let start = "{\"error\":{\"code\":\""
+    wire.put_text(h.work, 0, start)
+    wire.put_text(h.work, start.len, reply.code)
+    wire.put_text(h.work, start.len + reply.code.len, "\"}}")
+    let size = start.len + reply.code.len + 3
+    quick(h, index, reply.status, size, 0, reply.retry, cap)
+
+// A complete head arrived. Answer it here, or give the request a flow.
+func admit<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var conn = load_conn(h, index)
+    if system(h, index, cap):
+        return
+    let method = method_of(conn.session)
+    let size = copy_path(conn.session, h.paths, h.work)
+    if size < 0:
+        quick_error(h, index, error.Reason.invalid, cap)
+        return
+    let match_ = router.find(h.app.table, method, h.paths, size, h.work, 0)
+    if match_.route < 0:
+        if match_.allow == 0:
+            quick_error(h, index, error.Reason.missing, cap)
+        else if method == router.OPTIONS:
+            quick(h, index, 204, 0, match_.allow, false, cap)
+        else:
+            let text = "{\"error\":{\"code\":\"method_not_allowed\"}}"
+            wire.put_text(h.work, 0, text)
+            quick(h, index, 405, text.len, match_.allow, false, cap)
+        return
+    if h.spare_flows == 0 || h.m.resident >= h.m.budget:
+        quick_error(h, index, error.Reason.overloaded, cap)
+        return
+    let entry = spec(h.app, match_.route)
+    var cap_bytes = h.c.body_bytes
+    if entry.streams:
+        cap_bytes = h.c.stream_bytes
+    if entry.body_bytes > 0:
+        cap_bytes = min(cap_bytes, entry.body_bytes)
+    if conn.session.head.framing == msg.FIXED && conn.session.head.length > cap_bytes:
+        quick_error(h, index, error.Reason.too_large, cap)
+        return
+    h.spare_flows -= 1
+    let slot = take_spare(h, h.c.clients, h.spare_flows + 1)
+    var f = load(h, slot)
+    if !fresh_flow(h, f):
+        give(h, h.c.clients, h.spare_flows, slot)
+        h.spare_flows += 1
+        save(h, slot, f)
+        quick_error(h, index, error.Reason.overloaded, cap)
+        return
+    wire.copy(f.x.arena, 0, h.paths, 0, size)
+    f.x.path = Text(at: 0, length: size)
+    f.x.captures = size
+    wire.copy(f.x.arena, size, h.work, 0, router.CAPTURE_BYTES)
+    f.x.used = size + router.CAPTURE_BYTES
+    f.x.pattern = router.pattern(h.app.table, match_.route)
+    f.x.method = method
+    f.x.session = conn.session
+    f.conn = index
+    f.route = match_.route
+    f.layers = entry.layers
+    f.hooks = entry.hooks
+    f.streams = entry.streams
+    f.cap = cap_bytes
+    var ms = h.c.request_ms
+    if entry.request_ms > 0:
+        ms = entry.request_ms
+    f.until = h.now + ms as i64
+    conn.phase = ACTIVE
+    conn.flow = slot
+    conn.hang = false
+    save_conn(h, index, conn)
+    identify(h, f)
+    tel.start(h.m)
+    enter_layer(h, f)
+    if f.x.pattern.len < 0 || f.x.broken != 0:
+        f.x.problem = error.problem(error.Reason.internal, f.x.broken)
+        conclude(h, f, slot)
+    else if !f.streams && !http.body_complete(f.x.session):
+        f.phase = READING
+        f.x.body = Text(at: f.x.used, length: 0)
+        f.wait = far()
+    else:
+        f.x.body = Text(at: f.x.used, length: 0)
+        f.x.ended = http.body_complete(f.x.session)
+        f.phase = RUNNING
+    drive(h, f, slot, cap)
+
+func identify<W>(h: inout Host<W>, f: inout Flow<W>) -> void
+uses io:
+    let size = http.copy_header(f.x.session, "traceparent", h.work, 0)
+    f.x.trace = trace.child(trace.parse(wire.view(h.work, 0, size)), h.work)
+    let given = http.single_header(f.x.session, "X-Request-Id", h.work)
+    var valid = given >= 8 && given <= 64
+    var i = 0
+    while valid && i < given:
+        let b = wire.byte_at(h.work, i)
+        let word = b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122
+        valid = word || b == 45 || b == 46 || b == 95
+        i += 1
+    if valid:
+        let at = reserve(f.x, given)
+        if at >= 0:
+            wire.copy(f.x.arena, at, h.work, 0, given)
+            f.x.identity = Text(at: at, length: given)
+        return
+    let start = reserve(f.x, 32)
+    if start >= 0:
+        trace.hex(f.x.arena, start, f.x.trace.high)
+        trace.hex(f.x.arena, start + 16, f.x.trace.low)
+        f.x.identity = Text(at: start, length: 32)
+
+// Wait for the client socket, no longer than one idle period.
+func await_client<W>(h: inout Host<W>, f: borrow Flow<W>) -> void
+uses io:
+    var conn = load_conn(h, f.conn)
+    if conn.hang:
+        conn.hang = false
+        save_conn(h, f.conn, conn)
+    let fd = http.descriptor(f.x.session)
+    let until = h.now + h.c.idle_ms as i64
+    events.watch(h.e, f.conn, fd, http.interest(f.x.session), until)
+
+func input_failed<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, status: Int) -> void
+uses alloc, io, link, mem:
+    var reason = error.Reason.invalid
+    if status == msg.LIMIT:
+        reason = error.Reason.too_large
+    else if status == http.INCOMPLETE || status == -4201:
+        // The client stopped sending. There is nobody to answer.
+        f.x.problem = error.problem(error.Reason.internal, status)
+        retire(h, f, index, 499)
+        return
+    f.x.problem = error.problem(reason, status)
+    conclude(h, f, index)
+
+// Collect a whole body in the arena before the handler starts.
+func read_body<W>(h: inout Host<W>, f: inout Flow<W>) -> void
+uses alloc, io, link, mem:
+    let at = f.x.used
+    let have = at - f.x.body.at
+    let room = min(f.cap - have, wire.capacity(f.x.arena) - at)
+    let status = http.read_step(f.x.session, f.x.arena, at, room)
+    let index = load_conn(h, f.conn).flow
+    if status > 0:
+        f.x.used += status
+        f.again = true
+    else if status == 0:
+        f.x.body.length = have
+        f.x.ended = true
+        f.phase = RUNNING
+        f.again = true
+    else if status == http.AGAIN:
+        f.again = true
+    else if status == http.PENDING:
+        await_client(h, f)
+    else:
+        input_failed(h, f, index, status)
+
+// Deliver one part of a streamed body. Nothing is read before the step asks, so a slow
+// consumer slows its sender through TCP.
+func read_part<W>(h: inout Host<W>, f: inout Flow<W>) -> void
+uses alloc, io, link, mem:
+    let index = load_conn(h, f.conn).flow
+    if f.x.chunk.at == 0:
+        let at = reserve(f.x, PART_BYTES)
+        if at < 0:
+            f.x.problem = error.problem(error.Reason.internal, msg.LIMIT)
+            conclude(h, f, index)
+            return
+        f.x.chunk.at = at
+    f.x.chunk.length = 0
+    let left = f.cap as i64 - f.x.received
+    var room = PART_BYTES
+    if left < room as i64:
+        room = left as Int
+    let status = http.read_step(f.x.session, f.x.arena, f.x.chunk.at, room)
+    if status >= 0:
+        f.x.chunk.length = status
+        f.x.received += status as i64
+        f.x.ended = status == 0
+        f.phase = RUNNING
+        f.again = true
+    else if status == http.AGAIN:
+        f.again = true
+    else if status == http.PENDING:
+        await_client(h, f)
+    else:
+        input_failed(h, f, index, status)
+
+func error_body<W>(h: inout Host<W>, f: inout Flow<W>, reply: error.Response) -> void:
+    let field = f.x.problem.field
+    rewrite(f.x)
+    f.x.broken = 0
+    f.x.headers = 0
+    f.x.mime = wire.text_view("application/json")
+    open_object(f.x, "")
+    open_object(f.x, "error")
+    key(f.x, "code")
+    write(f.x, "\"")
+    write(f.x, reply.code)
+    write(f.x, "\"")
+    if field.len > 0:
+        key(f.x, "field")
+        write(f.x, "\"")
+        let at = space(f.x, field.len)
+        if at >= 0:
+            wire.put_view(f.x.reply, at, field)
+        write(f.x, "\"")
+    key(f.x, "request_id")
+    let identity = f.x.identity
+    quoted(f.x, identity)
+    close_object(f.x)
+    close_object(f.x)
+
+// End a flow with its recorded problem.
+func conclude<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    let issue = f.x.problem
+    let reply = error.response(issue.reason)
+    if reply.status >= 500:
+        complain(h, f, issue, reply)
+    if f.conn < 0:
+        retire(h, f, index, reply.status)
+        return
+    if f.x.streaming || f.phase == SENDING:
+        // The status is already out. A cut connection tells the client.
+        retire(h, f, index, 499)
+        return
+    if f.x.session.status != 0:
+        // The request framing is broken, so only an empty reply and a close are safe.
+        release(h, f, index, reply.status)
+        if http.queue_error(f.x.session, reply.status) != 0:
+            retire(h, f, index, 499)
+            return
+        f.x.status = reply.status
+        rewrite(f.x)
+        f.phase = SENDING
+        f.sent = 0
+        f.again = true
+        return
+    error_body(h, f, reply)
+    f.x.status = reply.status
+    if reply.retry:
+        set_header_word(f.x, "Retry-After", "1")
+    if reply.status == 401:
+        set_header_word(f.x, "WWW-Authenticate", "Bearer")
+    respond(h, f, index)
+
+// Sum the added headers. They share one buffer with the fixed ones.
+func header_bytes(x: borrow Exchange) -> Int:
+    var at = x.headers
+    var total = 0
+    while at > 0:
+        // The label follows its record in the arena.
+        total += wire.u32be_at(x.arena, at + 8) as Int + wire.u32be_at(x.arena, at + 12) as Int
+        total += 4
+        at = wire.u32be_at(x.arena, at) as Int
+    return total
+
+func add_headers<W>(h: inout Host<W>, f: inout Flow<W>) -> Int
+uses alloc, mem:
+    var at = f.x.headers
+    var status = 0
+    while at > 0 && status == 0:
+        let start = wire.u32be_at(f.x.arena, at + 4) as Int
+        let count = wire.u32be_at(f.x.arena, at + 8) as Int
+        let label = wire.u32be_at(f.x.arena, at + 12) as Int
+        put_name(h.text, f.x.arena, at + 16, label)
+        unsafe:
+            let name = core.slice_prefix_u8(h.text, label)
+            status = http.add_header_bytes(
+                f.x.session, core.string_view_u8_unchecked(name), f.x.arena, start, count
+            )
+        at = wire.u32be_at(f.x.arena, at) as Int
+    return status
+
+func put_name(out: inout []u8, from: borrow wire.Buffer, at: Int, count: Int) -> void:
+    for i in 0..<count:
+        out[i] = wire.byte_at(from, at + i) as u8
+
+func start_response<W>(h: inout Host<W>, f: inout Flow<W>, length: Int) -> Int
+uses alloc, io, mem:
+    let code = f.x.status
+    var status = http.begin_response(f.x.session, code, length, !h.draining)
+    if status == 0 && length != -2 && length != 0:
+        wire.put_view(h.work, 0, f.x.mime)
+        status = http.add_header_bytes(f.x.session, "Content-Type", h.work, 0, f.x.mime.len)
+    refresh_date(h)
+    if status == 0:
+        status = http.add_header_bytes(f.x.session, "Date", h.date, 0, 29)
+    let id = f.x.identity
+    if status == 0:
+        status = http.add_header_bytes(f.x.session, "X-Request-Id", f.x.arena, id.at, id.length)
+    if status == 0:
+        status = add_headers(h, f)
+    return status
+
+// Run the after functions and check that a head can be built from the exchange.
+func presentable<W>(h: inout Host<W>, f: inout Flow<W>) -> Bool:
+    var i = f.hooks
+    while i > 0:
+        i -= 1
+        let run = hook(h.app, i).run
+        run(f.x, f.w)
+    let code = f.x.status
+    let empty = code == 204 || code == 304
+    return f.conn >= 0 && f.x.broken == 0 && f.x.depth == 0 && code >= 200 && code <= 599 &&
+        f.x.mime.len > 0 && f.x.mime.len <= 128 && !(empty && f.x.written > 0) &&
+        header_bytes(f.x) + 512 <= h.c.head_bytes
+
+func respond<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    if f.x.streaming || f.conn < 0 || !presentable(h, f):
+        if f.closing || f.x.streaming || f.conn < 0:
+            retire(h, f, index, 499)
+            return
+        f.closing = true
+        f.x.problem = error.problem(error.Reason.internal, f.x.broken)
+        conclude(h, f, index)
+        return
+    release(h, f, index, f.x.status)
+    var length = f.x.written
+    if f.x.status == 204 || f.x.status == 304:
+        length = -2
+    note_unread(h, f)
+    let status = start_response(h, f, length)
+    var queued = status
+    if status == 0:
+        queued = http.queue_response(f.x.session, f.x.reply, f.x.written)
+    if queued < 0:
+        retire(h, f, index, 499)
+        return
+    f.sent = queued
+    if f.x.method == HEAD:
+        f.sent = f.x.written
+    f.phase = SENDING
+    f.again = true
+
+func note_unread<W>(h: inout Host<W>, f: borrow Flow<W>) -> void:
+    if !http.body_complete(f.x.session):
+        var conn = load_conn(h, f.conn)
+        conn.linger = true
+        save_conn(h, f.conn, conn)
+
+func begin_stream<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    rewrite(f.x)
+    if !presentable(h, f) || f.x.status == 204 || f.x.status == 304:
+        f.closing = true
+        f.x.problem = error.problem(error.Reason.internal, f.x.broken)
+        conclude(h, f, index)
+        return
+    note_unread(h, f)
+    let status = start_response(h, f, -1)
+    if status != 0 || http.queue_head(f.x.session) != 0:
+        retire(h, f, index, 499)
+        return
+    f.x.streaming = true
+    f.sent = 0
+    f.phase = FLUSHING
+    if f.x.method == HEAD:
+        f.phase = SENDING
+    f.again = true
+
+// Move queued bytes to the socket. A slow reader stops the flow here, with one part in
+// memory, until the socket accepts more.
+func pump<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    var status = http.flush_step(f.x.session)
+    if status == 0:
+        if f.sent < f.x.written:
+            let part = min(f.x.written - f.sent, h.c.head_bytes - 32)
+            status = http.queue_body(f.x.session, f.x.reply, f.sent, part)
+            f.sent += part
+            if status == 0:
+                status = http.AGAIN
+        else if f.phase == FLUSHING:
+            rewrite(f.x)
+            f.phase = RUNNING
+            f.again = true
+            return
+        else:
+            status = http.finish_step(f.x.session)
+    if status == http.AGAIN:
+        f.again = true
+    else if status == http.PENDING:
+        await_client(h, f)
+    else if status == 0:
+        retire(h, f, index, f.x.status)
+    else:
+        retire(h, f, index, 499)
+
+// Free a flow and hand its connection back. Status 499 means that no response went out.
+func retire<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, code: Int) -> void
+uses alloc, io, link, mem:
+    release(h, f, index, code)
+    if f.phase == CALLING:
+        end_call(h, f, index)
+    leave_queue(h, f)
+    events.release(h.e, flow_slot(h, index))
+    let elapsed = h.now - f.start
+    if f.conn >= 0:
+        tel.span(h.m, f.x.trace, tel.HTTP, f.route + 1, code, elapsed)
+        tel.finish(h.m, code, elapsed)
+        var conn = load_conn(h, f.conn)
+        conn.session = f.x.session
+        conn.hang = false
+        save_conn(h, f.conn, conn)
+        if code == 499:
+            close_conn(h, f.conn)
+        else:
+            settle(h, f.conn)
+        give(h, h.c.clients, h.spare_flows, index)
+        h.spare_flows += 1
+    else:
+        tel.span(h.m, f.x.trace, tel.JOB, f.job + 1, code, elapsed)
+        end_job(h, f, code)
+        give(h, h.c.clients + h.c.requests, h.spare_jobs, index)
+        h.spare_jobs += 1
+    pg.clear_parameters(f.x.bind)
+    if f.x.used > KEEP_BYTES || f.x.written > KEEP_BYTES:
+        drop_buffers(f)
+    f.phase = FREE
+
+func drop_buffers<W>(f: inout Flow<W>) -> void
+uses io:
+    if f.built:
+        wire.close(f.x.arena)
+        wire.close(f.x.reply)
+        wire.close(f.x.tokens)
+        pg.close_parameters(f.x.bind)
+        f.built = false
+
+// Prepare a table row for a new request or job. It keeps the row's buffers.
+func fresh_flow<W>(h: inout Host<W>, f: inout Flow<W>) -> Bool
+uses io:
+    if !f.built:
+        f.x.arena = wire.allocate(h.c.body_bytes + h.c.arena_bytes)
+        f.x.reply = wire.allocate(h.c.reply_bytes)
+        f.x.tokens = wire.allocate(TOKEN_BYTES)
+        f.x.bind = pg.parameters(BIND_BYTES)
+        f.built = true
+        if f.x.arena.status != 0 || f.x.reply.status != 0 || f.x.tokens.status != 0 ||
+           f.x.bind.status != 0:
+            drop_buffers(f)
+            return false
+    f.x = Exchange(
+        session: f.x.session,
+        arena: f.x.arena,
+        used: 0,
+        reply: f.x.reply,
+        written: 0,
+        depth: 0,
+        comma: false,
+        tokens: f.x.tokens,
+        count: 0,
+        document: absent(),
+        bind: f.x.bind,
+        broken: 0,
+        first: 0,
+        second: 0,
+        argument: absent(),
+        ahead: 0,
+        left: 0,
+        row: -1,
+        columns: 0,
+        rows: 0,
+        body: absent(),
+        path: absent(),
+        captures: 0,
+        pattern: wire.text_view(""),
+        method: 0,
+        identity: absent(),
+        headers: 0,
+        mime: wire.text_view("application/json"),
+        status: 0,
+        code: 0,
+        answer: absent(),
+        problem: error.problem(error.Reason.internal, 0),
+        trace: trace.empty(),
+        open: false,
+        streaming: false,
+        ended: false,
+        chunk: Text(at: 0, length: 0),
+        jobs: h.jobs,
+        work: h.work,
+        received: 0i64
+    )
+    h.serial += 1i64
+    f.w = h.app.fresh
+    f.next = last<W>(HALT)
+    f.phase = RUNNING
+    f.again = false
+    f.conn = -1
+    f.route = 0
+    f.job = -1
+    f.layer = 0
+    f.layers = 0
+    f.hooks = 0
+    f.streams = false
+    f.cap = 0
+    f.start = h.now
+    f.until = far()
+    f.wait = far()
+    f.since = 0i64
+    f.serial = h.serial
+    f.ticket = pool.no_ticket()
+    f.lease = pool.no_lease()
+    f.leased = false
+    f.implicit = false
+    f.retries = 0
+    f.call = client.no_call()
+    f.upstream = 0
+    f.submitted = false
+    f.sent = 0
+    f.closing = false
+    return true
+
+// One JSON line for operators: codes, the route pattern and the request identity. Never
+// a path, a header, a statement or a value. A burst is cut to a fixed rate.
+func complain<W>(
+    h: inout Host<W>,
+    f: borrow Flow<W>,
+    issue: error.Problem,
+    reply: error.Response
+) -> void
+uses io:
+    if h.now - h.log_since >= 1000i64:
+        h.log_since = h.now
+        h.log_lines = 0
+    h.log_lines += 1
+    if h.log_lines > 20:
+        h.log_dropped += 1i64
+        return
+    var end = append(h.paths, 0, "{\"level\":\"error\",\"code\":\"")
+    end = append(h.paths, end, reply.code)
+    if f.conn >= 0:
+        end = append(h.paths, end, "\",\"route\":\"")
+        wire.put_view(h.paths, end, f.x.pattern)
+        end += f.x.pattern.len
+        end = append(h.paths, end, "\",\"request_id\":\"")
+        if f.x.identity.length > 0:
+            wire.copy(h.paths, end, f.x.arena, f.x.identity.at, f.x.identity.length)
+            end += f.x.identity.length
+        end = append(h.paths, end, "\"")
+    else:
+        end = append(h.paths, end, "\",\"job\":")
+        end = put_decimal(h.paths, end, f.job as i64)
+    end = append(h.paths, end, ",\"cause\":")
+    end = put_decimal(h.paths, end, issue.cause as i64)
+    end = append(h.paths, end, "}\n")
+    linux.write(2i64, wire.read_ptr(h.paths, 0, end), end as usize)
+
+func append(out: inout wire.Buffer, at: Int, value: borrow String) -> Int:
+    wire.put_text(out, at, value)
+    return at + value.len

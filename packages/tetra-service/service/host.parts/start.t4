@@ -1,0 +1,389 @@
+// Process start and end: configuration, descriptors, pools and the first watches.
+module service.host
+
+pub const EXIT_CONFIGURATION: Int = 78
+const EXIT_START: Int = 3
+const DESCRIPTOR_RESERVE: Int = 64
+
+func nested_slot<W>(h: borrow Host<W>) -> Int:
+    return h.c.db_pool + 1
+
+func signal_slot<W>(h: borrow Host<W>) -> Int:
+    return h.c.db_pool + 2
+
+func explain(what: borrow String, why: borrow String) -> void
+uses io:
+    config.complain(wire.text_view(what), why)
+
+// Take the listening socket that the supervisor opened. The library builds a listener
+// only by binding one, so bind a throwaway socket and replace its descriptor.
+func inherited(fd: Int) -> net.TcpListener
+uses io:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 1000)
+    if listener.status != 0:
+        return listener
+    let own = net.listener_descriptor(listener)
+    let status = linux.syscall3(292u64, fd as u64, own as u64, linux.O_CLOEXEC as u64)
+    if status < 0i64:
+        net.close_listener(listener)
+    linux.close(fd as i64)
+    return listener
+
+// Map the metrics area that all workers share over a fresh private mapping.
+func share(board: inout wire.Buffer, fd: Int) -> Bool
+uses io:
+    let size = wire.capacity(board)
+    unsafe:
+        let at = wire.write_ptr(board, 0, size) as usize
+        let flags = 0x11u64
+        let mapped = linux.mmap(at, size as usize, 3u64, flags, fd as i64, 0u64)
+        linux.close(fd as i64)
+        return mapped == at as i64
+
+func setting(name: borrow String, work: inout wire.Buffer) -> Int
+uses io, link:
+    return tel.setting(name, -1, 1000000, work)
+
+func raise_descriptors(need: Int) -> Bool
+uses io:
+    var work = wire.allocate(32)
+    defer:
+        wire.close(work)
+    unsafe:
+        let limit = wire.write_ptr(work, 0, 16) as *mut i64
+        if linux.syscall4(302u64, 0u64, 7u64, 0u64, limit as u64) != 0i64:
+            return false
+        let soft = limit.read()
+        let hard = __method.read(limit.offset(1isize))
+        if soft >= need as i64 || soft < 0i64:
+            return true
+        if hard >= 0i64 && hard < need as i64:
+            return false
+        limit.write(need as i64)
+        return linux.syscall4(302u64, 0u64, 7u64, limit as u64, 0u64) == 0i64
+
+func closed_pool() -> client.Pool
+uses io:
+    let origin = client.Origin(endpoint: net.loopback4(0), authority: "", tls_name: "")
+    let limits = http.Limits(head_bytes: 0, body_bytes: 0, timeout_ms: 0)
+    return client.open(origin, tls.closed_context(), limits, 0, 0)
+
+func owned_text(from: wire.View, prefix: borrow String) -> String
+uses alloc, mem:
+    var bytes = core.make_u8(prefix.len + from.len)
+    for i in 0..<prefix.len:
+        bytes[i] = prefix[i]
+    for i in 0..<from.len:
+        bytes[prefix.len + i] = wire.view_byte(from, i) as u8
+    unsafe:
+        return core.string_copy(core.string_view_u8_unchecked(bytes))
+
+// Open one configured upstream. The address comes from SERVICE_UPSTREAMn_ADDRESS or from
+// a name lookup at start; the certificate must match the host of the URL either way.
+func open_upstream(c: borrow config.Config, up: config.Upstream) -> client.Pool
+uses alloc, io, link, mem:
+    var endpoint = net.loopback4(0)
+    if up.address.length > 0:
+        config.address(config.view(c, up.address), endpoint)
+    else:
+        let found = names.resolve(config.view(c, up.host), up.port, 5000)
+        if found.status != 0:
+            return closed_pool()
+        endpoint = found.address
+    var context = tls.closed_context()
+    var name = ""
+    if up.secure:
+        var ca = wire.text_view("")
+        if up.ca.length > 0:
+            ca = config.terminated(c, up.ca)
+        context = tls.client_context_bytes(ca)
+        name = owned_text(config.terminated(c, up.host), "")
+    let origin = client.Origin(
+        endpoint: endpoint,
+        authority: owned_text(config.view(c, up.authority), ""),
+        tls_name: name
+    )
+    let limits = http.Limits(
+        head_bytes: 16384,
+        body_bytes: min(c.reply_bytes, 8388608),
+        timeout_ms: c.request_ms
+    )
+    return client.open(origin, context, limits, up.connections, 5000)
+
+func open_token(c: borrow config.Config, up: config.Upstream, work: inout wire.Buffer) -> String
+uses alloc, io, mem:
+    if up.token_file.length == 0:
+        return owned_text(wire.text_view(""), "")
+    let size = config.secret(c, up.token_file, work)
+    if size < 0:
+        return owned_text(wire.text_view(""), "?")
+    let token = owned_text(wire.view(work, 0, size), "Bearer ")
+    wire.clear(work, 0, size)
+    return token
+
+func usable(up: config.Upstream, opened: borrow client.Pool, token: borrow String) -> Bool
+uses io:
+    if up.used && opened.status != 0:
+        explain("SERVICE_UPSTREAM", "cannot resolve the host or load the CA file")
+        return false
+    if token.len == 1:
+        explain("SERVICE_UPSTREAM", "the token file is unreadable or not private")
+        return false
+    return true
+
+func open_database<W>(h: inout Host<W>) -> Bool
+uses alloc, io, link, mem:
+    let found = names.resolve(config.view(h.c, h.c.db_host), h.c.db_port, 5000)
+    if found.status != 0:
+        explain("SERVICE_DB_HOST", "cannot resolve the host")
+        return false
+    let size = config.secret(h.c, h.c.db_password_file, h.secret)
+    if size < 0:
+        explain("SERVICE_DB_PASSWORD_FILE", config.reason(-size))
+        return false
+    h.secret_size = size
+    var ca = wire.text_view("")
+    if h.c.db_ca.length > 0:
+        ca = config.terminated(h.c, h.c.db_ca)
+    let context = tls.client_context_bytes(ca)
+    if context.status != 0:
+        explain("SERVICE_DB_CA", "cannot load the CA file")
+        return false
+    var name = h.c.db_host
+    if h.c.db_tls_name.length > 0:
+        name = h.c.db_tls_name
+    let options = pg.Options(
+        endpoint: found.address,
+        timeout_ms: h.c.db_connect_ms,
+        frame_bytes: h.c.body_bytes + 65536
+    )
+    h.db = pool.start(
+        h.q, 0, h.c.db_pool, min(h.flow_count, 1024), options, context,
+        config.terminated(h.c, name), config.view(h.c, h.c.db_user),
+        config.view(h.c, h.c.db_name)
+    )
+    if h.db.status != 0:
+        explain("SERVICE_DB_HOST", "cannot open the database pool")
+        return false
+    return true
+
+func no_database() -> pool.Service
+uses io, link:
+    var q = r.open(1)
+    let options = pg.Options(endpoint: net.loopback4(0), timeout_ms: 1, frame_bytes: 0)
+    let blank = wire.text_view("")
+    let closed = pool.start(q, -1, 1, 1, options, tls.closed_context(), blank, blank, blank)
+    r.close(q)
+    return closed
+
+func open_host<W>(app: App<W>, c: config.Config, index: Int, shared_fd: Int, socket: Int)
+-> Host<W>
+uses alloc, io, link, mem:
+    let flows = c.requests + c.job_slots
+    let slots = c.clients + flows + 2
+    var h = Host<W>(
+        app: app,
+        c: c,
+        q: r.open(c.db_pool + 3),
+        e: events.open(slots),
+        m: tel.open(),
+        db: no_database(),
+        database: c.database,
+        secret: wire.allocate(4096),
+        secret_size: 0,
+        up1: closed_pool(),
+        up2: closed_pool(),
+        up3: closed_pool(),
+        up4: closed_pool(),
+        token1: "",
+        token2: "",
+        token3: "",
+        token4: "",
+        listener: net.tcp_listen(net.loopback4(0), 1, 1000),
+        accepting: false,
+        flows: wire.allocate(flows * sizeof(Flow<W>) as Int),
+        flow_count: flows,
+        conns: wire.allocate(c.clients * sizeof(Conn) as Int),
+        spare: wire.allocate((c.clients + flows) * 4),
+        spare_flows: 0,
+        spare_jobs: 0,
+        spare_conns: 0,
+        ready: wire.allocate(flows * 4),
+        ready_at: 0,
+        ready_count: 0,
+        jobs: open_jobs(c.job_queue),
+        board: wire.allocate(c.workers * BOARD_BYTES),
+        work: wire.allocate(65536),
+        date: wire.allocate(64),
+        second: -1i64,
+        paths: wire.allocate(c.head_bytes + 4096),
+        text: core.make_u8(65536),
+        log_since: 0i64,
+        log_lines: 0,
+        log_dropped: 0i64,
+        now: 0i64,
+        serial: 0i64,
+        index: index,
+        nested: 0u64,
+        signal: 0u64,
+        signal_fd: -1,
+        draining: false,
+        drain_until: 0i64,
+        expired: false,
+        waiting_upstream: 0,
+        released: 0,
+        inbox: wire.allocate(16384),
+        tracing: false,
+        open_conns: 0,
+        jobs_done: 0i64,
+        jobs_failed: 0i64,
+        status: EXIT_START
+    )
+    net.close_listener(h.listener)
+    h.m.budget = c.memory_kib
+    if h.q.status != 0 || h.e.status != 0 || h.m.status != 0 || h.secret.status != 0 ||
+       h.flows.status != 0 || h.conns.status != 0 || h.spare.status != 0 ||
+       h.jobs.status != 0 || h.board.status != 0 || h.work.status != 0 ||
+       h.paths.status != 0 || h.ready.status != 0 || h.inbox.status != 0:
+        explain("", "cannot allocate the service tables")
+        return h
+    for i in 0..<c.clients:
+        give(h, 0, i, c.clients - 1 - i)
+    for i in 0..<c.requests:
+        give(h, c.clients, i, c.requests - 1 - i)
+    for i in 0..<c.job_slots:
+        give(h, c.clients + c.requests, i, flows - 1 - i)
+    h.spare_conns = c.clients
+    h.spare_flows = c.requests
+    h.spare_jobs = c.job_slots
+    if shared_fd >= 0 && !share(h.board, shared_fd):
+        explain("", "cannot map the shared metrics")
+        return h
+    if c.database && !open_database(h):
+        return h
+    h.token1 = open_token(c, c.up1, h.work)
+    h.token2 = open_token(c, c.up2, h.work)
+    h.token3 = open_token(c, c.up3, h.work)
+    h.token4 = open_token(c, c.up4, h.work)
+    if c.up1.used:
+        h.up1 = open_upstream(c, c.up1)
+    if c.up2.used:
+        h.up2 = open_upstream(c, c.up2)
+    if c.up3.used:
+        h.up3 = open_upstream(c, c.up3)
+    if c.up4.used:
+        h.up4 = open_upstream(c, c.up4)
+    if !usable(c.up1, h.up1, h.token1) || !usable(c.up2, h.up2, h.token2) ||
+       !usable(c.up3, h.up3, h.token3) || !usable(c.up4, h.up4, h.token4):
+        return h
+    if socket >= 0:
+        h.listener = inherited(socket)
+    else:
+        h.listener = net.tcp_listen(c.listen, 1024, 1000)
+    if h.listener.status != 0:
+        explain("SERVICE_LISTEN", "cannot listen on the address")
+        return h
+    h.accepting = true
+    h.status = 0
+    return h
+
+func close_host<W>(h: inout Host<W>) -> void
+uses alloc, io, link, mem:
+    // The drain time passed, or a fatal error stopped the loop. Undo what still runs.
+    for i in 0..<h.flow_count:
+        var f = load(h, i)
+        if f.phase != FREE:
+            abandon(h, i)
+            f = load(h, i)
+        drop_buffers(f)
+    for i in 0..<h.c.clients:
+        close_conn(h, i)
+    net.close_listener(h.listener)
+    client.close(h.up1)
+    client.close(h.up2)
+    client.close(h.up3)
+    client.close(h.up4)
+    if h.database:
+        pool.stop(h.db, h.q)
+    if h.nested != 0u64:
+        r.cancel(h.q, h.nested)
+    if h.signal != 0u64:
+        r.cancel(h.q, h.signal)
+    if h.signal_fd >= 0:
+        linux.close(h.signal_fd as i64)
+    tel.drain(h.m, r.active(h.q), h.expired)
+    tel.close(h.m)
+    events.close(h.e)
+    r.close(h.q)
+    wire.clear(h.secret, 0, wire.capacity(h.secret))
+    wire.close(h.secret)
+    wire.close(h.flows)
+    wire.close(h.conns)
+    wire.close(h.spare)
+    wire.close(h.ready)
+    wire.close(h.jobs)
+    wire.close(h.board)
+    wire.close(h.work)
+    wire.close(h.date)
+    wire.close(h.paths)
+    wire.close(h.inbox)
+    config.close(h.c)
+    close_app(h.app)
+
+func operate<W>(app: App<W>, c: config.Config, index: Int, cap: cap.io) -> Int
+uses alloc, io, link, mem, runtime:
+    var work = wire.allocate(64)
+    let shared_fd = setting("SERVICE_WORKER_SHARED\x00", work)
+    let socket = setting("SERVICE_WORKER_LISTENER\x00", work)
+    let port = setting("TETRA_TRACE_PORT\x00", work)
+    wire.close(work)
+    var h = open_host(app, c, max(index, 0), shared_fd, socket)
+    if h.status != 0:
+        let status = h.status
+        close_host(h)
+        return status
+    h.tracing = port > 0
+    h.now = events.now(h.e)
+    h.signal_fd = core.shutdown_fd(cap)
+    let armed = r.watch(h.q, signal_slot(h), h.signal_fd, r.READ, far())
+    h.signal = armed.token
+    if armed.status != 0:
+        close_host(h)
+        return EXIT_START
+    listening(h)
+    tick(h, cap)
+    if index < 0:
+        supervisor.announce(net.local_port(h.listener), 1)
+    let outcome = serve(h, cap)
+    if h.expired:
+        explain("", "the drain time passed with work in progress")
+    close_host(h)
+    return outcome
+
+func max(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+// Run the service until SIGTERM or SIGINT. Read SERVICE_ variables, then serve in this
+// process or, with SERVICE_WORKERS above one, supervise worker processes.
+pub func run<W>(app: App<W>) -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var c = config.defaults()
+    if !net.ignore_sigpipe() || !config.from_environment(c):
+        return EXIT_CONFIGURATION
+    if app.faults > 0:
+        config.complain(app.fault, "invalid or duplicate route, middleware or job")
+        return EXIT_CONFIGURATION
+    let upstreams = 4 * 64
+    if !raise_descriptors(c.clients + c.db_pool + upstreams + DESCRIPTOR_RESERVE):
+        explain("SERVICE_CLIENTS", "the descriptor limit of this process is too low")
+        return EXIT_CONFIGURATION
+    var work = wire.allocate(64)
+    let index = setting("SERVICE_WORKER_INDEX\x00", work)
+    wire.close(work)
+    unsafe:
+        let cap = core.cap_io()
+        if c.workers > 1 && index < 0:
+            return supervisor.run(c, cap)
+        return operate(app, c, index, cap)

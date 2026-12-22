@@ -486,9 +486,10 @@ uses io:
             ok = false
     return ok
 
-// The supervisor passes these two to its workers. They are not configuration.
+// The supervisor passes these to its workers. They are not configuration.
 func internal(name: wire.View) -> Bool:
-    return same(name, "WORKER_INDEX") || same(name, "WORKER_SHARED")
+    return same(name, "WORKER_INDEX") || same(name, "WORKER_SHARED") ||
+        same(name, "WORKER_LISTENER")
 
 pub func contents(path: wire.View, out: inout wire.Buffer) -> Int
 uses io:

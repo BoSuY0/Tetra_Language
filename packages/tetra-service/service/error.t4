@@ -7,6 +7,7 @@ import lib.core.net.reactor as r
 import lib.core.postgres.client as pg
 import lib.core.postgres.pool as pool
 import lib.core.service.fault as fault
+import lib.core.wire as wire
 
 pub enum Reason:
     case invalid
@@ -14,6 +15,7 @@ pub enum Reason:
     case forbidden
     case missing
     case conflict
+    case slow
     case too_large
     case unsupported
     case limited
@@ -26,7 +28,7 @@ pub enum Reason:
 
 pub struct Problem:
     pub reason: Reason
-    pub field: Int
+    pub field: wire.View
     pub cause: Int
 
 pub enum Error:
@@ -37,15 +39,17 @@ pub struct Response:
     pub code: String
     pub retry: Bool
 
+pub func problem(reason: Reason, cause: Int) -> Problem:
+    return Problem(reason: reason, field: wire.text_view(""), cause: cause)
+
 pub func reject(reason: Reason) -> Error:
-    return Error.rejected(Problem(reason: reason, field: 0, cause: 0))
+    return Error.rejected(problem(reason, 0))
 
-// Name the offending input by the application's field number.
-pub func invalid(field: Int, cause: Int) -> Error:
-    return Error.rejected(Problem(reason: Reason.invalid, field: field, cause: cause))
-
-pub func internal(cause: Int) -> Problem:
-    return Problem(reason: Reason.internal, field: 0, cause: cause)
+// Name the offending input. The response repeats the name, so pass a literal.
+pub func invalid(field: borrow String) -> Error:
+    return Error.rejected(
+        Problem(reason: Reason.invalid, field: wire.text_view(field), cause: 0)
+    )
 
 // Classify a failed library operation. Statement errors stay internal: the driver does
 // not expose SQLSTATE, so detect conflicts in SQL, for example with ON CONFLICT.
@@ -78,10 +82,10 @@ pub func describe(op: fault.Operation, cause: Int) -> Problem:
     // Losing the session says nothing about the statement. The host never replays it.
     if cause == pg.IO || cause == pg.END || cause == pool.DISCARDED || cause == pool.EMPTY:
         reason = Reason.unavailable
-    return Problem(reason: reason, field: 0, cause: cause)
+    return problem(reason, cause)
 
-pub func response(problem: Problem) -> Response:
-    match problem.reason:
+pub func response(reason: Reason) -> Response:
+    match reason:
         case Reason.invalid:
             return Response(status: 400, code: "invalid_input", retry: false)
         case Reason.unauthorized:
@@ -92,6 +96,8 @@ pub func response(problem: Problem) -> Response:
             return Response(status: 404, code: "not_found", retry: false)
         case Reason.conflict:
             return Response(status: 409, code: "conflict", retry: false)
+        case Reason.slow:
+            return Response(status: 408, code: "request_timeout", retry: false)
         case Reason.too_large:
             return Response(status: 413, code: "too_large", retry: false)
         case Reason.unsupported:

@@ -11,7 +11,7 @@ func go(t: borrow router.Router, method: Int, path: borrow String, c: inout wire
 uses io:
     var data = wire.allocate(4096)
     wire.put_text(data, 0, path)
-    return router.find(t, method, data, path.len, c)
+    return router.find(t, method, data, path.len, c, 0)
 
 func shop() -> router.Router
 uses io:
@@ -66,16 +66,16 @@ test "parameters are captured by name and decoded once":
     var out = wire.allocate(64)
     let path = "/orders/a%2Fb/lines/%2541"
     wire.put_text(data, 0, path)
-    let hit = router.find(t, router.PUT, data, path.len, c)
+    let hit = router.find(t, router.PUT, data, path.len, c, 0)
     expect hit.route == 5
     expect hit.captures == 2
-    let id = router.parameter(t, hit.route, "id", c)
+    let id = router.parameter(router.pattern(t, hit.route), "id", c, 0)
     expect router.decode(data, id, out, 0) == 3
     expect wire.equals_text(out, 0, "a/b")
-    let line = router.parameter(t, hit.route, "line", c)
+    let line = router.parameter(router.pattern(t, hit.route), "line", c, 0)
     expect router.decode(data, line, out, 0) == 3
     expect wire.equals_text(out, 0, "%41")
-    expect router.parameter(t, hit.route, "lines", c).length == -1
+    expect router.parameter(router.pattern(t, hit.route), "lines", c, 0).length == -1
 
 test "bad and duplicate patterns are refused":
     var t = shop()
