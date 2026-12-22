@@ -154,7 +154,8 @@ uses io, link:
         totals.walls += 1
     return true
 
-// Step by 20 days until the offset changes, then bisect.
+// Step by 20 days until the offset changes, then bisect. A third of the results lies within one
+// second of the edges of the gap or of the repeated time.
 func near_change(work: inout wire.Buffer, from: i64, r: inout kit.Random) -> i64
 uses io, link:
     var low = from
@@ -172,6 +173,11 @@ uses io, link:
             low = middle
         else:
             high = middle
+    if kit.below(r, 3) == 0:
+        var edge = offset
+        if kit.below(r, 2) == 0:
+            edge = reference(work, high).offset
+        return high + edge as i64 + (kit.below(r, 3) - 1) as i64
     return high + offset as i64 + (kit.below(r, 21600) - 10800) as i64
 
 func probe(bytes: wire.View, moment: i64) -> Int throws reject.Reject

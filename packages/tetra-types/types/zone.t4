@@ -2,9 +2,9 @@
 // A local time that a zone skips or repeats is resolved only as the caller chooses.
 module types.zone
 
-import lib.core.fs as fs
 import lib.core.time.calendar as calendar
 import lib.core.wire as wire
+import lib.sys.linux as linux
 import types.reject as reject
 import types.time as time
 
@@ -271,33 +271,41 @@ pub func valid_name(name: wire.View) -> Bool:
 
 // Open a zone of the system database, such as "Europe/Kyiv".
 pub func open(name: wire.View) -> Zone throws Error
-uses alloc, io, mem:
+uses io:
     if !valid_name(name):
         throw reject.of(Reason.malformed)
     let root = "/usr/share/zoneinfo/"
-    var path = core.make_u8(root.len + name.len + 1)
-    for i in 0..<root.len:
-        path[i] = root[i] as u8
-    for i in 0..<name.len:
-        path[root.len + i] = wire.view_byte(name, i) as u8
-    path[root.len + name.len] = 0
-    var file = fs.open(path)
-    var bytes = core.make_u8(MAX_FILE)
-    var size = 0i64
-    var done = false
-    while !done && size < MAX_FILE as i64:
-        let n = fs.read(file, bytes, size as Int, MAX_FILE - size as Int)
-        done = n <= 0i64
-        if n < 0i64:
-            size = -1i64
-        else:
-            size += n
-    fs.close(file)
-    if size <= 0i64:
+    // The path ends with a NUL. One byte more than the limit shows a file that is too long.
+    var path = wire.allocate(root.len + name.len + 1)
+    var bytes = wire.allocate(MAX_FILE + 1)
+    defer:
+        wire.close(path)
+        wire.close(bytes)
+    if bytes.status != 0 || !wire.put_text(path, 0, root) || !wire.put_view(path, root.len, name):
         throw reject.of(Reason.unavailable)
+    let size = contents(path, bytes)
+    if size <= 0:
+        throw reject.of(Reason.unavailable)
+    return try from_bytes(wire.view(bytes, 0, size))
+
+// Read a file until it ends or the buffer is full. Return its size, or -1.
+func contents(path: borrow wire.Buffer, bytes: inout wire.Buffer) -> Int
+uses io:
+    var size = 0
     unsafe:
-        let view = wire.View(data: bytes.ptr as *const u8, len: size as Int)
-        return try from_bytes(view)
+        let fd = linux.openat(-100i64, wire.read_ptr(path, 0, 1), linux.O_CLOEXEC as u64, 0u32)
+        if fd < 0i64:
+            return -1
+        var n = 1i64
+        while n > 0i64 && size < wire.capacity(bytes):
+            let room = wire.capacity(bytes) - size
+            n = linux.read(fd, wire.write_ptr(bytes, size, room), room as usize)
+            if n > 0i64:
+                size += n as Int
+        linux.close(fd)
+        if n < 0i64:
+            return -1
+    return size
 
 pub func close(z: inout Zone) -> void
 uses io:

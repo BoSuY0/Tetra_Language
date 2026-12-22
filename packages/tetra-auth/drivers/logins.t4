@@ -438,6 +438,18 @@ uses alloc, io, link, mem:
     try oidc.begin(c, NOW, address, header)
     return "accepted"
 
+func misnamed(issuer: wire.View, port: Int) -> String throws Error
+uses alloc, io, link, mem:
+    var w = try web.open(tls.client_context(PEM))
+    var page = wire.allocate(web.MAX_PAGE)
+    let blank = wire.empty()
+    defer:
+        web.close(w)
+        wire.close(page)
+    try web.route(w, v("other.test"), net.loopback4(port))
+    try web.fetch(w, issuer, blank, 0, blank, 0, page)
+    return "accepted"
+
 func open_says(issuer: wire.View, port: Int, trust: borrow String) -> String
 uses alloc, io, link, mem:
     return catch opened(issuer, port, trust):
@@ -458,6 +470,15 @@ uses alloc, io, link, mem:
     // A certificate for localhost by another authority.
     tally.check(t, "second certificate", cluster.certificate("evil.key", "evil.pem"))
     tally.same(t, "untrusted provider", open_says(own, b.port, "evil.pem\x00"), "unavailable")
+    // The trusted provider answers under a name that its certificate does not have.
+    var foreign = wire.allocate(256)
+    var size = kit.put(foreign, 0, "https://other.test:")
+    size = kit.number(foreign, size, b.port as i64)
+    let said = catch misnamed(wire.view(foreign, 0, size), b.port):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+    tally.same(t, "certificate of another host", said, "unavailable")
+    wire.close(foreign)
 
 // RFC 7636 appendix B.
 func pkce(t: inout tally.Tally) -> void throws Error

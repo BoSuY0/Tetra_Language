@@ -37,8 +37,9 @@ uses io, link:
     password.close(g)
     wire.close(out)
 
-// Sign and check a token whose claim is the secret, with a key made from the secret.
-func tokens(secret: wire.View) -> void throws Error
+// Sign and check a token whose claim is the secret, with a key made from the secret. Return how
+// often the secret is in memory once the verifier forgot the token.
+func tokens(secret: wire.View, pattern: borrow wire.Buffer) -> Int throws Error
 uses io, link:
     var ring = try keys.open()
     let id = v("k")
@@ -54,10 +55,14 @@ uses io, link:
     try jwt.verify(verifier, ring, wire.view(out, 0, end), 1000i64)
     if !doc.same(try jwt.text(verifier, "sub"), secret):
         throw refusal.of(Reason.signature)
-    jwt.close(verifier)
+    // Everything but the verifier is gone, so only its claims could still hold the secret.
     doc.finish(w)
     keys.close(ring)
     crypto.destroy(out)
+    jwt.forget(verifier)
+    let left = leaks.memory(pattern).count
+    jwt.close(verifier)
+    return left
 
 // Sign CSRF tokens with the secret as the key and an ID made from it.
 func sessions(secret: wire.View) -> void throws Error
@@ -119,7 +124,8 @@ uses alloc, io, link, mem:
     let length = try b64.encode(text, again, 0)
     let letters_text = leaks.hidden(wire.view(again, 0, length))
     crypto.destroy(again)
-    try tokens(text)
+    let forgotten = try tokens(text, letters)
+    tally.check(t, "nothing in a verifier that forgot", forgotten == 1)
     tally.check(t, "nothing after tokens", leaks.memory(letters).count == 1)
     try passwords(text)
     try sessions(text)

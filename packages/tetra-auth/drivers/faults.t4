@@ -22,12 +22,18 @@ import drivers.tally as tally
 import lib.core.tls as tls
 import lib.core.wire as wire
 import lib.sys.linux as linux
+import types.fields as fields
+import types.regex as regex
+import types.reject as reject
+import types.time as time
+import types.uuid as uuid
+import types.zone as zone
 
 typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
 
 const NOW: i64 = 1700000000i64
-const OPERATIONS: Int = 14
+const OPERATIONS: Int = 18
 const PAGE: i64 = 4096i64
 
 struct Bench:
@@ -179,6 +185,43 @@ uses io, link:
     doc.put(w, "a", v("x"))
     return wire.valid_view(try doc.object(w)) && try doc.member(d, 0, "a") > 0
 
+// The operations of tetra-types that take memory.
+func exact(b: inout Bench, which: Int) -> Bool throws Error
+uses alloc, io, mem:
+    return catch worked(b, which):
+        case reject.Reject.because(why):
+            try translated(why)
+
+func translated(why: reject.Reason) -> Bool throws Error:
+    if why == reject.Reason.unavailable:
+        throw refusal.of(Reason.unavailable)
+    return false
+
+func worked(b: inout Bench, which: Int) -> Bool throws reject.Reject
+uses alloc, io, mem:
+    if which == 0:
+        var re = try regex.compile(v("(a+)b"), 0)
+        let found = try regex.find(re, v("xaab"), 0)
+        regex.close(re)
+        regex.close(re)
+        return found.found && found.start == 1
+    if which == 1:
+        var z = try zone.open(v("Europe/Kyiv"))
+        let summer = try time.from_unix(1719792000i64, 0)
+        let offset = zone.offset_at(z, summer)
+        zone.close(z)
+        zone.close(z)
+        return offset == 10800
+    if which == 2:
+        var r = try fields.open()
+        fields.add(r, "a", reject.Reason.range)
+        let end = try fields.write_json(r, b.out, 0)
+        fields.close(r)
+        return end > 0
+    let id = try uuid.random()
+    let now = try time.now()
+    return uuid.version(id) == 4 && time.unix_seconds(now) > NOW
+
 func does(b: inout Bench, operation: Int) -> Bool throws Error
 uses alloc, io, link, mem:
     match operation:
@@ -208,6 +251,14 @@ uses alloc, io, link, mem:
             return try documents(b)
         case 12:
             return try hashes(b)
+        case 13:
+            return try exact(b, 0)
+        case 14:
+            return try exact(b, 1)
+        case 15:
+            return try exact(b, 2)
+        case 16:
+            return try exact(b, 3)
         case _:
             return try clients(v("https://a.test"), v("c"), v("short"))
 
@@ -239,6 +290,14 @@ func label(operation: Int) -> String:
             return "documents"
         case 12:
             return "password hash"
+        case 13:
+            return "regular expression"
+        case 14:
+            return "time zone"
+        case 15:
+            return "field report"
+        case 16:
+            return "UUID and clock"
         case _:
             return "refused OpenID client"
 

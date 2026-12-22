@@ -4,6 +4,8 @@ module examples.signing
 import auth.base64url as base64url
 import auth.crypto as crypto
 import auth.doc as doc
+import auth.jwks as jwks
+import auth.keys as keys
 import auth.refusal as refusal
 import examples.show as show
 import lib.core.wire as wire
@@ -180,6 +182,15 @@ uses io, link:
     let size = doc.digits(p.out, 0, 2048i64)
     show.text(p, "a number", size, "2048")
 
+// Fields of a larger record can start closed. Closed values refuse and never pass a check.
+func placeholders(p: inout show.Page) -> void
+uses io:
+    let ring = keys.absent()
+    let cache = jwks.absent()
+    let empty = doc.absent()
+    show.fact(p, "closed values hold nothing", keys.count(ring) == 0 && doc.kind(empty, 0) == 0)
+    show.fact(p, "a closed cache is not usable", !jwks.usable(cache, 0i64))
+
 func all(p: inout show.Page) -> Int throws Error
 uses io, link:
     try bytes(p)
@@ -192,6 +203,7 @@ uses io, link:
     try pem(p)
     try derived(p)
     try written(p)
+    placeholders(p)
     return 0
 
 func main() -> Int

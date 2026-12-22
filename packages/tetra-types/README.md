@@ -49,7 +49,9 @@ Build and run one from the repository root:
 - **Leap seconds.** `rfc3339.parse` refuses `23:59:60`. `parse_leap` can map it to the next day.
 - **Regex syntax.** Literals, classes, groups, alternation, anchors, word boundaries, counted
   and lazy repeats. Backreferences and lookaround are refused at compile time. Classes such
-  as `\w` are ASCII. Matching takes at most text length times program size steps.
+  as `\w` are ASCII. Matching takes at most text length times program size steps. A step in a
+  class of n ranges looks at log2(n) of them. The worst tested pattern takes about 0.2 ms a byte,
+  so limit the text as well if strangers choose the pattern.
 - **Regex and Perl.** The match is the one Perl finds. Only if a repeated part can match the
   empty text may its end and groups differ, as in RE2.
 - **Email.** Quoted local parts, IP literals and unencoded international text are refused. A
@@ -74,5 +76,6 @@ the listed library, and run it in an empty directory.
 | `codecs.t4` | Round trips; `inet_pton` and the libcurl URL parser | `-l curl` | 200000 per codec |
 | `regex_pcre2.t4` | PCRE2 on the shared syntax; hostile patterns | `-l pcre2-8` | 100000 patterns |
 
-`decimal_postgres.t4` starts its own server from `/usr/bin` in the current directory.
+`fuzz.t4` and `faults.t4` of tetra-auth also cover this package. `decimal_postgres.t4` starts its
+own server from `/usr/bin` in the current directory.
 `gaps` holds minimal programs for compiler limits that shaped this code.
