@@ -1,0 +1,143 @@
+// Start and stop the peer process and collect whole responses.
+module drivers.rig
+
+import drivers.assets as assets
+import drivers.kit as kit
+import edge.address as address
+import edge.client as client
+import edge.dns as dns
+import edge.text as text
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+pub struct Rig:
+    child: proc.Child
+    pub names: Int
+    pub plain: Int
+    pub secure: Int
+    pub trust: tls.Context
+    pub status: Int
+
+pub struct Result:
+    pub status: Int
+    pub code: Int
+    pub size: Int
+    pub sent: Bool
+    pub intact: Bool
+
+func spawn() -> proc.Child
+uses io, link:
+    var cmd = kit.command("../peer")
+    let child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    proc.close_command(cmd)
+    return child
+
+// Use an empty private working directory below the one that holds ./peer.
+pub func start() -> Rig
+uses io, link:
+    net.ignore_sigpipe()
+    var ready = kit.certificate("good.test", "peer.key", "peer.pem")
+    var x = Rig(
+        child: spawn(),
+        names: 0,
+        plain: 0,
+        secure: 0,
+        trust: tls.client_context("peer.pem\x00"),
+        status: -1,
+    )
+    x.names = kit.announced(x.child, 5000)
+    x.plain = kit.announced(x.child, 1000)
+    x.secure = kit.announced(x.child, 1000)
+    if ready && x.names > 0 && x.plain > 0 && x.secure > 0 && x.trust.status == 0:
+        x.status = 0
+    return x
+
+pub func stop(x: inout Rig) -> Bool
+uses io, link:
+    tls.close_context(x.trust)
+    return kit.stop(x.child, 15, 3000)
+
+// Stop or continue the whole peer process.
+pub func pause_peer(x: borrow Rig, paused: Bool) -> void
+uses io:
+    if paused:
+        proc.kill(x.child, 19)
+    else:
+        proc.kill(x.child, 18)
+
+// Test policy: only 127.0.0.0/28 is exempt from the public address rule.
+pub func options(x: borrow Rig) -> client.Options:
+    var o = client.defaults(dns.one(net.loopback4(x.names)))
+    o.guard = address.public_guard()
+    o.guard.exempt = address.four(0x7f000000u32)
+    o.guard.bits = 28
+    return o
+
+// Build "scheme://host:port/path" in out. '$' in host selects no port.
+pub func url(
+    x: borrow Rig,
+    out: inout wire.Buffer,
+    secure: Bool,
+    host: borrow String,
+    path: borrow String
+) -> wire.View:
+    var c = text.start(0)
+    var port = x.plain
+    if secure:
+        port = x.secure
+        text.add(out, c, "https://")
+    else:
+        text.add(out, c, "http://")
+    text.add(out, c, host)
+    text.add(out, c, ":")
+    text.number(out, c, port as i64)
+    text.add(out, c, path)
+    return wire.view(out, 0, c.at)
+
+// Launch a prepared call and drive the client until that call ends. Keep the
+// body in out and compare it with the peer's pattern.
+pub func collect(
+    c: inout client.Client,
+    q: inout r.Queue,
+    call: client.Call,
+    out: inout wire.Buffer,
+    cap: cap.io
+) -> Result
+uses io, link, mem, runtime:
+    var result = Result(status: call.status, code: 0, size: 0, sent: false, intact: true)
+    if call.status != 0:
+        return result
+    let launched = client.launch(c, q, call)
+    if launched != 0 && launched != client.STALE:
+        result.status = launched
+        return result
+    while true:
+        let turn = client.next(c, q, cap)
+        if turn.kind == client.NONE:
+            result.status = client.STALE
+            return result
+        if turn.kind == client.HEAD:
+            result.code = turn.code
+            client.read(c, q, turn.call)
+        else if turn.kind == client.DATA:
+            if result.size + turn.data.len <= wire.capacity(out):
+                wire.put_view(out, result.size, turn.data)
+            for i in 0..<turn.data.len:
+                if wire.view_byte(turn.data, i) != assets.pattern(result.size + i):
+                    result.intact = false
+                    break
+            result.size += turn.data.len
+            client.read(c, q, turn.call)
+        else if turn.kind == client.DONE:
+            result.sent = turn.sent
+            return result
+        else if turn.kind == client.FAILED:
+            result.status = turn.status
+            result.sent = turn.sent
+            if turn.code != 0:
+                result.code = turn.code
+            return result
+    return result

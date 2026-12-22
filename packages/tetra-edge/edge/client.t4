@@ -97,6 +97,7 @@ struct Slot:
     origin: Int
     held: Bool
     waiting: Bool
+    woken: Bool
     memory: wire.Buffer
     plain: wire.Buffer
     url: url.Url
@@ -243,6 +244,7 @@ func vacant(options: Options, memory: wire.Buffer, plain: wire.Buffer) -> Slot:
         origin: -1,
         held: false,
         waiting: false,
+        woken: false,
         memory: memory,
         plain: plain,
         url: url.failed(INVALID),
@@ -771,12 +773,16 @@ uses io, link, mem:
     if x.waiting:
         x.waiting = false
         c.counts.waiting -= 1
-    if reuse(c, x, now):
+    // Arrivals queue behind the calls that already wait for this origin.
+    let behind = !x.woken && c.counts.waiting > 0 && queued(c, x.origin, true) > 0
+    x.woken = false
+    if !behind && reuse(c, x, now):
         x.reused = true
         c.counts.reused += 1i64
         x.stage = PUSH
         return prepare_head(c, x, now)
-    if row.live >= c.options.per_origin || c.counts.live >= c.options.connections && !evict(c):
+    if behind || row.live >= c.options.per_origin ||
+       c.counts.live >= c.options.connections && !evict(c):
         // The breaker probe also waits for a connection. Give the probe back.
         if row.probing:
             row.probing = false
@@ -1398,10 +1404,21 @@ uses io, link:
     store(c, x.origin, row)
     x.origin = -1
 
+// Count the calls of an origin that wait, or that run next. -1 means any.
+func queued(c: borrow Client, index: Int, waiting: Bool) -> Int:
+    var count = 0
+    for i in 0..<c.options.calls:
+        let x = load(c, i)
+        if x.stage == QUEUED && x.waiting == waiting && (index < 0 || x.origin == index) &&
+           (waiting || x.woken):
+            count += 1
+    return count
+
 // Admit parked calls in arrival order while a connection is available.
 func wake(c: inout Client, q: inout r.Queue) -> void
 uses io:
-    var room = c.options.connections - c.counts.live + c.counts.idle
+    let spare = c.options.connections - c.counts.live + c.counts.idle
+    var room = spare - queued(c, -1, false)
     while room > 0:
         var best = -1
         var ticket = 0u64
@@ -1414,19 +1431,19 @@ uses io:
             return
         var chosen = load(c, best)
         chosen.waiting = false
+        chosen.woken = true
         c.counts.waiting -= 1
         soon(c, q, chosen, best)
         save(c, best, chosen)
         room -= 1
 
 func open_seat(c: borrow Client, index: Int) -> Bool:
-    if origin(c, index).live < c.options.per_origin:
-        return true
+    var seats = c.options.per_origin - origin(c, index).live - queued(c, index, false)
     for i in 0..<c.options.connections:
         let p = parked(c, i)
         if p.live && p.origin == index:
-            return true
-    return false
+            seats += 1
+    return seats > 0
 
 // Stop a call at any point. Its connection closes, because the exchange is
 // incomplete. No further turn mentions the call.

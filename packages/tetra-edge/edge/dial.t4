@@ -152,9 +152,7 @@ uses io, link:
             var next = answer.until
             if next > until:
                 next = until
-            if answer.interest == 0:
-                return waiting(-1, 0, next)
-            return waiting(dns.descriptor(d.lookup), answer.interest, next)
+            return waiting(answer.fd, answer.interest, next)
         if answer.status != 0:
             return failed(d, answer.status)
         d.stage = NEXT

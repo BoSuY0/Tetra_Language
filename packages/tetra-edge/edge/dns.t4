@@ -1,7 +1,7 @@
-// Nonblocking A and AAAA lookup over one unconnected UDP socket. Follow CNAME
-// chains inside a reply, resend to the next server and keep up to eight
-// addresses. No search domains, /etc/hosts, DNSSEC or TCP fallback.
-// lib.core.net.dns stops at the first CNAME, so it cannot serve public hosts.
+// Nonblocking A and AAAA lookup. Ask both questions over one TCP connection
+// (RFC 7766), follow CNAME chains and keep up to eight addresses. The server
+// must accept TCP. No UDP, search domains, /etc/hosts or DNSSEC. See
+// gaps/README.md for why this does not use lib.core.net.dns.
 module edge.dns
 
 import edge.address as address
@@ -18,21 +18,24 @@ pub struct Servers:
     pub count: Int
 
 pub struct Lookup:
-    socket: net.UdpSocket
+    socket: net.TcpStream
     servers: Servers
     data: wire.Buffer
     size: Int
+    sent: Int
+    have: Int
     four: Int
     six: Int
     tries: Int
-    resend: i64
-    queued: Bool
+    stage: Int
+    limit: i64
     pub count: Int
     pub ttl: i64
     pub status: Int
 
 pub struct Step:
     pub status: Int
+    pub fd: Int
     pub interest: Int
     pub until: i64
 
@@ -44,12 +47,18 @@ pub const NO_NAME: Int = -7202
 pub const SERVER: Int = -7203
 pub const TIMEOUT: Int = -110
 pub const MAX_ADDRESSES: Int = 8
-pub const MAX_TRIES: Int = 4
-const REPLY: Int = 640
-const REPLY_BYTES: Int = 1232
-const LIST: Int = 1872
-const RETRY_MS: i64 = 400i64
-const GRACE_MS: i64 = 50i64
+const ATTEMPT_MS: i64 = 1000i64
+// Two framed queries, one framed reply and the address list.
+const SECOND: Int = 320
+const REPLY: Int = 642
+const REPLY_BYTES: Int = 8192
+const LIST: Int = 8840
+const BYTES: Int = 9224
+// Ask both servers once, or a single server twice.
+const TRIES: Int = 2
+const NEXT: Int = 0
+const CONNECT: Int = 1
+const EXCHANGE: Int = 2
 
 pub func one(server: net.SocketAddr) -> Servers:
     return Servers(first: server, second: server, count: 1)
@@ -59,29 +68,33 @@ pub func two(first: net.SocketAddr, second: net.SocketAddr) -> Servers:
 
 pub func closed() -> Lookup:
     return Lookup(
-        socket: net.closed_udp(),
+        socket: net.closed_stream(),
         servers: one(net.loopback4(53)),
         data: wire.empty(),
         size: 0,
+        sent: 0,
+        have: 0,
         four: 0,
         six: 0,
         tries: 0,
-        resend: 0i64,
-        queued: false,
+        stage: NEXT,
+        limit: 0i64,
         count: 0,
         ttl: 0i64,
         status: INVALID,
     )
 
+func release(x: inout Lookup) -> void
+uses io:
+    net.close(x.socket)
+    x.stage = NEXT
+
 pub func close(x: inout Lookup) -> void
 uses io:
-    net.udp_close(x.socket)
+    release(x)
     wire.close(x.data)
     x.count = 0
     x.status = INVALID
-
-pub func descriptor(x: borrow Lookup) -> Int:
-    return net.udp_descriptor(x.socket)
 
 pub func at(x: borrow Lookup, index: Int) -> address.Address:
     let size = sizeof(address.Address) as Int
@@ -99,184 +112,184 @@ func push(x: inout Lookup, value: address.Address) -> void:
             to.write(value)
         x.count += 1
 
-// Write one question with an EDNS buffer size. Return its length or zero.
+// Write one question behind its two-byte length. Return the size or zero.
 func question(data: inout wire.Buffer, at: Int, host: wire.View, kind: Int) -> Int:
     if host.len < 1 || host.len > 253:
         return 0
-    wire.put_u16be(data, at + 2, 256u16)
-    wire.put_u16be(data, at + 4, 1u16)
-    wire.put_u16be(data, at + 10, 1u16)
+    let base = at + 2
+    wire.put_u16be(data, base + 2, 256u16)
+    wire.put_u16be(data, base + 4, 1u16)
     var start = 0
     for i in 0..<(host.len + 1):
         let value = wire.view_byte(host, i)
         if i == host.len || value == 46:
             if i - start < 1 || i - start > 63:
                 return 0
-            wire.put_byte(data, at + 12 + start, (i - start) as u8)
+            wire.put_byte(data, base + 12 + start, (i - start) as u8)
             start = i + 1
         else:
-            wire.put_byte(data, at + 13 + i, value as u8)
-    let end = at + 13 + host.len
+            wire.put_byte(data, base + 13 + i, value as u8)
+    let end = base + 13 + host.len
     wire.put_byte(data, end, 0u8)
     wire.put_u16be(data, end + 1, kind as u16)
     wire.put_u16be(data, end + 3, 1u16)
-    // OPT: root name, type 41, payload size, zero flags, no data.
-    wire.put_byte(data, end + 5, 0u8)
-    wire.put_u16be(data, end + 6, 41u16)
-    wire.put_u16be(data, end + 8, REPLY_BYTES as u16)
-    return end + 16 - at
+    wire.put_u16be(data, at, (end + 5 - base) as u16)
+    return end + 5 - base
 
 func local_name(host: wire.View) -> Bool:
     if text.is_fold(host, "localhost"):
         return true
     return host.len > 10 && text.is_fold(text.slice(host, host.len - 10, host.len), ".localhost")
 
+func resolved() -> Lookup
+uses io:
+    var x = closed()
+    x.data = wire.allocate(BYTES)
+    x.status = x.data.status
+    x.four = 1
+    x.six = 1
+    return x
+
+pub func literal(value: address.Address) -> Lookup
+uses io:
+    var x = resolved()
+    if x.status == 0:
+        push(x, value)
+    return x
+
 // localhost never leaves the machine (RFC 6761). The guard still applies.
 pub func start(servers: Servers, host: wire.View) -> Lookup
 uses io:
-    var x = closed()
-    x.servers = servers
-    x.data = wire.allocate(LIST + MAX_ADDRESSES * sizeof(address.Address) as Int)
-    x.status = x.data.status
+    var x = resolved()
     if x.status != 0:
         return x
-    x.size = question(x.data, 0, host, 1)
-    if x.size == 0 || servers.count < 1 || servers.count > 2:
-        close(x)
-        return x
-    question(x.data, REPLY / 2, host, 28)
     if local_name(host):
         push(x, address.four(0x7f000001u32))
         push(x, address.six(0u64, 1u64))
         x.ttl = 60i64
-        x.four = 1
-        x.six = 1
         return x
-    if random.fill_raw(wire.write_ptr(x.data, 0, 2), 2) != 2 ||
-       random.fill_raw(wire.write_ptr(x.data, REPLY / 2, 2), 2) != 2:
+    x.servers = servers
+    x.four = 0
+    x.six = 0
+    x.size = question(x.data, 0, host, 1)
+    if x.size == 0 || servers.count < 1 || servers.count > 2:
+        close(x)
+        return x
+    question(x.data, SECOND, host, 28)
+    if random.fill_raw(wire.write_ptr(x.data, 2, 2), 2) != 2 ||
+       random.fill_raw(wire.write_ptr(x.data, SECOND + 2, 2), 2) != 2:
         close(x)
         x.status = -linux.EIO
         return x
-    bind(x, servers.first)
+    // One write carries both framed questions.
+    wire.move_within(x.data, x.size + 2, SECOND, x.size + 2)
     return x
 
-func bind(x: inout Lookup, server: net.SocketAddr) -> void
-uses io:
-    var local = net.ipv4(0u32, 0)
-    if net.same_address(server, net.loopback4(net.port(server))):
-        local = net.loopback4(0)
-    x.socket = net.udp_bind(local, 0)
-    var status = x.socket.status
-    if status == 0:
-        status = net.udp_nonblocking(x.socket)
-    if status != 0:
-        close(x)
-    x.status = status
-
 func server(x: borrow Lookup) -> net.SocketAddr:
-    if x.servers.count == 2 && x.tries % 2 == 0:
+    if x.tries > 1:
         return x.servers.second
     return x.servers.first
 
-func waiting(interest: Int, until: i64) -> Step:
-    return Step(status: PENDING, interest: interest, until: until)
+func waiting(fd: Int, interest: Int, until: i64) -> Step:
+    return Step(status: PENDING, fd: fd, interest: interest, until: until)
 
-func done(x: borrow Lookup, status: Int) -> Step:
+func finished(x: inout Lookup, status: Int) -> Step
+uses io:
+    release(x)
     if x.count > 0:
-        return Step(status: 0, interest: 0, until: 0i64)
-    return Step(status: status, interest: 0, until: 0i64)
+        return Step(status: 0, fd: -1, interest: 0, until: 0i64)
+    return Step(status: status, fd: -1, interest: 0, until: 0i64)
 
-func settled(state: Int) -> Bool:
-    return state != 0
-
-// Advance until PENDING, success or failure. The owner enforces its deadline
-// and passes the monotonic time in milliseconds.
+// Advance until PENDING, success or failure. The owner enforces its own
+// deadline as well.
 pub func step(x: inout Lookup, now: i64) -> Step
 uses io:
     if x.status != 0:
-        return Step(status: x.status, interest: 0, until: 0i64)
-    if settled(x.four) && settled(x.six):
-        return finished(x)
-    if x.resend == 0i64 || now >= x.resend:
-        // An address already in hand is better than a late second family.
-        if x.count > 0:
-            return done(x, 0)
-        if x.tries == MAX_TRIES:
-            return done(x, TIMEOUT)
-        x.resend = now + (RETRY_MS << x.tries as i64)
-        x.tries += 1
-        x.queued = true
-    if x.queued:
-        x.queued = false
-        let to = server(x)
-        var sent = 0
-        if x.four <= 0:
+        return Step(status: x.status, fd: -1, interest: 0, until: 0i64)
+    for turn in 0..<32:
+        if x.four == 1 && x.six == 1:
+            return finished(x, NO_NAME)
+        if x.stage == NEXT:
+            // One family is enough if the other one fails.
+            if x.tries == TRIES || x.count > 0:
+                return finished(x, SERVER)
+            x.tries += 1
+            x.limit = now + ATTEMPT_MS
+            x.sent = 0
+            x.have = 0
             x.four = 0
-            sent = net.udp_send_to(x.socket, to, x.data, 0, x.size)
-        if x.six <= 0:
             x.six = 0
-            net.udp_send_to(x.socket, to, x.data, REPLY / 2, x.size)
-        if sent == -linux.EAGAIN:
-            x.queued = true
-            return waiting(r.WRITE, x.resend)
-        if sent < 0:
-            // No route to this server. Move on to the next attempt at once.
-            x.resend = now + 1i64
-            return waiting(r.READ, x.resend)
-    for i in 0..<8:
-        let packet = net.udp_recv_from(x.socket, x.data, REPLY, REPLY_BYTES)
-        if packet.status == -linux.EAGAIN:
-            break
-        if packet.status == 0 && known(x, packet.from) && packet.length <= REPLY_BYTES:
-            accept(x, packet.length)
-            if settled(x.four) && settled(x.six):
-                return finished(x)
-            if x.count > 0 && x.resend > now + GRACE_MS:
-                x.resend = now + GRACE_MS
-    return waiting(r.READ, x.resend)
+            x.socket = net.begin_connect(server(x))
+            x.stage = CONNECT
+        if x.stage == CONNECT:
+            let status = net.finish_connect(x.socket)
+            if status == net.CONNECTING && now < x.limit:
+                return waiting(net.descriptor(x.socket), r.WRITE, x.limit)
+            if status == 0:
+                x.stage = EXCHANGE
+            else:
+                release(x)
+        if x.stage == EXCHANGE:
+            let wanted = exchange(x)
+            if wanted > 0 && now < x.limit:
+                return waiting(net.descriptor(x.socket), wanted, x.limit)
+            if wanted != 0:
+                release(x)
+    return finished(x, SERVER)
 
-func known(x: borrow Lookup, from: net.SocketAddr) -> Bool:
-    return net.same_address(from, x.servers.first) ||
-        x.servers.count == 2 && net.same_address(from, x.servers.second)
+// Return the interest to wait for, zero after progress, or -1 on failure.
+func exchange(x: inout Lookup) -> Int
+uses io:
+    let total = (x.size + 2) * 2
+    while x.sent < total:
+        let count = net.write(x.socket, x.data, x.sent, total - x.sent)
+        if count == -linux.EAGAIN:
+            return r.WRITE
+        if count <= 0:
+            return -1
+        x.sent += count
+    let from = REPLY - 2
+    while x.four == 0 || x.six == 0:
+        var want = 2
+        if x.have >= 2:
+            want = 2 + wire.u16be_at(x.data, from)
+            if want > REPLY_BYTES || want < 14:
+                return -1
+        if x.have < want:
+            let count = net.read(x.socket, x.data, from + x.have, want - x.have)
+            if count == -linux.EAGAIN:
+                return r.READ
+            if count <= 0:
+                return -1
+            x.have += count
+            continue
+        x.have = 0
+        if !accept(x, want - 2):
+            return -1
+    if x.four < 0 || x.six < 0:
+        return -1
+    return 0
 
-func finished(x: inout Lookup) -> Step:
-    if x.count == 0 && x.four < 0 && x.six < 0 && x.tries < MAX_TRIES:
-        // Both families failed at this server. Ask the next one immediately.
-        x.four = 0
-        x.six = 0
-        x.resend = 0i64
-        return waiting(0, 0i64)
-    if x.four < 0 && x.count == 0:
-        return done(x, SERVER)
-    return done(x, NO_NAME)
-
-// Copy an unrelated or forged datagram's effect: none. Match the transaction
-// ID and the complete question before reading any record.
-pub func accept(x: inout Lookup, size: Int) -> Bool:
-    let six = matches(x, REPLY / 2, size)
-    if !six && !matches(x, 0, size):
+// Match the transaction ID and the complete question before any record.
+func accept(x: inout Lookup, size: Int) -> Bool:
+    let six = matches(x, x.size + 4, size)
+    if !six && !matches(x, 2, size) || six && x.six != 0 || !six && x.four != 0:
         return false
-    if six && settled(x.six) || !six && settled(x.four):
-        return false
-    var kind = 1
     if six:
-        kind = 28
-    let result = records(x, size, kind)
-    if six:
-        x.six = result
+        x.six = records(x, size, 28)
     else:
-        x.four = result
+        x.four = records(x, size, 1)
     return true
 
 func matches(x: borrow Lookup, query: Int, size: Int) -> Bool:
-    if size < x.size - 11 || wire.u16be_at(x.data, REPLY + 4) != 1:
+    if size < x.size || wire.u16be_at(x.data, REPLY + 4) != 1:
         return false
     if wire.u16be_at(x.data, REPLY) != wire.u16be_at(x.data, query):
         return false
-    // Response, standard query, reserved bit clear.
-    if wire.u16be_at(x.data, REPLY + 2) & 0xf840 != 0x8000:
+    // Response, standard query, not truncated, reserved bit clear.
+    if wire.u16be_at(x.data, REPLY + 2) & 0xfa40 != 0x8000:
         return false
-    for i in 12..<(x.size - 11):
+    for i in 12..<x.size:
         let a = text.lower(wire.byte_at(x.data, REPLY + i))
         if a != text.lower(wire.byte_at(x.data, query + i)):
             return false
@@ -345,7 +358,7 @@ func records(x: inout Lookup, size: Int, kind: Int) -> Int:
     if flags & 15 != 0:
         return -1
     let answers = wire.u16be_at(x.data, REPLY + 6)
-    let first = REPLY + x.size - 11
+    let first = REPLY + x.size
     var name = REPLY + 12
     for hop in 0..<8:
         var alias = -1
@@ -355,8 +368,7 @@ func records(x: inout Lookup, size: Int, kind: Int) -> Int:
             let from = pos
             pos = skip(x, from, end)
             if pos < 0 || pos + 10 > end:
-                // A truncated reply can still carry whole records.
-                break
+                return -1
             let type_code = wire.u16be_at(x.data, pos)
             let class = wire.u16be_at(x.data, pos + 2)
             let ttl = wire.u32be_at(x.data, pos + 4)
@@ -364,7 +376,7 @@ func records(x: inout Lookup, size: Int, kind: Int) -> Int:
             let body = pos + 10
             pos = body + bytes
             if pos > end:
-                break
+                return -1
             if class != 1 || !same_name(x, from, name, end):
                 continue
             if type_code == 5:
@@ -390,7 +402,7 @@ func lifetime(x: inout Lookup, ttl: i64) -> void:
 func long(x: borrow Lookup, at: Int) -> u64:
     return wire.u32be_at(x.data, at) as u64 << 32 | wire.u32be_at(x.data, at + 4) as u64
 
-// Read up to two IPv4 or IPv6 nameserver lines. Fall back to 127.0.0.1.
+// Read up to two IPv4 nameserver lines. Fall back to 127.0.0.1.
 pub func system() -> Servers
 uses io:
     let path = "/etc/resolv.conf\x00"
@@ -422,7 +434,6 @@ pub func configured(input: wire.View, result: inout Servers) -> void:
         if text.is(text.slice(line, 0, 10), "nameserver"):
             let value = text.trim(text.slice(line, 10, line.len))
             let server = address.parse_four(value)
-            // One socket serves both servers, so they must share its family.
             if server.valid:
                 if result.count == 0:
                     result.first = address.socket(server, 53)
@@ -483,22 +494,6 @@ uses io:
         let from = index * row_bytes() + sizeof(Row) as Int + 256
         x.count = row(cache, index).count
         wire.copy(x.data, LIST, cache.rows, from, x.count * sizeof(address.Address) as Int)
-    return x
-
-func resolved() -> Lookup
-uses io:
-    var x = closed()
-    x.data = wire.allocate(LIST + MAX_ADDRESSES * sizeof(address.Address) as Int)
-    x.status = x.data.status
-    x.four = 1
-    x.six = 1
-    return x
-
-pub func literal(value: address.Address) -> Lookup
-uses io:
-    var x = resolved()
-    if x.status == 0:
-        push(x, value)
     return x
 
 // Keep an answer for its TTL, at most one minute. A zero TTL is not stored.

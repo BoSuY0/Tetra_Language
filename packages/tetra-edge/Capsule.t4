@@ -6,3 +6,5 @@ capsule TetraEdge:
     target "linux-x64"
     permission "io"
     permission "link"
+    permission "runtime"
+    permission "capability"
