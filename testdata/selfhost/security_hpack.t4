@@ -1,0 +1,51 @@
+// One hostile header block must not cost more than a bounded amount of work.
+// A 4 KiB dynamic entry followed by one-byte references is the classic bomb.
+module security_hpack
+
+import lib.core.http2.hpack as hp
+import lib.core.net.poll as clock
+import lib.core.wire as w
+import security_kit as kit
+
+func fill(block: inout w.Buffer, value: Int) -> Int:
+    var at = hp.number(block, 0, 64, 63, 0)
+    w.put_text(block, at, "\x01x")
+    at = hp.number(block, at + 2, 0, 127, value)
+    for i in 0..<value:
+        w.put_byte(block, at + i, 97u8)
+    return at + value
+
+func main() -> Int
+uses io:
+    var d = hp.open(4096)
+    var block = w.allocate(16384)
+    var fields = w.allocate(32768)
+    var time = w.allocate(64)
+    defer:
+        hp.close(d)
+        w.close(block)
+        w.close(fields)
+        w.close(time)
+    let size = fill(block, 4000)
+    if hp.decode(d, w.view(block, 0, size), fields) != 4033 || d.bytes != 4033:
+        return 1
+    for i in 0..<16384:
+        w.put_byte(block, i, 0xbeu8)
+    let start = clock.now_ms(time)
+    var rounds = 0
+    while rounds < 64:
+        var one = hp.open(4096)
+        var head = w.allocate(8192)
+        let used = fill(head, 4000)
+        hp.decode(one, w.view(head, 0, used), fields)
+        let result = hp.decode(one, w.view(block, 0, 16384), fields)
+        hp.close(one)
+        w.close(head)
+        if result >= 0:
+            return 2
+        rounds += 1
+    let spent = (clock.now_ms(time) - start) as Int
+    kit.say("64 hostile 16 KiB header blocks, ms: ", spent)
+    if spent > 100:
+        return 3
+    return 0
