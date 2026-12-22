@@ -1666,6 +1666,51 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 $ tetra build --no-incremental -O2 --memory-runtime-v2 --actor-workers=3 --actor-limit=3 -I @/ -o app app.t4
 $ ./live_probe overlap ./app
 > two workers overlap
+: early.t4
++ // The canceler counts for a while on its own thread before the joins.
++ func worker() -> Int
++ uses runtime:
++     let _sleep: Int = core.sleep_ms(1000)
++     return 7
++
++ func main() -> Int
++ uses runtime:
++     var group: task.group = core.task_group_open()
++     let first: task.i32 = core.task_spawn_group_i32(group, "worker")
++     let second: task.i32 = core.task_spawn_group_i32(group, "worker")
++     let _delay: Int = core.sleep_ms(2)
++     group = core.task_group_cancel(group)
++     var spin: Int = 0
++     let start: Int = core.time_now_ms()
++     while core.time_now_ms() - start < 20:
++         spin = spin + 1
++     let one: task.result_i32 = core.task_join_result_i32(first)
++     let two: task.result_i32 = core.task_join_result_i32(second)
++     let _closed: Int = core.task_group_close(group)
++     return one.value * 10 + one.error + two.value * 100 + two.error * 2
+$ tetra build --no-incremental -o early early.t4
+$ ./early
+? 3
+: late.t4
++ // The canceler sleeps before its join, so the worker keeps its value.
++ func worker() -> Int
++ uses runtime:
++     let _sleep: Int = core.sleep_ms(1000)
++     return 7
++
++ func main() -> Int
++ uses runtime:
++     var group: task.group = core.task_group_open()
++     let first: task.i32 = core.task_spawn_group_i32(group, "worker")
++     let _delay: Int = core.sleep_ms(2)
++     group = core.task_group_cancel(group)
++     let _later: Int = core.sleep_ms(20)
++     let result: task.result_i32 = core.task_join_result_i32(first)
++     let _closed: Int = core.task_group_close(group)
++     return result.value * 10 + result.error
+$ tetra build --no-incremental -o late late.t4
+$ ./late
+? 70
 = Loopback sockets of both address families
 @ compiler/tests/stdlib/native_test.go TestNativeTCPSockets
 $ tetra build --no-incremental -o app @/examples/cli/stdlib/tcp.tetra

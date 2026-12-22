@@ -41,7 +41,7 @@ import runtime.files as files
 import runtime.stream as stream
 
 const CASES: Int = 181
-const CHECKS: Int = 3866
+const CHECKS: Int = 3870
 
 var book: Int
 var folder: Int
@@ -640,7 +640,7 @@ uses io, link:
     t.open("obligations", 2)
     folder = t.path_in("w")
     book = paths.read(s.literal("testdata/selfhost/obligations.entries"))
-    let pin = "1e933b3dbad684f461d82ea41ec3499cf95d914e370b777a170bbb08d2df863c"
+    let pin = "bbb41c753f927a17ed52ba132aaec48137512db295c830647a1e5677b9d094a8"
     let reviewed = s.is(content.hash(s.text(book)), pin)
     settled = true
     let v = s.text(book)

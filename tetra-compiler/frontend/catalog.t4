@@ -1530,7 +1530,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "c99f5d6eff518ffe5d3f6e4a2b2a8e2c063b78da09fe4ba728ace0e2f2495bb6"
+        let actor_pin = "4d66c1824d3879878b0f64b3dcde4e8331ee46a777dcbfd4ed1e88f5bc2492d6"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
