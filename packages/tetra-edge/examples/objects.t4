@@ -55,8 +55,8 @@ uses alloc, capability, io, link, mem, runtime:
         say.line("usage: objects ENDPOINT BUCKET REGION ACCESS_KEY SECRET-FILE")
         return 2
     var link = wire.allocate(8192)
-    let size = secret(words[5], link)
-    if size < 1:
+    let length = secret(words[5], link)
+    if length < 1:
         say.line("cannot read the secret key")
         return 2
     net.ignore_sigpipe()
@@ -69,7 +69,7 @@ uses alloc, capability, io, link, mem, runtime:
         wire.text_view(words[2]),
         true,
         wire.text_view(words[4]),
-        wire.view(link, 0, size),
+        wire.view(link, 0, length),
         wire.text_view(""),
         wire.text_view(words[3])
     )

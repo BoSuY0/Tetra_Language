@@ -38,10 +38,10 @@ prepare a length (or -1 for chunked) and answer each `WRITABLE` turn with `write
   and restarts with progress. `total_ms` covers the whole call with redirects and retries.
 - **Pool.** Each scheme, host and port has at most `per_origin` connections. Other calls wait in
   launch order. Idle connections close after `idle_ms`.
-- **Redirects.** At most `redirects`. Zero delivers the redirect itself. HTTPS never goes to HTTP. A new origin drops
-  `Authorization`, `Cookie`, `Proxy-Authorization` and every field added with `secret`. 303
-  turns each method but HEAD into GET; 301 and 302 do so for POST. 307 and 308 repeat the
-  request and need an attached body.
+- **Redirects.** At most `redirects`. Zero delivers the redirect itself. HTTPS never goes to
+  HTTP. A new origin drops `Authorization`, `Cookie`, `Proxy-Authorization` and every field
+  added with `secret`. 303 turns each method but HEAD into GET; 301 and 302 do so for POST. 307
+  and 308 repeat the request and need an attached body.
 - **Retries.** Only GET, HEAD, PUT, DELETE, OPTIONS, TRACE and calls marked `idempotent`, and
   only with a body that the client can replay. Connection failures, 429, 502, 503 and 504 count.
   Pauses use full jitter and respect `Retry-After`; a longer pause than the deadline allows
