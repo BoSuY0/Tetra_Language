@@ -61,8 +61,43 @@ func put(page: inout wire.Buffer, s: inout Shape, text: borrow String) -> void:
     wire.put_text(page, s.at, text)
     s.at += text.len
 
+// One character of a class. The numbers follow the code points.
+func member(page: inout wire.Buffer, s: inout Shape, which: Int) -> void:
+    let plain = " -01AB_ab"
+    if which == 9:
+        put(page, s, "é")
+        return
+    if which == 1:
+        put(page, s, "\\")
+    wire.put_byte(page, s.at, plain[which] as u8)
+    s.at += 1
+
+// A class of up to five characters, ranges and escapes in any order, which may overlap.
+func class(r: inout kit.Random, page: inout wire.Buffer, s: inout Shape) -> void:
+    put(page, s, "[")
+    if kit.below(r, 3) == 0:
+        put(page, s, "^")
+    for i in 0..<(1 + kit.below(r, 5)):
+        let pick = kit.below(r, 8)
+        if pick == 0:
+            put(page, s, "\\d")
+        else if pick == 1:
+            put(page, s, "\\W")
+        else:
+            let low = kit.below(r, 10)
+            member(page, s, low)
+            if pick > 4:
+                put(page, s, "-")
+                member(page, s, low + kit.below(r, 10 - low))
+    put(page, s, "]")
+
 func piece(r: inout kit.Random, page: inout wire.Buffer, s: inout Shape) -> void:
-    let pick = kit.below(r, 24)
+    var pick = kit.below(r, 28)
+    if pick > 23 && s.at < 300:
+        class(r, page, s)
+        return
+    if pick > 23:
+        pick = 0
     let letters = "abAB01_-"
     if pick < 12:
         wire.put_byte(page, s.at, letters[kit.below(r, 8)] as u8)
@@ -314,6 +349,35 @@ uses io:
     regex.close(re)
     return large < small * 24i64
 
+// Every one of 4000 repeats asks a class of 490 separate characters about each character.
+func crowded(page: inout wire.Buffer) -> Bool throws reject.Reject
+uses io:
+    var at = kit.put(page, 0, "(?:[")
+    for i in 0..<490:
+        at = pair(page, at, 0x100 + i * 2)
+    at = kit.put(page, at, "]{1000}){4}")
+    var re = try regex.compile(wire.view(page, 0, at), 0)
+    var end = 0
+    while end < 16384:
+        end = pair(page, end, 0x100 + (end * 7 + 489) % 490 * 2)
+    let start = kit.ticks()
+    let long = try regex.find(re, wire.view(page, 0, end), 0)
+    let time = (kit.ticks() - start) / 8192i64
+    // One character less than the pattern needs.
+    let short = try regex.find(re, wire.view(page, 0, 7998), 0)
+    kit.say("(?:[490 characters]{1000}){4}")
+    kit.report("  instructions", regex.program_size(re) as i64)
+    kit.report("  ns per byte", time / 2i64)
+    regex.close(re)
+    // About 0.2 ms. A walk through the whole class took more than 3 ms.
+    return long.found && long.end == 8000 && !short.found && time < 1500000i64
+
+// Write a character of two bytes.
+func pair(page: inout wire.Buffer, at: Int, scalar: Int) -> Int:
+    wire.put_byte(page, at, (0xc0 | scalar >> 6) as u8)
+    wire.put_byte(page, at + 1, (0x80 | scalar & 63) as u8)
+    return at + 2
+
 func timed(re: inout regex.Regex, page: inout wire.Buffer, size: Int) -> i64 throws reject.Reject
 uses io:
     for i in 0..<(size - 1):
@@ -353,4 +417,9 @@ uses alloc, io, link, mem:
                 false
         if !linear:
             return 2
+    let halved = catch crowded(page):
+        case _:
+            false
+    if !halved:
+        return 3
     return 0

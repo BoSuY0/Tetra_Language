@@ -99,6 +99,13 @@ test "regex classes, escapes and Unicode":
     expect find(".", "\xf0\x9f\x98\x80") == 4
     expect find("\\s\\S", "a b") == 103
 
+test "regex classes may list overlapping ranges in any order":
+    expect find("[zx-yb-da-ca]+", "wabcdxyz!") == 108
+    expect find("[^c-da-bb]+", "abxyzc") == 205
+    expect find("[9-90-0ф\\W]+", "a0 ф9b") == 106
+    expect find("[\\D0-9]+", "a0\nb") == 4
+    expect with("[ZY-Ya]+", regex.IGNORE_CASE, "xzyAb") == 104
+
 test "regex anchors and options":
     expect find("^a", "ba") == -1
     expect find("a$", "a\n") == -1

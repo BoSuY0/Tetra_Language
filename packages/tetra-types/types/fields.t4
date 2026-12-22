@@ -45,8 +45,9 @@ pub func reset(r: inout Report) -> void:
 pub func count(r: borrow Report) -> Int:
     return r.count + r.dropped
 
+// A closed report checked nothing, so it has not passed.
 pub func passed(r: borrow Report) -> Bool:
-    return count(r) == 0
+    return count(r) == 0 && r.page.status == 0
 
 func row_ptr(r: borrow Report, index: Int) -> *const Row:
     let size = sizeof(Row) as Int
@@ -85,7 +86,8 @@ pub func add(r: inout Report, field: borrow String, why: Reason) -> Bool:
     let end = write_name(r, start, start + MAX_NAME, field)
     return record(r, start, end, why)
 
-// Note a problem of one list item as "items[3].price". An empty field names the item.
+// Note a problem of one list item as "items[3].price". An empty field names the item. An index
+// below zero shows as "?".
 pub func add_item(
     r: inout Report,
     list: borrow String,
@@ -104,6 +106,9 @@ pub func add_item(
     var unit = 1000000000
     while unit > 1 && index / unit == 0:
         unit = unit / 10
+    if index < 0:
+        at = write_name(r, at, limit, "?")
+        unit = 0
     while unit > 0:
         wire.put_byte(r.page, at, (48 + index / unit % 10) as u8)
         at += 1

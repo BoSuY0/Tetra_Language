@@ -268,7 +268,35 @@ func class(re: inout Regex, p: inout Parser) -> Int throws Error:
             try add_range(re, low.scalar, high)
         else if peek(p) == 45 && wire.view_byte(p.text, p.at + 1) != 93:
             throw reject.of(Reason.malformed)
+    normalize(re, first)
     return try emit(re, op, first, re.ranges - first)
+
+// Sort the ranges of one class and join those that touch, so that a search can halve them.
+func normalize(re: inout Regex, first: Int) -> void:
+    let list = cells(re.sets, first * 2, (re.ranges - first) * 2)
+    let count = re.ranges - first
+    for i in 1..<count:
+        let low = word(list, i * 2)
+        let high = word(list, i * 2 + 1)
+        var k = i
+        while k > 0 && word(list, k * 2 - 2) > low:
+            put(list, k * 2, word(list, k * 2 - 2))
+            put(list, k * 2 + 1, word(list, k * 2 - 1))
+            k -= 1
+        put(list, k * 2, low)
+        put(list, k * 2 + 1, high)
+    var last = 0
+    for i in 1..<count:
+        let low = word(list, i * 2)
+        let high = word(list, i * 2 + 1)
+        if low <= word(list, last * 2 + 1) + 1:
+            if high > word(list, last * 2 + 1):
+                put(list, last * 2 + 1, high)
+        else:
+            last += 1
+            put(list, last * 2, low)
+            put(list, last * 2 + 1, high)
+    re.ranges = first + last + 1
 
 func group(re: inout Regex, p: inout Parser) -> Atom throws Error:
     if p.depth >= MAX_DEPTH:
@@ -557,11 +585,17 @@ struct List:
     saved: *mut i32
     count: Int
 
+// Find the first range that ends at or after the character. The ranges are in order.
 func in_set(run: borrow Run, first: Int, count: Int, c: Int) -> Bool:
-    for i in first..<(first + count):
-        if c >= word(run.sets, i * 2) && c <= word(run.sets, i * 2 + 1):
-            return true
-    return false
+    var low = first
+    var high = first + count
+    while low < high:
+        let middle = (low + high) / 2
+        if word(run.sets, middle * 2 + 1) < c:
+            low = middle + 1
+        else:
+            high = middle
+    return low < first + count && word(run.sets, low * 2) <= c
 
 // The matching loop reads single words: returning a Step is much slower.
 func consumes(run: borrow Run, op: Int, base: Int, c: Int) -> Bool:

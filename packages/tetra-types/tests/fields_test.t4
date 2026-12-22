@@ -101,6 +101,29 @@ uses io:
         return -1
     return total
 
+// Return "passed" or "refused" for a closed report, or what else is wrong.
+func closed() -> String throws Error
+uses io:
+    var r = try fields.open()
+    fields.add_item(r, "items", -12, "x", Reason.range)
+    let shown = fields.field_is(r, 0, "items[?].x")
+    fields.reset(r)
+    let empty = fields.passed(r)
+    fields.close(r)
+    fields.close(r)
+    if !shown || !empty || fields.add(r, "late", Reason.range):
+        return "wrong before closing"
+    fields.reset(r)
+    if fields.passed(r):
+        return "passed"
+    return "refused"
+
+test "a closed report never passes":
+    let said = catch closed():
+        case _:
+            "unavailable"
+    expect said == "refused"
+
 test "a report stays bounded and valid JSON":
     let total = catch crowded():
         case _:
