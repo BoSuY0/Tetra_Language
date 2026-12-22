@@ -164,6 +164,13 @@ test "decimal multiplication and division are exact or round once":
     expect product("1.005", "100.5", 2, "101.00") == "same"
     expect product("0.5", "0.5", 1, "0.2") == "same"
 
+// These quotients take the rare add-back step (D6) of algorithm D.
+test "decimal division corrects an overestimated quotient digit":
+    expect ratio("21698873421460004516541618607065655543", "39614081238685424734932745156",
+        0, Mode.down, "547756573") == "same"
+    expect ratio("8696524854185751975837662130671628954", "39614081257132168800215793205",
+        9, Mode.down, "219531150.999999999") == "same"
+
 // Source: java.math.RoundingMode, "Result of rounding input to one digit".
 test "decimal rounding modes match the published table":
     expect row("5.5", [6, 5, 6, 5, 6, 5, 6])

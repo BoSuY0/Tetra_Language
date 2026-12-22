@@ -109,7 +109,7 @@ pub func subtract(a: Money, b: Money) -> Money throws Error:
     return Money(amount: left, currency: unit)
 
 pub func compare(a: Money, b: Money) -> Int throws Error:
-    let _ = try matched(a, b)
+    try matched(a, b)
     return dec.compare(a.amount, b.amount)
 
 pub func negate(value: Money) -> Money:

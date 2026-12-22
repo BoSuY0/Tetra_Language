@@ -1,0 +1,259 @@
+// Civil dates and times, signed durations and UTC instants with nanoseconds.
+// The proleptic Gregorian range is 0000-01-01 to 9999-12-31. Leap seconds have no instant.
+module types.time
+
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import types.reject as reject
+
+pub struct Date:
+    year: Int
+    month: Int
+    day: Int
+
+pub struct Time:
+    hour: Int
+    minute: Int
+    second: Int
+    nanos: Int
+
+// A wall-clock reading without a zone or offset.
+pub struct Local:
+    pub date: Date
+    pub time: Time
+
+// Floor form: the value is seconds + nanos / 10^9 with nanos in 0..999999999.
+pub struct Duration:
+    seconds: i64
+    nanos: Int
+
+pub struct Moment:
+    seconds: i64
+    nanos: Int
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+const DAY: Int = 86400
+const GIGA: Int = 1000000000
+const FIRST_DAY: Int = -719528
+const LAST_DAY: Int = 2932896
+
+func first_second() -> i64:
+    return -62167219200i64
+
+func last_second() -> i64:
+    return 253402300799i64
+
+// Longer than the whole instant range, and far from i64 overflow.
+func longest() -> i64:
+    return 400000000000i64
+
+pub func leap_year(year: Int) -> Bool:
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+
+pub func days_in_month(year: Int, month: Int) -> Int:
+    if month == 2:
+        if leap_year(year):
+            return 29
+        return 28
+    if month == 4 || month == 6 || month == 9 || month == 11:
+        return 30
+    return 31
+
+pub func date(year: Int, month: Int, day: Int) -> Date throws Error:
+    if year < 0 || year > 9999 || month < 1 || month > 12 || day < 1 ||
+       day > days_in_month(year, month):
+        throw reject.of(Reason.range)
+    return Date(year: year, month: month, day: day)
+
+pub func time(hour: Int, minute: Int, second: Int, nanos: Int) -> Time throws Error:
+    if hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 ||
+       nanos < 0 || nanos >= GIGA:
+        throw reject.of(Reason.range)
+    return Time(hour: hour, minute: minute, second: second, nanos: nanos)
+
+pub func midnight() -> Time:
+    return Time(hour: 0, minute: 0, second: 0, nanos: 0)
+
+pub func year_of(value: Date) -> Int:
+    return value.year
+
+pub func month_of(value: Date) -> Int:
+    return value.month
+
+pub func day_of(value: Date) -> Int:
+    return value.day
+
+pub func hour_of(value: Time) -> Int:
+    return value.hour
+
+pub func minute_of(value: Time) -> Int:
+    return value.minute
+
+pub func second_of(value: Time) -> Int:
+    return value.second
+
+pub func nanos_of(value: Time) -> Int:
+    return value.nanos
+
+pub func seconds_of_day(value: Time) -> Int:
+    return value.hour * 3600 + value.minute * 60 + value.second
+
+// Count days from 1970-01-01. Years start in March, so the leap day comes last.
+pub func to_days(value: Date) -> Int:
+    var year = value.year + 400
+    var month = value.month - 3
+    if month < 0:
+        month += 12
+        year -= 1
+    let day = (153 * month + 2) / 5 + value.day - 1
+    return year * 365 + year / 4 - year / 100 + year / 400 + day - 865565
+
+pub func from_days(days: Int) -> Date throws Error:
+    if days < FIRST_DAY || days > LAST_DAY:
+        throw reject.of(Reason.range)
+    let at = calendar.from_unix(days as i64 * 86400i64)
+    return Date(year: at.year, month: at.month, day: at.day)
+
+pub func add_days(value: Date, days: Int) -> Date throws Error:
+    if days < -4000000 || days > 4000000:
+        throw reject.of(Reason.range)
+    return try from_days(to_days(value) + days)
+
+// Keep the day, or use the last day of a shorter month: 31 January + 1 is 28 February.
+pub func add_months(value: Date, months: Int) -> Date throws Error:
+    if months < -120000 || months > 120000:
+        throw reject.of(Reason.range)
+    let total = value.year * 12 + value.month - 1 + months
+    if total < 0:
+        throw reject.of(Reason.range)
+    let year = total / 12
+    let month = total % 12 + 1
+    var day = value.day
+    if day > days_in_month(year, month):
+        day = days_in_month(year, month)
+    return try date(year, month, day)
+
+// ISO 8601 weekday: Monday is 1 and Sunday is 7.
+pub func weekday(value: Date) -> Int:
+    return (to_days(value) + 719533) % 7 + 1
+
+pub func compare_dates(a: Date, b: Date) -> Int:
+    return to_days(a) - to_days(b)
+
+// Build a duration from whole seconds and extra nanoseconds of the same sign or not.
+pub func duration(seconds: i64, nanos: i64) -> Duration throws Error:
+    var extra = nanos / 1000000000i64
+    var left = (nanos % 1000000000i64) as Int
+    if left < 0:
+        left += GIGA
+        extra -= 1i64
+    if seconds < -longest() || seconds > longest() || seconds + extra < -longest() ||
+       seconds + extra > longest():
+        throw reject.of(Reason.overflow)
+    return Duration(seconds: seconds + extra, nanos: left)
+
+pub func from_seconds(seconds: i64) -> Duration throws Error:
+    return try duration(seconds, 0i64)
+
+pub func from_millis(millis: i64) -> Duration throws Error:
+    return try duration(millis / 1000i64, millis % 1000i64 * 1000000i64)
+
+// Round toward negative infinity.
+pub func whole_seconds(value: Duration) -> i64:
+    return value.seconds
+
+pub func subsecond_nanos(value: Duration) -> Int:
+    return value.nanos
+
+pub func add_durations(a: Duration, b: Duration) -> Duration throws Error:
+    return try duration(a.seconds + b.seconds, (a.nanos as i64) + b.nanos as i64)
+
+pub func subtract_durations(a: Duration, b: Duration) -> Duration throws Error:
+    return try duration(a.seconds - b.seconds, (a.nanos as i64) - b.nanos as i64)
+
+pub func scale_duration(value: Duration, factor: Int) -> Duration throws Error:
+    if value.seconds > longest() || value.seconds < -longest():
+        throw reject.of(Reason.overflow)
+    let seconds = value.seconds * factor as i64
+    if factor != 0 && seconds / factor as i64 != value.seconds:
+        throw reject.of(Reason.overflow)
+    return try duration(seconds, value.nanos as i64 * factor as i64)
+
+pub func compare_durations(a: Duration, b: Duration) -> Int:
+    return order(a.seconds, a.nanos, b.seconds, b.nanos)
+
+func order(a: i64, a_nanos: Int, b: i64, b_nanos: Int) -> Int:
+    if a < b || a == b && a_nanos < b_nanos:
+        return -1
+    if a == b && a_nanos == b_nanos:
+        return 0
+    return 1
+
+pub func from_unix(seconds: i64, nanos: Int) -> Moment throws Error:
+    if seconds < first_second() || seconds > last_second() || nanos < 0 || nanos >= GIGA:
+        throw reject.of(Reason.range)
+    return Moment(seconds: seconds, nanos: nanos)
+
+pub func unix_seconds(value: Moment) -> i64:
+    return value.seconds
+
+pub func moment_nanos(value: Moment) -> Int:
+    return value.nanos
+
+pub func unix_millis(value: Moment) -> i64:
+    return value.seconds * 1000i64 + (value.nanos / 1000000) as i64
+
+// Read the system clock.
+pub func now() -> Moment throws Error
+uses io:
+    var work = wire.allocate(16)
+    defer:
+        wire.close(work)
+    let raw = wire.write_ptr(work, 0, 16)
+    if work.status != 0 || linux.clock_gettime(0u64, raw) != 0i64:
+        throw reject.of(Reason.unavailable)
+    unsafe:
+        let words = raw as *const i64
+        return try from_unix(words.read(), __method.read(words.offset(1isize)) as Int)
+
+pub func add(value: Moment, delta: Duration) -> Moment throws Error:
+    var seconds = value.seconds + delta.seconds
+    var nanos = value.nanos + delta.nanos
+    if nanos >= GIGA:
+        nanos -= GIGA
+        seconds += 1i64
+    return try from_unix(seconds, nanos)
+
+// Return a - b.
+pub func between(a: Moment, b: Moment) -> Duration:
+    var seconds = a.seconds - b.seconds
+    var nanos = a.nanos - b.nanos
+    if nanos < 0:
+        nanos += GIGA
+        seconds -= 1i64
+    return Duration(seconds: seconds, nanos: nanos)
+
+pub func compare(a: Moment, b: Moment) -> Int:
+    return order(a.seconds, a.nanos, b.seconds, b.nanos)
+
+// Read the wall clock at a fixed offset in seconds east of UTC.
+pub func to_local(value: Moment, offset: Int) -> Local throws Error:
+    let at = calendar.from_unix(value.seconds + offset as i64)
+    if !at.valid || offset <= -100000 || offset >= 100000:
+        throw reject.of(Reason.range)
+    return Local(
+        date: Date(year: at.year, month: at.month, day: at.day),
+        time: Time(hour: at.hour, minute: at.minute, second: at.second, nanos: value.nanos)
+    )
+
+// Seconds from 1970-01-01T00:00:00 on the same wall clock.
+pub func local_seconds(value: Local) -> i64:
+    return to_days(value.date) as i64 * 86400i64 + seconds_of_day(value.time) as i64
+
+pub func from_local(value: Local, offset: Int) -> Moment throws Error:
+    if offset <= -100000 || offset >= 100000:
+        throw reject.of(Reason.range)
+    return try from_unix(local_seconds(value) - offset as i64, value.time.nanos)

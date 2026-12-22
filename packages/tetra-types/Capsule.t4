@@ -6,3 +6,4 @@ capsule TetraTypes:
     target "linux-x64"
     permission "io"
     permission "link"
+    permission "fs.read"

@@ -1,0 +1,301 @@
+// Compare every zone of the system database with glibc: offset, summer flag and
+// abbreviation at random instants, and the resolution of random wall-clock times.
+// Damaged copies of each file must be refused or stay within bounds.
+// Arguments: samples per zone, seed.
+module drivers.zone_glibc
+
+import drivers.kit as kit
+import lib.core.fs as fs
+import lib.core.wire as wire
+import types.reject as reject
+import types.time as time
+import types.zone as zone
+
+extern "C":
+    func setenv(name: *const u8, value: *const u8, replace: c_int) -> c_int
+
+extern "C":
+    func tzset() -> void
+
+extern "C":
+    func localtime_r(moment: *const i64, out: *mut u8) -> ptr
+
+struct Reading:
+    offset: Int
+    summer: Bool
+    name: *const u8
+
+struct Totals:
+    zones: Int
+    instants: Int
+    walls: Int
+    skipped: Int
+    repeated: Int
+    damaged: Int
+    refused: Int
+
+func reference(work: inout wire.Buffer, moment: i64) -> Reading
+uses io, link:
+    let out = wire.write_ptr(work, 0, 56)
+    let input = wire.write_ptr(work, 64, 8)
+    unsafe:
+        let cell = input as *mut i64
+        cell.write(moment)
+        localtime_r(input as *const i64, out)
+        let summer = __method.read(out.offset(32isize) as *const i32)
+        let offset = __method.read(out.offset(40isize) as *const i64)
+        let name = __method.read(out.offset(48isize) as *const usize)
+        return Reading(offset: offset as Int, summer: summer > 0, name: name as *const u8)
+
+func same_name(text: borrow wire.Buffer, end: Int, name: *const u8) -> Bool:
+    unsafe:
+        for i in 0..<end:
+            if __method.read(name.offset(i as isize)) as Int != wire.byte_at(text, i):
+                return false
+        return __method.read(name.offset(end as isize)) == 0u8
+
+func check_instant(
+    z: borrow zone.Zone,
+    moment: i64,
+    work: inout wire.Buffer,
+    text: inout wire.Buffer
+) -> Bool throws reject.Reject
+uses io, link:
+    let instant = try time.from_unix(moment, 0)
+    let mine = try zone.at(z, instant)
+    let other = reference(work, moment)
+    let end = try zone.write_abbreviation(z, instant, text, 0)
+    let utc = try time.from_local(mine.local, mine.offset)
+    return mine.offset == other.offset && mine.summer == other.summer &&
+        same_name(text, end, other.name) && time.compare(utc, instant) == 0
+
+// Collect the offsets glibc uses around the wall time and keep those that map back.
+func check_wall(
+    z: borrow zone.Zone,
+    wall: i64,
+    work: inout wire.Buffer,
+    totals: inout Totals
+) -> Bool throws reject.Reject
+uses io, link:
+    var low = 1000000
+    var high = -1000000
+    var count = 0
+    var last = 1000000
+    for step in 0..<19:
+        let offset = reference(work, wall + (step as i64 - 9i64) * 10800i64).offset
+        if offset != last && offset != low && offset != high:
+            let back = reference(work, wall - offset as i64)
+            if back.offset == offset:
+                count += 1
+                if offset < low:
+                    low = offset
+                if offset > high:
+                    high = offset
+        last = offset
+    let zero = try time.from_unix(wall, 0)
+    let local = try time.to_local(zero, 0)
+    let status = zone.status_of(z, local)
+    let first = try zone.resolve(z, local, zone.Choice.earlier)
+    let second = try zone.resolve(z, local, zone.Choice.later)
+    let common = try zone.resolve(z, local, zone.Choice.compatible)
+    if count == 0:
+        // The two answers lie on both sides of the gap, one gap apart.
+        totals.skipped += 1
+        let before = time.unix_seconds(first.instant) + first.offset as i64
+        let after = time.unix_seconds(second.instant) + second.offset as i64
+        return status == zone.Status.skipped && before < wall && after > wall &&
+            time.compare(common.instant, second.instant) == 0
+    let same = time.unix_seconds(first.instant) == wall - high as i64 &&
+        time.unix_seconds(second.instant) == wall - low as i64 &&
+        time.compare(common.instant, first.instant) == 0
+    if count == 1:
+        return status == zone.Status.unique && same
+    totals.repeated += 1
+    return status == zone.Status.repeated && same
+
+func failing(what: borrow String, name: wire.View, moment: i64) -> Bool
+uses io:
+    kit.show(name)
+    kit.report(what, moment)
+    return false
+
+func sample(
+    z: borrow zone.Zone,
+    name: wire.View,
+    r: inout kit.Random,
+    count: Int,
+    totals: inout Totals
+) -> Bool
+uses io, link:
+    var work = wire.allocate(128)
+    var text = wire.allocate(64)
+    defer:
+        wire.close(work)
+        wire.close(text)
+    var last = reference(work, -5000000000i64)
+    for i in 0..<count:
+        // 1810 to 2443, seconds apart.
+        let moment = (kit.bits(r) >> 1) as i64 % 20000000000i64 - 5050000000i64
+        let good = catch check_instant(z, moment, work, text):
+            case _:
+                false
+        if !good:
+            return failing(" differs at instant", name, moment)
+        totals.instants += 1
+        // Half of the wall times lie within three hours of a real change.
+        var wall = moment
+        if i % 2 == 0:
+            wall = near_change(work, moment, r)
+        let agreed = catch check_wall(z, wall, work, totals):
+            case _:
+                false
+        if !agreed:
+            return failing(" differs at wall time", name, wall)
+        totals.walls += 1
+    return true
+
+// Step by 20 days until the offset changes, then bisect.
+func near_change(work: inout wire.Buffer, from: i64, r: inout kit.Random) -> i64
+uses io, link:
+    var low = from
+    let offset = reference(work, from).offset
+    var step = 0
+    while step < 200 && reference(work, low + 1728000i64).offset == offset:
+        low += 1728000i64
+        step += 1
+    if step == 200:
+        return from + offset as i64
+    var high = low + 1728000i64
+    while high - low > 1i64:
+        let middle = (low + high) / 2i64
+        if reference(work, middle).offset == offset:
+            low = middle
+        else:
+            high = middle
+    return high + offset as i64 + (kit.below(r, 21600) - 10800) as i64
+
+func probe(bytes: wire.View, moment: i64) -> Int throws reject.Reject
+uses io:
+    var z = try zone.from_bytes(bytes)
+    let offset = catch touched(z, moment):
+        case _:
+            0
+    zone.close(z)
+    return offset
+
+func touched(z: borrow zone.Zone, moment: i64) -> Int throws reject.Reject:
+    let instant = try time.from_unix(moment, 0)
+    let value = try zone.at(z, instant)
+    let back = try zone.resolve(z, value.local, zone.Choice.compatible)
+    return back.offset
+
+// Flip bytes or truncate. The process must survive and offsets must stay legal.
+func damage(path: borrow []u8, r: inout kit.Random, totals: inout Totals) -> Bool
+uses alloc, io, mem:
+    var file = fs.open(path)
+    var data = core.make_u8(65536)
+    let size = fs.read(file, data, 0, 65536) as Int
+    fs.close(file)
+    if size < 44:
+        return false
+    var copy = wire.allocate(size)
+    defer:
+        wire.close(copy)
+    for round in 0..<40:
+        for i in 0..<size:
+            wire.put_byte(copy, i, data[i])
+        var length = size
+        if round % 4 == 0:
+            length = kit.below(r, size)
+        for i in 0..<(1 + kit.below(r, 3)):
+            wire.put_byte(copy, kit.below(r, size), kit.below(r, 256) as u8)
+        let moment = (kit.bits(r) >> 1) as i64 % 20000000000i64 - 5050000000i64
+        let offset = catch probe(wire.view(copy, 0, length), moment):
+            case _:
+                1000000
+        if offset == 1000000:
+            totals.refused += 1
+        else if offset < -89999 || offset > 93599:
+            return false
+        totals.damaged += 1
+    return true
+
+func one(name: wire.View, r: inout kit.Random, count: Int, totals: inout Totals) -> Bool
+uses alloc, io, link, mem:
+    var text = wire.allocate(256)
+    defer:
+        wire.close(text)
+    wire.put_text(text, 0, "/usr/share/zoneinfo/")
+    wire.put_view(text, 20, name)
+    wire.put_byte(text, 20 + name.len, 0u8)
+    let variable = "TZ\x00"
+    unsafe:
+        setenv(variable.ptr as *const u8, wire.read_ptr(text, 20, name.len + 1), 1)
+        tzset()
+    var z = catch zone.open(name):
+        case _:
+            zone.absent()
+    let good = sample(z, name, r, count, totals)
+    zone.close(z)
+    if !good:
+        return failing(" failed", name, 0i64)
+    var path = core.make_u8(21 + name.len)
+    for i in 0..<(21 + name.len):
+        path[i] = wire.byte_at(text, i) as u8
+    totals.zones += 1
+    return damage(path, r, totals)
+
+func field(text: borrow wire.Buffer, at: Int, size: Int) -> Int:
+    var end = at
+    while end < size && wire.byte_at(text, end) != 32 && wire.byte_at(text, end) != 10:
+        end += 1
+    return end
+
+func main() -> Int
+uses alloc, io, link, mem:
+    let list = "/usr/share/zoneinfo/tzdata.zi\x00"
+    var path = core.make_u8(list.len)
+    for i in 0..<list.len:
+        path[i] = list[i] as u8
+    var data = core.make_u8(262144)
+    let size = fs.read_file(path, data) as Int
+    if size <= 0:
+        return 2
+    var text = wire.allocate(262144)
+    for i in 0..<size:
+        wire.put_byte(text, i, data[i])
+    var r = kit.seeded(kit.setting(2, 20261222))
+    let count = kit.setting(1, 200)
+    var totals = Totals(
+        zones: 0,
+        instants: 0,
+        walls: 0,
+        skipped: 0,
+        repeated: 0,
+        damaged: 0,
+        refused: 0
+    )
+    var at = 0
+    while at < size:
+        let kind = wire.byte_at(text, at)
+        var start = at + 2
+        // "Z name offset..." or "L target name".
+        if wire.byte_at(text, at + 1) == 32 && (kind == 90 || kind == 76):
+            if kind == 76:
+                start = field(text, start, size) + 1
+            let end = field(text, start, size)
+            if !one(wire.view(text, start, end - start), r, count, totals):
+                return 1
+        while at < size && wire.byte_at(text, at) != 10:
+            at += 1
+        at += 1
+    kit.report("zones", totals.zones as i64)
+    kit.report("instants equal to glibc", totals.instants as i64)
+    kit.report("wall times equal to glibc", totals.walls as i64)
+    kit.report("of these skipped", totals.skipped as i64)
+    kit.report("of these repeated", totals.repeated as i64)
+    kit.report("damaged files", totals.damaged as i64)
+    kit.report("damaged files refused", totals.refused as i64)
+    if totals.zones < 400 || totals.skipped == 0 || totals.repeated == 0:
+        return 3
+    return 0
