@@ -1,0 +1,154 @@
+// A full descriptor table is a load condition, not the end of the service.
+// The origin may open two more descriptors. Four clients connect.
+module security_accept
+
+import backend_fixture as fx
+import h2peer as peer
+import lib.core.http.proxy as proxy
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import security_kit as kit
+import security_origin as origin
+
+var rest: [8]net.TcpStream
+
+func plain(cap: cap.io) -> Int
+uses io, link, runtime:
+    let peer = origin.start(false, 2, 1, cap)
+    var out = w.allocate(4096)
+    defer:
+        w.close(out)
+    var a = net.tcp_connect(net.loopback4(peer.port), 2000)
+    var b = net.tcp_connect(net.loopback4(peer.port), 2000)
+    var c = net.tcp_connect(net.loopback4(peer.port), 4000)
+    var d = net.tcp_connect(net.loopback4(peer.port), 4000)
+    defer:
+        net.close(a)
+        net.close(b)
+        net.close(c)
+        net.close(d)
+    if origin.ask(a, "/ok", out) < 0 || origin.ask(b, "/ok", out) < 0:
+        return kit.fail("HTTP/1 origin ended at the limit: ", kit.reap(peer.pid))
+    // Hold the exhausted state. A busy loop would use the one CPU second.
+    kit.pause(2500)
+    let alive = origin.ask(a, "/ok", out)
+    net.close(a)
+    net.close(b)
+    let next = origin.ask(c, "/ok", out)
+    let last = origin.ask(d, "/stop", out)
+    net.close(c)
+    net.close(d)
+    if alive < 0 || next < 0 || last < 0:
+        kit.kill(peer.pid, 9)
+        return kit.fail("exhausted HTTP/1 origin ended: ", kit.reap(peer.pid))
+    let code = kit.reap(peer.pid)
+    if code != 0:
+        return kit.fail("HTTP/1 origin shutdown: ", code)
+    return 0
+
+func secure(cap: cap.io) -> Int
+uses io, link, runtime:
+    if !fx.certificate("edge.key", "edge.pem"):
+        return 40
+    var ctx = tls.client_context("edge.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if !tls.offer_protocols(ctx, w.text_view("\x02h2")):
+        return 41
+    let server = origin.start(true, 1, 2, cap)
+    var a = peer.open(ctx, server.port)
+    if !peer.hello(a, 65535) || !peer.ask(a, 1, "/ok") || !peer.status(a, 1, 200) ||
+       !peer.body(a, 1, "ok"):
+        return kit.fail("first HTTP/2 session failed: ", kit.reap(server.pid))
+    var raw = net.tcp_connect(net.loopback4(server.port), 4000)
+    kit.pause(1500)
+    if !peer.ask(a, 3, "/ok") || !peer.status(a, 3, 200) || !peer.body(a, 3, "ok"):
+        return kit.fail("exhausted HTTP/2 origin ended: ", kit.reap(server.pid))
+    peer.close(a)
+    net.close(raw)
+    var b = peer.open(ctx, server.port)
+    if !peer.hello(b, 65535) || !peer.ask(b, 1, "/ok") || !peer.status(b, 1, 200) ||
+       !peer.body(b, 1, "ok") || !peer.ask(b, 3, "/stop"):
+        kit.kill(server.pid, 9)
+        return kit.fail("HTTP/2 admission did not recover: ", kit.reap(server.pid))
+    while peer.read(b):
+        kit.running(server.pid)
+    peer.close(b)
+    let code = kit.reap(server.pid)
+    if code != 0:
+        return kit.fail("HTTP/2 origin shutdown: ", code)
+    return 0
+
+func forward(listener: net.TcpListener, cap: cap.io) -> Int
+uses io, runtime:
+    kit.limit(0, 1i64)
+    // One queue, up to three scheduler descriptors and a few client pairs.
+    if !kit.limit(7, (origin.top() + 8) as i64):
+        return 60
+    let limits = proxy.Limits(
+        clients: 16,
+        head_bytes: 4096,
+        body_bytes: 1024,
+        idle_ms: 15000,
+        total_ms: 20000
+    )
+    return 100 - proxy.serve(listener, "accept.sock\x00", limits, cap)
+
+func relay(cap: cap.io) -> Int
+uses io, link, runtime:
+    unsafe:
+        linux.syscall1(87u64, "accept.sock\x00".ptr as u64)
+    let upstream = net.unix_listen("accept.sock\x00", 8, 0)
+    let server = origin.start_on(upstream, 0, false, -1, 5, cap)
+    var listener = net.tcp_listen(net.loopback4(0), 8, 0)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        kit.leave(forward(listener, cap))
+    net.close_listener(listener)
+    var out = w.allocate(4096)
+    defer:
+        w.close(out)
+    var a = net.tcp_connect(net.loopback4(port), 4000)
+    let first = origin.ask(a, "/ok", out)
+    for i in 0..<8:
+        rest[i] = net.tcp_connect(net.loopback4(port), 4000)
+    var b = net.tcp_connect(net.loopback4(port), 4000)
+    kit.pause(1500)
+    let live = kit.running(pid)
+    net.close(a)
+    for i in 0..<8:
+        var one = rest[i]
+        net.close(one)
+    let second = origin.ask(b, "/stop", out)
+    net.close(b)
+    kit.kill(pid, 9)
+    let code = kit.reap(pid)
+    let done = kit.reap(server.pid)
+    if first < 0 || !live || second < 0:
+        return kit.fail("exhausted proxy ended: ", code)
+    if done != 0:
+        return kit.fail("proxy upstream: ", done)
+    return 0
+
+func main() -> Int
+uses capability, io, link, runtime:
+    if !net.ignore_sigpipe():
+        return 90
+    let before = kit.descriptors()
+    var status = 0
+    unsafe:
+        let cap = core.cap_io()
+        status = plain(cap)
+        if status == 0:
+            status = secure(cap)
+        if status == 0:
+            status = relay(cap)
+    if status != 0:
+        return status
+    if kit.descriptors() != before:
+        return 91
+    print("accept: descriptor exhaustion stopped no HTTP/1, HTTP/2 or proxy\n")
+    return 0

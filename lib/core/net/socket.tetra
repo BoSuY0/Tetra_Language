@@ -55,6 +55,7 @@ const MSG_TRUNC: Int = 0x20
 const MSG_NOSIGNAL: Int = 0x4000
 const INET_WORK: Int = 32
 const UNIX_PATH_BYTES: Int = 108
+pub const ACCEPT_PAUSE_MS: i64 = 100i64
 
 // Address bytes are given in network order; the port is a host-order integer.
 pub func ipv4(address: u32, port: Int) -> SocketAddr:
@@ -362,6 +363,18 @@ uses io:
     if status != 0:
         return failed_stream(status)
     return accept_flags(listener, (SOCK_CLOEXEC | SOCK_NONBLOCK) as u64)
+
+// A listener outlives one failed accept. Zero means wait for readiness. One
+// means wait ACCEPT_PAUSE_MS, because a full descriptor table or a pending
+// network error keeps the listener readable. Other values are listener faults.
+pub func accept_retry(status: Int) -> Int:
+    if status == -linux.EAGAIN || status == -103:
+        return 0
+    if status == -1 || status == -12 || status == -23 || status == -24 || status == -64 ||
+       status == -71 || status == -92 || status == -100 || status == -101 || status == -105 ||
+       status == -112 || status == -113:
+        return 1
+    return status
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 func accept_flags(listener: borrow TcpListener, flags: u64) -> TcpStream

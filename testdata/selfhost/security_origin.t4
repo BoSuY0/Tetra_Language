@@ -1,0 +1,154 @@
+// A real loopback origin in its own process for the security regressions.
+// It has one handler table, no runtime tasks and an exact shutdown check.
+module security_origin
+
+import lib.core.http.encode as enc
+import lib.core.http.origin as origin
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.http2.server as h2
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+import security_kit as kit
+
+pub struct Origin:
+    pub pid: Int
+    pub port: Int
+
+const CLIENTS: Int = 8
+
+// Spare is the number of descriptors the origin may still open, or -1.
+func serve(listener: net.TcpListener, multiplex: Bool, spare: Int, cap: cap.io) -> Int
+uses io, link, runtime:
+    var b = srv.Bounds(connections: 0, streams: 0, body: 0, deadline_ms: 0, drain_ms: 0)
+    if multiplex:
+        b = srv.Bounds(connections: 2, streams: 4, body: 1024, deadline_ms: 1400, drain_ms: 1200)
+    let driver = h2.transport(b)
+    var q = r.open(CLIENTS + 1)
+    var state = w.empty()
+    let limits = http.Limits(head_bytes: 4096, body_bytes: 1024, timeout_ms: 20000)
+    let options = srv.Options(clients: CLIENTS, idle_ms: 15000, limits: limits)
+    var server = srv.open(listener, options, q)
+    var bytes = w.allocate(4096)
+    if bytes.status != 0 || server.status != 0:
+        return 20
+    if multiplex && !origin.start(server, q, state, driver):
+        return 21
+    if spare >= 0 && !kit.limit(7, (top() + 1 + spare) as i64):
+        return 22
+    var canceled = 0
+    var accepted = 0
+    while true:
+        var turn = srv.signal(0)
+        if multiplex:
+            turn = driver.drive(server, q, state, b, srv.POLL)
+        else:
+            turn = srv.poll(server, q)
+        if turn.kind == 0:
+            if r.wait_process(q, turn.event, cap) == 0:
+                accepted += 0
+            continue
+        if turn.kind == srv.DRAINED:
+            driver_close(server, q, state, driver, multiplex)
+            srv.close(server, q)
+            let left = r.active(q)
+            r.close(q)
+            w.close(bytes)
+            if left != 0:
+                return 23
+            return 0
+        if turn.kind == srv.CANCELED:
+            canceled += 1
+            continue
+        if turn.kind != srv.REQUEST:
+            return 24
+        let req = turn.request
+        accepted += 1
+        var size = 0
+        if srv.path_is(server, req, "/hold"):
+            continue
+        if srv.path_is(server, req, "/count"):
+            size = enc.unsigned(bytes, 0, accepted, 10)
+        else if srv.path_is(server, req, "/canceled"):
+            size = enc.unsigned(bytes, 0, canceled, 10)
+        else if srv.path_is(server, req, "/stop"):
+            if multiplex:
+                driver.drive(server, q, state, b, srv.STOP)
+            else:
+                srv.stop(server, q)
+        else:
+            w.put_text(bytes, 0, "ok")
+            size = 2
+        if srv.respond(server, q, req, 200, "text/plain", bytes, size) != 0:
+            return 25
+    return 26
+
+func driver_close(server: inout srv.Server, q: inout r.Queue, state: inout w.Buffer,
+    driver: srv.Transport,
+    multiplex: Bool) -> Int
+uses io, link:
+    if multiplex:
+        driver.drive(server, q, state, driver.bounds, srv.CLOSE)
+    return 0
+
+pub func top() -> Int
+uses io:
+    var last = 0
+    for fd in 0..<1024:
+        unsafe:
+            if linux.syscall2(72u64, fd as u64, 1u64) >= 0i64:
+                last = fd
+    return last
+
+pub func start(multiplex: Bool, spare: Int, cpu_seconds: Int, cap: cap.io) -> Origin
+uses io, link, runtime:
+    let listener = net.tcp_listen(net.loopback4(0), 64, 0)
+    return start_on(listener, net.local_port(listener), multiplex, spare, cpu_seconds, cap)
+
+pub func start_on(accepting: net.TcpListener, port: Int, multiplex: Bool, spare: Int,
+    cpu_seconds: Int,
+    cap: cap.io) -> Origin
+uses io, link, runtime:
+    var listener = accepting
+    if listener.status != 0:
+        return Origin(pid: -1, port: -1)
+    let pid = kit.fork()
+    if pid == 0:
+        kit.limit(0, cpu_seconds as i64)
+        kit.leave(serve(listener, multiplex, spare, cap))
+    net.close_listener(listener)
+    return Origin(pid: pid, port: port)
+
+// One request on an open plaintext connection. Return the body length after
+// checking the status line, or a negative value.
+pub func ask(stream: borrow net.TcpStream, path: borrow String, out: inout w.Buffer) -> Int
+uses io:
+    var line = w.allocate(512)
+    defer:
+        w.close(line)
+    w.put_text(line, 0, "GET ")
+    w.put_text(line, 4, path)
+    let tail = " HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    w.put_text(line, 4 + path.len, tail)
+    let size = 4 + path.len + tail.len
+    unsafe:
+        let fd = net.descriptor(stream) as i64
+        if linux.write(fd, w.read_ptr(line, 0, size), size as usize) != size as i64:
+            return -1
+        let got = linux.read(fd, w.write_ptr(out, 0, 4096), 4096usize) as Int
+        if got < 16 || !w.equals_text(out, 0, "HTTP/1.1 200 OK\r\n"):
+            return -2
+        return got
+
+// The decimal body of a response read by ask.
+pub func number(out: borrow w.Buffer, size: Int) -> Int:
+    var at = size
+    while at > 0 && w.byte_at(out, at - 1) >= 48 && w.byte_at(out, at - 1) <= 57:
+        at -= 1
+    var value = 0
+    while at < size:
+        value = value * 10 + w.byte_at(out, at) - 48
+        at += 1
+    return value

@@ -204,7 +204,12 @@ func accept(
 uses io, link:
     var sock = srv.accept_stream(web)
     if sock.status != 0:
-        return sock.status == -linux.EAGAIN || sock.status == -103
+        let retry = net.accept_retry(sock.status)
+        if retry == 1:
+            let until = r.now(q) + net.ACCEPT_PAUSE_MS
+            hub.listen = r.watch(q, 0, -1, 0, until).token
+            return hub.listen != 0u64
+        return retry == 0
     for i in 0..<b.connections:
         if peer(state, i).phase == FREE:
             var p = attach(hub.ctx, sock, b, i, r.now(q))

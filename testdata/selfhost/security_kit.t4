@@ -61,8 +61,19 @@ uses io:
     unsafe:
         return linux.syscall1(231u64, code as u64) as Int
 
-// Return the exit code, or 1000 plus the signal.
+// Return the exit code, or 1000 plus the signal. A child that needs more than
+// ten seconds is killed and reports signal 9.
 pub func reap(pid: Int) -> Int
+uses io:
+    for i in 0..<1000:
+        let code = outcome(pid, 1)
+        if code != 2000:
+            return code
+        pause(10)
+    kill(pid, 9)
+    return outcome(pid, 0)
+
+func outcome(pid: Int, options: Int) -> Int
 uses io:
     var word = w.allocate(8)
     defer:
@@ -71,8 +82,10 @@ uses io:
         let at = w.write_ptr(word, 0, 8) as *mut i32
         var got = -4i64
         while got == -4i64:
-            got = linux.syscall4(61u64, pid as u64, at as u64, 0u64, 0u64)
+            got = linux.syscall4(61u64, pid as u64, at as u64, options as u64, 0u64)
         let status = at.read() as Int
+        if got == 0i64:
+            return 2000
         if got != pid as i64:
             return -1
         if (status & 127) != 0:
@@ -83,3 +96,19 @@ pub func kill(pid: Int, signal: Int) -> Int
 uses io:
     unsafe:
         return linux.syscall2(62u64, pid as u64, signal as u64) as Int
+
+pub func pause(ms: Int) -> Int
+uses io:
+    unsafe:
+        return linux.syscall3(7u64, 0u64, 0u64, ms as u64) as Int
+
+// Do not collect the result. The caller still owns the child.
+pub func running(pid: Int) -> Bool
+uses io:
+    var info = w.allocate(128)
+    defer:
+        w.close(info)
+    unsafe:
+        let at = w.write_ptr(info, 0, 128) as *mut i32
+        let got = linux.syscall5(247u64, 1u64, pid as u64, at as u64, 0x1000005u64, 0u64)
+        return got == 0i64 && at.read() == 0
