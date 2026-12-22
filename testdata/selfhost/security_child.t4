@@ -1,0 +1,63 @@
+// A server ignores SIGPIPE and blocks SIGTERM. A program that it starts must
+// not inherit either. Such a program outlives its reader and ignores a stop.
+module security_child
+
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import security_kit as kit
+
+// Return the signal that ended the child, or minus one after two seconds.
+func ending(child: inout proc.Child) -> Int
+uses io:
+    var time = w.allocate(64)
+    defer:
+        w.close(time)
+    let until = clock.now_ms(time) + 2000i64
+    let timely = clock.until(time, proc.identity_descriptor(child), clock.READ, until) == 0
+    if !timely:
+        proc.kill(child, 9)
+    let status = proc.wait(child)
+    if !timely:
+        return -1
+    return status.signal
+
+func writer() -> Int
+uses io, link:
+    var cmd = proc.command("/usr/bin/sh")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "-c")
+    proc.arg(cmd, "while :; do echo x; done 2>/dev/null")
+    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    if child.status != 0:
+        return -2
+    proc.close_stdout(child)
+    return ending(child)
+
+func sleeper() -> Int
+uses io, link:
+    var cmd = proc.command("/usr/bin/sleep")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "10")
+    var child = proc.spawn(cmd, 0)
+    if child.status != 0 || proc.kill(child, 15) != 0:
+        return -2
+    return ending(child)
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        if !net.ignore_sigpipe() || core.shutdown_fd(core.cap_io()) < 0:
+            return 90
+    let pipe = writer()
+    let stop = sleeper()
+    kit.say("writer without a reader ended by signal: ", pipe)
+    kit.say("stopped program ended by signal: ", stop)
+    if pipe != 13:
+        return 1
+    if stop != 15:
+        return 2
+    return 0

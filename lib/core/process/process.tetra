@@ -323,6 +323,20 @@ uses io:
         return result as Int
     return 0
 
+// The parent may ignore SIGPIPE and block SIGINT and SIGTERM for its own use.
+// An inherited copy would hide a closed pipe or a stop request from the program.
+func default_signals(scratch: *mut u8) -> Int
+uses io:
+    unsafe:
+        let words = scratch as *mut i64
+        for i in 0..<4:
+            words.offset(i as isize).write(0i64)
+        // rt_sigaction(SIGPIPE, SIG_DFL), then rt_sigprocmask(SIG_SETMASK, none).
+        let action = linux.syscall4(13u64, 13u64, scratch as u64, 0u64, 8u64)
+        if action != 0i64:
+            return action as Int
+        return linux.syscall4(14u64, 2u64, scratch as u64, 0u64, 8u64) as Int
+
 func exec_child(
     launch: inout wire.Buffer,
     input: Pipe,
@@ -352,6 +366,8 @@ uses io:
             let scratch = wire.write_ptr(launch, LAUNCH_BYTES, admission.BYTES)
             let exe = first.read() as *const u8
             status = admission.claim(scratch, exe, false)
+            if status >= 0:
+                status = default_signals(scratch)
             if status >= 0:
                 status = linux.syscall3(59u64, exe as u64, argv as u64, envp as u64) as Int
         let payload = wire.write_ptr(launch, 0, 4) as *mut i32
