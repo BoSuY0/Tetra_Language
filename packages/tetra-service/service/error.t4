@@ -1,0 +1,112 @@
+// Typed request failures and their public responses. A response names a stable code
+// and, for a rejected input, the field. It never repeats a value or a driver message.
+module service.error
+
+import lib.core.http.client as client
+import lib.core.net.reactor as r
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pool
+import lib.core.service.fault as fault
+
+pub enum Reason:
+    case invalid
+    case unauthorized
+    case forbidden
+    case missing
+    case conflict
+    case too_large
+    case unsupported
+    case limited
+    case overloaded
+    case unavailable
+    case deadline
+    case upstream
+    case unknown_outcome
+    case internal
+
+pub struct Problem:
+    pub reason: Reason
+    pub field: Int
+    pub cause: Int
+
+pub enum Error:
+    case rejected(Problem)
+
+pub struct Response:
+    pub status: Int
+    pub code: String
+    pub retry: Bool
+
+pub func reject(reason: Reason) -> Error:
+    return Error.rejected(Problem(reason: reason, field: 0, cause: 0))
+
+// Name the offending input by the application's field number.
+pub func invalid(field: Int, cause: Int) -> Error:
+    return Error.rejected(Problem(reason: Reason.invalid, field: field, cause: cause))
+
+pub func internal(cause: Int) -> Problem:
+    return Problem(reason: Reason.internal, field: 0, cause: cause)
+
+// Classify a failed library operation. Statement errors stay internal: the driver does
+// not expose SQLSTATE, so detect conflicts in SQL, for example with ON CONFLICT.
+pub func describe(op: fault.Operation, cause: Int) -> Problem:
+    var reason = Reason.internal
+    if cause == client.BUSY:
+        reason = Reason.overloaded
+    else if cause == client.UNKNOWN_OUTCOME:
+        reason = Reason.upstream
+    else:
+        let known = fault.describe(op, cause)
+        match known.kind:
+            case fault.Kind.timeout:
+                reason = Reason.unavailable
+            case fault.Kind.unavailable:
+                reason = Reason.unavailable
+            case fault.Kind.full:
+                reason = Reason.overloaded
+            case fault.Kind.stale:
+                reason = Reason.unavailable
+            case fault.Kind.unknown:
+                reason = Reason.unknown_outcome
+            case _:
+                reason = Reason.internal
+    if cause == r.TIMEOUT:
+        reason = Reason.deadline
+    // More rows or bytes than the handler allowed is a bug in its limit, not load.
+    if cause == pg.CAPACITY:
+        reason = Reason.internal
+    // Losing the session says nothing about the statement. The host never replays it.
+    if cause == pg.IO || cause == pg.END || cause == pool.DISCARDED || cause == pool.EMPTY:
+        reason = Reason.unavailable
+    return Problem(reason: reason, field: 0, cause: cause)
+
+pub func response(problem: Problem) -> Response:
+    match problem.reason:
+        case Reason.invalid:
+            return Response(status: 400, code: "invalid_input", retry: false)
+        case Reason.unauthorized:
+            return Response(status: 401, code: "unauthorized", retry: false)
+        case Reason.forbidden:
+            return Response(status: 403, code: "forbidden", retry: false)
+        case Reason.missing:
+            return Response(status: 404, code: "not_found", retry: false)
+        case Reason.conflict:
+            return Response(status: 409, code: "conflict", retry: false)
+        case Reason.too_large:
+            return Response(status: 413, code: "too_large", retry: false)
+        case Reason.unsupported:
+            return Response(status: 415, code: "unsupported_media_type", retry: false)
+        case Reason.limited:
+            return Response(status: 429, code: "rate_limited", retry: true)
+        case Reason.overloaded:
+            return Response(status: 503, code: "overloaded", retry: true)
+        case Reason.unavailable:
+            return Response(status: 503, code: "unavailable", retry: true)
+        case Reason.deadline:
+            return Response(status: 504, code: "deadline_exceeded", retry: false)
+        case Reason.upstream:
+            return Response(status: 502, code: "upstream_failed", retry: false)
+        case Reason.unknown_outcome:
+            return Response(status: 500, code: "unknown_outcome", retry: false)
+        case Reason.internal:
+            return Response(status: 500, code: "internal", retry: false)

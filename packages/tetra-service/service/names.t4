@@ -1,0 +1,138 @@
+// Resolve one configured host: an IPv4 literal, /etc/hosts, then a direct A and AAAA
+// query to the first IPv4 server in /etc/resolv.conf. The answer has a deadline and
+// needs no C library call. Search domains are not applied, so configure full names.
+module service.names
+
+import lib.core.net.dns as dns
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import service.config as config
+
+pub const NOT_FOUND: Int = -1
+const FILE_BYTES: Int = 262144
+
+func absent() -> net.AddressResult:
+    return net.AddressResult(address: net.loopback4(0), status: NOT_FOUND)
+
+func found(address: net.SocketAddr) -> net.AddressResult:
+    return net.AddressResult(address: address, status: 0)
+
+func blank(b: Int) -> Bool:
+    return b == 32 || b == 9
+
+func lower(b: Int) -> Int:
+    if b >= 65 && b <= 90:
+        return b + 32
+    return b
+
+func equal(data: borrow wire.Buffer, at: Int, size: Int, name: wire.View) -> Bool:
+    if size != name.len:
+        return false
+    for i in 0..<size:
+        if lower(wire.byte_at(data, at + i)) != lower(wire.view_byte(name, i)):
+            return false
+    return true
+
+// Return the IPv4 address of the first matching line of a hosts file.
+pub func hosts(data: borrow wire.Buffer, size: Int, name: wire.View, port: Int)
+-> net.AddressResult:
+    var at = 0
+    while at < size:
+        var end = at
+        while end < size && wire.byte_at(data, end) != 10:
+            end += 1
+        var bits = 0u32
+        var word = 0
+        var i = at
+        while i < end && wire.byte_at(data, i) != 35:
+            if blank(wire.byte_at(data, i)):
+                i += 1
+                continue
+            let start = i
+            while i < end && !blank(wire.byte_at(data, i)) && wire.byte_at(data, i) != 35:
+                i += 1
+            if word == 0:
+                if !config.quad(wire.view(data, start, i - start), bits):
+                    break
+            else if equal(data, start, i - start, name):
+                return found(net.ipv4(bits, port))
+            word += 1
+        at = end + 1
+    return absent()
+
+// Return the first IPv4 name server of a resolver configuration.
+pub func server(data: borrow wire.Buffer, size: Int) -> net.AddressResult:
+    let key = "nameserver"
+    var at = 0
+    while at < size:
+        var end = at
+        while end < size && wire.byte_at(data, end) != 10:
+            end += 1
+        if end - at > key.len && wire.equals_text(data, at, key) &&
+           blank(wire.byte_at(data, at + key.len)):
+            var from = at + key.len
+            while from < end && blank(wire.byte_at(data, from)):
+                from += 1
+            var to = from
+            while to < end && !blank(wire.byte_at(data, to)):
+                to += 1
+            var bits = 0u32
+            if config.quad(wire.view(data, from, to - from), bits):
+                return found(net.ipv4(bits, 53))
+        at = end + 1
+    return absent()
+
+func lookup(
+    from: net.SocketAddr,
+    host: wire.View,
+    port: Int,
+    ipv6: Bool,
+    work: inout wire.Buffer,
+    until: i64
+) -> net.AddressResult
+uses alloc, io, mem:
+    var bytes = core.make_u8(host.len)
+    for i in 0..<host.len:
+        bytes[i] = wire.view_byte(host, i) as u8
+    unsafe:
+        let label = core.string_view_u8_unchecked(bytes)
+        var request = dns.start(from, label, port, ipv6, until)
+        var result = absent()
+        while request.status == 0:
+            let time = clock.now_ms(work)
+            let answer = dns.step(request, time)
+            if answer.status == dns.PENDING:
+                clock.until(work, dns.descriptor(request), answer.interest, until)
+                continue
+            if answer.status == 0:
+                result = found(answer.address)
+            break
+        dns.close(request)
+        return result
+
+// Block for at most the timeout. Call at process start, before serving.
+pub func resolve(host: wire.View, port: Int, timeout_ms: Int) -> net.AddressResult
+uses alloc, io, mem:
+    var bits = 0u32
+    if config.quad(host, bits):
+        return found(net.ipv4(bits, port))
+    var data = wire.allocate(FILE_BYTES)
+    defer:
+        wire.close(data)
+    let size = config.contents(wire.text_view("/etc/hosts\x00"), data)
+    if size > 0:
+        let local = hosts(data, size, host, port)
+        if local.status == 0:
+            return local
+    let length = config.contents(wire.text_view("/etc/resolv.conf\x00"), data)
+    if length <= 0:
+        return absent()
+    let from = server(data, length)
+    if from.status != 0:
+        return absent()
+    let until = clock.now_ms(data) + timeout_ms as i64
+    let first = lookup(from.address, host, port, false, data, until)
+    if first.status == 0:
+        return first
+    return lookup(from.address, host, port, true, data, until)

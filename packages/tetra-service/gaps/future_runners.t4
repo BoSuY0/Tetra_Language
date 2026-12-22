@@ -1,0 +1,23 @@
+// Limit: at most four futures of one process can be suspended at a time, because
+// four runner fibers drain the queue and a suspended future keeps its runner.
+// Expected with one runner per task: about 50 ms for 64 sleepers. Exit 0 means the
+// limit still exists, 1 means it has been lifted.
+module gaps.future_runners
+
+async func sleeper(ms: Int) -> Int
+uses runtime:
+    return core.sleep_ms(ms)
+
+async func main() -> Int
+uses io, runtime, tasks:
+    let start = core.time_now_ms()
+    let scope = core.task_scope_open(-1)
+    for i in 0..<64:
+        let job = core.start_async(scope, sleeper(50))
+    if core.task_scope_close(scope) != 0:
+        return 2
+    let elapsed = core.time_now_ms() - start
+    if elapsed < 400:
+        return 1
+    print("64 sleepers of 50 ms took more than 400 ms\n")
+    return 0

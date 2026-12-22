@@ -1,0 +1,377 @@
+// Disposable local peers for the package drivers: a private PostgreSQL cluster with
+// TLS and SCRAM, throwaway certificates and supervised children. Run once per fresh
+// 0700 directory. No secret appears in an argument list or a log line.
+module drivers.fixture
+
+import lib.core.base64 as b64
+import lib.core.crypto.random as random
+import lib.core.http.encode as enc
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+pub struct Fixture:
+    pub port: Int
+    pub cluster: proc.Child
+    pub running: Bool
+    secret: w.Buffer
+    pub trust: tls.Context
+    pub sql: pg.Connection
+    pub lock: pg.Connection
+    pub scratch: w.Buffer
+    pub status: Int
+
+pub func note(label: borrow String, value: i64) -> void
+uses io:
+    var line = w.allocate(256)
+    defer:
+        w.close(line)
+    w.put_text(line, 0, label)
+    w.put_text(line, label.len, " ")
+    let end = digits(line, label.len + 1, value)
+    w.put_text(line, end, "\n")
+    linux.write(1i64, w.read_ptr(line, 0, end + 1), (end + 1) as usize)
+
+pub func digits(out: inout w.Buffer, at: Int, value: i64) -> Int:
+    if value < 0i64:
+        w.put_text(out, at, "-")
+        return digits(out, at + 1, -value)
+    var end = at
+    if value >= 10i64:
+        end = digits(out, at, value / 10i64)
+    w.put_byte(out, end, (48 + (value % 10i64) as Int) as u8)
+    return end + 1
+
+pub func create(name: borrow String, bytes: w.View) -> Bool
+uses io:
+    if !w.c_string(w.text_view(name)) || !w.valid_view(bytes):
+        return false
+    unsafe:
+        let flags = linux.O_CREAT | linux.O_WRONLY | linux.O_CLOEXEC | linux.O_NOFOLLOW | 512
+        let fd = linux.openat(-100i64, name.ptr as *const u8, flags as u64, 384u32)
+        if fd < 0i64:
+            return false
+        let n = linux.write(fd, bytes.data, bytes.len as usize)
+        return linux.close(fd) == 0i64 && n == bytes.len as i64
+
+pub func remove(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall1(87u64, name.ptr as u64) == 0i64
+
+pub func command(path: borrow String) -> proc.Command
+uses io:
+    var cmd = proc.command(path)
+    proc.inherit_environment(cmd, false)
+    proc.env(cmd, "LC_ALL", "C")
+    return cmd
+
+pub func run(cmd: inout proc.Command) -> Bool
+uses io, link:
+    var stdout = w.allocate(65536)
+    var stderr = w.allocate(65536)
+    defer:
+        w.close(stdout)
+        w.close(stderr)
+        proc.close_command(cmd)
+    let result = capture.output_group(cmd, stdout, stderr, 25000)
+    let ok = result.status == 0 && result.exit.status == 0 && result.exit.code == 0 &&
+        result.exit.signal == 0
+    if !ok && result.stderr_len > 0:
+        let size = result.stderr_len
+        linux.write(2i64, w.read_ptr(stderr, 0, size), size as usize)
+    return ok
+
+pub func certificate(key: borrow String, pem: borrow String, host: borrow String) -> Bool
+uses io, link:
+    var cmd = command("/usr/bin/openssl")
+    proc.arg(cmd, "req")
+    proc.arg(cmd, "-x509")
+    proc.arg(cmd, "-nodes")
+    proc.arg(cmd, "-newkey")
+    proc.arg(cmd, "ec")
+    proc.arg(cmd, "-pkeyopt")
+    proc.arg(cmd, "ec_paramgen_curve:prime256v1")
+    proc.arg(cmd, "-days")
+    proc.arg(cmd, "2")
+    proc.arg(cmd, "-subj")
+    proc.arg(cmd, "/CN=tetra-service-fixture")
+    proc.arg(cmd, "-addext")
+    proc.arg(cmd, host)
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, key)
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, pem)
+    return run(cmd)
+
+func initialize(f: inout Fixture) -> Bool
+uses io, link:
+    if random.fill_raw(w.write_ptr(f.scratch, 0, 48), 48) != 48:
+        return false
+    let bytes = w.read_ptr(f.scratch, 0, 48)
+    if b64.encode(bytes, 48, w.write_ptr(f.secret, 0, 64), 64) != 64:
+        return false
+    if !create("db.pass\x00", w.view(f.secret, 0, 64)):
+        return false
+    var cmd = command("/usr/bin/initdb")
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-U")
+    proc.arg(cmd, "tetra_service")
+    proc.arg(cmd, "--auth=scram-sha-256")
+    proc.arg(cmd, "--pwfile=db.pass")
+    proc.arg(cmd, "--no-locale")
+    proc.arg(cmd, "--no-sync")
+    proc.arg(cmd, "-E")
+    proc.arg(cmd, "UTF8")
+    if !run(cmd):
+        return false
+    let policy = "hostssl all all 127.0.0.1/32 scram-sha-256\n"
+    return create("allow.conf\x00", w.text_view(policy))
+
+func set(cmd: inout proc.Command, value: borrow String) -> Int:
+    proc.arg(cmd, "-c")
+    return proc.arg(cmd, value)
+
+pub func number_arg(cmd: inout proc.Command, scratch: inout w.Buffer, value: Int) -> Int:
+    let end = enc.unsigned(scratch, 0, value, 10)
+    return proc.arg_view(cmd, w.view(scratch, 0, end))
+
+func database(f: inout Fixture) -> proc.Child
+uses io, link:
+    var cmd = command("/usr/bin/postgres")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-p")
+    number_arg(cmd, f.scratch, f.port)
+    set(cmd, "listen_addresses=127.0.0.1")
+    set(cmd, "unix_socket_directories=")
+    set(cmd, "hba_file=allow.conf")
+    set(cmd, "ssl=on")
+    set(cmd, "ssl_cert_file=../ca.pem")
+    set(cmd, "ssl_key_file=../db.key")
+    set(cmd, "ssl_min_protocol_version=TLSv1.3")
+    set(cmd, "log_min_messages=panic")
+    set(cmd, "log_min_error_statement=panic")
+    set(cmd, "client_connection_check_interval=50ms")
+    set(cmd, "max_connections=60")
+    set(cmd, "shared_buffers=64MB")
+    set(cmd, "idle_in_transaction_session_timeout=20s")
+    return proc.spawn_group(cmd, 0)
+
+pub func connection(f: borrow Fixture) -> pg.Connection
+uses io, link:
+    let options = pg.Options(
+        endpoint: net.loopback4(f.port),
+        timeout_ms: 20000,
+        frame_bytes: 65536
+    )
+    let secret = w.read_ptr(f.secret, 0, 64)
+    return pg.open(options, f.trust, "localhost\x00", "tetra_service", "postgres", secret, 64)
+
+func ready(f: inout Fixture) -> Bool
+uses io, link:
+    let deadline = clock.now_ms(f.scratch) + 10000i64
+    while clock.now_ms(f.scratch) < deadline:
+        f.sql = connection(f)
+        if f.sql.status == 0:
+            f.lock = connection(f)
+            return f.lock.status == 0
+        pg.close(f.sql)
+        let soon = clock.now_ms(f.scratch) + 20i64
+        let fd = proc.identity_descriptor(f.cluster)
+        if clock.until(f.scratch, fd, clock.READ, soon) == 0:
+            return false
+    return false
+
+// Return true only for a timely exit with the expected status.
+pub func stopped(child: inout proc.Child, signal: Int, expected: Int, timeout: Int) -> Bool
+uses io:
+    var data = w.allocate(64)
+    defer:
+        w.close(data)
+    let fd = proc.identity_descriptor(child)
+    if fd < 0:
+        return false
+    if signal > 0:
+        proc.kill(child, signal)
+    let until = clock.now_ms(data) + timeout as i64
+    let timely = clock.until(data, fd, clock.READ, until) == 0
+    if !timely:
+        proc.kill(child, 9)
+    let status = proc.wait(child)
+    proc.close_stdin(child)
+    proc.close_stdout(child)
+    proc.close_stderr(child)
+    let good = timely && status.status == 0 && status.code == expected && status.signal == 0
+    if !good:
+        note("child exit code", status.code as i64)
+        note("child exit signal", status.signal as i64)
+    return good
+
+pub func stop_database(f: inout Fixture) -> Bool
+uses io, link:
+    if !f.running:
+        return true
+    pg.close(f.lock)
+    pg.close(f.sql)
+    f.running = false
+    return stopped(f.cluster, 2, 0, 10000)
+
+pub func start_database(f: inout Fixture) -> Bool
+uses io, link:
+    if f.running:
+        return false
+    f.cluster = database(f)
+    f.running = f.cluster.status == 0
+    return f.running && ready(f)
+
+pub func open() -> Fixture
+uses io, link:
+    linux.syscall1(95u64, 63u64)
+    var f = Fixture(
+        port: 0,
+        cluster: proc.spawn(proc.command(""), 0),
+        running: false,
+        secret: w.allocate(64),
+        trust: tls.closed_context(),
+        sql: pg.closed_connection(),
+        lock: pg.closed_connection(),
+        scratch: w.allocate(8192),
+        status: 1
+    )
+    if !net.ignore_sigpipe() || !initialize(f):
+        return f
+    if !certificate("db.key", "ca.pem", "subjectAltName=DNS:localhost") ||
+       !certificate("peer.key", "peer.pem", "subjectAltName=DNS:peer.test"):
+        return f
+    f.trust = tls.client_context("ca.pem\x00")
+    f.port = free_port()
+    if f.port <= 0 || f.trust.status != 0 || !start_database(f):
+        return f
+    f.status = 0
+    return f
+
+pub func free_port() -> Int
+uses io:
+    var reserve = net.tcp_listen(net.loopback4(0), 1, 100)
+    let port = net.local_port(reserve)
+    net.close_listener(reserve)
+    return port
+
+pub func close(f: inout Fixture) -> Bool
+uses io, link:
+    let clean = stop_database(f)
+    remove("db.key\x00")
+    remove("peer.key\x00")
+    remove("db.pass\x00")
+    w.clear(f.secret, 0, 64)
+    w.close(f.secret)
+    w.close(f.scratch)
+    tls.close_context(f.trust)
+    return clean
+
+pub func statement(db: inout pg.Connection, sql: borrow String) -> Bool
+uses io, link:
+    var args = pg.parameters(128)
+    defer:
+        pg.close_parameters(args)
+    return pg.query(db, sql, args) == 0 && pg.next_row(db) == 0
+
+pub func scalar(db: inout pg.Connection, sql: borrow String, out: inout w.Buffer) -> Int
+uses io, link:
+    var args = pg.parameters(128)
+    defer:
+        pg.close_parameters(args)
+    if pg.query(db, sql, args) != 0 || pg.next_row(db) != 1 || pg.column_count(db) != 1:
+        return -1
+    let result = pg.copy_column(db, 0, out, 0)
+    if pg.next_row(db) != 0 || result.is_null || result.status != 0:
+        return -1
+    return result.length
+
+pub func check(db: inout pg.Connection, sql: borrow String, value: borrow String) -> Bool
+uses io, link:
+    var out = w.allocate(4096)
+    defer:
+        w.close(out)
+    let size = scalar(db, sql, out)
+    let same = size == value.len && w.equals_text(out, 0, value)
+    return same
+
+pub func until(f: inout Fixture, sql: borrow String, value: borrow String, ms: Int) -> Bool
+uses io, link:
+    let due = clock.now_ms(f.scratch) + ms as i64
+    while clock.now_ms(f.scratch) < due:
+        if check(f.sql, sql, value):
+            return true
+        pause(f.scratch, 2)
+    return false
+
+pub func pause(scratch: inout w.Buffer, ms: Int) -> void
+uses io:
+    linux.syscall3(7u64, 0u64, 0u64, ms as u64)
+
+// Read one decimal field of a /proc/PID file, such as "VmRSS:". Return -1 if absent.
+pub func measure(pid: Int, file: borrow String, field: borrow String) -> i64
+uses io:
+    var data = w.allocate(16384)
+    defer:
+        w.close(data)
+    w.put_text(data, 0, "/proc/")
+    let at = enc.unsigned(data, 6, pid, 10)
+    w.put_text(data, at, "/")
+    w.put_text(data, at + 1, file)
+    w.put_byte(data, at + 1 + file.len, 0u8)
+    let fd = linux.openat(-100i64, w.read_ptr(data, 0, at + 2 + file.len), 0x80000u64, 0u32)
+    if fd < 0i64:
+        return -1i64
+    let n = linux.read(fd, w.write_ptr(data, 0, 16384), 16384usize) as Int
+    linux.close(fd)
+    for i in 0..<(n - field.len):
+        if (i == 0 || w.byte_at(data, i - 1) == 10) && w.equals_text(data, i, field):
+            var j = i + field.len
+            while j < n && (w.byte_at(data, j) == 32 || w.byte_at(data, j) == 9):
+                j += 1
+            var total = 0i64
+            while j < n && w.byte_at(data, j) >= 48 && w.byte_at(data, j) <= 57:
+                total = total * 10i64 + (w.byte_at(data, j) - 48) as i64
+                j += 1
+            return total
+    return -1i64
+
+// Count open descriptors of one process, without the dot entries.
+pub func descriptors(pid: Int) -> Int
+uses io:
+    var data = w.allocate(16384)
+    defer:
+        w.close(data)
+    w.put_text(data, 0, "/proc/")
+    let at = enc.unsigned(data, 6, pid, 10)
+    w.put_text(data, at, "/fd\x00")
+    let fd = linux.openat(-100i64, w.read_ptr(data, 0, at + 4), 0x90000u64, 0u32)
+    if fd < 0i64:
+        return -1
+    defer:
+        linux.close(fd)
+    var count = 0
+    while true:
+        let n = linux.getdents64(fd, w.write_ptr(data, 0, 16384), 16384usize) as Int
+        if n <= 0:
+            return count
+        var i = 0
+        while i <= n - 20:
+            if w.byte_at(data, i + 19) != 46:
+                count += 1
+            i += w.byte_at(data, i + 16) + 256 * w.byte_at(data, i + 17)
+    return count
+
+pub func password(f: borrow Fixture, out: inout w.Buffer, at: Int) -> Bool:
+    return w.copy(out, at, f.secret, 0, 64)
