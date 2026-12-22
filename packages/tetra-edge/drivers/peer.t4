@@ -10,6 +10,7 @@ import drivers.line as line
 import drivers.names as names
 import drivers.sockets as sockets
 import edge.codec as codec
+import edge.multipart as multipart
 import edge.text as text
 import lib.core.http.message as msg
 import lib.core.net.poll as poll
@@ -138,6 +139,61 @@ func describe(x: inout Conn, target: wire.View) -> void:
     x.length = c.at
     x.source = STORED
 
+// Parse the stored form in small pieces and describe its parts, one per line:
+// name|filename|type|size|sum.
+func form(x: inout Conn) -> void
+uses io:
+    var c = text.start(0)
+    let mark = multipart.boundary(field(x, "Content-Type"))
+    var limits = multipart.defaults()
+    limits.parts = 8
+    var reader = multipart.reader(mark, limits)
+    let body = wire.view(x.body, 0, x.got)
+    var from = 0
+    var size = 0
+    var sum = 0
+    while from < body.len && reader.status == 0:
+        var to = from + 1000
+        if to > body.len:
+            to = body.len
+        let piece = text.slice(body, from, to)
+        from = to
+        var at = 0
+        while true:
+            let item = multipart.feed(reader, piece, at)
+            at = item.next
+            if item.kind == multipart.PART:
+                size = 0
+                sum = 0
+                text.view(scratch, c, item.name)
+                text.add(scratch, c, "|")
+                if item.filename.len > 0:
+                    text.view(scratch, c, item.filename)
+                text.add(scratch, c, "|")
+                if item.content_type.len > 0:
+                    text.view(scratch, c, item.content_type)
+            else if item.kind == multipart.DATA:
+                size += item.data.len
+                for i in 0..<item.data.len:
+                    sum = (sum * 31 + wire.view_byte(item.data, i)) % 1000003
+            else if item.kind == multipart.END:
+                text.add(scratch, c, "|")
+                text.number(scratch, c, size as i64)
+                text.add(scratch, c, "|")
+                text.number(scratch, c, sum as i64)
+                text.add(scratch, c, "\n")
+            else:
+                break
+    let status = multipart.finish(reader)
+    multipart.close(reader)
+    if status != 0:
+        x.code = 400
+        c = text.start(0)
+        text.number(scratch, c, status as i64)
+    wire.copy(x.body, 0, scratch, 0, c.at)
+    x.length = c.at
+    x.source = STORED
+
 // Decide on a response after the complete request body.
 func route(x: inout Conn, now: i64) -> Int
 uses io, link:
@@ -157,6 +213,8 @@ uses io, link:
     if starts(target, "/echo"):
         x.source = STORED
         x.length = x.got
+    else if starts(target, "/form"):
+        form(x)
     else if starts(target, "/bytes/"):
         x.length = after(target, "/bytes/")
     else if starts(target, "/chunked/"):

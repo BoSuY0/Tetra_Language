@@ -1,0 +1,581 @@
+// Streaming multipart/form-data (RFC 7578). The reader accepts any split of
+// the input and never stores a part body. The writer adds framing around data
+// that the caller supplies in pieces. Both enforce the same limits.
+module edge.multipart
+
+import edge.text as text
+import lib.core.crypto.random as random
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+
+pub struct Limits:
+    pub parts: Int
+    pub name_bytes: Int
+    pub header_bytes: Int
+    pub part_bytes: i64
+    pub total_bytes: i64
+
+pub struct Reader:
+    limits: Limits
+    mark: wire.Buffer
+    mark_size: Int
+    matched: Int
+    head: wire.Buffer
+    head_size: Int
+    names: wire.Buffer
+    name: Int
+    file: Int
+    kind_at: Int
+    kind_size: Int
+    state: Int
+    part: i64
+    total: i64
+    pub parts: Int
+    pub status: Int
+
+// next is the offset for the following feed. For PART, name, filename and
+// content_type are set. A length of -1 means that the field is absent.
+pub struct Item:
+    pub kind: Int
+    pub next: Int
+    pub name: wire.View
+    pub filename: wire.View
+    pub content_type: wire.View
+    pub data: wire.View
+    pub status: Int
+
+pub struct Writer:
+    limits: Limits
+    mark: wire.Buffer
+    parts: Int
+    part: i64
+    total: i64
+    open: Bool
+    done: Bool
+    pub status: Int
+
+// The input is used up. Feed the next piece.
+pub const NONE: Int = 0
+pub const PART: Int = 1
+pub const DATA: Int = 2
+pub const END: Int = 3
+pub const DONE: Int = 4
+pub const FAILED: Int = 5
+
+pub const INVALID: Int = -7801
+pub const TOO_MANY: Int = -7802
+pub const NAME_LIMIT: Int = -7803
+pub const HEADER_LIMIT: Int = -7804
+pub const PART_LIMIT: Int = -7805
+pub const TOTAL_LIMIT: Int = -7806
+pub const TRUNCATED: Int = -7807
+pub const ROOM: Int = -7808
+pub const BOUNDARY_BYTES: Int = 38
+const PREAMBLE: Int = 0
+const TAIL: Int = 1
+const HEADERS: Int = 2
+const BODY: Int = 3
+const EPILOGUE: Int = 4
+const STOPPED: Int = 5
+
+pub func defaults() -> Limits:
+    return Limits(
+        parts: 100,
+        name_bytes: 1024,
+        header_bytes: 8192,
+        part_bytes: 33554432i64,
+        total_bytes: 67108864i64,
+    )
+
+func valid(o: Limits) -> Bool:
+    return o.parts > 0 && o.name_bytes > 0 && o.name_bytes <= 65536 && o.header_bytes >= 64 &&
+        o.header_bytes <= 1048576 && o.part_bytes >= 0i64 && o.total_bytes > 0i64
+
+pub func absent() -> wire.View:
+    return wire.View(data: wire.text_view("").data, len: -1)
+
+// Return one parameter of a header value without its quotes. The result has
+// length -1 if the parameter is absent, -2 if it is malformed or repeated.
+func parameter(value: wire.View, name: borrow String) -> wire.View:
+    let broken = wire.View(data: value.data, len: -2)
+    var found = absent()
+    var at = text.find(value, 59, 0)
+    while at >= 0 && at < value.len:
+        at += 1
+        while blank(wire.view_byte(value, at)):
+            at += 1
+        if at >= value.len:
+            break
+        let from = at
+        while at < value.len && wire.view_byte(value, at) != 61:
+            at += 1
+        let key = text.slice(value, from, at)
+        at += 1
+        if !text.token(key) || at >= value.len:
+            return broken
+        var start = at
+        var stop = at
+        if wire.view_byte(value, at) == 34:
+            start += 1
+            at += 1
+            while at < value.len && wire.view_byte(value, at) != 34:
+                if wire.view_byte(value, at) == 92 && wire.view_byte(value, at + 1) == 34:
+                    at += 1
+                at += 1
+            stop = at
+            at += 1
+            if stop >= value.len:
+                return broken
+        else:
+            while at < value.len && wire.view_byte(value, at) != 59 &&
+               !blank(wire.view_byte(value, at)):
+                at += 1
+            stop = at
+            if !text.token(text.slice(value, start, stop)):
+                return broken
+        while blank(wire.view_byte(value, at)):
+            at += 1
+        if at < value.len && wire.view_byte(value, at) != 59:
+            return broken
+        // An extended name could disagree with the plain one. RFC 7578
+        // forbids it, so reject the part instead of choosing.
+        if text.is_fold(key, "filename*") || text.is_fold(key, "name*"):
+            return broken
+        if text.is_fold(key, name):
+            if found.len >= 0:
+                return broken
+            found = text.slice(value, start, stop)
+    return found
+
+func blank(value: Int) -> Bool:
+    return value == 32 || value == 9
+
+func valid_boundary(value: wire.View) -> Bool:
+    if value.len < 1 || value.len > 70 || wire.view_byte(value, value.len - 1) == 32:
+        return false
+    for i in 0..<value.len:
+        let c = wire.view_byte(value, i)
+        let letter = c | 32
+        let symbol = c == 32 || c == 58 || c == 61 || c == 63 || c == 95 || c == 39 ||
+            c >= 40 && c <= 41 || c >= 43 && c <= 47
+        if !symbol && (letter < 97 || letter > 122) && (c < 48 || c > 57):
+            return false
+    return true
+
+// Return the boundary of a multipart/form-data Content-Type value. Its length
+// is negative if the value has another type or a bad boundary.
+pub func boundary(content_type: wire.View) -> wire.View:
+    let stop = text.find(content_type, 59, 0)
+    if stop < 0:
+        return absent()
+    let kind = text.trim(text.slice(content_type, 0, stop))
+    let value = parameter(content_type, "boundary")
+    if !text.is_fold(kind, "multipart/form-data") || !valid_boundary(value):
+        return absent()
+    return value
+
+pub func reader(mark: wire.View, limits: Limits) -> Reader
+uses io:
+    var x = Reader(
+        limits: limits,
+        mark: wire.empty(),
+        mark_size: 0,
+        matched: 2,
+        head: wire.empty(),
+        head_size: 0,
+        names: wire.empty(),
+        name: -1,
+        file: -1,
+        kind_at: 0,
+        kind_size: -1,
+        state: PREAMBLE,
+        part: 0i64,
+        total: 0i64,
+        parts: 0,
+        status: INVALID,
+    )
+    if !valid(limits) || !valid_boundary(mark):
+        return x
+    x.mark = wire.allocate(80)
+    x.head = wire.allocate(limits.header_bytes)
+    x.names = wire.allocate(limits.name_bytes * 2)
+    if x.mark.status != 0 || x.head.status != 0 || x.names.status != 0:
+        return x
+    wire.put_text(x.mark, 0, "\r\n--")
+    wire.put_view(x.mark, 4, mark)
+    x.mark_size = mark.len + 4
+    x.status = 0
+    return x
+
+pub func close(x: inout Reader) -> void
+uses io:
+    wire.close(x.mark)
+    wire.close(x.head)
+    wire.close(x.names)
+    x.status = INVALID
+
+func item(kind: Int, next: Int, data: wire.View) -> Item:
+    let missing = absent()
+    return Item(
+        kind: kind,
+        next: next,
+        name: missing,
+        filename: missing,
+        content_type: missing,
+        data: data,
+        status: 0,
+    )
+
+func fail(x: inout Reader, status: Int, next: Int) -> Item:
+    x.status = status
+    x.state = STOPPED
+    var result = item(FAILED, next, wire.text_view(""))
+    result.status = status
+    return result
+
+// Consume input from an offset up to one item. Views into the reader or the
+// input are valid until the next feed.
+pub func feed(x: inout Reader, input: wire.View, from: Int) -> Item:
+    if x.status != 0 || from < 0 || from > input.len:
+        return fail(x, INVALID, from)
+    var at = from
+    while true:
+        if x.state == PREAMBLE || x.state == BODY:
+            let result = scan(x, input, at)
+            if result.kind != NONE || result.next >= input.len && x.state != TAIL:
+                return result
+            at = result.next
+        else if x.state == TAIL || x.state == HEADERS:
+            if at >= input.len:
+                return item(NONE, at, wire.text_view(""))
+            let result = line(x, wire.view_byte(input, at), at + 1)
+            if result.kind != NONE:
+                return result
+            at += 1
+        else:
+            return item(DONE, input.len, wire.text_view(""))
+    return item(NONE, at, wire.text_view(""))
+
+func spend(x: inout Reader, count: Int) -> Int:
+    x.total += count as i64
+    if x.state == BODY:
+        x.part += count as i64
+        if x.part > x.limits.part_bytes:
+            return PART_LIMIT
+    if x.total > x.limits.total_bytes:
+        return TOTAL_LIMIT
+    return 0
+
+// The mark contains CR only at its start. After a mismatch the search can
+// therefore restart at the current byte.
+func scan(x: inout Reader, input: wire.View, from: Int) -> Item:
+    let carried = x.matched
+    var matched = carried
+    var i = from
+    while i < input.len && matched < x.mark_size:
+        let value = wire.view_byte(input, i)
+        if value == wire.byte_at(x.mark, matched):
+            matched += 1
+        else if matched > i - from && x.state == BODY:
+            // The bytes held from earlier input were data after all.
+            x.matched = 0
+            let status = spend(x, carried)
+            if status != 0:
+                return fail(x, status, from)
+            return item(DATA, from, wire.view(x.mark, 0, carried))
+        else if value == 13:
+            matched = 1
+        else:
+            matched = 0
+        i += 1
+    x.matched = matched
+    var count = i - from - matched
+    if count < 0:
+        count = 0
+    let found = matched == x.mark_size
+    if x.state == PREAMBLE:
+        let status = spend(x, count)
+        if status != 0:
+            return fail(x, status, i)
+        if found:
+            x.state = TAIL
+            x.head_size = 0
+        return item(NONE, i, wire.text_view(""))
+    if count > 0:
+        // Report the data first. The mark is found again on the next feed.
+        x.matched = 0
+        let status = spend(x, count)
+        if status != 0:
+            return fail(x, status, i)
+        return item(DATA, from + count, text.slice(input, from, from + count))
+    if found:
+        x.state = TAIL
+        x.head_size = 0
+        return item(END, i, wire.text_view(""))
+    return item(NONE, i, wire.text_view(""))
+
+// Collect the rest of a boundary line, or a header block.
+func line(x: inout Reader, value: Int, next: Int) -> Item:
+    if spend(x, 1) != 0:
+        return fail(x, TOTAL_LIMIT, next)
+    if !wire.put_byte(x.head, x.head_size, value as u8):
+        return fail(x, HEADER_LIMIT, next)
+    x.head_size += 1
+    let size = x.head_size
+    let last = wire.byte_at(x.head, size - 2)
+    if value == 10 && last != 13 || value != 10 && last == 13:
+        return fail(x, INVALID, next)
+    if x.state == TAIL:
+        if size == 2 && value == 45 && last == 45:
+            x.state = EPILOGUE
+            return item(DONE, next, wire.text_view(""))
+        if value == 10:
+            for i in 0..<(size - 2):
+                if !blank(wire.byte_at(x.head, i)):
+                    return fail(x, INVALID, next)
+            x.state = HEADERS
+            x.head_size = 0
+            if x.parts == x.limits.parts:
+                return fail(x, TOO_MANY, next)
+        return item(NONE, next, wire.text_view(""))
+    if value == 10 && (size == 2 || wire.equals_text(x.head, size - 4, "\r\n\r\n")):
+        return part(x, next)
+    return item(NONE, next, wire.text_view(""))
+
+// Return the value of one header field of the current part. Its length is -1
+// if the field is absent.
+pub func header(x: borrow Reader, name: borrow String) -> wire.View:
+    let head = wire.view(x.head, 0, x.head_size)
+    var from = 0
+    while from + 2 < head.len:
+        let stop = text.find(head, 13, from)
+        let colon = text.find(head, 58, from)
+        if text.is_fold(text.slice(head, from, colon), name):
+            return text.trim(text.slice(head, colon + 1, stop))
+        from = stop + 2
+    return absent()
+
+func part(x: inout Reader, next: Int) -> Item:
+    let head = wire.view(x.head, 0, x.head_size)
+    var from = 0
+    var disposition = absent()
+    var kind = absent()
+    while from + 2 < head.len:
+        let stop = text.find(head, 13, from)
+        let colon = text.find(head, 58, from)
+        if colon < 0 || colon > stop || !text.token(text.slice(head, from, colon)):
+            return fail(x, INVALID, next)
+        let field = text.slice(head, from, colon)
+        let value = text.trim(text.slice(head, colon + 1, stop))
+        if !text.field(value):
+            return fail(x, INVALID, next)
+        if text.is_fold(field, "content-disposition"):
+            if disposition.len >= 0:
+                return fail(x, INVALID, next)
+            disposition = value
+        else if text.is_fold(field, "content-type"):
+            if kind.len >= 0:
+                return fail(x, INVALID, next)
+            kind = value
+        from = stop + 2
+    let split = text.find(disposition, 59, 0)
+    if split < 0 || !text.is_fold(text.trim(text.slice(disposition, 0, split)), "form-data"):
+        return fail(x, INVALID, next)
+    let name = parameter(disposition, "name")
+    let file = parameter(disposition, "filename")
+    if name.len < 0 || file.len == -2:
+        return fail(x, INVALID, next)
+    x.name = plain(x, name, 0)
+    x.file = -1
+    if file.len >= 0:
+        x.file = plain(x, file, x.limits.name_bytes)
+    if x.name == NAME_LIMIT || x.file == NAME_LIMIT:
+        return fail(x, NAME_LIMIT, next)
+    var result = item(PART, next, wire.text_view(""))
+    result.name = wire.view(x.names, 0, x.name)
+    if file.len >= 0:
+        result.filename = wire.view(x.names, x.limits.name_bytes, x.file)
+    if !text_valid(result.name) || !text_valid(result.filename):
+        return fail(x, INVALID, next)
+    result.content_type = kind
+    x.parts += 1
+    x.part = 0i64
+    x.matched = 0
+    x.state = BODY
+    return result
+
+func text_valid(value: wire.View) -> Bool:
+    return value.len <= 0 || utf8.invalid_at(value.data, value.len) < 0
+
+// Copy a parameter and resolve \". Other backslashes stay, as browsers send.
+func plain(x: inout Reader, value: wire.View, at: Int) -> Int:
+    var size = 0
+    var i = 0
+    while i < value.len:
+        if wire.view_byte(value, i) == 92 && wire.view_byte(value, i + 1) == 34:
+            i += 1
+        if size == x.limits.name_bytes:
+            return NAME_LIMIT
+        wire.put_byte(x.names, at + size, wire.view_byte(value, i) as u8)
+        size += 1
+        i += 1
+    return size
+
+// Call this at the end of the input. Return zero only after the closing mark.
+pub func finish(x: borrow Reader) -> Int:
+    if x.status != 0:
+        return x.status
+    if x.state != EPILOGUE:
+        return TRUNCATED
+    return 0
+
+// Start a message with a random boundary. 128 random bits make a collision
+// with part data negligible, so data is not searched for the boundary.
+pub func writer(limits: Limits) -> Writer
+uses io:
+    var w = Writer(
+        limits: limits,
+        mark: wire.allocate(BOUNDARY_BYTES + 16),
+        parts: 0,
+        part: 0i64,
+        total: 0i64,
+        open: false,
+        done: false,
+        status: INVALID,
+    )
+    if !valid(limits) || w.mark.status != 0:
+        return w
+    if random.fill_raw(wire.write_ptr(w.mark, BOUNDARY_BYTES, 16), 16) != 16:
+        return w
+    let bits = wire.view(w.mark, BOUNDARY_BYTES, 16)
+    var c = text.start(0)
+    text.add(w.mark, c, "tetra-")
+    text.hex(w.mark, c, bits)
+    w.status = c.status
+    return w
+
+pub func close_writer(w: inout Writer) -> void
+uses io:
+    wire.close(w.mark)
+    w.status = INVALID
+
+// Each function below writes to out at an offset. It returns the number of
+// bytes written or a negative status. ROOM means that out is too small, and
+// the call can be repeated. Other failures end the message.
+pub func content_type(w: borrow Writer, out: inout wire.Buffer, at: Int) -> Int:
+    var c = text.start(at)
+    text.add(out, c, "multipart/form-data; boundary=")
+    text.view(out, c, wire.view(w.mark, 0, BOUNDARY_BYTES))
+    if c.status != 0 || w.status != 0:
+        return ROOM
+    return c.at - at
+
+func halt(w: inout Writer, status: Int) -> Int:
+    w.status = status
+    return status
+
+// Escape quotes and line breaks as browsers do.
+func quoted(out: inout wire.Buffer, c: inout text.Cursor, value: wire.View) -> void:
+    text.byte(out, c, 34)
+    for i in 0..<value.len:
+        let next = wire.view_byte(value, i)
+        if next == 34 || next == 13 || next == 10:
+            text.escaped(out, c, next)
+        else:
+            text.byte(out, c, next)
+    text.byte(out, c, 34)
+
+func nameable(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        let next = wire.view_byte(value, i)
+        if next < 32 && next != 13 && next != 10 || next == 127:
+            return false
+    // A final backslash would escape the closing quote.
+    return text_valid(value) && wire.view_byte(value, value.len - 1) != 92
+
+// Start a part. Pass absent() for a missing filename or content type.
+pub func begin(
+    w: inout Writer,
+    out: inout wire.Buffer,
+    at: Int,
+    name: wire.View,
+    filename: wire.View,
+    kind: wire.View
+) -> Int:
+    if w.status != 0 || w.done:
+        return INVALID
+    if w.parts == w.limits.parts:
+        return halt(w, TOO_MANY)
+    if name.len > w.limits.name_bytes || filename.len > w.limits.name_bytes:
+        return halt(w, NAME_LIMIT)
+    if name.len < 0 || !nameable(name) || !nameable(filename) || kind.len >= 0 && !text.field(kind):
+        return halt(w, INVALID)
+    var c = text.start(at)
+    if w.open:
+        text.add(out, c, "\r\n")
+    text.add(out, c, "--")
+    text.view(out, c, wire.view(w.mark, 0, BOUNDARY_BYTES))
+    text.add(out, c, "\r\n")
+    let from = c.at
+    text.add(out, c, "Content-Disposition: form-data; name=")
+    quoted(out, c, name)
+    if filename.len >= 0:
+        text.add(out, c, "; filename=")
+        quoted(out, c, filename)
+    if kind.len >= 0:
+        text.add(out, c, "\r\nContent-Type: ")
+        text.view(out, c, kind)
+    text.add(out, c, "\r\n\r\n")
+    if c.status != 0:
+        return ROOM
+    if c.at - from > w.limits.header_bytes:
+        return halt(w, HEADER_LIMIT)
+    let status = count(w, c.at - at, 0)
+    if status != 0:
+        return status
+    w.open = true
+    w.part = 0i64
+    w.parts += 1
+    return c.at - at
+
+func count(w: inout Writer, size: Int, data: Int) -> Int:
+    if size as i64 > w.limits.total_bytes - w.total:
+        return halt(w, TOTAL_LIMIT)
+    if data as i64 > w.limits.part_bytes - w.part:
+        return halt(w, PART_LIMIT)
+    w.total += size as i64
+    w.part += data as i64
+    return 0
+
+// Count part data that the caller sends itself, without a copy.
+pub func pass(w: inout Writer, size: Int) -> Int:
+    if w.status != 0 || !w.open || w.done || size < 0:
+        return INVALID
+    return count(w, size, size)
+
+pub func data(w: inout Writer, out: inout wire.Buffer, at: Int, value: wire.View) -> Int:
+    if value.len < 0 || !wire.fits(out, at, value.len):
+        return ROOM
+    let status = pass(w, value.len)
+    if status != 0:
+        return status
+    if value.len > 0:
+        wire.put_view(out, at, value)
+    return value.len
+
+pub func end(w: inout Writer, out: inout wire.Buffer, at: Int) -> Int:
+    if w.status != 0 || w.done:
+        return INVALID
+    var c = text.start(at)
+    if w.open:
+        text.add(out, c, "\r\n")
+    text.add(out, c, "--")
+    text.view(out, c, wire.view(w.mark, 0, BOUNDARY_BYTES))
+    text.add(out, c, "--\r\n")
+    if c.status != 0:
+        return ROOM
+    let status = count(w, c.at - at, 0)
+    if status != 0:
+        return status
+    w.done = true
+    return c.at - at

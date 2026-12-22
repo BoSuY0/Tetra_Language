@@ -1,0 +1,221 @@
+module tests.multipart_test
+
+import edge.multipart as multipart
+import edge.text as text
+import lib.core.wire as wire
+
+struct Result:
+    status: Int
+    parts: Int
+    size: Int
+
+// Parse in pieces of one size. Record "name|filename|type|data;" per part.
+func parse(input: wire.View, piece: Int, limits: multipart.Limits, out: inout wire.Buffer)
+-> Result
+uses io:
+    var x = multipart.reader(wire.text_view("B"), limits)
+    var c = text.start(0)
+    var from = 0
+    while from < input.len:
+        var to = from + piece
+        if to > input.len:
+            to = input.len
+        let part = text.slice(input, from, to)
+        from = to
+        var at = 0
+        while true:
+            let item = multipart.feed(x, part, at)
+            at = item.next
+            if item.kind == multipart.PART:
+                text.view(out, c, item.name)
+                text.add(out, c, "|")
+                if item.filename.len >= 0:
+                    text.view(out, c, item.filename)
+                text.add(out, c, "|")
+                if item.content_type.len >= 0:
+                    text.view(out, c, item.content_type)
+                text.add(out, c, "|")
+            else if item.kind == multipart.DATA:
+                text.view(out, c, item.data)
+            else if item.kind == multipart.END:
+                text.add(out, c, ";")
+            else:
+                break
+    let result = Result(status: multipart.finish(x), parts: x.parts, size: c.at)
+    multipart.close(x)
+    return result
+
+// One part with the given header block and an empty body.
+func part(header: borrow String) -> Int
+uses io:
+    return limited(header, "", multipart.defaults())
+
+func limited(header: borrow String, rest: borrow String, limits: multipart.Limits) -> Int
+uses io:
+    var out = wire.allocate(4096)
+    var source = wire.allocate(1024)
+    var c = text.start(0)
+    text.add(source, c, "--B")
+    text.add(source, c, header)
+    text.add(source, c, "\r\n\r\n")
+    text.add(source, c, rest)
+    text.add(source, c, "\r\n--B--")
+    let result = parse(wire.view(source, 0, c.at), 4096, limits, out).status
+    wire.close(source)
+    wire.close(out)
+    return result
+
+func form() -> wire.Buffer
+uses io:
+    var out = wire.allocate(1024)
+    var c = text.start(0)
+    text.add(out, c, "pre\r\n--B\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\none\r\n")
+    text.add(out, c, "--B \t\r\n")
+    text.add(out, c, "content-type: image/png\r\nContent-Disposition: form-data; name=f; ")
+    text.add(out, c, "filename=\"x\\\"y;.png\"\r\nX-More: 1\r\n\r\n\r\n--A\r\r\n--\r\n\r\n--B\r\n")
+    text.add(out, c, "Content-Disposition: form-data; name=\"e\"\r\n\r\n\r\n--B--\r\nafter")
+    wire.put_u16be(out, 1000, c.at as u16)
+    return out
+
+test "every split gives the same parts":
+    var out = wire.allocate(4096)
+    let expected = "a|||one;f|x\"y;.png|image/png|\r\n--A\r\r\n--\r\n;e|||;"
+    var good = 0
+    var source = form()
+    let whole = wire.view(source, 0, wire.u16be_at(source, 1000))
+    for piece in 1..<300:
+        let result = parse(whole, piece, multipart.defaults(), out)
+        if result.status == 0 && result.parts == 3 && result.size == expected.len &&
+           wire.equals_text(out, 0, expected):
+            good += 1
+    wire.close(source)
+    wire.close(out)
+    expect good == 299
+
+test "truncated messages are rejected at every length":
+    var out = wire.allocate(4096)
+    var source = form()
+    let whole = wire.view(source, 0, wire.u16be_at(source, 1000) - 7)
+    var bad = 0
+    for size in 0..<whole.len:
+        if parse(text.slice(whole, 0, size), 64, multipart.defaults(), out).status ==
+           multipart.TRUNCATED:
+            bad += 1
+    wire.close(source)
+    wire.close(out)
+    expect whole.len > 200 && bad == whole.len
+
+const FIELD: String = "\r\nContent-Disposition: form-data; name=a"
+
+test "malformed parts are rejected":
+    let bad = multipart.INVALID
+    expect part(FIELD) == 0
+    expect part("") == bad
+    expect part("\r\nContent-Disposition: attachment; name=a") == bad
+    expect part("\r\nContent-Disposition: form-data") == bad
+    expect part("\r\nContent-Disposition: form-data; name=a; name=b") == bad
+    expect part("\r\nContent-Disposition: form-data; name=\"a") == bad
+    expect part("\r\nContent-Disposition: form-data; name=a\n") == bad
+    expect part("\r\nContent-Disposition : form-data; name=a") == bad
+    expect part("\r\nContent-Disposition: form-data; name=\"\xff\"") == bad
+    expect part("x\r\nContent-Disposition: form-data; name=a") == bad
+    expect part("\r\nContent-Disposition: form-data; name=a; filename=b; filename*=c") == bad
+
+test "limits":
+    let one = "\r\nContent-Disposition: form-data; name=abc; filename=defg"
+    var o = multipart.defaults()
+    o.parts = 1
+    o.name_bytes = 4
+    o.part_bytes = 5i64
+    o.total_bytes = 90i64
+    o.header_bytes = 70
+    expect limited(one, "12345", o) == 0
+    var x = o
+    x.name_bytes = 3
+    expect limited(one, "12345", x) == multipart.NAME_LIMIT
+    x = o
+    x.part_bytes = 4i64
+    expect limited(one, "12345", x) == multipart.PART_LIMIT
+    x = o
+    x.total_bytes = 60i64
+    expect limited(one, "12345", x) == multipart.TOTAL_LIMIT
+    x = o
+    x.header_bytes = 64
+    expect limited(one, "12345", x) == 0
+    let second = "\r\n--B\r\nContent-Disposition: form-data; name=a\r\n\r\n"
+    expect limited(FIELD, second, multipart.defaults()) == 0
+    expect limited(FIELD, second, o) == multipart.TOO_MANY
+    let long = "\r\nContent-Disposition: form-data; name=abc\r\nX: 01234567890123456789"
+    expect limited(long, "", x) == multipart.HEADER_LIMIT
+
+test "boundary parameter":
+    let quoted = wire.text_view("Multipart/Form-Data; charset=x; boundary=\"a b\"")
+    expect text.is(multipart.boundary(quoted), "a b")
+    expect multipart.boundary(wire.text_view("multipart/mixed; boundary=a")).len < 0
+    expect multipart.boundary(wire.text_view("multipart/form-data")).len < 0
+    expect multipart.boundary(wire.text_view("multipart/form-data; boundary=")).len < 0
+    expect multipart.boundary(wire.text_view("multipart/form-data; boundary=\"a\r\"")).len < 0
+    expect multipart.boundary(wire.text_view("multipart/form-data; boundary=a; boundary=b")).len < 0
+
+func write_form(out: inout wire.Buffer, limits: multipart.Limits) -> Int
+uses io:
+    var w = multipart.writer(limits)
+    let nothing = multipart.absent()
+    let size = multipart.content_type(w, out, 0)
+    var at = size
+    at += multipart.begin(w, out, at, wire.text_view("a\"b"), nothing, nothing)
+    at += multipart.data(w, out, at, wire.text_view("one"))
+    at += multipart.data(w, out, at, wire.text_view("two"))
+    let kind = wire.text_view("text/plain")
+    at += multipart.begin(w, out, at, wire.text_view("f"), wire.text_view("c:\\n.txt"), kind)
+    at += multipart.end(w, out, at)
+    if w.status != 0:
+        at = w.status
+    multipart.close_writer(w)
+    return at
+
+test "written forms parse back":
+    var out = wire.allocate(4096)
+    let size = write_form(out, multipart.defaults())
+    expect size > 68
+    let mark = multipart.boundary(wire.view(out, 0, 68))
+    expect mark.len == multipart.BOUNDARY_BYTES
+    var x = multipart.reader(mark, multipart.defaults())
+    let body = wire.view(out, 68, size - 68)
+    var item = multipart.feed(x, body, 0)
+    expect item.kind == multipart.PART && text.is(item.name, "a%22b") && item.filename.len == -1
+    item = multipart.feed(x, body, item.next)
+    expect item.kind == multipart.DATA && text.is(item.data, "onetwo")
+    item = multipart.feed(x, body, item.next)
+    expect item.kind == multipart.END
+    item = multipart.feed(x, body, item.next)
+    expect item.kind == multipart.PART && text.is(item.filename, "c:\\n.txt")
+    expect text.is(item.content_type, "text/plain")
+    item = multipart.feed(x, body, item.next)
+    expect item.kind == multipart.END
+    item = multipart.feed(x, body, item.next)
+    expect item.kind == multipart.DONE && multipart.finish(x) == 0
+    multipart.close(x)
+    wire.close(out)
+
+test "writer limits":
+    var out = wire.allocate(4096)
+    var o = multipart.defaults()
+    o.parts = 1
+    expect write_form(out, o) == multipart.TOO_MANY
+    o = multipart.defaults()
+    o.part_bytes = 5i64
+    expect write_form(out, o) == multipart.PART_LIMIT
+    o = multipart.defaults()
+    o.total_bytes = 200i64
+    expect write_form(out, o) == multipart.TOTAL_LIMIT
+    o = multipart.defaults()
+    o.name_bytes = 2
+    expect write_form(out, o) == multipart.NAME_LIMIT
+    var w = multipart.writer(multipart.defaults())
+    let nothing = multipart.absent()
+    let kind = wire.text_view("a\r\nb")
+    let injected = multipart.begin(w, out, 0, wire.text_view("a"), nothing, kind)
+    expect injected == multipart.INVALID
+    multipart.close_writer(w)
+    wire.close(out)
