@@ -237,6 +237,9 @@ uses io:
             p.abandoned += 1
         discard(p, slot)
     if h.kind == f.PRIORITY && h.size != 5:
+        // PRIORITY may name a stream that nobody opened. It cannot be reset.
+        if h.stream > p.last || (h.stream & 1) == 0:
+            return f.SIZE
         offend(p, h.stream, f.SIZE)
     if h.kind == f.GOAWAY:
         p.draining = true

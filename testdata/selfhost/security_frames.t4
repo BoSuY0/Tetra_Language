@@ -1,0 +1,58 @@
+// RFC 9113 never lets a server reset a stream that nobody opened. A peer that
+// gets such a reset closes the connection, or refuses the stream's real reply.
+module security_frames
+
+import backend_fixture as fx
+import h2peer as peer
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import security_kit as kit
+import security_origin as origin
+
+// Send a PRIORITY frame of a wrong size. Return the kind of the reply times
+// 100 plus its error code.
+func priority(ctx: borrow tls.Context, port: Int, id: Int, opened: Bool) -> Int
+uses io, link:
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    if !peer.prompt(p) || !peer.hello(p, 65535):
+        return -1
+    if opened && !peer.ask(p, id, "/hold"):
+        return -2
+    if !peer.frame(p, 2, 0, id, "abcdefgh") || !peer.read(p):
+        return -3
+    if p.kind == 7:
+        return 700 + w.u32be_at(p.bytes, 4) as Int
+    return p.kind * 100 + w.u32be_at(p.bytes, 0) as Int
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    if !fx.certificate("edge.key", "edge.pem"):
+        return 1
+    var ctx = tls.client_context("edge.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if !tls.offer_protocols(ctx, w.text_view("\x02h2")):
+        return 2
+    let server = origin.start(true, -1, 20, cap)
+    let idle = priority(ctx, server.port, 9, false)
+    let even = priority(ctx, server.port, 2, false)
+    let open = priority(ctx, server.port, 1, true)
+    kit.kill(server.pid, 9)
+    kit.reap(server.pid)
+    kit.say("idle stream: ", idle)
+    kit.say("even stream: ", even)
+    kit.say("open stream: ", open)
+    // GOAWAY 7 or RST_STREAM 3 with FRAME_SIZE_ERROR 6.
+    if idle != 706 || even != 706 || open != 306:
+        return 3
+    return 0
+
+func main() -> Int
+uses capability, io, link, runtime:
+    if !net.ignore_sigpipe():
+        return 90
+    unsafe:
+        return run(core.cap_io())
