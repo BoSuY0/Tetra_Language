@@ -567,13 +567,16 @@ uses io, link:
         if result == 0:
             result = pl_check()
         pos += 2
-    if result == 0:
+    // Sometimes stop under live leases, waiters, dials and cancellations.
+    let abrupt = g.at(0) % 32 == 1
+    if result == 0 && !abrupt:
         result = pl_settle()
     // A pool learns about a dead idle session only when somebody uses it.
-    if result == 0 && g.at(0) % 32 != 0 && pl_kills == 0:
+    if result == 0 && !abrupt && g.at(0) % 32 != 0 && pl_kills == 0:
         return 0
     // Start a fresh pool in the other cases.
     pl_kills = 0
+    pool.stop(pl_pool, pl_queue)
     pool.stop(pl_pool, pl_queue)
     if result == 0 && r.active(pl_queue) != 0:
         result = 231

@@ -134,6 +134,16 @@ func plant(index: Int) -> Plant:
             after: "result < 0",
             count: 1
         )
+    if index == 11:
+        // The next caller gets an answer that nobody asked for.
+        return Plant(
+            target: "client",
+            ms: "8000",
+            file: "lib/core/http/client.tetra",
+            before: "slot.phase == IDLE && !http.quiet(slot.session)",
+            after: "slot.phase == IDLE && pool.status != 0",
+            count: 1
+        )
     // A reset may name a stream that nobody opened.
     return Plant(
         target: "h2",
@@ -229,7 +239,7 @@ uses io, link:
     copy("examples/services/tetra-api/migrations")
     let from = t.read("examples/services/tetra-api/migrations/001_jobs.sql")
     t.write("run/project/api/migrations/001_jobs.sql", from)
-    for i in 0..<12:
+    for i in 0..<13:
         examine(plant(i), i)
-    t.log("planted defects found", 12)
+    t.log("planted defects found", 13)
     return t.close()

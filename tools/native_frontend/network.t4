@@ -86,4 +86,14 @@ uses alloc, io, link, mem:
             build: server_build,
             run: server_run
         ))
+    if g.selected("client"):
+        return g.perform(g.Target(
+            name: "client",
+            streamed: false,
+            open: client_open,
+            close: client_close,
+            seed: client_seed,
+            build: client_build,
+            run: client_run
+        ))
     return g.usage()

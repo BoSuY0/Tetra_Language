@@ -1,0 +1,606 @@
+module network
+
+import lib.core.http.client as hc
+
+// Input: a mode byte, then two bytes for each operation on an HTTP client pool
+// of three connections and on its upstream. Callers check out, submit, step,
+// retry, release, let deadlines pass and keep old calls. The upstream answers
+// whole, in two parts or in chunks, closes, half-closes, or sends a response
+// that nobody asked for. Each request has a number that fixes every byte of
+// both bodies, so a response for another caller cannot pass. No POST may
+// arrive twice. In the end every descriptor and mapping must be gone.
+// Mode bit 0 finishes all exchanges first, bit 1 closes the pool under calls.
+const HP_CALLS: Int = 3
+const HP_PEERS: Int = 12
+const HP_ROOM: Int = 8192
+const HP_IDS: Int = 512
+const HC_NONE: Int = 0
+const HC_DIAL: Int = 1
+const HC_READY: Int = 2
+const HC_SENT: Int = 3
+const HC_BODY: Int = 4
+const HC_DONE: Int = 5
+const HC_FAILED: Int = 6
+
+var hp_pool: hc.Pool
+var hp_listener: net.TcpListener
+var hp_now: i64
+var hp_next: Int
+// Something other than the library may end an exchange early.
+var hp_rude: Bool
+var hp_data: w.Buffer
+var hp_body: w.Buffer
+var hp_line: w.Buffer
+var hp_input: w.Buffer
+var hp_trace: w.Buffer
+var hp_arrivals: [512]Int
+var hp_old: hc.Call
+var hc_call: [3]hc.Call
+var hc_state: [3]Int
+var hc_id: [3]Int
+var hc_got: [3]Int
+var hc_post: [3]Bool
+// An answer without a question may have reached this caller's connection.
+var hc_taint: [3]Bool
+var hu_fd: [12]Int
+var hu_have: [12]Int
+var hu_id: [12]Int
+var hu_sent: [12]Int
+var hu_kind: [12]Int
+var hu_mute: [12]Bool
+
+func client_open() -> Int
+uses io, link:
+    hp_data = w.allocate(4096)
+    hp_body = w.allocate(4096)
+    hp_line = w.allocate(8192)
+    hp_trace = w.allocate(55)
+    hp_input = w.allocate(HP_PEERS * HP_ROOM)
+    hp_listener = net.tcp_listen(net.loopback4(0), 32, 0)
+    if hp_listener.status != 0 || hp_input.status != 0 || hp_line.status != 0:
+        return 1
+    let fd = net.listener_descriptor(hp_listener)
+    if linux.syscall3(72u64, fd as u64, 4u64, 2048u64) != 0i64:
+        return 2
+    return 0
+
+func client_close() -> Int
+uses io, link:
+    net.close_listener(hp_listener)
+    w.close(hp_data)
+    w.close(hp_body)
+    w.close(hp_line)
+    w.close(hp_trace)
+    return w.close(hp_input)
+
+func hp_op(op: Int, arg: Int) -> Int:
+    g.put(op)
+    return g.put(arg)
+
+func client_seed(index: Int) -> Bool:
+    if index > 4:
+        return false
+    g.put(index % 2)
+    hp_op(0, 9)
+    hp_op(2, 0)
+    hp_op(1, index * 40)
+    hp_op(2, 0)
+    hp_op(6, 0)
+    hp_op(7, index)
+    hp_op(2, 0)
+    hp_op(2, 0)
+    hp_op(3, 0)
+    if index == 1:
+        // The next caller finds an answer that nobody asked for.
+        hp_op(9, 200)
+    if index == 2:
+        hp_op(10, 200)
+    hp_op(0, 9)
+    hp_op(2, 0)
+    hp_op(1, 0)
+    hp_op(2, 0)
+    hp_op(6, 0)
+    hp_op(7, 0)
+    hp_op(2, 0)
+    if index == 3:
+        hp_op(11, 255)
+        hp_op(2, 0)
+    hp_op(4, 0)
+    hp_op(5, 0)
+    return true
+
+func client_build() -> Int:
+    g.put(g.pick(256))
+    for i in 0..<(6 + g.pick(80)):
+        if g.chance(30):
+            g.put(2)
+        else if g.chance(30):
+            g.put(6)
+        else:
+            g.put(g.pick(12))
+        g.put(g.pick(256))
+    return g.size()
+
+func hp_size(id: Int) -> Int:
+    return id * 37 % 3000
+
+func hp_posted(id: Int) -> Int:
+    return id * 53 % 3000
+
+func hp_byte(id: Int, at: Int) -> Int:
+    return (id * 131 + at * 7) % 251
+
+func hp_scale(power: Int) -> Int:
+    if power == 0:
+        return 1
+    return 10 * hp_scale(power - 1)
+
+func hp_live() -> Int:
+    var n = 0
+    for i in 0..<HP_CALLS:
+        if hc_state[i] != HC_NONE:
+            n += 1
+    return n
+
+func hp_checkout(arg: Int) -> Int
+uses io, link:
+    var until = hp_now + 30000i64
+    if arg % 8 == 0:
+        until = hp_now + (arg / 8 % 3) as i64
+    let call = hc.checkout(hp_pool, hp_now, until)
+    if until <= hp_now:
+        if call.status != r.TIMEOUT:
+            return 240
+        return 0
+    if hp_live() == HP_CALLS:
+        if call.status != hc.BUSY:
+            return 241
+        return 0
+    if call.status != 0:
+        return 242
+    for i in 0..<HP_CALLS:
+        if hc_state[i] == HC_NONE:
+            hc_call[i] = call
+            hc_state[i] = HC_DIAL
+            hc_taint[i] = false
+            hc_id[i] = 0
+            return 0
+    return 243
+
+func hp_submit(i: Int, arg: Int) -> Int
+uses io, link:
+    if hc_state[i] == HC_NONE || hp_next >= HP_IDS:
+        return 0
+    let post = arg / 3 % 2 == 1
+    let id = hp_next
+    // The trace field of 55 bytes carries the number in its last three.
+    w.put_text(hp_trace, 0, "00-11111111111111111111111111111111-2222222222222222-01")
+    for j in 0..<3:
+        w.put_byte(hp_trace, 54 - j, (48 + id / hp_scale(j) % 10) as u8)
+    var count = 0
+    if post:
+        count = hp_posted(id)
+        for j in 0..<count:
+            w.put_byte(hp_body, j, hp_byte(id + 1, j) as u8)
+    let call = hc_call[i]
+    let status = hc.submit_traced(hp_pool, call, "/", post, hp_body, count, "", hp_trace)
+    // A reused connection is ready before its first step.
+    let was = hc_state[i]
+    if status == 0 && was != HC_READY && was != HC_DIAL || status != 0 && was == HC_READY:
+        return 244
+    if status == 0:
+        hp_next += 1
+        hp_arrivals[id] = 0
+        hc_id[i] = id
+        hc_post[i] = post
+        hc_got[i] = 0
+        hc_state[i] = HC_SENT
+    return 0
+
+func hp_part(i: Int, count: Int) -> Int:
+    if hc_state[i] != HC_BODY || count > 4096:
+        return 245
+    if hc_taint[i]:
+        return 0
+    for j in 0..<count:
+        if w.byte_at(hp_data, j) != hp_byte(hc_id[i], hc_got[i] + j):
+            return 246
+    hc_got[i] += count
+    if hc_got[i] > hp_size(hc_id[i]):
+        return 247
+    return 0
+
+// Return a fault, or minus one when the caller must wait or is at rest.
+func hp_turn(i: Int) -> Int
+uses io, link:
+    let was = hc_state[i]
+    if was == HC_NONE:
+        return -1
+    let step = hc.step(hp_pool, hc_call[i], hp_now, hp_data)
+    let late = hp_now >= hc_call[i].until
+    if late && step.state > 0:
+        return 248
+    if step.state == hc.WAIT:
+        if step.fd < 0 || step.interest != r.READ && step.interest != r.WRITE:
+            return 249
+        return -1
+    if step.state == hc.AGAIN:
+        return 0
+    if step.state == hc.READY:
+        if was != HC_DIAL && was != HC_READY:
+            return 250
+        hc_state[i] = HC_READY
+        return -1
+    if step.state == hc.HEAD:
+        if was != HC_SENT || step.code != 200:
+            return 251
+        hc_state[i] = HC_BODY
+        return 0
+    if step.state == hc.DATA:
+        return hp_part(i, step.bytes)
+    if step.state == hc.DONE:
+        if was != HC_DONE && (was != HC_BODY || !hc_taint[i] && hc_got[i] != hp_size(hc_id[i])):
+            return 252
+        if was != HC_DONE:
+            g.accept()
+        hc_state[i] = HC_DONE
+        return -1
+    if step.state >= 0:
+        return 253
+    if !late && !hp_rude && was != HC_FAILED:
+        return 254
+    if was != HC_FAILED && (step.state == hc.UNKNOWN_OUTCOME) != (was == HC_SENT && hc_post[i]):
+        return 255
+    hc_state[i] = HC_FAILED
+    return -1
+
+func hp_step(i: Int, count: Int) -> Int
+uses io, link:
+    for turn in 0..<count:
+        let status = hp_turn(i)
+        if status != 0:
+            if status < 0:
+                return 0
+            return status
+    return 0
+
+func hp_release(i: Int) -> Int
+uses io, link:
+    if hc_state[i] == HC_NONE:
+        return 0
+    hp_old = hc_call[i]
+    hc_state[i] = HC_NONE
+    if hc.release(hp_pool, hp_old, hp_now) != 0:
+        return 256
+    return hp_stale()
+
+func hp_stale() -> Int
+uses io, link:
+    if hp_old.status != 0:
+        return 0
+    if hc.release(hp_pool, hp_old, hp_now) != r.STALE ||
+       hc.retry(hp_pool, hp_old, hp_now) != r.STALE ||
+       hc.submit(hp_pool, hp_old, "/", false, hp_body, 0, "") != r.STALE ||
+       hc.step(hp_pool, hp_old, hp_now, hp_data).state != r.STALE ||
+       hc.redirect_allowed(hp_pool, hp_old, "/"):
+        return 257
+    return 0
+
+func hp_retry(i: Int) -> Int
+uses io, link:
+    if hc_state[i] == HC_NONE:
+        return 0
+    if hc.retry(hp_pool, hc_call[i], hp_now) != 0:
+        return 0
+    // Only a GET that failed before its response head may go out again.
+    if hc_state[i] != HC_FAILED || hc_post[i] || hc_got[i] != 0:
+        return 258
+    hc_state[i] = HC_DIAL
+    return 0
+
+func hu_close(p: Int) -> Int
+uses io:
+    if hu_fd[p] < 0:
+        return 0
+    // Reset, so that no port stays reserved after the connection.
+    unsafe:
+        let pair = w.write_ptr(hp_line, 0, 8) as *mut i32
+        pair.write(1)
+        pair.offset(1isize).write(0)
+        linux.syscall5(54u64, hu_fd[p] as u64, 1u64, 13u64, pair as u64, 8u64)
+    linux.close(hu_fd[p] as i64)
+    hu_fd[p] = -1
+    return 0
+
+func hu_accept() -> Int
+uses io:
+    for p in 0..<HP_PEERS:
+        if hu_fd[p] >= 0:
+            continue
+        let fd = net.listener_descriptor(hp_listener) as u64
+        let got = linux.syscall4(288u64, fd, 0u64, 0u64, 526336u64)
+        if got < 0i64:
+            return 0
+        hu_fd[p] = got as Int
+        hu_have[p] = 0
+        hu_id[p] = 0
+        hu_sent[p] = 0
+        hu_mute[p] = false
+    return 0
+
+// Read what arrived. A complete request sets its number.
+func hu_read(p: Int) -> Int
+uses io:
+    if hu_fd[p] < 0:
+        return 0
+    let base = p * HP_ROOM
+    while hu_have[p] < HP_ROOM:
+        let left = HP_ROOM - hu_have[p]
+        let to = w.write_ptr(hp_input, base + hu_have[p], left)
+        let n = linux.read(hu_fd[p] as i64, to, left as usize)
+        if n == -11i64:
+            break
+        if n <= 0i64:
+            // Any request that waits here belongs to a caller that left.
+            return hu_close(p)
+        hu_have[p] += n as Int
+    let status = hu_requests(p, base)
+    // The client never pipelines. An early answer may make it look so.
+    if hu_mute[p] && (status == 259 || status == 262):
+        return hu_close(p)
+    return status
+
+func hu_requests(p: Int, base: Int) -> Int:
+    if hu_id[p] != 0 && hu_have[p] != 0:
+        return 259
+    var head = 0
+    for i in 0..<(hu_have[p] - 3):
+        if w.equals_text(hp_input, base + i, "\r\n\r\n"):
+            head = i + 4
+            break
+    if head == 0:
+        return 0
+    let post = w.equals_text(hp_input, base, "POST / ")
+    if !post && !w.equals_text(hp_input, base, "GET / "):
+        return 260
+    // This field is the last one.
+    var id = 0
+    for i in (head - 7)..<(head - 4):
+        id = id * 10 + w.byte_at(hp_input, base + i) - 48
+    if id <= 0 || id >= HP_IDS:
+        return 261
+    var count = 0
+    if post:
+        count = hp_posted(id)
+    if hu_have[p] < head + count:
+        return 0
+    if hu_have[p] != head + count:
+        return 262
+    for j in 0..<count:
+        if w.byte_at(hp_input, base + head + j) != hp_byte(id + 1, j):
+            return 263
+    hp_arrivals[id] += 1
+    if hp_arrivals[id] > 2 || post && hp_arrivals[id] > 1:
+        return 264
+    hu_id[p] = id
+    hu_have[p] = 0
+    hu_sent[p] = 0
+    return 0
+
+func hu_text(at: Int, text: borrow String) -> Int:
+    w.put_text(hp_line, at, text)
+    return at + text.len
+
+func hu_bytes(at: Int, id: Int, from: Int, count: Int) -> Int:
+    for j in 0..<count:
+        w.put_byte(hp_line, at + j, hp_byte(id, from + j) as u8)
+    return at + count
+
+func hu_compose(p: Int) -> Int:
+    let id = hu_id[p]
+    let size = hp_size(id)
+    var end = 0
+    if hu_kind[p] == 3:
+        end = hu_text(0, "HTTP/1.1 100 Continue\r\n\r\n")
+    end = hu_text(end, "HTTP/1.1 200 OK\r\n")
+    if hu_kind[p] == 1:
+        let first = size / 3 + 1
+        end = hu_text(end, "Transfer-Encoding: chunked\r\n\r\n")
+        end = enc.unsigned(hp_line, end, first, 16)
+        end = hu_bytes(hu_text(end, "\r\n"), id, 0, first)
+        end = hu_text(end, "\r\n")
+        if size > first:
+            end = enc.unsigned(hp_line, end, size - first, 16)
+            end = hu_bytes(hu_text(end, "\r\n"), id, first, size - first)
+            end = hu_text(end, "\r\n")
+        return hu_text(end, "0\r\n\r\n")
+    if hu_kind[p] == 2:
+        end = hu_text(end, "Connection: close\r\n")
+    end = enc.unsigned(hp_line, hu_text(end, "Content-Length: "), size, 10)
+    return hu_bytes(hu_text(end, "\r\n\r\n"), id, 0, size)
+
+// Send the next part of a response. Zero sends the rest.
+func hu_answer(p: Int, part: Int) -> Int
+uses io:
+    if hu_fd[p] < 0 || hu_id[p] == 0 || hu_mute[p]:
+        return 0
+    let size = hu_compose(p)
+    var count = size - hu_sent[p]
+    if part > 0 && part < count:
+        count = part
+    let from = w.read_ptr(hp_line, hu_sent[p], count)
+    if linux.write(hu_fd[p] as i64, from, count as usize) != count as i64:
+        return hu_close(p)
+    hu_sent[p] += count
+    if hu_sent[p] == size:
+        hu_id[p] = 0
+    return 0
+
+func hu_begin(p: Int, arg: Int) -> Int
+uses io:
+    if hu_sent[p] == 0:
+        hu_kind[p] = arg % 4
+        // A chunked body has at least one byte here.
+        if hu_id[p] != 0 && hu_kind[p] == 1 && hp_size(hu_id[p]) == 0:
+            hu_kind[p] = 0
+    if arg > 160:
+        return hu_answer(p, 1 + arg % 90)
+    return hu_answer(p, 0)
+
+// Answer without a request, then never speak again on this connection.
+func hu_poison(p: Int) -> Int
+uses io:
+    let status = hu_read(p)
+    if status != 0 || hu_fd[p] < 0 || hu_id[p] != 0 || hu_have[p] != 0 || hu_mute[p]:
+        return status
+    let end = hu_text(0, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n\xff\xff\xff\xff")
+    linux.write(hu_fd[p] as i64, w.read_ptr(hp_line, 0, end), end as usize)
+    hu_mute[p] = true
+    hp_rude = true
+    for i in 0..<HP_CALLS:
+        if hc_state[i] != HC_NONE && hc_state[i] <= HC_SENT:
+            hc_taint[i] = true
+    // Wait until the client's kernel holds the bytes.
+    unsafe:
+        let left = w.write_ptr(hp_line, 0, 8) as *mut i32
+        for turn in 0..<200:
+            left.write(0)
+            linux.syscall3(16u64, hu_fd[p] as u64, 0x5411u64, left as u64)
+            if left.read() == 0:
+                break
+            kit.pause(1)
+    return 0
+
+func hp_rudeness(p: Int, arg: Int) -> Int
+uses io:
+    if hu_fd[p] < 0 || arg < 150:
+        return 0
+    hp_rude = true
+    if arg < 200:
+        return hu_close(p)
+    linux.syscall2(48u64, hu_fd[p] as u64, 1u64)
+    hu_mute[p] = true
+    return 0
+
+func hp_act(op: Int, arg: Int) -> Int
+uses io, link:
+    let i = arg % HP_CALLS
+    let p = arg % HP_PEERS
+    if op == 0:
+        return hp_checkout(arg)
+    if op == 1:
+        return hp_submit(i, arg)
+    if op == 2:
+        return hp_step(i, 1 + arg / 3 % 20)
+    if op == 3:
+        return hp_release(i)
+    if op == 4:
+        return hp_stale()
+    if op == 5:
+        return hp_retry(i)
+    if op == 6:
+        hu_accept()
+        for j in 0..<HP_PEERS:
+            let status = hu_read(j)
+            if status != 0:
+                return status
+    if op == 7:
+        for j in 0..<HP_PEERS:
+            hu_begin(j, arg)
+    if op == 8:
+        return hu_answer(p, 0)
+    if op == 9 && arg > 100:
+        for j in 0..<HP_PEERS:
+            if arg % 5 == 0 || j == p:
+                let status = hu_poison(j)
+                if status != 0:
+                    return status
+    if op == 10:
+        return hp_rudeness(p, arg)
+    if op == 11:
+        hp_now += (arg % 32) as i64
+        if arg > 220:
+            hp_now += 1200i64
+        if arg == 255:
+            hp_now += 40000i64
+        if hc.prune(hp_pool, hp_now) > HP_CALLS - hp_live():
+            return 265
+    return 0
+
+// Everybody behaves now. Each exchange must end.
+func hp_settle() -> Int
+uses io, link:
+    for turn in 0..<400:
+        hu_accept()
+        var open = 0
+        for j in 0..<HP_PEERS:
+            let status = hu_read(j)
+            if status != 0:
+                return status
+            hu_answer(j, 0)
+            if hu_mute[j]:
+                hu_close(j)
+        for i in 0..<HP_CALLS:
+            let status = hp_step(i, 1000)
+            if status != 0:
+                return status
+            let state = hc_state[i]
+            if state == HC_DIAL || state == HC_SENT || state == HC_BODY:
+                open += 1
+            else if state == HC_FAILED && !hp_rude && hp_now < hc_call[i].until:
+                return 266
+        if open == 0:
+            return 0
+        if turn > 100:
+            kit.pause(1)
+    return 267
+
+func client_run() -> Int
+uses io, link:
+    let pages = g.mapped()
+    let spare = linux.syscall1(32u64, 2u64)
+    linux.close(spare)
+    hp_now = 1000i64
+    hp_next = 1
+    hp_rude = false
+    hp_old = hc.no_call()
+    for i in 0..<HP_CALLS:
+        hc_state[i] = HC_NONE
+    for p in 0..<HP_PEERS:
+        hu_fd[p] = -1
+    let origin = hc.Origin(
+        endpoint: net.loopback4(net.local_port(hp_listener)),
+        authority: "test",
+        tls_name: ""
+    )
+    let limits = http.Limits(head_bytes: 512, body_bytes: 4096, timeout_ms: 1000)
+    hp_pool = hc.open(origin, tls.closed_context(), limits, HP_CALLS, 1000)
+    if hp_pool.status != 0:
+        return 268
+    var result = 0
+    var pos = 1
+    while pos + 1 < g.size() && pos < 400 && result == 0:
+        result = hp_act(g.at(pos) % 12, g.at(pos + 1))
+        pos += 2
+    if result == 0 && g.at(0) & 1 != 0:
+        result = hp_settle()
+    var state = hp_next % 8
+    for i in 0..<HP_CALLS:
+        state = state * 8 + hc_state[i]
+        if result == 0 && g.at(0) & 2 == 0:
+            result = hp_release(i)
+    g.mark(state)
+    hc.close(hp_pool)
+    hc.close(hp_pool)
+    if result == 0 && hc.checkout(hp_pool, hp_now, hp_now + 9i64).status != hc.INVALID:
+        result = 269
+    hu_accept()
+    for p in 0..<HP_PEERS:
+        hu_close(p)
+    let after = linux.syscall1(32u64, 2u64)
+    linux.close(after)
+    if result == 0 && after != spare:
+        result = 270
+    if result == 0 && g.mapped() > pages:
+        result = 271
+    return result

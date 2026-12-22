@@ -702,7 +702,7 @@ reach a new state and mutates them. This is state-guided, not
 coverage-guided search. Every seed is fixed.
 
 - [network](network.t4) links `ssl` and `crypto`. Its targets are `dns`, `values`,
-  `websocket`, `jwt`, `tls`, `reactor`, `server` and `pool`.
+  `websocket`, `jwt`, `tls`, `reactor`, `server`, `client` and `pool`.
 - [peers](peers.t4) also links `nghttp2` and `llhttp`. Its targets are `hpack`,
   `http`, `chunk` and `h2`.
 
@@ -733,8 +733,8 @@ cd "$(mktemp -d "$work/run-XXXXXXXX")"
   and strict llhttp. A message that both sides accept must have the same
   boundaries, fields and body. `h2_excused` lists the errors where nghttp2 ends
   the connection and RFC 9113 asks for a stream reset.
-- `reactor`, `server` and `pool` run random operation orders against a model.
-  Watches, leases, descriptors and mappings must return to their start.
+- `reactor`, `server`, `client` and `pool` run random operation orders against a
+  model. Watches, leases, descriptors and mappings must return to their start.
   `pool` starts its own PostgreSQL. Its working directory needs the file
   `../project/api/migrations/001_jobs.sql`, as for the other database fixtures.
 - The engine reports 9001 for a descriptor leak, 9002 for 32 MiB of growth in
