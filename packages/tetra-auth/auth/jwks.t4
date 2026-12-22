@@ -102,7 +102,10 @@ uses io, link:
     let id = catch doc.member(d, object, "kid"):
         case _:
             -1
-    if !right || id < 0:
+    let named = catch identified(d, id):
+        case _:
+            false
+    if !right || !named:
         crypto.release(key)
         return false
     let added = catch bind(d, id, ring, key):
@@ -113,13 +116,19 @@ uses io, link:
         throw refusal.of(Reason.malformed)
     return true
 
+// Whether the ID can name a key in a ring.
+func identified(d: inout doc.Doc, id: Int) -> Bool throws Error:
+    let size = (try doc.text(d, id)).len
+    return size > 0 && size <= keys.MAX_ID
+
 func bind(d: inout doc.Doc, id: Int, ring: inout keys.Ring, key: crypto.Key) -> Bool
 throws Error:
     try keys.add(ring, try doc.text(d, id), key)
     return true
 
 // Read a set of at most 64 KiB. A key is left out if it is for encryption, of an unsupported
-// kind or size, damaged, without an ID, or named for an algorithm that does not fit its kind.
+// kind or size, damaged, without an ID of 1 to 128 bytes, or named for an algorithm that does
+// not fit its kind.
 // A repeated ID, more than 32 usable keys or a published private key refuses the whole set.
 pub func parse(text: wire.View) -> keys.Ring throws Error
 uses io, link:
@@ -130,6 +139,8 @@ uses io, link:
     defer:
         doc.close(d)
         wire.close(work)
+    if work.status != 0:
+        throw refusal.of(Reason.unavailable)
     try doc.load(d, text)
     let list = try doc.member(d, 0, "keys")
     if list < 0 || doc.kind(d, list) != json.ARRAY:
@@ -228,6 +239,18 @@ uses io:
         fresh: fresh as i64,
         stale: stale as i64,
         pause: pause as i64,
+    )
+
+// A closed cache, for example as a placeholder.
+pub func absent() -> Cache:
+    return Cache(
+        ring: keys.absent(),
+        loaded: false,
+        fetched: 0i64,
+        tried: 0i64,
+        fresh: 0i64,
+        stale: 0i64,
+        pause: 0i64,
     )
 
 pub func close(c: inout Cache) -> void

@@ -471,11 +471,49 @@ uses alloc, io, link, mem:
     try api_keys(t, b)
     try key_rotation(t, b)
     try races(t, c, b)
+    try losses(t, c, b)
     try search(t, b)
     try session_groups(t, b)
     try speed(b)
     close(b)
     return 0
+
+// Another connection cancels a statement, then cuts the connection. Both read as unavailable.
+func losses(t: inout tally.Tally, c: borrow cluster.Cluster, b: inout Bench) -> void
+throws Error
+uses alloc, io, link, mem:
+    let id = try begin(b, "lost", "acme", NOW)
+    let key = try issue(b, "a", 86400)
+    var other = cluster.connect(c, 32768)
+    var blank = pg.parameters(16)
+    tally.check(t, "short patience", cluster.execute(b.db, "SET statement_timeout = 200"))
+    tally.check(t, "lock begins", cluster.execute(other, "BEGIN"))
+    tally.check(t, "lock", cluster.execute(other, "LOCK auth.sessions, auth.api_keys"))
+    let since = kit.ticks()
+    tally.same(t, "cancelled lookup", look(b, id, NOW), "unavailable")
+    tally.same(t, "cancelled rotation", rotate(b, id, NOW), "unavailable")
+    tally.same(t, "cancelled key", key_says(b, key, "a", NOW), "unavailable")
+    tally.same(t, "cancelled successor", succeed(b, key, "acme", 60), "unavailable")
+    tally.check(t, "cancelled in time", kit.ticks() - since < 5000000000i64)
+    let gone = catch session.subject(b.sessions):
+        case _:
+            v("")
+    tally.check(t, "no subject after a cancelled lookup", gone.len == 0)
+    tally.check(t, "lock ends", cluster.execute(other, "ROLLBACK"))
+    tally.same(t, "session after it", look(b, id, NOW), "accepted")
+    tally.same(t, "key after it", key_says(b, key, "a", NOW), "accepted")
+    let kill = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity " +
+        "WHERE pid <> pg_backend_pid() AND backend_type = 'client backend'"
+    tally.check(t, "connection cut", cluster.answers(other, kill, blank, "1"))
+    tally.same(t, "session without a database", look(b, id, NOW), "unavailable")
+    tally.same(t, "key without a database", key_says(b, key, "a", NOW), "unavailable")
+    tally.same(t, "new session without one", starting(b, "ann"), "unavailable")
+    tally.same(t, "nor later", look(b, id, NOW), "unavailable")
+    pg.close(b.db)
+    b.db = other
+    pg.close_parameters(blank)
+    tally.same(t, "with a new connection", look(b, id, NOW), "accepted")
+    tally.same(t, "the key as well", key_says(b, key, "a", NOW), "accepted")
 
 func speed(b: inout Bench) -> void throws Error
 uses io, link:

@@ -13,10 +13,12 @@ pub struct Policy:
     roles: Int
     permissions: Int
 
-// The roles one person holds in one tenant. The view of the tenant must stay readable.
+// The roles one person holds in one tenant. The view of the tenant must stay readable. Roles
+// are numbers of one policy, so another policy grants this member nothing.
 pub struct Member:
     tenant: wire.View
     roles: u32
+    policy: usize
 
 typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
@@ -35,6 +37,7 @@ uses io:
         permissions: 0,
     )
     if p.names.status != 0 || p.grants.status != 0:
+        close(p)
         throw refusal.of(Reason.unavailable)
     return p
 
@@ -85,7 +88,7 @@ pub func grant(p: inout Policy, role: wire.View, permission: wire.View) -> void 
 
 // A person without a tenant or roles. Every check refuses it.
 pub func nobody() -> Member:
-    return Member(tenant: wire.text_view(""), roles: 0u32)
+    return Member(tenant: wire.text_view(""), roles: 0u32, policy: 0usize)
 
 // Describe a member by a list of role names with one space between two, for example from a
 // database row. Names the policy does not know grant nothing.
@@ -101,10 +104,17 @@ pub func member(p: borrow Policy, tenant: wire.View, roles: wire.View) -> Member
                     if role >= 0:
                         held = held | 1u32 << role
                 start = i + 1
-    return Member(tenant: tenant, roles: held)
+    return Member(tenant: tenant, roles: held, policy: mark(p))
+
+// The address of its tables tells one open policy from another.
+func mark(p: borrow Policy) -> usize:
+    unsafe:
+        return wire.read_ptr(p.names, 0, 1) as usize
 
 pub func allows(p: borrow Policy, who: Member, tenant: wire.View, permission: wire.View) -> Bool:
     if !wire.valid_view(tenant) || tenant.len < 1 || !doc.same(who.tenant, tenant):
+        return false
+    if who.policy == 0usize || who.policy != mark(p):
         return false
     let bit = find(p, MAX_ROLES, p.permissions, permission)
     if bit < 0:

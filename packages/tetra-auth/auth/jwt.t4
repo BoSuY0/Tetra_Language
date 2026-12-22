@@ -35,13 +35,6 @@ pub const MAX_LEEWAY: Int = 300
 func usable(value: wire.View) -> Bool:
     return wire.valid_view(value) && value.len > 0 && value.len <= doc.MAX_TEXT
 
-func text_copy(value: wire.View) -> wire.Buffer throws Error
-uses io:
-    var out = wire.allocate(value.len + 1)
-    if !wire.put_view(out, 0, value):
-        throw refusal.of(Reason.unavailable)
-    return out
-
 // Expect one issuer, one audience and one token type. Use the type "JWT" for plain tokens;
 // it also accepts a token without a type. A distinct type such as "at+jwt" keeps an ID token
 // from passing as an access token. The default leeway is 60 seconds.
@@ -50,17 +43,32 @@ throws Error
 uses io, link:
     if !usable(issuer) || !usable(audience) || !usable(kind):
         throw refusal.of(Reason.malformed)
-    return Verifier(
-        issuer: try text_copy(issuer),
-        audience: try text_copy(audience),
-        kind: try text_copy(kind),
+    var v = Verifier(
+        issuer: wire.allocate(issuer.len + 1),
+        audience: wire.allocate(audience.len + 1),
+        kind: wire.allocate(kind.len + 1),
         leeway: 60i64,
         max_age: 0i64,
-        header: try doc.open(MAX_HEADER, 128),
-        claims: try doc.open(MAX_TOKEN, MAX_VALUES),
+        header: doc.absent(),
+        claims: doc.absent(),
         signature: wire.allocate(crypto.MAX_SIGNATURE),
         accepted: false,
     )
+    let good = wire.put_view(v.issuer, 0, issuer) && wire.put_view(v.audience, 0, audience) &&
+        wire.put_view(v.kind, 0, kind) && v.signature.status == 0
+    let ready = catch reserve(v):
+        case _:
+            false
+    if !good || !ready:
+        close(v)
+        throw refusal.of(Reason.unavailable)
+    return v
+
+func reserve(v: inout Verifier) -> Bool throws Error
+uses io, link:
+    v.header = try doc.open(MAX_HEADER, 128)
+    v.claims = try doc.open(MAX_TOKEN, MAX_VALUES)
+    return true
 
 pub func close(v: inout Verifier) -> void
 uses io, link:

@@ -47,6 +47,16 @@ uses io, link:
         throw refusal.of(Reason.unavailable)
     return d
 
+// A closed document, for example as a placeholder.
+pub func absent() -> Doc:
+    return Doc(
+        bytes: wire.empty(),
+        tokens: wire.empty(),
+        scratch: wire.empty(),
+        length: 0,
+        count: 0,
+    )
+
 pub func close(d: inout Doc) -> void
 uses io, link:
     crypto.destroy(d.bytes)
@@ -59,6 +69,7 @@ uses io, link:
 pub func reset(d: inout Doc) -> void
 uses link:
     crypto.cleanse(d.bytes, 0, wire.capacity(d.bytes))
+    crypto.cleanse(d.scratch, 0, wire.capacity(d.scratch))
     d.length = 0
     d.count = 0
 

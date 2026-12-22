@@ -22,7 +22,8 @@ import lib.core.postgres.client as pg
 import lib.core.tls as tls
 import lib.core.wire as wire
 
-// One worker owns a client. Requests to the provider block for at most five seconds each.
+// One worker owns a client. A request to the provider blocks at most five seconds to connect,
+// five to send and five to receive.
 pub struct Client:
     // Read the claims of the last login here, for example jwt.text(client.identity, "sub").
     pub identity: jwt.Verifier
@@ -74,7 +75,7 @@ func set_slot(texts: inout wire.Buffer, index: Int, value: wire.View) -> void th
 
 // Describe this service to one provider. The secret may be empty for a public client. The
 // scope must contain "openid". The key of at least 32 bytes signs logins; use the same one in
-// every worker. The client owns the TLS context and closes it.
+// every worker. The client owns the TLS context and closes it, also if open refuses.
 pub func open(
     issuer: wire.View,
     client: wire.View,
@@ -85,15 +86,23 @@ pub func open(
     trust: consume tls.Context
 ) -> Client throws Error
 uses io, link:
-    try web.check(issuer)
-    if key.len < 32 || key.len > 256 || client.len < 1 || redirect.len < 1:
-        throw refusal.of(Reason.malformed)
+    // From here on the web part closes the context.
+    var w = try web.open(trust)
+    let why = catch acceptable(issuer, client, redirect, key):
+        case refusal.Refusal.because(reason):
+            reason
+    if let reason = why:
+        web.close(w)
+        throw refusal.of(reason)
+    let identity = catch jwt.verifier(issuer, client, wire.text_view("JWT")):
+        case refusal.Refusal.because(reason):
+            try unopened(w, reason)
     var c = Client(
-        identity: try jwt.verifier(issuer, client, wire.text_view("JWT")),
-        web: try web.open(trust),
+        identity: identity,
+        web: w,
         texts: wire.allocate(SLOTS * SLOT),
         key: wire.allocate(key.len),
-        cache: try jwks.cache(3600, 86400, 30),
+        cache: jwks.absent(),
         page: wire.allocate(web.MAX_PAGE),
         work: wire.allocate(16384),
         query: wire.allocate(URL_BYTES),
@@ -102,15 +111,46 @@ uses io, link:
         tried: 0i64,
         names_issuer: false,
     )
+    let failed = catch describe(c, issuer, client, secret, redirect, scope, key):
+        case refusal.Refusal.because(reason):
+            reason
+    if let reason = failed:
+        close(c)
+        throw refusal.of(reason)
+    return c
+
+func acceptable(issuer: wire.View, client: wire.View, redirect: wire.View, key: wire.View)
+-> Reason? throws Error:
+    try web.check(issuer)
+    if key.len < 32 || key.len > 256 || client.len < 1 || redirect.len < 1:
+        throw refusal.of(Reason.malformed)
+    return none
+
+func unopened(w: inout web.Web, why: Reason) -> jwt.Verifier throws Error
+uses io, link:
+    web.close(w)
+    throw refusal.of(why)
+
+func describe(
+    c: inout Client,
+    issuer: wire.View,
+    client: wire.View,
+    secret: wire.View,
+    redirect: wire.View,
+    scope: wire.View,
+    key: wire.View
+) -> Reason? throws Error
+uses io:
     if c.texts.status != 0 || c.page.status != 0 || c.work.status != 0 || c.query.status != 0 ||
        c.values.status != 0 || !wire.put_view(c.key, 0, key):
         throw refusal.of(Reason.unavailable)
+    c.cache = try jwks.cache(3600, 86400, 30)
     try set_slot(c.texts, ISSUER, issuer)
     try set_slot(c.texts, CLIENT, client)
     try set_slot(c.texts, SECRET, secret)
     try set_slot(c.texts, REDIRECT, redirect)
     try set_slot(c.texts, SCOPE, scope)
-    return c
+    return none
 
 pub func close(c: inout Client) -> void
 uses io, link:
@@ -150,16 +190,18 @@ uses alloc, io, link, mem:
             return
         throw refusal.of(Reason.unavailable)
     c.tried = now
-    let done = catch configure(c):
+    let renewed = catch configure(c):
         case refusal.Refusal.because(why):
             try kept(c, why)
-    c.discovered = now
-    c.tried = 0i64
+    if renewed:
+        c.discovered = now
+        c.tried = 0i64
 
+// Keep settings that could not be renewed. The next try is due in ten seconds.
 func kept(c: borrow Client, why: Reason) -> Bool throws Error:
     if c.discovered == 0i64:
         throw refusal.of(why)
-    return true
+    return false
 
 func configure(c: inout Client) -> Bool throws Error
 uses alloc, io, link, mem:
@@ -185,9 +227,11 @@ uses alloc, io, link, mem:
     var names_issuer = false
     if promise >= 0:
         names_issuer = try doc.flag(d, promise)
-    try endpoint(c, d, "authorization_endpoint", AUTHORIZE)
-    try endpoint(c, d, "token_endpoint", TOKEN)
-    try endpoint(c, d, "jwks_uri", KEYS)
+    // Check all three before changing one, or a refused answer would mix old and new.
+    for store in 0..<2:
+        try endpoint(c, d, "authorization_endpoint", AUTHORIZE, store == 1)
+        try endpoint(c, d, "token_endpoint", TOKEN, store == 1)
+        try endpoint(c, d, "jwks_uri", KEYS, store == 1)
     c.names_issuer = names_issuer
     return true
 
@@ -203,14 +247,15 @@ func supports_pkce(d: inout doc.Doc) -> void throws Error:
         item = doc.next_item(d, list, item)
     throw refusal.of(Reason.provider)
 
-func endpoint(c: inout Client, d: inout doc.Doc, name: borrow String, index: Int) -> void
-throws Error:
+func endpoint(c: inout Client, d: inout doc.Doc, name: borrow String, index: Int, store: Bool)
+-> void throws Error:
     let value = try doc.member(d, 0, name)
     if value < 0:
         throw refusal.of(Reason.provider)
     let text = try doc.text(d, value)
     try web.check(text)
-    try set_slot(c.texts, index, text)
+    if store:
+        try set_slot(c.texts, index, text)
 
 func key_of(c: borrow Client) -> wire.View:
     return wire.view(c.key, 0, wire.capacity(c.key))

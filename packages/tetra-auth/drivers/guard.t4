@@ -14,6 +14,7 @@ typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
 
 const SECOND: i64 = 1000000000i64
+const NOW: i64 = 1700000000i64
 
 func v(text: borrow String) -> wire.View:
     return wire.text_view(text)
@@ -58,6 +59,14 @@ uses io:
     tally.same(t, "other separator", says(p, joined, "acme", "order.read"), "forbidden")
     let empty = access.member(p, v(""), v("editor"))
     tally.same(t, "member without tenant", says(p, empty, "", "order.read"), "forbidden")
+    // Both policies number their first role alike. A member belongs to one of them.
+    var other = try access.open()
+    try access.grant(other, v("guest"), v("page.read"))
+    let guest = access.member(other, v("acme"), v("guest"))
+    tally.same(t, "guest in its policy", says(other, guest, "acme", "page.read"), "accepted")
+    tally.same(t, "member of another policy", says(p, guest, "acme", "order.read"), "forbidden")
+    access.close(other)
+    tally.same(t, "closed policy", says(other, guest, "acme", "page.read"), "forbidden")
     access.close(p)
 
 func named(out: inout wire.Buffer, at: Int, letter: borrow String, number: Int) -> Int:
@@ -160,6 +169,34 @@ uses io, link:
     let counts = limiter.counts(l)
     tally.check(t, "counts", counts.allowed == 8i64 && counts.refused == 5i64)
     limiter.close(l)
+
+func asked(l: borrow limiter.Limiter, now: i64) -> i64
+uses io, link:
+    return catch limiter.ask(l, v("ann"), now):
+        case _:
+            -1i64
+
+// Few requests over a long time with a large burst once overflowed and denied everything.
+func long_limits(t: inout tally.Tally) -> void throws Error
+uses io, link:
+    let now = NOW * SECOND
+    var l = try limiter.open(1, 86400, 3650, 100)
+    var allowed = 0
+    for i in 0..<3652:
+        if asked(l, now) == 0i64:
+            allowed += 1
+    tally.check(t, "one a day, ten years at once", allowed == 3650)
+    tally.check(t, "one more after a day", asked(l, now + 86400i64 * SECOND) == 0i64 &&
+        asked(l, now + 86400i64 * SECOND) == 86400i64 * SECOND)
+    tally.check(t, "last time", asked(l, 8592652036854775807i64) == 0i64)
+    tally.check(t, "after the last time", asked(l, 8592652036854775808i64) == -1i64)
+    tally.check(t, "time below zero", asked(l, -1i64) == -1i64)
+    limiter.close(l)
+    limiter.close(l)
+    tally.check(t, "closed", asked(l, now) == -1i64)
+    tally.same(t, "burst of more than ten years", open_says(1, 86400, 3651, 100), "too_large")
+    tally.same(t, "burst that overflows", open_says(1, 86400, 110000, 100), "too_large")
+    tally.same(t, "largest burst", open_says(1000, 86400, 1000000, 100), "accepted")
 
 // Compare with a bucket of nanoseconds that refills with time.
 func random_limits(t: inout tally.Tally, rounds: Int) -> void throws Error
@@ -273,6 +310,7 @@ uses io, link:
     try roles(t)
     try random_roles(t, rounds)
     try limits(t)
+    try long_limits(t)
     try random_limits(t, rounds)
     try flood(t, rounds * 10)
     try threads(t)

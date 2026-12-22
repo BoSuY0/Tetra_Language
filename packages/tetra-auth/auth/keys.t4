@@ -25,6 +25,10 @@ uses io:
         throw refusal.of(Reason.unavailable)
     return Ring(rows: rows, count: 0)
 
+// A closed ring. It holds no key and takes none.
+pub func absent() -> Ring:
+    return Ring(rows: wire.empty(), count: 0)
+
 pub func close(r: inout Ring) -> void
 uses io, link:
     while r.count > 0:

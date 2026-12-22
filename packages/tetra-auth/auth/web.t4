@@ -15,7 +15,7 @@ import lib.core.wire as wire
 import types.host as host
 import types.url as url
 
-// It owns the trusted certificates.
+// It owns the trusted certificates, also if open refuses them.
 pub struct Web:
     trust: tls.Context
     // Rows of an address in 64 bytes, the length of the name and the name.
@@ -31,11 +31,12 @@ const TIMEOUT_MS: Int = 5000
 const ROW: Int = 320
 
 pub func open(trust: consume tls.Context) -> Web throws Error
-uses io:
-    let routes = wire.allocate(MAX_ROUTES * ROW)
-    if trust.status != 0 || routes.status != 0:
+uses io, link:
+    var w = Web(trust: trust, routes: wire.allocate(MAX_ROUTES * ROW), count: 0)
+    if w.trust.status != 0 || w.routes.status != 0:
+        close(w)
         throw refusal.of(Reason.unavailable)
-    return Web(trust: trust, routes: routes, count: 0)
+    return w
 
 pub func close(w: inout Web) -> void
 uses io, link:

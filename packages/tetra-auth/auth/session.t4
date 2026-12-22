@@ -38,7 +38,7 @@ const NUMBERS: Int = 512
 // Sessions end after idle seconds without a request and after absolute seconds in any case.
 // The key of at least 32 bytes signs CSRF tokens; use the same one in every worker.
 pub func open(idle: Int, absolute: Int, csrf_key: wire.View) -> Sessions throws Error
-uses io:
+uses io, link:
     if idle < 60 || absolute < idle || absolute > 31536000:
         throw refusal.of(Reason.limit)
     if csrf_key.len < 32 || csrf_key.len > 256:
@@ -54,6 +54,7 @@ uses io:
         found: false,
     )
     if s.work.status != 0 || s.values.status != 0 || !wire.put_view(s.csrf_key, 0, csrf_key):
+        close(s)
         throw refusal.of(Reason.unavailable)
     return s
 

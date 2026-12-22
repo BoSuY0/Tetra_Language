@@ -54,6 +54,7 @@ uses io:
         found: false,
     )
     if k.work.status != 0 || k.values.status != 0 || !wire.put_view(k.prefix, 0, prefix):
+        close(k)
         throw refusal.of(Reason.unavailable)
     return k
 

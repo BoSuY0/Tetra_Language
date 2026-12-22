@@ -686,6 +686,8 @@ uses io, link:
     var work = wire.allocate(96)
     defer:
         wire.close(work)
+    if work.status != 0:
+        return false
     var bytes = signature
     if key.algorithm == Algorithm.es256:
         let size = wrap_ecdsa(work, signature)

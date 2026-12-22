@@ -22,6 +22,7 @@ import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.tls as tls
 import lib.core.wire as wire
+import lib.sys.linux as linux
 
 typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
@@ -283,6 +284,103 @@ uses alloc, io, link, mem:
     tally.same(t, "broken key set", attempt(b, old), "accepted")
     provider.set_mode(p, provider.GOOD)
 
+// The number of open descriptors below 256.
+func descriptors() -> Int
+uses io:
+    var open = 0
+    for fd in 0..<256:
+        // F_GETFD
+        if linux.syscall3(72u64, fd as u64, 1u64, 0u64) >= 0i64:
+            open += 1
+    return open
+
+// A provider that breaks off or stalls costs at most the documented time and nothing else.
+func peer_loss(t: inout tally.Tally, b: inout Bench, p: borrow provider.Provider) -> void
+uses alloc, io, link, mem:
+    let before = descriptors()
+    bad(t, b, p, "closed without an answer", provider.HANG_UP, "unavailable")
+    bad(t, b, p, "closed in the answer", provider.PARTIAL, "unavailable")
+    var since = kit.ticks()
+    bad(t, b, p, "one byte at a time", provider.DRIP, "unavailable")
+    bounded(t, "slow answer cut after five seconds", since)
+    since = kit.ticks()
+    bad(t, b, p, "no answer", provider.SILENT, "unavailable")
+    bounded(t, "silence cut after five seconds", since)
+    tally.same(t, "login after the losses", attempt(b, NOW), "accepted")
+    let own = wire.view(b.issuer, 0, b.issuer_size)
+    tally.same(t, "still good", open_says(own, b.port, PEM), "accepted")
+    tally.check(t, "no descriptor left open", descriptors() == before)
+
+func bounded(t: inout tally.Tally, label: borrow String, since: i64) -> void
+uses io:
+    let spent = (kit.ticks() - since) / 1000000i64
+    kit.report("  milliseconds", spent)
+    tally.check(t, label, spent >= 4900i64 && spent < 9000i64)
+
+// A host that accepts connections and never speaks, and one that is not there.
+func dead_hosts(t: inout tally.Tally) -> void
+uses alloc, io, link, mem:
+    var silent = net.tcp_listen(net.loopback4(0), 1, 100)
+    let port = net.local_port(silent)
+    var issuer = wire.allocate(256)
+    var size = kit.put(issuer, 0, "https://localhost:")
+    size = kit.number(issuer, size, port as i64)
+    let since = kit.ticks()
+    tally.same(t, "no handshake", open_says(wire.view(issuer, 0, size), port, PEM), "unavailable")
+    bounded(t, "handshake cut after five seconds", since)
+    net.close_listener(silent)
+    tally.same(t, "no listener", open_says(wire.view(issuer, 0, size), port, PEM), "unavailable")
+    wire.close(issuer)
+
+// Whether the login address now has the moved path.
+func moved(b: inout Bench, now: i64) -> String throws Error
+uses alloc, io, link, mem:
+    let start = try oidc.begin(b.client, now, b.address, b.header)
+    var at = 0
+    while at < start.url && wire.byte_at(b.address, at) != 63:
+        at += 1
+    if wire.equals_text(b.address, at - 16, "/moved/authorize"):
+        return "moved"
+    return "old"
+
+func address_now(b: inout Bench, now: i64) -> String
+uses alloc, io, link, mem:
+    return catch moved(b, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+// Settings are read again after a day. A bad answer changes nothing and is tried again soon.
+func renewal(t: inout tally.Tally, b: inout Bench, p: borrow provider.Provider) -> void
+uses alloc, io, link, mem:
+    let day = NOW + 200000i64
+    provider.set_mode(p, provider.HALF_MOVED)
+    tally.same(t, "incomplete settings change nothing", address_now(b, day), "old")
+    provider.set_mode(p, provider.MOVED)
+    tally.same(t, "no second try at once", address_now(b, day + 9i64), "old")
+    tally.same(t, "the next try", address_now(b, day + 10i64), "moved")
+    provider.set_mode(p, provider.GOOD)
+    tally.same(t, "kept for a day", address_now(b, day + 86409i64), "moved")
+    tally.same(t, "read again after it", address_now(b, day + 86410i64), "old")
+
+// The database goes away between the redirect and the answer. The state must not count as used.
+func database_loss(t: inout tally.Tally, c: borrow cluster.Cluster, b: inout Bench,
+    p: borrow provider.Provider) -> void throws Error
+uses alloc, io, link, mem:
+    tally.check(t, "visit before the loss", try visit(b, NOW))
+    let before = provider.counter(p, provider.TOKENS)
+    var other = cluster.connect(c, 32768)
+    let kill = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity " +
+        "WHERE pid <> pg_backend_pid() AND backend_type = 'client backend'"
+    var blank = pg.parameters(16)
+    tally.check(t, "connection cut", cluster.answers(other, kill, blank, "1"))
+    pg.close_parameters(blank)
+    tally.same(t, "login without a database", finish(b, NOW), "unavailable")
+    tally.same(t, "again", finish(b, NOW), "unavailable")
+    tally.check(t, "provider not asked", provider.counter(p, provider.TOKENS) == before)
+    pg.close(b.db)
+    b.db = other
+    tally.same(t, "login after the loss", finish(b, NOW), "accepted")
+
 func first_visit(b: inout Bench) -> String throws Error
 uses alloc, io, link, mem:
     var fresh = try new_client(wire.view(b.issuer, 0, b.issuer_size), b.port)
@@ -426,6 +524,9 @@ uses alloc, io, link, mem:
     try states(t, b, p)
     try silence(t, b)
     bad_answers(t, b, p)
+    peer_loss(t, b, p)
+    dead_hosts(t)
+    try database_loss(t, c, b, p)
     let refused = provider.counter(p, provider.REFUSED)
     tally.check(t, "provider accepted every PKCE proof", refused == 0)
     // Take a code that the provider does not know.
@@ -440,6 +541,7 @@ uses alloc, io, link, mem:
     tally.check(t, "provider refused it", provider.counter(p, provider.REFUSED) == refused + 1)
     rotation(t, b, p)
     settings(t, b, p)
+    renewal(t, b, p)
     addresses(t, b)
     pg.close(b.db)
     oidc.close(b.client)

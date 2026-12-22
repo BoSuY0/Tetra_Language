@@ -21,6 +21,7 @@ import lib.core.sync.futex as futex
 import lib.core.sync.thread as thread
 import lib.core.tls as tls
 import lib.core.wire as wire
+import lib.sys.linux as linux
 
 typealias Error = refusal.Refusal
 typealias Reason = refusal.Reason
@@ -51,6 +52,15 @@ pub const DENIED: Int = 22
 pub const TWO_WITH_PARTY: Int = 23
 pub const GARBAGE_KEYS: Int = 24
 pub const CRITICAL: Int = 25
+// The token endpoint closes at once, closes in the middle of its answer, never answers, or sends
+// one byte every 100 ms.
+pub const HANG_UP: Int = 26
+pub const PARTIAL: Int = 27
+pub const SILENT: Int = 28
+pub const DRIP: Int = 29
+// Settings with a new login address, first without and then with an address for the keys.
+pub const HALF_MOVED: Int = 30
+pub const MOVED: Int = 31
 
 // What the thread owns while it runs. The driver and the thread share only the control words:
 // mode, stop, token requests, key requests, refused token requests, and the time at byte 24.
@@ -97,6 +107,11 @@ uses link:
 pub func set_time(p: borrow Provider, now: i64) -> void:
     unsafe:
         clock(p.control).write(now)
+
+func pause(milliseconds: Int) -> void
+uses io:
+    // poll without descriptors
+    linux.syscall3(7u64, 0u64, 0u64, milliseconds as u64)
 
 pub func counter(p: borrow Provider, index: Int) -> Int
 uses link:
@@ -210,12 +225,18 @@ uses io, link:
     else:
         end = address(s, end, "https", "/realm")
     end = kit.put(s.page, end, "\",\"authorization_endpoint\":\"")
-    end = address(s, end, "https", "/realm/authorize")
+    if mode == HALF_MOVED || mode == MOVED:
+        end = address(s, end, "https", "/moved/authorize")
+    else:
+        end = address(s, end, "https", "/realm/authorize")
     end = kit.put(s.page, end, "\",\"token_endpoint\":\"")
     if mode == PLAIN_HTTP:
         end = address(s, end, "http", "/realm/token")
     else:
         end = address(s, end, "https", "/realm/token")
+    if mode == HALF_MOVED:
+        end = kit.put(s.page, end, "\"}")
+        return send(s, session, end)
     end = kit.put(s.page, end, "\",\"jwks_uri\":\"")
     end = address(s, end, "https", "/realm/keys")
     end = kit.put(s.page, end, "\",\"response_types_supported\":[\"code\"],")
@@ -315,6 +336,8 @@ uses io, link:
         return http.respond(session, 400, "application/json", s.page, short, false)
     // A code works once.
     wire.put_byte(s.code, 0, 0u8)
+    if mode >= HANG_UP && mode <= DRIP:
+        return broken(s, session, mode)
     if mode == REDIRECT:
         http.begin_response(session, 307, 0, false)
         http.add_header(session, "Location", "https://evil.test/token")
@@ -333,6 +356,26 @@ uses io, link:
     if mode != CUT:
         end = kit.put(s.page, end, "\"}")
     return send(s, session, end)
+
+func broken(s: inout Shared, session: inout http.Session, mode: Int) -> Int
+uses io, link:
+    if mode == SILENT:
+        pause(6000)
+    if mode == HANG_UP || mode == SILENT:
+        return -1
+    let size = kit.put(s.page, 0, "{\"token_type\":\"Bearer\",\"id_token\":\"")
+    http.begin_response(session, 200, 4096, false)
+    http.send_head(session)
+    if mode == PARTIAL:
+        return http.send_body(session, s.page, 0, size)
+    // The client gives up long before 4096 bytes.
+    var status = 0
+    var at = 0
+    while status == 0 && at < 100:
+        pause(100)
+        status = http.send_body(session, s.page, at % size, 1)
+        at += 1
+    return -1
 
 func checked(s: inout Shared, session: inout http.Session) -> Bool throws Error
 uses io, link:

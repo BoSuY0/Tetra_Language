@@ -493,6 +493,13 @@ uses alloc, io, link, mem:
     sets(t, "repeated ID", ed + "," + again, -400)
     sets(t, "private key", ed_key("a", ED_X, ",\"d\":\"AA\""), -401)
     sets(t, "symmetric key", "{\"kty\":\"oct\",\"kid\":\"a\",\"k\":\"AA\"}", -401)
+    let half = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let rest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    sets(t, "ID of 128 bytes", ed_key(half + rest, ED_X, ""), 1)
+    sets(t, "longer ID left out", ed + "," + ed_key("c" + half + rest, ED_X, ""), 1)
+    sets(t, "empty ID left out", ed + "," + ed_key("", ED_X, ""), 1)
+    sets(t, "ID is no text", "{\"kty\":\"OKP\",\"kid\":7,\"crv\":\"Ed25519\",\"x\":\"" + ED_X + "\"}",
+        0)
     sets(t, "no ID", "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + ED_X + "\"}", 0)
     tally.check(t, "no list", usable("{\"keys\":{}}") == -400)
     tally.check(t, "no object", usable("[]") == -400)

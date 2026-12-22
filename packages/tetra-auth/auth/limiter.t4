@@ -33,7 +33,8 @@ const SET: Int = 176
 const COUNTS: Int = 64
 
 // Allow count requests per seconds for each name and up to burst of them at once. Remember
-// about slots names; memory use is about 25 bytes per slot and never grows.
+// about slots names; memory use is about 25 bytes per slot and never grows. A burst that would
+// take more than ten years to earn back is refused.
 pub func open(count: Int, seconds: Int, burst: Int, slots: Int) -> Limiter throws Error
 uses io, link:
     if count < 1 || seconds < 1 || seconds > 86400 || burst < 1 || burst > 1000000 ||
@@ -42,26 +43,28 @@ uses io, link:
     let cost = seconds as i64 * 1000000000i64 / count as i64
     if cost < 1i64:
         throw refusal.of(Reason.limit)
+    if burst as i64 > 315360000000000000i64 / cost:
+        throw refusal.of(Reason.limit)
     let sets = (slots + WAYS - 1) / WAYS
     var table = wire.allocate(COUNTS + sets * SET)
-    var key = wire.allocate(32)
-    if table.status != 0 || key.status != 0:
-        throw refusal.of(Reason.unavailable)
-    // A secret key keeps callers from choosing names that fall into one set.
-    try crypto.random(key, 0, 32)
     unsafe:
         let counts = wire.write_ptr(table, 0, COUNTS) as *mut Counts
-        let lock = locks.mutex<Counts>(counts)
-        if lock.status != 0:
-            throw refusal.of(Reason.unavailable)
-        return Limiter(
-            lock: lock,
+        var l = Limiter(
+            lock: locks.mutex<Counts>(counts),
             table: table,
-            key: key,
+            key: wire.allocate(32),
             sets: sets,
             cost: cost,
             burst: cost * burst as i64,
         )
+        // A secret key keeps callers from choosing names that fall into one set.
+        let keyed = catch crypto.random(l.key, 0, 32):
+            case _:
+                0
+        if l.lock.status != 0 || keyed != 32:
+            close(l)
+            throw refusal.of(Reason.unavailable)
+        return l
 
 // Close after every thread has stopped using it.
 pub func close(l: inout Limiter) -> void
@@ -83,7 +86,8 @@ uses io, link:
     var mac = wire.allocate(32)
     defer:
         wire.close(mac)
-    if now < 0i64:
+    // Beyond the year 2242 the sums below could overflow.
+    if now < 0i64 || now > 8592652036854775807i64:
         throw refusal.of(Reason.limit)
     try crypto.hmac_sha256(wire.view(l.key, 0, 32), name, mac, 0)
     let set = (wire.u32be_at(mac, 16) % l.sets as i64) as Int
