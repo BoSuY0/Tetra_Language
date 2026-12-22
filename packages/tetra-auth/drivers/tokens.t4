@@ -557,6 +557,8 @@ uses io, link:
     tally.same(t, "RSA leading zero", rsa_case(257, 0, "AQAB"), "unacceptable_key")
     tally.same(t, "RSA 4104", rsa_case(513, 0xff, "AQAB"), "too_large")
     tally.same(t, "RSA 8192", rsa_case(1024, 0xff, "AQAB"), "too_large")
+    // 2^2048 - 1 has the factor 3.
+    tally.same(t, "RSA small factor", rsa_case(256, 0xff, "AQAB"), "unacceptable_key")
     tally.same(t, "RSA exponent 1", rsa_case(256, 0xff, "AQ"), "unacceptable_key")
     tally.same(t, "RSA exponent 3", rsa_case(256, 0xff, "Aw"), "unacceptable_key")
     tally.same(t, "RSA exponent 65536", rsa_case(256, 0xff, "AQAA"), "unacceptable_key")
