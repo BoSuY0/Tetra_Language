@@ -701,10 +701,10 @@ run time plus 120 s of CPU and 15 s without progress. It keeps inputs that
 reach a new state and mutates them. This is state-guided, not
 coverage-guided search. Every seed is fixed.
 
-| Driver | Targets | System libraries |
-| --- | --- | --- |
-| [network](network.t4) | `dns`, `values`, `websocket`, `jwt`, `tls`, `reactor`, `server`, `pool` | `ssl`, `crypto` |
-| [peers](peers.t4) | `hpack`, `http`, `chunk`, `h2` | also `nghttp2`, `llhttp` |
+- [network](network.t4) links `ssl` and `crypto`. Its targets are `dns`, `values`,
+  `websocket`, `jwt`, `tls`, `reactor`, `server` and `pool`.
+- [peers](peers.t4) also links `nghttp2` and `llhttp`. Its targets are `hpack`,
+  `http`, `chunk` and `h2`.
 
 ```sh
 include='-I . -I tetra-compiler -I testdata/selfhost -I tools/native_frontend
