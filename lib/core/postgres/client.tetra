@@ -34,6 +34,7 @@ pub struct Connection:
     columns: Int
     describes_rows: Bool
     row_end: Int
+    key: u64
     pub status: Int
 
 pub struct Parameters:
@@ -94,6 +95,7 @@ const PROOF: Int = -6
 const VERIFY: Int = -7
 const ACCEPTED: Int = -8
 const STARTING: Int = -9
+const CANCELING: Int = -10
 
 pub func closed_connection() -> Connection:
     return Connection(
@@ -116,6 +118,7 @@ pub func closed_connection() -> Connection:
         columns: 0,
         describes_rows: false,
         row_end: 0,
+        key: 0u64,
         status: INVALID,
     )
 

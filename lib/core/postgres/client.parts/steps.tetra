@@ -23,17 +23,21 @@ func queue(db: inout Connection, bytes: Int) -> void:
     db.offset = 0
     db.limit = bytes
 
+// The two exchanges before TLS: the request for it and a cancellation.
+func plain(db: borrow Connection) -> Bool:
+    return db.phase == SSL_REQUEST || db.phase == CANCELING
+
 func await_frame(db: inout Connection) -> void:
     db.sending = false
     db.offset = 0
     db.limit = HEADER_BYTES
-    if db.phase == SSL_REQUEST:
+    if plain(db):
         db.limit = 1
 
 // Return 0 only when the entire inbound frame has arrived.
 func transfer(db: inout Connection) -> Int
 uses io, link:
-    let secure = db.phase != SSL_REQUEST
+    let secure = !plain(db)
     let left = db.limit - db.offset
     var step = flow.Step(status: 0, interest: 0, bytes: 0)
     if db.sending:
@@ -91,6 +95,21 @@ pub func begin_connect(options: Options) -> Connection
 uses io, link:
     return connect_start(options, true)
 
+// Name the statement that the server may still run for this session, or zero.
+pub func running(db: borrow Connection) -> u64:
+    if db.phase <= READY || !db.submitted:
+        return 0u64
+    return db.key
+
+// Ask the server to stop a statement of a session that is already closed.
+// Drive connect_step. It never returns zero and any other result ends the
+// attempt. The key names only that session, so it needs no encryption.
+pub func begin_cancel(options: Options, key: u64) -> Connection
+uses io, link:
+    var db = connect_start(options, true)
+    db.key = key
+    return db
+
 func launch(db: inout Connection) -> Int
 uses io:
     let state = net.finish_connect(db.socket)
@@ -99,6 +118,14 @@ uses io:
         return PENDING
     if state != 0:
         return IO
+    if db.key != 0u64:
+        db.phase = CANCELING
+        wire.put_u32be(db.frame, 0, 16u32)
+        wire.put_u32be(db.frame, 4, 80877102u32)
+        wire.put_u32be(db.frame, 8, (db.key >> 32) as u32)
+        wire.put_u32be(db.frame, 12, db.key as u32)
+        queue(db, 16)
+        return AGAIN
     db.phase = SSL_REQUEST
     wire.put_u32be(db.frame, 0, 8u32)
     wire.put_u32be(db.frame, 4, 80877103u32)
@@ -151,6 +178,9 @@ uses io:
             return SERVER_ERROR
         if message != 78 && message != 83 && (message != 75 || bytes != 8):
             return PROTOCOL
+        if message == 75:
+            let first = wire.u32be_at(db.frame, HEADER_BYTES) as u64
+            db.key = first << 32 | wire.u32be_at(db.frame, HEADER_BYTES + 4) as u64
     else:
         return PROTOCOL
     await_frame(db)
@@ -209,6 +239,8 @@ uses io, link:
     let status = transfer(db)
     if status != 0:
         return status
+    if db.phase == CANCELING:
+        return END
     if db.phase == SSL_REQUEST:
         if wire.byte_at(db.frame, 0) != 83:
             return TLS
