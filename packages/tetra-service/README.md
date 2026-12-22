@@ -215,14 +215,28 @@ so on up to 5 s. A worker that ran for 10 s starts again at 100 ms.
 
 ## Measurements
 
-100000 requests of the order service: half list or read orders, a fifth create one, the rest
-are other reads and requests that must fail. TLS to PostgreSQL and to the peer, two sessions for
+100000 requests of the order service: half read an order, a fifth create one, a tenth list
+orders, and the rest are repeats, health checks and requests that must fail. TLS to PostgreSQL and to the peer, two sessions for
 each worker, everything on one shared machine. The numbers cover the last 90000.
 
-MEASUREMENTS
+| Workers | Clients | Commit | Requests/s | p50 ms | p95 ms | p99 ms | KiB in all | Descriptors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 32 | disk | 850 | 28.4 | 80.0 | 166.1 | 12052 | 48 |
+| 4 | 32 | disk | 2115 | 8.6 | 45.3 | 67.7 | 45768 | 104 |
+| 1 | 128 | disk | 807 | 132.7 | 357.9 | 543.3 | 14336 | 144 |
+| 4 | 128 | disk | 3037 | 36.8 | 82.9 | 108.6 | 48092 | 200 |
+| 1 | 32 | fast | 1809 | 16.3 | 31.2 | 46.8 | 12172 | 49 |
+| 4 | 32 | fast | 5653 | 4.3 | 12.4 | 28.6 | 46056 | 104 |
+| 1 | 128 | fast | 1813 | 66.6 | 121.9 | 154.5 | 14444 | 145 |
+| 4 | 128 | fast | 7682 | 15.6 | 28.7 | 37.3 | 48492 | 200 |
 
-"Fast commit" sets `synchronous_commit = off`, which shows the cost of the service without the
-disk. Resident memory and descriptors did not grow.
+Every answer was checked, and stock, orders, outbox and peer agreed at the end of each run. The
+machine was shared with builds: the load average was 12 to 22 on 32 threads. An earlier pair of
+runs with 32 clients and disk commits reached 1259 requests/s with one worker and 4094 with four,
+so expect such differences.
+
+"Fast" sets `synchronous_commit = off`, which shows the cost of the service without the
+disk. Resident memory grew by at most 64 KiB after the first tenth and descriptors never grew.
 
 ## Checks
 
@@ -252,5 +266,6 @@ the build command above. Then run each driver in a fresh directory next to them,
 - The log gives the cause of a failed statement, but the pool hides why it cannot connect.
 - A client that closes its sending side counts as gone.
 - A request head that stops halfway ends without an answer.
+- With one worker there is no parent process, so the process manager must restart it.
 - If the parent process is killed, its workers end at once.
 - [gaps/](gaps/) has a small program for each compiler and library limit met here.
