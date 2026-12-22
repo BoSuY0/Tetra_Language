@@ -28,9 +28,19 @@ pub struct Result:
     pub sent: Bool
     pub intact: Bool
 
-func spawn() -> proc.Child
+// Zero ports let the kernel choose.
+func spawn(names: Int, plain: Int, secure: Int) -> proc.Child
 uses io, link:
     var cmd = kit.command("../peer")
+    var line = wire.allocate(64)
+    var c = text.start(0)
+    text.number(line, c, names as i64)
+    text.add(line, c, " ")
+    text.number(line, c, plain as i64)
+    text.add(line, c, " ")
+    text.number(line, c, secure as i64)
+    kit.words(cmd, wire.view(line, 0, c.at))
+    wire.close(line)
     let child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
     proc.close_command(cmd)
     return child
@@ -41,7 +51,7 @@ uses io, link:
     net.ignore_sigpipe()
     var ready = kit.certificate("good.test", "peer.key", "peer.pem")
     var x = Rig(
-        child: spawn(),
+        child: spawn(0, 0, 0),
         names: 0,
         plain: 0,
         secure: 0,
@@ -59,6 +69,18 @@ pub func stop(x: inout Rig) -> Bool
 uses io, link:
     tls.close_context(x.trust)
     return kit.stop(x.child, 15, 3000)
+
+// Kill the peer. Its connections end without a goodbye.
+pub func crash(x: inout Rig) -> Bool
+uses io:
+    return kit.stop(x.child, 9, 3000)
+
+// Start a new peer process on the old ports with the old certificate.
+pub func revive(x: inout Rig) -> Bool
+uses io, link:
+    x.child = spawn(x.names, x.plain, x.secure)
+    return kit.announced(x.child, 5000) == x.names &&
+        kit.announced(x.child, 1000) == x.plain && kit.announced(x.child, 1000) == x.secure
 
 // Stop or continue the whole peer process.
 pub func pause_peer(x: borrow Rig, paused: Bool) -> void

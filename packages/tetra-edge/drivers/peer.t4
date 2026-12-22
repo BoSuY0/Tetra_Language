@@ -1,7 +1,7 @@
 // The real local peer for the driver programs: DNS over TCP plus HTTP/1.1 and
 // HTTPS on loopback, in one process with its own reactor. It prints the DNS,
-// HTTP and HTTPS ports on three lines. Test support only: some paths violate
-// the protocol on purpose.
+// HTTP and HTTPS ports on three lines. Three arguments select the ports. Test
+// support only: some paths violate the protocol on purpose.
 module drivers.peer
 
 import drivers.assets as assets
@@ -9,6 +9,7 @@ import drivers.bucket as bucket
 import drivers.kit as kit
 import drivers.line as line
 import drivers.names as names
+import drivers.noise as noise
 import drivers.sockets as sockets
 import edge.codec as codec
 import edge.multipart as multipart
@@ -17,6 +18,7 @@ import lib.core.http.message as msg
 import lib.core.net.poll as poll
 import lib.core.net.reactor as r
 import lib.core.net.socket as net
+import lib.core.os.argv as argv
 import lib.core.tls as tls
 import lib.core.wire as wire
 
@@ -299,6 +301,27 @@ uses io, link:
     else if starts(target, "/bad/"):
         malformed(x, after(target, "/bad/"))
         return DROP
+    else if starts(target, "/fuzz/"):
+        damaged(x, after(target, "/fuzz/"))
+        return DROP
+    else if starts(target, "/later/"):
+        // Ask for patience in several spellings.
+        x.code = 503
+        x.step = after(target, "/later/")
+    else if starts(target, "/empty/"):
+        x.code = after(target, "/empty/")
+        x.source = ASSET
+        x.step = 0
+    else if starts(target, "/head/"):
+        // A response head of exactly this size.
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX: ")
+        for i in 0..<(after(target, "/head/") - 43):
+            line.add(x.line, "h")
+        line.add(x.line, "\r\n\r\n")
+        return DROP
+    else if starts(target, "/partial"):
+        partial(x)
+        return DROP
     else if starts(target, "/close"):
         // A close-delimited HTTP/1.0 style body.
         line.add(x.line, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nuntil close")
@@ -333,6 +356,59 @@ func malformed(x: inout Conn, kind: Int) -> void:
         line.add(x.line, "\x00\x01\x02\x03 not http at all\r\n\r\n")
     else if kind == 6:
         line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n")
+    else if kind == 7:
+        for i in 0..<20:
+            line.add(x.line, "HTTP/1.1 103 Early Hints\r\n\r\n")
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+    else if kind == 8:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n")
+        line.add(x.line, "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+    else if kind == 9:
+        line.add(x.line, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\n")
+    else if kind == 10:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\nhello")
+    else if kind == 11:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        line.add(x.line, "FFFFFFFFFFFFFFFFF\r\nhello")
+    else if kind == 12:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nX: a\x00b\r\nContent-Length: 0\r\n\r\n")
+    else if kind == 13:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n")
+    else if kind == 14:
+        line.add(x.line, "HTTP/1.1 200 OK\nContent-Length: 0\n\n")
+    else if kind == 15:
+        line.add(x.line, "HTTP/1.1 302 Found\r\nLocation: /a\r\nLocation: /b\r\n")
+        line.add(x.line, "Content-Length: 0\r\n\r\n")
+
+// Damage one of three valid responses.
+func damaged(x: inout Conn, value: Int) -> void:
+    let from = x.line.queued
+    if value % 3 == 0:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nETag: \"1\"\r\n\r\nhello world")
+    else if value % 3 == 1:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        line.add(x.line, "5\r\nhello\r\n6;x=1\r\n world\r\n0\r\nX-End: yes\r\n\r\n")
+    else:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ")
+        line.number(x.line, assets.size(8) as i64)
+        line.add(x.line, "\r\n\r\n")
+        line.put(x.line, assets.piece(8, 0, assets.size(8)))
+    let size = x.line.queued - from
+    x.line.queued = from + noise.damage(x.line.out, from, size, 65536, value)
+
+// An event stream that ends inside its second event.
+func partial(x: inout Conn) -> void:
+    let last = field(x, "Last-Event-ID")
+    if text.is(last, "2"):
+        line.add(x.line, "HTTP/1.1 204 No Content\r\n\r\n")
+        return
+    line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nretry: 5\n")
+    if text.is(last, "1"):
+        line.add(x.line, "id: 2\ndata: two\n\n")
+    else if last.len < 0:
+        line.add(x.line, "id: 1\ndata: one\n\nid: 2\ndata: tw")
+    else:
+        line.add(x.line, "data: wrong resume\n\n")
 
 func respond(x: inout Conn) -> void:
     line.add(x.line, "HTTP/1.1 ")
@@ -358,6 +434,19 @@ func respond(x: inout Conn) -> void:
         line.add(x.line, "\r\n")
     if x.code == 429:
         line.add(x.line, "Retry-After: 1\r\n")
+    if x.code == 503 && x.step > 0:
+        line.add(x.line, "Retry-After: ")
+        if x.step == 1:
+            line.add(x.line, "100000")
+        else if x.step == 2:
+            line.add(x.line, "99999999999999999999")
+        else if x.step == 3:
+            line.add(x.line, "Fri, 31 Dec 2100 23:59:59 GMT")
+        else if x.step == 4:
+            line.add(x.line, "Sun, 06 Nov 1994 08:49:37 GMT")
+        else:
+            line.add(x.line, "Sun, 31 Feb 2100 23:59:59 GMT")
+        line.add(x.line, "\r\n")
     if x.code >= 300 && x.code < 400:
         line.add(x.line, "Location: ")
         if x.step > 1:
@@ -629,12 +718,20 @@ uses io, link:
             return
     net.close(owned)
 
+// The port from an argument, or zero for any free one.
+func chosen(index: Int) -> Int
+uses alloc, io, mem:
+    let words = argv.arguments()
+    if index >= words.len:
+        return 0
+    return text.decimal(wire.text_view(words[index]), 65535i64) as Int
+
 func serve(trust: borrow tls.Context, cap: cap.io) -> Int
-uses io, link, runtime:
+uses alloc, io, link, mem, runtime:
     var q = r.open(CONNS + FIRST)
-    var plain = net.tcp_listen(net.loopback4(0), 256, 0)
-    var secure = net.tcp_listen(net.loopback4(0), 256, 0)
-    var dns = net.tcp_listen(net.loopback4(0), 256, 0)
+    var dns = net.tcp_listen(net.loopback4(chosen(1)), 256, 0)
+    var plain = net.tcp_listen(net.loopback4(chosen(2)), 256, 0)
+    var secure = net.tcp_listen(net.loopback4(chosen(3)), 256, 0)
     if !names.open() || dns.status != 0 || plain.status != 0 || secure.status != 0 || q.status != 0:
         return 2
     net.nonblocking_listener(plain)
@@ -674,7 +771,7 @@ uses io, link, runtime:
     return 0
 
 func main() -> Int
-uses capability, io, link, runtime:
+uses alloc, capability, io, link, mem, runtime:
     net.ignore_sigpipe()
     table = wire.allocate(CONNS * sizeof(Conn) as Int)
     scratch = wire.allocate(65536)

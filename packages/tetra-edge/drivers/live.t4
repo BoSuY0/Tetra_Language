@@ -23,6 +23,7 @@ struct Bench:
     cap: cap.io
 
 const SLOT: Int = 60
+const FUZZ: Int = 3000
 
 func events(b: inout Bench) -> void
 uses alloc, io, link, mem, runtime:
@@ -65,9 +66,40 @@ uses alloc, io, link, mem, runtime:
     kit.check(closed == 0 && opened == 3 && lost == 3, "204 ends the stream after three resumes")
     kit.check(seen == 9 && valid && s.parser.retry == 15, "nine events arrive once, in order")
     sse.close(s, c, b.q)
+    resume(b, c)
     failing(b, c, "/bytes/5", sse.REJECTED, "a non-event response is rejected")
     failing(b, c, "/drop", sse.EXHAUSTED, "repeated failures exhaust the attempts")
     client.close(c, b.q)
+
+// The first connection ends inside event 2, after its ID.
+func resume(b: inout Bench, c: inout client.Client) -> void
+uses alloc, io, link, mem, runtime:
+    let target = rig.url(b.rig, b.line, false, "good.test", "/partial")
+    var s = sse.open(c, b.q, target, SLOT, 4096, 2)
+    var closed = sse.start(s, c, b.q)
+    var good = 0
+    var other = 0
+    while closed == 0:
+        let event = r.next(b.q, b.cap)
+        var item = sse.nothing_yet()
+        if event.slot == SLOT:
+            item = sse.expired(s, c, b.q, event)
+        else:
+            let turn = client.advance(c, b.q, event)
+            if sse.owns(s, turn):
+                item = sse.advance(s, c, b.q, turn)
+        while item.kind != sse.NONE:
+            if item.kind == sse.CLOSED:
+                closed = 1
+            else if item.kind == sse.EVENT:
+                if good == 0 && text.is(item.event.data, "one") ||
+                   good == 1 && text.is(item.event.data, "two"):
+                    good += 1
+                else:
+                    other += 1
+            item = sse.next(s, c, b.q)
+    kit.check(good == 2 && other == 0, "a cut inside an event repeats that event")
+    sse.close(s, c, b.q)
 
 func failing(
     b: inout Bench,
@@ -242,6 +274,61 @@ uses alloc, io, link, mem, runtime:
     fault(b, 16, websocket.LOST, 1006, "a cut inside a message is a loss")
     fault(b, 17, websocket.REJECTED, 101, "an extension that was not offered is rejected")
 
+// Damaged frames end with one notice and leak nothing.
+func fuzz(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = options(b)
+    o.ping_ms = 5
+    o.pong_ms = 5
+    o.close_ms = 5
+    let before = kit.descriptors()
+    var clean = 0
+    var broken = 0
+    var other = 0
+    for i in 0..<FUZZ:
+        if i == 200:
+            kit.mark()
+        var s = connect(b, o, false, 1000 + i)
+        var item = wait(b, s)
+        while item.kind != websocket.CLOSED:
+            item = wait(b, s)
+        if item.status == 0:
+            clean += 1
+        else if item.status == frame.PROTOCOL || item.status == frame.TOO_BIG ||
+           item.status == websocket.ENCODING || item.status == websocket.LOST ||
+           item.status == websocket.TIMEOUT:
+            broken += 1
+        else:
+            other += 1
+        websocket.destroy(s, b.q)
+    kit.check(clean > 0 && broken > 0 && other == 0, "3000 damaged streams end with one notice")
+    kit.check(r.active(b.q) == 0 && kit.descriptors() == before && kit.grown() < 1024,
+        "damaged streams leak nothing")
+
+// The peer reads nothing, so data and pings fill the send queue.
+func crowded(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = options(b)
+    o.queue_bytes = 1024
+    var s = connect(b, o, false, 0)
+    wait(b, s)
+    kit.check(websocket.send_binary(s, b.q, wire.view(b.big, 0, 1000)) == 0, "fill the queue")
+    var pings = 0
+    while websocket.ping(s, b.q, wire.view(b.big, 0, 125)) == 0 && pings < 100:
+        pings += 1
+    while websocket.ping(s, b.q, wire.view(b.big, 0, 0)) == 0 && pings < 100:
+        pings += 1
+    kit.check(pings > 0 && pings < 100, "a full queue refuses a ping")
+    let reason = wire.text_view("bye")
+    kit.equal(websocket.close(s, b.q, 1000, reason) as i64, 0i64, "a full queue has room for close")
+    var item = wait(b, s)
+    while item.kind != websocket.CLOSED:
+        item = wait(b, s)
+    kit.check(item.status == 0 && item.code == 1000, "the queue drains before the close")
+    kit.check(websocket.close(s, b.q, 1000, reason) != 0, "a second close is refused")
+    websocket.destroy(s, b.q)
+    websocket.destroy(s, b.q)
+
 func policy(b: inout Bench) -> void
 uses alloc, io, link, mem, runtime:
     var o = options(b)
@@ -323,6 +410,8 @@ uses alloc, capability, io, link, mem, runtime:
         faults(b)
         policy(b)
         pausing(b)
+        crowded(b)
+        fuzz(b)
         r.close(b.q)
         wire.close(b.line)
         wire.close(b.big)

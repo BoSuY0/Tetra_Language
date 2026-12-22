@@ -7,10 +7,10 @@ import lib.core.wire as wire
 
 pub const PLAIN_BYTES: Int = 200000
 const EACH: Int = 262144
-const COUNT: Int = 8
+const COUNT: Int = 9
 
 var store: wire.Buffer
-var sizes: [8]Int
+var sizes: [9]Int
 
 pub func pattern(at: Int) -> Int:
     let mixed = at as u32 * 2654435761u32
@@ -34,7 +34,8 @@ func derive(index: Int, from: Int, size: Int, damage: Int) -> void:
         wire.put_byte(store, at, (wire.byte_at(store, at) ^ 255) as u8)
 
 // 0 gzip, 1 zstd, 2 a gzip bomb, 3 truncated gzip, 4 corrupt gzip,
-// 5 truncated zstd, 6 corrupt zstd, 7 an unsupported stacked encoding.
+// 5 truncated zstd, 6 corrupt zstd, 7 an unsupported stacked encoding, 8 a
+// small gzip text.
 pub func prepare() -> Bool
 uses io, link:
     store = wire.allocate(EACH * COUNT)
@@ -46,10 +47,12 @@ uses io, link:
     for i in 0..<PLAIN_BYTES:
         wire.put_byte(plain, i, pattern(i) as u8)
     if !kit.write_file("asset.bin\x00", wire.view(plain, 0, PLAIN_BYTES)) ||
+       !kit.write_file("small.txt\x00", wire.text_view("hello world")) ||
        !kit.write_file("zeros.bin\x00", wire.view(zeros, 0, 16000000)):
         return false
     let ok = load(0, "/usr/bin/gzip", "-c asset.bin") &&
-        load(1, "/usr/bin/zstd", "-q -c asset.bin") && load(2, "/usr/bin/gzip", "-9 -c zeros.bin")
+        load(1, "/usr/bin/zstd", "-q -c asset.bin") &&
+        load(2, "/usr/bin/gzip", "-9 -c zeros.bin") && load(8, "/usr/bin/gzip", "-n -c small.txt")
     if ok:
         derive(3, 0, sizes[0] - 9, -1)
         derive(4, 0, sizes[0], sizes[0] / 2)

@@ -3,6 +3,7 @@
 module drivers.sockets
 
 import drivers.line as line
+import drivers.noise as noise
 import lib.core.base64 as b64
 import lib.core.http.message as msg
 import lib.core.wire as wire
@@ -94,6 +95,15 @@ uses io, link:
     else if mode == 16:
         send(x, 1, "half")
         return DROP
+    else if mode >= 1000:
+        // Damage a series of valid frames. The handshake stays intact.
+        let from = x.queued
+        send(x, 1, "hel")
+        send(x, 137, "mid")
+        send(x, 128, "lo")
+        send(x, 130, "0123456789012345678901234567890123456789")
+        send(x, 136, "\x03\xe8bye")
+        x.queued = from + noise.damage(x.out, from, x.queued - from, 4096, mode)
     else if mode == 5:
         line.flush(x)
         return ABORT
@@ -101,6 +111,8 @@ uses io, link:
 
 // Echo one complete frame. PARK asks for more input.
 pub func step(x: inout line.Line, mode: Int) -> Int:
+    if mode >= 1000 && x.have > 0:
+        return DROP
     if mode == 14 || mode == 7 || x.have < 6:
         if x.have > 90000:
             return DROP

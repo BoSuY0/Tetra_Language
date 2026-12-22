@@ -138,9 +138,13 @@ struct Slot:
     have: Int
     used: Int
     code: Int
+    // A redirect limit of zero delivers the redirect as an answer.
+    follow: Bool
     redirects: Int
     retries: Int
     attempt: Int
+    // This call tests an origin whose circuit is open.
+    probe: Bool
 
 struct Parked:
     session: http.Session
@@ -291,9 +295,11 @@ func vacant(options: Options, memory: wire.Buffer, plain: wire.Buffer) -> Slot:
         have: 0,
         used: 0,
         code: 0,
+        follow: false,
         redirects: 0,
         retries: 0,
         attempt: 0,
+        probe: false,
     )
 
 func load(c: borrow Client, index: Int) -> Slot:
@@ -499,6 +505,7 @@ uses io:
     x.length = length
     x.total = r.now(q) + c.options.total_ms as i64
     x.redirects = c.options.redirects
+    x.follow = x.redirects > 0
     x.retries = c.options.retries
     x.method = method.len
     wire.put_text(x.memory, METHOD, method)
@@ -535,7 +542,8 @@ pub func raw(c: inout Client, call: Call) -> Int:
     save(c, call.slot, x)
     return 0
 
-// Override the total deadline, redirect limit and retry limit of one call.
+// Override the total deadline, redirect limit and retry limit of one call. A
+// redirect limit of zero delivers a redirect like any other answer.
 pub func tune(
     c: inout Client,
     q: inout r.Queue,
@@ -552,6 +560,7 @@ uses io:
     var x = load(c, call.slot)
     x.total = r.now(q) + total_ms as i64
     x.redirects = redirects
+    x.follow = redirects > 0
     x.retries = retries
     save(c, call.slot, x)
     return 0
@@ -616,6 +625,7 @@ uses io:
     save(c, call.slot, x)
     return 0
 
+// Queue the call. After a failure the call is gone and its handle is stale.
 pub func launch(c: inout Client, q: inout r.Queue, call: Call) -> Int
 uses io:
     if !editable(c, call):
@@ -627,16 +637,20 @@ uses io:
         c.credit = MAX_CREDIT
     // Join the queue now, so calls take connections in launch order. The
     // reactor reports simultaneous events in any order.
-    var status = 0
-    if assign(c, x):
+    let placed = assign(c, x)
+    if placed:
         x.waiting = true
         c.counts.waiting += 1
-        status = arm(c, q, x, call.slot, -1, 0, x.total)
-        save(c, call.slot, x)
+    var until = x.total
+    if !placed:
+        until = r.now(q)
+    let status = arm(c, q, x, call.slot, -1, 0, until)
+    if status != 0:
+        unassign(c, x)
+        retire(c, x)
+    save(c, call.slot, x)
+    if status == 0 && placed:
         wake(c, q)
-    else:
-        status = soon(c, q, x, call.slot)
-        save(c, call.slot, x)
     return status
 
 // A plain GET in one step.
@@ -644,7 +658,9 @@ pub func get(c: inout Client, q: inout r.Queue, target: wire.View, tag: Int) -> 
 uses io:
     let call = prepare(c, q, "GET", target, 0, tag)
     if call.status == 0:
-        launch(c, q, call)
+        let status = launch(c, q, call)
+        if status != 0:
+            return no_call(status)
     return call
 
 func arm(
@@ -833,6 +849,13 @@ func assign(c: inout Client, x: inout Slot) -> Bool:
     store(c, x.origin, row)
     return true
 
+func unassign(c: inout Client, x: inout Slot) -> void:
+    if x.origin >= 0:
+        var row = origin(c, x.origin)
+        row.refs -= 1
+        store(c, x.origin, row)
+        x.origin = -1
+
 func admit(c: inout Client, q: inout r.Queue, x: inout Slot, index: Int, now: i64) -> Turn
 uses io, link, mem:
     if !assign(c, x):
@@ -842,6 +865,7 @@ uses io, link, mem:
         if now < row.until || row.probing:
             return problem(OPEN)
         row.probing = true
+        x.probe = true
         store(c, x.origin, row)
     if x.waiting:
         x.waiting = false
@@ -857,9 +881,7 @@ uses io, link, mem:
     if behind || row.live >= c.options.per_origin ||
        c.counts.live >= c.options.connections && !evict(c):
         // The breaker probe also waits for a connection. Give the probe back.
-        if row.probing:
-            row.probing = false
-            store(c, x.origin, row)
+        end_probe(c, x)
         x.waiting = true
         c.counts.waiting += 1
         return wait(c, q, x, index, -1, 0, x.total)
@@ -1289,11 +1311,7 @@ uses io, link:
             http.close(x.session)
             dropped(c, x.origin)
         x.session = http.closed_client(limits(c.options))
-    if x.origin >= 0:
-        var row = origin(c, x.origin)
-        row.refs -= 1
-        store(c, x.origin, row)
-        x.origin = -1
+    unassign(c, x)
 
 func retire(c: inout Client, x: inout Slot) -> void
 uses io:
@@ -1303,8 +1321,16 @@ uses io:
     x = vacant(c.options, x.memory, x.plain)
     c.counts.active -= 1
 
+// Let another call test the origin, because this one learned nothing.
+func end_probe(c: inout Client, x: inout Slot) -> void:
+    if x.probe && x.origin >= 0:
+        var row = origin(c, x.origin)
+        row.probing = false
+        store(c, x.origin, row)
+    x.probe = false
+
 // Record one attempt for the circuit breaker.
-func verdict(c: inout Client, x: borrow Slot, ok: Bool, now: i64) -> void:
+func verdict(c: inout Client, x: inout Slot, ok: Bool, now: i64) -> void:
     if x.origin < 0 || c.options.breaker == 0:
         return
     var row = origin(c, x.origin)
@@ -1313,12 +1339,12 @@ func verdict(c: inout Client, x: borrow Slot, ok: Bool, now: i64) -> void:
         row.until = 0i64
     else:
         row.failures += 1
-        if row.failures >= c.options.breaker || row.probing:
+        if row.failures >= c.options.breaker || x.probe:
             if row.until <= now:
                 c.counts.tripped += 1i64
             row.until = now + c.options.breaker_ms as i64
-    row.probing = false
     store(c, x.origin, row)
+    end_probe(c, x)
 
 func repeatable(x: borrow Slot) -> Bool:
     return (x.idempotent || !x.wrote) && !(x.streamed && x.started)
@@ -1343,16 +1369,37 @@ uses io:
         return top
     return 1i64 + wire.u32be_at(c.work, 0) % top
 
-// Retry a response that asks for patience. Honor Retry-After in seconds, but
-// deliver the response if that would pass the deadline.
+// Read a Retry-After value: seconds, or a date in the usual format. Return
+// milliseconds, or zero for a past date and for anything else.
+func patience(c: inout Client, size: Int) -> i64
+uses io:
+    let far = 4000000000i64
+    var digits = size > 0
+    for i in 0..<size:
+        if wire.byte_at(c.work, i) < 48 || wire.byte_at(c.work, i) > 57:
+            digits = false
+    if digits:
+        let seconds = text.decimal(wire.view(c.work, 0, size), far)
+        if seconds < 0i64:
+            return far * 1000i64
+        return seconds * 1000i64
+    let until = text.date(wire.view(c.work, 0, size))
+    let clock = wire.write_ptr(c.work, 0, 16)
+    linux.clock_gettime(0u64, clock)
+    unsafe:
+        let now = clock as *const i64
+        if until > now.read():
+            return (until - now.read()) * 1000i64
+    return 0i64
+
+// Retry a response that asks for patience. Honor Retry-After, but deliver the
+// response if that would pass the deadline.
 func postpone(c: inout Client, x: inout Slot, now: i64, code: Int) -> Bool
 uses io, link:
     var pause = 0i64
     let size = http.single_header(x.session, "Retry-After", c.work)
     if size > 0:
-        let seconds = text.decimal(wire.view(c.work, 0, size), 86400i64)
-        if seconds > 0i64:
-            pause = seconds * 1000i64
+        pause = patience(c, size)
     if !repeatable(x) || now + pause + c.options.backoff_cap_ms as i64 >= x.total &&
        pause > 0i64 || !afford(c, x):
         return false
@@ -1409,11 +1456,7 @@ uses io, link:
             return again_soon(c, q, x, index)
     var t = turn(c, x, index, FAILED)
     t.status = status
-    if x.origin >= 0:
-        var row = origin(c, x.origin)
-        if row.probing && status != OPEN:
-            row.probing = false
-            store(c, x.origin, row)
+    end_probe(c, x)
     detach(c, q, x, false, now)
     return t
 
@@ -1427,7 +1470,7 @@ uses io:
 // Return NONE to deliver the response as it is.
 func redirect(c: inout Client, x: inout Slot, now: i64) -> Turn
 uses io, link:
-    if x.redirects < 0 || c.options.redirects == 0:
+    if !x.follow:
         return quiet()
     let size = http.single_header(x.session, "Location", c.work)
     if size == msg.NOT_FOUND:
@@ -1469,18 +1512,15 @@ uses io, link:
     next.target.start -= url.MAX_BYTES
     next.end -= url.MAX_BYTES
     x.url = next
-    leave(c, x, now)
+    leave(c, x)
     x.stage = QUEUED
     return again()
 
 // Leave the origin of a completed hop.
-func leave(c: inout Client, x: inout Slot, now: i64) -> void
+func leave(c: inout Client, x: inout Slot) -> void
 uses io, link:
     drop_connection(c, x)
-    var row = origin(c, x.origin)
-    row.refs -= 1
-    store(c, x.origin, row)
-    x.origin = -1
+    unassign(c, x)
 
 // Count calls of one origin, or of all origins for -1, that wait for a
 // connection or that were just given one.
@@ -1538,11 +1578,7 @@ uses io, link:
     if x.watch != 0u64:
         r.cancel(q, x.watch)
         x.watch = 0u64
-    if x.origin >= 0:
-        var row = origin(c, x.origin)
-        if row.probing && !x.waiting:
-            row.probing = false
-            store(c, x.origin, row)
+    end_probe(c, x)
     let now = r.now(q)
     detach(c, q, x, false, now)
     retire(c, x)

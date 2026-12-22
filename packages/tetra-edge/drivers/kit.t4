@@ -16,6 +16,7 @@ pub struct Samples:
 
 var passed: Int
 var failed: Int
+var marked: Int
 
 pub func put(data: wire.View) -> void
 uses io:
@@ -45,6 +46,12 @@ uses io:
     say(name)
     say("\n")
     return ok
+
+// A condition that a check depends on. Report only a failure.
+pub func require(ok: Bool) -> void
+uses io:
+    if !ok:
+        check(false, "a required step")
 
 pub func equal(actual: i64, expected: i64, name: borrow String) -> Bool
 uses io:
@@ -156,6 +163,15 @@ uses io:
     let from = text.find(wire.view(data, 0, size), 32, 0) + 1
     let to = text.find(wire.view(data, 0, size), 32, from)
     return text.decimal(wire.view(data, from, to - from), 1000000000i64) as Int * 4
+
+// Remember the resident memory after a warm-up. grown reports the change.
+pub func mark() -> void
+uses io:
+    marked = resident()
+
+pub func grown() -> Int
+uses io:
+    return resident() - marked
 
 pub func descriptors() -> Int
 uses io:

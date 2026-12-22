@@ -38,13 +38,14 @@ prepare a length (or -1 for chunked) and answer each `WRITABLE` turn with `write
   and restarts with progress. `total_ms` covers the whole call with redirects and retries.
 - **Pool.** Each scheme, host and port has at most `per_origin` connections. Other calls wait in
   launch order. Idle connections close after `idle_ms`.
-- **Redirects.** At most `redirects`. HTTPS never goes to HTTP. A new origin drops
+- **Redirects.** At most `redirects`. Zero delivers the redirect itself. HTTPS never goes to HTTP. A new origin drops
   `Authorization`, `Cookie`, `Proxy-Authorization` and every field added with `secret`. 303
   turns each method but HEAD into GET; 301 and 302 do so for POST. 307 and 308 repeat the
   request and need an attached body.
 - **Retries.** Only GET, HEAD, PUT, DELETE, OPTIONS, TRACE and calls marked `idempotent`, and
   only with a body that the client can replay. Connection failures, 429, 502, 503 and 504 count.
-  Pauses use full jitter and respect `Retry-After`. Retries spend a budget that grows by
+  Pauses use full jitter and respect `Retry-After`; a longer pause than the deadline allows
+  delivers the answer. Retries spend a budget that grows by
   `budget_percent` of normal calls.
 - **Circuit breaker.** After `breaker` consecutive failures an origin fails fast for
   `breaker_ms`. One probe then decides. Zero turns the breaker off.
@@ -92,7 +93,10 @@ prints one line per check and returns zero only if all passed.
 
 - `client`: DNS, pools, deadlines, redirects, retries, breaker, guard, TLS failures and hostile
   peers.
-- `live`: server-sent events and WebSocket, with 16 kinds of faulty peers.
+- `harsh`: malformed answers, exact limits, misuse, cancellation after every event, 12000
+  damaged HTTP and DNS answers, foreign certificates (`openssl s_server`) and a killed peer.
+- `live`: server-sent events and WebSocket, with 16 kinds of faulty peers and 3000 damaged
+  streams.
 - `forms`: forms sent by curl and by the client.
 - `objects`: S3 operations, checked against signatures that curl makes.
 - `codec`: gzip and zstd against the command line tools, corruption and bombs.

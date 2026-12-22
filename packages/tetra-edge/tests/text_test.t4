@@ -1,0 +1,27 @@
+module tests.text_test
+
+import edge.text as text
+import lib.core.wire as wire
+
+func date(value: borrow String) -> i64:
+    return text.date(wire.text_view(value))
+
+test "read an HTTP date":
+    expect date("Thu, 01 Jan 1970 00:00:00 GMT") == 0i64
+    expect date("Sun, 06 Nov 1994 08:49:37 GMT") == 784111777i64
+    expect date("Tue, 29 Feb 2000 23:59:59 GMT") == 951868799i64
+    expect date("Wed, 01 Mar 2000 00:00:00 GMT") == 951868800i64
+    expect date("Fri, 31 Dec 2100 23:59:60 GMT") == 4133980800i64
+    expect date("Fri, 31 Dec 9999 23:59:59 GMT") == 253402300799i64
+
+test "refuse a date that does not exist or has another format":
+    expect date("Sun, 31 Feb 2100 00:00:00 GMT") == -1i64
+    expect date("Mon, 29 Feb 2100 00:00:00 GMT") == -1i64
+    expect date("Sun, 00 Nov 1994 08:49:37 GMT") == -1i64
+    expect date("Sun, 06 nov 1994 08:49:37 GMT") == -1i64
+    expect date("Sun, 06 Nov 1994 24:49:37 GMT") == -1i64
+    expect date("Sun, 06 Nov 1994 08:49:37 GMT ") == -1i64
+    expect date("Sun, 06 Nov 1994 08:49:37 UTC") == -1i64
+    expect date("Sunday, 06-Nov-94 08:49:37 GMT") == -1i64
+    expect date("Sun Nov  6 08:49:37 1994") == -1i64
+    expect date("") == -1i64

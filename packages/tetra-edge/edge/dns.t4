@@ -30,6 +30,7 @@ pub struct Lookup:
     stage: Int
     limit: i64
     pub count: Int
+    // The shortest lifetime in the answer, or -1 before one arrives.
     pub ttl: i64
     pub status: Int
 
@@ -171,6 +172,7 @@ uses io:
     x.servers = servers
     x.four = 0
     x.six = 0
+    x.ttl = -1i64
     x.size = question(x.data, 0, host, 1)
     if x.size == 0 || servers.count < 1 || servers.count > 2:
         close(x)
@@ -275,10 +277,20 @@ func accept(x: inout Lookup, size: Int) -> Bool:
     let six = matches(x, x.size + 4, size)
     if !six && !matches(x, 2, size) || six && x.six != 0 || !six && x.four != 0:
         return false
+    let count = x.count
+    let ttl = x.ttl
+    var kind = 1
     if six:
-        x.six = records(x, size, 28)
+        kind = 28
+    let result = records(x, size, kind)
+    if result < 0:
+        // Use nothing from a broken reply.
+        x.count = count
+        x.ttl = ttl
+    if six:
+        x.six = result
     else:
-        x.four = records(x, size, 1)
+        x.four = result
     return true
 
 func matches(x: borrow Lookup, query: Int, size: Int) -> Bool:
@@ -396,7 +408,7 @@ func records(x: inout Lookup, size: Int, kind: Int) -> Int:
     return 1
 
 func lifetime(x: inout Lookup, ttl: i64) -> void:
-    if ttl < x.ttl || x.ttl == 0i64:
+    if ttl < x.ttl || x.ttl < 0i64:
         x.ttl = ttl
 
 func long(x: borrow Lookup, at: Int) -> u64:

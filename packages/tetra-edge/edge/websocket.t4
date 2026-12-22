@@ -94,6 +94,8 @@ const HEAD: Int = 4800
 const FIELD_BYTES: Int = 3072
 const PLACE_BYTES: Int = 7936
 const CONTROL_ROOM: Int = 512
+// The last part of the control room is for the close frame.
+const CLOSE_ROOM: Int = 139
 // The payload of a keepalive ping. Its pong also arrives as a PONG notice.
 pub const BEAT: String = "tetra"
 const DIALING: Int = 0
@@ -305,6 +307,8 @@ uses io:
     var room = s.options.queue_bytes
     if opcode >= 8:
         room += CONTROL_ROOM
+    if opcode == frame.PING:
+        room -= CLOSE_ROOM
     let status = queue_frame(s, opcode, last, data, room)
     if status != 0:
         return status
@@ -584,7 +588,7 @@ uses io, link:
             return finish(s, TIMEOUT)
         s.beat = now + s.options.ping_ms as i64
         if !s.paused:
-            let room = s.options.queue_bytes + CONTROL_ROOM
+            let room = s.options.queue_bytes + CONTROL_ROOM - CLOSE_ROOM
             queue_frame(s, frame.PING, true, wire.text_view(BEAT), room)
             s.waiting_pong = true
             s.beat = now + s.options.pong_ms as i64
@@ -711,7 +715,8 @@ uses io, link:
     if opcode == frame.PING:
         // A full queue drops the reply. The peer then sees a missing pong.
         if s.state == OPEN:
-            queue_frame(s, frame.PONG, true, data, s.options.queue_bytes + CONTROL_ROOM)
+            let room = s.options.queue_bytes + CONTROL_ROOM - CLOSE_ROOM
+            queue_frame(s, frame.PONG, true, data, room)
         return quiet()
     var code = 1005
     if size == 1:

@@ -3,10 +3,12 @@ module drivers.names
 
 import edge.text as text
 import drivers.line as line
+import drivers.noise as noise
 import lib.core.wire as wire
 
 var data: wire.Buffer
 var flapped: Bool
+var asked: Int
 
 pub func open() -> Bool
 uses io:
@@ -43,6 +45,15 @@ func question(size: Int) -> Int:
         at += count + 1
     return 0
 
+// An address record after its written owner name.
+func address(at: Int, value: u32) -> Int:
+    wire.put_u16be(data, at, 1u16)
+    wire.put_u16be(data, at + 2, 1u16)
+    wire.put_u32be(data, at + 4, 30u32)
+    wire.put_u16be(data, at + 8, 4u16)
+    wire.put_u32be(data, at + 10, value)
+    return at + 14
+
 // alias.test is an alias of good.test, written as a separate owner name.
 func alias(at: Int, kind: Int) -> Int:
     let body = record(at, 5, 30, 11)
@@ -51,13 +62,63 @@ func alias(at: Int, kind: Int) -> Int:
         return body + 11
     let next = body + 11
     wire.put_text(data, next, "\x04GOOD\x04test\x00")
-    wire.put_u16be(data, next + 11, 1u16)
-    wire.put_u16be(data, next + 13, 1u16)
-    wire.put_u32be(data, next + 15, 30u32)
-    wire.put_u16be(data, next + 19, 4u16)
-    wire.put_u32be(data, next + 21, 0x7f000001u32)
     wire.put_u16be(data, 6, 2u16)
-    return next + 25
+    return address(next + 11, 0x7f000001u32)
+
+func number(name: wire.View, from: Int) -> Int:
+    return text.decimal(text.slice(name, from, name.len - 5), 1000000i64) as Int
+
+// Break one rule in the answer for bad-N.test. at is the end of the question.
+func broken(mode: Int, at: Int) -> Int:
+    if mode == 1:
+        // Another transaction.
+        wire.put_byte(data, 0, (wire.byte_at(data, 0) ^ 1) as u8)
+        return four(at, 0x7f000001u32, 30)
+    if mode == 2:
+        // Another question.
+        wire.put_byte(data, 13, 120u8)
+        return four(at, 0x7f000001u32, 30)
+    if mode == 3:
+        // An owner name that points to itself.
+        let end = four(at, 0x7f000001u32, 30)
+        wire.put_u16be(data, at, (0xc000 | at) as u16)
+        return end
+    if mode == 4:
+        // A record that is longer than the message.
+        let end = four(at, 0x7f000001u32, 30)
+        wire.put_u16be(data, at + 10, 400u16)
+        return end
+    if mode == 5:
+        // More records than the message holds.
+        let end = four(at, 0x7f000001u32, 30)
+        wire.put_u16be(data, 6, 65535u16)
+        return end
+    if mode == 6:
+        // An address for a name that nobody asked for.
+        wire.put_text(data, at, "\x04evil\x04test\x00")
+        wire.put_u16be(data, 6, 1u16)
+        return address(at + 11, 0x7f000001u32)
+    if mode == 7:
+        // An alias of itself.
+        let body = record(at, 5, 30, 2)
+        wire.put_u16be(data, body, 0xc00cu16)
+        return body + 2
+    if mode == 8:
+        // An address record of the wrong size.
+        let body = record(at, 1, 30, 3)
+        return body + 3
+    if mode == 9:
+        // The address changes. An alias with a zero lifetime forbids caching.
+        asked += 1
+        let body = record(at, 5, 0, 11)
+        wire.put_text(data, body, "\x04good\x04test\x00")
+        let next = body + 11
+        wire.put_text(data, next, "\x04good\x04test\x00")
+        wire.put_u16be(data, 6, 2u16)
+        if asked % 2 == 0:
+            return address(next + 11, 0xa000001u32)
+        return address(next + 11, 0x7f000001u32)
+    return at
 
 // Answer one framed query if it is complete. Return false without progress.
 pub func answer(x: inout line.Line) -> Bool:
@@ -108,7 +169,20 @@ pub func answer(x: inout line.Line) -> Bool:
             at = four(at, 0x7f00004du32, 30)
         else if text.is(name, "metadata.test"):
             at = four(at, 0xa9fea9feu32, 30)
+        else if text.is(text.slice(name, 0, 4), "bad-"):
+            at = broken(number(name, 4), at)
+        else if text.is(text.slice(name, 0, 5), "fuzz-"):
+            let value = number(name, 5)
+            if value % 2 == 0:
+                at = four(four(at, 0x7f000001u32, 30), 0x7f000009u32, 30)
+            else:
+                at = alias(at, kind)
+    if text.is(name, "bad-10.test"):
+        flags = 0x8380
     wire.put_u16be(data, 2, flags as u16)
+    // Every fourth name keeps one good reply, so that some lookups succeed.
+    if text.is(text.slice(name, 0, 5), "fuzz-") && (kind != 1 || number(name, 5) % 4 != 0):
+        at = noise.damage(data, 0, at, 1024, number(name, 5) * 2 + kind % 2)
     wire.put_u16be(data, 3000, at as u16)
     line.put(x, wire.view(data, 3000, 2))
     line.put(x, wire.view(data, 0, at))

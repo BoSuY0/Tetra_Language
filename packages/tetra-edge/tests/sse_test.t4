@@ -65,3 +65,20 @@ test "restart drops a partial event and keeps the last ID":
     parse(p, "data: next\n\n", 0)
     expect is(p, "message", "next", "9")
     sse.close_parser(p)
+
+// An ID counts once its event is complete. Otherwise a resume skips the event.
+test "restart drops the ID of a partial event":
+    var p = sse.parser(64)
+    parse(p, "id: 1\ndata: one\n\nid: 2\ndata: tw", 0)
+    expect is(p, "message", "one", "1")
+    parse(p, "id: 2\ndata: tw", 0)
+    expect text.is(sse.last_id(p), "1")
+    sse.restart(p)
+    expect text.is(sse.last_id(p), "1")
+    parse(p, "id: 2\ndata: two\n\n", 0)
+    expect is(p, "message", "two", "2")
+    parse(p, "id: 3\n\n", 0)
+    expect text.is(sse.last_id(p), "3")
+    parse(p, "id\ndata: x\n\n", 0)
+    expect is(p, "message", "x", "")
+    sse.close_parser(p)

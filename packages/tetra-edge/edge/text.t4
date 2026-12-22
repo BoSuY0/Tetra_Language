@@ -3,6 +3,7 @@
 module edge.text
 
 import lib.core.http.message as msg
+import lib.core.time.calendar as calendar
 import lib.core.wire as wire
 
 pub struct Cursor:
@@ -140,6 +141,41 @@ pub func decimal(data: wire.View, maximum: i64) -> i64:
             return -1i64
         total = total * 10i64 + digit
     return total
+
+// Read an HTTP date such as "Sun, 06 Nov 1994 08:49:37 GMT" as Unix seconds.
+// Return -1 for another format or a day that does not exist.
+pub func date(data: wire.View) -> i64:
+    let months = wire.text_view("JanFebMarAprMayJunJulAugSepOctNovDec")
+    var month = 0
+    for i in 0..<12:
+        if same(slice(data, 8, 11), slice(months, i * 3, i * 3 + 3)):
+            month = i + 1
+    let day = decimal(slice(data, 5, 7), 31i64)
+    let year = decimal(slice(data, 12, 16), 9999i64)
+    let hour = decimal(slice(data, 17, 19), 23i64)
+    let minute = decimal(slice(data, 20, 22), 59i64)
+    let second = decimal(slice(data, 23, 25), 60i64)
+    let marks = is(slice(data, 3, 5), ", ") && view_is(data, 7, 32) && view_is(data, 11, 32) &&
+        view_is(data, 16, 32) && view_is(data, 19, 58) && view_is(data, 22, 58) &&
+        is(slice(data, 25, 29), " GMT")
+    if data.len != 29 || !marks || month == 0 || day < 1i64 || year < 1970i64 || hour < 0i64 ||
+       minute < 0i64 || second < 0i64:
+        return -1i64
+    // Count days from March, so that a leap day ends its year.
+    var years = year
+    var place = month as i64 - 3i64
+    if place < 0i64:
+        years -= 1i64
+        place += 12i64
+    let days = years * 365i64 + years / 4i64 - years / 100i64 + years / 400i64 +
+        (153i64 * place + 2i64) / 5i64 + day - 719469i64
+    let found = calendar.from_unix(days * 86400i64)
+    if found.month != month || found.day as i64 != day:
+        return -1i64
+    return days * 86400i64 + hour * 3600i64 + minute * 60i64 + second
+
+func view_is(data: wire.View, at: Int, value: Int) -> Bool:
+    return wire.view_byte(data, at) == value
 
 pub func token(data: wire.View) -> Bool:
     if data.len < 1:
