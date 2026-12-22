@@ -1,0 +1,586 @@
+// Engine for timed in-process campaigns against the network modules of lib/core.
+// Linux x64 only. Each target runs in one forked worker with memory, CPU and
+// progress limits. The current input lives in a shared page, so the parent can
+// save it after a crash or a stall. A target supplies its generator and check.
+module campaign
+
+import lib.core.http.encode as enc
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.host as host
+import security_kit as kit
+
+// Zero from run means the module kept its contract for this input.
+pub struct Target:
+    pub name: String
+    pub streamed: Bool
+    pub open: fn() -> Int uses io, link
+    pub close: fn() -> Int uses io, link
+    pub seed: fn(Int) -> Bool uses io, link
+    pub build: fn() -> Int uses io, link
+    pub run: fn() -> Int uses io, link
+
+const MAX_INPUT: Int = 16384
+const SHARED: Int = 36864
+const ENTRY: Int = 4096
+const ENTRIES: Int = 2048
+const MAP_BITS: u64 = 22u64
+const STALL_MS: i64 = 15000i64
+const MEMORY: i64 = 805306368i64
+
+// Words of the shared page. The current input starts at byte 4096.
+const RUNS: Int = 0
+const STATES: Int = 1
+const KEPT: Int = 2
+const LENGTH: Int = 3
+const ACCEPTED: Int = 4
+const FAILURES: Int = 5
+const FIRST_RSS: Int = 6
+const LAST_RSS: Int = 7
+const CASES: Int = 8
+const CODES: Int = 64
+
+var input: w.Buffer
+var filled: Int
+var corpus: w.Buffer
+var kept: Int
+var seen: w.Buffer
+var scratch: w.Buffer
+var time: w.Buffer
+var random_state: u64
+var common: u64
+var fresh: Bool
+var accepted: Int
+// Where to cut the input, or -1, and a digest of everything a stream did.
+var cut: Int
+var outcome: Int
+
+func word(index: Int) -> *mut i64:
+    unsafe:
+        return (common as usize + (index * 8) as usize) as *mut i64
+
+func get(index: Int) -> i64:
+    unsafe:
+        return word(index).read()
+
+func set(index: Int, value: i64) -> Int:
+    unsafe:
+        word(index).write(value)
+    return 0
+
+func fail(message: borrow String) -> Int
+uses io:
+    print(message)
+    print("\n")
+    return kit.leave(2)
+
+pub func draw() -> u64:
+    var x = random_state
+    x = x ^ x >> 12
+    x = x ^ x << 25
+    x = x ^ x >> 27
+    random_state = x
+    return x * 2685821657736338717u64
+
+pub func pick(n: Int) -> Int:
+    if n <= 1:
+        return 0
+    return ((draw() >> 34) % n as u64) as Int
+
+pub func chance(percent: Int) -> Bool:
+    return pick(100) < percent
+
+// Record one observed state. A new one keeps the input for later mutation.
+pub func mark(value: Int) -> Int:
+    let hash = (value as u32 as u64 + 1u64) * 11400714819323198485u64 >> (64u64 - MAP_BITS)
+    let at = (hash >> 3) as Int
+    let bit = 1 << (hash & 7u64) as Int
+    let old = w.byte_at(seen, at)
+    if old & bit == 0:
+        w.put_byte(seen, at, (old | bit) as u8)
+        set(STATES, get(STATES) + 1i64)
+        fresh = true
+    return 0
+
+pub func size() -> Int:
+    return filled
+
+pub func now() -> i64
+uses io:
+    return clock.now_ms(time)
+
+pub func view(first: Int, count: Int) -> w.View:
+    if first < 0 || count < 0 || first > filled - count:
+        return w.view(input, 0, -1)
+    return w.view(input, first, count)
+
+// A big-endian pair. Bytes past the end read as zero.
+pub func half(index: Int) -> Int:
+    return at(index) << 8 | at(index + 1)
+
+pub func change(index: Int, value: Int) -> Int:
+    if index >= 0 && index < filled:
+        w.put_byte(input, index, value as u8)
+    return filled
+
+// The run accepted this input, so the campaign reaches past the first refusal.
+pub func accept() -> Int:
+    accepted = 1
+    return 0
+
+pub func conclude(digest: Int) -> Int:
+    outcome = digest
+    return 0
+
+pub func cut_at() -> Int:
+    return cut
+
+func examine(subject: borrow Target) -> Int
+uses io, link:
+    accepted = 0
+    return subject.run()
+
+// Input builder. A full input ignores further bytes.
+pub func put(value: Int) -> Int:
+    if filled < MAX_INPUT:
+        w.put_byte(input, filled, value as u8)
+        filled += 1
+    return filled
+
+pub func put16(value: Int) -> Int:
+    put(value >> 8)
+    return put(value)
+
+pub func put24(value: Int) -> Int:
+    put(value >> 16)
+    return put16(value)
+
+pub func put32(value: Int) -> Int:
+    put16(value >> 16)
+    return put16(value)
+
+pub func text(value: borrow String) -> Int:
+    return bytes(w.text_view(value))
+
+pub func bytes(value: w.View) -> Int:
+    for i in 0..<value.len:
+        put(w.view_byte(value, i))
+    return filled
+
+pub func decimal(value: Int) -> Int:
+    let end = enc.unsigned(scratch, 0, value, 10)
+    return bytes(w.view(scratch, 0, end))
+
+pub func noise(count: Int) -> Int:
+    for i in 0..<count:
+        put(pick(256))
+    return filled
+
+pub func at(index: Int) -> Int:
+    if index < 0 || index >= filled:
+        return 0
+    return w.byte_at(input, index)
+
+func interesting() -> Int:
+    let i = pick(16)
+    if i < 8:
+        return (1 << i) - 1
+    if i == 8:
+        return 255
+    if i == 9:
+        return 128
+    if i == 10:
+        return 13
+    if i == 11:
+        return 10
+    return pick(256)
+
+func remove(first: Int, count: Int) -> Int:
+    w.move_within(input, first, first + count, filled - first - count)
+    filled -= count
+    return filled
+
+func mutate_once() -> Int:
+    if filled == 0:
+        return put(pick(256))
+    let pos = pick(filled)
+    let op = pick(9)
+    if op == 0:
+        w.put_byte(input, pos, (at(pos) ^ 1 << pick(8)) as u8)
+    if op == 1 || op == 2:
+        w.put_byte(input, pos, interesting() as u8)
+    if op == 3 || op == 6:
+        var count = 1 + pick(8)
+        if op == 6:
+            count = 1 + pick(64)
+        if filled + count > MAX_INPUT:
+            return filled
+        w.move_within(input, pos + count, pos, filled - pos)
+        filled += count
+        for i in 0..<count:
+            // Repeat a nearby range or insert fresh values.
+            if op == 6:
+                w.put_byte(input, pos + i, at(pos + count + i) as u8)
+            else:
+                w.put_byte(input, pos + i, interesting() as u8)
+    if op == 4:
+        var count = 1 + pick(16)
+        if count > filled - pos:
+            count = filled - pos
+        remove(pos, count)
+    if op == 5:
+        filled = pos + 1
+    if op == 7 && kept > 0:
+        let entry = pick(kept) * ENTRY
+        let length = w.u16be_at(corpus, entry)
+        let start = pick(length)
+        filled = pos
+        for i in start..<length:
+            put(w.byte_at(corpus, entry + 2 + i))
+    if op == 8:
+        w.put_byte(input, pos, (at(pos) + pick(5) - 2) as u8)
+    return filled
+
+func recall() -> Bool:
+    if kept == 0:
+        return false
+    let entry = pick(kept) * ENTRY
+    filled = w.u16be_at(corpus, entry)
+    w.copy(input, 0, corpus, entry + 2, filled)
+    return true
+
+func keep() -> Int:
+    if filled > ENTRY - 2:
+        return kept
+    var slot = kept
+    if kept == ENTRIES:
+        slot = pick(ENTRIES)
+    else:
+        kept += 1
+    w.put_u16be(corpus, slot * ENTRY, filled as u16)
+    w.copy(corpus, slot * ENTRY + 2, input, 0, filled)
+    return set(KEPT, kept as i64)
+
+func publish() -> Int:
+    set(LENGTH, filled as i64)
+    unsafe:
+        let to = (common as usize + 4096usize) as *mut u8
+        for i in 0..<filled:
+            to.offset(i as isize).write(w.byte_at(input, i) as u8)
+    return 0
+
+func file_name(subject: borrow Target, kind: borrow String, code: Int, out: inout w.Buffer) -> Int:
+    var end = kind.len
+    w.put_text(out, 0, kind)
+    w.put_text(out, end, subject.name)
+    end += subject.name.len
+    w.put_byte(out, end, 45u8)
+    end = enc.unsigned(out, end + 1, code, 10)
+    w.put_byte(out, end, 0u8)
+    return end + 1
+
+// Never replace evidence from an earlier run in the same directory.
+func save(subject: borrow Target, kind: borrow String, code: Int, data: w.View) -> Bool
+uses io:
+    var path = w.allocate(256)
+    defer:
+        w.close(path)
+    file_name(subject, kind, code, path)
+    unsafe:
+        let flags = linux.O_CREAT | linux.O_WRONLY | linux.O_CLOEXEC | linux.O_NOFOLLOW | 128
+        let fd = linux.openat(-100i64, w.read_ptr(path, 0, 1), flags as u64, 384u32)
+        if fd < 0i64:
+            return false
+        var sent = 0i64
+        while sent < data.len as i64:
+            let next = data.data.offset(sent as isize)
+            let n = linux.write(fd, next, (data.len as i64 - sent) as usize)
+            if n <= 0i64:
+                break
+            sent += n
+        linux.close(fd)
+        return sent == data.len as i64
+
+func resident() -> Int
+uses io:
+    let path = "/proc/self/statm\x00"
+    unsafe:
+        let fd = linux.openat(-100i64, path.ptr as *const u8, 0x80000u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let n = linux.read(fd, w.write_ptr(scratch, 0, 128), 128usize) as Int
+        linux.close(fd)
+        var i = 0
+        while i < n && w.byte_at(scratch, i) != 32:
+            i += 1
+        i += 1
+        var pages = 0
+        while i < n && w.byte_at(scratch, i) >= 48:
+            pages = pages * 10 + w.byte_at(scratch, i) - 48
+            i += 1
+        return pages * 4
+
+func count_failure(subject: borrow Target, code: Int) -> Int
+uses io:
+    let n = get(FAILURES) as Int
+    for i in 0..<n:
+        if get(CODES + i) == code as i64:
+            return n
+    if n < 256:
+        set(CODES + n, code as i64)
+        set(FAILURES, (n + 1) as i64)
+        save(subject, "failure-", code, w.view(input, 0, filled))
+        kit.say("failure code: ", code)
+    return n + 1
+
+func once(subject: borrow Target) -> Int
+uses io, link:
+    fresh = false
+    publish()
+    let code = examine(subject)
+    set(RUNS, get(RUNS) + 1i64)
+    set(CASES, get(CASES) + accepted as i64)
+    if code != 0:
+        count_failure(subject, code)
+    if fresh:
+        keep()
+    return code
+
+func prepare() -> Int
+uses io:
+    input = w.allocate(MAX_INPUT)
+    corpus = w.allocate(ENTRY * ENTRIES)
+    seen = w.allocate(1 << (MAP_BITS as Int - 3))
+    scratch = w.allocate(65536)
+    if input.status != 0 || corpus.status != 0 || seen.status != 0 || scratch.status != 0:
+        return fail("cannot allocate campaign storage")
+    return 0
+
+func worker(subject: borrow Target, ms: i64, seed: Int) -> Int
+uses io, link:
+    random_state = (seed + 1) as u64 * 7046029254386353131u64 + subject.name.len as u64
+    kit.limit(9, MEMORY)
+    kit.limit(0, ms / 1000i64 + 120i64)
+    prepare()
+    cut = -1
+    let ready = subject.open()
+    if ready != 0:
+        kit.say("cannot open target, step: ", ready)
+        return 3
+    let start = clock.now_ms(time)
+    var i = 0
+    while subject.seed(i):
+        once(subject)
+        filled = 0
+        i += 1
+    let files = kit.descriptors()
+    var ordinal = 0
+    while true:
+        if ordinal % 32 == 0:
+            let now = clock.now_ms(time) - start
+            if now >= ms:
+                break
+            if get(FIRST_RSS) == 0i64 && now * 10i64 >= ms:
+                set(FIRST_RSS, resident() as i64)
+        ordinal += 1
+        filled = 0
+        if chance(45) || !recall():
+            subject.build()
+        else:
+            for j in 0..<(1 + pick(6)):
+                mutate_once()
+        once(subject)
+    set(LAST_RSS, resident() as i64)
+    if kit.descriptors() != files:
+        kit.say("descriptors before: ", files)
+        kit.say("descriptors after: ", kit.descriptors())
+        filled = 0
+        count_failure(subject, 9001)
+    subject.close()
+    if get(LAST_RSS) - get(FIRST_RSS) > 32768i64:
+        filled = 0
+        count_failure(subject, 9002)
+    save(subject, "corpus-", seed, w.view(corpus, 0, kept * ENTRY))
+    return 0
+
+func share() -> Int
+uses io:
+    let map = linux.mmap(0usize, SHARED as usize, 3u64, 33u64, -1i64, 0u64)
+    if map < 0i64:
+        return fail("cannot map the shared page")
+    common = map as u64
+    return 0
+
+func watch(pid: Int) -> Int
+uses io:
+    var runs = -1i64
+    var since = clock.now_ms(time)
+    while kit.running(pid):
+        kit.pause(100)
+        let now = clock.now_ms(time)
+        if get(RUNS) != runs:
+            runs = get(RUNS)
+            since = now
+        if now - since > STALL_MS:
+            kit.kill(pid, 9)
+            kit.reap(pid)
+            return 2000
+    return kit.reap(pid)
+
+func current() -> w.View:
+    unsafe:
+        let from = (common as usize + 4096usize) as *const u8
+        return w.View(data: from, len: get(LENGTH) as Int)
+
+func explore(subject: borrow Target, ms: i64, first_seed: Int) -> Int
+uses io, link:
+    let start = clock.now_ms(time)
+    var stops = 0
+    var seed = first_seed
+    while true:
+        let left = ms - (clock.now_ms(time) - start)
+        if left <= 0i64 || stops >= 20:
+            break
+        let pid = kit.fork()
+        if pid == 0:
+            kit.leave(worker(subject, left, seed))
+        let code = watch(pid)
+        if code == 0:
+            break
+        stops += 1
+        seed += 1000
+        kit.say("worker ended with: ", code)
+        if code == 3:
+            return 3
+        save(subject, "stop-", stops, current())
+    print("target ")
+    print(subject.name)
+    print("\n")
+    kit.say("seed ", first_seed)
+    kit.say("milliseconds ", (clock.now_ms(time) - start) as Int)
+    kit.say("executions ", get(RUNS) as Int)
+    kit.say("accepted ", get(CASES) as Int)
+    kit.say("states ", get(STATES) as Int)
+    kit.say("corpus ", get(KEPT) as Int)
+    kit.say("rss_kib_first ", get(FIRST_RSS) as Int)
+    kit.say("rss_kib_last ", get(LAST_RSS) as Int)
+    kit.say("unique_failures ", get(FAILURES) as Int)
+    kit.say("crashes_or_stalls ", stops)
+    if get(RUNS) == 0i64 || get(FAILURES) != 0i64 || stops != 0:
+        return 1
+    return 0
+
+func replay(subject: borrow Target, argument: Int) -> Int
+uses io, link:
+    prepare()
+    cut = -1
+    let path = host.argument_view(argument)
+    if path.len < 1 || path.len > 4000 || !w.put_view(scratch, 0, path):
+        return fail("cannot use the input path")
+    unsafe:
+        let name = w.read_ptr(scratch, 0, 1)
+        let fd = linux.openat(-100i64, name, 0x80000u64, 0u32)
+        if fd < 0i64:
+            return fail("cannot open the input")
+        filled = linux.read(fd, w.write_ptr(input, 0, MAX_INPUT), MAX_INPUT as usize) as Int
+        linux.close(fd)
+    let ready = subject.open()
+    if ready != 0:
+        return 3
+    let code = once(subject)
+    subject.close()
+    kit.say("input bytes ", filled)
+    kit.say("accepted ", accepted)
+    kit.say("result ", code)
+    if code != 0:
+        return 1
+    return 0
+
+// Every fixed input again, cut at every offset. A stream is delivered in two
+// parts and must do the same for each cut. A message ends at the cut and must
+// only keep its contract.
+func splits(subject: borrow Target) -> Int
+uses io, link:
+    var index = 0
+    while true:
+        cut = -1
+        filled = 0
+        if !subject.seed(index):
+            break
+        let length = filled
+        let base = once(subject)
+        let expected = outcome
+        if base != 0:
+            return base
+        for i in 0..<(length + 1):
+            filled = 0
+            subject.seed(index)
+            cut = i
+            if !subject.streamed:
+                filled = i
+            let code = once(subject)
+            if code == 0 && subject.streamed && outcome != expected:
+                kit.say("another outcome for input: ", index)
+                kit.say("cut at: ", i)
+                return 9003
+            if code != 0:
+                kit.say("input: ", index)
+                kit.say("cut at: ", i)
+                return code
+        index += 1
+    cut = -1
+    return 0
+
+func integer(at: Int) -> Int
+uses io:
+    let value = host.argument_view(at)
+    var n = 0
+    for i in 0..<value.len:
+        let c = w.view_byte(value, i)
+        if c < 48 || c > 57 || n > 200000000:
+            fail("expected a decimal argument")
+        n = n * 10 + c - 48
+    return n
+
+// True if the first program argument names the target.
+pub func selected(name: borrow String) -> Bool
+uses io:
+    host.read_args()
+    return host.argument(host.next_arg(0), name)
+
+pub func usage() -> Int
+uses io:
+    return fail("expected TARGET (explore MS SEED | replay FILE | splits)")
+
+pub func perform(subject: borrow Target) -> Int
+uses io, link:
+    time = w.allocate(64)
+    if !net.ignore_sigpipe():
+        return 2
+    let end = host.read_args()
+    let action = host.next_arg(host.next_arg(0))
+    if action >= end:
+        return usage()
+    share()
+    let first = host.next_arg(action)
+    if host.argument(action, "explore") && first < end:
+        let second = host.next_arg(first)
+        if second < end:
+            return explore(subject, integer(first) as i64, integer(second))
+    if host.argument(action, "replay") && first < end:
+        return replay(subject, first)
+    if host.argument(action, "splits") && first >= end:
+        prepare()
+        random_state = 88172645463325252u64
+        if subject.open() != 0:
+            return fail("cannot open target")
+        let code = splits(subject)
+        subject.close()
+        kit.say("splits ", get(RUNS) as Int)
+        kit.say("result ", code)
+        if code != 0 || get(RUNS) == 0i64:
+            return 1
+        return 0
+    return usage()

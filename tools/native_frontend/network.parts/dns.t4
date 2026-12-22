@@ -1,0 +1,234 @@
+module network
+
+import lib.core.net.dns as dns
+
+// Input: one flag byte, one byte xored into the query id, then the reply. The
+// reply travels through a real loopback socket. A result with an address must
+// satisfy the rules restated in dns_expected, and must equal its bytes.
+var dns_peer: net.UdpSocket
+var dns_query: w.Buffer
+var dns_answer: w.Buffer
+var dns_size: Int
+
+const DNS_PENDING: Int = 1
+const DNS_BAD: Int = 2
+const DNS_NONE: Int = 3
+const DNS_ADDRESS: Int = 4
+
+func dns_open() -> Int
+uses io:
+    dns_peer = net.udp_bind(net.loopback4(0), 1000)
+    dns_query = w.allocate(1024)
+    dns_answer = w.allocate(16384)
+    if dns_peer.status != 0 || dns_query.status != 0:
+        return 1
+    return 0
+
+func dns_close() -> Int
+uses io:
+    w.close(dns_query)
+    w.close(dns_answer)
+    return net.udp_close(dns_peer)
+
+func dns_question(kind: Int) -> Int:
+    g.text("\x07address\x04test\x00\x00")
+    g.put(kind)
+    return g.put16(1)
+
+func dns_reply(kind: Int, flags: Int, answers: Int) -> Int:
+    g.put16(0)
+    g.put16(flags)
+    g.put16(1)
+    g.put16(answers)
+    g.put32(0)
+    return dns_question(kind)
+
+func dns_record(kind: Int, bytes: Int) -> Int:
+    g.put16(0xc00c)
+    g.put16(kind)
+    g.put16(1)
+    g.put32(30)
+    g.put16(bytes)
+    for i in 0..<bytes:
+        g.put(10 + i)
+    return g.size()
+
+func dns_seed(index: Int) -> Bool:
+    if index > 3:
+        return false
+    let six = index == 1
+    var kind = 1
+    var count = 4
+    if six:
+        kind = 28
+        count = 16
+    g.put(kind / 28)
+    g.put(0)
+    if index == 3:
+        dns_reply(kind, 0x8183, 0)
+        return true
+    dns_reply(kind, 0x8180, 1)
+    if index == 2:
+        g.text("\x07address\x04test\x00\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04abcd")
+    else:
+        dns_record(kind, count)
+    return true
+
+func dns_build() -> Int:
+    var kind = 1
+    if g.chance(40):
+        kind = 28
+    g.put(kind / 28)
+    g.put(0)
+    if g.chance(8):
+        g.change(1, (1 + g.pick(255)))
+    var flags = 0x8180
+    if g.chance(20):
+        flags = g.pick(65536)
+    var answers = 1
+    if g.chance(20):
+        answers = g.pick(4)
+    dns_reply(kind, flags, answers)
+    if g.chance(10):
+        g.change(2 + g.pick(g.size() - 2), g.pick(256))
+    let records = g.pick(4)
+    for i in 0..<records:
+        var type0 = kind
+        if g.chance(20):
+            type0 = g.pick(65536)
+        var length = 4
+        if kind == 28:
+            length = 16
+        if g.chance(15):
+            length = g.pick(24)
+        dns_record(type0, length)
+    if g.chance(10):
+        g.noise(g.pick(500))
+    return g.size()
+
+func half(offset: Int) -> Int:
+    return g.half(2 + offset)
+
+// The question starts at byte 12 of both the query and the reply.
+func dns_question_same(from: Int, count: Int) -> Bool:
+    for i in 0..<count:
+        if g.at(2 + from + i) != w.byte_at(dns_query, 12 + i):
+            return false
+    return true
+
+func dns_expected(n: Int, changed: Bool, address: inout Int) -> Int:
+    let asked = dns_size
+    if n < 12 || changed || g.at(4) >> 7 == 0:
+        return DNS_PENDING
+    if n >= asked && half(4) == 1 && !dns_question_same(12, asked - 12):
+        return DNS_PENDING
+    let flags = half(2)
+    let opcode = flags >> 11 & 15
+    if n < asked || n > 512 || half(4) != 1 || opcode != 0 || flags & 0x240 != 0:
+        return DNS_BAD
+    if flags & 15 != 0 || half(6) == 0:
+        return DNS_NONE
+    var pos = asked
+    if n - pos >= 2 && half(pos) == 0xc00c:
+        pos += 2
+    else if n - pos >= asked - 16 && dns_question_same(pos, asked - 16):
+        pos += asked - 16
+    else:
+        return DNS_BAD
+    if n - pos < 10 || half(pos) != half(asked - 4) || half(pos + 2) != 1:
+        return DNS_BAD
+    let count = half(pos + 8)
+    var wanted = 4
+    if half(pos) == 28:
+        wanted = 16
+    if count != wanted || n - pos - 10 < count:
+        return DNS_BAD
+    address = pos + 10
+    return DNS_ADDRESS
+
+func dns_word(from: Int) -> u32:
+    return half(from) as u32 << 16 | half(from + 2) as u32
+
+func dns_run() -> Int
+uses io:
+    if g.size() < 2:
+        return 0
+    let now = g.now()
+    let six = g.at(0) & 1 == 1
+    let server = net.udp_local_address(dns_peer).address
+    var lookup = dns.start(server, "address.test", 443, six, now + 5000i64)
+    defer:
+        dns.close(lookup)
+    if dns.step(lookup, now).status != dns.PENDING:
+        return 1
+    let packet = net.udp_recv_from(dns_peer, dns_query, 0, 1024)
+    dns_size = packet.length
+    if packet.status != 0 || packet.length != 30:
+        return 2
+    let n = g.size() - 2
+    let change = g.at(1)
+    if n >= 2:
+        g.change(2, w.byte_at(dns_query, 0))
+        g.change(3, (w.byte_at(dns_query, 1) ^ change))
+    w.put_view(dns_answer, 0, g.view(2, n))
+    if n > 0 && net.udp_send_to(dns_peer, packet.from, dns_answer, 0, n) != n:
+        return 3
+    var address = 0
+    let expected = dns_expected(n, change != 0, address)
+    let result = dns.step(lookup, now)
+    if n >= 2:
+        put_zero_id()
+    g.mark(expected * 1000 + half(2) >> 11)
+    g.mark(100000 + expected * 1000 + n)
+    if expected == DNS_PENDING:
+        if result.status != dns.PENDING || result.interest != 1:
+            return 10
+        return dns_genuine(lookup, packet.from, now, six)
+    if expected == DNS_BAD && result.status != dns.BAD_REPLY:
+        return 11
+    if expected == DNS_NONE && result.status != dns.NO_ADDRESS:
+        return 12
+    if expected != DNS_ADDRESS:
+        return 0
+    g.accept()
+    var truth = net.ipv4(dns_word(address), 443)
+    if six:
+        let high = dns_word(address) as u64 << 32 | dns_word(address + 4) as u64
+        let low = dns_word(address + 8) as u64 << 32 | dns_word(address + 12) as u64
+        truth = net.ipv6(high, low, 443, 0u32)
+    if result.status != 0 || !net.same_address(result.address, truth):
+        return 13
+    // A finished lookup never reports a second result.
+    if dns.step(lookup, now).status != dns.INVALID:
+        return 14
+    return 0
+
+// The query id is random. Keep it out of the saved and replayed input.
+func put_zero_id() -> Int:
+    g.change(2, 0)
+    g.change(3, 0)
+    return 0
+
+// After an ignored datagram the real answer must still arrive.
+func dns_genuine(lookup: inout dns.Lookup, from: net.SocketAddr, now: i64, six: Bool) -> Int
+uses io:
+    var kind = 1
+    var count = 4
+    if six:
+        kind = 28
+        count = 16
+    w.put_text(dns_query, 2, "\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00")
+    w.put_text(dns_query, 30, "\xc0\x0c\x00\x00\x00\x01\x00\x00\x00\x1e\x00")
+    w.put_byte(dns_query, 33, kind as u8)
+    w.put_byte(dns_query, 41, count as u8)
+    w.clear(dns_query, 42, 16)
+    w.put_byte(dns_query, 41 + count, 9u8)
+    if net.udp_send_to(dns_peer, from, dns_query, 0, 42 + count) != 42 + count:
+        return 4
+    let result = dns.step(lookup, now)
+    var truth = net.ipv4(9u32, 443)
+    if six:
+        truth = net.ipv6(0u64, 9u64, 443, 0u32)
+    if result.status != 0 || !net.same_address(result.address, truth):
+        return 15
+    return 0

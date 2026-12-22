@@ -1,0 +1,264 @@
+module peers
+
+import lib.core.http2.hpack as hp
+
+// Input: records of a big-endian length and that many block bytes. The length
+// 65535 applies a table limit of zero, as a SETTINGS acknowledgment does. The
+// oracle is the system nghttp2 decoder, which shares no code with lib/core.
+struct NativeField:
+    name: *const u8
+    value: *const u8
+    name_size: usize
+    value_size: usize
+    flags: usize
+
+extern "C":
+    func nghttp2_hd_inflate_new(out: *mut ptr) -> c_int
+
+extern "C":
+    func nghttp2_hd_inflate_del(inflater: ptr) -> void
+
+extern "C":
+    func nghttp2_hd_inflate_change_table_size(inflater: ptr, bytes: usize) -> c_int
+
+extern "C":
+    func nghttp2_hd_inflate_end_headers(inflater: ptr) -> c_int
+
+extern "C":
+    func nghttp2_hd_inflate_hd3(
+        inflater: ptr,
+        field: *mut NativeField,
+        flags: *mut i32,
+        data: *const u8,
+        count: usize,
+        last: c_int
+    ) -> isize
+
+var hpack_encoder: hp.Decoder
+var hpack_fields: w.Buffer
+var hpack_expected: w.Buffer
+var hpack_native: w.Buffer
+
+func hpack_open() -> Int
+uses io, link:
+    hpack_encoder = hp.open(4096)
+    hpack_fields = w.allocate(hp.MAX_LIST + 64)
+    hpack_expected = w.allocate(hp.MAX_LIST + 64)
+    hpack_native = w.allocate(128)
+    if hpack_encoder.status != 0 || hpack_fields.status != 0 || hpack_expected.status != 0:
+        return 1
+    return 0
+
+func hpack_close() -> Int
+uses io, link:
+    hp.close(hpack_encoder)
+    w.close(hpack_fields)
+    w.close(hpack_expected)
+    return w.close(hpack_native)
+
+// Write one HPACK integer into the input.
+func prefixed(prefix: Int, mask: Int, value: Int) -> Int:
+    let end = hp.number(scratch, 0, prefix, mask, value)
+    return g.bytes(w.view(scratch, 0, end))
+
+func coded(value: w.View) -> Int:
+    if g.chance(50):
+        let end = hp.compress(hpack_encoder, value, scratch, 1024)
+        if end > 1024:
+            let count = end - 1024
+            prefixed(128, 127, count)
+            return g.bytes(w.view(scratch, 1024, count))
+    prefixed(0, 127, value.len)
+    return g.bytes(value)
+
+func coded_random() -> Int:
+    var count = g.pick(12)
+    if g.chance(4):
+        count = g.pick(600)
+    for i in 0..<count:
+        var c = 97 + g.pick(26)
+        if g.chance(20):
+            c = g.pick(256)
+        w.put_byte(scratch, 8192 + i, c as u8)
+    return coded(w.view(scratch, 8192, count))
+
+func hpack_field() -> Int:
+    let kind = g.pick(10)
+    if kind < 3:
+        return prefixed(128, 127, 1 + g.pick(66))
+    if kind == 3:
+        return prefixed(32, 31, g.pick(5000))
+    var prefix = 0
+    var mask = 15
+    if kind >= 7:
+        prefix = 64
+        mask = 63
+    else if kind == 6:
+        prefix = 16
+    var index = 0
+    if g.chance(60):
+        index = g.pick(68)
+    prefixed(prefix, mask, index)
+    if index == 0:
+        coded_random()
+    return coded_random()
+
+func hpack_block() -> Int:
+    let start = g.size()
+    g.put16(0)
+    if g.chance(10):
+        prefixed(32, 31, g.pick(4200))
+    let count = g.pick(8)
+    for i in 0..<count:
+        hpack_field()
+    let count0 = g.size() - start - 2
+    g.change(start, count0 >> 8)
+    g.change(start + 1, count0 & 255)
+    return g.size()
+
+func hpack_build() -> Int:
+    let blocks = 1 + g.pick(5)
+    for i in 0..<blocks:
+        hpack_block()
+        if g.chance(8):
+            g.put16(65535)
+    return g.size()
+
+func hpack_seed(index: Int) -> Bool:
+    if index == 0:
+        g.text("\x00\x11\x82\x86\x84\x41\x8c\xf1\xe3\xc2\xe5\xf2\x3a\x6b\xa0\xab\x90\xf4\xff")
+        g.text("\x00\x0c\x82\x86\x84\xbe\x58\x86\xa8\xeb\x10\x64\x9c\xbf")
+        g.text("\xff\xff\x00\x02\x20\x82")
+        return true
+    if index == 1:
+        g.text("\x00\x05\x40\x01x\x01y\x00\x01\xbe\x00\x03\x3f\x17\xbe")
+        return true
+    if index == 2:
+        // One large entry and enough references to exceed the list limit.
+        g.put16(4006)
+        g.put(64)
+        g.text("\x01x")
+        prefixed(0, 127, 4000)
+        for i in 0..<4000:
+            g.put(97)
+        g.put16(64)
+        for i in 0..<64:
+            g.put(190)
+        return true
+    return false
+
+// Serialize the fields of one block from nghttp2 as lib/core does. Return the
+// accounted size, -1 for a refusal.
+func hpack_oracle(inflater: ptr, block: w.View) -> Int
+uses link:
+    var total = 0
+    var pos = 0
+    unsafe:
+        let field = w.write_ptr(hpack_native, 0, 40) as *mut NativeField
+        let flags = w.write_ptr(hpack_native, 64, 4) as *mut i32
+        while true:
+            flags.write(0)
+            let from = block.data.offset(pos as isize)
+            let left = (block.len - pos) as usize
+            let n = nghttp2_hd_inflate_hd3(inflater, field, flags, from, left, 1)
+            if n < 0isize:
+                return -1
+            pos += n as Int
+            let state = flags.read()
+            if state & 2 != 0:
+                let value = field.read()
+                let a = value.name_size as Int
+                let b = value.value_size as Int
+                if w.fits(hpack_expected, total, 4 + a + b):
+                    w.put_u16be(hpack_expected, total, a as u16)
+                    w.put_u16be(hpack_expected, total + 2, b as u16)
+                    let name = w.View(data: value.name, len: a)
+                    let data = w.View(data: value.value, len: b)
+                    w.put_view(hpack_expected, total + 4, name)
+                    w.put_view(hpack_expected, total + 4 + a, data)
+                total += 32 + a + b
+            if state & 1 != 0:
+                nghttp2_hd_inflate_end_headers(inflater)
+                return total
+            if state & 2 == 0 && pos >= block.len:
+                return -1
+    return -1
+
+func hpack_same(total: Int) -> Bool:
+    var pos = 0
+    while pos < total:
+        let count = 4 + w.u16be_at(hpack_fields, pos) + w.u16be_at(hpack_fields, pos + 2)
+        for i in 0..<count:
+            if w.byte_at(hpack_fields, pos + i) != w.byte_at(hpack_expected, pos + i):
+                return false
+        pos += 28 + count
+    return pos == total
+
+// lib/core refuses a third table size update in one block. RFC 7541 section
+// 4.2 never needs more than two.
+func many_updates(block: w.View) -> Bool:
+    var pos = 0
+    var count = 0
+    while pos < block.len && w.view_byte(block, pos) >> 5 == 1:
+        count += 1
+        if w.view_byte(block, pos) & 31 == 31:
+            pos += 1
+            while pos < block.len && w.view_byte(block, pos) >= 128:
+                pos += 1
+        pos += 1
+    return count > 1
+
+func hpack_run() -> Int
+uses io, link:
+    var decoder = hp.open(4096)
+    var pointer: ptr = 0
+    unsafe:
+        let out = w.write_ptr(hpack_native, 96, 8) as *mut ptr
+        if nghttp2_hd_inflate_new(out) != 0:
+            return 1
+        pointer = out.read()
+    let result = hpack_blocks(decoder, pointer)
+    unsafe:
+        nghttp2_hd_inflate_del(pointer)
+    hp.close(decoder)
+    return result
+
+func hpack_blocks(decoder: inout hp.Decoder, inflater: ptr) -> Int
+uses io, link:
+    var pos = 0
+    while pos + 2 <= g.size():
+        var count = g.half(pos)
+        pos += 2
+        if count == 65535:
+            unsafe:
+                nghttp2_hd_inflate_change_table_size(inflater, 0usize)
+            hp.restrict(decoder, 0)
+            g.mark(700)
+            continue
+        if count > g.size() - pos:
+            count = g.size() - pos
+        if count == 0:
+            continue
+        let block = g.view(pos, count)
+        pos += count
+        let expected = hpack_oracle(inflater, block)
+        let total = hp.decode(decoder, block, hpack_fields)
+        let table = decoder.bytes
+        g.mark(1000 + w.view_byte(block, 0))
+        if total < 0:
+            g.mark(800 + total)
+            if expected >= 0 && expected <= hp.MAX_LIST && !many_updates(block):
+                return 10
+            return 0
+        g.accept()
+        g.mark(100000 + table / 8)
+        g.mark(200000 + total / 16)
+        if expected < 0:
+            return 11
+        if expected != total:
+            return 12
+        if !hpack_same(total):
+            return 13
+        if table < 0 || table > 4096:
+            return 14
+    return 0

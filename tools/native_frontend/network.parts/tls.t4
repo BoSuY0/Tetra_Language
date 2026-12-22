@@ -1,0 +1,535 @@
+module network
+
+import lib.core.process as proc
+import lib.core.tls as tls
+
+// Two real TLS endpoints in one process. A relay between their sockets sees
+// every record and may damage, drop, repeat or cut it. Input: chunk seed, fault
+// count, four bytes for each fault, then three bytes for each step of a script.
+// Plain bytes follow a fixed pattern, so each receiver can check every byte.
+var tls_server: tls.Context
+var tls_client: tls.Context
+var tls_in: w.Buffer
+var tls_out: w.Buffer
+var wire_app: [2]Int
+var wire_far: [2]Int
+var wire_taken: [2]Int
+var wire_parsed: [2]Int
+var wire_records: [2]Int
+var wire_made: [2]Int
+var wire_moved: [2]Int
+var wire_ended: [2]Bool
+var wire_shut: [2]Bool
+var wire_tainted: [2]Bool
+var wire_over: [2]Bool
+var peer_sent: [2]Int
+var peer_owed: [2]Int
+var peer_got: [2]Int
+var peer_state: [2]Int
+var peer_closing: [2]Bool
+var peer_asked: [2]Bool
+var peer_ending: [2]Bool
+var tls_a: tls.Stream
+var tls_b: tls.Stream
+var tls_ready: [2]Bool
+var tls_plain: Bool
+
+const WIRE_IN: Int = 200000
+const WIRE_OUT: Int = 300000
+const SCRIPT: Int = 24
+const PLAIN: Int = 90000
+const OPEN: Int = 0
+const CLEAN: Int = 1
+const BROKEN: Int = 2
+
+func tls_identity() -> Bool
+uses io, link:
+    var cmd = proc.command("/usr/bin/openssl")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "req")
+    proc.arg(cmd, "-x509")
+    proc.arg(cmd, "-nodes")
+    proc.arg(cmd, "-newkey")
+    proc.arg(cmd, "ec")
+    proc.arg(cmd, "-pkeyopt")
+    proc.arg(cmd, "ec_paramgen_curve:P-256")
+    proc.arg(cmd, "-days")
+    proc.arg(cmd, "2")
+    proc.arg(cmd, "-subj")
+    proc.arg(cmd, "/CN=campaign")
+    proc.arg(cmd, "-addext")
+    proc.arg(cmd, "subjectAltName=DNS:localhost")
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, "tls.key")
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, "tls.pem")
+    var child = proc.spawn_group(cmd, proc.PIPE_STDERR)
+    if child.status != 0:
+        return false
+    let status = proc.wait(child)
+    proc.close_stderr(child)
+    return status.status == 0 && status.code == 0 && status.signal == 0
+
+func tls_open() -> Int
+uses io, link:
+    if !tls_identity():
+        return 1
+    tls_server = tls.server_context("tls.pem\x00", "tls.key\x00")
+    tls_client = tls.client_context("tls.pem\x00")
+    tls_in = w.allocate(WIRE_IN * 2)
+    tls_out = w.allocate(WIRE_OUT * 2)
+    if tls_server.status != 0 || tls_client.status != 0 || tls_out.status != 0:
+        return 2
+    return 0
+
+func tls_close() -> Int
+uses io, link:
+    tls.close_context(tls_server)
+    tls.close_context(tls_client)
+    w.close(tls_in)
+    return w.close(tls_out)
+
+func tls_fault(kind: Int, side: Int, record: Int, offset: Int, value: Int) -> Int:
+    g.put(kind | side << 7)
+    g.put(record)
+    g.put(offset)
+    return g.put(value)
+
+func tls_step(side: Int, kind: Int, count: Int) -> Int:
+    g.put(side | kind << 1)
+    return g.put16(count)
+
+// The first inputs carry a tail that only extends the splits over the whole
+// wire: one offset for each byte of both directions.
+func tls_seed(index: Int) -> Bool:
+    if index > 6:
+        return false
+    g.put(index)
+    if index == 0 || index > 5:
+        g.put(0)
+    else:
+        g.put(1)
+    if index == 1:
+        tls_fault(3, 0, 3, 0, 0)
+    if index == 2:
+        tls_fault(6, 1, 4, 0, 0)
+    if index == 3:
+        tls_fault(0, 0, 3, 7, 1)
+    if index == 4:
+        tls_fault(5, 1, 6, 0, 0)
+    if index == 5:
+        tls_fault(4, 0, 4, 0, 0)
+    tls_step(0, 0, 37)
+    tls_step(1, 0, 300)
+    tls_step(1, 2, 0)
+    tls_step(0, 0, 1)
+    tls_step(0, 1, 0)
+    tls_step(1, 1, 0)
+    if index == 0:
+        for i in 0..<3600:
+            g.put(255)
+    if index == 6:
+        for i in 0..<6:
+            tls_step(i % 2, 0, 16384)
+    return true
+
+func tls_build() -> Int:
+    g.put(g.pick(256))
+    var faults = 0
+    if g.chance(70):
+        faults = 1 + g.pick(3)
+    g.put(faults)
+    for i in 0..<faults:
+        var record = 2 + g.pick(8)
+        if g.chance(25):
+            record = g.pick(3)
+        tls_fault(g.pick(7), g.pick(2), record, g.pick(256), g.pick(256))
+    for i in 0..<(2 + g.pick(12)):
+        let kind = g.pick(10)
+        let side = g.pick(2)
+        if kind == 0:
+            tls_step(side, 1, 0)
+        else if kind < 3:
+            tls_step(side, 2, 0)
+        else if kind == 3 && g.chance(20):
+            tls_step(side, 0, 16380 + g.pick(10))
+        else if kind == 4 && g.chance(20):
+            tls_step(side, 0, g.pick(40000))
+        else:
+            tls_step(side, 0, 1 + g.pick(300))
+    return g.size()
+
+func tls_side(side: Int) -> tls.Stream:
+    if side == 0:
+        return tls_a
+    return tls_b
+
+func tls_store(side: Int, stream: tls.Stream) -> Int:
+    if side == 0:
+        tls_a = stream
+    else:
+        tls_b = stream
+    return side
+
+func tls_pattern(side: Int, index: Int) -> Int:
+    return (index * 7 + (index >> 8) * 31 + side * 101 + 5) & 255
+
+func tls_pair(side: Int) -> Bool
+uses io:
+    var pair = w.allocate(16)
+    defer:
+        w.close(pair)
+    unsafe:
+        let at = w.write_ptr(pair, 0, 16) as *mut i32
+        if linux.syscall4(53u64, 1u64, 0x80801u64, 0u64, at as u64) != 0i64:
+            return false
+        let app = at.read() as Int
+        // Keep the socket small, so a large write has to continue later.
+        at.offset(2isize).write(4096i32)
+        let size = at.offset(2isize) as u64
+        linux.syscall5(54u64, app as u64, 1u64, 7u64, size, 4u64)
+        wire_app[side] = app
+        wire_far[side] = at.offset(1isize).read() as Int
+    wire_taken[side] = 0
+    wire_parsed[side] = 0
+    wire_records[side] = 0
+    wire_made[side] = 0
+    wire_moved[side] = 0
+    wire_ended[side] = false
+    wire_shut[side] = false
+    wire_tainted[side] = false
+    wire_over[side] = false
+    peer_sent[side] = 0
+    peer_owed[side] = 0
+    peer_got[side] = 0
+    peer_state[side] = OPEN
+    peer_closing[side] = false
+    peer_asked[side] = false
+    peer_ending[side] = false
+    tls_ready[side] = false
+    return true
+
+func tls_append(side: Int, from: Int, count: Int) -> Int:
+    let at = side * WIRE_OUT + wire_made[side]
+    if wire_made[side] + count <= WIRE_OUT:
+        w.copy(tls_out, at, tls_in, side * WIRE_IN + from, count)
+        wire_made[side] += count
+    return count
+
+// Pass one record on. Encrypted data after both handshakes must not survive.
+func tls_record(side: Int, from: Int, count: Int) -> Int:
+    var number = wire_records[side]
+    let start = wire_made[side]
+    // The empty compatibility record of TLS 1.3 has another type and no key.
+    let ready = tls_ready[side] && w.byte_at(tls_in, side * WIRE_IN + from) == 23
+    var repeat = 1
+    var keep = count
+    for i in 0..<tls_faults():
+        let at0 = 2 + i * 4
+        let kind = g.at(at0) & 127
+        if g.at(at0) >> 7 != side || g.at(at0 + 1) != number:
+            continue
+        let offset = (g.at(at0 + 2) * 71 + 5) % count
+        let value = g.at(at0 + 3)
+        var harmful = true
+        if kind == 0:
+            let place = side * WIRE_IN + from + offset
+            w.put_byte(tls_in, place, (w.byte_at(tls_in, place) ^ value) as u8)
+            harmful = value != 0
+        else if kind == 1:
+            keep = offset
+        else if kind == 2:
+            repeat = 1
+            tls_append(side, from, 1 + value % 5)
+            harmful = false
+        else if kind == 3 || kind == 6:
+            keep = offset
+            if kind == 6:
+                keep = 0
+            wire_ended[side] = true
+        else if kind == 4:
+            keep = 0
+        else if kind == 5:
+            repeat = 2
+            harmful = false
+        else:
+            harmful = false
+        if harmful && ready && !wire_over[side]:
+            wire_tainted[side] = true
+        tls_plain = false
+    for i in 0..<repeat:
+        tls_append(side, from, keep)
+    wire_records[side] = number + 1
+    return wire_made[side] - start
+
+func tls_faults() -> Int:
+    let n = g.at(1)
+    if n > 4:
+        return 4
+    return n
+
+// Take new bytes from one application socket. Forward complete records.
+func tls_collect(side: Int) -> Int
+uses io:
+    let base = side * WIRE_IN
+    var end = false
+    while wire_taken[side] < WIRE_IN:
+        unsafe:
+            let to = w.write_ptr(tls_in, base + wire_taken[side], WIRE_IN - wire_taken[side])
+            let n = linux.read(wire_far[side] as i64, to, (WIRE_IN - wire_taken[side]) as usize)
+            if n <= 0i64:
+                end = n == 0i64
+                break
+            wire_taken[side] += n as Int
+    var from = wire_parsed[side]
+    var moved = 0
+    while !wire_ended[side] && from + 5 <= wire_taken[side]:
+        let count = 5 + w.u16be_at(tls_in, base + from + 3)
+        if from + count > wire_taken[side]:
+            break
+        tls_record(side, from, count)
+        from += count
+        moved += count
+    wire_parsed[side] = from
+    if end:
+        wire_ended[side] = true
+    return moved
+
+// Send the next chunk to the other application socket, then the end of input.
+func tls_forward(side: Int) -> Int
+uses io:
+    let far = wire_far[1 - side]
+    var count = wire_made[side] - wire_moved[side]
+    if count > 0:
+        var next = piece(3000)
+        if g.cut_at() >= 0:
+            next = count
+            var place = g.cut_at()
+            if side == 1:
+                place -= 1800
+            if place > wire_moved[side] && place < wire_made[side]:
+                next = place - wire_moved[side]
+        if next < count:
+            count = next
+        unsafe:
+            let from = w.read_ptr(tls_out, side * WIRE_OUT + wire_moved[side], count)
+            let n = linux.write(far as i64, from, count as usize)
+            if n <= 0i64:
+                return 0
+            wire_moved[side] = wire_moved[side] + n as Int
+            return n as Int
+    if wire_ended[side] && !wire_shut[side]:
+        wire_shut[side] = true
+        linux.syscall2(48u64, far as u64, 1u64)
+        return 1
+    return 0
+
+// Read everything available. A clean end needs every byte and the peer's close.
+func tls_receive(side: Int) -> Int
+uses io, link:
+    let stream = tls_side(side)
+    let other = 1 - side
+    if peer_asked[side]:
+        let quiet = tls.quiet(stream)
+        let n = tls_read(stream, 1)
+        if quiet && n > 0:
+            return 101
+        if n == 1 && w.byte_at(scratch, 0) != tls_pattern(other, peer_got[side]):
+            return 102
+        if n == 1:
+            peer_got[side] += 1
+        peer_asked[side] = false
+        // A failed look already reported the end. OpenSSL calls the next one clean.
+        if !quiet && n <= 0 && n != tls.WANT_READ && n != tls.WANT_WRITE:
+            peer_state[side] = BROKEN
+            if peer_closing[other] && peer_got[side] == peer_sent[other]:
+                peer_state[side] = CLEAN
+            return 1
+    var moved = 0
+    while true:
+        let n = tls_read(stream, 1 + piece(20000))
+        if n == tls.WANT_READ || n == tls.WANT_WRITE:
+            break
+        if n <= 0:
+            peer_state[side] = BROKEN
+            if n == 0:
+                peer_state[side] = CLEAN
+                if peer_got[side] != peer_sent[other] || !peer_closing[other]:
+                    return 103
+                if wire_tainted[other]:
+                    return 104
+            return 1
+        for i in 0..<n:
+            if w.byte_at(scratch, i) != tls_pattern(other, peer_got[side] + i):
+                return 105
+        peer_got[side] += n
+        moved = 1
+        if peer_got[side] > peer_sent[other] + peer_owed[other]:
+            return 106
+    return moved
+
+func tls_read(stream: borrow tls.Stream, count: Int) -> Int
+uses io, link:
+    unsafe:
+        return tls.read_raw(stream, w.write_ptr(scratch, 0, count), count)
+
+// Continue an open write or run the next step. Return progress or a failure.
+func tls_send(side: Int) -> Int
+uses io, link:
+    let stream = tls_side(side)
+    if peer_owed[side] == 0:
+        if peer_ending[side]:
+            return tls_finish(side)
+        return 0
+    for i in 0..<peer_owed[side]:
+        w.put_byte(scratch, i, tls_pattern(side, peer_sent[side] + i) as u8)
+    unsafe:
+        let n = tls.write_raw(stream, w.read_ptr(scratch, 0, peer_owed[side]), peer_owed[side])
+        if n > peer_owed[side]:
+            return 107
+        if n > 0:
+            peer_sent[side] = peer_sent[side] + n
+            peer_owed[side] = peer_owed[side] - n
+            return 1
+        if n != tls.WANT_READ && n != tls.WANT_WRITE:
+            peer_state[side] = BROKEN
+            return 1
+    return 0
+
+func tls_finish(side: Int) -> Int
+uses io, link:
+    let stream = tls_side(side)
+    let status = tls.shutdown(stream)
+    if status == tls.WANT_READ || status == tls.WANT_WRITE:
+        return 0
+    peer_ending[side] = false
+    if status < 0:
+        peer_state[side] = BROKEN
+    // Nothing that follows close_notify can change what the receiver sees.
+    tls_collect(side)
+    wire_over[side] = true
+    return 1
+
+func tls_shake(side: Int) -> Int
+uses io, link:
+    var stream = tls_side(side)
+    let status = tls.handshake(stream)
+    tls_store(side, stream)
+    if status == 0:
+        // Marks the end of this side's handshake.
+        tls_ready[side] = true
+        return 1
+    if status == tls.WANT_READ || status == tls.WANT_WRITE:
+        return 0
+    peer_state[side] = BROKEN
+    g.mark(4000 + side * 8 + status + 104)
+    return 1
+
+func tls_script(step: Int) -> Int
+uses io, link:
+    let at0 = 2 + tls_faults() * 4 + step * 3
+    let flags = g.at(at0)
+    let side = flags & 1
+    let kind = flags >> 1
+    var count = g.half(at0 + 1)
+    if peer_closing[side] || peer_state[side] == BROKEN || at0 + 3 > g.size():
+        return 1
+    if kind == 0 && count > 0:
+        if count > 40000:
+            count = 40000
+        if peer_sent[side] + count > PLAIN:
+            return 1
+        peer_owed[side] = count
+    if kind == 1:
+        peer_closing[side] = true
+        peer_ending[side] = true
+    if kind == 2:
+        peer_asked[side] = true
+    return 1
+
+func tls_run() -> Int
+uses io, link:
+    piece_seed(g.at(0))
+    tls_plain = true
+    if !tls_pair(0) || !tls_pair(1):
+        return 110
+    tls_a = tls.begin_connect(tls_client, wire_app[0], "localhost\x00")
+    tls_b = tls.begin_accept(tls_server, wire_app[1])
+    var result = 111
+    if tls_a.status == 0 && tls_b.status == 0:
+        result = tls_exchange()
+    tls.close(tls_a)
+    tls.close(tls_b)
+    for i in 0..<2:
+        linux.close(wire_app[i] as i64)
+        linux.close(wire_far[i] as i64)
+    return result
+
+func tls_exchange() -> Int
+uses io, link:
+    var step = 0
+    var idle = 0
+    var rounds = 0
+    while idle < 3 && rounds < 20000:
+        rounds += 1
+        var moved = 0
+        for side in 0..<2:
+            if peer_state[side] != BROKEN && !tls_ready[side]:
+                moved += tls_shake(side)
+            if peer_state[side] != BROKEN && tls_ready[side]:
+                let sent = tls_send(side)
+                if sent > 1:
+                    return sent
+                moved += sent
+            if peer_state[side] == OPEN && tls_ready[side]:
+                let got = tls_receive(side)
+                if got > 1:
+                    return got
+                moved += got
+            moved += tls_collect(side)
+            moved += tls_forward(side)
+        var settled = tls_ready[0] && tls_ready[1]
+        for side in 0..<2:
+            settled = settled && (peer_owed[side] == 0 || peer_state[side] == BROKEN)
+        if settled && step < SCRIPT:
+            moved += tls_script(step)
+            step += 1
+        if moved == 0:
+            idle += 1
+        else:
+            idle = 0
+    if rounds == 20000:
+        return 112
+    return tls_verdict()
+
+func tls_verdict() -> Int:
+    var digest = 0
+    for side in 0..<2:
+        digest = digest * 5 + peer_got[side] * 3 + peer_state[side]
+        g.mark(side * 64 + peer_state[side] * 16 + wire_records[side] % 16)
+        g.mark(1000 + side * 256 + tls_faults() * 32 + tls_bits(peer_got[side]))
+        if peer_got[side] > peer_sent[1 - side] + peer_owed[1 - side]:
+            return 108
+        if tls_plain:
+            if !tls_ready[side] || peer_state[side] == BROKEN:
+                return 109
+            if peer_got[side] != peer_sent[1 - side]:
+                return 109
+            if peer_closing[1 - side] != (peer_state[side] == CLEAN):
+                return 113
+        if peer_got[side] > 0:
+            g.accept()
+    // How far a damaged stream gets depends on timing.
+    if !tls_plain:
+        digest = 0
+    g.conclude(digest)
+    return 0
+
+func tls_bits(value: Int) -> Int:
+    var n = 0
+    var rest = value
+    while rest > 0:
+        n += 1
+        rest = rest / 2
+    return n

@@ -1,0 +1,562 @@
+module network
+
+import lib.core.json.codec as json
+import lib.core.postgres.value as v
+import lib.core.service.fault as fault
+
+// Input: one kind byte and the text of a PostgreSQL value. Each codec is
+// compared with a separately written reading of the same text.
+var value_out: w.Buffer
+var value_more: w.Buffer
+var value_tokens: w.Buffer
+
+func value_open() -> Int
+uses io:
+    value_out = w.allocate(65536)
+    value_more = w.allocate(65536)
+    value_tokens = w.allocate(262144)
+    if value_out.status != 0 || value_more.status != 0 || value_tokens.status != 0:
+        return 1
+    return 0
+
+func value_close() -> Int
+uses io:
+    w.close(value_out)
+    w.close(value_more)
+    return w.close(value_tokens)
+
+func value_seed(index: Int) -> Bool:
+    if index > 13:
+        return false
+    if index < 2:
+        g.put(0)
+        g.text("6ba7b810-9dad-41d1-80b4-00c04fd430c8")
+    else if index < 4:
+        g.put(1)
+        g.text("-12345678901234567.8")
+    else if index == 4:
+        g.put(2)
+        g.text("\\x00ff10Ab")
+    else if index == 5:
+        g.put(3)
+        g.text("{\"a\" : [1, -2.5e3, true, null, \"\\u0041\\\\u0000\"] , \"b\":{}}")
+    else if index == 6:
+        g.put(4)
+        g.text("{1,-2147483648,NULL,2147483647}")
+    else if index == 7:
+        g.put(5)
+        g.text("2024-02-29T23:59:59.123456+05:30")
+    else if index == 8:
+        g.put(6)
+        g.text("2024-02-29 23:59:59.1-08")
+    else if index == 9:
+        g.put(4)
+        g.text("{}")
+    else if index == 10:
+        g.put(5)
+        g.text("9999-12-31T23:59:59Z")
+    else if index == 11:
+        g.put(6)
+        g.text("0001-01-01 00:00:00+00")
+    else if index == 12:
+        g.put(1)
+        g.text("0.000000000000000001")
+    else:
+        g.put(3)
+        g.text("\"\\ud83d\\ude00\"")
+    return true
+
+func two(limit: Int) -> Int:
+    let value = g.pick(limit)
+    g.put(48 + value / 10)
+    return g.put(48 + value % 10)
+
+func value_time(postgres: Bool) -> Int:
+    var year = g.pick(10000)
+    if g.chance(30):
+        year = 1900 + g.pick(200)
+    two_digits(year / 100)
+    two_digits(year % 100)
+    g.put(45)
+    two(14)
+    g.put(45)
+    two(33)
+    if postgres:
+        g.put(32)
+    else:
+        g.put(84)
+    two(25)
+    g.put(58)
+    two(61)
+    g.put(58)
+    two(61)
+    if g.chance(60):
+        g.put(46)
+        for i in 0..<g.pick(8):
+            g.put(48 + g.pick(10))
+    let zone = g.pick(4)
+    if zone == 0:
+        return g.put(90)
+    if zone == 1:
+        g.put(45)
+    else:
+        g.put(43)
+    two(25)
+    if zone == 3 && postgres:
+        return g.size()
+    g.put(58)
+    return two(61)
+
+func two_digits(value: Int) -> Int:
+    g.put(48 + value / 10)
+    return g.put(48 + value % 10)
+
+func value_build() -> Int:
+    let kind = g.pick(7)
+    g.put(kind)
+    if kind == 0:
+        for i in 0..<36:
+            if i == 8 || i == 13 || i == 18 || i == 23:
+                g.put(45)
+            else if i == 14:
+                g.put(52 + 3 * g.pick(2))
+            else if i == 19:
+                g.put(56 + g.pick(2))
+            else:
+                let digits = "0123456789abcdefABCDEF"
+                g.put(digits[g.pick(22)] as Int)
+    if kind == 1:
+        if g.chance(40):
+            g.put(45)
+        for i in 0..<g.pick(20):
+            g.put(48 + g.pick(10))
+        if g.chance(60):
+            g.put(46)
+            for i in 0..<g.pick(20):
+                g.put(48 + g.pick(10))
+    if kind == 2:
+        g.text("\\x")
+        for i in 0..<(2 * g.pick(40)):
+            let digits = "0123456789abcdefABCDEF"
+            g.put(digits[g.pick(22)] as Int)
+    if kind == 3:
+        value_json(0)
+    if kind == 4:
+        g.put(123)
+        for i in 0..<g.pick(12):
+            if i > 0:
+                g.put(44)
+            if g.chance(20):
+                g.text("NULL")
+            else:
+                if g.chance(40):
+                    g.put(45)
+                for j in 0..<(1 + g.pick(11)):
+                    g.put(48 + g.pick(10))
+        g.put(125)
+    if kind >= 5:
+        value_time(kind == 6)
+    return g.size()
+
+func value_json(depth: Int) -> Int:
+    var kind = g.pick(8)
+    if depth > 4 && kind > 5:
+        kind = g.pick(6)
+    if g.chance(15):
+        g.put(32)
+    if kind == 0:
+        return g.text("null")
+    if kind == 1:
+        return g.text("true")
+    if kind == 2:
+        return g.decimal(g.pick(100000))
+    if kind == 3:
+        g.text("-0.")
+        g.decimal(g.pick(1000))
+        return g.text("e+7")
+    if kind < 6:
+        g.put(34)
+        for i in 0..<g.pick(10):
+            let c = g.pick(12)
+            if c == 0:
+                g.text("\\u00")
+                two(100)
+            else if c == 1:
+                g.text("\\\\")
+            else if c == 2:
+                g.text("\\n")
+            else if c == 3:
+                g.text("\xd0\x96")
+            else if c == 4:
+                g.text("\\u0000")
+            else:
+                g.put(97 + c)
+        return g.put(34)
+    var close0 = 93
+    if kind == 6:
+        g.put(91)
+    else:
+        g.put(123)
+        close0 = 125
+    for i in 0..<g.pick(5):
+        if i > 0:
+            g.put(44)
+        if kind == 7:
+            g.put(34)
+            g.put(97 + i)
+            g.text("\":")
+        value_json(depth + 1)
+    return g.put(close0)
+
+func value_error(issue: fault.Problem) -> Int:
+    g.mark(5000 + g.at(0) * 100 + issue.cause % 100)
+    return -1
+
+func lower(c: Int) -> Int:
+    if c >= 65 && c <= 90:
+        return c + 32
+    return c
+
+func value_text() -> w.View:
+    return g.view(1, g.size() - 1)
+
+func hexadecimal(c: Int) -> Bool:
+    let x = lower(c)
+    return c >= 48 && c <= 57 || x >= 97 && x <= 102
+
+func check_uuid() -> Int:
+    var good = g.size() == 37
+    for i in 0..<36:
+        let c = g.at(1 + i)
+        if i == 8 || i == 13 || i == 18 || i == 23:
+            good = good && c == 45
+        else:
+            good = good && hexadecimal(c)
+    let kind = g.at(15)
+    let variant = lower(g.at(20))
+    good = good && (kind == 52 || kind == 55)
+    good = good && (variant == 56 || variant == 57 || variant == 97 || variant == 98)
+    let count = catch uuid_again():
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if good != (count == 36):
+        return 20
+    if good:
+        g.accept()
+        for i in 0..<36:
+            if w.byte_at(value_out, i) != lower(g.at(1 + i)):
+                return 21
+    return 0
+
+func uuid_again() -> Int throws fault.Fault:
+    let id = try v.uuid(value_text())
+    return try v.write_uuid(value_out, id)
+
+func check_decimal() -> Int:
+    var i = 1
+    let negative = g.at(1) == 45
+    if negative:
+        i = 2
+    var good = true
+    var whole = 0
+    var scale = 0
+    var point = false
+    var number0 = 0i64
+    var large = false
+    while i < g.size():
+        let c = g.at(i)
+        if c == 46 && !point && whole > 0:
+            point = true
+        else if c >= 48 && c <= 57:
+            if point:
+                scale += 1
+            else:
+                whole += 1
+            if number0 >= 100000000000000000i64:
+                large = true
+            else:
+                number0 = number0 * 10i64 + (c - 48) as i64
+        else:
+            good = false
+        i += 1
+    good = good && whole > 0 && (!point || scale > 0) && !large && scale <= 18
+    if negative:
+        number0 = 0i64 - number0
+    let expected = v.Decimal(coefficient: number0, scale: scale)
+    let count = catch decimal_again(expected):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if good != (count >= 0):
+        return 30
+    if count == 0:
+        return 31
+    if good:
+        g.accept()
+    return 0
+
+func decimal_again(expected: v.Decimal) -> Int throws fault.Fault:
+    let value = try v.decimal(value_text())
+    if value.coefficient != expected.coefficient || value.scale != expected.scale:
+        return 0
+    let count = try v.write_decimal(value_out, value)
+    let again = try v.decimal(w.view(value_out, 0, count))
+    if again.coefficient != value.coefficient || again.scale != value.scale:
+        return 0
+    return count
+
+func check_bytea() -> Int:
+    var good = g.size() >= 3 && g.size() % 2 == 1 && g.at(1) == 92 && g.at(2) == 120
+    for i in 3..<g.size():
+        good = good && hexadecimal(g.at(i))
+    let count = catch bytea_again():
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if good != (count >= 0):
+        return 40
+    if good:
+        g.accept()
+        if count != g.size() - 1:
+            return 41
+        for i in 0..<count:
+            if w.byte_at(value_more, i) != lower(g.at(1 + i)):
+                return 42
+    return 0
+
+func bytea_again() -> Int throws fault.Fault:
+    let count = try v.bytea(value_text(), value_out)
+    return try v.write_bytea(value_more, w.view(value_out, 0, count))
+
+func check_json() -> Int:
+    w.put_view(value_out, 0, value_text())
+    let count = catch v.jsonb(value_out, g.size() - 1, value_tokens, value_more):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if count < 0:
+        return 0
+    g.accept()
+    // An accepted value has no zero escape and compacts to a fixed point.
+    var i = 0
+    while i < count:
+        if w.byte_at(value_more, i) == 92:
+            if w.equals_text(value_more, i, "\\u0000"):
+                return 50
+            i += 1
+        i += 1
+    let again = catch v.jsonb(value_more, count, value_tokens, value_out):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if again != count:
+        return 51
+    for j in 0..<count:
+        if w.byte_at(value_out, j) != w.byte_at(value_more, j):
+            return 52
+    return 0
+
+func check_array() -> Int:
+    let count = catch v.array(value_text(), value_out):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    let expected = array_expected()
+    if expected != count && !(expected < 0 && count < 0):
+        return 60
+    if count < 0:
+        return 0
+    g.accept()
+    let bytes0 = catch v.write_array(value_more, value_out, count):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if bytes0 < 2:
+        return 61
+    w.clear(value_tokens, 0, 5 * count)
+    let again = catch v.array(w.view(value_more, 0, bytes0), value_tokens):
+        case fault.Fault.failed(issue):
+            value_error(issue)
+    if again != count:
+        return 62
+    for i in 0..<(5 * count):
+        if w.byte_at(value_tokens, i) != w.byte_at(value_out, i):
+            return 63
+    return 0
+
+// Split on commas first, then read each item alone.
+func array_expected() -> Int:
+    if g.size() < 3 || g.at(1) != 123 || g.at(g.size() - 1) != 125:
+        return -1
+    if g.size() == 3:
+        return 0
+    var count = 0
+    var start = 2
+    for i in 2..<g.size():
+        if g.at(i) == 44 || i == g.size() - 1:
+            if !array_item(start, i):
+                return -1
+            count += 1
+            start = i + 1
+    return count
+
+func array_item(first: Int, end: Int) -> Bool:
+    if end - first == 4 && g.at(first) == 78 && g.at(first + 1) == 85 && g.at(first + 2) == 76 &&
+       g.at(first + 3) == 76:
+        return true
+    var pos = first
+    let negative = g.at(pos) == 45
+    if negative:
+        pos += 1
+    if pos >= end:
+        return false
+    var value = 0i64
+    while pos < end:
+        let c = g.at(pos)
+        if c < 48 || c > 57:
+            return false
+        if value < 1000000000000i64:
+            value = value * 10i64 + (c - 48) as i64
+        pos += 1
+    if negative:
+        return value <= 2147483648i64
+    return value <= 2147483647i64
+
+func pair_at(pos: Int) -> Int:
+    let a = g.at(pos) - 48
+    let b = g.at(pos + 1) - 48
+    if a < 0 || a > 9 || b < 0 || b > 9:
+        return -1000000
+    return a * 10 + b
+
+// Days since 1970 by eras of 400 years, unlike the library's formula.
+func days_of(year: Int, month: Int, day: Int) -> Int:
+    var y = year
+    if month <= 2:
+        y -= 1
+    let era = y / 400
+    let yoe = y - era * 400
+    let mp = (month + 9) % 12
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+
+func month_days(year: Int, month: Int) -> Int:
+    if month == 2:
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0):
+            return 29
+        return 28
+    if month == 4 || month == 6 || month == 9 || month == 11:
+        return 30
+    return 31
+
+func never() -> i64:
+    return 0i64 - 9000000000000000000i64
+
+func time_expected(postgres: Bool) -> i64:
+    let n = g.size() - 1
+    if n < 20 || n > 32:
+        return never()
+    let sep = g.at(11)
+    if g.at(5) != 45 || g.at(8) != 45 || g.at(14) != 58 || g.at(17) != 58:
+        return never()
+    if sep != 84 && sep != 116 && (sep != 32 || !postgres):
+        return never()
+    let year = pair_at(1) * 100 + pair_at(3)
+    let month = pair_at(6)
+    let day = pair_at(9)
+    let hour = pair_at(12)
+    let minute = pair_at(15)
+    let second = pair_at(18)
+    if year < 1 || month < 1 || month > 12 || day < 1 || day > month_days(year, month) ||
+       hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59:
+        return never()
+    var pos = 20
+    var micros = 0i64
+    if g.at(pos) == 46:
+        pos += 1
+        var width = 0
+        while pos < g.size() && g.at(pos) >= 48 && g.at(pos) <= 57:
+            micros = micros * 10i64 + (g.at(pos) - 48) as i64
+            width += 1
+            pos += 1
+        if width < 1 || width > 6:
+            return never()
+        while width < 6:
+            micros = micros * 10i64
+            width += 1
+    var offset = 0
+    let left = g.size() - pos
+    let sign = g.at(pos)
+    if left == 1 && (sign == 90 || sign == 122):
+        offset = 0
+    else:
+        if sign != 43 && sign != 45:
+            return never()
+        let hours = pair_at(pos + 1)
+        var minutes = 0
+        if left == 6 && g.at(pos + 3) == 58:
+            minutes = pair_at(pos + 4)
+        else if left != 3 || !postgres:
+            return never()
+        if hours < 0 || hours > 23 || minutes < 0 || minutes > 59:
+            return never()
+        offset = hours * 3600 + minutes * 60
+        if sign == 45:
+            offset = 0 - offset
+    let base = days_of(year, month, day) as i64 * 86400i64
+    let whole = base + (hour * 3600 + minute * 60 + second - offset) as i64
+    if whole < -62135596800i64 || whole >= 253402300800i64:
+        return never()
+    return whole * 1000000i64 + micros
+
+func time_value(postgres: Bool) -> i64 throws fault.Fault:
+    if postgres:
+        let first = try v.timestamptz(value_text())
+        return first.micros
+    let second = try v.rfc3339(value_text())
+    return second.micros
+
+func time_again(micros: i64) -> i64 throws fault.Fault:
+    let count = try v.write_utc(value_out, v.Utc(micros: micros))
+    let again = try v.rfc3339(w.view(value_out, 0, count))
+    return again.micros
+
+func no_time(issue: fault.Problem) -> i64:
+    value_error(issue)
+    return never()
+
+func check_time(postgres: Bool) -> Int:
+    let expected = time_expected(postgres)
+    let actual = catch time_value(postgres):
+        case fault.Fault.failed(issue):
+            no_time(issue)
+    if actual != expected:
+        return 70
+    if actual == never():
+        return 0
+    g.accept()
+    let again = catch time_again(actual):
+        case fault.Fault.failed(issue):
+            no_time(issue)
+    if again != actual:
+        return 71
+    return 0
+
+func value_run() -> Int:
+    if g.size() < 1:
+        return 0
+    let kind = g.at(0) % 7
+    g.change(0, kind)
+    g.mark(kind * 1000 + g.size())
+    if g.size() > 1:
+        g.mark(100000 + kind * 65536 + g.at(1) * 256 + g.at(g.size() - 1))
+    var result = 0
+    if kind == 0:
+        result = check_uuid()
+    if kind == 1:
+        result = check_decimal()
+    if kind == 2:
+        result = check_bytea()
+    if kind == 3:
+        result = check_json()
+    if kind == 4:
+        result = check_array()
+    if kind >= 5:
+        result = check_time(kind == 6)
+    g.mark(900000 + kind)
+    return result
