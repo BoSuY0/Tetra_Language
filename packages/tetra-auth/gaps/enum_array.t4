@@ -1,0 +1,10 @@
+// Gap: an array literal cannot hold enum values.
+module gaps.enum_array
+
+enum Kind:
+    case first
+    case second
+
+func main() -> Int:
+    let kinds = [Kind.first, Kind.second]
+    return kinds.len - 2

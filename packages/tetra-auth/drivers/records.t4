@@ -10,9 +10,9 @@ import auth.session as session
 import auth.store as store
 import drivers.cluster as cluster
 import drivers.kit as kit
+import drivers.leaks as leaks
 import drivers.tally as tally
 import lib.core.postgres.client as pg
-import lib.core.process as proc
 import lib.core.sync.thread as thread
 import lib.core.wire as wire
 
@@ -427,19 +427,6 @@ uses io, link:
     wire.close(targets)
     wire.close(cells)
 
-// Return the exit code of grep: 0 if a line of patterns occurs in the tree, 1 if none does.
-func grep(patterns: borrow String, tree: borrow String) -> Int
-uses io, link:
-    var cmd = cluster.tool("/usr/bin/grep")
-    proc.arg(cmd, "-rqaF")
-    proc.arg(cmd, "-f")
-    proc.arg(cmd, patterns)
-    proc.arg(cmd, tree)
-    var child = proc.spawn_group(cmd, 0)
-    let exit = proc.wait(child)
-    proc.close_command(cmd)
-    return exit.code
-
 // Nothing under db/ (tables, indexes and the write-ahead log) or logs/ may hold a secret. The
 // search must find the hash of a secret, or it would prove nothing.
 func search(t: inout tally.Tally, b: inout Bench) -> void throws Error
@@ -465,10 +452,10 @@ uses io, link:
             start = i + 1
     cluster.create("secrets.txt\x00", wire.view(parts, 0, at))
     kit.report("secrets searched for", count as i64)
-    tally.check(t, "hash found in the log", grep("hash.txt", "logs") == 0)
-    tally.check(t, "hash found in the database", grep("hash.txt", "db") == 0)
-    tally.check(t, "no secret in the log", grep("secrets.txt", "logs") == 1)
-    tally.check(t, "no secret in the database", grep("secrets.txt", "db") == 1)
+    tally.check(t, "hash found in the log", leaks.grep("hash.txt", "logs") == 0)
+    tally.check(t, "hash found in the database", leaks.grep("hash.txt", "db") == 0)
+    tally.check(t, "no secret in the log", leaks.grep("secrets.txt", "logs") == 1)
+    tally.check(t, "no secret in the database", leaks.grep("secrets.txt", "db") == 1)
 
 func all(t: inout tally.Tally, c: inout cluster.Cluster, rounds: Int) -> Int throws Error
 uses alloc, io, link, mem:

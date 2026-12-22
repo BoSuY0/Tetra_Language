@@ -1,0 +1,15 @@
+// Gap: under a Capsule policy no host name can be resolved. The resolver needs a final NUL in
+// the name, and with it the name no longer matches the permission "localhost:443". Without it
+// the program builds, but the resolver refuses the name when it runs. This prints nothing and
+// returns 1; it should return 0.
+module main
+
+import lib.core.net.resolver as resolver
+
+func main() -> Int
+uses io, link:
+    var list = resolver.resolve("localhost", 443, false)
+    if list.status != 0:
+        return 1
+    resolver.close(list)
+    return 0

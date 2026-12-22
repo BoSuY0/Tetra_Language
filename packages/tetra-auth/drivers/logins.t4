@@ -9,9 +9,11 @@ import auth.doc as doc
 import auth.jwt as jwt
 import auth.oidc as oidc
 import auth.refusal as refusal
+import auth.store as store
 import auth.web as web
 import drivers.cluster as cluster
 import drivers.kit as kit
+import drivers.leaks as leaks
 import drivers.provider as provider
 import drivers.tally as tally
 import lib.core.net.socket as net
@@ -49,6 +51,33 @@ struct Bench:
 
 func v(text: borrow String) -> wire.View:
     return wire.text_view(text)
+
+// Log in once more and search the talkative server log and the tables for the login cookie, the
+// state, the code and the client's password. The hash of the state must be there.
+func silence(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses alloc, io, link, mem:
+    tally.check(t, "visit to be searched for", try visit(b, NOW))
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(out)
+    // The header reads "theme=1;__Host-login=SECRET.TIME" and the query
+    // "via=oidc&code=CODE&state=STATE&iss=...".
+    wire.copy(out, 0, b.header, 21, 43)
+    wire.put_byte(out, 43, 10u8)
+    wire.copy(out, 44, b.answer, b.query_at + 14, 43)
+    wire.put_byte(out, 87, 10u8)
+    wire.copy(out, 88, b.answer, b.query_at + 64, 43)
+    wire.put_byte(out, 131, 10u8)
+    let end = kit.put(out, 132, provider.SECRET)
+    cluster.create("secrets.txt\x00", wire.view(out, 0, end))
+    let size = try store.hash_text(wire.view(out, 88, 43), out)
+    cluster.create("hash.txt\x00", wire.view(out, 32, size - 32))
+    tally.same(t, "login to be searched for", finish(b, NOW), "accepted")
+    tally.check(t, "checkpoint", cluster.execute(b.db, "CHECKPOINT"))
+    tally.check(t, "hash found in the log", leaks.grep("hash.txt", "logs") == 0)
+    tally.check(t, "hash found in the database", leaks.grep("hash.txt", "db") == 0)
+    tally.check(t, "no secret in the log", leaks.grep("secrets.txt", "logs") == 1)
+    tally.check(t, "no secret in the database", leaks.grep("secrets.txt", "db") == 1)
 
 func new_client(issuer: wire.View, port: Int) -> oidc.Client throws Error
 uses io, link:
@@ -394,6 +423,7 @@ uses alloc, io, link, mem:
     )
     try good_login(t, b, p)
     try states(t, b, p)
+    try silence(t, b)
     bad_answers(t, b, p)
     let refused = provider.counter(p, provider.REFUSED)
     tally.check(t, "provider accepted every PKCE proof", refused == 0)
@@ -422,7 +452,7 @@ uses alloc, io, link, mem:
     var size = kit.argument(2, path)
     if size <= 0:
         size = kit.put(path, 0, "../../../packages/tetra-auth/sql/auth.sql")
-    var c = cluster.start(false)
+    var c = cluster.start(true)
     tally.check(t, "cluster", c.status == 0)
     if c.status == 0:
         tally.check(t, "schema", cluster.load(c, wire.view(path, 0, size)))
