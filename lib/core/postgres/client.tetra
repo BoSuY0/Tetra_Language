@@ -2,6 +2,7 @@
 module lib.core.postgres.client
 
 import lib.core.crypto.sha256 as sha
+import lib.core.net.poll as poll
 import lib.core.net.reactor as reactor
 import lib.core.net.socket as net
 import lib.core.net.transport as flow
@@ -9,6 +10,8 @@ import lib.core.postgres.scram as scram
 import lib.core.tls as tls
 import lib.core.wire as wire
 
+// A blocking open, query or next_row fails once it has waited timeout_ms in all.
+// The owner of a stepped connection enforces its own deadline.
 pub struct Options:
     pub endpoint: net.SocketAddr
     pub timeout_ms: Int
@@ -29,6 +32,9 @@ pub struct Connection:
     sending: Bool
     submitted: Bool
     stepped: Bool
+    clock: wire.Buffer
+    timeout: Int
+    until: i64
     phase: Int
     transaction: Int
     columns: Int
@@ -113,6 +119,9 @@ pub func closed_connection() -> Connection:
         sending: false,
         submitted: false,
         stepped: false,
+        clock: wire.empty(),
+        timeout: 0,
+        until: 0i64,
         phase: CLOSED,
         transaction: 0,
         columns: 0,
@@ -131,6 +140,7 @@ uses io, link:
     clear_auth(connection)
     wire.close(connection.frame)
     wire.close(connection.labels)
+    wire.close(connection.clock)
     connection.phase = CLOSED
     connection.transaction = 0
     connection.row_end = 0
@@ -186,14 +196,25 @@ uses io, link:
     var connection = connect_start(options, false)
     if connection.status != 0:
         return connection
-    var status = AGAIN
-    while status == AGAIN:
-        status = connect_step(
+    connection.until = 0i64
+    while true:
+        let status = connect_step(
             connection, context, hostname, user, database, password, password_len
         )
-    if status == PENDING:
-        unusable(connection, IO)
+        if status != AGAIN && !(status == PENDING && await_peer(connection)):
+            return connection
     return connection
+
+// Time starts with the first wait of a call, so a call without one costs nothing.
+func await_peer(connection: inout Connection) -> Bool
+uses io, link:
+    if connection.until == 0i64:
+        connection.until = poll.now_ms(connection.clock) + connection.timeout as i64
+    let fd = net.descriptor(connection.socket)
+    if poll.until(connection.clock, fd, connection.interest, connection.until) == 0:
+        return true
+    unusable(connection, IO)
+    return false
 
 func valid_text(value: borrow String) -> Bool:
     for byte in value:
@@ -407,9 +428,14 @@ uses io, link:
     var status = stage_query(connection, sql, values)
     if status != 0:
         return status
+    connection.until = 0i64
     while connection.sending:
+        connection.interest = 0
         status = transfer(connection)
-        if status != AGAIN:
+        if status == PENDING:
+            if !await_peer(connection):
+                return IO
+        else if status != AGAIN:
             return unusable(connection, IO)
     return 0
 
@@ -573,12 +599,15 @@ pub func next_row(connection: inout Connection) -> Int
 uses io, link:
     if connection.stepped:
         return INVALID
-    var result = AGAIN
-    while result == AGAIN:
-        result = row_step(connection)
-    if result == PENDING:
-        return unusable(connection, IO)
-    return result
+    connection.until = 0i64
+    while true:
+        let result = row_step(connection)
+        if result == PENDING:
+            if !await_peer(connection):
+                return IO
+        else if result != AGAIN:
+            return result
+    return IO
 
 func result_frame(connection: inout Connection, bytes: Int) -> Int
 uses io, link:

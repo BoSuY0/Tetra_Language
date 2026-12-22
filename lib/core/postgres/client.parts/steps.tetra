@@ -73,13 +73,13 @@ uses io, link:
     db.stepped = stepped
     db.frame = wire.allocate(options.frame_bytes)
     db.labels = wire.allocate(2048)
-    if db.frame.status != 0 || db.labels.status != 0:
+    if !stepped:
+        db.timeout = options.timeout_ms
+        db.clock = wire.allocate(poll.WORK_BYTES)
+    if db.frame.status != 0 || db.labels.status != 0 || !stepped && db.clock.status != 0:
         unusable(db, CAPACITY)
         return db
-    if stepped:
-        db.socket = net.begin_connect(options.endpoint)
-    else:
-        db.socket = net.tcp_connect(options.endpoint, options.timeout_ms)
+    db.socket = net.begin_connect(options.endpoint)
     if db.socket.status != 0 && db.socket.status != net.CONNECTING:
         unusable(db, IO)
         return db
