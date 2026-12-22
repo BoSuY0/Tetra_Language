@@ -1,0 +1,87 @@
+// UUIDs, host names, URLs, email addresses and slugs.
+module examples.identifiers
+
+import examples.show as show
+import lib.core.wire as wire
+import types.email as email
+import types.host as host
+import types.reject as reject
+import types.slug as slug
+import types.time as time
+import types.url as url
+import types.uuid as uuid
+
+typealias Error = reject.Reject
+
+func ids(p: inout show.Page) -> void throws Error
+uses io:
+    // The version 7 example of RFC 9562, appendix A.6.
+    let id = try uuid.parse(wire.text_view("017F22E2-79B0-7CC3-98C4-DC0C0C07398F"))
+    let end = try uuid.write(p.out, 0, id)
+    show.text(p, "lower case", end, "017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
+    show.fact(p, "created", time.unix_seconds(try uuid.created(id)) == 1645557742i64)
+    let bytes = try uuid.write_bytes(p.out, 0, id)
+    show.fact(p, "16 bytes", bytes == uuid.BYTES)
+    show.fact(p, "read back", uuid.compare(try uuid.read_bytes(p.out, 0), id) == 0)
+    show.fact(p, "random", uuid.version(try uuid.random()) == 4)
+    var source = uuid.generator()
+    let now = try time.now()
+    let first = try uuid.ordered(source, now)
+    let second = try uuid.ordered(source, now)
+    show.fact(p, "in order", uuid.version(first) == 7 && uuid.compare(first, second) < 0)
+
+func hosts(p: inout show.Page) -> void
+uses io:
+    show.fact(p, "a DNS name", host.dns_name(wire.text_view("shop.example")))
+    show.fact(p, "not a DNS name", !host.dns_name(wire.text_view("127.0.0x1")))
+    show.fact(p, "IPv4", host.ipv4(wire.text_view("192.0.2.1")))
+    show.fact(p, "no short IPv4", !host.ipv4(wire.text_view("192.0.513")))
+    let number = host.ipv4_value(wire.text_view("0.0.1.2"))
+    show.fact(p, "IPv4 as a number", number == 258i64)
+    let six = host.ipv6(wire.text_view("2001:db8::1"))
+    show.fact(p, "IPv6", six.valid && six.low == 1u64)
+    show.fact(p, "characters", host.letter(65) && host.digit(48) && host.hex(102) == 15)
+    show.value(p, "a part", host.slice(wire.text_view("abcdef"), 2, 4), "cd")
+
+func urls(p: inout show.Page) -> void throws Error
+uses io:
+    let text = wire.text_view("https://shop.example/items?page=2#top")
+    let found = try url.parse(text)
+    show.fact(p, "https", found.secure && found.kind == url.HostKind.name)
+    show.fact(p, "default port", found.port == 443)
+    show.value(p, "host", url.part(text, found.host), "shop.example")
+    show.value(p, "path", url.part(text, found.path), "/items")
+    show.value(p, "query", url.part(text, found.query), "page=2")
+    show.value(p, "fragment", url.part(text, found.fragment), "top")
+
+func addresses(p: inout show.Page) -> void throws Error
+uses io:
+    let text = wire.text_view("Jo.Doe@Shop.Example")
+    let parts = try email.parse(text)
+    show.value(p, "local part", host.slice(text, 0, parts.at), "Jo.Doe")
+    let end = try email.write(p.out, 0, text)
+    show.text(p, "stored address", end, "Jo.Doe@shop.example")
+
+func slugs(p: inout show.Page) -> void throws Error
+uses io:
+    let title = wire.text_view("Crème brûlée, 2 ways!")
+    let end = try slug.write(p.out, 0, title, slug.MAX_BYTES)
+    show.fact(p, "a valid slug", slug.valid(wire.view(p.out, 0, end)))
+    show.text(p, "slug", end, "creme-brulee-2-ways")
+
+func all(p: inout show.Page) -> Int throws Error
+uses io:
+    try ids(p)
+    hosts(p)
+    try urls(p)
+    try addresses(p)
+    try slugs(p)
+    return 0
+
+func main() -> Int
+uses io:
+    var p = show.open()
+    let status = catch all(p):
+        case reject.Reject.because(why):
+            show.refused(reject.name(why))
+    return status + show.close(p)

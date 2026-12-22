@@ -1,0 +1,49 @@
+// Check a whole form and report every wrong field at once.
+module examples.forms
+
+import examples.show as show
+import lib.core.wire as wire
+import types.email as email
+import types.fields as fields
+import types.reject as reject
+
+typealias Error = reject.Reject
+
+func address(text: wire.View) -> Bool throws Error:
+    try email.parse(text)
+    return true
+
+func check(r: inout fields.Report, name: borrow String, mail: borrow String, age: i64) -> Bool:
+    fields.text(r, "name", wire.text_view(name), 1, 40)
+    fields.between(r, "age", age, 18i64, 120i64)
+    let known = catch address(wire.text_view(mail)):
+        case reject.Reject.because(why):
+            fields.add(r, "email", why)
+    return known && fields.passed(r)
+
+func all(p: inout show.Page) -> Int throws Error
+uses io:
+    var r = try fields.open()
+    defer:
+        fields.close(r)
+    show.fact(p, "a good form", check(r, "Olena", "olena@shop.example", 30i64))
+    show.fact(p, "a bad form", !check(r, "", "olena@", 7i64))
+    show.fact(p, "three problems", fields.count(r) == 3)
+    show.fact(p, "the first field", fields.field_is(r, 0, "name"))
+    let why = try fields.reason_at(r, 1)
+    show.value(p, "its message", wire.text_view(fields.message(why)),
+        "is outside the allowed range")
+    fields.reset(r)
+    fields.add_item(r, "items", 3, "price", reject.Reason.currency)
+    let end = try fields.write_json(r, p.out, 0)
+    let head = "{\"errors\":[{\"field\":\"items[3].price\",\"code\":\"currency_mismatch\""
+    show.fact(p, "JSON", wire.equals_text(p.out, 0, head) && end > head.len)
+    return 0
+
+func main() -> Int
+uses io:
+    var p = show.open()
+    let status = catch all(p):
+        case reject.Reject.because(why):
+            show.refused(reject.name(why))
+    return status + show.close(p)

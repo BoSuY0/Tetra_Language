@@ -1,0 +1,146 @@
+// Dates, durations, RFC 3339 text and time zones.
+module examples.calendar
+
+import examples.show as show
+import lib.core.wire as wire
+import types.reject as reject
+import types.rfc3339 as rfc3339
+import types.time as time
+import types.zone as zone
+
+typealias Error = reject.Reject
+
+func instant(text: borrow String) -> time.Moment throws Error:
+    let stamp = try rfc3339.parse(wire.text_view(text))
+    return stamp.instant
+
+func moment(p: inout show.Page, label: borrow String, at: time.Moment, want: borrow String)
+-> void throws Error
+uses io:
+    let end = try rfc3339.write(p.out, 0, at)
+    show.text(p, label, end, want)
+
+func day(p: inout show.Page, label: borrow String, value: time.Date, want: borrow String)
+-> void throws Error
+uses io:
+    let end = try rfc3339.write_date(p.out, 0, value)
+    show.text(p, label, end, want)
+
+func dates(p: inout show.Page) -> void throws Error
+uses io:
+    let january = try time.date(2028, 1, 31)
+    try day(p, "a month later", try time.add_months(january, 1), "2028-02-29")
+    try day(p, "30 days later", try time.add_days(january, 30), "2028-03-01")
+    show.fact(p, "leap year", time.leap_year(2028) && time.days_in_month(2028, 2) == 29)
+    let read = try rfc3339.parse_date(wire.text_view("2026-12-22"))
+    show.fact(p, "parts", time.year_of(read) == 2026 && time.month_of(read) == 12)
+    show.fact(p, "a Tuesday", time.weekday(read) == 2 && time.day_of(read) == 22)
+    show.fact(p, "order", time.compare_dates(read, january) < 0)
+    let number = time.to_days(read)
+    try day(p, "from a day number", try time.from_days(number + 1), "2026-12-23")
+
+func durations(p: inout show.Page) -> void throws Error
+uses io:
+    let short = try time.from_millis(1500i64)
+    let long = try time.scale_duration(short, 3)
+    show.fact(p, "4.5 s", time.whole_seconds(long) == 4i64)
+    show.fact(p, "half a second left", time.subsecond_nanos(long) == 500000000)
+    let sum = try time.add_durations(long, try time.duration(0i64, 500000000i64))
+    let five = try time.from_seconds(5i64)
+    show.fact(p, "sum", time.compare_durations(sum, five) == 0)
+    let rest = try time.subtract_durations(five, long)
+    show.fact(p, "rest", time.compare_durations(rest, short) < 0)
+    let start = try instant("2026-12-22T23:59:58Z")
+    let end = try time.add(start, five)
+    try moment(p, "five seconds later", end, "2026-12-23T00:00:03Z")
+    show.fact(p, "between", time.whole_seconds(time.between(end, start)) == 5i64)
+    show.fact(p, "after the epoch", time.compare(try time.now(), start) != 0)
+
+func text(p: inout show.Page) -> void throws Error
+uses io:
+    let stamp = try rfc3339.parse(wire.text_view("2026-12-22T10:15:30.25+02:00"))
+    try moment(p, "in UTC", stamp.instant, "2026-12-22T08:15:30.25Z")
+    let end = try rfc3339.write_stamp(p.out, 0, stamp)
+    show.text(p, "as written", end, "2026-12-22T10:15:30.25+02:00")
+    let millis = time.unix_millis(stamp.instant)
+    let nanos = time.moment_nanos(stamp.instant)
+    show.fact(p, "Unix time", millis == time.unix_seconds(stamp.instant) * 1000i64 + 250i64)
+    show.fact(p, "nanoseconds", nanos == 250000000)
+    let leap = wire.text_view("2016-12-31T23:59:60Z")
+    let next = try rfc3339.parse_leap(leap, rfc3339.LeapSecond.next_day)
+    try moment(p, "leap second", next.instant, "2017-01-01T00:00:00Z")
+    let local = try time.to_local(stamp.instant, stamp.offset)
+    let clock = local.time
+    show.fact(p, "clock", time.hour_of(clock) == 10 && time.minute_of(clock) == 15)
+    show.fact(p, "second", time.second_of(clock) == 30 && time.nanos_of(clock) == nanos)
+    let again = try time.from_local(local, stamp.offset)
+    show.fact(p, "same instant", time.compare(again, stamp.instant) == 0)
+
+func wall(date: time.Date, hour: Int, minute: Int) -> time.Local throws Error:
+    return time.Local(date: date, time: try time.time(hour, minute, 0, 0))
+
+func skipped(z: borrow zone.Zone, local: time.Local) -> Bool:
+    let done = catch refused(z, local):
+        case reject.Reject.because(why):
+            why == reject.Reason.skipped
+    return done
+
+func refused(z: borrow zone.Zone, local: time.Local) -> Bool throws Error:
+    try zone.resolve(z, local, zone.Choice.refuse)
+    return false
+
+// Clocks in Kyiv went from 03:00 to 04:00 on 2026-03-29 and back on 2026-10-25.
+func changes(p: inout show.Page, z: borrow zone.Zone) -> void throws Error
+uses io:
+    let spring = try wall(try time.date(2026, 3, 29), 3, 30)
+    show.fact(p, "03:30 is skipped", zone.status_of(z, spring) == zone.Status.skipped)
+    show.fact(p, "so it is refused", skipped(z, spring))
+    let moved = try zone.resolve(z, spring, zone.Choice.compatible)
+    try moment(p, "or moved to 04:30", moved.instant, "2026-03-29T01:30:00Z")
+    let autumn = try wall(try time.date(2026, 10, 25), 3, 30)
+    show.fact(p, "03:30 comes twice", zone.status_of(z, autumn) == zone.Status.repeated)
+    let first = try zone.resolve(z, autumn, zone.Choice.earlier)
+    let second = try zone.resolve(z, autumn, zone.Choice.later)
+    try moment(p, "first", first.instant, "2026-10-25T00:30:00Z")
+    try moment(p, "second", second.instant, "2026-10-25T01:30:00Z")
+    show.fact(p, "offsets", zone.offset_at(z, first.instant) == 10800 && second.offset == 7200)
+    let view = try zone.at(z, first.instant)
+    show.fact(p, "wall clock", time.local_seconds(view.local) == time.local_seconds(autumn))
+    let end = try zone.write_abbreviation(z, first.instant, p.out, 0)
+    show.text(p, "abbreviation", end, "EEST")
+
+func zones(p: inout show.Page) -> void throws Error
+uses alloc, io, mem:
+    let name = wire.text_view("Europe/Kyiv")
+    show.fact(p, "a safe name", zone.valid_name(name))
+    show.fact(p, "an unsafe name", !zone.valid_name(wire.text_view("../passwd")))
+    var kyiv = try zone.open(name)
+    defer:
+        zone.close(kyiv)
+    try changes(p, kyiv)
+    // The same zone without a system database.
+    var rule = try zone.from_rule(wire.text_view("EET-2EEST,M3.5.0/3,M10.5.0/4"))
+    defer:
+        zone.close(rule)
+    let summer = try instant("2026-07-01T00:00:00Z")
+    show.fact(p, "by rule", zone.offset_at(rule, summer) == zone.offset_at(kyiv, summer))
+    let local = time.Local(date: try time.date(2026, 7, 1), time: time.midnight())
+    show.fact(p, "midnight", time.seconds_of_day(local.time) == 0)
+    let start = try zone.resolve(kyiv, local, zone.Choice.refuse)
+    try moment(p, "start of the day", start.instant, "2026-06-30T21:00:00Z")
+
+func all(p: inout show.Page) -> Int throws Error
+uses alloc, io, mem:
+    try dates(p)
+    try durations(p)
+    try text(p)
+    try zones(p)
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var p = show.open()
+    let status = catch all(p):
+        case reject.Reject.because(why):
+            show.refused(reject.name(why))
+    return status + show.close(p)

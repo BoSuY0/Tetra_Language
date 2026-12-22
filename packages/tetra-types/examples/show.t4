@@ -1,0 +1,59 @@
+// Printing for the examples. Each printed value is also compared with the one the text claims,
+// so an example that no longer tells the truth ends with a nonzero status.
+module examples.show
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Page:
+    // Write a value to offset 0 here, then call text with its end offset.
+    pub out: wire.Buffer
+    wrong: Int
+
+pub func open() -> Page
+uses io:
+    return Page(out: wire.allocate(16384), wrong: 0)
+
+func put(text: wire.View) -> void
+uses io:
+    linux.write(1i64, text.data, text.len as usize)
+
+pub func value(p: inout Page, label: borrow String, got: wire.View, want: borrow String) -> void
+uses io:
+    put(wire.text_view(label))
+    put(wire.text_view(": "))
+    put(got)
+    put(wire.text_view("\n"))
+    var same = got.len == want.len
+    for i in 0..<got.len:
+        same = same && wire.view_byte(got, i) == wire.view_byte(wire.text_view(want), i)
+    if !same:
+        p.wrong += 1
+        put(wire.text_view("  WRONG, expected "))
+        put(wire.text_view(want))
+        put(wire.text_view("\n"))
+
+pub func text(p: inout Page, label: borrow String, end: Int, want: borrow String) -> void
+uses io:
+    let got = wire.view(p.out, 0, end)
+    value(p, label, got, want)
+
+pub func fact(p: inout Page, label: borrow String, holds: Bool) -> void
+uses io:
+    if holds:
+        value(p, label, wire.text_view("yes"), "yes")
+    else:
+        value(p, label, wire.text_view("no"), "yes")
+
+// Report a refusal that nothing expected. The result is a nonzero exit status.
+pub func refused(why: borrow String) -> Int
+uses io:
+    put(wire.text_view("refused: "))
+    put(wire.text_view(why))
+    put(wire.text_view("\n"))
+    return 1
+
+pub func close(p: inout Page) -> Int
+uses io:
+    wire.close(p.out)
+    return p.wrong

@@ -1,0 +1,106 @@
+// Exact decimals and money.
+module examples.numbers
+
+import examples.show as show
+import lib.core.wire as wire
+import types.decimal as decimal
+import types.money as money
+import types.reject as reject
+
+typealias Error = reject.Reject
+
+func dec(text: borrow String) -> decimal.Decimal throws Error:
+    return try decimal.parse(wire.text_view(text))
+
+func cash(text: borrow String) -> money.Money throws Error:
+    return try money.parse(wire.text_view(text))
+
+func number(p: inout show.Page, label: borrow String, value: decimal.Decimal, want: borrow String)
+-> void throws Error
+uses io:
+    let end = try decimal.write(p.out, 0, value)
+    show.text(p, label, end, want)
+
+func amount(p: inout show.Page, label: borrow String, value: money.Money, want: borrow String)
+-> void throws Error
+uses io:
+    let end = try money.write(p.out, 0, value)
+    show.text(p, label, end, want)
+
+func arithmetic(p: inout show.Page) -> void throws Error
+uses io:
+    let price = try dec("19.99")
+    let rate = try dec("0.0825")
+    let up = decimal.Rounding.half_up
+    try number(p, "exact product", try decimal.multiply_exact(price, rate), "1.649175")
+    try number(p, "product in cents", try decimal.multiply_round(price,
+        rate, 2, up), "1.65")
+    try number(p, "a third", try decimal.divide_round(price, try dec("3"),
+        20, up), "6.66333333333333333333")
+    let sum = try decimal.add(price, try decimal.from_units(1i64, 2))
+    try number(p, "sum", sum, "20.00")
+    show.fact(p, "20.00 equals 20", decimal.equal(sum, decimal.from_int(20i64)))
+    try number(p, "without zeros", decimal.normalize(sum), "20")
+    show.fact(p, "as an integer", try decimal.to_int(sum) == 20i64)
+    let debt = decimal.negate(try decimal.subtract(price, decimal.zero()))
+    try number(p, "negated", debt, "-19.99")
+    show.fact(p, "sign", decimal.sign(debt) == -1 && decimal.scale_of(debt) == 2)
+    show.fact(p, "order", decimal.compare(debt, decimal.absolute(debt)) < 0)
+    let even = try decimal.rescale(try dec("2.5"), 0, decimal.Rounding.half_even)
+    try number(p, "2.5 rounded to even", even, "2")
+
+func amounts(p: inout show.Page) -> void throws Error
+uses io:
+    let euro = try money.currency(wire.text_view("EUR"))
+    let yen = try money.currency(wire.text_view("JPY"))
+    let fee = try money.from_minor(1050i64, euro)
+    let total = try money.add(try cash("EUR 100.00"), fee)
+    try amount(p, "total", total, "EUR 110.50")
+    try amount(p, "left", try money.subtract(total, fee), "EUR 100.00")
+    show.fact(p, "order", try money.compare(fee, total) < 0)
+    let up = decimal.Rounding.half_up
+    let tax = try money.multiply(total, try dec("0.19"), up)
+    try amount(p, "tax", tax, "EUR 21.00")
+    let sold = try money.convert(total, yen, try dec("161.237"), up)
+    try amount(p, "in yen, which has no cents", sold, "JPY 17817")
+    // Splitting never loses a cent: the rest goes into the next share.
+    let third = try money.split(total, 1, 3)
+    let half = try money.split(third.rest, 1, 2)
+    try amount(p, "first share", third.share, "EUR 36.83")
+    try amount(p, "second share", half.share, "EUR 36.83")
+    try amount(p, "last share", half.rest, "EUR 36.84")
+    let exact = try money.from_decimal(try dec("5.10"), euro)
+    let near = try money.round_to(try dec("5.104"), euro, up)
+    show.fact(p, "rounded amount", try money.compare(exact, near) == 0)
+    show.fact(p, "amount", decimal.equal(money.amount_of(near), try dec("5.1")))
+    show.fact(p, "currency", money.same_currency(money.currency_of(near), euro))
+    show.fact(p, "minor digits", money.minor(euro) == 2 && money.minor(yen) == 0)
+    try amount(p, "refund", money.negate(fee), "EUR -10.50")
+
+// The compiler makes every caller decide what a refusal means.
+func mixed() -> Bool throws Error:
+    try money.add(try cash("EUR 1.00"), try cash("USD 1.00"))
+    return true
+
+func refusal() -> String:
+    let done = catch mixed():
+        case reject.Reject.because(why):
+            why == reject.Reason.currency
+    if done:
+        return reject.name(reject.Reason.currency)
+    return "?"
+
+func all(p: inout show.Page) -> Int throws Error
+uses io:
+    try arithmetic(p)
+    try amounts(p)
+    show.value(p, "euro plus dollar", wire.text_view(refusal()), "currency_mismatch")
+    return 0
+
+func main() -> Int
+uses io:
+    var p = show.open()
+    let status = catch all(p):
+        case reject.Reject.because(why):
+            show.refused(reject.name(why))
+    return status + show.close(p)

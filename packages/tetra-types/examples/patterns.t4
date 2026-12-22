@@ -1,0 +1,63 @@
+// Regular expressions with a bounded program and linear time.
+module examples.patterns
+
+import examples.show as show
+import lib.core.wire as wire
+import types.host as host
+import types.regex as regex
+import types.reject as reject
+
+typealias Error = reject.Reject
+
+func search(p: inout show.Page) -> void throws Error
+uses io:
+    let pattern = "(?:order|bill) ([A-Z]{2})-([0-9]+)"
+    var re = try regex.compile(wire.text_view(pattern), regex.IGNORE_CASE)
+    defer:
+        regex.close(re)
+    let text = wire.text_view("see Order UA-1042 and bill PL-7")
+    let first = try regex.find(re, text, 0)
+    show.value(p, "first", host.slice(text, first.start, first.end), "Order UA-1042")
+    let country = try regex.capture(re, 1)
+    show.value(p, "country", host.slice(text, country.start, country.end), "UA")
+    let second = try regex.find(re, text, first.end)
+    show.value(p, "second", host.slice(text, second.start, second.end), "bill PL-7")
+    let last = try regex.find(re, text, second.end)
+    show.fact(p, "no more", !last.found)
+    show.fact(p, "groups", regex.group_count(re) == 2)
+    show.fact(p, "bounded", regex.program_size(re) <= regex.MAX_PROGRAM)
+
+func validate(p: inout show.Page) -> void throws Error
+uses io:
+    var code = try regex.compile(wire.text_view("[a-z]+[0-9]{2}"), 0)
+    defer:
+        regex.close(code)
+    let good = try regex.full(code, wire.text_view("abc42"))
+    let bad = try regex.full(code, wire.text_view("abc42; rm"))
+    show.fact(p, "whole text", good.found && !bad.found)
+
+// A backtracking engine needs about 2^4000 steps to refuse this text.
+func hostile(p: inout show.Page) -> void throws Error
+uses io:
+    var re = try regex.compile(wire.text_view("(a+)+b"), 0)
+    defer:
+        regex.close(re)
+    for i in 0..<4000:
+        wire.put_byte(p.out, i, 97u8)
+    let found = try regex.find(re, wire.view(p.out, 0, 4000), 0)
+    show.fact(p, "hostile text refused", !found.found)
+
+func all(p: inout show.Page) -> Int throws Error
+uses io:
+    try search(p)
+    try validate(p)
+    try hostile(p)
+    return 0
+
+func main() -> Int
+uses io:
+    var p = show.open()
+    let status = catch all(p):
+        case reject.Reject.because(why):
+            show.refused(reject.name(why))
+    return status + show.close(p)
