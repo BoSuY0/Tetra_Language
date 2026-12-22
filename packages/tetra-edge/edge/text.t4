@@ -1,0 +1,159 @@
+// Bounded text assembly on a wire.Buffer. The first failure is sticky, so a
+// caller can append several parts and check the cursor once.
+module edge.text
+
+import lib.core.http.message as msg
+import lib.core.wire as wire
+
+pub struct Cursor:
+    pub at: Int
+    pub status: Int
+
+pub const LIMIT: Int = -7001
+
+pub func start(at: Int) -> Cursor:
+    return Cursor(at: at, status: 0)
+
+pub func byte(out: inout wire.Buffer, c: inout Cursor, value: Int) -> void:
+    if c.status == 0:
+        if wire.put_byte(out, c.at, value as u8):
+            c.at += 1
+        else:
+            c.status = LIMIT
+
+pub func view(out: inout wire.Buffer, c: inout Cursor, data: wire.View) -> void:
+    if c.status == 0 && data.len != 0:
+        if wire.put_view(out, c.at, data):
+            c.at += data.len
+        else:
+            c.status = LIMIT
+
+pub func add(out: inout wire.Buffer, c: inout Cursor, data: borrow String) -> void:
+    view(out, c, wire.text_view(data))
+
+pub func number(out: inout wire.Buffer, c: inout Cursor, value: i64) -> void:
+    if value < 0i64:
+        byte(out, c, 45)
+        if value == -9223372036854775807i64 - 1i64:
+            add(out, c, "9223372036854775808")
+        else:
+            number(out, c, 0i64 - value)
+        return
+    if value >= 10i64:
+        number(out, c, value / 10i64)
+    byte(out, c, 48 + (value % 10i64) as Int)
+
+func hex_character(value: Int, upper: Bool) -> Int:
+    if value < 10:
+        return 48 + value
+    if upper:
+        return 55 + value
+    return 87 + value
+
+pub func hex(out: inout wire.Buffer, c: inout Cursor, data: wire.View) -> void:
+    for i in 0..<data.len:
+        let value = wire.view_byte(data, i)
+        byte(out, c, hex_character(value >> 4, false))
+        byte(out, c, hex_character(value & 15, false))
+
+pub func unreserved(value: Int) -> Bool:
+    let letter = value | 32
+    return letter >= 97 && letter <= 122 || value >= 48 && value <= 57 ||
+        value == 45 || value == 46 || value == 95 || value == 126
+
+// RFC 3986 percent-encoding with uppercase digits. Keep '/' only on request.
+pub func percent(out: inout wire.Buffer, c: inout Cursor, data: wire.View, slash: Bool) -> void:
+    for i in 0..<data.len:
+        let value = wire.view_byte(data, i)
+        if unreserved(value) || slash && value == 47:
+            byte(out, c, value)
+        else:
+            escaped(out, c, value)
+
+pub func escaped(out: inout wire.Buffer, c: inout Cursor, value: Int) -> void:
+    byte(out, c, 37)
+    byte(out, c, hex_character(value >> 4, true))
+    byte(out, c, hex_character(value & 15, true))
+
+pub func slice(data: wire.View, from: Int, to: Int) -> wire.View:
+    if from < 0 || to < from || to > data.len:
+        return wire.View(data: data.data, len: -1)
+    unsafe:
+        return wire.View(data: data.data.offset(from as isize), len: to - from)
+
+pub func lower(value: Int) -> Int:
+    if value >= 65 && value <= 90:
+        return value + 32
+    return value
+
+pub func same(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
+        return false
+    for i in 0..<a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+    return true
+
+pub func same_fold(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
+        return false
+    for i in 0..<a.len:
+        if lower(wire.view_byte(a, i)) != lower(wire.view_byte(b, i)):
+            return false
+    return true
+
+pub func is(a: wire.View, b: borrow String) -> Bool:
+    return same(a, wire.text_view(b))
+
+pub func is_fold(a: wire.View, b: borrow String) -> Bool:
+    return same_fold(a, wire.text_view(b))
+
+pub func find(data: wire.View, value: Int, from: Int) -> Int:
+    var i = from
+    while i < data.len:
+        if wire.view_byte(data, i) == value:
+            return i
+        i += 1
+    return -1
+
+pub func trim(data: wire.View) -> wire.View:
+    var from = 0
+    var to = data.len
+    while from < to && blank(wire.view_byte(data, from)):
+        from += 1
+    while to > from && blank(wire.view_byte(data, to - 1)):
+        to -= 1
+    return slice(data, from, to)
+
+func blank(value: Int) -> Bool:
+    return value == 32 || value == 9
+
+// Strict unsigned decimal. Return -1 for an empty, malformed or larger value.
+pub func decimal(data: wire.View, maximum: i64) -> i64:
+    if data.len < 1:
+        return -1i64
+    var total = 0i64
+    for i in 0..<data.len:
+        let digit = (wire.view_byte(data, i) - 48) as i64
+        if digit < 0i64 || digit > 9i64 || digit > maximum ||
+           total > (maximum - digit) / 10i64:
+            return -1i64
+        total = total * 10i64 + digit
+    return total
+
+pub func token(data: wire.View) -> Bool:
+    if data.len < 1:
+        return false
+    for i in 0..<data.len:
+        if !msg.is_token(wire.view_byte(data, i)):
+            return false
+    return true
+
+// Reject CR, LF, NUL and other controls before a value reaches a header.
+pub func field(data: wire.View) -> Bool:
+    if data.len < 0:
+        return false
+    for i in 0..<data.len:
+        if !msg.is_field_byte(wire.view_byte(data, i)):
+            return false
+    return true
