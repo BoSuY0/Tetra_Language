@@ -363,7 +363,8 @@ uses link:
         let ssl = stream.handle
         let host = hostname.data
         if dns_name(hostname):
-            SSL_set_hostflags(ssl, 4u32)
+            // NO_PARTIAL_WILDCARDS and NEVER_CHECK_SUBJECT: only a SAN names a host.
+            SSL_set_hostflags(ssl, 36u32)
             if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
                 SSL_free(ssl)
                 return failed_stream(CONFIGURATION)
