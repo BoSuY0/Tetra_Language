@@ -90,7 +90,11 @@ uses io:
 
 pub func samples(capacity: Int) -> Samples
 uses io:
-    return Samples(data: wire.allocate(capacity * 4), count: 0, capacity: capacity)
+    var data = wire.allocate(capacity * 4)
+    // Touch every page now, so that samples do not look like a leak later.
+    for i in 0..<(capacity / 1024 + 1):
+        wire.put_byte(data, i * 4096, 1u8)
+    return Samples(data: data, count: 0, capacity: capacity)
 
 pub func close_samples(s: inout Samples) -> void
 uses io:

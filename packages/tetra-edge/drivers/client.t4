@@ -205,7 +205,7 @@ uses io, link, mem, runtime:
     client.idempotent(b.c, call)
     x = rig.collect(b.c, b.q, call, b.out, b.cap)
     kit.check(x.status == 0 && x.code == 200, "retry POST that is marked idempotent")
-    x = plain(b, "/once")
+    x = plain(b, "/once/1")
     kit.check(x.status == 0 && x.code == 200, "retry GET after a dropped connection")
     let started = r.now(b.q)
     x = plain(b, "/limit")

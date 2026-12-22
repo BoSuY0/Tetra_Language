@@ -62,7 +62,7 @@ func path(kind: Int) -> String:
     if kind == 5:
         return "/r/2"
     if kind == 6:
-        return "/once"
+        return "/once/"
     if kind == 7:
         return "/reset"
     if kind == 8:
@@ -88,7 +88,12 @@ uses io, link:
         client.attach(b.c, call, wire.view(b.body, 0, 2048))
         client.launch(b.c, b.q, call)
     else:
-        let target = rig.url(b.rig, b.line, kind % 2 == 1, "good.test", path(kind))
+        var target = rig.url(b.rig, b.line, kind % 2 == 1, "good.test", path(kind))
+        if kind == 6:
+            // The peer drops the first attempt of every such call.
+            var c = text.start(target.len)
+            text.number(b.line, c, b.calls as i64)
+            target = wire.view(b.line, 0, c.at)
         call = client.prepare(b.c, b.q, "GET", target, 0, tag)
         if kind == 7:
             client.tune(b.c, b.q, call, 30000, 5, 0)
@@ -117,6 +122,13 @@ uses io:
     let expected_failure = kind == 7
     if (turn.kind == client.FAILED) != expected_failure:
         b.failed += 1
+        kit.say("unexpected outcome of kind ")
+        kit.number(kind as i64)
+        kit.say(" status ")
+        kit.number(turn.status as i64)
+        kit.say(" after us ")
+        kit.number(taken)
+        kit.say("\n")
 
 func run(b: inout Bench) -> void
 uses alloc, io, link, mem, runtime:
@@ -137,8 +149,10 @@ uses alloc, io, link, mem, runtime:
     var sent_at = 0i64
     var drips = 0
     var running = 0
-    var warm = 0
-    var mark = 0
+    // Live connections come and go, so compare the lowest value of the second
+    // fifth with that of the last fifth.
+    var warm = 1 << 30
+    var mark = 1 << 30
     var round = 0
     while b.done < TOTAL || running > 0:
         while running < LIVE && b.done + running < TOTAL:
@@ -173,15 +187,20 @@ uses alloc, io, link, mem, runtime:
                 continue
             running -= 1
             finished(b, turn)
+        let fifth = b.done * 5 / TOTAL
+        if (fifth == 1 || fifth >= 4) && b.done % 50 == 0:
+            let now = kit.resident()
+            if fifth == 1 && now < warm:
+                warm = now
+            if fifth >= 4 && now < mark:
+                mark = now
         if b.done / 20000 > round:
             round = b.done / 20000
-            mark = kit.resident()
-            if round == 1:
-                warm = mark
+            let resident = kit.resident()
             kit.say("done ")
             kit.number(b.done as i64)
             kit.say(" rss KiB ")
-            kit.number(mark as i64)
+            kit.number(resident as i64)
             kit.say(" fds ")
             kit.number(kit.descriptors() as i64)
             kit.say("\n")
@@ -191,7 +210,12 @@ uses alloc, io, link, mem, runtime:
     kit.report(messages, "websocket")
     kit.check(messages.count > 1000, "WebSocket messages ran beside the requests")
     kit.check(drips > 50, "the stalled call kept dripping")
-    kit.check(mark - warm < 1024, "resident memory is stable after warm-up")
+    kit.check(mark - warm < 512, "resident memory is stable after warm-up")
+    kit.say("lowest rss KiB ")
+    kit.number(warm as i64)
+    kit.say(" then ")
+    kit.number(mark as i64)
+    kit.say("\n")
     kit.close_samples(messages)
 
 // Check both ends of a fragment. The peer sends the same pattern everywhere.

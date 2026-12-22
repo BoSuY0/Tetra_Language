@@ -70,7 +70,8 @@ var table: wire.Buffer
 var scratch: wire.Buffer
 var accepted: Int
 var flaky: [16]Int
-var once: Bool
+// The last number of "/once/NUMBER" in each row.
+var seen: wire.Buffer
 
 func load(index: Int) -> Conn:
     let size = sizeof(Conn) as Int
@@ -290,10 +291,12 @@ uses io, link:
         x.length = c.at
     else if starts(target, "/reset"):
         return ABORT
-    else if starts(target, "/once"):
-        // Close the first connection without an answer, then behave.
-        once = !once
-        if once:
+    else if starts(target, "/once/"):
+        // Drop the first request with each number, then answer.
+        let number = after(target, "/once/")
+        let at = number % 1024 * 4
+        if wire.u32be_at(seen, at) != number as i64:
+            wire.put_u32be(seen, at, number as u32)
             return DROP
     else if starts(target, "/drop"):
         return DROP
@@ -777,6 +780,7 @@ uses alloc, capability, io, link, mem, runtime:
     net.ignore_sigpipe()
     table = wire.allocate(CONNS * sizeof(Conn) as Int)
     scratch = wire.allocate(65536)
+    seen = wire.allocate(4096)
     for i in 0..<CONNS:
         save(i, fresh(wire.empty()))
     var trust = tls.server_context("peer.pem\x00", "peer.key\x00")
