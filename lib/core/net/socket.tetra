@@ -258,6 +258,20 @@ uses io:
         let level = SOL_SOCKET as u64
         return linux.syscall5(54u64, fd as u64, level, option, value as u64, 4u64) as Int
 
+// TCP_NODELAY. Send each message at once instead of waiting for a delayed ACK.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func prompt(stream: borrow TcpStream) -> Int
+uses io:
+    var work = wire.allocate(4)
+    defer:
+        wire.close(work)
+    if work.status != 0:
+        return work.status
+    unsafe:
+        let value = wire.write_ptr(work, 0, 4) as *mut i32
+        value.write(1)
+        return linux.syscall5(54u64, stream.fd as u64, 6u64, 1u64, value as u64, 4u64) as Int
+
 // A positive timeout applies to each blocking socket operation. Zero disables it.
 // Read and write report -EAGAIN if an operation times out without transferring data.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")

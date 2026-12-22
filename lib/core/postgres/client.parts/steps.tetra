@@ -79,6 +79,9 @@ uses io, link:
     if db.socket.status != 0 && db.socket.status != net.CONNECTING:
         unusable(db, IO)
         return db
+    if net.prompt(db.socket) != 0:
+        unusable(db, IO)
+        return db
     db.phase = TCP
     db.status = 0
     return db

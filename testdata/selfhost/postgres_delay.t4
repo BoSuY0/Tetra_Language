@@ -1,0 +1,56 @@
+// The first message after the TLS handshake must not wait for a delayed ACK.
+// Such a wait costs 40 ms for each new session while its pool slot is empty.
+module postgres_delay
+
+import backend_fixture as fx
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.tls as tls
+import lib.core.wire as w
+import security_kit as kit
+
+const ROUNDS: Int = 9
+
+func dial(port: Int) -> Bool
+uses io, link:
+    var trust = tls.client_context("ca.pem\x00")
+    let options = pg.Options(endpoint: net.loopback4(port), timeout_ms: 3000, frame_bytes: 8192)
+    let secret = w.text_view("disposable")
+    var db = pg.open(
+        options,
+        trust,
+        "localhost\x00",
+        "prompt",
+        "postgres",
+        secret.data,
+        secret.len
+    )
+    let ok = db.status == 0 && fx.check(db, "SELECT 'x'", "x")
+    pg.close(db)
+    tls.close_context(trust)
+    return ok
+
+func suite(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    if !fx.statement(f.sql, "CREATE ROLE prompt LOGIN PASSWORD 'disposable'"):
+        return 1
+    var slow = 0
+    var total = 0i64
+    for i in 0..<ROUNDS:
+        let start = clock.now_ms(f.scratch)
+        if !dial(f.port):
+            return 2
+        let spent = clock.now_ms(f.scratch) - start
+        total += spent
+        if spent >= 55i64:
+            slow += 1
+    kit.say("milliseconds for all sessions: ", total as Int)
+    kit.say("sessions of 55 ms and more: ", slow)
+    if slow > ROUNDS / 2:
+        return 3
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    return fx.run_local(suite)
