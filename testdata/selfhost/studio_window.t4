@@ -93,6 +93,8 @@ var closed: Bool
 var editor: Int
 var button: Int
 var daemon: proc.Child
+var account: Int
+var usage: w.Buffer
 
 func word(at: Int) -> Int:
     let from = link * PAGE + at
@@ -504,9 +506,10 @@ uses io:
         return 0
     return paths.read(path)
 
+// Software Vulkan can compile its shaders for many seconds on a busy machine.
 func patience() -> void
 uses io:
-    limit = poll.now_ms(clock) + 30000i64
+    limit = poll.now_ms(clock) + 120000i64
 
 // The state file can change without a request, so wait in short steps.
 func step(message: borrow String) -> Int
@@ -535,29 +538,60 @@ uses io:
         step("Studio did not save its editor text")
     return 0
 
-// Wait until the window animations end and return the last image.
-func still() -> Int
+// The processor time of the program, or -1 while it runs. After the name of
+// the program come its state and, eleven fields later, two kinds of time.
+func labor() -> Int
+uses io:
+    let fd = files.open(-100, s.text(account), 0)
+    t.require(fd >= 0, "cannot read the program state")
+    let n = files.contents(fd, usage)
+    files.close(fd)
+    var at = n - 1
+    while at > 0 && w.byte_at(usage, at) != 41:
+        at -= 1
+    t.require(at > 0 && at + 2 < n, "malformed program state")
+    if w.byte_at(usage, at + 2) != 83:
+        return -1
+    var field: Int = 0
+    var part: Int = 0
+    var sum: Int = 0
+    for i in at + 2..<n:
+        let c = w.byte_at(usage, i)
+        if c == 32:
+            sum += part
+            part = 0
+            field += 1
+        else if field == 11 || field == 12:
+            part = part * 10 + c - 48
+    return sum
+
+// Wait until the window animations end and return the last image. A program
+// that prepares its next image is at work, even when the image takes long.
+func still(purpose: borrow String) -> Int
 uses io:
     var last = frames
+    var done = labor()
     var from = poll.now_ms(clock)
     while poll.now_ms(clock) - from < 500i64:
-        step("Studio did not finish its animations")
-        if frames != last:
+        step(purpose)
+        let work = labor()
+        if frames != last || work != done || work < 0:
             last = frames
+            done = work
             from = poll.now_ms(clock)
     return seen
 
 func changed(before: Int) -> Int
 uses io:
     patience()
-    while still() == before:
+    while still("Studio did not settle on a new image") == before:
         step("Studio did not show a new image")
     return seen
 
 func same(image: Int) -> Int
 uses io:
     patience()
-    while still() != image:
+    while still("Studio did not settle on its earlier image") != image:
         step("Studio did not return to its earlier image")
     return 0
 
@@ -567,7 +601,7 @@ uses io:
     configure(x, y)
     while width != x || height != y:
         step("Studio did not follow the window size")
-    still()
+    still("Studio did not settle after its resize")
     return t.require(edges > 500, "empty Studio window")
 
 func copied() -> Int
@@ -755,6 +789,8 @@ uses io, link:
     let child = proc.spawn_group(cmd, 0)
     t.enter(t.repo())
     t.require(child.status == 0, "cannot start the window program")
+    account = s.join(s.join(s.literal("/proc/"), "", t.numeric(proc.pid(child))), "/",
+        s.literal("stat"))
     return child
 
 func leave(child: inout proc.Child) -> Int
@@ -801,6 +837,7 @@ uses io, link:
     control = w.allocate(4096)
     pixels = w.allocate(PIXELS)
     clock = w.allocate(64)
+    usage = w.allocate(4096)
     answer = w.allocate(65536)
     // A path through the descriptor keeps the socket name short.
     let dir = files.directory(-100, s.text(folder), false)
