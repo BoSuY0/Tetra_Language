@@ -360,6 +360,8 @@ uses alloc, io, link, mem, runtime:
         return status
     h.tracing = port > 0
     h.now = events.now(h.e)
+    // Requests that arrive before the first session is open wait for it.
+    h.live_at = h.now
     h.signal_fd = core.shutdown_fd(cap)
     let armed = r.watch(h.q, signal_slot(h), h.signal_fd, r.READ, far())
     h.signal = armed.token
