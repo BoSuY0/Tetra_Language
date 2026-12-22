@@ -16,7 +16,8 @@ reason. A reason never carries a token, key, password or claim.
 | `auth.oidc` | OpenID Connect code flow with PKCE, one-time state and nonce |
 | `auth.access` | Roles in tenants. Everything not granted is denied |
 | `auth.limiter` | A rate limiter with fixed memory, shared by threads |
-| `auth.crypto`, `auth.base64url`, `auth.doc`, `auth.cookie`, `auth.web`, `auth.store` | The parts below them |
+| `auth.crypto`, `auth.base64url`, `auth.doc` | OpenSSL calls, base64url, strict JSON objects |
+| `auth.cookie`, `auth.web`, `auth.store` | Cookies, HTTPS requests, PostgreSQL access |
 
 ## Use
 

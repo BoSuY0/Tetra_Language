@@ -7,11 +7,11 @@ operation uses floating point. A function returns the exact result or refuses wi
 
 | Module | Holds | Limits |
 |---|---|---|
-| `types.decimal` | Exact decimals, seven rounding modes, checked overflow | 38 digits, scale 0 to 38 |
+| `types.decimal` | Decimals, seven rounding modes, checked overflow | 38 digits, scale up to 38 |
 | `types.money` | Amounts in minor units; two currencies never mix | ISO 4217 list one |
 | `types.time` | Date, time, duration, instant with nanoseconds | Years 0000 to 9999 |
 | `types.rfc3339` | RFC 3339 text | 64 input bytes, 9 fraction digits |
-| `types.zone` | TZif files (RFC 9636), POSIX rules, skipped and repeated times | 64 KiB a file |
+| `types.zone` | TZif files (RFC 9636), POSIX rules, clock changes | 64 KiB a file |
 | `types.uuid` | UUID versions 4 and 7 (RFC 9562) | 36-character form only |
 | `types.slug` | ASCII slugs from Latin and Ukrainian text | 128 bytes, 4096 of input |
 | `types.email` | Dot-atom addresses with a host name | 254 bytes, 64 before `@` |
@@ -69,7 +69,7 @@ the listed library, and run it in an empty directory.
 
 | Driver | Compared with | Link | Default |
 |---|---|---|---|
-| `decimal_postgres.t4` | PostgreSQL `numeric`, all rounding modes | `-l ssl -l crypto` | 100000 operations |
+| `decimal_postgres.t4` | PostgreSQL `numeric` | `-l ssl -l crypto` | 100000 operations |
 | `zone_glibc.t4` | glibc for every zone of `/usr/share/zoneinfo` | | 200 instants a zone |
 | `codecs.t4` | Round trips; `inet_pton` and the libcurl URL parser | `-l curl` | 200000 per codec |
 | `regex_pcre2.t4` | PCRE2 on the shared syntax; hostile patterns | `-l pcre2-8` | 100000 patterns |
