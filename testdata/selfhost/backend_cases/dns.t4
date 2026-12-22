@@ -31,12 +31,19 @@ uses io, runtime:
         let token = r.watch(q, 1, dns.descriptor(lookup), sent.interest, lookup.until)
         if token.status != 0 || r.next(q, cap).token != token.token:
             return 4
-        let address = dns.step(lookup, r.now(q))
-        if i == 0 && !net.same_address(address.address, net.loopback4(443)):
+        var address = dns.step(lookup, r.now(q))
+        if i == 2:
+            if address.status != dns.PENDING:
+                return 11
+            let again = r.watch(q, 1, dns.descriptor(lookup), address.interest, lookup.until)
+            if again.status != 0 || r.next(q, cap).token != again.token:
+                return 12
+            address = dns.step(lookup, r.now(q))
+        if (i == 0 || i == 2) && !net.same_address(address.address, net.loopback4(443)):
             return 5
         if i == 1 && !net.same_address(address.address, net.loopback6(443)):
             return 6
-        if i > 1 && address.status != dns.BAD_REPLY:
+        if i > 2 && address.status != dns.BAD_REPLY:
             return 7
         if dns.close(lookup) != 0:
             return 8
