@@ -41,7 +41,7 @@ import runtime.files as files
 import runtime.stream as stream
 
 const CASES: Int = 181
-const CHECKS: Int = 3860
+const CHECKS: Int = 3866
 
 var book: Int
 var folder: Int

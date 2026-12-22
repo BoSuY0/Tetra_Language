@@ -3,10 +3,13 @@ module backend_output
 
 import backend_tool as t
 import driver.content as content
+import driver.paths as paths
 import driver.spelling as str
+import driver.temporary as stage
 import lib.core.process as proc
 import lib.core.wire as wire
 import lib.sys.linux as linux
+import runtime.clock as clock
 import runtime.files as files
 import runtime.generated as generated
 import runtime.process as process
@@ -95,6 +98,40 @@ uses io, link:
     files.close(dir)
     return t.require(str.is(t.read("published"), "complete"), "rename did not run")
 
+func late_file(area: Int, name: borrow String) -> i64
+uses io:
+    let path = str.terminated(paths.join(area, str.literal(name)))
+    // AT_FDCWD with O_CREAT, O_EXCL and O_WRONLY.
+    let at = -100i64
+    unsafe:
+        let fd = linux.syscall4(257u64, at as u64, path.data as u64, 193u64, 384u64)
+        if fd >= 0i64:
+            linux.close(fd)
+        return fd
+
+func late_writer(area: Int) -> Int
+uses io:
+    // A helper of a closed browser can write to the profile for a moment.
+    let stop = clock.now() + 300000000i64
+    while clock.now() < stop:
+        if late_file(area, "first") == -2i64 || late_file(area, "second") == -2i64 ||
+           late_file(area, "third") == -2i64:
+            return 0
+    return 0
+
+func settled() -> Int
+uses io, link:
+    let area = stage.create(str.literal("."))
+    let pid = process.fork()
+    if pid == 0:
+        linux.syscall1(231u64, late_writer(area) as u64)
+    while files.input(str.text(paths.join(area, str.literal("third")))) == -2:
+        clock.until(clock.now() + 100000i64)
+    stage.settle(area)
+    t.require(process.wait(pid, true) == 0, "late writer crashed")
+    return t.require(files.directory(-100, str.text(area), false) == -2,
+        "staging area remains after its writers")
+
 func contender() -> Int
 uses io, link:
     // A writer with the same target can lose the exclusive publication
@@ -169,6 +206,7 @@ uses io, link:
     t.require(linux.syscall2(91u64, prior as u64, 448u64) == 0i64, "chmod restore failed")
     t.put("main.t4", "module main\nfunc main() -> Int:\n    return 8\n")
     failures(prior, hash)
+    settled()
     race()
     let updated = open()
     t.require(files.permissions(updated) == 448, "unexpected executable permissions")

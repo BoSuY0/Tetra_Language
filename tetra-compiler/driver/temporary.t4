@@ -7,6 +7,7 @@ import driver.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.image as bin
+import runtime.clock as clock
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
@@ -21,6 +22,9 @@ var parent: Int
 var leaf: Int
 var active: Int
 var how: [6]Int
+
+// While set, other processes can still add or remove files in the tree.
+var patience: i64
 
 // Preserve the owner while staging subdirectories inside a private tree.
 pub func suspend() -> Owner:
@@ -71,22 +75,41 @@ uses io:
         let options = how.ptr as *const Int
         return linux.syscall4(437u64, fd as u64, name.data as u64, options as u64, 24u64) as Int
 
+func unlink(dir: Int, name: wire.View, flags: u64) -> i64
+uses io:
+    unsafe:
+        return linux.syscall3(263u64, dir as u64, name.data as u64, flags)
+
+// Empty and remove one directory. A new entry repeats the scan until the
+// writers have had time to end.
+func erase(dir: Int, name: wire.View, depth: Int, cache: Bool) -> Bool
+uses io:
+    while true:
+        let sub = descend(dir, name, cache)
+        if sub == -2 && patience != 0i64:
+            return true
+        if sub < 0:
+            host.fail("cannot safely descend into directory")
+        discard(sub, depth, cache)
+        linux.close(sub as i64)
+        let done = unlink(dir, name, 512u64)
+        if done != -39i64 || clock.now() >= patience:
+            return done == 0i64
+        clock.until(clock.now() + 10000000i64)
+    return false
+
 func discard(dir: Int, depth: Int, cache: Bool) -> Int
 uses io:
     entries.start(depth)
     while entries.advance(dir, depth):
         let name = entries.name(depth)
-        var flags: u64 = 0u64
         if entries.kind(depth) == 4:
-            let sub = descend(dir, name, cache)
-            if sub < 0:
-                return host.fail("cannot safely descend into directory")
-            discard(sub, depth + 1, cache)
-            linux.close(sub as i64)
-            flags = 512u64
-        unsafe:
-            if linux.syscall3(263u64, dir as u64, name.data as u64, flags) != 0i64:
+            if !erase(dir, name, depth + 1, cache):
                 return host.fail("cannot remove directory entry")
+            continue
+        let done = unlink(dir, name, 0u64)
+        if done != 0i64 && (done != -2i64 || patience == 0i64):
+            return host.fail("cannot remove directory entry")
     return 0
 
 pub func close(root: Int) -> Int
@@ -94,18 +117,22 @@ uses io:
     if active == 0 || root != active:
         return host.fail("invalid staging handle")
     let fd = files.directory(-100, str.text(parent), false)
-    let child = files.directory(fd, str.text(leaf), false)
-    if fd < 0 || child < 0:
+    if fd < 0:
         return host.fail("missing staging area")
     defer:
-        linux.close(child as i64)
         linux.close(fd as i64)
-    discard(child, 0, false)
-    let name = str.terminated(leaf)
-    unsafe:
-        if linux.syscall3(263u64, fd as u64, name.data as u64, 512u64) != 0i64:
-            return host.fail("cannot release staging directory")
+    // The pool keeps a NUL after each name.
+    if !erase(fd, str.text(leaf), 0, false):
+        return host.fail("cannot release staging directory")
     active = 0
+    return 0
+
+// Close an area whose writers have been told to stop but can still be alive.
+pub func settle(root: Int) -> Int
+uses io:
+    patience = clock.now() + 2000000000i64
+    close(root)
+    patience = 0i64
     return 0
 
 func purge(parent0: Int, id: Int, target: Int) -> Int
