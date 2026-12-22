@@ -216,6 +216,75 @@ uses alloc, io, link, mem, runtime:
     kit.check(bench.close(x), "no watch is left")
     kit.equal(kit.descriptors() as i64, before as i64 - 1i64, "no connection is left")
 
+// Cancel a call after one event, after two events, and so on to its end.
+func stops(s: borrow server.Server, p: inout rig.Rig, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    let before = kit.descriptors()
+    for secure in 0..<2:
+        var login = bench.login(s.port, "", "secret")
+        if secure == 1:
+            link.close_login(login)
+            login = bench.named("good.test", s.secure, p.names)
+        var x = bench.open(options(), login, p.trust, cap)
+        var ended = false
+        var points = 0
+        var clean = true
+        while !ended && points < 100:
+            points += 1
+            command.set(x.b, v("a"), v("1"))
+            command.get(x.b, v("a"))
+            let call = client.launch(x.c, x.q, x.b, 1)
+            batch.clear(x.b)
+            for i in 0..<points:
+                let event = r.next(x.q, cap)
+                let t = client.advance(x.c, x.q, event)
+                if t.kind == client.DONE:
+                    ended = true
+                    break
+                if t.kind == client.FAILED:
+                    clean = false
+            let status = client.cancel(x.c, x.q, call)
+            if ended != (status == client.STALE) || client.stats(x.c).active != 0:
+                clean = false
+            if !ended && (client.stats(x.c).live != 0 || r.active(x.q) != 0):
+                clean = false
+        kit.check(clean && ended && points > 4, "cancel after each event of a call")
+        kit.number(points as i64)
+        kit.say(" events\n")
+        command.get(x.b, v("a"))
+        kit.check(bench.says(x, "1"), "the client still works")
+        kit.check(bench.close(x), "no watch is left")
+        client.close(x.c, x.q)
+        command.get(x.b, v("a"))
+        kit.check(client.launch(x.c, x.q, x.b, 1).status == client.INVALID,
+            "a second close is safe and a closed client refuses calls")
+    kit.equal(kit.descriptors() as i64, before as i64, "no connection is left")
+
+// A deadline can also end a call at any point.
+func deadlines(s: borrow server.Server, p: inout rig.Rig, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    let before = kit.descriptors()
+    var big = wire.allocate(3000000)
+    var late = 0
+    var other = 0
+    for i in 1..<60:
+        var o = options()
+        o.total_ms = 1 + i / 4
+        var x = bench.open(o, bench.named("good.test", s.secure, p.names), p.trust, cap)
+        command.set(x.b, v("big"), wire.view(big, 0, 3000000))
+        command.get(x.b, v("big"))
+        bench.ask(x)
+        bench.drain(x)
+        if x.status == client.TIMEOUT:
+            late += 1
+        else if x.status != 0:
+            other += 1
+        if !bench.close(x):
+            other += 1
+    wire.close(big)
+    kit.check(late > 5 && other == 0, "a deadline can end a call at any point")
+    kit.equal(kit.descriptors() as i64, before as i64, "no connection is left")
+
 // Idle connections expire.
 func idle(s: borrow server.Server, p: inout rig.Rig, cap: cap.io) -> void
 uses alloc, io, link, mem, runtime:
@@ -241,6 +310,8 @@ uses alloc, capability, io, link, mem, runtime:
         isolation(a, z, p, cap)
         restart(a, p, cap)
         cancellation(a, p, cap)
+        stops(a, p, cap)
+        deadlines(a, p, cap)
         idle(a, p, cap)
     kit.check(server.stop(a, 15) && server.stop(z, 15), "the servers stop")
     rig.stop(p)

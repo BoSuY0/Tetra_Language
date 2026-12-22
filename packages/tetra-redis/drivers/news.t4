@@ -160,6 +160,35 @@ uses io, link, mem, runtime:
     kit.check(item.kind == channel.READY && item.resumed, "the channel returns after the pause")
     wire.close(out)
 
+// Close the channel after one event, after two events, and so on.
+func stops(n: inout News, port: Int, p: inout rig.Rig) -> void
+uses alloc, io, link, mem, runtime:
+    channel.close(n.s, n.x.q)
+    let before = kit.descriptors()
+    // The other client can keep one watch for its idle connection.
+    let watches = r.active(n.x.q)
+    var clean = true
+    for i in 0..<12:
+        channel.close(n.s, n.x.q)
+        channel.close(n.s, n.x.q)
+        if r.active(n.x.q) > watches || kit.descriptors() > before:
+            clean = false
+        n.s = channel.open(options(), bench.login(port, "", "secret"), p.trust, SLOT)
+        channel.subscribe(n.s, n.x.q, v("one"), false)
+        channel.start(n.s, n.x.q)
+        for j in 0..<i:
+            let now = r.now(n.x.q)
+            let limit = r.watch(n.x.q, 46, -1, 0, now + 20i64)
+            let event = r.next(n.x.q, n.cap)
+            if event.slot == 46:
+                break
+            r.cancel(n.x.q, limit.token)
+            channel.advance(n.s, n.x.q, event)
+    channel.close(n.s, n.x.q)
+    kit.check(clean, "close after each event leaves no watch and no connection")
+    kit.check(channel.subscribe(n.s, n.x.q, v("one"), false) == channel.INVALID &&
+        channel.start(n.s, n.x.q) == channel.INVALID, "a closed channel refuses calls")
+
 func refused(n: inout News, port: Int, p: inout rig.Rig) -> void
 uses alloc, io, link, mem, runtime:
     channel.close(n.s, n.x.q)
@@ -206,6 +235,7 @@ uses alloc, capability, io, link, mem, runtime:
         flood(n)
         outages(n, s)
         refused(n, s.port, p)
+        stops(n, s.port, p)
         channel.close(n.s, n.x.q)
         kit.check(bench.close(n.x), "no watch is left")
     kit.equal(kit.descriptors() as i64, before as i64, "no descriptor is left")

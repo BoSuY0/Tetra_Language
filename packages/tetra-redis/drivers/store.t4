@@ -468,6 +468,8 @@ uses alloc, io, link, mem, runtime:
     kit.check(bench.says(x, "one") && client.stats(x.c).opened == 2i64,
         "never reuse a connection with surplus bytes")
     bench.close(x)
+    fuzz(port, p, cap)
+    // Keep this last: a full window hides the close from the peer.
     x = fault(port, 7, p.trust, cap)
     var big = wire.allocate(30000000)
     command.get(x.b, v("k"))
@@ -477,6 +479,41 @@ uses alloc, io, link, mem, runtime:
     wire.close(big)
     bench.close(x)
     kit.stop(child, 15, 2000)
+
+// Damaged greetings and answers end with one status and leak nothing.
+func fuzz(port: Int, p: inout rig.Rig, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    var x = fault(port, 17, p.trust, cap)
+    // The client retries after a damaged greeting, up to this deadline.
+    var rules = client.rules(x.c)
+    rules.total_ms = 15
+    let before = kit.descriptors()
+    var good = 0
+    var bad = 0
+    var other = 0
+    for i in 0..<4000:
+        if i == 400:
+            kit.mark()
+        command.get(x.b, v("k"))
+        bench.ask_with(x, rules)
+        bench.drain(x)
+        if x.status == 0:
+            good += 1
+        else if x.status == client.LOST || x.status == client.TIMEOUT ||
+           x.status == resp.PROTOCOL || x.status == resp.LIMIT || x.status == link.AUTH ||
+           x.status == link.UNSUPPORTED:
+            bad += 1
+        else:
+            other += 1
+    let s = client.stats(x.c)
+    kit.number(good as i64)
+    kit.say(" good, ")
+    kit.number(bad as i64)
+    kit.say(" bad\n")
+    kit.check(good > 100 && bad > 100 && other == 0, "4000 damaged answers end with one status")
+    kit.check(s.active == 0 && s.live <= 1 && kit.descriptors() <= before + 1 &&
+        kit.grown() < 512, "damaged answers leak nothing")
+    bench.close(x)
 
 func main() -> Int
 uses alloc, capability, io, link, mem, runtime:
