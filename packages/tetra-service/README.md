@@ -216,8 +216,9 @@ so on up to 5 s. A worker that ran for 10 s starts again at 100 ms.
 ## Measurements
 
 100000 requests of the order service: half read an order, a fifth create one, a tenth list
-orders, and the rest are repeats, health checks and requests that must fail. TLS to PostgreSQL and to the peer, two sessions for
-each worker, everything on one shared machine. The numbers cover the last 90000.
+orders, and the rest are repeats, health checks and requests that must fail. PostgreSQL and the
+peer use TLS, each worker has two sessions, and everything runs on one machine. The numbers cover
+the last 90000 requests.
 
 | Workers | Clients | Commit | Requests/s | p50 ms | p95 ms | p99 ms | KiB in all | Descriptors |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
