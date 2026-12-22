@@ -60,7 +60,8 @@ uses io, link:
     if !kit.check(text.same(wire.view(b.out, 0, size), expected), "parse a form that curl sent"):
         kit.put(wire.view(b.out, 0, size))
 
-func upload(b: inout Bench, limit: Int, code: Int, name: borrow String) -> void
+// Send parts of the same size. For a refusal, expect the status in the body.
+func upload(b: inout Bench, parts: Int, each: Int, refusal: Int, name: borrow String) -> void
 uses io, link, mem, runtime:
     var w = multipart.writer(multipart.defaults())
     let target = rig.url(b.rig, b.line, true, "good.test", "/form")
@@ -70,26 +71,26 @@ uses io, link, mem, runtime:
     client.launch(b.c, b.q, call)
     let nothing = multipart.absent()
     var part = 0
-    var sent = FILE
+    var sent = each
     var got = -1
     var size = 0
     while true:
         let turn = client.next(b.c, b.q, b.cap)
         if turn.kind == client.WRITABLE:
             var count = 0
-            if sent < FILE:
-                count = FILE - sent
+            if sent < each:
+                count = each - sent
                 if count > turn.length:
                     count = turn.length
                 multipart.pass(w, count)
                 client.write(b.c, b.q, call, b.file, sent, count)
                 sent += count
                 continue
-            if part < limit:
+            if part < parts:
                 let label = wire.text_view("f")
                 count = multipart.begin(w, b.line, 6000, label, wire.text_view("up.bin"), nothing)
                 sent = 0
-            else if part == limit:
+            else if part == parts:
                 count = multipart.end(w, b.line, 6000)
             else:
                 client.end(b.c, b.q, call)
@@ -105,8 +106,12 @@ uses io, link, mem, runtime:
             client.read(b.c, b.q, call)
         else:
             break
-    let file = expect_file(b, "f|up.bin||")
-    kit.check(got == code && (code != 200 || text.same(wire.view(b.out, 0, size), file)), name)
+    let answer = wire.view(b.out, 0, size)
+    if refusal == 0:
+        kit.check(got == 200 && text.same(answer, expect_file(b, "f|up.bin||")), name)
+    else:
+        kit.check(got == 400 && wire.view_byte(answer, 0) == 45 &&
+            text.decimal(text.slice(answer, 1, size), 10000i64) == -refusal as i64, name)
     multipart.close_writer(w)
 
 func main() -> Int
@@ -119,7 +124,7 @@ uses alloc, capability, io, link, mem, runtime:
             c: client.open(rig.options(rig_state), rig_state.trust, 0),
             line: wire.allocate(8192),
             out: wire.allocate(65536),
-            file: wire.allocate(FILE),
+            file: wire.allocate(FILE + 1),
             cap: core.cap_io(),
         )
         if !kit.check(b.rig.status == 0, "the peer process is ready"):
@@ -129,8 +134,10 @@ uses alloc, capability, io, link, mem, runtime:
             wire.put_byte(b.file, i, value(i) as u8)
         kit.write_file("part.bin\x00", wire.view(b.file, 0, FILE))
         curl(b)
-        upload(b, 1, 200, "stream a 900000 byte part to the peer")
-        upload(b, 9, 400, "the peer refuses too many or too large parts")
+        upload(b, 1, FILE, 0, "stream a 900000 byte part to the peer")
+        upload(b, 9, 10, multipart.TOO_MANY, "the peer refuses a ninth part")
+        upload(b, 1, FILE + 1, multipart.PART_LIMIT, "the peer refuses a part above its limit")
+        upload(b, 2, 510000, multipart.TOTAL_LIMIT, "the peer refuses a body above its limit")
         client.close(b.c, b.q)
         r.close(b.q)
         kit.check(rig.stop(b.rig), "the peer stops on SIGTERM")

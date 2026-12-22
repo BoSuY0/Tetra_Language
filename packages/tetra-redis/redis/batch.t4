@@ -79,7 +79,8 @@ uses io:
 // Commands that would change the state of a pooled connection.
 func refused(name: wire.View) -> Bool:
     return text.is_fold(name, "SUBSCRIBE") || text.is_fold(name, "PSUBSCRIBE") ||
-        text.is_fold(name, "SSUBSCRIBE") || text.is_fold(name, "MONITOR") ||
+        text.is_fold(name, "UNSUBSCRIBE") || text.is_fold(name, "PUNSUBSCRIBE") ||
+        text.is_fold(name, "SUNSUBSCRIBE") || text.is_fold(name, "SSUBSCRIBE") || text.is_fold(name, "MONITOR") ||
         text.is_fold(name, "SELECT") || text.is_fold(name, "HELLO") ||
         text.is_fold(name, "AUTH") || text.is_fold(name, "RESET") ||
         text.is_fold(name, "QUIT") || text.is_fold(name, "CLIENT") ||

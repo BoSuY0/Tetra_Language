@@ -157,6 +157,8 @@ uses io:
     let mark = multipart.boundary(field(x, "Content-Type"))
     var limits = multipart.defaults()
     limits.parts = 8
+    limits.part_bytes = 900000i64
+    limits.total_bytes = 1000000i64
     var reader = multipart.reader(mark, limits)
     let body = wire.view(x.body, 0, x.got)
     var from = 0

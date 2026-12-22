@@ -63,7 +63,7 @@ pub struct Channel:
 
 pub const NONE: Int = 0
 pub const MESSAGE: Int = 1
-// Every wanted topic is subscribed.
+// Every wanted topic is subscribed. Without topics: the channel is connected.
 pub const READY: Int = 2
 // The connection ended or cannot start. The channel keeps trying.
 pub const LOST: Int = 3
@@ -365,6 +365,14 @@ uses io, link:
         link.consume_reply(x.link)
     if x.sent == x.queued:
         compose(x)
+        // A removed topic can be the last one that READY waited for.
+        if x.queued == 0:
+            let item = settled(x)
+            if item.kind != NONE:
+                let armed = wait(x, q, -1, 0, now)
+                if armed.kind != NONE:
+                    return armed
+                return item
     if now >= x.beat:
         if x.pinged:
             return lost(x, q, now, dial.TIMEOUT)

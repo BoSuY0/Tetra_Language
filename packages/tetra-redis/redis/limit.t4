@@ -21,19 +21,23 @@ pub struct Verdict:
     // For a refusal, the time until the same request can pass.
     pub retry_ms: Int
 
+// The key holds the time of the last change and the debt at that time in
+// microseconds. The debt is a small number, so the arithmetic stays exact to
+// far less than one unit; the comparisons forgive one millionth of a unit.
 const TAKE: String = """
 local t = redis.call('TIME')
 local now = t[1] * 1000000 + t[2]
 local step = ARGV[2] * 1000 / ARGV[1]
 local room = step * ARGV[3]
-local at = tonumber(redis.call('GET', KEYS[1]) or now)
-if at < now then at = now end
-local next = at + step * ARGV[4]
-if next - now > room then
-  return {0, math.floor((room - at + now) / step), math.ceil((next - now - room) / 1000)}
+local from, debt = string.match(redis.call('GET', KEYS[1]) or '', '^(%d+) (%S+)$')
+debt = math.max(0, (tonumber(debt) or 0) - math.max(0, now - (from or now)))
+local next = debt + step * ARGV[4]
+if next > room + step / 1000000 then
+  return {0, math.floor((room - debt) / step + 0.000001), math.ceil((next - room) / 1000)}
 end
-redis.call('SET', KEYS[1], string.format('%.17g', next), 'PX', math.ceil((next - now) / 1000))
-return {1, math.floor((room - next + now) / step), 0}
+local keep = math.min(math.ceil(next / 1000), 1000000000000000)
+redis.call('SET', KEYS[1], string.format('%.0f %.17g', now, next), 'PX', keep)
+return {1, math.floor((room - next) / step + 0.000001), 0}
 """
 
 // Take cost units, at most burst. A limit can reach one request per
@@ -63,9 +67,12 @@ uses io:
 
 pub func verdict(reply: resp.Value) -> Verdict:
     let allowed = resp.integer(resp.item(reply, 0), 0i64) == 1i64
+    var retry = resp.integer(resp.item(reply, 2), 0i64)
+    if retry > 2147483647i64:
+        retry = 2147483647i64
     return Verdict(
         ok: resp.kind(reply) == resp.LIST,
         allowed: allowed,
         left: resp.integer(resp.item(reply, 1), 0i64) as Int,
-        retry_ms: resp.integer(resp.item(reply, 2), 0i64) as Int,
+        retry_ms: retry as Int,
     )

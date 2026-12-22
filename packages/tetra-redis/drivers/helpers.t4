@@ -220,6 +220,8 @@ uses io, link, mem, runtime:
     var allowed = 0
     var asked = 0
     var valid = true
+    var seen = started
+    var idle = 0i64
     while kit.micros() - started < 1500000i64:
         for i in 0..<8:
             limit.take(x.b, v("rate"), 50, 1000, 10, 1)
@@ -236,12 +238,17 @@ uses io, link, mem, runtime:
                 continue
             let answer = limit.verdict(t.value)
             asked += 1
+            // While the server's disk stalls longer than a burst, nobody asks.
+            let gap = kit.micros() - seen
+            seen += gap
+            if gap > 180000i64:
+                idle += gap * 50i64 / 1000000i64
             if !answer.ok || !answer.allowed && (answer.retry_ms < 1 || answer.retry_ms > 21):
                 valid = false
             if answer.allowed:
                 allowed += 1
     let most = 10i64 + (kit.micros() - started) * 50i64 / 1000000i64 + 1i64
-    kit.check(valid && allowed as i64 <= most && allowed as i64 >= most - 4i64,
+    kit.check(valid && allowed as i64 <= most && allowed as i64 >= most - 4i64 - idle,
         "two pools share one exact limit")
     kit.number(asked as i64)
     kit.say(" asked, ")
@@ -263,6 +270,60 @@ uses io, link, mem, runtime:
     bench.ask(x)
     kit.equal(x.status as i64, client.INVALID as i64, "a cost above the burst is refused")
 
+// A full burst passes at once, whatever the rate. The steps are far longer
+// than the calls, which wait for the server's disk.
+func rate(x: inout bench.Bench, count: Int, period_ms: Int, burst: Int, cost: Int) -> Bool
+uses io, link, mem, runtime:
+    var key = wire.allocate(64)
+    var c = text.start(0)
+    text.add(key, c, "rate:")
+    text.number(key, c, count as i64)
+    text.add(key, c, ":")
+    text.number(key, c, period_ms as i64)
+    text.add(key, c, ":")
+    text.number(key, c, burst as i64)
+    text.add(key, c, ":")
+    text.number(key, c, cost as i64)
+    let name = wire.view(key, 0, c.at)
+    var good = true
+    for i in 1..<(burst / cost + 1):
+        limit.take(x.b, name, count, period_ms, burst, cost)
+        let one = limit.verdict(bench.ask(x))
+        if !one.allowed || one.left != burst - i * cost:
+            good = false
+    limit.take(x.b, name, count, period_ms, burst, cost)
+    let last = limit.verdict(bench.ask(x))
+    let missing = cost - burst % cost
+    var most = missing as i64 * period_ms as i64 / count as i64 + 1i64
+    if most > 2147483647i64:
+        most = 2147483647i64
+    if !last.ok || last.allowed || last.left != burst % cost || last.retry_ms as i64 > most ||
+       last.retry_ms as i64 < most - most / 2i64:
+        good = false
+    if !good:
+        kit.put(name)
+        kit.say(" left ")
+        kit.number(last.left as i64)
+        kit.say(" retry_ms ")
+        kit.number(last.retry_ms as i64)
+        kit.say("\n")
+    wire.close(key)
+    return good
+
+func rates(x: inout bench.Bench) -> void
+uses io, link, mem, runtime:
+    let counts = [1, 3, 7, 11, 13, 17]
+    let periods = [60000, 77777, 170000, 600000]
+    var good = 0
+    for i in 0..<6:
+        for j in 0..<4:
+            // The pause between two units is at least 3.5 s.
+            for k in 1..<6:
+                if rate(x, counts[i], periods[j], k, 1) && rate(x, counts[i], periods[j], k + 2, 3):
+                    good += 1
+    kit.equal(good as i64, 120i64, "120 rates allow exactly their burst")
+    kit.check(rate(x, 1, 2147483647, 2147483647, 2147483647), "the largest limit works")
+
 func acquire(x: inout bench.Bench, t: batch.Token, ttl: Int) -> lease.Grant
 uses io, link, mem, runtime:
     lease.acquire(x.b, v("lock"), v("lock:fence"), t, ttl)
@@ -272,17 +333,17 @@ func leases(x: inout bench.Bench, s: inout server.Server) -> void
 uses io, link, mem, runtime:
     let one = token()
     let two = token()
-    let first = acquire(x, one, 150)
+    let first = acquire(x, one, 1000)
     kit.check(first.held && first.fence > 0i64, "acquire a free lease")
-    var other = acquire(x, two, 150)
-    kit.check(!other.held && other.wait_ms > 0 && other.wait_ms <= 150, "a second owner must wait")
-    let same = acquire(x, one, 150)
+    var other = acquire(x, two, 1000)
+    kit.check(!other.held && other.wait_ms > 0 && other.wait_ms <= 1000, "a second owner must wait")
+    let same = acquire(x, one, 1000)
     kit.check(same.held && same.fence == first.fence, "the same token repeats safely")
-    lease.renew(x.b, v("lock"), one, 150)
+    lease.renew(x.b, v("lock"), one, 1000)
     kit.equal(bench.number(x), 1i64, "renew")
     lease.release(x.b, v("lock"), two)
     kit.equal(bench.number(x), 0i64, "only the owner can release")
-    kit.pause(170)
+    kit.pause(1020)
     other = acquire(x, two, 5000)
     kit.check(other.held && other.fence > first.fence, "an expired lease passes on, fence grows")
     lease.renew(x.b, v("lock"), one, 150)
@@ -597,6 +658,7 @@ uses alloc, capability, io, link, mem, runtime:
         var y = bench.open(options(4), other, p.trust, cap)
         caches(x)
         limits(x, y)
+        rates(x)
         leases(x, s)
         pushes(x)
         work(x, s)

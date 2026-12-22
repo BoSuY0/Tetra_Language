@@ -47,9 +47,9 @@ slots from its base slot.
 - **Repeats.** After a lost connection the server may have run the batch. `FAILED` with `sent`
   says so. The client repeats a sent batch only if you set `repeatable`, and only before its
   first reply. `INCRBY` and `XADD` are not repeatable.
-- **Connection state.** `SELECT`, `AUTH`, `CLIENT`, `SUBSCRIBE` and similar commands are refused.
-  Use the login or `redis.channel`. A connection with an open `MULTI` or `WATCH` is closed, not
-  reused. For `WATCH`, set `keep`, send the second batch with `again`, then call `release`.
+- **Connection state.** `SELECT`, `AUTH`, `CLIENT`, `SUBSCRIBE`, `UNSUBSCRIBE` and similar
+  commands are refused. Use the login or `redis.channel`. A connection with an open `MULTI` or
+  `WATCH` is closed, not reused. For `WATCH`, set `keep`, send the second batch with `again`, then call `release`.
   A held connection ends with its deadline, and its batch never moves to another one.
 - **Limits.** `limits` bounds the bytes, depth and values of one reply. A larger reply fails the
   call and closes its connection.

@@ -95,6 +95,9 @@ uses io, link, mem, runtime:
     publish(n, "one", v("late"))
     kit.check(wait(n, 100).kind == channel.NONE, "no message after unsubscribe")
     channel.subscribe(n.s, n.x.q, v("a"), false)
+    channel.unsubscribe(n.s, n.x.q, v("a"), false)
+    kit.check(wait(n, 1000).kind == channel.READY, "READY after a topic that was never sent")
+    channel.subscribe(n.s, n.x.q, v("a"), false)
     channel.subscribe(n.s, n.x.q, v("b"), false)
     kit.equal(channel.subscribe(n.s, n.x.q, v("c"), false) as i64, channel.FULL as i64,
         "the topic table is bounded")

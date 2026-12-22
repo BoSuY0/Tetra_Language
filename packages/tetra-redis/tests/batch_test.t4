@@ -59,6 +59,16 @@ test "mistakes stop the batch":
     batch.begin(b, "subscribe", 1)
     expect b.status == batch.INVALID
     batch.clear(b)
+    // Their answers are pushes, so the call would never end.
+    batch.begin(b, "unsubscribe", 0)
+    expect b.status == batch.INVALID
+    batch.clear(b)
+    batch.begin(b, "PUNSUBSCRIBE", 0)
+    expect b.status == batch.INVALID
+    batch.clear(b)
+    batch.begin(b, "SUnsubscribe", 0)
+    expect b.status == batch.INVALID
+    batch.clear(b)
     batch.begin(b, "Client", 1)
     expect b.status == batch.INVALID
     batch.clear(b)
