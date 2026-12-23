@@ -164,6 +164,8 @@ func first_runner() -> Int
 uses io, link:
     let root = files.directory(-100, wire.text_view("."), false)
     bin.rewind(0)
+    // A runner holds its failing line. Give all lines two digits, so that sizes agree.
+    bin.raw("\n\n\n\n\n\n\n\n\n")
     for i in 0..<5:
         bin.raw("test \"")
         bin.byte0(97 + i)

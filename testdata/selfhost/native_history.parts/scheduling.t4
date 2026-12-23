@@ -96,7 +96,8 @@ uses io, link:
     else:
         argument(cmd, str.literal("single.t4"))
     invoke(cmd, 1, "")
-    require(logged > 16 && wire.equals_text(errors, 0, "012345FAIL case5") &&
+    require(logged > 16 && wire.equals_text(errors, 0, "012345expect failed: false\n") &&
+        contains_error("\nFAIL case5 (exit code 1)\n") &&
         wire.equals_text(errors, logged - 1, "6"), "out-of-order diagnostics")
     require(doc.integer(output, 0, "total") == 7 && doc.integer(output, 0, "passed") == 6,
         "lost scheduled work")

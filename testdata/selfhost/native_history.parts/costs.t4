@@ -157,7 +157,8 @@ uses io, link:
         return require(!contains_error("FAIL c"), "partial run before impossible request")
     invoke(cmd, 1, "")
     require(contains_error(state) && !contains_error("history not published") &&
-        contains_error("ABCFAIL c") && contains_error("DEFGHtest dispatch:"),
+        contains_error("ABCexpect failed: ") &&
+        contains_error("\nFAIL c (exit code 1)\n") && contains_error("DEFGHtest dispatch:"),
         "wrong history state, output order or failure")
     dispatch_order(split, known, !contains_error("history=measured"))
     require(doc.integer(output, 0, "total") == 8 && doc.integer(output, 0, "failed") == 1,

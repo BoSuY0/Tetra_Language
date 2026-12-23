@@ -62,7 +62,8 @@ uses io, link:
     else:
         require(contains_error("cache_hits=0 cache_eligible=2"), "wrong cold unit count")
     if status == 1:
-        require(contains_error("ABFAIL shared") && contains_error("one/math.parts/b.t4:2)") &&
+        require(contains_error("ABexpect failed: helper() == 2\n") &&
+            contains_error("\nFAIL shared (exit code 1)\n") && contains_error("one/math.parts/b.t4:2)") &&
             contains_error("CDEtest timings:"), "changed failure or stream order")
     if subset:
         require(contains_error("ACDtest timings:"), "executed an unselected part")

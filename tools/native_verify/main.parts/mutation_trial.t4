@@ -21,9 +21,14 @@ var report_available: Bool
 
 // A source diagnostic has a location. Do not turn a broken compiler,
 // missing runtime or unrelated error into an invalid program.
+// The compiler prints [PATH:]LINE:COLUMN: before the message of a source error.
 func source_diagnostic(data: wire.View) -> Bool:
     var i = 0
     var part = 0
+    if data.len > 0 && (wire.view_byte(data, 0) < 48 || wire.view_byte(data, 0) > 57):
+        while i < data.len && wire.view_byte(data, i) != 58 && wire.view_byte(data, i) != 10:
+            i += 1
+        i += 1
     while part < 2:
         let start = i
         while i < data.len && wire.view_byte(data, i) >= 48 && wire.view_byte(data, i) <= 57:

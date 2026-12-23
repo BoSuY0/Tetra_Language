@@ -47,7 +47,7 @@ uses io, link:
     argument(cmd, str.literal("left/tests"))
     argument(cmd, str.literal("right/tests"))
     if invalid:
-        invoke(cmd, 1, "X4:24: 'helper': unknown identifier")
+        invoke(cmd, 1, "/left/tests/b.t4:4:24: 'helper': unknown identifier")
         require(contains_error("retrying files separately") == group &&
             contains_error("cache_eligible=1"), "incorrect package rejection or retry")
         return 0
