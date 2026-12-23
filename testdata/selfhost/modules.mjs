@@ -24,13 +24,20 @@ const modules = [
     .map(name => surface + 'lib/core/' + name + '.tetra'),
   ...['text', 'spatial', 'graph', 'layout', 'caps']
     .map(name => surface + 'tests/engine_' + name + '_test.t4'),
+  ...['frame', 'multipart', 's3', 'sigv4', 'sse', 'text', 'url']
+    .map(name => 'packages/tetra-edge/tests/' + name + '_test.t4'),
+  ...['config', 'events', 'names', 'router']
+    .map(name => 'packages/tetra-service/tests/' + name + '_test.t4'),
+  ...['decimal', 'fields', 'money', 'regex', 'text', 'time', 'zone']
+    .map(name => 'packages/tetra-types/tests/' + name + '_test.t4'),
 ];
-assert.equal(new Set(modules).size, 24);
+assert.equal(new Set(modules).size, 42);
 const expected = [];
 const failures = [];
 for (const file of modules) {
   const paths = ['-I', '.'];
-  if (file.startsWith(surface)) paths.push('-I', surface.slice(0, -1));
+  const tested = /^(packages\/[^/]+)\//.exec(file);
+  if (tested) paths.push('-I', tested[1]);
   if (file.startsWith(capsule)) paths.push('-I', capsule + 'src');
   const names = [...readFileSync(file, 'utf8').matchAll(/^test "([^"]+)":/gm)].map(m => m[1]);
   assert(names.length, file);
