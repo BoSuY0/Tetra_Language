@@ -101,8 +101,7 @@ uses io:
         restore(to, i)
         note_fresh(i)
     if tools0:
-        place_compiler(to, lit("t"))
-        place_compiler(to, lit("tetra"))
+        place_compilers(to)
     files.close(to)
     save_index(index, founding)
     if !exists(user_file) || paths.bounded(user_file, 256) != user:
@@ -177,16 +176,28 @@ uses io:
     let mark = s.join(lane, ".", name)
     return exists(mark) && paths.read(mark) == compiler_mark(to, name)
 
-func place_compiler(to: Int, name: Int) -> Int
+// Two names of one file. A second copy would be written to the disk even if the compiler
+// comes from memory and lives for seconds, because the kernel lets few unwritten bytes wait.
+func place_compilers(to: Int) -> Int
 uses io:
-    if compiler_placed(to, name):
+    let first = lit("t")
+    let second = lit("tetra")
+    if compiler_placed(to, first) && compiler_placed(to, second):
         return 0
-    remove_tree(to, name, 1)
-    copied += 1
-    if !clone_file(-100, compiler, to, name, 320):
-        broken("cannot place the compiler", name)
-    change_mode(s.join(lane, "/", name), 365)
-    return create_file(s.join(lane, ".", name), s.text(compiler_mark(to, name)))
+    remove_tree(to, first, 1)
+    remove_tree(to, second, 1)
+    copied += 2
+    if !clone_file(-100, compiler, to, first, 320):
+        broken("cannot place the compiler", first)
+    change_mode(s.join(lane, "/", first), 365)
+    let from = s.terminated(first)
+    let name = s.terminated(second)
+    unsafe:
+        if linux.syscall5(265u64, to as u64, from.data as u64, to as u64, name.data as u64,
+           0u64) != 0i64:
+            broken("cannot place the compiler", second)
+    create_file(s.join(lane, ".", first), s.text(compiler_mark(to, first)))
+    return create_file(s.join(lane, ".", second), s.text(compiler_mark(to, second)))
 
 // After a test every input must still have its identity. A change makes the
 // result worthless, because later steps of the test saw other bytes.
