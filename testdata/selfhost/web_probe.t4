@@ -1,0 +1,213 @@
+// web_probe PAGE STEP...: observe finished WebAssembly programs in Chromium.
+// PAGE is testdata/selfhost/web_probe.html, which documents the steps. File names in the
+// steps are relative to the working directory. The program prints what the page saw and
+// fails only when a step could not run. Whether an answer is right decides the caller.
+module web_probe
+
+import backend_tool as t
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as fields
+import driver.temporary as stage
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.browser as browser
+import link.image as bin
+import link.json as json
+import runtime.children as children
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+var input: Int
+var output: Int
+var session: Int
+var serial: Int
+var scratch: w.Buffer
+var queue: w.Buffer
+var start: Int
+var end: Int
+var deadline: i64
+
+// Give the two supervised pipes to Chromium as descriptors 3 and 4. Only this helper does
+// so; the program itself keeps its own descriptors.
+func chromium() -> Int
+uses io, link:
+    s.start()
+    let profile = s.intern(host.argument_view(host.next_arg(host.next_arg(0))))
+    t.require(linux.syscall2(33u64, 0u64, 3u64) == 3i64 &&
+        linux.syscall2(33u64, 1u64, 4u64) == 4i64, "browser pipes")
+    var cmd = t.command(s.literal("/usr/lib/chromium/chromium"))
+    t.arg(cmd, "--headless")
+    t.arg(cmd, "--no-sandbox")
+    t.arg(cmd, "--disable-background-networking")
+    t.arg(cmd, "--disable-component-update")
+    t.arg(cmd, "--disable-extensions")
+    t.arg(cmd, "--disable-dev-shm-usage")
+    t.arg(cmd, "--disable-gpu")
+    t.arg(cmd, "--no-first-run")
+    t.arg(cmd, "--no-proxy-server")
+    t.arg(cmd, "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1")
+    t.arg(cmd, "--allow-file-access-from-files")
+    t.arg(cmd, "--remote-debugging-pipe")
+    t.path(cmd, s.join(s.literal("--user-data-dir="), "", profile))
+    t.arg(cmd, "about:blank")
+    t.require(proc.env_view(cmd, "XDG_CACHE_HOME", s.text(profile)) == 0 &&
+        proc.env_view(cmd, "XDG_CONFIG_HOME", s.text(profile)) == 0, "private browser state")
+    // Its remarks about the desktop that is not there help nobody.
+    let remarks = s.text(paths.child(profile, "remarks"))
+    let quiet = files.open_mode(-100, remarks, 65, 384)
+    t.require(linux.syscall2(33u64, quiet as u64, 2u64) == 2i64, "browser remarks")
+    var child = proc.spawn(cmd, 0)
+    t.require(child.status == 0, "Chromium is not available")
+    files.close(3)
+    files.close(4)
+    let result = proc.wait(child)
+    return result.code
+
+func receive() -> Int
+uses io:
+    let mark = bin.pos()
+    while true:
+        if start == end:
+            t.require(poll.until(scratch, output, poll.READ, deadline) == 0, "browser timeout")
+            let data = w.write_ptr(queue, 0, 65536)
+            end = linux.read(output as i64, data, 65536usize) as Int
+            start = 0
+            t.require(end > 0, "browser closed its pipe")
+        let begin = start
+        while start < end && w.byte_at(queue, start) != 0:
+            start += 1
+        bin.append(w.view(queue, begin, start - begin))
+        t.require(bin.pos() - mark < 16777216, "oversized browser response")
+        if start < end:
+            start += 1
+            return s.capture(mark)
+    return 0
+
+func request(method: borrow String, params: Int) -> Int
+uses io:
+    serial += 1
+    let mark = bin.pos()
+    bin.raw("{\"id\":")
+    bin.number(serial)
+    bin.raw(",\"method\":")
+    json.string(method)
+    bin.raw(",\"params\":")
+    s.emit(params)
+    if session != 0:
+        bin.raw(",\"sessionId\":")
+        json.quoted(s.text(session))
+    bin.byte0(125)
+    bin.byte0(0)
+    bin.send_from(input, mark)
+    bin.rewind(mark)
+    while true:
+        let msg = receive()
+        var d = fields.parse(msg)
+        defer:
+            doc.close(d)
+        if doc.integer(d, 0, "id") == serial:
+            let node = doc.field(d, 0, "result")
+            if node < 0:
+                stream.write(2, s.text(msg))
+            t.require(node > 0, "browser command failed")
+            return s.intern(doc.bytes(d, node))
+    return 0
+
+func value(reply: Int, key: borrow String) -> Int
+uses io:
+    var d = fields.parse(reply)
+    defer:
+        doc.close(d)
+    return fields.required(d, 0, key)
+
+// The page answers with "0" or "1" and its observations.
+func evaluate(code: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("{\"awaitPromise\":true,\"returnByValue\":true,\"expression\":")
+    json.quoted(s.text(code))
+    bin.byte0(125)
+    let reply = request("Runtime.evaluate", s.capture(mark))
+    var d = fields.parse(reply)
+    defer:
+        doc.close(d)
+    let failure = doc.field(d, 0, "exceptionDetails")
+    if failure > 0:
+        stream.write(2, doc.bytes(d, failure))
+        t.require(false, "the page failed")
+    return fields.required(d, doc.field(d, 0, "result"), "value")
+
+func url(path: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("file://")
+    browser.path_url(s.text(path))
+    return s.capture(mark)
+
+func attach(page: Int) -> Int
+uses io:
+    bin.raw("{\"url\":")
+    json.quoted(s.text(url(page)))
+    bin.byte0(125)
+    let target = value(request("Target.createTarget", s.capture(0)), "targetId")
+    bin.raw("{\"flatten\":true,\"targetId\":")
+    json.quoted(s.text(target))
+    bin.byte0(125)
+    session = value(request("Target.attachToTarget", s.capture(0)), "sessionId")
+    // The page may still load.
+    let ready = s.literal("document.readyState == 'complete' && self.observe ? 'yes' : 'no'")
+    while !s.is(evaluate(ready), "yes"):
+        linux.syscall3(7u64, 0u64, 0u64, 20u64)
+    return 0
+
+func observe(first: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("observe(")
+    json.quoted(s.text(s.join(url(paths.absolute(s.literal("."))), "/", 0)))
+    bin.raw(", [")
+    var at = first
+    while at < host.end_args():
+        if at != first:
+            bin.byte0(44)
+        json.quoted(host.argument_view(at))
+        at = host.next_arg(at)
+    bin.raw("])")
+    return evaluate(s.capture(mark))
+
+func main() -> Int
+uses io, link:
+    host.read_args()
+    let page = host.next_arg(0)
+    if host.argument(page, "--chromium"):
+        return chromium()
+    s.start()
+    t.require(host.next_arg(page) < host.end_args(), "expected a page and steps")
+    let profile = stage.create(paths.absolute(s.literal(".")))
+    scratch = w.allocate(64)
+    queue = w.allocate(65536)
+    var cmd = t.command(s.literal("/proc/self/exe"))
+    t.arg(cmd, "--chromium")
+    t.path(cmd, profile)
+    t.require(children.begin(), "browser supervisor")
+    var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+    t.require(child.status == 0, "browser helper launch")
+    input = proc.stdin(child)
+    output = proc.stdout(child)
+    deadline = poll.now_ms(scratch) + 60000i64
+    attach(paths.absolute(s.intern(host.argument_view(page))))
+    let said = observe(host.next_arg(page))
+    session = 0
+    request("Browser.close", s.literal("{}"))
+    let result = proc.wait(child)
+    t.require(children.finish() && result.status == 0 && result.code == 0, "browser did not end")
+    stage.settle(profile)
+    let answer = s.text(said)
+    stream.write(1, paths.slice(answer, 1, answer.len))
+    print("\n")
+    return w.view_byte(answer, 0) - 48

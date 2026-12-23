@@ -1,0 +1,327 @@
+# Import identity must survive re-exports, split files and callback calls.
+= names, aliases, callbacks and re-exports of a split module
+( base
+: math/core.t4
++ module math.core
++ pub struct Vec:
++     x: Int
++ pub const bias: Int = 2
++ pub val callback: fn(Int) -> Int = more
++ pub var change: fn(Int) -> Int = more
++ pub var state: Int = 4
++ pub func add(x: Int, y: Int) -> Int:
++     return x + y
++ func hidden() -> Int:
++     return 0
+)
+. base
+( base2
+: math/core.parts/more.t4
++ module math.core
++ pub func more(x: Int) -> Int:
++     return add(x, bias)
++ pub func wrapper(x: Int) -> Int:
++     return change(x)
+)
+. base2
+: lib/api.t4
++ module lib.api
++ pub import math.core.{add, Vec, bias, more, wrapper, callback, change, state}
+: app/main.t4
++ module app.main
++ import math.core.{Vec, add}
++ func main() -> Int:
++     let p: Vec = Vec(x: 40)
++     return add(p.x, 2) - 42
+( check
+$ {seed} check -I @/. app/main.t4
+$ {seed} run -I @/. -O0 app/main.t4
+$ {seed} run -I @/. -O3 app/main.t4
+$ tetra check app/main.t4
+$ tetra run -O0 app/main.t4
+$ tetra run -O3 app/main.t4
+)
+. check
+: app/main.t4
++ module app.main
++ import math.core.{callback, wrapper}
++ func apply(f: fn(Int) -> Int, n: Int) -> Int:
++     return f(n)
++ func main() -> Int:
++     return apply(callback, 38) + wrapper(0) - 42
+. check
+: app/main.t4
++ module app.main
++ import lib.api.{add, more}
++ func main() -> Int:
++     return add(more(38), 2) - 42
+$ {seed} check -I @/. app/main.t4
+$ tetra check app/main.t4
+$ tetra run -O0 app/main.t4
+$ tetra run -O3 app/main.t4
+: app/main.t4
++ module app.main
++ import lib.api as m
++ func main() -> Int:
++     let p: m.Vec = m.Vec(x: 38)
++     return m.callback(p.x) + m.bias - 42
+( check2
+$ tetra check app/main.t4
+$ tetra run -O0 app/main.t4
+$ tetra run -O3 app/main.t4
+)
+. check2
+= refused names, aliases and mutable globals
+. base
+. base2
+: lib/api.t4
++ module lib.api
++ pub import math.core.{add, Vec, bias, more, wrapper, callback, change, state}
+: app/main.t4
++ module app.main
++ import math.core.{hidden}
++ func main() -> Int:
++     return 0
+( refuse TEXT
+$ tetra check app/main.t4
+? 1
+! {TEXT}
+)
+. refuse private declaration
+: app/main.t4
++ module app.main
++ import math.core.{missing}
++ func main() -> Int:
++     return 0
+. refuse unknown identifier
+: app/main.t4
++ module app.main
++ import math.core.{add, add}
++ func main() -> Int:
++     return 0
+. refuse duplicate import alias
+: app/main.t4
++ module app.main
++ import math.core as m
++ import math.core.{add}
++ func main() -> Int:
++     return 0
+. refuse duplicate import path
+: app/main.t4
++ module app.main
++ import math.core as main
++ func main() -> Int:
++     return 0
+. refuse conflicts with declaration
+: app/main.t4
++ module app.main
++ import lib.api.{state}
++ func main() -> Int:
++     return state
+. refuse imported mutable global
+: app/main.t4
++ module app.main
++ import math.core as m
++ func main() -> Int:
++     return m.change(40)
+. refuse imported mutable function-typed
+: app/main.t4
++ module app.main
++ import math.core as m
++ func main() -> Int:
++     let local = m.change
++     return local(40)
+. refuse imported mutable function-typed
+: app/main.t4
++ module app.main
++ import lib.api.{change}
++ func main() -> Int:
++     return change(40)
+. refuse imported mutable function-typed
+: app/main.t4
++ module app.main
++ import lib.api.{change}
++ func main() -> Int:
++     let local = change
++     return local(40)
+. refuse imported mutable function-typed
+: app/main.t4
++ module app.main
++ val cb: fn(Int) -> Int = cb
++ func main() -> Int:
++     return 0
+. refuse uninitialized global function address
+: lib/wrapper.t4
++ module lib.wrapper
++ pub import lib.leaf.{value}
+= ownership checks of functions that nobody reaches
+. base2
+: lib/api.t4
++ module lib.api
++ pub import math.core.{add, Vec, bias, more, wrapper, callback, change, state}
+: lib/wrapper.t4
++ module lib.wrapper
++ pub import lib.leaf.{value}
+: app/main.t4
++ module app.main
++ import lib.leaf as api
++ func main() -> Int:
++     return api.value() - 42
+: lib/leaf.t4
++ module lib.leaf
++ pub func value() -> Int:
++     return 42
++ func hidden(xs: borrow []u8) -> []u8:
++     return xs
+( refuse2 TEXT
+$ {seed} check -I @/. app/main.t4
+? 1
+! {TEXT}
+$ {seed} build -I @/. -O0 -o bad app/main.t4
+? 1
+! {TEXT}
+$ tetra check app/main.t4
+? 1
+! {TEXT}
+$ tetra build -O0 -o bad app/main.t4
+? 1
+! {TEXT}
+)
+. refuse2 borrow
+: lib/leaf.t4
++ module lib.leaf
++ pub func value() -> Int:
++     return 42
++ func hidden(xs: borrow []u8) -> borrow []u8:
++     return xs
+. check2
+: app/main.t4
++ module app.main
++ import lib.wrapper as api
++ func main() -> Int:
++     return api.value() - 42
+: lib/leaf.t4
++ module lib.leaf
++ pub func value() -> Int:
++     return 42
++ func hidden(xs: borrow []u8) -> []u8:
++     return xs
+. refuse2 borrow
+: lib/leaf.t4
++ module lib.leaf
++ pub func value() -> Int:
++     return 42
++ func hidden(xs: borrow []u8) -> borrow []u8:
++     return xs
+. check2
+= a module with another name
+. base2
+: math/core.t4
++ module other.core
++ pub const value: Int = 1
+: app/main.t4
++ module app.main
++ import math.core as m
++ func main() -> Int:
++     return 0
+. refuse module name differs from import path
+= constant arrays, tables and global storage
+. base2
+: app/main.t4
++ module app.main
++ const bits: [2]Bool = [true, false]
++ const words: []isize = [-42isize, 42isize]
++ const limits: []i64 = [-9223372036854775808i64, 9223372036854775807i64]
++ const data = [1, 2]
++ func main() -> Int:
++     var local = data
++     local[0] = 8
++     if local[0] != 8 || data[0] != 1 || !bits[0] || bits[1]:
++         return 1
++     var clone = limits
++     clone[0] = limits[1]
++     if clone[0] != 9223372036854775807i64 || limits[0] != -9223372036854775808i64:
++         return 2
++     unsafe:
++         let p = data.ptr
++         p.write(7)
++         if p.read() != 7 || data[0] != 1:
++             return 3
++     if words[0] != -42isize || words[1] != 42isize:
++         return 4
++     return 0
+. check2
+: app/main.t4
++ module app.main
++ const data: [2]Int = [1]
++ func main() -> Int:
++     return 0
+. refuse constant array length mismatch
+: app/main.t4
++ module app.main
++ const data: []u32 = [-1]
++ func main() -> Int:
++     return 0
+. refuse constant table element type mismatch
+: app/main.t4
++ module app.main
++ const data = [1, 2]
++ func main() -> Int:
++     let p = data.ptr
++     return 0
+. refuse pointer requires unsafe
+: app/main.t4
++ module app.main
++ const data = [1, 2]
++ func main() -> Int:
++     data[0] = 8
++     return 0
+. refuse assignment to read-only binding
+: app/main.t4
++ module app.main
++ const data: []Int = [1, 2]
++ func main() -> Int:
++     drop(data)
++     return 0
+. refuse cannot move borrowed or global storage
+: app/main.t4
++ module app.main
++ const data: []Int = [1, 2]
++ func view() -> []Int:
++     return data
++ func main() -> Int:
++     return 0
+. refuse borrowed slice return
+: app/main.t4
++ module app.main
++ @inline(never)
++ var n: Int = 1
++ func main() -> Int:
++     return 0
+. refuse attribute does not apply
+= type aliases and properties
+. base2
+: app/main.t4
++ module app.main
++ typealias Count = Int
++ property n: Count = 40
++ property initial: Int
++ func main() -> Int:
++     return initial + n - 40
+. check
+: app/main.t4
++ module app.main
++ property n: Int = 40
++ func main() -> Int:
++     n += 2
++     return n
+. refuse assignment to read-only property
+: app/main.t4
++ module app.main
++ property n: Int
++ func update(x: inout Int) -> Int:
++     x = 2
++     return x
++ func main() -> Int:
++     return update(n)
+. refuse inout requires a mutable binding

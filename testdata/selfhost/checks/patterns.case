@@ -1,0 +1,278 @@
+# Nested patterns, typed alternatives, ranges and defer control.
+= nested patterns, alternatives and ranges
+: main.t4
++ enum Item:
++     case one(Int)
++     case pair(Int, Int)
++     case ended
++     case letter(char, Bool, f32)
++
++ enum Parcel:
++     case item(Item)
++     case point((Int, Int))
++     case optional(Int?)
++     case empty
++
++ var visits: Int
++
++ func score(p: Parcel) -> Int:
++     visits += 1
++     return match p:
++     case Parcel.point((1, a) | (a, 1)) if a > 0:
++         a
++     case Parcel.item(Item.pair(2, n) | Item.one(n)) if n != 0:
++         n + 3
++     case Parcel.optional(none) | Parcel.item(Item.ended):
++         7
++     case Parcel.item(Item.letter('α'..='ω', true, 1.5)):
++         9
++     case Parcel.optional(some(-2..=3)):
++         11
++     case _:
++         0
++
++ func tuple_case(p: (Int, (Int, Bool))) -> Int:
++     return match p:
++     case (1, (a, true)) | (a, (2, false)) if a > 0:
++         a
++     case _:
++         0
++
++ func measured(x: f64) -> Int:
++     return match x:
++     case -1.5 | 1.5:
++         1
++     case _:
++         0
++
++ func overlap(x: Int) -> Int:
++     return match x:
++     case 2..<5:
++         1
++     case 3 | 5:
++         2
++     case 7..<7:
++         3
++     case _:
++         0
++
++ func update() -> Int:
++     defer:
++         for i in 0..<8:
++             if i == 1:
++                 continue
++             if i == 5:
++                 break
++             visits += 1
++     return visits
++
++ func main() -> Int:
++     if score(Parcel.point((1, 4))) != 4 || score(Parcel.point((5, 1))) != 5:
++         return 1
++     if score(Parcel.item(Item.pair(2, 4))) != 7 || score(Parcel.item(Item.one(3))) != 6:
++         return 2
++     if score(Parcel.optional(none)) != 7 || score(Parcel.empty) != 0:
++         return 3
++     if score(Parcel.item(Item.letter('β', true, 1.5f32))) != 9:
++         return 4
++     if score(Parcel.item(Item.letter('λ', false, 1.5f32))) != 0:
++         return 5
++     if score(Parcel.optional(-2)) != 11 || score(Parcel.item(Item.one(0))) != 0:
++         return 6
++     if tuple_case((1, (8, true))) != 8 || tuple_case((6, (2, false))) != 6:
++         return 7
++     if measured(-1.5) != 1 || measured(0.0) != 0:
++         return 8
++     if overlap(3) != 1 || overlap(5) != 2 || overlap(7) != 0:
++         return 9
++     if update() != 10 || visits != 14:
++         return 10
++     return 0
+$ {seed} check -I @/. main.t4
+$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. -O3 main.t4
+$ tetra check main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= exclusive and inclusive bounds of the full width
+: main.t4
++ func classify(x: u64) -> Int:
++     return match x:
++     case 4294967296u64..<18446744073709551615u64:
++         1
++     case 18446744073709551615u64:
++         2
++     case _:
++         0
++
++ func main() -> Int:
++     if classify(4294967295u64) != 0 || classify(4294967296u64) != 1:
++         return 1
++     if classify(18446744073709551614u64) != 1 || classify(18446744073709551615u64) != 2:
++         return 2
++     return 0
+$ {seed} check -I @/. main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= refused patterns, conditions and loop control
+( base
+: main.t4
++ enum Item:
++     case one(Int)
++     case pair(Int, Int)
++     case ended
++     case letter(char, Bool, f32)
++
++ enum Parcel:
++     case item(Item)
++     case point((Int, Int))
++     case optional(Int?)
++     case empty
++ func fail_case(x: Item) -> Int:
++     return match x:
++     case Item.one(x):
++         1
++     case _:
++         0
++ func main() -> Int:
++     return 0
+)
+. base
+( refuse TEXT
+$ {seed} check -I @/. main.t4
+? 1
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+. refuse duplicate local
+. base
+~ main.t4|one(x|pair(a, a
+. refuse duplicate local
+. base
+~ main.t4|one(x|one(n) \x7c Item.pair(a, _
+. refuse same names and types
+. base
+~ main.t4|(x)|(n) \x7c Item.ended
+. refuse same names and types
+. base
+~ main.t4|one(x|one(n) \x7c Item.letter(n, _, _
+. refuse same names and types
+. base
+~ main.t4|Item) ->|Parcel) ->
+~ main.t4|Item.one(x|Parcel.point((a, a)
+. refuse duplicate local
+. base
+~ main.t4|Item) ->|(String, Int)) ->
+~ main.t4|Item.one(x|(text, n
+. refuse plain value
+. base
+~ main.t4|Item) ->|(Int, Int)) ->
+~ main.t4|Item.one(x|(1, 2, 3
+. refuse expected
+. base
+~ main.t4|Item) ->|u64) ->
+~ main.t4|Item.one(x)|1
+. refuse type mismatch
+. base
+~ main.t4|Item) ->|Int) ->
+~ main.t4|Item.one(x)|1..=true
+. refuse range bound
+. base
+~ main.t4|Item) ->|Int) ->
+~ main.t4|Item.one(x)|_ if false
+. refuse default must be last
+. base
+~ main.t4|Item) ->|f64) ->
+~ main.t4|Item.one(x)|1.0..=2.0
+. refuse range pattern
+( base2
+: main.t4
++ enum Item:
++     case one(Int)
++     case pair(Int, Int)
++     case ended
++     case letter(char, Bool, f32)
++
++ enum Parcel:
++     case item(Item)
++     case point((Int, Int))
++     case optional(Int?)
++     case empty
++ func fail_case(x: Int) -> Int:
++     match x:
++     return 1
++ func main() -> Int:
++     return 0
+)
+. base2
+. refuse expected a match case
+. base2
+~ main.t4|match x:|for i in 0..<x:\n        defer:\n            break
+. refuse loop control outside loop
+. base2
+~ main.t4|func fail_case(x: Int) -> Int:\n    match x:\n    \
+  return 1|func fail_case(x: u32) -> Int:\n    if x:\n        return 1\n    return 0
+. refuse condition
+: main.t4
++ func fail_case(flag: Bool) -> Int:
++     if flag:
++         let n = 1
++     else:
++         let n = 2
++     return 0
++ func main() -> Int:
++     return fail_case(false)
+$ {seed} check -I @/. main.t4
+$ tetra run -O3 main.t4
+( base3
+: main.t4
++ enum Item:
++     case one(Int)
++     case pair(Int, Int)
++     case ended
++     case letter(char, Bool, f32)
++
++ enum Parcel:
++     case item(Item)
++     case point((Int, Int))
++     case optional(Int?)
++     case empty
++ func fail_case(flag: Bool) -> Int:
++     if flag:
++         let n = 1
++     else:
++         let n = true
++     return 0
++ func main() -> Int:
++     return 0
+)
+. base3
+. refuse duplicate local
+. base3
+~ main.t4|func fail_case(flag: Bool) -> Int:|func fail_case(flag: Bool) -> Int:\n    let n = 3
+~ main.t4|true|2
+. refuse duplicate local
+. base2
+~ main.t4|func fail_case(x: Int) -> Int:\n    match x:\n    \
+  return 1|func fail_case(n: Int) -> Int:\n    for n in 1..=2:\n        return n\n    return 0
+. refuse duplicate local
+: main.t4
++ enum Item:
++     case one(Int)
++     case pair(Int, Int)
++     case ended
++     case letter(char, Bool, f32)
++
++ enum Parcel:
++     case item(Item)
++     case point((Int, Int))
++     case optional(Int?)
++     case empty
++ func fail_case(x: Int?) -> Int:
++     if let some(1) = x:
++         return 1
++     return 0
++ func main() -> Int:
++     return 0
+. refuse optional binding

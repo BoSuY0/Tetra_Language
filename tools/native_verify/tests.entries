@@ -551,9 +551,6 @@ family py2
 command testdata/selfhost/actor_capacity.mjs
     as mjs
 
-command testdata/selfhost/actor_lifetimes.mjs
-    as mjs
-
 command testdata/selfhost/actor_net.py
     groups original
     forbidden needs prepared inputs; its Tetra twin replaces it
@@ -597,9 +594,6 @@ command testdata/selfhost/bounds.mjs
     as mjs
 
 command testdata/selfhost/browser.mjs
-    as mjs
-
-command testdata/selfhost/capabilities.mjs
     as mjs
 
 command testdata/selfhost/capsule_scopes.mjs
@@ -664,9 +658,6 @@ command testdata/selfhost/ffi.mjs
 command testdata/selfhost/format.mjs
     as mjs
 
-command testdata/selfhost/heap_views.mjs
-    as mjs
-
 command testdata/selfhost/history.mjs
     as mjs
 
@@ -677,9 +668,6 @@ command testdata/selfhost/hub.mjs
     as mjs
 
 command testdata/selfhost/ilp32.mjs
-    as mjs
-
-command testdata/selfhost/imports.mjs
     as mjs
 
 command testdata/selfhost/inspect.mjs
@@ -695,9 +683,6 @@ command testdata/selfhost/lifetime_cases.mjs
     as mjs
 
 command testdata/selfhost/lifetimes.mjs
-    as mjs
-
-command testdata/selfhost/literals.mjs
     as mjs
 
 command testdata/selfhost/lsp.mjs
@@ -736,13 +721,7 @@ command testdata/selfhost/object_link.py
 command testdata/selfhost/optimization.mjs
     as mjs
 
-command testdata/selfhost/outcomes.mjs
-    as mjs
-
 command testdata/selfhost/packets.mjs
-    as mjs
-
-command testdata/selfhost/patterns.mjs
     as mjs
 
 command testdata/selfhost/privacy.py
@@ -790,22 +769,13 @@ command testdata/selfhost/service_history.mjs
 command testdata/selfhost/spans.mjs
     as mjs
 
-command testdata/selfhost/specialization.mjs
-    as mjs
-
 command testdata/selfhost/surface.mjs
-    as mjs
-
-command testdata/selfhost/surface_turns.mjs
     as mjs
 
 command testdata/selfhost/telemetry.mjs
     as mjs
 
 command testdata/selfhost/tests.mjs
-    as mjs
-
-command testdata/selfhost/text_literals.mjs
     as mjs
 
 command testdata/selfhost/todex_run.mjs
@@ -844,6 +814,63 @@ command selfhost-direct
     exclusive
     covers testdata/selfhost/actor_packets.py testdata/selfhost/canvas.py testdata/selfhost/desktop.mjs testdata/selfhost/embedded.sh testdata/selfhost/native_affected.mjs testdata/selfhost/native_verify.mjs testdata/selfhost/web.mjs
     run bash scripts/dev/selfhost.sh
+
+# Behaviour of the compiler and its tools, told as books of cases.
+family case
+    groups self-check
+    limit 180
+    arg seed={seed}
+
+book outcomes
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book imports
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book literals
+    groups self-check language
+    limit 180
+    arg seed={seed}
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book actor_lifetimes
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book capabilities
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book heap_views
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book patterns
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book specialization
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book surface_turns
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book text_literals
+    groups self-check language
+    limit 180
+    arg seed={seed}
 
 # The test core checks itself in small checkouts of its own.
 family core

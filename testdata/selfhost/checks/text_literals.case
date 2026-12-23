@@ -1,0 +1,159 @@
+# Interpolated text and trailing blocks.
+= the ergonomics example
+$ {seed} run -I @/. --allocator=global @/cli/internal/cmd/fmt/testdata/ergonomics/main.t4
+" Hello, Zoë! count=13; '\\(' true quoted 26\n
+$ tetra run -O3 @/cli/internal/cmd/fmt/testdata/ergonomics/main.t4
+" Hello, Zoë! count=13; '\\(' true quoted 26\n
+= interpolated text and its formatted source
+( base
+: main.t4
++ module main
++ import lib.core.fmt as format
++
++ struct Part:
++     number: Int
++
++ extension Part:
++     func display(self: borrow Part, output: inout []u8) -> Int
++     uses mem:
++         sequence = sequence * 10 + self.number + 2
++         return format.write_i64(self.number as i64, output)
++
++ impl Part: format.Display
++
++ var sequence: Int
++
++ func step(n: Int) -> Part:
++     sequence = sequence * 10 + n
++     return Part(number: n)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let digits = "\(step(1))-\(step(2))\n"
++     print(digits)
++     if sequence != 1234:
++         return 1
++     let inner = "abc"
++     let part = "x\(inner) \((4 + 1) /* ) */ * 2)"
++     let nested = "nested=\(part)\n"
++     print(nested)
++     print(r"raw\(nope) ")
++     print(`back\(tick)`)
++     print("""
++ two
++ lines\n""")
++     print("\u{1f98a}\x20\\(text)")
++     if '\x73' != 's' || '\u{1f98a}' != '🦊':
++         return 2
++     return 0
+)
+. base
+$ tetra run -O0 main.t4
+" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
+$ tetra run -O3 main.t4
+" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
+. base
+~ main.t4|part)\\n"|"x\\(inner) \\((4 + 1) /* ) */ * 2)")\\n"
+$ tetra run main.t4
+" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
+$ tetra fmt main.t4
+. base
+~ main.t4|part)\\n"|"x\\(inner) \\((4 + 1) /* ) */ * 2)")\\n"
+$ tetra run main.t4
+" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
+= trailing blocks and inferred types
+: main.t4
++ func apply<T, U>(x: T, work: fn(T) -> U) -> U:
++     return work(x)
++
++ func run(work: fn() -> Int) -> Int:
++     return work()
++
++ func fold(add: Int = 4, work: fn(Int) -> Int) -> Int:
++     return work(add)
++
++ func main() -> Int:
++     let offset = 6
++     let first = run { offset }
++     let second = fold { it + first }
++     let greater = apply(second) { it > 9 }
++     let text = apply(first) { "ok" }
++     let next = apply(2) { (it + 1) as i64 }
++     if !greater || text != "ok" || next != 3i64:
++         return 1
++     return apply(1) { fold(2) { it + 1 } } - 3
+$ tetra run -O3 main.t4
+"
+= refused interpolation, blocks and effects
+( base2
+: main.t4
++ struct Part:
++     number: Int
++
++ func apply<T, U>(x: T, work: fn(T) -> U) -> U:
++     return work(x)
++
++ func run(work: fn() -> Int) -> Int:
++     return work()
++
++ func fold(add: Int = 4, work: fn(Int) -> Int) -> Int:
++     return work(add)
++
++
++ func two(f: fn(Int, Int) -> Int) -> Int:
++     return f(1, 2)
++ func bad(x: Int) -> Int:
++     return x
++ func main() -> Int
++ uses alloc, io, mem:
++     let value = "\()"
++     return 0
+)
+. base2
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+. refuse empty string interpolation
+. base2
+~ main.t4|"\\(|"\\(1 2
+. refuse unexpected token in string interpolation
+. base2
+~ main.t4|\\()|\\(3
+. refuse interpolation
+. base2
+~ main.t4|"\\(|"\\(Part(number: 2)
+. refuse requires Display
+. base2
+~ main.t4|\\()|\\u{d800}
+. refuse escape
+. base2
+~ main.t4|\\()|\\xzz
+. refuse escape
+. base2
+~ main.t4|"\\()"|run { "wrong" }
+. refuse type mismatch
+. base2
+~ main.t4|"\\()"|run { 1 2 }
+$ tetra check main.t4
+? 1
+_ }
+. base2
+~ main.t4|"\\()"|bad { 7 }
+. refuse function parameter
+. base2
+~ main.t4|"\\()"|two { it }
+. refuse at most one
+. base2
+~ main.t4|"\\()"|run { it }
+. refuse unknown identifier
+. base2
+~ main.t4|let value = "\\()"|let value = run\n        { 42 }
+. refuse inconsistent indentation
+: main.t4
++ func main() -> Int
++ uses io:
++     print("\(1)")
++     return 0
+. refuse missing uses

@@ -1,0 +1,587 @@
+# The width of a shift count is independent of its left operand. Arithmetic can infer a
+# literal's width from either operand, but never from a cast.
+( wasi FILE
+$ {page} @/testdata/selfhost/web_probe.html "module {FILE}" "call _start"
+> exit 0
+)
+= radix, separators, casts and exact widths
+: main.t4
++ func main() -> Int:
++     let count: Int = 0b10_1010
++     let word = 0xFF_FFu16
+\     let wide = 0b1_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000000u
+\ 64\n
++     let small = 1_2.3_4e-0_1f64
++     if count != 4_2 || word != 65535u16 || wide != 9223372036854775808u64:
++         return 1
++     if small != 1.234f64 || -2u8 != -2:
++         return 2
++     return	0
+$ {seed} check -I @/. main.t4
+$ {seed} run -I @/. -O0 main.t4
+$ tetra check main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= refused mixtures of widths
+: main.t4
++ func main() -> Int:
++     let x = 1i32 + 2i64
++     return 0
+( refuse TEXT
+$ {seed} check -I @/. main.t4
+? 1
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+. refuse type mismatch
+: main.t4
++ func main() -> Int:
++     let x = 1usize == 1u64
++     return 0
+. refuse type mismatch
+: main.t4
++ func main() -> Int:
++     let x = 1isize - 1i64
++     return 0
+. refuse type mismatch
+: main.t4
++ func main() -> Int:
++     let x = 3u16 & 1u8
++     return 0
+. refuse same integer type
+: main.t4
++ func main() -> Int:
++     let x = 1i8 - 128i8
++     return 0
+. refuse outside i8
+: main.t4
++ func main() -> Int:
++     let x = 3i16 - 32768i16
++     return 0
+. refuse outside i16
+: main.t4
++ func main() -> Int:
++     let x = 1i64 - 9223372036854775808i64
++     return 0
+. refuse outside i64
+: main.t4
++ func main() -> Int:
++     let x = 1u8 & 256
++     return 0
+. refuse integer outside
+: main.t4
++ func main() -> Int:
++     let x = 4294967296
++     return 0
+. refuse outside i32
+: main.t4
++ func main() -> Int:
++     let x = -9223372036854775808
++     return 0
+. refuse outside i32
+: main.t4
++ func main() -> Int:
++     let x = 1i32 + 2147483648
++     return 0
+. refuse outside i32
+: main.t4
++ func main() -> Int:
++     let x = bswap16(1u8)
++     return 0
+. refuse width mismatch
+: main.t4
++ func main() -> Int:
++     let x = bswap32(4u64)
++     return 0
+. refuse width mismatch
+: main.t4
++ func main() -> Int:
++     let x = false as Int
++     return 0
+. refuse invalid cast
+: main.t4
++ func main() -> Int:
++     let x = 4 as Bool
++     return 0
+. refuse invalid cast
+: main.t4
++ func invalid() -> void:
++     return value()
++ func value() -> Int:
++     return 42
++ func main() -> Int:
++     return 0
+. refuse type mismatch
+: main.t4
++ func main() -> Int:
++     var a = 4u8
++     a &= 1i32
++     return 0
+. refuse same integer type
+: main.t4
++ func main() -> Int:
++     var a = 4u8
++     a |= 1i32
++     return 0
+. refuse same integer type
+: main.t4
++ func main() -> Int:
++     var a = 4u8
++     a ^= 1i32
++     return 0
+. refuse same integer type
+= inferred widths, shifts, pointers and byte order on Linux and WASI
+: main.t4
++ func take(x: u32, y: u64, z: i64, f: f32) -> Int:
++     if 4294967295 != x || 18446744073709551615 != y:
++         return 1
++     if -9223372036854775808 != z:
++         return 2
++     if 0.5 * f != 0.25f32 || (0xff_ff_ff_ff) & x != x:
++         return 3
++     return 0
++ func main() -> Int:
++     return take(4294967295, 18446744073709551615, -9223372036854775808, 0.5f32)
+( run
+$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. -O3 main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+$ tetra build --target=wasm32-wasi -O3 -o main.t4.wasm main.t4
+)
+. run
+. wasi main.t4.wasm
+: main.t4
++ func seed(x: Int) -> Int:
++     return x - 1
++
++ func adjust(x: u8) -> u8:
++     var y = x
++     y += -1
++     y &= 63
++     return y
++
++ func main() -> Int:
++     const n = seed(44)
++     const result: f32 = 0.5
++     const wide: u64 = 18446744073709551615
++     var signed: i8 = 7
++     signed <<= 256
++     if adjust(n as u8) != 42u8 || wide != 0xffffffffffffffffu64:
++         return 1
++     if result != 0.5f32 || signed != 7i8:
++         return 2
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ var x: [16]u8
++ var y: [16]u8
++ func main() -> Int:
++     unsafe:
++         let a: *mut i8 = x.ptr as *mut i8
++         let b: *mut char = y.ptr as *mut char
++         a.write(-42i8)
++         b.write('Z')
++         if a.read() != -42i8 || b.read() != 'Z':
++             return 1
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ var x: [16]u8
++ var y: [16]u8
++ func main() -> Int:
++     unsafe:
++         let a: *mut usize = x.ptr as *mut usize
++         let b: *mut isize = y.ptr as *mut isize
++         a.write(42usize)
++         b.write(-42isize)
++         if a.read() != 42usize || b.read() != -42isize:
++             return 1
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ func sum(x: u8, y: u8) -> Int:
++     return x + y
++ func main() -> Int:
++     if sum(255u8, 1u8) != 256:
++         return 1
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ func s16(x: i16) -> i16:
++     return bswap16(x)
++
++ func s32(x: Int) -> Int:
++     return bswap32(x)
++
++ func s64(x: i64) -> i64:
++     return bswap64(x)
++
++ func main() -> Int:
++     if s16(128i16) != -32768i16:
++         return 1
++     if s32(128) != -2147483648:
++         return 2
++     if s64(128i64) != -9223372036854775808i64:
++         return 3
++     if s16(-32768i16) != 128i16 || s32(-2147483648) != 128:
++         return 4
++     if s64(-9223372036854775808i64) != 128i64:
++         return 5
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ func half(x: Int64) -> i64:
++     return x / 2
++
++ func via_u32(n: u32) -> u32:
++     return n
++
++ func via_byte(n: i8) -> i8:
++     return n
++
++ func main() -> Int:
++     let a: i8 = -128
++     let b: i16 = -32768
++     let c: i64 = -9223372036854775808
++     let d: u32 = 4294967295
++     let e: u64 = 18446744073709551615
++     if a != -128i8 || b != -32768i16:
++         return 1
++     if c != -9223372036854775808i64 || d != 0xffffffffu32:
++         return 2
++     if e != 0xffffffffffffffffu64 || half(4294967296) != 2147483648i64:
++         return 3
++     if a != via_byte(-128) || d != via_u32(4294967295):
++         return 4
++     let total: u64 = 2147483647 + 2
++     if total != 2147483649u64:
++         return 5
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ var n: Int
++
++ func set() -> void:
++     n = 42
++
++ func prepare() -> Void:
++     return set()
++
++ func take(x: unit) -> Int:
++     return n
++
++ func main() -> Int:
++     return take(prepare()) - 42
+. run
+. wasi main.t4.wasm
+: main.t4
++ func via_uint(n: c_uint) -> c_uint:
++     return n
++
++ func main() -> Int:
++     let n: c_uint = 42
++     if via_uint(n) != 42:
++         return 1
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ func logical(w: usize) -> usize:
++     return (w + 1) >> 1
++
++ func arithmetic(w: isize) -> isize:
++     return (w - 1) >> 1
++
++ func main() -> Int:
++     let a: isize = -3
++     let b: usize = 39
++     if arithmetic(a) != -2isize:
++         return 1
++     if logical(b) != 20usize:
++         return 2
++     let c = 0usize - 1usize
++     if c < 0usize:
++         return 3
++     if 1usize > 2usize || 1isize > 2isize:
++         return 4
++     return 0
+. run
+. wasi main.t4.wasm
+: main.t4
++ func infer(x: u8, y: i64) -> Int:
++     if (2 | x) != 3u8:
++         return 1
++     if (10 - 2) + y != 42i64 || 2 * y != 68i64:
++         return 2
++     if 3i32 << 2u64 != 12:
++         return 3
++     return 0
++ func main() -> Int:
++     return infer(1u8, 34i64)
+. run
+. wasi main.t4.wasm
+= refused separators, digits and tabs
+: main.t4
++ func main() -> Int:
++     let value = 1__0
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 0x_10
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 0b1_
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 1_u32
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 1_.2
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 3.4_e2
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 3e+_2
++     return 0
+. refuse digit separator
+: main.t4
++ func main() -> Int:
++     let value = 0b
++     return 0
+( refuse2 TEXT
+$ {seed} check -I @/. main.t4
+? 1
+$ tetra check main.t4
+? 1
+_ {TEXT}
+)
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = 0b2
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = 0Xf
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = 0B1
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = 0x1_0000_0000_0000_0000u64
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = -1u32
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++     let value = -1u64
++     return 0
+. refuse2 integer|unary
+: main.t4
++ func main() -> Int:
++   	return 0
+. refuse tabs are not supported
+= reserved words and blocks
+: main.t4
++ func main() -> Int:
++     let if = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let let = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let false = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let in = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let none = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let print = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let async = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ func main() -> Int:
++     let unsafe = 3
++     return 0
+. refuse expected identifier
+: main.t4
++ struct island:
++     id: Int
++ func main() -> Int:
++     return 0
+. refuse reserved type name
+: main.t4
++ func main() -> Int: return 0
+. refuse expected an indented block
+: main.t4
++ func main() -> Int:
++     if true &&
++         true:
++         return 0
++     return 1
+. refuse expected an indented block
+= margins of continued conditions
+: main.t4
++ func main() -> Int:
++     var x = 0
++     if false ||
++        false:
++         x = 1
++       x = 2
++     return x - 2
+( run2
+$ {seed} run -I @/. -O0 main.t4
+$ tetra run -O0 main.t4
+$ tetra fmt --write main.t4
+$ tetra fmt --check main.t4
+$ {seed} run -I @/. -O0 main.t4
+$ tetra run -O0 main.t4
+)
+. run2
+: main.t4
++ func main() -> Int:
++  var x = 0
++  if true:
++   if false ||
++    false:
++ // comment
++     x = 1
++   x = 2
++  return x - 2
+. run2
+= braces and older syntax
+: main.t4
++ func main() -> Int {return 1 2;}
+. refuse expected statement
+: main.t4
++ func main() -> Int { if (true) { return 1; }
+. refuse2 expected }
+: main.t4
++ fun plus(x: i32): i32 { return x + 1 }
++ fun main(): i32 uses alloc, mem {
++     var xs: []u8 = make_u8(3)
++     xs[1] = 41
++     val middle = xs.window(1, 1)
++     return plus(middle[0] as i32) - 42
++ }
+$ {seed} check -I @/. main.t4
+$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. -O3 main.t4
+$ tetra check main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+: main.t4
++ func score(input: Int?) -> Int:
++     if let none = input:
++         return 7
++     return 1
++ func main() -> Int:
++ 	// A comment does not open a block.
++     let present: Int? = 3; return score(none) + score(present) - 8
+$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. -O3 main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+: main.t4
++ struct Point { x: Int; y: Int; }
++ fun sum(p: Point) -> Int { return p.x + p.y; }
++ func main() -> Int {
++     let f: fn(Int) -> Int = fn(x: Int) -> Int { return x + 1; };
++     var result = 0; for i in 0..<4 { result += f(i); }
++     let p = Point(x: result, y: 32);
++     if (sum(p) == 42) {return 0;} else {return 1;}
++ }
+$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. -O3 main.t4
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= index assignment and receive effects
+( base
+: main.t4
++ func next() -> Int:
++     return 0
++ func main() -> Int uses alloc, mem:
++     var values = core.make_i32(2)
++     values[1] = 3
++     values[1 + next()] += 2
++     return values[1] - 5
+)
+. base
+. refuse compound index assignment target with side effects
+. base
+~ main.t4|next()] +=|0] +=
+$ {seed} run -I @/. -O3 main.t4
+$ tetra run -O3 main.t4
+: main.t4
++ func main() -> Int
++ uses actors:
++     let event = core.actor_recv_system()
++     return event.status
+. refuse missing uses effect
+: main.t4
++ func main() -> Int
++ uses actors, runtime:
++     let event = core.actor_recv_system()
++     return event.status
+$ {seed} check -I @/. main.t4
+$ tetra check main.t4
+: main.t4
++ func main() -> Int
++ uses actors:
++     let event = core.actor_recv_system_until(0)
++     return event.status
+. refuse missing uses effect
+: main.t4
++ func main() -> Int
++ uses actors, runtime:
++     let event = core.actor_recv_system_until(0)
++     return event.status
+$ {seed} check -I @/. main.t4
+$ tetra check main.t4

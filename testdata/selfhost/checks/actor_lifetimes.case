@@ -1,0 +1,465 @@
+# Typed messages, tasks and actor state keep one owner.
+= messages, replies and state of a typed actor
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let a = core.task_spawn_i32("worker")
++     let b = core.task_spawn_i32("worker")
++     let c = core.task_spawn_i32("worker")
++     if a.value != 1 || a.error != 0 || b.value == a.value:
++         return 2
++     var pair = Pair(right: b, left: a)
++     let old = pair
++     pair.left = c
++     let left = core.task_join_i32(old.left)
++     let right = core.task_join_i32(pair.right)
++     let third = core.task_join_i32(pair.left)
++     let group = core.task_group_open()
++     if group != group:
++         return 3
++     if left == right:
++         let result = core.task_group_close(group)
++         if core.task_group_status(group) != 3:
++             return 1
++         return left + right + third + result - 63
++     return core.task_group_close(group) + 1
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= refused uses of typed handles
+: main.t4
++ func leak(input: ActorRef<Int>) -> Int:
++     let copy: ActorRef<Bool> = input
++     return 0
++
++ func main() -> Int:
++     return 0
+( refuse TEXT
+$ tetra check main.t4
+? 1
+_ {TEXT}
+)
+. refuse type mismatch|opaque
+: main.t4
++ func leak(input: Task<Int>) -> Int:
++     let copy: Task<Bool> = input
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse type mismatch|opaque
+: main.t4
++ func leak(input: SendResult<Int>) -> Int:
++     let copy: SendResult<Bool> = input
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse type mismatch|opaque
+: main.t4
++ func leak(input: ActorRef<Int>) -> Int:
++     let slot = input.value
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse type mismatch|opaque
+: main.t4
++ func leak(input: Task<Int>) -> Int:
++     let code = input.error
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse type mismatch|opaque
+: main.t4
++ func mixed(ref: ActorRef<Int>, legacy: actor) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+( refuse2 TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+. refuse2 cannot mix legacy and typed
+= refused actor state
+( base
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ var mutable: Int = 2
++
++ actor Worker:
++     var pair: Pair = Pair(left: 1, left: 2)
++     func run() -> Int:
++         return 0
++
++ func main() -> Int:
++     return 0
+)
+. base
+. refuse2 duplicate actor state
+. base
+~ main.t4|left: 2|right: mutable
+. refuse2 constant initializer
+. base
+~ main.t4|pair: Pair = Pair(left: 1, left: 2)|peer: actor = 0
+. refuse2 bounded, inline
+= moved, sent, joined and closed resources
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let monitor = core.actor_monitor(core.self())
++     let first = core.actor_demonitor(monitor)
++     return first + core.actor_demonitor(monitor)
+( refuse3 TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+x rejected
+$ tetra build -O3 -o rejected main.t4
+? 1
+! {TEXT}
+x rejected
+)
+. refuse3 use after move
+( base2
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let text = "hello"
++     let message = Greeting.text(text)
++     return core.send_typed(core.self(), message)
+)
+. base2
+. refuse3 cannot send borrowed view
+. base2
+~ main.t4|let text = "hello"\n    let message = Greeting.text(text)\n    \
+  return core.send_typed(core.self(), message)|var group = core.task_group_open()\n    \
+  let result = core.task_group_close(group)\n    return core.task_group_close(group)
+. refuse3 closed resource
+( base3
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     var group = core.task_group_open()
++     let maybe: task.group? = group
++     if let other = maybe:
++         let result = core.task_group_close(group)
++         return core.task_group_close(other)
++     return 0
+)
+. base3
+. refuse3 closed resource
+. base3
+~ main.t4|let maybe: task.group? = group\n    if let other = maybe:|while 1:
+~ main.t4|return core.task_group_close(other)\n    return 0|break\n        \
+  group = core.task_group_open()\n    let ticket = core.task_spawn_group_i32(group, "worker")\
+  \n    return core.task_join_i32(ticket)
+. refuse3 closed resource
+( base4
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let first = core.task_spawn_i32("worker")
++     let other = pass(pass(first))
++     let done = core.task_join_i32(other)
++     return done + core.task_join_i32(first)
+)
+. base4
+. refuse3 joined resource
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let first = core.task_spawn_i32("worker")
++     let other = core.task_spawn_i32("worker")
++     var pair = Pair(left: first, right: other)
++     pair.right = first
++     let result = core.task_join_i32(first)
++     return core.task_join_i32(pair.right)
+. refuse3 joined resource
+. base4
+~ main.t4|let other = pass(pass(first))\n    let done = core.task_join_i32(other)\n    \
+  return done + core.task_join_i32(first)|let other = first\n    defer:\n        \
+  let result = core.task_join_i32(other)\n    return core.task_join_i32(first)
+. refuse3 deferred cleanup
+: main.t4
++ struct Pair:
++     left: task.i32
++     right: task.i32
++
++ enum Envelope:
++     case relay(actor)
++
++ enum Greeting:
++     case text(String)
++
++ func pass(item: task.i32) -> task.i32:
++     return item
++
++ func wrap(peer: actor) -> Envelope:
++     return Envelope.relay(peer)
++
++ func accept(value: consume actor) -> Int:
++     return 0
++
++ func worker() -> Int:
++     return 21
++
++ func main() -> Int
++ uses runtime, actors:
++     let peer = core.spawn("worker")
++     let envelope = wrap(peer)
++     match envelope:
++     case Envelope.relay(other):
++         let done = accept(peer)
++         return core.send(other, 7)
++     return 0
+. refuse3 consumed value
+. base4
+~ main.t4|let other = pass(pass(first))\n    let done = core.task_join_i32(other)\n    \
+  return done + core.task_join_i32(first)|if core.time_now_ms() > 0:\n        \
+  let result = core.task_join_result_i32(first)\n    return core.task_join_i32(first)
+. refuse3 joined resource
+= ownership checks of the second memory runtime
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         var region = core.island_new(128)
++         let x = core.island_make_i32(region, 2)
++         let m = Message.handoff(region, x)
++         let sent = core.send_typed(core.self(), m)
++         return x[0]
+( refuse4 TEXT
+$ tetra check --memory-runtime-v2 main.t4
+? 1
+! {TEXT}
+)
+. refuse4 consumed value
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         var region = core.island_new(128)
++         let x = core.island_make_i32(region, 2)
++         let other = core.make_i32(8)
++         return core.send_typed(core.self(), Message.handoff(region, other))
+. refuse4 must belong
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         var region = core.island_new(128)
++         let x = core.island_make_i32(region, 2)
++         let sent = core.send_typed(core.self(), Message.moved(region))
++         return core.send_typed(core.self(), Message.moved(region))
+. refuse4 consumed value
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         let box = Box(data: core.make_u8(4))
++         let sent = core.send_typed(core.self(), Message.box(box))
++         return box.data[1]
+. refuse4 consumed value
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         return core.send_typed(core.self(), Message.moved(core.island_new(32)))
+. refuse4 must be a local value
+: main.t4
++ struct Box:
++     data: []u8
++
++ enum Message:
++     case handoff(island, []i32)
++     case box(Box)
++     case moved(island)
++
++ func main() -> Int
++ uses actors, alloc, mem, islands:
++     unsafe:
++         match core.recv_typed<Message>():
++         case Message.handoff(owner, data):
++             drop(owner)
++             return data[1]
++         case _:
++             return 0
+. refuse4 dropped island

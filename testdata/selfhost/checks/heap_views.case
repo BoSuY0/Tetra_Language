@@ -1,0 +1,239 @@
+# Exercise ownership joins and aliases.
+= owners, copies and borrowed fields on every path
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     let view = bytes.borrow()
++     bytes = (bytes)
++     let answer = view[0] as Int
++     if size == 0:
++         bytes = bytes.copy()
++     defer:
++         if size == 1:
++             drop(bytes)
++         else:
++             drop(bytes)
++     return answer
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+$ tetra run -O0 -I . input.t4
+$ tetra run -O3 -I . input.t4
+( base
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     if size == 0:
++         drop(bytes)
++         return 42
++     let value = bytes[0] as Int
++     if size == 1:
++         drop(bytes)
++     else:
++         let other = bytes
++         drop(other)
++     return value
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+)
+. base
+$ tetra run -O0 -I . input.t4
+$ tetra run -O3 -I . input.t4
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     let view = bytes.window(0, 2).borrow()
++     let clone = view.copy()
++     let next = (bytes)
++     drop(next)
++     let value = clone[0] as Int
++     drop(clone)
++     return value
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+$ tetra run -O0 -I . input.t4
+$ tetra run -O3 -I . input.t4
+. base
+~ input.t4|if size == 0:|match size:\n    case 0:
+~ input.t4|let value = bytes[0] as Int\n    if size == 1:\n        drop(bytes)\n    else:|case 1:
+~ input.t4|return value|case _:\n        drop(bytes)\n    return 42
+$ tetra run -O0 -I . input.t4
+$ tetra run -O3 -I . input.t4
+= refused uses of moved, dropped and borrowed storage
+( base2
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     let a = bytes.window(0, 1).borrow()
++     bytes = a
++     return 0
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+)
+. base2
+( refuse TEXT
+$ tetra build -I . input.t4 -o rejected
+? 1
+! {TEXT}
+x rejected
+)
+. refuse retain a borrow
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let a = bytes.borrow()\n    if size == 1:\n        bytes = core.make_u8(2)\n    \
+  return a.len
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a|var opt: []u8? = bytes\n    \
+  if let old = opt:\n        opt = none\n        return old.len
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a|defer:\n        drop(bytes)\n    \
+  bytes = core.make_u8(2)
+. refuse scheduled for drop
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a|\
+  defer:\n        if size == 1:\n            drop(bytes)
+. refuse same owner in both branches
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|return core.make_u8(2).len
+. refuse ownership target
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|return core.slice_copy_u8(core.make_u8(2))[0] as Int
+. refuse ownership target
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let packet = Packet(data: bytes)\n    drop(packet.data)\n    return bytes.len
+. refuse cannot use consumed value
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let packet = Packet(data: bytes)\n    let alias = packet\n    drop(packet)\n    \
+  return alias.data.len
+. refuse cannot use consumed value
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    \
+  bytes = a|let p = Packet(data: core.make_u8(4))\n    drop(p.data)\n    drop(p)
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let p = Packet(data: core.make_u8(4))\n    if size == 1:\n        drop(p.data)\n    \
+  return p.data.len
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a|let view = bytes.borrow()\n    \
+  let p = Packet(data: view)\n    drop(p)
+. refuse cannot drop a borrowed record
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    return 0|let next = bytes\n    \
+  drop(bytes)\n    return next[0] as Int
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a|let alias = bytes.window(0, 1)\n    \
+  drop(alias)
+. refuse cannot drop a borrowed slice
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let a = bytes.borrow()\n    let b = a\n    drop(bytes)\n    return b[0] as Int
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    \
+  return 0|let box = Packet(data: bytes)\n    drop(bytes)\n    return box.data.len
+. refuse use after move
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     let view = bytes.borrow()
++     let box = Packet(data: view)
++     let alias = box.data
++     drop(bytes)
++     return alias.len
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    return 0|\
+  if size == 1:\n        drop(bytes)\n    return bytes.len
+. refuse use after move
+: input.t4
++ module input
++
++ struct Packet:
++     data: []u8
++
++ func choose(size: Int) -> Int
++ uses mem, alloc:
++     var bytes = core.make_u8(4)
++     bytes[0] = 42
++     var result = core.make_u8(1)
++     if size == 1:
++         let temp = core.make_u8(4)
++         result = temp.borrow()
++         drop(temp)
++     return result.len
++
++ func main() -> Int
++ uses mem, alloc:
++     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
++         return 1
++     return 0
+. refuse use after move
+. base2
+~ input.t4|let a = bytes.window(0, 1).borrow()\n    bytes = a\n    return 0|\
+  while size == 1:\n        drop(bytes)\n    return 42
+. refuse outer owner in a repeated block

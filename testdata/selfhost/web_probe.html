@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Observe a finished WebAssembly program</title>
+<body><script>
+// The page of web_probe.t4. It loads modules, calls them and says what happened. It never
+// decides whether an answer is right.
+'use strict';
+const said = [];
+const say = (...words) => { said.push(words.map(word => String(word)).join(' ')); };
+const decoder = new TextDecoder('utf-8', { fatal: true });
+let root, module, app, name, text = '';
+
+// Pages read their neighbours as files. The loaders of the compiler use fetch.
+function bytes(path) {
+  const request = new XMLHttpRequest();
+  request.open('GET', new URL(path, root), false);
+  request.overrideMimeType('text/plain; charset=x-user-defined');
+  request.send();
+  return Uint8Array.from(request.responseText, c => c.charCodeAt(0) & 255);
+}
+const web = fetch;
+let fetched = [];
+globalThis.fetch = async (source, options) => {
+  const url = new URL(source.url ?? source, root);
+  if (url.protocol !== 'file:') return web(source, options);
+  fetched.push(url.pathname.split('/').at(-1));
+  return new Response(bytes(url), { headers: { 'content-type': 'application/wasm' } });
+};
+const load = path => import(new URL(path, root));
+const later = ms => new Promise(done => setTimeout(done, ms));
+// What an operation throws is an observation.
+async function attempt(label, work) {
+  try {
+    const value = await work();
+    say(label, '=', Array.isArray(value) ? value.join(' ') : value);
+    return value;
+  } catch (error) {
+    say(label, 'throws', error.name + ':', error.message.trimEnd());
+    return error;
+  }
+}
+const word = text => /^-?\d+n$/.test(text) ? BigInt(text.slice(0, -1)) :
+  Number.isNaN(Number(text)) ? text : Number(text);
+
+const view = () => new DataView(app.memory.buffer);
+const wasi = {
+  args_sizes_get: (a, b) => { view().setUint32(a, 0, true); view().setUint32(b, 0, true); return 0; },
+  fd_write(fd, vectors, count, written) {
+    let total = 0;
+    for (let i = 0; i < count; ++i) {
+      const at = view().getUint32(vectors + i * 8, true);
+      const length = view().getUint32(vectors + i * 8 + 4, true);
+      say('fd', fd, decoder.decode(new Uint8Array(app.memory.buffer, at, length)).trimEnd());
+      total += length;
+    }
+    view().setUint32(written, total, true);
+    return 0;
+  },
+  proc_exit(code) { say('exit', code); },
+};
+// Imports that a program may call without a real host. Other functions only say their name.
+const guest = {
+  'tetra_web_v0.4.0': {
+    console_log(at, length) {
+      text += decoder.decode(new Uint8Array(app.memory.buffer, at, length), { stream: true });
+    },
+    panic(code) { say('panic', code); },
+  },
+  'tetra.runtime': { scalar_trap_v1(code) { say('trap', code); } },
+  wasi_snapshot_preview1: wasi,
+};
+const steps = {
+  async module(file) {
+    name = file;
+    module = await WebAssembly.compile(bytes(file));
+    const wanted = {};
+    for (const item of WebAssembly.Module.imports(module)) {
+      wanted[item.module] ??= {};
+      wanted[item.module][item.name] = guest[item.module]?.[item.name] ??
+        (() => { say('import', item.module + '.' + item.name); return 0; });
+    }
+    text = '';
+    app = (await WebAssembly.instantiate(module, wanted)).exports;
+  },
+  // An invalid module is an observation.
+  valid(file) { say(file, WebAssembly.validate(bytes(file)) ? 'is valid' : 'is not valid'); },
+  imports(of) {
+    const all = WebAssembly.Module.imports(module).map(item => item.module + '.' + item.name);
+    for (const item of all.sort()) if (!of || item.startsWith(of + '.')) say('needs', item);
+    say(all.length, 'imports');
+  },
+  exports() {
+    for (const item of WebAssembly.Module.exports(module)) say('offers', item.name, item.kind);
+  },
+  section(of) {
+    const all = WebAssembly.Module.customSections(module, of);
+    say(all.length, 'sections', of);
+    for (const item of all) say(decoder.decode(item));
+  },
+  call(of, ...words) { return attempt(of, () => app[of](...words.map(word))); },
+  words(of) { say(of, 'takes', app[of].length); },
+  // A global of the program, and its change since the last look.
+  heap() {
+    const now = app.__tetra_heap_cursor.value;
+    say('heap', now - (steps.last?.[name] ?? now));
+    steps.last = { [name]: now };
+  },
+  memory() { say('memory', app.memory.buffer.byteLength); },
+  text() { say('text', JSON.stringify(text + decoder.decode())); text = ''; },
+  async script(file) {
+    const code = decoder.decode(bytes(file));
+    const Async = Object.getPrototypeOf(async () => {}).constructor;
+    await new Async('say', 'bytes', 'load', 'later', 'attempt', code)(
+      say, bytes, load, later, attempt);
+  },
+};
+async function observe(folder, list) {
+  root = folder;
+  for (const step of list) {
+    const words = step.split(' ');
+    if (!Object.hasOwn(steps, words[0]) || words[0] === 'last') throw Error('no step ' + step);
+    try {
+      await steps[words[0]](...words.slice(1));
+    } catch (error) {
+      said.push(step + ' fails: ' + (error.stack ?? error));
+      return '1' + said.join('\n');
+    }
+  }
+  return '0' + said.join('\n');
+}
+</script></body>

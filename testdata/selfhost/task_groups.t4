@@ -6,7 +6,7 @@ uses runtime:
     return 77
 
 // Exercise the runtime's idempotent close across separate calls. A second
-// close in the same body is a static error, tested in actor_lifetimes.mjs.
+// close in the same body is a static error, tested in checks/actor_lifetimes.case.
 func finish(group: task.group) -> Int
 uses runtime:
     return core.task_group_close(group)

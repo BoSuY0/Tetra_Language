@@ -1,0 +1,134 @@
+# Surface ownership is independent of the host call adapter.
+= a headless frame and a second close
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ func main() -> Int
++ uses alloc, mem, surface:
++     let win = s.open("one", 2, 2)
++     let handle = win.handle
++     let alias = s.Surface(handle: handle, width: 2, height: 2)
++     var frame = s.begin_frame(win)
++     var ctx = draw.DrawContext(frame: frame)
++     var pixels = ctx.frame.pixels
++     pixels[0] = 19
++     let snapshot = pixels.copy()
+\     if core.surface_present_rgba(handle, pixels, frame.width, frame.height, frame.stride) != 0\x20
+\ || s.request_redraw(alias) != 0:\n
++         return 1
++     var next = s.begin_frame(win)
++     next.pixels[0] = snapshot[0]
++     if s.present(next) != 0 || snapshot[0] != 19:
++         return 2
++     drop(snapshot)
++     return s.close(alias)
+$ tetra run -O3 -I @/. -I @/packages/tetra-surface main.t4
+"
+: main.t4
++ func main() -> Int
++ uses surface:
++     let handle = core.surface_open("raw", 2, 2)
++     let first = core.surface_close(handle)
++     let second = core.surface_close(handle)
++     if handle < 3 || first != 0 || second == 0:
++         return 1
++     return 0
+$ tetra run -O3 -I @/. -I @/packages/tetra-surface main.t4
+= refused uses of a closed surface on Linux and in Wasm
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ func main() -> Int
++ uses surface:
++     let handle = core.surface_open("wrapped", 2, 2)
++     let alias = handle
++     let win = s.Surface(handle: handle, width: 2, height: 2)
++     let status = core.surface_close(alias)
++     return s.request_redraw(win)
+( refuse TEXT
+$ tetra check --target linux-x64 -I @/. -I @/packages/tetra-surface main.t4
+? 1
+_ {TEXT}
+$ tetra check --target wasm32-web -I @/. -I @/packages/tetra-surface main.t4
+? 1
+_ {TEXT}
+)
+. refuse cannot use (consumed value|closed resource)
+( base
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ func main() -> Int
++ uses alloc, mem, surface:
++     let win = s.open("one", 2, 2)
++     let handle = win.handle
++     let alias = s.Surface(handle: handle, width: 2, height: 2)
++     var frame = s.begin_frame(win)
++     var ctx = draw.DrawContext(frame: frame)
++     var pixels = ctx.frame.pixels
++     let status = s.close(win)
++     return s.request_redraw(alias)
+)
+. base
+. refuse cannot use (consumed value|closed resource)
+. base
+~ main.t4|let status = s.close(win)\n    \
+  return s.request_redraw(alias)|let status = core.surface_close(handle)\n    \
+  return s.present(ctx.frame)
+. refuse cannot use (consumed value|closed resource)
+. base
+~ main.t4|let status = s.close(win)\n    \
+  return s.request_redraw(alias)|\
+  let status = core.surface_present_rgba(handle, pixels, frame.width, frame.height, \
+  frame.stride)\n    pixels[0] = 42\n    return status
+. refuse cannot use (consumed value|closed resource)
+. base
+~ main.t4|let status = s.close(win)\n    \
+  return s.request_redraw(alias)|let status = s.present(ctx.frame)\n    pixels[0] = 42\n    \
+  return status
+. refuse cannot use consumed value|use after move
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ struct Box:
++     event: s.Event
++
++ func main() -> Int:
++     return 0
+( refuse2 TEXT
+$ tetra check --target linux-x64 -I @/. -I @/packages/tetra-surface main.t4
+? 1
+! {TEXT}
+$ tetra check --target wasm32-web -I @/. -I @/packages/tetra-surface main.t4
+? 1
+! {TEXT}
+)
+. refuse2 Surface turn value
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ func leak(win: borrow s.Surface) -> []u8
++ uses alloc, mem, surface:
++     let frame = s.begin_frame(win)
++     return frame.pixels
++
++ func main() -> Int:
++     return 0
+. refuse2 Surface frame pixels
+: main.t4
++ module main
++ import lib.core.surface as s
++ import lib.core.draw as draw
++ enum Message:
++     case window(s.Surface)
++
++ func main() -> Int
++ uses actors:
++     let value = core.recv_typed<Message>()
++     return 0
+. refuse2 cannot cross an actor boundary

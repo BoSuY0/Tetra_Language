@@ -1,0 +1,173 @@
+# Inline metadata narrows an effects group; it never grants host permissions.
+= refused exports, permissions and operations
+: main.t4
++ @export("receive")
++ func receive(value: cap.mem) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+x rejected
+$ tetra build -O3 -o rejected main.t4
+? 1
+! {TEXT}
+x rejected
+)
+. refuse capability token
+: main.t4
++ @export("receive")
++ func receive(value: actor) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse opaque runtime handle
+: main.t4
++ @export("receive")
++ func receive(value: island) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse island handle
+: main.t4
++ @export("receive")
++ func receive(value: Int?) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse optional tags
+: main.t4
++ @export("receive")
++ func receive(value: consume Int) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse ownership marker
+: main.t4
++ @export("__tetra_private")
++ func receive(value: Int) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse reserved internal runtime
+: main.t4
++ repr(C) struct Nested:
++     token: cap.io
++
++ @export("receive")
++ func receive(value: Nested) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse capability token
+: main.t4
++ func main() -> Int
++ uses effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
+( refuse2 TEXT
+$ tetra check main.t4
+? 1
+_ {TEXT}
+x rejected
+$ tetra build -O3 -o rejected main.t4
+? 1
+_ {TEXT}
+x rejected
+)
+. refuse2 requires capsule permission 'capsule.mem'
+( base
+: main.t4
++ capsule App:
++     permissions.mem: false
++ func main() -> Int
++ uses effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
+)
+. base
+. refuse2 requires capsule permission 'capsule.mem'
+. base
+~ main.t4|false|"true"
+. refuse2 requires capsule permission 'capsule.mem'
+( base2
+: main.t4
++ capsule App:
++     permissions.io: true
++ func main() -> Int
++ uses effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
+)
+. base2
+. refuse2 requires capsule permission 'capsule.mem'
+: main.t4
++ func main() -> Int
++ uses capsule.mem, effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
+. refuse2 requires capsule permission 'capsule.mem'
+. base
+~ main.t4|capsule App:|capsule App:\n    permissions.mem: true
+. refuse duplicate capsule metadata
+. base2
+~ main.t4|permissions.io|Permissions.mem
+. refuse invalid capsule metadata
+. base
+~ main.t4|false|grant()
+. refuse must be a literal
+. base2
+~ main.t4|.io|.mem
+~ main.t4|cap.mem|cap.io
+~ main.t4|cap_mem|cap_io
+. refuse2 requires capsule permission 'capsule.io'
+. base2
+~ main.t4|.io|.mem
+~ main.t4|effects.cap|capsule
+. refuse missing uses effect
+. base2
+~ main.t4|.io|.mem
+~ main.t4|cap_mem|atomic_store_i32_acquire
+. refuse invalid atomic operation
+. base2
+~ main.t4|.io|.mem
+~ main.t4|cap_mem|atomic_load_i32_release
+. refuse invalid atomic operation
+. base2
+~ main.t4|.io|.mem
+~ main.t4|cap_mem|atomic_fence_wrong
+. refuse invalid atomic operation
+= programs with the needed permission
+. base2
+~ main.t4|.io|.mem
+$ tetra run -O3 main.t4
+: main.t4
++ func main() -> Int
++ uses effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
++
++ capsule App:
++     permissions.mem: true
+$ tetra run -O3 main.t4
+: main.t4
++ func main() -> Int
++ uses mem, effects.cap.mem:
++     unsafe:
++         let mem = core.cap_mem()
++     return 0
+$ tetra run -O3 main.t4

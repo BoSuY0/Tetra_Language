@@ -19,7 +19,8 @@
 //   k pid kills a process       p path source copies a repository file
 //     or {compiler}
 //   ~ file|old|new replaces one occurrence
-//   ( NAME ... )             names the rows between; . NAME repeats them later
+//   ( NAME PARAMETER... ... )  names the rows between; . NAME VALUE... repeats them.
+//                            {PARAMETER} is a word, the last one the rest of the line
 //   % NAME VALUE...          repeats the rows up to the next % with {NAME} replaced
 //   j path value             JSON value of stdout: names and indexes between slashes,
 //                            # counts, (none) is absent
@@ -31,6 +32,7 @@
 //   y path 600               changes a mode      l path target   creates a link
 //   e path                   removes a tree      w dir       working directory
 //   ? any|signal|timeout     fails, or ends by a signal or the time limit
+// A row other than + that ends with \ continues in the next one, after its first blanks.
 // A word of a command may be quoted; @/path is a repository file. "tetra" is the
 // compiler under test, other programs are paths in the private directory of the case.
 module case_book
@@ -932,34 +934,138 @@ uses io, link:
     return observe(size_of(first) < size_of(s.intern(paths.slice(more, 2, more.len))),
         "wrong order of sizes")
 
-var block_name: [16]Int
-var block_text: [16]Int
+var block_name: [64]Int
+var block_text: [64]Int
 var blocks: Int
 
-// % NAME VALUE... repeats the rows up to the matching % once for each value.
-func unrolled(v: w.View) -> Int
+// The rows of a block, with the values of its parameters. The last parameter
+// takes the rest of the line, the others one word each.
+func repeated(v: w.View) -> Int
+uses io:
+    let wanted = head_word(v)
+    for b in 0..<blocks:
+        let head = s.text(block_name[b])
+        if head_word(head) != wanted:
+            continue
+        var text = block_text[b]
+        var names0 = after_word(head)
+        var values = after_word(v)
+        while names0.len > 0:
+            let mark = bin.pos()
+            bin.byte0(123)
+            s.emit(head_word(names0))
+            bin.byte0(125)
+            let slot = s.capture(mark)
+            names0 = after_word(names0)
+            if names0.len == 0:
+                text = swap(text, slot, s.intern(values))
+            else:
+                text = swap(text, slot, head_word(values))
+                values = after_word(values)
+        return text
+    t.require(false, "unknown obligation block")
+    return 0
+
+// Rows of the form #=N give the next row the number N of its line in the book. A block or
+// a loop has one number, that of the row which repeats it: #=N! holds it.
+func marked(n: Int, hold: Bool) -> Int
+uses io:
+    bin.raw("#=")
+    bin.number(n)
+    if hold:
+        bin.byte0(33)
+    return bin.byte0(10)
+
+func line_number(v: w.View) -> Int:
+    var n = 0
+    var i = 2
+    while i < v.len && w.view_byte(v, i) != 33:
+        n = n * 10 + w.view_byte(v, i) - 48
+        i += 1
+    return n
+
+func number_after(v: w.View, from: Int, to: Int, first: Int) -> Int:
+    var n = first
+    var i = from
+    while i < to:
+        let end = lines.end(v, i)
+        let here = paths.slice(v, i, end)
+        if lines.prefix(here, "#="):
+            n = line_number(here)
+        else:
+            n += 1
+        i = end + 1
+    return n
+
+func continued(row0: w.View) -> Bool:
+    var count = 0
+    while count < row0.len && w.view_byte(row0, row0.len - 1 - count) == 92:
+        count += 1
+    return (count & 1) == 1 && w.view_byte(row0, 0) != 43
+
+func joined(v: w.View) -> Int
 uses io:
     let mark = bin.pos()
     var i = 0
+    var n = 0
     while i < v.len:
+        var end = lines.end(v, i)
+        var part = paths.slice(v, i, end)
+        n += 1
+        let whole = !continued(part)
+        while continued(part):
+            bin.append(paths.slice(part, 0, part.len - 1))
+            i = end + 1
+            t.require(i < v.len, "a continued row without its end")
+            while i < v.len && w.view_byte(v, i) == 32:
+                i += 1
+            end = lines.end(v, i)
+            part = paths.slice(v, i, end)
+            n += 1
+        bin.append(part)
+        bin.byte0(10)
+        if !whole:
+            marked(n + 1, false)
+        i = end + 1
+    return s.capture(mark)
+
+// % NAME VALUE... repeats the rows up to the matching % once for each value.
+func unrolled(v: w.View, outer: Bool) -> Int
+uses io:
+    let mark = bin.pos()
+    var i = 0
+    var seen = 0
+    var n = 1
+    while i < v.len:
+        n = number_after(v, seen, i, n)
+        seen = i
         let end = lines.end(v, i)
         let line0 = paths.slice(v, i, end)
         i = end + 1
+        if lines.prefix(line0, "#="):
+            if outer:
+                bin.append(line0)
+                bin.byte0(10)
+            continue
+        if outer && (lines.prefix(line0, ". ") || lines.prefix(line0, "% ")):
+            marked(n, true)
         if lines.prefix(line0, "( "):
             let from = i
             while !files.equal(paths.slice(v, i, lines.end(v, i)), ")"):
                 i = lines.end(v, i) + 1
                 t.require(i < v.len, "unfinished obligation block")
-            t.require(blocks < 16, "obligation block limit")
+            t.require(blocks < 64, "obligation block limit")
             block_name[blocks] = s.intern(paths.slice(line0, 2, line0.len))
             block_text[blocks] = s.intern(paths.slice(v, from, i))
             blocks += 1
             i += 2
+            if outer:
+                marked(number_after(v, seen, i, n), false)
             continue
         if lines.prefix(line0, ". "):
-            for b in 0..<blocks:
-                if s.intern(paths.slice(line0, 2, line0.len)) == block_name[b]:
-                    s.emit(unrolled(s.text(block_text[b])))
+            s.emit(unrolled(s.text(repeated(paths.slice(line0, 2, line0.len))), false))
+            if outer:
+                marked(n + 1, false)
             continue
         if !lines.prefix(line0, "% "):
             bin.append(line0)
@@ -999,7 +1105,9 @@ uses io:
             k += 1
             let value = s.capture(word0)
             // The body may hold more loops.
-            s.emit(unrolled(s.text(swap(block, loop_name, value))))
+            s.emit(unrolled(s.text(swap(block, loop_name, value)), false))
+        if outer:
+            marked(number_after(v, seen, i, n), false)
     return s.capture(mark)
 
 // NAME=VALUE: a program or a text that rows name as {NAME}.
@@ -1031,15 +1139,23 @@ uses io, link:
     label = path
     talking = aloud
     folder = t.path_in("w")
-    book = unrolled(s.text(paths.read(path)))
+    book = unrolled(s.text(joined(s.text(paths.read(path)))), true)
     settled = true
     let v = s.text(book)
     var at = 0
+    var held = false
+    row = 1
     while at < v.len:
         let end = lines.end(v, at)
-        row += 1
-        line(paths.slice(v, at, end))
+        let here = paths.slice(v, at, end)
         at = end + 1
+        if lines.prefix(here, "#="):
+            held = w.view_byte(here, here.len - 1) == 33
+            row = line_number(here)
+            continue
+        line(here)
+        if !held:
+            row += 1
     save()
     settle()
     quit()

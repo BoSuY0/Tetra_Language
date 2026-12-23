@@ -1,0 +1,157 @@
+# Open types across nested calls, extension methods and protocol boundaries.
+= open types with associated types
+( base
+: app/main.t4
++ struct Box<A, B, C, D>:
++     value: D
++ protocol Has:
++     type Item
++     func get(self: Self) -> Self.Item
++
++ impl <A, B, C, D> Box<A, B, C, D>: Has:
++     type Item = D
++ extension <A, B, C, D> Box<A, B, C, D>:
++     func get(self: Box<A, B, C, D>) -> D:
++         return self.value
++     func choose<U>(self: Box<A, B, C, D>, other: U) -> U:
++         let item: D = self.value
++         return other
++
++ func extract<T: Has>(v: T) -> T.Item:
++     return T.get(v)
++
++ func last<A, B, C, D>(a: A, b: B, c: C, d: D) -> D:
++     return d
++
++ func main() -> Int:
++     let x = Box<Bool, Bool, Bool, Int>(value: 42)
++     let y = Box<Bool, Bool, Bool, Bool>(value: true)
++     let f: fn(Bool, Bool, Bool, Int) -> Int = last
++     if !extract(y) || !x.choose(true):
++         return 1
++     return f(true, false, extract(y), last(1, x, y, y.choose(extract(x)))) - 42
+)
+. base
+( check
+$ {seed} check -I @/. app/main.t4
+$ {seed} run -I @/. -O0 app/main.t4
+$ {seed} run -I @/. -O3 app/main.t4
+$ tetra check app/main.t4
+$ tetra run -O0 app/main.t4
+$ tetra run -O3 app/main.t4
+)
+. check
+. base
+~ app/main.t4|= D|= Bool
+( refuse TEXT
+$ {seed} check -I @/. app/main.t4
+? 1
+$ tetra check app/main.t4
+? 1
+! {TEXT}
+)
+. refuse protocol result mismatch
+. base
+~ app/main.t4|(1, |<Int, Int, Int, Int>(1,\x20
+. refuse type mismatch
+= associated types in any order
+( base2
+: app/main.t4
++ struct Vec:
++     x: Int
++ protocol Mapping:
++     func map(self: Self, n: Self.Input) -> Self.Output
++     type Input
++     type Output
++ extension Vec:
++     func map(self: Vec, n: Int) -> Bool:
++         return self.x == n
++ impl Vec: Mapping:
++     type Output = Bool
++     type Input = Int
++ func apply<T: Mapping>(v: T, n: T.Input) -> T.Output:
++     let item: T.Input = n
++     return T.map(v, item)
++ func main() -> Int:
++     let answer: Bool = apply(Vec(x: 42), 42)
++     if answer:
++         return 0
++     return 1
+)
+. base2
+. check
+. base2
+~ app/main.t4| Input | Output\x20
+. refuse duplicate associated type
+. base2
+~ app/main.t4|    type Output = Bool\n|
+. refuse missing associated type
+. base2
+~ app/main.t4|    type Input = Int|    type Other = Int
+. refuse unknown associated type
+. base2
+~ app/main.t4|Vec,|borrow Vec,
+. refuse protocol parameter mismatch
+= asynchronous protocol methods
+: app/main.t4
++ struct Vec:
++     x: Int
++ protocol Reader:
++     async func read(self: Vec) -> Int
++ impl Vec: Reader
++ extension Vec:
++     async func read(self: Vec) -> Int:
++         return self.x
++ func main() -> Int:
++     return 0
+$ {seed} check -I @/. app/main.t4
+$ tetra check app/main.t4
+( base3
+: app/main.t4
++ struct Vec:
++     x: Int
++ protocol Reader:
++     func read(self: Vec) -> Int
++ impl Vec: Reader
++ extension Vec:
++     async func read(self: Vec) -> Int:
++         return self.x
++ func main() -> Int:
++     return 0
+)
+. base3
+. refuse protocol async marker mismatch
+. base3
+~ app/main.t4|  func read|  func read<T>
+~ app/main.t4|async |
+. refuse generic parameter count
+: app/main.t4
++ func f(x: move Int) -> Int:
++     return x
++ func main() -> Int:
++     return 0
+. refuse move requires a bare function type parameter
+= an extension in another module
+: math/core.t4
++ module math.core
++ pub struct Vec:
++     x: Int
++ pub protocol Reader:
++     func read(self: Vec) -> Int
+: math/extra.t4
++ module math.extra
++ import math.core as c
++ pub extension c.Vec:
++     func read(self: c.Vec) -> Int:
++         return self.x
+: app/main.t4
++ module app.main
++ import math.core as c
++ import math.extra as e
++ impl c.Vec: c.Reader
++ func read<T: c.Reader>(v: T) -> Int:
++     return T.read(v)
++ func main() -> Int:
++     let v = c.Vec(x: 42)
++     return read(v) - 42
+. check
