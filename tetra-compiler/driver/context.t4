@@ -200,7 +200,8 @@ uses io:
         return false
     var doc = cap.parse(file, body)
     let selected = kind == 8 && file != input
-    if selected && graph.entry_path(doc) != input && !modules.member(doc, input):
+    if selected && graph.entry_path(doc) != input && !modules.member(doc, input) &&
+       !(host.testing() && modules.borrows(doc, input)):
         host.reset_document()
         return false
     if host.automatic():
@@ -210,6 +211,25 @@ uses io:
     if selected:
         return mount(doc, input)
     return mount(doc, graph.entry(doc))
+
+// An editor worker checks one document inside its project. It never writes a
+// lock or an artifact, and a stale one must not hide the current sources.
+pub func editor(name: Int) -> Bool
+uses io:
+    let input = paths.clean(str.text(name))
+    let file = paths.discover(paths.parent(input), "Capsule.t4")
+    if file == 0:
+        return false
+    let body = paths.read(file)
+    if !full(body):
+        host.reset_document()
+        return false
+    let doc = cap.parse(file, body)
+    graph.require(doc)
+    if graph.entry_path(doc) != input && !modules.member(doc, input):
+        host.reset_document()
+        return false
+    return mount(doc, input)
 
 var roots: [128]Int
 var objects: [32]Int
@@ -221,8 +241,9 @@ uses io:
     var count = 0
     var item = cap.first(doc, cap.ARTIFACT)
     while item != 0:
-        if str.is(cap.key(item), "interface"):
-            let root = modules.interface_root(paths.join(cap.root(doc), cap.get(item, 2)))
+        let path = paths.join(cap.root(doc), cap.get(item, 2))
+        if str.is(cap.key(item), "interface") && (host.kind() != 8 || paths.kind(path) == 8):
+            let root = modules.interface_root(path)
             var i = 0
             while i < count && roots[i] != root:
                 i += 1

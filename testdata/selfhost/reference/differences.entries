@@ -380,8 +380,13 @@
 &native_obligations editor framing has exact and bounded lengths
 :cli/internal/cmd/lsp_workspace_test.go
 @TestWorkspaceLSPIncrementalNavigation
-~ranged sync, inlay hints, member completion and doc hovers are outside the editor baseline
-+  of docs/spec/policy/cli_contracts.md; backend_workspace covers cross-file lookups
+&native_obligations editor workspaces navigate and edit every module
+:cli/internal/cmd/lsp/checked_fixes_test.go
+@TestCheckedQuickFixes
+&native_obligations editor quick fixes satisfy the checked rule
+:cli/internal/cmd/lsp/ergonomics_test.go
+@TestErgonomicFormattingEdit
+&native_obligations editor formatting keeps inline guards and escapes
 :cli/internal/cmd/metadata_test.go
 @TestTargetsCommandJSON
 &native_obligations Target metadata describes every platform
@@ -5994,3 +5999,160 @@
 :cli/internal/cmd/test_command_test.go
 @TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses
 %runs only on a kernel with x32 support; native_public builds and inspects the x32 program
+:compiler/cmd/test-build-replay/trace_linux_amd64_test.go
+@TestTraceFixture
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceDriver
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:compiler/frontend/syntax/fuzz_test.go
+@FuzzParser
+&native_obligations Parser fuzz seeds are checked without a crash
+:compiler/ir/lower/model/types_test.go
+@TestOptionsExposeLoweringFlags
+~reads back fields of a private Go options structure
+:compiler/link/format/elf/elf_test.go
+@TestELFPublicationHelperProcess
+~process that a sibling test starts; it has no assertion of its own
+:compiler/runtime/httprt/http1_test.go
+@FuzzHTTPParseRequest
+~seeds a Go fuzzer of the private Go HTTP helper; native_services parses requests
+:compiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go
+@TestActorTaskMemoryIdentityCatalogV2TaggedBlocks
+~counts blocks of a private Go identity catalog
+:compiler/sema/semantics/generics/maps_test.go
+@TestCloneStringMapCopiesEntries
+~copies a private Go map
+@TestCloneFunctionTypeMapCopiesEntries
+~copies a private Go map
+:compiler/sema/semantics/regions/tree_test.go
+@TestCopyRegionVarsCopiesMap
+~copies a private Go map
+:compiler/sema/surfaceplan/persistent_workers_test.go
+@TestPersistentScratchGuardFaultChildV1
+~process that a sibling test starts; it has no assertion of its own
+:compiler/tests/memory/exact_ready_test.go
+@TestReadySoakGateV20RefusesInvalidBatch
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+@TestReadySoakGateV20LeasesRankedCPUs
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+:compiler/tests/memory/for_range_preheader_release_lifecycle_test.go
+@TestRangePreheaderShapesKeepTheirQuarantine
+~its table of shapes that the reference still refuses is empty, so it asserts nothing
+:compiler/tests/memory/iterated_owner_release_lifecycle_test.go
+@TestIteratedOwnerShapesKeepTheirQuarantine
+~its table of shapes that the reference still refuses is empty, so it asserts nothing
+:compiler/tests/memory/nested_control_flow_release_lifecycle_test.go
+@TestNestedControlFlowShapesKeepTheirQuarantine
+~its table of shapes that the reference still refuses is empty, so it asserts nothing
+:compiler/tests/memory/parallel_slots_test.go
+@TestSoakSlotAssignedMaskV13
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+:compiler/tests/memory/short_circuit_release_lifecycle_test.go
+@TestShortCircuitShapesKeepTheirQuarantine
+~its table of shapes that the reference still refuses is empty, so it asserts nothing
+:compiler/tests/memory/soak_budget_linux_test.go
+@TestSoakSlotCPUOrderV15
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+:compiler/tests/memory/soak_parameters_test.go
+@TestSoakRoundsV19
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+@TestSoakSourceV19
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+@TestSoakTierRejectsUnknownV19
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+@TestLightSoakSourceV19
+~sets the rounds, tiers and processor slots of the Go soak tests; native_lifetimes has its own
++  rounds
+:tools/cmd/verify/retired_cleaner_test.go
+@TestRetiredSlotCleanerHelper
+~process that a sibling test starts; it has no assertion of its own
+:tools/cmd/verify/retired_slots_test.go
+@TestRetiredSlotCrashHelper
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/controlseal/bootstrap_resource_v11_linux_x64_test.go
+@TestBootstrapResourceV11Helper
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/controlseal/bootstrap_resource_v14_linux_x64_test.go
+@TestBootstrapResourceV14Helper
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/controlseal/capture_worker_activation_v15_linux_x64_test.go
+@TestCSE3005CaptureWorkerActivationProcessHelperV15
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/repocmd/memory-production-smoke/main_test.go
+@TestMemoryProductionSmokeHelperProcess
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/repocmd/platform-ui-runtime-smoke/main_test.go
+@TestPlatformRuntimeTimeoutHelper
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/repocmd/validate-manifest/fuzz_test.go
+@TestValidateManifestFuzzSkipsOversizedInputs
+~checks private Go helpers of the retained Go gate
+@FuzzValidateManifestDoesNotPanic
+~seeds a Go fuzzer of a validator of the retained Go gate
+:tools/internal/repocmd/validate-test-all-summary/protected_capture_linux_test.go
+@TestProtectedCaptureChild
+~process that a sibling test starts; it has no assertion of its own
+:tools/internal/verify/evidence/path_walk_linux_amd64_test.go
+@TestAdvancedPathTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_detached_linux_amd64_test.go
+@TestTraceDetachedCase
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceDetachedTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceDetachedHelper
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_early_exit_linux_amd64_test.go
+@TestTraceEarlyExitTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go
+@TestTraceGroupStopProcTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceGroupStopTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_inputs_linux_amd64_test.go
+@TestTraceInputTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_linux_amd64_test.go
+@TestTraceLauncherEnvironmentTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceGoThreadHelper
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceRestrictedTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_modes_linux_amd64_test.go
+@TestTracePrivsTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_paths_linux_amd64_test.go
+@TestTracePathTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go
+@TestTraceNamedRefusalCase
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+@TestTraceRefusalTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/evidence/trace_scratch_linux_amd64_test.go
+@TestTraceScratchTarget
+~process that a sibling test of the Go build tracer starts; it has no assertion of its own
+:tools/internal/verify/slot/capture_parents_test.go
+@TestCanceledCaptureWaitsForWorkers
+~checks private Go helpers of the retained Go gate
+:tools/internal/verify/slot/fixture_path_test.go
+@TestTaskImageRemoverAllowList
+~checks private Go helpers of the retained Go gate
+:tools/scriptstest/release_v030/static/release_v030_gate_residual_risks_test.go
+@TestReleaseV030RunnableGateFiltersAmbientResidualRisksEnv
+~checks private Go helpers of the retained Go gate
+:tools/scriptstest/release_v10/roadmap_execution_schema_test.go
+@TestRoadmapExecutionRepositoryPathBounds
+~checks private Go helpers of the retained Go gate
+:tools/scriptstest/surface/release_current_surface_test.go
+@TestCurrentReleaseGatePathMapsV100ToV10Directory
+~checks private Go helpers of the retained Go gate

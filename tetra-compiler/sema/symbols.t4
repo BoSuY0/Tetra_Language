@@ -800,6 +800,8 @@ uses io:
 
 pub func lookup_from(caller: Int, unit: Int, t: Int) -> Int
 uses io:
+    if lex.completing(t):
+        return suggest_unit(unit)
     var id = table[bucket(unit, t)]
     if id == 0:
         return lex.unresolved(t, caller == unit)
@@ -1419,6 +1421,36 @@ uses io:
             return private_field(id, t)
         return lex.reference(t, argname(id, i), i)
     return lex.error(t, "unknown field")
+
+// A qualified name can reach the accessible declarations of its module.
+func suggest_unit(unit: Int) -> Int
+uses io:
+    for id in 1..<(globals + 1):
+        if owners[id] != unit || ids[id] <= 0 || !accessible(id):
+            continue
+        if table[bucket(unit, ids[id])] == id:
+            var item = id
+            if kind(id) == SELECTED:
+                item = values[id]
+            lex.suggest(ids[id], completion_kind(kind(item)))
+    return analysis.finish("")
+
+func completion_kind(tag: Int) -> Int:
+    if tag == 3 || tag == 7 || tag == 9 || tag == 12:
+        return 3
+    if tag == 6:
+        return 22
+    if tag == 14 || tag == ENUM_TEMPLATE:
+        return 13
+    if tag == 1:
+        return 21
+    return 6
+
+pub func suggest_fields(id: Int) -> Int:
+    for i in 0..<size(id):
+        if argname(id, i) > 0 && (owners[active] == owners[id] || !hidden(id, i)):
+            lex.suggest(argname(id, i), 5)
+    return id
 
 // A struct that marks any field 'pub' keeps the others in its module.
 func hidden(id: Int, field0: Int) -> Bool:

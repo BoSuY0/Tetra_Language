@@ -159,6 +159,68 @@ uses io:
         j += 1
     return j
 
+// Find a module under the declared roots. Zero matches any existing file.
+func declared(owner: Int, id: Int, suffix: borrow String, file: Int) -> Bool
+uses io:
+    let mark = bin.pos()
+    module_path(id)
+    bin.raw(suffix)
+    let leaf = str.capture(mark)
+    let dir = cap.root(owner)
+    var p = cap.first(owner, cap.SOURCE)
+    if p == 0:
+        for i in 0..<7:
+            if found(paths.join(paths.join(dir, graph.default_root(i)), leaf), file):
+                return true
+    while p != 0:
+        if found(paths.join(paths.join(dir, cap.key(p)), leaf), file):
+            return true
+        p = cap.next(p)
+    return false
+
+func found(path0: Int, file: Int) -> Bool
+uses io:
+    return path0 == file || file == 0 && paths.kind(path0) == 8
+
+// A test file can omit its module header. It joins the project only if it
+// imports one of the project's modules, and not a file beside the test.
+pub func borrows(owner: Int, file: Int) -> Bool
+uses io:
+    let fd = local.source(str.text(file))
+    if fd < 0:
+        return false
+    let s = host.view(0, host.read_document(fd))
+    if header(s) != 0:
+        return false
+    let key = "import "
+    var i = 0
+    while i < s.len:
+        let line = i
+        while i - line < key.len && wire.view_byte(s, i) == key[i - line] as Int:
+            i += 1
+        let first = i
+        while part(wire.view_byte(s, i)) || dotted(s, i):
+            i += 1
+        if first - line == key.len && i > first:
+            let id = str.intern(paths.slice(s, first, i))
+            let mark = bin.pos()
+            module_path(id)
+            bin.raw(".t4")
+            let beside = paths.join(paths.parent(file), str.capture(mark))
+            if paths.kind(beside) != 8 && (declared(owner, id, ".t4", 0) ||
+               declared(owner, id, ".tetra", 0)):
+                return true
+        while i < s.len && wire.view_byte(s, i) != 10:
+            i += 1
+        i += 1
+    return false
+
+func part(c: Int) -> Bool:
+    return c == 95 || c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 122
+
+func dotted(s: wire.View, i: Int) -> Bool:
+    return wire.view_byte(s, i) == 46 && part(wire.view_byte(s, i + 1))
+
 // A named source under a declared root uses that project's dependencies
 // and authority even when it is not the default executable. An unrelated
 // file in the same directory does not inherit the project's grants.
@@ -167,28 +229,12 @@ uses io:
     let fd = local.source(str.text(file))
     if fd < 0:
         return false
-    let length = host.read_document(fd)
-    let id = header(host.view(0, length))
+    let id = header(host.view(0, host.read_document(fd)))
     if id == 0:
         return false
-    let mark = bin.pos()
-    module_path(id)
     if local.ends(str.text(file), ".tetra"):
-        bin.raw(".tetra")
-    else:
-        bin.raw(".t4")
-    let suffix = str.capture(mark)
-    let dir = cap.root(owner)
-    var p = cap.first(owner, cap.SOURCE)
-    if p == 0:
-        for i in 0..<7:
-            if paths.join(paths.join(dir, graph.default_root(i)), suffix) == file:
-                return true
-    while p != 0:
-        if paths.join(paths.join(dir, cap.key(p)), suffix) == file:
-            return true
-        p = cap.next(p)
-    return false
+        return declared(owner, id, ".tetra", file)
+    return declared(owner, id, ".t4", file)
 
 pub func path(i: Int, target: Int) -> Int
 uses io:

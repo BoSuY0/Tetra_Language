@@ -28949,22 +28949,20 @@ NTestCheckCommandInterfaceOnlyDoesNotRequireMain
 NTestBuildCommandInterfaceOnlyDoesNotRequireMain
 Fcli/internal/cmd/lsp/checked_fixes_test.go
 H1fb1f052e250d2f09cddb6f63c4634b7112a6f28b0d1e09d783d93fa6381529b
-%14-100 lsp.CapsuleDocument cli/internal/cmd/lsp/checked_fixes_test.go
+%14-100 ported: native_obligations editor quick fixes satisfy the checked rule cli/internal
++ /cmd/lsp/checked_fixes_test.go
 :TestCheckedQuickFixes
 @cli/internal/cmd/lsp/checked_fixes_test.go:14
 ~0
 WTestCheckedQuickFixes
 Fcli/internal/cmd/lsp/ergonomics_test.go
 H665feda4adc23181aa5e1ee66f0a483fe0f60eb53f3a97d3e86273b33d8aaf49
-%12-14 lsp.lspFormattingEdits cli/internal/cmd/lsp/ergonomics_test.go
-%16-19 lsp.lspFormattingEdits cli/internal/cmd/lsp/ergonomics_test.go
-%22-24 lsp.lspFormattingEdits cli/internal/cmd/lsp/ergonomics_test.go
+%8-25 ported: native_obligations editor formatting keeps inline guards and escapes cli/inte
++ rnal/cmd/lsp/ergonomics_test.go
 :TestErgonomicFormattingEdit
 @cli/internal/cmd/lsp/ergonomics_test.go:8
 ~0
-~1
-~2
-ETestErgonomicFormattingEdit
+WTestErgonomicFormattingEdit
 Fcli/internal/cmd/lsp_test.go
 H9f4830353926d05aa4bc57bac4f5349496aee0ea2c6203b14dadca8b0ea1bb7a
 =
@@ -29177,9 +29175,8 @@ WTestReadLSPMessageRejectsTooLargeContentLength
 WTestReadLSPMessageReadsNormalContentLength
 Fcli/internal/cmd/lsp_workspace_test.go
 Hf0036170bf77a7ced4c4b0e0920fa46842a0d17de41e7c165470244ca1e1f76a
-%16-197 reviewed: ranged sync, inlay hints, member completion and doc hovers are outside th
-+ e editor baseline of docs/spec/policy/cli_contracts.md; backend_workspace covers cross-fil
-+ e lookups cli/internal/cmd/lsp_workspace_test.go
+%16-197 ported: native_obligations editor workspaces navigate and edit every module cli/int
++ ernal/cmd/lsp_workspace_test.go
 :TestWorkspaceLSPIncrementalNavigation
 @cli/internal/cmd/lsp_workspace_test.go:16
 ~0
@@ -44659,6 +44656,10 @@ WTestReplayRechecksImageLookupStates
 ETestReplayRejectsTamperedListing
 Fcompiler/cmd/test-build-replay/trace_linux_amd64_test.go
 Hda4709e784f3c6efc8cdfa49360bb3391abcaacd22a25167e10eaa418a2935f6
+%19-46 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own compiler/cmd/test-build-replay/trace_linux_amd64_test.go
+%48-91 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own compiler/cmd/test-build-replay/trace_linux_amd64_test.go
 %95-97 cc.tracePolicy.checkRuntimeNamespace compiler/cmd/test-build-replay/trace_linux_amd6
 + 4_test.go
 %108-110 test-build-replay.newTracePolicy.runtimeEnabled compiler/cmd/test-build-replay/tra
@@ -44674,21 +44675,23 @@ Hda4709e784f3c6efc8cdfa49360bb3391abcaacd22a25167e10eaa418a2935f6
 + amd64_test.go
 :TestTraceFixture
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:19
-LTestTraceFixture
+~0
+WTestTraceFixture
 :TestTraceDriver
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:48
-LTestTraceDriver
+~1
+WTestTraceDriver
 :TestSyscallTracerRuntimeRequiresNamespace
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:93
-~0
+~2
 ETestSyscallTracerRuntimeRequiresNamespace
 :TestSyscallTracerStartupDependsOnRuntimeNotOldCompiler
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:100
-~1
+~3
 ETestSyscallTracerStartupDependsOnRuntimeNotOldCompiler
 :TestSyscallTracerNewbornExitRequiresObservedGroupExit
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:114
-~2
+~4
 ETestSyscallTracerNewbornExitRequiresObservedGroupExit/initial_stop
 LTestSyscallTracerNewbornExitRequiresObservedGroupExit/duplicate_stop
 LTestSyscallTracerNewbornExitRequiresObservedGroupExit/exit_before_shutdown
@@ -44699,11 +44702,11 @@ LTestSyscallTracerNewbornExitRequiresObservedGroupExit/signal_is_refused
 ETestSyscallTracerNewbornExitRequiresObservedGroupExit
 :TestSyscallTracerHermeticControls
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:141
-~3
+~5
 WTestSyscallTracerHermeticControls
 :TestSyscallTracerRejectsUnclassifiedKernelCalls
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:211
-~4
+~6
 ETestSyscallTracerRejectsUnclassifiedKernelCalls/ptrace
 LTestSyscallTracerRejectsUnclassifiedKernelCalls/openat2
 LTestSyscallTracerRejectsUnclassifiedKernelCalls/io_uring
@@ -44714,7 +44717,7 @@ LTestSyscallTracerRejectsUnclassifiedKernelCalls/unknown
 ETestSyscallTracerRejectsUnclassifiedKernelCalls
 :TestSyscallTracerRejectsChangedPathAtExit
 @compiler/cmd/test-build-replay/trace_linux_amd64_test.go:234
-~5
+~7
 WTestSyscallTracerRejectsChangedPathAtExit
 Fcompiler/cmd/test-build-replay/validated_replay_test.go
 Hd7e8cc28ea9b1706e660f851d7e8d14d11619ec406db455a685a61a8f507a46e
@@ -112367,370 +112370,9 @@ H5841f65694b3a062825108df06a4f94978d58d6903deb7e293ee3ad5ef3822d0
 NTestParseArrayTypeRefInParamAndLocal
 Fcompiler/frontend/syntax/fuzz_test.go
 H199a4164caba8368ff1c1d6e68474c893d63d07e7ee1b613dbd17ed6ee66cf77
-=
-+%{ROOT}/t1|
-=
-+%{ROOT}/t1/test.tetra|
-=
--func answer() -> Int:|
--    return 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{CC}|
-=
-=
-+check|
-=
-+--diagnostics=json|
-=
-+test.tetra|
-=
-+%{ROOT}/t2|
-=
-+%{ROOT}/t2/fuzz.tetra|
-=
-+fuzz.tetra|
-=
-+%{ROOT}/t3|
-=
-+%{ROOT}/t3/app|
-=
-+%{ROOT}/t3/app/main.tetra|
-=
--module app.main|
--import app.math as math|
--func main() -> Int:|
--    return math.answer()|
-=
-+app/main.tetra|
-=
-+%{ROOT}/t4|
-=
-+%{ROOT}/t4/app|
-=
-+%{ROOT}/t4/app/main.tetra|
-=
-+%{ROOT}/t5|
-=
-+%{ROOT}/t5/test.tetra|
-=
--enum Result:|
--    case ok(Int)|
--    case empty|
--func main() -> Int:|
--    let value: Result = Result.ok(42)|
--    match value:|
--    case Result.ok(result):|
--        return result|
--    case Result.empty:|
--        return 0|
-=
-+%{ROOT}/t6|
-=
-+%{ROOT}/t6/fuzz.tetra|
-=
-+%{ROOT}/t7|
-=
-+%{ROOT}/t7/test.tetra|
-=
--func nested() -> Int:|
--    var total: Int = 0|
--    for i in 0..<4:|
--        if i == 2:|
--            continue|
--        total += i|
--    while total < 10:|
--        total += 1|
--    return total|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t8|
-=
-+%{ROOT}/t8/fuzz.tetra|
-=
-+%{ROOT}/t9|
-=
-+%{ROOT}/t9/test.tetra|
-=
--test "Привіт 🌍":|
--    expect 40 + 2 == 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t10|
-=
-+%{ROOT}/t10/fuzz.tetra|
-=
-+%{ROOT}/t11|
-=
-+%{ROOT}/t11/test.tetra|
-=
--/* before */|
--func main() -> Int: // header|
--    return 40 /* inline */ + 2|
-=
-+%{ROOT}/t12|
-=
-+%{ROOT}/t12/fuzz.tetra|
-=
-+%{ROOT}/t13|
-=
-+%{ROOT}/t13/test.tetra|
-=
--func broken() -> Int: /* unterminated|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t14|
-=
-+%{ROOT}/t14/fuzz.tetra|
-=
-+%{ROOT}/t15|
-=
-+%{ROOT}/t15/test.tetra|
-=
--func broken() -> Int:|
--	return 0|
--func keep() -> Int:|
--    return 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t16|
-=
-+%{ROOT}/t16/fuzz.tetra|
-=
-+%{ROOT}/t17|
-=
-+%{ROOT}/t17/test.tetra|
-=
--func broken() -> Int:|
--func keep() -> Int:|
--    return 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t18|
-=
-+%{ROOT}/t18/fuzz.tetra|
-=
-+%{ROOT}/t19|
-=
-+%{ROOT}/t19/test.tetra|
-=
--func broken() -> Int:|
--    return (|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t20|
-=
-+%{ROOT}/t20/fuzz.tetra|
-=
-+%{ROOT}/t21|
-=
-+%{ROOT}/t21/test.tetra|
-=
--func first() -> Int:|
--    let value: = 1|
--func second() -> Int:|
--    return|
--func keep() -> Int:|
--    return 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t22|
-=
-+%{ROOT}/t22/fuzz.tetra|
-=
-+%{ROOT}/t23|
-=
-+%{ROOT}/t23/test.tetra|
-=
--class Planned:|
--    value: Int|
--func keep() -> Int:|
--    return 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t24|
-=
-+%{ROOT}/t24/fuzz.tetra|
-=
-+%{ROOT}/t25|
-=
-+%{ROOT}/t25/test.tetra|
-=
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t26|
-=
-+%{ROOT}/t26/fuzz.tetra|
-=
-+%{ROOT}/t27|
-=
-+%{ROOT}/t27/test.tetra|
-=
--�|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t28|
-=
-+%{ROOT}/t28/fuzz.tetra|
-=
-+%{ROOT}/t29|
-=
-+%{ROOT}/t29/test.tetra|
-=
-+fn main(): i32 { return 0 }|
-=
-+%{ROOT}/t30|
-=
-+%{ROOT}/t30/fuzz.tetra|
-=
-+%{ROOT}/t31|
-=
-+%{ROOT}/t31/test.tetra|
-=
--fn f(a: i32, b: i32): i32 { return a * b + 1 }|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t32|
-=
-+%{ROOT}/t32/fuzz.tetra|
-=
-+%{ROOT}/t33|
-=
-+%{ROOT}/t33/test.tetra|
-=
-+fun main(): i32 { val x: i32 = 1 + 2; return x }|
-=
-+%{ROOT}/t34|
-=
-+%{ROOT}/t34/fuzz.tetra|
-=
-+%{ROOT}/t35|
-=
-+%{ROOT}/t35/test.tetra|
-=
-+struct S { x: i32 } fn main() -> i32 { return 0 }|
-=
-+%{ROOT}/t36|
-=
-+%{ROOT}/t36/fuzz.tetra|
-=
-+%{ROOT}/t37|
-=
-+%{ROOT}/t37/test.tetra|
-=
-+fn main() -> i32 { if (1) { return 1 } else { return 0 } return 0 }|
-=
-+%{ROOT}/t38|
-=
-+%{ROOT}/t38/fuzz.tetra|
-=
-+%{ROOT}/t39|
-=
-+%{ROOT}/t39/test.tetra|
-=
-+fn main() -> i32 { while (0) { return 1 } return 0 }|
-=
-+%{ROOT}/t40|
-=
-+%{ROOT}/t40/fuzz.tetra|
-=
-+%{ROOT}/t41|
-=
-+%{ROOT}/t41/test.tetra|
-=
-+fn main() -> i32 { return a && b || c }|
-=
-+%{ROOT}/t42|
-=
-+%{ROOT}/t42/fuzz.tetra|
-=
-+%{ROOT}/t43|
-=
-+%{ROOT}/t43/test.tetra|
-=
-+fn main() -> i32 { return 6 * 7 }|
-=
-+%{ROOT}/t44|
-=
-+%{ROOT}/t44/fuzz.tetra|
-=
-+%{ROOT}/t45|
-=
-+%{ROOT}/t45/test.tetra|
-=
--test "math":|
--    expect 40 + 2 == 42|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t46|
-=
-+%{ROOT}/t46/fuzz.tetra|
-=
-+%{ROOT}/t47|
-=
-+%{ROOT}/t47/test.tetra|
-=
--test math:|
--    expect 1 == 1|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t48|
-=
-+%{ROOT}/t48/fuzz.tetra|
-=
-+%{ROOT}/t49|
-=
-+%{ROOT}/t49/test.tetra|
-=
--test "Привіт":|
--    expect @|
--|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t50|
-=
-+%{ROOT}/t50/fuzz.tetra|
-=
-+%{ROOT}/t51|
-=
-+%{ROOT}/t51/test.tetra|
-=
-- �|
--func main() -> Int:|
--    return 0|
-=
-+%{ROOT}/t52|
-=
-+%{ROOT}/t52/fuzz.tetra|
 %25-31 cc.newLexer.nextToken compiler/frontend/syntax/fuzz_test.go
+%35-57 ported: native_obligations Parser fuzz seeds are checked without a crash compiler/fr
++ ontend/syntax/fuzz_test.go
 :FuzzLexer
 @compiler/frontend/syntax/fuzz_test.go:7
 ~0
@@ -112749,192 +112391,8 @@ LFuzzLexer/seed#11
 EFuzzLexer
 :FuzzParser
 @compiler/frontend/syntax/fuzz_test.go:35
-!m $0
-!w $1 $2 i420
-!x $3 $0 $4 i0 $5 $6 $7
-!m $8
-!w $9 $2 i420
-!x $3 $8 $4 i0 $5 $6 $10
-!m $11
-!m $12
-!w $13 $14 i420
-!x $3 $11 $4 i0 $5 $6 $15
-!m $16
-!m $17
-!w $18 $14 i420
-!x $3 $16 $4 i0 $5 $6 $15
-!m $19
-!w $20 $21 i420
-!x $3 $19 $4 i0 $5 $6 $7
-!m $22
-!w $23 $21 i420
-!x $3 $22 $4 i0 $5 $6 $10
-!m $24
-!w $25 $26 i420
-!x $3 $24 $4 i0 $5 $6 $7
-!m $27
-!w $28 $26 i420
-!x $3 $27 $4 i0 $5 $6 $10
-!m $29
-!w $30 $31 i420
-!x $3 $29 $4 i0 $5 $6 $7
-!m $32
-!w $33 $31 i420
-!x $3 $32 $4 i0 $5 $6 $10
-!m $34
-!w $35 $36 i420
-!x $3 $34 $4 i0 $5 $6 $7
-!m $37
-!w $38 $36 i420
-!x $3 $37 $4 i0 $5 $6 $10
-!m $39
-!w $40 $41 i420
-!x $3 $39 $4 i0 $5 $6 $7
-!m $42
-!w $43 $41 i420
-!x $3 $42 $4 i0 $5 $6 $10
-!m $44
-!w $45 $46 i420
-!x $3 $44 $4 i0 $5 $6 $7
-!m $47
-!w $48 $46 i420
-!x $3 $47 $4 i0 $5 $6 $10
-!m $49
-!w $50 $51 i420
-!x $3 $49 $4 i0 $5 $6 $7
-!m $52
-!w $53 $51 i420
-!x $3 $52 $4 i0 $5 $6 $10
-!m $54
-!w $55 $56 i420
-!x $3 $54 $4 i0 $5 $6 $7
-!m $57
-!w $58 $56 i420
-!x $3 $57 $4 i0 $5 $6 $10
-!m $59
-!w $60 $61 i420
-!x $3 $59 $4 i0 $5 $6 $7
-!m $62
-!w $63 $61 i420
-!x $3 $62 $4 i0 $5 $6 $10
-!m $64
-!w $65 $66 i420
-!x $3 $64 $4 i0 $5 $6 $7
-!m $67
-!w $68 $66 i420
-!x $3 $67 $4 i0 $5 $6 $10
-!m $69
-!w $70 $71 i420
-!x $3 $69 $4 i0 $5 $6 $7
-!m $72
-!w $73 $71 i420
-!x $3 $72 $4 i0 $5 $6 $10
-!m $74
-!w $75 $76 i420
-!x $3 $74 $4 i0 $5 $6 $7
-!m $77
-!w $78 $76 i420
-!x $3 $77 $4 i0 $5 $6 $10
-!m $79
-!w $80 $81 i420
-!x $3 $79 $4 i0 $5 $6 $7
-!m $82
-!w $83 $81 i420
-!x $3 $82 $4 i0 $5 $6 $10
-!m $84
-!w $85 $86 i420
-!x $3 $84 $4 i0 $5 $6 $7
-!m $87
-!w $88 $86 i420
-!x $3 $87 $4 i0 $5 $6 $10
-!m $89
-!w $90 $91 i420
-!x $3 $89 $4 i0 $5 $6 $7
-!m $92
-!w $93 $91 i420
-!x $3 $92 $4 i0 $5 $6 $10
-!m $94
-!w $95 $96 i420
-!x $3 $94 $4 i0 $5 $6 $7
-!m $97
-!w $98 $96 i420
-!x $3 $97 $4 i0 $5 $6 $10
-!m $99
-!w $100 $101 i420
-!x $3 $99 $4 i0 $5 $6 $7
-!m $102
-!w $103 $101 i420
-!x $3 $102 $4 i0 $5 $6 $10
-!m $104
-!w $105 $106 i420
-!x $3 $104 $4 i0 $5 $6 $7
-!m $107
-!w $108 $106 i420
-!x $3 $107 $4 i0 $5 $6 $10
-!m $109
-!w $110 $111 i420
-!x $3 $109 $4 i0 $5 $6 $7
-!m $112
-!w $113 $111 i420
-!x $3 $112 $4 i0 $5 $6 $10
-!m $114
-!w $115 $116 i420
-!x $3 $114 $4 i0 $5 $6 $7
-!m $117
-!w $118 $116 i420
-!x $3 $117 $4 i0 $5 $6 $10
-!m $119
-!w $120 $121 i420
-!x $3 $119 $4 i0 $5 $6 $7
-!m $122
-!w $123 $121 i420
-!x $3 $122 $4 i0 $5 $6 $10
-!m $124
-!w $125 $126 i420
-!x $3 $124 $4 i0 $5 $6 $7
-!m $127
-!w $128 $126 i420
-!x $3 $127 $4 i0 $5 $6 $10
-!m $129
-!w $130 $131 i420
-!x $3 $129 $4 i0 $5 $6 $7
-!m $132
-!w $133 $131 i420
-!x $3 $132 $4 i0 $5 $6 $10
-!m $134
-!w $135 $136 i420
-!x $3 $134 $4 i0 $5 $6 $7
-!m $137
-!w $138 $136 i420
-!x $3 $137 $4 i0 $5 $6 $10
-LFuzzParser/seed#0
-LFuzzParser/seed#1
-LFuzzParser/seed#2
-LFuzzParser/seed#3
-LFuzzParser/seed#4
-LFuzzParser/seed#5
-LFuzzParser/seed#6
-LFuzzParser/seed#7
-LFuzzParser/seed#8
-LFuzzParser/seed#9
-LFuzzParser/seed#10
-LFuzzParser/seed#11
-LFuzzParser/seed#12
-LFuzzParser/seed#13
-LFuzzParser/seed#14
-LFuzzParser/seed#15
-LFuzzParser/seed#16
-LFuzzParser/seed#17
-LFuzzParser/seed#18
-LFuzzParser/seed#19
-LFuzzParser/seed#20
-LFuzzParser/seed#21
-LFuzzParser/seed#22
-LFuzzParser/seed#23
-LFuzzParser/seed#24
-LFuzzParser/seed#25
-LFuzzParser/seed#26
-LFuzzParser
+~1
+WFuzzParser
 Fcompiler/frontend/syntax/integer_literal_test.go
 Hff78590a3aea770045d1f4b70ad7f706f2b109ae63c9607117f71600261a0894
 =
@@ -155081,6 +154539,8 @@ Hf039e44bceffa9212143a0a8f01a005d76e12efe009860e5c79e804e803222c7
 NTestExhaustiveMatchRejectsAnInvalidTag
 Fcompiler/ir/lower/model/types_test.go
 H6dbbe8e73c1f06b34a34c01a6e4c2e8ec24d837f8d0c1a7ee3a5b186620a1a7e
+%10-38 reviewed: reads back fields of a private Go options structure compiler/ir/lower/mode
++ l/types_test.go
 %41-43 model.UIBundleSchema compiler/ir/lower/model/types_test.go
 %84-86 json.Marshal cc.UILoweredBundle compiler/ir/lower/model/types_test.go
 %164-166 reflect.TypeOf.FieldByName compiler/ir/lower/model/types_test.go
@@ -155091,22 +154551,23 @@ H6dbbe8e73c1f06b34a34c01a6e4c2e8ec24d837f8d0c1a7ee3a5b186620a1a7e
 %154-156 reflect.TypeOf.FieldByName.Type compiler/ir/lower/model/types_test.go
 :TestOptionsExposeLoweringFlags
 @compiler/ir/lower/model/types_test.go:10
-LTestOptionsExposeLoweringFlags
+~0
+WTestOptionsExposeLoweringFlags
 :TestUILoweredJSONContract
 @compiler/ir/lower/model/types_test.go:40
-~0
 ~1
 ~2
 ~3
+~4
 ETestUILoweredJSONContract
 :TestUIToolkitJSONContract
 @compiler/ir/lower/model/types_test.go:103
-~4
 ~5
 ~6
 ~7
-~2
+~8
 ~3
+~4
 ETestUIToolkitJSONContract
 Fcompiler/ir/lower/net_test.go
 H0e8c71a582b0bbcc4311baced23c3c011a80c4700e01ef04a1e90c6604fb9d51
@@ -200448,6 +199909,8 @@ H2e3ec93b92460789693af7cf7fc1fdc5be061766a1e96804c758169d80cb256e
 %29-31 elf.WriteELF64LinuxX64 compiler/link/format/elf/elf_test.go
 %32-34 elf.WriteELF64LinuxX64.Error compiler/link/format/elf/elf_test.go
 %37-82 elf.WriteELF64LinuxX64 compiler/link/format/elf/elf_test.go
+%84-94 reviewed: process that a sibling test starts; it has no assertion of its own compile
++ r/link/format/elf/elf_test.go
 %98-100 elf.LinuxX64Layout.CodeOffset compiler/link/format/elf/elf_test.go
 %101-103 elf.LinuxX64Layout.DataOffset compiler/link/format/elf/elf_test.go
 %104-106 elf.LinuxX64Layout.FileSize compiler/link/format/elf/elf_test.go
@@ -200486,19 +199949,19 @@ ETestWriteELF64LinuxX64RejectsEntryOffsetOutOfRange
 WTestWriteELF64LinuxX64ReplacesRunningExecutable
 :TestELFPublicationHelperProcess
 @compiler/link/format/elf/elf_test.go:84
-LTestELFPublicationHelperProcess
+~5
+WTestELFPublicationHelperProcess
 :TestLinuxX64LayoutKeepsDataPageAligned
 @compiler/link/format/elf/elf_test.go:96
-~5
 ~6
 ~7
+~8
 ETestLinuxX64LayoutKeepsDataPageAligned
 :TestWriteELF32LinuxX32HeaderContract
 @compiler/link/format/elf/elf_test.go:109
 !m $0
 !s $1 i1
 !r $1 i0
-~8
 ~9
 ~10
 ~11
@@ -200507,24 +199970,25 @@ ETestLinuxX64LayoutKeepsDataPageAligned
 ~14
 ~15
 ~16
+~17
 ETestWriteELF32LinuxX32HeaderContract
 :TestWriteELF32LinuxX86HeaderContract
 @compiler/link/format/elf/elf_test.go:185
 !m $0
 !r $2 i0
-~17
 ~18
 ~19
 ~20
 ~21
 ~22
+~23
 ETestWriteELF32LinuxX86HeaderContract
 :TestWriteELF32LinuxX32RejectsInvalidImage
 @compiler/link/format/elf/elf_test.go:232
 !m $0
 !m $3
-~23
 ~24
+~25
 ETestWriteELF32LinuxX32RejectsInvalidImage
 Fcompiler/link/format/elf/frozen_linux_x64_test.go
 Hd8825f1292eee53284f80cce05345353b2190de3bee90a68ae45d03f20155fcf
@@ -223661,3 +223125,192 @@ LTestStartupLocatorPublicationV2RejectsDescriptorAndPayload/bad_provider_join
 LTestStartupLocatorPublicationV2RejectsDescriptorAndPayload/bad_leaf_join
 LTestStartupLocatorPublicationV2RejectsDescriptorAndPayload/current_linker_actor_absent
 ETestStartupLocatorPublicationV2RejectsDescriptorAndPayload
+Fcompiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go
+Ha3728fc28acdeed2ea22925b28632ae92708c825b431945719dcb95adddbc079
+=
++%{ROOT}/t1|
+=
++%{ROOT}/t2|
+=
++%{ROOT}/t3|
+=
++%{ROOT}/t4|
+=
++%{ROOT}/t5|
+=
++%{ROOT}/t6|
+=
++%{ROOT}/t7|
+=
++%{ROOT}/t8|
+=
++%{ROOT}/t9|
+=
++%{ROOT}/t10|
+=
++%{ROOT}/t11|
+=
++%{ROOT}/t12|
+=
++%{ROOT}/t13|
+%67-69 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%71-73 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%74-76 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%40-42 actorprogram.BuildProviderDirectoryV2 compiler/runtime/buildruntime/actorprogramrt/p
++ rovider_directory_linux_amd64_test.go
+%193-195 actorprogram.CurrentAuthorityV1 compiler/runtime/buildruntime/actorprogramrt/runti
++ me_locator_linux_amd64_test.go
+%197-199 runtimeabi.MemoryRuntimeOwnerContractDigestV2 compiler/runtime/buildruntime/actorp
++ rogramrt/runtime_locator_linux_amd64_test.go
+%201-203 runtimeabi.MemoryActorTaskCompositeLayoutDigestV1Hex compiler/runtime/buildruntime
++ /actorprogramrt/runtime_locator_linux_amd64_test.go
+%47-49 cc.RuntimeLocatorV2.PageBytes compiler/runtime/buildruntime/actorprogramrt/provider_
++ directory_linux_amd64_test.go
+%33-35 actorprogram.CurrentAuthorityV1 compiler/runtime/buildruntime/actorprogramrt/program
++ _row_linux_amd64_test.go
+%30-38 cc.programRegistryForTestV2 compiler/runtime/buildruntime/actorprogramrt/program_row
++ _linux_amd64_test.go
+%51-57 cc.mixedProgramRegistryForTestV2 compiler/runtime/buildruntime/actorprogramrt/progra
++ m_registry_linux_amd64_test.go
+%34-36 actorprogram.ParseActorTaskProgramRegistryV1 compiler/runtime/buildruntime/actorprog
++ ramrt/leaf_directory_linux_amd64_test.go
+%29-37 cc.leafDirectoryFixtureAtV2 compiler/runtime/buildruntime/actorprogramrt/leaf_direct
++ ory_linux_amd64_test.go
+%258-259 cc.zeroLocatorBytesForTestV2 compiler/runtime/buildruntime/actorprogramrt/runtime_
++ locator_linux_amd64_test.go
+%58-60 actorprogram.ParseRuntimeLocatorPageV2 compiler/runtime/buildruntime/actorprogramrt/
++ startup_payload_join_linux_amd64_test.go
+%177-179 cc.nativeEmitterV2.finish compiler/runtime/buildruntime/actorprogramrt/startup_pay
++ load_join_linux_amd64_test.go
+%18-19 cc.nativeSegmentsELFForTestV2 compiler/runtime/buildruntime/actorprogramrt/probe_lin
++ ux_amd64_test.go
+%145-191 cc.runStartupPayloadFixtureV2 compiler/runtime/buildruntime/actorprogramrt/startup
++ _payload_join_linux_amd64_test.go
+%83-85 actorprogramrt.BuildStartupPreAdmissionChecksV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%86-88 actorprogramrt.BuildStartupPreAdmissionChecksV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%41-43 runtimeabi.MemoryTypedOwnerArenaDescriptorForClassV2 compiler/runtime/buildruntime/a
++ ctorprogramrt/startup_authority_linux_amd64_test.go
+%29-30 cc.newWorkerFixtureV2 compiler/runtime/buildruntime/actorprogramrt/worker_identity_l
++ inux_amd64_test.go
+%307-343 cc.runStartupFixtureV2 compiler/runtime/buildruntime/actorprogramrt/startup_author
++ ity_linux_amd64_test.go
+%96-98 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
++ rogramrt/startup_payload_join_linux_amd64_test.go
+%127-129 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/acto
++ rprogramrt/startup_payload_join_linux_amd64_test.go
+:TestStartupImmutableJoinV2Native
+@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:65
+!m $0
+~0
+~1
+~2
+~3
+~4
+~5
+~6
+~7
+~8
+~9
+~10
+~11
+~12
+~13
+~14
+~15
+~16
+~17
+ETestStartupImmutableJoinV2Native
+:TestStartupPreAdmissionChecksV2BoundAndEntries
+@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:81
+!m $0
+~18
+~19
+~20
+~21
+~22
+~3
+~4
+~5
+~6
+~7
+~8
+~9
+~10
+~11
+~12
+~13
+~14
+~15
+~16
+~17
+ETestStartupPreAdmissionChecksV2BoundAndEntries
+:TestStartupImmutableJoinV2RejectsBytes
+@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:94
+!m $0
+!m $1
+!m $2
+!m $3
+!m $4
+!m $5
+!m $6
+!m $7
+!m $8
+!m $9
+!m $10
+!m $11
+!m $12
+~23
+~3
+~4
+~5
+~6
+~7
+~8
+~9
+~10
+~11
+~12
+~13
+~14
+~15
+~16
+~17
+ETestStartupImmutableJoinV2RejectsBytes/registry
+LTestStartupImmutableJoinV2RejectsBytes/provider
+LTestStartupImmutableJoinV2RejectsBytes/leaf
+LTestStartupImmutableJoinV2RejectsBytes/proof_plan
+LTestStartupImmutableJoinV2RejectsBytes/proof_registry
+LTestStartupImmutableJoinV2RejectsBytes/proof_digest
+LTestStartupImmutableJoinV2RejectsBytes/note_actor_ABI
+LTestStartupImmutableJoinV2RejectsBytes/note_shape
+LTestStartupImmutableJoinV2RejectsBytes/note_plan
+LTestStartupImmutableJoinV2RejectsBytes/note_union
+LTestStartupImmutableJoinV2RejectsBytes/note_row_count
+LTestStartupImmutableJoinV2RejectsBytes/note_tail
+LTestStartupImmutableJoinV2RejectsBytes/note_digest
+ETestStartupImmutableJoinV2RejectsBytes
+:TestStartupImmutableJoinV2RequiresPlanOrigin
+@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:125
+!m $0
+~24
+~3
+~4
+~5
+~6
+~7
+~8
+~9
+~10
+~11
+~12
+~13
+~14
+~15
+~16
+~17
+ETestStartupImmutableJoinV2RequiresPlanOrigin

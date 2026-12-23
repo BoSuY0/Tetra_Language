@@ -51,7 +51,7 @@ uses alloc, io, islands, mem:
             return session
         if analysis.formatting():
             return format.source()
-        catalog.register(0)
+        catalog.register(host.editor_source())
     else:
         if !context.prepare():
             capsule = host.manifest()

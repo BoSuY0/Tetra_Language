@@ -163,6 +163,61 @@ pub func declaration(doc: wire.View, at: Int, limit: Int) -> Int:
         i += 1
     return i
 
+func line_end(doc: wire.View, at: Int) -> Int:
+    var i = at
+    while i < doc.len && wire.view_byte(doc, i) != 10:
+        i += 1
+    return i
+
+func line_text(doc: wire.View, first: Int, last: Int) -> Int:
+    for i in first..<last:
+        let c = wire.view_byte(doc, i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        if c >= 32:
+            bin.byte0(c)
+    return last
+
+func begins(doc: wire.View, at: Int, key: borrow String) -> Bool:
+    for i in 0..<key.len:
+        if wire.view_byte(doc, at + i) != key[i] as Int:
+            return false
+    return true
+
+// The effects on the next line and the comment above complete a declaration.
+pub func notes(doc: wire.View, at: Int) -> Int:
+    var i = line_end(doc, at) + 1
+    while wire.view_byte(doc, i) == 32:
+        i += 1
+    if begins(doc, i, "uses "):
+        bin.raw("\\n    ")
+        line_text(doc, i, line_end(doc, i))
+    var first = at
+    while first > 0 && wire.view_byte(doc, first - 1) != 10:
+        first -= 1
+    let line = first
+    while first > 0:
+        var up = first - 1
+        while up > 0 && wire.view_byte(doc, up - 1) != 10:
+            up -= 1
+        var start = up
+        while wire.view_byte(doc, start) == 32:
+            start += 1
+        if !begins(doc, start, "///"):
+            break
+        first = up
+    if first < line:
+        bin.raw("\\n")
+    while first < line:
+        while wire.view_byte(doc, first) == 32:
+            first += 1
+        first += 3
+        if wire.view_byte(doc, first) == 32:
+            first += 1
+        bin.raw("\\n")
+        first = line_text(doc, first, line_end(doc, first)) + 1
+    return first
+
 pub func name(doc: wire.View, first: Int, last: Int) -> Int:
     var i = first
     while i < last:

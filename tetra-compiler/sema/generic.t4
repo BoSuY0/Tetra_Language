@@ -314,7 +314,7 @@ uses io:
 
 // A method can return another instance of the same generic type. Only specialize
 // when a concrete receiver needs method lookup or conformance checking.
-func prepare(ty: Int) -> Int
+pub func prepare(ty: Int) -> Int
 uses io:
     if !sym.record(ty) || extensions == 0:
         return ty
@@ -379,7 +379,8 @@ uses io:
 
 pub func resolve(unit: Int, ty: Int, name: Int) -> Int
 uses io:
-    return methods.resolve(unit, prepare(ty), name)
+    let id = methods.resolve(unit, prepare(ty), name)
+    return lex.reference(name, sym.token(id), id)
 
 func position_of(id: Int, t: Int) -> Int:
     let start = sym.formal_start(id)

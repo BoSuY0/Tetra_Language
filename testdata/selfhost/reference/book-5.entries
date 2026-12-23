@@ -121580,6 +121580,8 @@ ETestTestAllAuditRecordsAndReplaysBoundFailure
 WTestTestAllAuditReplaySuccessCannotReplaceFailure
 Ftools/cmd/verify/retired_cleaner_test.go
 H39964c39a647fb0779d5d3050799d7d0839418e3bbf7893bf0ba091e4d63142e
+%21-77 reviewed: process that a sibling test starts; it has no assertion of its own tools/c
++ md/verify/retired_cleaner_test.go
 %29-32 cc.newRetiredSlotFixture tools/cmd/verify/retired_slots_test.go
 %82-150 legacy tool: function context.WithValue tools/cmd/verify/retired_cleaner_test.go
 %156-166 legacy tool: operands of | tools/cmd/verify/retired_cleaner_test.go
@@ -121587,26 +121589,27 @@ H39964c39a647fb0779d5d3050799d7d0839418e3bbf7893bf0ba091e4d63142e
 %251-276 verify.spawnRetiredCleaner tools/cmd/verify/retired_cleaner_test.go
 :TestRetiredSlotCleanerHelper
 @tools/cmd/verify/retired_cleaner_test.go:21
-LTestRetiredSlotCleanerHelper
+~0
+WTestRetiredSlotCleanerHelper
 :TestRetiredSlotDetachedCleaner
 @tools/cmd/verify/retired_cleaner_test.go:79
-~0
 ~1
+~2
 ETestRetiredSlotDetachedCleaner
 :TestRetiredSlotCleanerSingleInstance
 @tools/cmd/verify/retired_cleaner_test.go:153
-~0
-~2
+~1
+~3
 ETestRetiredSlotCleanerSingleInstance
 :TestRetiredSlotHeadroomWaitsForDetachedCleaner
 @tools/cmd/verify/retired_cleaner_test.go:169
-~0
-~3
+~1
+~4
 ETestRetiredSlotHeadroomWaitsForDetachedCleaner
 :TestRetiredSlotRecoverySpawnsWithoutWaiting
 @tools/cmd/verify/retired_cleaner_test.go:248
-~0
-~4
+~1
+~5
 ETestRetiredSlotRecoverySpawnsWithoutWaiting
 Ftools/cmd/verify/retired_owners_test.go
 He2c0033bf6df1ee436bbe19757ac5289d7b3802152af522730c2cd17f0800934
@@ -121649,6 +121652,8 @@ H52a85482611c203eeefbe9c6b5a913394fdb40f81864bc7a60a1a48ae9b57283
 %234-239 cc.heldSlot tools/cmd/verify/retired_slots_test.go
 %247-260 legacy tool: function context.WithValue tools/cmd/verify/retired_slots_test.go
 %268-303 verify.retiredBase tools/cmd/verify/retired_slots_test.go
+%306-321 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /cmd/verify/retired_slots_test.go
 %326-392 verify.retiredBase tools/cmd/verify/retired_slots_test.go
 %398-422 verify.retiredBase tools/cmd/verify/retired_slots_test.go
 %430-432 verify.tryReserve tools/cmd/verify/retired_slots_test.go
@@ -121695,32 +121700,33 @@ ETestRetiredSlotSealedAndUnsealed
 ETestRetiredSlotCrashBeforeRename
 :TestRetiredSlotCrashHelper
 @tools/cmd/verify/retired_slots_test.go:306
-LTestRetiredSlotCrashHelper
+~11
+WTestRetiredSlotCrashHelper
 :TestRetiredSlotRecoveryAfterProcessDeath
 @tools/cmd/verify/retired_slots_test.go:323
 ~0
-~11
+~12
 ETestRetiredSlotRecoveryAfterProcessDeath
 :TestRetiredSlotRecoveryRejectsChangedIdentity
 @tools/cmd/verify/retired_slots_test.go:395
 ~0
-~12
+~13
 ETestRetiredSlotRecoveryRejectsChangedIdentity
 :TestRetiredSlotReserveTiming
 @tools/cmd/verify/retired_slots_test.go:425
 ~0
-~13
 ~14
 ~15
+~16
 ETestRetiredSlotReserveTiming
 :TestRetiredSlotMetadataHeadroomWait
 @tools/cmd/verify/retired_slots_test.go:457
 !m $0
-~16
+~17
 ETestRetiredSlotMetadataHeadroomWait
 :TestRetiredSlotHeadroomWaitBeforeRefusal
 @tools/cmd/verify/retired_slots_test.go:502
-~17
+~18
 WTestRetiredSlotHeadroomWaitBeforeRefusal
 Ftools/cmd/verify/reuse_test.go
 Hdfba1e897aa74d23f1ac780b7063ea194b8acb95c732acbe9c85d68a7e60dc89
@@ -122750,13 +122756,16 @@ Ftools/internal/controlseal/bootstrap_resource_v11_linux_x64_test.go
 H4f081e17e2dd0e42fe4b4f9435c01617cac86f0e207a8e126db428202aa76bb0
 %19-163 legacy tool: command method .StdinPipe tools/internal/controlseal/bootstrap_resourc
 + e_v11_linux_x64_test.go
+%166-172 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /internal/controlseal/bootstrap_resource_v11_linux_x64_test.go
 :TestCSE3002BootstrapCapabilityResourceMaterializationV11UsesKernelObjects
 @tools/internal/controlseal/bootstrap_resource_v11_linux_x64_test.go:16
 ~0
 ETestCSE3002BootstrapCapabilityResourceMaterializationV11UsesKernelObjects
 :TestBootstrapResourceV11Helper
 @tools/internal/controlseal/bootstrap_resource_v11_linux_x64_test.go:166
-LTestBootstrapResourceV11Helper
+~1
+WTestBootstrapResourceV11Helper
 Ftools/internal/controlseal/bootstrap_resource_v11_test.go
 Heebf0663ebacd8e052fffb37e1ce24a9a295b5c522130063a4eee3b172a54545
 =
@@ -122779,13 +122788,16 @@ Ftools/internal/controlseal/bootstrap_resource_v14_linux_x64_test.go
 H2d316305819a410bfd6a204e1d85fd1697028f6e95943552b757238814ae8546
 %19-163 legacy tool: command method .StdinPipe tools/internal/controlseal/bootstrap_resourc
 + e_v14_linux_x64_test.go
+%166-172 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /internal/controlseal/bootstrap_resource_v14_linux_x64_test.go
 :TestCSE3002BootstrapCapabilityResourceMaterializationV14UsesKernelObjects
 @tools/internal/controlseal/bootstrap_resource_v14_linux_x64_test.go:16
 ~0
 ETestCSE3002BootstrapCapabilityResourceMaterializationV14UsesKernelObjects
 :TestBootstrapResourceV14Helper
 @tools/internal/controlseal/bootstrap_resource_v14_linux_x64_test.go:166
-LTestBootstrapResourceV14Helper
+~1
+WTestBootstrapResourceV14Helper
 Ftools/internal/controlseal/bootstrap_transaction_v10_linux_x64_test.go
 H54f7274d1396aeec221f176cb5a03a285d99087c12e21f6a3359352bd5c6d772
 %16-157 controlseal.CanonicalControlSealDescriptorRowsV1 tools/internal/controlseal/bootstr
@@ -123390,6 +123402,8 @@ H58464db33d3f8a9ca5f1d1168c016248f34cafd73f6f654e964da68f6cde0442
 + vation_v15_linux_x64_test.go
 %249-143 legacy tool: library argument count tools/internal/controlseal/capture_worker_acti
 + vation_v15_linux_x64_test.go
+%146-223 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /internal/controlseal/capture_worker_activation_v15_linux_x64_test.go
 :TestCSE3005CaptureWorkerActivationV15AcceptsBothArrivalOrders
 @tools/internal/controlseal/capture_worker_activation_v15_linux_x64_test.go:18
 ~0
@@ -123406,7 +123420,8 @@ ETestCSE3005CaptureWorkerActivationV15AcceptsBothArrivalOrders
 ETestCSE3005CaptureWorkerActivationV15RejectsBrokenPredecessorLinks
 :TestCSE3005CaptureWorkerActivationProcessHelperV15
 @tools/internal/controlseal/capture_worker_activation_v15_linux_x64_test.go:146
-LTestCSE3005CaptureWorkerActivationProcessHelperV15
+~4
+WTestCSE3005CaptureWorkerActivationProcessHelperV15
 Ftools/internal/controlseal/capture_worker_activation_v85_test.go
 H16cbcb1f978e18bcb5d067cb2f825a675c1483a2e560e86018448d23737784fe
 %21-23 reflect.TypeOf.FieldByName tools/internal/controlseal/capture_worker_activation_v85_
@@ -128848,6 +128863,8 @@ H4b3b75e4073e868ee28abfc11f525fc51f64f8f6a3b67b4c168f658f5d8d0f2a
 + -smoke/main_test.go
 %830-832 memory-production-smoke.runCommand.output tools/internal/repocmd/memory-production
 + -smoke/main_test.go
+%835-853 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /internal/repocmd/memory-production-smoke/main_test.go
 %889-894 cc.BenchmarkReport.MeasurementArtifact tools/internal/repocmd/memory-production-sm
 + oke/main_test.go
 :TestBuildReportProducesValidMemoryProductionEvidence
@@ -128989,10 +129006,11 @@ ETestValidateRawSliceGatewayCorrelationAcceptsRuntimeAndReportEvidence
 ETestRunCommandKeepsBoundedOutputTailForSpam
 :TestMemoryProductionSmokeHelperProcess
 @tools/internal/repocmd/memory-production-smoke/main_test.go:835
-LTestMemoryProductionSmokeHelperProcess
+~59
+WTestMemoryProductionSmokeHelperProcess
 :TestRequiredPassingBenchmarksClassifySmallHeapEvidence
 @tools/internal/repocmd/memory-production-smoke/main_test.go:874
-~59
+~60
 ETestRequiredPassingBenchmarksClassifySmallHeapEvidence
 Ftools/internal/repocmd/native-ui-runtime-smoke/main_test.go
 H3722131765029cca2eba32641ee338c036fc6a52f6171bb76bd7e6097d97f3f1
@@ -129236,6 +129254,8 @@ H2d263fb9bf2ba02a333f1e3e1f839b5df7f9beaa3cde8cf0f9b92f2916a79691
 + ols/internal/repocmd/platform-ui-runtime-smoke/main_test.go
 %215-217 platform-ui-runtime-smoke.buildPlatformUIRuntimeReportWithRunner tools/internal/re
 + pocmd/platform-ui-runtime-smoke/main_test.go
+%220-235 reviewed: process that a sibling test starts; it has no assertion of its own tools
++ /internal/repocmd/platform-ui-runtime-smoke/main_test.go
 %281-283 platform-ui-runtime-smoke.buildPlatformUIRuntimeReport tools/internal/repocmd/plat
 + form-ui-runtime-smoke/main_test.go
 %270-272 platform-ui-runtime-smoke.buildPlatformUIRuntimeReport tools/internal/repocmd/plat
@@ -129292,13 +129312,14 @@ ETestBuildPlatformUIRuntimeReportFailsWhenOSBackedWindowProbeFails
 ETestPlatformRuntimeChildTimeoutIsBounded
 :TestPlatformRuntimeTimeoutHelper
 @tools/internal/repocmd/platform-ui-runtime-smoke/main_test.go:220
-LTestPlatformRuntimeTimeoutHelper
+~26
+WTestPlatformRuntimeTimeoutHelper
 :TestBuildPlatformUIRuntimeReportBlocksOnWrongHost
 @tools/internal/repocmd/platform-ui-runtime-smoke/main_test.go:276
-~26
 ~27
 ~28
 ~29
+~30
 ETestBuildPlatformUIRuntimeReportBlocksOnWrongHost
 Ftools/internal/repocmd/ram-contract-fuzz-short/main_test.go
 Hab0dd136ebe7eb375cc84a2636f4bc12599882dfed66722321a25130092f41c7
@@ -135603,21 +135624,23 @@ WTestValidateLSPStdioRejectsDuplicateDocumentSymbolResponse
 WTestValidateLSPStdioRejectsDuplicateShutdownResponse
 Ftools/internal/repocmd/validate-manifest/fuzz_test.go
 Hd4aff52432254b02daadbde68c5e2f30ec407c1e7268f4fa54a2bb57d816b7cd
+%11-22 reviewed: checks private Go helpers of the retained Go gate tools/internal/repocmd/v
++ alidate-manifest/fuzz_test.go
+%24-41 reviewed: seeds a Go fuzzer of a validator of the retained Go gate tools/internal/re
++ pocmd/validate-manifest/fuzz_test.go
 %55-57 validate-manifest.validateManifest tools/internal/repocmd/validate-manifest/fuzz_tes
 + t.go
 :TestValidateManifestFuzzSkipsOversizedInputs
 @tools/internal/repocmd/validate-manifest/fuzz_test.go:11
-LTestValidateManifestFuzzSkipsOversizedInputs
+~0
+WTestValidateManifestFuzzSkipsOversizedInputs
 :FuzzValidateManifestDoesNotPanic
 @tools/internal/repocmd/validate-manifest/fuzz_test.go:24
-LFuzzValidateManifestDoesNotPanic/seed#0
-LFuzzValidateManifestDoesNotPanic/seed#1
-LFuzzValidateManifestDoesNotPanic/seed#2
-LFuzzValidateManifestDoesNotPanic/seed#3
-LFuzzValidateManifestDoesNotPanic
+~1
+WFuzzValidateManifestDoesNotPanic
 :TestManifestNegativePropertySuite
 @tools/internal/repocmd/validate-manifest/fuzz_test.go:43
-~0
+~2
 ETestManifestNegativePropertySuite/missing_compiler
 LTestManifestNegativePropertySuite/targets_null
 LTestManifestNegativePropertySuite/builtins_null
@@ -142564,9 +142587,12 @@ H0d5eb372567952943fb0d103778f8f146753c4159990eea3f952a3e74866c6d5
 NTestOwnerCaptureSpoolToRetainedWrapperComparison
 Ftools/internal/repocmd/validate-test-all-summary/protected_capture_linux_test.go
 H01581b642fe5565dfb9b4acbaa0402c78c3c08efd688977fcb6bc6c6d8d65a02
+%18-137 reviewed: process that a sibling test starts; it has no assertion of its own tools/
++ internal/repocmd/validate-test-all-summary/protected_capture_linux_test.go
 :TestProtectedCaptureChild
 @tools/internal/repocmd/validate-test-all-summary/protected_capture_linux_test.go:18
-LTestProtectedCaptureChild
+~0
+WTestProtectedCaptureChild
 Ftools/internal/repocmd/validate-test-all-summary/protected_github_custody_linux_test.go
 Had37c2cbbc887c3e2e7400741857cbca55d9e353189ef2c0a36856f39295ac22
 %32-65 cc.newProtectedV3Fixture tools/internal/repocmd/validate-test-all-summary/protected_
@@ -149940,6 +149966,8 @@ H749688afe5847662cc5bf776409e4d9891ca2b09d7e98bd0d3be672d23663dc2
 + nternal/verify/evidence/path_walk_linux_amd64_test.go
 %39-87 legacy tool: library argument count tools/internal/verify/evidence/path_walk_linux_a
 + md64_test.go
+%90-127 reviewed: process that a sibling test of the Go build tracer starts; it has no asse
++ rtion of its own tools/internal/verify/evidence/path_walk_linux_amd64_test.go
 :TestTraceWalkPathParentAfterSymlink
 @tools/internal/verify/evidence/path_walk_linux_amd64_test.go:16
 ~0
@@ -149950,7 +149978,8 @@ WTestTraceWalkPathParentAfterSymlink
 ETestTraceDescriptorPathsAndSockets
 :TestAdvancedPathTarget
 @tools/internal/verify/evidence/path_walk_linux_amd64_test.go:90
-LTestAdvancedPathTarget
+~2
+WTestAdvancedPathTarget
 Ftools/internal/verify/evidence/run_test.go
 Hd05dfd9fcf9a2dd73b0d5cd3b727a1decce7ee62cf08b9e838ce58f5b117384e
 =
@@ -150173,6 +150202,12 @@ H146efca99195d10e493c7a70e7eba0e9d76d41a66da2c1a3a38191f2596572ee
 %17-74 reviewed: validates or drives the retained Go reference gate under tools/, which the
 +  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/i
 + nternal/verify/evidence/trace_detached_linux_amd64_test.go
+%76-180 reviewed: process that a sibling test of the Go build tracer starts; it has no asse
++ rtion of its own tools/internal/verify/evidence/trace_detached_linux_amd64_test.go
+%182-367 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_detached_linux_amd64_test.go
+%369-369 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_detached_linux_amd64_test.go
 %373-399 legacy tool: library argument count tools/internal/verify/evidence/trace_detached_
 + linux_amd64_test.go
 %403-422 legacy tool: os function Create tools/internal/verify/evidence/trace_detached_linu
@@ -150183,18 +150218,21 @@ H146efca99195d10e493c7a70e7eba0e9d76d41a66da2c1a3a38191f2596572ee
 WTestTraceDetachedChildren
 :TestTraceDetachedCase
 @tools/internal/verify/evidence/trace_detached_linux_amd64_test.go:76
-LTestTraceDetachedCase
+~1
+WTestTraceDetachedCase
 :TestTraceDetachedTarget
 @tools/internal/verify/evidence/trace_detached_linux_amd64_test.go:182
-LTestTraceDetachedTarget
+~2
+WTestTraceDetachedTarget
 :TestTraceDetachedHelper
 @tools/internal/verify/evidence/trace_detached_linux_amd64_test.go:369
-LTestTraceDetachedHelper
+~3
+WTestTraceDetachedHelper
 :TestDetachedIdentityPins
 @tools/internal/verify/evidence/trace_detached_linux_amd64_test.go:371
 !m $0
-~1
-~2
+~4
+~5
 ETestDetachedIdentityPins/process_exit
 ETestDetachedIdentityPins/created_inode
 ETestDetachedIdentityPins
@@ -150206,6 +150244,8 @@ H17326d0aa592f7eb5a574d091e05539eacb9615f31ae30c4c18952abfad691b8
 + 64_test.go
 %203-205 evidence.earlyThreadExit tools/internal/verify/evidence/trace_early_exit_linux_amd
 + 64_test.go
+%210-230 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_early_exit_linux_amd64_test.go
 :TestTraceEarlyExitOrdering
 @tools/internal/verify/evidence/trace_early_exit_linux_amd64_test.go:22
 ~0
@@ -150226,13 +150266,18 @@ LTestEarlyThreadExitAttribution/reused_identity
 ETestEarlyThreadExitAttribution
 :TestTraceEarlyExitTarget
 @tools/internal/verify/evidence/trace_early_exit_linux_amd64_test.go:210
-LTestTraceEarlyExitTarget
+~3
+WTestTraceEarlyExitTarget
 Ftools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go
 H1be47cc58bf435e4b05338f912abd18fcf2b1c015485ad80d7b45612801d7493
 %19-37 legacy tool: library argument count tools/internal/verify/evidence/trace_group_stop_
 + linux_amd64_test.go
 %41-65 legacy tool: library argument count tools/internal/verify/evidence/trace_group_stop_
 + linux_amd64_test.go
+%68-96 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go
+%98-129 reviewed: process that a sibling test of the Go build tracer starts; it has no asse
++ rtion of its own tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go
 :TestTraceGroupStop
 @tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go:18
 ~0
@@ -150243,32 +150288,43 @@ ETestTraceGroupStop
 ETestTraceGroupStopProcStatus
 :TestTraceGroupStopProcTarget
 @tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go:68
-LTestTraceGroupStopProcTarget
+~2
+WTestTraceGroupStopProcTarget
 :TestTraceGroupStopTarget
 @tools/internal/verify/evidence/trace_group_stop_linux_amd64_test.go:98
-LTestTraceGroupStopTarget
+~3
+WTestTraceGroupStopTarget
 Ftools/internal/verify/evidence/trace_inputs_linux_amd64_test.go
 Hcdbd6a37966a6a64ae15f4010e0e41b5169a6b8239fc70fbfe08ed68f195eefc
 %20-145 legacy tool: library argument count tools/internal/verify/evidence/trace_inputs_lin
 + ux_amd64_test.go
+%148-254 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_inputs_linux_amd64_test.go
 :TestTraceExcludedAndWrittenInputs
 @tools/internal/verify/evidence/trace_inputs_linux_amd64_test.go:19
 ~0
 ETestTraceExcludedAndWrittenInputs
 :TestTraceInputTarget
 @tools/internal/verify/evidence/trace_inputs_linux_amd64_test.go:148
-LTestTraceInputTarget
+~1
+WTestTraceInputTarget
 Ftools/internal/verify/evidence/trace_linux_amd64_test.go
 Hd4ff631b05cd6fb716e4c5ccf8dd0ff63dc43f89fca58fec85dfc6378458b06c
 %18-36 legacy tool: library argument count tools/internal/verify/evidence/trace_linux_amd64
 + _test.go
 %41-65 legacy tool: library argument count tools/internal/verify/evidence/trace_linux_amd64
 + _test.go
+%68-80 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own tools/internal/verify/evidence/trace_linux_amd64_test.go
 %83-100 legacy tool: library argument count tools/internal/verify/evidence/trace_linux_amd6
 + 4_test.go
+%103-123 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_linux_amd64_test.go
 %128-130 evidence.traceableSyscall tools/internal/verify/evidence/trace_linux_amd64_test.go
 %135-151 legacy tool: library argument count tools/internal/verify/evidence/trace_linux_amd
 + 64_test.go
+%154-160 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_linux_amd64_test.go
 :TestTraceObservesExecutions
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:16
 ~0
@@ -150279,31 +150335,36 @@ ETestTraceObservesExecutions
 ETestTracePreservesLauncherEnvironment
 :TestTraceLauncherEnvironmentTarget
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:68
-LTestTraceLauncherEnvironmentTarget
+~2
+WTestTraceLauncherEnvironmentTarget
 :TestTraceGoThreads
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:82
-~2
+~3
 ETestTraceGoThreads
 :TestTraceGoThreadHelper
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:103
-LTestTraceGoThreadHelper
+~4
+WTestTraceGoThreadHelper
 :TestTraceRejectsRestrictedSyscalls
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:125
-~3
+~5
 ETestTraceRejectsRestrictedSyscalls
 :TestTraceRestrictedProcess
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:134
-~4
+~6
 ETestTraceRestrictedProcess
 :TestTraceRestrictedTarget
 @tools/internal/verify/evidence/trace_linux_amd64_test.go:154
-LTestTraceRestrictedTarget
+~7
+WTestTraceRestrictedTarget
 Ftools/internal/verify/evidence/trace_modes_linux_amd64_test.go
 H27ff323ad586de119dd2b9dbaa36cb12be9d0f376940e935234040c74981a33a
 %17-64 legacy tool: library argument count tools/internal/verify/evidence/trace_modes_linux
 + _amd64_test.go
 %68-107 legacy tool: library argument count tools/internal/verify/evidence/trace_modes_linu
 + x_amd64_test.go
+%110-119 reviewed: process that a sibling test of the Go build tracer starts; it has no ass
++ ertion of its own tools/internal/verify/evidence/trace_modes_linux_amd64_test.go
 :TestTraceFilteredAndPlain
 @tools/internal/verify/evidence/trace_modes_linux_amd64_test.go:16
 ~0
@@ -150314,36 +150375,48 @@ ETestTraceFilteredAndPlain
 ETestTraceNoNewPrivsIsLimitedToRecording
 :TestTracePrivsTarget
 @tools/internal/verify/evidence/trace_modes_linux_amd64_test.go:110
-LTestTracePrivsTarget
+~2
+WTestTracePrivsTarget
 Ftools/internal/verify/evidence/trace_paths_linux_amd64_test.go
 H1e02bc7ca116324d42bfaebcf43c6545b149fc4a207298fe1a0ee8d2051503cf
 %16-89 legacy tool: library argument count tools/internal/verify/evidence/trace_paths_linux
 + _amd64_test.go
+%92-158 reviewed: process that a sibling test of the Go build tracer starts; it has no asse
++ rtion of its own tools/internal/verify/evidence/trace_paths_linux_amd64_test.go
 :TestTracePathOperations
 @tools/internal/verify/evidence/trace_paths_linux_amd64_test.go:15
 ~0
 ETestTracePathOperations
 :TestTracePathTarget
 @tools/internal/verify/evidence/trace_paths_linux_amd64_test.go:92
-LTestTracePathTarget
+~1
+WTestTracePathTarget
 Ftools/internal/verify/evidence/trace_refusals_linux_amd64_test.go
 H714243dc27bd9ab4c9a952308a6f213d09ff20595a793960d175394f48a71127
 %16-43 legacy tool: library argument count tools/internal/verify/evidence/trace_refusals_li
 + nux_amd64_test.go
+%46-64 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go
+%66-78 reviewed: process that a sibling test of the Go build tracer starts; it has no asser
++ tion of its own tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go
 :TestTraceNamedRefusals
 @tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go:15
 ~0
 ETestTraceNamedRefusals
 :TestTraceNamedRefusalCase
 @tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go:46
-LTestTraceNamedRefusalCase
+~1
+WTestTraceNamedRefusalCase
 :TestTraceRefusalTarget
 @tools/internal/verify/evidence/trace_refusals_linux_amd64_test.go:66
-LTestTraceRefusalTarget
+~2
+WTestTraceRefusalTarget
 Ftools/internal/verify/evidence/trace_scratch_linux_amd64_test.go
 Hf425d87d120322974df11572bca30a7f8f6b15655efd6fd6138180df869e433c
 %16-93 legacy tool: library argument count tools/internal/verify/evidence/trace_scratch_lin
 + ux_amd64_test.go
+%96-116 reviewed: process that a sibling test of the Go build tracer starts; it has no asse
++ rtion of its own tools/internal/verify/evidence/trace_scratch_linux_amd64_test.go
 %119-203 legacy tool: library argument count tools/internal/verify/evidence/trace_scratch_l
 + inux_amd64_test.go
 :TestTraceScratchRoots
@@ -150352,10 +150425,11 @@ Hf425d87d120322974df11572bca30a7f8f6b15655efd6fd6138180df869e433c
 ETestTraceScratchRoots
 :TestTraceScratchTarget
 @tools/internal/verify/evidence/trace_scratch_linux_amd64_test.go:96
-LTestTraceScratchTarget
+~1
+WTestTraceScratchTarget
 :TestTraceScratchSymlinkRoot
 @tools/internal/verify/evidence/trace_scratch_linux_amd64_test.go:118
-~1
+~2
 ETestTraceScratchSymlinkRoot
 Ftools/internal/verify/exec/direct_test.go
 H3565e11ceed05361319fd0af4194a3ba6f5e1e4561733e5ded299a042b26e584
@@ -153019,6 +153093,8 @@ H7246be86bbc32f32e7dd32d60425ecb47c6f4f5aedf0ac2ae59a3eb97bece6f6
 %62-64 file missing tools/internal/verify/slot/capture_parents_test.go
 %87-89 slot.copyCapturePaths tools/internal/verify/slot/capture_parents_test.go
 %110-112 slot.copyCapturePaths tools/internal/verify/slot/capture_parents_test.go
+%120-159 reviewed: checks private Go helpers of the retained Go gate tools/internal/verify/
++ slot/capture_parents_test.go
 :TestCaptureSiblingsInitializeParentOnce
 @tools/internal/verify/slot/capture_parents_test.go:15
 ~0
@@ -153047,7 +153123,8 @@ LTestCaptureNoncanonicalPathsStayEager/.
 ETestCaptureNoncanonicalPathsStayEager
 :TestCanceledCaptureWaitsForWorkers
 @tools/internal/verify/slot/capture_parents_test.go:120
-LTestCanceledCaptureWaitsForWorkers
+~5
+WTestCanceledCaptureWaitsForWorkers
 Ftools/internal/verify/slot/cleanup_test.go
 Hb48300af420b2d2b98dd07a89160e0cc10d0ce9716a7ce44923fa42f0d132fe3
 %10-17 slot.empty tools/internal/verify/slot/cleanup_test.go
@@ -153085,13 +153162,16 @@ H0da9acfbd4ba5cbb3fdfb7e01d9dfbcfd68e006b170a62003bb08c0724c47277
 %83-117 reviewed: validates or drives the retained Go reference gate under tools/, which th
 + e tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/
 + internal/verify/slot/fixture_path_test.go
+%119-135 reviewed: checks private Go helpers of the retained Go gate tools/internal/verify/
++ slot/fixture_path_test.go
 :TestFixtureBaseWithinCache
 @tools/internal/verify/slot/fixture_path_test.go:83
 ~0
 WTestFixtureBaseWithinCache
 :TestTaskImageRemoverAllowList
 @tools/internal/verify/slot/fixture_path_test.go:119
-LTestTaskImageRemoverAllowList
+~1
+WTestTaskImageRemoverAllowList
 Ftools/internal/verify/slot/full_graph_image_test.go
 Haa9b6dbc590f401fbdb4ef119a9db8496691351c41afb47c7a504535728d179b
 %13-71 reviewed: opt-in test of the retained Go gate under tools/ or its build cache; the t
@@ -161208,6 +161288,8 @@ H1cfc7d19f39ba9fe640184fce30446c5840d0a59cb3c623990bd35ff7b19d77a
 + gate_residual_risks_test.go
 %295-318 cc.releaseV030RunnableFakeRepo tools/scriptstest/release_v030/static/release_v030_
 + gate_residual_risks_test.go
+%321-330 reviewed: checks private Go helpers of the retained Go gate tools/scriptstest/rele
++ ase_v030/static/release_v030_gate_residual_risks_test.go
 :TestReleaseV030GateRejectsUntriagedUnstableSeeds
 @tools/scriptstest/release_v030/static/release_v030_gate_residual_risks_test.go:11
 !m $0
@@ -161786,7 +161868,8 @@ NTestReleaseV030GateRejectsNullResidualRisksArray
 NTestReleaseV030GateRejectsResidualRiskMissingRequiredFields
 :TestReleaseV030RunnableGateFiltersAmbientResidualRisksEnv
 @tools/scriptstest/release_v030/static/release_v030_gate_residual_risks_test.go:321
-LTestReleaseV030RunnableGateFiltersAmbientResidualRisksEnv
+~16
+WTestReleaseV030RunnableGateFiltersAmbientResidualRisksEnv
 Ftools/scriptstest/release_v030/static/release_v030_gate_static_test.go
 Haa3df6fcd2ab82c55a6d5be5c8d0bdcc1c7e0699db652ef71c9213c20ef9d41e
 =
@@ -168085,6 +168168,8 @@ Hac79a5422e05b305bb7d0782374fc9e095710d701f616e02eafc8c0d4c6079e8
 + execution_schema_test.go
 %7138-3205 legacy tool: asserted type tools/scriptstest/release_v10/roadmap_execution_schem
 + a_test.go
+%3208-3241 reviewed: checks private Go helpers of the retained Go gate tools/scriptstest/re
++ lease_v10/roadmap_execution_schema_test.go
 %7348-3385 absent input docs/contracts/release/v1-roadmap-execution-kernel.v1.schema.json t
 + ools/scriptstest/release_v10/roadmap_execution_schema_test.go
 %7348-3432 absent input docs/contracts/release/v1-roadmap-execution-kernel.v1.schema.json t
@@ -168276,37 +168361,30 @@ WTestRoadmapExecutionInventoryDigestByteVector
 ETestRoadmapExecutionRFC8785NonASCIIVector
 :TestRoadmapExecutionRepositoryPathBounds
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3208
-LTestRoadmapExecutionRepositoryPathBounds/decomposed_unicode
-LTestRoadmapExecutionRepositoryPathBounds/absolute
-LTestRoadmapExecutionRepositoryPathBounds/dot_segment
-LTestRoadmapExecutionRepositoryPathBounds/backslash
-LTestRoadmapExecutionRepositoryPathBounds/control
-LTestRoadmapExecutionRepositoryPathBounds/over_bytes
-LTestRoadmapExecutionRepositoryPathBounds/over_components
-LTestRoadmapExecutionRepositoryPathBounds/over_component
-LTestRoadmapExecutionRepositoryPathBounds
+~29
+WTestRoadmapExecutionRepositoryPathBounds
 :TestRoadmapExecutionThreeFDReportIsDerivable
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3243
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~29
+~30
 NTestRoadmapExecutionThreeFDReportIsDerivable
 :TestRoadmapExecutionAuthoringProfileCannotPromote
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3388
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~30
+~31
 NTestRoadmapExecutionAuthoringProfileCannotPromote
 :TestRoadmapExecutionTransactionAndControllerAcceptance
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3435
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~31
+~32
 NTestRoadmapExecutionTransactionAndControllerAcceptance
 :TestRoadmapExecutionEngineIndependenceMutationMatrix
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3546
-~32
 ~33
+~34
 ETestRoadmapExecutionEngineIndependenceMutationMatrix/alias_executable_binding_sha256
 LTestRoadmapExecutionEngineIndependenceMutationMatrix/alias_language
 LTestRoadmapExecutionEngineIndependenceMutationMatrix/alias_implementation_family
@@ -168322,7 +168400,7 @@ LTestRoadmapExecutionEngineIndependenceMutationMatrix/shared_divergence_schema_s
 ETestRoadmapExecutionEngineIndependenceMutationMatrix
 :TestRoadmapExecutionFutureChronologyMutationMatrix
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3582
-~34
+~35
 ETestRoadmapExecutionFutureChronologyMutationMatrix/Engine_A_finish_after_launch
 LTestRoadmapExecutionFutureChronologyMutationMatrix/launch_after_Engine_B_start
 LTestRoadmapExecutionFutureChronologyMutationMatrix/Engine_B_pass1_start_after_finish
@@ -168338,25 +168416,25 @@ LTestRoadmapExecutionFutureChronologyMutationMatrix/renderer_mixed_boot
 ETestRoadmapExecutionFutureChronologyMutationMatrix
 :TestRoadmapExecutionControllerExecutionGenerationAnchor
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3650
-~35
+~36
 ETestRoadmapExecutionControllerExecutionGenerationAnchor
 :TestRoadmapExecutionP50ProfileSeparationInventory
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3665
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~36
+~37
 NTestRoadmapExecutionP50ProfileSeparationInventory
 :TestRoadmapExecutionActorP05CommonBaseCohort
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3709
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~37
+~38
 NTestRoadmapExecutionActorP05CommonBaseCohort
 :TestRoadmapExecutionTypedRecoveryBindings
 @tools/scriptstest/release_v10/roadmap_execution_schema_test.go:3777
 !r $2 i0
 ?1 (not (eq o1.0 i0))
-~38
+~39
 NTestRoadmapExecutionTypedRecoveryBindings
 Ftools/scriptstest/release_v10/roadmap_schema_validation_pattern_test.go
 Hefcf6f17f83fe7ea54dac1669cd6cf5418d4aa0a9a828db758ca9269119dc769
@@ -191297,6 +191375,8 @@ Ftools/scriptstest/surface/release_current_surface_test.go
 H2d8fca7a13761eafefa38045bcf8ebc658b9fb2d0a24c7242826ad61ce119398
 %65-66 cc.currentReleaseGatePath tools/scriptstest/surface/release_current_surface_test.go
 %16-53 surface.repoRoot tools/scriptstest/surface/release_current_surface_test.go
+%56-63 reviewed: checks private Go helpers of the retained Go gate tools/scriptstest/surfac
++ e/release_current_surface_test.go
 :TestCurrentSupportedSurfaceDocumentIsReleaseAligned
 @tools/scriptstest/surface/release_current_surface_test.go:10
 ~0
@@ -191304,7 +191384,8 @@ H2d8fca7a13761eafefa38045bcf8ebc658b9fb2d0a24c7242826ad61ce119398
 ETestCurrentSupportedSurfaceDocumentIsReleaseAligned
 :TestCurrentReleaseGatePathMapsV100ToV10Directory
 @tools/scriptstest/surface/release_current_surface_test.go:56
-LTestCurrentReleaseGatePathMapsV100ToV10Directory
+~2
+WTestCurrentReleaseGatePathMapsV100ToV10Directory
 Ftools/scriptstest/surface/release_surface_gate_wiring_test.go
 H9f562b072e7166cfd8b5e77e9b4e800a51bff3dc0921292daf1d0c1cc4185197
 %16-101 surface.repoRoot tools/scriptstest/surface/release_surface_gate_wiring_test.go

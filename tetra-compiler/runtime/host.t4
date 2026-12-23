@@ -2760,6 +2760,8 @@ uses io:
         return fail("editor workspace exhausted")
     return offset
 
+var editor_start: Int
+
 pub func overlay(libs: Int) -> Int
 uses io:
     let id = analysis.sheet_entry()
@@ -2768,7 +2770,11 @@ uses io:
         select_input(name)
         opened = 1
     libraries = libs
-    return live_source(id)
+    editor_start = live_source(id)
+    return editor_start
+
+pub func editor_source() -> Int:
+    return editor_start
 
 // Default standard library lookup walks the source ancestors. Explicit -I roots take
 // precedence and restrict this search. Never resolve a relative user import this way.

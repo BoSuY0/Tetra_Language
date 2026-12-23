@@ -88,7 +88,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | backend_session | Client exits, edits, invalidation, peer checks, crashes and idle shutdown |
 | backend_workspace | Generated files, handler edits, focused tests and invalidation |
 | backend_packages | Private registry on loopback, offline locks, patching and rollback |
-| backend_editor | Live stdio, denied and canceled edits and a real API handler |
+| backend_editor | Live stdio, denied and canceled edits, closed workspace files, an API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
 | backend_controls | Signals, resource misuse, heap and allocation profiles |
 | native_numbers | 705 elementary function and 151 decimal results at -O0 and -O3 |

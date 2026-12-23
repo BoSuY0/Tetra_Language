@@ -8360,6 +8360,10 @@ Habe0fe5bb07814fd8542bbb600df76fc012e1311d8f4cc3c7999c94ae87f05ea
 + o
 %224-226 json.SyntaxError compiler/tests/memory/exact_ready_test.go
 %232-232 json.SyntaxError compiler/tests/memory/exact_ready_test.go
+%235-284 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/exact_ready_test.go
+%286-327 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/exact_ready_test.go
 :TestReadySoakGateV20ParentBarrier
 @compiler/tests/memory/exact_ready_test.go:180
 ~0
@@ -8371,14 +8375,12 @@ WTestReadySoakGateV20ParentBarrier
 ETestReadySoakGateV20CanonicalRuntime
 :TestReadySoakGateV20RefusesInvalidBatch
 @compiler/tests/memory/exact_ready_test.go:235
-LTestReadySoakGateV20RefusesInvalidBatch/missing
-LTestReadySoakGateV20RefusesInvalidBatch/duplicate
-LTestReadySoakGateV20RefusesInvalidBatch/unexpected
-LTestReadySoakGateV20RefusesInvalidBatch/canceled
-LTestReadySoakGateV20RefusesInvalidBatch
+~3
+WTestReadySoakGateV20RefusesInvalidBatch
 :TestReadySoakGateV20LeasesRankedCPUs
 @compiler/tests/memory/exact_ready_test.go:286
-LTestReadySoakGateV20LeasesRankedCPUs
+~4
+WTestReadySoakGateV20LeasesRankedCPUs
 Fcompiler/tests/memory/for_range_preheader_release_lifecycle_test.go
 He83152fabc2a61a50f57a0d7387cceaf8beac8bf28651a288bc7c211d01d4e14
 =
@@ -8611,6 +8613,8 @@ He83152fabc2a61a50f57a0d7387cceaf8beac8bf28651a288bc7c211d01d4e14
 +%{ROOT}/t4/range-preheader-assert|
 %212-213 reviewed difference: control measurement of the reference heap, not of the compile
 + r compiler/tests/memory/for_range_preheader_release_lifecycle_test.go
+%220-245 reviewed: its table of shapes that the reference still refuses is empty, so it ass
++ erts nothing compiler/tests/memory/for_range_preheader_release_lifecycle_test.go
 :TestRangePreheaderOwnedAllocationDropRunsNatively
 @compiler/tests/memory/for_range_preheader_release_lifecycle_test.go:25
 !m $0
@@ -8670,7 +8674,8 @@ NTestRangePreheaderOwnedAllocationDropRunsNatively
 NTestRangePreheaderDropReleaseUnderAnAddressSpaceCap
 :TestRangePreheaderShapesKeepTheirQuarantine
 @compiler/tests/memory/for_range_preheader_release_lifecycle_test.go:220
-LTestRangePreheaderShapesKeepTheirQuarantine
+~1
+WTestRangePreheaderShapesKeepTheirQuarantine
 :TestRangePreheaderReleaseShapesCarryLiveAssertions
 @compiler/tests/memory/for_range_preheader_release_lifecycle_test.go:251
 !m $0
@@ -54092,6 +54097,8 @@ Ha924c48646dc015d25ba89f6f90cb7507361aa366ff453b2eb07c34e82260743
 +%{ROOT}/t4/iterated-owner-assert|
 %236-237 reviewed difference: control measurement of the reference heap, not of the compile
 + r compiler/tests/memory/iterated_owner_release_lifecycle_test.go
+%243-259 reviewed: its table of shapes that the reference still refuses is empty, so it ass
++ erts nothing compiler/tests/memory/iterated_owner_release_lifecycle_test.go
 :TestIteratedOwnerDropRunsNatively
 @compiler/tests/memory/iterated_owner_release_lifecycle_test.go:26
 !m $0
@@ -54175,7 +54182,8 @@ NTestIteratedOwnerDropRunsNatively
 NTestIteratedOwnerDropReleaseUnderAnAddressSpaceCap
 :TestIteratedOwnerShapesKeepTheirQuarantine
 @compiler/tests/memory/iterated_owner_release_lifecycle_test.go:243
-LTestIteratedOwnerShapesKeepTheirQuarantine
+~1
+WTestIteratedOwnerShapesKeepTheirQuarantine
 :TestIteratedOwnerShapesCarryLiveAssertions
 @compiler/tests/memory/iterated_owner_release_lifecycle_test.go:265
 !m $0
@@ -69891,6 +69899,8 @@ H0c36baceac22e4621c044e230d30fc24b2e0888a63737645b049ea25d299dc04
 +%{ROOT}/t4/nested-assert|
 %385-386 reviewed difference: control measurement of the reference heap, not of the compile
 + r compiler/tests/memory/nested_control_flow_release_lifecycle_test.go
+%393-418 reviewed: its table of shapes that the reference still refuses is empty, so it ass
++ erts nothing compiler/tests/memory/nested_control_flow_release_lifecycle_test.go
 :TestNestedControlFlowOwnedAllocationDropRunsNatively
 @compiler/tests/memory/nested_control_flow_release_lifecycle_test.go:24
 !m $0
@@ -69983,7 +69993,8 @@ NTestNestedControlFlowOwnedAllocationDropRunsNatively
 NTestNestedControlFlowDropReleaseUnderAnAddressSpaceCap
 :TestNestedControlFlowShapesKeepTheirQuarantine
 @compiler/tests/memory/nested_control_flow_release_lifecycle_test.go:393
-LTestNestedControlFlowShapesKeepTheirQuarantine
+~1
+WTestNestedControlFlowShapesKeepTheirQuarantine
 :TestNestedControlFlowReleaseShapesCarryLiveAssertions
 @compiler/tests/memory/nested_control_flow_release_lifecycle_test.go:424
 !m $0
@@ -84668,14 +84679,17 @@ NTestOwnedTemporaryBorrowArgRefusalsV2/default_T02_throwing_producer
 NTestOwnedTemporaryBorrowArgRefusalsV2
 Fcompiler/tests/memory/parallel_slots_test.go
 Hd2bfcacd1daf4040a6f4bd627c66a97448c55a5141d23544ef7cd0d5b2cc08c3
+%145-161 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/parallel_slots_test.go
 %172-217 reviewed: schedules the soak tests of the Go suite compiler/tests/memory/parallel_
 + slots_test.go
 :TestSoakSlotAssignedMaskV13
 @compiler/tests/memory/parallel_slots_test.go:145
-LTestSoakSlotAssignedMaskV13
+~0
+WTestSoakSlotAssignedMaskV13
 :TestSoakSlotsDefaultV13
 @compiler/tests/memory/parallel_slots_test.go:172
-~0
+~1
 WTestSoakSlotsDefaultV13
 Fcompiler/tests/memory/raw_ownership_api_test.go
 H7f6e6d64bba2de17e89ca3f845b05755e0a1db6a1c5723afbe76b064cd289e6a
@@ -92673,6 +92687,8 @@ H5ea09886ab93091ed8a6d00c98a13f350a515fe7930b6cc14485c7b3b1d66623
 +%{ROOT}/t4/short-circuit-assert|
 %263-264 reviewed difference: control measurement of the reference heap, not of the compile
 + r compiler/tests/memory/short_circuit_release_lifecycle_test.go
+%271-296 reviewed: its table of shapes that the reference still refuses is empty, so it ass
++ erts nothing compiler/tests/memory/short_circuit_release_lifecycle_test.go
 :TestShortCircuitOwnedAllocationDropRunsNatively
 @compiler/tests/memory/short_circuit_release_lifecycle_test.go:24
 !m $0
@@ -92764,7 +92780,8 @@ NTestShortCircuitOwnedAllocationDropRunsNatively
 NTestShortCircuitDropReleaseUnderAnAddressSpaceCap
 :TestShortCircuitShapesKeepTheirQuarantine
 @compiler/tests/memory/short_circuit_release_lifecycle_test.go:271
-LTestShortCircuitShapesKeepTheirQuarantine
+~1
+WTestShortCircuitShapesKeepTheirQuarantine
 :TestShortCircuitReleaseShapesCarryLiveAssertions
 @compiler/tests/memory/short_circuit_release_lifecycle_test.go:302
 !m $0
@@ -92800,6 +92817,8 @@ NTestShortCircuitReleaseShapesCarryLiveAssertions/or_in_an_if_condition_with_bot
 NTestShortCircuitReleaseShapesCarryLiveAssertions
 Fcompiler/tests/memory/soak_budget_linux_test.go
 H47c629b2dc648955af664eae6049ec717c1c59d123bbfd92428e94ff6b50f54b
+%163-178 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/soak_budget_linux_test.go
 %45-52 cc.soakAffinityV15 compiler/tests/memory/soak_budget_linux_test.go
 %155-52 cc.currentSoakThreadCPUsV15 compiler/tests/memory/soak_budget_linux_test.go
 %182-184 cc.currentSoakThreadCPUsV15 compiler/tests/memory/soak_budget_linux_test.go
@@ -92815,27 +92834,28 @@ H47c629b2dc648955af664eae6049ec717c1c59d123bbfd92428e94ff6b50f54b
 %230-232 cc.currentSoakThreadCPUsV15 compiler/tests/memory/soak_budget_linux_test.go
 :TestSoakSlotCPUOrderV15
 @compiler/tests/memory/soak_budget_linux_test.go:163
-LTestSoakSlotCPUOrderV15
+~0
+WTestSoakSlotCPUOrderV15
 :TestSoakSlotCPUsV15
 @compiler/tests/memory/soak_budget_linux_test.go:180
-~0
 ~1
 ~2
 ~3
 ~4
 ~5
 ~6
+~7
 ETestSoakSlotCPUsV15
 :TestSoakSlotPinRestoresV15
 @compiler/tests/memory/soak_budget_linux_test.go:207
-~0
 ~1
-~7
+~2
 ~8
 ~9
 ~10
 ~11
 ~12
+~13
 ETestSoakSlotPinRestoresV15
 Fcompiler/tests/memory/soak_light_linux_amd64_test.go
 Hd509fe5b3527a4e85b813e32bac7005787671824ee30d519c5d371b6e1c61796
@@ -92893,28 +92913,30 @@ Hd509fe5b3527a4e85b813e32bac7005787671824ee30d519c5d371b6e1c61796
 NTestLightSoakRejectsLowPeakLimitV19
 Fcompiler/tests/memory/soak_parameters_test.go
 H401ca4515ecf2134aa4a749bcb268d2ea054fee498c7524b0d384b107ec959b8
+%111-126 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/soak_parameters_test.go
+%128-159 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/soak_parameters_test.go
+%161-174 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/soak_parameters_test.go
+%176-190 reviewed: sets the rounds, tiers and processor slots of the Go soak tests; native_
++ lifetimes has its own rounds compiler/tests/memory/soak_parameters_test.go
 :TestSoakRoundsV19
 @compiler/tests/memory/soak_parameters_test.go:111
-LTestSoakRoundsV19/#00
-LTestSoakRoundsV19/full
-LTestSoakRoundsV19/short
-LTestSoakRoundsV19/light
-LTestSoakRoundsV19/invalid
-LTestSoakRoundsV19
+~0
+WTestSoakRoundsV19
 :TestSoakSourceV19
 @compiler/tests/memory/soak_parameters_test.go:128
-LTestSoakSourceV19/#00
-LTestSoakSourceV19/full
-LTestSoakSourceV19/invalid
-LTestSoakSourceV19/short
-LTestSoakSourceV19/light
-LTestSoakSourceV19
+~1
+WTestSoakSourceV19
 :TestSoakTierRejectsUnknownV19
 @compiler/tests/memory/soak_parameters_test.go:161
-LTestSoakTierRejectsUnknownV19
+~2
+WTestSoakTierRejectsUnknownV19
 :TestLightSoakSourceV19
 @compiler/tests/memory/soak_parameters_test.go:176
-LTestLightSoakSourceV19
+~3
+WTestLightSoakSourceV19
 Fcompiler/tests/memory/struct_optional_field_test.go
 H25101f8011b16ccc1f576235306ca5a9cdf35a04d84ae2dbcf8e5422d8b745a7
 =

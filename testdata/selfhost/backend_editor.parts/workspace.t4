@@ -1,0 +1,94 @@
+module backend_editor
+
+// Files change on disk while the server runs, and only main.t4 stays open.
+// The Capsule replaces the entry option of the other sessions.
+func checked(index: Int, versioned: Bool, invalid: Bool) -> Int
+uses io:
+    receive()
+    let params = data.field(reply, 0, "params")
+    t.require(str.is(doc.field(reply, 0, "method"), "textDocument/publishDiagnostics"),
+        "expected workspace diagnostics")
+    t.require(identify(params) == index, "diagnostics for the wrong file")
+    if versioned:
+        t.require(data.integer(reply, params, "version") == version[index], "stale diagnostics")
+    else:
+        t.require(data.field(reply, params, "version") == -1, "version of a closed file")
+    let list = doc.array(reply, params, "diagnostics")
+    let issues = data.token(reply, list).next > list + 1
+    return t.require(list > 0 && issues == invalid, "wrong workspace status")
+
+func disk(index: Int, text: Int) -> Int
+uses io:
+    paths.install(file[index], paths.read(file[index]), str.text(text))
+    frame("workspace/didChangeWatchedFiles", str.literal("{\"changes\":[]}"), false)
+    return flush()
+
+func close(index: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(uri[index]))
+    bin.raw("}}")
+    frame("textDocument/didClose", str.capture(at), false)
+    version[index] = 0
+    return flush()
+
+func watched() -> Int
+uses io:
+    change(0, live[0])
+    flush()
+    checked(0, true, false)
+    // An error in a closed dependency belongs to that file, not to its user.
+    let good = live[1]
+    let bad = t.replace(good, "return 7", str.literal("return missing"))
+    disk(1, bad)
+    checked(1, false, true)
+    checked(0, true, false)
+    // Unsaved text wins over the file. A closed document returns to the file.
+    change(1, good)
+    flush()
+    checked(1, true, false)
+    checked(0, true, false)
+    close(1)
+    checked(1, false, false)
+    checked(1, false, true)
+    checked(0, true, false)
+    disk(1, good)
+    checked(0, true, false)
+    checked(1, false, false)
+    return 0
+
+func across() -> Int
+uses io:
+    // The closed user of the function is broken, so its call cannot change.
+    let good = live[2]
+    disk(2, t.replace(good, "price()", str.literal("price(1)")))
+    checked(0, true, false)
+    query("rename", 0, "price()", "cost", -32602, 0)
+    disk(2, good)
+    checked(0, true, false)
+    query("rename", 0, "price()", "cost", -32800, 1)
+    apply(query("rename", 0, "price()", "cost", 0, 0), 3)
+    let at = bin.pos()
+    bin.raw("{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(uri[0]))
+    bin.raw("}}")
+    frame("textDocument/didSave", str.capture(at), false)
+    flush()
+    return checked(0, true, true)
+
+func closed_files(folder: Int) -> Int
+uses io, link:
+    prepare(0, folder, "src/main.t4")
+    prepare(1, folder, "src/item.t4")
+    prepare(2, folder, "src/other.t4")
+    session(folder, 3)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.path(cmd, file[0])
+    t.run(cmd, 0)
+    for i in 0..<3:
+        t.require(t.occurrences(paths.read(file[i]), "cost()") == 1 &&
+            t.occurrences(paths.read(file[i]), "price()") == 0, "missing closed file edit")
+    print("PASS closed workspace files kept their diagnostics and followed a rename\n")
+    return 0

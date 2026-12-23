@@ -4,6 +4,7 @@
 //   : file                   + source line, \ escaped text without a newline
 //   $ command                & NAME=VALUE for the next command
 //   < text, { hexadecimal and [ count scale bias append to its input
+//   | one message of the editor protocol; {dir} is the directory of the case
 //   ? exit status (0)        > stdout part, ! stderr part, - absent from both
 //   " exact stdout           ' exact stderr           } SHA-256 of stdout
 //   f present file           x absent path
@@ -40,8 +41,8 @@ import runtime.control as control
 import runtime.files as files
 import runtime.stream as stream
 
-const CASES: Int = 181
-const CHECKS: Int = 3870
+const CASES: Int = 187
+const CHECKS: Int = 3977
 
 var book: Int
 var folder: Int
@@ -526,11 +527,12 @@ uses io, link:
         return extend(s.capture(mark))
     if kind == 124:
         // One message of the editor protocol.
+        let message = s.text(placed(s.intern(v)))
         let mark = bin.pos()
         bin.raw("Content-Length: ")
-        bin.number(v.len)
+        bin.number(message.len)
         bin.raw("\r\n\r\n")
-        bin.append(v)
+        bin.append(message)
         return extend(s.capture(mark))
     if kind == 91:
         return pattern(v)
@@ -640,7 +642,7 @@ uses io, link:
     t.open("obligations", 2)
     folder = t.path_in("w")
     book = paths.read(s.literal("testdata/selfhost/obligations.entries"))
-    let pin = "bbb41c753f927a17ed52ba132aaec48137512db295c830647a1e5677b9d094a8"
+    let pin = "b6e8ac7e21808a76730c5f18f118b5aa2cec37c03ab36c49be6bbf6c628873a9"
     let reviewed = s.is(content.hash(s.text(book)), pin)
     settled = true
     let v = s.text(book)

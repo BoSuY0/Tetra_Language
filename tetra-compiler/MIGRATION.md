@@ -1730,7 +1730,9 @@ Every accepted program must still build, run and agree at -O0 and -O3.
 - diagnostics: a message names the same defect in native words. A text diagnostic starts
   with the source file, line and column. Structured output carries a stable code.
 - formatting: the native formatter keeps match guards and range spelling of the source.
-- editor protocol: the server implements the editor-tooling baseline of cli_contracts.md.
+- editor protocol: the server implements the editor-tooling baseline of cli_contracts.md
+  and the workspace requirements of tooling_and_targets_v1.md. A document in a project is
+  checked with the grants and dependencies of its Capsule, as in a build.
   Lookups and rename need a document that checks. Formatting an already formatted document
   returns no edits. Requests before initialize fail, and exit without shutdown returns 1.
 - link objects: a linked TOBJ must match the target and the declared signature of its symbols.

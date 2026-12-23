@@ -11411,6 +11411,270 @@ $ tetra lsp --stdio
 ? 1
 ! invalid Content-Length framing
 " 
+= editor workspaces navigate and edit every module
+@ cli/internal/cmd/lsp_workspace_test.go TestWorkspaceLSPIncrementalNavigation
+: workspace/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "app"
++ member "model"
+: workspace/app/Capsule.t4
++ capsule App:
++     id "tetra://app"
++     version "1.0.0"
++     entry "src/main.t4"
++     source "src"
++     dependency "tetra://model" "1.0.0" "../model"
++     dependency "tetra://external" "1.0.0" "../../external"
++     allow:
++         io
+: workspace/app/src/main.t4
++ module main
++ import model as geo
++ import external as ext
++ func main() -> Int
++ uses io:
++     let point = geo.make(3)
++     return point.x + ext.bias()
+: workspace/app/src/closed.t4
++ module closed
++ import model as g
++ func closed() -> g.Point
++ uses io:
++     // make a copy
++     return g.make(2)
+: workspace/model/Capsule.t4
++ capsule Model:
++     id "tetra://model"
++     version "1.0.0"
++     entry "src/model.t4"
++     source "src"
++     allow:
++         io
+: workspace/model/src/model.t4
++ module model
++ pub struct Point:
++     pub x: Int
++     hidden: Int
++
++ pub extension Point:
++     func value(self: Point) -> Int:
++         return self.x + self.hidden
++
++ /// Build a point.
++ pub func make(x: Int) -> Point
++ uses io:
++     return Point(x: x, hidden: secret())
++
++ func secret() -> Int:
++     return 4
+: external/Capsule.t4
++ capsule External:
++     id "tetra://external"
++     version "1.0.0"
++     source "src"
+: external/src/external.t4
++ module external
++ pub func bias() -> Int:
++     return 2
+| {"jsonrpc":"2.0","id":1000,"method":"initialize","params":{"rootUri":"file://{dir}/workspace"}}
+| {"jsonrpc":"2.0","method":"initialized","params":{}}
+| {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4","text":"module main\nimport model as geo\nimport external as ext\nfunc main() -> Int\nuses io:\n    let point = geo.make(3)\n    return point.x + ext.bias()\n","version":1}}}
+| {"jsonrpc":"2.0","id":1,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":21}}}
+| {"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":21}}}
+| {"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":26}}}
+| {"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":17}}}
+| {"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":12}}}
+| {"jsonrpc":"2.0","id":6,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":17}}}
+| {"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":20}}}
+| {"jsonrpc":"2.0","id":8,"method":"textDocument/references","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":21},"context":{"includeDeclaration":true}}}
+| {"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":21},"newName":"makePoint"}}
+| {"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":17},"newName":"across"}}
+| {"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":6,"character":26},"newName":"offset"}}
+| {"jsonrpc":"2.0","id":12,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"range":{"start":{"line":0,"character":0},"end":{"line":7,"character":0}}}}
+| {"jsonrpc":"2.0","id":13,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"range":{"start":{"line":6,"character":0},"end":{"line":7,"character":0}}}}
+| {"jsonrpc":"2.0","id":14,"method":"textDocument/references","params":{"textDocument":{"uri":"file://{dir}/workspace/app/src/main.t4"},"position":{"line":5,"character":21},"context":{"includeDeclaration":false}}}
+| {"jsonrpc":"2.0","id":1001,"method":"shutdown","params":{}}
+| {"jsonrpc":"2.0","method":"exit","params":{}}
+$ tetra lsp --stdio
+> "textDocumentSync":{"openClose":true,"change":2,"save":true}
+> "inlayHintProvider":true
+> "triggerCharacters":["."]
+> "positionEncoding":"utf-16"
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/workspace/app/src/main.t4","version":1,"diagnostics":[]}}
+> "id":1,"result":[{"uri":"file://{dir}/workspace/model/src/model.t4","range":{"start":{"character":9,"line":10},"end":{"character":13,"line":10}}}]}
+> "id":2,"result":{"contents":{"kind":"markdown","value":"    pub func make(x: Int) -> Point\n    uses io:\n\nBuild a point."}}}
+> "id":3,"result":[{"uri":"file://{dir}/external/src/external.t4","range":{"start":{"character":9,"line":1},"end":{"character":13,"line":1}}}]}
+> "id":4,"result":[{"uri":"file://{dir}/workspace/model/src/model.t4","range":{"start":{"character":8,"line":2},"end":{"character":9,"line":2}}}]}
+> "id":5,"result":[{"uri":"file://{dir}/workspace/app/src/main.t4","range":{"start":{"character":8,"line":5},"end":{"character":13,"line":5}}}]}
+> "id":6,"result":[{"label":"x","kind":5,"detail":"pub x: Int"},{"label":"value","kind":2,"detail":"func value(self: Point) -> Int:"}]}
+> "id":7,"result":[{"label":"Point","kind":22,"detail":"pub struct Point:"},{"label":"make","kind":3,"detail":"pub func make(x: Int) -> Point"}]}
+> "id":8,"result":[{"range":{"start":{"character":20,"line":5},"end":{"character":24,"line":5}},"uri":"file://{dir}/workspace/app/src/main.t4"},{"range":{"start":{"character":9,"line":10},"end":{"character":13,"line":10}},"uri":"file://{dir}/workspace/model/src/model.t4"},{"range":{"start":{"character":13,"line":5},"end":{"character":17,"line":5}},"uri":"file://{dir}/workspace/app/src/closed.t4"}]}
+> "id":9,"result":{"changes":{"file://{dir}/workspace/app/src/main.t4":[{"range":{"start":{"character":20,"line":5},"end":{"character":24,"line":5}},"newText":"makePoint"}],"file://{dir}/workspace/model/src/model.t4":[{"range":{"start":{"character":9,"line":10},"end":{"character":13,"line":10}},"newText":"makePoint"}],"file://{dir}/workspace/app/src/closed.t4":[{"range":{"start":{"character":13,"line":5},"end":{"character":17,"line":5}},"newText":"makePoint"}]}}}
+> "id":10,"result":{"changes":{"file://{dir}/workspace/app/src/main.t4":[{"range":{"start":{"character":17,"line":6},"end":{"character":18,"line":6}},"newText":"across"}],"file://{dir}/workspace/model/src/model.t4":[{"range":{"start":{"character":8,"line":2},"end":{"character":9,"line":2}},"newText":"across"},{"range":{"start":{"character":17,"line":12},"end":{"character":18,"line":12}},"newText":"across"},{"range":{"start":{"character":20,"line":7},"end":{"character":21,"line":7}},"newText":"across"}]}}}
+> "id":11,"error":{"code":-32602,
+> "id":12,"result":[{"position":{"line":5,"character":13},"label":": Point","kind":1,"paddingRight":false},{"position":{"line":5,"character":25},"label":"x:","kind":2,"paddingRight":true}]}
+> "id":13,"result":[]}
+> "id":14,"result":[{"range":{"start":{"character":20,"line":5},"end":{"character":24,"line":5}},"uri":"file://{dir}/workspace/app/src/main.t4"},{"range":{"start":{"character":13,"line":5},"end":{"character":17,"line":5}},"uri":"file://{dir}/workspace/app/src/closed.t4"}]}
+> "id":1001,"result":null}
+- secret
+= editor workspaces apply ranged edits in order
+@ cli/internal/cmd/lsp_workspace_test.go TestWorkspaceLSPIncrementalNavigation
+: app/Capsule.t4
++ capsule App:
++     id "tetra://app"
++     version "1.0.0"
++     entry "src/main.t4"
++     source "src"
++     allow:
++         alloc
++         mem
+: app/src/main.t4
++ module main
++ func take(xs: consume []u8) -> Int:
++     return xs.len
++ func main() -> Int
++ uses alloc, mem:
++     let xs = core.make_u8(4)
++     // Привіт 😀 x
++     let n = take(xs)
++     return n
+| {"jsonrpc":"2.0","id":1000,"method":"initialize","params":{"rootUri":"file://{dir}/app"}}
+| {"jsonrpc":"2.0","method":"initialized","params":{}}
+| {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","text":"module main\nfunc take(xs: consume []u8) -> Int:\n    return xs.len\nfunc main() -> Int\nuses alloc, mem:\n    let xs = core.make_u8(4)\n    // Привіт 😀 x\n    let n = take(xs)\n    return n\n","version":1}}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":2},"contentChanges":[{"range":{"start":{"line":8,"character":12},"end":{"line":8,"character":12}},"text":" + xs.len"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":3},"contentChanges":[{"range":{"start":{"line":8,"character":12},"end":{"line":8,"character":21}},"text":""}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":4},"contentChanges":[{"range":{"start":{"line":6,"character":17},"end":{"line":6,"character":18}},"text":"yy zz"},{"range":{"start":{"line":8,"character":11},"end":{"line":8,"character":12}},"text":"n0"},{"range":{"start":{"line":8,"character":13},"end":{"line":8,"character":13}},"text":"0"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":5},"contentChanges":[{"range":{"start":{"line":8,"character":11},"end":{"line":8,"character":14}},"text":"n + 1"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":5},"contentChanges":[{"range":{"start":{"line":8,"character":0},"end":{"line":8,"character":0}},"text":"junk"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":4},"contentChanges":[{"range":{"start":{"line":8,"character":0},"end":{"line":8,"character":0}},"text":"junk"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":6},"contentChanges":[{"range":{"start":{"line":99,"character":0},"end":{"line":99,"character":0}},"text":"junk"}]}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":7},"contentChanges":[{"range":{"start":{"line":8,"character":5},"end":{"line":8,"character":1}},"text":"junk"}]}}
+| {"jsonrpc":"2.0","id":1,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4"},"options":{}}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4","version":8},"contentChanges":[{"range":{"start":{"line":8,"character":11},"end":{"line":8,"character":16}},"text":"n  +  1"}]}}
+| {"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4"},"options":{}}}
+| {"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4"},"position":{"line":7,"character":8},"context":{"includeDeclaration":true}}}
+| {"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":3}}
+| {"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://{dir}/app/src/main.t4"},"position":{"line":8,"character":11}}}
+| {"jsonrpc":"2.0","id":1001,"method":"shutdown","params":{}}
+| {"jsonrpc":"2.0","method":"exit","params":{}}
+$ tetra lsp --stdio
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":1,"diagnostics":[]}}
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":2,"diagnostics":[{"severity":1,"source":"tetra","range":{"start":{"character":15,"line":8},"end":{"character":17,"line":8}},"code":"TETRA2101","message":"use after move: cannot use consumed value 'xs'
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":3,"diagnostics":[]}}
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":4,"diagnostics":[{"severity":1,"source":"tetra","range":{"start":{"character":11,"line":8},"end":{"character":14,"line":8}},"code":"TETRA2001","message":"unknown identifier
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":5,"diagnostics":[]}}
+> "id":1,"result":[]}
+> "id":2,"result":[{"range":{"start":{"character":0,"line":0},
+> "id":3,"error":{"code":-32800,
+> "id":4,"result":[{"uri":"file://{dir}/app/src/main.t4","range":{"start":{"character":8,"line":7},"end":{"character":9,"line":7}}}]}
+> "method":"textDocument/publishDiagnostics","params":{"uri":"file://{dir}/app/src/main.t4","version":8,"diagnostics":[]}}
+- junk
+- "version":6
+- "version":7
+= editor quick fixes satisfy the checked rule
+@ cli/internal/cmd/lsp/checked_fixes_test.go TestCheckedQuickFixes
+: Capsule.t4
++ capsule App:
++     id "tetra://demo"
++     version "0.1.0"
++     entry "main.t4"
++     allow:
++         io
++         alloc
++         islands
++         mem
+: main.t4
++ module main
++ func main() -> Int:
++     return 0
+| {"jsonrpc":"2.0","id":1000,"method":"initialize","params":{"rootUri":"file://{dir}"}}
+| {"jsonrpc":"2.0","method":"initialized","params":{}}
+| {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://{dir}/main.t4","text":"module main\nfunc amount(n: u64 where n > 0) -> u64:\n    return n\n\nfunc main() -> Int:\n    if amount(0u64) == 1u64:\n        return 0\n    return 1\n","version":1}}}
+| {"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":14},"end":{"line":5,"character":14}},"context":{"diagnostics":[]}}}
+| {"jsonrpc":"2.0","id":11,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":14},"end":{"line":5,"character":14}},"context":{"diagnostics":[{"range":{"start":{"line":5,"character":14},"end":{"line":5,"character":14}},"message":"stale"}]}}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/main.t4","version":2},"contentChanges":[{"text":"module main\nfunc inspect(value: consent.token) -> Int:\n    return 0\n\nfunc main() -> Int:\n    return 0\n"}]}}
+| {"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":1,"character":13},"end":{"line":1,"character":13}},"context":{"diagnostics":[]}}}
+| {"jsonrpc":"2.0","id":12,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":1,"character":13},"end":{"line":1,"character":13}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":13},"end":{"line":1,"character":13}},"message":"stale"}]}}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/main.t4","version":3},"contentChanges":[{"text":"module main\nfunc main() -> Int\nuses io, capability:\n    unsafe:\n        let token: cap.io = core.cap_io()\n        if core.fs_exists(\"./data/name\", token):\n            return 1\n    return 0\n"}]}}
+| {"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":26},"end":{"line":5,"character":26}},"context":{"diagnostics":[]}}}
+| {"jsonrpc":"2.0","id":13,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":26},"end":{"line":5,"character":26}},"context":{"diagnostics":[{"range":{"start":{"line":5,"character":26},"end":{"line":5,"character":26}},"message":"stale"}]}}}
+| {"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file://{dir}/main.t4","version":4},"contentChanges":[{"text":"module main\nfunc main() -> Int\nuses alloc, islands, mem:\n    unsafe:\n        let isl: island = core.island_new(4096)\n        free(isl)\n    return 0\n"}]}}
+| {"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":8},"end":{"line":5,"character":8}},"context":{"diagnostics":[]}}}
+| {"jsonrpc":"2.0","id":14,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file://{dir}/main.t4"},"range":{"start":{"line":5,"character":8},"end":{"line":5,"character":8}},"context":{"diagnostics":[{"range":{"start":{"line":5,"character":8},"end":{"line":5,"character":8}},"message":"stale"}]}}}
+| {"jsonrpc":"2.0","id":1001,"method":"shutdown","params":{}}
+| {"jsonrpc":"2.0","method":"exit","params":{}}
+$ tetra lsp --stdio
+> "id":1,"result":[{"title":"Set literal to 1 to satisfy where","kind":"quickfix","edit":{"changes":{"file://{dir}/main.t4":[{"range":{"start":{"character":14,"line":5},"end":{"character":15,"line":5}},"newText":"1"}]}}}]}
+> "id":2,"result":[{"title":"Consume parameter value","kind":"quickfix","edit":{"changes":{"file://{dir}/main.t4":[{"range":{"start":{"character":20,"line":1},"end":{"character":20,"line":1}},"newText":"consume "}]}}}]}
+> "id":3,"result":[{"title":"Allow fs.read(\"./data/name\") in tetra://demo","kind":"quickfix","edit":{"changes":{"file://{dir}/Capsule.t4":[{"range":{"start":{"character":10,"line":4},"end":{"character":10,"line":4}},"newText":"\n        fs.read(\"./data/name\")"}]}}}]}
+> "id":4,"result":[{"title":"Use drop for this island","kind":"quickfix","edit":{"changes":{"file://{dir}/main.t4":[{"range":{"start":{"character":8,"line":5},"end":{"character":12,"line":5}},"newText":"drop"}]}}}]}
+> "id":11,"result":[]}
+> "id":12,"result":[]}
+> "id":13,"result":[]}
+> "id":14,"result":[]}
+: main.t4
++ module main
++ func amount(n: u64 where n > 0) -> u64:
++     return n
++
++ func main() -> Int:
++     if amount(1u64) == 1u64:
++         return 0
++     return 1
+$ tetra check main.t4
+: main.t4
++ module main
++ func inspect(value: consume consent.token) -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+$ tetra check main.t4
+: main.t4
++ module main
++ func main() -> Int
++ uses io, capability:
++     unsafe:
++         let token: cap.io = core.cap_io()
++         if core.fs_exists("./data/name", token):
++             return 1
++     return 0
+~ Capsule.t4|allow:\n|allow:\n        fs.read("./data/name")\n
+$ tetra check main.t4
+= editor formatting keeps inline guards and escapes
+@ cli/internal/cmd/lsp/ergonomics_test.go TestErgonomicFormattingEdit
+| {"jsonrpc":"2.0","id":1000,"method":"initialize","params":{}}
+| {"jsonrpc":"2.0","method":"initialized","params":{}}
+| {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///fixture.t4","text":"func f(x: Int?=none) -> String uses alloc, mem, io:\n  guard let n=x else: return \"🦊\"\n  return \"🦊 \\(n)\"","version":1}}}
+| {"jsonrpc":"2.0","id":1,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///fixture.t4"},"options":{}}}
+| {"jsonrpc":"2.0","id":1001,"method":"shutdown","params":{}}
+| {"jsonrpc":"2.0","method":"exit","params":{}}
+$ tetra lsp --stdio
+> "id":1,"result":[{"range":{"start":{"character":0,"line":0},"end":{"character":18,"line":2}},"newText":"func f(x: Int? = none) -> String\nuses alloc, io, mem:\n    guard let n = x else: return \"🦊\"\n    return \"🦊 \\(n)\"\n"}]}
+= project test files without a module header import project modules
+: Capsule.t4
++ capsule Demo:
++     id "tetra://apps/demo"
++     version "0.1.0"
++     entry "src/main.t4"
++     source "src"
++     source "tests"
+: src/main.t4
++ func main() -> Int:
++     return 0
+: src/helper.t4
++ module helper
++ pub func six() -> Int:
++     return 6
+: tests/helper_test.t4
++ import helper
++ test "six":
++     expect helper.six() == 6
+$ tetra test .
+> PASS six
+> Tetra tests: 1/1 passed
+$ tetra check tests/helper_test.t4
+? 1
 = A release build counts to one billion in an ordinary loop
 @ compiler/tests/runtime/benchmarks/billion_count_benchmark_test.go TestTetraCountToOneBillion
 : count.tetra
@@ -17229,3 +17493,134 @@ $ tetra surface measure web-latency --manifest r3/web.json --out out3.json
 ? 1
 ! Web traces require contiguous run indices 1..30
 x out3.json
+= Parser fuzz seeds are checked without a crash
+@ compiler/frontend/syntax/fuzz_test.go FuzzParser
+: s00.tetra
+\ func answer() -> Int:\n    return 42\n
+$ tetra check s00.tetra
+? 1
+! missing main
+: s01.tetra
+\ module app.main\nimport app.math as math\nfunc main() -> Int:\n    return math.answer()\n
+$ tetra check s01.tetra
+? 1
+! s01.tetra:2:8: 'app': cannot open module app.math
+: s02.tetra
+\ enum Result:\n    case ok(Int)\n    case empty\nfunc main() -> Int:\n    let value:
+\  Result = Result.ok(42)\n    match value:\n    case Result.ok(result):\n        return
+\  result\n    case Result.empty:\n        return 0\n
+$ tetra check s02.tetra
+> Checked: s02.tetra
+: s03.tetra
+\ func nested() -> Int:\n    var total: Int = 0\n    for i in 0..<4:\n        if i == 2:\n
+\             continue\n        total += i\n    while total < 10:\n        total += 1\n
+\     return total\n
+$ tetra check s03.tetra
+? 1
+! missing main
+: s04.tetra
+\ test "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd1\x96\xd1\x82 \xf0\x9f\x8c\x8d":\r\n    expect
+\  40 + 2 == 42\r\n
+$ tetra check s04.tetra
+? 1
+! missing main
+: s05.tetra
+\ /* before */\nfunc main() -> Int: // header\n    return 40 /* inline */ + 2\n
+$ tetra check s05.tetra
+> Checked: s05.tetra
+: s06.tetra
+\ func broken() -> Int: /* unterminated\n
+$ tetra check s06.tetra
+? 1
+! s06.tetra:1:23: '/*': unterminated block comment
+: s07.tetra
+\ func broken() -> Int:\n\treturn 0\nfunc keep() -> Int:\n    return 42\n
+$ tetra check s07.tetra
+? 1
+! s07.tetra:2:1: '
+! ': tabs are not supported in Flow indentation
+: s08.tetra
+\ func broken() -> Int:\nfunc keep() -> Int:\n    return 42\n
+$ tetra check s08.tetra
+? 1
+! s08.tetra:1:6: 'broken': expected function body
+: s09.tetra
+\ func broken() -> Int:\n    return (\n
+$ tetra check s09.tetra
+? 1
+! s09.tetra:3:1: '': expected expression
+: s10.tetra
+\ func first() -> Int:\n    let value: = 1\nfunc second() -> Int:\n    return\nfunc keep()
+\  -> Int:\n    return 42\n
+$ tetra check s10.tetra
+? 1
+! s10.tetra:2:16: '=': expected identifier
+: s11.tetra
+\ class Planned:\n    value: Int\nfunc keep() -> Int:\n    return 42\n
+$ tetra check s11.tetra
+? 1
+! s11.tetra:1:1: 'class': expected declaration
+: s12.tetra
+\
+$ tetra check s12.tetra
+? 1
+! missing main
+: s13.tetra
+\ \xff\n
+$ tetra check s13.tetra
+? 1
+! s13.tetra:1:1: '': invalid UTF-8 encoding
+: s14.tetra
+\ fn main(): i32 { return 0 }
+$ tetra check s14.tetra
+> Checked: s14.tetra
+: s15.tetra
+\ fn f(a: i32, b: i32): i32 { return a * b + 1 }
+$ tetra check s15.tetra
+? 1
+! missing main
+: s16.tetra
+\ fun main(): i32 { val x: i32 = 1 + 2; return x }
+$ tetra check s16.tetra
+> Checked: s16.tetra
+: s17.tetra
+\ struct S { x: i32 } fn main() -> i32 { return 0 }
+$ tetra check s17.tetra
+> Checked: s17.tetra
+: s18.tetra
+\ fn main() -> i32 { if (1) { return 1 } else { return 0 } return 0 }
+$ tetra check s18.tetra
+> Checked: s18.tetra
+: s19.tetra
+\ fn main() -> i32 { while (0) { return 1 } return 0 }
+$ tetra check s19.tetra
+> Checked: s19.tetra
+: s20.tetra
+\ fn main() -> i32 { return a && b || c }
+$ tetra check s20.tetra
+? 1
+! s20.tetra:1:27: 'a': unknown identifier
+: s21.tetra
+\ fn main() -> i32 { return 6 * 7 }
+$ tetra check s21.tetra
+> Checked: s21.tetra
+: s22.tetra
+\ test "math":\n    expect 40 + 2 == 42\n
+$ tetra check s22.tetra
+? 1
+! missing main
+: s23.tetra
+\ test math:\n    expect 1 == 1\n
+$ tetra check s23.tetra
+? 1
+! s23.tetra:1:6: 'math': expected a test name
+: s24.tetra
+\ test "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd1\x96\xd1\x82":\r\n    expect @\r\n
+$ tetra check s24.tetra
+? 1
+! s24.tetra:2:12: '@': unknown identifier
+: s25.tetra
+\ \x00\xff
+$ tetra check s25.tetra
+? 1
+! s25.tetra:1:2: '': invalid UTF-8 encoding

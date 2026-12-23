@@ -73,6 +73,7 @@ PASS two offline locks, deterministic patch, three refusals, 3 runs x 4 policies
 :backend_editor
 PASS 3 files, 3 bindings, 2 rejected and 2 canceled renames; executable exit 0
 PASS rechecked effect, mutability and import fixes
+PASS closed workspace files kept their diagnostics and followed a rename
 PASS renamed service handler across ordered parts and served /health
 :backend_mesh
 PASS affine refusal, real done/failed jobs, legacy island and typed caller

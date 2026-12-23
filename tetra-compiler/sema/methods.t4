@@ -162,6 +162,7 @@ uses io:
     var kind: Int = 3
     if ty < 0:
         kind = 12
+    lex.declaration(name, 0)
     return install(sym.fresh(unit, name, kind, exported), ty)
 
 // A provider can be separate from both the type and its conformance.
@@ -217,6 +218,18 @@ uses io:
     if caller != sym.owner(id) && !sym.accessible(id):
         return lex.error(name, "private method")
     return id
+
+// List the methods that resolve() can select without a protocol.
+pub func suggest(ty: Int) -> Int:
+    let caller = sym.owner(sym.current())
+    for i in 0..<count:
+        let id = methods[i]
+        let unit = sym.owner(id)
+        let home = sym.record(ty) && unit == sym.owner(ty - 32)
+        if receivers[i] == ty && (unit == caller || sym.accessible(id) &&
+           (home || sym.imported(caller, unit))):
+            lex.suggest(sym.token(id), 2)
+    return ty
 
 pub func conforms(ty: Int, protocol_id: Int) -> Bool:
     if protocol_id == 0:

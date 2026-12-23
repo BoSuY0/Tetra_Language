@@ -8,6 +8,7 @@ import driver.output as output
 import driver.paths as paths
 import driver.rpc as rpc
 import driver.spelling as str
+import driver.editor_workspace as space
 import driver.document as data
 import lib.core.json.codec as json
 import lib.core.wire as wire
@@ -19,6 +20,9 @@ import runtime.host as host
 var state: Int
 var closed: [65536]Int
 var other: Int
+var due: [64]Bool
+var blamed: [64]Int
+const EDITOR_TEXT: Int = 4194304
 
 // Keep only the names of documents that were actually open. Arbitrary
 // queries for missing names must not consume space in the string pool.
@@ -136,10 +140,97 @@ func selected(req: borrow data.Document, params: Int, doc: wire.View) -> Bool:
         i = item.next
     return false
 
-func actions(req: borrow data.Document, params: Int, uri: Int, doc: wire.View, at: Int) -> Int:
+func denied() -> Int:
+    let prefix = "missing Capsule permission "
+    if analysis.length() >= 128:
+        return 0
+    for i in 0..<prefix.len:
+        if analysis.byte_at(i) != prefix[i] as Int:
+            return 0
+    return prefix.len
+
+func grant(first: Int) -> Int:
+    for i in first..<analysis.length():
+        let c = analysis.byte_at(i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        bin.byte0(c)
+    return analysis.length()
+
+// Admit the named operation in the Capsule of the document. An open Capsule
+// has the text that the editor will change.
+func permit(pool: borrow wire.Buffer, found: Int, denial: Int) -> Int
+uses io:
+    let file = space.capsule(docs.uri(pool, found))
+    if file == 0:
+        return 0
+    var doc = space.read(file)
+    var name = 0
+    for i in 1..<64:
+        if docs.uri(pool, i).len > 0 && space.file(docs.uri(pool, i)) == file:
+            doc = docs.document(pool, i)
+            name = str.intern(docs.uri(pool, i))
+    if name == 0:
+        let row = analysis.sheet_add(str.text(file), wire.text_view(""), -1)
+        if row == 0:
+            return 0
+        name = str.intern(analysis.sheet_uri(row))
+    let place = space.section(doc, "allow:")
+    let label = space.section(doc, "id ")
+    bin.raw("{\"title\":\"Allow ")
+    grant(denial)
+    bin.raw(" in ")
+    var id = space.indent(doc, label) + 3
+    while id < doc.len && wire.view_byte(doc, id) > 32:
+        if wire.view_byte(doc, id) != 34:
+            bin.byte0(wire.view_byte(doc, id))
+        id += 1
+    bin.raw("\",\"kind\":\"quickfix\",\"edit\":{\"changes\":{")
+    nav.emit_uri(str.text(name))
+    bin.raw(":[{\"range\":")
+    var at = doc.len
+    var margin = space.indent(doc, label) - label
+    if place >= 0:
+        margin = space.indent(doc, place) - place
+        at = place
+        while at < doc.len && wire.view_byte(doc, at) != 10:
+            at += 1
+    docs.reset()
+    docs.span(doc, at, at)
+    bin.raw(",\"newText\":\"")
+    let ended = place < 0 && wire.view_byte(doc, doc.len - 1) == 10
+    if place < 0:
+        if !ended:
+            bin.raw("\\n")
+        for n in 0..<margin:
+            bin.byte0(32)
+        bin.raw("allow:")
+    bin.raw("\\n")
+    for n in 0..<(margin + 4):
+        bin.byte0(32)
+    grant(denial)
+    if ended:
+        bin.raw("\\n")
+    return bin.raw("\"}]}}}")
+
+func actions(
+    req: borrow data.Document,
+    params: Int,
+    uri: Int,
+    doc: wire.View,
+    at: Int,
+    pool: borrow wire.Buffer,
+    found: Int
+) -> Int
+uses io:
     bin.byte0(91)
     let insert = analysis.insert()
-    let edit = insert > 0 || analysis.edit_end() > analysis.edit()
+    let fix = analysis.edit_kind()
+    let denial = denied()
+    if at <= 0 && denial > 0 && selected(req, params, doc):
+        permit(pool, found, denial)
+        return bin.byte0(93)
+    let edit = insert > 0 || analysis.edit_end() > analysis.edit() || fix == analysis.CONSUME
     if at > 0 || edit && selected(req, params, doc):
         bin.raw("{\"title\":\"")
         if at > 0:
@@ -150,6 +241,11 @@ func actions(req: borrow data.Document, params: Int, uri: Int, doc: wire.View, a
             function_name(doc)
         else if analysis.make_mutable():
             bin.raw("Make binding mutable")
+        else if fix == analysis.DROP:
+            bin.raw("Use drop for this island")
+        else if fix == analysis.CONSUME:
+            bin.raw("Consume parameter ")
+            function_name(doc)
         else:
             bin.raw("Set literal to ")
             bin.number(analysis.value())
@@ -174,6 +270,10 @@ func actions(req: borrow data.Document, params: Int, uri: Int, doc: wire.View, a
             bin.raw(",\"newText\":\"")
             if analysis.make_mutable():
                 bin.raw("var")
+            else if fix == analysis.DROP:
+                bin.raw("drop")
+            else if fix == analysis.CONSUME:
+                bin.raw("consume ")
             else:
                 bin.number(analysis.value())
         bin.raw("\"}]}}}")
@@ -191,12 +291,22 @@ func query(
 ) -> Int
 uses io:
     let action = data.matches(req, method, "textDocument/codeAction")
-    let operation = nav.mode(req, method)
+    var operation = nav.mode(req, method)
+    if operation != analysis.FORMAT && space.configures(docs.uri(pool, found)):
+        return nothing(req, method, id)
     var offset: Int = -1
-    if !action && operation != analysis.FORMAT && operation != analysis.SYMBOLS:
+    if operation == analysis.HINTS:
+        window(req, data.field(req, params, "range"), doc)
+    else if !action && operation != analysis.FORMAT && operation != analysis.SYMBOLS:
         offset = point(req, data.field(req, params, "position"), doc)
         if offset < 0:
             return rpc.error(req, id, -32602, "Invalid UTF-16 position")
+    else if data.matches(req, method, "textDocument/completion"):
+        offset = point(req, data.field(req, params, "position"), doc)
+        if nav.member_start(doc, offset) >= 0:
+            operation = analysis.COMPLETE
+        else:
+            offset = -1
     if data.matches(req, method, "textDocument/rename") &&
        !nav.identifier(req, data.field(req, params, "newName")):
         return rpc.error(req, id, -32602, "Invalid params: newName must be a Tetra identifier")
@@ -213,12 +323,35 @@ uses io:
     if rpc.canceled(req, id, data.matches(req, method, "textDocument/rename")):
         return rpc.error(req, id, -32800, "Request canceled")
     if operation != 0:
-        return nav.respond(req, params, method, id, doc, operation)
+        return nav.respond(pool, req, params, method, id, doc, operation)
     rpc.result(req, id)
     if action:
-        actions(req, params, key, doc, import_at)
+        actions(req, params, key, doc, import_at, pool, found)
     else:
         nav.definition(data.matches(req, method, "textDocument/hover"))
+    return rpc.send()
+
+func window(req: borrow data.Document, range0: Int, doc: wire.View) -> Int:
+    var first = point(req, data.field(req, range0, "start"), doc)
+    var last = point(req, data.field(req, range0, "end"), doc)
+    if first < 0:
+        first = 0
+    if last < first:
+        last = doc.len
+    return analysis.hint_window(first, last)
+
+func singular(req: borrow data.Document, method: Int) -> Bool:
+    return data.matches(req, method, "textDocument/hover") ||
+        data.matches(req, method, "textDocument/definition") ||
+        data.matches(req, method, "textDocument/rename")
+
+func nothing(req: borrow data.Document, method: Int, id: Int) -> Int
+uses io:
+    rpc.result(req, id)
+    if singular(req, method):
+        bin.raw("null")
+    else:
+        bin.raw("[]")
     return rpc.send()
 
 // Requests for a document that was never open have empty results.
@@ -228,20 +361,118 @@ uses io:
     let slot = close_slot(uri)
     if slot >= 0 && closed[slot] != 0:
         return rpc.error(req, id, -32602, "Document is not open")
-    let single = data.matches(req, method, "textDocument/hover") ||
-        data.matches(req, method, "textDocument/definition") ||
-        data.matches(req, method, "textDocument/rename")
-    if single || data.matches(req, method, "textDocument/references") ||
+    if singular(req, method) || data.matches(req, method, "textDocument/references") ||
        data.matches(req, method, "textDocument/completion"):
         let position = data.field(req, params, "position")
         if data.integer(req, position, "line") < 0 || data.integer(req, position, "character") < 0:
             return rpc.error(req, id, -32602, "Invalid params: invalid position")
-    rpc.result(req, id)
-    if single:
-        bin.raw("null")
+    return nothing(req, method, id)
+
+// Apply the changes in order to a copy. A bad range rejects the whole edit,
+// because later ranges count from its result.
+func edited(
+    req: borrow data.Document,
+    params: Int,
+    header: Int,
+    doc: wire.View,
+    temp: inout wire.Buffer,
+    at: Int
+) -> Int:
+    var change = header
+    var last = header + 1
+    var size = 0
+    if header == params:
+        change = data.field(req, params, "contentChanges")
+        let list = data.token(req, change)
+        if list.kind != json.ARRAY || list.next == change + 1:
+            return -1
+        last = list.next
+        change += 1
+        size = doc.len
+        wire.put_view(temp, at, doc)
+    let spare = EDITOR_TEXT / 2
+    while change < last:
+        let row = data.token(req, change)
+        if row.kind != json.OBJECT:
+            return -1
+        let range0 = data.field(req, change, "range")
+        var first = 0
+        var end = size
+        if range0 != -1:
+            let current = wire.view(temp, at, size)
+            first = point(req, data.field(req, range0, "start"), current)
+            end = point(req, data.field(req, range0, "end"), current)
+            if first < 0 || end < first:
+                return -1
+        let bytes = data.decode(req, data.field(req, change, "text"), temp, spare)
+        let total = size - (end - first) + bytes
+        if bytes < 0 || at + total > spare:
+            return -1
+        wire.move_within(temp, at + first + bytes, at + end, size - end)
+        wire.move_within(temp, at + first, spare, bytes)
+        size = total
+        change = row.next
+    return size
+
+func clear(req: borrow data.Document, pool: borrow wire.Buffer, slot: Int) -> Int
+uses io:
+    let old = blamed[slot]
+    blamed[slot] = 0
+    if old == 0 || docs.lookup(pool, str.text(old)) != 0:
+        return 0
+    for i in 1..<64:
+        if blamed[i] == old:
+            return 0
+    return diagnostics(req, -1, str.text(old), str.text(old), -1, 0)
+
+// Check one project document as its own entry. Report an error in a closed
+// file under that file, and clear it once no open document finds it.
+func publish(req: borrow data.Document, pool: borrow wire.Buffer, slot: Int) -> Int
+uses io:
+    let name = docs.uri(pool, slot)
+    let doc = docs.document(pool, slot)
+    if space.configures(name):
+        diagnostics(req, -1, name, doc, docs.version(slot), 0)
+        return 0
+    let status = nav.analyze(pool, slot, -1, 0)
+    if status == 0:
+        return 1
+    var affected = 0
+    var culprit = 0
+    if status > 0:
+        affected = analysis.affected()
+    if affected > 0 && docs.lookup(pool, analysis.sheet_uri(affected)) == 0:
+        culprit = str.intern(analysis.sheet_uri(affected))
+        diagnostics(req, -1, str.text(culprit), analysis.sheet_text(affected), -1, status)
+    if affected > 0:
+        diagnostics(req, -1, name, doc, docs.version(slot), 0)
     else:
-        bin.raw("[]")
-    return rpc.send()
+        diagnostics(req, -1, name, doc, docs.version(slot), status)
+    if blamed[slot] != culprit:
+        clear(req, pool, slot)
+        blamed[slot] = culprit
+    return 0
+
+// Any change can break or repair the other open documents of a project.
+func invalidate(pool: borrow wire.Buffer, except: Int) -> Int
+uses io:
+    for i in 1..<64:
+        let name = docs.uri(pool, i)
+        due[i] = i != except && name.len > 0 && (due[i] || space.project(name))
+    return except
+
+// Recheck while the client is silent. Its next message can supersede this.
+func refresh(req: borrow data.Document, pool: borrow wire.Buffer) -> Int
+uses io:
+    for i in 1..<64:
+        if !due[i]:
+            continue
+        if rpc.waiting():
+            return 0
+        due[i] = false
+        if publish(req, pool, i) != 0:
+            return 1
+    return 0
 
 func document(
     req: borrow data.Document,
@@ -273,23 +504,20 @@ uses io:
                 return host.fail("editor closed document history exhausted")
             closed[slot] = str.intern(uri)
         docs.close(pool, found)
+        due[found] = false
+        clear(req, pool, found)
+        if space.project(uri):
+            invalidate(pool, 0)
         return diagnostics(req, key, uri, uri, -1, 0)
+    if data.matches(req, method, "textDocument/didSave"):
+        return invalidate(pool, 0)
     let version = data.integer(req, header, "version")
     var change = header
     if data.matches(req, method, "textDocument/didChange"):
-        let changes = data.field(req, params, "contentChanges")
-        let list = data.token(req, changes)
-        if found == 0 || list.kind != json.ARRAY || list.next == changes + 1:
+        if found == 0:
             return 0
-        change = changes + 1
-        while change < list.next:
-            let value = data.token(req, change)
-            if value.kind != json.OBJECT || data.field(req, change, "range") != -1:
-                return 0
-            if value.next == list.next:
-                break
-            change = value.next
-    let bytes = data.decode(req, data.field(req, change, "text"), temp, n)
+        change = params
+    let bytes = edited(req, params, change, docs.document(pool, found), temp, n)
     if bytes < 0 || version < 0:
         return 0
     let saved = docs.update(pool, found, uri, wire.view(temp, n, bytes), version)
@@ -297,6 +525,9 @@ uses io:
         return host.fail("editor document storage exhausted")
     if saved == 0:
         return 0
+    if space.project(uri) || space.configures(uri):
+        invalidate(pool, saved)
+        return publish(req, pool, saved)
     let doc = docs.document(pool, saved)
     let status = nav.analyze(pool, saved, -1, 0)
     if status == 0:
@@ -337,8 +568,10 @@ uses io:
         nav.setup(req, temp)
         state = 1
         rpc.result(req, id)
-        bin.raw("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1},")
-        bin.raw("\"documentSymbolProvider\":true,\"completionProvider\":{},")
+        bin.raw("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":2,")
+        bin.raw("\"save\":true},\"inlayHintProvider\":true,")
+        bin.raw("\"documentSymbolProvider\":true,")
+        bin.raw("\"completionProvider\":{\"triggerCharacters\":[\".\"]},")
         bin.raw("\"referencesProvider\":true,\"renameProvider\":true,")
         bin.raw("\"documentFormattingProvider\":true,")
         bin.raw("\"definitionProvider\":true,\"hoverProvider\":true,\"codeActionProvider\":true,")
@@ -359,7 +592,11 @@ uses io:
            !data.matches(req, method, "textDocument/hover") &&
            !data.matches(req, method, "textDocument/codeAction"):
             return rpc.error(req, id, -32601, "Method not found")
+    else if data.matches(req, method, "workspace/didChangeWatchedFiles"):
+        invalidate(pool, 0)
+        return 0
     else if !data.matches(req, method, "textDocument/didOpen") &&
+       !data.matches(req, method, "textDocument/didSave") &&
        !data.matches(req, method, "textDocument/didChange") &&
        !data.matches(req, method, "textDocument/didClose"):
         return 0
@@ -407,10 +644,12 @@ uses io:
 func session() -> Int
 uses io:
     var req = data.allocate(rpc.MAX_BODY)
-    var temp = wire.allocate(rpc.MAX_BODY)
+    var temp = wire.allocate(EDITOR_TEXT)
     var pool = wire.allocate(docs.CAPACITY)
     if req.body.status != 0 || req.tokens.status != 0 || temp.status != 0 || pool.status != 0:
         return host.fail("cannot allocate editor buffers")
+    str.start()
+    analysis.serve()
     defer:
         wire.close(pool)
         wire.close(temp)
@@ -424,7 +663,7 @@ uses io:
         if data.parse(req, n) != 0:
             rpc.error(req, -1, -32700, "Invalid JSON")
             continue
-        if dispatch(req, pool, temp) != 0:
+        if dispatch(req, pool, temp) != 0 || refresh(req, pool) != 0:
             // An analysis child returns to the same loader and type checker as tetra check.
             if analysis.active():
                 return 0

@@ -1,192 +1,3 @@
-Fcompiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go
-Ha3728fc28acdeed2ea22925b28632ae92708c825b431945719dcb95adddbc079
-=
-+%{ROOT}/t1|
-=
-+%{ROOT}/t2|
-=
-+%{ROOT}/t3|
-=
-+%{ROOT}/t4|
-=
-+%{ROOT}/t5|
-=
-+%{ROOT}/t6|
-=
-+%{ROOT}/t7|
-=
-+%{ROOT}/t8|
-=
-+%{ROOT}/t9|
-=
-+%{ROOT}/t10|
-=
-+%{ROOT}/t11|
-=
-+%{ROOT}/t12|
-=
-+%{ROOT}/t13|
-%67-69 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%71-73 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%74-76 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%40-42 actorprogram.BuildProviderDirectoryV2 compiler/runtime/buildruntime/actorprogramrt/p
-+ rovider_directory_linux_amd64_test.go
-%193-195 actorprogram.CurrentAuthorityV1 compiler/runtime/buildruntime/actorprogramrt/runti
-+ me_locator_linux_amd64_test.go
-%197-199 runtimeabi.MemoryRuntimeOwnerContractDigestV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/runtime_locator_linux_amd64_test.go
-%201-203 runtimeabi.MemoryActorTaskCompositeLayoutDigestV1Hex compiler/runtime/buildruntime
-+ /actorprogramrt/runtime_locator_linux_amd64_test.go
-%47-49 cc.RuntimeLocatorV2.PageBytes compiler/runtime/buildruntime/actorprogramrt/provider_
-+ directory_linux_amd64_test.go
-%33-35 actorprogram.CurrentAuthorityV1 compiler/runtime/buildruntime/actorprogramrt/program
-+ _row_linux_amd64_test.go
-%30-38 cc.programRegistryForTestV2 compiler/runtime/buildruntime/actorprogramrt/program_row
-+ _linux_amd64_test.go
-%51-57 cc.mixedProgramRegistryForTestV2 compiler/runtime/buildruntime/actorprogramrt/progra
-+ m_registry_linux_amd64_test.go
-%34-36 actorprogram.ParseActorTaskProgramRegistryV1 compiler/runtime/buildruntime/actorprog
-+ ramrt/leaf_directory_linux_amd64_test.go
-%29-37 cc.leafDirectoryFixtureAtV2 compiler/runtime/buildruntime/actorprogramrt/leaf_direct
-+ ory_linux_amd64_test.go
-%258-259 cc.zeroLocatorBytesForTestV2 compiler/runtime/buildruntime/actorprogramrt/runtime_
-+ locator_linux_amd64_test.go
-%58-60 actorprogram.ParseRuntimeLocatorPageV2 compiler/runtime/buildruntime/actorprogramrt/
-+ startup_payload_join_linux_amd64_test.go
-%177-179 cc.nativeEmitterV2.finish compiler/runtime/buildruntime/actorprogramrt/startup_pay
-+ load_join_linux_amd64_test.go
-%18-19 cc.nativeSegmentsELFForTestV2 compiler/runtime/buildruntime/actorprogramrt/probe_lin
-+ ux_amd64_test.go
-%145-191 cc.runStartupPayloadFixtureV2 compiler/runtime/buildruntime/actorprogramrt/startup
-+ _payload_join_linux_amd64_test.go
-%83-85 actorprogramrt.BuildStartupPreAdmissionChecksV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%86-88 actorprogramrt.BuildStartupPreAdmissionChecksV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%41-43 runtimeabi.MemoryTypedOwnerArenaDescriptorForClassV2 compiler/runtime/buildruntime/a
-+ ctorprogramrt/startup_authority_linux_amd64_test.go
-%29-30 cc.newWorkerFixtureV2 compiler/runtime/buildruntime/actorprogramrt/worker_identity_l
-+ inux_amd64_test.go
-%307-343 cc.runStartupFixtureV2 compiler/runtime/buildruntime/actorprogramrt/startup_author
-+ ity_linux_amd64_test.go
-%96-98 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/actorp
-+ rogramrt/startup_payload_join_linux_amd64_test.go
-%127-129 actorprogramrt.BuildStartupImmutableJoinCheckV2 compiler/runtime/buildruntime/acto
-+ rprogramrt/startup_payload_join_linux_amd64_test.go
-:TestStartupImmutableJoinV2Native
-@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:65
-!m $0
-~0
-~1
-~2
-~3
-~4
-~5
-~6
-~7
-~8
-~9
-~10
-~11
-~12
-~13
-~14
-~15
-~16
-~17
-ETestStartupImmutableJoinV2Native
-:TestStartupPreAdmissionChecksV2BoundAndEntries
-@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:81
-!m $0
-~18
-~19
-~20
-~21
-~22
-~3
-~4
-~5
-~6
-~7
-~8
-~9
-~10
-~11
-~12
-~13
-~14
-~15
-~16
-~17
-ETestStartupPreAdmissionChecksV2BoundAndEntries
-:TestStartupImmutableJoinV2RejectsBytes
-@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:94
-!m $0
-!m $1
-!m $2
-!m $3
-!m $4
-!m $5
-!m $6
-!m $7
-!m $8
-!m $9
-!m $10
-!m $11
-!m $12
-~23
-~3
-~4
-~5
-~6
-~7
-~8
-~9
-~10
-~11
-~12
-~13
-~14
-~15
-~16
-~17
-ETestStartupImmutableJoinV2RejectsBytes/registry
-LTestStartupImmutableJoinV2RejectsBytes/provider
-LTestStartupImmutableJoinV2RejectsBytes/leaf
-LTestStartupImmutableJoinV2RejectsBytes/proof_plan
-LTestStartupImmutableJoinV2RejectsBytes/proof_registry
-LTestStartupImmutableJoinV2RejectsBytes/proof_digest
-LTestStartupImmutableJoinV2RejectsBytes/note_actor_ABI
-LTestStartupImmutableJoinV2RejectsBytes/note_shape
-LTestStartupImmutableJoinV2RejectsBytes/note_plan
-LTestStartupImmutableJoinV2RejectsBytes/note_union
-LTestStartupImmutableJoinV2RejectsBytes/note_row_count
-LTestStartupImmutableJoinV2RejectsBytes/note_tail
-LTestStartupImmutableJoinV2RejectsBytes/note_digest
-ETestStartupImmutableJoinV2RejectsBytes
-:TestStartupImmutableJoinV2RequiresPlanOrigin
-@compiler/runtime/buildruntime/actorprogramrt/startup_payload_join_linux_amd64_test.go:125
-!m $0
-~24
-~3
-~4
-~5
-~6
-~7
-~8
-~9
-~10
-~11
-~12
-~13
-~14
-~15
-~16
-~17
-ETestStartupImmutableJoinV2RequiresPlanOrigin
 Fcompiler/runtime/buildruntime/actorprogramrt/startup_verifier_linux_amd64_test.go
 Hfcf4e27965508ab0daa7105485648f240e7076ce4af99fb3579fcbd2fd3505a9
 %82-84 actorprogramrt.BuildStartupVerifierV2 compiler/runtime/buildruntime/actorprogramrt/s
@@ -10125,6 +9936,8 @@ H9bc183c107b513f5372c17665fcf531ae655d522f1d4e5bb69e086c602cc7df4
 %256-258 cc.Router.Route compiler/runtime/httprt/http1_test.go
 %259-261 cc.Router.Route.Body compiler/runtime/httprt/http1_test.go
 %262-264 cc.Router.Route compiler/runtime/httprt/http1_test.go
+%267-281 reviewed: seeds a Go fuzzer of the private Go HTTP helper; native_services parses 
++ requests compiler/runtime/httprt/http1_test.go
 :TestParseRequestHandlesPartialAndPipelinedRequests
 @compiler/runtime/httprt/http1_test.go:9
 ~0
@@ -10188,12 +10001,8 @@ ETestRouterMatchesMethodAndPath
 ETestRouterMatchesPathParamsAndMiddleware
 :FuzzHTTPParseRequest
 @compiler/runtime/httprt/http1_test.go:267
-LFuzzHTTPParseRequest/seed#0
-LFuzzHTTPParseRequest/seed#1
-LFuzzHTTPParseRequest/seed#2
-LFuzzHTTPParseRequest/seed#3
-LFuzzHTTPParseRequest/seed#4
-LFuzzHTTPParseRequest
+~31
+WFuzzHTTPParseRequest
 Fcompiler/runtime/httprt/production_http_json_coverage_test.go
 H02ca1347d6d0350c12f83a4ed7fac2dcda5ea385987799535067872a825d05d4
 %10-12 httprt.ProductionHTTPJSONCoverage compiler/runtime/httprt/production_http_json_cover
@@ -11973,6 +11782,8 @@ H61c5a76aef6e493bd7d0523a4273eb5b1dc80c69b8dcba20285e5a0d1715cf52
 ETestActorChildSourceRecordV2ExactWire
 Fcompiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go
 H39b680f6f6d550cddc701a4afd272b75e215445f9c1ba1948bf427ed39081442
+%238-387 reviewed: counts blocks of a private Go identity catalog compiler/runtime/runtimea
++ bi/actor_task_memory_identity_successor_test.go
 %524-658 runtimeabi.ActorTaskMemoryIdentitySourcesV2 compiler/runtime/runtimeabi/actor_task
 + _memory_identity_successor_test.go
 %660-768 runtimeabi.ActorTaskMemoryIdentitySourcesV2 compiler/runtime/runtimeabi/actor_task
@@ -11981,29 +11792,19 @@ H39b680f6f6d550cddc701a4afd272b75e215445f9c1ba1948bf427ed39081442
 + _memory_identity_successor_test.go
 :TestActorTaskMemoryIdentityCatalogV2TaggedBlocks
 @compiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go:238
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/unrelated-detached
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/required-detached-duplicate
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/required-duplicate-other-file
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/required-detached-only
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/required-duplicate-header
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/malformed-detached-crlf-entry
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/malformed-detached-crlf-marker
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/malformed-detached-field-whitespace
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/malformed-detached-marker-whitespace
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/attached-field-order
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks/attached-hash
-LTestActorTaskMemoryIdentityCatalogV2TaggedBlocks
+~0
+WTestActorTaskMemoryIdentityCatalogV2TaggedBlocks
 :TestActorTaskMemoryIdentityCatalogV2CurrentSource
 @compiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go:524
-~0
+~1
 WTestActorTaskMemoryIdentityCatalogV2CurrentSource
 :TestActorTaskMemoryIdentityCatalogV2SourceRefusals
 @compiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go:660
-~1
+~2
 WTestActorTaskMemoryIdentityCatalogV2SourceRefusals
 :TestActorTaskMemoryIdentityCatalogV2RetainedRefusals
 @compiler/runtime/runtimeabi/actor_task_memory_identity_successor_test.go:770
-~2
+~3
 WTestActorTaskMemoryIdentityCatalogV2RetainedRefusals
 Fcompiler/runtime/runtimeabi/async_affine_handle_carrier_test.go
 H902913f20ef1781ca07d6f27283e8a8ceadac5fc0e395ca8f7173f818dd5d808
@@ -44777,12 +44578,16 @@ NTestCollectionOptionalGenericNamesV4/[]([]u8)
 NTestCollectionOptionalGenericNamesV4
 Fcompiler/sema/semantics/generics/maps_test.go
 H1589b4eb4287ef0e3f27fc80eb4b8ba820c1ae3dba87cdb35196be068ff3c054
+%9-16 reviewed: copies a private Go map compiler/sema/semantics/generics/maps_test.go
+%18-25 reviewed: copies a private Go map compiler/sema/semantics/generics/maps_test.go
 :TestCloneStringMapCopiesEntries
 @compiler/sema/semantics/generics/maps_test.go:9
-LTestCloneStringMapCopiesEntries
+~0
+WTestCloneStringMapCopiesEntries
 :TestCloneFunctionTypeMapCopiesEntries
 @compiler/sema/semantics/generics/maps_test.go:18
-LTestCloneFunctionTypeMapCopiesEntries
+~1
+WTestCloneFunctionTypeMapCopiesEntries
 Fcompiler/sema/semantics/generics/names_test.go
 Hac5dcacc9c6dca2a372ced7792059b52640ab62c46c105cfbc315b167abfe418
 %16-18 generics.MangleName compiler/sema/semantics/generics/names_test.go
@@ -65499,6 +65304,7 @@ ETestPartialMoveStateResourceAndSyntheticPaths
 NTestPartialMoveCrossModuleInterfaceOnlyMatrix
 Fcompiler/sema/semantics/regions/tree_test.go
 H406397a039a3a58d742cee3a57646999964b698853a8192705561612fe9693e6
+%5-12 reviewed: copies a private Go map compiler/sema/semantics/regions/tree_test.go
 %19-21 regions.MergeVars compiler/sema/semantics/regions/tree_test.go
 %22-24 regions.MergeVars compiler/sema/semantics/regions/tree_test.go
 %25-27 regions.MergeVars compiler/sema/semantics/regions/tree_test.go
@@ -65508,19 +65314,20 @@ H406397a039a3a58d742cee3a57646999964b698853a8192705561612fe9693e6
 %40-42 regions.ConstructorFromTree compiler/sema/semantics/regions/tree_test.go
 :TestCopyRegionVarsCopiesMap
 @compiler/sema/semantics/regions/tree_test.go:5
-LTestCopyRegionVarsCopiesMap
+~0
+WTestCopyRegionVarsCopiesMap
 :TestMergeRegionVarsMarksConflictsUnknown
 @compiler/sema/semantics/regions/tree_test.go:14
-~0
 ~1
 ~2
+~3
 ETestMergeRegionVarsMarksConflictsUnknown
 :TestJoinAndCommonRegionFromTree
 @compiler/sema/semantics/regions/tree_test.go:30
-~3
 ~4
 ~5
 ~6
+~7
 ETestJoinAndCommonRegionFromTree
 Fcompiler/sema/semantics/reinit_after_move_test.go
 Hcadab0a1ffbd94c6cf1daace9ee00559dc16f1b4a85caaed231feec499ce4690
@@ -78217,6 +78024,8 @@ H4b67f592b1ba39201782a3eae58b01c88d09bb845b7f8495d72b6eff5bd97077
 + rsistent_workers_test.go
 %412-435 surfaceplan.NewSurfacePrivacyRegistryWithEntropyV1 compiler/sema/surfaceplan/persi
 + stent_workers_test.go
+%437-460 reviewed: process that a sibling test starts; it has no assertion of its own compi
++ ler/sema/surfaceplan/persistent_workers_test.go
 :TestPersistentSurfaceWorkersV1AreKernelOwnedAndReusedAcrossFrames
 @compiler/sema/surfaceplan/persistent_workers_test.go:88
 ~0
@@ -78292,7 +78101,8 @@ ETestPersistentTypedNilAndDuplicatePoolRejectBeforeHostAcquireV1
 WTestPersistentScratchGuardFaultsAreFatalAndParentStateIsUnchangedV1
 :TestPersistentScratchGuardFaultChildV1
 @compiler/sema/surfaceplan/persistent_workers_test.go:437
-LTestPersistentScratchGuardFaultChildV1
+~27
+WTestPersistentScratchGuardFaultChildV1
 Fcompiler/sema/surfaceplan/plan_test.go
 H01180d9c459f77ad0eebc8b02466cd07280c2fea972f87bdbfff622d743c788c
 %14-20 surfaceplan.FrozenDescriptorContractSHA256V1 compiler/sema/surfaceplan/plan_test.go

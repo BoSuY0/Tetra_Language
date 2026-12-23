@@ -4,6 +4,7 @@ module driver.sources
 
 import lib.core.wire as wire
 import link.image as bin
+import runtime.analysis as analysis
 import runtime.column as column
 import runtime.entries as entries
 import runtime.files as files
@@ -19,6 +20,7 @@ var graph: Bool
 var cases: Bool
 var packages: Bool
 var assets: Bool
+var partial: Bool
 
 pub func migration() -> Int:
     assets = true
@@ -30,6 +32,19 @@ uses io:
     packages = true
     count = 0
     return count
+
+// The editor lists files while the user works in the same tree. An
+// unreadable directory leaves a partial list instead of ending the server.
+pub func tree() -> Int
+uses io:
+    names = column.release(names)
+    graph = true
+    partial = false
+    count = 0
+    return count
+
+pub func complete() -> Bool:
+    return !partial
 
 pub func testing() -> Int:
     cases = true
@@ -95,6 +110,9 @@ func record(length: Int) -> Int
 uses io:
     let at = starts[count]
     if count == 32768 || at + length >= 4194304:
+        if analysis.serving():
+            partial = true
+            return count
         return host.fail("too many input paths")
     if count == 0:
         names = column.reserve(1048576)
@@ -114,6 +132,9 @@ func visit(parent: Int, dir: wire.View, length: Int, level: Int) -> Int
 uses io:
     let fd = files.directory(parent, dir, false)
     if fd < 0:
+        if analysis.serving():
+            partial = true
+            return count
         return host.fail("cannot open source directory")
     entries.start(level)
     while entries.advance(fd, level):

@@ -358,6 +358,34 @@ pub func declaration(t: Int, category: Int) -> Int:
         analysis.reference(t, t, begin(t), end(t), begin(t), end(t), category)
     return t
 
+pub func completing(t: Int) -> Bool:
+    return analysis.active() && analysis.completing(begin(t))
+
+// The detail of a completion item is the line that declares it.
+pub func suggest(t: Int, kind0: Int) -> Int:
+    var first = begin(t)
+    while first > 0 && host.byte_at(first - 1) != 10:
+        first -= 1
+    while host.byte_at(first) == 32:
+        first += 1
+    var last = end(t)
+    while last - first < 240 && host.byte_at(last) >= 32:
+        last += 1
+    return analysis.suggest(host.view(begin(t), end(t) - begin(t)), kind0,
+        host.view(first, last - first))
+
+pub func consume_type(name: Int) -> Int:
+    if analysis.active() && eq(name + 1, ":"):
+        let at0 = begin(name + 2)
+        analysis.rewrite(at0, at0, analysis.CONSUME, begin(name), end(name))
+    return name
+
+pub func release_island(t: Int) -> Int
+uses io:
+    if analysis.active() && eq(t + 1, "("):
+        analysis.rewrite(begin(t), end(t), analysis.DROP, begin(t), end(t))
+    return ownership(t, "free(island) is no longer accepted; use drop(island)")
+
 pub func eq(t: Int, text: borrow String) -> Bool:
     return tape.size(t) == text.len && matches(tape.begin(t), text)
 

@@ -7,6 +7,7 @@ import driver.spelling as str
 import lib.core.wire as wire
 import runtime.analysis as analysis
 import runtime.diagnostic as diagnostic
+import sema.hints as hints
 import sema.signature as sig
 import runtime.digest as sha
 import runtime.files as files
@@ -111,6 +112,8 @@ uses io:
     let start = lex.at()
     if lex.eq(t - 1, "const") && (!annotated || ty != 0) && constants.foldable(ty):
         let n = constants.read(sym.owner(sym.current()), ty)
+        if !annotated:
+            hints.binding(t, constants.result())
         sym.local_declaration(t, constants.result(), level > 1)
         return constraints.binding(sym.local_constant(t, constants.result(), n), start)
     let origin = sensitive.local(start, mutable)
@@ -122,6 +125,8 @@ uses io:
         ty = sym.plain(actual)
     if ty == 19 && sym.callable(actual) && lex.eq(start, "fn"):
         ty = actual
+    if !annotated:
+        hints.binding(t, ty)
     if !expr.implicit_integer(start, ty, actual):
         expr.convert(t, ty, actual)
     constraints.check_alias(ty, t, start, lex.at())
@@ -1205,7 +1210,7 @@ uses io:
         ir.patch(passed, ir.pc())
         return 0
     if lex.eq(t, "free"):
-        return lex.ownership(t, "free(island) is no longer accepted; use drop(island)")
+        return lex.release_island(t)
     // A match is a value expression, not a place. Resolve its alternatives
     // before rejecting the drop so a common loan still has a source.
     if lex.eq(t, "drop") && lex.eq(t + 1, "(") && lex.eq(t + 2, "match"):
