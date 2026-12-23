@@ -1,13 +1,10 @@
 // Locate the projects and source files of an editor session. The server must
 // survive every unreadable path, so nothing here stops the process.
-module driver.editor_workspace
+module driver.documents
 
-import driver.documents as docs
 import driver.paths as paths
 import driver.sources as sources
 import driver.spelling as str
-import lib.core.wire as wire
-import link.image as bin
 import runtime.analysis as analysis
 import runtime.files as files
 
@@ -227,7 +224,7 @@ uses io:
     whole = true
     for i in 1..<64:
         opened[i] = 0
-        let uri = docs.uri(pool, i)
+        let uri = uri(pool, i)
         if uri.len > 0:
             opened[i] = file(uri)
     sources.tree()
@@ -244,12 +241,12 @@ uses io:
         var doc = read(id)
         for j in 1..<64:
             if opened[j] == id:
-                doc = docs.document(pool, j)
+                doc = document(pool, j)
         if mentions(doc, name):
             include(primary(id))
     for i in 1..<64:
-        if opened[i] != 0 && editable(docs.uri(pool, i)) && !configures(docs.uri(pool, i)) &&
-           mentions(docs.document(pool, i), name):
+        if opened[i] != 0 && editable(uri(pool, i)) && !configures(uri(pool, i)) &&
+           mentions(document(pool, i), name):
             include(primary(opened[i]))
     return found_count
 

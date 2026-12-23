@@ -8,7 +8,6 @@ import driver.document as data
 import lib.core.json.codec as json
 import lib.core.wire as wire
 import driver.spelling as str
-import driver.editor_workspace as space
 import link.image as bin
 import link.json as writer
 import runtime.analysis as analysis
@@ -41,7 +40,7 @@ func root(req: borrow data.Document, index: Int, temp: inout wire.Buffer) -> Int
 uses io:
     let n = data.decode(req, index, temp, 0)
     if n > 0 && n <= 4095:
-        return space.folder(wire.view(temp, 0, n))
+        return docs.folder(wire.view(temp, 0, n))
     return 0
 
 pub func setup(req: borrow data.Document, temp: inout wire.Buffer) -> Int
@@ -103,14 +102,14 @@ uses io:
         return -1
     var row = analysis.sheet_lookup(str.text(file))
     if row == 0:
-        let doc = space.read(file)
+        let doc = docs.read(file)
         if doc.len < 0:
             return -1
         row = analysis.sheet_add(str.text(file), doc, -1)
         if row == 0:
             return -1
     analysis.sheet_choose(row, row)
-    member = space.project(analysis.sheet_uri(row))
+    member = docs.project(analysis.sheet_uri(row))
     let status = analysis.start(-1, analysis.sheet_text(row).len, analysis.REFERENCES)
     if status == 0:
         child()
@@ -127,7 +126,7 @@ uses io:
     if analysis.sheet_reset() < 0:
         return -1
     wide = false
-    member = operation != analysis.FORMAT && space.project(docs.uri(pool, focus))
+    member = operation != analysis.FORMAT && docs.project(docs.uri(pool, focus))
     var root = focus
     if !independent && primary != 0 && operation != analysis.FORMAT:
         let id = docs.lookup(pool, str.text(primary))
@@ -260,7 +259,7 @@ func same(doc: wire.View, start: Int, name: wire.View) -> Bool:
 func movable(id: Int) -> Bool
 uses io:
     if wide:
-        return space.editable(analysis.sheet_uri(id))
+        return docs.editable(analysis.sheet_uri(id))
     return analysis.sheet_local(id)
 
 func prepare(req: borrow data.Document, params: Int) -> Bool
@@ -328,7 +327,7 @@ func open_locations(rename: Bool) -> Int:
 
 func reported(id: Int) -> Bool
 uses io:
-    let name = space.file(analysis.sheet_uri(id))
+    let name = docs.file(analysis.sheet_uri(id))
     for i in 0..<listed_count:
         if listed[i] == name:
             return true
@@ -479,19 +478,19 @@ uses io:
     let mark = bin.pos()
     docs.name(analysis.sheet_text(origin), at, at + size)
     let name = str.capture(mark)
-    space.enter(analysis.sheet_uri(analysis.sheet_chosen()))
+    docs.enter(analysis.sheet_uri(analysis.sheet_chosen()))
     wide = true
-    let count = space.search(pool, str.text(name))
-    if rename && !space.complete():
+    let count = docs.search(pool, str.text(name))
+    if rename && !docs.complete():
         return rpc.error(req, id, -32602, "Cannot read the whole workspace")
     rpc.result(req, id)
     open_locations(rename)
     // The pass that answered the request comes first. Its files are known.
     for i in 0..<(count + 1):
         if i > 0:
-            if visited(space.result(i - 1)):
+            if visited(docs.result(i - 1)):
                 continue
-            let status = visit(pool, space.result(i - 1))
+            let status = visit(pool, docs.result(i - 1))
             if status == 0:
                 return 1
             if status < 0:

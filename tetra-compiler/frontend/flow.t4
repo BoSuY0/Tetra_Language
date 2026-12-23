@@ -7,7 +7,6 @@ import driver.spelling as str
 import lib.core.wire as wire
 import runtime.analysis as analysis
 import runtime.diagnostic as diagnostic
-import sema.hints as hints
 import sema.signature as sig
 import runtime.digest as sha
 import runtime.files as files
@@ -113,7 +112,7 @@ uses io:
     if lex.eq(t - 1, "const") && (!annotated || ty != 0) && constants.foldable(ty):
         let n = constants.read(sym.owner(sym.current()), ty)
         if !annotated:
-            hints.binding(t, constants.result())
+            gen.hint_binding(t, constants.result())
         sym.local_declaration(t, constants.result(), level > 1)
         return constraints.binding(sym.local_constant(t, constants.result(), n), start)
     let origin = sensitive.local(start, mutable)
@@ -126,7 +125,7 @@ uses io:
     if ty == 19 && sym.callable(actual) && lex.eq(start, "fn"):
         ty = actual
     if !annotated:
-        hints.binding(t, ty)
+        gen.hint_binding(t, ty)
     if !expr.implicit_integer(start, ty, actual):
         expr.convert(t, ty, actual)
     constraints.check_alias(ty, t, start, lex.at())

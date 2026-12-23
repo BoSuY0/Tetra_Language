@@ -38,7 +38,6 @@ import opt.layout as layout
 import runtime.diagnostic as diagnostic
 import runtime.host as host
 import runtime.output as bin
-import sema.hints as hints
 import sema.signature as sig
 import sema.generic as gen
 import sema.loans as loans
@@ -827,7 +826,7 @@ uses io:
             else if named:
                 return lex.syntax(next, "expected a named argument")
             else:
-                hints.argument(next, sym.argname(id, i))
+                gen.hint_argument(next, sym.argname(id, i))
         comma = true
         let start = lex.at()
         var mode = sym.mode(id, index)
@@ -3493,7 +3492,7 @@ func project_member(t: Int, source: Int, receiver: Int, view_mark: u64) -> Int
 uses io:
     var ty = source
     if lex.completing(lex.at()):
-        return hints.members(ty)
+        return gen.hint_members(ty)
     if ty == sym.LEGACY_TASK || sym.typed_ticket(ty):
         leases.verify(t)
         return actors.ticket_field(lex.ident())

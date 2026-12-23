@@ -8,7 +8,6 @@ import driver.output as output
 import driver.paths as paths
 import driver.rpc as rpc
 import driver.spelling as str
-import driver.editor_workspace as space
 import driver.document as data
 import lib.core.json.codec as json
 import lib.core.wire as wire
@@ -161,13 +160,13 @@ func grant(first: Int) -> Int:
 // has the text that the editor will change.
 func permit(pool: borrow wire.Buffer, found: Int, denial: Int) -> Int
 uses io:
-    let file = space.capsule(docs.uri(pool, found))
+    let file = docs.capsule(docs.uri(pool, found))
     if file == 0:
         return 0
-    var doc = space.read(file)
+    var doc = docs.read(file)
     var name = 0
     for i in 1..<64:
-        if docs.uri(pool, i).len > 0 && space.file(docs.uri(pool, i)) == file:
+        if docs.uri(pool, i).len > 0 && docs.file(docs.uri(pool, i)) == file:
             doc = docs.document(pool, i)
             name = str.intern(docs.uri(pool, i))
     if name == 0:
@@ -175,12 +174,12 @@ uses io:
         if row == 0:
             return 0
         name = str.intern(analysis.sheet_uri(row))
-    let place = space.section(doc, "allow:")
-    let label = space.section(doc, "id ")
+    let place = docs.section(doc, "allow:")
+    let label = docs.section(doc, "id ")
     bin.raw("{\"title\":\"Allow ")
     grant(denial)
     bin.raw(" in ")
-    var id = space.indent(doc, label) + 3
+    var id = docs.indent(doc, label) + 3
     while id < doc.len && wire.view_byte(doc, id) > 32:
         if wire.view_byte(doc, id) != 34:
             bin.byte0(wire.view_byte(doc, id))
@@ -189,9 +188,9 @@ uses io:
     nav.emit_uri(str.text(name))
     bin.raw(":[{\"range\":")
     var at = doc.len
-    var margin = space.indent(doc, label) - label
+    var margin = docs.indent(doc, label) - label
     if place >= 0:
-        margin = space.indent(doc, place) - place
+        margin = docs.indent(doc, place) - place
         at = place
         while at < doc.len && wire.view_byte(doc, at) != 10:
             at += 1
@@ -292,7 +291,7 @@ func query(
 uses io:
     let action = data.matches(req, method, "textDocument/codeAction")
     var operation = nav.mode(req, method)
-    if operation != analysis.FORMAT && space.configures(docs.uri(pool, found)):
+    if operation != analysis.FORMAT && docs.configures(docs.uri(pool, found)):
         return nothing(req, method, id)
     var offset: Int = -1
     if operation == analysis.HINTS:
@@ -431,7 +430,7 @@ func publish(req: borrow data.Document, pool: borrow wire.Buffer, slot: Int) -> 
 uses io:
     let name = docs.uri(pool, slot)
     let doc = docs.document(pool, slot)
-    if space.configures(name):
+    if docs.configures(name):
         diagnostics(req, -1, name, doc, docs.version(slot), 0)
         return 0
     let status = nav.analyze(pool, slot, -1, 0)
@@ -458,7 +457,7 @@ func invalidate(pool: borrow wire.Buffer, except: Int) -> Int
 uses io:
     for i in 1..<64:
         let name = docs.uri(pool, i)
-        due[i] = i != except && name.len > 0 && (due[i] || space.project(name))
+        due[i] = i != except && name.len > 0 && (due[i] || docs.project(name))
     return except
 
 // Recheck while the client is silent. Its next message can supersede this.
@@ -506,7 +505,7 @@ uses io:
         docs.close(pool, found)
         due[found] = false
         clear(req, pool, found)
-        if space.project(uri):
+        if docs.project(uri):
             invalidate(pool, 0)
         return diagnostics(req, key, uri, uri, -1, 0)
     if data.matches(req, method, "textDocument/didSave"):
@@ -525,7 +524,7 @@ uses io:
         return host.fail("editor document storage exhausted")
     if saved == 0:
         return 0
-    if space.project(uri) || space.configures(uri):
+    if docs.project(uri) || docs.configures(uri):
         invalidate(pool, saved)
         return publish(req, pool, saved)
     let doc = docs.document(pool, saved)
