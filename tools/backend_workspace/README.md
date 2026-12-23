@@ -299,8 +299,9 @@ env -i PATH='' "$work/bench" "$work/base" "$work" "$cc" "$baseline"
 env -i PATH='' "$work/service-test" "$cc" "$work/builds"
 ```
 
-The benchmark's last argument fixes the API's library inputs for both compilers. Its `api` and
-`handler` cases build the sample service without its Capsules, because Capsule builds never relink. To check
+The benchmark's last argument fixes the API's library inputs for both compilers. Its `api`
+and `handler` cases build the sample service without its Capsules, because Capsule builds
+never relink. To check
 the application against the new standard library, also run the workspace and editor
 tests above. The benchmark uses the ordinary compiler optimization default for every
 timed build. It prints each sample before computing the gate. See
@@ -322,7 +323,8 @@ env -i PATH='' "$work/handler-test" "$cc" "$work/changes"
 
 The driver alternates calls, local bindings and branches. The service case changes
 a guard on the size of an event. The separate handler test runs the images of both
-revisions and requires their different responses. The suspend case changes code around direct awaits.
+revisions and requires their different responses.
+The suspend case changes code around direct awaits.
 The layout case must preserve 128 siblings per group. Only the final fanout
 case measures a full layout rebuild outside the localized gates.
 

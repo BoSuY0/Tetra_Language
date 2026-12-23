@@ -9,8 +9,9 @@ bash scripts/release/gate.sh
 ```
 
 The gate requires `v1.0.0`. It compares archive hashes across two builds and installs the
-Linux x64 archive outside the checkout. It checks five apps, a sample HTTP service, WASI, both QEMU architectures,
-the Linux driver guest, LSP, and the SEC-001 to SEC-004 regressions. It also runs the 24 local
+Linux x64 archive outside the checkout. It checks five apps, a sample HTTP service, WASI,
+both QEMU architectures, the Linux driver guest, LSP, and the SEC-001 to
+SEC-004 regressions. It also runs the 24 local
 Actor checks, including the 10,240-Actor RSS soak. Read `actor-local-audit.json` and
 `portfolio/result.txt` in the printed report directory. The gate has a 15-minute time limit.
 
