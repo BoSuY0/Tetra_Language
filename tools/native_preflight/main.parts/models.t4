@@ -3,7 +3,7 @@
 module main
 
 const API_SOURCE: String = "testdata/selfhost/code_models.t4"
-const API_SHA: String = "4a87d0bdc8dfa97b82c64530600511d4ede84664fe6d7bfd3a4936ac9c696f2b"
+const API_SHA: String = "dcd870fa4fb62a2f2d968ab2f8a89548b3559259c39396b820fab442e4384fa8"
 const PEER_SOURCE: String = "testdata/selfhost/code_models.c"
 const PEER_SHA: String = "6d3861e08c03eb7fa9f333d60d17ac3b62cabe565bb2a733ad8fb38b57e2ebbf"
 const RING_SOURCE: String = "examples/drivers/tetra-linux-drv/module/ring.t4"

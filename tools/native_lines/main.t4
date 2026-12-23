@@ -62,7 +62,7 @@ uses io:
     pin("tools/cmd/validate/line-length/authority_registry_successor.go",
         "bb2c15d5901329f1ad6383407cb70fe2534ec2f3db0a207749a4b690a2cea9e0")
     pin("tools/cmd/validate/line-length/authority_registry_successor_test.go",
-        "17a3c38f6e7f836842abe8f9ef517177e107c9f4fcac8aa5d1eb9933cb8e5079")
+        "8664bcc40c60b63cf4f11526d77209eede1fd57ab38aa17e56537e09856b542f")
     pin("tools/cmd/validate/line-length/exact_fixture_successor_v2.go",
         "603bb403637cc43388243dcd50d9421f491fbb4924b533dfc93f816f22a9a533")
     pin("tools/cmd/validate/line-length/exact_fixture_successor_v3.go",

@@ -157,7 +157,7 @@ func audit() -> Int
 uses io:
     source_contract()
     original("scripts/dev/selfhost.sh",
-        "8bf82d4fdb37931e5bc636e1b5c60fa6db86222599e09f86041e65ee6357014a")
+        "93cfd5291d906173abdd073badda96c26a7b26b59bd9e8430ac36db6cf69841a")
     original("testdata/selfhost/cli.mjs",
         "8b367623c104ba07aec06b200b7b9a67f5fa570d30f2e49a27f3f32342c2bf8c")
     original("testdata/selfhost/command_flags.mjs",
@@ -183,9 +183,9 @@ uses io:
     original("cli/internal/cmd/phase_tooling_test.go",
         "870749ba558c4cd2e88ec203d4364137ddd711f5d7ea2ffbbe7e93f9a552749a")
     original("cli/internal/cmd/check_test.go",
-        "790abfdb5dc5cdf169917ad301426338c1e08a50e77796197c8d96af4b2f697d")
+        "ba115ebf1ab641f40f89f619d4a6785ae70805de70c4723dc595c9dbb582052b")
     original("cli/internal/cmd/build_test.go",
-        "4f5a27457670c6cac473ea9458a6b21fa0069ed3bc979fce14fb8441253aee9b")
+        "7797d2e27d6a532606dd0e39dc693c82a9da8713c4de869a64e27ac4bc8a0f1b")
     original("cli/internal/cmd/run_test.go",
         "3faaf09eeadbc8cea6f04e4ca578e459b208057fb189bab51a84b4bdb9e635f9")
     return stream.write(1, wire.text_view("preflight reference pins matched\n"))

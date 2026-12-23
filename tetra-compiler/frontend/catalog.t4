@@ -1592,7 +1592,7 @@ uses io:
             return host.fail("runtime source does not match its digest")
         manifest.generated(unit)
     if host.standalone_linux() && imported(unit, "lib.core.crypto.sha256"):
-        let pin = "e71a7007f75983a3b8ca121e0809810b2df79c7cab321de3374d44e54faa08e5"
+        let pin = "fefa40a0cfc9c1d4442a27f671d73bbcfb1d5a931f99a671f6d3f289b538905e"
         if pin_source(offset, pin):
             digest_module = unit
     // A mapped frame belongs to the host, not to the raw allocator. Only the

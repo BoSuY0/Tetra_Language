@@ -24,7 +24,7 @@ import tools.native_memory.resident as accounting
 const USAGE: String = "soak plan|stage|run|reference direct|cold|exact [NEW_DIR [INPUT [CASE]]]"
 const MEMORY: String = "./compiler/tests/memory/"
 const TEMPLATES: String = "tools/native_memory/templates"
-const TIERS: String = "77814e7c50292ab88f6cdff0f4f044ee3a7a11ca505d895672e48d2be6badf4b"
+const TIERS: String = "011dc6e1785fab7b3fb096a7b7c0b15753f0d1ec7b2555cfd1f7c6c77cf02713"
 const EXACT: String = "1c9093c7912272b7d3731d812d386ea6e333eaa7129a83ae0310a3b662fa3565"
 const RAW: String = "8dcfdfdce75d67a0a5dab248bf21699de6ec7c094891ef1efdf5f64bb808d885"
 const LIGHT: String = "f5adf5330c70e2d542d454682e4f265b7800bbfad7aa51e6ab0241ee060a1fab"

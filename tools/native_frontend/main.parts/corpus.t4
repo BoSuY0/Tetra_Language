@@ -274,7 +274,7 @@ uses io:
     pinned(-100, "compiler/tests/frontend/format_property_test.go",
         "1aef5397e3852dfeffe96e0cc04cc81d96d42267640e81edf0ff80e8134047c0")
     pinned(-100, "compiler/tests/frontend/format_test.go",
-        "d0c7ebd9b1dbd3c18704c8e056dd765fbc0eb3a62c3bb5467f4a551efca977e1")
+        "1c7895783e34de7411073c3418d7e8def4c50cf140deede76068dd1f636c9254")
     no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzLexer")
     no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzSourceCommentMask")
     no_regressions("compiler/tests/fuzz/testdata/fuzz/FuzzLoweringPipelineVerifiesIR")

@@ -10,11 +10,11 @@ uses io:
     original("scripts/ci/test-all.sh",
         "542e876e1708b0545685293debfc676181de38a27b0ba190bcf43ea277af0dc7")
     original("scripts/ci/test-all/core_checks.sh",
-        "706ce882a1f6260375181b9f503f98866a91be3f5f746562206ccdb04317e429")
+        "cfba72708c0128c3a1ac263e2e8912c7882fd3df23062e9fc27676713ec19ba2")
     original("scripts/ci/test-all/reporting.sh",
         "8f84ab3bc2a189be6ae111557ae9ef509ef49e7b798cf9caa2bbf7873304bdaa")
     original(".github/workflows/ci.yml",
-        "0524a1000056271b7635117d419da2e14f0a06bb20467f435185f27f0bd2eb59")
+        "8f3444d7d2cbcb532f44ad20c7824f397b78b01d8f836f50f1d3eafc47c9819f")
     original("tools/internal/verify/testallplan/model.go",
         "390bf618267283666c24939121537ea214e2c564607fa907a8f1587bcfde2acb")
     return original("tools/internal/repocmd/validate-test-report/main.go",

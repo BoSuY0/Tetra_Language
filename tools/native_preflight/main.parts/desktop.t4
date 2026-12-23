@@ -120,7 +120,7 @@ uses io, link:
     desktop_profile("testdata/selfhost/target.t4",
         "17df08c5acf8ce50855378bc049c196a797dcf0b6a862bc8196784cf403eb7da", "target")
     pinned_input("lib/core/http/request_line.tetra",
-        "c88c87dd98b9e7e52ba288d2f07cc34e747e5a440edded766bd04d0361f57c9a")
+        "9c73a0afd0ed591c184a3654d7dbadabb0208ce08492222b5cb5bfeb96914756")
     desktop_profile("examples/cli/platforms/shared_cli.t4",
         "360f5f1005fba7c1b1ed21fa6bdc012b1012859ec1ba2676e64babe8519145df", "shared")
     desktop_profile("examples/cli/todex_portable/app.tdx",
