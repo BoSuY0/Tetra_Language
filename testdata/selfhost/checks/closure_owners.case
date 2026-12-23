@@ -1,0 +1,247 @@
+# One binding or record owns a closure. An inout argument gets its new closure back to the
+# caller, and the old one is released once.
+( common
+: main.t4
++ typealias Call = fn(Int) -> Int
++
++ struct Holder:
++     call: Call
++
++ func one(x: Int) -> Int:
++     return x + 1
++
++ func two(x: Int) -> Int:
++     return x + 2
++
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let data = core.make_u8(40)
++     return fn(x: Int) -> Int:
++         return data.len + x + i
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= a call replaces a closure
+. common
++
++ func renew(f: inout Call) -> Int:
++     f = two
++     return f(0)
++
++ func main() -> Int:
++     var f: Call = one
++     let inside = renew(f)
++     return inside * 10 + f(0) - 22
+. run
+. common
++
++ func renew(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     f = bind(i)
++     return f(0)
++
++ func main() -> Int
++ uses alloc, mem:
++     var f = bind(1)
++     var n = 0
++     for i in 0..<5:
++         n = renew(f, i)
++     let z = core.make_u8(40)
++     return n + f(0) - 88
+. run
+. common
++
++ func renew(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     f = bind(i)
++     f = bind(i)
++     return f(0)
++
++ func outer(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     renew(f, i)
++     return renew(f, i)
++
++ func main() -> Int
++ uses alloc, mem:
++     var f = bind(1)
++     var n = 0
++     for i in 0..<5:
++         n = outer(f, i)
++     let z = core.make_u8(40)
++     return n + f(0) - 88
+. run
+. common
++
++ func renew(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     f = bind(i)
++     return f(0)
++
++ func get() -> Call
++ uses alloc, mem:
++     var f: Call = one
++     renew(f, 2)
++     return f
++
++ func main() -> Int
++ uses alloc, mem:
++     let f = get()
++     let z = core.make_u8(40)
++     return f(0) - 42
+. run
+. common
++
++ func ask(f: inout Call, i: Int) -> Int:
++     return f(i)
++
++ func via(f: inout Call, i: Int) -> Int:
++     return ask(f, i)
++
++ func main() -> Int:
++     var f: Call = one
++     return ask(f, 1) + via(f, 1) - 4
+. run
+= a call replaces a closure of a record
+. common
++
++ func renew(h: inout Holder, i: Int) -> Int
++ uses alloc, mem:
++     h.call = bind(i)
++     return h.call(0)
++
++ func main() -> Int
++ uses alloc, mem:
++     var h = Holder(call: bind(1))
++     var n = 0
++     for i in 0..<5:
++         n = renew(h, i)
++     let z = core.make_u8(40)
++     return n + h.call(0) - 88
+. run
+. common
++
++ func renew(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     f = bind(i)
++     return f(0)
++
++ func main() -> Int
++ uses alloc, mem:
++     var h = Holder(call: bind(1))
++     var n = 0
++     for i in 0..<5:
++         n = renew(h.call, i)
++     let z = core.make_u8(40)
++     return n + h.call(0) - 88
+. run
+. common
++
++ func renew(h: inout Holder) -> Int:
++     h.call = two
++     return h.call(0)
++
++ func main() -> Int:
++     var h = Holder(call: one)
++     let n = renew(h)
++     return n + h.call(0) - 4
+. run
+= a closure that the binding does not own
+. common
++
++ func renew(f: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     f = bind(i)
++     return f(0)
++
++ func work(g: borrow Call) -> Int
++ uses alloc, mem:
++     var f = g
++     renew(f, 2)
++     return f(0)
++
++ func main() -> Int
++ uses alloc, mem:
++     let f = bind(1)
++     let n = work(f)
++     return f(0) + n - 83
+. refuse the call can replace the closure of 'g', which this binding does not own
+. common
++
++ func renew(h: inout Holder) -> Int
++ uses alloc, mem:
++     h.call = bind(2)
++     return h.call(0)
++
++ func work(g: Call) -> Int
++ uses alloc, mem:
++     var h = Holder(call: g)
++     return renew(h)
++
++ func main() -> Int
++ uses alloc, mem:
++     let f = bind(1)
++     let n = work(f)
++     return n + f(0) - 83
+. refuse the call can replace the closure of 'g', which this binding does not own
+= a second owner of a closure
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let h = Holder(call: bind(1))
++     let k = Holder(call: h.call)
++     return k.call(0) - 41
+. refuse managed callback requires whole-root transfer
+. common
++
++ func main() -> Int:
++     let h = Holder(call: one)
++     let k = Holder(call: h.call)
++     return k.call(0) + h.call(0) - 2
+. run
+. common
++
++ func main() -> Int:
++     var f: Call = one
++     let g = f
++     var h = f
++     f = two
++     return f(0) + g(0) + h(0) - 4
+. run
+. common
++
++ struct O:
++     h: Holder
++
++ extension O:
++     func take(self: consume O) -> Holder:
++         return self.h
++
++ func main() -> Int
++ uses alloc, mem:
++     var o = O(h: Holder(call: bind(1)))
++     let v = o.take()
++     return v.call(0) - 41
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let h = Holder(call: bind(1))
++     let k = h
++     var m = k
++     m = Holder(call: bind(2))
++     return m.call(0) - 42
+. run

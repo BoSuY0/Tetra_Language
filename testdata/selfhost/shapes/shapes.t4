@@ -1,0 +1,653 @@
+// Find leaks, early releases and stops in combinations of owned values and
+// life stories. kinds.txt makes the values, stories.txt uses them and
+// frame.txt measures the memory. Each program holds one kind and all its
+// stories. A story that the compiler refuses is counted and left out.
+// Usage: shapes COMPILER WORK SOURCES LEVEL JOBS KIND [GROWING REFUSED]
+//   WORK is a private directory, LEVEL an option like -O2 and JOBS a digit.
+//   KIND is one kind, like text or record.slice.text, "short" for all bases
+//   and all pairs with a wrapper, or "all" for chains of two wrappers too.
+// Status 1 means that a story stops or reads a wrong value. Status 2 means
+// that more than GROWING stories lose memory, that the compiler refuses more
+// than REFUSED stories or that the test itself failed. With these two numbers
+// only broken stories are listed. Without them all growing and refused stories
+// are listed too, and none may grow.
+module shapes
+
+import lib.core.os as os
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+const LINE: Int = 10
+// Milliseconds for one compiler and for one story.
+const COMPILER_LIMIT: Int = 20000
+const STORY_LIMIT: Int = 5000
+const BLOCKS: Int = 256
+const DEPTH: Int = 4
+
+struct Block:
+    from: Int
+    end: Int
+    name_end: Int
+    kind: Int
+
+var sources: w.Buffer
+var program: w.Buffer
+var size: Int
+var stdout: w.Buffer
+var stderr: w.Buffer
+// The kinds come first, then the stories.
+var blocks: [256]Block
+var kind_count: Int
+var story_count: Int
+var starts: [256]Int
+var dropped: [256]Bool
+var frame_from: Int
+var frame_end: Int
+var chosen: [4]Int
+var depth: Int
+// The program contains only stories below this number.
+var limit: Int
+var built: Int
+var ran: Int
+var refused: Int
+var found: Int
+var growing: Int
+// Whether the caller gave limits.
+var bounded: Bool
+var compiler: w.View
+var level: w.View
+var wanted: w.View
+var grouped: Bool
+var turn: Int
+var part: w.View
+var jobs: Int
+var work: w.View
+
+func fail(message: borrow String) -> Int
+uses io:
+    unsafe:
+        linux.write(2i64, message.ptr as *const u8, message.len as usize)
+    return os.exit(2)
+
+func argument(index: Int, area: borrow w.Buffer, count: Int) -> w.View:
+    var at = 0
+    for i in 0..<index:
+        while at < count && w.byte_at(area, at) != 0:
+            at += 1
+        at += 1
+    var end = at
+    while end < count && w.byte_at(area, end) != 0:
+        end += 1
+    if at >= count:
+        return w.text_view("")
+    return w.view(area, at, end - at)
+
+func put(byte: Int) -> Int
+uses io:
+    if !w.put_byte(program, size, byte as u8):
+        return fail("shapes: the program is too long\n")
+    size += 1
+    return size
+
+func text(value: borrow String) -> Int
+uses io:
+    for byte in value:
+        put(byte as Int)
+    return size
+
+func append(value: w.View) -> Int
+uses io:
+    for i in 0..<value.len:
+        put(w.view_byte(value, i))
+    return size
+
+func number(value: Int) -> Int
+uses io:
+    if value < 0:
+        put(45)
+        return number(0 - value)
+    if value > 9:
+        number(value / 10)
+    return put(value % 10 + 48)
+
+func path(leaf: borrow String) -> w.View
+uses io:
+    let from = size
+    append(work)
+    put(47)
+    text(leaf)
+    append(part)
+    put(0)
+    return w.view(program, from, size - from - 1)
+
+func source(at: Int) -> Int:
+    return w.byte_at(sources, at)
+
+func load(folder: w.View, leaf: borrow String, at: Int) -> Int
+uses io:
+    size = 0
+    append(folder)
+    put(47)
+    text(leaf)
+    put(0)
+    return read_file(w.view(program, 0, size), at)
+
+func read_file(name: w.View, at: Int) -> Int
+uses io:
+    let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+    if fd < 0i64:
+        return fail("shapes: cannot open a source\n")
+    var end = at
+    var count = 1i64
+    while count > 0i64:
+        let room = w.capacity(sources) - end
+        count = linux.read(fd, w.write_ptr(sources, end, room), room as usize)
+        end += count as Int
+    linux.close(fd)
+    return end
+
+func line_end(at: Int) -> Int:
+    var end = at
+    while source(end) != LINE:
+        end += 1
+    return end
+
+// A block starts with a mark in the first column and ends before the next.
+func split(from: Int, end: Int, first: Int) -> Int
+uses io:
+    var count = first
+    var at = from
+    while at < end:
+        let next = line_end(at)
+        let mark = source(at)
+        if (mark == 61 || mark == 43) && source(at + 1) == 32:
+            if count == BLOCKS:
+                return fail("shapes: too many blocks\n")
+            if count > first:
+                var last = blocks[count - 1]
+                last.end = at
+                blocks[count - 1] = last
+            var name = at + 2
+            while name < next && source(name) != 32:
+                name += 1
+            blocks[count] = Block(from: at + 2, end: end, name_end: name, kind: mark)
+            count += 1
+        at = next + 1
+    return count - first
+
+func story(index: Int) -> Block:
+    return blocks[kind_count + index]
+
+func name(block: Block) -> w.View:
+    return w.view(sources, block.from, block.name_end - block.from)
+
+// Kind 0 of a chain is the whole value. Its functions have no suffix.
+func suffix(at: Int) -> Int
+uses io:
+    if at == 0:
+        return size
+    put(95)
+    append(name(blocks[chosen[at]]))
+    return number(at)
+
+func type_of(at: Int) -> Int
+uses io:
+    let block = blocks[chosen[at]]
+    return expand(block.name_end + 1, line_end(block.from), at, -1)
+
+func expand(from: Int, end: Int, at: Int, index: Int) -> Int
+uses io:
+    var i = from
+    while i < end:
+        let byte = source(i)
+        if byte != 36:
+            put(byte)
+            i += 1
+            continue
+        let key = source(i + 1)
+        if key == 78:
+            suffix(at)
+        else if key == 74:
+            suffix(at + 1)
+        else if key == 73:
+            type_of(at + 1)
+        else if key == 84:
+            type_of(at)
+        else if key == 83 && index >= 0:
+            append(name(story(index)))
+        else:
+            return fail("shapes: unknown name after $\n")
+        i += 2
+    return size
+
+func body(block: Block) -> Int:
+    return line_end(block.from) + 1
+
+func title() -> Int
+uses io:
+    for i in 0..<depth:
+        if i > 0:
+            put(46)
+        append(name(blocks[chosen[i]]))
+    return size
+
+func compose() -> Int
+uses io:
+    size = 0
+    text("module main\n\n")
+    expand(frame_from, frame_end, 0, -1)
+    for i in 0..<depth:
+        put(LINE)
+        let at = depth - 1 - i
+        expand(body(blocks[chosen[at]]), blocks[chosen[at]].end, at, -1)
+    var line = 1
+    var counted = 0
+    for k in 0..<limit:
+        if dropped[k]:
+            continue
+        put(LINE)
+        while counted < size:
+            if w.byte_at(program, counted) == LINE:
+                line += 1
+            counted += 1
+        starts[k] = line
+        expand(body(story(k)), story(k).end, 0, k)
+    text("\nfunc main() -> Int\nuses alloc, io, mem:\n")
+    text("    page = wire.allocate(4096)\n    line = wire.allocate(4096)\n")
+    text("    let index = selected()\n")
+    for k in 0..<limit:
+        if !dropped[k]:
+            text("    if index == ")
+            number(k)
+            text(":\n        measure(")
+            append(name(story(k)))
+            text(")\n")
+    return text("    return 0\n")
+
+func save(kind: borrow String) -> Int
+uses io:
+    let end = size
+    let file = path("main")
+    size -= 1
+    text(kind)
+    put(0)
+    let fd = linux.openat(-100i64, file.data, 577u64, 384u32)
+    var at = 0
+    while at < end:
+        let count = linux.write(fd, w.read_ptr(program, at, end - at), (end - at) as usize)
+        if count <= 0i64:
+            return fail("shapes: cannot write a program\n")
+        at += count as Int
+    linux.close(fd)
+    size = end
+    return end
+
+func execute(command: inout proc.Command, limit: Int) -> capture.Output
+uses io, link:
+    proc.inherit_environment(command, false)
+    proc.env(command, "PATH", "")
+    let result = capture.output_group(command, stdout, stderr, limit)
+    proc.close_command(command)
+    if result.status != 0 && result.status != -linux.ETIMEDOUT:
+        fail("shapes: cannot run a process\n")
+    return result
+
+func report(index: Int, event: borrow String, detail: w.View, minor: Bool) -> Int
+uses io:
+    if minor && bounded:
+        return 0
+    let from = size
+    text(event)
+    put(32)
+    title()
+    put(32)
+    if index >= 0:
+        append(name(story(index)))
+    else:
+        text("(all)")
+    put(32)
+    append(detail)
+    put(LINE)
+    linux.write(1i64, w.read_ptr(program, from, size - from), (size - from) as usize)
+    size = from
+    return 0
+
+func find_line(area: borrow w.Buffer, count: Int, from: Int) -> Int:
+    var at = from
+    while at < count && w.byte_at(area, at) != LINE:
+        at += 1
+    return at
+
+// The first diagnostic is FILE:LINE:COLUMN: MESSAGE. Return the story that
+// holds the line, -1 for the kind itself or -2 for a line of the library.
+func refusal(count: Int) -> Int
+uses io:
+    let end = find_line(stderr, count, 0)
+    var at = 0
+    while at < end && w.byte_at(stderr, at) != 58:
+        at += 1
+    let from = size
+    let file = path("main")
+    size -= 1
+    text(".t4")
+    let own = same(w.view(stderr, 0, at), w.view(program, from, size - from))
+    size = from
+    var line = 0
+    at += 1
+    while at < end && w.byte_at(stderr, at) >= 48 && w.byte_at(stderr, at) <= 57:
+        line = line * 10 + w.byte_at(stderr, at) - 48
+        at += 1
+    if !own || line == 0:
+        return -2
+    var hit = -1
+    for k in 0..<limit:
+        if !dropped[k] && starts[k] <= line:
+            hit = k
+    return hit
+
+func explain(index: Int, count: Int) -> Int
+uses io:
+    let end = find_line(stderr, count, 0)
+    var at = 0
+    while at < end && !(w.byte_at(stderr, at) == 58 && w.byte_at(stderr, at + 1) == 32):
+        at += 1
+    if at == end:
+        at = -2
+    refused += 1
+    return report(index, "refused", w.view(stderr, at + 2, end - at - 2), true)
+
+func attempt() -> capture.Output
+uses io, link:
+    compose()
+    save(".t4")
+    let end = size
+    let input = path("main")
+    size -= 1
+    text(".t4\x00")
+    let output = path("program")
+    var command = proc.command_view(compiler)
+    proc.arg(command, "build")
+    proc.arg(command, "--no-incremental")
+    proc.arg_view(command, level)
+    proc.arg(command, "-o")
+    proc.arg_view(command, output)
+    proc.arg_view(command, w.View(data: input.data, len: input.len + 3))
+    let result = execute(command, COMPILER_LIMIT)
+    size = end
+    return result
+
+func passed(result: borrow capture.Output) -> Bool:
+    return result.status == 0 && result.exit.signal == 0 && result.exit.code == 0
+
+// A diagnostic in a generic function of the library does not name its user.
+// Search the shortest list of stories that the compiler refuses.
+func culprit() -> Int
+uses io, link:
+    var low = 0
+    var high = story_count
+    while low < high:
+        limit = (low + high) / 2
+        if passed(attempt()):
+            low = limit + 1
+        else:
+            high = limit
+    limit = low
+    let result = attempt()
+    explain(limit - 1, result.stderr_len)
+    let hit = limit - 1
+    limit = story_count
+    return hit
+
+func compile() -> Bool
+uses io, link:
+    limit = story_count
+    while remaining():
+        let result = attempt()
+        if passed(result):
+            built += 1
+            return true
+        var hit = refusal(result.stderr_len)
+        if hit == -2:
+            hit = culprit()
+        else:
+            explain(hit, result.stderr_len)
+        if hit < 0:
+            return false
+        dropped[hit] = true
+    return false
+
+func remaining() -> Bool:
+    for k in 0..<story_count:
+        if !dropped[k]:
+            return true
+    return false
+
+// Each story runs in a process of its own. A stop or a leak cannot disturb
+// the next one, and the checks at the end of a program see each story.
+func observe(index: Int) -> Int
+uses io, link:
+    size = 0
+    number(index)
+    let digits = size
+    var command = proc.command_view(path("program"))
+    proc.arg_view(command, w.view(program, 0, digits))
+    let result = execute(command, STORY_LIMIT)
+    ran += 1
+    if passed(result) && result.stdout_len == 0:
+        return 0
+    size = 0
+    append(w.view(stdout, 0, result.stdout_len))
+    if result.status != 0:
+        text("no end")
+    else if result.exit.signal != 0:
+        text("signal ")
+        number(result.exit.signal)
+    else if result.exit.code != 0:
+        text("status ")
+        number(result.exit.code)
+    if result.stderr_len > 0:
+        put(32)
+        append(w.view(stderr, 0, find_line(stderr, result.stderr_len, 0)))
+    // The story is over when it reports growth. A closure that nobody released
+    // can still stop the program in the last check of its memory.
+    let growth = same(w.view(stdout, 0, 6), w.text_view("grows "))
+    if growth:
+        growing += 1
+    else:
+        found += 1
+    return report(index, "FOUND", w.view(program, 0, size), growth)
+
+func examine() -> Int
+uses io, link:
+    for k in 0..<story_count:
+        dropped[k] = false
+    if !compile():
+        return 0
+    for k in 0..<story_count:
+        if !dropped[k]:
+            observe(k)
+    return 0
+
+func digit(value: w.View) -> Int:
+    return w.view_byte(value, 0) - 48
+
+func same(a: w.View, b: w.View) -> Bool:
+    if a.len != b.len:
+        return false
+    for i in 0..<a.len:
+        if w.view_byte(a, i) != w.view_byte(b, i):
+            return false
+    return true
+
+// Examine the chosen kind if it is wanted and belongs to this part.
+func visit(layers: Int) -> Int
+uses io, link:
+    depth = layers
+    if grouped:
+        if turn % jobs == digit(part):
+            examine()
+        turn += 1
+        return turn
+    size = 0
+    title()
+    if digit(part) == 0 && same(wanted, w.view(program, 0, size)):
+        examine()
+    return turn
+
+// Chains of two wrappers end in one of the first two bases.
+func enumerate() -> Int
+uses io, link:
+    let complete = same(wanted, w.text_view("all"))
+    grouped = complete || same(wanted, w.text_view("short"))
+    for a in 0..<kind_count:
+        chosen[0] = a
+        if blocks[a].kind == 61:
+            visit(1)
+            continue
+        for b in 0..<kind_count:
+            chosen[1] = b
+            if blocks[b].kind == 61:
+                visit(2)
+                continue
+            if grouped && !complete:
+                break
+            for c in 0..<2:
+                chosen[2] = c
+                visit(3)
+    return turn
+
+func summary() -> Int
+uses io:
+    size = 0
+    text("done ")
+    number(built)
+    text(" programs, ")
+    number(ran)
+    text(" stories, ")
+    number(refused)
+    text(" refused, ")
+    number(growing)
+    text(" growing, ")
+    number(found)
+    text(" broken\n")
+    linux.write(1i64, w.read_ptr(program, 0, size), size as usize)
+    return 0
+
+// Each part leaves its counts for the first process.
+func leave_counts() -> Int
+uses io:
+    size = 0
+    let counts: [5]Int = [built, ran, refused, growing, found]
+    for i in 0..<5:
+        number(counts[i])
+        put(LINE)
+    return save(".sum")
+
+func add_counts(index: Int) -> Int
+uses io:
+    size = 0
+    append(work)
+    text("/main")
+    number(index)
+    text(".sum")
+    put(0)
+    let end = read_file(w.view(program, 0, size), 0)
+    var values: [5]Int = [0, 0, 0, 0, 0]
+    var row = 0
+    for at in 0..<end:
+        if source(at) == LINE:
+            row += 1
+        else if row < 5:
+            values[row] = values[row] * 10 + source(at) - 48
+    built += values[0]
+    ran += values[1]
+    refused += values[2]
+    growing += values[3]
+    found += values[4]
+    return row
+
+func value(digits: w.View) -> Int:
+    var total = 0
+    for i in 0..<digits.len:
+        total = total * 10 + w.view_byte(digits, i) - 48
+    return total
+
+// Add the parts up and compare them with the limits.
+func judge(area: borrow w.Buffer, count: Int) -> Int
+uses io:
+    for index in 0..<jobs:
+        add_counts(index)
+    summary()
+    if growing > value(argument(7, area, count)):
+        fail("shapes: more stories lose memory than allowed\n")
+    if bounded && refused > value(argument(8, area, count)):
+        fail("shapes: the compiler refuses more stories than allowed\n")
+    if ran == 0:
+        fail("shapes: no story ran\n")
+    if found > 0:
+        return 1
+    return 0
+
+func start_part(area: borrow w.Buffer, count: Int, index: Int) -> proc.Child
+uses io, link:
+    var command = proc.command_view(argument(0, area, count))
+    proc.inherit_environment(command, false)
+    for i in 1..=8:
+        proc.arg_view(command, argument(i, area, count))
+    size = 0
+    number(index)
+    proc.arg_view(command, w.view(program, 0, size))
+    let child = proc.spawn(command, 0)
+    proc.close_command(command)
+    if child.status != 0:
+        fail("shapes: cannot start a part\n")
+    return child
+
+// Each level of the recursion holds one running part.
+func run_parts(area: borrow w.Buffer, count: Int, index: Int) -> Int
+uses io, link:
+    if index == jobs:
+        return 0
+    var child = start_part(area, count, index)
+    let others = run_parts(area, count, index + 1)
+    let exit = proc.wait(child)
+    if exit.status != 0 || exit.signal != 0 || exit.code != 0:
+        return 2
+    return others
+
+func main() -> Int
+uses io, link:
+    var area = w.allocate(16384)
+    let own = w.text_view("/proc/self/cmdline\x00")
+    let fd = linux.openat(-100i64, own.data, 0u64, 0u32)
+    let count = linux.read(fd, w.write_ptr(area, 0, 16384), 16384usize) as Int
+    linux.close(fd)
+    program = w.allocate(4194304)
+    jobs = digit(argument(5, area, count))
+    if jobs < 1 || jobs > 8:
+        return fail("usage: shapes COMPILER WORK SOURCES LEVEL JOBS KIND [GROWING REFUSED]\n")
+    sources = w.allocate(262144)
+    work = argument(2, area, count)
+    bounded = argument(8, area, count).len > 0
+    part = argument(9, area, count)
+    if part.len == 0:
+        if run_parts(area, count, 0) != 0:
+            return fail("shapes: a part did not end\n")
+        return judge(area, count)
+    compiler = argument(1, area, count)
+    wanted = argument(6, area, count)
+    level = argument(4, area, count)
+    stdout = w.allocate(262144)
+    stderr = w.allocate(262144)
+    let folder = argument(3, area, count)
+    let kinds_end = load(folder, "kinds.txt", 0)
+    let stories_end = load(folder, "stories.txt", kinds_end)
+    frame_from = stories_end
+    frame_end = load(folder, "frame.txt", stories_end)
+    kind_count = split(0, kinds_end, 0)
+    story_count = split(kinds_end, stories_end, kind_count)
+    enumerate()
+    leave_counts()
+    return 0

@@ -3,6 +3,7 @@
 module codegen.storage
 
 import codegen.addressing as addressing
+import codegen.collections as collections
 import codegen.heap as heap
 import codegen.fault_abi as fault
 import codegen.object_heap as objects
@@ -303,6 +304,7 @@ func append_text(mask: Int, fail: Int) -> Int:
         if mask & (1 << side) != 0:
             bin.triple(0x48, 0x8d, 0x44)
             bin.triple(0x24, 16 - side * 8, 0x50)
+            collections.forget_literal()
             heap.invoke(plan.retire(), 1, fail)
     bin.triple(0x58, 0x48, 0x83)
     return bin.triple(0xc4, 16, 0x50)

@@ -1,6 +1,7 @@
 // GPRs hold native pointers; descriptors and user-visible slots are eight bytes apart.
 module codegen.i386_storage
 
+import codegen.i386_collections as collections
 import codegen.i386_ops as ops
 import codegen.i386_heap as heap
 import codegen.owner as owner
@@ -144,6 +145,7 @@ pub func append_text(mask: Int, fail: Int) -> Int:
             bin.triple(0x8d, 0x44, 0x24)
             bin.byte0(16 - side * 8)
             ops.word(0)
+            collections.forget_literal()
             heap.retire(8, fail)
             ops.pop()
     ops.take(0)

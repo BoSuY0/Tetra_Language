@@ -1374,6 +1374,7 @@ uses io:
         bin.byte0(0xe9)
         links.relative(exit_at)
     island_faults.emit(bounds)
+    island_faults.views(memory_fail)
     scalar_fail = scalar_failure(scalar.diagnostic(), scalar.required(), object_output)
     exhausted_fail = scalar_failure(scalar.mismatch(), scalar.exhausted(), object_output)
     fault.emit()

@@ -6,6 +6,7 @@ import frontend.lexer as lex
 import ir.cleanup as cleanup
 import ir.code as ir
 import lib.core.wire as wire
+import runtime.column as column
 import runtime.output as bin
 import runtime.diagnostic as diagnostic
 import runtime.host as host
@@ -18,6 +19,7 @@ import sema.resources as leases
 import sema.signature as sig
 import sema.symbols as sym
 import sema.variants as variants
+import sema.writeback as writeback
 
 const INPUT: Int = 2
 const LOCAL: Int = 4
@@ -45,6 +47,7 @@ const PAUSED: Int = 65536
 const LOCAL_LOAN: Int = 131072
 const FLAGS: Int = 16383 | LENT | PAUSED | LOCAL_LOAN
 const INPUT_SHIFT: Int = 18
+const NODES: Int = 131071
 var sources: Int
 var producer: Int
 // The low bits describe the result. The high bits are a stack mark
@@ -58,14 +61,15 @@ var result_count: Int
 var result_inputs: [4096]u16
 
 pub func mark() -> u64:
-    return producer as u64 << 32 | sources as u64
+    return carried as u64 << 49 | producer as u64 << 32 | sources as u64
 
 func state(value: Int) -> Int:
     sources = value
     return sources
 
 pub func restore(value: u64) -> Int:
-    producer = (value >> 32) as Int
+    producer = (value >> 32) as Int & NODES
+    carried = list(value)
     return state(value as Int)
 
 pub func borrow() -> Int:
@@ -97,7 +101,9 @@ pub func taken() -> Bool:
     return sources & TAKEN != 0
 
 pub func extract(ty: Int) -> Int:
+    let loans0 = carried
     restore(0)
+    carried = loans0
     if ty == 3:
         return text_copy()
     if sym.callable(ty):
@@ -220,6 +226,7 @@ pub func payload(first: Int, parent: Int) -> Int:
     return parent
 
 pub func text_window(before: u64) -> Int:
+    carried = list(before)
     return state((sources & ~LITERAL) | (before as Int & LITERAL))
 
 pub func allocation() -> Int:
@@ -267,7 +274,7 @@ pub func sole_text(id: Int) -> Bool:
         return false
     return !parameter(id) && sym.source_flags(id) & ALIASED_TEXT == 0
 
-func callable(ty: Int, depth: Int) -> Bool:
+pub func callable(ty: Int, depth: Int) -> Bool:
     if sym.callable(ty) || depth > 32:
         return true
     if sym.record(ty):
@@ -324,10 +331,12 @@ pub func snapshot() -> Int:
         producer = environments.MUTABLE
     return state(sources | SNAPSHOT)
 
-pub func enter(id: Int) -> Int:
+pub func enter(id: Int) -> Int
+uses io:
     moved = 0
     return_parameter = 0
     result_count = 0
+    open_loans(id)
     var i: Int = 0
     while i < sym.size(id):
         let ty = sym.argtype(id, i)
@@ -347,6 +356,7 @@ pub func enter(id: Int) -> Int:
 
 pub func read(id: Int) -> Int
 uses io:
+    lend(id, lex.at() - 1)
     let ty = sym.typ(id)
     if sym.ordinal(id) != 0:
         sources = sources | loans.BORROWED | GLOBAL
@@ -383,7 +393,8 @@ pub func argument() -> u64:
 
 pub func combine(before: u64) -> Int
 uses io:
-    producer = environments.join(producer, (before >> 32) as Int)
+    producer = environments.join(producer, (before >> 32) as Int & NODES)
+    join_loans(list(before))
     // Moving an owned field or match arm resets the input stack. Restore
     // the earlier dependencies after the move, including any borrowed arm.
     if sources >> INPUT_SHIFT < before as Int >> INPUT_SHIFT:
@@ -611,6 +622,7 @@ uses io:
     if sym.view(id) != 0 || sym.origin(id) != 0:
         return 0
     places.complete(id, name)
+    moved_out(id, 0)
     restore(0)
     if places.payload_base(id) != 0:
         extract(ty)
@@ -776,8 +788,9 @@ uses io:
     if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
         sym.track_source(id, ALIASED_TEXT)
     if sources & CALLABLES != 0 && callable(ty, 0):
-        if sym.callable(ty) && !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
-           sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0:
+        if !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
+           sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0 &&
+           (sym.callable(ty) || sym.record(ty) && second_owner()):
             environments.require_copy(producer, site, id <= 65536)
         if id > 65536 && sym.inout_binding(id) && sources & CALLBACK_INPUT != 0 &&
            !same_receiver(id):
@@ -785,6 +798,8 @@ uses io:
         if id > 65536:
             sym.track_producer(id, producer)
             sym.track_source(id, sources & CALLABLES)
+            if sources & ENVIRONMENT != 0:
+                carry(id)
         else if sources & CALLBACK_INPUT != 0:
             let local = sym.local_id(lex.at() - 1)
             if local > 65536 && local <= 65536 + sym.size(sym.current()) &&

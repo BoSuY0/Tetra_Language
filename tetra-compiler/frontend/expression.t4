@@ -229,6 +229,7 @@ uses io:
         places.mutate(id)
         places.forget_cells(id, t)
         sym.revoke_views(id, t)
+        views.ended(id, t, t)
     if sensitive.borrowed(id) || sensitive.contains(ty, 0) != 0:
         return lex.confidential(t, "privacy storage cannot be passed inout")
     if lex.accept("."):
@@ -286,7 +287,7 @@ uses io:
         else:
             ir.emit(ir.REF, sym.value(id), 0)
         return ty
-    if sym.indirect(id) || !sym.scalar(sym.plain(ty)):
+    if sym.indirect(id) || !sym.scalar(sym.plain(ty)) && !sym.callable(ty):
         if sym.kind(id) == 2:
             place(id)
         else:
@@ -497,6 +498,7 @@ uses io:
                (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
                views.private_result():
                 members.pending(ty)
+            views.keep_loans(views.loans_at(prior), ty)
             views.combine(prior)
             if i < n && outcome.checked(sym.typ(sym.current())):
                 destruction.pending(start, ty)
@@ -661,8 +663,10 @@ uses io:
 
 func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int) -> Int
 uses io:
+    let receiver_loans = views.received()
     let provenance = views.argument()
-    var id = source
+    var receiver_mode = 0
+    var id = library(source, source, "monitor_refused")
     if host.kernel() && attrs.interrupt(id):
         return lex.error(t, "interrupt handlers are not ordinary functions")
     let forward = awaiting == 1 && !sym.asynchronous(id) && sym.future(sym.typ(id))
@@ -742,6 +746,7 @@ uses io:
         var mode0 = sym.mode(id, 0)
         if destructor != 0 && (destructor == id || mode0 == 0):
             mode0 = 3
+        receiver_mode = mode0
         var self_start = receiver
         var self_stop = t - 1
         while lex.eq(self_start, "(") && lex.eq(self_stop - 1, ")"):
@@ -754,8 +759,11 @@ uses io:
             if destructor == id && sym.kind(local0) != 5:
                 return lex.ownership(self_start, "inout requires a mutable binding")
             loans.take(local0, self_start, mode0, mark)
+            if mode0 == 3:
+                views.ended(local0, self_start, self_start)
             if mode0 == 2:
                 loans.mutation(local0, self_start, self_type, id, 0, dynamic)
+                views.exchanged(local0, id, 0, self_start, self_type, dynamic)
         else if destructor != 0 && destruction.fresh(self_type) && sym.mode(id, 0) < 2:
             if mode0 == 1:
                 if sym.borrowed_result(id):
@@ -864,6 +872,7 @@ uses io:
                 let cell_id = sym.lookup(sym.owner(sym.current()), start)
                 let unknown = dynamic || interfaces.imported(sym.owner(id))
                 loans.mutation(cell_id, start, ty, id, index, unknown)
+            views.exchanged(sym.local_id(start), id, index, start, ty, dynamic)
             if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
                 return lex.ownership(start, "inout argument must be a mutable local value")
         else if single && raw.handle(sym.argtype(id, index)):
@@ -930,6 +939,7 @@ uses io:
                     let local = sym.lookup(caller, root)
                     loans.project_to(local, root, mode, mark, stop)
                     if mode == 3:
+                        views.ended(local, root, start)
                         destruction.vacate(root, stop, true)
                     if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                        root + 1 == stop && members.supported():
@@ -969,6 +979,7 @@ uses io:
             let owner = views.argument_source(parent_view, 0, ty)
             if owner != 0:
                 return argument_error(start, owner, mode, id, index, t, dynamic)
+        views.pass(parent_view, index, ty, mode, id)
         views.finish(parent_view, start, ty, mode, literal, id)
         if i == 0:
             first_stop = lex.at()
@@ -1038,7 +1049,10 @@ uses io:
         views.combine(provenance)
         return construct(id + 32)
     leases.result(t, id, dynamic)
+    let given = views.loans_of()
     views.result(provenance, id, dynamic, suspend)
+    views.set_loans(given)
+    views.lent_result(id, provenance, receiver_loans, receiver_mode, dynamic)
     if suspend && host.object():
         if host.ilp32():
             return lex.error(t, "stackful TOBJ await requires Linux x64")
@@ -1422,6 +1436,16 @@ uses io:
     ir.emit(ir.SYSTEM, number, count)
     return 5
 
+// Some wrappers of lib.core.actors have a neutral body for the reference
+// compiler. Their native work is a scheduler routine with the same name.
+func library(caller: Int, id: Int, name: borrow String) -> Int
+uses io:
+    let unit = catalog.actor_unit()
+    if caller <= 0 || unit == 0 || host.object() || !lex.eq(sym.token(caller), name) ||
+       !catalog.imported(sym.owner(caller), "lib.core.actors"):
+        return id
+    return actors.routine(unit, name)
+
 func actor_call(t: Int) -> Int
 uses io:
     var unit = catalog.actor_unit()
@@ -1507,7 +1531,7 @@ uses io:
     if lex.eq(t, "actor_ref_local") || lex.eq(t, "actor_ref_slot"):
         if unsafe_depth == 0:
             return lex.effects(t, "raw actor reference requires unsafe")
-    let id = sym.lookup_from(0, unit, t)
+    var id = sym.lookup_from(0, unit, t)
     if sym.kind(id) != 3:
         return lex.syntax(t, "expected an actor primitive")
     if lex.eq(t, "recv_typed"):
@@ -1550,6 +1574,7 @@ uses io:
             return lex.ownership(start, "demonitor must consume a local monitor")
         let owner = sym.lookup(sym.owner(sym.current()), start)
         loans.projected(owner, start, 3, loans.mark())
+        id = library(sym.current(), id, "demonitor_flush")
     else:
         var i: Int = 0
         while i < sym.size(id):
@@ -3508,6 +3533,7 @@ uses io:
     if witness.erased(ty):
         let member = lex.ident()
         let slot0 = witness.dispatch(ty, member)
+        views.receive(view_mark)
         return call_args(member, slot0, true, false, receiver)
     if sym.pointer(ty):
         return pointer_method(lex.ident(), ty)
@@ -3527,6 +3553,7 @@ uses io:
             return lex.error(method, "method receiver mismatch")
         if sym.mode(method_id, 0) == 2 && !sym.record(ty):
             return lex.error(method, "mutable scalar method requires a reference")
+        views.receive(view_mark)
         return call_args(method, method_id, false, false, receiver)
     if sym.record(ty):
         if variants.tagged(ty):
@@ -3637,6 +3664,7 @@ uses io:
         if sym.callable(ty) && (lex.eq(t, "(") || closures.trailing(t)):
             let pending = cleanup.mark()
             members.lend_callback(ty - 65568, ty)
+            views.enclosed(view_mark, ty - 65568)
             ty = call(t, ty - 65568, true)
             cleanup.commit(pending)
             // A scalar use is complete. A later operand owns its own

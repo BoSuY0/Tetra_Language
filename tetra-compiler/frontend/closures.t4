@@ -252,12 +252,14 @@ uses io:
     if resource:
         if sym.aliases_storage(outer) || places.is_renamed(outer):
             return lex.ownership(token, "capture requires a unique owner")
+        views.capture_owner(outer, token)
         if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")
         sym.pass(record, field, 3)
         ir.emit(ir.LOCAL, sym.value(outer), 0)
         // Reading a projection in the body transfers the complete binding.
         return loans.take(outer, sym.token(outer), 3, loans.mark())
+    views.lend(outer, 0)
     if sym.kind(outer) == 5:
         let erased = declared == 19 && initializer == sym.token(record)
         if erased && !stack:
@@ -589,6 +591,7 @@ uses io:
         ir.emit(ir.FIELD, sym.offset(record, i), sym.returned(ty))
         ir.emit(ir.SAVE, sym.value(slot), 0)
         i += 1
+    views.captured_locals()
     return record
 
 // A read-only use of a mutable scalar observes its value at binding time.

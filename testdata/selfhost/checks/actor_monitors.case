@@ -1,0 +1,84 @@
+# A monitor needs a free row of the event pool. A demonitor with flush gives the row back.
+= flushed events, a full event pool and monitors of an ended actor
+: main.t4
++ module main
++
++ import lib.core.actors as actors
++
++ func child() -> Int:
++     return 0
++
++ func ended() -> actor
++ uses runtime, actors:
++     let c = core.spawn("child")
++     core.actor_wait(c)
++     return c
++
++ func order() -> Int
++ uses runtime, actors:
++     let a = core.actor_monitor(ended())
++     let b = core.actor_monitor(ended())
++     let c = core.actor_monitor(ended())
++     // Take the event out of the middle, then the last one.
++     if actors.demonitor(b, true) || actors.demonitor(c, true):
++         return 1
++     let d = core.actor_monitor(ended())
++     if core.actor_demonitor(a) == 0:
++         return 2
++     let one = core.actor_recv_system_poll()
++     let two = core.actor_recv_system_poll()
++     let three = core.actor_recv_system_poll()
++     if one.status != 0 || two.status != 0 || three.status != 1:
++         return 3
++     if actors.demonitor(d, true):
++         return 4
++     return 0
++
++ func main() -> Int
++ uses runtime, actors:
++     let first = order()
++     if first != 0:
++         return first
++     for k in 0..<5000:
++         let c = core.spawn("child")
++         let m = core.actor_monitor(c)
++         if core.actor_wait(c).reason != 0:
++             return 5
++         if actors.demonitor(m, true):
++             return 6
++     // Unread events fill the pool. The next monitor is refused.
++     var refused = 0
++     var i = 0
++     while i < 4200:
++         let c = core.spawn("child")
++         core.actor_wait(c)
++         match actors.monitor(c):
++         case actors.MonitorResult.target_already_exited(m):
++             i += 1
++         case actors.MonitorResult.resource_exhausted:
++             refused = i
++             i = 5000
++         case _:
++             return 7
++     if refused != 4096:
++         return 8
++     let live = core.spawn("child")
++     match actors.monitor(live):
++     case actors.MonitorResult.resource_exhausted:
++         i = 0
++     case _:
++         return 9
++     core.actor_wait(live)
++     if core.actor_recv_system_poll().status != 0:
++         return 10
++     match actors.monitor(live):
++     case actors.MonitorResult.target_already_exited(m):
++         return 0
++     case _:
++         return 11
+$ tetra run -O0 main.t4
+"
+$ tetra run -O3 main.t4
+"
+$ tetra run -O3 --actor-workers=3 main.t4
+"

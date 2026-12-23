@@ -24,6 +24,22 @@ func span(width: Int, fail: Int) -> Int:
     bin.triple(0x48, 0x8b, 0)
     return bin.triple(0x48, 1, 0xd0)
 
+// The cell on the stack can name program text, which nobody releases.
+// Empty such a cell. All other values must still pass the allocator's
+// exact descriptor and ownership checks.
+pub func forget_literal() -> Int:
+    bin.triple(0x48, 0x8b, 0x0c)
+    bin.byte0(0x24) // rcx = cell
+    bin.triple(0x48, 0x8b, 0x01)
+    bin.triple(0x48, 0x8d, 0x15)
+    links.relative(0)
+    bin.triple(0x48, 0x29, 0xd0) // rax = value - image base
+    bin.pair(0x48, 0x3d)
+    links.image_size()
+    bin.pair(0x73, 7)
+    bin.triple(0x48, 0xc7, 1)
+    return bin.word(0)
+
 func copy_into(width: Int, fail: Int) -> Int:
     bin.pair(0x5f, 0x5e)
     bin.triple(0x48, 0x8b, 0x4e)
@@ -87,20 +103,9 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         if detail == ir.RETAIN:
             heap.invoke(plan.retain(), 1, fail)
             return bin.byte0(0x50)
-        if detail == ir.RETIRE_TEXT:
-            // Empty a literal cell. All other values must still pass
-            // the allocator's exact descriptor and ownership checks.
-            bin.triple(0x48, 0x8b, 0x0c)
-            bin.byte0(0x24) // rcx = cell
-            bin.triple(0x48, 0x8b, 0x01)
-            bin.triple(0x48, 0x8d, 0x15)
-            links.relative(0)
-            bin.triple(0x48, 0x29, 0xd0) // rax = value - image base
-            bin.pair(0x48, 0x3d)
-            links.image_size()
-            bin.pair(0x73, 7)
-            bin.triple(0x48, 0xc7, 1)
-            bin.word(0)
+        // Only RETIRE names a type that never holds program text.
+        if detail != ir.RETIRE:
+            forget_literal()
         heap.invoke(plan.retire(), 1, fail)
         return bin.pair(0x6a, 0)
     if op == 7:

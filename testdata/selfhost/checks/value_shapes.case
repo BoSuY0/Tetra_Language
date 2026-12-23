@@ -1,0 +1,6 @@
+# Combinations of owned values and life stories. {shapes} writes one program for each kind of
+# value and repeats every story of it. No story may stop or read a wrong value. The two limits
+# are the known leaks and refusals: lower them after a repair, never raise them.
+= short combinations of values and stories
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 short 4847 1063
+> 0 broken

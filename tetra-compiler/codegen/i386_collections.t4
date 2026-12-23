@@ -20,6 +20,18 @@ func span(width: Int, fail: Int) -> Int:
     bin.pair(0x8b, 0)
     return bin.pair(1, 0xd0)
 
+// Only inline literals are outside the allocator contract.
+pub func forget_literal() -> Int:
+    ops.constant(0)
+    bin.triple(0x8b, 0x0c, 0x24) // ecx = cell
+    bin.pair(0x8b, 0x11)
+    bin.pair(0x29, 0xc2) // edx = value - image base
+    bin.pair(0x81, 0xfa)
+    links.image_size()
+    bin.pair(0x73, 6)
+    bin.pair(0xc7, 1)
+    return bin.word(0)
+
 func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     ops.take(2)
     ops.take(6)
@@ -64,17 +76,8 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
             return heap.descriptor(plan.byte_owner(), fail)
         if detail == ir.RETAIN:
             return heap.descriptor(plan.retain(), fail)
-        if detail == ir.RETIRE_TEXT:
-            // Only inline literals are outside the allocator contract.
-            ops.constant(0)
-            bin.triple(0x8b, 0x0c, 0x24) // ecx = cell
-            bin.pair(0x8b, 0x11)
-            bin.pair(0x29, 0xc2) // edx = value - image base
-            bin.pair(0x81, 0xfa)
-            links.image_size()
-            bin.pair(0x73, 6)
-            bin.pair(0xc7, 1)
-            bin.word(0)
+        if op == 8 && detail != ir.RETIRE:
+            forget_literal()
         return heap.retire(op, fail)
     if op == 7 && plan.enabled():
         return heap.release(width, fail)

@@ -1,0 +1,708 @@
+# A value has one owner. A payload that moves out leaves nothing in its enum, a value assigned
+# to itself stays alive, a borrowed value runs no destructor and program text is never freed.
+( common
+: main.t4
++ struct User:
++     name: String
++     age: Int
++
++ struct Two:
++     a: String
++     b: String
++
++ struct Out:
++     user: User
++     tag: Int
++
++ func mk() -> String
++ uses alloc, mem:
++     return "AAAAAAAAAAAAAAAAAAAA".copy()
++
++ func bb() -> String
++ uses alloc, mem:
++     return "BBBBBBBBBBBBBBBBBBBB".copy()
++
++ func same(s: String) -> String:
++     return s
++
++ func bad(n: borrow String) -> Bool
++ uses alloc, mem:
++     let z = "CCCCCCCCCCCCCCCCCCCC".copy()
++     let y = "DDDDDDDDDDDDDDDDDDDD".copy()
++     return n[0] != 65 || z.len + y.len != 40
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= a record payload moves out of its enum
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ enum Kind:
++     case one(Box)
++     case two(Box, Box)
++     case nothing
++
++ func open(k: consume Kind) -> Box
++ uses alloc, mem:
++     match k:
++     case Kind.one(v):
++         return v
++     case Kind.two(v, w):
++         return w
++     case Kind.nothing:
++         return Box(data: core.make_u8(3), name: mk())
++
++ func box(n: Int, name: consume String) -> Box
++ uses alloc, mem:
++     return Box(data: core.make_u8(n), name: name)
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = open(Kind.one(Box(data: core.make_u8(40), name: mk())))
++     if bad(v.name):
++         return 3
++     let w = open(Kind.two(box(40, bb()), box(41, mk())))
++     if bad(w.name):
++         return 4
++     return v.data.len + w.data.len - 81
+. run
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ enum Kind:
++     case one(Box)
++     case nothing
++
++ struct Keep:
++     box: Box
++
++ func open(k: consume Kind) -> Keep
++ uses alloc, mem:
++     match k:
++     case Kind.one(v):
++         return Keep(box: v)
++     case Kind.nothing:
++         return Keep(box: Box(data: core.make_u8(3), name: mk()))
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = open(Kind.one(Box(data: core.make_u8(40), name: mk())))
++     if bad(v.box.name):
++         return 3
++     return v.box.data.len - 40
+. run
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ func open(k: consume Box?) -> Box
++ uses alloc, mem:
++     if let v = k:
++         return v
++     return Box(data: core.make_u8(3), name: mk())
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = open(Box(data: core.make_u8(40), name: mk()))
++     if bad(v.name):
++         return 3
++     return v.data.len - 40
+. run
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ func open(k: consume Box?) -> Box
++ uses alloc, mem:
++     guard let v = k else:
++         return Box(data: core.make_u8(3), name: mk())
++     return v
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = open(Box(data: core.make_u8(40), name: mk()))
++     if bad(v.name):
++         return 3
++     return v.data.len - 40
+. run
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ func main() -> Int
++ uses alloc, mem:
++     let r: Box? = Box(data: core.make_u8(40), name: mk())
++     if let v = r:
++         let w = v
++         if bad(w.name):
++             return 3
++         return w.data.len - 40
++     return 5
+. run
+. common
++
++ struct Box:
++     data: []u8
++     name: String
++
++ enum Kind:
++     case one(Box)
++     case nothing
++
++ func open(k: consume Kind, n: Int) -> Box
++ uses alloc, mem:
++     match k:
++     case Kind.one(v):
++         if n == 1:
++             return v
++     case Kind.nothing:
++         return Box(data: core.make_u8(3), name: mk())
++     return Box(data: core.make_u8(n), name: mk())
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = open(Kind.one(Box(data: core.make_u8(40), name: mk())), 1)
++     let w = open(Kind.one(Box(data: core.make_u8(40), name: mk())), 2)
++     if bad(v.name) || bad(w.name):
++         return 3
++     return v.data.len + w.data.len - 42
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ struct Pair:
++     left: Box
++     right: Box
++
++ struct Mid:
++     k: Int
++     box: Box
++
++ enum K:
++     case none0
++     case one(Box)
++     case two(Int, Box, String)
++     case mid(Mid)
++
++ struct H:
++     n: Int
++     k: K
++     b: Box?
++
++ func box(n: Int) -> Box
++ uses alloc, mem:
++     return Box(data: core.make_u8(n), n: n, name: mk())
++
++ func ok(b: borrow Box, n: Int) -> Bool
++ uses alloc, mem:
++     let z = core.make_u8(n)
++     if bad(b.name):
++         return false
++     return b.data.len == n && b.n == n && b.data[n - 1] as Int + z[0] as Int == 0
++
++ func eat(b: consume Box, n: Int) -> Int
++ uses alloc, mem:
++     if ok(b, n):
++         return 0
++     return 5
++
++ func get(k: consume K) -> Box
++ uses alloc, mem:
++     match k:
++     case K.two(a, b, c):
++         if a != 3 || c.len != 20:
++             return box(1)
++         return b
++     case _:
++         return box(2)
++
++ func main() -> Int
++ uses alloc, mem:
++     let b = get(K.two(3, box(40), mk()))
++     if !ok(b, 40):
++         return 3
++     return 0
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ struct Pair:
++     left: Box
++     right: Box
++
++ struct Mid:
++     k: Int
++     box: Box
++
++ enum K:
++     case none0
++     case one(Box)
++     case two(Int, Box, String)
++     case mid(Mid)
++
++ struct H:
++     n: Int
++     k: K
++     b: Box?
++
++ func box(n: Int) -> Box
++ uses alloc, mem:
++     return Box(data: core.make_u8(n), n: n, name: mk())
++
++ func ok(b: borrow Box, n: Int) -> Bool
++ uses alloc, mem:
++     let z = core.make_u8(n)
++     if bad(b.name):
++         return false
++     return b.data.len == n && b.n == n && b.data[n - 1] as Int + z[0] as Int == 0
++
++ func eat(b: consume Box, n: Int) -> Int
++ uses alloc, mem:
++     if ok(b, n):
++         return 0
++     return 5
++
++ enum E:
++     case bad0(Box)
++
++ func risky(i: Int) -> Int throws E
++ uses alloc, mem:
++     let k = K.one(box(40))
++     match k:
++     case K.one(v):
++         if i == 1:
++             throw E.bad0(v)
++         return 0
++     case _:
++         return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     var r = 0
++     for i in 0..<3:
++         r += catch risky(i):
++         case E.bad0(b):
++             eat(b, 40)
++     return r
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ struct Pair:
++     left: Box
++     right: Box
++
++ struct Mid:
++     k: Int
++     box: Box
++
++ enum K:
++     case none0
++     case one(Box)
++     case two(Int, Box, String)
++     case mid(Mid)
++
++ struct H:
++     n: Int
++     k: K
++     b: Box?
++
++ func box(n: Int) -> Box
++ uses alloc, mem:
++     return Box(data: core.make_u8(n), n: n, name: mk())
++
++ func ok(b: borrow Box, n: Int) -> Bool
++ uses alloc, mem:
++     let z = core.make_u8(n)
++     if bad(b.name):
++         return false
++     return b.data.len == n && b.n == n && b.data[n - 1] as Int + z[0] as Int == 0
++
++ func eat(b: consume Box, n: Int) -> Int
++ uses alloc, mem:
++     if ok(b, n):
++         return 0
++     return 5
++
++ func pick(i: Int) -> Box?
++ uses alloc, mem:
++     if i & 1 == 0:
++         return none
++     return box(40)
++
++ func use(i: Int) -> Int
++ uses alloc, mem:
++     let o = pick(i)
++     guard let b = o else:
++         return 0
++     if i == 1:
++         return eat(b, 40)
++     let c: Box? = b
++     if let d = c:
++         return eat(d, 40)
++     return 8
++
++ func main() -> Int
++ uses alloc, mem:
++     var r = 0
++     for i in 0..<9:
++         r += use(i)
++     return r
+. run
+= a record payload becomes an optional again
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ func get(k: consume Box?) -> Box?
++ uses alloc, mem:
++     if let v = k:
++         return v
++     return none
++
++ func main() -> Int
++ uses alloc, mem:
++     let r = get(Box(data: core.make_u8(40), n: 7, name: mk()))
++     if let w = r:
++         if bad(w.name):
++             return 3
++         return w.data.len + w.n - 47
++     return 9
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ func main() -> Int
++ uses alloc, mem:
++     let k: Box? = Box(data: core.make_u8(40), n: 7, name: mk())
++     if let v = k:
++         let r: Box? = v
++         if let w = r:
++             if bad(w.name):
++                 return 3
++             return w.data.len + w.n - 47
++     return 9
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ func main() -> Int
++ uses alloc, mem:
++     var k: Box? = Box(data: core.make_u8(40), n: 7, name: mk())
++     var r: Box? = none
++     if let v = k:
++         r = v
++     if let w = r:
++         if bad(w.name):
++             return 3
++         return w.data.len + w.n - 47
++     return 9
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ func main() -> Int
++ uses alloc, mem:
++     var k: Box? = Box(data: core.make_u8(40), n: 7, name: mk())
++     if let v = k:
++         k = v
++     if let w = k:
++         if bad(w.name):
++             return 3
++         return w.data.len + w.n - 47
++     return 9
+. run
+. common
++
++ struct Box:
++     data: []u8
++     n: Int
++     name: String
++
++ struct H:
++     n: Int
++     b: Box?
++
++ func main() -> Int
++ uses alloc, mem:
++     var k: Box? = Box(data: core.make_u8(40), n: 7, name: mk())
++     if let v = k:
++         let h = H(n: 1, b: v)
++         if let w = h.b:
++             if bad(w.name):
++                 return 3
++             return w.data.len + w.n - 47
++     return 8
+. run
+= a value assigned to itself
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     a = a
++     a = (a)
++     if bad(a[0]):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(10)
++     a[0] = 5u8
++     a = a
++     a = (a)
++     let z = mk()
++     return a[0] as Int - 5
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     a.name = a.name
++     if bad(a.name):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     a[0] = a[0]
++     if bad(a[0]):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<User>(1)
++     a[0] = User(name: mk(), age: 1)
++     a[0] = a[0]
++     if bad(a[0].name):
++         return 3
++     return 0
+. run
+= a borrowed view of a value with a destructor
+. common
++
++ struct Guard:
++     tag: Int
++     data: []u8
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.data
++         drop(held)
++
++ impl Guard: Drop
++
++ func make(i: Int) -> Guard
++ uses alloc, mem:
++     return Guard(tag: i, data: core.make_u8(40))
++
++ func view(v: borrow Guard) -> borrow Guard:
++     return v
++
++ func size(v: borrow Guard) -> Int:
++     return v.data.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = make(1)
++     let w = view(v)
++     return size(w) - 40
+. run
+. common
++
++ struct Guard:
++     name: String
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.name
++         drop(held)
++
++ impl Guard: Drop
++
++ func main() -> Int
++ uses alloc, mem:
++     let g = Guard(name: "AAAAAAAAAAAAAAAAAAAA".copy())
++     let n = g.name
++     drop(g)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'g' ended; use .copy()
+= a release that meets program text
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct User:
++     name: String
++     age: Int
++
++ struct Two:
++     a: String
++     b: String
++
++ struct Out:
++     user: User
++     tag: Int
++
++ func mk() -> String
++ uses alloc, mem:
++     return "AAAAAAAAAAAAAAAAAAAA".copy()
++
++ func bb() -> String
++ uses alloc, mem:
++     return "BBBBBBBBBBBBBBBBBBBB".copy()
++
++ func same(s: String) -> String:
++     return s
++
++ func bad(n: borrow String) -> Bool
++ uses alloc, mem:
++     let z = "CCCCCCCCCCCCCCCCCCCC".copy()
++     let y = "DDDDDDDDDDDDDDDDDDDD".copy()
++     return n[0] != 65 || z.len + y.len != 40
++
++ func main() -> Int
++ uses alloc, mem:
++     var all = vec.new<String>()
++     vec.push<String>(all, "literal")
++     vec.pop<String>(all)
++     return all.len
+. run
+. common
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i == 0:
++         return "literal"
++     return "literal".copy()
++
++
++ func take(all: consume []String) -> String
++ uses mem:
++     return all[0]
++
++
++ func main() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<String>(1)
++     all[0] = text(0)
++     let v = take(all)
++     return v.len - 7
+. run
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct User:
++     name: String
++     age: Int
++
++ struct Two:
++     a: String
++     b: String
++
++ struct Out:
++     user: User
++     tag: Int
++
++ func mk() -> String
++ uses alloc, mem:
++     return "AAAAAAAAAAAAAAAAAAAA".copy()
++
++ func bb() -> String
++ uses alloc, mem:
++     return "BBBBBBBBBBBBBBBBBBBB".copy()
++
++ func same(s: String) -> String:
++     return s
++
++ func bad(n: borrow String) -> Bool
++ uses alloc, mem:
++     let z = "CCCCCCCCCCCCCCCCCCCC".copy()
++     let y = "DDDDDDDDDDDDDDDDDDDD".copy()
++     return n[0] != 65 || z.len + y.len != 40
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i & 1 == 0:
++         return "literal"
++     return "literal".copy()
++
++ func main() -> Int
++ uses alloc, mem:
++     var all = vec.new<String>()
++     var size = 0
++     for i in 0..<100:
++         vec.push<String>(all, text(i))
++         vec.push<String>(all, text(i + 1))
++         vec.pop<String>(all)
++         size += all.len
++         vec.clear<String>(all)
++     return size - 100
+. run

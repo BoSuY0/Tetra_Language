@@ -25,6 +25,8 @@ const FILLED: Int = 13
 const UNCERTAIN: Int = 14
 const WATCH: Int = 15
 pub const RESET: Int = 16
+const LEND: Int = 17
+const ENDED: Int = 18
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -83,6 +85,21 @@ var loop_tokens: [128]Int
 var loop_marks: [128]Int
 var touched: [4096]Int
 var reach: [4096]u8
+// The same for reads of a String or a closure, and which reads in a defer
+// are of that kind. Then the owners that ended while a loop was open, for
+// loans that the iteration before has made.
+const TEXT_TOUCHED: Int = 0
+const TEXT_REACH: Int = 4096
+const TEXT_HELD: Int = 8192
+const END_OWNER: Int = 16384
+const END_NAME: Int = 24576
+const END_PATH: Int = 32768
+const END_TOKEN: Int = 40960
+const END_FACT: Int = 49152
+// The fact that a function value of this binding has an environment.
+const CARRIES: Int = 57344
+var end_count: Int
+var lends: Bool
 var dead: Bool
 
 // A defer holds each path it reads until that block's cleanup runs.
@@ -112,14 +129,19 @@ pub func enter() -> Int:
     edge_count = 0
     loop_depth = 0
     dead = false
+    end_count = 0
+    lends = false
     count = 0
     registering = false
     return 0
 
-pub func declare(slot: Int, t: Int) -> Int:
+pub func declare(slot: Int, t: Int) -> Int
+uses io:
     updates[slot] += 1
     unstable[slot] = 0u8
     touched[slot] = 0
+    set_note(TEXT_TOUCHED + slot, 0)
+    set_note(CARRIES + slot, 0)
     if t == repeated_name:
         unstable[slot] = 1u8
     heads[slot] = 0u16
@@ -570,6 +592,7 @@ uses io:
         held[count] = encoded as u16
         held_path[count] = 0
         held_write[count] = 0
+        note_text(count, false)
         releases[count] = 0u8
         count += 1
     return node
@@ -742,12 +765,14 @@ uses io:
             i += 1
     return slot
 
-pub func read(slot: Int, t: Int) -> Int
+pub func read(slot: Int, t: Int, text: Bool) -> Int
 uses io:
     if dead:
         return slot
     if loop_depth != 0 && !lex.eq(t + 1, "="):
         touch(slot, t)
+        if text:
+            touch_text(slot, t)
     if heads[slot] != 0:
         if !lex.eq(t + 1, "="):
             var i = heads[slot] as Int
@@ -757,6 +782,12 @@ uses io:
                 if reasons[i] == WATCH as u8:
                     writeback.preserve(-16384 - paths[i], t)
                 i = previous[i] as Int
+        if text && lends && !lex.eq(end(t), "="):
+            var k = heads[slot] as Int
+            while k != 0 && !(reasons[k] == RESTORE as u8 && covers(paths[k], -16384)):
+                if reasons[k] == ENDED as u8:
+                    writeback.outlived(loan_at(k), t)
+                k = previous[k] as Int
         let cause = blocked(slot, t)
         if cause == SUSPEND:
             return -SUSPEND
@@ -772,6 +803,7 @@ uses io:
         held[count] = slot as u16
         held_path[count] = t
         held_write[count] = 0
+        note_text(count, text)
         releases[count] = 0u8
         count += 1
     return slot
@@ -945,13 +977,26 @@ pub func unreachable(flag: Bool) -> Bool:
     dead = flag
     return before
 
-func touch(slot: Int, t: Int) -> Int:
+func note(i: Int) -> Int
+uses io:
+    return writeback.note(writeback.NOTES + i)
+
+func set_note(i: Int, value: Int) -> Int
+uses io:
+    return writeback.set_note(writeback.NOTES + i, value)
+
+// The outermost loop whose next iteration reaches this read.
+func reached(slot: Int, t: Int) -> Int:
     var i = heads[slot] as Int
     while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], t)):
         i = previous[i] as Int
     var d = 1
     while d <= loop_depth && loop_marks[d] < i:
         d += 1
+    return d
+
+func touch(slot: Int, t: Int) -> Int:
+    var d = reached(slot, t)
     if d > loop_depth:
         return slot
     let old = reach[slot] as Int
@@ -961,11 +1006,143 @@ func touch(slot: Int, t: Int) -> Int:
     reach[slot] = d as u8
     return slot
 
+func touch_text(slot: Int, t: Int) -> Int
+uses io:
+    var d = reached(slot, t)
+    if d > loop_depth:
+        return slot
+    let old = note(TEXT_REACH + slot)
+    let last = note(TEXT_TOUCHED + slot)
+    if last != 0 && old <= loop_depth && last >= loop_tokens[old] && old < d:
+        d = old
+    set_note(TEXT_TOUCHED + slot, t)
+    set_note(TEXT_REACH + slot, d)
+    return slot
+
+func note_text(i: Int, text: Bool) -> Int
+uses io:
+    var kind = 0
+    if text:
+        kind = 1
+    return set_note(TEXT_HELD + i, kind)
+
+pub func carrying(slot: Int) -> Int
+uses io:
+    return note(CARRIES + slot)
+
+pub func set_carrying(slot: Int, fact: Int) -> Int
+uses io:
+    return set_note(CARRIES + slot, fact)
+
+pub func lending() -> Bool:
+    return lends
+
+pub func parent(id: Int) -> Int:
+    if id <= 65536 || bases[id - 65536] == 0:
+        return 0
+    return 65536 + parents[id - 65536] as Int
+
+// The value of this binding names storage of another one until the binding
+// gets a new value on this path.
+pub func lend(slot: Int, loan: Int, t: Int) -> Int
+uses io:
+    lends = true
+    return record(slot, -16384 - loan, LEND, t)
+
+pub func next_loan(slot: Int, after: Int) -> Int:
+    if !lends:
+        return 0
+    var i = heads[slot] as Int
+    if after != 0:
+        i = previous[after] as Int
+    while i != 0:
+        if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
+            return 0
+        if reasons[i] == LEND as u8:
+            return i
+        i = previous[i] as Int
+    return 0
+
+pub func loan_at(i: Int) -> Int:
+    return -16384 - paths[i]
+
+// Two literal indices select different elements.
+func apart(a: Int, b: Int) -> Bool
+uses io:
+    if a <= 0 || b <= 0:
+        return false
+    let i = end(a)
+    let j = end(b)
+    return i - a == j - b && lex.eq(i, "[") && lex.eq(j, "[") && lex.eq(i + 2, "]") &&
+        lex.eq(j + 2, "]") && lex.kind(i + 1) == 2 && lex.kind(j + 1) == 2 &&
+        lex.number(i + 1) != lex.number(j + 1)
+
+pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
+uses io:
+    let part = writeback.lent_path(loan)
+    return writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
+        overlaps(part, path) && !apart(part, path)
+
+// The storage at this path of the owner is gone. Every loan of it ends in
+// the bindings up to the limit. A read of such a binding is an error.
+// A release that is not certain depends on a fact.
+pub func release(owner: Int, name: Int, path: Int, limit: Int, t: Int, fact: Int) -> Int
+uses io:
+    if loop_depth != 0 && end_count < 8192:
+        set_note(END_OWNER + end_count, owner)
+        set_note(END_NAME + end_count, name)
+        set_note(END_PATH + end_count, path)
+        set_note(END_TOKEN + end_count, t)
+        set_note(END_FACT + end_count, fact)
+        end_count += 1
+    var slot = 0
+    while lends && slot < limit:
+        slot += 1
+        if slot == owner - 65536:
+            continue
+        var i = next_loan(slot, 0)
+        while i != 0:
+            let next = next_loan(slot, i)
+            let loan = loan_at(i)
+            if lent_by(loan, owner, name, path):
+                let last = writeback.ended_at(loan, fact)
+                var h = 0
+                while h < count:
+                    if held[h] as Int == slot && note(TEXT_HELD + h) != 0 &&
+                       (!registering || h < prior):
+                        writeback.outlived(last, held_path[h])
+                    h += 1
+                record(slot, -16384 - last, ENDED, t)
+            i = next
+    return owner
+
+// Report a loan that the next iteration still uses. The owner ended in
+// this one, or it ends early in the next, before the read of the loan.
+func carried_loan(i: Int) -> Int
+uses io:
+    let slot = slots[i] as Int
+    let t = note(TEXT_TOUCHED + slot)
+    if slot > repeated || t < loop_tokens[loop_depth] || t == 0 || restored(i) ||
+       note(TEXT_REACH + slot) > loop_depth:
+        return 0
+    let loan = loan_at(i)
+    if reasons[i] == ENDED as u8:
+        return writeback.outlived(loan, t)
+    for k in 0..<end_count:
+        let token = note(END_TOKEN + k)
+        let owner = note(END_OWNER + k)
+        if token >= loop_tokens[loop_depth] && token < t && owner <= 65536 + repeated &&
+           lent_by(loan, owner, note(END_NAME + k), note(END_PATH + k)):
+            writeback.outlived(writeback.ended_at(loan, note(END_FACT + k)), t)
+    return 0
+
 // The replacement at journal entry i happened in this loop. Reject an
 // outer view that the next iteration reads before it is bound again.
 func carried(i: Int) -> Int
 uses io:
     let slot = slots[i] as Int
+    if reasons[i] == ENDED as u8 || reasons[i] == LEND as u8:
+        return carried_loan(i)
     let t = touched[slot]
     if slot > repeated || t < loop_tokens[loop_depth] || t == 0 || restored(i) ||
        reach[slot] as Int > loop_depth:
@@ -1045,7 +1222,9 @@ uses io:
         if slot < ALIASES:
             let moved = lex.eq(t, "break") && (reasons[i] == CONSUMED as u8 ||
                 reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
-            if slot > repeated || !moved && reasons[i] != WATCH as u8 || restored(i):
+            let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
+                reasons[i] == ENDED as u8
+            if slot > repeated || !moved && !kept || restored(i):
                 continue
         else:
             if slot >= CELLS || slot < RESOURCES && slot - ALIASES > repeated:

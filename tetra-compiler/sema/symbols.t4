@@ -1148,7 +1148,7 @@ pub func integer(ty: Int) -> Bool:
     return ty == 1 || ty == 15 || ty == I8 || ty >= 4 && ty <= 8 || widths.nominal(ty)
 
 pub func indirect(id: Int) -> Bool:
-    return access[id] == 2 && scalar(plain(types[id]))
+    return access[id] == 2 && (scalar(plain(types[id])) || callable(types[id]))
 
 pub func inout_slice(id: Int) -> Bool:
     return access[id] == 2 && slice(types[id])
@@ -1228,12 +1228,35 @@ uses io:
         return lex.disjoint(t, name)
     return places.moved(id - 65536, t, name)
 
+func borrowing(ty: Int, depth0: Int) -> Bool:
+    if ty == 3 || callable(ty):
+        return true
+    if !record(ty) || depth0 > 32:
+        return false
+    for i in 0..<size(ty - 32):
+        if borrowing(argtype(ty - 32, i), depth0 + 1):
+            return true
+    return false
+
+// Whether the path at this token selects a String, a closure or a record
+// with one. A number next to a String stays usable when the text is gone.
+func names_storage(root0: Int, t: Int) -> Bool:
+    var ty = root0
+    var p = t + 1
+    while record(ty) && lex.eq(p, "."):
+        let index = field_index(ty - 32, p + 1)
+        if index < 0:
+            break
+        ty = argtype(ty - 32, index)
+        p += 2
+    return borrowing(ty, 0)
+
 pub func require_live(id: Int, t: Int) -> Int
 uses io:
     if id > 65536 + live:
         return lex.ownership(t, "use after move")
     if id > 65536:
-        let live_state = places.read(id - 65536, t)
+        let live_state = places.read(id - 65536, t, names_storage(types[id], t))
         if live_state < 0:
             if callable(types[id]):
                 return lex.lifetime(t, "callable capture cannot be used after await suspension")

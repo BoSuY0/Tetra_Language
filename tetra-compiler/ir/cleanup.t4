@@ -4,6 +4,7 @@ module ir.cleanup
 import ir.code as ir
 import runtime.host as host
 import sema.places as places
+import sema.symbols as sym
 
 var starts: [4097]Int
 var pending: [4096]u8
@@ -39,9 +40,18 @@ pub func transfer(id: Int) -> Int
 uses io:
     let base = places.payload_base(id)
     if base != 0:
-        ir.emit(ir.LOCAL, base, ir.HANDOFF)
-        ir.emit(ir.IMM, 0, 0)
-        ir.emit(ir.SETFIELD, places.payload_field(id), 0)
+        // The new owner takes every column. The matched value keeps none,
+        // or its cleanup would release the payload once more.
+        var words = 1
+        if sym.record(sym.typ(id)):
+            words = sym.returned(sym.typ(id))
+            // An optional made from the value has columns of its own already.
+            if ir.op(ir.pc() - 1) != ir.RECORD:
+                ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        for i in 0..<words:
+            ir.emit(ir.LOCAL, base, ir.HANDOFF)
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
     return arm(id, 0)
 
 pub func mark() -> Int:

@@ -15,6 +15,7 @@ import frontend.lexer as lex
 import sema.symbols as sym
 import sema.variants as variants
 import sema.views as views
+import sema.writeback as writeback
 
 var results: [65536]u8
 var indirect: [65536]u8
@@ -2012,6 +2013,7 @@ uses io:
             if ir.arg(pos) & members.OMIT != 0:
                 stack.remove(pos - 1, pos + 2)
             else if ir.arg(pos) == members.TEXT_REPLACE:
+                writeback.kept_release(pos)
                 ir.patch(pos, ir.RETIRE_TEXT)
             else if ir.arg(pos) != ir.PRIVATE_RELEASE:
                 ir.patch(pos, members.LEAVE)
@@ -2021,6 +2023,8 @@ uses io:
             else if ir.arg(pos) == members.CALLBACK_ERROR:
                 ir.patch(pos, members.ENVIRONMENT)
             else:
+                writeback.kept_release(pos)
                 ir.patch(pos, members.LEAVE)
         pos += 1
+    writeback.settle_loans()
     return epoch
