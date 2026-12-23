@@ -9,11 +9,11 @@ var intruder: Int
 
 func open_lane(view: Int, number: Int) -> Int
 uses io:
-    var name = lit("all")
-    if view != 0:
-        name = short_hash(hash(s.text(view)), 8)
     lane_view = view
-    lane = s.join(slot, "/v/", s.join(name, ".", decimal(number as i64)))
+    // The whole tree gets the shortest name, because tests put sockets below it.
+    lane = s.join(slot, "/v/", decimal(number as i64))
+    if view != 0:
+        lane = s.join(lane, ".", short_hash(hash(s.text(view)), 8))
     return lane
 
 // Bring the lane to the state of the image. The stat columns of the table then

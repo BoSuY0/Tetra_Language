@@ -120,17 +120,22 @@ $ {v} history
 . checkout
 : repo/surroundings.sh
 + echo "secret ${SECRET:-none} display ${DISPLAY:-none}${WAYLAND_DISPLAY:-none}"
-+ echo "given ${GIVEN:-none} taken ${TAKEN:-none}"
++ echo "given ${GIVEN:-none} taken ${TAKEN:-none} language $LANG"
 + [ "$HOME" != "$1" ] && [ -w "$HOME" ] && [ -w "$TMPDIR" ] && echo private
 : repo/tools/native_verify/tests.entries
++ family usual
++     env GIVEN=there
++     env LANG=C
++
 + command surroundings
++     as usual
 +     bare
 +     env GIVEN=here
 +     inherit TAKEN
 +     run /usr/bin/bash surroundings.sh
 +     arg /outer
 +     evidence secret none display nonenone
-+     evidence given here taken over
++     evidence given here taken over language C
 +     evidence private
 & HOME=/outer
 & SECRET=word

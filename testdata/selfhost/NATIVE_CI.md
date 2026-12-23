@@ -56,15 +56,14 @@ separate `--self-host-check` integration tests need additional host tools.
 
 ## Required results
 
-The runner first tests itself. It sends an intact suite and eight damaged ones through its
-own supervisor: a FAIL record, no output, a missing, repeated or renamed record, a wrong
-exit status, a crash and a timeout. It also names a suite without a source file. It then
-checks a two-test control before and after breaking one assertion. It checks
-the JSON test report against all 162 file, name and ordinal entries in `source_tests.entries`.
-It builds these 35 executables without incremental compilation. The ordered PASS records
-must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
-unexpected test names and unfinished coverage review all fail the gate. Look for the final
-`PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
+The runner builds the [test core](../../tools/native_verify/README.md) with the compiler under
+test and starts the groups `native-ci` and `source` without any earlier pass. The rows are in
+[tests.entries](../../tools/native_verify/tests.entries). The core compares the ordered PASS
+records and the names of all source tests with these rows. Abnormal termination, a timeout, a
+missing or repeated record, an unexpected test name and an unfinished coverage review all fail
+the gate. `scripts/dev/verify run group:core` tests the core itself with damaged tests. Look for
+the final `PASS native Linux x64 CI` and exit status zero. An individual PASS line is
+insufficient.
 
 | Suite | Behavior checked |
 | --- | --- |

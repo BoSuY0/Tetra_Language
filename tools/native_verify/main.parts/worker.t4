@@ -85,10 +85,19 @@ uses io:
         while i < v.len:
             lock(s.join(dir, "/use.", word(v, i)), false, true)
         at = next_field(row, "uses", at)
-    // The turn lock stops new tests while an exclusive test waits for the running ones.
-    let turn = lock(cat(dir, "/turn"), false, true)
-    lock(cat(dir, "/gate"), !has_field(row, "exclusive"), true)
-    files.close(turn)
+    let gate = cat(dir, "/gate")
+    let alone = has_field(row, "exclusive")
+    // For two minutes an exclusive test only waits for a moment without other tests.
+    // Then the turn lock keeps new tests back until the running ones have ended.
+    var held = -1
+    while alone && held < 0 && clock.now() - begin < 120000000000i64:
+        held = lock(gate, false, false)
+        if held < 0:
+            pause_ms(50)
+    if held < 0:
+        let turn = lock(cat(dir, "/turn"), false, true)
+        lock(gate, !alone, true)
+        files.close(turn)
     var told = false
     while true:
         for i in 0..<machine_slots:
@@ -232,12 +241,33 @@ uses io:
                 env_list[env_count] = s.join(name, "=", value)
                 env_count += 1
         at = next_field(row, "inherit", at)
+    let usual = env_count
     at = next_field(row, "env", 0)
     while at != 0:
-        env_list[env_count] = expand(field_value)
-        env_count += 1
+        // A row comes before its family, and both come before the usual values.
+        let entry = expand(field_value)
+        let same = env_index(entry)
+        if same < usual:
+            env_list[same] = entry
+        else if same == env_count:
+            env_list[env_count] = entry
+            env_count += 1
         at = next_field(row, "env", at)
     return env_count
+
+// The place of the value with the same name, or the end of the list.
+func env_index(entry: Int) -> Int
+uses io:
+    let name = env_name(entry)
+    for i in 0..<env_count:
+        if env_name(env_list[i]) == name:
+            return i
+    return env_count
+
+func env_name(entry: Int) -> Int
+uses io:
+    let v = s.text(entry)
+    return s.intern(paths.slice(v, 0, find(v, w.text_view("="), 0)))
 
 func build_problem() -> Int
 uses io:

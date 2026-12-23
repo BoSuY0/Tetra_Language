@@ -1837,7 +1837,6 @@ command packages/tetra-surface/tests/check_engine_core.sh
 
 command packages/tetra-surface/tests/check_studio.sh
     groups external
-    tier deep
     limit 1800
     exclusive
     needs xvfb-run dbus-run-session niri
@@ -1845,7 +1844,6 @@ command packages/tetra-surface/tests/check_studio.sh
 
 command packages/tetra-surface/tests/check_wayland.sh
     groups external
-    tier deep
     limit 1800
     exclusive
     needs xvfb-run dbus-run-session niri
@@ -1854,7 +1852,6 @@ command packages/tetra-surface/tests/check_wayland.sh
 
 command packages/tetra-surface/tests/check_hosted_wayland.sh
     groups external
-    tier deep
     limit 1800
     exclusive
     needs xvfb-run dbus-run-session niri
@@ -1878,8 +1875,8 @@ command examples/cli/projects/tetra_control_center/scripts/smoke.sh
     run bash {name}
 
 command go-suite
-    groups external
-    tier deep
+    groups go
+    cost 1000
     exclusive
     live
     limit 7200
@@ -1889,6 +1886,9 @@ command go-suite
 family smoke
     groups release
     limit 1800
+    untraced
+    env CARGO_HOME={home}/.cargo
+    env RUSTUP_HOME={home}/.rustup
     uses release
     inherit GOFLAGS
     env GOCACHE={checkout}/.cache/go-build
@@ -1902,6 +1902,9 @@ family smoke
 family smoke2
     groups release
     limit 1800
+    untraced
+    env CARGO_HOME={home}/.cargo
+    env RUSTUP_HOME={home}/.rustup
     uses release
     inherit GOFLAGS
     env GOCACHE={checkout}/.cache/go-build
@@ -1915,6 +1918,9 @@ family smoke2
 family smoke1
     groups release
     limit 1800
+    untraced
+    env CARGO_HOME={home}/.cargo
+    env RUSTUP_HOME={home}/.rustup
     uses release
     inherit GOFLAGS
     env GOCACHE={checkout}/.cache/go-build
@@ -1930,6 +1936,29 @@ family blocked
     forbidden the script itself reports: no source-bound Surface 2 runtime producer exists
     run bash {name}
 
+family retired
+    groups release
+    forbidden the script itself reports: historical Surface v1
+    run bash {name}
+
+family git
+    groups release
+    limit 1800
+    untraced
+    env CARGO_HOME={home}/.cargo
+    env RUSTUP_HOME={home}/.rustup
+    uses release
+    inherit GOFLAGS
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    env GOTOOLCHAIN=go1.26.5
+    env GOEXPERIMENT=nodwarf5
+    env CGO_ENABLED=0
+    env GOAMD64=v1
+    env GIT_DIR={checkout}/.git
+    env GIT_OPTIONAL_LOCKS=0
+    run bash {name} --report-dir reports/verify
+
 family gate
     groups release
     forbidden release gate; it needs a release decision
@@ -1941,10 +1970,11 @@ family host
     run bash {name}
 
 command scripts/release/actor-remote-lifecycle-linux-x64-smoke.sh
-    as smoke2
+    as git
 
 command scripts/release/actor-system-messages-linux-x64-smoke.sh
-    as smoke2
+    as git
+    env CGO_ENABLED=1
 
 command scripts/release/full_platform/macos-ui-runtime-smoke.sh
     as host
@@ -2001,7 +2031,7 @@ command scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.s
     as gate
 
 command scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh
-    as smoke
+    as git
 
 command scripts/release/post_v0_4/memory-runtime-latency-gate.sh
     as gate
@@ -2010,7 +2040,7 @@ command scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh
     as smoke
 
 command scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh
-    as smoke
+    as git
 
 command scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh
     as smoke
@@ -2085,14 +2115,10 @@ command scripts/release/surface/security-gate.sh
     as gate
 
 command scripts/release/surface/surface-crash-report-smoke.sh
-    as smoke
+    as smoke2
 
 command scripts/release/surface/surface-dev-workflow-smoke.sh
-    groups release
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    limit 900
-    run bash {name}
+    as retired
 
 command scripts/release/surface/surface-docs-claims-gate.sh
     as gate
@@ -2140,17 +2166,15 @@ command scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-i18n-smoke.sh
-    as smoke
+    as smoke2
 
 command scripts/release/surface/surface-inspector-smoke.sh
-    groups release
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    limit 900
-    run bash {name}
+    as retired
 
 command scripts/release/surface/surface-linux-x64-native-host-smoke.sh
-    as smoke
+    groups release
+    forbidden needs the Wayland session of a person
+    run bash {name}
 
 command scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh
     as blocked
@@ -2195,24 +2219,16 @@ command scripts/release/surface/surface-linux-x64-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-package-smoke.sh
-    as smoke
+    as smoke2
 
 command scripts/release/surface/surface-product-slice-gate.sh
     as blocked
 
 command scripts/release/surface/surface-reference-apps-smoke.sh
-    groups release
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    limit 900
-    run bash {name}
+    as retired
 
 command scripts/release/surface/surface-template-smoke.sh
-    groups release
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    limit 900
-    run bash {name}
+    as retired
 
 command scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh
     as blocked
@@ -2254,7 +2270,7 @@ command scripts/release/surface/surface-wasm32-web-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-widget-migration-smoke.sh
-    as smoke
+    as smoke2
 
 command scripts/release/surface/visual-gate.sh
     as gate
@@ -2278,7 +2294,7 @@ command scripts/release/v0_3_0/gate.sh
     as gate
 
 command scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh
-    as smoke
+    as git
 
 command scripts/release/v0_4_0/gate.sh
     as gate
@@ -2311,7 +2327,6 @@ command tools/internal/verify/admission/test_nested_guard.sh
 
 command scripts/tests/selfhost_clean.py
     as python
-    tier deep
     needs bwrap
 
 aside scripts/release/surface/prod-gate/gate-report.sh a part of the script beside its directory

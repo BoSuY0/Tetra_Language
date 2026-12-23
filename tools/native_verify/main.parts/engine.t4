@@ -119,6 +119,8 @@ var fresh_cost: [8192]Int
 // An unknown test counts as thirty seconds, or its time limit if that is shorter.
 func estimate(row: Int) -> Int
 uses io:
+    if has_field(row, "forbidden"):
+        return 0
     let known = cost_of[names[row]]
     if known > 0:
         return known - 1
@@ -188,17 +190,29 @@ uses io:
     linux.syscall1(75u64, results_file as u64)
     return bin.rewind(at)
 
-func makespan() -> Int:
+func makespan() -> Int
+uses io:
     var sum = 0i64
+    var alone = 0
     var longest = 0
     for i in 0..<jobs:
+        let row = plan[job_from[i]]
+        if has_field(row, "exclusive"):
+            alone += job_cost[i]
+            continue
         sum += job_cost[i] as i64
-        if job_cost[i] > longest:
-            longest = job_cost[i]
-    let spread = (sum / options.jobs as i64) as Int
-    if spread > longest:
-        return spread
-    return longest
+        let shared = field(row, "uses")
+        var chain = job_cost[i]
+        if shared != 0:
+            // Tests that hold the same resource run one after another.
+            chain += chain_of[shared]
+            chain_of[shared] = chain
+        longest = most(longest, chain)
+    for i in 0..<jobs:
+        chain_of[field(plan[job_from[i]], "uses")] = 0
+    return alone + most(longest, (sum / options.jobs as i64) as Int)
+
+var chain_of: [1048577]Int
 
 func check_budget() -> Int
 uses io:
@@ -368,7 +382,8 @@ uses io:
             break
         let code = verdict_code(tag)
         finish_test(index, code, ms, why, job)
-        if code == PASSED:
+        // A failure may end early, so it only raises the estimate.
+        if code == PASSED || code == FAILED && ms > estimate(row):
             fresh_cost[row] = ms + 1
         index += 1
     while index < job_to[job]:
