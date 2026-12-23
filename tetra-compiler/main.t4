@@ -12,12 +12,15 @@ import driver.watch as watch
 import frontend.catalog as catalog
 import ir.suite as suite
 import runtime.analysis as analysis
+import runtime.files as files
 import runtime.host as host
 import runtime.resident as resident
 import runtime.session as daemon
 
 func main() -> Int
 uses alloc, io, islands, mem:
+    if files.standard() < 0:
+        return 1
     var early = cli.dispatch()
     if early == -2 && resident.active():
         early = cli.dispatch()

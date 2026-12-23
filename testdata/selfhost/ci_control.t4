@@ -1,0 +1,33 @@
+// A suite with one selected damage. native_ci must accept only the intact mode.
+// The last three modes report every result but do not end normally.
+module ci_control
+
+import driver.lines as lines
+import lib.sys.linux as linux
+import runtime.host as host
+
+func main() -> Int
+uses io, link:
+    host.read_args()
+    let mode = host.argument_view(host.next_arg(0))
+    if lines.prefix(mode, "empty"):
+        return 0
+    if lines.prefix(mode, "failed"):
+        print("FAIL one\nPASS two\n")
+        return 0
+    if lines.prefix(mode, "renamed"):
+        print("PASS other\nPASS two\n")
+        return 0
+    print("PASS one\n")
+    if lines.prefix(mode, "partial"):
+        return 0
+    if lines.prefix(mode, "repeated"):
+        print("PASS one\n")
+    print("PASS two\n")
+    if lines.prefix(mode, "status"):
+        return 1
+    if lines.prefix(mode, "crash"):
+        linux.syscall2(62u64, linux.syscall0(39u64) as u64, 11u64)
+    while lines.prefix(mode, "hang"):
+        linux.syscall0(34u64)
+    return 0

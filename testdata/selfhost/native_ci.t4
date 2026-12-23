@@ -6,6 +6,7 @@ module native_ci
 import backend_tool as t
 import ci_checks as checks
 import driver.content as content
+import driver.lines as lines
 import driver.paths as paths
 import driver.spelling as s
 import lib.core.process as proc
@@ -16,6 +17,7 @@ import runtime.files as files
 import runtime.stream as stream
 
 var count: Int
+var report: Int
 var passed: Int
 var coverage_closed: Bool
 var alternate: Int
@@ -47,6 +49,59 @@ uses io, link:
     t.require(paths.kind(dest) == 8 && content.file(dest).bytes > 0i64, "missing suite executable")
     return dest
 
+// Run one suite group and relay its output. The limit is in milliseconds.
+func watch(cmd: inout proc.Command, limit: Int) -> Bool
+uses io, link:
+    var out = wire.allocate(4194304)
+    var err = wire.allocate(4194304)
+    defer:
+        wire.close(out)
+        wire.close(err)
+    t.require(children.begin(), "missing child supervisor")
+    let started = capture.output_group(cmd, out, err, limit)
+    let reaped = children.finish()
+    let data = wire.view(out, 0, started.stdout_len)
+    report = s.intern(data)
+    stream.write(1, data)
+    stream.write(2, wire.view(err, 0, started.stderr_len))
+    return reaped && started.status == 0 && started.exit.status == 0 && started.exit.code == 0 &&
+        started.exit.signal == 0
+
+// Damaged suites go through the same supervisor and roster as real ones.
+// Every damage must be refused, and the intact suite must still pass.
+func controls() -> Int
+uses io, link:
+    let exe = build(s.literal("testdata/selfhost/ci_control.t4"), t.path_in("control"), false)
+    let expected = wire.text_view("PASS one\nPASS two\n")
+    let modes = s.literal("intact\nfailed\nempty\npartial\nrepeated\nrenamed\nstatus\ncrash\nhang\n")
+    var at = 0
+    var n = 0
+    while at < s.text(modes).len:
+        let end = lines.end(s.text(modes), at)
+        var cmd = t.command(exe)
+        defer:
+            proc.close_command(cmd)
+        t.path(cmd, s.intern(paths.slice(s.text(modes), at, end)))
+        var limit = 60000
+        if n == 8:
+            limit = 1000
+        let ended = watch(cmd, limit)
+        let accepted = ended && checks.complete(s.text(report), expected)
+        // The first five damages end normally, the others must be seen by the supervisor.
+        t.require(accepted == (n == 0) && ended == (n < 6), "suite control")
+        at = end + 1
+        n += 1
+    var absent = t.command(t.cc())
+    t.arg(absent, "build")
+    t.arg(absent, "--no-incremental")
+    t.arg(absent, "-o")
+    t.path(absent, t.path_in("missing"))
+    t.arg(absent, "testdata/selfhost/ci_missing.t4")
+    t.run(absent, 1)
+    t.require(n == 9 && paths.kind(t.path_in("missing")) == 0, "missing suite control")
+    print("PASS eight damaged suites and a missing suite refused\n")
+    return 0
+
 func suite(name: borrow String, evidence: borrow String, tls: Bool, a: Int, b: Int) -> Int
 uses io, link:
     let label = s.literal(name)
@@ -71,25 +126,13 @@ uses io, link:
         t.path(cmd, a)
     if b != 0:
         t.path(cmd, b)
-    var out = wire.allocate(4194304)
-    var err = wire.allocate(4194304)
-    defer:
-        wire.close(out)
-        wire.close(err)
-    t.require(children.begin(), "missing child supervisor")
-    let started = capture.output_group(cmd, out, err, 1800000)
-    let reaped = children.finish()
-    let data = wire.view(out, 0, started.stdout_len)
-    stream.write(1, data)
-    stream.write(2, wire.view(err, 0, started.stderr_len))
+    let ended = watch(cmd, 1800000)
     count += 1
-    let complete = checks.completed(label, data)
+    let complete = checks.completed(label, s.text(report))
     if s.is(label, "native_coverage"):
-        let report = s.intern(data)
         coverage_closed = t.occurrences(report, "\nunresolved inventory rows ") == 1 &&
             t.occurrences(report, "\nunresolved inventory rows 0\n") == 1
-    if !reaped || started.status != 0 || started.exit.status != 0 || started.exit.code != 0 ||
-       started.exit.signal != 0 || !complete || t.occurrences(s.intern(data), evidence) != 1:
+    if !ended || !complete || t.occurrences(report, evidence) != 1:
         stream.write(2, s.text(s.join(s.literal("FAIL "), "", s.join(label, "\n", 0))))
         return 1
     passed += 1
@@ -101,6 +144,7 @@ uses io, link:
     defer:
         t.close()
     checks.start()
+    controls()
     t.copy_compiler(t.cc())
     t.require(content.file(t.cc()).hash == content.file(t.path_in("compiler")).hash,
         "compiler changed on copy")

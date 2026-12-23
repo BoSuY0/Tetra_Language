@@ -17624,3 +17624,51 @@ $ tetra check s24.tetra
 $ tetra check s25.tetra
 ? 1
 ! s25.tetra:1:2: '': invalid UTF-8 encoding
+= Closed standard streams never reach private files
+# The Go runtime opens /dev/null for each missing stream, so the reference CLI accepts all four.
+: closed.t4
++ module closed
++ import lib.sys.linux as linux
++ import runtime.host as host
++ var argv: [17]u64
++ func main() -> Int
++ uses io, link:
++     let end = host.read_args()
++     let first = host.next_arg(0)
++     let streams = host.argument_view(first)
++     var at = host.next_arg(first)
++     var n = 0
++     while at < end && n < 16:
++         unsafe:
++             argv[n] = host.argument_view(at).data as u64
++         n += 1
++         at = host.next_arg(at)
++     for i in 0..<streams.len:
++         unsafe:
++             linux.syscall1(3u64, (streams.data.offset(i as isize).read() - 48) as u64)
++     unsafe:
++         linux.syscall3(59u64, argv[0], argv.ptr as u64, 0u64)
++     return 99
+: tests.t4
++ test "left":
++     expect 40 + 2 == 42
+: main.t4
++ func main() -> Int
++ uses io:
++     print("kept\n")
++     return 0
+: bad.t4
++ func main() -> Int:
++     return missing
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o closed closed.t4
+$ ./closed 0 {compiler} test tests.t4
+> PASS left
+> Tetra tests: 1/1 passed
+$ ./closed 012 {compiler} build -o kept main.t4
+f kept
+$ ./kept
+" kept\n
+$ ./closed 1 {compiler} check main.t4
+- Checked
+$ ./closed 012 {compiler} check bad.t4
+? 1

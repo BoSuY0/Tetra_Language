@@ -56,7 +56,10 @@ separate `--self-host-check` integration tests need additional host tools.
 
 ## Required results
 
-The runner checks a two-test control before and after breaking one assertion. It checks
+The runner first tests itself. It sends an intact suite and eight damaged ones through its
+own supervisor: a FAIL record, no output, a missing, repeated or renamed record, a wrong
+exit status, a crash and a timeout. It also names a suite without a source file. It then
+checks a two-test control before and after breaking one assertion. It checks
 the JSON test report against all 48 file, name and ordinal entries in `source_tests.entries`.
 It builds these 34 executables without incremental compilation. The ordered PASS records
 must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
