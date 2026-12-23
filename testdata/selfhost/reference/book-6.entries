@@ -4885,8 +4885,12 @@ H183ac303c2dc543f6667a940eeb95aaa00fda70af695bf449d1f63d19c2fbbd7
 +lib/experimental|
 =
 +%{REPO}/examples/core/memory/core_capability_smoke.tetra|
-%56-259 host tool python3 tools/scriptstest/test_all/test_script_test.go
-%264-290 legacy shell script tools/scriptstest/test_all/test_script_test.go
+%56-259 reviewed: validates or drives the retained Go reference gate under tools/, which th
++ e tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/
++ scriptstest/test_all/test_script_test.go
+%261-291 reviewed: validates or drives the retained Go reference gate under tools/, which t
++ he tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools
++ /scriptstest/test_all/test_script_test.go
 %22-24 host tool python3 tools/scriptstest/test_all/test_script_test.go
 %505-507 host tool bash tools/scriptstest/test_all/test_all_helpers_test.go
 %496-508 cc.newTestAllCommandWithEnv tools/scriptstest/test_all/test_all_helpers_test.go
@@ -4916,7 +4920,7 @@ WTestCanonicalTestScriptHasFocusedTargets
 :TestTOONFormatCheckCoversExpandedStructuredSurfaces
 @tools/scriptstest/test_all/test_script_test.go:261
 ~1
-ETestTOONFormatCheckCoversExpandedStructuredSurfaces
+WTestTOONFormatCheckCoversExpandedStructuredSurfaces
 :TestCanonicalTestScriptArtifactFollowsTetraVersion
 @tools/scriptstest/test_all/test_script_test.go:293
 !m $0
@@ -27323,8 +27327,9 @@ H21f8e85b00224a5d78e4cb4c3333542bd60239ed38d585a3c873b54011291d0e
 %22-24 unicodegen.generate tools/unicodegen/main_test.go
 %25-31 unicodegen.defaultGraphemePath tools/unicodegen/main_test.go
 %46-76 unicodegen.unicodeVersion tools/unicodegen/main_test.go
-%83-85 unicodegen.generate tools/unicodegen/main_test.go
-%92-94 unicodegen.generate tools/unicodegen/main_test.go
+%81-96 reviewed: validates or drives the retained Go reference gate under tools/, which the
++  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/u
++ nicodegen/main_test.go
 %105-107 unicodegen.densePropertyFile tools/unicodegen/main_test.go
 %109-121 unicodegen.densePropertyFile tools/unicodegen/main_test.go
 %135-137 unicodegen.parsePropertyFile tools/unicodegen/main_test.go
@@ -27345,18 +27350,17 @@ ETestPinnedUnicode17BidiAndLineBreakFixturesAreOfficialAndComplete
 :TestGeneratedUnicode17TablesContainBidiBracketsAndLineBreakData
 @tools/unicodegen/main_test.go:81
 ~4
-~5
-ETestGeneratedUnicode17TablesContainBidiBracketsAndLineBreakData
+WTestGeneratedUnicode17TablesContainBidiBracketsAndLineBreakData
 :TestUnicode17LineBreakKeepsIntentionalUnknownExtendedPictographic
 @tools/unicodegen/main_test.go:98
+~5
 ~6
-~7
 ETestUnicode17LineBreakKeepsIntentionalUnknownExtendedPictographic
 :TestGeneratedUnicode17TablesAreMergedAndBounded
 @tools/unicodegen/main_test.go:124
+~7
 ~8
 ~9
-~10
 ETestGeneratedUnicode17TablesAreMergedAndBounded
 Ftools/validators/actorcorev1/report_test.go
 H1972675542bfe754d9d64ee137348a8300c4af7e10f3ffeb7aa506d3cbde73de
@@ -32984,20 +32988,22 @@ ETestValidateReportRejectsMissingEventAndStateEvidence
 ETestValidateReportRejectsMissingLayoutFocusAccessibility
 Ftools/internal/repocmd/validate-doctor/main_test.go
 H5efbf3ef60beca08321236487cd2268b96e4389dfe1cf959f60eebf4edce4492
-%52-55 validate-doctor.validateDoctorReport tools/internal/repocmd/validate-doctor/main_tes
-+ t.go
+%48-56 reviewed: validates or drives the retained Go reference gate under tools/, which the
++  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/i
++ nternal/repocmd/validate-doctor/main_test.go
 :TestValidateDoctorReportRejectsStaleWin64Path
 @tools/internal/repocmd/validate-doctor/main_test.go:48
 ~0
-ETestValidateDoctorReportRejectsStaleWin64Path
+WTestValidateDoctorReportRejectsStaleWin64Path
 Ftools/internal/repocmd/validate-test-report/main_test.go
 Hed3478a5b414508af75d712ff410a8b4fd8f16e2a6eb125aee29afe6f0a91fed
-%267-269 validate-test-report.validateTestReport tools/internal/repocmd/validate-test-repor
-+ t/main_test.go
+%265-270 reviewed: validates or drives the retained Go reference gate under tools/, which t
++ he tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools
++ /internal/repocmd/validate-test-report/main_test.go
 :TestValidateTestReportRejectsEmptySelection
 @tools/internal/repocmd/validate-test-report/main_test.go:265
 ~0
-ETestValidateTestReportRejectsEmptySelection
+WTestValidateTestReportRejectsEmptySelection
 Ftools/internal/repocmd/validate-test-report/source_test.go
 H3a1d1bdfbc9d40db0f669bc18a23bf9d82bf7495f47f291ee56f3c1e7ae8abeb
 %183-232 reviewed: validates or drives the retained Go reference gate under tools/, which t
@@ -33016,40 +33022,32 @@ WTestSourceSelectionOriginalOrdinals
 WTestSourceRunRejectsDriftAndStaleOutput
 Ftools/internal/verify/native/native_test.go
 H9a30cd732b8b3dd33dfef0a5ec7353184d501ef8698b8c42e4130cdf160003f5
-%17-19 native.validateEntries tools/internal/verify/native/native_test.go
-%21-23 native.validateEntries tools/internal/verify/native/native_test.go
-%25-27 native.affected tools/internal/verify/native/native_test.go
-%30-32 native.affected tools/internal/verify/native/native_test.go
-%33-35 native.affected tools/internal/verify/native/native_test.go
-%41-65 cc.identity tools/internal/verify/native/native_test.go
-%77-79 native.candidates tools/internal/verify/native/native_test.go
-%82-85 native.candidates tools/internal/verify/native/native_test.go
-%86-88 native.samples tools/internal/verify/native/native_test.go
-%91-93 native.shrink tools/internal/verify/native/native_test.go
+%13-36 reviewed: validates or drives the retained Go reference gate under tools/, which the
++  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/i
++ nternal/verify/native/native_test.go
+%38-66 reviewed: validates or drives the retained Go reference gate under tools/, which the
++  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/i
++ nternal/verify/native/native_test.go
+%68-95 reviewed: validates or drives the retained Go reference gate under tools/, which the
++  tetra command does not contain; the native gate is testdata/selfhost/native_ci.t4 tools/i
++ nternal/verify/native/native_test.go
 %97-172 reviewed: opt-in test of the retained Go gate under tools/ or its build cache; the 
 + tetra command does not contain it tools/internal/verify/native/native_test.go
 :TestAffectedFiles
 @tools/internal/verify/native/native_test.go:13
 ~0
-~1
-~2
-~3
-~4
-ETestAffectedFiles
+WTestAffectedFiles
 :TestNativeClassification
 @tools/internal/verify/native/native_test.go:38
-~5
-ETestNativeClassification
+~1
+WTestNativeClassification
 :TestNativeExperiments
 @tools/internal/verify/native/native_test.go:68
-~6
-~7
-~8
-~9
-ETestNativeExperiments
+~2
+WTestNativeExperiments
 :TestNativeEndToEnd
 @tools/internal/verify/native/native_test.go:97
-~10
+~3
 WTestNativeEndToEnd
 Ftools/scriptstest/workflows/ci_workflow_test.go
 Hde8178f9585f56276088d9d46f59cc4cd5f2f8ee2a4a13f79e90e84db2974596

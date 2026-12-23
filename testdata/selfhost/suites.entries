@@ -29,6 +29,7 @@ PASS caller budget denial and executable result
 :native_studio
 PASS Studio presentation, pixels, input, resize and close
 PASS Studio adaptive interaction and clipboard
+PASS page host frames, damage, resize, close, semantics, budgets and GPU loss
 PASS refused frames of the shared runtime
 PASS Studio desktop window, keyboard, accessibility, clipboard and close
 :native_fixtures
@@ -86,6 +87,8 @@ PASS matched allocation profiles, four remote checkpoints, three drains
 PASS 705 elementary functions and 151 decimal conversions
 :native_unicode
 PASS 91707 bidi, 19338 line-break and 766 grapheme rows
+:native_toon
+PASS 176 decoded, 33 refused and 118 encoded upstream TOON fixtures
 :native_obligations
 PASS public obligations with exact inputs, commands and observations
 :native_actor_net

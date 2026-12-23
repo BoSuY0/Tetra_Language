@@ -26,6 +26,7 @@ var input: Int
 var output: Int
 var session: Int
 var url: Int
+var shown: Int
 var serial: Int
 var scratch: w.Buffer
 var queue: w.Buffer
@@ -179,11 +180,11 @@ uses io:
         return 0
     return result_text(doc0, top)
 
-func scenario(page: Int, profile: borrow String) -> Bool
+func scenario(page: Int, profile: Int) -> Bool
 uses io, link:
     var cmd = t.command(s.literal("/proc/self/exe"))
     t.arg(cmd, "--chromium")
-    t.path(cmd, t.path_in(profile))
+    t.path(cmd, profile)
     t.require(children.begin(), "browser supervisor")
     var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
     if child.status != 0:
@@ -203,6 +204,7 @@ uses io, link:
         if current != last:
             stream.write(1, s.text(s.join(current, "\n", 0)))
             last = current
+            shown = current
         if s.is(current, "exit:0"):
             ok = true
             break
@@ -238,6 +240,55 @@ uses io, link:
     return t.require(t.occurrences(launch, "fillRoot: true") == 1 &&
         t.occurrences(launch, "./studio.mjs") == 1 && t.err() == 0, "responsive Studio launch")
 
+// The page host of compiled Surface programs, run by its contract scripts in
+// a real page. One changed expectation proves that a wrong answer is seen.
+func page_host() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "wasm32-web")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "packages/tetra-surface")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("loader.wasm"))
+    t.arg(cmd, "testdata/selfhost/surface_providers.t4")
+    t.run(cmd, 0)
+    let built = t.read("loader.mjs")
+    t.require(t.occurrences(built, "createSurfaceRuntimeV2(instanceRef, textRuntime) {") == 1,
+        "text runtime of the page host")
+    // The runtime is private to a real program. Only this copy exposes it.
+    t.write("loader.mjs", s.join(built, "\nexport { createSurfaceRuntimeV2 };\n", 0))
+    let list = paths.read(s.literal("testdata/selfhost/browser_host.entries"))
+    let pin = "05de41881d0df70f97e973111d644891a1aca719cdb3a92abd2f9e329fc99b46"
+    t.require(s.is(content.hash(s.text(list)), pin), "page host fixture drift")
+    rec.open(list)
+    let page = t.path_in("case.html")
+    t.write("case.html", rec.field(62))
+    let ready = "applicationSteps !== 1"
+    var cases = 0
+    var controls = 0
+    while rec.tag() == 58:
+        let name = rec.take(58)
+        let script = rec.field(62)
+        t.write("case.mjs", script)
+        let profile = s.join(t.path_in("page"), "-", t.numeric(cases))
+        s.emit(name)
+        bin.byte0(10)
+        stream.write(1, s.text(s.capture(0)))
+        t.require(scenario(page, profile), "page host contract")
+        cases += 1
+        if t.occurrences(script, "close did not schedule") == 1:
+            t.write("case.mjs", t.replace(script, ready, s.literal("applicationSteps !== 2")))
+            t.require(!scenario(page, t.path_in("control")) &&
+                t.occurrences(shown, "exactly one application step: 1") == 1,
+                "accepted a wrong page host answer")
+            controls += 1
+    t.require(rec.tag() == 0 && cases == 10 && controls == 1, "page host contract count")
+    print("PASS page host frames, damage, resize, close, semantics, budgets and GPU loss\n")
+    return 0
+
 func main() -> Int
 uses io, link:
     host.read_args()
@@ -257,10 +308,11 @@ uses io, link:
     t.write("interaction.html", page)
     scratch = w.allocate(64)
     queue = w.allocate(65536)
-    let gpu = scenario(t.path_in("presentation.html"), "gpu")
-    let ui = scenario(t.path_in("interaction.html"), "ui")
+    let gpu = scenario(t.path_in("presentation.html"), t.path_in("gpu"))
+    let ui = scenario(t.path_in("interaction.html"), t.path_in("ui"))
     t.require(gpu && ui, "Studio did not reach its final assertion")
     print("PASS Studio presentation, pixels, input, resize and close\n")
     print("PASS Studio adaptive interaction and clipboard\n")
+    page_host()
     desktop.check()
     return 0

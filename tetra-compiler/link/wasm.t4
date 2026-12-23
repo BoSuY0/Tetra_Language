@@ -1,6 +1,7 @@
 // WebAssembly layout for browser modules and WASI Preview 1 commands.
 module link.wasm
 
+import frontend.catalog as catalog
 import frontend.closures as closures
 import frontend.constants as constants
 import frontend.lexer as lex
@@ -530,7 +531,7 @@ func initialize() -> Int:
         bin.byte0(0x10)
         u(index(constants.initializer_id()))
         bin.byte0(0x1a)
-    bin.byte0(0x0b)
+    bin.byte0(0xb)
     return finish(size)
 
 func entry() -> Int:
@@ -580,6 +581,38 @@ func shader(k: Int) -> Int:
     bin.byte0(0xb)
     return finish(size)
 
+// The names let a host report a trap with the functions of the program.
+func debug_names() -> Int:
+    let names = section(0)
+    name("name")
+    let map = section(1)
+    u(count + 1 + trap_body)
+    for f in 0..<count:
+        let id = functions[f]
+        let unit = sym.owner(id)
+        let start = catalog.name_start(unit)
+        let size = catalog.name_end(unit) - start
+        let token = sym.token(id)
+        let length = lex.end(token) - lex.begin(token)
+        u(f + imports)
+        if size > 0:
+            u(size + 1 + length)
+            bin.append(host.view(start, size))
+            bin.byte0(46)
+        else:
+            u(length)
+        bin.append(host.view(lex.begin(token), length))
+    u(count + imports + preview)
+    if host.wasi():
+        name("_start")
+    else:
+        name("tetra_main")
+    if trap_body != 0:
+        u(scalar_index())
+        name("__tetra_scalar_trap_v1")
+    finish(map)
+    return finish(names)
+
 pub func save() -> Int
 uses io:
     entry()
@@ -625,15 +658,7 @@ uses io:
             bin.raw(scalar.diagnostic())
             bin.raw(scalar.mismatch())
         finish(data)
-    if trap_body != 0:
-        let names = section(0)
-        name("name")
-        let map = section(1)
-        u(1)
-        u(scalar_index())
-        name("__tetra_scalar_trap_v1")
-        finish(map)
-        finish(names)
+    debug_names()
     if !host.wasi() && host.embedded_shaders() && sig.size() != 0:
         let custom = section(0)
         name("tetra.wgsl.v1")

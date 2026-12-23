@@ -1,0 +1,378 @@
+// Maintenance tool. Find excluded reference tests that may show public behavior.
+// Usage: reference_audit BOOKS SOURCE TESTS
+// BOOKS is the source root with the reference books, SOURCE a checkout with the Go tests
+// and TESTS the output of `git ls-files '*_test.go'`. Go sources are only read as text.
+// A test is a lead if its body, or a helper of its package, runs a command, starts a
+// program, calls the public build API or holds a Tetra program. Each lead needs a written
+// decision (`reviewed:`). A remark that the test inspects a Go value is not enough.
+module reference_audit
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const FUNCS: Int = 65536
+var buffer: w.Buffer
+var data: w.View
+var at: Int
+var names: [65536]Int
+var first: [65536]Int
+var last: [65536]Int
+var twin: [65536]Int
+var funcs: Int
+var edges: [6291456]Int
+var edge: Int
+var head: [2097152]Int
+var stamp: [2097152]Int
+var public0: [2097152]Bool
+var named: [2097152]Bool
+var visited: [65536]Int
+var queue: [65536]Int
+var turn: Int
+var notes: [65536]Int
+var total: Int
+var flagged: Int
+var open: Int
+var bare: Int
+var program: Int
+var command: Int
+var timed: Int
+var shared: Int
+
+func need(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(message)
+    return 0
+
+func argument(index: Int) -> Int
+uses io:
+    var place = host.next_arg(0)
+    for i in 0..<index:
+        place = host.next_arg(place)
+    return s.intern(host.argument_view(place))
+
+func until(data: w.View, from: Int, end: Int, byte: Int) -> Int:
+    var i = from
+    while i < end && w.view_byte(data, i) != byte:
+        i += 1
+    return i
+
+func find(data: w.View, from: Int, end: Int, pattern: borrow String) -> Int:
+    let head0 = pattern[0] as Int
+    var i = from
+    while i + pattern.len <= end:
+        if w.view_byte(data, i) == head0:
+            var j = 1
+            while j < pattern.len && w.view_byte(data, i + j) == pattern[j] as Int:
+                j += 1
+            if j == pattern.len:
+                return i
+        i += 1
+    return -1
+
+func pair(a: Int, b: Int) -> Int
+uses io:
+    return s.join(a, "\t", b)
+
+func line(id: Int) -> Int
+uses io:
+    stream.write(1, s.text(id))
+    return stream.write(1, w.text_view("\n"))
+
+func value(label: borrow String, n: Int) -> Int
+uses io:
+    let place = bin.pos()
+    bin.raw(label)
+    bin.byte0(32)
+    bin.number(n)
+    bin.byte0(10)
+    return stream.write(1, s.text(s.capture(place)))
+
+func load(path: Int, buffer: inout w.Buffer) -> w.View
+uses io:
+    let n = files.read(-100, s.text(path), buffer)
+    need(n > 0 && n < w.capacity(buffer), "missing, empty or oversized input")
+    return w.view(buffer, 0, n)
+
+func mark(list: borrow String) -> Int
+uses io:
+    let text = w.text_view(list)
+    var i = 0
+    while i < text.len:
+        let end = until(text, i, text.len, 32)
+        public0[s.intern(paths.slice(text, i, end))] = true
+        i = end + 1
+    return 0
+
+func letter(c: Int) -> Bool:
+    return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c >= 128
+
+// Skip a string, rune or comment that starts here, or return the same position.
+func opaque(text: w.View, i: Int) -> Int:
+    let c = w.view_byte(text, i)
+    if c == 47 && w.view_byte(text, i + 1) == 47:
+        return lines.end(text, i)
+    if c == 47 && w.view_byte(text, i + 1) == 42:
+        return find(text, i, text.len, "*/") + 2
+    if c == 96:
+        return until(text, i + 1, text.len, 96) + 1
+    if c == 34 || c == 39:
+        var j = i + 1
+        while j < text.len && w.view_byte(text, j) != c:
+            if w.view_byte(text, j) == 92:
+                j += 1
+            j += 1
+        return j + 1
+    return i
+
+func closes(c: Int) -> Bool:
+    return c == 44 || c == 41 || c == 10 || c == 40
+
+func system(name: Int) -> Bool
+uses io:
+    for tool in ["go", "git", "/usr/bin/git", "btrfs", "cp", "cc", "/bin/cat"]:
+        if name == s.join(s.literal("start \""), tool, s.literal("\"")):
+            return true
+    return false
+
+// Name a started process by its first argument. System tools are not public actions.
+func started(text: w.View, open: Int, context: Bool) -> Int
+uses io:
+    var i = open
+    if context:
+        i = until(text, i, text.len, 44) + 1
+    while w.view_byte(text, i) <= 32:
+        i += 1
+    var end = i
+    while !closes(w.view_byte(text, end)):
+        end += 1
+    let name = s.join(s.literal("start"), " ", s.intern(paths.slice(text, i, end)))
+    if stamp[name] == 0:
+        public0[name] = !system(name)
+    return name
+
+func source(path: Int, root: Int) -> Int
+uses io:
+    let dir = paths.parent(path)
+    let text = load(paths.join(root, path), buffer)
+    var i = 0
+    while i < text.len:
+        if !lines.prefix(paths.slice(text, i, text.len), "func "):
+            // Only declarations start in the first column; skip literals that span lines.
+            var j = i
+            let end = lines.end(text, i)
+            while j < end:
+                let next = opaque(text, j)
+                if next > j:
+                    j = next
+                else:
+                    j += 1
+            i = lines.end(text, j)
+            if i < text.len:
+                i += 1
+            continue
+        var k = i + 5
+        if w.view_byte(text, k) == 40:
+            k = until(text, k, text.len, 41) + 2
+        var stop = k
+        while letter(w.view_byte(text, stop)):
+            stop += 1
+        let word0 = s.intern(paths.slice(text, k, stop))
+        named[word0] = true
+        let id = pair(dir, word0)
+        need(funcs < FUNCS - 1 && id < 2097152, "too many functions")
+        funcs += 1
+        names[funcs] = id
+        twin[funcs] = head[id]
+        head[id] = funcs
+        first[funcs] = edge
+        i = stop
+        while i < text.len:
+            let next = opaque(text, i)
+            let c = w.view_byte(text, i)
+            if next > i:
+                // A literal with a function header holds a Tetra program.
+                if c != 47 && find(text, i, next, "func ") >= 0 &&
+                   find(text, i, next, "->") >= 0 && stamp[program] != funcs:
+                    stamp[program] = funcs
+                    edges[edge] = program
+                    edge += 1
+                i = next
+            else if letter(c) && c > 57:
+                let begin = i
+                while letter(w.view_byte(text, i)):
+                    i += 1
+                var word = s.intern(paths.slice(text, begin, i))
+                if (word == command || word == timed) && w.view_byte(text, i) == 40:
+                    word = started(text, i + 1, word == timed)
+                if stamp[word] != funcs:
+                    stamp[word] = funcs
+                    edges[edge] = word
+                    edge += 1
+                    need(edge < 6291456, "too many references")
+            else if c == 10 && w.view_byte(text, i + 1) == 125:
+                i += 2
+                break
+            else if c == 10 && w.view_byte(text, i + 1) > 32 && w.view_byte(text, i + 1) != 41:
+                // A one-line function ends without a brace in the first column.
+                i += 1
+                break
+            else:
+                i += 1
+        last[funcs] = edge
+        i = lines.end(text, i - 1) + 1
+    return 0
+
+// Return the first public action that a test reaches, or 0.
+func reach(dir: Int, start: Int) -> Int
+uses io:
+    turn += 1
+    var size = 0
+    var f = head[pair(dir, start)]
+    while f != 0:
+        visited[f] = turn
+        queue[size] = f
+        size += 1
+        f = twin[f]
+    if size == 0:
+        return -1
+    var weak = 0
+    var i = 0
+    while i < size:
+        let here = queue[i]
+        for e in first[here]..<last[here]:
+            let word = edges[e]
+            if public0[word]:
+                let hit = s.join(names[here], " -> ", word)
+                if word != program:
+                    return hit
+                weak = hit
+            if !named[word]:
+                continue
+            var g = head[pair(dir, word)]
+            if g == 0:
+                g = head[pair(shared, word)]
+            while g != 0:
+                if visited[g] != turn:
+                    visited[g] = turn
+                    queue[size] = g
+                    size += 1
+                g = twin[g]
+        i += 1
+    return weak
+
+func row() -> Int
+uses io:
+    let end = lines.end(data, at)
+    var id = 0
+    if end > at + 1:
+        id = s.intern(paths.slice(data, at + 1, end))
+    at = end + 1
+    while at + 1 < data.len && w.view_byte(data, at) == 43 && w.view_byte(data, at + 1) == 32:
+        let stop = lines.end(data, at)
+        id = s.join(id, "", s.intern(paths.slice(data, at + 2, stop)))
+        at = stop + 1
+    return id
+
+// Pass over a row without a copy of its text.
+func skip() -> Int:
+    at = lines.end(data, at) + 1
+    while at + 1 < data.len && w.view_byte(data, at) == 43 && w.view_byte(data, at + 1) == 32:
+        at = lines.end(data, at) + 1
+    return at
+
+func book(file: Int, tree: Int) -> Int
+uses io:
+    data = load(paths.join(tree, file), buffer)
+    at = 0
+    var path = 0
+    var count = 0
+    var note = 0
+    var subject = 0
+    var tests = false
+    while at < data.len:
+        let tag = w.view_byte(data, at)
+        if tag == 70:
+            path = row()
+            count = 0
+            tests = false
+        else if tag == 37 && !tests:
+            notes[count] = row()
+            count += 1
+        else if tag == 58:
+            tests = true
+            note = 0
+            subject = row()
+        else if tag == 126 && tests:
+            let text = s.text(row())
+            var n = 0
+            for i in 0..<text.len:
+                n = n * 10 + w.view_byte(text, i) - 48
+            note = notes[n]
+        else if tests && (tag == 69 || tag == 76 || tag == 87):
+            if row() == subject && excluded(note):
+                total += 1
+                var hit = reach(paths.parent(path), subject)
+                if hit < 0:
+                    bare += 1
+                if hit != 0:
+                    flagged += 1
+                    let why = s.text(note)
+                    if find(why, 0, why.len, " reviewed: ") < 0:
+                        open += 1
+                        if hit < 0:
+                            hit = s.literal("no source")
+                        line(s.join(s.join(s.literal("OPEN "), "", pair(path, subject)), "\t", hit))
+        else:
+            skip()
+    return 0
+
+func excluded(note: Int) -> Bool
+uses io:
+    let text = s.text(note)
+    return find(text, 0, text.len, " ported: ") < 0
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let tree = paths.absolute(argument(0))
+    let root = paths.absolute(argument(1))
+    buffer = w.allocate(33554432)
+    program = s.literal("@program")
+    shared = s.literal("compiler/tests/testkit")
+    public0[program] = true
+    command = s.literal("Command")
+    timed = s.literal("CommandContext")
+    mark("runCLI runCLIWithDeps RunCLI runCLIForTest runTetra buildTetra")
+    mark("Build BuildFile BuildFileWithStats BuildFileWithStatsOpt BuildFileWithOptions")
+    mark("CheckFile CheckProgram CheckFileProgram CheckFileSemanticProgram")
+    mark("CheckWorld CheckWorldOpt")
+    mark("RunNative RunBinary runBinary runBinaryCombined RunBinaryCombined runBinaryProcess")
+    mark("NativeCombinedOutput NativeCombinedOutputContext RunRetryLaunch RunStdio")
+    mark("RunCommandContinuingEvidenceStops NewIncrementalBuildSession BuildNativeExecutable")
+    mark("FormatSource GenerateAPIDocs GenerateAPIDocsFromSource LinkObjectPaths")
+    mark("GenerateInterfaceFile GenerateInterfaceFromSource DiagnosticFromError")
+    let list = s.text(paths.bounded(argument(2), 8388608))
+    var i = 0
+    while i < list.len:
+        let end = lines.end(list, i)
+        source(s.intern(paths.slice(list, i, end)), root)
+        i = end + 1
+    for name in ["1", "2", "3", "4", "5", "6"]:
+        let folder = s.literal("testdata/selfhost/reference/book-")
+        let file = s.join(folder, name, s.literal(".entries"))
+        book(file, tree)
+    value("functions", funcs)
+    value("excluded tests", total)
+    value("without source", bare)
+    value("leads to public behavior", flagged)
+    value("leads without a decision", open)
+    need(funcs > 0 && total > 0 && open == 0, "excluded tests need a decision")
+    return 0

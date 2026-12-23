@@ -83,6 +83,7 @@ var external_count: Int
 var interface_file: Bool
 var script_path: Int
 var representation: Int
+var portable_done: Bool
 var unit_grants: Int
 var paths: [512]Int
 var roots: Int
@@ -606,10 +607,11 @@ uses io:
 
 // The scalar graph of a portable program carries integers and borrowed buffers
 // only. If it cannot express the program, start again with structured units.
-// The second attempt also owns the diagnostic of an invalid program.
+// The second attempt also owns the diagnostic of an invalid program. An error
+// after the complete encoding belongs to the output file and is final.
 pub func widen_portable() -> Int
 uses io:
-    if representation != 3 || command != 1 || unit_grants != 0:
+    if representation != 3 || command != 1 || unit_grants != 0 || portable_done:
         return 0
     let exe = "/proc/self/exe\x00"
     let name = "tetra-units\x00"
@@ -704,6 +706,10 @@ pub func embedded_shaders() -> Bool:
 
 pub func structured() -> Int:
     return unit_grants
+
+pub func portable_encoded() -> Int:
+    portable_done = true
+    return 0
 
 pub func units(grants: Int) -> Int:
     unit_grants = grants

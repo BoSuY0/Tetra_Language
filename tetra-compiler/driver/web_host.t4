@@ -48,12 +48,18 @@ func page() -> Int:
     return bin.raw("<body><script type=module src=main.mjs></script></body></html>")
 
 // Browser glue only. The generated loader owns the actual guest ABI.
+// A trap reports the program's own functions, innermost first.
+func frames() -> Int:
+    bin.raw("const frames = e => String(e?.stack ?? '').split('\\n')\n")
+    return bin.raw("  .filter(v => v.includes(':wasm-function[')).map(v => v + '\\n').join('');\n")
+
 func script(probe: Bool) -> Int:
     if probe:
         bin.raw("const bytes = Uint8Array.of(0,97,115,109,1,0,0,0);\n")
         bin.raw("await WebAssembly.instantiate(bytes);\n")
         bin.raw("const ok = document.createElement('canvas').getContext('2d');\n")
         return bin.raw("await fetch('exit',{method:'POST',body:Uint8Array.of(ok?0:1)});\n")
+    frames()
     bin.raw("async function boot() {\n")
     bin.raw("  const post = async (path, body) => {\n")
     bin.raw("    const response = await fetch(path, {method: 'POST', body});\n")
@@ -82,7 +88,7 @@ func script(probe: Bool) -> Int:
     bin.raw("      status = e.exitEquivalent;\n")
     bin.raw("    } else {\n")
     bin.raw("      send('err', 'cannot run target wasm32-web: ' +\n")
-    bin.raw("        String(e?.message || e) + '\\n');\n")
+    bin.raw("        String(e?.message || e) + '\\n' + frames(e));\n")
     bin.raw("      status = 1;\n")
     bin.raw("    }\n")
     bin.raw("  }\n")
@@ -109,7 +115,10 @@ uses io:
     return http.status(404)
 
 func exchange(
-    fd: Int, request: inout wire.Buffer, root: wire.View, app: borrow Module
+    fd: Int,
+    request: inout wire.Buffer,
+    root: wire.View,
+    app: borrow Module
 ) -> Int
 uses io:
     bin.rewind(0)
@@ -145,7 +154,10 @@ uses io:
 
 // The request deadlines belong to this worker, never to the compiler.
 pub func serve(
-    server: borrow net.TcpListener, root: Int, app: borrow Module, reply: Int
+    server: borrow net.TcpListener,
+    root: Int,
+    app: borrow Module,
+    reply: Int
 ) -> Int
 uses io:
     var input = wire.allocate(98304)
@@ -168,7 +180,6 @@ uses io:
 
 // Run a WASI preview 1 // The page implements the calls. This process opens files, and only below
 // the directories that the user passed with --dir.
-
 
 const WASI_FILES: Int = 64
 const WASI_FIRST: Int = 3
@@ -245,6 +256,7 @@ uses io:
     bin.raw("  const [error, value] = [view.getUint32(0, true), view.getUint32(4, true)];\n")
     bin.raw("  return {error, value, bytes: reply.subarray(8)};\n")
     bin.raw("}\n")
+    frames()
     bin.raw("export async function runTetra(url, {stdout, stderr}) {\n")
     bin.raw("  const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());\n")
     bin.raw("  let memory;\n")
@@ -353,7 +365,8 @@ uses io:
     bin.raw("    return 0;\n")
     bin.raw("  } catch (error) {\n")
     bin.raw("    if (error instanceof Exit) return error.code;\n")
-    bin.raw("    stderr('cannot run target wasm32-wasi: ' + (error?.message ?? error) + '\\n');\n")
+    bin.raw("    stderr('cannot run target wasm32-wasi: ' + (error?.message ?? error) + '\\n' +\n")
+    bin.raw("      frames(error));\n")
     bin.raw("    return 1;\n")
     bin.raw("  }\n")
     return bin.raw("}\n")

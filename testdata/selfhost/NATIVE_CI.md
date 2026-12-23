@@ -61,7 +61,7 @@ own supervisor: a FAIL record, no output, a missing, repeated or renamed record,
 exit status, a crash and a timeout. It also names a suite without a source file. It then
 checks a two-test control before and after breaking one assertion. It checks
 the JSON test report against all 48 file, name and ordinal entries in `source_tests.entries`.
-It builds these 34 executables without incremental compilation. The ordered PASS records
+It builds these 35 executables without incremental compilation. The ordered PASS records
 must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
 unexpected test names and unfinished coverage review all fail the gate. Look for the final
 `PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
@@ -76,7 +76,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | native_semantics | 418 complete direct helper cases, including 363 required rejections |
 | native_projects | 457 compiled ELF executions, 159 complete rejection cases and controls |
 | native_public | Wasm and x32, reproducible UI packages, option errors and budget limits |
-| native_studio | First frame, pixels, input and resize in Chromium and a desktop window |
+| native_studio | First frame, pixels, input, resize and page host in Chromium, desktop window |
 | native_fixtures | Current paths for the legacy Capsule matrix, lock digest and NeedMap |
 | native_products | Web sidecars and hashes, native events, traps, Surface and PE images |
 | native_examples | Kernels, bounded actor tasks, islands, services and runtime traps |
@@ -96,6 +96,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | backend_controls | Signals, resource misuse, heap and allocation profiles |
 | native_numbers | 705 elementary function and 151 decimal results at -O0 and -O3 |
 | native_unicode | Official bidi, line-break and grapheme rows in compiled programs |
+| native_toon | Strict TOON v3.3 input and output of the pinned upstream fixtures |
 | native_obligations | Exact inputs, commands and observations of ported public tests |
 | native_actor_net | Packets, authenticated brokers, routing and reconnection of nodes |
 | native_services | TLS 1.3 peers, PostgreSQL authentication, queries and an HTTPS service |
@@ -113,6 +114,15 @@ its heap shutdown checks require the original process, and a child of
 `surface golden` cannot finalize that heap. The native gate builds the ordinary
 unbundled compiler with stage 3 and compares it byte for byte with the decoded seed.
 See the [seed procedure](../../docs/plans/b10-incremental-linux-x64.md#bootstrap-seed).
+
+## Structured input
+
+Commands that read JSON or TOON refuse duplicate keys, invalid UTF-8 and a wrong number
+type, also in fields that they do not use. The TOON decoder accepts strict v3.3 with
+two-space indentation; `native_toon` runs every upstream fixture of that mode. Three forms
+that the reference reads are refused: a bare quote inside a quoted string, a sign in an
+array count and values on the line of a table header. Object keys match exactly, while the
+reference also accepts another letter case.
 
 ## Coverage ledger
 
@@ -197,6 +207,21 @@ DIR is a package directory and FILE one of its test files; the raw name replaces
 slash of the path with an underscore. If the ledger lists a second revision of a file, put
 the first eight digits of its digest before `.entries`. Read every FAIL, OPEN and VACANT
 row of the output. Fix the compiler, port the test or review the difference before packing.
+
+`reference_audit.t4` checks the exclusions against the test sources. It follows each excluded
+test through the helpers of its package. A test that runs a command, starts a program, calls
+the public build API or holds a Tetra program needs its own written decision. An automatic
+remark about a Go value is not enough. Run the audit after packing. It prints each open test
+and fails:
+
+```sh
+git ls-files -- '*_test.go' > "$out/files"
+"$out/reference_audit" "$PWD" "$PWD" "$out/files"
+```
+
+`browser_host.entries` holds the contract scripts of the page host. The host is the script
+that a Web build of a Surface program writes. `native_studio` runs each script in a real page,
+and one copy with a wrong expectation must fail.
 
 ## Oracle and boundaries
 

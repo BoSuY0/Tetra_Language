@@ -1,0 +1,132 @@
+// Replace one text of a generated interface and give the file its new hash.
+// interface_edit text IN OUT OLD NEW     edits the source text
+// interface_edit contract IN OUT OLD NEW edits the decoded contract block
+// In OLD and NEW ' stands for a double quote and ^ for a line feed.
+module interface_edit
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.base64 as base64
+import lib.core.wire as w
+import link.image as bin
+import runtime.digest as sha
+import runtime.host as host
+
+const BEGIN: String = "// tetra-interface-contracts-v6-begin\n"
+const END: String = "// tetra-interface-contracts-v6-end\n"
+
+var argument: Int
+
+func next() -> Int
+uses io:
+    argument = host.next_arg(argument)
+    return s.intern(host.argument_view(argument))
+
+func edit() -> Int
+uses io:
+    let v = s.text(next())
+    let start = bin.pos()
+    for i in 0..<v.len:
+        var c = w.view_byte(v, i)
+        if c == 39:
+            c = 34
+        if c == 94:
+            c = 10
+        bin.byte0(c)
+    return s.capture(start)
+
+func locate(v: w.View, text: w.View) -> Int
+uses io:
+    for i in 0..<(v.len - text.len + 1):
+        if bin.compare(paths.slice(v, i, i + text.len), text) == 0:
+            return i
+    return host.fail("missing edit anchor")
+
+func replace(id: Int, old: Int, new: Int) -> Int
+uses io:
+    let v = s.text(id)
+    let i = locate(v, s.text(old))
+    let start = bin.pos()
+    bin.append(paths.slice(v, 0, i))
+    s.emit(new)
+    bin.append(paths.slice(v, i + s.text(old).len, v.len))
+    return s.capture(start)
+
+func decoded(v: w.View) -> Int
+uses io:
+    let start = bin.pos()
+    var i = 0
+    while i < v.len:
+        i += 3
+        while w.view_byte(v, i) != 10:
+            var c = w.view_byte(v, i)
+            if c == 45:
+                c = 43
+            if c == 95:
+                c = 47
+            bin.byte0(c)
+            i += 1
+        i += 1
+    while (bin.pos() - start) % 4 != 0:
+        bin.byte0(61)
+    let input = s.text(s.capture(start))
+    var data = w.allocate(input.len)
+    defer:
+        w.close(data)
+    let n = base64.decode(input.data, input.len, w.write_ptr(data, 0, input.len), input.len)
+    if n < 0:
+        return host.fail("invalid contract block")
+    return s.intern(w.view(data, 0, n))
+
+func encoded(id: Int) -> Int
+uses io:
+    let raw = s.text(id)
+    let size = base64.encoded_length(raw.len)
+    var data = w.allocate(size)
+    defer:
+        w.close(data)
+    base64.encode(raw.data, raw.len, w.write_ptr(data, 0, size), size)
+    for i in 0..<size:
+        var c = w.byte_at(data, i)
+        if c == 61:
+            break
+        if i % 76 == 0:
+            if i != 0:
+                bin.byte0(10)
+            bin.raw("// ")
+        if c == 43:
+            c = 45
+        if c == 47:
+            c = 95
+        bin.byte0(c)
+    return bin.byte0(10)
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let mode = next()
+    let name = next()
+    let out = next()
+    let old = edit()
+    let new = edit()
+    let source = paths.read(name)
+    let v = s.text(source)
+    let body = locate(v, w.text_view("\n")) + 1
+    bin.rewind(0)
+    if s.is(mode, "text"):
+        s.emit(replace(s.intern(paths.slice(v, body, v.len)), old, new))
+    else:
+        let first = locate(v, w.text_view(BEGIN)) + BEGIN.len
+        let last = locate(v, w.text_view(END))
+        let block = decoded(paths.slice(v, first, last))
+        bin.append(paths.slice(v, body, first))
+        encoded(replace(block, old, new))
+        bin.append(paths.slice(v, last, v.len))
+    let result = s.capture(0)
+    bin.raw("// t4i-hash: sha256:")
+    bin.append(sha.hex(s.text(result)))
+    bin.byte0(10)
+    s.emit(result)
+    paths.install(out, paths.prior(out), bin.view())
+    return 0

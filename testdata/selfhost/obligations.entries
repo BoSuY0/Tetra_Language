@@ -17672,3 +17672,1716 @@ $ ./closed 1 {compiler} check main.t4
 - Checked
 $ ./closed 012 {compiler} check bad.t4
 ? 1
+= A damaged interface contract is refused
+@ compiler/sema/t4iface/contracts_test.go TestInterfaceContractBlockRejectsInvalidInputs
+@ compiler/sema/t4iface/contracts_test.go TestInterfaceContractBlockValidationRejectsBadReports
+@ compiler/sema/t4iface/contracts_test.go TestInterfaceContractV6RejectsMissingOrSubstitutedMemoryBinding
+@ compiler/sema/t4iface/contracts_test.go TestInterfaceContractV4MemoryBindingIsStale
+@ compiler/sema/t4iface/contracts_test.go TestDecodeInterfaceContractBlockRejectsStaleV1Markers
+@ compiler/sema/t4iface/privacy_contracts_test.go TestInterfaceContractV6BindsPrivacySummary
+@ compiler/sema/t4iface/privacy_contracts_test.go TestInterfaceContractV6RejectsV5BeforePayloadUse
+@ compiler/sema/t4iface/actor_relations_test.go TestActorRelationMetadataRejectsMissingAndStaleSerializedAuthorityV1
+: lib/api.t4
++ module lib.api
++
++ pub struct Pair:
++     left: i32
++
++ pub func add(a: i32, b: i32) -> i32:
++     return a + b
++
++ pub func whole(xs: borrow []u8) -> borrow []u8:
++     return xs
+: use/app.t4
++ module app
++
++ import lib.api as api
++
++ func main() -> Int:
++     return api.add(40, 2) - 42
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o edit @/testdata/selfhost/interface_edit.t4
+$ tetra interface -o good.t4i lib/api.t4
+$ ./edit contract good.t4i use/lib/api.t4i "release" "release"
+$ tetra check -I use use/app.t4
+> Checked: use/app.t4
+$ ./edit contract good.t4i use/lib/api.t4i "function-contracts.v6" "function-contracts.v5"
+$ tetra check -I use use/app.t4
+? 1
+! unsupported T4I schema
+$ ./edit contract good.t4i use/lib/api.t4i "lib.api" "lib.apx"
+$ tetra check -I use use/app.t4
+? 1
+! T4I runtime ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "release-abi.v1" "release-abi.v2"
+$ tetra check -I use use/app.t4
+? 1
+! T4I runtime ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "a3528d2d" "a3528d2e"
+$ tetra check -I use use/app.t4
+? 1
+! T4I runtime ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "2f6799bd" "2f6799be"
+$ tetra check -I use use/app.t4
+? 1
+! T4I runtime ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "system-message-schema.v1" "system-message-schema.v2"
+$ tetra check -I use use/app.t4
+? 1
+! T4I runtime ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "release-pool:sha256:2" "release-pool:sha256:3"
+$ tetra check -I use use/app.t4
+? 1
+! T4I release descriptor pool digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'digest':'sha256:" "'digest':'sha512:"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I function contract
+$ ./edit contract good.t4i use/lib/api.t4i "'name':'lib.api.add'" "'name':'lib.api.aaa'"
+$ tetra check -I use use/app.t4
+? 1
+! unknown or duplicate T4I contract
+$ ./edit contract good.t4i use/lib/api.t4i "'generic':false" "'generic':true"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'generic':false," ""
+$ tetra check -I use use/app.t4
+? 1
+! missing or duplicate T4I semantic field
+$ ./edit contract good.t4i use/lib/api.t4i "'generic':false" "'generic':false,'generic':false"
+$ tetra check -I use use/app.t4
+? 1
+! missing or duplicate T4I semantic field
+$ ./edit contract good.t4i use/lib/api.t4i "'generic_arity':0" "'generic_arity':1"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'public':true" "'public':false"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'ownership':'owned'" "'ownership':'borrow'"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'type':'i32'" "'type':'i64'"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'async':false" "'async':true"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'no_alloc':false" "'no_alloc':true"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'effects':null" "'effects':['io']"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'throws':null" "'throws':'lib.api.Pair'"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'requires_mem_domain':false" "'requires_mem_domain':true"
+$ tetra check -I use use/app.t4
+? 1
+! T4I logical call ABI mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'class':'Public'" "'class':'Secret'"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'unknown_dispatch':false" "'unknown_dispatch':true"
+$ tetra check -I use use/app.t4
+? 1
+! T4I function contract digest mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "'functions':[" "'functions':[{},"
+$ tetra check -I use use/app.t4
+? 1
+! duplicate or unordered T4I contracts
+$ ./edit contract good.t4i use/lib/api.t4i "'functions':[" "'function':["
+$ tetra check -I use use/app.t4
+? 1
+! T4I module identity mismatch
+$ ./edit contract good.t4i use/lib/api.t4i "{'schema'" "['schema'"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I contract document
+$ ./edit text good.t4i use/lib/api.t4i "pub func add(a: i32" "pub func add(z: i32"
+$ tetra check -I use use/app.t4
+? 1
+! T4I parameter mismatch
+$ ./edit text good.t4i use/lib/api.t4i "b: i32) -> i32" "b: i32) -> i64"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I result or parameter list
+$ ./edit text good.t4i use/lib/api.t4i "b: i32) -> i32" "b: i64) -> i32"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I parameter
+$ ./edit text good.t4i use/lib/api.t4i "pub func add(" "pub func more() -> i32:^    return 0^^pub func add("
+$ tetra check -I use use/app.t4
+? 1
+! expected a checked T4I function
+$ ./edit text good.t4i use/lib/api.t4i "pub func whole(xs: borrow []u8) -> borrow []u8" "pub func whole(xs: borrow []u8) -> []u8"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I result or parameter list
+$ ./edit text good.t4i use/lib/api.t4i "contracts-v6-begin" "contracts-v5-begin"
+$ tetra check -I use use/app.t4
+? 1
+! expected T4I v6 contract block
+$ ./edit text good.t4i use/lib/api.t4i "contracts-v6-end" "contracts-v5-end"
+$ tetra check -I use use/app.t4
+? 1
+! expected T4I v6 contract block
+$ ./edit text good.t4i use/lib/api.t4i "begin^// " "begin^"
+$ tetra check -I use use/app.t4
+? 1
+! expected declaration
+$ ./edit text good.t4i use/lib/api.t4i "begin^// ey" "begin^// e+"
+$ tetra check -I use use/app.t4
+? 1
+! expected unpadded base64url in T4I
+$ ./edit text good.t4i use/lib/api.t4i "begin^// ey" "begin^// =="
+$ tetra check -I use use/app.t4
+? 1
+! expected unpadded base64url in T4I
+$ ./edit text good.t4i use/lib/api.t4i "begin^// " "begin^// AAAA"
+$ tetra check -I use use/app.t4
+? 1
+! invalid T4I contract document
+
+= Entry points of the Island provider cannot be declared
+@ compiler/sema/semantics/island_source_test.go TestIslandSourceRejectsPrivateRuntimeDeclarations
+: main.t4
++ func __tetra_island_new_v2() -> Int:
++     return 0
++
++ func main() -> Int:
++     return 0
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_new_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_new_v2|__tetra_island_new_debug_v2
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_new_debug_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_new_debug_v2|__tetra_island_make_v2
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_make_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_make_v2|__tetra_island_reset_v2
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_reset_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_reset_v2|__tetra_island_drop_v2
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_drop_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_drop_v2|__tetra_island_close_retry_v2
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_close_retry_v2': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_close_retry_v2|__tetra_island_owner_bind_v1
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_island_owner_bind_v1': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_island_owner_bind_v1|__tetra_memrt_island_backing_open_v1
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_memrt_island_backing_open_v1': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_memrt_island_backing_open_v1|__tetra_memrt_island_backing_close_v1
+$ tetra check main.t4
+? 1
+' main.t4:1:6: '__tetra_memrt_island_backing_close_v1': compiler-private Island symbol cannot be declared in source\n
+~ main.t4|__tetra_memrt_island_backing_close_v1|__tetra_island_user
+$ tetra check main.t4
+
+= Every target spelling selects its target
+@ compiler/target/target_test.go TestParseNormalizesX86X64X32Aliases
+@ compiler/target/target_test.go TestParseRejectsUnknown
+: main.t4
++ func main() -> Int:
++     return 0
+$ tetra build --no-incremental --target linux-x86 -o linux-x86 main.t4
+$ tetra build --no-incremental --target x86 -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i386 -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i686 -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target linux-i386 -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target linux-i686 -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i386-linux-gnu -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i686-linux-gnu -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i686-unknown-linux-gnu -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target i686-pc-linux-gnu -o alias main.t4
+m alias linux-x86
+$ tetra build --no-incremental --target linux-x64 -o linux-x64 main.t4
+d linux-x64 linux-x86
+$ tetra build --no-incremental --target x64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target amd64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target x86_64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target linux-amd64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target linux-x86_64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target x86_64-linux-gnu -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target x86_64-unknown-linux-gnu -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target x86_64-pc-linux-gnu -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target amd64-linux-gnu -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target LINUX-X64 -o alias main.t4
+m alias linux-x64
+$ tetra build --no-incremental --target windows-x64 -o windows-x64 main.t4
+d windows-x64 linux-x64
+$ tetra build --no-incremental --target win-x64 -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target windows-amd64 -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target windows-x86_64 -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target x86_64-pc-windows-msvc -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target x86_64-pc-windows-gnu -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target amd64-windows-msvc -o alias main.t4
+m alias windows-x64
+$ tetra build --no-incremental --target macos-x64 -o macos-x64 main.t4
+d macos-x64 windows-x64
+$ tetra build --no-incremental --target darwin-x64 -o alias main.t4
+m alias macos-x64
+$ tetra build --no-incremental --target macos-amd64 -o alias main.t4
+m alias macos-x64
+$ tetra build --no-incremental --target macos-x86_64 -o alias main.t4
+m alias macos-x64
+$ tetra build --no-incremental --target x86_64-apple-darwin -o alias main.t4
+m alias macos-x64
+$ tetra build --no-incremental --target amd64-apple-darwin -o alias main.t4
+m alias macos-x64
+$ tetra build --no-incremental --target linux-x32 -o linux-x32 main.t4
+d linux-x32 macos-x64
+$ tetra build --no-incremental --target x32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target x86_64-x32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target linux-x86_64-x32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target x86_64-linux-gnux32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target x86_64-unknown-linux-gnux32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target x86_64-pc-linux-gnux32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target linux-x86_64-gnux32 -o alias main.t4
+m alias linux-x32
+$ tetra build --no-incremental --target plan9-x64 -o alias main.t4
+? 2
+! unsupported target: plan9-x64
+$ tetra build --no-incremental --target linux-x640 -o alias main.t4
+? 2
+! unsupported target: linux-x640
+
+= A Surface icon keeps its exact geometry
+@ compiler/frontend/surfaceassets/path_blob_test.go TestCompileSVGPathBlobCanonicalizesGeometryToFixedPoint
+@ compiler/frontend/surfaceassets/path_blob_test.go TestCompileSVGPathBlobNormalizesNonZeroViewBoxOrigin
+@ compiler/frontend/surfaceassets/path_blob_test.go TestCompileSVGPathBlobCanonicalizesCurvesAndArcs
+: icon0.svg
+\ <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 2h3v4l-3 0z"/></svg>
+$ tetra surface compile-svg -out icon0.blob icon0.svg
+: want0.blob
+\ \x54\x50\x42\x31\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x06\x00\x00\x00\x06\x00\x00\x05\x00\x00\x00\x1a\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x40\x00\x00\x00\x80\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x01\x00\x00\x80\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x01\x00\x00\x80\x01\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x40\x00\x00\x00\x80\x01\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00
+m icon0.blob want0.blob
+: icon1.svg
+\ <svg viewBox="-2 3 4 5"><path d="M-2 3L2 8"/></svg>
+$ tetra surface compile-svg -out icon1.blob icon1.svg
+: want1.blob
+\ \x54\x50\x42\x31\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x40\x01\x00\x00\x02\x00\x00\x00\x10\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x01\x00\x00\x40\x01\x00\x00
+m icon1.blob want1.blob
+: icon2.svg
+\ <svg viewBox="0 0 32 32"><path d="M1 1 C2 2 3 3 4 4 s2 2 3 3 Q8 8 9 9 t2 2 A3 4 45 1 0 20 21z"/></svg>
+$ tetra surface compile-svg -out icon2.blob icon2.svg
+r icon2.blob
+} dd92061ac97bdec3106934a4d4a040d21f9090d1e8e565a145acac5d1805ded9
+
+= A Surface icon cannot carry code, references or paint
+@ compiler/frontend/surfaceassets/path_blob_test.go TestCompileSVGPathBlobRejectsRuntimeAndUnboundedFeatures
+: icon.svg
+\ <!DOCTYPE svg><svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! surface SVG requires a single root with path children
+x icon.blob
+: icon.svg
+\ <?xml-stylesheet href="x"?><svg viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! surface SVG requires a single root with path children
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><script>bad()</script><path d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! invalid surface SVG nesting or unsupported content
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path onclick="bad()" d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path href="https://example.invalid/x" d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path style="fill:url(https://example.invalid/x)" d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path transform="scale(2)" d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path fill-rule="evenodd" d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg xmlns="https://example.invalid/svg" viewBox="0 0 1 1"><path d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported surface SVG namespace
+x icon.blob
+: icon.svg
+\ <svg xmlns:x="https://example.invalid/x" viewBox="0 0 1 1"><path x:d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! expected '=' in surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 10 10"><path d="M0 0A1 1 0 2 0 4 4"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! surface SVG arc flags must be zero or one
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1e999 1"><path d="M0 0L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! 0:59: '1e999': floating point literal out of range
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 1 1"><path d="M0 0L1 1" d="M0 0"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! unsupported or duplicate surface SVG attribute
+x icon.blob
+: icon.svg
+\ <svg viewBox="0 0 32 32"><path d="L1 1"/></svg>
+$ tetra surface compile-svg -out icon.blob icon.svg
+? 1
+! surface SVG path must start with a move
+x icon.blob
+
+= A Capsule permission names one exact scope
+@ cli/internal/cmd/capsule/scope_test.go TestScopedPermissions
+: Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Scoped:
++     id "tetra://examples/scoped"
++     version "1.0.0"
++     entry "src/main.t4"
++     source "src"
++     allow:
++         net.connect("API.Example.com:443")
++         env.read("PORT")
++         fs.read("./data")
++         ffi.deny
+: src/main.t4
++ module main
++
++ func main() -> Int:
++     return 0
+$ tetra check .
+$ tetra eco verify .
+~ Capsule.t4|        env.read("PORT")|        env.read("PORT")\n        fs.read("./../data")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|fs.read("./../data")|fs.read("/etc")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|fs.read("/etc")|fs.read("./data/../other")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|fs.read("./data/../other")|net.connect("*:443")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|net.connect("*:443")|net.connect("example.com:65536")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|net.connect("example.com:65536")|env.read("*")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+~ Capsule.t4|env.read("*")|ffi.allow("tetra://examples/helper")
+$ tetra check .
+? 1
+! ffi.deny conflicts with delegated foreign access
+$ tetra eco verify .
+? 1
+! ffi.deny conflicts with delegated foreign access
+~ Capsule.t4|ffi.allow("tetra://examples/helper")|ffi.allow("*")
+$ tetra check .
+? 1
+! invalid Capsule scope
+$ tetra eco verify .
+? 1
+! invalid Capsule scope
+
+= One build has one optimization level
+@ cli/internal/cmd/build/build_optimization_test.go TestBuildOptimizationFlags
+: main.t4
++ func main() -> Int:
++     var total = 0
++     for i in 0..<1000:
++         total = total + i % 7
++     return total % 251
+$ tetra build --no-incremental -O2 -o one main.t4
+$ tetra build --no-incremental --release -o two main.t4
+m one two
+$ tetra build --no-incremental -O0 -o level main.t4
+$ ./level
+? 236
+$ tetra build --no-incremental -O1 -o level main.t4
+$ ./level
+? 236
+$ tetra build --no-incremental -O3 -o level main.t4
+$ ./level
+? 236
+$ tetra build --no-incremental -Os -o level main.t4
+$ ./level
+? 236
+$ tetra build --no-incremental -O1 --release -o none main.t4
+? 2
+' conflicting optimization levels\n
+$ tetra build --no-incremental -O0 -O2 -o none main.t4
+? 2
+' conflicting optimization levels\n
+$ tetra build --no-incremental -O4 -o none main.t4
+? 2
+! unknown option: -O4
+x none
+
+= A shader entry selects one kernel of the module
+@ cli/internal/cmd/build/shader_test.go TestShaderBuildModes
+$ tetra build --emit=render-ir --shader-entry=frame -o frame.json @/cli/internal/cmd/build/testdata/shader/stages.tetra
+r frame.json
+> "Name": "frame"
+- "Name": "blur"
+} f76e277fb4a9b68997645210b9fc7c7fc8008def811cb303739242a717a1c8c3
+$ tetra build --emit=spirv --shader-entry=frame -o frame.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
+r frame.spv
+} 170d9f2adbc8416028501f709afbbc29f028671727bce6bc5fc2be3aabecd556
+$ tetra build --emit=render-ir --shader-entry=absent -o none @/cli/internal/cmd/build/testdata/shader/stages.tetra
+? 1
+! missing shader entry
+x none
+
+= An imported seed is one strict document
+@ internal/outputformat/outputformat_test.go TestDecodeStructuredStrictAcceptsJSONAndTOON
+@ internal/outputformat/outputformat_test.go TestAutoDetectionDistinguishesJSONArraysFromTOONRootHeaders
+@ internal/toon/decoder_test.go TestDecodeRejectsDuplicateKeys
+@ internal/toon/decoder_test.go TestDecodeRejectsTabularRowCountMismatch
+@ internal/toon/decoder_test.go TestDecodeRejectsTabularColumnCountMismatch
+@ internal/toon/decoder_test.go TestDecodeRejectsMultipleTopLevelScalars
+@ internal/toon/limits_test.go TestDecodeRejectsMalformedIndentation
+@ internal/strictjson/strictjson_test.go TestValidateRejectsDuplicateKeysInvalidUTF8AndTrailingValues
+: lib/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Lib:
++     id "tetra://lib"
++     version "1.0.0"
++     entry "src/main.t4"
++     source "src"
++     allow:
++         io
++         fs.read("./data")
+: lib/src/main.t4
++ module main
++
++ func main() -> Int:
++     return 0
+$ tetra eco seed export --format=both --out seed.json lib/Capsule.t4
+$ tetra eco seed import --seed seed.json --seed-format auto --lock a.lock --capsules-dir a
+$ tetra eco seed import --seed seed.toon --seed-format auto --lock b.lock --capsules-dir b
+$ tetra eco seed import --seed seed.toon --seed-format toon --lock c.lock --capsules-dir c
+m a.lock b.lock
+m a.lock c.lock
+m a/Lib.t4 b/Lib.t4
+$ tetra eco seed export --format=both --out s1.json lib/Capsule.t4
+~ s1.toon|generated_at_unix: 0|generated_at_unix: 0\ngenerated_at_unix: 0
+$ tetra eco seed import --seed s1.toon --seed-format auto --lock o1.lock --capsules-dir o1
+? 1
+' duplicate TOON key\n
+x o1.lock
+$ tetra eco seed export --format=both --out s2.json lib/Capsule.t4
+~ s2.toon|generated_at_unix: 0|generated_at_unix: 0.5
+$ tetra eco seed import --seed s2.toon --seed-format auto --lock o2.lock --capsules-dir o2
+? 1
+' expected an integer field\n
+x o2.lock
+$ tetra eco seed export --format=both --out s3.json lib/Capsule.t4
+~ s3.toon|generated_at_unix: 0|generated_at_unix: 1e19
+$ tetra eco seed import --seed s3.toon --seed-format auto --lock o3.lock --capsules-dir o3
+? 1
+' integer field exceeds 64 bits\n
+x o3.lock
+$ tetra eco seed export --format=both --out s4.json lib/Capsule.t4
+~ s4.toon|generated_at_unix: 0|generated_at_unix: 05
+$ tetra eco seed import --seed s4.toon --seed-format auto --lock o4.lock --capsules-dir o4
+? 1
+' expected an integer field\n
+x o4.lock
+$ tetra eco seed export --format=both --out s5.json lib/Capsule.t4
+~ s5.toon|generated_at_unix: 0|generated_at_unix: 1e2
+$ tetra eco seed import --seed s5.toon --seed-format auto --lock o5.lock --capsules-dir o5
+m a.lock o5.lock
+$ tetra eco seed export --format=both --out s6.json lib/Capsule.t4
+~ s6.toon|generated_at_unix: 0|generated_at_unix:9223372036854775807
+$ tetra eco seed import --seed s6.toon --seed-format auto --lock o6.lock --capsules-dir o6
+m a.lock o6.lock
+$ tetra eco seed export --format=both --out s7.json lib/Capsule.t4
+~ s7.toon|generated_at_unix: 0|generated_at_unix: 0\n   odd: 1
+$ tetra eco seed import --seed s7.toon --seed-format auto --lock o7.lock --capsules-dir o7
+? 1
+' TOON indentation must use two spaces\n
+x o7.lock
+$ tetra eco seed export --format=both --out s8.json lib/Capsule.t4
+~ s8.toon|generated_at_unix: 0|generated_at_unix: 0\n\todd: 1
+$ tetra eco seed import --seed s8.toon --seed-format auto --lock o8.lock --capsules-dir o8
+? 1
+' tabs cannot indent TOON input\n
+x o8.lock
+$ tetra eco seed export --format=both --out s9.json lib/Capsule.t4
+~ s9.toon|generated_at_unix: 0|generated_at_unix 0
+$ tetra eco seed import --seed s9.toon --seed-format auto --lock o9.lock --capsules-dir o9
+? 1
+' expected a TOON key and value\n
+x o9.lock
+$ tetra eco seed export --format=both --out s10.json lib/Capsule.t4
+~ s10.toon|generated_at_unix: 0|generated_at_unix: 0\nx: "a\\qb"
+$ tetra eco seed import --seed s10.toon --seed-format auto --lock o10.lock --capsules-dir o10
+? 1
+' invalid escape in TOON string\n
+x o10.lock
+$ tetra eco seed export --format=both --out s11.json lib/Capsule.t4
+~ s11.toon|generated_at_unix: 0|generated_at_unix: 0\nx: "a
+$ tetra eco seed import --seed s11.toon --seed-format auto --lock o11.lock --capsules-dir o11
+? 1
+' unterminated TOON string\n
+x o11.lock
+$ tetra eco seed export --format=both --out s12.json lib/Capsule.t4
+~ s12.toon|      permissions[2]:|      permissions[3]:
+$ tetra eco seed import --seed s12.toon --seed-format auto --lock o12.lock --capsules-dir o12
+? 1
+' missing TOON value\n
+x o12.lock
+$ tetra eco seed export --format=both --out s13.json lib/Capsule.t4
+~ s13.toon|      permissions[2]:|      permissions[1]:
+$ tetra eco seed import --seed s13.toon --seed-format auto --lock o13.lock --capsules-dir o13
+? 1
+' too many TOON values\n
+x o13.lock
+$ tetra eco seed export --format=both --out s14.json lib/Capsule.t4
+~ s14.toon|      permissions[2]: "fs.read(\\"./data\\")",io|      permissions[2|]: "fs.read(\\"./data\\")"|io
+$ tetra eco seed import --seed s14.toon --seed-format auto --lock o14.lock --capsules-dir o14
+m a.lock o14.lock
+$ tetra eco seed export --format=both --out s15.json lib/Capsule.t4
+~ s15.toon|      permissions[2]: "fs.read(\\"./data\\")",io|      permissions[2]:\n        - "fs.read(\\"./data\\")"\n        - io
+$ tetra eco seed import --seed s15.toon --seed-format auto --lock o15.lock --capsules-dir o15
+m a.lock o15.lock
+$ tetra eco seed export --format=both --out s16.json lib/Capsule.t4
+~ s16.toon|generated_at_unix: 0|generated_at_unix: 0\nx[1]{a,b}:\n  1,2,3
+$ tetra eco seed import --seed s16.toon --seed-format auto --lock o16.lock --capsules-dir o16
+? 1
+' too many TOON values\n
+x o16.lock
+$ tetra eco seed export --format=both --out s17.json lib/Capsule.t4
+~ s17.toon|generated_at_unix: 0|generated_at_unix: 0\nx[1]{a,b}:\n  1
+$ tetra eco seed import --seed s17.toon --seed-format auto --lock o17.lock --capsules-dir o17
+? 1
+' missing TOON value\n
+x o17.lock
+$ tetra eco seed export --format=both --out s18.json lib/Capsule.t4
+~ s18.toon|generated_at_unix: 0|generated_at_unix: 0\nx[2]{a,b}:\n  1,2
+$ tetra eco seed import --seed s18.toon --seed-format auto --lock o18.lock --capsules-dir o18
+? 1
+' TOON array count or indentation mismatch\n
+x o18.lock
+$ tetra eco seed export --format=both --out s19.json lib/Capsule.t4
+~ s19.toon|generated_at_unix: 0|generated_at_unix: 0\nx[1]{a,b}:\n  1,2
+$ tetra eco seed import --seed s19.toon --seed-format auto --lock o19.lock --capsules-dir o19
+m a.lock o19.lock
+$ tetra eco seed export --format=both --out s20.json lib/Capsule.t4
+~ s20.toon|generated_at_unix: 0|generated_at_unix: 0\nalone
+$ tetra eco seed import --seed s20.toon --seed-format auto --lock o20.lock --capsules-dir o20
+? 1
+' expected a TOON key and value\n
+x o20.lock
+$ tetra eco seed export --format=both --out s21.json lib/Capsule.t4
+~ s21.toon|  capsules[1]:|  capsules[2]:
+$ tetra eco seed import --seed s21.toon --seed-format auto --lock o21.lock --capsules-dir o21
+? 1
+' TOON array count or indentation mismatch\n
+x o21.lock
+$ tetra eco seed export --format=both --out s22.json lib/Capsule.t4
+~ s22.json|"generated_at_unix": 0|"generated_at_unix": 0,"generated_at_unix": 0
+$ tetra eco seed import --seed s22.json --seed-format auto --lock o22.lock --capsules-dir o22
+? 1
+' duplicate key in structured document\n
+x o22.lock
+$ tetra eco seed export --format=both --out s23.json lib/Capsule.t4
+~ s23.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": 1, "\x5cu0078": 2
+$ tetra eco seed import --seed s23.json --seed-format auto --lock o23.lock --capsules-dir o23
+? 1
+' duplicate key in structured document\n
+x o23.lock
+$ tetra eco seed export --format=both --out s24.json lib/Capsule.t4
+~ s24.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": {"y": 1, "y": 2}
+$ tetra eco seed import --seed s24.json --seed-format auto --lock o24.lock --capsules-dir o24
+? 1
+' duplicate key in structured document\n
+x o24.lock
+$ tetra eco seed export --format=both --out s25.json lib/Capsule.t4
+~ s25.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": "\xff"
+$ tetra eco seed import --seed s25.json --seed-format auto --lock o25.lock --capsules-dir o25
+? 1
+' invalid structured document\n
+x o25.lock
+$ tetra eco seed export --format=both --out s26.json lib/Capsule.t4
+~ s26.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": "\x5cud800"
+$ tetra eco seed import --seed s26.json --seed-format auto --lock o26.lock --capsules-dir o26
+? 1
+' invalid structured document\n
+x o26.lock
+$ tetra eco seed export --format=both --out s27.json lib/Capsule.t4
+~ s27.json|"generated_at_unix": 0|"generated_at_unix": 0,
+$ tetra eco seed import --seed s27.json --seed-format auto --lock o27.lock --capsules-dir o27
+? 1
+' invalid structured document\n
+x o27.lock
+$ tetra eco seed export --format=both --out s28.json lib/Capsule.t4
+~ s28.json|{\n  "schema": "tetra.eco.seed|[1] {\n  "schema": "tetra.eco.seed
+$ tetra eco seed import --seed s28.json --seed-format auto --lock o28.lock --capsules-dir o28
+? 1
+' invalid structured document\n
+x o28.lock
+$ tetra eco seed export --format=both --out s29.json lib/Capsule.t4
+~ s29.json|"generated_at_unix": 0|"generated_at_unix": 0.5
+$ tetra eco seed import --seed s29.json --seed-format auto --lock o29.lock --capsules-dir o29
+? 1
+' expected an integer field\n
+x o29.lock
+$ tetra eco seed export --format=both --out s30.json lib/Capsule.t4
+~ s30.json|"generated_at_unix": 0|"generated_at_unix": 1e2
+$ tetra eco seed import --seed s30.json --seed-format auto --lock o30.lock --capsules-dir o30
+? 1
+' expected an integer field\n
+x o30.lock
+$ tetra eco seed export --format=both --out s31.json lib/Capsule.t4
+~ s31.json|"generated_at_unix": 0|"generated_at_unix": "0"
+$ tetra eco seed import --seed s31.json --seed-format auto --lock o31.lock --capsules-dir o31
+? 1
+' expected an integer field\n
+x o31.lock
+$ tetra eco seed export --format=both --out s32.json lib/Capsule.t4
+~ s32.json|"generated_at_unix": 0|"generated_at_unix": 9223372036854775808
+$ tetra eco seed import --seed s32.json --seed-format auto --lock o32.lock --capsules-dir o32
+? 1
+' integer field exceeds 64 bits\n
+x o32.lock
+$ tetra eco seed export --format=both --out s33.json lib/Capsule.t4
+~ s33.json|"generated_at_unix": 0|"generated_at_unix": -9223372036854775809
+$ tetra eco seed import --seed s33.json --seed-format auto --lock o33.lock --capsules-dir o33
+? 1
+' integer field exceeds 64 bits\n
+x o33.lock
+$ tetra eco seed export --format=both --out s34.json lib/Capsule.t4
+~ s34.json|"generated_at_unix": 0|"generated_at_unix": -9223372036854775808
+$ tetra eco seed import --seed s34.json --seed-format auto --lock o34.lock --capsules-dir o34
+m a.lock o34.lock
+$ tetra eco seed export --format=both --out s35.json lib/Capsule.t4
+~ s35.json|tetra.eco.seed.v1|tetra.eco.seed.v2
+$ tetra eco seed import --seed s35.json --seed-format auto --lock o35.lock --capsules-dir o35
+? 1
+' unsupported seed schema\n
+x o35.lock
+$ tetra eco seed import --seed seed.json --seed-format yaml --lock none.lock --capsules-dir none
+? 1
+! expected auto, json or toon input
+
+= An HTTP request has one unambiguous body length
+@ compiler/runtime/httprt/framing_test.go TestHTTPParsersRejectAmbiguousFraming
+@ compiler/runtime/httprt/framing_test.go TestHTTPParsersKeepValidFramingAndPipelinedBoundaries
+@ compiler/runtime/httprt/http1_test.go TestParseRequestRejectsMalformedAndOversizedInputs
+: http.t4
++ module http
++
++ import lib.core.http.message as http
++ import lib.core.wire as wire
++
++ var input: wire.Buffer
++
++ // Status, framing, body length and connection state of one request head.
++ func head(headers: borrow String) -> Int
++ uses io, alloc, mem:
++     let line = "POST /queries?queries=20&unused=yes HTTP/1.1\r\n"
++     let tail = "\r\n\r\nHELLO"
++     let n = line.len + headers.len + tail.len
++     if !wire.put_text(input, 0, line) || !wire.put_text(input, line.len, headers) ||
++        !wire.put_text(input, line.len + headers.len, tail):
++         return 1
++     let end = http.head_end(input, 0, n)
++     let result = http.parse_request(input, end)
++     print("\(result.status) \(result.framing) \(result.length) \(n - end)\n")
++     return result.status
++
++ func main() -> Int
++ uses io, alloc, mem:
++     input = wire.allocate(4096)
++     head("Host: local\r\nContent-Length: 5")
++     head("Host: local\r\ncontent-length: 005")
++     head("Host: local\r\nTransfer-Encoding: chunked")
++     head("Host: local\r\nContent-Length: 0\r\nContent-Length: 5")
++     head("Host: local\r\nContent-Length: 5\r\nContent-Length: 5")
++     head("Host: local\r\nContent-Length: 0\r\ncontent-length: 5")
++     head("Host: local\r\nContent-Length:")
++     head("Host: local\r\nContent-Length: +5")
++     head("Host: local\r\nContent-Length: 0, 5")
++     head("Host: local\r\nContent-Length: nope")
++     head("Host: local\r\nContent-Length: 25000000000000000000")
++     head("Host: local\r\nContent-Length: 0\r\nTransfer-Encoding: identity")
++     head("Host: local\r\nTransfer-Encoding: identity\r\nContent-Length: 0")
++     head("Host: local\r\nTransfer-Encoding: chunked\r\nContent-Length: 0")
++     head("Host: local\r\nTransfer-Encoding: identity\r\nTransfer-Encoding: chunked")
++     head("Host: local\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked")
++     head("Host: local\r\nTransfer-Encoding:")
++     head("Host: local\r\nTransfer-Encoding: identity")
++     head("Host: local\r\nNoColon")
++     head("Host: local\r\nHost: other")
++     head("Accept: text/plain")
++     return 0
+$ tetra run http.t4
+" 0 1 5 5\n0 1 5 5\n0 2 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4102 0 0 5\n-4101 0 0 5\n-4103 0 0 5\n-4101 0 0 5\n-4103 0 0 5\n-4101 0 0 5\n-4103 0 0 5\n-4103 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n-4101 0 0 5\n
+
+= JSON input follows the exact grammar
+@ compiler/runtime/jsonrt/json_test.go TestGenericJSONValueRejectsMalformedAndUnsupportedValues
+@ compiler/runtime/jsonrt/view_test.go TestParseValueViewDecodesUnicodeEscapesAndSurrogatePairs
+@ compiler/runtime/jsonrt/view_test.go TestParseValueViewDifferentialValidCorpusAgainstEncodingJSON
+@ compiler/runtime/jsonrt/view_test.go TestParseValueViewRejectsInvalidInputWithoutUnsafeFacts
+: json.t4
++ module json_rows
++
++ import lib.core.json.codec as json
++ import lib.core.wire as wire
++
++ var input: wire.Buffer
++ var tokens: wire.Buffer
++ var output: wire.Buffer
++
++ func row(text: borrow String) -> Int
++ uses io, alloc, mem:
++     let n = text.len
++     if !wire.put_text(input, 0, text):
++         return 1
++     let result = json.parse(input, 0, n, tokens)
++     var size: Int = -9
++     if result.status == 0:
++         let value = json.value_at(tokens, 0, result.count)
++         if value.kind == json.STRING:
++             size = json.read_string(input, 0, n, value, output, 0)
++         else:
++             size = json.write_compact(input, 0, n, value, output, 0)
++     print("\(result.status) \(result.count) \(size)\n")
++     return size
++
++ func main() -> Int
++ uses io, alloc, mem:
++     input = wire.allocate(4096)
++     tokens = wire.allocate(65536)
++     output = wire.allocate(4096)
++     row("null")
++     row("true")
++     row("-12.50e+3")
++     row("\"plain\"")
++     row("\"\\u00e9\"")
++     row("\"\\ud83d\\ude00\"")
++     row("[]")
++     row("[1,\"two\",false,null]")
++     row("{\"a\":1, \"nested\" : {\"b\":[2,3]}}")
++     row("{\"a\":")
++     row("{\"a\":1,}")
++     row("[1 2]")
++     row("01")
++     row("-")
++     row("1.")
++     row("+1")
++     row("\"\\ud800\"")
++     row("\"\\x41\"")
++     row("\"a\tb\"")
++     row("tru")
++     row("nullx")
++     row("{} {}")
++     row("")
++     return 0
+$ tetra run json.t4
+" 0 1 4\n0 1 4\n0 1 9\n0 1 5\n0 1 2\n0 1 4\n0 1 2\n0 5 20\n0 9 28\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n-1 0 -9\n
+
+= Static data and array lengths have a limit on every target
+@ compiler/target/target_test.go TestArrayLayoutRejectsTargetNativeSizeOverflow
+@ compiler/target/target_test.go TestLayoutRejectsInvalidCompoundInputs
+: large.t4
++ var values: [2147483647]i64
++
++ func main() -> Int:
++     return 0
+: wide.t4
++ struct Wide:
++     values: [536870912]i32
++
++ var wide: Wide
++
++ func main() -> Int:
++     return 0
+$ tetra build --no-incremental --target linux-x64 -o none large.t4
+? 1
+! large.t4:1:5: 'values': static data exceeds 128 MiB
+$ tetra build --no-incremental --target linux-x64 -o none wide.t4
+? 1
+! wide.t4:2:14: '536870912': invalid fixed array element or length
+$ tetra build --no-incremental --target linux-x86 -o none large.t4
+? 1
+! large.t4:1:5: 'values': static data exceeds 128 MiB
+$ tetra build --no-incremental --target linux-x86 -o none wide.t4
+? 1
+! wide.t4:2:14: '536870912': invalid fixed array element or length
+$ tetra build --no-incremental --target linux-x32 -o none large.t4
+? 1
+! large.t4:1:5: 'values': static data exceeds 128 MiB
+$ tetra build --no-incremental --target linux-x32 -o none wide.t4
+? 1
+! wide.t4:2:14: '536870912': invalid fixed array element or length
+$ tetra build --no-incremental --target wasm32-wasi -o none large.t4
+? 1
+! large.t4:1:5: 'values': static data exceeds 128 MiB
+$ tetra build --no-incremental --target wasm32-wasi -o none wide.t4
+? 1
+! wide.t4:2:14: '536870912': invalid fixed array element or length
+x none
+
+= Optimized scalar code keeps its results at every level
+@ compiler/opt/passes/inlining_test.go TestInlineSmallPurePassDifferentialExecution
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSingleAssignmentTempAndReportsDecision
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedComparisonExpressionTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeConstDenominatorDivModTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeConstArithmeticTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeKnownLocalArithmeticTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedSafeKnownLocalArithmeticTempWhenSourceLocalMutates
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSafeKnownLocalUnaryNegTempWithStackNeutralWork
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedSafeKnownLocalUnaryNegTempWhenSourceLocalMutates
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedTempWhenSourceLocalMutates
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedSafeDivModTempWhenSourceLocalMutates
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedSafeKnownLocalDivModTempWhenSourceLocalMutates
+@ compiler/opt/passes/mem2reg_test.go TestMem2RegPassRejectsSeparatedComparisonTempWhenSourceLocalMutates
+@ compiler/opt/passes/opt_suite_basic_scalar_pass_does_not_reuse_unsaf_test.go TestBasicScalarPassEliminatesSafeKnownLocalUnaryNegExpressionWithCSE
+@ compiler/opt/passes/scalar_expression_test.go TestBasicScalarPassDoesNotReuseKnownLocalUnaryNegExpressionAfterSourceMutation
+@ compiler/opt/passes/scalar_expression_test.go TestBasicScalarPassEliminatesMirroredComparisonExpressionWithGVN
+@ compiler/opt/passes/scalar_expression_test.go TestBasicScalarPassEliminatesSafeConstDenominatorDivModExpressionWithCSE
+@ compiler/opt/passes/scalar_expression_test.go TestBasicScalarPassEliminatesRepeatedUnaryLocalNegExpressionWithCSE
+@ compiler/opt/passes/scalar_expression_test.go TestBasicScalarPassDifferentialExecution
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassFoldsSafeConstDenominatorDivModConstants
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassSimplifiesSameLocalComparisonAlgebra
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesDeadNonTrappingComparisonStore
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesDeadSafeConstDenominatorDivModStore
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesDeadSafeKnownLocalDivModStore
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesDeadSafeKnownLocalUnaryNegStore
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesDeadSafeKnownLocalArithmeticStore
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesSafeKnownLocalComparisonExpressionWithGVN
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassDoesNotReuseKnownLocalComparisonExpressionAfterSourceMutation
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassDoesNotReuseKnownLocalArithmeticExpressionAfterSourceMutation
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassEliminatesSafeKnownLocalDivModExpressionWithGVN
+@ compiler/opt/passes/scalar_test.go TestBasicScalarPassDoesNotReuseKnownLocalDivModExpressionAfterSourceMutation
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsConstantBranchesAndReportsDecisions
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsKnownLocalConstantBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassDoesNotFoldStaleLocalConstantBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassPropagatesKnownLocalThroughSinglePredecessorLabel
+@ compiler/opt/passes/sccp_test.go TestSCCPPassPropagatesKnownLocalThroughForwardSinglePredecessorJump
+@ compiler/opt/passes/sccp_test.go TestSCCPPassPropagatesKnownLocalThroughFoldedZeroBranchTarget
+@ compiler/opt/passes/sccp_test.go TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel
+@ compiler/opt/passes/sccp_test.go TestSCCPPassDoesNotPropagateFoldedNonzeroFallthroughThroughExplicitIncomingLabel
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsKnownLocalConstantExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsSafeUnaryNegExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsModularMinimumUnaryNegExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsStoredSafeUnaryNegExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsStoredConstantExpressionBranch
+@ compiler/opt/passes/sccp_test.go TestSCCPPassFoldsStoredSafeConstDenominatorDivModExpressionBranch
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestNativePhiUsesTheOperandFromTheTakenEdge
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestNativeCallPreservesSpilledValues
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestNativeImmediateRotationAndUnsignedBranch
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterDivModMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterCallsMatchStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterCallKeepsScratchValuesAcrossCall
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RecursionFibNativeMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RecursionBenchmarkNativeMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64LargeAggregateReturnRunsThroughCallerOwnedBuffer
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64CmpEqI64DistinguishesHigh32Bits
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64TestBitI64Runs
+: scalar.t4
++ module scalar
++
++ struct Wide:
++     a: Int
++     b: i64
++     c: Int
++     d: i64
++     e: Int
++     f: Int
++
++ const MIN: Int = -2147483647 - 1
++
++ func seed(n: Int) -> Int:
++     return n * 7 + 3
++
++ func small(a: Int, b: Int) -> Int:
++     return a * 2 - b
++
++ func input(i: Int) -> Int:
++     if i == 9:
++         return -50
++     if i == 10:
++         return 2147483647
++     return i * i * i % 53 - i * 4
++
++ func show(name: borrow String, value: Int) -> Int
++ uses io, alloc, mem:
++     print(name)
++     let text = " \(value)\n"
++     print(text)
++     return 0
++
++ func promoted(x: Int, y: Int) -> Int:
++     let sum = x + y
++     let less = x < y
++     let part = x / 7
++     let rest = x % 7
++     let turned = -y
++     var total = sum
++     if less:
++         total += part
++     return total * 10 + rest + turned
++
++ func mutated(x0: Int) -> Int:
++     var x = x0
++     let before = x + 1
++     let quotient = x / 3
++     let less = x < 10
++     let turned = -x
++     x = x * 5 + 2
++     var total = before + quotient + turned
++     if less:
++         total += 1000
++     return total * 3 + x + (x + 1) + x / 3 - x
++
++ func repeated(a: Int, b: Int) -> Int:
++     let p = a < b
++     let q = b > a
++     let r = a / 9 + a / 9
++     let s = a % 9 - a % 9
++     let t = -a + -a
++     var n = r + s + t
++     if p == q:
++         n += 77
++     if a <= a && a >= a && a == a:
++         n += 1
++     if a != a || a < a || a > a:
++         n += 5000
++     return n
++
++ func dead(a: Int) -> Int:
++     var x = a / 5
++     x = a % 5
++     x = -a
++     x = a * a
++     x = a + 4
++     return x
++
++ func branches(a: Int) -> Int:
++     let one = 1
++     let zero = 0
++     let four = 9 / 2
++     let low = MIN
++     var n = a
++     if one == 1:
++         n += 1
++     else:
++         n += 100
++     if zero != 0:
++         n += 1000
++     if four == 4 && 9 % 2 == 1:
++         n += 10
++     if -one < 0:
++         n += 20
++     if 0 - low == low:
++         n += 40
++     var limit = 3
++     if a > 2:
++         limit = 9
++     if limit == 3:
++         n += 100000
++     var turn = 0
++     while turn < limit:
++         if one == 0:
++             break
++         n += turn
++         turn += 1
++     return n
++
++ func folded() -> Int:
++     return 17 / 5 * 1000 + -17 / 5 * 100 + -17 % 5 + 17 % -5
++
++ func chosen(flag: Bool, a: Int, b: Int) -> Int:
++     var v = a
++     if flag:
++         v = b
++     return v * 3
++
++ func spilled(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) -> Int:
++     let p = a * b
++     let q = c * d
++     let r = e * f
++     let s = a + f
++     let t = b - e
++     let u = seed(c)
++     let v = seed(d + u)
++     return p + q * 3 + r * 5 + s * 7 + t * 11 + u + v + a + b + c + d + e + f
++
++ func fib(n: Int) -> Int:
++     if n < 2:
++         return n
++     return fib(n - 1) + fib(n - 2)
++
++ func wide(n: Int) -> Wide:
++     return Wide(a: n, b: (n as i64) << 33, c: n + 2, d: -5i64, e: n * n, f: -n)
++
++ func rotate(x: u32, n: u32) -> u32:
++     return (x << n) | (x >> (32u32 - n))
++
++ func below(a: u32, b: u32) -> Int:
++     if a < b:
++         return 1
++     return 0
++
++ func main() -> Int
++ uses io, alloc, mem:
++     for i in 0..<11:
++         let x = input(i)
++         show("promoted", promoted(x, seed(x % 5)))
++         show("mutated", mutated(x % 1000))
++         show("repeated", repeated(x, 9))
++         show("dead", dead(x % 1000))
++         show("branches", branches(x % 1000))
++         show("chosen", chosen(x > 6, x % 100, 5))
++         show("small", small(x, small(x, 3)))
++     show("folded", folded())
++     show("least", MIN / 2 + MIN % 7)
++     show("spilled", spilled(1, 2, 3, 4, 5, 6))
++     show("spilled", spilled(-9, 8, -7, 6, -5, 4))
++     show("fib", fib(20))
++     let w = wide(6)
++     show("wide", w.a + w.c * 10 + w.e * 100 + w.f)
++     show("high", (w.b >> 33) as Int)
++     if w.b != 6i64 && w.b != 0i64 && w.d == -5i64:
++         show("equal", 1)
++     for bit in 0..<40:
++         if (w.b >> bit) & 1i64 != 0i64:
++             show("bit", bit)
++     show("rotate", (rotate(0x80000001u32, 7u32) & 0xffffu32) as Int)
++     show("rotate", (rotate(0x12345678u32, 24u32) >> 8) as Int)
++     show("below", below(0xffffffffu32, 1u32) * 10 + below(1u32, 0xffffffffu32))
++     return 0
+$ tetra build --no-incremental -O0 -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+$ tetra build --no-incremental -O1 -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+$ tetra build --no-incremental -O2 -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+$ tetra build --no-incremental -O3 -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+$ tetra build --no-incremental -Os -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+$ tetra build --no-incremental -O3 --cpu=native -o app scalar.t4
+$ ./app
+} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
+
+= Optimized loops keep tails, calls and bounds at every level
+@ compiler/codegen/backend/linux_x64/codegen_reduction_test.go TestNativeReductionKeepsScalarTailAndBoundsTrap
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterStrideLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterConstModuloLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64BoundsCheckLoopsNativePathMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64MatrixMultiplyMainNativePathMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64SliceSumMatchesStackFallbackWithTail
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestAggressiveOptimizationVectorizesProvenUnitStrideSum
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64CopyU8MatchesStackFallbackWithTail
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64MapI32AddConstMatchesStackFallbackWithTail
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64MemsetZeroU8MatchesStackFallbackWithTail
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterCallLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterTwoArgConstBoundCallLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterCompileTimeCallLoopMatchesStackFallback
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64SmallHeapMakeSlicesRunAndDoNotOverlap
+@ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64SmallHeapLargeMakeSliceFallbackRuns
+@ compiler/driver/cpu_selection_linux_amd64_test.go TestNativeCPUReductionHandlesVectorGroupsAndScalarTail
+: loops.t4
++ module loops
++
++ func fill(n: Int) -> []i32
++ uses alloc, mem:
++     var xs: []i32 = make_i32(n)
++     for i in 0..<n:
++         xs[i] = i * 3 - 40
++     return xs
++
++ func sum(xs: borrow []i32) -> Int
++ uses mem:
++     var total = 0
++     for i in 0..<xs.len:
++         total += xs[i]
++     return total
++
++ func dot(samples: borrow []i32, weights: borrow []i32) -> Int
++ uses mem:
++     var total = 0
++     for i in 0..<samples.len:
++         total += samples[i] * weights[i]
++     return total
++
++ func add(out: inout []i32, xs: borrow []i32, by: Int) -> Int
++ uses mem:
++     for i in 0..<xs.len:
++         out[i] = xs[i] + by
++     return 0
++
++ func copy(out: inout []u8, from: borrow []u8) -> Int
++ uses mem:
++     for i in 0..<from.len:
++         out[i] = from[i]
++     return 0
++
++ func clear(out: inout []u8, n: Int) -> Int
++ uses mem:
++     for i in 0..<n:
++         out[i] = 0u8
++     return 0
++
++ func stride(n: Int, step: Int) -> Int:
++     var total = 0
++     var i = 0
++     while i < n:
++         total += i
++         i += step
++     return total
++
++ func modulo(n: Int) -> Int:
++     var total = 0
++     for i in 0..<n:
++         total += i % 17 * (i / 5) - i % 3
++     return total
++
++ func step(a: Int, b: Int) -> Int:
++     return a * 2 - b + 1
++
++ func calls(n: Int) -> Int:
++     var total = 1
++     for i in 0..<n:
++         let kept = total + i
++         total = (step(i, total) % 1009 + kept) % 100003
++     return total
++
++ func matrix() -> Int
++ uses alloc, mem:
++     var a: []i32 = make_i32(25)
++     var b: []i32 = make_i32(25)
++     var c: []i32 = make_i32(25)
++     for i in 0..<25:
++         a[i] = i - 7
++         b[i] = i * 2 + 1
++     for r in 0..<5:
++         for k in 0..<5:
++             var n = 0
++             for m in 0..<5:
++                 n += a[r * 5 + m] * b[m * 5 + k]
++             c[r * 5 + k] = n
++     var total = 0
++     for j in 0..<25:
++         total = (total * 31 + c[j]) % 1000003
++     return total
++
++ func slabs() -> Int
++ uses alloc, mem:
++     var total = 0
++     for i in 0..<300:
++         var a: []u8 = make_u8(i % 9 + 1)
++         var b: []i32 = make_i32(i % 5 + 1)
++         a[0] = 7u8
++         b[0] = i
++         a[a.len - 1] = 9u8
++         b[b.len - 1] = i + 1
++         total += a[0] as Int + b[0] + a.len + b.len
++     var large: []i32 = make_i32(400000)
++     large[399999] = 5
++     return total + large[399999] + large[0]
++
++ func say(n: Int) -> Int
++ uses io, alloc, mem:
++     let text = "\(n)\n"
++     print(text)
++     return 0
++
++ func main() -> Int
++ uses io, alloc, mem:
++     for n in 0..<36:
++         var xs = fill(n)
++         var ys: []i32 = make_i32(n + 1)
++         ys[n] = 77
++         add(ys, xs, 5)
++         var from: []u8 = make_u8(n)
++         var to: []u8 = make_u8(n + 1)
++         to[n] = 99u8
++         for i in 0..<n:
++             from[i] = (i * 5 + 1) as u8
++         copy(to, from)
++         var bytes = 0
++         for j in 0..<n:
++             bytes = bytes * 3 % 65521 + to[j] as Int
++         clear(to, n)
++         for m in 0..<n:
++             bytes += to[m] as Int
++         say(dot(xs, xs) + sum(xs) * 7 + sum(ys) + bytes + to[n] as Int)
++     for k in 1..<6:
++         say(stride(1000, k))
++     say(modulo(5000))
++     say(calls(3000))
++     say(matrix())
++     say(slabs())
++     return 0
+: trap.t4
++ module trap
++
++ func sum(xs: borrow []i32, n: Int) -> Int
++ uses mem:
++     var total = 0
++     for i in 0..<n:
++         total += xs[i]
++     return total
++
++ func main() -> Int
++ uses io, alloc, mem:
++     var xs: []i32 = make_i32(19)
++     for i in 0..<19:
++         xs[i] = i
++     let first = "\(sum(xs, 19))\n"
++     print(first)
++     let last = "\(sum(xs, 20))\n"
++     print(last)
++     return 0
+$ tetra build --no-incremental -O0 -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -O1 -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -O2 -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -O3 -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -Os -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -O3 --cpu=native -o app loops.t4
+$ ./app
+} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
+$ tetra build --no-incremental -O0 -o app trap.t4
+$ ./app
+? 70
+" 171\n
+$ tetra build --no-incremental -O1 -o app trap.t4
+$ ./app
+? 70
+" 171\n
+$ tetra build --no-incremental -O2 -o app trap.t4
+$ ./app
+? 70
+" 171\n
+$ tetra build --no-incremental -O3 -o app trap.t4
+$ ./app
+? 70
+" 171\n
+$ tetra build --no-incremental -Os -o app trap.t4
+$ ./app
+? 70
+" 171\n
+$ tetra build --no-incremental -O3 --cpu=native -o app trap.t4
+$ ./app
+? 70
+" 171\n
+
+= A signed window needs its grant, a desktop and its own output file
+@ compiler/driver/materialize/surface_test.go TestTodexSurfaceWindow
+p window/Capsule.t4 @/compiler/driver/materialize/testdata/surface_window/Capsule.t4
+p window/main.t4 @/compiler/driver/materialize/testdata/surface_window/main.t4
+& XDG_CACHE_HOME={dir}/cache
+$ tetra build --emit=todex -o window.tdx window
+& XDG_CACHE_HOME={dir}/cache
+$ tetra run --sandbox=on window.tdx
+? 1
+- Signed Surface window
+! TSIR: the native sandbox does not support Surface
+$ tetra materialize window.tdx --target linux-x64 -o app
+f app
+: notes.txt
++ kept
+& XDG_CACHE_HOME={dir}/cache
+$ tetra build --emit=todex -o notes.txt window
+? 1
+' cannot replace output; use a fresh path for edited or unrelated files\n
+r notes.txt
+" kept\n
+~ window/Capsule.t4|    permission "surface"\n|
+& XDG_CACHE_HOME={dir}/cache
+$ tetra build --emit=todex -o denied.tdx window
+? 1
+! main.t4:9:22: 'surface': missing Capsule.t4 permission
+x denied.tdx
+
+= An executable keeps its arguments, pointers and read-only data
+@ compiler/link/linker/linux_process_entry_test.go TestLinuxProcessEntryPreservesArguments
+@ compiler/link/linker/linux_pie_test.go TestLinuxPIERebasesPointersInWritableData
+@ compiler/link/linker/dynamic_linux_test.go TestLinuxX64DynamicImportExecutesThroughPinnedSONAME
+@ compiler/link/linker/dynamic_linux_test.go TestLinuxX64DynamicImportKeepsDataFunctionRelocationsInDynamicCodeLayout
+@ compiler/link/linker/dynamic_linux_test.go TestLinuxX64DynamicImportReachesNOBITSRegionAtRuntime
+@ compiler/link/format/elf/immutable_segments_test.go TestImmutableSegmentV1NativeRDataWriteFaults
+@ compiler/link/format/elf/elf_test.go TestWriteELF64LinuxX64ReplacesRunningExecutable
+: image.t4
++ module image
++
++ import lib.core.cli as cli
++ import lib.core.io as io
++ import lib.core.os as os
++ import lib.core.os.environment as environment
++ import lib.core.wire as wire
++
++ var zero: [262144]Int
++ var chosen: Int = 23
++
++ extern "C":
++     func getppid() -> i32
++
++ func plus(x: Int) -> Int:
++     return x + 1
++
++ func twice(x: Int) -> Int:
++     return x * 2
++
++ func apply(f: fn(Int) -> Int, x: Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses io, alloc, mem, link:
++     unsafe:
++         if getppid() <= 0i32:
++             return 1
++     if zero[0] != 0 || zero[262143] != 0:
++         return 2
++     zero[262143] = chosen
++     if apply(plus, zero[262143]) + apply(twice, chosen) != 70:
++         return 3
++     var data = wire.allocate(64)
++     if environment.read("TETRA_FILTER_TEST\x00", data, 0, 15) != 3:
++         return 4
++     var arguments = core.make_u8(4096)
++     let length = os.args_into(arguments) as Int
++     var cursor = cli.after_program(arguments, length)
++     let first = cli.next(cursor, arguments, length)
++     let second = cli.next(cursor, arguments, length)
++     let last = cli.next(cursor, arguments, length)
++     if !cli.equals(arguments, first, "alpha") || !cli.equals(arguments, second, "two words"):
++         return 5
++     if last.kind != 0:
++         return 6
++     print("image ok\n")
++     return 0
+$ tetra build --no-incremental -o app image.t4
+& TETRA_FILTER_TEST=yes
+$ ./app alpha "two words"
+" image ok\n
+$ tetra build --no-incremental --no-pie -o app image.t4
+& TETRA_FILTER_TEST=yes
+$ ./app alpha "two words"
+" image ok\n
+$ tetra build --no-incremental -g -o app image.t4
+& TETRA_FILTER_TEST=yes
+$ ./app alpha "two words"
+" image ok\n
+$ tetra build --no-incremental -O2 --linker=lld -o app image.t4
+& TETRA_FILTER_TEST=yes
+$ ./app alpha "two words"
+" image ok\n
+$ tetra build --no-incremental --linker=cc -o app image.t4
+& TETRA_FILTER_TEST=yes
+$ ./app alpha "two words"
+" image ok\n
+: sealed.t4
++ module sealed
++
++ const TEXT: String = "constant text"
++
++ func main() -> Int
++ uses io, mem:
++     print("before\n")
++     unsafe:
++         let place = TEXT.ptr as *mut u8
++         place.write(90u8)
++     print(TEXT)
++     return 0
+$ tetra build --no-incremental -g -o sealed sealed.t4
+$ ./sealed
+? 139
+" before\n
+: live.t4
++ func main() -> Int
++ uses io, runtime:
++     print("live 1\n")
++     let _slept = core.sleep_ms(60000)
++     return 0
+$ tetra build -o live live.t4
+s live
+~ live.t4|live 1|next
+~ live.t4|60000|1
+$ tetra build -o live live.t4
+$ ./live
+" next\n
+
+= A test file keeps its own main, helpers and effects
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesIncludeCaseMetadata
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesStripTestDeclsForTempBuilds
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesDeclareEffectsForSyntheticFunctions
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesStripUserMainBeforeGeneratingRunnerMain
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesRetainTransitiveHelpersOnly
+@ compiler/tests/runtime/test_runner_test.go TestTestRunnerSourcesExcludeUnreachableIdentityBoundFunctions
+: unit_test.t4
++ module unit_test
++
++ const WANT: Int = 12
++
++ func base() -> Int:
++     return 4
++
++ func three_times(x: Int) -> Int:
++     return x * 3
++
++ func unused() -> Int
++ uses io:
++     print("never called\n")
++     return 1
++
++ async func async_answer() -> Int:
++     return 42
++
++ async func async_caller() -> Int:
++     return await async_answer()
++
++ func main() -> Int
++ uses io:
++     print("user entry\n")
++     return 9
++
++ test "helper chain":
++     expect three_times(base()) == WANT
++
++ test "own effects":
++     print("inside\n")
++     expect base() == 4
++
++ test "fails":
++     expect base() == 5
+$ tetra test unit_test.t4
+? 1
+> PASS helper chain
+> PASS own effects
+> expect failed: base() == 5
+> FAIL fails (exit code 1)
+> Tetra tests: 2/3 passed
+- user entry
+- async_caller
+$ tetra test --format=json unit_test.t4
+? 1
+> "function_name": "__tetra_test_0_helper_chain"
+> "function_name": "__tetra_test_1_own_effects"
+> "function_name": "__tetra_test_2_fails"
+> "exit_code": 1
+$ tetra run unit_test.t4
+? 9
+" user entry\n
+
+= Web and WASI modules grow memory and name their functions
+@ compiler/codegen/backend/wasmcore/execution_test.go TestWasmTargetsGrowAndNameFunctions
+: big.t4
++ module big
++
++ func mixture(a: f32, b: f64) -> Int:
++     if a * 2.0f32 == 3.0f32 && b + 0.5 == 3.0:
++         return 1
++     return 0
++
++ func main() -> Int
++ uses io, alloc, mem:
++     var a = core.make_u8(140000)
++     a[139999] = mixture(1.5f32, 2.5) as u8
++     if a[139999] == 1u8 && a[139998] == 0u8:
++         print("grown\n")
++         return 0
++     return 1
+$ tetra run --target wasm32-wasi -O0 big.t4
+" grown\n
+$ tetra build --target wasm32-wasi -O0 -o module.wasm big.t4
+r module.wasm
+> big.mixture
+> big.main
+$ tetra run --target wasm32-web -O0 big.t4
+" grown\n
+$ tetra build --target wasm32-web -O0 -o module.wasm big.t4
+r module.wasm
+> big.mixture
+> big.main
+$ tetra run --target wasm32-wasi -O3 big.t4
+" grown\n
+$ tetra build --target wasm32-wasi -O3 -o module.wasm big.t4
+r module.wasm
+> big.mixture
+> big.main
+$ tetra run --target wasm32-web -O3 big.t4
+" grown\n
+$ tetra build --target wasm32-web -O3 -o module.wasm big.t4
+r module.wasm
+> big.mixture
+> big.main
+~ big.t4|a[139999] = mixture|a[mixture(1.0f32, 2.5) + 140000] = mixture
+$ tetra run --target wasm32-wasi big.t4
+? 1
+! big.main
+$ tetra run --target wasm32-web big.t4
+? 1
+! big.main
+
+= A refused native heap allocation ends with its diagnostic
+@ compiler/codegen/backend/linux_x64/process_heap_failure_diagnostic_linux_amd64_test.go TestCodegenObjectLinuxX64ProcessHeapMmapFailureIsDiagnostic
+: limited.t4
++ // limited PROGRAM: run it with a 256 MiB address space.
++ module limited
++
++ import lib.sys.linux as linux
++ import link.tool as tool
++ import runtime.host as host
++
++ var limits: [2]u64
++
++ func main() -> Int
++ uses io:
++     host.read_args()
++     limits[0] = 268435456u64
++     limits[1] = 268435456u64
++     unsafe:
++         let rc = linux.syscall4(302u64, 0u64, 9u64, limits.ptr as u64, 0u64)
++         if rc != 0i64:
++             return 1
++     tool.reset()
++     tool.option("", host.argument_view(host.next_arg(0)))
++     return tool.exec(false)
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
+: huge.t4
++ func main() -> Int
++ uses io, alloc, mem:
++     var a = core.make_u8(400000000)
++     a[399999999] = 1u8
++     print("allocated\n")
++     return a[399999999] as Int
+$ tetra build --no-incremental -o huge huge.t4
+$ ./limited ./huge
+? 2
+- allocated
+! tetra: out of memory
+$ tetra build --no-incremental --legacy-memory-runtime -o huge huge.t4
+$ ./limited ./huge
+? 2
+- allocated
+' tetra: process heap mmap allocation failed\n
+$ ./huge
+? 1
+" allocated\n

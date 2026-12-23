@@ -134,12 +134,12 @@ uses io:
 
 pub func finish() -> Int
 uses io:
-    return t.require(cursor == s.text(suites).len && roster == 34, "incomplete suite roster")
+    return t.require(cursor == s.text(suites).len && roster == 35, "incomplete suite roster")
 
 pub func start() -> Int
 uses io, link:
     suites = paths.read(s.literal("testdata/selfhost/suites.entries"))
-    let pin = "396097e5d1e71ad255edcf10221c04243976bb8e0c55848d9aeda55d096ed215"
+    let pin = "2d07e7a7cff03046a49b1d4b84d3fa58a8bfef5bf93b6b304b3d7b2e77e868e3"
     t.require(s.is(content.hash(s.text(suites)), pin), "suite roster changed")
     let expected = w.text_view("PASS one\nPASS two\n")
     t.require(complete(expected, expected) && !complete(w.text_view(""), expected) &&

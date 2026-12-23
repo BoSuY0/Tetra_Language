@@ -99,7 +99,33 @@ uses io:
     var doc = data.allocate(bytes.len)
     if !wire.put_view(doc.body, 0, bytes) || data.parse(doc, bytes.len) != 0:
         host.fail("invalid structured document")
+    for i in 0..<doc.count:
+        if data.token(doc, i).kind == codec.OBJECT:
+            distinct(doc, i)
     return doc
+
+// A repeated key leaves the meaning of a document to its reader.
+func distinct(doc: borrow data.Document, object: Int) -> Int
+uses io:
+    let end = data.token(doc, object).next
+    var i = object + 1
+    while i < end:
+        let key = data.string(doc, i)
+        var j = object + 1
+        while j < i:
+            let prior = data.string(doc, j)
+            if key.len == prior.len && bin.compare(key, prior) == 0 ||
+               (escaped(key) || escaped(prior)) && text(doc, i) == text(doc, j):
+                return host.fail("duplicate key in structured document")
+            j = data.token(doc, j + 1).next
+        i = data.token(doc, i + 1).next
+    return end
+
+func escaped(s: wire.View) -> Bool:
+    for i in 0..<s.len:
+        if wire.view_byte(s, i) == 92:
+            return true
+    return false
 
 pub func members(doc: borrow data.Document, i: Int) -> Int:
     let obj = data.token(doc, i)
@@ -178,6 +204,46 @@ uses io:
         n = n * 10i64 + digit
         k += 1
     return n
+
+// An optional field that this program does not use still has a fixed type.
+pub func whole(doc: borrow data.Document, i: Int, key: borrow String) -> Int
+uses io:
+    let index = data.field(doc, i, key)
+    let t = data.token(doc, index)
+    if index == -1 || t.kind == codec.NULL:
+        return 0
+    if t.kind != codec.NUMBER:
+        return host.fail("expected an integer field")
+    let limit = "9223372036854775807"
+    var k = t.start
+    let negative = wire.byte_at(doc.body, k) == 45
+    if negative:
+        k += 1
+    let size = t.end - k
+    var order: Int = 0
+    for n in 0..<size:
+        let c = wire.byte_at(doc.body, k + n)
+        if c < 48 || c > 57:
+            return host.fail("expected an integer field")
+        if order == 0 && size == limit.len:
+            order = c - limit[n] as Int
+            if n + 1 == size && negative:
+                order -= 1
+    if size > limit.len || order > 0:
+        return host.fail("integer field exceeds 64 bits")
+    return index
+
+// Check the numeric fields of a trust snapshot, including unused ones.
+pub func snapshot(doc: borrow data.Document) -> Int
+uses io:
+    whole(doc, 0, "generated_at_unix")
+    whole(doc, 0, "record_count")
+    let list = array(doc, 0, "capsules")
+    var i = list + 1
+    while list >= 0 && i < data.token(doc, list).next:
+        whole(doc, i, "trust_score")
+        i = data.token(doc, i).next
+    return list
 
 pub func digits(n: i64) -> Int:
     if n >= 10i64:

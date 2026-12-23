@@ -181,6 +181,7 @@ uses io, link:
     suite("backend_controls", "PASS matched allocation profiles", true, 0, 0)
     suite("native_numbers", "PASS 705 elementary functions", false, 0, 0)
     suite("native_unicode", "PASS 91707 bidi", false, 0, 0)
+    suite("native_toon", "PASS 176 decoded", false, 0, 0)
     suite("native_obligations", "PASS public obligations", false, 0, 0)
     suite("native_actor_net", "PASS actor packets", true, 0, 0)
     suite("native_services", "PASS local PostgreSQL queries", true, 0, 0)
@@ -190,7 +191,7 @@ uses io, link:
     checks.finish()
     t.log("required suites", count)
     t.log("completed suites", passed)
-    t.require(count == 34 && passed == count, "incomplete or failed native CI")
+    t.require(count == 35 && passed == count, "incomplete or failed native CI")
     t.require(coverage_closed, "migration incomplete: unresolved coverage obligations")
     print("PASS native Linux x64 CI\n")
     return 0

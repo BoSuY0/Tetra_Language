@@ -60,6 +60,7 @@ uses io:
         let schema = doc.required(d, 0, "schema")
         if !str.is(schema, "tetra.eco.trust-snapshot.v1"):
             return host.fail("expected a trust snapshot")
+        doc.snapshot(d)
         digest = doc.field(d, 0, "lock_sha256")
         if digest != 0:
             doc.sha256(digest)

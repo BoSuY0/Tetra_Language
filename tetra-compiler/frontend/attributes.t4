@@ -203,8 +203,21 @@ uses io:
 pub func runtime_export(id: Int) -> Bool:
     return names[id] != 0 && lex.prefix(names[id], "\"__tetra_")
 
+// Entry points of the compiler-owned Island provider never come from source.
+func island_entry(t: Int) -> Bool:
+    if lex.prefix(t, "__tetra_memrt_island_backing_"):
+        return lex.eq(t, "__tetra_memrt_island_backing_open_v1") ||
+            lex.eq(t, "__tetra_memrt_island_backing_close_v1")
+    return lex.prefix(t, "__tetra_island_") && (lex.eq(t, "__tetra_island_new_v2") ||
+        lex.eq(t, "__tetra_island_new_debug_v2") || lex.eq(t, "__tetra_island_make_v2") ||
+        lex.eq(t, "__tetra_island_reset_v2") || lex.eq(t, "__tetra_island_drop_v2") ||
+        lex.eq(t, "__tetra_island_close_retry_v2") || lex.eq(t, "__tetra_island_owner_bind_v1"))
+
 pub func validate(id: Int, head: Int) -> Int
 uses io:
+    if sym.kind(id) == 3 && island_entry(sym.token(id)):
+        let message = "compiler-private Island symbol cannot be declared in source"
+        return lex.error(sym.token(id), message)
     if flags[id] & EXPORT == 0:
         return id
     let t = names[id]
