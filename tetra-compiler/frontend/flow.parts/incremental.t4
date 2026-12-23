@@ -481,7 +481,8 @@ uses io:
         return 0
     if host.target_id() != 1 || host.mesh() || host.kernel() ||
        host.native_object() || host.object() || host.tsir() || host.materializing() ||
-       host.debug() || host.profiling() || reports.requested() || host.length() > 12000000 ||
+       host.debug() || host.memory_holders() || host.profiling() || reports.requested() ||
+       host.length() > 12000000 ||
        analysis.active() && !analysis.diagnostics_only() || !inputs.cache_ready():
         if host.force_units():
             return host.fail("incremental units unavailable for this configuration")

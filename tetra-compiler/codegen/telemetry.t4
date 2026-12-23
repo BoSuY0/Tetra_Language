@@ -2,17 +2,23 @@
 // a JSON-quoted program name. Inline data is read-only, even for PIE images.
 module codegen.telemetry
 
+import frontend.catalog as catalog
+import frontend.lexer as lex
 import ir.allocator as allocator
+import ir.code as ir
 import lib.core.wire as wire
 import link.fixups as links
 import link.image as bin
 import link.json as json
+import runtime.diagnostic as diagnostic
 import runtime.files as files
 import runtime.host as host
 import sema.symbols as sym
 
 var filename: [4096]u8
 var size: Int
+var address_slot: Int
+var rows: Int
 
 pub func configure(path: wire.View) -> Int
 uses io:
@@ -28,6 +34,108 @@ func push(target: Int) -> Int:
     bin.triple(0x48, 0x8d, 0x05)
     links.relative(target)
     return bin.byte0(0x50)
+
+// Tell the list of memory holders where the source table is, before the first allocation.
+// Then start the thread that waits for a request, if it got a stack.
+pub func start() -> Int:
+    if allocator.opening() == 0:
+        return bin.pos()
+    bin.triple(0x48, 0x8d, 0x05)
+    address_slot = bin.word(0)
+    bin.pair(0x50, 0xe8)
+    links.fix(sym.value(allocator.opening()))
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.byte0(8)
+    // test rax, rax; jz done; mov rsi, rax; xor edx, edx; xor r10d, r10d; xor r8d, r8d
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.byte0(0x74)
+    let done = bin.byte0(0)
+    bin.triple(0x48, 0x89, 0xc6)
+    bin.pair(0x31, 0xd2)
+    bin.triple(0x45, 0x31, 0xd2)
+    bin.triple(0x45, 0x31, 0xc0)
+    // CLONE_VM, CLONE_FS, CLONE_FILES, CLONE_SIGHAND, CLONE_THREAD and CLONE_SYSVSEM
+    bin.byte0(0xbf)
+    bin.word(0x50f00)
+    bin.byte0(0xb8)
+    bin.word(56)
+    bin.pair(0xf, 5)
+    // test eax, eax; jnz done; xor ebp, ebp; call wait; ud2
+    bin.pair(0x85, 0xc0)
+    bin.pair(0x75, 9)
+    bin.pair(0x31, 0xed)
+    bin.byte0(0xe8)
+    links.fix(sym.value(allocator.waiting()))
+    bin.pair(0xf, 0xb)
+    return bin.put(done - 1, bin.pos() - done)
+
+func text(row: Int, field: Int, base: Int, value: wire.View) -> Int:
+    bin.patch(row + field * 4, bin.pos() - base)
+    bin.patch(row + field * 4 + 4, value.len)
+    return bin.append(value)
+
+// Operations that became part of an earlier one have no position of their own.
+func position(first: Int, last: Int) -> Int
+uses io:
+    var i = first
+    var at = -1
+    while i < last:
+        let line = ir.line(i)
+        if line > 0 && links.offset(i) > at:
+            at = links.offset(i)
+            bin.word(at)
+            bin.word(line)
+            rows += 1
+        i += 1
+    return rows
+
+// The functions and source lines of the final code. All offsets count from the start of the
+// table or of the image, so the list can name a return address in any image position.
+pub func finish() -> Int
+uses io:
+    if allocator.opening() == 0:
+        return bin.pos()
+    let base = bin.align(8)
+    bin.patch(address_slot, base - address_slot - 4)
+    var functions = 1
+    var i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            functions += 1
+        i += 1
+    bin.word(0x444c4f48)
+    bin.word(base)
+    bin.word(functions - 1)
+    let table = bin.word(0)
+    bin.fill_to(base + 32 + functions * 32)
+    var row = base + 32
+    i = 0
+    while i < ir.pc():
+        let id = ir.aux(i)
+        let token = sym.token(id)
+        bin.patch(row, links.offset(i))
+        text(row, 2, base, host.view(lex.begin(token), lex.end(token) - lex.begin(token)))
+        text(row, 4, base, diagnostic.filename(lex.begin(token)))
+        if catalog.runtime_provider(sym.owner(id)):
+            bin.patch(row + 24, 1)
+        row += 32
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+    bin.patch(row, links.offset(i))
+    bin.align(4)
+    bin.patch(table, (bin.pos() - base) / 4)
+    row = base + 32
+    i = 0
+    while i < ir.pc():
+        let first = i
+        bin.patch(row + 4, rows)
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        position(first, i)
+        row += 32
+    return bin.patch(row + 4, rows)
 
 pub func flush() -> Int:
     if allocator.flush() == 0:

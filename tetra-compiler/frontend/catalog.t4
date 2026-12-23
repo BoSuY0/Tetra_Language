@@ -78,6 +78,7 @@ var required: [512]Int
 var heap_unit: Int
 var process_heap: Bool
 var counter_unit: Int
+var buffer_pool: Int
 var fault_unit: Int
 var signal_part: Bool
 var presenters: [512]u8
@@ -172,6 +173,11 @@ pub func allocator_unit() -> Int:
 
 pub func telemetry_unit() -> Int:
     return counter_unit
+
+// The null pointer that lib.core.wire declares for the state of its buffer pool. In a Linux
+// x64 image it is the address of 16 zeroed words that change only through atomic exchanges.
+pub func pool() -> Int:
+    return buffer_pool
 
 pub func trace_unit() -> Int:
     return fault_unit
@@ -1370,6 +1376,9 @@ uses io:
     let id = sym.declare(unit, name, category, exported)
     if attrs.pending():
         attrs.attach(id)
+    if category == 1 && lex.eq(name, "POOL") && imported(unit, "lib.core.wire") &&
+       host.target_id() == 1 && !host.tsir():
+        buffer_pool = id
     if category == 1 && lex.accept("="):
         if lex.eq(word, "const") && lex.eq(lex.at(), "["):
             return constant_table(id, 0, 0)
@@ -1823,9 +1832,15 @@ pub func telemetry() -> Int
 uses io:
     sym.enter(0)
     unit = total
-    counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
-    let stats_pin = "42c2515812605b1fd428bd91eabe53f9113726d6c45478d875f1046d5d13c57d"
-    let source = host.verified("tetra-compiler/runtime/telemetry.t4", stats_pin)
+    var path = "tetra-compiler/runtime/telemetry.t4"
+    var stats_pin = "bda5d70e2515252c43ccd38feeb9aa5998f6a13889996de7ccae3049bdb8b2ae"
+    if host.memory_holders():
+        counter_unit = runtime_module("tetra-compiler/runtime/holders", "holders", 7)
+        path = "tetra-compiler/runtime/holders.t4"
+        stats_pin = "53f9dedb2cfe10547ab8443e6580293f9369f5f34d834388565b93b6924cc1f2"
+    else:
+        counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
+    let source = host.verified(path, stats_pin)
     manifest.generated(counter_unit)
     register(source)
     declare_module(counter_unit)
@@ -1841,7 +1856,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "f90eeff608227b99b3908e19f3d39601aa7660a1d4021c064990b7e9dccc9d1c"
+    let heap_pin = "2b185f931e70f850c3a645d735ccc117ff29a8476b403f6ac26dcb160f5d1be9"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

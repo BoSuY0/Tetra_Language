@@ -20,7 +20,7 @@ var fd: Int
 
 // Charges include the descriptor in a slice allocation. Mapping statistics
 // include page rounding but exclude actor stacks and the executable itself.
-pub func heap_event(kind: Int, bytes: usize) -> Int:
+pub func heap_event(kind: Int, bytes: usize, address: usize) -> Int:
     if kind == 1 || kind == 2:
         allocations += 1usize
         active += bytes

@@ -32,9 +32,8 @@ uses io, runtime:
         if token.status != 0 || r.next(q, cap).token != token.token:
             return 4
         var address = dns.step(lookup, r.now(q))
-        if i == 2:
-            if address.status != dns.PENDING:
-                return 11
+        // The reply with another id comes first. The right one may arrive before the step ends.
+        if i == 2 && address.status == dns.PENDING:
             let again = r.watch(q, 1, dns.descriptor(lookup), address.interest, lookup.until)
             if again.status != 0 || r.next(q, cap).token != again.token:
                 return 12

@@ -7,6 +7,7 @@ import codegen.addressing as addressing
 import codegen.owner as owner
 import codegen.storage as storage
 import codegen.sysv as sysv
+import codegen.telemetry as telemetry
 import codegen.win64 as win
 import frontend.attributes as attrs
 import frontend.constants as constants
@@ -59,8 +60,10 @@ uses io:
     let start = bin.align(16)
     if host.start_symbol():
         abi.initialize()
+        telemetry.start()
         bin.byte0(0xe8)
         links.fix(sym.value(sym.entry()))
+        telemetry.flush()
         bin.triple(0x89, 0xc7, 0xb8)
         bin.word(231)
         bin.pair(0xf, 5)

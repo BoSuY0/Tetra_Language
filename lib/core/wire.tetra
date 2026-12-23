@@ -18,6 +18,40 @@ pub struct View:
     pub data: *const u8
     pub len: Int
 
+// The unit of clearing in the pool, as large as its smallest block.
+struct Line:
+    words: [8]usize
+
+// Buffers of up to one page share chunks of memory instead of taking a mapping each.
+// A chunk holds blocks of one size, and one bit per block says that the block is taken.
+// Every change of these bits is one atomic exchange. There is no lock that a stopped
+// thread, a signal handler or a forked child could wait for.
+// A free block holds zeroes. Chunks stay mapped, their unused pages go back to Linux.
+const POOLED: Int = 4096
+const PAGE: Int = 4096
+const CHUNK: Int = 262144
+const SMALLEST: Int = 6
+const MADVISE: Int = 28
+const MADV_DONTNEED: Int = 4
+// Words in the head of a chunk: 0 is the next chunk of the ring, FIRST the first group that may
+// have a free block, ZEROES a line for clearing. From TAKEN on there is one bit per block, in
+// groups of 64 blocks.
+const FIRST: Int = 1
+const ZEROES: Int = 8
+const TAKEN: Int = 16
+// Chunks to look at before a new one joins the ring. The next search goes on from there.
+const SEARCH: Int = 32
+
+// Words of the pool: one chunk of the ring of each block size, and the group of each block
+// size that became free last and keeps its pages.
+const RINGS: Int = 0
+const RESTING: Int = 8
+
+// The compiler replaces this null pointer by the address of 16 zeroed words. All threads
+// share them, so they change only through swap or by a store that may get lost. If a compiler
+// leaves the pointer null, every buffer has a mapping of its own.
+const POOL: ptr = 0
+
 pub func text_view(value: borrow String) -> View:
     unsafe:
         return View(data: value.ptr as *const u8, len: value.len)
@@ -58,6 +92,13 @@ pub func empty() -> Buffer:
     let nil: ptr = 0
     return Buffer(base: nil, size: 0, status: -linux.EINVAL)
 
+// A program built with --memory-holders records each open buffer, of size 0 when it closes.
+func note(base: usize, size: Int) -> Int
+uses io:
+    return 0
+
+// The new bytes are zero. A buffer of up to 4096 bytes is aligned to the next power of two,
+// at least 64, and shares its pages with others. A larger one has its own pages.
 // Close each successful buffer once. Do not copy an open buffer.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func allocate(size: Int) -> Buffer
@@ -65,11 +106,17 @@ uses io:
     let nil: ptr = 0
     if size <= 0:
         return empty()
-    let protection = (linux.PROT_READ | linux.PROT_WRITE) as u64
-    let flags = (linux.MAP_PRIVATE | linux.MAP_ANONYMOUS) as u64
-    let result = linux.mmap(0usize, size as usize, protection, flags, -1i64, 0u64)
+    if size <= POOLED && POOL != nil:
+        let block = take(size)
+        if block < 0i64:
+            return Buffer(base: nil, size: 0, status: block as Int)
+        note(block as usize, size)
+        unsafe:
+            return Buffer(base: block as ptr, size: size, status: 0)
+    let result = map(size as usize)
     if result < 0i64:
         return Buffer(base: nil, size: 0, status: result as Int)
+    note(result as usize, size)
     unsafe:
         return Buffer(base: result as ptr, size: size, status: 0)
 
@@ -80,7 +127,12 @@ uses io:
     if buffer.base == nil:
         return 0
     unsafe:
-        let result = linux.munmap(buffer.base as usize, buffer.size as usize)
+        var result: i64 = 0i64
+        note(buffer.base as usize, 0)
+        if buffer.size <= POOLED && POOL != nil:
+            result = give(buffer.base as usize, buffer.size) as i64
+        else:
+            result = linux.munmap(buffer.base as usize, buffer.size as usize)
         if result == 0i64:
             buffer.base = nil
             buffer.size = 0

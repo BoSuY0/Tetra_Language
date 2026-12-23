@@ -1,0 +1,532 @@
+// The places that hold memory, for programs built with --memory-holders on Linux x64. Each
+// heap block and each buffer of lib.core.wire counts for the chain of calls that led to it.
+// The list goes to standard error when the program ends and after SIGURG. A thread waits for
+// this signal, so it interrupts no system call of the program. A forked child has no such
+// thread. There the list comes with one of the next events.
+// The heap calls this module under its lock. Nothing here uses the language heap.
+module runtime.holders
+
+// Words of a place: hash of its calls, bytes and blocks in use, both at the last mark of the
+// peak, blocks in total, two spare words and the return addresses of its calls.
+const DEPTH: Int = 12
+const PLACE: Int = 20
+const CALLS: Int = 8
+const PLACES: Int = 16384
+const INDEX: Int = 32768
+// Words of a block: address, bytes and place.
+const BLOCK: Int = 3
+const SHOWN: Int = 16
+const STACK: usize = 8388608usize
+const URGENT: usize = 4194304usize
+// Words of 32 bits in the source table: magic, position in the image, functions, first row
+// and rows. A function has its start, first row, name, file and a mark for the runtime.
+const HEAD: Int = 8
+const FUNCTION: Int = 8
+
+var source: usize
+var places: usize
+var index: usize
+var count: Int
+var blocks: usize
+var room: usize
+var held: usize
+var active: usize
+var peak: usize
+var mark: usize
+var events: usize
+var failed: Bool
+var gate: [1]u64
+var calls: [12]usize
+var signals: [1]usize
+var instant: [2]usize
+var order: [16]Int
+var buffer: [8192]u8
+var used: Int
+
+func word(base: usize, at: Int) -> *mut usize:
+    unsafe:
+        let words = base as *mut usize
+        return words.offset(at as isize)
+
+func load(base: usize, at: Int) -> usize
+uses mem:
+    unsafe:
+        return word(base, at).read()
+
+func store(base: usize, at: Int, value: usize) -> void
+uses mem:
+    unsafe:
+        word(base, at).write(value)
+
+func half(base: usize, at: Int) -> Int
+uses mem:
+    unsafe:
+        let words = base as *const u32
+        return words.offset(at as isize).read() as Int
+
+func map(bytes: usize) -> usize
+uses io:
+    let base = core.heap_syscall(9, 0, bytes, 3, 34, -1, 0)
+    if base <= 0i64:
+        failed = true
+        return 0usize
+    return base as usize
+
+// Prepare the list and return the end of a stack for the thread that waits.
+pub func begin(table: usize) -> usize
+uses io, mem:
+    source = table
+    signals[0] = URGENT
+    unsafe:
+        core.heap_syscall(14, 0, signals.ptr, 0, 8)
+    places = map((PLACES * PLACE * 8) as usize)
+    index = map((INDEX * 8) as usize)
+    room = 4096usize
+    blocks = map(room * 24usize)
+    let stack = map(65536usize)
+    if failed:
+        return 0usize
+    return stack + 65536usize
+
+func mix(value: usize) -> usize:
+    let product = value * (0x1e3779b97f4a7c15u64 as usize)
+    return product ^ product >> 29usize
+
+// The return addresses lie behind the saved frame pointers. Stop at the first pointer that
+// does not lead further up in the same stack.
+func collect(frame: usize) -> usize
+uses mem:
+    var at = frame
+    var hash = 1usize
+    var i = 0
+    while i < DEPTH:
+        calls[i] = 0usize
+        if at != 0usize:
+            calls[i] = load(at, 1)
+            hash = mix(hash ^ calls[i])
+            let next = load(at, 0)
+            if next <= at || next - at > STACK || next & 7usize != 0usize:
+                at = 0usize
+            else:
+                at = next
+        i += 1
+    if hash == 0usize:
+        return 1usize
+    return hash
+
+// The place of the current event. All places after the last free one share its row.
+func place(frame: usize) -> Int
+uses mem:
+    let hash = collect(frame)
+    var slot = (hash & (INDEX - 1) as usize) as Int
+    while true:
+        let known = load(index, slot) as Int
+        if known == 0:
+            break
+        if load(places, (known - 1) * PLACE) == hash:
+            return known - 1
+        slot = slot + 1 & INDEX - 1
+    if count == PLACES:
+        return PLACES - 1
+    let at = count * PLACE
+    store(places, at, hash)
+    var i = 0
+    while i < DEPTH:
+        store(places, at + CALLS + i, calls[i])
+        i += 1
+    count += 1
+    store(index, slot, count as usize)
+    return count - 1
+
+func slot_of(address: usize) -> usize:
+    return mix(address) & room - 1usize
+
+func find(address: usize) -> usize
+uses mem:
+    var slot = slot_of(address)
+    while true:
+        let known = load(blocks, slot as Int * BLOCK)
+        if known == address || known == 0usize:
+            return slot
+        slot = slot + 1usize & room - 1usize
+    return 0usize
+
+func put(address: usize, bytes: usize, owner: usize) -> Int
+uses mem:
+    let at = find(address) as Int * BLOCK
+    store(blocks, at, address)
+    store(blocks, at + 1, bytes)
+    store(blocks, at + 2, owner)
+    return 0
+
+func widen() -> Bool
+uses io, mem:
+    let old = blocks
+    let size = room
+    let wide = map(size * 48usize)
+    if wide == 0usize:
+        return false
+    blocks = wide
+    room = size * 2usize
+    var i = 0
+    while i as usize < size:
+        let address = load(old, i * BLOCK)
+        if address != 0usize:
+            put(address, load(old, i * BLOCK + 1), load(old, i * BLOCK + 2))
+        i += 1
+    core.heap_syscall(11, old, size * 24usize)
+    return true
+
+func change(at: Int, field: Int, bytes: usize, more: Bool) -> Int
+uses mem:
+    let row = at * PLACE + field
+    if more:
+        store(places, row, load(places, row) + bytes)
+        store(places, row + 1, load(places, row + 1) + 1usize)
+    else:
+        store(places, row, load(places, row) - bytes)
+        store(places, row + 1, load(places, row + 1) - 1usize)
+    return row
+
+func add(bytes: usize, address: usize, frame: usize) -> Int
+uses io, mem:
+    let at = find(address)
+    if load(blocks, at as Int * BLOCK) == address:
+        // A scratch page grows under the place that opened it.
+        let row = at as Int * BLOCK
+        store(blocks, row + 1, load(blocks, row + 1) + bytes)
+        let owner = load(blocks, row + 2) as Int * PLACE + 1
+        store(places, owner, load(places, owner) + bytes)
+    else:
+        if held * 2usize >= room && !widen():
+            return 0
+        let owner = place(frame)
+        put(address, bytes, owner as usize)
+        held += 1usize
+        change(owner, 1, bytes, true)
+        let total = owner * PLACE + 5
+        store(places, total, load(places, total) + 1usize)
+    active += bytes
+    if peak < active:
+        peak = active
+    if active > mark + mark / 16usize:
+        mark = active
+        var i = 0
+        while i < count:
+            let row = i * PLACE
+            store(places, row + 3, load(places, row + 1))
+            store(places, row + 4, load(places, row + 2))
+            i += 1
+    return 1
+
+// Close the gap, so that a search never stops before a block that it should find.
+func remove(address: usize) -> Int
+uses mem:
+    var hole = find(address)
+    let row = hole as Int * BLOCK
+    if load(blocks, row) != address:
+        return 0
+    let bytes = load(blocks, row + 1)
+    change(load(blocks, row + 2) as Int, 1, bytes, false)
+    active -= bytes
+    held -= 1usize
+    var next = hole
+    while true:
+        next = next + 1usize & room - 1usize
+        let from = next as Int * BLOCK
+        let known = load(blocks, from)
+        if known == 0usize:
+            break
+        let home = slot_of(known)
+        if (next - home & room - 1usize) >= (next - hole & room - 1usize):
+            let to = hole as Int * BLOCK
+            store(blocks, to, known)
+            store(blocks, to + 1, load(blocks, from + 1))
+            store(blocks, to + 2, load(blocks, from + 2))
+            hole = next
+    store(blocks, hole as Int * BLOCK, 0usize)
+    return 1
+
+// Heap events come under the heap lock, but buffers of lib.core.wire have none.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func swap(old: u64, new: u64) -> u64
+uses io:
+    var seen: u64 = 0u64
+    unsafe:
+        asm(
+            "lock cmpxchg [{0}], {1}",
+            in(reg) gate.ptr as u64,
+            in(reg) new,
+            in("rax", old),
+            lateout("rax", seen),
+            options(nostack, volatile)
+        )
+    return seen
+
+func enter() -> Int
+uses io:
+    while swap(0u64, 1u64) != 0u64:
+        core.heap_syscall(24)
+    return 1
+
+func record(bytes: usize, address: usize, frame: usize) -> Int
+uses io, mem:
+    enter()
+    if bytes != 0usize:
+        add(bytes, address, frame)
+    else:
+        remove(address)
+    events += 1usize
+    if events & 63usize == 0usize:
+        unsafe:
+            if core.heap_syscall(128, signals.ptr, 0, instant.ptr, 8) == 23i64:
+                report(false)
+    swap(1u64, 0u64)
+    return 0
+
+pub func wait() -> Int
+uses io, mem:
+    unsafe:
+        var signal = core.heap_syscall(128, signals.ptr, 0, 0, 8)
+        while signal == 23i64 || signal == -4i64:
+            if signal == 23i64:
+                enter()
+                report(false)
+                swap(1u64, 0u64)
+            signal = core.heap_syscall(128, signals.ptr, 0, 0, 8)
+        core.heap_syscall(60, 0)
+    return 0
+
+// Kinds 1 and 2 give a block, 3 and 4 take it back. The others concern whole pages. The
+// compiler adds the frame of the function that reports the event.
+pub func heap_event(kind: Int, bytes: usize, address: usize, frame: usize) -> Int
+uses io, mem:
+    if failed || source == 0usize || kind > 4:
+        return 0
+    if kind > 2:
+        return record(0usize, address, frame)
+    return record(bytes, address, frame)
+
+pub func note(address: usize, size: Int, frame: usize) -> Int
+uses io, mem:
+    if failed || source == 0usize:
+        return 0
+    return record(size as usize, address, frame)
+
+pub func actor_event(slot: Int, kind: Int, bytes: Int) -> Int:
+    return 0
+
+func submit() -> Int
+uses io, mem:
+    var done = 0
+    unsafe:
+        while done < used:
+            let data = buffer.ptr as usize + done as usize
+            let n = core.heap_syscall(1, 2, data, used - done)
+            if n <= 0i64 && n != -4i64:
+                break
+            if n > 0i64:
+                done += n as Int
+    used = 0
+    return done
+
+func put_byte(value: Int) -> Int
+uses io, mem:
+    if used == 8192:
+        submit()
+    buffer[used] = value as u8
+    used += 1
+    return used
+
+func text(value: borrow String) -> Int
+uses io, mem:
+    var i = 0
+    while i < value.len:
+        put_byte(value[i] as Int)
+        i += 1
+    return i
+
+func decimal(value: usize, width: Int) -> Int
+uses io, mem:
+    var digits = 1
+    var rest = value
+    while rest >= 10usize:
+        rest = rest / 10usize
+        digits += 1
+    var i = digits
+    while i < width:
+        put_byte(32)
+        i += 1
+    while digits > 0:
+        var scale = 1usize
+        i = 1
+        while i < digits:
+            scale = scale * 10usize
+            i += 1
+        put_byte(48 + (value / scale % 10usize) as Int)
+        digits -= 1
+    return 0
+
+func size(bytes: usize, width: Int) -> Int
+uses io, mem:
+    if bytes < 10240usize:
+        decimal(bytes, width)
+        text(" B")
+        if width > 1:
+            text("  ")
+        return 0
+    if bytes < 10485760usize:
+        decimal((bytes + 512usize) / 1024usize, width)
+        return text(" KiB")
+    decimal((bytes + 524288usize) / 1048576usize, width)
+    return text(" MiB")
+
+func number(amount: usize, width: Int) -> Int
+uses io, mem:
+    decimal(amount, width)
+    if amount != 1usize:
+        return text(" blocks")
+    text(" block")
+    if width > 1:
+        put_byte(32)
+    return 0
+
+func quote(offset: Int, length: Int) -> Int
+uses io, mem:
+    unsafe:
+        let bytes = (source + offset as usize) as *const u8
+        var i = 0
+        while i < length:
+            put_byte(bytes.offset(i as isize).read() as Int)
+            i += 1
+    return length
+
+// Write the function and line of a return address. Frames of the heap itself have a mark.
+func call(address: usize, first: Bool) -> Bool
+uses io, mem:
+    let origin = source - half(source, 1) as usize
+    if address <= origin || address - origin > 0x7fffffffusize:
+        return false
+    let at = (address - origin) as Int - 1
+    var low = 0
+    var high = half(source, 2)
+    while high - low > 1:
+        let middle = (low + high) / 2
+        if half(source, HEAD + middle * FUNCTION) <= at:
+            low = middle
+        else:
+            high = middle
+    let entry = HEAD + low * FUNCTION
+    if half(source, entry) > at || half(source, entry + 6) != 0 ||
+       at >= half(source, HEAD + half(source, 2) * FUNCTION):
+        return false
+    var row = half(source, entry + 1)
+    var last = half(source, entry + FUNCTION + 1)
+    while last - row > 1:
+        let middle = (row + last) / 2
+        if half(source, half(source, 3) + middle * 2) <= at:
+            row = middle
+        else:
+            last = middle
+    if !first:
+        text(" < ")
+    quote(half(source, entry + 2), half(source, entry + 3))
+    text(" (")
+    quote(half(source, entry + 4), half(source, entry + 5))
+    put_byte(58)
+    decimal(half(source, half(source, 3) + row * 2 + 1) as usize, 1)
+    put_byte(41)
+    return true
+
+func holder(at: Int, field: Int) -> Int
+uses io, mem:
+    let row = at * PLACE
+    size(load(places, row + field), 8)
+    number(load(places, row + field + 1), 10)
+    text("  ")
+    var first = true
+    var i = 0
+    while i < DEPTH:
+        let address = load(places, row + CALLS + i)
+        if address != 0usize && call(address, first):
+            first = false
+        i += 1
+    if first:
+        text("the runtime")
+    else if load(places, row + CALLS + DEPTH - 1) != 0usize:
+        text(" < ...")
+    return put_byte(10)
+
+func listed(at: Int, shown: Int) -> Bool
+uses mem:
+    var i = 0
+    while i < shown:
+        if order[i] == at:
+            return true
+        i += 1
+    return false
+
+// List the largest places by the bytes in the given field.
+func list(field: Int) -> Int
+uses io, mem:
+    var shown = 0
+    var rest = 0usize
+    var more = 0usize
+    var i = 0
+    while shown < SHOWN:
+        var best = -1
+        var most = 0usize
+        i = 0
+        while i < count:
+            let bytes = load(places, i * PLACE + field)
+            if bytes > most && !listed(i, shown):
+                best = i
+                most = bytes
+            i += 1
+        if best < 0:
+            return shown
+        order[shown] = best
+        holder(best, field)
+        shown += 1
+    i = 0
+    while i < count:
+        let left = load(places, i * PLACE + field)
+        if left != 0usize && !listed(i, shown):
+            rest += left
+            more += 1usize
+        i += 1
+    if more != 0usize:
+        size(rest, 8)
+        text(" in ")
+        decimal(more, 1)
+        text(" more places\n")
+    return shown
+
+func report(final: Bool) -> Int
+uses io, mem:
+    text("memory holders: ")
+    if failed:
+        text("no memory left for the list\n")
+        return submit()
+    if active == 0usize:
+        text("nothing is in use")
+    else:
+        size(active, 1)
+        text(" in use in ")
+        number(held, 1)
+    if final:
+        text(" at the end")
+    put_byte(10)
+    list(1)
+    if final && mark > active:
+        text("memory holders: ")
+        size(peak, 1)
+        text(" in use at the peak\n")
+        list(3)
+    return submit()
+
+pub func flush(code: Int, path: usize, program: borrow String) -> Int
+uses io, mem:
+    enter()
+    report(true)
+    return code

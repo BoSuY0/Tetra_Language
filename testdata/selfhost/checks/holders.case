@@ -1,0 +1,170 @@
+# A program built with --memory-holders names the code that holds its memory.
+= leaked buffers with function, file and line
+: app.t4
++ module app
++
++ import lib.core.wire as wire
++
++ func accept(size: Int) -> wire.Buffer
++ uses io:
++     return wire.allocate(size)
++
++ func forget(count: Int) -> Int
++ uses io:
++     var i = 0
++     while i < count:
++         let lost = accept(1000)
++         i += 1
++     return i
++
++ func main() -> Int
++ uses io:
++     var big = wire.allocate(100000)
++     forget(300)
++     var closed = accept(64)
++     wire.close(closed)
++     return 7
+( leaks FLAGS
+$ tetra build {FLAGS} --memory-holders app.t4 -o app
+$ ./app
+? 7
+"
+' memory holders: 391 KiB in use in 301 blocks at the end\n     \
+  293 KiB       300 blocks  accept (app.t4:7) < forget (app.t4:13) < main (app.t4:20)\n      \
+  98 KiB         1 block   main (app.t4:19)\n
+)
+. leaks -O0
+. leaks -O2
+. leaks -O3
+. leaks -O2 -l c
+$ tetra run --memory-holders app.t4
+? 7
+_ 300 blocks  accept \(.*app.t4:7\) < forget
+= the peak, a library, recursion and threads
+: store.t4
++ module store
++
++ pub func filled(size: Int) -> []u8
++ uses alloc, mem:
++     var bytes = core.make_u8(size)
++     bytes[0] = 1u8
++     return bytes
+: app.t4
++ module app
++
++ import store as store
++
++ func deep(level: Int) -> Int
++ uses alloc, mem:
++     if level > 0:
++         return deep(level - 1) + 1
++     let bytes = store.filled(300000)
++     return bytes[0] as Int
++
++ func worker(size: Int) -> Int
++ uses alloc, mem:
++     var i = 0
++     while i < 2000:
++         let bytes = store.filled(size)
++         i += bytes[0] as Int
++     return i
++
++ func main() -> Int
++ uses alloc, mem, tasks:
++     let result = deep(2) + deep(20)
++     let scope = core.task_scope_open(-1)
++     let a = core.start_thread(scope, worker(64))
++     let b = core.start_thread(scope, worker(300))
++     let x = core.join_thread(scope, a)
++     let y = core.join_thread(scope, b)
++     core.task_scope_close(scope)
++     if result != 24 || x.value != 2000 || y.value != 2000:
++         return 1
++     return 0
+( peak LEVEL
+$ tetra build {LEVEL} --memory-holders app.t4 -o app
+$ ./app
+"
+' memory holders: nothing is in use at the end\nmemory holders: 293 KiB in use at the peak\n     \
+  293 KiB         1 block   filled (store.t4:5) < deep (app.t4:9) < deep (app.t4:8) < \
+  deep (app.t4:8) < main (app.t4:22)\n
+)
+. peak -O0
+. peak -O2
+. peak -O3
+= a request while the program runs, also in a forked child
+: app.t4
++ module app
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ var ends: [2]i32
++ var text: [4096]u8
++
++ func ask() -> Int
++ uses io, mem:
++     unsafe:
++         let self = linux.syscall0(39u64)
++         return linux.syscall2(62u64, self as u64, 23u64) as Int
++
++ func answer() -> Int
++ uses io, mem:
++     unsafe:
++         let bytes = text.ptr as u64
++         let count = linux.syscall3(0u64, ends[0] as u64, bytes, 4096u64)
++         return linux.syscall3(1u64, 1u64, bytes, count as u64) as Int
++
++ func main() -> Int
++ uses io, mem:
++     var kept = wire.allocate(5000)
++     unsafe:
++         linux.syscall1(22u64, ends.ptr as u64)
++         linux.syscall2(33u64, ends[1] as u64, 2u64)
++         ask()
++         answer()
++         let child = linux.syscall0(57u64)
++         if child == 0i64:
++             ask()
++             var i = 0
++             while i < 64:
++                 var more = wire.allocate(70)
++                 wire.close(more)
++                 i += 1
++             linux.syscall1(231u64, 0u64)
++         answer()
++     wire.close(kept)
++     return 0
+$ tetra build -O2 --memory-holders app.t4 -o app
+$ ./app
+" memory holders: 5000 B in use in 1 block\n    \
+  5000 B           1 block   main (app.t4:24)\n\
+  memory holders: 5070 B in use in 2 blocks\n    \
+  5000 B           1 block   main (app.t4:24)\n      \
+  70 B           1 block   main (app.t4:35)\n
+'
+= builds without the flag have no list, and other targets refuse it
+: app.t4
++ module app
++
++ func main() -> Int
++ uses alloc, mem:
++     let bytes = core.make_u8(100)
++     return bytes.len
+$ tetra build -O2 app.t4 -o app
+$ ./app
+? 100
+"
+'
+( refused REASON ARGS
+$ tetra build --memory-holders {ARGS} app.t4 -o refused
+? any
+_ {REASON}
+x refused
+)
+. refused requires\sa\snative\sLinux\sx64\sexecutable --target wasm32-wasi
+. refused requires\sa\snative\sLinux\sx64\sexecutable --target linux-arm64
+. refused requires\sa\snative\sLinux\sx64\sexecutable --emit obj
+. refused excludes\sprofiles\sand\sheap\stelemetry --pgo-gen counts
+. refused excludes\sprofiles\sand\sheap\stelemetry --emit-runtime-heap-telemetry \
+  --runtime-heap-telemetry-dir .

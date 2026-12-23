@@ -233,7 +233,7 @@ uses io:
 
 pub func mark(line0: Int) -> Int
 uses io:
-    if count < 1048576 && (host.debug() || reports.requested()):
+    if count < 1048576 && (host.debug() || host.memory_holders() || reports.requested()):
         let nil: ptr = 0
         if lines == nil:
             lines = column.reserve(1048576)

@@ -44,6 +44,7 @@ import ir.dynamic as dynamic
 import sema.generic as gen
 import sema.symbols as sym
 import sema.sensitive as sensitive
+import sema.threads as threads
 import sema.variants as variants
 import sema.raw as raw
 import sema.regions as regions
@@ -1167,6 +1168,10 @@ uses io:
         count = 3
     else:
         sym.compatible(t, widths.USIZE, expr.parse(1))
+        if lex.eq(t, "heap_event"):
+            lex.need(",")
+            sym.compatible(t, widths.USIZE, expr.parse(1))
+            count = 3
     lex.need(")")
     var unit = catalog.telemetry_unit()
     if lex.eq(t, "owner_event"):
@@ -1177,6 +1182,10 @@ uses io:
         ir.rewind(first)
     else:
         let id = sym.lookup_from(0, unit, t)
+        if count == 3 && !actor0 && host.memory_holders():
+            // The list follows the saved frame pointers from here to the caller.
+            ir.emit(ir.REF, 0, 0)
+            count = 4
         if id == 0 || sym.kind(id) != 3 || sym.size(id) != count:
             return lex.error(t, "missing telemetry counter")
         ir.emit(ir.CALL, id, count)
@@ -1560,6 +1569,8 @@ pub func check() -> Int
 uses io:
     if reports.enabled(reports.TELEMETRY):
         catalog.telemetry()
+    if host.memory_holders():
+        threads.recorded(catalog.telemetry())
     global_callbacks()
     let declared = sym.count()
     var id: Int = 1
@@ -1605,6 +1616,9 @@ uses io:
         allocator.bind(catalog.allocator(allocator.process_heap()))
     if catalog.telemetry_unit() != 0:
         allocator.observe(actors.routine(catalog.telemetry_unit(), "flush"))
+        if host.memory_holders():
+            let unit = catalog.telemetry_unit()
+            allocator.introduce(actors.routine(unit, "begin"), actors.routine(unit, "wait"))
     let handler = faults.select(uses_heap && !host.legacy())
     if uses_heap || catalog.telemetry_unit() != 0 || handler != 0:
         bodies()

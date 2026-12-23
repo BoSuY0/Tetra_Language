@@ -116,7 +116,7 @@ def toolchain(catalogs):
     for name in ("host_wayland", "v2_assets", "v2_text", "v2_vulkan"):
         paths.add(f"packages/tetra-surface/objects/surface_{name}_linux_x64.o")
     for name in ("actors", "actor_certs", "actor_tls", "execution", "fault_signals", "heap",
-                 "surface", "telemetry", "text_editor", "tls_port"):
+                 "holders", "surface", "telemetry", "text_editor", "tls_port"):
         paths.add(f"tetra-compiler/runtime/{name}.t4")
     for base in ("heap", "actors"):
         parts = ROOT / f"tetra-compiler/runtime/{base}.parts"
