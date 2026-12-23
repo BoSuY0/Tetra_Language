@@ -1400,7 +1400,7 @@ uses io:
     // whole or projected store. Give it the same lifetime as an initializer.
     let owned = sym.slice(ty) || ty == 3 && !image ||
         sym.record(ty) && (assigned || n != 0 || sym.carries_view(ty, 0)) &&
-        members_ir.leaves(ty, 0) > 0
+        members_ir.rooted(ty)
     if owned && members_ir.supported() && !lex.eq(word, "const"):
         if n > 0:
             ty = tuples.fixed(start_type, ty, n)

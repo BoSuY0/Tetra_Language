@@ -182,6 +182,18 @@ pub func owner(id: Int) -> Int:
     owners[id - 65536] = 1u8
     return id
 
+// The hidden binding of an unnamed value. Its flag is armed at this place in
+// the program, unless something can outlive the value.
+pub func shelter(id: Int, arm: Int) -> Int:
+    owners[id - 65536] = 2u8
+    columns[id - 65536] = arm
+    return id
+
+pub func arm_of(id: Int) -> Int:
+    if id <= 65536 || owners[id - 65536] != 2u8:
+        return 0
+    return columns[id - 65536]
+
 pub func movable(id: Int) -> Bool:
     return id > 65536 && owners[id - 65536] != 0
 
@@ -927,6 +939,7 @@ uses io:
     var index = slot
     var field = path
     var part = 0
+    keep_lenders(slot)
     while index > 0:
         let exits = lex.eq(t - 1, "return") && !registering
         // A whole value passed by consume may exit the loop on this path.
@@ -1049,6 +1062,21 @@ uses io:
     lends = true
     return record(slot, -16384 - loan, LEND, t)
 
+// The new owner of this binding releases it. The unnamed value that holds the
+// same storage must not do so again.
+func keep_lenders(slot: Int) -> Int
+uses io:
+    var i = next_loan(slot, 0)
+    while i != 0:
+        let loan = loan_at(i)
+        let owner = writeback.lender(loan)
+        let arm = arm_of(owner)
+        if arm != 0:
+            writeback.claim(writeback.lent_under(loan), arm, writeback.lender_name(loan),
+                writeback.KEPT)
+        i = next_loan(slot, i)
+    return slot
+
 pub func next_loan(slot: Int, after: Int) -> Int:
     if !lends:
         return 0
@@ -1080,7 +1108,7 @@ uses io:
 pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
-    return writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
+    return part >= 0 && writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
         overlaps(part, path) && !apart(part, path)
 
 // The storage at this path of the owner is gone. Every loan of it ends in

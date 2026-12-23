@@ -1,0 +1,803 @@
+# Every value has a release, also without a name. The programs count the pages of the process
+# and print the name of each story that keeps memory or reads a wrong value.
+( common
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Story = fn(Int) -> Int uses alloc, mem, io
++
++ struct Holder:
++     data: []u8
++     tag: Int
++
++ struct Named:
++     name: String
++     tag: Int
++
++ var page: wire.Buffer
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(100)
++     v[0] = (i & 63) as u8
++     return v
++
++ func word(i: Int) -> String
++ uses alloc, mem:
++     return "a text of forty characters, not less of".copy()
++
++ func hold(i: Int) -> Holder
++ uses alloc, mem:
++     return Holder(data: bytes(i), tag: i)
++
++ func named(i: Int) -> Named
++ uses alloc, mem:
++     return Named(name: word(i), tag: i)
++
++ func may_bytes(i: Int) -> []u8?
++ uses alloc, mem:
++     return bytes(i)
++
++ func may_word(i: Int) -> String?
++ uses alloc, mem:
++     return word(i)
++
++ func may_hold(i: Int) -> Holder?
++ uses alloc, mem:
++     return hold(i)
++
++ func may_name(i: Int) -> Named?
++ uses alloc, mem:
++     return named(i)
++
++ // Take the place of memory that is free too early.
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(100)
++     var b = core.make_u8(39)
++     for i in 0..<39:
++         a[i] = 238u8
++         b[i] = 238u8
++     return a[7] as Int - b[9] as Int
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+= the subject of match, if let, guard let, catch and for
+. common
++
++ enum Kind:
++     case none
++     case one([]u8)
++     case two(Holder)
++
++ enum Fault:
++     case plain
++     case carried([]String)
++     case word(String)
++
++ func kind(i: Int) -> Kind
++ uses alloc, mem:
++     if (i & 1) == 0:
++         return Kind.one(bytes(i))
++     return Kind.two(hold(i))
++
++ func risky(i: Int) -> Int throws Fault
++ uses alloc, mem:
++     if (i & 1) == 0:
++         throw Fault.word(word(i))
++     var v = core.collection_new<String>(1)
++     v[0] = word(i)
++     throw Fault.carried(v)
++
++ func by_match(i: Int) -> Int
++ uses alloc, mem, io:
++     match kind(i):
++     case Kind.one(x):
++         return x[0] as Int - (i & 63)
++     case Kind.two(h):
++         return h.data[0] as Int - (i & 63)
++     case _:
++         return 1
++
++ func by_value(i: Int) -> Int
++ uses alloc, mem, io:
++     let result = match kind(i):
++     case Kind.one(x):
++         x.len - 100
++     case Kind.two(h):
++         h.tag - i
++     case _:
++         1
++     return result
++
++ func by_default(i: Int) -> Int
++ uses alloc, mem, io:
++     match kind(i):
++     case Kind.none:
++         return 1
++     case _:
++         return 0
++
++ func by_if(i: Int) -> Int
++ uses alloc, mem, io:
++     if let x = may_word(i):
++         return x.len - 39
++     return 1
++
++ func by_guard(i: Int) -> Int
++ uses alloc, mem, io:
++     guard let x = may_hold(i) else:
++         return 1
++     return x.tag - i
++
++ func by_loop(i: Int) -> Int
++ uses alloc, mem, io:
++     for k in 0..<3:
++         if let x = may_bytes(i):
++             if k == 1:
++                 continue
++             if x[0] as Int == (i & 63) && k == 2:
++                 break
++     return 0
++
++ func by_items(i: Int) -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for x in bytes(i):
++         n += x as Int
++     return n - (i & 63)
++
++ func by_items_left(i: Int) -> Int
++ uses alloc, mem, io:
++     for x in bytes(i):
++         return x as Int - (i & 63)
++     return 1
++
++ func by_catch(i: Int) -> Int
++ uses alloc, mem, io:
++     return catch risky(i):
++     case _:
++         0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("match", by_match)
++     check("match value", by_value)
++     check("match default", by_default)
++     check("if let", by_if)
++     check("guard let", by_guard)
++     check("if let in a loop", by_loop)
++     check("for", by_items)
++     check("return from for", by_items_left)
++     check("catch", by_catch)
++     return 0
+. run
+= a part, an argument and an operand
+. common
++
++ func size(v: borrow Holder) -> Int:
++     return v.data.len
++
++ func length(v: borrow String) -> Int:
++     return v.len
++
++ func same(v: borrow []u8) -> borrow []u8:
++     return v
++
++ func name_of(v: borrow Named) -> borrow String:
++     return v.name
++
++ func field(i: Int) -> Int
++ uses alloc, mem, io:
++     return hold(i).tag - i
++
++ func field_length(i: Int) -> Int
++ uses alloc, mem, io:
++     return hold(i).data.len - 100
++
++ func field_text(i: Int) -> Int
++ uses alloc, mem, io:
++     let name = named(i).name
++     stir()
++     return name[0] as Int - 97
++
++ func chain(i: Int) -> Int
++ uses alloc, mem, io:
++     return (may_hold(i)?.tag ?? 0) - i
++
++ func text_length(i: Int) -> Int
++ uses alloc, mem, io:
++     return word(i).len - 39
++
++ func index(i: Int) -> Int
++ uses alloc, mem, io:
++     return bytes(i)[0] as Int - (i & 63)
++
++ func compare(i: Int) -> Int
++ uses alloc, mem, io:
++     if word(i) == word(i + 1):
++         return 0
++     return 1
++
++ func compare_none(i: Int) -> Int
++ uses alloc, mem, io:
++     if may_bytes(i) == none:
++         return 1
++     return 0
++
++ func record_argument(i: Int) -> Int
++ uses alloc, mem, io:
++     return size(hold(i)) - 100
++
++ func text_argument(i: Int) -> Int
++ uses alloc, mem, io:
++     return length(word(i)) - 39
++
++ func borrowed_result(i: Int) -> Int
++ uses alloc, mem, io:
++     return same(bytes(i))[0] as Int - (i & 63)
++
++ func borrowed_twice(i: Int) -> Int
++ uses alloc, mem, io:
++     return length(name_of(named(i))) + same(same(bytes(i))).len - 139
++
++ func borrowed_name(i: Int) -> Int
++ uses alloc, mem, io:
++     let name = name_of(named(i))
++     stir()
++     if (i & 1) == 0:
++         return name[0] as Int - 97
++     return name.len - 39
++
++ func borrowed_condition(i: Int) -> Int
++ uses alloc, mem, io:
++     if i < 0 || (i & 1) == 0 && name_of(named(i)) == "x" || same(bytes(i)).len == 1:
++         return 1
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("field", field)
++     check("length of a field", field_length)
++     check("text of a field", field_text)
++     check("chain", chain)
++     check("length of a text", text_length)
++     check("index", index)
++     check("compare", compare)
++     check("compare with none", compare_none)
++     check("record argument", record_argument)
++     check("text argument", text_argument)
++     check("borrowed result", borrowed_result)
++     check("view of a view", borrowed_twice)
++     check("bound view", borrowed_name)
++     check("view in a condition", borrowed_condition)
++     return 0
+. run
+= a message that nobody binds and a record with an actor
+. common
++
++ enum Mail:
++     case text([]u8)
++     case empty
++
++ struct Post:
++     to: actor
++     data: []u8
++
++ func main() -> Int
++ uses alloc, io, mem, actors, runtime:
++     page = wire.allocate(4096)
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         core.send_typed(core.self(), Mail.text(bytes(i)))
++         core.recv_typed<Mail>()
++         let post = Post(to: core.self(), data: bytes(i))
++         if post.data[0] as Int != (i & 63):
++             return 1
++     if pages() - before > 32:
++         print("a message grows\n")
++     return 0
+. run
+= a record with pointers, handles, plain arrays and many fields
+. common
++
++ struct Mixed:
++     at: ptr
++     word: *mut i32
++     pages: wire.Buffer
++     cells: [3]Int
++     data: []u8
++
++ struct Four:
++     a: String
++     b: String
++     c: String
++     d: String
++
++ struct Sixteen:
++     a: Four
++     b: Four
++     c: Four
++     d: Four
++
++ struct Many:
++     a: Sixteen
++     b: Sixteen
++     c: Sixteen
++     d: Sixteen
++     e: Sixteen
++
++ func four(i: Int) -> Four
++ uses alloc, mem:
++     return Four(a: word(i), b: word(i), c: word(i), d: word(i))
++
++ func sixteen(i: Int) -> Sixteen
++ uses alloc, mem:
++     return Sixteen(a: four(i), b: four(i), c: four(i), d: four(i))
++
++ func beside(i: Int) -> Int
++ uses alloc, mem, io:
++     let nil: ptr = 0
++     unsafe:
++         let at = 0usize as *mut i32
++         var v = Mixed(at: nil, word: at, pages: page, cells: [1, 2, 3],
++             data: bytes(i))
++         let sum = v.data.len + v.cells[2]
++         v.data = bytes(i + 1)
++         return sum - 103
++
++ func many(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = Many(a: sixteen(i), b: sixteen(i), c: sixteen(i), d: sixteen(i), e: sixteen(i))
++     return v.e.d.d.len - 39
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a record with pointers", beside)
++     check("a record with 80 texts", many)
++     return wire.byte_at(page, 4000)
+. run
+= the text of a byte view
+. common
++
++ func length(v: borrow String) -> Int:
++     return v.len
++
++ func bound(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = bytes(i)
++     v[1] = 65u8
++     unsafe:
++         let text = core.string_view_u8_unchecked(core.slice_window_u8(v, 1, 80))
++         stir()
++         return length(text) + text[0] as Int - 145
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a byte view", bound)
++     return 0
+. run
+= the old value of a global record
+. common
++
++ var kept: Named
++ var perhaps: String?
++
++ func record(i: Int) -> Int
++ uses alloc, mem, io:
++     kept = named(i)
++     stir()
++     return kept.tag - i + kept.name[0] as Int - 97
++
++ func optional(i: Int) -> Int
++ uses alloc, mem, io:
++     perhaps = word(i)
++     stir()
++     if let x = perhaps:
++         return x[0] as Int - 97
++     return 1
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a global record", record)
++     check("a global optional", optional)
++     return 0
+. run
+= a value that outlives the statement of its unnamed owner
+. common
++
++ // Here only the values count. Some of these owners stay alive.
++ func use(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     for i in 0..<200:
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     return 0
++
++ func wrap(v: []u8) -> Holder:
++     return Holder(data: v, tag: 1)
++
++ func install(h: inout Holder, v: []u8) -> Int:
++     h.data = v
++     return 0
++
++ func same(v: borrow []u8) -> borrow []u8:
++     return v
++
++ func name_of(v: borrow Named) -> borrow String:
++     return v.name
++
++ func nam(v: String) -> Named:
++     return Named(name: v, tag: 1)
++
++ func named_built(i: Int) -> Holder
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         return Holder(data: x, tag: 1)
++     return hold(1)
++
++ func built(i: Int) -> Holder
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         return Holder(data: x, tag: 1)
++     return hold(1)
++
++ func use_named_built(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_built(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func use_built(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = built(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func named_built_from_field(i: Int) -> Holder
++ uses alloc, mem:
++     let r = may_hold(i)
++     if let x = r:
++         return Holder(data: x.data, tag: 1)
++     return hold(1)
++
++ func built_from_field(i: Int) -> Holder
++ uses alloc, mem:
++     if let x = may_hold(i):
++         return Holder(data: x.data, tag: 1)
++     return hold(1)
++
++ func use_named_built_from_field(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_built_from_field(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func use_built_from_field(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = built_from_field(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func named_passed(i: Int) -> Holder
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         return wrap(x)
++     return hold(1)
++
++ func passed(i: Int) -> Holder
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         return wrap(x)
++     return hold(1)
++
++ func use_named_passed(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_passed(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func use_passed(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = passed(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func named_pair(i: Int) -> ([]u8, Int)
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         return (x, 1)
++     return (bytes(1), 2)
++
++ func pair(i: Int) -> ([]u8, Int)
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         return (x, 1)
++     return (bytes(1), 2)
++
++ func use_named_pair(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_pair(i)
++     stir()
++     return v.0[0] as Int - (i & 63)
++
++ func use_pair(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = pair(i)
++     stir()
++     return v.0[0] as Int - (i & 63)
++
++ func named_chosen(i: Int) -> []u8
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         let y = match i & 1:
++         case 1:
++             x
++         case _:
++             bytes(i)
++         return y
++     return bytes(1)
++
++ func chosen(i: Int) -> []u8
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         let y = match i & 1:
++         case 1:
++             x
++         case _:
++             bytes(i)
++         return y
++     return bytes(1)
++
++ func use_named_chosen(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_chosen(i)
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func use_chosen(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = chosen(i)
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func named_installed(i: Int) -> Holder
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         var h = hold(1)
++         install(h, x)
++         return h
++     return hold(1)
++
++ func installed(i: Int) -> Holder
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         var h = hold(1)
++         install(h, x)
++         return h
++     return hold(1)
++
++ func use_named_installed(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_installed(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func use_installed(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = installed(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func named_whole(i: Int) -> Holder
++ uses alloc, mem:
++     let r = may_hold(i)
++     if let x = r:
++         var y = x
++         y.tag = 7
++         return y
++     return hold(1)
++
++ func whole(i: Int) -> Holder
++ uses alloc, mem:
++     if let x = may_hold(i):
++         var y = x
++         y.tag = 7
++         return y
++     return hold(1)
++
++ func use_named_whole(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_whole(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func use_whole(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = whole(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func named_text(i: Int) -> Named
++ uses alloc, mem:
++     let r = may_name(i)
++     if let x = r:
++         return Named(name: x.name, tag: 1)
++     return named(1)
++
++ func text(i: Int) -> Named
++ uses alloc, mem:
++     if let x = may_name(i):
++         return Named(name: x.name, tag: 1)
++     return named(1)
++
++ func use_named_text(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_text(i)
++     stir()
++     return v.name[0] as Int - 97
++
++ func use_text(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = text(i)
++     stir()
++     return v.name[0] as Int - 97
++
++ func named_fallback(i: Int) -> []u8
++ uses alloc, mem:
++     let r = may_bytes(i)
++     if let x = r:
++         let z: []u8? = x
++         return z ?? bytes(3)
++     return bytes(1)
++
++ func fallback(i: Int) -> []u8
++ uses alloc, mem:
++     if let x = may_bytes(i):
++         let z: []u8? = x
++         return z ?? bytes(3)
++     return bytes(1)
++
++ func use_named_fallback(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = named_fallback(i)
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func use_fallback(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = fallback(i)
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func view_outside(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = same(bytes(1))
++     if i >= 0:
++         v = same(bytes(i))
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func view_built(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = hold(1)
++     if i >= 0:
++         v = wrap(same(bytes(i)))
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func view_text(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = named(1)
++     if i >= 0:
++         v = nam(name_of(named(i)))
++     stir()
++     return v.name[0] as Int - 97
++
++ func view_installed(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = hold(1)
++     if i >= 0:
++         install(v, same(bytes(i)))
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func view_chosen(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = match i & 1:
++     case 1:
++         same(bytes(i))
++     case _:
++         same(same(bytes(i)))
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func view_fallback(i: Int) -> Int
++ uses alloc, mem, io:
++     let q: []u8? = none
++     let v = q ?? same(bytes(i))
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     use("a named built", use_named_built)
++     use("built", use_built)
++     use("a named built from field", use_named_built_from_field)
++     use("built from field", use_built_from_field)
++     use("a named passed", use_named_passed)
++     use("passed", use_passed)
++     use("a named pair", use_named_pair)
++     use("pair", use_pair)
++     use("a named chosen", use_named_chosen)
++     use("chosen", use_chosen)
++     use("a named installed", use_named_installed)
++     use("installed", use_installed)
++     use("a named whole", use_named_whole)
++     use("whole", use_whole)
++     use("a named text", use_named_text)
++     use("text", use_text)
++     use("a named fallback", use_named_fallback)
++     use("fallback", use_fallback)
++     use("view outside", view_outside)
++     use("view built", view_built)
++     use("view text", view_text)
++     use("view installed", view_installed)
++     use("view chosen", view_chosen)
++     use("view fallback", view_fallback)
++     return 0
+. run

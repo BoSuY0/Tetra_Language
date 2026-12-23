@@ -159,9 +159,28 @@ pub func text_field() -> Int:
 
 // Remember a function that may return the String of one of its inputs.
 pub func lending(ty: Int) -> Int:
+    let id = sym.current()
+    if sym.record(ty) && sym.carries_view(ty, 0) && !sym.borrowed_result(id):
+        for i in 0..<sources >> INPUT_SHIFT:
+            for k in 0..<sym.size(id):
+                if sym.mode(id, k) != 3 && sym.derived(inputs[i], 65537 + k):
+                    sym.lend_slice(id)
     if !textual(ty, 0) || private_text():
         return 0
-    return sym.lend_text(sym.current())
+    return sym.lend_text(id)
+
+// A call that returns such a type can hand out storage of an argument.
+pub func lendable(ty: Int) -> Bool:
+    return textual(ty, 0) || sym.record(ty) && sym.carries_view(ty, 0)
+
+// A record result shows in the ownership pass whether it has such storage. An
+// outcome does so only if its payloads are records or text themselves.
+pub func returns_record(ty: Int) -> Bool:
+    if sym.slice(ty) || sym.callable(ty) || ty == 19:
+        return false
+    if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
+        return returns_record(sym.argtype(ty - 32, 1)) && returns_record(sym.argtype(ty - 32, 2))
+    return true
 
 // Whether an argument has no owner outside of the call.
 pub func ownerless(before: u64) -> Bool:

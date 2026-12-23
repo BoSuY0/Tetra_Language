@@ -955,9 +955,10 @@ uses io:
                 return lex.lifetime(start, "borrowed result would outlive temporary owner")
             // A by-value slice may still be stored by the callee. The
             // release remains only if every body proves the opposite.
-            if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
-               sym.slice(ty) && members.produced(ir.pc() - 1)):
-                members.lend(t, id, ty)
+            if mode > 1 || members.lend_value(lex.at(), id, ty, mode, parent_view) == 0:
+                if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
+                   sym.slice(ty) && members.produced(ir.pc() - 1)):
+                    members.lend(t, id, ty)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
@@ -1097,7 +1098,7 @@ uses io:
         ir.emit(ir.CALL, id, i)
     if sym.view_result(id):
         ir.emit(ir.FIELD, 1, 1)
-    cleanup.commit(pending)
+    members.finish(pending, sym.typ(id))
     return constraints.remember(sym.typ(id))
 
 func new_island(t: Int) -> Int
@@ -2288,7 +2289,7 @@ func view_arguments(t: Int, ty: Int, before: u64) -> Int
 uses io:
     let source = leases.value()
     let pending = cleanup.mark()
-    let held = ty == 3 && !lex.eq(t, "borrow") && members.hold_text()
+    let held = ty == 3 && !lex.eq(t, "borrow") && members.hold_text(before)
     if lex.eq(t, "copy_into"):
         let scalar = copy_into(t, ty)
         if held:
@@ -2774,7 +2775,7 @@ uses io:
             let item = sym.item(ty)
             if sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item):
                 return lex.error(t, "copy requires a plain element type")
-            members.project(ty, ir.SLICE_COPY, sym.stride(ty))
+            members.project(ty, ir.SLICE_COPY, sym.stride(ty), mark)
     else if lex.eq(t, "borrow"):
         let last = ir.pc() - 1
         if last > 0 && ir.op(last) == ir.DEREF && ir.op(last - 1) == ir.COLLECTION &&
@@ -3342,14 +3343,19 @@ uses io:
         lex.need("(")
         sensitive.printing(lex.at())
         let at = lex.at()
+        let before_print = views.mark()
         let output = require_bound(at, parse(1))
         sensitive.printing(0)
         lex.need(")")
+        let printed = cleanup.mark()
+        if output != 14:
+            sym.compatible(t, 3, output)
+        members.hold(output, before_print)
         if output == 14:
             ir.emit(ir.SLICE_OUTPUT, 0, 0)
-            return 0
-        sym.compatible(t, 3, output)
-        ir.emit(ir.OUTPUT, 0, 0)
+        else:
+            ir.emit(ir.OUTPUT, 0, 0)
+        cleanup.commit(printed)
         return 0
     if lex.eq(t, "drop") && lex.accept("("):
         if lex.eq(lex.at(), "core") && lex.eq(lex.at() + 2, "free_raw"):
@@ -3553,8 +3559,12 @@ uses io:
             return lex.error(method, "method receiver mismatch")
         if sym.mode(method_id, 0) == 2 && !sym.record(ty):
             return lex.error(method, "mutable scalar method requires a reference")
+        let mark = cleanup.mark()
+        members.lend_value(lex.at(), method_id, ty, sym.mode(method_id, 0), view_mark)
         views.receive(view_mark)
-        return call_args(method, method_id, false, false, receiver)
+        let result = call_args(method, method_id, false, false, receiver)
+        members.finish(mark, sym.typ(method_id))
+        return result
     if sym.record(ty):
         if variants.tagged(ty):
             return lex.error(t, "case payload needs pattern matching")
@@ -3572,7 +3582,8 @@ uses io:
         else:
             ir.emit(ir.FIELD, sym.offset(shape, field), sym.returned(ty))
             let base = ir.op(ir.pc() - 2)
-            if ty == 3 && base != ir.CALL && base != ir.DYNAMIC && base != ir.RECORD:
+            if ty == 3 && base != ir.CALL && base != ir.DYNAMIC && base != ir.RECORD &&
+               !members.waiting(ir.pc() - 2):
                 views.text_field()
         return ty
     if lex.eq(lex.at(), "ptr") && unsafe_depth == 0:
@@ -3595,7 +3606,7 @@ uses io:
         return lex.error(t, "no fields on scalar")
     leases.verify(t)
     if lex.accept("len"):
-        members.project(ty, ir.LENGTH, 0)
+        members.project(ty, ir.LENGTH, 0, view_mark)
         ty = 1
     else:
         lex.need("ptr")
@@ -3608,6 +3619,17 @@ uses io:
             ty = sym.address(sym.item(ty), true)
     return ty
 
+// A field of an unnamed record. Only a field can outlive the others.
+func project_owned(t: Int, ty: Int, receiver: Int, view_mark: u64) -> Int
+uses io:
+    let mark = cleanup.mark()
+    let held = sym.record(ty) &&
+        members.hold_field(ty, sym.field_index(ty - 32, lex.at()), view_mark)
+    let result = project_member(t, ty, receiver, view_mark)
+    if held:
+        cleanup.commit(mark)
+    return result
+
 // A chain borrows the payload and evaluates the member, including its
 // arguments, only on the present branch. An optional member stays flat.
 func optional_member(t: Int, ty: Int, view_mark: u64) -> Int
@@ -3619,6 +3641,10 @@ uses io:
         return lex.ownership(t, "opaque Surface Text owner")
     if sensitive.opaque(item):
         return lex.confidential(t, "opaque privacy value")
+    // The payload of an unnamed optional is an unnamed value itself.
+    var mark = 0
+    if members.unnamed(ty, view_mark):
+        mark = ir.PENDING
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
@@ -3626,13 +3652,18 @@ uses io:
     let absent = ir.emit(ir.FALSE, 0, 0)
     let incoming = places.checkpoint()
     leases.project(leases.value(), 1, t)
-    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.LOCAL, slot, mark)
     ir.emit(ir.FIELD, sym.offset(ty - 32, 1), sym.returned(item))
-    var value = project_member(t, item, t, view_mark)
+    let locals = sym.depth()
+    let pending = cleanup.mark()
+    var value = project_owned(t, item, t, view_mark)
     if sym.callable(value) && (lex.eq(lex.at(), "(") || closures.trailing(lex.at())):
         value = call(lex.at(), value - 65568, true)
     if raw.opaque(value) || value == 0:
         return lex.ownership(t, "cannot store the result in an optional")
+    if views.plain_result(value):
+        members.end_views(pending, value)
+    members.forsake(pending, locals)
     var result = value
     if !variants.optional(value):
         result = variants.option(value, t)
@@ -3677,6 +3708,9 @@ uses io:
         if lex.accept("["):
             require_bound(receiver, ty)
             leases.verify(t)
+            let element_mark = cleanup.mark()
+            let held = (ty == 3 || sym.slice(ty) && sym.scalar(sym.item(ty)) &&
+                sym.item(ty) != 3) && members.hold(ty, view_mark)
             if inline_record(ty):
                 ty = record_address(t, ty)
                 continue
@@ -3709,6 +3743,8 @@ uses io:
             else:
                 index_op(ir.INDEX, layout, ty)
             ty = element_type(ty)
+            if held:
+                cleanup.commit(element_mark)
         else if lex.accept("."):
             require_bound(receiver, ty)
             let projection_mark = cleanup.mark()
@@ -3717,7 +3753,7 @@ uses io:
             let fresh = destruction.fresh(ty) && sym.field_index(ty - 32, t + 1) >= 0
             if fresh:
                 destruction.temporary(receiver, ty, true)
-            ty = project_member(t, ty, receiver, view_mark)
+            ty = project_owned(t, ty, receiver, view_mark)
             if fresh:
                 if !views.plain_result(ty):
                     return lex.lifetime(t, "projection would outlive temporary owner")
@@ -3854,6 +3890,11 @@ uses io:
 
 func operators(level: Int, ranges: Bool, indent: Int, recover: fn(Int) -> Int uses io) -> Int
 uses io:
+    let mark = cleanup.mark()
+    return members.end_views(mark, chain(level, ranges, indent, recover))
+
+func chain(level: Int, ranges: Bool, indent: Int, recover: fn(Int) -> Int uses io) -> Int
+uses io:
     let resource_start = lex.at()
     leases.set(0)
     if lex.eq(resource_start, "catch"):
@@ -3901,7 +3942,10 @@ uses io:
             let incoming = places.checkpoint()
             let argument = lex.at()
             callback_type(item)
+            let locals = sym.depth()
+            let pending = cleanup.mark()
             let other = operand_block(1, indent, recover)
+            members.forsake(pending, locals)
             let preserve = other == left || other == 9
             if !preserve:
                 left = item
@@ -3962,7 +4006,8 @@ uses io:
                 loans.take(operand, resource_start, 1, loan)
             let comparison = cleanup.mark()
             if left == 3 && rank == 3:
-                members.hold_text()
+                members.hold_text(source_view)
+            let right_view = views.mark()
             let right = operators(rank + 1, true, indent, recover)
             narrow_numbers = narrow
             if adding:
@@ -3986,7 +4031,7 @@ uses io:
                 continue
             if left == 3 && right == 3 && rank == 3:
                 mutations.record(t, 3)
-                members.hold_text()
+                members.hold_text(right_view)
                 strings.equal()
                 cleanup.commit(comparison)
                 if lex.eq(t, "!="):
@@ -4006,16 +4051,21 @@ uses io:
             let reversed = left == 9 && variants.optional(right)
             if rank == 3 && (reversed || variants.optional(left) && right == 9):
                 if reversed:
+                    members.hold(right, right_view)
                     let saved = sym.reserve(8)
                     ir.emit(ir.SAVE, saved, 0)
                     ir.emit(ir.POP, 0, 0)
                     ir.emit(ir.LOCAL, saved, 0)
+                else if ir.op(ir.pc() - 1) == ir.IMM:
+                    ir.rewind(ir.pc() - 1)
+                    members.hold(left, source_view)
                 else:
                     ir.emit(ir.POP, 0, 0)
                 var present: Int = 0
                 if lex.eq(t, "!="):
                     present = 1
                 ir.emit(ir.TAG, present, 0)
+                cleanup.commit(comparison)
                 left = 2
                 continue
             let shift = rank == 8 && sym.integer(right) && sym.integer(left)

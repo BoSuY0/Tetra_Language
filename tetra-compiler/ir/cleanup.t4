@@ -82,6 +82,28 @@ pub func loan(first: Int) -> Int
 uses io:
     return store(first, 2u8)
 
+// The owner of a view lives to the end of the block, like a named one. An
+// expression that keeps no view ends it earlier.
+pub func view(first: Int) -> Int
+uses io:
+    return store(first, 4u8)
+
+pub func end_views(mark0: Int, falls: Bool) -> Int
+uses io:
+    var j = depth
+    while j > mark0 && pending[j - 1] == 4u8:
+        j -= 1
+        if falls:
+            emit_one(j)
+    return leave(j)
+
+// Whether a loan waits for the end of the expression.
+pub func lent(mark0: Int) -> Bool:
+    for i in mark0..<depth:
+        if pending[i] == 2u8:
+            return true
+    return false
+
 // The callee took its consume arguments, but a temporary passed by
 // borrow is still the caller's. A throw before the call emits both.
 pub func commit(mark0: Int) -> Int
@@ -94,7 +116,7 @@ uses io:
     var retained = mark0
     var i = mark0
     while i < depth:
-        if pending[i] == 0u8 || pending[i] == 3u8:
+        if pending[i] != 1u8 && pending[i] != 2u8:
             var to = starts[retained]
             var from = starts[i]
             while from < starts[i + 1]:

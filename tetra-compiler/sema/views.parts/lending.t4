@@ -13,6 +13,8 @@ const SIGNATURES: Int = 98304
 // Function values, each with the node of the graph that made it.
 const CARRIERS: Int = 102400
 const ORIGINS: Int = 118784
+// The result can name all of this argument, whatever the callee hands out.
+const WHOLE: Int = 65535
 var lists: ptr
 var cells: Int
 // The loans of the current expression, the newest first.
@@ -39,6 +41,7 @@ uses io:
     handed = 0
     receiver = 0
     renewing = 0
+    sheltering = false
     captures = 65536 + sym.size(id)
     return id
 
@@ -77,10 +80,71 @@ pub func set_loans(value: Int) -> Int:
     return before
 
 // Only a value of this type can keep the loans made since the mark.
-pub func keep_loans(before: Int, ty: Int) -> Int:
+pub func keep_loans(before: Int, ty: Int) -> Int
+uses io:
     if !holding(ty):
+        let first = carried
         carried = before
+        if sheltering && stores(ty):
+            var i = first
+            while i != 0 && i != before:
+                if sheltered(column.read(lists, i)):
+                    push(column.read(lists, i), column.read(lists, STAMPS + i))
+                i = after(i)
     return ty
+
+// A guarded binding can lend a slice inside of a new record without a move.
+// The path of such a loan. Where the record can outlive the binding, the
+// record keeps the storage and the guard of the binding is cleared.
+const SLICES: Int = -1
+
+func lend_slices(id: Int) -> Int
+uses io:
+    if places.guard_slot(id) == 0 || places.arm_of(id) != 0 || !sym.record(sym.typ(id)) ||
+       !sym.carries_view(sym.typ(id), 0) || sym.island_fields(sym.typ(id)) != 0:
+        return id
+    sheltering = true
+    return push(writeback.loan(id, sym.token(id), SLICES, 0), 0)
+
+// Unnamed values live in hidden bindings. The rules of the language do not
+// know them. Where a value can outlive such an owner, the owner keeps its
+// storage instead of a refusal of the program.
+var sheltering: Bool
+
+pub func shelter(id: Int, arm: Int) -> Int
+uses io:
+    places.shelter(id, arm)
+    sheltering = true
+    return push(writeback.loan(id, sym.token(id), 0, 0), 0)
+
+func sheltered(loan: Int) -> Bool
+uses io:
+    let owner = writeback.lender(loan)
+    if writeback.lent_path(loan) == SLICES:
+        return true
+    return places.arm_of(owner) != 0 && sym.token(owner) == writeback.lender_name(loan)
+
+func keep(loan: Int, condition: Int) -> Int
+uses io:
+    if writeback.lent_path(loan) == SLICES:
+        return cleanup.arm(writeback.lender(loan), 0)
+    return writeback.claim(condition, places.arm_of(writeback.lender(loan)),
+        writeback.lender_name(loan), writeback.KEPT)
+
+// The value goes to a place that no hidden owner from this one on outlives.
+pub func give_up(first: Int, before: Int) -> Int
+uses io:
+    var i = carried
+    while sheltering && i != 0 && i != before:
+        let loan = column.read(lists, i)
+        if sheltered(loan) && writeback.lender(loan) >= first:
+            keep(loan, writeback.lent_under(loan))
+        i = after(i)
+    return first
+
+// A value of this type can name storage, whatever kind it is.
+func stores(ty: Int) -> Bool:
+    return carries(ty) && contains(ty, 0) || callable(ty, 0)
 
 func join_loans(before: Int) -> Int
 uses io:
@@ -118,7 +182,16 @@ uses io:
     if id <= 65536:
         return id
     let ty = sym.typ(id)
-    if sym.scalar(ty) && ty != 3 || sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0:
+    if sym.scalar(ty) && ty != 3:
+        return id
+    lend_slices(id)
+    if sheltering && !holding(ty):
+        var i = places.next_loan(id - 65536, 0)
+        while i != 0:
+            if sheltered(places.loan_at(i)):
+                push(places.loan_at(i), 0)
+            i = places.next_loan(id - 65536, i)
+    if sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0:
         return id
     if holding(ty):
         var i = places.next_loan(id - 65536, 0)
@@ -195,7 +268,9 @@ uses io:
     while i != 0:
         let loan = places.loan_at(i)
         let owner = writeback.lender(loan)
-        if owning(owner):
+        if sheltered(loan):
+            keep(loan, writeback.lent_under(loan))
+        else if owning(owner):
             writeback.claim(writeback.lent_under(loan), t, writeback.lender_name(loan),
                 writeback.CAPTURED)
         i = places.next_loan(id - 65536, i)
@@ -229,6 +304,8 @@ pub func attach(id: Int, ty: Int) -> Int
 uses io:
     let from = handed
     handed = 0
+    if id <= 65536:
+        give_up(0, 0)
     if id <= 65536 || !carries(ty):
         return id
     if from != 0 && from != id:
@@ -242,11 +319,19 @@ uses io:
                     let next = writeback.loan(id, sym.token(id), 0, condition)
                     places.lend(slot, next, sym.token(id))
                 i = places.next_loan(slot, i)
-    if holding(ty):
+    // Another owner, or a longer life, ends the proof for a hidden owner.
+    let exposed = sheltering && (sym.kind(id) == 5 || sym.inout_binding(id) || owning(id))
+    if holding(ty) || sheltering && stores(ty):
         var i = carried
         while i != 0:
             let loan = column.read(lists, i)
-            if writeback.lender(loan) != id && writeback.lender(loan) != from:
+            if sheltering && sheltered(loan):
+                if exposed || writeback.lender(loan) >= id:
+                    if writeback.lender(loan) != id:
+                        keep(loan, writeback.lent_under(loan))
+                else:
+                    places.lend(id - 65536, loan, sym.token(id))
+            else if holding(ty) && writeback.lender(loan) != id && writeback.lender(loan) != from:
                 places.lend(id - 65536, loan, sym.token(id))
                 if sym.inout_binding(id):
                     install(loan, id)
@@ -290,6 +375,8 @@ uses io:
     let owner = writeback.lender(loan)
     let condition = writeback.under(fact, writeback.lent_under(loan))
     let here = sym.current()
+    if sheltered(loan):
+        return keep(loan, condition)
     if owning(owner):
         return writeback.claim_installed(condition, moves, t, writeback.lender_name(loan))
     let size = sym.size(here)
@@ -402,7 +489,7 @@ uses io:
     if places.lending():
         for slot in mark + 1..<sym.depth() + 1:
             let id = 65536 + slot
-            if owning(id):
+            if places.arm_of(id) == 0 && owning(id):
                 places.release(id, sym.token(id), 0, mark, t, 0)
     return mark
 
@@ -414,15 +501,39 @@ uses io:
     if sym.kind(callee) == 6:
         return keep_loans(stop, ty)
     carried = stop
+    if sheltering && (mode == 3 || stored(callee, ty, mode)):
+        carried = first
+        give_up(0, stop)
+        carried = stop
     if mode == 3:
         return surrender(lex.at() - 1, true)
-    if !holding(ty):
+    if !holding(ty) && !sheltering:
         return ty
+    // A callee cannot return a borrowed argument, except in a borrowed result.
+    let result = (mode == 0 || sym.borrowed_result(callee)) &&
+        (!holding(ty) || sym.carries_view(ty, 0))
     var i = first
     while i != 0 && i != stop:
-        push(column.read(lists, i), index)
+        let loan = column.read(lists, i)
+        if holding(ty):
+            push(loan, index)
+        if sheltering && result && sheltered(loan):
+            push(loan, WHOLE)
         i = after(i)
     return ty
+
+// Whether the callee can keep a slice of this argument beyond the call.
+func stored(callee: Int, ty: Int, mode: Int) -> Bool:
+    if mode == 2:
+        return false
+    if sym.kind(callee) == 18 || sym.kind(callee) == sym.C_CALLBACK || sym.asynchronous(callee):
+        return true
+    if mode == 1 || holding(ty) && !sym.carries_view(ty, 0):
+        return false
+    for i in 0..<sym.size(callee):
+        if sym.mode(callee, i) == 2 && stores(sym.argtype(callee, i)):
+            return true
+    return false
 
 // The loans above this mark belong to the receiver of the next call.
 pub func receive(before: u64) -> Int:
@@ -472,6 +583,23 @@ uses io:
     let last = carried
     let stop = list(before)
     carried = first
+    if sheltering:
+        // The loans below the arguments belong to the receiver.
+        let own = stop != first && !dynamic && sym.size(id) != 0
+        if own && stored(id, sym.argtype(id, 0), mode):
+            carried = stop
+            give_up(0, first)
+            carried = first
+        let whole = own && (mode == 0 || sym.borrowed_result(id)) &&
+            (sym.carries_view(sym.argtype(id, 0), 0) || !holding(sym.argtype(id, 0)))
+        var k = last
+        var inside = false
+        while stores(sym.typ(id)) && k != 0 && k != first:
+            inside = inside || k == stop
+            if (column.read(lists, STAMPS + k) == WHOLE || inside && (whole || dynamic)) &&
+               sheltered(column.read(lists, k)):
+                push(column.read(lists, k), 0)
+            k = after(k)
     if !holding(sym.typ(id)) || sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK:
         return id
     if dynamic:
@@ -481,6 +609,9 @@ uses io:
         if i == stop && mode == 3:
             break
         let loan = column.read(lists, i)
+        if column.read(lists, STAMPS + i) == WHOLE:
+            i = after(i)
+            continue
         let key = parameter_key(id, column.read(lists, STAMPS + i))
         let condition = writeback.under(key, writeback.lent_under(loan))
         push(writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
@@ -492,12 +623,17 @@ uses io:
 pub func leaving(t: Int, ty: Int) -> Int
 uses io:
     let id = sym.current()
+    if stores(ty):
+        give_up(0, 0)
     var i = carried
     while i != 0 && holding(ty):
         let loan = column.read(lists, i)
         let owner = writeback.lender(loan)
         let condition = writeback.lent_under(loan)
         let index = owner - 65537
+        if sheltered(loan):
+            i = after(i)
+            continue
         if owning(owner):
             writeback.claim(condition, t, writeback.lender_name(loan), writeback.RETURNED)
         else if index < sym.size(id):

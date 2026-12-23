@@ -39,6 +39,7 @@ var staged_in: Int
 var staging_at: Int
 var vacant: Int
 var rotating: Bool
+var parked_flag: Int
 
 pub func requested() -> Bool:
     return needed
@@ -59,9 +60,18 @@ pub func by_cell(ty: Int) -> Bool:
 
 // A length or independent copy does not keep a reference to the
 // receiver. Retire the receiver only if every possible result is owned.
-pub func project(ty: Int, op: Int, arg: Int) -> Int
+pub func project(ty: Int, op: Int, arg: Int, before: u64) -> Int
 uses io:
     let last = ir.pc() - 1
+    if last >= 0 && ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC || ty == 3:
+        let mark = cleanup.mark()
+        let held = hold(ty, before)
+        ir.emit(op, arg, 0)
+        if held && op == ir.SLICE_COPY:
+            return finish(mark, ty)
+        if held:
+            cleanup.commit(mark)
+        return op
     if !sym.slice(ty) || !supported() || last < 0 || ir.arg(last) <= 0 ||
        ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC ||
        sym.borrowed_result(ir.arg(last)) || ir.scalar_width(sym.item(ty)) == 0:
@@ -156,9 +166,17 @@ uses io:
         return 1
     if sym.integer(ty) || ty == 2 || sym.floating(ty) || ty == sym.CHAR:
         return 0
+    // Other code owns what a pointer or a handle names.
+    if named_elsewhere(ty):
+        return 0
     if slots.managed(ty):
         return 1
-    if !sym.record(ty) || level > 32 || sym.fixed(ty):
+    if !sym.record(ty) || level > 32:
+        return -1
+    if sym.fixed(ty):
+        // A plain element has no release, whatever their number is.
+        if inspect(sym.argtype(ty - 32, 0), level + 1, repair) == 0:
+            return 0
         return -1
     if sym.overlay(ty - 32) || gen.destructor(ty) != 0:
         return -1
@@ -166,7 +184,7 @@ uses io:
     var i = 0
     while i < sym.size(ty - 32):
         let part = inspect(sym.argtype(ty - 32, i), level + 1, repair)
-        if part < 0 || count + part > 64:
+        if part < 0 || count + part > 1024:
             return -1
         count += part
         i += 1
@@ -562,18 +580,19 @@ uses io:
         return local_buffer(id)
     if ty == 3 && source == ir.TEXT && sym.kind(id) == 5:
         return local_buffer(id)
-    // Direct owning String copies have a guard. An unchecked byte view
-    // may instead be folded into its following independent copy.
-    if source != ir.NEW && !slice_copy(saved - 1) && !literal(saved - 1) &&
-       source != ir.TEXT_WINDOW && !(source == ir.POP && text(saved - 1)) && !produced(saved - 1):
+    // Direct owning String copies have a guard. An unchecked byte view is a
+    // copy as well, unless the ownership pass folds it into the next one.
+    if source != ir.NEW && source != ir.STRING_COPY && !slice_copy(saved - 1) &&
+       !literal(saved - 1) && source != ir.TEXT_WINDOW && !(source == ir.POP && text(saved - 1)) && !produced(saved - 1):
         return id
     return local_buffer(id)
 
 // Only the success arm of try resumes directly after a return. The
 // optimizer checks the matching call and every returned payload.
 pub func produced(i: Int) -> Bool:
-    return ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC ||
-        i >= 2 && ir.op(i) == ir.FIELD && ir.op(i - 1) == ir.LOCAL && ir.op(i - 2) == ir.RET
+    return ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC || waiting(i) ||
+        ir.op(i) == ir.FIELD && waiting(i - 1) || i >= 2 && ir.op(i) == ir.FIELD &&
+        ir.op(i - 1) == ir.LOCAL && ir.op(i - 2) == ir.RET
 
 func local_buffer(id: Int) -> Int
 uses io:
@@ -615,10 +634,11 @@ pub func text(i: Int) -> Bool:
 
 // A materialized text receiver is live through evaluation of both bounds,
 // including an unwind. A copy or comparison cannot retain its address.
-pub func hold_text() -> Bool
+pub func hold_text(before: u64) -> Bool
 uses io:
     if !temporary(3):
-        return false
+        // The ownership pass knows whether a call made the text.
+        return ir.pc() != 0 && produced(ir.pc() - 1) && hold(3, before)
     let cell = sym.reserve(8)
     ir.emit(ir.SAVE, cell, 0)
     ir.emit(ir.LOCAL, cell, 0)
@@ -708,15 +728,10 @@ uses io:
             ir.emit(ir.REF, cell, 0)
             retire(ty, 0)
         return true
-    let op = ir.op(ir.pc() - 1)
-    if !supported() || leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0 ||
-       op != ir.CALL && op != ir.DYNAMIC || sym.borrowed_result(ir.arg(ir.pc() - 1)) ||
-       !views.private_result() || leases.region() != 0:
+    if !unnamed(ty, 0):
         return false
-    let made = !sym.record(ty) && !slots.managed(ty) && produced(ir.pc() - 1)
-    let slot = sym.reserve(8)
-    ir.emit(ir.SAVE, slot, 0)
-    release_operand(slot, ty, made)
+    let slot = park(ty, 0)
+    release_rest(slot, parked_flag, ty, 0, 0)
     return true
 
 pub func manage(id: Int) -> Int
@@ -737,7 +752,7 @@ uses io:
         places.protect(id, sym.reserve(8))
         if sym.callable(ty) && !views.environment(id):
             cleanup.arm(id, 0)
-        else if views.textual(ty, 0) && ir.op(ir.pc() - 1) == ir.SAVE &&
+        else if views.lendable(ty) && ir.op(ir.pc() - 1) == ir.SAVE &&
            ir.arg(ir.pc() - 1) == sym.value(id):
             cleanup.adopt(id)
         else:
@@ -857,12 +872,10 @@ uses io:
         return 0
     // A result can be program text or a lasting buffer of the callee. Only
     // the ownership pass knows.
-    let result = !sym.record(ty) && !slots.managed(ty) && produced(ir.pc() - 1)
-    let slot = sym.reserve(8)
-    ir.emit(ir.SAVE, slot, 0)
+    let slot = park(ty, 0)
     ir.emit(ir.LOCAL, slot, ir.PENDING)
     let first = ir.pc()
-    release_operand(slot, ty, result)
+    release_rest(slot, parked_flag, ty, 0, 0)
     return cleanup.argument(first)
 
 func release_operand(slot: Int, ty: Int, made: Bool) -> Int
@@ -940,6 +953,8 @@ uses io:
         if !views.private_result() || leases.region() != 0:
             return lex.ownership(lex.at() - 1, "replacement requires an independent owner")
         return retire_global(id, ty, offset)
+    if sym.kind(id) == 2 && id <= 65536:
+        return replace_global(id, ty, offset)
     if places.guard_slot(id) != 0:
         if leaves(ty, 0) > 0:
             if views.references(id):
@@ -951,7 +966,7 @@ uses io:
             if literal:
                 cleanup.arm(id, 1)
             else if views.private_result() && views.private_callbacks():
-                if views.textual(ty, 0):
+                if views.lendable(ty):
                     cleanup.adopt(id)
                 else:
                     cleanup.arm(id, 1)

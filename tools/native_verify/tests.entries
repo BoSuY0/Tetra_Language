@@ -746,6 +746,10 @@ book text_literals
     limit 180
     arg seed={seed}
 
+book unnamed_values
+    groups self-check language
+    limit 300
+
 book value_shapes
     groups self-check language
     limit 300

@@ -50,6 +50,8 @@ pub const RETURNED: Int = 1
 pub const SHARED_CALLBACK: Int = 2
 pub const CAPTURED: Int = 3
 const INSTALLED_TEXT: Int = 4
+// No error. The unnamed value whose flag is armed at this token stays alive.
+pub const KEPT: Int = 5
 
 pub func note(i: Int) -> Int
 uses io:
@@ -164,6 +166,8 @@ uses io:
 
 func expired(t: Int, name: Int, kind: Int) -> Int
 uses io:
+    if kind == KEPT:
+        return ir.patch(t, 0)
     if kind == RETURNED:
         return lex.named_owner(t, name, name, "the result names storage of '",
             "', which ends here; use .copy()")
@@ -265,5 +269,5 @@ uses io:
     for k in 1..<claims + 1:
         let moves = note(CLAIM_UNLESS + k)
         if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
-            return expired(note(CLAIM_TOKEN + k), note(CLAIM_NAME + k), note(CLAIM_KIND + k))
+            expired(note(CLAIM_TOKEN + k), note(CLAIM_NAME + k), note(CLAIM_KIND + k))
     return claims

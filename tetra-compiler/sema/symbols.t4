@@ -75,6 +75,9 @@ var editor_module: Int
 var region_masks: [4096]Int
 var direct: [4096]u8
 var returns_view: [65536]u8
+const LENDS_TEXT: u8 = 1
+const SHARES_TEXT: u8 = 2
+const LENDS_SLICE: u8 = 4
 var text_lenders: [65536]u8
 var view_state: [4096]Int
 var provenance: [4096]u16
@@ -291,6 +294,11 @@ pub func callable(ty: Int) -> Bool:
 
 pub func typed_ticket(ty: Int) -> Bool:
     return ty > TICKET && ty < TICKET + 65568
+
+// An actor, a task or a code address. The runtime owns what it names.
+pub func identity(ty: Int) -> Bool:
+    return ty == ACTOR || ty == 327618 || ty == 327626 || ty == LEGACY_TASK ||
+        ty == TASK_GROUP || ty == FNPTR || typed_ticket(ty)
 
 pub func pointer(ty: Int) -> Bool:
     if widths.address(ty):
@@ -1563,24 +1571,31 @@ pub func set_view(id: Int, state: Int) -> Int:
 
 // The function can return a String that something else still owns.
 pub func lend_text(id: Int) -> Int:
-    if text_lenders[id] == 0:
-        text_lenders[id] = 1u8
+    text_lenders[id] = text_lenders[id] | LENDS_TEXT
     return id
 
 // The returned binding holds the String of an argument on some path.
 pub func share_text(id: Int) -> Int:
-    text_lenders[id] = 2u8
+    text_lenders[id] = text_lenders[id] | LENDS_TEXT | SHARES_TEXT
     return id
 
 pub func shares_text(id: Int) -> Bool:
-    return text_lenders[id] == 2
+    return text_lenders[id] & SHARES_TEXT != 0
 
 pub func own_text(id: Int) -> Int:
-    text_lenders[id] = 0u8
+    text_lenders[id] = text_lenders[id] & LENDS_SLICE
     return id
 
 pub func lends_text(id: Int) -> Bool:
-    return text_lenders[id] != 0
+    return text_lenders[id] & LENDS_TEXT != 0
+
+// The returned record can hold a slice of an argument.
+pub func lend_slice(id: Int) -> Int:
+    text_lenders[id] = text_lenders[id] | LENDS_SLICE
+    return id
+
+pub func lends_slice(id: Int) -> Bool:
+    return text_lenders[id] & LENDS_SLICE != 0
 
 pub func source_flags(id: Int) -> Int:
     if id <= 65536:

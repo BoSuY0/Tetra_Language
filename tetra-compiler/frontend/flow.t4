@@ -76,15 +76,25 @@ uses io:
     ir.emit(ir.TAG, 0, 0)
     let success = ir.emit(ir.TRUE, 0, 0)
     let pending = cleanup.mark()
-    members.discarded_error(slot, ty)
-    let error_type = outcome.project(slot, ty, 2)
+    let locals = sym.depth()
+    var error_type = outcome.project(slot, ty, 2)
+    // An error with storage of its own has no other owner than the handler.
+    var owner = 0
+    if members.keeps_error(error_type):
+        owner = sym.slot(t, error_type, false, 0)
+        members.keep(owner, error_type)
+    else:
+        ir.rewind(ir.pc() - 2)
+        members.discarded_error(slot, ty)
+        error_type = outcome.project(slot, ty, 2)
     let result = outcome.result(ty)
     let handles = leases.value()
     outer_loans = outer
-    let caught = cases(indent, result, t, error_type, 0)
+    let caught = cases(indent, result, t, error_type, 0, owner)
     sym.compatible(t, result, caught)
     cleanup.emit(pending)
     cleanup.leave(pending)
+    sym.scope(locals)
     let done = ir.emit(ir.JUMP, 0, 0)
     ir.patch(success, ir.pc())
     outcome.project(slot, ty, 1)
@@ -674,12 +684,31 @@ func match_body(indent: Int, expected: Int) -> Int
 uses io:
     let t = lex.at()
     let outer = views.loans_of()
+    let resources = cleanup.mark()
+    let locals = sym.depth()
     let ty = expr.parse(1)
     destruction.match_owner(t, ty)
     outer_loans = outer
-    return cases(indent, expected, t, ty, subject(t, ty))
+    let owner = hold(t - 1, t, ty)
+    let result = cases(indent, expected, t, ty, subject(t, ty), owner)
+    if owner != 0:
+        if expected >= 0 || result != 1:
+            cleanup.emit(resources)
+        cleanup.leave(resources)
+        sym.scope(locals)
+    return result
 
-func cases(indent: Int, expected: Int, t: Int, ty: Int, parent: Int) -> Int
+// The hidden owner of an unnamed subject. It lives as long as the bindings
+// of the payload. Without one the result is zero.
+func hold(name: Int, t: Int, ty: Int) -> Int
+uses io:
+    if variants.tagged(ty) && lex.at() == t + 1 && sym.local_name(t) || !members.keeps(ty):
+        return 0
+    let id = sym.slot(name, ty, false, 0)
+    members.keep(id, ty)
+    return id
+
+func cases(indent: Int, expected: Int, t: Int, ty: Int, parent: Int, owner: Int) -> Int
 uses io:
     let tagged = variants.tagged(ty)
     let opaque = !patterns.scalar(ty) && !patterns.tuple(ty) && !tagged
@@ -697,9 +726,9 @@ uses io:
     ir.emit(ir.SAVE, slot, 0)
     let error_scope = cleanup.mark()
     var temporary = false
-    if lex.eq(t, "catch"):
+    if lex.eq(t, "catch") && owner == 0:
         members.caught(slot, ty)
-    else if parent == 0:
+    else if parent == 0 && owner == 0:
         temporary = members.matched(slot, ty)
     if raw.pending(ty):
         if parent == 0:
@@ -784,6 +813,11 @@ uses io:
             views.transfer(start, actual, 0)
             destruction.transfer(start, actual, 0)
             views.keep_loans(merged_loans, actual)
+            // Nor can the value outlive the hidden owners of this arm.
+            var first = owner
+            if first == 0:
+                first = 65537 + mark
+            views.give_up(first, merged_loans)
             views.combine(prior)
             merged_loans = views.loans_of()
             ir.emit(ir.SAVE, output, 0)
@@ -839,6 +873,7 @@ uses io:
     let input = lex.at()
     let ty = expr.parse(1)
     let parent = subject(input, ty)
+    hold(first - 1, input, ty)
     let locals = sym.depth()
     destruction.match_owner(input, ty)
     if !variants.tagged(ty):
@@ -886,6 +921,7 @@ uses io:
     let source = lex.at()
     let ty = expr.parse(1)
     let parent = subject(source, ty)
+    hold(name - 1, source, ty)
     let retained = leases.value()
     let subject_loans = views.loans_of()
     if !variants.optional(ty):
@@ -930,6 +966,7 @@ func branch(indent: Int) -> Int
 uses io:
     let t = lex.at()
     let locals = sym.depth()
+    let subjects = cleanup.mark()
     if lex.accept("let"):
         conditional_binding()
     else:
@@ -970,6 +1007,7 @@ uses io:
         ir.patch(done, ir.pc())
         ir.controlled_by(other)
         if yes == 1 && no == 1:
+            cleanup.leave(subjects)
             return 1
     else:
         ir.patch(other, ir.pc())
@@ -979,6 +1017,9 @@ uses io:
     if reaches_yes && reaches_no:
         ways = 2
     places.join_paths(incoming, ways)
+    // The hidden owner of the subject ends behind both arms.
+    cleanup.emit(subjects)
+    cleanup.leave(subjects)
     return 0
 
 // A literal bound can prove that a body never runs or never repeats.
@@ -1078,7 +1119,9 @@ uses io:
     if grouped:
         lex.take()
     let runs = iterations(lex.at())
+    let resources = cleanup.mark()
     let source = expr.iterable()
+    let owner = hold_items(name + 1, source)
     let index = sym.reserve(8)
     let bound = sym.reserve(8)
     var dynamic = 0
@@ -1170,12 +1213,25 @@ uses io:
         else:
             ir.emit(ir.INDEX, layout, 0)
         ir.emit(ir.SAVE, sym.value(binding), 0)
+        if owner != 0:
+            views.lend(owner, 0)
         views.attach(binding, element)
     let nesting = places.loop_scope(mark)
     finish_loop(indent, end, prior, chain, lex.at(), runs)
     places.loop_scope(nesting)
+    cleanup.emit(resources)
+    cleanup.leave(resources)
     sym.scope(mark)
     return 0
+
+// The collection of a loop lives until the last iteration ends.
+func hold_items(name: Int, ty: Int) -> Int
+uses io:
+    if !sym.slice(ty) || !members.keeps(ty):
+        return 0
+    let id = sym.slot(name, ty, false, 0)
+    members.keep(id, ty)
+    return id
 
 func island_body(indent: Int) -> Int
 uses io:
