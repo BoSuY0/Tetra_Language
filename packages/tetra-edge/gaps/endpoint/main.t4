@@ -1,0 +1,18 @@
+// Inside a capsule, net.tcp_connect and net.udp_send_to need a literal
+// endpoint, and no permission grants a dynamic one. net.begin_connect with
+// the same endpoint is not checked. Build the directory:
+// 'cannot prove net.connect scope'.
+module main
+
+import lib.core.net.socket as net
+
+func dial(port: Int) -> Int
+uses io:
+    var stream = net.tcp_connect(net.loopback4(port), 100)
+    let status = stream.status
+    net.close(stream)
+    return status
+
+func main() -> Int
+uses io:
+    return dial(1) + dial(2)

@@ -1,0 +1,203 @@
+// gzip and zstd against the installed tools, in both directions. Run in a
+// private directory. Link with -l z -l zstd.
+module drivers.codec
+
+import drivers.kit as kit
+import edge.codec as codec
+import lib.core.process as proc
+import lib.core.wire as wire
+
+const SIZE: Int = 1000000
+
+// Compressible text with a position-dependent part, so order errors show.
+func fill(data: inout wire.Buffer) -> void:
+    var seed = 12345u32
+    for i in 0..<SIZE:
+        seed = seed * 1103515245u32 + 12345u32
+        var value = 97 + i / 64 % 26
+        if i % 5 == 0:
+            value = 32 + (seed >> 16 & 63u32) as Int
+        wire.put_byte(data, i, value as u8)
+
+func same(a: borrow wire.Buffer, b: borrow wire.Buffer, count: Int) -> Bool:
+    for i in 0..<count:
+        if wire.byte_at(a, i) != wire.byte_at(b, i):
+            return false
+    return true
+
+// Decode in fixed input and output steps. Return the size or a status.
+func expand(
+    kind: Int,
+    source: borrow wire.Buffer,
+    size: Int,
+    out: inout wire.Buffer,
+    piece: Int,
+    room: Int,
+    limit: i64,
+    ratio: Int
+) -> Int
+uses io, link:
+    var d = codec.decoder(kind, limit, ratio)
+    defer:
+        codec.close(d)
+    var at = 0
+    var made = 0
+    while true:
+        var count = size - at
+        if count > piece:
+            count = piece
+        var space = wire.capacity(out) - made
+        if space > room:
+            space = room
+        let step = codec.decode(d, source, at, count, out, made, space)
+        if step.status != 0:
+            return step.status
+        at += step.consumed
+        made += step.produced
+        if step.consumed == 0 && step.produced == 0:
+            let status = codec.finish(d)
+            if status != 0:
+                return status
+            return made
+    return -1
+
+func pack(kind: Int, source: borrow wire.Buffer, size: Int, out: inout wire.Buffer) -> Int
+uses io, link:
+    var e = codec.encoder(kind, 5)
+    defer:
+        codec.close_encoder(e)
+    var at = 0
+    var made = 0
+    for turn in 0..<1000000:
+        var count = size - at
+        if count > 4093:
+            count = 4093
+        let step = codec.encode(e, source, at, count, at + count == size, out, made, 1021)
+        if step.status < 0:
+            return step.status
+        at += step.consumed
+        made += step.produced
+        if step.status == codec.END:
+            return made
+    return -1
+
+func tool(name: borrow String, line: borrow String, out: inout wire.Buffer) -> Int
+uses io, link:
+    var cmd = kit.command(name)
+    kit.words(cmd, wire.text_view(line))
+    return kit.run(cmd, out)
+
+func exercise(kind: Int, name: borrow String, make: borrow String, read: borrow String) -> void
+uses io, link:
+    var plain = wire.allocate(SIZE)
+    var packed = wire.allocate(SIZE * 2)
+    var out = wire.allocate(SIZE + 1000)
+    defer:
+        wire.close(plain)
+        wire.close(packed)
+        wire.close(out)
+    fill(plain)
+    kit.write_file("plain.bin\x00", wire.view(plain, 0, SIZE))
+    let made = tool(name, make, packed)
+    kit.check(made > 1000 && made < SIZE, "the installed tool compresses the sample")
+    var n = expand(kind, packed, made, out, 777, 1234, SIZE as i64, 100)
+    kit.check(n == SIZE && same(plain, out, SIZE), "decode the tool's output in small steps")
+    n = expand(kind, packed, made, out, 65536, 65536, SIZE as i64, 100)
+    kit.check(n == SIZE && same(plain, out, SIZE), "decode the tool's output in large steps")
+    n = expand(kind, packed, made, out, 4096, 4096, SIZE as i64 - 1i64, 100)
+    kit.equal(n as i64, codec.TOO_LARGE as i64, "stop at the decoded size limit")
+    for cut in 1..<9:
+        n = expand(kind, packed, made - cut, out, 4096, 4096, SIZE as i64, 100)
+        if n != codec.TRUNCATED:
+            kit.equal(n as i64, codec.TRUNCATED as i64, "reject a truncated tail")
+            return
+    kit.check(true, "reject every truncated tail of 1 to 8 bytes")
+    var broken = 0
+    for i in 0..<64:
+        let at = made / 64 * i
+        let old = wire.byte_at(packed, at)
+        wire.put_byte(packed, at, (old ^ 85) as u8)
+        n = expand(kind, packed, made, out, 4096, 4096, SIZE as i64, 100)
+        // Header hints such as a timestamp can change without data loss.
+        if n < 0 || n == SIZE && same(plain, out, SIZE):
+            broken += 1
+        wire.put_byte(packed, at, old as u8)
+    kit.equal(broken as i64, 64i64, "64 corruptions never yield wrong bytes")
+    let ours = pack(kind, plain, SIZE, packed)
+    kit.check(ours > 1000 && ours < SIZE, "compress in small steps")
+    kit.write_file("ours.bin\x00", wire.view(packed, 0, ours))
+    n = tool(name, read, out)
+    kit.check(n == SIZE && same(plain, out, SIZE), "the installed tool reads our output")
+    kit.check(expand(kind, packed, 0, out, 100, 100, 10i64, 10) == 0, "an empty body is valid")
+
+func joined(kind: Int) -> void
+uses io, link:
+    var plain = wire.allocate(4096)
+    var packed = wire.allocate(4096)
+    var tail = wire.allocate(4096)
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(plain)
+        wire.close(packed)
+        wire.close(tail)
+        wire.close(out)
+    wire.put_text(plain, 0, "hello world")
+    let n = pack(kind, plain, 11, packed)
+    wire.copy(tail, 0, packed, 0, n)
+    wire.copy(packed, n, tail, 0, n)
+    let size = expand(kind, packed, n * 2, out, 1, 7, 100i64, 10)
+    kit.check(size == 22 && wire.equals_text(out, 0, "hello worldhello world"),
+        "decode two concatenated frames byte by byte")
+    wire.put_text(packed, n, "trailing junk")
+    let status = expand(kind, packed, n + 13, out, 64, 64, 100i64, 10)
+    kit.equal(status as i64, codec.CORRUPT as i64, "reject trailing junk")
+
+func bomb(kind: Int) -> void
+uses io, link:
+    var zeros = wire.allocate(8000000)
+    var packed = wire.allocate(100000)
+    var out = wire.allocate(8000000)
+    defer:
+        wire.close(zeros)
+        wire.close(packed)
+        wire.close(out)
+    let n = pack(kind, zeros, 8000000, packed)
+    kit.check(n > 0 && n < 20000, "compress eight million zero bytes")
+    let status = expand(kind, packed, n, out, 4096, 16384, 100000000i64, 100)
+    kit.equal(status as i64, codec.RATIO as i64, "stop at the expansion ratio limit")
+
+func picks(header: borrow String, kind: Int) -> Bool:
+    return codec.negotiate(wire.text_view(header)) == kind
+
+func negotiation() -> void
+uses io:
+    kit.check(picks("gzip, deflate, br, zstd", codec.ZSTD) && picks("gzip", codec.GZIP) &&
+        picks("GZIP;Q=0.5, zstd;q=0.4", codec.GZIP) && picks("*", codec.ZSTD),
+        "negotiate the best shared encoding")
+    kit.check(picks("", codec.IDENTITY) && picks("br", codec.IDENTITY) &&
+        picks("gzip;q=0, zstd;q=0.000", codec.IDENTITY) &&
+        picks("zstd;q=0, *;q=0.1", codec.GZIP) &&
+        picks("identity, gzip;q=0.5", codec.IDENTITY) && picks("*;q=0", codec.IDENTITY),
+        "respect refused encodings")
+    kit.check(picks("gzip;q=2", codec.IDENTITY) && picks("gzip;q=0.1234", codec.IDENTITY) &&
+        picks("gzip;x", codec.IDENTITY), "a malformed weight selects identity")
+
+func main() -> Int
+uses io, link:
+    negotiation()
+    kit.say("gzip\n")
+    exercise(codec.GZIP, "/usr/bin/gzip", "-9 -c plain.bin", "-d -c -S .bin ours.bin")
+    joined(codec.GZIP)
+    bomb(codec.GZIP)
+    kit.say("zstd\n")
+    exercise(codec.ZSTD, "/usr/bin/zstd", "-q -c plain.bin", "-q -d -c ours.bin")
+    joined(codec.ZSTD)
+    bomb(codec.ZSTD)
+    let before = kit.resident()
+    for i in 0..<2000:
+        var a = codec.decoder(codec.GZIP + i % 2, 100i64, 10)
+        var b = codec.encoder(codec.GZIP + i % 2, 1)
+        codec.close(a)
+        codec.close_encoder(b)
+    kit.check(kit.resident() - before < 8192, "2000 codecs release their memory")
+    return kit.finish("codec")

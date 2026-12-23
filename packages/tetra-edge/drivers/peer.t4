@@ -1,0 +1,790 @@
+// The real local peer for the driver programs: DNS over TCP plus HTTP/1.1 and
+// HTTPS on loopback, in one process with its own reactor. It prints the DNS,
+// HTTP and HTTPS ports on three lines. Three arguments select the ports. Test
+// support only: some paths violate the protocol on purpose.
+module drivers.peer
+
+import drivers.assets as assets
+import drivers.bucket as bucket
+import drivers.kit as kit
+import drivers.line as line
+import drivers.names as names
+import drivers.noise as noise
+import drivers.sockets as sockets
+import edge.codec as codec
+import edge.multipart as multipart
+import edge.text as text
+import lib.core.http.message as msg
+import lib.core.net.poll as poll
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.os.argv as argv
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+struct Conn:
+    line: line.Line
+    stage: Int
+    watch: u64
+    due: i64
+    head: msg.Head
+    left: Int
+    body: wire.Buffer
+    got: Int
+    code: Int
+    length: Int
+    offset: Int
+    source: Int
+    step: Int
+    pace: Int
+    chunked: Bool
+    keep: Bool
+    headless: Bool
+    first: Int
+    total: Int
+    tag: i64
+
+const CONNS: Int = 512
+const FIRST: Int = 4
+const BODY: Int = 1048576
+const LARGE: Int = 67108864
+const FREE: Int = 0
+const HEAD: Int = 1
+const INPUT: Int = 2
+const DELAY: Int = 3
+const SEND: Int = 4
+const EVENTS: Int = 5
+const NAMES: Int = 6
+const SOCKET: Int = 7
+// Response sources.
+const PATTERN: Int = 0
+const STORED: Int = 1
+const ASSET: Int = 2
+// Results of one step.
+const GO: Int = 0
+const PARK: Int = 1
+const DROP: Int = 2
+const ABORT: Int = 3
+
+var table: wire.Buffer
+var scratch: wire.Buffer
+var accepted: Int
+var flaky: [16]Int
+// The last number of "/once/NUMBER" in each row.
+var seen: wire.Buffer
+
+func load(index: Int) -> Conn:
+    let size = sizeof(Conn) as Int
+    unsafe:
+        let from = wire.read_ptr(table, index * size, size) as *const Conn
+        return from.read()
+
+func save(index: Int, x: Conn) -> void:
+    let size = sizeof(Conn) as Int
+    unsafe:
+        let to = wire.write_ptr(table, index * size, size) as *mut Conn
+        to.write(x)
+
+func fresh(body: wire.Buffer) -> Conn:
+    return Conn(
+        line: line.empty(),
+        stage: FREE,
+        watch: 0u64,
+        due: 0i64,
+        head: msg.failed(msg.INVALID),
+        left: 0,
+        body: body,
+        got: 0,
+        code: 0,
+        length: 0,
+        offset: 0,
+        source: PATTERN,
+        step: 0,
+        pace: 0,
+        chunked: false,
+        keep: false,
+        headless: false,
+        first: 0,
+        total: 0,
+        tag: -1i64,
+    )
+
+func starts(value: wire.View, prefix: borrow String) -> Bool:
+    return text.is(text.slice(value, 0, prefix.len), prefix)
+
+// Read the decimal number that follows a prefix, up to another character.
+func after(value: wire.View, prefix: borrow String) -> Int:
+    var stop = prefix.len
+    while wire.view_byte(value, stop) >= 48 && wire.view_byte(value, stop) <= 57:
+        stop += 1
+    return text.decimal(text.slice(value, prefix.len, stop), 1000000000i64) as Int
+
+func field(x: borrow Conn, name: borrow String) -> wire.View:
+    let span = msg.header(x.line.input, x.head, name)
+    return wire.view(x.line.input, span.start, span.size)
+
+func store_field(x: inout Conn, c: inout text.Cursor, name: borrow String) -> void:
+    let value = field(x, name)
+    if value.len >= 0:
+        text.add(x.body, c, "\n")
+        text.add(x.body, c, name)
+        text.add(x.body, c, "=")
+        text.view(x.body, c, value)
+
+// Report the request fields that the redirect and policy tests check.
+func describe(x: inout Conn, target: wire.View) -> void:
+    var c = text.start(0)
+    let method = x.head.method
+    text.view(x.body, c, wire.view(x.line.input, method.start, method.size))
+    text.add(x.body, c, " ")
+    text.view(x.body, c, target)
+    store_field(x, c, "Authorization")
+    store_field(x, c, "Cookie")
+    store_field(x, c, "X-Key")
+    store_field(x, c, "X-Open")
+    store_field(x, c, "Content-Type")
+    store_field(x, c, "Accept-Encoding")
+    text.add(x.body, c, "\nlength=")
+    text.number(x.body, c, x.got as i64)
+    text.add(x.body, c, "\n")
+    x.length = c.at
+    x.source = STORED
+
+// Parse the stored form in small pieces and describe its parts, one per line:
+// name|filename|type|size|sum.
+func form(x: inout Conn) -> void
+uses io:
+    var c = text.start(0)
+    let mark = multipart.boundary(field(x, "Content-Type"))
+    var limits = multipart.defaults()
+    limits.parts = 8
+    limits.part_bytes = 900000i64
+    limits.total_bytes = 1000000i64
+    var reader = multipart.reader(mark, limits)
+    let body = wire.view(x.body, 0, x.got)
+    var from = 0
+    var size = 0
+    var sum = 0
+    while from < body.len && reader.status == 0:
+        var to = from + 1000
+        if to > body.len:
+            to = body.len
+        let piece = text.slice(body, from, to)
+        from = to
+        var at = 0
+        while true:
+            let item = multipart.feed(reader, piece, at)
+            at = item.next
+            if item.kind == multipart.PART:
+                size = 0
+                sum = 0
+                text.view(scratch, c, item.name)
+                text.add(scratch, c, "|")
+                if item.filename.len > 0:
+                    text.view(scratch, c, item.filename)
+                text.add(scratch, c, "|")
+                if item.content_type.len > 0:
+                    text.view(scratch, c, item.content_type)
+            else if item.kind == multipart.DATA:
+                size += item.data.len
+                for i in 0..<item.data.len:
+                    sum = (sum * 31 + wire.view_byte(item.data, i)) % 1000003
+            else if item.kind == multipart.END:
+                text.add(scratch, c, "|")
+                text.number(scratch, c, size as i64)
+                text.add(scratch, c, "|")
+                text.number(scratch, c, sum as i64)
+                text.add(scratch, c, "\n")
+            else:
+                break
+    let status = multipart.finish(reader)
+    multipart.close(reader)
+    if status != 0:
+        x.code = 400
+        c = text.start(0)
+        text.number(scratch, c, status as i64)
+    wire.copy(x.body, 0, scratch, 0, c.at)
+    x.length = c.at
+    x.source = STORED
+
+// Does the request address the object store, by path or by host?
+func stored(x: borrow Conn) -> Bool:
+    let path = x.head.path
+    return starts(wire.view(x.line.input, path.start, path.size), "/edge-bucket") ||
+        starts(field(x, "Host"), "edge-bucket.")
+
+// Decide on a response after the complete request body.
+func route(x: inout Conn, now: i64) -> Int
+uses io, link:
+    let path = x.head.path
+    let target = wire.view(x.line.input, path.start, path.size)
+    x.code = 200
+    x.offset = 0
+    x.source = PATTERN
+    x.length = 0
+    x.step = 0
+    x.pace = 0
+    x.chunked = false
+    x.keep = x.head.keep_alive
+    x.headless = msg.equals(x.line.input, x.head.method, "HEAD")
+    x.due = now
+    x.stage = DELAY
+    x.total = 0
+    x.tag = -1i64
+    if stored(x):
+        let result = bucket.handle(x.line.input, x.head, x.body, x.got)
+        x.code = result.code
+        x.length = result.size
+        x.first = result.first
+        x.total = result.total
+        x.tag = result.tag
+        x.source = STORED
+        return GO
+    if starts(target, "/echo"):
+        x.source = STORED
+        x.length = x.got
+    else if starts(target, "/form"):
+        form(x)
+    else if starts(target, "/bytes/"):
+        x.length = after(target, "/bytes/")
+    else if starts(target, "/chunked/"):
+        x.length = after(target, "/chunked/")
+        x.chunked = true
+    else if starts(target, "/slow/"):
+        x.due = now + after(target, "/slow/") as i64
+        x.length = 2
+    else if starts(target, "/drip/"):
+        x.length = after(target, "/drip/")
+        x.pace = 40
+    else if starts(target, "/fields"):
+        describe(x, target)
+    else if starts(target, "/r/"):
+        x.code = 302
+        x.step = after(target, "/r/")
+    else if starts(target, "/to/"):
+        x.code = after(target, "/to/")
+        x.step = -1
+    else if starts(target, "/asset/"):
+        x.source = ASSET
+        x.step = after(target, "/asset/")
+        x.length = assets.size(x.step)
+    else if starts(target, "/fail"):
+        x.code = 503
+    else if starts(target, "/limit"):
+        flaky[15] += 1
+        if flaky[15] % 2 == 1:
+            x.code = 429
+    else if starts(target, "/flaky/"):
+        // /flaky/ROW/TIMES fails TIMES requests, then succeeds and rewinds.
+        let row = after(target, "/flaky/") % 15
+        let split = text.find(target, 47, 7)
+        let times = after(text.slice(target, split, target.len), "/")
+        flaky[row] += 1
+        if flaky[row] <= times:
+            x.code = 503
+        else:
+            flaky[row] = 0
+    else if starts(target, "/count"):
+        var c = text.start(0)
+        text.number(x.body, c, accepted as i64)
+        x.source = STORED
+        x.length = c.at
+    else if starts(target, "/reset"):
+        return ABORT
+    else if starts(target, "/once/"):
+        // Drop the first request with each number, then answer.
+        let number = after(target, "/once/")
+        let at = number % 1024 * 4
+        if wire.u32be_at(seen, at) != number as i64:
+            wire.put_u32be(seen, at, number as u32)
+            return DROP
+    else if starts(target, "/drop"):
+        return DROP
+    else if starts(target, "/cut"):
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial")
+        return DROP
+    else if starts(target, "/bad/"):
+        malformed(x, after(target, "/bad/"))
+        return DROP
+    else if starts(target, "/fuzz/"):
+        damaged(x, after(target, "/fuzz/"))
+        return DROP
+    else if starts(target, "/later/"):
+        // Ask for patience in several spellings.
+        x.code = 503
+        x.step = after(target, "/later/")
+    else if starts(target, "/empty/"):
+        x.code = after(target, "/empty/")
+        x.source = ASSET
+        x.step = 0
+    else if starts(target, "/head/"):
+        // A response head of exactly this size.
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX: ")
+        for i in 0..<(after(target, "/head/") - 43):
+            line.add(x.line, "h")
+        line.add(x.line, "\r\n\r\n")
+        return DROP
+    else if starts(target, "/partial"):
+        partial(x)
+        return DROP
+    else if starts(target, "/close"):
+        // A close-delimited HTTP/1.0 style body.
+        line.add(x.line, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nuntil close")
+        return DROP
+    else if starts(target, "/hang"):
+        // Answer, then close the kept connection after a pause.
+        x.pace = -1
+    else if starts(target, "/ws/"):
+        x.stage = SOCKET
+        x.step = after(target, "/ws/")
+        return sockets.begin(x.line, x.head, x.step)
+    else if starts(target, "/events"):
+        x.stage = EVENTS
+        x.step = 0
+        let last = field(x, "Last-Event-ID")
+        if last.len > 0:
+            x.step = text.decimal(last, 1000i64) as Int
+    else:
+        x.code = 404
+    return GO
+
+func malformed(x: inout Conn, kind: Int) -> void:
+    if kind == 1:
+        line.add(x.line, "HTTP/1.1 OK\r\n\r\n")
+    else if kind == 2:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello")
+    else if kind == 3:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n")
+    else if kind == 4:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nX: a\r\n folded\r\nContent-Length: 0\r\n\r\n")
+    else if kind == 5:
+        line.add(x.line, "\x00\x01\x02\x03 not http at all\r\n\r\n")
+    else if kind == 6:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n")
+    else if kind == 7:
+        for i in 0..<20:
+            line.add(x.line, "HTTP/1.1 103 Early Hints\r\n\r\n")
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+    else if kind == 8:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n")
+        line.add(x.line, "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+    else if kind == 9:
+        line.add(x.line, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\n")
+    else if kind == 10:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\nhello")
+    else if kind == 11:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        line.add(x.line, "FFFFFFFFFFFFFFFFF\r\nhello")
+    else if kind == 12:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nX: a\x00b\r\nContent-Length: 0\r\n\r\n")
+    else if kind == 13:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n")
+    else if kind == 14:
+        line.add(x.line, "HTTP/1.1 200 OK\nContent-Length: 0\n\n")
+    else if kind == 15:
+        line.add(x.line, "HTTP/1.1 302 Found\r\nLocation: /a\r\nLocation: /b\r\n")
+        line.add(x.line, "Content-Length: 0\r\n\r\n")
+
+// Damage one of three valid responses.
+func damaged(x: inout Conn, value: Int) -> void:
+    let from = x.line.queued
+    if value % 3 == 0:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nETag: \"1\"\r\n\r\nhello world")
+    else if value % 3 == 1:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        line.add(x.line, "5\r\nhello\r\n6;x=1\r\n world\r\n0\r\nX-End: yes\r\n\r\n")
+    else:
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ")
+        line.number(x.line, assets.size(8) as i64)
+        line.add(x.line, "\r\n\r\n")
+        line.put(x.line, assets.piece(8, 0, assets.size(8)))
+    let size = x.line.queued - from
+    x.line.queued = from + noise.damage(x.line.out, from, size, 65536, value)
+
+// An event stream that ends inside its second event.
+func partial(x: inout Conn) -> void:
+    let last = field(x, "Last-Event-ID")
+    if text.is(last, "2"):
+        line.add(x.line, "HTTP/1.1 204 No Content\r\n\r\n")
+        return
+    line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nretry: 5\n")
+    if text.is(last, "1"):
+        line.add(x.line, "id: 2\ndata: two\n\n")
+    else if last.len < 0:
+        line.add(x.line, "id: 1\ndata: one\n\nid: 2\ndata: tw")
+    else:
+        line.add(x.line, "data: wrong resume\n\n")
+
+func respond(x: inout Conn) -> void:
+    line.add(x.line, "HTTP/1.1 ")
+    line.number(x.line, x.code as i64)
+    line.add(x.line, " Fixture\r\n")
+    if x.chunked:
+        line.add(x.line, "Transfer-Encoding: chunked\r\n")
+    else if x.code != 204:
+        line.add(x.line, "Content-Length: ")
+        line.number(x.line, x.length as i64)
+        line.add(x.line, "\r\n")
+    if x.tag >= 0i64:
+        line.add(x.line, "ETag: \"")
+        line.number(x.line, x.tag)
+        line.add(x.line, "\"\r\n")
+    if x.total > 0:
+        line.add(x.line, "Content-Range: bytes ")
+        line.number(x.line, x.first as i64)
+        line.add(x.line, "-")
+        line.number(x.line, (x.first + x.length - 1) as i64)
+        line.add(x.line, "/")
+        line.number(x.line, x.total as i64)
+        line.add(x.line, "\r\n")
+    if x.code == 429:
+        line.add(x.line, "Retry-After: 1\r\n")
+    if x.code == 503 && x.step > 0:
+        line.add(x.line, "Retry-After: ")
+        if x.step == 1:
+            line.add(x.line, "100000")
+        else if x.step == 2:
+            line.add(x.line, "99999999999999999999")
+        else if x.step == 3:
+            line.add(x.line, "Fri, 31 Dec 2100 23:59:59 GMT")
+        else if x.step == 4:
+            line.add(x.line, "Sun, 06 Nov 1994 08:49:37 GMT")
+        else:
+            line.add(x.line, "Sun, 31 Feb 2100 23:59:59 GMT")
+        line.add(x.line, "\r\n")
+    if x.code >= 300 && x.code < 400:
+        line.add(x.line, "Location: ")
+        if x.step > 1:
+            line.add(x.line, "/r/")
+            line.number(x.line, (x.step - 1) as i64)
+        else if x.step >= 0:
+            line.add(x.line, "../fields")
+        else:
+            // /to/CODE/target carries the exact Location value.
+            let path = x.head.path
+            line.put(x.line, wire.view(x.line.input, path.start + 8, path.size - 8))
+        line.add(x.line, "\r\n")
+    if x.source == ASSET:
+        let kind = assets.kind(x.step)
+        if kind == codec.GZIP:
+            line.add(x.line, "Content-Encoding: gzip\r\n")
+        else if kind == codec.ZSTD:
+            line.add(x.line, "Content-Encoding: zstd\r\n")
+        else:
+            line.add(x.line, "Content-Encoding: gzip, br\r\n")
+    line.add(x.line, "\r\n")
+
+// Queue the next body fragment, with chunk framing if needed.
+func emit(x: inout Conn) -> void:
+    var count = x.length - x.offset
+    if count > 16000:
+        count = 16000
+    if x.pace > 0:
+        count = 1
+    if x.chunked:
+        hex_size(x, count)
+    if x.source == STORED:
+        line.put(x.line, wire.view(x.body, x.offset, count))
+    else if x.source == ASSET:
+        line.put(x.line, assets.piece(x.step, x.offset, count))
+    else:
+        for i in 0..<count:
+            wire.put_byte(scratch, i, assets.pattern(x.offset + i) as u8)
+        line.put(x.line, wire.view(scratch, 0, count))
+    x.offset += count
+    if x.chunked:
+        line.add(x.line, "\r\n")
+        if x.offset == x.length:
+            line.add(x.line, "0\r\nX-Trailer: yes\r\n\r\n")
+
+func hex_size(x: inout Conn, count: Int) -> void:
+    var shift = 28
+    while shift >= 0:
+        let digit = count >> shift & 15
+        var value = 48 + digit
+        if digit > 9:
+            value = 87 + digit
+        wire.put_byte(scratch, 0, value as u8)
+        line.put(x.line, wire.view(scratch, 0, 1))
+        shift -= 4
+    line.add(x.line, ";ext=1\r\n")
+
+// Consume body bytes into the store. Drop what does not fit.
+func take(x: inout Conn, count: Int) -> void:
+    if x.got + count <= wire.capacity(x.body):
+        wire.copy(x.body, x.got, x.line.input, x.head.end, count)
+    x.got += count
+    let from = x.head.end + count
+    wire.move_within(x.line.input, x.head.end, from, x.line.have - from)
+    x.line.have -= count
+
+// Return GO when more progress is possible, PARK for input, or DROP.
+func input(x: inout Conn, now: i64) -> Int
+uses io, link:
+    let start = x.head.end
+    let ready = x.line.have - start
+    if x.head.framing != msg.CHUNKED:
+        if x.left > 0:
+            if ready == 0:
+                return PARK
+            var count = ready
+            if count > x.left:
+                count = x.left
+            x.left -= count
+            take(x, count)
+            return GO
+        return route(x, now)
+    if x.left > 2:
+        if ready == 0:
+            return PARK
+        var part = ready
+        if part > x.left - 2:
+            part = x.left - 2
+        x.left -= part
+        take(x, part)
+        return GO
+    if x.left > 0:
+        if ready < 2:
+            return PARK
+        x.left = 0
+        wire.move_within(x.line.input, start, start + 2, ready - 2)
+        x.line.have -= 2
+        return GO
+    let stop = msg.line_end(x.line.input, start, x.line.have)
+    if stop == msg.NOT_FOUND:
+        return PARK
+    let size = msg.chunk_size(x.line.input, start, stop, 268435456)
+    if size < 0:
+        return DROP
+    if size == 0 && x.line.have < stop + 4:
+        return PARK
+    var skip = stop + 2
+    if size == 0:
+        skip += 2
+    wire.move_within(x.line.input, start, skip, x.line.have - skip)
+    x.line.have -= skip - start
+    if size == 0:
+        return route(x, now)
+    x.left = size + 2
+    return GO
+
+// Server-sent events 1 to 9, three per connection, then 204 to end. The
+// framing mixes line endings, comments and fields.
+func events(x: inout Conn, now: i64) -> Int:
+    if x.pace == 0:
+        x.pace = 1
+        x.due = now
+        if x.step >= 9:
+            line.add(x.line, "HTTP/1.1 204 No Content\r\n\r\n")
+            x.stage = SEND
+            x.length = 0
+            return GO
+        line.add(x.line, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+        return GO
+    if x.offset == 3:
+        return DROP
+    x.step += 1
+    x.offset += 1
+    line.add(x.line, ": comment\r\nretry: 15\nid: ")
+    line.number(x.line, x.step as i64)
+    line.add(x.line, "\revent: tick\ndata: first ")
+    line.number(x.line, x.step as i64)
+    line.add(x.line, "\r\ndata:second\n\n")
+    x.due = now + 2i64
+    return GO
+
+func step(x: inout Conn, now: i64) -> Int
+uses io, link:
+    let shaken = line.handshake(x.line)
+    if shaken != line.OK:
+        if shaken == line.WAIT:
+            return PARK
+        return DROP
+    let flushed = line.flush(x.line)
+    if flushed != line.OK:
+        if flushed == line.WAIT:
+            return PARK
+        return DROP
+    x.line.interest = 0
+    if x.stage == NAMES:
+        if names.answer(x.line):
+            return GO
+        return more(x)
+    if x.stage == SOCKET:
+        let result = sockets.step(x.line, x.step)
+        if result == PARK:
+            return more(x)
+        return result
+    if x.stage == HEAD:
+        if x.line.have > 0 && wire.byte_at(x.line.input, 0) == 22:
+            // A TLS handshake on the plain port.
+            line.add(x.line, "HTTP/1.1 400 Bad\r\nContent-Length: 0\r\n\r\n")
+            return DROP
+        let size = msg.head_end(x.line.input, 0, x.line.have)
+        if size > 0:
+            x.head = msg.parse_request(x.line.input, size)
+            if x.head.status != 0:
+                line.add(x.line, "HTTP/1.1 400 Bad\r\nContent-Length: 0\r\n\r\n")
+                line.flush(x.line)
+                return DROP
+            if x.head.length > wire.capacity(x.body) && x.head.length < LARGE && stored(x):
+                wire.close(x.body)
+                x.body = wire.allocate(x.head.length)
+            x.got = 0
+            x.left = x.head.length
+            x.stage = INPUT
+            return GO
+        return more(x)
+    if x.stage == INPUT:
+        let result = input(x, now)
+        if result == PARK:
+            return more(x)
+        return result
+    if now < x.due:
+        return PARK
+    if x.stage == EVENTS:
+        return events(x, now)
+    if x.stage == DELAY:
+        respond(x)
+        x.stage = SEND
+        if x.headless || x.code == 204:
+            x.offset = x.length
+        return GO
+    if x.offset < x.length:
+        emit(x)
+        if x.pace > 0:
+            x.due = now + x.pace as i64
+        return GO
+    // The exchange is complete. Keep pipelined bytes, drop the old head.
+    line.consume_bytes(x.line, x.head.end)
+    if !x.keep:
+        return DROP
+    if x.pace < 0:
+        x.due = now + 60i64
+        x.pace = 0
+        x.keep = false
+        x.head.end = 0
+        return GO
+    x.stage = HEAD
+    x.due = 0i64
+    return GO
+
+func more(x: inout Conn) -> Int
+uses io, link:
+    let status = line.fill(x.line)
+    if status == line.CLOSED:
+        return DROP
+    if status == line.WAIT:
+        return PARK
+    return GO
+
+func service(q: inout r.Queue, index: Int, now: i64) -> void
+uses io, link:
+    var x = load(index)
+    x.watch = 0u64
+    var result = GO
+    for turn in 0..<64:
+        result = step(x, now)
+        if result != GO:
+            break
+    if result == DROP:
+        line.flush(x.line)
+        line.close(x.line)
+        x = fresh(x.body)
+    else if result == ABORT:
+        line.reset(x.line)
+        x = fresh(x.body)
+    else if result == GO:
+        x.watch = r.watch(q, FIRST + index, -1, 0, now).token
+    else if x.line.interest != 0:
+        let fd = line.descriptor(x.line)
+        x.watch = r.watch(q, FIRST + index, fd, x.line.interest, now + 60000i64).token
+    else:
+        x.watch = r.watch(q, FIRST + index, -1, 0, x.due).token
+    save(index, x)
+
+func admit(q: inout r.Queue, socket: net.TcpStream, trust: borrow tls.Context, kind: Int) -> void
+uses io, link:
+    var owned = socket
+    for i in 0..<CONNS:
+        var x = load(i)
+        if x.stage == FREE:
+            if kind < 2:
+                accepted += 1
+            if x.body.status != 0:
+                x.body = wire.allocate(BODY)
+            x.stage = HEAD
+            if kind == 2:
+                x.stage = NAMES
+            x.line = line.accept(owned, trust, kind == 1)
+            save(i, x)
+            let now = r.now(q)
+            service(q, i, now)
+            return
+    net.close(owned)
+
+// The port from an argument, or zero for any free one.
+func chosen(index: Int) -> Int
+uses alloc, io, mem:
+    let words = argv.arguments()
+    if index >= words.len:
+        return 0
+    return text.decimal(wire.text_view(words[index]), 65535i64) as Int
+
+func serve(trust: borrow tls.Context, cap: cap.io) -> Int
+uses alloc, io, link, mem, runtime:
+    var q = r.open(CONNS + FIRST)
+    var dns = net.tcp_listen(net.loopback4(chosen(1)), 256, 0)
+    var plain = net.tcp_listen(net.loopback4(chosen(2)), 256, 0)
+    var secure = net.tcp_listen(net.loopback4(chosen(3)), 256, 0)
+    if !names.open() || dns.status != 0 || plain.status != 0 || secure.status != 0 || q.status != 0:
+        return 2
+    net.nonblocking_listener(plain)
+    net.nonblocking_listener(secure)
+    net.nonblocking_listener(dns)
+    kit.number(net.local_port(dns) as i64)
+    kit.say("\n")
+    kit.number(net.local_port(plain) as i64)
+    kit.say("\n")
+    kit.number(net.local_port(secure) as i64)
+    kit.say("\n")
+    let far = 9000000000000i64
+    r.watch(q, 0, net.listener_descriptor(plain), r.READ, far)
+    r.watch(q, 1, net.listener_descriptor(secure), r.READ, far)
+    r.watch(q, 2, net.listener_descriptor(dns), r.READ, far)
+    while true:
+        let event = r.next(q, cap)
+        if event.slot >= FIRST:
+            let now = r.now(q)
+            service(q, event.slot - FIRST, now)
+        else if event.slot >= 0:
+            var fd = net.listener_descriptor(plain)
+            var socket = net.closed_stream()
+            if event.slot == 0:
+                socket = net.try_accept(plain)
+            else if event.slot == 1:
+                fd = net.listener_descriptor(secure)
+                socket = net.try_accept(secure)
+            else:
+                fd = net.listener_descriptor(dns)
+                socket = net.try_accept(dns)
+            if socket.status == 0:
+                admit(q, socket, trust, event.slot)
+            r.watch(q, event.slot, fd, r.READ, far)
+        else:
+            return 3
+    return 0
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    net.ignore_sigpipe()
+    table = wire.allocate(CONNS * sizeof(Conn) as Int)
+    scratch = wire.allocate(65536)
+    seen = wire.allocate(4096)
+    for i in 0..<CONNS:
+        save(i, fresh(wire.empty()))
+    var trust = tls.server_context("peer.pem\x00", "peer.key\x00")
+    if trust.status != 0 || !assets.prepare() || !bucket.open():
+        return 1
+    unsafe:
+        return serve(trust, core.cap_io())

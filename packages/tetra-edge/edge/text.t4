@@ -1,0 +1,202 @@
+// Bounded text assembly on a wire.Buffer. The first failure is sticky, so a
+// caller can append several parts and check the cursor once.
+module edge.text
+
+import lib.core.http.message as msg
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+
+pub struct Cursor:
+    pub at: Int
+    pub status: Int
+
+pub const LIMIT: Int = -7001
+
+pub func start(at: Int) -> Cursor:
+    return Cursor(at: at, status: 0)
+
+pub func byte(out: inout wire.Buffer, c: inout Cursor, value: Int) -> void:
+    if c.status == 0:
+        if wire.put_byte(out, c.at, value as u8):
+            c.at += 1
+        else:
+            c.status = LIMIT
+
+pub func view(out: inout wire.Buffer, c: inout Cursor, data: wire.View) -> void:
+    if c.status == 0 && data.len != 0:
+        if wire.put_view(out, c.at, data):
+            c.at += data.len
+        else:
+            c.status = LIMIT
+
+pub func add(out: inout wire.Buffer, c: inout Cursor, data: borrow String) -> void:
+    view(out, c, wire.text_view(data))
+
+pub func number(out: inout wire.Buffer, c: inout Cursor, value: i64) -> void:
+    if value < 0i64:
+        byte(out, c, 45)
+        if value == -9223372036854775807i64 - 1i64:
+            add(out, c, "9223372036854775808")
+        else:
+            number(out, c, 0i64 - value)
+        return
+    if value >= 10i64:
+        number(out, c, value / 10i64)
+    byte(out, c, 48 + (value % 10i64) as Int)
+
+pub func hex_character(value: Int, upper: Bool) -> Int:
+    if value < 10:
+        return 48 + value
+    if upper:
+        return 55 + value
+    return 87 + value
+
+pub func hex(out: inout wire.Buffer, c: inout Cursor, data: wire.View) -> void:
+    for i in 0..<data.len:
+        let value = wire.view_byte(data, i)
+        byte(out, c, hex_character(value >> 4, false))
+        byte(out, c, hex_character(value & 15, false))
+
+pub func unreserved(value: Int) -> Bool:
+    let letter = value | 32
+    return letter >= 97 && letter <= 122 || value >= 48 && value <= 57 ||
+        value == 45 || value == 46 || value == 95 || value == 126
+
+// RFC 3986 percent-encoding with uppercase digits. Keep '/' only on request.
+pub func percent(out: inout wire.Buffer, c: inout Cursor, data: wire.View, slash: Bool) -> void:
+    for i in 0..<data.len:
+        let value = wire.view_byte(data, i)
+        if unreserved(value) || slash && value == 47:
+            byte(out, c, value)
+        else:
+            escaped(out, c, value)
+
+pub func escaped(out: inout wire.Buffer, c: inout Cursor, value: Int) -> void:
+    byte(out, c, 37)
+    byte(out, c, hex_character(value >> 4, true))
+    byte(out, c, hex_character(value & 15, true))
+
+pub func slice(data: wire.View, from: Int, to: Int) -> wire.View:
+    if from < 0 || to < from || to > data.len:
+        return wire.View(data: data.data, len: -1)
+    unsafe:
+        return wire.View(data: data.data.offset(from as isize), len: to - from)
+
+pub func lower(value: Int) -> Int:
+    if value >= 65 && value <= 90:
+        return value + 32
+    return value
+
+pub func same(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
+        return false
+    for i in 0..<a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+    return true
+
+pub func same_fold(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
+        return false
+    for i in 0..<a.len:
+        if lower(wire.view_byte(a, i)) != lower(wire.view_byte(b, i)):
+            return false
+    return true
+
+pub func is(a: wire.View, b: borrow String) -> Bool:
+    return same(a, wire.text_view(b))
+
+pub func is_fold(a: wire.View, b: borrow String) -> Bool:
+    return same_fold(a, wire.text_view(b))
+
+pub func find(data: wire.View, value: Int, from: Int) -> Int:
+    var i = from
+    while i < data.len:
+        if wire.view_byte(data, i) == value:
+            return i
+        i += 1
+    return -1
+
+pub func trim(data: wire.View) -> wire.View:
+    var from = 0
+    var to = data.len
+    while from < to && blank(wire.view_byte(data, from)):
+        from += 1
+    while to > from && blank(wire.view_byte(data, to - 1)):
+        to -= 1
+    return slice(data, from, to)
+
+func blank(value: Int) -> Bool:
+    return value == 32 || value == 9
+
+// Strict unsigned decimal. Return -1 for an empty, malformed or larger value.
+pub func decimal(data: wire.View, maximum: i64) -> i64:
+    if data.len < 1:
+        return -1i64
+    var total = 0i64
+    for i in 0..<data.len:
+        let digit = (wire.view_byte(data, i) - 48) as i64
+        if digit < 0i64 || digit > 9i64 || digit > maximum ||
+           total > (maximum - digit) / 10i64:
+            return -1i64
+        total = total * 10i64 + digit
+    return total
+
+// Read an HTTP date such as "Sun, 06 Nov 1994 08:49:37 GMT" as Unix seconds.
+// Return -1 for another format or a day that does not exist.
+pub func date(data: wire.View) -> i64:
+    let months = wire.text_view("JanFebMarAprMayJunJulAugSepOctNovDec")
+    var month = 0
+    for i in 0..<12:
+        if same(slice(data, 8, 11), slice(months, i * 3, i * 3 + 3)):
+            month = i + 1
+    let day = decimal(slice(data, 5, 7), 31i64)
+    let year = decimal(slice(data, 12, 16), 9999i64)
+    let hour = decimal(slice(data, 17, 19), 23i64)
+    let minute = decimal(slice(data, 20, 22), 59i64)
+    let second = decimal(slice(data, 23, 25), 60i64)
+    let marks = is(slice(data, 3, 5), ", ") && view_is(data, 7, 32) && view_is(data, 11, 32) &&
+        view_is(data, 16, 32) && view_is(data, 19, 58) && view_is(data, 22, 58) &&
+        is(slice(data, 25, 29), " GMT")
+    if data.len != 29 || !marks || month == 0 || day < 1i64 || year < 1970i64 || hour < 0i64 ||
+       minute < 0i64 || second < 0i64:
+        return -1i64
+    // Count days from March, so that a leap day ends its year.
+    var years = year
+    var place = month as i64 - 3i64
+    if place < 0i64:
+        years -= 1i64
+        place += 12i64
+    let days = years * 365i64 + years / 4i64 - years / 100i64 + years / 400i64 +
+        (153i64 * place + 2i64) / 5i64 + day - 719469i64
+    let found = calendar.from_unix(days * 86400i64)
+    if found.month != month || found.day as i64 != day:
+        return -1i64
+    return days * 86400i64 + hour * 3600i64 + minute * 60i64 + second
+
+func view_is(data: wire.View, at: Int, value: Int) -> Bool:
+    return wire.view_byte(data, at) == value
+
+pub func token(data: wire.View) -> Bool:
+    if data.len < 1:
+        return false
+    for i in 0..<data.len:
+        if !msg.is_token(wire.view_byte(data, i)):
+            return false
+    return true
+
+// Reject CR, LF, NUL and other controls before a value reaches a header.
+pub func field(data: wire.View) -> Bool:
+    if data.len < 0:
+        return false
+    for i in 0..<data.len:
+        if !msg.is_field_byte(wire.view_byte(data, i)):
+            return false
+    return true
+
+// Header fields that only the client itself can write.
+pub func managed(name: wire.View) -> Bool:
+    return is_fold(name, "host") || is_fold(name, "connection") ||
+        is_fold(name, "content-length") || is_fold(name, "transfer-encoding") ||
+        is_fold(name, "upgrade") || is_fold(name, "te") || is_fold(name, "expect") ||
+        is_fold(name, "accept-encoding")

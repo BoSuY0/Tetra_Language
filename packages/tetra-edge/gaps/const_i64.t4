@@ -1,0 +1,11 @@
+// A module constant of type i64 cannot hold a value outside the i32 range.
+// The same value in a local works. Build: 5:20 'integer outside i32 range'.
+module gaps.const_i64
+
+const LIMIT: i64 = 4294967296i64
+
+func main() -> Int:
+    let local: i64 = 4294967296i64
+    if local == LIMIT:
+        return 0
+    return 1

@@ -1,0 +1,192 @@
+// Numeric addresses and the outbound guard. Classify the exact bytes used for
+// connect. Never classify a host name or a second, separate lookup.
+module edge.address
+
+import edge.text as text
+import lib.core.http.message as msg
+import lib.core.net.socket as net
+import lib.core.wire as wire
+
+pub struct Address:
+    pub six: Bool
+    pub high: u64
+    pub low: u64
+    pub valid: Bool
+
+// By default a guard admits only global unicast addresses. One exempt network
+// can name a known internal proxy or a test peer. bits < 0 disables it.
+pub struct Guard:
+    pub public_only: Bool
+    pub exempt: Address
+    pub bits: Int
+
+pub func unset() -> Address:
+    return Address(six: false, high: 0u64, low: 0u64, valid: false)
+
+pub func four(value: u32) -> Address:
+    return Address(six: false, high: 0u64, low: value as u64, valid: true)
+
+pub func six(high: u64, low: u64) -> Address:
+    return Address(six: true, high: high, low: low, valid: true)
+
+pub func open_guard() -> Guard:
+    return Guard(public_only: false, exempt: unset(), bits: -1)
+
+pub func public_guard() -> Guard:
+    return Guard(public_only: true, exempt: unset(), bits: -1)
+
+pub func socket(address: Address, port: Int) -> net.SocketAddr:
+    if !address.valid:
+        return net.ipv4(0u32, -1)
+    if address.six:
+        return net.ipv6(address.high, address.low, port, 0u32)
+    return net.ipv4(address.low as u32, port)
+
+func within(value: u64, prefix: u64, width: Int, bits: Int) -> Bool:
+    if bits <= 0:
+        return true
+    let shift = (width - bits) as u64
+    return value >> shift == prefix >> shift
+
+func inside(address: Address, network: Address, bits: Int) -> Bool:
+    if bits < 0 || !network.valid || address.six != network.six:
+        return false
+    if !address.six:
+        return bits <= 32 && within(address.low, network.low, 32, bits)
+    if bits > 128:
+        return false
+    if bits <= 64:
+        return within(address.high, network.high, 64, bits)
+    return address.high == network.high && within(address.low, network.low, 64, bits - 64)
+
+func reserved_four(value: u64) -> Bool:
+    // IANA special-purpose registry, plus multicast and the reserved block.
+    return within(value, 0x0u64, 32, 8) ||
+        within(value, 0xa000000u64, 32, 8) ||
+        within(value, 0x64400000u64, 32, 10) ||
+        within(value, 0x7f000000u64, 32, 8) ||
+        within(value, 0xa9fe0000u64, 32, 16) ||
+        within(value, 0xac100000u64, 32, 12) ||
+        within(value, 0xc0000000u64, 32, 24) ||
+        within(value, 0xc0000200u64, 32, 24) ||
+        within(value, 0xc0586300u64, 32, 24) ||
+        within(value, 0xc0a80000u64, 32, 16) ||
+        within(value, 0xc6120000u64, 32, 15) ||
+        within(value, 0xc6336400u64, 32, 24) ||
+        within(value, 0xcb007100u64, 32, 24) ||
+        within(value, 0xe0000000u64, 32, 3)
+
+// Admit only 2000::/3 for IPv6. This excludes loopback, link-local, unique
+// local, multicast, IPv4-mapped and NAT64 forms. Then exclude special blocks
+// inside it: 2001::/23 (Teredo and others), 2001:db8::/32, 2002::/16 (6to4)
+// and 3fff::/20.
+pub func global(address: Address) -> Bool:
+    if !address.valid:
+        return false
+    if !address.six:
+        return !reserved_four(address.low)
+    let high = address.high
+    return within(high, 0x2000000000000000u64, 64, 3) &&
+        !within(high, 0x2001000000000000u64, 64, 23) &&
+        !within(high, 0x20010db800000000u64, 64, 32) &&
+        !within(high, 0x2002000000000000u64, 64, 16) &&
+        !within(high, 0x3fff000000000000u64, 64, 20)
+
+pub func permitted(guard: Guard, address: Address) -> Bool:
+    if !address.valid:
+        return false
+    return !guard.public_only || global(address) || inside(address, guard.exempt, guard.bits)
+
+// Four dotted decimal groups only. Reject octal, hex and short forms, which
+// other resolvers map to a different address.
+pub func parse_four(data: wire.View) -> Address:
+    var total = 0u32
+    var groups = 0
+    var at = 0
+    while at <= data.len:
+        var stop = text.find(data, 46, at)
+        if stop < 0:
+            stop = data.len
+        let group = text.slice(data, at, stop)
+        if group.len > 1 && wire.view_byte(group, 0) == 48:
+            return unset()
+        let value = text.decimal(group, 255i64)
+        if value < 0i64 || groups == 4:
+            return unset()
+        total = total << 8 | value as u32
+        groups += 1
+        at = stop + 1
+    if groups != 4:
+        return unset()
+    return four(total)
+
+// RFC 4291 text without a zone. Accept one '::' and a dotted IPv4 tail.
+pub func parse_six(data: wire.View) -> Address:
+    var before = unset()
+    var after = unset()
+    var count = 0
+    var tail = -1
+    var at = 0
+    if data.len < 2:
+        return unset()
+    if wire.view_byte(data, 0) == 58:
+        if wire.view_byte(data, 1) != 58:
+            return unset()
+        tail = 0
+        at = 2
+    while at < data.len:
+        var stop = text.find(data, 58, at)
+        if stop < 0:
+            stop = data.len
+        let group = text.slice(data, at, stop)
+        if group.len == 0:
+            if tail >= 0 || count == 0:
+                return unset()
+            tail = count
+            at = stop + 1
+            continue
+        if text.find(group, 46, 0) >= 0:
+            let four = parse_four(group)
+            if !four.valid || stop != data.len || count > 6:
+                return unset()
+            push(before, after, tail >= 0, (four.low >> 16) as Int)
+            push(before, after, tail >= 0, (four.low & 65535u64) as Int)
+            count += 2
+            at = data.len
+            break
+        if group.len > 4 || count == 8:
+            return unset()
+        var word = 0
+        for i in 0..<group.len:
+            let digit = msg.hex_digit(wire.view_byte(group, i))
+            if digit < 0:
+                return unset()
+            word = word << 4 | digit
+        push(before, after, tail >= 0, word)
+        count += 1
+        at = stop + 1
+        // Only a compressed run can end the text with a colon.
+        if at == data.len && stop < data.len:
+            return unset()
+    if tail < 0:
+        if count != 8:
+            return unset()
+        return six(before.high, before.low)
+    if count > 7:
+        return unset()
+    // Left-align the groups before the run and OR in the right-aligned tail.
+    var left = tail
+    while left < 8:
+        shift(before, 0)
+        left += 1
+    return six(before.high | after.high, before.low | after.low)
+
+func shift(value: inout Address, word: Int) -> void:
+    value.high = value.high << 16 | value.low >> 48
+    value.low = value.low << 16 | word as u64
+
+func push(before: inout Address, after: inout Address, compressed: Bool, word: Int) -> void:
+    if compressed:
+        shift(after, word)
+    else:
+        shift(before, word)

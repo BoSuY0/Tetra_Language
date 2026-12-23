@@ -1,0 +1,32 @@
+module tests.s3_test
+
+import edge.s3 as s3
+import edge.text as text
+import lib.core.wire as wire
+
+// Decode with this much room left. Return the used bytes, or a failure.
+func decode(value: borrow String, room: Int) -> Int
+uses io:
+    var out = wire.allocate(256)
+    let from = wire.capacity(out) - room
+    var c = text.start(from)
+    let status = s3.plain(out, c, wire.text_view(value))
+    wire.close(out)
+    if status != 0:
+        return -1
+    return c.at - from
+
+test "decode XML entities up to the last byte of the buffer":
+    expect decode("a&amp;b&#65;&#x20AC;", 100) == 7
+    expect decode("&amp;", 1) == 1
+    expect decode("&#x20AC;", 3) == 3
+    expect decode("&#x20AC;", 2) == -1
+    expect decode("&amp;", 0) == -1
+    expect decode("ab", 1) == -1
+
+test "refuse unknown and broken entities":
+    expect decode("&what;", 100) == -1
+    expect decode("&amp", 100) == -1
+    expect decode("&#0;", 100) == -1
+    expect decode("&#x110000;", 100) == -1
+    expect decode("&#xD800;", 100) == -1

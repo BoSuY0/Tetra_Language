@@ -1,0 +1,46 @@
+// Reproducible damage for the test peers. The same seed gives the same bytes.
+module drivers.noise
+
+import lib.core.wire as wire
+
+pub func next(state: inout u32) -> Int:
+    state = state ^ state << 13u32
+    state = state ^ state >> 17u32
+    state = state ^ state << 5u32
+    return (state >> 1u32) as Int
+
+pub func seed(value: Int) -> u32:
+    return (value + 1) as u32 * 2654435761u32 | 1u32
+
+// Change, repeat, remove or cut bytes of data[at..at + size]. Return the new
+// size, at most limit.
+pub func damage(data: inout wire.Buffer, at: Int, size: Int, limit: Int, value: Int) -> Int:
+    var state = seed(value)
+    var count = size
+    let rounds = 1 + next(state) % 4
+    for i in 0..<rounds:
+        if count < 2:
+            return count
+        let place = next(state) % count
+        let action = next(state) % 6
+        if action < 2:
+            wire.put_byte(data, at + place, (next(state) & 255) as u8)
+        else if action == 2:
+            let bit = 1 << next(state) % 8
+            wire.put_byte(data, at + place, (wire.byte_at(data, at + place) ^ bit) as u8)
+        else if action == 3:
+            var run = 1 + next(state) % 40
+            if run > count - place:
+                run = count - place
+            wire.move_within(data, at + place, at + place + run, count - place - run)
+            count -= run
+        else if action == 4:
+            var run = 1 + next(state) % 40
+            if run > count - place:
+                run = count - place
+            if count + run <= limit:
+                wire.move_within(data, at + place + run, at + place, count - place)
+                count += run
+        else:
+            count = place + 1
+    return count

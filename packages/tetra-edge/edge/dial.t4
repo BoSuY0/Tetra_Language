@@ -1,0 +1,217 @@
+// One outbound connection: name lookup, address guard, TCP and TLS. A step
+// never waits. Only addresses that pass the guard are ever given to connect,
+// so a DNS answer cannot change between the check and the connection.
+module edge.dial
+
+import edge.address as address
+import edge.dns as dns
+import lib.core.http.transport as stream
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Dial:
+    lookup: dns.Lookup
+    socket: net.TcpStream
+    link: stream.Connection
+    guard: address.Guard
+    port: Int
+    secure: Bool
+    index: Int
+    stage: Int
+    attempt: i64
+    last: Int
+    pub status: Int
+
+// The TLS trust and one name buffer, shared by all connections of an owner.
+// Create it once: its 256 bytes stay on the heap (gaps/heap_bytes.t4).
+pub struct Gate:
+    trust: tls.Context
+    name: []u8
+
+pub struct Step:
+    pub status: Int
+    pub fd: Int
+    pub interest: Int
+    pub until: i64
+
+pub const PENDING: Int = -7300
+pub const BLOCKED: Int = -7301
+pub const REFUSED: Int = -7302
+pub const CERTIFICATE: Int = -7303
+pub const HANDSHAKE: Int = -7304
+pub const TIMEOUT: Int = -7305
+pub const CLOSED: Int = -7306
+const NAME_BYTES: Int = 256
+const NAME: Int = 0
+const NEXT: Int = 1
+const CONNECT: Int = 2
+const TLS: Int = 3
+const READY: Int = 4
+const MIN_ATTEMPT_MS: i64 = 250i64
+
+// The caller keeps the context open for as long as it uses the gate.
+pub func gate(trust: tls.Context) -> Gate
+uses alloc, mem:
+    return Gate(trust: trust, name: core.make_u8(NAME_BYTES))
+
+pub func empty() -> Dial:
+    return Dial(
+        lookup: dns.closed(),
+        socket: net.closed_stream(),
+        link: stream.empty(),
+        guard: address.public_guard(),
+        port: 0,
+        secure: false,
+        index: 0,
+        stage: NAME,
+        attempt: 0i64,
+        last: REFUSED,
+        status: CLOSED,
+    )
+
+// Take ownership of a started or resolved lookup.
+pub func open(lookup: dns.Lookup, guard: address.Guard, port: Int, secure: Bool) -> Dial:
+    var d = empty()
+    d.lookup = lookup
+    d.guard = guard
+    d.port = port
+    d.secure = secure
+    d.status = lookup.status
+    return d
+
+pub func close(d: inout Dial) -> void
+uses io, link:
+    dns.close(d.lookup)
+    net.close(d.socket)
+    stream.close(d.link)
+    d.status = CLOSED
+
+// Move the ready connection to its new owner and release the lookup.
+pub func take(d: inout Dial) -> stream.Connection
+uses io, link:
+    var result = stream.empty()
+    if d.stage == READY && d.status == 0:
+        result = d.link
+        d.link = stream.empty()
+    close(d)
+    return result
+
+// Cache the lookup before take or close releases it. host has no NUL.
+pub func remember(d: borrow Dial, cache: inout dns.Cache, host: wire.View, now: i64) -> void:
+    dns.remember(cache, d.lookup, host, now)
+
+// Disable Nagle's algorithm. A request head and a small body are two writes.
+func quick(d: inout Dial) -> void
+uses io:
+    let fd = stream.descriptor(d.link)
+    var work = wire.allocate(8)
+    unsafe:
+        let value = wire.write_ptr(work, 0, 4) as *mut i32
+        value.write(1)
+        linux.syscall5(54u64, fd as u64, 6u64, 1u64, value as u64, 4u64)
+    wire.close(work)
+
+func failed(d: inout Dial, status: Int) -> Step:
+    d.status = status
+    return Step(status: status, fd: -1, interest: 0, until: 0i64)
+
+func waiting(fd: Int, interest: Int, until: i64) -> Step:
+    return Step(status: PENDING, fd: fd, interest: interest, until: until)
+
+// Start the next permitted address. Divide the time left between them, so one
+// silent address cannot use the whole budget.
+func begin(d: inout Dial, now: i64, until: i64) -> Bool
+uses io:
+    while d.index < d.lookup.count:
+        let next = dns.at(d.lookup, d.index)
+        let left = (d.lookup.count - d.index) as i64
+        d.index += 1
+        if !address.permitted(d.guard, next):
+            if d.last == REFUSED:
+                d.last = BLOCKED
+            continue
+        d.socket = net.begin_connect(address.socket(next, d.port))
+        if d.socket.status == 0 || d.socket.status == net.CONNECTING:
+            var share = (until - now) / left
+            if share < MIN_ATTEMPT_MS:
+                share = MIN_ATTEMPT_MS
+            d.attempt = now + share
+            if d.attempt > until:
+                d.attempt = until
+            return true
+        d.last = REFUSED
+    return false
+
+// A String view that is bound to a name leaves a copy on the heap. As a
+// direct argument it does not.
+func secured(d: inout Dial, gate: inout Gate, host: wire.View) -> Bool
+uses link, mem:
+    if host.len < 1 || host.len >= NAME_BYTES:
+        return false
+    for i in 0..<host.len:
+        gate.name[i] = wire.view_byte(host, i) as u8
+    gate.name[host.len] = 0u8
+    unsafe:
+        return stream.begin_tls(
+            d.link,
+            gate.trust,
+            core.string_view_u8_unchecked(core.slice_window_u8(gate.name, 0, host.len + 1))
+        ) == 0
+
+// host is the TLS identity without a NUL. until is the connect deadline.
+pub func step(d: inout Dial, gate: inout Gate, host: wire.View, now: i64, until: i64) -> Step
+uses io, link, mem:
+    if d.status != 0:
+        return failed(d, d.status)
+    if now >= until:
+        return failed(d, TIMEOUT)
+    if d.stage == NAME:
+        let answer = dns.step(d.lookup, now)
+        if answer.status == dns.PENDING:
+            var next = answer.until
+            if next > until:
+                next = until
+            return waiting(answer.fd, answer.interest, next)
+        if answer.status != 0:
+            return failed(d, answer.status)
+        d.stage = NEXT
+    while d.stage == NEXT || d.stage == CONNECT:
+        if d.stage == NEXT:
+            if !begin(d, now, until):
+                return failed(d, d.last)
+            d.stage = CONNECT
+        let status = net.finish_connect(d.socket)
+        if status == net.CONNECTING:
+            if now < d.attempt:
+                return waiting(net.descriptor(d.socket), r.WRITE, d.attempt)
+            net.close(d.socket)
+            d.last = TIMEOUT
+            d.stage = NEXT
+        else if status != 0:
+            net.close(d.socket)
+            d.last = REFUSED
+            d.stage = NEXT
+        else:
+            d.link = stream.from_socket(d.socket)
+            d.socket = net.closed_stream()
+            if d.link.status != 0:
+                return failed(d, d.link.status)
+            quick(d)
+            d.stage = READY
+            if d.secure:
+                if !secured(d, gate, host):
+                    return failed(d, HANDSHAKE)
+                d.stage = TLS
+    if d.stage == TLS:
+        let progress = stream.handshake_step(d.link)
+        if progress.status == tls.VERIFICATION:
+            return failed(d, CERTIFICATE)
+        if progress.status != 0:
+            return failed(d, HANDSHAKE)
+        if progress.interest != 0:
+            return waiting(stream.descriptor(d.link), progress.interest, until)
+        d.stage = READY
+    return Step(status: 0, fd: -1, interest: 0, until: 0i64)

@@ -1,0 +1,390 @@
+// Server-sent events: an incremental parser and a resuming stream on top of
+// edge.client. After a lost connection the stream reconnects with
+// Last-Event-ID. Delivery depends on the server's replay window: without event
+// IDs, or after the window expires, events in the gap are lost.
+module edge.sse
+
+import edge.client as client
+import edge.text as text
+import lib.core.crypto.random as random
+import lib.core.http.message as msg
+import lib.core.net.reactor as r
+import lib.core.wire as wire
+
+pub struct Event:
+    pub name: wire.View
+    pub data: wire.View
+    pub id: wire.View
+
+pub struct Parser:
+    line: wire.Buffer
+    line_size: Int
+    data: wire.Buffer
+    data_size: Int
+    names: wire.Buffer
+    name_size: Int
+    id_size: Int
+    // The ID in an event counts once the event is complete.
+    next_size: Int
+    skip_feed: Bool
+    begun: Bool
+    ready: Bool
+    pub retry: Int
+    pub status: Int
+
+pub struct Notice:
+    pub kind: Int
+    pub event: Event
+    pub status: Int
+
+pub struct Stream:
+    pub parser: Parser
+    place: wire.Buffer
+    place_size: Int
+    field_size: Int
+    value_size: Int
+    call: client.Call
+    chunk: wire.View
+    offset: Int
+    state: Int
+    slot: Int
+    watch: u64
+    failures: Int
+    limit: Int
+    cause: Int
+    pub reconnects: Int
+
+pub const NONE: Int = 0
+pub const OPENED: Int = 1
+pub const EVENT: Int = 2
+// The connection was lost. The stream reconnects by itself.
+pub const LOST: Int = 3
+// The stream ended. status is zero if the server asked for no reconnect.
+pub const CLOSED: Int = 4
+pub const LIMIT: Int = -7601
+pub const REJECTED: Int = -7602
+pub const EXHAUSTED: Int = -7603
+const NAME_BYTES: Int = 256
+const ID_BYTES: Int = 1024
+const FIELD: Int = 4640
+const VALUE: Int = 4768
+const PLACE_BYTES: Int = 8864
+const MAX_DELAY_MS: i64 = 30000i64
+const WAITING: Int = 0
+const LIVE: Int = 1
+const RESTING: Int = 2
+const FINISHED: Int = 3
+
+// limit bounds one line and the data of one event.
+pub func parser(limit: Int) -> Parser
+uses io:
+    var p = Parser(
+        line: wire.empty(),
+        line_size: 0,
+        data: wire.empty(),
+        data_size: 0,
+        names: wire.empty(),
+        name_size: 0,
+        id_size: 0,
+        next_size: -1,
+        skip_feed: false,
+        begun: false,
+        ready: false,
+        retry: 3000,
+        status: LIMIT,
+    )
+    if limit < 16 || limit > 16777216:
+        return p
+    p.line = wire.allocate(limit)
+    p.data = wire.allocate(limit)
+    p.names = wire.allocate(NAME_BYTES + ID_BYTES * 2)
+    if p.line.status == 0 && p.data.status == 0 && p.names.status == 0:
+        p.status = 0
+    return p
+
+pub func close_parser(p: inout Parser) -> void
+uses io:
+    wire.close(p.line)
+    wire.close(p.data)
+    wire.close(p.names)
+    p.status = LIMIT
+
+// Forget a partial event and its ID. Keep the last ID and the retry delay.
+pub func restart(p: inout Parser) -> void:
+    p.line_size = 0
+    p.data_size = 0
+    p.name_size = 0
+    p.next_size = -1
+    p.skip_feed = false
+    p.begun = false
+    p.ready = false
+
+pub func last_id(p: borrow Parser) -> wire.View:
+    return wire.view(p.names, NAME_BYTES, p.id_size)
+
+pub func ready(p: borrow Parser) -> Bool:
+    return p.ready
+
+// Views are valid until the next feed.
+pub func event(p: borrow Parser) -> Event:
+    var name = wire.text_view("message")
+    if p.name_size > 0:
+        name = wire.view(p.names, 0, p.name_size)
+    var size = p.data_size
+    if size > 0:
+        size -= 1
+    return Event(name: name, data: wire.view(p.data, 0, size), id: last_id(p))
+
+// Consume bytes up to the end of one event. Return the next offset. Call
+// again with that offset after reading the event.
+pub func feed(p: inout Parser, input: wire.View, from: Int) -> Int:
+    if p.ready:
+        p.ready = false
+        p.data_size = 0
+        p.name_size = 0
+    var at = from
+    while at < input.len && p.status == 0 && !p.ready:
+        let value = wire.view_byte(input, at)
+        at += 1
+        if p.skip_feed:
+            p.skip_feed = false
+            if value == 10:
+                continue
+        if value == 13 || value == 10:
+            p.skip_feed = value == 13
+            finish_line(p)
+        else if wire.put_byte(p.line, p.line_size, value as u8):
+            p.line_size += 1
+        else:
+            p.status = LIMIT
+    return at
+
+func finish_line(p: inout Parser) -> void:
+    var line = wire.view(p.line, 0, p.line_size)
+    p.line_size = 0
+    if !p.begun:
+        p.begun = true
+        if text.is(text.slice(line, 0, 3), "\xef\xbb\xbf"):
+            line = text.slice(line, 3, line.len)
+    if line.len == 0:
+        if p.next_size >= 0:
+            wire.move_within(p.names, NAME_BYTES, NAME_BYTES + ID_BYTES, p.next_size)
+            p.id_size = p.next_size
+            p.next_size = -1
+        if p.data_size > 0:
+            p.ready = true
+        else:
+            p.name_size = 0
+        return
+    let colon = text.find(line, 58, 0)
+    if colon == 0:
+        return
+    var name = line
+    var value = text.slice(line, line.len, line.len)
+    if colon > 0:
+        name = text.slice(line, 0, colon)
+        value = text.slice(line, colon + 1, line.len)
+        if wire.view_byte(value, 0) == 32:
+            value = text.slice(value, 1, value.len)
+    if text.is(name, "data"):
+        if p.data_size + value.len + 1 > wire.capacity(p.data):
+            p.status = LIMIT
+            return
+        if value.len > 0:
+            wire.put_view(p.data, p.data_size, value)
+        wire.put_byte(p.data, p.data_size + value.len, 10u8)
+        p.data_size += value.len + 1
+    else if text.is(name, "event"):
+        if value.len > NAME_BYTES:
+            p.status = LIMIT
+            return
+        wire.put_view(p.names, 0, value)
+        p.name_size = value.len
+    else if text.is(name, "id") && wire.no_nul(value):
+        if value.len > ID_BYTES:
+            p.status = LIMIT
+            return
+        wire.put_view(p.names, NAME_BYTES + ID_BYTES, value)
+        p.next_size = value.len
+    else if text.is(name, "retry"):
+        let delay = text.decimal(value, 86400000i64)
+        if delay >= 0i64:
+            p.retry = delay as Int
+
+func nothing() -> Event:
+    let empty = wire.text_view("")
+    return Event(name: empty, data: empty, id: empty)
+
+func notice(kind: Int, status: Int) -> Notice:
+    return Notice(kind: kind, event: nothing(), status: status)
+
+// An empty notice, as the start value of an owner's loop.
+pub func nothing_yet() -> Notice:
+    return notice(NONE, 0)
+
+// Open a stream. slot is a reactor slot outside the client's range. failures
+// limits consecutive attempts without an event. The client's read_ms must be
+// longer than the server's heartbeat interval.
+pub func open(
+    c: inout client.Client,
+    q: inout r.Queue,
+    target: wire.View,
+    slot: Int,
+    limit: Int,
+    failures: Int
+) -> Stream
+uses io:
+    var s = Stream(
+        parser: parser(limit),
+        place: wire.allocate(PLACE_BYTES),
+        place_size: target.len,
+        field_size: 0,
+        value_size: 0,
+        call: client.no_call(0),
+        chunk: wire.text_view(""),
+        offset: 0,
+        state: RESTING,
+        slot: slot,
+        watch: 0u64,
+        failures: 0,
+        limit: failures,
+        cause: 0,
+        reconnects: 0,
+    )
+    if target.len > FIELD || !wire.put_view(s.place, 0, target):
+        s.parser.status = LIMIT
+    return s
+
+// Send one more field with every attempt, for example Authorization. Call
+// this before start.
+pub func field(s: inout Stream, name: borrow String, value: wire.View) -> Bool:
+    if name.len > VALUE - FIELD || value.len > PLACE_BYTES - VALUE:
+        return false
+    s.field_size = name.len
+    s.value_size = value.len
+    return wire.put_text(s.place, FIELD, name) && wire.put_view(s.place, VALUE, value)
+
+pub func start(s: inout Stream, c: inout client.Client, q: inout r.Queue) -> Int
+uses io:
+    if s.parser.status != 0:
+        return s.parser.status
+    let call = client.prepare(c, q, "GET", wire.view(s.place, 0, s.place_size), 0, s.slot)
+    if call.status != 0:
+        return call.status
+    client.tune(c, q, call, 2147483647, 5, 0)
+    client.header(c, call, "Accept", wire.text_view("text/event-stream"))
+    client.header(c, call, "Cache-Control", wire.text_view("no-cache"))
+    var status = 0
+    if s.field_size > 0:
+        let name = wire.view(s.place, FIELD, s.field_size)
+        status = client.add_field(c, call, name, wire.view(s.place, VALUE, s.value_size), true)
+    if status == 0 && s.parser.id_size > 0:
+        status = client.header(c, call, "Last-Event-ID", last_id(s.parser))
+    if status == 0:
+        status = client.launch(c, q, call)
+    restart(s.parser)
+    s.call = call
+    s.state = WAITING
+    return status
+
+pub func close(s: inout Stream, c: inout client.Client, q: inout r.Queue) -> void
+uses io, link:
+    client.cancel(c, q, s.call)
+    if s.watch != 0u64:
+        r.cancel(q, s.watch)
+        s.watch = 0u64
+    close_parser(s.parser)
+    wire.close(s.place)
+    s.state = FINISHED
+
+pub func owns(s: borrow Stream, turn: client.Turn) -> Bool:
+    return s.state != FINISHED && turn.kind != client.NONE && client.same_call(s.call, turn.call)
+
+// Give the stream a client turn that it owns. Then call next until NONE.
+pub func advance(s: inout Stream, c: inout client.Client, q: inout r.Queue, turn: client.Turn)
+-> Notice
+uses io, link:
+    if turn.kind == client.HEAD:
+        var work = wire.allocate(256)
+        let size = client.response_header(c, turn.call, "Content-Type", work)
+        let kind = msg.Span(start: 0, size: 17)
+        let valid = size >= 17 && msg.equal_fold(work, kind, "text/event-stream") &&
+            (size == 17 || wire.byte_at(work, 17) == 59 || wire.byte_at(work, 17) == 32)
+        wire.close(work)
+        if turn.code == 200 && valid:
+            s.state = LIVE
+            client.read(c, q, turn.call)
+            return notice(OPENED, 0)
+        client.cancel(c, q, turn.call)
+        s.state = FINISHED
+        // 204 is the server's request to stop. Other codes are permanent too.
+        if turn.code == 204:
+            return notice(CLOSED, 0)
+        return notice(CLOSED, REJECTED)
+    if turn.kind == client.DATA:
+        s.chunk = turn.data
+        s.offset = 0
+        return next(s, c, q)
+    if turn.kind == client.DONE || turn.kind == client.FAILED:
+        return lost(s, q, turn.status)
+    return notice(NONE, 0)
+
+// Return the next event in the current chunk, or ask the client for more.
+pub func next(s: inout Stream, c: inout client.Client, q: inout r.Queue) -> Notice
+uses io, link:
+    if s.state != LIVE || s.offset > s.chunk.len || s.chunk.len == 0:
+        return notice(NONE, 0)
+    s.offset = feed(s.parser, s.chunk, s.offset)
+    if s.parser.status != 0:
+        client.cancel(c, q, s.call)
+        s.state = FINISHED
+        return notice(CLOSED, s.parser.status)
+    if s.parser.ready:
+        s.failures = 0
+        return Notice(kind: EVENT, event: event(s.parser), status: 0)
+    s.chunk = wire.text_view("")
+    client.read(c, q, s.call)
+    return notice(NONE, 0)
+
+// A repeated failure doubles the server's delay up to 30 seconds, with jitter.
+func lost(s: inout Stream, q: inout r.Queue, status: Int) -> Notice
+uses io:
+    s.failures += 1
+    s.chunk = wire.text_view("")
+    if s.failures > s.limit:
+        s.state = FINISHED
+        return notice(CLOSED, EXHAUSTED)
+    var pause = s.parser.retry as i64
+    for i in 1..<s.failures:
+        pause = pause * 2i64
+        if pause > MAX_DELAY_MS:
+            pause = MAX_DELAY_MS
+    var work = wire.allocate(8)
+    if random.fill_raw(wire.write_ptr(work, 0, 4), 4) == 4 && pause > 0i64:
+        pause += wire.u32be_at(work, 0) % (pause / 4i64 + 1i64)
+    wire.close(work)
+    let now = r.now(q)
+    let event = r.watch(q, s.slot, -1, 0, now + pause)
+    s.watch = event.token
+    s.state = RESTING
+    s.cause = status
+    if event.status != 0:
+        s.state = FINISHED
+        return notice(CLOSED, event.status)
+    return notice(LOST, status)
+
+// Give the stream its timer event. It then reconnects.
+pub func expired(s: inout Stream, c: inout client.Client, q: inout r.Queue, event: r.Event)
+-> Notice
+uses io:
+    if s.watch == 0u64 || event.token != s.watch:
+        return notice(NONE, 0)
+    s.watch = 0u64
+    s.reconnects += 1
+    let status = start(s, c, q)
+    if status == client.BUSY:
+        return lost(s, q, status)
+    if status != 0:
+        s.state = FINISHED
+        return notice(CLOSED, status)
+    return notice(NONE, 0)

@@ -1,0 +1,46 @@
+// A record with a []u8 frees that buffer with its owner, unless the record
+// also holds a pointer or a wire.Buffer. Then the buffer stays on the heap
+// until the process ends. The program returns 1 while the difference exists,
+// 0 after a fix.
+module gaps.heap_bytes
+
+import drivers.kit as kit
+import lib.core.wire as wire
+
+struct Plain:
+    size: Int
+    bytes: []u8
+
+struct Mixed:
+    pages: wire.Buffer
+    bytes: []u8
+
+func plain(size: Int) -> Plain
+uses alloc, mem:
+    return Plain(size: size, bytes: core.make_u8(size))
+
+func mixed(pages: wire.Buffer, size: Int) -> Mixed
+uses alloc, mem:
+    return Mixed(pages: pages, bytes: core.make_u8(size))
+
+func main() -> Int
+uses alloc, io, mem:
+    var pages = wire.allocate(100)
+    let first = kit.resident()
+    for i in 0..<5000:
+        var a = plain(8192)
+        a.bytes[0] = 1u8
+    let second = kit.resident()
+    for i in 0..<5000:
+        var b = mixed(pages, 8192)
+        b.bytes[0] = 1u8
+    let third = kit.resident()
+    wire.close(pages)
+    kit.say("plain KiB ")
+    kit.number((second - first) as i64)
+    kit.say(", with a pointer KiB ")
+    kit.number((third - second) as i64)
+    kit.say("\n")
+    if third - second > 10000:
+        return 1
+    return 0

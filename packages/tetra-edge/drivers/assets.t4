@@ -1,0 +1,75 @@
+// Static bodies of the test peer, made once by the installed gzip and zstd.
+module drivers.assets
+
+import drivers.kit as kit
+import edge.codec as codec
+import lib.core.wire as wire
+
+pub const PLAIN_BYTES: Int = 200000
+const EACH: Int = 262144
+const COUNT: Int = 9
+
+var store: wire.Buffer
+var sizes: [9]Int
+
+pub func pattern(at: Int) -> Int:
+    let mixed = at as u32 * 2654435761u32
+    return 97 + (mixed >> 13 ^ mixed >> 27) as Int % 26
+
+func load(index: Int, tool: borrow String, line: borrow String) -> Bool
+uses io, link:
+    var out = wire.allocate(EACH)
+    defer:
+        wire.close(out)
+    var cmd = kit.command(tool)
+    kit.words(cmd, wire.text_view(line))
+    sizes[index] = kit.run(cmd, out)
+    return sizes[index] > 0 && wire.copy(store, index * EACH, out, 0, sizes[index])
+
+func derive(index: Int, from: Int, size: Int, damage: Int) -> void:
+    wire.move_within(store, index * EACH, from * EACH, size)
+    sizes[index] = size
+    if damage >= 0:
+        let at = index * EACH + damage
+        wire.put_byte(store, at, (wire.byte_at(store, at) ^ 255) as u8)
+
+// 0 gzip, 1 zstd, 2 a gzip bomb, 3 truncated gzip, 4 corrupt gzip,
+// 5 truncated zstd, 6 corrupt zstd, 7 an unsupported stacked encoding, 8 a
+// small gzip text.
+pub func prepare() -> Bool
+uses io, link:
+    store = wire.allocate(EACH * COUNT)
+    var plain = wire.allocate(PLAIN_BYTES)
+    var zeros = wire.allocate(16000000)
+    defer:
+        wire.close(plain)
+        wire.close(zeros)
+    for i in 0..<PLAIN_BYTES:
+        wire.put_byte(plain, i, pattern(i) as u8)
+    if !kit.write_file("asset.bin\x00", wire.view(plain, 0, PLAIN_BYTES)) ||
+       !kit.write_file("small.txt\x00", wire.text_view("hello world")) ||
+       !kit.write_file("zeros.bin\x00", wire.view(zeros, 0, 16000000)):
+        return false
+    let ok = load(0, "/usr/bin/gzip", "-c asset.bin") &&
+        load(1, "/usr/bin/zstd", "-q -c asset.bin") &&
+        load(2, "/usr/bin/gzip", "-9 -c zeros.bin") && load(8, "/usr/bin/gzip", "-n -c small.txt")
+    if ok:
+        derive(3, 0, sizes[0] - 9, -1)
+        derive(4, 0, sizes[0], sizes[0] / 2)
+        derive(5, 1, sizes[1] - 3, -1)
+        derive(6, 1, sizes[1], sizes[1] - 2)
+        derive(7, 0, sizes[0], -1)
+    return ok
+
+pub func size(index: Int) -> Int:
+    return sizes[index]
+
+pub func kind(index: Int) -> Int:
+    if index == 7:
+        return -1
+    if index == 1 || index == 5 || index == 6:
+        return codec.ZSTD
+    return codec.GZIP
+
+pub func piece(index: Int, at: Int, count: Int) -> wire.View:
+    return wire.view(store, index * EACH + at, count)

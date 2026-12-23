@@ -1,0 +1,55 @@
+// Download a URL: fetch URL [public]. With "public" the outbound guard
+// refuses private, loopback and link-local addresses, also after redirects.
+module examples.fetch
+
+import edge.address as address
+import edge.client as client
+import edge.dns as dns
+import examples.say as say
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.os.argv as argv
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    let words = argv.arguments()
+    if words.len < 2:
+        say.line("usage: fetch URL [public]")
+        return 2
+    net.ignore_sigpipe()
+    var options = client.defaults(dns.system())
+    if words.len > 2:
+        options.guard = address.public_guard()
+    // The system trust store checks certificates and host names.
+    var trust = tls.client_context("")
+    // The client uses options.calls + 1 slots, here from slot 0.
+    var q = r.open(options.calls + 1)
+    var c = client.open(options, trust, 0)
+    var status = 1
+    let call = client.prepare(c, q, "GET", wire.text_view(words[1]), 0, 0)
+    client.header(c, call, "Accept", wire.text_view("*/*"))
+    client.launch(c, q, call)
+    if call.status != 0:
+        say.number("refused ", call.status)
+    unsafe:
+        let cap = core.cap_io()
+        while call.status == 0:
+            let turn = client.next(c, q, cap)
+            if turn.kind == client.HEAD:
+                say.number("status ", turn.code)
+                client.read(c, q, turn.call)
+            else if turn.kind == client.DATA:
+                say.view(turn.data)
+                client.read(c, q, turn.call)
+            else if turn.kind == client.DONE:
+                status = 0
+                break
+            else:
+                say.number("failed ", turn.status)
+                break
+    client.close(c, q)
+    r.close(q)
+    tls.close_context(trust)
+    return status

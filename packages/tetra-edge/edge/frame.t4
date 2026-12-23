@@ -1,0 +1,105 @@
+// RFC 6455 frames as a client sees them: outgoing frames are masked and
+// incoming frames must not be. No extensions, so the reserved bits stay zero.
+module edge.frame
+
+import lib.core.wire as wire
+
+pub struct Frame:
+    pub last: Bool
+    pub opcode: Int
+    pub size: Int
+    pub header: Int
+    pub status: Int
+
+pub const CONTINUATION: Int = 0
+pub const TEXT: Int = 1
+pub const BINARY: Int = 2
+pub const CLOSE: Int = 8
+pub const PING: Int = 9
+pub const PONG: Int = 10
+pub const MORE: Int = 1
+pub const PROTOCOL: Int = -7701
+pub const TOO_BIG: Int = -7702
+pub const HEADER_BYTES: Int = 14
+
+func result(status: Int) -> Frame:
+    return Frame(last: false, opcode: 0, size: 0, header: 0, status: status)
+
+// Parse a header. MORE means that the header is incomplete. Reject masked
+// server frames, long encodings of short sizes and fragmented control frames.
+pub func parse(input: borrow wire.Buffer, at: Int, count: Int, limit: Int) -> Frame:
+    if count < 2:
+        return result(MORE)
+    let first = wire.byte_at(input, at)
+    let second = wire.byte_at(input, at + 1)
+    let opcode = first & 15
+    let last = first & 128 != 0
+    if first & 112 != 0 || second & 128 != 0 || opcode > 2 && opcode < 8 || opcode > 10:
+        return result(PROTOCOL)
+    var size = second
+    var header = 2
+    if opcode >= 8 && (size > 125 || !last):
+        return result(PROTOCOL)
+    if size == 126:
+        if count < 4:
+            return result(MORE)
+        size = wire.u16be_at(input, at + 2)
+        header = 4
+        if size < 126:
+            return result(PROTOCOL)
+    else if size == 127:
+        if count < 10:
+            return result(MORE)
+        let high = wire.u32be_at(input, at + 2)
+        let low = wire.u32be_at(input, at + 6)
+        if high >= 2147483648i64 || high == 0i64 && low < 65536i64:
+            return result(PROTOCOL)
+        if high != 0i64 || low > limit as i64:
+            return result(TOO_BIG)
+        size = low as Int
+        header = 10
+    if opcode < 8 && size > limit:
+        return result(TOO_BIG)
+    return Frame(last: last, opcode: opcode, size: size, header: header, status: 0)
+
+// Write a masked frame. key is any four unpredictable bytes. Return the size
+// of the frame, or zero if it does not fit.
+pub func write(
+    out: inout wire.Buffer,
+    at: Int,
+    opcode: Int,
+    last: Bool,
+    data: wire.View,
+    key: u32
+) -> Int:
+    var first = opcode
+    if last:
+        first = first | 128
+    var header = 2
+    if data.len > 65535:
+        header = 10
+    else if data.len > 125:
+        header = 4
+    if data.len < 0 || !wire.fits(out, at, header + 4 + data.len):
+        return 0
+    wire.put_byte(out, at, first as u8)
+    if header == 2:
+        wire.put_byte(out, at + 1, (data.len | 128) as u8)
+    else if header == 4:
+        wire.put_byte(out, at + 1, 254u8)
+        wire.put_u16be(out, at + 2, data.len as u16)
+    else:
+        wire.put_byte(out, at + 1, 255u8)
+        wire.put_u32be(out, at + 2, 0u32)
+        wire.put_u32be(out, at + 6, data.len as u32)
+    wire.put_u32be(out, at + header, key)
+    let start = at + header + 4
+    for i in 0..<data.len:
+        let mask = (key >> ((3 - i % 4) * 8) as u32 & 255u32) as Int
+        wire.put_byte(out, start + i, (wire.view_byte(data, i) ^ mask) as u8)
+    return header + 4 + data.len
+
+// Codes that an endpoint can put into a close frame.
+pub func valid_close(code: Int) -> Bool:
+    return code >= 1000 && code <= 1003 || code >= 1007 && code <= 1014 ||
+        code >= 3000 && code <= 4999

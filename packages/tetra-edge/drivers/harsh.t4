@@ -1,0 +1,621 @@
+// Hostile answers, a stop at every step, limits to the byte, misuse, foreign
+// certificates and a restarted peer. Every case must end with one clear
+// status and leak nothing.
+module drivers.harsh
+
+import drivers.assets as assets
+import drivers.kit as kit
+import drivers.rig as rig
+import edge.address as address
+import edge.client as client
+import edge.codec as codec
+import edge.dial as dial
+import edge.dns as dns
+import edge.text as text
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+struct Bench:
+    rig: rig.Rig
+    q: r.Queue
+    c: client.Client
+    line: wire.Buffer
+    out: wire.Buffer
+    cap: cap.io
+
+const FUZZ: Int = 6000
+const UPLOAD: Int = 60000
+
+func v(value: borrow String) -> wire.View:
+    return wire.text_view(value)
+
+func reopen(b: inout Bench, options: client.Options) -> void
+uses alloc, io, link, mem:
+    client.close(b.c, b.q)
+    b.c = client.open(options, b.rig.trust, 0)
+    if b.c.status != 0 || r.active(b.q) != 0:
+        kit.check(false, "client opened, no watch left over")
+
+// A URL that ends with a number, unless the number is negative.
+func place(b: inout Bench, secure: Bool, host: borrow String, path: borrow String, number: Int)
+-> wire.View:
+    let base = rig.url(b.rig, b.line, secure, host, path)
+    var c = text.start(base.len)
+    if number >= 0:
+        text.number(b.line, c, number as i64)
+    return wire.view(b.line, 0, c.at)
+
+func ask(
+    b: inout Bench,
+    method: borrow String,
+    secure: Bool,
+    host: borrow String,
+    path: borrow String,
+    number: Int
+) -> rig.Result
+uses io, link, mem, runtime:
+    let target = place(b, secure, host, path, number)
+    let call = client.prepare(b.c, b.q, method, target, 0, 0)
+    return rig.collect(b.c, b.q, call, b.out, b.cap)
+
+func get(b: inout Bench, path: borrow String, number: Int) -> rig.Result
+uses io, link, mem, runtime:
+    return ask(b, "GET", false, "good.test", path, number)
+
+func fails(b: inout Bench, path: borrow String, number: Int, status: Int, name: borrow String)
+-> void
+uses io, link, mem, runtime:
+    kit.equal(get(b, path, number).status as i64, status as i64, name)
+
+func quick(b: borrow Bench) -> client.Options:
+    var o = rig.options(b.rig)
+    o.retries = 0
+    o.breaker = 0
+    return o
+
+func malformed(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    reopen(b, quick(b))
+    fails(b, "/bad/", 7, client.LIMIT, "stop an endless series of early hints")
+    fails(b, "/bad/", 8, client.PROTOCOL, "reject two body framings")
+    fails(b, "/bad/", 9, client.PROTOCOL, "reject a protocol switch that nobody asked for")
+    fails(b, "/bad/", 10, client.PROTOCOL, "reject a negative length")
+    let huge = get(b, "/bad/", 11).status
+    kit.check(huge == client.PROTOCOL || huge == client.LIMIT, "reject a chunk above 64 bits")
+    fails(b, "/bad/", 12, client.PROTOCOL, "reject NUL in a header")
+    fails(b, "/bad/", 13, client.RESET, "report a head without an end")
+    fails(b, "/bad/", 14, client.RESET, "a head without CR never ends")
+    fails(b, "/bad/", 15, client.PROTOCOL, "reject two Location fields")
+
+func limits(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = quick(b)
+    o.head_bytes = 2000
+    o.body_bytes = 1000
+    reopen(b, o)
+    kit.equal(get(b, "/head/", 2000).status as i64, 0i64, "accept a head of the largest size")
+    fails(b, "/head/", 2001, client.LIMIT, "refuse one more byte in the head")
+    kit.check(get(b, "/bytes/", 1000).size == 1000, "accept a body of the largest size")
+    fails(b, "/bytes/", 1001, client.LIMIT, "refuse one more byte in a fixed body")
+    kit.check(get(b, "/chunked/", 1000).size == 1000, "accept a chunked body of the largest size")
+    fails(b, "/chunked/", 1001, client.LIMIT, "refuse one more byte in a chunked body")
+    o = quick(b)
+    o.decoded_bytes = assets.PLAIN_BYTES as i64
+    reopen(b, o)
+    kit.check(get(b, "/asset/", 0).size == assets.PLAIN_BYTES, "accept the largest decoded size")
+    o.decoded_bytes = assets.PLAIN_BYTES as i64 - 1i64
+    reopen(b, o)
+    fails(b, "/asset/", 0, codec.TOO_LARGE, "refuse one more decoded byte")
+
+func empties(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    reopen(b, quick(b))
+    var x = ask(b, "HEAD", false, "good.test", "/asset/", 0)
+    kit.check(x.status == 0 && x.code == 200 && x.size == 0, "HEAD of a compressed resource")
+    x = get(b, "/empty/", 304)
+    kit.check(x.status == 0 && x.code == 304 && x.size == 0, "304 with a content encoding")
+    x = get(b, "/empty/", 204)
+    kit.check(x.status == 0 && x.code == 204 && x.size == 0, "204 with a content encoding")
+    x = get(b, "/empty/", 200)
+    kit.check(x.status == 0 && x.code == 200 && x.size == 0, "an empty compressed body")
+    x = ask(b, "HEAD", true, "good.test", "/bytes/", 100)
+    let y = ask(b, "GET", true, "good.test", "/bytes/", 100)
+    kit.check(x.status == 0 && x.size == 0 && y.status == 0 && y.size == 100 && y.intact,
+        "HEAD keeps the connection in step")
+
+func policies(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = rig.options(b.rig)
+    o.breaker = 0
+    o.backoff_ms = 1
+    o.backoff_cap_ms = 2
+    o.total_ms = 5000
+    reopen(b, o)
+    let before = client.stats(b.c).retried
+    var early = 0
+    for i in 1..<4:
+        let late = get(b, "/later/", i)
+        if late.code != 503 || late.status != 0:
+            early += 1
+    kit.check(early == 0 && client.stats(b.c).retried == before,
+        "no retry when Retry-After passes the deadline")
+    get(b, "/later/", 4)
+    get(b, "/later/", 5)
+    kit.equal(client.stats(b.c).retried - before, 4i64, "retry after a past or malformed date")
+    // One call can override the limits of its client in both directions.
+    let target = place(b, false, "good.test", "/r/", 3)
+    let strict = client.prepare(b.c, b.q, "GET", target, 0, 0)
+    client.tune(b.c, b.q, strict, 5000, 0, 0)
+    var x = rig.collect(b.c, b.q, strict, b.out, b.cap)
+    kit.check(x.status == 0 && x.code == 302, "a limit of zero delivers the redirect")
+    o.redirects = 0
+    reopen(b, o)
+    x = get(b, "/r/", 3)
+    kit.check(x.status == 0 && x.code == 302, "the same for the whole client")
+    let url1 = place(b, false, "good.test", "/r/", 3)
+    let open = client.prepare(b.c, b.q, "GET", url1, 0, 0)
+    client.tune(b.c, b.q, open, 5000, 3, 0)
+    x = rig.collect(b.c, b.q, open, b.out, b.cap)
+    kit.check(x.status == 0 && x.code == 200, "one call can allow redirects again")
+
+// Let the calls run for a time. They must not report anything.
+func pump(b: inout Bench, ms: Int) -> void
+uses alloc, io, link, mem, runtime:
+    let until = r.now(b.q) + ms as i64
+    r.watch(b.q, 65, -1, 0, until)
+    while true:
+        let event = r.next(b.q, b.cap)
+        if event.slot == 65:
+            return
+        kit.require(client.advance(b.c, b.q, event).kind == client.NONE)
+
+// An old call ends while the probe of an open circuit is in flight.
+func probing(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = quick(b)
+    o.breaker = 1
+    o.breaker_ms = 50
+    reopen(b, o)
+    let url1 = place(b, false, "good.test", "/slow/", 3000)
+    let old = client.get(b.c, b.q, url1, 1)
+    pump(b, 50)
+    get(b, "/fail", -1)
+    kit.pause(60)
+    let url2 = place(b, false, "good.test", "/slow/", 3000)
+    let probe = client.get(b.c, b.q, url2, 2)
+    pump(b, 50)
+    let second = get(b, "/bytes/", 1).status
+    client.cancel(b.c, b.q, old)
+    let third = get(b, "/bytes/", 1).status
+    kit.check(second == client.OPEN && third == client.OPEN, "one probe at a time")
+    client.cancel(b.c, b.q, probe)
+    kit.equal(get(b, "/bytes/", 1).status as i64, 0i64, "a stopped probe makes room for another")
+
+func names(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    reopen(b, quick(b))
+    let server = dns.SERVER
+    let absent = dns.NO_NAME
+    let expected = [0, server, server, absent, server, server, absent, absent, absent]
+    var good = 0
+    for i in 1..<9:
+        let x = resolve(b, "bad-", i)
+        if x == expected[i]:
+            good += 1
+        else:
+            kit.equal(x as i64, expected[i] as i64, "a broken DNS answer")
+    kit.equal(good as i64, 8i64, "refuse eight kinds of broken DNS answers")
+    kit.equal(resolve(b, "bad-", 10) as i64, server as i64, "refuse a truncated DNS answer")
+    let first = ask(b, "GET", false, "bad-9.test", "/close", -1)
+    let second = ask(b, "GET", false, "bad-9.test", "/close", -1)
+    kit.check(first.status == 0 && second.status == dial.BLOCKED,
+        "do not cache an answer with a zero lifetime")
+    var other = 0
+    var found = 0
+    for i in 0..<FUZZ:
+        let x = resolve(b, "fuzz-", i)
+        if x == 0:
+            found += 1
+        else if x != server && x != absent:
+            other += 1
+    kit.check(other == 0 && found > FUZZ / 10 && found < FUZZ,
+        "6000 damaged DNS answers give an address or a clear failure")
+
+// Look a name up without a connection.
+func resolve(b: inout Bench, prefix: borrow String, number: Int) -> Int
+uses io, link, mem, runtime:
+    var c = text.start(0)
+    text.add(b.line, c, prefix)
+    text.number(b.line, c, number as i64)
+    text.add(b.line, c, ".test")
+    let servers = dns.one(net.loopback4(b.rig.names))
+    var x = dns.start(servers, wire.view(b.line, 0, c.at))
+    while true:
+        let now = r.now(b.q)
+        let step = dns.step(x, now)
+        if step.status != dns.PENDING:
+            dns.close(x)
+            return step.status
+        r.watch(b.q, 0, step.fd, step.interest, step.until)
+        r.next(b.q, b.cap)
+    return -1
+
+func fuzz(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    reopen(b, quick(b))
+    var good = 0
+    var bad = 0
+    let files = kit.descriptors()
+    for i in 0..<FUZZ:
+        let x = get(b, "/fuzz/", i)
+        if x.status == 0:
+            good += 1
+        else if x.status < 0:
+            bad += 1
+        if i == 1000:
+            kit.mark()
+    kit.check(good + bad == FUZZ && good > 100 && bad > 1000,
+        "6000 damaged answers end with a result or a failure")
+    let stats = client.stats(b.c)
+    kit.check(stats.active == 0 && stats.live == stats.idle && kit.descriptors() <= files + 1 &&
+        kit.grown() < 512, "damaged answers leave no call, descriptor or memory")
+
+// Run a call for a number of events, then stop it. Return true if it ended
+// by itself.
+func stopped(b: inout Bench, call: client.Call, events: Int, sent: inout Int) -> Bool
+uses io, link, mem, runtime:
+    for i in 0..<events:
+        let event = r.next(b.q, b.cap)
+        let turn = client.advance(b.c, b.q, event)
+        if turn.kind == client.HEAD || turn.kind == client.DATA:
+            client.read(b.c, b.q, call)
+        else if turn.kind == client.WRITABLE:
+            var count = UPLOAD - sent
+            if count > turn.length:
+                count = turn.length
+            if count == 0:
+                client.end(b.c, b.q, call)
+            else:
+                client.write(b.c, b.q, call, b.out, 0, count)
+                sent += count
+        else if turn.kind == client.DONE || turn.kind == client.FAILED:
+            return true
+    kit.require(client.cancel(b.c, b.q, call) == 0)
+    kit.require(client.cancel(b.c, b.q, call) == client.STALE)
+    return false
+
+func steps(
+    b: inout Bench,
+    method: borrow String,
+    secure: Bool,
+    host: borrow String,
+    path: borrow String,
+    least: Int,
+    name: borrow String
+) -> void
+uses io, link, mem, runtime:
+    let files = kit.descriptors() - client.stats(b.c).live
+    var count = 0
+    var clean = true
+    while count < 2000:
+        var length = 0
+        if text.is(v(method), "PUT"):
+            length = -1
+        let target = place(b, secure, host, path, -1)
+        let call = client.prepare(b.c, b.q, method, target, length, 0)
+        var sent = 0
+        if call.status != 0 || client.launch(b.c, b.q, call) != 0:
+            clean = false
+            break
+        let ended = stopped(b, call, count, sent)
+        let stats = client.stats(b.c)
+        if stats.active != 0 || stats.waiting != 0 || stats.live != stats.idle ||
+           kit.descriptors() != files + stats.live:
+            clean = false
+            break
+        if ended:
+            break
+        count += 1
+    if !kit.check(clean && count >= least && count < 2000, name):
+        kit.number(count as i64)
+        kit.say(" steps\n")
+
+func stops(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = rig.options(b.rig)
+    o.breaker = 0
+    o.budget_percent = 100
+    o.backoff_ms = 1
+    o.backoff_cap_ms = 2
+    reopen(b, o)
+    steps(b, "GET", false, "dead.test", "/bytes/40000", 5, "stop after each event of a lookup")
+    steps(b, "GET", true, "good.test", "/bytes/40000", 5, "stop after each event of a TLS call")
+    steps(b, "PUT", true, "good.test", "/echo", 8, "stop after each event of an upload")
+    steps(b, "GET", false, "good.test", "/fail", 6, "stop after each event of a retried call")
+    steps(b, "GET", false, "good.test", "/r/4", 6, "stop after each event of a redirect chain")
+    let x = get(b, "/bytes/", 9)
+    kit.check(x.status == 0 && x.size == 9, "the client still works")
+    // The same with deadlines instead of cancel.
+    var odd = 0
+    var late = 0
+    for i in 1..<40:
+        o = rig.options(b.rig)
+        o.total_ms = 1 + i / 4
+        reopen(b, o)
+        let status = ask(b, "GET", true, "good.test", "/bytes/", 900000).status
+        if status == client.TOTAL_TIMEOUT || status == client.CONNECT_TIMEOUT:
+            late += 1
+        else if status != 0:
+            odd += 1
+    kit.check(odd == 0 && late > 0, "a deadline can end a call at any point")
+
+func misuse(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    reopen(b, quick(b))
+    let target = place(b, false, "good.test", "/echo", -1)
+    var call = client.prepare(b.c, b.q, "PUT", target, 4, 0)
+    kit.check(client.header(b.c, call, "X", v("a\r\nb: c")) == client.INVALID &&
+        client.header(b.c, call, "X y", v("a")) == client.INVALID &&
+        client.header(b.c, call, "Host", v("evil")) == client.INVALID &&
+        client.header(b.c, call, "Content-Length", v("9")) == client.INVALID &&
+        client.header(b.c, call, "Transfer-Encoding", v("chunked")) == client.INVALID,
+        "refuse fields that would change the framing")
+    kit.check(client.attach(b.c, call, v("12345")) == client.INVALID &&
+        client.attach(b.c, call, v("")) == client.INVALID, "refuse a body of another size")
+    client.launch(b.c, b.q, call)
+    kit.check(client.launch(b.c, b.q, call) == client.STALE &&
+        client.header(b.c, call, "X", v("a")) == client.STALE &&
+        client.attach(b.c, call, v("1234")) == client.STALE &&
+        client.read(b.c, b.q, call) == client.INVALID &&
+        client.write(b.c, b.q, call, b.out, 0, 1) == client.INVALID,
+        "refuse calls in the wrong state")
+    var turn = client.next(b.c, b.q, b.cap)
+    kit.check(turn.kind == client.WRITABLE &&
+        client.write(b.c, b.q, call, b.out, 0, 5) == client.LIMIT &&
+        client.write(b.c, b.q, call, b.out, -1, 1) != 0 &&
+        client.write(b.c, b.q, call, b.out, 0, 0) == client.INVALID &&
+        client.end(b.c, b.q, call) == client.INVALID, "refuse writes outside the body")
+    wire.put_text(b.out, 0, "good")
+    kit.equal(client.write(b.c, b.q, call, b.out, 0, 4) as i64, 0i64, "a right write still works")
+    var size = 0
+    while true:
+        turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.HEAD || turn.kind == client.DATA:
+            size += turn.data.len
+            kit.require(client.read(b.c, b.q, call) == 0)
+            kit.require(client.read(b.c, b.q, call) == client.INVALID)
+        else:
+            break
+    kit.check(turn.kind == client.DONE && size == 4, "and the call completes")
+    kit.check(client.read(b.c, b.q, call) == client.STALE &&
+        client.cancel(b.c, b.q, call) == client.STALE, "a finished call is stale")
+    // A handle of another client is refused.
+    var other = client.open(quick(b), b.rig.trust, 0)
+    let url2 = place(b, false, "good.test", "/", -1)
+    let foreign = client.prepare(other, b.q, "GET", url2, 0, 0)
+    kit.check(foreign.status == 0 && client.launch(b.c, b.q, foreign) == client.STALE,
+        "a call of another client is stale")
+    client.close(other, b.q)
+    client.close(other, b.q)
+    kit.check(client.prepare(other, b.q, "GET", v("http://a.test/"), 0, 0).status != 0 &&
+        client.cancel(other, b.q, foreign) == client.STALE, "a client can close twice")
+    // The queue is too small for the client.
+    var small = r.open(1)
+    var o = quick(b)
+    o.calls = 2
+    var c = client.open(o, b.rig.trust, 1)
+    let url3 = place(b, false, "good.test", "/", -1)
+    let lost = client.get(c, small, url3, 0)
+    kit.check(lost.status != 0 && client.stats(c).active == 0,
+        "a call that the queue refuses fails at once")
+    client.close(c, small)
+    r.close(small)
+
+// Wait on one connection of an origin, then stop and time out while waiting.
+func queueing(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = quick(b)
+    o.connections = 1
+    o.per_origin = 1
+    reopen(b, o)
+    let url4 = place(b, false, "good.test", "/slow/", 120)
+    let first = client.get(b.c, b.q, url4, 1)
+    let url5 = place(b, false, "good.test", "/bytes/", 2)
+    let second = client.get(b.c, b.q, url5, 2)
+    let target = place(b, false, "good.test", "/bytes/", 3)
+    let third = client.prepare(b.c, b.q, "GET", target, 0, 3)
+    client.tune(b.c, b.q, third, 30, 0, 0)
+    client.launch(b.c, b.q, third)
+    let url6 = place(b, false, "other.test", "/bytes/", 4)
+    client.get(b.c, b.q, url6, 4)
+    kit.check(client.stats(b.c).waiting == 4 || client.stats(b.c).waiting == 3,
+        "calls wait for the only connection")
+    client.cancel(b.c, b.q, second)
+    var late = false
+    var done = 0
+    while client.stats(b.c).active > 0:
+        let turn = client.next(b.c, b.q, b.cap)
+        if turn.kind == client.HEAD || turn.kind == client.DATA:
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.FAILED:
+            late = turn.tag == 3 && turn.status == client.TOTAL_TIMEOUT && !turn.sent
+        else if turn.kind == client.DONE:
+            done += turn.tag
+    kit.check(late, "a call can time out while it waits")
+    let stats = client.stats(b.c)
+    kit.check(done == 5 && first.status == 0 && stats.waiting == 0 && stats.live == 1,
+        "the others finish, also on another origin")
+
+func port() -> Int
+uses io:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 0)
+    let value = net.local_port(listener)
+    net.close_listener(listener)
+    return value
+
+func issue(name: borrow String, dates: borrow String) -> Bool
+uses io, link:
+    var line = wire.allocate(400)
+    var out = wire.allocate(4096)
+    var c = text.start(0)
+    text.add(line, c, "req -x509 -nodes -newkey rsa:2048 -subj /CN=fixture -addext ")
+    text.add(line, c, "subjectAltName=DNS:good.test -keyout ")
+    text.add(line, c, name)
+    text.add(line, c, ".key -out ")
+    text.add(line, c, name)
+    text.add(line, c, ".pem ")
+    text.add(line, c, dates)
+    var cmd = kit.command("/usr/bin/openssl")
+    kit.words(cmd, wire.view(line, 0, c.at))
+    let good = kit.run(cmd, out) >= 0
+    wire.close(line)
+    wire.close(out)
+    return good
+
+// Ask openssl s_server, which shares no code with this package.
+func foreign(b: inout Bench, name: borrow String, trusted: borrow String, option: borrow String)
+-> rig.Result
+uses alloc, io, link, mem, runtime:
+    let at = port()
+    var c = text.start(0)
+    text.add(b.line, c, "s_server -quiet -www -accept 127.0.0.1:")
+    text.number(b.line, c, at as i64)
+    text.add(b.line, c, " -cert ")
+    text.add(b.line, c, name)
+    text.add(b.line, c, ".pem -key ")
+    text.add(b.line, c, name)
+    text.add(b.line, c, ".key ")
+    text.add(b.line, c, option)
+    var cmd = kit.command("/usr/bin/openssl")
+    kit.words(cmd, wire.view(b.line, 0, c.at))
+    var child = proc.spawn_group(cmd, 0)
+    proc.close_command(cmd)
+    var trust = tls.client_context(trusted)
+    var o = rig.options(b.rig)
+    o.breaker = 0
+    var x = client.open(o, trust, 0)
+    var result = rig.Result(status: dial.REFUSED, code: 0, size: 0, sent: false, intact: false)
+    // The server needs a moment to listen.
+    for i in 0..<100:
+        c = text.start(0)
+        text.add(b.line, c, "https://good.test:")
+        text.number(b.line, c, at as i64)
+        text.add(b.line, c, "/")
+        let call = client.prepare(x, b.q, "GET", wire.view(b.line, 0, c.at), 0, 0)
+        client.tune(x, b.q, call, 5000, 0, 0)
+        result = rig.collect(x, b.q, call, b.out, b.cap)
+        if result.status != dial.REFUSED:
+            break
+        kit.pause(20)
+    client.close(x, b.q)
+    tls.close_context(trust)
+    kit.stop(child, 9, 1000)
+    return result
+
+func authorities(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    client.close(b.c, b.q)
+    kit.check(issue("old", "-not_before 20200101000000Z -not_after 20200201000000Z") &&
+        issue("new", "-not_before 20900101000000Z -not_after 20910101000000Z") &&
+        issue("other", "-days 1"), "openssl makes three more certificates")
+    let refused = dial.CERTIFICATE as i64
+    var x = foreign(b, "peer", "peer.pem\x00", "-tls1_3")
+    kit.check(x.status == 0 && x.code == 200 && x.size > 100, "talk to openssl s_server")
+    x = foreign(b, "old", "old.pem\x00", "-tls1_3")
+    kit.equal(x.status as i64, refused, "refuse an expired certificate")
+    x = foreign(b, "new", "new.pem\x00", "-tls1_3")
+    kit.equal(x.status as i64, refused, "refuse a certificate from the future")
+    x = foreign(b, "other", "peer.pem\x00", "-tls1_3")
+    kit.equal(x.status as i64, refused, "refuse an unknown authority")
+    x = foreign(b, "peer", "peer.pem\x00", "-tls1_2")
+    kit.equal(x.status as i64, dial.HANDSHAKE as i64, "refuse an old protocol version")
+
+// Kill the peer with a GET and a POST in flight and an idle connection open.
+// Start it again on the same ports while new calls retry.
+func restart(b: inout Bench) -> void
+uses alloc, io, link, mem, runtime:
+    var o = rig.options(b.rig)
+    o.retries = 10
+    o.backoff_ms = 300
+    o.backoff_cap_ms = 300
+    o.breaker = 0
+    b.c = client.open(o, b.rig.trust, 0)
+    kit.require(get(b, "/bytes/", 5).status == 0)
+    kit.require(ask(b, "GET", true, "good.test", "/bytes/", 5).status == 0)
+    let url7 = place(b, false, "good.test", "/slow/", 400)
+    let slow = client.get(b.c, b.q, url7, 1)
+    let target = place(b, true, "good.test", "/slow/", 400)
+    let post = client.prepare(b.c, b.q, "POST", target, 0, 2)
+    client.launch(b.c, b.q, post)
+    let begun = r.now(b.q)
+    r.watch(b.q, 65, -1, 0, begun + 100i64)
+    var stage = 0
+    var code = 0
+    var lost = false
+    var fresh = 0
+    while client.stats(b.c).active > 0 || stage < 2:
+        let event = r.next(b.q, b.cap)
+        if event.slot == 65:
+            stage += 1
+            if stage == 1:
+                kit.require(rig.crash(b.rig))
+                let url8 = place(b, true, "good.test", "/bytes/", 7)
+                client.get(b.c, b.q, url8, 3)
+                let now = r.now(b.q)
+                r.watch(b.q, 65, -1, 0, now + 250i64)
+            else:
+                kit.require(rig.revive(b.rig))
+            continue
+        let turn = client.advance(b.c, b.q, event)
+        if turn.kind == client.HEAD:
+            if turn.tag == 1:
+                code = turn.code
+            if turn.tag == 3:
+                fresh = turn.code
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.DATA:
+            client.read(b.c, b.q, turn.call)
+        else if turn.kind == client.FAILED:
+            lost = lost || turn.tag == 2 && turn.status == client.RESET && turn.sent
+    kit.check(slow.status == 0 && code == 200, "a GET in flight survives a killed peer")
+    kit.check(lost, "a POST in flight reports an unknown outcome")
+    kit.equal(fresh as i64, 200i64, "a call during the outage reaches the new peer")
+    client.close(b.c, b.q)
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    let before = kit.descriptors()
+    unsafe:
+        let x = rig.start()
+        var b = Bench(
+            rig: x,
+            q: r.open(66),
+            c: client.open(rig.options(x), x.trust, 0),
+            line: wire.allocate(8192),
+            out: wire.allocate(1048576),
+            cap: core.cap_io(),
+        )
+        if !kit.check(b.rig.status == 0, "the peer process is ready"):
+            rig.stop(b.rig)
+            return 1
+        malformed(b)
+        limits(b)
+        empties(b)
+        policies(b)
+        probing(b)
+        misuse(b)
+        queueing(b)
+        stops(b)
+        fuzz(b)
+        client.close(b.c, b.q)
+        names(b)
+        authorities(b)
+        restart(b)
+        kit.check(r.active(b.q) == 0, "close leaves no watch")
+        r.close(b.q)
+        kit.check(rig.stop(b.rig), "the peer stops on SIGTERM")
+    kit.equal(kit.descriptors() as i64, before as i64, "no descriptor leaks")
+    return kit.finish("harsh")

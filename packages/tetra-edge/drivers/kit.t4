@@ -1,0 +1,335 @@
+// Shared by the driver programs: named checks, process fixtures, latency
+// percentiles and resource counts. Test support only.
+module drivers.kit
+
+import edge.text as text
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Samples:
+    data: wire.Buffer
+    pub count: Int
+    capacity: Int
+
+var passed: Int
+var failed: Int
+var marked: Int
+
+pub func put(data: wire.View) -> void
+uses io:
+    if data.len > 0:
+        linux.write(1i64, data.data, data.len as usize)
+
+pub func say(data: borrow String) -> void
+uses io:
+    put(wire.text_view(data))
+
+pub func number(value: i64) -> void
+uses io:
+    var out = wire.allocate(32)
+    var c = text.start(0)
+    text.number(out, c, value)
+    put(wire.view(out, 0, c.at))
+    wire.close(out)
+
+pub func check(ok: Bool, name: borrow String) -> Bool
+uses io:
+    if ok:
+        passed += 1
+        say("PASS ")
+    else:
+        failed += 1
+        say("FAIL ")
+    say(name)
+    say("\n")
+    return ok
+
+// A condition that a check depends on. Report only a failure.
+pub func require(ok: Bool) -> void
+uses io:
+    if !ok:
+        check(false, "a required step")
+
+pub func equal(actual: i64, expected: i64, name: borrow String) -> Bool
+uses io:
+    let ok = check(actual == expected, name)
+    if !ok:
+        say("  actual ")
+        number(actual)
+        say(", expected ")
+        number(expected)
+        say("\n")
+    return ok
+
+// Print the totals and return the process status.
+pub func finish(name: borrow String) -> Int
+uses io:
+    say(name)
+    say(": ")
+    number(passed as i64)
+    say(" passed, ")
+    number(failed as i64)
+    say(" failed\n")
+    if failed > 0 || passed == 0:
+        return 1
+    return 0
+
+pub func micros() -> i64
+uses io:
+    var work = wire.allocate(16)
+    defer:
+        wire.close(work)
+    let at = wire.write_ptr(work, 0, 16)
+    linux.clock_gettime(1u64, at)
+    unsafe:
+        let value = at as *const i64
+        return value.read() * 1000000i64 + __method.read(value.offset(1isize)) / 1000i64
+
+pub func samples(capacity: Int) -> Samples
+uses io:
+    var data = wire.allocate(capacity * 4)
+    // Touch every page now, so that samples do not look like a leak later.
+    for i in 0..<(capacity / 1024 + 1):
+        wire.put_byte(data, i * 4096, 1u8)
+    return Samples(data: data, count: 0, capacity: capacity)
+
+pub func close_samples(s: inout Samples) -> void
+uses io:
+    wire.close(s.data)
+
+pub func record(s: inout Samples, value: i64) -> void:
+    if s.count < s.capacity:
+        wire.put_u32be(s.data, s.count * 4, value as u32)
+        s.count += 1
+
+func sink(s: inout Samples, start: Int, end: Int) -> void:
+    var root = start
+    while root * 2 + 1 < end:
+        var child = root * 2 + 1
+        let left = wire.u32be_at(s.data, child * 4)
+        if child + 1 < end && left < wire.u32be_at(s.data, child * 4 + 4):
+            child += 1
+        let a = wire.u32be_at(s.data, root * 4)
+        let b = wire.u32be_at(s.data, child * 4)
+        if a >= b:
+            return
+        wire.put_u32be(s.data, root * 4, b as u32)
+        wire.put_u32be(s.data, child * 4, a as u32)
+        root = child
+
+pub func sort(s: inout Samples) -> void:
+    var i = s.count / 2 - 1
+    while i >= 0:
+        sink(s, i, s.count)
+        i -= 1
+    var end = s.count - 1
+    while end > 0:
+        let top = wire.u32be_at(s.data, 0)
+        wire.put_u32be(s.data, 0, wire.u32be_at(s.data, end * 4) as u32)
+        wire.put_u32be(s.data, end * 4, top as u32)
+        sink(s, 0, end)
+        end -= 1
+
+pub func percentile(s: borrow Samples, percent: Int) -> i64:
+    if s.count == 0:
+        return -1i64
+    var index = (s.count as i64 * percent as i64 / 100i64) as Int
+    if index >= s.count:
+        index = s.count - 1
+    return wire.u32be_at(s.data, index * 4)
+
+pub func report(s: inout Samples, name: borrow String) -> void
+uses io:
+    sort(s)
+    say(name)
+    say(" count ")
+    number(s.count as i64)
+    say(" p50 ")
+    number(percentile(s, 50))
+    say(" us p95 ")
+    number(percentile(s, 95))
+    say(" us p99 ")
+    number(percentile(s, 99))
+    say(" us max ")
+    number(percentile(s, 100))
+    say(" us\n")
+
+// Resident memory in KiB from /proc/self/statm.
+pub func resident() -> Int
+uses io:
+    var data = wire.allocate(4096)
+    defer:
+        wire.close(data)
+    let size = read_file("/proc/self/statm\x00", data)
+    let from = text.find(wire.view(data, 0, size), 32, 0) + 1
+    let to = text.find(wire.view(data, 0, size), 32, from)
+    return text.decimal(wire.view(data, from, to - from), 1000000000i64) as Int * 4
+
+// Remember the resident memory after a warm-up. grown reports the change.
+pub func mark() -> void
+uses io:
+    marked = resident()
+
+pub func grown() -> Int
+uses io:
+    return resident() - marked
+
+pub func descriptors() -> Int
+uses io:
+    let path = "/proc/self/fd\x00"
+    var data = wire.allocate(8192)
+    defer:
+        wire.close(data)
+    var count = 0
+    unsafe:
+        let fd = linux.openat(-100i64, path.ptr as *const u8, 655360u64, 0u32)
+        while true:
+            let n = linux.getdents64(fd, wire.write_ptr(data, 0, 8192), 8192usize) as Int
+            if n <= 0:
+                break
+            var i = 0
+            while i < n:
+                count += 1
+                i += wire.byte_at(data, i + 16) + 256 * wire.byte_at(data, i + 17)
+        linux.close(fd)
+    // Ignore ".", ".." and the directory descriptor itself.
+    return count - 3
+
+// path includes its final NUL.
+pub func read_file(path: borrow String, out: inout wire.Buffer) -> Int
+uses io:
+    unsafe:
+        let fd = linux.openat(-100i64, path.ptr as *const u8, 524288u64, 0u32)
+        if fd < 0i64:
+            return fd as Int
+        var size = 0
+        while size < wire.capacity(out):
+            let left = wire.capacity(out) - size
+            let n = linux.read(fd, wire.write_ptr(out, size, left), left as usize) as Int
+            if n <= 0:
+                break
+            size += n
+        linux.close(fd)
+        return size
+
+pub func write_file(path: borrow String, data: wire.View) -> Bool
+uses io:
+    let flags = linux.O_CREAT | linux.O_WRONLY | linux.O_CLOEXEC | linux.O_TRUNC
+    unsafe:
+        let fd = linux.openat(-100i64, path.ptr as *const u8, flags as u64, 384u32)
+        if fd < 0i64:
+            return false
+        let n = linux.write(fd, data.data, data.len as usize)
+        linux.close(fd)
+        return n == data.len as i64
+
+pub func remove(path: borrow String) -> void
+uses io:
+    unsafe:
+        linux.syscall1(87u64, path.ptr as u64)
+
+pub func command(path: borrow String) -> proc.Command
+uses io:
+    var cmd = proc.command(path)
+    proc.inherit_environment(cmd, false)
+    proc.env(cmd, "LC_ALL", "C")
+    return cmd
+
+// Run to a zero exit within 20 seconds. Close the command.
+pub func run(cmd: inout proc.Command, out: inout wire.Buffer) -> Int
+uses io, link:
+    var errors = wire.allocate(65536)
+    defer:
+        wire.close(errors)
+        proc.close_command(cmd)
+    let result = capture.output_group(cmd, out, errors, 20000)
+    if result.status != 0 || result.exit.status != 0 || result.exit.code != 0:
+        put(wire.view(errors, 0, result.stderr_len))
+        return -1
+    return result.stdout_len
+
+// Create a key and certificate for one DNS name. Paths have no final NUL.
+pub func certificate(name: borrow String, key: borrow String, pem: borrow String) -> Bool
+uses io, link:
+    var out = wire.allocate(4096)
+    var line = wire.allocate(300)
+    defer:
+        wire.close(out)
+        wire.close(line)
+    var cmd = command("/usr/bin/openssl")
+    let first = "req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=fixture -addext"
+    words(cmd, wire.text_view(first))
+    var c = text.start(0)
+    text.add(line, c, "subjectAltName=DNS:")
+    text.add(line, c, name)
+    proc.arg_view(cmd, wire.view(line, 0, c.at))
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, key)
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, pem)
+    return run(cmd, out) >= 0
+
+// Append space-separated arguments. No quoting.
+pub func words(cmd: inout proc.Command, line: wire.View) -> void:
+    var from = 0
+    while from < line.len:
+        var stop = text.find(line, 32, from)
+        if stop < 0:
+            stop = line.len
+        proc.arg_view(cmd, text.slice(line, from, stop))
+        from = stop + 1
+
+// Read one line of digits that a child prints when it is ready.
+pub func announced(child: borrow proc.Child, wait_ms: Int) -> Int
+uses io:
+    var data = wire.allocate(64)
+    defer:
+        wire.close(data)
+    let until = poll.now_ms(data) + wait_ms as i64
+    let fd = proc.stdout(child)
+    var total = 0
+    for i in 0..<8:
+        if poll.until(data, fd, poll.READ, until) != 0 ||
+           linux.read(fd as i64, wire.write_ptr(data, 32, 1), 1usize) != 1i64:
+            return -1
+        let value = wire.byte_at(data, 32)
+        if value == 10:
+            return total
+        if value < 48 || value > 57:
+            return -1
+        total = total * 10 + value - 48
+    return -1
+
+// Signal the exact child, wait for it, and escalate after the limit.
+pub func stop(child: inout proc.Child, signal: Int, limit_ms: Int) -> Bool
+uses io:
+    var data = wire.allocate(64)
+    defer:
+        wire.close(data)
+    let fd = proc.identity_descriptor(child)
+    if fd < 0:
+        return false
+    proc.kill(child, signal)
+    let until = poll.now_ms(data) + limit_ms as i64
+    let timely = poll.until(data, fd, poll.READ, until) == 0
+    if !timely:
+        proc.kill(child, 9)
+    proc.wait(child)
+    proc.close_stdin(child)
+    proc.close_stdout(child)
+    proc.close_stderr(child)
+    return timely
+
+pub func pause(ms: Int) -> void
+uses io:
+    var data = wire.allocate(16)
+    unsafe:
+        let at = wire.write_ptr(data, 0, 16) as *mut i64
+        at.write(ms as i64 / 1000i64)
+        let nanos = at.offset(1isize)
+        nanos.write(ms as i64 % 1000i64 * 1000000i64)
+        linux.syscall2(35u64, at as u64, 0u64)
+    wire.close(data)
