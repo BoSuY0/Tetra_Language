@@ -569,7 +569,7 @@ done
 actor_sample tasks/task_join_wait_smoke 5
 actor_sample tasks/task_group_cancel_smoke 1
 bash scripts/release/portfolio/phase9-tgrep.sh "$stage2" examples/cli/tgrep/main.t4 "$work/tgrep"
-api=examples/services/tetra-api
+api=testdata/selfhost/sample_api/api/src
 native "$stage2" build --target linux-x64 -l ssl -l crypto -O2 -o "$work/backend" "$api/main.t4"
 native "$stage2" build --target linux-x64 --runtime builtin -O2 -o "$work/front" "$api/front.t4"
 timeout -k 3s 75s bash scripts/release/portfolio/phase9-api.sh "$work/backend" "$work/front" \

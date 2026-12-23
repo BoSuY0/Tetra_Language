@@ -31,9 +31,9 @@ with owner-only permissions. Run these commands from the checkout, with an absol
 path to a private bundled compiler and a fresh private work directory:
 
 ```sh
-"$cc" check --incremental "$work/units" examples/services/tetra-api/main.t4
+"$cc" check --incremental "$work/units" testdata/selfhost/sample_api/api/src/main.t4
 "$cc" build --incremental "$work/units" -l ssl -l crypto \
-    -o "$work/service" examples/services/tetra-api/main.t4
+    -o "$work/service" testdata/selfhost/sample_api/api/src/main.t4
 ```
 
 Eligible Linux x64 file builds now use `.tetra-incremental/` in the trusted
@@ -221,19 +221,18 @@ cache directory. For example:
 
 ```sh
 "$cc" build -O2 -I tetra-compiler -I . -o "$work/check" tools/backend_workspace/check.t4
-"$work/check" "$cc" examples/services/tetra-api \
-    "$work/check-cache" main.t4 front.t4
+"$work/check" "$cc" "$PWD/testdata/selfhost/sample_api" \
+    "$work/check-cache" api/src/main.t4 api/src/front.t4
 ```
 
 Each changed entry runs a native incremental check. Its `check --check-inputs` receipt
 starts with `tetra-inputs-v1`, followed by absolute source names and hex SHA-256 values
 in compiler read order. NUL terminates each field; an empty name ends the list. No receipt
 on a failed check. The driver also verifies compiler and checker contents, target, flags,
-workspace membership, modes, interfaces, locks, package store, generator inputs and runtime
+workspace membership, modes, interfaces, locks, package store and runtime
 files. Source hashes cover private implementations, exported signatures, effects and
-generic bodies. Keep generators in the workspace and regenerate adapters on schema changes.
-New files and metadata changes conservatively recheck every entry. An edit to an existing
-source rechecks every entry that read it. The driver passes the inventory identity
+generic bodies. New files and metadata changes conservatively recheck every entry. An edit
+to an existing source rechecks every entry that read it. The driver passes the inventory identity
 through `--incremental-context`. That option can invalidate units but cannot grant
 permissions. No cached executable or test result substitutes for an execution.
 
@@ -248,7 +247,6 @@ and runtime trees. Use ordinary `check` for other layouts.
 ## Reproduce
 
 ```sh
-"$cc" build -O2 -I tetra-compiler -I . -o "$work/gen" tools/backend_adapters/main.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/units-test" testdata/selfhost/backend_incremental.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
@@ -262,20 +260,19 @@ and runtime trees. Use ordinary `check` for other layouts.
 env -i PATH='' "$work/units-test" "$cc" "$work"
 env -i PATH='' "$work/cache-test" "$cc" "$work"
 env -i PATH='' "$work/editor-test" "$cc" "$work"
-env -i PATH='' "$work/workspace-test" "$cc" "$work" "$work/check" "$work/gen"
+env -i PATH='' "$work/workspace-test" "$cc" "$work" "$work/check"
 env -i PATH='' "$work/packages-test" "$cc" "$work" "$work/check"
 ```
 
 The interactive test uses three live stdio sessions with a private incremental
 directory. It applies the returned edits, checks cancellation and diagnostics, runs
-the renamed graph and serves /health from the rebuilt API. It requires the same
-local PostgreSQL and OpenSSL tools as the
-[workflow tests](../../examples/services/integrations/README.md).
+the renamed graph and serves /health from the rebuilt
+[sample service](../../testdata/selfhost/sample_api/README.md). It requires OpenSSL.
 
-The workspace fixture creates eight synthetic clients plus the API and front. Cold means an
+The workspace fixture creates eight synthetic clients plus the sample API and front. Cold means an
 empty check cache; neither the OS page cache nor the machine is reset. Each measured edit
 changes one existing leaf. Each focused test must actually run. The package fixture serves
-signed versions of the optional jobwire and jobpolicy packages on a temporary GET-only
+signed versions of two example packages on a temporary GET-only
 loopback endpoint. It signs only test archives with a disposable key, closes the endpoint,
 then executes both locks offline. A test-only revision function distinguishes the two
 package versions. The clean and incremental programs must both return 10, 10, 11 and 10
@@ -295,14 +292,15 @@ cc="$work/candidate"
     -o "$work/relink-test" testdata/selfhost/backend_relink.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/bench" testdata/selfhost/backend_builds.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/service-test" testdata/selfhost/backend_build_service.t4
 env -i PATH='' "$work/relink-test" "$cc" "$work" "$work/base"
 env -i PATH='' "$work/bench" "$work/base" "$work" "$cc" "$baseline"
 env -i PATH='' "$work/service-test" "$cc" "$work/builds"
 ```
 
-The benchmark's last argument fixes the API's library inputs for both compilers. To check
+The benchmark's last argument fixes the API's library inputs for both compilers. Its `api` and
+`handler` cases build the sample service without its Capsules, because Capsule builds never relink. To check
 the application against the new standard library, also run the workspace and editor
 tests above. The benchmark uses the ordinary compiler optimization default for every
 timed build. It prints each sample before computing the gate. See
@@ -316,15 +314,15 @@ Run from the candidate checkout. Use the same library directory for both compile
 ```sh
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/changes-test" testdata/selfhost/backend_changes.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/handler-test" testdata/selfhost/backend_handler.t4
 env -i PATH='' "$work/changes-test" "$work/base" "$work" "$cc" "$PWD"
 env -i PATH='' "$work/handler-test" "$cc" "$work/changes"
 ```
 
 The driver alternates calls, local bindings and branches. The service case changes
-the jobs handler's cursor test. The separate handler test checks both responses
-against a disposable database. The suspend case changes code around direct awaits.
+a guard on the size of an event. The separate handler test runs the images of both
+revisions and requires their different responses. The suspend case changes code around direct awaits.
 The layout case must preserve 128 siblings per group. Only the final fanout
 case measures a full layout rebuild outside the localized gates.
 
@@ -442,6 +440,5 @@ On the [recorded Linux host](../../docs/plans/2026-12-19-tetra-backend.md#native
 the 52,097-line fixture had 51,424 synthetic lines. Over 20 leaf edits, p95 was 1155.125 ms
 to a checked result and 29.156 ms for the focused test alone. On the edited module, each
 build checked two bodies and reused 1600. Full hashing made a warm build of this small
-client slower than a clean compile. The driver also rebuilds the real generated adapters
-and runs both versions of a decoder before and after changing the allowed copies from
-four to five.
+client slower than a clean compile. The driver also runs both
+versions of a record decoder before and after changing the allowed copies from four to five.

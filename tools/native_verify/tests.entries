@@ -218,8 +218,8 @@ suite native_reference
 suite native_corpus
     groups native-ci
     limit 1800
-    pass 6135 clean, bare and project checks, 183 additional JSON cases
-    pass 6135 checks and 6135 builds against reviewed outcomes
+    pass 6093 clean, bare and project checks, 183 additional JSON cases
+    pass 6093 checks and 6093 builds against reviewed outcomes
 
 suite native_coverage
     groups native-ci

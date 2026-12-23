@@ -37,4 +37,5 @@ The service prints its loopback port. With `SAMPLE_LOCAL=1` it prints `ready` an
 
 `testdata/selfhost/backend_sample.t4` copies, locks, checks and builds the project. Used by
 `backend_workspace`, `backend_editor`, `backend_packages`, `backend_mesh`, `backend_front`,
-`backend_consumer`, `backend_ws`, `backend_builds` and `scripts/release/portfolio/phase9-api.sh`.
+`backend_consumer`, `backend_ws`, `backend_builds`, the network campaigns of `tools/native_frontend`
+and `scripts/release/portfolio/phase9-api.sh`.

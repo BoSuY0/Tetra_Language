@@ -9,7 +9,7 @@ bash scripts/release/gate.sh
 ```
 
 The gate requires `v1.0.0`. It compares archive hashes across two builds and installs the
-Linux x64 archive outside the checkout. It checks all six apps, WASI, both QEMU architectures,
+Linux x64 archive outside the checkout. It checks five apps, a sample HTTP service, WASI, both QEMU architectures,
 the Linux driver guest, LSP, and the SEC-001 to SEC-004 regressions. It also runs the 24 local
 Actor checks, including the 10,240-Actor RSS soak. Read `actor-local-audit.json` and
 `portfolio/result.txt` in the printed report directory. The gate has a 15-minute time limit.
@@ -21,7 +21,7 @@ Use a prepared Linux guest kernel that matches the module tree and enables UIO a
 Set `TETRA_DRIVER_KDIR` and `TETRA_DRIVER_KERNEL` as needed. Install the QEMU, EFI, GRUB,
 and initramfs tools listed in the [driver guide][phase9-drivers].
 Set `TETRA_QEMU_AARCH64` if the ARM64 userspace runner is not named `qemu-aarch64-static`.
-The other legs need GDB, PostgreSQL, OpenSSL, Node, socat, Vulkan/XCB development files, and Xvfb.
+The other legs need GDB, OpenSSL, Node, socat, Vulkan/XCB development files, and Xvfb.
 The studio check uses an installed Vulkan driver. The cluster check uses the Tetra portfolio
 broker and disposable mTLS credentials. The security lane also runs the existing broker tests.
 The security lane builds the native actor and consent probes with the installed compiler in the

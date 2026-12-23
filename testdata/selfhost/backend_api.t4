@@ -74,7 +74,10 @@ uses io:
         used += got
         end = msg.head_end(data, 0, used)
     let head = msg.parse_response(data, end, false)
-    if head.status != 0 || head.code != expected || head.framing != msg.FIXED ||
+    var framing = msg.FIXED
+    if expected == 204:
+        framing = msg.NONE
+    if head.status != 0 || head.code != expected || head.framing != framing ||
        head.length < used - end || head.length > 65536 - end:
         return -1
     if !exact(conn, data, used, end + head.length - used):

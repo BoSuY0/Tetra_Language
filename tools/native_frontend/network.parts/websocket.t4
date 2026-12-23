@@ -1,19 +1,15 @@
 module network
 
-import jobstream
+import duplex
 import lib.core.http.server as srv
 import lib.core.http.session as http
 import lib.core.net.reactor as r
-import lib.core.postgres.client as pg
-import lib.core.service.host as service
-import lib.core.service.principal as auth
-import lib.core.service.record as rec
-import lib.core.service.trace as trace
 import lib.core.string.utf8 as utf8
 
 // Input: two bytes that seed the chunk sizes, then the client's frames. The
-// real HTTP server upgrades a Unix connection. The expected answer comes from
-// a model that reads the whole input at once.
+// real HTTP server upgrades a Unix connection to the echo channel of
+// testdata/selfhost/sample_api. The expected answer comes from a model that
+// reads the whole input at once.
 var ws_queue: r.Queue
 var ws_server: srv.Server
 var ws_answer: w.Buffer
@@ -96,9 +92,9 @@ func ws_seed(index: Int) -> Bool:
     g.put(0)
     g.put(index)
     if index == 0:
-        ws_frame(0x81, w.text_view("pause"))
+        ws_frame(0x81, w.text_view("first"))
         ws_frame(0x89, w.text_view("ping"))
-        ws_frame(0x81, w.text_view("resume"))
+        ws_frame(0x81, w.text_view("second"))
         ws_frame(0x88, w.text_view("\x03\xe8bye"))
         return true
     if index == 1:
@@ -142,11 +138,12 @@ func ws_build() -> Int:
             flags = g.pick(256)
             length = g.pick(140)
         if kind == 8:
-            ws_frame(0x81, w.text_view("pause"))
+            ws_frame(0x81, w.text_view("again"))
             continue
         if kind == 9:
-            ws_frame(0x81, w.text_view("resume"))
-            continue
+            // A length of 126 or more needs the longer form in both directions.
+            flags = 0x81
+            length = 120 + g.pick(12)
         if kind == 10:
             w.put_u16be(scratch, 4096, g.pick(5200) as u16)
             w.put_text(scratch, 4098, "why")
@@ -185,7 +182,7 @@ func expect_close(code: Int) -> Int:
     ws_done = true
     return ws_end
 
-// RFC 6455 with this service's limits. Return the next offset, or -1 when the
+// RFC 6455 with the limits of the sample. Return the next offset, or -1 when the
 // frame is incomplete. An early refusal needs only the bytes it is based on.
 func model_frame(pos: Int) -> Int:
     if g.size() - pos < 2:
@@ -244,11 +241,7 @@ func model_message() -> Int:
     ws_parts = 0
     if count > 0 && utf8.invalid_at(w.read_ptr(ws_message, 0, count), count) >= 0:
         return expect_close(1007)
-    if count == 5 && w.equals_text(ws_message, 0, "pause"):
-        return expect_frame(0x81, w.text_view("paused"))
-    if count == 6 && w.equals_text(ws_message, 0, "resume"):
-        return expect_frame(0x81, w.text_view("resumed"))
-    return expect_close(1008)
+    return expect_frame(0x81, w.view(ws_message, 0, count))
 
 func model_control(op: Int, data: w.View) -> Int:
     if op == 9:
@@ -280,26 +273,23 @@ func ws_model() -> Int:
         pos = model_frame(pos)
     return ws_end
 
-func ws_digest(channel: borrow service.Channel) -> i64:
+func ws_digest(channel: borrow duplex.Channel) -> i64:
     var hash = 7i64
     for i in 0..<64:
         hash = hash * 31i64 + w.byte_at(channel.buffer, i) as i64
     return hash
 
 // Advance the channel until its private state stops changing.
-func ws_pump(ctx: inout service.Context, channel: inout service.Channel, code: inout Int) -> Int
+func ws_pump(req: srv.Request, channel: inout duplex.Channel) -> Int
 uses io, link:
     var before = 0i64
     for i in 0..<20000:
         let state = ws_digest(channel)
-        if i > 0 && state == before && code == 0:
-            return service.PENDING
+        if i > 0 && state == before:
+            return duplex.PENDING
         before = state
-        let result = jobstream.step(ws_server, ctx, channel, code, 1000000i64)
-        code = 0
-        if result == service.NEXT_BATCH:
-            code = 200
-        else if result != service.PENDING:
+        let result = duplex.step(ws_server, req, channel, false, 1000000i64)
+        if result != duplex.PENDING:
             return result
     return 1234
 
@@ -321,37 +311,21 @@ uses io:
 func ws_run() -> Int
 uses io, link:
     var client = net.unix_connect("ws.sock\x00", 0)
-    let store = rec.open(256)
-    var ctx = service.Context(
-        request: srv.Request(slot: -1, id: 0u64, until: 0i64),
-        trace: trace.empty(),
-        user: auth.anonymous(),
-        status: 0,
-        cursor: 0,
-        data: store,
-        reply: w.allocate(512),
-        bind: pg.parameters(64),
-        bytes: 0,
-        response: 0,
-        operation: 0
-    )
-    var channel = service.Channel(buffer: w.allocate(8192), interest: 0, until: 0i64)
-    let result = ws_exchange(client, ctx, channel)
+    var req = srv.Request(slot: -1, id: 0u64, until: 0i64)
+    var channel = duplex.Channel(buffer: w.allocate(duplex.BYTES), interest: 0, until: 0i64)
+    let result = ws_exchange(client, req, channel)
     net.close(client)
-    srv.end_channel(ws_server, ws_queue, ctx.request)
+    srv.end_channel(ws_server, ws_queue, req)
     w.close(channel.buffer)
-    w.close(ctx.reply)
-    pg.close_parameters(ctx.bind)
-    rec.close(ctx.data)
     if result == 0 && srv.active(ws_server) != 0:
         return 86
     return result
 
-func ws_exchange(client: borrow net.TcpStream, ctx: inout service.Context,
-    channel: inout service.Channel) -> Int
+func ws_exchange(client: borrow net.TcpStream, req: inout srv.Request,
+    channel: inout duplex.Channel) -> Int
 uses io, link:
     let fd = net.descriptor(client)
-    let head = "GET /v1/jobs HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n"
+    let head = "GET /socket HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n"
     let tail = "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "
     let key = "dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
     w.put_text(ws_answer, 0, head)
@@ -363,19 +337,18 @@ uses io, link:
     for i in 0..<20:
         let turn = srv.poll(ws_server, ws_queue)
         if turn.kind == srv.REQUEST:
-            ctx.request = turn.request
+            req = turn.request
             break
-    if ctx.request.slot < 0 || !srv.can_upgrade(ws_server, ctx.request):
+    if req.slot < 0 || !srv.can_upgrade(ws_server, req):
         return 81
-    var code = 0
-    if jobstream.step(ws_server, ctx, channel, 101, 1000000i64) != 101:
+    if duplex.accept(ws_server, req, channel.buffer, 1000000i64) != 101:
         return 82
     piece_seed(g.at(0) << 8 | g.at(1))
     var end = 0
-    var state = ws_pump(ctx, channel, code)
+    var state = ws_pump(req, channel)
     end = ws_drain(fd, end)
     var pos = 2
-    while pos < g.size() && state == service.PENDING:
+    while pos < g.size() && state == duplex.PENDING:
         var next = piece(200)
         if g.cut_at() >= 0:
             next = g.size() - pos
@@ -386,11 +359,11 @@ uses io, link:
         if !send_bytes(fd, pos, next):
             return 83
         pos += next
-        state = ws_pump(ctx, channel, code)
+        state = ws_pump(req, channel)
         end = ws_drain(fd, end)
-    if state == service.PENDING:
+    if state == duplex.PENDING:
         linux.syscall2(48u64, fd as u64, 1u64)
-        state = ws_pump(ctx, channel, code)
+        state = ws_pump(req, channel)
         end = ws_drain(fd, end)
         if state != 499:
             return 84

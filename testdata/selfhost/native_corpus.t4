@@ -17,6 +17,8 @@ import runtime.files as files
 import runtime.stream as stream
 
 const ROWS: Int = 6135
+// Programs of the removed database client. The pinned entries still name them.
+const GONE: Int = 42
 var ledger: w.Buffer
 var table: [12270]Int
 var reason: [6135]Int
@@ -28,6 +30,16 @@ var product: w.Buffer
 var failures: Int
 var refused: Int
 var accepted: Int
+
+func gone(key: Int) -> Bool
+uses io:
+    let postgres = t.occurrences(key, "examples/services/microservices/backend/postgres/") == 1 ||
+        t.occurrences(key, "examples/cli/core/runtime/core_postgres_") == 1 ||
+        t.occurrences(key, "examples/cli/stdlib/postgres_") == 1
+    if postgres || s.is(key, "examples/cli/stdlib/techempower_server.tetra") ||
+       t.occurrences(key, "examples/services/tetra-api/") == 1:
+        return paths.kind(key) == 0
+    return false
 
 func digit(c: Int) -> Int
 uses io:
@@ -397,11 +409,16 @@ uses io, link:
     product = w.allocate(16777217)
     var at = 1
     var literals = 0
+    var skipped = 0
     var structured = 0
     for row in 0..<ROWS:
         let key = s.intern(json.string(doc, at))
         let obj = at + 1
         let source = json.field(doc, obj, "src")
+        if source < 0 && gone(key):
+            skipped += 1
+            at = json.token(doc, obj).next
+            continue
         let dir = paths.join(t.root(), t.numeric(row))
         files.close(paths.directories(dir, true))
         var src = key
@@ -420,7 +437,8 @@ uses io, link:
                 structured += diagnostic_pair(src, dir, table[row * 2])
         invoke(row, src, dir, key, 1)
         at = json.token(doc, obj).next
-    t.require(at == doc.count && literals == 5234 && accepted + refused == ROWS * 2,
+    t.require(at == doc.count && literals == 5234 && skipped == GONE &&
+        accepted + refused == (ROWS - GONE) * 2,
         "incomplete replay")
     t.require(structured == 183, "incomplete structured diagnostic replay")
     t.log("structured pairs", structured)
@@ -428,6 +446,6 @@ uses io, link:
     t.log("rejected", refused)
     t.log("failures", failures)
     t.require(failures == 0, "native replay failed")
-    print("PASS 6135 clean, bare and project checks, 183 additional JSON cases\n")
-    print("PASS 6135 checks and 6135 builds against reviewed outcomes\n")
+    print("PASS 6093 clean, bare and project checks, 183 additional JSON cases\n")
+    print("PASS 6093 checks and 6093 builds against reviewed outcomes\n")
     return 0

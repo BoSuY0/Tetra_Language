@@ -93,7 +93,7 @@ run versions installed_versions
 examples="$stage/work/examples"
 mkdir -p -- "$examples"
 tar -xzf "$bundles/tetra-surface-$version.tar.gz" -C "$stage/work"
-for project in cli/tgrep services/tetra-api actors/tetra-cluster drivers/tetra-linux-drv \
+for project in cli/tgrep actors/tetra-cluster drivers/tetra-linux-drv \
     os/tetra-os-mini apps/tetra-studio-native; do
     mkdir -p -- "$examples/${project%/*}"
     cp -a -- "examples/$project" "$examples/$project"
@@ -111,12 +111,15 @@ run studio bash "$here/phase9-studio.sh" "$compiler" "$examples/apps/tetra-studi
     "$stage/work/packages/tetra-surface" "$report/studio" || true
 
 run_api() (
+    # A project of several packages without a database, built outside the checkout.
+    local sample="$stage/work/sample_api/api/src"
+    cp -a -- "$repo/testdata/selfhost/sample_api" "$stage/work/sample_api" || exit "$?"
     cd -- "$stage/work"
     "$compiler" build --target linux-x64 -l ssl -l crypto -O2 \
-        -o ./tetra-api "$examples/services/tetra-api/main.t4" || exit "$?"
+        -o ./sample-api "$sample/main.t4" || exit "$?"
     "$compiler" build --target linux-x64 --runtime builtin -O2 \
-        -o ./tetra-api-front "$examples/services/tetra-api/front.t4" || exit "$?"
-    timeout -k 3s 75s bash "$here/phase9-api.sh" ./tetra-api ./tetra-api-front "$report/api"
+        -o ./sample-front "$sample/front.t4" || exit "$?"
+    timeout -k 3s 75s bash "$here/phase9-api.sh" ./sample-api ./sample-front "$report/api"
 )
 run api run_api || true
 

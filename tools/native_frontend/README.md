@@ -2,7 +2,7 @@
 
 Build with the reviewed native compiler and the matching source tree.
 This private driver imports the lexer, formatter, lowering, verification, object,
-actor wire, HTTP, PostgreSQL, HTML, JSON, TOON and Capsule modules.
+actor wire, HTTP, JSON, TOON and Capsule modules.
 It never executes campaign inputs.
 The [memory target](#allocator-lifecycle) runs a separately linked, trusted worker. Only the
 explicit `compare lower` command also runs a trusted compiler to build
@@ -81,7 +81,7 @@ run compare identity
 run explore identity 3000
 run case identity 65535
 run replay identity "$dir/evidence/input"
-for target in http pg-frame html json-string json-view strict-json json-scan \
+for target in http json-string json-view strict-json json-scan \
     ordered-json toon capsule manifest; do
     run seeds "$target"
     run properties "$target"
@@ -98,7 +98,7 @@ env -C "$dir" PATH='' "$work/driver" compare lower
 
 ## Contracts
 
-- `audit` needs the checkout. It checks 78 pinned Go files, the
+- `audit` needs the checkout. It checks 74 pinned Go files, the
   Python actor relay and its two endpoint sources, the
   regression inventory, ordered seeds, lexer cases, comment fixtures,
   syntax cases and lowering source domain. A changed registration or regression
@@ -393,22 +393,18 @@ wrong digest is a setup error. The control must run and produce a framed observa
   even a complete response. The Go reference also reads operation pins; the native
   root has no equivalent public snapshot. No pointer, token or authority is logged.
 
-## HTTP and PostgreSQL
+<a id="http-and-postgresql"></a>
 
-Both raw-byte targets support `seeds`, `properties`, `compare`, `explore`,
-`case` and `replay`. No socket, service or credentials are required. Each
+## HTTP requests
+
+The raw-byte target supports `seeds`, `properties`, `compare`, `explore`,
+`case` and `replay`. No socket, service or credentials are required. The
 registration has five seeds. Fixed tables bind the full input and output
 sequence to independent Go results. Timed runs require both outcomes.
 Input size is at most 16,384 bytes. Ordinals 1–1,024 form the comparison
 window. Even ordinals mutate seeds; odd ones generate structured or raw
 [protocol inputs](main.parts/protocol_inputs.t4).
 
-- `pg-frame` checks `FuzzReadFrameDoesNotPanic` with a 1,024-byte payload cap.
-  [Buffered inspection](../../lib/core/postgres/client.tetra) and the TLS
-  reader use the same unsigned length check. The parent [derives](main.parts/postgres.t4)
-  the expected error, exact bytes consumed, type and payload independently.
-  The 15 properties include short reads, malformed and oversized lengths,
-  type zero, trailing bytes and the separate eight-byte cap.
 - `http` runs the [server parser](../../lib/core/http/message.tetra) and a
   [test-only Tetra implementation](main.parts/http_request.t4) of the
   `FuzzHTTPParseRequest` contract. Only the latter is compared byte for byte
@@ -426,24 +422,23 @@ parser for server admission. The [decision log](main.parts/http_oracle.t4)
 records both outcomes, including on replay. A successful campaign can
 contain policy differences; it does not establish interchangeability.
 
-## HTML and JSON
+<a id="html-and-json"></a>
 
-All three targets take raw bytes, up to 16,384 per process. The fixed tables
+## JSON strings and views
+
+Both targets take raw bytes, up to 16,384 per process. The fixed tables
 bind every input and result to an independent Go comparison. The parent also
 checks each response during exploration and replay. No database is used.
 
 | Target | Go registration | Seeds | Property rows |
 | --- | --- | ---: | ---: |
-| html | FuzzAppendEscapedRemovesRawHTMLSpecials | 4 | 6 |
 | json-string | FuzzAppendStringProducesValidJSON | 5 | 9 |
 | json-view | FuzzParseValueView | 5 | 35 |
 
-- `html` checks all five named entities and preserves every other byte. Its
-  properties also verify sorted fortunes and the benchmark's numeric apostrophe.
 - `json-string` checks exact quoting and independently decodes the result.
   Each malformed UTF-8 byte becomes one replacement character. The strict
   library writer still rejects malformed input. Properties test both writers,
-  capacity failure without partial output, message and world payloads.
+  capacity failure without partial output and the message payload.
 - `json-view` compares the [view](../../tetra-compiler/runtime/json_view.t4)
   against an [independent parser](main.parts/owned_json.t4) that copies values.
   Both reject duplicate decoded keys, invalid UTF-8 and unpaired surrogates.
@@ -701,14 +696,15 @@ run time plus 120 s of CPU and 15 s without progress. It keeps inputs that
 reach a new state and mutates them. This is state-guided, not
 coverage-guided search. Every seed is fixed.
 
-- [network](network.t4) links `ssl` and `crypto`. Its targets are `dns`, `values`,
-  `websocket`, `jwt`, `tls`, `reactor`, `server`, `client` and `pool`.
+- [network](network.t4) links `ssl` and `crypto`. Its targets are `dns`,
+  `websocket`, `tls`, `reactor`, `server` and `client`. `websocket` checks the echo channel
+  of the [sample project](../../testdata/selfhost/sample_api/README.md).
 - [peers](peers.t4) also links `nghttp2` and `llhttp`. Its targets are `hpack`,
   `http`, `chunk` and `h2`.
 
 ```sh
 include='-I . -I tetra-compiler -I testdata/selfhost -I tools/native_frontend
-  -I examples/services/integrations/jobstream/src -I examples/services/integrations/jobwire/src'
+  -I testdata/selfhost/sample_api/duplex/src'
 "$compiler" build -O2 $include -l ssl -l crypto \
   -o "$work/network" tools/native_frontend/network.t4
 "$compiler" build -O2 $include -l ssl -l crypto -l nghttp2 -l llhttp \
@@ -737,10 +733,8 @@ cd "$(mktemp -d "$work/run-XXXXXXXX")"
   white space, and obeys the obsolete `Proxy-Connection`. Only for such a
   message the RFC model decides whether the connection stays open. Its
   boundaries, fields and body must still agree.
-- `reactor`, `server`, `client` and `pool` run random operation orders against a
+- `reactor`, `server` and `client` run random operation orders against a
   model. Watches, leases, descriptors and mappings must return to their start.
-  `pool` starts its own PostgreSQL. Its working directory needs the file
-  `../project/api/migrations/001_jobs.sql`, as for the other database fixtures.
 - The engine reports 9001 for a descriptor leak, 9002 for 32 MiB of growth in
   resident memory, 9003 for a cut that changes the outcome and 9004 for 1,024
   pages of growth in mappings. Other codes are in the source of each target.
@@ -773,20 +767,18 @@ is diagnostic information only. These files are not Verify receipts.
   A successful worker response ends with a byte tag (E for EOF, R for
   lexer rejection, T for tokens, M for mask, D for mask diagnostic, F for
   format, P for syntax, X for linking, A for actor frames, I for actor identities,
-  H for HTML, J for JSON strings, V for JSON views, G for PostgreSQL, Q for HTTP,
+  J for JSON strings, V for JSON views, Q for HTTP,
   S for strict JSON, K for scans, O for ordered JSON, U for TOON, C for Capsule, Y for memory
   or L for lowering) and two 64-byte hex
   SHA-256 fields for input and payload. The lexer rejection payload is a two-byte
   big-endian offset.
   Stack controls use a two-byte case and polarity selector and plain
   text responses instead of a framed worker response.
-- `encodings.bin`: input and H, J, V, G, Q, S, K, O, U, C or Y result pairs.
-  Each byte string starts with a uint32le length. H and J hold the exact encoded bytes.
+- `encodings.bin`: input and J, V, Q, S, K, O, U, C or Y result pairs.
+  Each byte string starts with a uint32le length. J holds the exact encoded bytes.
   V is a single zero byte for rejection. Success is byte 1, four uint32le counts (borrowed
   strings, copied strings, arrays, objects) and the compact JSON document.
-  G holds status (0 success, 1 EOF, 2 unexpected EOF, 3 malformed, 4 oversized),
-  uint32le bytes consumed and, on success, type and payload. Q stores the
-  compatibility result. Rejection is one byte: 1 incomplete, 2 head too large,
+  Q stores the compatibility result. Rejection is one byte: 1 incomplete, 2 head too large,
   3 too many fields, 4 body too large, 5 bad request, 6 bad header, 7 version,
   8 transfer coding. Success starts with zero, uint32le consumed and body
   length, one keep-alive byte and uint32le field count. Length-prefixed method,

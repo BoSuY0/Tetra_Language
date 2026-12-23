@@ -100,7 +100,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | native_actor_net | Packets, authenticated brokers, routing and reconnection of nodes |
 | native_services | TLS 1.3 peers, an HTTP session and an HTTPS service |
 | native_reference | Recorded public actions and assertions of the legacy tests |
-| native_corpus | 6,135 three-way checks, 183 extra JSON cases and 6,135 clean builds |
+| native_corpus | 6,093 three-way checks, 183 extra JSON cases and 6,093 clean builds |
 | native_coverage | Versioned source, outcome, assertion location and native evidence checks |
 
 The workspace and package suites use a verified, byte-identical compiler copy in

@@ -81,7 +81,7 @@
 ^ NormalizeFlowForMigration
 ^ ParseFileWithMigrationNormalization
 & native_sources Flow syntax and format round trips
-& native_corpus 6135 checks and 6135 builds against reviewed outcomes
+& native_corpus 6093 checks and 6093 builds against reviewed outcomes
 : compiler/frontend/syntax/
 : compiler/tests/frontend/flow_migration_test.go
 
@@ -96,7 +96,7 @@
 ^ CodegenObjectWindowsX64
 ^ CodegenObjectMacOSX64
 ^ VerifyIRProgram
-& native_corpus 6135 checks and 6135 builds against reviewed outcomes
+& native_corpus 6093 checks and 6093 builds against reviewed outcomes
 : compiler/tests/lowering/lowering_public_api_test.go
 
 = sets a field of the Go build API that the command line never sets

@@ -21,8 +21,8 @@ func place(ctx: inout Context, repository: Repository) -> Int throws rec.Fault:
     let order = try decode_order(ctx.data, bytes)
     return try repository(ctx, order)
 
-func state(index: Int) -> String:
-    if states[index] == 1:
+func outcome(state: Int) -> String:
+    if state == 1:
         return "done"
     return "failed"
 
@@ -44,7 +44,7 @@ func list(out: inout wire.Buffer) -> Int:
         at = add(out, at, "{\"position\":")
         at = number(out, at, i + 1)
         at = add(out, at, ",\"state\":\"")
-        at = add(out, at, state(i))
+        at = add(out, at, outcome(states[i]))
         at = add(out, at, "\"}")
     return add(out, at, "]")
 
@@ -53,7 +53,7 @@ func event_text(out: inout wire.Buffer, index: Int) -> Int:
     var at = add(out, 0, "id: ")
     at = number(out, at, index + 1)
     at = add(out, at, "\ndata: ")
-    at = add(out, at, state(index))
+    at = add(out, at, outcome(states[index]))
     return add(out, at, "\n\n")
 
 // Accept only the next event of the current tenant. The first event selects it.

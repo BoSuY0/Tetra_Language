@@ -3,5 +3,5 @@ module backend_handler
 import backend_build_service as service
 
 func main() -> Int
-uses alloc, io, link, mem:
+uses io, link:
     return service.run(true)

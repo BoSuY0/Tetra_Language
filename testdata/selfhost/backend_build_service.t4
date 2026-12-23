@@ -1,76 +1,73 @@
-// Execute the benchmark images after timing, with one disposable database.
+// Execute the benchmark images after timing. Revision 30 and revision 50 of the
+// edited source must answer differently, clean and incremental images alike.
 module backend_build_service
 
 import backend_api as api
 import backend_fixture as fx
 import backend_process as service
+import backend_sample as sample
 import backend_tool as t
 import driver.paths as paths
 import driver.spelling as str
+import lib.core.process as proc
 import runtime.clock as clock
 import runtime.files as files
 
-var page: Int
-var images: Int
+const ORDER: String = "{\"name\":\"book\",\"copies\":4,\"note\":\"\"}"
+// 26 and 40 bytes. The edited guard refuses more than 30 or at least 50.
+const FIRST: String = "{\"tenant\":1,\"sequence\":1}"
+const PADDED: String = "{\"tenant\":1,\"sequence\":2}              "
+
 var handler: Bool
 
-func probe(f: inout fx.Fixture, name: borrow String) -> Bool
-uses io, link:
-    let start = clock.now()
-    var child = fx.program(f, name, 0, 2)
-    let port = service.announcement(child)
-    var reply = -1
-    if port > 0 && api.health(port) && service.no_children(child):
-        reply = api.get(port, 7, str.literal("/v1/jobs?limit=1"), 200)
-        if handler:
-            var status = 400
-            if images % 4 >= 2:
-                status = 200
-            let route = str.literal("/v1/jobs?after=41&limit=1")
-            if api.get(port, 7, route, status) < 0:
-                reply = -1
-    let stopped = fx.stopped(child, 15, 2000)
-    t.log("service execution us", t.since(start))
-    if images == 0:
-        page = reply
-    images += 1
-    return stopped && reply > 0 && reply == page
+func post(port: Int, path: borrow String, data: borrow String, status: Int) -> Int
+uses io:
+    var conn = api.begin(port, path, data)
+    return api.finish(conn, status)
 
-func exercise(f: inout fx.Fixture) -> Int
-uses io, link:
-    t.require(api.start(f), "cannot issue test identity")
-    defer:
-        api.close()
+func replies(port: Int, edited: Bool) -> Bool
+uses io:
+    if !api.health(port):
+        return false
     if handler:
-        if !probe(f, "../../case-handler-0-0.out") || !probe(f, "../../case-handler-0-3.out") ||
-           !probe(f, "../../case-handler-0-4.out") || !probe(f, "../../case-handler-0-6.out") ||
-           !probe(f, "../../case-handler-1-0.out") || !probe(f, "../../case-handler-1-3.out") ||
-           !probe(f, "../../case-handler-1-4.out") || !probe(f, "../../case-handler-1-6.out"):
-            return 1
-        t.log("matching health, jobs and cursor guard responses", images)
-        return 0
-    if !probe(f, "../../case-api-0-0.out") || !probe(f, "../../case-api-0-3.out") ||
-       !probe(f, "../../case-api-0-4.out") || !probe(f, "../../case-api-0-6.out") ||
-       !probe(f, "../../case-api-1-0.out") || !probe(f, "../../case-api-1-3.out") ||
-       !probe(f, "../../case-api-1-4.out") || !probe(f, "../../case-api-1-6.out"):
-        return 1
-    t.log("matching health and authenticated jobs responses", images)
-    return 0
+        var status = 400
+        if edited:
+            status = 204
+        return post(port, "/events", FIRST, 204) >= 0 && post(port, "/events", PADDED, status) >= 0
+    var state = "failed"
+    if edited:
+        state = "faIlEd"
+    let list = str.join(str.literal("[{\"position\":1,\"state\":\""), state, str.literal("\"}]"))
+    return post(port, "/orders", ORDER, 200) == str.literal(ORDER) &&
+        api.get(port, "/orders", 200) == list
+
+func probe(side: Int, lane: Int) -> Int
+uses io, link:
+    var name = str.literal("case-api-")
+    if handler:
+        name = str.literal("case-handler-")
+    let pair = str.join(t.numeric(side), "-", t.numeric(lane))
+    let image = paths.join(t.parameter(1), str.join(name, "", str.join(pair, ".out", 0)))
+    let start = clock.now()
+    var child = sample.launch(image, false)
+    let port = service.announcement(child)
+    let good = port > 0 && replies(port, lane >= 4) && service.no_children(child)
+    let ended = fx.stopped(child, 15, 3000)
+    t.log("service execution us", t.since(start))
+    return t.require(good && ended, "a benchmark image answers differently")
 
 pub func run(changed: Bool) -> Int
-uses alloc, io, link, mem:
+uses io, link:
     handler = changed
     t.open("service", 2)
-    defer:
-        t.close()
-    let migration = "project/api/migrations/001_jobs.sql"
-    let path = paths.child(t.repo(), "examples/services/tetra-api/migrations/001_jobs.sql")
-    t.write(migration, paths.read(path))
-    let dir = t.path_in("fixture")
-    files.close(paths.directories(dir, true))
-    t.enter(dir)
-    return fx.run_local(exercise)
+    for side in 0..<2:
+        probe(side, 0)
+        probe(side, 3)
+        probe(side, 4)
+        probe(side, 6)
+    t.log("matching images", 8)
+    return t.close()
 
 func main() -> Int
-uses alloc, io, link, mem:
+uses io, link:
     return run(false)
