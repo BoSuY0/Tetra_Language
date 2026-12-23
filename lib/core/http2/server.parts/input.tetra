@@ -40,6 +40,13 @@ func settings(p: inout Peer, h: f.Header) -> Int:
     p.phase = OPEN
     return 0
 
+// The peer caused this reset. A local deadline does not count.
+func offend(p: inout Peer, id: Int, code: Int) -> void
+uses io:
+    if lookup(p, id) >= 0:
+        p.abandoned += 1
+    reset(p, id, code)
+
 func window(p: inout Peer, id: Int) -> Int
 uses io:
     let n = w.u32be_at(p.input, 9) & 2147483647i64
@@ -57,9 +64,9 @@ uses io:
         return 0
     var s = stream(p, at)
     if n == 0i64:
-        reset(p, id, f.PROTOCOL)
+        offend(p, id, f.PROTOCOL)
     else if s.credit as i64 + n > 2147483647i64:
-        reset(p, id, f.FLOW)
+        offend(p, id, f.FLOW)
     else:
         s.credit += n as Int
         store(p, at, s)
@@ -69,6 +76,7 @@ func complete(p: inout Peer, index: Int, s: inout Stream) -> void
 uses io:
     if s.head.length >= 0 && s.head.length != s.length:
         control(p, f.RESET, s.id, f.PROTOCOL)
+        p.abandoned += 1
         dispose(s)
     else if s.length > 0 && msg.equals(s.meta, s.head.method, "GET"):
         refuse(s, 400)
@@ -87,9 +95,9 @@ uses io:
     if id <= p.last:
         let slot = lookup(p, id)
         if slot < 0 || stream(p, slot).phase != RECEIVING:
-            reset(p, id, f.CLOSED)
+            offend(p, id, f.CLOSED)
         else if !p.end_stream || length == hp.LIMIT || !fields.trailers(p.decoded, length):
-            reset(p, id, f.PROTOCOL)
+            offend(p, id, f.PROTOCOL)
         else:
             var request = stream(p, slot)
             complete(p, slot, request)
@@ -114,6 +122,7 @@ uses io:
         s.head = fields.request(p.decoded, length, s.meta, "localhost", p.limits.body)
         if s.head.status < 0:
             control(p, f.RESET, id, f.PROTOCOL)
+            p.abandoned += 1
             dispose(s)
             return 0
         if s.head.status > 0:
@@ -180,13 +189,13 @@ uses io:
     if s.phase != RECEIVING:
         if s.phase == SEND_HEAD && s.reply.code >= 400:
             return 0
-        reset(p, h.stream, f.CLOSED)
+        offend(p, h.stream, f.CLOSED)
         return 0
     if h.size > s.receive && p.ack:
-        reset(p, h.stream, f.FLOW)
+        offend(p, h.stream, f.FLOW)
         return 0
     if !w.copy(s.body, s.length, p.input, pos, n):
-        reset(p, h.stream, f.CANCEL)
+        offend(p, h.stream, f.CANCEL)
         return 0
     s.length += n
     s.receive -= n
@@ -223,9 +232,15 @@ uses io:
     if h.kind == f.RESET:
         if h.stream > p.last || (h.stream & 1) == 0:
             return f.PROTOCOL
-        discard(p, lookup(p, h.stream))
+        let slot = lookup(p, h.stream)
+        if slot >= 0:
+            p.abandoned += 1
+        discard(p, slot)
     if h.kind == f.PRIORITY && h.size != 5:
-        reset(p, h.stream, f.SIZE)
+        // PRIORITY may name a stream that nobody opened. It cannot be reset.
+        if h.stream > p.last || (h.stream & 1) == 0:
+            return f.SIZE
+        offend(p, h.stream, f.SIZE)
     if h.kind == f.GOAWAY:
         p.draining = true
     if h.kind == f.PING && (h.flags & 1) == 0:

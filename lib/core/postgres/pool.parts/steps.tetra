@@ -241,6 +241,12 @@ uses io:
 func replace(s: inout Service, q: inout r.Queue, pos: Int, slot: inout Slot) -> void
 uses io, link:
     disarm(q, slot)
+    // A closed socket does not stop a statement. Without a cancellation, clients
+    // that leave get more server sessions than the pool holds. The outcome of
+    // a commit is already unknown, so never disturb it.
+    var key = 0u64
+    if slot.action != COMMIT:
+        key = pg.running(slot.db)
     pg.close(slot.db)
     if slot.state == LEASED || slot.state == CLEANING:
         s.pool.live -= 1
@@ -251,7 +257,10 @@ uses io, link:
         retry.backoff = slot.backoff * 2
         if retry.backoff > 2000:
             retry.backoff = 2000
-    let until = r.now(q) + retry.backoff as i64
+    var until = 0i64
+    if key == 0u64:
+        until = r.now(q) + retry.backoff as i64
+    retry.key = key
     arm(s, q, pos, retry, 0, until)
     notify(s, q)
 
@@ -266,9 +275,13 @@ func connect(
 uses io, link:
     var status = r.TIMEOUT
     if slot.state == SLEEPING:
-        slot.db = pg.begin_connect(s.pool.options)
         slot.state = DIALING
-        slot.until = time + s.pool.options.timeout_ms as i64
+        if slot.key != 0u64:
+            slot.db = pg.begin_cancel(s.pool.options, slot.key)
+            slot.until = time + CANCEL_MS as i64
+        else:
+            slot.db = pg.begin_connect(s.pool.options)
+            slot.until = time + s.pool.options.timeout_ms as i64
     if slot.db.status != 0:
         status = slot.db.status
     else if time < slot.until:
@@ -284,6 +297,13 @@ uses io, link:
         return progress()
     if status == pg.PENDING:
         arm(s, q, pos, slot, pg.interest(slot.db), slot.until)
+        return progress()
+    if slot.key != 0u64:
+        // One attempt, whatever its result. Now open the new session.
+        pg.close(slot.db)
+        slot.key = 0u64
+        slot.state = SLEEPING
+        arm(s, q, pos, slot, 0, time + slot.backoff as i64)
         return progress()
     if status == 0:
         s.pool.live += 1

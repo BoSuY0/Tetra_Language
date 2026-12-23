@@ -63,9 +63,6 @@ uses io:
        !w.equals_text(buf, 12, "\x07address\x04test\x00") ||
        w.u16be_at(buf, 26) != kind || w.u16be_at(buf, 28) != 1:
         return false
-    if n == 2:
-        let bad = w.byte_at(buf, 0) ^ 1
-        w.put_byte(buf, 0, bad as u8)
     w.put_text(buf, 2, "\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00")
     w.put_u16be(buf, 30, 0xc00cu16)
     w.put_u16be(buf, 32, kind as u16)
@@ -78,6 +75,13 @@ uses io:
     w.put_byte(buf, 41 + length, 1u8)
     if n == 3:
         length -= 1
+    if n == 2:
+        // Another query id first. The lookup must wait for its own reply.
+        let id = w.byte_at(buf, 0)
+        w.put_byte(buf, 0, (id ^ 1) as u8)
+        if net.udp_send_to(dns, packet.from, buf, 0, 42 + length) != 42 + length:
+            return false
+        w.put_byte(buf, 0, id as u8)
     return net.udp_send_to(dns, packet.from, buf, 0, 42 + length) == 42 + length
 
 func resolve() -> Int

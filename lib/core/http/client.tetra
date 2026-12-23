@@ -175,6 +175,7 @@ uses io, link:
 
 // Fail fast at the per-origin limit. A caller can bound its own wait using
 // the same deadline. A connection is idle only after a verified response end.
+// Replace one whose peer closed it or sent bytes that no request asked for.
 pub func checkout(pool: inout Pool, now: i64, until: i64) -> Call
 uses io, link:
     if pool.status != 0 || pool.serial == 0xffffffffffffffffu64:
@@ -196,6 +197,8 @@ uses io, link:
         return failed(BUSY)
     pool.serial += 1u64
     var slot = load(pool, index)
+    if slot.phase == IDLE && !http.quiet(slot.session):
+        dispose(slot)
     slot.reused = slot.phase == IDLE
     slot.serial = pool.serial
     slot.expires = until

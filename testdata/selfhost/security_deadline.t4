@@ -1,0 +1,144 @@
+// A database peer that sends one byte at a time must not hold a blocking
+// client. The timeout covers the whole call, not each transfer.
+module security_deadline
+
+import backend_fixture as fx
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.tls as tls
+import lib.core.wire as w
+import security_kit as kit
+
+const TIMEOUT: Int = 500
+const HANDSHAKE: Int = 0
+const OFFER: Int = 1
+
+// Answer the TLS request, then drip for three seconds. End when the client leaves.
+func peer(listener: borrow net.TcpListener, mode: Int) -> Int
+uses io, link:
+    var data = w.allocate(4096)
+    let caller = net.accept(listener)
+    if net.read(caller, data, 0, 8) != 8 || !w.put_text(data, 0, "S") ||
+       net.write(caller, data, 0, 1) != 1:
+        return 1
+    if mode == HANDSHAKE:
+        w.put_text(data, 0, "\x16\x03\x03\x40\x00")
+        if net.write(caller, data, 0, 5) != 5:
+            return 2
+        for i in 0..<30:
+            if net.write(caller, data, 0, 1) != 1:
+                return 0
+            kit.pause(100)
+        return 3
+    let ctx = tls.server_context("ca.pem\x00", "db.key\x00")
+    let session = tls.accept(ctx, net.descriptor(caller))
+    if tls.read_raw(session, w.write_ptr(data, 0, 4096), 4096) <= 0:
+        return 4
+    if tls.write_text(session, "R\x00\x00\x10\x00") != 5:
+        return 5
+    for i in 0..<30:
+        if tls.write_text(session, "x") != 1:
+            return 0
+        kit.pause(100)
+    return 6
+
+func dial(port: Int, role: borrow String) -> pg.Connection
+uses io, link:
+    var trust = tls.client_context("ca.pem\x00")
+    defer:
+        tls.close_context(trust)
+    let secret = w.text_view("disposable")
+    let options = pg.Options(
+        endpoint: net.loopback4(port),
+        timeout_ms: TIMEOUT,
+        frame_bytes: 16384
+    )
+    return pg.open(options, trust, "localhost\x00", role, "postgres", secret.data, secret.len)
+
+func hostile(mode: Int, time: inout w.Buffer) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 3000)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        net.ignore_sigpipe()
+        kit.leave(peer(listener, mode))
+    net.close_listener(listener)
+    let start = clock.now_ms(time)
+    var db = dial(port, "nobody")
+    let spent = (clock.now_ms(time) - start) as Int
+    let status = db.status
+    pg.close(db)
+    pg.close(db)
+    let code = kit.reap(pid)
+    kit.say("hostile peer held the client, ms: ", spent)
+    if status != pg.IO || code != 0:
+        return kit.fail("hostile peer: ", 10 + code)
+    return late(spent)
+
+func late(spent: Int) -> Int:
+    if spent < TIMEOUT - 50 || spent > TIMEOUT * 2:
+        return 1
+    return 0
+
+// Notices keep arriving, and none of them is a result.
+func chatter(port: Int, time: inout w.Buffer) -> Int
+uses io, link:
+    var db = dial(port, "patient")
+    defer:
+        pg.close(db)
+    var blank = pg.parameters(8)
+    defer:
+        pg.close_parameters(blank)
+    let sql = "DO $$BEGIN FOR i IN 1..25 LOOP PERFORM pg_sleep(0.1);RAISE NOTICE 'x';END LOOP;END$$"
+    if db.status != 0 || pg.query(db, sql, blank) != 0:
+        return kit.fail("chatter: ", 20)
+    let start = clock.now_ms(time)
+    let status = pg.next_row(db)
+    let spent = (clock.now_ms(time) - start) as Int
+    kit.say("notices held the client, ms: ", spent)
+    if status != pg.IO || db.status != pg.IO:
+        return kit.fail("chatter ended with: ", status)
+    return late(spent)
+
+// Each row gets its own time. The whole result may take longer.
+func ordinary(port: Int) -> Int
+uses io, link:
+    var db = dial(port, "patient")
+    defer:
+        pg.close(db)
+    var blank = pg.parameters(8)
+    defer:
+        pg.close_parameters(blank)
+    let sql = "SELECT repeat('x',9000)||pg_sleep(0.1)::text FROM generate_series(1,12)"
+    if db.status != 0 || pg.query(db, sql, blank) != 0:
+        return 30
+    for i in 0..<12:
+        if pg.next_row(db) != 1:
+            return 31
+    if pg.next_row(db) != 0 || pg.reset_session(db) != 0:
+        return 32
+    if !fx.check(db, "SELECT 'x'", "x"):
+        return 33
+    return 0
+
+func suite(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    if !fx.statement(f.sql, "CREATE ROLE patient LOGIN PASSWORD 'disposable'"):
+        return 2
+    let before = kit.descriptors()
+    var failed = 0
+    failed += hostile(HANDSHAKE, f.scratch)
+    failed += hostile(OFFER, f.scratch)
+    failed += chatter(f.port, f.scratch)
+    let plain = ordinary(f.port)
+    if plain != 0:
+        return plain
+    if kit.descriptors() != before:
+        return 91
+    return failed
+
+func main() -> Int
+uses alloc, io, link, mem:
+    return fx.run_local(suite)

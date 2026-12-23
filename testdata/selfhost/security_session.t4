@@ -1,0 +1,129 @@
+// A blocking HTTP session must not accept a response that arrived before its
+// request. The peer sends one between two requests, closes, or behaves.
+module security_session
+
+import backend_fixture as fx
+import lib.core.http.session as http
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as w
+import security_kit as kit
+
+const EARLY: Int = 0
+const CLOSED: Int = 1
+const QUIET: Int = 2
+
+func upstream(listener: borrow net.TcpListener, secure: Bool, mode: Int) -> Int
+uses io, link:
+    var ctx = tls.closed_context()
+    if secure:
+        ctx = tls.server_context("reuse.pem\x00", "reuse.key\x00")
+    let socket = net.accept(listener)
+    var session = tls.closed_stream()
+    if secure:
+        session = tls.accept(ctx, net.descriptor(socket))
+    var data = w.allocate(1024)
+    let first = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    let extra = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\npoison"
+    if !hear(socket, session, secure, data) || !give(socket, session, secure, data, first):
+        return 1
+    if mode == CLOSED:
+        return 0
+    if mode == EARLY:
+        kit.pause(60)
+        if !give(socket, session, secure, data, extra):
+            return 2
+    // A refused session closes without a second request.
+    if !hear(socket, session, secure, data):
+        return 0
+    if !give(socket, session, secure, data, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nclean"):
+        return 3
+    return 0
+
+func give(
+    socket: borrow net.TcpStream,
+    session: borrow tls.Stream,
+    secure: Bool,
+    data: inout w.Buffer,
+    text: borrow String
+) -> Bool
+uses io, link:
+    if secure:
+        return tls.write_text(session, text) == text.len
+    return w.put_text(data, 0, text) && net.write(socket, data, 0, text.len) == text.len
+
+// Requests here always fit one segment or record.
+func hear(
+    socket: borrow net.TcpStream,
+    session: borrow tls.Stream,
+    secure: Bool,
+    data: inout w.Buffer
+) -> Bool
+uses io, link:
+    if secure:
+        return tls.read_raw(session, w.write_ptr(data, 0, 1024), 1024) > 0
+    return net.read(socket, data, 0, 1024) > 0
+
+func fetch(client: inout http.Session, data: inout w.Buffer, expected: borrow String) -> Int
+uses io, link:
+    let code = http.get(client, "/", "test")
+    if code != 200:
+        return code
+    let size = http.read_all(client, data, 0, 256)
+    if size == expected.len && w.equals_text(data, 0, expected):
+        return 0
+    return 1
+
+func round(secure: Bool, mode: Int) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 4, 1500)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        kit.leave(upstream(listener, secure, mode))
+    net.close_listener(listener)
+    let limits = http.Limits(head_bytes: 4096, body_bytes: 256, timeout_ms: 2000)
+    var data = w.allocate(256)
+    var ctx = tls.closed_context()
+    var client = http.closed_client(limits)
+    if secure:
+        ctx = tls.client_context("reuse.pem\x00")
+        client = http.connect_tls(net.loopback4(port), ctx, "localhost\x00", limits)
+    else:
+        client = http.connect(net.loopback4(port), limits)
+    defer:
+        w.close(data)
+        tls.close_context(ctx)
+    let first = fetch(client, data, "ok")
+    kit.pause(200)
+    let second = fetch(client, data, "clean")
+    let again = http.reusable(client)
+    http.close(client)
+    http.close(client)
+    let peer = kit.reap(pid)
+    if first != 0 || peer != 0:
+        return kit.fail("exchange: ", 20 + peer)
+    if mode == QUIET:
+        return second
+    if second != http.END || again:
+        kit.say("second request got: ", second)
+        return 2
+    return 0
+
+func main() -> Int
+uses io, link:
+    if !net.ignore_sigpipe() || !fx.certificate("reuse.key", "reuse.pem"):
+        return 90
+    let before = kit.descriptors()
+    var failed = 0
+    for i in 0..<6:
+        let status = round(i >= 3, i % 3)
+        if status != 0:
+            kit.say("case failed: ", i)
+            failed += 1
+    if kit.descriptors() != before:
+        return 91
+    if failed != 0:
+        return failed
+    print("session: 4 dirty connections refused, 2 quiet connections reused\n")
+    return 0

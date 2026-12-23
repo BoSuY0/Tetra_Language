@@ -1,0 +1,71 @@
+// A certificate names its host only in the subject alternative name. A trusted
+// issuer may put any text, such as a user name, in the common name.
+module security_name
+
+import backend_fixture as fx
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import security_kit as kit
+
+func common_name(key: borrow String, pem: borrow String) -> Bool
+uses io, link:
+    var cmd = proc.command("/usr/bin/openssl")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "req")
+    proc.arg(cmd, "-x509")
+    proc.arg(cmd, "-nodes")
+    proc.arg(cmd, "-newkey")
+    proc.arg(cmd, "rsa:2048")
+    proc.arg(cmd, "-days")
+    proc.arg(cmd, "1")
+    proc.arg(cmd, "-subj")
+    proc.arg(cmd, "/CN=localhost")
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, key)
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, pem)
+    var child = proc.spawn_group(cmd, proc.PIPE_STDERR)
+    if child.status != 0:
+        return false
+    let status = proc.wait(child)
+    proc.close_stderr(child)
+    return status.status == 0 && status.code == 0 && status.signal == 0
+
+func attempt(pem: borrow String, key: borrow String, name: borrow String) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 3000)
+    let port = net.local_port(listener)
+    let pid = kit.fork()
+    if pid == 0:
+        var ctx = tls.server_context(pem, key)
+        let caller = net.accept(listener)
+        let accepted = tls.accept(ctx, net.descriptor(caller))
+        kit.leave(accepted.status & 1)
+    net.close_listener(listener)
+    var trust = tls.client_context(pem)
+    var socket = net.tcp_connect(net.loopback4(port), 3000)
+    var session = tls.connect(trust, net.descriptor(socket), name)
+    let status = session.status
+    tls.close(session)
+    net.close(socket)
+    tls.close_context(trust)
+    kit.reap(pid)
+    return status
+
+func main() -> Int
+uses io, link:
+    if !net.ignore_sigpipe() || !fx.certificate("san.key", "san.pem") ||
+       !common_name("cn.key", "cn.pem"):
+        return 90
+    if attempt("san.pem\x00", "san.key\x00", "localhost\x00") != 0:
+        return 1
+    if attempt("san.pem\x00", "san.key\x00", "other.test\x00") != tls.VERIFICATION:
+        return 2
+    let status = attempt("cn.pem\x00", "cn.key\x00", "localhost\x00")
+    if status != tls.VERIFICATION:
+        kit.say("common name accepted as a host name, status: ", status)
+        return 3
+    print("tls: SAN accepted; other name and common name refused\n")
+    return 0

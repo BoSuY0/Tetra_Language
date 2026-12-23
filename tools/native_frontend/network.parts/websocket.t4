@@ -1,0 +1,411 @@
+module network
+
+import jobstream
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.postgres.client as pg
+import lib.core.service.host as service
+import lib.core.service.principal as auth
+import lib.core.service.record as rec
+import lib.core.service.trace as trace
+import lib.core.string.utf8 as utf8
+
+// Input: two bytes that seed the chunk sizes, then the client's frames. The
+// real HTTP server upgrades a Unix connection. The expected answer comes from
+// a model that reads the whole input at once.
+var ws_queue: r.Queue
+var ws_server: srv.Server
+var ws_answer: w.Buffer
+var ws_expected: w.Buffer
+var ws_message: w.Buffer
+var ws_text: Int
+var ws_parts: Int
+var ws_end: Int
+var ws_done: Bool
+var piece_state: Int
+
+const WS_HEAD: Int = 129
+
+// A private generator for chunk sizes, so a saved input replays exactly.
+func piece_seed(value: Int) -> Int:
+    piece_state = value | 1
+    return piece_state
+
+func piece(limit: Int) -> Int:
+    piece_state = (piece_state * 75 + 74) % 65537
+    if piece_state % 4 == 0:
+        return 1
+    if piece_state % 4 == 1:
+        return 1 + piece_state % 16
+    return 1 + piece_state % limit
+
+func open_queue(slots: Int) -> r.Queue
+uses io:
+    return r.open(slots)
+
+func remove_file(path: borrow String) -> Int
+uses io:
+    unsafe:
+        return linux.syscall1(87u64, path.ptr as u64) as Int
+
+func ws_open() -> Int
+uses io, link:
+    ws_queue = open_queue(3)
+    remove_file("ws.sock\x00")
+    let listener = net.unix_listen("ws.sock\x00", 8, 0)
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 1024, timeout_ms: 60000)
+    let options = srv.Options(clients: 2, idle_ms: 60000, limits: limits)
+    ws_server = srv.open(listener, options, ws_queue)
+    ws_answer = w.allocate(65536)
+    ws_expected = w.allocate(65536)
+    ws_message = w.allocate(1024)
+    if ws_server.status != 0 || ws_answer.status != 0 || ws_message.status != 0:
+        return 1
+    return 0
+
+func ws_close() -> Int
+uses io, link:
+    srv.close(ws_server, ws_queue)
+    r.close(ws_queue)
+    w.close(ws_answer)
+    w.close(ws_expected)
+    return w.close(ws_message)
+
+// Mask and append one frame.
+func ws_frame(flags: Int, data: w.View) -> Int:
+    g.put(flags)
+    if data.len < 126:
+        g.put(128 | data.len)
+    else:
+        g.put(254)
+        g.put16(data.len)
+    let mask = g.pick(65536)
+    g.put16(mask)
+    g.put16(mask ^ 0x5aa5)
+    for i in 0..<data.len:
+        var key = mask
+        if i % 4 >= 2:
+            key = mask ^ 0x5aa5
+        if i % 2 == 0:
+            key = key >> 8
+        g.put(w.view_byte(data, i) ^ key & 255)
+    return g.size()
+
+func ws_seed(index: Int) -> Bool:
+    g.put(0)
+    g.put(index)
+    if index == 0:
+        ws_frame(0x81, w.text_view("pause"))
+        ws_frame(0x89, w.text_view("ping"))
+        ws_frame(0x81, w.text_view("resume"))
+        ws_frame(0x88, w.text_view("\x03\xe8bye"))
+        return true
+    if index == 1:
+        ws_frame(0x1, w.text_view("pa"))
+        ws_frame(0x8a, w.text_view("?"))
+        ws_frame(0x0, w.text_view("us"))
+        ws_frame(0x80, w.text_view("e"))
+        ws_frame(0x88, w.text_view(""))
+        return true
+    if index == 2:
+        ws_frame(0x81, w.text_view("\xc3\x28"))
+        return true
+    if index == 3:
+        ws_frame(0x82, w.text_view("x"))
+        return true
+    if index == 4:
+        ws_frame(0x88, w.text_view("\x03\xed"))
+        return true
+    return false
+
+func ws_build() -> Int:
+    g.put(g.pick(256))
+    g.put(g.pick(256))
+    let count = 1 + g.pick(8)
+    for i in 0..<count:
+        let kind = g.pick(12)
+        var flags = 0x81
+        var length = g.pick(8)
+        if kind == 1:
+            flags = 0x1
+        if kind == 2 || kind == 3:
+            flags = 0x0
+        if kind == 4:
+            flags = 0x80
+        if kind == 5:
+            flags = 0x89
+            length = g.pick(127)
+        if kind == 6:
+            flags = 0x8a
+        if kind == 7:
+            flags = g.pick(256)
+            length = g.pick(140)
+        if kind == 8:
+            ws_frame(0x81, w.text_view("pause"))
+            continue
+        if kind == 9:
+            ws_frame(0x81, w.text_view("resume"))
+            continue
+        if kind == 10:
+            w.put_u16be(scratch, 4096, g.pick(5200) as u16)
+            w.put_text(scratch, 4098, "why")
+            ws_frame(0x88, w.view(scratch, 4096, 2 + g.pick(4)))
+            continue
+        for j in 0..<length:
+            var c = 97 + g.pick(26)
+            if g.chance(5):
+                c = g.pick(256)
+            w.put_byte(scratch, 4096 + j, c as u8)
+        ws_frame(flags, w.view(scratch, 4096, length))
+    return g.size()
+
+func expect_byte(value: Int) -> Int:
+    w.put_byte(ws_expected, ws_end, value as u8)
+    ws_end += 1
+    return ws_end
+
+func expect_frame(flags: Int, data: w.View) -> Int:
+    expect_byte(flags)
+    if data.len < 126:
+        expect_byte(data.len)
+    else:
+        expect_byte(126)
+        expect_byte(data.len >> 8)
+        expect_byte(data.len & 255)
+    w.put_view(ws_expected, ws_end, data)
+    ws_end += data.len
+    return ws_end
+
+func expect_close(code: Int) -> Int:
+    expect_byte(0x88)
+    expect_byte(2)
+    expect_byte(code >> 8)
+    expect_byte(code & 255)
+    ws_done = true
+    return ws_end
+
+// RFC 6455 with this service's limits. Return the next offset, or -1 when the
+// frame is incomplete. An early refusal needs only the bytes it is based on.
+func model_frame(pos: Int) -> Int:
+    if g.size() - pos < 2:
+        return -1
+    let flags = g.at(pos)
+    let op = flags & 15
+    let second = g.at(pos + 1)
+    var length = second & 127
+    if flags & 0x70 != 0 || second & 128 == 0:
+        expect_close(1002)
+        return pos
+    if op >= 8 && (flags & 128 == 0 || length > 125):
+        expect_close(1002)
+        return pos
+    if length == 127:
+        expect_close(1009)
+        return pos
+    var start = pos + 2
+    if length == 126:
+        if g.size() - pos < 4:
+            return -1
+        length = g.at(pos + 2) << 8 | g.at(pos + 3)
+        if length < 126:
+            expect_close(1002)
+            return pos
+        start += 2
+    if op < 8 && (ws_text + length > 128 || ws_parts >= 16):
+        expect_close(1009)
+        return pos
+    if g.size() - start < 4 + length:
+        return -1
+    let from = 512
+    for i in 0..<length:
+        let c = g.at(start + 4 + i) ^ g.at(start + i % 4)
+        w.put_byte(ws_message, from + i, c as u8)
+    let data = w.view(ws_message, from, length)
+    if op >= 8:
+        model_control(op, data)
+        return start + 4 + length
+    if op == 2:
+        expect_close(1003)
+        return pos
+    if op > 2 || op == 0 && ws_parts == 0 || op == 1 && ws_parts > 0:
+        expect_close(1002)
+        return pos
+    w.put_view(ws_message, ws_text, data)
+    ws_text += length
+    ws_parts += 1
+    if flags & 128 != 0:
+        model_message()
+    return start + 4 + length
+
+func model_message() -> Int:
+    let count = ws_text
+    ws_text = 0
+    ws_parts = 0
+    if count > 0 && utf8.invalid_at(w.read_ptr(ws_message, 0, count), count) >= 0:
+        return expect_close(1007)
+    if count == 5 && w.equals_text(ws_message, 0, "pause"):
+        return expect_frame(0x81, w.text_view("paused"))
+    if count == 6 && w.equals_text(ws_message, 0, "resume"):
+        return expect_frame(0x81, w.text_view("resumed"))
+    return expect_close(1008)
+
+func model_control(op: Int, data: w.View) -> Int:
+    if op == 9:
+        return expect_frame(0x8a, data)
+    if op == 10:
+        return ws_end
+    if op != 8 || data.len == 1:
+        return expect_close(1002)
+    if data.len >= 2:
+        let code = w.view_byte(data, 0) << 8 | w.view_byte(data, 1)
+        let known = code >= 1000 && code <= 1003 || code >= 1007 && code <= 1014 ||
+            code >= 3000 && code <= 4999
+        if !known:
+            return expect_close(1002)
+        let reason = data.len - 2
+        if reason > 0 && utf8.invalid_at(w.read_ptr(ws_message, 514, reason), reason) >= 0:
+            return expect_close(1007)
+    expect_frame(0x88, data)
+    ws_done = true
+    return ws_end
+
+func ws_model() -> Int:
+    ws_end = 0
+    ws_text = 0
+    ws_parts = 0
+    ws_done = false
+    var pos = 2
+    while pos >= 0 && !ws_done:
+        pos = model_frame(pos)
+    return ws_end
+
+func ws_digest(channel: borrow service.Channel) -> i64:
+    var hash = 7i64
+    for i in 0..<64:
+        hash = hash * 31i64 + w.byte_at(channel.buffer, i) as i64
+    return hash
+
+// Advance the channel until its private state stops changing.
+func ws_pump(ctx: inout service.Context, channel: inout service.Channel, code: inout Int) -> Int
+uses io, link:
+    var before = 0i64
+    for i in 0..<20000:
+        let state = ws_digest(channel)
+        if i > 0 && state == before && code == 0:
+            return service.PENDING
+        before = state
+        let result = jobstream.step(ws_server, ctx, channel, code, 1000000i64)
+        code = 0
+        if result == service.NEXT_BATCH:
+            code = 200
+        else if result != service.PENDING:
+            return result
+    return 1234
+
+func ws_drain(fd: Int, end: Int) -> Int
+uses io:
+    unsafe:
+        let to = w.write_ptr(ws_answer, end, 65536 - end)
+        let n = linux.syscall6(45u64, fd as u64, to as u64, (65536 - end) as u64, 64u64, 0u64, 0u64)
+        if n <= 0i64:
+            return end
+        return end + n as Int
+
+func send_bytes(fd: Int, from: Int, count: Int) -> Bool
+uses io:
+    if count <= 0:
+        return true
+    return linux.write(fd as i64, g.view(from, count).data, count as usize) == count as i64
+
+func ws_run() -> Int
+uses io, link:
+    var client = net.unix_connect("ws.sock\x00", 0)
+    let store = rec.open(256)
+    var ctx = service.Context(
+        request: srv.Request(slot: -1, id: 0u64, until: 0i64),
+        trace: trace.empty(),
+        user: auth.anonymous(),
+        status: 0,
+        cursor: 0,
+        data: store,
+        reply: w.allocate(512),
+        bind: pg.parameters(64),
+        bytes: 0,
+        response: 0,
+        operation: 0
+    )
+    var channel = service.Channel(buffer: w.allocate(8192), interest: 0, until: 0i64)
+    let result = ws_exchange(client, ctx, channel)
+    net.close(client)
+    srv.end_channel(ws_server, ws_queue, ctx.request)
+    w.close(channel.buffer)
+    w.close(ctx.reply)
+    pg.close_parameters(ctx.bind)
+    rec.close(ctx.data)
+    if result == 0 && srv.active(ws_server) != 0:
+        return 86
+    return result
+
+func ws_exchange(client: borrow net.TcpStream, ctx: inout service.Context,
+    channel: inout service.Channel) -> Int
+uses io, link:
+    let fd = net.descriptor(client)
+    let head = "GET /v1/jobs HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n"
+    let tail = "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "
+    let key = "dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    w.put_text(ws_answer, 0, head)
+    w.put_text(ws_answer, head.len, tail)
+    w.put_text(ws_answer, head.len + tail.len, key)
+    let count = head.len + tail.len + key.len
+    if linux.write(fd as i64, w.read_ptr(ws_answer, 0, count), count as usize) != count as i64:
+        return 80
+    for i in 0..<20:
+        let turn = srv.poll(ws_server, ws_queue)
+        if turn.kind == srv.REQUEST:
+            ctx.request = turn.request
+            break
+    if ctx.request.slot < 0 || !srv.can_upgrade(ws_server, ctx.request):
+        return 81
+    var code = 0
+    if jobstream.step(ws_server, ctx, channel, 101, 1000000i64) != 101:
+        return 82
+    piece_seed(g.at(0) << 8 | g.at(1))
+    var end = 0
+    var state = ws_pump(ctx, channel, code)
+    end = ws_drain(fd, end)
+    var pos = 2
+    while pos < g.size() && state == service.PENDING:
+        var next = piece(200)
+        if g.cut_at() >= 0:
+            next = g.size() - pos
+            if pos < g.cut_at():
+                next = g.cut_at() - pos
+        if next > g.size() - pos:
+            next = g.size() - pos
+        if !send_bytes(fd, pos, next):
+            return 83
+        pos += next
+        state = ws_pump(ctx, channel, code)
+        end = ws_drain(fd, end)
+    if state == service.PENDING:
+        linux.syscall2(48u64, fd as u64, 1u64)
+        state = ws_pump(ctx, channel, code)
+        end = ws_drain(fd, end)
+        if state != 499:
+            return 84
+    ws_model()
+    g.conclude(end * 1000 + state)
+    g.mark(state * 4096 + end - WS_HEAD)
+    if end > WS_HEAD:
+        g.mark(5000000 + w.byte_at(ws_answer, end - 1) * 256 + w.byte_at(ws_answer, end - 2))
+    if ws_done != (state == 200):
+        return 87
+    if end != WS_HEAD + ws_end || !w.equals_text(ws_answer, 97, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="):
+        return 85
+    for i in 0..<ws_end:
+        if w.byte_at(ws_answer, WS_HEAD + i) != w.byte_at(ws_expected, i):
+            return 88
+    if ws_end > 4:
+        g.accept()
+    return 0

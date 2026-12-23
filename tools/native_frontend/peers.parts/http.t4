@@ -1,0 +1,504 @@
+module peers
+
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.http.transport as transport
+
+// Input: a mode byte, two bytes for chunk sizes, then raw HTTP/1 bytes. Mode
+// bit 0 selects a response, bit 1 a HEAD exchange, bit 2 the blocking reader.
+// Three readers see the same bytes: lib.core.http.session over a Unix socket,
+// the RFC 9112 model in rfc.t4 and the system llhttp parser in strict mode.
+// Whatever the library accepts, the other two must read in the same way.
+typealias DataCallback = extern "C" fn(ptr, *const u8, usize) -> c_int
+typealias EventCallback = extern "C" fn(ptr) -> c_int
+
+extern "C":
+    func llhttp_settings_init(settings: ptr) -> void
+
+extern "C":
+    func llhttp_init(parser: ptr, kind: c_int, settings: ptr) -> void
+
+extern "C":
+    func llhttp_execute(parser: ptr, data: *const u8, count: usize) -> c_int
+
+extern "C":
+    func llhttp_finish(parser: ptr) -> c_int
+
+extern "C":
+    func llhttp_get_error_pos(parser: ptr) -> *const u8
+
+extern "C":
+    func llhttp_resume_after_upgrade(parser: ptr) -> void
+
+extern "C":
+    func llhttp_should_keep_alive(parser: ptr) -> c_int
+
+extern "C":
+    func llhttp_get_status_code(parser: ptr) -> c_int
+
+extern "C":
+    func llhttp_get_method(parser: ptr) -> u8
+
+const SIGUSR2: Int = 12
+const LIB: Int = 0
+const NATIVE: Int = 1
+const MODEL: Int = 2
+const LOG: Int = 40000
+const MESSAGES: Int = 24
+const HEAD_LIMIT: Int = 1024
+const BODY_LIMIT: Int = 2048
+// Bytes before the raw input.
+const HTTP_GAP: Int = 3
+
+var http_log: w.Buffer
+var http_end: [3]Int
+var http_count: [3]Int
+var http_marks: [72]Int
+var http_parser: w.Buffer
+var http_settings: w.Buffer
+var http_head: w.Buffer
+var http_listener: net.TcpListener
+var native_open: Bool
+var native_trim: Int
+// The current field is Connection. llhttp may read this message's options
+// in its own way: one has a tab, or an obsolete Proxy-Connection field exists.
+var native_option: Bool
+var native_odd: Bool
+var http_status: Int
+var http_strict: Bool
+var piece_state: Int
+
+func piece(limit: Int) -> Int:
+    piece_state = (piece_state * 75 + 74) % 65537
+    if piece_state % 4 == 0:
+        return 1
+    if piece_state % 4 == 1:
+        return 1 + piece_state % 16
+    return 1 + piece_state % limit
+
+func log_byte(who: Int, value: Int) -> Int:
+    if http_end[who] < LOG:
+        w.put_byte(http_log, who * LOG + http_end[who], value as u8)
+        http_end[who] += 1
+    return http_end[who]
+
+func log_view(who: Int, data: w.View) -> Int:
+    for i in 0..<data.len:
+        log_byte(who, w.view_byte(data, i))
+    return http_end[who]
+
+func log_message(who: Int, keep: Bool) -> Int:
+    log_byte(who, 4)
+    if keep:
+        log_byte(who, 1)
+    if http_count[who] < MESSAGES:
+        http_marks[who * MESSAGES + http_count[who]] = http_end[who]
+        http_count[who] += 1
+    return http_count[who]
+
+func http_response() -> Bool:
+    return g.at(0) & 1 != 0
+
+func http_bodiless() -> Bool:
+    return g.at(0) & 3 == 3
+
+@export("tetra_campaign_llhttp_url")
+func native_url(parser: ptr, data: *const u8, count: usize) -> c_int:
+    log_view(NATIVE, w.View(data: data, len: count as Int))
+    return 0
+
+@export("tetra_campaign_llhttp_method")
+func native_method(parser: ptr, data: *const u8, count: usize) -> c_int:
+    log_view(NATIVE, w.View(data: data, len: count as Int))
+    log_byte(NATIVE, 32)
+    return 0
+
+@export("tetra_campaign_llhttp_field")
+func native_field(parser: ptr, data: *const u8, count: usize) -> c_int:
+    if native_open:
+        native_trimmed()
+        log_byte(NATIVE, 1)
+        log_view(NATIVE, w.View(data: data, len: count as Int))
+        log_byte(NATIVE, 2)
+        native_trim = http_end[NATIVE]
+    unsafe:
+        let start = (data as i64 - g.view(0, 0).data as i64) as Int
+        let end = start + count as Int
+        native_option = rfc_word(start, end, "connection")
+        native_odd = native_odd || rfc_word(start, end, "proxy-connection")
+    return 0
+
+@export("tetra_campaign_llhttp_value")
+func native_value(parser: ptr, data: *const u8, count: usize) -> c_int:
+    let value = w.View(data: data, len: count as Int)
+    if native_open:
+        log_view(NATIVE, value)
+    for i in 0..<value.len:
+        native_odd = native_odd || native_option && w.view_byte(value, i) == 9
+    return 0
+
+@export("tetra_campaign_llhttp_head")
+func native_head(parser: ptr) -> c_int:
+    native_trimmed()
+    log_byte(NATIVE, 3)
+    native_open = false
+    if http_bodiless():
+        return 1
+    return 0
+
+@export("tetra_campaign_llhttp_body")
+func native_body(parser: ptr, data: *const u8, count: usize) -> c_int:
+    log_view(NATIVE, w.View(data: data, len: count as Int))
+    return 0
+
+@export("tetra_campaign_llhttp_begin")
+func native_begin(parser: ptr) -> c_int:
+    native_open = true
+    native_odd = false
+    native_trim = http_end[NATIVE]
+    return 0
+
+@export("tetra_campaign_llhttp_done")
+func native_done(parser: ptr) -> c_int
+uses link:
+    unsafe:
+        let code: Int = llhttp_get_status_code(parser)
+        if http_response() && code < 200:
+            // Informational heads do not reach the caller of the library.
+            http_end[NATIVE] = 0
+            if http_count[NATIVE] > 0:
+                http_end[NATIVE] = http_marks[NATIVE * MESSAGES + http_count[NATIVE] - 1]
+            return 0
+        if http_response():
+            log_byte(NATIVE, code / 100)
+            log_byte(NATIVE, code % 100)
+        log_message(NATIVE, native_keeps(llhttp_should_keep_alive(parser) == 1))
+    return 0
+
+// llhttp ignores a connection option beside a tab, which RFC 9110 calls optional
+// white space, and obeys Proxy-Connection, which no RFC defines, also in a
+// trailer. The boundaries stay the same, so take only this flag from the model.
+func native_keeps(native: Bool) -> Bool:
+    let index = http_count[NATIVE]
+    if !native_odd || index >= http_count[MODEL]:
+        return native
+    let end = http_marks[MODEL * MESSAGES + index]
+    return w.byte_at(http_log, MODEL * LOG + end - 1) == 1
+
+// llhttp may keep optional white space at the end of a value.
+func native_trimmed() -> Int:
+    while http_end[NATIVE] > native_trim:
+        let last = w.byte_at(http_log, NATIVE * LOG + http_end[NATIVE] - 1)
+        if last != 32 && last != 9:
+            break
+        http_end[NATIVE] -= 1
+    return http_end[NATIVE]
+
+// Tetra cannot turn a function pointer into an address, and llhttp wants a
+// table of them. libc returns the previous handler of a signal as an address.
+extern "C":
+    func signal(number: c_int, handler: DataCallback) -> ptr
+
+extern "C":
+    func ssignal(number: c_int, handler: EventCallback) -> ptr
+
+func native_data(slot: Int, callback: DataCallback) -> Int
+uses link:
+    unsafe:
+        signal(SIGUSR2, callback)
+        native_slot(slot, signal(SIGUSR2, callback) as u64)
+    return slot
+
+func native_event(slot: Int, callback: EventCallback) -> Int
+uses link:
+    unsafe:
+        ssignal(SIGUSR2, callback)
+        native_slot(slot, ssignal(SIGUSR2, callback) as u64)
+    return slot
+
+func native_slot(slot: Int, address: u64) -> Int:
+    unsafe:
+        let at = w.write_ptr(http_settings, slot * 8, 8) as *mut u64
+        at.write(address)
+    return slot
+
+func http_open() -> Int
+uses io, link:
+    http_log = w.allocate(LOG * 3)
+    http_parser = w.allocate(1024)
+    http_settings = w.allocate(1024)
+    http_head = w.allocate(65536)
+    unsafe:
+        llhttp_settings_init(w.write_ptr(http_settings, 0, 1024) as ptr)
+        native_event(0, native_begin as EventCallback)
+        native_data(2, native_url as DataCallback)
+        native_data(4, native_method as DataCallback)
+        native_data(6, native_field as DataCallback)
+        native_data(7, native_value as DataCallback)
+        native_event(10, native_head as EventCallback)
+        native_data(11, native_body as DataCallback)
+        native_event(12, native_done as EventCallback)
+    let path = "http.sock\x00"
+    unsafe:
+        linux.syscall1(87u64, path.ptr as u64)
+    http_strict = false
+    http_listener = net.unix_listen(path, 8, 0)
+    if http_listener.status != 0 || http_head.status != 0:
+        return 1
+    return 0
+
+func http_close() -> Int
+uses io, link:
+    net.close_listener(http_listener)
+    w.close(http_log)
+    w.close(http_parser)
+    w.close(http_settings)
+    return w.close(http_head)
+
+// Errors after a complete message do not matter: the log keeps what counted.
+func http_native() -> Int
+uses link:
+    var code = 0
+    unsafe:
+        let parser = w.write_ptr(http_parser, 0, 1024) as ptr
+        var kind: c_int = 1
+        if http_response():
+            kind = 2
+        llhttp_init(parser, kind, w.write_ptr(http_settings, 0, 1024) as ptr)
+        let first = g.view(HTTP_GAP, g.size() - HTTP_GAP).data
+        let total = g.size() - HTTP_GAP
+        var from = 0
+        while from < total && http_count[NATIVE] < MESSAGES:
+            let left = (total - from) as usize
+            code = llhttp_execute(parser, first.offset(from as isize), left)
+            if code != 22:
+                break
+            // The library never switches protocols by itself, so read on.
+            let place = (llhttp_get_error_pos(parser) as i64 - first as i64) as Int
+            if place <= from:
+                break
+            from = place
+            llhttp_resume_after_upgrade(parser)
+            code = 0
+        if code == 0:
+            code = llhttp_finish(parser)
+    return code
+
+func http_run() -> Int
+uses io, link:
+    if g.size() <= HTTP_GAP:
+        return 0
+    piece_state = g.half(1) | 1
+    for i in 0..<3:
+        http_end[i] = 0
+        http_count[i] = 0
+    let verdict = rfc_messages()
+    let native = http_native()
+    var client = net.unix_connect("http.sock\x00", 0)
+    var socket = net.accept(http_listener)
+    if client.status != 0 || socket.status != 0:
+        return 60
+    let result = http_library(client, socket)
+    net.close(client)
+    if result != 0:
+        return result
+    g.mark(1000 + http_status + 5000)
+    g.mark(20000 + native * 64 + http_count[LIB] * 8 + http_count[NATIVE])
+    g.mark(40000 + verdict * 16 + http_count[MODEL])
+    return http_compare(verdict, native)
+
+func http_compare(verdict: Int, native: Int) -> Int:
+    var digest = http_status
+    for i in 0..<http_end[LIB]:
+        digest = (digest * 31 + w.byte_at(http_log, i)) % 1000003
+    g.conclude(digest)
+    if http_count[LIB] > 0:
+        g.accept()
+    for i in 0..<http_count[LIB]:
+        if !http_same(i, MODEL):
+            return 61
+        // A refusal by llhttp cannot split two readers. Another reading can, and
+        // so can a parser that still waits for the end of this message.
+        if i >= http_count[NATIVE] && native != 0 && native != 14:
+            g.mark(60000 + native)
+            if http_strict:
+                return 100 + native
+            break
+        if !http_same(i, NATIVE):
+            return 62
+    if http_count[LIB] < rfc_demand:
+        return 63
+    return 0
+
+func http_same(index: Int, who: Int) -> Bool:
+    if index >= http_count[who]:
+        return false
+    let end = http_marks[index]
+    if http_marks[who * MESSAGES + index] != end:
+        return false
+    var start = 0
+    if index > 0:
+        start = http_marks[index - 1]
+    for i in start..<end:
+        if w.byte_at(http_log, i) != w.byte_at(http_log, who * LOG + i):
+            return false
+    return true
+
+func http_send(fd: Int, from: Int, count: Int) -> Bool
+uses io:
+    if count <= 0:
+        return true
+    return linux.write(fd as i64, g.view(from, count).data, count as usize) == count as i64
+
+func http_library(client: borrow net.TcpStream, socket: net.TcpStream) -> Int
+uses io, link:
+    let limits = http.Limits(head_bytes: HEAD_LIMIT, body_bytes: BODY_LIMIT, timeout_ms: 2000)
+    let fd = net.descriptor(client)
+    let blocking = g.at(0) & 4 != 0 && g.cut_at() < 0
+    if !blocking && net.nonblocking(socket) != 0:
+        return 64
+    var session = http.closed_client(limits)
+    var result = 0
+    if http_response():
+        session = http.from_connected(plain(socket), limits)
+        result = http_ask(session)
+    else:
+        session = http.from_accepted(socket, limits)
+    http_status = 0
+    if result == 0 && blocking:
+        if !http_send(fd, HTTP_GAP, g.size() - HTTP_GAP):
+            result = 65
+        linux.syscall2(48u64, fd as u64, 1u64)
+        http_pump(session, true)
+    else if result == 0:
+        result = http_stream(session, fd)
+    http.close(session)
+    return result
+
+func http_stream(session: inout http.Session, fd: Int) -> Int
+uses io, link:
+    var pos = HTTP_GAP
+    while pos < g.size() && http_status == 0:
+        var next = piece(300)
+        if g.cut_at() >= 0:
+            next = g.size() - pos
+            if pos < g.cut_at():
+                next = g.cut_at() - pos
+        if next > g.size() - pos:
+            next = g.size() - pos
+        if !http_send(fd, pos, next):
+            return 65
+        pos += next
+        http_pump(session, false)
+    linux.syscall2(48u64, fd as u64, 1u64)
+    http_pump(session, false)
+    if http_status == 0:
+        return 66
+    return 0
+
+func plain(socket: net.TcpStream) -> transport.Connection
+uses io, link:
+    return transport.from_socket(socket)
+
+func http_ask(session: inout http.Session) -> Int
+uses io, link:
+    var status = 0
+    if http_bodiless():
+        status = http.begin_request(session, "HEAD", "/", "localhost", 0, true)
+    else:
+        status = http.begin_request(session, "GET", "/", "localhost", 0, true)
+    if status != 0 || http.queue_head(session) != 0:
+        return 67
+    if http.flush_step(session) != 0 || http.finish_step(session) != 0:
+        return 68
+    return 0
+
+// Run the session until it needs more input or ends. The status stays zero
+// while the exchange can continue.
+func http_pump(session: inout http.Session, blocking: Bool) -> Int
+uses io, link:
+    for turn in 0..<100000:
+        var status = 0
+        if session.head.status != 0 || http.body_complete(session):
+            if http_count[LIB] == MESSAGES || http_response() && http_count[LIB] > 0:
+                http_status = 1
+                return 1
+            if blocking && http_response():
+                status = http.receive_response(session)
+            else if blocking:
+                status = http.receive_request(session)
+            else:
+                status = http.receive_step(session)
+            if status >= 0:
+                http_note(session)
+                if http.body_complete(session):
+                    status = http_answer(session)
+        else:
+            status = http_part(session, blocking)
+        if status == http.PENDING:
+            return 0
+        if status < 0 && status != http.AGAIN:
+            http_status = status
+            return status
+    http_status = -1
+    return -1
+
+func http_part(session: inout http.Session, blocking: Bool) -> Int
+uses io, link:
+    var status = 0
+    if blocking:
+        status = http.read_body(session, scratch, 0, piece(700))
+    else:
+        status = http.read_step(session, scratch, 0, piece(700))
+    if status > 0:
+        log_view(LIB, w.view(scratch, 0, status))
+        // A fixed body can end with this part.
+        if !http.body_complete(session):
+            return status
+        return http_answer(session)
+    if status == 0:
+        return http_answer(session)
+    return status
+
+// Record the head from the bytes it was read from.
+func http_note(session: borrow http.Session) -> Int:
+    let head = session.head
+    let start = rfc_start(http_count[LIB])
+    w.put_view(http_head, 0, g.view(start, head.end))
+    if head.method.size > 0:
+        log_view(LIB, w.view(http_head, head.method.start, head.method.size))
+        log_byte(LIB, 32)
+        log_view(LIB, w.view(http_head, head.path.start, head.path.size))
+        if head.query.start >= 0:
+            log_byte(LIB, 63)
+            log_view(LIB, w.view(http_head, head.query.start, head.query.size))
+    var at = head.first_header
+    while at < head.last_header:
+        let field = msg.header_at(http_head, head, at)
+        if field.next <= at:
+            return log_byte(LIB, 255)
+        log_byte(LIB, 1)
+        log_view(LIB, w.view(http_head, field.name.start, field.name.size))
+        log_byte(LIB, 2)
+        log_view(LIB, w.view(http_head, field.value.start, field.value.size))
+        at = field.next
+    return log_byte(LIB, 3)
+
+func http_answer(session: inout http.Session) -> Int
+uses io, link:
+    if http_response():
+        log_byte(LIB, session.head.code / 100)
+        log_byte(LIB, session.head.code % 100)
+        log_message(LIB, session.head.keep_alive)
+        return 0
+    log_message(LIB, session.head.keep_alive)
+    let head = http.begin_response(session, 204, -2, true)
+    if head != 0 || http.queue_head(session) != 0:
+        return -2
+    for i in 0..<8:
+        let sent = http.finish_step(session)
+        if sent == 0:
+            return 0
+        if sent != http.PENDING && sent != http.AGAIN:
+            return sent
+    return -3

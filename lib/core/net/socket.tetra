@@ -55,6 +55,7 @@ const MSG_TRUNC: Int = 0x20
 const MSG_NOSIGNAL: Int = 0x4000
 const INET_WORK: Int = 32
 const UNIX_PATH_BYTES: Int = 108
+pub const ACCEPT_PAUSE_MS: i64 = 100i64
 
 // Address bytes are given in network order; the port is a host-order integer.
 pub func ipv4(address: u32, port: Int) -> SocketAddr:
@@ -257,6 +258,19 @@ uses io:
         let level = SOL_SOCKET as u64
         return linux.syscall5(54u64, fd as u64, level, option, value as u64, 4u64) as Int
 
+// TCP_NODELAY. Send each message at once instead of waiting for a delayed ACK.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func prompt(stream: borrow TcpStream) -> Int
+uses io:
+    return undelayed(stream.fd)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func undelayed(fd: Int) -> Int
+uses io:
+    let on = "\x01\x00\x00\x00"
+    unsafe:
+        return linux.syscall5(54u64, fd as u64, 6u64, 1u64, on.ptr as u64, 4u64) as Int
+
 // A positive timeout applies to each blocking socket operation. Zero disables it.
 // Read and write report -EAGAIN if an operation times out without transferring data.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
@@ -325,6 +339,7 @@ uses io:
     stream.status = status
     return status
 
+// Accepted sockets inherit TCP_NODELAY, so a response in two writes is not held.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func tcp_listen(address: SocketAddr, backlog: Int, timeout_ms: Int) -> TcpListener
 uses io:
@@ -339,6 +354,8 @@ uses io:
     if fd < 0:
         return TcpListener(fd: -1, status: fd)
     var status = reuse_address(fd, scratch)
+    if status == 0:
+        status = undelayed(fd)
     if status == 0:
         let size = encode_address(address, scratch)
         status = bind_or_connect(fd, wire.view(scratch, 0, size), false)
@@ -362,6 +379,18 @@ uses io:
     if status != 0:
         return failed_stream(status)
     return accept_flags(listener, (SOCK_CLOEXEC | SOCK_NONBLOCK) as u64)
+
+// A listener outlives one failed accept. Zero means wait for readiness. One
+// means wait ACCEPT_PAUSE_MS, because a full descriptor table or a pending
+// network error keeps the listener readable. Other values are listener faults.
+pub func accept_retry(status: Int) -> Int:
+    if status == -linux.EAGAIN || status == -103:
+        return 0
+    if status == -1 || status == -12 || status == -23 || status == -24 || status == -64 ||
+       status == -71 || status == -92 || status == -100 || status == -101 || status == -105 ||
+       status == -112 || status == -113:
+        return 1
+    return status
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 func accept_flags(listener: borrow TcpListener, flags: u64) -> TcpStream
@@ -429,6 +458,24 @@ uses io:
     while result == -linux.EINTR as i64:
         result = linux.read(stream.fd as i64, address, count as usize)
     return result as Int
+
+// True only if nothing is waiting: no byte, no EOF and no socket error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func quiet(stream: borrow TcpStream) -> Bool
+uses io:
+    var byte = wire.allocate(1)
+    defer:
+        wire.close(byte)
+    if byte.status != 0 || stream.fd < 0:
+        return false
+    unsafe:
+        // MSG_PEEK with MSG_DONTWAIT.
+        let at = wire.write_ptr(byte, 0, 1) as u64
+        let fd = stream.fd as u64
+        var n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
+        while n == -linux.EINTR as i64:
+            n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
+        return n == -linux.EAGAIN as i64
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func write(stream: borrow TcpStream, buffer: borrow wire.Buffer, at: Int, count: Int) -> Int

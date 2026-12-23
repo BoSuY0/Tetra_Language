@@ -1,5 +1,6 @@
 // HPACK (RFC 7541). One decoder per direction and connection. Do not continue
 // after INVALID. LIMIT still consumes the block, including dynamic table changes.
+// A list beyond MAX_LIST is INVALID: one-byte references must not buy unbounded work.
 module lib.core.http2.hpack
 
 import lib.core.wire as wire
@@ -26,6 +27,7 @@ pub const INVALID: Int = -1
 pub const LIMIT: Int = -2
 pub const MAX_BLOCK: Int = 16384
 pub const MAX_TABLE: Int = 4096
+pub const MAX_LIST: Int = 65536
 
 pub func open(maximum: Int) -> Decoder
 uses io:
@@ -195,6 +197,8 @@ pub func decode(d: inout Decoder, block: wire.View, fields: inout wire.Buffer) -
         if wire.fits(fields, total, n):
             wire.copy(fields, total, d.scratch, 0, n - 28)
         total += n
+        if total > MAX_LIST:
+            return INVALID
     if d.capacity > d.bound:
         return INVALID
     if total > wire.capacity(fields):

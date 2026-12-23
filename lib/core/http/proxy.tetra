@@ -271,10 +271,16 @@ uses io, runtime:
             if event.status == r.TIMEOUT:
                 continue
             let client = net.try_accept(listener)
-            if client.status == -linux.EAGAIN || client.status == -103:
-                continue
             if client.status != 0:
-                return client.status
+                let retry = net.accept_retry(client.status)
+                if retry < 0:
+                    return retry
+                if retry == 1:
+                    let pause = r.watch(q, 0, -1, 0, time + net.ACCEPT_PAUSE_MS)
+                    if pause.status != 0:
+                        return pause.status
+                    listening = pause.token
+                continue
             unsafe:
                 while slot(table, vacant).read().active:
                     vacant = (vacant + 1) % limits.clients

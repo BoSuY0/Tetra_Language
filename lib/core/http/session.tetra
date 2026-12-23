@@ -201,6 +201,15 @@ pub func descriptor(session: borrow Session) -> Int:
 pub func has_unread(session: borrow Session) -> Bool:
     return session.available > session.consumed
 
+// No response can already be waiting when the next request starts.
+pub func quiet(session: borrow Session) -> Bool
+uses io, link:
+    return reusable(session) && silent(session)
+
+func silent(session: borrow Session) -> Bool
+uses io, link:
+    return !has_unread(session) && transport.quiet(session.io)
+
 func fail(session: inout Session, status: Int) -> Int:
     if session.stepping && (status == PENDING || status == AGAIN):
         return status
@@ -629,6 +638,9 @@ pub func send_head(session: inout Session) -> Int
 uses io, link:
     if session.phase != BUILDING:
         return STATE
+    // Nothing was sent yet. The caller may repeat the request on a new session.
+    if !session.server && !silent(session):
+        return fail(session, END)
     let length = enc.seal(session.output, session.outgoing)
     if length <= 0:
         return fail(session, length)

@@ -259,10 +259,14 @@ func begin(server: inout Server, client: inout Client, index: Int, now: i64) -> 
 func accept_one(server: inout Server, q: inout r.Queue) -> Int
 uses io, link:
     let stream = net.try_accept(server.listener)
-    if stream.status == -linux.EAGAIN || stream.status == -103:
-        return 0
     if stream.status != 0:
-        return stream.status
+        let retry = net.accept_retry(stream.status)
+        if retry != 1:
+            return retry
+        let until = r.now(q) + net.ACCEPT_PAUSE_MS
+        let pause = r.watch(q, 0, -1, 0, until)
+        server.listening = pause.token
+        return pause.status
     var index = 0
     while index < server.options.clients:
         if load(server, index).phase == NONE:

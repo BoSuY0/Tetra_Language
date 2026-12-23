@@ -123,9 +123,18 @@ func same(data: borrow wire.Buffer, at: Int, to: Int, count: Int) -> Bool:
         i += 1
     return true
 
+// RFC 5452: a datagram that does not repeat the query id and question is not
+// a reply to this query. A short refusal may legitimately omit the question.
+func unrelated(request: borrow Lookup, n: Int) -> Bool:
+    if n < 12 || !same(request.data, 0, REPLY, 2) || wire.byte_at(request.data, REPLY + 2) < 128:
+        return true
+    let size = request.length
+    return n >= size && wire.u16be_at(request.data, REPLY + 4) == 1 &&
+        !same(request.data, 12, REPLY + 12, size - 12)
+
 func answer(request: borrow Lookup, n: Int) -> Answer:
     let size = request.length
-    if n < size || n > REPLY || !same(request.data, 0, REPLY, 2):
+    if n < size || n > REPLY:
         return failed(BAD_REPLY, 0)
     let flags = wire.u16be_at(request.data, REPLY + 2)
     if flags & 0xfa40 != 0x8000 || wire.u16be_at(request.data, REPLY + 4) != 1:
@@ -180,7 +189,7 @@ uses io:
     if packet.status != 0:
         request.status = packet.status
         return failed(request.status, 0)
-    if !net.same_address(packet.from, request.server):
+    if !net.same_address(packet.from, request.server) || unrelated(request, packet.length):
         return failed(PENDING, r.READ)
     let result = answer(request, packet.length)
     request.status = INVALID

@@ -1,0 +1,318 @@
+module network
+
+// Input: a chunk seed, then two bytes for each operation on one queue and four
+// Unix socket pairs. A model holds the expected watches. poll(2) tells which of
+// them are ready, so every event, every silence and every count can be checked.
+const RE_SLOTS: Int = 6
+const RE_PAIRS: Int = 4
+const POLLIN: Int = 1
+const POLLOUT: Int = 4
+const POLLRDHUP: Int = 8192
+
+var re_queue: r.Queue
+var re_token: [6]u64
+var re_old: [6]u64
+var re_pair: [6]Int
+var re_interest: [6]Int
+var re_until: [6]i64
+var re_waits: [6]Int
+var re_mask: [6]Int
+var re_near: [4]Int
+var re_far: [4]Int
+var re_live: Int
+var re_events: Int
+
+func reactor_open() -> Int
+uses io, link:
+    return 0
+
+func reactor_close() -> Int
+uses io, link:
+    return 0
+
+func reactor_seed(index: Int) -> Bool:
+    if index > 2:
+        return false
+    g.put(index)
+    for i in 0..<8:
+        g.put(i % (3 + index))
+        g.put(i * 37)
+        g.put(5)
+        g.put(0)
+    return true
+
+func reactor_build() -> Int:
+    g.put(g.pick(256))
+    for i in 0..<(4 + g.pick(60)):
+        if g.chance(35):
+            g.put(5)
+        else:
+            g.put(g.pick(14))
+        g.put(g.pick(256))
+    return g.size()
+
+func re_open_pair(index: Int) -> Bool
+uses io:
+    var pair = w.allocate(16)
+    defer:
+        w.close(pair)
+    unsafe:
+        let at = w.write_ptr(pair, 0, 16) as *mut i32
+        if linux.syscall4(53u64, 1u64, 0x80801u64, 0u64, at as u64) != 0i64:
+            return false
+        re_near[index] = at.read() as Int
+        re_far[index] = at.offset(1isize).read() as Int
+    return true
+
+// The kernel's current view of one descriptor.
+func re_ready(fd: Int, interest: Int) -> Int
+uses io:
+    unsafe:
+        let at = w.write_ptr(scratch, 2048, 8) as *mut i32
+        at.write(fd as i32)
+        at.offset(1isize).write(interest as i32)
+        if linux.syscall3(7u64, at as u64, 1u64, 0u64) <= 0i64:
+            return 0
+        return at.offset(1isize).read() as Int >> 16 & 65535
+
+func re_forget(slot: Int) -> Int:
+    re_old[slot] = re_token[slot]
+    re_token[slot] = 0u64
+    re_live -= 1
+    return slot
+
+func re_watched(pair: Int) -> Int:
+    for i in 0..<RE_SLOTS:
+        if re_token[i] != 0u64 && re_pair[i] == pair:
+            return i
+    return -1
+
+func re_events_of(value: Int) -> Int:
+    let kind = value % 5
+    if kind == 0:
+        return r.READ
+    if kind == 1:
+        return r.WRITE
+    if kind == 2:
+        return r.READ | r.WRITE
+    if kind == 3:
+        return r.HANGUP
+    return r.READ | r.HANGUP
+
+func re_deadline(value: Int, now: i64) -> i64:
+    let kind = value % 6
+    if kind == 0:
+        return now
+    if kind == 1:
+        return now + 1i64
+    if kind == 2:
+        return now + 2i64
+    if kind == 3 && now > 5i64:
+        return now - 5i64
+    return now + 60000i64
+
+func re_watch(arg: Int, timer: Bool) -> Int
+uses io:
+    let slot = arg % RE_SLOTS
+    let pair = arg / RE_SLOTS % RE_PAIRS
+    let now = r.now(re_queue)
+    let until = re_deadline(arg / 24 + arg % 7, now)
+    var interest = 0
+    var fd = -1
+    if !timer:
+        interest = re_events_of(arg / 5)
+        fd = re_near[pair]
+    let event = r.watch(re_queue, slot, fd, interest, until)
+    if re_token[slot] != 0u64:
+        if event.status != r.BUSY || event.token != 0u64:
+            return 150
+        return 0
+    if !timer && re_watched(pair) >= 0:
+        // epoll holds a descriptor once.
+        if event.status != -17 || event.token != 0u64:
+            return 151
+        return 0
+    if event.status != 0 || event.token == 0u64 || event.slot != slot:
+        return 152
+    if event.token == re_old[slot]:
+        return 153
+    re_token[slot] = event.token
+    re_until[slot] = until
+    re_interest[slot] = interest
+    re_waits[slot] = 0
+    re_pair[slot] = pair
+    if timer:
+        re_pair[slot] = -1
+    re_live += 1
+    return 0
+
+func re_cancel(arg: Int) -> Int
+uses io:
+    let slot = arg % RE_SLOTS
+    var token = re_token[slot]
+    if arg >= 200:
+        token = re_old[slot]
+    if arg >= 235:
+        token = (arg * 7919) as u64 << 10 | slot as u64
+    let event = r.cancel(re_queue, token)
+    if token != 0u64 && token == re_token[slot]:
+        if event.status != r.CANCEL || event.token != token || event.slot != slot:
+            return 154
+        re_forget(slot)
+        return 0
+    if event.status != r.STALE || event.token != 0u64:
+        return 155
+    return 0
+
+func re_invalid(arg: Int) -> Int
+uses io:
+    let until = r.now(re_queue) + 50i64
+    var status = 0
+    let kind = arg % 6
+    if kind == 0:
+        status = r.watch(re_queue, RE_SLOTS, -1, 0, until).status
+    if kind == 1:
+        status = r.watch(re_queue, -1, -1, 0, until).status
+    if kind == 2:
+        status = r.watch(re_queue, 0, re_near[0], 0, until).status
+    if kind == 3:
+        status = r.watch(re_queue, 0, 1000000, r.READ, until).status
+    if kind == 4:
+        status = r.watch(re_queue, 0, re_far[0], 8, until).status
+    if kind == 5:
+        status = r.watch(re_queue, 0, -1, r.READ, until).status
+    if status == 0:
+        return 156
+    return 0
+
+func re_poll() -> Int
+uses io:
+    let before = r.now(re_queue)
+    var due = 0
+    var able = 0
+    for i in 0..<RE_SLOTS:
+        re_mask[i] = 0
+        if re_token[i] != 0u64:
+            if re_pair[i] >= 0:
+                re_mask[i] = re_ready(re_near[re_pair[i]], re_interest[i])
+            if re_until[i] <= before:
+                due += 1
+            if re_mask[i] != 0:
+                able += 1
+            if re_until[i] <= before || re_mask[i] != 0:
+                re_waits[i] += 1
+                // One slot may not starve another one.
+                if re_waits[i] > RE_SLOTS * 3:
+                    return 157
+    let event = r.poll_one(re_queue)
+    let after = r.now(re_queue)
+    if event.status == r.IDLE:
+        if event.slot != -1 || due + able != 0:
+            return 158
+        if (event.delay == 0) != (re_live == 0):
+            return 159
+        return 0
+    let slot = event.slot
+    if slot < 0 || slot >= RE_SLOTS || event.token == 0u64 || event.token != re_token[slot]:
+        return 160
+    if event.status == r.TIMEOUT:
+        if re_until[slot] > after:
+            return 161
+    else if event.status == 0:
+        // POLLERR and POLLHUP arrive without a request.
+        if re_until[slot] <= before || re_mask[slot] == 0 || event.events != re_mask[slot]:
+            return 162
+    else:
+        return 163
+    re_events += 1
+    g.mark(event.status + 200 + event.events * 512 + re_live * 65536)
+    re_forget(slot)
+    return 0
+
+func re_drop(pair: Int) -> Int
+uses io:
+    let slot = re_watched(pair)
+    if slot >= 0:
+        if r.cancel(re_queue, re_token[slot]).status != r.CANCEL:
+            return 164
+        re_forget(slot)
+    linux.close(re_near[pair] as i64)
+    if re_far[pair] >= 0:
+        linux.close(re_far[pair] as i64)
+    if !re_open_pair(pair):
+        return 165
+    return 0
+
+func re_step(op: Int, arg: Int) -> Int
+uses io:
+    let pair = arg % RE_PAIRS
+    if op == 0 || op == 1:
+        return re_watch(arg, false)
+    if op == 2:
+        return re_watch(arg, true)
+    if op == 3:
+        return re_cancel(arg)
+    if op == 4:
+        return re_invalid(arg)
+    if op == 6 && re_far[pair] >= 0:
+        linux.write(re_far[pair] as i64, w.read_ptr(scratch, 0, 1), 1usize)
+    if op == 7:
+        unsafe:
+            linux.read(re_near[pair] as i64, w.write_ptr(scratch, 0, 64), 64usize)
+    if op == 8 && re_far[pair] >= 0:
+        linux.syscall2(48u64, re_far[pair] as u64, 1u64)
+    if op == 9 && re_far[pair] >= 0:
+        linux.close(re_far[pair] as i64)
+        re_far[pair] = -1
+    if op == 10:
+        return re_drop(pair)
+    if op == 11 && arg < 40:
+        kit.pause(1)
+    if op == 5 || op > 11:
+        return re_poll()
+    return 0
+
+func reactor_run() -> Int
+uses io, link:
+    re_queue = r.open(RE_SLOTS)
+    re_live = 0
+    re_events = 0
+    if re_queue.status != 0:
+        return 166
+    for i in 0..<RE_SLOTS:
+        re_token[i] = 0u64
+        re_old[i] = 1u64
+    var result = 0
+    for i in 0..<RE_PAIRS:
+        if !re_open_pair(i):
+            result = 165
+    var pos = 1
+    while pos + 1 < g.size() && pos < 400 && result == 0:
+        result = re_step(g.at(pos) % 14, g.at(pos + 1))
+        if result == 0 && r.active(re_queue) != re_live:
+            result = 167
+        pos += 2
+    if re_events > 0:
+        g.accept()
+    if result == 0:
+        result = re_finish(g.at(0) % 2 == 0)
+    r.close(re_queue)
+    for i in 0..<RE_PAIRS:
+        linux.close(re_near[i] as i64)
+        if re_far[i] >= 0:
+            linux.close(re_far[i] as i64)
+    return result
+
+// Either cancel everything or close the queue under live watches.
+func re_finish(cancel: Bool) -> Int
+uses io:
+    if !cancel:
+        return 0
+    for i in 0..<RE_SLOTS:
+        if re_token[i] != 0u64:
+            if r.cancel(re_queue, re_token[i]).status != r.CANCEL:
+                return 168
+            re_forget(i)
+    if r.active(re_queue) != 0 || r.poll_one(re_queue).delay != 0:
+        return 169
+    return 0

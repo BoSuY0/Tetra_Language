@@ -1,0 +1,380 @@
+module peers
+
+// Generator for HTTP/2 frames and the check of everything the server sent.
+var out_ids: [64]Int
+var out_state: [64]Int
+var out_bytes: [64]Int
+var out_count: Int
+
+func frame_open(kind: Int, flags: Int, id: Int) -> Int:
+    let start = g.size()
+    g.put24(0)
+    g.put(kind)
+    g.put(flags)
+    g.put32(id)
+    return start
+
+// Fill in the length of a frame.
+func frame_seal(start: Int) -> Int:
+    let size = g.size() - start - 9
+    g.change(start, size >> 16)
+    g.change(start + 1, size >> 8 & 255)
+    return g.change(start + 2, size & 255)
+
+func frame_settings(first: Bool) -> Int:
+    let start = frame_open(4, 0, 0)
+    if !first || g.chance(50):
+        for i in 0..<g.pick(4):
+            let key = 1 + g.pick(7)
+            var value = g.pick(100000)
+            if key == 1 && g.chance(50):
+                value = 0
+            if key == 2:
+                value = 0
+            if key == 5:
+                value = 16384 + g.pick(1000)
+            if g.chance(3):
+                value = -1 - g.pick(1000)
+            g.put16(key)
+            g.put32(value)
+    return frame_seal(start)
+
+func named(index: Int, name: borrow String, value: w.View) -> Int:
+    // A literal without indexing. Zero spells the name out.
+    prefixed(g.pick(2) * 16, 15, index)
+    if index == 0:
+        coded(w.text_view(name))
+    return coded(value)
+
+func block_path() -> Int:
+    var count = 1 + g.pick(12)
+    w.put_byte(scratch, 9000, 47u8)
+    for i in 1..<count:
+        w.put_byte(scratch, 9000 + i, (97 + g.pick(26)) as u8)
+    if g.chance(8):
+        w.put_text(scratch, 9000 + count, "/b?q=1")
+        count += 6
+    if g.chance(3):
+        w.put_byte(scratch, 9000 + g.pick(count), g.pick(256) as u8)
+    return named(4, ":path", w.view(scratch, 9000, count))
+
+func block_request(post: Bool, length: Int) -> Int:
+    if g.chance(5):
+        prefixed(32, 31, g.pick(5000))
+    if post:
+        g.put(0x83)
+    else:
+        g.put(0x82)
+    if g.chance(2):
+        named(2, ":method", w.text_view("CONNECT"))
+    if g.chance(97):
+        g.put(0x87)
+    if g.chance(97):
+        named(1, ":authority", w.text_view("localhost"))
+    if g.chance(97):
+        block_path()
+    if length >= 0:
+        let end = enc.unsigned(scratch, 9100, length, 10)
+        named(28, "content-length", w.view(scratch, 9100, end - 9100))
+    if g.chance(30):
+        named(0, "x-a", w.text_view("value one"))
+    if g.chance(15):
+        named(23, "authorization", w.text_view("Bearer abc"))
+    if g.chance(6):
+        block_odd()
+    return g.size()
+
+func block_odd() -> Int:
+    let kind = g.pick(10)
+    if kind == 0:
+        return named(0, "X-A", w.text_view("upper"))
+    if kind == 1:
+        return named(0, "connection", w.text_view("close"))
+    if kind == 2:
+        return named(0, "te", w.text_view("gzip"))
+    if kind == 3:
+        return named(0, "x-a", w.text_view(" lead"))
+    if kind == 4:
+        return named(0, "x-a", w.text_view("a\r\nb: c"))
+    if kind == 5:
+        return named(0, ":path", w.text_view("/late"))
+    if kind == 6:
+        return named(38, "host", w.text_view("other"))
+    if kind == 7:
+        return named(0, "x\x00y", w.text_view(""))
+    if kind == 8:
+        return named(28, "content-length", w.text_view("5"))
+    return hpack_field()
+
+// One request with optional padding, priority, continuation and trailers.
+func frame_request(id: Int) -> Int:
+    let post = g.chance(50)
+    let size = g.pick(40)
+    var length = -1
+    if post && g.chance(40):
+        length = size
+        if g.chance(5):
+            length += 1
+    var flags = 4
+    if !post || size == 0:
+        flags = 5
+    let split = g.chance(20)
+    if split:
+        flags -= 4
+    let padded = g.chance(15)
+    let weight = g.chance(10)
+    var pad = 0
+    if padded:
+        flags += 8
+        pad = g.pick(20)
+    if weight:
+        flags += 32
+    let start = frame_open(1, flags, id)
+    if padded:
+        g.put(pad)
+    if weight:
+        g.put32(0)
+        g.put(16)
+    block_request(post, length)
+    if g.chance(2) && padded:
+        g.change(start + 9, 200)
+    for i in 0..<pad:
+        g.put(0)
+    frame_seal(start)
+    if split:
+        for i in 0..<g.pick(3):
+            let more = frame_open(9, 0, id)
+            named(0, "x-b", w.text_view("y"))
+            frame_seal(more)
+        let last = frame_open(9, 4, id)
+        if g.chance(50):
+            named(0, "x-c", w.text_view(""))
+        frame_seal(last)
+    if flags & 1 == 0:
+        frame_body(id, size)
+    return g.size()
+
+func frame_body(id: Int, size: Int) -> Int:
+    var left = size
+    let trailer = g.chance(15)
+    while left > 0:
+        var take = 1 + g.pick(left)
+        if g.chance(60):
+            take = left
+        left -= take
+        var flags = 0
+        if left == 0 && !trailer:
+            flags = 1
+        if g.chance(15):
+            flags += 8
+        let start = frame_open(0, flags, id)
+        var pad = 0
+        if flags & 8 != 0:
+            pad = g.pick(9)
+            g.put(pad)
+        for i in 0..<take:
+            g.put(97 + g.pick(26))
+        for i in 0..<pad:
+            g.put(0)
+        frame_seal(start)
+        if g.chance(10):
+            frame_other(id)
+    if trailer:
+        let start = frame_open(1, 5, id)
+        named(0, "x-t", w.text_view("end"))
+        if g.chance(10):
+            named(0, ":path", w.text_view("/x"))
+        frame_seal(start)
+    return g.size()
+
+func frame_other(id: Int) -> Int:
+    let kind = g.pick(10)
+    var start = 0
+    if kind < 2:
+        start = frame_open(3, 0, id)
+        g.put32(8)
+    else if kind < 5:
+        var target = id
+        if g.chance(50):
+            target = 0
+        start = frame_open(8, 0, target)
+        if g.chance(90):
+            g.put32(1 + g.pick(30000))
+        else:
+            g.put32(2147483647 * g.pick(2))
+    else if kind == 5:
+        start = frame_open(6, g.pick(2), 0)
+        g.text("pingpong")
+    else if kind == 6:
+        start = frame_open(2, 0, id)
+        g.put32(g.pick(9))
+        g.put(3)
+    else if kind == 7:
+        return frame_settings(false)
+    else if kind == 8:
+        start = frame_open(7, 0, 0)
+        g.put32(0)
+        g.put32(g.pick(3))
+    else:
+        start = frame_open(g.pick(14), g.pick(256), g.pick(12))
+        g.noise(g.pick(20))
+    return frame_seal(start)
+
+func h2_build() -> Int:
+    var mode = g.pick(16)
+    if g.chance(2):
+        mode += 16
+    g.put(mode)
+    g.put16(g.pick(65536))
+    if g.chance(97):
+        frame_settings(true)
+    if g.chance(95):
+        frame_open(4, 1, 0)
+    var id = 1
+    for i in 0..<(1 + g.pick(9)):
+        if g.chance(70):
+            frame_request(id)
+            id += 2
+        else if id > 1:
+            frame_other(id - 2)
+        else:
+            frame_other(1)
+    return g.size()
+
+func h2_seed(index: Int) -> Bool:
+    if index > 4:
+        return false
+    g.put(index)
+    if index == 4:
+        g.change(0, 14)
+    g.put16(index)
+    let start = frame_open(4, 0, 0)
+    if index == 3:
+        g.put16(4)
+        g.put32(10)
+    frame_seal(start)
+    frame_open(4, 1, 0)
+    for i in 0..<3:
+        if index == 2:
+            // The same request in three HTTP/2 shapes.
+            let head = frame_open(1, 0, 2 * i + 1)
+            g.text("\x83\x87\x01\x09localhost")
+            frame_seal(head)
+            let rest = frame_open(9, 4, 2 * i + 1)
+            g.text("\x04\x02/a\x00\x03x-a\x01b")
+            frame_seal(rest)
+            let body = frame_open(0, 9, 2 * i + 1)
+            g.text("\x03abcdef\x00\x00\x00")
+            frame_seal(body)
+        else:
+            let head = frame_open(1, 5, 2 * i + 1)
+            g.text("\x82\x87\x01\x09localhost\x04\x02/a")
+            frame_seal(head)
+        if index == 1:
+            let reset = frame_open(3, 0, 1)
+            g.put32(8)
+            frame_seal(reset)
+    let window = frame_open(8, 0, 0)
+    g.put32(100000)
+    return frame_seal(window) > 0
+
+func sent_word(at: Int) -> i64:
+    return w.u32be_at(h2_sent, at)
+
+// The most bytes that the client ever allowed on one stream, or on all of
+// them for zero. The largest initial window counts, so this is an upper bound.
+func granted(id: Int) -> i64:
+    var total = 0i64
+    var initial = 65535i64
+    var pos = H2_PREFACE
+    while pos + 9 <= h2_size:
+        let size = (sent_word(pos) >> 8) as Int
+        let kind = w.byte_at(h2_sent, pos + 3)
+        let target = (sent_word(pos + 5) & 2147483647i64) as Int
+        if pos + 9 + size > h2_size:
+            break
+        if kind == 8 && target == id && size == 4:
+            total += sent_word(pos + 9) & 2147483647i64
+        if kind == 4 && id != 0:
+            for i in 0..<(size / 6):
+                let value = sent_word(pos + 11 + i * 6)
+                if w.u16be_at(h2_sent, pos + 9 + i * 6) == 4 && value > initial:
+                    initial = value
+        pos += 9 + size
+    return total + initial
+
+func out_slot(id: Int) -> Int:
+    for i in 0..<out_count:
+        if out_ids[i] == id:
+            return i
+    if out_count == 64:
+        return -1
+    out_ids[out_count] = id
+    out_state[out_count] = 0
+    out_bytes[out_count] = 0
+    out_count += 1
+    return out_count - 1
+
+// Every frame must be well formed and fit the state of its stream.
+func h2_output() -> Int:
+    var pos = 0
+    var first = true
+    var total = 0
+    var code = 0
+    var digest = 7
+    var away = false
+    out_count = 0
+    while pos < h2_end:
+        // A full buffer may end inside a frame.
+        if h2_end - pos < 9:
+            if h2_end == OUT_LIMIT:
+                break
+            return 140
+        let size = (w.u32be_at(h2_answer, pos) >> 8) as Int
+        let kind = w.byte_at(h2_answer, pos + 3)
+        let flags = w.byte_at(h2_answer, pos + 4)
+        let id = w.u32be_at(h2_answer, pos + 5) as Int
+        if size <= 16384 && pos + 9 + size > h2_end && h2_end == OUT_LIMIT:
+            break
+        if size > 16384 || pos + 9 + size > h2_end:
+            return 141
+        if first && (kind != 4 || flags != 0):
+            return 142
+        first = false
+        if kind == 7:
+            code = w.byte_at(h2_answer, pos + 16)
+            if away && code == 0:
+                return 143
+            away = true
+        if (kind <= 1 || kind == 3) && (id <= 0 || id % 2 == 0):
+            return 144
+        if kind == 2 || kind == 5 || kind > 8 || (kind == 4 || kind == 6 || kind == 7) && id != 0:
+            return 145
+        if kind <= 1 || kind == 3:
+            let slot = out_slot(id)
+            let state = out_state[slot]
+            if kind != 3 && state >= 2 || kind == 1 && state != 0 || kind == 0 && state != 1:
+                return 146
+            if kind == 0:
+                for i in 0..<size:
+                    if w.byte_at(h2_answer, pos + 9 + i) != (out_bytes[slot] + i) % 251:
+                        return 147
+                out_bytes[slot] += size
+                total += size
+            var next = 1
+            if kind == 3:
+                next = 3
+            else if flags & 1 != 0:
+                next = 2
+            out_state[slot] = next
+        pos += 9 + size
+    if total as i64 > granted(0):
+        return 148
+    for i in 0..<out_count:
+        if out_bytes[i] as i64 > granted(out_ids[i]):
+            return 149
+        g.mark(9000 + out_state[i] * 16 + out_bytes[i] % 16)
+        digest = digest * 5 + out_state[i]
+    g.mark(10000 + code * 256 + out_count)
+    g.conclude(digest % 1000000 * 100 + h2_count)
+    return 0

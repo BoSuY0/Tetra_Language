@@ -1,0 +1,93 @@
+// One forged datagram must not end a lookup (RFC 5452, section 9.1). A reply
+// that repeats the query id and the question still decides the result.
+module security_dns
+
+import lib.core.net.dns as dns
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.wire as w
+import security_kit as kit
+
+// Forge 0: other id. 1: other name. 2: other type. 3: runt. 4: a query.
+func forge(out: inout w.Buffer, n: Int, kind: Int) -> Int:
+    var size = n
+    w.put_text(out, 2, "\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00")
+    if kind == 0:
+        w.put_byte(out, 1, (w.byte_at(out, 1) ^ 1) as u8)
+    if kind == 1:
+        w.put_byte(out, 13, 98u8)
+    if kind == 2:
+        w.put_byte(out, n - 3, 28u8)
+    if kind == 3:
+        return 7
+    if kind == 4:
+        w.put_byte(out, 2, 1u8)
+    w.put_text(out, size, "\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04\x0a\x06\x06\x06")
+    size += 16
+    return size
+
+func next(request: inout dns.Lookup, time: inout w.Buffer) -> dns.Answer
+uses io:
+    let due = clock.now_ms(time) + 500i64
+    while clock.until(time, dns.descriptor(request), clock.READ, due) == 0:
+        let reply = dns.step(request, clock.now_ms(time))
+        if reply.status != dns.PENDING:
+            return reply
+    return dns.step(request, request.until)
+
+func exercise(peer: inout net.UdpSocket, kind: Int) -> Int
+uses io:
+    var data = w.allocate(512)
+    var bad = w.allocate(512)
+    var time = w.allocate(64)
+    let server = net.udp_local_address(peer).address
+    var request = dns.start(server, "address.test", 443, false, clock.now_ms(time) + 2000i64)
+    defer:
+        dns.close(request)
+        w.close(data)
+        w.close(bad)
+        w.close(time)
+    if dns.step(request, clock.now_ms(time)).status != dns.PENDING:
+        return 1
+    let query = net.udp_recv_from(peer, data, 0, 512)
+    if query.status != 0 || query.length != 30:
+        return 2
+    if kind < 5:
+        w.copy(bad, 0, data, 0, 30)
+        let size = forge(bad, 30, kind)
+        if net.udp_send_to(peer, query.from, bad, 0, size) != size:
+            return 3
+    w.put_text(data, 2, "\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00")
+    if kind == 5:
+        // The real server refuses without repeating the question.
+        w.put_text(data, 2, "\x81\x81\x00\x00\x00\x00\x00\x00\x00\x00")
+        if net.udp_send_to(peer, query.from, data, 0, 12) != 12:
+            return 4
+        if next(request, time).status != dns.BAD_REPLY:
+            return 5
+        return 0
+    w.put_text(data, 30, "\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04\x0a\x01\x02\x03")
+    if net.udp_send_to(peer, query.from, data, 0, 46) != 46:
+        return 6
+    let reply = next(request, time)
+    if reply.status != 0 || !net.same_address(reply.address, net.ipv4(0xa010203u32, 443)):
+        return 7
+    return 0
+
+func main() -> Int
+uses io:
+    let before = kit.descriptors()
+    var peer = net.udp_bind(net.loopback4(0), 2000)
+    var failed = 0
+    for i in 0..<6:
+        let status = exercise(peer, i)
+        if status != 0:
+            kit.say("forged reply decided the lookup, case: ", i)
+            failed += 1
+    net.udp_close(peer)
+    if kit.descriptors() != before:
+        return 91
+    if failed != 0:
+        return failed
+    print("dns: 5 forged replies ignored, genuine answers and refusal accepted\n")
+    return 0

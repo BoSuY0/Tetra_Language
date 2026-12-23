@@ -35,6 +35,7 @@ struct Peer:
     last: Int
     accepted: Int
     refused: Int
+    abandoned: Int
     initial: Int
     credit: Int
     receive: Int
@@ -84,6 +85,10 @@ const FIRST: Int = 3
 const OPEN: Int = 4
 const SHUTTING: Int = 5
 const DEAD: Int = 6
+
+// A reset frees its stream slot at once, so the stream limit alone does not
+// bound how many handlers one connection can start and abandon.
+const MAX_ABANDONED: Int = 64
 
 const RECEIVING: Int = 1
 const SUBMIT: Int = 2
@@ -182,6 +187,7 @@ uses io, link:
         last: 0,
         accepted: 0,
         refused: 0,
+        abandoned: 0,
         initial: 65535,
         credit: 65535,
         receive: 65535,

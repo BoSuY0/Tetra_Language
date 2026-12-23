@@ -47,6 +47,7 @@ struct Slot:
     action: Int
     remaining: Int
     backoff: Int
+    key: u64
     watch: u64
     until: i64
 
@@ -113,6 +114,7 @@ const REVERT: Int = 3
 const DISCARD: Int = 4
 const PROBE: Int = 5
 const CLEANUP_MS: Int = 500
+const CANCEL_MS: Int = 500
 const HEARTBEAT_MS: Int = 15000
 
 func empty(options: pg.Options) -> Pool:
@@ -157,6 +159,7 @@ func vacant_slot(next: Int) -> Slot:
         action: 0,
         remaining: 0,
         backoff: 0,
+        key: 0u64,
         watch: 0u64,
         until: 0i64
     )

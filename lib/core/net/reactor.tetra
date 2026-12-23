@@ -204,9 +204,18 @@ uses io:
         return complete(q, due, TIMEOUT, 0)
     return empty_event(IDLE, delay as Int)
 
+// A task wait duplicates the queue descriptor. Without a free descriptor or
+// kernel memory, sleep briefly and report no event instead of a queue fault.
 func park(fd: Int, delay: Int, cap: cap.io) -> Int
 uses io, runtime:
-    return core.wait_fd(fd, READ, core.deadline_ms(delay), cap)
+    let ready = core.wait_fd(fd, READ, core.deadline_ms(delay), cap)
+    if ready != -12 && ready != -23 && ready != -24:
+        return ready
+    var pause = delay
+    if pause > 10:
+        pause = 10
+    core.sleep_ms(pause)
+    return TIMEOUT
 
 // Park only after poll_one reports IDLE. The scheduler remains the owner
 // of all top-level descriptor waits in an actor process.

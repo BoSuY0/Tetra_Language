@@ -1,0 +1,473 @@
+module network
+
+// Input: a mode byte, then two bytes for each operation on one HTTP server with
+// three slots and up to six clients. Clients connect, send whole, split and
+// pipelined requests, close, half-close and send garbage. The application
+// answers, streams, waits or uses an old request. A model checks each turn,
+// each reply, the slot and watch counts, and that all of them return to zero.
+// Mode bit 0 uses millisecond timeouts, bit 1 answers everything at the end,
+// bit 2 closes the server while clients are still active.
+const SV_SLOTS: Int = 3
+const SV_CLIENTS: Int = 6
+const SV_ROOM: Int = 131072
+const AP_FREE: Int = 0
+const AP_HANDLER: Int = 1
+const AP_SENT: Int = 2
+const AP_WRITABLE: Int = 3
+
+var sv_queue: r.Queue
+var sv_server: srv.Server
+var sv_generation: Int
+var sv_fast: Bool
+var sv_stopped: Bool
+var sv_idle: Bool
+var sv_fault: Int
+var sv_old: srv.Request
+var ap_request: [3]srv.Request
+var ap_state: [3]Int
+var cl_fd: [6]Int
+var cl_id: [6]Int
+// Complete requests sent, replies seen, and bytes of an open request.
+var cl_asked: [6]Int
+var cl_seen: [6]Int
+var cl_part: [6]Int
+var cl_dirty: [6]Bool
+var cl_ended: [6]Bool
+var cl_end: [6]Int
+var cl_from: [6]Int
+var cl_input: w.Buffer
+var cl_line: w.Buffer
+var sv_reply: w.Buffer
+
+func server_open() -> Int
+uses io, link:
+    cl_input = w.allocate(SV_ROOM * SV_CLIENTS)
+    cl_line = w.allocate(4096)
+    sv_reply = w.allocate(65536)
+    if cl_input.status != 0 || cl_line.status != 0 || sv_reply.status != 0:
+        return 1
+    return 0
+
+func server_close() -> Int
+uses io, link:
+    w.close(cl_input)
+    w.close(cl_line)
+    return w.close(sv_reply)
+
+func server_seed(index: Int) -> Bool:
+    if index > 7:
+        return false
+    g.put(index)
+    if index % 2 == 0:
+        g.text("\x00\x00\x01\x00\x09\x00\x06\x00\x09\x00\x0a\x00")
+        g.text("\x03\x00\x09\x00\x06\x04\x09\x00\x0a\x00\x09\x00\x06\x08\x09\x00")
+    else:
+        g.text("\x00\x01\x02\x01\x09\x00\x01\x01\x09\x00\x07\x00\x09\x00\x07\x05\x09\x00")
+        g.text("\x07\x09\x09\x00\x0a\x01\x00\x02\x01\x02\x09\x00\x04\x02\x09\x00\x08\x00")
+    return true
+
+func server_build() -> Int:
+    g.put(g.pick(8))
+    for i in 0..<(6 + g.pick(70)):
+        if g.chance(35):
+            g.put(9)
+        else:
+            g.put(g.pick(14))
+        g.put(g.pick(256))
+    return g.size()
+
+func sv_start() -> Bool
+uses io, link:
+    sv_queue = open_queue(SV_SLOTS + 1)
+    remove_file("server.sock\x00")
+    var idle = 60000
+    var total = 60000
+    if sv_fast:
+        idle = 4
+        total = 7
+    let limits = http.Limits(head_bytes: 512, body_bytes: 64, timeout_ms: total)
+    let options = srv.Options(clients: SV_SLOTS, idle_ms: idle, limits: limits)
+    sv_server = srv.open(net.unix_listen("server.sock\x00", 8, 0), options, sv_queue)
+    return sv_server.status == 0 && sv_queue.status == 0
+
+func sv_turn(turn: srv.Turn) -> Int:
+    let slot = turn.request.slot
+    if turn.kind == srv.DRAINED:
+        if !sv_stopped || srv.active(sv_server) != 0:
+            return 170
+        return 0
+    if slot < 0 || slot >= SV_SLOTS:
+        return 171
+    if turn.kind == srv.REQUEST:
+        if ap_state[slot] != AP_FREE:
+            return 172
+        ap_state[slot] = AP_HANDLER
+        ap_request[slot] = turn.request
+        return 0
+    if ap_state[slot] == AP_FREE || ap_request[slot].id != turn.request.id:
+        return 173
+    if turn.kind == srv.CANCELED:
+        ap_state[slot] = AP_FREE
+        sv_old = turn.request
+        return 0
+    if turn.kind == srv.WRITABLE && ap_state[slot] == AP_SENT:
+        ap_state[slot] = AP_WRITABLE
+        return 0
+    return 174
+
+// Drive the server until it waits. Each live slot must then have one watch.
+func sv_pump() -> Int
+uses io, link:
+    for i in 0..<3000:
+        let turn = srv.poll(sv_server, sv_queue)
+        if turn.kind == 0:
+            var expected = srv.active(sv_server)
+            if expected > SV_SLOTS:
+                return 175
+            if !sv_stopped && expected < SV_SLOTS:
+                expected += 1
+            if r.active(sv_queue) != expected:
+                return 176
+            return 0
+        let status = sv_turn(turn)
+        if status != 0 || turn.kind == srv.DRAINED:
+            return status
+    return 177
+
+func cl_connect(who: Int) -> Int
+uses io:
+    if cl_fd[who] >= 0 || sv_stopped:
+        return 0
+    let stream = net.begin_unix("server.sock\x00")
+    if stream.status == -11:
+        // The listen queue is full.
+        return 0
+    if stream.status != 0:
+        return 178
+    sv_generation += 1
+    cl_fd[who] = net.descriptor(stream)
+    cl_id[who] = sv_generation
+    cl_asked[who] = 0
+    cl_seen[who] = 0
+    cl_part[who] = 0
+    cl_dirty[who] = false
+    cl_ended[who] = false
+    cl_end[who] = 0
+    cl_from[who] = 0
+    return 0
+
+func cl_close(who: Int) -> Int
+uses io:
+    if cl_fd[who] >= 0:
+        linux.close(cl_fd[who] as i64)
+    cl_fd[who] = -1
+    return 0
+
+// The next request names its connection and its number on that connection.
+func cl_compose(who: Int) -> Int:
+    w.put_text(cl_line, 0, "POST /")
+    var end = enc.unsigned(cl_line, 6, cl_id[who], 10)
+    w.put_byte(cl_line, end, 45u8)
+    end = enc.unsigned(cl_line, end + 1, cl_asked[who], 10)
+    let tail = " HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc"
+    w.put_text(cl_line, end, tail)
+    return end + tail.len
+
+func cl_send(who: Int, limit: Int) -> Int
+uses io:
+    if cl_fd[who] < 0 || cl_dirty[who]:
+        return 0
+    let size = cl_compose(who)
+    var count = size - cl_part[who]
+    if count > limit:
+        count = limit
+    let from = w.read_ptr(cl_line, cl_part[who], count)
+    let n = linux.write(cl_fd[who] as i64, from, count as usize)
+    if n != count as i64:
+        // The server may already have ended this connection.
+        cl_dirty[who] = true
+        return 0
+    cl_part[who] += count
+    if cl_part[who] == size:
+        cl_part[who] = 0
+        cl_asked[who] += 1
+    return 0
+
+func cl_garbage(who: Int) -> Int
+uses io:
+    if cl_fd[who] >= 0:
+        w.put_text(cl_line, 0, "\x00\r\n\r\n")
+        linux.write(cl_fd[who] as i64, w.read_ptr(cl_line, 0, 5), 5usize)
+        cl_dirty[who] = true
+    return 0
+
+func cl_byte(who: Int, at: Int) -> Int:
+    return w.byte_at(cl_input, who * SV_ROOM + cl_from[who] + at)
+
+// Parse one reply. Return its size, zero if incomplete, or minus one.
+func cl_reply(who: Int) -> Int:
+    let base = who * SV_ROOM + cl_from[who]
+    let left = cl_end[who] - cl_from[who]
+    var head = 0
+    for i in 0..<(left - 3):
+        if w.equals_text(cl_input, base + i, "\r\n\r\n"):
+            head = i + 4
+            break
+    if head == 0:
+        return 0
+    if w.equals_text(cl_input, base, "HTTP/1.1 400 "):
+        if !cl_dirty[who]:
+            return -1
+        cl_ended[who] = true
+        return left
+    if !w.equals_text(cl_input, base, "HTTP/1.1 200 OK\r\n"):
+        return -1
+    var length = -1
+    for i in 0..<head:
+        if w.equals_text(cl_input, base + i, "Content-Length: "):
+            length = 0
+            var at = i + 16
+            while cl_byte(who, at) != 13:
+                length = length * 10 + cl_byte(who, at) - 48
+                at += 1
+            break
+    if length < 0:
+        // A stream. It stays open until its last chunk, or the server cuts it.
+        if left - head < 4:
+            return 0
+        while cl_byte(who, head) != 10:
+            head += 1
+        head += 1
+        if !cl_named(who, base + head, 0):
+            return -1
+        if !w.equals_text(cl_input, base + left - 5, "0\r\n\r\n"):
+            return 0
+        cl_ended[who] = true
+        return left
+    if left - head < length:
+        return 0
+    if !cl_named(who, base + head, length):
+        return -1
+    return head + length
+
+// The body must name the request that this reply answers.
+func cl_named(who: Int, at: Int, size: Int) -> Bool:
+    var end = enc.unsigned(cl_line, 0, cl_id[who], 10)
+    w.put_byte(cl_line, end, 45u8)
+    end = enc.unsigned(cl_line, end + 1, cl_seen[who], 10)
+    w.put_byte(cl_line, end, 124u8)
+    for i in 0..<(end + 1):
+        if w.byte_at(cl_input, at + i) != w.byte_at(cl_line, i):
+            return false
+    for i in (end + 1)..<size:
+        if w.byte_at(cl_input, at + i) != 120:
+            return false
+    return true
+
+func cl_read(who: Int) -> Int
+uses io:
+    if cl_fd[who] < 0:
+        return 0
+    var end = false
+    while cl_end[who] < SV_ROOM:
+        let at = who * SV_ROOM + cl_end[who]
+        unsafe:
+            let to = w.write_ptr(cl_input, at, SV_ROOM - cl_end[who])
+            let n = linux.read(cl_fd[who] as i64, to, (SV_ROOM - cl_end[who]) as usize)
+            if n <= 0i64:
+                end = n != -11i64
+                break
+            cl_end[who] += n as Int
+    while cl_from[who] < cl_end[who] && !cl_ended[who]:
+        let size = cl_reply(who)
+        if size < 0:
+            return 179
+        if size == 0:
+            break
+        cl_from[who] += size
+        cl_seen[who] += 1
+        if cl_seen[who] > cl_asked[who] && !cl_dirty[who]:
+            return 180
+    if end && !cl_dirty[who] && !cl_ended[who] && !sv_fast && !sv_stopped:
+        return 181
+    if end:
+        cl_dirty[who] = true
+    return 0
+
+func ap_body(slot: Int, size: Int) -> Int:
+    let n = srv.path_tail(sv_server, ap_request[slot], "/", sv_reply)
+    if n <= 0:
+        return -1
+    w.put_byte(sv_reply, n, 124u8)
+    var total = n + 1
+    while total < size:
+        w.put_byte(sv_reply, total, 120u8)
+        total += 1
+    return total
+
+func ap_respond(arg: Int) -> Int
+uses io, link:
+    let slot = arg % SV_SLOTS
+    if ap_state[slot] != AP_HANDLER:
+        return 0
+    var size = 0
+    if arg / 3 % 4 == 1:
+        size = 300
+    if arg / 3 % 4 == 2:
+        size = 5000
+    if arg / 3 % 4 == 3 && arg > 200:
+        size = 60000
+    size = ap_body(slot, size)
+    if size < 0:
+        return 182
+    ap_state[slot] = AP_FREE
+    sv_old = ap_request[slot]
+    if srv.respond(sv_server, sv_queue, sv_old, 200, "text/plain", sv_reply, size) != 0:
+        return 183
+    return 0
+
+func ap_stream(arg: Int) -> Int
+uses io, link:
+    let slot = arg % SV_SLOTS
+    if ap_state[slot] != AP_HANDLER && ap_state[slot] != AP_WRITABLE:
+        return 0
+    var mime = "text/plain"
+    if ap_state[slot] == AP_WRITABLE:
+        mime = ""
+    var size = ap_body(slot, 20)
+    if ap_state[slot] == AP_WRITABLE && arg / 3 % 2 == 0:
+        size = 0
+    let request = ap_request[slot]
+    ap_state[slot] = AP_SENT
+    if size == 0:
+        ap_state[slot] = AP_FREE
+        sv_old = request
+    if srv.stream(sv_server, sv_queue, request, mime, sv_reply, size) != 0:
+        return 184
+    return 0
+
+func ap_stale() -> Int
+uses io, link:
+    if sv_old.id == 0u64:
+        return 0
+    if srv.respond(sv_server, sv_queue, sv_old, 200, "", sv_reply, 1) != r.STALE ||
+       srv.stream(sv_server, sv_queue, sv_old, "", sv_reply, 0) != r.STALE:
+        return 185
+    return 0
+
+func sv_step(op: Int, arg: Int) -> Int
+uses io, link:
+    let who = arg % SV_CLIENTS
+    if op == 0:
+        return cl_connect(who)
+    if op == 1:
+        return cl_send(who, 4096)
+    if op == 2:
+        return cl_send(who, 1 + arg / 6)
+    if op == 3:
+        cl_send(who, 4096)
+        cl_send(who, 4096)
+        return cl_send(who, arg / 3)
+    if op == 4:
+        return cl_close(who)
+    if op == 5 && cl_fd[who] >= 0 && arg > 128:
+        linux.syscall2(48u64, cl_fd[who] as u64, 1u64)
+        cl_dirty[who] = true
+    if op == 6:
+        return ap_respond(arg)
+    if op == 7:
+        return ap_stream(arg)
+    if op == 8:
+        return ap_stale()
+    if op == 9:
+        return sv_pump()
+    if op == 10:
+        return cl_read(who)
+    if op == 11 && sv_fast && arg < 60:
+        kit.pause(1 + arg % 8)
+    if op == 12 && arg > 200:
+        return cl_garbage(who)
+    if op == 13 && arg > 245:
+        srv.drain(sv_server, sv_queue)
+        sv_stopped = true
+    return 0
+
+func server_run() -> Int
+uses io, link:
+    sv_fast = g.at(0) & 1 != 0
+    sv_stopped = false
+    sv_old = srv.Request(slot: 0, id: 0u64, until: 0i64)
+    for i in 0..<SV_CLIENTS:
+        cl_fd[i] = -1
+    for i in 0..<SV_SLOTS:
+        ap_state[i] = AP_FREE
+    let pages = g.mapped()
+    if !sv_start():
+        return 186
+    var result = 0
+    var pos = 1
+    while pos + 1 < g.size() && pos < 400 && result == 0:
+        result = sv_step(g.at(pos) % 14, g.at(pos + 1))
+        pos += 2
+    if result == 0:
+        result = sv_finish()
+    for i in 0..<SV_CLIENTS:
+        cl_close(i)
+    srv.close(sv_server, sv_queue)
+    if result == 0 && r.active(sv_queue) != 0:
+        result = 187
+    r.close(sv_queue)
+    // Every buffer is its own mapping.
+    if result == 0 && g.mapped() > pages:
+        result = 188
+    return result
+
+func sv_finish() -> Int
+uses io, link:
+    var status = 0
+    if g.at(0) & 2 != 0:
+        status = sv_settle()
+    if status != 0 || g.at(0) & 4 != 0:
+        return status
+    for i in 0..<SV_CLIENTS:
+        cl_close(i)
+    status = sv_pump()
+    if status != 0:
+        return status
+    // A closed client cancels its handler. Nothing else may keep a slot.
+    for i in 0..<SV_SLOTS:
+        if ap_state[i] != AP_FREE:
+            return 189
+    if srv.active(sv_server) != 0:
+        return 190
+    return 0
+
+// Answer everything until nothing moves. Then each complete request on a clean
+// connection has a reply, unless its connection still waits for a slot.
+func sv_settle() -> Int
+uses io, link:
+    for turn in 0..<40:
+        var status = sv_pump()
+        for i in 0..<SV_SLOTS:
+            if status == 0:
+                status = ap_stream(i)
+            if status == 0:
+                status = ap_respond(i)
+        for i in 0..<SV_CLIENTS:
+            if status == 0:
+                status = cl_read(i)
+        if status != 0:
+            return status
+    var open = 0
+    var missing = 0
+    for i in 0..<SV_CLIENTS:
+        if cl_fd[i] >= 0:
+            open += 1
+            if !cl_dirty[i] && !cl_ended[i] && cl_seen[i] != cl_asked[i]:
+                missing += 1
+        if cl_fd[i] >= 0 && cl_seen[i] > 0:
+            g.accept()
+        g.mark(80000 + open * 64 + missing * 8 + cl_seen[i] % 8)
+    if !sv_fast && !sv_stopped && open - missing < SV_SLOTS && missing > 0:
+        return 191
+    return 0

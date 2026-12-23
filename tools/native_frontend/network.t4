@@ -1,0 +1,99 @@
+// Campaign targets that need only OpenSSL. Link with -l ssl -l crypto.
+module network
+
+import campaign as g
+import lib.core.http.encode as enc
+import lib.core.net.socket as net
+import lib.core.service.telemetry as tel
+import lib.core.wire as w
+import lib.sys.linux as linux
+import security_kit as kit
+
+var scratch: w.Buffer
+
+func main() -> Int
+uses alloc, io, link, mem:
+    scratch = w.allocate(65536)
+    if g.selected("pool"):
+        return fx.run_local(pool_suite)
+    if g.selected("dns"):
+        return g.perform(g.Target(
+            name: "dns",
+            streamed: false,
+            open: dns_open,
+            close: dns_close,
+            seed: dns_seed,
+            build: dns_build,
+            run: dns_run
+        ))
+    if g.selected("values"):
+        return g.perform(g.Target(
+            name: "values",
+            streamed: false,
+            open: value_open,
+            close: value_close,
+            seed: value_seed,
+            build: value_build,
+            run: value_run
+        ))
+    if g.selected("websocket"):
+        return g.perform(g.Target(
+            name: "websocket",
+            streamed: true,
+            open: ws_open,
+            close: ws_close,
+            seed: ws_seed,
+            build: ws_build,
+            run: ws_run
+        ))
+    if g.selected("jwt"):
+        return g.perform(g.Target(
+            name: "jwt",
+            streamed: false,
+            open: jwt_open,
+            close: jwt_close,
+            seed: jwt_seed,
+            build: jwt_build,
+            run: jwt_run
+        ))
+    if g.selected("tls"):
+        return g.perform(g.Target(
+            name: "tls",
+            streamed: true,
+            open: tls_open,
+            close: tls_close,
+            seed: tls_seed,
+            build: tls_build,
+            run: tls_run
+        ))
+    if g.selected("reactor"):
+        return g.perform(g.Target(
+            name: "reactor",
+            streamed: false,
+            open: reactor_open,
+            close: reactor_close,
+            seed: reactor_seed,
+            build: reactor_build,
+            run: reactor_run
+        ))
+    if g.selected("server"):
+        return g.perform(g.Target(
+            name: "server",
+            streamed: false,
+            open: server_open,
+            close: server_close,
+            seed: server_seed,
+            build: server_build,
+            run: server_run
+        ))
+    if g.selected("client"):
+        return g.perform(g.Target(
+            name: "client",
+            streamed: false,
+            open: client_open,
+            close: client_close,
+            seed: client_seed,
+            build: client_build,
+            run: client_run
+        ))
+    return g.usage()

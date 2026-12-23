@@ -141,6 +141,12 @@ extern "C":
     func SSL_read(ssl: ptr, output: *mut u8, count: c_int) -> c_int
 
 extern "C":
+    func SSL_peek(ssl: ptr, output: *mut u8, count: c_int) -> c_int
+
+extern "C":
+    func SSL_has_pending(ssl: ptr) -> c_int
+
+extern "C":
     func SSL_write(ssl: ptr, input: *const u8, count: c_int) -> c_int
 
 extern "C":
@@ -357,7 +363,8 @@ uses link:
         let ssl = stream.handle
         let host = hostname.data
         if dns_name(hostname):
-            SSL_set_hostflags(ssl, 4u32)
+            // NO_PARTIAL_WILDCARDS and NEVER_CHECK_SUBJECT: only a SAN names a host.
+            SSL_set_hostflags(ssl, 36u32)
             if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
                 SSL_free(ssl)
                 return failed_stream(CONFIGURATION)
@@ -461,6 +468,24 @@ uses link:
         return 0
     unsafe:
         return SSL_pending(stream.handle)
+
+// For a nonblocking descriptor between exchanges. Consume session tickets.
+// False on application data, a partial record, close_notify, EOF or an error.
+pub func quiet(stream: borrow Stream) -> Bool
+uses io, link:
+    let nil: ptr = 0
+    if stream.status != 0 || stream.pending != 0 || stream.handle == nil:
+        return false
+    var byte = wire.allocate(1)
+    defer:
+        wire.close(byte)
+    if byte.status != 0:
+        return false
+    unsafe:
+        ERR_clear_error()
+        let got = SSL_peek(stream.handle, wire.write_ptr(byte, 0, 1), 1)
+        return got <= 0 && SSL_get_error(stream.handle, got) == 2 &&
+            SSL_has_pending(stream.handle) == 0
 
 // The caller must provide count bytes of writable storage. Zero is a verified TLS EOF.
 pub func read_raw(stream: borrow Stream, output: *mut u8, count: Int) -> Int

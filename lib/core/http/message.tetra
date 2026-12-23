@@ -364,6 +364,13 @@ func connection_options(input: borrow wire.Buffer, value: Span) -> ConnectionFla
     result.valid = result.valid && items > 0
     return result
 
+// Other parsers disagree about a tab beside the transfer coding.
+func tabbed(input: borrow wire.Buffer, field: Header) -> Bool:
+    for at in (field.name.start + field.name.size)..<field.next:
+        if wire.byte_at(input, at) == 9:
+            return true
+    return false
+
 func parse_fields(
     input: borrow wire.Buffer,
     result: inout Head,
@@ -394,7 +401,7 @@ func parse_fields(
             if length < 0:
                 return length
         else if equal_fold(input, name, "transfer-encoding"):
-            if !http11 || length >= 0 || chunked:
+            if !http11 || length >= 0 || chunked || tabbed(input, field):
                 return INVALID
             if !equal_fold(input, value, "chunked"):
                 return UNSUPPORTED
@@ -454,6 +461,9 @@ pub func parse_request(input: borrow wire.Buffer, end: Int) -> Head:
     if space == 0 || space == line || wire.byte_at(input, space) != 32:
         return failed(INVALID)
     let method = Span(start: 0, size: space)
+    // A gateway in front would turn the connection into a tunnel after a 2xx reply.
+    if equals(input, method, "CONNECT"):
+        return failed(INVALID)
     let start = space + 1
     var stop = start
     var query_at: Int = -1
