@@ -12,75 +12,6 @@ uses io:
             return true
     return false
 
-func count(n: Int, pattern: borrow String) -> Int:
-    var size = 0
-    if n >= pattern.len:
-        for i in 0..<(n - pattern.len + 1):
-            if w.equals_text(body.body, i, pattern):
-                size += 1
-    return size
-
-func runs(n: Int, c: Int, width: Int) -> Int:
-    var size = 0
-    var current = 0
-    for i in 0..<n:
-        if w.byte_at(body.body, i) == c:
-            current += 1
-            if current == width:
-                size += 1
-                current = 0
-        else:
-            current = 0
-    return size
-
-func worlds(route: Int) -> Bool:
-    var start = 0
-    var want = 1
-    if route != 2:
-        if !data.is_array(body, 0):
-            return false
-        start = 1
-        if route == 3:
-            want = 4
-        else if route == 4:
-            want = 5
-        else if route == 7:
-            want = 500
-    var at = start
-    for i in 0..<want:
-        if at >= body.count:
-            return false
-        let id = data.integer(body, at, "id")
-        let value = data.integer(body, at, "randomNumber")
-        if id <= 0 || id > 10000 || value <= 0 || value > 10000:
-            return false
-        if route == 4:
-            var prior = start
-            while prior < at:
-                if data.integer(body, prior, "id") == id:
-                    return false
-                prior = data.token(body, prior).next
-        at = data.token(body, at).next
-    return at == body.count
-
-func persisted(f: inout fx.Fixture) -> Bool
-uses alloc, io, link, mem:
-    var at = 1
-    for i in 0..<5:
-        let id = data.token(body, data.field(body, at, "id"))
-        let value = data.token(body, data.field(body, at, "randomNumber"))
-        var args = pg.parameters(64)
-        let check = "SELECT id FROM World WHERE id=$1 AND randomNumber=$2"
-        let valid = pg.add_text_bytes(args, body.body, id.start, id.end - id.start) == 0 &&
-            pg.add_text_bytes(args, body.body, value.start, value.end - value.start) == 0 &&
-            pg.query(f.sql, check, args) == 0 && pg.next_row(f.sql) == 1 &&
-            pg.next_row(f.sql) == 0
-        pg.close_parameters(args)
-        if !valid:
-            return false
-        at = data.token(body, at).next
-    return true
-
 func verify(conn: borrow net.TcpStream, route: Int, pipeline: Bool) -> Bool
 uses io:
     var used = 0
@@ -103,8 +34,6 @@ uses io:
     var expected = "application/json"
     if route == 0:
         expected = "text/plain"
-    if route == 5 || route == 8:
-        expected = "text/html; charset=utf-8"
     if !msg.equals(buf, mime, expected) || !fresh(msg.header(buf, h, "date")):
         return false
     let have = used - end
@@ -113,18 +42,8 @@ uses io:
         return false
     if route == 0:
         return n == 13 && w.equals_text(body.body, 0, "Hello, World!")
-    if route == 5:
-        return count(n, "<script>") == 0 && count(n, "&lt;script&gt;") == 1 &&
-            count(n, "<tr>") == 17 && count(n, "Additional fortune") == 1 &&
-            runs(n, 122, 1500) == 3 && count(n, "フレームワーク") == 1
-    if route == 8:
-        return runs(n, 120, 2000) == 31
-    if data.parse(body, n) != 0:
-        return false
-    if route == 1:
-        return body.count == 3 && data.matches(body, data.field(body, 0, "message"),
-            "Hello, World!")
-    return worlds(route)
+    return data.parse(body, n) == 0 && body.count == 3 &&
+        data.matches(body, data.field(body, 0, "message"), "Hello, World!")
 
 func exchange(conn: borrow net.TcpStream, route: Int) -> Bool
 uses io:
@@ -152,23 +71,24 @@ uses io:
             return false
     return verify(client, 1, true) && net.read(client, buf, 0, 1) == 0
 
-func profile(f: inout fx.Fixture) -> Bool
-uses alloc, io, link, mem:
+// The database routes of this benchmark live with the PostgreSQL client.
+func missing() -> Bool
+uses io:
+    return api.get(port, "/db", 404) == 0 && api.get(port, "/fortunes", 404) == 0
+
+func profile() -> Bool
+uses io:
     var client = connected()
     defer:
         net.close(client)
-    for i in 0..<8:
-        if !exchange(client, i) || (i == 4 && !persisted(f)):
-            t.log("failed route", i)
-            return false
-    if !pipelined():
+    if !exchange(client, 0) || !exchange(client, 1) || !missing() || !pipelined():
         return false
-    print("PASS six routes, clamping, HTML, persisted updates, pipeline x16\n")
+    print("PASS both routes, 404 for database routes, pipeline x16\n")
     var started = clock.now()
     for cycle in 0..<310:
         if cycle == 10:
             started = clock.now()
-        for route in 0..<6:
+        for route in 0..<2:
             let time = clock.now()
             if !exchange(client, route):
                 t.log("failed cycle", cycle)
@@ -176,9 +96,9 @@ uses alloc, io, link, mem:
             if cycle >= 10:
                 samples[route * 300 + cycle - 10] = t.since(time)
     let duration = t.since(started)
-    t.log("1800 verified, zero errors; elapsed us", duration)
-    t.log("requests/s", 1800000000 / duration)
-    for index in 0..<6:
+    t.log("600 verified, zero errors; elapsed us", duration)
+    t.log("requests/s", 600000000 / duration)
+    for index in 0..<2:
         let base = 300 * index
         for pos in 1..<300:
             var at = pos + base

@@ -4,13 +4,13 @@ import lib.core.http.client as client
 import lib.core.http.session as http
 import lib.core.net.reactor as r
 import lib.core.net.socket as net
-import lib.core.service.telemetry as tel
-import lib.core.service.trace as trace
 import lib.core.tls as tls
 import lib.core.wire as wire
 
 const FIRST_PORT: Int = 0
 const SECOND_PORT: Int = 0
+const FIRST_TRACE: String = "00-83ad4213418700836d363c4d15ae8640-1111111111111111-01"
+const POST_TRACE: String = "00-83ad4213418700836d363c4d15ae8640-2222222222222222-01"
 
 func progress(
     pool: inout client.Pool,
@@ -30,7 +30,7 @@ uses io, link, runtime:
             return step
     return client.Step(state: -98, fd: -1, interest: 0, code: 0, bytes: 0)
 
-func run(cap: cap.io, job: trace.Context, log: inout tel.Metrics) -> Int
+func run(cap: cap.io) -> Int
 uses io, link, runtime:
     var q = r.open(1)
     var ctx = tls.client_context("ca.pem\x00")
@@ -62,10 +62,7 @@ uses io, link, runtime:
         return 2
     if progress(a, initial, data, q, cap).state != client.READY:
         return 3
-    let header = "00-83ad4213418700836d363c4d15ae8640-77277ecb51588b28-01"
-    let parent = trace.parse(wire.text_view(header))
-    let span = trace.child(parent, data)
-    if span.parent != parent.span || trace.inject(span, data) != 55:
+    if !wire.put_text(data, 0, FIRST_TRACE):
         return 34
     if client.submit_traced(a, initial, "/first", false, data, 0, "", data) != 0:
         return 4
@@ -127,52 +124,22 @@ uses io, link, runtime:
     let post = client.checkout(a, r.now(q), until)
     if progress(a, post, data, q, cap).state != client.READY:
         return 21
-    let rpc = trace.child(job, data)
-    let outbound = trace.child(rpc, data)
-    if trace.inject(outbound, log.work) != 55:
+    var trace = wire.allocate(64)
+    defer:
+        wire.close(trace)
+    if !wire.put_text(trace, 0, POST_TRACE):
         return 35
     let body = "{\"jsonrpc\":\"2.0\",\"method\":\"probe\",\"id\":1}"
     wire.put_text(data, 0, body)
-    let started = r.now(q)
-    if client.submit_traced(a, post, "/write", true, data, body.len, "", log.work) != 0:
+    if client.submit_traced(a, post, "/write", true, data, body.len, "", trace) != 0:
         return 22
     if progress(a, post, data, q, cap).state != client.UNKNOWN_OUTCOME:
         return 23
     if client.retry(a, post, r.now(q)) != client.INVALID:
         return 24
-    let duration = r.now(q) - started
-    tel.span(log, outbound, tel.OUTBOUND, 1, 503, duration)
-    tel.span(log, rpc, tel.RPC, 1, 503, duration)
     return client.release(a, post, r.now(q))
 
-async func schedule(parent: trace.Context) -> trace.Context
-uses io:
-    var temp = wire.allocate(24)
-    defer:
-        wire.close(temp)
-    return trace.child(parent, temp)
-
-async func main() -> Int
-uses capability, io, link, runtime, tasks:
-    let header = "00-83ad4213418700836d363c4d15ae8640-77277ecb51588b28-01"
-    let parent = trace.parse(wire.text_view(header))
-    let scope = core.task_scope_open(-1)
-    let ticket = core.start_async(scope, schedule(parent))
-    let result = await ticket
-    if core.task_scope_close(scope) != 0:
-        return 36
-    var job = trace.empty()
-    match result:
-    case FutureResult<trace.Context>.ready(value):
-        job = value
-    case _:
-        return 37
-    var log = tel.open()
-    defer:
-        tel.close(log)
-    let start = core.time_now_ms()
-    var status = 0
+func main() -> Int
+uses capability, io, link, runtime:
     unsafe:
-        status = run(core.cap_io(), job, log)
-    tel.span(log, job, tel.JOB, 1, 503, (core.time_now_ms() - start) as i64)
-    return status
+        return run(core.cap_io())

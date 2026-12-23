@@ -133,9 +133,8 @@
 & native_obligations Islands keep their capacity, bounds and release rules
 : compiler/codegen/backend/x64core/
 
-= assembles one Go helper; native tests read frames of a real PostgreSQL server
-& native_services local PostgreSQL queries, pool and HTTPS JSON service
-& native_services database peers: no plaintext fallback, weak or forged SCRAM
+= assembles one Go helper; native tests read and write frames of real network peers
+& native_services HTTP session and HTTPS JSON service
 : compiler/codegen/backend/linux_x64/
 
 = patches a private Go session of the development server

@@ -36,8 +36,7 @@ overlay over a read-only tree is enough. The host must provide:
 - nested user and mount namespaces, and kernel support for 32-bit x86 programs;
 - Bash, coreutils, grep, gzip and the standard Unix text tools;
 - a C toolchain: cc, clang, as, ar, ld, lld, objcopy and objdump;
-- the native desktop, SQLite and TLS libraries with their linker names, OpenSSL and the
-  PostgreSQL server tools;
+- the native desktop, SQLite and TLS libraries with their linker names, and OpenSSL;
 - a Vulkan driver that the loader finds, for example SwiftShader in
   /usr/share/vulkan/icd.d;
 - curl, spirv-val, git and a D-Bus session: dbus-daemon, dbus-run-session, busctl and the
@@ -89,7 +88,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | backend_output | Output durability, metadata, short writes and races |
 | backend_relink | Image replacement, flags, effects, ownership and runtime inputs |
 | backend_session | Client exits, edits, invalidation, peer checks, crashes and idle shutdown |
-| backend_workspace | Generated files, handler edits, focused tests and invalidation |
+| backend_workspace | Data files, decoder edits, focused tests and invalidation |
 | backend_packages | Private registry on loopback, offline locks, patching and rollback |
 | backend_editor | Live stdio, denied and canceled edits, closed workspace files, an API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
@@ -99,7 +98,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | native_toon | Strict TOON v3.3 input and output of the pinned upstream fixtures |
 | native_obligations | Exact inputs, commands and observations of ported public tests |
 | native_actor_net | Packets, authenticated brokers, routing and reconnection of nodes |
-| native_services | TLS 1.3 peers, PostgreSQL authentication, queries and an HTTPS service |
+| native_services | TLS 1.3 peers, an HTTP session and an HTTPS service |
 | native_reference | Recorded public actions and assertions of the legacy tests |
 | native_corpus | 6,135 three-way checks, 183 extra JSON cases and 6,135 clean builds |
 | native_coverage | Versioned source, outcome, assertion location and native evidence checks |
