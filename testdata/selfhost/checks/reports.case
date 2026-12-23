@@ -1,0 +1,304 @@
+# Reports about memory, bounds and proofs, and the limits that a build may set on the heap,
+# on copies and on the memory of a program.
+( tools
+: facts.sh
++ # facts.sh APP: name the statements in facts.jq that do not hold for the reports of APP.
++ export PATH=/usr/bin
++ for file in "$1".*.json; do
++   key=${file#"$1".}
++   jq -c "{ \"${key%.json}\": . }" "$file"
++ done | jq -rs --arg app "$PWD/$1" 'add' >reports.json
++ jq -r --arg app "$PWD/$1" --arg source "$PWD/sample.t4" -f facts.jq reports.json
+)
+( build OUTPUT ARGS
+$ tetra build -O3 -I @/. -o {OUTPUT} {ARGS}
+)
+( refused REASON ARGS
+$ tetra build -O3 -I @/. -o refused {ARGS} sample.t4
+? any
+_ {REASON}
+x refused
+)
+( value REPORT PATH VALUE
+r {REPORT}.json
+j {PATH} {VALUE}
+)
+( workload
+: sample.t4
++ module sample
++
++ func index(n: Int) -> Int
++ uses alloc, mem:
++     var data = core.make_i32(n)
++     data[0] = 7
++     return data[0]
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = 4
++     var small = core.make_i32(n)
++     small[0] = 3
++     var large = core.make_i32(5000)
++     large[42] = small[0] + index(10)
++     return large[42] - 10
+)
+= the reports of a program agree with each other
+. tools
+. workload
+% NAME app again
+. build {NAME} --explain --emit-memory-report --memory-budget 20016 sample.t4
+%
+. build bare sample.t4
+$ app
+" 
+m app bare
+% REPORT alloc alloc.calls bounds plir proof backend actor-transfer layout perf ram-contract \
+  memory memory-grade proof-store-summary heap-blockers copy-blockers memory-runtime
+$ /usr/bin/jq -S . app.{REPORT}.json
+o one.json
+$ /usr/bin/jq -S . again.{REPORT}.json
+o two.json
+m one.json two.json
+%
+% REPORT plir alloc explain ram-contract
+i app.{REPORT}.txt sample.main
+%
+: facts.jq
++ .["ram-contract"] as $ram | .bounds as $bounds | .proof as $proof | .plir as $plir |
++ [$plir.funcs[].ops[]] as $ops | [$bounds.functions[].sites[]] as $sites | [
++   (any(.["validation-pipeline-coverage"].entries[]; .artifact_path == $app and
++     (.validators // [] | index("opt.stack.verify") != null)) or "validators"),
++   ($ram.summary == { artifact_grade: "M5", row_count: 3, copy_rows: 0, heap_rows: 2,
++     unbounded_rows: 1, budget_bytes: 20016 } or "summary"),
++   ([$ram.rows[].placement] == ["heap_unbounded", "stack", "heap_bounded"] or "placement"),
++   ($ram.rows[1].proof_ids == [$ram.proofs[0].proof_id] or "proof of a row"),
++   ($ram.proofs == .["proof-store-summary"].proofs or "stored proofs"),
++   ($ram.summary == .["memory-grade"].summary or "grade"),
++   ((.["heap-blockers"].rows | length) == 2 or "heap blockers"),
++   ((.["copy-blockers"].rows | length) == 0 or "copy blockers"),
++   (.alloc.summary.storage_classes == { Heap: 2, Stack: 1 } or "storage classes"),
++   ([.["alloc.calls"].functions[] | select(.function == "sample.main") | .internal_calls] ==
++     [["sample.index"]] or "calls"),
++   (.memory.schema_version == "tetra.memory-report.v2" or "memory schema"),
++   ([.memory.rows[].source_fact_id] == [$ram.rows[].source_fact_id] or "sources of facts"),
++   (.memory.domain_summaries[0].row_count == 3 or "domain rows"),
++   (([$ops[] | select(.kind == "frame_slice")] | length) == 1 or "frame slices"),
++   (([$ops[] | select(.kind == "new")] | length) == 2 or "new"),
++   ($proof.plir == $plir or "operations of the proof"),
++   ($proof.bounds == $bounds or "bounds of the proof"),
++   ($bounds.totals == { removed: 2, left: 4 } or "totals"),
++   (($sites | length) == 6 or "sites"),
++   ($sites[] | . as $site |
++     (.site | startswith($source + ":")) or "place of a site",
++     ($site.site | split(":op")[1] | tonumber) as $id |
++     ([$ops[] | select(.id == $id) | .bounds_check] == [$site.removed | not]) or "check of a site",
++     ($site.removed | not) or ([$proof.proofs[] | select(.proof_id == $site.proof_id) | .fact] ==
++       ["0 in [0, 4)"]) or "fact of a site")
++ ] | map(strings) + ["facts read"] | .[]
+$ /usr/bin/bash facts.sh app
+" facts read\n
+= limits on the heap, copies and bytes
+. tools
+. workload
+$ tetra build -O3 -o refused --fail-if-heap --diagnostics=json sample.t4
+? any
+_ TETRA4100(.|\n)*RAM_CONTRACT_HEAP
+x refused
+. refused RAM_CONTRACT_UNBOUNDED --fail-if-unbounded
+. refused RAM_CONTRACT_BUDGET --memory-budget=20015
+. refused RAM_CONTRACT_BUDGET --memory-budget "19 KB"
+. build app --fail-if-copy --memory-budget=20K sample.t4
+% SIZE -2 1bB 123kiB 9223372036854775807mb 9223372036854775808
+. refused expected\sa\sbyte\scount --memory-budget {SIZE}
+%
+( contract REASON TEXT
+: contract.json
++ {TEXT}
+. refused {REASON} --ram-contract contract.json
+)
+: contract.json
++ { "schema_version": "tetra.ram-contract-file.v1", "max_grade": "M5" }
+. build app --ram-contract contract.json sample.t4
+. contract RAM_CONTRACT_HEAP { "fail_if_heap": true }
+. contract RAM_CONTRACT_GRADE { "max_grade": "M4" }
+. contract RAM_CONTRACT_UNBOUNDED { "fail_if_unbounded": true }
+. contract RAM_CONTRACT_BUDGET { "memory_budget_bytes": 100 }
+. contract nonnegative { "memory_budget_bytes": -1 }
+. contract unknown\sRAM\scontract { "max_grade": "M9" }
+. contract unknown\sor\srepeated { "fail_if_hep": true }
+. contract boolean|repeated|invalid { "fail_if_heap": true, "fail_if_heap": false }
+= storage in the frame of a function
+. tools
+. build frame --fail-if-heap --fail-if-unbounded --memory-budget=25b \
+  --emit-ram-contract-report @/testdata/selfhost/frame_storage.t4
+. value frame.ram-contract summary/artifact_grade M1
+$ frame
+" 
+p sample.t4 @/testdata/selfhost/frame_storage.t4
+. refused RAM_CONTRACT_BUDGET --memory-budget=24b
+# An access outside the frame still stops the program.
+( outside ACCESS
+p sample.t4 @/testdata/selfhost/frame_storage.t4
+$ /usr/bin/sed -i "0,/x.n./s//x[{ACCESS}]/" sample.t4
+i sample.t4 x[{ACCESS}]
+. build outside --emit-bounds-report sample.t4
+$ outside
+? 70
+)
+. outside 4
+. outside -1
+. outside 0 + n + 1
+= copies of private storage
+. tools
+: sample.t4
++ module sample
++
++ func main() -> Int
++ uses alloc, mem:
++     var buf = core.make_u8(5)
++     buf[1] = 13
++     let duplicate = buf.copy()
++     buf[1] = 11
++     return duplicate[1] - 13
+. refused RAM_CONTRACT_COPY --fail-if-copy
+. build app --emit-ram-contract-report sample.t4
+$ app
+" 
+. value app.copy-blockers rows/# 1
+x app.memory.json
+# A window of a fixed frame can be read in place. An alias of it, or a write before the
+# read, needs a copy of its own, but never the heap.
+( view
+: sample.t4
++ module sample
++
++ func main() -> Int
++ uses alloc, mem:
++     var bytes = core.make_u8(4)
++     bytes[1] = 20
++     bytes[2] = 22
++     let snapshot = bytes.window(1, 2).copy()
++     return snapshot[0] + snapshot[1] - 42
+)
+( private COPIES BUDGET FLAGS
+. build app --fail-if-heap --emit-ram-contract-report --memory-budget={BUDGET}b {FLAGS} sample.t4
+. value app.ram-contract summary/copy_rows {COPIES}
+j summary/budget_bytes {BUDGET}
+j summary/heap_rows 0
+$ app
+" 
+)
+( tight BYTES
+. refused RAM_CONTRACT_BUDGET --memory-budget={BYTES}b
+)
+. view
+. private 0 20 --fail-if-copy
+. tight 19
+~ sample.t4|return snapshot|bytes[1] = 7\n    return snapshot
+. private 1 22 --emit-bounds-report
+. tight 21
+. view
+~ sample.t4|return snapshot[0] + snapshot[1]|let alias = snapshot\n    return alias[0] + alias[1]
+. private 1 22 --emit-bounds-report
+. tight 21
+. view
+~ sample.t4|var bytes|let count = 2\n    var bytes
+~ sample.t4|window(1, 2)|window(1, count)
+. private 1 22 --emit-bounds-report
+. tight 21
+. view
+~ sample.t4|bytes.window(1, 2)|bytes
+~ sample.t4|snapshot[0] + snapshot[1]|bytes[1] + bytes[2]
+. private 0 4 --fail-if-copy
+. tight 3
+: sample.t4
++ module sample
++
++ func sum(xs: []i32) -> Int
++ uses mem:
++     var total = 0
++     var i = 0
++     while i < xs.len:
++         total += xs[i]
++         i += 1
++     return total
++
++ func main() -> Int
++ uses alloc, mem:
++     let xs = core.make_i32(0)
++     return sum(xs)
+. build app --fail-if-heap --fail-if-copy --emit-ram-contract-report sample.t4
+. value app.ram-contract summary/copy_rows 0
+j summary/budget_bytes 0
+j summary/heap_rows 0
+$ app
+" 
+~ sample.t4|make_i32(0)|make_i32(4096)
+. private 0 16384 --fail-if-copy
+. tight 16383
+~ sample.t4|make_i32(4096)|make_i32(4097)
+. refused RAM_CONTRACT_HEAP --fail-if-heap
+# A slice that leaves its function must not point into an expired frame.
+: sample.t4
++ module sample
++ func retain() -> []u8
++ uses alloc, mem:
++     var bytes = core.make_u8(4)
++     bytes[2] = 5
++     return bytes.window(1, 2).copy()
++
++ func main() -> Int
++ uses alloc, mem:
++     let kept = retain()
++     return kept[1] - 5
+. refused RAM_CONTRACT_HEAP --fail-if-heap
+. build app sample.t4
+$ app
+" 
+: sample.t4
++ module sample
++
++ func escape() -> []u8
++ uses alloc, mem:
++     return core.make_u8(4)
++
++ func main() -> Int
++ uses alloc, mem:
++     return escape().len - 4
+. refused RAM_CONTRACT_HEAP --fail-if-heap
+= the memory runtime of a build and files that stay
+. tools
+: sample.t4
++ module sample
++ func main() -> Int:
++     return 0
+( route POLICY ROUTE FLAGS
+$ {seed} build -I @/. -o reference {FLAGS} sample.t4
+$ tetra build -I @/. -o actual {FLAGS} sample.t4
+m actual.memory-runtime.json reference.memory-runtime.json
+r actual.memory-runtime.json
+j # 2
+j requested_policy {POLICY}
+j selected_route {ROUTE}
+)
+. route auto v2 --explain
+. route v2 v2 --allocator=global --emit-memory-report
+. route v2 v2 --memory-runtime-v2 --emit-memory-report
+. route legacy legacy --allocator=arena --emit-memory-report
+. route legacy legacy --memory-runtime-v2=false --emit-memory-report
+. route auto v2 --legacy-memory-runtime=false --emit-memory-report
+. route auto unchanged-target --target=wasm32-wasi --emit-memory-report
+. refused global\sallocator\srequires --target=wasm32-wasi --allocator=global
+p sample.first sample.t4
+l refused.bounds.json sample.t4
+. refused companion --explain
+m sample.t4 sample.first
+e refused.bounds.json
+: refused.memory-runtime.json
++ not generated
+p foreign refused.memory-runtime.json
+. refused companion --emit-memory-report
+m refused.memory-runtime.json foreign
+e refused.memory-runtime.json
+. refused conflicts --explain --build-manifest refused.memory-runtime.json
+x refused.memory-runtime.json

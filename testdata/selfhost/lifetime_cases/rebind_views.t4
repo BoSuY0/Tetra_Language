@@ -8,25 +8,31 @@ func tail(xs: borrow []u8) -> borrow []u8:
 func text(xs: borrow String) -> borrow String:
     return xs.window(1, 2).borrow()
 
-func replace(xs: inout []u8) -> Int uses alloc, mem:
+func replace(xs: inout []u8) -> Int
+uses alloc, mem:
     xs = core.make_u8(8)
     return xs.len
 
-func label(xs: inout String) -> Int uses alloc, mem:
+func label(xs: inout String) -> Int
+uses alloc, mem:
     xs = "replaced".copy()
     return xs.len
 
-func fill(xs: inout []u8) -> Int uses mem:
+func fill(xs: inout []u8) -> Int
+uses mem:
     xs[0] = 42
     return 0
 
-func update(xs: inout []u8) -> Int uses mem:
+func update(xs: inout []u8) -> Int
+uses mem:
     return fill(xs)
 
-func renew(box: inout Buffers) -> Int uses alloc, mem:
+func renew(box: inout Buffers) -> Int
+uses alloc, mem:
     return replace(box.data)
 
-func step(n: Int) -> Int uses alloc, mem:
+func step(n: Int) -> Int
+uses alloc, mem:
     var data = core.make_u8(n + 2)
     var old = data.window(1, 1)
     update(old)
@@ -50,7 +56,8 @@ func step(n: Int) -> Int uses alloc, mem:
     data = core.make_u8(n)
     return data.len - n + message.len - 8
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var i = 0
     while i < 1000:
         if step(1 + i % 31) != 0:

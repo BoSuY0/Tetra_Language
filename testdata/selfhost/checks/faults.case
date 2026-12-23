@@ -1,0 +1,210 @@
+# Faults of programs: signals, traps, guards below stacks and large frames. Each prints one
+# title and the functions that were active.
+( traced TITLE NAME
+_ ^tetra: {TITLE}\n  at {NAME} \+0x[0-9a-f]+\n  at main \+0x[0-9a-f]+\n\
+  (  at .* \+0x[0-9a-f]+\n){0,30}$
+^ ^$
+)
+# The guard page of a stack: the active functions are only the ones that called themselves.
+( guarded KIND NAME
+? 139
+_ ^tetra: {KIND}\sstack\sguard\spage\sfault\n(  at [a-z_]+ \+0x[0-9a-f]+\n){1,32}$
+_ fault\n  at {NAME} \+0x
+^ ^$
+)
+( recursion
+: main.t4
++ func descend(n: Int) -> Int:
++     if n == 0:
++         return 0
++     return n + descend(n - 1)
++
+)
+# Every program runs with 256 mebibytes of addresses and without a dump.
+( limited
+: run.sh
++ ulimit -v 262144 -c 0
++ "$@"
+)
+= signals
+: main.t4
++ func wait_for_signal() -> Int uses io:
++     print("ready\n")
++     var i = 0
++     while i >= 0:
++         i = (i + 1) & 255
++     return i
++
++ func main() -> Int uses io:
++     return wait_for_signal() + 1
+: signal.sh
++ exec 3< <(exec ./main 2>errors)
++ read -r line <&3
++ kill -s "$1" $!
++ wait $!
++ status=$?
++ /usr/bin/cat errors >&2
++ echo "$line" "$(/usr/bin/cat <&3)"
++ exit $status
+( signal NAME STATUS TITLE
+$ /usr/bin/bash signal.sh {NAME}
+? {STATUS}
+" ready \n
+_ ^tetra: {TITLE} \(SIG{NAME}\)\n  at wait_for_signal \+0x[0-9a-f]+\n  at main \+0x[0-9a-f]+\n
+)
+% LEVEL -O0 -O3
+$ tetra build {LEVEL} -g -o main main.t4
+. signal INT 130 interrupt
+. signal TERM 143 termination
+. signal ABRT 134 abort
+. signal BUS 135 bus error
+. signal SEGV 139 invalid memory access
+%
+= traps
+. limited
+( ran LEVEL FLAGS
+$ tetra build {LEVEL} {FLAGS} -o main main.t4
+$ /usr/bin/bash run.sh ./main
+)
+% LEVEL -O0 -O3
+( bounds ARGUMENT ACTION
+: main.t4
++ func index(i: Int) -> Int:
++     var items: [3]Int = [0, 1, 2]
++     {ACTION}
++     return items[1]
++
++ func main() -> Int:
++     return index({ARGUMENT}) + 1
+. ran {LEVEL} -g
+? 1
+. traced bounds\strap index
+)
+. bounds 3 let _read = items[i]
+. bounds -1 items[i] = 1
+. bounds 3 items[i] += 1
+: main.t4
++ func fail() -> Int uses io:
++     core.panic("fixture stopped")
++     return 0
++
++ func main() -> Int uses io:
++     return fail() + 1
+. ran {LEVEL} -g
+? 101
+. traced panic:\sfixture\sstopped fail
+: main.t4
++ func make(n: Int) -> Int uses alloc, mem:
++     let data = core.make_u8(n)
++     let first = data[0] as Int
++     drop(data)
++     return first
++
++ func main() -> Int uses alloc, mem:
++     return make(536870912) + 1
+. ran {LEVEL} --memory-runtime-v2
+? 2
+. traced out\sof\smemory make
+%
+= guard pages of stacks
+. limited
+( ran LEVEL FLAGS
+$ tetra build {LEVEL} {FLAGS} -o main main.t4
+$ /usr/bin/bash run.sh ./main
+)
+% LEVEL -O0 -O3
+. recursion
+a main.t4 func main() -> Int uses runtime:\n    return descend(20000) + core.time_now_ms()\n
+. ran {LEVEL} -g
+. guarded actor descend
+. recursion
+a main.t4 func consume_stack() -> Int uses mem:\n    return descend(120000)\n
+a main.t4 func main() -> Int uses alloc, mem, tasks:\n    let scope = core.task_scope_open(-1)\n
+a main.t4     let job = core.start_thread(scope, consume_stack())\n
+a main.t4     let code = core.join_thread(scope, job)\n
+a main.t4     return code.error + core.task_scope_close(scope)\n
+. ran {LEVEL} -g
+. guarded worker descend
+. recursion
+a main.t4 func job() -> Int:\n    return descend(20000)\n
+a main.t4 func main() -> Int uses actors, runtime:\n    let _child = core.spawn("job")\n
+a main.t4     let end = core.deadline_ms(2000)\n    while core.time_now_ms() < end:\n
+a main.t4         let _time = core.time_now_ms()\n    return 1\n
+% FLAG -g --actor-workers=2
+. ran {LEVEL} {FLAG}
+. guarded actor descend
+%
+%
+= large frames
+. limited
+: frame.sh
++ # frame.sh EFFECTS BODY: a function with an array of 72000 bytes.
++ printf 'extern "C":\n    func getpid() -> Int\n\n' >loader.t4
++ {
++   printf 'func copy(seed: Int) -> Int:\n    var values: [18000]Int = ['
++   printf '0,%.0s' {1..17999}
++   printf '0]\n    values[17999] = seed\n    return values[17999]\n\n'
++ } >frame.txt
++ {
++   /usr/bin/cat frame.txt
++   printf 'func main() -> Int uses runtime:\n    return copy(core.time_now_ms())\n'
++ } >frame.t4
++ {
++   /usr/bin/cat frame.txt
++   printf 'func main() -> Int:\n    return copy(42)\n'
++ } >plain.t4
++ {
++   /usr/bin/cat frame.txt
++   printf 'func main() -> Int uses runtime, link:\n    unsafe:\n'
++   printf '        if getpid() <= 0 || core.time_now_ms() < 0:\n            return 1\n'
++   printf '    return copy(42)\n'
++ } >>loader.t4
+$ /usr/bin/bash frame.sh
+% LEVEL -O0 -O3
+$ tetra build {LEVEL} -g -o frame frame.t4
+$ /usr/bin/bash run.sh ./frame
+. guarded actor copy
+$ tetra build {LEVEL} -o plain plain.t4
+$ plain
+? 42
+_ ^$
+# The libraries of the host may need more stack than an actor. The larger one is guarded too.
+$ tetra build {LEVEL} -lc -o loader loader.t4
+$ /usr/bin/bash run.sh ./loader
+? 42
+_ ^$
+. recursion
+$ /usr/bin/sed -i "1i extern \x22C\x22:\n    func getpid() -> Int\n" main.t4
+a main.t4 func main() -> Int uses link, runtime:\n    unsafe:\n        if getpid() <= 0:\n
+a main.t4             return 1\n    return descend(500000) + core.time_now_ms()\n
+$ tetra build {LEVEL} -g -lc -o main main.t4
+$ /usr/bin/bash run.sh ./main
+. guarded actor descend
+%
+# Memory that lives as long as the process may grow over 64 mebibytes, but not over the limit.
+= memory that is never released
+. limited
+: main.t4
++ func make(n: Int) -> Int uses alloc, mem:
++     let data = core.make_u8(n)
++     let first = data[0] as Int
++     return first
++
++ func main() -> Int uses alloc, mem:
++     return make(75497472) + 1
+p large.t4 main.t4
+~ large.t4|75497472|536870912
+% LEVEL -O0 -O3
+% FLAG --allocator=arena --legacy-memory-runtime
+$ tetra build {LEVEL} {FLAG} -o main main.t4
+$ /usr/bin/bash run.sh ./main
+? 1
+_ ^$
+^ ^$
+$ tetra build {LEVEL} {FLAG} -o large large.t4
+$ /usr/bin/bash run.sh ./large
+? 2
+' tetra: process heap mmap allocation failed\n
+^ ^$
+%
+%

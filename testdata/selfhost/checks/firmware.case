@@ -1,0 +1,31 @@
+# Programs without an operating system. A Cortex-M4 board runs in the emulator, which passes
+# the text of the debug host to stderr and the text of the serial port to stdout.
+( image TARGET NAME FLAGS
+$ tetra build --target {TARGET} @/testdata/selfhost/{NAME}.t4 -I @/. {FLAGS} -o image
+$ /usr/bin/readelf -lW image
+^  LOAD 
+- INTERP
+- DYNAMIC
+- RWE
+)
+( board TARGET NAME
+. image {TARGET} {NAME} --freestanding --allocator=none --semihosting
+$ /usr/bin/qemu-system-aarch64 -M mps2-an386 -nodefaults -display none -serial stdio \
+  -semihosting-config enable=on,target=native -kernel image
+)
+= a Cortex-M4 board
+. board thumbv7em-freestanding firmware
+_ (^|\n)embedded arithmetic passed\s*$
+. board thumbv7em-freestanding mps2_uart
+^ (^|\n)Cortex-M4 UART passed\s*$
+= images of the RISC-V boards
+% TARGET riscv32-freestanding riscv64-freestanding
+. image {TARGET} firmware --freestanding --allocator=none --semihosting
+. image {TARGET} virt_uart --freestanding --allocator=none --semihosting
+%
+= firmware never needs the debug host by accident
+$ tetra build --target thumbv7em-freestanding --freestanding @/testdata/selfhost/recursive.t4 \
+  -o image
+? any
+! print requires --semihosting
+x image

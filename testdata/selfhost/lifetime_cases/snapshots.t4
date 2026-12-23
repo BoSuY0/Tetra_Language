@@ -14,7 +14,8 @@ var sent: Message
 func count(data: borrow []u8) -> Int:
     return data.len
 
-func update(bytes: borrow []u8, read: fn(borrow []u8) -> Int) -> Int uses alloc, mem:
+func update(bytes: borrow []u8, read: fn(borrow []u8) -> Int) -> Int
+uses alloc, mem:
     slot.item = Box<[]u8>(value: bytes.window(1, 16384).copy())
     sent = Message.filled(bytes.window(0, 16384).copy())
     return read(bytes.window(1, 2).borrow())
@@ -28,7 +29,8 @@ func verify(value: borrow Message) -> Int:
     case Message.none_yet:
         return 4
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var bytes = core.make_u8(16385)
     for i in 0..<2048:
         bytes[0] = 7

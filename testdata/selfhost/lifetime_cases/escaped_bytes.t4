@@ -1,19 +1,22 @@
 var saved: ptr
 
-func make() -> Int uses alloc, capability, mem:
+func make() -> Int
+uses alloc, capability, mem:
     unsafe:
         let p: ptr = core.__alloc_bytes_internal(16)
         let _ = core.store_i32(p, 42, core.cap_mem())
         saved = p
     return 0
 
-func later() -> Int uses alloc, capability, mem:
+func later() -> Int
+uses alloc, capability, mem:
     unsafe:
         let p: ptr = core.__alloc_bytes_internal(8)
         let _ = core.store_i32(p, 33, core.cap_mem())
         return core.load_i32(p, core.cap_mem()) - 33
 
-func main() -> Int uses alloc, capability, mem:
+func main() -> Int
+uses alloc, capability, mem:
     if make() != 0 || later() != 0:
         return 1
     unsafe:

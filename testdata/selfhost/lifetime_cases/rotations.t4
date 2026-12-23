@@ -1,19 +1,23 @@
-func change(text: inout String, choose: Bool) -> Int uses alloc, mem:
+func change(text: inout String, choose: Bool) -> Int
+uses alloc, mem:
     if choose:
         text = "heap".copy()
     else:
         text = "static"
     return text.len
 
-func relay(text: inout String, choose: Bool) -> Int uses alloc, mem:
+func relay(text: inout String, choose: Bool) -> Int
+uses alloc, mem:
     return change(text, choose)
 
-func append(text: inout String) -> Int uses alloc, mem:
+func append(text: inout String) -> Int
+uses alloc, mem:
     let before = text.copy()
     text = before + "!"
     return text.len
 
-func step(n: Int) -> Int uses alloc, mem:
+func step(n: Int) -> Int
+uses alloc, mem:
     var a = core.make_u8(n + 2)
     var b = core.make_u8(n + 3)
     var c = core.make_u8(n + 4)
@@ -44,7 +48,8 @@ func step(n: Int) -> Int uses alloc, mem:
     change(other, choose)
     return text.len + other.len - 10
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var n = 0
     while n < 1000:
         if step(n) != 0:

@@ -83,8 +83,7 @@ Use the project-relative path from the unfiltered test graph. The
 relative to that file, including when it is a module fragment. A unit with no such sites
 has an empty array. For Linux x64 execution, `test --report=json --test-products` adds
 `product_sha256` to each file summary. It hashes the test executable before running it.
-See [mutation checks](../tools/native_verify/README.md#check-test-sensitivity-to-source-changes)
-for selection, classification and review rules.
+The [test core](../tools/native_verify/README.md) uses these sites in `verify mutate`.
 
 `--test-package` opts into shared runners for cache-eligible Linux x64 source
 tests and benchmarks. It does not enable caching. Omit it to use file mode.
@@ -133,8 +132,7 @@ count to stderr. Eligibility describes the build inputs even when caching is off
 For a failed case, `first_failure_ns` measures time from discovery start until the
 first failure diagnostic is sent. Parallel file workers buffer diagnostics until the
 parent replays them. Compilation and execution are sums across workers. Parent wait
-overlaps both, so do not add these to wall time. See the
-[paired performance check](../tools/native_verify/README.md#measure-source-test-performance).
+overlaps both, so do not add these to wall time.
 
 `--test-cache` opts into the private `tetra/test-runners` directory under the user
 cache. It reuses Linux x64 programs after frontend checks, never results. The key
@@ -207,28 +205,29 @@ incremental selection and experiments.
 
 ## Verify the bootstrap
 
-Use the full native suite to verify a compiler change without replacing either launcher:
+Verify a compiler change without replacing either launcher:
 
 ```sh
 bash scripts/dev/bootstrap.sh --self-host-check
 ```
 
-Run as a normal user. The suite also needs Node.js, Python 3, Git, ripgrep, a C toolchain, GDB, LLVM
-(`llvm-readobj` and `llvm-objdump`), OpenSSL, curl, bubblewrap (with user namespaces), the
-OpenSSH SFTP client and server, socat, PostgreSQL server tools,
-SQLite 3, libatomic and QEMU for x86-64 and AArch64. The suite starts local services and a local
-database. It checks the PE and Mach-O formats without needing Windows or macOS.
-
-For Windows execution under Wine and the additional QEMU guests:
+The command rebuilds the compiler from the seed, compares stage 2 with stage 3 and then runs the
+tests of `group:self-check` in the [test core](../tools/native_verify/README.md). After a small
+change name the tests that matter instead, or let the core select them:
 
 ```sh
-TETRA_SELFHOST_CROSS=1 TETRA_SELFHOST_WINE=1 bash scripts/dev/bootstrap.sh --self-host-check
+bash scripts/dev/verify run samples formats
+bash scripts/dev/verify run --affected
 ```
 
-Set `TETRA_QEMU_RV32`, `TETRA_QEMU_RV64` and `TETRA_QEMU_LINUX_RV64` to override
-`qemu-system-riscv32`, `qemu-system-riscv64` and `qemu-riscv64`. For the MPS2 AN386
-board, `TETRA_QEMU_CORTEX` defaults to `qemu-system-aarch64`. Run only trusted fixtures
-with `--semihosting`: those guests have access to host I/O.
+Run as a normal user. The tests are Tetra programs and case books. They need no Go, Node.js or
+Python. A test that compares with another tool names it in `tools/native_verify/tests.entries`:
+OpenSSL, jq, Git, clang, LLVM, GDB, Chromium, bubblewrap (with user namespaces), the OpenSSH SFTP
+client, socat, QEMU for x86-64 and AArch64, and `node` as the WASI runtime of `tetra run`. The
+core reports a test as `not run` and names the reason when the host has no such tool. This also
+holds for Wine (`wine`), the RISC-V boards (`riscv_boards`), and the user emulators of QEMU
+(`linux_riscv64`, `linux_arm64`). The books `firmware`, `riscv_boards` and other programs with
+`--semihosting` give their guest access to host I/O, so run only trusted sources that way.
 
 For the frozen compatibility audit and the isolated no-Go rebuild, use:
 
@@ -366,8 +365,10 @@ RISC-V and Cortex-M targets. Check the target ABI and host requirements before e
 "$work/tetra" materialize "$work/app.tdx" --target linux-x64 -o "$work/app"
 "$work/tetra" materialize "$work/app.tdx" --target wasm32-web -o "$work/app.wasm"
 "$work/app"
-node testdata/selfhost/web.mjs "$work/app.wasm" 'bounded buffers'
+"$work/tetra" run --target wasm32-web testdata/selfhost/spans.t4
 ```
+
+The last command starts the program in Chromium without a window.
 
 Use `--emit tsir` for the unsigned payload. The encoder supports scalar function
 signatures, bounded buffers, read views, service units and shader units. It checks memory facts when

@@ -1,4 +1,5 @@
-func main() -> Int uses alloc, capability, mem:
+func main() -> Int
+uses alloc, capability, mem:
     var i = 0
     while i < 1100:
         unsafe:

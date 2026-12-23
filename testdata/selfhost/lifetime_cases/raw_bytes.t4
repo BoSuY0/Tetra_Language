@@ -42,7 +42,8 @@ uses alloc, capability, mem:
             return 2
         return core.load_i32(first.address, mem) - depth - 1
 
-func main() -> Int uses alloc, capability, mem:
+func main() -> Int
+uses alloc, capability, mem:
     var i = 0
     while i < 1100:
         if check(65536, i % 4) != 0:

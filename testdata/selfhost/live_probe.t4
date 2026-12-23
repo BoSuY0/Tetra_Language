@@ -46,6 +46,7 @@ uses io:
         require(linux.syscall2(293u64, at, 524288u64) == 0i64, "cannot create a pipe")
     if nonblocking:
         call(72u64, ends[0] as u64, 4u64, 2048u64)
+        call(72u64, ends[1] as u64, 4u64, 2048u64)
     return ends[0]
 
 func attach(fd: Int, slot: Int) -> Int
@@ -54,7 +55,7 @@ uses io:
                    "cannot attach a descriptor")
 
 // Start the program with descriptor extra[i] at slot 3 + i.
-func start(input: Int, extra0: Int, extra1: Int, extra2: Int, extra3: Int) -> Int
+func start(input: Int, extra0: Int, extra1: Int, extra2: Int, extra3: Int, extra4: Int) -> Int
 uses io:
     output = pipe(false)
     let out = ends[1]
@@ -70,11 +71,12 @@ uses io:
         attach(out, 1)
         attach(err, 2)
         if extra0 >= 0:
-            // The sources lie above the four fixed slots.
+            // The sources lie above the five fixed slots.
             attach(extra0, 3)
             attach(extra1, 4)
             attach(extra2, 5)
             attach(extra3, 6)
+            attach(extra4, 7)
         unsafe:
             let path = s.terminated(program).data as u64
             argv[0] = path
@@ -129,7 +131,7 @@ func contains(data: w.View, want: w.View) -> Bool:
 
 func signal(number: Int, name: borrow String) -> Int
 uses io:
-    let pid = start(-1, -1, -1, -1, -1)
+    let pid = start(-1, -1, -1, -1, -1, -1)
     line(output, "ready\n")
     require(call(62u64, pid as u64, number as u64, 0u64) == 0, "cannot send the signal")
     let trace = drain(errors)
@@ -240,7 +242,7 @@ uses io:
 
 func guards() -> Int
 uses io:
-    let pid = start(-1, -1, -1, -1, -1)
+    let pid = start(-1, -1, -1, -1, -1, -1)
     line(output, "ready\n")
     steady(pid)
     let maps = w.view(text, 0, read(path(pid, "/maps")))
@@ -260,7 +262,7 @@ uses io:
 
 func exhaustion() -> Int
 uses io:
-    let pid = start(-1, -1, -1, -1, -1)
+    let pid = start(-1, -1, -1, -1, -1, -1)
     line(output, "ready\n")
     let before = steady(pid)
     unsafe:
@@ -280,7 +282,7 @@ uses io:
 
 func high(fd: Int) -> Int
 uses io:
-    // Move the source above the fixed slots 3 to 6.
+    // Move the source above the fixed slots 3 to 7.
     let copy = call(72u64, fd as u64, 1030u64, 40u64)
     require(copy >= 40, "cannot copy a descriptor")
     close(fd)
@@ -296,7 +298,7 @@ uses io:
     let blocking_end = high(ends[1])
     let hangup = high(pipe(true))
     close(ends[1])
-    let pid = start(-1, ready, silent, blocking, hangup)
+    let pid = start(-1, ready, silent, blocking, hangup, silent_end)
     line(output, "other actor ran\n")
     single[0] = 1u8
     unsafe:
@@ -314,7 +316,7 @@ func overlap() -> Int
 uses io:
     let input = pipe(false)
     let feed = ends[1]
-    let pid = start(input, -1, -1, -1, -1)
+    let pid = start(input, -1, -1, -1, -1, -1)
     // Both workers must reach the read before either may finish.
     line(output, "ready\n")
     line(output, "ready\n")

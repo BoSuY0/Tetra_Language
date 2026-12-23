@@ -12,7 +12,8 @@ func snapshot(value: Int) -> fn(Int) -> Int:
     return fn(x: Int) -> Int:
         return x + value
 
-func step(first: Bool) -> Int uses alloc, mem:
+func step(first: Bool) -> Int
+uses alloc, mem:
     var left = core.make_u8(16384)
     var right = core.make_u8(32768)
     left[0] = 21
@@ -30,7 +31,8 @@ func step(first: Bool) -> Int uses alloc, mem:
         return narrow[0] - 21
     return narrow[0] - 42
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     for i in 0..<1024:
         if step(i % 2 == 0) != 0:
             return 2

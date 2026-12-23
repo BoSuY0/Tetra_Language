@@ -1,0 +1,136 @@
+# Signed histories over HTTPS and over SFTP. Each command sees private certificates and a
+# client that talks to a local SFTP server, so no account, key or other machine takes part.
+( prepared
+$ /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -days 1 \
+  -addext subjectAltName=IP:127.0.0.1 -keyout private.pem -out ca.pem
+$ /usr/bin/openssl req -x509 -key private.pem -subj /CN=untrusted -days 1 \
+  -addext subjectAltName=IP:127.0.0.1 -out untrusted.pem
+$ tetra build -O2 -l ssl -l crypto -I @/. -I @/tetra-compiler -o server \
+  @/testdata/selfhost/pack_server.t4
+$ /usr/bin/mkdir cache
+: sftp
++ #!/bin/sh
++ case " $* " in
++   *" -oStrictHostKeyChecking=yes "*) ;;
++   *) exit 90 ;;
++ esac
++ for server in /usr/lib/ssh /usr/lib/openssh /usr/libexec/openssh; do
++   [ -x $server/sftp-server ] && exec /sftp-client -D $server/sftp-server "$@"
++ done
+$ /usr/bin/chmod 700 sftp
+: isolated.sh
++ # isolated.sh COMPILER ARGUMENT...: run a compiler in /work.
++ export PATH=/usr/bin
++ compiler=$1 search=
++ shift
++ # The seed finds its library from the installed tools only.
++ options=(--unshare-pid --new-session --die-with-parent --dev /dev --proc /proc --tmpfs /run)
++ for place in /usr /bin /lib /lib64 /etc; do
++   [ -e $place ] && options+=(--ro-bind $place $place)
++ done
++ for file in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem \
++     /etc/pki/tls/certs/ca-bundle.crt; do
++   [ -f $file ] && options+=(--ro-bind ca.pem "$(realpath $file)")
++ done
++ exec bwrap "${options[@]}" --ro-bind /usr/bin/sftp /sftp-client --ro-bind sftp /usr/bin/sftp \
++   --ro-bind "$compiler" /tetra --bind "$PWD" /work --chdir /work --clearenv \
++   --setenv TMPDIR /work --setenv XDG_CACHE_HOME /work/cache -- /tetra "$@"
+)
+( capsule NAME
+% FILE billing.t4 Capsule.t4
+p {NAME}/{FILE} @/examples/econet/shop_mesh/billing/{FILE}
+%
+)
+( eco COMPILER COMMAND PROJECT ARGS
+$ /usr/bin/bash isolated.sh {COMPILER} eco {COMMAND} --root={PROJECT} {ARGS}
+)
+( committed
+. capsule source
+< 0123456789abcdef0123456789abcdef
+. eco {compiler} commit source -m=transfer --dev-seed-stdin
+c TIP|
+: signer.sh
++ export PATH=/usr/bin
++ jq -r .Author "source/.tetra/eco/objects/$1" | base64 -d | sha256sum
+$ /usr/bin/bash signer.sh {TIP}
+c SIGNER|
+. eco {compiler} push source --trust-signer=sha256:{SIGNER} local.pack
+> {TIP}
+)
+= both compilers exchange a history
+. prepared
+. committed
+s ./server
+( exchange WRITER READER CLONE ADDRESS FILE
+% COMMAND push mirror
+e {FILE}
+. eco {WRITER} {COMMAND} source --trust-signer=sha256:{SIGNER} {ADDRESS}
+> {TIP}
+m {FILE} local.pack
+%
+. capsule {CLONE}
+. eco {READER} pull {CLONE} --trust-signer=sha256:{SIGNER} {ADDRESS}
+> {TIP}
+m {CLONE}/.tetra/eco/objects/{TIP} source/.tetra/eco/objects/{TIP}
+)
+. exchange {seed} {compiler} read-ssh ssh://user@private.test/work/remote.pack remote.pack
+. exchange {seed} {compiler} read-https https://127.0.0.1:{port}/pack pack
+. exchange {compiler} {seed} written-ssh ssh://user@private.test/work/remote.pack remote.pack
+. exchange {compiler} {seed} written-https https://127.0.0.1:{port}/pack pack
+= addresses, answers and signers that are refused
+. prepared
+. committed
+p refs source/.tetra/eco/refs
+p pack local.pack
+s ./server
+( refused COMMAND SIGNATURE ADDRESS
+: visits
+. eco {compiler} {COMMAND} source --trust-signer=sha256:{SIGNATURE} {ADDRESS}
+? any
+_ .
+r visits
+)
+# The compiler does not follow the answer to another address.
+% PLACE redirect missing
+. refused pull {SIGNER} https://127.0.0.1:{port}/{PLACE}
+" GET /{PLACE}\n
+. refused push {SIGNER} https://127.0.0.1:{port}/{PLACE}
+" PUT /{PLACE}\n
+%
+. refused pull {SIGNER} https://127.0.0.1:{port}/damaged
+" GET /damaged\n
+. refused pull {SIGNER} https://127.0.0.1:{port}/oversized
+" GET /oversized\n
+. refused pull {SIGNER} ssh://node/work/missing
+% ADDRESS https://user@127.0.0.1:{port}/pack http://127.0.0.1:{port}/pack ssh://host:22/pack \
+  ssh://-option/pack ssh://user:invalid@host/pack ssh://host/work/* file:///work/remote.pack
+. refused push {SIGNER} {ADDRESS}
+^ ^$
+%
+: newline.sh
++ exec /usr/bin/bash isolated.sh "$1" eco push --root=source --trust-signer=sha256:$2 \
++   $'ssh://host/work/name\nother'
+$ /usr/bin/bash newline.sh {compiler} {SIGNER}
+? any
+_ .
+. refused push 0000000000000000000000000000000000000000000000000000000000000000 \
+  https://127.0.0.1:{port}/pack
+^ ^$
+. refused pull 0000000000000000000000000000000000000000000000000000000000000000 \
+  https://127.0.0.1:{port}/pack
+m source/.tetra/eco/refs refs
+$ /usr/bin/find . -name ".tetra-stage-*"
+^ ^$
+= a server with an unknown certificate
+. prepared
+. committed
+p refs source/.tetra/eco/refs
+s ./server untrusted
+. eco {compiler} push source --trust-signer=sha256:{SIGNER} https://127.0.0.1:{port}/pack
+? any
+_ .
+x visits
+x pack
+m source/.tetra/eco/refs refs
+$ /usr/bin/find . -name ".tetra-stage-*"
+^ ^$

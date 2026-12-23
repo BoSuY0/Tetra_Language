@@ -1,0 +1,138 @@
+// Read or damage a compiled Tetra object (TOBJ version 10) without the reader of the compiler.
+//   object_probe describe FILE TARGET ADAPTER   prints its name, interface and functions.
+//                                               A desktop object keeps its entry for foreign
+//                                               callers in the function ADAPTER.
+//   object_probe flip FILE OUT DIGEST AT        changes one bit in the first copy of a digest
+module object_probe
+
+import driver.paths as paths
+import driver.spelling as s
+import frontend.quoted as quoted
+import lib.core.wire as w
+import link.image as bin
+import runtime.host as host
+
+var raw: Int
+var at: Int
+var argument: Int
+
+func next() -> Int
+uses io:
+    argument = host.next_arg(argument)
+    return s.intern(host.argument_view(argument))
+
+func number(size: Int) -> Int
+uses io:
+    var n = 0
+    for i in 0..<size:
+        if at >= s.text(raw).len:
+            host.fail("truncated object")
+        n = n | w.view_byte(s.text(raw), at) << (8 * i)
+        at += 1
+    return n
+
+func text() -> w.View
+uses io:
+    let size = number(2)
+    at += size
+    return paths.slice(s.text(raw), at - size, at)
+
+func hexadecimal(size: Int) -> Int
+uses io:
+    let digits = "0123456789abcdef"
+    for i in 0..<size:
+        let c = number(1)
+        bin.byte0(digits[c >> 4] as Int)
+        bin.byte0(digits[c & 15] as Int)
+    return size
+
+func insist(good: Bool, what: borrow String) -> Int
+uses io:
+    if !good:
+        host.fail(what)
+    return 0
+
+func describe(target: Int, adapter: Int) -> Int
+uses io:
+    let v = s.text(raw)
+    insist(v.len > 5 && w.view_byte(v, 0) == 84 && w.view_byte(v, 4) == 10, "not version 10")
+    at = 5
+    insist(bin.compare(text(), s.text(target)) == 0, "another target")
+    bin.raw("name ")
+    bin.append(text())
+    at += 64
+    text()
+    let api = text()
+    insist(api.len == 71, "no hash of the interface")
+    bin.raw("\ninterface ")
+    bin.append(api)
+    bin.byte0(10)
+    for i in 0..<6:
+        text()
+    at = (at + 7) & -8
+    let sections = number(4)
+    at += 12 + 40 * sections
+    for i in 0..<3:
+        let size = number(4)
+        at += size
+    at += 12
+    let count = number(4)
+    for i in 0..<count:
+        let label = text()
+        let tag = number(1)
+        at += 4
+        let known = number(1) == 1
+        bin.raw("function ")
+        bin.append(label)
+        bin.byte0(32)
+        bin.number(number(4))
+        bin.byte0(32)
+        bin.number(number(4))
+        bin.raw(" digest:")
+        hexadecimal(32 * number(1))
+        bin.raw(" abi:")
+        hexadecimal(32 * number(1))
+        bin.byte0(10)
+        var kind = 1
+        if bin.compare(label, s.text(adapter)) == 0:
+            kind = 129
+        insist(known && tag == kind, "wrong kind of a function")
+    return bin.send(1)
+
+// Hashes of interfaces stand in the object as a text, digests of functions do not.
+func flip(out: Int, pattern: Int, offset: Int) -> Int
+uses io:
+    let v = s.text(raw)
+    let p = s.text(pattern)
+    let mark = bin.pos()
+    if w.view_byte(p, 0) == 115:
+        bin.append(p)
+    else:
+        for i in 0..<p.len / 2:
+            let high = quoted.hex(w.view_byte(p, i * 2))
+            bin.byte0(high * 16 + quoted.hex(w.view_byte(p, i * 2 + 1)))
+    let want = s.capture(mark)
+    let size = s.text(want).len
+    for i in 0..<v.len - size + 1:
+        if bin.compare(paths.slice(v, i, i + size), s.text(want)) == 0:
+            bin.append(paths.slice(v, 0, i + offset))
+            bin.byte0(w.view_byte(v, i + offset) ^ 1)
+            bin.append(paths.slice(v, i + offset + 1, v.len))
+            return paths.install(out, paths.prior(out), s.text(s.capture(mark)))
+    return host.fail("the object does not hold these bytes")
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let mode = next()
+    raw = paths.read(next())
+    let first = next()
+    let second = next()
+    if s.is(mode, "describe"):
+        return describe(first, second) * 0
+    var offset = 0
+    let digits = s.text(next())
+    for i in 0..<digits.len:
+        offset = offset * 10 + w.view_byte(digits, i) - 48
+    return flip(first, second, offset) * 0

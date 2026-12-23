@@ -7,9 +7,17 @@ fresh private `core/` directory and refuses to reuse it.
 
 ## Run
 
-Use an absolute path to a trusted, bundled Linux x64 compiler. Run these
-commands from the repository root. Keep a fresh directory per invocation.
-Do not run these fixtures in a directory containing unrelated projects.
+The [test core](../../tools/native_verify/README.md) builds the compiler and the probe, prepares
+the inputs of each mode and starts it in a private directory:
+
+```sh
+scripts/dev/verify run native_core/native native_core/wasm native_core/diagnostics
+scripts/dev/verify run native_core/format native_core/scopes
+```
+
+The rows `native_core/*` of [the registry](../../tools/native_verify/tests.entries) list these
+inputs. To start the probe yourself, use an absolute path to a trusted, bundled Linux x64
+compiler and a fresh directory without unrelated projects:
 
 ```sh
 set -eu
@@ -32,8 +40,6 @@ cp -R lib "$work/lib"
   compiler's WASI runtime and Chromium is its web runtime. Both are required.
   Neither acts as the assertion driver.
 - `all` runs all 91 commands in one tree. A missing runtime is a failure.
-  Use this lane for comparison with [tests.mjs](../../testdata/selfhost/tests.mjs).
-  That reference remains active pending the broader migration review.
 
 The probe checks exit status, capture and wait errors, process signal and both
 streams. It records each call under `core/logs/N` with a start file, stdout,
@@ -46,12 +52,10 @@ The probe must itself exit zero with the expected invocation count.
 
 ## Capsule scopes
 
-Use `scopes` to compare project ownership, grants, address normalization,
-lock synchronization and metadata with [capsule_scopes.mjs](
-../../testdata/selfhost/capsule_scopes.mjs). Build the probe as above. Set
-`seed` to the original raw compiler and `scratch` to a private absolute
-directory outside any checkout or project. The seed requires the providers
-from its own revision. Keep them separate from the bundled candidate.
+Use `scopes` to check project ownership, grants, address normalization, lock synchronization
+and metadata. For a start by hand set `seed` to the raw compiler seed and `scratch` to a private
+absolute directory outside any checkout or project. The seed requires the providers from its own
+revision. Keep them separate from the bundled candidate.
 
 ```sh
 dir=$(mktemp -d "$scratch/scopes-XXXXXXXX")
@@ -71,7 +75,6 @@ Git and tar only stage the inputs. The [native probe](
 ../../testdata/selfhost/native_core.parts/scopes.t4) checks the seed and provider
 digests before the first call. It requires 40 manifest revisions and 128
 compiler calls, including 107 expected refusals. It never runs the resolver.
-Keep the logs and the original Node comparison until independent review.
 
 ## Structured diagnostic comparison
 
@@ -104,8 +107,7 @@ env -C "$dir" PATH='' "$probe" format
 
 The [formatter lane](../../testdata/selfhost/native_core.parts/format.t4)
 checks the three fixed input hashes before the first command. It runs 83
-commands from [format.mjs](../../testdata/selfhost/format.mjs). It exercises
-stdout, flags, nested traversal, file identity, modes, symlinks and hard
+commands. It exercises stdout, flags, nested traversal, file identity, modes, symlinks and hard
 links, interface commands, [diagnostic positions and messages](
 ../../testdata/selfhost/native_core.parts/format_errors.t4), invalid UTF-8,
 and [write, check and run behavior](
@@ -113,10 +115,7 @@ and [write, check and run behavior](
 authored programs. The host must support links and executable temporary files.
 The probe uses 8 seconds and PATH only for direct negative calls, 24 seconds
 for the other calls. It saves each regular single-file input as `N.input`
-before invocation, without following the link control. Compare those bytes,
-commands, exits and both streams with the reference. Normalize only the
-temporary directory names and compiler paths. Do not switch the self-host
-script on the strength of one comparison.
+before invocation, without following the link control.
 
 For the independent seed, property and timed checks see the
 [native frontend driver](../../tools/native_frontend/README.md).

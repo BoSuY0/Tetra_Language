@@ -1,0 +1,170 @@
+# The declarative UI: files for a native shell and a page, events of the page, the loader
+# of a WebAssembly program, and commands that are refused.
+( built COMPILER FOLDER SOURCE
+$ /usr/bin/mkdir -p {FOLDER}
+$ {COMPILER} build -o {FOLDER}/app {SOURCE}
+)
+( web COMPILER FOLDER SOURCE
+$ /usr/bin/mkdir -p {FOLDER}
+$ {COMPILER} build -I @/. --target wasm32-web -o {FOLDER}/app.wasm {SOURCE}
+)
+( equal SUFFIXES
+% SUFFIX {SUFFIXES}
+f native/app.ui{SUFFIX}
+m native/app.ui{SUFFIX} seed/app.ui{SUFFIX}
+%
+)
+( shell SOURCE
+. built {seed} seed {SOURCE}
+. built tetra native {SOURCE}
+. equal .json .toolkit.json .shell.txt .shell.json
+)
+( page SOURCE
+. web {seed} seed {SOURCE}
+. web tetra native {SOURCE}
+. equal .json .toolkit.json .web.mjs .html
+)
+= both compilers describe the same user interfaces
+. shell @/examples/apps/ui/ui_native_shell_smoke.tetra
+. shell @/examples/apps/ui/ui_desktop_runtime_smoke.tetra
+. page @/examples/apps/ui/ui_web_smoke.tetra
+p empty.t4 @/examples/apps/ui/ui_web_smoke.tetra
+~ empty.t4|Wave 9 Web|
+. shell empty.t4
+# Counters of the shell are decimal texts of any size, not 32-bit numbers.
+: metrics.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ state Sample:
++     var count: Int = 2_000_000_000
++     var backup: Int = 0x00Af
++     var narrow: i16 = 2i16
++     var wide: i64 = 9000000000i64
++     var size: usize = 8usize
++     var pair: Pair = Pair(left: 1, right: 2)
++     var ready: Bool = false
++     var ratio: f64 = 1.25
++
++ view Metrics(state: Sample):
++     bind label: Int = (state.count)
++     bind items: Int = state.backup + 1
++     event submit -> step
++     command step:
++         state.count += (2000000000)
++         state.count = (state.count + 2_000_000_000)
++         state.backup = (state.count)
++         state.count -= 1
++         state.count *= 2
++         state.count += state.backup
++         state.count = (state.count + 2) as Int
++         state.wide += 8589934592i64
++         state.ready = !state.ready
++         state.pair = Pair(left: 3, right: 4)
++
++ func main() -> Int:
++     return 0
+. page metrics.t4
+. shell metrics.t4
+r native/app.ui.shell.json
+( step INDEX FIELD VALUE
+j views/0/events/0/operations/{INDEX}/{FIELD} {VALUE}
+)
+. step 1 state_value 6000000000
+. step 2 state_value 6000000000
+. step 3 state_value 5999999999
+. step 4 value state.count * 2
+. step 6 value <as>(...)
+j views/0/events/0/operations/# 10
+. step 9 value Pair{...}
+# The hash of a generation covers the binary hashes of its files.
+( manifest STEM
+: manifest.sh
++ # The manifest that belongs to $1.wasm and $1.mjs.
++ export PATH=/usr/bin
++ all=
++ part() {
++   local hash; hash=$(sha256sum <"$2"); hash=${hash%% *}
++   all+=$hash
++   echo "\"$1\": {\"bytes\": $(stat -c %s "$2"), \"file\": \"${2##*/}\", \"sha256\": \"$hash\"},"
++ }
++ {
++   echo '{'
++   part app "$1.wasm"
++   part loader "$1.mjs"
++   hash=$(printf "$(sed 's/../\\x&/g' <<<"$all")" | sha256sum)
++   echo "\"generation_sha256\": \"${hash%% *}\", \"schema\": \"tetra.wasm-web-generation.v1\"}"
++ } | jq -S .
+$ /usr/bin/bash manifest.sh "{STEM}"
+o expected.json
+$ /usr/bin/jq -S "{app,loader,generation_sha256,schema}" "{STEM}.wasm-web-generation.json"
+o actual.json
+m actual.json expected.json
+)
+= events of a page and the loader of its program
+. web tetra native @/examples/apps/ui/ui_web_smoke.tetra
+. manifest native/app
+: page.js
++ const { mountTetraUI } = await load('native/app.ui.web.mjs');
++ const { runtime: { host, state } } = await mountTetraUI();
++ const counter = () => say('counter', state.CounterState.count, state.CounterState.title);
++ say('mounted', host.getAttribute('data-tetra-async'),
++   host.querySelectorAll('[data-tetra-input-binding]').length);
++ counter();
++ host.querySelector('[data-tetra-event="click"]').dispatchEvent(new Event('click'));
++ counter();
++ say('line', host.querySelector('[data-tetra-binding]').textContent);
++ say('status', await (await load('native/app.mjs')).runTetra());
+$ {page} @/testdata/selfhost/web_probe.html "script page.js"
+^ ^mounted complete 0\ncounter 0 Wave 9 Web\n\
+  counter 1 Wave 9 Web\nline .*countValue: i32 = 1\nstatus 0\s*$
+# Names with special characters stay valid in the addresses of the page.
+$ tetra build --target wasm32-web -o "native/cli #%.wasm" @/examples/cli/platforms/shared_cli.t4
+. manifest native/cli #%
+: loader.js
++ const app = await load('native/' + encodeURIComponent('cli #%') + '.mjs');
++ let output = '';
++ const status = await app.runTetra(undefined, {
++   stdout: text => { output += text; },
++   onInstance(handle) {
++     const initial = handle.memoryMiB;
++     handle.instance.exports.memory.grow(1);
++     say('instance', initial > 0, handle.memoryMiB - initial);
++   },
++ });
++ say(status, JSON.stringify(output));
+$ {page} @/testdata/selfhost/web_probe.html "script loader.js"
+^ ^instance true 0.0625\n0 "Tetra cross-platform CLI OK\\n"\s*$
+= refused outputs and commands
+: taken.mjs
++ preserve
+p taken.first taken.mjs
+$ tetra build --target wasm32-web -o taken.wasm @/examples/cli/platforms/shared_cli.t4
+? any
+x taken.wasm
+m taken.mjs taken.first
+( edited OLD NEW
+p edited.t4 @/examples/apps/ui/ui_web_smoke.tetra
+$ /usr/bin/sed -i "0,/{OLD}/s//{NEW}/" edited.t4
+$ /usr/bin/cmp edited.t4 @/examples/apps/ui/ui_web_smoke.tetra
+? 1
+$ tetra check edited.t4
+)
+( invalid OLD NEW
+. edited {OLD} {NEW}
+? any
+_ edited.t4:[0-9]+:[0-9]+:
+)
+. invalid click\s->\sincrement click -> missing
+. invalid var\scount val count
+. invalid var\scount const count
+. invalid titleText countValue
+. invalid width:\sInt width: Bool
+. invalid state.count\s=\sstate.count\s+\s1 return 1
+. edited state.count\s=\sstate.count\s+\s1 let x = state.count
+$ tetra build -o refused edited.t4
+? any
+! unsupported UI toolkit command
+x refused
+x refused.ui.json

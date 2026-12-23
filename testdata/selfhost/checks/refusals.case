@@ -1,0 +1,137 @@
+# Programs that the compiler refuses, each with its reason. A refusal leaves no product.
+( because TEXT
+? any
+! {TEXT}
+x rejected
+)
+( invalid NAME TEXT
+$ tetra build @/testdata/selfhost/invalid_{NAME}.t4 -o rejected
+. because {TEXT}
+)
+# The same for a file that uses the library of the repository.
+( library SOURCE TEXT
+$ tetra build -I @/. @/{SOURCE} -o rejected
+. because {TEXT}
+)
+= bounds, divisors and proofs
+. invalid bound does not prove where
+. invalid alias does not prove where
+. invalid default does not prove where
+. invalid number missing exponent
+$ tetra build @/testdata/selfhost/invalid_suffix.t4src -o rejected
+. because unknown integer suffix
+$ tetra prove @/testdata/selfhost/invalid_divisor.t4
+. because divisor may be zero
+$ tetra prove @/testdata/selfhost/invalid_divisor.t4 -o rejected
+. because usage: tetra prove
+= loans, moves and islands
+. invalid borrow overlapping mutable borrow
+. invalid nested_borrow overlapping mutable borrow
+. invalid raw_slice borrowed slice return
+. invalid frame_mapping frame mapping requires a scoped
+. invalid move use after move
+. invalid raw_use use after move
+. invalid resource_move use after move
+. invalid island_return arena value cannot escape
+. invalid arena island capacity exceeded
+. invalid escape cannot store an island view
+. library examples/cli/memory/islands/islands_double_free.tetra cannot use dropped island
+. library examples/cli/memory/safe_view/safe_view_string_borrow_return.tetra \
+  borrowed String return
+= types, patterns and protocols
+. invalid generic type mismatch
+. invalid raw_escape type mismatch
+. invalid volatile type mismatch
+. invalid callback function signature mismatch
+. invalid c_callback C callback signature mismatch
+. invalid guard guard else must leave
+. invalid record duplicate record field
+. invalid protocol protocol result mismatch
+. invalid extension type argument does not implement protocol
+. invalid match non-exhaustive match
+. invalid tuple invalid tuple index
+. invalid forward unknown identifier
+. invalid mutable_closure mutable capture requires
+. invalid unhandled throwing call requires try or catch
+. invalid propagation error does not match
+. invalid pointer_width address-sized integer
+. invalid const_write mutable pointer for write
+. invalid union union field access requires unsafe
+. invalid pack packed field value does not fit
+. invalid transparent transparent requires exactly one field
+= effects, permissions and shared state
+. invalid cap missing uses effect
+. invalid effect missing uses effect
+. invalid thread shared mutable global
+. invalid capture plain scalar arguments
+. invalid record_capture plain scalar arguments
+. library testdata/selfhost/invalid_view_send.t4 cannot send borrowed view
+. library testdata/selfhost/invalid_actor_ref.t4 raw actor reference requires unsafe
+. library testdata/selfhost/invalid_async_capture.t4 shared mutable global storage
+. library examples/actors/system_messages/system_forgery_negative.tetra \
+  actor payload requires a sendable value
+. library testdata/selfhost/no_grant missing Capsule.t4 permission
+. library testdata/selfhost/no_grant/main.t4 missing Capsule.t4 permission
+$ tetra build -I @/. --target wasm32-web @/testdata/selfhost/wasi_bounds.t4 -o rejected
+. because requires unsafe wasm32-wasi
+# Search paths alone do not authorize foreign functions.
+% SOURCE testdata/selfhost/denied_package packages/tetra-ui/tests/studio_controls.t4
+$ tetra build -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui @/{SOURCE} -o rejected
+. because requires a root ffi.allow
+%
+= a kernel with a damaged object or a failed assertion
+( kernel OBJECT SCRIPT
+$ tetra build --target x86_64-freestanding --freestanding --no-red-zone --no-sse \
+  @/examples/os/tetra-os-mini/x86_64/kernel.t4 -o kernel --link-obj {OBJECT} \
+  --linker-script {SCRIPT}
+)
+$ /usr/bin/as --64 -o boot.o @/examples/os/tetra-os-mini/x86_64/boot.S
+$ /usr/bin/head -c 64 boot.o
+o truncated.o
+p short.ld @/examples/os/tetra-os-mini/x86_64/kernel.ld
+. kernel boot.o short.ld
+e kernel
+. kernel truncated.o short.ld
+? any
+! truncated ELF object
+x kernel
+~ short.ld|ASSERT(. < 0x180000|ASSERT(. < 0x100000
+. kernel boot.o short.ld
+? any
+! linker assertion failed
+x kernel
+= services with another schema or version
+% NAME auth billing inventory gateway
+p shop/{NAME}/Capsule.t4 @/examples/econet/shop_mesh/{NAME}/Capsule.t4
+p shop/{NAME}/{NAME}.t4 @/examples/econet/shop_mesh/{NAME}/{NAME}.t4
+%
+p shop/Tetra.workspace @/examples/econet/shop_mesh/Tetra.workspace
+( mesh
+$ tetra build shop/gateway -o rejected
+)
+. mesh
+e rejected
+$ /usr/bin/sed -i "s/price: Int/cost: Int/;s/\.price/.cost/;s/price: 7/cost: 7/" \
+  shop/billing/billing.t4
+. mesh
+. because incompatible wire schema
+$ /usr/bin/cp @/examples/econet/shop_mesh/billing/billing.t4 shop/billing/
+a shop/billing/Capsule.t4         io\n
+. mesh
+. because incompatible wire schema
+$ /usr/bin/cp @/examples/econet/shop_mesh/billing/Capsule.t4 shop/billing/
+~ shop/auth/Capsule.t4|"1.2.0"|"2.0.0"
+. mesh
+. because incompatible service version
+$ /usr/bin/cp @/examples/econet/shop_mesh/auth/Capsule.t4 shop/auth/
+. mesh
+= a bundle with a changed signature
+p app.tdx @/examples/cli/todex_portable/app.tdx
+$ tetra materialize app.tdx -o rejected
+e rejected
+b app.tdx 45 6e
+{ 6f
+$ /usr/bin/dd of=app.tdx bs=1 seek=45 conv=notrunc status=none
+b app.tdx 45 6f
+$ tetra materialize app.tdx -o rejected
+. because invalid Todex signature

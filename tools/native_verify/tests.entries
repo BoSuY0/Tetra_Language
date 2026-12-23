@@ -548,11 +548,6 @@ family py2
     limit 180
     run python3 -B {name} {tetra} {work}
 
-command testdata/selfhost/actor_net.py
-    groups original
-    forbidden needs prepared inputs; its Tetra twin replaces it
-    run python3 -B {name}
-
 command testdata/selfhost/backend_events.py
     as py
 
@@ -584,93 +579,36 @@ command testdata/selfhost/backend_recovery.py
 command testdata/selfhost/backend_transport.py
     as py2
 
-command testdata/selfhost/browser.mjs
-    as mjs
+command scripts/dev/selfhost.sh
+    groups bootstrap
+    limit 900
+    run bash {name}
 
-command testdata/selfhost/cli.mjs
-    as mjs
+command scripts/tools/selfhost_assets.py
+    groups self-check native
+    limit 120
+    run python3 -B {name}
 
-command testdata/selfhost/contracts.py
-    as py
+command scripts/release/portfolio/phase9-tgrep.sh
+    groups self-check native
+    limit 120
+    needs gdb cc
+    run bash {name} {tetra} examples/cli/tgrep/main.t4 {work}/report
 
-command testdata/selfhost/descriptors.py
-    as py2
+command scripts/release/portfolio/phase9-cluster.sh
+    groups self-check native
+    limit 180
+    needs socat openssl
+    env TETRA_NATIVE_LINKER=1
+    run bash {name} {tetra} examples/actors/tetra-cluster/main.t4 {work}/report
 
-command testdata/selfhost/editor.py
-    as py2
-
-command testdata/selfhost/faults.py
-    as py2
-
-command testdata/selfhost/history_transport.py
-    as py
-
-command testdata/selfhost/lsp.mjs
-    groups self-check original
-    env TETRA_SELFHOST_SEED_TYPE=native
-    run bash -c
-    arg mkdir -m 700 "$2/empty" && node "$0" "$1" "$2/empty" "$2/fixed.t4"
-    arg {name}
-    arg {tetra}
-    arg {work}
-
-command testdata/selfhost/measurement.mjs
-    as mjs
-
-command testdata/selfhost/memory_runtime.mjs
-    as mjs
-
-command testdata/selfhost/modules.mjs
-    as mjs
-
-command testdata/selfhost/object_link.py
-    as py
-
-command testdata/selfhost/privacy.py
-    as py
-
-command testdata/selfhost/reactor.py
-    as py2
-
-command testdata/selfhost/render.mjs
-    as mjs
-
-command testdata/selfhost/reports.mjs
-    as mjs
-
-command testdata/selfhost/runtime_object.py
-    as py2
-
-command testdata/selfhost/surface.mjs
-    as mjs
-
-command testdata/selfhost/telemetry.mjs
-    as mjs
-
-command testdata/selfhost/tests.mjs
-    as mjs
-
-command testdata/selfhost/tooling.mjs
-    as mjs
-
-command testdata/selfhost/ui.mjs
-    as mjs
-
-command testdata/selfhost/usage.mjs
-    as mjs
-
-command testdata/selfhost/web_latency.mjs
-    as mjs
-
-command testdata/selfhost/workloads.py
-    as py
-
-command selfhost-direct
-    groups self-check original
-    limit 3600
-    exclusive
-    covers testdata/selfhost/canvas.py testdata/selfhost/desktop.mjs testdata/selfhost/embedded.sh testdata/selfhost/native_affected.mjs testdata/selfhost/native_verify.mjs testdata/selfhost/web.mjs
-    run bash scripts/dev/selfhost.sh
+command bare-metal
+    groups self-check native
+    limit 300
+    needs qemu-system-x86_64
+    env TETRA_DRIVER_COMPILER={tetra}
+    env TETRA_DRIVER_WORK_BASE={work}
+    run bash scripts/tests/driver-qemu-smoke.sh --bare-only
 
 # Behaviour of the compiler and its tools, told as books of cases.
 family case
@@ -971,6 +909,209 @@ book dev
     arg page={program:testdata/selfhost/web_probe.t4}
     arg probe={program:testdata/selfhost/dev_probe.t4}
     covers testdata/selfhost/dev_present.t4 testdata/selfhost/dev_probe.t4
+
+book usage
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book tooling
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs jq
+
+book web_latency
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs jq
+
+book discovery
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs jq
+
+book memory_runtime
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    covers testdata/selfhost/memory_runtime.t4.in
+
+book lsp
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book ui
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs jq chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book render
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs spirv-val openssl cc jq chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book telemetry
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs jq
+
+book reports
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs jq
+
+book surface
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs git jq
+
+book browser
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs jq chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book measurement
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs jq chromium
+    exclusive
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book contracts
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book privacy
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg broker={program:testdata/selfhost/broker_object.t4}
+
+book reactor
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs llvm-objdump
+    arg live={program:testdata/selfhost/live_probe.t4}
+
+book faults
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book descriptors
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book editor
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book workloads
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg bench={program:testdata/selfhost/bench_peer.t4}
+    covers testdata/selfhost/bench_peer.t4
+
+book object_link
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    arg object={program:testdata/selfhost/object_probe.t4}
+    covers testdata/selfhost/object_probe.t4
+
+book history_transport
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs openssl jq sftp
+    covers testdata/selfhost/pack_server.t4
+
+book samples
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs objdump
+
+book actors
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs /proc/sys/abi/vsyscall32
+
+book apps
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg studio={program:testdata/selfhost/studio_frame.t4}
+    covers testdata/selfhost/studio_frame.t4
+
+book targets
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs node jq chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book formats
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs llvm-readobj llvm-objdump
+
+book refusals
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs as
+
+book firmware
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-system-aarch64 readelf
+
+book riscv_boards
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-system-riscv32 qemu-system-riscv64
+
+book linux_riscv64
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-riscv64 readelf
+
+book linux_arm64
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-aarch64 readelf
+
+book wine
+    groups self-check native
+    arg seed={seed}
+    needs wine clang lld-link llvm-dlltool
+    limit 600
 
 # The test core checks itself in small checkouts of its own.
 family core

@@ -3,7 +3,8 @@ struct Pair:
     tag: Int
     right: island
 
-func send() -> []Pair uses alloc, mem, islands:
+func send() -> []Pair
+uses alloc, islands, mem:
     unsafe:
         var boxes = core.collection_new<Pair>(2)
         for i in 0..<4:
@@ -12,7 +13,8 @@ func send() -> []Pair uses alloc, mem, islands:
             boxes[0] = Pair(left: a, tag: i, right: b)
         return boxes
 
-func main() -> Int uses alloc, mem, islands:
+func main() -> Int
+uses alloc, islands, mem:
     unsafe:
         for i in 0..<128:
             var boxes = send()

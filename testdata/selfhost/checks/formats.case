@@ -1,0 +1,126 @@
+# The executables of Windows and macOS, read without the writers of the compiler.
+# Imports, headers and sections of the Windows program. No section is both written and run.
+( windows FILE
+$ /usr/bin/llvm-readobj --coff-imports --file-headers --sections {FILE}
+> COFF-x86-64
+% TEXT DYNAMIC_BASE NX_COMPAT GetStdHandle ExitProcess WriteFile .bss .text
+> {TEXT}
+%
+o sections
+$ /usr/bin/awk "/^ *Section \{/ { s = 1; w = 0; x = 0 } /MEM_WRITE/ { w = 1 } /MEM_EXECUTE/ { x = 1 } \
+  /^  \}/ && s { print w x }" sections
+^ ^((00|10)\n)*01\n((00|10)\n)*$
+)
+# Load commands, segments and the signature of a macOS program. Each page has its hash.
+( mac FILE CPU PAGE
+$ /usr/bin/llvm-objdump --macho --dyld-info {FILE}
+> libSystem _write
+> libSystem _exit
+: mach.sh
++ # mach.sh FILE PAGE
++ export PATH=/usr/bin LC_ALL=C
++ le() { set -- $(od -An -v -tu4 -j"$1" -N4 "$file"); echo "$1"; }
++ be() { set -- $(od -An -v -tu4 --endian=big -j"$1" -N4 "$file"); echo "$1"; }
++ insist() { (($1)) || { echo "$2" >&2; exit 1; }; }
++ file=$1 page=$2 size=$(stat -c %s "$1") at=32 entry=0 code=0 signature=0
++ insist "$(le 0) == 0xfeedfacf" 'no 64-bit Mach-O file'
++ insist "$(le 24) & 0x200000" 'fixed addresses'
++ for ((i = $(le 16); i > 0; i--)); do
++   case $(le $at) in
++     25) # A segment: address, size and offset in the file are whole pages.
++       for field in 24 32 40; do
++         insist "$(le $((at + field))) % page == 0" 'a segment inside of a page'
++       done
++       rights=$(le $((at + 60)))
++       insist "(rights & 6) != 6" 'code that can be written'
++       if ((rights == 5)); then code=$(le $((at + 48))); fi ;;
++     2147483688) entry=$(le $((at + 8))) ;;
++     29)
++       signature=$(le $((at + 8)))
++       insist "signature + $(le $((at + 12))) == size" 'the signature is not the end' ;;
++   esac
++   at=$((at + $(le $((at + 4)))))
++ done
++ insist "at == 32 + $(le 20)" 'wrong size of the load commands'
++ insist "entry == page && entry >= at && entry < code && code <= signature" 'wrong entry'
++ insist "$(be $signature) == 0xfade0cc0" 'no signature'
++ directory=$((signature + $(be $((signature + 16)))))
++ insist "$(be $directory) == 0xfade0c02" 'no code directory'
++ insist "$(be $((directory + 32))) == signature" 'another limit of the code'
++ insist "$(be $((directory + 76))) == code" 'another size of the segment'
++ count=$(((signature + 4095) / 4096)) hashes=$((directory + $(be $((directory + 16)))))
++ insist "$(be $((directory + 28))) == count" 'another number of pages'
++ stored=$(od -An -v -tx1 -w32 -j$hashes -N$((count * 32)) "$file" | tr -d ' ')
++ computed=$(for ((i = 0; i < count; i++)); do
++   take=$((signature - i * 4096))
++   tail -c +$((i * 4096 + 1)) "$file" | head -c $((take < 4096 ? take : 4096)) |
++     sha256sum | cut -d' ' -f1
++ done)
++ [[ $stored == "$computed" ]]
++ insist "$? == 0" 'a page with another hash'
++ echo "cpu $(($(le 4))) entry $entry"
+$ /usr/bin/bash mach.sh {FILE} {PAGE}
+" cpu {CPU} entry {PAGE}\n
+)
+( formats ACTION SOURCE FLAGS
+$ tetra {ACTION} {SOURCE} {FLAGS} --target windows-x64 -o program.exe
+$ tetra {ACTION} {SOURCE} {FLAGS} --target macos-x64 -o program.macho
+$ tetra {ACTION} {SOURCE} {FLAGS} --target macos-arm64 -o program.arm
+. windows program.exe
+. mac program.macho 16777223 4096
+. mac program.arm 16777228 16384
+)
+= programs in three formats
+. formats build @/testdata/selfhost/desktop.t4 -O1
+. formats build @/testdata/selfhost/target.t4 -O1
+i program.exe windows-x64
+i program.macho macos-x64
+i program.arm macos-arm64
+. formats build @/examples/cli/platforms/shared_cli.t4 -O3 -I @/.
+% FILE program.exe program.macho program.arm
+e {FILE}
+%
+. formats materialize @/examples/cli/todex_portable/app.tdx -O1
+= damage of a macOS program
+$ tetra build @/testdata/selfhost/target.t4 --target macos-arm64 -o program
+. mac program 16777228 16384
+( damaged AT TEXT
+$ /usr/bin/cp program other
+< X
+$ /usr/bin/dd of=other bs=1 seek={AT} conv=notrunc status=none
+$ /usr/bin/bash mach.sh other 16384
+? 1
+_ ^{TEXT}\n$
+)
+. damaged 0 no 64-bit Mach-O file
+. damaged 16400 a page with another hash
+$ /usr/bin/truncate -s -1 program
+$ /usr/bin/bash mach.sh program 16384
+? 1
+_ ^the signature is not the end\n$
+= system functions of Windows and macOS
+$ tetra build -O3 -I @/. --target windows-x64 @/examples/cli/platforms/windows_native.t4 \
+  -o platform.exe
+$ /usr/bin/llvm-readobj --coff-imports --coff-exports platform.exe
+% NAME CreateThread WSARecv BCryptGenRandom tetra_windows_worker
+> {NAME}
+%
+$ tetra build -O3 -I @/. --target windows-x64 @/examples/cli/ffi/c_boundary.tetra -o boundary.exe
+$ tetra build -O3 -I @/. --target windows-x64 \
+  @/examples/cli/memory/raw/ctx_switch_win64_smoke.tetra -o context.exe
+( actor SOURCE FLAGS
+$ tetra build -O3 --target windows-x64 {FLAGS} @/{SOURCE} -o actor.exe
+$ tetra build -O3 --target macos-x64 {FLAGS} @/{SOURCE} -o actor.macho
+)
+. actor examples/actors/actor_sleep_pingpong.tetra --deterministic-clock
+. actor examples/cli/effects/effects_actors_smoke.tetra -O3
+. actor examples/cli/projects/dogfood_actor_task/src/main.tetra -O3
+. actor examples/actors/actors_pingpong.tetra -O3
+$ /usr/bin/llvm-readobj --coff-imports actor.exe
+% NAME VirtualAlloc VirtualProtect VirtualFree GetTickCount64 Sleep
+^ Symbol: {NAME} 
+%
+$ /usr/bin/llvm-objdump --macho --dyld-info actor.macho
+% NAME _mmap _mprotect _munmap _clock_gettime_nsec_np _poll
+^  {NAME}
+%

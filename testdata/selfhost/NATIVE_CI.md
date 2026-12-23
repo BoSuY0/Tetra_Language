@@ -189,7 +189,8 @@ decisions behind these reasons are in [the migration record](../../tetra-compile
 
 `obligations.entries` holds the ports. The comment in `native_obligations.t4` defines its
 rows. An `@` row names the covered reference test. `scheduler.object` is an object file of
-the reference compiler with the digest in `runtime_object.py`. The native linker must accept it.
+the reference compiler (SHA-256 `73b98abeb397d17c4d4ff30998fa61e4ba843a6a4b5967938c6a3871e4e140d5`).
+The native linker must accept it.
 
 The books change only in maintenance. `reference_eval.t4` interprets legacy test source as
 data. It never runs Go. It maps public helper calls to compiler commands and refuses to

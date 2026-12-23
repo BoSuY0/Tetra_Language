@@ -1,0 +1,15 @@
+# Programs for the virtual RISC-V boards: no heap, reads of machine registers and the serial
+# port, whose text is on stdout. The text of the debug host is on stderr. The book firmware looks at the same images without these emulators.
+( board BITS NAME
+$ tetra build --target riscv{BITS}-freestanding @/testdata/selfhost/{NAME}.t4 -I @/. \
+  --freestanding --allocator=none --semihosting -o image
+$ /usr/bin/qemu-system-riscv{BITS} -M virt -bios none -m 128M -nodefaults -display none \
+  -serial stdio -semihosting-config enable=on,target=native -kernel image
+)
+% BITS 32 64
+= a board with {BITS} bits
+. board {BITS} firmware
+_ (^|\n)embedded arithmetic passed\s*$
+. board {BITS} virt_uart
+^ (^|\n)RISC-V virt UART passed\s*$
+%

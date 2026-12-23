@@ -1,0 +1,108 @@
+# Surfaces, their controls, whole applications and a mesh of services.
+( ui ACTION SOURCE FLAGS
+$ tetra {ACTION} -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui {FLAGS} \
+  @/{SOURCE}
+)
+( contains TEXT
+T {TEXT}
+)
+= surfaces, text and tests of the engine
+. ui run testdata/selfhost/surface_providers.t4 -O3
+. ui run testdata/selfhost/motion.t4 -O3
+. ui run compiler/tests/fixtures/surface_text_call_v1.tetra --memory-runtime-v2
+% NAME surface/core_draw_smoke surface/core_surface2_smoke surface_app/core_surface_runtime_smoke
+. ui run examples/cli/core/{NAME}.tetra -O3
+? 42
+%
+$ tetra build -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui -O3 \
+  @/examples/cli/platforms/surface_wayland.t4 -o program
+f program
+% NAME text spatial graph layout caps
+. ui test packages/tetra-surface/tests/engine_{NAME}_test.t4 -O1
+^ ^PASS 
+%
+= controls, rows and messages
+# The controls need the foreign functions of the surface: their consumer grants them.
+l packages @/packages
+p controls/tests/studio_controls.t4 @/packages/tetra-ui/tests/studio_controls.t4
+: controls/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Controls:
++     id "tetra://tests/controls"
++     version "0.1.0"
++     entry "tests/studio_controls.t4"
++     target "linux-x64"
++     permission "io"
++     permission "link"
++     allow:
++         ffi.allow("tetra://packages/tetra-surface")
++         ffi.allow("tetra://packages/tetra-ui")
++     dependency "tetra://packages/tetra-ui" "0.1.0" "../packages/tetra-ui"
+$ tetra run -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui \
+  controls/tests/studio_controls.t4
+. ui run packages/tetra-ui/tests/unit.t4 -O1
+> PASS 100000 rows and prepend anchor
+$ tetra check @/examples/cli/platforms/surface_commands.t4
+$ tetra run @/packages/tetra-ui/tests/tdlib_routing.t4
+> PASS optional TDLib client routing
+$ tetra run -O3 @/examples/apps/tetragram_core_demo.t4
+> 100000 messages, Cyrillic selection, springs, glass, and TDLib JSON
+= applications from their directory and from their source
+% NAME surface_levels tetra_studio
+$ tetra build -I @/. @/examples/apps/{NAME} -o directory
+$ tetra build -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui \
+  @/examples/apps/{NAME}/main.t4 -o source
+m directory source
+e directory
+e source
+%
+= one frame of the native Studio
+$ tetra build -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui -O3 \
+  @/examples/apps/tetra-studio-native -o monitor
+$ monitor --once
+o frame
+: check.sh
++ # check.sh FILE [OFFSET BYTES]: the verdict of the frame check about a frame with a fault.
++ /usr/bin/cp "$1" shown
++ if [[ $# == 3 ]]; then
++   printf "$3" | /usr/bin/dd of=shown bs=1 seek="$2" conv=notrunc status=none
++ fi
++ exec "$PROGRAM" <shown
+( frame STATUS FAULT
+& PROGRAM={studio}
+$ /usr/bin/bash check.sh frame {FAULT}
+? {STATUS}
+)
+$ /usr/bin/bash -c "exec {studio} <frame"
+" Native Studio: one complete frame with memory and CPU charts\n
+. frame 1 0 X
+. frame 2 4 "\\x81"
+. frame 3 16 X
+. frame 4 72 "\\x01"
+. frame 5 76 "\\xff\\xff"
+. frame 6 84 "\\xff\\xff"
+. frame 7 212 X
+. frame 7 352 X
+= services of one shop
+% NAME auth billing inventory gateway
+$ tetra build @/examples/econet/shop_mesh/{NAME} -o program
+$ program
+e program
+%
+$ tetra run -I @/. @/examples/econet/shop_mesh/gateway/gateway.t4
+$ tetra build @/testdata/selfhost/checkout.t4 -o program -I @/examples/econet/shop_mesh/gateway \
+  -I @/examples/econet/shop_mesh/auth -I @/examples/econet/shop_mesh/inventory \
+  -I @/examples/econet/shop_mesh/billing
+$ program
+= pins of the services
+p shop/Tetra.workspace @/examples/econet/shop_mesh/Tetra.workspace
+% NAME auth billing inventory gateway
+p shop/{NAME}/Capsule.t4 @/examples/econet/shop_mesh/{NAME}/Capsule.t4
+p shop/{NAME}/{NAME}.t4 @/examples/econet/shop_mesh/{NAME}/{NAME}.t4
+%
+% NAME auth billing inventory gateway
+$ tetra eco pin shop/{NAME}
+c pin|
+$ {seed} eco commit --root shop/{NAME} -m bootstrap
+^ ^[0-9a-f]{64} {pin}\s*$
+%

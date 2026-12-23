@@ -1,4 +1,5 @@
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var a = core.make_i32(2)
     var b = core.make_i32(2)
     a[1] = 5

@@ -1,0 +1,43 @@
+# Static programs for ARM64 Linux, run by the user emulator.
+( build SOURCE FLAGS
+$ tetra build --target linux-arm64 @/{SOURCE} -I @/. {FLAGS} -o program
+$ /usr/bin/readelf -lW program
+^  LOAD 
+- INTERP
+- DYNAMIC
+- RWE
+$ /usr/bin/qemu-aarch64 ./program
+)
+= storage, callbacks and islands
+% NAME portable_values spans callback outcomes integers iteration recursive islands \
+  dynamic_islands columns storage closures fixed_width heap_nested heap_iteration copy_into \
+  callable_globals nested_try vectors frame_views
+. build testdata/selfhost/{NAME}.t4 -O3
+%
+. build testdata/selfhost/target.t4 -O3
+^ ^linux-arm64\s*$
+. build testdata/selfhost/desktop.t4 -O3
+^ ^desktop storage passed\s*$
+= programs that stop themselves
+% NAME malformed_enum frame_view_bounds
+. build testdata/selfhost/{NAME}.t4 -O1
+? 70
+%
+: main.t4
++ func zero() -> Int:
++     return 0
++
++ func main() -> Int:
++     return 7 % zero()
+% LEVEL -O0 -O3
+$ tetra build --target linux-arm64 {LEVEL} main.t4 -o program
+$ /usr/bin/qemu-aarch64 ./program
+? 70
+"
+' tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
+%
+= scalar and floating-point operations
+. build examples/cli/platforms/shared_cli.t4 -O3
+^ ^Tetra cross-platform CLI OK\s*$
+. build examples/cli/numerics/scalar_arithmetic.tetra -O3
+. build examples/cli/stdlib/math_real.tetra -O3

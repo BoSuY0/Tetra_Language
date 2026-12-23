@@ -15,7 +15,8 @@ Build the Linux x86-64 Tetra compiler from the verified native seed and install
 the same fixed point as ./tetra and ./t. No Go tools are used in this path.
 
 --self-host -o FILE   Write a new native executable without changing either launcher.
---self-host-check     Run the full native bootstrap suite without installing.
+--self-host-check     Verify a bootstrap without installing, then run the self-check tests
+                      of the native test core.
 --compact             Pack the verified compiler with UPX before installation.
                       Override UPX with TETRA_BOOTSTRAP_UPX.
 TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled seed.
@@ -23,8 +24,14 @@ TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled s
 Reference and recovery only:
 --go-seed -o FILE     Build the Go reference CLI at a new, separate path.
 --reference-check FILE
-                      Run the full suite starting with that Go reference CLI.
+                      Verify a bootstrap that starts with that Go reference CLI, then
+                      run the same tests.
 USAGE
+}
+
+self_check() {
+  bash "$script_dir/selfhost.sh" "$@"
+  exec bash "$script_dir/verify" run group:self-check
 }
 
 invalid() {
@@ -137,7 +144,7 @@ case "$1" in
     ;;
   --self-host-check)
     (( $# == 1 )) || invalid
-    exec bash "$script_dir/selfhost.sh"
+    self_check
     ;;
   --self-host)
     [[ $# == 3 && $2 == -o && -n $3 ]] || invalid
@@ -149,7 +156,7 @@ case "$1" in
     ;;
   --reference-check)
     [[ $# == 2 && -n $2 ]] || invalid
-    exec bash "$script_dir/selfhost.sh" --reference "$2"
+    self_check --reference "$2"
     ;;
   *)
     echo "bootstrap: unknown option $1" >&2

@@ -1,0 +1,62 @@
+# Text editors of the Surface runtime: one owner, a runtime from the compiler and memory
+# that comes back.
+( built OUT SOURCE
+$ tetra build --memory-runtime-v2 -I . -I @/. -I @/packages/tetra-surface -O3 {SOURCE} -o {OUT}
+)
+# Sixty-four mebibytes of addresses are enough.
+( limited
+: run.sh
++ ulimit -v 65536
++ "$@"
+)
+( refused MESSAGE
+$ tetra build --memory-runtime-v2 -I . -I @/. -I @/packages/tetra-surface case.t4 -o rejected
+? 1
+_ {MESSAGE}
+x rejected
+)
+= editing, layout and privacy
+. limited
+$ tetra build --memory-runtime-v2 -I @/. -I @/packages/tetra-surface \
+  @/testdata/selfhost/text_editor.t4 -o checked
+$ /usr/bin/bash run.sh ./checked
+. built optimized @/testdata/selfhost/text_editor.t4
+$ /usr/bin/bash run.sh ./optimized
+= editors that nobody keeps
+. limited
+$ /usr/bin/sed "/^    let opened =/,$d" @/testdata/selfhost/text_editor.t4
+o case.t4
+a case.t4     var i: Int = 0\n    while i < 16:\n
+a case.t4         let ignored = text.open(window(), utf8, config(false), "ignore")\n
+a case.t4         text.open(window(), utf8, config(false), "expression")\n
+a case.t4         match text.open(window(), utf8, config(false), "pattern"):\n
+a case.t4         case text.TextOpenResult.opened(doc, _):\n            \
+  let state = text.state(doc)\n
+a case.t4         case _:\n            return 33\n        i += 1\n    return 0\n
+. built lifetime case.t4
+$ /usr/bin/bash run.sh ./lifetime
+= one owner of a document
+( edited CHANGE
+p case.t4 @/testdata/selfhost/text_editor.t4
+~ case.t4|{CHANGE}
+)
+. edited text.close(doc)|text.close(doc)\n        text.state(doc)
+. refused use after move
+. edited var doc = value|var doc = value\n        text.state(value)
+. refused use after move
+. edited var doc = value|let again = opened\n        var doc = value
+. refused use after move
+. edited var doc = value|let hidden = value.model\n        var doc = value
+. refused opaque
+. edited let read =|let hidden = doc as usize\n        let read =
+. refused opaque
+= names of the runtime
+: case.t4
++ @surface_text_intrinsic("core.surface_text_open_v1")
++ func main() -> Int:
++     return 0
+. refused reserved Surface Text intrinsic
+p case.t4 @/testdata/selfhost/text_editor.t4
+: lib/core/text.tetra
++ module lib.core.text
+. refused unverified Surface Text codec

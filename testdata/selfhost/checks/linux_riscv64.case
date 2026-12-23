@@ -1,0 +1,19 @@
+# Static programs for RISC-V Linux with 64 bits, run by the user emulator.
+( runs NAME
+$ tetra build --target linux-riscv64 @/testdata/selfhost/{NAME}.t4 -I @/. -o program
+$ /usr/bin/readelf -lW program
+^  LOAD 
+- INTERP
+- DYNAMIC
+- RWE
+$ /usr/bin/qemu-riscv64 ./program
+)
+= wide numbers, recursion, records, loops and islands
+% NAME integers iteration islands columns storage fixed_width callback
+. runs {NAME}
+"
+%
+. runs recursive
+^ ^native recursion\s*$
+. runs firmware
+^ ^embedded arithmetic passed\s*$

@@ -1,0 +1,135 @@
+# Windows programs run by Wine without a display. All of them share one new prefix, because
+# Wine needs most of the time to make it.
+( wine FILE
+: wine.sh
++ export PATH=/usr/bin HOME=$PWD WINEPREFIX=$PWD/prefix WINEDEBUG=-all
++ export XDG_CONFIG_HOME=$PWD/config XDG_DATA_HOME=$PWD/data XDG_CACHE_HOME=$PWD/cache
++ export WINEDLLOVERRIDES='winemenubuilder.exe,mshtml,mscoree=d'
++ unset DISPLAY WAYLAND_DISPLAY
++ exec "$@"
+$ /usr/bin/bash wine.sh wine ./{FILE}.exe
+)
+( says FILE TEXT
+. wine {FILE}
+^ ^{TEXT}\r?\n?$
+)
+( build OUT SOURCE FLAGS
+$ tetra build --target windows-x64 -I @/. {FLAGS} {SOURCE} -o {OUT}
+)
+# A C client without a Windows SDK and without a C runtime.
+( client OUT SOURCE LIBRARIES
+: float.c
++ int _fltused;
+$ /usr/bin/clang --target=x86_64-pc-windows-msvc -ffreestanding -O2 -c float.c -o float.obj
+$ /usr/bin/clang --target=x86_64-pc-windows-msvc -ffreestanding -O2 -c {SOURCE} -o client.obj
+$ /usr/bin/lld-link /nologo /subsystem:console /nodefaultlib /entry:main /out:{OUT}.exe \
+  client.obj float.obj {LIBRARIES}
+)
+( imports LIBRARY NAMES
+$ /usr/bin/printf "LIBRARY {LIBRARY}\nEXPORTS\n{NAMES}\n"
+o names.def
+$ /usr/bin/llvm-dlltool -m i386:x86-64 -d names.def -l imports.lib
+)
+( traps FILE
+. wine {FILE}
+? 70
+_ ^tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\r?\n$
+^ ^$
+)
+= programs, libraries, traps and actors of Windows
+. build desktop.exe @/testdata/selfhost/desktop.t4 -O1
+. says desktop desktop storage passed
+. build target.exe @/testdata/selfhost/target.t4 -O1
+. says target windows-x64
+. build shared.exe @/examples/cli/platforms/shared_cli.t4 -O3
+. says shared Tetra cross-platform CLI OK
+$ tetra materialize @/examples/cli/todex_portable/app.tdx --target windows-x64 -o bundle.exe
+. says bundle Portable Todex OK
+. build platform.exe @/examples/cli/platforms/windows_native.t4 -O3
+. says platform Tetra Windows native APIs OK
+. build boundary.exe @/examples/cli/ffi/c_boundary.tetra -O3
+. wine boundary
+. build context.exe @/examples/cli/memory/raw/ctx_switch_win64_smoke.tetra -O3
+. wine context
+? 66
+# Actors.
+. build pingpong.exe @/examples/actors/actors_pingpong.tetra -O3
+. wine pingpong
+. build sleep.exe @/examples/actors/actor_sleep_pingpong.tetra -O3 --deterministic-clock
+. wine sleep
+. build effects.exe @/examples/cli/effects/effects_actors_smoke.tetra -O3
+. wine effects
+. build project.exe @/examples/cli/projects/dogfood_actor_task/src/main.tetra -O3
+. wine project
+# Libraries for C.
+p client.c @/compiler/testdata/ffi/library_client.c
+. build boundary.lib @/examples/cli/ffi/c_boundary.tetra --emit=staticlib
+. client archive client.c boundary.lib
+. wine archive
+. build values.obj @/compiler/testdata/ffi/abi_values.tetra --emit=obj
+. client values @/compiler/testdata/ffi/abi_values.c values.obj
+. wine values
+. build tetra.dll @/examples/cli/ffi/c_boundary.tetra --emit=sharedlib
+. imports tetra.dll tetra_rotate_pair\ntetra_update_packet
+. client dynamic client.c imports.lib
+. wine dynamic
+# Traps of a program and of a library without its entry.
+: divide.t4
++ @export("tetra_divide")
++ func divide(n: Int) -> Int:
++     return 6 / n
++
+: remainder.t4
++ func zero() -> Int:
++     return 0
++
++ func main() -> Int:
++     return 7 % zero()
+: divide.c
++ int tetra_divide(int);
++ int main(void) { return tetra_divide(0); }
+. build remainder.exe remainder.t4 -O3
+. traps remainder
+. build divide.lib divide.t4 -O3 --emit=staticlib
+. imports kernel32.dll GetStdHandle\nWriteFile\nExitProcess
+. client divide divide.c divide.lib imports.lib
+. traps divide
+# Compiled objects of the seed and of the compiler.
+: printer.t4
++ module printer
++
++ @export("ffi_bias")
++ func bias(value: i32) -> i32:
++     return value + 12
++
++ pub func report(value: i32) -> i32
++ uses io:
++     print("linked desktop library\n")
++     return bias(value)
+: linked.t4
++ module linked
++ import object_math as math
++ import printer as output
++
++ func main() -> Int
++ uses io:
++     if math.difference(3, 17) != -14:
++         return 1
++     let total = math.packed(1, 2, 3, 4, 5, 6, 7, 8)
++     if output.report(total) != 42:
++         return 2
++     return 0
+$ tetra interface -o object_math.t4i @/testdata/selfhost/object_math.t4
+$ tetra interface -o printer.t4i printer.t4
+( linked READER WRITER
+$ {WRITER} build --target windows-x64 --emit=tobj -o math.tobj @/testdata/selfhost/object_math.t4
+$ {WRITER} build --target windows-x64 --emit=tobj -o printer.tobj printer.t4
+$ {READER} build --target windows-x64 --link-object math.tobj --link-object printer.tobj \
+  -o linked.exe linked.t4
+. says linked linked desktop library
+)
+. linked tetra {seed}
+. linked {seed} tetra
+. linked tetra tetra
+$ /usr/bin/bash wine.sh wineserver -k
+? any

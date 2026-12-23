@@ -1,0 +1,113 @@
+# The memory provider in a program of its own: allocations, domains, snapshots, seals, and
+# the faults that end a process whose memory cannot be trusted.
+# The compiler accepts the privileged calls of the provider only in its own modules. The
+# program calls Linux through the public library instead, and always runs the portable hash.
+( program
+: assemble.sh
++ # assemble.sh CHECKOUT TEST: write main.t4 with the provider and the program TEST.
++ export PATH=/usr/bin LC_ALL=C
++ calls=
++ for n in {0..6}; do
++   from='core\.heap_syscall\(([0-9]+)'
++   to="linux.syscall$n(\\1u64"
++   for ((i = 2; i <= n + 1; i++)); do
++     from+=',\s*([^(),]*)'
++     to+=", (\\$i) as u64"
++   done
++   calls+="s/$from\\)/$to)/g;"
++ done
++ heap=$1/tetra-compiler/runtime/heap
++ sed -zE "$calls" "$1/tetra-compiler/runtime/telemetry.t4" |
++   sed 's/^module runtime\.telemetry$/module metrics\nimport lib.sys.linux as linux/' >metrics.t4
++ {
++   printf 'module app\nimport lib.sys.linux as linux\nimport metrics as metrics\n'
++   for part in "$heap.t4" "$heap".parts/*.t4; do sed '$a\' "$part"; done |
++     sed -zE "$calls" | sed -E -f local.sed
++   cat "$2"
++ } >main.t4
+: local.sed
++ /^module runtime\.heap$/d
++ /^ +at = core\.heap_blocks\(.*\)$/d
++ s/core\.heap_cas\(/compare_control(/g
++ s/core\.heap_event\(/metrics.heap_event(/g
++ s/core\.owner_event\(/owner_event(/g
+)
+= all entry points without and with optimization
+. program
+$ /usr/bin/bash assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in
+q main.t4 core.heap_
+: show.sh
++ # Print the snapshot at the start of the output of a run, and what follows it.
++ export PATH=/usr/bin
++ words() { od -An -v -tu8 -w8 -j "$1" -N $((8 * $2)) snapshot | tr -d ' '; }
++ size=$(words 16 1)
++ echo "magic $(head -c 8 snapshot | tr '\0' 0), scopes" $(od -An -tu4 -j 40 -N 4 snapshot)
++ echo "size $((size - 96 - 52 * 48 - (52 * 30 + 6) * 16))"
++ scope() {
++   echo "scope $1:" $(words "$(words $((96 + $1 * 48 + 24)) 1)" $(($2 * 2)) | paste -d = - -)
++ }
++ scope 0 11
++ scope 5 5
++ scope 7 3
++ tail -c +$((size + 1)) snapshot | od -An -v -tx1 -w32 | tr -d ' ' >digests
++ for n in 0 8 56 64 160 192 256 512 576; do
++   head -c "$n" /dev/zero | sha256sum
++ done | cut -d ' ' -f 1 >expected
+% MODE -O0 -O3
+$ tetra build {MODE} -I @/. main.t4 -o run
+$ run
+o snapshot
+' 
+$ /usr/bin/bash show.sh
+> magic TETMEM40, scopes 52
+> size 0
+^ scope 0: 1=17 2=20 3=20 4=[0-9]+ 5=1 6=8 7=7 8=[0-9]+ 9=1 10=1 11=0\n
+^ scope 5: 1=17 2=20 3=20 4=20 5=1\nscope 7: 1=17 2=20 3=20\n
+m digests expected
+%
+= a fault ends the process with its number
+. program
+# One program for each fault: the start of the test program, a setup and the fault.
+: start.sh
++ PATH=/usr/bin exec sed '/^    let pages = check_pages(p)/,$d' "$1"
+$ /usr/bin/bash start.sh @/testdata/selfhost/memory_runtime.t4.in
+o start.t4
+i start.t4 func main
+( fault NUMBER SETUP ACTION
+: fault.t4
+\     {ACTION}\n    return 91\n
+$ /usr/bin/cat start.t4 {SETUP}.t4 fault.t4
+o test.t4
+$ /usr/bin/bash assemble.sh @/. test.t4
+$ tetra build -O3 -I @/. main.t4 -o fault
+$ fault
+? 70
+_ ^tetra: fatal memory MEMRT{NUMBER} [a-z_]+\n$
+)
+: none.t4
+: owned.t4
++     let d = load(root, HANDLE)
++     if allocate_v2(32usize, 8usize, d, d, p) != 0usize:
++         return 89
++     let address = load(p, 0)
++     let token = load(p, 8)
+: frozen.t4
++     worker_detach_v2(main_tls, 1usize)
++     transition(3, 4)
++     freeze_evidence(freeze_plan())
+. fault 2001 owned drop_begin_v2(8usize, token, d, d)
+. fault 2002 owned drop_begin_v2(address + 1usize, token, d, d)
+. fault 2003 owned drop_begin_v2(address, 0usize, d, d)
+. fault 2004 owned drop_begin_v2(address, token + pair(0, 1), d, d)
+. fault 2005 owned drop_begin_v2(address, token + 1usize, d, d)
+. fault 2006 owned drop_begin_v2(address, token, d, d)\n    drop_begin_v2(address, token, d, d)
+. fault 2006 owned free_pair(address, token, d)\n    drop_begin_v2(address, token, d, d)
+. fault 2007 owned drop_begin_v2(address, token, d + 1usize, d)
+. fault 2015 owned drop_begin_v2(address, token, d, d + 1usize)
+. fault 2010 none put(root, 24, 0usize)\n    trim_v2()
+. fault 2011 owned stop_process()
+. fault 2011 none put(root, 11864, 0usize)\n    stop_process()
+. fault 2013 none shutdown_v2()
+. fault 2013 frozen put(lifecycle, 272, 2usize)\n    shutdown_v2()
+. fault 2013 frozen put(root, AUTH_ARENA, PAGE)\n    shutdown_v2()
+. fault 2014 frozen shutdown_v2()\n    put(lifecycle, 192, 3usize)\n    seal_control()
