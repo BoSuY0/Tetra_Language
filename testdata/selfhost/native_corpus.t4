@@ -129,7 +129,8 @@ uses io:
     let bytes = files.read(-100, w.text_view("testdata/selfhost/native.entries"), raw)
     t.require(bytes > 0, "missing native entries")
     var doc = json.Document(body: w.allocate(bytes), tokens: w.allocate(2097152),
-        size: 0, count: 0)
+        size: 0,
+        count: 0)
     var start = 0
     var used = 0
     for i in 0..<bytes:

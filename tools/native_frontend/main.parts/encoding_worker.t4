@@ -1,7 +1,7 @@
 module main
 
 func encoding_trial(mode: Int, src: borrow wire.Buffer, n: Int) -> Int
-uses io, mem, alloc:
+uses alloc, io, mem:
     if mode == TOON:
         return toon_trial(src, n)
     if mode == ORDERED:

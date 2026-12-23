@@ -408,7 +408,7 @@ func sample_capacity(mode: Int) -> Int:
     return 16385
 
 func main() -> Int
-uses io, link, mem, alloc:
+uses alloc, io, link, mem:
     let end = host.read_args()
     let action = host.next_arg(0)
     let target = host.next_arg(action)
