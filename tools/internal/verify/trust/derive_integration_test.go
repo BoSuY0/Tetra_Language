@@ -49,13 +49,13 @@ func TestRealSlotDerivationMatchesManualRestamp(t *testing.T) {
 set -euo pipefail
 v1() {
   "$TETRA_TRUST_HEAVY" "$TETRA_TRUST_GO" run -buildvcs=false \
-    ./tools/cmd/generate-runtime-object-trust-manifest --target linux-x64 \
+    ./compiler/cmd/generate-runtime-object-trust-manifest-internal --target linux-x64 \
     --out-go compiler/runtime/runtimeobjecttrust/generated_linux_x64.go \
     --inventory docs/contracts/runtime/runtime-object-trust-manifest.v1.json
 }
 denials() {
   "$TETRA_TRUST_HEAVY" "$TETRA_TRUST_GO" run -buildvcs=false \
-    ./tools/cmd/generate-runtime-object-trust-manifest \
+    ./compiler/cmd/generate-runtime-object-trust-manifest-internal \
     --denial-targets macos-x64,windows-x64,wasm32-wasi,wasm32-web \
     --out-go compiler/runtime/runtimeobjecttrust/generated_denials.go
 }

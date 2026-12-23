@@ -66,7 +66,7 @@ func DangerousDecisionRoutes() []DangerousDecisionRoute {
 		directRoute(
 			"CanStoreGlobal",
 			"May this memory reference be stored globally?",
-			[]string{"compiler/sema/semantics/statements.go"},
+			[]string{"compiler/sema/semantics/statement_assign.go"},
 			[]string{"compiler/sema/semantics/semantics_suite_test.go"},
 			[]string{"islandkernel.CanStoreGlobal"},
 			[]string{"CanStoreGlobal", "escape.global_borrow"},
@@ -122,7 +122,7 @@ func DangerousDecisionRoutes() []DangerousDecisionRoute {
 		directRoute(
 			"CanClaimNoAlias",
 			"May this operation claim noalias?",
-			[]string{"compiler/opt/passes/opt_core.go"},
+			[]string{"compiler/opt/passes/vectorization.go"},
 			[]string{"compiler/opt/passes/opt_suite_test.go"},
 			[]string{"islandkernel.CanClaimNoAlias"},
 			[]string{"CanClaimNoAlias", "noalias.unsafe_external"},

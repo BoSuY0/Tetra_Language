@@ -154,6 +154,8 @@ func TestValidateWorkflowPinsAcceptsOnlyFrozenRefs(t *testing.T) {
 		"floating-runner":    "runs-on: ubuntu-latest\n",
 		"wrong-fixed-runner": "runs-on: ubuntu-22.04\n",
 		"floating-go":        "go-version: \"1.26.x\"\n",
+		"wrong-trust-go":     "go-version: \"1.26.12\"\n",
+		"old-scan-go":        "  supply-chain-vulnerability-scan-linux:\n    go-version: 1.26.5\n",
 		"network-actionlint": "run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12\n",
 	} {
 		t.Run(name, func(t *testing.T) {

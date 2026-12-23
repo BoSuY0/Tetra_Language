@@ -653,9 +653,18 @@ func validateWorkflowPins(files map[string][]byte) error {
 				return fmt.Errorf("workflow %s action %s differs from the frozen TD-010 ref", path, ref)
 			}
 		}
-		for _, match := range goVersionPattern.FindAllStringSubmatch(text, -1) {
-			if match[1] != "1.26.5" {
-				return fmt.Errorf("workflow %s Go version %s differs from 1.26.5", path, match[1])
+		// The runtime object trust profile is frozen. Scan the workspace with its
+		// patched tooling version, without allowing that version in a trust job.
+		want := "1.26.5"
+		for _, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") {
+				want = "1.26.5"
+				if path == "ci.yml" && line == "  supply-chain-vulnerability-scan-linux:" {
+					want = "1.26.12"
+				}
+			}
+			if match := goVersionPattern.FindStringSubmatch(line); match != nil && match[1] != want {
+				return fmt.Errorf("workflow %s Go version %s differs from %s", path, match[1], want)
 			}
 		}
 	}

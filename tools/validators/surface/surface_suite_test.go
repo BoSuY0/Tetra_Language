@@ -1020,7 +1020,7 @@ func validI18nReportJSON() string {
 			"of\":false,\"nonclaim\":\"rtl-placeholder-without-full-bidi-shaping-v1\"," +
 			"\"pass\":true},"),
 		("  \"localized_form\": {\"shape\":\"localized-form\",\"source\":\"examples/" +
-			"surface/reference_forms/surface_reference_localized_form.tetra\",\"imp" +
+			"apps/surface/reference_forms/surface_reference_localized_form.tetra\",\"imp" +
 			"orts\":[\"lib.core.surface\",\"lib.core.block\",\"lib.core.morph\",\"lib.c" +
 			"ore.i18n\"],\"compiles\":true,\"runs\":true,\"exit_code\":0,\"localized_st" +
 			"rings\":true,\"fallback_evidence\":true,\"missing_key_diagnostic\":true,\"" +
@@ -24725,6 +24725,7 @@ func writeTokenGraphReferenceRoot(t *testing.T, source string) string {
 	path := filepath.Join(
 		root,
 		"examples",
+		"apps",
 		"surface",
 		"morph_core",
 		"surface_morph_command_palette.tetra",
@@ -25114,7 +25115,7 @@ func validWidgetMigrationReportJSON() string {
 			",\"block_only_core_primitive\":true,\"widgets_promoted_to_core\":false,\"" +
 			"resolves_to_block\":true,\"pass\":true},"),
 		("  \"migration_reference_app\": {\"shape\":\"migration\",\"source\":\"examp" +
-			"les/surface/reference_forms/surface_reference_migration.tetra\",\"impo" +
+			"les/apps/surface/reference_forms/surface_reference_migration.tetra\",\"impo" +
 			"rts\":[\"lib.core.surface\",\"lib.core.block\",\"lib.core.morph\",\"lib.co" +
 			"re.widgets\"],\"compiles\":true,\"runs\":true,\"exit_code\":0,\"uses_widge" +
 			"ts_compat\":true,\"uses_morph_recipes\":true,\"resolves_to_block\":true,\"" +

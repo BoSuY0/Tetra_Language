@@ -33,8 +33,8 @@ func TestActorClaimsRegressionWorkflowRunsManuallyWithoutReleaseGate(t *testing.
 		("go run ./tools/cmd/repo validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json"),
 		("go test ./tools/internal/repocmd/validate-actor-capabilities ./tools/valida" +
-			"tors/actorprod ./tools/validators/actordist ./tools/cmd/valida" +
-			"te-actor-runtime-foundation ./tools/cmd/validate-distributed-a" +
+			"tors/actorprod ./tools/validators/actordist ./tools/internal/repocmd/valida" +
+			"te-actor-runtime-foundation ./tools/internal/repocmd/validate-distributed-a" +
 			"ctor-runtime ./tools/scriptstest -run 'ActorCapability|ActorRu" +
 			"ntimeFoundation|DistributedActor|ActorClaimsRegression' -count" +
 			"=1"),

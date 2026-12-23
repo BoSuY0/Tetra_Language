@@ -1,4 +1,10 @@
 // Lexical helpers for NUL-terminated Unix pathnames. They do not access the filesystem.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(bytes: borrow []u8) -> Bool
+// uses mem:
+//     return lib.core.fs.path.is_absolute(bytes)
+// ```
 module lib.core.fs.path
 
 import lib.core.fs as fs

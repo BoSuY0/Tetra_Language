@@ -15,13 +15,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
-	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/compiler/actorwire"
+	"tetra_language/internal/evidencestop"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/validators/actordist"
 )
 
@@ -32,6 +32,7 @@ type smokeOptions struct {
 }
 
 type smokeRunner struct {
+	ca                   smokeCA
 	opt                  smokeOptions
 	workDir              string
 	tetraPath            string
@@ -150,7 +151,7 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 		DestNodeID:   1,
 		SequenceID:   103,
 		ActorID:      0,
-		Tag:          0,
+		Tag:          actorwire.TypedMessageTag("RemoteMsg", 0),
 		Payload:      []int32{20, 22},
 	}); err != nil {
 		return err
@@ -190,6 +191,9 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 }
 
 func (r *smokeRunner) startBroker(ctx context.Context) error {
+	if err := r.initTLS(); err != nil {
+		return err
+	}
 	reportPath := filepath.Join(r.workDir, "actornet-broker.json")
 	bctx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(
@@ -198,6 +202,10 @@ func (r *smokeRunner) startBroker(ctx context.Context) error {
 		"actor-net",
 		"--addr",
 		"127.0.0.1:0",
+		"--tls-cert", r.credential("broker.crt"),
+		"--tls-key", r.credential("broker.key"),
+		"--client-ca", r.credential("ca"),
+		"--client-crl", r.credential("crl"),
 		"--report",
 		reportPath,
 	)
@@ -301,20 +309,23 @@ func (r *smokeRunner) stopBroker() error {
 }
 
 func (r *smokeRunner) runSenderCase(ctx context.Context) error {
-	peer, err := r.connectPeer(2)
+	peer, err := r.registerPeer(2, actorwire.RelayHelloTag)
 	if err != nil {
 		return err
 	}
 	defer peer.Close()
-	outPath, err := r.buildNode(ctx, "node_a_sender", senderSource(r.port()))
+	outPath, err := r.buildNode(ctx, "node_a_sender", senderSource)
 	if err != nil {
 		return err
 	}
-	cmd, done, err := startNode(ctx, outPath)
+	cmd, done, err := r.startNode(ctx, outPath)
 	if err != nil {
 		return err
 	}
 	_ = cmd
+	if _, err := nodeEpoch(peer); err != nil {
+		return err
+	}
 	seen := map[actorwire.FrameType]bool{}
 	deadline := time.Now().Add(3 * time.Second)
 	for len(seen) < 4 && time.Now().Before(deadline) {
@@ -371,27 +382,30 @@ func (r *smokeRunner) runSenderCase(ctx context.Context) error {
 func (r *smokeRunner) runInboundCase(
 	ctx context.Context,
 	caseName, nodeName string,
-	source func(int) string,
+	source string,
 	frame actorwire.Frame,
 ) error {
 	peerID := r.allocPeerNodeID()
 	frame.SourceNodeID = peerID
-	peer, err := r.connectPeer(peerID)
+	peer, err := r.registerPeer(peerID, actorwire.RelayHelloTag)
 	if err != nil {
 		return err
 	}
 	defer peer.Close()
-	outPath, err := r.buildNode(ctx, nodeName, source(r.port()))
+	outPath, err := r.buildNode(ctx, nodeName, source)
 	if err != nil {
 		return err
 	}
-	_, done, err := startNode(ctx, outPath)
+	_, done, err := r.startNode(ctx, outPath)
 	if err != nil {
 		return err
 	}
-	res, err := r.sendUntilNodeExits(peer, done, frame)
-	if err != nil {
+	if err := sendToNode(peer, frame); err != nil {
 		return err
+	}
+	res := <-done
+	if res.err != nil {
+		return fmt.Errorf("%s failed: %w output=%q", nodeName, res.err, res.output)
 	}
 	r.countFrame(frame.Type)
 	r.recordCase(caseName, res.exitCode, 1)
@@ -401,62 +415,43 @@ func (r *smokeRunner) runInboundCase(
 
 func (r *smokeRunner) runNodeDownCase(ctx context.Context) error {
 	peerID := r.allocPeerNodeID()
-	peer, err := r.connectPeer(peerID)
+	peer, err := r.registerPeer(peerID, actorwire.RelayHelloTag)
 	if err != nil {
 		return err
 	}
 	defer peer.Close()
-	outPath, err := r.buildNode(ctx, "node_down_status", nodeDownSource(r.port()))
+	source := fmt.Sprintf(nodeDownSource, peerID)
+	outPath, err := r.buildNode(ctx, "node_down_status", source)
 	if err != nil {
 		return err
 	}
-	_, done, err := startNode(ctx, outPath)
+	_, done, err := r.startNode(ctx, outPath)
 	if err != nil {
 		return err
 	}
-	frames := []actorwire.Frame{
-		{
-			Type:         actorwire.FrameSendI32,
-			SourceNodeID: peerID,
-			DestNodeID:   1,
-			SequenceID:   201,
-			Payload:      []int32{7},
-		},
-		{
-			Type:         actorwire.FrameNodeDown,
-			SourceNodeID: peerID,
-			DestNodeID:   1,
-			SequenceID:   202,
-			Status:       actorwire.StatusNodeUnavailable,
-		},
+	if err := sendToNode(peer, actorwire.Frame{
+		Type: actorwire.FrameSendI32, SourceNodeID: peerID, DestNodeID: 1,
+		SequenceID: 201, Payload: []int32{7},
+	}); err != nil {
+		return err
 	}
-	var res processResult
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		for _, frame := range frames {
-			_ = writeFrame(peer, frame)
-		}
-		select {
-		case res = <-done:
-			for _, frame := range frames {
-				r.countFrame(frame.Type)
-			}
-			if res.err != nil {
-				return fmt.Errorf(
-					"node-down case failed: %w output=%q",
-					res.err,
-					res.output,
-				)
-			}
-			r.recordCase("missing-node failure/status", res.exitCode, 1)
-			r.recordProcess("node-down-status", outPath, res)
-			return nil
-		case <-time.After(50 * time.Millisecond):
-			if time.Now().After(deadline) {
-				return errors.New("node-down case timed out")
-			}
-		}
+	reply, err := readFrame(peer)
+	if err != nil || reply.Type != actorwire.FrameSendI32 {
+		return fmt.Errorf("node-down handshake: %v (%v)", reply, err)
 	}
+	// Only the broker may announce the loss of a peer.
+	if err := peer.Close(); err != nil {
+		return err
+	}
+	res := <-done
+	if res.err != nil {
+		return fmt.Errorf("node-down case failed: %w output=%q", res.err, res.output)
+	}
+	r.countFrame(actorwire.FrameSendI32)
+	r.countFrame(reply.Type)
+	r.recordCase("missing-node failure/status", res.exitCode, 1)
+	r.recordProcess("node-down-status", outPath, res)
+	return nil
 }
 
 func (r *smokeRunner) runTaskCancelJoinCase(ctx context.Context) error {
@@ -580,7 +575,7 @@ func (r *smokeRunner) runMalformedRawFrameCase(
 	if err != nil {
 		return err
 	}
-	if err := r.writeRawBrokerFrame(mutate(raw)); err != nil {
+	if err := r.writeRawBrokerFrame(frame.SourceNodeID, mutate(raw)); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	r.expectedDecodeErrors++
@@ -596,7 +591,7 @@ func (r *smokeRunner) runDuplicateNodeCase() error {
 	}
 	defer primary.Close()
 
-	duplicate, err := net.DialTimeout("tcp", r.broker.addr, 2*time.Second)
+	duplicate, err := r.dialPeer(peerID)
 	if err != nil {
 		return err
 	}
@@ -681,8 +676,8 @@ func (r *smokeRunner) runMissingNodeAfterBrokerCloseCase(addr string) error {
 	return nil
 }
 
-func (r *smokeRunner) writeRawBrokerFrame(data []byte) error {
-	conn, err := net.DialTimeout("tcp", r.broker.addr, 2*time.Second)
+func (r *smokeRunner) writeRawBrokerFrame(nodeID uint16, data []byte) error {
+	conn, err := r.dialPeer(nodeID)
 	if err != nil {
 		return err
 	}
@@ -709,34 +704,33 @@ func (r *smokeRunner) allocPeerNodeID() uint16 {
 	return id
 }
 
-func (r *smokeRunner) sendUntilNodeExits(
-	conn net.Conn,
-	done <-chan processResult,
-	frame actorwire.Frame,
-) (processResult, error) {
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		_ = writeFrame(conn, frame)
-		select {
-		case res := <-done:
-			if res.err != nil {
-				return res, fmt.Errorf(
-					"node process failed: %w output=%q",
-					res.err,
-					res.output,
-				)
-			}
-			return res, nil
-		case <-time.After(50 * time.Millisecond):
-			if time.Now().After(deadline) {
-				return processResult{}, errors.New("node process timed out")
-			}
-		}
+func nodeEpoch(conn net.Conn) (int32, error) {
+	member, err := readFrame(conn)
+	if err != nil {
+		return 0, err
 	}
+	if member.Type != actorwire.FrameMemberUp || member.SourceNodeID != 1 ||
+		len(member.Payload) != 1 || member.Payload[0] <= 0 {
+		return 0, fmt.Errorf("unexpected node membership: %v", member)
+	}
+	return member.Payload[0], nil
+}
+
+func sendToNode(conn net.Conn, frame actorwire.Frame) error {
+	epoch, err := nodeEpoch(conn)
+	if err != nil {
+		return err
+	}
+	frame.Status = epoch<<16 | 1
+	return writeFrame(conn, frame)
 }
 
 func (r *smokeRunner) connectPeer(nodeID uint16) (net.Conn, error) {
-	conn, err := net.DialTimeout("tcp", r.broker.addr, 2*time.Second)
+	return r.registerPeer(nodeID, 0)
+}
+
+func (r *smokeRunner) registerPeer(nodeID uint16, tag int32) (net.Conn, error) {
+	conn, err := r.dialPeer(nodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -744,6 +738,7 @@ func (r *smokeRunner) connectPeer(nodeID uint16) (net.Conn, error) {
 		Type:         actorwire.FrameHello,
 		SourceNodeID: nodeID,
 		DestNodeID:   nodeID,
+		Tag:          tag,
 	}
 	if err := writeFrame(conn, hello); err != nil {
 		_ = conn.Close()
@@ -790,12 +785,6 @@ func (r *smokeRunner) buildNode(
 		return "", fmt.Errorf("build %s: %w", name, err)
 	}
 	return outPath, nil
-}
-
-func (r *smokeRunner) port() int {
-	_, portRaw, _ := net.SplitHostPort(r.broker.addr)
-	port, _ := strconv.Atoi(portRaw)
-	return port
 }
 
 func (r *smokeRunner) recordProcess(name string, path string, res processResult) {
@@ -876,11 +865,11 @@ func (r *smokeRunner) writeReport(ctx context.Context) error {
 		Target:         "linux-x64",
 		Host:           "linux-x64",
 		Runtime:        "actornet",
-		Transport:      "loopback-tcp",
+		Transport:      "mtls-tls13",
 		GitHead:        head,
 		ArtifactHashes: "artifact-hashes.json",
 		Claims: []string{
-			"linux-x64 loopback tcp distributed actor runtime evidence",
+			"linux-x64 loopback mTLS distributed actor runtime evidence",
 		},
 		NonClaims: []string{
 			"no cluster membership",
@@ -944,12 +933,16 @@ func runCommand(ctx context.Context, name string, args ...string) error {
 	return nil
 }
 
-func startNode(
+func (r *smokeRunner) startNode(
 	ctx context.Context,
 	path string,
 ) (*exec.Cmd, <-chan processResult, error) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	cmd := exec.CommandContext(cctx, path)
+	cmd := exec.CommandContext(cctx, r.tetraPath, "actor-net", "node",
+		"--addr", r.broker.addr, "--server-name", "127.0.0.1",
+		"--tls-cert", r.credential("node.crt"), "--tls-key", r.credential("node.key"),
+		"--broker-ca", r.credential("ca"), "--broker-crl", r.credential("crl"),
+		"--", path)
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output
@@ -974,10 +967,12 @@ func runNode(
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, path)
-	output, err := cmd.CombinedOutput()
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	err := evidencestop.Run(cmd)
 	res := processResult{
 		exitCode: processExitCode(err),
-		output:   string(output),
+		output:   output.String(),
 		err:      err,
 	}
 	if cctx.Err() == context.DeadlineExceeded {
@@ -1063,8 +1058,7 @@ func frameTypeName(typ actorwire.FrameType) string {
 	}
 }
 
-func senderSource(port int) string {
-	return fmt.Sprintf(`
+const senderSource = `
 enum RemoteMsg:
     case ping(Int)
 
@@ -1073,9 +1067,14 @@ func worker() -> Int:
 
 func main() -> Int
 uses actors, runtime:
-    let connected: Int = core.actor_node_connect(1, %d)
+    let connected: Int = core.actor_node_connect(1, 0)
     if connected != 0:
         return 10 + connected
+    let deadline = core.deadline_ms(2000)
+    while core.actor_node_status(2) != 0:
+        if core.time_now_ms() > deadline:
+            return 19
+        let _wait = core.sleep_ms(5)
     let peer: actor = core.spawn_remote(2, "worker")
     let sent: Int = core.send(peer, 7)
     if sent != 7:
@@ -1087,28 +1086,24 @@ uses actors, runtime:
     if typed != 0:
         return 40 + typed
     return 0
-`, port)
-}
+`
 
-func recvI32Source(port int) string {
-	return fmt.Sprintf(`
+const recvI32Source = `
 func main() -> Int
 uses actors, runtime:
-    let connected: Int = core.actor_node_connect(1, %d)
+    let connected: Int = core.actor_node_connect(1, 0)
     if connected != 0:
         return 10 + connected
     let msg: Int = core.recv()
     if msg != 42:
         return 80 + msg
     return 0
-`, port)
-}
+`
 
-func recvTaggedSource(port int) string {
-	return fmt.Sprintf(`
+const recvTaggedSource = `
 func main() -> Int
 uses actors, runtime:
-    let connected: Int = core.actor_node_connect(1, %d)
+    let connected: Int = core.actor_node_connect(1, 0)
     if connected != 0:
         return 10 + connected
     var raw: actor.msg = core.recv_msg()
@@ -1117,18 +1112,16 @@ uses actors, runtime:
     if raw.value != 8:
         return 21
     return 0
-`, port)
-}
+`
 
-func recvTypedSource(port int) string {
-	return fmt.Sprintf(`
+const recvTypedSource = `
 enum RemoteMsg:
     case ping(Int, Int)
     case reset
 
 func main() -> Int
 uses actors, runtime:
-    let connected: Int = core.actor_node_connect(1, %d)
+    let connected: Int = core.actor_node_connect(1, 0)
     if connected != 0:
         return 10 + connected
     let msg: RemoteMsg = core.recv_typed<RemoteMsg>()
@@ -1139,29 +1132,28 @@ uses actors, runtime:
         return lhs + rhs
     case RemoteMsg.reset:
         return 90
-`, port)
-}
+`
 
-func nodeDownSource(port int) string {
-	return fmt.Sprintf(`
+const nodeDownSource = `
 func main() -> Int
 uses actors, runtime:
-    let connected: Int = core.actor_node_connect(1, %d)
+    let connected: Int = core.actor_node_connect(1, 0)
     if connected != 0:
         return 10 + connected
-    let before: Int = core.actor_node_status(1)
-    if before != 0:
-        return 20 + before
+    let peer = %d
     let msg: Int = core.recv()
     if msg != 7:
         return 40 + msg
-    let _poll: actor.recv_result_i32 = core.recv_poll()
-    let after: Int = core.actor_node_status(1)
-    if after == 1:
-        return 0
-    return 30 + after
-`, port)
-}
+    if core.actor_node_status(peer) != 0:
+        return 20
+    let _ack = core.send(core.sender(), 7)
+    let deadline = core.deadline_ms(2000)
+    while core.actor_node_status(peer) != 1:
+        if core.time_now_ms() > deadline:
+            return 30
+        let _wait = core.sleep_ms(5)
+    return 0
+`
 
 const taskCancelJoinSource = `
 func worker() -> Int:

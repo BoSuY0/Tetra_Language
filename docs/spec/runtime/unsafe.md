@@ -13,6 +13,23 @@ stays current. This registry describes safety policy only; target/backend suppor
 and is governed by the explicit target matrix below. An unsupported target rejects before backend
 emission; no unsafe operation is replaced by a compatibility fallback.
 
+### Channel internals
+
+Use the scoped channel API instead of these internal operations.
+`core.__channel_open_internal` requires `io, mem` and returns a channel handle.
+`core.__channel_control_internal` accesses the control words.
+`core.__channel_send_internal` and `core.__channel_receive_internal` return a Boolean.
+The last three operations require `mem`. All four require an unsafe block.
+
+### `core.string_view_u8_unchecked`
+
+This unsafe operation borrows the byte slice as a string without validating UTF-8.
+The view cannot outlive its backing storage.
+
+### `core.wasi_preview1`
+
+This unsafe WASI operation requires `io` and returns an `i32` status.
+
 ### `core.memrt_allocator`
 
 - Unsafe policy: always.

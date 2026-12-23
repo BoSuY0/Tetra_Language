@@ -19,7 +19,7 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 	control := t.TempDir()
 	producer := filepath.Join(control, "observe-test-all")
 	build := exec.Command("go", "build", "-p=1", "-buildvcs=false", "-o", producer,
-		"./tools/internal/repocmd/validate-test-all-summary")
+		"./tools/cmd/repo")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build original capture and sealer: %v\n%s", err, out)
@@ -27,13 +27,14 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 	helper := filepath.Join(control, "capture")
 	captureFixtureWrite(t, helper, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
+		`[[ "$1" == validate-test-all-summary ]] || exit 2; shift`,
 		`if [[ "$1 $2" == "capture-test-all seal-originals" ]]; then`,
 		"  [[ \"$3\" == --closed-report && -s \"$4/summary.toon\" && -s "+
 			"\"$4/shadow-capture/canonical-go-observation.json\" ]]",
 		`  [[ ! -v TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS ]]`,
 		`  printf '%s\n' "${!#}" >"$TETRA_FIXTURE_OWNER_SEAL_ARG"`,
 		`fi`,
-		`exec "$TETRA_FIXTURE_OWNER_PRODUCER" "$@"`,
+		`exec "$TETRA_FIXTURE_OWNER_PRODUCER" validate-test-all-summary "$@"`,
 	), 0o755)
 	for _, scenario := range []string{"v2", "v2-missing", "v2-refused", "v1-with-raw", "off"} {
 		t.Run(scenario, func(t *testing.T) {

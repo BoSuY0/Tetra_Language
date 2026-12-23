@@ -1,5 +1,11 @@
 // Bounded, request/reply service transport. One request in flight per actor.
 // Big-endian words: protocol, method, argument count, status, then up to 12 words.
+// Effects: io, link
+// ```tetra doctest
+// import lib.core.wire as wire
+// func sample(frame: borrow wire.Buffer) -> Int:
+//     return lib.core.econet.mesh.word(frame, 0)
+// ```
 module lib.core.econet.mesh
 
 import lib.core.net.socket as net

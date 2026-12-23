@@ -60,7 +60,7 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 	var native, regular []int
 	if placement == nil {
 		var err error
-		cores, err = cpuCores()
+		cores, err = exactTopology(opts.exactCores)
 		if err != nil {
 			return nil, err
 		}

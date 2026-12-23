@@ -60,12 +60,26 @@ func ClassifyPath(rel string) Classification {
 		class, reason = ClassEvidence, "local evidence path"
 	case strings.HasPrefix(lower, "docs/generated/") || strings.Contains(lower, "/generated/"):
 		class, reason = ClassGenerated, "generated path"
-	case strings.Contains(lower, "/testdata/") || strings.Contains(lower, "/fixtures/"):
+	case strings.HasPrefix(lower, "testdata/") && (ext == ".in" || ext == ".t4src") ||
+		strings.Contains(lower, "/testdata/") || strings.Contains(lower, "/fixtures/"):
 		class, reason = ClassFixture, "fixture path"
 	case strings.Contains(lower, "/archive/") || strings.Contains(lower, "/legacy/"):
 		class, reason = ClassArchive, "archive or legacy path"
-	case name == ".git" || name == ".gitignore" || name == ".dockerignore":
+	case name == ".git" || name == ".gitignore" || name == ".ignore" ||
+		name == ".gitattributes" || ext == ".dockerignore":
 		class, reason = ClassWorkflowOrConfig, "ignore/config file"
+	case name == "Kbuild" || name == "Cargo.lock" || ext == ".dockerfile" ||
+		ext == ".conf" || ext == ".config" || ext == ".fragment" || ext == ".workspace" ||
+		ext == ".list" || ext == ".sha256":
+		class, reason = ClassWorkflowOrConfig, "build, dependency or verification input"
+	case strings.HasPrefix(lower, "tetra-compiler/seed/") && ext == ".gz" ||
+		strings.HasPrefix(lower, "tetra-compiler/runtime/") && ext == ".index" ||
+		strings.HasPrefix(lower, "packages/tetra-surface/objects/") && (ext == ".o" || ext == ".tobj"):
+		class, reason = ClassGenerated, "compiler seed, verified index or runtime object"
+	case strings.HasPrefix(lower, "editors/") && (ext == ".png" || ext == ".svg"):
+		class, reason = ClassProduction, "editor artwork"
+	case ext == ".tdx" || ext == ".t4src":
+		class, reason = ClassProduction, "Tetra application or portable source"
 	case strings.HasPrefix(lower, ".github/") ||
 		ext == ".yml" ||
 		ext == ".yaml" ||
@@ -81,6 +95,8 @@ func ClassifyPath(rel string) Classification {
 	case ext == ".tetra" || ext == ".t4" || ext == ".capsule" || ext == ".toon":
 		class, reason = ClassProduction, "Tetra source"
 	case ext == ".py" ||
+		ext == ".zig" || ext == ".s" || ext == ".inc" || ext == ".tmpl" ||
+		ext == ".scm" || ext == ".vert" || ext == ".frag" ||
 		ext == ".c" ||
 		ext == ".h" ||
 		ext == ".ld" ||

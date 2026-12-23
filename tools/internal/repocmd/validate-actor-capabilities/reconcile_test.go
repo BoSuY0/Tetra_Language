@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 type reconcileFixture struct {
@@ -17,9 +19,30 @@ type reconcileFixture struct {
 	graph   map[string]any
 }
 
+func reconcileRoot(t *testing.T) string {
+	t.Helper()
+	root := releasefixture.Root(t, "lineage", "actors")
+	releasefixture.Copy(t, repoRoot(t), root,
+		actorDefaultTaskRegistry, actorDefaultReportRegistry,
+		"docs/contracts/actors/actor-capability-manifest.v1.json",
+		"docs/architecture/actor_runtime_v1.md",
+		"docs/architecture/actor_runtime_integrated_v1.md",
+		"docs/architecture/actor_distribution_v1.md",
+		"docs/architecture/actor_language_api_v1.md",
+		"docs/architecture/actor_relations_supervision_v1.md",
+		"docs/architecture/actor_wire_v1.md",
+		"docs/architecture/actor_task_composite_layout_v1.md",
+		"docs/architecture/surface_text_editing_v1.md",
+		"docs/architecture/security_privacy_v1.md",
+		"docs/contracts/security/privacy-token-abi.v1.json",
+		"docs/contracts/security/privacy-purpose-registry.v1.json",
+	)
+	return root
+}
+
 func newReconcileFixture(t *testing.T) *reconcileFixture {
 	t.Helper()
-	root := repoRoot(t)
+	root := reconcileRoot(t)
 	return &reconcileFixture{
 		t:       t,
 		root:    root,
@@ -141,7 +164,7 @@ func TestReconcileAcceptsRepository(t *testing.T) {
 }
 
 func TestReconcileDefaultsFindNewestGraph(t *testing.T) {
-	root := repoRoot(t)
+	root := reconcileRoot(t)
 	summary, err := reconcileActorContracts(reconcileOptions{
 		Root:         root,
 		ManifestPath: filepath.Join(root, "docs/contracts/actors/actor-capability-manifest.v1.json"),

@@ -1005,14 +1005,14 @@ var validDistributedActorSubreport = strings.Join([]string{
 	"  \"target\": \"linux-x64\",",
 	"  \"host\": \"linux-x64\",",
 	"  \"runtime\": \"actornet\",",
-	"  \"transport\": \"loopback-tcp\",",
+	"  \"transport\": \"mtls-tls13\",",
 	"  \"git_head\": \"e2c19b8ee276158f8eb2c54cf61e11bd84952893\",",
 	"  \"artifact_hashes\": \"artifact-hashes.json\",",
-	("  \"claims\": [\"linux-x64 loopback tcp distributed actor runtime evide" +
+	("  \"claims\": [\"linux-x64 loopback mTLS distributed actor runtime evide" +
 		"nce\"],"),
 	("  \"nonclaims\": [\"no cluster membership\",\"no reconnect/retry producti" +
 		"on\",\"no non-linux distributed actor runtime support\"],"),
-	("  \"broker\": {\"runtime\":\"actornet\",\"transport\":\"loopback-tcp\",\"l" +
+	("  \"broker\": {\"runtime\":\"actornet\",\"transport\":\"mtls-tls13\",\"l" +
 		"isten_addr\":\"127.0.0.1:47777\",\"accepted_connections\":8,\"routed_frame" +
 		"s\":5,\"dropped_frames\":3,\"decode_errors\":3,\"expected_decode_errors\":" +
 		"3,\"last_error\":\"actor wire: invalid slot count: 9\"},"),

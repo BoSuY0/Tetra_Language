@@ -100,6 +100,11 @@ func deriveRemoteShapeV1(types []reflect.Type) []remoteShapeRowV1 {
 		}
 		for fieldIndex := 0; fieldIndex < astType.NumField(); fieldIndex++ {
 			field := astType.Field(fieldIndex)
+			// Only shader lowering uses Comptime. Remote v1 represents runtime branches.
+			if astType == reflect.TypeOf(IfStmt{}) && field.Name == "Comptime" &&
+				field.Type == reflect.TypeOf(false) && field.Tag.Get("json") == ",omitempty" {
+				continue
+			}
 			row.Fields = append(row.Fields, remoteShapeFieldV1{
 				Name: field.Name, GoType: remoteTypeNameV1(field.Type),
 			})
@@ -126,6 +131,9 @@ func readRemoteJSONV1(t *testing.T, name string, target any) {
 }
 
 func TestRemoteEntryProjectionCurrentASTAndGoldens(t *testing.T) {
+	if field, ok := reflect.TypeOf(IfStmt{}).FieldByName("Comptime"); !ok || field.Index[0] != 4 {
+		t.Fatal("shader-only IfStmt.Comptime field changed")
+	}
 	var programs remoteProgramsV1
 	readRemoteJSONV1(t, "remote-semantic-ir-validator-programs.v1.json", &programs)
 	derived := deriveRemoteShapeV1(remoteASTTypesV1())

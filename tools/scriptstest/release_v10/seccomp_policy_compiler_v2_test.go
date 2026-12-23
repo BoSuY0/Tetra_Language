@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"tetra_language/tools/internal/seccompc"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func seccompV2Literal(value uint64) seccompc.Scalar {
@@ -839,13 +841,7 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 
 func seccompV2Bundle(t *testing.T) (*seccompc.Template, []byte, *seccompc.Bundle) {
 	t.Helper()
-	root := repoRoot(t)
-	schema, err := os.ReadFile(
-		filepath.Join(root, "docs/contracts/release/seccomp-policy-template.v3.schema.json"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	schema := releasefixture.MustRead(t, "seccomp-policy-template.v3.schema.json")
 	template, raw := seccompV2ConformanceTemplate(t)
 	bundle, err := seccompc.Compile(
 		raw,
@@ -922,7 +918,8 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 
 	compiler := filepath.Join(temporary, "compile-seccomp-policy")
 	command = exec.Command(
-		"go", "build", "-buildvcs=false", "-o", compiler, "./tools/cmd/compile-seccomp-policy",
+		"go", "build", "-buildvcs=false", "-o", compiler,
+		"./tools/scriptstest/release_v10/testdata/compile-seccomp-policy",
 	)
 	command.Dir = root
 	if output, err := command.CombinedOutput(); err != nil {
@@ -1199,7 +1196,7 @@ else: raise SystemExit("superseded cap passed")`,
 
 func TestSeccompPolicyCompilerV2ContractSchemasClosedDraft202012(t *testing.T) {
 	t.Parallel()
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "control")
 	template, templateRaw, bundle := seccompV2Bundle(t)
 	policy, _, err := seccompc.BuildSyntheticResolvedPolicy(template, bundle, 5)
 	if err != nil {
@@ -1268,7 +1265,7 @@ bad=json.load(open(pairs[0][1],encoding="utf-8")); bad["extra"]=1
 try: store.validate(schemas[pairs[0][0]]["$id"],schemas[pairs[0][0]],bad,"negative")
 except m["ValidationError"]: pass
 else: raise SystemExit("closed schema accepted an extra root member")`,
-		"scripts/release/v1_0/validate-v1-roadmap.py",
+		stagedValidatorPath(t),
 	}
 	for _, instance := range instances {
 		path := filepath.Join(temporary, instance.name)

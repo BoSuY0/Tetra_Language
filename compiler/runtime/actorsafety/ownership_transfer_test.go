@@ -252,6 +252,8 @@ func TestTypedActorOwnershipTransferCoverageRequiresRaceSafetyMatrix(t *testing.
 		"compiler/tests/ownership/actor_task/actor_task_ownership_test.go",
 		"compiler/runtime/actorsafety/sendability_test.go",
 		"compiler/sema/semantics/semantics_suite_test.go",
+		"compiler/sema/semantics/memory_boundary_handoff_test.go",
+		"TestMemoryBoundaryHandoffAuditCoversP10PlanRows",
 	} {
 		if !strings.Contains(matrix.Evidence, want) {
 			t.Fatalf(

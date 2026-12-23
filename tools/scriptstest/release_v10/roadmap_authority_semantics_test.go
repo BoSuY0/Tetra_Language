@@ -14,10 +14,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestRoadmapAuthoritySemanticOwnerAndDispatchParity(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap")
 	graphRaw := mustReadRoadmapAuthority(t, root,
 		"docs/contracts/release/v1-roadmap-task-graph.v1.json")
 	taskIORaw := mustReadRoadmapAuthority(t, root,

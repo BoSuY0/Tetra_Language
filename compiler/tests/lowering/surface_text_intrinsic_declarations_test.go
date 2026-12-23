@@ -19,6 +19,7 @@ func TestCoreSurface2SmokeRequiresExplicitArenaAndRunsV1(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"cli",
 		"core",
 		"surface",
 		"core_surface2_smoke.tetra",
@@ -42,6 +43,7 @@ func TestSurfaceTextIntrinsicDeclarationsHaveNoPhysicalBodyV1(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"cli",
 		"core",
 		"surface",
 		"core_surface2_smoke.tetra",

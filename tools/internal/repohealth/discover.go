@@ -49,6 +49,16 @@ func DiscoverFiles(cwd string, cfg DiscoverConfig) ([]DiscoveredFile, error) {
 			if HasPathPrefix(rel, cfg.ExcludePaths) {
 				return nil
 			}
+			// WalkDir does not descend through links. Do not read a directory as a file.
+			if entry.Type()&fs.ModeSymlink != 0 {
+				target, err := os.Stat(path)
+				if err != nil {
+					return err
+				}
+				if target.IsDir() {
+					return nil
+				}
+			}
 			if cfg.IncludeFile != nil {
 				include, err := cfg.IncludeFile(path, rel)
 				if err != nil {

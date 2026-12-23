@@ -1,3 +1,4 @@
+// Effects: alloc, io, mem
 // Duration, clocks, and UTC formatting.
 // ```tetra doctest
 // func time_doctest() -> Int:

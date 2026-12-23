@@ -1,4 +1,9 @@
 // Field arithmetic modulo 2^255 - 19 for Edwards25519.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.field25519.ELEMENT_BYTES
+// ```
 module lib.core.crypto.field25519
 
 pub struct Element:

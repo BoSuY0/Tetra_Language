@@ -12,7 +12,7 @@ import (
 )
 
 func TestTypedLauncherSourceDigest(t *testing.T) {
-	original, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "compiler", "internal",
+	original, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "compiler", "tests",
 		"testkit", "native_rss_filter_launcher_v10c_linux_amd64.go"))
 	if err != nil {
 		t.Fatal(err)

@@ -119,7 +119,7 @@ func TestEcoCapsuleFixtureMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureDir := filepath.Join(root, "cli", "cmd", "tetra", "testdata", "eco_capsules", "matrix")
+	fixtureDir := filepath.Join(root, "cli/internal/cmd/testdata/eco_capsules/matrix")
 	tests := []struct {
 		name    string
 		files   []string
@@ -213,8 +213,8 @@ func TestEcoLockFixtureRejectsGraphHashMismatch(t *testing.T) {
 	lock := filepath.Join(
 		root,
 		"cli",
+		"internal",
 		"cmd",
-		"tetra",
 		"testdata",
 		"eco_capsules",
 		"matrix",

@@ -232,29 +232,15 @@ func (r *smokeRunner) runCheckedInExamples(ctx context.Context) error {
 		expectedExit int
 	}{
 		{
-			path: filepath.Join(
-				"examples",
-				"core",
-				"memory",
-				"core_memory_smoke.tetra",
-			),
+			path:         filepath.FromSlash("examples/cli/core/memory/core_memory_smoke.tetra"),
 			expectedExit: 42,
 		},
 		{
-			path: filepath.Join(
-				"examples",
-				"memory",
-				"ownership",
-				"ownership_smoke.tetra",
-			),
+			path:         filepath.FromSlash("examples/cli/memory/ownership/ownership_smoke.tetra"),
 			expectedExit: 42,
 		},
 		{
-			path: filepath.Join(
-				"examples",
-				"flow",
-				"flow_unsafe_cap_mem_smoke.tetra",
-			),
+			path:         filepath.FromSlash("examples/cli/flow/flow_unsafe_cap_mem_smoke.tetra"),
 			expectedExit: 42,
 		},
 	}
@@ -883,6 +869,8 @@ func (r *smokeRunner) runSmallHeapAllocationBenchmark(ctx context.Context) error
 		"build",
 		"--target",
 		"linux-x64",
+		// This benchmark measures the v0 process bump allocator, not the V2 heap.
+		"--legacy-memory-runtime",
 		"--emit-alloc-report",
 		"-o",
 		outPath,
@@ -891,7 +879,7 @@ func (r *smokeRunner) runSmallHeapAllocationBenchmark(ctx context.Context) error
 	r.recordProcess(
 		"small heap allocation benchmark build",
 		"benchmark",
-		r.tetraPath+" build --target linux-x64 --emit-alloc-report",
+		r.tetraPath+" build --target linux-x64 --legacy-memory-runtime --emit-alloc-report",
 		build,
 	)
 	if build.err != nil {
@@ -952,7 +940,7 @@ func (r *smokeRunner) runSmallHeapAllocationBenchmark(ctx context.Context) error
 		MeasuredValue:    measuredSyscalls,
 		ImprovementRatio: improvement,
 		Evidence: fmt.Sprintf(
-			("allocation report schema v2 estimates %d process_bump_small_heap_v0 " +
+			("legacy allocator: allocation report schema v2 estimates %d process_bump_small_heap_v0 " +
 				"allocation intents, %d bytes reserved, and %d estimated 64KiB chunk " +
 				"refill syscall(s) instead of %d mmap-per-allocation syscall(s); " +
 				"allocation_report_estimate only, not a runtime measurement or reuse claim"),

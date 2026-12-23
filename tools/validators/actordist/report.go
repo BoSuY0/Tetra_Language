@@ -103,10 +103,10 @@ func ValidateReport(raw []byte) error {
 			fmt.Sprintf("runtime is %q, want actornet", report.Runtime),
 		)
 	}
-	if report.Transport != "loopback-tcp" {
+	if report.Transport != "mtls-tls13" {
 		issues = append(
 			issues,
-			fmt.Sprintf("transport is %q, want loopback-tcp", report.Transport),
+			fmt.Sprintf("transport is %q, want mtls-tls13", report.Transport),
 		)
 	}
 	if !isHexGitHead(report.GitHead) {
@@ -170,10 +170,10 @@ func validateBroker(b BrokerReport) []string {
 			fmt.Sprintf("broker runtime is %q, want actornet", b.Runtime),
 		)
 	}
-	if b.Transport != "loopback-tcp" {
+	if b.Transport != "mtls-tls13" {
 		issues = append(
 			issues,
-			fmt.Sprintf("broker transport is %q, want loopback-tcp", b.Transport),
+			fmt.Sprintf("broker transport is %q, want mtls-tls13", b.Transport),
 		)
 	}
 	host, _, err := net.SplitHostPort(b.ListenAddr)

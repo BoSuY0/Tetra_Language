@@ -101,14 +101,14 @@ func validDistributedActorRuntimeReportJSON() []byte {
 	return []byte(("{\n  \"schema\": \"tetra.actors.distributed-runtime.v1\",\n  " +
 		"\"status\": \"pass\",\n  \"target\": \"linux-x64\",\n  \"host" +
 		"\": \"linux-x64\",\n  \"runtime\": \"actornet\",\n  \"transpor" +
-		"t\": \"loopback-tcp\",\n  \"git_head\": \"e2c19b8ee276158f8eb2" +
+		"t\": \"mtls-tls13\",\n  \"git_head\": \"e2c19b8ee276158f8eb2" +
 		"c54cf61e11bd84952893\",\n  \"artifact_hashes\": \"artifact-has" +
-		"hes.json\",\n  \"claims\": [\"linux-x64 loopback tcp distribut" +
+		"hes.json\",\n  \"claims\": [\"linux-x64 loopback mTLS distribut" +
 		"ed actor runtime evidence\"],\n  \"nonclaims\": [\n    \"no cl" +
 		"uster membership\",\n    \"no reconnect/retry production\",\n " +
 		"   \"no non-linux distributed actor runtime support\"\n  ],\n " +
 		" \"broker\": {\n    \"runtime\": \"actornet\",\n    \"transpor" +
-		"t\": \"loopback-tcp\",\n    \"listen_addr\": \"127.0.0.1:47777" +
+		"t\": \"mtls-tls13\",\n    \"listen_addr\": \"127.0.0.1:47777" +
 		"\",\n    \"accepted_connections\": 8,\n    \"routed_frames\": " +
 		"5,\n    \"dropped_frames\": 3,\n    \"decode_errors\": 3,\n   " +
 		" \"expected_decode_errors\": 3,\n    \"last_error\": \"actor w" +

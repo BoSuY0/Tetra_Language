@@ -104,18 +104,27 @@ func runSurfaceWebPage(t *testing.T, root string) string {
 		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
 	}
 	if runtime.GOOS == "linux" {
-		// Chromium places a Unix socket under TMPDIR. The Go test path can be too long.
-		cache, err := filepath.Abs(filepath.Join("..", "..", "..", "..", ".cache"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(cache, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("TMPDIR", cache)
 		angle := "vulkan"
-		if os.Getenv("TETRA_REAL_WEBGPU_SOFTWARE") == "1" {
+		// The headless adapter suite exercises WebGPU, WebGL2 and Canvas2D.
+		// Select Chromium's Vulkan driver as well as ANGLE: otherwise Dawn
+		// can pick an unavailable host GPU even when ANGLE uses SwiftShader.
+		icd := "/usr/lib/chromium/vk_swiftshader_icd.json"
+		if _, err := os.Stat(icd); os.IsNotExist(err) {
+			// The hosted chromium launcher points at the Google Chrome package.
+			icd = "/opt/google/chrome/vk_swiftshader_icd.json"
+		}
+		software := os.Getenv("TETRA_REAL_WEBGPU_SOFTWARE")
+		_, err := os.Stat(icd)
+		headless := os.Getenv("TETRA_REAL_WEBGPU_HEADED") != "1"
+		automatic := software == "" && headless && os.Getenv("TETRA_REAL_WEBGPU_E2E") != "1"
+		if err == nil && (software == "1" || automatic) {
+			t.Setenv("VK_DRIVER_FILES", icd)
+			t.Setenv("VK_ICD_FILENAMES", icd)
+			software = "1"
+		}
+		if software == "1" {
 			angle = "swiftshader"
+			args = append(args, "--use-vulkan=swiftshader", "--disable-accelerated-2d-canvas")
 		}
 		args = append(args, "--enable-features=Vulkan", "--use-angle="+angle,
 			"--disable-vulkan-surface", "--enable-unsafe-swiftshader")
@@ -375,6 +384,7 @@ async function run(backend) {
   canvas.style.cssText = "width:8px;height:8px;display:block";
   document.body.appendChild(canvas);
   let loaded, wrote = "", firstFrame = false, sentInput = false, captured = false, count = 0;
+  let inputFrames = 0;
   try {
     await new Promise(async (resolve, reject) => {
       try {
@@ -389,7 +399,8 @@ async function run(backend) {
             try {
               const app = loaded.instance.exports;
               assert(status === 0, "frame status " + status);
-              assert(app.web_adapter_backend() === backend, "unexpected backend");
+              assert(app.web_adapter_backend() === backend,
+                "expected backend " + backend + ", got " + app.web_adapter_backend());
               count++;
               if (count >= 2 && !firstFrame) {
                 firstFrame = true;
@@ -414,7 +425,10 @@ async function run(backend) {
                 assert(app.web_adapter_frames() >= 3 && wrote === "Ж", "frame/clipboard callback");
                 resolve();
               }
-              assert(count < 20, "missing input: " + app.web_adapter_observed());
+              // Frames continue while the first asynchronous readback is in flight.
+              if (sentInput && !captured) {
+                assert(++inputFrames < 20, "missing input: " + app.web_adapter_observed());
+              }
             } catch (error) {
               reject(error);
             }

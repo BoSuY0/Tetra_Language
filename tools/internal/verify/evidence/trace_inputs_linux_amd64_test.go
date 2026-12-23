@@ -152,6 +152,18 @@ func TestTraceInputTarget(t *testing.T) {
 	}
 	scratch, outside := os.Getenv("TETRA_TRACE_INPUT_SCRATCH"), os.Getenv("TETRA_TRACE_INPUT_OUTSIDE")
 	switch os.Getenv("TETRA_TRACE_INPUT_MODE") {
+	case "child":
+		dir := filepath.Join(scratch, "c")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "f")
+		if err := os.WriteFile(path, []byte("value"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != "value" {
+			t.Fatalf("child read back %q: %v", data, err)
+		}
 	case "excluded":
 		createdDir := filepath.Join(scratch, "d")
 		if _, err := os.Stat(createdDir); !os.IsNotExist(err) {
@@ -196,9 +208,11 @@ func TestTraceInputTarget(t *testing.T) {
 		if _, err := os.Stat(childDir); !os.IsNotExist(err) {
 			t.Fatal("child directory was not initially absent")
 		}
-		child := exec.Command("/bin/sh", "-c", `mkdir "$1" && echo value >"$1/f" && cat "$1/f"`,
-			"sh", childDir)
-		if output, err := child.CombinedOutput(); err != nil || string(output) != "value\n" {
+		// Host mkdir can probe SELinux via statfs. Exercise only the child's
+		// create/write/read operations; keep refusing untracked filesystem probes.
+		child := exec.Command(os.Args[0], "-test.run=^TestTraceInputTarget$")
+		child.Env = append(os.Environ(), "TETRA_TRACE_INPUT_MODE=child")
+		if output, err := child.CombinedOutput(); err != nil || string(output) != "PASS\n" {
 			t.Fatalf("child-created inputs: %s, %v", output, err)
 		}
 		// A worktree's absolute path can exceed sockaddr_un.sun_path.

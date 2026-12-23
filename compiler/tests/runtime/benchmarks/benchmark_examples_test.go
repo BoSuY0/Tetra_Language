@@ -36,6 +36,7 @@ func TestBenchmarkExamplesCompileAndRun(t *testing.T) {
 			srcPath := testkit.RepoPath(
 				t,
 				"examples",
+				"cli",
 				"benchmarks",
 				filepath.FromSlash(name),
 			)
@@ -60,6 +61,7 @@ func BenchmarkBenchmarkExamplesBuild(b *testing.B) {
 			srcPath := testkit.RepoPath(
 				b,
 				"examples",
+				"cli",
 				"benchmarks",
 				filepath.FromSlash(name),
 			)
@@ -79,6 +81,7 @@ func BenchmarkBenchmarkExamplesRun(b *testing.B) {
 			srcPath := testkit.RepoPath(
 				b,
 				"examples",
+				"cli",
 				"benchmarks",
 				filepath.FromSlash(name),
 			)

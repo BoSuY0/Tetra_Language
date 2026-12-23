@@ -338,6 +338,7 @@ func TestOwnershipAuditDocumentSourceAvoidsGiantRows(t *testing.T) {
 		"..",
 		"..",
 		"..",
+		"..",
 		"docs",
 		"release",
 		"production",

@@ -63,17 +63,14 @@ func TestAsyncAuthorityPermitV3HasNoProductionCaller(t *testing.T) {
 		"ConsumeV5":                         true,
 	}
 	owners := map[string]map[string]int{
-		filepath.Join("internal", "linker", "linkcore", "async_authority_permit_v3.go"): {
+		filepath.Join("link", "linker", "linkcore", "async_authority_permit.go"): {
 			"asyncAuthorityJoinV3": 2, "asyncAuthorityClosedImageV3": 1,
 			"asyncAuthoritySealV3": 2, "consumeForAsyncV4": 1, "readyV4": 1,
-		},
-		filepath.Join("internal", "linker", "linkcore", "task_authority_final_v4.go"): {},
-		filepath.Join("internal", "linker", "linkcore", "async_authority_permit_v5.go"): {
 			"asyncAuthorityJoinV5": 2, "asyncAuthorityClosedImageV5": 1,
 			"asyncAuthoritySealV5": 2, "consumeForAsyncV5": 1, "readyV5": 1,
 			"issueAsyncV5": 1,
 		},
-		filepath.Join("internal", "linker", "linkcore", "task_authority_final_v5.go"): {
+		filepath.Join("link", "linker", "linkcore", "task_authority_final.go"): {
 			"useV5": 2,
 		},
 	}

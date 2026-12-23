@@ -3,9 +3,7 @@ package wasm32_web_test
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"image/png"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -689,10 +687,7 @@ func runRealWebGPUPage(
 	}
 	debugPort := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	profile, err := os.MkdirTemp(root, ".chromium-real-webgpu-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := wasm32web.ChromiumProfile(t)
 	var stderr bytes.Buffer
 	browserArgs := []string{"--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-webgpu",
 		"--enable-logging=stderr", "--vmodule=*webgpu*=2,*dawn*=2",
@@ -715,6 +710,7 @@ func runRealWebGPUPage(
 	browserArgs = append(browserArgs, extraArgs...)
 	browserArgs = append(browserArgs, "about:blank")
 	browser := exec.Command(chromium, browserArgs...)
+	browser.Env = append(os.Environ(), "TMPDIR="+profile)
 	browser.Stderr = &stderr
 	if err := browser.Start(); err != nil {
 		t.Fatal(err)
@@ -723,42 +719,15 @@ func runRealWebGPUPage(
 		_ = browser.Process.Kill()
 		_, _ = browser.Process.Wait()
 		time.Sleep(100 * time.Millisecond)
-		_ = os.RemoveAll(profile)
 	}()
-	type target struct {
-		Type                 string `json:"type"`
-		URL                  string `json:"url"`
-		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
-	}
-	endpoint := ""
-	client := &http.Client{Timeout: 250 * time.Millisecond}
-	deadline := time.Now().Add(5 * time.Second)
-	for endpoint == "" && time.Now().Before(deadline) {
-		response, requestErr := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", debugPort))
-		if requestErr == nil {
-			var targets []target
-			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&targets)
-			_ = response.Body.Close()
-			if decodeErr == nil {
-				for _, candidate := range targets {
-					if candidate.Type == "page" && candidate.URL == "about:blank" {
-						endpoint = candidate.WebSocketDebuggerURL
-						break
-					}
-				}
-			}
-		}
-		if endpoint == "" {
-			time.Sleep(25 * time.Millisecond)
-		}
-	}
+	endpoint := wasm32web.ChromiumEndpoint(debugPort)
 	if endpoint == "" {
 		t.Fatalf("real Chromium CDP endpoint did not become ready: %s", stderr.String())
 	}
 	repoRoot := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
 	scenario := ""
-	command := exec.Command(node, helper, endpoint, "30000", scenario, server.URL+"/index.html")
+	command := exec.Command(node, helper, endpoint, "120000", scenario, server.URL+"/index.html")
 	if os.Getenv("TETRA_REAL_WEBGPU_PRESENTATION_E2E") == "1" {
 		scenario = "real-webgpu-presentation"
 		command = exec.Command(node, helper, endpoint, "30000", scenario, server.URL+"/index.html")

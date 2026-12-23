@@ -51,7 +51,7 @@ func assignMasks(jobs []shard, cfg configFile) error {
 // still being built. It keeps their CPUs free for later soak and own shards.
 func assignReservedMasks(jobs, reserved []shard, cfg configFile) error {
 	if settings := cfg.Packages[tetraMemoryPackage]; settings.exactMemory != nil {
-		cores, err := cpuCores()
+		cores, err := exactTopology(cfg.exactCores)
 		if err != nil {
 			return err
 		}

@@ -44,6 +44,8 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
           fi
           bash scripts/ci/check-new-file-names.sh "$BASE_SHA" HEAD
+      - name: Prepare Go cache and temporary directories
+        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
@@ -51,7 +53,6 @@ jobs:
       - name: Build and run native programs
         shell: bash
         run: |
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
           bash scripts/dev/bootstrap.sh
           bash scripts/ci/preflight-fast.sh --require-clean
           cmp ./tetra ./t
@@ -65,14 +66,93 @@ jobs:
             > "$RUNNER_TEMP/native-tests.json"
           TETRA_NATIVE_TEST_COMPILER="$PWD/tetra" go test -count=1 ./tools/internal/verify/native
           bash scripts/ci/standalone-cli.sh ./tetra
+  desktop-build:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [macos-arm64, macos-x64, windows-x64]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: "1.26.5"
+          cache: false
+      - name: Cross-build with the release compiler
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bash scripts/dev/bootstrap.sh
+          cmp ./tetra ./t
+          [[ $(./tetra version) == v1.0.0 ]]
+          python3 -B scripts/ci/native_smoke.py build "$TARGET" programs
+          if [[ "$TARGET" != macos-arm64 ]]; then
+            go run -buildvcs=false ./tools/cmd/repo smoke-report-to-checklist \
+              --validate-only --report programs/cross.json
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tetra-v1.0.0-${{ github.sha }}-programs-${{ matrix.target }}
+          path: programs/
+          if-no-files-found: error
+  desktop-native:
+    needs: desktop-build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: macos-arm64
+            report: macos-smoke.json
+          - os: macos-15-intel
+            target: macos-x64
+            report: macos-smoke.json
+          - os: windows-2022
+            target: windows-x64
+            report: windows-smoke.json
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/native_smoke.py
+            cli/internal/cmd/smoke.list
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: tetra-v1.0.0-${{ github.sha }}-programs-${{ matrix.target }}
+          path: programs
+      - name: Verify native execution
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          py=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; fi
+          "$py" -B scripts/ci/native_smoke.py run "$TARGET" programs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: tetra-v1.0.0-${{ github.sha }}-native-${{ matrix.target }}
+          path: ${{ matrix.report }}
+          if-no-files-found: error
   fast-go-linux:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       CGO_ENABLED: "0"
       GOAMD64: v1
       GOEXPERIMENT: nodwarf5
+      GOTOOLCHAIN: go1.26.5
       GOCACHE: ${{ github.workspace }}/.cache/go-build-fast-go
       GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-fast-go
     steps:
@@ -83,6 +163,8 @@ jobs:
             /*
             !/docs/contracts/release/
           sparse-checkout-cone-mode: false
+      - name: Prepare Go cache and temporary directories
+        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
@@ -90,7 +172,6 @@ jobs:
       - name: Frontend, CLI and bundled library tests
         shell: bash
         run: |
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
           # The full nightly suite also tests the complete Studio runtime.
           slow='TestNewSurfaceAppGeneratesSurface2Studio'
           go test ./lib ./compiler/frontend/syntax/... ./cli/... -p=4 -count=1 \
@@ -112,12 +193,15 @@ jobs:
       CGO_ENABLED: "0"
       GOAMD64: v1
       GOEXPERIMENT: nodwarf5
+      GOTOOLCHAIN: go1.26.5
       GOCACHE: ${{ github.workspace }}/.cache/go-build-nightly
       GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-nightly
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+      - name: Prepare Go cache and temporary directories
+        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
@@ -129,7 +213,6 @@ jobs:
           TETRA_MEMORY_SOAK_TIER: full
           TETRA_EXHAUSTIVE_SECCOMP_ORACLE: "1"
         run: |
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
           go test "$GO_PACKAGE" -p=4 -count=1 -timeout=3h
   container-build-linux:
     if: github.event_name == 'workflow_dispatch'
@@ -246,11 +329,11 @@ jobs:
             target: linux-x64
             canonical: true
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
@@ -260,7 +343,7 @@ jobs:
       - name: Test
         if: matrix.canonical
         shell: bash
-        run: bash scripts/ci/test.sh
+        run: bash scripts/ci/hosted-go-gate.sh bash scripts/ci/test.sh
         env:
           TETRA_CI_NATIVE_CLI: ./tetra
           TETRA_TEST_FRESH: "1"
@@ -374,17 +457,20 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
+      - name: Prepare hosted Go gate
+        run: bash scripts/ci/hosted-go-gate.sh --prepare
       - name: Quick stabilization wrapper
         shell: bash
         run: |
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-quick-ci -- \
+          xvfb-run -a \
+            bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-quick-ci -- \
             bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick
       - name: Upload quick test report
         if: always()
@@ -457,19 +543,22 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
-      - name: v0.4 stabilization wrapper
+      - name: Prepare hosted Go gate
+        run: bash scripts/ci/hosted-go-gate.sh --prepare
+      - name: v1.0.0 stabilization wrapper
         shell: bash
         env:
           TETRA_MEMORY_SOAK_TIER: full
         run: |
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci -- \
+          xvfb-run -a \
+            bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci -- \
             bash scripts/ci/test-all.sh \
               --stabilization --keep-going \
               --report-dir reports/ci-test-all-stabilization
@@ -515,9 +604,18 @@ jobs:
           cp reports/v1.0.0/targets.json reports/ci-release-v1.0.0-readiness/targets.json
           # Retest the inherited scope against fresh reports, preserving the historical audit.
           jq --arg version v1.0.0 '
+            {
+              "compiler/sema/semantics/semantics_checker.go":
+                "compiler/sema/semantics/world_check.go",
+              "compiler/sema/semantics/semantics_expressions.go":
+                "compiler/sema/semantics/expressions.go",
+              "docs/spec/v1_scope.md": "docs/spec/flow/v1_scope.md",
+              "docs/spec/stdlib.md": "docs/spec/standard_library/stdlib.md"
+            } as $moved |
             .release_version as $old |
             .release_version = $version |
             walk(if type == "string" then
+              ($moved[.] // .) |
               split("reports/" + $old + "/") | join("reports/" + $version + "/")
             else . end)
           ' docs/release/v0_4/data/v0_4_0_scope_decisions.json > reports/v1.0.0/scope.json
@@ -607,7 +705,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.5"
@@ -649,7 +747,7 @@ jobs:
           TETRA_MEMORY_SOAK_TIER: full
           TETRA_TEST_FRESH: "1"
         run: |
-          bash scripts/ci/test.sh
+          bash scripts/ci/hosted-go-gate.sh bash scripts/ci/test.sh
       - name: Docs and manifest
         shell: bash
         run: |
@@ -891,7 +989,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.26.5"
+          go-version: "1.26.12"
           check-latest: true
       - name: Install govulncheck
         shell: bash

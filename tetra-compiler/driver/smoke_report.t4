@@ -42,7 +42,12 @@ uses io:
         json.number("total", n)
     else:
         if t == 2 || t == 12:
-            doc.property("runner", runner.program(t))
+            // Name the runner only when it ran at least one case.
+            var i: Int = 0
+            while i < n && actuals[i] < 0:
+                i += 1
+            if i < n:
+                doc.property("runner", runner.program(t))
         json.field("host", "linux-x64")
         json.field("version", output.version())
     return json.boolean("islands_debug", debug)

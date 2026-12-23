@@ -1,4 +1,9 @@
 // Reusable barriers and once-only initialization. Link with cc and atomic.
+// Effects: io, link
+// ```tetra doctest
+// func sample(barrier: borrow lib.core.sync.primitives.Barrier) -> Int:
+//     return barrier.status
+// ```
 module lib.core.sync.primitives
 
 import lib.core.sync.futex as futex

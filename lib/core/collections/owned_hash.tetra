@@ -1,4 +1,9 @@
 // Robin Hood hashing for flat entries with a heap-owned key or value.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(map: borrow lib.core.collections.owned_hash.HashMap<Int, Int>) -> Int:
+//     return lib.core.collections.owned_hash.len<Int, Int>(map)
+// ```
 module lib.core.collections.owned_hash
 
 import lib.core.collections.hash as hash

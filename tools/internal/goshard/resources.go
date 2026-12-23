@@ -140,6 +140,13 @@ type cpuCore struct {
 	unknownTopology bool
 }
 
+func exactTopology(probe func() ([]*cpuCore, error)) ([]*cpuCore, error) {
+	if probe != nil {
+		return probe()
+	}
+	return cpuCores()
+}
+
 // cpuCores groups the allowed CPUs by core, in CPU-number order.
 func cpuCores() ([]*cpuCore, error) {
 	status, err := os.ReadFile("/proc/self/status")

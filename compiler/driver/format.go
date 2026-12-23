@@ -13,6 +13,10 @@ import (
 // FormatSource returns canonical Flow formatting for the supported v1 surface.
 func FormatSource(src []byte, filename string) ([]byte, error) {
 	entryledger.Unrecordable("FormatSource", "entry replay is not implemented")
+	return frontend.FormatWithErgonomics(src, filename, formatCoreSource)
+}
+
+func formatCoreSource(src []byte, filename string) ([]byte, error) {
 	return formatSourceWithInlineComments(src, filename, formatSourceWithoutInlineComments)
 }
 

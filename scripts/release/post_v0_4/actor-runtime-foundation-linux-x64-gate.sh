@@ -40,6 +40,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 GOAMD64=v1
+# At most two packages with two parallel native tests in each.
+export GOMAXPROCS=2
 gate_contract="scripts/release/post_v0_4/contracts/actor-runtime-foundation-linux-x64.json"
 source "$repo_root/scripts/release/surface/report-dir-guard.sh"
 if [[ -z "${GOCACHE:-}" ]]; then
@@ -129,7 +132,11 @@ manifest_artifact_row() {
 actor_gate_run() {
   local name="$1"
   shift
-  "$@" > "$log_dir/$name.log" 2>&1
+  "$@" > "$log_dir/$name.log" 2>&1 || {
+    local status=$?
+    tail -40 "$log_dir/$name.log" >&2
+    return "$status"
+  }
 }
 
 actor_gate_run distributed-actors-smoke \
@@ -139,16 +146,16 @@ actor_gate_run parallel-production-smoke \
   bash "$script_dir/parallel-production-linux-x64-smoke.sh" \
   --report-dir "$parallel_report_dir"
 actor_gate_run focused-actor-tests \
-  go test -buildvcs=false \
-  ./cli/cmd/tetra \
+  env CGO_ENABLED=0 go test -buildvcs=false \
+  ./cli/internal/cmd \
   ./compiler/tests/ownership \
   ./compiler/tests/ownership/actor_task \
-  ./compiler \
+  ./compiler/driver \
   -run 'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer' \
   -count=1
 actor_gate_run race-actor-slice \
-  go test -race -buildvcs=false \
-  ./compiler ./cli/internal/actornet \
+  env CGO_ENABLED=1 go test -race -buildvcs=false \
+  ./compiler/runtime/actorsrt ./cli/internal/actornet \
   -run 'Actor|Broker' \
   -count=1
 actor_gate_run validate-manifest \
@@ -189,17 +196,17 @@ $(manifest_command_row "," "parallel-production-smoke" \
   --report-dir "$parallel_report_dir")
 $(manifest_command_row "," "focused-actor-tests" \
   "logs/focused-actor-tests.log" \
-  go test -buildvcs=false \
-  ./cli/cmd/tetra \
+  env CGO_ENABLED=0 go test -buildvcs=false \
+  ./cli/internal/cmd \
   ./compiler/tests/ownership \
   ./compiler/tests/ownership/actor_task \
-  ./compiler \
+  ./compiler/driver \
   -run 'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer' \
   -count=1)
 $(manifest_command_row "," "race-actor-slice" \
   "logs/race-actor-slice.log" \
-  go test -race -buildvcs=false \
-  ./compiler ./cli/internal/actornet \
+  env CGO_ENABLED=1 go test -race -buildvcs=false \
+  ./compiler/runtime/actorsrt ./cli/internal/actornet \
   -run 'Actor|Broker' \
   -count=1)
 $(manifest_command_row "," "validate-manifest" \

@@ -483,6 +483,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 		filepath.Join(
 			root,
 			"examples",
+			"cli",
 			"core",
 			"memory",
 			"core_memory_negative_length_smoke.tetra",

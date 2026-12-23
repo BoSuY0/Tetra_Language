@@ -158,8 +158,8 @@ func TestTaskScopeAdmissionNativeV1HasNoProductionCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := filepath.Join(root, "internal", "buildruntime", "execkernel",
-		"task_scope_admission_native_v1.go")
+	owner := filepath.Join(root, "runtime", "buildruntime", "execkernel",
+		"task_scope_admission_native.go")
 	if _, err := os.Stat(owner); err != nil {
 		t.Fatalf("root %s does not hold the emitter: %v", root, err)
 	}

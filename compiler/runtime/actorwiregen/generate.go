@@ -150,7 +150,7 @@ func main() {
 		path string
 		data []byte
 	}{
-		{filepath.Join("..", "actorwire", "generated_v1.go"), goSource},
+		{filepath.Join("..", "actorwire", "generated.go"), goSource},
 		{
 			filepath.Join("..", "..", "..", "docs", "contracts", "actors", "actor-wire-v1.schema.json"),
 			schema,

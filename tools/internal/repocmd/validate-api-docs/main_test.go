@@ -10,8 +10,8 @@ import (
 
 func TestValidateAPIDocsAcceptsGeneratedShape(t *testing.T) {
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
-		"ra.api.v1alpha1\",\"api_hash\":\"sha256:6bb4b0eb4a5e074052e52e" +
-		"8f4587d7d611f8e469e98b33c4fcfa78ef965cdf2a\",\"module_count\":" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:c48f760dec64199a3caf81" +
+		"e66c56ac74e55718f134071aa9a858adfbdfbd3675\",\"module_count\":" +
 		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func main() -> Int uses io`" + `
 `
@@ -159,8 +159,8 @@ func TestValidateAPIDocsRejectsEntryBeforeSection(t *testing.T) {
 
 func TestValidateAPIDocsRejectsBrokenInternalLink(t *testing.T) {
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
-		"ra.api.v1alpha1\",\"api_hash\":\"sha256:6bb4b0eb4a5e074052e52e" +
-		"8f4587d7d611f8e469e98b33c4fcfa78ef965cdf2a\",\"module_count\":" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:c48f760dec64199a3caf81" +
+		"e66c56ac74e55718f134071aa9a858adfbdfbd3675\",\"module_count\":" +
 		"1,\"entry_count\":1} -->\n\nSee [missing](#missing-section).\n" +
 		"\n## examples/cli/flow/flow_hello.tetra\n\n### Functions\n\n- ") + "`func main() -> Int uses io`" + `
 `
@@ -180,7 +180,7 @@ func runAPIDocsValidator(t *testing.T, docs string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(docs), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--docs", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-api-docs", "--docs", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

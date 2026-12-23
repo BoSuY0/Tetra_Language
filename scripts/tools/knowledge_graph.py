@@ -13,6 +13,7 @@ import mmap
 import os
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -38,7 +39,7 @@ SOURCE_INDEX_NAME = ".tetra-source-index.json"
 CHECK_RECEIPT_NAME = ".tetra-check-receipt.json"
 REPOSITORY_LINK_MANIFEST = "docs/contracts/knowledge_graph_links.v1.json"
 REPOSITORY_LINK_ORIGIN = "repository-link"
-CHECK_RECEIPT_SCHEMA = 2
+CHECK_RECEIPT_SCHEMA = 4
 SOURCE_INDEX_SCHEMA = 3
 GRAPHIFY_VERSION = "0.9.33"
 CODEGRAPH_VERSION = "1.5.0"
@@ -365,6 +366,26 @@ def _state_from_json(value: object) -> GraphifyState | None:
         return None
 
 
+def _tetra_command(root: Path) -> str:
+    configured = os.environ.get("GRAPHIFY_TETRA_BIN", "").strip()
+    if configured:
+        return configured
+    local = root / "tetra"
+    if not local.is_symlink() and local.is_file() and os.access(local, os.X_OK):
+        return shlex.quote(os.fspath(local.absolute()))
+    executable = shutil.which("tetra")
+    return shlex.quote(executable) if executable else ""
+
+
+def _compiler_binding(root: Path) -> dict[str, str | None]:
+    command = _tetra_command(root)
+    if not command:
+        return {"command": "go run ./cli/cmd/tetra"}
+    program = shlex.split(command)[0]
+    path = root / program if "/" in program else Path(shutil.which(program) or program)
+    return {"command": command, "sha256": _optional_sha256(path.resolve())}
+
+
 def _load_check_receipt(root: Path) -> GraphifyState | None:
     path = root / "graphify-out" / CHECK_RECEIPT_NAME
     try:
@@ -372,6 +393,8 @@ def _load_check_receipt(root: Path) -> GraphifyState | None:
             return None
         payload = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or payload.get("schemaVersion") != CHECK_RECEIPT_SCHEMA:
+            return None
+        if payload.get("tetraCompiler") != _compiler_binding(root):
             return None
         if payload.get("worktreeSha256") != _worktree_fingerprint(root):
             return None
@@ -388,6 +411,7 @@ def _write_check_receipt(root: Path, state: GraphifyState) -> bool:
     try:
         payload = {
             "schemaVersion": CHECK_RECEIPT_SCHEMA,
+            "tetraCompiler": _compiler_binding(root),
             "worktreeSha256": _worktree_fingerprint(root),
             "artifacts": _graph_artifact_binding(root),
             "graphify": asdict(state),
@@ -926,7 +950,9 @@ def _git_visible_graphify_detection(
         elif not stat.S_ISREG(metadata.st_mode):
             continue
         noise = noise_parent(path)
-        if noise is not None:
+        if noise is not None and not (
+            relative in tracked and path.suffix in {".tetra", ".t4"}
+        ):
             pruned_noise.add(os.fspath(noise) + os.sep)
             continue
         if policy.is_sensitive(path):
@@ -1420,6 +1446,8 @@ def _local_graphify_update(
     environment = dict(os.environ)
     environment.pop("GRAPHIFY_OUT", None)
     environment["GRAPHIFY_NO_TIPS"] = "1"
+    if compiler := _tetra_command(root):
+        environment["GRAPHIFY_TETRA_BIN"] = compiler
     _run(
         command,
         root,
@@ -1427,6 +1455,106 @@ def _local_graphify_update(
         route_output_to_stderr=machine_output,
     )
     return before != _optional_sha256(graph_path)
+
+
+def _short_id(key: str) -> str:
+    return "g_" + hashlib.blake2b(key.encode(), digest_size=10).hexdigest()
+
+
+def _tetra_id(prefix: str, identity: str) -> str:
+    # Keep public file and built-in anchors. The converter maps both ends of every
+    # edge through this function and rejects any repeated ID before returning.
+    if identity.startswith(("file::", "builtin::")):
+        from graphify.ids import make_id
+
+        return make_id(prefix, identity)
+    return _short_id(prefix + ":" + identity)
+
+
+def _configure_tetra_extractor() -> dict[str, Any]:
+    # These bindings live only in the pinned local-update subprocess.
+    from graphify import extract
+    from graphify.extractors import tetra
+
+    batch: dict[str, Any] = {}
+
+    def capture(paths: list[Path], root: Path, *, cache_root: Path) -> dict[str, Any]:
+        # Never reuse a file-only fallback or a batch from a different compiler.
+        tetra._corpus_paths = lambda _: paths
+        result = tetra.extract_tetra_batch(paths, root, cache_root=None)
+        stats = result["tetra"]
+        if stats["failed"] or result.get("error"):
+            raise RuntimeError(f"Tetra extraction failed: {result.get('error', stats)}")
+        # Graphify rewires effect references to similarly named non-Tetra nodes
+        # in place. Keep the compiler's endpoints separate from that pass.
+        for key in ("nodes", "edges"):
+            batch[key] = [dict(item) for item in result[key]]
+        print(f"Tetra: {stats['indexed']} indexed, {stats['failed']} fallback", file=sys.stderr)
+        return result
+
+    tetra.make_id = _tetra_id
+    extract.extract_tetra_batch = capture
+    return batch
+
+
+def _pack_graph(payload: dict[str, Any], batch: dict[str, Any]) -> None:
+    nodes = payload["nodes"]
+    links = payload["links"]
+    if batch:
+        # Graphify coalesces parallel references and drops some fileless effect
+        # nodes. Keep every compiler location and its exact endpoints instead.
+        ids = {node["id"] for node in nodes if node.get("language") == "tetra"}
+        ids.update(node["id"] for node in batch["nodes"])
+        nodes[:] = [node for node in nodes if node.get("language") != "tetra"]
+        links[:] = [
+            edge for edge in links
+            if edge["source"] not in ids or edge.get("_origin") == REPOSITORY_LINK_ORIGIN
+        ]
+        nodes.extend(dict(node, _origin="ast") for node in batch["nodes"])
+        links.extend(dict(edge, _origin="ast") for edge in batch["edges"])
+
+    # Long path-derived IDs repeat on each reference. Use the same deterministic
+    # encoding in isolated patches, even for references defined in other files.
+    def compact(key: str) -> str:
+        if len(key) <= 48 or key.startswith(("tetra_file_", "tetra_builtin_")):
+            return key
+        return _short_id(key)
+
+    seen: set[str] = set()
+    for node in nodes:
+        key = compact(node["id"])
+        if key in seen:
+            raise RuntimeError(f"duplicate graph ID: {key}")
+        seen.add(key)
+        node["id"] = key
+    for edge in links:
+        for field in ("source", "target", "_src", "_tgt"):
+            if field in edge:
+                edge[field] = compact(edge[field])
+        if edge.get("weight") == 1:
+            del edge["weight"]
+        if edge.get("confidence") == "EXTRACTED" and edge.get("confidence_score") == 1:
+            del edge["confidence_score"]
+    for item in payload.get("hyperedges", []):
+        for field in ("nodes", "members", "node_ids"):
+            if isinstance(item.get(field), list):
+                item[field] = [compact(key) for key in item[field]]
+    for items in (nodes, links):
+        for item in items:
+            # Graphify infers AST origin from a line number when the stamp is absent.
+            location = item.get("source_location") or ""
+            if item.get("_origin") == "ast" and re.match(r"^L\d", location):
+                del item["_origin"]
+
+
+def _pack_import(root: Path, batch: dict[str, Any]) -> None:
+    graph = _require_repo_file(root, root / "graphify-out/graph.json", "Graphify graph")
+    if graph.stat().st_size > GRAPH_COMPACTION_INPUT_LIMIT_BYTES:
+        raise RuntimeError("Graphify graph is too large for bounded local compaction")
+    payload = _read_json_object(graph, "Graphify graph")
+    _validate_graph_payload(payload)
+    _pack_graph(payload, batch)
+    _write_json_atomic(graph, payload, compact=True)
 
 
 def _internal_local_update(arguments: list[str]) -> int:
@@ -1452,10 +1580,11 @@ def _internal_local_update(arguments: list[str]) -> int:
             except ValueError as error:
                 raise RuntimeError(f"changed path is outside the repository: {raw}") from error
             targets.append(path)
+    _verify_graphify_runtime()
+    batch = _configure_tetra_extractor()
     if targets is not None:
         updated = _targeted_streaming_update(root, tuple(args.changed_path))
     else:
-        _verify_graphify_runtime()
         try:
             from graphify.watch import _rebuild_code
         except ImportError as error:
@@ -1466,6 +1595,12 @@ def _internal_local_update(arguments: list[str]) -> int:
             no_cluster=True,
             block_on_lock=True,
         )
+        if updated:
+            _pack_import(root, batch)
+            _stamp_local_coverage(root, tuple(
+                node["source_file"] for node in batch.get("nodes", [])
+                if node.get("type") == "file" and node.get("source_file")
+            ))
     if not updated:
         raise RuntimeError("Graphify local AST update failed")
     return 0
@@ -2270,6 +2405,7 @@ def _targeted_streaming_update(root: Path, sources: tuple[str, ...]) -> bool:
                     os.environ["GRAPHIFY_OUT"] = previous
             if not updated:
                 raise RuntimeError("targeted Graphify AST rebuild failed")
+            _pack_import(patch_root, {})
             patch_graph = patch_root / "graphify-out/graph.json"
             patch_manifest = patch_root / "graphify-out/manifest.json"
             patch_sources = load_graph_sources(patch_root)
@@ -2458,6 +2594,21 @@ def _exclusive_lock(path: Path) -> Iterator[None]:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+def _needs_id_migration(root: Path) -> bool:
+    receipt = root / "graphify-out" / CHECK_RECEIPT_NAME
+    if receipt.is_file() and not receipt.is_symlink():
+        try:
+            previous = _read_json_object(receipt, "Graphify receipt")
+            if (
+                previous.get("schemaVersion") == CHECK_RECEIPT_SCHEMA
+                and previous.get("tetraCompiler") == _compiler_binding(root)
+            ):
+                return False
+        except RuntimeError:
+            pass
+    return any(path.suffix in {".tetra", ".t4"} for path in load_manifest(root))
+
+
 def refresh(
     root: Path,
     machine_output: bool = False,
@@ -2469,7 +2620,15 @@ def refresh(
             current = collect_graphify_state(root, persist_source_index=True)
         graph_changed = False
         graph_compact = False
-        full_rebuild = not current.index_present
+        # A Tetra change can affect references in every other compilation unit.
+        full_rebuild = (
+            not current.index_present or current.graph_limit_exceeded
+            or _needs_id_migration(root)
+            or any(
+                path.endswith((".tetra", ".t4"))
+                for path in (*current.local_stale, *current.deleted)
+            )
+        )
         if full_rebuild:
             graph_changed = _local_graphify_update(
                 root,

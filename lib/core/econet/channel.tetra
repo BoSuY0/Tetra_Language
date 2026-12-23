@@ -1,5 +1,10 @@
 // Only the ingress crosses a process boundary. Each request owns one island;
 // sibling modules operate on native values without a second wire representation.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.econet.channel.result(42).value
+// ```
 module lib.core.econet.channel
 
 pub struct Reply:

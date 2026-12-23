@@ -841,6 +841,11 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 			runErr = leg.exact.quiet.complete()
 		}
 	} else {
+		if source, ok := executor.(interface {
+			shardMemory() (uint64, float64, error)
+		}); ok {
+			options.SetMemoryProbe(source.shardMemory)
+		}
 		runErr = goshard.Run(options)
 	}
 	result.Seconds = time.Since(started).Seconds()

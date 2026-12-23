@@ -37,6 +37,361 @@ generated docs run.
 
 ## Stable Module Choices
 
+- **Need:** RFC 4648 base64 with canonical padding
+  - **Import:** `import lib.core.base64 as base64`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Command-line argument parsing
+  - **Import:** `import lib.core.cli as cli`
+  - **Example:** `examples/cli/stdlib/owned_text.tetra`
+  - **Effects:** `mem`
+
+- **Need:** An ordered map
+  - **Import:** `import lib.core.collections.btree as btree`
+  - **Example:** `examples/cli/stdlib/production_collections.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Packed page storage shared by ordered maps
+  - **Import:** `import lib.core.collections.btree_pages as btree_pages`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `mem`
+
+- **Need:** A circular buffer with amortized constant-time insertion at either end
+  - **Import:** `import lib.core.collections.deque as deque`
+  - **Example:** `examples/cli/stdlib/production_collections.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Open addressing with Robin Hood insertion and backward-shift deletion
+  - **Import:** `import lib.core.collections.hash as hash`
+  - **Example:** `examples/cli/stdlib/owned_hash.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** A max heap that owns its elements
+  - **Import:** `import lib.core.collections.heap as heap`
+  - **Example:** `examples/cli/stdlib/owned_heap.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Ascending, in-place heap sort
+  - **Import:** `import lib.core.collections.order as order`
+  - **Example:** `examples/cli/stdlib/owned_heap.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Ordered entries with owned keys or values
+  - **Import:** `import lib.core.collections.owned_btree as owned_btree`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Robin Hood hashing for flat entries with a heap-owned key or value
+  - **Import:** `import lib.core.collections.owned_hash as owned_hash`
+  - **Example:** `examples/cli/stdlib/owned_hash.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Backing allocation for collections that own elements
+  - **Import:** `import lib.core.collections.storage as storage`
+  - **Example:** `examples/cli/stdlib/collection_growth.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** A vector backed by an owned slice
+  - **Import:** `import lib.core.collections.vector as vector`
+  - **Example:** `examples/cli/stdlib/collection_growth.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Shared authenticated encryption parameters
+  - **Import:** `import lib.core.crypto.aead as aead`
+  - **Example:** `examples/cli/stdlib/authenticated_encryption.tetra`
+  - **Effects:** `none`
+
+- **Need:** AES-256 encryption (FIPS 197)
+  - **Import:** `import lib.core.crypto.aes256 as aes256`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** AES-256-GCM with full tags and 96-bit nonces (NIST SP 800-38D)
+  - **Import:** `import lib.core.crypto.aes256_gcm as aes256_gcm`
+  - **Example:** `examples/cli/stdlib/authenticated_encryption.tetra`
+  - **Effects:** `none`
+
+- **Need:** ChaCha20-Poly1305 for the Linux x86-64 lane (RFC 8439)
+  - **Import:** `import lib.core.crypto.chacha20_poly1305 as chacha20_poly1305`
+  - **Example:** `examples/cli/stdlib/authenticated_encryption.tetra`
+  - **Effects:** `none`
+
+- **Need:** Deterministic Ed25519 signatures (RFC 8032)
+  - **Import:** `import lib.core.crypto.ed25519 as ed25519`
+  - **Example:** `examples/cli/stdlib/ed25519.tetra`
+  - **Effects:** `io`
+
+- **Need:** Extended Edwards coordinates and the complete addition law from RFC 8032
+  - **Import:** `import lib.core.crypto.edwards25519 as edwards25519`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Field arithmetic modulo 2^255 - 19 for Edwards25519
+  - **Import:** `import lib.core.crypto.field25519 as field25519`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** GHASH for GCM
+  - **Import:** `import lib.core.crypto.ghash as ghash`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** HKDF-SHA-256 (RFC 5869)
+  - **Import:** `import lib.core.crypto.hkdf as hkdf`
+  - **Example:** `examples/cli/stdlib/crypto_digests.tetra`
+  - **Effects:** `io`
+
+- **Need:** Poly1305 for AEAD blocks padded to 16 bytes, using five 26-bit limbs
+  - **Import:** `import lib.core.crypto.poly1305 as poly1305`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Random byte buffers
+  - **Import:** `import lib.core.crypto.random as random`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
+- **Need:** Scalar arithmetic modulo the prime order of the Ed25519 base point
+  - **Import:** `import lib.core.crypto.scalar25519 as scalar25519`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Bounded raw spans used by native cryptographic primitives
+  - **Import:** `import lib.core.crypto.scratch as scratch`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** SHA-256 (FIPS 180-4), HMAC-SHA-256, and single-block PBKDF2-HMAC-SHA-256
+  - **Import:** `import lib.core.crypto.sha256 as sha256`
+  - **Example:** `examples/cli/stdlib/crypto_digests.tetra`
+  - **Effects:** `none`
+
+- **Need:** SHA-512 (FIPS 180-4) and HMAC-SHA-512, in the native Linux x86-64 lane
+  - **Import:** `import lib.core.crypto.sha512 as sha512`
+  - **Example:** `examples/cli/stdlib/crypto_digests.tetra`
+  - **Effects:** `none`
+
+- **Need:** Decode and construct service replies
+  - **Import:** `import lib.core.econet.channel as channel`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Bounded, request/reply service transport
+  - **Import:** `import lib.core.econet.mesh as mesh`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Text formatting
+  - **Import:** `import lib.core.fmt as fmt`
+  - **Example:** `examples/cli/stdlib/format.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Linux filesystem operations
+  - **Import:** `import lib.core.fs as fs`
+  - **Example:** `examples/cli/stdlib/buffered_io.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** Lexical helpers for NUL-terminated Unix pathnames
+  - **Import:** `import lib.core.fs.path as path`
+  - **Example:** `examples/cli/stdlib/buffered_io.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** Format an HTTP Date value (IMF-fixdate)
+  - **Import:** `import lib.core.http.date as date`
+  - **Example:** `examples/cli/stdlib/http_message.tetra`
+  - **Effects:** `io`
+
+- **Need:** HTTP/1.1 head writer
+  - **Import:** `import lib.core.http.encode as encode`
+  - **Example:** `examples/cli/stdlib/http_message.tetra`
+  - **Effects:** `none`
+
+- **Need:** Bounded HTTP/1.x parsing
+  - **Import:** `import lib.core.http.message as message`
+  - **Example:** `examples/cli/stdlib/http_message.tetra`
+  - **Effects:** `none`
+
+- **Need:** Read an HTTP/1.1 request line without allocating or checking any headers
+  - **Import:** `import lib.core.http.request_line as request_line`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Native HTTP/1.1 client and origin server sessions
+  - **Import:** `import lib.core.http.session as session`
+  - **Example:** `examples/cli/stdlib/http_session.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** TCP and TLS I/O for HTTP sessions
+  - **Import:** `import lib.core.http.transport as transport`
+  - **Example:** `examples/cli/stdlib/http_session.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Buffered readers and writers with owned byte storage
+  - **Import:** `import lib.core.io.buffered as buffered`
+  - **Example:** `examples/cli/stdlib/buffered_io.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** A JSON document backed by input bytes and a caller-owned token table
+  - **Import:** `import lib.core.json.codec as codec`
+  - **Example:** `examples/cli/stdlib/https_json_client.tetra`
+  - **Effects:** `none`
+
+- **Need:** Read whitespace-separated JSON values in bounded chunks
+  - **Import:** `import lib.core.json.stream as stream`
+  - **Example:** `examples/cli/stdlib/json_stream.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** Slice API for the native JSON codec
+  - **Import:** `import lib.core.json.value as value`
+  - **Example:** `examples/cli/stdlib/data.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Exponential, logarithm, and power functions
+  - **Import:** `import lib.core.math.exponential as exponential`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Floating-point arithmetic and rounding
+  - **Import:** `import lib.core.math.real as real`
+  - **Example:** `examples/cli/stdlib/math_real.tetra`
+  - **Effects:** `none`
+
+- **Need:** Trigonometric functions for all finite binary64 arguments
+  - **Import:** `import lib.core.math.trigonometry as trigonometry`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Poll one Linux x86-64 descriptor against an absolute monotonic deadline
+  - **Import:** `import lib.core.net.poll as poll`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
+- **Need:** Linux x86-64 system DNS and numeric address resolution
+  - **Import:** `import lib.core.net.resolver as resolver`
+  - **Example:** `examples/cli/stdlib/environment_resolver.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Linux x86-64 sockets backed by syscalls
+  - **Import:** `import lib.core.net.socket as socket`
+  - **Example:** `examples/cli/stdlib/datagram_unix.tetra`
+  - **Effects:** `io`
+
+- **Need:** Owned process argument list
+  - **Import:** `import lib.core.os.argv as argv`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** Linux environment access in the system link lane
+  - **Import:** `import lib.core.os.environment as environment`
+  - **Example:** `examples/cli/stdlib/environment_resolver.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Process arguments and paths
+  - **Import:** `import lib.core.os as os`
+  - **Example:** `examples/cli/stdlib/files.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** PostgreSQL protocol 3.0 over verified TLS
+  - **Import:** `import lib.core.postgres.client as client`
+  - **Example:** `examples/cli/stdlib/https_json_server.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** PostgreSQL connection pooling
+  - **Import:** `import lib.core.postgres.pool as pool`
+  - **Example:** `examples/cli/stdlib/https_json_server.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** PostgreSQL SCRAM-SHA-256 client messages (RFC 5802 and RFC 7677)
+  - **Import:** `import lib.core.postgres.scram as scram`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
+- **Need:** Bounded stdout and stderr capture
+  - **Import:** `import lib.core.process.capture as capture`
+  - **Example:** `examples/cli/stdlib/process.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Linux x86-64 process creation
+  - **Import:** `import lib.core.process as process`
+  - **Example:** `examples/cli/stdlib/process.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Decimal to binary64 conversion with round-to-nearest, ties-to-even
+  - **Import:** `import lib.core.string.decimal_float as decimal_float`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** An owned UTF-8 buffer and UTF-8 decoding
+  - **Import:** `import lib.core.string as string`
+  - **Example:** `examples/cli/stdlib/data.tetra`
+  - **Effects:** `alloc, mem`
+
+- **Need:** UTF-8 scalar validation shared by slices and native wire buffers
+  - **Import:** `import lib.core.string.utf8 as utf8`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Linux private futex operations
+  - **Import:** `import lib.core.sync.futex as futex`
+  - **Example:** `examples/cli/stdlib/channel_contention.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** The wait and wake operations shared by both Linux futex implementations
+  - **Import:** `import lib.core.sync.futex_sys as futex_sys`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
+- **Need:** Futex locks for caller-owned shared cells
+  - **Import:** `import lib.core.sync.locks as locks`
+  - **Example:** `examples/cli/stdlib/synchronization.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Bounded multiple-producer channels
+  - **Import:** `import lib.core.sync.mpsc as mpsc`
+  - **Example:** `examples/cli/stdlib/channel_contention.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Storage for the owning MPSC channel
+  - **Import:** `import lib.core.sync.mpsc.ring as ring`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, io, mem`
+
+- **Need:** Bounded multiple-producer, single-consumer channel for Linux x86-64
+  - **Import:** `import lib.core.sync.mpsc.scoped as scoped`
+  - **Example:** `examples/cli/stdlib/scoped_channels.tetra`
+  - **Effects:** `alloc, capability, io, mem, tasks`
+
+- **Need:** Futex gate for the authenticated Linux x86-64 memory runtime
+  - **Import:** `import lib.core.sync.native_futex as native_futex`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, mem`
+
+- **Need:** Reusable barriers and once-only initialization
+  - **Import:** `import lib.core.sync.primitives as primitives`
+  - **Example:** `examples/cli/stdlib/synchronization.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Linux x86-64 system-link threads
+  - **Import:** `import lib.core.sync.thread as thread`
+  - **Example:** `examples/cli/stdlib/channel_contention.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** UTC calendar conversion
+  - **Import:** `import lib.core.time.calendar as calendar`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** TLS 1.3 through system OpenSSL
+  - **Import:** `import lib.core.tls as tls`
+  - **Example:** `examples/cli/stdlib/https_json_client.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Bounded byte storage and views
+  - **Import:** `import lib.core.wire as wire`
+  - **Example:** `examples/cli/stdlib/authenticated_encryption.tetra`
+  - **Effects:** `io`
+
 - **Need:** Actor status/result helpers
   - **Import:** `import lib.core.actors as actors`
   - **Example:** `examples/actors/core_actors_smoke.tetra`
@@ -50,7 +405,7 @@ generated docs run.
 - **Need:** Actor supervision strategy and restart-policy projections
   - **Import:** `import lib.core.actors.supervisor as supervisor`
   - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
-  - **Effects:** none
+  - **Effects:** `actors, io, runtime`
 
 - **Need:** Structured task payload failure projections
   - **Import:** `import lib.core.actors.task_payload_v1 as task_payload`
@@ -105,7 +460,7 @@ generated docs run.
 - **Need:** Time duration/status helpers
   - **Import:** `import lib.core.time as time`
   - **Example:** `examples/cli/core/platform/core_time_smoke.tetra`
-  - **Effects:** none
+  - **Effects:** `alloc, io, mem`
 
 - **Need:** Experimental Surface Block System data model
   - **Import:** `import lib.core.block as block`
@@ -120,7 +475,7 @@ generated docs run.
 - **Need:** Crypto interface helpers
   - **Import:** `import lib.core.crypto as crypto`
   - **Example:** `examples/cli/core/memory/core_crypto_smoke.tetra`
-  - **Effects:** `mem`
+  - **Effects:** `io, mem`
 
 - **Need:** JSON byte-buffer response helpers
   - **Import:** `import lib.core.json as json`
@@ -215,7 +570,7 @@ generated docs run.
 - **Need:** Surface 2 canonical CPU rendering
   - **Import:** `import lib.core.surface_renderer as renderer`
   - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
-  - **Effects:** `capability, mem`
+  - **Effects:** none
 
 - **Need:** Surface 2 immutable prepared raster-plan contract helpers
   - **Import:** `import lib.core.surface_prepared_raster_plan as raster_plan`
@@ -272,12 +627,12 @@ generated docs run.
 - **Need:** Capability-gated IO helpers
   - **Import:** `import lib.core.io as io`
   - **Example:** `examples/cli/core/platform/core_io_smoke.tetra`
-  - **Effects:** `capability, io, mmio`
+  - **Effects:** `capability, io, mem, mmio`
 
 - **Need:** Linux TCP socket client/server I/O helpers
   - **Import:** `import lib.core.net as net`
   - **Example:** `examples/cli/core/platform/core_net_smoke.tetra`
-  - **Effects:** `io, mem`
+  - **Effects:** `io, mem, runtime`
 
 - **Need:** Networking endpoint policy helpers
   - **Import:** `import lib.core.networking as networking`
@@ -364,7 +719,7 @@ Entries:
 - Need: Capability-gated IO helpers
   - Import: `import lib.core.io as io`
   - Example: `examples/cli/core/platform/core_io_smoke.tetra`
-  - Effects: `capability`, `io`, `mmio`
+  - Effects: `capability, io, mem, mmio`
 
 - Need: Test status helpers
   - Import: `import lib.core.testing as testing`
@@ -424,7 +779,7 @@ Entries:
 - Need: Linux TCP socket client/server I/O helpers
   - Import: `import lib.core.net as net`
   - Example: `examples/cli/core/platform/core_net_smoke.tetra`
-  - Effects: `io, mem`
+  - Effects: `io, mem, runtime`
 
 - Need: Networking endpoint policy helpers
   - Import: `import lib.core.networking as networking`
@@ -462,12 +817,12 @@ Entries:
 - Need: Time duration/status helpers
   - Import: `import lib.core.time as time`
   - Example: `examples/cli/core/platform/core_time_smoke.tetra`
-  - Effects: none
+  - Effects: `alloc, io, mem`
 
 - Need: Crypto interface helpers
   - Import: `import lib.core.crypto as crypto`
   - Example: `examples/cli/core/memory/core_crypto_smoke.tetra`
-  - Effects: `mem`
+  - Effects: `io, mem`
 
 - Need: Planned Tetra Surface host/frame/event wrappers
   - Import: `import lib.core.surface as surface`
@@ -1001,7 +1356,10 @@ boundary. This module promises deterministic endpoint policy helpers only.
 
 ### Networking Runtime Boundary
 
-Use `lib.core.networking` for endpoint policy and `lib.core.net` for Linux x86-64 TCP and epoll.
+`lib.core.networking` remains endpoint policy only. Use `lib.core.net` for Linux x86-64 TCP
+and epoll. The TechEmpower-compatible web stack uses `lib.core.http` for
+HTTP String and byte-buffer request-line routing, request-head framing, and response
+byte-buffer helpers.
 `lib.core.net.socket` also handles IPv6, UDP, and Unix sockets. `lib.core.net.resolver` looks up
 addresses with the system resolver.
 

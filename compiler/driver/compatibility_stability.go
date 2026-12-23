@@ -126,6 +126,7 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 	entryledger.Unrecordable(
 		"BuildP24CompatibilityStabilityV1Report", "entry replay is not implemented",
 	)
+	const driverTest = "go test ./compiler/driver -run 'P24CompatibilityStability' -count=1"
 	diagnosticWitness := buildP24CompatibilityDiagnosticWitness()
 	schemaWitness := buildP24CompatibilitySchemaWitness()
 	manifestWitness := buildP24CompatibilityManifestWitness()
@@ -163,7 +164,7 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 						"TETRA0001 and TETRA2001 compatibility."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24CompatibilityStability' -count=1",
+					driverTest,
 					"go test ./compiler/tests/frontend -run 'DiagnosticCodeRegistry|Diagnostic' -count=1",
 					"go test ./tools/internal/repocmd/validate-diagnostic -count=1",
 				},
@@ -190,7 +191,7 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 						"of silently accepting drift."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24CompatibilityStability' -count=1",
+					driverTest,
 					("go test ./tools/internal/repocmd/validate-manifest " +
 						"./tools/internal/repocmd/validate-diagnostic -count=1"),
 				},
@@ -242,7 +243,7 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 						"compatibility rules exist."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24CompatibilityStability' -count=1",
+					driverTest,
 					"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 				},
 				[]string{
@@ -265,7 +266,7 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 						"unless a security fix requires a documented exception."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24CompatibilityStability' -count=1",
+					driverTest,
 					"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 				},
 				[]string{
@@ -491,13 +492,13 @@ func buildP24CompatibilityDiagnosticWitness() CompatibilityStabilityV1Witness {
 
 func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 	paths := []string{
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
-		"compiler/driver/compiler_evidence_gates.go",
+		"compiler/driver/translation_validation.go",
+		"compiler/driver/fuzz_property_differential.go",
+		"compiler/driver/formal_core.go",
+		"compiler/driver/self_hosting_gate.go",
+		"compiler/driver/security_review_gate.go",
+		"compiler/driver/runtime_hardening.go",
+		"compiler/driver/compatibility_stability.go",
 		"compiler/driver/compiler_reports.go",
 		"compiler/driver/buildreports/types.go",
 		"compiler/driver/buildreports/layout.go",
@@ -510,13 +511,13 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 		path   string
 		schema string
 	}{
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.translation.validation.v2"},
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.fuzz.property.differential.v1"},
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.formal_core.v1"},
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.self_hosting.gate.v1"},
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.security.review_gate.v1"},
-		{"compiler/driver/compiler_evidence_gates.go", "tetra.runtime.hardening.v1"},
-		{"compiler/driver/compiler_evidence_gates.go", compatibilityStabilityV1Schema},
+		{"compiler/driver/translation_validation.go", "tetra.translation.validation.v2"},
+		{"compiler/driver/fuzz_property_differential.go", "tetra.fuzz.property.differential.v1"},
+		{"compiler/driver/formal_core.go", "tetra.formal_core.v1"},
+		{"compiler/driver/self_hosting_gate.go", "tetra.self_hosting.gate.v1"},
+		{"compiler/driver/security_review_gate.go", "tetra.security.review_gate.v1"},
+		{"compiler/driver/runtime_hardening.go", "tetra.runtime.hardening.v1"},
+		{"compiler/driver/compatibility_stability.go", compatibilityStabilityV1Schema},
 		{
 			"tools/internal/repocmd/validate-manifest/main.go",
 			"tetra.release.v0_4_0.manifest-json.v1",
@@ -581,8 +582,8 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 
 func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 	paths := []string{
-		"compiler/driver/compiler_facade.go",
-		"compiler/driver/compiler_facade.go",
+		"compiler/driver/compiler_facade_feature_registry.go",
+		"compiler/driver/manifest.go",
 		"docs/generated/manifest.json",
 		"tools/internal/repocmd/validate-manifest/main.go",
 	}
@@ -598,7 +599,7 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 	featureRegistry := FeatureRegistry()
 	featureRegistryLinked := len(featureRegistry) > 0 &&
 		p24CompatibilityStabilityFileContains(
-			"compiler/driver/compiler_facade.go",
+			"compiler/driver/compiler_facade_feature_registry.go",
 			"FeatureRegistry()",
 		) &&
 		p24CompatibilityStabilityFileContains(
@@ -630,7 +631,7 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 			"ActorRuntimeTriples",
 		) &&
 		p24CompatibilityStabilityFileContains(
-			"compiler/driver/compiler_facade.go",
+			"compiler/driver/manifest.go",
 			"RuntimeABI",
 		)
 	return CompatibilityStabilityV1Witness{

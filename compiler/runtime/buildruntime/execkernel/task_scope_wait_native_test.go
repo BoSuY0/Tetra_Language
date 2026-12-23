@@ -151,8 +151,8 @@ func TestTaskScopeWaitNativeV1HasNoProductionCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := filepath.Join(root, "internal", "buildruntime", "execkernel",
-		"task_scope_wait_native_v1.go")
+	owner := filepath.Join(root, "runtime", "buildruntime", "execkernel",
+		"task_scope_wait_native.go")
 	if _, err := os.Stat(owner); err != nil {
 		t.Fatal(err)
 	}

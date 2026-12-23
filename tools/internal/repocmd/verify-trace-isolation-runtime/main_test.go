@@ -17,10 +17,20 @@ import (
 	"time"
 
 	"tetra_language/tools/internal/tracetest"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
+func runtimeTestRoot(t *testing.T) string {
+	t.Helper()
+	root := releasefixture.Root(t, "trace")
+	releasefixture.Copy(t, "../../../..", root, "go.mod", runtimeConfigPath, runtimeHarnessPath,
+		runtimeBackendRegistryPath, runtimeQEMUPatchPath, runtimeGuestSourcePath, runtimeRoleSourcePath)
+	return root
+}
+
 func TestTraceIsolationRuntimeActiveAuthority(t *testing.T) {
-	repository, err := findRuntimeRepository("")
+	repository, err := findRuntimeRepository(runtimeTestRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +310,7 @@ func TestTraceIsolationRuntimeAtomicPublication(t *testing.T) {
 }
 
 func TestTraceIsolationRuntimeProducerOverlayCompatibility(t *testing.T) {
-	repository, err := findRuntimeRepository("")
+	repository, err := findRuntimeRepository(runtimeTestRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}

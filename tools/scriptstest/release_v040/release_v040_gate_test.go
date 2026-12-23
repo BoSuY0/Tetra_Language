@@ -127,7 +127,7 @@ esac
 	}
 	goTool := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-v0-4-readiness-blockers* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-v0-4-readiness-blockers* ]]; then
   exit 0
 fi
 if [[ "$*" == run\ ./cli/cmd/tetra\ features* ]]; then
@@ -138,25 +138,25 @@ if [[ "$*" == run\ ./cli/cmd/tetra\ targets* ]]; then
   printf '{"targets":[]}\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-residual-risks* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-residual-risks* ]]; then
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-v0-4-readiness* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-v0-4-readiness* ]]; then
   echo "fake readiness failure" >&2
   exit 1
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-gate-summary* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-release-gate-summary* ]]; then
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-state*--format=json* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-release-state*--format=json* ]]; then
   printf '{"schema":"tetra.release-state.v1alpha1","status":"fail","expected_version":"v0.4.0"}\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-state*--format=text* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-release-state*--format=text* ]]; then
   printf 'status: fail\nexpected version: v0.4.0\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-artifact-hashes*--write* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-artifact-hashes*--write* ]]; then
   out=""
   prev=""
   for arg in "$@"; do
@@ -185,7 +185,7 @@ if [[ "$*" == run\ ./tools/internal/repocmd/validate-artifact-hashes*--write* ]]
 JSON
   exit 0
 fi
-if [[ "$*" == run\ ./tools/internal/repocmd/validate-artifact-hashes*--manifest* ]]; then
+if [[ "$*" == run\ ./tools/cmd/repo\ validate-artifact-hashes*--manifest* ]]; then
   exit 0
 fi
 echo "unexpected go command: $*" >&2

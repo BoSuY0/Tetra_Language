@@ -1,4 +1,9 @@
 // Futex gate for the authenticated Linux x86-64 memory runtime.
+// Effects: io, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.sync.native_futex.SIZE
+// ```
 module lib.core.sync.native_futex
 
 import lib.core.sync.futex_sys as syscall

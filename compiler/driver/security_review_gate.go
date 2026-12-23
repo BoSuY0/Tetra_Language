@@ -119,6 +119,7 @@ type SecurityReviewGateV1Witness struct {
 
 func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 	entryledger.Unrecordable("BuildP24SecurityReviewGateV1Report", "entry replay is not implemented")
+	const driverTest = "go test ./compiler/driver -run 'P24SecurityReviewGate' -count=1"
 	unsafeWitness := buildP24UnsafeWitness()
 	capabilityWitness := buildP24CapabilityWitness()
 	allocatorWitness, err := buildP24AllocatorWitness()
@@ -173,7 +174,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 						"capability/effect requirements where applicable."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 					"go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1",
 					"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 				},
@@ -220,7 +221,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 				[]string{
 					("go test ./compiler/runtime/runtimeabi/... -run " +
 						"'Allocation|Region|SmallHeap|RawPointer' -count=1"),
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 				},
 				[]string{
 					"allocator contracts are runtime ABI evidence, not a formal memory-safety proof",
@@ -243,7 +244,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 				},
 				[]string{
 					"go test ./compiler/runtime/netrt -run 'IOReactor|Poller|Readiness|Backpressure' -count=1",
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 				},
 				[]string{
 					("network runtime review is bounded to current netrt evidence " +
@@ -268,7 +269,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 					("go test ./compiler/runtime/actorsrt " +
 						"./compiler/runtime/parallelrt -run " +
 						"'ActorRuntime|ProductionBoundary|SchedulerModel' -count=1"),
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 				},
 				[]string{
 					("actor runtime review does not promote distributed actor " +
@@ -294,7 +295,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 				},
 				[]string{
 					"go test ./compiler/runtime/pgrt -run 'ProductionPostgres|SCRAM|Frame|Pool' -count=1",
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 				},
 				[]string{
 					("DB protocol review is local PostgreSQL wire-protocol " +
@@ -343,7 +344,8 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 						"the release security-review script family."),
 				},
 				[]string{
-					"go test ./tools/scriptstest -run 'SecurityReview' -count=1",
+					("go test ./tools/scriptstest/release_v10/artifacts " +
+						"-run 'SecurityReview' -count=1"),
 					"bash scripts/release/security-review.sh --help",
 				},
 				[]string{
@@ -370,9 +372,9 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 					("go test ./tools/internal/repocmd/validate-eco-lock " +
 						"./tools/internal/repocmd/validate-eco-publish " +
 						"./tools/internal/repocmd/validate-eco-vault " +
-						"./tools/cmd/validate-eco-mirror " +
+						"./tools/internal/repocmd/validate-eco-mirror " +
 						"./tools/internal/repocmd/validate-eco-unpack -count=1"),
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 				},
 				[]string{
 					("supply-chain evidence is local lock/hash/metadata " +
@@ -401,7 +403,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 						"metadata, and local Eco trust boundaries."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
+					driverTest,
 					"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 				},
 				[]string{
@@ -663,7 +665,7 @@ func buildP24EcoWitness() SecurityReviewGateV1Witness {
 		"tools/internal/repocmd/validate-eco-lock/main.go",
 		"tools/internal/repocmd/validate-eco-publish/main.go",
 		"tools/internal/repocmd/validate-eco-vault/main.go",
-		"tools/cmd/validate-eco-mirror/main.go",
+		"tools/internal/repocmd/validate-eco-mirror/main.go",
 		"tools/internal/repocmd/validate-eco-unpack/main.go",
 	}
 	return SecurityReviewGateV1Witness{
@@ -971,7 +973,7 @@ func p24RepoPath(rel string) string {
 	if !ok {
 		return filepath.FromSlash(rel)
 	}
-	return filepath.Join(filepath.Dir(filepath.Dir(file)), filepath.FromSlash(rel))
+	return filepath.Join(filepath.Dir(file), "..", "..", filepath.FromSlash(rel))
 }
 
 func p24SecurityReviewHasString(values []string, want string) bool {

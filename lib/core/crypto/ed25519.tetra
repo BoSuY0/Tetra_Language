@@ -1,4 +1,9 @@
 // Deterministic Ed25519 signatures (RFC 8032). Close each workspace once.
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.ed25519.SEED_BYTES
+// ```
 module lib.core.crypto.ed25519
 
 import lib.core.crypto.edwards25519 as curve

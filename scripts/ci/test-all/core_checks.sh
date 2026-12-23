@@ -62,10 +62,10 @@ check_tetra_doc() {
 check_json_diagnostic_case() {
   local name="$1"
   local contains="$2"
+  local code="$3"
   local source="$tmp_dir/$name.tetra"
   local stdout="$tmp_dir/$name.out"
   local diagnostic="$report_dir/$name.json"
-  shift 2
   cat >"$source"
   if ./tetra check --diagnostics=json "$source" >"$stdout" 2>"$diagnostic"; then
     echo "expected tetra check --diagnostics=json to fail for $name" >&2
@@ -74,27 +74,31 @@ check_json_diagnostic_case() {
   test ! -s "$stdout" || return 1
   run_ci_tool ./tools/cmd/repo validate-diagnostic \
     --diagnostic "$diagnostic" \
+    --code "$code" \
     --severity error \
     --contains "$contains" \
     --require-position
 }
 
 check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown function" <<'TETRA' || return 1
+  check_json_diagnostic_case "invalid-diagnostic" "unknown identifier" TETRA2001 \
+    <<'TETRA' || return 1
 func main() -> Int:
     return missing_call()
 TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" <<'TETRA' || return 1
+  check_json_diagnostic_case "missing-effect-diagnostic" "missing uses effect" TETRA2103 \
+    <<'TETRA' || return 1
 func main() -> Int:
     print("missing uses\n")
     return 0
 TETRA
-  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" <<'TETRA' || return 1
+  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" TETRA0001 \
+    <<'TETRA' || return 1
 func main() -> Int:
 	return 0
 TETRA
-  check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations currently support \
-state fields and func methods only" <<'TETRA' || return 1
+  check_json_diagnostic_case "planned-actor-diagnostic" "expected const" TETRA0001 \
+    <<'TETRA' || return 1
 actor Worker:
     return 0
 TETRA

@@ -158,7 +158,8 @@ func (functionalExecRunner) Run(root string, argv []string) functionalCommandExe
 	defer cancel()
 	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	command.Dir = root
-	command.Env = os.Environ()
+	command.Env = append(os.Environ(), "GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5",
+		"CGO_ENABLED=0", "GOAMD64=v1")
 	output, err := command.CombinedOutput()
 	if ctx.Err() != nil {
 		return functionalCommandExecution{Output: output, ExitCode: 124, Err: ctx.Err()}
@@ -335,7 +336,7 @@ func functionalCommandSpecs() []functionalCommandSpec {
 			ID: "functional-mc13-mc37-memory",
 			Argv: []string{
 				"go", "test", "-json", "-buildvcs=false",
-				"./compiler/tests/memory", "-count=1",
+				"./compiler/tests/memory", "-parallel=2", "-count=1",
 			},
 			RequiredTests: []string{
 				"TestRawOwnershipFrozenTypesAndPublicBuiltins",
@@ -662,6 +663,8 @@ func validateFunctionalTaskGraph(root string) error {
 	return fmt.Errorf("V1-025 task graph row is absent")
 }
 
+// The v61 manifest authenticates the pre-migration command and file names.
+// Only the executed command specs use the current workspace layout.
 func validateFunctionalTaskIO(root string) error {
 	raw, _, err := readFunctionalAuthorityFile(
 		root,
@@ -699,7 +702,7 @@ func validateFunctionalTaskIO(root string) error {
 			"go", "test", "-buildvcs=false", "./compiler/cmd/validate-memory-report",
 			"./tools/internal/memory100validate", "-count=1",
 		}) || !equalFunctionalStrings(commands["V1-025.tdd.1"], []string{
-			"go", "run", "-buildvcs=false", "./tools/cmd/repo", "validate-memory-closure-v2",
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-memory-closure-v2",
 			"--phase", "functional",
 		}) {
 			return fmt.Errorf("V1-025 focused command contract mismatch")
@@ -708,7 +711,7 @@ func validateFunctionalTaskIO(root string) error {
 		for _, path := range task.Paths {
 			paths[path.Locator] = path.Role
 		}
-		if paths["tools/internal/repocmd/validate-memory-closure-v2/main.go"] != "new" ||
+		if paths["tools/cmd/validate-memory-closure-v2/main.go"] != "new" ||
 			paths["reports/v1_0/memory/functional-closure.json"] != "generated" ||
 			paths["compiler/cmd/validate-memory-report"] != "existing_modify" ||
 			paths["tools/internal/memory100validate"] != "existing_modify" {
@@ -759,6 +762,19 @@ func validateFunctionalProofContract(root string) error {
 func readFunctionalAuthorityFile(root string, relative string) ([]byte, string, error) {
 	path := filepath.Join(root, filepath.FromSlash(relative))
 	raw, err := os.ReadFile(path)
+	// The v61 inputs were archived together. Never fill holes in a partial checkout
+	// or accept a different generation. The caller checks every frozen digest.
+	if errors.Is(err, os.ErrNotExist) {
+		if _, statErr := os.Lstat(filepath.Join(root, "docs/contracts/release")); os.IsNotExist(statErr) {
+			const archive = "711bae935a75e9f8e82f914c86c8b5ea8112d513"
+			cmd := exec.Command("git", "--no-replace-objects", "cat-file", "blob", archive+":"+relative)
+			cmd.Dir = root
+			raw, err = cmd.Output()
+			if err != nil {
+				return nil, "", fmt.Errorf("read archived %s (full history required): %w", relative, err)
+			}
+		}
+	}
 	if err != nil {
 		return nil, "", err
 	}

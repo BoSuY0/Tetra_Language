@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/url"
 	"os"
@@ -21,6 +22,8 @@ import (
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const draft202012 = "https://json-schema.org/draft/2020-12/schema"
@@ -162,7 +165,7 @@ func TestRoadmapFinalProductTopologySource(t *testing.T) {
 		Tasks                []taskRow `json:"tasks"`
 	}
 	raw, err := os.ReadFile(filepath.Join(
-		repoRoot(t),
+		releasefixture.Root(t, "roadmap"),
 		"docs/contracts/release/v1-roadmap-task-graph.v102.json",
 	))
 	if err != nil {
@@ -345,7 +348,7 @@ func TestRoadmapActorReportRegistryCanonicalOrder(t *testing.T) {
 		"### 19.1 V1-085 report-registry boundary", "## 20. Canonical contract preimage",
 	)
 	assertSourceOrder(
-		"scripts/release/v1_0/validate-v1-roadmap.py",
+		"tools/scriptstest/release_v10/testdata/roadmap/validate-v1-roadmap.py",
 		"ACTOR_PREFINAL_REPORTS = (", "ACTOR_PREFINAL_PRODUCERS = (",
 	)
 
@@ -384,7 +387,7 @@ func TestRoadmapNativePrefixBuildIdentityClassifierSource(t *testing.T) {
 		"WK-EXE-03/generic-seal-verifier-distinct-build":  true,
 	}
 	validator, err := os.ReadFile(filepath.Join(
-		repoRoot(t), "scripts/release/v1_0/validate-v1-roadmap.py",
+		repoRoot(t), "tools/scriptstest/release_v10/testdata/roadmap/validate-v1-roadmap.py",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -423,10 +426,11 @@ func TestRoadmapExecutionSchemasAreClosedBoundedDraft202012(t *testing.T) {
 		suiteName, paths := suiteName, paths
 		t.Run(suiteName, func(t *testing.T) {
 			store := loadRoadmapSchemaStoreFromPaths(t, paths)
+			archive := releasefixture.Archive(t, "roadmap")
 			for _, rel := range paths {
 				rel := rel
 				t.Run(filepath.Base(rel), func(t *testing.T) {
-					raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
+					raw, err := fs.ReadFile(archive, rel)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -460,7 +464,7 @@ func TestRoadmapExecutionSchemasAreClosedBoundedDraft202012(t *testing.T) {
 }
 
 func TestRoadmapOutputSourceAuthoritiesValidateAndRejectStructuralDrift(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap")
 	store := loadRoadmapSchemaStore(t)
 	tests := []struct {
 		name     string
@@ -736,7 +740,7 @@ func TestRoadmapTypedProofRefFixtures(t *testing.T) {
 }
 
 func TestRoadmapTypedProofExpansionAndDigestClosure(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap", "roadmap-proof")
 	load := func(relative string) decodedRoadmapObject {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
 		if err != nil {
@@ -7337,13 +7341,14 @@ func loadRoadmapSchemaStoreFromPaths(
 ) *roadmapSchemaStore {
 	t.Helper()
 	store := &roadmapSchemaStore{byID: make(map[string]map[string]any)}
+	archive := releasefixture.Archive(t, "roadmap")
 	seenPaths := make(map[string]struct{}, len(paths))
 	for _, rel := range paths {
 		if _, repeated := seenPaths[rel]; repeated {
 			continue
 		}
 		seenPaths[rel] = struct{}{}
-		raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
+		raw, err := fs.ReadFile(archive, rel)
 		if err != nil {
 			t.Fatalf("read %s: %v", rel, err)
 		}

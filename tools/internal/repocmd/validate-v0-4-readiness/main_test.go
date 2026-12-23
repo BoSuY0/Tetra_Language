@@ -1341,11 +1341,11 @@ func readinessDistributedActorRuntimeJSON() []byte {
 		"target":          "linux-x64",
 		"host":            "linux-x64",
 		"runtime":         "actornet",
-		"transport":       "loopback-tcp",
+		"transport":       "mtls-tls13",
 		"git_head":        "e2c19b8ee276158f8eb2c54cf61e11bd84952893",
 		"artifact_hashes": "artifact-hashes.json",
 		"claims": []string{
-			"linux-x64 loopback tcp distributed actor runtime evidence",
+			"linux-x64 loopback mTLS distributed actor runtime evidence",
 		},
 		"nonclaims": []string{
 			"no cluster membership",
@@ -1354,7 +1354,7 @@ func readinessDistributedActorRuntimeJSON() []byte {
 		},
 		"broker": map[string]any{
 			"runtime":                "actornet",
-			"transport":              "loopback-tcp",
+			"transport":              "mtls-tls13",
 			"listen_addr":            "127.0.0.1:47777",
 			"accepted_connections":   8,
 			"routed_frames":          5,

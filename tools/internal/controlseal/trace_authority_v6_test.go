@@ -6,9 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestCSE3001CaptureContractV6BindsEd25519AuthorityKey(t *testing.T) {
@@ -430,8 +430,8 @@ func cloneTraceAuthorityTranscriptV1(value TraceAuthorityTranscriptV1) TraceAuth
 
 func captureContractV6AuthorityFixture(t *testing.T, publicKey [32]byte) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v6.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v6.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)

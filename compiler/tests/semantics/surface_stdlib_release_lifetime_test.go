@@ -13,6 +13,7 @@ func TestSurfaceReleaseTextInputExampleLoadsCoreTextModule(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"release",
 		"surface_release_text_input.tetra",
@@ -42,6 +43,7 @@ func TestSurfaceReleaseTextInputExampleBuildsLinuxX64(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"release",
 		"surface_release_text_input.tetra",
@@ -330,6 +332,7 @@ func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 		filepath.Join("examples", "apps", "surface", "migration", "surface_migration_ui_web_smoke.tetra"),
 		filepath.Join(
 			"examples",
+			"apps",
 			"surface",
 			"migration",
 			"surface_migration_ui_native_shell_smoke.tetra",
@@ -363,6 +366,7 @@ func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"migration",
 		"surface_migration_tetra_control_center.tetra",

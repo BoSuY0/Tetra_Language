@@ -1029,6 +1029,7 @@ func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 	examplePath := filepath.Join(
 		root,
 		"examples",
+		"cli",
 		"core",
 		"memory",
 		"core_capability_smoke.tetra",

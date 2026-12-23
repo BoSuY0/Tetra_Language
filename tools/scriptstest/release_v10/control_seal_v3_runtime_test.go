@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"tetra_language/tools/internal/seccompc"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -31,7 +33,8 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/project-control-seal-archive",
+		"go", "run", "-buildvcs=false",
+		"./tools/scriptstest/release_v10/testdata/project-control-seal-archive",
 		"callsite-assembly", "--output-fd", "3",
 	)
 	command.Dir = root
@@ -49,17 +52,58 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 		root, "tools", "scriptstest", "release_v10", "testdata",
 		"control_seal_v3_runtime",
 	)
-	assertControlSealExactFile(
+	assembly := assertControlSealExactFile(
 		t,
 		generatedAssembly,
 		filepath.Join(fixtureRoot, "control-seal-callsites.S"),
 		controlSealAssemblySHA256,
 	)
+	// GNU as versions order alignment NOPs differently. Split the padding
+	// explicitly: _start is 11 bytes; subsequent functions are 19 bytes.
+	// Keep the original alignment directives and both frozen hashes.
+	const align = ".p2align 5\n"
+	entry, calls, ok := bytes.Cut(assembly, []byte(".size _start, .-_start\n"))
+	if !ok {
+		t.Fatal("missing entry point extent")
+	}
+	padded := append(bytes.Clone(entry), ".size _start, .-_start\n.nops 10\n.nops 11\n"...)
+	padded = append(padded, bytes.ReplaceAll(calls, []byte("\n"+align),
+		[]byte("\n.nops 2\n.nops 11\n"+align))...)
+	input := filepath.Join(temporary, "aligned.S")
+	if err := os.WriteFile(input, padded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// GNU ld versions place .note.gnu.property differently under their default
+	// scripts. Pin the section layout explicitly so the frozen ELF reproduces
+	// byte-for-byte across GNU ld 2.42 and newer linkers.
+	const linkerScript = `OUTPUT_FORMAT("elf64-x86-64", "elf64-x86-64", "elf64-x86-64")
+OUTPUT_ARCH(i386:x86-64)
+ENTRY(_start)
+SECTIONS
+{
+  PROVIDE (__executable_start = 0x3ff000);
+  . = 0x3ff000 + SIZEOF_HEADERS;
+  . = ALIGN(0x1000);
+  .text 0x400000 : { *(.text .text.*) }
+  . = ALIGN(0x1000);
+  .note.gnu.property : { *(.note.gnu.property) }
+  . = ALIGN(0x1000);
+  _edata = .; PROVIDE (edata = .);
+  __bss_start = .;
+  _end = .; PROVIDE (end = .);
+}
+`
+	scriptPath := filepath.Join(temporary, "callsites.ld")
+	if err := os.WriteFile(scriptPath, []byte(linkerScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	generatedELF := filepath.Join(temporary, "control-seal-callsites.elf")
 	command = exec.Command(
 		"cc", "-nostdlib", "-static", "-no-pie", "-Wl,--build-id=none",
-		"-Wl,-z,noexecstack", "-Wl,-Ttext=0x400000", "-o", generatedELF,
-		generatedAssembly,
+		"-Wa,-mx86-used-note=yes",
+		"-Wl,-z,noexecstack", "-Wl,-z,separate-code", "-Wl,-T,"+scriptPath,
+		"-o", generatedELF,
+		input,
 	)
 	command.Dir = root
 	command.Env = os.Environ()
@@ -77,16 +121,17 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
+	inputs := releasefixture.Root(t, "control")
 	templatePath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"control-seal-seccomp-policy-template.v3.json",
 	)
 	manifestPath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"control-seal-seccomp-callsite-manifest.v1.json",
 	)
 	schemaPath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"seccomp-policy-template.v3.schema.json",
 	)
 	templateRaw, err := os.ReadFile(templatePath)
@@ -135,7 +180,8 @@ func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T
 	}
 	resolvedDirectory := filepath.Join(temporary, "resolved")
 	command := exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/compile-seccomp-policy", "resolve",
+		"go", "run", "-buildvcs=false",
+		"./tools/scriptstest/release_v10/testdata/compile-seccomp-policy", "resolve",
 		"--template", templatePath,
 		"--callsite-manifest", manifestPath,
 		"--object-dir", objectDirectory,
@@ -170,7 +216,7 @@ func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T
 	}
 }
 
-func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string) {
+func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string) []byte {
 	t.Helper()
 	got, err := os.ReadFile(gotPath)
 	if err != nil {
@@ -188,4 +234,5 @@ func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string)
 			gotSHA, wantFileSHA, wantSHA,
 		)
 	}
+	return got
 }

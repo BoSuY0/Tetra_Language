@@ -1,4 +1,9 @@
 // Poly1305 for AEAD blocks padded to 16 bytes, using five 26-bit limbs.
+// Effects: none
+// ```tetra doctest
+// func sample(key: *const u8) -> lib.core.crypto.poly1305.State:
+//     return lib.core.crypto.poly1305.initial(key)
+// ```
 module lib.core.crypto.poly1305
 
 import lib.core.crypto.scratch as scratch

@@ -31,10 +31,10 @@ func TestFlowDataManifestConsistency(t *testing.T) {
 		Schema: flowDataManifestSchema, Candidate: candidate, Tree: tree,
 		Entries: []verifyfull.TreeEntry{
 			entry("__rt/.prelude.t4", "100644"),
-			entry("runtime/selfhost/host.t4", "100644"),
 			entry("examples/archive.t4/nested.t4", "100644"),
 			entry("examples/visible.TETRA", "100755"),
 			entry("lib/library.tetra", "100644"),
+			entry("runtime/selfhost/host.t4", "100644"),
 		},
 	})
 	if err != nil {

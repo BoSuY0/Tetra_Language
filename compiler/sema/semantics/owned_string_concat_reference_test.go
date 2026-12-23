@@ -384,6 +384,8 @@ func (c *ownedStringConcatSameTreeV15) compare(left, right reflect.Value, path s
 			}
 			return nil
 		}
+		fallthrough
+	case reflect.Array:
 		for i := 0; i < left.Len(); i++ {
 			at := path + "[" + strconv.Itoa(i) + "]"
 			if err := c.compare(left.Index(i), right.Index(i), at); err != nil {

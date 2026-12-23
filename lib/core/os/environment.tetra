@@ -1,5 +1,10 @@
 // Linux environment access in the system link lane. Synchronize environment changes
 // with all environment access in the process, including access by linked libraries.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.os.environment.MISSING
+// ```
 module lib.core.os.environment
 
 import lib.core.string.utf8 as utf8

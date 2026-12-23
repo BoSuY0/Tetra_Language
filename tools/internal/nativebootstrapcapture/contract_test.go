@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 	"time"
 )
 
@@ -163,7 +164,6 @@ func TestValidateAuthenticationMatrixRejectsModeDowngrade(t *testing.T) {
 }
 
 func TestPublishedSchemaIdentities(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "docs", "contracts", "release")
 	expected := map[string]string{
 		"external-capability-receipt.v1.schema.json":      "https://tetra-lang.org/schemas/release/external-capability-receipt.v1.schema.json",
 		"native-bootstrap-source-lock.v2.schema.json":     "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
@@ -171,7 +171,7 @@ func TestPublishedSchemaIdentities(t *testing.T) {
 		"native-bootstrap-capture-receipt.v1.schema.json": "https://tetra-lang.org/schemas/release/native-bootstrap-capture-receipt.v1.schema.json",
 	}
 	for name, schemaID := range expected {
-		payload, err := os.ReadFile(filepath.Join(root, name))
+		payload, err := releasefixture.Read(name)
 		if err != nil {
 			t.Fatal(err)
 		}

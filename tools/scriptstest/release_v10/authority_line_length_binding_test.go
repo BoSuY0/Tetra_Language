@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,6 +23,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -256,7 +259,7 @@ func TestAuthorityLineLengthBindingIndependentSourceLockClosure(t *testing.T) {
 func TestAuthorityLineLengthBindingIndependentNormalizationMutationMatrix(
 	t *testing.T,
 ) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(ilbSchemaPath)))
+	raw, err := fs.ReadFile(releasefixture.Archive(t, "authority"), ilbSchemaPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +459,7 @@ func TestAuthorityLineLengthBindingExternalEvidenceReceiptMutationMatrix(
 
 func ilbLoadNormalizationProfile(t *testing.T) *ilbNormalizationProfile {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(ilbSchemaPath)))
+	raw, err := fs.ReadFile(releasefixture.Archive(t, "authority"), ilbSchemaPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -810,7 +813,7 @@ func newILBFixture(t *testing.T) ilbFixture {
 		"registry_generation": "4",
 	}
 	registryRaw := ilbMustCanonical(t, registryValue)
-	schemaRaw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(ilbSchemaPath)))
+	schemaRaw, err := fs.ReadFile(releasefixture.Archive(t, "authority"), ilbSchemaPath)
 	if err != nil {
 		t.Fatal(err)
 	}

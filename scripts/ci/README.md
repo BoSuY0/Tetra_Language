@@ -28,6 +28,23 @@ The x86, x64 and x32 suites require all four ILP32 island and actor cases.
 Each standalone run writes the native reports to a new
 `.cache/ci-linux-native/run-*` directory.
 
+The sharded Linux gate rejects unapproved skips. For the browser and shader
+checks, provide Chromium, Firefox with a display (Xvfb works), a Wayland
+session for the native window, Vulkan headers and a Vulkan 1.1 driver.
+Bootstrap `./tetra` for signed Studio materialization. Build the reference
+CLI from `./cli/cmd/tetra` with the pinned Go environment for the separate
+Surface window round trip. Set these variables before running the gate:
+
+```bash
+export TETRA_SURFACE_TEST_CLI="$PWD/.cache/reference-tetra"
+export TETRA_STUDIO_TODEX="$PWD/examples/apps/tetra_studio/tetra_studio.tdx"
+export TETRA_STUDIO_FIREFOX_HEADED=1
+export TETRA_SHADER_VULKAN_TEST=1
+```
+
+Use the absolute path of your reference CLI. If you use Xvfb alongside
+Wayland, select X11 for Firefox with `MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11`.
+
 The Linux CI TOON gate also uses that bootstrap executable and hands its
 validated canonical JSON manifest to the job's docs verification step.
 TOON and docs still validate the same reports and tracked manifest bytes.

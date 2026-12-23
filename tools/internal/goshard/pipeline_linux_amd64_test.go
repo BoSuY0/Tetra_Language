@@ -140,6 +140,12 @@ func TestOrdinary(t *testing.T) {
 		ExactMemoryMask: explicitMask,
 		Executor:        executor,
 		Stream:          io.Discard, memoryState: fixtureMemory})
+	if len(cores) < 2 {
+		if err == nil || !strings.Contains(err.Error(), "2 distinct cores") {
+			t.Fatalf("single-core pipeline must refuse shared placement: %v", err)
+		}
+		return
+	}
 	if err != nil {
 		var failed runResults
 		_ = readJSON(filepath.Join(out, "results.json"), &failed)
@@ -238,6 +244,18 @@ func TestOrdinary(t *testing.T) {
 
 func TestExactPipelineBuildOnlyFailureFallsBackToIndividualBuilds(t *testing.T) {
 	t.Setenv("GOWORK", "off")
+	cores, err := cpuCores()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No exact job runs here. Reserve a separate fixture core and keep every
+	// build and vet process on the real CPUs, even on a single-core host.
+	buildCores := func() ([]*cpuCore, error) {
+		return []*cpuCore{
+			{cpus: []int{exactMaxCPU + 1}, freq: 2},
+			{cpus: cores[0].cpus, freq: 1},
+		}, nil
+	}
 	root := fixtureModule(t)
 	fixtureFile(t, root, "second/second.go", "package second\n")
 	packages := []string{"example.test/fixture/empty", "example.test/fixture/second"}
@@ -254,7 +272,7 @@ func TestExactPipelineBuildOnlyFailureFallsBackToIndividualBuilds(t *testing.T) 
 			batch := mode == "fallback"
 			executor := &exactFixtureExecutor{limit: 3, failBuildOnly: batch}
 			opts := Options{Executor: executor, MaxHeavy: 3, ExactMemorySlots: 1, Timeout: time.Minute,
-				PipelineExact: true, BatchBuildOnly: batch}
+				PipelineExact: true, BatchBuildOnly: batch, exactCores: buildCores}
 			state, _ := fixtureMemory()
 			results := &runResults{MemoryBudget: state.Available - reserveBytes}
 			var compiled []string

@@ -585,6 +585,7 @@ func TestValidateUIBundleSchemaArtifactAcceptsCheckedInSchema(t *testing.T) {
 		"..",
 		"..",
 		"..",
+		"..",
 		"docs",
 		"schemas",
 		"tetra.ui.v1.schema.json",
@@ -596,6 +597,7 @@ func TestValidateUIBundleSchemaArtifactAcceptsCheckedInSchema(t *testing.T) {
 
 func TestValidateUIBundleSchemaArtifactAcceptsCurrentCheckedInSchema(t *testing.T) {
 	schemaPath := filepath.Join(
+		"..",
 		"..",
 		"..",
 		"..",
@@ -613,6 +615,7 @@ func TestValidateUIBundleSchemaArtifactAcceptsCurrentCheckedInSchema(t *testing.
 
 func TestValidateUIBundleSchemaArtifactRejectsInvalidID(t *testing.T) {
 	schemaPath := filepath.Join(
+		"..",
 		"..",
 		"..",
 		"..",
@@ -644,6 +647,7 @@ func TestValidateUIBundleSchemaArtifactRejectsInvalidID(t *testing.T) {
 
 func TestValidateUIBundleSchemaArtifactRejectsTrailingJSONPayload(t *testing.T) {
 	schemaPath := filepath.Join(
+		"..",
 		"..",
 		"..",
 		"..",

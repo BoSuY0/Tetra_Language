@@ -5,19 +5,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func machineArtifactRepoRoot(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return releasefixture.Root(t, "authority")
 }
 
 func TestMachineArtifactAuthorityLoadsClosedMetadata(t *testing.T) {
-	root := machineArtifactRepoRoot(t)
+	root := releasefixture.Root(t, "authority", "roadmap", "roadmap-proof", "machine")
 	authority, err := loadMachineArtifactAuthority(root)
 	if err != nil {
 		t.Fatalf("load machine-artifact authority: %v", err)

@@ -138,6 +138,22 @@ func TestVerifySpecCodeBlocksChecksTetraAndT4Blocks(t *testing.T) {
 	}
 }
 
+func TestSpecCapsuleUsesManifestGrammar(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "capsule.md")
+	for _, grant := range []string{"fs.read(\"./data\")", "invalid.grant"} {
+		text := "```t4 capsule\nmanifest \"tetra.capsule.v1\"\ncapsule App:\n" +
+			"    id \"tetra://examples/app\"\n    version \"1.0.0\"\n" +
+			"    allow:\n        " + grant + "\n```\n"
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := verifySpecCodeBlocks([]string{path})
+		if (err != nil) != (grant == "invalid.grant") {
+			t.Fatalf("grant %s: %v", grant, err)
+		}
+	}
+}
+
 func TestVerifySpecCodeBlocksSkipsExplicitNonExecutableExamples(t *testing.T) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "spec.md")
@@ -1186,8 +1202,8 @@ func TestVerifyFeatureRegistryAcceptsRequiredStatuses(t *testing.T) {
 			Scope: ("validated statically during monomorphization with " +
 				"same-module and cross-module impl conformance plus " +
 				"visibility diagnostics"),
-			Stability: ("calling protocol requirements through generic bounds and " +
-				"dynamic dispatch remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds " +
+				"specializes to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",
@@ -1600,8 +1616,8 @@ func TestVerifyFeatureRegistryRejectsFutureMismatch(t *testing.T) {
 			Scope: ("validated statically during monomorphization with " +
 				"same-module and cross-module impl conformance plus " +
 				"visibility diagnostics"),
-			Stability: ("calling protocol requirements through generic bounds and " +
-				"dynamic dispatch remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds " +
+				"specializes to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",

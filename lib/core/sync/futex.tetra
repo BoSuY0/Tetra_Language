@@ -1,4 +1,10 @@
 // Linux private futex operations and system-link atomics on aligned 32-bit words.
+// Effects: io, link
+// ```tetra doctest
+// func sample(word: *mut i32) -> Int
+// uses link:
+//     return lib.core.sync.futex.load(word)
+// ```
 module lib.core.sync.futex
 
 import lib.core.sync.futex_sys as syscall

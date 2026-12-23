@@ -1,4 +1,9 @@
 // Backing allocation for collections that own elements.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.collections.storage.capacity_for(4, 7, 1024)
+// ```
 module lib.core.collections.storage
 
 const COMPACT_GROWTH_START: Int = 1024

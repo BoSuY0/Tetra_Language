@@ -287,10 +287,10 @@ func (d *Deriver) checkGoCache(path string) error {
 
 func generatorCommands(goBinary string) [][]string {
 	v1 := []string{goBinary, "run", "-buildvcs=false",
-		"./tools/cmd/generate-runtime-object-trust-manifest", "--target", "linux-x64",
+		"./compiler/cmd/generate-runtime-object-trust-manifest-internal", "--target", "linux-x64",
 		"--out-go", outputs[0], "--inventory", v1Inventory}
 	denials := []string{goBinary, "run", "-buildvcs=false",
-		"./tools/cmd/generate-runtime-object-trust-manifest",
+		"./compiler/cmd/generate-runtime-object-trust-manifest-internal",
 		"--denial-targets", "macos-x64,windows-x64,wasm32-wasi,wasm32-web",
 		"--out-go", outputs[1]}
 	v2 := []string{"bash", "scripts/dev/generate-runtime-object-trust-standalone-static-v2.sh"}

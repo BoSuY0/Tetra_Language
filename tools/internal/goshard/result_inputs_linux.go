@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -275,14 +276,22 @@ func (s resultInputSnapshot) hostInputs(root string, env []string) error {
 	}
 	for _, entry := range env {
 		_, value, _ := strings.Cut(entry, "=")
-		if !filepath.IsAbs(value) {
+		if !filepath.IsAbs(value) || strings.ContainsRune(value, os.PathListSeparator) {
 			continue
 		}
 		info, err := os.Stat(value)
 		if err == nil && info.IsDir() {
 			continue
 		}
+		if errors.Is(err, os.ErrPermission) {
+			fmt.Fprintf(s.out, "unreadable %q\n", value)
+			continue
+		}
 		if err := s.writeFile(value); err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				fmt.Fprintf(s.out, "unreadable %q\n", value)
+				continue
+			}
 			return err
 		}
 	}

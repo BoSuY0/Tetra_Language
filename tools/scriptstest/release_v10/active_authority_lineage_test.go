@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 var activeAuthorityManifestPattern = regexp.MustCompile(
@@ -20,7 +22,7 @@ type activeAuthorityPathRow struct {
 
 func assertPathsOutsideActiveAuthority(t *testing.T, paths ...string) {
 	t.Helper()
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "lineage")
 	releaseRoot := filepath.Join(root, "docs", "contracts", "release")
 	entries, err := os.ReadDir(releaseRoot)
 	if err != nil {

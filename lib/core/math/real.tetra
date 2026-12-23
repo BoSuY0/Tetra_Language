@@ -1,4 +1,9 @@
 // Floating-point arithmetic and rounding.
+// Effects: none
+// ```tetra doctest
+// func sample() -> f64:
+//     return lib.core.math.real.abs_f64(-3.0)
+// ```
 module lib.core.math.real
 
 import lib.core.math.exponential as exponential

@@ -5,14 +5,14 @@ pub func entry() -> String:
 
 // frame: pixel center, radius and phase. light: pointer offset, intensity and press.
 @shader(fragment)
-fn aurora(
+func aurora(
     @builtin(frag_coord) position: vec4,
     @binding(0, 0) overlay: texture2d,
     @binding(0, 8) filtered: sampler,
     frame: push<vec4>,
     light: push<vec4>,
     screen: push<vec4>
-) -> vec4 {
+) -> vec4:
     let ui = sample(overlay, filtered, position.xy / screen.xy)
     let p = (position.xy - frame.xy) / frame.z
     let t = frame.w
@@ -62,4 +62,3 @@ fn aurora(
     let shell = (tint + vec3(0.29, 0.45, 0.51)) * rim * (0.4 + specular)
     let flash = light.w * (0.04 + edge * 0.3) * aqua
     return vec4(ui.rgb + (scene + shell + flash) * (1.0 - ui.a), 1.0)
-}

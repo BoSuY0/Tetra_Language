@@ -12,11 +12,11 @@ import (
 )
 
 func TestReviewedLedgerGuards(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "compiler")
+	root := filepath.Join("..", "..", "..", "..", "compiler", "driver")
 	for _, tc := range []struct {
 		file, function, receiver string
 	}{
-		{"compiler_facade.go", "buildFileWithStatsOptAndSingleMemoryRouteV8", ""},
+		{"compiler.go", "buildFileWithStatsOptAndSingleMemoryRouteV8", ""},
 		{"compiler_incremental_session.go", "NewIncrementalBuildSession", ""},
 		{"compiler_incremental_session.go", "buildIncremental", "compilerOperation"},
 	} {
@@ -33,7 +33,7 @@ func TestReviewedLedgerGuards(t *testing.T) {
 					t.Fatal(err)
 				}
 				info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
-				pkg := types.NewPackage("tetra_language/compiler", "compiler")
+				pkg := types.NewPackage("tetra_language/compiler/driver", "driver")
 				for _, decl := range file.Decls {
 					fn, ok := decl.(*ast.FuncDecl)
 					if !ok || fn.Name.Name != tc.function || (fn.Recv != nil) != (tc.receiver != "") {

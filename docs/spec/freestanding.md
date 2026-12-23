@@ -36,10 +36,12 @@ template has finished reading its inputs. Numbered placeholders count
 only operands. For example:
 
 ```tetra
-var answer: u32 = 0u32
-unsafe:
-    asm("lea {1}, [{0} + 2]", in(reg) 40u32, out(reg) answer,
-        options(nomem, nostack, preserves_flags, volatile))
+func answer() -> u32:
+    var value: u32 = 0u32
+    unsafe:
+        asm("lea {1}, [{0} + 2]", in(reg) 40u32, out(reg) value,
+            options(nomem, nostack, preserves_flags, volatile))
+    return value
 ```
 
 `clobber_abi("C")` declares the volatile integer registers of the C ABI.

@@ -1,3 +1,10 @@
+// Random byte buffers.
+// Effects: io
+// ```tetra doctest
+// func sample(out: *mut u8, n: Int) -> Int
+// uses io:
+//     return lib.core.crypto.random.fill_raw(out, n)
+// ```
 module lib.core.crypto.random
 
 import lib.sys.linux as linux

@@ -52,7 +52,7 @@ try {
   const ctx = screen().getContext("2d");
   const track = x => ctx.getImageData(x, 247, 1, 1).data.join();
   if (track(90) !== "182,170,255,255" || track(350) === track(90)) {
-    throw Error("gain is not at half width");
+    throw Error("gain is not at half width: " + track(90) + " / " + track(350));
   }
   key("Escape");
   if (await done !== 0 || screen()) throw Error("close");

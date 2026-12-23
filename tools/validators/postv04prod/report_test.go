@@ -549,7 +549,7 @@ func validMemoryReport() memoryprod.Report {
 			{
 				Requirement: "raw pointer bounds metadata",
 				Artifact: ("compiler/runtime/runtimeabi/raw_pointer_bounds.go; compiler/" +
-					"internal/plir/plir.go; compiler/ir/allocplan/plan.go; tools/cmd/" +
+					"ir/plir/plir.go; compiler/ir/allocplan/plan.go; tools/internal/repocmd/" +
 					"memory-production-smoke"),
 				Evidence: ("core.alloc_bytes allocation reports include allocation_base_" +
 					"metadata and external_unknown raw-slice policy; PLIR records derived_" +
@@ -1165,8 +1165,8 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 			},
 			{
 				Requirement: "stable parallel diagnostics",
-				Artifact: ("compiler/driver/compiler_suite_test.go; compiler/compiler_suite_" +
-					"test.go; compiler/tests/ownership/actor_task/actor_task_ownership_" +
+				Artifact: ("compiler/driver/compiler_suite_test.go; " +
+					" compiler/tests/ownership/actor_task/actor_task_ownership_" +
 					"test.go; cli/internal/cmd/tetra_suite_test.go"),
 				Evidence: ("negative parallel cases require stable expected_error evidence " +
 					"for cancellation deadline backpressure invalid handle double join use-" +
@@ -1716,7 +1716,8 @@ func validUIReport() uiprod.Report {
 			},
 			{
 				Requirement: "sidecar-driven native UI runtime integration",
-				Artifact: ("tools/internal/repocmd/native-ui-runtime-smoke; tools/cmd/validate-native-ui-" +
+				Artifact: ("tools/internal/repocmd/native-ui-runtime-smoke; " +
+					"tools/internal/repocmd/validate-native-ui-" +
 					"runtime; native-ui-runtime-linux-x64.integration.json"),
 				Evidence: ("UI production smoke runs and validates tetra.ui.native-" +
 					"runtime.v1 consistency evidence"),

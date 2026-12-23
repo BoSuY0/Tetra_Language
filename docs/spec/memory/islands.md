@@ -20,6 +20,49 @@ capability or reparenting its direct process-child Memory domain.
 The public release operation is `drop`. The former `free` statement always
 produces a migration diagnostic and never lowers as an alias.
 
+## Examples
+
+A scoped Island releases its storage when the block ends. Copy a scalar out
+of the block if you need the result later.
+
+```tetra
+func scoped_byte() -> Int
+uses alloc, islands, mem:
+    var result: Int = 0
+    island(64) as region:
+        var bytes: []u8 = core.island_make_u8(region, 1)
+        bytes[0] = 42
+        if bytes[0] != 42:
+            result = 1
+    return result
+```
+
+Several allocations can share one Island.
+
+```tetra
+func shared_region() -> Int
+uses alloc, islands, mem:
+    var sum: Int = 0
+    island(128) as region:
+        var a: []i32 = core.island_make_i32(region, 1)
+        var b: []i32 = core.island_make_i32(region, 1)
+        a[0] = 20
+        b[0] = 22
+        sum = a[0] + b[0]
+    return sum - 42
+```
+
+If you create the Island explicitly, drop it once after the last use.
+
+```tetra
+func main() -> Int
+uses alloc, capability, islands, mem:
+    unsafe:
+        var region: island = core.island_new(64)
+        drop(region)
+    return 0
+```
+
 ## Owner arena
 
 The Island owner arena contains 65,536 fixed rows. Each row is 128 bytes and

@@ -200,7 +200,7 @@ func validateExamples(examples []ExampleEvidence) []string {
 			issues = append(issues, fmt.Sprintf("duplicate example path %s", path))
 		}
 		seen[path] = true
-		if !strings.HasPrefix(path, "examples/surface_prod_") ||
+		if !strings.HasPrefix(path, "examples/apps/surface_prod_") ||
 			!strings.HasSuffix(path, ".tetra") {
 			issues = append(
 				issues,

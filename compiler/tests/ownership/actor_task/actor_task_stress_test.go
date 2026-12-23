@@ -24,6 +24,7 @@ func TestActorTaskBoundedStressExamples(t *testing.T) {
 			path: testkit.RepoPath(
 				t,
 				"examples",
+				"actors",
 				"tasks",
 				"task_bounded_stress.tetra",
 			),
@@ -34,6 +35,7 @@ func TestActorTaskBoundedStressExamples(t *testing.T) {
 			path: testkit.RepoPath(
 				t,
 				"examples",
+				"actors",
 				"tasks",
 				"task_group_cancel_smoke.tetra",
 			),
@@ -44,6 +46,7 @@ func TestActorTaskBoundedStressExamples(t *testing.T) {
 			path: testkit.RepoPath(
 				t,
 				"examples",
+				"actors",
 				"tasks",
 				"task_group_lifecycle_smoke.tetra",
 			),
@@ -54,6 +57,7 @@ func TestActorTaskBoundedStressExamples(t *testing.T) {
 			path: testkit.RepoPath(
 				t,
 				"examples",
+				"cli",
 				"projects",
 				"dogfood_actor_task",
 				"src",

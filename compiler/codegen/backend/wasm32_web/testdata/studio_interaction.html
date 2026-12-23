@@ -145,7 +145,7 @@ function pixel(x, y) {
 async function controls() {
   const accent = "182,170,255,255";
   await wait("phone layout", () => role("tab", "Controls") && screen().width === 320);
-  check(pixel(60, 240) === accent, "primary button is outside the mobile viewport");
+  check(pixel(60, 240) === accent, "mobile primary button pixel: " + pixel(60, 240));
   check(role("button", "Motion: Off"), "reduced motion preference was not honored");
   check(role("checkbox", "Checkbox")?.getAttribute("aria-checked") === "false", "checkbox");
   touch("down", 191, 405);

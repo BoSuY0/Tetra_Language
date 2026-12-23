@@ -1044,6 +1044,7 @@ func TestBuildCheckRunCommandsAcceptExplicitProjectSourceFile(t *testing.T) {
 		"..",
 		"..",
 		"examples",
+		"cli",
 		"projects",
 		"dogfood_cli",
 		"src",

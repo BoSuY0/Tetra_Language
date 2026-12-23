@@ -101,7 +101,7 @@ func (result *globalNativeTraceResultV7) balanced(wantExit int, wantBirths uint6
 }
 
 // globalNativeTraceChildV7 is one traced child with its own output files and
-// its own 30-second limit.
+// its own 30-second stall limit.
 type globalNativeTraceChildV7 struct {
 	process        *os.Process
 	stdout, stderr *os.File
@@ -348,6 +348,10 @@ func runGlobalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool,
 	}
 	trace := observeGlobalNativeSubjectV7(t, pid, wantRSS)
 	defer trace.close()
+	// Long RSS runs can take hundreds of thousands of ptrace stops. Allow
+	// progress to extend the watchdog, but bound even a busy syscall loop.
+	var stops int
+	limit := time.Now().Add(5 * time.Minute)
 	signal := 0
 	for {
 		if err := syscall.PtraceSyscall(pid, signal); err != nil {
@@ -396,6 +400,12 @@ func runGlobalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool,
 				}
 			}
 			trace.sampleSyscallRSS(regs, false)
+		}
+		stops++
+		if stops%4096 == 0 {
+			if remaining := time.Until(limit); remaining > 0 {
+				child.timer.Reset(min(30*time.Second, remaining))
+			}
 		}
 		if _, decreased := trace.sampleRoot(); decreased {
 			t.Fatal("provider process counters decreased during the trace")

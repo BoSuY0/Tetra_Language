@@ -1,4 +1,9 @@
 // HKDF-SHA-256 (RFC 5869). Derive separate keys with distinct info values.
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.hkdf.KEY_BYTES
+// ```
 module lib.core.crypto.hkdf
 
 import lib.core.crypto.scratch as scratch

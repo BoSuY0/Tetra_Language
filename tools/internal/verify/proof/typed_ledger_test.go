@@ -65,7 +65,8 @@ func TestTypedEntryLedgerBoundary(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	fset.AddFile("compiler.go", -1, 100)
-	caller := &typedPackage{fset: fset, meta: listedPackage{ImportPath: "tetra_language/compiler"}}
+	caller := &typedPackage{fset: fset,
+		meta: listedPackage{ImportPath: "tetra_language/compiler/driver"}}
 	node := &ast.Ident{NamePos: token.Pos(1), Name: "caller"}
 	pkg := types.NewPackage(entryLedgerImport, "entryledger")
 	function := func(name string) *types.Func {

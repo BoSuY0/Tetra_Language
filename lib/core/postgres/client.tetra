@@ -1,4 +1,9 @@
 // PostgreSQL protocol 3.0 over verified TLS. The system link lane needs ssl and crypto.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.postgres.client.INVALID
+// ```
 module lib.core.postgres.client
 
 import lib.core.crypto.sha256 as sha

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 
 	"tetra_language/tools/internal/seccompc"
 )
@@ -384,8 +385,7 @@ func controlSealStaticSeccompFixtureV8(t *testing.T) RuntimeInputBytesV8 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schemaRaw := readControlSealStaticFixtureV8(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	schemaRaw := releasefixture.MustRead(t,
 		"seccomp-policy-template.v3.schema.json",
 	)
 	bundle, err := seccompc.Compile(templateRaw, seccompc.CompileOptions{
@@ -394,8 +394,7 @@ func controlSealStaticSeccompFixtureV8(t *testing.T) RuntimeInputBytesV8 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestRaw := readControlSealStaticFixtureV8(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	manifestRaw := releasefixture.MustRead(t,
 		"control-seal-seccomp-callsite-manifest.v1.json",
 	)
 	manifest, _, err := seccompc.ParseCallsiteManifest(manifestRaw)

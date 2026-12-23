@@ -1,5 +1,10 @@
 // A bounded PostgreSQL connection pool for one worker or externally serialized callers.
 // Do not copy an open pool. Close it once. The pool retains no password.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.postgres.pool.BUSY
+// ```
 module lib.core.postgres.pool
 
 import lib.core.crypto.random as random

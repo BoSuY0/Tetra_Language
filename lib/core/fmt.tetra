@@ -1,3 +1,9 @@
+// Text formatting.
+// Effects: mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.fmt.SYNTAX
+// ```
 module lib.core.fmt
 
 pub protocol Display:

@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestExecutionKernelV3ClosesWKEXE06Counterexamples(t *testing.T) {
 	t.Parallel()
-	_, file, _, _ := runtime.Caller(0)
-	repo := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	repo := releasefixture.Root(t, "roadmap", "execution")
 
 	v2Path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json")
 	v2, err := os.ReadFile(v2Path)
@@ -77,8 +77,7 @@ func TestExecutionKernelV3ClosesWKEXE06Counterexamples(t *testing.T) {
 
 func TestExecutionKernelV4SelectsTrustInputBundlePointerChain(t *testing.T) {
 	t.Parallel()
-	_, file, _, _ := runtime.Caller(0)
-	repo := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	repo := releasefixture.Root(t, "roadmap", "execution")
 	v3Path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json")
 	v3, err := os.ReadFile(v3Path)
 	if err != nil {

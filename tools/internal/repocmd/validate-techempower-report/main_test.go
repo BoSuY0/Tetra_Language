@@ -12,6 +12,7 @@ func TestRunValidatesCheckedInSmokeReportWithAllowance(t *testing.T) {
 		"..",
 		"..",
 		"..",
+		"..",
 		"docs",
 		"benchmarks",
 		"techempower_local_smoke_skip_db_report.json",
@@ -26,6 +27,7 @@ func TestRunValidatesCheckedInSCRAMMatrixReport(t *testing.T) {
 		"..",
 		"..",
 		"..",
+		"..",
 		"docs",
 		"benchmarks",
 		"techempower_scram_single_query_matrix_local_report.json",
@@ -37,6 +39,7 @@ func TestRunValidatesCheckedInSCRAMMatrixReport(t *testing.T) {
 
 func TestRunRejectsSkipDBReportWithoutAllowance(t *testing.T) {
 	report := filepath.Join(
+		"..",
 		"..",
 		"..",
 		"..",

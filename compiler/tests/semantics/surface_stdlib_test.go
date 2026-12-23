@@ -68,6 +68,7 @@ func TestSurfaceComponentCounterExampleLoadsStaticComponentAbilities(t *testing.
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"runtime",
 		"surface_component_counter.tetra",
@@ -610,6 +611,7 @@ func TestSurfaceBlockPaintLayersExampleLoadsPaintModel(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_paint_layers.tetra",
@@ -639,6 +641,7 @@ func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_paint_layers.tetra",
@@ -1417,6 +1420,7 @@ func TestSurfaceBlockAssetsExampleLoadsAssetPipeline(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_assets.tetra",
@@ -1446,6 +1450,7 @@ func TestSurfaceBlockAssetsExampleRunsAssetValidation(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_assets.tetra",
@@ -1533,6 +1538,7 @@ func TestSurfaceBlockAccessibilityExampleLoadsMetadataModel(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_accessibility.tetra",
@@ -1562,6 +1568,7 @@ func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
 	entry := testkit.RepoPath(
 		t,
 		"examples",
+		"apps",
 		"surface",
 		"block_render",
 		"surface_block_accessibility.tetra",

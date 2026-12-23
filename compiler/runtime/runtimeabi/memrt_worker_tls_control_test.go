@@ -214,7 +214,7 @@ func TestMemrtWorkerTLSControlV1PureAPI(t *testing.T) {
 	var _ func() []byte = MemrtWorkerTLSControlProjectionV1Bytes
 	var _ func([]byte) bool = ValidateMemrtWorkerTLSControlProjectionV1
 
-	raw, err := os.ReadFile("memrt_worker_tls_control_v1.go")
+	raw, err := os.ReadFile("memrt_worker_tls_control.go")
 	if err != nil {
 		t.Fatal(err)
 	}

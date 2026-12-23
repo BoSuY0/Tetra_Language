@@ -53,8 +53,7 @@ func (s *TypedProcessClassifier) allowLedgerBoundary(
 ) bool {
 	file := caller.fset.File(node.Pos())
 	if file == nil || strings.HasSuffix(file.Name(), "_test.go") ||
-		!strings.HasPrefix(plainImport(caller.meta.ImportPath), "tetra_language/compiler/") &&
-			plainImport(caller.meta.ImportPath) != "tetra_language/compiler" {
+		!strings.HasPrefix(plainImport(caller.meta.ImportPath), "tetra_language/compiler/") {
 		return false
 	}
 	if !s.ledgerChecked {
@@ -327,7 +326,7 @@ func entryLedgerSnapshotValid(ledger, capture *typedPackage) bool {
 	if ledger == nil || capture == nil || !entryLedgerExportsMatch(ledger.decls) {
 		return false
 	}
-	const ledgerDigest = "7f1fc71c03ab658afe50693ad8a8c3097a2ea9a5a93ee5c61a0c5496ab08b1dc"
+	const ledgerDigest = "7d31becaf68bb0b535d4bc4134b6e7e2a72784196e03a2d985c134b724d3bafd"
 	if packageSourceDigest(ledger) != ledgerDigest {
 		return false
 	}

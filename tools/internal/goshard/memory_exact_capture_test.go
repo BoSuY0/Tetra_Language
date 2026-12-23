@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,11 +110,11 @@ func TestExactMemoryCaptureNamedRecords(t *testing.T) {
 }
 
 func TestExactMemoryCaptureRun(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || runtime.NumCPU() < 2 {
-		t.Skip("exact standalone planner requires Linux amd64 with a regular CPU pool")
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("exact standalone planner requires Linux amd64")
 	}
 	modes := []string{"bound", "pipeline", "default", "prelaunch", "short", "packaging",
-		"refuse non-exact"}
+		"refuse non-exact", "single core"}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
@@ -154,6 +153,15 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 					"FIXTURE_PRIVATE=not-retained",
 				},
 				Stream: io.Discard, Class: "cold",
+				// The executor records commands without starting any processes.
+				exactCores: func() ([]*cpuCore, error) {
+					if mode == "single core" {
+						return []*cpuCore{{cpus: []int{0, 1}}}, nil
+					}
+					return []*cpuCore{
+						{cpus: []int{0}}, {cpus: []int{1}}, {cpus: []int{2}}, {cpus: []int{3}},
+					}, nil
+				},
 				memoryState: func() (memoryState, error) {
 					return memoryState{Available: reserveBytes + 8<<30}, nil
 				},
@@ -187,15 +195,8 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 			}
 			switch mode {
 			case "pipeline":
-				cores, err := cpuCores()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(cores) < 4 {
-					t.Skip("explicit exact mode needs three spare physical cores")
-				}
 				opts.PipelineExact = true
-				opts.ExactMemoryMask = strconv.Itoa(cores[0].cpus[0])
+				opts.ExactMemoryMask = "0"
 			case "short":
 				opts.Env[0] += "short"
 			case "refuse non-exact":
@@ -203,6 +204,11 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 			}
 			err := Run(opts)
 			switch mode {
+			case "single core":
+				if err == nil || !strings.Contains(err.Error(), "2 distinct cores") || launched {
+					t.Fatalf("single core: launched=%t err=%v", launched, err)
+				}
+				return
 			case "refuse non-exact":
 				if err == nil || !strings.Contains(err.Error(), "needs standalone") {
 					t.Fatalf("accepted non-exact retention: %v", err)
@@ -277,6 +283,9 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 				t.Fatalf("wrong input or preparation context: %+v", m)
 			}
 			record := m.Shards[0]
+			if record.Invocation == nil || len(record.Cases) != 1 {
+				t.Fatalf("missing exact invocation or case: %+v", record)
+			}
 			if mode == "prelaunch" {
 				if record.Raw != nil || record.Invocation.Started != nil ||
 					record.Cases[0].Status != "not_observed" {

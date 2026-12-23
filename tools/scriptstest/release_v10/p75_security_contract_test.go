@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -241,76 +243,23 @@ func p75CanonicalGraphValue(t *testing.T, root string) ([]byte, string) {
 	return canonical, fmt.Sprintf("%x", digest)
 }
 
-func copyP75File(t *testing.T, root, relative string) {
+func p75Root(t *testing.T) string {
 	t.Helper()
-	source := filepath.Join(repoRoot(t), filepath.FromSlash(relative))
-	raw, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatalf("read fixture source %s: %v", relative, err)
-	}
-	destination := filepath.Join(root, filepath.FromSlash(relative))
-	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+	root := releasefixture.Authority(t, repoRoot(t))
+	releasefixture.Copy(t, repoRoot(t), root, p75GraphContractPath, p75TestRelative)
+	validator := p75ValidatorPath(root)
+	if err := os.MkdirAll(filepath.Dir(validator), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(destination, raw, 0o600); err != nil {
+	if err := copyFile("testdata/validate-p75-security-contract.py", validator, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return root
 }
 
 func buildP75SecurityFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	graph := readP75Graph(t, repoRoot(t))
-	paths := []string{
-		p75GraphPath,
-		p75GraphSchemaPath,
-		p75GraphContractPath,
-		p75ReportSchemaPath,
-		p75AuthorityRegistryPath,
-		p75AuthorityRegistrySchemaPath,
-		p75WorkerGeometryPath,
-		p75ValidatorRelative,
-		p75TestRelative,
-	}
-	seen := map[string]bool{}
-	for _, path := range paths {
-		seen[path] = true
-		copyP75File(t, root, path)
-	}
-	for _, node := range graph.Nodes {
-		if !seen[node.Path] {
-			seen[node.Path] = true
-			copyP75File(t, root, node.Path)
-		}
-	}
-	registry := readP75AuthorityRegistry(t, repoRoot(t))
-	if registry.Predecessor.ArchivePath != "" &&
-		!seen[registry.Predecessor.ArchivePath] {
-		seen[registry.Predecessor.ArchivePath] = true
-		copyP75File(t, root, registry.Predecessor.ArchivePath)
-	}
-	for _, document := range registry.Documents {
-		if !seen[document.Path] {
-			seen[document.Path] = true
-			copyP75File(t, root, document.Path)
-		}
-	}
-	lockPath := filepath.Join(
-		root,
-		".workflow",
-		"tetra-v1-roadmap-ultra-rearchitecture",
-		".authority-publication.v1.lock",
-	)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		lockPath,
-		[]byte("tetra.authority-publication-lock.v1\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	root := p75Root(t)
 	writeP75OwnerTaskGraph(t, root)
 	return root
 }
@@ -688,7 +637,7 @@ func TestP75SecurityAuthorityGraphArchitectureOnly(t *testing.T) {
 
 func TestP75P207CanonicalGraphValue(t *testing.T) {
 	t.Parallel()
-	canonical, digest := p75CanonicalGraphValue(t, repoRoot(t))
+	canonical, digest := p75CanonicalGraphValue(t, p75Root(t))
 	if len(canonical) != 9804 {
 		t.Fatalf("canonical graph value bytes = %d, want 9804", len(canonical))
 	}
@@ -987,8 +936,12 @@ func TestP75InternalFailureIsNonLeakingAndNeverPublishes(t *testing.T) {
 }
 
 func TestP75CurrentRepositoryRequiresFinalOwnerDAG(t *testing.T) {
-	ensureTestAuthorityPublicationLock(t, repoRoot(t))
-	report, out, err := runP75Validator(t, repoRoot(t))
+	root := p75Root(t)
+	graph := releasefixture.File(t, "roadmap", p75TaskGraphPath)
+	if err := os.WriteFile(filepath.Join(root, p75TaskGraphPath), graph, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, out, err := runP75Validator(t, root)
 	if err != nil {
 		t.Fatalf("current owner DAG is not integrated: %v\n%#v\n%s", err, report, out)
 	}
@@ -999,7 +952,7 @@ func TestP75CurrentRepositoryRequiresFinalOwnerDAG(t *testing.T) {
 
 func TestP75EveryNodeGraphFieldMutationRejects(t *testing.T) {
 	t.Parallel()
-	base := readP75Graph(t, repoRoot(t))
+	base := readP75Graph(t, p75Root(t))
 	for index, node := range base.Nodes {
 		for _, field := range []string{"bytes", "digest", "marker"} {
 			t.Run(node.ID+"_"+field, func(t *testing.T) {
@@ -1094,7 +1047,7 @@ func TestP75AuthorityGraphCycleRejects(t *testing.T) {
 
 func TestP75EverySourceProjectionAndMarkerMutationRejects(t *testing.T) {
 	t.Parallel()
-	base := readP75Graph(t, repoRoot(t))
+	base := readP75Graph(t, p75Root(t))
 	for _, node := range base.Nodes {
 		t.Run(node.ID+"_projection", func(t *testing.T) {
 			t.Parallel()
@@ -1125,7 +1078,7 @@ func TestP75EverySourceProjectionAndMarkerMutationRejects(t *testing.T) {
 
 func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
 	t.Parallel()
-	base := readP75Graph(t, repoRoot(t))
+	base := readP75Graph(t, p75Root(t))
 	nodeByID := map[string]p75AuthorityNode{}
 	for _, node := range base.Nodes {
 		nodeByID[node.ID] = node
@@ -1162,7 +1115,7 @@ func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
 
 func TestP75EveryParentDigestMutationRejects(t *testing.T) {
 	t.Parallel()
-	base := readP75Graph(t, repoRoot(t))
+	base := readP75Graph(t, p75Root(t))
 	nodeByID := map[string]p75AuthorityNode{}
 	for _, node := range base.Nodes {
 		nodeByID[node.ID] = node
@@ -1186,7 +1139,7 @@ func TestP75EveryParentDigestMutationRejects(t *testing.T) {
 
 func TestP75EveryEdgeAndOwnerOrdinalMutationRejects(t *testing.T) {
 	t.Parallel()
-	base := readP75Graph(t, repoRoot(t))
+	base := readP75Graph(t, p75Root(t))
 	for index, edge := range base.Edges {
 		t.Run(
 			fmt.Sprintf("edge_%02d_%s", index, edge.Purpose),
@@ -1781,7 +1734,7 @@ func TestP75FailureNeverPublishesAndSuccessIsCreateOnly(t *testing.T) {
 func TestP75PublicationUsesAtomicNoReplace(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), filepath.FromSlash(p75ValidatorRelative)),
+		"testdata/validate-p75-security-contract.py",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -1802,7 +1755,7 @@ func TestP75PublicationUsesAtomicNoReplace(t *testing.T) {
 func TestP75UsesOneHeldRepositoryRoot(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), filepath.FromSlash(p75ValidatorRelative)),
+		"testdata/validate-p75-security-contract.py",
 	)
 	if err != nil {
 		t.Fatal(err)

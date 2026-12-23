@@ -1,4 +1,9 @@
 // Scalar arithmetic modulo the prime order of the Ed25519 base point.
+// Effects: none
+// ```tetra doctest
+// func sample(bytes: *const u8) -> Bool:
+//     return lib.core.crypto.scalar25519.canonical(bytes)
+// ```
 module lib.core.crypto.scalar25519
 
 struct Number:

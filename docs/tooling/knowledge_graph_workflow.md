@@ -12,7 +12,8 @@ bash scripts/tools/knowledge_graph.sh check
 bash scripts/tools/knowledge_graph.sh refresh
 ```
 
-Neither entry point performs semantic extraction or sends repository data to an
+With no arguments the script runs `refresh`. Neither mode performs semantic extraction
+or sends repository data to an
 external service. Use the entry point directly for graph diagnosis,
 repair, or its own verification.
 
@@ -79,19 +80,20 @@ The entry point enforces the local boundary instead of relying on command names:
 - If a required local tool is missing or has the wrong version, it fails or reports
   the tool unavailable. It does not install or download anything.
 
-The supported Graphify fork is
-`BoSuY0/graphify@fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1` until
-[upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491) is released.
+The hosted gate verifies the public source archive for
+`Graphify-Labs/graphify@fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1` from
+[upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491).
 During fork development, set `GRAPHIFY_TETRA_BIN` to a verified compiler binary.
 
-A targeted update copies the changed files into a temporary patch root and runs
-Graphify there. Two environment facts decide whether the Tetra layer survives it:
+Tetra edits require a full compiler batch because references can cross files.
+The importer hashes case-sensitive symbol identities and retains public file and
+built-in anchors. It keeps parallel compiler references and shortens long graph
+IDs consistently in full and targeted updates. Use labels to find long symbols.
 
-- The Tetra extractor resolves the compiler from `GRAPHIFY_TETRA_BIN`, then `tetra`
-  on `PATH`, then `go run ./cli/cmd/tetra` only when that root has a `go.work`. A
-  patch root has none of the three. Without `GRAPHIFY_TETRA_BIN` every `.tetra`
-  file falls back to a bare file node, and the whole `sends`, `spawns`,
-  `uses_effect`, and Tetra `calls` edge layer is dropped while the nodes remain.
+- The Tetra extractor uses `GRAPHIFY_TETRA_BIN`, then the bootstrapped `./tetra`,
+  then `tetra` on `PATH`, then `go run ./cli/cmd/tetra` with a `go.work`.
+  Changing the compiler command or binary forces a full symbol refresh.
+  A file-only fallback fails the refresh.
 - `TMPDIR` must resolve outside the checkout. Inside it, the patch rebuild reports
   `No code files found` and the update aborts without changing the graph.
 

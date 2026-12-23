@@ -632,7 +632,7 @@ func TestTaskAuthorityFinalV4HasNoProductionSelection(t *testing.T) {
 		".ConsumeV4(",
 	}
 	own := filepath.Join(root, "compiler", "link", "linker", "linkcore",
-		"task_authority_final_v4.go")
+		"task_authority_final.go")
 	scanned := 0
 	for _, dir := range []string{"compiler", "cli"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(

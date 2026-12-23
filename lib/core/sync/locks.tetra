@@ -1,4 +1,9 @@
 // Futex locks for caller-owned shared cells. Link with cc and atomic.
+// Effects: io, link
+// ```tetra doctest
+// func sample(lock: borrow lib.core.sync.locks.Mutex<Int>) -> Int:
+//     return lock.status
+// ```
 module lib.core.sync.locks
 
 import lib.core.sync.futex as futex

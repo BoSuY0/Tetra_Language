@@ -59,14 +59,14 @@ uses io, link, mem, surface:
     let height = (4 / l.columns) as f64 * 54.0 * u
     let dock = geom.rect(l.x - width * 0.5, l.dock, width, height)
     draw.fill(b, inset(dock, -5.0 * u), 0x223c50ffu32, 21.0 * u)
-    draw.fill(b, inset(dock, -4.0 * u), 0x091725ffu32, 20.0 * u)
+    draw.fill(b, inset(dock, -4.0 * u), 0x91725ffu32, 20.0 * u)
     b.body = fonts.normal
     for id in 0..<4:
         let box = button(l, id)
         let x = box.x + box.width * 0.5
         let y = box.y + box.height * 0.5
         var fg = 0xb1cadbffu32
-        var fill = 0x091725ffu32
+        var fill = 0x91725ffu32
         if s.hover == id:
             fill = 0x162e40ffu32
             fg = white()

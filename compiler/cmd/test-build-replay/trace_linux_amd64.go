@@ -1091,8 +1091,8 @@ func (p *tracePolicy) elfTemporaryAllowed(pid int, frame uint64, path string) bo
 }
 
 func (p *tracePolicy) reportWriter(pid int, frame uint64) bool {
-	for _, name := range []string{"tetra_language/compiler.writeReport",
-		"tetra_language/compiler.writeReportBytes",
+	for _, name := range []string{"tetra_language/compiler/driver.writeReport",
+		"tetra_language/compiler/driver.writeReportBytes",
 		"tetra_language/compiler/driver/buildnative.writeAtomicNativeSidecarMode"} {
 		if p.inFunction(pid, frame, name) {
 			return true
@@ -1156,7 +1156,7 @@ func (p *tracePolicy) checkCacheRename(pid, oldDir int, oldAddress uintptr,
 }
 
 func (p *tracePolicy) stageFunction(pid int, frame uint64) bool {
-	return p.inFunction(pid, frame, "tetra_language/compiler.buildAutoMemoryRuntimeTransaction")
+	return p.inFunction(pid, frame, "tetra_language/compiler/driver.buildAutoMemoryRuntimeTransaction")
 }
 
 func (p *tracePolicy) isStageRoot(pid int, frame uint64, path string) bool {
@@ -1186,7 +1186,7 @@ func (p *tracePolicy) stagePath(path string) bool {
 func (p *tracePolicy) publishTemporary(pid int, frame uint64, path string) bool {
 	return filepath.Dir(path) == p.outputDir &&
 		strings.HasPrefix(filepath.Base(path), ".tetra-publish-") &&
-		p.inFunction(pid, frame, "tetra_language/compiler.(*memoryDefaultPublicationV10).publish")
+		p.inFunction(pid, frame, "tetra_language/compiler/driver.(*memoryDefaultPublicationV10).publish")
 }
 
 func tracePath(procRoot string, pid, dir int, address uintptr) (string, error) {

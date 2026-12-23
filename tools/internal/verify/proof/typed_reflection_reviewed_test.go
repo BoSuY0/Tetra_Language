@@ -15,17 +15,19 @@ import (
 func TestReviewedReflectionWalkerSources(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "compiler")
 	for _, tc := range []struct{ file, key, name string }{
-		{"internal/semantics/closure_environment_ast_v7.go",
+		{"sema/semantics/closure_environment_ast.go",
 			"tetra_language/compiler/sema/semantics.cloneClosureWorldV7", "cloneClosureWorldV7"},
-		{"internal/lower/closure_aggregate_v10.go",
+		{"ir/lower/closure_aggregate.go",
 			"tetra_language/compiler/ir/lower.visitErasedCallExpressionsV10",
 			"visitErasedCallExpressionsV10"},
-		{"internal/semantics/owned_string_fixed_array_v10.go",
+		{"sema/semantics/owned_string_fixed_array.go",
 			"tetra_language/compiler/sema/semantics.cloneStringArrayNodesV10",
 			"cloneStringArrayNodesV10"},
-		{"compiler_surface_web_dev_session.go", "tetra_language/compiler.countASTStringLiteral",
+		{"driver/compiler_surface_web_dev_session.go",
+			"tetra_language/compiler/driver.countASTStringLiteral",
 			"countASTStringLiteral"},
-		{"compiler_surface_web_dev_session.go", "tetra_language/compiler.countASTNumberLiteral",
+		{"driver/compiler_surface_web_dev_session.go",
+			"tetra_language/compiler/driver.countASTNumberLiteral",
 			"countASTNumberLiteral"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

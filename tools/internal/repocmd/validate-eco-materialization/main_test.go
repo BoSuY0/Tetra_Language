@@ -209,7 +209,8 @@ func runEcoMaterializationValidator(t *testing.T, report string) ([]byte, error)
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--materialization", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-materialization",
+		"--materialization", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

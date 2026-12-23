@@ -739,7 +739,8 @@ func TestEcoTetraHubMirrorCopiesStablePackageAndWritesReport(t *testing.T) {
 		report["trust_snapshot_sha256"] == "" {
 		t.Fatalf("mirror report missing hashes: %#v", report)
 	}
-	cmd := testCommand(t, "go", "run", "./tools/cmd/validate-eco-mirror", "--mirror", reportPath)
+	cmd := testCommand(t, "go", "run", "./tools/cmd/repo", "validate-eco-mirror",
+		"--mirror", reportPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("validate mirror report failed: %v\n%s", err, out)
 	}
@@ -891,7 +892,8 @@ func TestEcoTetraHubFetchMirrorsStablePackageOverHTTP(t *testing.T) {
 	if !strings.Contains(stdout.String(), "TetraHub fetched") {
 		t.Fatalf("fetch stdout = %q", stdout.String())
 	}
-	cmd := testCommand(t, "go", "run", "./tools/cmd/validate-eco-mirror", "--mirror", reportPath)
+	cmd := testCommand(t, "go", "run", "./tools/cmd/repo", "validate-eco-mirror",
+		"--mirror", reportPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("validate fetch mirror report failed: %v\n%s", err, out)
 	}

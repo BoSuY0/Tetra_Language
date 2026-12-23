@@ -20,6 +20,7 @@ type actorIdentityAuthorityBlockForTestV2 struct {
 type actorIdentityDocumentForTestV2 struct{ path, text string }
 
 type actorIdentityFixtureV2 struct {
+	v103Source                            string
 	root                                  string
 	blocks                                []actorIdentityAuthorityBlockForTestV2
 	sources                               []ActorTaskMemoryIdentitySourceV2
@@ -129,10 +130,22 @@ func actorIdentityBlocksForTestV2(
 		if err != nil {
 			t.Fatal(err)
 		}
-		documents = append(
-			documents,
-			actorIdentityDocumentForTestV2{filepath.ToSlash(relative), string(data)},
-		)
+		text := string(data)
+		if filepath.Base(path) == "surface_text_editing_v1.md" {
+			// V103 signs the pre-migration source paths in the owner rows.
+			text = strings.NewReplacer(
+				"runtime/runtimeabi/surface_text.go", "internal/runtimeabi/surface_text_v1.go",
+				"frontend/surfaceassets/", "internal/surfaceassets/",
+				"runtime/surfacetextabi/", "internal/surfacetextabi/",
+				"runtime/surfacetext/document.go", "internal/surfacetext/document_v1.go",
+				"runtime/actorsrt/", "internal/actorsrt/",
+				"codegen/backend/", "internal/backend/",
+				"driver/buildnative/", "internal/buildnative/",
+			).Replace(text)
+		}
+		documents = append(documents, actorIdentityDocumentForTestV2{
+			filepath.ToSlash(relative), text,
+		})
 	}
 	required := map[string]bool{}
 	for _, spec := range append(
@@ -454,6 +467,16 @@ func actorIdentityFixtureForTestV2(t *testing.T) actorIdentityFixtureV2 {
 		f.root,
 		"docs/architecture/memory_callabi_raw_bounds_successor_v1.md",
 	)
+	// Reconstruct the historical paths before verifying the frozen V103 digest.
+	v103 = strings.NewReplacer(
+		"compiler/ir/callabi/linux_x64.go", "compiler/internal/callabi/linux_x64_v3.go",
+		"compiler/ir/callabi/callabi_test.go", "compiler/internal/callabi/callabi_v3_test.go",
+		"compiler/ir/lower/callabi_test.go", "compiler/internal/lower/callabi_v3_test.go",
+		"compiler/ir/physicalabi/", "compiler/internal/physicalabi/",
+		"compiler/ir/lower/", "compiler/internal/lower/",
+		"compiler/runtime/buildruntime/", "compiler/internal/buildruntime/",
+	).Replace(v103)
+	f.v103Source = v103
 	if actorIdentityDigestForTestV2(
 		v63,
 	) != "5f5262dc5d10a20429c7625838821178afbfc7969e63119284aa53b9ce1480f6" ||
@@ -571,13 +594,7 @@ func TestActorTaskMemoryIdentityCatalogV2CurrentSource(t *testing.T) {
 				leaf.V63SourceSHA256 != actorIdentityDigestForTestV2(
 					actorIdentityReadForTestV2(t, f.root, actorIdentityPredecessor),
 				) ||
-				leaf.V103SourceSHA256 != actorIdentityDigestForTestV2(
-					actorIdentityReadForTestV2(
-						t,
-						f.root,
-						"docs/architecture/memory_callabi_raw_bounds_successor_v1.md",
-					),
-				) {
+				leaf.V103SourceSHA256 != actorIdentityDigestForTestV2(f.v103Source) {
 				t.Fatal("successor changed bytes outside the approved schema and parent edges")
 			}
 			var offsets []int

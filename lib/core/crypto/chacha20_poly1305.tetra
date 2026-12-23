@@ -1,4 +1,9 @@
 // ChaCha20-Poly1305 for the Linux x86-64 lane (RFC 8439).
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.chacha20_poly1305.WORK_BYTES
+// ```
 module lib.core.crypto.chacha20_poly1305
 
 import lib.core.crypto.aead as aead

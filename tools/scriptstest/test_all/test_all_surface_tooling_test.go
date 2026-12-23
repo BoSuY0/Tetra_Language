@@ -60,7 +60,7 @@ func TestTestAllWASMSchemaChecksUseArtifactSmokeReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test-all.sh: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`local report="$report_dir/$target-artifact-smoke.json"`,
 		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report "$report"`,
@@ -78,8 +78,8 @@ func TestTestAllValidatesDocsManifests(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`run_ci_tool ./tools/internal/repocmd/validate-manifest --manifest "$tmp_dir/manifest.json"`,
-		`run_ci_tool ./tools/internal/repocmd/validate-manifest --manifest docs/generated/manifest.json`,
+		`run_ci_tool ./tools/cmd/repo validate-manifest --manifest "$tmp_dir/manifest.json"`,
+		`run_ci_tool ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing manifest validation %q", want)
@@ -116,8 +116,8 @@ func TestTestAllFullValidatesTechEmpowerReportsWhenPresent(t *testing.T) {
 		`docs/benchmarks/techempower_scram_single_query_local_report.json`,
 		`docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
 		`docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`,
-		`run_ci_tool ./tools/internal/repocmd/validate-techempower-report --report "$report"`,
-		`run_ci_tool ./tools/internal/repocmd/validate-techempower-report --report "$report" --allow-skip-db`,
+		`run_ci_tool ./tools/cmd/repo validate-techempower-report --report "$report"`,
+		`run_ci_tool ./tools/cmd/repo validate-techempower-report --report "$report" --allow-skip-db`,
 		`run_step "techempower report schemas" check_techempower_reports`,
 	} {
 		if !strings.Contains(text, want) {
@@ -170,14 +170,14 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 	}
 	log := string(rawLog)
 	for _, want := range []string{
-		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/cmd/repo validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_local_smoke_skip_db_report.json --allow-ski" +
 			"p-db"),
-		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/cmd/repo validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_single_query_local_report.json"),
-		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/cmd/repo validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_single_query_matrix_local_report.json"),
-		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/cmd/repo validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_endpoint_matrix_local_report.json"),
 	} {
 		if !strings.Contains(log, want) {
@@ -270,7 +270,7 @@ func TestReleaseV012GateFormatterCoversRuntimeSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.1.2 release gate: %v", err)
 	}
-	want := `./tetra fmt --check examples lib __rt runtime/selfhost`
+	want := `./tetra fmt --check examples lib runtime/selfhost`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("v0.1.2 release gate missing runtime formatter coverage %q", want)
 	}
@@ -357,7 +357,7 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 		"wasm32-wasi-artifact-smoke.json",
 		"wasm32-web-artifact-smoke.json",
 	} {
-		want := "run ./tools/internal/repocmd/smoke-report-to-checklist --validate-only --report "
+		want := "run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "
 		if !strings.Contains(log, want) || !strings.Contains(log, report) {
 			t.Fatalf(
 				"full gate missing validate-only call for %s in log:\n%s",
@@ -368,7 +368,7 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 	}
 	if !strings.Contains(
 		log,
-		"run ./tools/internal/repocmd/validate-wasi-smoke-report --mode artifact --report ",
+		"run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report ",
 	) ||
 		!strings.Contains(log, "wasm32-wasi-artifact-smoke.json") {
 		t.Fatalf(
@@ -444,11 +444,11 @@ func TestTestAllWasmSchemaValidationUsesPersistedArtifactReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`local report="$report_dir/$target-artifact-smoke.json"`,
 		`test -s "$report" || return 1`,
-		`run_ci_tool ./tools/internal/repocmd/smoke-report-to-checklist ` +
+		`run_ci_tool ./tools/cmd/repo smoke-report-to-checklist ` +
 			`--validate-only --report "$report" || return 1`,
 		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report "$report" || return 1`,
 	} {

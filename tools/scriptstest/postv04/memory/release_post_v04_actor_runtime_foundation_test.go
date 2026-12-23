@@ -122,14 +122,14 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		`bash "$script_dir/parallel-production-linux-x64-smoke.sh"`,
 		`--report-dir "$parallel_report_dir"`,
 		`go test -buildvcs=false`,
-		`./cli/cmd/tetra`,
+		`./cli/internal/cmd`,
 		`./compiler/tests/ownership`,
 		`./compiler/tests/ownership/actor_task`,
-		`./compiler`,
+		`./compiler/driver`,
 		`-run 'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer'`,
 		`-count=1`,
 		`go test -race -buildvcs=false`,
-		`./compiler ./cli/internal/actornet`,
+		`./compiler/runtime/actorsrt ./cli/internal/actornet`,
 		`-run 'Actor|Broker'`,
 		`go run ./tools/cmd/repo validate-manifest`,
 		`--manifest docs/generated/manifest.json`,
@@ -166,7 +166,7 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		`go test -buildvcs=false`,
 		`./compiler/tests/ownership/actor_task`,
 		`go test -race -buildvcs=false`,
-		`./compiler ./cli/internal/actornet`,
+		`./compiler/runtime/actorsrt ./cli/internal/actornet`,
 		`go run ./tools/cmd/repo validate-manifest`,
 		`go run ./tools/cmd/repo verify-docs`,
 		`cat > "$manifest_path" << MANIFEST`,
@@ -521,7 +521,8 @@ func writeActorRuntimeFoundationGateStubGo(t *testing.T, root string) {
 	t.Helper()
 	stub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/run-gate" && "$*" == *"--dry-run"* ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/repo" &&
+      "${3:-}" == run-gate && "$*" == *"--dry-run"* ]]; then
   exit 0
 fi
 echo "unexpected go invocation in actor foundation fake root: $*" >&2

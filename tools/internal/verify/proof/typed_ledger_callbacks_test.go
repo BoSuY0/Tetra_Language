@@ -28,7 +28,7 @@ func BeginBuild(string, string, string, any, bool) *Build { return nil }
 func (*Build) Finish(any, error) {}
 func (*Build) RecordValue(string, any) {}
 `,
-		"compiler/dot.go": `package compiler
+		"compiler/driver/dot.go": `package driver
 import . "tetra_language/compiler/driver/entryledger"
 func dotRecorder() { Unrecordable("x") }
 func TestDotUnrecordable() { dotRecorder() }
@@ -43,7 +43,7 @@ func (r *ProgramResult) ModuleLoweringDigests([]string) (map[string]string, erro
  return nil, nil
 }
 `,
-		"compiler/fixture.go": `package compiler
+		"compiler/driver/fixture.go": `package driver
 import (
  "tetra_language/compiler/driver/buildplan"
  "tetra_language/compiler/driver/entryledger"
@@ -158,7 +158,7 @@ func TestGuardedCapture() { guardedCapture() }
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("go", "list", "-p=1", "-deps", "-export", "-json", "./compiler")
+	cmd := exec.Command("go", "list", "-p=1", "-deps", "-export", "-json", "./compiler/driver")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	raw, err := cmd.Output()
@@ -175,7 +175,7 @@ func TestGuardedCapture() { guardedCapture() }
 		} else if err != nil {
 			t.Fatal(err)
 		}
-		if pkg.ImportPath == "tetra_language/compiler" {
+		if pkg.ImportPath == "tetra_language/compiler/driver" {
 			pkg.ForTest = pkg.ImportPath
 			pkg.ImportPath += " [fixture.test]"
 		}
@@ -213,14 +213,14 @@ func TestGuardedCapture() { guardedCapture() }
 		{"TestGuardedCapture", "", true}, {"TestDotUnrecordable", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := scan.Classify("./compiler/" + tc.name)
+			got := scan.Classify("./compiler/driver/" + tc.name)
 			if got.Complete != tc.want || got.ProcessBehavior ||
 				!strings.Contains(got.Reason, tc.reason) {
 				t.Fatalf("classification = %+v", got)
 			}
 		})
 	}
-	got := scan.Classify("./compiler/TestReviewedGuardCallee")
+	got := scan.Classify("./compiler/driver/TestReviewedGuardCallee")
 	if !got.Complete || !got.ProcessBehavior {
 		t.Fatalf("reviewed guard callee process observation: %+v", got)
 	}

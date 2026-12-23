@@ -19,6 +19,43 @@ import (
 	"tetra_language/tools/internal/verify/filehash"
 )
 
+func digestSystemLink(ctx context.Context, mode, target, resolved string,
+	hashes *filehash.Cache) (string, []byte, bool, error) {
+	info, err := os.Lstat(resolved)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("%w: stat system link %s: %v",
+			errCacheUnavailable, resolved, err)
+	}
+	if info.IsDir() {
+		data, err := digestTree(ctx, resolved, "system-dir", hashes)
+		if err != nil {
+			return "", nil, false, err
+		}
+		h := sha256.New()
+		for _, part := range []string{"dir", target, resolved, info.Mode().String()} {
+			writePart(h, []byte(part))
+		}
+		writePart(h, data)
+		return mode, h.Sum(nil), true, nil
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil, false, fmt.Errorf("%w: non-regular system link %s (%s)",
+			errCacheUnavailable, resolved, info.Mode())
+	}
+	fileMode, data, regular, err := digestPath(ctx, filepath.Dir(resolved),
+		filepath.Base(resolved), "system-file", hashes)
+	if err != nil || !regular {
+		return "", nil, false, fmt.Errorf("%w: digest system link %s: %v",
+			errCacheUnavailable, resolved, err)
+	}
+	h := sha256.New()
+	for _, part := range []string{target, resolved, fileMode} {
+		writePart(h, []byte(part))
+	}
+	writePart(h, data)
+	return mode, h.Sum(nil), true, nil
+}
+
 // systemInputs binds the dynamic loader and libraries used by the known tools.
 // An unresolvable executable or loader override disables trust reuse.
 func systemInputs(ctx context.Context, slot string, env, tools []string,
@@ -33,21 +70,30 @@ func systemInputs(ctx context.Context, slot string, env, tools []string,
 	for _, tool := range tools {
 		resolved, err := filepath.EvalSymlinks(tool)
 		if err != nil {
-			return nil, errCacheUnavailable
+			return nil, fmt.Errorf("%w: eval tool %s: %v", errCacheUnavailable, tool, err)
 		}
 		paths[resolved] = true
 	}
 	gitHelpers, err := os.ReadDir("/usr/lib/git-core")
 	if err != nil {
-		return nil, errCacheUnavailable
+		return nil, fmt.Errorf("%w: read git-core: %v", errCacheUnavailable, err)
 	}
 	hash := sha256.New()
 	files := map[string]bool{}
 	for _, item := range gitHelpers {
 		path := filepath.Join("/usr/lib/git-core", item.Name())
 		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			target, linkErr := os.Readlink(path)
+			if linkErr != nil {
+				return nil, fmt.Errorf("%w: git-core %s: %v", errCacheUnavailable, path, err)
+			}
+			writePart(hash, []byte(item.Name()))
+			writePart(hash, []byte("dangling:"+target))
+			continue
+		}
 		if err != nil {
-			return nil, errCacheUnavailable
+			return nil, fmt.Errorf("%w: git-core %s: %v", errCacheUnavailable, path, err)
 		}
 		writePart(hash, []byte(item.Name()))
 		writePart(hash, []byte(info.Mode().String()))
@@ -56,7 +102,7 @@ func systemInputs(ctx context.Context, slot string, env, tools []string,
 		}
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return nil, errCacheUnavailable
+			return nil, fmt.Errorf("%w: git-core eval %s: %v", errCacheUnavailable, path, err)
 		}
 		files[resolved] = true
 	}
@@ -89,7 +135,7 @@ func systemInputs(ctx context.Context, slot string, env, tools []string,
 		cmd.Env = effectiveEnvironment(env)
 		out, err := cmd.Output()
 		if err != nil || len(out) > 1<<20 || bytes.Contains(out, []byte("not found")) {
-			return nil, errCacheUnavailable
+			return nil, fmt.Errorf("%w: loader list %s: %v", errCacheUnavailable, path, err)
 		}
 		for _, line := range strings.Split(string(out), "\n") {
 			for _, field := range strings.Fields(line) {
@@ -151,7 +197,7 @@ func systemInputs(ctx context.Context, slot string, env, tools []string,
 	git.Dir, git.Env = slot, effectiveEnvironment(env)
 	configuration, err := git.Output()
 	if err != nil || len(configuration) > 4<<20 {
-		return nil, errCacheUnavailable
+		return nil, fmt.Errorf("%w: git config: %v", errCacheUnavailable, err)
 	}
 	writePart(hash, configuration)
 	return hash.Sum(nil), nil

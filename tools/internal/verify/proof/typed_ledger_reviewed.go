@@ -15,7 +15,7 @@ type reviewedLedgerGuard struct {
 
 // These are source-bound reviews, not exemptions for other Enabled guards.
 var reviewedLedgerGuards = map[string][]reviewedLedgerGuard{
-	"tetra_language/compiler": {
+	"tetra_language/compiler/driver": {
 		{"buildFileWithStatsOptAndSingleMemoryRouteV8",
 			"359d0e825568df14da801ece2288867cbc66158e5acc9bc8001ea69d828b4639", false},
 		{"NewIncrementalBuildSession",

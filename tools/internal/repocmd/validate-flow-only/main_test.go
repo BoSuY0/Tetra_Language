@@ -221,7 +221,8 @@ func TestValidateFlowOnlySpanColumnsForTabsAndLegacyTest(t *testing.T) {
 
 func runFlowOnlyValidator(t *testing.T, args ...string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("go", append([]string{"run", "."}, args...)...)
+	base := []string{"run", "../../../cmd/repo", "validate-flow-only"}
+	cmd := exec.Command("go", append(base, args...)...)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

@@ -1,4 +1,9 @@
 // GHASH for GCM. Field operations use a fixed sequence with no lookup tables.
+// Effects: none
+// ```tetra doctest
+// func sample(word: lib.core.crypto.ghash.Word) -> u64:
+//     return word.low
+// ```
 module lib.core.crypto.ghash
 
 import lib.core.crypto.scratch as scratch

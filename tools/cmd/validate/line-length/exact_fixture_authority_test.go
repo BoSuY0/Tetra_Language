@@ -6,15 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func exactFixtureRepoRoot(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("../../../..")
-	if err != nil {
-		t.Fatalf("resolve repository root: %v", err)
-	}
-	return root
+	return releasefixture.Root(t, "authority", "exact")
 }
 
 func TestExactFixtureAuthorityLoadsClosedCurrentRegistry(t *testing.T) {

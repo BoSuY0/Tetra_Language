@@ -420,6 +420,7 @@ JS
 <html>
   <body>
     <pre id="result">pending</pre>
+    <img hidden src="/hold-load" alt="">
     <pre id="runtime-trace"></pre>
     <script type="module">
       import { runTetra, instantiateTetra } from './web_smoke.mjs';
@@ -557,6 +558,7 @@ JS
       } finally {
         traceEl.textContent = trace.join(';');
         console.log = originalLog;
+        await fetch('/finished', {method: 'POST'});
       }
     </script>
   </body>
@@ -568,6 +570,7 @@ HTML
 <html>
   <body>
     <pre id="result">pending</pre>
+    <img hidden src="/hold-load" alt="">
     <pre id="runtime-trace"></pre>
     <script type="module">
       import { runTetra, instantiateTetra } from './web_smoke.mjs';
@@ -635,6 +638,7 @@ HTML
       } finally {
         traceEl.textContent = trace.join(';');
         console.log = originalLog;
+        await fetch('/finished', {method: 'POST'});
       }
     </script>
   </body>
@@ -648,8 +652,36 @@ HTML
         blocker="runtime prerequisite unavailable: python3 -m http.server"
         status="blocked"
       else
-        python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir" \
-          >"$tmp_dir/server.log" 2>&1 &
+        # --dump-dom can race asynchronous Wasm fetches. Hold the page's load event
+        # until the probes finish. A timeout still yields a failing pending result.
+        python3 -B -u - "$port" "$tmp_dir" >"$tmp_dir/server.log" 2>&1 <<'PY' &
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import sys
+from threading import Event
+
+finished = Event()
+
+class SmokeHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/hold-load":
+            return super().do_GET()
+        finished.wait(30)
+        self.send_response(204)
+        self.end_headers()
+
+    def do_POST(self):
+        if self.path != "/finished":
+            return self.send_error(404)
+        finished.set()
+        self.send_response(204)
+        self.end_headers()
+
+handler = partial(SmokeHandler, directory=sys.argv[2])
+with ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), handler) as server:
+    print("Serving HTTP on 127.0.0.1 port", server.server_port, "...")
+    server.serve_forever()
+PY
         server_pid=$!
         if ! wait_for_server_port "$tmp_dir/server.log"; then
           blocker="unable to allocate local HTTP port"
@@ -661,7 +693,6 @@ HTML
         chromium_err="$tmp_dir/chromium.err"
         if [[ "$status" != "blocked" ]] &&
           "$browser_runner" "${browser_flags[@]}" \
-            --virtual-time-budget=12000 \
             --dump-dom "http://127.0.0.1:${port}/index.html" \
             >"$dom_out" \
             2>"$chromium_err"; then

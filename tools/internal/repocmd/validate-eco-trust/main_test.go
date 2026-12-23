@@ -219,7 +219,7 @@ func runEcoTrustValidator(t *testing.T, snapshot string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(snapshot), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--trust", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-trust", "--trust", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

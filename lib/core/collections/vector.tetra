@@ -1,4 +1,9 @@
 // A vector backed by an owned slice.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.collections.vector.MAX_CAPACITY
+// ```
 module lib.core.collections.vector
 
 import lib.core.collections.order as order

@@ -384,7 +384,7 @@ func writeUnpackMetadataFixture(t *testing.T, root string) {
 
 func runUnpackValidator(t *testing.T, root string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("go", "run", ".", "--dir", root)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-unpack", "--dir", root)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

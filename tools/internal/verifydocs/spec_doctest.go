@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"tetra_language/cli/capsule"
 	"tetra_language/compiler"
 )
 
@@ -26,6 +27,12 @@ func verifySpecCodeBlocks(paths []string) error {
 				continue
 			}
 			filename := fmt.Sprintf("%s#spec%d", path, i+1)
+			if specCodeBlockHasTag(block.info, "capsule") {
+				if err := capsule.Validate(filename, []byte(block.body)); err != nil {
+					errs = append(errs, fmt.Sprintf("%s spec block %d parse: %v", path, i+1, err))
+				}
+				continue
+			}
 			if _, err := compiler.ParseFile([]byte(block.body), filename); err != nil {
 				errs = append(
 					errs,

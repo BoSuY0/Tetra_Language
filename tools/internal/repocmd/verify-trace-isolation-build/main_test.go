@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestTraceIsolationBuildELFPropertyRejectsEveryByteMutation(t *testing.T) {
@@ -212,11 +214,23 @@ func TestTraceIsolationBuildScriptRejectsNonDeniedNetwork(t *testing.T) {
 	}
 }
 
-func TestTraceIsolationBuildSchemasUseExactP74Profile(t *testing.T) {
+func traceReceiptRoot(t *testing.T) string {
+	t.Helper()
 	repo, err := findRepositoryRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
+	root := releasefixture.Root(t, "control", "roadmap")
+	for _, path := range traceBuildInputPaths {
+		if !strings.HasPrefix(path, "docs/contracts/release/") {
+			releasefixture.Copy(t, repo, root, path)
+		}
+	}
+	return root
+}
+
+func TestTraceIsolationBuildSchemasUseExactP74Profile(t *testing.T) {
+	repo := traceReceiptRoot(t)
 	engine := filepath.Join(repo, "scripts/release/v1_0/p74_exact_draft202012_v1.py")
 	schemas := []string{
 		"docs/contracts/release/trace-isolation-build.v1.schema.json",
@@ -244,10 +258,7 @@ for path in sys.argv[2:]:
 }
 
 func TestTraceIsolationBuildReceiptMatchesSchema(t *testing.T) {
-	repo, err := findRepositoryRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := traceReceiptRoot(t)
 	root := t.TempDir()
 	write := func(name, contents string) string {
 		t.Helper()

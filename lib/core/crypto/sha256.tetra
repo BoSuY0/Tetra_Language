@@ -1,4 +1,9 @@
 // SHA-256 (FIPS 180-4), HMAC-SHA-256, and single-block PBKDF2-HMAC-SHA-256.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.sha256.DIGEST_BYTES
+// ```
 module lib.core.crypto.sha256
 
 import lib.core.crypto.scratch as scratch

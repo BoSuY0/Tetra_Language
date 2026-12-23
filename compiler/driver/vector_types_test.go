@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"debug/elf"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -136,9 +137,6 @@ pub func main() -> Int:
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !ok {
-				t.Skipf("host lacks %s", tc.tier)
-			}
 			root := t.TempDir()
 			writeTestFiles(t, root, map[string]string{"wide_lanes.tetra": src})
 			path := filepath.Join(root, "wide_lanes")
@@ -146,6 +144,17 @@ pub func main() -> Int:
 			_, err = BuildFileWithStatsOpt(
 				filepath.Join(root, "wide_lanes.tetra"), path, "linux-x64", options,
 			)
+			if !ok {
+				want := fmt.Sprintf("requested ISA tier %q exceeds host tier %q",
+					tc.tier, profile.ISATier)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("expected %q, got %v", want, err)
+				}
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("unsupported tier must not produce an executable: %v", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

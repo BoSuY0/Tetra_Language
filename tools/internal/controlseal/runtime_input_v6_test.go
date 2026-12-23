@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 	"unsafe"
 
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
@@ -444,8 +445,8 @@ func runtimeInputBytesV6Fixture() RuntimeInputBytesV6 {
 
 func captureContractV6RuntimeFixture(t *testing.T, inputs RuntimeInputBytesV6) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v6.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v6.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -497,8 +498,8 @@ func captureContractV8RuntimeFixture(
 	currentExecutable []byte,
 ) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v8.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v8.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -557,8 +558,8 @@ func captureContractV9RuntimeFixture(
 	currentExecutable []byte,
 ) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v9.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v9.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -158,6 +158,9 @@ jobs:
           [[ $("$bin/t" version) == "$version" ]]
           "$bin/t" doctor
           bash scripts/ci/standalone-cli.sh "$bin/tetra"
+          # Run subsequent release gates with the verified package, not a reference CLI.
+          install -m 0755 "$bin/tetra" ./tetra
+          install -m 0755 "$bin/t" ./t
 
       - name: Dry-run package proof
         if: env.RELEASE_DRY_RUN == 'true'
@@ -184,6 +187,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
           sudo apt-get install -y weston ripgrep
           command -v rg
           report_dir="${{ steps.meta.outputs.out_dir }}/surface-product-v1"

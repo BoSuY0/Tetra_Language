@@ -17,7 +17,6 @@ func TestReleaseV10SecurityReviewWorkflowLivesInVersionedReleaseScript(t *testin
 		root,
 		"scripts",
 		"release",
-		"v1_0",
 		"security-review.sh",
 	)
 	assertLegacyFileRemoved(

@@ -1,4 +1,9 @@
 // Ordered entries with owned keys or values. Page edits move only record indexes.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(map: borrow lib.core.collections.owned_btree.BTreeMap<Int, Int>) -> Int:
+//     return map.len
+// ```
 module lib.core.collections.owned_btree
 
 import lib.core.collections.btree_pages as pages

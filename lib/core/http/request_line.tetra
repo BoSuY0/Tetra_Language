@@ -1,4 +1,9 @@
 // Read an HTTP/1.1 request line without allocating or checking any headers.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.request_line.START
+// ```
 module lib.core.http.request_line
 
 pub const START: Int = 0

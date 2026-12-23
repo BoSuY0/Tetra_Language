@@ -1,4 +1,9 @@
 // PostgreSQL SCRAM-SHA-256 client messages (RFC 5802 and RFC 7677).
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.postgres.scram.WORK_BYTES
+// ```
 module lib.core.postgres.scram
 
 import lib.core.base64 as base64

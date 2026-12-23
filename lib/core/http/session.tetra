@@ -1,5 +1,10 @@
 // Native HTTP/1.1 client and origin server sessions. Link with -l ssl -l crypto.
 // Close each session once. Configure SIGPIPE handling in applications that use TLS.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.session.END
+// ```
 module lib.core.http.session
 
 import lib.core.http.encode as enc

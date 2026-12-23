@@ -16,6 +16,8 @@ func TestDevelopmentResultCache(t *testing.T) {
 	t.Setenv("GOFLAGS", "-buildvcs=false")
 	t.Setenv("CGO_ENABLED", "0")
 	t.Setenv("SHARD_TEST_ENV", "first")
+	// Hosted runners export colon-separated lists rooted under /root.
+	t.Setenv("PSModulePath", "/root/.local/share/powershell/Modules:/usr/local/share/powershell")
 	root := t.TempDir()
 	git := exec.Command("git", "init", "--quiet", root)
 	if raw, err := git.CombinedOutput(); err != nil {

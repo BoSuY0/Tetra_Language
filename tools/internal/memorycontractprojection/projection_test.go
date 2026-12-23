@@ -13,6 +13,8 @@ import (
 
 	"tetra_language/tools/internal/memorycontractpreimage"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestGenerateCurrentProjections(t *testing.T) {
@@ -35,7 +37,7 @@ func TestGenerateCurrentProjections(t *testing.T) {
 }
 
 func TestArtifactSpecsMatchV26Requirements(t *testing.T) {
-	root := repositoryRoot(t)
+	root := releasefixture.Root(t, "memory-projection")
 	raw, err := os.ReadFile(filepath.Join(
 		root,
 		"docs/contracts/release/v1-roadmap-evidence-contracts.v26.json",

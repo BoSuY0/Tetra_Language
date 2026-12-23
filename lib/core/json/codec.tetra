@@ -1,4 +1,9 @@
 // A JSON document backed by input bytes and a caller-owned token table.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.json.codec.ARRAY
+// ```
 module lib.core.json.codec
 
 import lib.core.string.utf8 as utf8

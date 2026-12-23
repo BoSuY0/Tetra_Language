@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 type planRootCorpus struct {
@@ -55,8 +57,7 @@ func syntheticRowsForCorpus(corpus planRootCorpus) []Row {
 
 func TestActiveProjectionMatchesExecutionKernelSchema(t *testing.T) {
 	t.Parallel()
-	_, file, _, _ := runtime.Caller(0)
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	repoRoot := releasefixture.Root(t, "roadmap", "execution")
 	if err := ValidateAuthoritySchema(repoRoot); err != nil {
 		t.Fatalf("ValidateAuthoritySchema: %v", err)
 	}

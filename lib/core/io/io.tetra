@@ -1,5 +1,5 @@
 // Stable v1 core IO helpers promoted from lib.experimental.io.
-// Effects: capability, io, mmio
+// Effects: capability, io, mem, mmio
 // ```tetra doctest
 // func io_doctest(mem: cap.mem) -> Int throws raw.AllocateError
 // uses capability, io, mem, mmio:

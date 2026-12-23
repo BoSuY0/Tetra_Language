@@ -1,4 +1,9 @@
 // Slice API for the native JSON codec.
+// Effects: mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.json.value.ARRAY
+// ```
 module lib.core.json.value
 
 import lib.core.json.codec as codec

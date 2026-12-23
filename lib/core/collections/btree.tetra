@@ -1,4 +1,9 @@
 // An ordered map. Each node has up to 15 keys and 16 children in one contiguous slab.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(map: borrow lib.core.collections.btree.BTreeMap<Int, Int>) -> Int:
+//     return map.len
+// ```
 module lib.core.collections.btree
 
 import lib.core.collections.btree_pages as pages

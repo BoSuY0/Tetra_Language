@@ -1555,8 +1555,7 @@ func TestPlan250FormatRepresentativeCorpusIsIdempotent(t *testing.T) {
 	roots := []string{
 		filepath.Join(root, "examples"),
 		filepath.Join(root, "lib"),
-		filepath.Join(root, "__rt"),
-		filepath.Join(root, "runtime", "selfhost"),
+		filepath.Join(root, "runtime"),
 	}
 	for _, root := range roots {
 		err := filepath.WalkDir(
@@ -1709,6 +1708,7 @@ func TestFlowGrammarSurfaceExampleCoversCanonicalForms(t *testing.T) {
 	path := filepath.Join(
 		repoRoot(t),
 		"examples",
+		"cli",
 		"flow",
 		"flow_grammar_surface_smoke.tetra",
 	)

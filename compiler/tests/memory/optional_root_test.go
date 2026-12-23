@@ -155,8 +155,7 @@ func TestOptionalRootV17ReleasesExactly(t *testing.T) {
 }
 
 // The long run multiplies the births and keeps the peak RSS flat under the
-// 1,600,000 KiB address-space cap. The String row stops at 4000 iterations, so
-// its traced run stays inside the 30 s trace timer.
+// 1,600,000 KiB address-space cap. The String row runs 4000 iterations.
 func TestOptionalRootV17KeepsRSSFlat(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -381,8 +380,7 @@ func TestOptionalRootV18BuiltinMakeReleasesExactly(t *testing.T) {
 }
 
 // The long run multiplies the births and keeps the peak RSS flat under the
-// 1,600,000 KiB address-space cap. The loop row stops at 5000 iterations, so
-// its 20000 traced births stay inside the 30 s trace timer.
+// 1,600,000 KiB address-space cap. The loop row traces 20000 births.
 func TestOptionalRootV18BuiltinMakeKeepsRSSFlat(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -400,10 +398,13 @@ func TestOptionalRootV18BuiltinMakeKeepsRSSFlat(t *testing.T) {
 			if err != nil {
 				t.Fatalf("explicit v2 build: %v", err)
 			}
-			runIsolatedNativeRSSV1(t, row.name+"-1000", short, 1600000, 16384)
-			runIsolatedNativeRSSV1(t, row.name+"-"+row.bound, long, 1600000, 16384)
-			shortPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, short, row.births)
-			longPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, long, row.long)
+			const residentLimit = 16_384
+			shortPeak := testkit.RequireNativeReleaseAndRSS(t, short, row.births, false).RSS
+			longPeak := testkit.RequireNativeReleaseAndRSS(t, long, row.long, false).RSS
+			if shortPeak > residentLimit || longPeak > residentLimit {
+				t.Fatalf("peak RSS %d and %d KiB, want at most %d KiB",
+					shortPeak, longPeak, residentLimit)
+			}
 			if longPeak-shortPeak > 512 {
 				t.Fatalf("peak RSS grew %d KiB from 1000 to %s iterations",
 					longPeak-shortPeak, row.bound)

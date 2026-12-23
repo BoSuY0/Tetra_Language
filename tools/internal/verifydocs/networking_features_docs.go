@@ -472,7 +472,8 @@ func verifyFeatureTruthBoundaries(features map[string]featureManifest) error {
 			"same-module and cross-module impl conformance",
 			"visibility diagnostics",
 			"calling protocol requirements through generic bounds",
-			"dynamic dispatch remain unsupported",
+			"specializes to a concrete call",
+			"static calls do not use witness tables or dynamic dispatch",
 		},
 		"ui.native-runtime": {
 			"production Linux-x64 native UI runtime path",

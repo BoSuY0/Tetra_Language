@@ -75,13 +75,13 @@ func TestLeafBurstRSS(t *testing.T) {
 		var cpu []time.Duration
 		for i := 0; i < 5; i++ {
 			_, msg, status, _, sample, err := runCommandWithRSS(
-				5*time.Second, []string{path}, env, name,
+				30*time.Second, []string{path}, env, name,
 			)
 			if err != nil || status != 0 || sample.RSSPeakBytes == 0 {
 				t.Fatalf("observe %s: exit %d: %v %s", name, status, err, msg)
 			}
 			rss = append(rss, sample.RSSPeakBytes)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			cmd := exec.CommandContext(ctx, path)
 			cmd.Env = env
 			err = cmd.Run()

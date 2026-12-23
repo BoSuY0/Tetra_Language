@@ -393,8 +393,8 @@ func TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog(t *testing.T) {
 	evidence := collectUnexpectedTestAllFailure(t, root, reportDir, out)
 	for _, want := range []string{
 		"unsafe promotion blocker suite",
-		("missing required unsafe promotion blocker test pass: ./compiler/int" +
-			"ernal/memoryfacts_test TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
+		("missing required unsafe promotion blocker test pass: ./compiler/ir/" +
+			"memoryfacts_test TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
 			"wn"),
 		"package=./...",
 		"skip_unsafe_present=1",

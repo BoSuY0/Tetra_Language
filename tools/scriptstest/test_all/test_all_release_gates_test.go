@@ -12,7 +12,7 @@ func TestReleaseV06GateValidatesCrossTargetSmokeReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read release gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, report := range []string{"linux-smoke.json", "macos-smoke.json", "windows-smoke.json"} {
 		want := ("go run ./tools/cmd/repo smoke-report-to-checklist --validate-only -" +
 			"-report \"$tmp_dir/") + report + `"`
@@ -32,7 +32,7 @@ func TestReleaseV06GateValidatesHostSmokeReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read release gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	run := `./tetra smoke --target linux-x64 --run=true --report "$tmp_dir/host-smoke.json"`
 	if !strings.Contains(text, run) {
 		t.Fatalf("release gate missing host smoke report command %q", run)
@@ -57,7 +57,7 @@ func TestReleaseV05GateValidatesJSONReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.5 release gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	if !strings.Contains(text, `repo_root="$(cd "$script_dir/../../.." && pwd)"`) {
 		t.Fatalf(
 			"v0.5 release gate should resolve the repo root from its versioned script path",
@@ -195,7 +195,7 @@ func TestReleaseV06GateFormatterCoversRuntimeSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read release gate: %v", err)
 	}
-	want := `./tetra fmt --check examples lib __rt runtime/selfhost`
+	want := `./tetra fmt --check examples lib runtime/selfhost`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("release gate missing runtime formatter coverage %q", want)
 	}
@@ -206,7 +206,7 @@ func TestReleaseV06GateScansFlowOnlySources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read release gate: %v", err)
 	}
-	want := `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
+	want := `go run ./tools/cmd/repo validate-flow-only examples lib runtime/selfhost`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("release gate missing Flow-only scan %q", want)
 	}
@@ -450,13 +450,13 @@ func TestTestAllValidatesHostSmokeReport(t *testing.T) {
 	if !strings.Contains(text, run) {
 		t.Fatalf("test_all missing host smoke report command %q", run)
 	}
-	validate := ("run_ci_tool ./tools/internal/repocmd/smoke-report-to-checklist --validate-only -" +
+	validate := ("run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only -" +
 		"-report \"$report_path\" --format=json")
 	if !strings.Contains(text, validate) {
 		t.Fatalf("test_all missing host smoke report validation %q", validate)
 	}
 	toonValidate := (("run_ci_tool " +
-		"./tools/internal/repocmd/smoke-report-to-checklist " +
+		"./tools/cmd/repo smoke-report-to-checklist " +
 		"--validate-only -") +
 		"-report \"$toon_report_path\" --format=toon")
 	if !strings.Contains(text, toonValidate) {
@@ -473,7 +473,7 @@ func TestTestAllFormatterCoversRuntimeSources(t *testing.T) {
 		t.Fatalf("read test_all: %v", err)
 	}
 	want := ("run_step \"formatter check examples lib runtime\" ./tetra fmt " +
-		"--check examples lib __rt runtime/selfhost")
+		"--check examples lib runtime/selfhost")
 	if !strings.Contains(normalizedStaticText(raw), want) {
 		t.Fatalf("test_all missing runtime formatter coverage %q", want)
 	}
@@ -484,8 +484,8 @@ func TestTestAllScansFlowOnlySources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := ("run_step \"flow-only source scan\" go run ./tools/cmd/validate" +
-		"-flow-only examples lib __rt runtime/selfhost")
+	want := ("run_step \"flow-only source scan\" go run ./tools/cmd/repo validate" +
+		"-flow-only examples lib runtime/selfhost")
 	if !strings.Contains(normalizedStaticText(raw), want) {
 		t.Fatalf("test_all missing Flow-only scan %q", want)
 	}
@@ -621,7 +621,7 @@ func TestTestAllFullRunsOwnershipAuditGate(t *testing.T) {
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
-		("run_step \"ownership production audit\" go run ./tools/cmd/val" +
+		("run_step \"ownership production audit\" go run ./tools/cmd/repo val" +
 			"idate-ownership-audit --audit docs/release/production/ownershi" +
 			"p_production_audit.md --expected-status achieved"),
 		`docs/release/production/ownership_production_audit.md`,
@@ -641,12 +641,11 @@ func TestTestAllValidatesJSONDiagnosticShape(t *testing.T) {
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "json diagnostic shape" check_json_diagnostic`,
-		`check_json_diagnostic_case "invalid-diagnostic" "unknown function"`,
-		`check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'"`,
-		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported"`,
-		("check_json_diagnostic_case \"planned-actor-diagnostic\" \"acto" +
-			"r declarations currently support state fields and func methods" +
-			" only\""),
+		`check_json_diagnostic_case "invalid-diagnostic" "unknown identifier" TETRA2001`,
+		`check_json_diagnostic_case "missing-effect-diagnostic" "missing uses effect" TETRA2103`,
+		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" TETRA0001`,
+		`check_json_diagnostic_case "planned-actor-diagnostic" "expected const" TETRA0001`,
+		`--code "$code"`,
 		`--require-position`,
 		`./tetra build --target wasm32-wasi -o "$wasm_out" examples/cli/smoke/basic/hello.tetra`,
 		`test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"`,

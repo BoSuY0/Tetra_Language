@@ -1,4 +1,9 @@
 // Poll one Linux x86-64 descriptor against an absolute monotonic deadline.
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.net.poll.READ
+// ```
 module lib.core.net.poll
 
 import lib.core.wire as wire

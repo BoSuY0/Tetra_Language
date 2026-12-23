@@ -1,3 +1,9 @@
+// Command-line argument parsing.
+// Effects: mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.cli.END
+// ```
 module lib.core.cli
 
 pub struct ArgCursor:

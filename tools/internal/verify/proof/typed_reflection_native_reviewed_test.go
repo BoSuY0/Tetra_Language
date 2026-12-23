@@ -25,7 +25,7 @@ const changedProcessField = "var observed struct { CacheHits int }; _ = observed
 func nativeReviewedSnippets(t *testing.T) nativeSourceSnippets {
 	t.Helper()
 	path := filepath.Join("..", "..", "..", "..", "compiler",
-		"compiler_loop_current_owner_native_candidate_v1.go")
+		"driver", "compiler_loop_current_owner_native_candidate.go")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func nativeReviewedSnippets(t *testing.T) nativeSourceSnippets {
 }
 
 func nativeFixtureSource(parts nativeSourceSnippets) string {
-	return fmt.Sprintf(`package compiler
+	return fmt.Sprintf(`package driver
 import ("fmt"; "reflect")
 type input struct { value int }
 type fixtureBuild struct { world *input; checked *input }
@@ -128,7 +128,7 @@ func nativeReplace(t *testing.T, input, old, replacement string) string {
 
 func nativeFixtureListing(t *testing.T, root string) []byte {
 	t.Helper()
-	cmd := exec.Command("go", "list", "-p=1", "-deps", "-export", "-json", "./compiler")
+	cmd := exec.Command("go", "list", "-p=1", "-deps", "-export", "-json", "./compiler/driver")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	raw, err := cmd.Output()
@@ -171,8 +171,8 @@ func nativeFixtureListing(t *testing.T, root string) []byte {
 func TestReviewedNativeSourceStatements(t *testing.T) {
 	parts := nativeReviewedSnippets(t)
 	root := t.TempDir()
-	dir := filepath.Join(root, "compiler")
-	if err := os.Mkdir(dir, 0o700); err != nil {
+	dir := filepath.Join(root, "compiler", "driver")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	write := func(name, text string) {
@@ -186,7 +186,7 @@ func TestReviewedNativeSourceStatements(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := nativeFixtureSource(parts)
-	const testFile = `package compiler
+	const testFile = `package driver
 import "reflect"
 var _ = reflect.ValueOf
 func TestPrepare() { _ = prepareLoopCurrentOwnerNativeSourceIRPermitV1() }
@@ -322,7 +322,7 @@ func otherWrite(o *otherOrigin) { o.sources = 4; o.mapKeys = nil }`), true, true
 				name string
 				want bool
 			}{{"TestPrepare", tc.prepare}, {"TestVerify", tc.verify}} {
-				got := scan.Classify("./compiler/" + target.name)
+				got := scan.Classify("./compiler/driver/" + target.name)
 				wantProcess := tc.process && (tc.name == "process_root" ||
 					(strings.HasSuffix(tc.name, "_prepare") && target.name == "TestPrepare") ||
 					(strings.HasSuffix(tc.name, "_verify") && target.name == "TestVerify"))

@@ -1,4 +1,9 @@
 // Bounded raw spans used by native cryptographic primitives.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Bool:
+//     return lib.core.crypto.scratch.valid(0usize, 0)
+// ```
 module lib.core.crypto.scratch
 
 pub func valid(address: usize, length: Int) -> Bool:
