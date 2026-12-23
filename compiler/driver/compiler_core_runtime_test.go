@@ -124,63 +124,6 @@ func TestBuildCoreHTTPSmoke(t *testing.T) {
 	}
 }
 
-func TestBuildCorePostgresSmoke(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-
-	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
-		t,
-		filepath.Join(root, "examples", "cli", "core", "runtime", "core_postgres_smoke.tetra"),
-	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
-}
-
-func TestBuildCorePostgresPreparedSmoke(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-
-	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
-		t,
-		filepath.Join(root, "examples", "cli", "core", "runtime", "core_postgres_prepared_smoke.tetra"),
-	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
-}
-
-func TestBuildCorePostgresResultSmoke(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-
-	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
-		t,
-		filepath.Join(root, "examples", "cli", "core", "runtime", "core_postgres_result_smoke.tetra"),
-	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
-}
-
 func TestBuildCoreAsyncSmoke(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

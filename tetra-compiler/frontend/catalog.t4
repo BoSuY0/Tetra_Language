@@ -316,7 +316,7 @@ func standard(a: Int, n: Int) -> Int:
         return 1
     if !core0:
         return 0
-    if lex.eq(n, "net") || lex.eq(n, "http") || lex.eq(n, "postgres"):
+    if lex.eq(n, "net") || lex.eq(n, "http"):
         return 4
     if lex.eq(n, "fs") || lex.eq(n, "os") || lex.eq(n, "process") || lex.eq(n, "string"):
         return 1

@@ -59,10 +59,7 @@ func networkingRuntimeBoundaryRequirements(
 				"request-line routing, byte-buffer request-head framing",
 				"response byte-buffer helpers",
 				"`lib.core.json` provides executable JSON",
-				"`lib.core.postgres`",
-				"wire-frame byte-buffer helpers",
-				"Parse/Bind/Describe/Execute/Sync",
-				"RowDescription/DataRow/CommandComplete/ReadyForQuery",
+				"Database clients and service frameworks are separate packages",
 				"`lib.core.net` event-loop/socket-option expansion",
 			},
 		},
@@ -95,15 +92,7 @@ func networkingRuntimeBoundaryRequirements(
 				"`lib.core.networking` remains endpoint policy only",
 				"`lib.core.http`",
 				"`lib.core.json`",
-				"`lib.core.postgres`",
-				"PostgreSQL wire-frame helper module",
-				"`func write_simple_query(dst: inout []u8, query: String) -> Int`",
-				("`func write_parse(dst: inout []u8, statement: String, query: " +
-					"String, param_type_oids: []i32) -> Int`"),
-				("`func write_bind_text_2(dst: inout []u8, portal: String, " +
-					"statement: String, value0: String, value1: String) -> Int`"),
-				"`func data_row_i32_at(payload: []u8, start: Int, column_index: Int) -> Int`",
-				"`func command_complete_affected_rows(payload: []u8, start: Int, payload_len: Int) -> Int`",
+				"Database clients and service frameworks are separate packages",
 				("HTTP/1.1 String and byte-buffer request-line routing, byte-" +
 					"buffer request-head framing, and response byte-buffer serialization " +
 					"helpers live in `lib.core.http`"),
@@ -140,11 +129,7 @@ func networkingRuntimeBoundaryRequirements(
 				"`lib.core.net`",
 				"`lib.core.http`",
 				"`lib.core.json`",
-				"`lib.core.postgres`",
-				"PostgreSQL wire-frame byte-buffer helpers",
-				"`lib.core.postgres` is a stable executable helper surface",
-				"extended-query Parse/Bind/Describe/Execute/Sync",
-				"RowDescription/DataRow/CommandComplete/ReadyForQuery",
+				"Database clients and service frameworks are separate packages",
 				("HTTP String and byte-buffer request-line routing, request-head " +
 					"framing, and response byte-buffer helpers"),
 				"`http.route_tech_empower_bytes(buffer, length)`",
@@ -165,7 +150,7 @@ func networkingRuntimeBoundaryRequirements(
 				"`lib.core.net`",
 				"`lib.core.http`",
 				"`lib.core.json`",
-				"`lib.core.postgres`",
+				"Database clients",
 			},
 		},
 	}

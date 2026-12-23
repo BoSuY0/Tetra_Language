@@ -1,7 +1,0 @@
-manifest "tetra.capsule.v1"
-capsule EndpointGap:
-    id "tetra://gaps/endpoint"
-    version "0.1.0"
-    source "."
-    target "linux-x64"
-    permission "io"

@@ -1,8 +1,0 @@
-// Gap: one text cannot occur twice in a chain of string additions.
-module gaps.string_reuse
-
-func main() -> Int
-uses alloc, mem:
-    let word = "ab"
-    let twice = word + "-" + word
-    return twice.len - 5
