@@ -8,7 +8,6 @@ import driver.paths as paths
 import driver.spelling as str
 import lib.core.http.message as msg
 import lib.core.net.socket as net
-import lib.core.process as proc
 import lib.core.tls as tls
 import lib.core.wire as w
 import lib.sys.linux as linux

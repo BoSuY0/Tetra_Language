@@ -3,7 +3,6 @@
 module backend_ws
 
 import backend_api as api
-import backend_fixture as fx
 import backend_process as service
 import backend_sample as sample
 import backend_tool as t

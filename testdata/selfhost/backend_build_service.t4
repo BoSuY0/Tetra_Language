@@ -9,12 +9,10 @@ import backend_sample as sample
 import backend_tool as t
 import driver.paths as paths
 import driver.spelling as str
-import lib.core.process as proc
 import runtime.clock as clock
-import runtime.files as files
 
 const ORDER: String = "{\"name\":\"book\",\"copies\":4,\"note\":\"\"}"
-// 26 and 40 bytes. The edited guard refuses more than 30 or at least 50.
+// 25 and 39 bytes. The edited guard refuses more than 30 or at least 50.
 const FIRST: String = "{\"tenant\":1,\"sequence\":1}"
 const PADDED: String = "{\"tenant\":1,\"sequence\":2}              "
 
