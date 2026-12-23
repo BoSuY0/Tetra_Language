@@ -1,0 +1,72 @@
+# API documentation from signatures and compiled examples.
+= signatures of the library like the seed
+$ tetra doc .
+> "module_count":0,"entry_count":0
+$ {seed} doc .
+" # Tetra API Docs\n\n<!-- tetra-api-metadata: \
+  {"schema":"tetra.api.v1alpha1","api_hash":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b93\
+  4ca495991b7852b855","module_count":0,"entry_count":0} -->\n\n
+$ {seed} doc @/lib/core @/examples/cli/flow/flow_grammar_surface_smoke.tetra
+o out1
+> ### Protocols
+$ tetra doc @/lib/core @/examples/cli/flow/flow_grammar_surface_smoke.tetra
+o out2
+m out1 out2
+= Markdown, HTML and refused examples
+( base
+: answer.t4
++ module answer
++
++ /// Return <the answer> & a "quote".
++ /// ```tetra
++ /// expect answer() == 42
++ /// ```
++ pub func answer() -> Int:
++     return 42
++
++ /// ```tetra
++ /// func main() -> Int:
++ ///     return 0
++ /// ```
++ pub func value() -> Int:
++     return 3
+)
+. base
+$ tetra doc -o actual.md --html actual.html answer.t4
+$ {seed} doc -o expected.md --html expected.html answer.t4
+m expected.md actual.md
+m expected.html actual.html
+i actual.html &lt;the answer&gt; &amp;
+r answer.t4
+" module answer\n\n/// Return <the answer> & a "quote".\n/// ```tetra\n\
+  /// expect answer() == 42\n/// ```\npub func answer() -> Int:\n    return 42\n\n/// ```tetra\n\
+  /// func main() -> Int:\n///     return 0\n/// ```\npub func value() -> Int:\n    return 3\n
+~ answer.t4|= 42|= 43
+( refuse TEXT
+$ tetra doc -o failed.md answer.t4
+? 1
+! {TEXT}
+x failed.md
+)
+. refuse doctest
+~ answer.t4| 43| 42
+~ answer.t4|return 0|return 7
+. refuse doctest
+~ answer.t4|/// expect answer() == 42\n/// ```\n|/// expect answer() == 42\n
+~ answer.t4|return 7|return 0
+. refuse doctest
+. base
+~ answer.t4|answer() =|missing() =
+. refuse doctest
+~ answer.t4|missing|answer
+$ tetra doc -o failed.md --html failed.md answer.t4
+? 2
+$ tetra doc --diagnostics=json absent.t4
+? 1
+! TETRA0001
+= options and the documentation of a project
+. base
+$ tetra new app Sample
+w Sample
+$ tetra doc
+> func main() -> i32

@@ -1,0 +1,272 @@
+# Guard pages of islands, their limits and their lifetimes.
+= guard pages before and after a drop
+# The program stops at two gates: before it makes islands and after it dropped them.
+: gates.sh
++ export PATH=/usr/bin
++ coproc P { exec ./$1; }
++ gate() {
++   read -r -N5 word <&${P[0]}
++   # Private anonymous mappings without any access.
++   set -- $(awk '/^[0-9a-f]+-/ { guard = $0 ~ / ---p 0+ 00:00 0 *$/ }
++     guard && /^(Size|Rss):/ { n[$1] += $2 }
++     END { print n["Size:"] + 0, n["Rss:"] + 0 }' /proc/$P_PID/smaps)
++   size=$1 rss=$2; printf 1 >&${P[1]}
++ }
++ pid=$P_PID; gate; echo $word; before=$size held=$rss
++ gate; echo $word; wait $pid
++ echo status $?, $((size - before)) KiB more guards, $((rss - held)) KiB more in memory
+( guarded TARGET DEBUG KIB
+$ tetra build --target {TARGET} --islands-debug={DEBUG} -O3 -I @/. -o {TARGET}-{DEBUG} \
+  @/testdata/selfhost/island_guard.t4
+$ /usr/bin/bash gates.sh {TARGET}-{DEBUG}
+" ready\nready\nstatus 0, {KIB} KiB more guards, 0 KiB more in memory\n
+)
+. guarded linux-x64 false 0
+. guarded linux-x64 true 68
+. guarded linux-x86 false 0
+. guarded linux-x86 true 68
+$ tetra build --target linux-x32 --islands-debug=false -O3 -I @/. -o linux-x32 \
+  @/testdata/selfhost/island_guard.t4
+$ tetra build --target linux-x32 --islands-debug=true -O3 -I @/. -o linux-x32 \
+  @/testdata/selfhost/island_guard.t4
+= limits of scoped and owned islands
+$ tetra run -O0 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+"
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+"
+' island_resource_exhausted\n
+( base2
+: limits.t4
++ func main() -> Int uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(-1)
++         let bytes = core.island_make_u16(owner, 0)
++         let count = bytes.len
++         drop(owner)
++         return count - (0)
+)
+. base2
+$ tetra run -O0 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_new_invalid\n
+~ limits.t4|(-1|(2147483632
+$ tetra run -O0 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_new_invalid\n
+~ limits.t4|2147483632|0
+$ tetra run -O0 --memory-runtime-v2 limits.t4
+"
+"
+~ limits.t4|, 0|, 1
+~ limits.t4| (0| (1
+( refuse
+$ tetra run -O0 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_resource_exhausted\n
+)
+. refuse
+( base3
+: limits.t4
++ func main() -> Int uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(64)
++         let bytes = core.island_make_u16(owner, -1)
++         let count = bytes.len
++         drop(owner)
++         return count - (-1)
+)
+. base3
+. refuse
+( base4
+: limits.t4
++ func main() -> Int uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(9)
++         let bytes = core.island_make_u16(owner, 5)
++         let count = bytes.len
++         drop(owner)
++         return count - (5)
+)
+. base4
+. refuse
+~ limits.t4|island_new(9|island_new(10
+$ tetra run -O0 --memory-runtime-v2 limits.t4
+"
+"
+( base
+: limits.t4
++ func main() -> Int uses alloc, islands, mem:
++     island(0) as empty:
++         let view = core.island_make_u8(empty, 0)
++         if view.len != 0:
++             return 1
++     for i in 0..<32:
++         island(8388608) as owner:
++             var data = core.island_make_u8(owner, 8388608)
++             data[8388607] = 42
++             if data[8388607] != 42:
++                 return 2
++             if i % 2 == 0:
++                 drop(owner)
++     return 0
+)
+. base
+= refused uses of a dropped island
+. base
+$ tetra build -O0 --memory-runtime-v2 limits.t4 -o large
+$ /usr/bin/prlimit --as=33554432 -- large
+$ tetra run -O3 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+"
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+"
+' island_resource_exhausted\n
+. base2
+$ tetra run -O3 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_new_invalid\n
+~ limits.t4|(-1|(2147483632
+$ tetra run -O3 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_new_invalid\n
+~ limits.t4|2147483632|0
+$ tetra run -O3 --memory-runtime-v2 limits.t4
+"
+"
+~ limits.t4|, 0|, 1
+~ limits.t4| (0| (1
+( refuse2
+$ tetra run -O3 --memory-runtime-v2 limits.t4
+? 70
+"
+' island_resource_exhausted\n
+)
+. refuse2
+. base3
+. refuse2
+. base4
+. refuse2
+~ limits.t4|island_new(9|island_new(10
+$ tetra run -O3 --memory-runtime-v2 limits.t4
+"
+"
+. base
+$ tetra build -O3 --memory-runtime-v2 limits.t4 -o large
+$ /usr/bin/prlimit --as=33554432 -- large
+$ tetra run --islands-debug -I @/. @/examples/cli/memory/islands/islands_double_free.tetra
+? 1
+! cannot use dropped island resource
+$ tetra run --islands-debug -I @/. --target wasm32-web @/testdata/selfhost/islands.t4
+? 1
+! islands-debug requires
+p lifetime.t4 @/testdata/selfhost/island_ownership.t4
+~ lifetime.t4|left[3]|right[3]
+( refuse3 TEXT
+$ tetra check lifetime.t4
+? 1
+! {TEXT}
+)
+. refuse3 cannot use dropped island
+~ lifetime.t4|right[3]|left[3]
+~ lifetime.t4| 13| unused.len
+. refuse3 cannot use dropped island
+~ lifetime.t4|func forward(owner: consume island) -> island:|\
+  func forward(owner: consume island) -> island:\n    defer:\n        drop(owner)
+~ lifetime.t4|unused.len|13
+. refuse3 deferred cleanup
+p lifetime.t4 @/testdata/selfhost/island_ownership.t4
+~ lifetime.t4|drop(prior)|let again = reset(prior)\n        let value = a[3]
+. refuse3 cannot use consumed value
+p lifetime.t4 @/testdata/selfhost/island_ownership.t4
+~ lifetime.t4|        drop(prior)|        let unused = core.island_reset(owner)
+. refuse3 borrowed view is alive
+= optional owners
+. base
+p lifetime.t4 @/testdata/selfhost/island_ownership.t4
+~ lifetime.t4|var a = core.island_make_u8(prior, 4)|let expired = owner\n        \
+  owner = try create(false)\n        var a = core.island_make_u8(expired, 4)
+. refuse3 cannot use dropped island
+( base5
+: optional.t4
++ func wrap(owner: island) -> island?:
++     return owner
++
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(64)
++         let result: island? = wrap(owner)
++         drop(result)
++         drop(owner)
++         return 0
+)
+. base5
+( refuse4 TEXT
+$ tetra check optional.t4
+? 1
+! {TEXT}
+)
+. refuse4 dropped island
+~ optional.t4|island) |borrow island)\x20
+~ optional.t4|        drop(owner)\n|
+. refuse4 cannot escape
+~ optional.t4|borrow|consume
+~ optional.t4|(result|(owner
+. refuse4 use after move
+. base5
+~ optional.t4|drop(owner|drop(result
+. refuse4 use after move
+~ optional.t4|drop(result)\n        drop(result)|if let active = result:\n            \
+  let bytes = core.island_make_u8(active, 1)\n            drop(result)\n            return bytes[0]
+. refuse4 dropped island
+= fields that borrow an island
+. base
+p lifetime.t4 @/testdata/selfhost/island_ownership.t4
+~ lifetime.t4|var a = core.island_make_u8(prior, 4)|let expired = owner\n        \
+  owner = try create(false)\n        var a = core.island_make_u8(expired, 4)
+: optional.t4
++ struct Pair:
++     left: island
++     right: island
++ struct Packet:
++     owner: island
++     bytes: []u8
++
++ func view(owner: borrow island) -> borrow []u8 uses alloc, islands, mem:
++     unsafe:
++         return core.island_make_u8(owner, 4)
++
++ func forward(packet: consume Packet) -> Packet:
++     return packet
++
++ func main() -> Int uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(64)
++         let duplicate = Pair(left: owner, right: owner)
++         drop(duplicate)
++     return 0
+. refuse4 more than one field
+~ optional.t4|let duplicate = Pair(left: owner, right: owner)\n        \
+  drop(duplicate)|let borrowed = view(owner)\n        drop(owner)\n        return borrowed[0]
+. refuse4 dropped island
+~ optional.t4|drop(owner)\n        return borrowed[0]|\
+  let packet = Packet(owner: owner, bytes: borrowed)\n        drop(packet)
+$ tetra check optional.t4
+? 1
+_ island view|borrowed fields
+~ optional.t4|let borrowed = view(owner)\n        \
+  let packet = Packet(owner: owner, bytes: borrowed)|\
+  let packet = Packet(owner: owner, bytes: core.make_u8(8))\n        let moved = forward(packet)
+$ tetra check optional.t4
+? 1
+_ use after move|consumed

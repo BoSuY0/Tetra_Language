@@ -1,4 +1,4 @@
-// Black-box counterpart of format.mjs. Keep the historical seed distinct
+// The formatter and diagnostics as black-box commands. Keep the historical seed distinct
 // from the candidate, including in the usage and guard comparisons.
 module main
 

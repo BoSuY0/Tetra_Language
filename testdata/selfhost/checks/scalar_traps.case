@@ -1,0 +1,77 @@
+# Fatal integer operations through a Tetra entry point and a C ABI caller. A literal zero
+# alone would not cover the generated divisor check.
+( build OUT TARGET FLAGS
+$ tetra build {FLAGS} --target {TARGET} -o {OUT} main.t4
+i {OUT} tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
+)
+( traps EXE
+$ {EXE}
+? 70
+' tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
+"
+)
+( hosted OPT
+. build linux linux-x64 {OPT} --emit=exe
+. traps linux
+. build linux32 linux-x86 {OPT} --emit=exe
+. traps linux32
+. build x32 linux-x32 {OPT} --emit=exe
+. build arm linux-arm64 {OPT} --emit=exe
+. build mac macos-x64 {OPT} --emit=exe
+. build macarm macos-arm64 {OPT} --emit=exe
+. build windows.exe windows-x64 {OPT} --emit=exe
+$ /usr/bin/llvm-readobj --coff-imports windows.exe
+> GetStdHandle
+> ExitProcess
+> WriteFile
+)
+( both
+. hosted -O0
+. hosted -O3
+)
+= fatal division on every target
+f /proc/sys/abi/vsyscall32
+: main.t4
++ func zero() -> Int:
++     return 0
++
++ func main() -> Int:
++     return 7 % zero()
+. both
+: main.t4
++ func divide(n: Int) -> Int:
++     return 6 / n
++
++ func main() -> Int:
++     return divide(0)
+. both
+= a program without a trap has no diagnostic
+: main.t4
++ func main() -> Int:
++     return 0
+$ tetra build -O3 main.t4 -o plain
+q plain tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO
+= C callers of objects and libraries
+: client.c
++ int tetra_divide(int);
++ int main(void) { return tetra_divide(0); }
+: main.t4
++ @export("tetra_divide")
++ func divide(n: Int) -> Int:
++     return 6 / n
+( client KIND
+. build {KIND} linux-x64 -O3 --emit={KIND}
+$ /usr/bin/clang client.c {dir}/{KIND} -o {KIND}-client
+. traps {KIND}-client
+)
+. client obj
+. client staticlib
+. client sharedlib
+. build windows.lib windows-x64 -O3 --emit=staticlib
+$ /usr/bin/llvm-nm -u windows.lib
+> GetStdHandle
+> WriteFile
+> ExitProcess
+. build mac.o macos-x64 -O3 --emit=obj
+$ /usr/bin/bash -c "/usr/bin/llvm-nm -u mac.o | /usr/bin/sort"
+" _exit\n_write\n

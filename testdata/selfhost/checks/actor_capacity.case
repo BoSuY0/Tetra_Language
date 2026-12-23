@@ -1,0 +1,509 @@
+# Mailboxes, workers and actor limits.
+= actor capacity
+$ tetra run -I @/. -O0 --actor-workers=4 --actor-limit 4 @/testdata/selfhost/worker_pool.t4
+"
+$ tetra run -I @/. -O0 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+"
+$ tetra run -I @/. -O0 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+"
+$ tetra run -I @/. -O0 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
+  @/testdata/selfhost/actor_mail.t4
+"
+$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+"
+$ tetra run -I @/. -O0 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
+  @/testdata/selfhost/actor_mailbox.t4
+"
+$ tetra run -I @/. -O0 --actor-workers=4 @/testdata/selfhost/futures.t4
+"
+$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+"
+$ tetra run -I @/. -O0 --target=linux-x86 --deterministic-clock @/testdata/selfhost/scoped_jobs.t4
+"
+$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+"
+$ tetra run -I @/. -O0 --target=linux-x86 --deterministic-clock @/testdata/selfhost/stopped_scope.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=4 --actor-limit 4 @/testdata/selfhost/worker_pool.t4
+"
+$ tetra run -I @/. -O3 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+"
+$ tetra run -I @/. -O3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+"
+$ tetra run -I @/. -O3 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
+  @/testdata/selfhost/actor_mail.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
+  @/testdata/selfhost/actor_mailbox.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=4 @/testdata/selfhost/futures.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+"
+$ tetra run -I @/. -O3 --target=linux-x86 --deterministic-clock @/testdata/selfhost/scoped_jobs.t4
+"
+$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+"
+$ tetra run -I @/. -O3 --target=linux-x86 --deterministic-clock @/testdata/selfhost/stopped_scope.t4
+"
+$ tetra run -I @/. -O3 --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 \
+  @/testdata/selfhost/actor_pressure.t4
+"
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+$ tetra run -I @/. -O3 --actor-limit=4 parked.t4
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+$ tetra run -O3 actor_state.t4
+"
+$ tetra run -O3 --actor-workers=2 actor_state.t4
+"
+: bounds.t4
++ module bounds
++
++ import lib.sys.linux as linux
++
++ func worker() -> Int
++ uses actors, runtime, io:
++     let thread = linux.syscall0(186u64)
++     let item = core.recv()
++     if item != 42 || thread != linux.syscall0(186u64):
++         return 10
++     var i = 0
++     while i < 64:
++         if core.yield() != 0 || thread != linux.syscall0(186u64):
++             return 11
++         i += 1
++     if core.sleep_ms(1) != 0 || thread != linux.syscall0(186u64):
++         return 12
++     return 0
++
++ func main() -> Int
++ uses actors, runtime:
++     let a = core.spawn("worker")
++     let b = core.spawn("worker")
++     let c = core.spawn("worker")
++     if core.actor_reap(a) == 0 || core.actor_reap(b) == 0:
++         return 1
++     if core.send(a, 42) != 42 || core.send(b, 42) != 42 || core.send(c, 42) != 42:
++         return 2
++     if core.actor_wait(a).reason != 0 || core.actor_wait(b).reason != 0 ||
++        core.actor_wait(c).reason != 0:
++         return 3
++     if core.actor_reap(c) != 0 || core.actor_reap(c) != 0 || core.send(c, 1) != -4:
++         return 4
++     return 0
+$ tetra run -O3 -I @/. bounds.t4
+"
+$ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
+"
+: bounds.t4
++ module bounds
++
++ import lib.core.actors as actors
++ func main() -> Int:
++     let state: actors.ActorStatus = actors.ActorStatus.ready
++     match state:
++     case actors.ActorStatus.ready:
++         return 0
++     case _:
++         return 1
+$ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
+"
+: bounds.t4
++ module bounds
++ func main() -> Int
++ uses runtime:
++     let start = core.time_now_ms()
++     if start < 0 || start > 30000:
++         return 1
++     if core.deadline_ms(-2048) < start:
++         return 2
++     if core.deadline_ms(2147483647) != 2147483646:
++         return 3
++     let wait = core.deadline_ms(4)
++     if wait < start + 4 || wait > start + 30000:
++         return 4
++     if core.sleep_ms(3) != 0:
++         return 5
++     let finish = core.time_now_ms()
++     if finish < start + 3 || finish > start + 30000:
++         return 6
+\     return 0
+$ tetra run -O3 bounds.t4
+"
+$ tetra run -O3 --actor-workers=2 bounds.t4
+"
+~ bounds.t4|2147483646|2147483647
+$ tetra run -O3 --deterministic-clock bounds.t4
+"
+$ tetra run -O3 --target=linux-x86 bounds.t4
+"
+: bounds.t4
++ module bounds
++
++ enum Failure:
++     case flag(Bool)
++     case payload(Int, Int, Int, Int, Int)
++ func worker() -> Int throws Failure:
++     throw Failure.payload(2, 3, 5, 7, 11)
++ func main() -> Int uses runtime:
++     let job = core.task_spawn_i32_typed<Failure>("worker")
++     return catch core.task_join_i32_typed<Failure>(job):
++     case Failure.flag(value):
++         1
++     case Failure.payload(a, b, c, d, e):
++         a + b + c + d + e - 28
+$ tetra run -O3 bounds.t4
+"
+: bounds.t4
++ module bounds
++ struct Pair:
++     a: Int
++     b: Int
++ enum Failure:
++     case overflow(Pair, Int, Int, Int, Int)
++ func worker() -> Int throws Failure:
++     return 0
++ func main() -> Int uses runtime:
++     let job = core.task_spawn_i32_typed<Failure>("worker")
++     return 0
+$ tetra check bounds.t4
+? 1
+! typed task supports at most 8 slots
+: bounds.t4
++ module bounds
++
++ import lib.core.capability as capability
++
++ func main() -> Int uses alloc, capability, io, mem, tasks:
++     var control = core.make_i32(9)
++     var extra = core.make_i32(9)
++     let bad = core.make_i32(8)
++     let data = core.collection_new<Int>(1)
++     let other = core.collection_new<Int>(2)
++     let memory = capability.mem()
++     var old = 0u64
++     var n = 0
++     unsafe:
++         while n < 65537:
++             let scope = core.task_scope_open(-1)
++             if core.__channel_open_internal<Int>(scope, bad, data, memory) != 0u64:
++                 return 1
++             let a = core.__channel_open_internal<Int>(scope, control, data, memory)
++             if a == 0u64 || a == old || core.__channel_control_internal<Int>(a, memory).len != 9:
++                 return 2
++             if core.__channel_open_internal<Int>(scope, extra, data, memory) != 0u64:
++                 return 3
++             let b = core.__channel_open_internal<Int>(scope, extra, other, memory)
++             if b == 0u64 || a == b || core.__channel_control_internal<UInt8>(a, memory).len != 0:
++                 return 4
++             control[7] = 2
++             if core.task_scope_close(scope) == 0:
++                 return 5
++             extra[7] = 2
++             if core.task_scope_close(scope) != 0:
++                 return 6
++             if core.__channel_control_internal<Int>(a, memory).len != 0:
++                 return 7
++             control[7] = 0
++             extra[7] = 0
++             old = a
++             n += 1
++     return 0
+$ tetra run -O3 -I @/. --memory-runtime-v2 bounds.t4
+"
+: bounds.t4
++ module bounds
++
++ async func echo(n: Int) -> Int:
++     return n
++
++ async func nested() -> Int:
++     return await echo(123)
++
++ async func main() -> Int
++ uses tasks:
++     let scope = core.task_scope_open(-1)
++     let first = core.start_async(scope, nested())
++     let second = core.start_async(scope, echo(321))
++     if core.select(first, second) != 1:
++         return 1
++     let both = core.join_all(first, second)
++     if core.select(first, second) != 0:
++         return 2
++     return core.task_scope_close(scope)
+$ tetra run -O3 --actor-limit=1 --deterministic-clock bounds.t4
+"
+: bounds.t4
++ module bounds
++
++ func main() -> Int
++ uses actors:
++     let me = core.self()
++     if core.send(me, 1) != 1 || core.send(me, 2) != 2 || core.send(me, 3) != -2:
++         return 1
++     if core.recv() != 1 || core.send(me, 4) != 4 || core.recv() != 2 || core.recv() != 4:
++         return 2
++     return 0
+$ tetra run -O3 --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 bounds.t4
+"
+( base
+: bounds.t4
++ module bounds
++
++ func child() -> Int:
++     return 1
++
++ func main() -> Int
++ uses actors, runtime:
++     let first = core.spawn("child")
++     if core.actor_wait(first).reason != 1:
++         return 1
++     var i = 1
++     while i < 65535:
++         let next = core.spawn("child")
++         if next == first || core.actor_wait(next).reason != 1:
++             return 2
++         i += 1
++     if core.send(core.spawn("child"), 9) != -3:
++         return 3
++     return 0
+)
+. base
+$ tetra run -O3 --actor-limit=2 bounds.t4
+"
+= refused captures and runtimes
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+. base
+$ tetra run -I @/. --actor-workers=2 @/testdata/selfhost/invalid_actor_capture.t4
+? 1
+! shared mutable global
+$ tetra run -I @/. --actor-workers=2 @/testdata/selfhost/invalid_async_capture.t4
+? 1
+! shared mutable global
+$ tetra run -I @/. --actor-workers=1 @/testdata/selfhost/threads.t4
+? 1
+! require standalone parallel Memory workers
+$ tetra run -I @/. --runtime=selfhost --actor-workers=2 @/testdata/selfhost/threads.t4
+? 1
+! dedicated workers
+$ tetra run -I @/. --runtime=selfhost @/testdata/selfhost/task_contract.t4
+? 1
+! does not support typed task handles
+= the runtime mode changes neither allocator nor image
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+$ tetra run -O3 -I @/. --runtime=auto @/examples/actors/actors_pingpong.tetra
+"
+$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=auto -o auto \
+  @/examples/actors/actors_pingpong.tetra
+$ auto
+$ tetra run -O3 -I @/. --runtime=builtin @/examples/actors/actors_pingpong.tetra
+"
+$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=builtin -o builtin \
+  @/examples/actors/actors_pingpong.tetra
+m auto builtin
+$ builtin
+$ tetra run -O3 -I @/. --runtime=selfhost @/examples/actors/actors_pingpong.tetra
+"
+$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=selfhost -o selfhost \
+  @/examples/actors/actors_pingpong.tetra
+m builtin selfhost
+$ selfhost
+$ tetra build --runtime=selfhost -o reject \
+  @/examples/actors/system_messages/system_monitor_down.tetra
+? 1
+! system-message receive
+$ tetra build --runtime=selfhost -o reject @/examples/actors/distributed/sender.tetra
+? 1
+! distributed actors
+$ tetra build --runtime=selfhost -o reject @/examples/actors/tasks/task_group_lifecycle_smoke.tetra
+? 1
+! task groups
+$ tetra build --runtime=selfhost -o reject @/examples/actors/async/scoped_future_smoke.tetra
+? 1
+! async actors require
+$ tetra build --runtime=selfhost -o reject @/testdata/selfhost/execution.t4
+? 1
+! Tetra Surface
+( base2
+: bounds.t4
++ module bounds
++
++ func child() -> Int:
++     return 0
++ func main() -> Int uses actors:
++     let first = core.spawn("child")
++     let second = core.spawn("child")
++     if first == second:
++         return 1
++     return 0
+)
+. base2
+$ tetra run -O3 --runtime=builtin bounds.t4
+"
+= one spawned actor and a wrong reply type
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+. base2
+$ tetra run -I @/. --runtime=selfhost bounds.t4
+? 1
+! at most one spawned actor
+$ tetra build --runtime=selfhost --target linux-x32 -o linux-x32 bounds.t4
+$ tetra build --runtime=selfhost --target linux-x86 -o linux-x86 bounds.t4
+: bounds.t4
++ module bounds
++ enum Request:
++     case data(Int)
++ enum Reply:
++     case data(Int)
++ func main() -> Int uses actors:
++     if core.send_typed(core.self(), Request.data(0)) != 0:
++         return 1
++     match core.recv_typed<Reply>():
++     case Reply.data(n):
++         return n
+$ tetra build -O3 -o wrong-type bounds.t4
+$ wrong-type
+? 70
+( base3
+: bounds.t4
++ module bounds
++ struct Indirect:
++     name: String
++
++ async func read(x: Indirect) -> Int:
++     return x.name.len
++
++ func main() -> Int
++ uses tasks:
++     let scope = core.task_scope_open(-1)
++     let job = core.start_async(scope, read(Indirect(name: "text")))
++     return core.task_scope_close(scope)
+)
+. base3
+= refused asynchronous arguments
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+. base3
+$ tetra run -I @/. bounds.t4
+? 1
+! cannot capture references
+: bounds.t4
++ module bounds
++ async func worker() -> Int
++ uses mem:
++     return 0
++
++ func main() -> Int
++ uses mem, tasks:
++     let scope = core.task_scope_open(-1)
++     let job = core.start_async(scope, worker())
++     return core.task_scope_close(scope)
+$ tetra run -I @/. bounds.t4
+? 1
+! task-safe effects
+$ tetra run -I @/. --actor-workers=65 @/testdata/selfhost/actors.t4
+? 1
+! worker count
+= refused limits and clocks
+p parked.t4 @/testdata/selfhost/worker_pool.t4
+~ parked.t4|uses actors:|uses actors, io:
+~ parked.t4|let sent = core.send_msg(child, arrival[1], release[0])|\
+  while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
+~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
+  core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
+p actor_state.t4 @/testdata/selfhost/actor_state.t4
+~ actor_state.t4|.<3|.<2048
+~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
+  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
+  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
+  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
+  return 4\n        case _:\n            return 5
+$ tetra run -I @/. --actor-workers=3 --actor-limit=2 @/testdata/selfhost/actors.t4
+? 1
+! exceeds the actor limit
+$ tetra run -I @/. --actor-mailbox-bytes=4095 @/testdata/selfhost/actors.t4
+? 1
+! mailbox budget
+$ tetra run -I @/. --actor-mailbox-depth=699051 @/testdata/selfhost/actors.t4
+? 1
+! mailbox depth
+$ tetra run -I @/. --actor-limit=65537 @/testdata/selfhost/actors.t4
+? 1
+! actor limit
+$ tetra run -I @/. --actor-workers=2 --deterministic-clock @/testdata/selfhost/actors.t4
+? 1
+! monotonic clock
+: bounds.t4
++ module bounds
++ func worker() -> Int
++ uses mem, alloc:
++     var block = core.make_u8(12)
++     drop(block)
++     return 0
++
++ func main() -> Int
++ uses actors:
++     let child = core.spawn("worker")
++     return 0
+$ tetra run -I @/. bounds.t4
+? 1
+! cannot cross actor boundary

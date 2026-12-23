@@ -1,0 +1,182 @@
+# Execute each supported tier on a host that can run it. Require real machine instructions, tail
+# correctness and rejected unsupported tiers.
+= levels, release mode and software floats
+$ tetra build -O2 @/testdata/selfhost/products.t4 -o app1
+$ app1
+"
+$ tetra build --release -O2 @/testdata/selfhost/products.t4 -o app2
+$ app2
+"
+m app1 app2
+$ tetra build -Os @/testdata/selfhost/products.t4 -o app3
+$ app3
+"
+$ tetra build -O1 @/testdata/selfhost/products.t4 -o app4
+$ app4
+"
+z app3 < app4
+$ tetra build -O3 --soft-float @/testdata/selfhost/products.t4 -o app5
+$ app5
+"
+q app5 \\x66\\x0f\\xf4\\xda
+= instructions of every processor tier
+# tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
+# look for its instructions. An older tier missing on the host also refuses the newer ones.
+: tier.sh
++ export PATH=/usr/bin
++ tier=$1 product=$2 multiply=$3 cc=$4 from=$5; shift 5
++ host=yes; grep -q GenuineIntel /proc/cpuinfo || host=no
++ for f; do grep -m1 ^flags /proc/cpuinfo | grep -qw $f || host=no; done
++ [ $tier != baseline ] || host=yes
++ seen=refused
++ for p in products lanes vectors; do
++   $cc build -O3 --cpu=$tier $from/$p.t4 -o $tier-$p 2>$tier.err || continue
++   seen=runs; [ -z "$(./$tier-$p 2>&1)" ] && ./$tier-$p || seen=fails
++ done
++ has() { od -An -v -tx1 $tier-$1 | tr -d ' \n' | grep -q $2 && echo $1 has $2; }
++ echo "$tier: host $host, compiler $seen"
++ [ $seen = runs ] || { cat $tier.err; exit 0; }
++ has products $product; has vectors 0f58c1; has vectors 660fd4c1; has vectors $multiply
+( tier TIER PRODUCT MULTIPLY FEATURES
+$ /usr/bin/bash tier.sh {TIER} {PRODUCT} {MULTIPLY} {compiler} @/testdata/selfhost \
+  {FEATURES}
+^ : host yes, compiler runs\nproducts has {PRODUCT}\nvectors has 0f58c1\nvectors has 660fd4c1\n\
+  vectors has {MULTIPLY}|: host no, compiler refused\n.*(exceeds host tier|verified Intel)
+)
+. tier baseline 660ff4da 0f58c1
+. tier sse4.1 660f3840ca 660f3840c1 sse4_1
+. tier avx2 c4e27540ca c4e27d40c1 sse4_1 avx avx2 xsave
+. tier avx512f 62f2754840ca 62f27d4840c1 sse4_1 avx avx2 xsave avx512f
+= reports of the optimizer and a refused rebuild
+: sample.t4
++ module sample
++ func main() -> Int:
++     return 0
+# An Intel host states what the program needs, exactly like the seed. Others refuse.
+: product.sh
++ export PATH=/usr/bin
++ cpu=$1 cc=$2 seed=$3
++ if ! grep -q GenuineIntel /proc/cpuinfo; then
++   $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 2>&1 && exit 1
++   exit 0
++ fi
++ $seed build --cpu $cpu -O3 -o seed-$cpu sample.t4 >/dev/null || exit 1
++ $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 >/dev/null || exit 1
++ ./native-$cpu || exit 1
++ for x in tcodegen tintel-compat; do cmp native-$cpu.$x.json seed-$cpu.$x.json || exit 1; done
++ # One line without blanks, whose digests belong to the files beside it.
++ for f in native-$cpu.t*.json; do [ "$(jq -cj . $f)" = "$(cat $f)" ] || exit 1; done
++ sum() { sha256sum $1 | cut -d' ' -f1; }
++ [ $(jq -r .artifact_sha256 native-$cpu.tcodegen.json) = sha256:$(sum native-$cpu) ] || exit 1
++ jq -r .schema_version native-$cpu.tcodegen.json
++ jq -c --arg m sha256:$(sum native-$cpu.tcodegen.json) --slurpfile g native-$cpu.tcodegen.json '
++   .host_cpuid_snapshot_sha256 as $h | ($h | test("^sha256:[a-f0-9]{64}$")) and
++   . == ($g[0] + {schema_version: "tetra.intel_artifact_compatibility.v2",
++     artifact_manifest_schema_version: $g[0].schema_version, artifact_manifest_sha256: $m,
++     host_cpuid_snapshot_sha256: $h})' native-$cpu.tintel-compat.json
++ # A receipt that somebody edited protects the product.
++ echo edited >native-$cpu.tintel-compat.json; before=$(sum native-$cpu)
++ $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 2>&1 && exit 1
++ [ $before = $(sum native-$cpu) ] && cat native-$cpu.tintel-compat.json
+% CPU native sse4.1
+$ /usr/bin/bash product.sh {CPU} {compiler} {seed}
+^ ^tetra.native_artifact_codegen.v2\ntrue\n.*companion.*\nedited\n$|verified Intel
+%
+= refused options
+: sample.t4
++ module sample
++ func main() -> Int:
++     return 0
+$ tetra build --cpu=native -O3 --pgo-gen app17.tcodegen.json sample.t4 -o app17
+? 1
+_ conflicts|verified Intel
+x app17
+x app17.tcodegen.json
+$ tetra build -O3 --release @/testdata/selfhost/products.t4 -o app18
+? 2
+! conflicting optimization
+x app18
+$ tetra build --cpu=avx3 @/testdata/selfhost/products.t4 -o app19
+? 1
+! unknown CPU tier
+x app19
+$ tetra build --target=wasm32-web --cpu=native @/testdata/selfhost/products.t4 -o app20
+? 1
+! requires a Linux x64
+x app20
+= refused vectors and constant arithmetic
+: sample.t4
++ module sample
++ func main() -> Int:
++     return 0
+: float.t4
++ func main() -> Int:
++     let x = simd<i32, 0>()
++     return 0
+$ tetra build float.t4 -o app21
+? 1
+! vector
+x app21
+: float.t4
++ func main() -> Int:
++     let x = simd<i32, 65>(7)
++     return 0
+$ tetra build float.t4 -o app22
+? 1
+! vector
+x app22
+: float.t4
++ func main() -> Int:
++     let x = vec3<Int>(1, 2)
++     return 0
+$ tetra build float.t4 -o app23
+? 1
+! vector
+x app23
+: float.t4
++ func main() -> Int:
++     let x = vec2<Bool>(true, false)
++     return 0
+$ tetra build float.t4 -o app24
+? 1
+! vector
+x app24
+: float.t4
++ func main() -> Int:
++     let x = vec2<i8>(128, 0)
++     return 0
+$ tetra build float.t4 -o app25
+? 1
+! vector
+x app25
+: float.t4
++ func main() -> Int:
++     let x = vec2<i32>(1, 2) + vec3<i32>(1, 2, 3)
++     return 0
+$ tetra build float.t4 -o app26
+? 1
+! vector
+x app26
+: float.t4
++ func main() -> Int:
++     let x = vec2<Int>(1, 2).z
++     return 0
+$ tetra build float.t4 -o app27
+? 1
+! vector
+x app27
+: float.t4
++ func main() -> Int:
++     let x = vec2<f64>(0.0, 1.0) << vec2<f64>(1.0, 2.0)
++     return 0
+$ tetra build float.t4 -o app28
+? 1
+! vector
+x app28
+: float.t4
++ func main() -> Int:
++     return (4.5 + 2.5) as Int - 7
+$ tetra build --no-sse float.t4 -o app29
+? 1
+! conflict with --no-sse
+x app29

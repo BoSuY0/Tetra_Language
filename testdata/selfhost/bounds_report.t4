@@ -1,0 +1,161 @@
+// bounds_report FILE.proof.json PROGRAM: check a report of removed index checks against
+// itself and against the guards in the machine code, then print it in short lines:
+//   totals removed=N left=N guards=N
+//   FUNCTION I left REASON
+//   FUNCTION I removed REASON | PROOF ID | GUARD | FACT | guard of site J
+module bounds_report
+
+import backend_tool as t
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as fields
+import lib.core.wire as w
+import link.image as bin
+import runtime.host as host
+
+// Linux x64 compares an index with the length word and jumps on unsigned >=.
+const guard_code: String = "\x48\x3b\x48\xf8\x0f\x83"
+
+func site_operation(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var i = v.len
+    while i > 3 && w.view_byte(v, i - 1) != 112:
+        i -= 1
+    var n = 0
+    for k in i..<v.len:
+        n = n * 10 + w.view_byte(v, k) - 48
+    return n
+
+// The operation of the module with this number.
+func operation(d: borrow doc.Document, function: Int, id: Int) -> Int
+uses io:
+    let all = fields.array(d, doc.field(d, 0, "plir"), "funcs")
+    var f = all + 1
+    while f < doc.token(d, all).next:
+        if fields.required(d, f, "name") == function:
+            let ops = fields.array(d, f, "ops")
+            var at = ops + 1
+            while at < doc.token(d, ops).next:
+                if doc.integer(d, at, "id") == id:
+                    return at
+                at = doc.token(d, at).next
+        f = doc.token(d, f).next
+    return t.require(false, "a site without its operation")
+
+func proof_of(d: borrow doc.Document, id: Int) -> Int
+uses io:
+    let all = fields.array(d, 0, "proofs")
+    var found = 0
+    var at = all + 1
+    while at < doc.token(d, all).next:
+        if fields.required(d, at, "proof_id") == id:
+            t.require(found == 0, "two proofs with one name")
+            found = at
+        at = doc.token(d, at).next
+    t.require(found > 0, "a removed check without a proof")
+    return found
+
+func count(d: borrow doc.Document, list: Int) -> Int:
+    var n = 0
+    var at = list + 1
+    while at < doc.token(d, list).next:
+        n += 1
+        at = doc.token(d, at).next
+    return n
+
+func show_proof(d: borrow doc.Document, sites: Int, id: Int, op: Int) -> Int
+uses io:
+    let proof = proof_of(d, id)
+    let mark = bin.pos()
+    bin.raw("bounds_check op")
+    bin.number(op)
+    let wanted = s.capture(mark)
+    t.require(fields.required(d, proof, "dominates") == wanted, "a proof of another check")
+    t.require(fields.boolean(d, proof, "removed_bounds_check"), "a proof without a removal")
+    let guard = fields.required(d, proof, "guard")
+    let fact = fields.required(d, proof, "fact")
+    t.require(guard != 0 && fact != 0 && fields.required(d, proof, "reason") != 0,
+        "a proof without its guard, fact and reason")
+    bin.raw(" | ")
+    s.emit(id)
+    bin.raw(" | ")
+    s.emit(guard)
+    bin.raw(" | ")
+    s.emit(fact)
+    if doc.field(d, proof, "guard_op") > 0:
+        let source = doc.integer(d, proof, "guard_op")
+        var i = 0
+        var at = sites + 1
+        let end = doc.token(d, sites).next
+        while at < end && site_operation(fields.required(d, at, "site")) != source:
+            at = doc.token(d, at).next
+            i += 1
+        // Other guards are comparisons of the program itself.
+        if at < end:
+            bin.raw(" | guard of site ")
+            bin.number(i)
+    return 0
+
+func main() -> Int
+uses io, link:
+    s.start()
+    host.read_args()
+    let file = host.next_arg(0)
+    let program = host.next_arg(file)
+    let text = paths.read(s.intern(host.argument_view(file)))
+    let code = paths.read(s.intern(host.argument_view(program)))
+    var d = fields.parse(text)
+    defer:
+        doc.close(d)
+    let bounds = doc.field(d, 0, "bounds")
+    let totals = doc.field(d, bounds, "totals")
+    let removed = doc.integer(d, totals, "removed")
+    let left = doc.integer(d, totals, "left")
+    let guards = t.occurrences(code, guard_code)
+    t.require(guards == left, "guards of the program and of the report differ")
+    t.require(count(d, fields.array(d, 0, "proofs")) == removed, "proofs and removals differ")
+    bin.raw("totals removed=")
+    bin.number(removed)
+    bin.raw(" left=")
+    bin.number(left)
+    bin.raw(" guards=")
+    bin.number(guards)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    let functions = fields.array(d, bounds, "functions")
+    var seen = 0
+    var f = functions + 1
+    while f < doc.token(d, functions).next:
+        let name = fields.required(d, f, "function")
+        let sites = fields.array(d, f, "sites")
+        var i = 0
+        var at = sites + 1
+        while at < doc.token(d, sites).next:
+            let op = site_operation(fields.required(d, at, "site"))
+            let gone = fields.boolean(d, at, "removed")
+            let node = operation(d, name, op)
+            t.require(fields.boolean(d, node, "bounds_check") != gone, "operation and site differ")
+            let proof = fields.field(d, at, "proof_id")
+            t.require((proof != 0) == gone, "a proof belongs to each removed check only")
+            s.emit(name)
+            bin.byte0(32)
+            bin.number(i)
+            if gone:
+                bin.raw(" removed ")
+            else:
+                bin.raw(" left ")
+            s.emit(fields.required(d, at, "reason"))
+            if gone:
+                show_proof(d, sites, proof, op)
+            bin.byte0(10)
+            bin.send(1)
+            bin.rewind(0)
+            i += 1
+            seen += 1
+            at = doc.token(d, at).next
+        f = doc.token(d, f).next
+    t.require(seen == removed + left, "sites and totals differ")
+    return 0

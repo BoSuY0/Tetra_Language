@@ -1,0 +1,94 @@
+# Freestanding objects of every code model, linked and executed.
+= small, kernel and large objects with a C client
+$ /usr/bin/clang -fno-pic -mcmodel=large -O2 -ffreestanding -fno-stack-protector -c \
+  @/testdata/selfhost/code_models.c -o client.o
+: far.ld
++ ENTRY(_start)
++ PHDRS { text PT_LOAD FLAGS(5); far PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }
++ SECTIONS {
++   .text 0x400000 : { *(.text*) *(.ltext*) *(.rodata*) *(.lrodata*) } :text
++   .foreign 0x100000000 : AT(0x410000) { *(.foreign) } :far
++   .bss 0x120000000 : AT(0x420000) { *(.bss*) *(.lbss*) } :data
++ }
+( object MODEL NAME SOURCE OPTIONS
+$ tetra build --target x86_64-freestanding --emit obj --code-model {MODEL} --no-red-zone \
+  @/{SOURCE} -o {MODEL}-{NAME}.o {OPTIONS}
+$ /usr/bin/bash -c "/usr/bin/objdump -d {MODEL}-{NAME}.o >{MODEL}-{NAME}.s"
+r {MODEL}-{NAME}.s
+# Kernel code may not touch vector registers.
+^ \bmovz|\bmov
+- %xmm
+- %ymm
+- %zmm
+$ /usr/bin/readelf -Wr {MODEL}-{NAME}.o
+)
+( returns MODEL NAME
+- __x86_return_thunk
+r {MODEL}-{NAME}.s
+^ \bretq?\b
+)
+( thunks MODEL NAME
+^ R_X86_64_PLT32.*__x86_return_thunk - 4
+$ /usr/bin/bash -c "/usr/bin/grep -cP '\bretq?\b' {MODEL}-{NAME}.s"
+? 1
+)
+( near
+^ R_X86_64_PLT32.*project
+^ R_X86_64_PC32.*\.bss
+)
+( linked MODEL OPTIONS
+$ /usr/bin/ld.lld -static {OPTIONS} client.o {MODEL}-driver.o {MODEL}-api.o -o run-{MODEL}
+$ run-{MODEL}
+)
+. object small api testdata/selfhost/code_models.t4
+. near
+. returns small api
+. object small driver examples/drivers/tetra-linux-drv/module/ring.t4
+. returns small driver
+. linked small
+. object kernel api testdata/selfhost/code_models.t4 --kernel-return-thunk
+. near
+^ R_X86_64_PC32.*delta
+. thunks kernel api
+. object kernel driver examples/drivers/tetra-linux-drv/module/ring.t4 --kernel-return-thunk
+. thunks kernel driver
+$ /usr/bin/bash -c "/usr/bin/readelf -Ws kernel-driver.o | \
+  /usr/bin/grep -cE 'FUNC +LOCAL +DEFAULT +1 tetra_body_[0-9]+'"
+" 5\n
+. linked kernel
+. object large api testdata/selfhost/code_models.t4
+^ R_X86_64_64.*\.bss
+^ R_X86_64_64.*delta
+^ R_X86_64_64.*project
+. returns large api
+. object large driver examples/drivers/tetra-linux-drv/module/ring.t4
+. returns large driver
+. linked large -T far.ld
+= a kernel image and refused models
+: entry.t4
++ @export("kernel_main")
++ func enter() -> Int:
++     return 42
+$ tetra build --target x86_64-freestanding --code-model=kernel entry.t4 -o kernel
+b kernel 24 00000080ffffffff
+$ tetra build --code-model=kernel entry.t4 -o kernel.bad
+? 1
+! code-model
+x kernel.bad
+$ tetra build --target x86_64-freestanding --code-model=unknown entry.t4 -o kernel.bad
+? 1
+! code-model
+x kernel.bad
+$ tetra build --target x86_64-freestanding --emit=obj --kernel-return-thunk entry.t4 -o kernel.bad
+? 1
+! code-model
+x kernel.bad
+$ tetra build --target x86_64-freestanding --code-model=kernel --kernel-return-thunk entry.t4 -o \
+  kernel.bad
+? 1
+! code-model
+x kernel.bad
+$ tetra build --target=i386-freestanding --code-model=large entry.t4 -o kernel.bad
+? 1
+! code-model
+x kernel.bad

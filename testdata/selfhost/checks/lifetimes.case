@@ -1,0 +1,858 @@
+# Verify the same ownership rules in diagnostics and optimized lowering.
+= accepted borrows, moves and joins
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ struct Packet:
++     bytes: []u8
++
++ enum Request:
++     case some(Packet)
++     case missing
++
++ func take(value: consume Int) -> Int:
++     return value
++
++ func take_pair(value: consume Pair) -> Int:
++     return value.left + value.right
++
++ func use(pair: Pair) -> Int:
++     return pair.left + pair.right
++
++ func size(packet: Packet) -> Int:
++     return packet.bytes.len
++
++ async func ready() -> Int:
++     return 2
++
++ async func part(xs: borrow []u8) -> borrow []u8:
++     return xs.window(0, 1).borrow()
++
++ struct Handler:
++     cb: fn(Int) -> Int
++     other: Int
++
++ func inc(n: Int) -> Int:
++     return n + 1
++
++ func run(h: consume Handler) -> Int:
++     return h.cb(h.other)
++
++ func rebuild() -> Int:
++     var pair = Pair(left: 0, right: 1)
++     var handler = Handler(cb: inc, other: 7)
++     let before = take_pair(pair) + run(handler)
++     handler.cb = inc
++     pair.right = handler.cb(before)
++     pair.left = 32
++     return take_pair(pair)
++
++ func restore() -> Int:
++     var pair = Pair(left: 1, right: 2)
++     let total = take_pair(pair)
++     pair.left = 39
++     return total + pair.left
++
++ async func copied(xs: borrow []u8) -> Int
++ uses alloc, mem:
++     let owned = xs.window(0, 1).copy()
++     let count = await ready()
++     return owned.len + count
++
++ async func snapshot(xs: borrow []u8) -> []u8
++ uses alloc, mem:
++     return xs.window(0, 1).copy()
++
++ async func restored(xs: borrow []u8) -> Int
++ uses alloc, mem:
++     let owned = await snapshot(xs)
++     return owned.len
++
++ func select(flag: Bool) -> Int:
++     var pair = Pair(left: 40, right: 2)
++     defer:
++         let after = pair.right
++     if flag:
++         let moved = take(pair.left)
++         pair.left = moved
++     else:
++         let moved = take(pair.left)
++         return moved + pair.right
++     return use(pair)
++
++ func main() -> Int:
++     let only = 42
++     defer:
++         let last = take(only)
++     if select(true) != only || select(false) != only || restore() != 42:
++         return 1
++     if rebuild() != 42:
++         return 2
++     return 0
+$ tetra run -O0 main.t4
+$ tetra run -O3 main.t4
+= refused uses of moved and borrowed storage
+( base2
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ struct Packet:
++     bytes: []u8
++
++ enum Request:
++     case some(Packet)
++     case missing
++
++ func take(value: consume Int) -> Int:
++     return value
++
++ func take_pair(value: consume Pair) -> Int:
++     return value.left + value.right
++
++ func use(pair: Pair) -> Int:
++     return pair.left + pair.right
++
++ func size(packet: Packet) -> Int:
++     return packet.bytes.len
++
++ async func ready() -> Int:
++     return 2
++
++ async func part(xs: borrow []u8) -> borrow []u8:
++     return xs.window(0, 1).borrow()
++
++ func update(msg: inout String) -> Int uses alloc, mem:
++     msg = "next".copy()
++     return msg.len
++
++ func conflict() -> Int uses alloc, mem:
++     var msg = "hello"
++     update(msg)
++     let old = msg.borrow()
++     update(msg)
++     return old.len
++
++ func main() -> Int:
++     return 0
+)
+. base2
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+x rejected
+$ tetra build -O3 -o rejected main.t4
+? 1
+! {TEXT}
+x rejected
+)
+. refuse borrow cannot survive an inout replacement
+~ main.t4|func update(msg: inout String) -> Int uses alloc, mem:\n    msg = "next".copy()\n    \
+  return msg.len\n\n|
+~ main.t4|var msg = "hello"\n    update(msg)\n    let old = msg.borrow()\n    update(msg)\n    \
+  return old.len|var a = core.make_u8(8)\n    var b = core.make_u8(16)\n    let held = a\n    \
+  a = b\n    b = held\n    return held.len
+. refuse use after move
+( base
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ struct Packet:
++     bytes: []u8
++
++ enum Request:
++     case some(Packet)
++     case missing
++
++ func take(value: consume Int) -> Int:
++     return value
++
++ func take_pair(value: consume Pair) -> Int:
++     return value.left + value.right
++
++ func use(pair: Pair) -> Int:
++     return pair.left + pair.right
++
++ func size(packet: Packet) -> Int:
++     return packet.bytes.len
++
++ async func ready() -> Int:
++     return 2
++
++ async func part(xs: borrow []u8) -> borrow []u8:
++     return xs.window(0, 1).borrow()
++
++ func replace(xs: inout []u8) -> Int uses alloc, mem:
++     xs = core.make_u8(4)
++     return 0
++
++ func forward(xs: inout []u8) -> Int uses alloc, mem:
++     return replace(xs)
++
++ func stale() -> Int uses alloc, mem:
++     var data = core.make_u8(8)
++     var old = data.window(0, 2)
++     replace(data)
++     return old.len
++
++ func main() -> Int:
++     return 0
+)
+. base
+. refuse borrow cannot survive an inout replacement
+~ main.t4|replace(data)|while data.len > 0:\n        forward(data)\n        break
+. refuse borrow cannot survive an inout replacement
+~ main.t4|break|continue
+. refuse borrow cannot survive an inout replacement
+. base
+~ main.t4|replace(data)\n    return old.len|defer:\n        let length = old.len\n    \
+  forward(data)\n    return 0
+. refuse borrow cannot survive an inout replacement
+. base
+~ main.t4|replace(data)\n    return old.len|return forward(old)
+. refuse borrow cannot survive an inout replacement
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ struct Packet:
++     bytes: []u8
++
++ enum Request:
++     case some(Packet)
++     case missing
++
++ func take(value: consume Int) -> Int:
++     return value
++
++ func take_pair(value: consume Pair) -> Int:
++     return value.left + value.right
++
++ func use(pair: Pair) -> Int:
++     return pair.left + pair.right
++
++ func size(packet: Packet) -> Int:
++     return packet.bytes.len
++
++ async func ready() -> Int:
++     return 2
++
++ async func part(xs: borrow []u8) -> borrow []u8:
++     return xs.window(0, 1).borrow()
++
++ func update(xs: inout []u8) -> Int uses alloc, mem:
++     xs = core.make_u8(4)
++     return 0
++
++ func both(before: borrow []u8, data: inout []u8) -> Int uses alloc, mem:
++     update(data)
++     return before.len
++
++ func conflict() -> Int uses alloc, mem:
++     var xs = core.make_u8(8)
++     return both(xs.prefix(2), xs)
++
++ func main() -> Int:
++     return 0
+. refuse borrow cannot survive an inout replacement
+. base2
+~ main.t4|func update(msg: inout String) -> Int uses alloc, mem:\n    msg = "next".copy()\n    \
+  return msg.len|func update(packet: inout Packet) -> Int uses alloc, mem:\n    \
+  packet.bytes = core.make_u8(4)\n    return 0
+~ main.t4|var msg = "hello"\n    update(msg)\n    let old = msg.borrow()\n    \
+  update(msg)|var p = Packet(bytes: core.make_u8(2))\n    let old = p.bytes.prefix(2)\n    update(p)
+. refuse borrow cannot survive an inout replacement
+( base3
+: main.t4
++ struct Pair:
++     left: Int
++     right: Int
++
++ struct Packet:
++     bytes: []u8
++
++ enum Request:
++     case some(Packet)
++     case missing
++
++ func take(value: consume Int) -> Int:
++     return value
++
++ func take_pair(value: consume Pair) -> Int:
++     return value.left + value.right
++
++ func use(pair: Pair) -> Int:
++     return pair.left + pair.right
++
++ func size(packet: Packet) -> Int:
++     return packet.bytes.len
++
++ async func ready() -> Int:
++     return 2
++
++ async func part(xs: borrow []u8) -> borrow []u8:
++     return xs.window(0, 1).borrow()
++
++ func bad() -> Int:
++     var pair = Pair(left: 0, right: 1)
++     let before = take_pair(pair)
++     pair.left = 2
++     pair.left = 3
++     return use(pair)
++
++ func main() -> Int:
++     return 0
+)
+. base3
+. refuse use after move
+~ main.t4|pair.left = 3|let again = take(pair.left)\n    pair.right = 3
+. refuse use after move
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    pair.left = 3\n    \
+  return use(pair)|extension Pair:\n    func change(self: inout Pair) -> Int:\n        \
+  self.left = 3\n        return self.left\n\nfunc bad(pair: Pair?) -> Int:\n    \
+  return pair?.change() ?? 0
+. refuse inout
+~ main.t4|extension Pair:\n    func change(self: inout Pair) -> Int:\n        self.left = 3\
+  \n        return self.left\n\nfunc bad(pair: Pair?) -> Int:\n    \
+  return pair?.change() ?? 0|func bad(n: Int) -> Int:\n    return n?.value ?? 0
+. refuse optional
+~ main.t4|func bad(n: Int) -> Int:\n    return n?.value ?? 0|func bad() -> Int:\n    \
+  let span = 0..=1..<3\n    return span.end
+. refuse range operators
+~ main.t4|func bad() -> Int:\n    let span = 0..=1..<3\n    \
+  return span.end|async func wrong() -> Int:\n    return await try ready()
+. refuse try await
+~ main.t4|async func wrong() -> Int:\n    return await try ready()|protocol Readable:\n    \
+  func read(this: Pair) -> Int\n\nextension Pair:\n    func read(this: Pair) -> Int:\n        \
+  return this.left\n\nimpl Pair: Readable
+. refuse first parameter must be 'self'
+~ main.t4|protocol Readable:\n    func read(this: Pair) -> Int\n\nextension Pair:\n    \
+  func read(this: Pair) -> Int:\n        return this.left\n\n\
+  impl Pair: Readable|func bad(owner: consume raw.Allocation, mem: cap.mem) -> Int\nuses mem:\
+  \n    unsafe:\n        let data = core.raw_slice_u8_from_parts(core.borrow_raw(owner), 1, \
+  mem)\n        drop(owner)\n        return data.len
+. refuse use after move
+~ main.t4|let data = core.raw_slice_u8_from_parts(core.borrow_raw(owner), 1, mem)\n        \
+  drop(owner)\n        return data.len|let result = core.free_raw(owner, mem)\n        \
+  match result:\n            case raw.FreeResult.freed:\n                return 0\n            \
+  case raw.FreeResult.rejected(value, error):\n                let escaped = value\
+  \n                return 1
+. refuse only be dropped or retried
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    pair.left = 3\n    \
+  return use(pair)|func bad(owner: consume raw.Allocation) -> Int:\n    let moved = owner\n    \
+  drop(owner)\n    return 0
+. refuse use after move
+~ main.t4|func bad(owner: consume raw.Allocation) -> Int:\n    let moved = owner\n    \
+  drop(owner)\n    return 0|func bad(owner: consume raw.Allocation, mem: cap.mem) -> Int\n\
+  uses mem:\n    unsafe:\n        core.free_raw(owner, mem)\n        return 0
+. refuse requires an ownership target
+~ main.t4|owner: consume raw.Allocation, mem: cap.mem) -> Int|mem: cap.mem) -> raw.Allocator?
+~ main.t4|unsafe:\n        core.free_raw(owner, mem)\n        return 0|return none
+. refuse raw handles cannot be stored
+~ main.t4|func bad(mem: cap.mem) -> raw.Allocator?\nuses mem:\n    \
+  return none|func partial() -> Int:\n    var pair = Pair(left: 1, right: 2)\n    \
+  let total = take_pair(pair)\n    pair.left = 39\n    return total + pair.right
+. refuse use after move
+~ main.t4|func partial() -> Int:\n    var pair = Pair(left: 1, right: 2)\n    \
+  let total = take_pair(pair)\n    pair.left = 39\n    \
+  return total + pair.right|func leak(incoming: borrow [2]Int) -> [2]Int:\n    \
+  let alias = incoming\n    return alias
+. refuse borrowed field cannot escape
+~ main.t4|func leak(incoming: borrow [2]Int) -> [2]Int:\n    let alias = incoming\n    \
+  return alias|func wrong() -> Int:\n    let short: [3]Int = [1, 2]\n    return short.len
+. refuse fixed array length mismatch
+~ main.t4|func wrong() -> Int:\n    let short: [3]Int = [1, 2]\n    \
+  return short.len|const wrapped: Int = 65536 * 65536
+. refuse overflow in constant expression
+~ main.t4|const wrapped: Int = 65536 * 65536|func leak(p: borrow ptr) -> ptr:\n    \
+  let alias = p\n    return alias
+. refuse borrowed pointer
+~ main.t4|ptr) -> ptr|[2]Int) -> [2]Int
+. refuse borrowed field
+~ main.t4|func leak(p: borrow [2]Int) -> [2]Int:\n    let alias = p\n    \
+  return alias|func leak(xs: borrow []u8) -> Request:\n    let box = Packet(bytes: xs)\n    \
+  return Request.some(box)
+. refuse borrowed field
+~ main.t4|func leak(xs: borrow []u8) -> Request:\n    let box = Packet(bytes: xs)\n    \
+  return Request.some(box)|func leak(xs: borrow []u8, out: inout []u8?) -> Int:\n    \
+  var alias: []u8? = none\n    alias = xs\n    out = alias\n    return 0
+. refuse inout assignment
+~ main.t4|func leak(xs: borrow []u8, out: inout []u8?) -> Int:\n    var alias: []u8? = none\n    \
+  alias = xs\n    out = alias\n    return 0|\
+  func leak(xs: borrow []u8, cb: fn(Packet) -> Int) -> Int:\n    let box = Packet(bytes: xs)\n    \
+  return cb(box)
+. refuse non-borrow parameter
+~ main.t4|func leak(xs: borrow []u8, cb: fn(Packet) -> Int) -> Int:\n    \
+  let box = Packet(bytes: xs)\n    return cb(box)|\
+  func choose(b: Bool, a: borrow []u8, c: borrow []u8) -> borrow []u8:\n    if b:\n        \
+  return a.borrow()\n    return c.borrow()
+. refuse mixes parameter lifetimes
+~ main.t4|func choose(b: Bool, a: borrow []u8, c: borrow []u8) -> borrow []u8:\n    if b:\
+  \n        return a.borrow()\n    return c.borrow()|\
+  async func leak(xs: []u8) -> borrow []u8:\n    return xs.window(0, 1).borrow()
+. refuse return region
+~ main.t4|async func leak(xs: []u8) -> borrow []u8:\n    \
+  return xs.window(0, 1).borrow()|func leak(xs: inout []u8) -> borrow []u8:\n    \
+  let value = xs.borrow()\n    return value
+. refuse return region
+~ main.t4|func leak(xs: inout []u8) -> borrow []u8:\n    let value = xs.borrow()\n    \
+  return value|async func paused(p: borrow ptr) -> Int:\n    let alias = p\n    \
+  let n = await ready()\n    let other = alias\n    return n
+. refuse await suspension
+~ main.t4|async func paused(p: borrow ptr) -> Int:\n    let alias = p\n    \
+  let n = await ready()\n    let other = alias\n    \
+  return n|async func paused(xs: borrow []u8) -> Int:\n    let after = await part(xs)\n    \
+  return after.len
+. refuse await suspension
+~ main.t4|async func paused(xs: borrow []u8) -> Int:\n    \
+  let after = await part(xs)|async func paused(xs: borrow []u8) -> Int uses alloc, mem:\n    \
+  var after = core.make_u8(1)\n    after = await part(xs)
+. refuse await suspension
+~ main.t4|async func paused(xs: borrow []u8) -> Int uses alloc, mem:\n    \
+  var after = core.make_u8(1)\n    after = await part(xs)\n    \
+  return after.len|async func paused(b: Bool, xs: borrow []u8) -> Int:\n    \
+  let alias = xs.borrow()\n    if b:\n        let n = await ready()\n    return alias.len
+. refuse await suspension
+~ main.t4|async func paused(b: Bool, xs: borrow []u8) -> Int:\n    let alias = xs.borrow()\n    \
+  if b:\n        let n = await ready()\n    return alias.len|async func paused() -> Int:\n    \
+  var delta = 1\n    let cb: fn(Int) -> Int = fn(x: Int) -> Int:\n        return x + delta\n    \
+  let n = await ready()\n    return cb(n)
+. refuse await suspension
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    \
+  pair.left = 3|func partial(flag: Bool) -> Int:\n    let pair = Pair(left: 40, right: 2)\n    \
+  if flag:\n        let x = take(pair.left)
+. refuse use after move
+~ main.t4|func partial(flag: Bool) -> Int:\n    let pair = Pair(left: 40, right: 2)\n    \
+  if flag:\n        let x = take(pair.left)\n    \
+  return use(pair)|func partial(maybe: Int?) -> Int:\n    if let x = maybe:\n        \
+  let gone = take(x)\n    return maybe ?? 0
+. refuse use after move
+~ main.t4|func partial(maybe: Int?) -> Int:\n    if let x = maybe:\n        let gone = take(x)\
+  \n    return maybe ?? 0|func late() -> Int:\n    let pair = Pair(left: 40, right: 2)\n    \
+  defer:\n        let n = use(pair)\n    return take(pair.left)
+. refuse deferred cleanup
+~ main.t4|func late() -> Int:\n    let pair = Pair(left: 40, right: 2)\n    defer:\n        \
+  let n = use(pair)\n    return take(pair.left)|func again(a: Int) -> Int:\n    \
+  let b = take(a)\n    return a + b
+. refuse use after move
+~ main.t4|func again(a: Int) -> Int:\n    let b = take(a)\n    \
+  return a + b|func release(owner: consume island) -> Int uses alloc, islands, mem:\n    \
+  var local = owner\n    defer:\n        drop(local)\n    unsafe:\n        \
+  local = core.island_new(128)\n    return 0
+. refuse scheduled for drop
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    pair.left = 3\n    \
+  return use(pair)|struct Slices:\n    a: []u8\n    b: []u8\n\n\
+  func alias() -> Int uses alloc, mem:\n    let a = core.make_u8(8)\n    \
+  let b = core.make_u8(16)\n    let pair = Slices(a: a, b: b)\n    drop(a)\n    \
+  return pair.b.len + pair.a.len
+. refuse consumed value
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    pair.left = 3\n    \
+  return use(pair)|extension Pair:\n    func drop(self: inout Pair) -> void uses io:\n        \
+  return\n\nimpl Pair: Drop
+. refuse Drop must have no effects
+~ main.t4|return xs.window(0, 1).borrow()\n|return xs.window(0, 1).borrow()\n\n\
+  func twice(first: borrow Pair, other: Pair) -> Int:\n    return first.left + other.right\n
+~ main.t4| uses io|
+~ main.t4|impl Pair: Drop\n|impl Pair: Drop\n\nfunc conflict() -> Int:\n    \
+  let p = Pair(left: 41, right: 1)\n    return twice((p), p)\n
+. refuse overlapping mutable borrow
+. base3
+~ main.t4|func bad() -> Int:\n    var pair = Pair(left: 0, right: 1)\n    \
+  let before = take_pair(pair)\n    pair.left = 2\n    pair.left = 3\n    \
+  return use(pair)|func split(x: borrow []u8, flag: Int) -> []u8 uses alloc, mem:\n    \
+  let tmp = x.copy()\n    return match flag:\n    case 1:\n        x\n    case _:\n        tmp
+( refuse2
+$ tetra check --diagnostics=json main.t4
+? 1
+)
+. refuse2
+_ TETRA2101
+( refuse3 TEXT
+_ {TEXT}
+x rejected
+$ tetra build -O3 -o rejected main.t4
+? 1
+_ {TEXT}
+x rejected
+)
+. refuse3 borrowed (slice|String) return requires
+~ main.t4|case 1:|case 1:\n        tmp\n    case _:
+~ main.t4|    case _:\n        tmp\n|
+. refuse2
+_ TETRA2101
+. refuse3 borrowed (slice|String) return requires
+~ main.t4|func split(x: borrow []u8, flag: Int) -> []u8 uses alloc, mem:\n    \
+  let tmp = x.copy()|func split(x: borrow []u8, flag: Int, owned: consume []u8) -> []u8 uses \
+  alloc, mem:
+~ main.t4|tmp|x
+~ main.t4|case _:\n        x|case _:\n        owned
+. refuse2
+_ TETRA2101
+. refuse3 borrowed (slice|String) return requires
+~ main.t4|case 1:|case 1:\n        owned\n    case _:
+~ main.t4|    case _:\n        owned\n|
+. refuse2
+_ TETRA2101
+. refuse3 borrowed (slice|String) return requires
+~ main.t4|func split(x: borrow []u8, flag: Int, owned: consume []u8) -> []u8 uses alloc, mem:|\
+  func split(x: borrow String, flag: Int) -> String uses alloc, mem:\n    let tmp = x.copy()
+~ main.t4|owned|x
+~ main.t4|case _:\n        x|case _:\n        tmp
+. refuse2
+_ TETRA2102
+. refuse3 borrowed (slice|String) return requires
+~ main.t4|case 1:|case 1:\n        tmp\n    case _:
+~ main.t4|    case _:\n        tmp\n|
+. refuse2
+_ TETRA2102
+. refuse3 borrowed (slice|String) return requires
+= rebound views in the browser
+: main.t4
++ struct Buffers:
++     data: []u8
++     other: []u8
++
++ func tail(xs: borrow []u8) -> borrow []u8:
++     return xs.suffix(1)
++
++ func text(xs: borrow String) -> borrow String:
++     return xs.window(1, 2).borrow()
++
++ func replace(xs: inout []u8) -> Int uses alloc, mem:
++     xs = core.make_u8(8)
++     return xs.len
++
++ func label(xs: inout String) -> Int uses alloc, mem:
++     xs = "replaced".copy()
++     return xs.len
++
++ func fill(xs: inout []u8) -> Int uses mem:
++     xs[0] = 42
++     return 0
++
++ func update(xs: inout []u8) -> Int uses mem:
++     return fill(xs)
++
++ func renew(box: inout Buffers) -> Int uses alloc, mem:
++     return replace(box.data)
++
++ func step(n: Int) -> Int uses alloc, mem:
++     var data = core.make_u8(n + 2)
++     var old = data.window(1, 1)
++     update(old)
++     let rest = tail(data)
++     if rest.len != n + 1 || rest[0] != 42:
++         return 1
++     if replace(data) != 8:
++         return 2
++     old = data.prefix(2)
++     update(data)
++     if old.len != 2 || old[0] != 42:
++         return 3
++     var message = "before".copy()
++     let view = text(message)
++     if view.len != 2 || label(message) != 8:
++         return 4
++     var box = Buffers(data: core.make_u8(n), other: core.make_u8(3))
++     let kept = box.other.prefix(1)
++     if renew(box) != 8 || kept.len != 1 || box.data.len != 8:
++         return 5
++     data = core.make_u8(n)
++     return data.len - n + message.len - 8
++
++ func main() -> Int uses alloc, mem:
++     var i = 0
++     while i < 1000:
++         if step(1 + i % 31) != 0:
++             return 1
++         i += 1
++     return 0
+$ tetra build --target=wasm32-web -O3 main.t4 -o rebinding.wasm
+$ {page} @/testdata/selfhost/web_probe.html "module rebinding.wasm" \
+  "call tetra_main"
+" tetra_main = 0\n
+= refused callbacks and budgets
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func store(f: fn(Int) -> Int) -> Int:
++     saved = f
++     return 0
++
++ func main() -> Int:
++     return 0
+( refuse4 TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+. refuse4 function parameter cannot escape
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ struct Box:
++     callback: fn(Int) -> Int
++
++ func store(dst: inout Box, f: fn(Int) -> Int) -> Int:
++     dst.callback = f
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse4 function parameter cannot escape through inout
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func read() -> Int:
++     var bias = 1
++     let f: ptr = fn(x: Int) -> Int = x + bias
++     return f(41)
++
++ func main() -> Int:
++     return 0
+. refuse4 mutable capture requires a function-typed snapshot
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func capture() -> fn(Int) -> Int:
++     var bias = 1
++     let f: fn(Int) -> Int = fn(x: Int) -> Int:
++         bias += x
++         return bias
++     return f
++
++ func main() -> Int:
++     return 0
+. refuse4 mutable capture requires a direct local typed closure
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func store() -> Int:
++     let n = 1
++     let callback: fn(Int) -> Int = fn(x: Int) -> Int = x + n
++     saved = relay(callback)
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse4 direct capture snapshot
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ struct Holder:
++     fn0: fn(Int) -> Int
++
++ func store() -> Int:
++     var n = 1
++     let cell = Holder(fn0: fn(x: Int) -> Int = x + n)
++     saved = cell.fn0
++     return 0
++
++ func main() -> Int:
++     return 0
+. refuse4 mutable capture cannot escape
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func call(f: fn(Int, Int) -> Int) -> Int:
++     return f(first: 40, 2)
++
++ func main() -> Int:
++     return 0
+. refuse4 cannot mix labeled and unlabeled
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func call(x: Int) -> Int:
++     let f: fn(Int) -> Int = fn<T>(a: T) -> T = x
++     return f(1)
++
++ func main() -> Int:
++     return 0
+. refuse4 generic closures cannot capture
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func call() -> Int:
++     let f: ptr = fn<T>(n: T) -> T = n
++     return relay(f)(2)
++
++ func main() -> Int:
++     return 0
+. refuse4 cannot escape
+~ main.t4|func call() -> Int:\n    let f: ptr = fn<T>(n: T) -> T = n|\
+  func call(f: fn(Int) -> Int) -> Int\nnoalloc:
+. refuse4 requires a known target
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func costly(x: Int) -> Int
++ uses budget
++ budget(6):
++     return x
++
++ func call() -> Int
++ uses budget
++ nothrow
++ budget(5):
++     let cb: fn(Int) -> Int uses budget = costly
++     let forwarded = cb
++     return forwarded(42)
++
++ func main() -> Int:
++     return 0
+. refuse4 insufficient caller budget
+: main.t4
++ var saved: fn(Int) -> Int = base
++
++ func base(x: Int) -> Int:
++     return x
++
++ func relay(f: fn(Int) -> Int) -> fn(Int) -> Int:
++     return f
++
++ func call() -> Int
++ realtime
++ noalloc:
++     return 1
++
++ func main() -> Int:
++     return 0
+. refuse4 realtime requires
+= read-only captures are snapshots
+( base4
+: main.t4
++ func amend(state: inout Int, x: Int) -> Int:
++     state += x
++     return state
++
++ func apply(f: fn(Int) -> Int, value: Int) -> Int:
++     return f(value)
++
++ func main() -> Int:
++     var value = 1
++     var state = 1
++     let increase: fn(Int) -> Int = fn(n: Int) -> Int:
++         state += n
++         return state + value
++     let snapshot: fn(Int) -> Int = fn(n: Int) -> Int = n + value
++     let passed: fn(Int) -> Int = fn(n: Int) -> Int = n + value
++     let adjust: fn(Int) -> Int = fn(n: Int) -> Int = amend(state, n)
++     let wrapped: fn(Int) -> Int = fn(n: Int) -> Int:
++         let inner = fn(k: Int) -> Int = k + value
++         return inner(n)
++     let updating: fn(Int) -> Int = fn(n: Int) -> Int:
++         let inner = fn(k: Int) -> Int = amend(state, k)
++         return inner(n)
++     let hidden: fn(Int) -> Int = fn(n: Int) -> Int:
++         let value = 2
++         return n + value
++     let nested: fn(Int) -> Int = fn(n: Int) -> Int:
++         let inner = fn(value: Int) -> Int = value + 4
++         return inner(n)
++     value = 100
++     state = 10
++     if snapshot(41) != 42 || apply(passed, 41) != 42 || increase(31) != 42:
++         return 1
++     if adjust(1) != 42 || state != 42:
++         return 2
++     if wrapped(41) != 42 || updating(1) != 43 || state != 43:
++         return 3
++     if hidden(40) != 42 || nested(38) != 42:
++         return 4
++     return value - 100
+)
+. base4
+$ tetra run -O0 main.t4
+$ tetra build -O0 --target=wasm32-web -o callbacks.wasm main.t4
+$ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" \
+  "call tetra_main"
+" tetra_main = 0\n
+$ tetra run -O3 main.t4
+$ tetra build -O3 --target=wasm32-web -o callbacks.wasm main.t4
+$ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" \
+  "call tetra_main"
+" tetra_main = 0\n
+= a stored callback survives the first call
+. base4
+$ tetra build -O3 --target=wasm32-web -o callbacks.wasm @/testdata/selfhost/callable_globals.t4
+$ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" heap "call tetra_main" \
+  heap "call tetra_main" heap
+" heap 0\ntetra_main = 0\nheap 16\ntetra_main = 0\nheap 0\n

@@ -1,4 +1,4 @@
-// Black-box counterpart of capsule_scopes.mjs. Keep both compiler
+// Capsule scopes, grants and locks as black-box commands. Keep both compiler
 // observations, including all refused builds and their output checks.
 module main
 

@@ -1,0 +1,138 @@
+# Scoped permissions of a workspace, its service pins and the delegation of its root.
+= the resolver, a scoped program and refused scopes
+p testdata/selfhost/scoped/main.t4 @/testdata/selfhost/scoped/main.t4
+p testdata/selfhost/scoped/Capsule.t4 @/testdata/selfhost/scoped/Capsule.t4
+$ tetra run -I @/. testdata/selfhost/scoped
+" checked scopes\n
+$ tetra run -I @/. @/testdata/selfhost/environment
+" checked environment\n
+$ tetra build -I @/. @/testdata/selfhost/resolver -o dns
+p main.t4 @/testdata/selfhost/scoped/main.t4
+~ main.t4|/scoped/|2/scoped/
+p Capsule.t4 @/testdata/selfhost/scoped/Capsule.t4
+( refuse TEXT
+$ tetra build -I @/. . -o unexpected
+? 1
+_ {TEXT}
+x unexpected
+)
+. refuse fs.read
+~ main.t4|selfhost2/scoped|selfhost/..
+. refuse fs.read
+p main.t4 @/testdata/selfhost/scoped/main.t4
+~ main.t4|443|444
+. refuse net.connect
+~ main.t4|444|442 + 1
+( refuse2 TEXT
+$ tetra build -I @/. . -o unexpected
+? 1
+! {TEXT}
+x unexpected
+)
+. refuse2 literal host and port
+p main.t4 @/testdata/selfhost/environment/main.t4
+~ main.t4|TETRA_SAMPLE", bytes|TETRA_OTHER", bytes
+p Capsule.t4 @/testdata/selfhost/environment/Capsule.t4
+. refuse env.read
+p main.t4 @/testdata/selfhost/environment/main.t4
+~ main.t4|TETRA_SAMPLE", "|TETRA_OTHER", "
+. refuse env.write
+p main.t4 @/testdata/selfhost/resolver/main.t4
+~ main.t4|443|444
+p Capsule.t4 @/testdata/selfhost/resolver/Capsule.t4
+. refuse net.connect
+~ main.t4|com", 444|org", 443
+. refuse net.connect
+p main.t4 @/testdata/selfhost/scoped/main.t4
+p Capsule.t4 @/testdata/selfhost/scoped/Capsule.t4
+~ Capsule.t4|capability|capability\n        env.read("*")
+. refuse2 invalid Capsule scope
+~ Capsule.t4|env.read("*|net.connect("*:80
+. refuse2 invalid Capsule scope
+~ Capsule.t4|net.connect("*:80|fs.read("./data/../etc
+. refuse2 invalid Capsule scope
+~ Capsule.t4|fs.read("./data/../etc|net.connect("api.example.com:65536
+. refuse2 invalid Capsule scope
+~ Capsule.t4|net.connect("api.example.com:65536|ffi.allow("*
+. refuse2 invalid Capsule scope
+= service pins and the root of a workspace
+p main.t4 @/testdata/selfhost/scoped/main.t4
+p Capsule.t4 @/testdata/selfhost/scoped/Capsule.t4
+~ Capsule.t4|capability|capability\n        ffi.allow("*")
+p Tetra.workspace @/examples/econet/shop_mesh/Tetra.workspace
+p auth/auth.t4 @/examples/econet/shop_mesh/auth/auth.t4
+p auth/Capsule.t4 @/examples/econet/shop_mesh/auth/Capsule.t4
+p inventory/inventory.t4 @/examples/econet/shop_mesh/inventory/inventory.t4
+p inventory/Capsule.t4 @/examples/econet/shop_mesh/inventory/Capsule.t4
+p billing/billing.t4 @/examples/econet/shop_mesh/billing/billing.t4
+p billing/Capsule.t4 @/examples/econet/shop_mesh/billing/Capsule.t4
+p gateway/gateway.t4 @/examples/econet/shop_mesh/gateway/gateway.t4
+p gateway/Capsule.t4 @/examples/econet/shop_mesh/gateway/Capsule.t4
+: auth/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Auth:
++     id "tetra://auth"
++     version "1.2.0"
++     entry "auth.t4"
++     allow:
++         ffi.deny
++         net.connect("API.Example.com:443")
++         env.read("PORT")
++         fs.read("./logs")
++         fs.read("./data")
+$ {seed} eco commit --root auth -m permissions
+c pin|sha256:
+$ tetra eco pin auth
+" sha256:{pin}\n
+$ tetra build -I @/. gateway -o unexpected
+? 1
+! scope exceeds root
+x unexpected
+: auth/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Auth:
++     id "tetra://auth"
++     version "1.2.0"
++     entry "auth.t4"
++     allow:
++         io
+$ {seed} eco commit --root auth -m permissions
+c pin|sha256:
+$ tetra eco pin auth
+" sha256:{pin}\n
+: auth/auth.t4
++ module auth
++
++ pub service Auth:
++     func accepted(customer: Int where customer >= 0) -> Int
++     uses budget
++     budget(200):
++         if customer == 42:
++             unsafe:
++                 return 1
++         return 0
++
++ func main() -> Int
++ uses budget
++ budget(200):
++     return accepted(7) + 1 - accepted(42)
+: gateway/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Gateway:
++     id "tetra://gateway"
++     version "1.2.0"
++     entry "gateway.t4"
++     allow:
++         io
++     services:
++      tetra://auth ^1.2 sha256:9b37d1e2880327a8d22750d71faf27c3cf4c4919efe01bf29087fc0b21fb8141
+\      tetra://inventory ^1.2 sha256:7d37c0edf99e633293f7a0e2cdb51a13fc4b6253bae12501a7caa070b69738
+\ 44\n
++      tetra://billing ^1.2 sha256:113ba769a34b3932a9016af0110078b606fabe7b334beb1793e78d8419df031e
+$ tetra build -I @/. gateway -o unexpected
+? 1
+! foreign access denied
+x unexpected
+~ gateway/Capsule.t4|        io|        io\n        ffi.allow("tetra://auth")
+$ tetra run -I @/. gateway
+"

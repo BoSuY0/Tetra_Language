@@ -24,11 +24,13 @@
 //   % NAME VALUE...          repeats the rows up to the next % with {NAME} replaced
 //   j path value             JSON value of stdout: names and indexes between slashes,
 //                            # counts, (none) is absent
+//   v name path              keeps the JSON value of stdout as {name}
 //   ^ pattern                stdout matches      _ pattern   stderr matches
 //   n N text                 stdout holds the text exactly N times
 //   o file                   keeps stdout        i file text the file holds the text
 //   q file text              the file does not hold the text
-//   b file offset hex        bytes of a file     z A < B     sizes of files or numbers
+//   b file offset hex        bytes of a file     z A < B     sizes of files or numbers,
+//                            also with =
 //   y path 600               changes a mode      l path target   creates a link
 //   e path                   removes a tree      w dir       working directory
 //   ? any|signal|timeout     fails, or ends by a signal or the time limit
@@ -78,8 +80,8 @@ var broken: Bool
 var service: proc.Child
 var serving: Bool
 var port: Int
-var name: [16]Int
-var kept: [16]Int
+var name: [64]Int
+var kept: [64]Int
 var names: Int
 var cases: Int
 var checks: Int
@@ -239,17 +241,29 @@ uses io:
 func word_byte(c: Int) -> Bool:
     return c > 32 && c != 34 && c != 44
 
+// Later rows of the case name the value as {NAME}.
+func hold(word0: Int, value: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.byte0(123)
+    s.emit(word0)
+    bin.byte0(125)
+    let slot = s.capture(mark)
+    var i = 0
+    while i < names && name[i] != slot:
+        i += 1
+    t.require(i < 64, "obligation name limit")
+    name[i] = slot
+    kept[i] = value
+    if i == names:
+        names += 1
+    return 0
+
 func keep(v: w.View) -> Int
 uses io:
     var i = 0
     while w.view_byte(v, i) != 124:
         i += 1
-    t.require(names < 16, "obligation name limit")
-    let mark = bin.pos()
-    bin.byte0(123)
-    bin.append(paths.slice(v, 0, i))
-    bin.byte0(125)
-    name[names] = s.capture(mark)
     let prefix = paths.slice(v, i + 1, v.len)
     let out = s.text(act.output(op))
     for at in 0..<(out.len - prefix.len + 1):
@@ -260,8 +274,7 @@ uses io:
                 end += 1
             if end > start && w.view_byte(out, end - 1) == 58:
                 end -= 1
-            kept[names] = s.intern(paths.slice(out, start, end))
-            names += 1
+            hold(s.intern(paths.slice(v, 0, i)), s.intern(paths.slice(out, start, end)))
             return observe(end > start, "empty output word")
     return observe(false, "missing output word")
 
@@ -667,9 +680,9 @@ uses io, link:
         return observe(!contains(act.output(op), absent) && !contains(act.errors(op), absent),
             "forbidden output")
     if kind == 34:
-        return observe(act.output(op) == escaped(v), "different standard output")
+        return observe(act.output(op) == placed(escaped(v)), "different standard output")
     if kind == 39:
-        return observe(act.errors(op) == escaped(v), "different standard error")
+        return observe(act.errors(op) == placed(escaped(v)), "different standard error")
     if kind == 125:
         return observe(content.hash(s.text(act.output(op))) == s.intern(v),
             "different standard output digest")
@@ -888,19 +901,34 @@ uses io:
                 quoted.hex(w.view_byte(hex, i * 2 + 1))
     return observe(same, "different bytes")
 
-func size_of(name0: Int) -> Int
+// A number, or the size of a file, with an optional factor: FILE*N.
+func size_of(name0: Int) -> i64
 uses io:
-    // A number, or the size of a file with an optional factor: FILE*N.
     let v = s.text(name0)
-    if w.view_byte(v, 0) >= 48 && w.view_byte(v, 0) < 58:
-        return rec.decimal(name0)
-    return content.file(operand_file(name0)).bytes as Int
+    var end = 0
+    while end < v.len && w.view_byte(v, end) != 42:
+        end += 1
+    var factor = 1i64
+    if end < v.len:
+        factor = size_of(s.intern(paths.slice(v, end + 1, v.len)))
+    var n = 0i64
+    for i in 0..<end:
+        let c = w.view_byte(v, i) - 48
+        if c < 0 || c > 9:
+            return content.file(operand_file(s.intern(paths.slice(v, 0, end)))).bytes * factor
+        n = n * 10i64 + c as i64
+    return n * factor
 
 func inspect(kind: Int, v: w.View) -> Int
 uses io, link:
     let first = head_word(v)
     if kind == 106:
         return document(v)
+    if kind == 118:
+        var d = structured.parse(act.output(op))
+        defer:
+            doc.close(d)
+        return hold(first, select(d, s.text(placed(s.intern(after_word(v))))))
     if kind == 111:
         act.discard()
         act.push(paths.parent(inside(first)))
@@ -929,10 +957,14 @@ uses io, link:
         return observe(bytes_at(v) == 0, "different bytes")
     t.require(kind == 122, "unknown obligation row")
     // z A < B: both sides are files or numbers.
-    let more = after_word(v)
+    let both = s.text(placed(s.intern(v)))
+    let more = after_word(both)
+    let left = size_of(head_word(both))
+    let right = size_of(s.intern(paths.slice(more, 2, more.len)))
+    if files.equal(paths.slice(more, 0, 2), "= "):
+        return observe(left == right, "different sizes")
     t.require(files.equal(paths.slice(more, 0, 2), "< "), "invalid size comparison")
-    return observe(size_of(first) < size_of(s.intern(paths.slice(more, 2, more.len))),
-        "wrong order of sizes")
+    return observe(left < right, "wrong order of sizes")
 
 var block_name: [64]Int
 var block_text: [64]Int

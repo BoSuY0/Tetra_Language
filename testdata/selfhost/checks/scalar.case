@@ -1,0 +1,1011 @@
+# Compare wraparound, joins and loops with an independent integer oracle. Every product runs,
+# including the ordinary path without optimization.
+= wrapped sums, products and signed division of both widths
+( base
+: scalar.t4
++ module scalar
++
++ func update(seed: Int, mask: Int) -> Int:
++     var a = seed
++     var b = mask
++     var c = seed
++     var d = seed
++     var e = mask
++     var f = seed
++     var i: Int = 0
++     while i < 47:
++         a = a * 22783
++         a = a + b
++         b = b ^ a
++         c = (c >> 17) + d
++         d = d / 8 + i as Int
++         e = core.rotl(e, 13) ^ f
++         if (a < b && c != e) || (d > c && a != -32827):
++             f = f - c
++         else:
++             f = f | a
++         i += 1
++     if a != 251588931 || b != 1955739428:
++         return 1
++     if c != 51 || d != 52:
++         return 2
++     if e != 314322191 || f != 166507394:
++         return 3
++     return 0
++
++ func main() -> Int:
++     return update(-1165426463, -32827)
+)
+. base
+$ tetra build -O0 scalar.t4 -o app1
+$ app1
+"
+. base
+$ tetra build -O3 scalar.t4 -o app2
+$ app2
+"
+. base
+$ tetra build -O3 --no-sse scalar.t4 -o app3
+$ app3
+"
+m app2 app3
+( base2
+: scalar.t4
++ module scalar
++
++ func update(seed: u32, mask: u32) -> Int:
++     var a = seed
++     var b = mask
++     var c = seed
++     var d = seed
++     var e = mask
++     var f = seed
++     var i: Int = 0
++     while i < 47:
++         a = a * 22783u32
++         a = a + b
++         b = b ^ a
++         c = (c >> 17) + d
++         d = d / 8u32 + i as u32
++         e = core.rotl(e, 13) ^ f
++         if (a < b && c != e) || (d > c && a != 4294934469u32):
++             f = f - c
++         else:
++             f = f | a
++         i += 1
++     if a != 251588931u32 || b != 1955739428u32:
++         return 1
++     if c != 51u32 || d != 52u32:
++         return 2
++     if e != 1687035754u32 || f != 4278188768u32:
++         return 3
++     return 0
++
++ func main() -> Int:
++     return update(3129540833u32, 4294934469u32)
+)
+. base2
+$ tetra build -O0 scalar.t4 -o app4
+$ app4
+"
+. base2
+$ tetra build -O3 scalar.t4 -o app5
+$ app5
+"
+. base2
+$ tetra build -O3 --no-sse scalar.t4 -o app6
+$ app6
+"
+m app5 app6
+( base3
+: scalar.t4
++ module scalar
++
++ func update(seed: i64, mask: i64) -> Int:
++     var a = seed
++     var b = mask
++     var c = seed
++     var d = seed
++     var e = mask
++     var f = seed
++     var i: Int = 0
++     while i < 47:
++         a = a * 1908158025554726713i64
++         a = a + b
++         b = b ^ a
++         c = (c >> 17) + d
++         d = d / 8i64 + i as i64
++         e = core.rotl(e, 13) ^ f
++         if (a < b && c != e) || (d > c && a != 8685479236170907589i64):
++             f = f - c
++         else:
++             f = f | a
++         i += 1
++     if a != -8009979630988497627i64 || b != 5003815084907786660i64:
++         return 1
++     if c != 51i64 || d != 52i64:
++         return 2
++     if e != -4703679804633216016i64 || f != 726368389296865i64:
++         return 3
++     return 0
++
++ func main() -> Int:
++     return update(-5083996903374623i64, 8685479236170907589i64)
+)
+. base3
+$ tetra build -O0 scalar.t4 -o app7
+$ app7
+"
+. base3
+$ tetra build -O3 scalar.t4 -o app8
+$ app8
+"
+. base3
+$ tetra build -O3 --no-sse scalar.t4 -o app9
+$ app9
+"
+m app8 app9
+( base4
+: scalar.t4
++ module scalar
++
++ func update(seed: u64, mask: u64) -> Int:
++     var a = seed
++     var b = mask
++     var c = seed
++     var d = seed
++     var e = mask
++     var f = seed
++     var i: Int = 0
++     while i < 47:
++         a = a * 1908158025554726713u64
++         a = a + b
++         b = b ^ a
++         c = (c >> 17) + d
++         d = d / 8u64 + i as u64
++         e = core.rotl(e, 13) ^ f
++         if (a < b && c != e) || (d > c && a != 8685479236170907589u64):
++             f = f - c
++         else:
++             f = f | a
++         i += 1
++     if a != 10436764442721053989u64 || b != 5003815084907786660u64:
++         return 1
++     if c != 51u64 || d != 52u64:
++         return 2
++     if e != 17814208157641343976u64 || f != 18446744073708697339u64:
++         return 3
++     return 0
++
++ func main() -> Int:
++     return update(18441660076806176993u64, 8685479236170907589u64)
+)
+. base4
+$ tetra build -O0 scalar.t4 -o app10
+$ app10
+"
+. base4
+$ tetra build -O3 scalar.t4 -o app11
+$ app11
+"
+. base4
+$ tetra build -O3 --no-sse scalar.t4 -o app12
+$ app12
+"
+m app11 app12
+= aliases, loop registers and calls to itself
+( base5
+: scalar.t4
++ module scalar
++
++ func exchange(xs: inout []i32, n: Int, a: Int, b: Int) -> void
++ uses mem:
++     if n > 0:
++         xs[0] = xs[0] + a
++         exchange(xs, n - 1, b, a)
++
++ func visit(n: Int, next: inout Int) -> Int:
++     var total = 0
++     var i = 0
++     while i < n:
++         total += i
++         i += 1
++     next += 3
++     return total
++
++ func transfer(xs: inout []i32, size: Int) -> Int
++ uses mem:
++     var total = xs[0]
++     var i = 1
++     var alias = 0
++     while i < size:
++         xs[i] = xs[i - 1] + i
++         let add = visit(i, alias)
++         total = total + xs[i] + alias + add
++         i += 1
++     var lo = 0
++     var hi = size - 1
++     while lo < hi:
++         let item = xs[lo]
++         xs[lo] = xs[hi]
++         xs[hi] = item
++         lo += 1
++         hi -= 1
++     return total
++
++ func main() -> Int
++ uses alloc, mem:
++     var xs = core.make_i32(5)
++     xs[0] = 2
++     if transfer(xs, 5) != 70:
++         return 4
++     if xs[0] != 12 || xs[4] != 2 || xs[2] != 5:
++         return 5
++     exchange(xs, 1000001, 2, 5)
++     if xs[0] != 3500014:
++         return 6
++     return 0
+)
+. base5
+$ tetra build -O3 scalar.t4 -o app13
+$ app13
+"
+. base5
+$ tetra build -O3 --allocator=global scalar.t4 -o app14
+$ app14
+"
+. base5
+~ scalar.t4|exchange(xs, 1000001, 2, 5)\n    if xs[0] != 3500014:|exchange(xs, 11, 2, 5)\n    \
+  if xs[0] != 49:
+$ tetra build -O0 scalar.t4 -o app15
+$ app15
+"
+= a batch parser at every position, sign and exit
+( base6
+: scalar.t4
++ module scalar
++
++ func parse(data: []u8, seed: Int, initial: Int) -> Int
++ uses mem:
++     var state = initial
++     var total = seed
++     for code in data:
++         let term: u32 = code as u32 - 35u32
++         if state == 1:
++             if term <= 4u32:
++                 if total > 65535:
++                     return -301
++                 total = total * 6 + term as i32
++                 continue
++             state = 0
++         if state == 0 && code == 42:
++             state = 1
++         else if code == 37:
++             state = 2
++         else:
++             if state == 2:
++                 break
++             state = 0
++     return total * 3 + state
++
++ func main() -> Int
++ uses alloc, mem:
++     var data = core.make_u8(12)
++     data[0] = 42
++     data[1] = 35
++     data[2] = 36
++     data[3] = 38
++     data[4] = 35
++     data[5] = 37
++     data[6] = 38
++     data[7] = 39
++     data[8] = 37
++     data[9] = 34
++     data[10] = 42
++     data[11] = 36
++     if parse(core.slice_prefix_u8(data, 0), 0, 0) != 0:
++         return 1
++     if parse(core.slice_prefix_u8(data, 0), -2, 0) != -6:
++         return 2
++     if parse(core.slice_prefix_u8(data, 0), 7, 0) != 21:
++         return 3
++     if parse(core.slice_prefix_u8(data, 0), 65535, 0) != 196605:
++         return 4
++     if parse(core.slice_prefix_u8(data, 0), 65536, 0) != 196608:
++         return 5
++     if parse(core.slice_prefix_u8(data, 1), 0, 0) != 1:
++         return 6
++     if parse(core.slice_prefix_u8(data, 1), -2, 0) != -5:
++         return 7
++     if parse(core.slice_prefix_u8(data, 1), 7, 0) != 22:
++         return 8
++     if parse(core.slice_prefix_u8(data, 1), 65535, 0) != 196606:
++         return 9
++     if parse(core.slice_prefix_u8(data, 1), 65536, 0) != 196609:
++         return 10
++     if parse(core.slice_prefix_u8(data, 2), 0, 0) != 1:
++         return 11
++     if parse(core.slice_prefix_u8(data, 2), -2, 0) != -35:
++         return 12
++     if parse(core.slice_prefix_u8(data, 2), 7, 0) != 127:
++         return 13
++     if parse(core.slice_prefix_u8(data, 2), 65535, 0) != 1179631:
++         return 14
++     if parse(core.slice_prefix_u8(data, 2), 65536, 0) != -301:
++         return 15
++     if parse(core.slice_prefix_u8(data, 3), 0, 0) != 4:
++         return 16
++     if parse(core.slice_prefix_u8(data, 3), -2, 0) != -212:
++         return 17
++     if parse(core.slice_prefix_u8(data, 3), 7, 0) != 760:
++         return 18
++     if parse(core.slice_prefix_u8(data, 3), 65535, 0) != -301:
++         return 19
++     if parse(core.slice_prefix_u8(data, 3), 65536, 0) != -301:
++         return 20
++     if parse(core.slice_prefix_u8(data, 4), 0, 0) != 28:
++         return 21
++     if parse(core.slice_prefix_u8(data, 4), -2, 0) != -1268:
++         return 22
++     if parse(core.slice_prefix_u8(data, 4), 7, 0) != 4564:
++         return 23
++     if parse(core.slice_prefix_u8(data, 4), 65535, 0) != -301:
++         return 24
++     if parse(core.slice_prefix_u8(data, 4), 65536, 0) != -301:
++         return 25
++     if parse(core.slice_prefix_u8(data, 5), 0, 0) != 163:
++         return 26
++     if parse(core.slice_prefix_u8(data, 5), -2, 0) != -7613:
++         return 27
++     if parse(core.slice_prefix_u8(data, 5), 7, 0) != 27379:
++         return 28
++     if parse(core.slice_prefix_u8(data, 5), 65535, 0) != -301:
++         return 29
++     if parse(core.slice_prefix_u8(data, 5), 65536, 0) != -301:
++         return 30
++     if parse(core.slice_prefix_u8(data, 6), 0, 0) != 979:
++         return 31
++     if parse(core.slice_prefix_u8(data, 6), -2, 0) != -45677:
++         return 32
++     if parse(core.slice_prefix_u8(data, 6), 7, 0) != 164275:
++         return 33
++     if parse(core.slice_prefix_u8(data, 6), 65535, 0) != -301:
++         return 34
++     if parse(core.slice_prefix_u8(data, 6), 65536, 0) != -301:
++         return 35
++     if parse(core.slice_prefix_u8(data, 7), 0, 0) != 5878:
++         return 36
++     if parse(core.slice_prefix_u8(data, 7), -2, 0) != -274058:
++         return 37
++     if parse(core.slice_prefix_u8(data, 7), 7, 0) != 985654:
++         return 38
++     if parse(core.slice_prefix_u8(data, 7), 65535, 0) != -301:
++         return 39
++     if parse(core.slice_prefix_u8(data, 7), 65536, 0) != -301:
++         return 40
++     if parse(core.slice_prefix_u8(data, 8), 0, 0) != 35275:
++         return 41
++     if parse(core.slice_prefix_u8(data, 8), -2, 0) != -1644341:
++         return 42
++     if parse(core.slice_prefix_u8(data, 8), 7, 0) != -301:
++         return 43
++     if parse(core.slice_prefix_u8(data, 8), 65535, 0) != -301:
++         return 44
++     if parse(core.slice_prefix_u8(data, 8), 65536, 0) != -301:
++         return 45
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 211651:
++         return 46
++     if parse(core.slice_prefix_u8(data, 9), -2, 0) != -9866045:
++         return 47
++     if parse(core.slice_prefix_u8(data, 9), 7, 0) != -301:
++         return 48
++     if parse(core.slice_prefix_u8(data, 9), 65535, 0) != -301:
++         return 49
++     if parse(core.slice_prefix_u8(data, 9), 65536, 0) != -301:
++         return 50
++     if parse(core.slice_prefix_u8(data, 10), 0, 0) != 211650:
++         return 51
++     if parse(core.slice_prefix_u8(data, 10), -2, 0) != -9866046:
++         return 52
++     if parse(core.slice_prefix_u8(data, 10), 7, 0) != -301:
++         return 53
++     if parse(core.slice_prefix_u8(data, 10), 65535, 0) != -301:
++         return 54
++     if parse(core.slice_prefix_u8(data, 10), 65536, 0) != -301:
++         return 55
++     if parse(core.slice_prefix_u8(data, 11), 0, 0) != 211651:
++         return 56
++     if parse(core.slice_prefix_u8(data, 11), -2, 0) != -9866045:
++         return 57
++     if parse(core.slice_prefix_u8(data, 11), 7, 0) != -301:
++         return 58
++     if parse(core.slice_prefix_u8(data, 11), 65535, 0) != -301:
++         return 59
++     if parse(core.slice_prefix_u8(data, 11), 65536, 0) != -301:
++         return 60
++     if parse(core.slice_prefix_u8(data, 12), 0, 0) != -301:
++         return 61
++     if parse(core.slice_prefix_u8(data, 12), -2, 0) != -59196272:
++         return 62
++     if parse(core.slice_prefix_u8(data, 12), 7, 0) != -301:
++         return 63
++     if parse(core.slice_prefix_u8(data, 12), 65535, 0) != -301:
++         return 64
++     if parse(core.slice_prefix_u8(data, 12), 65536, 0) != -301:
++         return 65
++     if parse(core.slice_prefix_u8(data, 12), 1, 1) != -301:
++         return 66
++     if parse(core.slice_prefix_u8(data, 12), 1, 2) != 5:
++         return 67
++     if parse(core.slice_prefix_u8(data, 12), 1, 9) != 5:
++         return 68
++     data[1] = 12
++     if parse(core.slice_prefix_u8(data, 2), 0, 0) != 0:
++         return 69
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 70
++     data[1] = 40
++     if parse(core.slice_prefix_u8(data, 2), 0, 0) != 0:
++         return 71
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 72
++     data[1] = 42
++     if parse(core.slice_prefix_u8(data, 2), 0, 0) != 1:
++         return 73
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 211651:
++         return 74
++     data[1] = 255
++     if parse(core.slice_prefix_u8(data, 2), 0, 0) != 0:
++         return 75
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 76
++     data[1] = 35
++     data[2] = 12
++     if parse(core.slice_prefix_u8(data, 3), 0, 0) != 0:
++         return 77
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 78
++     data[2] = 40
++     if parse(core.slice_prefix_u8(data, 3), 0, 0) != 0:
++         return 79
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 80
++     data[2] = 42
++     if parse(core.slice_prefix_u8(data, 3), 0, 0) != 1:
++         return 81
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 71683:
++         return 82
++     data[2] = 255
++     if parse(core.slice_prefix_u8(data, 3), 0, 0) != 0:
++         return 83
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 2:
++         return 84
++     data[2] = 36
++     data[3] = 12
++     if parse(core.slice_prefix_u8(data, 4), 0, 0) != 3:
++         return 85
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5:
++         return 86
++     data[3] = 40
++     if parse(core.slice_prefix_u8(data, 4), 0, 0) != 3:
++         return 87
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5:
++         return 88
++     data[3] = 42
++     if parse(core.slice_prefix_u8(data, 4), 0, 0) != 4:
++         return 89
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 25027:
++         return 90
++     data[3] = 255
++     if parse(core.slice_prefix_u8(data, 4), 0, 0) != 3:
++         return 91
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5:
++         return 92
++     data[3] = 38
++     data[4] = 12
++     if parse(core.slice_prefix_u8(data, 5), 0, 0) != 27:
++         return 93
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 29:
++         return 94
++     data[4] = 40
++     if parse(core.slice_prefix_u8(data, 5), 0, 0) != 27:
++         return 95
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 29:
++         return 96
++     data[4] = 42
++     if parse(core.slice_prefix_u8(data, 5), 0, 0) != 28:
++         return 97
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 36691:
++         return 98
++     data[4] = 255
++     if parse(core.slice_prefix_u8(data, 5), 0, 0) != 27:
++         return 99
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 29:
++         return 100
++     data[4] = 35
++     data[5] = 12
++     if parse(core.slice_prefix_u8(data, 6), 0, 0) != 162:
++         return 101
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 164:
++         return 102
++     data[5] = 40
++     if parse(core.slice_prefix_u8(data, 6), 0, 0) != 162:
++         return 103
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 164:
++         return 104
++     data[5] = 42
++     if parse(core.slice_prefix_u8(data, 6), 0, 0) != 163:
++         return 105
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 35395:
++         return 106
++     data[5] = 255
++     if parse(core.slice_prefix_u8(data, 6), 0, 0) != 162:
++         return 107
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 164:
++         return 108
++     data[5] = 37
++     data[6] = 12
++     if parse(core.slice_prefix_u8(data, 7), 0, 0) != 978:
++         return 109
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 980:
++         return 110
++     data[6] = 40
++     if parse(core.slice_prefix_u8(data, 7), 0, 0) != 978:
++         return 111
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 980:
++         return 112
++     data[6] = 42
++     if parse(core.slice_prefix_u8(data, 7), 0, 0) != 979:
++         return 113
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 35287:
++         return 114
++     data[6] = 255
++     if parse(core.slice_prefix_u8(data, 7), 0, 0) != 978:
++         return 115
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 980:
++         return 116
++     data[6] = 38
++     data[7] = 12
++     if parse(core.slice_prefix_u8(data, 8), 0, 0) != 5877:
++         return 117
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5879:
++         return 118
++     data[7] = 40
++     if parse(core.slice_prefix_u8(data, 8), 0, 0) != 5877:
++         return 119
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5879:
++         return 120
++     data[7] = 42
++     if parse(core.slice_prefix_u8(data, 8), 0, 0) != 5878:
++         return 121
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 35269:
++         return 122
++     data[7] = 255
++     if parse(core.slice_prefix_u8(data, 8), 0, 0) != 5877:
++         return 123
++     if parse(core.slice_prefix_u8(data, 9), 0, 0) != 5879:
++         return 124
++     data[7] = 39
++     return 0
+)
+. base6
+$ tetra build -O0 scalar.t4 -o app16
+$ app16
+"
+. base6
+$ tetra build -O3 scalar.t4 -o app17
+$ app17
+"
+# The accumulator updates stay a guarded group: imul r, r, 6 with a REX prefix.
+: count.sh
++ export PATH=/usr/bin
++ od -An -v -tx1 $1 | tr -d ' \n' | fold -w2 | tr '\n' ' ' | grep -o '45 6b .. 06' | wc -l
+$ /usr/bin/bash count.sh app17
+c steps|
+z 3 < {steps}
+= both edges of a rotating scan
+( base7
+: scalar.t4
++ module scalar
++
++ func locate(xs: inout []i32, a: Int, b: Int, key: Int) -> Int
++ uses mem:
++     var lo = a
++     var hi = b
++     var limit = key
++     if limit == 0:
++         limit = xs[2]
++     while xs[lo] < limit:
++         lo = lo + 1
++     while xs[hi] > limit:
++         hi = hi - 1
++     if lo <= hi && xs[lo] >= limit:
++         if lo > hi:
++             return -1
++         return lo * 100 + hi
++     return -2
++
++ func main() -> Int
++ uses alloc, mem:
++     var data = core.make_i32(5)
++     data[0] = -2000000000
++     data[1] = -9
++     data[2] = -9
++     data[3] = 11
++     data[4] = 2000000000
++     if locate(data, 0, 4, 0) != 102 || locate(data, 2, 1, -9) != -2:
++         return 1
++     if locate(data, 0, 4, 11) != 303 || locate(data, 1, 1, -9) != 101:
++         return 2
++     return 0
+)
+. base7
+$ tetra build -O0 scalar.t4 -o app18
+$ app18
+"
+. base7
+~ scalar.t4|0, 4, 0|-1, 4, -9
+$ tetra build -O0 scalar.t4 -o app19
+$ app19
+? 70
+"
+. base7
+~ scalar.t4|4, 0|5, -9
+$ tetra build -O0 scalar.t4 -o app20
+$ app20
+? 70
+"
+. base7
+~ scalar.t4|0) !|2100000000) !
+$ tetra build -O0 scalar.t4 -o app21
+$ app21
+? 70
+"
+. base7
+~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
+$ tetra build -O0 scalar.t4 -o app22
+$ app22
+? 70
+"
+. base7
+$ tetra build -O3 scalar.t4 -o app23
+$ app23
+"
+. base7
+~ scalar.t4|0, 4, 0|-1, 4, -9
+$ tetra build -O3 scalar.t4 -o app24
+$ app24
+? 70
+"
+. base7
+~ scalar.t4|4, 0|5, -9
+$ tetra build -O3 scalar.t4 -o app25
+$ app25
+? 70
+"
+. base7
+~ scalar.t4|0) !|2100000000) !
+$ tetra build -O3 scalar.t4 -o app26
+$ app26
+? 70
+"
+. base7
+~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
+$ tetra build -O3 scalar.t4 -o app27
+$ app27
+? 70
+"
+. base7
+$ tetra build -O3 --allocator=arena scalar.t4 -o app28
+$ app28
+"
+. base7
+~ scalar.t4|0, 4, 0|-1, 4, -9
+$ tetra build -O3 --allocator=arena scalar.t4 -o app29
+$ app29
+? 70
+"
+. base7
+~ scalar.t4|4, 0|5, -9
+$ tetra build -O3 --allocator=arena scalar.t4 -o app30
+$ app30
+? 70
+"
+. base7
+~ scalar.t4|0) !|2100000000) !
+$ tetra build -O3 --allocator=arena scalar.t4 -o app31
+$ app31
+? 70
+"
+. base7
+~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
+$ tetra build -O3 --allocator=arena scalar.t4 -o app32
+$ app32
+? 70
+"
+= shifts of a merged value keep sign and halves
+( base8
+: scalar.t4
++ module scalar
++
++ func fold(x: i32) -> i32:
++     let a = x ^ (x >> 13)
++     let b = a * -1951545799
++     let c = b + (b << 7)
++     return c | (c >> 17)
++
++ func main() -> Int:
++     var value = -20878669
++     var i = 0
++     while i < 29:
++         value = fold(value)
++         i += 1
++     if value != 0:
++         return 17
++     return 0
+)
+. base8
+$ tetra build -O0 scalar.t4 -o app33
+$ app33
+"
+. base8
+$ tetra build -O3 scalar.t4 -o app34
+$ app34
+"
+. base8
+~ scalar.t4|module scalar\n|module scalar\n\n@inline(never)
+$ tetra build -O3 scalar.t4 -o app35
+$ app35
+"
+. base8
+~ scalar.t4|func fold(x: i32) -> i32:|func fold(x: u32) -> u32:
+~ scalar.t4|-1951545799|2343421497u32
+~ scalar.t4|-20878669|4274088627u32
+~ scalar.t4|!= 0|!= 3087851359u32
+$ tetra build -O0 scalar.t4 -o app36
+$ app36
+"
+. base8
+~ scalar.t4|func fold(x: i32) -> i32:|func fold(x: u32) -> u32:
+~ scalar.t4|-1951545799|2343421497u32
+~ scalar.t4|-20878669|4274088627u32
+~ scalar.t4|!= 0|!= 3087851359u32
+$ tetra build -O3 scalar.t4 -o app37
+$ app37
+"
+. base8
+~ scalar.t4|func fold(x: i32) -> i32:|@inline(never)\nfunc fold(x: u32) -> u32:
+~ scalar.t4|-1951545799|2343421497u32
+~ scalar.t4|-20878669|4274088627u32
+~ scalar.t4|!= 0|!= 3087851359u32
+$ tetra build -O3 scalar.t4 -o app38
+$ app38
+"
+. base8
+~ scalar.t4|i32) -> i32|i64) -> i64
+~ scalar.t4|-1951545799|1636868526258898489i64
+~ scalar.t4|20878669|3281637876416025933i64
+~ scalar.t4|!= 0|!= 8424615321627258363i64
+$ tetra build -O0 scalar.t4 -o app39
+$ app39
+"
+. base8
+~ scalar.t4|i32) -> i32|i64) -> i64
+~ scalar.t4|-1951545799|1636868526258898489i64
+~ scalar.t4|20878669|3281637876416025933i64
+~ scalar.t4|!= 0|!= 8424615321627258363i64
+$ tetra build -O3 scalar.t4 -o app40
+$ app40
+"
+. base8
+~ scalar.t4|func fold(x: i32) -> i32:|@inline(never)\nfunc fold(x: i64) -> i64:
+~ scalar.t4|-1951545799|1636868526258898489i64
+~ scalar.t4|20878669|3281637876416025933i64
+~ scalar.t4|!= 0|!= 8424615321627258363i64
+$ tetra build -O3 scalar.t4 -o app41
+$ app41
+"
+. base8
+~ scalar.t4|i32) -> i32|u64) -> u64
+~ scalar.t4|-1951545799|1636868526258898489u64
+~ scalar.t4|-20878669|15165106197293525683u64
+~ scalar.t4|!= 0|!= 13242126511418851291u64
+$ tetra build -O0 scalar.t4 -o app42
+$ app42
+"
+. base8
+~ scalar.t4|i32) -> i32|u64) -> u64
+~ scalar.t4|-1951545799|1636868526258898489u64
+~ scalar.t4|-20878669|15165106197293525683u64
+~ scalar.t4|!= 0|!= 13242126511418851291u64
+$ tetra build -O3 scalar.t4 -o app43
+$ app43
+"
+. base8
+~ scalar.t4|func fold(x: i32) -> i32:|@inline(never)\nfunc fold(x: u64) -> u64:
+~ scalar.t4|-1951545799|1636868526258898489u64
+~ scalar.t4|-20878669|15165106197293525683u64
+~ scalar.t4|!= 0|!= 13242126511418851291u64
+$ tetra build -O3 scalar.t4 -o app44
+$ app44
+"
+= equal exchanges, saved elements and wrapped limits
+( base9
+: scalar.t4
++ module scalar
++
++ func mirror(xs: inout []i32, n: Int) -> Int
++ uses mem:
++     var lo = 0
++     var hi = n - 1
++     var sum = 0
++     while lo <= hi:
++         let old = xs[lo]
++         xs[lo] = xs[hi]
++         xs[hi] = old
++         sum += old
++         lo += 1
++         hi -= 1
++     return sum
++
++ func total(xs: []i32, n: Int) -> Int
++ uses mem:
++     var i = 0
++     var limit = n
++     var result = 0
++     while i < limit + 1:
++         result = result - (xs[i + 1] * 3 + xs[i])
++         limit -= 1
++         i += 1
++     return result
++
++ func main() -> Int
++ uses alloc, mem:
++     var xs = core.make_i32(5)
++     xs[0] = -1000
++     xs[1] = -2
++     xs[2] = 27
++     xs[3] = 50
++     xs[4] = 9
++     if mirror(xs, 5) != -975 || xs[4] != -1000 || xs[2] != 27:
++         return 3
++     if total(xs, 2147483647) != 0 || total(xs, 3) != -290:
++         return 4
++     return 0
+)
+. base9
+$ tetra build -O0 scalar.t4 -o app45
+$ app45
+"
+. base9
+~ scalar.t4|5) !=|6) !=
+$ tetra build -O0 scalar.t4 -o app46
+$ app46
+? 70
+"
+. base9
+~ scalar.t4|3) !=|8) !=
+$ tetra build -O0 scalar.t4 -o app47
+$ app47
+? 70
+"
+. base9
+$ tetra build -O3 scalar.t4 -o app48
+$ app48
+"
+. base9
+~ scalar.t4|5) !=|6) !=
+$ tetra build -O3 scalar.t4 -o app49
+$ app49
+? 70
+"
+. base9
+~ scalar.t4|3) !=|8) !=
+$ tetra build -O3 scalar.t4 -o app50
+$ app50
+? 70
+"
+. base9
+$ tetra build -O3 --allocator=arena scalar.t4 -o app51
+$ app51
+"
+. base9
+~ scalar.t4|5) !=|6) !=
+$ tetra build -O3 --allocator=arena scalar.t4 -o app52
+$ app52
+? 70
+"
+. base9
+~ scalar.t4|3) !=|8) !=
+$ tetra build -O3 --allocator=arena scalar.t4 -o app53
+$ app53
+? 70
+"
+= signed counters around zero and the ends of the range
+( base10
+: scalar.t4
++ module scalar
++
++ func fold(first: Int, last: Int) -> Int:
++     var i = first
++     var stop = last
++     var sum = 3
++     while i < stop:
++         sum = sum * 19
++         sum = sum + i
++         i = i + 1
++     return sum ^ i ^ stop
++
++ func main() -> Int:
++     if fold(0, 0) != 3:
++         return 9
++     if fold(8, 3) != 8:
++         return 9
++     if fold(-7, -6) != 50:
++         return 9
++     if fold(-7, 0) != -1958210003:
++         return 9
++     if fold(-6, 2) != -1902720409:
++         return 9
++     if fold(2, 13) != -736026076:
++         return 9
++     if fold(1, 97) != -1679137805:
++         return 9
++     if fold(-2147483647, -2147483640) != 586549973:
++         return 9
++     if fold(2147483637, 2147483647) != -1954211532:
++         return 9
++     return 0
+)
+. base10
+$ tetra build -O0 scalar.t4 -o app54
+$ app54
+"
+. base10
+$ tetra build -O3 scalar.t4 -o app55
+$ app55
+"
+( base11
+: scalar.t4
++ module scalar
++
++ func fold(first: Int, last: Int) -> Int:
++     var i = first
++     var stop = last
++     var sum = 3
++     while i < stop:
++         sum = sum * 19
++         sum = sum + i
++         stop = stop - 1
++         i = i + 1
++     return sum ^ i ^ stop
++
++ func main() -> Int:
++     if fold(0, 0) != 3:
++         return 9
++     if fold(8, 3) != 8:
++         return 9
++     if fold(-7, -6) != 49:
++         return 9
++     if fold(-7, 0) != 340684:
++         return 9
++     if fold(-6, 2) != 347925:
++         return 9
++     if fold(2, 13) != 146510169:
++         return 9
++     if fold(1, 97) != -421002245:
++         return 9
++     if fold(-2147483647, -2147483640) != 398604:
++         return 9
++     if fold(2147483637, 2147483647) != -2141560880:
++         return 9
++     return 0
+)
+. base11
+$ tetra build -O0 scalar.t4 -o app56
+$ app56
+"
+. base11
+$ tetra build -O3 scalar.t4 -o app57
+$ app57
+"

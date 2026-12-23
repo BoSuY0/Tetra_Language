@@ -548,9 +548,6 @@ family py2
     limit 180
     run python3 -B {name} {tetra} {work}
 
-command testdata/selfhost/actor_capacity.mjs
-    as mjs
-
 command testdata/selfhost/actor_net.py
     groups original
     forbidden needs prepared inputs; its Tetra twin replaces it
@@ -590,23 +587,10 @@ command testdata/selfhost/backend_recovery.py
 command testdata/selfhost/backend_transport.py
     as py2
 
-command testdata/selfhost/bounds.mjs
-    as mjs
-
 command testdata/selfhost/browser.mjs
     as mjs
 
-command testdata/selfhost/capsule_scopes.mjs
-    as mjs
-
 command testdata/selfhost/cli.mjs
-    as mjs
-
-command testdata/selfhost/code_models.mjs
-    as mjs
-    covers testdata/selfhost/code_models.t4
-
-command testdata/selfhost/columns.mjs
     as mjs
 
 command testdata/selfhost/command_flags.mjs
@@ -637,25 +621,16 @@ command testdata/selfhost/dev_present.mjs
 command testdata/selfhost/dev_watch.mjs
     as mjs
 
-command testdata/selfhost/docs.mjs
-    as mjs
-
 command testdata/selfhost/eco.mjs
     as mjs
 
 command testdata/selfhost/editor.py
     as py2
 
-command testdata/selfhost/execution.mjs
-    as mjs
-
 command testdata/selfhost/faults.py
     as py2
 
 command testdata/selfhost/ffi.mjs
-    as mjs
-
-command testdata/selfhost/format.mjs
     as mjs
 
 command testdata/selfhost/history.mjs
@@ -676,13 +651,7 @@ command testdata/selfhost/inspect.mjs
 command testdata/selfhost/interfaces.mjs
     as mjs
 
-command testdata/selfhost/island_guard.mjs
-    as mjs
-
 command testdata/selfhost/lifetime_cases.mjs
-    as mjs
-
-command testdata/selfhost/lifetimes.mjs
     as mjs
 
 command testdata/selfhost/lsp.mjs
@@ -695,9 +664,6 @@ command testdata/selfhost/lsp.mjs
     arg {work}
 
 command testdata/selfhost/maintenance.mjs
-    as mjs
-
-command testdata/selfhost/managed.mjs
     as mjs
 
 command testdata/selfhost/measurement.mjs
@@ -717,9 +683,6 @@ command testdata/selfhost/modules.mjs
 
 command testdata/selfhost/object_link.py
     as py
-
-command testdata/selfhost/optimization.mjs
-    as mjs
 
 command testdata/selfhost/packets.mjs
     as mjs
@@ -752,15 +715,6 @@ command testdata/selfhost/runtime_object.py
     as py2
 
 command testdata/selfhost/scaffold.mjs
-    as mjs
-
-command testdata/selfhost/scalar.mjs
-    as mjs
-
-command testdata/selfhost/scalar_traps.mjs
-    as mjs
-
-command testdata/selfhost/scopes.mjs
     as mjs
 
 command testdata/selfhost/service_history.mjs
@@ -869,6 +823,75 @@ book surface_turns
 
 book text_literals
     groups self-check language
+    limit 180
+    arg seed={seed}
+
+book bounds
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg report={program:testdata/selfhost/bounds_report.t4}
+    covers testdata/selfhost/bounds_report.t4
+
+book managed
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book scalar
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book optimization
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book scalar_traps
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book scopes
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book lifetimes
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book actor_capacity
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book code_models
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    covers testdata/selfhost/code_models.t4
+
+book columns
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book docs
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book execution
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book island_guard
+    groups self-check native
     limit 180
     arg seed={seed}
 
