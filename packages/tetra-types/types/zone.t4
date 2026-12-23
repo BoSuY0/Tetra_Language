@@ -1,0 +1,642 @@
+// Time zones from TZif files (RFC 9636) or a POSIX TZ rule.
+// A local time that a zone skips or repeats is resolved only as the caller chooses.
+module types.zone
+
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import types.reject as reject
+import types.time as time
+
+// Close once. Do not copy an open zone.
+pub struct Zone:
+    data: wire.Buffer
+    transitions: Int
+    kinds: Int
+    // Offsets of the four version 2 tables, and of the abbreviation bytes.
+    times: Int
+    indexes: Int
+    records: Int
+    names: Int
+    rule: Rule
+
+// The part of a POSIX rule for one direction of the change.
+struct Turn:
+    // 0 is a zero-based day, 1 a day without 29 February, 2 a month, week and weekday.
+    form: Int
+    month: Int
+    week: Int
+    day: Int
+    seconds: Int
+
+struct Rule:
+    present: Bool
+    // Neither is set for a zone that never changes again.
+    daylight: Bool
+    endless: Bool
+    standard: Period
+    summer: Period
+    start: Turn
+    stop: Turn
+
+// An offset in seconds east of UTC, with its abbreviation inside the zone data.
+struct Period:
+    offset: Int
+    summer: Bool
+    name: Int
+    name_len: Int
+
+struct Change:
+    found: Bool
+    at: i64
+    before: Period
+    after: Period
+
+pub struct ZonedTime:
+    pub instant: time.Moment
+    pub local: time.Local
+    pub offset: Int
+    pub summer: Bool
+
+pub enum Choice:
+    // Refuse a skipped or repeated local time.
+    case refuse
+    // The first of two instants, or the reading before the gap by the later offset.
+    case earlier
+    // The second of two instants, or the reading after the gap by the earlier offset.
+    case later
+    // The first of two instants, and the later reading in a gap. RFC 5545 does this.
+    case compatible
+
+pub enum Status:
+    case unique
+    case skipped
+    case repeated
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+const MAX_FILE: Int = 65536
+const MAX_TRANSITIONS: Int = 4096
+const MAX_KINDS: Int = 256
+const MAX_NAMES: Int = 512
+const MAX_RULE: Int = 128
+const HEADER: Int = 44
+// No two offsets differ by more, by the limits of RFC 9636.
+const SPAN: Int = 187200
+
+func no_period() -> Period:
+    return Period(offset: 0, summer: false, name: 0, name_len: 0)
+
+func no_turn() -> Turn:
+    return Turn(form: 0, month: 0, week: 0, day: 0, seconds: 7200)
+
+func no_rule() -> Rule:
+    return Rule(
+        present: false,
+        daylight: false,
+        endless: false,
+        standard: no_period(),
+        summer: no_period(),
+        start: no_turn(),
+        stop: no_turn()
+    )
+
+func count_at(data: borrow wire.Buffer, at: Int, limit: Int) -> Int throws Error:
+    let value = wire.u32be_at(data, at)
+    if value < 0i64 || value > limit as i64:
+        throw reject.of(Reason.malformed)
+    return value as Int
+
+func wide_at(data: borrow wire.Buffer, at: Int) -> i64:
+    let high = wire.u32be_at(data, at) as u64
+    return (high << 32 | wire.u32be_at(data, at + 4) as u64) as i64
+
+func signed_at(data: borrow wire.Buffer, at: Int) -> Int:
+    return wire.u32be_at(data, at) as u32 as Int
+
+struct Block:
+    next: Int
+    utc: Int
+    walls: Int
+    leaps: Int
+    transitions: Int
+    kinds: Int
+    names: Int
+
+func block_at(data: borrow wire.Buffer, at: Int) -> Block throws Error:
+    if !wire.fits(data, at, HEADER) || !wire.equals_text(data, at, "TZif"):
+        throw reject.of(Reason.malformed)
+    let utc = try count_at(data, at + 20, MAX_KINDS)
+    let walls = try count_at(data, at + 24, MAX_KINDS)
+    let leaps = try count_at(data, at + 28, MAX_KINDS)
+    let transitions = try count_at(data, at + 32, MAX_TRANSITIONS)
+    let kinds = try count_at(data, at + 36, MAX_KINDS)
+    let names = try count_at(data, at + 40, MAX_NAMES)
+    return Block(
+        next: at + HEADER,
+        utc: utc,
+        walls: walls,
+        leaps: leaps,
+        transitions: transitions,
+        kinds: kinds,
+        names: names
+    )
+
+func size_of(b: Block, word: Int) -> Int:
+    return b.transitions * (word + 1) + b.kinds * 6 + b.names + b.leaps * (word + 4) +
+        b.walls + b.utc
+
+// Check every index once, so lookups can trust the tables.
+func validate(z: borrow Zone, names: Int) -> Int throws Error:
+    for i in 0..<z.transitions:
+        if i > 0 && wide_at(z.data, z.times + i * 8 - 8) >= wide_at(z.data, z.times + i * 8):
+            throw reject.of(Reason.malformed)
+        if wire.byte_at(z.data, z.indexes + i) >= z.kinds:
+            throw reject.of(Reason.malformed)
+    for i in 0..<z.kinds:
+        let at = z.records + i * 6
+        let offset = signed_at(z.data, at)
+        if offset < -89999 || offset > 93599 || wire.byte_at(z.data, at + 4) > 1 ||
+           wire.byte_at(z.data, at + 5) >= names:
+            throw reject.of(Reason.malformed)
+    if wire.byte_at(z.data, z.names + names - 1) != 0:
+        throw reject.of(Reason.malformed)
+    return 0
+
+func located(z: inout Zone, length: Int) -> Int throws Error:
+    let first = try block_at(z.data, 0)
+    if wire.byte_at(z.data, 4) < 50:
+        // Version 1 has 32-bit times and no rule. Every current file has version 2 or later.
+        throw reject.of(Reason.unsupported)
+    let second = try block_at(z.data, first.next + size_of(first, 4))
+    if second.leaps != 0:
+        throw reject.of(Reason.unsupported)
+    if second.kinds == 0 || second.names == 0 || second.walls != 0 &&
+       second.walls != second.kinds || second.utc != 0 && second.utc != second.kinds:
+        throw reject.of(Reason.malformed)
+    z.transitions = second.transitions
+    z.kinds = second.kinds
+    z.times = second.next
+    z.indexes = z.times + z.transitions * 8
+    z.records = z.indexes + z.transitions
+    z.names = z.records + z.kinds * 6
+    let footer = second.next + size_of(second, 8)
+    if footer > length - 2 || wire.byte_at(z.data, footer) != 10 ||
+       wire.byte_at(z.data, length - 1) != 10:
+        throw reject.of(Reason.malformed)
+    try validate(z, second.names)
+    if footer < length - 2:
+        z.rule = try rule_at(z.data, footer + 1, length - 1)
+    return 0
+
+func built(data: wire.Buffer) -> Zone:
+    return Zone(
+        data: data,
+        transitions: 0,
+        kinds: 0,
+        times: 0,
+        indexes: 0,
+        records: 0,
+        names: 0,
+        rule: no_rule()
+    )
+
+// A closed zone that reads as UTC without an abbreviation.
+pub func absent() -> Zone:
+    return built(wire.empty())
+
+func loaded(bytes: wire.View) -> Zone throws Error
+uses io:
+    if !wire.valid_view(bytes) || bytes.len > MAX_FILE:
+        throw reject.of(Reason.limit)
+    if bytes.len < HEADER:
+        throw reject.of(Reason.malformed)
+    var z = built(wire.allocate(bytes.len))
+    if !wire.put_view(z.data, 0, bytes):
+        throw reject.of(Reason.unavailable)
+    return z
+
+// Release the buffer before reporting a refusal.
+func settled(z: inout Zone, length: Int, rule: Bool) -> Reason?
+uses io:
+    let why = catch checked(z, length, rule):
+        case reject.Reject.because(reason):
+            reason
+    if why != none:
+        close(z)
+    return why
+
+func checked(z: inout Zone, length: Int, rule: Bool) -> Reason? throws Error:
+    if rule:
+        z.rule = try rule_at(z.data, 0, length)
+    else:
+        try located(z, length)
+    return none
+
+// Copy and check a complete version 2 or later TZif file.
+pub func from_bytes(bytes: wire.View) -> Zone throws Error
+uses io:
+    var z = try loaded(bytes)
+    if let why = settled(z, bytes.len, false):
+        throw reject.of(why)
+    return z
+
+// Build a zone from a POSIX rule such as "EST5EDT,M3.2.0,M11.1.0".
+pub func from_rule(text: wire.View) -> Zone throws Error
+uses io:
+    if text.len < 4 || text.len > MAX_RULE || !wire.valid_view(text):
+        throw reject.of(Reason.malformed)
+    var z = built(wire.allocate(text.len))
+    if !wire.put_view(z.data, 0, text):
+        throw reject.of(Reason.unavailable)
+    if let why = settled(z, text.len, true):
+        throw reject.of(why)
+    return z
+
+// Accept only relative names of letters, digits, "_", "-", "+" and "/" without dots.
+pub func valid_name(name: wire.View) -> Bool:
+    if name.len < 1 || name.len > 64:
+        return false
+    var before = 47
+    for i in 0..<name.len:
+        let c = wire.view_byte(name, i)
+        let lower = c | 32
+        let letter = lower >= 97 && lower <= 122
+        let digit = c >= 48 && c <= 57
+        if c == 47 && before == 47 || !letter && !digit && c != 47 && c != 95 && c != 45 && c != 43:
+            return false
+        before = c
+    return before != 47
+
+// Open a zone of the system database, such as "Europe/Kyiv".
+pub func open(name: wire.View) -> Zone throws Error
+uses io:
+    if !valid_name(name):
+        throw reject.of(Reason.malformed)
+    let root = "/usr/share/zoneinfo/"
+    // The path ends with a NUL. One byte more than the limit shows a file that is too long.
+    var path = wire.allocate(root.len + name.len + 1)
+    var bytes = wire.allocate(MAX_FILE + 1)
+    defer:
+        wire.close(path)
+        wire.close(bytes)
+    if bytes.status != 0 || !wire.put_text(path, 0, root) || !wire.put_view(path, root.len, name):
+        throw reject.of(Reason.unavailable)
+    let size = contents(path, bytes)
+    if size <= 0:
+        throw reject.of(Reason.unavailable)
+    return try from_bytes(wire.view(bytes, 0, size))
+
+// Read a file until it ends or the buffer is full. Return its size, or -1.
+func contents(path: borrow wire.Buffer, bytes: inout wire.Buffer) -> Int
+uses io:
+    var size = 0
+    unsafe:
+        let fd = linux.openat(-100i64, wire.read_ptr(path, 0, 1), linux.O_CLOEXEC as u64, 0u32)
+        if fd < 0i64:
+            return -1
+        var n = 1i64
+        while n > 0i64 && size < wire.capacity(bytes):
+            let room = wire.capacity(bytes) - size
+            n = linux.read(fd, wire.write_ptr(bytes, size, room), room as usize)
+            if n > 0i64:
+                size += n as Int
+        linux.close(fd)
+        if n < 0i64:
+            return -1
+    return size
+
+pub func close(z: inout Zone) -> void
+uses io:
+    wire.close(z.data)
+    z.transitions = 0
+    z.kinds = 0
+    z.rule = no_rule()
+
+// The cursor reads a rule from the zone data.
+struct Cursor:
+    at: Int
+    end: Int
+
+func peek(data: borrow wire.Buffer, c: borrow Cursor) -> Int:
+    if c.at >= c.end:
+        return -1
+    return wire.byte_at(data, c.at)
+
+func number(data: borrow wire.Buffer, c: inout Cursor, low: Int, high: Int) -> Int throws Error:
+    var value = 0
+    let start = c.at
+    while c.at - start < 4 && peek(data, c) >= 48 && peek(data, c) <= 57:
+        value = value * 10 + peek(data, c) - 48
+        c.at += 1
+    if c.at == start || value < low || value > high:
+        throw reject.of(Reason.malformed)
+    return value
+
+// Read [+-]hh[:mm[:ss]]. RFC 9636 extends the change time to 167 hours either way.
+func clock(data: borrow wire.Buffer, c: inout Cursor, limit: Int) -> Int throws Error:
+    let sign = peek(data, c)
+    if sign == 43 || sign == 45:
+        c.at += 1
+    var total = try number(data, c, 0, limit)
+    total = total * 3600
+    var unit = 60
+    while unit > 0 && peek(data, c) == 58:
+        c.at += 1
+        let part = try number(data, c, 0, 59)
+        total += part * unit
+        unit = unit / 60
+    if sign == 45:
+        return -total
+    return total
+
+// Read "EST" or "<+03>" of at least three characters.
+func label(data: borrow wire.Buffer, c: inout Cursor) -> Period throws Error:
+    var out = no_period()
+    let quoted = peek(data, c) == 60
+    if quoted:
+        c.at += 1
+    out.name = c.at
+    while c.at < c.end:
+        let b = peek(data, c)
+        let lower = b | 32
+        let letter = lower >= 97 && lower <= 122
+        if !letter && !(quoted && (b == 43 || b == 45 || b >= 48 && b <= 57)):
+            break
+        c.at += 1
+    out.name_len = c.at - out.name
+    if quoted:
+        if peek(data, c) != 62:
+            throw reject.of(Reason.malformed)
+        c.at += 1
+    if out.name_len < 3 || out.name_len > 16:
+        throw reject.of(Reason.malformed)
+    return out
+
+func turn(data: borrow wire.Buffer, c: inout Cursor) -> Turn throws Error:
+    var out = no_turn()
+    if peek(data, c) != 44:
+        throw reject.of(Reason.malformed)
+    c.at += 1
+    let first = peek(data, c)
+    if first == 77:
+        c.at += 1
+        out.form = 2
+        out.month = try number(data, c, 1, 12)
+        c.at += 1
+        out.week = try number(data, c, 1, 5)
+        c.at += 1
+        out.day = try number(data, c, 0, 6)
+        if wire.byte_at(data, c.at - 2) != 46 || wire.byte_at(data, c.at - 4) != 46:
+            throw reject.of(Reason.malformed)
+    else if first == 74:
+        c.at += 1
+        out.form = 1
+        out.day = try number(data, c, 1, 365)
+    else:
+        out.day = try number(data, c, 0, 365)
+    if peek(data, c) == 47:
+        c.at += 1
+        out.seconds = try clock(data, c, 167)
+    return out
+
+func rule_at(data: borrow wire.Buffer, start: Int, end: Int) -> Rule throws Error:
+    if end - start > MAX_RULE:
+        throw reject.of(Reason.limit)
+    var c = Cursor(at: start, end: end)
+    var out = no_rule()
+    out.present = true
+    out.standard = try label(data, c)
+    let west = try clock(data, c, 24)
+    out.standard.offset = -west
+    if c.at == end:
+        return out
+    out.daylight = true
+    out.summer = try label(data, c)
+    out.summer.summer = true
+    out.summer.offset = 3600 - west
+    if peek(data, c) != 44:
+        let other = try clock(data, c, 24)
+        out.summer.offset = -other
+    out.start = try turn(data, c)
+    out.stop = try turn(data, c)
+    if c.at != end:
+        throw reject.of(Reason.malformed)
+    out.endless = endless(out)
+    return out
+
+// Seconds from 1970 to the start of a year. Years -1 and 10000 are needed at the ends.
+func year_start(year: Int) -> i64:
+    let y = year + 399
+    let days = y * 365 + y / 4 - y / 100 + y / 400 - 865259
+    return days as i64 * 86400i64
+
+// The UTC instant of a change in one year.
+func turn_at(turn: Turn, year: Int, offset: Int) -> i64:
+    var day = turn.day
+    let start = year_start(year)
+    if turn.form == 1:
+        day -= 1
+        if time.leap_year(year) && turn.day >= 60:
+            day += 1
+    if turn.form == 2:
+        day = 0
+        for month in 1..<turn.month:
+            day += time.days_in_month(year, month)
+        let first = (start / 86400i64 + day as i64 + 7000004i64) % 7i64
+        var late = (turn.day - first as Int + 7) % 7 + (turn.week - 1) * 7
+        if late >= time.days_in_month(year, turn.month):
+            late -= 7
+        day += late
+    return start + day as i64 * 86400i64 + (turn.seconds - offset) as i64
+
+// A file may hold any 64-bit time. Beyond the instant range the exact year is not used.
+func year_at(moment: i64) -> Int:
+    var seconds = moment
+    if seconds < -100000000000i64:
+        seconds = -100000000000i64
+    if seconds > 300000000000i64:
+        seconds = 300000000000i64
+    var day = seconds / 86400i64
+    if seconds % 86400i64 < 0i64:
+        day -= 1i64
+    var year = ((day + 719528i64) * 400i64 / 146097i64) as Int
+    while year_start(year) > seconds:
+        year -= 1
+    while year_start(year + 1) <= seconds:
+        year += 1
+    return year
+
+func better(best: Change, at: i64, moment: i64, later: Bool) -> Bool:
+    if later:
+        return at > moment && (!best.found || at < best.at)
+    return at <= moment && (!best.found || at >= best.at)
+
+// The last change at or before the moment, or the first one after it.
+func rule_change(rule: borrow Rule, moment: i64, later: Bool) -> Change:
+    let west = rule.standard
+    let summer = rule.summer
+    var best = Change(found: false, at: 0i64, before: west, after: west)
+    let year = year_at(moment)
+    for y in (year - 1)..<(year + 2):
+        let stop = turn_at(rule.stop, y, summer.offset)
+        let start = turn_at(rule.start, y, west.offset)
+        if better(best, stop, moment, later):
+            best = Change(found: true, at: stop, before: summer, after: west)
+        if better(best, start, moment, later):
+            best = Change(found: true, at: start, before: west, after: summer)
+    return best
+
+// RFC 9636 writes all-year summer time as a rule whose end is also its next start.
+func endless(rule: borrow Rule) -> Bool:
+    let stop = turn_at(rule.stop, 2023, rule.summer.offset)
+    return turn_at(rule.start, 2023, rule.standard.offset) == stop ||
+        turn_at(rule.start, 2024, rule.standard.offset) == stop
+
+func kind_at(z: borrow Zone, index: Int) -> Period:
+    let at = z.records + index * 6
+    let name = z.names + wire.byte_at(z.data, at + 5)
+    var end = name
+    while wire.byte_at(z.data, end) > 0:
+        end += 1
+    return Period(
+        offset: signed_at(z.data, at),
+        summer: wire.byte_at(z.data, at + 4) == 1,
+        name: name,
+        name_len: end - name
+    )
+
+// Count the table entries at or before the moment.
+func passed(z: borrow Zone, moment: i64) -> Int:
+    var low = 0
+    var high = z.transitions
+    while low < high:
+        let middle = (low + high) / 2
+        if wide_at(z.data, z.times + middle * 8) <= moment:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+func ruled(rule: borrow Rule, moment: i64) -> Period:
+    if !rule.daylight:
+        return rule.standard
+    if rule.endless:
+        return rule.summer
+    let last = rule_change(rule, moment, false)
+    return last.after
+
+func period_at(z: borrow Zone, moment: i64) -> Period:
+    let count = passed(z, moment)
+    if count == z.transitions && z.rule.present && (count > 0 || z.kinds == 0):
+        return ruled(z.rule, moment)
+    if count == 0:
+        if z.kinds == 0:
+            return no_period()
+        // RFC 9636, section 3.2: type 0 applies before the first change. A file
+        // without changes uses the rule from the start.
+        if z.transitions == 0 && z.rule.present:
+            return ruled(z.rule, moment)
+        return kind_at(z, 0)
+    return kind_at(z, wire.byte_at(z.data, z.indexes + count - 1))
+
+// The first change after the moment.
+func change_after(z: borrow Zone, moment: i64) -> Change:
+    let count = passed(z, moment)
+    if count < z.transitions:
+        let at = wide_at(z.data, z.times + count * 8)
+        return Change(
+            found: true,
+            at: at,
+            before: period_at(z, at - 1i64),
+            after: period_at(z, at)
+        )
+    if !z.rule.present || !z.rule.daylight || z.rule.endless:
+        return Change(found: false, at: 0i64, before: no_period(), after: no_period())
+    return rule_change(z.rule, moment, true)
+
+pub func offset_at(z: borrow Zone, instant: time.Moment) -> Int:
+    return period_at(z, time.unix_seconds(instant)).offset
+
+pub func at(z: borrow Zone, instant: time.Moment) -> ZonedTime throws Error:
+    let period = period_at(z, time.unix_seconds(instant))
+    let local = try time.to_local(instant, period.offset)
+    return ZonedTime(
+        instant: instant,
+        local: local,
+        offset: period.offset,
+        summer: period.summer
+    )
+
+// Write the abbreviation in force, such as "EET".
+pub func write_abbreviation(
+    z: borrow Zone,
+    instant: time.Moment,
+    out: inout wire.Buffer,
+    pos: Int
+) -> Int throws Error:
+    let period = period_at(z, time.unix_seconds(instant))
+    if period.name_len == 0 || !wire.copy(out, pos, z.data, period.name, period.name_len):
+        throw reject.of(Reason.limit)
+    return pos + period.name_len
+
+struct Found:
+    status: Status
+    // Offsets for the earlier and the later instant.
+    first: Int
+    second: Int
+
+// Walk the changes near the local time. Offsets differ by less than SPAN.
+func find(z: borrow Zone, wall: i64) -> Found:
+    var moment = wall - SPAN as i64
+    var offset = period_at(z, moment).offset
+    var matches = 0
+    var first = 0
+    var second = 0
+    var gap_before = 0
+    var gap_after = 0
+    var going = true
+    while going:
+        let change = change_after(z, moment)
+        let instant = wall - offset as i64
+        if instant >= moment && (!change.found || instant < change.at):
+            if matches == 0:
+                first = offset
+            second = offset
+            matches += 1
+        if !change.found || change.at > wall + SPAN as i64:
+            going = false
+        else:
+            let next = change.after.offset
+            if wall >= change.at + offset as i64 && wall < change.at + next as i64:
+                gap_before = offset
+                gap_after = next
+            moment = change.at
+            offset = next
+    if matches == 0:
+        return Found(status: Status.skipped, first: gap_after, second: gap_before)
+    if matches == 1:
+        return Found(status: Status.unique, first: first, second: second)
+    return Found(status: Status.repeated, first: first, second: second)
+
+pub func status_of(z: borrow Zone, local: time.Local) -> Status:
+    return find(z, time.local_seconds(local)).status
+
+// Give a local time an instant. The result shows the wall clock at that instant,
+// which differs from the input if the input was skipped.
+pub func resolve(z: borrow Zone, local: time.Local, choice: Choice) -> ZonedTime throws Error:
+    let found = find(z, time.local_seconds(local))
+    var offset = found.first
+    if found.status == Status.skipped:
+        if choice == Choice.refuse:
+            throw reject.of(Reason.skipped)
+        if choice != Choice.earlier:
+            offset = found.second
+    if found.status == Status.repeated:
+        if choice == Choice.refuse:
+            throw reject.of(Reason.repeated)
+        if choice == Choice.later:
+            offset = found.second
+    let instant = try time.from_local(local, offset)
+    return try at(z, instant)

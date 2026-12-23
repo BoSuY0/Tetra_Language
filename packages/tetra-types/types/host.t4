@@ -1,0 +1,152 @@
+// Host names and IP literals, shared by email and URL checks.
+module types.host
+
+import lib.core.wire as wire
+
+// Sixteen address bytes in network order.
+pub struct Address6:
+    pub valid: Bool
+    pub high: u64
+    pub low: u64
+
+pub const MAX_NAME: Int = 253
+pub const MAX_LABEL: Int = 63
+
+pub func slice(text: wire.View, start: Int, end: Int) -> wire.View:
+    if start < 0 || end < start || end > text.len:
+        return wire.text_view("")
+    unsafe:
+        return wire.View(data: text.data.offset(start as isize), len: end - start)
+
+pub func letter(c: Int) -> Bool:
+    let lower = c | 32
+    return lower >= 97 && lower <= 122
+
+pub func digit(c: Int) -> Bool:
+    return c >= 48 && c <= 57
+
+pub func hex(c: Int) -> Int:
+    if digit(c):
+        return c - 48
+    let lower = c | 32
+    if lower >= 97 && lower <= 102:
+        return lower - 87
+    return -1
+
+// Letters, digits and inner hyphens (RFC 1123), at most 63 bytes a label and 253 in all.
+// The last label starts with a letter. Resolvers read "10.1" and "127.0.0x1" as addresses.
+// Encode an international name as "xn--" labels first. A final dot is refused.
+pub func dns_name(text: wire.View) -> Bool:
+    if text.len < 1 || text.len > MAX_NAME:
+        return false
+    var size = 0
+    var before = 45
+    var alphabetic = false
+    for i in 0..<text.len:
+        let c = wire.view_byte(text, i)
+        if c == 46:
+            if size == 0 || before == 45:
+                return false
+            size = 0
+        else:
+            if !letter(c) && !digit(c) && (c != 45 || size == 0) || size == MAX_LABEL:
+                return false
+            if size == 0:
+                alphabetic = letter(c)
+            size += 1
+        before = c
+    return size > 0 && before != 45 && alphabetic
+
+// Four decimal parts without leading zeros, or -1. Short, octal and hex forms are refused.
+pub func ipv4_value(text: wire.View) -> i64:
+    var address = 0i64
+    var parts = 0
+    var value = -1
+    for i in 0..<(text.len + 1):
+        let c = wire.view_byte(text, i)
+        if i == text.len || c == 46:
+            if value < 0 || parts == 4:
+                return -1i64
+            address = address << 8 | value as i64
+            parts += 1
+            value = -1
+        else:
+            if !digit(c) || value == 0:
+                return -1i64
+            if value < 0:
+                value = 0
+            value = value * 10 + c - 48
+            if value > 255:
+                return -1i64
+    if parts != 4:
+        return -1i64
+    return address
+
+pub func ipv4(text: wire.View) -> Bool:
+    return ipv4_value(text) >= 0i64
+
+func bad6() -> Address6:
+    return Address6(valid: false, high: 0u64, low: 0u64)
+
+func place(address: inout Address6, group: Int, value: Int) -> void:
+    if group < 4:
+        address.high = address.high | value as u64 << 48 - 16 * group
+    else:
+        address.low = address.low | value as u64 << 112 - 16 * group
+
+// RFC 4291, section 2.2, without a zone index. One "::" stands for one or more groups.
+pub func ipv6(text: wire.View) -> Address6:
+    if text.len < 2 || text.len > 45:
+        return bad6()
+    var groups: [8]Int = [0, 0, 0, 0, 0, 0, 0, 0]
+    var count = 0
+    var gap = -1
+    var at = 0
+    if wire.view_byte(text, 0) == 58:
+        if wire.view_byte(text, 1) != 58:
+            return bad6()
+        gap = 0
+        at = 2
+    while at < text.len:
+        var end = at
+        while end < text.len && wire.view_byte(text, end) != 58:
+            end += 1
+        let part = slice(text, at, end)
+        let tail = ipv4_value(part)
+        if end == text.len && tail >= 0i64:
+            if count > 6:
+                return bad6()
+            groups[count] = (tail >> 16) as Int
+            groups[count + 1] = (tail & 65535i64) as Int
+            count += 2
+            at = end
+        else:
+            if part.len < 1 || part.len > 4 || count == 8:
+                return bad6()
+            var value = 0
+            for i in 0..<part.len:
+                let nibble = hex(wire.view_byte(part, i))
+                if nibble < 0:
+                    return bad6()
+                value = value * 16 + nibble
+            groups[count] = value
+            count += 1
+            at = end
+            if at < text.len:
+                at += 1
+                if at == text.len:
+                    return bad6()
+                if wire.view_byte(text, at) == 58:
+                    if gap >= 0:
+                        return bad6()
+                    gap = count
+                    at += 1
+    if gap < 0 && count != 8 || gap >= 0 && count > 7:
+        return bad6()
+    var out = Address6(valid: true, high: 0u64, low: 0u64)
+    for i in 0..<count:
+        var group = i
+        if gap >= 0 && i >= gap:
+            group = 8 - count + i
+        place(out, group, groups[i])
+    return out

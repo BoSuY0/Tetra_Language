@@ -1,0 +1,164 @@
+// Sessions, API keys, cookies and password reset links on PostgreSQL. This starts a private
+// server in the current directory, which must be empty, and stops it at the end.
+// Argument: path of auth.sql.
+module examples.accounts
+
+import auth.apikey as apikey
+import auth.cookie as cookie
+import auth.refusal as refusal
+import auth.session as session
+import auth.store as store
+import drivers.cluster as cluster
+import drivers.kit as kit
+import examples.show as show
+import lib.core.postgres.client as pg
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+
+const NOW: i64 = 1800000000i64
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+// Turn "NAME=VALUE; Path=/..." into the Cookie header a browser sends back.
+func returned(p: borrow show.Page, end: Int) -> wire.View:
+    var size = 0
+    while size < end && wire.byte_at(p.out, size) != 59:
+        size += 1
+    return wire.view(p.out, 0, size)
+
+func sessions(p: inout show.Page, db: inout pg.Connection) -> void throws Error
+uses io, link:
+    // End after 30 minutes without a request and after 12 hours in any case.
+    var s = try session.open(1800, 43200, v("at least 32 bytes from a secret store"))
+    defer:
+        session.close(s)
+    // After the password was checked: a new session and its cookie.
+    var secret = wire.allocate(256)
+    let end = try session.create(s, db, v("ann"), v("north"), NOW, secret, 0)
+    let size = try session.set_cookie(p.out, 0, wire.view(secret, 0, end), 43200)
+    // At the next request.
+    let id = try session.read_cookie(returned(p, size))
+    let times = try session.find(s, db, id, NOW + 60i64)
+    show.value(p, "who", try session.subject(s), "ann")
+    show.value(p, "where", try session.tenant(s), "north")
+    show.fact(p, "ends at the latest", times.expires == NOW + 43200i64)
+    // A page puts the token into its form, and the handler checks it first.
+    let last = try session.csrf(s, id, secret, 100)
+    let token = wire.view(secret, 100, last - 100)
+    show.fact(p, "CSRF token", token.len == session.CSRF_TEXT)
+    try session.check_csrf(s, id, token)
+    // Change the ID after a change of rights.
+    let next = try session.rotate(s, db, id, NOW + 61i64, secret, 0)
+    let fresh = wire.view(secret, 0, next)
+    try session.find(s, db, fresh, NOW + 62i64)
+    // Log out here, or everywhere.
+    show.fact(p, "logged out", try session.revoke(s, db, fresh))
+    let gone = try session.clear_cookie(p.out, 0)
+    show.fact(p, "cookie removed", gone > 0)
+    try session.create(s, db, v("ann"), v("north"), NOW, secret, 0)
+    try session.create(s, db, v("ann"), v("north"), NOW, secret, 0)
+    show.fact(p, "everywhere", try session.revoke_all(s, db, v("ann"), v("north")) == 2i64)
+    // A daily task deletes expired rows.
+    show.fact(p, "nothing expired", try session.sweep(s, db, NOW) == 0i64)
+    wire.close(secret)
+
+func api_keys(p: inout show.Page, db: inout pg.Connection) -> void throws Error
+uses io, link:
+    var k = try apikey.open(v("acme"))
+    defer:
+        apikey.close(k)
+    // Live for 90 days with two scopes. Show the text once.
+    let scopes = v("orders.read orders.write")
+    let end = try apikey.issue(k, db, v("robot"), v("north"), scopes, 7776000, NOW, p.out, 0)
+    let text = wire.view(p.out, 0, end)
+    // At a request.
+    try apikey.check(k, db, text, NOW + 5i64)
+    try apikey.require(k, v("orders.read"))
+    show.value(p, "owner", try apikey.owner(k), "robot")
+    show.value(p, "tenant", try apikey.tenant(k), "north")
+    // Give clients a day to change over to the next key.
+    let id = try apikey.id_of(k, text)
+    let next = try apikey.rotate(k, db, v("north"), id, 7776000, 86400, NOW, p.out, 1000)
+    let successor = wire.view(p.out, 1000, next - 1000)
+    try apikey.check(k, db, successor, NOW + 5i64)
+    try apikey.check(k, db, text, NOW + 86399i64)
+    show.fact(p, "end the old one now", try apikey.revoke(k, db, v("north"), id))
+
+// auth.store holds the rule "only the hash of a secret reaches the database". An application
+// can use it for its own secrets, here for links that reset a password.
+func reset_links(p: inout show.Page, db: inout pg.Connection) -> void throws Error
+uses alloc, io, link, mem:
+    let table = "CREATE TABLE resets (hash text PRIMARY KEY, account text, until bigint)"
+    show.fact(p, "table", cluster.execute(db, table))
+    let add = "CREATE FUNCTION new_reset(text, text, bigint) RETURNS SETOF int LANGUAGE sql"
+    let body = " AS 'INSERT INTO resets VALUES ($1, $2, $3) RETURNING 1'"
+    show.fact(p, "function", cluster.execute(db, add + body))
+    let account = v("ann@example.test")
+    try store.name(account)
+    let end = try store.new_secret(p.out, 0)
+    let secret = wire.view(p.out, 0, end)
+    var values = pg.parameters(1024)
+    defer:
+        pg.close_parameters(values)
+    store.start(values)
+    try store.bind_hash(values, secret)
+    try store.bind(values, account)
+    try store.bind_number(values, NOW + 900i64)
+    let insert = "SELECT count(*)::text FROM new_reset($1, $2, $3::bigint)"
+    show.fact(p, "link sent", try store.changed(db, insert, values))
+    // The user opens the link. Deleting the row makes the secret work once.
+    store.start(values)
+    try store.bind_hash(values, secret)
+    let take = "DELETE FROM resets WHERE hash = $1 RETURNING account, until::text"
+    show.fact(p, "link found", try store.first(db, take, values))
+    let size = try store.text(db, 0, p.out, 100)
+    let until = try store.number(db, 1, p.out)
+    try store.drain(db)
+    show.value(p, "account", wire.view(p.out, 100, size - 100), "ann@example.test")
+    show.fact(p, "in time", NOW < until)
+    store.start(values)
+    let left = try store.counted(db, "SELECT count(*)::text FROM resets", values)
+    show.fact(p, "used up", left == 0i64)
+    let hash = try store.hash_text(v("abc"), p.out)
+    show.value(p, "what the database sees", wire.view(p.out, 32, hash - 32),
+        "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0")
+
+// auth.cookie writes other cookies with the same protection.
+func cookies(p: inout show.Page) -> void throws Error
+uses io:
+    let end = try cookie.set(p.out, 0, "theme", v("dark"), 3600)
+    show.text(p, "Set-Cookie", end,
+        "__Host-theme=dark; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600")
+    let header = v("a=1; __Host-theme=dark")
+    show.value(p, "read back", try cookie.read(header, "theme"), "dark")
+    let gone = try cookie.clear(p.out, 0, "theme")
+    show.text(p, "removed", gone,
+        "__Host-theme=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")
+
+func all(p: inout show.Page, c: borrow cluster.Cluster) -> Int throws Error
+uses alloc, io, link, mem:
+    var db = cluster.connect(c, 32768)
+    defer:
+        pg.close(db)
+    try sessions(p, db)
+    try api_keys(p, db)
+    try reset_links(p, db)
+    try cookies(p)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var p = show.open()
+    var size = kit.argument(1, p.out)
+    if size <= 0:
+        size = kit.put(p.out, 0, "../../../packages/tetra-auth/sql/auth.sql")
+    var c = cluster.start(false)
+    var status = 1
+    if c.status == 0 && cluster.load(c, wire.view(p.out, 0, size)):
+        status = catch all(p, c):
+            case refusal.Refusal.because(why):
+                show.refused(refusal.name(why))
+    show.fact(p, "clean stop", cluster.stop(c))
+    return status + show.close(p)

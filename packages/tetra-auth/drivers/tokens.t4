@@ -1,0 +1,780 @@
+// Published JOSE vectors, forged tokens and key sets, rotation, and random round trips.
+// Argument: round trips per codec.
+module drivers.tokens
+
+import auth.base64url as b64
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.jwks as jwks
+import auth.jwt as jwt
+import auth.keys as keys
+import auth.refusal as refusal
+import drivers.kit as kit
+import drivers.tally as tally
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const NOW: i64 = 1700000000i64
+
+// A signer with one key per algorithm under the IDs ed, ec and rsa, and a verifier.
+struct Bench:
+    ring: keys.Ring
+    verifier: jwt.Verifier
+    out: wire.Buffer
+    work: wire.Buffer
+    end: Int
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func bench() -> Bench throws Error
+uses io, link:
+    var ring = try keys.open()
+    try keys.add(ring, v("ed"), try crypto.generate(crypto.Algorithm.eddsa))
+    try keys.add(ring, v("ec"), try crypto.generate(crypto.Algorithm.es256))
+    try keys.add(ring, v("rsa"), try crypto.generate(crypto.Algorithm.rs256))
+    return Bench(
+        ring: ring,
+        verifier: try jwt.verifier(v("https://issuer.test"), v("api"), v("JWT")),
+        out: wire.allocate(32768),
+        work: wire.allocate(32768),
+        end: 0,
+    )
+
+func close(b: inout Bench) -> void
+uses io, link:
+    keys.close(b.ring)
+    jwt.close(b.verifier)
+    wire.close(b.out)
+    wire.close(b.work)
+
+func decoded(text: borrow String, out: inout wire.Buffer, at: Int) -> wire.View throws Error:
+    let end = try b64.decode(v(text), out, at)
+    return wire.view(out, at, end - at)
+
+// RFC 8037 appendix A.1 to A.4: a fixed key, its public half and the one valid signature.
+func rfc8037(t: inout tally.Tally) -> void throws Error
+uses alloc, io, link, mem:
+    var out = wire.allocate(4096)
+    var made = wire.allocate(1024)
+    defer:
+        wire.close(out)
+        wire.close(made)
+    var key = try crypto.ed25519_private(
+        try decoded("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", out, 0)
+    )
+    let x = try decoded("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", out, 64)
+    var public = try crypto.ed25519_public(x)
+    let data = v("eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc")
+    let signature = try decoded(
+        "hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg",
+        out,
+        128
+    )
+    let size = try crypto.sign(key, data, made, 0)
+    tally.check(t, "RFC 8037 A.4 signature", doc.same(wire.view(made, 0, size), signature))
+    tally.check(t, "RFC 8037 A.5 validation", crypto.verify(public, data, signature))
+    try crypto.public_bytes(key, made, 0)
+    tally.check(t, "RFC 8037 A.2 public key", doc.same(wire.view(made, 0, 32), x))
+    crypto.release(key)
+    crypto.release(public)
+
+// Check a vector, then the same vector with each byte of its signature changed.
+func vector(t: inout tally.Tally, label: borrow String, key: crypto.Key, data: wire.View,
+    out: inout wire.Buffer,
+    at: Int,
+    size: Int) -> void
+uses io, link:
+    tally.check(t, label, crypto.verify(key, data, wire.view(out, at, size)))
+    var wrong = 0
+    for i in 0..<size:
+        let old = wire.byte_at(out, at + i)
+        wire.put_byte(out, at + i, (old ^ 1) as u8)
+        if crypto.verify(key, data, wire.view(out, at, size)):
+            wrong += 1
+        wire.put_byte(out, at + i, old as u8)
+    tally.check(t, label, wrong == 0)
+    tally.check(t, label, !crypto.verify(key, data, wire.view(out, at, size - 1)))
+    tally.check(t, label, !crypto.verify(key, data, wire.view(out, at, size + 1)))
+
+// RFC 7515 appendix A.3: ECDSA with P-256.
+func rfc7515_ecdsa(t: inout tally.Tally) -> void throws Error
+uses alloc, io, link, mem:
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(out)
+    let x = try decoded("f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", out, 0)
+    let y = try decoded("x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0", out, 32)
+    var key = try crypto.p256_public(x, y)
+    let text = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA" +
+        "6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+    let signature = "DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqP" +
+        "P3-Kg6NU1Q"
+    let end = try b64.decode(v(signature), out, 64)
+    vector(t, "RFC 7515 A.3", key, v(text), out, 64, end - 64)
+    crypto.release(key)
+
+// RFC 7515 appendix A.2: RSASSA-PKCS1-v1_5 with SHA-256.
+func rfc7515_rsa(t: inout tally.Tally) -> void throws Error
+uses alloc, io, link, mem:
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(out)
+    let modulus = "ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddxHmfHQp-Vaw-4qPCJrc" +
+        "S2mJPMEzP1Pt0Bm4d4QlL-yRT-SFd2lZS-pCgNMsD1W_YpRPEwOWvG6b32690r2jZ47soMZo9wGz" +
+        "jb_7OMg0LOL-bSf63kpaSHSXndS5z5rexMdbBYUsLA9e-KXBdQOS-UTo7WTBEMa2R2CapHg665xs" +
+        "mtdVMTBQY4uDZlxvb3qCo5ZwKh9kG4LT6_I5IhlJH7aGhyxXFvUK-DWNmoudF8NAco9_h9iaGNj8" +
+        "q2ethFkMLs91kzk2PAcDTW9gb54h4FRWyuXpoQ"
+    let text = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA" +
+        "6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ"
+    let signature = "cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7AAuHIm4Bh-0Q" +
+        "c_lF5YKt_O8W2Fp5jujGbds9uJdbF9CUAr7t1dnZcAcQjbKBYNX4BAynRFdiuB--f_nZLgrnbyTy" +
+        "WzO75vRK5h6xBArLIARNPvkSjtQBMHlb1L07Qe7K0GarZRmB_eSN9383LcOLn6_dO--xi12jzDwu" +
+        "sC-eOkHWEsqtFZESc6BfI7noOPqvhJ1phCnvWh6IeYI2w9QOYEUipUTI8np6LbgGY9Fs98rqVt5A" +
+        "XLIhWkWywlVmtVrBp0igcN_IoypGlUPQGe77Rw"
+    var key = try crypto.rsa_public(
+        try decoded(modulus, out, 0),
+        try decoded("AQAB", out, 256)
+    )
+    let end = try b64.decode(v(signature), out, 512)
+    vector(t, "RFC 7515 A.2", key, v(text), out, 512, end - 512)
+    crypto.release(key)
+
+// RFC 4648 section 10, without padding, and texts that have no canonical decoding.
+func rfc4648(t: inout tally.Tally) -> void
+uses io:
+    coded(t, "", "")
+    coded(t, "f", "Zg")
+    coded(t, "fo", "Zm8")
+    coded(t, "foo", "Zm9v")
+    coded(t, "foob", "Zm9vYg")
+    coded(t, "fooba", "Zm9vYmE")
+    coded(t, "foobar", "Zm9vYmFy")
+    tally.same(t, "padding", decoding("Zg=="), "malformed")
+    tally.same(t, "standard alphabet", decoding("+/+/"), "malformed")
+    tally.same(t, "blank", decoding("Zm 9v"), "malformed")
+    tally.same(t, "line end", decoding("Zm9v\n"), "malformed")
+    tally.same(t, "one symbol", decoding("Z"), "malformed")
+    tally.same(t, "unused bits of two", decoding("Zh"), "malformed")
+    tally.same(t, "unused bits of three", decoding("Zm9"), "malformed")
+
+func coded(t: inout tally.Tally, plain: borrow String, text: borrow String) -> void
+uses io:
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    let end = catch b64.encode(v(plain), out, 0):
+        case _:
+            -1
+    tally.check(t, "RFC 4648 section 10", end >= 0 && doc.same(wire.view(out, 0, end), v(text)))
+    let back = catch b64.decode(v(text), out, 16):
+        case _:
+            -1
+    let same = back >= 16 && doc.same(wire.view(out, 16, back - 16), v(plain))
+    tally.check(t, "RFC 4648 section 10", same)
+
+func decodes(text: borrow String) -> String throws Error
+uses io:
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    try b64.decode(v(text), out, 0)
+    return "accepted"
+
+func decoding(text: borrow String) -> String
+uses io:
+    return catch decodes(text):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+// Sign any header and claims with the key called id, whatever the header says.
+func forge(b: inout Bench, id: borrow String, header: borrow String, claims: borrow String)
+-> void throws Error
+uses io, link:
+    let one = try b64.encode(v(header), b.out, 0)
+    wire.put_byte(b.out, one, 46u8)
+    let two = try b64.encode(v(claims), b.out, one + 1)
+    wire.put_byte(b.out, two, 46u8)
+    let key = try keys.find(b.ring, v(id))
+    let size = try crypto.sign(key, wire.view(b.out, 0, two), b.work, 0)
+    b.end = try b64.encode(wire.view(b.work, 0, size), b.out, two + 1)
+
+func judge(b: inout Bench, now: i64) -> String throws Error
+uses io, link:
+    try jwt.verify(b.verifier, b.ring, wire.view(b.out, 0, b.end), now)
+    return "accepted"
+
+func verdict(b: inout Bench, now: i64) -> String
+uses io, link:
+    return catch judge(b, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func expects(t: inout tally.Tally, b: inout Bench, id: borrow String, header: borrow String,
+    claims: borrow String,
+    want: borrow String) -> void throws Error
+uses io, link:
+    try forge(b, id, header, claims)
+    let got = verdict(b, NOW)
+    tally.same(t, want, got, want)
+    if got != want:
+        kit.say(header)
+        kit.say(claims)
+        kit.say("\n")
+
+const GOOD: String = "{\"iss\":\"https://issuer.test\",\"aud\":\"api\",\"exp\":1700000600}"
+const ED: String = "{\"alg\":\"EdDSA\",\"typ\":\"JWT\",\"kid\":\"ed\"}"
+
+// Every header here goes with a signature that is valid for the key it names or was made by
+// the key the attacker holds.
+func headers(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    try expects(t, b, "ed", ED, GOOD, "accepted")
+    try expects(t, b, "ec", "{\"alg\":\"ES256\",\"kid\":\"ec\"}", GOOD, "accepted")
+    try expects(t, b, "rsa", "{\"alg\":\"RS256\",\"kid\":\"rsa\"}", GOOD, "accepted")
+    try expects(t, b, "ed", "{\"alg\":\"none\",\"kid\":\"ed\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"alg\":\"None\",\"kid\":\"ed\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"alg\":\"\",\"kid\":\"ed\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"alg\":\"eddsa\",\"kid\":\"ed\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"kid\":\"ed\"}", GOOD, "malformed")
+    try expects(t, b, "ed", "{\"alg\":7,\"kid\":\"ed\"}", GOOD, "malformed")
+    try expects(t, b, "ed", "{\"alg\":\"ES256\",\"kid\":\"ed\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ec\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ec", "{\"alg\":\"ES256\",\"kid\":\"rsa\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "rsa", "{\"alg\":\"PS256\",\"kid\":\"rsa\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "rsa", "{\"alg\":\"RS512\",\"kid\":\"rsa\"}", GOOD, "algorithm_mismatch")
+    try expects(t, b, "ed", "{\"alg\":\"ES256\",\"kid\":\"ec\"}", GOOD, "bad_signature")
+    try expects(t, b, "ec", "{\"alg\":\"EdDSA\",\"kid\":\"ed\"}", GOOD, "bad_signature")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\"}", GOOD, "unknown_key")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ED\"}", GOOD, "unknown_key")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"../ed\"}", GOOD, "unknown_key")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"\"}", GOOD, "unknown_key")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"crit\":[\"exp\"]}", GOOD,
+        "unsupported")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"b64\":true}", GOOD, "unsupported")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"alg\":\"EdDSA\",\"kid\":\"ed\"}", GOOD,
+        "malformed")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"\\u0061lg\":\"none\",\"kid\":\"ed\"}", GOOD,
+        "malformed")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ec\",\"kid\":\"ed\"}", GOOD, "malformed")
+    try expects(t, b, "ed", "[\"EdDSA\"]", GOOD, "malformed")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",}", GOOD, "malformed")
+    // Keys and key addresses in the token are ignored: this one is signed by another key.
+    try expects(
+        t,
+        b,
+        "ec",
+        "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"jku\":\"http://e.test/k\",\"jwk\":{\"kty\":\"OKP\"}}",
+        GOOD,
+        "bad_signature"
+    )
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"typ\":\"application/jwt\"}", GOOD,
+        "accepted")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"typ\":\"at+jwt\"}", GOOD,
+        "wrong_token_type")
+    try expects(t, b, "ed", "{\"alg\":\"EdDSA\",\"kid\":\"ed\",\"typ\":\"\"}", GOOD,
+        "wrong_token_type")
+
+// Wrap claims in the usual issuer and audience.
+func claims(t: inout tally.Tally, b: inout Bench, rest: borrow String, want: borrow String)
+-> void throws Error
+uses alloc, io, link, mem:
+    let text = "{\"iss\":\"https://issuer.test\",\"aud\":\"api\"," + rest + "}"
+    try expects(t, b, "ed", ED, text, want)
+
+func bodies(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses alloc, io, link, mem:
+    try claims(t, b, "\"exp\":1700000001", "accepted")
+    // The leeway of 60 seconds ends exactly here.
+    try claims(t, b, "\"exp\":1699999941", "accepted")
+    try claims(t, b, "\"exp\":1699999940", "expired")
+    try claims(t, b, "\"exp\":0", "expired")
+    try claims(t, b, "\"exp\":1700000600.75", "accepted")
+    try claims(t, b, "\"exp\":-1", "malformed")
+    try claims(t, b, "\"exp\":17e20", "malformed")
+    try claims(t, b, "\"exp\":1.7e9", "malformed")
+    try claims(t, b, "\"exp\":9223372036854775808", "malformed")
+    try claims(t, b, "\"exp\":\"1700000600\"", "malformed")
+    try claims(t, b, "\"exp\":null", "malformed")
+    try claims(t, b, "\"exp\":true", "malformed")
+    try claims(t, b, "\"sub\":\"x\"", "malformed")
+    try claims(t, b, "\"exp\":1700000600,\"exp\":1700000600", "malformed")
+    try claims(t, b, "\"exp\":1700000600,\"nbf\":1700000060", "accepted")
+    try claims(t, b, "\"exp\":1700000600,\"nbf\":1700000061", "not_yet_valid")
+    try claims(t, b, "\"exp\":1700000600,\"iat\":1700000060", "accepted")
+    try claims(t, b, "\"exp\":1700000600,\"iat\":1700000061", "not_yet_valid")
+    try claims(t, b, "\"exp\":1700000600,\"a\":[[[[[[1]]]]]]", "accepted")
+    try claims(t, b, "\"exp\":1700000600,\"a\":[[[[[[[[1]]]]]]]]", "too_large")
+    try expects(t, b, "ed", ED, "{\"aud\":\"api\",\"exp\":1700000600}", "wrong_issuer")
+    try expects(t, b, "ed", ED,
+        "{\"iss\":\"https://issuer.test/\",\"aud\":\"api\",\"exp\":1700000600}",
+        "wrong_issuer")
+    let iss = "{\"iss\":\"https://issuer.test\",\"exp\":1700000600"
+    try expects(t, b, "ed", ED, iss + "}", "wrong_audience")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":\"API\"}", "wrong_audience")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":[]}", "wrong_audience")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":[\"web\",\"mobile\"]}", "wrong_audience")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":[\"web\",\"api\"]}", "accepted")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":\"web api\"}", "wrong_audience")
+    try expects(t, b, "ed", ED, iss + ",\"aud\":{\"api\":1}}", "malformed")
+    try expects(t, b, "ed", ED, "", "malformed")
+    try expects(t, b, "ed", ED, "[]", "malformed")
+    try expects(t, b, "ed", ED, "\"text\"", "malformed")
+    try jwt.set_max_age(b.verifier, 300)
+    try claims(t, b, "\"exp\":1700000600", "malformed")
+    try claims(t, b, "\"exp\":1700000600,\"iat\":1699999641", "accepted")
+    try claims(t, b, "\"exp\":1700000600,\"iat\":1699999640", "expired")
+    try jwt.set_max_age(b.verifier, 0)
+
+func reads(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses alloc, io, link, mem:
+    let groups = ",\"groups\":[\"x\",\"yz\"],\"ok\":true"
+    try claims(
+        t,
+        b,
+        "\"exp\":1700000600,\"sub\":\"Ол\\u0435на\",\"scope\":\"a bc d\"" + groups,
+        "accepted"
+    )
+    tally.check(t, "sub", doc.same(try jwt.text(b.verifier, "sub"), v("Олена")))
+    tally.check(t, "exp", try jwt.number(b.verifier, "exp") == 1700000600i64)
+    tally.check(t, "ok", try jwt.flag(b.verifier, "ok"))
+    tally.check(t, "scope", try jwt.contains(b.verifier, "scope", v("bc")))
+    tally.check(t, "scope end", try jwt.contains(b.verifier, "scope", v("d")))
+    tally.check(t, "scope part", !(try jwt.contains(b.verifier, "scope", v("b"))))
+    tally.check(t, "scope phrase", !(try jwt.contains(b.verifier, "scope", v("a bc"))))
+    tally.check(t, "group", try jwt.contains(b.verifier, "groups", v("yz")))
+    tally.check(t, "no group", !(try jwt.contains(b.verifier, "groups", v("y"))))
+    tally.check(t, "no claim", !(try jwt.contains(b.verifier, "roles", v("x"))))
+    tally.check(t, "has", !(try jwt.has(b.verifier, "roles")))
+
+// Cut a good token at every length and change every byte of it.
+func damage(t: inout tally.Tally, b: inout Bench, id: borrow String, alg: borrow String) -> void
+throws Error
+uses alloc, io, link, mem:
+    try forge(b, id, "{\"alg\":\"" + alg + "\",\"kid\":\"" + id + "\"}", GOOD)
+    let end = b.end
+    var accepted = 0
+    for i in 0..<end:
+        b.end = i
+        if verdict(b, NOW) == "accepted":
+            accepted += 1
+    b.end = end
+    for i in 0..<end:
+        let old = wire.byte_at(b.out, i)
+        var other = 65
+        if old == other:
+            other = 66
+        wire.put_byte(b.out, i, other as u8)
+        if verdict(b, NOW) == "accepted":
+            accepted += 1
+        wire.put_byte(b.out, i, old as u8)
+    tally.check(t, "damaged tokens", accepted == 0)
+    tally.same(t, "repaired token", verdict(b, NOW), "accepted")
+    wire.put_byte(b.out, end, 46u8)
+    b.end = end + 1
+    tally.same(t, "fourth part", verdict(b, NOW), "malformed")
+
+// The classic confusion: use the public RSA key, which everybody knows, as an HMAC secret.
+func confusion(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    var public = wire.allocate(1024)
+    defer:
+        wire.close(public)
+    let size = try crypto.public_bytes(try keys.find(b.ring, v("rsa")), public, 0)
+    let one = try b64.encode(v("{\"alg\":\"HS256\",\"kid\":\"rsa\"}"), b.out, 0)
+    wire.put_byte(b.out, one, 46u8)
+    let two = try b64.encode(v(GOOD), b.out, one + 1)
+    try crypto.hmac_sha256(wire.view(public, 4, size - 4), wire.view(b.out, 0, two), b.work, 0)
+    wire.put_byte(b.out, two, 46u8)
+    b.end = try b64.encode(wire.view(b.work, 0, 32), b.out, two + 1)
+    tally.same(t, "HMAC with a public key", verdict(b, NOW), "algorithm_mismatch")
+    // An unsigned token has an empty third part.
+    b.end = two + 1
+    tally.same(t, "no signature", verdict(b, NOW), "malformed")
+
+func sizes(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses io, link:
+    for i in 0..<9000:
+        wire.put_byte(b.out, i, 65u8)
+    b.end = jwt.MAX_TOKEN + 1
+    tally.same(t, "long token", verdict(b, NOW), "too_large")
+    wire.put_byte(b.out, 2000, 46u8)
+    wire.put_byte(b.out, 2002, 46u8)
+    b.end = 3000
+    tally.same(t, "long header", verdict(b, NOW), "too_large")
+    var other = try jwt.verifier(v("https://issuer.test"), v("api"), v("at+jwt"))
+    try forge(b, "ed", ED, GOOD)
+    let plain = catch passes(other, b):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+    tally.same(t, "plain token as access token", plain, "wrong_token_type")
+    let early = catch reads_sub(other):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+    tally.same(t, "claims of a refused token", early, "bad_signature")
+    jwt.close(other)
+
+func passes(v: inout jwt.Verifier, b: borrow Bench) -> String throws Error
+uses io, link:
+    try jwt.verify(v, b.ring, wire.view(b.out, 0, b.end), NOW)
+    return "accepted"
+
+func reads_sub(v: inout jwt.Verifier) -> String throws Error:
+    try jwt.text(v, "iss")
+    return "accepted"
+
+// Return the number of usable keys, or the negative number of the refusal.
+func usable(text: borrow String) -> Int
+uses io, link:
+    return catch counted(v(text)):
+        case refusal.Refusal.because(why):
+            -refusal.http_status(why)
+
+func counted(text: wire.View) -> Int throws Error
+uses io, link:
+    var ring = try jwks.parse(text)
+    let n = keys.count(ring)
+    keys.close(ring)
+    return n
+
+const POINT_X: String = "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU"
+const POINT_Y: String = "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"
+const ED_X: String = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+
+func set_of(key: borrow String) -> String
+uses alloc, mem:
+    return "{\"keys\":[" + key + "]}"
+
+func ec_key(curve: borrow String, x: borrow String, y: borrow String) -> String
+uses alloc, mem:
+    return "{\"kty\":\"EC\",\"kid\":\"e\",\"crv\":\"" + curve +
+        "\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}"
+
+func ed_key(id: borrow String, x: borrow String, rest: borrow String) -> String
+uses alloc, mem:
+    return "{\"kty\":\"OKP\",\"kid\":\"" + id +
+        "\",\"crv\":\"Ed25519\",\"x\":\"" + x + "\"" + rest + "}"
+
+func sets(t: inout tally.Tally, label: borrow String, key: borrow String, want: Int) -> void
+uses alloc, io, link, mem:
+    tally.check(t, label, usable(set_of(key)) == want)
+
+func key_sets(t: inout tally.Tally) -> void
+uses alloc, io, link, mem:
+    let ed = ed_key("a", ED_X, "")
+    let again = ed_key("a", ED_X, "")
+    sets(t, "set of two", ed + "," + ec_key("P-256", POINT_X, POINT_Y), 2)
+    sets(t, "empty set", "", 0)
+    // Wrong curves: a P-256 point under other names, and a point that is not on the curve.
+    sets(t, "P-384", ec_key("P-384", POINT_X, POINT_Y), 0)
+    sets(t, "secp256k1", ec_key("secp256k1", POINT_X, POINT_Y), 0)
+    sets(t, "point off the curve", ec_key("P-256", POINT_Y, POINT_X), 0)
+    sets(t, "generator of secp256k1", ec_key(
+        "P-256",
+        "eb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g",
+        "SDradyajxGVdpPv8DhEIqP0XtEimhVQZnEfQj_sQ1Lg"
+    ), 0)
+    sets(t, "zero point", ec_key(
+        "P-256",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    ), 0)
+    sets(t, "short coordinate", ec_key("P-256", "f83O", POINT_Y), 0)
+    sets(t, "Ed25519 under EC", ec_key("Ed25519", ED_X, ED_X), 0)
+    sets(t, "short Ed25519", ed_key("a", "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMl", ""), 0)
+    sets(t, "alg fits", ed_key("a", ED_X, ",\"alg\":\"EdDSA\""), 1)
+    sets(t, "alg of another kind", ed_key("a", ED_X, ",\"alg\":\"RS256\""), 0)
+    sets(t, "alg none", ed_key("a", ED_X, ",\"alg\":\"none\""), 0)
+    sets(t, "encryption key", ed_key("a", ED_X, ",\"use\":\"enc\""), 0)
+    sets(t, "key_ops", ed_key("a", ED_X, ",\"key_ops\":[\"verify\"]"), 1)
+    sets(t, "other key_ops", ed_key("a", ED_X, ",\"key_ops\":[\"sign\"]"), 0)
+    sets(t, "repeated ID", ed + "," + again, -400)
+    sets(t, "private key", ed_key("a", ED_X, ",\"d\":\"AA\""), -401)
+    sets(t, "symmetric key", "{\"kty\":\"oct\",\"kid\":\"a\",\"k\":\"AA\"}", -401)
+    let half = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let rest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    sets(t, "ID of 128 bytes", ed_key(half + rest, ED_X, ""), 1)
+    sets(t, "longer ID left out", ed + "," + ed_key("c" + half + rest, ED_X, ""), 1)
+    sets(t, "empty ID left out", ed + "," + ed_key("", ED_X, ""), 1)
+    let number = "{\"kty\":\"OKP\",\"kid\":7,\"crv\":\"Ed25519\",\"x\":\""
+    sets(t, "ID is no text", number + ED_X + "\"}", 0)
+    sets(t, "no ID", "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + ED_X + "\"}", 0)
+    tally.check(t, "no list", usable("{\"keys\":{}}") == -400)
+    tally.check(t, "no object", usable("[]") == -400)
+    tally.check(t, "cut", usable("{\"keys\":[") == -400)
+    tally.check(t, "two lists", usable("{\"keys\":[],\"keys\":[]}") == -400)
+    tally.check(t, "item is no object", usable("{\"keys\":[1]}") == -400)
+
+func many(count: Int, pad: Int) -> Int
+uses io, link:
+    var out = wire.allocate(140000)
+    defer:
+        wire.close(out)
+    var at = kit.put(out, 0, "{\"keys\":[")
+    for i in 0..<count:
+        if i > 0:
+            at = kit.put(out, at, ",")
+        at = kit.put(out, at, "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"")
+        at = kit.put(out, at, ED_X)
+        at = kit.put(out, at, "\",\"kid\":\"k")
+        at = kit.number(out, at, i as i64)
+        at = kit.put(out, at, "\"}")
+    at = kit.put(out, at, "]")
+    for i in 0..<pad:
+        at = kit.put(out, at, " ")
+    at = kit.put(out, at, "}")
+    return catch counted(wire.view(out, 0, at)):
+        case refusal.Refusal.because(why):
+            -refusal.http_status(why)
+
+func set_sizes(t: inout tally.Tally) -> void
+uses io, link:
+    tally.check(t, "32 keys", many(32, 0) == 32)
+    tally.check(t, "33 keys", many(33, 0) == -400)
+    tally.check(t, "a set below the limit", many(1, 60000) == 1)
+    tally.check(t, "a set above the limit", many(1, 65536) == -400)
+
+// Build an RSA JWK with a modulus of the given size and top byte.
+func rsa_case(bytes: Int, top: Int, exponent: borrow String) -> String
+uses io, link:
+    var out = wire.allocate(2048)
+    defer:
+        wire.close(out)
+    for i in 0..<bytes:
+        wire.put_byte(out, i, 0xffu8)
+    wire.put_byte(out, 0, top as u8)
+    return catch rsa_made(out, bytes, exponent):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func rsa_made(out: inout wire.Buffer, bytes: Int, exponent: borrow String) -> String
+throws Error
+uses io, link:
+    let e = try decoded(exponent, out, 1500)
+    var key = try crypto.rsa_public(wire.view(out, 0, bytes), e)
+    crypto.release(key)
+    return "accepted"
+
+func rsa_sizes(t: inout tally.Tally) -> void
+uses io, link:
+    tally.same(t, "RSA 1024", rsa_case(128, 0xff, "AQAB"), "unacceptable_key")
+    tally.same(t, "RSA 2047", rsa_case(256, 0x7f, "AQAB"), "unacceptable_key")
+    tally.same(t, "RSA leading zero", rsa_case(257, 0, "AQAB"), "unacceptable_key")
+    tally.same(t, "RSA 4104", rsa_case(513, 0xff, "AQAB"), "too_large")
+    tally.same(t, "RSA 8192", rsa_case(1024, 0xff, "AQAB"), "too_large")
+    // 2^2048 - 1 has the factor 3.
+    tally.same(t, "RSA small factor", rsa_case(256, 0xff, "AQAB"), "unacceptable_key")
+    tally.same(t, "RSA exponent 1", rsa_case(256, 0xff, "AQ"), "unacceptable_key")
+    tally.same(t, "RSA exponent 3", rsa_case(256, 0xff, "Aw"), "unacceptable_key")
+    tally.same(t, "RSA exponent 65536", rsa_case(256, 0xff, "AQAA"), "unacceptable_key")
+    tally.same(t, "RSA exponent of 5 bytes", rsa_case(256, 0xff, "AQAAAAE"), "unacceptable_key")
+
+func cached(c: borrow jwks.Cache, b: inout Bench, now: i64) -> String throws Error
+uses io, link:
+    try jwks.verify(c, b.verifier, wire.view(b.out, 0, b.end), now)
+    return "accepted"
+
+func cache_says(c: borrow jwks.Cache, b: inout Bench, now: i64) -> String
+uses io, link:
+    return catch cached(c, b, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func takes(c: inout jwks.Cache, text: borrow String, now: i64) -> String throws Error
+uses io, link:
+    try jwks.accept(c, v(text), now)
+    return "accepted"
+
+func offered(c: inout jwks.Cache, text: borrow String, now: i64) -> String
+uses io, link:
+    return catch takes(c, text, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+// Follow an issuer that replaces its key, and one that then serves nonsense.
+func rotation(t: inout tally.Tally, b: inout Bench) -> void throws Error
+uses alloc, io, link, mem:
+    var c = try jwks.cache(3600, 7200, 30)
+    var ring = try keys.open()
+    var set = wire.allocate(16384)
+    let now = NOW - 7200i64
+    tally.check(t, "due when empty", jwks.due(c, now))
+    try forge(b, "ed", ED, "{\"iss\":\"https://issuer.test\",\"aud\":\"api\",\"exp\":1800000000}")
+    tally.same(t, "no keys yet", cache_says(c, b, now), "unavailable")
+    jwks.failed(c, now)
+    tally.check(t, "pause after a failure", !jwks.due(c, now + 29i64))
+    tally.check(t, "try again", jwks.due(c, now + 30i64))
+    let end = try jwks.write(b.ring, set, 0)
+    try jwks.accept(c, wire.view(set, 0, end), now)
+    tally.same(t, "loaded", cache_says(c, b, now), "accepted")
+    tally.check(t, "fresh", !jwks.due(c, now + 3599i64))
+    tally.check(t, "old", jwks.due(c, now + 3600i64))
+    // The issuer signs with a new key before this cache is old.
+    keys.remove(b.ring, v("ed"))
+    try keys.add(b.ring, v("ed2"), try crypto.generate(crypto.Algorithm.eddsa))
+    tally.same(t, "removed key still cached", cache_says(c, b, now + 1i64), "accepted")
+    try forge(b, "ed2", "{\"alg\":\"EdDSA\",\"kid\":\"ed2\"}",
+        "{\"iss\":\"https://issuer.test\",\"aud\":\"api\",\"exp\":1800000000}")
+    tally.same(t, "new key", cache_says(c, b, now + 60i64), "unknown_key")
+    tally.check(t, "may look for it", jwks.may_retry(c, now + 60i64))
+    let next = try jwks.write(b.ring, set, 0)
+    try jwks.accept(c, wire.view(set, 0, next), now + 60i64)
+    tally.same(t, "new key loaded", cache_says(c, b, now + 60i64), "accepted")
+    tally.check(t, "no flood", !jwks.may_retry(c, now + 61i64))
+    tally.same(t, "broken set", offered(c, "{\"keys\":", now + 100i64), "malformed")
+    tally.same(t, "empty set", offered(c, "{\"keys\":[]}", now + 200i64), "unknown_key")
+    tally.same(t, "old keys kept", cache_says(c, b, now + 7259i64), "accepted")
+    tally.same(t, "stale keys dropped", cache_says(c, b, now + 7260i64), "unavailable")
+    try forge(b, "ec", ED, GOOD)
+    tally.same(t, "removed key", cache_says(c, b, now + 61i64), "unknown_key")
+    keys.close(ring)
+    jwks.close(c)
+    wire.close(set)
+
+// Random bytes through base64url. Changing one symbol must change the bytes or be refused.
+func bytes_round(rounds: Int, r: inout kit.Random) -> Int throws Error
+uses io:
+    var out = wire.allocate(1024)
+    defer:
+        wire.close(out)
+    var wrong = 0
+    for i in 0..<rounds:
+        let size = kit.below(r, 100)
+        for k in 0..<size:
+            wire.put_byte(out, k, (kit.bits(r) >> 56) as u8)
+        let end = try b64.encode(wire.view(out, 0, size), out, 200)
+        let back = try b64.decode(wire.view(out, 200, end - 200), out, 400)
+        if !doc.same(wire.view(out, 400, back - 400), wire.view(out, 0, size)) ||
+           end - 200 != b64.encoded_length(size):
+            wrong += 1
+    return wrong
+
+// Write random text of one to four-byte characters, controls and quotes.
+func random_text(r: inout kit.Random, out: inout wire.Buffer, at: Int, count: Int) -> Int:
+    var pos = at
+    for i in 0..<count:
+        let kind = kit.below(r, 8)
+        if kind == 0:
+            wire.put_byte(out, pos, kit.below(r, 32) as u8)
+            pos += 1
+        else if kind == 1:
+            pos = kit.put(out, pos, "\"")
+        else if kind == 2:
+            pos = kit.put(out, pos, "\\")
+        else if kind == 3:
+            pos = kit.put(out, pos, "ї")
+        else if kind == 4:
+            pos = kit.put(out, pos, "€")
+        else if kind == 5:
+            pos = kit.put(out, pos, "\xf0\x9f\x94\x91")
+        else:
+            wire.put_byte(out, pos, (32 + kit.below(r, 95)) as u8)
+            pos += 1
+    return pos
+
+// Sign random claims and read them back from the checked token.
+func token_round(b: inout Bench, id: borrow String, rounds: Int, r: inout kit.Random) -> Int
+throws Error
+uses io, link:
+    var plain = wire.allocate(1024)
+    defer:
+        wire.close(plain)
+    let key = try keys.find(b.ring, v(id))
+    var wrong = 0
+    for i in 0..<rounds:
+        let length = kit.below(r, 40)
+        let size = random_text(r, plain, 0, length)
+        let number = (kit.bits(r) >> 25) as i64
+        var w = try doc.writer(4096)
+        doc.put(w, "iss", v("https://issuer.test"))
+        doc.put(w, "aud", v("api"))
+        doc.put_number(w, "exp", NOW + 1i64 + number)
+        doc.put(w, "sub", wire.view(plain, 0, size))
+        let end = try jwt.sign(key, v(id), v("JWT"), try doc.object(w), b.out, 0)
+        doc.finish(w)
+        try jwt.verify(b.verifier, b.ring, wire.view(b.out, 0, end), NOW)
+        if !doc.same(try jwt.text(b.verifier, "sub"), wire.view(plain, 0, size)) ||
+           try jwt.number(b.verifier, "exp") != NOW + 1i64 + number:
+            wrong += 1
+    return wrong
+
+// Publish random Ed25519 keys as a set and compare the parsed ones.
+func set_round(b: borrow Bench, rounds: Int, r: inout kit.Random) -> Int throws Error
+uses io, link:
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(out)
+    var wrong = 0
+    for i in 0..<rounds:
+        for k in 0..<4:
+            wire.put_u32be(out, k * 8, (kit.bits(r) >> 32) as u32)
+            wire.put_u32be(out, k * 8 + 4, (kit.bits(r) >> 32) as u32)
+        var ring = try keys.open()
+        try keys.add(ring, v("k"), try crypto.ed25519_public(wire.view(out, 0, 32)))
+        let end = try jwks.write(ring, out, 100)
+        var back = try jwks.parse(wire.view(out, 100, end - 100))
+        try crypto.public_bytes(try keys.find(back, v("k")), out, 50)
+        if !doc.same(wire.view(out, 0, 32), wire.view(out, 50, 32)):
+            wrong += 1
+        keys.close(ring)
+        keys.close(back)
+    return wrong
+
+func timed(t: inout tally.Tally, label: borrow String, wrong: Int, rounds: Int, since: i64) -> void
+uses io:
+    tally.check(t, label, wrong == 0)
+    kit.say(label)
+    kit.report(", rounds", rounds as i64)
+    kit.report("  ns per round", (kit.ticks() - since) / rounds as i64)
+
+func rounds_of(t: inout tally.Tally, b: inout Bench, rounds: Int) -> void throws Error
+uses io, link:
+    var r = kit.seeded(11)
+    var since = kit.ticks()
+    timed(t, "base64url", try bytes_round(rounds, r), rounds, since)
+    since = kit.ticks()
+    timed(t, "EdDSA token", try token_round(b, "ed", rounds, r), rounds, since)
+    since = kit.ticks()
+    timed(t, "ES256 token", try token_round(b, "ec", rounds, r), rounds, since)
+    since = kit.ticks()
+    timed(t, "RS256 token", try token_round(b, "rsa", rounds, r), rounds, since)
+    since = kit.ticks()
+    timed(t, "key set", try set_round(b, rounds, r), rounds, since)
+
+func all(t: inout tally.Tally, rounds: Int) -> Int throws Error
+uses alloc, io, link, mem:
+    try rfc8037(t)
+    try rfc7515_ecdsa(t)
+    try rfc7515_rsa(t)
+    rfc4648(t)
+    var b = try bench()
+    try headers(t, b)
+    try bodies(t, b)
+    try reads(t, b)
+    try damage(t, b, "ed", "EdDSA")
+    try damage(t, b, "ec", "ES256")
+    try damage(t, b, "rsa", "RS256")
+    try confusion(t, b)
+    try sizes(t, b)
+    key_sets(t)
+    set_sizes(t)
+    rsa_sizes(t)
+    try rounds_of(t, b, rounds)
+    try rotation(t, b)
+    close(b)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var t = tally.start()
+    let done = catch all(t, kit.setting(1, 100000)):
+        case refusal.Refusal.because(why):
+            stopped(t, why)
+    return tally.finish(t)
+
+func stopped(t: inout tally.Tally, why: Reason) -> Int
+uses io:
+    tally.same(t, "unexpected refusal", refusal.name(why), "none")
+    return 1

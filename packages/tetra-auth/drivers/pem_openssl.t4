@@ -1,0 +1,96 @@
+// Read private keys made by the openssl command and refuse the unsupported ones.
+module drivers.pem_openssl
+
+import auth.crypto as crypto
+import auth.refusal as refusal
+import drivers.cluster as cluster
+import drivers.kit as kit
+import drivers.tally as tally
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+
+// Return the length of the PEM text in out.
+func made(cmd: inout proc.Command, out: inout wire.Buffer) -> Int
+uses io, link:
+    var errors = wire.allocate(65536)
+    defer:
+        wire.close(errors)
+        proc.close_command(cmd)
+    let result = capture.output_group(cmd, out, errors, 60000)
+    if result.status != 0 || result.exit.code != 0:
+        return 0
+    return result.stdout_len
+
+func genpkey(kind: borrow String, option: borrow String, out: inout wire.Buffer) -> Int
+uses io, link:
+    var cmd = cluster.tool("/usr/bin/openssl")
+    proc.arg(cmd, "genpkey")
+    proc.arg(cmd, "-algorithm")
+    proc.arg(cmd, kind)
+    if option.len > 0:
+        proc.arg(cmd, "-pkeyopt")
+        proc.arg(cmd, option)
+    return made(cmd, out)
+
+func used(pem: wire.View, algorithm: crypto.Algorithm) -> String throws refusal.Refusal
+uses io, link:
+    var key = try crypto.private_pem(pem)
+    var out = wire.allocate(1024)
+    defer:
+        crypto.release(key)
+        wire.close(out)
+    let data = wire.text_view("data")
+    let end = try crypto.sign(key, data, out, 0)
+    if crypto.algorithm_of(key) != algorithm || !crypto.can_sign(key) ||
+       !crypto.verify(key, data, wire.view(out, 0, end)):
+        return "wrong key"
+    return "accepted"
+
+func outcome(pem: wire.View, algorithm: crypto.Algorithm) -> String
+uses io, link:
+    return catch used(pem, algorithm):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func one(
+    t: inout tally.Tally,
+    kind: borrow String,
+    option: borrow String,
+    algorithm: crypto.Algorithm,
+    want: borrow String
+) -> void
+uses io, link:
+    var pem = wire.allocate(65536)
+    let size = genpkey(kind, option, pem)
+    tally.check(t, "openssl made a key", size > 0)
+    tally.same(t, option, outcome(wire.view(pem, 0, size), algorithm), want)
+    tally.same(t, "half a key", outcome(wire.view(pem, 0, size / 2), algorithm), "malformed")
+    crypto.destroy(pem)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var t = tally.start()
+    let ed = crypto.Algorithm.eddsa
+    one(t, "ED25519", "", ed, "accepted")
+    one(t, "EC", "ec_paramgen_curve:P-256", crypto.Algorithm.es256, "accepted")
+    one(t, "RSA", "rsa_keygen_bits:2048", crypto.Algorithm.rs256, "accepted")
+    one(t, "RSA", "rsa_keygen_bits:3072", crypto.Algorithm.rs256, "accepted")
+    one(t, "RSA", "rsa_keygen_bits:1024", ed, "unacceptable_key")
+    one(t, "RSA", "rsa_keygen_bits:4608", ed, "unacceptable_key")
+    one(t, "EC", "ec_paramgen_curve:P-384", ed, "unacceptable_key")
+    one(t, "EC", "ec_paramgen_curve:secp256k1", ed, "unacceptable_key")
+    one(t, "ED448", "", ed, "unacceptable_key")
+    one(t, "X25519", "", ed, "unacceptable_key")
+    var cmd = cluster.tool("/usr/bin/openssl")
+    proc.arg(cmd, "genpkey")
+    proc.arg(cmd, "-algorithm")
+    proc.arg(cmd, "ED25519")
+    proc.arg(cmd, "-aes-256-cbc")
+    proc.arg(cmd, "-pass")
+    proc.arg(cmd, "pass:disposable")
+    var pem = wire.allocate(65536)
+    let size = made(cmd, pem)
+    tally.check(t, "openssl made an encrypted key", size > 0)
+    tally.same(t, "encrypted key", outcome(wire.view(pem, 0, size), ed), "malformed")
+    return tally.finish(t)

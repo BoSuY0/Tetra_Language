@@ -1,0 +1,45 @@
+// Named checks of a driver program. A driver returns the number of failures as its status.
+module drivers.tally
+
+import auth.refusal as refusal
+import drivers.kit as kit
+
+pub struct Tally:
+    pub passed: Int
+    pub failed: Int
+
+pub func start() -> Tally:
+    return Tally(passed: 0, failed: 0)
+
+pub func check(t: inout Tally, label: borrow String, good: Bool) -> void
+uses io:
+    if good:
+        t.passed += 1
+        return
+    t.failed += 1
+    kit.say("FAILED: ")
+    kit.say(label)
+    kit.say("\n")
+
+// Compare safe reason names, so that a failure shows both.
+pub func same(t: inout Tally, label: borrow String, got: borrow String, want: borrow String)
+-> void
+uses io:
+    let good = got == want
+    check(t, label, good)
+    if !good:
+        kit.say("  got ")
+        kit.say(got)
+        kit.say(", expected ")
+        kit.say(want)
+        kit.say("\n")
+
+pub func finish(t: Tally) -> Int
+uses io:
+    kit.report("checks passed", t.passed as i64)
+    kit.report("checks failed", t.failed as i64)
+    if t.failed > 100:
+        return 100
+    if t.passed == 0:
+        return 101
+    return t.failed

@@ -1,0 +1,334 @@
+// Roles, tenants and the rate limiter: fixed cases, random comparison with plain models, a
+// flood of names and threads. Argument: random checks.
+module drivers.guard
+
+import auth.access as access
+import auth.limiter as limiter
+import auth.refusal as refusal
+import drivers.kit as kit
+import drivers.tally as tally
+import lib.core.sync.thread as thread
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const SECOND: i64 = 1000000000i64
+const NOW: i64 = 1700000000i64
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func requires(p: borrow access.Policy, who: access.Member, tenant: borrow String,
+    permission: borrow String) -> String throws Error:
+    try access.require(p, who, v(tenant), v(permission))
+    return "accepted"
+
+func says(p: borrow access.Policy, who: access.Member, tenant: borrow String,
+    permission: borrow String) -> String:
+    return catch requires(p, who, tenant, permission):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func roles(t: inout tally.Tally) -> void throws Error
+uses io:
+    var p = try access.open()
+    let early = access.member(p, v("acme"), v("admin"))
+    tally.same(t, "empty policy", says(p, early, "acme", "order.read"), "forbidden")
+    try access.grant(p, v("viewer"), v("order.read"))
+    try access.grant(p, v("editor"), v("order.read"))
+    try access.grant(p, v("editor"), v("order.write"))
+    let viewer = access.member(p, v("acme"), v("viewer"))
+    let editor = access.member(p, v("acme"), v("viewer editor"))
+    tally.same(t, "granted", says(p, viewer, "acme", "order.read"), "accepted")
+    tally.same(t, "not granted", says(p, viewer, "acme", "order.write"), "forbidden")
+    tally.same(t, "second role", says(p, editor, "acme", "order.write"), "accepted")
+    tally.same(t, "other tenant", says(p, editor, "other", "order.read"), "forbidden")
+    tally.same(t, "tenant prefix", says(p, editor, "acm", "order.read"), "forbidden")
+    tally.same(t, "tenant case", says(p, editor, "Acme", "order.read"), "forbidden")
+    tally.same(t, "no tenant", says(p, editor, "", "order.read"), "forbidden")
+    tally.same(t, "unknown permission", says(p, editor, "acme", "order.delete"), "forbidden")
+    tally.same(t, "empty permission", says(p, editor, "acme", ""), "forbidden")
+    tally.same(t, "nobody", says(p, access.nobody(), "acme", "order.read"), "forbidden")
+    tally.same(t, "nobody without tenant", says(p, access.nobody(), "", "order.read"), "forbidden")
+    let stranger = access.member(p, v("acme"), v("admin root *"))
+    tally.same(t, "unknown roles", says(p, stranger, "acme", "order.read"), "forbidden")
+    let blank = access.member(p, v("acme"), v(""))
+    tally.same(t, "no roles", says(p, blank, "acme", "order.read"), "forbidden")
+    let joined = access.member(p, v("acme"), v("viewer,editor"))
+    tally.same(t, "other separator", says(p, joined, "acme", "order.read"), "forbidden")
+    let empty = access.member(p, v(""), v("editor"))
+    tally.same(t, "member without tenant", says(p, empty, "", "order.read"), "forbidden")
+    // Both policies number their first role alike. A member belongs to one of them.
+    var other = try access.open()
+    try access.grant(other, v("guest"), v("page.read"))
+    let guest = access.member(other, v("acme"), v("guest"))
+    tally.same(t, "guest in its policy", says(other, guest, "acme", "page.read"), "accepted")
+    tally.same(t, "member of another policy", says(p, guest, "acme", "order.read"), "forbidden")
+    access.close(other)
+    tally.same(t, "closed policy", says(other, guest, "acme", "page.read"), "forbidden")
+    access.close(p)
+
+func named(out: inout wire.Buffer, at: Int, letter: borrow String, number: Int) -> Int:
+    let end = kit.put(out, at, letter)
+    return kit.number(out, end, number as i64)
+
+// Fill every role and permission at random and compare each answer with a bit table.
+func random_roles(t: inout tally.Tally, rounds: Int) -> void throws Error
+uses io:
+    var p = try access.open()
+    var text = wire.allocate(1024)
+    var model = wire.allocate(access.MAX_ROLES * access.MAX_PERMISSIONS)
+    var r = kit.seeded(21)
+    for role in 0..<access.MAX_ROLES:
+        for i in 0..<access.MAX_PERMISSIONS:
+            // Go backwards in odd roles, so that the order of names varies.
+            var permission = i
+            if role % 2 == 1:
+                permission = access.MAX_PERMISSIONS - 1 - i
+            if kit.below(r, 8) == 0 || role == 0:
+                let a = named(text, 0, "r", role)
+                let b = named(text, 100, "p", permission)
+                try access.grant(p, wire.view(text, 0, a), wire.view(text, 100, b - 100))
+                wire.put_byte(model, role * access.MAX_PERMISSIONS + permission, 1u8)
+    var wrong = 0
+    var allowed = 0
+    for i in 0..<rounds:
+        let permission = kit.below(r, access.MAX_PERMISSIONS)
+        var at = 200
+        var want = false
+        for k in 0..<kit.below(r, 4):
+            // Role 0 holds everything. Leave it out.
+            let role = 1 + kit.below(r, access.MAX_ROLES - 1)
+            at = named(text, at, "r", role)
+            wire.put_byte(text, at, 32u8)
+            at += 1
+            if wire.byte_at(model, role * access.MAX_PERMISSIONS + permission) == 1:
+                want = true
+        let tenant = named(text, 700, "t", kit.below(r, 3))
+        let owner = named(text, 800, "t", kit.below(r, 3))
+        want = want && wire.byte_at(text, 701) == wire.byte_at(text, 801)
+        let who = access.member(p, wire.view(text, 700, tenant - 700), wire.view(text, 200,
+            at - 200))
+        let b = named(text, 100, "p", permission)
+        let got = access.allows(p, who, wire.view(text, 800, owner - 800), wire.view(text, 100,
+            b - 100))
+        if got != want:
+            wrong += 1
+        if got:
+            allowed += 1
+    tally.check(t, "random roles", wrong == 0 && allowed > rounds / 100)
+    kit.report("role checks", rounds as i64)
+    kit.report("  allowed", allowed as i64)
+    tally.same(t, "role 33", granting(p, "one more", "p1"), "too_large")
+    tally.same(t, "permission 65", granting(p, "r1", "one more"), "too_large")
+    tally.same(t, "empty role", granting(p, "", "p1"), "malformed")
+    access.close(p)
+    wire.close(text)
+    wire.close(model)
+
+func grants(p: inout access.Policy, role: borrow String, permission: borrow String) -> String
+throws Error:
+    try access.grant(p, v(role), v(permission))
+    return "accepted"
+
+func granting(p: inout access.Policy, role: borrow String, permission: borrow String) -> String:
+    return catch grants(p, role, permission):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func requests(l: borrow limiter.Limiter, name: borrow String, now: i64) -> String throws Error
+uses io, link:
+    try limiter.require(l, v(name), now)
+    return "accepted"
+
+func request(l: borrow limiter.Limiter, name: borrow String, now: i64) -> String
+uses io, link:
+    return catch requests(l, name, now):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func limits(t: inout tally.Tally) -> void throws Error
+uses io, link:
+    // Ten per minute, three at once.
+    var l = try limiter.open(10, 60, 3, 100)
+    let now = 5i64 * SECOND
+    tally.same(t, "first", request(l, "ann", now), "accepted")
+    tally.same(t, "second", request(l, "ann", now), "accepted")
+    tally.same(t, "third", request(l, "ann", now), "accepted")
+    tally.same(t, "fourth", request(l, "ann", now), "throttled")
+    tally.same(t, "another name", request(l, "bob", now), "accepted")
+    tally.check(t, "wait of six seconds", try limiter.ask(l, v("ann"), now) == 6i64 * SECOND)
+    tally.same(t, "too early", request(l, "ann", now + 6i64 * SECOND - 1i64), "throttled")
+    tally.same(t, "after the wait", request(l, "ann", now + 6i64 * SECOND), "accepted")
+    tally.same(t, "again", request(l, "ann", now + 6i64 * SECOND), "throttled")
+    tally.same(t, "long idle fills up", request(l, "ann", now + 600i64 * SECOND), "accepted")
+    tally.same(t, "but not beyond", request(l, "ann", now + 600i64 * SECOND), "accepted")
+    tally.same(t, "the burst", request(l, "ann", now + 600i64 * SECOND), "accepted")
+    tally.same(t, "of three", request(l, "ann", now + 600i64 * SECOND), "throttled")
+    let counts = limiter.counts(l)
+    tally.check(t, "counts", counts.allowed == 8i64 && counts.refused == 5i64)
+    limiter.close(l)
+
+func asked(l: borrow limiter.Limiter, now: i64) -> i64
+uses io, link:
+    return catch limiter.ask(l, v("ann"), now):
+        case _:
+            -1i64
+
+// Few requests over a long time with a large burst once overflowed and denied everything.
+func long_limits(t: inout tally.Tally) -> void throws Error
+uses io, link:
+    let now = NOW * SECOND
+    var l = try limiter.open(1, 86400, 3650, 100)
+    var allowed = 0
+    for i in 0..<3652:
+        if asked(l, now) == 0i64:
+            allowed += 1
+    tally.check(t, "one a day, ten years at once", allowed == 3650)
+    tally.check(t, "one more after a day", asked(l, now + 86400i64 * SECOND) == 0i64 &&
+        asked(l, now + 86400i64 * SECOND) == 86400i64 * SECOND)
+    tally.check(t, "last time", asked(l, 8592652036854775807i64) == 0i64)
+    tally.check(t, "after the last time", asked(l, 8592652036854775808i64) == -1i64)
+    tally.check(t, "time below zero", asked(l, -1i64) == -1i64)
+    limiter.close(l)
+    limiter.close(l)
+    tally.check(t, "closed", asked(l, now) == -1i64)
+    tally.same(t, "burst of more than ten years", open_says(1, 86400, 3651, 100), "too_large")
+    tally.same(t, "burst that overflows", open_says(1, 86400, 110000, 100), "too_large")
+    tally.same(t, "largest burst", open_says(1000, 86400, 1000000, 100), "accepted")
+
+// Compare with a bucket of nanoseconds that refills with time.
+func random_limits(t: inout tally.Tally, rounds: Int) -> void throws Error
+uses io, link:
+    var l = try limiter.open(100, 1, 7, 100)
+    let cost = SECOND / 100i64
+    var r = kit.seeded(31)
+    var now = SECOND
+    var level = 7i64 * cost
+    var wrong = 0
+    var refused = 0
+    for i in 0..<rounds:
+        let step = kit.below(r, 18000000) as i64
+        now += step
+        level += step
+        if level > 7i64 * cost:
+            level = 7i64 * cost
+        let wait = try limiter.ask(l, v("one"), now)
+        if level >= cost:
+            level -= cost
+            if wait != 0i64:
+                wrong += 1
+        else:
+            refused += 1
+            if wait != cost - level:
+                wrong += 1
+    tally.check(t, "random limits", wrong == 0 && refused > rounds / 100)
+    kit.report("limiter checks", rounds as i64)
+    kit.report("  throttled", refused as i64)
+    limiter.close(l)
+
+// Send many names at one moment. Memory stays fixed, and names beyond the table share a few
+// slots, so that a flood cannot buy more than slots and shared slots allow together.
+func flood(t: inout tally.Tally, names: Int) -> void throws Error
+uses io, link:
+    var l = try limiter.open(5, 60, 5, 7000)
+    var text = wire.allocate(32)
+    let since = kit.ticks()
+    var early = 0
+    for i in 0..<names:
+        let end = named(text, 0, "n", i)
+        if try limiter.ask(l, wire.view(text, 0, end), SECOND) == 0i64:
+            early += 1
+    kit.report("names in the flood", names as i64)
+    kit.report("  allowed", early as i64)
+    kit.report("  ns per request", (kit.ticks() - since) / names as i64)
+    let counts = limiter.counts(l)
+    tally.check(t, "flood is bounded", early <= 7000 + 1000 * 5 && early >= 5000)
+    tally.check(t, "shared slots used", counts.shared > 0i64)
+    tally.check(t, "all counted", counts.allowed + counts.refused == names as i64)
+    // Long after the flood the table serves new names on their own again.
+    tally.same(t, "after the flood", request(l, "late", 1000i64 * SECOND), "accepted")
+    tally.check(t, "own slot", limiter.counts(l).shared == counts.shared)
+    limiter.close(l)
+    wire.close(text)
+
+// Ask 20000 times for one name at one moment.
+@export("tetra_auth_guard_worker")
+func worker(context: ptr) -> ptr
+uses io, link:
+    var allowed = 0
+    unsafe:
+        let l = (context as *const limiter.Limiter).read()
+        for i in 0..<20000:
+            if request(l, "same", SECOND) == "accepted":
+                allowed += 1
+    return finished(allowed)
+
+func finished(count: Int) -> ptr:
+    unsafe:
+        return (count as usize) as ptr
+
+func result(worker: inout thread.Thread) -> Int
+uses io, link:
+    let done = thread.join(worker)
+    unsafe:
+        return done.value as usize as Int
+
+func threads(t: inout tally.Tally) -> void throws Error
+uses io, link:
+    var l = try limiter.open(1000, 60, 1000, 100)
+    var cell = wire.allocate(256)
+    unsafe:
+        let shared = wire.write_ptr(cell, 0, 256) as *mut limiter.Limiter
+        shared.write(l)
+        let entry = worker as extern "C" fn(ptr) -> ptr
+        var one = thread.spawn(entry, shared as ptr)
+        var two = thread.spawn(entry, shared as ptr)
+        var three = thread.spawn(entry, shared as ptr)
+        let sum = result(one) + result(two) + result(three)
+        tally.check(t, "exact under threads", sum == 1000)
+    let counts = limiter.counts(l)
+    tally.check(t, "counts under threads", counts.allowed == 1000i64 && counts.refused == 59000i64)
+    limiter.close(l)
+    wire.close(cell)
+
+func opening(count: Int, seconds: Int, burst: Int, slots: Int) -> String throws Error
+uses io, link:
+    var l = try limiter.open(count, seconds, burst, slots)
+    limiter.close(l)
+    return "accepted"
+
+func open_says(count: Int, seconds: Int, burst: Int, slots: Int) -> String
+uses io, link:
+    return catch opening(count, seconds, burst, slots):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+func all(t: inout tally.Tally, rounds: Int) -> Int throws Error
+uses io, link:
+    try roles(t)
+    try random_roles(t, rounds)
+    try limits(t)
+    try long_limits(t)
+    try random_limits(t, rounds)
+    try flood(t, rounds * 10)
+    try threads(t)
+    tally.same(t, "no requests", open_says(0, 60, 1, 100), "too_large")
+    tally.same(t, "no burst", open_says(1, 60, 0, 100), "too_large")
+    tally.same(t, "huge table", open_says(1, 60, 1, 10000001), "too_large")
+    tally.same(t, "fair setup", open_says(1, 60, 1, 7), "accepted")
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var t = tally.start()
+    let done = catch all(t, kit.setting(1, 100000)):
+        case refusal.Refusal.because(why):
+            stopped(t, why)
+    return tally.finish(t)
+
+func stopped(t: inout tally.Tally, why: Reason) -> Int
+uses io:
+    tally.same(t, "unexpected refusal", refusal.name(why), "none")
+    return 1

@@ -1,0 +1,329 @@
+// Compact JWS tokens with JWT claims: RFC 7515, RFC 7519 and the advice of RFC 8725.
+// A verifier accepts EdDSA, ES256 and RS256. The key, never the token, decides which.
+module auth.jwt
+
+import auth.base64url as b64
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.keys as keys
+import auth.refusal as refusal
+import lib.core.json.codec as json
+import lib.core.wire as wire
+
+// Expected values and working memory of one worker. Claims of the last accepted token stay
+// readable until the next call to verify.
+pub struct Verifier:
+    issuer: wire.Buffer
+    audience: wire.Buffer
+    kind: wire.Buffer
+    leeway: i64
+    max_age: i64
+    header: doc.Doc
+    claims: doc.Doc
+    signature: wire.Buffer
+    accepted: Bool
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub const MAX_TOKEN: Int = 8192
+pub const MAX_HEADER: Int = 1024
+// Claims and header hold at most this many JSON names and values.
+pub const MAX_VALUES: Int = 1024
+pub const MAX_LEEWAY: Int = 300
+
+func usable(value: wire.View) -> Bool:
+    return wire.valid_view(value) && value.len > 0 && value.len <= doc.MAX_TEXT
+
+// Expect one issuer, one audience and one token type. Use the type "JWT" for plain tokens;
+// it also accepts a token without a type. A distinct type such as "at+jwt" keeps an ID token
+// from passing as an access token. The default leeway is 60 seconds.
+pub func verifier(issuer: wire.View, audience: wire.View, kind: wire.View) -> Verifier
+throws Error
+uses io, link:
+    if !usable(issuer) || !usable(audience) || !usable(kind):
+        throw refusal.of(Reason.malformed)
+    var v = Verifier(
+        issuer: wire.allocate(issuer.len + 1),
+        audience: wire.allocate(audience.len + 1),
+        kind: wire.allocate(kind.len + 1),
+        leeway: 60i64,
+        max_age: 0i64,
+        header: doc.absent(),
+        claims: doc.absent(),
+        signature: wire.allocate(crypto.MAX_SIGNATURE),
+        accepted: false,
+    )
+    let good = wire.put_view(v.issuer, 0, issuer) && wire.put_view(v.audience, 0, audience) &&
+        wire.put_view(v.kind, 0, kind) && v.signature.status == 0
+    let ready = catch reserve(v):
+        case _:
+            false
+    if !good || !ready:
+        close(v)
+        throw refusal.of(Reason.unavailable)
+    return v
+
+func reserve(v: inout Verifier) -> Bool throws Error
+uses io, link:
+    v.header = try doc.open(MAX_HEADER, 128)
+    v.claims = try doc.open(MAX_TOKEN, MAX_VALUES)
+    return true
+
+pub func close(v: inout Verifier) -> void
+uses io, link:
+    wire.close(v.issuer)
+    wire.close(v.audience)
+    wire.close(v.kind)
+    doc.close(v.header)
+    doc.close(v.claims)
+    wire.close(v.signature)
+    v.accepted = false
+
+// Allow up to 300 seconds of clock difference.
+pub func set_leeway(v: inout Verifier, seconds: Int) -> void throws Error:
+    if seconds < 0 || seconds > MAX_LEEWAY:
+        throw refusal.of(Reason.limit)
+    v.leeway = seconds as i64
+
+// Refuse tokens issued more than this many seconds ago, whatever their expiry says. Such a
+// verifier needs the iat claim. Zero turns the check off.
+pub func set_max_age(v: inout Verifier, seconds: Int) -> void throws Error:
+    if seconds < 0:
+        throw refusal.of(Reason.limit)
+    v.max_age = seconds as i64
+
+// Return the offset of a dot at or after the given one, or -1.
+func dot(token: wire.View, from: Int) -> Int:
+    var at = from
+    while at < token.len:
+        if wire.view_byte(token, at) == 46:
+            return at
+        at += 1
+    return -1
+
+func span(token: wire.View, start: Int, end: Int) -> wire.View:
+    unsafe:
+        return wire.View(data: token.data.offset(start as isize), len: end - start)
+
+// The JOSE name of an algorithm.
+pub func name(algorithm: crypto.Algorithm) -> String:
+    match algorithm:
+        case crypto.Algorithm.eddsa:
+            return "EdDSA"
+        case crypto.Algorithm.es256:
+            return "ES256"
+        case crypto.Algorithm.rs256:
+            return "RS256"
+
+// Check a token at a time in Unix seconds. The order is: size and form, header, key and
+// algorithm, signature, and only then the claims.
+pub func verify(v: inout Verifier, ring: borrow keys.Ring, token: wire.View, now: i64) -> void
+throws Error
+uses io, link:
+    v.accepted = false
+    if !wire.valid_view(token):
+        throw refusal.of(Reason.malformed)
+    if token.len > MAX_TOKEN:
+        throw refusal.of(Reason.limit)
+    let one = dot(token, 0)
+    let two = dot(token, one + 1)
+    if one < 1 || two <= one + 1 || two == token.len - 1 || dot(token, two + 1) >= 0:
+        throw refusal.of(Reason.malformed)
+    if b64.encoded_length(MAX_HEADER) < one:
+        throw refusal.of(Reason.limit)
+    let head = try b64.decode(span(token, 0, one), v.header.bytes, 0)
+    try doc.accept(v.header, head)
+    let key = try choose(v, ring)
+    if token.len - two - 1 > b64.encoded_length(crypto.MAX_SIGNATURE):
+        throw refusal.of(Reason.signature)
+    let size = try b64.decode(span(token, two + 1, token.len), v.signature, 0)
+    if !crypto.verify(key, span(token, 0, two), wire.view(v.signature, 0, size)):
+        throw refusal.of(Reason.signature)
+    let length = try b64.decode(span(token, one + 1, two), v.claims.bytes, 0)
+    try doc.accept(v.claims, length)
+    try check(v, now)
+    v.accepted = true
+
+// Pick the key by its ID and compare the named algorithm with the one bound to that key.
+// Keys or key addresses inside a token are never looked at.
+func choose(v: inout Verifier, ring: borrow keys.Ring) -> crypto.Key throws Error:
+    if try doc.member(v.header, 0, "crit") >= 0 || try doc.member(v.header, 0, "b64") >= 0:
+        throw refusal.of(Reason.unsupported)
+    try check_kind(v)
+    let id = try doc.member(v.header, 0, "kid")
+    if id < 0:
+        throw refusal.of(Reason.unknown_key)
+    let key = try keys.find(ring, try doc.text(v.header, id))
+    let algorithm = try doc.member(v.header, 0, "alg")
+    if algorithm < 0:
+        throw refusal.of(Reason.malformed)
+    let given = try doc.text(v.header, algorithm)
+    if !doc.same(given, wire.text_view(name(crypto.algorithm_of(key)))):
+        throw refusal.of(Reason.algorithm)
+    return key
+
+func lower(c: Int) -> Int:
+    if c >= 65 && c <= 90:
+        return c + 32
+    return c
+
+// Compare names that ignore case.
+pub func same_kind(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len:
+        return false
+    for i in 0..<a.len:
+        if lower(wire.view_byte(a, i)) != lower(wire.view_byte(b, i)):
+            return false
+    return true
+
+// Media types ignore case, and "application/" may be left out: RFC 7515 section 4.1.9.
+func check_kind(v: inout Verifier) -> void throws Error:
+    let want = wire.view(v.kind, 0, wire.capacity(v.kind) - 1)
+    let at = try doc.member(v.header, 0, "typ")
+    if at < 0:
+        if same_kind(want, wire.text_view("JWT")):
+            return
+        throw refusal.of(Reason.kind)
+    var given = try doc.text(v.header, at)
+    let long = wire.text_view("application/")
+    if given.len > long.len && same_kind(span(given, 0, long.len), long):
+        given = span(given, long.len, given.len)
+    if !same_kind(given, want):
+        throw refusal.of(Reason.kind)
+
+func check(v: inout Verifier, now: i64) -> void throws Error:
+    let issuer = try doc.member(v.claims, 0, "iss")
+    let want = wire.view(v.issuer, 0, wire.capacity(v.issuer) - 1)
+    if issuer < 0 || !doc.same(try doc.text(v.claims, issuer), want):
+        throw refusal.of(Reason.issuer)
+    try check_audience(v)
+    let expiry = try doc.member(v.claims, 0, "exp")
+    if expiry < 0:
+        throw refusal.of(Reason.malformed)
+    if now - v.leeway >= try doc.seconds(v.claims, expiry):
+        throw refusal.of(Reason.expired)
+    let start = try doc.member(v.claims, 0, "nbf")
+    if start >= 0 && try doc.seconds(v.claims, start) > now + v.leeway:
+        throw refusal.of(Reason.not_yet)
+    let issued = try doc.member(v.claims, 0, "iat")
+    if issued < 0:
+        if v.max_age > 0i64:
+            throw refusal.of(Reason.malformed)
+        return
+    let at = try doc.seconds(v.claims, issued)
+    if at > now + v.leeway:
+        throw refusal.of(Reason.not_yet)
+    if v.max_age > 0i64 && now - v.leeway >= at + v.max_age:
+        throw refusal.of(Reason.expired)
+
+func check_audience(v: inout Verifier) -> void throws Error:
+    let at = try doc.member(v.claims, 0, "aud")
+    let want = wire.view(v.audience, 0, wire.capacity(v.audience) - 1)
+    if at < 0:
+        throw refusal.of(Reason.audience)
+    if doc.kind(v.claims, at) != json.ARRAY:
+        if !doc.same(try doc.text(v.claims, at), want):
+            throw refusal.of(Reason.audience)
+        return
+    var item = doc.next_item(v.claims, at, at)
+    while item >= 0:
+        if doc.same(try doc.text(v.claims, item), want):
+            return
+        item = doc.next_item(v.claims, at, item)
+    throw refusal.of(Reason.audience)
+
+// Forget the accepted token and its claims.
+pub func forget(v: inout Verifier) -> void
+uses link:
+    v.accepted = false
+    doc.reset(v.claims)
+
+// The number of audiences of the accepted token.
+pub func audiences(v: inout Verifier) -> Int throws Error:
+    let at = try index(v, "aud")
+    if doc.kind(v.claims, at) != json.ARRAY:
+        return 1
+    var total = 0
+    var item = doc.next_item(v.claims, at, at)
+    while item >= 0:
+        total += 1
+        item = doc.next_item(v.claims, at, item)
+    return total
+
+func index(v: inout Verifier, claim: borrow String) -> Int throws Error:
+    if !v.accepted:
+        throw refusal.of(Reason.signature)
+    return try doc.member(v.claims, 0, claim)
+
+pub func has(v: inout Verifier, claim: borrow String) -> Bool throws Error:
+    return try index(v, claim) >= 0
+
+// Read a text claim of the accepted token. The view lasts until the next call here.
+pub func text(v: inout Verifier, claim: borrow String) -> wire.View throws Error:
+    let at = try index(v, claim)
+    return try doc.text(v.claims, at)
+
+pub func number(v: inout Verifier, claim: borrow String) -> i64 throws Error:
+    let at = try index(v, claim)
+    return try doc.seconds(v.claims, at)
+
+pub func flag(v: inout Verifier, claim: borrow String) -> Bool throws Error:
+    let at = try index(v, claim)
+    return try doc.flag(v.claims, at)
+
+// Look for one value in a claim: a text of values split by spaces, as "scope" uses, or an
+// array of texts, as "groups" often is. A missing claim contains nothing.
+pub func contains(v: inout Verifier, claim: borrow String, value: wire.View) -> Bool
+throws Error:
+    let at = try index(v, claim)
+    if at < 0 || value.len < 1:
+        return false
+    if doc.kind(v.claims, at) == json.ARRAY:
+        var item = doc.next_item(v.claims, at, at)
+        while item >= 0:
+            if doc.same(try doc.text(v.claims, item), value):
+                return true
+            item = doc.next_item(v.claims, at, item)
+        return false
+    let words = try doc.text(v.claims, at)
+    var start = 0
+    for i in 0..<words.len + 1:
+        if i == words.len || wire.view_byte(words, i) == 32:
+            if doc.same(span(words, start, i), value):
+                return true
+            start = i + 1
+    return false
+
+// Sign the claims, a JSON object, and return the end offset of the compact token. The key
+// decides the algorithm.
+pub func sign(
+    key: crypto.Key,
+    id: wire.View,
+    kind: wire.View,
+    claims: wire.View,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int throws Error
+uses io, link:
+    if claims.len < 2 || id.len < 1 || id.len > keys.MAX_ID:
+        throw refusal.of(Reason.malformed)
+    var header = try doc.writer(MAX_HEADER)
+    defer:
+        doc.finish(header)
+    doc.put(header, "alg", wire.text_view(name(crypto.algorithm_of(key))))
+    doc.put(header, "typ", kind)
+    doc.put(header, "kid", id)
+    let one = try b64.encode(try doc.object(header), out, at)
+    wire.put_byte(out, one, 46u8)
+    let two = try b64.encode(claims, out, one + 1)
+    var signature = wire.allocate(crypto.MAX_SIGNATURE)
+    defer:
+        wire.close(signature)
+    let size = try crypto.sign(key, wire.view(out, at, two - at), signature, 0)
+    if !wire.put_byte(out, two, 46u8):
+        throw refusal.of(Reason.limit)
+    let end = try b64.encode(wire.view(signature, 0, size), out, two + 1)
+    if end - at > MAX_TOKEN:
+        throw refusal.of(Reason.limit)
+    return end

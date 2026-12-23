@@ -1,0 +1,79 @@
+// RFC 4648 section 5 without padding, as JOSE uses it. Every text has one decoding and
+// every byte string one text: blanks, padding and nonzero unused bits are refused.
+module auth.base64url
+
+import lib.core.wire as wire
+import auth.refusal as refusal
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub func encoded_length(bytes: Int) -> Int:
+    return bytes / 3 * 4 + (bytes % 3 * 4 + 2) / 3
+
+func symbol(value: Int) -> u8:
+    if value < 26:
+        return (65 + value) as u8
+    if value < 52:
+        return (71 + value) as u8
+    if value < 62:
+        return (value - 4) as u8
+    if value == 62:
+        return 45u8
+    return 95u8
+
+func digit(c: Int) -> Int:
+    if c >= 65 && c <= 90:
+        return c - 65
+    if c >= 97 && c <= 122:
+        return c - 71
+    if c >= 48 && c <= 57:
+        return c + 4
+    if c == 45:
+        return 62
+    if c == 95:
+        return 63
+    return -1
+
+// Return the end offset. The input must not lie in the output range.
+pub func encode(input: wire.View, out: inout wire.Buffer, at: Int) -> Int throws Error:
+    if !wire.valid_view(input) || input.len > 1048576 ||
+       !wire.fits(out, at, encoded_length(input.len)):
+        throw refusal.of(Reason.limit)
+    var bits = 0
+    var held = 0
+    var pos = at
+    for i in 0..<input.len:
+        held = (held << 8 | wire.view_byte(input, i)) & 0xffff
+        bits += 8
+        while bits >= 6:
+            bits -= 6
+            wire.put_byte(out, pos, symbol(held >> bits & 63))
+            pos += 1
+    if bits > 0:
+        wire.put_byte(out, pos, symbol(held << 6 - bits & 63))
+        pos += 1
+    return pos
+
+// Return the end offset. Decoding in place is safe, because output trails input.
+pub func decode(input: wire.View, out: inout wire.Buffer, at: Int) -> Int throws Error:
+    if !wire.valid_view(input) || input.len % 4 == 1:
+        throw refusal.of(Reason.malformed)
+    if input.len > 1048576 || !wire.fits(out, at, input.len * 3 / 4):
+        throw refusal.of(Reason.limit)
+    var bits = 0
+    var held = 0
+    var pos = at
+    for i in 0..<input.len:
+        let value = digit(wire.view_byte(input, i))
+        if value < 0:
+            throw refusal.of(Reason.malformed)
+        held = (held << 6 | value) & 0xffff
+        bits += 6
+        if bits >= 8:
+            bits -= 8
+            wire.put_byte(out, pos, (held >> bits) as u8)
+            pos += 1
+    if held & (1 << bits) - 1 != 0:
+        throw refusal.of(Reason.malformed)
+    return pos

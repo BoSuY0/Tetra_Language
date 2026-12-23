@@ -1,0 +1,216 @@
+// Collect the problems of a whole form before answering. A report holds field names and
+// fixed reasons only, so an answer or a log line can never repeat a refused value.
+module types.fields
+
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import types.host as host
+import types.reject as reject
+
+// Close once. Do not copy an open report.
+pub struct Report:
+    page: wire.Buffer
+    count: Int
+    // Problems beyond MAX_PROBLEMS are counted but not listed.
+    dropped: Int
+
+struct Row:
+    start: Int
+    length: Int
+    why: reject.Reason
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+pub const MAX_PROBLEMS: Int = 32
+pub const MAX_NAME: Int = 64
+const NAMES: Int = 1024
+
+pub func open() -> Report throws Error
+uses io:
+    let page = wire.allocate(NAMES + MAX_PROBLEMS * MAX_NAME)
+    if page.status != 0:
+        throw reject.of(Reason.unavailable)
+    return Report(page: page, count: 0, dropped: 0)
+
+pub func close(r: inout Report) -> void
+uses io:
+    wire.close(r.page)
+    r.count = 0
+
+pub func reset(r: inout Report) -> void:
+    r.count = 0
+    r.dropped = 0
+
+pub func count(r: borrow Report) -> Int:
+    return r.count + r.dropped
+
+// A closed report checked nothing, so it has not passed.
+pub func passed(r: borrow Report) -> Bool:
+    return count(r) == 0 && r.page.status == 0
+
+func row_ptr(r: borrow Report, index: Int) -> *const Row:
+    let size = sizeof(Row) as Int
+    unsafe:
+        return wire.read_ptr(r.page, index * size, size) as *const Row
+
+// Field names come from the program, not from input. Anything else shows as "?".
+func safe(c: Int) -> Bool:
+    return host.letter(c) || host.digit(c) || c == 95 || c == 45 || c == 46 || c == 91 || c == 93
+
+func write_name(r: inout Report, at: Int, limit: Int, name: borrow String) -> Int:
+    var pos = at
+    for byte in name:
+        if pos < limit:
+            var c = byte as Int
+            if !safe(c):
+                c = 63
+            wire.put_byte(r.page, pos, c as u8)
+            pos += 1
+    return pos
+
+func record(r: inout Report, start: Int, end: Int, why: Reason) -> Bool:
+    let size = sizeof(Row) as Int
+    unsafe:
+        let row = wire.write_ptr(r.page, r.count * size, size) as *mut Row
+        row.write(Row(start: start, length: end - start, why: why))
+    r.count += 1
+    return false
+
+// Note one problem. Always return false, so a check can return this call.
+pub func add(r: inout Report, field: borrow String, why: Reason) -> Bool:
+    if r.count == MAX_PROBLEMS || r.page.status != 0:
+        r.dropped += 1
+        return false
+    let start = NAMES + r.count * MAX_NAME
+    let end = write_name(r, start, start + MAX_NAME, field)
+    return record(r, start, end, why)
+
+// Note a problem of one list item as "items[3].price". An empty field names the item. An index
+// below zero shows as "?".
+pub func add_item(
+    r: inout Report,
+    list: borrow String,
+    index: Int,
+    field: borrow String,
+    why: Reason
+) -> Bool:
+    if r.count == MAX_PROBLEMS || r.page.status != 0:
+        r.dropped += 1
+        return false
+    let start = NAMES + r.count * MAX_NAME
+    let limit = start + MAX_NAME
+    // Twelve bytes hold the brackets and any index.
+    var at = write_name(r, start, limit - 12, list)
+    at = write_name(r, at, limit, "[")
+    var unit = 1000000000
+    while unit > 1 && index / unit == 0:
+        unit = unit / 10
+    if index < 0:
+        at = write_name(r, at, limit, "?")
+        unit = 0
+    while unit > 0:
+        wire.put_byte(r.page, at, (48 + index / unit % 10) as u8)
+        at += 1
+        unit = unit / 10
+    at = write_name(r, at, limit, "]")
+    if field.len > 0:
+        at = write_name(r, at, limit, ".")
+        at = write_name(r, at, limit, field)
+    return record(r, start, at, why)
+
+// Fixed English sentences. Translate by the machine code instead of this text.
+pub func message(why: Reason) -> String:
+    match why:
+        case Reason.malformed:
+            return "has an invalid format"
+        case Reason.range:
+            return "is outside the allowed range"
+        case Reason.limit:
+            return "has an invalid length"
+        case Reason.overflow:
+            return "is too large"
+        case Reason.inexact:
+            return "has too many digits"
+        case Reason.division:
+            return "would divide by zero"
+        case Reason.currency:
+            return "uses another currency"
+        case Reason.unsupported:
+            return "is not supported"
+        case Reason.skipped:
+            return "names a local time that does not exist"
+        case Reason.repeated:
+            return "names a local time that occurs twice"
+        case Reason.unavailable:
+            return "cannot be checked now"
+
+pub func reason_at(r: borrow Report, index: Int) -> Reason throws Error:
+    if index < 0 || index >= r.count:
+        throw reject.of(Reason.range)
+    unsafe:
+        let row = row_ptr(r, index).read()
+        return row.why
+
+pub func field_is(r: borrow Report, index: Int, name: borrow String) -> Bool:
+    if index < 0 || index >= r.count:
+        return false
+    unsafe:
+        let row = row_ptr(r, index).read()
+        return row.length == name.len && wire.equals_text(r.page, row.start, name)
+
+// Check UTF-8 text of low..high characters without control characters.
+pub func text(r: inout Report, field: borrow String, value: wire.View, low: Int, high: Int)
+-> Bool:
+    if !wire.valid_view(value) || value.len > 0 &&
+       utf8.invalid_at(value.data, value.len) != -1:
+        return add(r, field, Reason.malformed)
+    var size = 0
+    for i in 0..<value.len:
+        let c = wire.view_byte(value, i)
+        // C1 controls are 0xc2 0x80 to 0xc2 0x9f.
+        if c < 32 || c == 127 || c == 0xc2 && wire.view_byte(value, i + 1) < 0xa0:
+            return add(r, field, Reason.malformed)
+        if c & 0xc0 != 0x80:
+            size += 1
+    if size < low || size > high:
+        return add(r, field, Reason.limit)
+    return true
+
+pub func between(r: inout Report, field: borrow String, value: i64, low: i64, high: i64) -> Bool:
+    if value < low || value > high:
+        return add(r, field, Reason.range)
+    return true
+
+func put(out: inout wire.Buffer, at: Int, text: borrow String) -> Int throws Error:
+    if !wire.put_text(out, at, text):
+        throw reject.of(Reason.limit)
+    return at + text.len
+
+// Write {"errors":[{"field":...,"code":...,"message":...}],"more":N}. "more" counts
+// problems beyond the list.
+pub func write_json(r: borrow Report, out: inout wire.Buffer, at: Int) -> Int throws Error:
+    var pos = try put(out, at, "{\"errors\":[")
+    for i in 0..<r.count:
+        unsafe:
+            let row = row_ptr(r, i).read()
+            if i > 0:
+                pos = try put(out, pos, ",")
+            pos = try put(out, pos, "{\"field\":\"")
+            if !wire.copy(out, pos, r.page, row.start, row.length):
+                throw reject.of(Reason.limit)
+            pos = try put(out, pos + row.length, "\",\"code\":\"")
+            pos = try put(out, pos, reject.name(row.why))
+            pos = try put(out, pos, "\",\"message\":\"")
+            pos = try put(out, pos, message(row.why))
+            pos = try put(out, pos, "\"}")
+    pos = try put(out, pos, "],\"more\":")
+    var unit = 1000000000
+    while unit > 1 && r.dropped / unit == 0:
+        unit = unit / 10
+    while unit > 0:
+        if !wire.put_byte(out, pos, (48 + r.dropped / unit % 10) as u8):
+            throw reject.of(Reason.limit)
+        pos += 1
+        unit = unit / 10
+    return try put(out, pos, "}")

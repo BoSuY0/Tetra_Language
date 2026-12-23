@@ -1,0 +1,10 @@
+manifest "tetra.capsule.v1"
+capsule ResolveScope:
+    id "tetra://packages/tetra-auth/gaps/resolve-scope"
+    version "0.1.0"
+    source "."
+    target "linux-x64"
+    permission "io"
+    permission "link"
+    allow:
+        net.connect("localhost:443")

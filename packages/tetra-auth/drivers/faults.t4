@@ -1,0 +1,418 @@
+// Faults that no peer can be asked for: every operation runs while memory runs out one page
+// later each time. It must refuse or succeed, never crash, and give back all it took. Refused
+// settings, repeated closing and closed values are checked the same way.
+// Argument: pages of the longest sweep.
+module drivers.faults
+
+import auth.access as access
+import auth.apikey as apikey
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.jwks as jwks
+import auth.jwt as jwt
+import auth.keys as keys
+import auth.limiter as limiter
+import auth.oidc as oidc
+import auth.password as password
+import auth.refusal as refusal
+import auth.session as session
+import drivers.cluster as cluster
+import drivers.kit as kit
+import drivers.tally as tally
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import types.fields as fields
+import types.regex as regex
+import types.reject as reject
+import types.time as time
+import types.uuid as uuid
+import types.zone as zone
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const NOW: i64 = 1700000000i64
+const OPERATIONS: Int = 18
+const PAGE: i64 = 4096i64
+
+struct Bench:
+    ring: keys.Ring
+    signer: crypto.Key
+    token: wire.Buffer
+    token_size: Int
+    set: wire.Buffer
+    set_size: Int
+    out: wire.Buffer
+    // For setrlimit and /proc/self/statm, so that measuring needs no new memory.
+    limits: wire.Buffer
+    text: wire.Buffer
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func secret() -> wire.View:
+    return v("0123456789abcdef0123456789abcdef")
+
+// The address space of this process in pages, or -1.
+func pages(b: inout Bench) -> i64
+uses io:
+    unsafe:
+        let name = "/proc/self/statm\x00"
+        let path = name.ptr as *const u8
+        let fd = linux.openat(-100i64, path, linux.O_CLOEXEC as u64, 0u32)
+        let size = linux.read(fd, wire.write_ptr(b.text, 0, 256), 256usize)
+        linux.close(fd)
+        if size <= 0i64:
+            return -1i64
+    var total = 0i64
+    var at = 0
+    while wire.byte_at(b.text, at) >= 48:
+        total = total * 10i64 + (wire.byte_at(b.text, at) - 48) as i64
+        at += 1
+    return total
+
+// Set the soft limit of the address space. The hard limit stays.
+func allow(b: inout Bench, bytes: i64) -> Bool
+uses io:
+    unsafe:
+        let words = wire.write_ptr(b.limits, 0, 16) as *mut i64
+        words.write(bytes)
+        words.offset(1isize).write(-1i64)
+        return linux.syscall4(302u64, 0u64, 9u64, words as u64, 0u64) == 0i64
+
+func verifies(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var c = try jwt.verifier(v("https://a.test"), v("b"), v("JWT"))
+    defer:
+        jwt.close(c)
+    try jwt.verify(c, b.ring, wire.view(b.token, 0, b.token_size), NOW)
+    return try jwt.has(c, "sub")
+
+func signs(b: inout Bench) -> Bool throws Error
+uses io, link:
+    let end = try jwt.sign(b.signer, v("one"), v("JWT"), v("{\"sub\":\"x\"}"), b.out, 0)
+    return end > 0
+
+func parses(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var ring = try jwks.parse(wire.view(b.set, 0, b.set_size))
+    let good = keys.count(ring) == 1
+    keys.close(ring)
+    if !good:
+        throw refusal.of(Reason.unknown_key)
+    return true
+
+func caches(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var c = try jwks.cache(60, 600, 5)
+    defer:
+        jwks.close(c)
+    try jwks.accept(c, wire.view(b.set, 0, b.set_size), NOW)
+    return jwks.usable(c, NOW)
+
+func publishes(b: inout Bench) -> Bool throws Error
+uses io, link:
+    return try jwks.write(b.ring, b.out, 0) > 0
+
+func hashes(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var g = try password.governor(19456, 1)
+    defer:
+        password.close(g)
+    let end = try password.hash(g, password.standard(), v("secret"), b.out, 0)
+    let found = try password.verify(g, password.standard(), v("secret"), wire.view(b.out, 0, end))
+    return found.matches && password.usage(g).used == 0
+
+func sessions(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var s = try session.open(600, 7200, secret())
+    defer:
+        session.close(s)
+    let id = v("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    let end = try session.csrf(s, id, b.out, 0)
+    try session.check_csrf(s, id, wire.view(b.out, 0, end))
+    return true
+
+func api_keys() -> Bool throws Error
+uses io:
+    var k = try apikey.open(v("acme"))
+    apikey.close(k)
+    return true
+
+func roles() -> Bool throws Error
+uses io:
+    var p = try access.open()
+    defer:
+        access.close(p)
+    try access.grant(p, v("admin"), v("write"))
+    try access.require(p, access.member(p, v("t"), v("admin")), v("t"), v("write"))
+    return true
+
+func limits_rate() -> Bool throws Error
+uses io, link:
+    var l = try limiter.open(1, 1, 1, 100)
+    defer:
+        limiter.close(l)
+    try limiter.require(l, v("a"), 5i64)
+    return true
+
+func clients(issuer: wire.View, name: wire.View, key: wire.View) -> Bool throws Error
+uses alloc, io, link, mem:
+    let callback = v("https://a.test/c")
+    let trust = tls.client_context("db.pem\x00")
+    var c = try oidc.open(issuer, name, v("s"), callback, v("openid"), key, trust)
+    oidc.close(c)
+    oidc.close(c)
+    return true
+
+func generates() -> Bool throws Error
+uses io, link:
+    var key = try crypto.generate(crypto.Algorithm.es256)
+    crypto.release(key)
+    crypto.release(key)
+    return true
+
+func documents(b: inout Bench) -> Bool throws Error
+uses io, link:
+    var d = try doc.open(4096, 64)
+    defer:
+        doc.close(d)
+    try doc.load(d, v("{\"a\":[1,2,{\"b\":true}]}"))
+    var w = try doc.writer(128)
+    defer:
+        doc.finish(w)
+    doc.put(w, "a", v("x"))
+    return wire.valid_view(try doc.object(w)) && try doc.member(d, 0, "a") > 0
+
+// The operations of tetra-types that take memory.
+func exact(b: inout Bench, which: Int) -> Bool throws Error
+uses alloc, io, mem:
+    return catch worked(b, which):
+        case reject.Reject.because(why):
+            try translated(why)
+
+func translated(why: reject.Reason) -> Bool throws Error:
+    if why == reject.Reason.unavailable:
+        throw refusal.of(Reason.unavailable)
+    return false
+
+func worked(b: inout Bench, which: Int) -> Bool throws reject.Reject
+uses alloc, io, mem:
+    if which == 0:
+        var re = try regex.compile(v("(a+)b"), 0)
+        let found = try regex.find(re, v("xaab"), 0)
+        regex.close(re)
+        regex.close(re)
+        return found.found && found.start == 1
+    if which == 1:
+        var z = try zone.open(v("Europe/Kyiv"))
+        let summer = try time.from_unix(1719792000i64, 0)
+        let offset = zone.offset_at(z, summer)
+        zone.close(z)
+        zone.close(z)
+        return offset == 10800
+    if which == 2:
+        var r = try fields.open()
+        fields.add(r, "a", reject.Reason.range)
+        let end = try fields.write_json(r, b.out, 0)
+        fields.close(r)
+        return end > 0
+    let id = try uuid.random()
+    let now = try time.now()
+    return uuid.version(id) == 4 && time.unix_seconds(now) > NOW
+
+func does(b: inout Bench, operation: Int) -> Bool throws Error
+uses alloc, io, link, mem:
+    match operation:
+        case 0:
+            return try verifies(b)
+        case 1:
+            return try signs(b)
+        case 2:
+            return try parses(b)
+        case 3:
+            return try caches(b)
+        case 4:
+            return try publishes(b)
+        case 5:
+            return try sessions(b)
+        case 6:
+            return try api_keys()
+        case 7:
+            return try roles()
+        case 8:
+            return try limits_rate()
+        case 9:
+            return try clients(v("https://a.test"), v("c"), secret())
+        case 10:
+            return try generates()
+        case 11:
+            return try documents(b)
+        case 12:
+            return try hashes(b)
+        case 13:
+            return try exact(b, 0)
+        case 14:
+            return try exact(b, 1)
+        case 15:
+            return try exact(b, 2)
+        case 16:
+            return try exact(b, 3)
+        case _:
+            return try clients(v("https://a.test"), v("c"), v("short"))
+
+func label(operation: Int) -> String:
+    match operation:
+        case 0:
+            return "token check"
+        case 1:
+            return "token signing"
+        case 2:
+            return "key set"
+        case 3:
+            return "key cache"
+        case 4:
+            return "published keys"
+        case 5:
+            return "sessions and CSRF"
+        case 6:
+            return "API keys"
+        case 7:
+            return "roles"
+        case 8:
+            return "rate limiter"
+        case 9:
+            return "OpenID client"
+        case 10:
+            return "key generation"
+        case 11:
+            return "documents"
+        case 12:
+            return "password hash"
+        case 13:
+            return "regular expression"
+        case 14:
+            return "time zone"
+        case 15:
+            return "field report"
+        case 16:
+            return "UUID and clock"
+        case _:
+            return "refused OpenID client"
+
+func judged(b: inout Bench, operation: Int) -> String throws Error
+uses alloc, io, link, mem:
+    if try does(b, operation):
+        return "accepted"
+    return "wrong"
+
+func outcome(b: inout Bench, operation: Int) -> String
+uses alloc, io, link, mem:
+    return catch judged(b, operation):
+        case refusal.Refusal.because(why):
+            refusal.name(why)
+
+// Give the operation 0, 1, 2 ... more pages than the process has now.
+func sweep(t: inout tally.Tally, b: inout Bench, operation: Int, most: Int) -> void
+uses alloc, io, link, mem:
+    var want = "accepted"
+    if operation == OPERATIONS - 1:
+        want = "malformed"
+    // Let the allocator of the C library reach its steady size first.
+    for i in 0..<4:
+        outcome(b, operation)
+    let before = pages(b)
+    var refused = 0
+    var wrong = 0
+    var step = 0
+    while step < most:
+        if !allow(b, (before + step as i64) * PAGE):
+            wrong += 1
+        let got = outcome(b, operation)
+        allow(b, -1i64)
+        if got == "wrong":
+            wrong += 1
+        else if got != want:
+            refused += 1
+        step += 1
+    kit.say(label(operation))
+    kit.report(", refused steps", refused as i64)
+    let after = pages(b)
+    if after != before:
+        kit.report("  pages kept", after - before)
+    tally.check(t, "some steps lack memory", refused > 0 && refused < most)
+    tally.check(t, "never a wrong answer", wrong == 0)
+    tally.check(t, "all memory given back", before > 0i64 && after == before)
+    tally.same(t, "works again", outcome(b, operation), want)
+
+// Open with refused settings many times. Certificates and buffers must not pile up.
+func settings(t: inout tally.Tally, b: inout Bench) -> void
+uses alloc, io, link, mem:
+    var long = wire.allocate(4096)
+    for i in 0..<4096:
+        wire.put_byte(long, i, 97u8)
+    var before = 0i64
+    for i in 0..<600:
+        if i == 100:
+            before = pages(b)
+        let one = catch clients(v("http://a.test"), v("c"), secret()):
+            case _:
+                false
+        let two = catch clients(v("https://a.test"), wire.view(long, 0, 4096), secret()):
+            case _:
+                false
+        let three = catch clients(v("https://a.test"), v("c"), v("short")):
+            case _:
+                false
+        if one || two || three:
+            tally.check(t, "settings refused", false)
+    let grown = pages(b) - before
+    kit.report("pages kept by 1500 refused clients", grown)
+    tally.check(t, "refused clients leave nothing", grown < 64i64)
+    wire.close(long)
+
+func prepare(t: inout tally.Tally, most: Int) -> Int throws Error
+uses alloc, io, link, mem:
+    tally.check(t, "certificate", cluster.certificate("db.key", "db.pem"))
+    cluster.unlink("db.key\x00")
+    var b = Bench(
+        ring: try keys.open(),
+        signer: try crypto.generate(crypto.Algorithm.es256),
+        token: wire.allocate(8192),
+        token_size: 0,
+        set: wire.allocate(8192),
+        set_size: 0,
+        out: wire.allocate(16384),
+        limits: wire.allocate(16),
+        text: wire.allocate(256)
+    )
+    try keys.add(b.ring, v("one"), try crypto.share(b.signer))
+    let claims = "{\"iss\":\"https://a.test\",\"aud\":\"b\",\"sub\":\"x\",\"exp\":1700000300}"
+    b.token_size = try jwt.sign(b.signer, v("one"), v("JWT"), v(claims), b.token, 0)
+    b.set_size = try jwks.write(b.ring, b.set, 0)
+    settings(t, b)
+    for operation in 0..<OPERATIONS:
+        sweep(t, b, operation, most)
+    keys.close(b.ring)
+    keys.close(b.ring)
+    crypto.release(b.signer)
+    wire.close(b.token)
+    wire.close(b.set)
+    wire.close(b.out)
+    wire.close(b.limits)
+    wire.close(b.text)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var t = tally.start()
+    let done = catch prepare(t, kit.setting(1, 100)):
+        case refusal.Refusal.because(why):
+            stopped(t, why)
+    return tally.finish(t)
+
+func stopped(t: inout tally.Tally, why: Reason) -> Int
+uses io:
+    tally.same(t, "unexpected refusal", refusal.name(why), "none")
+    return 1

@@ -1,0 +1,191 @@
+// RFC 3339 date-time text. Section 5.6 grammar with "T" or "t", never a space.
+module types.rfc3339
+
+import lib.core.wire as wire
+import types.reject as reject
+import types.time as time
+
+pub struct Stamp:
+    pub instant: time.Moment
+    // Seconds east of UTC as written, always a whole minute.
+    pub offset: Int
+    // False for "-00:00": the time is UTC and the local offset is unknown.
+    pub known: Bool
+
+// 23:59:60 UTC names a leap second, which an instant cannot represent.
+pub enum LeapSecond:
+    case refuse
+    // Use the first instant of the next day and drop the fraction, as POSIX clocks do.
+    case next_day
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+// "9999-12-31T23:59:59.999999999+00:00"
+pub const TEXT_BYTES: Int = 35
+const MAX_INPUT: Int = 64
+
+func digits(text: wire.View, at: Int, count: Int) -> Int throws Error:
+    var value = 0
+    for i in 0..<count:
+        let c = wire.view_byte(text, at + i) - 48
+        if c < 0 || c > 9:
+            throw reject.of(Reason.malformed)
+        value = value * 10 + c
+    return value
+
+func need(text: wire.View, at: Int, byte: Int) -> Int throws Error:
+    if wire.view_byte(text, at) != byte:
+        throw reject.of(Reason.malformed)
+    return at + 1
+
+func date_at(text: wire.View) -> time.Date throws Error:
+    let year = try digits(text, 0, 4)
+    try need(text, 4, 45)
+    let month = try digits(text, 5, 2)
+    try need(text, 7, 45)
+    let day = try digits(text, 8, 2)
+    return try time.date(year, month, day)
+
+// Read "2026-12-22".
+pub func parse_date(text: wire.View) -> time.Date throws Error:
+    if text.len != 10:
+        throw reject.of(Reason.malformed)
+    return try date_at(text)
+
+pub func parse(text: wire.View) -> Stamp throws Error:
+    return try parse_leap(text, LeapSecond.refuse)
+
+struct Fraction:
+    nanos: Int
+    end: Int
+
+// Nine digits are exact. Refuse more unless they are zeros.
+func fraction(text: wire.View, start: Int) -> Fraction throws Error:
+    var at = start + 1
+    var nanos = 0
+    var unit = 100000000
+    while at < text.len:
+        let c = wire.view_byte(text, at) - 48
+        if c < 0 || c > 9:
+            break
+        if unit == 0 && c != 0:
+            throw reject.of(Reason.inexact)
+        nanos += c * unit
+        unit = unit / 10
+        at += 1
+    if at == start + 1:
+        throw reject.of(Reason.malformed)
+    return Fraction(nanos: nanos, end: at)
+
+func offset_at(text: wire.View, at: Int) -> Int throws Error:
+    let sign = wire.view_byte(text, at)
+    if (sign == 90 || sign == 122) && text.len == at + 1:
+        return 0
+    if sign != 43 && sign != 45 || text.len != at + 6:
+        throw reject.of(Reason.malformed)
+    let hour = try digits(text, at + 1, 2)
+    try need(text, at + 3, 58)
+    let minute = try digits(text, at + 4, 2)
+    if hour > 23 || minute > 59:
+        throw reject.of(Reason.range)
+    let offset = hour * 3600 + minute * 60
+    if sign == 45:
+        return -offset
+    return offset
+
+pub func parse_leap(text: wire.View, leap: LeapSecond) -> Stamp throws Error:
+    if text.len > MAX_INPUT:
+        throw reject.of(Reason.limit)
+    if wire.view_byte(text, 10) | 32 != 116:
+        throw reject.of(Reason.malformed)
+    let day = try date_at(text)
+    let hour = try digits(text, 11, 2)
+    try need(text, 13, 58)
+    let minute = try digits(text, 14, 2)
+    try need(text, 16, 58)
+    let second = try digits(text, 17, 2)
+    var part = Fraction(nanos: 0, end: 19)
+    if wire.view_byte(text, 19) == 46:
+        part = try fraction(text, 19)
+    let offset = try offset_at(text, part.end)
+    var whole = second
+    if second == 60:
+        whole = 59
+    let clock = try time.time(hour, minute, whole, part.nanos)
+    var instant = try time.from_local(time.Local(date: day, time: clock), offset)
+    if second == 60:
+        instant = try after_leap(instant, leap)
+    let known = offset != 0 || wire.view_byte(text, part.end) != 45
+    return Stamp(instant: instant, offset: offset, known: known)
+
+// Leap seconds end a UTC month. The table of past ones is not consulted.
+func after_leap(instant: time.Moment, leap: LeapSecond) -> time.Moment throws Error:
+    let next = try time.from_unix(time.unix_seconds(instant) + 1i64, 0)
+    let utc = try time.to_local(next, 0)
+    if time.seconds_of_day(utc.time) != 0 || time.day_of(utc.date) != 1:
+        throw reject.of(Reason.range)
+    if leap == LeapSecond.refuse:
+        throw reject.of(Reason.unsupported)
+    return next
+
+func put(out: inout wire.Buffer, at: Int, value: Int, count: Int) -> Int:
+    var left = value
+    var i = at + count
+    while i > at:
+        i -= 1
+        wire.put_byte(out, i, (48 + left % 10) as u8)
+        left = left / 10
+    return at + count
+
+func mark(out: inout wire.Buffer, at: Int, byte: u8) -> Int:
+    wire.put_byte(out, at, byte)
+    return at + 1
+
+pub func write_date(out: inout wire.Buffer, at: Int, value: time.Date) -> Int throws Error:
+    if !wire.fits(out, at, 10):
+        throw reject.of(Reason.limit)
+    var pos = put(out, at, time.year_of(value), 4)
+    pos = mark(out, pos, 45u8)
+    pos = put(out, pos, time.month_of(value), 2)
+    pos = mark(out, pos, 45u8)
+    return put(out, pos, time.day_of(value), 2)
+
+// Write UTC with "Z" and as many of the nine fraction digits as the value needs.
+pub func write(out: inout wire.Buffer, at: Int, value: time.Moment) -> Int throws Error:
+    return try write_stamp(out, at, Stamp(instant: value, offset: 0, known: true))
+
+// A zero offset is written as "Z", or as "-00:00" if the local offset is unknown.
+// Refuse an offset with seconds, such as local mean time.
+pub func write_stamp(out: inout wire.Buffer, at: Int, value: Stamp) -> Int throws Error:
+    if value.offset % 60 != 0 || !value.known && value.offset != 0:
+        throw reject.of(Reason.unsupported)
+    if value.offset <= -86400 || value.offset >= 86400:
+        throw reject.of(Reason.range)
+    if !wire.fits(out, at, TEXT_BYTES):
+        throw reject.of(Reason.limit)
+    let local = try time.to_local(value.instant, value.offset)
+    var pos = try write_date(out, at, local.date)
+    pos = mark(out, pos, 84u8)
+    pos = put(out, pos, time.hour_of(local.time), 2)
+    pos = mark(out, pos, 58u8)
+    pos = put(out, pos, time.minute_of(local.time), 2)
+    pos = mark(out, pos, 58u8)
+    pos = put(out, pos, time.second_of(local.time), 2)
+    let nanos = time.nanos_of(local.time)
+    if nanos != 0:
+        pos = mark(out, pos, 46u8)
+        pos = put(out, pos, nanos, 9)
+        while wire.byte_at(out, pos - 1) == 48:
+            pos -= 1
+    if value.offset == 0 && value.known:
+        return mark(out, pos, 90u8)
+    var offset = value.offset
+    var sign = 43u8
+    if offset < 0 || !value.known:
+        sign = 45u8
+        offset = -offset
+    pos = mark(out, pos, sign)
+    pos = put(out, pos, offset / 3600, 2)
+    pos = mark(out, pos, 58u8)
+    return put(out, pos, offset / 60 % 60, 2)

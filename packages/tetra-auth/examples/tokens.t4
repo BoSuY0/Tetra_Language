@@ -1,0 +1,143 @@
+// Issue and check tokens, publish keys, and rotate them.
+module examples.tokens
+
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.jwks as jwks
+import auth.jwt as jwt
+import auth.keys as keys
+import auth.refusal as refusal
+import examples.show as show
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const NOW: Int = 1800000000
+
+func v(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+// Write a token to the page and return its end offset.
+func issue(p: inout show.Page, key: crypto.Key, id: borrow String, kind: borrow String)
+-> Int throws Error
+uses io, link:
+    var claims = try doc.writer(1024)
+    defer:
+        doc.finish(claims)
+    doc.put(claims, "iss", v("https://id.example"))
+    doc.put(claims, "aud", v("shop"))
+    doc.put(claims, "sub", v("ann"))
+    doc.put(claims, "scope", v("orders.read orders.write"))
+    doc.put_number(claims, "iat", NOW as i64)
+    doc.put_number(claims, "exp", (NOW + 600) as i64)
+    doc.put_flag(claims, "mfa", true)
+    return try jwt.sign(key, v(id), v(kind), try doc.object(claims), p.out, 0)
+
+func checked(k: inout jwt.Verifier, ring: borrow keys.Ring, token: wire.View, now: Int)
+-> Reason throws Error
+uses io, link:
+    try jwt.verify(k, ring, token, now as i64)
+    return Reason.expired
+
+// The name of the refusal, or "accepted".
+func outcome(k: inout jwt.Verifier, ring: borrow keys.Ring, token: wire.View, now: Int)
+-> String
+uses io, link:
+    var why = "accepted"
+    let seen = catch checked(k, ring, token, now):
+        case refusal.Refusal.because(reason):
+            note(why, reason)
+    return why
+
+func note(out: inout String, why: Reason) -> Reason:
+    out = refusal.name(why)
+    return why
+
+func claims(p: inout show.Page, k: inout jwt.Verifier) -> void throws Error
+uses io, link:
+    show.value(p, "subject", try jwt.text(k, "sub"), "ann")
+    show.fact(p, "one audience", try jwt.audiences(k) == 1)
+    show.fact(p, "may read", try jwt.contains(k, "scope", v("orders.read")))
+    show.fact(p, "may not pay", !(try jwt.contains(k, "scope", v("orders.pay"))))
+    show.fact(p, "expiry", try jwt.number(k, "exp") == (NOW + 600) as i64)
+    show.fact(p, "second factor", try jwt.has(k, "mfa") && try jwt.flag(k, "mfa"))
+
+func tokens(p: inout show.Page) -> void throws Error
+uses io, link:
+    // The ring owns its keys. The ID in a token selects the key, and the key the algorithm.
+    var ring = try keys.open()
+    defer:
+        keys.close(ring)
+    try keys.add(ring, v("2026-12"), try crypto.generate(crypto.Algorithm.eddsa))
+    let key = try keys.find(ring, v("2026-12"))
+    show.value(p, "algorithm", v(jwt.name(crypto.algorithm_of(key))), "EdDSA")
+    let end = try issue(p, key, "2026-12", "at+jwt")
+    let token = wire.view(p.out, 0, end)
+    var k = try jwt.verifier(v("https://id.example"), v("shop"), v("at+jwt"))
+    defer:
+        jwt.close(k)
+    try jwt.set_leeway(k, 30)
+    try jwt.set_max_age(k, 900)
+    try jwt.verify(k, ring, token, NOW as i64)
+    try claims(p, k)
+    jwt.forget(k)
+    show.value(p, "too late", v(outcome(k, ring, token, NOW + 631)), "expired")
+    show.value(p, "too early", v(outcome(k, ring, token, NOW - 31)), "not_yet_valid")
+    var other = try jwt.verifier(v("https://id.example"), v("bank"), v("at+jwt"))
+    defer:
+        jwt.close(other)
+    show.value(p, "for another service", v(outcome(other, ring, token, NOW)), "wrong_audience")
+    show.fact(p, "types ignore case", jwt.same_kind(v("AT+JWT"), v("at+jwt")))
+    show.fact(p, "one key", keys.count(ring) == 1)
+    show.value(p, "its ID", keys.id_at(ring, 0), "2026-12")
+    show.fact(p, "a signing key", crypto.can_sign(try keys.at(ring, 0)))
+    keys.remove(ring, v("2026-12"))
+    show.value(p, "a removed key", v(outcome(k, ring, token, NOW)), "unknown_key")
+
+// The issuer publishes a set. The service fetches it, checks with it and refreshes it.
+func published(p: inout show.Page) -> void throws Error
+uses io, link:
+    var ring = try keys.open()
+    defer:
+        keys.close(ring)
+    try keys.add(ring, v("a"), try crypto.generate(crypto.Algorithm.es256))
+    let end = try issue(p, try keys.find(ring, v("a")), "a", "JWT")
+    let last = try jwks.write(ring, p.out, 8192)
+    let set = wire.view(p.out, 8192, last - 8192)
+    var once = try jwks.parse(set)
+    show.fact(p, "a public key", !crypto.can_sign(try keys.find(once, v("a"))))
+    keys.close(once)
+    // Refresh after 10 minutes, trust for at most a day, and wait 30 s between two tries.
+    var cache = try jwks.cache(600, 86400, 30)
+    defer:
+        jwks.close(cache)
+    show.fact(p, "a fetch is due", jwks.due(cache, NOW as i64))
+    try jwks.accept(cache, set, NOW as i64)
+    var k = try jwt.verifier(v("https://id.example"), v("shop"), v("JWT"))
+    defer:
+        jwt.close(k)
+    try jwks.verify(cache, k, wire.view(p.out, 0, end), NOW as i64)
+    show.value(p, "checked with the set", try jwt.text(k, "sub"), "ann")
+    show.fact(p, "no fetch is due", !jwks.due(cache, (NOW + 599) as i64))
+    // An unknown key ID may ask for one more fetch, but not for a flood of them.
+    show.fact(p, "too soon", !jwks.may_retry(cache, (NOW + 5) as i64))
+    let later = (NOW + 700) as i64
+    show.fact(p, "a refresh is due", jwks.due(cache, later))
+    jwks.failed(cache, later)
+    show.fact(p, "old keys stay", jwks.usable(cache, later) && !jwks.due(cache, later))
+    show.fact(p, "but not forever", !jwks.usable(cache, (NOW + 86401) as i64))
+
+func all(p: inout show.Page) -> Int throws Error
+uses io, link:
+    try tokens(p)
+    try published(p)
+    return 0
+
+func main() -> Int
+uses io, link:
+    var p = show.open()
+    let status = catch all(p):
+        case refusal.Refusal.because(why):
+            show.refused(refusal.name(why))
+    return status + show.close(p)

@@ -1,0 +1,16 @@
+// Gap: under a Capsule policy an HTTP session can only connect to a literal loopback port.
+// The host below is allowed and resolved with a literal name, and still its address is
+// refused, because the check looks at the expression and not at where the value came from.
+// tetra-auth connects with net.begin_connect to addresses that the application resolved.
+module main
+
+import lib.core.http.session as http
+import lib.core.net.resolver as resolver
+
+func main() -> Int
+uses io, link:
+    var list = resolver.resolve("provider.test", 443, false)
+    var session = http.connect(resolver.at(list, 0), http.default_limits())
+    http.close(session)
+    resolver.close(list)
+    return 0

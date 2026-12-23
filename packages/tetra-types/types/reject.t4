@@ -1,0 +1,47 @@
+// Safe refusals. They name a reason and never carry the refused input.
+module types.reject
+
+pub enum Reason:
+    case malformed
+    case range
+    case limit
+    case overflow
+    case inexact
+    case division
+    case currency
+    case unsupported
+    case skipped
+    case repeated
+    case unavailable
+
+pub enum Reject:
+    case because(Reason)
+
+pub func of(why: Reason) -> Reject:
+    return Reject.because(why)
+
+// Stable machine names for logs, metrics and API replies.
+pub func name(why: Reason) -> String:
+    match why:
+        case Reason.malformed:
+            return "malformed"
+        case Reason.range:
+            return "out_of_range"
+        case Reason.limit:
+            return "too_long"
+        case Reason.overflow:
+            return "overflow"
+        case Reason.inexact:
+            return "inexact"
+        case Reason.division:
+            return "division_by_zero"
+        case Reason.currency:
+            return "currency_mismatch"
+        case Reason.unsupported:
+            return "unsupported"
+        case Reason.skipped:
+            return "skipped_local_time"
+        case Reason.repeated:
+            return "repeated_local_time"
+        case Reason.unavailable:
+            return "unavailable"

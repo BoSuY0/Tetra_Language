@@ -1,0 +1,247 @@
+// Bounded HTTPS requests to an identity provider. The application resolves the provider's host
+// names itself and lists the addresses here. A URL in an answer can then lead to no other
+// host, redirects are never followed, and the certificate must fit the name.
+module auth.web
+
+import auth.jwt as jose
+import auth.refusal as refusal
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.http.transport as transport
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import types.host as host
+import types.url as url
+
+// It owns the trusted certificates, also if open refuses them.
+pub struct Web:
+    trust: tls.Context
+    // Rows of an address in 64 bytes, the length of the name and the name.
+    routes: wire.Buffer
+    count: Int
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub const MAX_PAGE: Int = 65536
+pub const MAX_ROUTES: Int = 8
+const TIMEOUT_MS: Int = 5000
+const ROW: Int = 320
+
+pub func open(trust: consume tls.Context) -> Web throws Error
+uses io, link:
+    var w = Web(trust: trust, routes: wire.allocate(MAX_ROUTES * ROW), count: 0)
+    if w.trust.status != 0 || w.routes.status != 0:
+        close(w)
+        throw refusal.of(Reason.unavailable)
+    return w
+
+pub func close(w: inout Web) -> void
+uses io, link:
+    tls.close_context(w.trust)
+    wire.close(w.routes)
+    w.count = 0
+
+func name_at(w: borrow Web, index: Int) -> wire.View:
+    return wire.view(w.routes, index * ROW + 65, wire.byte_at(w.routes, index * ROW + 64))
+
+// Allow requests to a DNS name and send them to this address, port included. A second route
+// for the same name and port replaces the first.
+pub func route(w: inout Web, name: wire.View, address: net.SocketAddr) -> void throws Error:
+    if !host.dns_name(name):
+        throw refusal.of(Reason.malformed)
+    var index = 0
+    while index < w.count && !(jose.same_kind(name_at(w, index), name) &&
+       net.port(address_at(w, index)) == net.port(address)):
+        index += 1
+    if index >= MAX_ROUTES:
+        throw refusal.of(Reason.limit)
+    unsafe:
+        let cell = wire.write_ptr(w.routes, index * ROW, 64) as *mut net.SocketAddr
+        cell.write(address)
+    wire.put_byte(w.routes, index * ROW + 64, name.len as u8)
+    wire.put_view(w.routes, index * ROW + 65, name)
+    if index == w.count:
+        w.count += 1
+
+func address_at(w: borrow Web, index: Int) -> net.SocketAddr:
+    unsafe:
+        return (wire.read_ptr(w.routes, index * ROW, 64) as *const net.SocketAddr).read()
+
+func parsed(text: wire.View) -> url.Url throws Error:
+    let empty = url.Span(start: 0, end: 0)
+    let nothing = url.Url(
+        secure: false,
+        kind: url.HostKind.name,
+        host: empty,
+        port: 0,
+        path: empty,
+        query: empty,
+        fragment: empty
+    )
+    let found = catch url.parse(text):
+        case _:
+            nothing
+    if !found.secure || found.kind != url.HostKind.name:
+        throw refusal.of(Reason.malformed)
+    return found
+
+// Accept an https URL with a DNS name and without a fragment.
+pub func check(text: wire.View) -> void throws Error:
+    let found = try parsed(text)
+    if found.query.end != text.len:
+        throw refusal.of(Reason.malformed)
+
+// Copy bytes that a library function takes as text. A final NUL is added on request.
+func text_of(value: wire.View, nul: Bool) -> String
+uses alloc, mem:
+    var size = value.len
+    if nul:
+        size += 1
+    var raw = core.make_u8(size)
+    for i in 0..<value.len:
+        raw[i] = wire.view_byte(value, i) as u8
+    unsafe:
+        let text = core.string_view_u8_unchecked(raw)
+        return core.string_copy(text)
+
+// Connect and finish the TLS handshake before the deadline.
+func connect(w: borrow Web, index: Int, name: borrow String) -> http.Session throws Error
+uses io, link:
+    var work = wire.allocate(poll.WORK_BYTES)
+    var socket = net.begin_connect(address_at(w, index))
+    let until = poll.now_ms(work) + TIMEOUT_MS as i64
+    var status = net.finish_connect(socket)
+    if status == net.CONNECTING:
+        poll.until(work, net.descriptor(socket), poll.WRITE, until)
+        status = net.finish_connect(socket)
+    if status != 0:
+        net.close(socket)
+        wire.close(work)
+        throw refusal.of(Reason.unavailable)
+    var line = transport.from_socket(socket)
+    status = transport.begin_tls(line, w.trust, name)
+    while status == 0:
+        let step = transport.handshake_step(line)
+        status = step.status
+        if status == 0 && step.interest == 0:
+            break
+        if status == 0:
+            status = poll.until(work, transport.descriptor(line), step.interest, until)
+    wire.close(work)
+    if status != 0:
+        transport.close(line)
+        throw refusal.of(Reason.unavailable)
+    let limits = http.Limits(head_bytes: 16384, body_bytes: MAX_PAGE, timeout_ms: TIMEOUT_MS)
+    let session = http.from_connected(line, limits)
+    if session.status != 0:
+        throw refusal.of(Reason.unavailable)
+    return session
+
+func find(w: borrow Web, name: wire.View, port: Int) -> Int throws Error:
+    for i in 0..<w.count:
+        if jose.same_kind(name_at(w, i), name) && net.port(address_at(w, i)) == port:
+            return i
+    throw refusal.of(Reason.provider)
+
+// Fetch a page into out and return its size. With a body the request is a POST of a form. The
+// authorization header may be empty. A host without a route and any status but 200 give the
+// reason provider.
+pub func fetch(
+    w: borrow Web,
+    text: wire.View,
+    body: borrow wire.Buffer,
+    size: Int,
+    authorization: borrow wire.Buffer,
+    header: Int,
+    out: inout wire.Buffer
+) -> Int throws Error
+uses alloc, io, link, mem:
+    let found = try parsed(text)
+    let index = try find(w, url.part(text, found.host), found.port)
+    var session = try connect(w, index, text_of(url.part(text, found.host), true))
+    defer:
+        http.close(session)
+    let authority = text_of(host.slice(text, found.host.start, found.path.start), false)
+    var target = "/"
+    if found.query.end > found.path.start:
+        target = text_of(host.slice(text, found.path.start, found.query.end), false)
+    var method = "GET"
+    if size > 0:
+        method = "POST"
+    var status = http.begin_request(session, method, target, authority, size, false)
+    if status == 0:
+        status = http.add_header(session, "Accept", "application/json")
+    if status == 0 && size > 0:
+        status = http.add_header(session, "Content-Type", "application/x-www-form-urlencoded")
+    if status == 0 && header > 0:
+        status = http.add_header_bytes(session, "Authorization", authorization, 0, header)
+    if status == 0:
+        status = http.send_head(session)
+    if status == 0 && size > 0:
+        status = http.send_body(session, body, 0, size)
+    if status == 0:
+        status = http.finish_body(session)
+    if status < 0:
+        throw refusal.of(Reason.unavailable)
+    let code = http.receive_response(session)
+    if code == msg.LIMIT:
+        throw refusal.of(Reason.limit)
+    if code < 0:
+        throw refusal.of(Reason.unavailable)
+    if code != 200:
+        throw refusal.of(Reason.provider)
+    let length = http.read_all(session, out, 0, wire.capacity(out))
+    if length == msg.LIMIT:
+        throw refusal.of(Reason.limit)
+    if length < 0:
+        throw refusal.of(Reason.unavailable)
+    return length
+
+// Append text as a form or query value: everything but letters, digits and -._~ is escaped.
+pub func escape(out: inout wire.Buffer, at: Int, value: wire.View) -> Int throws Error:
+    var pos = at
+    if !wire.valid_view(value) || !wire.fits(out, at, value.len):
+        throw refusal.of(Reason.limit)
+    for i in 0..<value.len:
+        let c = wire.view_byte(value, i)
+        if host.letter(c) || host.digit(c) || c == 45 || c == 46 || c == 95 || c == 126:
+            wire.put_byte(out, pos, c as u8)
+            pos += 1
+        else:
+            if !wire.fits(out, pos, 3):
+                throw refusal.of(Reason.limit)
+            wire.put_byte(out, pos, 37u8)
+            wire.put_byte(out, pos + 1, digit(c / 16))
+            wire.put_byte(out, pos + 2, digit(c % 16))
+            pos += 3
+    if !wire.fits(out, at, pos - at):
+        throw refusal.of(Reason.limit)
+    return pos
+
+func digit(value: Int) -> u8:
+    if value < 10:
+        return (48 + value) as u8
+    return (55 + value) as u8
+
+// Decode one parameter of a query into out and return its end, or -1 if it is absent. A name
+// that occurs twice is refused.
+pub func parameter(
+    query: borrow wire.Buffer,
+    size: Int,
+    name: borrow String,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int throws Error:
+    var head = msg.failed(0)
+    head.query = msg.Span(start: 0, size: size)
+    let found = msg.query_parameter(query, head, name, true, out, at)
+    if found == msg.NOT_FOUND:
+        return -1
+    if found == msg.LIMIT:
+        throw refusal.of(Reason.limit)
+    if found < 0:
+        throw refusal.of(Reason.malformed)
+    return at + found

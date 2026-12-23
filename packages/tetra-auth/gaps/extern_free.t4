@@ -1,0 +1,9 @@
+// Gap: C's free cannot be declared, because the name is reserved. A program that receives
+// malloc memory from a library must release it another way, such as realloc(memory, 0).
+module gaps.extern_free
+
+extern "C":
+    func free(memory: ptr) -> void
+
+func main() -> Int:
+    return 0

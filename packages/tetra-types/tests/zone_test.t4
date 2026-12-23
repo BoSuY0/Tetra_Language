@@ -1,0 +1,203 @@
+module tests.zone_test
+
+import lib.core.wire as wire
+import types.reject as reject
+import types.rfc3339 as rfc
+import types.time as time
+import types.zone as zone
+
+typealias Error = reject.Reject
+typealias Choice = zone.Choice
+
+const NEW_YORK: String = "EST5EDT,M3.2.0,M11.1.0"
+
+func same(out: borrow wire.Buffer, end: Int, want: borrow String) -> String:
+    if end == want.len && wire.equals_text(out, 0, want):
+        return "same"
+    return "different"
+
+func shown(z: borrow zone.Zone, value: zone.ZonedTime, want: borrow String) -> String throws Error
+uses io:
+    var out = wire.allocate(128)
+    defer:
+        wire.close(out)
+    let stamp = rfc.Stamp(instant: value.instant, offset: value.offset, known: true)
+    let end = try rfc.write_stamp(out, 0, stamp)
+    wire.put_byte(out, end, 32u8)
+    let last = try zone.write_abbreviation(z, value.instant, out, end + 1)
+    return same(out, last, want)
+
+func read_at(z: borrow zone.Zone, text: borrow String, want: borrow String) -> String throws Error
+uses io:
+    let stamp = try rfc.parse(wire.text_view(text))
+    let value = try zone.at(z, stamp.instant)
+    return try shown(z, value, want)
+
+// Resolve the wall clock of "...Z" text in the zone.
+func resolved(z: borrow zone.Zone, text: borrow String, choice: Choice, want: borrow String)
+-> String throws Error
+uses io:
+    let stamp = try rfc.parse(wire.text_view(text))
+    let wall = try time.to_local(stamp.instant, 0)
+    let value = try zone.resolve(z, wall, choice)
+    return try shown(z, value, want)
+
+func rule_at(rule: borrow String, text: borrow String, want: borrow String) -> String throws Error
+uses io:
+    var z = try zone.from_rule(wire.text_view(rule))
+    let result = catch read_at(z, text, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+    zone.close(z)
+    return result
+
+func rule(text: borrow String, instant: borrow String, want: borrow String) -> String
+uses io:
+    return catch rule_at(text, instant, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func wall_at(rule: borrow String, text: borrow String, choice: Choice, want: borrow String)
+-> String throws Error
+uses io:
+    var z = try zone.from_rule(wire.text_view(rule))
+    let result = catch resolved(z, text, choice, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+    zone.close(z)
+    return result
+
+func wall(text: borrow String, choice: Choice, want: borrow String) -> String
+uses io:
+    return catch wall_at(NEW_YORK, text, choice, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+test "a zone skips and repeats local times only as asked":
+    let gap = "2026-03-08T02:30:00Z"
+    expect wall(gap, Choice.refuse, "") == "skipped_local_time"
+    expect wall(gap, Choice.earlier, "2026-03-08T01:30:00-05:00 EST") == "same"
+    expect wall(gap, Choice.later, "2026-03-08T03:30:00-04:00 EDT") == "same"
+    expect wall(gap, Choice.compatible, "2026-03-08T03:30:00-04:00 EDT") == "same"
+    let twice = "2026-11-01T01:30:00Z"
+    expect wall(twice, Choice.refuse, "") == "repeated_local_time"
+    expect wall(twice, Choice.earlier, "2026-11-01T01:30:00-04:00 EDT") == "same"
+    expect wall(twice, Choice.later, "2026-11-01T01:30:00-05:00 EST") == "same"
+    expect wall(twice, Choice.compatible, "2026-11-01T01:30:00-04:00 EDT") == "same"
+
+test "a gap and an overlap have exact edges":
+    expect wall("2026-03-08T01:59:59Z", Choice.refuse, "2026-03-08T01:59:59-05:00 EST") == "same"
+    expect wall("2026-03-08T02:00:00Z", Choice.refuse, "") == "skipped_local_time"
+    expect wall("2026-03-08T02:59:59Z", Choice.refuse, "") == "skipped_local_time"
+    expect wall("2026-03-08T03:00:00Z", Choice.refuse, "2026-03-08T03:00:00-04:00 EDT") == "same"
+    expect wall("2026-11-01T00:59:59Z", Choice.refuse, "2026-11-01T00:59:59-04:00 EDT") == "same"
+    expect wall("2026-11-01T01:00:00Z", Choice.refuse, "") == "repeated_local_time"
+    expect wall("2026-11-01T01:59:59Z", Choice.refuse, "") == "repeated_local_time"
+    expect wall("2026-11-01T02:00:00Z", Choice.refuse, "2026-11-01T02:00:00-05:00 EST") == "same"
+
+// RFC 9636, sections 3.3 and 3.3.1: quoted names, hours beyond a day and all-year summer time.
+test "POSIX rules cover the RFC 9636 extensions":
+    let nuuk = "<-02>2<-01>,M3.5.0/-1,M10.5.0/0"
+    expect rule(nuuk, "2026-03-29T00:59:59Z", "2026-03-28T22:59:59-02:00 -02") == "same"
+    expect rule(nuuk, "2026-03-29T01:00:00Z", "2026-03-29T00:00:00-01:00 -01") == "same"
+    let israel = "IST-2IDT,M3.4.4/26,M10.5.0"
+    expect rule(israel, "2026-03-26T23:59:59Z", "2026-03-27T01:59:59+02:00 IST") == "same"
+    expect rule(israel, "2026-03-27T00:00:00Z", "2026-03-27T03:00:00+03:00 IDT") == "same"
+    let always = "XXX3EDT4,0/0,J365/23"
+    expect rule(always, "2026-01-01T03:59:59Z", "2025-12-31T23:59:59-04:00 EDT") == "same"
+    expect rule(always, "2026-01-01T04:00:00Z", "2026-01-01T00:00:00-04:00 EDT") == "same"
+    expect rule(always, "2026-07-01T00:00:00Z", "2026-06-30T20:00:00-04:00 EDT") == "same"
+    let south = "AEST-10AEDT,M10.1.0,M4.1.0/3"
+    expect rule(south, "2026-01-01T00:00:00Z", "2026-01-01T11:00:00+11:00 AEDT") == "same"
+    expect rule(south, "2026-07-01T00:00:00Z", "2026-07-01T10:00:00+10:00 AEST") == "same"
+    let julian = "AAA0BBB,J60/0,J61/0"
+    expect rule(julian, "2024-03-01T00:00:00Z", "2024-03-01T01:00:00+01:00 BBB") == "same"
+    expect rule(julian, "2023-03-01T00:00:00Z", "2023-03-01T01:00:00+01:00 BBB") == "same"
+    expect rule(julian, "2024-02-29T00:00:00Z", "2024-02-29T00:00:00Z AAA") == "same"
+
+test "POSIX rules refuse malformed text":
+    expect rule("", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("ES5", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,M3.2.0", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,M3.2.7,M11.1.0", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,M13.2.0,M11.1.0", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,M3-2-0,M11.1.0", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,M3.2.0,M11.1.0x", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("<EST5", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST25", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect rule("EST5EDT,J0,J365", "2026-01-01T00:00:00Z", "") == "malformed"
+
+func filed(name: borrow String, text: borrow String, choice: Choice, civil: Bool,
+    want: borrow String) -> String throws Error
+uses alloc, io, mem:
+    var z = try zone.open(wire.text_view(name))
+    if civil:
+        let local = catch resolved(z, text, choice, want):
+            case reject.Reject.because(why):
+                reject.name(why)
+        zone.close(z)
+        return local
+    let result = catch read_at(z, text, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+    zone.close(z)
+    return result
+
+func file(name: borrow String, text: borrow String, want: borrow String) -> String
+uses alloc, io, mem:
+    return catch filed(name, text, Choice.refuse, false, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func file_wall(name: borrow String, text: borrow String, choice: Choice, want: borrow String)
+-> String
+uses alloc, io, mem:
+    return catch filed(name, text, choice, true, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+// The Honolulu readings are the worked examples of RFC 9636, appendix B.2.
+test "system zone files give historical and future offsets":
+    let honolulu = "Pacific/Honolulu"
+    expect file(honolulu, "1933-05-04T12:00:00Z", "1933-05-04T02:30:00-09:30 HDT") == "same"
+    expect file(honolulu, "2019-01-01T00:00:00Z", "2018-12-31T14:00:00-10:00 HST") == "same"
+    expect file("Europe/Kyiv", "2026-12-22T10:00:00Z", "2026-12-22T12:00:00+02:00 EET") == "same"
+    expect file("Europe/Kyiv", "2999-07-01T10:00:00Z", "2999-07-01T13:00:00+03:00 EEST") == "same"
+    let nepal = "2026-01-01T05:45:00+05:45 +0545"
+    expect file("Asia/Kathmandu", "2026-01-01T00:00:00Z", nepal) == "same"
+    expect file("UTC", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z UTC") == "same"
+    let samoa = "Pacific/Apia"
+    expect file_wall(samoa, "2011-12-30T12:00:00Z", Choice.refuse, "") == "skipped_local_time"
+    let after = "2011-12-31T12:00:00+14:00 +14"
+    expect file_wall(samoa, "2011-12-30T12:00:00Z", Choice.compatible, after) == "same"
+    let kyiv = "2026-10-25T03:30:00Z"
+    expect file_wall("Europe/Kyiv", kyiv, Choice.refuse, "") == "repeated_local_time"
+    expect file_wall("Europe/Kyiv", kyiv, Choice.later, "2026-10-25T03:30:00+02:00 EET") == "same"
+
+test "zone names cannot leave the database":
+    expect file("../../../etc/passwd", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect file("/etc/localtime", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect file("Europe//Kyiv", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect file("Europe/", "2026-01-01T00:00:00Z", "") == "malformed"
+    expect file("Europe/Nowhere", "2026-01-01T00:00:00Z", "") == "unavailable"
+    expect file("Europe", "2026-01-01T00:00:00Z", "") == "unavailable"
+    expect file("tzdata", "2026-01-01T00:00:00Z", "") == "unavailable"
+
+func bytes_refused(text: borrow String) -> String
+uses io:
+    return catch opened(text):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func opened(text: borrow String) -> String throws Error
+uses io:
+    var z = try zone.from_bytes(wire.text_view(text))
+    zone.close(z)
+    return "accepted"
+
+test "damaged zone bytes are refused":
+    expect bytes_refused("") == "malformed"
+    expect bytes_refused("TZif2") == "malformed"
+    expect bytes_refused("not a zone file, but long enough for a header") == "malformed"

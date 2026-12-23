@@ -1,0 +1,315 @@
+module tests.text_test
+
+import lib.core.wire as wire
+import types.email as email
+import types.host as host
+import types.reject as reject
+import types.slug as slug
+import types.time as time
+import types.url as url
+import types.uuid as uuid
+
+typealias Error = reject.Reject
+
+func view(text: borrow String) -> wire.View:
+    return wire.text_view(text)
+
+func uuid_text(text: borrow String, want: borrow String) -> String throws Error
+uses io:
+    let id = try uuid.parse(view(text))
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    let end = try uuid.write(out, 0, id)
+    let last = try uuid.write_bytes(out, end, id)
+    let back = try uuid.read_bytes(out, end)
+    if last != 52 || uuid.compare(id, back) != 0 || end != 36 || !wire.equals_text(out, 0, want):
+        return "different"
+    return "same"
+
+func id_reads(text: borrow String, want: borrow String) -> String
+uses io:
+    return catch uuid_text(text, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func id_time(text: borrow String) -> i64 throws Error:
+    let id = try uuid.parse(view(text))
+    let at = try uuid.created(id)
+    return time.unix_millis(at)
+
+// RFC 9562, appendices A.3 and A.6.
+test "UUID vectors of RFC 9562 round trip":
+    let four = "919108f7-52d1-4320-9bac-f847db4148a8"
+    expect id_reads("919108f7-52d1-4320-9bac-f847db4148a8", four) == "same"
+    let seven = "017F22E2-79B0-7CC3-98C4-DC0C0C07398F"
+    expect id_reads(seven, "017f22e2-79b0-7cc3-98c4-dc0c0c07398f") == "same"
+    let millis = catch id_time(seven):
+        case _:
+            0i64
+    expect millis == 1645557742000i64
+    let no_time = catch id_time(four):
+        case _:
+            -7i64
+    expect no_time == -7i64
+
+test "UUID parsing refuses other forms and versions":
+    expect id_reads("", "") == "malformed"
+    expect id_reads("919108f752d143209bacf847db4148a8", "") == "malformed"
+    expect id_reads("{919108f7-52d1-4320-9bac-f847db4148a8}", "") == "malformed"
+    expect id_reads("919108f7-52d1-4320-9bac-f847db4148ag", "") == "malformed"
+    expect id_reads("919108f7-52d1-4320-9bac-f847db4148a", "") == "malformed"
+    expect id_reads("00000000-0000-0000-0000-000000000000", "") == "malformed"
+    // RFC 9562, appendix A.1: a version 1 UUID.
+    expect id_reads("C232AB00-9414-11EC-B3C8-9F6BDECED846", "") == "malformed"
+    // Version 4 with the wrong variant.
+    expect id_reads("919108f7-52d1-4320-cbac-f847db4148a8", "") == "malformed"
+
+func ordered(count: Int) -> Int throws Error
+uses io:
+    var source = uuid.generator()
+    let now = try time.from_unix(1645557742i64, 5000000)
+    let earlier = try time.from_unix(1645557741i64, 0)
+    var before = try uuid.ordered(source, now)
+    if uuid.version(before) != 7:
+        return 1
+    for i in 0..<count:
+        var at = now
+        // A clock step back must not break the order.
+        if i % 3 == 0:
+            at = earlier
+        let next = try uuid.ordered(source, at)
+        if uuid.compare(before, next) >= 0:
+            return 2
+        before = next
+    let made = try uuid.created(before)
+    if time.unix_millis(made) <= time.unix_millis(now):
+        return 3
+    let a = try uuid.random()
+    let b = try uuid.random()
+    if uuid.version(a) != 4 || uuid.compare(a, b) == 0:
+        return 4
+    return 0
+
+test "UUID version 7 stays ordered within a millisecond and over a clock step":
+    let result = catch ordered(20000):
+        case _:
+            -1
+    expect result == 0
+
+func slugged(text: borrow String, limit: Int, want: borrow String) -> String throws Error
+uses io:
+    var out = wire.allocate(128)
+    defer:
+        wire.close(out)
+    let end = try slug.write(out, 0, view(text), limit)
+    if !slug.valid(wire.view(out, 0, end)):
+        return "invalid"
+    if end != want.len || !wire.equals_text(out, 0, want):
+        return "different"
+    return "same"
+
+func slugs(text: borrow String, limit: Int, want: borrow String) -> String
+uses io:
+    return catch slugged(text, limit, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+test "slugs fold accents, join words and stop at the limit":
+    expect slugs("  Hello,  World! 42 ", 64, "hello-world-42") == "same"
+    expect slugs("Crème Brûlée & Œuvre", 64, "creme-brulee-oeuvre") == "same"
+    expect slugs("Straße Łódź Ångström", 64, "strasse-lodz-angstrom") == "same"
+    expect slugs("don't", 64, "dont") == "same"
+    expect slugs("one two three", 7, "one-two") == "same"
+    expect slugs("one two three", 8, "one-two") == "same"
+    expect slugs("one two three", 4, "one") == "same"
+    expect slugs("日本 2026", 64, "2026") == "same"
+    expect slugs("日本", 64, "") == "malformed"
+    expect slugs("---", 64, "") == "malformed"
+    expect slugs("\xff", 64, "") == "malformed"
+    expect slugs("a", 0, "") == "too_long"
+
+// Examples of the table in Cabinet of Ministers of Ukraine resolution 55, 27 January 2010.
+test "slugs follow the official Ukrainian table":
+    expect slugs("Згурський", 64, "zghurskyi") == "same"
+    expect slugs("Єнакієве Гаєвич", 64, "yenakiieve-haievych") == "same"
+    expect slugs("Їжакевич Кадиївка", 64, "yizhakevych-kadyivka") == "same"
+    expect slugs("Йосипівка Стрий", 64, "yosypivka-stryi") == "same"
+    expect slugs("Щербухи Гоща", 64, "shcherbukhy-hoshcha") == "same"
+    expect slugs("Юрій Корюківка", 64, "yurii-koriukivka") == "same"
+    expect slugs("Яготин Феодосія", 64, "yahotyn-feodosiia") == "same"
+    expect slugs("Ґалаґан Русь п'ять", 64, "galagan-rus-piat") == "same"
+
+test "slug validity is exact":
+    expect slug.valid(view("a-1"))
+    expect !slug.valid(view(""))
+    expect !slug.valid(view("-a"))
+    expect !slug.valid(view("a-"))
+    expect !slug.valid(view("a--b"))
+    expect !slug.valid(view("A"))
+    expect !slug.valid(view("a_b"))
+
+func mail(text: borrow String, want: borrow String) -> String
+uses io:
+    return catch mailed(text, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func mailed(text: borrow String, want: borrow String) -> String throws Error
+uses io:
+    var out = wire.allocate(256)
+    defer:
+        wire.close(out)
+    let end = try email.write(out, 0, view(text))
+    if end != want.len || !wire.equals_text(out, 0, want):
+        return "different"
+    return "same"
+
+test "email accepts dot-atoms and host names":
+    expect mail("a@b.co", "a@b.co") == "same"
+    expect mail("First.Last+tag@Example.COM", "First.Last+tag@example.com") == "same"
+    expect mail("o'neil/x=y@xn--e1afmkfd.xn--j1amh", "o'neil/x=y@xn--e1afmkfd.xn--j1amh") == "same"
+
+test "email refuses ambiguous and oversized addresses":
+    expect mail("", "") == "malformed"
+    expect mail("plain", "") == "malformed"
+    expect mail("@example.com", "") == "malformed"
+    expect mail("a@", "") == "malformed"
+    expect mail("a@b@example.com", "") == "malformed"
+    expect mail("a@localhost", "") == "malformed"
+    expect mail("a@127.0.0.1", "") == "malformed"
+    expect mail("a@[127.0.0.1]", "") == "malformed"
+    expect mail(".a@example.com", "") == "malformed"
+    expect mail("a.@example.com", "") == "malformed"
+    expect mail("a..b@example.com", "") == "malformed"
+    expect mail("\"a b\"@example.com", "") == "malformed"
+    expect mail("a@example.com\r\nBcc: x@y.z", "") == "malformed"
+    expect mail("a@-example.com", "") == "malformed"
+    expect mail("a@example..com", "") == "malformed"
+    expect mail("a@example.com.", "") == "malformed"
+    expect mail("a<b@example.com", "") == "malformed"
+    expect mail("0123456789012345678901234567890123456789012345678901234567890123@a.bc",
+        "0123456789012345678901234567890123456789012345678901234567890123@a.bc") == "same"
+    expect mail("01234567890123456789012345678901234567890123456789012345678901234@a.bc", "") ==
+        "too_long"
+
+func link(text: borrow String) -> String:
+    return catch linked(text):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func linked(text: borrow String) -> String throws Error:
+    let u = try url.parse(view(text))
+    match u.kind:
+        case url.HostKind.ipv4:
+            return "ipv4"
+        case url.HostKind.ipv6:
+            return "ipv6"
+        case _:
+            if u.secure:
+                return "https"
+            return "http"
+
+func piece(text: borrow String, which: Int, want: borrow String) -> Bool throws Error:
+    let whole = view(text)
+    let u = try url.parse(whole)
+    var span = u.host
+    if which == 1:
+        span = u.path
+    if which == 2:
+        span = u.query
+    if which == 3:
+        span = u.fragment
+    let part = url.part(whole, span)
+    if part.len != want.len:
+        return false
+    for i in 0..<want.len:
+        if wire.view_byte(part, i) != want[i] as Int:
+            return false
+    return true
+
+func pieces(text: borrow String, which: Int, want: borrow String) -> Bool:
+    return catch piece(text, which, want):
+        case _:
+            false
+
+func port(text: borrow String) -> Int throws Error:
+    let u = try url.parse(view(text))
+    return u.port
+
+func ports(text: borrow String) -> Int:
+    return catch port(text):
+        case _:
+            -1
+
+test "URLs split into exact parts":
+    let full = "https://Example.com:8443/a/b;c=1/%7Euser?q=1/2?&x=%20#top/?"
+    expect link(full) == "https"
+    expect pieces(full, 0, "Example.com")
+    expect pieces(full, 1, "/a/b;c=1/%7Euser")
+    expect pieces(full, 2, "q=1/2?&x=%20")
+    expect pieces(full, 3, "top/?")
+    expect ports(full) == 8443
+    expect ports("https://a.bc") == 443
+    expect ports("HTTP://a.bc?x") == 80
+    expect pieces("http://a.bc?x", 1, "")
+    expect pieces("http://a.bc?x", 2, "x")
+    expect link("http://localhost/") == "http"
+    expect link("http://127.0.0.1:80/") == "ipv4"
+    expect link("http://[2001:db8::1]:80/") == "ipv6"
+    expect pieces("http://[::1]/", 0, "::1")
+
+test "URLs refuse forms that parsers disagree on":
+    expect link("") == "malformed"
+    expect link("//a.bc") == "malformed"
+    expect link("ftp://a.bc") == "malformed"
+    expect link("javascript:alert(1)") == "malformed"
+    expect link("https:/a.bc") == "malformed"
+    expect link("https://") == "malformed"
+    expect link("https://user@a.bc") == "unsupported"
+    expect link("https://good.com@evil.com/") == "unsupported"
+    expect link("https://good.com\\@evil.com/") == "unsupported"
+    expect link("https://good.com\\.evil.com/") == "malformed"
+    expect link("https://a.bc:") == "malformed"
+    expect link("https://a.bc:0") == "malformed"
+    expect link("https://a.bc:65536") == "out_of_range"
+    expect link("https://a.bc:80x") == "malformed"
+    expect link("https://127.1") == "malformed"
+    expect link("https://0x7f.0.0.1") == "malformed"
+    expect link("https://127.0.0x1") == "malformed"
+    expect link("https://2130706433") == "malformed"
+    expect link("https://127.0.0.01") == "malformed"
+    expect link("https://1.2.3.256") == "malformed"
+    expect link("https://[::1") == "malformed"
+    expect link("https://[::1]x") == "malformed"
+    expect link("https://[fe80::1%25eth0]") == "malformed"
+    expect link("https://a.bc/ b") == "malformed"
+    expect link("https://a.bc/\r\nx") == "malformed"
+    expect link("https://a.bc/%2") == "malformed"
+    expect link("https://a.bc/%zz") == "malformed"
+    expect link("https://a.bc/é") == "malformed"
+    expect link("https://a.bc/#a#b") == "malformed"
+    expect link("https://ex_ample.com/") == "malformed"
+
+func six(text: borrow String, high: u64, low: u64) -> Bool:
+    let address = host.ipv6(view(text))
+    return address.valid && address.high == high && address.low == low
+
+// RFC 4291, section 2.2.
+test "IPv6 text follows RFC 4291":
+    expect six("2001:DB8:0:0:8:800:200C:417A", 0x20010db800000000u64, 0x80800200c417au64)
+    expect six("2001:DB8::8:800:200C:417A", 0x20010db800000000u64, 0x80800200c417au64)
+    expect six("FF01::101", 0xff01000000000000u64, 0x101u64)
+    expect six("::1", 0u64, 1u64)
+    expect six("::", 0u64, 0u64)
+    expect six("::13.1.68.3", 0u64, 0xd014403u64)
+    expect six("::FFFF:129.144.52.38", 0u64, 0xffff81903426u64)
+    expect six("1::", 0x1000000000000u64, 0u64)
+    expect !six("1:2:3:4:5:6:7", 0u64, 0u64)
+    expect !six("1:2:3:4:5:6:7:8:9", 0u64, 0u64)
+    expect !six("1::2::3", 0u64, 0u64)
+    expect !six(":1:2:3:4:5:6:7", 0u64, 0u64)
+    expect !six("1:2:3:4:5:6:7:", 0u64, 0u64)
+    expect !six("12345::", 0u64, 0u64)
+    expect !six("1:2:3:4:5:6:7::8", 0u64, 0u64)
+    expect !six("::1.2.3", 0u64, 0u64)

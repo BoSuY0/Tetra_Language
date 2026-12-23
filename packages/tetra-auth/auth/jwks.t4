@@ -1,0 +1,298 @@
+// JSON Web Key Sets, RFC 7517 and RFC 8037, and a cache that follows key rotation.
+module auth.jwks
+
+import auth.base64url as b64
+import auth.crypto as crypto
+import auth.doc as doc
+import auth.keys as keys
+import auth.jwt as jwt
+import auth.refusal as refusal
+import lib.core.json.codec as json
+import lib.core.wire as wire
+
+// Keys of one issuer. Fetching stays with the caller: ask due or may_retry, fetch the
+// document, then call accept or failed. One owner may use a cache at a time.
+pub struct Cache:
+    ring: keys.Ring
+    loaded: Bool
+    fetched: i64
+    tried: i64
+    fresh: i64
+    stale: i64
+    pause: i64
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+pub const MAX_BYTES: Int = 65536
+const MAX_VALUES: Int = 2048
+
+// Decode one member into out. Return its end, or refuse a missing or wrong value.
+func octets(d: inout doc.Doc, object: Int, name: borrow String, out: inout wire.Buffer, at: Int)
+-> Int throws Error:
+    let value = try doc.member(d, object, name)
+    if value < 0:
+        throw refusal.of(Reason.malformed)
+    return try b64.decode(try doc.text(d, value), out, at)
+
+func says(d: inout doc.Doc, object: Int, name: borrow String, want: borrow String, absent: Bool)
+-> Bool throws Error:
+    let value = try doc.member(d, object, name)
+    if value < 0:
+        return absent
+    return doc.same(try doc.text(d, value), wire.text_view(want))
+
+// Whether the key may check signatures according to use and key_ops.
+func for_signatures(d: inout doc.Doc, object: Int) -> Bool throws Error:
+    if !(try says(d, object, "use", "sig", true)):
+        return false
+    let uses_at = try doc.member(d, object, "key_ops")
+    if uses_at < 0:
+        return true
+    var item = doc.next_item(d, uses_at, uses_at)
+    while item >= 0:
+        if doc.same(try doc.text(d, item), wire.text_view("verify")):
+            return true
+        item = doc.next_item(d, uses_at, item)
+    return false
+
+// Build one public key, or return no key for a kind this package does not support.
+func read_key(d: inout doc.Doc, object: Int, work: inout wire.Buffer) -> crypto.Key throws Error
+uses io, link:
+    if try says(d, object, "kty", "OKP", false):
+        if !(try says(d, object, "crv", "Ed25519", false)):
+            return crypto.no_key()
+        let end = try octets(d, object, "x", work, 0)
+        return try crypto.ed25519_public(wire.view(work, 0, end))
+    if try says(d, object, "kty", "EC", false):
+        if !(try says(d, object, "crv", "P-256", false)):
+            return crypto.no_key()
+        let middle = try octets(d, object, "x", work, 0)
+        let end = try octets(d, object, "y", work, middle)
+        return try crypto.p256_public(
+            wire.view(work, 0, middle),
+            wire.view(work, middle, end - middle)
+        )
+    if try says(d, object, "kty", "RSA", false):
+        let middle = try octets(d, object, "n", work, 0)
+        let end = try octets(d, object, "e", work, middle)
+        return try crypto.rsa_public(
+            wire.view(work, 0, middle),
+            wire.view(work, middle, end - middle)
+        )
+    return crypto.no_key()
+
+// Add the key of one JWK to the ring. Return false for a key that was left out.
+func add_key(d: inout doc.Doc, object: Int, ring: inout keys.Ring, work: inout wire.Buffer)
+-> Bool throws Error
+uses io, link:
+    // A published private or symmetric key means the set cannot be trusted at all.
+    if try doc.member(d, object, "d") >= 0 || try doc.member(d, object, "k") >= 0:
+        throw refusal.of(Reason.weak_key)
+    if !(try for_signatures(d, object)):
+        return false
+    var key = catch read_key(d, object, work):
+        case _:
+            crypto.no_key()
+    if !crypto.present(key):
+        return false
+    let right = catch says(d, object, "alg", jwt.name(crypto.algorithm_of(key)), true):
+        case _:
+            false
+    let id = catch doc.member(d, object, "kid"):
+        case _:
+            -1
+    let named = catch identified(d, id):
+        case _:
+            false
+    if !right || !named:
+        crypto.release(key)
+        return false
+    let added = catch bind(d, id, ring, key):
+        case _:
+            false
+    if !added:
+        crypto.release(key)
+        throw refusal.of(Reason.malformed)
+    return true
+
+// Whether the ID can name a key in a ring.
+func identified(d: inout doc.Doc, id: Int) -> Bool throws Error:
+    let size = (try doc.text(d, id)).len
+    return size > 0 && size <= keys.MAX_ID
+
+func bind(d: inout doc.Doc, id: Int, ring: inout keys.Ring, key: crypto.Key) -> Bool
+throws Error:
+    try keys.add(ring, try doc.text(d, id), key)
+    return true
+
+// Read a set of at most 64 KiB. A key is left out if it is for encryption, of an unsupported
+// kind or size, damaged, without an ID of 1 to 128 bytes, or named for an algorithm that does
+// not fit its kind.
+// A repeated ID, more than 32 usable keys or a published private key refuses the whole set.
+pub func parse(text: wire.View) -> keys.Ring throws Error
+uses io, link:
+    if text.len > MAX_BYTES:
+        throw refusal.of(Reason.limit)
+    var d = try doc.open(MAX_BYTES, MAX_VALUES)
+    var work = wire.allocate(doc.MAX_TEXT * 2)
+    defer:
+        doc.close(d)
+        wire.close(work)
+    if work.status != 0:
+        throw refusal.of(Reason.unavailable)
+    try doc.load(d, text)
+    let list = try doc.member(d, 0, "keys")
+    if list < 0 || doc.kind(d, list) != json.ARRAY:
+        throw refusal.of(Reason.malformed)
+    var ring = try keys.open()
+    let done = catch fill(d, list, ring, work):
+        case refusal.Refusal.because(why):
+            try dropped(ring, why)
+    return ring
+
+func dropped(ring: inout keys.Ring, why: Reason) -> Bool throws Error
+uses io, link:
+    keys.close(ring)
+    throw refusal.of(why)
+
+func fill(d: inout doc.Doc, list: Int, ring: inout keys.Ring, work: inout wire.Buffer) -> Bool
+throws Error
+uses io, link:
+    var item = doc.next_item(d, list, list)
+    while item >= 0:
+        try add_key(d, item, ring, work)
+        item = doc.next_item(d, list, item)
+    return true
+
+// Write the public halves of every key in the ring as a set to publish. Return the end offset.
+pub func write(ring: borrow keys.Ring, out: inout wire.Buffer, at: Int) -> Int throws Error
+uses io, link:
+    var pos = try put(out, at, wire.text_view("{\"keys\":["))
+    var raw = wire.allocate(1024)
+    var text = wire.allocate(1024)
+    defer:
+        wire.close(raw)
+        wire.close(text)
+    for i in 0..<keys.count(ring):
+        if i > 0:
+            pos = try put(out, pos, wire.text_view(","))
+        pos = try write_key(try keys.at(ring, i), keys.id_at(ring, i), raw, text, out, pos)
+    return try put(out, pos, wire.text_view("]}"))
+
+func put(out: inout wire.Buffer, at: Int, value: wire.View) -> Int throws Error:
+    if !wire.put_view(out, at, value):
+        throw refusal.of(Reason.limit)
+    return at + value.len
+
+func write_key(
+    key: crypto.Key,
+    id: wire.View,
+    raw: inout wire.Buffer,
+    text: inout wire.Buffer,
+    out: inout wire.Buffer,
+    at: Int
+) -> Int throws Error
+uses io, link:
+    let size = try crypto.public_bytes(key, raw, 0)
+    let algorithm = crypto.algorithm_of(key)
+    var w = try doc.writer(2048)
+    defer:
+        doc.finish(w)
+    if algorithm == crypto.Algorithm.rs256:
+        doc.put(w, "kty", wire.text_view("RSA"))
+        try number(w, "n", wire.view(raw, 4, size - 4), text)
+        var first = 0
+        while first < 3 && wire.byte_at(raw, first) == 0:
+            first += 1
+        try number(w, "e", wire.view(raw, first, 4 - first), text)
+    else:
+        if algorithm == crypto.Algorithm.es256:
+            doc.put(w, "kty", wire.text_view("EC"))
+            doc.put(w, "crv", wire.text_view("P-256"))
+            try number(w, "y", wire.view(raw, 32, 32), text)
+        else:
+            doc.put(w, "kty", wire.text_view("OKP"))
+            doc.put(w, "crv", wire.text_view("Ed25519"))
+        try number(w, "x", wire.view(raw, 0, 32), text)
+    doc.put(w, "kid", id)
+    doc.put(w, "alg", wire.text_view(jwt.name(algorithm)))
+    doc.put(w, "use", wire.text_view("sig"))
+    return try put(out, at, try doc.object(w))
+
+func number(w: inout doc.Writer, name: borrow String, value: wire.View, text: inout wire.Buffer)
+-> void throws Error:
+    let end = try b64.encode(value, text, 0)
+    doc.put(w, name, wire.view(text, 0, end))
+
+// Refresh after fresh seconds, stop trusting keys that could not be refreshed after stale
+// seconds, and leave at least pause seconds between two tries.
+pub func cache(fresh: Int, stale: Int, pause: Int) -> Cache throws Error
+uses io:
+    if pause < 1 || fresh < pause || stale < fresh || stale > 604800:
+        throw refusal.of(Reason.limit)
+    return Cache(
+        ring: try keys.open(),
+        loaded: false,
+        fetched: 0i64,
+        tried: 0i64,
+        fresh: fresh as i64,
+        stale: stale as i64,
+        pause: pause as i64,
+    )
+
+// A closed cache, for example as a placeholder.
+pub func absent() -> Cache:
+    return Cache(
+        ring: keys.absent(),
+        loaded: false,
+        fetched: 0i64,
+        tried: 0i64,
+        fresh: 0i64,
+        stale: 0i64,
+        pause: 0i64,
+    )
+
+pub func close(c: inout Cache) -> void
+uses io, link:
+    keys.close(c.ring)
+    c.loaded = false
+
+// Whether a fetch may start now. It stops a flood of unknown key IDs or a broken issuer from
+// causing a flood of requests.
+pub func may_retry(c: borrow Cache, now: i64) -> Bool:
+    return c.tried == 0i64 || now >= c.tried + c.pause || now < c.tried
+
+// Whether the keys are missing or old and a fetch may start now.
+pub func due(c: borrow Cache, now: i64) -> Bool:
+    return (!c.loaded || now >= c.fetched + c.fresh || now < c.fetched) && may_retry(c, now)
+
+// Note a fetch that brought no document. The old keys stay until they are stale.
+pub func failed(c: inout Cache, now: i64) -> void:
+    c.tried = now
+
+// Replace all keys at once by a fetched document. Keys that are no longer listed stop working
+// now. A refused document changes nothing but the time of the next try.
+pub func accept(c: inout Cache, text: wire.View, now: i64) -> void throws Error
+uses io, link:
+    c.tried = now
+    var ring = try parse(text)
+    if keys.count(ring) == 0:
+        keys.close(ring)
+        throw refusal.of(Reason.unknown_key)
+    keys.close(c.ring)
+    c.ring = ring
+    c.loaded = true
+    c.fetched = now
+
+pub func usable(c: borrow Cache, now: i64) -> Bool:
+    return c.loaded && now < c.fetched + c.stale
+
+// Check a token with the cached keys. The refusal unknown_key asks for a fetch if may_retry
+// allows one: the issuer may have a new key.
+pub func verify(c: borrow Cache, v: inout jwt.Verifier, token: wire.View, now: i64) -> void
+throws Error
+uses io, link:
+    if !usable(c, now):
+        throw refusal.of(Reason.unavailable)
+    try jwt.verify(v, c.ring, token, now)

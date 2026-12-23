@@ -1,0 +1,182 @@
+module tests.time_test
+
+import lib.core.wire as wire
+import types.reject as reject
+import types.rfc3339 as rfc
+import types.time as time
+
+typealias Error = reject.Reject
+
+func moment(text: borrow String) -> time.Moment throws Error:
+    let stamp = try rfc.parse(wire.text_view(text))
+    return stamp.instant
+
+func seconds_in(text: borrow String) -> i64 throws Error:
+    let instant = try moment(text)
+    return time.unix_seconds(instant)
+
+func seconds(text: borrow String) -> i64:
+    return catch seconds_in(text):
+        case _:
+            -1i64
+
+func checked(text: borrow String, leap: rfc.LeapSecond, want: borrow String)
+-> String throws Error
+uses io:
+    let stamp = try rfc.parse_leap(wire.text_view(text), leap)
+    var out = wire.allocate(64)
+    defer:
+        wire.close(out)
+    let end = try rfc.write_stamp(out, 0, stamp)
+    if end == want.len && wire.equals_text(out, 0, want):
+        return "same"
+    return "different"
+
+func reads(text: borrow String, want: borrow String) -> String
+uses io:
+    return catch checked(text, rfc.LeapSecond.refuse, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+func leaps(text: borrow String, want: borrow String) -> String
+uses io:
+    return catch checked(text, rfc.LeapSecond.next_day, want):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+// RFC 3339, section 5.8.
+test "RFC 3339 examples keep their instant and offset":
+    expect reads("1985-04-12T23:20:50.52Z", "1985-04-12T23:20:50.52Z") == "same"
+    expect seconds("1985-04-12T23:20:50.52Z") == 482196050i64
+    expect reads("1996-12-19T16:39:57-08:00", "1996-12-19T16:39:57-08:00") == "same"
+    expect seconds("1996-12-19T16:39:57-08:00") == seconds("1996-12-20T00:39:57Z")
+    expect reads("1937-01-01T12:00:27.87+00:20", "1937-01-01T12:00:27.87+00:20") == "same"
+    expect reads("1990-12-31T23:59:60Z", "") == "unsupported"
+    expect leaps("1990-12-31T23:59:60Z", "1991-01-01T00:00:00Z") == "same"
+    expect leaps("1990-12-31T15:59:60-08:00", "1990-12-31T16:00:00-08:00") == "same"
+
+test "RFC 3339 keeps an unknown offset and lower case":
+    expect reads("1985-04-12t23:20:50z", "1985-04-12T23:20:50Z") == "same"
+    expect reads("1985-04-12T23:20:50-00:00", "1985-04-12T23:20:50-00:00") == "same"
+    expect reads("1985-04-12T23:20:50+00:00", "1985-04-12T23:20:50Z") == "same"
+    expect reads("0000-01-01T00:00:00Z", "0000-01-01T00:00:00Z") == "same"
+    let end = "9999-12-31T23:59:59.999999999Z"
+    expect reads(end, end) == "same"
+
+test "RFC 3339 refuses malformed and impossible times":
+    expect reads("", "") == "malformed"
+    expect reads("1985-04-12 23:20:50Z", "") == "malformed"
+    expect reads("1985-4-12T23:20:50Z", "") == "malformed"
+    expect reads("1985-04-12T23:20Z", "") == "malformed"
+    expect reads("1985-04-12T23:20:50", "") == "malformed"
+    expect reads("1985-04-12T23:20:50.Z", "") == "malformed"
+    expect reads("1985-04-12T23:20:50Z ", "") == "malformed"
+    expect reads("1985-04-12T23:20:50+0100", "") == "malformed"
+    expect reads("1985-04-12T23:20:50+01:00x", "") == "malformed"
+    expect reads("1985-02-29T00:00:00Z", "") == "out_of_range"
+    expect reads("1985-13-01T00:00:00Z", "") == "out_of_range"
+    expect reads("1985-04-12T24:00:00Z", "") == "out_of_range"
+    expect reads("1985-04-12T23:60:00Z", "") == "out_of_range"
+    expect reads("1985-04-12T23:59:61Z", "") == "out_of_range"
+    expect reads("1985-04-12T23:20:50+24:00", "") == "out_of_range"
+    expect reads("0000-01-01T00:00:00+01:00", "") == "out_of_range"
+    expect reads("9999-12-31T23:59:59-00:01", "") == "out_of_range"
+    expect reads("1985-04-12T23:20:50.1234567891Z", "") == "inexact"
+    expect reads("1985-04-12T23:20:50.1234567890Z", "1985-04-12T23:20:50.123456789Z") == "same"
+    expect leaps("1990-12-30T23:59:60Z", "") == "out_of_range"
+    expect leaps("1990-12-31T22:59:60Z", "") == "out_of_range"
+
+func day_text(year: Int, month: Int, day: Int, months: Int, days: Int, want: borrow String)
+-> Bool throws Error
+uses io:
+    let start = try time.date(year, month, day)
+    let moved = try time.add_months(start, months)
+    let last = try time.add_days(moved, days)
+    let goal = try rfc.parse_date(wire.text_view(want))
+    return time.compare_dates(last, goal) == 0
+
+func moves(year: Int, month: Int, day: Int, months: Int, days: Int, want: borrow String) -> Bool
+uses io:
+    return catch day_text(year, month, day, months, days, want):
+        case _:
+            false
+
+test "dates add days and months and clamp to short months":
+    expect moves(2026, 1, 31, 1, 0, "2026-02-28")
+    expect moves(2024, 1, 31, 1, 0, "2024-02-29")
+    expect moves(2024, 2, 29, 12, 0, "2025-02-28")
+    expect moves(2024, 3, 31, -13, 0, "2023-02-28")
+    expect moves(2024, 2, 28, 0, 2, "2024-03-01")
+    expect moves(1900, 2, 28, 0, 1, "1900-03-01")
+    expect moves(2000, 2, 28, 0, 1, "2000-02-29")
+    expect moves(1, 1, 1, -12, 0, "0000-01-01")
+    expect !moves(9999, 12, 31, 0, 1, "9999-12-31")
+    expect !moves(0, 1, 1, -1, 0, "0000-01-01")
+
+func weekday(year: Int, month: Int, day: Int) -> Int throws Error:
+    let at = try time.date(year, month, day)
+    return time.weekday(at)
+
+test "every day maps to one number and back":
+    let last = catch days_agree():
+        case _:
+            -1
+    expect last == 3652425
+    let friday = catch weekday(2026, 12, 25):
+        case _:
+            0
+    expect friday == 5
+    let sunday = catch weekday(1, 12, 30):
+        case _:
+            0
+    expect sunday == 7
+
+func days_agree() -> Int throws Error:
+    var count = 0
+    var number = -719528
+    for year in 0..<10000:
+        for month in 1..<13:
+            for day in 1..<(time.days_in_month(year, month) + 1):
+                let at = try time.date(year, month, day)
+                let back = try time.from_days(number)
+                if time.to_days(at) != number || time.compare_dates(at, back) != 0:
+                    return -2
+                number += 1
+                count += 1
+    return count
+
+func spans() -> Int throws Error:
+    let a = try time.from_unix(10i64, 250000000)
+    let b = try time.from_unix(12i64, 0)
+    let gap = time.between(a, b)
+    if time.whole_seconds(gap) != -2i64 || time.subsecond_nanos(gap) != 250000000:
+        return 1
+    let back = try time.add(b, gap)
+    if time.compare(a, back) != 0:
+        return 2
+    let twice = try time.scale_duration(gap, -2)
+    if time.whole_seconds(twice) != 3i64 || time.subsecond_nanos(twice) != 500000000:
+        return 3
+    let small = try time.from_millis(-1i64)
+    if time.compare_durations(small, gap) != 1:
+        return 4
+    let sum = try time.add_durations(small, twice)
+    let less = try time.subtract_durations(sum, twice)
+    if time.compare_durations(small, less) != 0 || time.unix_millis(a) != 10250i64:
+        return 5
+    return 0
+
+func too_long() -> String throws Error:
+    let year = try time.from_seconds(31536000i64)
+    try time.scale_duration(year, 2000000000)
+    return "accepted"
+
+test "durations are signed and refuse overflow":
+    let result = catch spans():
+        case _:
+            -1
+    expect result == 0
+    let why = catch too_long():
+        case reject.Reject.because(reason):
+            reject.name(reason)
+    expect why == "overflow"

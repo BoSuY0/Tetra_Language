@@ -1,0 +1,154 @@
+module tests.regex_test
+
+import lib.core.wire as wire
+import types.regex as regex
+import types.reject as reject
+
+typealias Error = reject.Reject
+
+func run(pattern: borrow String, options: Int, text: borrow String, whole: Bool, group: Int)
+-> Int throws Error
+uses io:
+    var re = try regex.compile(wire.text_view(pattern), options)
+    let result = catch ranged(re, text, whole, group):
+        case _:
+            -3
+    regex.close(re)
+    return result
+
+// Pack the span as start * 100 + end. -1 is no match and -2 an unused group.
+func ranged(re: inout regex.Regex, text: borrow String, whole: Bool, group: Int)
+-> Int throws Error:
+    var found = try regex.find(re, wire.text_view(text), 0)
+    if whole:
+        found = try regex.full(re, wire.text_view(text))
+    if !found.found:
+        return -1
+    let part = try regex.capture(re, group)
+    if !part.found:
+        return -2
+    return part.start * 100 + part.end
+
+func find(pattern: borrow String, text: borrow String) -> Int
+uses io:
+    return find_group(pattern, text, 0)
+
+func find_group(pattern: borrow String, text: borrow String, group: Int) -> Int
+uses io:
+    return catch run(pattern, 0, text, false, group):
+        case _:
+            -9
+
+func with(pattern: borrow String, options: Int, text: borrow String) -> Int
+uses io:
+    return catch run(pattern, options, text, false, 0):
+        case _:
+            -9
+
+func whole(pattern: borrow String, text: borrow String) -> Bool
+uses io:
+    let result = catch run(pattern, 0, text, true, 0):
+        case _:
+            -9
+    return result >= 0
+
+func tried(pattern: borrow String) -> String throws Error
+uses io:
+    var re = try regex.compile(wire.text_view(pattern), 0)
+    regex.close(re)
+    return "accepted"
+
+func compiles(pattern: borrow String) -> String
+uses io:
+    return catch tried(pattern):
+        case reject.Reject.because(why):
+            reject.name(why)
+
+test "regex finds the leftmost match in Perl order":
+    expect find("b+", "aabbb") == 205
+    expect find("a|ab", "ab") == 1
+    expect find("ab|a", "ab") == 2
+    expect find("a*?", "aaa") == 0
+    expect find("a+?", "aaa") == 1
+    expect find("a{2,3}", "aaaa") == 3
+    expect find("a{2,3}?", "aaaa") == 2
+    expect find("a{2}", "a") == -1
+    expect find("(?:ab){2,}", "xababab") == 107
+    expect find("", "abc") == 0
+    expect find("x*", "abc") == 0
+    expect find("a{0}b", "ab") == 102
+
+test "regex captures the last round of a group":
+    expect find_group("(a)(b)?", "ab", 2) == 102
+    expect find_group("(a)(b)?", "ac", 2) == -2
+    expect find_group("(a|b)*", "abab", 1) == 304
+    expect find_group("(a*)*", "b", 1) == 0
+    expect find_group("(a*)+", "b", 1) == 0
+    expect find_group("(\\d+)-(\\d+)", "x 12-345", 2) == 508
+
+test "regex classes, escapes and Unicode":
+    expect find("[a-c]+", "xxabcd") == 205
+    expect find("[^a-c]+", "abxyzc") == 205
+    expect find("[-a]+", "b-a-") == 104
+    expect find("[\\]\\\\^]+", "a]\\^") == 104
+    expect find("[\\d_]+", "ab1_2") == 205
+    expect find("[^\\W\\d]+", "12ab_") == 205
+    expect find("\\x41\\x{42}", "xAB") == 103
+    expect find("é", "caf\xc3\xa9") == 305
+    expect find("[а-я]+", "Привіт") == 208
+    expect find(".", "\xf0\x9f\x98\x80") == 4
+    expect find("\\s\\S", "a b") == 103
+
+test "regex classes may list overlapping ranges in any order":
+    expect find("[zx-yb-da-ca]+", "wabcdxyz!") == 108
+    expect find("[^c-da-bb]+", "abxyzc") == 205
+    expect find("[9-90-0ф\\W]+", "a0 ф9b") == 106
+    expect find("[\\D0-9]+", "a0\nb") == 4
+    expect with("[ZY-Ya]+", regex.IGNORE_CASE, "xzyAb") == 104
+
+test "regex anchors and options":
+    expect find("^a", "ba") == -1
+    expect find("a$", "a\n") == -1
+    expect find("\\bcat\\b", "a cat sat") == 205
+    expect find("\\Bcat", "a cat concat") == 912
+    expect with("^b$", regex.MULTILINE, "a\nb\nc") == 203
+    expect with("\\Ab", regex.MULTILINE, "a\nb") == -1
+    expect with("a.b", 0, "a\nb") == -1
+    expect with("a.b", regex.DOT_ALL, "a\nb") == 3
+    expect with("[a-c]D", regex.IGNORE_CASE, "xBd") == 103
+    expect with("[^b]", regex.IGNORE_CASE, "Bx") == 102
+
+test "regex full match backs off to a complete match":
+    expect whole("a|ab", "ab")
+    expect whole("[a-z]+\\d*", "abc123")
+    expect !whole("[a-z]+", "abc\n")
+    expect !whole("a", "ba")
+    expect whole("", "")
+
+test "regex refuses what it cannot bound or define":
+    expect compiles("(a)\\1") == "unsupported"
+    expect compiles("(?=a)") == "unsupported"
+    expect compiles("(?<n>a)") == "unsupported"
+    expect compiles("a++") == "unsupported"
+    expect compiles("\\p{L}") == "unsupported"
+    expect compiles("a**") == "malformed"
+    expect compiles("*a") == "malformed"
+    expect compiles("a{2,1}") == "malformed"
+    expect compiles("a{") == "malformed"
+    expect compiles("a{,2}") == "malformed"
+    expect compiles("^*") == "malformed"
+    expect compiles("(a") == "malformed"
+    expect compiles("a)") == "malformed"
+    expect compiles("[a") == "malformed"
+    expect compiles("[]") == "malformed"
+    expect compiles("[b-a]") == "malformed"
+    expect compiles("[\\d-z]") == "malformed"
+    expect compiles("a\\") == "malformed"
+    expect compiles("\\x{110000}") == "malformed"
+    expect compiles("\\xg0") == "malformed"
+    expect compiles("\xff") == "malformed"
+    expect compiles("a{1001}") == "too_long"
+    expect compiles("(?:a{1000}){1000}") == "too_long"
+    expect compiles("(((((a{9}){9}){9}){9}){9}){9}") == "too_long"
+    expect compiles("()()()()()()()()()()()()()()()()()") == "too_long"
+    expect compiles("a{1000}") == "accepted"

@@ -1,0 +1,131 @@
+module tests.fields_test
+
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import types.email as email
+import types.fields as fields
+import types.reject as reject
+
+typealias Error = reject.Reject
+typealias Reason = reject.Reason
+
+func good_email(text: borrow String) -> Bool throws Error:
+    try email.parse(wire.text_view(text))
+    return true
+
+func check_email(r: inout fields.Report, text: borrow String) -> Bool:
+    return catch good_email(text):
+        case reject.Reject.because(why):
+            fields.add(r, "email", why)
+
+func written(r: borrow fields.Report, want: borrow String) -> Bool throws Error
+uses io:
+    var out = wire.allocate(8192)
+    var tokens = wire.allocate(8192)
+    defer:
+        wire.close(out)
+        wire.close(tokens)
+    let end = try fields.write_json(r, out, 0)
+    let doc = json.parse(out, 0, end, tokens)
+    if want.len > 0 && (end != want.len || !wire.equals_text(out, 0, want)):
+        return false
+    return doc.status == 0
+
+func form(name: borrow String, mail: borrow String, age: i64, want: borrow String)
+-> Bool throws Error
+uses io:
+    var r = try fields.open()
+    fields.text(r, "name", wire.text_view(name), 1, 5)
+    check_email(r, mail)
+    fields.between(r, "age", age, 18i64, 150i64)
+    fields.add_item(r, "items", 12, "price", Reason.currency)
+    let good = catch written(r, want):
+        case _:
+            false
+    fields.close(r)
+    return good
+
+func forms(name: borrow String, mail: borrow String, age: i64, want: borrow String) -> Bool
+uses io:
+    return catch form(name, mail, age, want):
+        case _:
+            false
+
+test "a report lists every problem without the values":
+    let item = "{\"field\":\"items[12].price\",\"code\":\"currency_mismatch\"," +
+        "\"message\":\"uses another currency\"}],\"more\":0}"
+    expect forms("Олена", "a@b.co", 20i64, "{\"errors\":[" + item)
+    let all = "{\"errors\":[{\"field\":\"name\",\"code\":\"too_long\"," +
+        "\"message\":\"has an invalid length\"},{\"field\":\"email\",\"code\":\"malformed\"," +
+        "\"message\":\"has an invalid format\"},{\"field\":\"age\",\"code\":\"out_of_range\"," +
+        "\"message\":\"is outside the allowed range\"},"
+    expect forms("Оленка", "<script>", 17i64, all + item)
+
+func bad_text(value: borrow String) -> Bool throws Error
+uses io:
+    var r = try fields.open()
+    let good = fields.text(r, "x", wire.text_view(value), 0, 100)
+    let noted = fields.count(r) == 1 && fields.field_is(r, 0, "x")
+    fields.close(r)
+    return !good && noted
+
+func refused(value: borrow String) -> Bool
+uses io:
+    return catch bad_text(value):
+        case _:
+            false
+
+test "text checks refuse control characters and broken UTF-8":
+    expect refused("a\nb")
+    expect refused("a\x00")
+    expect refused("\x7f")
+    expect refused("\xc2\x85")
+    expect refused("\xff")
+    expect !refused("Привіт, 世界")
+
+func crowded() -> Int throws Error
+uses io:
+    var r = try fields.open()
+    for i in 0..<40:
+        fields.add_item(r, "a_very_long_list_name_that_does_not_fit_in_the_row_at_all", i, "\"\r\n",
+            Reason.range)
+    let json_ok = catch written(r, ""):
+        case _:
+            false
+    let total = fields.count(r)
+    let last = try fields.reason_at(r, 31)
+    fields.reset(r)
+    let empty = fields.passed(r)
+    fields.close(r)
+    if !json_ok || last != Reason.range || !empty:
+        return -1
+    return total
+
+// Return "passed" or "refused" for a closed report, or what else is wrong.
+func closed() -> String throws Error
+uses io:
+    var r = try fields.open()
+    fields.add_item(r, "items", -12, "x", Reason.range)
+    let shown = fields.field_is(r, 0, "items[?].x")
+    fields.reset(r)
+    let empty = fields.passed(r)
+    fields.close(r)
+    fields.close(r)
+    if !shown || !empty || fields.add(r, "late", Reason.range):
+        return "wrong before closing"
+    fields.reset(r)
+    if fields.passed(r):
+        return "passed"
+    return "refused"
+
+test "a closed report never passes":
+    let said = catch closed():
+        case _:
+            "unavailable"
+    expect said == "refused"
+
+test "a report stays bounded and valid JSON":
+    let total = catch crowded():
+        case _:
+            -2
+    expect total == 40

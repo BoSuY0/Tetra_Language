@@ -1,0 +1,85 @@
+// Cookies that only this host over HTTPS can set or read: RFC 6265 with the __Host- prefix.
+module auth.cookie
+
+import auth.doc as doc
+import auth.refusal as refusal
+import lib.core.wire as wire
+
+typealias Error = refusal.Refusal
+typealias Reason = refusal.Reason
+
+const PREFIX: String = "__Host-"
+
+func put(out: inout wire.Buffer, at: Int, text: borrow String) -> Int throws Error:
+    if !wire.put_text(out, at, text):
+        throw refusal.of(Reason.limit)
+    return at + text.len
+
+// Values written here are base64url with dots, so nothing needs quoting.
+func plain(value: wire.View) -> Bool:
+    if !wire.valid_view(value):
+        return false
+    for i in 0..<value.len:
+        let c = wire.view_byte(value, i)
+        let letter = c | 32
+        if !(letter >= 97 && letter <= 122 || c >= 48 && c <= 57 || c == 45 || c == 46 || c == 95):
+            return false
+    return true
+
+// Write the value of a Set-Cookie header. Browsers drop such a cookie unless it came over
+// HTTPS with the path / and no Domain. Scripts cannot read it, and other sites cannot send it
+// except by a link that opens this site.
+pub func set(
+    out: inout wire.Buffer,
+    at: Int,
+    name: borrow String,
+    value: wire.View,
+    max_age: Int
+) -> Int throws Error:
+    if !plain(value) || max_age < 0:
+        throw refusal.of(Reason.malformed)
+    var end = try put(out, at, PREFIX)
+    end = try put(out, end, name)
+    end = try put(out, end, "=")
+    if !wire.put_view(out, end, value):
+        throw refusal.of(Reason.limit)
+    end = try put(out, end + value.len, "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=")
+    let size = doc.digits(out, end, max_age as i64)
+    if size < 0:
+        throw refusal.of(Reason.limit)
+    return end + size
+
+// Write the Set-Cookie value that makes the browser forget a cookie.
+pub func clear(out: inout wire.Buffer, at: Int, name: borrow String) -> Int throws Error:
+    return try set(out, at, name, wire.text_view(""), 0)
+
+func starts(text: wire.View, at: Int, want: borrow String) -> Bool:
+    for i in 0..<want.len:
+        if wire.view_byte(text, at + i) != wire.view_byte(wire.text_view(want), i):
+            return false
+    return true
+
+// Take one value out of a Cookie header. A missing cookie and two of the same name are
+// refused: one of two was planted.
+pub func read(header: wire.View, name: borrow String) -> wire.View throws Error:
+    let head = PREFIX.len + name.len
+    var found = -1
+    var size = 0
+    var start = 0
+    while start < header.len:
+        var end = start
+        while end < header.len && wire.view_byte(header, end) != 59:
+            end += 1
+        while start < end && wire.view_byte(header, start) == 32:
+            start += 1
+        if starts(header, start, PREFIX) && starts(header, start + PREFIX.len, name) &&
+           wire.view_byte(header, start + head) == 61:
+            if found >= 0:
+                throw refusal.of(Reason.credential)
+            found = start + head + 1
+            size = end - found
+        start = end + 1
+    if found < 0:
+        throw refusal.of(Reason.credential)
+    unsafe:
+        return wire.View(data: header.data.offset(found as isize), len: size)

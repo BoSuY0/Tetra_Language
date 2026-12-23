@@ -1,0 +1,298 @@
+// A disposable PostgreSQL cluster in the current directory for driver programs.
+// TLS 1.3, SCRAM and one random password. Nothing secret reaches an argument.
+module drivers.cluster
+
+import lib.core.crypto.random as random
+import lib.core.http.encode as enc
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Cluster:
+    pub port: Int
+    // 0 after a successful start, otherwise the failed step.
+    pub status: Int
+    child: proc.Child
+    secret: wire.Buffer
+    scratch: wire.Buffer
+    context: tls.Context
+
+const SECRET: Int = 48
+
+pub func create(name: borrow String, bytes: wire.View) -> Bool
+uses io:
+    if !wire.c_string(wire.text_view(name)) || !wire.valid_view(bytes):
+        return false
+    unsafe:
+        let flags = linux.O_CREAT | linux.O_WRONLY | linux.O_CLOEXEC | linux.O_NOFOLLOW | 128
+        let path = name.ptr as *const u8
+        let fd = linux.openat(-100i64, path, flags as u64, 384u32)
+        if fd < 0i64:
+            return false
+        let n = linux.write(fd, bytes.data, bytes.len as usize)
+        return linux.close(fd) == 0i64 && n == bytes.len as i64
+
+pub func unlink(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall1(87u64, name.ptr as u64) == 0i64
+
+// Run a tool with an empty environment and no shell. Print its errors on failure.
+pub func run(cmd: inout proc.Command) -> Bool
+uses io, link:
+    var stdout = wire.allocate(65536)
+    var stderr = wire.allocate(65536)
+    defer:
+        wire.close(stdout)
+        wire.close(stderr)
+        proc.close_command(cmd)
+    let result = capture.output_group(cmd, stdout, stderr, 60000)
+    if result.status == 0 && result.exit.code == 0 && result.exit.signal == 0:
+        return true
+    linux.write(2i64, wire.read_ptr(stderr, 0, result.stderr_len), result.stderr_len as usize)
+    return false
+
+pub func tool(path: borrow String) -> proc.Command
+uses io:
+    var cmd = proc.command(path)
+    proc.inherit_environment(cmd, false)
+    proc.env(cmd, "LC_ALL", "C")
+    return cmd
+
+// A one-day self-signed certificate for localhost.
+pub func certificate(key: borrow String, pem: borrow String) -> Bool
+uses io, link:
+    var cmd = tool("/usr/bin/openssl")
+    proc.arg(cmd, "req")
+    proc.arg(cmd, "-x509")
+    proc.arg(cmd, "-nodes")
+    proc.arg(cmd, "-newkey")
+    proc.arg(cmd, "ec")
+    proc.arg(cmd, "-pkeyopt")
+    proc.arg(cmd, "ec_paramgen_curve:P-256")
+    proc.arg(cmd, "-days")
+    proc.arg(cmd, "1")
+    proc.arg(cmd, "-subj")
+    proc.arg(cmd, "/CN=localhost")
+    proc.arg(cmd, "-addext")
+    proc.arg(cmd, "subjectAltName=DNS:localhost")
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, key)
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, pem)
+    return run(cmd)
+
+func password(c: inout Cluster) -> Bool
+uses io:
+    if random.fill_raw(wire.write_ptr(c.secret, 0, SECRET), SECRET) != SECRET:
+        return false
+    for i in 0..<SECRET:
+        wire.put_byte(c.secret, i, (97 + wire.byte_at(c.secret, i) % 16) as u8)
+    return create("password\x00", wire.view(c.secret, 0, SECRET))
+
+func initialize() -> Bool
+uses io, link:
+    var cmd = tool("/usr/bin/initdb")
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-U")
+    proc.arg(cmd, "tetra")
+    proc.arg(cmd, "--auth=scram-sha-256")
+    proc.arg(cmd, "--pwfile=password")
+    proc.arg(cmd, "--no-locale")
+    proc.arg(cmd, "--no-sync")
+    proc.arg(cmd, "-E")
+    proc.arg(cmd, "UTF8")
+    return run(cmd)
+
+func set(cmd: inout proc.Command, value: borrow String) -> void:
+    proc.arg(cmd, "-c")
+    proc.arg(cmd, value)
+
+func launch(c: inout Cluster, log: Bool) -> proc.Child
+uses io, link:
+    var cmd = tool("/usr/bin/postgres")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-p")
+    let end = enc.unsigned(c.scratch, 0, c.port, 10)
+    proc.arg_view(cmd, wire.view(c.scratch, 0, end))
+    set(cmd, "listen_addresses=127.0.0.1")
+    set(cmd, "unix_socket_directories=")
+    set(cmd, "hba_file=allow.conf")
+    set(cmd, "ssl=on")
+    set(cmd, "ssl_cert_file=../db.pem")
+    set(cmd, "ssl_key_file=../db.key")
+    set(cmd, "ssl_min_protocol_version=TLSv1.3")
+    set(cmd, "fsync=off")
+    set(cmd, "max_connections=20")
+    set(cmd, "shared_buffers=32MB")
+    set(cmd, "client_connection_check_interval=100ms")
+    if log:
+        // The most talkative setup an operator could choose.
+        set(cmd, "logging_collector=on")
+        set(cmd, "log_directory=../logs")
+        set(cmd, "log_filename=server.log")
+        set(cmd, "log_statement=all")
+        set(cmd, "log_min_error_statement=debug5")
+        set(cmd, "log_parameter_max_length=-1")
+        set(cmd, "log_parameter_max_length_on_error=-1")
+    else:
+        set(cmd, "log_min_messages=panic")
+        set(cmd, "log_min_error_statement=panic")
+    return proc.spawn_group(cmd, 0)
+
+pub func connect(c: borrow Cluster, frame: Int) -> pg.Connection
+uses io, link:
+    let options = pg.Options(
+        endpoint: net.loopback4(c.port),
+        timeout_ms: 20000,
+        frame_bytes: frame
+    )
+    let secret = wire.read_ptr(c.secret, 0, SECRET)
+    return pg.open(options, c.context, "localhost\x00", "tetra", "postgres", secret, SECRET)
+
+func ready(c: inout Cluster) -> Bool
+uses io, link:
+    let deadline = clock.now_ms(c.scratch) + 15000i64
+    while clock.now_ms(c.scratch) < deadline:
+        var db = connect(c, 8192)
+        let status = db.status
+        pg.close(db)
+        if status == 0:
+            return true
+        let soon = clock.now_ms(c.scratch) + 20i64
+        if clock.until(c.scratch, proc.identity_descriptor(c.child), clock.READ, soon) == 0:
+            return false
+    return false
+
+func prepare(c: inout Cluster) -> Int
+uses io, link:
+    if !password(c) || !initialize() || !unlink("password\x00"):
+        return 1
+    let policy = "hostssl all all 127.0.0.1/32 scram-sha-256\n"
+    if !create("allow.conf\x00", wire.text_view(policy)):
+        return 2
+    if !certificate("db.key", "db.pem"):
+        return 3
+    c.context = tls.client_context("db.pem\x00")
+    if c.context.status != 0:
+        return 4
+    var reserve = net.tcp_listen(net.loopback4(0), 1, 100)
+    c.port = net.local_port(reserve)
+    net.close_listener(reserve)
+    if c.port <= 0:
+        return 5
+    return 0
+
+// The current directory must be private and must not hold a cluster yet.
+pub func start(log: Bool) -> Cluster
+uses io, link:
+    linux.syscall1(95u64, 63u64)
+    var c = Cluster(
+        port: 0,
+        status: 0,
+        child: proc.Child(
+            pid: 0,
+            identity: -1,
+            input: -1,
+            output: -1,
+            error: -1,
+            result: proc.ExitStatus(status: 0, code: 0, signal: 0),
+            status: -1
+        ),
+        secret: wire.allocate(64),
+        scratch: wire.allocate(256),
+        context: tls.closed_context()
+    )
+    if !net.ignore_sigpipe():
+        c.status = 9
+        return c
+    c.status = prepare(c)
+    if c.status == 0:
+        c.child = launch(c, log)
+        if c.child.status != 0:
+            c.status = 6
+        else if !ready(c):
+            stop(c)
+            c.status = 7
+    return c
+
+// A fast shutdown. Return whether the server exited cleanly in time.
+pub func stop(c: inout Cluster) -> Bool
+uses io, link:
+    tls.close_context(c.context)
+    unlink("db.key\x00")
+    var clean = false
+    if c.child.status == 0:
+        proc.kill(c.child, 2)
+        let until = clock.now_ms(c.scratch) + 10000i64
+        let fd = proc.identity_descriptor(c.child)
+        let timely = clock.until(c.scratch, fd, clock.READ, until) == 0
+        if !timely:
+            proc.kill(c.child, 9)
+        let exit = proc.wait(c.child)
+        clean = timely && exit.status == 0 && exit.code == 0 && exit.signal == 0
+    wire.clear(c.secret, 0, 64)
+    wire.close(c.secret)
+    wire.close(c.scratch)
+    return clean
+
+// Run a file of statements with psql and stop at the first error.
+pub func load(c: inout Cluster, file: wire.View) -> Bool
+uses io, link:
+    var cmd = tool("/usr/bin/psql")
+    let end = enc.unsigned(c.scratch, 0, c.port, 10)
+    proc.env(cmd, "PGHOST", "127.0.0.1")
+    proc.env_view(cmd, "PGPORT", wire.view(c.scratch, 0, end))
+    proc.env(cmd, "PGUSER", "tetra")
+    proc.env_view(cmd, "PGPASSWORD", wire.view(c.secret, 0, SECRET))
+    proc.env(cmd, "PGSSLMODE", "verify-ca")
+    proc.env(cmd, "PGSSLROOTCERT", "db.pem")
+    proc.arg(cmd, "-Xq")
+    proc.arg(cmd, "-v")
+    proc.arg(cmd, "ON_ERROR_STOP=1")
+    proc.arg(cmd, "-d")
+    proc.arg(cmd, "postgres")
+    proc.arg(cmd, "-f")
+    proc.arg_view(cmd, file)
+    return run(cmd)
+
+// Run one statement without parameters or rows.
+pub func execute(db: inout pg.Connection, sql: borrow String) -> Bool
+uses io, link:
+    var none_bound = pg.parameters(16)
+    defer:
+        pg.close_parameters(none_bound)
+    return pg.query(db, sql, none_bound) == 0 && pg.next_row(db) == 0
+
+// Return whether a one-cell result with the bound values equals the text.
+pub func answers(
+    db: inout pg.Connection,
+    sql: borrow String,
+    values: borrow pg.Parameters,
+    want: borrow String
+) -> Bool
+uses io, link:
+    if pg.query(db, sql, values) != 0 || pg.next_row(db) != 1:
+        return false
+    var out = wire.allocate(4096)
+    defer:
+        wire.close(out)
+    let cell = pg.copy_column(db, 0, out, 0)
+    var more = pg.next_row(db)
+    while more == 1:
+        more = pg.next_row(db)
+    let same = !cell.is_null && cell.status == 0 && cell.length == want.len &&
+        wire.equals_text(out, 0, want)
+    if !same && cell.status == 0:
+        linux.write(2i64, wire.read_ptr(out, 0, cell.length), cell.length as usize)
+        print("\n")
+    return more == 0 && same
