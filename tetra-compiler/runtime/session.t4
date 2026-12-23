@@ -22,7 +22,9 @@ var until: i64
 
 func setup() -> Bool
 uses io:
-    header = wire.allocate(72)
+    // Clients can submit the entire bounded command in one stream write.
+    // In the listener the bytes after the header hold its image identity.
+    header = wire.allocate(16384 + 8)
     work = wire.allocate(poll.WORK_BYTES)
     return header.status == 0 && work.status == 0
 
@@ -101,12 +103,15 @@ func send(fd: Int, data: wire.View) -> Bool
 uses io:
     var offset = 0
     while offset < data.len:
-        if poll.until(work, fd, poll.WRITE, until) != 0:
+        let now = poll.now_ms(work)
+        if now < 0i64 || now >= until:
             return false
         unsafe:
             let p = data.data.offset(offset as isize)
             let n = linux.syscall6(44u64, fd as u64, p as u64, (data.len - offset) as u64,
                 16448u64, 0u64, 0u64) as Int
+            if n == -4 || n == -11 && poll.until(work, fd, poll.WRITE, until) == 0:
+                continue
             if n <= 0:
                 return false
             offset += n
@@ -118,19 +123,24 @@ uses io:
         return false
     var offset = 0
     while offset < length:
-        if poll.until(work, fd, poll.READ, until) != 0:
+        let now = poll.now_ms(work)
+        if now < 0i64 || now >= until:
             return false
         unsafe:
             let p = wire.write_ptr(dst, start + offset, length - offset)
             let n = linux.syscall6(45u64, fd as u64, p as u64, (length - offset) as u64,
                 64u64, 0u64, 0u64) as Int
+            if n == -4 || n == -11 && poll.until(work, fd, poll.READ, until) == 0:
+                continue
             if n <= 0:
                 return false
             offset += n
     return true
 
-func connect(op: Int, length: Int) -> Int
+func connect(op: Int, args: wire.View) -> Int
 uses io:
+    if args.len >= 16384 || !wire.put_view(header, 8, args):
+        return -1
     let dir = trusted(false)
     if dir < 0:
         return -1
@@ -141,11 +151,12 @@ uses io:
         return -1
     until = poll.now_ms(work) + 500i64
     wire.put_u32be(header, 0, op as u32)
-    wire.put_u32be(header, 4, length as u32)
-    if !peer(client.fd) || !send(client.fd, wire.view(header, 0, 8)):
-        files.close(client.fd)
+    wire.put_u32be(header, 4, args.len as u32)
+    let fd = net.descriptor(client)
+    if !peer(fd) || !send(fd, wire.view(header, 0, args.len + 8)):
+        files.close(fd)
         return -1
-    return client.fd
+    return fd
 
 // On Linux x64 send just two descriptors in one SCM_RIGHTS record. After
 // admission, diagnostics and receipts go to the invoking client's streams.
@@ -160,18 +171,32 @@ uses io:
         message[2] = p.offset(7isize) as u64
         message[3] = 1u64
         message[4] = p.offset(9isize) as u64
-        message[5] = 24u64
-        message[6] = 0u64
         message[7] = marker.ptr as u64
         message[8] = 1u64
         message[9] = 24u64
         message[10] = 4294967297u64
         message[11] = 8589934593u64
+        // The client can send both descriptors while the worker starts.
+        // Do not poll a second time when the message is already queued.
+        // Neither interruptions nor backpressure renew the admission limit.
+        var n = -1i64
+        while true:
+            let now = poll.now_ms(work)
+            if now < 0i64 || now >= until:
+                return false
+            message[5] = 24u64
+            message[6] = 0u64
+            var events = poll.READ
+            if offer:
+                events = poll.WRITE
+                n = linux.syscall3(46u64, fd as u64, p as u64, 16448u64)
+            else:
+                n = linux.syscall3(47u64, fd as u64, p as u64, 1073741888u64)
+            if n == -4i64 || n == -11i64 && poll.until(work, fd, events, until) == 0:
+                continue
+            break
         if offer:
-            return linux.syscall3(46u64, fd as u64, p as u64, 16448u64) == 1i64
-        if poll.until(work, fd, poll.READ, until) != 0:
-            return false
-        let n = linux.syscall3(47u64, fd as u64, p as u64, 1073741888u64)
+            return n == 1i64
         if n != 1i64 || message[5] != 24u64 || message[6] & 8u64 != 0u64 ||
            message[9] != 24u64 || message[10] != 4294967297u64:
             return false
@@ -238,12 +263,12 @@ uses io:
         return -1
     linux.syscall1(95u64, mask as u64)
     let args = host.command_line()
-    let fd = connect(1 + mask as Int, args.len)
+    let fd = connect(1 + mask as Int, args)
     if fd < 0:
         return -1
     defer:
         files.close(fd)
-    if !send(fd, args) || !receive(fd, header, 0, 4) ||
+    if !receive(fd, header, 0, 4) ||
        wire.u32be_at(header, 0) != 1i64 || !streams(fd, true):
         return -1
     let sent = clock.now()
@@ -282,6 +307,7 @@ uses io:
 
 func request(fd: Int) -> Int
 uses io:
+    let accepted = clock.now()
     until = poll.now_ms(work) + 500i64
     if !peer(fd) || !receive(fd, header, 0, 8):
         return 0
@@ -297,12 +323,15 @@ uses io:
     if kind == 0 || !reply(fd, 1):
         return 0
     resident.select_slot(kind)
+    let launch = clock.now()
     let pid = process.fork()
     if pid == 0:
+        let started = clock.now()
         if !streams(fd, false) || !peer(fd):
             linux.syscall1(231u64, 1u64)
         linux.syscall1(95u64, (op - 1i64) as u64)
         host.resident(wire.view(header, 8, 64))
+        resident.startup(launch - accepted, started - launch, clock.now() - started)
         resident.enter(fd)
         return -2
     let status = process.wait(pid, true)
@@ -333,7 +362,7 @@ uses io:
     if !setup():
         return host.fail("cannot allocate session buffers")
     if stop:
-        let fd = connect(0, 0)
+        let fd = connect(0, wire.text_view(""))
         if fd < 0:
             return host.fail("no matching compiler session")
         defer:
@@ -364,11 +393,11 @@ uses io:
             clear(dir)
     print("compiler session ready\n")
     var deadline = poll.now_ms(work) + IDLE
-    while poll.until(work, listener.fd, poll.READ, deadline) == 0:
+    while poll.until(work, net.listener_descriptor(listener), poll.READ, deadline) == 0:
         var client = net.try_accept(listener)
         if client.status != 0:
             continue
-        let ok = request(client.fd)
+        let ok = request(net.descriptor(client))
         if ok == -2:
             return -2
         net.close(client)

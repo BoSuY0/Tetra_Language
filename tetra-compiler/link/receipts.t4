@@ -9,6 +9,7 @@ import runtime.host as host
 
 var digests: [320]u8
 var lengths: [5]Int
+var index: Bool
 
 pub func role(i: Int) -> String:
     if i == 0:
@@ -26,6 +27,8 @@ pub func extension(i: Int) -> String:
         return ".wasm-web-generation.json"
     if i == 2:
         return ".mjs"
+    if i == 3 && index:
+        return "index.html"
     if i == 3:
         return ".surface.html"
     return ".surface-v2-text.wasm"
@@ -49,6 +52,12 @@ uses io:
         digests[i * 64 + j] = wire.view_byte(hex, j) as u8
         j += 1
     return i
+
+// The launch page has a complete name instead of an extension.
+pub func entry(bytes: wire.View) -> Int
+uses io:
+    index = true
+    return remember(3, bytes)
 
 pub func companion(suffix: borrow String, bytes: wire.View) -> Int
 uses io:

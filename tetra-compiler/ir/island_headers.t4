@@ -19,6 +19,10 @@ uses io:
 // the local must not invalidate a surviving alias of its previous value.
 pub func managed(t: Int) -> Int
 uses io:
+    if places.in_cleanup() && lex.eq(t, "island_reset") && lex.eq(t + 1, "(") &&
+       lex.kind(t + 2) == 1 && lex.eq(t + 3, ")"):
+        return lex.named_owner(t, t + 2, t + 2, "defer cleanup captures value '",
+            "': owned islands require a synchronous local scope")
     if places.in_cleanup() || sym.asynchronous(sym.current()):
         return lex.ownership(t, "owned islands require a synchronous local scope")
     let slot = sym.island_header(t)

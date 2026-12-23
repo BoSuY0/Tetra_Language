@@ -142,9 +142,14 @@ uses io, link:
     related = 0
     bin.rewind(0)
     bin.raw("{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}},")
-    bin.raw("\"initializationOptions\":{\"entryUri\":")
-    json.quoted(str.text(uri[0]))
-    bin.raw(",\"libraries\":[\"ssl\",\"crypto\"]}}")
+    if mode == 3:
+        bin.raw("\"rootUri\":")
+        json.quoted(str.text(encoded(folder)))
+        bin.byte0(125)
+    else:
+        bin.raw("\"initializationOptions\":{\"entryUri\":")
+        json.quoted(str.text(uri[0]))
+        bin.raw(",\"libraries\":[\"ssl\",\"crypto\"]}}")
     frame("initialize", str.capture(0), true)
     answer(0)
     frame("initialized", str.literal("{}"), false)
@@ -155,6 +160,9 @@ uses io, link:
         fixes()
     if mode == 2:
         routes()
+    if mode == 3:
+        watched()
+        across()
     frame("shutdown", str.literal("{}"), true)
     answer(0)
     frame("exit", str.literal("{}"), false)

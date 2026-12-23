@@ -1,0 +1,812 @@
+>
+-<!doctype html>|
+-<meta charset="utf-8">|
+-<pre id="result">startup</pre>|
+-<script>|
+-const result = document.querySelector("#result");|
+-const fail = text => { result.textContent = "error: " + text; };|
+-addEventListener("error", event => fail(event.message));|
+-addEventListener("unhandledrejection", event => fail(event.reason));|
+-// The scripts bring their own canvas objects. A page observes real elements only.|
+-delete globalThis.ResizeObserver;|
+-globalThis.setImmediate = callback => setTimeout(callback, 0);|
+-console.log = text => {|
+-  if (!/^surface-[a-z0-9-]+-ok$/.test(text)) fail(text);|
+-  else if (result.textContent === "startup") result.textContent = "exit:0";|
+-};|
+-</script>|
+-<script type="module" src="./case.mjs"></script>|
+:BrowserSurfaceHostV2LazilyInitializesWebGPUAndFallsBackOnLoss
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-const instanceRef = { instance: { exports: { memory } } };|
+-const view = new DataView(memory.buffer);|
+-let adapterRequests = 0, deviceRequests = 0, loseDevice;|
+-const lost = new Promise(resolve => { loseDevice = resolve; });|
+-const device = { lost, destroy() {} };|
+-const adapter = { requestDevice() { deviceRequests++; return Promise.resolve(device); } };|
++Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { reque|
+-stAdapter() { adapterRequests++; return Promise.resolve(adapter); } } } });|
+-const states = [], presents = [];|
+-const canvas = {|
+-  width: 0, height: 0, style: {},|
++  getContext() { return { createImageData(w, h) { return { data: new Uint8ClampedArray(w*h|
+-*4) }; }, putImageData() { presents.push(1); } }; },|
+-  addEventListener() {}, removeEventListener() {}, focus() {},|
+-};|
+-const host = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas, synchronousPresent: true,|
+-  frameLease: { ptr: 8192, capacity: 64, stride: 16 },|
+-  gpuStateSink(state) { states.push(state); },|
+-});|
+-const spec = 0, out = 64, lease = 80, packet = 1024, generation = 9;|
++for (const [index, value] of [2, 4*64, 4*64, 64, 0, 0, 0, 0].entries()) view.setInt32(spec|
+- + index*4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, out) !== 0) throw new Error("windo|
+-w create");|
+-const handle = view.getInt32(out, true);|
+-new Uint8Array(memory.buffer, 8192, 64).fill(255);|
+-const put = (offset, value) => view.setInt32(packet + offset, value, true);|
+-const align8 = value => (value + 7) & ~7;|
+-function writePacket(promotable) {|
+-  const commandWords = promotable ? 36 : 11;|
+-  const displayLength = 24 + (commandWords + 2) * 4;|
+-  const displayOffset = 256;|
+-  const resourceOffset = align8(displayOffset + displayLength);|
+-  const damageOffset = resourceOffset + 40;|
+-  const metricsOffset = damageOffset + 32;|
+-  const packetLength = metricsOffset + 48;|
+-  new Uint8Array(memory.buffer, packet, packetLength).fill(0);|
++  for (const [offset, value] of [[0,843600724],[4,2],[8,256],[12,packetLength],[20,handle]|
+-,[24,generation],[28,4*64],[32,4*64],[36,64],[40,generation],[44,5]]) put(offset,value);|
++  const sections = [[displayOffset,displayLength],[resourceOffset,40],[damageOffset,32],[m|
+-etricsOffset,48],[packetLength,0]];|
++  for (let index=0; index<5; index++) { put((13+index*2)*4,sections[index][0]); put((14+in|
+-dex*2)*4,sections[index][1]); }|
++  put(displayOffset,843859028); put(displayOffset+4,2); put(displayOffset+8,generation); p|
+-ut(displayOffset+12,commandWords); put(displayOffset+16,2);|
+-  const words = [1145850956,generation,commandWords,promotable?2:0,0,0,0,0,0,0,0];|
+-  if (promotable) {|
+-    words.push(19,13,0,0,0,0,0,0,0,0,0,0,128);|
+-    words.push(20,12,0,0,0,0,0,0,0,0,0,0);|
+-  }|
++  for (let index=0; index<words.length; index++) put(displayOffset+24+index*4,words[index]|
+-);|
+-  put(displayOffset+24+commandWords*4,1145850956); put(displayOffset+28+commandWords*4,0);|
++  for (const [offset,value] of [[0,844256084],[4,2],[8,generation],[12,0],[16,11],[20,0],[|
+-24,15],[28,0],[32,0],[36,0]]) put(resourceOffset+offset,value);|
++  for (const [offset,value] of [[0,843924564],[4,2],[8,generation],[12,1],[16,64],[20,0],[|
+-24,0],[28,0]]) put(damageOffset+offset,value);|
++  for (const [index,value] of [844383565,2,generation,1,1000,9000,0,0,0,0,0,0].entries()) |
+-put(metricsOffset+index*4,value);|
+-  return packetLength;|
+-}|
+-|
+-function present(promotable) {|
++  if (host.__tetra_surface_host_v2_acquire_frame(handle,64,lease,6) !== 0) throw new Error|
+-("acquire");|
+-  const length = writePacket(promotable);|
++  if (host.__tetra_surface_host_v2_present_damage(handle,packet,length) !== 0) throw new E|
+-rror("present");|
+-}|
+-present(false); present(false); present(false);|
+-await Promise.resolve(); await Promise.resolve();|
++if (adapterRequests !== 0 || deviceRequests !== 0) throw new Error("static frames initiali|
+-zed WebGPU");|
+-present(true); present(true);|
+-await Promise.resolve();|
+-if (adapterRequests !== 0) throw new Error("probe started before benefit threshold");|
+-present(true);|
+-await new Promise(resolve => setImmediate(resolve));|
++if (adapterRequests !== 1 || deviceRequests !== 1 || !states.some(state => state.state ===|
+- "ready")) throw new Error("lazy WebGPU device not initialized: "+JSON.stringify(states));|
+-loseDevice({ reason: "destroyed", message: "test loss" });|
+-await new Promise(resolve => setImmediate(resolve));|
++if (!states.some(state => state.state === "device-lost") || !states.some(state => state.st|
++ate === "cpu" && state.diagnostic === "test loss")) throw new Error("device loss did not f|
+-all back: "+JSON.stringify(states));|
+-present(true); present(true); present(true);|
+-await new Promise(resolve => setImmediate(resolve));|
++if (adapterRequests !== 1 || deviceRequests !== 1) throw new Error("lost device was reprob|
+-ed without a new Host generation");|
+-present(false);|
++if (presents.length !== 10) throw new Error("CPU presentation changed across probe/loss: "|
+-+presents.length);|
+-console.log("surface-host-v2-lazy-webgpu-ok");|
+:BrowserSurfaceHostV2PresentsDamageAndPreservesComposition
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-const heapCursor = new WebAssembly.Global({ value: "i32", mutable: true }, 130816);|
+-let applicationSteps = 0;|
+-const instanceRef = { instance: { exports: { memory, __tetra_heap_cursor: heapCursor,|
+-  tetra_surface_web_step() { applicationSteps++; return 0; },|
++  tetra_surface_web_profile(index) { return index >= 0 && index < 14 ? index : -1; } } } }|
+-;|
+-let view = new DataView(memory.buffer);|
+-const listeners = new Map();|
+-const presents = [];|
+-let resizeCallback = null, resizeDisconnected = false;|
+-globalThis.ResizeObserver = class {|
+-  constructor(callback) { resizeCallback = callback; }|
+-  observe() {}|
+-  disconnect() { resizeDisconnected = true; }|
+-};|
+-const context = {|
++  createImageData(width, height) { return { width, height, data: new Uint8ClampedArray(wid|
+-th * height * 4) }; },|
++  putImageData(image, dx, dy, x, y, width, height) { presents.push({ image, dx, dy, x, y, |
+-width, height }); },|
+-};|
+-const canvas = {|
+-  width: 0, height: 0, style: {},|
+-  getContext() { return context; },|
+-  getBoundingClientRect() { return { left: 10, top: 20 }; },|
+-  addEventListener(name, listener) { listeners.set(name, listener); },|
+-  removeEventListener(name) { listeners.delete(name); },|
+-  focus() {},|
+-};|
+-const frames = [];|
+-const frameTimings = [];|
+-const presentedMetrics = [];|
+-const profiles = [];|
++globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return frames.le|
+-ngth; };|
+-const width = 66, height = 2, stride = width * 4, pixelBytes = stride * height;|
+-const storage = new Map();|
+-const host = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas,|
+-  storage,|
+-  frameTimingSink(phase, timestamp) { frameTimings.push({ phase, timestamp }); },|
+-  frameMetricsSink(handle, metrics) { presentedMetrics.push({ handle, metrics }); },|
+-  profileSink(values) { profiles.push(values); },|
+-});|
+-if (host.__tetra_surface_host_v2_abi_version() !== 2) throw new Error("ABI version");|
+-|
+-const spec = 0, outHandle = 64, lease = 80, required = 104, metrics = 128;|
+-const invalidSpec = 16384, invalidOut = 16432;|
++for (const [index, value] of [2, width * 64, height * 64, 64, 0, 0, 1, 0, 0x410054].entrie|
+-s()) view.setInt32(invalidSpec + index * 4, value, true);|
+-view.setInt32(invalidOut, 99, true);|
++if (host.__tetra_surface_host_v2_window_create(invalidSpec, 9, invalidOut) !== 2 || view.g|
+-etInt32(invalidOut, true) !== 99) throw new Error("dirty window title padding accepted");|
+-view.setInt32(invalidSpec + 24, 2, true);|
+-view.setInt32(invalidSpec + 32, 0x20c2, true);|
++if (host.__tetra_surface_host_v2_window_create(invalidSpec, 9, invalidOut) !== 2 || view.g|
+-etInt32(invalidOut, true) !== 99) throw new Error("invalid UTF-8 window title accepted");|
++for (const [index, value] of [2, 8192 * 64, 8192 * 64, 64, 0, 0, 0, 0].entries()) view.set|
+-Int32(invalidSpec + index * 4, value, true);|
+-const cursorBeforeOversize = heapCursor.value;|
++if (host.__tetra_surface_host_v2_window_create(invalidSpec, 8, invalidOut) !== 8 || heapCu|
++rsor.value !== cursorBeforeOversize || view.getInt32(invalidOut, true) !== 99) throw new E|
+-rror("oversized frame arena mutated heap");|
++for (const [index, value] of [2, width * 64, height * 64, 64, 0, 0, 0, 0].entries()) view.|
+-setInt32(spec + index * 4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, outHandle) !== 0) throw new Error(|
+-"window create");|
+-view = new DataView(memory.buffer);|
+-const handle = view.getInt32(outHandle, true);|
++if (handle !== 1 || canvas.width !== width || canvas.height !== height) throw new Error("w|
+-indow identity");|
+-|
+-const settingsKey = 16640, settingsBytes = 16704, settingsRequired = 16800;|
++new Uint8Array(memory.buffer, settingsKey, 12).set(new TextEncoder().encode("studio.state"|
+-));|
+-new Uint8Array(memory.buffer, settingsBytes, 5).set([1, 3, 5, 7, 9]);|
++if (host.__tetra_surface_host_v2_settings(handle, 1, settingsKey, 12, settingsBytes, 5, se|
++ttingsRequired) !== 0 || view.getInt32(settingsRequired, true) !== 5) throw new Error("set|
+-tings save");|
+-new Uint8Array(memory.buffer, settingsBytes, 5).fill(77);|
++if (host.__tetra_surface_host_v2_settings(handle, 2, settingsKey, 12, settingsBytes, 4, se|
++ttingsRequired) !== 1 || view.getInt32(settingsRequired, true) !== 5 || new Uint8Array(mem|
++ory.buffer, settingsBytes, 5).some(value => value !== 77)) throw new Error("settings short|
+- load mutated output");|
++if (host.__tetra_surface_host_v2_settings(handle, 2, settingsKey, 12, settingsBytes, 5, se|
++ttingsRequired) !== 0 || Array.from(new Uint8Array(memory.buffer, settingsBytes, 5)).join(|
+-",") !== "1,3,5,7,9") throw new Error("settings load");|
++new Uint8Array(memory.buffer, settingsKey, 12).set(new TextEncoder().encode("../bad/state"|
+-));|
++if (host.__tetra_surface_host_v2_settings(handle, 1, settingsKey, 12, settingsBytes, 5, se|
+-ttingsRequired) !== 2) throw new Error("settings unsafe key accepted");|
+-|
+-let tabPrevented = false;|
++listeners.get("keydown")({ keyCode: 9, shiftKey: true, ctrlKey: false, altKey: false, meta|
+-Key: false, repeat: false, timeStamp: 11, preventDefault() { tabPrevented = true; } });|
+-const events = 4096;|
++if (host.__tetra_surface_host_v2_wait_events(events, 20, required, 0) !== 0 || !tabPrevent|
+-ed) throw new Error("Tab key default escaped engine");|
++if (view.getInt32(events + 12, true) !== 1 || view.getInt32(events + 32, true) !== 6 || vi|
++ew.getInt32(events + 40, true) !== 9 || view.getInt32(events + 52, true) !== 1) throw new |
+-Error("canonical Tab event");|
+-|
+-listeners.get("pointermove")({ clientX: 11.5, clientY: 22, pointerId: 7, timeStamp: 12 });|
+-listeners.get("compositionupdate")({ data: "ї", timeStamp: 13 });|
++if (host.__tetra_surface_host_v2_wait_events(events, 8, required, 0) !== 1) throw new Erro|
+-r("short event buffer accepted");|
+-const needed = view.getInt32(required, true);|
+-if (needed <= 8) throw new Error("event required size");|
++if (host.__tetra_surface_host_v2_wait_events(events, needed, required, 0) !== 0) throw new|
+- Error("event drain");|
++if (view.getInt32(events + 12, true) !== 2 || view.getInt32(events + 32, true) !== 4) thro|
+-w new Error("pointer event lost");|
+-const second = events + (8 + 12) * 4;|
++if (view.getInt32(second, true) !== 10 || view.getInt32(second + 40, true) !== 2) throw ne|
+-w Error("composition event lost");|
+-const textBase = events + (8 + 24) * 4;|
++if ((view.getInt32(textBase, true) & 0xffff) !== 0x97d1) throw new Error("composition UTF-|
+-8 changed");|
+-|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 0) throw |
+-new Error("frame acquire");|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 9) throw |
+-new Error("active frame lease did not report busy");|
+-const pixels = view.getInt32(lease + 8, true);|
++if (pixels < 130816 || (pixels & 15) !== 0 || heapCursor.value <= pixels || memory.buffer.|
++byteLength <= 2 * 65536) throw new Error("compiler-owned frame arena did not reserve align|
+-ed grown memory");|
+-const firstLease = view.getInt32(lease, true);|
++if (host.__tetra_surface_host_v2_frame_mapping(handle, firstLease) !== pixels || host.__te|
++tra_surface_host_v2_frame_mapping(handle, firstLease + 1) !== 0) throw new Error("scoped f|
+-rame mapping");|
++if (host.__tetra_surface_host_v2_cancel_frame(handle, firstLease + 1) !== 6) throw new Err|
+-or("stale frame lease cancelled");|
++if (host.__tetra_surface_host_v2_cancel_frame(handle, firstLease) !== 0 || host.__tetra_su|
++rface_host_v2_cancel_frame(handle, firstLease) !== 6) throw new Error("frame cancel lifecy|
+-cle");|
++if (host.__tetra_surface_host_v2_frame_mapping(handle, firstLease) !== 0) throw new Error(|
+-"stale frame mapping survived cancel");|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 0) throw |
+-new Error("frame reacquire after cancel");|
++if (view.getInt32(lease + 4, true) !== 0 || view.getInt32(lease + 8, true) !== pixels || v|
+-iew.getInt32(lease + 20, true) !== stride) throw new Error("frame lease");|
+-const source = new Uint8Array(memory.buffer, pixels, pixelBytes);|
++for (let index = 0; index < width * height; index++) source.set([3 + index % 8, 2 + index |
+-% 8, 1 + index % 8, 255], index * 4);|
+-|
+-const packet = 1024, packetLen = 464, generation = 7;|
+-const i32 = (offset, value) => view.setInt32(packet + offset, value, true);|
+-i32(0, 843600724); i32(4, 2); i32(8, 256); i32(12, packetLen); i32(16, 0);|
++i32(20, handle); i32(24, generation); i32(28, width * 64); i32(32, height * 64); i32(36, 6|
+-4); i32(40, 1); i32(44, 5);|
+-const sections = [[256, 76], [336, 40], [376, 40], [416, 48], [464, 0]];|
++for (let index = 0; index < sections.length; index++) { i32((13 + index * 2) * 4, sections|
+-[index][0]); i32((14 + index * 2) * 4, sections[index][1]); }|
++i32(256, 843859028); i32(260, 2); i32(264, generation); i32(268, 11); i32(272, 2); i32(276|
+-, 0);|
++const displayWords = [1145850956, generation, 11, 0, 0, 0, 0, 65536, 65536, 0, 0, 11458509|
+-56, 0];|
++for (let index = 0; index < displayWords.length; index++) i32(280 + index * 4, displayWord|
+-s[index]);|
+-i32(336, 844256084); i32(340, 2); i32(344, generation); i32(348, 0); i32(352, 11);|
+-i32(356, 0); i32(360, 15); i32(364, 0); i32(368, 0); i32(372, 0);|
++i32(376, 843924564); i32(380, 2); i32(384, generation); i32(388, 2); i32(392, 64); i32(396|
+-, 0);|
+-i32(400, 0); i32(404, 0); i32(408, 1); i32(412, 0);|
+-const inputTimestampMS = Math.max(1, Math.trunc(globalThis.performance.now()));|
++const metricsValues = [844383565, 2, generation, 5, 4200, 1700, 0, 0, inputTimestampMS, 33|
+-, 0, 0];|
+-for (const [index, value] of metricsValues.entries()) i32(416 + index * 4, value);|
++if (host.__tetra_surface_host_v2_present_damage(handle, packet, packetLen) !== 0) throw ne|
+-w Error("present damage");|
++if (presents.length !== 0 || frames.length !== 1) throw new Error("present was not dirty-o|
+-nly rAF");|
+-frames.shift()();|
+-if (presents.length !== 1) throw new Error("rAF did not present");|
++if (presentedMetrics.length !== 1 || presentedMetrics[0].handle !== handle || presentedMet|
+-rics[0].metrics.generation !== generation |||
++    presentedMetrics[0].metrics.frameBuildMicros !== 4200 || presentedMetrics[0].metrics.r|
+-asterMicros !== 1700 |||
++    presentedMetrics[0].metrics.inputTimestampMS !== inputTimestampMS || presentedMetrics[|
+-0].metrics.inputSerial !== 33 |||
++    presentedMetrics[0].metrics.presentedTimestampMS < inputTimestampMS || presentedMetric|
+-s[0].metrics.inputToPresentMS < 0)|
+-  throw new Error("canonical frame metrics missing: " + JSON.stringify(presentedMetrics));|
+-if (frameTimings.length !== 3 || frameTimings[0].phase !== "acquire" |||
+-    frameTimings[1].phase !== "acquire" || frameTimings[2].phase !== "present" |||
+-    !frameTimings.every(item => Number.isFinite(item.timestamp)) |||
++    frameTimings[2].timestamp < frameTimings[1].timestamp) throw new Error("frame timing b|
+-oundaries changed: " + JSON.stringify(frameTimings));|
+-const presented = presents[0];|
++if (presented.width !== 66 || presented.height !== 2 || presented.image.data.slice(0, 4).j|
+-oin(",") !== "1,2,3,255") throw new Error("BGRA presentation changed");|
++if (presented.image.data.slice(64 * 4, 64 * 4 + 4).join(",") !== "1,2,3,255") throw new Er|
+-ror("second dirty tile lost");|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 0) throw |
+-new Error("frame was not reusable");|
+-source.fill(0);|
++for (let index = 0; index < width * height; index++) source.set([33, 22, 11, 255], index *|
+- 4);|
+-const singleTilePacketLen = 456;|
+-i32(12, singleTilePacketLen); i32(72, 32); i32(76, 408); i32(84, singleTilePacketLen);|
+-i32(388, 1); i32(400, 1); i32(404, 0);|
+-for (const [index, value] of metricsValues.entries()) i32(408 + index * 4, value);|
++if (host.__tetra_surface_host_v2_present_damage(handle, packet, singleTilePacketLen) !== 0|
+- || frames.length !== 1) throw new Error("partial-tile present");|
+-frames.shift()();|
++if (presented.image.data.slice(0, 4).join(",") !== "1,2,3,255") throw new Error("partial d|
+-amage changed clean pixel");|
+-if (presented.image.data.slice(64 * 4, 64 * 4 + 4).join(",") !== "11,22,33,255" |||
++    presented.image.data.slice((width * height - 1) * 4, width * height * 4).join(",") !==|
+- "11,22,33,255")|
+-  throw new Error("partial final tile BGRA conversion changed");|
+-i32(12, packetLen); i32(72, 40); i32(76, 416); i32(84, packetLen);|
+-i32(388, 2); i32(400, 0); i32(404, 0); i32(408, 1); i32(412, 0);|
+-for (const [index, value] of metricsValues.entries()) i32(416 + index * 4, value);|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 0) throw |
+-new Error("frame reacquire after partial tile");|
+-view.setInt32(packet + 460, 1, true);|
++if (host.__tetra_surface_host_v2_present_damage(handle, packet, packetLen) !== 2 || frames|
+-.length !== 0) throw new Error("malformed metrics accepted");|
+-view.setInt32(packet + 460, 0, true);|
++if (host.__tetra_surface_host_v2_cancel_frame(handle, view.getInt32(lease, true)) !== 0) t|
+-hrow new Error("malformed metrics consumed frame lease");|
++if (host.__tetra_surface_host_v2_acquire_frame(handle, pixelBytes, lease, 6) !== 0) throw |
+-new Error("frame reacquire after malformed metrics");|
+-view.setInt32(packet + 48, 1, true);|
++if (host.__tetra_surface_host_v2_present_damage(handle, packet, packetLen) !== 2 || frames|
+-.length !== 0) throw new Error("reserved packet word accepted");|
+-view.setInt32(packet + 48, 0, true);|
++if (host.__tetra_surface_host_v2_present_damage(handle, packet, packetLen) !== 0 || frames|
+-.length !== 1) throw new Error("valid retry lost frame lease");|
+-frames.shift()();|
+-resizeCallback([{ contentRect: { width: 67, height: 3 } }]);|
++if (canvas.width !== 67 || canvas.height !== 3) throw new Error("browser resize did not up|
+-date presentation resources");|
++if (host.__tetra_surface_host_v2_wait_events(events, 20, required, 0) !== 0) throw new Err|
+-or("resize event drain");|
+-if (view.getInt32(events + 12, true) !== 1 || view.getInt32(events + 32, true) !== 13 |||
++    view.getInt32(events + 44, true) !== 67 * 64 || view.getInt32(events + 48, true) !== 3|
+- * 64) throw new Error("resize event changed");|
+-if (host.__tetra_surface_host_v2_acquire_frame(handle, 67 * 3 * 4, lease, 6) !== 0 |||
+-    view.getInt32(lease + 20, true) !== 67 * 4) throw new Error("resized frame lease");|
++if (host.__tetra_surface_host_v2_metrics(handle, 0, metrics, 12) !== 0) throw new Error("m|
+-etrics");|
+-const expectedMetrics = [2, 67 * 64, 3 * 64, 64, 67, 3, 67 * 4, 1, 3, 1, 1, 1];|
+-for (let index = 0; index < expectedMetrics.length; index++)|
++  if (view.getInt32(metrics + index * 4, true) !== expectedMetrics[index]) throw new Error|
+-("metrics ABI " + index);|
++if (host.__tetra_surface_host_v2_window_destroy(handle) !== 0) throw new Error("window des|
+-troy");|
+-if (!resizeDisconnected) throw new Error("resize observer leaked");|
+-const heapHighWater = heapCursor.value;|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, outHandle) !== 0) throw new Error(|
+-"window recreate");|
+-const recreated = view.getInt32(outHandle, true);|
+-if (host.__tetra_surface_host_v2_acquire_frame(recreated, pixelBytes, lease, 6) !== 0 |||
++    view.getInt32(lease + 8, true) !== pixels || heapCursor.value !== heapHighWater) throw|
+- new Error("released frame arena was not reused");|
++if (host.__tetra_surface_host_v2_window_destroy(recreated) !== 0) throw new Error("recreat|
+-ed window destroy");|
+-const reloadedHost = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas, storage, frameLease: { ptr: pixels, capacity: pixelBytes, stride },|
+-});|
++if (reloadedHost.__tetra_surface_host_v2_window_create(spec, 8, outHandle) !== 0) throw ne|
+-w Error("reloaded window create");|
+-const reloadedHandle = view.getInt32(outHandle, true);|
++new Uint8Array(memory.buffer, settingsKey, 12).set(new TextEncoder().encode("studio.state"|
+-));|
+-new Uint8Array(memory.buffer, settingsBytes, 5).fill(0);|
++if (reloadedHost.__tetra_surface_host_v2_settings(reloadedHandle, 2, settingsKey, 12, sett|
+-ingsBytes, 5, settingsRequired) !== 0 |||
++    Array.from(new Uint8Array(memory.buffer, settingsBytes, 5)).join(",") !== "1,3,5,7,9")|
+- throw new Error("settings did not survive Host instance reload");|
++if (reloadedHost.__tetra_surface_host_v2_window_destroy(reloadedHandle) !== 0) throw new E|
+-rror("reloaded window destroy");|
+-await Promise.resolve();|
++if (applicationSteps !== 1) throw new Error("browser events did not coalesce one applicati|
+-on step: " + applicationSteps);|
++if (profiles.length !== 1 || profiles[0].length !== 14 || profiles[0][13] !== 13) throw ne|
+-w Error("production profile sink mismatch");|
+-console.log("surface-host-v2-browser-ok");|
+:BrowserSurfaceHostV2PreservesRequestedSizeUntilFirstFrame
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 40 });|
+-const instanceRef = { instance: { exports: { memory } } };|
+-const view = new DataView(memory.buffer);|
+-let resizeCallback = null;|
+-globalThis.ResizeObserver = class {|
+-  constructor(callback) { resizeCallback = callback; }|
+-  observe() {}|
+-  disconnect() {}|
+-};|
+-const context = {|
++  createImageData(width, height) { return { width, height, data: new Uint8ClampedArray(wid|
+-th * height * 4) }; },|
+-  putImageData() {},|
+-};|
+-const canvas = {|
+-  width: 0, height: 0, clientWidth: 320, clientHeight: 640, style: {},|
++  getContext() { return context; }, addEventListener() {}, removeEventListener() {}, focus|
+-() {},|
+-};|
+-let leased = null;|
+-const host = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas,|
++  createFrameLease(spec) { leased = spec; return { ptr: 4096, capacity: 800 * 640 * 4, str|
+-ide: 800 * 4 }; },|
+-});|
+-const spec = 0, handleOut = 64, metrics = 80;|
++for (const [index, value] of [2, 800 * 64, 600 * 64, 64, 0, 0, 0, 0].entries()) view.setIn|
+-t32(spec + index * 4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, handleOut) !== 0) throw new Error(|
+-"window create");|
+-const handle = view.getInt32(handleOut, true);|
++if (host.__tetra_surface_host_v2_metrics(handle, 0, metrics, 12) !== 0) throw new Error("m|
+-etrics");|
++if (!leased || leased.width !== 800 || leased.height !== 600 || leased.width26_6 !== 800 *|
+- 64 || leased.height26_6 !== 600 * 64)|
++  throw new Error("first lease did not preserve requested size: " + JSON.stringify(leased)|
+-);|
++if (canvas.width !== 800 || canvas.height !== 600 || view.getInt32(metrics + 4, true) !== |
+-800 * 64 || view.getInt32(metrics + 8, true) !== 600 * 64)|
+-  throw new Error("canonical initial metrics mismatch");|
+-if (typeof resizeCallback !== "function") throw new Error("resize observer missing");|
+-resizeCallback([{ contentRect: { width: 320, height: 640 } }]);|
++if (canvas.width !== 320 || canvas.height !== 640) throw new Error("post-create root resiz|
+-e was not applied");|
+-console.log("surface-root-metrics-ok");|
+:BrowserSurfaceHostV2PageHideQueuesOneCloseAndSchedulesApplicationStep
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-let applicationSteps = 0;|
+-const instanceRef = { instance: { exports: { memory,|
+-  tetra_surface_web_step() { applicationSteps++; return 1; } } } };|
+-const lifecycleListeners = new Map();|
+-const lifecycleTarget = {|
+-  addEventListener(name, listener) { lifecycleListeners.set(name, listener); },|
++  removeEventListener(name, listener) { if (lifecycleListeners.get(name) === listener) lif|
+-ecycleListeners.delete(name); },|
+-};|
+-const canvas = {|
+-  width: 0, height: 0, style: {},|
++  getContext() { return { createImageData(width, height) { return { width, height, data: n|
+-ew Uint8ClampedArray(width*height*4) }; }, putImageData() {} }; },|
+-  addEventListener() {}, removeEventListener() {}, focus() {},|
+-};|
+-const host = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas, lifecycleTarget, frameLease: { ptr: 8192, capacity: 4096, stride: 256 },|
+-});|
++const view = new DataView(memory.buffer), spec = 0, out = 64, events = 256, required = 128|
+-;|
++for (const [index, value] of [2, 64*64, 16*64, 64, 0, 0, 0, 0].entries()) view.setInt32(sp|
+-ec + index*4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, out) !== 0) throw new Error("windo|
+-w create");|
++if (typeof lifecycleListeners.get("pagehide") !== "function") throw new Error("pagehide li|
+-stener missing");|
+-lifecycleListeners.get("pagehide")({ timeStamp: 77 });|
+-lifecycleListeners.get("pagehide")({ timeStamp: 78 });|
+-await Promise.resolve();|
++if (applicationSteps !== 1) throw new Error("close did not schedule exactly one applicatio|
+-n step: " + applicationSteps);|
++if (host.__tetra_surface_host_v2_wait_events(events, 20, required, 0) !== 0) throw new Err|
+-or("close event drain");|
++if (view.getInt32(events + 12, true) !== 1 || view.getInt32(events + 32, true) !== 1) thro|
+-w new Error("canonical close event missing");|
+-const handle = view.getInt32(out, true);|
++if (host.__tetra_surface_host_v2_window_destroy(handle) !== 0) throw new Error("window des|
+-troy");|
+-if (lifecycleListeners.has("pagehide")) throw new Error("pagehide listener leaked");|
+-console.log("surface-host-v2-close-ok");|
+:BrowserSurfaceHostV2ReentersApplicationWhileEngineAnimationIsActive
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-let applicationSteps = 0, animationQueries = 0, rafCalls = 0;|
++globalThis.requestAnimationFrame = callback => { rafCalls++; setImmediate(() => callback(r|
+-afCalls * 16)); return rafCalls; };|
+-const instanceRef = { instance: { exports: { memory,|
+-  tetra_surface_web_step() { applicationSteps++; return 0; },|
++  tetra_surface_web_animation_active() { animationQueries++; return applicationSteps < 3 ?|
+- 1 : 0; },|
+-} } };|
+-const lifecycleListeners = new Map();|
++const lifecycleTarget = { addEventListener(name, listener) { lifecycleListeners.set(name, |
+-listener); }, removeEventListener() {} };|
++const canvas = { width: 0, height: 0, style: {}, getContext() { return { createImageData(w|
++idth,height) { return { width,height,data:new Uint8ClampedArray(width*height*4) }; }, putI|
+-mageData() {} }; }, addEventListener() {}, removeEventListener() {}, focus() {} };|
++const host = createSurfaceHostV2BrowserBridge(instanceRef, { canvas, lifecycleTarget, fram|
+-eLease: { ptr: 8192, capacity: 4096, stride: 256 } });|
+-const view = new DataView(memory.buffer), spec = 0, out = 64;|
++for (const [index, value] of [2, 64*64, 16*64, 64, 0, 0, 0, 0].entries()) view.setInt32(sp|
+-ec + index*4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, out) !== 0) throw new Error("windo|
+-w create");|
+-lifecycleListeners.get("pagehide")({ timeStamp: 77 });|
+-await new Promise(resolve => setTimeout(resolve, 40));|
++if (applicationSteps !== 3 || rafCalls !== 2 || animationQueries !== 3) throw new Error("a|
++nimation re-entry steps=" + applicationSteps + " raf=" + rafCalls + " queries=" + animatio|
+-nQueries);|
+-console.log("surface-host-v2-animation-reentry-ok");|
+:BrowserSurfaceHostV2BuildsSemanticMirrorFromCanonicalAccessibilityPayload
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-const instanceRef = { instance: { exports: { memory } } };|
+-const view = new DataView(memory.buffer);|
+-const parent = document.body.appendChild(document.createElement("div"));|
+-const canvas = parent.appendChild(document.createElement("canvas"));|
++const host = createSurfaceHostV2BrowserBridge(instanceRef, { canvas, frameLease: { ptr: 81|
+-92, capacity: 8192, stride: 256 } });|
+-const spec = 0, out = 64;|
++for (const [index, value] of [2, 64*64, 32*64, 64, 0, 0, 0, 0].entries()) view.setInt32(sp|
+-ec + index*4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, out) !== 0) throw new Error("windo|
+-w");|
++if (canvas.tabIndex !== 0 || canvas.getAttribute("role") !== "application") throw new Erro|
+-r("canvas keyboard/accessibility root");|
+-const handle = view.getInt32(out, true), payload = 1024, generation = 5;|
+-const text = new TextEncoder().encode("Tetra StudioЗібратиГотово");|
+-const total = 32 + 2*96 + text.length;|
+-const put = (offset, value) => view.setInt32(payload + offset, value, true);|
++put(0, 844644692); put(4, 2); put(8, generation); put(12, 2); put(16, 24); put(20, 224); p|
+-ut(24, text.length); put(28, total);|
++const record = (index, values) => { for (let field = 0; field < 24; field++) put(32 + inde|
+-x*96 + field*4, values[field] ?? 0); };|
+-const rootName = new TextEncoder().encode("Tetra Studio").length;|
+-const buttonName = new TextEncoder().encode("Зібрати").length;|
+-record(0, [1,1,-1,-1,1,0,0,0,rootName,-1,0,-1,0,0,0,64*64,32*64,-1,-1,-1,-1,0,0,0]);|
++record(1, [2,2,1,1,7,36,91,rootName,buttonName,-1,0,rootName+buttonName,text.length-rootNa|
+-me-buttonName,0,0,120*64,32*64,1,1,1,1,2,3,0]);|
+-new Uint8Array(memory.buffer, payload + 224, text.length).set(text);|
++if (host.__tetra_surface_host_v2_accessibility(handle, generation, payload, total) !== 0) |
+-throw new Error("accessibility publish");|
+-const root = parent.children[1];|
++if (!root || root.getAttribute("data-tetra-accessibility") !== String(handle)) throw new E|
+-rror("engine-owned mirror root");|
++if (root.children.length !== 1 || root.children[0].getAttribute("role") !== "application")|
+- throw new Error("root semantics");|
+-const button = root.children[0].children[0];|
++if (!button || button.getAttribute("role") !== "button" || button.getAttribute("aria-label|
++") !== "Зібрати" || button.getAttribute("aria-valuetext") !== "Готово") throw|
+- new Error("button semantics");|
++if (button.getAttribute("aria-selected") !== "true" || button.getAttribute("aria-labelledb|
++y") !== root.children[0].id || button.tabIndex !== 2) throw new Error("state relationships|
+-");|
++if (canvas.getAttribute("aria-activedescendant") !== button.id) throw new Error("focused s|
+-emantic node was not exposed without moving canvas focus");|
+-button.dispatchEvent(new MouseEvent("click", { cancelable: true }));|
+-button.dispatchEvent(new FocusEvent("focus"));|
+-const events = 4096, required = 512;|
++if (host.__tetra_surface_host_v2_wait_events(events, 40, required, 0) !== 0) throw new Err|
+-or("accessibility event drain");|
++if (view.getInt32(events + 12, true) !== 2 || view.getInt32(events + 32, true) !== 19 || v|
++iew.getInt32(events + 40, true) !== 91 || view.getInt32(events + 44, true) !== 2 || view.g|
+-etInt32(events + 48, true) !== 2) throw new Error("accessibility action route");|
++if (view.getInt32(events + 80, true) !== 21 || view.getInt32(events + 88, true) !== 0 || v|
++iew.getInt32(events + 92, true) !== 2 || view.getInt32(events + 96, true) !== 2) throw new|
+- Error("accessibility focus route");|
+-put(8, generation + 1); put(32 + 96 + 20, 4);|
++if (host.__tetra_surface_host_v2_accessibility(handle, generation + 1, payload, total) !==|
++ 0 || canvas.hasAttribute("aria-activedescendant")) throw new Error("cleared canonical foc|
+-us remained active");|
+-const previous = root.children[0];|
+-put(8, generation + 2); put(32 + 20, 32); put(32 + 96 + 20, 36);|
++if (host.__tetra_surface_host_v2_accessibility(handle, generation + 2, payload, total) !==|
++ 2 || root.children[0] !== previous) throw new Error("multiple focused nodes mutated mirro|
+-r");|
+-put(32 + 20, 0); put(0, 0);|
++if (host.__tetra_surface_host_v2_accessibility(handle, generation + 2, payload, total) !==|
+- 2 || root.children[0] !== previous) throw new Error("malformed tree mutated mirror");|
+-console.log("surface-host-v2-accessibility-ok");|
+:LoaderRejectsHostileAggregateTextRequestBeforeSidecarAllocation
+>
+-import { createSurfaceRuntimeV2 } from "./loader.mjs";|
+-const appMemory = new WebAssembly.Memory({ initial: 160 });|
+-const instanceRef = { instance: { exports: { memory: appMemory } } };|
+-let allocCalls = 0;|
+-const frees = [];|
+-const runtimeMemory = new WebAssembly.Memory({ initial: 1, maximum: 512 });|
+-const runtime = { exports: {|
+-  memory: runtimeMemory,|
+-  __tetra_surface_v2_text_capabilities() { return 7; },|
+-  __tetra_surface_v2_text_alloc() { allocCalls++; return 64 + allocCalls * 16; },|
+-  __tetra_surface_v2_text_free(pointer) { frees.push(pointer >>> 0); },|
++  __tetra_surface_v2_register_font() { throw new Error("hostile request reached sidecar");|
+- },|
+-  __tetra_surface_v2_release_font() { return 0; },|
+-  __tetra_surface_v2_shape_utf8() { throw new Error("hostile request reached sidecar"); },|
++  __tetra_surface_v2_raster_glyph() { throw new Error("hostile request reached sidecar"); |
+-},|
+-} };|
+-const bridge = createSurfaceRuntimeV2(instanceRef, runtime);|
+-const textBytes = 1024 * 1024;|
+-const outputWords = (1024 * 1024) / 4 + 1;|
+-const result = bridge.__tetra_surface_v2_shape_utf8(|
+-  1, 0, textBytes, (1 << 20) | (16 * 64),|
+-  textBytes, outputWords, textBytes + 4, 0,|
+-);|
+-if (result !== 1) throw new Error("hostile aggregate result=" + result);|
++if (allocCalls !== 0) throw new Error("sidecar allocations before rejection=" + allocCalls|
+-);|
+-if (frees.length !== 0) throw new Error("unexpected frees=" + frees);|
+-|
+-let nextPointer = 32;|
+-runtime.exports.__tetra_surface_v2_text_alloc = () => {|
+-  allocCalls++;|
+-  if (allocCalls === 3) return 0;|
+-  nextPointer += 32;|
+-  return nextPointer;|
+-};|
+-allocCalls = 0;|
+-let failed = false;|
+-try {|
++  const status = bridge.__tetra_surface_v2_shape_utf8(1, 0, 16, (1 << 20) | (16 * 64), 32,|
+- 24, 128, 0);|
+-  failed = status === 7;|
+-} catch (error) {|
+-  throw new Error("allocation failure escaped status ABI: " + error);|
+-}|
+-|
+-if (!failed) throw new Error("allocation failure did not propagate");|
+-if (frees.join(",") !== "96,64") throw new Error("cleanup order=" + frees.join(","));|
+-console.log("surface-v2-web-text-budget-ok");|
+:LoaderBridgesAllocationSnapshotWithPersistentCopyBuffer
+>
+-import { createSurfaceRuntimeV2 } from "./loader.mjs";|
+-const appMemory = new WebAssembly.Memory({ initial: 1 });|
+-const instanceRef = { instance: { exports: { memory: appMemory } } };|
+-const runtimeMemory = new WebAssembly.Memory({ initial: 1, maximum: 512 });|
+-let allocCalls = 0;|
+-let snapshotCalls = 0;|
+-const runtime = { exports: {|
+-  memory: runtimeMemory,|
+-  __tetra_surface_v2_text_alloc(bytes) {|
+-    allocCalls++;|
+-    if ((bytes | 0) !== 16) throw new Error("snapshot allocation bytes=" + bytes);|
+-    return 64;|
+-  },|
++  __tetra_surface_v2_text_free() { throw new Error("persistent snapshot buffer was freed")|
+-; },|
+-  __tetra_surface_v2_allocation_snapshot(pointer, capacity) {|
+-    snapshotCalls++;|
++    if ((pointer | 0) !== 64 || (capacity | 0) !== 4) throw new Error("snapshot ABI argume|
+-nts");|
+-    new Int32Array(runtimeMemory.buffer, pointer >>> 0, 4).set([11, 22, 33, 44]);|
+-    return 0;|
+-  },|
+-} };|
+-const bridge = createSurfaceRuntimeV2(instanceRef, runtime);|
+-const appOut = new Int32Array(appMemory.buffer, 128, 4);|
+-appOut.set([-1, -1, -1, -1]);|
++if ((bridge.__tetra_surface_v2_allocation_snapshot(128, 3) | 0) !== 4) throw new Error("sh|
+-ort capacity status");|
+-if (appOut.some((word) => word !== -1)) throw new Error("short capacity mutated output");|
++if (allocCalls !== 0 || snapshotCalls !== 0) throw new Error("short capacity reached sidec|
+-ar");|
++if ((bridge.__tetra_surface_v2_allocation_snapshot(128, 4) | 0) !== 0) throw new Error("fi|
+-rst snapshot status");|
++if (appOut.join(",") !== "11,22,33,44") throw new Error("first snapshot output=" + appOut.|
+-join(","));|
+-appOut.fill(0);|
++if ((bridge.__tetra_surface_v2_allocation_snapshot(128, 4) | 0) !== 0) throw new Error("se|
+-cond snapshot status");|
++if (allocCalls !== 1 || snapshotCalls !== 2) throw new Error("bridge was not persistent al|
+-loc=" + allocCalls + " calls=" + snapshotCalls);|
++if ((bridge.__tetra_surface_v2_allocation_snapshot(65532, 4) | 0) !== 1) throw new Error("|
+-invalid app range status");|
+-if (snapshotCalls !== 2) throw new Error("invalid app range reached sidecar");|
+-console.log("surface-v2-web-allocation-snapshot-ok");|
+:LoaderProvidesFailClosedVulkanStubsWithoutTextRuntime
+>
+-import { createSurfaceRuntimeV2 } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 1 });|
+-const instanceRef = { instance: { exports: { memory } } };|
+-const bridge = createSurfaceRuntimeV2(instanceRef, null);|
+-const words = new Int32Array(memory.buffer, 64, 32);|
+-words.fill(0x12345678);|
++if ((bridge.__tetra_surface_v2_vulkan_abi_version() | 0) !== 0) throw new Error("Vulkan AB|
+-I advertised on Web");|
+-for (const [name, args] of [|
+-  ["__tetra_surface_v2_vulkan_probe", [64, 8]],|
+-  ["__tetra_surface_v2_vulkan_device_create", [64, 8]],|
+-  ["__tetra_surface_v2_vulkan_device_destroy", [64, 8]],|
+-  ["__tetra_surface_v2_vulkan_submit_empty", [64, 8]],|
+-  ["__tetra_surface_v2_vulkan_shader_probe", [64, 8]],|
+-  ["__tetra_surface_v2_vulkan_compute_probe", [64, 8, 96, 8]],|
+-  ["__tetra_surface_v2_vulkan_fill_bgra", [64, 8, 96, 8, 128, 8]],|
+-  ["__tetra_surface_v2_vulkan_fill_bgra_batch", [64, 8, 96, 8, 128, 8]],|
+-  ["__tetra_surface_v2_vulkan_stats", [64, 8, 96, 8]],|
+-]) {|
++  if ((bridge[name](...args) | 0) !== 8) throw new Error(name + " did not fail unsupported|
+-");|
+-}|
++if (words.some((word) => word !== 0x12345678)) throw new Error("Vulkan stub mutated caller|
+- memory");|
+-console.log("surface-v2-web-vulkan-stubs-ok");|
+:BrowserSurfaceHostV2ValidatesCanonicalResourceSections
+>
+-import { createSurfaceHostV2BrowserBridge } from "./loader.mjs";|
+-const memory = new WebAssembly.Memory({ initial: 2 });|
+-const instanceRef = { instance: { exports: { memory } } };|
+-const view = new DataView(memory.buffer);|
+-let adapterRequests = 0, deviceRequests = 0, loseDevice;|
+-const lost = new Promise(resolve => { loseDevice = resolve; });|
+-const device = { lost, destroy() {} };|
+-const adapter = { requestDevice() { deviceRequests++; return Promise.resolve(device); } };|
++Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { reque|
+-stAdapter() { adapterRequests++; return Promise.resolve(adapter); } } } });|
+-const states = [], presents = [];|
+-const canvas = {|
+-  width: 0, height: 0, style: {},|
++  getContext() { return { createImageData(w, h) { return { data: new Uint8ClampedArray(w*h|
+-*4) }; }, putImageData() { presents.push(1); } }; },|
+-  addEventListener() {}, removeEventListener() {}, focus() {},|
+-};|
+-const host = createSurfaceHostV2BrowserBridge(instanceRef, {|
+-  canvas, synchronousPresent: true,|
+-  frameLease: { ptr: 8192, capacity: 64, stride: 16 },|
+-  gpuStateSink(state) { states.push(state); },|
+-});|
+-const spec = 0, out = 64, lease = 80, packet = 1024, generation = 9;|
++for (const [index, value] of [2, 4*64, 4*64, 64, 0, 0, 0, 0].entries()) view.setInt32(spec|
+- + index*4, value, true);|
++if (host.__tetra_surface_host_v2_window_create(spec, 8, out) !== 0) throw new Error("windo|
+-w create");|
+-const handle = view.getInt32(out, true);|
+-new Uint8Array(memory.buffer, 8192, 64).fill(255);|
+-const put = (offset, value) => view.setInt32(packet + offset, value, true);|
+-const align8 = value => (value + 7) & ~7;|
+-function writePacket(promotable) {|
+-  const commandWords = promotable ? 36 : 11;|
+-  const displayLength = 24 + (commandWords + 2) * 4;|
+-  const displayOffset = 256;|
+-  const resourceOffset = align8(displayOffset + displayLength);|
+-  const damageOffset = resourceOffset + 40;|
+-  const metricsOffset = damageOffset + 32;|
+-  const packetLength = metricsOffset + 48;|
+-  new Uint8Array(memory.buffer, packet, packetLength).fill(0);|
++  for (const [offset, value] of [[0,843600724],[4,2],[8,256],[12,packetLength],[20,handle]|
+-,[24,generation],[28,4*64],[32,4*64],[36,64],[40,generation],[44,5]]) put(offset,value);|
++  const sections = [[displayOffset,displayLength],[resourceOffset,40],[damageOffset,32],[m|
+-etricsOffset,48],[packetLength,0]];|
++  for (let index=0; index<5; index++) { put((13+index*2)*4,sections[index][0]); put((14+in|
+-dex*2)*4,sections[index][1]); }|
++  put(displayOffset,843859028); put(displayOffset+4,2); put(displayOffset+8,generation); p|
+-ut(displayOffset+12,commandWords); put(displayOffset+16,2);|
+-  const words = [1145850956,generation,commandWords,promotable?2:0,0,0,0,0,0,0,0];|
+-  if (promotable) {|
+-    words.push(19,13,0,0,0,0,0,0,0,0,0,0,128);|
+-    words.push(20,12,0,0,0,0,0,0,0,0,0,0);|
+-  }|
++  for (let index=0; index<words.length; index++) put(displayOffset+24+index*4,words[index]|
+-);|
+-  put(displayOffset+24+commandWords*4,1145850956); put(displayOffset+28+commandWords*4,0);|
++  for (const [offset,value] of [[0,844256084],[4,2],[8,generation],[12,0],[16,11],[20,0],[|
+-24,15],[28,0],[32,0],[36,0]]) put(resourceOffset+offset,value);|
++  for (const [offset,value] of [[0,843924564],[4,2],[8,generation],[12,1],[16,64],[20,0],[|
+-24,0],[28,0]]) put(damageOffset+offset,value);|
++  for (const [index,value] of [844383565,2,generation,1,1000,9000,0,0,0,0,0,0].entries()) |
+-put(metricsOffset+index*4,value);|
+-  return packetLength;|
+-}|
+-|
+-function present(promotable) {|
++  if (host.__tetra_surface_host_v2_acquire_frame(handle,64,lease,6) !== 0) throw new Error|
+-("acquire");|
+-  const length = writePacket(promotable);|
++  if (host.__tetra_surface_host_v2_present_damage(handle,packet,length) !== 0) throw new E|
+-rror("present");|
+-}|
+-const resource = 256 + 24 + (11 + 2) * 4 + 4;|
++for (const [offset, value] of [[0, 844256085], [4, 3], [8, generation + 1], [12, 1], [16, |
+-12],|
+-                               [20, 11], [24, 14], [28, 15], [32, 1], [36, 1]]) {|
++  if (host.__tetra_surface_host_v2_acquire_frame(handle, 64, lease, 6) !== 0) throw new Er|
+-ror("acquire");|
+-  const length = writePacket(false);|
++  if (view.getInt32(packet + resource, true) !== 844256084) throw new Error("resource offs|
+-et");|
+-  put(resource + offset, value);|
++  if (host.__tetra_surface_host_v2_present_damage(handle, packet, length) !== 2) throw new|
+- Error("accepted resource word " + offset);|
++  if (host.__tetra_surface_host_v2_cancel_frame(handle, view.getInt32(lease, true)) !== 0)|
+- throw new Error("refusal used the lease");|
+-}|
+-present(false);|
+-if (presents.length !== 1) throw new Error("valid resources were refused");|
+-console.log("surface-host-v2-resources-ok");|

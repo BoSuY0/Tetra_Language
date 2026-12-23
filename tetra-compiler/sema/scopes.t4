@@ -262,13 +262,23 @@ uses io:
         return 0
     if literal == 0:
         return lex.effects(start, "cannot prove scope; use a literal target")
+    let mark = bin.pos()
     if kind == FS_READ:
-        return lex.effects(start, "missing Capsule permission fs.read")
-    if kind == FS_WRITE:
-        return lex.effects(start, "missing Capsule permission fs.write")
-    if kind == ENV_READ:
-        return lex.effects(start, "missing Capsule permission env.read")
-    return lex.effects(start, "missing Capsule permission env.write")
+        bin.raw("fs.read(")
+    else if kind == FS_WRITE:
+        bin.raw("fs.write(")
+    else if kind == ENV_READ:
+        bin.raw("env.read(")
+    else:
+        bin.raw("env.write(")
+    bin.append(host.view(lex.begin(start), lex.end(start) - lex.begin(start)))
+    return missing(start, mark)
+
+// Name the exact grant that would admit the operation.
+func missing(t: Int, mark: Int) -> Int
+uses io:
+    bin.byte0(41)
+    return lex.effects_detail(t, "missing Capsule permission ", bin.tail(mark))
 
 func matches_endpoint(t: Int, hostname: Int, number: Int) -> Bool:
     let start = lex.begin(t) + 1
@@ -307,4 +317,15 @@ uses io:
         if op[i] == CONNECT && matches_endpoint(targets[i], name0, number):
             return 0
         i = next[i]
-    return lex.effects(start, "missing Capsule permission net.connect")
+    let mark = bin.pos()
+    bin.raw("net.connect(\"")
+    if name0 == 0:
+        bin.raw("127.0.0.1")
+    else if name0 == -1:
+        bin.raw("[::1]")
+    else:
+        bin.append(host.view(lex.begin(name0) + 1, lex.end(name0) - lex.begin(name0) - 2))
+    bin.byte0(58)
+    bin.number(number)
+    bin.byte0(34)
+    return missing(start, mark)

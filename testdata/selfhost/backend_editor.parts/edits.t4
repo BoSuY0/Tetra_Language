@@ -137,10 +137,17 @@ uses io:
         row = data.token(reply, row).next
     return t.require(seen == (1 << files0) - 1, "missing rename target")
 
-func fix(source: borrow String) -> Int
+func fix(source: borrow String, effect: Bool) -> Int
 uses io:
     let original = str.literal(source)
     let issues = edit(0, original, true)
+    if effect:
+        let row = issues + 1
+        let range = data.field(reply, row, "range")
+        t.require(str.is(doc.required(reply, row, "code"), "TETRA2001") &&
+            str.is(doc.required(reply, row, "message"),
+                "function 'main' uses effect 'io' but does not declare it") &&
+            offset(original, range, "start") == find(0, "print"), "missing io diagnostic")
     let at = bin.pos()
     bin.raw("{\"textDocument\":{\"uri\":")
     json.quoted(str.text(uri[0]))
@@ -157,4 +164,12 @@ uses io:
     let action = data.field(reply, selected + 1, "edit")
     let changes = data.field(reply, action, "changes")
     let edits = data.find(reply, changes, str.text(uri[0]))
+    if effect:
+        let range = data.field(reply, edits + 1, "range")
+        let colon = find(0, "Int:") + 3
+        t.require(str.is(doc.required(reply, selected + 1, "kind"), "quickfix") &&
+            str.is(doc.required(reply, selected + 1, "title"), "Add uses io to function main") &&
+            data.token(reply, edits + 1).next == data.token(reply, edits).next &&
+            offset(original, range, "start") == colon && offset(original, range, "end") == colon &&
+            str.is(doc.required(reply, edits + 1, "newText"), " uses io"), "wrong io fix")
     return edit(0, patch(original, edits), false)

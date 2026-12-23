@@ -24,7 +24,7 @@ uses io:
         var destination = 0
         if ir.op(pc) == ir.ENTER:
             destination = ir.aux(pc)
-            if wire.view_byte(data, site - 1) != 0xe8 || !callable(destination):
+            if wire.view_byte(data, site - 1) != 0xe8 || !callable(id, destination):
                 used = undo
                 return 0
             destination = call_key(destination)
@@ -52,7 +52,7 @@ uses io:
         let site = read_word(start + 4 + i * 8)
         let dest = read_word(start + 8 + i * 8)
         if site < 1 || site > bytes - 4 || dest < -bytes || dest == 0 ||
-           dest > 0 && (call_id(dest) == 0 || wire.view_byte(data, site - 1) != 0xe8):
+           dest > 0 && (call_id(id, dest) == 0 || wire.view_byte(data, site - 1) != 0xe8):
             return false
     let base = bin.pos()
     native_slot = read_word(at + 12)
@@ -67,7 +67,7 @@ uses io:
         let site = base + read_word(start + 4 + i * 8)
         let dest = read_word(start + 8 + i * 8)
         if dest > 0:
-            let live = call_id(dest)
+            let live = call_id(id, dest)
             fixups.call_at(site, sym.value(live))
             if out != 0:
                 write_word(out + 8 + i * 8, call_key(live))

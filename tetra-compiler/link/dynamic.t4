@@ -54,7 +54,7 @@ pub func prepare(memory: Int) -> Bool
 uses io:
     var i: Int = 0
     while i < ir.pc():
-        if ir.op(i) == ir.FOREIGN:
+        if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):
             let id = ir.arg(i)
             // Pinned Surface providers include absolute 32-bit relocations.
             if provider(sym.body(id)) != 0:
@@ -199,6 +199,14 @@ func exports() -> Int:
         i += 1
     return i
 
+func resolved() -> Bool:
+    var i: Int = 1
+    while i <= count:
+        if direct[i] == 0:
+            return false
+        i += 1
+    return true
+
 pub func finish() -> Int
 uses io:
     let original = count
@@ -230,6 +238,7 @@ uses io:
     let strings = bin.pos()
     bin.byte0(0)
     let libc = soname(strings, "libc.so.6")
+    let packaged = !host.sharedlib() && count == original && resolved()
     var libs: Int = 0
     if host.linked(1):
         needed[libs] = soname(strings, "libssl.so.3")
@@ -337,6 +346,10 @@ uses io:
         obj.writable()
         segment(4, 1, 6, start, PROVIDER, bin.pos() - start, 4096)
         bin.patch(64 + 4 * 56 + 40, 33554432 - PROVIDER + bss + 4096)
+    if packaged && libs == 0:
+        // The bundled providers define every symbol, so no loader is needed.
+        bin.patch(64 + 56, 0)
+        bin.patch(64 + 5 * 56, 0)
     if host.sharedlib():
         describe(strings, length, symbols, hash, rela, relocations, page, table, end)
     return product.save()

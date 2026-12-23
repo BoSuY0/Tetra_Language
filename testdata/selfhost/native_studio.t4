@@ -1,0 +1,318 @@
+// Build real Studio and drive its existing UI fixtures with a private
+// Chromium debugging pipe. No HTTP server, browser profile or TCP listener
+// is shared with the desktop. Run only in an isolated native CI namespace.
+module native_studio
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as fields
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.children as children
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import studio_window as desktop
+
+var input: Int
+var output: Int
+var session: Int
+var url: Int
+var shown: Int
+var serial: Int
+var scratch: w.Buffer
+var queue: w.Buffer
+var start: Int
+var end: Int
+var deadline: i64
+
+// Transfer the two supervised pipes to Chromium's descriptors, 3 and 4.
+// Do this only in the helper child; the runner retains its own descriptors.
+func browser() -> Int
+uses io, link:
+    s.start()
+    let profile = s.intern(host.argument_view(host.next_arg(host.next_arg(0))))
+    t.require(linux.syscall2(33u64, 0u64, 3u64) == 3i64 &&
+        linux.syscall2(33u64, 1u64, 4u64) == 4i64, "browser pipes")
+    var cmd = t.command(s.literal("/usr/lib/chromium/chromium"))
+    t.arg(cmd, "--headless")
+    t.arg(cmd, "--no-sandbox")
+    t.arg(cmd, "--disable-background-networking")
+    t.arg(cmd, "--disable-dev-shm-usage")
+    t.arg(cmd, "--no-first-run")
+    t.arg(cmd, "--enable-unsafe-webgpu")
+    // Chromium's own Vulkan rasterizer serves both WebGPU and the page. With
+    // two GPUs they may pick different ones, and a lost shared image then
+    // stops the first frame.
+    t.arg(cmd, "--use-angle=swiftshader")
+    t.arg(cmd, "--use-vulkan=swiftshader")
+    t.arg(cmd, "--use-webgpu-adapter=swiftshader")
+    t.arg(cmd, "--enable-unsafe-swiftshader")
+    t.arg(cmd, "--enable-features=Vulkan")
+    t.arg(cmd, "--disable-vulkan-surface")
+    t.arg(cmd, "--enable-logging=stderr")
+    t.arg(cmd, "--vmodule=*webgpu*=2,*dawn*=2")
+    t.arg(cmd, "--allow-file-access-from-files")
+    t.arg(cmd, "--remote-debugging-pipe")
+    t.path(cmd, s.join(s.literal("--user-data-dir="), "", profile))
+    t.arg(cmd, "about:blank")
+    t.require(proc.env_view(cmd, "XDG_CACHE_HOME", s.text(profile)) == 0 &&
+        proc.env_view(cmd, "XDG_CONFIG_HOME", s.text(profile)) == 0, "private browser state")
+    var child = proc.spawn(cmd, 0)
+    t.require(child.status == 0, "Chromium launch failed")
+    files.close(3)
+    files.close(4)
+    let result = proc.wait(child)
+    t.require(result.status == 0 && result.signal == 0, "Chromium did not exit normally")
+    return result.code
+
+func receive() -> Int
+uses io:
+    let mark = bin.pos()
+    while true:
+        if start == end:
+            t.require(poll.until(scratch, output, poll.READ, deadline) == 0, "browser timeout")
+            let data = w.write_ptr(queue, 0, 65536)
+            end = linux.read(output as i64, data, 65536usize) as Int
+            start = 0
+            t.require(end > 0, "browser closed its pipe")
+        let begin = start
+        while start < end && w.byte_at(queue, start) != 0:
+            start += 1
+        bin.append(w.view(queue, begin, start - begin))
+        t.require(bin.pos() - mark < 1048576, "oversized browser response")
+        if start < end:
+            start += 1
+            return s.capture(mark)
+    return 0
+
+func request(method: borrow String, params: Int) -> Int
+uses io:
+    serial += 1
+    bin.raw("{\"id\":")
+    bin.number(serial)
+    bin.raw(",\"method\":")
+    json.string(method)
+    bin.raw(",\"params\":")
+    s.emit(params)
+    if session != 0:
+        bin.raw(",\"sessionId\":")
+        json.quoted(s.text(session))
+    bin.byte0(125)
+    bin.byte0(0)
+    bin.send(input)
+    bin.rewind(0)
+    while poll.now_ms(scratch) < deadline:
+        let msg = receive()
+        var d = fields.parse(msg)
+        defer:
+            doc.close(d)
+        if doc.integer(d, 0, "id") == serial:
+            let node = doc.field(d, 0, "result")
+            if node < 0:
+                stream.write(2, s.text(msg))
+            t.require(node > 0 && doc.field(d, 0, "error") == -1, "browser command failed")
+            return s.intern(doc.bytes(d, node))
+    return t.require(false, "browser deadline")
+
+func value(reply: Int, key: borrow String) -> Int
+uses io:
+    var d = fields.parse(reply)
+    defer:
+        doc.close(d)
+    return fields.required(d, 0, key)
+
+func attach(page: Int) -> Int
+uses io:
+    bin.raw("{\"url\":")
+    url = s.join(s.literal("file://"), "", page)
+    json.quoted(s.text(url))
+    bin.byte0(125)
+    let target = value(request("Target.createTarget", s.capture(0)), "targetId")
+    bin.raw("{\"flatten\":true,\"targetId\":")
+    json.quoted(s.text(target))
+    bin.byte0(125)
+    session = value(request("Target.attachToTarget", s.capture(0)), "sessionId")
+    return session
+
+// Inspect one DOM snapshot. Querying node IDs across navigation can read
+// the new document through a stale reference to the initial blank page.
+func result_text(d: borrow doc.Document, node: Int) -> Int
+uses io:
+    let kids = doc.field(d, node, "children")
+    if kids < 0:
+        return 0
+    let end0 = doc.token(d, kids).next
+    if doc.matches(d, doc.field(d, node, "nodeName"), "PRE"):
+        let attrs = doc.field(d, node, "attributes")
+        t.require(attrs > 0 && kids + 1 < end0, "malformed Studio result")
+        var item = attrs + 1
+        while item + 1 < doc.token(d, attrs).next:
+            if doc.matches(d, item, "id") && doc.matches(d, item + 1, "result"):
+                t.require(doc.token(d, kids + 1).next == end0, "ambiguous Studio result")
+                return fields.required(d, kids + 1, "nodeValue")
+            item += 2
+        return 0
+    var child = kids + 1
+    while child < end0:
+        let found = result_text(d, child)
+        if found != 0:
+            return found
+        child = doc.token(d, child).next
+    return 0
+
+func element() -> Int
+uses io:
+    let tree = request("DOM.getDocument", s.literal("{\"depth\":4}"))
+    var doc0 = fields.parse(tree)
+    defer:
+        doc.close(doc0)
+    let top = doc.field(doc0, 0, "root")
+    if fields.field(doc0, top, "documentURL") != url:
+        return 0
+    return result_text(doc0, top)
+
+func scenario(page: Int, profile: Int) -> Bool
+uses io, link:
+    var cmd = t.command(s.literal("/proc/self/exe"))
+    t.arg(cmd, "--chromium")
+    t.path(cmd, profile)
+    t.require(children.begin(), "browser supervisor")
+    var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+    if child.status != 0:
+        t.log("browser helper status", child.status)
+    t.require(child.status == 0, "browser helper launch")
+    input = proc.stdin(child)
+    output = proc.stdout(child)
+    start = 0
+    end = 0
+    session = 0
+    deadline = poll.now_ms(scratch) + 30000i64
+    attach(page)
+    var last = 0
+    var ok = false
+    while poll.now_ms(scratch) < deadline:
+        let current = element()
+        if current != last:
+            stream.write(1, s.text(s.join(current, "\n", 0)))
+            last = current
+            shown = current
+        if s.is(current, "exit:0"):
+            ok = true
+            break
+        if t.occurrences(current, "error:") != 0:
+            break
+        linux.syscall3(7u64, 0u64, 0u64, 50u64)
+    session = 0
+    request("Browser.close", s.literal("{}"))
+    let result = proc.wait(child)
+    t.require(children.finish() && result.status == 0 && result.code == 0 &&
+        result.signal == 0, "incomplete Studio browser process")
+    return ok
+
+func build() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "wasm32-web")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "packages/tetra-surface")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "packages/tetra-ui")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("studio.wasm"))
+    t.arg(cmd, "examples/apps/tetra_studio/main.t4")
+    t.run(cmd, 0)
+    let launch = t.read("index.html")
+    return t.require(t.occurrences(launch, "fillRoot: true") == 1 &&
+        t.occurrences(launch, "./studio.mjs") == 1 && t.err() == 0, "responsive Studio launch")
+
+// The page host of compiled Surface programs, run by its contract scripts in
+// a real page. One changed expectation proves that a wrong answer is seen.
+func page_host() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "wasm32-web")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "packages/tetra-surface")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("loader.wasm"))
+    t.arg(cmd, "testdata/selfhost/surface_providers.t4")
+    t.run(cmd, 0)
+    let built = t.read("loader.mjs")
+    t.require(t.occurrences(built, "createSurfaceRuntimeV2(instanceRef, textRuntime) {") == 1,
+        "text runtime of the page host")
+    // The runtime is private to a real program. Only this copy exposes it.
+    t.write("loader.mjs", s.join(built, "\nexport { createSurfaceRuntimeV2 };\n", 0))
+    let list = paths.read(s.literal("testdata/selfhost/browser_host.entries"))
+    let pin = "05de41881d0df70f97e973111d644891a1aca719cdb3a92abd2f9e329fc99b46"
+    t.require(s.is(content.hash(s.text(list)), pin), "page host fixture drift")
+    rec.open(list)
+    let page = t.path_in("case.html")
+    t.write("case.html", rec.field(62))
+    let ready = "applicationSteps !== 1"
+    var cases = 0
+    var controls = 0
+    while rec.tag() == 58:
+        let name = rec.take(58)
+        let script = rec.field(62)
+        t.write("case.mjs", script)
+        let profile = s.join(t.path_in("page"), "-", t.numeric(cases))
+        s.emit(name)
+        bin.byte0(10)
+        stream.write(1, s.text(s.capture(0)))
+        t.require(scenario(page, profile), "page host contract")
+        cases += 1
+        if t.occurrences(script, "close did not schedule") == 1:
+            t.write("case.mjs", t.replace(script, ready, s.literal("applicationSteps !== 2")))
+            t.require(!scenario(page, t.path_in("control")) &&
+                t.occurrences(shown, "exactly one application step: 1") == 1,
+                "accepted a wrong page host answer")
+            controls += 1
+    t.require(rec.tag() == 0 && cases == 10 && controls == 1, "page host contract count")
+    print("PASS page host frames, damage, resize, close, semantics, budgets and GPU loss\n")
+    return 0
+
+func main() -> Int
+uses io, link:
+    host.read_args()
+    if host.argument(host.next_arg(0), "--chromium"):
+        return browser()
+    t.open("studio", 2)
+    build()
+    let html = paths.read(s.literal("testdata/selfhost/studio.entries"))
+    let pin = "36a596a3cd14a7ba19de32537edaedebd58805a0caece8bb00d48dde0a066af7"
+    t.require(s.is(content.hash(s.text(html)), pin), "Studio presentation fixture drift")
+    rec.open(html)
+    t.write("presentation.html", rec.field(62))
+    let fixture = "compiler/codegen/backend/wasm32_web/testdata/studio_interaction.html"
+    let page = paths.read(s.literal(fixture))
+    let digest = "5a52ac6c5d03399446caf5e11656bada10aa0566d9c40b7f8b0b9f67e1d56e83"
+    t.require(s.is(content.hash(s.text(page)), digest), "Studio interaction fixture drift")
+    t.write("interaction.html", page)
+    scratch = w.allocate(64)
+    queue = w.allocate(65536)
+    let gpu = scenario(t.path_in("presentation.html"), t.path_in("gpu"))
+    let ui = scenario(t.path_in("interaction.html"), t.path_in("ui"))
+    t.require(gpu && ui, "Studio did not reach its final assertion")
+    print("PASS Studio presentation, pixels, input, resize and close\n")
+    print("PASS Studio adaptive interaction and clipboard\n")
+    page_host()
+    desktop.check()
+    return 0

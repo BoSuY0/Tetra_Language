@@ -1,0 +1,269 @@
+// Run all 50 lifetime and 29 ownership tests, including each table row.
+// Keep complete projects together. A missing import is not a lifetime diagnostic.
+module native_lifetimes
+
+import backend_tool as t
+import driver.content as content
+import driver.document as json
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+
+var book: Int
+var cursor: Int
+var count: Int
+var failures: Int
+var root: Int
+var input: Int
+var expected_file: Int
+var category: Int
+var message: Int
+var label: Int
+var output: w.Buffer
+var errors: w.Buffer
+
+func initial() -> Int
+uses io:
+    let data = s.text(book)
+    if cursor == data.len:
+        return 0
+    return w.view_byte(data, cursor)
+
+func field(tag: Int) -> Int
+uses io:
+    let data = s.text(book)
+    let end = lines.end(data, cursor)
+    t.require(initial() == tag && end > cursor + 1 && end < data.len, "bad case field")
+    let result = s.intern(paths.slice(data, cursor + 1, end))
+    cursor = end + 1
+    return result
+
+func destination(i: Int) -> Int
+uses io:
+    if i == 1:
+        return paths.child(root, "Capsule.t4")
+    if i == 2:
+        return paths.child(root, "src/lib/model.t4")
+    if i == 3:
+        return paths.child(root, "src/lib/leak.t4")
+    if i == 4:
+        return paths.child(root, "src/lib/leaks.t4")
+    if i == 5:
+        return paths.child(root, "src/app/main.t4")
+    if i == 7:
+        return paths.child(root, "src/lib/sink.t4")
+    if i == 8:
+        return paths.child(root, "src/lib/callbacks.t4")
+    t.require(i == 6, "unknown fixture input")
+    return paths.child(root, "bad.tetra")
+
+func materialize() -> Int
+uses io:
+    label = field(58)
+    let code = s.text(field(61))
+    let n = code.len - 1
+    t.require(n >= 2 && w.view_byte(code, n - 1) == 32, "bad expected code")
+    category = s.intern(paths.slice(code, 0, n - 1))
+    expected_file = destination(w.view_byte(code, n) - 48)
+    message = field(33)
+    while initial() == 33:
+        message = s.join(message, " ", field(33))
+    let data = s.text(book)
+    input = 0
+    while initial() == 64:
+        let slot = s.text(field(64))
+        t.require(slot.len == 1, "bad fixture index")
+        let i = w.view_byte(slot, 0) - 48
+        let path = destination(i)
+        if i == 5 || i == 6:
+            t.require(input == 0, "two project entries")
+            input = path
+        let start = cursor
+        while cursor < data.len && initial() != 58 && initial() != 64:
+            cursor = lines.end(data, cursor) + 1
+        t.require(cursor > start && cursor <= data.len, "empty fixture")
+        files.close(paths.directories(paths.parent(path), false))
+        paths.install(path, -1, paths.slice(data, start, cursor))
+    return t.require(input != 0 && paths.kind(expected_file) == 8, "missing fixture")
+
+func matches(record: Int) -> Bool
+uses io:
+    var d = doc.parse(record)
+    defer:
+        json.close(d)
+    let text = s.text(doc.required(d, 0, "message"))
+    let expected = s.text(message)
+    if !s.is(doc.required(d, 0, "severity"), "error"):
+        return false
+    // The typed-task case checks severity and message only in the reference.
+    if !s.is(category, "0"):
+        if doc.required(d, 0, "code") != s.join(s.literal("TETRA"), "", category) ||
+           paths.absolute(doc.required(d, 0, "file")) != expected_file ||
+           json.integer(d, 0, "line") <= 0 || json.integer(d, 0, "column") <= 0:
+            return false
+    var i = 0
+    while i + expected.len <= text.len:
+        if bin.compare(paths.slice(text, i, i + expected.len), expected) == 0:
+            return true
+        i += 1
+    return false
+
+func check(mode: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "check")
+    t.arg(cmd, "--diagnostics=json")
+    if mode == 0:
+        t.arg(cmd, "--no-incremental")
+    else if mode == 2:
+        t.arg(cmd, "--incremental")
+        t.arg(cmd, "units")
+    else if mode == 3:
+        t.arg(cmd, "--incremental-auto")
+    t.path(cmd, input)
+    t.require(children.begin(), "compiler supervision")
+    let r = capture.output_group(cmd, output, errors, 30000)
+    t.require(children.finish() && r.status == 0 && r.exit.status == 0 && r.exit.signal == 0,
+        "compiler process failure")
+    if r.exit.code != 1 || r.stdout_len != 0 || r.stderr_len == 0:
+        return 0
+    return s.intern(w.view(errors, 0, r.stderr_len))
+
+func cases(file: borrow String, pin: borrow String, rows: Int) -> Int
+uses io, link:
+    book = paths.read(s.literal(file))
+    t.require(s.is(content.hash(s.text(book)), pin), "unreviewed diagnostic fixtures")
+    cursor = 0
+    let first = count
+    while initial() != 0:
+        count += 1
+        root = paths.join(t.root(), t.numeric(count))
+        files.close(paths.directories(root, true))
+        materialize()
+        t.enter(root)
+        let clean = check(0)
+        let bare = check(1)
+        let explicit = check(2)
+        let project = check(3)
+        if clean == 0 || clean != bare || clean != explicit || clean != project || !matches(clean):
+            failures += 1
+            bin.raw("FAIL ")
+            s.emit(label)
+            bin.raw(" expected ")
+            s.emit(category)
+            bin.byte0(32)
+            s.emit(message)
+            bin.byte0(10)
+            s.emit(clean)
+            bin.send(2)
+            bin.rewind(0)
+        t.enter(t.repo())
+    return t.require(count - first == rows, "missing diagnostic fixtures")
+
+// The more specific store diagnostic must not legalize the declaration
+// when no borrow escapes. Check both compilation paths and all cache modes.
+func storage(project: Int, declaration: borrow String) -> Int
+uses io, link:
+    let path = paths.child(project, "src/lib/leaks.t4")
+    let prefix = s.literal("module lib.leaks\n")
+    let tail = s.literal("\npub func unused() -> Int:\n    return 0\n")
+    paths.install(path, paths.prior(path), s.text(s.join(prefix, declaration, tail)))
+    t.enter(project)
+    for build in 0..<2:
+        var prior = 0
+        for mode in 0..<4:
+            var cmd = t.command(t.cc())
+            if build == 0:
+                t.arg(cmd, "check")
+            else:
+                t.arg(cmd, "build")
+                t.arg(cmd, "-o")
+                t.arg(cmd, "bad")
+            t.arg(cmd, "--diagnostics=json")
+            if mode == 0:
+                t.arg(cmd, "--no-incremental")
+            else if mode == 2:
+                t.arg(cmd, "--incremental")
+                t.arg(cmd, "units")
+            else if mode == 3:
+                t.arg(cmd, "--incremental-auto")
+            t.arg(cmd, "src/app/main.t4")
+            t.require(t.run(cmd, 1) == 0, "unexpected storage result")
+            let text = t.err()
+            let reason = "owned globals require private entry-module storage"
+            t.require(t.occurrences(text, reason) == 1 && t.occurrences(text, "TETRA2101") == 1,
+                "missing storage diagnostic")
+            t.require(mode == 0 || text == prior, "changed storage diagnostic")
+            prior = text
+    t.require(paths.kind(paths.child(project, "bad")) != 8, "published invalid program")
+    return t.enter(t.repo())
+
+func storage_guards() -> Int
+uses io, link:
+    let project = t.path_in("global")
+    files.close(paths.directories(paths.child(project, "src/lib"), true))
+    files.close(paths.directories(paths.child(project, "src/app"), true))
+    let src = "module app.main\nimport lib.leaks as leaks\nfunc main() -> Int:\n    return 0\n"
+    paths.install(paths.child(project, "src/app/main.t4"), -1, w.text_view(src))
+    storage(project, "var leaked: []u8")
+    storage(project, "var leaked: []u8? = none")
+    return storage(project, "pub var leaked: []u8")
+
+func slice_identity() -> Int
+uses io, link:
+    t.enter(t.root())
+    let prefix = s.literal("func keep(data: inout []u8) -> Int:\n    data = data\n")
+    let keep = s.join(prefix, "    return data.len\nfunc main() -> Int\nuses alloc, mem:\n", 0)
+    let caller = s.join(keep, "    var a = make_u8(4)\n    a[0] = 13u8\n", 0)
+    let source = s.join(caller, "    let n = keep(a)\n    return n + (a[0] as Int)\n", 0)
+    t.write("keep.t4", source)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-o")
+    t.arg(cmd, "keep")
+    t.arg(cmd, "keep.t4")
+    t.run(cmd, 0)
+    var run = t.command(t.path_in("keep"))
+    t.run(run, 17)
+    // A different descriptor, even of the same type, is not an identity.
+    let replace = "func change(a: inout []u8, b: inout []u8) -> Int:\n    a = b\n"
+    t.write("keep.t4", s.join(s.literal(replace),
+        "    return a.len\nfunc main() -> Int:\n    return 0\n", 0))
+    var check0 = t.command(t.cc())
+    t.arg(check0, "check")
+    t.arg(check0, "keep.t4")
+    t.run(check0, 1)
+    t.require(t.occurrences(t.err(), "collection replacement requires an owned allocation") == 1,
+        "unrelated replacement was not rejected")
+    return t.enter(t.repo())
+
+func main() -> Int
+uses io, link:
+    t.open("lifetimes", 2)
+    let lifetime = "f2a2af868b296d2d565153eaceaa237143ad79e1bb2c9754c774514797a8749b"
+    let ownership = "fa1c60f1fed4981e9bc3ea6f791f3b23b9c578221f8bf8a52da8a146351e125f"
+    output = w.allocate(65536)
+    errors = w.allocate(65536)
+    defer:
+        w.close(errors)
+        w.close(output)
+        t.close()
+    cases("testdata/selfhost/lifetime.entries", lifetime, 89)
+    cases("testdata/selfhost/ownership.entries", ownership, 117)
+    storage_guards()
+    slice_identity()
+    t.log("lifetime and ownership fixtures", count)
+    t.log("mismatches", failures)
+    t.require(count == 206 && failures == 0, "lifetime or ownership diagnostics")
+    print("PASS 206 complete lifetime and ownership cases in clean, bare and explicit checks\n")
+    return 0

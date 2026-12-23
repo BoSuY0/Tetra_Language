@@ -12,6 +12,7 @@ import sema.views as views
 const MAX_BYTES: Int = 16384
 const MAX_SITES: Int = 32
 
+var crossing: Int
 var invoked: [65536]u8
 var independent: [65536]u8
 
@@ -71,9 +72,15 @@ pub func use(i: Int, end: Int, base: Int) -> Int:
         return 0
     return at
 
+// A value above the operand was stored before any use of the operand. The
+// ownership pass can continue if that store belongs to a try expression.
+pub func crossed() -> Int:
+    return crossing
+
 // Negative results are potential loans, not proof of locality. The
 // ownership pass must check the specific callee and parameter.
 pub func terminal(i: Int, end: Int, base: Int) -> Int:
+    crossing = 0
     var k = i + 1
     while k < end && !stack.targeted(k):
         let op = ir.op(k)
@@ -148,6 +155,8 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                     return -window
                 return 0
         else:
+            if op == ir.SAVE && ir.aux(k) == 0 && above > 0:
+                crossing = k
             return 0
         k += 1
     return 0

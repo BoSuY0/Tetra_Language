@@ -1,0 +1,47 @@
+xkb_keymap {
+xkb_keycodes "t" { minimum = 8;
+maximum = 255;
+<AE01> = 10;
+<AE02> = 11;
+<AE03> = 12;
+<AD10> = 33;
+<AC01> = 38;
+<AB03> = 54;
+<AB04> = 55;
+<LCTL> = 37;
+<LFSH> = 50;
+<PGDN> = 117;
+<AD05> = 28;
+};
+xkb_types "t" {
+type "ONE_LEVEL" { modifiers = none;
+level_name[Level1] = "Any";
+};
+type "TWO_LEVEL" { modifiers = Shift;
+map[Shift] = Level2;
+level_name[Level1] = "Base";
+level_name[Level2] = "Shift";
+};
+type "ALPHABETIC" { modifiers = Shift;
+map[Shift] = Level2;
+level_name[Level1] = "Base";
+level_name[Level2] = "Caps";
+};
+};
+xkb_compatibility "t" { };
+xkb_symbols "t" {
+key <AE01> { [ 1, exclam ] };
+key <AE02> { [ 2, at ] };
+key <AE03> { [ 3, numbersign ] };
+key <AD10> { [ p, P ] };
+key <AC01> { [ a, A ] };
+key <AB03> { [ c, C ] };
+key <AB04> { [ v, V ] };
+key <AD05> { [ t, T ] };
+key <LCTL> { [ Control_L ] };
+key <LFSH> { [ Shift_L ] };
+key <PGDN> { [ Next ] };
+modifier_map Shift { <LFSH> };
+modifier_map Control { <LCTL> };
+};
+};

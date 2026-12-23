@@ -1,0 +1,226 @@
+// The measured target of the `tetra surface measure` obligations.
+//   quit MS        waits and exits
+//   change FILE    overwrites a package file during the measurement
+//   idle FAULT     acknowledges the trace, starts a child and waits for SIGTERM
+//   act FAULT      answers the interaction channel
+// FAULT is "none" or names the one field that is wrong.
+module measure_actor
+
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.host as host
+
+var fault: Int
+var frame: [10]Int
+var letters: [512]u8
+var variables: [65536]u8
+var delay: [2]i64
+
+func argument(index: Int) -> Int
+uses io:
+    var at = 0
+    for i in 0..<index:
+        at = host.next_arg(at)
+    if at >= host.end_args():
+        return 0
+    return s.intern(host.argument_view(at))
+
+func pause(ms: Int) -> Int
+uses io:
+    delay[0] = (ms / 1000) as i64
+    delay[1] = (ms % 1000) as i64 * 1000000i64
+    unsafe:
+        return linux.syscall2(35u64, delay.ptr as *const u8 as u64, 0u64) as Int
+
+func number(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var n = 0
+    for i in 0..<v.len:
+        n = n * 10 + w.view_byte(v, i) - 48
+    return n
+
+func store(path: Int, flags: u64, text: Int) -> Int
+uses io:
+    unsafe:
+        let fd = linux.syscall3(2u64, s.terminated(path).data as u64, flags, 384u64)
+        let v = s.text(text)
+        if fd < 0i64:
+            return 3
+        if linux.syscall3(1u64, fd as u64, v.data as u64, v.len as u64) != v.len as i64:
+            return 3
+        linux.syscall1(3u64, fd as u64)
+    return 0
+
+func variable(name: borrow String) -> Int
+uses io:
+    let file = "/proc/self/environ\x00"
+    unsafe:
+        let fd = linux.syscall3(2u64, file.ptr as *const u8 as u64, 0u64, 0u64)
+        let base = variables.ptr as *mut u8
+        let n = linux.syscall3(0u64, fd as u64, base as u64, 65536u64) as Int
+        linux.syscall1(3u64, fd as u64)
+        var at = 0
+        while at < n:
+            var end = at
+            while end < n && variables[end] != 0u8:
+                end += 1
+            var same = 0
+            while same < name.len && at + same < end && variables[at + same] == name[same]:
+                same += 1
+            if same == name.len && variables[at + same] == 61u8:
+                let data = variables.ptr as *const u8
+                return s.intern(w.View(data: data.offset((at + same + 1) as isize),
+                    len: end - at - same - 1))
+            at = end + 1
+    return 0
+
+func between(a: borrow String, v: Int, z: borrow String) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw(a)
+    s.emit(v)
+    bin.raw(z)
+    return s.capture(mark)
+
+func idle() -> Int
+uses io:
+    let target = variable("TETRA_SURFACE2_ACTION_ACK_PATH")
+    var trace = variable("TETRA_SURFACE2_ACTION_TRACE_SHA256")
+    if s.is(fault, "trace"):
+        trace = s.literal("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    var steps = "2"
+    if s.is(fault, "steps"):
+        steps = "3"
+    var driver = "test-target-v1"
+    if s.is(fault, "driver"):
+        driver = "runner-process-v1"
+    let mark = bin.pos()
+    bin.raw("{\n  \"schema\": \"tetra.surface2.performance.target-action-ack.v1\",\n")
+    s.emit(between("  \"action_trace_sha256\": \"", trace, "\",\n"))
+    s.emit(between("  \"workload_id\": \"", variable("TETRA_SURFACE2_WORKLOAD_ID"), "\",\n"))
+    bin.raw("  \"completed_steps\": ")
+    bin.raw(steps)
+    s.emit(between(",\n  \"driver\": \"", s.literal(driver), "\"\n}\n"))
+    if s.is(fault, "encoding"):
+        bin.byte0(10)
+    let text = s.capture(mark)
+    if s.is(fault, "link"):
+        let real = s.join(target, ".real", 0)
+        store(real, 193u64, text)
+        unsafe:
+            linux.syscall2(88u64, s.terminated(real).data as u64, s.terminated(target).data as u64)
+    else if !s.is(fault, "silent"):
+        if store(target, 193u64, text) != 0:
+            return 3
+    // The process group has a second member during the observation window.
+    linux.syscall0(57u64)
+    return pause(20000)
+
+func reply(sequence: Int, completion: Int, generation: Int) -> Int
+uses io:
+    let driver = "test-target-action-channel-v1"
+    frame[0] = 0x52325354
+    frame[1] = 1
+    frame[2] = sequence
+    frame[3] = completion
+    frame[4] = generation
+    frame[5] = 0
+    frame[6] = 100 + sequence * 10
+    frame[7] = 0
+    frame[8] = 0
+    frame[9] = 0
+    if sequence == 2:
+        frame[8] = driver.len
+    if sequence == 4 && s.is(fault, "generation"):
+        frame[4] = 1
+    if sequence == 4 && s.is(fault, "clock"):
+        frame[6] = 101
+    if sequence == 3:
+        if s.is(fault, "sequence"):
+            frame[2] = 4
+        if s.is(fault, "completion"):
+            frame[3] = 99
+        if s.is(fault, "unpresented"):
+            frame[3] = 1
+        if s.is(fault, "zero"):
+            frame[4] = 0
+        if s.is(fault, "magic"):
+            frame[0] = 0
+        if s.is(fault, "version"):
+            frame[1] = 2
+        if s.is(fault, "reserved"):
+            frame[9] = 1
+    unsafe:
+        if linux.write(4i64, frame.ptr as *const u8, 40usize) != 40i64:
+            return 5
+        if sequence == 2:
+            var name = driver
+            if s.is(fault, "driver"):
+                name = "runner-action-channel-v1test-"
+            if linux.write(4i64, name.ptr as *const u8, driver.len as usize) != driver.len as i64:
+                return 6
+    return 0
+
+func filled(size: Int, to: *mut u8) -> Bool
+uses io:
+    var at = 0
+    while at < size:
+        unsafe:
+            let n = linux.read(3i64, to.offset(at as isize), (size - at) as usize)
+            if n <= 0i64:
+                return false
+            at += n as Int
+    return true
+
+func command(sequence: Int, kind: Int, target: borrow String, value: borrow String) -> Bool
+uses io:
+    unsafe:
+        if !filled(28, frame.ptr as *mut u8) || frame[0] != 0x41325354 || frame[1] != 1 ||
+           frame[2] != sequence || frame[3] != kind || frame[4] != target.len ||
+           frame[5] != value.len || frame[6] != 0 ||
+           !filled(target.len + value.len, letters.ptr as *mut u8):
+            return false
+    for i in 0..<(target.len + value.len):
+        var c = 0
+        if i < target.len:
+            c = target[i] as Int
+        else:
+            c = value[i - target.len] as Int
+        if letters[i] as Int != c:
+            return false
+    return true
+
+func act() -> Int
+uses io:
+    if s.is(fault, "early"):
+        return reply(3, 1, 1)
+    if reply(2, 1, 1) != 0 || !command(3, 2, "editor", "ctrl+p"):
+        return 7
+    if reply(3, 2, 2) != 0 || !command(4, 2, "command-palette", "escape"):
+        return 8
+    if reply(4, 2, 3) != 0 || !command(5, 5, "studio", ""):
+        return 9
+    if s.is(fault, "unclosed"):
+        return 0
+    return reply(5, 3, 3)
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    let mode = argument(1)
+    fault = argument(2)
+    if s.is(mode, "quit"):
+        return pause(number(fault))
+    if s.is(mode, "change"):
+        pause(30)
+        store(fault, 577u64, s.literal("after"))
+        return pause(60)
+    if s.is(mode, "idle"):
+        return idle()
+    if s.is(mode, "act"):
+        return act()
+    return 1

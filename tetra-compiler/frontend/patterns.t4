@@ -30,6 +30,10 @@ var failures: Int
 var branches: Int
 var retrying: Bool
 var boundary: Int
+// The matched local and its path. A shared subject can change in an arm.
+var root: Int
+var path: Int
+var shared: Bool
 var equality: Int
 var minimum: Int
 var maximum: Int
@@ -37,6 +41,22 @@ var exclusive: Int
 var lows: [4096]Int
 var keys: [4096]Int
 var count: Int
+
+pub func subject(t: Int, stop: Int) -> Int
+uses io:
+    root = 0
+    path = t
+    shared = false
+    if lex.kind(t) != 1 || lex.eq(t, "catch") || lex.eq(t + 1, "("):
+        return t
+    var last = t + 1
+    while last + 1 < stop && lex.eq(last, ".") && lex.kind(last + 1) == 1:
+        last += 2
+    if last != stop && !lex.eq(last, "["):
+        return t
+    root = sym.local_id(t)
+    shared = root <= 65536 || last != stop || sym.inout_binding(root) || sym.kind(root) == 5
+    return t
 
 pub func mark() -> Int:
     return count
@@ -146,7 +166,9 @@ uses io:
 pub func optional(id: Int, slot: Int, name: Int) -> Int
 uses io:
     boundary = sym.depth()
-    return capture(id, slot, 1, name)
+    let result = capture(id, slot, 1, name)
+    places.matched_path(sym.depth(), true, 0, 0)
+    return result
 
 func capture(id: Int, slot: Int, i: Int, name: Int) -> Int
 uses io:
@@ -164,6 +186,14 @@ uses io:
     views.bind(local, ty)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
+    if shared && sym.record(ty):
+        // A payload is a value. Copy plain fields now; a binding of owned
+        // fields stays in place and ends when the subject is replaced.
+        if plain(ty, 0):
+            let words = sym.returned(ty)
+            ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        else if root > 65536:
+            places.refer(local, root, path)
     return ir.emit(ir.SAVE, sym.value(local), 0)
 
 // Test the parent tag before loading a field: an inactive case may have
@@ -227,8 +257,11 @@ uses io:
         while i <= n:
             if i > 1:
                 lex.need(",")
+            let before = sym.depth()
             if !payload(id, slot, variants.column(id, tag, i), !top):
                 simple = false
+            else if top && sym.depth() == before + 1:
+                places.matched_path(before + 1, sym.kind(id) == 15, tag, i - 1)
             i += 1
         lex.need(")")
     if simple:

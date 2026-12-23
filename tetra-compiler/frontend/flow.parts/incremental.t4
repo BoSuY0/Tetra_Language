@@ -37,7 +37,8 @@ const async_hits: Int = 13
 const packet_hits: Int = 14
 const layout_change: Int = 15
 const layout_queries: Int = 16
-const COLUMN_COUNT: Int = 17
+const forward_target: Int = 17
+const COLUMN_COUNT: Int = 18
 var columns: wire.Buffer
 var cells: *mut Int
 var checked: [512]Int
@@ -107,7 +108,7 @@ func index_functions() -> Int:
                !interfaces.imported(owner):
                 insert_record(owner, id)
             continue
-        if !scalar(id):
+        if !scalar(id) && direct_target(id) == 0:
             continue
         let m = sym.owner(id)
         if m < 1 || m > catalog.module_count() || catalog.runtime_provider(m) ||
@@ -134,6 +135,10 @@ uses io:
         if interface_key(dep) != entry_at(shapes, dep):
             layouts = true
         edge = sym.next_import(edge)
+    if m == 1 && forwarding != 0:
+        signatures[m] = forwarding
+        remember(shapes, m, forwarding)
+        return forwarding
     signatures[m] = declaration_key(m, false)
     var shape = signatures[m]
     if layouts:
@@ -386,13 +391,17 @@ uses io:
     bin.rewind(at)
     // Direct mapping evicts only the selected slot. The complete identity
     // still guards the payload, even if two entries share a slot.
-    var slot = str.text(name)
+    let slot = str.text(name)
     if host.project_cache():
-        slot = wire.View(data: slot.data, len: 1)
-    bin.append(slot)
+        bin.byte0(sha.project_slot(slot, host.check_program()))
+    else:
+        bin.append(slot)
     bin.raw(".units")
     generation = str.capture(at)
-    bin.append(slot)
+    if host.project_cache():
+        bin.byte0(sha.project_slot(slot, host.check_program()))
+    else:
+        bin.append(slot)
     bin.raw(".stats")
     stats = str.capture(at)
     return name
@@ -554,6 +563,8 @@ uses io:
 
 pub func begin_incremental() -> Int
 uses io:
+    if roots.pending_storage_error():
+        return 0
     if directory < 0:
         open_cache()
     if directory < 0:
@@ -563,6 +574,7 @@ uses io:
     if !tried_link && prepare_link():
         return 1
     let indexing = sha.now()
+    forwarding = forward_key()
     index_functions()
     for m in 1..<(catalog.module_count() + 1):
         interface_key(m)
@@ -646,6 +658,8 @@ uses io:
         bin.raw(" declarations=reused")
     if memory_generation:
         bin.raw(" storage=daemon")
+    if host.check_program():
+        bin.raw(" operation=check")
     bin.byte0(10)
     for m in 1..<(catalog.module_count() + 1):
         bin.append(catalog.module_request(m))
@@ -665,6 +679,11 @@ uses io:
             bin.raw(" imports_reused=")
             bin.number(resident.edges(m))
             bin.byte0(10)
+            if resident.names(m) != 0:
+                bin.append(catalog.module_request(m))
+                bin.raw(" repeated_names=")
+                bin.number(resident.names(m))
+                bin.byte0(10)
         if entry_at(layout_queries, m) != 0:
             bin.append(catalog.module_request(m))
             bin.raw(" layout_rechecked=")

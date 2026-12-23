@@ -14,8 +14,9 @@ var arrays: [4096]Int
 // Fixed array pointees have value semantics. Keep their identity distinct from tuples.
 pub func fixed(t: Int, item: Int, n: Int) -> Int
 uses io:
-    if n < 1 || n > 131072 || item <= 0 && !sym.open_type(item) ||
-       item == 25 || raw.opaque(item):
+    if n < 1:
+        return lex.error(t, "array size must be positive constant")
+    if n > 131072 || item <= 0 && !sym.open_type(item) || item == 25 || raw.opaque(item):
         return lex.error(t, "invalid fixed array element or length")
     return intern(t, item, n, sym.FIXED)
 

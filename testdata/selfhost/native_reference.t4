@@ -1,0 +1,135 @@
+// Replay recorded public observations of the reference test sources. Books
+// hold inputs, actions and assertions as data; no reference source is read.
+module native_reference
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.files as files
+
+const PATIENCE: i64 = 1700000i64
+
+var clock: w.Buffer
+var page: w.Buffer
+var due: i64
+var books: Int
+var tests: Int
+var checks: Int
+var ran: Int
+var held: Int
+
+func tool(name: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "tetra-compiler")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "testdata/selfhost")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in(name))
+    t.path(cmd, s.join(s.literal("testdata/selfhost/"), "", s.join(s.literal(name), ".t4", 0)))
+    return t.run(cmd, 0)
+
+func launch(index: Int, lane: Int) -> proc.Child
+uses io, link:
+    let folder = paths.join(t.root(), s.join(s.literal("lane"), "", t.numeric(lane)))
+    files.close(paths.directories(folder, true))
+    var cmd = t.command(t.path_in("reference_lane"))
+    defer:
+        proc.close_command(cmd)
+    t.path(cmd, t.cc())
+    t.path(cmd, folder)
+    t.path(cmd, t.path_in("reference_replay"))
+    t.path(cmd, index)
+    t.path(cmd, t.numeric(lane))
+    return proc.spawn_group(cmd, proc.PIPE_STDOUT)
+
+func number(text: Int, label: borrow String) -> Int
+uses io:
+    let from = s.join(s.literal("\n"), "", s.literal(label))
+    let mark = s.text(from).len
+    let v = s.text(text)
+    var i = 0
+    while i + mark <= v.len:
+        if s.intern(paths.slice(v, i, i + mark)) == from:
+            var end = i + mark
+            while end < v.len && w.view_byte(v, end) != 10:
+                end += 1
+            return rec.decimal(s.intern(paths.slice(v, i + mark, end)))
+        i += 1
+    return -1
+
+func collect(child: inout proc.Child) -> Int
+uses io, link:
+    t.require(child.status == 0, "cannot start replay lane")
+    let fd = proc.stdout(child)
+    var n = 1
+    w.put_byte(page, 0, 10u8)
+    while true:
+        t.require(poll.until(clock, fd, poll.READ, due) == 0, "replay lane timeout")
+        let got = linux.read(fd as i64, w.write_ptr(page, n, 8192 - n), (8192 - n) as usize) as Int
+        if got <= 0:
+            break
+        n += got
+        t.require(n < 8192, "replay lane output limit")
+    let report = s.intern(w.view(page, 0, n))
+    t.require(t.stopped(child, 0, 60000), "failed replay lane")
+    let a = number(report, "lane tests ")
+    let b = number(report, "lane checks ")
+    t.require(a > 0 && b > 0 && files.ends(s.text(report), "\nPASS lane\n"), "partial replay lane")
+    ran += a
+    held += b
+    return 0
+
+func roster(index: Int) -> Int
+uses io:
+    // Every book must match its reviewed digest and declared size.
+    let home = paths.parent(index)
+    rec.open(paths.read(index))
+    while rec.tag() != 0:
+        let book = paths.join(home, rec.take(58))
+        tests += rec.decimal(rec.take(35))
+        checks += rec.decimal(rec.take(33))
+        let pin = rec.take(61)
+        t.require(content.hash(s.text(paths.bounded(book, 8388608))) == pin,
+            "reference book changed")
+        books += 1
+    return t.require(books > 0 && tests > 0 && checks > 0, "empty reference books")
+
+func main() -> Int
+uses io, link:
+    t.open("reference", 2)
+    defer:
+        t.close()
+    let index = paths.absolute(s.literal("testdata/selfhost/reference/index.entries"))
+    roster(index)
+    tool("reference_replay")
+    tool("reference_lane")
+    clock = w.allocate(4096)
+    page = w.allocate(8192)
+    due = poll.now_ms(clock) + PATIENCE
+    var a = launch(index, 0)
+    var b = launch(index, 1)
+    var c = launch(index, 2)
+    var d = launch(index, 3)
+    collect(a)
+    collect(b)
+    collect(c)
+    collect(d)
+    t.log("reference books", books)
+    t.log("reference tests", ran)
+    t.log("reference checks", held)
+    t.require(ran == tests && held == checks, "partial reference replay")
+    print("PASS recorded reference observations\n")
+    return 0

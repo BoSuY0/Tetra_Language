@@ -34,7 +34,7 @@ func module_name() -> wire.View:
     let start = catalog.name_start(1)
     return host.view(start, catalog.name_end(1) - start)
 
-func qualified(id: Int) -> Int
+pub func qualified(id: Int) -> Int
 uses io:
     if module_name().len != 0:
         bin.append(module_name())
@@ -325,7 +325,7 @@ uses io:
     return bin.pair(93, 125)
 
 func visible(id: Int) -> Bool:
-    if sym.kind(id) == 13 || lex.eq(sym.token(id), "fn"):
+    if sym.kind(id) == 13 || sym.kind(id) == sym.SELECTED || lex.eq(sym.token(id), "fn"):
         return false
     return sym.owner(id) == 1 && (!explicit || sym.exported(id)) && gen.template_id(id) == 0
 
@@ -366,7 +366,9 @@ func signatures(objects: Bool) -> Bool:
                 return false
             if sig.raised(id) != 0 && (objects || !accepted(sig.raised(id), false)):
                 return false
-            if objects && (method || extension || sym.kind(id) == 7 || !physical.supported(id)):
+            if objects && extension && !sym.record(methods.receiver(id)):
+                return false
+            if objects && (method || sym.kind(id) == 7 || !physical.supported(id)):
                 return false
             var p: Int = 0
             while p < sym.size(id):
@@ -385,8 +387,19 @@ func signatures(objects: Bool) -> Bool:
         id += 1
     return size <= 1024
 
+// An object contains the imported functions that it calls. It must not
+// contain a second copy of another module's mutable state.
+func shared_state() -> Int:
+    if catalog.module_count() == 1:
+        return 0
+    for id in 1..<sym.count() + 1:
+        let unit = sym.owner(id)
+        if unit > 1 && !catalog.runtime_provider(unit) && sym.kind(id) == 2:
+            return id
+    return 0
+
 pub func supported() -> Bool:
-    return catalog.module_count() == 1 && signatures(true)
+    return shared_state() == 0 && signatures(true)
 
 func earlier(left: Int, right: Int) -> Bool
 uses io:
@@ -421,12 +434,84 @@ uses io:
         releases.register(sig.raised(id), sig.error_at(id))
     return count
 
+// Only the last spelling before the alias or item list names the module.
+func import_used(first: Int, end: Int) -> Bool:
+    var at = first + 1
+    while at + 1 < end && lex.eq(at + 1, ".") && !lex.eq(at + 2, "{"):
+        at += 2
+    if lex.eq(at + 1, "."):
+        at += 3
+        while at < end:
+            if lex.kind(at) == lex.kind(first + 1) && sig.foreign_name(lex.name(at)):
+                return true
+            at += 1
+        return false
+    if lex.eq(at + 1, "as"):
+        return sig.foreign_name(lex.name(at + 2))
+    return sig.foreign_name(lex.name(at)) || sig.foreign_name(lex.name(first + 1))
+
+func import_line(first: Int, end: Int) -> Int
+uses io:
+    bin.raw("import ")
+    var at = first + 1
+    while at < end:
+        if lex.eq(at, "as"):
+            bin.raw(" as ")
+        else if lex.eq(at, ","):
+            bin.raw(", ")
+        else:
+            sig.token(at)
+        at += 1
+    if !lex.eq(end - 1, "}") && !lex.eq(end - 2, "as"):
+        bin.raw(" as ")
+        sig.token(end - 1)
+    return bin.byte0(10)
+
+// A module without explicit exports publishes all of its imports. Otherwise
+// keep the re-exports and the imports that public signatures mention.
+func imports() -> Int
+uses io:
+    var at = catalog.head_token(1)
+    if lex.eq(at, "module"):
+        at += 1
+    while lex.eq(at + 1, "."):
+        at += 2
+    at += 1
+    var printed = 0
+    while lex.kind(at) != 0:
+        while lex.eq(at, ";"):
+            at += 1
+        let exposed = lex.eq(at, "pub") && lex.eq(at + 1, "import")
+        var first = at
+        if exposed:
+            first += 1
+        if !lex.eq(first, "import"):
+            break
+        at = first + 2
+        while lex.eq(at, "."):
+            at += 1
+            if lex.eq(at, "{"):
+                while !lex.eq(at, "}"):
+                    at += 1
+            at += 1
+        if lex.eq(at, "as"):
+            at += 2
+        if !explicit || exposed || import_used(first, at):
+            if explicit && exposed:
+                bin.raw("pub ")
+            import_line(first, at)
+            printed += 1
+    if printed != 0:
+        bin.byte0(10)
+    return printed
+
 func declarations() -> Int
 uses io:
     if module_name().len != 0:
         bin.raw("module ")
         bin.append(module_name())
         bin.raw("\n\n")
+    imports()
     count = 0
     var id: Int = 1
     while id <= sym.count():
@@ -529,15 +614,25 @@ uses io:
         i += 1
     return sha.hex(bin.view())
 
+// Rendering once finds the imported names that the public API needs.
+func find_imports() -> Int
+uses io:
+    sig.reset_foreign()
+    if catalog.module_count() == 1:
+        return 0
+    bin.rewind(0)
+    declarations()
+    releases.reset(catalog.name_start(1), catalog.name_end(1))
+    return catalog.module_count()
+
 pub func encode() -> Int
 uses io:
-    // A service graph embeds its checked dependencies in TSIR. The
-    // interface and its contract block describe only the root module.
-    let graph = host.writing() && host.structured() & 32 != 0
-    if catalog.module_count() != 1 && !graph || module_name().len == 0 || !signatures(false):
+    // The interface and its contract block describe only the root module.
+    if module_name().len == 0 || !signatures(false):
         return host.fail("interface: unsupported public module or lifecycle")
     releases.reset(catalog.name_start(1), catalog.name_end(1))
     flows.analyze()
+    find_imports()
     bin.rewind(0)
     bin.raw("// t4i-hash: sha256:")
     let header = bin.pos()

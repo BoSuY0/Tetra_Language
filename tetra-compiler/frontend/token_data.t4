@@ -11,6 +11,7 @@ pub const LIMIT: Int = 2097144
 
 var records: ptr
 var wide: ptr
+var local_names: [8192]Int
 
 pub func prepare() -> Int
 uses io:
@@ -78,6 +79,15 @@ uses io:
             return value
     return position(t, row, column)
 
+pub func word_hash(t: Int) -> Int:
+    var h = 0
+    var i = begin(t)
+    let limit = i + size(t)
+    while i < limit:
+        h = h * 31 + host.byte_at(i) & 131071
+        i += 1
+    return h
+
 // Save only the lexer result, before declaration binding or expansion
 // mutates any record. Extended spellings and positions use a fresh scan.
 pub func retain(first: Int, count: Int, offset: Int) -> Int:
@@ -93,25 +103,65 @@ pub func retain(first: Int, count: Int, offset: Int) -> Int:
             let position0 = __method.read(src.offset(2isize))
             if kind0 >> 16 & 65535 == 65535 || position0 < 0:
                 return 0
-            let dst = target.offset((j * 3) as isize)
+            // Positive: backward distance to an equal word in this document.
+            // Negative: first probe for a full content lookup in the new worker.
+            // Never persist identities assigned in the previous worker.
+            var hint = 0
+            if kind0 & 65535 == 1:
+                let key = __method.read(src.offset(3isize))
+                let prev = local_names[key & 8191]
+                if key > 0 && prev >= first && prev < first + j && name(prev) == key:
+                    hint = first + j - prev
+                else:
+                    local_names[key & 8191] = first + j
+                    hint = -1 - word_hash(first + j)
+            let dst = target.offset((j * 4) as isize)
             dst.write(src.read() - offset)
             dst.offset(1isize).write(kind0)
             dst.offset(2isize).write(position0)
+            dst.offset(3isize).write(hint)
     return resident.retain(count)
 
-pub func restore(first: Int, n: Int, offset: Int) -> Int
+pub func restore(first: Int, n: Int, offset: Int, lookup: fn(Int, Int) -> Int uses io) -> Int
 uses io:
     prepare()
+    let at = resident.reserve(n)
+    var rebound = 0
     unsafe:
         let base = records as *mut Int
         let data = resident.prior_tape()
+        let target = resident.address(at)
         for j in 0..<n:
-            let src = data.offset((j * 3) as isize)
+            let src = data.offset((j * 4) as isize)
             let dst = base.offset(((first + j) * 4 + 1) as isize)
             dst.write(src.read() + offset)
-            dst.offset(1isize).write(__method.read(src.offset(1isize)))
+            let tag = __method.read(src.offset(1isize))
+            dst.offset(1isize).write(tag)
             dst.offset(2isize).write(__method.read(src.offset(2isize)))
-            dst.offset(3isize).write(0)
+            // Rebind in source order while the packed rows are hot. Previously
+            // the lexer scanned every row a second time just to find names.
+            var key = 0
+            if tag & 65535 == 1:
+                let hint = __method.read(src.offset(3isize))
+                if hint > 0 && hint <= j:
+                    let delta = 3 - 4 * hint
+                    key = __method.read(dst.offset(delta as isize))
+                    rebound += 1
+                else if hint < 0 && hint >= -131072:
+                    key = lookup(first + j, -1 - hint)
+                else:
+                    key = lookup(first + j, word_hash(first + j))
+            dst.offset(3isize).write(key)
+            // Carry forward the already validated, relocatable tape. Do
+            // not encode it again after changing offsets and identities.
+            if at != 0:
+                let from = src as *const i64
+                let to = target.offset((j * 4) as isize) as *mut i64
+                to.write(from.read())
+                to.offset(1isize).write(__method.read(from.offset(1isize)))
+    resident.rebound(rebound)
+    if at != 0:
+        resident.retain(n)
     return first
 
 // Outside a uses clause, only a qualified name, interpolation, uses,

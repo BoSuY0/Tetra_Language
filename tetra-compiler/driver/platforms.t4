@@ -3,27 +3,23 @@ module driver.platforms
 import driver.capabilities as caps
 import driver.output as output
 import driver.runner as runner
+import driver.spelling as str
 import driver.structured as doc
-import driver.web_runner as browser
 import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import link.linux32 as elf32
+import runtime.diagnostic as diagnostic
+import runtime.host as host
 import runtime.process as process
 import runtime.targets as targets
 
-// Keep the release order stable; the experimental cross targets follow it.
-const ORDER: [16]i32 = [1, 6, 7, 12, 2, 4, 13, 14, 15, 5, 16, 3, 8, 9, 10, 11]
-pub const SUPPORTED: Int = 7
-pub const RELEASED: Int = 12
-
-pub func ordinal(i: Int) -> Int:
-    return ORDER[i]
+pub import runtime.target_order.{SUPPORTED, RELEASED, ordinal}
 
 pub func build_only(id: Int) -> Bool:
     var i: Int = 0
     while i < SUPPORTED:
-        if ORDER[i] == id:
+        if ordinal(i) == id:
             return false
         i += 1
     return true
@@ -49,6 +45,16 @@ uses io:
             linux.syscall5(322u64, fd as u64, name as u64, 0u64, 0u64, 4096u64)
             linux.syscall1(231u64, 1u64)
     return process.wait(child, true) == 42 << 8
+
+// Refuse a foreign target before opening the program or its project.
+pub func require_host(action: borrow String) -> Int
+uses io:
+    let id = host.target_id()
+    if host.wasm() || probe(id):
+        return id
+    diagnostic.mark(3003)
+    let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
+    return host.error_status(2, action, str.text(detail))
 
 func mode(id: Int) -> String:
     if targets.bare(id):
@@ -78,7 +84,7 @@ func names(key: borrow String, first: Int, end: Int) -> Int:
     var i = first
     while i < end:
         json.item()
-        json.string(targets.name(ORDER[i]))
+        json.string(targets.name(ordinal(i)))
         i += 1
     return json.close()
 
@@ -103,10 +109,8 @@ uses io:
     json.boolean("run_supported", available)
     if !available:
         doc.property("run_unsupported_reason", caps.unavailable(id))
-    else if id == 2:
-        doc.property("run_runner", browser.executable())
-    else if id == 12:
-        json.field("run_runner", "node-wasi")
+    else if id == 2 || id == 12:
+        doc.property("run_runner", runner.program(id))
     caps.display(id)
     caps.layout(id)
     if limitation(id).len != 0:
@@ -159,7 +163,7 @@ uses io:
         while i < end:
             if i == SUPPORTED:
                 bin.raw("Build-only targets:\n")
-            describe(ORDER[i], i >= SUPPORTED)
+            describe(ordinal(i), i >= SUPPORTED)
             i += 1
         bin.raw("Planned targets:\n")
     else:
@@ -170,7 +174,7 @@ uses io:
         json.key("targets")
         json.array()
         while i < end:
-            facts(ORDER[i], i >= SUPPORTED)
+            facts(ordinal(i), i >= SUPPORTED)
             i += 1
         json.close()
         json.close()

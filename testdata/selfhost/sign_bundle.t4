@@ -1,0 +1,74 @@
+// sign_bundle INPUT OUTPUT OLD NEW: change one place of a portable bundle and
+// sign it again, so that only the semantic checks can refuse the result.
+// OLD and NEW have one length and accept \xNN bytes.
+module sign_bundle
+
+import driver.paths as paths
+import driver.spelling as s
+import frontend.quoted as quoted
+import lib.core.crypto.ed25519 as ed
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+const LIMIT: Int = 1048576
+
+var at: Int
+
+func argument() -> Int
+uses io:
+    at = host.next_arg(at)
+    let v = host.argument_view(at)
+    let mark = bin.pos()
+    var i = 0
+    while i < v.len:
+        var c = w.view_byte(v, i)
+        if c == 92 && i + 3 < v.len && w.view_byte(v, i + 1) == 120:
+            c = quoted.hex(w.view_byte(v, i + 2)) * 16 + quoted.hex(w.view_byte(v, i + 3))
+            i += 3
+        bin.byte0(c)
+        i += 1
+    return s.capture(mark)
+
+func position(data: borrow w.Buffer, size: Int, part: w.View) -> Int
+uses io:
+    var found = -1
+    for i in 41..<(size - 64 - part.len + 1):
+        if bin.compare(w.view(data, i, part.len), part) == 0:
+            if found >= 0:
+                return host.fail("the changed place is not unique")
+            found = i
+    if found < 0:
+        return host.fail("the changed place is missing")
+    return found
+
+func main() -> Int
+uses io, alloc, mem, link:
+    s.start()
+    host.read_args()
+    let input = argument()
+    let output = argument()
+    let old = s.text(argument())
+    let next = s.text(argument())
+    var data = w.allocate(LIMIT)
+    var seed = w.allocate(32)
+    var work = ed.workspace()
+    defer:
+        w.close(data)
+        w.close(seed)
+        ed.close(work)
+    let size = files.read(-100, s.text(input), data)
+    if size < 110 || old.len == 0 || old.len != next.len:
+        return host.fail("expected a bundle and two texts of one length")
+    let place = position(data, size, old)
+    for i in 0..<next.len:
+        w.put_byte(data, place + i, w.view_byte(next, i) as u8)
+    for i in 0..<32:
+        w.put_byte(seed, i, (i + 1) as u8)
+    let key = w.view(seed, 0, 32)
+    if !ed.public_key(key, data, 9, work) ||
+       !ed.sign(key, w.view(data, 0, size - 64), data, size - 64, work):
+        return host.fail("cannot sign the bundle")
+    let folder = files.directory(-100, w.text_view("."), false)
+    return files.create(folder, s.terminated(output), w.view(data, 0, size))

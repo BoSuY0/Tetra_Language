@@ -102,6 +102,18 @@ uses io:
     bytes(input)
     return encode()
 
+// Reserve disjoint halves of the existing sixteen automatic cache slots.
+// This is only an eviction index. Always verify the full context on load.
+pub func project_slot(hash: wire.View, check: Bool) -> Int:
+    let digits = "0123456789abcdef"
+    let c = wire.view_byte(hash, 0)
+    var index = c - 48
+    if c >= 97:
+        index = c - 87
+    if check:
+        return digits[8 + (index & 7)] as Int
+    return digits[index & 7] as Int
+
 pub func finish(state: inout sha.Stream, work: inout wire.Buffer) -> wire.View
 uses io:
     unsafe:

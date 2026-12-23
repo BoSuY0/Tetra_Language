@@ -23,6 +23,7 @@ import link.t4i as t4i
 import opt.lifetime as lifetime
 import runtime.digest as digest
 import runtime.host as host
+import sema.methods as methods
 import sema.physical as physical
 import sema.symbols as sym
 
@@ -53,17 +54,20 @@ uses io:
 
 func label(id: Int) -> Int
 uses io:
-    let t = sym.token(id)
-    let module0 = module_name()
-    if module0.len == 0:
-        return field(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-    let length = module0.len + 1 + lex.end(t) - lex.begin(t)
+    // A method is named after its module and its receiver type.
+    let mark = bin.pos()
+    t4i.qualified(id)
+    let length = bin.pos() - mark
     if length > 65535:
-        return lex.error(t, "TOBJ symbol too long")
+        return lex.error(sym.token(id), "TOBJ symbol too long")
+    bin.rewind(mark)
     bin.pair(length, length >> 8)
-    bin.append(module0)
-    bin.byte0(46)
-    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return t4i.qualified(id)
+
+// Nested closures stay private. An extension method is a module function.
+func callable(id: Int) -> Bool:
+    return !lex.eq(sym.token(id), "fn") &&
+        (sym.margin(id) == 1 || sym.record(methods.receiver(id)))
 
 func identity(hash: wire.View) -> Int:
     bin.byte0(1)
@@ -188,7 +192,8 @@ uses io:
         return lex.error(t, "duplicate exported symbol")
     var j: Int = 0
     while j < count:
-        if lex.name(sym.token(names[j])) == lex.name(t):
+        if lex.name(sym.token(names[j])) == lex.name(t) &&
+           methods.receiver(names[j]) == methods.receiver(id):
             return lex.error(t, "duplicate TOBJ function")
         let prior = attrs.exported(names[j])
         if matches(alias, names[j]) || matches(prior, id) ||
@@ -265,7 +270,7 @@ uses io:
     var id: Int = 1
     while id <= sym.count():
         if sym.kind(id) == 3 && sym.owner(id) == 1 && sym.body(id) > 0 && ir.needed(id):
-            if !lex.eq(sym.token(id), "fn") && sym.margin(id) == 1:
+            if callable(id):
                 entry(id, init)
         id += 1
     if count == 0:

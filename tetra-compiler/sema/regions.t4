@@ -63,6 +63,8 @@ uses io:
        sym.borrowed_result(sym.current()) && !lex.eq(t, "throw"):
         return ty
     if !owner || rights != leases.OWNED || !sym.island_result(sym.current()) || lex.eq(t, "throw"):
+        if rights == leases.SCOPED && !owner && lex.eq(t, "throw"):
+            return lex.lifetime(t, "slice from scoped island cannot escape via throw")
         return lex.lifetime(t, "arena value cannot escape")
     leases.finalize(t, places.TRANSFER)
     var offset: Int = 16
@@ -110,11 +112,19 @@ uses io:
         sym.attach(id, rights)
     return id
 
+func denied(t: Int, rights: Int) -> Int
+uses io:
+    if rights == leases.PARAMETER || rights == (leases.PARAMETER | leases.READ_ONLY):
+        let id = sym.local_id(t)
+        if id > 65536:
+            return places.denied_drop(t, rights & leases.READ_ONLY != 0, sym.inout_binding(id))
+    return lex.ownership(t, "drop requires a unique owned island")
+
 pub func release_record(t: Int, ty: Int, private_fields: Bool) -> Int
 uses io:
     let rights = leases.owners(t, ty)
     if rights != leases.OWNED && rights != 0:
-        return lex.ownership(t, "drop requires a unique owned island")
+        return denied(t, rights)
     leases.finalize(t, places.RELEASED)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -130,11 +140,12 @@ pub func release(t: Int, reset: Bool) -> Int
 uses io:
     let rights = leases.unique(t)
     if rights != leases.OWNED && (reset || rights != leases.SCOPED):
+        if !reset:
+            return denied(t, rights)
         return lex.ownership(t, "drop requires a unique owned island")
     if reset:
         leases.resettable(t)
-    leases.finalize(t, places.RELEASED)
-    if reset:
+        leases.finalize(t, places.RESET)
         let slot = sym.reserve(8)
         ir.emit(ir.SAVE, slot, 0)
         ir.emit(ir.LOCAL, slot, 0)
@@ -142,6 +153,7 @@ uses io:
         ir.emit(ir.LOCAL, slot, 0)
         ir.emit(ir.ISLAND_CLOSE, 1, 0)
         return create(t)
+    leases.finalize(t, places.RELEASED)
     var mode: Int = 1
     if rights == leases.SCOPED:
         mode = 0

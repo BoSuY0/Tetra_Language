@@ -4,6 +4,9 @@
 module sema.resources
 
 import frontend.lexer as lex
+import link.image as bin
+import runtime.diagnostic as diagnostic
+import sema.signature as sig
 import sema.imported_paths as paths
 import sema.places as places
 import sema.projections as projections
@@ -31,6 +34,11 @@ var deepest: Int
 var authority: Int
 var identity: Int
 var returned: Int
+var recursion: Int
+var base_return: Bool
+var depends_on_self: Bool
+var recursive_alias: [16384]u8
+var loan_origin: [16384]u16
 var aliased: Bool
 var writes: [4096]Int
 var targets: [4096]Int
@@ -103,6 +111,8 @@ uses io:
     if count >= 16383:
         return lex.ownership(t, "resource expression limit")
     count += 1
+    recursive_alias[count] = 0u8
+    loan_origin[count] = 0u16
     masks[count] = mask as u8
     fields[count] = column
     children[count] = item as u16
@@ -201,6 +211,26 @@ pub func message_view(t: Int) -> Int
 uses io:
     return set(node(t, VIEW, 0, 0, 0))
 
+// An enum can carry loans from different parameters. Store the source
+// on the leaf selected by the case and payload index, never on the sum.
+pub func payload_loan(t: Int, source: Int) -> Int
+uses io:
+    message_view(t)
+    if source > 65536:
+        loan_origin[current] = (source - 65536) as u16
+    return current
+
+pub func projected_loan(id: Int) -> Int:
+    if id <= 65536:
+        return 0
+    let binding = places.binding(id - 65536)
+    if places.alternative(binding) != 0:
+        return 0
+    let slot = loan_origin[places.source(binding)] as Int
+    if slot != 0 && sym.derived(id, 65536 + slot):
+        return 65536 + slot
+    return 0
+
 pub func enter(id: Int) -> Int
 uses io:
     current = 0
@@ -208,6 +238,8 @@ uses io:
     count = 0
     block_start = 0
     returned = 0
+    recursion = 0
+    base_return = false
     write_count = 0
     var i = 0
     while i < sym.size(id):
@@ -229,11 +261,38 @@ uses io:
         i += 1
     return id
 
-func visit(tree: Int, t: Int, reason: Int) -> Int
+// A simple if-let projects an optional into a local. Keep the error
+// anchored at the invalid read, but identify the inaccessible payload.
+func dropped_payload(t: Int, ty: Int, view: Bool, state: Int) -> Int
+uses io:
+    if lex.kind(t) != 1:
+        return 0
+    if !view && sym.argtype(ty - 32, 1) == 25:
+        if state > 0:
+            return lex.named_owner(t, t, t, "cannot use dropped resource '", ".$elem'")
+        return lex.named_owner(t, t, t, "ambiguous resource provenance for '",
+            ".$elem' after control-flow merge: payload may have been dropped")
+    if !view || t <= 4 || !lex.eq(t - 4, "if") || !lex.eq(t - 3, "let") ||
+       lex.kind(t - 2) != 1 || !lex.eq(t - 1, "=") || !lex.eq(t + 1, ":"):
+        return 0
+    let payload = sym.argtype(ty - 32, 1)
+    let start = bin.pos()
+    sig.token(t - 2)
+    if sym.record(payload) && sym.kind(payload - 32) == 6 && sym.size(payload - 32) == 1 &&
+       sym.slice(sym.argtype(payload - 32, 0)):
+        bin.byte0(46)
+        sig.token(sym.argname(payload - 32, 0))
+    bin.raw("': cannot use dropped island storage")
+    diagnostic.mark(2101)
+    return lex.detail(t, "cannot use consumed value '", bin.tail(start))
+
+func visit(tree: Int, t: Int, reason: Int, view: Bool, subject: Int) -> Int
 uses io:
     var row = tree
     while row != 0 && visited[row] != generation:
         visited[row] = generation
+        if reason < 0 && recursive_alias[row] != 0:
+            depends_on_self = true
         let item = children[row] as Int
         if item == 0:
             if reason < 0:
@@ -246,26 +305,31 @@ uses io:
                     if deepest < lifetimes[row]:
                         deepest = lifetimes[row]
             else if reason == 0:
-                places.verify(row, t, inquiry == t)
+                if subject != 0:
+                    let state = places.dropped(row)
+                    if state != 0:
+                        dropped_payload(t, subject, view, state)
+                places.verify(row, t, inquiry == t, view)
             else:
                 places.finalize(row, t, reason)
         else:
             if fields[row] == ALIAS && reason < 0:
                 aliased = true
-            visit(item, t, reason)
+            visit(item, t, reason, view, subject)
         row = tails[row] as Int
     return tree
 
 pub func region() -> Int
 uses io:
     identity = 0
+    depends_on_self = false
     aliased = false
     if masks[current] as Int & ISLAND == 0:
         return 0
     generation += 1
     deepest = 0
     authority = 0
-    visit(current, 0, -1)
+    visit(current, 0, -1, false, 0)
     return authority
 
 pub func floor() -> Int:
@@ -324,8 +388,20 @@ pub func unique(t: Int) -> Int
 uses io:
     let rights = region()
     if identity < 0:
-        return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+        return places.ambiguous(t)
     return rights
+
+pub func reject_temporary(t: Int, ty: Int) -> Int
+uses io:
+    if ty == 25 && region() == (PARAMETER | READ_ONLY) && identity > 0:
+        let id = sym.current()
+        for i in 0..<sym.size(id):
+            if sym.mode(id, i) == 1 && sym.argtype(id, i) == 25 &&
+               places.source(places.binding(i + 1)) == identity:
+                let name = sym.argname(id, i)
+                return lex.named_owner(t, name, name, "drop requires an owned value, but '",
+                    "' is borrowed")
+    return lex.ownership(t, "drop requires an owned value")
 
 // Distinct owner columns may have different identities. A single column
 // must never receive two possible identities or the same mapping twice.
@@ -345,7 +421,7 @@ uses io:
         else if masks[item] as Int & ISLAND != 0:
             let column = fields[row]
             if column == CHOICE && masks[tail] as Int & ISLAND != 0:
-                return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+                return places.ambiguous(t)
             if column == ALIAS && !owner_only(ty):
                 return 0
             if column == CHOICE || column == ALIAS:
@@ -383,6 +459,11 @@ uses io:
 pub func returning(t: Int, ty: Int) -> Int
 uses io:
     let rights = owners(t, ty)
+    if ty == 25 && sym.typ(sym.current()) == 25 && !lex.eq(t, "throw"):
+        if depends_on_self:
+            recursion = t
+        else:
+            base_return = true
     if rights & PARAMETER != 0 || rights == OWNED:
         var source = identity
         if rights & PARAMETER != 0 && identity < 0:
@@ -403,6 +484,35 @@ uses io:
         returned = source
     return rights
 
+// A recursive call can forward a proven identity but cannot establish
+// one. Keep the dependency on the result, not on its argument: another
+// return of that argument can provide an independent base case.
+pub func result(t: Int, id: Int, dynamic: Bool) -> Int
+uses io:
+    if dynamic && sym.borrowed_result(id) && sym.slice(sym.typ(id)):
+        region()
+        if identity < 0:
+            return lex.ownership(t,
+                "function-valued borrowed return has multiple possible island owners")
+    if !dynamic && id == sym.current() && sym.typ(id) == 25:
+        if current == 0:
+            return lex.ownership(t, "recursive island result has no input owner")
+        set(node(t, masks[current] as Int, ALIAS, current, 0))
+        recursive_alias[current] = 1u8
+    return current
+
+pub func verify_returns() -> Int
+uses io:
+    if recursion != 0 && !base_return:
+        var name = recursion
+        if lex.eq(name, "return"):
+            name += 1
+        if lex.kind(name) == 1 && !lex.eq(name + 1, "("):
+            return lex.named_owner(name, name, name, "ambiguous resource provenance for '",
+                "': no independent return source")
+        return lex.ownership(name, "ambiguous resource provenance for recursive return")
+    return returned
+
 func includes(tree: Int, owner: Int) -> Bool:
     var row = tree
     while row != 0 && visited[row] != generation:
@@ -422,17 +532,23 @@ uses io:
             while at != 0:
                 generation += 1
                 if includes(places.source(at), identity):
+                    if sym.slice(ty):
+                        return lex.reset_loan(t, sym.token(slot + 65536))
                     return lex.ownership(t, "cannot reset island while a borrowed view is alive")
                 at = places.alternative(at)
         slot -= 1
     return identity
 
-pub func verify(t: Int) -> Int
+func validate(t: Int, view: Bool, subject: Int) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, 0)
+        visit(current, t, 0, view, subject)
     return current
+
+pub func verify(t: Int) -> Int
+uses io:
+    return validate(t, false, 0)
 
 // A slice can carry an existing island identity. An ordinary slice does
 // not create one, so no ownership journal is needed for a plain array.
@@ -454,13 +570,15 @@ uses io:
     // on use, without consulting an inactive arm's slice dependencies.
     if mask == VIEW && variants.tagged(ty) && lex.eq(t - 1, "match"):
         return current
-    return verify(t)
+    if variants.optional(ty):
+        return validate(t, mask == VIEW, ty)
+    return validate(t, mask == VIEW, 0)
 
 pub func finalize(t: Int, reason: Int) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, reason)
+        visit(current, t, reason, false, 0)
     return set(0)
 
 pub func read(id: Int) -> Int
@@ -496,6 +614,25 @@ pub func references(slot: Int, tree: Int) -> Bool:
             return true
         index = places.alternative(index)
     return false
+
+// A resource finalized through a wrapper has no journal entry for the
+// variable that owns it. The next iteration would use the same owner again.
+pub func repeats(t: Int) -> Int
+uses io:
+    var i = places.loop_mark()
+    while i < places.checkpoint():
+        i += 1
+        let node = places.finalized(i)
+        if node == 0:
+            continue
+        for slot in 1..=places.outer_slots():
+            if places.binding(slot) != 0 && references(slot, node):
+                let name = sym.token(65536 + slot)
+                var at = places.source_token(i)
+                if at <= 0:
+                    at = t
+                return places.repeated_use(i, at, name)
+    return t
 
 // The transfer journal already rejects reads of the exact retired slice
 // through an ordinary record. Killing the entire binding here would also
@@ -605,7 +742,7 @@ pub func project(tree: Int, column: Int, t: Int) -> Int
 uses io:
     if masks[tree] as Int & WINDOW != 0:
         generation += 1
-        visit(tree, t, 0)
+        visit(tree, t, 0, false, 0)
     return set(field(tree, column, t))
 
 pub func member(tree: Int, column: Int, t: Int) -> Int
@@ -837,6 +974,11 @@ uses io:
                 return lex.ownership(t, "cannot consume a borrowed island")
         if region() != 0 && shape(sym.argtype(id, index)) & ISLAND == 0:
             if sym.slice(sym.argtype(id, index)):
+                let target = projections.destination(id, index)
+                if target != 0:
+                    return lex.named_owner(t, sym.body(id), target,
+                        "owned slice inout assignment to '",
+                        "' is unsupported for an island-backed view")
                 return lex.ownership(t, "cannot consume an island view without its owner")
             if accepts(shape(sym.typ(id))):
                 return add(t, tree, CHOICE, current)
@@ -866,6 +1008,17 @@ uses io:
                 result = add(t, result, CHOICE, member0)
             row += 1
         return result
+    var place = projections.region(id)
+    if place != 0:
+        if sym.field_index(id, place) != index:
+            return tree
+        var ty = sym.argtype(id, index)
+        while lex.eq(place + 1, "."):
+            place += 2
+            let part = sym.field_index(ty - 32, place)
+            ty = sym.argtype(ty - 32, part)
+            project(current, part, t)
+        return add(t, tree, CHOICE, current)
     let start = sym.body(id)
     if start != 0 && lex.eq(start, "return") && lex.kind(start + 1) == 1:
         let param = sym.field_index(id, start + 1)

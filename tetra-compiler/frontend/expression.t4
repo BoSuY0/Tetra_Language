@@ -35,7 +35,10 @@ import ir.strings as strings
 import ir.surface as surface
 import ir.ui as ui
 import opt.layout as layout
+import runtime.diagnostic as diagnostic
 import runtime.host as host
+import runtime.output as bin
+import sema.signature as sig
 import sema.generic as gen
 import sema.loans as loans
 import sema.physical as boundary
@@ -249,6 +252,7 @@ uses io:
             item = sym.argtype(item - 32, member)
         leases.finish(t, item)
         loans.member(id, t, 2, mark, offset, item)
+        places.expire(id, t, sym.depth(), t)
         check_store(t, id, item)
         var by_address: Int = 1
         if sym.slice(item) && !(writeback && members.by_cell(item)):
@@ -256,6 +260,7 @@ uses io:
         ir.emit(ir.FIELD, offset, by_address)
         return item
     loans.take(id, t, 2, mark)
+    places.expire(id, t, sym.depth(), t)
     check_store(t, id, ty)
     views.read(id)
     leases.read(id)
@@ -447,6 +452,13 @@ uses io:
         ir.emit(ir.LOCAL, slot, 0)
     return construct(expected)
 
+// A field that was evaluated before a throwing one still needs its release.
+func owned_operand(ty: Int) -> Bool
+uses io:
+    if ty == 3 || sym.slice(ty):
+        return members.temporary(ty) || ir.pc() > 0 && members.produced(ir.pc() - 1)
+    return sym.record(ty) && members.leaves(ty, 0) > 0
+
 func variant(id: Int) -> Int
 uses io:
     lex.need(".")
@@ -475,16 +487,15 @@ uses io:
             if !implicit_integer(start, expected, ty):
                 convert(t, expected, ty)
             if sym.slice(ty) && leases.value() == 0:
-                leases.message_view(start)
+                leases.payload_loan(start, views.argument_source(prior, 0, ty))
             tree = leases.variant(tree, tag, field, start)
             if sym.slice(ty) && members.supported():
                 slots.observe(t, start)
                 members.into_bundle(start, ty)
             destruction.transfer(start, ty, 0)
             if i < n && outcome.checked(sym.typ(sym.current())) &&
-               (sym.slice(ty) || ty == 3 && members.temporary(ty) ||
-                sym.record(ty) && members.bundle(ty)) &&
-               leases.region() == 0 && views.private_result():
+               (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
+               views.private_result():
                 members.pending(ty)
             views.combine(prior)
             if i < n && outcome.checked(sym.typ(sym.current())):
@@ -565,6 +576,85 @@ uses io:
         sym.parameter(expanded, start, ty)
     return expanded
 
+// Report the resolved module for a normal call. A callback signature has
+// no declaration name; describe the actual binding or field at the call.
+func call_name(t: Int, target: Int, dynamic: Bool) -> Int:
+    if dynamic && lex.eq(t, "(") && lex.kind(t - 1) == 1:
+        let name = t - 1
+        if lex.eq(name - 1, ".") && lex.kind(name - 2) == 1:
+            bin.raw("function-typed struct field call '")
+            sig.token(name - 2)
+            bin.byte0(46)
+        else if places.pattern_binding(sym.local_id(name)):
+            bin.raw("function-typed enum payload call '")
+        else:
+            bin.raw("callback '")
+        sig.token(name)
+        return bin.byte0(39)
+    if dynamic:
+        return bin.raw("callback")
+    let unit = sym.owner(target)
+    let first = catalog.name_start(unit)
+    let stop = catalog.name_end(unit)
+    bin.byte0(39)
+    if stop > first:
+        bin.append(host.view(first, stop - first))
+        bin.byte0(46)
+    sig.token(sym.token(target))
+    return bin.byte0(39)
+
+func argument_error(t: Int, owner: Int, mode: Int, target: Int, index: Int,
+    site: Int, dynamic: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    sig.token(sym.token(owner))
+    if mode == 3:
+        bin.raw("' cannot be consumed by ")
+    else if mode == 2:
+        bin.raw("' cannot be passed as inout to ")
+    else:
+        bin.raw("' cannot be passed to non-borrow parameter ")
+        bin.number(index + 1)
+        bin.raw(" of ")
+    call_name(site, target, dynamic)
+    diagnostic.mark(2101)
+    return lex.detail(t, "borrowed value derived from '", bin.tail(start))
+
+// Only label a conflict when both actuals are direct references to the
+// same local in this call. The ordinary checks handle projected places.
+func callback_overlap(site: Int, target: Int, index: Int, first: Int, t: Int,
+    local: Int, mark: Int, mode: Int) -> Int
+uses io:
+    if index == 0 || t != first + 2 * index || !lex.eq(site, "(") ||
+       lex.kind(site - 1) != 1 || !sym.local_name(site - 1):
+        return 0
+    var prior = 0
+    for i in 0..<index:
+        let p = first + 2 * i
+        if lex.kind(p) != 1 || !lex.eq(p + 1, ","):
+            return 0
+        if lex.same(p, t) && sym.mode(target, i) != 0 && sym.mode(target, i) != mode:
+            prior = sym.mode(target, i)
+    if mode == 1 && prior != 2:
+        return 0
+    if prior == 0 || prior < 3 && !loans.held_since(mark, local, prior) ||
+       prior == 3 && !places.gone(local - 65536):
+        return 0
+    let start = bin.pos()
+    sig.token(t)
+    if mode == 1:
+        bin.raw("' aliases inout argument in ")
+        call_name(site, target, true)
+        diagnostic.mark(2101)
+        return lex.detail(t, "borrowed argument '", bin.tail(start))
+    if prior == 1:
+        bin.raw("' aliases borrowed argument in function-typed ")
+    else:
+        bin.raw("' aliases consumed argument in function-typed ")
+    call_name(site, target, true)
+    diagnostic.mark(2101)
+    return lex.detail(t, "inout argument '", bin.tail(start))
+
 func call(t: Int, source: Int, dynamic: Bool) -> Int
 uses io:
     return call_args(t, source, dynamic, false, 0)
@@ -634,6 +724,7 @@ uses io:
         views.combine(provenance)
         return overlay
     let mark = loans.mark()
+    let transfers = places.checkpoint()
     let first_arg = lex.at()
     let pending = cleanup.mark()
     var first_stop = first_arg
@@ -729,10 +820,13 @@ uses io:
                 continue
             if label:
                 named = true
+                lex.reference(next, sym.argname(id, i), i)
                 lex.take()
                 lex.need(":")
             else if named:
                 return lex.syntax(next, "expected a named argument")
+            else:
+                gen.hint_argument(next, sym.argname(id, i))
         comma = true
         let start = lex.at()
         var mode = sym.mode(id, index)
@@ -740,20 +834,38 @@ uses io:
         let parent_view = views.argument()
         var ty: Int = 0
         let single = lex.kind(start) == 1 && (lex.eq(start + 1, ",") || lex.eq(start + 1, ")"))
+        if single && dynamic && mode == 1 && index > 0:
+            let local = sym.local_id(start)
+            if local != 0:
+                callback_overlap(t, id, index, first_arg, start, local, mark, mode)
+        if single && (mode == 2 || mode == 3) && sym.kind(id) != 6:
+            let local = sym.local_id(start)
+            if local != 0:
+                if dynamic && mode == 2:
+                    callback_overlap(t, id, index, first_arg, start, local, mark, mode)
+                let owner = views.argument_source(parent_view, local, sym.typ(local))
+                if owner != 0:
+                    return argument_error(start, owner, mode, id, index, t, dynamic)
         if trailing:
             if mode == 2:
                 return lex.ownership(start, "inout callback needs a mutable binding")
             ty = closures.contextual_literal(sym.argtype(id, index), env)
         else if mode == 2:
             if lex.kind(start) != 1:
-                return lex.ownership(start, "inout argument requires a mutable binding")
+                return lex.ownership(start, "inout argument must be a mutable local value")
+            if lex.eq(start + 1, "."):
+                let local = sym.local_id(start)
+                if local > 65536 && sym.kind(local) != 2 && sym.kind(local) != 5:
+                    let owner = views.argument_source(parent_view, local, sym.typ(local))
+                    if owner != 0:
+                        return argument_error(start, owner, mode, id, index, t, dynamic)
             ty = mutable_argument(lex.ident(), mark, true)
             if sym.slice(ty) || ty == 3 || sym.record(ty):
                 let cell_id = sym.lookup(sym.owner(sym.current()), start)
                 let unknown = dynamic || interfaces.imported(sym.owner(id))
                 loans.mutation(cell_id, start, ty, id, index, unknown)
             if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
-                return lex.ownership(start, "inout argument requires a mutable binding")
+                return lex.ownership(start, "inout argument must be a mutable local value")
         else if single && raw.handle(sym.argtype(id, index)):
             let owner_id = sym.lookup(sym.owner(sym.current()), lex.ident())
             sym.compatible(start, sym.argtype(id, index), sym.typ(owner_id))
@@ -767,7 +879,17 @@ uses io:
         else:
             let origin0 = sensitive.source()
             callback_type(sym.argtype(id, index))
+            if single && mode == 3:
+                places.taking(start, transfers)
+            let adopting = views.adopts()
+            if mode == 3 && sym.kind(id) != 6:
+                views.adopt(views.OWNERS)
+            else if sym.kind(id) != 6:
+                views.adopt(0)
             ty = parse(1)
+            views.adopt(adopting)
+            if single && mode == 3:
+                places.taking(0, 0)
             mode = sym.concrete(mode, ty)
             if mode != 3 && sym.kind(id) != 6:
                 require_bound(start, ty)
@@ -780,8 +902,12 @@ uses io:
                 mode = 3
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
+            if adopting != 0 && sym.kind(id) == 6 &&
+               (ty == 3 && destruction.move_text(start) ||
+               adopting == views.OWNERS && destruction.move_slice(start, ty)):
+                views.extract(ty)
             if mode == 3 && sym.callable(ty):
-                views.check_argument(start, ty)
+                views.check_argument(start, ty, id)
             if mode == 3:
                 members.require_bundle(start, ty)
             if sym.kind(id) != 6:
@@ -803,14 +929,24 @@ uses io:
                 if root + 1 == stop || catalog.resolve(caller, root) == 0:
                     let local = sym.lookup(caller, root)
                     loans.project_to(local, root, mode, mark, stop)
+                    if mode == 3:
+                        destruction.vacate(root, stop, true)
                     if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                        root + 1 == stop && members.supported():
                         members.handoff(local)
+            if mode == 3 && members.supported():
+                destruction.take_argument(ty, root, stop, parent_view)
             if mode == 1 && destruction.fresh(ty):
                 if sym.borrowed_result(id):
                     return lex.lifetime(start, "borrowed result would outlive temporary owner")
                 destruction.temporary(start, ty, true)
-            if mode == 1 || mode == 0 && views.callbacks_only(ty):
+            if mode == 0 && sym.borrowed_result(id) && sym.record(ty) &&
+               sym.carries_view(ty, 0) && views.ownerless(parent_view):
+                return lex.lifetime(start, "borrowed result would outlive temporary owner")
+            // A by-value slice may still be stored by the callee. The
+            // release remains only if every body proves the opposite.
+            if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
+               sym.slice(ty) && members.produced(ir.pc() - 1)):
                 members.lend(t, id, ty)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
@@ -824,11 +960,16 @@ uses io:
                (members.produced(ir.pc() - 1) || ir.op(ir.pc() - 1) == ir.SAVE &&
                ir.aux(ir.pc() - 1) == ir.HANDOFF)):
                 members.pending(ty)
-            else if sym.kind(id) == 6 && members.bundle(id + 32) &&
-               sym.slice(ty) && leases.region() == 0 && views.private_result():
+            else if sym.kind(id) == 6 && leases.region() == 0 && views.private_result() &&
+               (owned_operand(ty) || sym.slice(ty) && members.bundle(id + 32)):
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
-        views.finish(parent_view, start, ty, mode, sym.kind(id) == 6 || foreign)
+        let literal = sym.kind(id) == 6 || foreign
+        if !literal && mode != 1:
+            let owner = views.argument_source(parent_view, 0, ty)
+            if owner != 0:
+                return argument_error(start, owner, mode, id, index, t, dynamic)
+        views.finish(parent_view, start, ty, mode, literal, id)
         if i == 0:
             first_stop = lex.at()
         if i == 1:
@@ -896,6 +1037,7 @@ uses io:
         cleanup.commit(pending)
         views.combine(provenance)
         return construct(id + 32)
+    leases.result(t, id, dynamic)
     views.result(provenance, id, dynamic, suspend)
     if suspend && host.object():
         if host.ilp32():
@@ -1672,6 +1814,8 @@ uses io:
 func raw_call(t: Int) -> Int
 uses io:
     if unsafe_depth == 0:
+        if lex.eq(t, "raw_slice_u8_from_parts"):
+            return lex.effects(t, "'core.raw_slice_u8_from_parts' is only allowed in unsafe blocks")
         return lex.effects(t, "raw memory requires unsafe")
     let device = lex.eq(t, "mmio_write_i32") || lex.eq(t, "mmio_read_i32")
     if device:
@@ -1995,7 +2139,9 @@ uses io:
             version = 7
         ir.emit(ir.IMM, version, 1)
         return 1
-    if !checking_unused && !web && (!host.native_scalars() || host.macos() || host.windows()):
+    let portable = host.tsir() && surface.packet(t)
+    if !checking_unused && !web && !portable &&
+       (!host.native_scalars() || host.macos() || host.windows()):
         return lex.error(t, "Surface provider requires Linux x64 or wasm32-web")
     var result: Int = 1
     let unit = sym.owner(sym.current())
@@ -2006,7 +2152,7 @@ uses io:
     let args = surface.signature(t)
     let exchange = surface.packet(t)
     var slots = 0
-    if exchange:
+    if exchange && !portable:
         slots = sym.reserve(args.len * 8)
     let mark = loans.mark()
     var pending = 0
@@ -2029,7 +2175,8 @@ uses io:
             if ty != 3:
                 sym.require(t, 8)
             if exchange:
-                ir.emit(ir.SAVE, slots + 8 * i, 0)
+                if !portable:
+                    ir.emit(ir.SAVE, slots + 8 * i, 0)
             else:
                 surface.expand(k)
         i += 1
@@ -2369,9 +2516,12 @@ uses io:
             sym.require(t, 513)
             permission(t, 1)
         if unsafe_depth == 0:
+            if memory:
+                return lex.effects(t, "'core.cap_mem' is only allowed in unsafe blocks")
             return lex.effects(t, "capability acquisition requires unsafe")
         lex.need("(")
         lex.need(")")
+        ir.charge()
         ir.emit(ir.IMM, 1, 1)
         if memory:
             return sym.CAP_MEM
@@ -2596,7 +2746,8 @@ uses io:
             views.text_copy()
             ir.emit(ir.STRING_COPY, 3, 0)
         else:
-            if sym.record(sym.item(ty)) || sym.nested_slice(ty):
+            let item = sym.item(ty)
+            if sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item):
                 return lex.error(t, "copy requires a plain element type")
             members.project(ty, ir.SLICE_COPY, sym.stride(ty))
     else if lex.eq(t, "borrow"):
@@ -2849,6 +3000,9 @@ uses io:
         let result = ir.emit(ir.LOCAL, slice, 0)
         if members.supported():
             ir.detail(result, ir.LITERAL_OWNER)
+            // A String that has another owner cannot leave with the array.
+            if sym.item(ty) == 3 && !views.private_text():
+                views.borrow()
     return ty
 
 pub func external_address(id: Int, name: Int) -> Int
@@ -2949,7 +3103,7 @@ uses io:
             if lex.kind(lex.at()) != 0:
                 return lex.syntax(lex.at(), "unexpected token in string interpolation")
             sensitive.escape(first, origin, ty)
-            views.finish(0, first, ty, 1, false)
+            views.finish(0, first, ty, 1, false, 0)
             if loans.path(first) && sym.local_name(first):
                 loans.projected(sym.lookup(sym.owner(sym.current()), first), first, 1, mark)
             interpolation.input(first, ty)
@@ -3181,6 +3335,8 @@ uses io:
             return 0
         let token = lex.at()
         if lex.kind(token) != 1 || lex.eq(token, "match"):
+            if lex.kind(token) == 2 && lex.eq(token + 1, ")") && lex.literal_type(token) == 1:
+                return lex.ownership(t, "drop expects an owned value, got 'i32'")
             return lex.ownership(t, "drop requires an owned value")
         if lex.eq(token, "try") || lex.eq(token, "await") || lex.eq(token + 1, "(") ||
            lex.eq(token + 1, ".") && lex.eq(token + 3, "("):
@@ -3191,6 +3347,13 @@ uses io:
         if sym.slice(owned) || sym.record(owned) && sym.carries_view(owned, 0) ||
            views.environment(owner):
             places.check_drop(owner, t)
+        // Erase a secret here. Its payload is not an ordinary owned member.
+        if sensitive.payload(owned) != 0:
+            loans.take(owner, binding, 3, loans.mark())
+            lex.need(")")
+            sensitive.drop_local(owner)
+            ir.emit(ir.IMM, 0, 0)
+            return 0
         if destruction.release(owner, binding):
             lex.need(")")
             return 0
@@ -3211,13 +3374,9 @@ uses io:
         if raw.handle(owned) || raw.pending(owned):
             lex.need(")")
             return owners.drop(owner, binding)
-        if sensitive.payload(owned) != 0:
-            loans.take(owner, binding, 3, loans.mark())
-            lex.need(")")
-            sensitive.drop_local(owner)
-            ir.emit(ir.IMM, 0, 0)
-            return 0
-        if !host.native_scalars() || !sym.slice(owned):
+        if !sym.slice(owned):
+            return lex.ownership(t, "drop expects an owned value")
+        if !host.native_scalars():
             return lex.ownership(t, "drop requires a local collection on hosted x64")
         if sym.view(owner) != 0 && places.payload_base(owner) == 0:
             return lex.ownership(binding, "cannot drop a borrowed slice")
@@ -3308,7 +3467,9 @@ uses io:
     if sym.callable(sym.typ(id)) && sym.kind(sym.typ(id) - 65568) == 7:
         return call(name, sym.typ(id) - 65568, false)
     if sym.callable(sym.typ(id)) && direct_call:
-        sym.check_callback(name, sym.typ(id), false)
+        if id <= 65536:
+            sym.global_callback(id, name)
+        sym.check_callback(name, sym.typ(id), false, 0)
     if raw.view(sym.typ(id)):
         sym.require_live(sym.typ(id) - sym.RAW_VIEW, name)
     sensitive.read(id, name)
@@ -3335,6 +3496,8 @@ uses io:
 func project_member(t: Int, source: Int, receiver: Int, view_mark: u64) -> Int
 uses io:
     var ty = source
+    if lex.completing(lex.at()):
+        return gen.hint_members(ty)
     if ty == sym.LEGACY_TASK || sym.typed_ticket(ty):
         leases.verify(t)
         return actors.ticket_field(lex.ident())
@@ -3381,6 +3544,9 @@ uses io:
             physical.pointer(ir.READPTR, ty, decoded)
         else:
             ir.emit(ir.FIELD, sym.offset(shape, field), sym.returned(ty))
+            let base = ir.op(ir.pc() - 2)
+            if ty == 3 && base != ir.CALL && base != ir.DYNAMIC && base != ir.RECORD:
+                views.text_field()
         return ty
     if lex.eq(lex.at(), "ptr") && unsafe_depth == 0:
         return lex.effects(t, "pointer requires unsafe")
@@ -3669,6 +3835,7 @@ uses io:
     let source_view = views.mark()
     let first_op = ir.pc()
     var left = postfix(true, false)
+    var compared = 0
     while lex.at() != numeric_stop:
         let t = lex.at()
         if ranges && level == 1 && (lex.eq(t, "..=") || lex.eq(t, "..<")):
@@ -3730,6 +3897,12 @@ uses io:
         let rank = lex.precedence(t)
         if rank < level:
             break
+        if rank == compared:
+            if rank == 3:
+                return lex.syntax(t, "chaining equality operators is not supported")
+            return lex.syntax(t, "chaining relational operators is not supported")
+        if rank == 3 || rank == 4:
+            compared = rank
         lex.take()
         if rank <= 2:
             sym.compatible(t, 2, left)

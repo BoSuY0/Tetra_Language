@@ -1,0 +1,106 @@
+:native_smoke
+PASS catalog, pins and 140 live Linux smoke cases
+PASS copied CLI, loose and Capsule builds, heap routes
+:native_rebuild
+PASS verified seed, identical stages 2 and 3, launcher and recovery build
+:native_contracts
+PASS dependency cycles, stale locks, repair, scalar snapshots and write rejection
+PASS 39 text and JSON negative fixtures in clean and incremental modes
+PASS isolated failures, structured reports and zero-test rejection
+PASS version, implicit main, usage diagnostics and invalid targets
+PASS all 140 target rows in both JSON modes and stress rejection
+:native_reports
+PASS doctor, scheduler probes and target metadata
+PASS documented command help and usage errors
+PASS Markdown, HTML and path conflicts
+PASS format diagnostics, preview and idempotence
+PASS interface-only builds and stale public signatures
+PASS release source and artifact hashes
+:native_lifetimes
+PASS 206 complete lifetime and ownership cases in clean, bare and explicit checks
+:native_semantics
+PASS 418 direct semantic checks with reference expectations
+:native_projects
+PASS 457 ELF executions and 159 cross-module diagnostic assertions
+:native_public
+PASS Wasm loaders, x32 ELF, web package identity and native sidecar
+PASS target and report JSON usage errors
+PASS caller budget denial and executable result
+:native_studio
+PASS Studio presentation, pixels, input, resize and close
+PASS Studio adaptive interaction and clipboard
+PASS page host frames, damage, resize, close, semantics, budgets and GPU loss
+PASS refused frames of the shared runtime
+PASS Studio desktop window, keyboard, accessibility, clipboard and close
+:native_fixtures
+PASS six legacy manifests, lock digest and generated NeedMap
+PASS source and Capsule check, build, execution and test discovery
+:native_products
+PASS deterministic web metadata and native shell events
+PASS negative length, assets, paint and accessibility; Surface and PE adapters
+:native_examples
+PASS 19 benchmark examples
+PASS four task examples, two islands, 32 service builds and four overflow failures
+:native_sources
+PASS Surface modules, migration checks and text input build
+PASS Flow syntax and format round trips
+PASS one and two linked library objects
+:backend_blocks
+PASS paired identity, 20% faster and 20% slower with clustered delays
+:backend_incremental
+PASS same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP
+PASS qualified consumers, changed ordinals and five refused edits
+PASS layout, field errors, nested await, generated adapters and cancellation
+PASS declaration moves, calls, branch fixups, transitive generic, async and move
+:backend_default_cache
+PASS private project cache, clean flag, collision, damage, fallback and writers
+:backend_project_cache
+PASS private project cache, clean flag, collision, damage, fallback and writers
+:backend_check_cache
+PASS isolated check cache, changes, diagnostics, recovery, flags and writers
+:backend_output
+PASS durable output, permissions, races, interrupted, short write and sync errors
+:backend_relink
+PASS replacement, flags, target, recovery, ownership, import and runtime asset
+:backend_session
+PASS server builds, checks, transitive edits, graph reuse and changed imports
+PASS restart, crash fallback, edits, deletion, flags, peers and concurrent checks
+:backend_workspace
+PASS generated adapter: clean and incremental reject five copies, then accept five
+PASS 20 clean edit comparisons and executions, 21 focused tests, 3 matching failures
+:backend_packages
+PASS four offline clean/incremental pairs with observable patch and rollback
+PASS two offline locks, deterministic patch, three refusals, 3 runs x 4 policies
+:backend_editor
+PASS 3 files, 3 bindings, 2 rejected and 2 canceled renames; executable exit 0
+PASS rechecked effect, mutability and import fixes
+PASS closed workspace files kept their diagnostics and followed a rename
+PASS renamed service handler across ordered parts and served /health
+:backend_mesh
+PASS affine refusal, real done/failed jobs, legacy island and typed caller
+PASS mutual TLS renewal, two-way revocation, trust change, outage and restart
+:backend_controls
+PASS signals: 6 exits and 4 refused builds
+PASS scoped owned session and 7 independent ownership refusals
+PASS matched allocation profiles, four remote checkpoints, three drains
+:native_numbers
+PASS 705 elementary functions and 151 decimal conversions
+:native_unicode
+PASS 91707 bidi, 19338 line-break and 766 grapheme rows
+:native_toon
+PASS 176 decoded, 33 refused and 118 encoded upstream TOON fixtures
+:native_obligations
+PASS public obligations with exact inputs, commands and observations
+:native_actor_net
+PASS actor packets, broker identity, routing and reconnection
+:native_services
+PASS TLS 1.3 client, server and certificate refusals
+PASS database peers: no plaintext fallback, weak or forged SCRAM
+PASS local PostgreSQL queries, pool and HTTPS JSON service
+:native_reference
+PASS recorded reference observations
+:native_corpus
+PASS 6135 clean, bare and project checks, 183 additional JSON cases
+PASS 6135 checks and 6135 builds against reviewed outcomes
+:native_coverage
+PASS coverage integrity: 15458 declarations and 28414 nested results

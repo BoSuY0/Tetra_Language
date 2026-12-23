@@ -57,6 +57,7 @@ import link.objects as objects
 import link.tobj as tobj
 import link.kernel as kernel
 import link.pe as pe
+import link.product as product
 import link.macho as macho
 import link.reloc as rel
 import opt.layout as layout
@@ -71,6 +72,7 @@ import sema.sensitive as sensitive
 
 var bounds: Int
 var scalar_fail: Int
+var exhausted_fail: Int
 var memory_fail: Int
 
 func immediate(n: Int) -> Int:
@@ -500,8 +502,8 @@ func terminate() -> Int:
         linux_call.immediate(231)
     return bin.pair(0xf, 0x5)
 
-func scalar_failure(object_output: Bool) -> Int:
-    if host.kernel() || !scalar.required():
+func scalar_failure(message: borrow String, needed: Bool, object_output: Bool) -> Int:
+    if host.kernel() || !needed:
         return bounds
     var shutdown = bounds
     if object_output:
@@ -511,7 +513,6 @@ func scalar_failure(object_output: Bool) -> Int:
         bin.word(scalar.EXIT)
         terminate()
         bin.pair(0xf, 0xb)
-    let message = scalar.diagnostic()
     if !host.windows() && !host.macos():
         return island_faults.report(message, shutdown)
     bin.word(message.len)
@@ -729,6 +730,9 @@ uses io:
         return threads.generate(tag, a, b, bounds)
     if tag == ir.ATOMIC || tag == ir.SHARED_RANGE:
         return channels.generate(tag, a, memory_fail)
+    if tag == ir.PANIC && a == ir.EXHAUSTED:
+        bin.byte0(0xe9)
+        return links.relative(exhausted_fail)
     if tag > ir.ATOMIC && tag < ir.SHARED_RANGE:
         return channels.generate(tag, a, bounds)
     if tag == ir.TAG:
@@ -1025,7 +1029,7 @@ uses io:
         return bin.byte0(0x50)
     return host.fail("unknown instruction")
 
-func interrupt_entry() -> Int:
+func interrupt_entry(code: Bool) -> Int:
     // Save all GPRs except rsp, then pass the hardware frame using the native ABI.
     var reg: Int = 0
     while reg < 16:
@@ -1035,13 +1039,24 @@ func interrupt_entry() -> Int:
             bin.byte0(0x50 + (reg & 7))
         reg += 1
     bin.triple(0xfc, 0x48, 0x8d)
+    if code:
+        // The error code lies below the frame that the processor pushed.
+        bin.pair(0x84, 0x24)
+        bin.word(128)
+        bin.triple(0x50, 0xff, 0xb4)
+        bin.byte0(0x24)
+        bin.word(128)
+        return bin.pair(0x6a, 0)
     bin.triple(0x44, 0x24, 120)
     return bin.triple(0x50, 0x6a, 0)
 
-func interrupt_exit() -> Int:
+func interrupt_exit(code: Bool) -> Int:
     bin.pair(0x58, 0xc9)
     bin.triple(0x48, 0x83, 0xc4)
-    bin.byte0(16)
+    if code:
+        bin.byte0(24)
+    else:
+        bin.byte0(16)
     var reg: Int = 16
     while reg > 0:
         reg -= 1
@@ -1049,6 +1064,9 @@ func interrupt_exit() -> Int:
             bin.byte0(0x41)
         if reg != 4:
             bin.byte0(0x58 + (reg & 7))
+    if code:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(8)
     return bin.pair(0x48, 0xcf)
 
 func bare_function(id: Int) -> Int
@@ -1080,13 +1098,13 @@ uses io:
             if tag != 0 && tag != ir.ENTER && tag != ir.POP && tag != ir.IMM && tag != ir.RET:
                 return lex.error(sym.token(id), "naked functions require raw assembly")
         else if irq && tag == ir.RET:
-            interrupt_exit()
+            interrupt_exit(sym.size(id) == 2)
         else:
             let service = tag >= ir.NEW && tag <= ir.TABLE && tag != ir.FOREIGN
             if tag == ir.SYSTEM || ir.output(tag) || service:
                 return lex.error(sym.token(id), "operation requires a hosted runtime")
             if irq && tag == ir.ENTER:
-                interrupt_entry()
+                interrupt_entry(sym.size(id) == 2)
             instruction(tag, ir.arg(i), ir.aux(i))
         i += 1
     if naked && last != 0xc3:
@@ -1307,6 +1325,7 @@ uses io:
         else if host.macos():
             macho.header()
         else if host.x32():
+            rel.export_reject_imports()
             elf32.header(memory)
         else:
             elf.header(memory)
@@ -1355,7 +1374,8 @@ uses io:
         bin.byte0(0xe9)
         links.relative(exit_at)
     island_faults.emit(bounds)
-    scalar_fail = scalar_failure(object_output)
+    scalar_fail = scalar_failure(scalar.diagnostic(), scalar.required(), object_output)
+    exhausted_fail = scalar_failure(scalar.mismatch(), scalar.exhausted(), object_output)
     fault.emit()
     reactor.emit(bounds)
     bridge.emit(bounds)
@@ -1381,6 +1401,8 @@ uses io:
         // inside the vector prefix. Only initial fallthrough uses it.
         if vectorize && ir.op(i) == ir.LOCAL:
             sse.prefix(i)
+        if rel.place_divided() && ir.op(i) == ir.ENTER:
+            rel.place_enter(ir.aux(i))
         links.label(i)
         if host.kernel() && ir.op(i) == ir.ENTER:
             let routine = ir.aux(i)
@@ -1464,6 +1486,7 @@ uses io:
         i += 1
     incremental.end_machine(stop, links.count())
     ir.rewind(stop)
+    rel.place_enter(0)
     links.label(ir.pc())
     fault.finish()
     host.took(8, started)
@@ -1481,7 +1504,13 @@ uses io:
         return macho.save(memory)
     if host.x32():
         return elf32.save()
-    elf.save()
     if host.debug() && host.saving():
+        if elf.extensible():
+            elf.finish()
+            dwarf.embed()
+            product.save()
+        else:
+            elf.save()
         return dwarf.save()
+    elf.save()
     return 0

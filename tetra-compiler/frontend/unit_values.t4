@@ -42,7 +42,16 @@ uses io:
     lex.ident()
     while lex.accept("."):
         lex.ident()
-    return joined(t, lex.at() - 1)
+    let last = lex.at() - 1
+    if lex.accept("?"):
+        // The wire has one spelling of an optional type.
+        if lex.kind(t) != 1:
+            return lex.error(t, "TSIR: unsupported optional type")
+        let start = host.append("?")
+        for i in t..<(last + 1):
+            host.generated(host.view(lex.begin(i), lex.end(i) - lex.begin(i)))
+        return lex.span(start, host.length() - start, 4)
+    return joined(t, last)
 
 func suffix(t: Int, decimal0: Bool) -> Int
 uses io:
@@ -144,6 +153,8 @@ uses io:
         return result
     if lex.accept("true"):
         return g.leaf(g.BOOL, 0, 0, 1)
+    if lex.accept("none"):
+        return g.leaf(g.LOAD, t, 0, 0)
     if lex.accept("false"):
         return g.leaf(g.BOOL, 0, 0, 0)
     if lex.kind(t) == 3:

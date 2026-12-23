@@ -8,6 +8,7 @@ import runtime.host as host
 import runtime.resident as resident
 import runtime.analysis as analysis
 import runtime.diagnostic as diagnostic
+import runtime.stream as stream
 import sema.widths as widths
 
 // Tokens use byte offsets. Identifier keys compare content, not hash alone.
@@ -227,16 +228,54 @@ uses io:
 func named_error(t: Int, first: Int, last: Int, prefix: borrow String,
                  suffix: borrow String) -> Int
 uses io:
+    return named(t, first, last, prefix, suffix)
+
+pub func named_lifetime(t: Int, name: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
+    diagnostic.mark(2102)
+    return named(t, name, name, prefix, suffix)
+
+pub func named_effect(t: Int, name: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
+    diagnostic.mark(2103)
+    return named(t, name, name, prefix, suffix)
+
+pub func named(t: Int, first: Int, last: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
     let start = host.generated(host.view(begin(first), end(last) - begin(first)))
     host.append(suffix)
     let size = host.length() - start
     position(t)
     return host.failure(prefix, host.view(start, size))
 
+pub func reserved_export(t: Int) -> Int
+uses io:
+    let start = host.generated(host.view(begin(t) + 1, end(t) - begin(t) - 2))
+    host.append("' is reserved for runtime modules")
+    let size = host.length() - start
+    position(t)
+    return host.failure("reserved internal runtime symbol: @export name '", host.view(start, size))
+
+pub func reset_loan(t: Int, loan: Int) -> Int
+uses io:
+    let name = t + 2
+    if !eq(t + 1, "(") || kind(name) != 1 || !eq(name + 1, ")") || kind(loan) != 1:
+        return ownership(t, "cannot reset island while a borrowed view is alive")
+    diagnostic.mark(2101)
+    let start = host.generated(host.view(begin(name), end(name) - begin(name)))
+    host.append("' while borrowed slice '")
+    host.generated(host.view(begin(loan), end(loan) - begin(loan)))
+    host.append("' is alive")
+    let size = host.length() - start
+    position(t)
+    return host.failure("cannot reset island '", host.view(start, size))
+
 // Plain text already includes the offending token. Structured diagnostics
 // must identify the unresolved call and the function missing an effect.
 pub func readonly(t: Int, decl: Int) -> Int
 uses io:
+    if decl > 0 && eq(decl - 1, "const"):
+        return error(t, "assignment to read-only binding: cannot assign to const")
     if analysis.active() && decl > 0 && eq(decl - 1, "let"):
         analysis.mutable(begin(decl - 1))
     return error(t, "assignment to read-only binding")
@@ -246,7 +285,7 @@ uses io:
     if analysis.active() && same_unit && eq(t + 1, "."):
         analysis.qualifier()
     if diagnostic.enabled() && same_unit && cursor == t + 1 && eq(cursor, "("):
-        return named_error(t, t, t, "unknown function '", "'")
+        return named(t, t, t, "unknown function '", "'")
     return error(t, "unknown identifier")
 
 pub func missing_io(t: Int, name: Int) -> Int
@@ -255,7 +294,7 @@ uses io:
         diagnostic.mark(2103)
         return named_error(t, name, name, "function '",
             "' uses effect 'io' but does not declare it")
-    return effects(t, "missing uses effect")
+    return effects(t, "missing uses effect 'io'")
 
 pub func disjoint(t: Int, name: Int) -> Int
 uses io:
@@ -270,6 +309,11 @@ pub func effects(t: Int, msg: borrow String) -> Int
 uses io:
     diagnostic.mark(2103)
     return error(t, msg)
+
+pub func effects_detail(t: Int, msg: borrow String, data: wire.View) -> Int
+uses io:
+    diagnostic.mark(2103)
+    return detail(t, msg, data)
 
 pub func confidential(t: Int, msg: borrow String) -> Int
 uses io:
@@ -296,10 +340,15 @@ uses io:
 
 func position(t: Int) -> Int
 uses io:
+    host.widen_portable()
     if analysis.active():
         return analysis.location(begin(t), end(t), line(t), col(t), diagnostic.number())
     if diagnostic.enabled():
         return diagnostic.locate(tape.begin(t), tape.line(t), tape.col(t))
+    let file = diagnostic.filename(tape.begin(t))
+    if file.len > 0:
+        stream.write(2, file)
+        host.message(":")
     host.number(tape.line(t))
     host.message(":")
     host.number(tape.col(t))
@@ -316,6 +365,34 @@ pub func declaration(t: Int, category: Int) -> Int:
     if analysis.active():
         analysis.reference(t, t, begin(t), end(t), begin(t), end(t), category)
     return t
+
+pub func completing(t: Int) -> Bool:
+    return analysis.active() && analysis.completing(begin(t))
+
+// The detail of a completion item is the line that declares it.
+pub func suggest(t: Int, kind0: Int) -> Int:
+    var first = begin(t)
+    while first > 0 && host.byte_at(first - 1) != 10:
+        first -= 1
+    while host.byte_at(first) == 32:
+        first += 1
+    var last = end(t)
+    while last - first < 240 && host.byte_at(last) >= 32:
+        last += 1
+    return analysis.suggest(host.view(begin(t), end(t) - begin(t)), kind0,
+        host.view(first, last - first))
+
+pub func consume_type(name: Int) -> Int:
+    if analysis.active() && eq(name + 1, ":"):
+        let at0 = begin(name + 2)
+        analysis.rewrite(at0, at0, analysis.CONSUME, begin(name), end(name))
+    return name
+
+pub func release_island(t: Int) -> Int
+uses io:
+    if analysis.active() && eq(t + 1, "("):
+        analysis.rewrite(begin(t), end(t), analysis.DROP, begin(t), end(t))
+    return ownership(t, "free(island) is no longer accepted; use drop(island)")
 
 pub func eq(t: Int, text: borrow String) -> Bool:
     return tape.size(t) == text.len && matches(tape.begin(t), text)
@@ -365,13 +442,7 @@ pub func before(a: Int, b: Int) -> Bool:
 
 func intern(t: Int) -> Int
 uses io:
-    var h: Int = 0
-    var i = tape.begin(t)
-    let limit = end(t)
-    while i < limit:
-        h = h * 31 + host.byte_at(i) & 131071
-        i += 1
-    return lookup(t, h)
+    return lookup(t, tape.word_hash(t))
 
 func lookup(t: Int, hash: Int) -> Int
 uses io:
@@ -750,14 +821,11 @@ uses io:
     let data = host.view(start, host.length() - start)
     let n = resident.open(unit, first, tape.kind(count), data)
     if n > 0 && n < tape.LIMIT - count:
-        tape.restore(first, n, start)
         count += n
-        for t in first..<(count + 1):
-            if tape.kind(t) == 1:
-                tape.set_name(t, intern(t))
+        tape.restore(first, n, start, lookup)
     else:
         scan(start)
-    tape.retain(first, count - first + 1, start)
+        tape.retain(first, count - first + 1, start)
     return first
 
 pub func scan(start: Int) -> Int

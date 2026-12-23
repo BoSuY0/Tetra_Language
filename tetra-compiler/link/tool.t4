@@ -19,6 +19,9 @@ var used: Int
 var info: [48]Int
 var limits: [4]Int
 var isolated_git: Bool
+var members: [32]Int
+var member_count: Int
+const MEMBER: Int = 200
 
 pub func reset() -> Int:
     count = 0
@@ -98,12 +101,45 @@ uses io:
             return host.fail("cannot bound system tool")
     return 0
 
+// Compile one C source into a sealed object. The linker opens it later
+// through a fixed descriptor, so no object file reaches the project.
+pub func add_source(path: wire.View) -> Int
+uses io:
+    if member_count >= 32:
+        return host.fail("too many C sources")
+    let object0 = process.memory()
+    arg("-c")
+    operand(path, false)
+    arg("-o")
+    arg("/proc/self/fd/4")
+    let pid = process.fork()
+    if pid == 0:
+        process.redirect(process.copy(object0), 4)
+        return exec(true)
+    if process.wait(pid, true) != 0:
+        return host.failure("cannot compile C source ", path)
+    process.seal(object0)
+    members[member_count] = object0
+    member_count += 1
+    return member_count
+
+pub func source_operands() -> Int
+uses io:
+    for i in 0..<member_count:
+        let mark = bin.pos()
+        bin.number(MEMBER + i)
+        option("/proc/self/fd/", bin.tail(mark))
+        bin.rewind(mark)
+    return member_count
+
 func child(input: Int, output: Int, src: Int, dst: Int, extra: Int, bounded: Bool) -> Int
 uses io:
     let first = process.copy(input)
     let second = process.copy(output)
     if extra >= 0:
         process.redirect(process.copy(extra), 5)
+    for i in 0..<member_count:
+        process.redirect(process.copy(members[i]), MEMBER + i)
     process.redirect(first, src)
     process.redirect(second, dst)
     if bounded:

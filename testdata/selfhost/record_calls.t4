@@ -1,0 +1,129 @@
+// Records of 1 to 64 bytes cross the C boundary in both directions.
+// record_calls source|client FILE writes the two programs of the round trip.
+// record_calls addends FILE gives converted COFF calls their ELF addend.
+module record_calls
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+const SIZES: Int = 64
+
+// Write one template line. Each '#' is the size of the record.
+func line(size: Int, text: borrow String) -> Int
+uses io:
+    let v = w.text_view(text)
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 35:
+            bin.number(size)
+        else:
+            bin.byte0(c)
+    return bin.byte0(10)
+
+func source() -> Int
+uses io:
+    for size in 1..<SIZES + 1:
+        line(size, "repr(C) struct Bytes#:")
+        for field in 0..<size:
+            line(field, "    byte_#: u8")
+    line(0, "")
+    line(0, "extern \"C\":")
+    for declared in 1..<SIZES + 1:
+        line(declared, "    func c_bytes_#(value: Bytes#, marker: u8) -> Bytes#")
+    for exported in 1..<SIZES + 1:
+        line(exported, "")
+        line(exported, "@export(\"tetra_bytes_#\")")
+        line(exported, "func round_trip_#(value: Bytes#, marker: u8) -> Bytes# uses link:")
+        line(exported, "    unsafe:")
+        line(exported, "        return c_bytes_#(value, marker)")
+    return 0
+
+func client() -> Int
+uses io:
+    bin.raw("%:include <stdint.h>\n%:if TETRA_TEST_WIN64\n")
+    bin.raw("%:define C_ABI __attribute__((ms_abi))\n%:else\n%:define C_ABI\n%:endif\n")
+    for size in 1..<SIZES + 1:
+        line(size, "typedef struct { uint8_t bytes[#]; } Bytes#;")
+        line(size, "_Static_assert(sizeof(Bytes#) == #, \"record layout\");")
+        line(size, "extern Bytes# C_ABI tetra_bytes_#(Bytes#, uint8_t);")
+        line(size, "Bytes# C_ABI c_bytes_#(Bytes# x, uint8_t marker) {")
+        line(size, "    for (unsigned i = 0; i < #; i++) x.bytes[i] ^= (uint8_t)(marker + i);")
+        line(size, "    return x;\n}")
+        line(size, "static int check_#(void) {\n    Bytes# x;")
+        line(size, "    for (unsigned i = 0; i < #; i++) x.bytes[i] = (uint8_t)(17 + 3*i);")
+        line(size, "    Bytes# got = tetra_bytes_#(x, # + 40);")
+        line(size, "    for (unsigned i = 0; i < #; i++)")
+        line(size, "        if (got.bytes[i] != (uint8_t)(x.bytes[i] ^ (# + 40 + i))) return #;")
+        line(size, "    return 0;\n}")
+    bin.raw("int main(void) {\n")
+    for checked in 1..<SIZES + 1:
+        line(checked, "    if (check_#() != 0) return #;")
+    return bin.raw("    return 0;\n}\n")
+
+func half(data: borrow w.Buffer, at: Int) -> Int:
+    return w.byte_at(data, at) + w.byte_at(data, at + 1) * 256
+
+func word(data: borrow w.Buffer, at: Int) -> Int:
+    return half(data, at) + (half(data, at + 2) << 16)
+
+// PE stores the implicit -4 of a call in no field. ELF names it.
+func addends(data: inout w.Buffer, size: Int) -> Int
+uses io:
+    var changed = 0
+    let table = word(data, 40)
+    for section in 0..<half(data, 60):
+        let header = table + section * 64
+        if word(data, header + 4) != 4:
+            continue
+        var at = word(data, header + 24)
+        let stop = at + word(data, header + 32)
+        if stop > size:
+            return host.fail("truncated relocation table")
+        while at + 24 <= stop:
+            let kind = word(data, at + 8)
+            if kind == 2 || kind == 4:
+                let addend = word(data, at + 16)
+                if addend != 0 && addend != -4:
+                    return host.fail("unexpected relocation addend")
+                w.put_byte(data, at + 16, 252u8)
+                for i in 1..<8:
+                    w.put_byte(data, at + 16 + i, 255u8)
+                changed += 1
+            at += 24
+    if changed == 0:
+        return host.fail("the object has no calls")
+    return changed
+
+func save(path: w.View, data: w.View) -> Int
+uses io:
+    let fd = files.open_mode(-100, path, 577, 384)
+    if fd < 0 || !files.write(fd, data):
+        return host.fail("cannot write the file")
+    files.close(fd)
+    return 0
+
+func main() -> Int
+uses io, alloc, mem:
+    s.start()
+    host.read_args()
+    let mode = host.next_arg(0)
+    let path = host.argument_view(host.next_arg(mode))
+    if files.equal(host.argument_view(mode), "addends"):
+        var data = w.allocate(4194304)
+        defer:
+            w.close(data)
+        let size = files.read(-100, path, data)
+        if size < 64:
+            return host.fail("expected an ELF object")
+        addends(data, size)
+        return save(path, w.view(data, 0, size))
+    let mark = bin.pos()
+    if files.equal(host.argument_view(mode), "source"):
+        source()
+    else:
+        client()
+    return save(path, s.text(s.capture(mark)))

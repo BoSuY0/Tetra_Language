@@ -120,7 +120,9 @@ func unhex(c: Int) -> Int:
     return -1
 
 pub func sheet_path(id: Int) -> wire.View:
-    let value = sheet_uri(id)
+    return file_path(sheet_uri(id))
+
+pub func file_path(value: wire.View) -> wire.View:
     let prefix = "file:///"
     var i = 0
     while i < prefix.len:
@@ -145,6 +147,14 @@ pub func sheet_path(id: Int) -> wire.View:
         n += 1
     unsafe:
         return wire.View(data: pathname.ptr as *const u8, len: n)
+
+// An unfinished member name is replaced only in the text of the child.
+pub func sheet_placeholder(first: Int, last: Int) -> Int:
+    let id = sheet_current
+    sheet_table[id * 6 + 1] = 0
+    sheet_prepare(wire.text_view("member0"))
+    sheet_change(first, last)
+    return id
 
 // Never propose edits to unopened sources outside the entry's directory tree.
 pub func sheet_local(id: Int) -> Bool:

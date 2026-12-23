@@ -108,6 +108,9 @@ uses io:
         if order == 0:
             if kind == SOURCE || kind == NATIVE:
                 return i
+            if kind == DEP:
+                let item = str.join(a, " ", b)
+                return host.failure("duplicate dependency ", str.text(item))
             return line.fail("duplicate Capsule value")
         if order > 0:
             break
@@ -141,7 +144,7 @@ func platform(id: Int) -> Int
 uses io:
     let target = targets.parse(str.text(id))
     if target == 0:
-        return line.fail("unsupported target in Capsule")
+        return host.failure("unsupported target ", str.text(id))
     return str.literal(targets.name(target))
 
 func artifact(doc: Int, a: Int, b: Int, c: Int) -> Int
@@ -207,6 +210,62 @@ uses io:
         return NATIVE
     return 0
 
+func symbol(name: Int) -> Bool
+uses io:
+    let text = str.text(name)
+    for i in 0..<text.len:
+        let c = wire.view_byte(text, i)
+        let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+        let mark = c == 43 || c == 45 || c == 46
+        if !letter && (c < 48 || c > 57) && (!mark || i == 0):
+            return false
+    return text.len > 0
+
+func add_native(doc: Int, name: Int, value0: Int) -> Int
+uses io:
+    if str.is(name, "libs") || str.is(name, "pkg_config"):
+        if !symbol(value0):
+            return line.fail("invalid native name")
+        return insert(doc, NATIVE, name, value0, 0)
+    let path = local(value0)
+    if str.is(name, "c_sources") && !files.ends(str.text(path), ".c"):
+        return line.fail("expected a local C source")
+    return insert(doc, NATIVE, name, path, 0)
+
+// A list is either bare words or a quoted, comma-separated array. Fields
+// keep the brackets, so split them again without interpreting escapes.
+func native(doc: Int, index: Int) -> Int
+uses io:
+    let name = line.trim(line.get(index), 58)
+    if !str.is(name, "libs") && !str.is(name, "pkg_config") &&
+       !str.is(name, "include_dirs") && !str.is(name, "c_sources"):
+        return line.fail("unknown native field")
+    for i in index + 1..<line.size():
+        if line.is_quoted(i):
+            add_native(doc, name, line.get(i))
+            continue
+        let text = str.text(line.get(i))
+        var at = 0
+        while at < text.len:
+            var c = wire.view_byte(text, at)
+            if c == 61 || c == 91 || c == 93 || c == 44:
+                at += 1
+                continue
+            let quoted = c == 34
+            if quoted:
+                at += 1
+            let start = at
+            while at < text.len:
+                c = wire.view_byte(text, at)
+                if c == 92:
+                    return line.fail("unsupported escape in a native list")
+                if quoted && c == 34 || !quoted && (c == 44 || c == 93):
+                    break
+                at += 1
+            add_native(doc, name, str.intern(paths.slice(text, start, at)))
+            at += 1
+    return doc
+
 func item(doc: Int, kind: Int, index: Int) -> Int
 uses io:
     let n = line.size() - index
@@ -225,6 +284,8 @@ uses io:
         return insert(doc, kind, name, 0, 0)
     if index == 1 && (kind == ID || kind == VERSION || kind == EFFECT ||
        kind == PERMISSION) && !line.is_quoted(index):
+        if kind == ID:
+            return line.fail("expected quoted string for Capsule ID")
         return line.fail("expected quoted Capsule field")
     if kind == ID:
         if !line.starts(a, "tetra://") || str.text(a).len == 8:
@@ -247,11 +308,12 @@ uses io:
             return line.fail("duplicate Capsule value")
         return insert(doc, kind, normalized, 0, 0)
     else if kind == DEP && n >= 2 && n <= 3:
-        if !version.constraint(str.text(b)):
-            return line.fail("invalid dependency ID or constraint")
+        // A short name selects the same package as its complete ID.
         var id = a
         if !line.starts(a, "tetra://"):
-            id = str.join(0, "tetra://", a)
+            id = str.join(str.literal("tetra:/"), "/", a)
+        if str.text(id).len == 8 || !version.constraint(str.text(b)):
+            return line.fail("invalid dependency ID or constraint")
         var path = c
         if c != 0 && !line.starts(c, "git+"):
             path = paths.clean(str.text(c))
@@ -264,7 +326,7 @@ uses io:
         return service(doc, a, b, c)
     else if kind == NATIVE && n >= 2:
         native_fields[doc] = true
-        return native_values(doc, line.trim(a, 58), index + 1)
+        return native(doc, index)
     else:
         return line.fail("unknown Capsule field or missing value")
     return insert(doc, kind, a, b, c)

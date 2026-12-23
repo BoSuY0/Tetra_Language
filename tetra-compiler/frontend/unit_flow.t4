@@ -3,6 +3,7 @@ module frontend.unit_flow
 import frontend.lexer as lex
 import frontend.unit_values as values
 import ir.unit as g
+import runtime.host as host
 
 var nesting: Int
 
@@ -109,8 +110,10 @@ uses io:
         let name = lex.ident()
         lex.need("in")
         g.push(values.parse(1))
-        lex.need("..<")
-        g.push(values.parse(1))
+        // A walk over a buffer or string has no upper bound of its own.
+        if host.structured() & 64 == 0 || !lex.eq(lex.at(), ":"):
+            lex.need("..<")
+            g.push(values.parse(1))
         g.push(region(opening(indent)))
         return g.node(g.RANGE, name, 0, 0, base)
     if lex.accept("while"):

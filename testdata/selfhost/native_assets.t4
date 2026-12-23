@@ -1,6 +1,6 @@
 // Linux x64. Drive the real generator from a clean input copy. No
 // repository, generated catalog or reference program enters the child.
-module main
+module native_assets
 
 import driver.paths as paths
 import driver.spelling as str

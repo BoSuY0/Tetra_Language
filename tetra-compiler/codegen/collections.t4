@@ -73,7 +73,12 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
     var op = detail / 16
     let width = detail & 15
     if op == 9:
-        heap.invoke(plan.retire_closure(), 1, fail)
+        bin.triple(0x48, 0x8d, 0x05)
+        links.relative(0)
+        bin.pair(0x50, 0xb8) // push the image base; eax = image size
+        links.image_size()
+        bin.byte0(0x50)
+        heap.invoke(plan.retire_closure(), 3, fail)
         return bin.pair(0x6a, 0)
     if op == 8:
         if detail == ir.INTERNAL_BYTES:

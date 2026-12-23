@@ -6,12 +6,13 @@ import driver.environment as env
 import driver.spelling as str
 import frontend.catalog as catalog
 import frontend.lexer as lex
+import ir.surface as surface
 import lib.core.wire as wire
 import runtime.host as host
 import sema.scopes as scopes
 
 func display() -> Bool:
-    if host.structured() & 16 != 0:
+    if host.structured() & 16 != 0 || surface.opens():
         return true
     var unit = 1
     while unit <= catalog.module_count():

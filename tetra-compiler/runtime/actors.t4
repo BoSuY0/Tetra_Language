@@ -89,8 +89,12 @@ var started: [SLOTS]u8
 var generations: [SLOTS]Int
 var reasons: [SLOTS]Int
 var parents: [SLOTS]Int
+// A task has no public mailbox identity. Replies reach the actor that owns it.
+var mailboxes: [SLOTS]Int
 var task_groups: [SLOTS]Int
 var canceled: [SLOTS]Int
+// One bit for each group that this actor canceled since its last turn.
+var canceling: [SLOTS]Int
 var collected: [SLOTS]Int
 var typed_width: [SLOTS]Int
 // Each completed typed task owns up to 32 widened result slots until join.
@@ -98,6 +102,7 @@ var task_data: [SLOTS * 64]Int
 var group_ids: [8]Int
 var group_states: [8]Int
 var group_closed: [8]Int
+var group_closing: [8]Int
 var group_owners: [8]Int
 var next_group: Int
 var links: [SLOTS]Int
@@ -184,12 +189,13 @@ func local(peer: actor) -> Int:
 pub func self() -> actor:
     return ref(identity(init()), 0)
 
-// Local ABI v1 stores the slot and generation in the low word. Do not
-// reinterpret a remote or malformed high word as a local reference.
+// Local ABI v1 stores the slot and generation in the low word. Another
+// high word gives a reference that keeps its slot word but has no route,
+// so it can never reach a local or remote actor.
 pub func actor_ref_local(low: Int, high: Int) -> actor:
     init()
-    if high != 0x10000000 || low & MASK == 0:
-        return ref(0, 0)
+    if high != 0x10000000:
+        return ref(low, -1)
     return ref(low, 0)
 
 pub func actor_ref_slot(peer: actor) -> Int:
@@ -849,6 +855,7 @@ uses io:
         parents[slot] = identity(parent)
         task_groups[slot] = task_groups[parent]
     canceled[slot] = 0
+    canceling[slot] = 0
     collected[slot] = 0
     typed_width[slot] = 0
     traps[slot] = 0
@@ -857,6 +864,9 @@ uses io:
     sender_low[slot] = 0
     if parent >= 0:
         sender_low[slot] = identity(parent)
+        if mailboxes[parent] != 0:
+            sender_low[slot] = mailboxes[parent]
+    mailboxes[slot] = 0
     sender_high[slot] = 0
     var i: Int = 0
     while i < 8:
@@ -1425,6 +1435,7 @@ uses io, runtime:
         deadlines[current] = until
         timed[current] = 1
         timers += 1
+    canceling[current] = 0
     let result = schedule()
     if reason == CHILD:
         waiting[current] = -1
@@ -1609,7 +1620,30 @@ uses io:
     let slot = launch(entry, current)
     if slot <= 0:
         return -1
+    mailboxes[slot] = sender_low[slot]
     return identity(slot)
+
+// Another thread can finish a canceled worker before its canceler gives up
+// the turn. The canceler must see the same outcome as on one thread.
+func canceled_now(group: Int) -> Bool:
+    return group > 0 && canceling[current] >> (group & 7) & 1 != 0
+
+func forget_cancel(group: Int) -> Int:
+    let index = group & 7
+    if canceling[current] >> index & 1 != 0:
+        canceling[current] = canceling[current] - (1 << index)
+    return group
+
+// A join that observes the cancellation settles every unfinished worker of
+// the group. A worker that finished earlier keeps its ordinary value.
+func settle_group(group: Int) -> Int:
+    let now = canceled_now(group)
+    var slot: Int = 1
+    while group != 0 && slot < extent:
+        if task_groups[slot] == group && canceled[slot] == 1 && (now || states[slot] != EXITED):
+            canceled[slot] = 3
+        slot += 1
+    return group
 
 func task_result(ticket: Int, deadline: Int, mode: Int) -> RawTaskResult
 uses io, runtime:
@@ -1618,6 +1652,11 @@ uses io, runtime:
     let slot = local(ref(ticket, 0))
     if slot <= 0 || parents[slot] != identity(current) && collected[slot] != identity(current):
         return RawTaskResult(error: 3, value: 0)
+    let group = task_groups[slot]
+    if mode != 2 && canceled[slot] == 1 && (states[slot] != EXITED || canceled_now(group)):
+        if group == 0 || group_closing[group & 7] == 0:
+            canceled[slot] = 3
+            settle_group(group)
     if states[slot] != EXITED && mode != 2:
         waiting[current] = slot
         park(CHILD, deadline, mode == 1)
@@ -1627,14 +1666,15 @@ uses io, runtime:
         parents[slot] = 0
         release_slot(slot)
         collected[slot] = 0
-    if canceled[slot] == 1:
+    if canceled[slot] == 3:
         return RawTaskResult(error: 1, value: 0)
     return RawTaskResult(error: 0, value: reasons[slot])
 
 pub func join_task(ticket: Int) -> Int
 uses io, runtime:
     let result = task_result(ticket, 0, 0)
-    if result.error != 0:
+    // A scalar join has no error field. Cancellation wakes it with zero.
+    if result.error > 1:
         return -1
     return result.value
 
@@ -1678,6 +1718,7 @@ pub func task_group_open() -> Int:
             group_states[index] = 1
             group_closed[index] = 0
             group_owners[index] = identity(current)
+            forget_cancel(next_group)
             return next_group
         count0 += 1
     return 0
@@ -1700,6 +1741,7 @@ uses io:
     if slot <= 0:
         return -1
     task_groups[slot] = group
+    mailboxes[slot] = sender_low[slot]
     return identity(slot)
 
 pub func spawn_typed(group: Int, entry: u64, contract: Int) -> Int
@@ -1745,6 +1787,8 @@ pub func task_group_cancel(group: Int) -> Int:
     if task_group_status(group) != 1:
         return group
     group_states[group & 7] = 2
+    forget_cancel(group)
+    canceling[current] = canceling[current] + (1 << (group & 7))
     var slot: Int = 1
     while slot < extent:
         if task_groups[slot] == group && states[slot] != EXITED:
@@ -1754,12 +1798,21 @@ pub func task_group_cancel(group: Int) -> Int:
             if slot != current && states[slot] != CHILD && states[slot] != FUTURE:
                 runnable(slot)
         slot += 1
+    if group_closing[group & 7] == 0:
+        slot = 0
+        while slot < extent:
+            // A joiner of this group already waits for the outcome.
+            if states[slot] == CHILD && waiting[slot] > 0 &&
+               task_groups[waiting[slot]] == group:
+                settle_group(group)
+            slot += 1
     return group
 
 pub func task_group_close(group: Int) -> Int
 uses io, runtime:
     if task_group_status(group) == 0 || group_owners[group & 7] != identity(current):
         return 1
+    group_closing[group & 7] = 1
     var slot: Int = 1
     while slot < extent:
         if task_groups[slot] == group && parents[slot] == identity(current):
@@ -1768,6 +1821,8 @@ uses io, runtime:
             // is consumed or the slot generation changes.
             collected[slot] = identity(current)
         slot += 1
+    group_closing[group & 7] = 0
+    forget_cancel(group)
     group_closed[group & 7] = 1
     if group_states[group & 7] != 2:
         group_states[group & 7] = 3
@@ -1776,6 +1831,7 @@ uses io, runtime:
 pub func cooperate() -> Int
 uses io, runtime:
     init()
+    canceling[current] = 0
     return schedule()
 
 @cfg(futures = "disabled")

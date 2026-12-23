@@ -28,10 +28,21 @@ var edge: Int
 var owner: Int
 var hits: [512]Int
 var routes: [512]Int
+var duplicates: [512]Int
 var connection: Int
 var state: [2]Int
 var pages: [24577]u8
 var usage: [18]i64
+var phases: [3]i64
+
+pub func startup(admit: i64, launch: i64, streams: i64) -> Int:
+    phases[0] = admit
+    phases[1] = launch
+    phases[2] = streams
+    return 0
+
+pub func phase(i: Int) -> i64:
+    return phases[i]
 
 // A listener's statm omits shared pages faulted only by request children.
 // Sample the resident set of the entire mapping on instrumented calls.
@@ -207,10 +218,10 @@ pub func prior_tape() -> *const Int:
         return memory.offset(prior as isize) as *const Int
 
 pub func reserve(count: Int) -> Int:
-    if rows == 0 || count <= 0 || count > (WORDS - used) / 3:
+    if rows == 0 || count <= 0 || count > (WORDS - used) / 4:
         return 0
     let at = writing + used
-    used += count * 3
+    used += count * 4
     return at
 
 pub func address(at: Int) -> *mut Int:
@@ -258,6 +269,13 @@ pub func remember(start: Int, width: Int, target0: Int, reused: Bool) -> Int:
 
 pub func documents(unit: Int) -> Int:
     return hits[unit]
+
+pub func rebound(n: Int) -> Int:
+    duplicates[owner] += n
+    return n
+
+pub func names(unit: Int) -> Int:
+    return duplicates[unit]
 
 pub func edges(unit: Int) -> Int:
     return routes[unit]

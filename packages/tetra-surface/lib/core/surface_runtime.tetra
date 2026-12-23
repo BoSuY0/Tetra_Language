@@ -115,6 +115,7 @@ struct App:
     pointer_move_target: scene.Key
     current: AppEvent
     quit: Bool
+    refused: Bool
     diagnostic: Int
     effects: Int
     frame_count: Int
@@ -317,6 +318,7 @@ uses alloc, mem:
         pointer_move_target: scene.key_none(),
         current: event_none(),
         quit: false,
+        refused: false,
         diagnostic: 0,
         effects: 0,
         frame_count: 0,
@@ -394,6 +396,7 @@ uses mem:
     app.route_active = false
     app.current = event_none()
     app.quit = false
+    app.refused = false
     app.diagnostic = 0
     app.effects = 0
     app.frame_count = 0
@@ -746,10 +749,17 @@ uses alloc, capability, mem, surface:
     if app.diagnostic != 0:
         return -app.diagnostic
     let should_build: Bool = surface_loop.scheduler_should_build(app.scheduler)
-    if should_build && !app.headless && timeout_ms < 0 && app.scheduler.animations > 0:
+    let refused: Bool = app.refused
+    app.refused = false
+    let paced_turn: Bool = refused || timeout_ms < 0 && app.scheduler.animations > 0
+    if should_build && !app.headless && paced_turn:
         // A blocking native loop lets compositor release/frame callbacks
-        // arrive before it attempts the next persistent-buffer frame.
-        let paced: Int = drain_host_events(app, 16)
+        // arrive before it attempts the next persistent-buffer frame. After
+        // a refused frame, only these events can free a buffer.
+        var pace_ms: Int = 16
+        if timeout_ms >= 0 && timeout_ms < pace_ms:
+            pace_ms = timeout_ms
+        let paced: Int = drain_host_events(app, pace_ms)
         if paced != scene.error_ok():
             return -paced
         return start_event_batch(app)
@@ -1354,6 +1364,10 @@ uses alloc, capability, mem, surface:
     if present_status != scene.error_ok():
         let _abort: Int = surface_loop.scheduler_abort_frame(app.scheduler)
         if present_status == scene.error_busy():
+            // The scene moved on, but the window did not. No later comparison
+            // of scenes finds this damage, so the retry repaints the window.
+            app.scale_26_6 = 0
+            app.refused = true
             return scene.error_ok()
         return 90 + present_status
     let gpu_status: Int = finish_gpu_frame(app, generation)

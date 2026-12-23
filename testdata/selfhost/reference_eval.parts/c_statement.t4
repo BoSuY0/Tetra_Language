@@ -1,0 +1,295 @@
+module reference_eval
+
+func block() -> Int
+uses io, link:
+    need("{")
+    let first = statements()
+    need("}")
+    return node(S_BLOCK, first, 0, 0)
+
+func statements() -> Int
+uses io, link:
+    var first = 0
+    var last = 0
+    while bad == 0 && !sees("}") && !sees("case") && !sees("default") && tk[p] != 0:
+        if accept(";"):
+            continue
+        let item9 = statement()
+        if first == 0:
+            first = item9
+        else:
+            nn[last] = item9
+        last = item9
+        while nn[last] != 0:
+            last = nn[last]
+    return first
+
+func binding(op: Int, left: Int, right: Int) -> Int
+uses io, link:
+    return node(S_ASSIGN, left, right, op)
+
+func simple() -> Int
+uses io, link:
+    let row = p
+    if accept("range"):
+        return node(S_RANGE, 0, expression(), 0)
+    let left = expressions()
+    if bad != 0:
+        return 0
+    var item9 = 0
+    if tk[p] == PUNCT:
+        let op = ts[p]
+        let text9 = s.text(op)
+        if sees("++") || sees("--"):
+            p += 1
+            item9 = node(S_STEP, left, 0, op)
+        else if sees(":=") || sees("=") ||
+           text9.len >= 2 && w.view_byte(text9, text9.len - 1) == 61 &&
+           !sees("==") && !sees("!=") && !sees("<=") && !sees(">="):
+            p += 1
+            if accept("range"):
+                item9 = node(S_RANGE, left, expression(), op)
+            else:
+                item9 = binding(op, left, expressions())
+        else if accept("<-"):
+            item9 = node(S_OTHER, left, expression(), 0)
+    if item9 == 0:
+        item9 = node(S_EXPR, left, 0, 0)
+    np[item9] = row
+    return item9
+
+func cases() -> Int
+uses io, link:
+    need("{")
+    var first = 0
+    var last = 0
+    while bad == 0 && !accept("}"):
+        var values9 = 0
+        var fallback = 0
+        if accept("default"):
+            fallback = 1
+        else:
+            need("case")
+            values9 = expression_or_type()
+            var tail = values9
+            while accept(","):
+                let more = expression_or_type()
+                nn[tail] = more
+                tail = more
+        need(":")
+        let item9 = node(S_CASE, values9, statements(), fallback)
+        if first == 0:
+            first = item9
+        else:
+            nn[last] = item9
+        last = item9
+    return first
+
+func communications() -> Int
+uses io, link:
+    need("{")
+    var first = 0
+    var last = 0
+    while bad == 0 && !accept("}"):
+        var comm = 0
+        if !accept("default"):
+            need("case")
+            comm = simple()
+        need(":")
+        let item9 = node(S_CASE, comm, statements(), 0)
+        if first == 0:
+            first = item9
+        else:
+            nn[last] = item9
+        last = item9
+    return first
+
+func conditional() -> Int
+uses io, link:
+    let held = level
+    level = -1
+    var init = 0
+    var test1 = 0
+    if !sees(";"):
+        test1 = simple()
+    if accept(";"):
+        init = test1
+        test1 = simple()
+    level = held
+    if bad == 0 && nk[test1] != S_EXPR:
+        return unsupported("parse: condition")
+    let result = node(S_IF, init, na[test1], block())
+    if accept("else"):
+        if accept("if"):
+            nd[result] = conditional()
+        else:
+            nd[result] = block()
+    return result
+
+func selection() -> Int
+uses io, link:
+    let held = level
+    level = -1
+    var init = 0
+    var tag = 0
+    if !sees("{"):
+        if !sees(";"):
+            tag = simple()
+        if accept(";"):
+            init = tag
+            tag = 0
+            if !sees("{"):
+                tag = simple()
+    level = held
+    return node(S_SWITCH, init, tag, cases())
+
+func loop() -> Int
+uses io, link:
+    let held = level
+    level = -1
+    var init = 0
+    var test1 = 0
+    var post = 0
+    if !sees("{"):
+        if !sees(";"):
+            init = simple()
+        if init != 0 && nk[init] == S_RANGE:
+            level = held
+            nd[init] = block()
+            return init
+        if accept(";"):
+            if !sees(";"):
+                test1 = simple()
+            need(";")
+            if !sees("{"):
+                post = simple()
+        else:
+            test1 = init
+            init = 0
+    level = held
+    let result = node(S_FOR, init, test1, post)
+    nd[result] = block()
+    return result
+
+func declaration(kind: Int) -> Int
+uses io, link:
+    // One or more specs. A constant without values9 repeats the previous one.
+    var first = 0
+    var last = 0
+    let group = accept("(")
+    var iota0 = 0
+    var previous = 0
+    var shape = 0
+    while bad == 0 && (group && !sees(")") || iota0 == 0):
+        if accept(";"):
+            continue
+        let row = p
+        var item9 = 0
+        if kind == S_TYPE:
+            let name = ts[p]
+            p += 1
+            if sees("[") && tk[p + 1] == IDENT && !(tk[p + 2] == PUNCT && s.is(ts[p + 2], "]")):
+                p = skip_group(p)
+            accept("=")
+            item9 = node(S_TYPE, name, type_node(), 0)
+        else:
+            var names = 0
+            var tail = 0
+            while tk[p] == IDENT:
+                let name = node(N_NAME, ts[p], 0, 0)
+                p += 1
+                if names == 0:
+                    names = name
+                else:
+                    nn[tail] = name
+                tail = name
+                if !accept(","):
+                    break
+            var ty = 0
+            if !sees("=") && !sees(";") && !sees(")"):
+                ty = type_node()
+            var values9 = 0
+            if accept("="):
+                values9 = expressions()
+                previous = values9
+                shape = ty
+            else if s.is(kind_text, "const"):
+                values9 = previous
+                ty = shape
+            item9 = node(S_VAR, names, values9, ty)
+            nd[item9] = iota0
+        np[item9] = row
+        if first == 0:
+            first = item9
+        else:
+            nn[last] = item9
+        last = item9
+        iota0 += 1
+        if !group:
+            break
+        accept(";")
+    if group:
+        need(")")
+    return first
+
+var kind_text: Int
+
+func statement() -> Int
+uses io, link:
+    // Keep the extent of every statement as evidence for exclusions.
+    let row = p
+    let result = statement_body(row)
+    if result != 0:
+        np[result] = row
+        ne[result] = p
+    return result
+
+func statement_body(row: Int) -> Int
+uses io, link:
+    if sees("{"):
+        return block()
+    if tk[p] == IDENT:
+        if accept("if"):
+            return conditional()
+        if accept("for"):
+            return loop()
+        if accept("switch"):
+            return selection()
+        if accept("return"):
+            var values9 = 0
+            if !sees(";") && !sees("}"):
+                values9 = expressions()
+            return node(S_RETURN, values9, 0, 0)
+        if sees("var") || sees("const"):
+            kind_text = ts[p]
+            p += 1
+            return declaration(S_VAR)
+        if accept("type"):
+            return declaration(S_TYPE)
+        if accept("defer"):
+            return node(S_DEFER, expression(), 0, 0)
+        if accept("go"):
+            return node(S_GO, expression(), 0, 0)
+        if sees("break") || sees("continue"):
+            var kind = S_BREAK
+            if sees("continue"):
+                kind = S_CONTINUE
+            p += 1
+            var label = 0
+            if tk[p] == IDENT:
+                label = ts[p]
+                p += 1
+            return node(kind, label, 0, 0)
+        if accept("select"):
+            return node(S_SELECT, communications(), 0, 0)
+        if sees("goto") || sees("fallthrough"):
+            return unsupported_name("statement", ts[p])
+        if tk[p + 1] == PUNCT && s.is(ts[p + 1], ":"):
+            let label = ts[p]
+            p += 2
+            accept(";")
+            return node(S_LABEL, label, statement(), 0)
+    let result = simple()
+    if result != 0:
+        np[result] = row
+    return result

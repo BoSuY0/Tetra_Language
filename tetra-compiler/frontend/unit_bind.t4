@@ -55,6 +55,9 @@ uses io:
         out.id(g.name(i))
         out.word("in")
         out.value(a, indent)
+        if g.count(i) == 2:
+            out.word(":")
+            return region(b, indent + 4)
         out.word("..<")
         out.value(b, indent)
         out.word(":")

@@ -5,9 +5,18 @@ module frontend.actor_state
 import frontend.constants as constants
 import frontend.lexer as lex
 import ir.code as ir
+import link.image as bin
+import runtime.host as host
 import sema.symbols as sym
 import sema.variants as variants
 
+const FORBIDDEN: Int = 1
+const DEPTH: Int = 2
+const ITEMS: Int = 3
+
+var owners: [33]Int
+var route: [33]Int
+var visited: Int
 var words: [65536]Int
 var assigned: [65536]u8
 var count: Int
@@ -30,6 +39,89 @@ func supported(ty: Int, depth: Int) -> Bool:
             return false
         i += 1
     return true
+
+// Count every visited value and remember the route to the current one. The
+// first violation names its canonical path below the declared state field.
+func inspect(ty: Int, depth: Int) -> Int:
+    owners[depth] = 0
+    visited += 1
+    if visited > 4096:
+        return ITEMS
+    if depth >= 32:
+        return DEPTH
+    if !sym.record(ty):
+        if supported(ty, 0):
+            return 0
+        return FORBIDDEN
+    let id = ty - 32
+    owners[depth] = id
+    var i = 0
+    if sym.fixed(ty):
+        while i < sym.size(id):
+            route[depth] = i
+            let part = inspect(sym.argtype(id, 0), depth + 1)
+            if part != 0:
+                return part
+            i += 1
+        return 0
+    if sym.overlay(id) || sym.size(id) == 0 || sym.kind(id) != 6 && !variants.tagged(ty):
+        owners[depth] = 0
+        return FORBIDDEN
+    if variants.optional(ty):
+        route[depth] = 0
+        return inspect(sym.argtype(id, 1), depth + 1)
+    if !variants.tagged(ty):
+        while i < sym.size(id):
+            route[depth] = i
+            let field = inspect(sym.argtype(id, i), depth + 1)
+            if field != 0:
+                return field
+            i += 1
+        return 0
+    while i < variants.count(id):
+        var j = 1
+        while j <= variants.size(id, i):
+            route[depth] = i * 64 + j - 1
+            let payload = inspect(sym.argtype(id, variants.column(id, i, j)), depth + 1)
+            if payload != 0:
+                return payload
+            j += 1
+        i += 1
+    return 0
+
+func refuse(name: Int, reason: Int) -> Int
+uses io:
+    let start = bin.pos()
+    bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+    var i = 0
+    while i < 32 && owners[i] != 0:
+        let id = owners[i]
+        let step = route[i]
+        if sym.fixed(id + 32):
+            bin.raw(".item[")
+            bin.number(step)
+            bin.raw("]")
+        else if variants.optional(id + 32):
+            bin.raw(".some")
+        else if variants.tagged(id + 32):
+            bin.raw(".$case")
+            bin.number(step / 64)
+            bin.raw(".payload")
+            bin.number(step % 64)
+        else:
+            let field = sym.argname(id, step)
+            bin.raw(".")
+            bin.append(host.view(lex.begin(field), lex.end(field) - lex.begin(field)))
+        i += 1
+    if reason == ITEMS:
+        bin.raw(": descriptor item cap exceeded")
+    else if reason == DEPTH:
+        bin.raw(": descriptor depth cap exceeded")
+    else:
+        bin.raw(": forbidden Actor state")
+    return lex.detail(name,
+        "actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.",
+        bin.tail(start))
 
 func value(unit: Int, ty: Int, slot: Int) -> Int
 uses io:
@@ -89,6 +181,12 @@ uses io:
     // Leave at least half the fiber stack for parameters, calls and temporaries.
     if count > 65536 || count - base > 8192:
         return lex.error(name, "actor state exceeds the fiber storage limit")
+    if sym.fixed(ty) && sym.pointer(sym.argtype(ty - 32, 0)):
+        return lex.error(name, "actor state: array element type 'ptr' is not supported")
+    visited = 0
+    let reason = inspect(ty, 0)
+    if reason != 0:
+        return refuse(name, reason)
     if !supported(ty, 0):
         return lex.error(name, "actor state requires a bounded, inline sendable value")
     return value(unit, ty, start)

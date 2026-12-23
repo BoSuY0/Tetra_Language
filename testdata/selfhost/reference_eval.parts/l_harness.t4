@@ -1,0 +1,163 @@
+// Process harness helpers of the memory tests. The replay keeps results,
+// limits and resident peaks. Provider counters of the Go runtime are private.
+module reference_eval
+
+func measured_name(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "cc.parallelSoakV13") || s.is(name, "cc.runIsolatedNativeRSSV1") ||
+        s.is(name, "cc.nativeSoakV13") ||
+        s.is(name, "cc.RequireNativeLightSoakV19") ||
+        s.is(name, "cc.RequireGlobalOwnedNativeReleaseV7") ||
+        s.is(name, "cc.RequireGlobalOwnedNativePeakRSSV8") ||
+        s.is(name, "cc.RequireIslandNativeReleaseV2") ||
+        s.is(name, "cc.RequireIslandNativeFatalV2") ||
+        s.is(name, "cc.RequireNativeReleaseAndRSS") || s.is(name, "cc.RequireNativeExactRSSV10c")
+
+func measure(path: Int, limit: Int) -> Int
+uses io, link:
+    // Run below an address-space limit and record the resident peak.
+    let exe = text(located(va[path]))
+    if vp[path] != 0 || !inside(va[exe], folder):
+        unsupported("measured program")
+        return 0
+    give_number(limit)
+    give(exe)
+    return perform(117)
+
+func peak(op: Int) -> Int
+uses io, link:
+    return observed(number(act.resident(op)), expr(X_OUTPUT, op, 3, 0))
+
+func demand(v: Int, message: borrow String) -> Int
+uses io, link:
+    if !live():
+        return 0
+    decide(v)
+    if va[v] == 0:
+        fail_with(text(s.literal(message)), true)
+    return 0
+
+func exits(op: Int, code: Int) -> Int
+uses io, link:
+    return demand(derive("eq", code_of(op), code, nothing()), "native program exit code")
+
+func counter_note(name: borrow String) -> Int
+uses io, link:
+    return exclude(site, site, private(s.literal(name)))
+
+func residents(op: Int) -> Int
+uses io, link:
+    var r = record(0, 0, s.literal("cc.NativeResidentPeakV10c"))
+    vc[r] = 1
+    r = with_field(r, s.literal("RSS"), peak(op))
+    r = with_field(r, s.literal("PSS"), peak(op))
+    r = with_field(r, s.literal("AnonHuge"), number(0))
+    r = with_field(r, s.literal("Samples"), number(2))
+    r = with_field(r, s.literal("Stdout"), seen_output(op, 1))
+    return with_field(r, s.literal("Stderr"), seen_output(op, 2))
+
+func measured_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "parallelSoakV13"):
+        return nothing()
+    if s.is(name, "nativeSoakV13"):
+        return invoke(item(at, count, 1), at, 0, 0)
+    var path = item(at, count, 1)
+    if s.is(name, "runIsolatedNativeRSSV1"):
+        path = item(at, count, 2)
+    if !textual(path):
+        unsupported("measured path")
+        return nothing()
+    if s.is(name, "runIsolatedNativeRSSV1") || s.is(name, "RequireNativeLightSoakV19"):
+        var first = 2
+        if s.is(name, "runIsolatedNativeRSSV1"):
+            first = 3
+        let op = measure(path, vi[scalar_at(at, count, first)] as Int)
+        exits(op, number(0))
+        let most = scalar_at(at, count, first + 1)
+        return truth(demand(derive("le", peak(op), most, nothing()), "resident peak") == 0)
+    if s.is(name, "RequireIslandNativeReleaseV2") || s.is(name, "RequireIslandNativeFatalV2"):
+        let op = simple_run(path)
+        if op == 0:
+            return nothing()
+        if s.is(name, "RequireIslandNativeFatalV2"):
+            return truth(exits(op, number(70)) == 0)
+        exits(op, item(at, count, 2))
+        let same0 = derive("eq", seen_output(op, 2), item(at, count, 3), nothing())
+        demand(same0, "native standard error")
+        counter_note("provider release counters")
+        return nothing()
+    if s.is(name, "RequireNativeExactRSSV10c"):
+        let op = measure(path, vi[scalar_at(at, count, 2)] as Int)
+        exits(op, number(0))
+        return residents(op)
+    if s.is(name, "RequireNativeReleaseAndRSS"):
+        let op = measure(path, 1600000)
+        exits(op, number(0))
+        counter_note("provider release counters")
+        return residents(op)
+    if s.is(name, "RequireGlobalOwnedNativePeakRSSV8"):
+        let op = measure(path, 1600000)
+        exits(op, number(0))
+        counter_note("provider release counters")
+        return peak(op)
+    let op2 = measure(path, 1600000)
+    exits(op2, item(at, count, 2))
+    counter_note("provider release counters")
+    return nothing()
+
+// Recognize only a shell limit followed by exec of a produced program.
+func limited_shell(argv: Int) -> Int
+uses io, link:
+    if vb[argv] < 3 || !s.is(va[cell[va[argv] + 1]], "-c"):
+        unsupported("host tool sh")
+        return 0
+    let script = va[cell[va[argv] + 2]]
+    let head = s.literal("ulimit -v ")
+    let tail = s.literal("exec ")
+    let from = ops.find(script, tail, 0)
+    if ops.find(script, head, 0) != 0 || from < 0:
+        unsupported("host tool sh")
+        return 0
+    var kib = ops.fields(script, 2)
+    let target = ops.cut(script, from + 5, s.text(script).len)
+    kib = shell_word(argv, ops.trimmed_right(kib, ";"))
+    let exe = shell_word(argv, target)
+    if bad != 0 || vk[exe] != V_TEXT || ops.find(va[exe], s.literal(" "), 0) >= 0:
+        unsupported("host tool sh")
+        return 0
+    return measure(exe, vi[derive("integer", kib, nothing(), nothing())] as Int)
+
+func shell_word(argv: Int, spelled: Int) -> Int
+uses io, link:
+    for i in 0..<10:
+        let plain = s.join(0, "$", ops.spelled(i as i64))
+        let quoted0 = s.join(s.join(0, "\"", plain), "\"", 0)
+        if spelled == plain || spelled == quoted0:
+            if 3 + i < vb[argv]:
+                return cell[va[argv] + 3 + i]
+    return text(spelled)
+
+func atomic_method(name: Int, receiver: Int, v: Int, at: Int, count: Int) -> Int
+uses io, link:
+    // The interpreter is sequential, so a plain cell is sufficient.
+    let key = s.literal("%value")
+    var old = member(v, "%value")
+    if old == 0:
+        old = number(0)
+        if s.is(vt[v], "atomic.Bool"):
+            old = truth(false)
+    if s.is(name, ".Load"):
+        return old
+    if vk[receiver] != V_REF:
+        unsupported("atomic value")
+        return nothing()
+    if s.is(name, ".Store"):
+        save(receiver, with_field(v, key, item(at, count, 0)))
+        return nothing()
+    if s.is(name, ".Add"):
+        let next = derive("add", old, scalar_at(at, count, 0), nothing())
+        save(receiver, with_field(v, key, next))
+        return next
+    unsupported_name("atomic method", name)
+    return nothing()

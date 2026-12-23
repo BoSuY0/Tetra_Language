@@ -1,0 +1,257 @@
+// Locate the projects and source files of an editor session. The server must
+// survive every unreadable path, so nothing here stops the process.
+module driver.documents
+
+import driver.paths as paths
+import driver.sources as sources
+import driver.spelling as str
+import runtime.analysis as analysis
+import runtime.files as files
+
+const LIMIT: Int = 4096
+const FILE_LIMIT: Int = 4194304
+var folders: [17]Int
+var folder_count: Int
+var domains: [17]Int
+var domain_count: Int
+var found: [4096]Int
+var found_count: Int
+var opened: [64]Int
+var text: wire.Buffer
+var whole: Bool
+
+pub func file(uri: wire.View) -> Int
+uses io:
+    let name = analysis.file_path(uri)
+    if name.len == 0:
+        return 0
+    return paths.clean(name)
+
+pub func folder(uri: wire.View) -> Int
+uses io:
+    let id = file(uri)
+    if id != 0 && folder_count < 16:
+        folders[folder_count] = id
+        folder_count += 1
+    return id
+
+// The text of a file, or a negative length if it is unreadable or too large.
+pub func read(id: Int) -> wire.View
+uses io:
+    if wire.capacity(text) == 0:
+        text = wire.allocate(FILE_LIMIT)
+    let n = files.read(-100, str.text(id), text)
+    if n < 0 || n >= FILE_LIMIT:
+        return wire.view(text, 0, -1)
+    return wire.view(text, 0, n)
+
+pub func indent(doc: wire.View, line: Int) -> Int:
+    var i = line
+    while wire.view_byte(doc, i) == 32:
+        i += 1
+    return i
+
+// The start of the first line with this key, or -1.
+pub func section(doc: wire.View, key: borrow String) -> Int:
+    var i = 0
+    while i < doc.len:
+        let line = i
+        i = indent(doc, line)
+        var n = 0
+        while n < key.len && wire.view_byte(doc, i + n) == key[n] as Int:
+            n += 1
+        if n == key.len:
+            return line
+        while i < doc.len && wire.view_byte(doc, i) != 10:
+            i += 1
+        i += 1
+    return -1
+
+func manifest_file(dir: Int) -> Int
+uses io:
+    let main = paths.child(dir, "Capsule.t4")
+    if paths.kind(main) == 8:
+        return main
+    let legacy = paths.child(dir, "Tetra.capsule")
+    if paths.kind(legacy) == 8:
+        return legacy
+    return 0
+
+// The nearest Capsule decides. One without an identity names no project, and
+// a service graph has its own loader. See context.full.
+pub func capsule(uri: wire.View) -> Int
+uses io:
+    let name = file(uri)
+    if name == 0:
+        return 0
+    var dir = paths.parent(name)
+    while true:
+        let item = manifest_file(dir)
+        if item != 0:
+            let doc = read(item)
+            if section(doc, "id ") < 0 || section(doc, "version ") < 0 ||
+               section(doc, "services:") >= 0:
+                return 0
+            return item
+        let up = paths.parent(dir)
+        if up == dir || dir == 0:
+            return 0
+        dir = up
+    return 0
+
+pub func project(uri: wire.View) -> Bool
+uses io:
+    return capsule(uri) != 0
+
+// Project files configure an analysis. They are not Tetra modules.
+pub func configures(uri: wire.View) -> Bool
+uses io:
+    let leaf = files.basename(uri)
+    return files.equal(leaf, "Tetra.workspace") || paths.manifest_name(leaf) && project(uri)
+
+func inside(dir: Int, id: Int) -> Bool
+uses io:
+    let root = str.text(dir)
+    let name = str.text(id)
+    if dir == 0 || name.len <= root.len:
+        return false
+    for i in 0..<root.len:
+        if wire.view_byte(root, i) != wire.view_byte(name, i):
+            return false
+    return root.len == 1 || wire.view_byte(name, root.len) == 47
+
+// Search the client's folders. A file outside all of them brings the folder
+// of its own workspace, or else of its Capsule.
+pub func enter(uri: wire.View) -> Int
+uses io:
+    let name = file(uri)
+    var known = false
+    domain_count = folder_count
+    for i in 0..<folder_count:
+        domains[i] = folders[i]
+        known = known || inside(folders[i], name)
+    if known:
+        return domain_count
+    let base = paths.parent(capsule(uri))
+    var dir = base
+    while dir != paths.parent(dir):
+        if paths.kind(paths.child(dir, "Tetra.workspace")) == 8:
+            break
+        dir = paths.parent(dir)
+    if dir == paths.parent(dir):
+        dir = base
+    domains[domain_count] = dir
+    domain_count += 1
+    return domain_count
+
+func generated(id: Int, dir: Int) -> Bool
+uses io:
+    let name = str.text(id)
+    var i = str.text(dir).len
+    while i < name.len:
+        if wire.view_byte(name, i) == 47 && wire.view_byte(name, i + 1) == 46:
+            return true
+        i += 1
+    return false
+
+// Edits stay inside the workspace. Dependencies outside it are read-only.
+pub func editable(uri: wire.View) -> Bool
+uses io:
+    let name = file(uri)
+    for i in 0..<domain_count:
+        if inside(domains[i], name) && !generated(name, domains[i]):
+            return true
+    return false
+
+func part(c: Int) -> Bool:
+    return c == 95 || c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 122
+
+func mentions(doc: wire.View, name: wire.View) -> Bool:
+    if doc.len < 0:
+        // The compiler reports what is wrong with this file.
+        return true
+    var i = 0
+    while i + name.len <= doc.len:
+        var n = 0
+        while n < name.len && wire.view_byte(doc, i + n) == wire.view_byte(name, n):
+            n += 1
+        if n == name.len && !part(wire.view_byte(doc, i - 1)) &&
+           !part(wire.view_byte(doc, i + n)):
+            return true
+        i += n + 1
+        while n == 0 && i < doc.len && part(wire.view_byte(doc, i - 1)):
+            i += 1
+    return false
+
+// A part belongs to the module file beside its directory.
+func primary(id: Int) -> Int
+uses io:
+    let name = str.text(id)
+    let key = ".parts/"
+    var i = name.len - key.len
+    while i > 0:
+        var n = 0
+        while n < key.len && wire.view_byte(name, i + n) == key[n] as Int:
+            n += 1
+        if n == key.len:
+            let mark = bin.pos()
+            bin.append(paths.slice(name, 0, i))
+            bin.raw(".t4")
+            let main = str.capture(mark)
+            if paths.kind(main) == 8:
+                return main
+            bin.append(paths.slice(name, 0, i))
+            bin.raw(".tetra")
+            return str.capture(mark)
+        i -= 1
+    return id
+
+func include(id: Int) -> Int:
+    for i in 0..<found_count:
+        if found[i] == id:
+            return i
+    if found_count == LIMIT:
+        whole = false
+        return 0
+    found[found_count] = id
+    found_count += 1
+    return found_count
+
+// List the workspace files that contain the name. Prefer unsaved text.
+pub func search(pool: borrow wire.Buffer, name: wire.View) -> Int
+uses io:
+    found_count = 0
+    whole = true
+    for i in 1..<64:
+        opened[i] = 0
+        let uri = uri(pool, i)
+        if uri.len > 0:
+            opened[i] = file(uri)
+    sources.tree()
+    for i in 0..<domain_count:
+        if paths.kind(domains[i]) == 4:
+            sources.add(str.text(domains[i]))
+    let count = sources.finish()
+    whole = sources.complete()
+    for i in 0..<count:
+        let path = sources.path(i)
+        if paths.manifest_name(files.basename(path)):
+            continue
+        let id = str.intern(path)
+        var doc = read(id)
+        for j in 1..<64:
+            if opened[j] == id:
+                doc = document(pool, j)
+        if mentions(doc, name):
+            include(primary(id))
+    for i in 1..<64:
+        if opened[i] != 0 && editable(uri(pool, i)) && !configures(uri(pool, i)) &&
+           mentions(document(pool, i), name):
+            include(primary(opened[i]))
+    return found_count
+
+pub func result(i: Int) -> Int:
+    return found[i]
+
+pub func complete() -> Bool:
+    return whole

@@ -1,4 +1,4 @@
-module kernel
+module bare_entry
 
 var divisor: i32 = 5
 

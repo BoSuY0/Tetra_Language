@@ -23,6 +23,7 @@ import frontend.manifest as manifest
 import frontend.services as links
 import frontend.shader as shader
 import lib.core.wire as wire
+import runtime.analysis as analysis
 import runtime.host as host
 import runtime.resident as resident
 import runtime.digest as digest
@@ -37,6 +38,7 @@ import sema.regions as regions
 import sema.tuples as tuples
 import sema.symbols as sym
 import sema.sensitive as sensitive
+import sema.signature as sig
 import sema.constraints as constraints
 import sema.widths as widths
 
@@ -62,6 +64,7 @@ var test_sources: [512]Int
 var test_start: Int
 var states: [512]Int
 var total: Int
+var unnamed: Int
 var unit: Int
 var requirement: Int
 var binding_self: Int
@@ -245,6 +248,9 @@ pub func futures() -> Bool:
 pub func mixed_scopes() -> Bool:
     return thread_scopes && futures()
 
+pub func head_token(id: Int) -> Int:
+    return heads[id]
+
 pub func name_start(id: Int) -> Int:
     return names[id]
 
@@ -375,9 +381,13 @@ uses io:
             edge = sym.next_import(edge)
     return key
 
+func import_next() -> Bool:
+    let t = lex.at()
+    return lex.eq(t, "import") || lex.eq(t, "pub") && lex.eq(t + 1, "import")
+
 func imports() -> Int
 uses io:
-    while lex.eq(lex.at(), "import") || lex.eq(lex.at(), "pub") && lex.eq(lex.at() + 1, "import"):
+    while import_next():
         let exposed = lex.accept("pub")
         lex.need("import")
         dependency(exposed)
@@ -889,7 +899,8 @@ func function(exported: Bool, indent: Int, receiver: Int) -> Int
 uses io:
     var name = lex.ident()
     if lex.eq(name, "deinit"):
-        return lex.ownership(name, "deinit is reserved; implement Drop instead")
+        return lex.ownership(name,
+            "user-defined 'deinit' is reserved and unsupported in Memory Closure v2; use Drop")
     if actor_prefix != 0:
         let start = lex.begin(actor_prefix)
         let at = host.generated(host.view(start, lex.end(actor_prefix) - start))
@@ -961,6 +972,12 @@ pub func c_type(ty: Int, output: Bool) -> Bool:
         return sym.kind(ty - 65568) == sym.C_CALLBACK
     return ty == 0 && output || sym.integer(ty) || sym.floating(ty) || ty == 2 || sym.pointer(ty)
 
+func reserved_symbol(t: Int) -> Int
+uses io:
+    if lex.prefix(t, "__tetra_"):
+        return lex.named(t, t, t, "C symbol '", "' is reserved for the runtime")
+    return t
+
 func external(exported: Bool) -> Int
 uses io:
     manifest.external(lex.at())
@@ -983,6 +1000,7 @@ uses io:
             var linker_name = variable
             if lex.accept("as"):
                 linker_name = lex.word()
+            reserved_symbol(linker_name)
             sym.signature(data, item, 128, linker_name)
             continue
         lex.need("func")
@@ -1014,6 +1032,7 @@ uses io:
         var symbol = name
         if lex.accept("as"):
             symbol = lex.word()
+        reserved_symbol(symbol)
         if unit != token_gate:
             sensitive.external(symbol)
         let mask = effects(id)
@@ -1140,8 +1159,7 @@ uses io:
     while lex.inside(braces, 1):
         if lex.accept(";") || lex.accept(","):
             continue
-        if exported:
-            lex.accept("pub")
+        lex.accept("pub")
         let field = lex.ident()
         if sym.field_index(id, field) >= 0:
             return lex.error(field, "duplicate field")
@@ -1149,6 +1167,7 @@ uses io:
         let ty = type_id()
         if raw.opaque(ty):
             return lex.ownership(field, "raw handle cannot be stored in a record")
+        lex.declaration(field, 0)
         sym.parameter(id, field, ty)
         constraints.copy(sym.key(id, sym.size(id) - 1), 0, ty)
     lex.close_block(braces)
@@ -1225,7 +1244,9 @@ uses io:
         if lex.accept(";") || lex.accept(","):
             continue
         lex.need("case")
-        let index = variants.add(id, lex.case_name())
+        let label = lex.case_name()
+        let index = variants.add(id, label)
+        lex.declaration(label, 0)
         if lex.accept("("):
             while true:
                 let item = type_id()
@@ -1296,7 +1317,7 @@ uses io:
 func service(exported: Bool) -> Int
 uses io:
     let name = lex.ident()
-    if unit == 1 && (host.tsir() || host.writing()) && host.structured() == 0:
+    if unit == 1 && (host.tsir() || host.writing()) && host.structured() & 48 == 0:
         host.units(32 | (manifest.allowance(1) & 1))
     if !exported:
         return lex.error(name, "a service must be public")
@@ -1390,7 +1411,7 @@ uses io:
                 lex.take()
             if lex.at() == init_start:
                 return lex.syntax(name, "expected a global initializer")
-        roots.declare(id, init_start, lex.at(), category == 1 || immutable)
+        roots.declare(id, ty, init_start, lex.at(), category == 1 || immutable)
         return sym.variable(id, ty, 0)
     if category == 1 && !sym.callable(ty):
         lex.need("=")
@@ -1547,7 +1568,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "3a45b3e5aee9a1ff2b1f4c7ad45e525f353f66fb158a1dd708469e6311758921"
+        let actor_pin = "4d66c1824d3879878b0f64b3dcde4e8331ee46a777dcbfd4ed1e88f5bc2492d6"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
@@ -1607,6 +1628,8 @@ uses io:
         names[unit] = lex.begin(lex.at())
         let name = path()
         ends[unit] = lex.end(name)
+        sig.module_name(unit, names[unit], ends[unit])
+        sym.unit_name(unit, names[unit], ends[unit])
         links.set_module(unit, name)
         if interfaces.imported(unit):
             interfaces.name(unit, names[unit], ends[unit])
@@ -1621,6 +1644,9 @@ uses io:
         return host.fail("test package member lost its module declaration")
     else if import_sites[unit] != 0:
         return lex.error(import_sites[unit], "module declaration required")
+    else if unit == 1 && tokens0 == 0 && !analysis.active() &&
+       !host.listing() && import_next():
+        unnamed = lex.at()
     declarations[unit] = imports()
     discover()
     part_start[unit] = part_count
@@ -1815,7 +1841,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "f525f1f20a2ecd26ba525ace905f39352004d759ead29cfc570e077e482c0331"
+    let heap_pin = "f90eeff608227b99b3908e19f3d39601aa7660a1d4021c064990b7e9dccc9d1c"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)
@@ -1892,7 +1918,8 @@ uses io:
                     scheduler = true
                 if (host.deterministic_clock() || host.desktop_scheduler()) && clock:
                     scheduler = true
-                if lex.eq(t, "task_spawn_i32") || actor_api.task(t) || actor_api.typed(t):
+                if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_join_i32") ||
+                   actor_api.task(t) || actor_api.typed(t):
                     scheduler = true
                 if lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready"):
                     scheduler = true
@@ -1911,6 +1938,9 @@ uses io:
 
 pub func declare_module(id: Int) -> Int
 uses io:
+    // A missing import is the more useful error, so every module loads first.
+    if id == 1 && unnamed != 0 && !host.testing():
+        return lex.error(unnamed, "module declaration required for imports")
     if states[id] == 2:
         return id
     if states[id] == 1:
@@ -2088,7 +2118,11 @@ uses io:
             while lex.col(lex.at()) == indent && lex.kind(lex.at()) != 0:
                 if !lex.accept("func"):
                     return lex.syntax(lex.at(), msg)
-                actor_api.state_method(state_base, function(exported, indent, 0))
+                let member = function(exported, indent, 0)
+                if sym.size(member) != 0 && lex.eq(sym.argname(member, 0), "self"):
+                    return lex.syntax(sym.argname(member, 0),
+                        "actor methods do not support explicit self parameters")
+                actor_api.state_method(state_base, member)
             actor_prefix = 0
             continue
         if lex.accept("func") || lex.accept("fun") || lex.accept("fn") || lex.accept("closure"):

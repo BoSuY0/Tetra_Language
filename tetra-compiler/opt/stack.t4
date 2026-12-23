@@ -139,7 +139,8 @@ uses io:
             depth = height(i)
         reach(i, depth)
         if tag == ir.UNWIND:
-            if i < 2 || ir.op(i - 1) != ir.TRUE || ir.op(i - 2) != ir.TAG:
+            let edge = i >= 2 && ir.op(i - 1) == ir.TRUE
+            if !edge || ir.op(i - 2) != ir.TAG && ir.op(i - 2) != ir.LOCAL:
                 return host.fail("invalid error edge for stack unwind")
             ir.patch(i, depth)
             depth = 0

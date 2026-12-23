@@ -72,7 +72,7 @@ uses io:
     var d = doc.parse(reader.input(item.trust, 0))
     defer:
         data.close(d)
-    let list = doc.array(d, 0, "capsules")
+    let list = doc.snapshot(d)
     if list >= 0:
         var i = list + 1
         while i < data.token(d, list).next:

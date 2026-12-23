@@ -4,12 +4,14 @@ module link.artifact
 import lib.core.wire as wire
 import link.image as bin
 import link.receipts as receipts
+import runtime.files as files
 import runtime.generated as generated
 import runtime.host as host
 
 var path: [4096]u8
 var end: Int
 var leaf: Int
+var entry: [4096]u8
 var full: Int
 
 func extension(s: borrow String) -> Bool:
@@ -77,6 +79,33 @@ uses io:
         receipts.companion(suffix, bin.view())
     generated.save(destination(suffix), bin.view(), 420, true)
     return bin.rewind(0)
+
+// A dedicated output folder opens at its address. Keep an entry page that
+// was written by hand or belongs to another application.
+pub func save_entry() -> Bool
+uses io:
+    let name = "index.html\x00"
+    if files.equal(filename(false), "index.html") || leaf + name.len > entry.len:
+        return false
+    for i in 0..<leaf:
+        entry[i] = path[i]
+    for i in 0..<name.len:
+        entry[leaf + i] = name[i]
+    unsafe:
+        let place = wire.View(data: entry.ptr as *const u8, len: leaf + name.len - 1)
+        let state = generated.compare(place, bin.view())
+        if state < 0:
+            return false
+        if host.build_manifest() != 0:
+            receipts.entry(bin.view())
+        if state == 0:
+            generated.save(place, bin.view(), 420, true)
+    bin.rewind(0)
+    return true
+
+pub func discard(suffix: borrow String) -> Int
+uses io:
+    return generated.discard(destination(suffix))
 
 pub func create_report(suffix: borrow String) -> Int
 uses io:

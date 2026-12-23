@@ -7,6 +7,7 @@ import backend_blocks as blocks
 import backend_session as daemon
 import lib.core.wire as wire
 import runtime.process as process
+import runtime.digest as sha
 import backend_workspace as workspace
 import driver.content as content
 import driver.paths as paths
@@ -42,6 +43,9 @@ var project: Bool
 var tracing: Bool
 var resident: Bool
 var remote_series: Bool
+var checking: Bool
+var checked_output: Int
+var checked_errors: Int
 var usage: [18]i64
 
 // Move a private project generation between invocations. Do not change
@@ -84,7 +88,10 @@ uses io:
 func compile(c: Int, lane: Int, i: Int) -> Int
 uses io, link:
     var cmd = t.command(compiler[c])
-    t.arg(cmd, "build")
+    if checking:
+        t.arg(cmd, "check")
+    else:
+        t.arg(cmd, "build")
     t.arg(cmd, "--target")
     t.arg(cmd, "linux-x64")
     if service:
@@ -114,10 +121,14 @@ uses io, link:
         t.arg(cmd, "--incremental-profile")
         cpu = resources()
     let switched = usage[17]
-    t.arg(cmd, "-o")
-    t.path(cmd, output(c, lane))
+    if !checking:
+        t.arg(cmd, "-o")
+        t.path(cmd, output(c, lane))
     t.path(cmd, entry)
     t.run(cmd, 0)
+    if checking && !tracing && i >= 0:
+        t.require(t.out() == checked_output && t.err() == checked_errors,
+            "check result differs from clean prime")
     row[c * 8 + lane] = t.micros()
     if path != 0:
         exchange(path, slot)
@@ -137,6 +148,8 @@ uses io, link:
 
 func verify(c: Int, first: Int, stop: Int, expected: Int) -> Int
 uses io, link:
+    if checking:
+        return checked_output
     let start = clock.now()
     let digest = content.file(output(c, first)).hash
     for lane in (first + 1)..<stop:
@@ -452,7 +465,7 @@ uses io:
     bin.append(str.text(entry))
     let slot = str.text(content.hash(bin.view()))
     bin.rewind(0)
-    bin.byte0(wire.view_byte(slot, 0))
+    bin.byte0(sha.project_slot(slot, false))
     bin.raw(".stats")
     let log = paths.read(paths.join(dir, str.capture(0)))
     t.require(t.occurrences(log, "storage=daemon") == 1, "missing memory state")
@@ -546,6 +559,14 @@ uses io, link:
 func proof(i: Int, groups: Int) -> Int
 uses io:
     let hit = paths.read(t.nth(key(1, 3, i), ".stats", 0))
+    if checking:
+        let edited0 = paths.read(t.nth(key(1, 6, i), ".stats", 0))
+        let group = "checked=0 ir_reused=129 codegen=0 code_reused=0"
+        t.require(groups > 0 && t.occurrences(hit, group) == groups &&
+            t.occurrences(edited0, group) == groups, "missing reused check bodies")
+        t.require(t.occurrences(edited0, "path=units") == 1 &&
+            t.occurrences(edited0, "delta checked=1 ") == 1, "edited check bypass")
+        return 0
     t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
     let cache = key(1, 6, i)
     let path = paths.read(t.nth(cache, ".stats", 0))
@@ -680,12 +701,15 @@ uses io, link:
             edit(j + 31)
             compile(1, 4, j)
             compile(1, 6, j)
-            t.require(content.file(output(1, 4)).hash ==
+            t.require(checking || content.file(output(1, 4)).hash ==
                 content.file(output(1, 6)).hash, "trace mismatch")
         return 0
     for k in 0..<2:
         let lane = k * 4
         plain(-1, lane, false)
+        if checking:
+            checked_output = t.out()
+            checked_errors = t.err()
         if control:
             plain(-1, lane, true)
         else:
@@ -959,6 +983,20 @@ uses io, link:
     matched = true
     let mode = str.intern(files.basename(str.text(t.parameter(4))))
     let suite = str.intern(files.basename(str.text(t.parameter(5))))
+    checking = str.is(mode, "check") || str.is(mode, "check-load") ||
+        str.is(mode, "check-opt") || str.is(mode, "check-opt-load") ||
+        str.is(mode, "null") || str.is(mode, "null-load") ||
+        str.is(mode, "check-phases") || str.is(mode, "smoke-check")
+    if checking:
+        t.require(str.is(suite, "small") || str.is(suite, "large"), "unknown check workload")
+        control = str.is(mode, "null") || str.is(mode, "null-load")
+        project = str.is(mode, "check") || str.is(mode, "check-load") || str.is(mode, "smoke-check")
+        smoke = str.is(mode, "smoke-check")
+        tracing = str.is(mode, "check-phases")
+        if files.ends(str.text(mode), "-load"):
+            batch = 1
+        trial = suite
+        return originals()
     tracing = str.is(mode, "phases") || str.is(mode, "rpc") || str.is(mode, "order")
     smoke = str.is(mode, "smoke-bare") || str.is(mode, "smoke-opt")
     remote_series = str.is(mode, "daemon") || str.is(mode, "daemon-load") || str.is(mode, "rpc")

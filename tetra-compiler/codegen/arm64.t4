@@ -20,6 +20,7 @@ import sema.symbols as sym
 
 var bounds: Int
 var scalar_fail: Int
+var exhausted_fail: Int
 var scoped: Bool
 
 func emit(word: u32) -> Int:
@@ -317,8 +318,7 @@ func guard(cc: Int) -> Int:
     emit(0x54000040u32 | cc as u32)
     return failed(bounds)
 
-func scalar_message() -> Int:
-    let text = scalar.diagnostic()
+func scalar_message(text: borrow String) -> Int:
     let data = bin.pos()
     bin.raw(text)
     let start = bin.align(4)
@@ -676,6 +676,8 @@ uses io:
         return literal(a)
     if tag == ir.POP:
         return pop(31)
+    if tag == ir.PANIC && a == ir.EXHAUSTED:
+        return failed(exhausted_fail)
     if tag == ir.UNWIND:
         if a == 0:
             return 0
@@ -904,7 +906,9 @@ uses io:
         service(macho.EXIT, 93)
         emit(0xd4200000u32)
         if scalar.required():
-            scalar_fail = scalar_message()
+            scalar_fail = scalar_message(scalar.diagnostic())
+        if scalar.exhausted():
+            exhausted_fail = scalar_message(scalar.mismatch())
     let sequential = lifetime.sequential()
     var restart = -1
     var i: Int = 0

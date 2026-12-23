@@ -1,0 +1,113 @@
+// Reviewed differences between reference and native diagnostic wording. A
+// pair is used only if the reference fragment and the native text both match.
+module reference_eval
+
+var reference_cli: Int
+var reference_run: [65536]Int
+var word_want: [16384]Int
+var word_native: [16384]Int
+var word_file: [16384]Int
+var words: Int
+var tested_file: Int
+
+func load_words(path: Int) -> Int
+uses io, link:
+    if path == 0:
+        return 0
+    rec.open(paths.read(path))
+    var scope = 0
+    while rec.tag() != 0:
+        if rec.tag() == 58:
+            scope = rec.take(58)
+            continue
+        t.require(words < 16384, "wording limit")
+        word_want[words] = rec.take(60)
+        word_native[words] = rec.take(62)
+        word_file[words] = scope
+        words += 1
+    return words
+
+// Ask the reference command about the same input. Its answer is review
+// evidence only and never enters a book.
+func consult(op: Int, from: Int, n: Int) -> Int
+uses io, link:
+    reference_run[op] = 0
+    if reference_cli == 0 || act.status(op) == 0:
+        return op
+    act.push(reference_cli)
+    for i in 1..<n:
+        if i == 3:
+            act.push(1)
+            act.push(s.join(s.literal("XDG_CACHE_HOME="), "", t.path_in("cache")))
+        else:
+            act.push(operand_text[from + i])
+    let other = act.perform(120)
+    let result = act.output(other)
+    reference_run[op] = act.errors(other)
+    if act.errors(other) == 0:
+        reference_run[op] = s.literal("{}")
+    return result
+
+func observed_run(x: Int) -> Int
+uses io, link:
+    // The compiler run behind a message expression.
+    if x == 0 || xk[x] != X_CALL:
+        return 0
+    if !s.is(xi[x] as Int, "diagnostic") && !s.is(xi[x] as Int, "json_text"):
+        return 0
+    return behind(xa[x], 0)
+
+// The one run whose error stream fills a buffer or a trimmed text.
+func behind(x: Int, level0: Int) -> Int
+uses io, link:
+    if x == 0 || level0 > 8:
+        return 0
+    if xk[x] == X_OUTPUT:
+        if xb[x] == 2:
+            return xa[x]
+        return 0
+    if xk[x] != X_CALL:
+        return 0
+    let first = behind(xa[x], level0 + 1)
+    if first != 0:
+        return first
+    return behind(xb[x], level0 + 1)
+
+func place_of(data: Int) -> Int
+uses io, link:
+    // Code and position of a structured diagnostic.
+    let code = ops.json_text(data, s.literal("code"))
+    let line = ops.json_text(data, s.literal("line"))
+    let column = ops.json_text(data, s.literal("column"))
+    return s.join(code, ":", s.join(line, ":", column))
+
+// A result that is true through a reviewed pair, or zero.
+func wording(a: Int, b: Int) -> Int
+uses io, link:
+    let op = observed_run(vp[a])
+    if op == 0 || vp[b] != 0:
+        return 0
+    let want = portable(va[b])
+    for i in 0..<words:
+        if word_file[i] == tested_file && word_want[i] == want &&
+           ops.find(va[a], word_native[i], 0) >= 0:
+            return derive("contains", a, text(word_native[i]), nothing())
+    if act.status(op) == 0:
+        return 0
+    let known = ops.json_text(reference_run[op], s.literal("message"))
+    let mark = bin.pos()
+    s.emit(want)
+    bin.byte0(9)
+    s.emit(ops.json_text(act.errors(op), s.literal("message")))
+    bin.byte0(9)
+    s.emit(place_of(act.errors(op)))
+    bin.byte0(9)
+    s.emit(place_of(reference_run[op]))
+    bin.byte0(9)
+    s.emit(ops.json_text(reference_run[op], s.literal("message")))
+    let detail = s.capture(mark)
+    if known != 0 && ops.find(known, va[b], 0) < 0:
+        report("OTHER", test_path, detail)
+    else:
+        report("WORD", test_path, detail)
+    return 0

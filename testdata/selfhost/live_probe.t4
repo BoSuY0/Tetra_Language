@@ -1,0 +1,357 @@
+// Observe a program while it runs: its signals, guard pages, address space
+// limit, reactor descriptors and worker overlap.
+// Usage: live_probe MODE PROGRAM. Prints one line for each proven fact.
+module live_probe
+
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.files as files
+import runtime.host as host
+
+var ends: [2]Int
+var argv: [2]u64
+var status: [1]Int
+var limits: [4]u64
+var single: [1]u8
+var text: w.Buffer
+var program: Int
+var output: Int
+var errors: Int
+
+func require(good: Bool, why: borrow String) -> Int
+uses io:
+    if !good:
+        return host.fail(why)
+    return 0
+
+func call(number: u64, a: u64, b: u64, c: u64) -> Int
+uses io:
+    var n = -4i64
+    while n == -4i64:
+        n = linux.syscall3(number, a, b, c)
+    return n as Int
+
+func close(fd: Int) -> Int
+uses io:
+    return call(3u64, fd as u64, 0u64, 0u64)
+
+// Create a pipe in ends. Every descriptor closes on exec.
+func pipe(nonblocking: Bool) -> Int
+uses io:
+    unsafe:
+        let at = ends.ptr as u64
+        require(linux.syscall2(293u64, at, 524288u64) == 0i64, "cannot create a pipe")
+    if nonblocking:
+        call(72u64, ends[0] as u64, 4u64, 2048u64)
+    return ends[0]
+
+func attach(fd: Int, slot: Int) -> Int
+uses io:
+    return require(linux.syscall3(292u64, fd as u64, slot as u64, 0u64) == slot as i64,
+                   "cannot attach a descriptor")
+
+// Start the program with descriptor extra[i] at slot 3 + i.
+func start(input: Int, extra0: Int, extra1: Int, extra2: Int, extra3: Int) -> Int
+uses io:
+    output = pipe(false)
+    let out = ends[1]
+    errors = pipe(false)
+    let err = ends[1]
+    let pid = linux.syscall0(57u64) as Int
+    require(pid >= 0, "cannot start the program")
+    if pid == 0:
+        // The supervisor owns the lifetime of the child.
+        linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64)
+        if input >= 0:
+            attach(input, 0)
+        attach(out, 1)
+        attach(err, 2)
+        if extra0 >= 0:
+            // The sources lie above the four fixed slots.
+            attach(extra0, 3)
+            attach(extra1, 4)
+            attach(extra2, 5)
+            attach(extra3, 6)
+        unsafe:
+            let path = s.terminated(program).data as u64
+            argv[0] = path
+            linux.syscall3(59u64, path, argv.ptr as u64, (argv.ptr as u64) + 8u64)
+        linux.syscall1(231u64, 127u64)
+    close(out)
+    close(err)
+    return pid
+
+func line(fd: Int, want: borrow String) -> Int
+uses io:
+    // Read single bytes, so nothing after the line is consumed.
+    for i in 0..<want.len:
+        unsafe:
+            require(call(0u64, fd as u64, single.ptr as u64, 1u64) == 1, "output ended early")
+        require(single[0] == want[i], "unexpected output line")
+    return 0
+
+func drain(fd: Int) -> w.View
+uses io:
+    var n = 0
+    while true:
+        unsafe:
+            let at = w.write_ptr(text, n, 65536 - n) as u64
+            let got = call(0u64, fd as u64, at, (65536 - n) as u64)
+            require(got >= 0 && n + got < 65536, "cannot read the output")
+            if got == 0:
+                close(fd)
+                return w.view(text, 0, n)
+            n += got
+    return w.view(text, 0, 0)
+
+func finish(pid: Int) -> Int
+uses io:
+    unsafe:
+        var done = -4i64
+        while done == -4i64:
+            done = linux.syscall4(61u64, pid as u64, status.ptr as u64, 0u64, 0u64)
+        require(done == pid as i64, "cannot wait for the program")
+    if status[0] & 127 != 0:
+        return -(status[0] & 127)
+    return status[0] >> 8 & 255
+
+func contains(data: w.View, want: w.View) -> Bool:
+    for i in 0..<(data.len - want.len + 1):
+        var j = 0
+        while j < want.len && w.view_byte(data, i + j) == w.view_byte(want, j):
+            j += 1
+        if j == want.len:
+            return true
+    return false
+
+func signal(number: Int, name: borrow String) -> Int
+uses io:
+    let pid = start(-1, -1, -1, -1, -1)
+    line(output, "ready\n")
+    require(call(62u64, pid as u64, number as u64, 0u64) == 0, "cannot send the signal")
+    let trace = drain(errors)
+    require(finish(pid) == 128 + number, "unexpected signal status")
+    close(output)
+    let mark = bin.pos()
+    bin.byte0(40)
+    bin.raw(name)
+    bin.raw(")\n")
+    require(contains(trace, bin.tail(mark)), "the trace does not name the signal")
+    bin.rewind(mark)
+    require(contains(trace, w.text_view("wait_for_signal +0x")), "missing the signalled frame")
+    require(contains(trace, w.text_view("at main +0x")), "missing the calling frame")
+    bin.raw(name)
+    bin.raw(" unwinds and exits with ")
+    bin.number(128 + number)
+    return bin.byte0(10)
+
+func path(pid: Int, leaf: borrow String) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("/proc/")
+    bin.number(pid)
+    bin.raw(leaf)
+    return s.capture(mark)
+
+func digit(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    if c >= 97 && c <= 102:
+        return c - 87
+    return -1
+
+// A writable mapping of exactly n bytes between two inaccessible ones.
+func guarded(maps: w.View, n: u64) -> Bool:
+    var at = 0
+    var before_end = 0u64
+    var before_closed = false
+    var stack_end = 0u64
+    while at < maps.len:
+        var low = 0u64
+        var high = 0u64
+        while digit(w.view_byte(maps, at)) >= 0:
+            low = low * 16u64 + digit(w.view_byte(maps, at)) as u64
+            at += 1
+        at += 1
+        while digit(w.view_byte(maps, at)) >= 0:
+            high = high * 16u64 + digit(w.view_byte(maps, at)) as u64
+            at += 1
+        let closed = w.view_byte(maps, at + 1) == 45 && w.view_byte(maps, at + 2) == 45
+        let writable = w.view_byte(maps, at + 1) == 114 && w.view_byte(maps, at + 2) == 119
+        if closed && stack_end != 0u64 && stack_end == low:
+            return true
+        stack_end = 0u64
+        if writable && high - low == n && before_closed && before_end == low:
+            stack_end = high
+        before_closed = closed
+        before_end = high
+        while at < maps.len && w.view_byte(maps, at) != 10:
+            at += 1
+        at += 1
+    return false
+
+func threads(pid: Int) -> Int
+uses io:
+    let status_text = w.view(text, 0, read(path(pid, "/status")))
+    return field(status_text, "Threads:")
+
+func read(name: Int) -> Int
+uses io:
+    let fd = files.open(-100, s.text(name), 524288)
+    require(fd >= 0, "cannot open process state")
+    return drain(fd).len
+
+func field(data: w.View, name: borrow String) -> Int
+uses io:
+    for i in 0..<(data.len - name.len):
+        var j = 0
+        while j < name.len && w.view_byte(data, i + j) == name[j] as Int:
+            j += 1
+        if j == name.len:
+            var n = 0
+            j += i
+            while digit(w.view_byte(data, j)) < 0:
+                j += 1
+            while digit(w.view_byte(data, j)) >= 0:
+                n = n * 10 + digit(w.view_byte(data, j))
+                j += 1
+            return n
+    return host.fail("missing process field")
+
+// The program prints its first line before the runtime maps the stacks of its
+// first wait. Return the size that did not change for a while.
+func steady(pid: Int) -> Int
+uses io:
+    let deadline = clock.now() + 1000000000i64
+    var size = 0
+    var since = clock.now()
+    while clock.now() < deadline:
+        let current = field(w.view(text, 0, read(path(pid, "/status"))), "VmSize:")
+        if current != size:
+            size = current
+            since = clock.now()
+        if clock.now() - since > 200000000i64:
+            return size
+        clock.until(clock.now() + 2000000i64)
+    return host.fail("the waiting program still maps memory")
+
+func guards() -> Int
+uses io:
+    let pid = start(-1, -1, -1, -1, -1)
+    line(output, "ready\n")
+    steady(pid)
+    let maps = w.view(text, 0, read(path(pid, "/maps")))
+    require(guarded(maps, 131072u64), "no actor stack between guard pages")
+    require(guarded(maps, 65536u64), "no reactor stack between guard pages")
+    require(threads(pid) >= 2, "no reactor thread")
+    require(finish(pid) == 0, "unexpected exit status")
+    bin.raw("actor and reactor stacks lie between guard pages\n")
+    return 0
+
+func limit(pid: Int, bytes: u64) -> Int
+uses io:
+    unsafe:
+        limits[0] = bytes
+        let rc = linux.syscall4(302u64, pid as u64, 9u64, limits.ptr as u64, 0u64)
+        return require(rc == 0i64, "cannot limit the address space")
+
+func exhaustion() -> Int
+uses io:
+    let pid = start(-1, -1, -1, -1, -1)
+    line(output, "ready\n")
+    let before = steady(pid)
+    unsafe:
+        let at = (limits.ptr as u64) + 16u64
+        let rc = linux.syscall4(302u64, pid as u64, 9u64, 0u64, at)
+        require(rc == 0i64, "cannot read the address space limit")
+    limits[1] = limits[3]
+    // A stack and its two guard pages take 136 KiB, which no longer fit.
+    limit(pid, before as u64 * 1024u64 + 135168u64)
+    line(output, "refused\n")
+    let after = field(w.view(text, 0, read(path(pid, "/status"))), "VmSize:")
+    require(after == before, "a refused actor kept a mapping")
+    limit(pid, limits[2])
+    require(finish(pid) == 0, "no recovery after the limit was raised")
+    bin.raw("a refused actor leaves no mapping and a later one starts\n")
+    return 0
+
+func high(fd: Int) -> Int
+uses io:
+    // Move the source above the fixed slots 3 to 6.
+    let copy = call(72u64, fd as u64, 1030u64, 40u64)
+    require(copy >= 40, "cannot copy a descriptor")
+    close(fd)
+    return copy
+
+func reactor() -> Int
+uses io:
+    let ready = high(pipe(true))
+    let feed = high(ends[1])
+    let silent = high(pipe(true))
+    let silent_end = high(ends[1])
+    let blocking = high(pipe(false))
+    let blocking_end = high(ends[1])
+    let hangup = high(pipe(true))
+    close(ends[1])
+    let pid = start(-1, ready, silent, blocking, hangup)
+    line(output, "other actor ran\n")
+    single[0] = 1u8
+    unsafe:
+        let sent = call(1u64, feed as u64, single.ptr as u64, 1u64)
+        require(sent == 1, "cannot wake the actor")
+    let code = finish(pid)
+    require(code == 0, "readiness, timeout, hangup or descriptor validation failed")
+    close(feed)
+    close(silent_end)
+    close(blocking_end)
+    bin.raw("descriptor waits let other actors run\n")
+    return 0
+
+func overlap() -> Int
+uses io:
+    let input = pipe(false)
+    let feed = ends[1]
+    let pid = start(input, -1, -1, -1, -1)
+    // Both workers must reach the read before either may finish.
+    line(output, "ready\n")
+    line(output, "ready\n")
+    for i in 0..<2:
+        single[0] = 0u8
+        unsafe:
+            call(1u64, feed as u64, single.ptr as u64, 1u64)
+    close(feed)
+    require(finish(pid) == 0 && drain(errors).len == 0, "the workers did not join")
+    bin.raw("two workers overlap\n")
+    return 0
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    text = w.allocate(65536)
+    let first = host.next_arg(0)
+    let mode = s.intern(host.argument_view(first))
+    program = s.intern(host.argument_view(host.next_arg(first)))
+    // No observation may outlive the case that asked for it.
+    linux.syscall1(37u64, 20u64)
+    if s.is(mode, "signals"):
+        signal(2, "SIGINT")
+        signal(15, "SIGTERM")
+        signal(6, "SIGABRT")
+        signal(7, "SIGBUS")
+        signal(11, "SIGSEGV")
+    else if s.is(mode, "guards"):
+        guards()
+    else if s.is(mode, "exhaustion"):
+        exhaustion()
+    else if s.is(mode, "reactor"):
+        reactor()
+    else if s.is(mode, "overlap"):
+        overlap()
+    else:
+        return host.fail("unknown mode")
+    bin.send(1)
+    return 0

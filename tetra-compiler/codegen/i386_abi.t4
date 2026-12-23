@@ -159,6 +159,8 @@ uses io:
 pub func begin(memory: Int) -> Int
 uses io:
     bin.fill_to(rel.START)
+    rel.place_prepare()
+    rel.place_enter(0)
     var size = memory
     if memory > 0 || constants.initializer_id() != 0:
         size = size + 7 & -8
@@ -168,7 +170,10 @@ uses io:
     while id <= sym.count():
         if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
             if !attrs.naked(id) && !attrs.interrupt(id):
+                rel.place_enter(id)
                 let at = thunk(id, startup)
                 rel.expose(id, at, bin.pos())
         id += 1
+    rel.place_enter(0)
+    rel.place_publish()
     return size

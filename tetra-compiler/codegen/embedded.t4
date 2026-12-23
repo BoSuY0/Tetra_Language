@@ -271,6 +271,11 @@ uses io:
         return push(address(0, elf.writable() + sym.value(b)))
     if tag == ir.POP:
         return pop(0)
+    if tag == ir.PANIC && a == ir.EXHAUSTED:
+        // There is no host reporter. Reuse the failing bounds check.
+        number(1, 1)
+        number(2, 0)
+        return bounds(false)
     if tag == ir.UNWIND:
         var n = a
         while n > 0:

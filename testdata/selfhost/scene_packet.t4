@@ -1,4 +1,4 @@
-module main
+module scene_packet
 
 import lib.core.scene as scene
 

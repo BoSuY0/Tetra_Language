@@ -8,6 +8,7 @@ import driver.inventory as modules
 import driver.invoke as invoke
 import driver.locks as locks
 import driver.paths as paths
+import driver.platforms as hosts
 import driver.projects as graph
 import driver.spelling as str
 import frontend.manifest as manifest
@@ -127,7 +128,7 @@ uses io:
             linux.syscall1(231u64, 0u64)
         linux.syscall1(231u64, 1u64)
     if process.wait(worker, true) != 0:
-        return host.fail("missing or stale project lock; repair with project sync")
+        return host.fail("missing or stale Tetra.lock; repair with tetra project sync")
     if host.incremental().len != 0:
         // The validation worker has its own input log after fork.
         paths.read(graph.lock_path(doc))
@@ -169,6 +170,8 @@ uses io:
     if raw.len == 0:
         return false
     str.start()
+    if host.kind() == 9 && host.selected():
+        hosts.require_host("cannot run target ")
     let input = paths.absolute(paths.clean(raw))
     let kind = paths.source_kind(input)
     if host.listing() && kind == 4:
@@ -179,6 +182,16 @@ uses io:
     if kind == 8:
         dir = paths.parent(input)
     let file = paths.discover(dir, "Capsule.t4")
+    // An implicit loose entry is allowed only outside any project. Never
+    // reinterpret a named directory or a failed manifest as a loose file.
+    if file == 0 && !host.named_input() && kind == 4 &&
+       (host.kind() == 1 || host.kind() == 2 || host.kind() == 9):
+        let main = str.literal("main.t4")
+        if paths.kind(main) != 8:
+            host.fail("expected main.t4 or Capsule.t4 in the working directory")
+        host.select_input(str.text(main))
+        checked = main
+        return true
     if file == 0 || kind == 4 && paths.parent(file) != input:
         return false
     let body = paths.read(file)
@@ -187,7 +200,8 @@ uses io:
         return false
     var doc = cap.parse(file, body)
     let selected = kind == 8 && file != input
-    if selected && graph.entry_path(doc) != input && !modules.member(doc, input):
+    if selected && graph.entry_path(doc) != input && !modules.member(doc, input) &&
+       !(host.testing() && modules.borrows(doc, input)):
         host.reset_document()
         return false
     var member = 0
@@ -204,8 +218,65 @@ uses io:
         return mount(doc, input)
     return mount(doc, graph.entry(doc))
 
+// An editor worker checks one document inside its project. It never writes a
+// lock or an artifact, and a stale one must not hide the current sources.
+pub func editor(name: Int) -> Bool
+uses io:
+    let input = paths.clean(str.text(name))
+    let file = paths.discover(paths.parent(input), "Capsule.t4")
+    if file == 0:
+        return false
+    let body = paths.read(file)
+    if !full(body):
+        host.reset_document()
+        return false
+    let doc = cap.parse(file, body)
+    graph.require(doc)
+    if graph.entry_path(doc) != input && !modules.member(doc, input):
+        host.reset_document()
+        return false
+    return mount(doc, input)
+
+var roots: [128]Int
+var objects: [32]Int
+
+// Programs can use a dependency through its checked interface and object
+// alone. Read the headers before the application resets the source arena.
+func interfaces(doc: Int) -> Int
+uses io:
+    var count = 0
+    var item = cap.first(doc, cap.ARTIFACT)
+    while item != 0:
+        let path = paths.join(cap.root(doc), cap.get(item, 2))
+        if str.is(cap.key(item), "interface") && (host.kind() != 8 || paths.kind(path) == 8):
+            let root = modules.interface_root(path)
+            var i = 0
+            while i < count && roots[i] != root:
+                i += 1
+            if root != 0 && i == count:
+                if count >= 128:
+                    return host.fail("too many artifact interface roots")
+                roots[count] = root
+                count += 1
+        item = cap.next(item)
+    return count
+
+func link_inputs(doc: Int) -> Int
+uses io:
+    var item = cap.first(doc, cap.ARTIFACT)
+    while item != 0:
+        let target = cap.get(item, 1)
+        if str.is(cap.key(item), "object") && (target == 0 || str.is(target, host.triple())):
+            host.project_object(str.text(paths.join(cap.root(doc), cap.get(item, 2))))
+        item = cap.next(item)
+    return host.external_files()
+
 pub func mount(doc: Int, source: Int) -> Bool
 uses io:
+    // The system linker takes no TOBJ inputs. Compile dependencies from source.
+    var count = 0
+    if !system_present() && !host.system_link():
+        count = interfaces(doc)
     host.reset_document()
     host.project_input(str.text(source))
     remember_entry()
@@ -219,5 +290,111 @@ uses io:
             index += 1
             bind(child, index)
         n += 1
+    for i in 0..<count:
+        host.interface_source(str.text(roots[i]))
+    if count != 0 && host.links_objects():
+        link_inputs(doc)
+    if !host.check_only() && !host.materializing():
+        system_bind()
     manifest.activate(1)
     return true
+
+// Trusted local Capsules can add C sources, libraries and pkg-config names.
+// Fetched packages are refused before they reach this module.
+// Rows are sorted by name. Their identifiers keep the declaration order,
+// which decides symbol lookup between static libraries.
+func system_following(doc: Int, name: borrow String, after: Int) -> Int
+uses io:
+    var best = 0
+    var row = cap.first(doc, cap.NATIVE)
+    while row != 0:
+        if row > after && str.is(cap.key(row), name) && (best == 0 || row < best):
+            best = row
+        row = cap.next(row)
+    return best
+
+func system_option(doc: Int, owner: Int, compile: Bool, text: wire.View) -> Int
+uses io:
+    var kind = 0
+    if text.len > 2 && wire.view_byte(text, 0) == 45:
+        kind = wire.view_byte(text, 1)
+    if bin.compare(text, wire.text_view("-pthread")) == 0:
+        host.add_native(host.C_FLAG, owner, text)
+        return host.add_native(3, owner, wire.text_view("pthread"))
+    if compile && (kind == 73 || kind == 68):
+        return host.add_native(host.C_FLAG, owner, text)
+    if !compile && kind == 108:
+        return host.add_native(3, owner, paths.slice(text, 2, text.len))
+    if !compile && kind == 76:
+        let dir = str.intern(paths.slice(text, 2, text.len))
+        return host.add_native(2, owner, str.text(paths.join(cap.root(doc), dir)))
+    return host.failure("unsupported pkg-config option ", text)
+
+func system_query(doc: Int, owner: Int, compile: Bool) -> Int
+uses io:
+    var row = system_following(doc, "pkg_config", 0)
+    if row == 0:
+        return 0
+    tool.reset()
+    tool.arg("/usr/bin/pkg-config")
+    if compile:
+        tool.arg("--cflags")
+    else:
+        tool.arg("--libs")
+    tool.arg("--")
+    while row != 0:
+        tool.option("", str.text(cap.get(row, 1)))
+        row = system_following(doc, "pkg_config", row)
+    if invoke.execute(cap.root(doc), 0) != 0:
+        return host.failure("pkg-config: ", str.text(invoke.text()))
+    let text = str.text(invoke.text())
+    var at = 0
+    while at < text.len:
+        while at < text.len && wire.view_byte(text, at) <= 32:
+            at += 1
+        let start = at
+        while at < text.len && wire.view_byte(text, at) > 32:
+            at += 1
+        if at > start:
+            system_option(doc, owner, compile, paths.slice(text, start, at))
+    return at
+
+func system_collect(doc: Int, owner: Int) -> Int
+uses io:
+    if cap.first(doc, cap.NATIVE) == 0:
+        return 0
+    host.native_link()
+    var row = system_following(doc, "libs", 0)
+    while row != 0:
+        host.add_native(3, owner, str.text(cap.get(row, 1)))
+        row = system_following(doc, "libs", row)
+    row = system_following(doc, "include_dirs", 0)
+    while row != 0:
+        let dir = paths.join(cap.root(doc), cap.get(row, 1))
+        let start = bin.pos()
+        bin.raw("-I")
+        str.emit(dir)
+        host.add_native(host.C_FLAG, owner, bin.tail(start))
+        bin.rewind(start)
+        row = system_following(doc, "include_dirs", row)
+    system_query(doc, owner, true)
+    system_query(doc, owner, false)
+    row = system_following(doc, "c_sources", 0)
+    while row != 0:
+        let path = paths.join(cap.root(doc), cap.get(row, 1))
+        host.add_native(host.C_SOURCE, owner, str.text(path))
+        row = system_following(doc, "c_sources", row)
+    return owner
+
+pub func system_present() -> Bool
+uses io:
+    for i in 0..<graph.size():
+        if cap.first(graph.at(i), cap.NATIVE) != 0:
+            return true
+    return false
+
+pub func system_bind() -> Int
+uses io:
+    for i in 0..<graph.size():
+        system_collect(graph.at(i), i)
+    return graph.size()

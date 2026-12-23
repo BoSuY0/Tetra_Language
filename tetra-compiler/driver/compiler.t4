@@ -25,6 +25,7 @@ import codegen.cpu_shader as cpu
 import frontend.flow as flow
 import frontend.surface_app as app
 import ir.decoder as decoder
+import ir.surface as surface
 import ir.ui as ui
 import link.ui as bundle
 import link.product as product
@@ -92,7 +93,7 @@ uses io:
         var cache_fd: Int = -1
         if host.running():
             cache_fd = cache.open(false)
-        todex.authorize(cache_fd, decoder.stdout())
+        todex.authorize(cache_fd, decoder.stdout(), surface.opens())
         if host.structured() != 0:
             units.load(entry)
             if sym.entry() == 0:

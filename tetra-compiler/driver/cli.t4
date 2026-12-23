@@ -142,6 +142,7 @@ uses io:
         bin.raw("  --target TRIPLE  select the output platform\n")
         bin.raw("  -I DIR           add a module search root\n")
         if host.argument(op, commands.build_name()) || host.argument(op, commands.check_name()):
+            bin.raw("  Eligible Linux x64 builds cache by default. Checks require opt-in.\n")
             bin.raw("  --incremental DIR    use a trusted private Linux x64 cache\n")
             bin.raw("  --incremental-auto   use a private .tetra-incremental in a trusted cwd\n")
             bin.raw("  --incremental-daemon compile through the local cache-server if eligible\n")

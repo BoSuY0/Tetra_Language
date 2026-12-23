@@ -91,12 +91,14 @@ uses io:
         while i != 0:
             let child = lookup(cap.key(i))
             if child == 0:
-                return host.fail("missing dependency in Capsule graph")
+                return host.failure("missing dependency ", str.text(cap.key(i)))
             let actual = str.text(cap.value(child, cap.VERSION))
             if !version.matches(actual, str.text(cap.get(i, 1))):
                 return host.fail("dependency version mismatch")
-            if !authorized(doc, child):
-                return host.fail("dependency exceeds declared effects or permissions")
+            let missing = missing_grant(doc, child)
+            if missing != 0:
+                let detail = str.join(cap.key(missing), " for dependency ", cap.key(i))
+                return host.failure("missing required permission ", str.text(detail))
             cap.set(i, 9, child)
             i = cap.next(i)
         n += 1
@@ -104,10 +106,14 @@ uses io:
 
 pub func authorized(doc: Int, dep: Int) -> Bool
 uses io:
+    return missing_grant(doc, dep) == 0
+
+func missing_grant(doc: Int, dep: Int) -> Int
+uses io:
     var item = cap.first(dep, cap.EFFECT)
     while item != 0:
         if cap.find(doc, cap.EFFECT, cap.key(item)) == 0:
-            return false
+            return item
         item = cap.next(item)
     item = cap.first(dep, cap.PERMISSION)
     while item != 0:
@@ -116,9 +122,9 @@ uses io:
         while i != 0 && !grants.covers(cap.key(i), required):
             i = cap.next(i)
         if i == 0 && !str.is(required, "ffi.deny"):
-            return false
+            return item
         item = cap.next(item)
-    return true
+    return 0
 
 func issue(i: Int, reason: borrow String, detail: borrow String) -> Int
 uses io:
@@ -233,6 +239,9 @@ uses io:
     let i = resolve(doc)
     if i != 0:
         let reason = str.join(cap.key(i), ": ", cap.get(i, 8))
+        if paths.kind(lock_path(doc)) == 8 && str.is(cap.get(i, 8), "dependency version mismatch"):
+            let hint = str.join(reason, "; align versions and run tetra project sync", 0)
+            return host.failure("cannot validate Tetra.lock: ", str.text(hint))
         return host.failure("cannot resolve project: ", str.text(reason))
     return doc
 

@@ -1,0 +1,173 @@
+// Decode and encode the pinned upstream TOON v3.3 fixtures with the compiler's
+// own modules. Every strict fixture with two-space indentation is required.
+// Refused inputs run in a child process, because a decoder error is final.
+module native_toon
+
+import backend_tool as t
+import driver.content as content
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import driver.toon as toon
+import driver.toon_reader as reader
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+const DECODED: Int = 176
+const REFUSED: Int = 33
+const ENCODED: Int = 118
+
+var decoded: Int
+var refused: Int
+var encoded: Int
+var failures: Int
+
+func fail(name: Int, got: Int) -> Int
+uses io:
+    failures += 1
+    let mark = bin.pos()
+    bin.raw("FAIL ")
+    s.emit(name)
+    bin.pair(58, 32)
+    s.emit(got)
+    bin.byte0(10)
+    bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+// Fixtures may write 1e-10 as 0.0000000001.
+func plain(d: borrow data.Document, i: Int) -> Int
+uses io:
+    let start = bin.pos()
+    if !toon.number(data.bytes(d, i)):
+        data.raw(d, i)
+    return s.capture(start)
+
+// Key order is part of the result.
+func same(a: borrow data.Document, i: Int, b: borrow data.Document, j: Int) -> Bool
+uses io:
+    let x = data.token(a, i)
+    let y = data.token(b, j)
+    if x.kind != y.kind:
+        return false
+    if x.kind == json.STRING:
+        return doc.text(a, i) == doc.text(b, j)
+    if x.kind > json.OBJECT:
+        return plain(a, i) == plain(b, j)
+    var p = i + 1
+    var q = j + 1
+    while p < x.next && q < y.next:
+        if !same(a, p, b, q):
+            return false
+        p = data.token(a, p).next
+        q = data.token(b, q).next
+    return p == x.next && q == y.next
+
+func refuse(input: Int) -> Int
+uses io, link:
+    let file = t.path_in("input.toon")
+    paths.install(file, paths.prior(file), s.text(input))
+    var child = t.command(s.literal("/proc/self/exe"))
+    t.arg(child, "decode")
+    t.path(child, file)
+    return t.run(child, 1)
+
+// 300 short rows repeat a field name of 65536 bytes. The JSON would need 19 MiB.
+func bounded() -> Bool
+uses io, link:
+    let start = bin.pos()
+    bin.raw("rows[300]{")
+    for i in 0..<65536:
+        bin.byte0(107)
+    bin.raw("}:\n")
+    for i in 0..<300:
+        bin.raw("  1\n")
+    refuse(s.capture(start))
+    return s.is(t.err(), "expanded TOON document exceeds output capacity\n") ||
+        s.is(t.err(), "expanded TOON document exceeds output capacity")
+
+func decode(book: borrow data.Document, i: Int, name: Int, input: Int) -> Int
+uses io, link:
+    let index = data.field(book, i, "shouldError")
+    if index > 0 && data.token(book, index).kind == json.TRUE:
+        refuse(input)
+        t.require(s.text(t.out()).len == 0 && s.text(t.err()).len > 8, "silent TOON refusal")
+        refused += 1
+        return refused
+    let result = reader.decode(s.text(input))
+    var got = doc.parse(result)
+    defer:
+        data.close(got)
+    if !same(book, data.field(book, i, "expected"), got, 0):
+        fail(name, result)
+    decoded += 1
+    return decoded
+
+func encode(book: borrow data.Document, i: Int, name: Int) -> Int
+uses io:
+    bin.rewind(0)
+    data.raw(book, data.field(book, i, "input"))
+    toon.convert()
+    var n = bin.pos()
+    if n > 0 && wire.view_byte(bin.view(), n - 1) == 10:
+        n -= 1
+    bin.rewind(n)
+    let got = s.capture(0)
+    if got != doc.field(book, i, "expected"):
+        fail(name, got)
+    encoded += 1
+    return encoded
+
+// Only strict mode with default indentation, delimiter and keys is public.
+func standard(book: borrow data.Document, i: Int) -> Bool
+uses io:
+    let options = data.field(book, i, "options")
+    if options < 0 || doc.members(book, options) == 0:
+        return true
+    let strict = data.field(book, options, "strict")
+    return doc.members(book, options) == 1 && strict > 0 &&
+        data.token(book, strict).kind == json.TRUE
+
+func fixtures(kind: borrow String) -> Int
+uses io, link:
+    let folder = paths.join(s.literal("internal/toon/testdata/upstream/v3.3.0/fixtures"),
+        s.literal(kind))
+    var files = 0
+    var file = t.nth(folder, ".json", 0)
+    while file != 0:
+        var book = doc.parse(paths.read(file))
+        defer:
+            data.close(book)
+        let tests = doc.array(book, 0, "tests")
+        var i = tests + 1
+        while i < data.token(book, tests).next:
+            let name = doc.required(book, i, "name")
+            if standard(book, i):
+                if kind == "decode":
+                    decode(book, i, name, doc.field(book, i, "input"))
+                else:
+                    encode(book, i, name)
+            i = data.token(book, i).next
+        files += 1
+        file = t.nth(folder, ".json", files)
+    return files
+
+func main() -> Int
+uses io, link:
+    s.start()
+    host.read_args()
+    let first = host.next_arg(0)
+    if host.argument(first, "decode"):
+        let file = s.intern(host.argument_view(host.next_arg(first)))
+        reader.decode(s.text(paths.read(file)))
+        return 0
+    t.open("toon", 2)
+    fixtures("decode")
+    fixtures("encode")
+    t.require(failures == 0 && decoded == DECODED && refused == REFUSED && encoded == ENCODED,
+        "different or missing TOON results")
+    t.require(bounded(), "an expanded TOON document must stay within the output capacity")
+    print("PASS 176 decoded, 33 refused and 118 encoded upstream TOON fixtures\n")
+    return 0

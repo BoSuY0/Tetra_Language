@@ -1,0 +1,95 @@
+// Reconstruct the ordinary (unpacked) launcher. gzip is only a decoder.
+// Run nothing from the archive until both checksums match the checkout.
+module native_rebuild
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+
+const CAPACITY: Int = 33554432
+
+func seed() -> Int
+uses io, link:
+    let pins = paths.read(s.literal("tetra-compiler/seed/linux-x64.sha256"))
+    let zipped = paths.read(s.literal("tetra-compiler/seed/linux-x64.gz"))
+    let prefix = s.join(content.hash(s.text(zipped)), "  linux-x64.gz\n", 0)
+    let part = s.text(prefix)
+    t.require(s.text(pins).len > part.len &&
+        bin.compare(paths.slice(s.text(pins), 0, part.len), part) == 0, "packed seed checksum")
+    var cmd = t.command(s.literal("/usr/bin/gzip"))
+    t.arg(cmd, "-dc")
+    var image = wire.allocate(CAPACITY)
+    var error = wire.allocate(4096)
+    defer:
+        proc.close_command(cmd)
+        wire.close(image)
+        wire.close(error)
+    t.require(children.begin(), "cannot supervise gzip")
+    let r = capture.exchange_group(cmd, s.text(zipped), image, error, 30000)
+    t.require(children.finish() && r.status == 0 && r.exit.status == 0 && r.exit.code == 0 &&
+        r.exit.signal == 0 && r.stderr_len == 0 && r.stdout_len > 0, "seed decompression")
+    let bytes = wire.view(image, 0, r.stdout_len)
+    let suffix = s.join(content.hash(bytes), "  linux-x64\n", 0)
+    t.require(s.join(prefix, "", suffix) == pins, "unpacked seed checksum")
+    let exe = t.path_in("stage0")
+    let parent = files.directory(-100, s.text(t.root()), false)
+    t.require(parent >= 0, "missing private directory")
+    files.create_mode(parent, s.terminated(s.literal("stage0")), bytes, 448)
+    files.close(parent)
+    return exe
+
+func compile(exe: Int, file: borrow String, bundled: Bool, first: Bool) -> Int
+uses io, link:
+    let dst = t.path_in(file)
+    var cmd = t.command(exe)
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    if bundled:
+        t.arg(cmd, "--bundle-toolchain")
+    else if first:
+        t.arg(cmd, "--memory-runtime-v2")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-o")
+    t.path(cmd, dst)
+    t.arg(cmd, "tetra-compiler")
+    t.run(cmd, 0)
+    t.require(paths.kind(dst) == 8, "no compiler output")
+    return dst
+
+func same(left: Int, right: Int) -> Int
+uses io:
+    var a = wire.allocate(CAPACITY)
+    var b = wire.allocate(CAPACITY)
+    defer:
+        wire.close(a)
+        wire.close(b)
+    let n = files.read(-100, s.text(left), a)
+    let m = files.read(-100, s.text(right), b)
+    return t.require(n > 0 && m == n && n < CAPACITY &&
+        bin.compare(wire.view(a, 0, n), wire.view(b, 0, m)) == 0, "compiler bytes differ")
+
+func main() -> Int
+uses io, link:
+    t.open("rebuild", 2)
+    defer:
+        t.close()
+    let bootstrap = seed()
+    let first = compile(bootstrap, "stage1", false, true)
+    let second = compile(first, "stage2", true, false)
+    let third = compile(second, "stage3", true, false)
+    same(second, third)
+    same(second, t.cc())
+    // A stage-one heap belongs to its creator. A forked CLI operation
+    // such as Surface golden cannot finalize that heap in the child.
+    // Rebuild the seed with the ordinary allocator, without the bundle.
+    same(bootstrap, compile(third, "recovery", false, false))
+    print("PASS verified seed, identical stages 2 and 3, launcher and recovery build\n")
+    return 0

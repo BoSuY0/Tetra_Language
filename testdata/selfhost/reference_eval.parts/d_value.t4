@@ -1,0 +1,338 @@
+// Immutable values and mutable cells. An observed value also names the
+// expression that must be evaluated again by the native replay.
+module reference_eval
+
+const VALUES: Int = 262144
+const V_NIL: Int = 0
+const V_BOOL: Int = 1
+const V_INT: Int = 2
+const V_TEXT: Int = 3
+const V_BYTES: Int = 4
+const V_SLICE: Int = 5
+const V_STRUCT: Int = 6
+const V_MAP: Int = 7
+const V_REF: Int = 8
+const V_FUNC: Int = 9
+const V_NATIVE: Int = 10
+const V_ERROR: Int = 11
+const V_TUPLE: Int = 12
+const V_OPAQUE: Int = 13
+const V_TYPE: Int = 14
+const V_BUFFER: Int = 15
+const V_FLOAT: Int = 16
+const V_PACKAGE: Int = 17
+// The result of a Go interface that the native product does not expose.
+const V_PRIVATE: Int = 18
+
+// A native function value holds its name and an optional receiver.
+var vk: [262144]Int
+var va: [262144]Int
+var vb: [262144]Int
+var vc: [262144]Int
+var vi: [262144]i64
+var vp: [262144]Int
+var vt: [262144]Int
+var values: Int
+var cell: [262144]Int
+var cn: [262144]Int
+var ct: [262144]Int
+var cells: Int
+var en: [262144]Int
+var ec: [262144]Int
+var eo: [262144]Int
+var entries: Int
+var xk: [262144]Int
+var xa: [262144]Int
+var xb: [262144]Int
+var xc: [262144]Int
+var xi: [262144]i64
+var exprs: Int
+
+const X_TEXT: Int = 1
+const X_NUMBER: Int = 2
+const X_OUTPUT: Int = 3
+const X_FILE: Int = 4
+const X_TRUE: Int = 5
+const X_CALL: Int = 6
+const X_LOST: Int = 7
+
+func value(kind: Int, a: Int, b: Int, c: Int) -> Int
+uses io, link:
+    if values + 1 >= VALUES:
+        unsupported("value limit")
+        values = 1
+    values += 1
+    vk[values] = kind
+    va[values] = a
+    vb[values] = b
+    vc[values] = c
+    vi[values] = 0i64
+    vp[values] = 0
+    vt[values] = 0
+    return values
+
+func observed(v: Int, x: Int) -> Int:
+    vp[v] = x
+    return v
+
+func integer(n: i64) -> Int
+uses io, link:
+    let v = value(V_INT, 0, 0, 0)
+    vi[v] = n
+    return v
+
+func number(n: Int) -> Int
+uses io, link:
+    return integer(n as i64)
+
+func truth(b: Bool) -> Int
+uses io, link:
+    if b:
+        return value(V_BOOL, 1, 0, 0)
+    return value(V_BOOL, 0, 0, 0)
+
+func text(id: Int) -> Int
+uses io, link:
+    return value(V_TEXT, id, 0, 0)
+
+func bytes(id: Int) -> Int
+uses io, link:
+    return value(V_BYTES, id, 0, 0)
+
+func nothing() -> Int
+uses io, link:
+    return value(V_NIL, 0, 0, 0)
+
+func failure(message: Int) -> Int
+uses io, link:
+    return value(V_ERROR, message, 0, 0)
+
+func opaque(name: borrow String) -> Int
+uses io, link:
+    return value(V_OPAQUE, s.literal(name), 0, 0)
+
+func space(n: Int) -> Int
+uses io, link:
+    if cells + n + 1 >= VALUES:
+        unsupported("cell limit")
+        t.require(n < VALUES / 2, "reference cell limit")
+        cells = 1
+    let base = cells + 1
+    for i in 0..<n:
+        cell[base + i] = 0
+        cn[base + i] = 0
+        ct[base + i] = 0
+    cells += n
+    return base
+
+func boxed(v: Int) -> Int
+uses io, link:
+    let at = space(1)
+    cell[at] = v
+    return at
+
+func reference(v: Int) -> Int
+uses io, link:
+    return value(V_REF, boxed(v), 0, 0)
+
+func pair(a: Int, b: Int) -> Int
+uses io, link:
+    let at = space(2)
+    cell[at] = a
+    cell[at + 1] = b
+    return value(V_TUPLE, at, 2, 0)
+
+func triplet(a: Int, b: Int, c: Int) -> Int
+uses io, link:
+    let at = space(3)
+    cell[at] = a
+    cell[at + 1] = b
+    cell[at + 2] = c
+    return value(V_TUPLE, at, 3, 0)
+
+func define(env: Int, name: Int, at: Int) -> Int
+uses io, link:
+    t.require(entries + 1 < 262144, "reference binding limit")
+    entries += 1
+    en[entries] = name
+    ec[entries] = at
+    eo[entries] = env
+    return entries
+
+func lookup(env: Int, name: Int) -> Int:
+    var e = env
+    while e != 0:
+        if en[e] == name:
+            return ec[e]
+        e = eo[e]
+    return 0
+
+// Slices are runs of cells. Struct records are copied when a field changes.
+func slice_of(at: Int, n: Int) -> Int
+uses io, link:
+    return value(V_SLICE, at, n, n)
+
+func record(names: Int, n: Int, shape: Int) -> Int
+uses io, link:
+    let v = value(V_STRUCT, names, n, 0)
+    vt[v] = shape
+    return v
+
+func field_index(v: Int, name: Int) -> Int:
+    for i in 0..<vb[v]:
+        if cn[va[v] + i] == name:
+            return i
+    return -1
+
+func with_field(v: Int, name: Int, next: Int) -> Int
+uses io, link:
+    let found = field_index(v, name)
+    var n = vb[v]
+    if found < 0:
+        n += 1
+    let at = space(n)
+    for i in 0..<vb[v]:
+        cn[at + i] = cn[va[v] + i]
+        ct[at + i] = ct[va[v] + i]
+        cell[at + i] = cell[va[v] + i]
+    var k = found
+    if found < 0:
+        k = n - 1
+    cn[at + k] = name
+    cell[at + k] = next
+    let result = record(at, n, vt[v])
+    vc[result] = vc[v]
+    return result
+
+func member(v: Int, name: borrow String) -> Int
+uses io, link:
+    let i = field_index(v, s.literal(name))
+    if i < 0:
+        return 0
+    return cell[va[v] + i]
+
+// Map entries form a list in insertion order. cn holds the next entry.
+func map_new() -> Int
+uses io, link:
+    // The second cell tells that a test changed the members.
+    return value(V_MAP, space(2), 0, 0)
+
+func equal_values(a: Int, b: Int) -> Bool
+uses io, link:
+    let x = vk[a]
+    let y = vk[b]
+    if (x == V_TEXT || x == V_BYTES) && (y == V_TEXT || y == V_BYTES):
+        return va[a] == va[b]
+    if x != y:
+        return false
+    if x == V_NIL:
+        return true
+    if x == V_BOOL || x == V_OPAQUE || x == V_REF || x == V_MAP || x == V_NATIVE:
+        return va[a] == va[b] && vb[a] == vb[b]
+    if x == V_INT:
+        return vi[a] == vi[b]
+    if x == V_STRUCT || x == V_SLICE:
+        if vb[a] != vb[b]:
+            return false
+        for i in 0..<vb[a]:
+            if !equal_values(cell[va[a] + i], cell[va[b] + i]):
+                return false
+        return true
+    return a == b || va[a] == va[b] && x == V_ERROR
+
+func map_find(m: Int, key: Int) -> Int
+uses io, link:
+    var e = cell[va[m]]
+    while e != 0:
+        if equal_values(cell[e], key):
+            return e
+        e = cn[e]
+    return 0
+
+func map_put(m: Int, key: Int, v: Int) -> Int
+uses io, link:
+    let found = map_find(m, key)
+    if found != 0:
+        cell[found + 1] = v
+        return found
+    cell[va[m] + 1] = 1
+    let e = space(2)
+    cell[e] = key
+    cell[e + 1] = v
+    var tail = cell[va[m]]
+    if tail == 0:
+        cell[va[m]] = e
+        return e
+    while cn[tail] != 0:
+        tail = cn[tail]
+    cn[tail] = e
+    return e
+
+func map_size(m: Int) -> Int:
+    var n = 0
+    var e = cell[va[m]]
+    while e != 0:
+        n += 1
+        e = cn[e]
+    return n
+
+// Expressions over observations.
+func expr(kind: Int, a: Int, b: Int, c: Int) -> Int
+uses io, link:
+    t.require(exprs + 1 < 262144, "reference expression limit")
+    exprs += 1
+    xk[exprs] = kind
+    xa[exprs] = a
+    xb[exprs] = b
+    xc[exprs] = c
+    xi[exprs] = 0i64
+    return exprs
+
+func lift(v: Int) -> Int
+uses io, link:
+    if vp[v] != 0:
+        return vp[v]
+    if vk[v] == V_TEXT || vk[v] == V_BYTES || vk[v] == V_BUFFER || vk[v] == V_NIL:
+        return expr(X_TEXT, va[v], 0, 0)
+    if vk[v] == V_BOOL:
+        return expr(X_TRUE, va[v], 0, 0)
+    let x = expr(X_NUMBER, 0, 0, 0)
+    xi[x] = vi[v]
+    return x
+
+func scalar(v: Int) -> ops.Scalar
+uses io, link:
+    if vk[v] == V_BOOL:
+        return ops.boolean(va[v] != 0)
+    if vk[v] == V_INT:
+        return ops.number(vi[v])
+    return ops.text(va[v])
+
+func from_scalar(r: ops.Scalar) -> Int
+uses io, link:
+    if r.kind == ops.BOOL:
+        return truth(r.number != 0i64)
+    if r.kind == ops.NUMBER:
+        return integer(r.number)
+    return text(r.text)
+
+// Compute now and remember the computation if any operand was observed.
+func derive(name: borrow String, a: Int, b: Int, c: Int) -> Int
+uses io, link:
+    let op = s.literal(name)
+    let result = from_scalar(ops.apply(op, scalar(a), scalar(b), scalar(c)))
+    if vp[a] == 0 && vp[b] == 0 && vp[c] == 0:
+        return result
+    let x = expr(X_CALL, lift(a), lift(b), lift(c))
+    xi[x] = op as i64
+    if lost(vp[a]) || lost(vp[b]) || lost(vp[c]):
+        xk[x] = X_LOST
+    return observed(result, x)
+
+func lost(x: Int) -> Bool:
+    return x != 0 && xk[x] == X_LOST
+
+func unknown(v: Int) -> Int
+uses io, link:
+    // The value came from an observation by an operation without a replay.
+    return observed(v, expr(X_LOST, 0, 0, 0))

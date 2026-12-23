@@ -34,6 +34,9 @@ uses io:
     let count = manifest.count_targets()
     if count == 0:
         host.usage_error("--all-targets requires targets in Capsule.t4")
+    // Every target must accept the allocator before the first artifact exists.
+    for k in 0..<count:
+        host.check_allocator(manifest.platform_at(k))
     var i: Int = 0
     while i < count:
         var n: Int = 0
@@ -66,9 +69,10 @@ pub func compile(initial: Int) -> Int
 uses io:
     var started = host.tick()
     var hashing = 0
-    let local_session = initial < 0 && host.session_cache() && host.link_cache()
+    let local_session = initial < 0 && resident.active()
     if !local_session && initial < 0 && host.start_identity() && driver.cache_available():
-        hashing = process.fork()
+        // Without a worker image_digest computes a complete local digest.
+        hashing = process.try_fork()
         if hashing == 0:
             return host.hash_image()
     var capsule = initial

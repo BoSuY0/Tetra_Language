@@ -10,6 +10,7 @@ import opt.stack as stack
 import runtime.host as host
 import sema.symbols as sym
 
+pub const NUMERIC: Int = 64
 var first: [2048]Int
 var last: [2048]Int
 var yes: [2048]Int
@@ -21,6 +22,7 @@ var data: [8193]Int
 var positions: [8194]Int
 var refs: [131072]Int
 var arity: Int
+var subject: Int
 var slots: Int
 var blocks: Int
 var limit: Int
@@ -140,6 +142,7 @@ uses io:
 pub func partition(id: Int, flows: Bool) -> Int
 uses io:
     checking_flows = flows
+    subject = id
     let head = sym.value(id)
     effects = sym.effect(id)
     arity = sym.size(id)
@@ -177,6 +180,8 @@ uses io:
         extent[dest] = state[top]
     if op0 == graph.LITERAL:
         k = 7
+    if op0 >= graph.EXCHANGE:
+        return packet(op0, dest, n)
     if op0 == graph.STORE || op0 == graph.DROP || op0 == 15:
         k = 0
     var i: Int = 0
@@ -201,6 +206,74 @@ uses io:
         i += 1
     positions[count + 1] = used
     return graph.define(dest, k, origin)
+
+// A span argument is followed by its element count.
+func invoke(id: Int, n: Int) -> Int
+uses io:
+    if count >= 8192 || n > top - slots || used + n * 2 > 131072:
+        return host.fail("SSA: invalid operand count or block limit")
+    count += 1
+    codes[count] = 14
+    data[count] = id
+    positions[count] = used
+    top -= n
+    for i in 0..<n:
+        let ref0 = state[top + i]
+        let k = graph.kind(ref0)
+        let want = graph.carrier(sym.argtype(id, i), sym.mode(id, i) < 2)
+        refs[used] = ref0
+        used += 1
+        if k == 1 && want == 1:
+            continue
+        if k < 4 || graph.view(k) != want:
+            return host.fail("SSA: call argument mismatch")
+        refs[used] = extent[ref0]
+        used += 1
+    positions[count + 1] = used
+    return graph.define(params + count, 1, 0)
+
+// Entry spans carry their element counts as separate scalar parameters.
+func entry() -> Int
+uses io:
+    let id = subject
+    params = arity
+    for i in 0..<arity:
+        if graph.carrier(sym.argtype(id, i), true) > 1:
+            params += 1
+    if params > 256:
+        return host.fail("SSA: too many block parameters")
+    var at = 0
+    top = 0
+    for i in 0..<arity:
+        let k = graph.carrier(sym.argtype(id, i), true)
+        written[i] = 0
+        graph.parameter(0, at, k)
+        at += 1
+        state[top] = at
+        top += 1
+        if k > 1:
+            graph.parameter(0, at, 1)
+            extent[at] = at + 1
+            at += 1
+    if slots > arity:
+        top = slots
+        let zero = emit(1, 0, 0)
+        for j in arity..<slots:
+            state[j] = zero
+    return forward(0)
+
+// A packet takes read-only words, read-only bytes and a writable byte owner.
+func packet(op0: Int, dest: Int, n: Int) -> Int
+uses io:
+    if effects & 2056 != 2056:
+        return host.fail("SSA: Surface exchange requires uses mem, surface")
+    for i in 0..<n:
+        let ref0 = state[top + i]
+        graph.packet(i, ref0)
+        refs[used] = ref0
+        used += 1
+    positions[count + 1] = used
+    return graph.define(dest, 1, 0)
 
 func push(ref0: Int) -> Int
 uses io:
@@ -239,6 +312,17 @@ uses io:
         return 12
     if lex.eq(t, ">="):
         return 13
+    // Numeric operations of the scalar family, from bitwise and to right shift.
+    if lex.eq(t, "&") || lex.eq(t, "&="):
+        return NUMERIC + 12
+    if lex.eq(t, "|") || lex.eq(t, "|="):
+        return NUMERIC + 13
+    if lex.eq(t, "^") || lex.eq(t, "^="):
+        return NUMERIC + 14
+    if lex.eq(t, "<<") || lex.eq(t, "<<="):
+        return NUMERIC + 15
+    if lex.eq(t, ">>") || lex.eq(t, ">>="):
+        return NUMERIC + 16
     return lex.error(t, "unsupported portable integer operator")
 
 // Expand a source handle to the two operands required by TSIR: a bounded
@@ -303,8 +387,10 @@ uses io:
         return push(emit(1, a, 0))
     if op0 == ir.BINARY && (b <= 2 || b == 4 || b == 7):
         let tag = binary(a)
-        if b > 2 && tag < 8:
+        if b > 2 && (tag < 8 || tag >= NUMERIC):
             return host.fail("SSA: unsupported narrow arithmetic")
+        if tag >= NUMERIC:
+            return push(emit(18, tag, 2))
         return push(emit(tag, 0, 2))
     if op0 == ir.CAST && (a == 1 || a == 4 || a == 7):
         var cast: Int = 3
@@ -339,7 +425,11 @@ uses io:
         push(emit(1, 0, 0))
         return push(emit(8, 0, 2))
     if op0 == ir.CALL:
-        return push(emit(14, a, b))
+        return push(invoke(a, b))
+    if op0 == ir.FOREIGN && b == 1:
+        return push(emit(graph.WAIT, 0, 1))
+    if op0 == ir.FOREIGN && b == 3:
+        return push(emit(graph.EXCHANGE, 0, 3))
     if op0 == ir.TEXT && ir.op(pc + 1) == ir.OUTPUT:
         emit(15, a, 0)
         return push(0)
@@ -378,20 +468,17 @@ uses io:
     terminal = 2
     params = arity
     graph.enter()
-    var boundary = arity
-    if b != 0:
-        boundary = slots + stack.height(first[b])
-        params = graph.width(b)
+    if b == 0:
+        return entry()
+    let boundary = slots + stack.height(first[b])
+    params = graph.width(b)
     if params > 256 || params < boundary:
         return host.fail("SSA: too many block parameters")
     top = 0
     var size_slot = boundary
     while top < boundary:
         written[top] = 0
-        var expected: Int = 0
-        if b == 0:
-            expected = 1
-        let k = graph.parameter(b, top, expected)
+        let k = graph.parameter(b, top, 0)
         if k != 1:
             size_slot += 1
             extent[top + 1] = size_slot
@@ -402,15 +489,6 @@ uses io:
     while j < params:
         graph.parameter(b, j, 1)
         j += 1
-    if b == 0:
-        if slots > arity:
-            top = slots
-            let zero = emit(1, 0, 0)
-            j = arity
-            while j < slots:
-                state[j] = zero
-                j += 1
-        return forward(b)
     var pc = first[b]
     while pc <= last[b]:
         lower(pc)

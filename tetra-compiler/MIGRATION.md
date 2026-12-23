@@ -1715,6 +1715,61 @@ Evidence below is relative to `.cache/tetra-cutover-ZRuZKEoX/logs/`.
   `./t doctor` and the math test passed. `./tetra run` passed optimized scalar arithmetic
   and printed the expected greeting for hello.tetra.
 
+## Behavior decisions
+
+These differences from the retained Go compiler are intended. The reviewed table in
+testdata/selfhost/reference/differences.entries names the affected reference assertions.
+Every accepted program must still build, run and agree at -O0 and -O3.
+
+- constructor-order: record fields initialize in source order, not in declaration order.
+- bool-elements: an element of a Bool collection occupies one byte.
+- trap statuses: a runtime trap exits 70 without output. A WebAssembly trap exits 1.
+- capsule-scope: a Capsule grants each effect explicitly. A broad grant implies no other.
+- stricter refusal: the native check may refuse an ownership or lifetime form that the
+  reference accepts. It never accepts a form with an unproven owner.
+- diagnostics: a message names the same defect in native words. A text diagnostic starts
+  with the source file, line and column. Structured output carries a stable code.
+- formatting: the native formatter keeps match guards and range spelling of the source.
+- editor protocol: the server implements the editor-tooling baseline of cli_contracts.md
+  and the workspace requirements of tooling_and_targets_v1.md. A document in a project is
+  checked with the grants and dependencies of its Capsule, as in a build.
+  Lookups and rename need a document that checks. Formatting an already formatted document
+  returns no edits. Requests before initialize fail, and exit without shutdown returns 1.
+- link objects: a linked TOBJ must match the target and the declared signature of its symbols.
+- structured programs: portable bundles with 64-bit values or buffers use family 64. Rebuild
+  older flat bundles of this kind; the Go loader refuses the new format bit.
+- legacy actor ports: the native actor runtime uses one port route and no host scheduler.
+- x32 hosts: the target needs kernel support for the ABI. The compiler has no loader for it.
+- WASI programs run in the verified Chromium host. Node is not needed.
+- web output: a finished build removes stale companion files of the previous generation.
+- packaged Surface text programs are static executables. A window host is a dynamic
+  executable and needs the desktop libraries of the machine.
+- package trust: eco commands accept only signers of the local trust store.
+- profiles: a PGO profile applies only to the opt level that recorded it.
+- optimized bundles can list blocks in another order. Both orders describe the same graph.
+- conformances: a module may state the conformance of an imported type to an imported
+  protocol. Methods beside the type satisfy it.
+- matched payloads: a plain record payload of a mutable subject is copied into its binding.
+  Any other payload stays a view, and a change of the subject ends that view.
+- owned payloads: an enum or optional releases its owned payload. Take the payload with a
+  match or keep the sum as a whole; a second owner of the same storage is refused.
+- text ownership: a String field, consume argument or collection element needs a String that
+  belongs to nobody else. A literal qualifies. A parameter, alias, borrowed field or the
+  result of a function that can return its argument needs an explicit copy.
+- collection fields: a replaced collection releases the previous one with its elements. The
+  new value must be an owned allocation.
+  Copying a collection of Strings, collections or callables as a whole is refused.
+- ignored results: a call used as a statement releases the storage of its result.
+- empty slots: reading an unset collection slot or receiving from an empty actor traps when
+  the compiler cannot prove the state.
+- field privacy: a record field without pub is visible in its own module only.
+- module paths: a file that imports others declares its module. An imported module must match
+  its path; the entry file name is independent (native-entry-resolution). Commands also work
+  from a directory inside that tree.
+- foreign symbols: a C declaration cannot name a symbol that starts with __tetra_.
+- async entry: an async main is accepted by check and build, as in the reference build.
+- web launch page: a web build writes index.html beside the module and its loader.
+
 ## Compatibility decisions
 
 Each row starts with Go check, Go build, native check, native build. Zero means success.
@@ -1927,8 +1982,8 @@ repeated takes, inout holes and captured buffers. See n40e-managed, probe-n39g-l
 probe-n39g-supplied, inline_records, fixed_width and actor_capacity (scoped_jobs).
 
 ```cases
-1100 587 900 1082 1238 1634 1721 1995 2013 2049 2105 2522 3145 3349 3697 3933 4169 4197 4398
-1100 4537 4631 4658 4718 4748 4781 4868 6017 6031 6117
+1100 587 900 1082 1238 1634 1721 1995 2013 2049 2105 2441 2522 3145 3349 3697 3933 4169 4197
+1100 4398 4537 4631 4658 4718 4748 4781 4868 6017 6031 6117
 ```
 
 ### Decision native-island-transport

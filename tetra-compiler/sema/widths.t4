@@ -3,6 +3,7 @@
 module sema.widths
 
 import runtime.host as host
+import runtime.column as column
 
 pub const ISIZE: Int = 327638
 pub const USIZE: Int = 327639
@@ -47,3 +48,60 @@ pub func storage(ty: Int) -> Int:
             return 11
         return 700000 + item
     return machine(ty)
+
+// Frame locations of named values for debug information. Recording starts only
+// for a debug build, whose locals always keep their frame slots.
+const LOCAL_LIMIT: Int = 1048576
+const LOCAL_FIELDS: Int = 3
+
+var local_rows: ptr
+var local_spans: ptr
+var local_top: Int
+var local_active: Bool
+
+pub func local_enter(function: Int) -> Int
+uses io:
+    // A body can be checked again. Its last pass owns the final slots.
+    local_active = host.debug() && host.saving() && function < 65536
+    if !local_active:
+        return 0
+    let nil: ptr = 0
+    if local_rows == nil:
+        local_rows = column.reserve(LOCAL_LIMIT * LOCAL_FIELDS)
+        local_spans = column.reserve(65536 * 2)
+    column.write(local_spans, function * 2, local_top)
+    return column.write(local_spans, function * 2 + 1, local_top)
+
+pub func local_declare(function: Int, local_token: Int, ty: Int, at: Int) -> Int
+uses io:
+    if !local_active || local_top == LOCAL_LIMIT:
+        return 0
+    column.write(local_rows, local_top * LOCAL_FIELDS, local_token)
+    column.write(local_rows, local_top * LOCAL_FIELDS + 1, ty)
+    column.write(local_rows, local_top * LOCAL_FIELDS + 2, at)
+    local_top += 1
+    return column.write(local_spans, function * 2 + 1, local_top)
+
+pub func local_start(function: Int) -> Int
+uses io:
+    if local_top == 0:
+        return 0
+    return column.read(local_spans, function * 2)
+
+pub func local_end(function: Int) -> Int
+uses io:
+    if local_top == 0:
+        return 0
+    return column.read(local_spans, function * 2 + 1)
+
+pub func local_token(i: Int) -> Int
+uses io:
+    return column.read(local_rows, i * LOCAL_FIELDS)
+
+pub func local_typ(i: Int) -> Int
+uses io:
+    return column.read(local_rows, i * LOCAL_FIELDS + 1)
+
+pub func local_offset(i: Int) -> Int
+uses io:
+    return column.read(local_rows, i * LOCAL_FIELDS + 2)

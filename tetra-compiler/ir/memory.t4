@@ -11,6 +11,8 @@ pub const STORE: Int = 21
 pub const DROP: Int = 22
 pub const WINDOW: Int = 23
 pub const LITERAL: Int = 24
+pub const EXCHANGE: Int = 25
+pub const WAIT: Int = 26
 var evidence: [262144]Int
 var used: Int
 var widths: [2048]Int
@@ -55,6 +57,23 @@ pub func width(block: Int) -> Int:
 pub func lane(block: Int, index: Int) -> Int:
     return entries[block * 256 + index] & 15
 
+// The read view of a parameter type, one for a scalar, or zero.
+pub func carrier(ty: Int, borrowed: Bool) -> Int:
+    if ty == 1 || ty == 2:
+        return 1
+    if !borrowed:
+        return 0
+    if ty == 14 || ty == 3:
+        return 7
+    if ty == 15:
+        return 8
+    if ty == 11:
+        return 9
+    return 0
+
+pub func view(k: Int) -> Int:
+    return (k - 4) % 3 + 7
+
 pub func owner(k: Int) -> Bool:
     return k >= 4 && k <= 6
 
@@ -64,6 +83,21 @@ pub func item(k: Int) -> Int:
     if k == 5 || k == 8:
         return 7
     return 1
+
+// Check one operand of a Surface packet: words, bytes, then a byte owner
+// for the reply. The host must not read the reply through another operand.
+pub func packet(i: Int, ref0: Int) -> Int
+uses io:
+    let k = kind(ref0)
+    var width0 = 4
+    if i == 0:
+        width0 = 1
+    if k < 4 || item(k) != width0 || i == 2 && !owner(k):
+        return host.fail("TSIR: invalid Surface packet operand")
+    if i == 2 && roots[incoming[1]] == roots[ref0]:
+        return host.fail("TSIR: aliased mutable buffer")
+    incoming[i] = ref0
+    return ref0
 
 pub func kind(ref0: Int) -> Int:
     let root = roots[ref0]

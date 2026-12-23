@@ -217,6 +217,8 @@ uses io:
         let ty = sym.argtype(id, i)
         let kind = contains(ty, 0)
         if kind & 1 != 0 && sym.mode(id, i) != 3:
+            if sym.mode(id, i) == 0:
+                lex.consume_type(sym.argname(id, i))
             return lex.confidential(sym.argname(id, i), "consent.token requires consume ownership")
         if kind & 2 != 0 && payload(ty) != 1:
             return lex.confidential(sym.argname(id, i),
@@ -225,7 +227,8 @@ uses io:
         i += 1
     if flags & 2 != 0 && guard == 0:
         return lex.confidential(t, "secret signature requires consent(token)")
-    if flags != 0 && mask & PRIVACY == 0:
+    // Moving a consent token reveals nothing. Only a secret needs the effect.
+    if flags & 2 != 0 && mask & PRIVACY == 0:
         return lex.confidential(t, "missing uses privacy")
     consent_index[id] = guard
     return limit

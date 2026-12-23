@@ -60,8 +60,8 @@ uses io:
         word("]")
         return path(t, skip + 2)
     if host.byte_at(first) == 63:
-        word("?")
-        return path(t, skip + 1)
+        path(t, skip + 1)
+        return word("?")
     return path(t, skip)
 
 func literal(start: Int, tag: Int) -> Int

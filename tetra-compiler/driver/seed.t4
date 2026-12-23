@@ -159,6 +159,8 @@ uses io:
         if root < 0 || doc.array(d, root, "capsules") < 0:
             root = 0
             simple = true
+        doc.whole(d, root, "generated_at_unix")
+    doc.whole(d, 0, "generated_at_unix")
     if !simple:
         if !str.is(doc.required(d, root, "schema"), "tetra.eco.lock.v1") ||
            !str.is(doc.required(d, root, "manifest_schema"), "tetra.capsule.v1") ||

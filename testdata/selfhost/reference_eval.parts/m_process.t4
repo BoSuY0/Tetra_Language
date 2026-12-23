@@ -1,0 +1,185 @@
+// Channels, environment and fresh processes of the reference test binary.
+// Goroutines run to completion where they start.
+module reference_eval
+
+const V_CHAN: Int = 19
+
+var env_name: [1024]Int
+var env_text: [1024]Int
+var env_total: Int
+var self_argument: Int
+
+func channel() -> Int
+uses io, link:
+    // Head and tail of a linked queue, and the closed state.
+    return value(V_CHAN, space(3), 0, 0)
+
+func deliverable(ch: Int, v: Int) -> Int
+uses io, link:
+    let row = space(1)
+    cell[row] = v
+    let at = va[ch]
+    if cell[at] == 0:
+        cell[at] = row
+    else:
+        cn[cell[at + 1]] = row
+    cell[at + 1] = row
+    return row
+
+func ready(ch: Int) -> Bool:
+    return vk[ch] == V_CHAN && (cell[va[ch]] != 0 || cell[va[ch] + 2] != 0)
+
+func received(ch: Int, two: Bool) -> Int
+uses io, link:
+    if vk[ch] != V_CHAN || !ready(ch):
+        unsupported("blocked receive")
+        return nothing()
+    let at = va[ch]
+    let row = cell[at]
+    var v = nothing()
+    if row != 0:
+        v = cell[row]
+        cell[at] = cn[row]
+    if two:
+        return pair(v, truth(row != 0))
+    return v
+
+func send(n: Int, env: Int) -> Int
+uses io, link:
+    let ch = deref(eval(na[n], env))
+    let v = eval(nb[n], env)
+    if !live():
+        return env
+    if vk[ch] == V_PRIVATE:
+        return env
+    if vk[ch] != V_CHAN:
+        unsupported("send operand")
+        return env
+    deliverable(ch, v)
+    return env
+
+func start_routine(n: Int, env: Int) -> Int
+uses io, link:
+    let keep = signal
+    eval(na[n], env)
+    signal = keep
+    return env
+
+func select_case(n: Int, env: Int) -> Int
+uses io, link:
+    // The first ready communication wins. A default case is last.
+    var item9 = na[n]
+    var fallback = 0
+    while item9 != 0 && live():
+        let comm = na[item9]
+        if comm == 0:
+            fallback = item9
+        else if nk[comm] == S_OTHER:
+            send(comm, env)
+            statements_in(nb[item9], env, env)
+            return selected_done()
+        else:
+            var source = na[comm]
+            if nk[comm] == S_ASSIGN:
+                source = nb[comm]
+            if nk[source] != N_UNARY || !s.is(nb[source], "<-"):
+                return unsupported("select case")
+            let ch = deref(eval(na[source], env))
+            if !live():
+                return 0
+            if vk[ch] == V_PRIVATE:
+                return barrier(ch)
+            if ready(ch):
+                let scope = execute(comm, env)
+                statements_in(nb[item9], scope, env)
+                return selected_done()
+        item9 = nn[item9]
+    if fallback == 0:
+        return unsupported("blocked select")
+    statements_in(nb[fallback], env, env)
+    return selected_done()
+
+func selected_done() -> Int
+uses io, link:
+    if signal == BROKEN && branch_label == 0:
+        signal = GO
+    return 0
+
+func setting_of(name: Int) -> Int
+uses io, link:
+    var i = env_total
+    while i > 0:
+        i -= 1
+        if env_name[i] == name:
+            return env_text[i]
+    return 0
+
+func set_environment(name: Int, v: Int) -> Int
+uses io, link:
+    t.require(env_total < 1024, "reference environment limit")
+    env_name[env_total] = name
+    env_text[env_total] = v
+    env_total += 1
+    return env_total
+
+func process_arguments() -> Int
+uses io, link:
+    if self_argument != 0:
+        return self_argument
+    let at = space(1)
+    cell[at] = text(s.literal("%self"))
+    return slice_of(at, 1)
+
+// A fresh process of the test binary runs one named test.
+func run_self(argv: Int, env: Int) -> Int
+uses io, link:
+    let held_settings = env_total
+    let held_argument = self_argument
+    var chosen = 0
+    for i in 1..<vb[argv]:
+        let v = va[cell[va[argv] + i]]
+        if ops.find(v, s.literal("-test.run="), 0) == 0:
+            chosen = ops.trimmed_right(ops.cut(v, 10, s.text(v).len), "$")
+    if chosen != 0 && ops.find(chosen, s.literal("^"), 0) == 0:
+        chosen = ops.cut(chosen, 1, s.text(chosen).len)
+    let fun0 = lookup_global(chosen, here)
+    if chosen == 0 || fun0 == 0:
+        unsupported("fresh test process")
+        return 0
+    if vk[env] == V_SLICE:
+        for i in 0..<vb[env]:
+            let v = va[cell[va[env] + i]]
+            let end = ops.find(v, s.literal("="), 0)
+            if end > 0:
+                set_environment(ops.cut(v, 0, end), text(ops.cut(v, end + 1, s.text(v).len)))
+    self_argument = argv
+    let at = space(1)
+    cell[at] = opaque("testing.T")
+    let outer_failed = failed
+    let keep = signal
+    failed = false
+    skipped = false
+    child_log = text(0)
+    in_child = true
+    invoke(fun0, at, 1, 0)
+    in_child = false
+    self_failed = failed
+    signal = keep
+    failed = outer_failed
+    env_total = held_settings
+    self_argument = held_argument
+    return 1
+
+var self_failed: Bool
+
+func self_report() -> Int
+uses io, link:
+    // Outcome of a fresh process as text and error.
+    if bad != 0:
+        return pair(nothing(), nothing())
+    if self_failed:
+        let shown = s.join(s.join(s.literal("--- FAIL: child"), "\n    ", message0), "\nFAIL\n", 0)
+        let e = failure(s.literal("exit status 1"))
+        return pair(bytes(shown), e)
+    let shown2 = derive("join", child_log, text(s.literal("PASS\n")), nothing())
+    return pair(retagged(shown2, V_BYTES), nothing())

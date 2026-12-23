@@ -1,0 +1,130 @@
+// Writes into parts of byte buffers, and the packages of the public facade.
+module reference_eval
+
+func facade_directory(dir: Int) -> Bool
+uses io, link:
+    return s.is(dir, "compiler") || s.is(dir, "compiler/driver") ||
+        s.is(dir, "compiler/driver/buildapi") || s.is(dir, "compiler/sema/semantics") ||
+        s.is(dir, "compiler/frontend/syntax") || s.is(dir, "compiler/frontend/module") ||
+        s.is(dir, "compiler/ir/lower") || ops.find(dir, s.literal("/tests/"), 0) >= 0
+
+func package_directory(path: Int) -> Int
+uses io, link:
+    let prefix = s.literal("tetra_language/")
+    if ops.find(path, prefix, 0) != 0:
+        return 0
+    return ops.cut(path, s.text(prefix).len, s.text(path).len)
+
+// Replace bytes of the variable behind a slice expression.
+func splice(n: Int, env: Int, from: Int, data: Int) -> Int
+uses io, link:
+    if nk[n] == N_SLICE:
+        let x = deref(eval(na[n], env))
+        var start = from
+        if nb[n] != 0:
+            let lo9 = eval(nb[n], env)
+            if live() && is_private(lo9):
+                return hide(na[n], env, lo9)
+            if vk[lo9] != V_INT:
+                return unsupported("buffer offset")
+            start += vi[lo9] as Int
+        if vk[x] == V_PRIVATE:
+            return 0
+        return splice(na[n], env, start, data)
+    let old = deref(eval(n, env))
+    if !live() || vk[old] == V_PRIVATE:
+        return 0
+    if is_private(data):
+        return hide(n, env, data)
+    if vk[old] != V_BYTES || !textual(data):
+        return unsupported("buffer write")
+    let size = s.text(va[old]).len
+    let more = s.text(va[data]).len
+    if from < 0 || from > size:
+        return unsupported("buffer bounds")
+    var used = more
+    if from + used > size:
+        used = size - from
+    let head = derive("slice", old, number(0), number(from))
+    let middle = derive("slice", data, number(0), number(used))
+    let tail = derive("slice", old, number(from + used), number(size))
+    let joined0 = derive("join", derive("join", head, middle, nothing()), tail, nothing())
+    rewrite(old, joined0)
+    return used
+
+func hide(n: Int, env: Int, reason: Int) -> Int
+uses io, link:
+    // A buffer that receives private data is private itself.
+    let old = deref(eval(n, env))
+    if vk[old] != V_PRIVATE:
+        vk[old] = V_PRIVATE
+        va[old] = va[deref(reason)]
+        vp[old] = 0
+    return 0
+
+func little_bytes(v: i64, n: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    for i in 0..<n:
+        bin.byte0(((v >> (i * 8) as i64) & 255i64) as Int)
+    return bytes(s.capture(mark))
+
+func width_of(name: Int) -> Int
+uses io, link:
+    if ops.find(name, s.literal("16"), 0) > 0:
+        return 2
+    if ops.find(name, s.literal("32"), 0) > 0:
+        return 4
+    if ops.find(name, s.literal("64"), 0) > 0:
+        return 8
+    return 0
+
+// Calls whose first operand is a location. Zero when the call is ordinary.
+func written_part(callee: Int, n: Int, env: Int) -> Int
+uses io, link:
+    if vk[callee] != V_NATIVE || nb[n] == 0 || nn[nb[n]] == 0:
+        return 0
+    let name = va[callee]
+    let target = nb[n]
+    if s.is(name, "copy") && vb[callee] == 0:
+        let x = deref(eval(target, env))
+        let source = deref(eval(nn[target], env))
+        if !live():
+            return nothing()
+        if vk[x] == V_SLICE && vk[source] == V_SLICE:
+            var size = vb[x]
+            if vb[source] < size:
+                size = vb[source]
+            for i in 0..<size:
+                cell[va[x] + i] = cell[va[source] + i]
+            return number(size)
+        splice(target, env, 0, source)
+        if vk[source] == V_PRIVATE || vk[x] == V_PRIVATE:
+            return private(s.literal("copy"))
+        var total = s.text(va[x]).len
+        if s.text(va[source]).len < total:
+            total = s.text(va[source]).len
+        return number(total)
+    if vb[callee] == 0 || ops.find(name, s.literal(".PutUint"), 0) != 0:
+        return 0
+    let order = deref(vb[callee])
+    if vk[order] != V_OPAQUE || ops.find(va[order], s.literal("binary."), 0) != 0:
+        return 0
+    let v = eval(nn[target], env)
+    if !live():
+        return nothing()
+    if is_private(v):
+        splice(target, env, 0, v)
+        return nothing()
+    if vk[v] != V_INT:
+        unsupported("stored integer")
+        return nothing()
+    let size2 = width_of(name)
+    var data = little_bytes(vi[v], size2)
+    if s.is(va[order], "binary.BigEndian"):
+        let mark = bin.pos()
+        for i in 0..<size2:
+            bin.byte0(w.view_byte(s.text(va[data]), size2 - 1 - i))
+        data = bytes(s.capture(mark))
+    splice(target, env, 0, data)
+    return nothing()

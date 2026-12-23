@@ -15,7 +15,7 @@ pub struct Entry:
     pub next: Int
 
 pub const LIMIT: Int = 65535
-const PIN: String = "78def0eb3fa4d1a780636e3a42f179d91ea08a855f94f346e95c72b8648de451"
+const PIN: String = "ae66e11a2ec14537a3006e562aa80e24f86414ab033215902438862ebe45b355"
 
 var address: ptr
 var file_size: Int

@@ -162,15 +162,22 @@ pub func error_at(id: Int) -> Int:
         t += 1
     return sym.token(id)
 
-pub func type_params(id: Int) -> Int:
+pub func type_params(id: Int) -> Int
+uses io:
     let first = sym.token(id) + 1
     if sym.arity(id) == 0 || !lex.eq(first, "<"):
         return bin.pos()
     var t = first
+    var bound = false
     while lex.kind(t) != 0:
         token(t)
         if lex.eq(t, ">"):
             break
+        if lex.eq(t, ","):
+            bound = false
+        if bound && lex.kind(t) == 1:
+            remember(t)
+        bound = bound || lex.eq(t, ":")
         if lex.eq(t, ":") || lex.eq(t, ","):
             bin.byte0(32)
         t += 1
@@ -187,7 +194,7 @@ pub func qualifier(mode: Int) -> String:
         return "move"
     return "owned"
 
-func scalar(ty: Int, t: Int) -> String:
+pub func scalar(ty: Int, t: Int) -> String:
     if ty == 0:
         return "void"
     if ty == 2:
@@ -290,6 +297,51 @@ uses io:
         spelling(raised(id), error_at(id), empty)
     return grants.emit(sym.effect(id), false)
 
+// Declarations retain the source name of a type from another module. The
+// contract always uses the name of the module that declares the type.
+var foreign: [512]Int
+var foreign_count: Int
+var name_start: [512]Int
+var name_size: [512]Int
+
+pub func module_name(unit: Int, start: Int, end: Int) -> Int:
+    name_start[unit] = start
+    name_size[unit] = end - start
+    return unit
+
+pub func reset_foreign() -> Int:
+    foreign_count = 0
+    return foreign_count
+
+pub func foreign_name(name: Int) -> Bool:
+    for i in 0..<foreign_count:
+        if foreign[i] == name:
+            return true
+    return false
+
+func remember(t: Int) -> Int
+uses io:
+    let name = lex.name(t)
+    if foreign_name(name):
+        return foreign_count
+    if foreign_count >= 512:
+        return host.fail("interface: too many imported type names")
+    foreign[foreign_count] = name
+    foreign_count += 1
+    return foreign_count
+
+pub func imported(t: Int) -> Int
+uses io:
+    var at = t
+    remember(at)
+    token(at)
+    while lex.eq(at + 1, "."):
+        at += 2
+        bin.byte0(46)
+        token(at)
+    remember(at)
+    return bin.pos()
+
 pub func spelling(ty: Int, t: Int, module0: wire.View) -> Int
 uses io:
     if sym.callable(ty) && sym.kind(ty - 65568) != sym.C_CALLBACK:
@@ -313,12 +365,19 @@ uses io:
             bin.raw("*const ")
         return spelling(sym.pointed(ty), t + 2, module0)
     if sym.record(ty) || sym.refined(ty):
-        if module0.len > 0:
-            bin.append(module0)
-            bin.byte0(46)
+        var id = ty - 32
         if sym.refined(ty):
-            return token(sym.token(ty - 131072))
-        return token(sym.token(ty - 32))
+            id = ty - 131072
+        let unit = sym.owner(id)
+        if module0.len > 0:
+            if name_size[unit] > 0:
+                bin.append(host.view(name_start[unit], name_size[unit]))
+            else:
+                bin.append(module0)
+            bin.byte0(46)
+        else if unit != 1:
+            return imported(t)
+        return token(sym.token(id))
     let name = scalar(ty, t)
     if name.len == 0:
         return lex.error(t, "no public spelling for this type")

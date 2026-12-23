@@ -55,15 +55,25 @@ uses io:
     tool.arg("--input-type=module")
     return tool.arg("--eval")
 
-pub func available(id: Int) -> Bool
+func has_node() -> Bool
 uses io:
-    if id == 2:
-        return chromium.probe()
     let exe = "/usr/bin/node\x00"
     unsafe:
         let path = exe.ptr as *const u8
-        if linux.syscall2(21u64, path as u64, 1u64) != 0i64:
-            return false
+        return linux.syscall2(21u64, path as u64, 1u64) == 0i64
+    return false
+
+// Name the host of a WebAssembly target in reports.
+pub func program(id: Int) -> Int
+uses io:
+    if id == 12 && has_node():
+        return str.literal("node-wasi")
+    return chromium.executable()
+
+pub func available(id: Int) -> Bool
+uses io:
+    if id == 2 || !has_node():
+        return chromium.probe()
     let pid = process.fork()
     if pid == 0:
         node()
@@ -83,14 +93,52 @@ uses io:
         "cfefe58afc65b56c25b0335adb03a4f1e55ff4603e4c50a0937b772500161f44")
     return tool.option("", host.view(at, host.length() - at - 1))
 
-pub func wasi_file(binary: wire.View) -> Int
+// Without Node, a private Chromium page implements the preview 1 calls.
+func launch_page(module0: wire.View) -> Int
 uses io:
-    tool.reset()
-    node()
-    helper()
-    tool.arg("--")
-    tool.arg("tetra")
-    return tool.option("", binary)
+    str.start()
+    if chromium.executable() == 0:
+        return host.fail("cannot run target wasm32-wasi: missing WASI runner")
+    bin.rewind(0)
+    page.wasi_loader()
+    let size = bin.pos()
+    var code = wire.allocate(size)
+    if !wire.put_view(code, 0, bin.view()):
+        return host.fail("cannot retain the WASI host page")
+    let app = page.Module(wasm: module0, loader: wire.view(code, 0, size),
+        text: wire.text_view(""))
+    let result = chromium.run(app)
+    wire.close(code)
+    return result
+
+// Run a saved module and keep its output for the caller's report.
+pub func wasi_file(file: Int, root: Int, seconds: Int, split: Bool) -> Int
+uses io:
+    if has_node():
+        tool.reset()
+        node()
+        helper()
+        tool.arg("--")
+        tool.arg("tetra")
+        tool.option("", str.text(file))
+        if split:
+            return invoke.exact(root, seconds)
+        return invoke.execute(root, seconds)
+    let capture = process.memory()
+    var second = capture
+    if split:
+        second = process.memory()
+    let pid = process.fork()
+    if pid == 0:
+        process.redirect(capture, 1)
+        process.redirect(second, 2)
+        stage.suspend()
+        let module0 = paths.bounded(file, 16777216)
+        if module0 == 0:
+            return host.fail("empty WebAssembly module")
+        let code = launch_page(str.text(module0))
+        linux.syscall1(231u64, code as u64)
+    return invoke.collect_split(pid, capture, second)
 
 pub func web_file(directory: Int, file: Int, stem: Int) -> Int
 uses io:
@@ -142,6 +190,14 @@ pub func launch() -> Int
 uses io:
     if !host.wasi():
         return launch_web()
+    if !has_node():
+        let n = bin.pos()
+        var bytes = wire.allocate(n)
+        if n == 0 || !wire.put_view(bytes, 0, bin.view()):
+            return host.fail("cannot retain the generated WASI module")
+        let status = launch_page(wire.view(bytes, 0, n))
+        wire.close(bytes)
+        return status
     let fd = process.memory()
     bin.send(fd)
     process.seal(fd)

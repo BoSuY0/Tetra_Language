@@ -32,13 +32,10 @@ var output: Int
 var scratch: w.Buffer
 var reply: data.Document
 
-func prepare(index: Int, folder: Int, name: borrow String) -> Int
+func encoded(name: Int) -> Int
 uses io:
-    file[index] = paths.child(folder, name)
-    version[index] = 0
-    live[index] = paths.read(file[index])
     let hex = "0123456789ABCDEF"
-    let value = str.text(file[index])
+    let value = str.text(name)
     let at = bin.pos()
     bin.raw("file://")
     for i in 0..<value.len:
@@ -50,8 +47,26 @@ uses io:
             bin.byte0(37)
             bin.byte0(hex[c / 16] as Int)
             bin.byte0(hex[c % 16] as Int)
-    uri[index] = str.capture(at)
+    return str.capture(at)
+
+func prepare(index: Int, folder: Int, name: borrow String) -> Int
+uses io:
+    file[index] = paths.child(folder, name)
+    version[index] = 0
+    live[index] = paths.read(file[index])
+    uri[index] = encoded(file[index])
     return 0
+
+func offers(at: borrow String, label: borrow String) -> Bool
+uses io:
+    let entries = query("completion", 0, at, "", 0, 0)
+    t.require(data.is_array(reply, entries), "missing completion list")
+    var row = entries + 1
+    while row < data.token(reply, entries).next:
+        if str.is(doc.field(reply, row, "label"), label):
+            return true
+        row = data.token(reply, row).next
+    return false
 
 func graph() -> Int
 uses io:
@@ -72,14 +87,10 @@ uses io:
     let hover = query("hover", 0, "price()", "", 0, 0)
     let info = doc.field(reply, data.field(reply, hover, "contents"), "value")
     t.require(t.occurrences(info, "price() -> Int") == 1, "wrong hover signature")
-    let entries = query("completion", 0, "price()", "", 0, 0)
-    var found = false
-    row = entries + 1
-    while row < data.token(reply, entries).next:
-        if str.is(doc.field(reply, row, "label"), "shadow"):
-            found = true
-        row = data.token(reply, row).next
-    t.require(found, "missing shadow completion")
+    // A qualified name completes to its module, other names to this file.
+    t.require(offers("price()", "price"), "missing module completion")
+    t.require(!offers("price()", "shadow"), "module completion lists another file")
+    t.require(offers("shadow(9)", "shadow"), "missing shadow completion")
     query("rename", 0, "price()", "shadow", -32602, 0)
     query("rename", 0, "price()", "func", -32602, 0)
     query("rename", 1, "price", "cost", -32800, 1)
@@ -91,9 +102,10 @@ uses io:
 
 func fixes() -> Int
 uses io:
-    fix("module main\nfunc main() -> Int:\n    print(\"🌐\")\n    return 0\n")
-    fix("module main\nfunc main() -> Int:\n    let x = 2\n    x = 0\n    return x\n")
-    fix("module main\nfunc main() -> Int:\n    return item.cost() - 9\n")
+    fix("module main\nfunc main() -> Int:\n    print(\"🌐\")\n    return 0\n", false)
+    fix("module main\n\nfunc main() -> Int:\n    print(\"no grant\")\n    return 0\n", true)
+    fix("module main\nfunc main() -> Int:\n    let x = 2\n    x = 0\n    return x\n", false)
+    fix("module main\nfunc main() -> Int:\n    return item.cost() - 9\n", false)
     print("PASS rechecked effect, mutability and import fixes\n")
     return 0
 
@@ -176,4 +188,11 @@ uses alloc, io, link, mem:
     print("PASS 3 files, 3 bindings, 2 rejected and 2 canceled renames; executable exit 0\n")
     prepare(0, t.root(), "main.t4")
     session(t.root(), 1)
+    t.put("shop/Capsule.t4", "capsule Shop:\n    id \"tetra://shop\"\n    version \"1.0.0\"\n")
+    t.put("shop/src/item.t4", "module item\npub func price() -> Int:\n    return 7\n")
+    t.put("shop/src/main.t4",
+        "module main\nimport item\nfunc main() -> Int:\n    return item.price()\n")
+    t.put("shop/src/other.t4",
+        "module other\nimport item\nfunc twice() -> Int:\n    return 2 * item.price()\n")
+    closed_files(t.path_in("shop"))
     return application()

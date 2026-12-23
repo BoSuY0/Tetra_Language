@@ -22,8 +22,6 @@ uses io:
     web.collect()
     if web.text():
         artifact.check(".surface-v2-text.wasm")
-    if web.adapter():
-        artifact.check(".surface.html")
     if views:
         artifact.check(".ui.web.mjs")
         artifact.check(".ui.html")
@@ -306,7 +304,8 @@ func manifest_entry(i: Int, key: borrow String, suffix: borrow String) -> Int:
     json.object()
     json.key("file")
     bin.byte0(34)
-    json.part(artifact.filename(suffix.len != 0))
+    if suffix.len == 0 || suffix[0] == 46u8:
+        json.part(artifact.filename(suffix.len != 0))
     bin.raw(suffix)
     bin.byte0(34)
     json.key("sha256")
@@ -329,6 +328,7 @@ uses io:
     remember(1)
     artifact.save(".mjs")
     var count: Int = 2
+    var launch = false
     if web.text():
         assets.text_runtime()
         remember(count)
@@ -337,7 +337,9 @@ uses io:
     if web.adapter():
         surface_page()
         remember(count)
-        artifact.save(".surface.html")
+        launch = artifact.save_entry()
+        if !launch:
+            artifact.save(".surface.html")
         count += 1
     if views:
         bin.raw("const TETRA_UI_URL = new URL(\"")
@@ -357,8 +359,18 @@ uses io:
     manifest_entry(1, "loader", ".mjs")
     if web.text():
         manifest_entry(2, "text_runtime", ".surface-v2-text.wasm")
-    if web.adapter():
+    if launch:
+        manifest_entry(count - 1, "surface_page", "index.html")
+    else if web.adapter():
         manifest_entry(count - 1, "surface_page", ".surface.html")
     schema.emit(true)
     json.close()
-    return artifact.save(".wasm-web-generation.json")
+    artifact.save(".wasm-web-generation.json")
+    if !web.text():
+        artifact.discard(".surface-v2-text.wasm")
+    if launch || !web.adapter():
+        artifact.discard(".surface.html")
+    if !views:
+        artifact.discard(".ui.web.mjs")
+        artifact.discard(".ui.html")
+    return count

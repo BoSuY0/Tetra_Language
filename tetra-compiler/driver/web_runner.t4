@@ -185,7 +185,8 @@ uses io:
     linux.close(reply as i64)
     linux.close(signals as i64)
     linux.close(dir as i64)
-    stage.close(folder)
+    // Helpers of the browser can outlive it and still write to the profile.
+    stage.settle(folder)
     stop.restore()
     if code == -1 && app.wasm.len != 0:
         var detail = wire.allocate(2048)

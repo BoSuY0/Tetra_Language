@@ -1,0 +1,460 @@
+// Test the installed CLI as a separate process. No test is inferred from a
+// summary alone; check the individual result rows and negative exit statuses.
+module native_contracts
+
+import backend_tool as t
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import lib.core.process as proc
+import lib.core.wire as wire
+import link.image as bin
+import runtime.files as files
+import runtime.stream as stream
+
+var seen: [140]Int
+var total: Int
+
+func length(d: borrow json.Document, key: borrow String, count: Int) -> Int
+uses io:
+    let root = doc.array(d, 0, key)
+    t.require(root > 0, "missing result array")
+    var at = root + 1
+    for i in 0..<count:
+        t.require(at < json.token(d, root).next, "missing result")
+        at = json.token(d, at).next
+    t.require(at == json.token(d, root).next, "extra result")
+    return root + 1
+
+func group(d: borrow json.Document, platform: Int, suite: borrow String, n: Int) -> Int
+uses io:
+    let file = s.join(s.literal("tetra:"), "", s.join(platform, "-", s.literal(suite)))
+    var members = 0
+    for k in 0..<2:
+        var array = doc.array(d, 0, "files")
+        if k == 1:
+            array = doc.array(d, 0, "results")
+        var at = array + 1
+        var count = 0
+        while at < json.token(d, array).next:
+            if doc.required(d, at, "filename") == file:
+                if k == 0:
+                    t.require(json.integer(d, at, "passed") == n, "wrong suite total")
+                    members += 1
+                else:
+                    let name = doc.required(d, at, "name")
+                    let prefix = s.join(platform, " ", 0)
+                    let p = s.text(prefix)
+                    t.require(bin.compare(paths.slice(s.text(name), 0, p.len), p) == 0 &&
+                        json.integer(d, at, "index") == count && doc.boolean(d, at, "passed") &&
+                        json.integer(d, at, "exit_code") == 0, "invalid result row")
+                    let key = s.join(file, ":", name)
+                    for i in 0..<total:
+                        t.require(seen[i] != key, "duplicate result")
+                    t.require(total < 140, "excess results")
+                    seen[total] = key
+                    total += 1
+                    count += 1
+            at = json.token(d, at).next
+        if k == 1:
+            t.require(count == n, "wrong result count")
+    return t.require(members == 1, "missing or repeated target suite")
+
+func target(d: borrow json.Document, prefix: borrow String, abi: Int, atomic: Int) -> Int
+uses io:
+    let id = s.literal(prefix)
+    group(d, id, "abi", abi)
+    group(d, id, "atomic-stress", atomic)
+    return group(d, id, "fuzz", 3)
+
+func matrix(flag: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--all-targets")
+    t.arg(cmd, "--brutal")
+    t.arg(cmd, flag)
+    var d = doc.parse(t.run(cmd, 0))
+    defer:
+        json.close(d)
+    t.require(json.integer(d, 0, "failed") == 0 && json.integer(d, 0, "passed") == 140,
+        "incomplete target matrix")
+    total = 0
+    length(d, "files", 15)
+    length(d, "results", 140)
+    target(d, "x64", 14, 5)
+    target(d, "x86", 39, 5)
+    target(d, "x32", 39, 5)
+    target(d, "macos-x64", 6, 3)
+    target(d, "windows-x64", 6, 3)
+    return t.require(total == 140, "target rows missing")
+
+func invalid_stress() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--target=x64")
+    t.arg(cmd, "--atomic-stress")
+    t.arg(cmd, "--report=json")
+    t.require(proc.env(cmd, "TETRA_ATOMIC_STRESS_ITERS", "100001") == 0, "stress setting")
+    var d = doc.parse(t.run(cmd, 1))
+    defer:
+        json.close(d)
+    var at = length(d, "results", 5)
+    var failures = 0
+    for i in 0..<5:
+        if !doc.boolean(d, at, "passed"):
+            failures += 1
+            t.require(s.is(doc.required(d, at, "name"), "x64 atomic concurrency stress oracle") &&
+                t.occurrences(doc.required(d, at, "error"), "TETRA_ATOMIC_STRESS_ITERS") > 0,
+                "wrong stress failure")
+        at = json.token(d, at).next
+    return t.require(failures == 1 && json.integer(d, 0, "failed") == 1, "lost stress refusal")
+
+func isolation() -> Int
+uses io, link:
+    let sample = "testdata/selfhost/isolation.t4src"
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--jobs=3")
+    t.arg(cmd, "--report=json")
+    t.arg(cmd, sample)
+    var d = doc.parse(t.run(cmd, 1))
+    defer:
+        json.close(d)
+    t.require(json.integer(d, 0, "total") == 4 && json.integer(d, 0, "failed") == 1 &&
+        s.is(doc.required(d, 0, "target"), "linux-x64") &&
+        t.occurrences(t.err(), "test entry: __tetra_test_2_mismatch") == 1, "test isolation")
+    var at = length(d, "results", 4)
+    for i in 0..<4:
+        var expected = 0
+        if i == 2:
+            expected = 1
+            t.require(s.is(doc.required(d, at, "error"), "exit code 1"), "test error message")
+        t.require(json.integer(d, at, "exit_code") == expected, "wrong test status")
+        at = json.token(d, at).next
+    var empty = t.command(t.cc())
+    t.arg(empty, "test")
+    t.arg(empty, "--run=none")
+    t.arg(empty, "--require-tests")
+    t.arg(empty, "--format=json")
+    t.arg(empty, sample)
+    var report = doc.parse(t.run(empty, 2))
+    defer:
+        json.close(report)
+    length(report, "files", 0)
+    length(report, "results", 0)
+    return t.require(json.integer(report, 0, "total") == 0, "empty selection")
+
+func diagnostic_json(input: Int, name: borrow String, diagnostic: borrow String) -> Int
+uses io, link:
+    let path = paths.absolute(input)
+    var expected = 0
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "check")
+        t.arg(cmd, "--diagnostics=json")
+        if i == 0:
+            t.arg(cmd, "--no-incremental")
+        t.path(cmd, path)
+        t.require(t.run(cmd, 1) == 0, "diagnostic on stdout")
+        if i == 0:
+            expected = t.err()
+        t.require(t.err() == expected, "JSON diagnostic drift")
+    var d = doc.parse(expected)
+    defer:
+        json.close(d)
+    let code = doc.required(d, 0, "code")
+    let msg = doc.required(d, 0, "message")
+    let fixture = s.literal(name)
+    t.require(s.is(doc.required(d, 0, "severity"), "error") &&
+        paths.absolute(doc.required(d, 0, "file")) == path &&
+        json.integer(d, 0, "line") > 0 && json.integer(d, 0, "column") > 0 &&
+        t.occurrences(code, "TETRA") == 1, name)
+    if s.is(fixture, "effect"):
+        // CLI diagnostics have six scalar fields. The edit belongs to LSP.
+        t.require(json.token(d, 0).next == 13 && json.integer(d, 0, "line") == 4 &&
+            json.integer(d, 0, "column") == 5 &&
+            s.is(msg, "function 'main' uses effect 'io' but does not declare it"), name)
+    else:
+        t.require(t.occurrences(msg, diagnostic) > 0, name)
+    if s.is(fixture, "move") || s.is(fixture, "resource_move"):
+        t.require(s.is(code, "TETRA2101"), "ownership code")
+    if s.is(fixture, "effect") || s.is(fixture, "cap"):
+        t.require(s.is(code, "TETRA2103"), "effect code")
+    if s.is(fixture, "snapshot"):
+        t.require(s.is(code, "TETRA2102"), "closure lifetime code")
+    if s.is(fixture, "generic"):
+        t.require(s.is(code, "TETRA2001"), "semantic code")
+    return 0
+
+func negative(name: borrow String, diagnostic: borrow String) -> Int
+uses io, link:
+    let leaf = s.join(s.literal(name), ".t4", 0)
+    let file = s.join(s.literal("testdata/selfhost/invalid_"), "", leaf)
+    var reference = 0
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "check")
+        if i == 0:
+            t.arg(cmd, "--no-incremental")
+        else:
+            t.arg(cmd, "--incremental")
+            t.path(cmd, t.path_in("cache"))
+        t.path(cmd, file)
+        t.require(t.run(cmd, 1) == 0, "text diagnostic on stdout")
+        t.require(t.occurrences(t.err(), diagnostic) > 0, "wrong diagnostic")
+        if s.is(s.literal(name), "effect"):
+            let line = s.literal("4:5: 'print': missing uses effect 'io'\n")
+            t.require(t.err() == s.join(file, ":", line), name)
+        if i == 0:
+            reference = t.err()
+        else if t.err() != reference:
+            stream.write(2, s.text(file))
+            stream.write(2, s.text(reference))
+            stream.write(2, s.text(t.err()))
+            return t.require(false, "incremental diagnostic drift")
+    return diagnostic_json(file, name, diagnostic)
+
+func language() -> Int
+uses io, link:
+    negative("bound", "does not prove where")
+    negative("alias", "does not prove where")
+    negative("borrow", "overlapping mutable borrow")
+    negative("nested_borrow", "overlapping mutable borrow")
+    negative("raw_slice", "borrowed slice return")
+    negative("frame_mapping", "frame mapping requires a scoped")
+    negative("move", "use after move")
+    negative("generic", "type mismatch")
+    negative("callback", "function signature mismatch")
+    negative("c_callback", "C callback signature mismatch")
+    negative("guard", "guard else must leave")
+    negative("record", "duplicate record field")
+    negative("protocol", "protocol result mismatch")
+    negative("match", "non-exhaustive match")
+    negative("tuple", "invalid tuple index")
+    negative("forward", "unknown identifier")
+    negative("number", "missing exponent")
+    negative("default", "does not prove where")
+    negative("cap", "missing uses effect")
+    negative("raw_escape", "type mismatch")
+    negative("raw_use", "use after move")
+    negative("island_return", "arena value cannot escape")
+    negative("mutable_closure", "mutable capture requires")
+    negative("resource_move", "use after move")
+    negative("unhandled", "throwing call requires try or catch")
+    negative("propagation", "error does not match")
+    negative("effect", "missing uses effect")
+    negative("arena", "island capacity exceeded")
+    negative("escape", "cannot store an island view")
+    negative("thread", "shared mutable global")
+    negative("capture", "plain scalar arguments")
+    negative("record_capture", "plain scalar arguments")
+    negative("extension", "type argument does not implement protocol")
+    negative("pointer_width", "address-sized integer")
+    negative("const_write", "mutable pointer for write")
+    negative("volatile", "type mismatch")
+    negative("union", "union field access requires unsafe")
+    negative("pack", "packed field value does not fit")
+    negative("transparent", "transparent requires exactly one field")
+    return 0
+
+func lock_pair(code: Int) -> Int
+uses io, link:
+    var error = 0
+    for j in 0..<3:
+        var check = t.command(t.cc())
+        t.arg(check, "check")
+        if j == 0:
+            t.arg(check, "--no-incremental")
+        else if j == 1:
+            t.arg(check, "--incremental-auto")
+        let result = t.run(check, code)
+        if j == 0:
+            error = t.err()
+        t.require(t.err() == error && (code == 0 || result == 0), "locked check mismatch")
+    return error
+
+func lock_contract() -> Int
+uses io, link:
+    files.close(paths.directories(t.path_in("Math/src/math"), true))
+    files.close(paths.directories(t.path_in("App/src/app"), true))
+    let math = s.literal("capsule Math:\n    id \"tetra://math\"\n")
+    let version = s.join(math, "    version \"0.1.0\"\n    sources:\n        src\n", 0)
+    t.write("Math/Capsule.t4", version)
+    let signature = s.literal("module math.core\npub func add(a: Int, b: Int) -> Int:\n")
+    t.write("Math/src/math/core.t4", s.join(signature, "    return a + b\n", 0))
+    let app = s.literal("capsule App:\n    id \"tetra://app\"\n    version \"0.1.0\"\n")
+    let src = s.join(app, "    entry \"src/app/main.t4\"\n    sources:\n        src\n", 0)
+    t.write("App/Capsule.t4", s.join(src, "    deps:\n        tetra://math 0.1.0 ../Math\n", 0))
+    let main0 = s.literal("module app.main\nimport math.core as math\n")
+    let code = s.join(main0, "func main() -> Int:\n    return math.add(40, 2)\n", 0)
+    t.write("App/src/app/main.t4", code)
+    t.enter(t.path_in("App"))
+    var verify = t.command(t.cc())
+    t.arg(verify, "eco")
+    t.arg(verify, "verify")
+    t.arg(verify, "--lock")
+    t.arg(verify, "Tetra.lock")
+    t.arg(verify, "Capsule.t4")
+    t.arg(verify, "../Math/Capsule.t4")
+    t.run(verify, 0)
+    let lock = t.read("App/Tetra.lock")
+    lock_pair(0)
+    t.write("Math/Capsule.t4", t.replace(version, "0.1.0", s.literal("0.2.0")))
+    let why = lock_pair(1)
+    t.require(t.occurrences(why, "Tetra.lock") > 0 &&
+        t.occurrences(why, "version mismatch") > 0 &&
+        t.occurrences(why, "tetra project sync") > 0, "missing version and lock repair diagnostic")
+    t.write("Math/Capsule.t4", version)
+    lock_pair(0)
+    t.write("App/Tetra.lock", s.literal("{}\n"))
+    lock_pair(1)
+    t.write("App/Tetra.lock", lock)
+    lock_pair(0)
+    // Case 2654 contains the entry but not the companion dependency graph.
+    let cycle = s.join(version, "    deps:\n        tetra://app 0.1.0 ../App\n", 0)
+    t.write("Math/Capsule.t4", cycle)
+    let error = lock_pair(1)
+    t.require(t.occurrences(error, "circular project dependency") == 1, "dependency cycle")
+    t.write("Math/Capsule.t4", version)
+    lock_pair(0)
+    return t.enter(t.repo())
+
+// The cutover explicitly accepts #1962: the nine captured scalars are
+// snapshots. An escaping function must still reject a write to the frame.
+func snapshot() -> Int
+uses io, link:
+    let file = t.path_in("capture.t4")
+    let h = s.literal("func pick() -> fn(Int) -> Int:\n    var total: Int = 1\n")
+    let a = s.join(h, "    let two: Int = 2\n    let three: Int = 3\n", 0)
+    let b = s.join(a, "    let four: Int = 4\n    let five: Int = 5\n", 0)
+    let c = s.join(b, "    let six: Int = 6\n    let seven: Int = 7\n", 0)
+    let d = s.join(c, "    let eight: Int = 8\n    let nine: Int = 9\n", 0)
+    let f = s.join(d, "    return fn(x: Int) -> Int:\n", 0)
+    let sum = "        return x + total + two + three + four + five + six + seven + eight + nine\n"
+    let call = s.literal("    let f: fn(Int) -> Int = pick()\n    return f(41)\n")
+    let entry = s.join(0, "\nfunc main() -> Int:\n", call)
+    let src = s.join(f, sum, entry)
+    t.write("capture.t4", src)
+    t.enter(t.root())
+    for i in 0..<2:
+        var build = t.command(t.cc())
+        t.arg(build, "build")
+        if i == 0:
+            t.arg(build, "--no-incremental")
+        t.arg(build, "-o")
+        t.arg(build, "captured")
+        t.path(build, file)
+        t.run(build, 0)
+        var live = t.command(t.path_in("captured"))
+        t.require(t.run(live, 86) == 0 && t.err() == 0, "captured scalar result")
+    let mutation = s.join(f, "        total += x\n", s.join(0, sum, entry))
+    t.write("capture.t4", mutation)
+    diagnostic_json(file, "snapshot", "mutable capture requires a direct local typed closure")
+    return t.enter(t.repo())
+
+func invalid_target(command: borrow String, list: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, command)
+    if list:
+        t.arg(cmd, "--list")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "not-a-target")
+    if s.is(s.literal(command), "smoke"):
+        if !list:
+            t.arg(cmd, "--run=false")
+    else:
+        t.arg(cmd, "main.t4")
+    t.require(t.run(cmd, 2) == 0, "invalid target output")
+    return t.err()
+
+func target_message(text: Int) -> Int
+uses io:
+    let targets = "supported targets: linux-x64, windows-x64, macos-x64, wasm32-wasi, wasm32-web"
+    return t.require(t.occurrences(text, "unsupported target: not-a-target") == 1 &&
+        t.occurrences(text, targets) == 1 &&
+        t.occurrences(text, "build-only targets: linux-x86, linux-x32") == 1,
+        "incomplete target diagnostic")
+
+func usage(case0: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--diagnostics=json")
+    if case0 == 0:
+        t.arg(cmd, "--target=not-a-target")
+    else if case0 == 1:
+        t.arg(cmd, "--runtime=warpdrive")
+    else:
+        t.arg(cmd, "one.tetra")
+    t.arg(cmd, "main.t4")
+    t.require(t.run(cmd, 2) == 0, "unexpected usage output")
+    var result = doc.parse(t.err())
+    defer:
+        json.close(result)
+    t.require(s.is(doc.required(result, 0, "code"), "TETRA0001") &&
+        s.is(doc.required(result, 0, "severity"), "error"), "usage code")
+    let msg = doc.required(result, 0, "message")
+    if case0 == 0:
+        target_message(msg)
+        let hint = doc.required(result, 0, "hint")
+        return t.require(t.occurrences(hint, "tetra targets") == 1, "missing target hint")
+    if case0 == 1:
+        return t.require(s.is(msg, "unsupported --runtime \"warpdrive\""), "runtime diagnostic")
+    return t.require(s.is(msg, "build accepts at most one input path"), "arity diagnostic")
+
+func defaults() -> Int
+uses io, link:
+    t.enter(t.root())
+    var version = t.command(t.cc())
+    t.arg(version, "version")
+    t.require(s.is(t.run(version, 0), "v1.0.0\n"), "version")
+    var empty = t.command(t.cc())
+    t.arg(empty, "check")
+    t.require(t.run(empty, 1) == 0 && t.occurrences(t.err(), "main.t4") == 1, "missing main")
+    t.put("main.t4", "func main() -> Int:\n    return 42\n")
+    let expected = invalid_target("build", false)
+    target_message(expected)
+    t.require(invalid_target("run", false) == expected &&
+        invalid_target("test", false) == expected && invalid_target("check", false) == expected &&
+        invalid_target("smoke", false) == expected && invalid_target("smoke", true) == expected,
+        "inconsistent invalid target")
+    for mode in 0..<3:
+        usage(mode)
+    for i in 0..<2:
+        var check = t.command(t.cc())
+        t.arg(check, "check")
+        if i == 1:
+            t.arg(check, "--no-incremental")
+        t.require(s.is(t.run(check, 0), "Checked: main.t4\n") && t.err() == 0 &&
+            paths.kind(t.path_in("app")) == 0, "implicit check")
+    var build = t.command(t.cc())
+    t.arg(build, "build")
+    t.arg(build, "-o")
+    t.arg(build, "app")
+    t.run(build, 0)
+    var run = t.command(t.path_in("app"))
+    return t.require(t.run(run, 42) == 0 && t.err() == 0, "implicit build")
+
+func main() -> Int
+uses io, link:
+    t.open("contracts", 2)
+    defer:
+        t.close()
+    lock_contract()
+    snapshot()
+    print("PASS dependency cycles, stale locks, repair, scalar snapshots and write rejection\n")
+    language()
+    print("PASS 39 text and JSON negative fixtures in clean and incremental modes\n")
+    isolation()
+    print("PASS isolated failures, structured reports and zero-test rejection\n")
+    matrix("--format=json")
+    matrix("--report=json")
+    invalid_stress()
+    defaults()
+    print("PASS version, implicit main, usage diagnostics and invalid targets\n")
+    print("PASS all 140 target rows in both JSON modes and stress rejection\n")
+    return 0

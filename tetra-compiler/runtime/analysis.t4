@@ -29,11 +29,16 @@ var output: Int
 var selected: Int
 var limit: Int
 var mode: Int
+var server: Bool
 pub const SYMBOLS: Int = 1
 pub const REFERENCES: Int = 2
 pub const FORMAT: Int = 3
 pub const VALIDATE: Int = 4
 pub const FIX: Int = 5
+pub const HINTS: Int = 6
+pub const COMPLETE: Int = 7
+pub const DROP: Int = 2
+pub const CONSUME: Int = 3
 
 pub func qualifier() -> Int:
     packet[147] = 1
@@ -58,6 +63,14 @@ func relative(at: Int) -> Int:
     if start < 0:
         return -1
     return at - start
+
+// The server process outlives its queries. Files it lists can disappear.
+pub func serve() -> Int:
+    server = true
+    return 0
+
+pub func serving() -> Bool:
+    return server && output == 0
 
 pub func formatting() -> Bool:
     return mode == FORMAT
@@ -198,6 +211,25 @@ pub func mutable(at: Int) -> Int:
 pub func make_mutable() -> Bool:
     return packet[146] == 1
 
+// A safe edit replaces a keyword or inserts one before a parameter type.
+pub func rewrite(first: Int, end: Int, kind: Int, start: Int, last: Int) -> Int:
+    if relative(first) >= 0 && relative(end) <= limit && first <= end:
+        packet[4] = relative(first)
+        packet[5] = relative(end)
+        packet[146] = kind
+        packet[137] = relative(start)
+        packet[138] = relative(last)
+    return first
+
+pub func edit_kind() -> Int:
+    return packet[146]
+
+// Rename and reference passes over other modules name the first definition.
+pub func define(first: Int, last: Int) -> Int:
+    packet[2] = first
+    packet[3] = last
+    return first
+
 func write_all(data: *const u8, length: Int) -> Int
 uses io:
     var sent: Int = 0
@@ -212,8 +244,11 @@ uses io:
             sent += n
     return sent
 
-func respond(message: borrow String, detail: wire.View, data: wire.View) -> Int
+func respond(message: borrow String, detail: wire.View, result: wire.View) -> Int
 uses io:
+    var data = result
+    if mode == HINTS || mode == COMPLETE:
+        data = assist()
     var n: Int = 0
     while n < message.len && n < 128:
         packet[n + 8] = message[n] as Int

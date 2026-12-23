@@ -26,6 +26,10 @@ pub const COPIED_MAIL: Int = 19
 pub const DISARM: Int = 3
 // A temporary reloaded for a pending constructor or call operand.
 pub const PENDING: Int = 4
+// A cleanup flag that stays set only if every producer owns its text.
+pub const ADOPT: Int = 1073741824
+// The same proof for a consumer that must own the text. Holds a token.
+pub const REQUIRE_TEXT: Int = 1073741825
 // One evaluation of the receiver of a compound indexed assignment.
 pub const UPDATE_BASE: Int = 5
 // DEREF of a secret without a declassify operation.
@@ -189,6 +193,14 @@ var pending: Int
 var done: Int
 var lines: ptr
 var declarations: ptr
+// A budget clause reserves a stack-neutral guard before each charged
+// instruction. ir.outcome fills the guards at the end of the function.
+pub const CHARGE: Int = 107
+pub const GUARD_SIZE: Int = 5
+// PANIC operand for the scalar trap of an exhausted budget with live owners.
+pub const EXHAUSTED: Int = 1
+var charging: Bool
+var custody: Bool
 
 // Record named bindings separately from SAVE's ownership detail. Only a
 // mutable i32 can act as a signed 32-bit induction variable. Names are
@@ -309,12 +321,55 @@ pub func controlled_by(branch: Int) -> Int:
     extra[branch] = count
     return branch
 
+// Return the previous state, so mandatory cleanup can suspend the charges.
+pub func charged(active: Bool) -> Bool:
+    let previous = charging
+    charging = active
+    return previous
+
+// A function that plans any release cannot return on an exhausted budget.
+pub func holding() -> Bool:
+    custody = true
+    return custody
+
+pub func opened() -> Bool:
+    custody = false
+    return custody
+
+pub func terminal() -> Bool:
+    return custody
+
+// Arithmetic, locals, branches, literals and returns are free.
+func costs(tag: Int) -> Bool:
+    if tag >= THREAD && tag <= WAIT_FD || tag >= CHANNEL_OPEN && tag <= CHANNEL_RECEIVE:
+        return true
+    if tag == OUTPUT || tag == SLICE_OUTPUT || tag == CALL || tag == DYNAMIC || tag == INVOKE:
+        return true
+    if tag == INDEX || tag == PUT || tag == NEW || tag == STRING_COPY || tag == SLICE_COPY:
+        return true
+    if tag == FUNCTION || tag == C_ENTRY || tag == C_INDIRECT || tag == SYSTEM || tag == WASI:
+        return true
+    if tag == READPTR || tag == WRITEPTR || tag == OFFSET || tag == SWITCH || tag == ATOMIC:
+        return true
+    return tag == ISLAND_OPEN || tag == RAW_ALLOC || tag == RUN_TEST
+
+pub func charge() -> Int
+uses io:
+    if !charging:
+        return count
+    let first = emit(0, CHARGE, 0)
+    while count < first + GUARD_SIZE:
+        emit(0, 0, 0)
+    return first
+
 pub func emit(tag: Int, operand: Int, detail: Int) -> Int
 uses io:
     // Zero reserves a patch site. Reject unknown operations before the
     // byte conversion can turn them into a valid instruction or a hole.
     if tag < 0 || tag > AWAIT_TURN:
         return host.fail("unknown IR instruction kind")
+    if charging && costs(tag):
+        charge()
     if count >= 1048576:
         return host.fail("instruction arena exhausted")
     if tag == CALL || tag == FUNCTION || tag == THREAD || tag == C_ENTRY:
@@ -342,6 +397,12 @@ uses io:
 pub func erase(i: Int) -> Int:
     ops[i] = 0u8
     return i
+
+pub func rewrite(i: Int, tag: Int, operand: Int, detail: Int) -> Int:
+    ops[i] = tag as u8
+    args[i] = operand
+    extra[i] = detail
+    return i + 1
 
 pub func snapshot(i: Int) -> Int:
     ops[i] = LOCAL as u8

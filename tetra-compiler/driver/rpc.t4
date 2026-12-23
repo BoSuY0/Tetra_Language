@@ -136,6 +136,11 @@ func ahead(doc: inout data.Document, offset: Int) -> Int:
         line = at
     return -1
 
+// Whether the client already sent more, which can supersede queued work.
+pub func waiting() -> Bool
+uses io:
+    return !collect() || end0 > first
+
 // The worker never publishes directly. Check again after validating a rename.
 pub func canceled(req: borrow data.Document, id: Int, edit: Bool) -> Bool
 uses io:

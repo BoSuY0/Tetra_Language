@@ -1,0 +1,2306 @@
+:cli/internal/cmd/check_diagnostics_actor_transitive_test.go
+<uses effect 'privacy' requires semantic clause 'privacy'
+>uses privacy requires the matching privacy clause
+:cli/internal/cmd/check_diagnostics_callable_test.go
+<callback argument 'closure literal' captures local 'base'
+>generic closures cannot capture locals
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<capturing closure 'f' cannot escape as raw ptr
+>type mismatch: a function value cannot escape as a raw pointer
+<escaped function value captures local 'box' of type 'PtrBox'
+>cannot capture an island, raw pointer, private value or resource
+<explicit type arguments are not supported for captured closure 'f'
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed callback 'f'
+>explicit type arguments cannot specialize a function value
+<function value 'f' cannot escape outside the supported fnptr ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<function value 'p' cannot be called through the supported fnptr ABI
+>cannot call a raw pointer without a function signature
+<function-typed return 'closure literal' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'f' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<generic closure 'id' cannot be used as a pointer value
+>a borrowed closure cannot escape
+<generic closure 'id' requires the generic direct-call closure ABI
+>generic closure needs a function type or let-bound ptr
+<generic closure literal captures local 'base'
+>generic closures cannot capture locals
+<global-escaped function value captures mutable local 'total'
+>mutable capture cannot escape to a global
+:cli/internal/cmd/check_diagnostics_metadata_test.go
+<representation metadata field 'len' is not user-assignable in safe code
+>cannot assign to slice internals ('ptr'/'len'); assign elements via index instead
+:cli/internal/cmd/check_diagnostics_misc_test.go
+<slice from scoped island cannot escape to outer scope
+>arena value cannot escape
+:cli/internal/cmd/check_diagnostics_resource_actor_test.go
+<cannot use dropped resource 'other'
+>cannot use consumed value 'isl'
+:compiler/driver/actors_declaration_state_test.go
+<E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.raw: forbidden Acto
++ r state
+<actor state field 'title' initializer must be a complete bounded compile-time value of 'str'
+>actor state requires a bounded, inline sendable value
+<actor state field 'title' initializer must be a complete bounded compile-time value of 'str'
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.title: forbidden Ac
++ tor state
+<function 'Worker.run' uses effect 'actors'
+>missing uses effect
+<initializer must be a compile-time constant Int/Bool expression
+>unknown identifier
+<requires a compile-time constant initializer
+>expected =
+:compiler/driver/actors_typed_messages_test.go
+<cannot send borrowed view across actor boundary; use .copy()
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+:compiler/driver/atomic_target_diagnostics_test.go
+<linux-x86 unsupported atomic width 64 bits (max=32)
+>linux-x86 atomic load (64-bit): unsupported atomic width 64 bits
+:compiler/driver/compiler_core_runtime_test.go
+<cannot compare 'A' and 'B'
+>type mismatch
+<duplicate enum case 'red'
+>duplicate case
+<match pattern type mismatch
+>expected identifier
+<type mismatch: expected 'i32', got 'bool'
+>type mismatch
+<unknown enum case 'blue'
+>unknown case
+:compiler/driver/compiler_interface_only_callable_test.go
+<call to throwing function 'holder.cb' requires try
+>throwing call requires try or catch
+<call to throwing function 'local' requires try
+>throwing call requires try or catch
+<callback function symbol 'holder.cb' throws type mismatch: expected '', got 'lib.callbacks.Boom'
+>function signature mismatch
+<callback function symbol 'local' throws type mismatch: expected '', got 'lib.callbacks.Boom'
+>function signature mismatch
+<function-typed parameter 'f' cannot be stored in global function-typed value 'cb'
+>function parameter cannot escape to a global
+:compiler/driver/compiler_interface_only_region_test.go
+<slice from scoped island cannot escape
+>cannot store an island view in an outer binding
+:compiler/driver/compiler_interface_only_resources_test.go
+<invalid .t4i hash
+>T4I content hash mismatch
+<missing implementation object for interface module 'math.core'
+>each imported T4I requires exactly one --link-object
+:compiler/driver/compiler_language_world_test.go
+<duplicate import 'engine.render'
+>duplicate import path
+<duplicate module 'engine.render'
+>module name differs from import path
+<import alias 'math' conflicts with declaration 'math'
+>import alias conflicts with declaration
+<import cycle detected at 'mod.a'
+>circular import
+<load module 'engine.missing'
+>cannot open module engine.missing
+:compiler/driver/compiler_memory_auto_collection_product_test.go
+<collection element take requires consume, inout, or local ownership
+>collection replacement requires an owned allocation
+:compiler/driver/compiler_test.go
+<carries 1 payload value(s); use 'Result.ok(value1)'
+>expected (
+<enum pattern type mismatch
+>case belongs to another enum
+<expects 1 payload argument
+>unknown identifier
+<has no payload; use 'Color.red'
+>empty enum case takes no arguments
+<has no payload; use 'Result.empty'
+>expected :
+<match expression case type mismatch
+>type mismatch
+<match expression must be exhaustive
+>non-exhaustive match
+<must end with return
+>non-exhaustive match leaves a missing return
+<out of scope
+>unknown identifier
+<pattern expects 2 binding(s), got 1
+>expected ,
+<payload 1 expects 'i32', got 'str'
+>type mismatch
+<requires payload arguments
+>expected (
+:compiler/driver/distributed_actor_runtime_test.go
+<distributed actors runtime not supported on macos-x64
+>distributed actors require the Linux relay
+<distributed actors runtime not supported on windows-x64
+>distributed actors require the Linux relay
+:compiler/driver/ffi_target_diagnostics_test.go
+<aggregate C ABI is not supported on linux-x86
+>i386 foreign boundary requires plain scalar types
+<exported function 'ffi_make_pair'
+>i386 foreign boundary requires plain scalar types
+<exported function 'ffi_pair'
+>i386 foreign boundary requires plain scalar types
+<i386 pointer C ABI boundary is not verified on linux-x86
+>unsupported C export: exported function 'ffi_callback_param' parameter 'cb' type 'fnptr' requires t
++ he i386 pointer C ABI boundary
+<native-int/codegen support
+>unknown identifier
+<not supported in source-level Tetra yet
+>unknown identifier
+<parameter 'p'
+>i386 foreign boundary requires plain scalar types
+<return type 'Pair'
+>i386 foreign boundary requires plain scalar types
+<target-layout scalar type 'native_int'
+>target-layout scalar type not supported in source-level Tetra yet; requires native-int/codegen supp
++ ort
+<target-layout scalar type 'nullable_ptr'
+>unknown identifier
+<target-layout scalar type 'rawptr'
+>unknown identifier
+<target-layout scalar type 'ref'
+>unknown identifier
+<target-layout scalar type 'size_t'
+>target-layout scalar type not supported in source-level Tetra yet; requires native-int/codegen supp
++ ort
+<target-layout scalar type 'uint'
+>target-layout scalar type not supported in source-level Tetra yet; requires native-int/codegen supp
++ ort
+<type 'Pair'
+>i386 foreign boundary requires plain scalar types
+:compiler/driver/filesystem_runtime_test.go
+<filesystem runtime not supported on macos-x64
+>scoped I/O requires Linux
+<filesystem runtime not supported on windows-x64
+>scoped I/O requires Linux
+:compiler/driver/memory_drop_e2e_test.go
+<uses effect 'mem' and cannot cross task boundary
+>worker effects cannot cross actor boundary
+:compiler/driver/net_runtime_target_smoke_test.go
+<networking runtime not supported on macos-x64
+>scoped I/O requires Linux
+<networking runtime not supported on windows-x64
+>scoped I/O requires Linux
+:compiler/driver/surface_runtime_test.go
+<surface runtime not supported on macos-x64
+>headless Surface requires Linux x64
+<surface runtime not supported on windows-x64
+>headless Surface requires Linux x64
+<unknown function 'lib.core.morph.theme_dark'
+>unknown identifier
+:compiler/driver/t4i_release_contracts_test.go
+<owned slice return mixes owned allocation and borrowed authority
+>borrowed slice return requires '-> borrow []u8' or '.copy()'
+<public generic function 'produce' owned []u8 return is not proven; return a direct exact owned allo
++ cation source
+>public generic owned return is not proven
+:compiler/driver/vector_types_test.go
+<exceeds i8 range
+>vector lane literal out of range
+<has 2 lanes, expected 3
+>vector lane count mismatch
+:compiler/frontend/module/loader_test.go
+<duplicate import 'engine.math'
+>duplicate import path
+<import cycle detected at 'mod.a'
+>circular import
+<invalid .t4i hash
+>T4I content hash mismatch
+<module declaration 'engine.wrong' does not match import 'engine.math'
+>module name differs from import path
+:compiler/frontend/syntax/extern_test.go
+<expected comma
+>expected ,
+<expected extern
+>expected func
+<unsupported calling convention
+>expected "C"
+:compiler/frontend/syntax/integer_literal_test.go
+<exceeds UINT64_MAX
+>integer outside 64-bit range
+<invalid binary digit
+>invalid integer digit
+<invalid hexadecimal digit
+>invalid integer digit
+<invalid integer literal suffix
+>unknown integer suffix
+<prefix must be lowercase 0x or 0b
+>invalid integer digit
+<requires at least one binary digit
+>missing integer digits
+<requires at least one hexadecimal digit
+>missing integer digits
+<suffix must be lowercase i64
+>invalid integer digit
+<suffix must be lowercase u32
+>invalid integer digit
+:compiler/frontend/syntax/parser_capsule_structs_test.go
+<exceeds UINT64_MAX
+>integer outside 64-bit range
+<global var requires an explicit type annotation
+>expected :
+:compiler/frontend/syntax/parser_closures_test.go
+<expected -> or :, got identifier
+>expected closure result type
+<expected {, got ;
+>expected :
+:compiler/frontend/syntax/parser_flow_test.go
+<capsule requires at least one metadata entry
+>expected :
+<expected indented block
+>expected function body
+:compiler/frontend/syntax/parser_patterns_test.go
+<enum payload declaration does not allow a trailing comma
+>expected identifier
+<enum payload list must contain at least one type
+>expected identifier
+:compiler/frontend/syntax/parser_test.go
+<actor declarations do not support nested state blocks yet
+>actor declarations currently support state fields and func methods only
+<actor declarations do not support self members yet
+>actor declarations currently support state fields and func methods only
+<actor methods do not support explicit self parameters yet
+>actor methods do not support explicit self parameters
+<actor state fields must use 'val' or 'const'
+>actor declarations currently support state fields and func methods only
+<expected ->, got identifier
+>expected ->
+<expected return type after `borrow`
+>expected identifier
+<function type parameter list does not allow a trailing comma
+>expected identifier
+<import must appear before declarations
+>expected declaration
+<module must appear before declarations
+>expected declaration
+<ownership marker 'borrow' must be followed by a parameter type
+>expected identifier
+<ownership marker 'consume' must be followed by a parameter type
+>expected identifier
+<ownership marker 'inout' cannot follow ownership marker 'borrow'
+>expected ,
+<planned feature 'class declarations' is not implemented in the Tetra v1.0 profile
+>expected declaration
+<planned feature 'interface declarations' is not implemented in the Tetra v1.0 profile
+>expected declaration
+<planned feature 'macro declarations' is not implemented in the Tetra v1.0 profile
+>expected declaration
+<planned feature 'trait declarations' is not implemented in the Tetra v1.0 profile
+>expected declaration
+<semantic clauses are not allowed in function types
+>expected ,
+:compiler/frontend/syntax/shader_test.go
+<duplicate @shader
+>expected workgroup_size
+<invalid attributes on a global
+>expected func
+<requires @shader(compute)
+>expected shader
+:compiler/ir/plir/guarded_sum_test.go
+<used after replacement
+>use after move: local 'box' has no disjoint-owner proof
+<used after replacement
+>use after move: local 'held' has no disjoint-owner proof
+:compiler/sema/semantics/aggregate_collection_field_test.go
+<borrow result requires caller storage from a borrow or inout parameter
+>borrowed slice return requires caller-visible borrow source
+:compiler/sema/semantics/array_mvp_test.go
+<runtime system messages cannot be sent through the ordinary actor mailbox
+>actor payload requires a sendable value
+<runtime-owned actor handle 'actor.monitor' cannot be constructed
+>unknown identifier
+<runtime-owned actor handle 'actor.system_recv_raw' cannot be constructed
+>missing actor runtime
+<uses effect 'runtime' but does not declare it
+>missing uses effect
+:compiler/sema/semantics/async_owned_suspension_test.go
+<ASYNCV2001
+>async calls must be awaited
+<ASYNCV2001
+>await requires async context
+<ASYNCV2001
+>borrowed view 'view' cannot be used after await suspension
+<await is only allowed in async functions
+>await requires async context
+<requires await
+>async calls must be awaited
+<task_spawn_i32 target must be synchronous
+>expected a synchronous entry with no parameters
+:compiler/sema/semantics/c_ffi_test.go
+<cannot use ownership markers
+>unsupported C parameter
+<link
+>missing uses effect
+<not a scalar, pointer, or repr(C)
+>unsupported C parameter
+<requires an unsafe block
+>expected an external static in unsafe x64 code
+<requires an unsafe block
+>external call requires unsafe
+:compiler/sema/semantics/closure_aggregate_test.go
+<borrowed by live closure result
+>use after move: cannot use consumed value 'view'
+<dropped or consumed
+>use after move: cannot use consumed value 'f'
+<whole-aggregate consuming transfer
+>borrowed callback cannot escape via return
+<whole-root entry proof
+>managed callback requires an explicit callback parameter
+:compiler/sema/semantics/closure_capture_collection_test.go
+<capture 'xs' has no source lifetime proof after drop of 'xs'
+>use after move: cannot use consumed value 'xs'
+<capture 'xs' has no source lifetime proof after resource reassignment of 'xs'
+>capture requires a unique immutable owner
+<capture 'xs' was consumed by a managed closure
+>capture requires a unique immutable owner
+<capture 'xs' was consumed by a managed closure
+>use after move: cannot use consumed value 'xs'
+<collection element take requires consume, inout, or local ownership
+>collection element requires consume, inout or local ownership
+<managed closure capture 'xs' with owned elements cannot share an environment with resource capture
++  'data'
+>capture requires a unique immutable owner
+<managed closure capture 'xs' with owned elements cannot share an environment with resource capture
++  't'
+>capture requires a unique immutable owner
+<managed closure capture 'xs' with owned elements in a throwing function or closure requires an unwi
++ nd release proof
+>capture requires a unique immutable owner
+<managed closure parameter 'f' requires explicit borrow or consume
+>managed callback requires whole-root transfer
+<owned capture 'xs' in a loop requires a source born in that iteration
+>cannot use consumed value 'xs' on the next iteration: cannot consume an outer owner in a repeated b
++ lock
+<owned capture 'xs' in a loop requires a source born in that iteration
+>capture requires a unique immutable owner
+:compiler/sema/semantics/closure_collection_leafless_test.go
+<enum collection take requires a locally initialized stable slot
+>collection element is already empty
+:compiler/sema/semantics/closure_collection_put_test.go
+<enum collection take requires a locally initialized stable slot
+>collection element is already empty
+<managed closure 'callback' was dropped or consumed
+>use after move: cannot use consumed value 'callback'
+:compiler/sema/semantics/closure_environment_test.go
+<borrow
+>use after move: cannot use consumed value 'f'
+<borrow
+>use after move: cannot use consumed value 'view'
+<borrowed by a live managed closure
+>use after move: cannot use consumed value 'f'
+<dropped or consumed
+>use after move: cannot use consumed value 'f'
+<environment born in that iteration
+>cannot use consumed value 'f' on the next iteration: cannot consume an outer owner in a repeated bl
++ ock
+<opaque
+>no fields on scalar
+<owned allocation authority
+>cannot drop a borrowed slice
+<parameter count mismatch
+>function signature mismatch
+<per-field call proof
+>borrowed local 'view' cannot escape via function capture
+<resource reassignment
+>use after move: cannot use consumed value 'view'
+<source born in that iteration
+>cannot use consumed value 'data' on the next iteration: cannot consume an outer owner in a repeated
++  block
+<uses effect 'mem'
+>missing uses effect
+:compiler/sema/semantics/closure_erased_test.go
+<borrowed by live closure result
+>use after move: cannot use consumed value 'view'
+<frame-owned environment
+>borrowed slice return requires caller-visible borrow source
+<iteration lifetime proof
+>cannot use consumed value 'data' on the next iteration: cannot consume an outer owner in a repeated
++  block
+<private function 'lib.callbacks.hidden'
+>private declaration
+:compiler/sema/semantics/closure_remaining_test.go
+<Island element release proof
+>function-typed storage 'callback' captures unsupported local 'owner' of type 'island': cannot captu
++ re an island
+<needs a proved owned source or borrowed source
+>capture requires a unique immutable owner
+<needs a proved owned source or borrowed source
+>capture requires a unique owner
+<requires a proved owned environment
+>a borrowed closure cannot escape
+:compiler/sema/semantics/collection_enum_residue_part2_test.go
+<after consume
+>use after move: cannot use consumed value 'bytes'
+<after consume
+>use after move: cannot use consumed value 'payload'
+:compiler/sema/semantics/collection_enum_residue_test.go
+<after consume
+>collection record contains aliased fields
+<locally initialized stable slot
+>collection element requires consume, inout or local ownership
+:compiler/sema/semantics/collection_enum_source_test.go
+<after
+>unaliased collection ownership required: 'a' borrows a collection element
+<cyclic
+>collection release depth limit
+<locally initialized stable slot
+>collection element is already empty
+<locally initialized stable slot
+>collection element take requires a stable index
+<locally initialized stable slot
+>read requires an initialized collection slot
+<restored
+>collection element may alias a taken index
+<used after
+>use after move: cannot use consumed value 'bytes'
+<used after consume
+>use after move: cannot use consumed value 'first'
+:compiler/sema/semantics/collection_enum_struct_carrier_test.go
+<collection element take requires unaliased collection ownership
+>collection element must be restored before moving collection
+<nested collection index requires a locally initialized stable slot
+>collection element is already empty
+:compiler/sema/semantics/collection_nested_consumed_observation_test.go
+<used after consume
+>use after move: cannot use consumed value 'maybe'
+<used after consume
+>use after move: cannot use consumed value 'middle'
+:compiler/sema/semantics/collection_nested_match_test.go
+<locally initialized stable slot
+>collection element is already empty
+:compiler/sema/semantics/collection_nested_source_test.go
+<locally initialized stable slot
+>read requires an initialized collection slot
+<used after consume
+>use after move: cannot use consumed value 'outer'
+:compiler/sema/semantics/collection_optional_source_test.go
+<put while a payload view is active
+>unaliased collection ownership required: 'view' borrows a collection element
+<read requires an initialized stable slot
+>read requires an initialized collection slot
+<used after consume
+>cannot use consumed value 'empty' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+<used after consume
+>use after move: cannot use consumed value 'empty'
+:compiler/sema/semantics/collection_ownership_flow_test.go
+<collection element take requires consume, inout, or local ownership
+>collection replacement requires an owned allocation
+:compiler/sema/semantics/collection_ownership_test.go
+<collection element is already empty
+>unaliased collection ownership required: 'first' borrows a collection element
+<collection element take requires consume, inout, or local ownership
+>collection element requires consume, inout or local ownership
+<collection element take requires consume, inout, or local ownership
+>collection replacement requires an owned allocation
+<collection element take requires unaliased collection ownership
+>unaliased collection ownership required: 'ys' borrows a collection element
+<inout collection element must be restored on every exit
+>collection element may alias a taken index
+:compiler/sema/semantics/collection_take_slot_move_test.go
+<must be restored on every exit
+>collection element is already empty
+:compiler/sema/semantics/conditional_deferred_owned_slice_test.go
+<already scheduled for drop by defer
+>deferred cleanup would reuse a finalized resource
+<defer cleanup captures value 'bytes'
+>deferred cleanup would reuse a finalized resource
+<defer cleanup captures value 'bytes'
+>deferred cleanup would use a moved value
+<unconditional top-level cleanup
+>deferred cleanup must drop the same owner in both branches
+<unconditional top-level cleanup
+>use after move: cannot use consumed value 'bytes'
+:compiler/sema/semantics/distributed_actor_runtime_test.go
+<uses effect 'runtime'
+>missing uses effect
+:compiler/sema/semantics/ergonomics_test.go
+<guard else block must exit
+>expect requires a test body
+<match expression case type mismatch
+>type mismatch
+<missing argument 'x'
+>missing required argument
+<out of scope
+>unknown identifier
+<return type mismatch
+>integer outside its declared range
+<return type mismatch
+>type mismatch
+:compiler/sema/semantics/generic_callback_test.go
+<parameter 1 ownership mismatch
+>function signature mismatch: parameter ownership
+:compiler/sema/semantics/generic_pointer_test.go
+<u32 vs i32
+>type mismatch
+:compiler/sema/semantics/generic_scalar_slice_test.go
+<borrow result requires caller storage
+>borrowed slice return requires caller-visible borrow source
+:compiler/sema/semantics/global_owned_entry_test.go
+<a process root cannot move into an aggregate
+>process root requires a declared borrow or inout parameter
+<collection put requires a named owned element with checked transfer authority
+>owned global index requires a pure expression
+<release lifecycle unsupported: control flow
+>global producer requires scalar or borrowed String inputs
+<release lifecycle unsupported: control flow
+>global producer requires scalar or borrowed inputs
+<release lifecycle unsupported: control flow
+>owned global requires a direct producer
+<reserved global replace name prefix
+>reserved global replacement name
+:compiler/sema/semantics/global_owned_process_roots_test.go
+<Task and actor access to owned globals is unsupported
+>indirect or exported access to owned global
+<Task, actor and callback access to owned globals is unsupported
+>indirect or exported access to owned global
+<a process root cannot be moved, returned or explicitly released
+>cannot drop a process root
+<a process root cannot be moved, returned or explicitly released
+>process root cannot escape via a local alias
+<a process-root argument requires a declared borrow or inout parameter
+>cannot move borrowed or global storage
+<collection put requires a named owned element with checked transfer authority
+>owned global index requires a pure expression
+<collection put requires a named owned element with transfer authority
+>owned fixed record put requires checked transfer authority
+<exported, generic, extension or throwing boundary
+>indirect or exported access to owned global
+<global 'storage' is immutable
+>owned global is immutable
+<global callback access to owned globals is unsupported
+>indirect or exported access to owned global
+<initializer call 'length' reads global 'second' before its initialization
+>global read before initialization
+<reads global 'second' before its initialization
+>global read before initialization
+<recursive entry calls cannot own process roots
+>recursive entry cannot own globals
+:compiler/sema/semantics/global_owned_residue_test.go
+<disjoint-owner proof
+>global String replacement requires an owned local
+<disjoint-owner proof
+>use after move: cannot use consumed value 'next'
+<exact fixed array type
+>fixed collection requires a matching constant allocation
+<exact length
+>fixed collection requires a matching constant allocation
+:compiler/sema/semantics/global_owned_writeback_test.go
+<cannot assign to val 'storage'
+>assignment to read-only binding
+<cannot be moved
+>borrowed value cannot escape via global assignment to 'storage'
+<cannot be moved
+>process root cannot escape via a local alias
+:compiler/sema/semantics/heap_enum_frame_v10c_test.go
+<consumed
+>use after move: local 'a' has no disjoint-owner proof
+:compiler/sema/semantics/interprocedural_selective_enum_test.go
+<selective import 'run' cannot be used as a namespace
+>unknown method
+:compiler/sema/semantics/island_aggregate_release_test.go
+<cannot use consumed value 'owner'
+>island owner occurs in more than one field
+<dropped resource
+>use after move: cannot use consumed value 'box'
+<explicit consume ownership
+>cannot move borrowed or global storage
+:compiler/sema/semantics/island_aggregate_return_test.go
+<cannot escape via return
+>arena value cannot escape
+:compiler/sema/semantics/island_borrowed_aggregate_make_test.go
+<borrow result requires caller storage from a borrow or inout parameter
+>arena value cannot escape
+<borrowed slice return requires '-> borrow []u8' or '.copy()'
+>arena value cannot escape
+:compiler/sema/semantics/island_borrowed_make_test.go
+<borrow result requires caller storage from a borrow or inout parameter
+>arena value cannot escape
+<borrowed slice return requires '-> borrow []u8' or '.copy()'
+>arena value cannot escape
+<borrowed value derived from 'owner' cannot be consumed by 'core.island_reset'
+>drop requires a unique owned island
+:compiler/sema/semantics/island_conditional_return_test.go
+<cannot escape via return
+>arena value cannot escape
+<consumed value
+>cannot use dropped resource 'value.$elem'
+:compiler/sema/semantics/island_mixed_result_test.go
+<consumed value
+>use after move: local 'bytes' has no disjoint-owner proof
+<dropped resource
+>use after move: local 'bytes' has no disjoint-owner proof
+:compiler/sema/semantics/island_nested_release_test.go
+<dropped resource
+>use after move: cannot use consumed value 'value'
+:compiler/sema/semantics/island_return_test.go
+<borrow
+>drop requires a unique owned island
+<cannot escape via return
+>arena value cannot escape
+:compiler/sema/semantics/island_source_test.go
+<cannot compare
+>invalid binary operands
+:compiler/sema/semantics/island_sum_release_test.go
+<consumed value
+>cannot use dropped resource 'owner': cannot use dropped island resource through any alias
+<dropped resource
+>use after move: cannot use consumed value 'value'
+:compiler/sema/semantics/layout_repr_test.go
+<default Tetra layout is compiler-owned
+>exported records require explicit repr(C)
+<exported function 'ffi_pair'
+>exported records require explicit repr(C)
+<parameter 'pair'
+>exported records require explicit repr(C)
+<requires explicit repr(C)
+>exported records require explicit repr(C)
+<type 'Pair'
+>exported records require explicit repr(C)
+:compiler/sema/semantics/layout_test.go
+<cannot write through a *const pointer
+>expected a mutable pointer for write
+<does not fit in 4 bits
+>packed field value does not fit
+<exceeds 8-bit storage
+>packed field exceeds storage
+<invalid pointee
+>unknown identifier
+<raw pointer casts require an unsafe block
+>pointer cast requires unsafe scalar operands
+<raw pointer read requires an unsafe block
+>pointer operation requires unsafe
+<requires a power of two
+>expected a power-of-two alignment
+<union field access requires an unsafe block
+>union field access requires unsafe
+:compiler/sema/semantics/match_expr_inference_test.go
+<match expression case type mismatch
+>type mismatch
+:compiler/sema/semantics/optional_payload_view_test.go
+<at payload-view.tetra:
+>deferred cleanup would use a moved value
+<at payload-view.tetra:
+>use after move: local 'view' has no disjoint-owner proof
+<owner 'o'
+>deferred cleanup would use a moved value
+<owner 'o'
+>use after move: local 'view' has no disjoint-owner proof
+<payload view 'returned' is used after replacement of owner 'maybe'
+>replacement borrows the old owner
+<payload view 'returned' is used after replacement of owner 'maybe'
+>use after move: local 'returned' has no disjoint-owner proof
+<payload view 'view' is used after replacement
+>deferred cleanup would use a moved value
+<payload view 'view' is used after replacement
+>use after move: local 'view' has no disjoint-owner proof
+:compiler/sema/semantics/owned_slice_release_proven_non_cleanup_aggregate_leaves_do_test.go
+<owned slice return mixes owned allocation and borrowed authority
+>borrowed slice return requires '-> borrow []u8' or '.copy()'
+:compiler/sema/semantics/owned_slice_release_test.go
+<already scheduled for drop by defer
+>deferred cleanup would reuse a finalized resource
+<consume parameter of 'sink' requires owned allocation authority for 'bytes'
+>cannot consume an island view without its owner
+<defer cleanup captures value 'box.bytes'
+>deferred cleanup would reuse a finalized resource
+<defer cleanup captures value 'bytes'
+>deferred cleanup would reuse a finalized resource
+<defer cleanup captures value 'bytes'
+>deferred cleanup would use a moved value
+<owned allocation
+>cannot drop a borrowed island view
+<owned allocation
+>cannot drop a borrowed slice
+<owned allocation drop in defer must be an unconditional top-level cleanup
+>deferred cleanup must drop the same owner in both branches
+<owned slice global store to 'stored' is unsupported
+>use after move: cannot use consumed value 'source'
+<owned slice inout assignment to 'out' is unsupported
+>use after move: cannot use consumed value 'source'
+<owned slice overwrite would retain a borrow from the released allocation
+>overwrite would retain a borrow of the old allocation
+<requires owned allocation authority for 'bytes'
+>cannot consume an island view without its owner
+:compiler/sema/semantics/owned_string_concat_test.go
+<arithmetic operators require
+>String addition requires distinct bindings
+<arithmetic operators require i32/u8
+>String addition cannot read an inout binding
+<arithmetic operators require i32/u8
+>String addition requires distinct bindings
+<duplicate local 'a'
+>duplicate local
+<is used after release
+>use after move: cannot use consumed value 'a'
+<owned String rvalue requires an ownership target
+>String addition requires distinct bindings
+:compiler/sema/semantics/region_ownership_test.go
+<may have been consumed after ownership join
+>cannot use consumed value 'pair.left' on the next iteration: cannot consume an outer owner in a rep
++ eated block
+<may have been consumed after ownership join
+>cannot use consumed value 'value' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'pair.left'
+<pair.right
+>use after move: cannot use consumed value 'pair'
+:compiler/sema/semantics/reinit_after_move_test.go
+<cannot use consumed value 'a'
+>use after move: reinitialization requires an owned local
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'a'
+:compiler/sema/semantics/release_lifecycle_dataflow_test.go
+<owned allocation 'a' is released twice
+>use after move: cannot use consumed value 'a'
+<owned allocation 'a' is used after release
+>use after move: cannot use consumed value 'a'
+<owned allocation 'box.bytes' is released twice
+>use after move: cannot use consumed value 'box.bytes'
+<owned allocation 'box.bytes' is used after release
+>use after move: cannot use consumed value 'box.bytes'
+<owned allocation 'initial' is used after release
+>use after move: cannot use consumed value 'replacement'
+:compiler/sema/semantics/resolution_epic04_test.go
+<duplicate parameter 'x'
+>duplicate parameter
+:compiler/sema/semantics/semantics_suite_test.go
+<E_ACTOR_SENDABLE_V1 at $.memory
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.raw
+>actor state requires a bounded, inline sendable value
+<actor state field 'count' initializer must be a compile-time constant Int/Bool expression
+>unknown identifier
+<restricted to the compiler-owned scoped Surface presenter
+>frame mapping requires a scoped Surface presenter
+:compiler/sema/semantics/string_byte_view_test.go
+<only allowed in unsafe blocks
+>unchecked string requires unsafe
+:compiler/tests/callables/globals/function_typed_callable_global_value_test.go
+<function-typed global 'cb' initializer must be a same-module named function symbol for the supporte
++ d fnptr ABI
+>type mismatch
+<function-typed global 'cb' initializer must be an imported public function symbol for the supported
++  fnptr ABI
+>type mismatch
+<function-typed global 'cb' must be initialized with a direct named function symbol or closure liter
++ al for the supported fnptr ABI
+>type mismatch
+:compiler/tests/callables/globals/function_typed_callable_imported_global_test.go
+<imported mutable function-typed global 'math.cb' cannot be called directly across module boundary;
++  cross-module mutable global-data ABI is not available, expose a module-local function wrapper or
++  immutable public function-typed global
+>imported mutable function-typed global requires a local wrapper
+<imported mutable function-typed global 'math.cb' cannot be used across module boundary; cross-modul
++ e mutable global-data ABI is not available, expose a module-local function wrapper or immutable pu
++ blic function-typed global
+>imported mutable function-typed global requires a local wrapper
+:compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go
+<call to throwing function 'cb' requires try
+>throwing call requires try or catch
+<call to throwing function 'holder.cb' requires try
+>throwing call requires try or catch
+<call to throwing function 'risky' requires try
+>throwing call requires try or catch
+<callback argument 'closure literal' captures local 'base'; generic closure captures are not support
++ ed by the production fnptr ABI; use a non-generic closure or pass captured state explicitly
+>generic closures cannot capture locals
+<callback argument 'closure literal' captures unsupported local 'box' of type 'PtrBox'; only immutab
++ le local Int/Bool/String, simple struct, enum, and optional captures without ptr/resource fields a
++ re supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<callback argument 'closure literal' captures unsupported local 'box' of type 'app.main.PtrBox'; onl
++ y immutable local Int/Bool/String, simple struct, enum, and optional captures without ptr/resource
++  fields are supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<callback argument 'closure literal' parameter count mismatch: expected 1, got 0
+>function signature mismatch
+<callback argument 'closure literal' parameter count mismatch: expected 1, got 2
+>function signature mismatch
+<callback argument 'closure literal' throws type mismatch: expected '', got 'Boom'
+>function signature mismatch
+<callback argument for 'apply' must be a supported fnptr source: closure literal, function-typed loc
++ al/global/struct field, direct named function/closure symbol, or function-typed return call
+>type mismatch
+<callback function symbol 'as_bool' parameter 1 type mismatch: expected 'i32', got 'bool'
+>function signature mismatch
+<callback function symbol 'truthy' return type mismatch: expected 'i32', got 'bool'
+>function signature mismatch
+<cannot infer generic argument 'T' for function-typed local 'f'
+>unresolved type argument
+<cannot mix labeled and unlabeled arguments in callback 'cb'
+>cannot mix labeled and unlabeled callback arguments
+<cannot mix labeled and unlabeled arguments in function-typed callback 'f'
+>cannot mix labeled and unlabeled callback arguments
+<cannot mix labeled and unlabeled arguments in function-typed struct field call 'holder.cb'
+>cannot mix labeled and unlabeled callback arguments
+<consume argument for function-typed global call 'cb' must be a local value
+>consume argument must be a local value
+<escaped function value captures local 'box' of type 'PtrBox'; pointer or resource captures require
++  an explicit ownership transfer model
+>cannot capture an island, raw pointer, private value or resource
+<explicit type arguments are not supported for function-typed callback 'f'; function-typed dispatch
++  uses a monomorphic fnptr ABI, so remove explicit type arguments
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed enum payload call 'cb'; function-typed
++  dispatch uses a monomorphic fnptr ABI, so remove explicit type arguments
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed global call 'cb'; function-typed dispa
++ tch uses a monomorphic fnptr ABI, so remove explicit type arguments
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed struct field call 'holder.cb'; functio
++ n-typed dispatch uses a monomorphic fnptr ABI, so remove explicit type arguments
+>explicit type arguments cannot specialize a function value
+<function value 'f' cannot escape outside the supported fnptr ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<function-typed assignment to 'cb' throws type mismatch: expected 'Boom', got 'Crash'
+>function signature mismatch
+<function-typed assignment to 'f' initializer call 'pick' must resolve to a function-typed return fo
++ r the supported fnptr ABI
+>unknown function 'pick'
+<function-typed assignment to 'f' must use a supported fnptr source: closure literal, function-typed
++  local/global/struct field, direct named function/closure symbol, or function-typed return call
+>type mismatch
+<function-typed enum payload 'MaybeCallback.some[1]' initializer must be a supported fnptr source: c
++ losure literal, function-typed local/global/struct field, direct named function/closure symbol, or
++  function-typed return call
+>type mismatch
+<function-typed local 'f' initializer call 'pick' must resolve to a function-typed return for the su
++ pported fnptr ABI
+>unknown function 'pick'
+<function-typed local 'f' initializer must be a symbol-backed function value, target-set-backed func
++ tion value, direct named function symbol, or closure literal for the supported fnptr ABI
+>type mismatch
+<function-typed local 'f' parameter count mismatch: expected 1, got 2
+>function signature mismatch
+<function-typed local 'f' throws type mismatch: expected '', got 'Boom'
+>function signature mismatch
+<function-typed return 'closure literal' captures unsupported local 'box' of type 'PtrBox'; only imm
++ utable local Int/Bool/String, simple struct, enum, and optional captures without ptr/resource fiel
++ ds are supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'MaybeCallback.some[1]' captures unsupported local 'box' of type 'PtrBox'; o
++ nly immutable local Int/Bool/String, simple struct, enum, and optional captures without ptr/resour
++ ce fields are supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'f' captures unsupported local 'box' of type 'PtrBox'; only immutable local
++  Int/Bool/String, simple struct, enum, and optional captures without ptr/resource fields are suppo
++ rted within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'holder.cb' captures unsupported local 'box' of type 'PtrBox'; only immutabl
++ e local Int/Bool/String, simple struct, enum, and optional captures without ptr/resource fields ar
++ e supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'holder.cb' captures unsupported local 'box' of type 'app.main.PtrBox'; only
++  immutable local Int/Bool/String, simple struct, enum, and optional captures without ptr/resource
++  fields are supported within the supported fnptr ABI
+>cannot capture an island, raw pointer, private value or resource
+<function-typed struct field 'holder.cb' initializer must be a supported fnptr source: closure liter
++ al, function-typed local/global/struct field, direct named function/closure symbol, or function-ty
++ ped return call
+>type mismatch
+<generic closure captures are not supported by the production fnptr ABI; use a non-generic closure o
++ r pass captured state explicitly
+>generic closures cannot capture locals
+<generic function symbol 'id' cannot be assigned to function-typed target 'f'; assignment fnptr ABI
++  requires a monomorphic target
+>a borrowed closure cannot escape
+<generic function symbol 'id' cannot initialize function-typed enum payload 'MaybeCallback.some[1]';
++  enum-payload fnptr ABI requires a monomorphic target
+>a borrowed closure cannot escape
+<generic function symbol 'id' cannot initialize function-typed struct field 'holder.cb'; struct-fiel
++ d fnptr ABI requires a monomorphic target
+>a borrowed closure cannot escape
+<inout argument 'a' aliases borrowed argument in function-typed enum payload call 'cb'
+>inout argument 'a' aliases borrowed argument in function-typed function-typed enum payload call 'cb
++ '
+<inout argument 'a' aliases borrowed argument in function-typed global call 'cb'
+>overlapping mutable borrow: aliases borrowed argument
+<inout argument 'a' aliases borrowed argument in function-typed struct field call 'holder.cb'
+>overlapping mutable borrow: aliases borrowed argument
+<returned function symbol 'risky' throws type mismatch: expected '', got 'Boom'
+>function signature mismatch
+<throwing function symbol 'risky' cannot be assigned to function-typed target 'f'; assignment fnptr
++  ABI requires the target's declared throws type to match
+>function signature mismatch
+<throwing function symbol 'risky' cannot initialize function-typed local 'f'; local fnptr ABI requir
++ es the declared throws type to match
+>function signature mismatch
+<type mismatch for callback 'cb' arg 1
+>type mismatch
+<type mismatch for function-typed callback 'f' arg 1
+>type mismatch
+<type mismatch for function-typed global call 'cb' arg 1
+>type mismatch
+<wrong argument count for callback 'cb'
+>unknown identifier
+<wrong argument count for function-typed callback 'f'
+>unknown identifier
+<wrong argument count for function-typed enum payload call 'cb'
+>unknown identifier
+<wrong argument count for function-typed global call 'cb'
+>unknown identifier
+<wrong argument count for function-typed struct field call 'holder.cb'
+>unknown identifier
+:compiler/tests/ffi/system_link_test.go
+<authenticated
+>debug and runtime object inputs require the internal linker
+:compiler/tests/frontend/diagnostics_test.go
+<import alias 'math' conflicts with declaration 'math'
+>import alias conflicts with declaration
+:compiler/tests/frontend/integer_literal_format_test.go
+<exceeds UINT64_MAX
+>integer outside 64-bit range
+<suffix must be lowercase i64
+>invalid integer digit
+:compiler/tests/lowering/emit_object_test.go
+<duplicate @export name
+>duplicate native export
+:compiler/tests/memory/aggregate_collection_field_test.go
+<aggregate with a collection field cannot be returned, thrown or consumed
+>actor message needs a plain slice element
+<array element types are not supported yet
+>actor message needs a plain slice element
+<borrowed return of a collection must borrow from a parameter (return type 'Bag' holds '[][]u8'; 'ba
++ g' is a local of this frame)
+>borrowed return must derive from a borrowed parameter
+<borrowed return of a collection must borrow from a parameter (return type 'Bag' holds '[][]u8'; 'c'
++  is a local of this frame)
+>cannot replace a borrowed collection
+<borrowed return of a collection must borrow from a parameter (return type '[][]u8' holds '[][]u8';
++  'xs' is a local of this frame)
+>borrowed slice return requires caller-visible borrow source
+<deferred body observes a collection element that is still taken at this exit
+>deferred cleanup would use a moved value
+<owned allocation 'xs' is released twice
+>use after move: cannot use consumed value 'xs'
+<owned allocation 'xs' is used after release (cannot use consumed value 'xs'
+>use after move: cannot use consumed value 'xs'
+<owned allocation 'xs' is used after release (cannot use consumed value 'xs'
+>use after move: reinitialization requires an owned local
+:compiler/tests/memory/aggregate_release_lifecycle_non_owning_aggregate_producer_source_v_test.go
+<drop requires owned allocation authority
+>cannot drop a borrowed slice
+:compiler/tests/memory/aggregate_release_lifecycle_test.go
+<drop requires owned allocation authority, got '[]u8'
+>cannot drop a borrowed slice
+<duplicate local 's'
+>duplicate local
+<owned allocation 'b.data' is released twice
+>use after move: cannot use consumed value 'b.data'
+<owned allocation 'b.data' is used after release
+>use after move: cannot use consumed value 'b.data'
+<owned allocation 'box.bytes' is released twice
+>use after move: cannot use consumed value 'box.bytes'
+<owned allocation 'box.bytes' is used after release
+>cannot use consumed value 'maybe'
+<owned allocation 'box.bytes' is used after release
+>use after move: cannot use consumed value 'box.bytes'
+<owned allocation 's' is released twice
+>use after move: cannot use consumed value 's'
+<release lifecycle unsupported: aggregate transfer (aliased return leaves)
+>aggregate result contains aliased fields
+<return mixes region provenance for return.bytes
+>return mixes region provenance
+:compiler/tests/memory/borrow_return_frame_birth_test.go
+<borrow result requires caller storage
+>borrowed return must derive from a borrowed parameter
+<borrow result requires caller storage from a borrow or inout parameter
+>borrowed return must derive from a borrowed parameter
+<borrow result requires caller storage from a borrow or inout parameter
+>borrowed slice return requires caller-visible borrow source
+<borrowed return of a collection must borrow from a parameter
+>borrowed slice return requires caller-visible borrow source
+<mixes owned allocation and borrowed authority
+>borrowed local 'ys' cannot escape via return
+:compiler/tests/memory/closure_collection_kept_refusal_test.go
+<enum collection source 'holder' is used after consume
+>use after move: cannot use consumed value 'holder'
+<enum collection take requires a locally initialized stable slot
+>collection element is already empty
+:compiler/tests/memory/closure_collection_transport_test.go
+<cannot assign to val 'values'
+>assignment to read-only binding
+:compiler/tests/memory/closure_environment_test.go
+<captures unsupported local 'data'
+>capture has no supported release layout
+:compiler/tests/memory/collection_field_birth_test.go
+<collection created in a struct field cannot be moved out of the field
+>collection replacement requires an owned allocation
+<struct field that holds a collection created in place cannot be overwritten
+>cannot repair an owner after a move
+:compiler/tests/memory/collection_forms_test.go
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'a'
+:compiler/tests/memory/collection_optional_string_test.go
+<optional collection source 'a' is used after consume
+>use after move: cannot use consumed value 'a'
+:compiler/tests/memory/collection_release_test.go
+<array element types are not supported yet
+>unsupported slice element
+<array literal element type 'Box' requires managed storage
+>array literal requires plain elements
+<collection element access may alias a taken symbolic index
+>collection element may alias a taken index
+<collection element take requires unaliased collection ownership
+>use after move: cannot use consumed value 'bag'
+<global 'storage' has unsupported type '[2]Box'
+>invalid fixed array
+<inout collection element must be restored on every exit
+>collection element must be restored before moving collection
+<slice element type 'Box' is not supported
+>unsupported slice element
+:compiler/tests/memory/collection_take_test.go
+<collection element access may alias a taken symbolic index
+>collection element may alias a taken index
+<must be restored on every exit
+>collection element is already empty
+:compiler/tests/memory/conditional_consume_join_test.go
+<is used after release
+>use after move: cannot use consumed value 'xs'
+:compiler/tests/memory/consume_arg_temporary_test.go
+<aliases another consumed argument
+>resource 'xs' consumed more than once in this call
+<requires a direct owned result
+>cannot consume a borrowed slice
+:compiler/tests/memory/defer_release_test.go
+<before cleanup ran
+>deferred cleanup would use a moved value
+<is released twice
+>use after move: cannot use consumed value 'xs'
+<scheduled for drop by defer
+>deferred cleanup would use a moved value
+:compiler/tests/memory/generic_owned_instances_test.go
+<drop expects an owned value, got 'TextPacket'
+>drop expects an owned value
+:compiler/tests/memory/guarded_sum_test.go
+<used after replacement
+>use after move: local 'box' has no disjoint-owner proof
+<used after replacement
+>use after move: local 'held' has no disjoint-owner proof
+:compiler/tests/memory/inout_owned_slice_reassign_test.go
+<direct fresh slice producer
+>borrowed local 'xs' cannot escape via inout assignment to 'xs'
+<named local owner
+>borrowed value derived from 'xs' cannot be passed as inout to 'refresh'
+:compiler/tests/memory/memory_runtime_default_publication_linux_test.go
+<missing-contract.json
+>cannot read file within size limit
+:compiler/tests/memory/memory_runtime_default_selection_test.go
+<missing
+>unknown identifier
+:compiler/tests/memory/optional_reassign_loop_test.go
+<cannot use consumed value 'y'
+>use after move: local 'y' has no disjoint-owner proof
+<cannot use consumed value 'y.len'
+>replacement borrows the old owner
+<cannot use consumed value 'y.len'
+>use after move: local 'y' has no disjoint-owner proof
+<function 'work' must end with return
+>missing return
+:compiler/tests/memory/optional_root_slot_test.go
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'o'
+:compiler/tests/memory/optional_root_test.go
+<inout collection element must be restored on every exit
+>collection element may alias a taken index
+:compiler/tests/memory/owned_slice_throwing_control_flow_test.go
+<branch-born owned slice cannot leave its frame
+>borrowed field cannot escape via aggregate return: aggregate 'SliceBox' contains borrowed slice fie
++ ld 'bytes' that cannot escape through owned return
+:compiler/tests/memory/owned_string_aggregate_test.go
+<borrow result requires caller storage
+>borrowed return must derive from a borrowed parameter
+<owned String aggregate return requires owned authority
+>borrowed field cannot escape via aggregate return: borrowed local 'view' cannot escape via return
+<owned String constructor moves source 'text' more than once
+>use after move: cannot use consumed value 'text'
+:compiler/tests/memory/owned_string_completion_test.go
+<exact [2]String
+>array element type 'str' is not supported by this allocation
+<exact [3]String
+>array element type 'str' is not supported by this allocation
+<exact length
+>array element type 'str' is not supported by this allocation
+<headers are immutable
+>cannot assign to fixed-array internals ('ptr'/'len'); assign elements via index instead
+<raw pointer exposure
+>unknown field
+:compiler/tests/memory/owned_string_successor_test.go
+<exact [3]String
+>array element type 'str' is not supported by this allocation
+<exact length
+>array element type 'str' is not supported by this allocation
+:compiler/tests/memory/raw_ownership_api_test.go
+<'core.memrt_allocator' is only allowed in unsafe blocks
+>raw memory requires unsafe
+<actor state field 'stored' type 'raw.Allocation' is not supported
+>actor state requires a bounded, inline sendable value
+<actor state field 'stored' type 'raw.Allocation' is not supported
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.stored: forbidden A
++ ctor state
+<cannot be passed to non-borrow parameter 2 of 'core.store_ptr'
+>a raw allocation borrow cannot escape via store_ptr
+<cannot compare 'raw.Allocation' and 'raw.Allocation'
+>cannot move borrowed or global storage
+<cannot escape
+>type mismatch: raw pointer would outlive its allocation
+<cannot expose opaque
+>raw handle parameter requires borrow or consume
+<cannot use dropped resource 'allocation'
+>use after move: cannot use consumed value 'allocation'
+<closure capture 'allocator' has unsupported type 'raw.Allocator'
+>cannot capture an island, raw pointer, private value or resource
+<global 'stored' has unsupported type 'raw.Allocation'
+>raw handle cannot be global
+<raw Memory owner 'raw.Allocation' cannot be
+>raw handle cannot be stored in a record
+<raw Memory owner 'raw.Allocation' cannot be
+>raw handle cannot be stored in an enum
+<raw Memory owner 'raw.Allocation' cannot be
+>raw handles cannot be stored in optionals
+<raw Memory owner 'raw.Allocation' cannot be stored in async function 'bad'
+>raw handle cannot cross an async boundary
+<raw Memory owner 'raw.Allocation' cannot be stored in source-defined enum payload 'allocation'
+>raw handle cannot be stored in an enum
+<raw Memory owner 'raw.Allocator' cannot be stored in async function 'bad'
+>raw handles require a synchronous local scope
+<raw.Allocation
+>type mismatch
+<raw.Allocation
+>unknown identifier
+<raw.FreeResult cannot be transferred to another local
+>raw.FreeResult must be dropped or matched in its frame
+<raw.FreeResult may only be handled in the direct core.free_raw call frame
+>raw result cannot escape the core.free_raw frame
+<raw.FreeResult may only be handled in the direct core.free_raw call frame
+>raw.FreeResult may only be handled in the core.free_raw frame
+<raw.FreeResult rvalue requires a same-frame ownership target
+>raw result requires an ownership target
+<raw.FreeResult.rejected owner cannot escape or transfer from the core.free_raw call frame
+>a rejected owner may only be dropped or retried
+:compiler/tests/memory/raw_view_test.go
+<drop requires owned allocation authority
+>cannot drop a borrowed slice
+<return region does not match parameter
+>borrowed slice return requires '-> borrow []u8' or '.copy()'
+:compiler/tests/memory/reinit_after_move_test.go
+<cannot assign to val 'a'
+>assignment to read-only binding
+<cannot use consumed value 'a'
+>assignment to read-only binding
+<cannot use consumed value 'a'
+>use after move: reinitialization requires an owned local
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'a'
+:compiler/tests/memory/release_lifecycle_dataflow_test.go
+<owned allocation 'a' is released twice
+>use after move: cannot use consumed value 'a'
+<owned allocation 'a' is used after release
+>use after move: cannot use consumed value 'a'
+:compiler/tests/memory/send_typed_owned_test.go
+<cannot send borrowed view across actor boundary
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<cannot use consumed value 'msg.$case0.payload0'
+>use after move: cannot use consumed value 'msg'
+<collection
+>actor message needs a plain slice element
+<no exact owned source claim
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+:compiler/tests/memory/sum_payload_move_out_test.go
+<cannot use consumed value 'a.len'
+>use after move: cannot use consumed value 'a'
+<cannot use consumed value 'owner0.len'
+>use after move: cannot use consumed value 'owner0'
+<cannot use consumed value 'owner1.len'
+>use after move: cannot use consumed value 'owner1'
+<consume parameter of 'sink' requires owned allocation authority for 'x'
+>cannot consume a borrowed slice
+<drop requires owned allocation authority, got '[]u8'
+>cannot drop a borrowed slice
+<may have been consumed after ownership join
+>use after move: cannot use consumed value 'p.$case0.payload0'
+<owned allocation 'owner0' is used after release
+>use after move: cannot use consumed value 'owner0'
+<owned allocation 'x' is released twice
+>cannot use consumed value 'x' on the next iteration: cannot consume an outer owner in a repeated bl
++ ock
+<owned allocation 'x' is released twice
+>use after move: cannot use consumed value 'x'
+<owned allocation 'x' is used after release
+>use after move: cannot use consumed value 'x'
+<owned allocation 'y' is used after release
+>use after move: cannot use consumed value 'y'
+<requires owned allocation authority for 'a'
+>cannot consume a borrowed slice
+<requires owned allocation authority for 'y'
+>cannot consume a borrowed slice
+:compiler/tests/memory/sum_release_test.go
+<cannot use consumed value 'bytes.len'
+>use after move: cannot use consumed value 'r'
+<cannot use consumed value 'p.$case0.payload0'
+>use after move: cannot use consumed value 'p'
+<cannot use consumed value 'p.$elem'
+>use after move: cannot use consumed value 'p'
+<cannot use consumed value 'r.$case1.payload0'
+>use after move: cannot use consumed value 'r'
+<cannot use consumed value 'x.$elem'
+>use after move: cannot use consumed value 'x'
+<drop expects an owned value, got 'Packet'
+>cannot drop a borrowed record
+<drop expects an owned value, got 'Packet'
+>drop expects an owned value
+<drop expects an owned value, got 'R'
+>drop expects an owned value
+<drop expects an owned value, got '[]u8?'
+>drop expects an owned value
+<drop requires owned allocation authority, got '[]u8'
+>cannot drop a borrowed slice
+<used after release
+>use after move: cannot use consumed value 'raw'
+:compiler/tests/memory/task_result_owned_test.go
+<authenticated WorkerLocal owner construction
+>unknown collection primitive
+<constructor-authenticated owner scheduler and successor entry permit
+>unknown collection primitive
+<final-image permit
+>unknown collection primitive
+<full-generation successor entry and authenticated owner scheduler
+>typed task requires the declared error and an Int result
+<native terminal join
+>unknown collection primitive
+<requires the owned []u8 result parameter
+>unknown collection primitive
+<result-parameterized protected P68 source leaf
+>unknown collection primitive
+<supports only owned []u8
+>typed task requires the declared error and an Int result
+<target must have shape
+>typed task requires the declared error and an Int result
+<unknown function
+>unknown collection primitive
+<uses effect 'alloc'
+>worker effects cannot cross actor boundary
+:compiler/tests/memory/throwing_owned_error_test.go
+<release-bearing errors require catch-path owner transport
+>non-exhaustive match
+:compiler/tests/memory/throwing_sum_release_test.go
+<owned allocation 'xs' is used after release
+>use after move: cannot use consumed value 'xs'
+:compiler/tests/memory/ui_draft_aggregate_transfer_test.go
+<cannot use consumed value 'ui.layout_words'
+>cannot use consumed value 'constraints.values'
+:compiler/tests/ownership/actor_task/actor_task_cross_module_traceability_test.go
+<touches mutable global state and cannot cross actor boundary
+>thread accesses shared mutable global storage
+<touches mutable global state and cannot cross task boundary
+>thread accesses shared mutable global storage
+:compiler/tests/ownership/actor_task/actor_task_ownership_test.go
+<spawn expects a non-empty name
+>expected an actor entry literal
+<spawn expects a string literal
+>expected an actor entry literal
+<spawn target 'worker' touches mutable global state and cannot cross actor boundary
+>thread accesses shared mutable global storage
+<spawn target must be a user function
+>unknown identifier
+<spawn target must be synchronous
+>expected a synchronous entry with no parameters
+<spawn target must have shape
+>expected a synchronous entry with no parameters
+<task_spawn_group_i32 expects a non-empty name
+>expected an actor entry literal
+<task_spawn_group_i32 expects a string literal worker name
+>expected an actor entry literal
+<task_spawn_group_i32 target must be a user function
+>unknown identifier
+<task_spawn_group_i32 target must be synchronous
+>expected a synchronous entry with no parameters
+<task_spawn_group_i32 target must have shape
+>expected a synchronous entry with no parameters
+<task_spawn_group_i32 target must not throw
+>actor entry requires a synchronous () -> Int
+<task_spawn_i32 expects a non-empty name
+>expected an actor entry literal
+<task_spawn_i32 expects a string literal
+>expected an actor entry literal
+<task_spawn_i32 target must be a user function
+>unknown identifier
+<task_spawn_i32 target must not throw
+>actor entry requires a synchronous () -> Int
+<touches mutable global state
+>thread accesses shared mutable global storage
+:compiler/tests/ownership/actor_task/actor_task_traceability_test.go
+<spawn target 'worker' touches mutable global state and cannot cross actor boundary
+>thread accesses shared mutable global storage
+<task_spawn_group_i32 target 'worker' touches mutable global state and cannot cross task boundary
+>thread accesses shared mutable global storage
+<task_spawn_group_i32_typed target 'worker' touches mutable global state and cannot cross task bound
++ ary
+>thread accesses shared mutable global storage
+<task_spawn_i32 target 'worker' touches mutable global state and cannot cross task boundary
+>thread accesses shared mutable global storage
+<task_spawn_i32_typed target 'worker' touches mutable global state and cannot cross task boundary
+>thread accesses shared mutable global storage
+<touches mutable global state
+>thread accesses shared mutable global storage
+:compiler/tests/ownership/ownership_test.go
+<alias
+>use after move: cannot use consumed value 'a'
+<cannot assign to val 'x'
+>assignment to read-only binding
+<inout argument
+>inout requires a mutable binding
+<out of scope
+>unknown identifier
+:compiler/tests/runtime/resource_finalization/resource_finalization_island_core_test.go
+<may have been dropped after control-flow merge
+>cannot use consumed value 'isl' on the next iteration: cannot consume an outer owner in a repeated
++  block
+:compiler/tests/runtime/resource_finalization/resource_finalization_island_optional_test.go
+<cannot use dropped resource 'other'
+>cannot use consumed value 'isl'
+<cannot use dropped resource 'returned.$elem'
+>ambiguous resource provenance for 'returned.$elem' after control-flow merge: payload may have been
++  dropped
+:compiler/tests/runtime/resource_finalization/resource_finalization_task_group_test.go
+<may have been closed after control-flow merge
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+:compiler/tests/runtime/resource_finalization_island_core_test.go
+<may have been dropped after control-flow merge
+>cannot use consumed value 'isl' on the next iteration: cannot consume an outer owner in a repeated
++  block
+:compiler/tests/runtime/resource_finalization_island_optional_test.go
+<cannot use dropped resource 'other'
+>cannot use consumed value 'isl'
+<cannot use dropped resource 'returned.$elem'
+>ambiguous resource provenance for 'returned.$elem' after control-flow merge: payload may have been
++  dropped
+:compiler/tests/runtime/resource_finalization_task_group_test.go
+<may have been closed after control-flow merge
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+:compiler/tests/runtime/resource_finalization_test.go
+<may have been joined after control-flow merge
+>cannot use consumed value 'task' on the next iteration: cannot consume an outer owner in a repeated
++  block
+:compiler/tests/safety/diagnostics/aliases/safety_diagnostics_borrowed_slice_global_test.go
+<aggregate 'lib.model.BufBox' contains borrowed slice field 'buf' that cannot be stored in global
+>global assignment: aggregate 'BufBox' contains borrowed slice field 'buf' that cannot be stored in
++  global 'leaked'
+:compiler/tests/safety/diagnostics/core/safety_diagnostics_global_escape_test.go
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<semantic clause 'consent' parameter 'token' must have type consent.token
+>consent parameter must have type consent.token
+<semantic clause 'consent' references unknown parameter 'missing'
+>consent references unknown parameter
+<semantic clause 'noalloc' conflicts with declared effect 'alloc'
+>noalloc conflicts with alloc
+<semantic clause 'noblock' conflicts with declared effect 'control'
+>noblock conflicts with blocking effects
+<semantic clause 'noblock' conflicts with declared effect 'runtime'
+>noblock conflicts with blocking effects
+:compiler/tests/safety/diagnostics/core/safety_diagnostics_key_families_test.go
+<borrowed value derived from 'left' cannot be consumed by 'sink'
+>borrowed value cannot be consumed
+<callback argument 'closure literal' captures local 'base'
+>generic closures cannot capture locals
+<capturing closure 'f' cannot escape as raw ptr
+>type mismatch: a function value cannot escape as a raw pointer
+<escaped function value captures local 'box' of type 'PtrBox'
+>cannot capture an island, raw pointer, private value or resource
+<explicit type arguments are not supported for captured closure 'f'
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed callback 'f'
+>explicit type arguments cannot specialize a function value
+<function value 'f' cannot escape outside the supported fnptr ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<function value 'p' cannot be called through the supported fnptr ABI
+>cannot call a raw pointer without a function signature
+<function-typed return 'closure literal' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'f' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<generic closure 'id' cannot be used as a pointer value
+>a borrowed closure cannot escape
+<generic closure 'id' requires the generic direct-call closure ABI
+>generic closure needs a function type or let-bound ptr
+<generic closure literal captures local 'base'
+>generic closures cannot capture locals
+<slice from scoped island cannot escape to outer scope
+>arena value cannot escape
+<uses effect 'budget' requires semantic clause 'budget'
+>uses budget requires the matching budget clause
+<uses effect 'privacy' requires semantic clause 'privacy'
+>uses privacy requires the matching privacy clause
+:compiler/tests/safety/diagnostics/core/safety_diagnostics_protocol_and_optional_test.go
+<global-escaped function value captures mutable local 'total'
+>mutable capture cannot escape to a global
+<may have been closed after control-flow merge
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+:compiler/tests/safety/effects/effects_function_types_test.go
+<callback argument 'closure literal' requires effects alloc, mem but function type does not declare
++  them
+>function signature mismatch: incompatible effects
+<callback function symbol 'pick()' requires effects alloc, mem but function type does not declare th
++ em
+>function signature mismatch: incompatible effects
+<function 'app.main.main'
+>missing uses effect
+<require semantic clause 'privacy'
+>consent or private storage cannot escape through a return
+<require semantic clause consent(<token>)
+>consent.token requires consume ownership
+<require semantic clause consent(<token>)
+>unsupported or nested secret payload
+<requires effects mem but function type does not declare them
+>function signature mismatch: incompatible effects
+<requires semantic clause 'privacy'
+>uses privacy requires the matching privacy clause
+<secret-tainted value cannot be printed
+>secret-tainted value cannot reach an observable effect
+<secret-tainted value cannot be stored in global 'leaked'
+>secret-tainted value cannot reach an observable effect
+<semantic clause 'noalloc' forbids call
+>missing uses effect
+<semantic clause 'noalloc' forbids call
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids call to 'cb' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids call to callback 'f' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids callback argument 'cb' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids callback argument 'f' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids callback argument 'holder.cb' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids function-typed callback 'f' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids function-typed enum payload call 'cb' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids function-typed global call 'cb' because it may allocate
+>noalloc forbids a callback that may allocate
+<semantic clause 'noalloc' forbids function-typed struct field call 'holder.cb' because it may alloc
++ ate
+>missing uses effect
+<semantic clause 'noblock' forbids call
+>missing uses effect 'runtime'
+<semantic clause 'noblock' forbids call to 'cb' because it may block
+>noblock forbids a call that may block
+<semantic clause 'realtime' forbids call
+>missing uses effect 'runtime'
+<semantic clause 'realtime' forbids call to 'cb' because it is not realtime-safe
+>noblock forbids a call that may block
+<uses effect 'alloc'
+>missing uses effect
+:compiler/tests/safety/effects/effects_test.go
+<callback function symbol 'alloc_cb' requires effects alloc, mem but function type does not declare
++  them
+>function signature mismatch: incompatible effects
+<callback function symbol 'allocer' requires effects alloc, mem but function type does not declare t
++ hem
+>function signature mismatch: incompatible effects
+<callback function symbol 'sleep_cb' requires effects runtime but function type does not declare the
++ m
+>function signature mismatch: incompatible effects
+<function 'app.main.call_logger'
+>function 'call_logger' uses effect 'io' but does not declare it
+<function-typed local 'f' requires effects alloc, mem but function type does not declare them
+>function signature mismatch: incompatible effects
+<only allowed in unsafe blocks
+>raw memory requires unsafe
+<requires function 'main' to declare uses effect 'budget'
+>uses budget requires the matching budget clause
+<requires semantic clause 'noalloc'
+>realtime requires noalloc and noblock
+<requires semantic clause 'noblock'
+>realtime requires noalloc and noblock
+<semantic clause 'noalloc' forbids call
+>missing uses effect
+<semantic clause 'noalloc' forbids call
+>noalloc forbids a callback that may allocate
+<semantic clause 'noblock' forbids call
+>missing uses effect 'runtime'
+<semantic clause 'noblock' forbids call
+>noblock forbids a call that may block
+<semantic clause 'realtime' forbids call
+>missing uses effect 'runtime'
+<semantic clause 'realtime' forbids call
+>noblock forbids a call that may block
+<unknown effect 'sparkle'
+>unsupported capability
+<uses effect 'actors'
+>missing uses effect
+<uses effect 'alloc'
+>missing uses effect
+<uses effect 'budget'
+>uses budget requires the matching budget clause
+<uses effect 'surface'
+>missing uses effect
+:compiler/tests/safety/epic06_safety_test.go
+<borrowed argument 'value' aliases inout argument in call to 'mix'
+>overlapping mutable borrow: aliases inout argument
+<callback function symbol 'owned' parameter 1 ownership mismatch: expected 'borrow', got 'owned'
+>function signature mismatch: parameter ownership
+<cannot use closed resource 'group'
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+<consume argument for 'take' must be a local value
+>consume argument must be a local value
+<consumed argument 'value' aliases inout argument in call to 'write_and_move'
+>overlapping mutable borrow: aliases inout argument
+<escape
+>cannot store an island view in an outer binding
+<function-typed local 'f' parameter 1 ownership mismatch: expected 'consume', got 'owned'
+>function signature mismatch: parameter ownership
+<inout argument 'value' aliases borrowed argument in call to 'mix'
+>overlapping mutable borrow: aliases borrowed argument
+<inout argument 'value' aliases consumed argument in call to 'move_and_write'
+>use after move: cannot use consumed value 'value'
+<only allowed in unsafe blocks
+>raw memory requires unsafe
+<requires semantic clause 'privacy'
+>uses privacy requires the matching privacy clause
+<uses effect 'budget' requires semantic clause 'budget'
+>uses budget requires the matching budget clause
+<value 'value' consumed more than once in call to 'take_pair'
+>use after move: value 'value' consumed more than once in this call
+:compiler/tests/safety/islands_scope_test.go
+<return region does not match parameter
+>arena value cannot escape
+:compiler/tests/safety/plan250_runtime_exports_test.go
+<exported function 'apply_callback' cannot expose function-typed value 'fnptr' in parameter 'cb'
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'bool_gate' cannot expose unnormalized bool 'bool' in parameter 'flag'
+>export cannot expose unnormalized Bool
+<exported function 'borrow_int' cannot expose ownership marker 'borrow' on parameter 'value'; export
++  a plain FFI-safe wrapper
+>export cannot expose an ownership marker
+<exported function 'boxed_bool_gate' cannot expose unnormalized bool 'bool' through parameter 'gate'
++  type 'Gate'
+>exported records require explicit repr(C)
+<exported function 'boxed_callback_apply' cannot expose function-typed value 'fnptr' through paramet
++ er 'box' type 'CallbackBox'
+>exported records require explicit repr(C)
+<exported function 'boxed_consent' cannot expose opaque move-only consent token 'consent.token' thro
++ ugh parameter 'box' type 'ConsentBox'
+>consent.token requires consume ownership
+<exported function 'boxed_fixed_array_len' cannot expose raw fixed-array view '[1]i32' through param
++ eter 'box' type 'ArrayBox'
+>exported records require explicit repr(C)
+<exported function 'boxed_optional_status' cannot expose forgeable optional presence tag 'i32?' thro
++ ugh parameter 'box' type 'CodeBox'
+>exported records require explicit repr(C)
+<exported function 'boxed_route_decision' cannot expose forgeable enum discriminant 'Route' through
++  parameter 'box' type 'RouteBox'
+>exported records require explicit repr(C)
+<exported function 'boxed_slice_first_byte' cannot expose raw slice view '[]u8' through parameter 'b
++ ox' type 'BytesBox'
+>exported records require explicit repr(C)
+<exported function 'boxed_string_first_byte' cannot expose raw string view 'str' through parameter '
++ box' type 'TextBox'
+>exported records require explicit repr(C)
+<exported function 'close_group' cannot expose opaque runtime handle 'task.group' in parameter 'grou
++ p'
+>export cannot expose an opaque runtime handle
+<exported function 'consume_int' cannot expose ownership marker 'consume' on parameter 'value'; expo
++ rt a plain FFI-safe wrapper
+>export cannot expose an ownership marker
+<exported function 'enveloped_bool_gate' cannot expose unnormalized bool 'bool' through parameter 'm
++ sg' type 'GateMsg'
+>export cannot expose enum or optional tags
+<exported function 'enveloped_callback_apply' cannot expose function-typed value 'fnptr' through par
++ ameter 'env' type 'CallbackEnvelope'
+>export cannot expose enum or optional tags
+<exported function 'enveloped_fixed_array_len' cannot expose raw fixed-array view '[1]i32' through p
++ arameter 'env' type 'ArrayEnvelope'
+>export cannot expose enum or optional tags
+<exported function 'enveloped_string_first_byte' cannot expose raw string view 'str' through paramet
++ er 'env' type 'TextEnvelope'
+>export cannot expose enum or optional tags
+<exported function 'fixed_array_first' cannot expose raw fixed-array view '[1]i32' in parameter 'xs'
+>exported records require explicit repr(C)
+<exported function 'fixed_array_len' cannot expose raw fixed-array view '[1]i32' in parameter 'xs'
+>exported records require explicit repr(C)
+<exported function 'forged_cap' cannot expose opaque capability token 'cap.io' in return type
+>export cannot expose a capability token
+<exported function 'forged_fs_exists' cannot expose opaque capability token 'cap.io' in parameter 'i
++ o_cap'
+>export cannot expose a capability token
+<exported function 'forged_mem_cap' cannot expose opaque capability token 'cap.mem' in return type
+>export cannot expose a capability token
+<exported function 'forged_mem_load' cannot expose opaque capability token 'cap.mem' in parameter 'm
++ em_cap'
+>export cannot expose a capability token
+<exported function 'free_island' cannot expose opaque island handle 'island' in parameter 'isl'
+>export cannot expose an island handle
+<exported function 'inout_int' cannot expose ownership marker 'inout' on parameter 'value'; export a
++  plain FFI-safe wrapper
+>export cannot expose an ownership marker
+<exported function 'is_ready' cannot expose unnormalized bool 'bool' in return type
+>export cannot expose unnormalized Bool
+<exported function 'island_byte_roundtrip' cannot expose opaque island handle 'island' in parameter
++  'isl'
+>export cannot expose an island handle
+<exported function 'join_task' cannot expose opaque runtime handle 'task.i32' in parameter 'task'
+>export cannot expose an opaque runtime handle
+<exported function 'make_callback' cannot expose function-typed value 'fnptr' in return type
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'make_callback_box' cannot expose function-typed value 'fnptr' through return typ
++ e 'CallbackBox'
+>exported records require explicit repr(C)
+<exported function 'make_consent' cannot expose opaque move-only consent token 'consent.token' in re
++ turn type
+>consent or private storage cannot escape through a return
+<exported function 'make_consent_box' cannot expose opaque move-only consent token 'consent.token' t
++ hrough return type 'ConsentBox'
+>consent or private storage cannot escape through a return
+<exported function 'make_fixed_array' cannot expose raw fixed-array view '[1]i32' in return type
+>exported records require explicit repr(C)
+<exported function 'make_fixed_array_box' cannot expose raw fixed-array view '[1]i32' through return
++  type 'ArrayBox'
+>exported records require explicit repr(C)
+<exported function 'make_fixed_array_envelope' cannot expose raw fixed-array view '[1]i32' through r
++ eturn type 'ArrayEnvelope'
+>export cannot expose enum or optional tags
+<exported function 'make_gate' cannot expose unnormalized bool 'bool' through return type 'Gate'
+>exported records require explicit repr(C)
+<exported function 'make_optional' cannot expose forgeable optional presence tag 'i32?' through retu
++ rn type 'i32?'
+>export cannot expose enum or optional tags
+<exported function 'make_optional_box' cannot expose forgeable optional presence tag 'i32?' through
++  return type 'CodeBox'
+>exported records require explicit repr(C)
+<exported function 'make_route' cannot expose forgeable enum discriminant 'Route' through return typ
++ e 'Route'
+>export cannot expose enum or optional tags
+<exported function 'make_route_box' cannot expose forgeable enum discriminant 'Route' through return
++  type 'RouteBox'
+>exported records require explicit repr(C)
+<exported function 'make_slice' cannot expose raw slice view '[]u8' in return type
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'make_slice_box' cannot expose raw slice view '[]u8' through return type 'BytesBo
++ x'
+>exported records require explicit repr(C)
+<exported function 'make_string' cannot expose raw string view 'str' in return type
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'make_string_box' cannot expose raw string view 'str' through return type 'TextBo
++ x'
+>exported records require explicit repr(C)
+<exported function 'mint_io_box' cannot expose opaque capability token 'cap.io' through return type
++  'IoBox'
+>exported records require explicit repr(C)
+<exported function 'mint_island' cannot expose opaque island handle 'island' in return type
+>export cannot expose an island handle
+<exported function 'open_group' cannot expose opaque runtime handle 'task.group' in return type
+>export cannot expose an opaque runtime handle
+<exported function 'optional_bool_gate' cannot expose unnormalized bool 'bool' through parameter 'ma
++ ybe' type 'bool?'
+>export cannot expose enum or optional tags
+<exported function 'optional_fixed_array_len' cannot expose raw fixed-array view '[1]i32' through pa
++ rameter 'maybe' type '[1]i32?'
+>export cannot expose enum or optional tags
+<exported function 'optional_group_status' cannot expose opaque runtime handle 'task.group' through
++  parameter 'maybe' type 'task.group?'
+>export cannot expose enum or optional tags
+<exported function 'optional_iflet' cannot expose forgeable optional presence tag 'i32?' through par
++ ameter 'code' type 'i32?'
+>export cannot expose enum or optional tags
+<exported function 'optional_status' cannot expose forgeable optional presence tag 'i32?' through pa
++ rameter 'code' type 'i32?'
+>export cannot expose enum or optional tags
+<exported function 'optional_string_first_byte' cannot expose raw string view 'str' through paramete
++ r 'maybe' type 'str?'
+>export cannot expose enum or optional tags
+<exported function 'read_compact' cannot throw typed error 'ReadError'; export a non-throwing wrappe
++ r with an explicit result type
+>export cannot throw a typed error
+<exported function 'read_payload' cannot throw typed error 'ServiceError'; export a non-throwing wra
++ pper with an explicit result type
+>export cannot throw a typed error
+<exported function 'request_decision' cannot expose forgeable enum discriminant 'Request' through pa
++ rameter 'req' type 'Request'
+>export cannot expose enum or optional tags
+<exported function 'require_consent' cannot expose opaque move-only consent token 'consent.token' in
++  parameter 'token'
+>privacy value cannot cross an export
+<exported function 'route_decision' cannot expose forgeable enum discriminant 'Route' through parame
++ ter 'route' type 'Route'
+>export cannot expose enum or optional tags
+<exported function 'send_actor' cannot expose opaque runtime handle 'actor' in parameter 'peer'
+>export cannot expose an opaque runtime handle
+<exported function 'send_enveloped_actor' cannot expose opaque runtime handle 'actor' through parame
++ ter 'msg' type 'ActorEnvelope'
+>export cannot expose enum or optional tags
+<exported function 'slice_first_byte' cannot expose raw slice view '[]u8' in parameter 'bytes'
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'spawn_peer' cannot expose opaque runtime handle 'actor' in return type
+>export cannot expose an opaque runtime handle
+<exported function 'spawn_task' cannot expose opaque runtime handle 'task.i32' in return type
+>export cannot expose an opaque runtime handle
+<exported function 'string_first_byte' cannot expose raw string view 'str' in parameter 'text'
+>unsupported C export: expected a scalar, pointer or repr(C) value
+<exported function 'struct_fs_exists' cannot expose opaque capability token 'cap.io' through paramet
++ er 'box' type 'IoBox'
+>exported records require explicit repr(C)
+<exported function 'timer_ready' cannot expose unnormalized bool 'bool' in return type
+>export cannot expose unnormalized Bool
+<generic function 'id' cannot be exported; export a concrete monomorphic wrapper
+>attribute does not apply to this declaration
+:compiler/tests/safety/plan250_safety_runtime_test.go
+<<borrow>
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<ambiguous region for 'out'
+>borrowed slice return requires '-> borrow []u8' or '.copy()'
+<cannot use closed resource 'group'
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+<cannot use dropped resource 'isl'
+>cannot use consumed value 'isl' on the next iteration: cannot consume an outer owner in a repeated
++  block
+<cannot use dropped resource 'isl'
+>resource may have been dropped after control-flow merge
+<cap.mem
+>actor payload requires a sendable value
+<cap.mem
+>typed task error payload must be sendable across task boundary
+<control-flow merge
+>borrowed slice return requires '-> borrow []u8' or '.copy()'
+<ptr
+>typed actor message payload must be value-only; found a pointer
+<ptr
+>typed task error payload must be sendable across task boundary
+<spawn target 'worker' uses effect 'alloc' and cannot cross actor boundary
+>worker effects cannot cross actor boundary
+<str
+>typed task error payload must be sendable across task boundary
+<task_spawn_i32 target 'worker' uses effect 'capability' and cannot cross task boundary
+>worker effects cannot cross actor boundary
+<task_spawn_i32_typed target 'worker' uses effect 'capability' and cannot cross task boundary
+>worker effects cannot cross actor boundary
+<typed actor message payload must be value-only
+>actor payload requires a sendable value
+:compiler/tests/safety/privacy_contract_test.go
+<actor state field 'token' type 'consent.token' is not supported
+>actor state requires a bounded, inline sendable value
+<actor state field 'token' type 'consent.token' is not supported
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.token: forbidden Ac
++ tor state
+<consent token 'consent.token' cannot be stored in async function 'hold'
+>consent and secrets cannot enter async storage
+<global 'leaked' has unsupported type 'ConsentBox'
+>privacy values cannot enter globals
+<parameter 'box' containing consent.token requires consume ownership
+>consent.token requires consume ownership
+<runtime system messages cannot be sent through the ordinary actor mailbox
+>use after move: cannot use consumed value 'token'
+:compiler/tests/safety/safety_diagnostics_borrowed_slice_global_test.go
+<aggregate 'lib.model.BufBox' contains borrowed slice field 'buf' that cannot be stored in global
+>global assignment: aggregate 'BufBox' contains borrowed slice field 'buf' that cannot be stored in
++  global 'leaked'
+:compiler/tests/safety/safety_diagnostics_global_escape_test.go
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<semantic clause 'consent' parameter 'token' must have type consent.token
+>consent parameter must have type consent.token
+<semantic clause 'consent' references unknown parameter 'missing'
+>consent references unknown parameter
+<semantic clause 'noalloc' conflicts with declared effect 'alloc'
+>noalloc conflicts with alloc
+<semantic clause 'noblock' conflicts with declared effect 'control'
+>noblock conflicts with blocking effects
+<semantic clause 'noblock' conflicts with declared effect 'runtime'
+>noblock conflicts with blocking effects
+:compiler/tests/safety/safety_diagnostics_key_families_test.go
+<borrowed value derived from 'left' cannot be consumed by 'sink'
+>borrowed value cannot be consumed
+<callback argument 'closure literal' captures local 'base'
+>generic closures cannot capture locals
+<capturing closure 'f' cannot escape as raw ptr
+>type mismatch: a function value cannot escape as a raw pointer
+<escaped function value captures local 'box' of type 'PtrBox'
+>cannot capture an island, raw pointer, private value or resource
+<explicit type arguments are not supported for captured closure 'f'
+>explicit type arguments cannot specialize a function value
+<explicit type arguments are not supported for function-typed callback 'f'
+>explicit type arguments cannot specialize a function value
+<function value 'f' cannot escape outside the supported fnptr ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<function value 'p' cannot be called through the supported fnptr ABI
+>cannot call a raw pointer without a function signature
+<function-typed return 'closure literal' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<function-typed storage 'f' captures unsupported local 'box'
+>cannot capture an island, raw pointer, private value or resource
+<generic closure 'id' cannot be used as a pointer value
+>a borrowed closure cannot escape
+<generic closure 'id' requires the generic direct-call closure ABI
+>generic closure needs a function type or let-bound ptr
+<generic closure literal captures local 'base'
+>generic closures cannot capture locals
+<slice from scoped island cannot escape to outer scope
+>arena value cannot escape
+<uses effect 'budget' requires semantic clause 'budget'
+>uses budget requires the matching budget clause
+<uses effect 'privacy' requires semantic clause 'privacy'
+>uses privacy requires the matching privacy clause
+:compiler/tests/safety/safety_diagnostics_protocol_and_optional_test.go
+<global-escaped function value captures mutable local 'total'
+>mutable capture cannot escape to a global
+<may have been closed after control-flow merge
+>cannot use consumed value 'group' on the next iteration: cannot consume an outer owner in a repeate
++ d block
+:compiler/tests/safety/stabilization_negative_test.go
+<break outside loop
+>loop control outside loop
+<continue outside loop
+>loop control outside loop
+<semantic clause 'consent' parameter 'token' must have type consent.token
+>consent parameter must have type consent.token
+<semantic clause 'consent' references unknown parameter 'token'
+>consent references unknown parameter
+:compiler/tests/semantics/actor_sendable_boundary_test.go
+<array element type '[63]i32' is not supported
+>actor state requires a bounded, inline sendable value: E_ACTOR_SENDABLE_V1 at $.state.item[63].item
++ [62]: descriptor item cap exceeded
+<array element type '[64]i32' is not supported
+>actor state requires a bounded, inline sendable value
+<array element type 'ptr' is not supported
+>actor state requires a bounded, inline sendable value
+:compiler/tests/semantics/actor_state_test.go
+<E_ACTOR_SENDABLE_V1 at $.callback
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.instant
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.memory
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.peer
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.pending
+>actor state requires a bounded, inline sendable value
+<E_ACTOR_SENDABLE_V1 at $.raw
+>actor state requires a bounded, inline sendable value
+:compiler/tests/semantics/actor_task_language_api_test.go
+<invariant ActorRef message type mismatch
+>type mismatch
+<invariant Task error type mismatch
+>type mismatch
+:compiler/tests/semantics/argument_labels_test.go
+<argument label mismatch
+>missing required argument
+:compiler/tests/semantics/async_borrow_lifetime_test.go
+<callable capture cannot be used after await suspension
+>borrowed local 'view' cannot escape via function capture
+:compiler/tests/semantics/borrow_copy_test.go
+<aggregate 'Box' contains borrowed slice field 'bytes' that cannot cross actor boundary
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<aggregate 'TextBox' contains borrowed String field 'text' that cannot escape through owned return
+>borrowed field cannot escape via aggregate return: borrowed local 'text' cannot escape via return
+<borrowed slice return derives from local owner 'xs'
+>borrowed slice return requires caller-visible borrow source
+<borrowed value derived from 'xs' cannot be consumed by 'consume_bytes'
+>borrowed value derived from 'xs' cannot be consumed by callback 'cb'
+<callback function symbol 'owned_copy' return ownership mismatch: expected 'borrow', got 'owned'
+>function signature mismatch: borrowed return
+<cannot send borrowed view across actor boundary; use .copy()
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<function-typed assignment to 'Choice.cb[1]' return ownership mismatch: expected 'borrow', got 'owne
++ d'
+>function signature mismatch: borrowed return
+<function-typed assignment to 'h.cb' return ownership mismatch: expected 'borrow', got 'owned'
+>function signature mismatch: borrowed return
+<function-typed local 'cb' return ownership mismatch: expected 'borrow', got 'owned'
+>expected declaration
+<function-typed local 'cb' return ownership mismatch: expected 'borrow', got 'owned'
+>function signature mismatch: borrowed return
+<return mixes region provenance for return (first: param#1, now: param#2)
+>borrowed return mixes parameter lifetimes
+<return region does not match parameter
+>borrowed slice return requires '-> borrow []i32' or '.copy()'
+<unknown function 'Drawable.draw'
+>declaration is not a host value
+<unknown type 'Drawable'
+>expected a record type
+:compiler/tests/semantics/capsule_mvp_test.go
+<capsule metadata value for key 'version' must be a literal
+>expected one capsule metadata literal
+<duplicate capsule metadata key 'id'
+>duplicate capsule metadata key
+<invalid capsule metadata key 'ID'
+>invalid capsule metadata key
+:compiler/tests/semantics/closures_global_escape_parameter_return_test.go
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<function-typed parameter 'f' cannot be stored in global function-typed value 'cb'
+>function parameter cannot escape to a global
+:compiler/tests/semantics/closures_global_escape_parameter_test.go
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<function-typed parameter 'f' cannot be stored in global function-typed value 'cb'
+>function parameter cannot escape to a global
+<function-typed parameter 'f' cannot be stored in global function-typed value 'cb'; global escape re
++ quires a direct fnptr snapshot with known captures and bounded environment slots
+>function parameter cannot escape: function-typed parameter 'f' cannot be stored in global function-
++ typed value 'cb'
+:compiler/tests/semantics/closures_global_escape_return_test.go
+<captured function value cannot be stored in global function-typed value 'cb'
+>global callback requires a direct capture snapshot
+<captured function value cannot be stored in global function-typed value 'cb'; global escape require
++ s a direct fnptr snapshot with known captures and bounded environment slots
+>global callback requires a direct capture snapshot
+<global-escaped function value captures mutable local 'total'; mutable by-reference captures require
++  a proven lifetime and synchronization model
+>mutable capture cannot escape to a global
+:compiler/tests/semantics/closures_semantic_clauses_test.go
+<callback argument for 'apply' has no known fnptr target under semantic clause 'noalloc'; pass a dir
++ ect named function/closure symbol or a function-typed value with a stable target set
+>noalloc requires a known target: callback argument for 'apply' has no known fnptr target under sema
++ ntic clause 'noalloc'
+<cannot escape outside the supported fnptr ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<cannot infer generic argument 'T' for callback argument for 'apply'
+>unresolved type argument
+<cannot infer generic argument 'T' for function return
+>unresolved type argument
+<cannot infer generic argument 'T' for function-typed local 'f'
+>unresolved type argument
+<cannot mix labeled and unlabeled arguments in captured closure 'f'
+>cannot mix labeled and unlabeled callback arguments
+<explicit type arguments are not supported for captured closure 'f'
+>explicit type arguments cannot specialize a function value
+<function value 'p' cannot be called through the supported fnptr ABI; use a let-bound closure, funct
++ ion-typed local/global/struct field, enum payload, callback parameter, or direct named function sy
++ mbol
+>cannot call a raw pointer without a function signature
+<function-typed local 'f' initializer must be a symbol-backed function value, target-set-backed func
++ tion value, direct named function symbol, or closure literal for the supported fnptr ABI
+>type mismatch
+<function-typed local 'f' requires effects io but function type does not declare them
+>function signature mismatch: incompatible effects
+<function-typed return must use a supported fnptr source: closure literal, function-typed local/glob
++ al/struct field, direct named function/closure symbol, or function-typed return call
+>type mismatch
+<generic closure 'id' cannot be used as a pointer value; generic closure ABI support is limited to l
++ et-bound direct local calls with inferable concrete arguments
+>a borrowed closure cannot escape
+<generic closure 'id' requires the generic direct-call closure ABI: let-bound direct local call with
++  inferable concrete arguments
+>generic closure needs a function type or let-bound ptr
+<generic closure literal captures local 'base'; generic closure captures are not supported by the pr
++ oduction fnptr ABI; use a non-generic closure or pass captured state explicitly
+>generic closures cannot capture locals
+<generic function symbol 'id' cannot be returned as function-typed value; return fnptr ABI requires
++  a monomorphic target
+>a borrowed closure cannot escape
+<generic function symbol 'id' cannot initialize function-typed local 'f'; local fnptr ABI requires a
++  monomorphic target
+>a borrowed closure cannot escape
+<global-escaped function value captures mutable local 'total'; mutable by-reference captures require
++  a proven lifetime and synchronization model
+>mutable capture cannot escape to a global
+<parameter 1 type mismatch
+>function signature mismatch
+<returned function symbol
+>function signature mismatch
+<throwing function symbol
+>function signature mismatch
+:compiler/tests/semantics/const_test.go
+<division by zero in global const expression
+>constant division by zero
+<global val 'enabled' initializer must be a bool constant expression
+>unknown function
+<global val 'p' of type ptr only supports initializer 0
+>constant type mismatch
+<global val 'title' initializer must be a string literal
+>unknown function
+<global val 'w' initializer must be within 0..65535 for type u16
+>u16 out of range
+<global var 'answer' initializer must be an i32 constant expression
+>unknown function
+<global var 'b' initializer must be within 0..255 for type u8
+>byte out of range
+<global var 'enabled' initializer must be a bool constant expression
+>unknown function
+<global var 'msg' initializer must be a string literal
+>unknown function
+<global var 'p' initializer for type ptr must be a constant 0
+>unknown function
+<global var 'p' of type ptr only supports initializer 0
+>constant type mismatch
+<global var 'w' initializer must be within 0..65535 for type u16
+>u16 out of range
+<modulo by zero in global const expression
+>constant division by zero
+<overflow in global const expression
+>overflow in constant expression
+<unknown constant 'missing'
+>unknown identifier
+:compiler/tests/semantics/core_values_test.go
+<can only be called directly
+>mutable capture requires a direct local typed closure
+<cyclic type alias
+>cyclic typealias
+:compiler/tests/semantics/defer_test.go
+<break is not allowed in defer
+>loop control outside loop
+<defer cleanup captures value 'a'
+>deferred cleanup would use a moved value
+<defer cleanup captures value 'isl'
+>deferred cleanup would reuse a finalized resource
+<defer cleanup captures value 'maybe'
+>deferred cleanup would use a moved value
+<defer cleanup captures value 'msg'
+>deferred cleanup would use a moved value
+<defer cleanup captures value 'pair'
+>deferred cleanup would use a moved value
+<defer cleanup captures value 'pair.left'
+>deferred cleanup would use a moved value
+<return is not allowed in defer
+>return inside defer
+:compiler/tests/semantics/epic04_semantics_test.go
+<arithmetic operators require i32/u8
+>type mismatch: expected 'bool', got 'i32'
+<cannot infer type for 'x': unknown function 'missing'
+>unknown function 'missing'
+<cannot infer type from 'none'; add an optional type annotation
+>none needs an optional type
+<expected 'u8', got 'bool'
+>type mismatch
+<main must return i32
+>expected main() -> Int
+:compiler/tests/semantics/extensions_test.go
+<duplicate function 'Vec2.sum'
+>duplicate method or method limit
+:compiler/tests/semantics/full_types_test.go
+<exceeds Int range 0..2147483647
+>integer outside i32 range
+<exceeds i64 range 0..9223372036854775807
+>integer outside i64 range
+<exceeds u32 range 0..4294967295
+>integer outside u32 range
+<implicit numeric conversion
+>type mismatch
+<mixed scalar widths
+>type mismatch
+<unary '-' is not defined for u32
+>unary '-' expects a signed number
+:compiler/tests/semantics/generics_test.go
+<cannot infer generic argument
+>unknown identifier
+<cannot infer generic argument 'T'
+>unresolved type argument
+<generic argument 'Vec2' does not satisfy bound 'Echoable' for 'T'
+>type argument does not implement protocol
+<generic struct 'Holder' type argument 'T' uses function type; generic struct instantiation cannot c
++ arry function-typed values under the supported fnptr ABI
+>type mismatch
+<private protocol 'engine.core.HiddenEchoable' is not visible from module 'app.main'
+>private protocol bound
+<unknown protocol bound 'MissingProtocol' for generic parameter 'T'
+>unknown identifier
+:compiler/tests/semantics/memory_ideal_boundary_test.go
+<cannot cross actor boundary
+>thread accesses shared mutable global storage
+<cannot cross task boundary
+>thread accesses shared mutable global storage
+<cannot send borrowed view across actor boundary
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<optional wrapper
+>cannot send borrowed view: cannot cross actor boundary without copy; use .copy()
+<task_spawn_i32 expects a string literal
+>expected an actor entry literal
+<typed actor message payload must be value-only
+>actor payload requires a sendable value
+:compiler/tests/semantics/metadata_assignment_test.go
+<representation metadata field 'len' is not user-assignable in safe code
+>cannot assign to fixed-array internals ('ptr'/'len'); assign elements via index instead
+<representation metadata field 'len' is not user-assignable in safe code
+>cannot assign to slice internals ('ptr'/'len'); assign elements via index instead
+<representation metadata field 'owner_id' is not user-assignable in safe code
+>expected a record
+<representation metadata field 'ptr' is not user-assignable in safe code
+>cannot assign to slice internals ('ptr'/'len'); assign elements via index instead
+<representation metadata field 'ptr' is not user-assignable in safe code
+>cannot assign to string internals ('ptr'/'len')
+:compiler/tests/semantics/module_boundary_test.go
+<duplicate import alias 'pick'
+>duplicate import alias
+<private function 'engine.math.hidden'
+>private declaration
+:compiler/tests/semantics/optionals_test.go
+<must end with return
+>non-exhaustive match leaves a missing return
+<out of scope
+>unknown identifier
+<type mismatch: expected 'u16?', got 'i32'
+>u16 out of range
+<type mismatch: expected 'u16??', got 'i32'
+>integer literal does not fit the destination type
+<type mismatch: expected 'u8?', got 'i32'
+>byte out of range
+<type mismatch: expected 'u8?', got 'i32'
+>integer literal does not fit the destination type
+<type mismatch: expected 'u8??', got 'i32'
+>integer literal does not fit the destination type
+:compiler/tests/semantics/plan250_semantics_test.go
+<cannot infer generic argument 'T'
+>unresolved type argument
+<catch expression must be exhaustive
+>non-exhaustive match
+<duplicate function 'Vec2.sum'
+>duplicate method or method limit
+<expects 1 payload argument(s), got 0
+>unknown identifier
+<generic closure captures are not supported by the production fnptr ABI; use a non-generic closure o
++ r pass captured state explicitly
+>generic closures cannot capture locals
+<match expression must be exhaustive
+>non-exhaustive match
+<payload 1 expects 'i32', got 'bool'
+>type mismatch
+<private function 'engine.math.hidden'
+>private declaration
+<throwing function symbol 'fail' cannot be used as callback argument; callback fnptr ABI requires th
++ e parameter's declared throws type to match
+>function signature mismatch
+<type mismatch: expected 'str', got 'i32'
+>type mismatch
+<type mismatch: expected 'u8', got 'bool'
+>type mismatch
+<unknown field 'y'
+>unknown field
+<unknown function 'Drawable.draw'
+>declaration is not a host value
+<unknown type 'Drawable'
+>expected a record type
+:compiler/tests/semantics/protocol_conformance_test.go
+<duplicate impl conformance
+>invalid or duplicate protocol implementation
+<duplicate protocol requirement 'draw'
+>duplicate method or method limit
+<generic parameter count differs
+>protocol generic parameter count mismatch
+<missing protocol requirement 'draw'
+>missing protocol method
+<missing required effects io
+>protocol method is missing required effects
+<parameter 2 type differs
+>protocol parameter mismatch
+<parameter count differs
+>protocol parameter count mismatch
+<self parameter type must be 'Vec2'
+>protocol parameter mismatch
+<throws type differs
+>protocol result mismatch: return type differs
+<unknown type 'U'
+>unknown identifier
+:compiler/tests/semantics/semantics_async_ownership_test.go
+<await is only allowed in async functions
+>await requires async context
+<requires await
+>async calls must be awaited
+<spawn target
+>thread accesses shared mutable global storage
+<spawn target must not throw
+>actor entry requires a synchronous () -> Int
+<task_spawn_group_i32 target must not throw
+>actor entry requires a synchronous () -> Int
+<task_spawn_group_i32_typed target
+>thread accesses shared mutable global storage
+<task_spawn_i32 target
+>thread accesses shared mutable global storage
+<task_spawn_i32 target must not throw
+>actor entry requires a synchronous () -> Int
+<use 'try await worker()'
+>use 'try await' for async typed-error propagation
+:compiler/tests/semantics/semantics_callables_closures_test.go
+<capturing closure 'f' cannot escape as raw ptr
+>type mismatch: a function value cannot escape as a raw pointer
+<capturing closure literal captures 'y' but is not let-bound; only let-bound local direct calls can
++  capture immutable Int/Bool/String values and simple structs without ptr/resource fields under the
++  direct ptr-closure ABI
+>type mismatch: a function value cannot escape as a raw pointer
+<closure capture 'box' has unsupported type 'ActorBox'; only immutable local Int/Bool/String, simple
++  struct, enum, and optional captures without ptr/resource fields are supported by the direct ptr-c
++ losure capture ABI
+>cannot capture an island, raw pointer, private value or resource
+<closure capture 'box' has unsupported type 'PtrBox'; only immutable local Int/Bool/String, simple s
++ truct, enum, and optional captures without ptr/resource fields are supported by the direct ptr-clo
++ sure capture ABI
+>cannot capture an island, raw pointer, private value or resource
+<closure capture 'y' is mutable; direct ptr closure calls would observe mutable locals by reference,
++  so use a function-typed fnptr binding for by-value snapshot capture
+>mutable capture requires a function-typed snapshot, not ptr
+:compiler/tests/semantics/semantics_core_language_test.go
+<type mismatch: expected 'i32', got 'bool'
+>type mismatch
+:compiler/tests/semantics/semantics_drop_test.go
+<owned slice inout assignment to 'out' is unsupported
+>owned slice inout assignment requires token sidecars
+<owned slice inout assignment to 'out.bytes' is unsupported
+>owned slice inout assignment requires token sidecars
+:compiler/tests/semantics/slice_bool_test.go
+<cannot assign to slice internals ('ptr'/'len'); assign elements via index instead
+>expected a record
+:compiler/tests/semantics/small_int_range_test.go
+<enum case 'Packet.byte' payload 1 expects 'u8', got 'i32'
+>unsigned integer literal out of range
+<return type mismatch: expected 'u8', got 'i32'
+>unsigned integer literal out of range
+<throw type mismatch: expected 'u8', got 'i32'
+>unsigned integer literal out of range
+<type mismatch for 'take_byte' arg 1
+>unsigned integer literal out of range
+<type mismatch for field 'byte'
+>unsigned integer literal out of range
+<type mismatch: expected 'u16', got 'i32'
+>overflow in constant expression
+<type mismatch: expected 'u16', got 'i32'
+>u16 out of range
+<type mismatch: expected 'u16', got 'i32'
+>unsigned integer literal out of range
+<type mismatch: expected 'u8', got 'i32'
+>byte out of range
+<type mismatch: expected 'u8', got 'i32'
+>unsigned integer literal out of range
+:compiler/tests/semantics/surface_stdlib_test.go
+<unknown function 'lib.core.morph.theme_dark'
+>unknown identifier
+<unknown type 'lib.core.morph.Capsule'
+>unknown identifier
+:compiler/tests/semantics/type_inference_test.go
+<cannot infer type from 'none'
+>none needs an optional type
+<duplicate field 'x'
+>duplicate record field
+<missing field 'y'
+>expected identifier
+<type mismatch for field 'x'
+>type mismatch
+<unknown field 'y'
+>unknown field
+:compiler/tests/semantics/typed_errors_test.go
+<catch default must be last
+>match default must be last
+<catch expression case type mismatch
+>type mismatch
+<catch expression must be exhaustive
+>non-exhaustive match
+<duplicate catch pattern
+>duplicate match pattern
+<enum pattern type mismatch
+>case belongs to another enum
+<identifier 'code' is out of scope
+>unknown identifier
+<throw type mismatch: expected 'ReadError', got 'i32'
+>throw type mismatch: error does not match the enclosing throws declaration
+<try is only allowed in throwing functions
+>error does not match the enclosing throws declaration

@@ -1,0 +1,418 @@
+// Pack the books of the reference evaluator into tracked shards. Equal inputs
+// of one source file are stored once and repeated expressions get a name.
+// Usage: reference_books COMPILER PRIVATE_DIR RAW_DIR OUTPUT_DIR
+// The packer starts itself with five arguments for each source file.
+module reference_books
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import reference_text as ops
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const IDS: Int = 1048576
+const SHARD: Int = 6291456
+
+var known: [1048576]Int
+var pool: [262144]Int
+var pooled: Int
+var marked: [1048576]Int
+var notes: [65536]Int
+var noted: Int
+var constant: [65536]Int
+var constants: Int
+var operator: [1048576]Int
+var first: [1048576]Int
+var second: [1048576]Int
+var third: [1048576]Int
+var weight: [1048576]Int
+var spent: [1048576]Int
+var stamp: [1048576]Int
+var bound: [1048576]Int
+var bound_in: [1048576]Int
+var epoch: Int
+var variables: Int
+var line: Int
+var at: Int
+var root: [131072]Int
+var roots: Int
+var tests: Int
+var checks: Int
+
+func byte() -> Int
+uses io:
+    let v = s.text(line)
+    if at >= v.len:
+        return 0
+    return w.view_byte(v, at)
+
+func word() -> Int
+uses io:
+    let from = at
+    while byte() > 32 && byte() != 41:
+        at += 1
+    return s.intern(paths.slice(s.text(line), from, at))
+
+func leaf() -> Int
+uses io:
+    // Input numbers of one test become numbers of the whole source file.
+    if byte() != 36:
+        return word()
+    at += 1
+    let n = rec.decimal(word())
+    t.require(n >= 0 && n < constants, "missing raw constant")
+    return s.join(s.literal("$"), "", t.numeric(constant[n]))
+
+func expression() -> Int
+uses io:
+    if byte() != 40:
+        return leaf()
+    at += 1
+    let name = word()
+    var a = 0
+    var b = 0
+    var c = 0
+    var n = 0
+    while byte() == 32:
+        at += 1
+        let id = expression()
+        if n == 0:
+            a = id
+        else if n == 1:
+            b = id
+        else:
+            c = id
+        n += 1
+    t.require(byte() == 41 && n > 0 && n < 4, "malformed raw expression")
+    at += 1
+    let mark = bin.pos()
+    bin.byte0(40)
+    s.emit(name)
+    bin.byte0(32)
+    bin.number(a)
+    bin.byte0(32)
+    bin.number(b)
+    bin.byte0(32)
+    bin.number(c)
+    let id2 = s.capture(mark)
+    t.require(id2 < IDS, "raw expression limit")
+    if operator[id2] == 0:
+        operator[id2] = name
+        first[id2] = a
+        second[id2] = b
+        third[id2] = c
+        weight[id2] = 1 + heavy(a) + heavy(b) + heavy(c)
+    return id2
+
+func heavy(id: Int) -> Int:
+    if id == 0:
+        return 0
+    if operator[id] == 0:
+        return 1
+    if weight[id] > 1000:
+        return 1000
+    return weight[id]
+
+func count(id: Int) -> Int
+uses io:
+    // Count each distinct parent once per test.
+    if id == 0 || operator[id] == 0:
+        return 0
+    if stamp[id] == epoch:
+        spent[id] += 1
+        return 0
+    stamp[id] = epoch
+    spent[id] = 1
+    count(first[id])
+    count(second[id])
+    return count(third[id])
+
+func shared(id: Int) -> Bool:
+    return id != 0 && operator[id] != 0 && spent[id] > 1 && weight[id] > 3
+
+func define(id: Int) -> Int
+uses io:
+    // Children come first. A name is assigned once in each test.
+    if id == 0 || operator[id] == 0 || bound_in[id] == epoch:
+        return 0
+    define(first[id])
+    define(second[id])
+    define(third[id])
+    if !shared(id):
+        return 0
+    let mark = bin.pos()
+    spell(id, true)
+    let text = s.capture(mark)
+    rec.put(38, text)
+    bound[id] = variables
+    bound_in[id] = epoch
+    variables += 1
+    return variables
+
+func spell(id: Int, open: Bool) -> Int
+uses io:
+    if operator[id] == 0:
+        return s.emit(id)
+    if !open && bound_in[id] == epoch:
+        bin.byte0(118)
+        return bin.number(bound[id])
+    bin.byte0(40)
+    s.emit(operator[id])
+    bin.byte0(32)
+    spell(first[id], false)
+    if second[id] != 0:
+        bin.byte0(32)
+        spell(second[id], false)
+    if third[id] != 0:
+        bin.byte0(32)
+        spell(third[id], false)
+    return bin.byte0(41)
+
+func inputs() -> Int
+uses io:
+    constants = 0
+    while rec.tag() == 61:
+        let id = rec.field(61)
+        t.require(id < IDS && constants < 65536 && pooled < 262144, "raw constant limit")
+        if known[id] == 0:
+            pool[pooled] = id
+            pooled += 1
+            known[id] = pooled
+        constant[constants] = known[id] - 1
+        constants += 1
+    return constants
+
+// Rows use positive roots for operands and a leading marker for their kind.
+func rows() -> Int
+uses io:
+    roots = 0
+    while rec.tag() == 33 || rec.tag() == 63:
+        let kind = rec.tag()
+        line = rec.take(kind)
+        at = 1
+        t.require(roots + 64 < 131072, "raw row limit")
+        let head = roots
+        roots += 2
+        root[head] = -(kind * 256 + w.view_byte(s.text(line), 0))
+        if kind == 63:
+            checks += 1
+        while byte() == 32:
+            at += 1
+            root[roots] = expression()
+            count(root[roots])
+            roots += 1
+        root[head + 1] = roots
+        t.require(at == s.text(line).len && roots > head + 2 || kind == 33, "malformed raw row")
+    return roots
+
+func body() -> Int
+uses io:
+    variables = 0
+    var i = 0
+    while i < roots:
+        let end = root[i + 1]
+        for k in (i + 2)..<end:
+            define(root[k])
+        let kind = -root[i] / 256
+        let mark = bin.pos()
+        bin.byte0(-root[i] % 256)
+        for k in (i + 2)..<end:
+            bin.byte0(32)
+            spell(root[k], false)
+        rec.put(kind, s.capture(mark))
+        i = end
+    return 0
+
+func reviews() -> Int
+uses io:
+    // Reasons and private symbols repeat in many tests of a source file.
+    while rec.tag() == 126:
+        let id = rec.take(126)
+        t.require(id < IDS && noted < 65536, "raw note limit")
+        if marked[id] == 0:
+            notes[noted] = id
+            noted += 1
+            marked[id] = noted
+        rec.put(126, t.numeric(marked[id] - 1))
+    while rec.tag() >= 65 && rec.tag() < 91:
+        let kind = rec.tag()
+        let name = ops.replaced(rec.take(kind), t.repo(), s.literal("%{REPO}"), -1)
+        rec.put(kind, name)
+    return 0
+
+func flush(fd: Int, mark: Int) -> Int
+uses io:
+    t.require(stream.send(fd, bin.tail(mark)), "cannot write packed book")
+    return bin.rewind(mark)
+
+func create(path: Int) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 577, 384)
+    t.require(fd >= 0, "cannot create packed book")
+    return fd
+
+func pack() -> Int
+uses io:
+    rec.open(paths.bounded(t.parameter(2), 16777216))
+    let fd = create(t.parameter(3))
+    while rec.tag() != 0:
+        epoch += 1
+        tests += 1
+        let mark = bin.pos()
+        rec.put(58, rec.take(58))
+        rec.put(64, rec.take(64))
+        inputs()
+        rows()
+        body()
+        reviews()
+        flush(fd, mark)
+    files.close(fd)
+    let head = create(t.parameter(4))
+    for i in 0..<pooled:
+        let mark = bin.pos()
+        rec.block(61, pool[i])
+        flush(head, mark)
+    let mark2 = bin.pos()
+    for i in 0..<noted:
+        rec.put(37, notes[i])
+    flush(head, mark2)
+    files.close(head)
+    t.log("packed tests", tests)
+    t.log("packed checks", checks)
+    return 0
+
+var page: w.Buffer
+var shard: Int
+var shards: Int
+var size: Int
+var index: Int
+var turn: Int
+var total: Int
+var held: Int
+
+func finish() -> Int
+uses io:
+    if size == 0:
+        return 0
+    files.close(shard)
+    let name = s.join(s.literal("book-"), "", s.join(t.numeric(shards), ".entries", 0))
+    let path = paths.join(t.parameter(3), name)
+    let mark = bin.pos()
+    s.emit(index)
+    rec.put(58, name)
+    rec.put(35, t.numeric(tests))
+    rec.put(33, t.numeric(checks))
+    rec.put(61, content.hash(load(path)))
+    index = s.capture(mark)
+    total += tests
+    held += checks
+    tests = 0
+    checks = 0
+    size = 0
+    return shards
+
+// A book must fit in one buffer. Its text never enters the spelling table.
+func load(path: Int) -> w.View
+uses io:
+    let n = files.read(-100, s.text(path), page)
+    t.require(n >= 0 && n < 8388608, "oversized packed book")
+    return w.view(page, 0, n)
+
+func number(report: Int, label: borrow String) -> Int
+uses io:
+    let from = ops.find(report, s.literal(label), 0)
+    t.require(from >= 0, "partial pack report")
+    let start = from + label.len
+    return rec.decimal(ops.cut(report, start, ops.find(report, s.literal("\n"), start)))
+
+func missing(file: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("no reference book: ")
+    s.emit(file)
+    bin.byte0(10)
+    return flush(1, mark)
+
+func section(file: Int, digest: Int) -> Int
+uses io, link:
+    let bare = ops.cut(file, 0, s.text(file).len - 3)
+    let stem = ops.replaced(bare, s.literal("/"), s.literal("_"), -1)
+    // A second revision of a file has the start of its digest in the name.
+    let short = ops.cut(digest, 0, 8)
+    var raw = paths.join(t.parameter(2), s.join(s.join(stem, ".", short), ".entries", 0))
+    if paths.kind(raw) != 8:
+        raw = paths.join(t.parameter(2), s.join(stem, ".entries", 0))
+    if paths.kind(raw) != 8:
+        return missing(file)
+    let place = paths.join(t.path_in("pack"), t.numeric(turn))
+    files.close(paths.directories(place, true))
+    turn += 1
+    let tail = paths.join(place, s.literal("tail"))
+    let head = paths.join(place, s.literal("head"))
+    var cmd = t.command(s.literal("/proc/self/exe"))
+    t.path(cmd, t.cc())
+    t.path(cmd, place)
+    t.path(cmd, raw)
+    t.path(cmd, tail)
+    t.path(cmd, head)
+    let report = t.run(cmd, 0)
+    let more = load(head).len + load(tail).len
+    if size > 0 && size + more > SHARD:
+        finish()
+    if size == 0:
+        shards += 1
+        let name = s.join(s.literal("book-"), "", s.join(t.numeric(shards), ".entries", 0))
+        shard = create(paths.join(t.parameter(3), name))
+    let mark = bin.pos()
+    rec.put(70, file)
+    rec.put(72, digest)
+    size += bin.pos() - mark + more
+    flush(shard, mark)
+    t.require(stream.send(shard, load(head)) && stream.send(shard, load(tail)),
+        "cannot write packed book")
+    tests += number(report, "packed tests ")
+    checks += number(report, "packed checks ")
+    return size
+
+func arguments() -> Int
+uses io:
+    let end = host.read_args()
+    var n = 0
+    var i = host.next_arg(0)
+    while i < end:
+        n += 1
+        i = host.next_arg(i)
+    return n
+
+func main() -> Int
+uses io, link:
+    if arguments() == 5:
+        t.open("one", 5)
+        return pack()
+    page = w.allocate(8388609)
+    t.open("books", 4)
+    defer:
+        t.close()
+    rec.open(paths.bounded(s.literal("testdata/selfhost/coverage.entries"), 8388608))
+    var last = 0
+    while rec.tag() != 0:
+        let kind = rec.tag()
+        let value = rec.take(kind)
+        if kind == 70:
+            last = value
+        if kind == 72:
+            section(last, value)
+    finish()
+    let fd = create(paths.join(t.parameter(3), s.literal("index.entries")))
+    t.require(stream.send(fd, s.text(index)), "cannot write book index")
+    files.close(fd)
+    t.log("packed shards", shards)
+    t.log("packed tests", total)
+    t.log("packed checks", held)
+    return 0

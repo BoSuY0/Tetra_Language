@@ -171,7 +171,8 @@ uses io:
     if key == 0:
         if str.is(name, "watch"):
             return host.usage_error("--watch requires run with a Linux x64 executable")
-        return host.error_status(2, "unknown option: -", str.text(name))
+        // Repeat the option as it was written, without its value.
+        return host.error_status(2, "unknown option: ", paths.slice(token, 0, end))
     remember(name)
     if flags.arity(key) != 0:
         if end < token.len:

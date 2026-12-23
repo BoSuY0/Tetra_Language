@@ -179,8 +179,10 @@ pub func validate(t: Int) -> Int
 uses io:
     if active == 0:
         return t
-    if lex.eq(t, "return") || lex.eq(t, "throw"):
-        return lex.error(t, "return and throw are not allowed inside view commands")
+    if lex.eq(t, "return"):
+        return lex.error(t, "return is not allowed inside view commands")
+    if lex.eq(t, "throw"):
+        return lex.error(t, "throw is not allowed inside view commands")
     if lex.eq(t, "state"):
         if !lex.eq(t + 1, "."):
             return lex.error(t, "cannot assign to the whole state")

@@ -152,6 +152,9 @@ test "$status" == 1
 cat > "$work/expected" <<'EOF'
 PASS write
 PASS fresh
+expect failed: state == 1
+stacktrace:
+  mismatch (testdata/selfhost/isolation.t4src:13:5)
 FAIL mismatch (exit code 1)
 test entry: __tetra_test_2_mismatch (testdata/selfhost/isolation.t4src:12)
 PASS last

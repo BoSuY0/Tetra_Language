@@ -138,6 +138,34 @@ uses io, link:
     let warm = server_check()
     t.require(t.occurrences(warm, " sources_reused=1 imports_reused=1") == 2 &&
         t.occurrences(warm, " ir_reused=1 ") > 0, "lost parsed dependency graph")
+    // Shift the first token of an unchanged document, and introduce a
+    // spelling in the entry that was previously unique to the dependency.
+    let original = t.read("main.t4")
+    bin.raw("module leaf\npub func answer() -> Int:\n")
+    bin.raw("    let score = 3\n    return score + score + 1\n")
+    t.write("leaf.t4", str.capture(0))
+    compare(7, false)
+    let modified = str.literal("let score = v.number()\n    return score + 2")
+    t.write("main.t4", t.replace(original, "return v.number()", modified))
+    compare(9, false)
+    let shifted = server_check()
+    t.require(t.occurrences(shifted, "leaf repeated_names=") == 1 &&
+        t.occurrences(shifted, "leaf checked=0 ir_reused=1") == 1, "lost local word bindings")
+    t.write("main.t4", original)
+    compare(7, false)
+    // Aa and BB share an initial probe. The root introduces them in a
+    // different order. A repeated word in a cached dependency must bind
+    // to its spelling, even after the earlier token positions change.
+    bin.raw("module leaf\npub func answer() -> Int:\n")
+    bin.raw("    let Aa = 7\n    let BB = 2\n    return Aa + Aa - BB\n")
+    t.write("leaf.t4", str.capture(0))
+    compare(12, false)
+    let shadow = str.literal("let BB = 5\n    let Aa = 3\n    return v.number() + BB - Aa")
+    t.write("main.t4", t.replace(original, "return v.number()", shadow))
+    compare(14, false)
+    let rebound = server_check()
+    t.require(t.occurrences(rebound, "leaf repeated_names=") == 1, "no collision replay")
+    t.write("main.t4", original)
     // Equal-size source substitution, then an interface and path change.
     t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 9\n")
     compare(9, false)
@@ -194,7 +222,13 @@ uses io, link:
     suspension()
     compare(7, true)
     let cache = t.path_in(".tetra-incremental")
-    let log = paths.read(t.nth(cache, ".stats", 0))
+    var log = paths.read(t.nth(cache, ".stats", 0))
+    let other_log = paths.read(t.nth(cache, ".stats", 1))
+    if t.occurrences(log, "operation=check") == 1:
+        log = other_log
+    else:
+        t.require(t.occurrences(other_log, "operation=check") == 1, "missing check receipt")
+    t.require(t.occurrences(log, "operation=check") == 0, "missing build receipt")
     t.require(t.occurrences(log, "storage=daemon") == 1, "daemon did not serve project")
     t.require(t.occurrences(log, " sources_reused=1 imports_reused=1") == 1,
         "build did not restore graph across client exits")

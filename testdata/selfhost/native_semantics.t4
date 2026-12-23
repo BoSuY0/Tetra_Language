@@ -1,0 +1,266 @@
+// Direct semantic helper calls. The expected verdict and message belong
+// to the source test; equivalence of the cache modes is a separate check.
+module native_semantics
+
+import backend_tool as t
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+
+var book: Int
+var cursor: Int
+var output: w.Buffer
+var errors: w.Buffer
+var stdout: Int
+var stderr: Int
+var input: Int
+var failures: Int
+var parity_errors: Int
+var paired: Int
+var controls: Int
+
+// One field per tag. '+' continues a line, '-' includes the line feed.
+// The final delimiter preserves all whitespace in source and messages.
+func field(tag: Int) -> Int
+uses io:
+    let data = s.text(book)
+    t.require(cursor + 2 <= data.len && w.view_byte(data, cursor) == tag &&
+        w.view_byte(data, cursor + 1) == 10, "missing semantic case field")
+    cursor += 2
+    let start = bin.pos()
+    while cursor < data.len:
+        let marker = w.view_byte(data, cursor)
+        if marker != 43 && marker != 45:
+            break
+        let end = lines.end(data, cursor)
+        t.require(end >= cursor + 2 && end < data.len && w.view_byte(data, end - 1) == 124,
+            "invalid semantic case line")
+        bin.append(paths.slice(data, cursor + 1, end - 1))
+        if marker == 45:
+            bin.byte0(10)
+        cursor = end + 1
+    return s.capture(start)
+
+func check(mode: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "check")
+    if mode == 0:
+        t.arg(cmd, "--no-incremental")
+    else if mode == 2:
+        t.arg(cmd, "--incremental")
+        t.arg(cmd, "units")
+    else if mode == 3:
+        t.arg(cmd, "--incremental-auto")
+    t.path(cmd, input)
+    t.require(children.begin(), "semantic supervisor")
+    let result = capture.output_group(cmd, output, errors, 30000)
+    t.require(children.finish() && result.status == 0 && result.exit.status == 0 &&
+        result.exit.signal == 0, "compiler process failed")
+    stdout = s.intern(w.view(output, 0, result.stdout_len))
+    stderr = s.intern(w.view(errors, 0, result.stderr_len))
+    return result.exit.code
+
+func contains(text: Int, expected: Int) -> Bool
+uses io:
+    let data = s.text(text)
+    let want = s.text(expected)
+    var i = 0
+    while i + want.len <= data.len:
+        if bin.compare(paths.slice(data, i, i + want.len), want) == 0:
+            return true
+        i += 1
+    return false
+
+func run(index: Int) -> Bool
+uses io, link:
+    let name = field(58)
+    let origin = field(64)
+    let helper = field(61)
+    let expected = field(33)
+    let src = field(62)
+    let positive = s.is(helper, "RequireCheckOK") || s.is(helper, "RequireFileCheckOK")
+    t.require(name != 0 && origin != 0 && src != 0 &&
+        (positive || s.is(helper, "RequireCheckErrorContains") ||
+        s.is(helper, "RequireFileCheckErrorContains") ||
+        s.is(helper, "RequireFileSemanticCheckErrorContains")) &&
+        positive == (expected == 0), "invalid semantic helper case")
+    // n44c (MIGRATION.md): these three programs have independent, earlier
+    // errors. Keep the original input and check its exact native diagnostic.
+    // Also require the original assertion with only the invalid setup repaired.
+    if s.is(name, "TestOwnershipRejectsBorrowedPtrEscapeViaMatchExpressionReturn"):
+        let leak = t.replace(src, "        0", s.literal("        x"))
+        let valid = t.replace(leak, "borrow ptr", s.literal("ptr"))
+        pair(index, name, origin, helper, expected, src, "7:9: '0': type mismatch\n", leak, valid)
+    else if s.is(name, "TestTaskHandleFinalizationRejectsJoinedHandleDirectThrow"):
+        let error_type = s.literal("struct Failure:\n    ticket: task.i32\n")
+        let header = t.replace(src, "throws task.i32", s.literal("throws Failure"))
+        let misuse = t.replace(header, "throw task", s.literal("throw Failure(ticket: task)"))
+        let bad = s.join(error_type, "", misuse)
+        let valid = t.replace(bad, "    let _: Int = core.task_join_i32(task)\n", 0)
+        pair(index, name, origin, helper, expected, src,
+            "5:6: 'fail': throws requires a value error type\n", bad, valid)
+    else if s.is(name, "TestStabilizationTaskJoinRequiresRuntimeEffect"):
+        let header = s.literal("func wait(ticket: task.i32) -> Int")
+        let body = s.literal(":\n    return core.task_join_i32(ticket)\nfunc main() -> Int:\n")
+        let missing = s.join(header, "", s.join(body, "    return 0\n", 0))
+        let valid = t.replace(missing, "Int:\n    return core", s.literal(
+            "Int\nuses runtime:\n    return core"))
+        pair(index, name, origin, helper, expected, src,
+            "3:26: 'task': unknown identifier\n", missing, valid)
+    else:
+        exercise(index, name, origin, helper, src, expected, false)
+    return positive
+
+func pair(index: Int, name: Int, origin: Int, helper: Int, expected: Int, src: Int,
+          earlier: borrow String, bad: Int, valid: Int) -> Int
+uses io, link:
+    exercise(index, name, origin, helper, src, s.literal(earlier), true)
+    exercise(1000 + index, name, origin, helper, bad, expected, false)
+    exercise(2000 + index, name, origin, helper, valid, 0, false)
+    paired += 1
+    return paired
+
+func exercise(index: Int, name: Int, origin: Int, helper: Int, src: Int, expected: Int,
+              exact: Bool) -> Int
+uses io, link:
+    let dir = paths.join(t.root(), t.numeric(index))
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    input = paths.child(dir, "test.tetra")
+    paths.install(input, -1, s.text(src))
+    let code = check(0)
+    let out = stdout
+    let err = stderr
+    var parity = true
+    for mode in 1..<4:
+        if check(mode) != code || out != stdout || err != stderr:
+            parity = false
+    if !parity:
+        parity_errors += 1
+    var matches = code == 0 && err == 0
+    if exact:
+        matches = code == 1 && out == 0 && err == s.join(input, ":", expected)
+    else if expected != 0:
+        matches = code == 1 && out == 0 && contains(err, expected)
+    if !matches || !parity:
+        failures += 1
+        bin.raw("FAIL ")
+        s.emit(name)
+        bin.byte0(32)
+        s.emit(origin)
+        if !parity:
+            bin.raw(" cache parity")
+        bin.raw(" expected ")
+        s.emit(helper)
+        bin.byte0(32)
+        s.emit(expected)
+        bin.raw("; clean exit ")
+        bin.number(code)
+        bin.byte0(10)
+        s.emit(err)
+        bin.send(2)
+        bin.rewind(0)
+    return code
+
+func probe(title: borrow String, src: Int, reason: borrow String) -> Int
+uses io, link:
+    controls += 1
+    return exercise(3000 + controls, s.literal(title), s.literal("native_semantics"),
+        s.literal("check"), src, s.literal(reason), false)
+
+func regressions() -> Int
+uses io, link:
+    let main0 = s.literal("func main() -> Int:\n    return 0\n")
+    let start = bin.pos()
+    bin.raw("enum Pair:\n    case both([]u8, []u8)\n")
+    bin.raw("func sink(data: []u8) -> Int:\n    return data.len\n")
+    bin.raw("func read(x: borrow []u8, y: borrow []u8) -> Int:\n")
+    bin.raw("    let message = Pair.both(y, x)\n    match message:\n")
+    bin.raw("    case Pair.both(a, b):\n        return sink(b)\n")
+    s.emit(main0)
+    let pair0 = s.capture(start)
+    probe("second payload", pair0, "borrowed value derived from 'x'")
+    probe("first payload", t.replace(pair0, "sink(b)", s.literal("sink(a)")),
+        "borrowed value derived from 'y'")
+    probe("borrowed sink", t.replace(pair0, "data: []u8", s.literal("data: borrow []u8")), "")
+    let base = s.literal("func relay(pool: island, stop: Bool) -> island:\n")
+    let again = "    let next = relay(pool, true)\n    return next\n"
+    probe("recursive without drop", s.join(base, again, main0),
+        "ambiguous resource provenance for 'next'")
+    probe("recursive base case", s.join(base, "    if stop:\n        return pool\n",
+        s.join(0, again, main0)), "")
+    let program = bin.pos()
+    bin.raw("func pick(a: borrow []u8, b: borrow []u8) -> borrow []u8:\n")
+    bin.raw("    return a.borrow()\nfunc main() -> Int\nuses alloc, islands, mem:\n    unsafe:\n")
+    bin.raw("        let first = core.island_new(64)\n        let other = core.island_new(64)\n")
+    bin.raw("        let x = core.island_make_u8(first, 1)\n")
+    bin.raw("        let y = core.island_make_u8(other, 2)\n")
+    bin.raw("        let cb: fn(borrow []u8, borrow []u8) -> borrow []u8 = pick\n")
+    bin.raw("        let view = cb(x, y)\n        let n = view.len\n")
+    bin.raw("        drop(first)\n        drop(other)\n        return n\n")
+    let distinct = s.capture(program)
+    probe("distinct owners before drop", distinct,
+        "function-valued borrowed return has multiple possible island owners")
+    probe("two views of one island", t.replace(distinct, "(other, 2)", s.literal("(first, 2)")), "")
+    let loop0 = s.literal("func take(x: consume Int) -> Int:\n    return x\n")
+    let body = "func main() -> Int:\n    let v = 1\n    while 1:\n        let n = take(v)\n"
+    let loop1 = s.join(loop0, body, 0)
+    probe("break without reuse", s.join(loop1, "        break\n    return 0\n", 0), "")
+    probe("back edge", s.join(loop1, "    return 0\n", 0),
+        "cannot consume an outer owner in a repeated block")
+    let store = bin.pos()
+    bin.raw("struct Buffer:\n    data: []u8\nstruct Outer:\n    inner: Buffer\n")
+    bin.raw("func save(src: consume []u8, dest: inout Outer) -> Int:\n")
+    bin.raw("    dest.inner.data = src\n    return 0\n")
+    bin.raw("func main() -> Int\nuses alloc, islands, mem:\n    unsafe:\n")
+    bin.raw("        let pool = core.island_new(64)\n")
+    bin.raw("        let x = core.island_make_u8(pool, 1)\n")
+    bin.raw("        var box = Outer(inner: Buffer(data: make_u8(0)))\n")
+    bin.raw("        save(x, box)\n        drop(pool)\n        return 0\n")
+    let nested = s.capture(store)
+    probe("nested writeback", nested, "owned slice inout assignment to 'dest.inner.data'")
+    probe("unrelated inout", t.replace(nested, "    dest.inner.data = src\n", 0),
+        "cannot consume an island view without its owner")
+    probe("owned writeback", t.replace(nested, "core.island_make_u8(pool, 1)",
+        s.literal("make_u8(1)")), "")
+    return controls
+
+func main() -> Int
+uses io, link:
+    t.open("semantics", 2)
+    output = w.allocate(1048576)
+    errors = w.allocate(1048576)
+    defer:
+        w.close(output)
+        w.close(errors)
+        t.close()
+    book = paths.read(s.literal("testdata/selfhost/semantics.entries"))
+    let pin = "62a34e23f3482b6385833da97f601536c2e7bd69edf67719fb9f21a5a917a49c"
+    t.require(s.is(content.hash(s.text(book)), pin), "unreviewed semantic fixtures")
+    var count = 0
+    var positives = 0
+    while cursor < s.text(book).len:
+        count += 1
+        if run(count):
+            positives += 1
+    t.log("semantic cases", count)
+    t.log("semantic positives", positives)
+    t.log("semantic negatives", count - positives)
+    t.log("paired setup checks", paired)
+    t.log("additional controls", regressions())
+    t.log("semantic parity errors", parity_errors)
+    t.log("semantic mismatches", failures)
+    t.require(count == 418 && positives == 55 && paired == 3 && controls == 12 &&
+        failures == 0 && parity_errors == 0, "semantic contracts")
+    print("PASS 418 direct semantic checks with reference expectations\n")
+    return 0

@@ -48,12 +48,18 @@ func page() -> Int:
     return bin.raw("<body><script type=module src=main.mjs></script></body></html>")
 
 // Browser glue only. The generated loader owns the actual guest ABI.
+// A trap reports the program's own functions, innermost first.
+func frames() -> Int:
+    bin.raw("const frames = e => String(e?.stack ?? '').split('\\n')\n")
+    return bin.raw("  .filter(v => v.includes(':wasm-function[')).map(v => v + '\\n').join('');\n")
+
 func script(probe: Bool) -> Int:
     if probe:
         bin.raw("const bytes = Uint8Array.of(0,97,115,109,1,0,0,0);\n")
         bin.raw("await WebAssembly.instantiate(bytes);\n")
         bin.raw("const ok = document.createElement('canvas').getContext('2d');\n")
         return bin.raw("await fetch('exit',{method:'POST',body:Uint8Array.of(ok?0:1)});\n")
+    frames()
     bin.raw("async function boot() {\n")
     bin.raw("  const post = async (path, body) => {\n")
     bin.raw("    const response = await fetch(path, {method: 'POST', body});\n")
@@ -62,7 +68,7 @@ func script(probe: Bool) -> Int:
     bin.raw("  const encoder = new TextEncoder();\n")
     bin.raw("  let writes = Promise.resolve();\n")
     bin.raw("  function send(path, text) {\n")
-    bin.raw("    const bytes = encoder.encode(text);\n")
+    bin.raw("    const bytes = typeof text === 'string' ? encoder.encode(text) : text;\n")
     bin.raw("    for (let i = 0; i < bytes.length; i += 65536) {\n")
     bin.raw("      const part = bytes.subarray(i, i + 65536);\n")
     bin.raw("      writes = writes.then(() => post(path, part));\n")
@@ -82,7 +88,7 @@ func script(probe: Bool) -> Int:
     bin.raw("      status = e.exitEquivalent;\n")
     bin.raw("    } else {\n")
     bin.raw("      send('err', 'cannot run target wasm32-web: ' +\n")
-    bin.raw("        String(e?.message || e) + '\\n');\n")
+    bin.raw("        String(e?.message || e) + '\\n' + frames(e));\n")
     bin.raw("      status = 1;\n")
     bin.raw("    }\n")
     bin.raw("  }\n")
@@ -109,7 +115,10 @@ uses io:
     return http.status(404)
 
 func exchange(
-    fd: Int, request: inout wire.Buffer, root: wire.View, app: borrow Module
+    fd: Int,
+    request: inout wire.Buffer,
+    root: wire.View,
+    app: borrow Module
 ) -> Int
 uses io:
     bin.rewind(0)
@@ -128,7 +137,10 @@ uses io:
         if files.equal(name, "exit") && data.len == 1:
             http.status(204)
             return wire.view_byte(data, 0)
-        if files.equal(name, "out"):
+        if files.equal(name, "file") && host.wasi():
+            wasi_call(data)
+            http.response(200, "application/octet-stream", bin.view(), true)
+        else if files.equal(name, "out"):
             stream.write(1, data)
             http.status(204)
         else if files.equal(name, "err"):
@@ -142,7 +154,10 @@ uses io:
 
 // The request deadlines belong to this worker, never to the compiler.
 pub func serve(
-    server: borrow net.TcpListener, root: Int, app: borrow Module, reply: Int
+    server: borrow net.TcpListener,
+    root: Int,
+    app: borrow Module,
+    reply: Int
 ) -> Int
 uses io:
     var input = wire.allocate(98304)
@@ -162,3 +177,355 @@ uses io:
             bin.byte0(status)
             return bin.send(reply)
     return 1
+
+// Run a WASI preview 1 // The page implements the calls. This process opens files, and only below
+// the directories that the user passed with --dir.
+
+const WASI_FILES: Int = 64
+const WASI_FIRST: Int = 3
+const WASI_CHUNK: Int = 32768
+
+var wasi_roots: [64]Int
+var wasi_opened: [64]Int
+var wasi_how: [6]Int
+var wasi_chunk: [32768]u8
+
+func wasi_bytes(v: wire.View) -> Int:
+    bin.byte0(91)
+    for i in 0..<v.len:
+        bin.number(wire.view_byte(v, i))
+        bin.byte0(44)
+    return bin.pair(93, 44)
+
+func wasi_separator(v: wire.View) -> Int:
+    for i in 0..<v.len - 1:
+        if wire.view_byte(v, i) == 58 && wire.view_byte(v, i + 1) == 58:
+            return i
+    return v.len
+
+func wasi_list(name: borrow String, directories: Bool) -> Int
+uses io:
+    bin.raw("const ")
+    bin.raw(name)
+    bin.raw(" = [")
+    var i = 0
+    while host.wasi_option(i) != 0:
+        let option = host.wasi_option(i)
+        if (option > 0) == directories:
+            if directories:
+                let value = host.argument_view(option)
+                let end = wasi_separator(value)
+                if end + 2 < value.len:
+                    wasi_bytes(paths.slice(value, end + 2, value.len))
+                else:
+                    wasi_bytes(wire.text_view("."))
+            else:
+                let value = host.argument_view(-option)
+                var equals = 0
+                while equals < value.len && wire.view_byte(value, equals) != 61:
+                    equals += 1
+                if equals == 0 || equals == value.len:
+                    return host.fail("--env requires NAME=VALUE")
+                wasi_bytes(value)
+        i += 1
+    return bin.raw("];\n")
+
+// The guest never sees a host path. Its first argument is a fixed name.
+pub func wasi_loader() -> Int
+uses io:
+    wasi_list("directories", true)
+    wasi_list("environment", false)
+    bin.raw("const parameters = [[116,101,116,114,97],")
+    var arg = host.guest_args()
+    while arg < host.end_args():
+        wasi_bytes(host.argument_view(arg))
+        arg = host.next_arg(arg)
+    bin.raw("];\n")
+    bin.raw("class Exit { constructor(code) { this.code = code; } }\n")
+    bin.raw("function request(words, tail = []) {\n")
+    bin.raw("  const body = new Uint8Array(words.length * 4 + tail.length);\n")
+    bin.raw("  body.set(new Uint8Array(new Uint32Array(words).buffer));\n")
+    bin.raw("  body.set(tail, words.length * 4);\n")
+    bin.raw("  const call = new XMLHttpRequest();\n")
+    bin.raw("  call.open('POST', 'file', false);\n")
+    bin.raw("  call.overrideMimeType('text/plain; charset=x-user-defined');\n")
+    bin.raw("  call.send(body);\n")
+    bin.raw("  if (call.status !== 200) throw Error('WASI file host failed');\n")
+    bin.raw("  const reply = Uint8Array.from(call.responseText, c => c.charCodeAt(0) & 255);\n")
+    bin.raw("  const view = new DataView(reply.buffer);\n")
+    bin.raw("  const [error, value] = [view.getUint32(0, true), view.getUint32(4, true)];\n")
+    bin.raw("  return {error, value, bytes: reply.subarray(8)};\n")
+    bin.raw("}\n")
+    frames()
+    bin.raw("export async function runTetra(url, {stdout, stderr}) {\n")
+    bin.raw("  const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());\n")
+    bin.raw("  let memory;\n")
+    bin.raw("  const view = () => new DataView(memory.buffer);\n")
+    bin.raw("  const data = (at, n) => new Uint8Array(memory.buffer, at >>> 0, n >>> 0);\n")
+    bin.raw("  const word = (at, n) => view().setUint32(at >>> 0, n, true);\n")
+    bin.raw("  const vectors = (at, n) => Array.from({length: n}, (_, i) => data(\n")
+    bin.raw("    view().getUint32((at >>> 0) + i * 8, true),\n")
+    bin.raw("    view().getUint32((at >>> 0) + i * 8 + 4, true)));\n")
+    bin.raw("  const sizes = items => (count, size) => {\n")
+    bin.raw("    word(count, items.length);\n")
+    bin.raw("    word(size, items.reduce((n, item) => n + item.length + 1, 0));\n")
+    bin.raw("    return 0;\n")
+    bin.raw("  };\n")
+    bin.raw("  const copy = items => (pointers, at) => {\n")
+    bin.raw("    items.forEach((item, i) => {\n")
+    bin.raw("      word((pointers >>> 0) + i * 4, at);\n")
+    bin.raw("      data(at, item.length + 1).set([...item, 0]);\n")
+    bin.raw("      at += item.length + 1;\n")
+    bin.raw("    });\n")
+    bin.raw("    return 0;\n")
+    bin.raw("  };\n")
+    bin.raw("  const calls = {\n")
+    bin.raw("    args_sizes_get: sizes(parameters),\n")
+    bin.raw("    args_get: copy(parameters),\n")
+    bin.raw("    environ_sizes_get: sizes(environment),\n")
+    bin.raw("    environ_get: copy(environment),\n")
+    bin.raw("    proc_exit(code) { throw new Exit(code); },\n")
+    bin.raw("    clock_time_get(id, precision, at) {\n")
+    bin.raw("      if (id > 1) return 28;\n")
+    bin.raw("      const now = id ? BigInt(Math.round(performance.now() * 1e6))\n")
+    bin.raw("        : BigInt(Date.now()) * 1000000n;\n")
+    bin.raw("      view().setBigUint64(at >>> 0, now, true);\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    random_get(at, n) {\n")
+    bin.raw("      for (let i = 0; i < n; i += 65536) {\n")
+    bin.raw("        crypto.getRandomValues(data(at + i, Math.min(65536, n - i)));\n")
+    bin.raw("      }\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    fd_prestat_get(fd, at) {\n")
+    bin.raw("      const name = directories[fd - 3];\n")
+    bin.raw("      if (!name) return 8;\n")
+    bin.raw("      word(at, 0);\n")
+    bin.raw("      word(at + 4, name.length);\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    fd_prestat_dir_name(fd, at, n) {\n")
+    bin.raw("      const name = directories[fd - 3];\n")
+    bin.raw("      if (!name || n < name.length) return name ? 37 : 8;\n")
+    bin.raw("      data(at, name.length).set(name);\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    path_open(dir, lookup, path, n, create, rights, inherit, flags, at) {\n")
+    bin.raw("      const mode = Number(rights >> 1n & 1n) + Number(rights >> 6n & 1n) * 2;\n")
+    bin.raw("      const file = request([0, dir, create, mode, flags], data(path, n));\n")
+    bin.raw("      if (!file.error) word(at, file.value);\n")
+    bin.raw("      return file.error;\n")
+    bin.raw("    },\n")
+    bin.raw("    fd_read(fd, list, n, at) {\n")
+    bin.raw("      let total = 0;\n")
+    bin.raw("      for (const part of vectors(list, n)) {\n")
+    bin.raw("        for (let i = 0; i < part.length;) {\n")
+    bin.raw("          const want = Math.min(32768, part.length - i);\n")
+    bin.raw("          const reply = request([1, fd, want]);\n")
+    bin.raw("          if (reply.error) return reply.error;\n")
+    bin.raw("          part.set(reply.bytes, i);\n")
+    bin.raw("          i += reply.value;\n")
+    bin.raw("          total += reply.value;\n")
+    bin.raw("          word(at, total);\n")
+    bin.raw("          if (reply.value < want) return 0;\n")
+    bin.raw("        }\n")
+    bin.raw("      }\n")
+    bin.raw("      word(at, total);\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    fd_write(fd, list, n, at) {\n")
+    bin.raw("      let total = 0;\n")
+    bin.raw("      for (const part of vectors(list, n)) {\n")
+    bin.raw("        if (fd === 1 || fd === 2) {\n")
+    bin.raw("          (fd === 1 ? stdout : stderr)(part.slice());\n")
+    bin.raw("        } else {\n")
+    bin.raw("          for (let i = 0; i < part.length;) {\n")
+    bin.raw("            const reply = request([2, fd], part.subarray(i, i + 32768));\n")
+    bin.raw("            if (reply.error) return reply.error;\n")
+    bin.raw("            i += reply.value;\n")
+    bin.raw("          }\n")
+    bin.raw("        }\n")
+    bin.raw("        total += part.length;\n")
+    bin.raw("      }\n")
+    bin.raw("      word(at, total);\n")
+    bin.raw("      return 0;\n")
+    bin.raw("    },\n")
+    bin.raw("    fd_close: fd => request([3, fd]).error,\n")
+    bin.raw("  };\n")
+    bin.raw("  const wasi = {};\n")
+    bin.raw("  for (const {name} of WebAssembly.Module.imports(module)) {\n")
+    bin.raw("    wasi[name] = calls[name] ?? (() => 52);\n")
+    bin.raw("  }\n")
+    bin.raw("  const guest = {wasi_snapshot_preview1: wasi};\n")
+    bin.raw("  const instance = await WebAssembly.instantiate(module, guest);\n")
+    bin.raw("  memory = instance.exports.memory;\n")
+    bin.raw("  try {\n")
+    bin.raw("    instance.exports._start();\n")
+    bin.raw("    return 0;\n")
+    bin.raw("  } catch (error) {\n")
+    bin.raw("    if (error instanceof Exit) return error.code;\n")
+    bin.raw("    stderr('cannot run target wasm32-wasi: ' + (error?.message ?? error) + '\\n' +\n")
+    bin.raw("      frames(error));\n")
+    bin.raw("    return 1;\n")
+    bin.raw("  }\n")
+    return bin.raw("}\n")
+
+func wasi_word(data: wire.View, index: Int) -> Int:
+    let at = index * 4
+    if at + 4 > data.len:
+        return -1
+    return wire.view_byte(data, at) | wire.view_byte(data, at + 1) << 8 |
+        wire.view_byte(data, at + 2) << 16 | wire.view_byte(data, at + 3) << 24
+
+func wasi_reply(error: Int, value: Int) -> Int:
+    bin.rewind(0)
+    bin.word(error)
+    return bin.word(value)
+
+// Preview 1 numbers its errors alphabetically.
+func wasi_failed(status: i64) -> Int:
+    let code = -(status as Int)
+    var error = 29
+    if code == 1 || code == 18:
+        error = 76
+    if code == 2:
+        error = 44
+    if code == 9:
+        error = 8
+    if code == 13:
+        error = 2
+    if code == 17:
+        error = 20
+    if code == 20:
+        error = 54
+    if code == 21:
+        error = 31
+    if code == 22:
+        error = 28
+    if code == 28:
+        error = 51
+    if code == 40:
+        error = 32
+    return wasi_reply(error, 0)
+
+func wasi_directory(index: Int) -> Int
+uses io:
+    var rank = 0
+    var i = 0
+    while host.wasi_option(i) != 0:
+        let option = host.wasi_option(i)
+        if option > 0:
+            if rank == index:
+                if wasi_roots[index] == 0:
+                    let value = host.argument_view(option)
+                    let id = str.intern(paths.slice(value, 0, wasi_separator(value)))
+                    let fd = linux.openat(-100i64, str.terminated(id).data, 0x90000u64, 0u32)
+                    if fd < 0i64:
+                        return fd as Int
+                    wasi_roots[index] = fd as Int + 1
+                return wasi_roots[index] - 1
+            rank += 1
+        i += 1
+    return -9
+
+func wasi_count() -> Int
+uses io:
+    var n = 0
+    var i = 0
+    while host.wasi_option(i) != 0:
+        if host.wasi_option(i) > 0:
+            n += 1
+        i += 1
+    return n
+
+func wasi_open(data: wire.View) -> Int
+uses io:
+    let index = wasi_word(data, 1) - WASI_FIRST
+    if data.len < 21 || index < 0 || index >= wasi_count():
+        return wasi_reply(8, 0)
+    let name = str.intern(paths.slice(data, 20, data.len))
+    if !wire.no_nul(str.text(name)):
+        return wasi_reply(28, 0)
+    let root = wasi_directory(index)
+    if root < 0:
+        return wasi_failed(root as i64)
+    var slot = 0
+    while slot < WASI_FILES && wasi_opened[slot] != 0:
+        slot += 1
+    if slot == WASI_FILES:
+        return wasi_reply(33, 0)
+    let create = wasi_word(data, 2)
+    let mode = wasi_word(data, 3)
+    var flags = 0x80000
+    if mode & 2 != 0:
+        flags = flags | mode - 1
+    if create & 1 != 0:
+        flags = flags | 0x40
+    if create & 2 != 0:
+        flags = flags | 0x10000
+    if create & 4 != 0:
+        flags = flags | 0x80
+    if create & 8 != 0:
+        flags = flags | 0x200
+    if wasi_word(data, 4) & 1 != 0:
+        flags = flags | 0x400
+    wasi_how[0] = flags
+    wasi_how[1] = 0
+    wasi_how[2] = 0
+    if create & 1 != 0:
+        wasi_how[2] = 0x1b6
+    // openat2: BENEATH | NO_MAGICLINKS keeps the guest inside its directory.
+    wasi_how[4] = 10
+    var fd = -22i64
+    unsafe:
+        let options = wasi_how.ptr as *const Int
+        let path = str.terminated(name)
+        fd = linux.syscall4(437u64, root as u64, path.data as u64, options as u64, 24u64)
+    if fd < 0i64:
+        return wasi_failed(fd)
+    wasi_opened[slot] = fd as Int + 1
+    return wasi_reply(0, WASI_FIRST + wasi_count() + slot)
+
+func wasi_descriptor(guest: Int) -> Int
+uses io:
+    if guest == 0:
+        return 0
+    let slot = guest - WASI_FIRST - wasi_count()
+    if slot < 0 || slot >= WASI_FILES || wasi_opened[slot] == 0:
+        return -1
+    return wasi_opened[slot] - 1
+
+// Answer one call of the page. The reply holds an error, a value and data.
+pub func wasi_call(data: wire.View) -> Int
+uses io:
+    let kind = wasi_word(data, 0)
+    if kind == 0:
+        return wasi_open(data)
+    let guest = wasi_word(data, 1)
+    let fd = wasi_descriptor(guest)
+    if fd < 0:
+        return wasi_reply(8, 0)
+    if kind == 3:
+        if guest != 0:
+            wasi_opened[guest - WASI_FIRST - wasi_count()] = 0
+        linux.close(fd as i64)
+        return wasi_reply(0, 0)
+    var n = -22i64
+    if kind == 1:
+        let want = wasi_word(data, 2)
+        if want < 0 || want > WASI_CHUNK:
+            return wasi_reply(28, 0)
+        unsafe:
+            n = linux.read(fd as i64, wasi_chunk.ptr as *mut u8, want as usize)
+        if n >= 0i64:
+            wasi_reply(0, n as Int)
+            for i in 0..<n as Int:
+                bin.byte0(wasi_chunk[i] as Int)
+            return bin.pos()
+    if kind == 2 && data.len >= 8:
+        let part = paths.slice(data, 8, data.len)
+        n = linux.write(fd as i64, part.data, part.len as usize)
+        if n >= 0i64:
+            return wasi_reply(0, n as Int)
+    return wasi_failed(n)

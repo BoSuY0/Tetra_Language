@@ -233,7 +233,21 @@ func token(t: Int) -> Int:
     let start = hex_start(t)
     if start != lex.begin(t):
         bin.raw("0x")
+    if lex.kind(t) == 3 || lex.kind(t) == quoted.INTERPOLATION:
+        return literal(start, lex.end(t))
     return copy(start, lex.end(t))
+
+// Invisible control bytes become escapes. Other literal bytes stay the same.
+func literal(first: Int, end: Int) -> Int:
+    let digits = "0123456789abcdef"
+    for i in first..<end:
+        let c = host.byte_at(i)
+        if c < 32 && c != 9 && c != 10 && c != 13 || c == 127:
+            bin.raw("\\x")
+            bin.pair(digits[c >> 4] as Int, digits[c & 15] as Int)
+        else:
+            bin.byte0(c)
+    return end
 
 func horizontal(i: Int) -> Bool:
     return host.byte_at(i) == 32 || host.byte_at(i) == 9 || host.byte_at(i) == 13

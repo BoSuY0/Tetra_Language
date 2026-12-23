@@ -1,0 +1,396 @@
+// Library calls that need patterns, orderings or directory walks.
+module reference_eval
+
+var child_log: Int
+var in_child: Bool
+var leaf_mark: [4096]Int
+var leaves: Int
+var public_runs: Int
+var missing_input: Int
+
+func note_missing(path: Int) -> Int
+uses io, link:
+    // A repository input that no longer exists settles this case.
+    if bad == 0 && !inside(path, folder) && paths.kind(path) == 0 && missing_input == 0:
+        missing_input = paths.relative(t.repo(), path)
+    if bad == 0 && lost_helpers > 0 && inside(path, folder) && paths.kind(path) == 0:
+        // An abandoned helper would have written this file from private data.
+        barrier(private(s.join(s.literal("input"), " ", paths.leaf(path))))
+        sealed = true
+    return path
+
+func pinned(v: Int) -> Int
+uses io, link:
+    // Require the recorded value of an observed name before using it.
+    if vp[v] == 0:
+        return v
+    let plain = text(va[v])
+    decide(derive("eq", retagged(v, V_TEXT), plain, nothing()))
+    return retagged(plain, vk[v])
+
+func pattern_of(v: Int) -> Int
+uses io, link:
+    var r = record(0, 0, s.literal("regexp.Regexp"))
+    vc[r] = 1
+    return reference(with_field(r, s.literal("%pattern"), text(va[v])))
+
+func group_text(data: Int, pattern: Int, index: Int, which: Int) -> Int
+uses io, link:
+    let r = derive("match", data, pattern, number(index * 64 + which))
+    return retagged(r, vk[data])
+
+func groups_at(data: Int, pattern: Int, index: Int) -> Int
+uses io, link:
+    let n = regex.count_groups(va[pattern]) + 1
+    let to = space(n)
+    for i in 0..<n:
+        cell[to + i] = group_text(data, pattern, index, i)
+    return slice_of(to, n)
+
+func pattern_method(name: Int, v: Int, at: Int, count: Int) -> Int
+uses io, link:
+    let pattern = member(v, "%pattern")
+    if s.is(name, ".String"):
+        return pattern
+    let data = word(at, count, 0)
+    if bad != 0:
+        return nothing()
+    let total = derive("matches", retagged(data, V_TEXT), pattern, nothing())
+    if s.is(name, ".MatchString") || s.is(name, ".Match"):
+        return derive("gt", total, number(0), nothing())
+    let one = !(ops.find(name, s.literal("All"), 0) > 0)
+    if one:
+        let some = derive("gt", total, number(0), nothing())
+        decide(some)
+        let groups = ops.find(name, s.literal("Submatch"), 0) > 0
+        if va[some] == 0:
+            if groups || s.is(name, ".Find"):
+                return nothing()
+            return text(0)
+        if s.is(name, ".FindSubmatch") || s.is(name, ".FindStringSubmatch"):
+            return groups_at(data, pattern, 0)
+        if s.is(name, ".Find") || s.is(name, ".FindString"):
+            return group_text(data, pattern, 0, 0)
+    if s.is(name, ".FindAllString") || s.is(name, ".FindAll") ||
+       s.is(name, ".FindAllStringSubmatch") || s.is(name, ".FindAllSubmatch"):
+        let n = vi[total] as Int
+        let to = space(n)
+        for i in 0..<n:
+            if ops.find(name, s.literal("Submatch"), 0) > 0:
+                cell[to + i] = groups_at(data, pattern, i)
+            else:
+                cell[to + i] = group_text(data, pattern, i, 0)
+        return observed(slice_of(to, n), vp[total])
+    unsupported_name("expression method", name)
+    return nothing()
+
+func ordered_by(x: Int, compare: Int, by_index: Bool) -> Int
+uses io, link:
+    // Stable insertion keeps every comparison on the live element places.
+    if vk[x] != V_SLICE:
+        return nothing()
+    let at = space(2)
+    for i in 1..<vb[x]:
+        var j = i
+        while j > 0 && live():
+            if by_index:
+                cell[at] = number(j)
+                cell[at + 1] = number(j - 1)
+            else:
+                cell[at] = cell[va[x] + j]
+                cell[at + 1] = cell[va[x] + j - 1]
+            let less = invoke(compare, at, 2, 0)
+            if !live():
+                return nothing()
+            if is_private(less):
+                return barrier(less)
+            decide(less)
+            if vk[less] == V_BOOL && va[less] == 0 || vk[less] == V_INT && vi[less] >= 0i64:
+                break
+            let held = cell[va[x] + j]
+            cell[va[x] + j] = cell[va[x] + j - 1]
+            cell[va[x] + j - 1] = held
+            j -= 1
+    return nothing()
+
+func split_after(v: Int, separator: Int) -> Int
+uses io, link:
+    let parts = divided(v, separator, 0)
+    if bad != 0:
+        return nothing()
+    for i in 0..<vb[parts] - 1:
+        let place = va[parts] + i
+        cell[place] = derive("join", cell[place], separator, nothing())
+    return parts
+
+func directory_names(path: Int) -> Int
+uses io, link:
+    give(text(path))
+    let op = perform(100)
+    return seen_output(op, 1)
+
+// A shell pattern for one leaf name: stars and literal characters only.
+func fits(name: w.View, i0: Int, pattern: w.View, j0: Int) -> Bool:
+    var i = i0
+    var j = j0
+    while j < pattern.len:
+        let c = w.view_byte(pattern, j)
+        if c == 42:
+            var k = i
+            while k <= name.len:
+                if fits(name, k, pattern, j + 1):
+                    return true
+                k += 1
+            return false
+        if i >= name.len || c != 63 && c != w.view_byte(name, i):
+            return false
+        i += 1
+        j += 1
+    return i == name.len
+
+func globbed(v: Int) -> Int
+uses io, link:
+    let full = pinned(v)
+    let dir = paths.parent(va[full])
+    let leaf = paths.leaf(va[full])
+    if ops.find(dir, s.literal("*"), 0) >= 0 || ops.find(leaf, s.literal("["), 0) >= 0:
+        unsupported("directory pattern")
+        return nothing()
+    let names = directory_names(va[named_path(text(dir))])
+    let lines0x = divided(names, text(s.literal("\n")), 0)
+    // The complete listing is part of the observation.
+    var n = 0
+    let to = space(vb[lines0x])
+    for i in 0..<vb[lines0x]:
+        let row = cell[va[lines0x] + i]
+        let plain = ops.trimmed_right(va[row], "/")
+        if plain != 0 && fits(s.text(plain), 0, s.text(leaf), 0):
+            decide(derive("eq", derive("cut_suffix", row, text(s.literal("/")), nothing()),
+                text(plain), nothing()))
+            cell[to + n] = text(paths.join(dir, plain))
+            n += 1
+        else if va[row] != 0:
+            decide(derive("eq", row, text(va[row]), nothing()))
+    return pair(slice_of(to, n), nothing())
+
+func walked(path: Int, name: Int, visit: Int, level0: Int) -> Int
+uses io, link:
+    // Visit one entry and then its sorted children.
+    if level0 > 40 || !live():
+        return 0
+    let folder0 = ops.find(name, s.literal("/"), 0) >= 0
+    var e = record(0, 0, s.literal("os.DirEntry"))
+    vc[e] = 1
+    e = with_field(e, s.literal("%name"), text(name))
+    let at = space(3)
+    cell[at] = text(path)
+    cell[at + 1] = e
+    cell[at + 2] = nothing()
+    let r = invoke(visit, at, 3, 0)
+    if !live():
+        return 0
+    if is_private(r):
+        return barrier(r)
+    if vk[r] == V_OPAQUE && s.is(va[r], "filepath.SkipDir"):
+        return 0
+    if vk[r] != V_NIL:
+        return r
+    if !folder0:
+        return 0
+    let names = directory_names(path)
+    let rows0 = divided(names, text(s.literal("\n")), 0)
+    for i in 0..<vb[rows0]:
+        let row = cell[va[rows0] + i]
+        if va[row] != 0:
+            decide(derive("eq", row, text(va[row]), nothing()))
+            let next = walked(paths.join(path, ops.trimmed_right(va[row], "/")), va[row], visit,
+                level0 + 1)
+            if next != 0 || !live():
+                return next
+    return 0
+
+func walk(at: Int, count: Int) -> Int
+uses io, link:
+    let root0 = named_path(item(at, count, 0))
+    if bad != 0:
+        return nothing()
+    if reserved(va[root0]):
+        return private(s.literal("filepath.WalkDir of reference sources"))
+    let name = s.join(paths.leaf(va[root0]), "/", 0)
+    let r = walked(va[root0], name, item(at, count, 1), 0)
+    if r != 0 && live():
+        return r
+    return nothing()
+
+func decoder(at: Int, count: Int) -> Int
+uses io, link:
+    var r = record(0, 0, s.literal("json.Decoder"))
+    vc[r] = 1
+    let source = item(at, count, 0)
+    if is_private(source):
+        return deref(source)
+    let v = deref(source)
+    if vk[v] == V_STRUCT:
+        return private(s.literal("json.NewDecoder"))
+    r = with_field(r, s.literal("%data"), retagged(v, V_TEXT))
+    return reference(r)
+
+func decoder_method(name: Int, receiver: Int, at: Int, count: Int) -> Int
+uses io, link:
+    let v = deref(receiver)
+    if s.is(name, ".DisallowUnknownFields") || s.is(name, ".UseNumber"):
+        return nothing()
+    if s.is(name, ".Decode"):
+        let data = member(v, "%data")
+        if vk[data] == V_NIL:
+            return failure(s.literal("EOF"))
+        save(receiver, with_field(v, s.literal("%data"), nothing()))
+        return unmarshal(data, item(at, count, 0))
+    unsupported_name("decoder method", name)
+    return nothing()
+
+func wait_status(name: Int, v: Int) -> Int
+uses io, link:
+    let op = vi[member(v, "%op")] as Int
+    let signaled = derive("eq", code_of(op), number(act.SIGNALED), nothing())
+    if s.is(name, ".Signaled"):
+        return signaled
+    if s.is(name, ".Exited"):
+        return derive("not", signaled, nothing(), nothing())
+    if s.is(name, ".ExitStatus"):
+        return code_of(op)
+    unsupported_name("wait status", name)
+    return nothing()
+
+func waited(op: Int) -> Int
+uses io, link:
+    var r = record(0, 0, s.literal("syscall.WaitStatus"))
+    vc[r] = 1
+    return with_field(r, s.literal("%op"), number(op))
+
+// prlimit --as=BYTES -- PROGRAM is the same limit as the resident helper.
+func limited_program(argv: Int) -> Int
+uses io, link:
+    if vb[argv] != 4:
+        unsupported("host tool prlimit")
+        return 0
+    let head = s.literal("--as=")
+    let limit = va[cell[va[argv] + 1]]
+    if ops.find(limit, head, 0) != 0 || !s.is(va[cell[va[argv] + 2]], "--"):
+        unsupported("host tool prlimit")
+        return 0
+    let count = text(ops.cut(limit, 5, s.text(limit).len))
+    let bytes0 = vi[derive("integer", count, nothing(), nothing())]
+    return measure(cell[va[argv] + 3], (bytes0 / 1024i64) as Int)
+
+// Observed leaves of a document are placeholders until the text is complete.
+func leaf_token(v: Int, quote: Bool) -> Int
+uses io, link:
+    t.require(leaves < 4096, "encoded leaf limit")
+    if quote:
+        leaf_mark[leaves] = derive("json_quote", v, nothing(), nothing())
+    else:
+        leaf_mark[leaves] = derive("spell", v, nothing(), nothing())
+    let mark = bin.pos()
+    bin.byte0(1)
+    bin.number(leaves)
+    bin.byte0(2)
+    leaves += 1
+    return s.capture(mark)
+
+// The source text of a value that was decoded without a shape, or zero.
+// The original document no longer describes an edited collection.
+var edits: Int
+
+func document_part(v: Int) -> Int
+uses io, link:
+    let x = vp[v]
+    if edits > 0 && (vk[v] == V_MAP || vk[v] == V_SLICE):
+        return 0
+    if x == 0 || xk[x] != X_CALL || xk[xc[x]] != X_TEXT || xb[xc[x]] == 0 ||
+       ops.find(xi[x] as Int, s.literal("json_"), 0) != 0:
+        return 0
+    let part = derive("json_part", xb[xc[x]], text(xa[xb[x]]), nothing())
+    leaf_mark[leaves] = part
+    let mark = bin.pos()
+    bin.byte0(1)
+    bin.number(leaves)
+    bin.byte0(2)
+    leaves += 1
+    return s.capture(mark)
+
+func assembled(id: Int, base: Int) -> Int
+uses io, link:
+    // Join the constant text around every observed leaf.
+    if leaves == base:
+        return text(id)
+    var r = text(0)
+    var from = 0
+    let mark = bin.pos()
+    bin.byte0(1)
+    let begin = s.capture(mark)
+    while true:
+        let next = ops.find(id, begin, from)
+        if next < 0:
+            break
+        let v = s.text(id)
+        var end = next + 1
+        var n = 0
+        while w.view_byte(v, end) != 2:
+            n = n * 10 + w.view_byte(v, end) - 48
+            end += 1
+        r = derive("join", r, text(ops.cut(id, from, next)), nothing())
+        r = derive("join", r, leaf_mark[n], nothing())
+        from = end + 1
+    r = derive("join", r, text(ops.cut(id, from, s.text(id).len)), nothing())
+    leaves = base
+    return r
+
+func document_of(v: Int, prefix: Int, step0: Int) -> Int
+uses io, link:
+    let base = leaves
+    let id = encoded(v, prefix, step0, 0)
+    if bad != 0 && ops.find(bad, s.literal("private"), 0) == 0:
+        // Documents of private records are private too.
+        let r = private(ops.cut(bad, 8, s.text(bad).len))
+        bad = 0
+        act.discard()
+        barred = false
+        return r
+    return retagged(assembled(id, base), V_BYTES)
+
+func extra_library(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "regexp.MustCompile"):
+        return pattern_of(word(at, count, 0))
+    if s.is(name, "regexp.Compile"):
+        return pair(pattern_of(word(at, count, 0)), nothing())
+    if s.is(name, "regexp.QuoteMeta"):
+        return private(name)
+    if s.is(name, "json.NewDecoder"):
+        return decoder(at, count)
+    if s.is(name, "json.Compact"):
+        let more = derive("json_compact", word(at, count, 1), nothing(), nothing())
+        appended(item(at, count, 0), more)
+        return nothing()
+    if s.is(name, "os.TempDir"):
+        return text(folder)
+    if s.is(name, "runtime.GOROOT"):
+        return private(name)
+    if s.is(name, "hex.DecodeString"):
+        let v = word(at, count, 0)
+        if vp[v] != 0:
+            unsupported("decoded observation")
+            return nothing()
+        return pair(bytes(ops.unhex(va[v])), nothing())
+    if s.is(name, "math.Float32bits") || s.is(name, "bits.RotateLeft64") ||
+       s.is(name, "x86asm.Decode") || s.is(name, "testing.AllocsPerRun") ||
+       ops.find(name, s.literal("rand."), 0) == 0 && !public_directory(here):
+        return private(name)
+    if ops.find(name, s.literal("ed25519."), 0) == 0 && !public_directory(here):
+        return private(name)
+    return 0
+
+func tool_package() -> Bool
+uses io, link:
+    return ops.find(test_home, s.literal("tools/"), 0) == 0

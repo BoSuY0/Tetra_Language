@@ -17,6 +17,7 @@ import sema.raw as raw
 import sema.resources as leases
 import sema.signature as sig
 import sema.symbols as sym
+import sema.variants as variants
 
 const INPUT: Int = 2
 const LOCAL: Int = 4
@@ -36,9 +37,13 @@ const GLOBAL: Int = 8192
 // This is a binding property, separate from expression flags.
 const CAPTURE_INPUT: Int = 16384
 const REPEATED: Int = 32768
+// The binding is another name for a String that has an owner already.
+const ALIASED_TEXT: Int = 8192
+// The expression flag of the same bit marks a value of `.borrow()`.
+const LENT: Int = 16384
 const PAUSED: Int = 65536
 const LOCAL_LOAN: Int = 131072
-const FLAGS: Int = 16383 | PAUSED | LOCAL_LOAN
+const FLAGS: Int = 16383 | LENT | PAUSED | LOCAL_LOAN
 const INPUT_SHIFT: Int = 18
 var sources: Int
 var producer: Int
@@ -48,6 +53,7 @@ var inputs: [4096]Int
 var moved_fields: [256]Int
 var moved: Int
 var return_parameter: Int
+var adopting: Int
 var result_count: Int
 var result_inputs: [4096]u16
 
@@ -70,7 +76,8 @@ pub func borrow() -> Int:
 pub func reborrow(ty: Int) -> Int:
     if sym.slice(ty) && sources & (INPUT | PARAMETER) == INPUT:
         sources = sources | LOCAL_LOAN
-    return borrow ()
+    sources = sources | LENT
+    return borrow()
 
 pub func explicit_borrow() -> Bool:
     return sources & loans.BORROWED != 0
@@ -100,8 +107,60 @@ pub func extract(ty: Int) -> Int:
 pub func owns_text(id: Int) -> Bool:
     return sym.source_flags(id) & (COPIED_TEXT | LITERAL) == COPIED_TEXT && sym.view(id) == 0
 
+// The record under construction takes a place with its own cleanup. Its
+// fields move their Strings there, or also their slices for a consumer.
+pub const TEXTS: Int = 1
+pub const OWNERS: Int = 2
+
+pub func adopt(value: Int) -> Int:
+    let before = adopting
+    adopting = value
+    return before
+
+pub func adopts() -> Int:
+    return adopting
+
+pub func shared_text(id: Int) -> Bool:
+    return sym.source_flags(id) & ALIASED_TEXT != 0
+
+pub func parameter(id: Int) -> Bool:
+    return id <= 65536 + sym.size(sym.current()) && sym.mode(sym.current(), id - 65537) != 3
+
+pub func constant_text(id: Int) -> Bool:
+    return sym.source_flags(id) & (COPIED_TEXT | LITERAL) == LITERAL
+
+pub func unknown_text(id: Int) -> Bool:
+    return id > 65536 && sym.source_flags(id) & (COPIED_TEXT | LITERAL) == 0 &&
+        sym.view(id) == 0 && sym.origin(id) == 0
+
 pub func private_result() -> Bool:
     return sources & (REFERENCES | LITERAL) == 0 && sources >> INPUT_SHIFT == 0
+
+// Program text needs no owner, so a literal can take an owned place.
+pub func private_text() -> Bool:
+    return sources & REFERENCES == 0 && sources >> INPUT_SHIFT == 0
+
+// The same for one argument,  next to the inputs of the earlier ones.
+pub func unowned_text(before: u64) -> Bool:
+    return sources & REFERENCES == 0 &&
+        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
+
+// The record keeps the String that one of its fields names.
+pub func text_field() -> Int:
+    if sources & REFERENCES != 0:
+        return sources
+    return state(sources | LOCAL)
+
+// Remember a function that may return the String of one of its inputs.
+pub func lending(ty: Int) -> Int:
+    if !textual(ty, 0) || private_text():
+        return 0
+    return sym.lend_text(sym.current())
+
+// Whether an argument has no owner outside of the call.
+pub func ownerless(before: u64) -> Bool:
+    return sources & (REFERENCES | LITERAL) == 0 &&
+        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
 
 pub func private_callbacks() -> Bool:
     return sources & CALLBACK_INPUT == 0
@@ -192,6 +251,22 @@ func contains(ty: Int, depth: Int) -> Bool:
             i += 1
     return false
 
+pub func textual(ty: Int, depth: Int) -> Bool:
+    if ty == 3 || depth > 32:
+        return true
+    if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            if textual(sym.argtype(ty - 32, i), depth + 1):
+                return true
+    return false
+
+// A binding whose String belongs to nobody else can hand it on, also
+// when no producer has proved the allocation yet.
+pub func sole_text(id: Int) -> Bool:
+    if id <= 65536 || sym.view(id) != 0 || sym.origin(id) != 0 || places.payload_base(id) != 0:
+        return false
+    return !parameter(id) && sym.source_flags(id) & ALIASED_TEXT == 0
+
 func callable(ty: Int, depth: Int) -> Bool:
     if sym.callable(ty) || depth > 32:
         return true
@@ -279,7 +354,7 @@ uses io:
         producer = environments.OWNED
     else:
         producer = environments.join(producer, sym.producer(id))
-    sources = sources | (sym.source_flags(id) & FLAGS)
+    sources = sources | (sym.source_flags(id) & FLAGS & ~(CAPTURE_INPUT | ALIASED_TEXT))
     if ty == 3 && sym.kind(id) == 1:
         literal()
     let state = sym.view(id)
@@ -374,23 +449,81 @@ pub func callback_argument(id: Int, t: Int, ty: Int, mode: Int, dynamic: Bool) -
             environments.require_copy(producer, t, false)
     return ty
 
-pub func check_argument(t: Int, ty: Int) -> Int
+pub func check_argument(t: Int, ty: Int, callee: Int) -> Int
 uses io:
-    return sym.check_callback(t, ty, sources & CALLBACK_INPUT != 0)
+    return sym.check_callback(t, ty, sources & CALLBACK_INPUT != 0, callee)
 
-pub func finish(before: u64, t: Int, ty: Int, mode: Int, literal: Bool) -> Int
+// Name the borrowed parameter only when it is unambiguous.
+// Use the live loan edges (including their token identity), never the alias spelling.
+func loan_source(first: Int, local: Int) -> Int:
+    let id = sym.current()
+    var binding = local
+    if binding == 0 && sources >> INPUT_SHIFT == first + 1:
+        binding = inputs[first]
+    let projected = leases.projected_loan(binding)
+    if projected != 0:
+        return projected
+    var owner = 0
+    var i = 0
+    while i < sym.size(id):
+        if sym.mode(id, i) == 1:
+            let parameter = 65537 + i
+            if local != 0 && sym.derived(local, parameter):
+                if owner != 0:
+                    return 0
+                owner = parameter
+            var j = first
+            while local == 0 && j < sources >> INPUT_SHIFT:
+                if sym.derived(inputs[j], parameter):
+                    if owner != 0:
+                        return 0
+                    owner = parameter
+                    break
+                j += 1
+        i += 1
+    return owner
+
+// A move or a write can fail before the argument expression is complete.
+// Use the same origin check for a single binding and a completed expression.
+pub func argument_source(before: u64, local: Int, ty: Int) -> Int:
+    var flags = sources
+    if local != 0:
+        flags = sym.view(local)
+    if flags & (PARAMETER | LENT) == 0 || !contains(ty, 0):
+        return 0
+    let first = before as Int >> INPUT_SHIFT
+    let owner = loan_source(first, local)
+    if owner != 0 || flags & LENT == 0:
+        return owner
+    return lender(first, local)
+
+// Follow an explicit borrow to the binding that owns the storage.
+func lender(first: Int, local: Int) -> Int:
+    var binding = local
+    if binding == 0 && sources >> INPUT_SHIFT > first:
+        binding = inputs[first]
+    if binding <= 65536:
+        return 0
+    var i = 65537
+    while i <= 65536 + sym.depth():
+        if i != binding && sym.derived(binding, i) && !sym.depends(i):
+            return i
+        i += 1
+    return binding
+
+pub func finish(before: u64, t: Int, ty: Int, mode: Int, literal: Bool, callee: Int) -> Int
 uses io:
     if sources & GLOBAL != 0 && mode != 1 && mode != 2 && carries(ty):
         return lex.ownership(t, "process root requires a declared borrow or inout parameter")
     if !literal && mode != 3 && sym.callable(ty):
-        check_argument(t, ty)
+        check_argument(t, ty, callee)
     if !literal && mode == 3 && sym.slice(ty) && sources & (INPUT | loans.BORROWED) != 0:
         return lex.ownership(t, "cannot consume a borrowed slice")
     if !literal && mode == 3 && callable(ty, 0) && sources & loans.BORROWED != 0:
         return lex.ownership(t, "cannot transfer a borrowed callback")
     if !literal && mode == 3 && sym.record(ty) && sources & ENVIRONMENT != 0:
         return lex.ownership(t, "managed callback requires an explicit callback parameter")
-    if !literal && mode != 1 && sources & PARAMETER != 0 && contains(ty, 0):
+    if !literal && mode != 1 && sources & (PARAMETER | LENT) != 0 && contains(ty, 0):
         if mode == 3:
             return lex.ownership(t, "borrowed value cannot be consumed")
         if mode == 2:
@@ -517,6 +650,84 @@ func same_receiver(id: Int) -> Bool:
 
 // A global or caller's cell outlives this function. Check this before retiring
 // its old backing: otherwise a missing owner masks the actual borrow escape.
+// Name a field only when a single path through the type can carry this view.
+// Compatible payloads can share an enum column, so a column alone is not a case.
+func slice_field(ty: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32 || !sym.record(ty):
+        return false
+    let id = ty - 32
+    let kind = sym.kind(id)
+    if kind != 6 && kind != 14 && kind != 15:
+        return false
+    var field = -1
+    var i = 0
+    while i < sym.size(id):
+        if contains(sym.argtype(id, i), 0):
+            if field >= 0:
+                return false
+            field = i
+        i += 1
+    if field < 0:
+        return false
+    let item = sym.argtype(id, field)
+    if !sym.slice(item):
+        return slice_field(item, depth + 1)
+    if kind == 15 && !sig.supported(item):
+        return false
+    var tag = -1
+    var slot = 0
+    if kind == 14:
+        var c = 0
+        while c < variants.count(id):
+            var n = 1
+            while n <= variants.size(id, c):
+                if variants.column(id, c, n) == field:
+                    if tag >= 0:
+                        return false
+                    tag = c
+                    slot = n
+                n += 1
+            c += 1
+        if tag < 0:
+            return false
+    bin.raw("aggregate '")
+    sig.spelling(ty, sym.token(id), wire.text_view(""))
+    bin.raw("' contains borrowed slice field '")
+    if kind == 15:
+        bin.raw("$elem")
+    else if kind == 14:
+        sig.token(sym.token(id))
+        bin.byte0(46)
+        sig.token(variants.name(id, tag))
+        bin.byte0(91)
+        bin.number(slot)
+        bin.byte0(93)
+    else:
+        sig.token(sym.argname(id, field))
+    bin.raw("' that cannot ")
+    return true
+
+func return_error(t: Int, ty: Int, reason: borrow String) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw(reason)
+    let owner = loan_source(0, 0)
+    if sources >> INPUT_SHIFT == 1 && (variants.optional(ty) || sym.slice(sym.typ(inputs[0]))):
+        let mark0 = bin.pos()
+        bin.raw(": ")
+        if slice_field(ty, 0):
+            bin.raw("escape through owned return")
+            diagnostic.mark(2102)
+            return lex.detail(t, "", bin.tail(start))
+        bin.rewind(mark0)
+    if owner != 0:
+        bin.raw(": borrowed local '")
+        sig.token(sym.token(owner))
+        bin.raw("' cannot escape via return")
+    diagnostic.mark(2102)
+    return lex.detail(t, "", bin.tail(start))
+
 pub func destination(id: Int, ty: Int, t: Int) -> Int
 uses io:
     if sources & (loans.BORROWED | PARAMETER) == 0 || !carries(ty):
@@ -524,9 +735,20 @@ uses io:
     if id > 65536 && !sym.inout_binding(id):
         return id
     let start = bin.pos()
-    if sources >> INPUT_SHIFT == 1:
+    let direct = sources >> INPUT_SHIFT == 1 && sym.slice(sym.typ(inputs[0]))
+    if id <= 65536 && (variants.optional(sym.typ(id)) || direct) && slice_field(sym.typ(id), 0):
+        bin.raw("be stored in global '")
+        sig.token(sym.token(id))
+        bin.raw("'")
+        diagnostic.mark(2102)
+        return lex.detail(t, "global assignment: ", bin.tail(start))
+    let owner = loan_source(0, 0)
+    if owner != 0 || sources >> INPUT_SHIFT == 1:
         bin.raw("local '")
-        sig.token(sym.token(inputs[0]))
+        if owner != 0:
+            sig.token(sym.token(owner))
+        else:
+            sig.token(sym.token(inputs[0]))
         bin.raw("'")
     else:
         bin.raw("value")
@@ -543,28 +765,45 @@ pub func bind(id: Int, ty: Int) -> Int
 uses io:
     if !carries(ty):
         return id
+    // Report a store into older storage where its value is written.
+    var site = sym.token(id)
+    if id <= 65536 || sym.inout_binding(id):
+        site = lex.at() - 1
     if sources & GLOBAL != 0:
         return lex.ownership(sym.token(id), "process root cannot escape via a local alias")
     if id > 65536 && sources & (LITERAL | COPIED_TEXT) != 0 && contains(ty, 0):
         sym.track_source(id, sources & (LITERAL | COPIED_TEXT))
+    if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
+        sym.track_source(id, ALIASED_TEXT)
     if sources & CALLABLES != 0 && callable(ty, 0):
         if sym.callable(ty) && !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
            sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0:
-            environments.require_copy(producer, sym.token(id), id <= 65536)
+            environments.require_copy(producer, site, id <= 65536)
         if id > 65536 && sym.inout_binding(id) && sources & CALLBACK_INPUT != 0 &&
            !same_receiver(id):
-            return lex.lifetime(sym.token(id), "function parameter cannot escape through inout")
+            return lex.lifetime(site, "function parameter cannot escape through inout")
         if id > 65536:
             sym.track_producer(id, producer)
             sym.track_source(id, sources & CALLABLES)
         else if sources & CALLBACK_INPUT != 0:
-            return lex.lifetime(sym.token(id), "function parameter cannot escape to a global")
+            let local = sym.local_id(lex.at() - 1)
+            if local > 65536 && local <= 65536 + sym.size(sym.current()) &&
+               sym.callable(ty) && sym.callable(sym.typ(local)):
+                let start = bin.pos()
+                sig.token(sym.token(local))
+                bin.raw("' cannot be stored in global function-typed value '")
+                sig.token(sym.token(id))
+                bin.byte0(39)
+                diagnostic.mark(2102)
+                return lex.detail(site,
+                    "function parameter cannot escape: function-typed parameter '", bin.tail(start))
+            return lex.lifetime(site, "function parameter cannot escape to a global")
         else if sources & SNAPSHOT != 0:
-            return lex.lifetime(sym.token(id), "mutable capture cannot escape to a global")
+            return lex.lifetime(site, "mutable capture cannot escape to a global")
         else if sources & FORWARDED != 0:
-            return lex.lifetime(sym.token(id), "global callback requires a direct capture snapshot")
+            return lex.lifetime(site, "global callback requires a direct capture snapshot")
         else:
-            environments.require_copy(producer, sym.token(id), true)
+            environments.require_copy(producer, site, true)
     if id > 65536 && (sym.slice(ty) || sym.record(ty) ||
        sources & (INPUT | ALLOCATION | loans.BORROWED) != 0):
         var at: Int = 0
@@ -586,11 +825,14 @@ uses io:
             if sym.typ(i) == raw.OWNER:
                 return lex.lifetime(sym.token(id), "raw view would outlive its allocation")
             i -= 1
-    return sym.set_view(id, sources & (REFERENCES | LOCAL_LOAN) | sym.view(id))
+    return sym.set_view(id, sources & (REFERENCES | LOCAL_LOAN | LENT) | sym.view(id))
 
 pub func throwing(t: Int, ty: Int) -> Int
 uses io:
     if sources & (PARAMETER | loans.BORROWED) != 0 && (contains(ty, 0) || callable(ty, 0)):
+        if sources >> INPUT_SHIFT == 1 && inputs[0] > 65536:
+            return lex.named_lifetime(t, sym.token(inputs[0]), "borrowed local '",
+                "' cannot escape via throw")
         return lex.lifetime(t, "borrowed value cannot escape via throw")
     if callable(ty, 0):
         environments.returning(sym.current(), producer)
@@ -633,6 +875,8 @@ uses io:
             if sym.source_flags(field) & CAPTURE_INPUT != 0:
                 return field
             index += 1
+        if sym.slice(ty):
+            return lex.lifetime(t, "borrowed slice return requires caller-visible borrow source")
         return lex.lifetime(t, "borrowed return must derive from a borrowed parameter")
     return return_parameter
 
@@ -696,6 +940,21 @@ uses io:
     diagnostic.mark(2101)
     return lex.detail(at, "borrowed slice return requires '-> borrow ", bin.tail(start))
 
+// A by-value record shares its slices with the caller's record. A direct
+// projection of the parameter is therefore a borrow of the argument.
+func value_source(ty: Int) -> Bool:
+    if !sym.slice(ty) || sources >> INPUT_SHIFT != 1 || sources & LOCAL != 0:
+        return false
+    let owner = inputs[0]
+    let index = owner - 65537
+    let fn_id = sym.current()
+    if index < 0 || index >= sym.size(fn_id) || sym.mode(fn_id, index) != 0 ||
+       !sym.record(sym.typ(owner)) || sym.island_fields(sym.typ(owner)) != 0 ||
+       sym.carrier(sym.typ(owner)) || return_parameter != 0 && return_parameter != owner:
+        return false
+    return_parameter = owner
+    return true
+
 pub func returning(t: Int, ty: Int) -> Int
 uses io:
     if host.explicit_memory_v2() && !sym.borrowed_result(sym.current()) && sym.carrier(ty):
@@ -722,6 +981,8 @@ uses io:
                 leases.returning(t, 25)
                 return ty
             if sources & (LOCAL | INPUT) != INPUT:
+                if value_source(ty):
+                    return ty
                 if sym.slice(ty) && sources >> INPUT_SHIFT == 1:
                     let root = inputs[0]
                     var p = t
@@ -731,6 +992,9 @@ uses io:
                             return lex.named_owner(t, p, p + 2,
                                 "borrowed slice return derives from local owner '", "'")
                         p += 1
+                if sym.slice(ty):
+                    return lex.lifetime(t,
+                        "borrowed slice return requires caller-visible borrow source")
                 return lex.lifetime(t, "borrowed return must derive from a borrowed parameter")
             result_source(t, ty)
     else if sources & (loans.BORROWED | PARAMETER) != 0 && contains(ty, 0) ||
@@ -744,15 +1008,16 @@ uses io:
                     "borrowed slice return requires a checked direct fresh slice producer")
             return slice_result(t, ty)
         if ty == 19:
-            return lex.lifetime(t, "borrowed pointer cannot escape via return")
+            return return_error(t, ty, "borrowed pointer cannot escape via return")
         // A record may project storage supplied by its caller, but never
         // an explicit borrow, a raw lease or a view into its own frame.
         if sources & (LOCAL | INPUT | PARAMETER) != INPUT:
-            return lex.lifetime(t, "borrowed field cannot escape via aggregate return")
+            return return_error(t, ty, "borrowed field cannot escape via aggregate return")
     return ty
 
 pub func send(t: Int) -> Int
 uses io:
     if sources & (loans.BORROWED | PARAMETER | LITERAL) != 0:
-        return lex.ownership(t, "cannot send borrowed view across actor boundary; use .copy()")
+        return lex.ownership(t,
+            "cannot send borrowed view: cannot cross actor boundary without copy; use .copy()")
     return t

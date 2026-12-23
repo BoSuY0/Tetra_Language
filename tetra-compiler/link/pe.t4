@@ -23,6 +23,10 @@ var count: Int
 var exports: [1024]Int
 var entries: [1024]Int
 var published: Int
+// Entry adapters save every nonvolatile register, so they unwind apart.
+const ADAPTERS: Int = 1024
+var adapters: [2048]Int
+var adapted: Int
 pub const GET_STD_HANDLE: Int = 0
 pub const WRITE_FILE: Int = 1
 pub const EXIT_PROCESS: Int = 2
@@ -100,7 +104,7 @@ uses io:
         if ir.output(ir.op(pc)) || scalar.division(pc):
             libraries[GET_STD_HANDLE] = 1
             libraries[WRITE_FILE] = 1
-        if ir.op(pc) == ir.FOREIGN:
+        if ir.op(pc) == ir.FOREIGN && !rel.export_defines(ir.arg(pc)):
             let id = ir.arg(pc)
             let k = select_import(sym.body(id))
             if k < 3:
@@ -181,7 +185,7 @@ uses io:
     bin.patch(0, 0x5a4d)
     bin.patch(60, 128)
     bin.patch(128, 0x4550)
-    bin.patch(132, 0x48664)
+    bin.patch(132, 0x68664)
     bin.patch(148, 0x2200f0)
     bin.patch(OPT, 0xe020b)
     bin.patch(OPT + 8, 4096 + 512)
@@ -259,10 +263,87 @@ func export_directory() -> Int:
         i += 1
     return directory(0, base, bin.pos() - base)
 
+pub func adapter(start: Int) -> Int
+uses io:
+    if adapted >= ADAPTERS:
+        return host.fail("too many Windows entry adapters")
+    adapters[adapted * 2] = start
+    adapters[adapted * 2 + 1] = bin.pos()
+    adapted += 1
+    return adapted
+
+// Three shapes cover the image: a function from its prologue, the rest of a
+// function after an adapter inside it, and an adapter.
+func unwind_shapes() -> Int:
+    let first = bin.align(4096)
+    // PUSH_NONVOL rbp at 1, SET_FPREG rbp at 4.
+    bin.word(0x5020401)
+    bin.word(0x50010304)
+    bin.word(0x5020001)
+    bin.word(0x50000300)
+    // The adapter keeps rbx, rsi, rdi and r12-r15 below rbp. Its frame base
+    // is rbp - 64; the save slots count up from there in eight-byte units.
+    bin.word(0x45110f01)
+    var slot = 7
+    while slot > 0:
+        var register = 3
+        if slot == 6:
+            register = 6
+        else if slot == 5:
+            register = 7
+        else if slot < 5:
+            register = 16 - slot
+        bin.pair(15, register * 16 + 4)
+        bin.pair(slot, 0)
+        slot -= 1
+    bin.pair(15, 3)
+    bin.pair(15, 0x72)
+    bin.pair(1, 0x50)
+    bin.pair(0, 0)
+    return first
+
+func unwind_row(begin: Int, end: Int, shape: Int) -> Int:
+    if end > begin:
+        bin.word(begin)
+        bin.word(end)
+        bin.word(shape)
+    return end
+
+// The system unwinder searches the rows by address.
+func unwind_rows(shapes: Int) -> Int:
+    let first = bin.align(4096)
+    var k = 0
+    var i = 0
+    while i < ir.pc():
+        var begin = links.offset(i)
+        var shape = shapes
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        let end = links.offset(i)
+        while k < adapted && adapters[k * 2] < end:
+            if adapters[k * 2] > begin:
+                unwind_row(begin, adapters[k * 2], shape)
+                shape = shapes + 8
+            unwind_row(adapters[k * 2], adapters[k * 2 + 1], shapes + 16)
+            if adapters[k * 2 + 1] > begin:
+                begin = adapters[k * 2 + 1]
+            k += 1
+        unwind_row(begin, end, shape)
+    while k < adapted:
+        unwind_row(adapters[k * 2], adapters[k * 2 + 1], shapes + 16)
+        k += 1
+    return first
+
 pub func save(memory: Int) -> Int
 uses io:
     export_directory()
     let length = bin.pos() - TEXT
+    let shapes = unwind_shapes()
+    let shaped = bin.pos() - shapes
+    let rows = unwind_rows(shapes)
+    let listed = bin.pos() - rows
+    directory(3, rows, listed)
     let reloc = bin.align(4096)
     let data = reloc + 4096
     links.resolve(data)
@@ -271,8 +352,10 @@ uses io:
     bin.patch(OPT + 12, size)
     bin.patch(OPT + 56, data + size)
     section(1, ".text", TEXT, length, 0x60000020)
-    section(2, ".reloc", reloc, 12, 0x42000040)
-    section(3, ".bss", data, size, 0xc0000080u32 as Int)
+    section(2, ".xdata", shapes, shaped, 0x40000040)
+    section(3, ".pdata", rows, listed, 0x40000040)
+    section(4, ".reloc", reloc, 12, 0x42000040)
+    section(5, ".bss", data, size, 0xc0000080u32 as Int)
     // The image contains no absolute addresses. A block of ABSOLUTE padding allows ASLR.
     directory(5, reloc, 12)
     bin.word(TEXT)

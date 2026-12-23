@@ -1,0 +1,150 @@
+// Validate live Linux results, not the list of available smoke tests.
+module native_smoke
+
+import backend_tool as t
+import driver.content as content
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import runtime.files as files
+
+var names: [70]Int
+
+func smoke(debug: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "smoke")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "--run=true")
+    var file = t.path_in("smoke.json")
+    if debug:
+        t.arg(cmd, "--islands-debug")
+        file = t.path_in("debug.json")
+    t.arg(cmd, "--report")
+    t.path(cmd, file)
+    let text = t.run(cmd, 0)
+    t.require(t.occurrences(text, "70/70 passed") == 1, "incomplete smoke output")
+    var d = doc.parse(paths.read(file))
+    defer:
+        json.close(d)
+    t.require(s.is(doc.required(d, 0, "target"), "linux-x64") &&
+        json.integer(d, 0, "total") == 70 && json.integer(d, 0, "passed") == 70 &&
+        json.integer(d, 0, "failed") == 0 && doc.boolean(d, 0, "islands_debug") == debug,
+        "inconsistent smoke report")
+    let list = doc.array(d, 0, "cases")
+    t.require(list > 0, "missing smoke cases")
+    let end = json.token(d, list).next
+    var at = list + 1
+    var overflow = false
+    var slices = false
+    for i in 0..<70:
+        t.require(at < end, "missing case")
+        let name = doc.required(d, at, "name")
+        for j in 0..<i:
+            t.require(names[j] != name, "duplicate smoke result")
+        names[i] = name
+        let code = json.integer(d, at, "actual_exit")
+        t.require(doc.boolean(d, at, "ran") && doc.boolean(d, at, "pass") &&
+            code == json.integer(d, at, "expected_exit"), "smoke execution mismatch")
+        if s.is(name, "islands_overflow"):
+            overflow = code == 70
+        if s.is(name, "core_slices_smoke"):
+            slices = code == 42
+        at = json.token(d, at).next
+    return t.require(at == end && overflow && slices, "incorrect overflow or slice behavior")
+
+func standalone(exe: Int, project: Bool) -> Int
+uses io, link:
+    var doctor = t.command(exe)
+    t.arg(doctor, "doctor")
+    var src = "main.t4"
+    var out = t.path_in("loose")
+    if project:
+        src = "project"
+        t.arg(doctor, "project")
+        out = t.path_in("capsule")
+    t.run(doctor, 0)
+    var cmd = t.command(exe)
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "-o")
+    t.path(cmd, out)
+    t.arg(cmd, src)
+    t.run(cmd, 0)
+    var run = t.command(out)
+    return t.require(t.run(run, 37) == 0, "standalone math output")
+
+func heap(exe: Int, explicit: Bool) -> Int
+uses io, link:
+    let out = t.path_in("heap")
+    var cmd = t.command(exe)
+    t.arg(cmd, "build")
+    if explicit:
+        t.arg(cmd, "--memory-runtime-v2")
+    t.arg(cmd, "-o")
+    t.path(cmd, out)
+    t.arg(cmd, "heap.t4")
+    t.run(cmd, 0)
+    var run = t.command(out)
+    t.require(t.run(run, 42) == 0, "heap example")
+    // Reports bypass incremental builds. Check the route independently.
+    var profile = t.command(exe)
+    t.arg(profile, "build")
+    t.arg(profile, "--emit-memory-report")
+    if explicit:
+        t.arg(profile, "--memory-runtime-v2")
+    t.arg(profile, "-o")
+    t.path(profile, out)
+    t.arg(profile, "heap.t4")
+    t.run(profile, 0)
+    var report = doc.parse(t.read("heap.memory-runtime.json"))
+    defer:
+        json.close(report)
+    return t.require(s.is(doc.required(report, 0, "selected_route"), "v2"), "wrong heap route")
+
+func copy_test() -> Int
+uses io, link:
+    t.copy_compiler(t.cc())
+    let exe = t.path_in("compiler")
+    t.require(content.file(exe).hash == content.file(t.cc()).hash, "wrong standalone image")
+    let head = s.literal("module main\nimport lib.core.math as math\n")
+    let source = s.join(head, "func main() -> Int:\n    return math.clamp_i32(90, 1, 37)\n", 0)
+    t.write("main.t4", source)
+    files.close(paths.directories(t.path_in("project/src"), true))
+    t.write("project/src/main.t4", source)
+    let id = s.literal("capsule Standalone:\n    id \"tetra://standalone\"\n")
+    let top = s.join(id, "    version \"0.1.0\"\n    entry \"src/main.t4\"\n", 0)
+    let body = s.join(top, "    sources:\n        src\n    targets:\n        linux-x64\n", 0)
+    t.write("project/Capsule.t4", body)
+    t.enter(t.root())
+    standalone(exe, false)
+    standalone(exe, true)
+    let signature = s.literal("func bytes(n: Int) -> []u8 uses alloc, mem:\n")
+    let fn0 = s.join(signature, "    return core.make_u8(n)\n", 0)
+    let start = s.join(fn0, "func main() -> Int uses alloc, mem:\n", 0)
+    let data = s.join(start, "    var data: []u8 = bytes(4096)\n    data[0] = 42u8\n", 0)
+    let use = s.join(data, "    let value: Int = data[0] as Int\n    drop(data)\n", 0)
+    t.write("heap.t4", s.join(use, "    return value\n", 0))
+    heap(exe, false)
+    return heap(exe, true)
+
+func main() -> Int
+uses io, link:
+    t.open("native-smoke", 3)
+    defer:
+        t.close()
+    var assets = t.command(t.parameter(2))
+    let summary = t.run(assets, 0)
+    t.require(t.occurrences(summary, "library: ") == 1 &&
+        t.occurrences(summary, "standard: ") == 1 &&
+        t.occurrences(summary, "toolchain: ") == 1 &&
+        t.occurrences(summary, "templates: ") == 1, "asset or pin check incomplete")
+    smoke(false)
+    smoke(true)
+    print("PASS catalog, pins and 140 live Linux smoke cases\n")
+    copy_test()
+    print("PASS copied CLI, loose and Capsule builds, heap routes\n")
+    return 0

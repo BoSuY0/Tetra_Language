@@ -2,6 +2,7 @@ module codegen.i386_heap
 
 import codegen.i386_ops as ops
 import ir.allocator as plan
+import link.fixups as links
 import link.image as bin
 import sema.symbols as sym
 
@@ -82,7 +83,12 @@ pub func descriptor(id: Int, fail: Int) -> Int:
 
 pub func retire(op: Int, fail: Int) -> Int:
     if op == 9:
-        invoke(plan.retire_closure(), 1, fail)
+        ops.constant(0)
+        ops.word(0)
+        bin.byte0(0xb8)
+        links.image_size()
+        ops.word(0)
+        invoke(plan.retire_closure(), 3, fail)
     else:
         invoke(plan.retire(), 1, fail)
     return ops.zero()

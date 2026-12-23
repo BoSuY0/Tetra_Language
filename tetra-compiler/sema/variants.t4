@@ -3,6 +3,7 @@
 module sema.variants
 
 import frontend.lexer as lex
+import runtime.analysis as analysis
 import runtime.host as host
 import sema.symbols as sym
 import sema.threads as threads
@@ -208,6 +209,10 @@ pub func column(id: Int, tag: Int, n: Int) -> Int:
 
 pub func lookup(id: Int, t: Int) -> Int
 uses io:
+    if lex.completing(t) && sym.kind(id) != 15:
+        for i in 0..<counts[id]:
+            lex.suggest(names[bases[id] + i], 20)
+        return analysis.finish("")
     if sym.kind(id) == 15:
         if lex.eq(t, "some"):
             return 1
@@ -217,7 +222,7 @@ uses io:
         var i: Int = 0
         while i < counts[id]:
             if lex.name(names[bases[id] + i]) == lex.name(t):
-                return i
+                return lex.reference(t, names[bases[id] + i], i)
             i += 1
     return lex.error(t, "unknown case")
 

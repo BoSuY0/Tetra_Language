@@ -62,7 +62,8 @@ uses io:
         let op = ir.op(i)
         if op == ir.COLLECTION && (ir.arg(i) / 16 < 7 || ir.arg(i) >= ir.CELL):
             needed = true
-        if op == ir.PANIC || op == ir.BOUND && (ir.arg(i) == 1 || ir.aux(i) == ir.CELL) ||
+        if op == ir.PANIC && ir.arg(i) == 0 ||
+           op == ir.BOUND && (ir.arg(i) == 1 || ir.aux(i) == ir.CELL) ||
            (op == ir.INDEX || op == ir.PUT) && ir.aux(i) == ir.FIXED_CHECK:
             needed = true
         if op == ir.NOW || op == ir.SWITCH && ir.arg(i) == 0:

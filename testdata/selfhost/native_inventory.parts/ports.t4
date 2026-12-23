@@ -1,0 +1,238 @@
+// Recognize complete, straight-line test bodies. Unsupported expressions,
+// extra branches or assertions leave the entire declaration open.
+module native_inventory
+
+var pos: Int
+var file_count: Int
+var filenames: [64]Int
+var bodies: [64]Int
+var entry: Int
+var want: Int
+var code: Int
+var action: Int
+var cases: Int
+var fd: Int
+
+func take(text: borrow String) -> Bool:
+    if !equal(pos, text):
+        return false
+    pos += 1
+    return true
+
+func next() -> Int
+uses io:
+    let value = token(pos)
+    pos += 1
+    return value
+
+func quoted_text() -> Bool:
+    if pos >= count:
+        return false
+    let c = byte(offsets[pos])
+    if c != 96 && c != 34:
+        return false
+    var i = offsets[pos] + 1
+    let end = i + lengths[pos] - 2
+    while i < end:
+        let ch = byte(i)
+        if c == 34 && ch == 92:
+            i += 1
+            let escape = byte(i)
+            if escape == 110:
+                bin.byte0(10)
+            else if escape == 116:
+                bin.byte0(9)
+            else if escape == 92 || escape == 34:
+                bin.byte0(escape)
+            else:
+                return false
+        else if ch != 13:
+            bin.byte0(ch)
+        i += 1
+    pos += 1
+    return true
+
+func literal() -> Int
+uses io:
+    let mark = bin.pos()
+    let paren = take("(")
+    var ok = quoted_text()
+    while ok && take("+"):
+        ok = quoted_text()
+    if !ok || paren && !take(")"):
+        bin.rewind(mark)
+        return -1
+    return s.capture(mark)
+
+func sources() -> Bool
+uses io:
+    file_count = 0
+    if !take("map") || !take("[") || !take("string") || !take("]") ||
+       !take("string") || !take("{"):
+        return false
+    while !take("}"):
+        if file_count >= 64:
+            return false
+        let name = literal()
+        if name <= 0 || !take(":"):
+            return false
+        let body = literal()
+        if body < 0:
+            return false
+        filenames[file_count] = name
+        bodies[file_count] = body
+        file_count += 1
+        take(",")
+    return file_count > 0
+
+func failure() -> Bool:
+    if !take("{") || !take("t.Fatalf") || !take("("):
+        return false
+    while pos < count && !equal(pos, ")"):
+        if equal(pos, "(") || equal(pos, "{"):
+            return false
+        pos += 1
+    return take(")") && take("}")
+
+func runtime_case(pkg: Int, variable: Int, many: Bool) -> Bool
+uses io:
+    let callable = t.occurrences(pkg, "compiler/tests/callables/") == 1
+    if !callable && !s.is(pkg, "compiler/driver") && !s.is(pkg, "compiler/tests/semantics") &&
+       !s.is(pkg, "compiler/tests/lowering"):
+        return false
+    let output = next()
+    if !take(","):
+        return false
+    let status0 = next()
+    if !take(":") || !take("="):
+        return false
+    if many:
+        if !take("buildAndRunFiles") || !callable && !s.is(pkg, "compiler/driver"):
+            return false
+    else if !take("buildAndRun"):
+        return false
+    if !take("(") || !take("t") || !take(",") || next() != variable:
+        return false
+    if many:
+        if !take(","):
+            return false
+        entry = literal()
+    if !take(")") || entry <= 0 || output == status0:
+        return false
+    want = -1
+    code = -1
+    var required = 2
+    action = s.literal("run")
+    if s.is(output, "_"):
+        required = 1
+        want = 0
+        action = s.literal("exit")
+    for i in 0..<required:
+        if !take("if"):
+            return false
+        let subject = next()
+        if !take("!") || !take("="):
+            return false
+        if subject == output:
+            want = literal()
+        else if subject == status0:
+            code = rec.decimal(next())
+        if !failure():
+            return false
+    return want >= 0 && code >= 0 && code <= 255
+
+func check_case(pkg: Int, variable: Int) -> Bool
+uses io:
+    if take("testhelpers.RequireCheckWorldFilesErrorContains"):
+        if t.occurrences(pkg, "compiler/tests/ownership") != 1:
+            return false
+    else if take("requireCheckWorldFilesErrorContains"):
+        if !s.is(pkg, "compiler/tests/semantics") && !s.is(pkg, "compiler/tests/runtime") &&
+           !s.is(pkg, "compiler/tests/runtime/resource_finalization"):
+            return false
+    else:
+        return false
+    if !take("(") || !take("t") || !take(",") || next() != variable || !take(","):
+        return false
+    entry = literal()
+    if !take(","):
+        return false
+    want = literal()
+    take(",")
+    action = s.literal("reject")
+    code = 1
+    return entry > 0 && want > 0 && take(")")
+
+func body(pkg: Int) -> Bool
+uses io:
+    pos = 0
+    if !take("(") || !take("t") || !take("*") || !take("testing.T"):
+        return false
+    take(",")
+    if !take(")") || !take("{"):
+        return false
+    if take("t.Parallel") && (!take("(") || !take(")")):
+        return false
+    if take("if"):
+        if !take("runtime.GOOS") || !take("!") || !take("=") || !take("\"linux\"") ||
+           !take("|") || !take("|") || !take("runtime.GOARCH") || !take("!") ||
+           !take("=") || !take("\"amd64\"") || !take("{") || !take("t.Skip") ||
+           !take("(") || literal() < 0 || !take(")") || !take("}"):
+            return false
+    let variable = next()
+    if !take(":") || !take("="):
+        return false
+    let many = equal(pos, "map")
+    if many:
+        if !sources():
+            return false
+    else:
+        file_count = 1
+        entry = s.literal("main.tetra")
+        filenames[0] = entry
+        bodies[0] = literal()
+        if bodies[0] < 0:
+            return false
+    if many && !equal(pos + 1, ","):
+        if !check_case(pkg, variable):
+            return false
+    else if !runtime_case(pkg, variable, many):
+        return false
+    return take("}") && pos == count
+
+func port(id: Int, where: Int) -> Int
+uses io:
+    if matched[id] != 0 || first[id] != 0 || historical || !s.is(verdict[id], "ppp"):
+        return 0
+    let pkg = paths.parent(path)
+    if t.occurrences(pkg, "compiler/") != 1 || !body(pkg):
+        return 0
+    // Keep the legacy assertions. Select additional native controls for
+    // contracts with distinct provider modes or independently invalid setup.
+    if s.is(pkg, "compiler/driver") && s.is(action, "run") && code == 2 &&
+       t.occurrences(label, "TestBuildRaw") == 1 && files.ends(s.text(label), "Diagnostic"):
+        action = s.literal("bounds")
+    if s.is(action, "reject"):
+        if s.is(label,
+           "TestIslandFinalizationRejectsCrossModuleWholeOptionalIfLetUseAfterPayloadFree"):
+            action = s.literal("merge")
+        if s.is(label,
+           "TestIslandFinalizationRejectsCrossModuleStructOptionalPayloadAliasDoubleFree"):
+            action = s.literal("move")
+        if s.is(pkg, "compiler/tests/semantics") && t.occurrences(label, "CallbackInout") == 1 &&
+           s.is(want, "borrowed local 'x' cannot escape via return"):
+            action = s.literal("inout")
+    let mark = bin.pos()
+    rec.block(58, label)
+    rec.block(64, where)
+    rec.block(61, action)
+    rec.block(35, t.numeric(code))
+    rec.block(33, want)
+    rec.block(62, entry)
+    for i in 0..<file_count:
+        rec.block(70, filenames[i])
+        rec.block(83, bodies[i])
+    bin.send_from(fd, mark)
+    bin.rewind(mark)
+    cases += 1
+    return evidence(id, s.join(s.literal("P"), "", t.numeric(cases)))

@@ -1,0 +1,1741 @@
+:LifetimeBorrowPtrEnumAliasReturnEscapeCode
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+enum PtrMsg:
+    case raw(ptr)
+
+func leak(x: borrow ptr) -> PtrMsg:
+    let msg: PtrMsg = PtrMsg.raw(x)
+    return msg
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrEnumAliasReturnEscapeCode
+=2102 5
+!borrowed local 'x' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+@5
+module app.main
+import lib.model as model
+
+func leak(x: borrow ptr) -> model.PtrMsg:
+    let msg: model.PtrMsg = model.PtrMsg.raw(x)
+    return msg
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateReturnEscapeCodes/whole
+=2102 6
+!borrowed local 'box' cannot escape via return
+@6
+struct PtrBox:
+    raw: ptr
+
+func leak(box: borrow PtrBox) -> PtrBox:
+    return box
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateReturnEscapeCodes/field
+=2102 6
+!borrowed local 'box' cannot escape via return
+@6
+struct PtrBox:
+    raw: ptr
+
+func leak(box: borrow PtrBox) -> ptr:
+    return box.raw
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateReturnEscapeCodes/alias
+=2102 6
+!borrowed local 'box' cannot escape via return
+@6
+struct PtrBox:
+    raw: ptr
+
+func leak(box: borrow PtrBox) -> PtrBox:
+    let alias: PtrBox = box
+    return alias
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateReturnEscapeCodes/nested-field
+=2102 6
+!borrowed local 'outer' cannot escape via return
+@6
+struct PtrBox:
+    raw: ptr
+
+struct OuterBox:
+    box: PtrBox
+
+func leak(outer: borrow OuterBox) -> ptr:
+    return outer.box.raw
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateReturnEscapeCodes/whole
+=2102 5
+!borrowed local 'box' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func leak(box: borrow model.PtrBox) -> model.PtrBox:
+    return box
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateReturnEscapeCodes/field
+=2102 5
+!borrowed local 'box' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func leak(box: borrow model.PtrBox) -> ptr:
+    return box.raw
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateReturnEscapeCodes/alias
+=2102 5
+!borrowed local 'box' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func leak(box: borrow model.PtrBox) -> model.PtrBox:
+    let alias: model.PtrBox = box
+    return alias
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateReturnEscapeCodes/nested-field
+=2102 5
+!borrowed local 'outer' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func leak(outer: borrow model.OuterBox) -> ptr:
+    return outer.box.raw
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes/if-let
+=2102 6
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@6
+var leaked: ptr = 0
+
+func leak(x: borrow ptr) -> Int:
+    var maybe: ptr? = none
+    maybe = x
+    if let raw = maybe:
+        leaked = raw
+        return 0
+    else:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes/match
+=2102 6
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@6
+var leaked: ptr = 0
+
+func leak(x: borrow ptr) -> Int:
+    var maybe: ptr? = none
+    maybe = x
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes/if-let
+=2102 4
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: ptr = 0
+
+pub func leak(x: borrow ptr) -> Int:
+    var maybe: ptr? = none
+    maybe = x
+    if let raw = maybe:
+        leaked = raw
+        return 0
+    else:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes/match
+=2102 4
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: ptr = 0
+
+pub func leak(x: borrow ptr) -> Int:
+    var maybe: ptr? = none
+    maybe = x
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate
+=2102 6
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@6
+struct PtrBox:
+    raw: ptr
+
+var leaked: ptr = 0
+
+func leak(box: borrow PtrBox) -> Int:
+    leaked = box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate whole global
+=2102 6
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@6
+struct PtrBox:
+    raw: ptr
+
+var leaked: PtrBox
+
+func leak(box: borrow PtrBox) -> Int:
+    leaked = box
+    return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate global field target
+=2102 6
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@6
+struct PtrBox:
+    raw: ptr
+
+var leaked: PtrBox
+
+func leak(box: borrow PtrBox) -> Int:
+    leaked.raw = box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrAggregateGlobalEscapeCodes/nested aggregate
+=2102 6
+!borrowed local 'outer' cannot escape via global assignment to 'leaked'
+@6
+struct PtrBox:
+    raw: ptr
+
+struct OuterBox:
+    box: PtrBox
+
+var leaked: ptr = 0
+
+func leak(outer: borrow OuterBox) -> Int:
+    leaked = outer.box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate
+=2102 5
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+var leaked: ptr = 0
+
+func leak(box: borrow model.PtrBox) -> Int:
+    leaked = box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate whole global
+=2102 5
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+var leaked: model.PtrBox
+
+func leak(box: borrow model.PtrBox) -> Int:
+    leaked = box
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateGlobalEscapeCodes/aggregate global field target
+=2102 5
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+var leaked: model.PtrBox
+
+func leak(box: borrow model.PtrBox) -> Int:
+    leaked.raw = box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrAggregateGlobalEscapeCodes/nested aggregate
+=2102 5
+!borrowed local 'outer' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+var leaked: ptr = 0
+
+func leak(outer: borrow model.OuterBox) -> Int:
+    leaked = outer.box.raw
+    return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrEnumPayloadReturnEscapeCode
+=2102 6
+!borrowed local 'msg' cannot escape via return
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+func leak(msg: borrow PtrMsg) -> ptr:
+    match msg:
+    case PtrMsg.raw(raw):
+        return raw
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrEnumPayloadReturnEscapeCode
+=2102 5
+!borrowed local 'msg' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+func leak(msg: borrow model.PtrMsg) -> ptr:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        return raw
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrEnumPayloadGlobalEscapeCode
+=2102 6
+!borrowed local 'msg' cannot escape via global assignment to 'leaked'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+var leaked: ptr = 0
+
+func leak(msg: borrow PtrMsg) -> Int:
+    match msg:
+    case PtrMsg.raw(raw):
+        leaked = raw
+        return 0
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrEnumGlobalEscapeCode
+=2102 6
+!borrowed local 'msg' cannot escape via global assignment to 'leaked'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+var leaked: PtrMsg
+
+func leak(msg: borrow PtrMsg) -> Int:
+    leaked = msg
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrEnumPayloadGlobalEscapeCode
+=2102 5
+!borrowed local 'msg' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+var leaked: ptr = 0
+
+func leak(msg: borrow model.PtrMsg) -> Int:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        leaked = raw
+        return 0
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrEnumGlobalEscapeCode
+=2102 5
+!borrowed local 'msg' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+var leaked: model.PtrMsg
+
+func leak(msg: borrow model.PtrMsg) -> Int:
+    leaked = msg
+    return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrEnumPayloadInoutEscapeCode
+=2102 6
+!borrowed local 'msg' cannot escape via inout assignment to 'out'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+func leak(msg: borrow PtrMsg, out: inout ptr) -> Int:
+    match msg:
+    case PtrMsg.raw(raw):
+        out = raw
+        return 0
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrEnumPayloadInoutEscapeCode
+=2102 5
+!borrowed local 'msg' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+func leak(msg: borrow model.PtrMsg, out: inout ptr) -> Int:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        out = raw
+        return 0
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadInoutEscapeCodes/if-let
+=2102 6
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@6
+func leak(maybe: borrow ptr?, out: inout ptr) -> Int:
+    if let raw = maybe:
+        out = raw
+        return 0
+    else:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadInoutEscapeCodes/match
+=2102 6
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@6
+func leak(maybe: borrow ptr?, out: inout ptr) -> Int:
+    match maybe:
+    case some(raw):
+        out = raw
+        return 0
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadInoutEscapeCodes/if-let
+=2102 4
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub func leak(maybe: borrow ptr?, out: inout ptr) -> Int:
+    if let raw = maybe:
+        out = raw
+        return 0
+    else:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadInoutEscapeCodes/match
+=2102 4
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub func leak(maybe: borrow ptr?, out: inout ptr) -> Int:
+    match maybe:
+    case some(raw):
+        out = raw
+        return 0
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes/if-let
+=2102 6
+!borrowed local 'maybe' cannot escape via global assignment to 'leaked'
+@6
+var leaked: ptr = 0
+
+func leak(maybe: borrow ptr?) -> Int:
+    if let raw = maybe:
+        leaked = raw
+        return 0
+    else:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes/match
+=2102 6
+!borrowed local 'maybe' cannot escape via global assignment to 'leaked'
+@6
+var leaked: ptr = 0
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes/if-let
+=2102 4
+!borrowed local 'maybe' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: ptr = 0
+
+pub func leak(maybe: borrow ptr?) -> Int:
+    if let raw = maybe:
+        leaked = raw
+        return 0
+    else:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes/match
+=2102 4
+!borrowed local 'maybe' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: ptr = 0
+
+pub func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadReturnEscapeCodes/if-let
+=2102 6
+!borrowed local 'maybe' cannot escape via return
+@6
+func leak(maybe: borrow ptr?) -> ptr:
+    if let raw = maybe:
+        return raw
+    else:
+        return 0
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowPtrOptionalPayloadReturnEscapeCodes/match
+=2102 6
+!borrowed local 'maybe' cannot escape via return
+@6
+func leak(maybe: borrow ptr?) -> ptr:
+    match maybe:
+    case some(raw):
+        return raw
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadReturnEscapeCodes/if-let
+=2102 4
+!borrowed local 'maybe' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub func leak(maybe: borrow ptr?) -> ptr:
+    if let raw = maybe:
+        return raw
+    else:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowPtrOptionalPayloadReturnEscapeCodes/match
+=2102 4
+!borrowed local 'maybe' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub func leak(maybe: borrow ptr?) -> ptr:
+    match maybe:
+    case some(raw):
+        return raw
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:BorrowedPtrOptionalGlobalAssignmentCode
+=2102 6
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@6
+var leaked: ptr? = none
+
+func leak(x: borrow ptr) -> Int:
+    leaked = x
+    return 0
+
+func main() -> Int:
+    return 0
+:BorrowedStringGlobalAssignmentCode
+=2102 6
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@6
+var leaked: str = ""
+
+func leak(x: borrow str) -> Int:
+    leaked = x
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleBorrowedPtrOptionalGlobalAssignmentCode
+=2102 4
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: ptr? = none
+
+pub func leak(x: borrow ptr) -> Int:
+    leaked = x
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:BorrowedPtrAggregateOptionalGlobalAssignmentCode
+=2102 6
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@6
+struct PtrBox:
+    raw: ptr
+
+var leaked: PtrBox? = none
+
+func leak(box: borrow PtrBox) -> Int:
+    leaked = box
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleBorrowedPtrAggregateOptionalGlobalAssignmentCode
+=2102 4
+!borrowed local 'box' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@4
+module lib.leaks
+import lib.model as model
+
+var leaked: model.PtrBox? = none
+
+pub func leak(box: borrow model.PtrBox) -> Int:
+    leaked = box
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:BorrowedSliceOptionalPayloadGlobalAssignmentCode
+=2102 6
+!aggregate '[]u8?' contains borrowed slice field '$elem' that cannot be stored in global
+@6
+var leaked: []u8? = none
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:BorrowedSliceGlobalAssignmentCode
+=2102 6
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@6
+var leaked: []u8
+
+func leak(x: borrow []u8) -> Int:
+    leaked = x
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleBorrowedSliceOptionalPayloadGlobalAssignmentCode
+=2102 4
+!aggregate '[]u8?' contains borrowed slice field '$elem' that cannot be stored in global
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: []u8? = none
+
+pub func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        leaked = raw
+        return 0
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleBorrowedSliceGlobalAssignmentCode
+=2102 4
+!borrowed local 'x' cannot escape via global assignment to 'leaked'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+var leaked: []u8
+
+pub func leak(x: borrow []u8) -> Int:
+    leaked = x
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowEscapeCode
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+func leak(x: borrow ptr) -> ptr:
+    return x
+func main() -> Int:
+    return 0
+:LifetimeBorrowFixedArrayAliasReturnEscapeCode
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+func leak(x: borrow [2]Int) -> [2]Int:
+    let y: [2]Int = x
+    return y
+func main() -> Int:
+    return 0
+:LifetimeBorrowStringAliasReturnEscapeCode
+=2102 6
+!borrowed String return requires '-> borrow String' or '.copy()'
+@6
+func leak(x: borrow str) -> str:
+    let y: str = x
+    return y
+func main() -> Int:
+    return 0
+:LifetimeBorrowOptionalAssignmentEscapeCode
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+func leak(x: borrow ptr) -> ptr?:
+    var maybe: ptr? = none
+    maybe = x
+    return maybe
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceOptionalAssignmentEscapeCode
+=2102 6
+!aggregate '[]u8?' contains borrowed slice field '$elem' that cannot escape through owned
+!return
+@6
+func leak(x: borrow []u8) -> []u8?:
+    var maybe: []u8? = none
+    maybe = x
+    return maybe
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceOptionalAssignmentCallEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@6
+func sink(value: []u8?) -> Int:
+    return 0
+func leak(x: borrow []u8) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    return sink(maybe)
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceOptionalAssignmentCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by 'sink'
+@6
+func sink(value: consume []u8?) -> Int:
+    return 0
+
+func leak(x: borrow []u8) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    return sink(maybe)
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceOptionalAssignmentCallEscapeCodes/inout
+=2102 6
+!borrowed local 'x' cannot escape via inout assignment to 'out'
+@6
+func leak(x: borrow []u8, out: inout []u8?) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    out = maybe
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceOptionalAssignmentEscapeCodes/return
+=2102 3
+!aggregate '[]u8?' contains borrowed slice field '$elem' that cannot escape through owned
+!return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@3
+module lib.leak
+
+pub func leak(x: borrow []u8) -> []u8?:
+    var maybe: []u8? = none
+    maybe = x
+    return maybe
+@5
+module app.main
+import lib.leak as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceOptionalAssignmentEscapeCodes/owned
+=2101 3
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'lib.leak.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@3
+module lib.leak
+
+pub func sink(value: []u8?) -> Int:
+    return 0
+
+pub func leak(x: borrow []u8) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    return sink(maybe)
+@5
+module app.main
+import lib.leak as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceOptionalAssignmentEscapeCodes/consume
+=2101 3
+!borrowed value derived from 'x' cannot be consumed by 'lib.leak.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@3
+module lib.leak
+
+pub func sink(value: consume []u8?) -> Int:
+    return 0
+
+pub func leak(x: borrow []u8) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    return sink(maybe)
+@5
+module app.main
+import lib.leak as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceOptionalAssignmentEscapeCodes/inout
+=2102 3
+!borrowed local 'x' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@3
+module lib.leak
+
+pub func leak(x: borrow []u8, out: inout []u8?) -> Int:
+    var maybe: []u8? = none
+    maybe = x
+    out = maybe
+    return 0
+@5
+module app.main
+import lib.leak as leaks
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceStructEscapeCodes/literal-return
+=2102 6
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@6
+struct BufBox:
+    buf: []u8
+func leak(x: borrow []u8) -> BufBox:
+    return BufBox(buf: x)
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceStructEscapeCodes/alias-return
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+struct BufBox:
+    buf: []u8
+
+func leak(x: borrow []u8) -> BufBox:
+    let box: BufBox = BufBox(buf: x)
+    return box
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceStructEscapeCodes/inout-assignment
+=2102 6
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@6
+struct BufBox:
+    buf: []u8
+
+func leak(read: borrow []u8, out: inout BufBox) -> Int:
+    out = BufBox(buf: read)
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceStructEscapeCodes/literal-return
+=2102 4
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func leak(x: borrow []u8) -> BufBox:
+    return BufBox(buf: x)
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceStructEscapeCodes/alias-return
+=2102 4
+!borrowed local 'x' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func leak(x: borrow []u8) -> BufBox:
+    let box: BufBox = BufBox(buf: x)
+    return box
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceStructEscapeCodes/inout-assignment
+=2102 4
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func leak(read: borrow []u8, out: inout BufBox) -> Int:
+    out = BufBox(buf: read)
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceStructEscapeCodes/literal-return
+=2102 6
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@6
+struct BufBox:
+    buf: []u8
+
+struct OuterBox:
+    box: BufBox
+func leak(x: borrow []u8) -> OuterBox:
+    return OuterBox(box: BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceStructEscapeCodes/alias-return
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+struct BufBox:
+    buf: []u8
+
+struct OuterBox:
+    box: BufBox
+
+func leak(x: borrow []u8) -> OuterBox:
+    let outer: OuterBox = OuterBox(box: BufBox(buf: x))
+    return outer
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceStructEscapeCodes/inout-assignment
+=2102 6
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@6
+struct BufBox:
+    buf: []u8
+
+struct OuterBox:
+    box: BufBox
+
+func leak(read: borrow []u8, out: inout OuterBox) -> Int:
+    out = OuterBox(box: BufBox(buf: read))
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceStructEscapeCodes/literal-return
+=2102 4
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct OuterBox:
+    box: BufBox
+
+pub func leak(x: borrow []u8) -> OuterBox:
+    return OuterBox(box: BufBox(buf: x))
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceStructEscapeCodes/alias-return
+=2102 4
+!borrowed local 'x' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct OuterBox:
+    box: BufBox
+
+pub func leak(x: borrow []u8) -> OuterBox:
+    let outer: OuterBox = OuterBox(box: BufBox(buf: x))
+    return outer
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceStructEscapeCodes/inout-assignment
+=2102 4
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct OuterBox:
+    box: BufBox
+
+pub func leak(read: borrow []u8, out: inout OuterBox) -> Int:
+    out = OuterBox(box: BufBox(buf: read))
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceEnumPayloadEscapeCodes/literal-return
+=2102 6
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@6
+struct BufBox:
+    buf: []u8
+
+enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+func leak(x: borrow []u8) -> OuterMsg:
+    return OuterMsg.wrap(BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceEnumPayloadEscapeCodes/alias-return
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+struct BufBox:
+    buf: []u8
+
+enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+
+func leak(x: borrow []u8) -> OuterMsg:
+    let msg: OuterMsg = OuterMsg.wrap(BufBox(buf: x))
+    return msg
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowNestedSliceEnumPayloadEscapeCodes/inout-assignment
+=2102 6
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@6
+struct BufBox:
+    buf: []u8
+
+enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+
+func leak(read: borrow []u8, out: inout OuterMsg) -> Int:
+    out = OuterMsg.wrap(BufBox(buf: read))
+    return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceEnumPayloadEscapeCodes/literal-return
+=2102 4
+!aggregate 'BufBox' contains borrowed slice field 'buf' that cannot escape through owned
+!return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+
+pub func leak(x: borrow []u8) -> OuterMsg:
+    return OuterMsg.wrap(BufBox(buf: x))
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceEnumPayloadEscapeCodes/alias-return
+=2102 4
+!borrowed local 'x' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+
+pub func leak(x: borrow []u8) -> OuterMsg:
+    let msg: OuterMsg = OuterMsg.wrap(BufBox(buf: x))
+    return msg
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowNestedSliceEnumPayloadEscapeCodes/inout-assignment
+=2102 4
+!borrowed local 'read' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum OuterMsg:
+    case wrap(BufBox)
+    case empty
+
+pub func leak(read: borrow []u8, out: inout OuterMsg) -> Int:
+    out = OuterMsg.wrap(BufBox(buf: read))
+    return 0
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceEnumEscapeCodes/direct-return
+=2102 6
+!aggregate 'BufMsg' contains borrowed slice field 'BufMsg.send[1]' that cannot escape through
+!owned return
+@6
+enum BufMsg:
+    case send([]u8)
+func leak(x: borrow []u8) -> BufMsg:
+    return BufMsg.send(x)
+
+func main() -> Int:
+    return 0
+:LifetimeBorrowSliceEnumEscapeCodes/alias-return
+=2102 6
+!borrowed local 'x' cannot escape via return
+@6
+enum BufMsg:
+    case send([]u8)
+
+func leak(x: borrow []u8) -> BufMsg:
+    let msg: BufMsg = BufMsg.send(x)
+    return msg
+
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceEnumEscapeCodes/direct-return
+=2102 4
+!aggregate 'BufMsg' contains borrowed slice field 'BufMsg.send[1]' that cannot escape through
+!owned return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func leak(x: borrow []u8) -> BufMsg:
+    return BufMsg.send(x)
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:CrossModuleLifetimeBorrowSliceEnumEscapeCodes/alias-return
+=2102 4
+!borrowed local 'x' cannot escape via return
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func leak(x: borrow []u8) -> BufMsg:
+    let msg: BufMsg = BufMsg.send(x)
+    return msg
+@5
+module app.main
+import lib.leaks as leaks
+func main() -> Int:
+    return 0
+:SafeViewBorrowedOwnedReturnCode
+=2101 6
+!borrowed slice return requires '-> borrow []u8' or '.copy()'
+@6
+func bad(xs: borrow []u8) -> []u8:
+    return xs.borrow()
+
+func main() -> Int:
+    return 0
+:SafeViewActorBoundaryCode
+=2101 6
+!cannot cross actor boundary without copy
+@6
+enum Msg:
+    case bytes([]u8)
+
+func main() -> Int
+uses actors, alloc, mem:
+    var xs: []u8 = make_u8(1)
+    return core.send_typed(core.self(), Msg.bytes(xs.borrow()))
+:SafeViewTaskBoundaryCode
+=0 6
+!typed task error payload must be sendable across task boundary
+@6
+enum TaskErr:
+    case bytes([]u8)
+
+func worker() -> Int throws TaskErr:
+    return 0
+
+func main() -> Int
+uses runtime:
+    let task = core.task_spawn_i32_typed<TaskErr>("worker")
+    return try core.task_join_i32_typed<TaskErr>(task)
+:SafeViewAggregateHiddenBorrowCode
+=2102 6
+!aggregate 'Box' contains borrowed slice field 'bytes' that cannot escape through owned return
+@6
+struct Box:
+    bytes: []u8
+
+func bad(xs: borrow []u8) -> Box:
+    return Box(bytes: xs.window(0, 1).borrow())
+
+func main() -> Int:
+    return 0

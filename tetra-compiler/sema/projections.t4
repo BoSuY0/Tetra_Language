@@ -92,6 +92,35 @@ func constructor(id: Int, start: Int) -> Int:
 pub func key(tag: Int, field: Int) -> Int:
     return 256 * (tag + 1) + field
 
+// Resolve a direct writeback in the same restricted, transparent subset
+// as constructor projections. Reject unknown paths rather than guessing
+// from the presence of a compatible inout parameter.
+pub func destination(id: Int, input: Int) -> Int:
+    let first = sym.body(id)
+    if sym.kind(id) != 3 || first == 0 || lex.kind(first) != 1:
+        return 0
+    let target = sym.field_index(id, first)
+    if target < 0 || sym.mode(id, target) != 2:
+        return 0
+    var ty = sym.argtype(id, target)
+    var last = first
+    while lex.eq(last + 1, "."):
+        if !sym.record(ty) || sym.kind(ty - 32) != 6 || lex.kind(last + 2) != 1:
+            return 0
+        last += 2
+        let field = sym.field_index(ty - 32, last)
+        if field < 0:
+            return 0
+        ty = sym.argtype(ty - 32, field)
+    if ty != sym.argtype(id, input) || !lex.eq(last + 1, "=") ||
+       !lex.same(last + 2, sym.argname(id, input)):
+        return 0
+    let end = last + 3
+    if lex.kind(end) != 0 && lex.line(end) == lex.line(end - 1) &&
+       !lex.eq(end, ";") && !lex.eq(end, "}"):
+        return 0
+    return last
+
 pub func describe(id: Int) -> Int:
     let ty = sym.typ(id)
     var cursor = sym.body(id)
@@ -112,3 +141,57 @@ pub func describe(id: Int) -> Int:
         else:
             return 0
     return count
+
+// Skip a path of plain record fields that starts at a parameter.
+func path(id: Int, start: Int) -> Int:
+    let index = sym.field_index(id, start)
+    if lex.kind(start) != 1 || index < 0:
+        return 0
+    var ty = sym.argtype(id, index)
+    var cursor = start + 1
+    while lex.eq(cursor, "."):
+        if !sym.record(ty) || variants.tagged(ty):
+            return 0
+        let field = sym.field_index(ty - 32, cursor + 1)
+        if field < 0:
+            return 0
+        ty = sym.argtype(ty - 32, field)
+        cursor += 2
+    if ty != 25:
+        return 0
+    return cursor
+
+// An accessor can allocate its result in one island of a parameter. Name
+// that island, so a release of a sibling does not end the view. A body may
+// only rename the island before the single return.
+pub func region(id: Int) -> Int:
+    var cursor = sym.body(id)
+    if cursor == 0 || !sym.borrowed_result(id) || !sym.slice(sym.typ(id)):
+        return 0
+    if lex.eq(cursor, "unsafe") && lex.eq(cursor + 1, ":"):
+        cursor += 2
+    var name = 0
+    var origin = 0
+    if lex.eq(cursor, "let") && lex.eq(cursor + 2, ":") && lex.eq(cursor + 3, "island") &&
+       lex.eq(cursor + 4, "="):
+        name = cursor + 1
+        origin = cursor + 5
+        cursor = path(id, origin)
+        if cursor == 0:
+            return 0
+    if !lex.eq(cursor, "return") || !lex.eq(cursor + 1, "core") || !lex.eq(cursor + 2, ".") ||
+       !lex.prefix(cursor + 3, "island_make_") || !lex.eq(cursor + 4, "("):
+        return 0
+    cursor += 5
+    if name != 0:
+        if !lex.same(cursor, name):
+            return 0
+        cursor += 1
+    else:
+        origin = cursor
+        cursor = path(id, cursor)
+    if cursor == 0 || !lex.eq(cursor, ",") || lex.kind(cursor + 1) != 2 || !lex.eq(cursor + 2, ")"):
+        return 0
+    if lex.kind(cursor + 3) != 0 && lex.col(cursor + 3) > sym.margin(id):
+        return 0
+    return origin

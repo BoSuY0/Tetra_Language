@@ -37,6 +37,8 @@ func module_name(id: Int) -> Int
 uses io:
     let first = catalog.name_start(id)
     let n = catalog.name_end(id) - first
+    if n == 0 && id == 1 && host.structured() & 64 != 0:
+        return lex.span(host.append("program"), 7, 4)
     if n <= 0 || n > 512:
         return host.fail("TSIR: expected a named module")
     let name = lex.span(first, n, 4)
@@ -59,10 +61,12 @@ uses io:
             if !lex.same(name, catalog.requested(i)):
                 return lex.error(name, "TSIR: module name differs from import path")
         if lex.prefix(name, "lib."):
-            if i == 1 || host.structured() & 16 == 0:
+            if i == 1 || host.structured() & 80 == 0:
                 return lex.error(name, "TSIR: unexpected library provider")
             catalog.verify_provider(i, name)
             if lex.eq(name, "lib.engine.host"):
+                if host.structured() & 16 == 0:
+                    return lex.error(name, "TSIR: a portable program cannot open a window")
                 surface = true
         else:
             if n == 256:
@@ -97,6 +101,20 @@ uses io:
     bin.fill_to(bin.pos() + 64)
     return format.write()
 
+// A program receives only the output grant that its own functions declare.
+func outputs(n: Int) -> Int
+uses io:
+    var mask = 0
+    for i in 0..<n:
+        source.compile(order[i])
+        for j in 1..<(g.size() + 1):
+            if g.op(j) != g.FN:
+                continue
+            for k in 0..<g.arity(j):
+                if lex.eq(g.label(j, k), "io"):
+                    mask = 1
+    return mask
+
 // Hash all units with empty digest slots first. Each plan then binds both its
 // local lifetime rows and the complete checked world, including imported types.
 func plans(start: Int, n: Int) -> Int
@@ -130,6 +148,8 @@ uses io:
 pub func encode() -> Int
 uses io:
     let n = collect()
+    if host.structured() & 64 != 0:
+        host.units(64 | outputs(n))
     if host.todex():
         todex.header()
     let start = bin.pos()
@@ -185,7 +205,7 @@ uses io:
         else:
             let name = catalog.requested(id)
             if lex.prefix(name, "lib."):
-                if host.structured() & 16 == 0:
+                if host.structured() & 80 == 0:
                     return lex.error(name, "TSIR: services cannot load providers")
                 catalog.provider(providers.lookup(name))
             else:

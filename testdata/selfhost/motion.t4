@@ -1,4 +1,4 @@
-module motion_probe
+module motion
 
 import lib.engine.geometry as geometry
 import lib.ui.motion as motion

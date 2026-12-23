@@ -1,0 +1,1128 @@
+// Reference helpers mapped to public actions of the native compiler. Each
+// action and each decision about its result is recorded for the replay.
+module reference_eval
+
+const RECORDS: Int = 262144
+var lk: [262144]Int
+var la: [262144]Int
+var lb: [262144]Int
+var lo: [262144]Int
+var records0: Int
+var operand0: [524288]Int
+var operand_text: [262144]Int
+var op_record: [65536]Int
+var operands: Int
+var atoms: Int
+var folder: Int
+var folders: Int
+var memo_op: [524288]Int
+var memo_at: [524288]Int
+var generation: Int
+var entry_dir: Int
+var pending0: Int
+
+func give(v: Int) -> Int
+uses io, link:
+    // Queue a text operand of the next operation.
+    if vp[v] != 0 && lost(vp[v]):
+        unsupported("lost operand")
+    if vk[v] == V_PRIVATE:
+        // Later actions would observe a file or command that never existed.
+        barrier(private(s.join(s.literal("input"), " ", va[deref(v)])))
+        sealed = true
+    else if vk[v] != V_TEXT && vk[v] != V_BYTES:
+        unsupported("operand value")
+    act.push(va[v])
+    operand_text[operands] = va[v]
+    operand0[operands] = lift(retagged(v, V_TEXT))
+    operands += 1
+    return 0
+
+func give_text(id: Int) -> Int
+uses io, link:
+    return give(text(id))
+
+func give_number(n: Int) -> Int
+uses io, link:
+    act.push(n)
+    let x = expr(X_NUMBER, 0, 0, 0)
+    xi[x] = n as i64
+    operand_text[operands] = n
+    operand0[operands] = x
+    operands += 1
+    return 0
+
+func perform(kind: Int) -> Int
+uses io, link:
+    t.require(records0 + 1 < RECORDS, "reference record limit")
+    records0 += 1
+    lk[records0] = kind
+    la[records0] = operands - act.pending()
+    lb[records0] = act.pending()
+    if kind == 120 || kind == 117:
+        public_runs += 1
+    let op = act.perform(kind)
+    op_record[op] = records0
+    lo[records0] = op
+    return op
+
+func atom(x: Int, expected: Bool) -> Int
+uses io, link:
+    if lost(x):
+        return unsupported("lost observation")
+    t.require(records0 + 1 < RECORDS, "reference record limit")
+    records0 += 1
+    lk[records0] = 0
+    la[records0] = x
+    lb[records0] = 0
+    if expected:
+        lb[records0] = 1
+    atoms += 1
+    return 0
+
+func decide(v: Int) -> Int
+uses io, link:
+    if v == 0 || vp[v] == 0 || !live():
+        return 0
+    if vk[v] != V_BOOL:
+        return unsupported("decision")
+    return atom(vp[v], va[v] != 0)
+
+func seen_output(op: Int, which: Int) -> Int
+uses io, link:
+    let x = expr(X_OUTPUT, op, which, 0)
+    if which == 0:
+        return observed(number(act.status(op)), x)
+    if which == 1:
+        return observed(text(act.output(op)), x)
+    return observed(text(act.errors(op)), x)
+
+func code_of(op: Int) -> Int
+uses io, link:
+    return seen_output(op, 0)
+
+func succeeded(op: Int) -> Int
+uses io, link:
+    return derive("eq", code_of(op), number(0), nothing())
+
+// Nil exactly when the condition holds.
+func outcome(good: Int, message: Int, op: Int) -> Int
+uses io, link:
+    if va[good] != 0:
+        return observed(nothing(), vp[good])
+    let e = failure(va[message])
+    vb[e] = vp[message]
+    vi[e] = op as i64
+    return observed(e, vp[good])
+
+func file_outcome(op: Int, what: borrow String) -> Int
+uses io, link:
+    let m = derive("join", text(s.literal(what)), derive("spell", code_of(op), nothing(),
+        nothing()), nothing())
+    let e = outcome(succeeded(op), m, 0)
+    vc[e] = 0 - op
+    if vk[e] == V_NIL:
+        vc[e] = 0
+    return e
+
+func located(path: Int) -> Int
+uses io, link:
+    // Reference tests start in their package directory.
+    if w.view_byte(s.text(path), 0) == 47:
+        return paths.clean(s.text(path))
+    return paths.clean(s.text(s.join(entry_dir, "/", path)))
+
+func named_path(v: Int) -> Int
+uses io, link:
+    if vk[deref(v)] == V_PRIVATE:
+        barrier(v)
+        return v
+    if !textual(v):
+        unsupported("observed path")
+        return v
+    pinned(v)
+    let place = located(va[v])
+    // Scratch output of the reference repository stays in the test directory.
+    let scratch = s.join(t.repo(), "/.cache", 0)
+    if ops.find(place, scratch, 0) == 0:
+        let rest = ops.cut(place, s.text(scratch).len, s.text(place).len)
+        return text(s.join(folder, "/scratch", rest))
+    return text(place)
+
+func new_folder() -> Int
+uses io, link:
+    folders += 1
+    let path = paths.join(folder, s.join(s.literal("t"), "", ops.spelled(folders as i64)))
+    give_text(path)
+    perform(109)
+    return path
+
+func reserved(path: Int) -> Bool
+uses io, link:
+    // The replay runs without the reference implementation and its history.
+    let own = files.ends(s.text(path), "/.git") && inside(path, t.repo())
+    return act.reference_name(path) || own
+
+func write_op(path: Int, data: Int, mode: Int) -> Int
+uses io, link:
+    give_text(path)
+    give(data)
+    give_number(mode)
+    return perform(119)
+
+func inside(path: Int, folder0: Int) -> Bool
+uses io, link:
+    return ops.find(path, s.join(folder0, "/", 0), 0) == 0
+
+func host_library(name: Int, pkg: Int, member0: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(pkg, "os") && !s.is(name, "os.TempDir"):
+        return system(member0, at, count)
+    if s.is(name, "exec.Command") || s.is(name, "exec.CommandContext"):
+        var from = at
+        var n = count
+        if s.is(name, "exec.CommandContext"):
+            from += 1
+            n -= 1
+        var cmd = record(0, 0, s.literal("exec.Cmd"))
+        vc[cmd] = 1
+        cmd = with_field(cmd, s.literal("Path"), item(from, n, 0))
+        cmd = with_field(cmd, s.literal("Args"), slice_of(from, n))
+        cmd = with_field(cmd, s.literal("Dir"), text(0))
+        cmd = with_field(cmd, s.literal("Env"), nothing())
+        cmd = with_field(cmd, s.literal("Stdin"), nothing())
+        cmd = with_field(cmd, s.literal("Stdout"), nothing())
+        cmd = with_field(cmd, s.literal("Stderr"), nothing())
+        cmd = with_field(cmd, s.literal("ProcessState"), nothing())
+        return reference(cmd)
+    if s.is(name, "runtime.Caller"):
+        let file = paths.join(s.join(t.repo(), "/", here), paths.leaf(file_name[current]))
+        let at0 = space(4)
+        cell[at0] = number(1)
+        cell[at0 + 1] = text(file)
+        cell[at0 + 2] = number(1)
+        cell[at0 + 3] = truth(true)
+        return value(V_TUPLE, at0, 4, 0)
+    if s.is(name, "testing.Short"):
+        return truth(false)
+    if s.is(name, "io.ReadFull"):
+        return read_full(item(at, count, 0), at + 1)
+    if s.is(pkg, "cc"):
+        return compiler_library(member0, at, count)
+    let extra = extra_library(name, at, count)
+    if extra != 0 || bad != 0:
+        return extra
+    unsupported_name("function", name)
+    return nothing()
+
+func read_full(f: Int, at: Int) -> Int
+uses io, link:
+    let file = deref(f)
+    let buffer = cell[at]
+    if vk[file] != V_STRUCT || !s.is(vt[file], "os.File") || vk[buffer] != V_BYTES:
+        unsupported("partial read")
+        return nothing()
+    let size = s.text(va[buffer]).len
+    give(member(file, "Name"))
+    give_number(size)
+    let op = perform(114)
+    // The caller's variable shares the buffer in Go.
+    let data = observed(bytes(act.output(op)), expr(X_OUTPUT, op, 1, 0))
+    pending0 = data
+    let good = derive("eq", length_of(data), number(size), nothing())
+    if vk[cell[at]] == V_BYTES:
+        rewrite(buffer, data)
+    return pair(length_of(data), outcome(good, text(s.literal("unexpected EOF")), 0))
+
+func rewrite(old: Int, next: Int) -> Int:
+    // Byte buffers are values here. Every alias of this one sees the read.
+    va[old] = va[next]
+    vp[old] = vp[next]
+    return old
+
+func info(op: Int, path: Int) -> Int
+uses io, link:
+    var r = record(0, 0, s.literal("os.FileInfo"))
+    vc[r] = 1
+    r = with_field(r, s.literal("%name"), text(paths.leaf(path)))
+    return with_field(r, s.literal("%stat"), seen_output(op, 1))
+
+func system(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, "Environ"):
+        return slice_of(space(0), 0)
+    if s.is(name, "Getpid"):
+        unsupported("process identity")
+        return nothing()
+    if s.is(name, "Getwd"):
+        return pair(text(entry_dir), nothing())
+    if s.is(name, "Getenv"):
+        // The replay has an empty environment.
+        let v = setting_of(va[item(at, count, 0)])
+        if v != 0:
+            return v
+        return text(0)
+    if s.is(name, "LookupEnv"):
+        let v = setting_of(va[item(at, count, 0)])
+        if v != 0:
+            return pair(v, truth(true))
+        return pair(text(0), truth(false))
+    if s.is(name, "Chdir"):
+        entry_dir = va[named_path(item(at, count, 0))]
+        return nothing()
+    if s.is(name, "Setenv") || s.is(name, "Unsetenv"):
+        var v = text(0)
+        if s.is(name, "Setenv"):
+            v = item(at, count, 1)
+        set_environment(va[item(at, count, 0)], v)
+        return nothing()
+    if s.is(name, "CreateTemp"):
+        // A fresh empty file. The pattern contributes only a prefix.
+        let dir = new_folder()
+        let place = text(paths.join(dir, s.literal("file")))
+        write_op(va[place], text(0), 384)
+        var f = record(0, 0, s.literal("os.File"))
+        vc[f] = 1
+        return pair(reference(with_field(f, s.literal("Name"), place)), nothing())
+    if s.is(name, "MkdirTemp"):
+        return pair(text(new_folder()), nothing())
+    if s.is(name, "IsNotExist"):
+        let e = item(at, count, 0)
+        if vk[e] == V_ERROR && vc[e] < 0:
+            return absent_error(e)
+        if vk[e] == V_NIL:
+            return truth(false)
+    let path = named_path(item(at, count, 0))
+    if bad != 0:
+        return nothing()
+    if s.is(name, "WriteFile"):
+        if !inside(va[path], folder):
+            unsupported("write outside the test directory")
+            return nothing()
+        let content = item(at, count, 1)
+        if vk[deref(content)] == V_PRIVATE:
+            // The program under test comes from a private Go value.
+            give(deref(content))
+            act.discard()
+            return nothing()
+        let op = write_op(va[path], retagged(word(at, count, 1), V_TEXT),
+            vi[scalar_at(at, count, 2)] as Int)
+        return file_outcome(op, "write file: ")
+    if s.is(name, "ReadFile"):
+        if reserved(va[path]):
+            // The layout of reference sources is not a public obligation.
+            return barrier(private(s.join(s.literal("source file"), " ", paths.leaf(va[path]))))
+        give(path)
+        give_number(0)
+        let op = perform(114)
+        if act.status(op) != 0 && hidden_calls > 0:
+            return lost_file(va[path])
+        if act.status(op) != 0:
+            note_missing(va[path])
+        return pair(retagged(seen_output(op, 1), V_BYTES), file_outcome(op, "read file: "))
+    if s.is(name, "MkdirAll") || s.is(name, "Mkdir"):
+        if !inside(va[path], folder):
+            unsupported("directory outside the test directory")
+            return nothing()
+        give(path)
+        return file_outcome(perform(109), "make directory: ")
+    if s.is(name, "Stat") || s.is(name, "Lstat"):
+        if reserved(va[path]):
+            // A module file only locates the repository root.
+            if paths.kind(va[path]) != 0:
+                return pair(opaque("os.FileInfo"), nothing())
+            return pair(nothing(), failure(s.literal("missing file")))
+        give(path)
+        if s.is(name, "Stat"):
+            give_number(1)
+        else:
+            give_number(0)
+        let op = perform(115)
+        if act.status(op) != 0 && hidden_calls > 0:
+            return lost_file(va[path])
+        if act.status(op) != 0:
+            note_missing(va[path])
+        return pair(info(op, va[path]), file_outcome(op, "stat: "))
+    if s.is(name, "Open"):
+        give(path)
+        give_number(1)
+        let op = perform(115)
+        if act.status(op) != 0 && hidden_calls > 0:
+            return lost_file(va[path])
+        var f = record(0, 0, s.literal("os.File"))
+        vc[f] = 1
+        f = with_field(f, s.literal("Name"), path)
+        return pair(reference(f), file_outcome(op, "open: "))
+    if s.is(name, "ReadDir"):
+        give(path)
+        let op = perform(100)
+        if act.status(op) != 0 && hidden_calls > 0:
+            return lost_file(va[path])
+        let names = divided(seen_output(op, 1), text(s.literal("\n")), 0)
+        let n = vb[names] - 1
+        let to = space(n)
+        for i in 0..<n:
+            var e = record(0, 0, s.literal("os.DirEntry"))
+            vc[e] = 1
+            cell[to + i] = with_field(e, s.literal("%name"), cell[va[names] + i])
+        let total = derive("sub", length_of(names), number(1), nothing())
+        return pair(observed(slice_of(to, n), vp[total]), file_outcome(op, "read directory: "))
+    if s.is(name, "RemoveAll") || s.is(name, "Remove"):
+        if !inside(va[path], folder):
+            unsupported("removal outside the test directory")
+            return nothing()
+        give(path)
+        return file_outcome(perform(107), "remove: ")
+    if s.is(name, "Rename") || s.is(name, "Symlink"):
+        let to = named_path(item(at, count, 1))
+        if bad != 0 || !inside(va[to], folder):
+            unsupported("link outside the test directory")
+            return nothing()
+        if s.is(name, "Symlink"):
+            give(item(at, count, 0))
+        else:
+            give(path)
+        give(to)
+        if s.is(name, "Symlink"):
+            return file_outcome(perform(108), "link: ")
+        return file_outcome(perform(110), "rename: ")
+    if s.is(name, "Chmod"):
+        give(path)
+        give_number(vi[scalar_at(at, count, 1)] as Int)
+        return file_outcome(perform(99), "mode: ")
+    unsupported_name("os function", name)
+    return nothing()
+
+// The system C toolchain that system linking also requires.
+func host_tool(name: Int) -> Bool
+uses io, link:
+    return s.is(name, "cc") || s.is(name, "clang") || s.is(name, "as") || s.is(name, "ar") ||
+        s.is(name, "ld") || s.is(name, "ld.lld")
+
+// Run a program that the compiler produced.
+func launch(exe: Int, dir: Int, input: Int, env: Int, argv: Int) -> Int
+uses io, link:
+    pinned(exe)
+    if s.is(va[exe], "go") && vk[argv] == V_SLICE:
+        var shown = s.literal("go")
+        for i in 1..<vb[argv]:
+            if i < 5:
+                shown = s.join(shown, " ", va[cell[va[argv] + i]])
+        barrier(private(shown))
+        return 0
+    if (s.is(va[exe], "sh") || s.is(va[exe], "bash")) && vk[argv] == V_SLICE:
+        if tool_package():
+            return barrier(private(s.literal("legacy shell script")))
+        return limited_shell(argv)
+    if s.is(va[exe], "prlimit") && vk[argv] == V_SLICE:
+        return limited_program(argv)
+    var c_tool = host_tool(va[exe])
+    if ops.find(va[exe], s.literal("/usr/bin/"), 0) == 0:
+        c_tool = host_tool(ops.cut(va[exe], 9, s.text(va[exe]).len))
+    if !c_tool && ops.find(va[exe], s.literal("/"), 0) < 0:
+        if tool_package():
+            return barrier(private(s.join(s.literal("host tool"), " ", va[exe])))
+        unsupported_name("host tool", va[exe])
+        return 0
+    var path = text(located(va[exe]))
+    if c_tool:
+        path = exe
+        if ops.find(va[exe], s.literal("/"), 0) < 0:
+            path = text(s.join(s.literal("/usr/bin"), "/", va[exe]))
+    else if !inside(va[path], folder):
+        unsupported_name("host program", va[path])
+        return 0
+    give(path)
+    if va[dir] == 0:
+        give_text(entry_dir)
+    else:
+        give(named_path(dir))
+    give(input)
+    if c_tool:
+        // The C toolchain finds its assembler and linker through this path.
+        give_number(1)
+        give_text(s.literal("PATH=/usr/bin"))
+    else if vk[env] == V_SLICE:
+        give_number(vb[env])
+        for i in 0..<vb[env]:
+            let v = cell[va[env] + i]
+            let end = ops.find(va[v], s.literal("="), 0)
+            if end < 0 || !act.environment_name(ops.cut(va[v], 0, end)):
+                unsupported_name("environment", va[v])
+                act.discard()
+                return 0
+            give(v)
+    else:
+        give_number(0)
+    if vk[argv] == V_SLICE:
+        for i in 1..<vb[argv]:
+            give(cell[va[argv] + i])
+    if bad != 0:
+        act.discard()
+        return 0
+    return perform(120)
+
+func exit_error(op: Int) -> Int
+uses io, link:
+    if act.status(op) == act.FOREIGN:
+        let absent0 = outcome(succeeded(op), text(s.literal("fork/exec: exec format error")), 0)
+        vc[absent0] = 0
+        return absent0
+    let code = derive("spell", code_of(op), nothing(), nothing())
+    let m = derive("join", text(s.literal("exit status ")), code, nothing())
+    let e = outcome(succeeded(op), m, 0)
+    vc[e] = 0
+    if vk[e] == V_ERROR && act.status(op) != act.ABSENT && act.status(op) != act.EXPIRED:
+        vc[e] = op
+    return e
+
+func simple_run(path: Int) -> Int
+uses io, link:
+    return launch(path, text(0), text(0), nothing(), nothing())
+
+func combined_output(op: Int) -> Int
+uses io, link:
+    return derive("join", seen_output(op, 1), seen_output(op, 2), nothing())
+
+func process_state(op: Int) -> Int
+uses io, link:
+    var state = record(0, 0, s.literal("os.ProcessState"))
+    vc[state] = 1
+    return with_field(state, s.literal("%op"), number(op))
+
+func command_method(name: Int, receiver: Int) -> Int
+uses io, link:
+    if s.is(name, ".Environ"):
+        return slice_of(space(0), 0)
+    if !s.is(name, ".Run") && !s.is(name, ".Output") && !s.is(name, ".CombinedOutput"):
+        unsupported_name("command method", name)
+        return nothing()
+    let cmd = deref(receiver)
+    var input = text(0)
+    let source = member(cmd, "Stdin")
+    if vk[source] == V_REF && vk[load(source)] == V_BUFFER:
+        input = retagged(load(source), V_TEXT)
+    else if vk[source] != V_NIL:
+        unsupported("command input")
+        return nothing()
+    if s.is(va[member(cmd, "Path")], "%self"):
+        run_self(member(cmd, "Args"), member(cmd, "Env"))
+        let shown = self_report()
+        if s.is(name, ".Run"):
+            return cell[va[shown] + 1]
+        return shown
+    let op = launch(member(cmd, "Path"), member(cmd, "Dir"), input, member(cmd, "Env"),
+        member(cmd, "Args"))
+    if op == 0:
+        if s.is(name, ".Run"):
+            return nothing()
+        return pair(nothing(), nothing())
+    let out = member(cmd, "Stdout")
+    let err = member(cmd, "Stderr")
+    if vk[out] == V_REF && vk[err] == V_REF && va[out] == va[err] && vb[out] == vb[err]:
+        deliver(out, combined_output(op))
+    else:
+        deliver(out, seen_output(op, 1))
+        deliver(err, seen_output(op, 2))
+    let state = process_state(op)
+    save(receiver, with_field(load(receiver), s.literal("ProcessState"), state))
+    if s.is(name, ".Run"):
+        return exit_error(op)
+    if s.is(name, ".Output"):
+        return pair(retagged(seen_output(op, 1), V_BYTES), exit_error(op))
+    return pair(retagged(combined_output(op), V_BYTES), exit_error(op))
+
+func stream_out(file: Int, data: Int) -> Int
+uses io, link:
+    give(member(file, "Name"))
+    give(retagged(data, V_TEXT))
+    give_number(384)
+    return perform(97)
+
+func deliver(target: Int, data: Int) -> Int
+uses io, link:
+    if vk[target] != V_REF:
+        return 0
+    let v = load(target)
+    if vk[v] == V_STRUCT && s.is(vt[v], "os.File"):
+        return stream_out(v, data)
+    return appended(target, data)
+
+func exit_code(op: Int) -> Int
+uses io, link:
+    return code_of(op)
+
+// Testing state.
+var failed: Bool
+var skipped: Bool
+var incomplete: Bool
+var test_path: Int
+var cleanups: [4096]Int
+var cleanup_count: Int
+var completed: [65536]Int
+var completed_kind: [65536]Int
+var completions: Int
+var used_name: [524288]Int
+var name_count: [524288]Int
+var message0: Int
+
+func fail_with(m: Int, halt: Bool) -> Int
+uses io, link:
+    if !failed && settled(va[m]):
+        if halt:
+            signal = HALTED
+        return 0
+    if !failed:
+        message0 = va[m]
+        failed_at = site
+    failed = true
+    if halt:
+        signal = HALTED
+    return 0
+
+func testing_method(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if (s.is(name, ".Log") || s.is(name, ".Logf")) && in_child:
+        lenient = true
+        var line9 = 0
+        if s.is(name, ".Logf"):
+            line9 = formatted(at, count)
+        else:
+            line9 = printed(at, count, true)
+        lenient = false
+        let head9 = derive("join", text(s.literal("    ")), line9, nothing())
+        child_log = derive("join", child_log, derive("join", head9, text(s.literal("\n")),
+            nothing()), nothing())
+        return nothing()
+    if s.is(name, ".Helper") || s.is(name, ".Parallel") || s.is(name, ".Log") ||
+       s.is(name, ".Logf"):
+        return nothing()
+    if s.is(name, ".Fatalf") || s.is(name, ".Fatal") || s.is(name, ".Errorf") ||
+       s.is(name, ".Error"):
+        lenient = true
+        var m = 0
+        if files.ends(s.text(name), "f"):
+            m = formatted(at, count)
+        else:
+            m = printed(at, count, true)
+        lenient = false
+        fail_with(m, s.is(name, ".Fatalf") || s.is(name, ".Fatal"))
+        return nothing()
+    if s.is(name, ".Fail") || s.is(name, ".FailNow"):
+        fail_with(text(s.literal("failed")), s.is(name, ".FailNow"))
+        return nothing()
+    if s.is(name, ".Failed"):
+        return truth(failed)
+    if s.is(name, ".Skip") || s.is(name, ".Skipf") || s.is(name, ".SkipNow"):
+        skipped = true
+        lenient = true
+        var why = text(s.literal("skip"))
+        if count > 0:
+            why = printed(at, count, true)
+            if s.is(name, ".Skipf"):
+                why = formatted(at, count)
+        lenient = false
+        exclude(site, site, private(s.join(s.literal("skip:"), " ", va[why])))
+        signal = HALTED
+        return nothing()
+    if s.is(name, ".TempDir"):
+        return text(new_folder())
+    if s.is(name, ".Context"):
+        return opaque("context")
+    if s.is(name, ".Name"):
+        return text(test_path)
+    if s.is(name, ".Deadline"):
+        return pair(opaque("time"), truth(false))
+    if s.is(name, ".Cleanup"):
+        cleanups[cleanup_count] = item(at, count, 0)
+        cleanup_count += 1
+        return nothing()
+    if s.is(name, ".Chdir"):
+        entry_dir = va[named_path(item(at, count, 0))]
+        return nothing()
+    if s.is(name, ".Setenv"):
+        set_environment(va[item(at, count, 0)], item(at, count, 1))
+        return nothing()
+    if s.is(name, ".Add") || s.is(name, ".Fuzz"):
+        return fuzz_method(name, at, count)
+    if s.is(name, ".Run"):
+        return subtest(item(at, count, 0), item(at, count, 1))
+    unsupported_name("testing method", name)
+    return nothing()
+
+var seed_from: Int
+var seed_width: Int
+var seeds: Int
+var seed_at: [4096]Int
+var seed_size: [4096]Int
+
+func corpus() -> Int
+uses io, link:
+    // Stored inputs run after the seeds the test adds.
+    let root0 = paths.join(paths.join(entry_dir, s.literal("testdata/fuzz")), test_path)
+    if paths.kind(root0) != 4:
+        return 0
+    let fd = files.directory(-100, s.text(root0), false)
+    t.require(fd >= 0, "stored fuzz inputs")
+    var n = 0
+    listing.start(0)
+    while listing.advance(fd, 0):
+        name_list[n] = s.intern(listing.name(0))
+        n += 1
+    files.close(fd)
+    for i in 0..<n:
+        let start0 = tokens
+        scan(paths.join(root0, name_list[i]), here)
+        let keep = p
+        let keep_level = level
+        p = start0 + 4
+        while tk[p] == PUNCT && s.is(ts[p], ";"):
+            p += 1
+        level = 0
+        let input9 = expression()
+        p = keep
+        level = keep_level
+        let v = eval(input9, 0)
+        seed_width = 1
+        seed_from = space(1)
+        cell[seed_from] = v
+        guarded(fuzz_body, s.join(test_path, "/", name_list[i]))
+    return n
+
+var fuzz_body: Int
+
+func fuzz_method(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    if s.is(name, ".Add"):
+        t.require(seeds < 4096, "fuzz seed limit")
+        let kept = space(count)
+        for i in 0..<count:
+            cell[kept + i] = item(at, count, i)
+        seed_at[seeds] = kept
+        seed_size[seeds] = count
+        seeds += 1
+        return nothing()
+    fuzz_body = item(at, count, 0)
+    let total = seeds
+    for i in 0..<total:
+        if live():
+            seed_from = seed_at[i]
+            seed_width = seed_size[i]
+            guarded(fuzz_body, s.join(test_path, "/", s.join(s.literal("seed"), "#",
+                ops.spelled(i as i64))))
+    corpus()
+    seed_width = 0
+    return nothing()
+
+func subtest_name(name: Int) -> Int
+uses io, link:
+    // The testing package rewrites blanks and numbers repeated names.
+    let v = s.text(name)
+    let mark = bin.pos()
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 32 || c == 9:
+            bin.byte0(95)
+        else if c == 10:
+            bin.byte0(95)
+        else:
+            bin.byte0(c)
+    var full = s.join(test_path, "/", s.capture(mark))
+    if used_name[full] != epoch:
+        used_name[full] = epoch
+        name_count[full] = 0
+        if name != 0:
+            name_count[full] = 1
+            return full
+    let base = full
+    while true:
+        let n = name_count[base]
+        name_count[base] = n + 1
+        var tail = ops.spelled(n as i64)
+        if n < 10:
+            tail = s.join(0, "0", tail)
+        full = s.join(base, "#", tail)
+        if used_name[full] != epoch:
+            used_name[full] = epoch
+            name_count[full] = 1
+            return full
+    return full
+
+var trace: Bool
+
+var failed_at: Int
+
+func placed_report(message: Int, at: Int) -> Int
+uses io, link:
+    let where0 = ops.spelled(tl[at] as i64)
+    let file = file_name[file_at(at)]
+    return s.join(s.join(message, " @", file), ":", where0)
+
+func located_reason() -> Int
+uses io, link:
+    return placed_report(bad, bad_site)
+
+var quiet: Bool
+var troubled: Bool
+var held_label: [65536]Int
+var held_name: [65536]Int
+var held_reason: [65536]Int
+var held_reports: Int
+
+func replay_reports() -> Int
+uses io, link:
+    for i in 0..<held_reports:
+        report_as(held_label[i], held_name[i], held_reason[i])
+    return held_reports
+
+func report(label: borrow String, name: Int, reason: Int) -> Int
+uses io, link:
+    if quiet:
+        // A failure is final only after the reach of the test is known.
+        t.require(held_reports < 65536, "report limit")
+        held_label[held_reports] = s.literal(label)
+        held_name[held_reports] = name
+        held_reason[held_reports] = reason
+        held_reports += 1
+        let kind = s.literal(label)
+        if s.is(kind, "OPEN") || s.is(kind, "FAIL"):
+            troubled = true
+        return 0
+    return report_as(s.literal(label), name, reason)
+
+func report_as(label: Int, name: Int, reason: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    s.emit(label)
+    bin.byte0(9)
+    s.emit(name)
+    bin.byte0(9)
+    let v = s.text(reason)
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 10:
+            bin.raw("\\n")
+        else if i < 600:
+            bin.byte0(c)
+    bin.byte0(10)
+    bin.send_from(1, mark)
+    return bin.rewind(mark)
+
+// Run one test body in isolation. True only when it completed and passed.
+func guarded(fun0: Int, name: Int) -> Bool
+uses io, link:
+    let base_records = records0
+    let base_runs = public_runs
+    let base_settings = env_total
+    let base_entry = entry_dir
+    let base_atoms = atoms
+    let base_done = completions
+    let base_exclusions = exclusions
+    let base_cleanup = cleanup_count
+    let base_deferred = deferrals
+    let base_top = top
+    let base_depth = depth
+    let held = here
+    let file = current
+    let scope = frame
+    let outer = test_path
+    let outer_failed = failed
+    let outer_incomplete = incomplete
+    test_path = name
+    failed = false
+    incomplete = false
+    let given = seed_width
+    let one = space(1 + given)
+    cell[one] = opaque("testing.T")
+    for i in 0..<given:
+        cell[one + 1 + i] = cell[seed_from + i]
+    seed_width = 0
+    invoke(fun0, one, 1 + given, 0)
+    while cleanup_count > base_cleanup && bad == 0:
+        cleanup_count -= 1
+        signal = GO
+        invoke(cleanups[cleanup_count], one, 0, 0)
+    if bad != 0 && !barred && !failed && tool_package() && public_runs == base_runs:
+        // This tool of the legacy pipeline has not run the compiler here.
+        bad = s.join(s.literal("private legacy tool:"), " ", bad)
+        barred = true
+    if bad != 0 && barred && !failed:
+        // The rest of this test inspects a private Go value.
+        exclude(site, body_end(fun0), private(ops.cut(bad, 8, s.text(bad).len)))
+        bad = 0
+        act.discard()
+        signal = GO
+    if settled_by != 0 && !failed && bad == 0:
+        // The reviewed difference ends this case.
+        exclude(settled_at, body_end(fun0), private(settled_by))
+        signal = GO
+    settled_by = 0
+    if failed && bad == 0 && missing_input != 0:
+        // The reference tree no longer holds this input either.
+        exclude(site, body_end(fun0), private(s.join(s.literal("absent input"), " ",
+            missing_input)))
+        failed = false
+        signal = GO
+    let good = bad == 0 && !failed
+    let whole = good && !incomplete
+    if good:
+        if whole:
+            completed[completions] = name
+            completed_kind[completions] = 78
+            if atoms == base_atoms:
+                completed_kind[completions] = 76
+                if exclusions > base_exclusions:
+                    completed_kind[completions] = 69
+            completions += 1
+    else:
+        if bad != 0:
+            report("OPEN", name, located_reason())
+        else:
+            report("FAIL", name, placed_report(message0, failed_at))
+            report("AT", name, ops.spelled(folders as i64))
+        // Keep only actions of completed cases.
+        records0 = base_records
+        atoms = base_atoms
+        completions = base_done
+        exclusions = base_exclusions
+        generation += 1
+    env_total = base_settings
+    entry_dir = base_entry
+    signal = GO
+    bad = 0
+    act.discard()
+    barred = false
+    sealed = false
+    lost_helpers = 0
+    act.discard()
+    cleanup_count = base_cleanup
+    deferrals = base_deferred
+    top = base_top
+    depth = base_depth
+    here = held
+    current = file
+    frame = scope
+    test_path = outer
+    failed = outer_failed
+    incomplete = outer_incomplete || !whole
+    return good
+
+func body_end(fun0: Int) -> Int:
+    // The last statement of a test function.
+    var n = na[nc[va[fun0]]]
+    var end = site
+    while n != 0:
+        end = ne[n]
+        n = nn[n]
+    return end
+
+func subtest(name: Int, fun0: Int) -> Int
+uses io, link:
+    if is_private(name) || is_private(fun0):
+        barrier(name)
+        return nothing()
+    if !textual(name) || vp[name] != 0:
+        unsupported("subtest name")
+        return nothing()
+    return truth(guarded(fun0, subtest_name(va[name])))
+
+func method_call(name: Int, receiver: Int, at: Int, count: Int) -> Int
+uses io, link:
+    let v = deref(receiver)
+    let kind = vk[v]
+    if kind == V_PRIVATE:
+        return private(s.join(va[v], "", name))
+    if kind == V_STRUCT && s.is(vt[v], "cliInvocation"):
+        if !s.is(name, ".run"):
+            return private(s.join(s.literal("cmd.cliInvocation"), "", name))
+        return command_line(at, count, v)
+    if kind == V_OPAQUE && s.is(va[v], "os.FileInfo"):
+        return private(s.join(s.literal("reference source"), "", name))
+    if kind == V_STRUCT && s.is(vt[v], "cc.IncrementalBuildSession"):
+        if s.is(name, ".BuildFileWithStatsOpt") || s.is(name, ".BuildFileWithStats"):
+            return compiler_library(ops.cut(name, 1, s.text(name).len), at, count)
+    if kind == V_STRUCT && ops.find(vt[v], s.literal("cc."), 0) == 0:
+        return private(s.join(vt[v], "", name))
+    if kind == V_STRUCT && ops.find(vt[v], s.literal("sync."), 0) == 0:
+        // The interpreter runs one goroutine.
+        if s.is(name, ".Do"):
+            invoke(item(at, count, 0), at, 0, 0)
+            return nothing()
+        if s.is(name, ".Lock") || s.is(name, ".Unlock") || s.is(name, ".RLock") ||
+           s.is(name, ".RUnlock") || s.is(name, ".Add") || s.is(name, ".Done") ||
+           s.is(name, ".Wait"):
+            return nothing()
+        if s.is(name, ".Go"):
+            invoke(item(at, count, 0), at, 0, 0)
+            return nothing()
+    if kind == V_STRUCT && ops.find(vt[v], s.literal("atomic."), 0) == 0:
+        return atomic_method(name, receiver, v, at, count)
+    if kind == V_OPAQUE && s.is(va[v], "binary.LittleEndian"):
+        if ops.find(name, s.literal(".Append"), 0) == 0:
+            let more = little_bytes(vi[scalar_at(at, count, 1)], width_of(name))
+            let old = retagged(deref(item(at, count, 0)), V_TEXT)
+            return retagged(derive("join", old, retagged(more, V_TEXT), nothing()), V_BYTES)
+        return little_endian(name, word(at, count, 0))
+    if kind == V_OPAQUE && s.is(va[v], "base64.StdEncoding") && s.is(name, ".DecodeString"):
+        let data = word(at, count, 0)
+        return pair(retagged(derive("unbase64", data, nothing(), nothing()), V_BYTES), nothing())
+    if kind == V_OPAQUE && s.is(va[v], "binary.BigEndian"):
+        return big_endian(name, at, count)
+    if kind == V_OPAQUE && s.is(va[v], "context") && s.is(name, ".Done"):
+        return channel()
+    if kind == V_OPAQUE && s.is(va[v], "testing.T"):
+        return testing_method(name, at, count)
+    if kind == V_OPAQUE && s.is(va[v], "context") && s.is(name, ".Err"):
+        return nothing()
+    if kind == V_ERROR:
+        if s.is(name, ".Error") || s.is(name, ".String"):
+            return observed(text(va[v]), vb[v])
+        if s.is(name, ".ExitCode") && vc[v] > 0:
+            return exit_code(vc[v])
+        if s.is(name, ".Sys") && vc[v] > 0:
+            return waited(vc[v])
+    if kind == V_BUFFER || kind == V_NIL && vk[receiver] == V_REF:
+        if s.is(name, ".String"):
+            return retagged(v, V_TEXT)
+        if s.is(name, ".Bytes"):
+            return retagged(v, V_BYTES)
+        if s.is(name, ".Len"):
+            return length_of(retagged(v, V_TEXT))
+        if s.is(name, ".Reset"):
+            save(receiver, value(V_BUFFER, 0, 0, 0))
+            return nothing()
+        if s.is(name, ".WriteString") || s.is(name, ".Write"):
+            appended(receiver, word(at, count, 0))
+            return pair(length_of(word(at, count, 0)), nothing())
+        if s.is(name, ".WriteByte") || s.is(name, ".WriteRune"):
+            let mark = bin.pos()
+            if s.is(name, ".WriteRune"):
+                emit_rune(vi[scalar_at(at, count, 0)] as Int)
+            else:
+                bin.byte0(vi[scalar_at(at, count, 0)] as Int)
+            appended(receiver, text(s.capture(mark)))
+            return nothing()
+    if kind == V_STRUCT:
+        if s.is(vt[v], "exec.Cmd"):
+            return command_method(name, receiver)
+        if s.is(vt[v], "strings.Replacer") && s.is(name, ".Replace"):
+            return replaced_by(word(at, count, 0), member(v, "%pairs"))
+        if s.is(vt[v], "os.ProcessState"):
+            let op = vi[member(v, "%op")] as Int
+            if s.is(name, ".ExitCode"):
+                return exit_code(op)
+            if s.is(name, ".Sys"):
+                return waited(op)
+            if s.is(name, ".Success"):
+                return succeeded(op)
+        if s.is(vt[v], "regexp.Regexp"):
+            return pattern_method(name, v, at, count)
+        if s.is(vt[v], "json.Decoder"):
+            return decoder_method(name, receiver, at, count)
+        if s.is(vt[v], "syscall.WaitStatus"):
+            return wait_status(name, v)
+        if s.is(vt[v], "os.File"):
+            if s.is(name, ".Close") || s.is(name, ".Sync"):
+                return nothing()
+            if s.is(name, ".Name"):
+                return member(v, "Name")
+            if s.is(name, ".WriteString") || s.is(name, ".Write"):
+                let data = word(at, count, 0)
+                stream_out(v, data)
+                return pair(length_of(data), nothing())
+        if s.is(vt[v], "os.FileInfo"):
+            return file_information(name, v)
+        if s.is(vt[v], "os.DirEntry"):
+            let slash = text(s.literal("/"))
+            if s.is(name, ".Name"):
+                return derive("cut_suffix", member(v, "%name"), slash, nothing())
+            if s.is(name, ".IsDir"):
+                return derive("ends", member(v, "%name"), slash, nothing())
+            if s.is(name, ".Type"):
+                return v
+            if s.is(name, ".IsRegular"):
+                let folder1 = derive("ends", member(v, "%name"), slash, nothing())
+                return derive("not", folder1, nothing(), nothing())
+    if kind == V_INT && s.is(name, ".Perm"):
+        return v
+    if kind == V_INT && vb[v] != 0:
+        if s.is(name, ".IsRegular"):
+            return derive("eq", vb[v], number(8), nothing())
+        if s.is(name, ".IsDir"):
+            return derive("eq", vb[v], number(4), nothing())
+    if kind == V_BOOL && s.is(name, ".IsRegular"):
+        return v
+    if kind == V_NATIVE:
+        if s.is(va[v], "base64.RawURLEncoding") || s.is(va[v], "base64.StdEncoding"):
+            return private(s.join(va[v], "", name))
+        unsupported_name("method of", va[v])
+        return nothing()
+    if kind == V_NIL && !public_directory(here):
+        // An absent record of a package that is not interpreted.
+        return private(s.join(paths.leaf(here), "", name))
+    unsupported_name("method", name)
+    return nothing()
+
+func little_endian(name: Int, v: Int) -> Int
+uses io, link:
+    var n = 0
+    if s.is(name, ".Uint16"):
+        n = 2
+    if s.is(name, ".Uint32"):
+        n = 4
+    if s.is(name, ".Uint64"):
+        n = 8
+    if n == 0 || bad != 0:
+        unsupported_name("byte order method", name)
+        return number(0)
+    return derive("little", derive("slice", v, number(0), number(n)), nothing(), nothing())
+
+func big_endian(name: Int, at: Int, count: Int) -> Int
+uses io, link:
+    var n = 0
+    if ops.find(name, s.literal("16"), 0) > 0:
+        n = 2
+    if ops.find(name, s.literal("32"), 0) > 0:
+        n = 4
+    if ops.find(name, s.literal("64"), 0) > 0:
+        n = 8
+    if n != 0 && ops.find(name, s.literal(".Uint"), 0) == 0:
+        let v0 = word(at, count, 0)
+        if bad != 0 || vk[v0] == V_PRIVATE:
+            return v0
+        var r = number(0)
+        for i in 0..<n:
+            let part8 = derive("byte", v0, number(i), nothing())
+            r = derive("add", derive("mul", r, number(256), nothing()), part8, nothing())
+        return r
+    if n == 0 || ops.find(name, s.literal(".Append"), 0) != 0:
+        unsupported_name("byte order method", name)
+        return nothing()
+    let v = vi[scalar_at(at, count, 1)]
+    let mark = bin.pos()
+    for i in 0..<n:
+        bin.byte0(((v >> ((n - 1 - i) * 8) as i64) & 255i64) as Int)
+    let more = bytes(s.capture(mark))
+    let old = retagged(item(at, count, 0), V_TEXT)
+    return retagged(derive("join", old, retagged(more, V_TEXT), nothing()), V_BYTES)
+
+func file_information(name: Int, v: Int) -> Int
+uses io, link:
+    let stat = member(v, "%stat")
+    if s.is(name, ".Name"):
+        return member(v, "%name")
+    if s.is(name, ".Size"):
+        return derive("integer", derive("field", stat, number(2), nothing()), nothing(),
+            nothing())
+    if s.is(name, ".ModTime"):
+        return private(s.literal("file modification time"))
+    let kind = derive("integer", derive("field", stat, number(0), nothing()), nothing(), nothing())
+    if s.is(name, ".IsDir"):
+        return derive("eq", kind, number(4), nothing())
+    if s.is(name, ".Mode"):
+        let bits = derive("integer", derive("field", stat, number(1), nothing()), nothing(),
+            nothing())
+        vb[bits] = kind
+        return bits
+    unsupported_name("file information", name)
+    return nothing()

@@ -3,6 +3,7 @@ module driver.smoke_report
 import driver.output as output
 import driver.paths as paths
 import driver.platforms as platforms
+import driver.runner as runner
 import driver.smoke_set as profile
 import driver.sources as sources
 import driver.spelling as str
@@ -41,7 +42,7 @@ uses io:
         json.number("total", n)
     else:
         if t == 2 || t == 12:
-            json.field("runner", "node")
+            doc.property("runner", runner.program(t))
         json.field("host", "linux-x64")
         json.field("version", output.version())
     return json.boolean("islands_debug", debug)

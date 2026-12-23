@@ -1,0 +1,247 @@
+// Host-independent observations from build, test and budget contracts.
+module native_public
+
+import backend_tool as t
+import driver.content as content
+import driver.document as doc
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as fields
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+
+func build(source: Int, target: borrow String, output: Int, status: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, target)
+    t.arg(cmd, "-o")
+    t.path(cmd, output)
+    t.path(cmd, source)
+    t.run(cmd, status)
+    if status == 0:
+        t.require(content.file(output).bytes > 0i64 && t.err() == 0, "empty build")
+    else:
+        t.require(t.out() == 0 && paths.kind(output) == 0, "artifact after rejected build")
+    return output
+
+func wasm(target: borrow String, name: borrow String) -> Int
+uses io, link:
+    let path = build(t.path_in("main.tetra"), target, t.path_in(name), 0)
+    let bytes = s.text(paths.read(path))
+    let header = "\x00asm\x01\x00\x00\x00"
+    return t.require(files.equal(paths.slice(bytes, 0, 8), header), "Wasm module version")
+
+func targets() -> Int
+uses io, link:
+    let source = "func main() -> Int\nuses io:\n    print(\"wasm hello\\n\")\n    return 0\n"
+    t.put("main.tetra", source)
+    wasm("wasm32-wasi", "wasi.wasm")
+    wasm("wasm32-web", "web.wasm")
+    let loader = t.read("web.mjs")
+    t.require(t.occurrences(loader, "tetra_web_v0.4.0") > 0 &&
+        t.occurrences(loader, "tetra_main") > 0, "Wasm loader entry")
+    t.put("time_x32.tetra", "\nfunc main() -> Int\nuses runtime:\n    return core.time_now_ms()\n")
+    let path = build(t.path_in("time_x32.tetra"), "x32", t.path_in("time-x32"), 0)
+    let data = s.text(paths.read(path))
+    t.require(data.len >= 20 && files.equal(paths.slice(data, 0, 5), "\x7fELF\x01") &&
+        w.view_byte(data, 18) == 62 && w.view_byte(data, 19) == 0, "x32 machine and ELF class")
+    return 0
+
+func compare(a: Int, b: Int, name: borrow String) -> Int
+uses io:
+    let left = content.file(paths.child(a, name))
+    let right = content.file(paths.child(b, name))
+    return t.require(left.bytes > 0i64 && left.bytes == right.bytes && left.hash == right.hash,
+        "non-deterministic web package")
+
+func sidecars() -> Int
+uses io, link:
+    let src = t.path_in("ui.tetra")
+    let a = t.path_in("first")
+    let b = t.path_in("second")
+    files.close(paths.directories(a, true))
+    files.close(paths.directories(b, true))
+    let first = "state CounterState:\n    var count: Int = 0\n\nview CounterView"
+    let second = "(state: CounterState):\n    bind countValue: Int = state.count\n"
+    let handler = "    event click -> increment\n"
+    let third = "    command increment:\n        state.count = state.count + 1\n"
+    let last = "    style width: Int = 320\n    accessibility label: String = \"Increment\"\n"
+    let main0 = "\nfunc main() -> Int:\n    return 0\n"
+    let view = s.join(s.literal(first), second, s.literal(handler))
+    t.write("ui.tetra", s.join(s.join(view, third, 0), last, s.literal(main0)))
+    build(src, "wasm32-web", paths.child(a, "app.wasm"), 0)
+    build(src, "wasm32-web", paths.child(b, "app.wasm"), 0)
+    compare(a, b, "app.wasm")
+    compare(a, b, "app.mjs")
+    compare(a, b, "app.ui.json")
+    compare(a, b, "app.ui.web.mjs")
+    compare(a, b, "app.ui.html")
+    build(src, "linux-x64", t.path_in("ui-native"), 0)
+    return t.require(t.read("ui-native.ui.shell.txt") != 0, "missing native UI sidecar")
+
+func usage(flag: borrow String, identity: borrow String, message: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--diagnostics=json")
+    t.arg(cmd, flag)
+    t.require(t.run(cmd, 2) == 0, "test usage stdout")
+    var d = fields.parse(t.err())
+    defer:
+        doc.close(d)
+    let msg = fields.required(d, 0, "message")
+    t.require(s.is(fields.required(d, 0, "code"), identity) &&
+        s.is(fields.required(d, 0, "severity"), "error"), "test diagnostic identity")
+    if s.is(s.literal(identity), "TETRA0001"):
+        return t.require(s.is(msg, message), "test option diagnostic")
+    return t.require(t.occurrences(msg, message) == 1, "host mismatch diagnostic")
+
+func budget(value: Int, status: Int) -> Int
+uses io, link:
+    let helper = "func tick() -> Int\nuses budget\nbudget(1):\n    return 9\n\n"
+    let caller = "func main() -> Int\nuses budget\nbudget("
+    let prefix = s.join(s.literal(helper), caller, t.numeric(value))
+    t.write("guard.t4", s.join(prefix, "):\n    return tick()\n", 0))
+    let exe = t.path_in("guard")
+    build(t.path_in("guard.t4"), "linux-x64", exe, status)
+    if status == 0:
+        var run = t.command(exe)
+        return t.require(t.run(run, 9) == 0 && t.err() == 0, "valid budget result")
+    let msg = "budget context for call to 'tick' requires caller budget at least 1, got 0"
+    return t.require(t.occurrences(t.err(), msg) == 1, "wrong zero-budget refusal")
+
+func edge(kind: Int, maximum: Int) -> Int
+uses io, link:
+    var worker = "func callee() -> Int\nuses budget\nbudget(6):\n    return 1\n"
+    var root = "\nfunc main() -> Int\nuses budget\nbudget("
+    var body = s.literal("):\n    return callee()\n")
+    var detail = "call to 'callee'"
+    var limit = 6
+    if kind == 1:
+        worker = "func worker() -> Int\nuses budget\nbudget(5):\n    return 1\n"
+        root = "\nfunc main() -> Int\nuses runtime, budget\nbudget("
+        let call = "):\n    let task: task.i32 = core.task_spawn_i32(\"worker\")\n"
+        body = s.join(s.literal(call), "    return core.task_join_i32(task)\n", 0)
+        detail = "task_spawn_i32 target 'worker'"
+        limit = 5
+    else if kind == 2:
+        worker = "func actor_worker() -> Int\nuses budget\nbudget(5):\n    return 1\n"
+        root = "\nfunc main() -> Int\nuses actors, budget\nbudget("
+        body = s.literal("):\n    let peer: actor = core.spawn(\"actor_worker\")\n    return 0\n")
+        detail = "spawn target 'actor_worker'"
+        limit = 5
+    let prefix = s.join(s.literal(worker), root, t.numeric(maximum))
+    t.write("edge.t4", s.join(prefix, "", body))
+    return edge_status(maximum, limit, detail, false)
+
+func edge_status(maximum: Int, limit: Int, detail: borrow String, indirect: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--diagnostics=json")
+    t.path(cmd, t.path_in("edge.t4"))
+    if maximum >= limit:
+        t.run(cmd, 0)
+        return t.require(t.err() == 0, "covered call edge")
+    t.require(t.run(cmd, 1) == 0, "unexpected budget output")
+    var d = fields.parse(t.err())
+    defer:
+        doc.close(d)
+    var prefix = "budget context for "
+    if indirect:
+        prefix = "insufficient caller budget context: "
+    let lead = s.join(s.literal(prefix), detail, 0)
+    let minimum = s.join(lead, " requires caller budget at least ", t.numeric(limit))
+    let want = s.join(minimum, ", got ", t.numeric(maximum))
+    if fields.required(d, 0, "message") != want:
+        s.emit(t.err())
+        bin.send(2)
+        bin.rewind(0)
+    return t.require(s.is(fields.required(d, 0, "code"), "TETRA2105") &&
+        s.is(fields.required(d, 0, "severity"), "error") &&
+        fields.required(d, 0, "message") == want, "wrong budget context")
+
+func callback(kind: Int, maximum: Int) -> Int
+uses io, link:
+    if kind == 1 || kind == 3:
+        bin.raw("var cb: fn(Int) -> Int uses budget = callee\n\n")
+    bin.raw("func callee(x: Int) -> Int\nuses budget\nbudget(6):\n    return x + 1\n\n")
+    if kind == 2:
+        bin.raw("func apply(x: Int, cb: fn(Int) -> Int uses budget) -> Int\n")
+        bin.raw("uses budget\nbudget(")
+        bin.number(maximum)
+        bin.raw("):\n    return cb(x)\n\n")
+    bin.raw("func main() -> Int\nuses budget\nbudget(")
+    bin.number(maximum)
+    bin.raw("):\n")
+    var detail = "call to callback 'f'"
+    if kind == 0:
+        bin.raw("    let f: fn(Int) -> Int uses budget = callee\n    return f(41)\n")
+    else if kind == 4:
+        bin.raw("    let cb: fn(Int) -> Int uses budget = callee\n")
+        bin.raw("    let forwarded = cb\n    return forwarded(41)\n")
+        detail = "call to callback 'forwarded'"
+    else if kind == 1:
+        bin.raw("    return cb(41)\n")
+        detail = "function-typed global call 'cb'"
+    else if kind == 3:
+        bin.raw("    let f: fn(Int) -> Int uses budget = cb\n    return f(41)\n")
+    else:
+        bin.raw("    return apply(41, callee)\n")
+        detail = "call to 'callee'"
+    t.write("edge.t4", s.capture(0))
+    return edge_status(maximum, 6, detail, kind != 2)
+
+func receiver() -> Int
+uses io, link:
+    let ty = "struct Box:\n    x: Int\nprotocol P:\n    func get(self: Self) -> Int\n"
+    let method = "extension Box:\n    func get(self: borrow Box) -> Int:\n        return self.x\n"
+    let entry = "impl Box: P\nfunc main() -> Int:\n    return 0\n"
+    let src = s.join(s.literal(ty), method, s.literal(entry))
+    let msg = "protocol parameter mismatch: self ownership differs: expected 'owned', got 'borrow'"
+    for i in 0..<2:
+        var input = src
+        if i == 0:
+            input = t.replace(input, "borrow Box", s.literal("Box"))
+        t.write("receiver.t4", input)
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "check")
+        t.path(cmd, t.path_in("receiver.t4"))
+        t.run(cmd, i)
+        if i == 0:
+            t.require(t.err() == 0, "valid receiver")
+        else:
+            t.require(t.occurrences(t.err(), msg) == 1, "receiver qualifier")
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("public", 2)
+    targets()
+    sidecars()
+    print("PASS Wasm loaders, x32 ELF, web package identity and native sidecar\n")
+    usage("--report=yaml", "TETRA0001", "unsupported --report format")
+    usage("--target=macos-x64", "TETRA3003", "cannot run tests for target macos-x64")
+    usage("--target=windows-x64", "TETRA3003", "cannot run tests for target windows-x64")
+    print("PASS target and report JSON usage errors\n")
+    budget(0, 1)
+    budget(4, 0)
+    for i in 0..<3:
+        var limit = 5
+        if i == 0:
+            limit = 6
+        edge(i, 0)
+        edge(i, limit - 1)
+        edge(i, limit)
+        callback(i, 5)
+        callback(i, 6)
+    callback(3, 5)
+    callback(3, 6)
+    callback(4, 5)
+    callback(4, 6)
+    receiver()
+    print("PASS caller budget denial and executable result\n")
+    return 0

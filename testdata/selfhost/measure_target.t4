@@ -1,6 +1,6 @@
 // Exercise the sampler with an actual child, an idle acknowledgement,
 // and a target-owned binary command and presentation receipt channel.
-module main
+module measure_target
 
 import lib.core.wire as wire
 import lib.sys.linux as linux

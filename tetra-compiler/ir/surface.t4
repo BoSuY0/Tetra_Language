@@ -60,6 +60,10 @@ pub func web_import(id: Int) -> Int:
             return 1
     return 0
 
+// Whether the program can open a window through the packet host.
+pub func opens() -> Bool:
+    return dispatcher != 0 || poller != 0
+
 pub func packet(t: Int) -> Bool:
     return lex.eq(t, "surface_exchange") || lex.eq(t, "surface_exchange_text") ||
         lex.eq(t, "surface_wait_frame")
@@ -191,6 +195,45 @@ uses io:
         sym.signature(dispatcher, 1, 2056, lex.span(host.append(name), name.len, 1))
     return dispatcher
 
+func operand(base: Int, present: Bool) -> Int
+uses io:
+    if present:
+        ir.emit(ir.LOCAL, base, 0)
+        return ir.emit(ir.LOCAL, base + 8, 0)
+    ir.emit(ir.IMM, 0, 19)
+    return ir.emit(ir.IMM, 0, 1)
+
+// Bind a decoded packet. The bases and bounds come from the verified spans.
+pub func attach(t: Int, words: Int, bytes: Int, reply: Int, wait: Bool) -> Int
+uses io:
+    if host.target_id() != 1 && (!host.wasm() || host.wasi()):
+        return host.fail("Surface exchange requires Linux x64 or wasm32-web")
+    let poll = wait && host.wasm()
+    let id = packet_entry(t, poll)
+    ir.emit(ir.LOCAL, words + 8, 0)
+    let size = guard(wait, 3, 9)
+    ir.emit(ir.LOCAL, words, 0)
+    ir.emit(ir.READPTR, 1, 0)
+    let op = guard(wait, 4, 6)
+    if poll:
+        ir.emit(ir.LOCAL, words, 0)
+        ir.emit(ir.IMM, 1, 1)
+        ir.emit(ir.OFFSET, 1, 0)
+        ir.emit(ir.READPTR, 1, 0)
+    else:
+        operand(words, true)
+        operand(bytes, !wait)
+        operand(reply, !wait)
+    ir.emit(ir.FOREIGN, id, sym.size(id))
+    let done = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(size, ir.pc())
+    ir.patch(op, ir.pc())
+    ir.emit(ir.IMM, -1, 1)
+    ir.patch(done, ir.pc())
+    ir.controlled_by(op)
+    ir.controlled_by(size)
+    return 1
+
 func word(slot: Int, index: Int) -> Int
 uses io:
     ir.emit(ir.LOCAL, slot, 0)
@@ -215,6 +258,10 @@ uses io:
     if host.target_id() != 1 && (!host.wasm() || host.wasi()):
         return lex.error(t, "Surface exchange requires Linux x64 or wasm32-web")
     let wait = args.len == 1
+    if host.tsir():
+        // The evaluated spans are operands. Each target adds its own host call.
+        ir.emit(ir.FOREIGN, packet_entry(t, false), args.len)
+        return 1
     let poll = wait && host.wasm()
     let id = packet_entry(t, poll)
     ir.emit(ir.LOCAL, slot, 0)

@@ -39,6 +39,18 @@ func copy_name(path: wire.View) -> Bool:
     filename[i] = 0
     return true
 
+// A caller may start the compiler with a closed standard stream. Open /dev/null
+// in its place, or the next private file would receive the number of that stream.
+pub func standard() -> Int
+uses io:
+    let device = "/dev/null\x00"
+    for fd in 0..<3:
+        if linux.syscall3(72u64, fd as u64, 1u64, 0u64) < 0i64:
+            unsafe:
+                if linux.openat(-100i64, device.ptr as *const u8, 2u64, 0u32) != fd as i64:
+                    return -1
+    return 0
+
 pub func open(parent: Int, path: wire.View, flags: Int) -> Int
 uses io:
     return open_mode(parent, path, flags, 384)

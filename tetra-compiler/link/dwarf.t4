@@ -10,12 +10,19 @@ import link.dynamic as dynamic
 import link.elf_sections as sections
 import link.image as bin
 import link.artifact as artifact
+import runtime.column as column
 import runtime.host as host
+import sema.signature as signature
 import sema.symbols as sym
+import sema.widths as widths
 
 func addr(value: Int) -> Int:
     bin.word(value)
     return bin.word(0)
+
+const TYPES: Int = 65536
+
+var types: ptr
 
 func file(id: Int) -> Int:
     var i = host.filename(id)
@@ -40,36 +47,198 @@ func name(id: Int) -> Int:
     return bin.byte0(0)
 
 func abbrev() -> Int:
-    // compile_unit: name, stmt_list, low_pc, high_pc
+    // compile_unit: name, language, stmt_list, low_pc, high_pc
     bin.triple(1, 0x11, 1)
     bin.pair(3, 8)
+    bin.pair(0x13, 0xb)
     bin.pair(0x10, 0x17)
     bin.pair(0x11, 1)
     bin.pair(0x12, 1)
     bin.pair(0, 0)
-    // subprogram: name, external, decl_file, decl_line, low_pc, high_pc
-    bin.triple(2, 0x2e, 0)
+    // subprogram: name, linkage_name, external, decl_file, decl_line, low_pc,
+    // high_pc, frame_base
+    bin.triple(2, 0x2e, 1)
     bin.pair(3, 8)
+    bin.pair(0x6e, 8)
     bin.pair(0x3f, 0x19)
     bin.pair(0x3a, 0xf)
     bin.pair(0x3b, 0xf)
     bin.pair(0x11, 1)
     bin.pair(0x12, 1)
-    return bin.triple(0, 0, 0)
+    bin.pair(0x40, 0x18)
+    bin.pair(0, 0)
+    // base_type: name, byte_size, encoding
+    bin.triple(3, 0x24, 0)
+    bin.pair(3, 8)
+    bin.pair(0xb, 0xb)
+    bin.pair(0x3e, 0xb)
+    bin.pair(0, 0)
+    // structure_type: name, byte_size
+    bin.triple(4, 0x13, 1)
+    bin.pair(3, 8)
+    bin.pair(0xb, 0xf)
+    bin.pair(0, 0)
+    // member: name, type, data_member_location
+    bin.triple(5, 0xd, 0)
+    bin.pair(3, 8)
+    bin.pair(0x49, 0x13)
+    bin.pair(0x38, 0xf)
+    bin.pair(0, 0)
+    // formal_parameter and variable: name, decl_line, type, location
+    bin.triple(6, 5, 0)
+    value()
+    bin.triple(7, 0x34, 0)
+    value()
+    return bin.byte0(0)
 
-func info() -> Int:
+func value() -> Int:
+    bin.pair(3, 8)
+    bin.pair(0x3b, 0xf)
+    bin.pair(0x49, 0x13)
+    bin.pair(2, 0x18)
+    return bin.pair(0, 0)
+
+func text(t: Int) -> Int:
+    bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.byte0(0)
+
+func described(ty: Int) -> Int
+uses io:
+    // The offset of a type entry relative to its compile unit.
+    let start = ty * 31 & TYPES - 1
+    var h = start
+    while column.read(types, h * 2 + 1) != 0:
+        if column.read(types, h * 2) == ty:
+            return column.read(types, h * 2 + 1)
+        h = h + 1 & TYPES - 1
+        if h == start:
+            return host.fail("debug type limit")
+    return 0
+
+func remember(ty: Int, at: Int) -> Int
+uses io:
+    var h = ty * 31 & TYPES - 1
+    while column.read(types, h * 2 + 1) != 0:
+        h = h + 1 & TYPES - 1
+    column.write(types, h * 2, ty)
+    return column.write(types, h * 2 + 1, at)
+
+func structure(ty: Int) -> Bool
+uses io:
+    let id = ty - 32
+    return sym.record(ty) && sym.kind(id) == 6 && !sym.overlay(id) && sym.token(id) > 0 &&
+        sym.returned(ty) > 0
+
+func scalar(ty: Int) -> Int:
+    // The encoding and size of one frame value.
+    bin.byte0(0)
+    if sym.floating(ty):
+        if ty == sym.F32:
+            return bin.pair(4, 4)
+        return bin.pair(8, 4)
+    if ty == 2:
+        return bin.pair(1, 2)
+    if ty == 1 || ty == widths.C_INT:
+        return bin.pair(4, 5)
+    if ty == 6 || ty == widths.C_UINT || ty == sym.CHAR:
+        return bin.pair(4, 7)
+    if ty == 4:
+        return bin.pair(1, 7)
+    if ty == sym.I8:
+        return bin.pair(1, 5)
+    if ty == 7:
+        return bin.pair(2, 7)
+    if ty == 15:
+        return bin.pair(2, 5)
+    if ty == 5 || ty == widths.ISIZE:
+        return bin.pair(8, 5)
+    return bin.pair(8, 7)
+
+func describe(ty: Int, unit: Int, depth: Int) -> Int
+uses io:
+    // Members precede their record, so every reference is already known.
+    if described(ty) != 0:
+        return described(ty)
+    if !structure(ty) || depth > 32:
+        let scalar_at = bin.pos() - unit
+        bin.byte0(3)
+        if sym.record(ty) && sym.kind(ty - 32) == 6 && sym.token(ty - 32) > 0:
+            name(ty - 32)
+        else if sym.slice(ty):
+            bin.raw("slice")
+        else if sym.record(ty) || sym.callable(ty):
+            bin.raw("value")
+        else if sym.pointer(ty):
+            bin.raw("pointer")
+        else:
+            bin.raw(signature.scalar(sym.plain(ty), 1))
+        scalar(sym.plain(ty))
+        return remember(ty, scalar_at)
+    let id = ty - 32
+    for i in 0..<sym.size(id):
+        describe(sym.argtype(id, i), unit, depth + 1)
+    let at = bin.pos() - unit
+    bin.byte0(4)
+    name(id)
+    bin.uleb(sym.returned(ty) * 8)
+    for i in 0..<sym.size(id):
+        bin.byte0(5)
+        text(sym.argname(id, i))
+        bin.word(described(sym.argtype(id, i)))
+        bin.uleb(sym.offset(id, i) * 8)
+    bin.byte0(0)
+    remember(ty, at)
+    return at
+
+func variables(id: Int, unit: Int) -> Int
+uses io:
+    for i in widths.local_start(id)..<widths.local_end(id):
+        let at = widths.local_offset(i)
+        if at == 0:
+            continue
+        // Arguments lie above the saved frame pointer.
+        if at > 0:
+            bin.byte0(6)
+        else:
+            bin.byte0(7)
+        text(widths.local_token(i))
+        bin.uleb(lex.line(widths.local_token(i)))
+        bin.word(described(widths.local_typ(i)))
+        let size = bin.pos()
+        bin.pair(0, 0x91)
+        signed_leb(at)
+        if structure(widths.local_typ(i)):
+            // A record slot holds the address of its fields.
+            bin.byte0(6)
+        bin.put(size, bin.pos() - size - 1)
+    return bin.byte0(0)
+
+func info() -> Int
+uses io:
     let start = bin.word(0)
     bin.pair(4, 0)
     bin.word(0)
     bin.pair(8, 1)
     file(1)
+    // Tetra has no assigned language code. C99 selects compatible expressions.
+    bin.byte0(12)
     bin.word(0)
     addr(elf.location(0))
     addr(elf.location(ir.pc()))
+    types = column.reserve(TYPES * 2)
     var i: Int = 0
     while i < ir.pc():
         let id = ir.aux(i)
+        if ir.op(i) == ir.ENTER:
+            for k in widths.local_start(id)..<widths.local_end(id):
+                if widths.local_offset(k) != 0:
+                    describe(widths.local_typ(k), start, 0)
+        i += 1
+    i = 0
+    while i < ir.pc():
+        let id = ir.aux(i)
         bin.byte0(2)
+        text(sym.token(id))
         name(id)
         bin.uleb(sym.owner(id))
         bin.uleb(lex.line(sym.token(id)))
@@ -78,6 +247,10 @@ func info() -> Int:
         while i < ir.pc() && ir.op(i) != ir.ENTER:
             i += 1
         addr(elf.location(i))
+        // Frame addresses are relative to RBP.
+        bin.triple(2, 0x76, 0)
+        variables(id, start)
+    types = column.release(types)
     bin.byte0(0)
     return bin.patch(start, bin.pos() - start - 4)
 
@@ -128,6 +301,129 @@ uses io:
     bin.uleb(elf.location(i) - pc)
     bin.triple(0, 1, 1)
     return bin.patch(start, bin.pos() - start - 4)
+
+// Every ordinary function starts with "push rbp; mov rbp, rsp".
+func frames() -> Int:
+    let start = bin.word(0)
+    bin.word(0)
+    bin.pair(1, 0)
+    bin.byte0(1)
+    bin.sleb(-8)
+    bin.byte0(16)
+    // CFA = RSP + 8, return address at CFA - 8.
+    bin.triple(12, 7, 8)
+    bin.pair(0x90, 1)
+    bin.align(8)
+    bin.patch(start, bin.pos() - start - 4)
+    var i = 0
+    while i < ir.pc():
+        let entry = bin.word(0)
+        bin.word(entry + 4 - start)
+        let first = elf.location(i)
+        addr(first)
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        addr(elf.location(i) - first)
+        // After the push: CFA = RSP + 16, RBP at CFA - 16.
+        bin.triple(0x41, 14, 16)
+        bin.pair(0x86, 2)
+        // After the move: CFA = RBP + 16.
+        bin.triple(0x43, 13, 6)
+        while bin.pos() - entry & 7 != 4:
+            bin.byte0(0)
+        bin.patch(entry, bin.pos() - entry - 4)
+    bin.word(0)
+    return bin.pos()
+
+func symbol(strings: Int, name0: Int, address: Int, size: Int) -> Int:
+    // Global function in section 1.
+    bin.word(name0 - strings)
+    bin.pair(0x12, 0)
+    bin.pair(1, 0)
+    addr(address)
+    return addr(size)
+
+func each_symbol(strings: Int, texts: Bool, at0: Int) -> Int:
+    // First write the names, then the entries that refer to them.
+    var at = at0
+    let start = elf.entry()
+    if texts:
+        bin.raw("_start")
+        bin.byte0(0)
+    else:
+        symbol(strings, at, start, elf.location(0) - start)
+    at += 7
+    var i = 0
+    while i < ir.pc():
+        let id = ir.aux(i)
+        let first = elf.location(i)
+        var length = 5
+        if id != sym.entry():
+            length = catalog.name_end(sym.owner(id)) - catalog.name_start(sym.owner(id))
+            if length > 0:
+                length += 1
+            length += lex.end(sym.token(id)) - lex.begin(sym.token(id)) + 1
+        if texts:
+            if id == sym.entry():
+                bin.raw("main")
+                bin.byte0(0)
+            else:
+                name(id)
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        if !texts:
+            symbol(strings, at, first, elf.location(i) - first)
+        at += length
+    return at
+
+// The executable carries symbols, frames and rows after its load segments,
+// so debuggers and profilers need no second file.
+pub func embed() -> Int
+uses io:
+    let strings = bin.align(8)
+    bin.byte0(0)
+    each_symbol(strings, true, strings + 1)
+    let symbols = bin.align(8)
+    for i in 0..<6:
+        bin.word(0)
+    each_symbol(strings, false, strings + 1)
+    let unwind = bin.pos()
+    frames()
+    let declarations = bin.pos()
+    abbrev()
+    let ranges = bin.pos()
+    info()
+    let rows = bin.pos()
+    lines()
+    let names = bin.pos()
+    bin.byte0(0)
+    let text_name = sections.section_name(names, ".text")
+    let symbol_name = sections.section_name(names, ".symtab")
+    let string_name = sections.section_name(names, ".strtab")
+    let frame_name = sections.section_name(names, ".eh_frame")
+    let decl_name = sections.section_name(names, ".debug_abbrev")
+    let info_name = sections.section_name(names, ".debug_info")
+    let line_name = sections.section_name(names, ".debug_line")
+    let section_names = sections.section_name(names, ".shstrtab")
+    let end = bin.pos()
+    sections.table(9, 8)
+    let first = elf.entry()
+    let last = elf.location(ir.pc())
+    sections.section(text_name, 1, 6, first, first - elf.start(), last - first)
+    let table = sections.section(symbol_name, 2, 0, 0, symbols, unwind - symbols)
+    bin.patch(table + 40, 3)
+    bin.patch(table + 44, 1)
+    bin.patch(table + 48, 8)
+    bin.patch(table + 56, 24)
+    sections.section(string_name, 3, 0, 0, strings, symbols - strings)
+    let frame = sections.section(frame_name, 1, 0, 0, unwind, declarations - unwind)
+    bin.patch(frame + 48, 8)
+    sections.section(decl_name, 1, 0, 0, declarations, ranges - declarations)
+    sections.section(info_name, 1, 0, 0, ranges, rows - ranges)
+    sections.section(line_name, 1, 0, 0, rows, names - rows)
+    return sections.section(section_names, 3, 0, 0, names, end - names)
 
 pub func save() -> Int
 uses io:

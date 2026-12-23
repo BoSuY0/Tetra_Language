@@ -7,6 +7,7 @@ import ir.code as ir
 import sema.symbols as sym
 
 pub const DIVIDE_BY_ZERO: Int = 1
+pub const ABI_MISMATCH: Int = 20481
 pub const EXIT: Int = 70
 
 pub func diagnostic() -> String:
@@ -21,10 +22,22 @@ pub func division(i: Int) -> Bool:
     let t = ir.arg(i)
     return lex.eq(t, "/") || lex.eq(t, "%")
 
+pub func exhaustion(i: Int) -> Bool:
+    return ir.op(i) == ir.PANIC && ir.arg(i) == ir.EXHAUSTED
+
 pub func required() -> Bool:
     var i = 0
     while i < ir.pc():
         if division(i):
+            return true
+        i += 1
+    return false
+
+// A budgeted function can end with live owners that have no planned release.
+pub func exhausted() -> Bool:
+    var i = 0
+    while i < ir.pc():
+        if exhaustion(i):
             return true
         i += 1
     return false

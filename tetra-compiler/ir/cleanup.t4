@@ -27,6 +27,14 @@ uses io:
             ir.emit(ir.SAVE, flag, 0)
     return id
 
+// A call can return the text of its argument. Settle the flag once all
+// producers are known.
+pub func adopt(id: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, 1, ir.ADOPT)
+    ir.emit(ir.SAVE, places.guard_slot(id), 0)
+    return id
+
 pub func transfer(id: Int) -> Int
 uses io:
     let base = places.payload_base(id)
@@ -103,6 +111,8 @@ uses io:
         let op = ir.op(i)
         var arg = ir.arg(i)
         var detail = ir.aux(i)
+        if op == 0 && arg == ir.CHARGE:
+            arg = 0
         if op >= ir.JUMP && op <= ir.TRUE:
             if arg < first || arg > ir.pc():
                 return host.fail("jump out of defer")
@@ -118,11 +128,14 @@ uses io:
     frames[depth] = frame as u16
     depth += 1
     starts[depth] = j
+    if temporary != 3u8:
+        ir.holding()
     return ir.rewind(first)
 
 func emit_one(index: Int) -> Int
 uses io:
     let base = ir.pc()
+    let charging = ir.charged(false)
     var i = starts[index]
     while i < starts[index + 1]:
         let op = ops[i] as Int
@@ -134,6 +147,7 @@ uses io:
                 detail += base
         ir.emit(op, arg, detail)
         i += 1
+    ir.charged(charging)
     return ir.pc()
 
 pub func emit(mark0: Int) -> Int

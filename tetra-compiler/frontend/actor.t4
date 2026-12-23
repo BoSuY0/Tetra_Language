@@ -191,9 +191,9 @@ uses io:
 
 // An actor or task gets an independent frame. Shared mutable globals and
 // indirect callees are checked over the complete call graph after lowering.
-func register(id: Int, name: Int, unit: Int) -> Int
+func register(id: Int, name: Int, unit: Int, edge: borrow String) -> Int
 uses io:
-    sym.call_budget(id, name)
+    sym.edge_budget(id, name, edge, sym.token(id))
     let forbidden = 2 | 4 | 8 | 128 | 512 | 1024 | 4096 | 8192
     if sym.effect(id) & forbidden != 0:
         return lex.effects(name, "worker effects cannot cross actor boundary")
@@ -219,7 +219,12 @@ uses io:
         let id = resolve(name)
         if sym.typ(id) != 1:
             return lex.error(name, "actor entry requires a synchronous () -> Int")
-        register(id, name, unit)
+        if lex.eq(t, "spawn"):
+            register(id, name, unit, "spawn target")
+        else if lex.eq(t, "task_spawn_i32"):
+            register(id, name, unit, "task_spawn_i32 target")
+        else:
+            register(id, name, unit, "task target")
         // An external scheduler dispatches by the resolved qualified spelling.
         // Keep the actual function reference alive until after reachability.
         var literal: Int = 0
@@ -397,7 +402,7 @@ uses io:
         return lex.error(t, "typed task error argument must be an enum")
     let width = task_slots(failure, 0)
     if width < 0:
-        return lex.error(t, "typed task error payload must be transferable")
+        return lex.error(t, "typed task error payload must be sendable across task boundary")
     if width + 2 > 8:
         return lex.error(t, "typed task supports at most 8 slots")
     if sym.returned(failure) > 30:
@@ -424,7 +429,7 @@ uses io:
         size = -size
     else:
         return lex.error(name, "typed task worker must throw the declared error type")
-    register(id, name, unit)
+    register(id, name, unit, "typed task target")
     var marker = 0
     if host.has_provider():
         // Negative references identify external typed adapters. The source

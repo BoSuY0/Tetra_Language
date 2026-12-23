@@ -1,0 +1,335 @@
+// Exercise the public CLI, including the files it emits. Keep the oracle
+// independent of any reference compiler, Git checkout or report validator.
+module native_reports
+
+import backend_tool as t
+import driver.build_record as record
+import driver.content as content
+import driver.document as json
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import lib.core.wire as wire
+import link.image as bin
+import native_review as review
+
+var commands: [128]Int
+
+func check_usage(name: Int) -> Int
+uses io, link:
+    var help = t.command(t.cc())
+    t.path(help, name)
+    t.arg(help, "--help")
+    let out = t.run(help, 0)
+    let text = s.join(out, " ", t.err())
+    let data = s.text(text)
+    let key = s.text(name)
+    var described = lines.contains_folded(data, "usage")
+    for i in 0..<(data.len + 1 - key.len):
+        if bin.compare(paths.slice(data, i, i + key.len), key) == 0:
+            described = true
+    t.require(described, "missing command help")
+    if s.is(name, "build") || s.is(name, "check"):
+        t.require(t.occurrences(text, "builds cache by default. Checks require opt-in.") == 1 &&
+            t.occurrences(text, "cache separately by default") == 0 &&
+            t.occurrences(text, "--no-incremental") == 2 &&
+            t.occurrences(text, "--incremental DIR") == 1 &&
+            t.occurrences(text, "--incremental-auto") == 2 &&
+            t.occurrences(text, "--incremental-daemon") == 2, "missing incremental help")
+    var invalid = t.command(t.cc())
+    t.path(invalid, name)
+    t.arg(invalid, "--definitely-invalid")
+    t.run(invalid, 2)
+    return 0
+
+func documented() -> Int
+uses io, link:
+    let file = paths.child(t.repo(), "docs/spec/policy/cli_contracts.md")
+    let body = s.text(paths.read(file))
+    var inside = false
+    var count = 0
+    var at = 0
+    while at < body.len:
+        let end = lines.end(body, at)
+        let line = lines.trim(paths.slice(body, at, end))
+        at = end + 1
+        if lines.prefix(line, "Command records:"):
+            inside = true
+            continue
+        if lines.prefix(line, "The `lsp --stdio` contract"):
+            break
+        if !inside || !lines.prefix(line, "- `") && !lines.prefix(line, "| `"):
+            continue
+        var i = 3
+        while i < line.len && wire.view_byte(line, i) != 96 && wire.view_byte(line, i) != 32:
+            i += 1
+        if i == 3 || i == line.len || wire.view_byte(line, i) != 96 ||
+           wire.view_byte(line, 3) < 97 || wire.view_byte(line, 3) > 122:
+            continue
+        let name = s.intern(paths.slice(line, 3, i))
+        var duplicate = s.is(name, "tetra")
+        for j in 0..<count:
+            if commands[j] == name:
+                duplicate = true
+        if !duplicate:
+            t.require(count < 128, "command list overflow")
+            commands[count] = name
+            check_usage(name)
+            count += 1
+    t.log("documented commands", count)
+    let required = s.text(review.commands())
+    var pos = 0
+    while pos < required.len:
+        let from = pos
+        while pos < required.len && wire.view_byte(required, pos) != 32:
+            pos += 1
+        let key = s.intern(paths.slice(required, from, pos))
+        var found = false
+        for i in 0..<count:
+            if commands[i] == key:
+                found = true
+        t.require(found, "missing documented command")
+        pos += 1
+    return t.require(count >= 22, "missing CLI contracts")
+
+func detail(d: borrow json.Document, key: borrow String) -> Int
+uses io:
+    let array = doc.array(d, 0, "checks")
+    var at = array + 1
+    var result = 0
+    while at < json.token(d, array).next:
+        t.require(s.is(doc.required(d, at, "status"), "pass"), "doctor reported a failure")
+        if s.is(doc.required(d, at, "name"), key):
+            t.require(result == 0, "duplicate doctor check")
+            result = doc.required(d, at, "detail")
+        at = json.token(d, at).next
+    t.require(result != 0, key)
+    return result
+
+func doctor() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "doctor")
+    t.arg(cmd, "--format=json")
+    var d = doc.parse(t.run(cmd, 0))
+    defer:
+        json.close(d)
+    t.require(s.is(doc.required(d, 0, "status"), "pass") &&
+        s.is(detail(d, "target metadata"), "12 targets, 5 build-only"), "doctor status")
+    t.require(s.is(detail(d, "version"), "v1.0.0") &&
+        detail(d, "docs manifest version") == detail(d, "version"), "doctor version")
+    detail(d, "runtime/selfhost/actor_scheduler.tetra")
+    detail(d, "runtime/selfhost/actor_scheduler_linux_x64.tetra")
+    detail(d, "runtime/selfhost/actor_scheduler_macos_x64.tetra")
+    detail(d, "runtime/selfhost/actors_sysv.tetra")
+    detail(d, "runtime/selfhost/actors_win64.tetra")
+    detail(d, "docs/generated/manifest.json")
+    detail(d, "docs manifest surface")
+    detail(d, "smoke sources")
+    detail(d, "runtime exports")
+    detail(d, "build-only targets")
+    let tools = detail(d, "tooling commands")
+    t.require(t.occurrences(tools, "fmt") > 0 && t.occurrences(tools, "test") > 0,
+        "doctor tooling")
+    var toon = t.command(t.cc())
+    t.arg(toon, "doctor")
+    t.arg(toon, "--format=toon")
+    let text = t.run(toon, 0)
+    let version = "- name: version\n    status: pass\n    detail: v1.0.0\n"
+    t.require(t.occurrences(text, "status: pass\nchecks[") == 1 &&
+        t.occurrences(text, version) == 1, "doctor TOON")
+    var invalid = t.command(t.cc())
+    t.arg(invalid, "doctor")
+    t.arg(invalid, "--format=anything")
+    return t.require(t.run(invalid, 2) == 0 &&
+        t.occurrences(t.err(), "expected --format") == 1, "invalid doctor format")
+
+func format_error(mode: Int, msg: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "fmt")
+    t.arg(cmd, "--diagnostics=json")
+    if mode == 1:
+        t.arg(cmd, "--check")
+        t.arg(cmd, "--write")
+    if mode != 0:
+        t.arg(cmd, "main.tetra")
+    if mode == 2:
+        t.arg(cmd, "api.tetra")
+    t.require(t.run(cmd, 2) == 0, "unexpected formatted text")
+    var d = doc.parse(t.err())
+    defer:
+        json.close(d)
+    return t.require(s.is(doc.required(d, 0, "code"), "TETRA0001") &&
+        s.is(doc.required(d, 0, "severity"), "error") &&
+        s.is(doc.required(d, 0, "message"), msg), "format usage")
+
+func formatting() -> Int
+uses io, link:
+    t.put("main.tetra", "func main() -> Int uses io:\n    return 0\n")
+    let file = t.path_in("main.tetra")
+    let original = t.read("main.tetra")
+    format_error(0, "fmt requires at least one path")
+    format_error(1, "fmt accepts only one of --check or --write")
+    format_error(2, "fmt stdout mode accepts exactly one file")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "fmt")
+    t.arg(cmd, "--check")
+    t.arg(cmd, "--diagnostics=json")
+    t.path(cmd, file)
+    t.require(t.run(cmd, 1) == 0, "unexpected fmt --check output")
+    var d = doc.parse(t.err())
+    defer:
+        json.close(d)
+    t.require(s.is(doc.required(d, 0, "code"), "TETRA_FMT002") &&
+        s.is(doc.required(d, 0, "message"), "not formatted") &&
+        s.is(doc.required(d, 0, "severity"), "error") && doc.required(d, 0, "file") == file &&
+        json.integer(d, 0, "line") == 1 && json.integer(d, 0, "column") == 19,
+        "first formatting difference")
+    var preview = t.command(t.cc())
+    t.arg(preview, "fmt")
+    t.path(preview, file)
+    let clean = t.run(preview, 0)
+    t.require(clean != original && t.read("main.tetra") == original, "fmt preview changed source")
+    for i in 0..<3:
+        var write = t.command(t.cc())
+        t.arg(write, "fmt")
+        if i == 2:
+            t.arg(write, "--check")
+        else:
+            t.arg(write, "--write")
+        t.path(write, file)
+        t.run(write, 0)
+        t.require(t.read("main.tetra") == clean && t.err() == 0, "fmt idempotence")
+    return 0
+
+func documentation() -> Int
+uses io, link:
+    t.put("api.tetra", "func answer() -> Int:\n    return 42\n")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "doc")
+    t.arg(cmd, "api.tetra")
+    let output = t.run(cmd, 0)
+    t.require(t.occurrences(output, "# Tetra API Docs") == 1 &&
+        t.occurrences(output, "\"schema\":\"tetra.api.v1alpha1\"") == 1 &&
+        t.occurrences(output, "\"module_count\":1,\"entry_count\":1}") == 1 &&
+        t.occurrences(output, "`func answer() -> i32`") == 1, "doc Markdown")
+    var dest = t.command(t.cc())
+    t.arg(dest, "doc")
+    t.arg(dest, "-o")
+    t.arg(dest, "docs/api.md")
+    t.arg(dest, "--html")
+    t.arg(dest, "docs/api.html")
+    t.arg(dest, "api.tetra")
+    t.run(dest, 0)
+    t.require(t.read("docs/api.md") == output &&
+        t.occurrences(t.read("docs/api.html"), "answer") > 0, "doc file")
+    var conflict = t.command(t.cc())
+    t.arg(conflict, "doc")
+    t.arg(conflict, "-o")
+    t.arg(conflict, "./docs/api.md")
+    t.arg(conflict, "--html")
+    t.arg(conflict, "docs/api.md")
+    t.arg(conflict, "api.tetra")
+    return t.require(t.run(conflict, 2) == 0 &&
+        t.occurrences(t.err(), "Markdown and HTML paths must differ") == 1 &&
+        t.read("docs/api.md") == output, "aliased doc output")
+
+func interfaces() -> Int
+uses io, link:
+    let source = "module math.core\n\npub func add(a: Int, b: Int) -> Int:\n    return a + b\n"
+    t.put("math/core.t4", source)
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        if i == 0:
+            t.arg(cmd, "check")
+        else:
+            t.arg(cmd, "build")
+            t.arg(cmd, "--target=linux-x64")
+            t.arg(cmd, "-o")
+            t.arg(cmd, "out/app")
+        t.arg(cmd, "--interface-only")
+        t.arg(cmd, "math/core.t4")
+        t.run(cmd, 0)
+    var original = 0
+    for i in 0..<3:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "interface")
+        if i > 0:
+            t.arg(cmd, "--check")
+        t.arg(cmd, "-o")
+        t.arg(cmd, "math.t4i")
+        t.arg(cmd, "math/core.t4")
+        if i == 2:
+            let edited = "module math.core\n\npub func add(a: Int, b: Bool) -> Int:\n    return a\n"
+            t.put("math/core.t4", edited)
+            t.run(cmd, 1)
+            t.require(t.occurrences(t.err(), "public API mismatch") == 1 &&
+                t.read("math.t4i") == original, "stale interface")
+        else:
+            t.run(cmd, 0)
+            original = t.read("math.t4i")
+            t.require(t.occurrences(original, "func add(a: i32, b: i32) -> i32:") == 1,
+                "interface signature")
+    return 0
+
+func manifest() -> Int
+uses io, link:
+    t.put("main.t4", "fun main(): i32 { return 0 }")
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "build")
+        t.arg(cmd, "--release")
+        t.arg(cmd, "--target=linux-x64")
+        t.arg(cmd, "--build-manifest")
+        t.arg(cmd, "app.build.json")
+        if i == 0:
+            t.arg(cmd, "--link-object")
+            t.arg(cmd, "unproven.tobj")
+        t.arg(cmd, "-o")
+        t.arg(cmd, "app")
+        t.arg(cmd, "main.t4")
+        if i == 0:
+            t.run(cmd, 2)
+            t.require(t.occurrences(t.err(), "requires one internally linked executable") == 1 &&
+                t.occurrences(t.err(), "exact consumed bytes") == 1 &&
+                paths.kind(t.path_in("app")) == 0 && paths.kind(t.path_in("app.build.json")) == 0,
+                "unproven object produced an artifact")
+        else:
+            t.run(cmd, 0)
+    var d = doc.parse(t.read("app.build.json"))
+    defer:
+        json.close(d)
+    let build = record.decode(d, 0, false)
+    let units = doc.array(d, 0, "source_units")
+    let entry = units + 1
+    t.require(json.token(d, entry).next == json.token(d, units).next &&
+        s.is(doc.required(d, entry, "module"), "__entry") &&
+        doc.required(d, entry, "sha256") == build.input &&
+        build.input == content.file(t.path_in("main.t4")).hash &&
+        build.compiler == content.file(t.cc()).hash, "release inputs")
+    let app = content.file(t.path_in("app"))
+    record.verify(s.literal("app"), app.hash, app.bytes)
+    var run = t.command(t.path_in("app"))
+    return t.require(t.run(run, 0) == 0 && t.err() == 0, "release executable")
+
+func main() -> Int
+uses io, link:
+    t.open("reports", 2)
+    defer:
+        t.close()
+    doctor()
+    print("PASS doctor, scheduler probes and target metadata\n")
+    t.enter(t.root())
+    documented()
+    print("PASS documented command help and usage errors\n")
+    documentation()
+    print("PASS Markdown, HTML and path conflicts\n")
+    formatting()
+    print("PASS format diagnostics, preview and idempotence\n")
+    interfaces()
+    print("PASS interface-only builds and stale public signatures\n")
+    manifest()
+    print("PASS release source and artifact hashes\n")
+    return 0

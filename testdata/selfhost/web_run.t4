@@ -1,0 +1,23 @@
+// web_run STEM: run the finished STEM.wasm and STEM.mjs of a browser build.
+// The compiler's own page host prints the output and returns the exit status.
+module web_run
+
+import driver.invoke as invoke
+import driver.paths as paths
+import driver.runner as runner
+import driver.spelling as s
+import link.image as bin
+import runtime.host as host
+
+func main() -> Int
+uses io, link:
+    s.start()
+    host.read_args()
+    let name = s.intern(host.argument_view(host.next_arg(0)))
+    let folder = paths.absolute(s.literal("."))
+    let file = paths.join(folder, s.join(name, ".wasm", 0))
+    let status = runner.web_file(folder, file, name)
+    let mark = bin.pos()
+    s.emit(invoke.text())
+    bin.send_from(1, mark)
+    return status
