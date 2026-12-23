@@ -1,0 +1,72 @@
+module main
+
+const MAX_ORDERS: Int = 16
+const STOCK: Int = 3
+
+var total: Int
+var states: [16]Int
+var head: protocol.Cursor
+
+// Keep the outcome of the first orders. An order above the stock fails.
+func store(ctx: inout Context, order: Order) -> Int throws rec.Fault:
+    if total < MAX_ORDERS:
+        states[total] = 1
+        if order.copies.value > STOCK:
+            states[total] = 2
+        total += 1
+    return try encode_order(ctx.data, ctx.reply, order)
+
+func place(ctx: inout Context, repository: Repository) -> Int throws rec.Fault:
+    let bytes = ctx.bytes
+    let order = try decode_order(ctx.data, bytes)
+    return try repository(ctx, order)
+
+func state(index: Int) -> String:
+    if states[index] == 1:
+        return "done"
+    return "failed"
+
+func add(out: inout wire.Buffer, at: Int, text: borrow String) -> Int:
+    if at < 0 || !wire.put_text(out, at, text):
+        return -1
+    return at + text.len
+
+func number(out: inout wire.Buffer, at: Int, value: Int) -> Int:
+    if at < 0:
+        return -1
+    return encode.unsigned(out, at, value, 10)
+
+func list(out: inout wire.Buffer) -> Int:
+    var at = add(out, 0, "[")
+    for i in 0..<total:
+        if i > 0:
+            at = add(out, at, ",")
+        at = add(out, at, "{\"position\":")
+        at = number(out, at, i + 1)
+        at = add(out, at, ",\"state\":\"")
+        at = add(out, at, state(i))
+        at = add(out, at, "\"}")
+    return add(out, at, "]")
+
+// One server-sent event for each stored order after the cursor.
+func event_text(out: inout wire.Buffer, index: Int) -> Int:
+    var at = add(out, 0, "id: ")
+    at = number(out, at, index + 1)
+    at = add(out, at, "\ndata: ")
+    at = add(out, at, state(index))
+    return add(out, at, "\n\n")
+
+// Accept only the next event of the current tenant. The first event selects it.
+func advance(ctx: inout Context) -> Int throws rec.Fault:
+    let bytes = ctx.bytes
+    let event = try decode_event(ctx.data, bytes)
+    let next = protocol.Cursor(tenant: event.tenant.value, sequence: event.sequence.value)
+    if head.tenant == 0:
+        head = protocol.Cursor(tenant: next.tenant, sequence: 0)
+    let decision = gate.decide(next.tenant, head, next)
+    if decision == gate.ACCEPT:
+        head = next
+        return 204
+    if decision == gate.DENIED:
+        return 403
+    return 409

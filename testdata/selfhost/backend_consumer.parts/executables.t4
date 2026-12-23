@@ -28,13 +28,6 @@ uses io, link:
         files.close(rules)
     permit(rules, str.text(t.root()), 4)
     permit(rules, w.text_view("/lib64/ld-linux-x86-64.so.2"), 8)
-    permit(rules, w.text_view("/usr/bin/openssl"), 8)
-    permit(rules, w.text_view("/usr/bin/initdb"), 8)
-    // PostgreSQL initdb uses popen to start postgres in bootstrap mode.
-    permit(rules, w.text_view("/bin/sh"), 8)
-    permit(rules, w.text_view("/usr/bin/postgres"), 8)
-    permit(rules, w.text_view("/usr/bin/psql"), 8)
-    permit(rules, w.text_view("/usr/bin/valkey-server"), 8)
     t.require(linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
         linux.syscall2(446u64, rules as u64, 0u64) == 0i64, "cannot restrict consumer execution")
     // The same bytes must execute inside the fresh directory but not at

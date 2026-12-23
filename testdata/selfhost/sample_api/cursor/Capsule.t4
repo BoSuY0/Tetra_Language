@@ -1,0 +1,6 @@
+manifest "tetra.capsule.v1"
+capsule Cursor:
+    id "tetra://libs/cursor"
+    version "1.0.0"
+    source "src"
+    target "linux-x64"

@@ -60,12 +60,18 @@ uses io, link:
     print("PASS signals: 6 exits and 4 refused builds\n")
     return 0
 
+func roots(cmd: inout proc.Command) -> Int
+uses io:
+    t.arg(cmd, "-I")
+    t.path(cmd, t.repo())
+    t.arg(cmd, "-I")
+    return t.path(cmd, paths.child(t.repo(), "testdata/selfhost"))
+
 func misuse(which: Int) -> Int
 uses io, link:
     let at = bin.pos()
     bin.raw("module misuse\nimport lib.core.http.session as http\n")
-    bin.raw("import lib.core.net.socket as net\nimport lib.core.service.owned as owned\n")
-    bin.raw("import lib.core.net.reactor as r\nimport lib.core.postgres.pool as pool\n")
+    bin.raw("import lib.core.net.socket as net\nimport owned_handles as owned\n")
     var expected = "use after move"
     if which < 4:
         if which == 3:
@@ -86,34 +92,27 @@ uses io, link:
             else:
                 bin.raw("    let moved = session\n    return owned.close_session(session)")
     else:
-        bin.raw("import lib.core.postgres.client as pg\nimport lib.core.tls as tls\n")
-        bin.raw("import lib.core.wire as wire\n")
-        bin.raw("func bad(s: inout pool.Service, q: inout r.Queue, ")
+        bin.raw("func bad(s: inout owned.Pool, ")
         if which == 6:
-            bin.raw("tx: consume owned.Transaction) -> Int\nuses io, link:\n")
-            bin.raw("    let after = owned.end(s, q, tx, true)\n    return owned.abort(s, q, tx)\n")
+            bin.raw("tx: consume owned.Transaction) -> Int:\n")
+            bin.raw("    let after = owned.end(s, tx)\n    return owned.abort(s, tx)\n")
         else:
-            bin.raw("value: consume owned.Lease) -> Int\nuses io, link:\n")
+            bin.raw("value: consume owned.Lease) -> Int:\n")
             if which == 4:
-                bin.raw("    owned.release(s, q, value)\n")
+                bin.raw("    owned.release(s, value)\n")
             else:
-                bin.raw("    let tx = owned.begin(s, q, value)\n")
-            bin.raw("    return owned.release(s, q, value)\n")
-        bin.raw("func main() -> Int\nuses io, link:\n    var q = r.open(2)\n")
-        bin.raw("    let result = pool.Result(kind: 0, status: -1, ")
-        bin.raw("tag: 0, lease: pool.no_lease())\n    let value = owned.granted(result)\n")
-        bin.raw("    var ctx = tls.client_context(\"bad\\x00\")\n")
-        bin.raw("    let opts = pg.Options(endpoint: net.loopback4(9), timeout_ms: 100, ")
-        bin.raw("frame_bytes: 8192)\n    let name = wire.text_view(\"db\")\n")
-        bin.raw("    var s = pool.start(q, 0, 1, 1, opts, ctx, ")
-        bin.raw("wire.text_view(\"a\\x00\"), name, name)\n")
+                bin.raw("    let tx = owned.begin(s, value)\n")
+            bin.raw("    return owned.release(s, value)\n")
+        bin.raw("func main() -> Int:\n    var s = owned.Pool(leases: 0, open: 0)\n")
+        bin.raw("    let value = owned.acquire(s)\n")
         if which == 6:
-            bin.raw("    return bad(s, q, owned.begin(s, q, value))")
+            bin.raw("    let tx = owned.begin(s, value)\n    return bad(s, tx)")
         else:
-            bin.raw("    return bad(s, q, value)")
+            bin.raw("    return bad(s, value)")
     bin.byte0(10)
     t.write("misuse.t4", str.capture(at))
     var cmd = t.build("rejected", true, true)
+    roots(cmd)
     return t.compile(cmd, t.path_in("misuse.t4"), expected)
 
 func main() -> Int
@@ -123,6 +122,7 @@ uses io, link:
         t.close()
     signals()
     var cmd = t.build("owned", true, true)
+    roots(cmd)
     t.compile(cmd, t.fixture("backend_owned.t4"), "")
     var run = t.command(t.path_in("owned"))
     t.run(run, 0)

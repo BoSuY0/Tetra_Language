@@ -1,0 +1,195 @@
+// Strict JSON objects with checked fields. A decoded field is an offset in the
+// storage of one request. A new decode invalidates it.
+module record
+
+import lib.core.http.encode as encode
+import lib.core.json.codec as json
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+
+pub struct Store:
+    pub input: wire.Buffer
+    pub values: wire.Buffer
+    tokens: wire.Buffer
+    key: wire.Buffer
+    length: Int
+    count: Int
+    used: Int
+    fields: Int
+
+pub struct Text:
+    pub at: Int
+    pub length: Int
+    pub is_null: Bool
+
+pub struct Integer:
+    pub value: Int
+    pub is_null: Bool
+
+pub struct Issue:
+    pub field: Int
+    pub cause: Int
+
+pub enum Fault:
+    case failed(Issue)
+
+pub const MISSING: Int = -4101
+pub const DUPLICATE: Int = -4102
+pub const UNKNOWN: Int = -4103
+pub const TYPE: Int = -4104
+pub const RANGE: Int = -4105
+pub const MALFORMED: Int = -4106
+pub const LIMIT: Int = -4107
+
+func invalid(field: Int, cause: Int) -> Fault:
+    return Fault.failed(Issue(field: field, cause: cause))
+
+pub func open(bytes: Int) -> Store
+uses io:
+    return Store(
+        input: wire.allocate(bytes),
+        values: wire.allocate(bytes),
+        tokens: wire.allocate(2048),
+        key: wire.allocate(64),
+        length: 0,
+        count: 0,
+        used: 0,
+        fields: 0,
+    )
+
+pub func ready(s: borrow Store) -> Bool:
+    return s.input.status == 0 && s.values.status == 0 && s.tokens.status == 0 && s.key.status == 0
+
+pub func close(s: inout Store) -> void
+uses io:
+    wire.close(s.input)
+    wire.close(s.values)
+    wire.close(s.tokens)
+    wire.close(s.key)
+
+pub func object(s: inout Store, bytes: Int) -> Int throws Fault:
+    if bytes < 0 || !wire.fits(s.input, 0, bytes):
+        throw invalid(0, LIMIT)
+    let doc = json.parse_bounded(s.input, 0, bytes, s.tokens, 8)
+    if doc.status != 0 || json.value_at(s.tokens, 0, doc.count).kind != json.OBJECT:
+        throw invalid(0, MALFORMED)
+    s.count = doc.count
+    s.length = bytes
+    s.used = 0
+    s.fields = 0
+    var pos = 1
+    while pos < doc.count:
+        s.fields += 1
+        pos = json.value_at(s.tokens, pos + 1, s.count).next
+    return s.fields
+
+pub func finish(s: borrow Store, count: Int) -> Int throws Fault:
+    if count != s.fields:
+        throw invalid(0, UNKNOWN)
+    return count
+
+pub func member(s: inout Store, key: borrow String, field: Int, number: Bool)
+-> Text throws Fault:
+    var pos = 1
+    var found = 0
+    while pos < s.count:
+        let token = json.value_at(s.tokens, pos, s.count)
+        let size = json.read_string(s.input, 0, s.length, token, s.key, 0)
+        if size == key.len && wire.equals_text(s.key, 0, key):
+            if found != 0:
+                throw invalid(field, DUPLICATE)
+            found = pos + 1
+        pos = json.value_at(s.tokens, pos + 1, s.count).next
+    if found == 0:
+        throw invalid(field, MISSING)
+    let value = json.value_at(s.tokens, found, s.count)
+    let at = s.used
+    if value.kind == json.NULL:
+        return Text(at: at, length: 0, is_null: true)
+    var length = -1
+    if value.kind == json.NUMBER && number:
+        length = value.end - value.start
+        if !wire.copy(s.values, at, s.input, value.start, length):
+            throw invalid(field, LIMIT)
+    else if value.kind == json.STRING && !number:
+        length = json.read_string(s.input, 0, s.length, value, s.values, at)
+    if length < 0:
+        throw invalid(field, TYPE)
+    s.used += length
+    return Text(at: at, length: length, is_null: false)
+
+pub func text(s: borrow Store, raw: Text, field: Int, low: Int, high: Int, nullable: Bool)
+-> Text throws Fault:
+    if raw.is_null:
+        if !nullable:
+            throw invalid(field, TYPE)
+        return raw
+    if raw.length < low || raw.length > high:
+        throw invalid(field, RANGE)
+    let bytes = wire.view(s.values, raw.at, raw.length)
+    if !wire.no_nul(bytes) || utf8.invalid_at(bytes.data, bytes.len) != -1:
+        throw invalid(field, MALFORMED)
+    return raw
+
+pub func integer(s: borrow Store, raw: Text, field: Int, low: Int, high: Int, nullable: Bool)
+-> Integer throws Fault:
+    if raw.is_null && nullable:
+        return Integer(value: 0, is_null: true)
+    if raw.length <= 0 || raw.is_null:
+        throw invalid(field, TYPE)
+    var value: i64 = 0i64
+    for i in 0..<raw.length:
+        let digit = wire.byte_at(s.values, raw.at + i) - 48
+        if digit < 0 || digit > 9:
+            throw invalid(field, TYPE)
+        value = value * 10i64 + digit as i64
+        if value > high as i64:
+            throw invalid(field, RANGE)
+    if value < low as i64:
+        throw invalid(field, RANGE)
+    return Integer(value: value as Int, is_null: false)
+
+func prefix(out: inout wire.Buffer, pos: Int, key: borrow String) -> Int throws Fault:
+    var start = ",\""
+    if pos == 0:
+        start = "{\""
+    let end = pos + 2 + key.len
+    if pos < 0 || !wire.put_text(out, pos, start) || !wire.put_text(out, pos + 2, key) ||
+       !wire.put_text(out, end, "\":"):
+        throw invalid(0, LIMIT)
+    return end + 2
+
+func put_null(out: inout wire.Buffer, at: Int) -> Int throws Fault:
+    if !wire.put_text(out, at, "null"):
+        throw invalid(0, LIMIT)
+    return at + 4
+
+pub func write_text(
+    s: borrow Store,
+    out: inout wire.Buffer,
+    pos: Int,
+    key: borrow String,
+    value: Text
+) -> Int throws Fault:
+    let at = try prefix(out, pos, key)
+    if value.is_null:
+        return try put_null(out, at)
+    let written = json.write_string(s.values, value.at, value.length, out, at)
+    if written < 0:
+        throw invalid(0, LIMIT)
+    return at + written
+
+pub func write_integer(out: inout wire.Buffer, pos: Int, key: borrow String, value: Integer)
+-> Int throws Fault:
+    let at = try prefix(out, pos, key)
+    if value.is_null:
+        return try put_null(out, at)
+    let end = encode.unsigned(out, at, value.value, 10)
+    if end < 0:
+        throw invalid(0, LIMIT)
+    return end
+
+pub func end_object(out: inout wire.Buffer, at: Int) -> Int throws Fault:
+    if !wire.put_text(out, at, "}"):
+        throw invalid(0, LIMIT)
+    return at + 1

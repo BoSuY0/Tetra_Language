@@ -1,51 +1,11 @@
-// Bounded local HTTP test client. Keep bearer values in volatile buffers,
-// never in fixture files, process arguments or diagnostic output.
+// Bounded local HTTP/1.1 client of the tests.
 module backend_api
 
-import backend_fixture as fx
 import driver.spelling as str
 import lib.core.http.message as msg
-import lib.core.http.session as http
 import lib.core.net.socket as net
-import lib.core.service.trace as trace
-import lib.core.tls as tls
 import lib.core.wire as w
 import link.image as bin
-import runtime.clock as clock
-
-pub struct Delivery:
-    ctx: tls.Context
-    session: http.Session
-    bytes: w.Buffer
-    pub valid: Bool
-
-var left: w.Buffer
-var right: w.Buffer
-var a: Int
-var b: Int
-
-pub func start(f: inout fx.Fixture) -> Bool
-uses io:
-    str.start()
-    left = w.allocate(1024)
-    right = w.allocate(1024)
-    a = fx.issue(f, 7, 0, left)
-    b = fx.issue(f, 8, 1, right)
-    return a > 0 && b > 0
-
-pub func close() -> Int
-uses io:
-    w.clear(left, 0, 1024)
-    w.clear(right, 0, 1024)
-    w.close(left)
-    return w.close(right)
-
-pub func token(tenant: Int) -> w.View:
-    if tenant == 7:
-        return w.view(left, 0, a)
-    if tenant == 8:
-        return w.view(right, 0, b)
-    return w.text_view("invalid")
 
 pub func send(conn: borrow net.TcpStream, data: w.View) -> Bool
 uses io:
@@ -75,21 +35,8 @@ uses io:
         pos += got
     return true
 
-pub func begin(
-    port: Int,
-    tenant: Int,
-    target: Int,
-    key: borrow String,
-    data: borrow String
-) -> net.TcpStream
-uses io:
-    if tenant == 0:
-        return begin_token(port, w.text_view(""), target, key, data, false)
-    return begin_token(port, token(tenant), target, key, data, false)
-
-pub func begin_token(port: Int, bearer: w.View, target: Int, key: borrow String,
-    data: borrow String,
-    duplicate: Bool) -> net.TcpStream
+// Send a GET, or a POST with a JSON body. Close the connection afterwards.
+pub func begin(port: Int, path: borrow String, data: borrow String) -> net.TcpStream
 uses io:
     var conn = net.tcp_connect(net.loopback4(port), 3000)
     if conn.status != 0:
@@ -99,20 +46,8 @@ uses io:
         bin.raw("POST ")
     else:
         bin.raw("GET ")
-    str.emit(target)
+    bin.raw(path)
     bin.raw(" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n")
-    if bearer.len > 0:
-        bin.raw("Authorization: Bearer ")
-        bin.append(bearer)
-        bin.raw("\r\n")
-        if duplicate:
-            bin.raw("authorization: Bearer ")
-            bin.append(bearer)
-            bin.raw("\r\n")
-    if key.len > 0:
-        bin.raw("Idempotency-Key: ")
-        bin.raw(key)
-        bin.raw("\r\n")
     if data.len > 0:
         bin.raw("Content-Type: application/json\r\nContent-Length: ")
         bin.number(data.len)
@@ -148,128 +83,11 @@ uses io:
         return -1
     return str.intern(w.view(data, end, head.length))
 
-pub func get(port: Int, tenant: Int, path: Int, status: Int) -> Int
+pub func get(port: Int, path: borrow String, status: Int) -> Int
 uses io:
-    var conn = begin(port, tenant, path, "", "")
+    var conn = begin(port, path, "")
     return finish(conn, status)
-
-pub func submit(port: Int, key: borrow String, data: borrow String) -> Int
-uses io:
-    var conn = begin(port, 7, str.literal("/v1/jobs"), key, data)
-    return finish(conn, 200)
 
 pub func health(port: Int) -> Bool
 uses io:
-    return get(port, 0, str.literal("/health"), 200) == str.literal("{\"ok\":true}")
-
-pub func metric(port: Int, name: borrow String) -> Int
-uses io:
-    let text = get(port, 0, str.literal("/metrics"), 200)
-    return gauge(text, name)
-
-pub func gauge(text: Int, name: borrow String) -> Int
-uses io:
-    if text <= 0:
-        return -1
-    let raw = str.text(text)
-    for i in 0..<(raw.len - name.len):
-        if i > 0 && w.view_byte(raw, i - 1) != 10:
-            continue
-        var j = 0
-        while j < name.len && w.view_byte(raw, i + j) == name[j] as Int:
-            j += 1
-        if j != name.len || w.view_byte(raw, i + j) != 32:
-            continue
-        var n = 0
-        var at = i + j + 1
-        while at < raw.len && w.view_byte(raw, at) != 10:
-            let c = w.view_byte(raw, at) - 48
-            if c < 0 || c > 9 || n > 214748363:
-                return -1
-            n = n * 10 + c
-            at += 1
-        return n
-    return -1
-
-pub func subscribers(port: Int, n: Int) -> Bool
-uses io:
-    let until = clock.now() + 3000000000i64
-    while clock.now() < until:
-        if metric(port, "tetra_subscribers") == n:
-            return true
-        clock.until(clock.now() + 25000000i64)
-    return false
-
-pub func identifier(job: Int) -> Int
-uses io:
-    if job <= 0:
-        return 0
-    let text = str.text(job)
-    if text.len < 44 || w.view_byte(text, 43) != 34:
-        return 0
-    unsafe:
-        return str.intern(w.View(data: text.data.offset(7isize), len: 36))
-
-pub func expected(id: Int, state: borrow String) -> Int
-uses io:
-    let at = bin.pos()
-    bin.raw("{\"id\":\"")
-    str.emit(id)
-    bin.raw("\",\"state\":\"")
-    bin.raw(state)
-    bin.raw("\",\"position\":1}")
-    return str.capture(at)
-
-pub func job_path(id: Int) -> Int
-uses io:
-    return str.join(str.literal("/v1/jobs/"), "", id)
-
-func valid_delivery(
-    session: inout http.Session,
-    data: inout w.Buffer,
-    id: Int,
-    message: borrow String,
-    priority: Int
-) -> Bool
-uses io, link:
-    if session.status != 0 || http.receive_request(session) != 0 ||
-       !http.method_is(session, "POST") || !http.path_is(session, "/apply") ||
-       http.single_header(session, "authorization", data) != msg.NOT_FOUND ||
-       http.single_header(session, "traceparent", data) != 55 ||
-       !trace.valid(trace.parse(w.view(data, 0, 55))):
-        return false
-    let n = http.read_all(session, data, 0, 1800)
-    let at = bin.pos()
-    bin.raw("{\"job\": {\"message\": \"")
-    bin.raw(message)
-    bin.raw("\", \"priority\": ")
-    bin.number(priority)
-    bin.raw("}, \"tenant\": 7, \"operation\": \"")
-    str.emit(id)
-    bin.raw("\"}")
-    let ok = n > 0 && bin.compare(bin.tail(at), w.view(data, 0, n)) == 0
-    bin.rewind(at)
-    return ok
-
-pub func accept(
-    listener: borrow net.TcpListener,
-    id: Int,
-    message: borrow String,
-    priority: Int
-) -> Delivery
-uses io, link:
-    let ctx = tls.server_context("peer-ca.pem\x00", "peer.key\x00")
-    let limits = http.Limits(head_bytes: 2048, body_bytes: 1800, timeout_ms: 2000)
-    var session = http.accept_tls(listener, ctx, limits)
-    var data = w.allocate(2048)
-    let ok = valid_delivery(session, data, id, message, priority)
-    return Delivery(ctx: ctx, session: session, bytes: data, valid: ok)
-
-pub func reply(delivery: inout Delivery, code: Int) -> Bool
-uses io, link:
-    defer:
-        w.close(delivery.bytes)
-        http.close(delivery.session)
-        tls.close_context(delivery.ctx)
-    return delivery.valid && (code == 0 ||
-        http.respond(delivery.session, code, "", delivery.bytes, 0, false) == 0)
+    return get(port, "/health", 200) == str.literal("{\"ok\":true}")

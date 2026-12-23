@@ -1,7 +1,11 @@
-// Rebuild three local applications offline, with only the bundled compiler.
-// The checkout supplies the explicit source inputs to each composition.
+// Rebuild the sample application offline, with only the bundled compiler. The
+// checkout supplies the explicit source inputs of its packages.
 module backend_consumer
 
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_sample as sample
 import backend_tool as t
 import driver.paths as paths
 import driver.spelling as str
@@ -14,7 +18,6 @@ import runtime.files as files
 import runtime.stream as stream
 
 var native: Int
-var compose: Int
 
 func hash(file: Int) -> Int
 uses io:
@@ -64,7 +67,7 @@ uses io:
     t.arg(cmd, "-l")
     return t.arg(cmd, "crypto")
 
-func tool(src: borrow String, destination: borrow String, linked: Bool) -> Int
+func tool(src: borrow String, destination: borrow String) -> Int
 uses io, link:
     let binary = t.path_in(destination)
     var cmd = t.command(native)
@@ -77,8 +80,6 @@ uses io, link:
     t.arg(cmd, ".")
     t.arg(cmd, "-I")
     t.arg(cmd, "testdata/selfhost")
-    if linked:
-        libraries(cmd)
     t.arg(cmd, "-O2")
     t.arg(cmd, "-o")
     t.path(cmd, binary)
@@ -88,8 +89,8 @@ uses io, link:
 
 func packages() -> Int
 uses io, link:
-    let check = tool("tools/backend_workspace/check.t4", "check", false)
-    let fixture = tool("testdata/selfhost/backend_packages.t4", "packages-test", false)
+    let check = tool("tools/backend_workspace/check.t4", "check")
+    let fixture = tool("testdata/selfhost/backend_packages.t4", "packages-test")
     var cmd = t.command(fixture)
     t.path(cmd, native)
     t.path(cmd, t.root())
@@ -126,7 +127,7 @@ uses io, link:
     verify(cmd, stale)
     return hash(destination)
 
-// Resolve jobwire through the consumer's Capsule and lock. Do not add the
+// Resolve the cursor package through the consumer's Capsule and lock. Do not add the
 // checkout or package source to the test runner's import search path.
 func replay(app: Int, stale: Bool) -> Int
 uses io, link:
@@ -202,26 +203,30 @@ uses io, link:
     record("lock", first)
     return record("binary", image)
 
-func application(name: borrow String, src: borrow String, driver: borrow String) -> Int
+// Run the image that the last offline build produced.
+func live(binary: Int) -> Int
 uses io, link:
-    let dir = t.path_in(name)
-    files.close(paths.directories(dir, true))
-    let executable = tool(src, driver, true)
-    var cmd = t.command(compose)
-    t.path(cmd, native)
-    t.path(cmd, dir)
-    t.arg(cmd, name)
-    t.run(cmd, 0)
+    var child = sample.launch(binary, false)
+    let port = service.announcement(child)
+    let text = "{\"name\":\"offline\",\"copies\":3,\"note\":null}"
+    var ok = port > 0 && api.health(port) && service.no_children(child)
+    if ok:
+        var conn = api.begin(port, "/orders", text)
+        let reply = api.finish(conn, 200)
+        ok = reply > 0 && str.is(reply, text) &&
+            str.is(api.get(port, "/orders", 200), "[{\"position\":1,\"state\":\"done\"}]")
+    return t.require(fx.stopped(child, 15, 2000) && ok, "offline image did not serve")
+
+func application() -> Int
+uses io, link:
+    let dir = t.path_in("application")
+    sample.copy(paths.child(dir, "project"))
+    sample.build(native, paths.child(dir, "project/api"), paths.child(dir, "backend"))
     t.enter(dir)
     defer:
         t.enter(t.repo())
     offline(dir)
-    let work = paths.child(dir, "case")
-    files.close(paths.directories(work, true))
-    t.enter(work)
-    var fixture = t.command(executable)
-    let result = t.run(fixture, 0)
-    return stream.write(1, str.text(result))
+    return live(paths.child(dir, "incremental"))
 
 func main() -> Int
 uses io, link:
@@ -231,9 +236,6 @@ uses io, link:
     isolate()
     restrict_execution()
     packages()
-    compose = tool("tools/backend_workspace/compose.t4", "compose", false)
-    application("cached", "testdata/selfhost/backend_cache.t4", "cache")
-    application("streamed", "testdata/selfhost/backend_ws.t4", "ws")
-    application("multiplexed", "testdata/selfhost/backend_h2_jobs.t4", "h2-jobs")
-    print("PASS external consumers: three offline rebuilds and live workflows\n")
+    application()
+    print("PASS external consumer: offline rebuilds and a live service\n")
     return 0

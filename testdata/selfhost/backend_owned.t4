@@ -2,14 +2,13 @@ module backend_owned
 
 import lib.core.http.session as http
 import lib.core.net.socket as net
-import lib.core.service.fault as fault
-import lib.core.service.owned as owned
+import owned_handles as owned
 
-func handler(value: borrow owned.Session) -> Int throws fault.Fault
+func handler(value: borrow owned.Session) -> Int throws owned.Fault
 uses io, link:
     if value.status != 0:
         return 0
-    throw fault.validation(3, -5)
+    throw owned.Fault.failed(400)
 
 func exercise(listener: borrow owned.Listener) -> Int
 uses io, link:
@@ -22,14 +21,28 @@ uses io, link:
         return 1
     let session = owned.session(socket, http.default_limits())
     let code = catch owned.with_session(session, handler):
-        case fault.Fault.failed(problem):
-            fault.public_status(problem)
+        case owned.Fault.failed(problem):
+            problem
     if code != 400:
         return 2
     return 0
 
+// Every lease comes back, after a finished and after an aborted transaction.
+func leases() -> Bool:
+    var pool = owned.Pool(leases: 0, open: 0)
+    let lease = owned.acquire(pool)
+    let first = owned.begin(pool, lease)
+    let returned = owned.end(pool, first)
+    if owned.release(pool, returned) != 0 || pool.leases != 0:
+        return false
+    let other = owned.acquire(pool)
+    let second = owned.begin(pool, other)
+    return owned.abort(pool, second) == 0 && pool.leases == 0 && pool.open == 0
+
 func main() -> Int
 uses io, link:
+    if !leases():
+        return 5
     let listener = owned.listen(net.loopback4(0), 8)
     if listener.status != 0:
         return 3
@@ -37,5 +50,5 @@ uses io, link:
     if owned.close_listener(listener) != 0:
         return 4
     if status == 0:
-        print("PASS owned listener, request faults and their public status\n")
+        print("PASS owned listener, session faults and returned leases\n")
     return status

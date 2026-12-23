@@ -1,0 +1,154 @@
+module backend_front
+
+const ORDER: String = "{\"name\":\"a \\\"quoted\\\" name\",\"copies\":2,\"note\":null}"
+const REQUESTS: Int = 400
+var backend: proc.Child
+
+func post(value: borrow String, status: Int) -> Bool
+uses io:
+    var request = api.begin(port, "/orders", value)
+    let result = api.finish(request, status)
+    if status == 200:
+        return result > 0 && str.is(result, value)
+    return result == 0
+
+func raw(text: borrow String, status: Int) -> Bool
+uses io:
+    var request = connected()
+    if !put(request, text):
+        net.close(request)
+        return false
+    return api.finish(request, status) == 0
+
+func refusals() -> Bool
+uses io:
+    return raw("DELETE /orders HTTP/1.1\r\nHost: localhost\r\n\r\n", 405) &&
+        raw("POST /health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n", 405) &&
+        raw("POST /orders HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}", 415) &&
+        raw("GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n", 404) && post("{", 400) &&
+        post("{\"name\":17}", 400) && post("{\"name\":\"a\",\"name\":\"b\"}", 400)
+
+// One client stops inside its body. Other requests must still complete.
+func partial() -> Bool
+uses io:
+    var slow = connected()
+    defer:
+        net.close(slow)
+    let first = "{\"name\":"
+    let rest = "\"slow\",\"copies\":1,\"note\":null}"
+    if !put(slow, "POST /orders HTTP/1.1\r\nHost: localhost\r\n") ||
+       !put(slow, "Content-Type: application/json\r\nContent-Length: 38\r\n\r\n") ||
+       !put(slow, first) || !api.health(port) || !post(ORDER, 200):
+        return false
+    let due = poll.now_ms(buf) + 50i64
+    if poll.until(buf, net.descriptor(slow), poll.READ, due) == 0 || !put(slow, rest):
+        return false
+    let reply = api.finish(slow, 200)
+    return reply > 0 && str.is(reply, "{\"name\":\"slow\",\"copies\":1,\"note\":null}")
+
+func rss(child: borrow proc.Child) -> Int
+uses io:
+    return t.counter(child, "smaps_rollup", "Rss:")
+
+func bounds(start: Int, peak: Int, end: Int) -> Bool
+uses io:
+    t.log("RSS start KiB", start)
+    t.log("peak KiB", peak)
+    t.log("end KiB", end)
+    return start > 0 && peak >= start && end > 0 && peak - start <= 64 && end - start <= 4
+
+func larger(value: Int, prior: Int) -> Int:
+    if value > prior:
+        return value
+    return prior
+
+func idle() -> Int
+uses io:
+    var least = 65536
+    let due = poll.now_ms(buf) + 50i64
+    while poll.now_ms(buf) < due:
+        let count = t.descriptors(backend) + t.descriptors(front)
+        if count < least:
+            least = count
+    return least
+
+// Both processes close the last connection shortly after its reply.
+func settled(count: Int) -> Bool
+uses io:
+    let due = poll.now_ms(buf) + 500i64
+    while t.descriptors(backend) + t.descriptors(front) != count:
+        if poll.now_ms(buf) >= due:
+            return false
+    return true
+
+func serial() -> Int
+uses io:
+    if !api.health(port) || !refusals():
+        return 32
+    for i in 0..<40:
+        if !post(ORDER, 200):
+            return 33
+    let descriptors = idle()
+    let first = rss(backend)
+    let second = rss(front)
+    var peak = first
+    var front_peak = second
+    for i in 0..<REQUESTS:
+        if !post(ORDER, 200):
+            return 34
+        let current = rss(backend)
+        let peer = rss(front)
+        if current <= 0 || peer <= 0:
+            return 35
+        peak = larger(current, peak)
+        front_peak = larger(peer, front_peak)
+    if !bounds(first, peak, rss(backend)) || !bounds(second, front_peak, rss(front)):
+        return 36
+    if !partial():
+        return 37
+    if !settled(descriptors):
+        return 43
+    return 0
+
+// Signal both processes while one request waits. It must still be answered.
+func drain() -> Int
+uses io:
+    var waiting = connected()
+    defer:
+        net.close(waiting)
+    let due = poll.now_ms(buf) + 100i64
+    if !get(waiting, "hold") || !api.health(port) ||
+       poll.until(buf, net.descriptor(waiting), poll.READ, due) == 0:
+        return 38
+    if proc.kill(front, 15) != 0 || proc.kill(backend, 2) != 0:
+        return 39
+    if !response(waiting, 200, "{\"held\":true}", 0):
+        return 40
+    return 0
+
+func pair(name: borrow String) -> Int
+uses alloc, io, link, mem:
+    enter(name)
+    backend = sample.launch(t.path_in("backend"), true)
+    t.require(t.expects(backend, "ready\n", 3000) && start(), "sample startup")
+    var result = serial()
+    if result == 0 && (!service.no_children(backend) || !service.no_children(front)):
+        result = 41
+    if result == 0:
+        result = drain()
+    let stopped = fx.stopped(front, 0, 3000)
+    let clean = fx.quiet(backend, 0, 0, 3000)
+    if result == 0 && (!stopped || !clean):
+        return 42
+    return result
+
+func programs(source: Int, workers: Int) -> Int
+uses io, link:
+    var cmd = t.build("front", false, false)
+    t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
+    t.arg(cmd, "-O2")
+    t.compile(cmd, paths.child(source, "api/src/front.t4"), "")
+    var app = t.build("backend", false, true)
+    t.path(app, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
+    t.arg(app, "-O2")
+    return t.compile(app, paths.child(source, "api"), "")
