@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import hashlib
 import importlib.util
 import importlib.metadata
@@ -39,7 +40,7 @@ SOURCE_INDEX_NAME = ".tetra-source-index.json"
 CHECK_RECEIPT_NAME = ".tetra-check-receipt.json"
 REPOSITORY_LINK_MANIFEST = "docs/contracts/knowledge_graph_links.v1.json"
 REPOSITORY_LINK_ORIGIN = "repository-link"
-CHECK_RECEIPT_SCHEMA = 4
+CHECK_RECEIPT_SCHEMA = 5
 SOURCE_INDEX_SCHEMA = 3
 GRAPHIFY_VERSION = "0.9.33"
 CODEGRAPH_VERSION = "1.5.0"
@@ -1457,8 +1458,18 @@ def _local_graphify_update(
     return before != _optional_sha256(graph_path)
 
 
+HEX_ID = re.compile(r"g_([0-9a-f]{20})")
+
+
 def _short_id(key: str) -> str:
-    return "g_" + hashlib.blake2b(key.encode(), digest_size=10).hexdigest()
+    # Graphify lowercases IDs, so use the densest encoding without letter case.
+    # An ID that an earlier version wrote in hex keeps the same digest.
+    old = HEX_ID.fullmatch(key)
+    digest = (
+        bytes.fromhex(old[1]) if old
+        else hashlib.blake2b(key.encode(), digest_size=10).digest()
+    )
+    return "g_" + base64.b32encode(digest).decode().lower()
 
 
 def _tetra_id(prefix: str, identity: str) -> str:
@@ -1516,7 +1527,9 @@ def _pack_graph(payload: dict[str, Any], batch: dict[str, Any]) -> None:
     # Long path-derived IDs repeat on each reference. Use the same deterministic
     # encoding in isolated patches, even for references defined in other files.
     def compact(key: str) -> str:
-        if len(key) <= 48 or key.startswith(("tetra_file_", "tetra_builtin_")):
+        if key.startswith(("tetra_file_", "tetra_builtin_")) or (
+            len(key) <= 48 and not HEX_ID.fullmatch(key)
+        ):
             return key
         return _short_id(key)
 
@@ -1547,13 +1560,21 @@ def _pack_graph(payload: dict[str, Any], batch: dict[str, Any]) -> None:
                 del item["_origin"]
 
 
-def _pack_import(root: Path, batch: dict[str, Any]) -> None:
+def _pack_import(root: Path, batch: dict[str, Any], *, whole: bool = False) -> None:
     graph = _require_repo_file(root, root / "graphify-out/graph.json", "Graphify graph")
     if graph.stat().st_size > GRAPH_COMPACTION_INPUT_LIMIT_BYTES:
         raise RuntimeError("Graphify graph is too large for bounded local compaction")
     payload = _read_json_object(graph, "Graphify graph")
     _validate_graph_payload(payload)
     _pack_graph(payload, batch)
+    if whole:
+        # Imports of external packages point at nodes that no source defines. A
+        # patch must keep such links because their nodes can be in the full graph.
+        ids = {node["id"] for node in payload["nodes"]}
+        payload["links"] = [
+            edge for edge in payload["links"]
+            if edge["source"] in ids and edge["target"] in ids
+        ]
     _write_json_atomic(graph, payload, compact=True)
 
 
@@ -1596,7 +1617,7 @@ def _internal_local_update(arguments: list[str]) -> int:
             block_on_lock=True,
         )
         if updated:
-            _pack_import(root, batch)
+            _pack_import(root, batch, whole=True)
             _stamp_local_coverage(root, tuple(
                 node["source_file"] for node in batch.get("nodes", [])
                 if node.get("type") == "file" and node.get("source_file")

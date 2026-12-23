@@ -49,8 +49,8 @@ JSON output contains counts and bounded path samples by default. Use
 
 Routine AST maintenance reindexes only changed paths. A full local rebuild is
 reserved for a missing or invalid index. After Graphify writes the graph, the
-entry point applies lossless compact JSON serialization to keep generated size
-below the repository limits without dropping nodes or edges.
+entry point applies compact JSON serialization to keep generated size below the
+repository limits. It drops no nodes and only links whose endpoints do not exist.
 
 For numeric JSON snapshots under `docs/contracts/release/`, local navigation
 keeps only the highest version for each contract stem and schema role. Older
@@ -89,6 +89,7 @@ Tetra edits require a full compiler batch because references can cross files.
 The importer hashes case-sensitive symbol identities and retains public file and
 built-in anchors. It keeps parallel compiler references and shortens long graph
 IDs consistently in full and targeted updates. Use labels to find long symbols.
+A full update also drops links to undefined nodes, such as standard library imports.
 
 - The Tetra extractor uses `GRAPHIFY_TETRA_BIN`, then the bootstrapped `./tetra`,
   then `tetra` on `PATH`, then `go run ./cli/cmd/tetra` with a `go.work`.

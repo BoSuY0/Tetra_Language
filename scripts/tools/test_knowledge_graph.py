@@ -196,6 +196,29 @@ class KnowledgeGraphStateTest(unittest.TestCase):
         self.assertEqual([short], patch["hyperedges"][0]["members"])
         self.assertEqual(0.5, patch["links"][0]["weight"])
 
+    def test_hex_references_from_earlier_graphs_keep_their_target(self) -> None:
+        key = "long_module_" * 10
+        old = "g_" + hashlib.blake2b(key.encode(), digest_size=10).hexdigest()
+        graph = {"nodes": [{"id": key}], "links": [{"source": old, "target": old}]}
+        knowledge_graph._pack_graph(graph, {})
+        short = graph["nodes"][0]["id"]
+        self.assertLess(len(short), len(old))
+        self.assertEqual({"source": short, "target": short}, graph["links"][0])
+
+    def test_only_a_whole_import_drops_links_without_nodes(self) -> None:
+        payload = {
+            "nodes": [{"id": "a"}, {"id": "b"}],
+            "links": [{"source": "a", "target": "b"}, {"source": "a", "target": "go_pkg_fmt"}],
+        }
+        for whole, kept in ((True, ["b"]), (False, ["b", "go_pkg_fmt"])):
+            with self.subTest(whole=whole), tempfile.TemporaryDirectory() as directory:
+                graph = Path(directory) / "graphify-out/graph.json"
+                graph.parent.mkdir()
+                graph.write_text(json.dumps(payload))
+                knowledge_graph._pack_import(Path(directory), {}, whole=whole)
+                links = json.loads(graph.read_text())["links"]
+                self.assertEqual(kept, [edge["target"] for edge in links])
+
     def test_separates_freshness_renames_and_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
