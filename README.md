@@ -258,7 +258,7 @@ See the [documentation index](docs/README.md) and
     </tr>
     <tr>
       <td><span style="color:#0891b2"><strong>Standard library</strong></span></td>
-      <td>Expand practical <code>lib.core.*</code> helpers for IO, memory, collections, filesystem, net, HTTP, JSON, PostgreSQL wire frames, time, sync, and async.</td>
+      <td>Expand practical <code>lib.core.*</code> helpers for IO, memory, collections, filesystem, net, HTTP, JSON, time, sync, and async.</td>
       <td>stdlib docs, smoke examples, API docs validation.</td>
     </tr>
     <tr>

@@ -35,28 +35,10 @@ without replaying the last transaction.
 ## Job status
 
 This example also exposes a **versioned application protocol**, JS 2.1. It does not
-change the compiler ABI. The locked jobstatus package sends a bounded list of status
-records and returns a typed Summary or a Fault. The monitor handles only already
-authorized status pages. The gateway computes totals. It does not fetch tenant data,
-authenticate end users, or accept bearer credentials.
-
-Run from the repository root with a private compiler and work directory:
-
-```sh
-env PATH='' "$cc" build -O2 -I tetra-compiler -I . \
-    -o "$work/compose" tools/backend_workspace/compose.t4
-env PATH='' "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
-    -o "$work/mesh-test" testdata/selfhost/backend_mesh.t4
-env -i PATH='' "$work/mesh-test" "$cc" "$work" "$work/compose"
-```
-
-The executable example is [monitor.t4](../../services/tetra-api/monitor.t4). Create
-one client with `jobs.open()`. Call `jobs.activate(client, port)` before using
-`try jobs.report(client, page)`. Close it once with `jobs.close(client)`. Use a
-dedicated owner, outside the HTTP reactor. For a generated local island host, port zero
-uses its 64-byte request/reply pipes. The example harness relays whole frames, with a
-four-second outside deadline. On a failed pipe, tear down both ends. Positive ports
-select a loopback TLS gateway. There is no fallback to plaintext.
+change the compiler ABI. The caller sends a bounded list of status records and
+gets a count for each state. The caller must be authorized before it sends a page. The
+gateway computes totals. It does not fetch tenant data, authenticate end users, or accept
+bearer credentials. A client is not part of this example.
 
 - Call status_profile with schema 0x4a530201, feature mask 15 (record, string, list,
   result), two items, eight bytes per string and twelve words. Require 0x0f02080c
@@ -70,25 +52,6 @@ select a loopback TLS gateway. There is no fallback to plaintext.
   incompatible (-1) or malformed (-2) input. Never return transport errors as totals.
   Change the schema on any incompatible edit. A matching Eco history or package version
   alone cannot activate a peer.
-
-
-### Renew a test monitor
-
-The same native mesh test runs the renewal checks after the pipe and supervisor checks.
-Use an isolated directory with mode 0700. Stage node.pem, node.key, ca.pem and crl.pem
-as one generation while the monitor is idle. Call activate with the candidate port.
-The client checks the new material on a live read-only profile exchange before closing
-the previous context. A failed reload leaves that context available. Every report makes
-a fresh mutual TLS connection. If its original trust, CRL, or credential is no longer
-valid, a report fails. Do not keep using a generation known to be compromised. Close
-the client if its replacement cannot be installed. No automatic replay or downgrade.
-
-Roles use exact DNS SANs (control.mesh and gateway.mesh). The mesh disallows wildcard
-and subject-only matches using [OpenSSL](https://docs.openssl.org/3.6/man3/X509_check_host/).
-A gateway process reads its identity on start. Rotate a gateway by probing another
-process before switching, not by overwriting active files. The fixture uses system
-OpenSSL to issue one-day disposable certificates, expired controls and signed CRLs.
-It removes the test keys after the checks. Never use a real identity for this test.
 
 
 ## Change a service

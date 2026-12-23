@@ -11,7 +11,6 @@ uses host tools to build fixtures and check the programs.
 | Project | Local check |
 | --- | --- |
 | [tgrep](cli/tgrep/) | Native workers, matches across read blocks, and GDB source lines |
-| [tetra-api](services/tetra-api/) | Async listener, TLS/SCRAM PostgreSQL, JSON, and RSS |
 | [tetra-cluster](actors/tetra-cluster/) | Three actor nodes, typed messages, and failover |
 | [tetra-os-mini](os/tetra-os-mini/) | x86-64 and ARM64 serial output, interrupts, and allocation |
 | [tetra-linux-drv](drivers/tetra-linux-drv/) | kbuild, module lifecycle, ring I/O, UIO, and VFIO |

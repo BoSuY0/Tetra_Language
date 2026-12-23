@@ -50,17 +50,16 @@ remain owned by P20.
   for Vec, StringBuilder, HashMap, ByteBuffer, and ArenaBuffer planning used by
   P7 runtime evidence. This is not a promoted generic Tetra-source collection
   API.
-- `lib/core/postgres.tetra`: executable Tetra-source PostgreSQL startup,
-  Simple Query, Parse/Bind/Describe/Execute/Sync,
-  RowDescription/DataRow/CommandComplete/ReadyForQuery, Terminate, and endian
-  byte-buffer helpers used to grow the stdlib-facing DB surface.
 - `compiler/runtime/webrt`: HTTP server and TechEmpower endpoint handlers.
-- `benchmarks/techempower/tetra/native`: Tetra executable used by the local launcher and image.
+- `benchmarks/techempower/tetra/native`: Tetra executable for `/plaintext` and `/json`. Database
+  clients are separate packages, so it has no database endpoints.
 - `compiler/cmd/tetra-techempower`: deprecated Go server for historical comparisons.
 
 The backend API surface is summarized in `docs/user/backend_web_platform.md`.
 
 ## Endpoints
+
+The Go server has all six endpoints. The Tetra server has the first two.
 
 - `/plaintext`
 - `/json`
@@ -76,33 +75,22 @@ The local benchmark packaging lives in `benchmarks/techempower/tetra/`:
 - `benchmark_config.json`
 - `Dockerfile`
 - `docker-compose.yml`
-- `run-local.sh`
 - `run-bench.sh`
 - `run-full-local.sh`
 - `run-scram-local-bench.sh`
 - `setup-postgres.sql`
 - `README.md`
 
-Run the app from the repository root:
-
-```sh
-benchmarks/techempower/tetra/run-local.sh
-```
-
-The app expects a PostgreSQL instance with the TechEmpower `hello_world`
-schema, verified TLS 1.3, and SCRAM-SHA-256. Set `TETRA_TE_PG_PASSWORD` and
-see [the benchmark README](../../benchmarks/techempower/tetra/README.md) for
-the CA, host, worker, and pool settings.
-
-For a self-contained local six-endpoint run:
+Build and run the Tetra server as described in
+[the benchmark README](../../benchmarks/techempower/tetra/README.md). For a self-contained
+run of its two endpoints with Docker Compose:
 
 ```sh
 benchmarks/techempower/tetra/run-full-local.sh
 ```
 
-This starts PostgreSQL 16, initializes the `World` and `Fortune` tables from
-`setup-postgres.sql`, starts the Tetra benchmark app, and runs the benchmark
-harness without `--skip-db`.
+`run-scram-local-bench.sh` measures all six endpoints of the Go server. It starts its own
+PostgreSQL and fills the `World` and `Fortune` tables from `setup-postgres.sql`.
 
 Generate a local benchmark/stress report against a running server:
 
@@ -317,8 +305,7 @@ go test ./compiler/runtime/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzzt
 
 ## PostgreSQL Authentication
 
-The native benchmark requires verified TLS 1.3 and SCRAM-SHA-256. Its client
-does not attempt cleartext password authentication. The SCRAM client parses `AuthenticationSASL`,
+This section describes the client in `compiler/runtime/pgrt`. It parses `AuthenticationSASL`,
 `AuthenticationSASLContinue`, and `AuthenticationSASLFinal`, generates a secure
 nonce, computes the client proof with PBKDF2-HMAC-SHA-256, verifies the server
 signature before accepting startup completion, and rejects malformed messages,

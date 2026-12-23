@@ -1997,7 +1997,7 @@ streams checked input and response digests, all framing and every row of
 
 ### PostgreSQL boundaries and recovery
 
-The [client](../../lib/core/postgres/client.tetra) shares the unsigned length
+The client (since moved out of this repository) shares the unsigned length
 check between its TLS and buffered paths. The oracle independently checks
 consumption at header and payload EOF, short reads, type and exact bytes.
 `TestReadFrameRejectsMalformedLengths` uses a separate eight-byte limit.

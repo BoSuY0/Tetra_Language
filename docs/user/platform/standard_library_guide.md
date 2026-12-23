@@ -292,21 +292,6 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/files.tetra`
   - **Effects:** `alloc, io, mem`
 
-- **Need:** PostgreSQL protocol 3.0 over verified TLS
-  - **Import:** `import lib.core.postgres.client as client`
-  - **Example:** `examples/cli/stdlib/https_json_server.tetra`
-  - **Effects:** `io, link`
-
-- **Need:** PostgreSQL connection pooling
-  - **Import:** `import lib.core.postgres.pool as pool`
-  - **Example:** `examples/cli/stdlib/https_json_server.tetra`
-  - **Effects:** `io, link`
-
-- **Need:** PostgreSQL SCRAM-SHA-256 client messages (RFC 5802 and RFC 7677)
-  - **Import:** `import lib.core.postgres.scram as scram`
-  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
-  - **Effects:** `io`
-
 - **Need:** Bounded stdout and stderr capture
   - **Import:** `import lib.core.process.capture as capture`
   - **Example:** `examples/cli/stdlib/process.tetra`
@@ -639,11 +624,6 @@ generated docs run.
   - **Example:** `examples/cli/core/platform/core_networking_smoke.tetra`
   - **Effects:** none
 
-- **Need:** PostgreSQL wire-frame byte-buffer helpers
-  - **Import:** `import lib.core.postgres as pg`
-  - **Example:** `examples/cli/core/runtime/core_postgres_smoke.tetra`
-  - **Effects:** `mem`
-
 - **Need:** Explicit memory capability wrappers
   - **Import:** `import lib.core.memory as memory`
   - **Example:** `examples/cli/core/memory/core_memory_smoke.tetra`
@@ -797,13 +777,6 @@ Entries:
   - Example: `examples/cli/core/data/core_json_smoke.tetra`
   - Effects: `mem`
 
-- Need: PostgreSQL wire-frame byte-buffer helpers
-  - Import: `import lib.core.postgres as pg`
-  - Example: `examples/cli/core/runtime/core_postgres_smoke.tetra`,
-    `examples/cli/core/runtime/core_postgres_prepared_smoke.tetra`,
-    `examples/cli/core/runtime/core_postgres_result_smoke.tetra`
-  - Effects: `mem`
-
 - Need: Async helper functions
   - Import: `import lib.core.async as async`
   - Example: `examples/actors/async/core_async_smoke.tetra`
@@ -932,29 +905,10 @@ pipelined buffers, keep-alive policy, compact HTTP/1.1 response heads, and TechE
 plaintext/JSON responses. Response-head helpers return sentinels for non-three-digit status codes
 and negative Content-Length values rather than serializing malformed headers, and reject CR/LF
 header injection in reason text and response header values plus non-HTAB control-byte header values.
-`lib.core.postgres` is a stable executable helper surface for PostgreSQL startup, Simple Query,
-extended-query Parse/Bind/Describe/Execute/Sync,
-RowDescription/DataRow/CommandComplete/ReadyForQuery inspection, Terminate, and big-endian
-wire-frame byte buffers. Its bounded ASCII i32 parser returns `0` for malformed, missing, or
-out-of-range integer text while preserving `-2147483648` and `2147483647`; CommandComplete
-affected-row parsing uses the same i32 boundary policy and only returns counts from a trailing digit
-run. DataRow value helpers return sentinels when a positive advertised value length is not
-physically present in the caller-owned byte buffer. Frame total-length helpers also return sentinels
-when the typed frame length would overflow `Int`. Parse-frame helpers return sentinels when the
-parameter type OID count exceeds the signed i16 protocol range, and RowDescription/DataRow count
-readers return sentinels for high-bit signed i16 count fields. PostgreSQL C-string length and writer
-helpers return sentinels for embedded NUL bytes in startup, query, statement, or portal fields
-instead of truncating the wire payload. P19.3 additionally records bounded internal driver/pool
-evidence through `tetra.stdlib.postgresql.production_driver.v1` and a checked
-`p19.3_postgres_source_first` dry-run gate for DB single query, multiple queries, updates, and
-fortunes source rows. The closure links that source gate to checked local SCRAM/PostgreSQL reports
-accepted by `validate-techempower-report`. This does not promote a full source-level PostgreSQL
-driver API or measured speed comparison. It makes no official TechEmpower result claim, no
-production database benchmark claim, no external production database deployment claim, no C++/Rust
-parity claim, and no P20 performance matrix claim. `lib.core.json` is a stable executable
-byte-buffer helper surface for compact JSON response bodies. The runtime package used by backend
-services also has a generic deterministic JSON value parser/writer for objects, arrays, strings,
-numbers, booleans, and null.
+Database clients and service frameworks are separate packages. `lib.core.json` is a stable
+executable byte-buffer helper surface for compact JSON response bodies. The runtime package used by
+backend services also has a generic deterministic JSON value parser/writer for objects, arrays,
+strings, numbers, booleans, and null.
 
 ## Capability Unsafe Boundary Recipe
 
@@ -1365,10 +1319,9 @@ addresses with the system resolver.
 
 Use `lib.core.http.session` to send and receive HTTP/1.1 messages over TCP or TLS. Use
 `lib.core.json.codec` for JSON and `lib.core.json.stream` to read it from a `Reader`.
-`lib.core.postgres.client` opens TLS 1.3 sessions, authenticates with SCRAM-SHA-256, and executes
-parameterized queries. `lib.core.postgres.pool` reuses and resets sessions. Build the TLS examples
-with a system C linker and OpenSSL. See `examples/cli/stdlib/https_json_client.tetra` and
-`examples/cli/stdlib/https_json_server.tetra` for the client and server.
+Build the TLS examples with a system C linker and OpenSSL. See
+`examples/cli/stdlib/https_json_client.tetra` and `examples/cli/stdlib/https_json_server.tetra` for
+the client and server.
 
 For `lib.core.net`, loopback bind/connect ports must be in `0..65535`; `0` remains the
 ephemeral-port sentinel, while negative and above-range ports return `-1` before the runtime
