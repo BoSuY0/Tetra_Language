@@ -1,0 +1,102 @@
+# Tests that need the compiler of the checkout: suites, source tests, proofs, faults.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/unit/shift.t4
++ func doubled(n: Int) -> Int:
++     if n > 100:
++         return n + n
++     return n * 2
++
++ test "doubling keeps zero":
++     expect doubled(0) == 0
++
++ test "doubling small numbers":
++     expect doubled(21) == 42
+: repo/unit/suite.t4
++ func doubled(n: Int) -> Int:
++     if n < 3:
++         return n + n
++     return 2 * n
++
++ func unused(n: Int) -> Int:
++     return n + 1
++
++ func main() -> Int
++ uses io:
++     if doubled(2) != 4 || doubled(3) != 6:
++         return 1
++     print("PASS suite\n")
++     return 0
+: repo/unit/property.t4
++ module property
++
++ import runtime.host as host
++
++ func main() -> Int
++ uses io:
++     let end = host.read_args()
++     var at = host.next_arg(0)
++     while at < end:
++         let v = host.argument_view(at)
++         if v.len > 2:
++             return 1
++         at = host.next_arg(at)
++     return 0
+: repo/tools/native_verify/tests.entries
++ source unit/shift.t4
++     test doubling keeps zero
++     test doubling small numbers
++
++ suite small
++     program unit/suite.t4
++     inputs unit
++     pass suite
++
++ command version
++     run {tetra} version
++     evidence v1
+: setup.sh
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ cd $3
++ for index in library standard toolchain; do
++     cat tetra-compiler/runtime/$index.index
++     echo
++ done | sed 's/^+//' | sort -u | while read -r name; do
++     [ -f "$name" ] && echo "$name"
++ done | xargs -d '\n' cp --parents --reflink=auto -t $2/repo
++ cp --parents -r --reflink=auto tetra-compiler lib tools/native_assets $2/repo
++ cd $2/repo
+)
+% v "{verify} {dir}/store {dir}/repo"
+= source tests and suites use the compiler of the checkout
+. checkout
+: session
++ . ./setup.sh
++ $verify run unit small version
++ $verify run "doubling small numbers" --fresh
++ echo "// A remark." >>tetra-compiler/driver/lines.t4
++ $verify run small version
++ sed -i 's/n \* 2/n * 3/' unit/shift.t4
++ $verify run unit/shift.t4
++ echo "status $?"
++ echo "func broken(" >>unit/suite.t4
++ $verify run small
++ echo "func broken(" >>tetra-compiler/driver/lines.t4
++ $verify run version
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/.
+n 1 4 passed
+T 1 passed
+> same    small  equal compiler and program as in run
+> same    version  nothing that it read has changed
+T FAIL    unit/shift.t4#doubling small numbers
+T status 1
+T FAIL    small
+T does not build
+T FAIL    the compiler does not build from the copied sources
+T status 1
+%

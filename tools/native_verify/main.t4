@@ -1,206 +1,114 @@
-// Standalone Linux x64 source-suite coordinator. Never infer required work
-// from the compiler's output. Regression probes use the ordinary replay path.
+// The test core. It runs exactly the named tests of tests.entries on a private
+// copy of the current checkout. README.md describes the commands and the rules.
 module main
 
 import driver.document as doc
-import driver.graph as symbols
-import driver.outline as outline
-import driver.paths as pathutil
-import driver.sources as sources
-import driver.spelling as str
-import driver.toon_reader as toon
-import frontend.lexer as lex
-import lib.core.crypto.sha256 as sha
-import lib.core.json.codec as codec
-import lib.core.process as process
-import lib.core.process.capture as capture
-import lib.core.string.utf8 as utf8
-import lib.core.wire as wire
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as structured
+import lib.core.wire as w
 import lib.sys.linux as linux
 import link.image as bin
-import link.json as json
-import link.product as product
-import runtime.cases as cases
 import runtime.clock as clock
-import runtime.column as table
 import runtime.digest as digest
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
-import runtime.input_log as input_log
-import runtime.process as worker
+import runtime.process as process
 import runtime.stream as stream
-import runtime.supervised_capture as supervised
 
-const CAPACITY: Int = 4194305
-var keys: [32768]Int
-var paths: [32768]Int
-var indices: [32768]Int
-var labels: [32768]Int
-// Interned IDs are bounded by driver.spelling. Files are contiguous, so
-// the last file using each label suffices to detect same-file duplicates.
-var last_path: [1048577]Int
-var seen_key: [1048577]u8
-var total: Int
-var scratch: wire.Buffer
-var attempt: Int
-var jobs: Int = 1
-var snapshot: Int
-var compiler: Int
-var plan: Int
-var listed: Int
-var cache: Bool
-var repeats: Int = 1
-var trial: Int
-var exits: [32768]u8
-var original: [655360]u8
-var changed: Bool
-var mixed: Bool
-
-func reject(message: borrow String) -> Int
+func usage() -> Int
 uses io:
-    stream.write(2, wire.text_view(message))
-    stream.write(2, wire.text_view("\n"))
-    linux.syscall1(231u64, 2u64)
-    return 2
-
-func mismatch(row: Int, reason: borrow String) -> Int
-uses io:
-    if row < total:
-        stream.write(2, str.text(keys[row]))
-        stream.write(2, wire.text_view(" "))
-        stream.write(2, str.text(paths[row]))
-        stream.write(2, wire.text_view(": "))
-    return reject(reason)
-
-func decode(d: borrow doc.Document, at: Int) -> Int
-uses io:
-    let size = doc.decode(d, at, scratch, 0)
-    let value = wire.view(scratch, 0, size)
-    if size <= 0 || !wire.no_nul(value):
-        return reject("expected a nonempty JSON string")
-    return str.intern(value)
-
-// The CLI decoder terminates its process on syntax errors. Keep that
-// boundary separate from the valid, failing test verdict (status 1).
-func convert(d: inout doc.Document, n: Int) -> Int
-uses io:
-    let fd = worker.memory()
-    defer:
-        linux.close(fd as i64)
-    let pid = worker.fork()
-    if pid == 0:
-        let input = str.intern(wire.view(d.body, 0, n))
-        let value = toon.input(input, str.literal("toon"))
-        stream.write(fd, str.text(value))
-        linux.syscall1(231u64, 0u64)
-    if worker.wait(pid, true) != 0 || linux.lseek(fd as i64, 0i64, 0) != 0i64:
-        return reject("invalid TOON document")
-    return files.contents(fd, d.body)
-
-func read(d: inout doc.Document, path: wire.View) -> Int
-uses io:
-    var n = files.read(-100, path, d.body)
-    if n > 0 && files.ends(path, ".toon"):
-        n = convert(d, n)
-    if n <= 0 || doc.parse(d, n) != 0:
-        stream.write(2, path)
-        return reject(": missing, invalid or oversized document")
-    return n
-
-// The required registry is a repository input. Reject aliases in any
-// parent component, just as for a declared fixture or generator.
-func source_registry(d: inout doc.Document) -> Int
-uses io:
-    let path = wire.text_view("tools/native_verify/cases.json")
-    let data = source_content(path, d.body)
-    if data.len <= 0 || doc.parse(d, data.len) != 0:
-        return reject("tools/native_verify/cases.json: missing, invalid or oversized document")
-    return registry(d)
-
-// Registry rows are [durable key, original ordinal, path, decoded name].
-func registry(d: borrow doc.Document) -> Int
-uses io:
-    let root = doc.token(d, 0)
-    if root.kind != codec.ARRAY || root.next <= 1:
-        return reject("expected a nonempty registry")
-    var at = 1
-    while at < root.next:
-        let row = doc.token(d, at)
-        if row.kind != codec.ARRAY || row.next != at + 5 || total == 32768:
-            return reject("invalid registry row")
-        let key = decode(d, at + 1)
-        let number = doc.token(d, at + 2)
-        var index = 0
-        if number.kind != codec.NUMBER:
-            return reject("missing declaration ordinal")
-        var i = number.start
-        while i < number.end:
-            let digit = wire.byte_at(d.body, i) - 48
-            if digit < 0 || digit > 9 || index > (2147483647 - digit) / 10:
-                return reject("invalid declaration ordinal")
-            index = index * 10 + digit
-            i += 1
-        let path = decode(d, at + 3)
-        let label = decode(d, at + 4)
-        if total > 0:
-            let last = total - 1
-            if str.compare(paths[last], path) > 0 || paths[last] == path && indices[last] >= index:
-                return reject("unsorted or repeated declaration")
-        if seen_key[key] != 0u8 || last_path[label] == path:
-            return reject("duplicate key or source case name")
-        seen_key[key] = 1u8
-        last_path[label] = path
-        keys[total] = key
-        paths[total] = path
-        indices[total] = index
-        labels[total] = label
-        total += 1
-        at = row.next
-    return total
+    print("usage: scripts/verify COMMAND\n")
+    print("  run SELECTOR... [options]     run exactly these tests\n")
+    print("      --affected [--base=REF]   the tests that the change reaches\n")
+    print("      --plan                    only show the selection and its time\n")
+    print("      --budget=120s --jobs=4 --repeat=N --fail-fast --quiet --jsonl\n")
+    print("      --fresh                   use no recorded pass and join no equal run\n")
+    print("      --tier=light|normal|deep|exact\n")
+    print("      --own PATH                the last green image plus only these paths\n")
+    print("      --commit=REF              the files of a commit\n")
+    print("      --no-wait, --run=RUN      leave a run alone; wait for it later\n")
+    print("      --mutate                  small faults in the changed lines afterwards\n")
+    print("  list [SELECTOR] [--check] [--base=REF]\n")
+    print("  show RUN|last [--failures] [--jsonl]\n")
+    print("  history [TEST] | rank | reuse | images | clean\n")
+    print("  repro RUN [TEST]              recorded failures on their recorded files\n")
+    print("  bisect TEST GOOD [... BAD]    the first failing commit or run\n")
+    print("  watch SELECTOR...             run again after every save\n")
+    print("  explain FILE[:FUNCTION]       the tests that reach it\n")
+    print("  coverage TEST                 record the functions that a test executes\n")
+    print("  mutate FILE TEST... [--max-mutants=N] [--detection-matrix]\n")
+    print("  property PROGRAM [seed=N] [cases=N]\n")
+    print("  restamp --plan                stale indexes, pins and seed digests\n")
+    print("  full --approved [--cold [--restart] [--allow-long]] [--mutants]\n")
+    print("  accept-commit RUN [--tree REF] [--release]\n")
+    print("SELECTOR: test ID, file, directory, source test label, group:NAME, or\n")
+    print("  ./package/TestName for a legacy Go test\n")
+    print("exit: 0 passed, 1 a test failed, 2 incomplete, 3 still running,\n")
+    print("  4 refused before start\n")
+    return 0
 
 func main() -> Int
 uses io, link:
-    str.start()
-    scratch = wire.allocate(CAPACITY)
-    var d = doc.allocate(CAPACITY)
-    defer:
-        doc.close(d)
-        wire.close(scratch)
+    files.standard()
+    s.start()
     let end = host.read_args()
-    let action = host.next_arg(0)
+    let home = host.next_arg(0)
+    let place = host.next_arg(home)
+    root = s.intern(host.argument_view(home))
+    checkout = s.intern(host.argument_view(place))
+    files.close(folder(root))
+    let action = host.next_arg(place)
     let first = host.next_arg(action)
-    if host.argument(action, "inspect-report") && first < end && host.next_arg(first) == end:
-        read(d, host.argument_view(first))
-        return inspect_report(d)
-    if host.argument(action, "check-source"):
-        return check_source(d, first, end)
-    if host.argument(action, "check-generated"):
-        return check_generated(d, first, end)
-    if first < end && host.argument(action, "check"):
-        let list = host.next_arg(first)
-        let report = host.next_arg(list)
-        if report < end && host.next_arg(report) == end:
-            read(d, host.argument_view(first))
-            registry(d)
-            read(d, host.argument_view(list))
-            inventory(d)
-            read(d, host.argument_view(report))
-            return verdict(d)
-    if host.argument(action, "source-gate") || host.argument(action, "run"):
-        return run(d, first, end, 0)
-    if first < end && host.argument(action, "repro") && !host.argument(first, ""):
-        return run(d, host.next_arg(first), end, str.intern(host.argument_view(first)))
-    if host.argument(action, "history") && host.next_arg(first) == end:
-        return history(d, first, end)
+    if action >= end || host.argument(action, "help") || host.argument(action, "--help"):
+        usage()
+        if action >= end:
+            return 4
+        return 0
+    if host.argument(action, "self-test"):
+        return self_test()
+    if host.argument(action, "show"):
+        return show_command(first, end)
+    if host.argument(action, "list"):
+        return list_command(first, end)
+    if host.argument(action, "accept-commit"):
+        return accept_commit(first, end)
+    parse_options(first, end)
+    if host.argument(action, "run"):
+        return run_command(false)
+    if host.argument(action, "full"):
+        if !options.approved:
+            return refuse("a complete run needs the owner's permission: full --approved", 0)
+        return run_command(true)
+    if host.argument(action, "history"):
+        if selector_count == 0:
+            return history(30)
+        return test_history(selectors[0])
+    if host.argument(action, "rank"):
+        return rank()
+    if host.argument(action, "reuse"):
+        return reuse()
+    if host.argument(action, "images"):
+        return show_images()
+    if host.argument(action, "clean"):
+        return clean_store(true) * 0
+    if host.argument(action, "repro"):
+        return repro_command()
     if host.argument(action, "bisect"):
-        return bisect(d, first, end)
-    if host.argument(action, "retention"):
-        return retention(d, first, end)
-    if host.argument(action, "property"):
-        return property(d, first, end)
+        return bisect_command()
+    if host.argument(action, "watch"):
+        return watch_command(first, end)
+    if host.argument(action, "explain") && selector_count == 1:
+        return explain(selectors[0])
+    if host.argument(action, "coverage"):
+        return coverage_command()
     if host.argument(action, "mutate"):
-        return mutate(d, first, end)
-    if host.argument(action, "performance"):
-        return performance(d, first, end)
-    return reject("expected a verification action, source-gate, check-source or inspect-report")
+        return mutate_command()
+    if host.argument(action, "property"):
+        return property_command()
+    if host.argument(action, "restamp"):
+        return restamp()
+    return refuse("unknown command; see scripts/verify help",
+        s.intern(host.argument_view(action)))

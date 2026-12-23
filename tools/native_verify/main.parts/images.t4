@@ -1,0 +1,366 @@
+module main
+
+// Complete runs, retained images and the cleanup of old records.
+func campaign_file() -> Int
+uses io:
+    return s.join(root, "/campaign/", place_name())
+
+func anchor_file() -> Int
+uses io:
+    return s.join(root, "/anchor/", place_name())
+
+func file_age(path: Int) -> Int
+uses io:
+    if !stat_at(-100, path):
+        return 0
+    return ((clock.wall() - modified()) / 3600000000000i64) as Int
+
+// A cold run uses no earlier pass. After an interruption or a fix it continues:
+// passes since its first run still count, if their inputs are unchanged.
+func open_campaign() -> Int
+uses io:
+    let path = campaign_file()
+    let at = bin.pos()
+    if options.cold:
+        if exists(path) && !options.restart:
+            campaign = paths.bounded(path, 256)
+            bin.raw("continuing the complete run that started as ")
+            s.emit(campaign)
+            bin.byte0(10)
+            flush(1, at)
+        return campaign
+    let anchor = anchor_file()
+    if !exists(anchor):
+        refuse("a complete run needs one cold run first: full --cold --approved", 0)
+    bin.raw("last complete cold run: ")
+    s.emit(paths.bounded(anchor, 256))
+    bin.raw(", ")
+    bin.number(file_age(anchor))
+    bin.raw(" h ago\n")
+    flush(1, at)
+    return 0
+
+func start_campaign() -> Int
+uses io:
+    if !options.everything || !options.cold || campaign != 0:
+        return campaign
+    let path = campaign_file()
+    files.close(folder(paths.parent(path)))
+    publish(path, s.text(run_name))
+    campaign = run_name
+    return campaign
+
+func close_campaign(code: Int) -> Int
+uses io:
+    if !options.cold || tally[FAILED] + tally[INCOMPLETE] != 0:
+        return code
+    let path = anchor_file()
+    if exists(path):
+        previous_anchor = paths.bounded(path, 256)
+    files.close(folder(paths.parent(path)))
+    publish(path, s.text(run_name))
+    unlink_at(-100, campaign_file(), false)
+    return code
+
+// In a run that uses proofs, a random part of the proven tests runs anyway.
+func audited(row: Int) -> Bool
+uses io:
+    if !options.everything || options.cold || estimate(row) > 10000:
+        return false
+    let draw = s.text(hash(s.text(s.join(run_name, " ", names[row]))))
+    return w.view_byte(draw, 0) == 48
+
+const IMAGES: Int = 24
+
+var protected: [1048577]u8
+var owners: [4]Int
+var green_of: [4]Int
+var red_of: [4]Int
+
+// Keep the newest passing and failing image of the four most recent owners and
+// the images of complete runs. Other images follow the count limit.
+func protect_images() -> Int
+uses io:
+    list_runs()
+    var count = 0
+    var i = run_count
+    while i > 0:
+        i -= 1
+        let id = run_ids[i]
+        let who = run_field(id, "owner ")
+        let image0 = run_field(id, "image ")
+        if who == 0 || image0 == 0:
+            continue
+        if starts(run_field(id, "kind "), "full") || run_field(id, "keep ") != 0:
+            protected[image0] = 1u8
+        var k = 0
+        while k < count && owners[k] != who:
+            k += 1
+        if k == count:
+            if count == 4:
+                continue
+            owners[k] = who
+            count += 1
+        let code = run_status(id)
+        if code == 0 && green_of[k] == 0:
+            green_of[k] = image0
+            protected[image0] = 1u8
+        if code == 1 && red_of[k] == 0:
+            red_of[k] = image0
+            protected[image0] = 1u8
+    return count
+
+func show_images() -> Int
+uses io:
+    protect_images()
+    stale_count = 0
+    list_ages(cat(root, "/images"), 0)
+    sort_ages()
+    let at = bin.pos()
+    for i in 0..<stale_count:
+        let id = paths.leaf(stale_path[i])
+        s.emit(short_hash(id, 16))
+        bin.raw("  ")
+        bin.number(file_age(stale_path[i]))
+        bin.raw(" h")
+        if protected[id] != 0u8:
+            bin.raw("  protected")
+        for k in 0..<run_count:
+            if run_field(run_ids[k], "image ") == id:
+                bin.raw("  ")
+                s.emit(run_ids[k])
+                bin.raw(" ")
+                bin.raw(status_text(run_status(run_ids[k])))
+        bin.byte0(10)
+    bin.number(stale_count)
+    bin.raw(" images, ")
+    bin.number(free_mib(root) / 1024)
+    bin.raw(" GiB free\n")
+    flush(1, at)
+    return 0
+
+// Remove what no reader needs. A running test core keeps the store shared, so
+// the cleaner works only when it is alone. It runs at most once per hour.
+func clean_store(now: Bool) -> Int
+uses io:
+    let mark = cat(root, "/cleaned")
+    if !now && exists(mark) && clock.wall() - modified_of(mark) < 3600000000000i64:
+        return 0
+    if lock(cat(root, "/store.lock"), false, false) < 0:
+        return 0
+    create_file(mark, w.text_view("\n"))
+    protect_images()
+    stale_count = 0
+    list_ages(cat(root, "/images"), 0)
+    sort_ages()
+    // Short of space, only protected images stay.
+    var limit = IMAGES
+    if free_mib(root) < 61440:
+        limit = 1
+    for i in 0..<stale_count:
+        let id = paths.leaf(stale_path[i])
+        if i >= limit && protected[id] == 0u8:
+            unlink_at(-100, stale_path[i], false)
+    sweep_blobs()
+    list_runs()
+    for k in 0..<(run_count - 200):
+        remove_tree(-100, s.join(root, "/runs/", run_ids[k]), 0)
+    keep_newest("/cc", 8, 30i64)
+    keep_newest("/active", 256, 7i64)
+    expire("/proof", 30i64)
+    return expire("/map", 30i64)
+
+func modified_of(path: Int) -> i64
+uses io:
+    if !stat_at(-100, path):
+        return 0i64
+    return modified()
+
+func sweep_blobs() -> Int
+uses io:
+    let dir = files.directory(-100, s.text(cat(root, "/images")), false)
+    if dir < 0:
+        return 0
+    entries.start(0)
+    while entries.advance(dir, 0):
+        var data = load(image_file(s.intern(entries.name(0))))
+        let all = w.view(data, 0, loaded)
+        var at = 0
+        while at < all.len:
+            let end = lines.end(all, at)
+            var i = at
+            let line = paths.slice(all, 0, end)
+            column(line, i)
+            if i < end:
+                protected[s.intern(column(line, i))] = 1u8
+            at = end + 1
+        w.close(data)
+    files.close(dir)
+    var removed = 0
+    for high in 0..<256:
+        let digits = w.text_view("0123456789abcdef")
+        let at0 = bin.pos()
+        bin.byte0(w.view_byte(digits, high / 16))
+        bin.byte0(w.view_byte(digits, high % 16))
+        let home = s.join(root, "/blob/", s.capture(at0))
+        let fd = files.directory(-100, s.text(home), false)
+        if fd < 0:
+            continue
+        entries.start(0)
+        while entries.advance(fd, 0):
+            let id = s.intern(entries.name(0))
+            if protected[id] == 0u8 && unlink_at(fd, id, false):
+                removed += 1
+        files.close(fd)
+    return removed
+
+// Does a finished complete run describe exactly the files of the Git index, or
+// of the tree of another commit?
+func accept_commit(first: Int, end: Int) -> Int
+uses io:
+    var run0 = 0
+    var release = false
+    var ref = 0
+    var at = first
+    while at < end:
+        let id = s.intern(host.argument_view(at))
+        at = host.next_arg(at)
+        if s.is(id, "--release"):
+            release = true
+        else if starts(id, "--tree="):
+            ref = rest(id, 7)
+        else if s.is(id, "--tree") && at < end:
+            ref = s.intern(host.argument_view(at))
+            at = host.next_arg(at)
+        else if starts(id, "--") || run0 != 0:
+            refuse("usage: accept-commit RUN [--tree REF] [--release]", id)
+        else:
+            run0 = id
+    if run0 == 0:
+        refuse("usage: accept-commit RUN [--tree REF] [--release]", 0)
+    run0 = resolve_run(run0)
+    let kind = run_field(run0, "kind ")
+    if run_status(run0) != 0 && run_status(run0) != 2 || !starts(kind, "full"):
+        refuse("only a finished complete run can accept a commit", run0)
+    if release && (!s.is(kind, "full cold") || run_status(run0) != 0):
+        refuse("a release needs a cold run in which every test passed", run0)
+    let wanted = image_of(run0)
+    open_slot()
+    if ref != 0:
+        capture_commit(ref)
+    else:
+        capture_staged()
+    if image_digest == wanted:
+        print("accepted: the run tested exactly these files\n")
+        return 0
+    for i in 0..<item_count:
+        old_row[item_path[i]] = i + 1
+    var differences = 0
+    var data = load(image_file(wanted))
+    let all = w.view(data, 0, loaded)
+    let mark = bin.pos()
+    var from = 0
+    while from < all.len:
+        let stop = lines.end(all, from)
+        let line = paths.slice(all, from, stop)
+        from = stop + 1
+        var i = 0
+        column(line, i)
+        let content = s.intern(column(line, i))
+        let path = s.intern(paths.slice(line, i, line.len))
+        if path == 0:
+            continue
+        let now = old_row[path] - 1
+        old_row[path] = 0
+        if now >= 0 && item_hash[now] == content:
+            continue
+        differences += 1
+        if differences <= 8:
+            bin.raw("  ")
+            s.emit(path)
+            bin.byte0(10)
+    for k in 0..<item_count:
+        if old_row[item_path[k]] != 0:
+            differences += 1
+            if differences <= 8:
+                bin.raw("  ")
+                s.emit(item_path[k])
+                bin.byte0(10)
+    let list = s.capture(mark)
+    bin.raw("refused: ")
+    bin.number(differences)
+    bin.raw(" file(s) differ from the tested image:\n")
+    s.emit(list)
+    flush(1, mark)
+    return 1
+
+// The staged files, without touching the index of the checkout.
+func capture_staged() -> Int
+uses io:
+    let home = cat(slot, "/staged")
+    remove_tree(-100, cat(home, "/tree"), 0)
+    files.close(folder(cat(home, "/tree")))
+    if !git():
+        refuse("this needs a Git checkout", checkout)
+    option("checkout-index")
+    option("-a")
+    option("-f")
+    arg(s.join(lit("--prefix="), "", cat(home, "/tree/")))
+    if git_output("/git.tree") == 0:
+        broken("cannot read the staged files", 0)
+    git()
+    option("ls-files")
+    option("-z")
+    let list = git_output("/git.names")
+    base = cat(home, "/base")
+    return capture(cat(home, "/tree"), list)
+
+// Rows that a commit added, removed or changed, compared with the current table.
+func roster(ref: Int) -> Int
+uses io:
+    git()
+    option("show")
+    arg(cat(commit_id_kept(ref), ":tools/native_verify/tests.entries"))
+    let out = git_output("/git.table")
+    if out == 0:
+        refuse("this commit has no test registry", ref)
+    for row in 0..<tests:
+        if runnable(row):
+            roster_now[names[row]] = definition(row)
+    var current: Int = tests
+    for i in 0..<current:
+        kept_names[i] = 0
+        if runnable(i):
+            kept_names[i] = names[i]
+        by_name[names[i]] = 0
+    tests = 0
+    family_count = 0
+    load_registry(out)
+    let at = bin.pos()
+    var same = 0
+    for k in 0..<tests:
+        if !runnable(k):
+            continue
+        roster_then[names[k]] = 1u8
+        if roster_now[names[k]] == 0:
+            bin.raw("removed  ")
+        else if roster_now[names[k]] != definition(k):
+            bin.raw("changed  ")
+        else:
+            same += 1
+            continue
+        s.emit(names[k])
+        bin.byte0(10)
+    for m in 0..<current:
+        if kept_names[m] != 0 && roster_then[kept_names[m]] == 0u8:
+            bin.raw("added    ")
+            s.emit(kept_names[m])
+            bin.byte0(10)
+    bin.number(same)
+    bin.raw(" tests unchanged\n")
+    flush(1, at)
+    return 0
+
+var kept_names: [8192]Int
+var roster_now: [1048577]Int
+var roster_then: [1048577]u8

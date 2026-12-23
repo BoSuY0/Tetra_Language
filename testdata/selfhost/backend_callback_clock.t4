@@ -26,5 +26,9 @@ uses io, runtime:
 
 func main() -> Int
 uses capability, io, runtime:
+    var status = 0
     unsafe:
-        return invoke(actions(), core.cap_io())
+        status = invoke(actions(), core.cap_io())
+    if status == 0:
+        print("PASS retired callbacks and the reactor clock use distinct words\n")
+    return status

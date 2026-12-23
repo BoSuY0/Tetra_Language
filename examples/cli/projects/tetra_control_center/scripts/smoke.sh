@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO_ROOT="$(cd "$PROJECT_ROOT/../../.." && pwd)"
+REPO_ROOT="$(cd "$PROJECT_ROOT/../../../.." && pwd)"
 BUILD_DIR="$PROJECT_ROOT/build"
 PORT="${TCC_SMOKE_PORT:-8766}"
 AUDIT_LOG="${TCC_SMOKE_AUDIT:-/tmp/tetra-control-center-smoke-audit.jsonl}"

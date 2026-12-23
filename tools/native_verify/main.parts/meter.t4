@@ -1,0 +1,102 @@
+module main
+
+// Kernel accounting and complete cleanup of one test. Without a delegated control
+// test_group the CPU time and the largest process come from the resource usage.
+var test_group: Int
+var used_cpu: Int
+var used_memory: Int
+var used_swap: Int
+
+// The application slice of the user manager, if this process can create groups there.
+func open_group(number: Int) -> Int
+uses io:
+    test_group = 0
+    let own = paths.bounded(lit("/proc/self/cgroup"), 4096)
+    let v = s.text(own)
+    let mark = find(v, w.text_view(".service/app.slice/"), 0)
+    if !starts(own, "0::") || mark < 0:
+        return 0
+    let slice = s.intern(paths.slice(v, 3, mark + 18))
+    let name = s.join(s.join(lit("/tetra-verify-"), "", run_name), "-", decimal(number as i64))
+    let path = s.join(s.join(lit("/sys/fs/cgroup"), "", slice), "", name)
+    make_parents(-100, cat(path, "/"))
+    if exists(cat(path, "/cgroup.procs")):
+        test_group = path
+    return test_group
+
+func write_control(path: Int, text: borrow String) -> Bool
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 1, 0)
+    if fd < 0:
+        return false
+    let ok = stream.send(fd, w.text_view(text))
+    files.close(fd)
+    return ok
+
+func group_number(leaf: borrow String) -> i64
+uses io:
+    let text = paths.bounded(cat(test_group, leaf), 4096)
+    let v = s.text(text)
+    var at = 0
+    // cpu.stat starts with "usage_usec N". The other files hold one number.
+    if starts(text, "usage_usec "):
+        at = 11
+    let n = parsed(paths.slice(v, at, lines.end(v, 0)))
+    if n < 0i64:
+        return 0i64
+    return n
+
+// Stop everything in the test_group, read its totals and remove it.
+func close_group() -> Int
+uses io:
+    if test_group == 0:
+        used_cpu = 0
+        used_memory = 0
+        unsafe:
+            // Totals of all reaped children.
+            linux.syscall2(98u64, -1i64 as u64, totals.ptr as u64)
+        used_cpu = ((totals[0] + totals[2]) * 1000i64 + (totals[1] + totals[3]) / 1000i64) as Int
+        used_memory = (totals[4] / 1024i64) as Int
+        return 0
+    write_control(cat(test_group, "/cgroup.kill"), "1")
+    used_cpu = (group_number("/cpu.stat") / 1000i64) as Int
+    used_memory = (group_number("/memory.peak") / 1048576i64) as Int
+    if exists(cat(test_group, "/memory.swap.peak")):
+        used_swap = (group_number("/memory.swap.peak") / 1048576i64) as Int
+    var tries = 0
+    while !unlink_at(-100, test_group, true) && tries < 200:
+        stop_children()
+        pause_ms(5)
+        tries += 1
+    let left = exists(test_group)
+    test_group = 0
+    if left:
+        return 1
+    return 0
+
+func available_mib() -> Int
+uses io:
+    let v = s.text(paths.bounded(lit("/proc/meminfo"), 65536))
+    let at = find(v, w.text_view("MemAvailable:"), 0)
+    if at < 0:
+        return 0
+    var i = at + 13
+    return (parsed(s.text(word(v, i))) / 1024i64) as Int
+
+func free_mib(path: Int) -> Int
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        if linux.syscall2(137u64, name.data as u64, totals.ptr as u64) != 0i64:
+            return 0
+    // Block size and available blocks of struct statfs.
+    return (totals[4] * totals[1] / 1048576i64) as Int
+
+// Conditions that would turn every result into noise, each with its remedy.
+func preflight() -> Int
+uses io:
+    if free_mib(root) < 8192:
+        refuse("less than 8 GiB is free; free space on the file system of", root)
+    if available_mib() < 2048:
+        refuse("less than 2 GiB of memory is available; close other programs", 0)
+    return 0

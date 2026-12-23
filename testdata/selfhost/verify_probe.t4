@@ -1,0 +1,123 @@
+// A small test program for the checks of the test core. Its first argument
+// selects a result, or an effect that the core must see.
+module verify_probe
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+func pause(ms: Int) -> Int
+uses io:
+    unsafe:
+        linux.syscall3(7u64, 0u64, 0u64, ms as u64)
+    return 0
+
+func number(v: w.View) -> Int:
+    var n = 0
+    for i in 0..<v.len:
+        n = n * 10 + w.view_byte(v, i) - 48
+    return n
+
+// The two records of a complete suite, or one kind of damage.
+func records(mode: w.View) -> Int
+uses io:
+    if files.equal(mode, "empty"):
+        return 0
+    if files.equal(mode, "failed"):
+        print("FAIL one\nPASS two\n")
+        return 0
+    if files.equal(mode, "renamed"):
+        print("PASS other\nPASS two\n")
+        return 0
+    print("PASS one\n")
+    if files.equal(mode, "partial"):
+        return 0
+    if files.equal(mode, "cut"):
+        print("PASS two")
+        return 0
+    if files.equal(mode, "repeated"):
+        print("PASS one\n")
+    print("PASS two\n")
+    if files.equal(mode, "extra"):
+        print("PASS three\n")
+    if files.equal(mode, "status"):
+        return 1
+    if files.equal(mode, "crash"):
+        linux.syscall2(62u64, linux.syscall0(39u64) as u64, 11u64)
+    while files.equal(mode, "hang"):
+        linux.syscall0(34u64)
+    return 0
+
+func save(path: Int, text: Int) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 1089, 384)
+    if fd < 0:
+        return host.fail("cannot write")
+    stream.send(fd, s.text(text))
+    return files.close(fd)
+
+// A child in its own session that outlives the test. It writes after a while.
+func orphan(path: Int) -> Int
+uses io:
+    if linux.syscall0(57u64) == 0i64:
+        linux.syscall0(112u64)
+        for fd in 0..<3:
+            linux.syscall1(3u64, fd as u64)
+        pause(1500)
+        save(path, s.literal("survived\n"))
+        linux.syscall1(231u64, 0u64)
+    print("PASS orphan\n")
+    return 0
+
+func main() -> Int
+uses io:
+    s.start()
+    let end = host.read_args()
+    let at = host.next_arg(0)
+    let mode = host.argument_view(at)
+    var next = host.next_arg(at)
+    var name = 0
+    if next < end:
+        name = s.intern(host.argument_view(next))
+        next = host.next_arg(next)
+    var extra = 0
+    if next < end:
+        extra = s.intern(host.argument_view(next))
+    if files.equal(mode, "read"):
+        // Passes while the first word of the file is good.
+        let text = s.text(paths.read(name))
+        stream.write(1, text)
+        if !lines.prefix(text, "good"):
+            return 1
+        return 0
+    if files.equal(mode, "absent"):
+        return paths.kind(name)
+    if files.equal(mode, "write"):
+        save(name, s.literal("changed\n"))
+        print("PASS write\n")
+        return 0
+    if files.equal(mode, "orphan"):
+        return orphan(name)
+    if files.equal(mode, "say"):
+        stream.write(1, s.text(name))
+        print("\n")
+        return 0
+    if files.equal(mode, "sleep"):
+        pause(number(s.text(name)))
+        if extra != 0:
+            save(extra, s.literal("x"))
+        print("PASS sleep\n")
+        return 0
+    if files.equal(mode, "memory"):
+        var data = w.allocate(67108864)
+        for i in 0..<16384:
+            w.put_byte(data, i * 4096, 1u8)
+        w.close(data)
+        print("PASS memory\n")
+        return 0
+    return records(mode)

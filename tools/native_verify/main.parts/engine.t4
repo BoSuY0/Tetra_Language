@@ -1,0 +1,524 @@
+module main
+
+struct Options:
+    jobs: Int
+    budget: Int
+    repeat: Int
+    max_mutants: Int
+    mutation_time: Int
+    new_test_budget: Int
+    tier: Int
+    own: Int
+    // A retained run or a commit to test in place of the checkout.
+    image: Int
+    commit: Int
+    // The commit that --affected and the closing report compare with.
+    since: Int
+    wait_for: Int
+    fail_fast: Bool
+    fresh: Bool
+    affected: Bool
+    approved: Bool
+    quiet: Bool
+    jsonl: Bool
+    no_wait: Bool
+    plan_only: Bool
+    retain_pass: Bool
+    drop_pass: Bool
+    untraced: Bool
+    graph: Bool
+    mutate: Bool
+    matrix: Bool
+    everything: Bool
+    cold: Bool
+    restart: Bool
+    allow_long: Bool
+
+var options: Options
+var machine_slots: Int = 8
+var plan: [8192]Int
+var planned: Int
+var jobs: Int
+var job_from: [8192]Int
+var job_to: [8192]Int
+var job_done: [8192]u8
+var job_cost: [8192]Int
+var verdicts: [8192]u8
+var tally: [5]Int
+// Tests without a run that the caller named, or that miss a tool. The others have
+// an approved reason, such as a tier or an optional host program.
+var blocked: Int
+var worker_pid: [64]Int
+var worker_job: [64]Int
+var first_failure: Bool
+var results_file: Int
+var guard: Int
+var deadline: i64
+var stopping: Int
+var cost_of: [1048577]Int
+
+// Measured times of earlier runs, in milliseconds. The last row of a test counts.
+func load_costs() -> Int
+uses io:
+    var data = load(cat(root, "/costs"))
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        var i = at
+        let line = paths.slice(all, 0, end)
+        let ms = parsed(column(line, i))
+        let name = s.intern(paths.slice(line, i, end))
+        if ms >= 0i64 && i <= end:
+            cost_of[name] = ms as Int + 1
+        at = end + 1
+    return at
+
+func save_costs() -> Int
+uses io:
+    let path = cat(root, "/costs")
+    let held = lock(cat(root, "/costs.lock"), false, true)
+    load_costs()
+    let at = bin.pos()
+    for i in 0..<planned:
+        let row = plan[i]
+        if fresh_cost[row] != 0:
+            cost_of[names[row]] = fresh_cost[row]
+    var data = load(path)
+    let all = w.view(data, 0, loaded)
+    var line_at = 0
+    while line_at < all.len:
+        let end = lines.end(all, line_at)
+        var i = line_at
+        column(paths.slice(all, 0, end), i)
+        let name = s.intern(paths.slice(all, i, end))
+        if name != 0 && cost_of[name] > 0:
+            cost_row(name)
+        line_at = end + 1
+    w.close(data)
+    for i in 0..<planned:
+        if cost_of[names[plan[i]]] > 0:
+            cost_row(names[plan[i]])
+    publish(path, bin.tail(at))
+    bin.rewind(at)
+    return files.close(held)
+
+func cost_row(name: Int) -> Int
+uses io:
+    bin.number(cost_of[name] - 1)
+    tab()
+    s.emit(name)
+    // Each name is written once.
+    cost_of[name] = 0 - cost_of[name]
+    return bin.byte0(10)
+
+var fresh_cost: [8192]Int
+
+// An unknown test counts as thirty seconds, or its time limit if that is shorter.
+func estimate(row: Int) -> Int
+uses io:
+    let known = cost_of[names[row]]
+    if known > 0:
+        return known - 1
+    let written = field_number(row, "cost", -1)
+    if written >= 0:
+        return written * 1000
+    return least(30, field_number(row, "limit", 60)) * 1000
+
+// Tests of one source file form one job. Every other test is its own job.
+func make_plan() -> Int
+uses io:
+    planned = 0
+    jobs = 0
+    for row in 0..<tests:
+        if chosen[row] == 0u8:
+            continue
+        plan[planned] = row
+        verdicts[planned] = INCOMPLETE as u8
+        let joined = kinds[row] == SOURCE && planned > 0 &&
+            kinds[plan[planned - 1]] == SOURCE && programs[plan[planned - 1]] == programs[row]
+        planned += 1
+        if joined:
+            job_to[jobs - 1] = planned
+            job_cost[jobs - 1] += estimate(row) / 4
+        else:
+            job_from[jobs] = planned - 1
+            job_to[jobs] = planned
+            job_done[jobs] = 0u8
+            job_cost[jobs] = estimate(row)
+            jobs += 1
+    return planned
+
+// Skip tests whose complete inputs equal those of a recorded pass.
+func skip_proven() -> Int
+uses io:
+    if options.fresh || options.repeat != 1:
+        return 0
+    var skipped = 0
+    for i in 0..<planned:
+        let row = plan[i]
+        var known = 0
+        if kinds[row] != GO && !has_field(row, "always") && !has_field(row, "live") &&
+           !audited(row):
+            doubted = 0
+            known = apply_rule(1, recorded(source_key(row, view_of(row)), row))
+            doubts[row] = doubted
+            doubt_runs[row] = doubted_run
+        if known != 0:
+            skipped += 1
+            chosen[row] = 0u8
+            used_cpu = 0
+            used_memory = 0
+            let at = bin.pos()
+            result(SKIPPED, row, 0, known)
+            bin.rewind(bin.pos() - 1)
+            bin.raw("\t-1\n")
+            append_result(at)
+            tally[SKIPPED] += 1
+            settled[row] = 1u8
+            show_result(SKIPPED, names[row], 0, known)
+    return skipped
+
+// Rows are on disk before anybody sees them.
+func append_result(at: Int) -> Int
+uses io:
+    stream.send(results_file, bin.tail(at))
+    linux.syscall1(75u64, results_file as u64)
+    return bin.rewind(at)
+
+func makespan() -> Int:
+    var sum = 0i64
+    var longest = 0
+    for i in 0..<jobs:
+        sum += job_cost[i] as i64
+        if job_cost[i] > longest:
+            longest = job_cost[i]
+    let spread = (sum / options.jobs as i64) as Int
+    if spread > longest:
+        return spread
+    return longest
+
+func check_budget() -> Int
+uses io:
+    let need = makespan()
+    if options.everything:
+        return check_long(need)
+    if need <= options.budget * 1000:
+        return need
+    let at = bin.pos()
+    bin.raw("verify: this selection needs about ")
+    milliseconds(need)
+    bin.raw(" and the budget is ")
+    bin.number(options.budget)
+    bin.raw(" s; nothing was run\n")
+    for k in 0..<12:
+        var top = -1
+        for i in 0..<jobs:
+            if job_done[i] == 0u8 && (top < 0 || job_cost[i] > job_cost[top]):
+                top = i
+        if top < 0:
+            break
+        job_done[top] = 1u8
+        bin.raw("  ")
+        milliseconds(job_cost[top])
+        bin.raw("  ")
+        s.emit(names[plan[job_from[top]]])
+        bin.byte0(10)
+    bin.raw("  name fewer tests or raise the limit with --budget=")
+    bin.number(need / 1000 + 30)
+    bin.raw("s\n")
+    flush(2, at)
+    return -1
+
+func json_text(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    bin.byte0(34)
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        if c < 32:
+            bin.raw("\\u00")
+            bin.byte0(48 + c / 16)
+            bin.append(paths.slice(w.text_view("0123456789abcdef"), c % 16, c % 16 + 1))
+        else:
+            bin.byte0(c)
+    return bin.byte0(34)
+
+func show_json(code: Int, name: Int, ms: Int, why: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("{\"event\":\"test\",\"run\":")
+    json_text(run_name)
+    bin.raw(",\"test\":")
+    json_text(name)
+    bin.raw(",\"verdict\":\"")
+    bin.raw(verdict_name(code))
+    bin.raw("\",\"ms\":")
+    bin.number(ms)
+    bin.raw(",\"reason\":")
+    json_text(why)
+    bin.raw("}\n")
+    return flush(1, at)
+
+func show_result(code: Int, name: Int, ms: Int, why: Int) -> Int
+uses io:
+    if options.jsonl:
+        return show_json(code, name, ms, why)
+    if options.quiet && (code == PASSED || code == SKIPPED):
+        return 0
+    let at = bin.pos()
+    if code == PASSED:
+        bin.raw("ok      ")
+    else if code == FAILED:
+        bin.raw("FAIL    ")
+    else if code == SKIPPED:
+        bin.raw("same    ")
+    else if code == NOT_RUN:
+        bin.raw("not run ")
+    else:
+        bin.raw("open    ")
+    s.emit(name)
+    if code == SKIPPED:
+        let v = s.text(why)
+        if starts(why, "N1"):
+            bin.raw("  all inputs equal the pass in run ")
+        else if starts(why, "N2"):
+            bin.raw("  nothing that it read has changed since run ")
+        else:
+            bin.raw("  equal compiler and program as in run ")
+        bin.append(paths.slice(v, least(3, v.len), v.len))
+    else:
+        bin.raw("  ")
+        milliseconds(ms)
+        if why != 0:
+            bin.raw("  ")
+            s.emit(why)
+    bin.byte0(10)
+    flush(1, at)
+    return code
+
+// The end of both logs of one job, and where the rest is.
+func show_log(dir: Int, job: Int) -> Int
+uses io:
+    let prefix = s.join(dir, "/", decimal(job as i64))
+    show_tail(cat(prefix, ".err"))
+    show_tail(cat(prefix, ".out"))
+    return 0
+
+func show_tail(path: Int) -> Int
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    if loaded == 0:
+        return 0
+    let v = w.view(data, 0, loaded)
+    var first = v.len
+    var count = 0
+    while first > 0 && count < 12 && v.len - first < 1500:
+        first -= 1
+        while first > 0 && w.view_byte(v, first - 1) != 10:
+            first -= 1
+        count += 1
+    let at = bin.pos()
+    bin.raw("  | ")
+    s.emit(path)
+    bin.byte0(10)
+    var i = first
+    while i < v.len:
+        let end = lines.end(v, i)
+        var stop = end
+        if stop - i > 300:
+            stop = i + 300
+        bin.raw("  | ")
+        bin.append(paths.slice(v, i, stop))
+        bin.byte0(10)
+        i = end + 1
+    return flush(1, at)
+
+// Read the rows that a finished worker wrote.
+func collect(job: Int) -> Int
+uses io:
+    let path = s.join(run_dir, "/", numbered("", job, ".res"))
+    var data = load(path)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var index = job_from[job]
+    var at = 0
+    while at < all.len && index < job_to[job]:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        var i = 0
+        let tag = s.intern(column(line, i))
+        let name = s.intern(column(line, i))
+        let ms = parsed(column(line, i)) as Int
+        let why = s.intern(column(line, i))
+        used_cpu = parsed(column(line, i)) as Int
+        used_memory = parsed(column(line, i)) as Int
+        used_swap = parsed(column(line, i)) as Int
+        input_key = s.intern(paths.slice(line, i, line.len))
+        let row = plan[index]
+        if name != names[row]:
+            break
+        let code = verdict_code(tag)
+        finish_test(index, code, ms, why, job)
+        if code == PASSED:
+            fresh_cost[row] = ms + 1
+        index += 1
+    while index < job_to[job]:
+        finish_test(index, INCOMPLETE, 0, lit("the worker ended without a result"), job)
+        index += 1
+    unlink_at(-100, path, false)
+    return job
+
+func verdict_code(tag: Int) -> Int
+uses io:
+    for k in 0..<5:
+        if s.is(tag, verdict_name(k)):
+            return k
+    return INCOMPLETE
+
+func finish_test(index: Int, code: Int, ms: Int, why: Int, job: Int) -> Int
+uses io:
+    let row = plan[index]
+    verdicts[index] = code as u8
+    tally[code] += 1
+    if code == NOT_RUN && (by_id[row] || contains(why, "has no ")):
+        blocked += 1
+    if code == PASSED || code == SKIPPED:
+        settled[row] = 1u8
+    if code == FAILED:
+        // Compare with earlier runs before this result joins them.
+        classify(names[row], input_key)
+    let at = bin.pos()
+    result(code, row, ms, why)
+    bin.rewind(bin.pos() - 1)
+    tab()
+    bin.number(job)
+    bin.byte0(10)
+    append_result(at)
+    show_result(code, names[row], ms, why)
+    if code == FAILED:
+        if !options.jsonl:
+            let mark = bin.pos()
+            bin.raw("  | ")
+            s.emit(standing)
+            bin.byte0(10)
+            flush(1, mark)
+        if job >= 0 && !first_failure && !options.jsonl:
+            first_failure = true
+            show_log(run_dir, job)
+        if options.fail_fast:
+            stopping = FAILED
+    return code
+
+// Exclusive tests come last. Otherwise the longest job starts first.
+func next_job() -> Int
+uses io:
+    var best = -1
+    var alone = false
+    for i in 0..<jobs:
+        if job_done[i] == 0u8:
+            let single = has_field(plan[job_from[i]], "exclusive")
+            if best < 0 || alone && !single || alone == single && job_cost[i] > job_cost[best]:
+                best = i
+                alone = single
+    return best
+
+func busy() -> Int:
+    var n = 0
+    for i in 0..<options.jobs:
+        if worker_pid[i] != 0:
+            n += 1
+    return n
+
+// The scheduler. It never runs test code itself.
+func run_jobs(signals: Int) -> Int
+uses io, link:
+    while true:
+        while stopping == 0 && busy() < options.jobs:
+            let job = next_job()
+            if job < 0:
+                break
+            // Never start a second test while the machine is short of memory.
+            if busy() != 0 && available_mib() < 2048:
+                break
+            if has_field(plan[job_from[job]], "exclusive") && busy() != 0:
+                break
+            var k = 0
+            while worker_pid[k] != 0:
+                k += 1
+            job_done[job] = 1u8
+            let parent = linux.syscall0(39u64)
+            let pid = fork()
+            if pid == 0:
+                linux.syscall0(112u64)
+                linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64)
+                if linux.syscall0(110u64) != parent:
+                    linux.syscall1(231u64, 1u64)
+                work_on(job, k)
+            worker_pid[k] = pid
+            worker_job[k] = job
+        if busy() == 0:
+            return stopping
+        if stopping != 0:
+            stop_children()
+            return stopping
+        wait_worker(signals)
+    return 0
+
+func wait_worker(signals: Int) -> Int
+uses io:
+    unsafe:
+        // Any child, without waiting and without reaping it.
+        info[2] = 0i64
+        let rc = linux.syscall5(247u64, 0u64, 0u64, info.ptr as u64, 0x1000005u64, 0u64)
+        if rc == 0i64 && (info[2] as Int) > 0:
+            let pid = info[2] as Int
+            reap(pid)
+            for k in 0..<options.jobs:
+                if worker_pid[k] == pid:
+                    worker_pid[k] = 0
+                    collect(worker_job[k])
+                    return k
+            return -1
+    if clock.now() > deadline:
+        stopping = INCOMPLETE
+        let at = bin.pos()
+        bin.raw("verify: the budget of ")
+        bin.number(options.budget)
+        bin.raw(" s is used up; the remaining tests did not finish\n")
+        flush(2, at)
+        return -1
+    let bits = ready(guard, signals, -1, 1000)
+    var signal = 17
+    while bits & 2 != 0 && signal == 17:
+        signal = next_signal(signals)
+    if bits & 1 != 0 || signal != 17 && signal != 0:
+        // The front process or the user ended the run.
+        stop_children()
+        linux.syscall1(231u64, 2u64)
+    return -1
+
+// A complete run states its price. More than 55 minutes needs one more consent.
+func check_long(need: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("complete run: ")
+    bin.number(planned)
+    bin.raw(" tests to run, about ")
+    bin.number((need + 59999) / 60000)
+    bin.raw(" min\n")
+    flush(1, at)
+    if need <= 3300000 || options.allow_long:
+        return need
+    let mark = bin.pos()
+    bin.raw("verify: the estimate is above 55 min; --allow-long starts it anyway\n")
+    flush(2, mark)
+    return -1

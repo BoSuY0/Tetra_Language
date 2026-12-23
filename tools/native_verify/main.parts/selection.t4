@@ -1,172 +1,179 @@
-// A selection is separate from the full declaration registry and inventory.
-// Only executed cases can appear in a report, always in registry order.
 module main
 
-const FULL: Int = 1
-const CHANGED: Int = 2
-const OPAQUE: Int = 3
-const REUSE: Int = 4
+// The caller names the tests. A selector expands to concrete tests, or the run is refused.
+var chosen: [8192]u8
+var picked: Int
+// The caller named this test itself, not only a group or a file.
+var by_id: [8192]Bool
+var distance: [512]Int
+var near: [3]Int
+var near_cost: [3]Int
 
-var affected: Bool
-var partial: Bool
-var selected_count: Int
-var decisions: [32768]Int
-var selection_hash: Int
-var selection_reason: Int
-var base_id: Int
-var base_receipt: Int
-var base_compiler: Int
-var base_config: Int
-var base_units: [32768]Int
+func choose(row: Int) -> Int:
+    if chosen[row] == 0u8:
+        chosen[row] = 1u8
+        picked += 1
+    return picked
 
-func decision_name(action: Int) -> String:
-    if action == REUSE:
-        return "reuse"
-    if action == OPAQUE:
-        return "opaque"
-    if action == CHANGED:
-        return "changed"
-    return "full"
+func runnable(row: Int) -> Bool:
+    return kinds[row] != 0
 
-func decide(after: Int, before: Int, dynamic: Bool) -> Int:
-    if after != before:
-        return CHANGED
-    if dynamic:
-        return OPAQUE
-    return REUSE
-
-func full_selection(why: Int) -> Int:
-    selection_reason = why
-    partial = false
-    selected_count = total
-    base_id = 0
-    base_receipt = 0
-    var i = 0
-    while i < total:
-        decisions[i] = FULL
-        i += 1
-    return total
-
-func choose() -> Int
+func in_folder(path: Int, folder: Int) -> Bool
 uses io:
-    if selection_reason != 0:
-        return full_selection(selection_reason)
-    if !complete:
-        return full_selection(str.literal("incomplete_graph"))
-    if compiler != base_compiler:
-        return full_selection(str.literal("compiler_changed"))
-    if configuration() != base_config:
-        return full_selection(str.literal("configuration_or_paths_changed"))
-    var count = 0
-    var bytes = 0
-    var i = 0
-    while i < total:
-        decisions[i] = decide(unit_hash[i], base_units[i], always[i])
-        if decisions[i] != REUSE:
-            selected_count += 1
-            if i == 0 || paths[i] != paths[i - 1]:
-                count += 1
-                bytes += str.text(paths[i]).len + 1
-        i += 1
-    // Leave room for the profile, compiler and environment in process.Command.
-    if count > 112 || bytes > 15000:
-        return full_selection(str.literal("argument_limit"))
-    if selected_count == total:
-        return full_selection(str.literal("all_affected"))
-    partial = selected_count > 0
-    selection_reason = str.literal("dependency_comparison")
-    return selected_count
+    let a = s.text(path)
+    let b = s.text(folder)
+    var n = b.len
+    while n > 0 && w.view_byte(b, n - 1) == 47:
+        n -= 1
+    return a.len > n && w.view_byte(a, n) == 47 &&
+        bin.compare(paths.slice(a, 0, n), paths.slice(b, 0, n)) == 0
 
-func selection_document() -> Int
+// Files that belong to a test besides its program: files named by a covers field.
+func covers(row: Int, path: Int, inside: Bool) -> Bool
 uses io:
-    bin.rewind(0)
-    json.compact(true)
-    json.object()
-    json.field("schema", "tetra.verify.selection.v1")
-    text_field("reason", selection_reason)
-    if base_id != 0:
-        text_field("parent", base_id)
-        text_field("parent_sha256", base_receipt)
-    json.key("decisions")
-    json.array()
-    var i = 0
-    while i < total:
-        json.item()
-        json.array()
-        include_name(str.text(keys[i]))
-        json.item()
-        json.string(decision_name(decisions[i]))
-        json.close()
-        i += 1
-    json.close()
-    json.close()
-    json.compact(false)
-    bin.byte0(10)
-    return str.intern(digest.hex(bin.view()))
+    var at = next_field(row, "covers", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        while i < v.len:
+            let part = word(v, i)
+            if part == path || inside && in_folder(part, path) || in_folder(path, part):
+                return true
+        at = next_field(row, "covers", at)
+    return false
 
-func publish_selection() -> Int
+func go_selector(id: Int) -> Bool
 uses io:
-    let hash = selection_document()
-    if previous != 0 && hash != selection_hash:
-        return reject("replay selection changed")
-    selection_hash = hash
-    save("selection.json", bin.view())
-    stream.write(2, wire.text_view("selection: "))
-    stream.write(2, str.text(selection_reason))
-    stream.write(2, wire.text_view("\n"))
-    return bin.rewind(0)
+    if !starts(id, "./"):
+        return false
+    let leaf = files.basename(s.text(id))
+    return lines.prefix(leaf, "Test") || lines.prefix(leaf, "Example") ||
+        lines.prefix(leaf, "Fuzz") || lines.prefix(leaf, "Benchmark")
 
-func read_selection(d: inout doc.Document, fd: Int, id: Int) -> Int
+func select(value: Int) -> Int
 uses io:
-    evidence(d, fd, "selection.json", selection_hash)
-    selection_reason = field(d, 0, "reason")
-    if partial:
-        base_id = field(d, 0, "parent")
-        base_receipt = hash_field(d, 0, "parent_sha256")
-        if !attempt_id(base_id) || time_order(base_id, id) >= 0 ||
-           !str.is(selection_reason, "dependency_comparison"):
-            return reject("invalid selection parent")
-    let at = doc.field(d, 0, "decisions")
-    let rows = doc.token(d, at)
-    if rows.kind != codec.ARRAY || rows.next != at + 1 + total * 3:
-        return reject("invalid selection length")
-    var i = 0
-    var count = 0
-    while i < total:
-        let row = at + 1 + i * 3
-        let item = doc.token(d, row)
-        if item.kind != codec.ARRAY || item.next != row + 3 || decode(d, row + 1) != keys[i]:
-            return mismatch(i, "invalid selection identity")
-        var action = FULL
-        while action <= REUSE && !doc.matches(d, row + 2, decision_name(action)):
-            action += 1
-        if action > REUSE || partial == (action == FULL) ||
-           i > 0 && paths[i] == paths[i - 1] && decisions[i - 1] != action:
-            return mismatch(i, "invalid compilation unit selection")
-        decisions[i] = action
-        if action != REUSE:
-            count += 1
-        i += 1
-    if count != selected_count || selection_document() != selection_hash:
-        return reject("historical selection mismatch")
-    return bin.rewind(0)
+    let before = picked
+    if starts(value, "group:"):
+        let group = rest(value, 6)
+        for row in 0..<tests:
+            if runnable(row) && in_group(row, group):
+                choose(row)
+        if picked == before && !already(value, group):
+            suggest(value, true)
+        return picked
+    if go_selector(value):
+        return choose(go_row(value))
+    if by_name[value] != 0:
+        by_id[by_name[value] - 1] = true
+        return choose(by_name[value] - 1)
+    var path = paths.clean(s.text(value))
+    if starts(path, "/"):
+        path = paths.relative(checkout, path)
+    var hit = false
+    for row in 0..<tests:
+        if runnable(row) && (programs[row] == path || books[row] == path || labels[row] == value ||
+           in_folder(programs[row], path) || covers(row, path, true)):
+            choose(row)
+            hit = true
+    if !hit:
+        suggest(value, false)
+    return picked
 
-func skip_unchanged() -> Int
+// All members of the group were chosen by an earlier selector.
+func already(value: Int, group: Int) -> Bool
 uses io:
-    json.object()
-    json.field("schema", "tetra.verify.skipped.v2")
-    text_field("attempt", attempt_name)
-    text_field("parent", base_id)
-    text_field("parent_sha256", base_receipt)
-    text_field("selection_sha256", selection_hash)
-    text_field("plan_sha256", staged_plan)
-    text_field("inventory_sha256", listed)
-    text_field("graph_sha256", graph_hash)
-    text_field("dependencies_sha256", dependency_hash)
-    json.field("state", "unchanged")
-    json.number("selected", 0)
-    json.close()
-    bin.byte0(10)
-    save("skipped.json", bin.view())
-    stream.write(1, bin.view())
-    return 1
+    for row in 0..<tests:
+        if runnable(row) && in_group(row, group):
+            return true
+    return false
+
+// A legacy Go test has no row of its own. scripts/ci/verify checks the name.
+func go_row(value: Int) -> Int
+uses io:
+    if by_name[value] != 0:
+        return by_name[value] - 1
+    let shared = by_name[lit("go-tests")]
+    if shared == 0:
+        refuse("the registry has no go-tests row", value)
+    let row = add_test(GO, value, first_line[shared - 1], 0)
+    last_line[row] = last_line[shared - 1]
+    families[row] = families[shared - 1]
+    programs[row] = value
+    return row
+
+func least(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+func edits(a: w.View, b: w.View) -> Int:
+    if a.len > 255 || b.len > 255:
+        return 1000
+    for j in 0..<(b.len + 1):
+        distance[j] = j
+    var row = 0
+    for i in 0..<a.len:
+        let next = 1 - row
+        distance[next * 256 + 0] = i + 1
+        for j in 0..<b.len:
+            var cost = distance[row * 256 + j]
+            if w.view_byte(a, i) != w.view_byte(b, j):
+                cost += 1
+            cost = least(cost, distance[row * 256 + j + 1] + 1)
+            distance[next * 256 + j + 1] = least(cost, distance[next * 256 + j] + 1)
+        row = next
+    return distance[row * 256 + b.len]
+
+func offer(candidate: Int, wanted: Int) -> Int
+uses io:
+    for i in 0..<3:
+        if near[i] == candidate:
+            return 0
+    var cost = edits(s.text(wanted), s.text(candidate))
+    // A part of a real name is a better hint than a similar short word.
+    if find(s.text(candidate), s.text(wanted), 0) >= 0:
+        cost = 1
+    for i in 0..<3:
+        if near[i] == 0 || cost < near_cost[i]:
+            var j = 2
+            while j > i:
+                near[j] = near[j - 1]
+                near_cost[j] = near_cost[j - 1]
+                j -= 1
+            near[i] = candidate
+            near_cost[i] = cost
+            return 0
+    return 0
+
+func suggest(value: Int, group: Bool) -> Int
+uses io:
+    for row in 0..<tests:
+        if !runnable(row):
+            continue
+        if group:
+            var at = next_field(row, "groups", 0)
+            while at != 0:
+                let v = s.text(field_value)
+                var i = 0
+                while i < v.len:
+                    offer(s.join(lit("group:"), "", word(v, i)), value)
+                at = next_field(row, "groups", at)
+            continue
+        offer(names[row], value)
+        offer(programs[row], value)
+        if labels[row] != 0:
+            offer(labels[row], value)
+    let mark = bin.pos()
+    bin.raw("verify: no test matches '")
+    s.emit(value)
+    bin.raw("'; nothing was run\n")
+    for i in 0..<3:
+        if near[i] != 0:
+            bin.raw("  nearest: ")
+            s.emit(near[i])
+            bin.byte0(10)
+    bin.raw("  scripts/verify list shows all names; scripts/verify explain FILE finds the tests ")
+    bin.raw("of a file\n")
+    flush(2, mark)
+    linux.syscall1(231u64, 4u64)
+    return 4

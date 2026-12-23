@@ -1,0 +1,146 @@
+# Coverage, mutation, properties and stale indexes in a checkout with a compiler.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/unit/shift.t4
++ func doubled(n: Int) -> Int:
++     if n > 100:
++         return n + n
++     return n * 2
++
++ test "doubling keeps zero":
++     expect doubled(0) == 0
++
++ test "doubling small numbers":
++     expect doubled(21) == 42
+: repo/unit/suite.t4
++ func doubled(n: Int) -> Int:
++     if n < 3:
++         return n + n
++     return 2 * n
++
++ func unused(n: Int) -> Int:
++     return n + 1
++
++ func main() -> Int
++ uses io:
++     if doubled(2) != 4 || doubled(3) != 6:
++         return 1
++     print("PASS suite\n")
++     return 0
+: repo/unit/property.t4
++ module property
++
++ import runtime.host as host
++
++ func main() -> Int
++ uses io:
++     let end = host.read_args()
++     var at = host.next_arg(0)
++     while at < end:
++         let v = host.argument_view(at)
++         if v.len > 2:
++             return 1
++         at = host.next_arg(at)
++     return 0
+: repo/tools/native_verify/tests.entries
++ source unit/shift.t4
++     test doubling keeps zero
++     test doubling small numbers
++
++ suite small
++     program unit/suite.t4
++     pass suite
++
++ command version
++     run {tetra} version
++     evidence v1
+: setup.sh
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ cd $3
++ for index in library standard toolchain; do
++     cat tetra-compiler/runtime/$index.index
++     echo
++ done | sed 's/^+//' | sort -u | while read -r name; do
++     [ -f "$name" ] && echo "$name"
++ done | xargs -d '\n' cp --parents --reflink=auto -t $2/repo
++ cp --parents -r --reflink=auto tetra-compiler lib tools/native_assets $2/repo
++ cd $2/repo
+)
+% v "{verify} {dir}/store {dir}/repo"
+= recorded coverage finds the tests of a function
+. checkout
+: session
++ . ./setup.sh
++ $verify coverage small 2>&1
++ $verify explain unit/suite.t4:doubled
++ $verify explain unit/suite.t4:unused
+$ /usr/bin/bash session {verify} {dir} @/.
+T functions executed
+T small  executed the function
+T 1 test(s) reach it directly
+T 0 test(s) reach it directly
+= mutation shows faults that the named tests do not notice
+. checkout
+: session
++ . ./setup.sh
++ $verify mutate unit/suite.t4 small --max-mutants=20
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/.
+> noticed  unit/suite.t4
+> MISSED   unit/suite.t4
+> status 1
+= a passing run can try faults in its changed lines
+. checkout
+: session
++ . ./setup.sh
++ git="git -c user.name=Test -c user.email=test@example.invalid"
++ $git init -q
++ $git add -A
++ $git commit -qm first
++ sed -i 's/return n + n/return n + n + 0/' unit/suite.t4
++ $verify run small --mutate --max-mutants=2
++ echo "status $?"
++ $verify full --cold --approved --mutants --max-mutants=1
++ $verify full --cold --approved --mutants --detection-matrix --max-mutants=1 \
++     --new-test-budget=5s
++ $verify mutate unit/suite.t4 small version --max-mutants=9 --detection-matrix
++ echo "done"
+$ /usr/bin/bash session {verify} {dir} @/.
+T ok      small
+T noticed  unit/suite.t4:3 + => - small
+T faults tried
+T status 0
+T 4 passed
+T noticed  unit/suite.t4:3 + => - small
+T new tests: 0, 0.00 s, within the limit of 5 s
+T noticed  unit/suite.t4:3 + => - small
+T missed by the named tests
+T no fault of its own: version
+- no fault of its own: small
+= a property run shrinks the first failing input
+. checkout
+: session
++ . ./setup.sh
++ $verify property unit/property.t4 seed=7 cases=400
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/.
+> counterexample
+> with seed 7: 100
+> status 1
+= stale indexes are listed and stay as they are
+. checkout
+: session
++ . ./setup.sh
++ $verify restamp --plan
++ echo "status $?"
++ $verify restamp 2>&1
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/.
+T status
+T it changes nothing
+T status 4
+%

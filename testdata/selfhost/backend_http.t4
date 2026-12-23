@@ -82,5 +82,9 @@ uses io, link, runtime:
 
 func main() -> Int
 uses capability, io, link, runtime:
+    var status = 0
     unsafe:
-        return run(core.cap_io())
+        status = run(core.cap_io())
+    if status == 0:
+        print("PASS routes, bodies and errors of one exchange with one owner\n")
+    return status

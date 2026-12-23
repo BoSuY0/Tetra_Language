@@ -147,22 +147,8 @@ uses io, link:
 
 func capsule_scopes() -> Int
 uses io, link:
-    // The raw seed predates the current standard catalog. Resolve the
-    // original providers beside the seed, never beside the candidate.
+    // Resolve the providers of the raw seed beside it, never beside the candidate.
     scope_seed = true
-    pinned_input("reference/seed", SEED_HASH)
-    pinned_input("reference/tetra-compiler/runtime/standard.index",
-        "d43b6b26c881122414d2d94cfcd37a524fe94c8e6f113ff0565a9b360d278711")
-    pinned_input("reference/tetra-compiler/runtime/library.index",
-        "aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5")
-    pinned_input("reference/lib/core/net/resolver.tetra",
-        "c095d3e32e2c05e9020eb52cd5c3492c8880ee66cc2712415794ac1239c8aebb")
-    pinned_input("reference/lib/core/net/socket.tetra",
-        "6c27792fbe5482dc2e27de93e3a6abe2fabdcad41b6b93ab330fbd961d367799")
-    pinned_input("reference/lib/core/wire.tetra",
-        "e4236e48df442fbe48ac0c854179d193e3eb8ec3d4c303b8bc8a6a7a7d3b4fa9")
-    pinned_input("reference/lib/sys/linux.t4",
-        "b6fbe963e78217d30c48c61b9db380109619a9f6cf53de6b5e856e5cf8c22ef6")
     delegation(false)
     delegation(true)
     transitive()

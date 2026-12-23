@@ -1,0 +1,335 @@
+module main
+
+// Run records. A directory without the file `end` is an incomplete run.
+var run_count: Int
+var run_ids: [4096]Int
+
+func two(n: i64) -> Int
+uses io:
+    if n < 10i64:
+        bin.byte0(48)
+    return bin.decimal64(n as u64)
+
+// A sortable UTC name: 20261223-142301-PID.
+func new_run() -> Int
+uses io:
+    let total = clock.wall() / 1000000000i64
+    let days = total / 86400i64
+    let part = total % 86400i64
+    // Civil date from the day number, with years that start in March.
+    let z = days + 719468i64
+    let era = z / 146097i64
+    let doe = z - era * 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    var month = mp + 3i64
+    var year = yoe + era * 400i64
+    if month > 12i64:
+        month -= 12i64
+        year += 1i64
+    let at = bin.pos()
+    bin.decimal64(year as u64)
+    two(month)
+    two(doy - (153i64 * mp + 2i64) / 5i64 + 1i64)
+    bin.byte0(45)
+    two(part / 3600i64)
+    two(part / 60i64 % 60i64)
+    two(part % 60i64)
+    bin.byte0(45)
+    bin.decimal64(linux.syscall0(39u64) as u64)
+    run_name = s.capture(at)
+    run_dir = s.join(root, "/runs/", run_name)
+    files.close(folder(run_dir))
+    if active_file != 0:
+        // Callers with an equal request find this run through the lock file.
+        stream.send(active_file, s.text(run_name))
+    return run_name
+
+// All run names in ascending order.
+func list_runs() -> Int
+uses io:
+    run_count = 0
+    let dir = folder(cat(root, "/runs"))
+    entries.start(0)
+    while entries.advance(dir, 0) && run_count < 4096:
+        run_ids[run_count] = s.intern(entries.name(0))
+        run_count += 1
+    files.close(dir)
+    for i in 1..<run_count:
+        let id = run_ids[i]
+        var j = i
+        while j > 0 && s.compare(run_ids[j - 1], id) > 0:
+            run_ids[j] = run_ids[j - 1]
+            j -= 1
+        run_ids[j] = id
+    return run_count
+
+func run_file(id: Int, name: borrow String) -> Int
+uses io:
+    return s.join(s.join(root, "/runs/", id), "/", lit(name))
+
+// The exit status of a finished run, or -1.
+func run_status(id: Int) -> Int
+uses io:
+    let path = run_file(id, "end")
+    if !exists(path):
+        return -1
+    return natural(paths.bounded(path, 64))
+
+func resolve_run(value: Int) -> Int
+uses io:
+    list_runs()
+    if s.is(value, "last") && run_count > 0:
+        return run_ids[run_count - 1]
+    for i in 0..<run_count:
+        if run_ids[i] == value:
+            return value
+    return refuse("no such run; scripts/verify history shows them", value)
+
+func status_text(code: Int) -> String:
+    if code == 0:
+        return "passed"
+    if code == 1:
+        return "failed"
+    return "incomplete"
+
+func show_run(value: Int, only_failures: Bool) -> Int
+uses io:
+    let id = resolve_run(value)
+    let code = run_status(id)
+    run_name = id
+    if run_field(id, "owner ") != 0:
+        unlink_at(-100, notice_path(id), false)
+    let at = bin.pos()
+    if !options.jsonl:
+        bin.raw("run ")
+        s.emit(id)
+        bin.raw(": ")
+        if code < 0 && run_alive(id):
+            bin.raw("running")
+        else:
+            bin.raw(status_text(code))
+        bin.byte0(10)
+        if !only_failures && exists(run_file(id, "plan")):
+            bin.append(s.text(paths.bounded(run_file(id, "plan"), 16777216)))
+        flush(1, at)
+    var data = load(run_file(id, "results"))
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var from = 0
+    while from < all.len:
+        let end = lines.end(all, from)
+        read_row(paths.slice(all, from, end))
+        from = end + 1
+        let good = s.is(row_tag, "pass") || s.is(row_tag, "skip")
+        if only_failures && good:
+            continue
+        if options.jsonl:
+            show_json(verdict_code(row_tag), row_name, row_ms, row_why)
+            continue
+        s.emit(row_tag)
+        bin.raw("  ")
+        s.emit(row_name)
+        bin.raw("  ")
+        milliseconds(row_ms)
+        if row_cpu > 0:
+            bin.raw("  cpu ")
+            milliseconds(row_cpu)
+            bin.raw(", ")
+            bin.number(row_memory)
+            bin.raw(" MiB")
+        if row_swap > 0:
+            bin.raw(", swap ")
+            bin.number(row_swap)
+            bin.raw(" MiB")
+        bin.raw("  ")
+        s.emit(row_why)
+        bin.byte0(10)
+        if s.is(row_tag, "skip") && s.text(row_why).len > 3 &&
+           exists(disabled_mark(w.view_byte(s.text(row_why), 1) - 48)):
+            bin.raw("  | this proof rule was refuted later; run the test again with --fresh\n")
+        flush(1, at)
+        if only_failures && row_job >= 0:
+            show_log(s.join(root, "/runs/", id), row_job)
+    if code < 0:
+        if run_alive(id):
+            return 3
+        return 2
+    return code
+
+// Newest first: run, outcome, checkout and what was asked.
+func history(count: Int) -> Int
+uses io:
+    list_runs()
+    let at = bin.pos()
+    var i = run_count
+    var shown = 0
+    while i > 0 && shown < count:
+        i -= 1
+        shown += 1
+        s.emit(run_ids[i])
+        bin.raw("  ")
+        bin.raw(status_text(run_status(run_ids[i])))
+        bin.raw("  ")
+        let plan0 = run_file(run_ids[i], "plan")
+        if exists(plan0):
+            let v = s.text(paths.bounded(plan0, 16777216))
+            bin.append(paths.slice(v, 0, lines.end(v, 0)))
+        bin.byte0(10)
+    flush(1, at)
+    return 0
+
+// Every recorded outcome of one test, oldest first, and the outcomes on the
+// inputs of the newest result.
+func test_history(name: Int) -> Int
+uses io:
+    list_runs()
+    let at = bin.pos()
+    var passes = 0
+    var failures = 0
+    var last_key = 0
+    for k in 0..<run_count:
+        var data = load(run_file(run_ids[k], "results"))
+        let all = w.view(data, 0, loaded)
+        var from = 0
+        while from < all.len:
+            let end = lines.end(all, from)
+            read_row(paths.slice(all, from, end))
+            from = end + 1
+            if row_name != name || s.is(row_tag, "skip"):
+                continue
+            if row_key != last_key:
+                passes = 0
+                failures = 0
+                last_key = row_key
+            if s.is(row_tag, "pass"):
+                passes += 1
+            if s.is(row_tag, "fail"):
+                failures += 1
+            s.emit(run_ids[k])
+            bin.raw("  ")
+            s.emit(row_tag)
+            bin.raw("  ")
+            milliseconds(row_ms)
+            bin.raw("  ")
+            s.emit(row_why)
+            bin.byte0(10)
+        w.close(data)
+    if last_key == 0:
+        bin.rewind(at)
+        return refuse("no recorded result of this test", name)
+    bin.raw("newest inputs: ")
+    bin.number(passes)
+    bin.raw(" passed, ")
+    bin.number(failures)
+    bin.raw(" failed\n")
+    flush(1, at)
+    return 0
+
+var rank_runs: [1048577]Int
+var rank_failures: [1048577]Int
+var rank_time: [1048577]i64
+var rank_repeats: [1048577]Int
+var rank_seen: [1048577]u8
+
+// Tests in the order of failures found per minute, then of time spent. A repeat
+// is a run whose inputs had already passed.
+func rank() -> Int
+uses io:
+    list_runs()
+    queued = 0
+    for k in 0..<run_count:
+        var data = load(run_file(run_ids[k], "results"))
+        let all = w.view(data, 0, loaded)
+        var from = 0
+        while from < all.len:
+            let end = lines.end(all, from)
+            read_row(paths.slice(all, from, end))
+            from = end + 1
+            let name = row_name
+            if !s.is(row_tag, "pass") && !s.is(row_tag, "fail"):
+                continue
+            if rank_runs[name] == 0 && queued < 65536:
+                queue[queued] = name
+                queued += 1
+            rank_runs[name] += 1
+            rank_time[name] += row_ms as i64
+            let pair = s.join(name, " ", row_key)
+            if s.is(row_tag, "fail"):
+                rank_failures[name] += 1
+            else:
+                if rank_seen[pair] != 0u8:
+                    rank_repeats[name] += 1
+                rank_seen[pair] = 1u8
+        w.close(data)
+    let at = bin.pos()
+    bin.raw("failures  runs  repeats  time  test\n")
+    for shown in 0..<40:
+        var best = -1
+        for i in 0..<queued:
+            if queue[i] == 0:
+                continue
+            if best < 0 || better(queue[i], queue[best]):
+                best = i
+        if best < 0:
+            break
+        let name0 = queue[best]
+        queue[best] = 0
+        bin.number(rank_failures[name0])
+        bin.raw("  ")
+        bin.number(rank_runs[name0])
+        bin.raw("  ")
+        bin.number(rank_repeats[name0])
+        bin.raw("  ")
+        milliseconds(rank_time[name0] as Int)
+        bin.raw("  ")
+        s.emit(name0)
+        bin.byte0(10)
+    flush(1, at)
+    return 0
+
+func better(a: Int, b: Int) -> Bool:
+    let left = rank_failures[a] as i64 * (rank_time[b] + 1i64)
+    let right = rank_failures[b] as i64 * (rank_time[a] + 1i64)
+    if left != right:
+        return left > right
+    return rank_time[a] > rank_time[b]
+
+var skips: [4]Int
+var saved: [4]i64
+
+// What the proofs saved: skipped tests by rule, and their last measured time.
+func reuse() -> Int
+uses io:
+    list_runs()
+    load_costs()
+    for k in 0..<run_count:
+        var data = load(run_file(run_ids[k], "results"))
+        let all = w.view(data, 0, loaded)
+        var from = 0
+        while from < all.len:
+            let end = lines.end(all, from)
+            read_row(paths.slice(all, from, end))
+            from = end + 1
+            if !s.is(row_tag, "skip") || s.text(row_why).len < 3:
+                continue
+            let number = w.view_byte(s.text(row_why), 1) - 48
+            if number < 1 || number > 3:
+                continue
+            skips[number] += 1
+            if cost_of[row_name] > 0:
+                saved[number] += (cost_of[row_name] - 1) as i64
+        w.close(data)
+    let at = bin.pos()
+    for n in 1..<4:
+        bin.raw("N")
+        bin.number(n)
+        bin.raw(": ")
+        bin.number(skips[n])
+        bin.raw(" tests skipped, about ")
+        bin.decimal64((saved[n] / 1000i64) as u64)
+        bin.raw(" s of test time not spent\n")
+    flush(1, at)
+    return 0

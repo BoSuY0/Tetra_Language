@@ -1,76 +1,212 @@
-// Locks stay open until the command exits. CLOEXEC keeps them out of the
-// launched compiler. Maintenance cannot race an active run or replay.
 module main
 
-func lock_store(exclusive: Bool, create: Bool) -> Int
+// Content-addressed files of all images. A blob never changes after its name exists.
+func blob(id: Int) -> Int
 uses io:
-    var dir = history_store(false)
-    if dir < 0 && create:
-        let base = files.directory(-100, wire.text_view(".cache"), true)
-        if base < 0:
-            return reject("cannot create verification cache")
-        dir = files.directory(base, wire.text_view("native-verify"), true)
-        linux.close(base as i64)
-        if dir < 0 || !files.owned_directory(dir, false):
-            return reject("cannot create verification store")
-    if dir < 0:
-        return -1
-    var flags = 5u64
-    if exclusive:
-        flags = 6u64
-    if linux.syscall2(73u64, dir as u64, flags) != 0i64:
-        return reject("verification store is busy or cannot be locked")
-    return dir
+    return s.join(s.join(root, "/blob/", short_hash(id, 2)), "/", id)
 
-func archive_store(create: Bool) -> Int
+func scratch_name(path: Int) -> Int
 uses io:
-    let cache_fd = files.directory(-100, wire.text_view(".cache"), false)
-    if cache_fd < 0:
-        return reject("missing verification cache")
-    let dir = files.directory(cache_fd, wire.text_view("native-verify-archive"), create)
-    linux.close(cache_fd as i64)
-    if dir == -2 && !create:
-        return -1
-    if dir < 0 || !files.owned_directory(dir, true):
-        return reject("expected a private verification archive")
-    return dir
+    return s.join(path, ".", decimal(linux.syscall0(39u64)))
 
-func position(id: Int) -> Int
+func store_file(dir: Int, path: Int, id: Int) -> Int
 uses io:
-    var low = 0
-    var high = name_count
-    while low < high:
-        let mid = (low + high) / 2
-        let order = str.compare(names[mid], id)
-        if order == 0:
-            return mid
-        if order < 0:
-            low = mid + 1
-        else:
-            high = mid
-    return -1
+    let place = blob(id)
+    if exists(place):
+        return id
+    let temporary = scratch_name(place)
+    if !clone_file(dir, path, -100, temporary, 384) || !rename_to(temporary, place):
+        broken("cannot store the copy of", path)
+    return id
 
-// Only a maintenance worker can read its root record from the archive.
-// All proof links still have to resolve against the active store.
-var archive_id: Int
-
-// Read one attempt in an isolated process with empty compiler and registry
-// state. A crash or malformed record never becomes an empty observation.
-func survey(d: inout doc.Document, id: Int, detail: Bool, archived: Bool) -> Int
+func store_text(data: w.View) -> Int
 uses io:
-    let pipe = worker.memory()
+    let id = hash(data)
+    let place = blob(id)
+    if !exists(place):
+        files.close(folder(paths.parent(place)))
+        publish(place, data)
+    return id
+
+// The blob of one table row. The cleaner may have removed it while the captured
+// tree still has the file.
+func stored(i: Int) -> Int
+uses io:
+    let place = blob(item_hash[i])
+    if exists(place):
+        return place
+    if item_kind[i] == LINK:
+        store_text(s.text(link_target(-100, s.join(base, "/", item_path[i]))))
+        return place
+    let copy = files.directory(-100, s.text(base), false)
+    if copy < 0:
+        broken("a stored file is missing", item_path[i])
+    store_file(copy, item_path[i], item_hash[i])
+    files.close(copy)
+    return place
+
+func image_file(id: Int) -> Int
+uses io:
+    return s.join(root, "/images/", id)
+
+// Keep the current image. Later runs, repro and bisect load it by its digest.
+// This run stored the image, no earlier run did.
+var new_image: Bool
+
+func retain_image() -> Int
+uses io:
+    let path = image_file(image_digest)
+    new_image = !exists(path)
+    if !new_image:
+        // The modification time orders images by their last use.
+        let name = s.terminated(path)
+        unsafe:
+            return linux.syscall4(280u64, -100i64 as u64, name.data as u64, 0u64, 0u64) as Int
+    files.close(folder(cat(root, "/images")))
+    let at = bin.pos()
+    for k in 0..<item_count:
+        let i = order[k]
+        stored(i)
+        bin.number(item_kind[i])
+        tab()
+        s.emit(item_hash[i])
+        tab()
+        s.emit(item_path[i])
+        bin.byte0(10)
+    bin.raw("end\n")
+    publish(path, bin.tail(at))
+    return bin.rewind(at)
+
+// Replace the table by a retained image. With `own` paths the retained image is
+// a base, and only the files below these paths keep their captured state.
+func load_image(id: Int, own: Int) -> Int
+uses io:
+    let path = image_file(id)
+    if !exists(path):
+        refuse("the image of this run is no longer retained", id)
+    var kept = 0
+    for i in 0..<item_count:
+        row_of[item_path[i]] = 0
+    for i in 0..<item_count:
+        if own != 0 && in_view(item_path[i], own):
+            item_path[kept] = item_path[i]
+            item_hash[kept] = item_hash[i]
+            item_kind[kept] = item_kind[i]
+            kept += 1
+    item_count = kept
+    var data = load(path)
     defer:
-        linux.close(pipe as i64)
-    let pid = worker.fork()
-    if pid == 0:
-        if archived:
-            archive_id = id
-        history_output = pipe
-        with_cases = detail
-        inspect_native(d, id)
-        linux.syscall1(231u64, 0u64)
-    let n = read_worker(pid, pipe)
-    if n <= 0 || !wire.put_view(d.body, 0, wire.view(scratch, 0, n)) ||
-       doc.parse(d, n) != 0 || field(d, 0, "attempt") != id:
-        return reject("cannot validate recorded attempt")
-    return field(d, 0, "state")
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    if !files.ends(all, "\nend\n"):
+        broken("the retained image is damaged", path)
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        if files.equal(line, "end"):
+            break
+        var i = 0
+        let kind = parsed(column(line, i)) as Int
+        let content = s.intern(column(line, i))
+        let name = s.intern(paths.slice(line, i, line.len))
+        if own != 0 && in_view(name, own):
+            continue
+        if item_count == FILES:
+            broken("too many files in the image", path)
+        item_path[item_count] = name
+        item_hash[item_count] = content
+        item_kind[item_count] = kind
+        item_count += 1
+    for i in 0..<item_count:
+        row_of[item_path[i]] = i + 1
+    sort_items()
+    known_count = 0
+    image_digest = view_digest(0)
+    if own == 0 && image_digest != id:
+        broken("the retained image is damaged", path)
+    return use_tree()
+
+// Programs are built in a tree that holds exactly the image of this run.
+func use_tree() -> Int
+uses io:
+    open_lane(0, 99)
+    sync_lane(false)
+    base = lane
+    return base
+
+var stale_count: Int
+var stale_age: [65536]i64
+var stale_path: [65536]Int
+
+// Collect the entries of one store directory with their last use.
+func list_ages(dir: Int, level: Int) -> Int
+uses io:
+    let fd = files.directory(-100, s.text(dir), false)
+    if fd < 0:
+        return 0
+    entries.start(level)
+    while entries.advance(fd, level) && stale_count < 65536:
+        let name = s.intern(entries.name(level))
+        if stat_at(fd, name):
+            stale_age[stale_count] = modified()
+            stale_path[stale_count] = s.join(dir, "/", name)
+            stale_count += 1
+    return files.close(fd)
+
+// Newest first.
+func sort_ages() -> Int:
+    for i in 1..<stale_count:
+        let age = stale_age[i]
+        let path = stale_path[i]
+        var j = i
+        while j > 0 && stale_age[j - 1] < age:
+            stale_age[j] = stale_age[j - 1]
+            stale_path[j] = stale_path[j - 1]
+            j -= 1
+        stale_age[j] = age
+        stale_path[j] = path
+    return stale_count
+
+func keep_newest(dir: borrow String, count: Int, days: i64) -> Int
+uses io:
+    stale_count = 0
+    list_ages(cat(root, dir), 0)
+    sort_ages()
+    let oldest = clock.wall() - days * 86400000000000i64
+    var removed = 0
+    for i in 0..<stale_count:
+        if i >= count || stale_age[i] < oldest:
+            remove_tree(-100, stale_path[i], 0)
+            removed += 1
+    return removed
+
+// Two levels, as proof/ab/abcdef. Old records have no reader.
+func expire(dir: borrow String, days: i64) -> Int
+uses io:
+    let home = files.directory(-100, s.text(cat(root, dir)), false)
+    if home < 0:
+        return 0
+    var count = 0
+    let folders = bin.pos()
+    entries.start(1)
+    while entries.advance(home, 1):
+        s.emit(s.intern(entries.name(1)))
+        bin.byte0(32)
+    files.close(home)
+    let list = s.capture(folders)
+    let v = s.text(list)
+    var i = 0
+    let oldest = clock.wall() - days * 86400000000000i64
+    while i < v.len:
+        let name = word(v, i)
+        if name == 0:
+            break
+        stale_count = 0
+        list_ages(s.join(cat(root, dir), "/", name), 0)
+        for k in 0..<stale_count:
+            if stale_age[k] < oldest:
+                unlink_at(-100, stale_path[k], false)
+                count += 1
+    return count

@@ -1,0 +1,166 @@
+module main
+
+// Which files does a test use? Follow the imports of its program, and note the
+// repository files that those sources name.
+var module_file: [1048577]Int
+var catalog_read: Bool
+var queue: [65536]Int
+var queued: Int
+var visit: [1048577]Int
+var stamp: Int
+var tree: Int
+
+func in_tree(path: Int) -> Int
+uses io:
+    return s.join(tree, "/", path)
+
+// Rows of the asset indexes that connect a library module with its file.
+func read_catalog(name: borrow String) -> Int
+uses io:
+    let path = in_tree(lit(name))
+    if !exists(path):
+        return 0
+    var data = load(path)
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    var at = 0
+    var owner = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        if lines.prefix(line, "lib."):
+            var i = 0
+            owner = word(line, i)
+        else if w.view_byte(line, 0) == 43 && owner != 0 && module_file[owner] == 0:
+            module_file[owner] = s.intern(paths.slice(line, 1, line.len))
+    return at
+
+func module_path(name: Int, base0: Int) -> Int
+uses io:
+    let v = s.text(name)
+    let at = bin.pos()
+    if base0 != 0 && !s.is(base0, "."):
+        s.emit(base0)
+        bin.byte0(47)
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 46:
+            bin.byte0(47)
+        else:
+            bin.byte0(c)
+    let stem = s.capture(at)
+    let native = cat(stem, ".t4")
+    if exists(in_tree(native)):
+        return native
+    let plain = cat(stem, ".tetra")
+    if exists(in_tree(plain)):
+        return plain
+    return 0
+
+func resolve(name: Int, importer: Int) -> Int
+uses io:
+    if module_file[name] != 0:
+        return module_file[name]
+    var file = module_path(name, 0)
+    if file == 0:
+        file = module_path(name, lit("tetra-compiler"))
+    if file == 0:
+        file = module_path(name, lit("testdata/selfhost"))
+    var dir = paths.parent(importer)
+    while file == 0 && !s.is(dir, "."):
+        file = module_path(name, dir)
+        dir = paths.parent(dir)
+    if file == 0:
+        file = module_path(name, lit("packages/tetra-surface"))
+    if file == 0:
+        file = module_path(name, lit("packages/tetra-ui"))
+    return file
+
+func enqueue(path: Int) -> Int:
+    if path != 0 && visit[path] != stamp && queued < 65536:
+        visit[path] = stamp
+        queue[queued] = path
+        queued += 1
+    return queued
+
+// Fragments load with their module, without an import line.
+func enqueue_parts(path: Int) -> Int
+uses io:
+    let v = s.text(path)
+    var stem = v.len
+    while stem > 0 && w.view_byte(v, stem - 1) != 46:
+        stem -= 1
+    let folder0 = cat(s.intern(paths.slice(v, 0, stem)), "parts")
+    let fd = files.directory(-100, s.text(in_tree(folder0)), false)
+    if fd < 0:
+        return 0
+    entries.start(9)
+    while entries.advance(fd, 9):
+        enqueue(s.join(folder0, "/", s.intern(entries.name(9))))
+    return files.close(fd)
+
+func scan_imports(path: Int) -> Int
+uses io:
+    var data = load(in_tree(path))
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        var line = paths.slice(v, at, end)
+        at = end + 1
+        if lines.prefix(line, "pub "):
+            line = paths.slice(line, 4, line.len)
+        if !lines.prefix(line, "import "):
+            continue
+        var stop = 7
+        while stop < line.len && w.view_byte(line, stop) > 32 && w.view_byte(line, stop) != 123:
+            stop += 1
+        if w.view_byte(line, stop - 1) == 46:
+            stop -= 1
+        enqueue(resolve(s.intern(paths.slice(line, 7, stop)), path))
+    return at
+
+// Fill the queue with the source closure of one file, relative to `tree`.
+func closure(path: Int) -> Int
+uses io:
+    if !catalog_read:
+        catalog_read = true
+        read_catalog("tetra-compiler/runtime/library.index")
+        read_catalog("tetra-compiler/runtime/standard.index")
+    stamp += 1
+    queued = 0
+    enqueue(path)
+    return expand_queue(0)
+
+func expand_queue(from: Int) -> Int
+uses io:
+    var i = from
+    while i < queued:
+        let file = queue[i]
+        i += 1
+        if ends(file, ".t4") || ends(file, ".tetra"):
+            if exists(in_tree(file)):
+                enqueue_parts(file)
+                scan_imports(file)
+    return queued
+
+// The launcher starts a new core only after it proved its basic abilities.
+func self_test() -> Int
+uses io:
+    let known = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    if !s.is(hash(w.text_view("abc")), known) || edits(w.text_view("kitten"),
+       w.text_view("sitting")) != 3 || natural(lit("12x")) != -1 ||
+       find(w.text_view("one two"), w.text_view("two"), 0) != 4:
+        return broken("the new core fails its own test", 0)
+    tree = checkout
+    let count = closure(lit("tools/native_verify/main.t4"))
+    let at = bin.pos()
+    for i in 0..<count:
+        s.emit(queue[i])
+        bin.byte0(10)
+    flush(1, at)
+    return 0

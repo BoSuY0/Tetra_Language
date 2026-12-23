@@ -1,145 +1,384 @@
 module main
 
-var graded: Int
-var grades: [100]Int
-var counts_by_grade: [8]Int
-var duplicate_of: [100]Int
-var trial_start: [100]Int
-var trial_stop: [100]Int
+// Do the named tests notice small faults? Every fault is one operator of one
+// file, tested in an image of its own by a second core process.
+var site_at: [65536]Int
+var site_size: [65536]Int
+var site_new: [65536]Int
+var site_count: Int
 
-func baseline_grade(code: Int) -> String:
-    if code == SURVIVED:
-        return "pass"
-    if code == KILLED:
-        return "fail"
-    return grade_name(code)
-
-func mutation_summary(hash: Int, baseline_code: Int, code: Int) -> Int
+func add_site(at: Int, size: Int, text: borrow String) -> Int
 uses io:
-    bin.rewind(0)
-    json.object()
-    json.field("schema", "tetra.verify.mutation.v2")
-    text_field("attempt", attempt_name)
-    text_field("plan_sha256", hash)
-    json.field("baseline", baseline_grade(baseline_code))
-    json.number("exit_code", code)
-    json.number("candidates", mutations)
-    json.number("graded", graded)
+    if site_count < 65536:
+        site_at[site_count] = at
+        site_size[site_count] = size
+        site_new[site_count] = lit(text)
+        site_count += 1
+    return at + size
+
+func swap(v: w.View, at: Int, old: borrow String, other: borrow String) -> Bool
+uses io:
+    if !lines.prefix(paths.slice(v, at, v.len), old):
+        return false
+    add_site(at, old.len, other)
+    return true
+
+func word_byte(v: w.View, at: Int) -> Bool:
+    if at < 0 || at >= v.len:
+        return false
+    let c = w.view_byte(v, at)
+    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+
+// Operators with a space on both sides, and the two truth values.
+func operator_site(v: w.View, at: Int) -> Bool
+uses io:
+    let c = w.view_byte(v, at)
+    if c == 32:
+        return swap(v, at, " == ", " != ") || swap(v, at, " != ", " == ") ||
+            swap(v, at, " < ", " <= ") || swap(v, at, " <= ", " < ") ||
+            swap(v, at, " > ", " >= ") || swap(v, at, " >= ", " > ") ||
+            swap(v, at, " + ", " - ") || swap(v, at, " - ", " + ") ||
+            swap(v, at, " && ", " || ") || swap(v, at, " || ", " && ") ||
+            swap(v, at, " += ", " -= ") || swap(v, at, " -= ", " += ")
+    if word_byte(v, at - 1):
+        return false
+    if !word_byte(v, at + 4) && swap(v, at, "true", "false"):
+        return true
+    return !word_byte(v, at + 5) && swap(v, at, "false", "true")
+
+// Collect the sites of one text. With `prior`, only lines that it does not contain.
+func find_sites(text: Int, prior: Int) -> Int
+uses io:
+    site_count = 0
+    let v = s.text(text)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        var old = false
+        if prior != 0:
+            old = find(s.text(prior), line, 0) >= 0
+        var i = at
+        var quoted = false
+        while i < end && !old:
+            let c = w.view_byte(v, i)
+            if c == 92 && quoted:
+                i += 2
+                continue
+            if c == 34:
+                quoted = !quoted
+            if !quoted && (c == 35 || c == 47 && i + 1 < end && w.view_byte(v, i + 1) == 47):
+                break
+            if !quoted:
+                operator_site(v, i)
+            i += 1
+        at = end + 1
+    return site_count
+
+// Start this program again with other arguments, and wait for it.
+func nested(argument_count: Int, log: Int, limit: Int) -> Int
+uses io:
+    env("PATH", setting("PATH"))
+    env("HOME", setting("HOME"))
+    env("XDG_CACHE_HOME", setting("XDG_CACHE_HOME"))
+    env("USER", setting("USER"))
+    let pid = start(checkout, lit("/dev/null"), log, cat(log, ".err"))
+    return finish(pid, limit * 1000, 0)
+
+func begin_nested(action: borrow String) -> Int
+uses io:
+    begin_command()
+    option("/proc/self/exe")
+    arg_list[0] = link_target(-100, lit("/proc/self/exe"))
+    arg(root)
+    arg(checkout)
+    return option(action)
+
+const MISSED: Int = 0
+const NOTICED: Int = 1
+const INVALID: Int = 2
+const UNTOUCHED: Int = 3
+
+// Run the tests on the changed image and interpret the rows of that run.
+func trial(tests0: Int, log: Int) -> Int
+uses io:
+    begin_nested("run")
+    option("--jsonl")
+    option("--no-retain-pass")
+    option("--budget=24h")
+    if !options.matrix:
+        option("--fail-fast")
+    arg(s.join(lit("--image="), "", image_digest))
+    let v = s.text(tests0)
     var i = 0
-    while i <= EQUIVALENT:
-        json.number(grade_name(i), counts_by_grade[i])
-        i += 1
-    json.key("results")
-    json.array()
-    i = 0
-    while i < graded:
-        json.item()
-        json.object()
-        json.number("index", i)
-        json.field("classification", grade_name(grades[i]))
-        if grades[i] == DUPLICATE:
-            json.number("duplicate_of", duplicate_of[i])
-        if trial_start[i] < trial_stop[i] && trial_products[trial_start[i]] != 0:
-            text_field("products_sha256", trial_products[trial_start[i]])
-        json.number("first_trial", trial_start[i] + 1)
-        json.number("trials", trial_stop[i] - trial_start[i])
-        json.close()
-        i += 1
-    json.close()
-    json.key("trial_hashes")
-    json.array()
-    i = 0
-    while i < trial_count:
-        json.item()
-        json.quoted(str.text(trial_hashes[i]))
-        i += 1
-    json.close()
-    json.close()
-    save("receipt.json", bin.view())
-    bin.send(1)
+    while i < v.len:
+        let end = lines.end(v, i)
+        arg(s.intern(paths.slice(v, i, end)))
+        i = end + 1
+    let status = nested(0, log, 3600)
+    let answer = s.text(paths.bounded(log, 16777216))
+    if find(answer, w.text_view("does not build"), 0) >= 0 ||
+       find(answer, w.text_view("no compiler"), 0) >= 0:
+        return INVALID
+    if status == 1:
+        return NOTICED
+    if status != 0:
+        show_tail(cat(log, ".err"))
+        broken("a mutation trial has no result", log)
+    if find(answer, w.text_view("\"verdict\":\"pass\""), 0) < 0:
+        return UNTOUCHED
+    return MISSED
+
+// The tests that failed in the last trial.
+func catchers(log: Int) -> Int
+uses io:
+    let v = s.text(paths.bounded(log, 16777216))
+    let at = bin.pos()
+    var from = 0
+    while from < v.len:
+        let end = lines.end(v, from)
+        let line = paths.slice(v, from, end)
+        from = end + 1
+        if find(line, w.text_view("\"verdict\":\"fail\""), 0) < 0:
+            continue
+        let mark = find(line, w.text_view("\"test\":\""), 0) + 8
+        var stop = mark
+        while stop < line.len && w.view_byte(line, stop) != 34:
+            stop += 1
+        bin.byte0(32)
+        bin.append(paths.slice(line, mark, stop))
+    return s.capture(at)
+
+// Try up to `most` faults in one file. The order depends only on the contents.
+func mutate_file(file: Int, tests0: Int, prior: Int, most: Int, until: i64) -> Int
+uses io:
+    let row = row_of[file] - 1
+    let kept = item_hash[row]
+    let whole = image_digest
+    let text = paths.read(blob(kept))
+    find_sites(text, prior)
+    let v = s.text(text)
+    var tried = 0
+    var missed0 = 0
+    var step = site_count / most
+    if step < 1:
+        step = 1
+    var at = 0
+    while at < site_count && tried < most && clock.now() < until:
+        let i = at
+        at += step
+        let mark = bin.pos()
+        bin.append(paths.slice(v, 0, site_at[i]))
+        s.emit(site_new[i])
+        bin.append(paths.slice(v, site_at[i] + site_size[i], v.len))
+        item_hash[row] = store_text(bin.tail(mark))
+        bin.rewind(mark)
+        image_digest = view_digest(0)
+        retain_image()
+        let log = cat(slot, "/trial")
+        let grade = trial(tests0, log)
+        unlink_at(-100, image_file(image_digest), false)
+        item_hash[row] = kept
+        if grade == INVALID:
+            continue
+        tried += 1
+        var line = 1
+        for k in 0..<site_at[i]:
+            if w.view_byte(v, k) == 10:
+                line += 1
+        if grade == NOTICED:
+            bin.raw("noticed  ")
+        else if grade == UNTOUCHED:
+            bin.raw("unused   ")
+        else:
+            bin.raw("MISSED   ")
+            missed0 += 1
+        s.emit(file)
+        bin.byte0(58)
+        bin.number(line)
+        bin.byte0(32)
+        bin.append(lines.trim(paths.slice(v, site_at[i], site_at[i] + site_size[i])))
+        bin.raw(" => ")
+        bin.append(lines.trim(s.text(site_new[i])))
+        if grade == NOTICED:
+            let found = catchers(log)
+            s.emit(found)
+            note_catch(found)
+        bin.byte0(10)
+        flush(1, mark)
+    image_digest = whole
+    mutants_tried += tried
+    return missed0
+
+var mutants_tried: Int
+var catches_alone: [1048577]u8
+
+// Only one test failed for this fault, so no other test replaces it.
+func note_catch(found: Int) -> Int
+uses io:
+    let v = s.text(found)
+    var spaces = 0
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 32:
+            spaces += 1
+    // Every name follows a space.
+    if spaces == 1:
+        catches_alone[s.intern(lines.trim(v))] = 1u8
+    return spaces
+
+// With a matrix: which tests caught no fault that another test did not catch too?
+func show_replaceable(tests0: Int) -> Int
+uses io:
+    let v = s.text(tests0)
+    let at = bin.pos()
+    var i = 0
+    while i < v.len:
+        let end = lines.end(v, i)
+        let id = s.intern(paths.slice(v, i, end))
+        if id != 0 && catches_alone[id] == 0u8:
+            bin.raw("no fault of its own: ")
+            s.emit(id)
+            bin.byte0(10)
+        i = end + 1
+    return flush(1, at)
+
+func mutation_answer(missed0: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("mutation: ")
+    bin.number(mutants_tried)
+    bin.raw(" faults tried, ")
+    bin.number(missed0)
+    bin.raw(" missed by the named tests\n")
+    flush(1, at)
+    if missed0 != 0:
+        return 1
+    return 0
+
+func mutate_command() -> Int
+uses io, link:
+    if selector_count < 2:
+        refuse("usage: mutate FILE TEST... [--max-mutants=N] [--detection-matrix]", 0)
+    open_image()
+    let file = paths.clean(s.text(selectors[0]))
+    if row_of[file] == 0 || item_kind[row_of[file] - 1] == LINK:
+        refuse("no such file in the checkout", file)
+    let at = bin.pos()
+    for i in 1..<selector_count:
+        s.emit(selectors[i])
+        bin.byte0(10)
+    let tests0 = s.capture(at)
+    retain_image()
+    let first = trial(tests0, cat(slot, "/trial"))
+    if first == NOTICED || first == INVALID:
+        refuse("the named tests must pass before a mutation run", 0)
+    let until = clock.now() + options.mutation_time as i64 * 1000000000i64
+    let code = mutation_answer(mutate_file(file, tests0, 0, options.max_mutants, until))
+    if options.matrix:
+        show_replaceable(tests0)
+    after_answer()
     return code
 
-// Equal runner sets with different results are evidence of instability.
-// Do not infer equivalence from a match with the unmutated image.
-func classify(index: Int, grade: Int) -> Int
+// The passed tests of this run that reach the file. A change of the compiler
+// reaches nearly all tests, so its quick group stands for them.
+func reaching_tests(file: Int) -> Int
 uses io:
-    if grade != SURVIVED && grade != KILLED:
-        return grade
-    let start = trial_start[index]
-    let hash = trial_products[start]
-    if hash == trial_products[0] && trial_outcomes[start] != trial_outcomes[0]:
-        return UNSTABLE
-    var i = 0
-    while i < index:
-        let other = trial_start[i]
-        if trial_products[other] == hash:
-            if trial_outcomes[other] != trial_outcomes[start]:
-                return UNSTABLE
-            duplicate_of[index] = i
-            return DUPLICATE
-        i += 1
-    if reviewed_products[index] != 0:
-        if grade != SURVIVED || reviewed_products[index] != hash:
-            return reject("equivalence review contradicts observed mutation")
-        return EQUIVALENT
-    return grade
+    let at = bin.pos()
+    for i in 0..<planned:
+        let row = plan[i]
+        if settled[row] == 0u8 || kinds[row] == GO:
+            continue
+        let level = reaches(row, file)
+        if level >= READ || level == COMPILER && in_group(row, lit("quick")):
+            s.emit(names[row])
+            bin.byte0(10)
+    return s.capture(at)
 
-func mutate(d: inout doc.Document, first: Int, end: Int) -> Int
-uses io, link:
-    mutating = true
-    experiment_options(first, end)
-    source_registry(d)
-    experiment = reserve_record(".cache/native-mutation", 0)
-    let ids = wire.view(d.body, 0, d.size)
-    plan = str.intern(digest.hex(ids))
-    save("cases.json", ids)
-    if review_path != 0:
-        read(d, str.text(review_path))
-        let bytes = wire.view(d.body, 0, d.size)
-        review_hash = str.intern(digest.hex(bytes))
-        save("review.json", bytes)
-    let root = files.directory(experiment, wire.text_view("."), false)
-    if root < 0:
-        return reject("cannot open mutation root")
-    copy(root, str.text(experiment_binary))
-    verify_image(true)
-    var buf = wire.allocate(67108865)
-    defer:
-        wire.close(buf)
-        linux.close(experiment as i64)
-    mutation_source()
-    let base = confirmed_grade(d, buf, -1)
-    let hash = mutation_plan(buf)
-    if review_hash != 0 && base == SURVIVED:
-        load_reviews(d)
-    var code = 0
-    if base != SURVIVED:
-        stream.write(2, wire.text_view("mutation requires a passing baseline\n"))
-        code = 1
-        if base != KILLED:
-            code = 2
+// Without a change, a complete run tries one fault in each of a few files. The
+// contents of the checkout select them, so equal files give an equal sample.
+func mutate_sample(until: i64) -> Int
+uses io:
+    var missed0 = 0
+    var draw0 = image_digest
+    for tries in 0..<200:
+        if mutants_tried >= options.max_mutants || clock.now() >= until:
+            break
+        draw0 = hash(s.text(draw0))
+        let v = s.text(draw0)
+        var n = 0
+        for i in 0..<6:
+            n = n * 16 + w.view_byte(v, i) % 16
+        let file = item_path[n % item_count]
+        if !ends(file, ".t4") || starts(file, "testdata/") || starts(file, "docs/"):
+            continue
+        let tests0 = reaching_tests(file)
+        if tests0 != 0:
+            missed0 += mutate_file(file, tests0, 0, 1, until)
+    return missed0
+
+var previous_anchor: Int
+
+// What do the tests cost that the previous complete run did not have?
+func new_test_cost() -> Int
+uses io:
+    let at = bin.pos()
+    if previous_anchor == 0:
+        bin.raw("new tests: unknown, there was no earlier complete run\n")
+        return flush(1, at)
+    var data = load(run_file(previous_anchor, "results"))
+    let all = w.view(data, 0, loaded)
+    var from = 0
+    while from < all.len:
+        let end = lines.end(all, from)
+        read_row(paths.slice(all, from, end))
+        from = end + 1
+        roster_then[row_name] = 1u8
+    w.close(data)
+    load_costs()
+    var count = 0
+    var sum = 0
+    for i in 0..<planned:
+        if roster_then[names[plan[i]]] == 0u8:
+            count += 1
+            sum += estimate(plan[i])
+    bin.raw("new tests: ")
+    bin.number(count)
+    bin.raw(", ")
+    milliseconds(sum)
+    if sum > options.new_test_budget * 1000:
+        bin.raw(", above the limit of ")
     else:
-        while graded < mutations:
-            trial_start[graded] = trial_count
-            let grade = classify(graded, confirmed_grade(d, buf, graded))
-            trial_stop[graded] = trial_count
-            grades[graded] = grade
-            counts_by_grade[grade] += 1
-            graded += 1
-            if grade == INFRASTRUCTURE || grade == UNSTABLE:
-                code = 2
-                break
-            if grade != KILLED:
-                code = 1
-        if code == 0 && counts_by_grade[KILLED] == 0:
-            code = 1
-    audit_variants(d)
-    verify_image(false)
-    if review_hash != 0:
-        check_hash(experiment, "review.json", review_hash)
-        if base == SURVIVED:
-            verify_reviews()
-    check_hash(experiment, "plan.json", hash)
-    check_hash(experiment, "cases.json", plan)
-    check_hash(experiment, "inputs.bin", snapshot)
-    return mutation_summary(hash, base, code)
+        bin.raw(", within the limit of ")
+    bin.number(options.new_test_budget)
+    bin.raw(" s\n")
+    return flush(1, at)
+
+// Mutation of the changed lines after a passing run. It informs; the verdict stays.
+func mutate_changes() -> Int
+uses io:
+    let at = bin.pos()
+    for i in 0..<planned:
+        if !in_group(plan[i], lit("go-tests")):
+            s.emit(names[plan[i]])
+            bin.byte0(10)
+    let tests0 = s.capture(at)
+    let until = clock.now() + options.mutation_time as i64 * 1000000000i64
+    var missed0 = 0
+    for k in 0..<touched_count:
+        let file = touched[k]
+        if row_of[file] == 0 || !is_code(file) || ends(file, ".entries") ||
+           mutants_tried >= options.max_mutants:
+            continue
+        git()
+        option("show")
+        arg(s.join(lit("HEAD:"), "", file))
+        var prior = 0
+        let out = git_output("/git.prior")
+        if out != 0:
+            prior = paths.read(out)
+        missed0 += mutate_file(file, tests0, prior, options.max_mutants - mutants_tried, until)
+    if options.everything && mutants_tried == 0:
+        missed0 += mutate_sample(until)
+    if options.everything && options.matrix:
+        new_test_cost()
+    return mutation_answer(missed0)

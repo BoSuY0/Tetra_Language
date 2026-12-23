@@ -1,0 +1,235 @@
+module main
+
+func show_command(first: Int, end: Int) -> Int
+uses io:
+    var only = false
+    var run0 = lit("last")
+    var at = first
+    while at < end:
+        if host.argument(at, "--failures"):
+            only = true
+        else if host.argument(at, "--jsonl"):
+            options.jsonl = true
+        else:
+            run0 = s.intern(host.argument_view(at))
+        at = host.next_arg(at)
+    return show_run(run0, only)
+
+func kind_name(row: Int) -> String:
+    if kinds[row] == SUITE:
+        return "suite"
+    if kinds[row] == COMMAND:
+        return "command"
+    if kinds[row] == GO:
+        return "go"
+    return "source"
+
+// Test ID, kind, last measured or written time, groups.
+func list_command(first: Int, end: Int) -> Int
+uses io:
+    var check = false
+    var against = 0
+    var at = first
+    while at < end:
+        let id = s.intern(host.argument_view(at))
+        if s.is(id, "--check"):
+            check = true
+        else if starts(id, "--base="):
+            against = rest(id, 7)
+        else if starts(id, "--"):
+            refuse("unknown option", id)
+        else:
+            selectors[selector_count] = id
+            selector_count += 1
+        at = host.next_arg(at)
+    open_image()
+    if against != 0:
+        return roster(against)
+    if check:
+        return audit()
+    load_costs()
+    for i in 0..<selector_count:
+        select(selectors[i])
+    let mark = bin.pos()
+    for row in 0..<tests:
+        if !runnable(row) || selector_count != 0 && chosen[row] == 0u8:
+            continue
+        s.emit(names[row])
+        bin.raw("  ")
+        bin.raw(kind_name(row))
+        bin.raw("  ")
+        milliseconds(estimate(row))
+        var cursor = next_field(row, "groups", 0)
+        while cursor != 0:
+            bin.raw("  ")
+            s.emit(field_value)
+            cursor = next_field(row, "groups", cursor)
+        bin.byte0(10)
+    flush(1, mark)
+    return 0
+
+// Does this file look like a test? Fixtures below a test directory count too,
+// so that a new file there is either connected or set aside with a reason.
+func test_like(path: Int) -> Bool
+uses io:
+    if ends(path, "_test.go") || starts(path, "docs/"):
+        return false
+    let v = s.text(path)
+    let script = files.ends(v, ".py") || files.ends(v, ".sh") || files.ends(v, ".mjs") ||
+        files.ends(v, ".js")
+    let native = files.ends(v, ".t4") || files.ends(v, ".tetra")
+    if !script && !native:
+        return false
+    if script && starts(path, "testdata/selfhost/"):
+        return true
+    let leaf = files.basename(v)
+    if lines.prefix(leaf, "test_") || find(leaf, w.text_view("_test."), 0) >= 0 ||
+       find(leaf, w.text_view("_tests."), 0) >= 0 || find(leaf, w.text_view(".test."), 0) >= 0:
+        return true
+    if native:
+        return false
+    return find(v, w.text_view("/tests/"), 0) >= 0 || find(leaf, w.text_view("smoke"), 0) >= 0 ||
+        find(leaf, w.text_view("gate"), 0) >= 0
+var named_in: [1048577]Int
+
+// Count the files of the self-check directory that mention each word.
+func index_words(path: Int, source: Int) -> Int
+uses io:
+    var data = load(s.join(base, "/", path))
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    let own = stem_of(path)
+    var i = 0
+    while i < v.len:
+        if !word_byte(v, i):
+            i += 1
+            continue
+        let first = i
+        while word_byte(v, i):
+            i += 1
+        if i - first < 64:
+            let id = s.intern(paths.slice(v, first, i))
+            if id != own:
+                named_in[id] = source
+    return i
+
+func stem_of(path: Int) -> Int
+uses io:
+    let leaf = files.basename(s.text(path))
+    var n = 0
+    while n < leaf.len && w.view_byte(leaf, n) != 46:
+        n += 1
+    return s.intern(paths.slice(leaf, 0, n))
+
+// A fragment belongs to the program beside its directory.
+func owner_of(path: Int) -> Int
+uses io:
+    let hit = find(s.text(path), w.text_view(".parts/"), 0)
+    if hit < 0:
+        return path
+    return cat(s.intern(paths.slice(s.text(path), 0, hit)), ".t4")
+
+func declares_test(path: Int) -> Bool
+uses io:
+    var data = load(s.join(base, "/", path))
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    return lines.prefix(v, "test \"") || find(v, w.text_view("\ntest \""), 0) >= 0
+
+func connected(path: Int) -> Bool
+uses io:
+    if in_view(path, aside_list) && aside_list != 0:
+        return true
+    for row in 0..<tests:
+        if runnable(row) && (programs[row] == path || books[row] == path ||
+           covers(row, path, false)):
+            return true
+    return false
+
+// Every test file of the checkout must have a row or a stated reason. A source
+// file must list exactly the tests that it declares; a run checks the names.
+func audit() -> Int
+uses io:
+    let at = bin.pos()
+    var problems = 0
+    var kept = 0
+    var go_files = 0
+    for k in 0..<item_count:
+        let path = item_path[order[k]]
+        if ends(path, "_test.go"):
+            go_files += 1
+        if starts(path, "testdata/selfhost/") && !ends(path, ".golden"):
+            index_words(path, 1)
+    for i in 0..<item_count:
+        let path0 = item_path[order[i]]
+        let native = ends(path0, ".t4") || ends(path0, ".tetra")
+        var wanted = test_like(path0) || starts(path0, "testdata/selfhost/checks/")
+        if native && !wanted && !starts(path0, "compiler/") && !starts(path0, "docs/"):
+            wanted = declares_test(path0)
+        if native && !wanted && starts(path0, "testdata/selfhost/"):
+            // A program there is a suite, a module or a named fixture.
+            wanted = named_in[stem_of(owner_of(path0))] == 0
+        if !wanted || owner_of(path0) != path0 && row_of[owner_of(path0)] != 0:
+            continue
+        kept += 1
+        if connected(path0):
+            continue
+        problems += 1
+        s.emit(path0)
+        bin.raw("  has no row in tests.entries\n")
+    if go_files != 0 && by_name[lit("go-tests")] == 0:
+        problems += 1
+        bin.raw("the generic row for Go tests is missing\n")
+    for row in 0..<tests:
+        if !runnable(row) || kinds[row] == GO || programs[row] == 0:
+            continue
+        if row_of[programs[row]] == 0 || books[row] != 0 && row_of[books[row]] == 0:
+            problems += 1
+            s.emit(names[row])
+            bin.raw("  has no program ")
+            s.emit(programs[row])
+            bin.byte0(10)
+    bin.number(tests)
+    bin.raw(" rows, ")
+    bin.number(kept)
+    bin.raw(" test files, ")
+    bin.number(go_files)
+    bin.raw(" Go test files, ")
+    bin.number(problems)
+    bin.raw(" problem(s)\n")
+    flush(1, at)
+    if problems != 0:
+        return 1
+    return 0
+
+// Generated indexes, pins and the seed, compared with their sources.
+func restamp() -> Int
+uses io, link:
+    if options.plan_only == false:
+        refuse("usage: restamp --plan; it changes nothing", 0)
+    open_image()
+    // The compiler under test may not build while an index is stale.
+    compiler = unpack_seed()
+    compiler_hash = measured(-100, compiler)
+    let exe = program(lit("tools/native_assets/main.t4"), -1)
+    if exe == 0:
+        show_tail(cat(build_failure, ".err"))
+        return refuse("the index tool does not build with the seed", 0)
+    begin_command()
+    arg(exe)
+    option("--root")
+    arg(base)
+    env("PATH", 0)
+    let log = cat(slot, "/restamp.out")
+    let status = finish(start(base, lit("/dev/null"), log, cat(log, ".err")), 60000, 0)
+    let at = bin.pos()
+    bin.append(s.text(paths.bounded(log, 1048576)))
+    bin.append(s.text(paths.bounded(cat(log, ".err"), 1048576)))
+    if status == 0:
+        bin.raw("seed, indexes and pins match their sources\n")
+    flush(1, at)
+    if status != 0:
+        return 1
+    return 0

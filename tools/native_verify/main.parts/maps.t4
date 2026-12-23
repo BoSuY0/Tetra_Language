@@ -1,0 +1,264 @@
+module main
+
+// An input map lists what a passing test read. A later image proves the test
+// when every row of the map still holds (rule N2).
+var map_view: Int
+
+func is_folder(rel: Int) -> Bool
+uses io:
+    let first = lower_bound(cat(rel, "/"))
+    return first < item_count && in_folder(item_path[order[first]], rel)
+
+// The first position in the sorted table that is not smaller than the text.
+func lower_bound(id: Int) -> Int
+uses io:
+    var low = 0
+    var high = item_count
+    while low < high:
+        let mid = (low + high) / 2
+        if s.compare(item_path[order[mid]], id) < 0:
+            low = mid + 1
+        else:
+            high = mid
+    return low
+
+// The names below one directory, as a test sees them in its view.
+func listing_hash(rel: Int) -> Int
+uses io:
+    var k = 0
+    var skip = 0
+    if rel != 0:
+        k = lower_bound(cat(rel, "/"))
+        skip = s.text(rel).len + 1
+    let at = bin.pos()
+    var last = 0
+    while k < item_count:
+        let path = item_path[order[k]]
+        k += 1
+        if rel != 0 && !in_folder(path, rel):
+            break
+        if !in_view(path, map_view):
+            continue
+        let v = s.text(path)
+        var end = skip
+        while end < v.len && w.view_byte(v, end) != 47:
+            end += 1
+        let name = s.intern(paths.slice(v, skip, least(end + 1, v.len)))
+        if name != last:
+            s.emit(name)
+            bin.byte0(10)
+        last = name
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
+    return id
+
+func present(rel: Int) -> Int
+uses io:
+    let row = row_of[rel] - 1
+    if row >= 0 && in_view(rel, map_view):
+        return row
+    return -1
+
+func map_row(tag: borrow String, value: Int, path: Int) -> Int
+uses io:
+    bin.raw(tag)
+    tab()
+    s.emit(value)
+    tab()
+    s.emit(path)
+    return bin.byte0(10)
+
+func note_input(rel: Int, bits: Int, depth: Int) -> Int
+uses io:
+    if rel == 0 || s.is(rel, "."):
+        if bits & 2 != 0:
+            map_row("D", listing_hash(0), 0)
+        return 0
+    if rel == lit("t") || rel == lit("tetra"):
+        return 0
+    // A link anywhere in the path is an input of its own.
+    let v = s.text(rel)
+    for i in 1..<(v.len + 1):
+        if i < v.len && w.view_byte(v, i) != 47:
+            continue
+        let part = s.intern(paths.slice(v, 0, i))
+        let row = present(part)
+        if row >= 0 && item_kind[row] == LINK && depth < 8:
+            map_row("F", item_hash[row], part)
+            let target = paths.bounded(blob(item_hash[row]), 4096)
+            var next = paths.join(paths.parent(part), target)
+            if i < v.len:
+                next = paths.join(next, s.intern(paths.slice(v, i + 1, v.len)))
+            return note_input(next, bits, depth + 1)
+    let row0 = present(rel)
+    if row0 >= 0:
+        return map_row("F", item_hash[row0], rel)
+    if is_folder(rel):
+        if bits & 2 != 0:
+            return map_row("D", listing_hash(rel), rel)
+        return map_row("E", 0, rel)
+    return map_row("A", 0, rel)
+
+func host_identity_of(path: Int) -> Int
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        if linux.syscall4(262u64, -100i64 as u64, name.data as u64, facts.ptr as u64,
+           0u64) != 0i64:
+            return 0
+    if file_mode() >> 12 == 4:
+        return lit("folder")
+    let at = bin.pos()
+    bin.decimal64(file_bytes() as u64)
+    bin.byte0(46)
+    bin.decimal64(modified() as u64)
+    return s.capture(at)
+
+func note_host(path: Int, bits: Int) -> Int
+uses io:
+    if in_folder(path, root) || in_folder(path, lit("/proc")) || in_folder(path, lit("/sys")) ||
+       in_folder(path, lit("/dev")) || in_folder(path, work):
+        return 0
+    let id = host_identity_of(path)
+    if id == 0:
+        return map_row("N", 0, path)
+    if s.is(id, "folder") && bits & 2 != 0:
+        return map_row("G", decimal(modified()), path)
+    return map_row("H", id, path)
+
+// Everything that the map does not list, but that can change the result.
+func map_key(row: Int, view: Int, programs0: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw(RULES)
+    bin.raw("\nmap\n")
+    s.emit(names[row])
+    bin.byte0(10)
+    s.emit(definition(row))
+    inherited(row)
+    s.emit(tool_note)
+    s.emit(host_key)
+    s.emit(setting("PATH"))
+    s.emit(options.tier)
+    s.emit(compiler_hash)
+    s.emit(programs0)
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
+    return id
+
+func map_path(row: Int, programs0: Int) -> Int
+uses io:
+    let key = map_key(row, 0, programs0)
+    return s.join(s.join(root, "/map/", short_hash(key, 2)), "/", key)
+
+// The host files that a passing test read are no part of its key. Compare them.
+func host_unchanged(map: Int) -> Bool
+uses io:
+    if !exists(map):
+        return false
+    var data = load(map)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        let tag = w.view_byte(line, 0)
+        if tag != 71 && tag != 72 && tag != 78:
+            continue
+        var i = 2
+        let value = s.intern(column(line, i))
+        if !map_holds(tag, value, s.intern(paths.slice(line, i, line.len))):
+            return false
+    return true
+
+// Return the path of the map, or zero if the recording is incomplete.
+func save_map(row: Int, view: Int, programs0: Int) -> Int
+uses io:
+    if trace_gap != 0:
+        return 0
+    map_view = view
+    let path = map_path(row, programs0)
+    files.close(folder(paths.parent(path)))
+    let at = bin.pos()
+    bin.raw("map\t")
+    s.emit(run_name)
+    tab()
+    s.emit(names[row])
+    bin.byte0(10)
+    for i in 0..<trace_count:
+        let id = paths.clean(s.text(trace_list[i]))
+        let bits = seen_path[trace_list[i]] as Int
+        if id == lane:
+            note_input(0, bits, 0)
+        else if in_folder(id, lane):
+            note_input(paths.relative(lane, id), bits, 0)
+        else:
+            note_host(id, bits)
+    place_inputs(row, true)
+    bin.raw("end\n")
+    publish(path, bin.tail(at))
+    bin.rewind(at)
+    let mark = last_map(row)
+    files.close(folder(paths.parent(mark)))
+    publish(mark, s.text(path))
+    return path
+
+var map_reason: Int
+
+// The run whose map still holds, or zero with the first changed input.
+func proven_by_map(row: Int, view: Int, programs0: Int) -> Int
+uses io:
+    map_reason = 0
+    let path = map_path(row, programs0)
+    if !exists(path):
+        map_reason = lit("no recorded inputs")
+        return 0
+    map_view = view
+    var data = load(path)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    if !files.ends(all, "\nend\n"):
+        return 0
+    var at = lines.end(all, 0) + 1
+    var i = 0
+    let head = paths.slice(all, 0, at - 1)
+    column(head, i)
+    let run0 = s.intern(column(head, i))
+    if s.intern(column(head, i)) != names[row]:
+        return 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        if files.equal(line, "end"):
+            return run0
+        let tag = w.view_byte(line, 0)
+        i = 2
+        let value = s.intern(column(line, i))
+        let name = s.intern(paths.slice(line, i, line.len))
+        if !map_holds(tag, value, name):
+            map_reason = name
+            return 0
+    return 0
+
+func map_holds(tag: Int, value: Int, name: Int) -> Bool
+uses io:
+    if tag == 70:
+        let row = present(name)
+        return row >= 0 && item_hash[row] == value
+    if tag == 65:
+        return present(name) < 0 && !is_folder(name)
+    if tag == 69:
+        return present(name) < 0 && is_folder(name)
+    if tag == 68:
+        return listing_hash(name) == value
+    if tag == 78:
+        return host_identity_of(name) == 0
+    if tag == 71:
+        return host_identity_of(name) != 0 && s.is(value, "") == false &&
+            decimal(modified()) == value
+    return host_identity_of(name) == value

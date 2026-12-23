@@ -1,0 +1,261 @@
+module main
+
+// Answers from recorded runs: waiting, joining, notices, and what is known
+// about a failure.
+var standing: Int
+
+func run_field(id: Int, key: borrow String) -> Int
+uses io:
+    let path = run_file(id, "plan")
+    if !exists(path):
+        return 0
+    let v = s.text(paths.bounded(path, 16777216))
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        if lines.prefix(line, key):
+            return s.intern(paths.slice(line, key.len, line.len))
+    return 0
+
+func image_of(id: Int) -> Int
+uses io:
+    let image0 = run_field(id, "image ")
+    if image0 == 0:
+        return refuse("this run has no image", id)
+    return image0
+
+func run_checkout(id: Int) -> Int
+uses io:
+    let path = run_file(id, "plan")
+    if !exists(path):
+        return 0
+    let v = s.text(paths.bounded(path, 16777216))
+    let end = find(v, w.text_view(" :"), 0)
+    if end < 0:
+        return 0
+    return s.intern(paths.slice(v, 0, end))
+
+// The newest passing run of this checkout whose image is retained.
+func green_image() -> Int
+uses io:
+    list_runs()
+    var i = run_count
+    while i > 0:
+        i -= 1
+        if run_status(run_ids[i]) == 0 && run_checkout(run_ids[i]) == checkout:
+            let id = run_field(run_ids[i], "image ")
+            if id != 0 && exists(image_file(id)):
+                return id
+    return refuse("--own needs an earlier passing run of this checkout", 0)
+
+func run_alive(id: Int) -> Bool
+uses io:
+    let path = run_file(id, "alive")
+    if !exists(path):
+        return false
+    let fd = lock(path, true, false)
+    if fd < 0:
+        return true
+    files.close(fd)
+    return false
+
+// Print the rows of another run while it writes them.
+func follow(id: Int, only_ask: Bool) -> Int
+uses io:
+    let path = run_file(id, "results")
+    var seen = 0
+    let first = clock.now()
+    for k in 0..<5:
+        tally[k] = 0
+    run_name = id
+    while true:
+        let ended = run_status(id)
+        let alive = run_alive(id)
+        if ended < 0 && alive && only_ask:
+            let mark = bin.pos()
+            bin.raw("run ")
+            s.emit(id)
+            bin.raw(" is running\n")
+            flush(1, mark)
+            return 3
+        var data = load(path)
+        let all = w.view(data, 0, loaded)
+        while seen < all.len:
+            let end = lines.end(all, seen)
+            if end == all.len:
+                break
+            let line = paths.slice(all, seen, end)
+            seen = end + 1
+            var i = 0
+            let code = verdict_code(s.intern(column(line, i)))
+            let name = s.intern(column(line, i))
+            let ms = parsed(column(line, i)) as Int
+            tally[code] += 1
+            show_result(code, name, ms, s.intern(column(line, i)))
+        w.close(data)
+        if ended >= 0:
+            unlink_at(-100, notice_path(id), false)
+            if ended == 2:
+                blocked = 1
+            summary(id, elapsed(first))
+            return ended
+        if !alive:
+            let mark0 = bin.pos()
+            bin.raw("verify: run ")
+            s.emit(id)
+            bin.raw(" was killed and is incomplete\n")
+            flush(2, mark0)
+            return 2
+        pause_ms(100)
+    return 2
+
+// Equal requests on equal images share one run. The lock file lives as long as
+// the first caller. Return zero, or the exit status of the shared run plus one.
+func join_equal() -> Int
+uses io:
+    if options.fresh || options.repeat != 1 || options.mutate || options.everything:
+        return 0
+    let at = bin.pos()
+    s.emit(image_digest)
+    s.emit(options.tier)
+    for i in 0..<planned:
+        bin.byte0(10)
+        s.emit(names[plan[i]])
+    let key = short_hash(hash(bin.tail(at)), 24)
+    bin.rewind(at)
+    let path = s.join(root, "/active/", key)
+    files.close(folder(paths.parent(path)))
+    active = path
+    let fd = lock(path, false, false)
+    if fd >= 0:
+        // new_run writes the run ID into the file that this descriptor locks.
+        active_file = fd
+        linux.syscall2(77u64, fd as u64, 0u64)
+        return 0
+    for tries in 0..<50:
+        let id = paths.bounded(path, 256)
+        if id != 0 && exists(run_file(id, "results")):
+            let mark = bin.pos()
+            bin.raw("joined the equal run ")
+            s.emit(id)
+            bin.byte0(10)
+            flush(2, mark)
+            let code = follow(id, options.no_wait)
+            if code == 2 && run_status(id) < 0:
+                // The other caller stopped it. This request still needs an answer.
+                for k in 0..<5:
+                    tally[k] = 0
+                return 0
+            return code + 1
+        pause_ms(20)
+    return 0
+
+var active: Int
+var active_file: Int
+
+// Notices of failures that nobody was waiting for.
+func notice_path(id: Int) -> Int
+uses io:
+    let name = run_field(id, "owner ")
+    return s.join(s.join(root, "/notices/", name), "/", id)
+
+func leave_notice() -> Int
+uses io:
+    let path = notice_path(run_name)
+    files.close(folder(paths.parent(path)))
+    return publish(path, w.text_view("failed\n"))
+
+func show_notices() -> Int
+uses io:
+    let fd = files.directory(-100, s.text(s.join(root, "/notices/", owner())), false)
+    if fd < 0:
+        return 0
+    let at = bin.pos()
+    var count = 0
+    entries.start(0)
+    while entries.advance(fd, 0):
+        let id = s.intern(entries.name(0))
+        if options.jsonl:
+            bin.raw("{\"event\":\"notice\",\"run\":")
+            json_text(id)
+            bin.raw("}\n")
+        else:
+            bin.raw("notice: run ")
+            s.emit(id)
+            bin.raw(" failed after you left; scripts/verify show ")
+            s.emit(id)
+            bin.raw(" acknowledges it\n")
+        count += 1
+    files.close(fd)
+    flush(1, at)
+    return count
+
+// One pass over the results of earlier runs, newest first.
+var row_tag: Int
+var row_name: Int
+var row_ms: Int
+var row_why: Int
+var row_key: Int
+var row_job: Int
+var row_cpu: Int
+var row_memory: Int
+var row_swap: Int
+
+func read_row(line: w.View) -> Int
+uses io:
+    var i = 0
+    row_tag = s.intern(column(line, i))
+    row_name = s.intern(column(line, i))
+    row_ms = parsed(column(line, i)) as Int
+    row_why = s.intern(column(line, i))
+    row_cpu = parsed(column(line, i)) as Int
+    row_memory = parsed(column(line, i)) as Int
+    row_swap = parsed(column(line, i)) as Int
+    row_key = s.intern(column(line, i))
+    row_job = -1
+    if i <= line.len:
+        row_job = parsed(column(line, i)) as Int
+    return i
+
+// Is this failure new, known or unstable? The answer names the run that shows it.
+func classify(name: Int, key: Int) -> Int
+uses io:
+    list_runs()
+    standing = lit("no earlier result of this test")
+    var last_pass = 0
+    var failing = 0
+    var unstable = 0
+    var i = run_count
+    let oldest = run_count - 100
+    while i > 0 && i > oldest:
+        i -= 1
+        if run_ids[i] == run_name:
+            continue
+        var data = load(run_file(run_ids[i], "results"))
+        let all = w.view(data, 0, loaded)
+        var from = 0
+        while from < all.len:
+            let end = lines.end(all, from)
+            read_row(paths.slice(all, from, end))
+            from = end + 1
+            if row_name != name:
+                continue
+            let good = s.is(row_tag, "pass")
+            if good && row_key == key && key != 0 && unstable == 0:
+                unstable = run_ids[i]
+            if good && last_pass == 0:
+                last_pass = run_ids[i]
+            if s.is(row_tag, "fail") && last_pass == 0:
+                failing = run_ids[i]
+        w.close(data)
+    if unstable != 0:
+        standing = s.join(lit("unstable: equal inputs passed in run "), "", unstable)
+    else if failing != 0:
+        standing = s.join(lit("known: it fails since run "), "", failing)
+        if last_pass != 0:
+            standing = s.join(standing, "; last pass ", last_pass)
+    else if last_pass != 0:
+        standing = s.join(lit("new: it passed in run "), "", last_pass)
+    return standing

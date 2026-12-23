@@ -1,0 +1,2076 @@
+family sources
+    groups source quick
+    inputs lib examples packages
+    limit 60
+
+
+suite native_smoke
+    groups native-ci
+    limit 1800
+    arg {program:tools/native_assets/main.t4}
+    pass catalog, pins and 140 live Linux smoke cases
+    pass copied CLI, loose and Capsule builds, heap routes
+
+suite native_rebuild
+    groups native-ci
+    limit 1800
+    pass verified seed, identical stages 2 and 3, launcher and recovery build
+
+suite native_contracts
+    groups native-ci
+    limit 1800
+    pass dependency cycles, stale locks, repair, scalar snapshots and write rejection
+    pass 39 text and JSON negative fixtures in clean and incremental modes
+    pass isolated failures, structured reports and zero-test rejection
+    pass version, implicit main, usage diagnostics and invalid targets
+    pass all 140 target rows in both JSON modes and stress rejection
+
+suite native_reports
+    groups native-ci
+    limit 1800
+    pass doctor, scheduler probes and target metadata
+    pass documented command help and usage errors
+    pass Markdown, HTML and path conflicts
+    pass format diagnostics, preview and idempotence
+    pass interface-only builds and stale public signatures
+    pass release source and artifact hashes
+
+suite native_lifetimes
+    groups native-ci
+    limit 1800
+    pass 206 complete lifetime and ownership cases in clean, bare and explicit checks
+
+suite native_semantics
+    groups native-ci
+    limit 1800
+    pass 418 direct semantic checks with reference expectations
+
+suite native_projects
+    groups native-ci
+    limit 1800
+    pass 457 ELF executions and 159 cross-module diagnostic assertions
+
+suite native_public
+    groups native-ci
+    limit 1800
+    pass Wasm loaders, x32 ELF, web package identity and native sidecar
+    pass target and report JSON usage errors
+    pass caller budget denial and executable result
+
+suite native_studio
+    groups native-ci
+    limit 1800
+    pass Studio presentation, pixels, input, resize and close
+    pass Studio adaptive interaction and clipboard
+    pass page host frames, damage, resize, close, semantics, budgets and GPU loss
+    pass refused frames of the shared runtime
+    pass Studio desktop window, keyboard, accessibility, clipboard and close
+
+suite native_fixtures
+    groups native-ci
+    limit 1800
+    pass six legacy manifests, lock digest and generated NeedMap
+    pass source and Capsule check, build, execution and test discovery
+
+suite native_products
+    groups native-ci
+    limit 1800
+    pass deterministic web metadata and native shell events
+    pass negative length, assets, paint and accessibility; Surface and PE adapters
+
+suite native_examples
+    groups native-ci
+    limit 1800
+    pass 19 benchmark examples
+    pass four task examples, two islands, 32 service builds and four overflow failures
+
+suite native_sources
+    groups native-ci
+    limit 1800
+    pass Surface modules, migration checks and text input build
+    pass Flow syntax and format round trips
+    pass one and two linked library objects
+
+suite backend_blocks
+    groups native-ci
+    limit 1800
+    pass paired identity, 20% faster and 20% slower with clustered delays
+
+suite backend_incremental
+    groups native-ci
+    limit 1800
+    pass same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP
+    pass qualified consumers, changed ordinals and five refused edits
+    pass layout, field errors, nested await, generated adapters and cancellation
+    pass declaration moves, calls, branch fixups, transitive generic, async and move
+
+suite backend_default_cache
+    groups native-ci
+    limit 1800
+    pass private project cache, clean flag, collision, damage, fallback and writers
+
+suite backend_project_cache
+    groups native-ci
+    limit 1800
+    pass private project cache, clean flag, collision, damage, fallback and writers
+
+suite backend_check_cache
+    groups native-ci
+    limit 1800
+    pass isolated check cache, changes, diagnostics, recovery, flags and writers
+
+suite backend_output
+    groups native-ci
+    limit 1800
+    pass durable output, permissions, races, interrupted, short write and sync errors
+
+suite backend_relink
+    groups native-ci
+    limit 1800
+    arg {program:tetra-compiler}
+    pass replacement, flags, target, recovery, ownership, import and runtime asset
+
+suite backend_session
+    groups native-ci
+    limit 1800
+    arg {program:tetra-compiler}
+    pass server builds, checks, transitive edits, graph reuse and changed imports
+    pass restart, crash fallback, edits, deletion, flags, peers and concurrent checks
+
+suite backend_workspace
+    groups native-ci
+    limit 1800
+    outside
+    arg {program:tools/backend_workspace/check.t4}
+    arg {program:tools/backend_adapters/main.t4}
+    pass generated adapter: clean and incremental reject five copies, then accept five
+    pass 20 clean edit comparisons and executions, 21 focused tests, 3 matching failures
+
+suite backend_packages
+    groups native-ci
+    limit 1800
+    outside
+    arg {program:tools/backend_workspace/check.t4}
+    pass four offline clean/incremental pairs with observable patch and rollback
+    pass two offline locks, deterministic patch, three refusals, 3 runs x 4 policies
+
+suite backend_editor
+    groups native-ci
+    limit 1800
+    link ssl crypto
+    pass 3 files, 3 bindings, 2 rejected and 2 canceled renames; executable exit 0
+    pass rechecked effect, mutability and import fixes
+    pass closed workspace files kept their diagnostics and followed a rename
+    pass renamed service handler across ordered parts and served /health
+
+suite backend_mesh
+    groups native-ci
+    limit 1800
+    link ssl crypto
+    arg {program:tools/backend_workspace/compose.t4}
+    pass affine refusal, real done/failed jobs, legacy island and typed caller
+    pass mutual TLS renewal, two-way revocation, trust change, outage and restart
+
+suite backend_controls
+    groups native-ci
+    limit 1800
+    link ssl crypto
+    pass signals: 6 exits and 4 refused builds
+    pass scoped owned session and 7 independent ownership refusals
+    pass matched allocation profiles, four remote checkpoints, three drains
+
+suite native_numbers
+    groups native-ci
+    limit 1800
+    pass 705 elementary functions and 151 decimal conversions
+
+suite native_unicode
+    groups native-ci
+    limit 1800
+    pass 91707 bidi, 19338 line-break and 766 grapheme rows
+
+suite native_toon
+    groups native-ci
+    limit 1800
+    pass 176 decoded, 33 refused and 118 encoded upstream TOON fixtures
+
+suite native_obligations
+    groups native-ci
+    limit 1800
+    pass public obligations with exact inputs, commands and observations
+
+suite native_actor_net
+    groups native-ci
+    limit 1800
+    link ssl crypto
+    pass actor packets, broker identity, routing and reconnection
+
+suite native_services
+    groups native-ci
+    limit 1800
+    link ssl crypto
+    pass TLS 1.3 client, server and certificate refusals
+    pass database peers: no plaintext fallback, weak or forged SCRAM
+    pass local PostgreSQL queries, pool and HTTPS JSON service
+
+suite native_reference
+    groups native-ci
+    limit 1800
+    pass recorded reference observations
+
+suite native_corpus
+    groups native-ci
+    limit 1800
+    pass 6135 clean, bare and project checks, 183 additional JSON cases
+    pass 6135 checks and 6135 builds against reviewed outcomes
+
+suite native_coverage
+    groups native-ci
+    limit 1800
+    pass coverage integrity: 15458 declarations and 28414 nested results
+# The registry of all tests. tools/native_verify/README.md explains the rows.
+
+
+source examples/cli/flow/flow_grammar_surface_smoke.tetra
+    as sources
+    test grammar surface
+
+source examples/cli/projects/dogfood_cli/src/main.tetra
+    as sources
+    test cli status code
+
+source examples/cli/projects/hello_t4/tests/main_test.t4
+    as sources
+    test hello t4 project
+
+source examples/cli/smoke/basic/tooling_tests.tetra
+    as sources
+    test math
+
+source examples/services/microservices/backend_capsule_source_root_service/tests/gateway_routes.tetra
+    as sources
+    test capsule gateway routes
+
+source examples/services/microservices/backend_capsule_source_root_service/tests/policy_clamps.tetra
+    as sources
+    test capsule policy clamps queries
+
+source examples/services/microservices/compiler/pipeline/compiler_test_command_service.tetra
+    as sources
+    test adds
+
+source examples/services/microservices/parallel/task_result/parallel_task_test_command_service.tetra
+    as sources
+    test worker value
+
+source lib/core/actors/relations.tetra
+    as sources
+    test TD-005-RS relation status ordinals are closed
+
+source lib/core/actors/supervisor.tetra
+    as sources
+    test supervisor strategies and policies are closed
+
+source lib/core/actors/task_payload_v1.tetra
+    as sources
+    test task payload and transfer failures are closed
+
+source lib/core/actors/task_scope.tetra
+    as sources
+    test structured scope cancellation causes are closed
+
+source lib/core/actors/typed_actor_v1.tetra
+    as sources
+    test typed Actor full-v1 status projection
+
+source lib/core/actors/typed_send_v1.tetra
+    as sources
+    test typed send full-v1 failure status projection
+
+source packages/tetra-edge/tests/frame_test.t4
+    as sources
+    test RFC 6455 masked text example
+    test server frame headers
+    test incomplete headers ask for more
+    test malformed headers
+    test size limits
+    test close codes
+
+source packages/tetra-edge/tests/multipart_test.t4
+    as sources
+    test every split gives the same parts
+    test truncated messages are rejected at every length
+    test malformed parts are rejected
+    test limits
+    test boundary parameter
+    test written forms parse back
+    test writer limits
+
+source packages/tetra-edge/tests/s3_test.t4
+    as sources
+    test decode XML entities up to the last byte of the buffer
+    test refuse unknown and broken entities
+
+source packages/tetra-edge/tests/sigv4_test.t4
+    as sources
+    test GET object
+    test PUT object
+    test queries with and without values
+    test presigned URL
+    test chunked upload
+    test canonical form
+    test invalid credentials and limits
+
+source packages/tetra-edge/tests/sse_test.t4
+    as sources
+    test parse fields, comments and mixed line endings
+    test one byte at a time gives the same events
+    test ignore events without data and IDs with NUL
+    test bound a line and an event
+    test restart drops a partial event and keeps the last ID
+    test restart drops the ID of a partial event
+
+source packages/tetra-edge/tests/text_test.t4
+    as sources
+    test read an HTTP date
+    test refuse a date that does not exist or has another format
+
+source packages/tetra-edge/tests/url_test.t4
+    as sources
+    test normalize absolute URLs
+    test reject unsafe or ambiguous URLs
+    test resolve RFC 3986 references
+    test parse IPv6 text
+    test classify global addresses
+    test exempt one network
+
+source packages/tetra-service/tests/config_test.t4
+    as sources
+    test defaults are consistent
+    test a complete database section is accepted
+    test each missing database field is named
+    test database fields without a host are refused
+    test unknown names are refused
+    test numbers are bounded decimals
+    test listen addresses are literals
+    test upstream URLs carry an origin only
+    test impossible combinations are refused
+    test a pool with too large messages is refused
+    test a token is one visible word
+    test text storage is bounded
+
+source packages/tetra-service/tests/events_test.t4
+    as sources
+    test readiness fires once per watch
+    test a canceled watch never fires
+    test deadlines fire in any order and once
+    test a deadline wins over readiness
+    test a released descriptor can move to another slot
+    test limits are enforced
+
+source packages/tetra-service/tests/names_test.t4
+    as sources
+    test hosts matches any alias and ignores comments
+    test resolver configuration skips IPv6 servers
+    test local names resolve without a query
+
+source packages/tetra-service/tests/router_test.t4
+    as sources
+    test literals win over parameters
+    test unknown paths and wrong methods differ
+    test empty and extra segments do not match
+    test HEAD uses a GET route
+    test parameters are captured by name and decoded once
+    test bad and duplicate patterns are refused
+    test the table is bounded
+
+source packages/tetra-surface/lib/core/surface/text_document_v1.tetra
+    as sources
+    test text document exact limits and plus one
+    test text rope legal leaf boundaries
+    test text document authenticates only the Surface TEXT row
+
+source packages/tetra-surface/lib/core/surface/text_history_v1.tetra
+    as sources
+    test text history evicts one complete oldest group
+    test text history clears redo only with exact scrub
+
+source packages/tetra-surface/lib/core/surface/text_snapshot_v1.tetra
+    as sources
+    test text snapshot reader transition is one way
+    test text snapshot evidence reader is digest only
+
+source packages/tetra-surface/lib/core/surface_prepared_raster_plan.tetra
+    as sources
+    test prepared raster capacity equation
+    test prepared raster ten section and partition contract
+    test prepared raster fused tile and first edge contract
+    test prepared raster privacy and immutable publication
+    test prepared cache snapshot generation privacy and accounting
+
+source packages/tetra-surface/lib/core/surface_render_domain.tetra
+    as sources
+    test surface render domain eager typed owners
+    test surface render domain lazy authenticated map
+    test surface render domain deterministic lane assignment
+    test surface render domain continuation and cancellation
+    test surface render domain coordinator and frame lease
+
+source packages/tetra-surface/tests/engine_caps_test.t4
+    as sources
+    test engine caps describe and materialize targets through the protocol
+    test engine caps reject mismatched formats samples sizes and features
+
+source packages/tetra-surface/tests/engine_graph_test.t4
+    as sources
+    test engine graph orders color depth and storage dependencies and ignores dead readers
+    test engine graph aliases only compatible targets with nonoverlapping lifetimes
+    test engine graph rejects disconnected cycles and missing or duplicate writers
+    test engine graph rejects invalid attachment roles and accepts unchanged imported present
+
+source packages/tetra-surface/tests/engine_layout_test.t4
+    as sources
+    test engine layout redistributes shrink at bounds and preserves minimum sizes on overflow
+    test engine layout solves a dirty subrange with vertical padding and space between
+    test engine layout recomputes if only a child is dirty
+    test engine layout preserves the exact minimum after large shrink
+
+source packages/tetra-surface/tests/engine_spatial_test.t4
+    as sources
+    test engine spatial culls against viewport and oblique frustum planes
+    test engine spatial handles empty scenes and validates query geometry
+    test engine spatial prefix queries skip zero extents and preserve wide updates
+
+source packages/tetra-surface/tests/engine_text_test.t4
+    as sources
+    test engine text steps UTF-8 scalars and Unicode graphemes without splitting clusters
+    test engine text honors CRLF, cursor boundaries, and capacity-limited selection
+    test engine text supports extra break opportunities and shared caret x coordinates
+    test engine text records glyph advances and ink overhang in visual order
+
+source packages/tetra-types/tests/decimal_test.t4
+    as sources
+    test decimal text keeps every digit and the scale
+    test decimal parsing refuses anything but plain digits
+    test decimal addition and subtraction are exact or refuse
+    test decimal multiplication and division are exact or round once
+    test decimal division corrects an overestimated quotient digit
+    test decimal rounding modes match the published table
+    test decimal rescale appends zeros and refuses lost digits
+    test decimal comparison ignores scale
+    test decimal converts to i64 only when it fits
+    test decimal normalize drops only trailing fractional zeros
+
+source packages/tetra-types/tests/fields_test.t4
+    as sources
+    test a report lists every problem without the values
+    test text checks refuse control characters and broken UTF-8
+    test a closed report never passes
+    test a report stays bounded and valid JSON
+
+source packages/tetra-types/tests/money_test.t4
+    as sources
+    test money text uses the minor digits of its currency
+    test money refuses mixed currencies
+    test money rounds a product once and reports overflow
+    test money converts with an explicit positive rate
+    test money split never creates or loses a cent
+
+source packages/tetra-types/tests/regex_test.t4
+    as sources
+    test regex finds the leftmost match in Perl order
+    test regex captures the last round of a group
+    test regex classes, escapes and Unicode
+    test regex classes may list overlapping ranges in any order
+    test regex anchors and options
+    test regex full match backs off to a complete match
+    test regex refuses what it cannot bound or define
+
+source packages/tetra-types/tests/text_test.t4
+    as sources
+    test UUID vectors of RFC 9562 round trip
+    test UUID parsing refuses other forms and versions
+    test UUID version 7 stays ordered within a millisecond and over a clock step
+    test slugs fold accents, join words and stop at the limit
+    test slugs follow the official Ukrainian table
+    test slug validity is exact
+    test email accepts dot-atoms and host names
+    test email refuses ambiguous and oversized addresses
+    test URLs split into exact parts
+    test URLs refuse forms that parsers disagree on
+    test IPv6 text follows RFC 4291
+
+source packages/tetra-types/tests/time_test.t4
+    as sources
+    test RFC 3339 examples keep their instant and offset
+    test RFC 3339 keeps an unknown offset and lower case
+    test RFC 3339 refuses malformed and impossible times
+    test dates add days and months and clamp to short months
+    test every day maps to one number and back
+    test durations are signed and refuse overflow
+
+source packages/tetra-types/tests/zone_test.t4
+    as sources
+    test a zone skips and repeats local times only as asked
+    test a gap and an overlap have exact edges
+    test POSIX rules cover the RFC 9636 extensions
+    test POSIX rules refuse malformed text
+    test system zone files give historical and future offsets
+    test zone names cannot leave the database
+    test damaged zone bytes are refused
+
+# Temporary rows: originals that wait for their Tetra ports.
+family mjs
+    groups self-check original
+    env TETRA_SELFHOST_SEED_TYPE=native
+    limit 180
+    run bash -c
+    arg cp "$1" ./seed && exec node "$0" "$PWD/seed" "$2" "$3"
+    arg {name}
+    arg {seed}
+    arg {tetra}
+    arg {work}
+
+family py
+    groups self-check original
+    env TETRA_SELFHOST_SEED_TYPE=native
+    limit 180
+    run bash -c
+    arg cp "$1" ./seed && exec python3 -B "$0" "$PWD/seed" "$2" "$3"
+    arg {name}
+    arg {seed}
+    arg {tetra}
+    arg {work}
+
+family py2
+    groups self-check original
+    env TETRA_SELFHOST_SEED_TYPE=native
+    limit 180
+    run python3 -B {name} {tetra} {work}
+
+command testdata/selfhost/actor_capacity.mjs
+    as mjs
+
+command testdata/selfhost/actor_lifetimes.mjs
+    as mjs
+
+command testdata/selfhost/actor_net.py
+    groups original
+    forbidden needs prepared inputs; its Tetra twin replaces it
+    run python3 -B {name}
+
+command testdata/selfhost/assembly.mjs
+    as mjs
+
+command testdata/selfhost/backend_events.py
+    as py
+
+command testdata/selfhost/backend_jobs.py
+    as py2
+
+command testdata/selfhost/backend_load.py
+    groups original
+    forbidden needs prepared inputs; its Tetra twin replaces it
+    run python3 -B {name}
+
+command testdata/selfhost/backend_meter.py
+    as py
+
+command testdata/selfhost/backend_observe.py
+    as py2
+
+command testdata/selfhost/backend_order.py
+    as py2
+
+command testdata/selfhost/backend_peer.py
+    as py
+
+command testdata/selfhost/backend_recovery.py
+    groups original
+    forbidden needs prepared inputs; its Tetra twin replaces it
+    run python3 -B {name}
+
+command testdata/selfhost/backend_transport.py
+    as py2
+
+command testdata/selfhost/bounds.mjs
+    as mjs
+
+command testdata/selfhost/browser.mjs
+    as mjs
+
+command testdata/selfhost/capabilities.mjs
+    as mjs
+
+command testdata/selfhost/capsule_scopes.mjs
+    as mjs
+
+command testdata/selfhost/cli.mjs
+    as mjs
+
+command testdata/selfhost/code_models.mjs
+    as mjs
+    covers testdata/selfhost/code_models.t4
+
+command testdata/selfhost/columns.mjs
+    as mjs
+
+command testdata/selfhost/command_flags.mjs
+    as mjs
+
+command testdata/selfhost/commit.mjs
+    as mjs
+
+command testdata/selfhost/contracts.py
+    as py
+
+command testdata/selfhost/descriptors.py
+    as py2
+
+command testdata/selfhost/dev.mjs
+    as mjs
+
+command testdata/selfhost/dev_fixture.mjs
+    as mjs
+
+command testdata/selfhost/dev_morph.mjs
+    as mjs
+
+command testdata/selfhost/dev_present.mjs
+    as mjs
+    covers testdata/selfhost/dev_present.t4
+
+command testdata/selfhost/dev_watch.mjs
+    as mjs
+
+command testdata/selfhost/docs.mjs
+    as mjs
+
+command testdata/selfhost/eco.mjs
+    as mjs
+
+command testdata/selfhost/editor.py
+    as py2
+
+command testdata/selfhost/execution.mjs
+    as mjs
+
+command testdata/selfhost/faults.py
+    as py2
+
+command testdata/selfhost/ffi.mjs
+    as mjs
+
+command testdata/selfhost/format.mjs
+    as mjs
+
+command testdata/selfhost/heap_views.mjs
+    as mjs
+
+command testdata/selfhost/history.mjs
+    as mjs
+
+command testdata/selfhost/history_transport.py
+    as py
+
+command testdata/selfhost/hub.mjs
+    as mjs
+
+command testdata/selfhost/ilp32.mjs
+    as mjs
+
+command testdata/selfhost/imports.mjs
+    as mjs
+
+command testdata/selfhost/inspect.mjs
+    as mjs
+
+command testdata/selfhost/interfaces.mjs
+    as mjs
+
+command testdata/selfhost/island_guard.mjs
+    as mjs
+
+command testdata/selfhost/lifetime_cases.mjs
+    as mjs
+
+command testdata/selfhost/lifetimes.mjs
+    as mjs
+
+command testdata/selfhost/literals.mjs
+    as mjs
+
+command testdata/selfhost/lsp.mjs
+    groups self-check original
+    env TETRA_SELFHOST_SEED_TYPE=native
+    run bash -c
+    arg mkdir -m 700 "$2/empty" && node "$0" "$1" "$2/empty" "$2/fixed.t4"
+    arg {name}
+    arg {tetra}
+    arg {work}
+
+command testdata/selfhost/maintenance.mjs
+    as mjs
+
+command testdata/selfhost/managed.mjs
+    as mjs
+
+command testdata/selfhost/measurement.mjs
+    as mjs
+
+command testdata/selfhost/memory_runtime.mjs
+    as mjs
+
+command testdata/selfhost/mesh.mjs
+    as mjs
+
+command testdata/selfhost/mesh_workspace.mjs
+    as mjs
+
+command testdata/selfhost/modules.mjs
+    as mjs
+
+command testdata/selfhost/object_link.py
+    as py
+
+command testdata/selfhost/optimization.mjs
+    as mjs
+
+command testdata/selfhost/outcomes.mjs
+    as mjs
+
+command testdata/selfhost/packets.mjs
+    as mjs
+
+command testdata/selfhost/patterns.mjs
+    as mjs
+
+command testdata/selfhost/privacy.py
+    as py
+
+command testdata/selfhost/profile.mjs
+    as mjs
+
+command testdata/selfhost/project.mjs
+    as mjs
+
+command testdata/selfhost/publish.mjs
+    as mjs
+
+command testdata/selfhost/reactor.py
+    as py2
+
+command testdata/selfhost/registry.mjs
+    as mjs
+
+command testdata/selfhost/render.mjs
+    as mjs
+
+command testdata/selfhost/reports.mjs
+    as mjs
+
+command testdata/selfhost/runtime_object.py
+    as py2
+
+command testdata/selfhost/scaffold.mjs
+    as mjs
+
+command testdata/selfhost/scalar.mjs
+    as mjs
+
+command testdata/selfhost/scalar_traps.mjs
+    as mjs
+
+command testdata/selfhost/scopes.mjs
+    as mjs
+
+command testdata/selfhost/service_history.mjs
+    as mjs
+
+command testdata/selfhost/spans.mjs
+    as mjs
+
+command testdata/selfhost/specialization.mjs
+    as mjs
+
+command testdata/selfhost/surface.mjs
+    as mjs
+
+command testdata/selfhost/surface_turns.mjs
+    as mjs
+
+command testdata/selfhost/telemetry.mjs
+    as mjs
+
+command testdata/selfhost/tests.mjs
+    as mjs
+
+command testdata/selfhost/text_literals.mjs
+    as mjs
+
+command testdata/selfhost/todex_run.mjs
+    as mjs
+
+command testdata/selfhost/tooling.mjs
+    as mjs
+
+command testdata/selfhost/ui.mjs
+    as mjs
+
+command testdata/selfhost/units.mjs
+    as mjs
+
+command testdata/selfhost/usage.mjs
+    as mjs
+
+command testdata/selfhost/wasm_traps.mjs
+    as mjs
+
+command testdata/selfhost/watch.mjs
+    as mjs
+
+command testdata/selfhost/web_latency.mjs
+    as mjs
+
+command testdata/selfhost/workloads.py
+    as py
+
+command testdata/selfhost/workspace.mjs
+    as mjs
+
+command selfhost-direct
+    groups self-check original
+    limit 3600
+    exclusive
+    covers testdata/selfhost/actor_packets.py testdata/selfhost/canvas.py testdata/selfhost/desktop.mjs testdata/selfhost/embedded.sh testdata/selfhost/native_affected.mjs testdata/selfhost/native_verify.mjs testdata/selfhost/web.mjs
+    run bash scripts/dev/selfhost.sh
+
+# The test core checks itself in small checkouts of its own.
+family core
+    groups self-check core
+    limit 300
+    untraced
+    inputs testdata/selfhost tools/native_verify tetra-compiler lib
+    arg verify={program:tools/native_verify/main.t4}
+
+book verify_results
+    as core
+    covers testdata/selfhost/verify_probe.t4
+
+book verify_proofs
+    as core
+
+book verify_runs
+    as core
+
+book verify_images
+    as core
+
+book verify_git
+    as core
+
+book verify_full
+    as core
+
+book verify_compiler
+    groups self-check core
+    limit 300
+    untraced
+    arg verify={program:tools/native_verify/main.t4}
+
+book verify_faults
+    groups self-check core
+    limit 300
+    untraced
+    arg verify={program:tools/native_verify/main.t4}
+
+# Native backend, protocol and security programs.
+family probe
+    groups probes
+    limit 60
+
+family service
+    groups services
+    link ssl crypto
+    limit 300
+    uses service
+
+suite backend_callback_clock
+    as probe
+    link ssl crypto
+    pass retired callbacks and the reactor clock use distinct words
+
+suite backend_http
+    as probe
+    link ssl crypto
+    pass routes, bodies and errors of one exchange with one owner
+
+suite backend_operators
+    as probe
+    link ssl crypto
+    pass prefixes, extensions, invalid pairs and nested blocks
+
+suite backend_queue
+    as probe
+    link ssl crypto
+    pass watches, deadlines, cancellation and refused connections
+
+suite backend_owned
+    as probe
+    link ssl crypto
+    pass owned listener, request faults and their public status
+
+suite backend_hpack
+    as probe
+    link ssl crypto
+    evidence HPACK: 3 RFC requests, 256 octets, 10 invalid blocks, eviction and limits passed
+
+suite security_accept
+    as probe
+    link ssl crypto
+    evidence accept: descriptor exhaustion stopped no HTTP/1, HTTP/2 or proxy
+
+suite security_child
+    as probe
+    link ssl crypto
+    evidence writer without a reader ended by signal: 13
+    evidence stopped program ended by signal: 15
+
+suite security_dns
+    as probe
+    link ssl crypto
+    evidence dns: 5 forged replies ignored, genuine answers and refusal accepted
+
+suite security_frames
+    as probe
+    link ssl crypto
+    evidence idle stream: 706
+    evidence even stream: 706
+    evidence open stream: 306
+
+suite security_framing
+    as probe
+    link ssl crypto
+    evidence wrong answers: 0
+
+suite security_hpack
+    as probe
+    link ssl crypto
+    evidence 64 hostile 16 KiB header blocks, ms: 
+
+suite security_name
+    as probe
+    link ssl crypto
+    evidence tls: SAN accepted; other name and common name refused
+
+suite security_reset
+    as probe
+    link ssl crypto
+    evidence client resets before refusal: 65
+    evidence provoked resets before refusal: 65
+
+suite security_reuse
+    as probe
+    link ssl crypto
+    evidence reuse: 6 dirty connections replaced, 2 quiet connections reused
+
+suite security_session
+    as probe
+    link ssl crypto
+    evidence session: 4 dirty connections refused, 2 quiet connections reused
+
+suite http_delay
+    as probe
+    link ssl crypto
+    evidence HTTP/1.1, fastest ms: 
+    evidence HTTP/2, fastest ms: 
+    evidence proxy, fastest ms: 
+    evidence blocking POST, fastest ms: 
+
+suite security_cancel
+    as service
+    private case
+    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
+    evidence statements still running: 0
+
+suite security_deadline
+    as service
+    private case
+    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
+    evidence hostile peer held the client, ms: 
+    evidence notices held the client, ms: 
+
+suite postgres_delay
+    as service
+    private case
+    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
+    evidence milliseconds for the fastest: 
+
+suite backend_database
+    as service
+    pass two exact regenerations, schema edit and 8 refusals; SHA-256
+    pass injected repository: success, outage, 7 field errors
+    pass legacy and stepped pools: FIFO, stale, cancel, timeout, COMMIT, restart, drain
+    pass 5 terminal releases, primary and cleanup errors, one committed row
+    pass 10 PostgreSQL values and 14 conversion refusals
+    pass 16 requests with column swap, rollback and clean reuse
+
+suite backend_front
+    as service
+    pass fragmentation, partial upload, backpressure, disconnect, pipeline and errors
+    pass held peer, trailers, pipeline, 400/413/431, 100-continue and stop
+
+suite backend_jobs
+    as service
+    pass 13 authentication refusals, read-only scope, 403 and six input rejections
+    pass two tenants, three overlapping writes, conflict, rollback, lost reply and pages
+    pass rotated signing key and no extra process output
+    pass worker crash after effect, four durable jobs, stale acknowledgment refused
+    pass 7 jobs, 8 submissions, 3 lookups, 6 effects, 1 rejection, linked traces
+    pass live SSE, tenant order, replay, 128-ID window, four unread subscribers
+
+suite backend_network
+    as service
+    pass A, AAAA, wrong ID, short reply and independent DNS timeout
+    pass Unix progress before TLS drain, 1 MiB exact, identity, timeout and reset
+    pass 6 TLS requests, cross-origin policy, retry, unknown POST and 3 linked spans
+    pass cancel DNS/connect/handshake/upload/head/body; fresh 200; bytes sent 135168
+
+suite backend_order
+    as service
+    pass two-process stock API: health, two rejections, 40 warm; measured 400
+    pass release, cancellation, timeout, lease reuse, overload and partial upload
+    pass release, cancellation, timeout, lease reuse, overload and partial upload
+    pass traces, signal drains, lease accounting, pressure refusal and redaction
+    pass OTLP, stalled and absent collector, bounded RSS and descriptors
+    pass release, cancellation, timeout, lease reuse, overload and partial upload
+
+suite backend_six
+    as service
+    pass missing and empty password refused before binding
+    pass six routes, clamping, HTML, persisted updates, pipeline x16
+    pass finite drain, wrong name, CA, pool capacity, diagnostic redaction
+    pass empty bind address selected the loopback listener and served JSON
+    pass six routes, clamping, HTML, persisted updates, pipeline x16
+    pass JSON completed while the same controller still blocked /db
+    pass session budget, 31 large rows then JSON and clean supervisor exit
+    pass six routes, clamping, HTML, persisted updates, pipeline x16
+    pass JSON completed while the same controller still blocked /db
+    pass session budget, 31 large rows then JSON and clean supervisor exit
+    pass six routes, clamping, HTML, persisted updates, pipeline x16
+    pass session budget, 31 large rows then JSON and clean supervisor exit
+
+suite backend_tls
+    as service
+    pass eight TLS exchanges: native and cc, O0/O3, one/two workers
+    pass four capability, actor, loan and foreign call refusals
+    pass 2 exchanges, 4 waits, 2 descriptor reuses, 2 epoch crossings and 2 timers
+    pass guard pages around 64 and 128 KiB stacks, SIGTERM and SIGINT
+
+suite backend_consumer
+    as service
+    outside
+    pass execution policy: original compiler denied, private copy ran
+    pass four offline clean/incremental pairs with observable patch and rollback
+    pass two offline locks, deterministic patch, three refusals, 3 runs x 4 policies
+    pass stale lock refused by check, build and test; reduced grant refused
+    pass tenant replay isolation
+    pass tenant replay boundary
+    pass held, canceled, down and restarted Valkey; one durable job
+    pass stale lock refused by check, build and test; reduced grant refused
+    pass tenant replay isolation
+    pass tenant replay boundary
+    pass fragmented pause, ping, live resume, idle close, four slow peers, WS/SSE replay
+    pass stale lock refused by check, build and test; reduced grant refused
+    pass tenant replay isolation
+    pass tenant replay boundary
+    pass external consumers: three offline rebuilds and live workflows
+
+command backend_h2
+    as service
+    place {program:testdata/selfhost/backend_h2_origin.t4} h2-origin
+    covers testdata/selfhost/backend_h2_origin.t4
+    run {program:testdata/selfhost/backend_h2.t4}
+    evidence HTTP/2 native reactor: child drained, no outstanding requests or watches
+
+suite backend_alpn
+    as probe
+    private
+    link ssl crypto
+    evidence TLS 1.3 ALPN: h2 agreed; omitted extension detected on both ends
+
+# The source runner of the compiler: tetra test.
+family runner
+    groups self-check
+    limit 300
+    place {tetra} tetra
+    place testdata/selfhost/isolation.t4src
+    place examples/cli/smoke/basic/tooling_tests.tetra
+    place lib
+    run {program:testdata/selfhost/native_core.t4}
+
+command native_core/native
+    as runner
+    arg native
+
+command native_core/wasm
+    as runner
+    inherit PATH
+    needs node chromium
+    arg wasm
+
+command native_core/diagnostics
+    groups self-check
+    limit 60
+    place {tetra} tetra
+    run {program:testdata/selfhost/native_core.t4} diagnostics
+
+command native_core/format
+    groups self-check
+    limit 300
+    place {tetra} tetra
+    place {seed} seed
+    place testdata/selfhost/invalid_thread.t4
+    place testdata/selfhost/invalid_raw_escape.t4
+    run {program:testdata/selfhost/native_core.t4} format
+
+command native_core/scopes
+    groups self-check
+    limit 300
+    place {tetra} tetra
+    place {seed} reference/seed
+    place lib reference/lib
+    place tetra-compiler/runtime reference/tetra-compiler/runtime
+    place testdata/selfhost/resolver
+    place testdata/selfhost/scoped
+    run {program:testdata/selfhost/native_core.t4} scopes
+
+command native_cancel/inline
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} inline
+
+command native_cancel/files
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} files
+
+command native_cancel/worker
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} worker
+
+command native_cancel/launch
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} launch
+
+command native_cancel/collect
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} collect
+
+command native_cancel/file-launch
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} file-launch
+
+command native_cancel/file-collect
+    groups self-check
+    limit 60
+    untraced
+    place {tetra} tetra
+    place lib
+    run {program:testdata/selfhost/native_cancel.t4} file-collect
+
+command native_capture
+    groups self-check
+    private
+    untraced
+    run {program:testdata/selfhost/native_capture.t4}
+    evidence capture: argv, streams, capacity, deadlines, reaping
+
+command native_toon_report
+    groups self-check
+    private
+    run {program:testdata/selfhost/native_toon_report.t4}
+    evidence TOON report limits and recovery passed
+
+# Tests outside testdata/selfhost keep their language. Their exit status decides.
+family removed
+    groups external
+    forbidden its subject left the repository in 96a27caae
+    run python3 -B {name}
+
+family python
+    groups external
+    limit 600
+    env PYTHONPATH=.
+    run python3 -B {name}
+
+command examples/cli/projects/tetra_control_center/tests/test_backend.py
+    as python
+
+command examples/cli/projects/tetra_control_center/tests/test_ui_contract.py
+    as python
+
+command scripts/ci/github/test_report_test_failure.py
+    as python
+
+command scripts/ci/github/test_workflow_contract.py
+    as python
+
+command scripts/release/test_validate_remote_semantic_contracts.py
+    as python
+    needs .workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/P117-planning-authority-boundary-v1.md
+
+command scripts/tools/test_knowledge_graph.py
+    as python
+
+command tools/internal/verify/admission/test_runtime_trust_status.py
+    as python
+
+command tools/roadmapexec/engine-b/test_engine.py
+    as python
+
+command tools/scriptstest/release_v10/capture_native_bootstrap_sources_v1_test.py
+    as removed
+
+command tools/scriptstest/release_v10/derive_rust_vendored_closure_v1_test.py
+    as python
+
+command tools/scriptstest/release_v10/memory_contract_projections_v1_test.py
+    as python
+
+command tools/scriptstest/release_v10/native_command_source_registry_v1_test.py
+    as python
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v38_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v39_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v40_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v41_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v42_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v43_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v44_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v45_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v46_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v47_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v48_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v49_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v50_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v51_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v52_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v53_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v54_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v55_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v56_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v57_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v58_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v59_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v60_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v61_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_source_capture_kit_v62_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v10_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v11_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v12_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v13_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v14_static_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v14_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v15_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v16_recipe_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v17_dynamic_hosts_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v18_source_capture_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v19_source_stage_role_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v20_live_bootstrap_identity_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v21_glibc_mirror_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v22_glibc_complete_mirror_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v23_response_drain_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v24_gnu_keyring_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v25_gcc_legacy_signature_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v26_openpgp_authority_scope_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v27_primary_authority_subkey_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v28_certify_only_primary_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v29_gnu_expired_primary_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v30_http_terminal_diagnostic_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v31_http_user_agent_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v32_mrustc_vcs_identity_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v33_gnu_mirror_recovery_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v34_secondary_gnu_mirror_recovery_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v35_go_download_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v36_unlisted_redirect_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v37_wayland_exact_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v38_wayland_second_exact_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v39_listed_redirect_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v3_schema_closure_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v40_wayland_sigv4_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v41_wayland_sigv4_response_overrides_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v42_wayland_signature_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v43_wayland_signature_second_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v44_wayland_signature_response_overrides_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v45_wayland_signature_response_profile_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v46_wayland_signature_pgp_content_type_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v47_wayland_protocols_release_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v48_wayland_protocols_second_release_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v49_wayland_protocols_signed_query_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v4_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v50_wayland_protocols_signature_first_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v51_wayland_protocols_signature_second_redirect_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v52_wayland_protocols_signature_response_profile_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v53_wayland_protocols_signature_response_overrides_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v54_artifact_size_mismatch_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v55_artifact_size_digest_diagnostic_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v56_markupsafe_provenance_artifact_authority_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v57_markupsafe_provenance_bounded_cryptographic_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v58_packaging_provenance_bounded_cryptographic_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v59_live_bootstrap_archive_root_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v5_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v60_derived_debian_snapshot_redirect_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v61_derived_debian_transport_alias_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v62_transport_observation_number_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v6_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v7_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v8_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/native_toolchain_v9_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/product_orchestration_successor_test.py
+    as removed
+
+command tools/scriptstest/release_v10/roadmap_execution_kernel_test.py
+    as removed
+
+command tools/scriptstest/release_v10/v1_011_surface_authority_test.py
+    as removed
+
+command tools/scriptstest/release_v10/v1_011_surface_replay_test.py
+    as removed
+
+command tools/scriptstest/release_v10/v1_integration_context_test.py
+    as removed
+
+command tools/scriptstest/release_v10/v1_toolchain_test.py
+    as removed
+
+command tools/scriptstest/release_v10/verify_rust_source_tree_v1_test.py
+    as removed
+
+command scripts/ci/test_authority_lock_seed.py
+    as python
+
+command editors/vscode/extension.test.js
+    groups external
+    limit 120
+    run node --test {name}
+
+command packages/tetra-ui/tests/check.sh
+    groups external
+    limit 600
+    run bash {name}
+    covers packages/tetra-ui/tests/app_test.t4 packages/tetra-ui/tests/liquid_glass_test.t4 packages/tetra-ui/tests/motion_test.t4 packages/tetra-ui/tests/rich_text_test.t4 packages/tetra-ui/tests/tdlib_test.t4 packages/tetra-ui/tests/virtual_list_test.t4
+
+command packages/tetra-surface/tests/check_engine_core.sh
+    groups external
+    limit 600
+    run bash {name}
+
+command packages/tetra-surface/tests/check_studio.sh
+    groups external
+    tier deep
+    limit 1800
+    exclusive
+    needs xvfb-run dbus-run-session niri
+    run bash {name}
+
+command packages/tetra-surface/tests/check_wayland.sh
+    groups external
+    tier deep
+    limit 1800
+    exclusive
+    needs xvfb-run dbus-run-session niri
+    run bash {name}
+    covers packages/tetra-surface/tests/run_x11_input.sh packages/tetra-surface/tests/run_nested_wayland.py packages/tetra-surface/tests/window_memory.py
+
+command packages/tetra-surface/tests/check_hosted_wayland.sh
+    groups external
+    tier deep
+    limit 1800
+    exclusive
+    needs xvfb-run dbus-run-session niri
+    run bash {name}
+
+command scripts/tests/driver-qemu-smoke.sh
+    groups external
+    limit 900
+    needs qemu-system-x86_64 qemu-system-aarch64
+    run bash {name}
+
+command scripts/tools/test_todium_scope.sh
+    groups external
+    limit 60
+    live
+    run bash {name}
+
+command examples/cli/projects/tetra_control_center/scripts/smoke.sh
+    groups external
+    limit 300
+    run bash {name}
+
+command go-suite
+    groups external
+    tier deep
+    exclusive
+    live
+    limit 7200
+    run bash scripts/ci/test.sh
+
+# Release drivers write their report into the private directory.
+family smoke
+    groups release
+    limit 1800
+    uses release
+    inherit GOFLAGS
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    env GOTOOLCHAIN=go1.26.5
+    env GOEXPERIMENT=nodwarf5
+    env CGO_ENABLED=0
+    env GOAMD64=v1
+    run bash {name} --report-dir {work}/report
+
+family smoke2
+    groups release
+    limit 1800
+    uses release
+    inherit GOFLAGS
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    env GOTOOLCHAIN=go1.26.5
+    env GOEXPERIMENT=nodwarf5
+    env CGO_ENABLED=0
+    env GOAMD64=v1
+    run bash {name} --report-dir reports/verify
+
+family smoke1
+    groups release
+    limit 1800
+    uses release
+    inherit GOFLAGS
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    env GOTOOLCHAIN=go1.26.5
+    env GOEXPERIMENT=nodwarf5
+    env CGO_ENABLED=0
+    env GOAMD64=v1
+    run bash {name} --report {work}/report.json
+
+family blocked
+    groups release
+    forbidden the script itself reports: no source-bound Surface 2 runtime producer exists
+    run bash {name}
+
+family gate
+    groups release
+    forbidden release gate; it needs a release decision
+    run bash {name}
+
+family host
+    groups release
+    forbidden needs another host or a CI runner
+    run bash {name}
+
+command scripts/release/actor-remote-lifecycle-linux-x64-smoke.sh
+    as smoke2
+
+command scripts/release/actor-system-messages-linux-x64-smoke.sh
+    as smoke2
+
+command scripts/release/full_platform/macos-ui-runtime-smoke.sh
+    as host
+
+command scripts/release/full_platform/target-host-ui-runtime-smoke.sh
+    as host
+
+command scripts/release/full_platform/ui-runtime-gate.sh
+    as gate
+
+command scripts/release/full_platform/windows-ui-runtime-smoke.sh
+    as host
+
+command scripts/release/gate.sh
+    as gate
+
+command scripts/release/memory/memory-core-v2-gate.sh
+    as gate
+
+command scripts/release/native-actor-platform-linux-x64-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/linux-native-targets-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/linux-x32-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/linux-x86-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/memory-100-prod-stable-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-island-proof-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-islands-surface-production-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-leak-soak-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-parallel-compiler-production-linux-x64-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/memory-runtime-latency-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/post_v0_4/ui-toolkit-core-production-gate.sh
+    as gate
+
+command scripts/release/post_v0_4/wasm-ui-gui-production-gate.sh
+    as gate
+
+command scripts/release/safe-view-lifetime/gate.sh
+    as gate
+
+command scripts/release/surface/api-stability-gate.sh
+    as gate
+
+command scripts/release/surface/block-system-gate.sh
+    as gate
+
+command scripts/release/surface/cpu-render-gate.sh
+    as gate
+
+command scripts/release/surface/crash-gate.sh
+    as gate
+
+command scripts/release/surface/dev-loop-gate.sh
+    as gate
+
+command scripts/release/surface/electron-comparison-gate.sh
+    as gate
+
+command scripts/release/surface/example-suite-gate.sh
+    as gate
+
+command scripts/release/surface/gate.sh
+    as gate
+
+command scripts/release/surface/i18n-gate.sh
+    as gate
+
+command scripts/release/surface/ipc-lifecycle-gate.sh
+    as gate
+
+command scripts/release/surface/migration-gate.sh
+    as gate
+
+command scripts/release/surface/morph-gate.sh
+    as gate
+
+command scripts/release/surface/morph-rendered-beauty-gate.sh
+    as gate
+
+command scripts/release/surface/package-gate.sh
+    as gate
+
+command scripts/release/surface/perf-gate.sh
+    as gate
+
+command scripts/release/surface/prod-claim-gate.sh
+    as gate
+
+command scripts/release/surface/prod-gate.sh
+    as gate
+
+command scripts/release/surface/product-gate.sh
+    as gate
+
+command scripts/release/surface/release-gate.sh
+    as gate
+
+command scripts/release/surface/security-gate.sh
+    as gate
+
+command scripts/release/surface/surface-crash-report-smoke.sh
+    as smoke
+
+command scripts/release/surface/surface-dev-workflow-smoke.sh
+    groups release
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    limit 900
+    run bash {name}
+
+command scripts/release/surface/surface-docs-claims-gate.sh
+    as gate
+
+command scripts/release/surface/surface-headless-accessibility-metadata-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-app-model-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-block-system-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-component-tree-api-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-component-tree-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-minimal-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-morph-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-release-accessibility-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-release-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-release-text-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-release-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-text-focus-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-i18n-smoke.sh
+    as smoke
+
+command scripts/release/surface/surface-inspector-smoke.sh
+    groups release
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    limit 900
+    run bash {name}
+
+command scripts/release/surface/surface-linux-x64-native-host-smoke.sh
+    as smoke
+
+command scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-component-tree-api-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-component-tree-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-text-focus-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-release-accessibility-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-release-app-shell-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-release-text-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-release-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-release-window-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-linux-x64-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-package-smoke.sh
+    as smoke
+
+command scripts/release/surface/surface-product-slice-gate.sh
+    as blocked
+
+command scripts/release/surface/surface-reference-apps-smoke.sh
+    groups release
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    limit 900
+    run bash {name}
+
+command scripts/release/surface/surface-template-smoke.sh
+    groups release
+    env GOCACHE={checkout}/.cache/go-build
+    env GOMODCACHE={home}/go/pkg/mod
+    limit 900
+    run bash {name}
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-release-accessibility-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-release-browser-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-release-text-input-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-release-toolkit-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-wasm32-web-smoke.sh
+    as blocked
+
+command scripts/release/surface/surface-widget-migration-smoke.sh
+    as smoke
+
+command scripts/release/surface/visual-gate.sh
+    as gate
+
+command scripts/release/v0.4.0_0/gate.sh
+    as gate
+
+command scripts/release/v0_1_1/gate.sh
+    as gate
+
+command scripts/release/v0_1_2/gate.sh
+    as gate
+
+command scripts/release/v0_1_3/gate.sh
+    as gate
+
+command scripts/release/v0_2_0/gate.sh
+    as gate
+
+command scripts/release/v0_3_0/gate.sh
+    as gate
+
+command scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/v0_4_0/gate.sh
+    as gate
+
+command scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh
+    as smoke
+
+command scripts/release/v0_5/gate.sh
+    as gate
+
+command scripts/release/v0_6/gate.sh
+    as gate
+
+command scripts/release/wasi-smoke.sh
+    as smoke1
+
+command scripts/release/web-smoke.sh
+    as smoke1
+
+command scripts/ci/hosted-go-gate.sh
+    as host
+
+command scripts/ci/native_smoke.py
+    as host
+
+command tools/internal/verify/admission/test_nested_guard.sh
+    groups external
+    forbidden writes into the main checkout and needs a staged client
+    run bash {name}
+
+command scripts/tests/selfhost_clean.py
+    as python
+    tier deep
+    needs bwrap
+
+aside scripts/release/surface/prod-gate/gate-report.sh a part of the script beside its directory
+aside scripts/release/v0_3_0/gate/runtime_smoke.sh a part of the script beside its directory
+aside testdata/selfhost/backend_before.t4 a build of the measuring program backend_builds
+aside testdata/selfhost/backend_changes.t4 a build of the measuring program backend_builds
+aside testdata/selfhost/backend_check_pairs.t4 a build of the measuring program backend_builds
+aside testdata/selfhost/backend_ssd.t4 a build of the measuring program backend_builds
+aside testdata/selfhost/backend_pairs.t4 reads the logs of backend_builds
+aside testdata/selfhost/backend_matrix.t4 measures two compiler builds
+aside testdata/selfhost/backend_contention.t4 keeps one core busy for a measurement
+aside testdata/selfhost/native_closure.t4 prints the modules that one build loads
+aside testdata/selfhost/native_bootstrap.t4 checks a trial tool against a retained compiler
+aside testdata/selfhost/native_cli_reports.t4 needs the retained reports of tools/native_reports/README.md
+aside testdata/selfhost/native_smoke_list.t4 needs the retained reports of tools/native_reports/README.md
+aside testdata/selfhost/native_nested.t4 needs tools/native_reports, which no longer builds: static data exceeds 128 MiB
+aside testdata/selfhost/native_conversion.t4 needs a converter run of tools/native_reports/README.md
+aside testdata/selfhost/backend_cases/replay_test.t4 backend_consumer runs it
+aside scripts/tests/selfhost_parity.py replays an untracked Go corpus
+aside scripts/ci/test-all/blocker_gates.sh a part of scripts/ci/test-all.sh
+aside scripts/ci/test-all/smoke_docs_checks.sh a part of scripts/ci/test-all.sh
+aside scripts/tools/run_wasi_smoke_from_report.mjs a runner that the WASI smoke starts
+aside packages/tetra-surface/tests/generate_engine_graphemes.py generates a data table
+aside packages/tetra-surface/tests/ programs that the checks of this directory build
+aside tools/scriptstest/release_v030/testdata/ input of a Go test
+aside tools/scriptstest/release_v10/testdata/ input of a Go test
+aside testdata/selfhost/performance/ input of the performance suites
+aside tetra-compiler/codegen/x86_test.t4 a module of the compiler
+aside tetra-compiler/driver/ modules of the compiler
+aside tools/native_reports/main.parts/test_report.t4 a fragment of the report reader
+# Every legacy Go test runs through its own core: ./package/TestName.
+command go-tests
+    groups go-tests
+    live
+    limit 7200
+    run bash scripts/ci/verify run --budget=2h {name}

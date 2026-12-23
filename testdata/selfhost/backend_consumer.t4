@@ -102,7 +102,7 @@ uses io, link:
     if !stale:
         return t.run(cmd, 0)
     let output = t.run(cmd, 1)
-    t.require(t.occurrences(t.err(), "missing or stale project lock") == 1 &&
+    t.require(t.occurrences(t.err(), "missing or stale Tetra.lock") == 1 &&
         t.occurrences(output, "PASS tenant") == 0, "stale lock was not rejected")
     return 0
 

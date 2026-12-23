@@ -1,0 +1,134 @@
+module main
+
+// Source tests of one file run in one compiler invocation.
+func pattern(job: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("--run=^(")
+    for i in job_from[job]..<job_to[job]:
+        if i != job_from[job]:
+            bin.byte0(124)
+        let v = s.text(labels[plan[i]])
+        for k in 0..<v.len:
+            let c = w.view_byte(v, k)
+            let plain = c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 ||
+                c == 32 || c == 95 || c >= 128
+            if !plain:
+                bin.byte0(92)
+            bin.byte0(c)
+    bin.raw(")$")
+    return s.capture(at)
+
+func file_tests(path: Int) -> Int:
+    var n = 0
+    for row in 0..<tests:
+        if kinds[row] == SOURCE && programs[row] == path:
+            n += 1
+    return n
+
+func source_failed(job: Int, code: Int, why: Int, ms: Int) -> Int
+uses io:
+    for i in job_from[job]..<job_to[job]:
+        result(code, plan[i], ms, why)
+    return code
+
+func source_command(job: Int) -> Int
+uses io:
+    let first = plan[job_from[job]]
+    let count = job_to[job] - job_from[job]
+    let path = programs[first]
+    begin_command()
+    arg(cat(lane, "/t"))
+    option("test")
+    option("--target=linux-x64")
+    option("--require-tests")
+    option("--report=json")
+    option("--jobs=1")
+    if count != file_tests(path):
+        arg(pattern(job))
+    arg(path)
+    return env("PATH", 0)
+
+func run_source_once(row: Int) -> Int
+uses io:
+    source_command(0)
+    let status = execute(row, lane, field_number(row, "limit", 60))
+    reason = numbered("exit status ", status, "")
+    return status
+
+func run_source(job: Int) -> Int
+uses io:
+    let first = plan[job_from[job]]
+    let count = job_to[job] - job_from[job]
+    log_out = job_file(".out")
+    log_err = job_file(".err")
+    make_work(first)
+    source_command(job)
+    let begin = clock.now()
+    let limit = field_number(first, "limit", 60)
+    var ok = true
+    for i in 0..<options.repeat:
+        let status = execute(first, lane, limit)
+        ok = status == 0
+        if status > 1:
+            reason = numbered("the test command ended with status ", status, "")
+            let detail = first_line_of(log_err)
+            if detail != 0:
+                reason = s.join(reason, ": ", detail)
+            settle(first, FAILED)
+            return source_failed(job, FAILED, reason, elapsed(begin))
+        if !ok:
+            break
+    let ms = elapsed(begin)
+    var text = load(log_out)
+    let body = s.intern(w.view(text, 0, loaded))
+    w.close(text)
+    if settle(first, PASSED) != PASSED:
+        return source_failed(job, FAILED, reason, ms)
+    var d = structured.parse(body)
+    defer:
+        doc.close(d)
+    let list = structured.array(d, 0, "results")
+    if list < 0:
+        return source_failed(job, INCOMPLETE, lit("the test report has no results"), ms)
+    var seen = 0
+    var at = list + 1
+    while at < doc.token(d, list).next:
+        seen += 1
+        at = doc.token(d, at).next
+    if seen != count:
+        reason = lit("the registry does not match the tests of this file")
+        return source_failed(job, FAILED, reason, ms)
+    for i in job_from[job]..<job_to[job]:
+        report_case(d, list, plan[i])
+    remove_tree(-100, work, 0)
+    return seen
+
+func elapsed(begin: i64) -> Int
+uses io:
+    return ((clock.now() - begin) / 1000000i64) as Int
+
+func report_case(d: borrow doc.Document, list: Int, row: Int) -> Int
+uses io:
+    var at = list + 1
+    var hit = -1
+    while at < doc.token(d, list).next:
+        if structured.required(d, at, "name") == labels[row] &&
+           structured.required(d, at, "filename") == programs[row]:
+            if hit >= 0:
+                return result(FAILED, row, 0, lit("the report repeats this test"))
+            hit = at
+        at = doc.token(d, at).next
+    if hit < 0:
+        return result(FAILED, row, 0, lit("the report has no result for this test"))
+    let ms = doc.integer(d, hit, "duration_ms")
+    let code = doc.integer(d, hit, "exit_code")
+    input_key = short_hash(product_key(row, lane_view, 0), 16)
+    if structured.boolean(d, hit, "passed") && code == 0:
+        record_pass(row)
+        return result(PASSED, row, ms, 0)
+    var why = structured.field(d, hit, "error")
+    if why == 0:
+        why = numbered("exit status ", code, "")
+    let v = s.text(why)
+    return result(FAILED, row, ms, s.intern(paths.slice(v, 0, lines.end(v, 0))))

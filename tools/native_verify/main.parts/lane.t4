@@ -1,0 +1,157 @@
+module main
+
+// A lane is one view that one test at a time may use.
+var lane: Int
+var lane_view: Int
+var lane_id: Int
+
+var intruder: Int
+
+func open_lane(view: Int, number: Int) -> Int
+uses io:
+    var name = lit("all")
+    if view != 0:
+        name = short_hash(hash(s.text(view)), 8)
+    lane_view = view
+    lane = s.join(slot, "/v/", s.join(name, ".", decimal(number as i64)))
+    return lane
+
+// Bring the lane to the state of the image. The stat columns of the table then
+// describe the lane, and rows outside the view have a negative size.
+func sync_lane(tools0: Bool) -> Int
+uses io:
+    let index = cat(lane, ".index")
+    let clean = exists(index)
+    load_index(index)
+    let to = folder(lane)
+    if !clean && first_entry(to):
+        remove_extras(to, 0, 0, true)
+    var changes = 0
+    for i in 0..<old_count:
+        let now = row_of[old_path[i]] - 1
+        if now < 0 || !in_view(old_path[i], lane_view):
+            unlink_at(-100, index, false)
+            unlink_at(to, old_path[i], false)
+            changes += 1
+    for i in 0..<item_count:
+        let path = item_path[i]
+        let prior = old_row[path] - 1
+        if !in_view(path, lane_view):
+            item_size[i] = -1i64
+            continue
+        if prior >= 0 && old_hash[prior] == item_hash[i] && old_kind[prior] == item_kind[i]:
+            item_size[i] = old_size[prior]
+            item_modified[i] = old_modified[prior]
+            item_changed[i] = old_changed[prior]
+            item_inode[i] = old_inode[prior]
+            continue
+        if changes == 0:
+            unlink_at(-100, index, false)
+        changes += 1
+        restore(to, i)
+    if tools0:
+        place_compiler(to, lit("t"))
+        place_compiler(to, lit("tetra"))
+    files.close(to)
+    if changes != 0 || !clean:
+        save_index(index)
+    return changes
+
+func first_entry(dir: Int) -> Bool
+uses io:
+    entries.start(0)
+    return entries.advance(dir, 0)
+
+func restore(to: Int, i: Int) -> Int
+uses io:
+    let path = item_path[i]
+    let source = stored(i)
+    unlink_at(to, path, false)
+    if item_kind[i] == LINK:
+        make_parents(to, path)
+        if !make_link(paths.bounded(source, 4096), to, path):
+            broken("cannot copy link into the lane", path)
+    else if !clone_file(-100, source, to, path, item_kind[i]):
+        broken("cannot copy into the lane", path)
+    if item_kind[i] != LINK:
+        // The process mask must not decide about the modes in the lane.
+        change_mode(s.join(lane, "/", path), item_kind[i])
+    stat_at(to, path)
+    return remember(i, path, item_hash[i], item_kind[i])
+
+// Commands in scripts call ./tetra or ./t. Give them the compiler under test.
+func compiler_mark(to: Int, name: Int) -> Int
+uses io:
+    if !stat_at(to, name) || file_mode() >> 12 != 8:
+        return 0
+    let identity = s.join(decimal(inode()), " ", decimal(changed_at()))
+    return s.join(compiler_hash, " ", identity)
+
+func compiler_placed(to: Int, name: Int) -> Bool
+uses io:
+    let mark = s.join(lane, ".", name)
+    return exists(mark) && paths.read(mark) == compiler_mark(to, name)
+
+func place_compiler(to: Int, name: Int) -> Int
+uses io:
+    if compiler_placed(to, name):
+        return 0
+    unlink_at(to, name, false)
+    if !clone_file(-100, compiler, to, name, 320):
+        broken("cannot place the compiler", name)
+    change_mode(s.join(lane, "/", name), 365)
+    return create_file(s.join(lane, ".", name), s.text(compiler_mark(to, name)))
+
+// After a test every input must still have its identity. A change makes the
+// result worthless, because later steps of the test saw other bytes.
+func verify_lane() -> Int
+uses io:
+    let index = cat(lane, ".index")
+    load_index(index)
+    intruder = 0
+    let to = folder(lane)
+    for i in 0..<old_count:
+        if !stat_at(to, old_path[i]) || !same_entry(i, old_kind[i]):
+            if intruder == 0:
+                intruder = old_path[i]
+    if intruder == 0 && compiler_hash != 0 && !compiler_placed(to, lit("t")):
+        intruder = lit("t")
+    if intruder == 0 && compiler_hash != 0 && !compiler_placed(to, lit("tetra")):
+        intruder = lit("tetra")
+    if intruder != 0:
+        // The next user of the lane builds it again.
+        unlink_at(-100, index, false)
+        return intruder
+    old_row[lit("t")] = 1
+    old_row[lit("tetra")] = 1
+    // Not even a directory listing may differ for the next test.
+    let n = remove_extras(to, 0, 0, false)
+    files.close(to)
+    return 0
+
+// Remove files that no index row names. Return the number of remaining entries.
+func remove_extras(dir: Int, prefix: Int, level: Int, all: Bool) -> Int
+uses io:
+    var kept = 0
+    entries.start(level)
+    while entries.advance(dir, level):
+        let name = s.intern(entries.name(level))
+        var path = name
+        if prefix != 0:
+            path = s.join(prefix, "/", name)
+        if entries.kind(level) != 4:
+            if all || old_row[path] == 0:
+                unlink_at(dir, name, false)
+            else:
+                kept += 1
+            continue
+        let sub = files.directory(dir, s.text(name), false)
+        var inside = 0
+        if sub >= 0:
+            inside = remove_extras(sub, path, level + 1, all)
+            files.close(sub)
+        if inside == 0:
+            remove_tree(dir, name, level + 1)
+        else:
+            kept += 1
+    return kept

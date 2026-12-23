@@ -76,5 +76,9 @@ uses io, runtime:
 
 func main() -> Int
 uses capability, io, runtime:
+    var status = 0
     unsafe:
-        return exercise(core.cap_io())
+        status = exercise(core.cap_io())
+    if status == 0:
+        print("PASS watches, deadlines, cancellation and refused connections\n")
+    return status

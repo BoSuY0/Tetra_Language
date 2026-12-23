@@ -1,0 +1,436 @@
+module main
+
+// The change under test, and which tests reach it.
+var touched: [65536]Int
+var touched_count: Int
+var changes_known: Bool
+
+const DIRECT: Int = 3
+const READ: Int = 2
+const COMPILER: Int = 1
+const NONE: Int = 0
+const UNKNOWN: Int = -1
+
+func git() -> Bool
+uses io:
+    begin_command()
+    option("/usr/bin/git")
+    env("PATH", lit("/usr/bin:/bin"))
+    env("GIT_OPTIONAL_LOCKS", lit("0"))
+    env("HOME", setting("HOME"))
+    return exists(lit("/usr/bin/git")) && exists(cat(checkout, "/.git"))
+
+// Run the prepared Git command. Its output goes to a file of this slot.
+func git_output(name: borrow String) -> Int
+uses io:
+    let out = cat(slot, name)
+    let pid = start(checkout, lit("/dev/null"), out, cat(slot, "/git.err"))
+    if finish(pid, 300000, 0) != 0:
+        return 0
+    return out
+
+func commit_id(ref: Int) -> Int
+uses io:
+    if !git():
+        refuse("this needs a Git checkout", ref)
+    option("rev-parse")
+    option("--verify")
+    option("--quiet")
+    arg(cat(ref, "^{commit}"))
+    let out = git_output("/git.id")
+    if out == 0:
+        refuse("no such commit", ref)
+    return short_hash(paths.bounded(out, 256), 40)
+
+func note_changes(path: Int) -> Int
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    let size = loaded
+    var at = 0
+    while at < size:
+        var end = at
+        while w.byte_at(data, end) != 0:
+            end += 1
+        if touched_count < 65536:
+            touched[touched_count] = s.intern(w.view(data, at, end - at))
+            touched_count += 1
+        at = end + 1
+    return touched_count
+
+// The default base is the last commit, so the change is what is not committed.
+func load_changes() -> Int
+uses io:
+    if options.image != 0 || !git():
+        return 0
+    let from = options.since
+    option("diff")
+    option("--name-only")
+    option("-z")
+    option("--no-renames")
+    if from == 0:
+        if options.commit != 0:
+            return 0
+        option("HEAD")
+    else:
+        arg(commit_id_kept(from))
+    if options.commit != 0:
+        arg(commit_id_kept(options.commit))
+    option("--")
+    let out = git_output("/git.changed")
+    if out == 0:
+        return 0
+    changes_known = true
+    note_changes(out)
+    if options.commit == 0:
+        git()
+        option("ls-files")
+        option("-z")
+        option("-o")
+        option("--exclude-standard")
+        let fresh = git_output("/git.new")
+        if fresh != 0:
+            note_changes(fresh)
+    return touched_count
+
+var saved_args: [16]Int
+
+// Resolve a commit while another command is being prepared.
+func commit_id_kept(ref: Int) -> Int
+uses io:
+    let count = arg_count
+    for i in 0..<count:
+        saved_args[i] = arg_list[i]
+    let id = commit_id(ref)
+    git()
+    arg_count = 0
+    for k in 0..<count:
+        arg(saved_args[k])
+    return id
+
+// The files of a commit, in a private work tree with its own Git index.
+func capture_commit(ref: Int) -> Int
+uses io:
+    let id = commit_id(ref)
+    let home = cat(slot, "/git")
+    let work_tree = cat(home, "/tree")
+    files.close(folder(work_tree))
+    git()
+    env("GIT_INDEX_FILE", cat(home, "/index"))
+    env("GIT_WORK_TREE", work_tree)
+    option("read-tree")
+    option("--reset")
+    option("-u")
+    arg(id)
+    if git_output("/git.tree") == 0:
+        broken("cannot read the files of the commit", id)
+    git()
+    env("GIT_INDEX_FILE", cat(home, "/index"))
+    env("GIT_WORK_TREE", work_tree)
+    option("ls-files")
+    option("-z")
+    let list = git_output("/git.names")
+    if list == 0:
+        broken("cannot list the files of the commit", id)
+    base = cat(home, "/base")
+    return capture(work_tree, list)
+
+var reach_row: Int = -1
+var reach_known: Bool
+var reach_stamp: Int
+var read_mark: [1048577]Int
+
+func last_map(row: Int) -> Int
+uses io:
+    return s.join(root, "/last/", hash(s.text(names[row])))
+
+// Mark the files that the last passing run of a test read.
+func load_reach(row: Int) -> Int
+uses io:
+    if reach_row == row:
+        return 0
+    reach_row = row
+    reach_stamp += 1
+    reach_known = false
+    tree = base
+    if programs[row] != 0 && (kinds[row] != COMMAND || ends(programs[row], ".t4")):
+        closure(programs[row])
+        reach_known = kinds[row] == SOURCE
+    else:
+        stamp += 1
+    var at = next_field(row, "arg", 0)
+    while at != 0:
+        if starts(field_value, "{program:"):
+            let v = s.text(field_value)
+            let from = queued
+            enqueue(s.intern(paths.slice(v, 9, v.len - 1)))
+            expand_queue(from)
+        at = next_field(row, "arg", at)
+    let mark = last_map(row)
+    if !exists(mark):
+        return 0
+    let path = paths.bounded(mark, 4096)
+    if !exists(path):
+        return 0
+    reach_known = true
+    var data = load(path)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var line_at = 0
+    while line_at < all.len:
+        let end = lines.end(all, line_at)
+        let line = paths.slice(all, line_at, end)
+        line_at = end + 1
+        let tag = w.view_byte(line, 0)
+        if tag != 70 && tag != 65 && tag != 68:
+            continue
+        var i = 2
+        column(line, i)
+        read_mark[s.intern(paths.slice(line, i, line.len))] = reach_stamp
+    return 0
+
+func reaches(row: Int, file: Int) -> Int
+uses io:
+    load_reach(row)
+    if visit[file] == stamp || covers(row, file, false) || programs[row] == file ||
+       books[row] == file:
+        return DIRECT
+    // A read directory matters when the change adds or removes a file in it.
+    if read_mark[file] == reach_stamp:
+        return READ
+    if row_of[file] == 0 && read_mark[paths.parent(file)] == reach_stamp:
+        return READ
+    if starts(file, "tetra-compiler/") && needs_compiler(row) && !ends(file, ".md"):
+        return COMPILER
+    if reach_known || kinds[row] == GO:
+        return NONE
+    return UNKNOWN
+
+func missed(row: Int, file: Int) -> Bool
+uses io:
+    return contains_line(cat(root, "/misses"), s.join(names[row], "\t", file))
+
+func contains_line(path: Int, line: Int) -> Bool
+uses io:
+    if !exists(path):
+        return false
+    let v = s.text(paths.bounded(path, 16777216))
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        if s.intern(paths.slice(v, at, end)) == line:
+            return true
+        at = end + 1
+    return false
+
+// Choose every test that reads, imports or covers a changed file. A change of the
+// compiler reaches nearly all tests, so there the recorded coverage decides, and
+// without a record the quick tests that use the compiler.
+func keep_affected() -> Int
+uses io:
+    if !changes_known:
+        refuse("--affected needs a Git checkout or --base", 0)
+    var unknown = 0
+    for row in 0..<tests:
+        if !runnable(row) || in_group(row, lit("go-tests")):
+            continue
+        var level = NONE
+        var through = false
+        for i in 0..<touched_count:
+            let now = reaches(row, touched[i])
+            if now == COMPILER:
+                through = through || compiler_change_reached(row, touched[i])
+            else if now > level || now == UNKNOWN && level == NONE:
+                level = now
+            if missed(row, touched[i]):
+                level = DIRECT
+        if level >= READ || through:
+            choose(row)
+        else if level == UNKNOWN:
+            unknown += 1
+    if unknown != 0 && !options.jsonl:
+        let at = bin.pos()
+        bin.raw("note: ")
+        bin.number(unknown)
+        bin.raw(" tests have no recorded reach yet and were not chosen\n")
+        flush(2, at)
+    if picked == 0:
+        let mark = bin.pos()
+        bin.raw("no registered test reaches the ")
+        bin.number(touched_count)
+        bin.raw(" changed file(s)\n")
+        flush(1, mark)
+    return picked
+
+func compiler_change_reached(row: Int, file: Int) -> Bool
+uses io:
+    let v = s.text(file)
+    if !ends(file, ".t4"):
+        return in_group(row, lit("quick"))
+    // tetra-compiler/driver/x.t4 and its fragments are the module driver.x.
+    let at = bin.pos()
+    for i in 15..<v.len:
+        let part = paths.slice(v, i, v.len)
+        if lines.prefix(part, ".parts/") || files.equal(part, ".t4"):
+            break
+        let c = w.view_byte(v, i)
+        if c == 47:
+            bin.byte0(46)
+        else:
+            bin.byte0(c)
+    bin.byte0(46)
+    let module0 = s.capture(at)
+    let path = coverage_file(names[row])
+    if !exists(path):
+        return in_group(row, lit("quick"))
+    let record = s.text(paths.bounded(path, 16777216))
+    return find(record, s.text(s.join(lit("\n"), "", module0)), 0) >= 0
+
+func coverage_file(name: Int) -> Int
+uses io:
+    return s.join(root, "/coverage/", hash(s.text(name)))
+
+// Changed files that no passing test of this run reaches.
+func report_unchecked() -> Int
+uses io:
+    if !changes_known || touched_count == 0:
+        return 0
+    let at = bin.pos()
+    var open = 0
+    for i in 0..<touched_count:
+        if checked(touched[i]):
+            continue
+        open += 1
+        if open <= 8:
+            bin.raw("  ")
+            s.emit(touched[i])
+            bin.byte0(10)
+    let list = s.capture(at)
+    if open == 0:
+        return 0
+    bin.raw("this run did not check ")
+    bin.number(open)
+    bin.raw(" of ")
+    bin.number(touched_count)
+    bin.raw(" changed file(s):\n")
+    s.emit(list)
+    if open > 8:
+        bin.raw("  ...\n")
+    flush(1, at)
+    return open
+
+// Tests with a pass or a proof in this run.
+var settled: [8192]u8
+
+var checked_mark: [1048577]u8
+var checked_filled: Bool
+
+// `reaches` loads one test at a time, so visit all files of a test together.
+func checked(file: Int) -> Bool
+uses io:
+    if !checked_filled:
+        checked_filled = true
+        for row in 0..<tests:
+            if settled[row] == 0u8:
+                continue
+            for i in 0..<touched_count:
+                if reaches(row, touched[i]) > NONE:
+                    checked_mark[touched[i]] = 1u8
+    return checked_mark[file] != 0u8
+
+// A complete run found failures. Remember changed files that no rule connected
+// with the failed test, so --affected chooses it next time.
+func learn_misses() -> Int
+uses io:
+    if !changes_known:
+        return 0
+    let at = bin.pos()
+    for i in 0..<planned:
+        if verdicts[i] as Int != FAILED:
+            continue
+        let row = plan[i]
+        for k in 0..<least(touched_count, 50):
+            if reaches(row, touched[k]) <= NONE && !missed(row, touched[k]):
+                s.emit(names[row])
+                tab()
+                s.emit(touched[k])
+                bin.byte0(10)
+    if bin.pos() != at:
+        append_file(cat(root, "/misses"), bin.tail(at))
+    return bin.rewind(at)
+
+// Which tests reach FILE, or FILE:FUNCTION, and how that is known.
+func explain(subject: Int) -> Int
+uses io:
+    open_image()
+    load_costs()
+    var file = subject
+    var function = 0
+    let v = s.text(subject)
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 58:
+            file = s.intern(paths.slice(v, 0, i))
+            function = s.intern(paths.slice(v, i + 1, v.len))
+            break
+    file = paths.clean(s.text(file))
+    if starts(file, "/"):
+        file = paths.relative(checkout, file)
+    if row_of[file] == 0:
+        refuse("this file is not part of the checkout", file)
+    let at = bin.pos()
+    var known = 0
+    var silent = 0
+    var through = 0
+    for row in 0..<tests:
+        if !runnable(row):
+            continue
+        var level = reaches(row, file)
+        if function != 0:
+            if function_covered(row, function):
+                level = DIRECT
+            else if level != UNKNOWN:
+                level = NONE
+        if missed(row, file):
+            level = DIRECT
+        if level == UNKNOWN:
+            silent += 1
+        if level == COMPILER:
+            through += 1
+        if level < READ:
+            continue
+        known += 1
+        milliseconds(estimate(row))
+        bin.raw("  ")
+        s.emit(names[row])
+        if function != 0:
+            bin.raw("  executed the function\n")
+        else if level == READ:
+            bin.raw("  read the file in its last pass\n")
+        else:
+            bin.raw("  uses the file as a source\n")
+    bin.number(known)
+    bin.raw(" test(s) reach it directly")
+    if through != 0:
+        bin.raw("; ")
+        bin.number(through)
+        bin.raw(" more use a compiler that contains it")
+    if silent != 0:
+        bin.raw("; ")
+        bin.number(silent)
+        bin.raw(" have no record yet")
+    bin.byte0(10)
+    flush(1, at)
+    return 0
+
+func function_covered(row: Int, function: Int) -> Bool
+uses io:
+    let path = coverage_file(names[row])
+    if !exists(path):
+        return false
+    let v = s.text(paths.bounded(path, 16777216))
+    // A program without a module line has plain names.
+    let part = cat(s.join(lit("."), "", function), "\n")
+    let plain = cat(s.join(lit("\n"), "", function), "\n")
+    return find(v, s.text(part), 0) >= 0 || find(v, s.text(plain), 0) >= 0

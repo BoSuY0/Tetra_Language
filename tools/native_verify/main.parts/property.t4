@@ -1,117 +1,141 @@
 module main
 
-func property_receipt(id: Int, parent: Int, status: Int) -> Int
-uses io:
-    bin.rewind(0)
-    json.object()
-    if typed:
-        json.field("schema", "tetra.verify.property.v2")
-    else:
-        json.field("schema", "tetra.verify.property.v1")
-    text_field("attempt", id)
-    if parent != 0:
-        text_field("replay_of", parent)
-    text_field("plan_sha256", plan)
-    text_field("source_sha256", snapshot)
-    text_field("compiler_sha256", compiler)
-    text_field("generator", generator)
-    text_field("seed", seed)
-    json.number("cases", sample_count)
-    generator_limits()
-    if typed:
-        text_field("generation_sha256", generation_hash)
-        json.number("rejected", rejected_draws)
-        json.number("rounds", rounds)
-    json.number("jobs", jobs)
-    if sample_index >= 0:
-        json.number("index", sample_index)
-        json.number("executed", 1)
-    else:
-        json.number("executed", sample_count)
-    json.number("exit_code", status)
-    if status != 0:
-        json.number("first_failure", first_failure)
-        if typed:
-            json.key("input")
-            typed_json(samples[first_failure])
-            json.key("shrunk")
-            typed_json(reduced)
-            json.number("failure_class", failure_class)
-            json.number("shrink_steps", checks - rounds - 3)
-        else:
-            json.number("input", samples[first_failure])
-            json.number("shrunk", reduced)
-            json.number("shrink_steps", checks - 4)
-        json.field("reduction", "local")
-        json.field("original", "original/property.t4")
-        json.field("counterexample", "reduced/property.t4")
-        let mark = bin.pos()
-        if typed:
-            bin.raw("invariant:typed:")
-            bin.number(failure_class)
-            bin.byte0(58)
-        else:
-            bin.raw("invariant:false:")
-        str.emit(snapshot)
-        let fingerprint = str.intern(digest.hex(bin.tail(mark)))
-        bin.rewind(mark)
-        text_field("failure_sha256", fingerprint)
-    json.key("replay_args")
-    json.array()
-    json.item()
-    json.string("property")
-    json.item()
-    json.string("--replay")
-    json.item()
-    json.quoted(str.text(id))
-    json.close()
-    json.key("trials")
-    json.array()
-    var i = 0
-    while i < checks:
-        json.item()
-        str.emit(details[i])
-        i += 1
-    json.close()
-    return json.close()
+// A property program gets a list of integers as arguments. It exits with 0 when
+// the property holds for the value that it decodes from the list, and with 1
+// when it does not. The core draws lists and shrinks the first failing one.
+var draws: [64]Int
+var draw_count: Int
+var held_draws: [64]Int
+var state0: i64
 
-func property(d: inout doc.Document, first: Int, end: Int) -> Int
+func draw(limit: Int) -> Int:
+    // xorshift64: small, and equal on every host.
+    state0 = state0 ^ state0 << 13i64
+    state0 = state0 ^ (state0 >> 7i64 & 0x1ffffffffffffffi64)
+    state0 = state0 ^ state0 << 17i64
+    return ((state0 & 0x7fffffffffffi64) % limit as i64) as Int
+
+func holds(exe: Int) -> Bool
+uses io:
+    begin_command()
+    arg(exe)
+    for i in 0..<draw_count:
+        arg(decimal(draws[i] as i64))
+    let log = cat(slot, "/property.out")
+    let status = finish(start(base, lit("/dev/null"), log, cat(log, ".err")), 10000, 0)
+    property_runs += 1
+    if status == 0:
+        return true
+    if status == 1 || status >= 256:
+        return false
+    refuse("a property program must end with 0 or 1", decimal(status as i64))
+    return false
+
+var property_runs: Int
+
+func keep_draws() -> Int:
+    for i in 0..<64:
+        held_draws[i] = draws[i]
+    return draw_count
+
+func restore_draws(count: Int) -> Int:
+    for i in 0..<64:
+        draws[i] = held_draws[i]
+    draw_count = count
+    return count
+
+// Remove parts of the list, then lower single numbers, until nothing smaller fails.
+func shrink(exe: Int) -> Int
+uses io:
+    var progress = true
+    while progress:
+        progress = false
+        var size = draw_count
+        while size > 0:
+            var at = 0
+            while at + size <= draw_count:
+                let count = keep_draws()
+                for i in (at + size)..<count:
+                    draws[i - size] = draws[i]
+                draw_count = count - size
+                if holds(exe):
+                    restore_draws(count)
+                    at += size
+                else:
+                    progress = true
+            size = size / 2
+        for k in 0..<draw_count:
+            // The smallest failing value lies between `low` (holds) and draws[k].
+            var low = -1
+            while draws[k] - low > 1:
+                let high = draws[k]
+                draws[k] = low + (high - low) / 2
+                if holds(exe):
+                    low = draws[k]
+                    draws[k] = high
+                else:
+                    progress = true
+    return draw_count
+
+func property_command() -> Int
 uses io, link:
-    experiment_options(first, end)
-    if replay_property != 0:
-        load_property(d)
-    else:
-        let source = source_content(str.text(experiment_file), d.body)
-        if source.len == 0 || !wire.no_nul(source):
-            return reject("invalid standalone property source")
-        predicate = str.intern(source)
-        snapshot = str.intern(digest.hex(source))
-        if !typed:
-            sample_vector()
-    experiment = reserve_record(".cache/native-property", replay_property)
-    var buf = wire.allocate(67108865)
-    defer:
-        wire.close(buf)
-        linux.close(experiment as i64)
-    let exe = content(-100, str.text(experiment_binary), buf)
-    let binary = str.intern(digest.hex(exe))
-    if replay_property != 0 && compiler != binary:
-        return reject("property replay requires the original compiler")
-    compiler = binary
-    copy_into(experiment, wire.text_view("compiler"), exe, 320)
-    save("predicate.t4", str.text(predicate))
-    invariant_signature(experiment)
-    plan = property_plan()
-    save("plan.json", bin.view())
-    let result = property_series(d)
-    if checked != 0 && checked != checks:
-        return reject("unstable property: replay changed the trial sequence")
-    check_hash(experiment, "compiler", compiler)
-    check_hash(experiment, "predicate.t4", snapshot)
-    check_hash(experiment, "plan.json", plan)
-    property_receipt(attempt_name, replay_property, result)
-    let expected = str.intern(digest.hex(bin.view()))
-    inspect_series(d, attempt_name, replay_property, expected)
-    save("receipt.json", bin.view())
-    bin.send(1)
-    return result
+    var seed0 = 1
+    var cases = 200
+    var source = 0
+    for i in 0..<selector_count:
+        if starts(selectors[i], "seed="):
+            seed0 = number_option(selectors[i], 5, 0, 1000000000)
+        else if starts(selectors[i], "cases="):
+            cases = number_option(selectors[i], 6, 1, 100000)
+        else if source == 0:
+            source = selectors[i]
+        else:
+            refuse("usage: property PROGRAM [seed=N] [cases=N]", selectors[i])
+    if source == 0:
+        refuse("usage: property PROGRAM [seed=N] [cases=N]", 0)
+    open_image()
+    if row_of[source] == 0:
+        refuse("no such program in the checkout", source)
+    if !prepare_compiler():
+        broken("the compiler does not build", 0)
+    let exe = program(source, -1)
+    if exe == 0:
+        show_tail(cat(build_failure, ".err"))
+        return refuse("the property program does not build", source)
+    state0 = 88172645463325252i64 + seed0 as i64 * 1000003i64
+    for n in 0..<cases:
+        // Early cases are small, so the first failure is often short already.
+        draw_count = draw(least(n / 4 + 2, 64))
+        for k in 0..<draw_count:
+            var limit = 1000000
+            if draw(3) != 0:
+                limit = least(n + 4, 1000)
+            draws[k] = draw(limit)
+        if holds(exe):
+            continue
+        shrink(exe)
+        let at = bin.pos()
+        bin.raw("counterexample of case ")
+        bin.number(n)
+        bin.raw(" with seed ")
+        bin.number(seed0)
+        bin.raw(":")
+        for m in 0..<draw_count:
+            bin.byte0(32)
+            bin.number(draws[m])
+        bin.raw("\nrun it again: ")
+        s.emit(exe)
+        for m0 in 0..<draw_count:
+            bin.byte0(32)
+            bin.number(draws[m0])
+        bin.byte0(10)
+        flush(1, at)
+        return 1
+    let mark = bin.pos()
+    bin.raw("the property holds for ")
+    bin.number(cases)
+    bin.raw(" cases with seed ")
+    bin.number(seed0)
+    bin.byte0(10)
+    flush(1, mark)
+    return 0

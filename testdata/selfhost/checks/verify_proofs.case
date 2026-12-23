@@ -1,0 +1,209 @@
+# When the test core may skip a test, and when it must run it again.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+)
+( table
+: repo/tools/native_verify/tests.entries
++ command reads
++     bare
++     run ./probe read input.txt
++     evidence good
++
++ command narrow
++     bare
++     inputs input.txt
++     inputs probe
++     run ./probe read input.txt
++     evidence good
++
++ command missing
++     bare
++     run ./probe absent absent.txt
++
++ command outer
++     bare
++     run ./probe read {home}/flag
++     evidence good
++
++ command blind
++     bare
++     untraced
++     run ./probe read {home}/flag
++     evidence good
++
++ command writes
++     bare
++     run ./probe write input.txt
++     pass write
++
++ command open
++     bare
++     always
++     run ./probe intact
++
++ command env
++     bare
++     inherit VERIFY_CHOICE
++     run ./probe intact
+)
+% v "{verify} {dir}/store {dir}/repo"
+= equal inputs skip a test and say which run proved it
+. checkout
+. table
+$ {v} run reads
+> ok      reads
+c first|run 
+$ {v} run reads
+> same    reads  all inputs equal the pass in run {first}
+> 1 unchanged since a pass
+- ok 
+$ {v} run reads --fresh
+> ok      reads
+$ {v} run open
+> ok      open
+$ {v} run open
+> ok      open
+$ {v} run narrow
+> ok      narrow
+: repo/other.txt
++ changed
+$ {v} run narrow
+> same    narrow  all inputs equal
+= a change of an unread file keeps the proof and a read file ends it
+. checkout
+. table
+$ {v} run reads
+> ok      reads
+: repo/other.txt
++ changed
+$ {v} run reads
+> same    reads  nothing that it read has changed
+: repo/input.txt
++ good as well
+$ {v} run reads
+> ok      reads
+: repo/input.txt
++ bad
+$ {v} run reads
+? 1
+> FAIL    reads
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+$ {v} run reads
+> same    reads  all inputs equal
+= a file that appears ends the proof of a test that looked for it
+. checkout
+. table
+$ {v} run missing
+> ok      missing
+: repo/other.txt
++ changed
+$ {v} run missing
+> same    missing  nothing that it read
+: repo/absent.txt
++ here
+$ {v} run missing
+? 1
+> FAIL    missing
+= a test that changes its own input is no pass
+. checkout
+. table
+$ {v} run writes
+? 1
+> FAIL    writes
+> changed its input input.txt
+r repo/input.txt
+" good\n
+$ {v} run writes
+? 1
+- same
+$ {v} run narrow
+> ok      narrow
+= a changed definition, tool, setting or program ends the proof
+. checkout
+. table
+$ {v} run env
+> ok      env
+$ {v} run env
+> same    env
+& VERIFY_CHOICE=1
+$ {v} run env
+> ok      env
+a repo/tools/native_verify/tests.entries     limit 30\n
+$ {v} run env
+> ok      env
+= a changed file outside the checkout ends the proof
+. checkout
+. table
+: flag
++ good
+& HOME={dir}
+$ {v} run outer
+> ok      outer
+& HOME={dir}
+$ {v} run outer
+> same    outer
+: flag
++ good again
+& HOME={dir}
+$ {v} run outer
+> ok      outer
+= an audit switches a wrong rule off until a person allows it again
+. checkout
+. table
+: repo/tools/native_verify/rules.entries
++ N1 shadow
+: flag
++ good
+& HOME={dir}
+$ {v} run blind
+> ok      blind
+: flag
++ bad
+& HOME={dir}
+$ {v} run blind
+? 1
+> FAIL    blind
+! rule N1 was wrong and is now off
+f store/disabled/N1
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: flag
++ good
+& HOME={dir}
+$ {v} run blind
+> ok      blind
+& HOME={dir}
+$ {v} run blind
+- all inputs equal
+e store/disabled
+& HOME={dir}
+$ {v} run blind
+> same    blind  all inputs equal
+= an unlisted rule only observes
+. checkout
+. table
+: repo/tools/native_verify/rules.entries
++ N1 shadow
+$ {v} run reads
+> ok      reads
+$ {v} run reads
+> ok      reads
+: repo/tools/native_verify/rules.entries
++ nonsense
+$ {v} run reads
+> ok      reads
+! rules.entries is invalid
+%

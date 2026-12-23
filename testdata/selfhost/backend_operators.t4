@@ -84,4 +84,5 @@ uses io:
     lex.seek(first)
     if lex.skip_block(true, 1) != last || lex.at() != next:
         return host.fail("wrong closing delimiter")
+    print("PASS prefixes, extensions, invalid pairs and nested blocks\n")
     return 0

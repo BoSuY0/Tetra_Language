@@ -1,156 +1,185 @@
-// Locate a transition between retained observations. A bounded source
-// interval cannot establish that a particular commit caused a failure.
 module main
 
-var probe_digest: Int
-
-func check_archive_interval() -> Int
+// Runs on other images. Every step is a fresh run of one test in its own core
+// process, so an earlier proof or a changed environment cannot answer for it.
+func tested(option0: borrow String, value: Int, name: Int) -> Int
 uses io:
-    let dir = archive_store(false)
-    if dir < 0:
-        return 0
-    defer:
-        linux.close(dir as i64)
-    entries.start(0)
-    while entries.advance(dir, 0):
-        let name = str.intern(entries.name(0))
-        let id = pathutil.join(str.literal(".cache/native-verify"), name)
-        if !attempt_id(id) || time_order(id, search_first) >= 0 &&
-           time_order(id, search_last) <= 0:
-            return reject("restore archived observations before searching this interval")
-    return 0
+    begin_nested("run")
+    option("--fresh")
+    option("--quiet")
+    option("--budget=24h")
+    arg(s.join(lit(option0), "", value))
+    arg(name)
+    let status = nested(0, cat(slot, "/bisect.out"), 7200)
+    let at = bin.pos()
+    bin.raw("  ")
+    s.emit(value)
+    if status == 0:
+        bin.raw("  passed\n")
+    else if status == 1:
+        bin.raw("  failed\n")
+    else:
+        bin.raw("  no result\n")
+    flush(1, at)
+    return status
 
-func interval(d: inout doc.Document) -> Int
+func same_image(a: Int, b: Int) -> Bool
 uses io:
-    let dir = lock_store(false, false)
-    if dir < 0:
-        return reject("no saved native runs")
-    collect_attempts(dir, false)
-    let first = position(search_first)
-    let last = position(search_last)
-    if first < 0 || last < 0 || first >= last:
-        return reject("expected ordered, distinct regression endpoints")
-    // A tied neighbor can sort outside the requested pair of IDs.
-    if first > 0 && time_order(names[first - 1], search_first) == 0 ||
-       last + 1 < name_count && time_order(search_last, names[last + 1]) == 0:
-        return reject("ambiguous observation order")
-    check_archive_interval()
-    var bad = doc.allocate(CAPACITY)
-    defer:
-        doc.close(bad)
-    let end = endpoints(bad)
-    var i = first + 1
-    while i <= last:
-        if time_order(names[i - 1], names[i]) >= 0:
-            return reject("ambiguous observation order")
-        if i < last:
-            let at = observe_attempt(d, names[i])
-            if at >= 0:
-                add_point(d, names[i], at)
-        i += 1
-    return add_point(bad, search_last, end)
+    return run_field(a, "image ") == run_field(b, "image ")
 
-func probe(d: inout doc.Document, index: Int, first: Int, end: Int) -> Int
-uses io, link:
-    if index < 0 || index >= points || replay_ids[index] != 0:
-        return 0
-    let pipe = worker.memory()
-    defer:
-        linux.close(pipe as i64)
-    let pid = worker.fork()
-    if pid == 0:
-        probe_digest = point_hashes[index]
-        let status = run(d, first, end, point_ids[index])
-        if status > 1 || mixed || changed:
-            return reject("unstable outcome at regression probe")
-        bin.rewind(0)
-        str.emit(attempt_name)
-        bin.send(pipe)
-        linux.syscall1(231u64, 0u64)
-    let n = read_worker(pid, pipe)
-    if n <= 0:
-        return reject("regression replay did not confirm the recorded outcome")
-    let replay = str.intern(wire.view(scratch, 0, n))
-    if !attempt_id(replay):
-        return reject("missing regression replay identity")
-    replay_ids[index] = replay
-    return 0
-
-func emit_interval(d: inout doc.Document, low: Int, high: Int) -> Int
+// Find the first failing entry between a passing and a failing one.
+func boundary(option0: borrow String, name: Int, count: Int) -> Int
 uses io:
-    let fd = open_prior(search_last)
-    evidence(d, fd, "cases.json", target_registry)
-    linux.close(fd as i64)
-    registry(d)
-    if target_row < 0 || target_row >= total || case_identity(target_row) != target_key:
-        return reject("regression identity changed")
-    bin.rewind(0)
-    json.object()
-    json.field("schema", "tetra.verify.interval.v1")
-    text_field("key", keys[target_row])
-    text_field("filename", paths[target_row])
-    text_field("name", labels[target_row])
-    json.number("index", indices[target_row])
-    json.number("observations", points)
-    text_field("last_pass", point_ids[low])
-    text_field("first_fail", point_ids[high])
-    json.key("probes")
-    json.array()
-    var i = 0
-    while i < points:
-        if replay_ids[i] != 0:
-            json.item()
-            json.object()
-            text_field("attempt", point_ids[i])
-            text_field("receipt_sha256", point_hashes[i])
-            text_field("replay", replay_ids[i])
-            json.close()
-        i += 1
-    json.close()
-    json.close()
-    return bin.send(1)
-
-// Inspect every saved result for gaps and contradictions before replaying
-// either endpoint. Recheck the boundary and one adjacent point on each side.
-func bisect(d: inout doc.Document, first: Int, end: Int) -> Int
-uses io, link:
-    let second = host.next_arg(first)
-    let third = host.next_arg(second)
-    let fourth = host.next_arg(third)
-    if fourth >= end || host.next_arg(fourth) != end:
-        return reject("expected bisect GOOD BAD --compiler PATH")
-    var options = third
-    var limit = end
-    var left = first
-    var right = second
-    if host.argument(first, "--compiler"):
-        left = third
-        right = fourth
-        options = first
-        limit = third
-    search_first = str.intern(host.argument_view(left))
-    search_last = str.intern(host.argument_view(right))
-    if !attempt_id(search_first) || !attempt_id(search_last) ||
-       !host.argument(options, "--compiler"):
-        return reject("expected bisect GOOD BAD --compiler PATH")
-    let binary = host.argument_view(host.next_arg(options))
-    let fd = files.open(-100, binary, 2048)
-    if fd < 0 || files.kind(fd) != 8:
-        return reject("expected a trusted compiler file")
-    search_compiler = str.intern(digest.measure(fd).hash)
-    linux.close(fd as i64)
-    interval(d)
-    var low = 0
-    var high = points - 1
-    probe(d, low, options, limit)
-    probe(d, high, options, limit)
-    while high - low > 1:
-        let mid = (low + high) / 2
-        probe(d, mid, options, limit)
-        if point_failed[mid]:
-            high = mid
+    if tested(option0, points[0], name) != 0:
+        return refuse("the first point must pass the test", points[0])
+    if tested(option0, points[count - 1], name) != 1:
+        return refuse("the last point must fail the test", points[count - 1])
+    var good = 0
+    var bad = count - 1
+    while bad - good > 1:
+        let mid = (good + bad) / 2
+        let status = tested(option0, points[mid], name)
+        if status == 1:
+            bad = mid
+        else if status == 0:
+            good = mid
         else:
-            low = mid
-    probe(d, low - 1, options, limit)
-    probe(d, high + 1, options, limit)
-    return emit_interval(d, low, high)
+            return broken("this point has no result; the search cannot continue", points[mid])
+    let at = bin.pos()
+    bin.raw("first failure: ")
+    s.emit(points[bad])
+    bin.raw("; last pass: ")
+    s.emit(points[good])
+    bin.byte0(10)
+    return flush(1, at)
+
+var points: [65536]Int
+
+func is_run(id: Int) -> Bool
+uses io:
+    return exists(run_file(id, "plan"))
+
+// bisect TEST GOOD [BAD] searches commits. With run IDs it searches their images.
+func bisect_command() -> Int
+uses io:
+    if selector_count < 2:
+        refuse("usage: bisect TEST GOOD [... BAD]; points are commits or runs", 0)
+    let name = selectors[0]
+    open_slot()
+    if is_run(selectors[1]):
+        for i in 1..<selector_count:
+            points[i - 1] = resolve_run(selectors[i])
+        if selector_count < 3:
+            refuse("a search in runs needs a passing and a failing run", 0)
+        boundary("--image=", name, selector_count - 1)
+        return 0
+    if selector_count > 3:
+        refuse("a search in commits needs one good and at most one bad commit", 0)
+    let good = commit_id(selectors[1])
+    var bad = lit("HEAD")
+    if selector_count == 3:
+        bad = selectors[2]
+    bad = commit_id(bad)
+    git()
+    option("rev-list")
+    option("--reverse")
+    option("--first-parent")
+    arg(s.join(good, "..", bad))
+    let out = git_output("/git.range")
+    if out == 0:
+        refuse("no commits between these two", good)
+    let v = s.text(paths.bounded(out, 16777216))
+    points[0] = good
+    var count = 1
+    var at = 0
+    while at < v.len && count < 65536:
+        let end = lines.end(v, at)
+        points[count] = s.intern(paths.slice(v, at, end))
+        count += 1
+        at = end + 1
+    if count < 2:
+        refuse("no commits between these two", good)
+    boundary("--commit=", name, count)
+    return 0
+
+// Run recorded failures again on their recorded files. Without a test name, all
+// failures of that run.
+func repro_command() -> Int
+uses io, link:
+    if selector_count < 1 || selector_count > 2:
+        refuse("usage: repro RUN [TEST]", 0)
+    let id = resolve_run(selectors[0])
+    options.image = id
+    options.fresh = true
+    if selector_count == 2:
+        selectors[0] = selectors[1]
+        selector_count = 1
+        return run_command(false)
+    selector_count = 0
+    var data = load(run_file(id, "results"))
+    let all = w.view(data, 0, loaded)
+    var from = 0
+    while from < all.len:
+        let end = lines.end(all, from)
+        read_row(paths.slice(all, from, end))
+        from = end + 1
+        if s.is(row_tag, "fail"):
+            selectors[selector_count] = row_name
+            selector_count += 1
+    w.close(data)
+    if selector_count == 0:
+        refuse("this run has no failure", id)
+    return run_command(false)
+
+// One number for the state of all files, without reading them.
+func checkout_state() -> Int
+uses io:
+    var data = load(list_checkout())
+    let size = loaded
+    let live = files.directory(-100, s.text(checkout), false)
+    var at = 0
+    var state = 1469598103i64
+    while at < size:
+        var end = at
+        while w.byte_at(data, end) != 0:
+            end += 1
+        if stat_at(live, s.intern(w.view(data, at, end - at))):
+            state = (state * 1000003i64) ^ modified() ^ file_bytes()
+        at = end + 1
+    files.close(live)
+    w.close(data)
+    return decimal(state)
+
+// Run the selection after every save, until the caller stops it.
+func watch_command(first: Int, end: Int) -> Int
+uses io:
+    if selector_count == 0:
+        refuse("usage: watch SELECTOR... [options of run]", 0)
+    open_slot()
+    let signals = signal_file(STOPS)
+    var seen = 0
+    while true:
+        let now = checkout_state()
+        if now != seen:
+            // Wait until the editor has finished writing.
+            pause_ms(100)
+            seen = checkout_state()
+            begin_nested("run")
+            var at = first
+            while at < end:
+                arg(s.intern(host.argument_view(at)))
+                at = host.next_arg(at)
+            env("PATH", setting("PATH"))
+            env("HOME", setting("HOME"))
+            env("USER", setting("USER"))
+            env("XDG_CACHE_HOME", setting("XDG_CACHE_HOME"))
+            let out = cat(slot, "/watch.out")
+            let pid = start(checkout, lit("/dev/null"), out, cat(slot, "/watch.err"))
+            finish(pid, 7200000, 0)
+            let mark = bin.pos()
+            bin.append(s.text(paths.bounded(out, 16777216)))
+            bin.append(s.text(paths.bounded(cat(slot, "/watch.err"), 16777216)))
+            flush(1, mark)
+        if ready(signals, -1, -1, 300) != 0:
+            return 0
+    return 0

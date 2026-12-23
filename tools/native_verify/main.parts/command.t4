@@ -1,0 +1,495 @@
+module main
+
+// Prepare one run in the front process, then let the engine execute it.
+func number_option(id: Int, skip: Int, low: Int, high: Int) -> Int
+uses io:
+    let n = parsed(s.text(rest(id, skip)))
+    if n < low as i64 || n > high as i64:
+        return refuse("invalid number", id)
+    return n as Int
+
+// A duration in seconds: 90, 90s, 20m or 2h.
+func seconds_option(id: Int, skip: Int) -> Int
+uses io:
+    let v = s.text(rest(id, skip))
+    var unit = 1
+    var size = v.len
+    if size > 0:
+        let last = w.view_byte(v, size - 1)
+        if last == 109:
+            unit = 60
+        if last == 104:
+            unit = 3600
+        if last == 115 || unit != 1:
+            size -= 1
+    let n = parsed(paths.slice(v, 0, size))
+    if n < 1i64 || n > 86400i64 / unit as i64:
+        return refuse("invalid duration", id)
+    return n as Int * unit
+
+var selector_count: Int
+var selectors: [4096]Int
+var request: Int
+
+func set_flag(id: Int) -> Bool
+uses io:
+    if s.is(id, "--fail-fast"):
+        options.fail_fast = true
+    else if s.is(id, "--fresh"):
+        options.fresh = true
+    else if s.is(id, "--affected"):
+        options.affected = true
+    else if s.is(id, "--approved"):
+        options.approved = true
+    else if s.is(id, "--quiet"):
+        options.quiet = true
+    else if s.is(id, "--jsonl"):
+        options.jsonl = true
+    else if s.is(id, "--no-wait"):
+        options.no_wait = true
+    else if s.is(id, "--plan"):
+        options.plan_only = true
+    else if s.is(id, "--retain-pass"):
+        options.retain_pass = true
+    else if s.is(id, "--no-retain-pass"):
+        options.drop_pass = true
+    else if s.is(id, "--no-record"):
+        options.untraced = true
+    else if s.is(id, "--graph-inputs"):
+        options.graph = true
+    else if s.is(id, "--mutate") || s.is(id, "--mutants"):
+        options.mutate = true
+    else if s.is(id, "--detection-matrix"):
+        options.matrix = true
+    else if s.is(id, "--cold"):
+        options.cold = true
+    else if s.is(id, "--restart"):
+        options.restart = true
+    else if s.is(id, "--allow-long"):
+        options.allow_long = true
+    else:
+        return false
+    return true
+
+func add_own(id: Int) -> Int
+uses io:
+    let path = paths.clean(s.text(id))
+    if path == 0 || starts(path, "/") || starts(path, "..") || s.is(path, "."):
+        refuse("--own needs a path inside the repository", id)
+    if options.own == 0:
+        options.own = path
+    else:
+        options.own = s.join(options.own, " ", path)
+    return path
+
+func parse_options(first: Int, end: Int) -> Int
+uses io:
+    options.jobs = 4
+    options.budget = 120
+    options.repeat = 1
+    options.max_mutants = 3
+    options.mutation_time = 3600
+    options.new_test_budget = 60
+    options.tier = lit("light")
+    let at0 = bin.pos()
+    var at = first
+    while at < end:
+        let id = s.intern(host.argument_view(at))
+        at = host.next_arg(at)
+        bin.byte0(32)
+        s.emit(id)
+        if set_flag(id):
+            continue
+        if starts(id, "--jobs="):
+            options.jobs = number_option(id, 7, 1, 32)
+        else if starts(id, "--budget="):
+            options.budget = seconds_option(id, 9)
+        else if starts(id, "--repeat="):
+            options.repeat = number_option(id, 9, 1, 20)
+        else if starts(id, "--max-mutants="):
+            options.max_mutants = number_option(id, 14, 1, 1000000)
+        else if starts(id, "--mutation-time="):
+            options.mutation_time = seconds_option(id, 16)
+        else if starts(id, "--new-test-budget="):
+            options.new_test_budget = seconds_option(id, 18)
+        else if starts(id, "--tier="):
+            options.tier = rest(id, 7)
+            tier_rank(options.tier)
+        else if starts(id, "--run="):
+            options.wait_for = rest(id, 6)
+        else if starts(id, "--image="):
+            options.image = rest(id, 8)
+        else if starts(id, "--commit="):
+            options.commit = rest(id, 9)
+        else if starts(id, "--base="):
+            options.since = rest(id, 7)
+        else if starts(id, "--own="):
+            add_own(rest(id, 6))
+        else if s.is(id, "--own") && at < end:
+            let value = s.intern(host.argument_view(at))
+            at = host.next_arg(at)
+            bin.byte0(32)
+            s.emit(value)
+            add_own(value)
+        else if starts(id, "--"):
+            refuse("unknown option", id)
+        else:
+            if selector_count == 4096:
+                refuse("too many selectors", 0)
+            selectors[selector_count] = id
+            selector_count += 1
+    request = s.capture(at0)
+    return selector_count
+
+// Every checkout has its own copies. Two runs at once use different slots.
+func open_slot() -> Int
+uses io:
+    let home = s.join(root, "/", place_name())
+    for i in 0..<64:
+        slot = s.join(home, "/", decimal(i as i64))
+        files.close(folder(slot))
+        if lock(cat(slot, "/lock"), false, false) >= 0:
+            base = cat(slot, "/base")
+            return i
+    return broken("too many runs of this checkout at once", 0)
+
+func place_name() -> Int
+uses io:
+    return short_hash(hash(s.text(checkout)), 8)
+
+// Failures that appear later are shown to this name.
+func owner() -> Int
+uses io:
+    let name = setting("TETRA_VERIFY_SUBSCRIBER")
+    if name == 0:
+        return place_name()
+    return short_hash(hash(s.text(name)), 16)
+
+func open_image() -> Int
+uses io:
+    // The cleaner removes stored files only while nobody holds this lock.
+    lock(cat(root, "/store.lock"), true, true)
+    open_slot()
+    item_count = 0
+    if options.image != 0:
+        var wanted = options.image
+        if !exists(image_file(wanted)):
+            wanted = image_of(resolve_run(wanted))
+        load_image(wanted, 0)
+    else if options.commit != 0:
+        capture_commit(options.commit)
+    else:
+        capture_checkout()
+        if options.own != 0:
+            load_image(green_image(), options.own)
+    source_digests()
+    host_identity()
+    load_rules()
+    let table = cat(base, "/tools/native_verify/tests.entries")
+    if !exists(table):
+        refuse("this tree has no test registry", table)
+    return load_registry(table)
+
+// A compiler is built only when a chosen test needs one.
+func needs_compiler(row: Int) -> Bool
+uses io:
+    if kinds[row] == SUITE || kinds[row] == SOURCE:
+        return true
+    return kinds[row] == COMMAND && !has_field(row, "bare") && !has_field(row, "live")
+
+func run_command(everything: Bool) -> Int
+uses io, link:
+    let begin = clock.now()
+    show_notices()
+    if options.wait_for != 0:
+        if selector_count != 0 || options.own != 0 || options.fresh || options.mutate:
+            refuse("--run waits for an existing run and takes no other request", 0)
+        return follow(resolve_run(options.wait_for), options.no_wait)
+    options.everything = everything
+    preflight()
+    open_image()
+    if everything:
+        open_campaign()
+        for row in 0..<tests:
+            if runnable(row) && !in_group(row, lit("go-tests")):
+                choose(row)
+    for i in 0..<selector_count:
+        select(selectors[i])
+    if picked == 0 && !options.affected:
+        refuse("name at least one test, file, directory or group", 0)
+    load_changes()
+    if options.affected:
+        keep_affected()
+    load_costs()
+    make_plan()
+    let asked = planned
+    if options.plan_only:
+        return show_plan()
+    let joined = join_equal()
+    if joined != 0:
+        return joined - 1
+    new_run()
+    alive_lock()
+    start_campaign()
+    results_file = files.open_mode(-100, s.text(cat(run_dir, "/results")), 1089, 420)
+    if skip_proven() != 0:
+        make_plan()
+    if check_budget() < 0:
+        remove_tree(-100, run_dir, 0)
+        return 4
+    retain_image()
+    write_plan()
+    if options.no_wait && detach():
+        return 3
+    if planned == 0:
+        let code = conclude(begin, asked)
+        after_answer()
+        return code
+    let hidden = worker_signals()
+    let ended = supervise(begin, asked, hidden)
+    after_answer()
+    return ended
+
+// What would run, without running it.
+func show_plan() -> Int
+uses io:
+    let at = bin.pos()
+    for i in 0..<planned:
+        milliseconds(estimate(plan[i]))
+        bin.raw("  ")
+        s.emit(names[plan[i]])
+        bin.byte0(10)
+    bin.raw("plan: ")
+    bin.number(planned)
+    bin.raw(" tests, about ")
+    milliseconds(makespan())
+    bin.raw(" with ")
+    bin.number(options.jobs)
+    bin.raw(" jobs; nothing was run\n")
+    flush(1, at)
+    report_unchecked()
+    return 0
+
+func write_plan() -> Int
+uses io:
+    let at = bin.pos()
+    s.emit(checkout)
+    bin.raw(" :")
+    s.emit(request)
+    bin.raw("\nimage ")
+    s.emit(image_digest)
+    bin.raw("\nowner ")
+    s.emit(owner())
+    bin.raw("\nkind ")
+    if options.everything:
+        bin.raw("full")
+        if options.cold:
+            bin.raw(" cold")
+    else:
+        bin.raw("named")
+    if options.retain_pass:
+        bin.raw("\nkeep yes")
+    bin.raw("\ntier ")
+    s.emit(options.tier)
+    bin.byte0(10)
+    for i in 0..<planned:
+        bin.raw("test ")
+        s.emit(names[plan[i]])
+        bin.byte0(10)
+    publish(cat(run_dir, "/plan"), bin.tail(at))
+    return bin.rewind(at)
+
+// The front process holds this lock for the whole run. A run without an end
+// record whose lock is free was killed.
+func alive_lock() -> Int
+uses io:
+    return lock(cat(run_dir, "/alive"), false, false)
+
+// Continue without the caller. The answer is stored, and failures become notices.
+func detach() -> Bool
+uses io:
+    let pid = fork()
+    if pid != 0:
+        let at = bin.pos()
+        if options.jsonl:
+            bin.raw("{\"event\":\"started\",\"run\":")
+            json_text(run_name)
+            bin.raw("}\n")
+        else:
+            bin.raw("run ")
+            s.emit(run_name)
+            bin.raw(" continues; wait with: scripts/verify run --run=")
+            s.emit(run_name)
+            bin.byte0(10)
+        flush(1, at)
+        return true
+    linux.syscall0(112u64)
+    let answer = opened(cat(run_dir, "/answer"), 0x241u64)
+    let zero = opened(lit("/dev/null"), 0u64)
+    linux.syscall2(33u64, zero as u64, 0u64)
+    linux.syscall2(33u64, answer as u64, 1u64)
+    linux.syscall2(33u64, answer as u64, 2u64)
+    detached = true
+    return false
+
+var detached: Bool
+
+func worker_signals() -> Int
+uses io:
+    subreaper()
+    let guard_read = process.pipe()
+    guard = guard_read
+    return process.other()
+
+// The front process only waits. If the engine dies, it stops everything that
+// the engine left. If the front process dies, the engine sees the closed pipe.
+func supervise(begin: i64, asked: Int, held: Int) -> Int
+uses io, link:
+    let signals = signal_file(STOPS)
+    let pid = fork()
+    if pid == 0:
+        files.close(held)
+        linux.syscall0(112u64)
+        subreaper()
+        linux.syscall1(231u64, engine(begin, asked) as u64)
+    let fd = pid_file(pid)
+    while true:
+        let bits = ready(fd, signals, -1, 1000)
+        if bits & 1 != 0:
+            break
+        if bits & 2 != 0:
+            kill_process(pid, 9)
+    let status = reap(pid)
+    let strays = stop_children()
+    if status >= 0 && status < 256:
+        return status
+    let at = bin.pos()
+    bin.raw("verify: stopped; run ")
+    s.emit(run_name)
+    bin.raw(" is incomplete\n")
+    flush(2, at)
+    return 2
+
+func engine(begin: i64, asked: Int) -> Int
+uses io, link:
+    let signals = signal_file(CHILD | 16384i64)
+    var need_compiler = false
+    for i in 0..<planned:
+        need_compiler = need_compiler || needs_compiler(plan[i])
+    if need_compiler && !prepare_compiler():
+        let at = bin.pos()
+        bin.raw("FAIL    the compiler does not build from the copied sources\n")
+        flush(1, at)
+        show_tail(cat(build_failure, ".err"))
+        for i in 0..<planned:
+            finish_test(i, INCOMPLETE, 0, lit("no compiler"), -1)
+        conclude(begin, asked)
+        return finish_run(1)
+    var allowed = options.budget
+    if options.everything:
+        // A complete run is cut off after 75 minutes.
+        allowed = 4500
+        options.budget = allowed
+    deadline = begin + allowed as i64 * 1000000000i64
+    run_jobs(signals)
+    for i in 0..<jobs:
+        if job_done[i] == 0u8 || stopping != 0:
+            for k in job_from[i]..<job_to[i]:
+                if verdicts[k] as Int == INCOMPLETE:
+                    finish_test(k, INCOMPLETE, 0, lit("not finished"), i)
+    save_costs()
+    let code = conclude(begin, asked)
+    if (code == 0 || options.everything && tally[FAILED] == 0) && options.mutate:
+        mutate_changes()
+    return code
+
+func count_text(n: Int, text: borrow String, comma: inout Bool) -> Int
+uses io:
+    if n == 0:
+        return 0
+    if comma:
+        bin.raw(", ")
+    comma = true
+    bin.number(n)
+    return bin.raw(text)
+
+func finish_run(code: Int) -> Int
+uses io:
+    publish(cat(run_dir, "/end"), s.text(decimal(code as i64)))
+    if code == 1 && detached:
+        leave_notice()
+    return code
+
+func verdict_of_run() -> Int:
+    if tally[FAILED] != 0:
+        return 1
+    if tally[INCOMPLETE] + blocked != 0:
+        return 2
+    return 0
+
+func summary(name: Int, ms: Int) -> Int
+uses io:
+    let at = bin.pos()
+    if options.jsonl:
+        bin.raw("{\"event\":\"end\",\"run\":")
+        json_text(name)
+        for k in 0..<5:
+            bin.raw(",\"")
+            bin.raw(verdict_name(k))
+            bin.raw("\":")
+            bin.number(tally[k])
+        bin.raw(",\"exit\":")
+        bin.number(verdict_of_run())
+        bin.raw(",\"ms\":")
+        bin.number(ms)
+        bin.raw("}\n")
+        return flush(1, at)
+    bin.raw("run ")
+    s.emit(name)
+    bin.raw(": ")
+    var comma = false
+    count_text(tally[FAILED], " failed", comma)
+    count_text(tally[PASSED], " passed", comma)
+    count_text(tally[SKIPPED], " unchanged since a pass", comma)
+    count_text(tally[NOT_RUN], " not run", comma)
+    count_text(tally[INCOMPLETE], " without a result", comma)
+    if !comma:
+        bin.raw("no tests")
+    bin.raw(" in ")
+    milliseconds(ms)
+    bin.byte0(10)
+    if tally[FAILED] > 1:
+        bin.raw("all failures: scripts/verify show ")
+        s.emit(name)
+        bin.raw(" --failures\n")
+    return flush(1, at)
+
+func conclude(begin: i64, asked: Int) -> Int
+uses io:
+    let code = verdict_of_run()
+    summary(run_name, elapsed(begin))
+    if code == 0 && options.drop_pass && new_image:
+        unlink_at(-100, image_file(image_digest), false)
+    if options.everything:
+        close_campaign(code)
+        learn_misses()
+    if !options.jsonl:
+        report_unchecked()
+    return finish_run(code)
+
+// Cleanup never delays an answer. A detached process does it at idle priority.
+func after_answer() -> Int
+uses io:
+    let pid = linux.syscall0(57u64) as Int
+    if pid != 0:
+        return pid
+    linux.syscall0(112u64)
+    let zero = opened(lit("/dev/null"), 2u64)
+    for fd in 0..<3:
+        linux.syscall2(33u64, zero as u64, fd as u64)
+    linux.syscall3(436u64, 3u64, 0xffffffffu64, 0u64)
+    linux.syscall3(141u64, 0u64, 0u64, 19u64)
+    linux.syscall3(251u64, 1u64, 0u64, 24576u64)
+    clean_store(false)
+    linux.syscall1(231u64, 0u64)
+    return 0

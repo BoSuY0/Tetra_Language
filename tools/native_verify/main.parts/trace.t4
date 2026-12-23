@@ -1,0 +1,256 @@
+module main
+
+// Record what a test really reads. A seccomp filter stops the test process only
+// at calls that name a file, so ordinary code runs at full speed. The filter and
+// the tracer follow every child process.
+var filter: [128]i64
+var filter_size: Int
+var call_info: [16]i64
+var vectors: [8]i64
+var path_bytes: [8704]u8
+var status_word: [2]i64
+var totals: [18]i64
+// Bit 1: the path was named. Bit 2: its directory listing was read.
+var seen_path: [1048577]u8
+var trace_list: [262144]Int
+var trace_count: Int
+// A reason that makes the record unusable, or zero.
+var trace_gap: Int
+
+const SEIZE: u64 = 0x4206u64
+const LISTEN: u64 = 0x4208u64
+const CALL_INFO: u64 = 0x420eu64
+const FOLLOW: u64 = 0x10009eu64
+
+func rule(code: Int, yes: Int, no: Int, k: i64) -> Int:
+    filter[filter_size] = code as i64 | yes as i64 << 16i64 | no as i64 << 24i64 | k << 32i64
+    filter_size += 1
+    return filter_size
+
+// open, stat, lstat, access, execve, readlink and their newer forms.
+func traced_call(n: Int) -> i64:
+    if n == 0:
+        return 2i64
+    if n == 1:
+        return 4i64
+    if n == 2:
+        return 6i64
+    if n == 3:
+        return 21i64
+    if n == 4:
+        return 59i64
+    if n == 5:
+        return 89i64
+    if n == 6:
+        return 257i64
+    if n == 7:
+        return 262i64
+    if n == 8:
+        return 267i64
+    if n == 9:
+        return 269i64
+    if n == 10:
+        return 322i64
+    if n == 11:
+        return 332i64
+    if n == 12:
+        return 437i64
+    if n == 13:
+        return 439i64
+    if n == 14:
+        return 217i64
+    // io_uring and file handles can read files unseen.
+    if n == 15:
+        return 425i64
+    return 304i64
+
+func compat_call(n: Int) -> i64:
+    if n == 0:
+        return 5i64
+    if n == 1:
+        return 11i64
+    if n == 2:
+        return 33i64
+    if n == 3:
+        return 195i64
+    if n == 4:
+        return 295i64
+    return 300i64
+
+func build_filter() -> Int:
+    filter_size = 0
+    // Load the architecture. 64-bit calls continue at the second table.
+    rule(32, 0, 0, 4i64)
+    rule(21, 9, 0, 0xc000003ei64)
+    rule(32, 0, 0, 0i64)
+    for i in 0..<6:
+        rule(21, 6 - i, 0, compat_call(i))
+    rule(6, 0, 0, 0x7fff0000i64)
+    // A traced 32-bit call carries the value 2.
+    rule(6, 0, 0, 0x7ff00002i64)
+    rule(32, 0, 0, 0i64)
+    for k in 0..<17:
+        rule(21, 18 - k, 0, traced_call(k))
+    // x32 programs use numbers with bit 30.
+    rule(53, 2, 0, 0x40000000i64)
+    rule(6, 0, 0, 0x7fff0000i64)
+    rule(6, 0, 0, 0x7ff00001i64)
+    return rule(6, 0, 0, 0x7ff00002i64)
+
+// The started child waits for its tracer, then limits only itself.
+func enter_trace(gate_fd: Int) -> Int
+uses io:
+    unsafe:
+        linux.read(gate_fd as i64, path_bytes.ptr as *mut u8, 1usize)
+        linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64)
+        vectors[0] = filter_size as i64
+        vectors[1] = filter.ptr as u64 as i64
+        return linux.syscall3(317u64, 1u64, 0u64, vectors.ptr as u64) as Int
+
+func seize(pid: Int) -> Bool
+uses io:
+    return linux.syscall4(101u64, SEIZE, pid as u64, 0u64, FOLLOW) == 0i64
+
+func resume(pid: Int, signal: Int) -> Int
+uses io:
+    return linux.syscall4(101u64, 7u64, pid as u64, 0u64, signal as u64) as Int
+
+func note_path(id: Int, bit: Int) -> Int:
+    let known = seen_path[id] as Int
+    if known & bit != 0:
+        return known
+    if known == 0:
+        if trace_count == 262144:
+            trace_gap = 1
+            return known
+        trace_list[trace_count] = id
+        trace_count += 1
+    seen_path[id] = (known | bit) as u8
+    return known | bit
+
+func process_link(pid: Int, leaf: Int) -> Int
+uses io:
+    return link_target(-100, s.join(numbered("/proc/", pid, ""), "", leaf))
+
+// Read a path from the memory of the stopped process.
+func traced_text(pid: Int, at: i64) -> Int
+uses io:
+    let first = 4096i64 - (at & 4095i64)
+    unsafe:
+        vectors[0] = path_bytes.ptr as u64 as i64
+        vectors[1] = 8192i64
+        vectors[2] = at
+        vectors[3] = first
+        vectors[4] = at + first
+        vectors[5] = 4096i64
+        let more = (vectors.ptr as u64) + 16u64
+        let n = linux.syscall6(310u64, pid as u64, vectors.ptr as u64, 1u64, more, 2u64,
+            0u64) as Int
+        var size = 0
+        while size < n && size < 4096 && path_bytes[size] != 0u8:
+            size += 1
+        if n <= 0 || size == n || size == 4096:
+            return 0
+        return s.intern(w.View(data: path_bytes.ptr as *const u8, len: size))
+
+func note_call(pid: Int) -> Int
+uses io:
+    var size = 0
+    unsafe:
+        size = linux.syscall4(101u64, CALL_INFO, pid as u64, 96u64, call_info.ptr as u64) as Int
+    if size < 84:
+        return 0
+    if (call_info[10] & 0xffffffffi64) == 2i64:
+        trace_gap = lit("a 32-bit program opened files")
+        return 0
+    let nr = call_info[3] as Int
+    if nr == 425 || nr == 304:
+        trace_gap = lit("a program used unobserved file calls")
+        return 0
+    if nr == 217:
+        let dir = process_link(pid, numbered("/fd/", call_info[4] as Int, ""))
+        if dir != 0:
+            note_path(dir, 2)
+        return 0
+    // The calls of the *at family have the directory first and the path second.
+    let relative = nr >= 257
+    var address0 = call_info[4]
+    if relative:
+        address0 = call_info[5]
+    if address0 == 0i64:
+        return 0
+    let name = traced_text(pid, address0)
+    if name == 0:
+        return 0
+    if starts(name, "/"):
+        return note_path(name, 1)
+    var from = 0
+    if relative && (call_info[4] as Int) != -100:
+        from = process_link(pid, numbered("/fd/", call_info[4] as Int, ""))
+    else:
+        from = process_link(pid, lit("/cwd"))
+    if from == 0:
+        return 0
+    return note_path(s.join(from, "/", name), 1)
+
+// Wait for a traced program and all processes that it leaves running.
+func finish_traced(pid: Int, limit_ms: Int, output: Int, signals: Int) -> Int
+uses io:
+    let due = clock.now() + limit_ms as i64 * 1000000i64
+    var state = -1
+    while true:
+        var got = 0
+        unsafe:
+            got = linux.syscall4(61u64, -1i64 as u64, status_word.ptr as u64, 0x40000001u64,
+                totals.ptr as u64) as Int
+        if got == -10:
+            break
+        if got <= 0:
+            if state >= 0:
+                break
+            if clock.now() > due:
+                state = TIMED_OUT
+                break
+            if output != 0 && stat_at(-100, output) && file_bytes() > 67108864i64:
+                state = TOO_LONG
+                break
+            ready(signals, -1, -1, 200)
+            while next_signal(signals) != 0:
+                got = 0
+            continue
+        let word0 = status_word[0] as Int
+        let low = word0 & 127
+        if word0 & 255 != 127:
+            if got == pid:
+                state = word0 >> 8 & 255
+                if low != 0:
+                    state = 256 + low
+                kill_process(-pid, 9)
+            continue
+        let signal = word0 >> 8 & 255
+        let event = word0 >> 16
+        if event == 7:
+            note_call(got)
+            resume(got, 0)
+        else if event == 4 && covering:
+            plant(got)
+            resume(got, 0)
+        else if event == 0 && signal == 5 && covering && covered(got):
+            resume(got, 0)
+        else if event == 128 && signal != 5:
+            linux.syscall4(101u64, LISTEN, got as u64, 0u64, 0u64)
+        else if event != 0:
+            resume(got, 0)
+        else:
+            resume(got, signal)
+    if state >= TIMED_OUT:
+        kill_process(-pid, 9)
+        kill_process(pid, 9)
+    return state
+
+func forget_trace() -> Int:
+    for i in 0..<trace_count:
+        seen_path[trace_list[i]] = 0u8
+    trace_count = 0
+    trace_gap = 0
+    return 0

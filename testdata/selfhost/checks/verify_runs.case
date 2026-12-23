@@ -1,0 +1,313 @@
+# How the test core runs, stops, waits for and remembers runs.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+)
+( table
+: repo/tools/native_verify/tests.entries
++ command quick
++     bare
++     run ./probe intact
++
++ command other
++     bare
++     run ./probe intact
++
++ command broken
++     bare
++     run ./probe failed
++     pass one
++
++ command reads
++     bare
++     run ./probe read input.txt
++     evidence good
++
++ command nap
++     bare
++     run ./probe sleep 700
++
++ command rest
++     bare
++     run ./probe sleep 700
++
++ command long
++     bare
++     limit 30
++     cost 1
++     run ./probe sleep 20000 {home}/done
++
++ command alone
++     bare
++     exclusive
++     run ./probe sleep 300
++
++ command shared-a
++     bare
++     uses database
++     run ./probe sleep 300
++
++ command shared-b
++     bare
++     uses database
++     run ./probe sleep 300
++
++ command orphan
++     bare
++     run ./probe orphan {home}/orphan.txt
++
++ command large
++     bare
++     run ./probe memory
+)
+% v "{verify} {dir}/store {dir}/repo"
+= parallel tests take the time of the longest one and exclusive tests run alone
+. checkout
+. table
+$ {v} run nap rest --jobs=2
+> ok      nap
+> ok      rest
+^ 2 passed in (0\.[789]|1\.[0-3])
+$ {v} run nap rest --jobs=1 --fresh
+^ 2 passed in (1\.[4-9]|[2-9]\.)
+$ {v} run shared-a shared-b --jobs=2
+^ 2 passed in (0\.[6-9]|[1-9]\.)
+$ {v} run alone shared-a --jobs=2 --fresh
+^ 2 passed in (0\.[6-9]|[1-9]\.)
+= a run without its caller can be awaited and answers later
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ started=$($verify run nap --no-wait)
++ echo "status $?"
++ id=${started#run }
++ id=${id%% *}
++ $verify run --run=$id --no-wait
++ echo "status $?"
++ $verify run nap 2>&1
++ $verify run --run=$id
++ $verify show $id | head -1
++ echo "same ${id//?*/run}"
+$ /usr/bin/bash session {verify} {dir}
+T status 3
+T is running
+T status 3
+T joined the equal run
+T ok      nap
+T 1 passed
+T ok      nap
+T 1 passed
+T : passed
+= two runs of one checkout at once use separate copies
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ $verify run nap >first 2>&1 &
++ $verify run rest shared-a >second 2>&1 &
++ wait
++ cat first second
++ ls -d $2/store/????????/[0-9] | wc -l
+$ /usr/bin/bash session {verify} {dir}
+T ok      nap
+T 1 passed
+> ok      rest
+T 2 passed
+T 2
+= a failure after the answer is shown until somebody reads it
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ $verify run quick
++ started=$($verify run broken --no-wait)
++ id=${started#run }
++ id=${id%% *}
++ for i in {1..100}; do
++     [ -e $2/store/runs/$id/end ] && break
++     sleep 0.05
++ done
++ sleep 0.05
++ TETRA_VERIFY_SUBSCRIBER=somebody $verify run quick
++ echo "somebody else"
++ $verify run quick
++ $verify run quick --jsonl
++ $verify show $id
++ echo "after reading"
++ $verify run quick
+$ /usr/bin/bash session {verify} {dir}
+n 1 failed after you left
+T somebody else
+T notice: run
+T failed after you left; scripts/verify show
+T {"event":"notice"
+T : failed
+T after reading
+T same    quick
+= a killed test core leaves an incomplete run and no process
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ started=$($verify run long --no-wait)
++ id=${started#run }
++ id=${id%% *}
++ for i in {1..100}; do
++     pgrep -f "20000 $2/done" >/dev/null && break
++     sleep 0.05
++ done
++ echo "running $(pgrep -c -f "20000 $2/done")"
++ pkill -9 -f "^$verify"
++ for i in {1..40}; do
++     pgrep -f "20000 $2/done" >/dev/null || break
++     sleep 0.05
++ done
++ echo "running $(pgrep -c -f "20000 $2/done")"
++ $verify show $id | head -1
++ $verify run --run=$id 2>&1
++ echo "status $?"
++ $verify history
++ $verify run quick
+$ /usr/bin/bash session {verify} {dir}
+T running 1
+T running 0
+T : incomplete
+T was killed and is incomplete
+T status 2
+T   incomplete
+T ok      quick
+= a run that loses only its scheduler stops the tests and says so
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ $verify run long >answer 2>&1 &
++ front=$!
++ for i in {1..100}; do
++     pgrep -f "20000 $2/done" >/dev/null && break
++     sleep 0.05
++ done
++ kill -9 $(pgrep -P $front)
++ wait $front
++ echo "status $?"
++ cat answer
++ echo "running $(pgrep -c -f "20000 $2/done")"
+$ /usr/bin/bash session {verify} {dir}
+T status 2
+T is incomplete
+T running 0
+= the budget stops a test that takes too long
+. checkout
+. table
+$ {v} run long --budget=1s
+? 2
+! the budget of 1 s is used up
+> open    long
+= a run stops at the first failure only on request
+. checkout
+. table
+$ {v} run broken nap rest --jobs=1 --fail-fast
+? 1
+> FAIL    broken
+> 2 without a result
+$ {v} run broken quick --jobs=1
+? 1
+> FAIL    broken
+> known: it fails since run
+> ok      quick
+> 1 failed, 1 passed
+= a repeated test must pass every time
+. checkout
+. table
+$ {v} run nap --repeat=2
+^ 1 passed in (1\.[4-9]|[2-9]\.)
+$ {v} run broken --repeat=3
+? 1
+> passed 0 of 3
+$ {v} run quick --repeat=21
+? 4
+= a process that a test leaves behind is stopped
+. checkout
+. table
+$ {v} run orphan
+! stopped 1 process(es) that orphan left behind
+> ok      orphan
+$ /usr/bin/sleep 1.7
+x orphan.txt
+= failures are new, known or unstable and every result stays readable
+. checkout
+. table
+$ {v} run reads
+> ok      reads
+c good|run 
+: repo/input.txt
++ bad
+$ {v} run reads
+? 1
+> new: it passed in run {good}
+c first|run 2026
+$ {v} run reads
+? 1
+> known: it fails since run
+> last pass {good}
+$ {v} show last --failures
+? 1
+> fail  reads
+> bad
+$ {v} show last --jsonl
+? 1
+> "verdict":"fail"
+$ {v} history
+> failed
+> passed
+$ {v} history reads
+> pass
+> fail
+> newest inputs: 0 passed, 2 failed
+$ {v} rank
+> failures  runs  repeats  time  test
+> 2  3  0
+$ {v} reuse
+> N1: 0 tests skipped
+$ {v} run quick
+$ {v} run quick
+$ {v} reuse
+> N1: 1 tests skipped
+= machine readable answers hold one object per test
+. checkout
+. table
+$ {v} run quick broken --jsonl
+? 1
+n 3 "event"
+n 1 "verdict":"pass"
+n 1 "verdict":"fail"
+> "exit":1
+$ {v} run quick other --quiet
+- quick
+> 1 passed, 1 unchanged
+= time and memory of a test are recorded
+. checkout
+. table
+$ {v} run large
+> ok      large
+$ {v} show last
+^ pass  large .* cpu .*, 6[0-9] MiB
+$ {v} run large nap --plan
+> nothing was run
+> plan: 2 tests
+$ {v} list large
+> large
+%

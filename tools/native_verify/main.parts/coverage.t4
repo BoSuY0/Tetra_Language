@@ -1,0 +1,244 @@
+module main
+
+// Which functions does a test execute? Programs built with -g carry a symbol
+// table. The tracer writes a breakpoint to every function of a new process. The
+// first hit restores the byte, so later calls run at full speed.
+var covering: Bool
+var exe_count: Int
+var exe_path: [32]Int
+var exe_first: [32]Int
+var exe_last: [32]Int
+var exe_text: [32]Int
+var exe_size: [32]Int
+var symbol_count: Int
+var symbol_at: [262144]Int
+var symbol_name: [262144]Int
+var symbol_hit: [262144]u8
+var registers: [32]i64
+
+func little(data: borrow w.Buffer, at: Int, size: Int) -> Int:
+    var n = 0i64
+    var i = size
+    while i > 0:
+        i -= 1
+        n = n * 256i64 + w.byte_at(data, at + i) as i64
+    return n as Int
+
+// Read .text and .symtab of one program. Programs without symbols have none.
+func read_symbols(path: Int) -> Int
+uses io:
+    let slot0 = exe_count
+    exe_count += 1
+    exe_path[slot0] = path
+    exe_first[slot0] = symbol_count
+    exe_last[slot0] = symbol_count
+    var data = load(path)
+    defer:
+        w.close(data)
+    if loaded < 64 || w.byte_at(data, 0) != 127:
+        return slot0
+    let table = little(data, 40, 8)
+    let count = little(data, 60, 2)
+    if table == 0 || table + count * 64 > loaded:
+        return slot0
+    var symbols = -1
+    for i in 0..<count:
+        let at = table + i * 64
+        if little(data, at + 4, 4) == 2:
+            symbols = at
+        if little(data, at + 4, 4) == 1 && little(data, at + 8, 8) & 4 != 0 &&
+           exe_size[slot0] == 0:
+            exe_text[slot0] = little(data, at + 16, 8)
+            exe_size[slot0] = little(data, at + 32, 8)
+    if symbols < 0:
+        return slot0
+    let names0 = little(data, table + little(data, symbols + 40, 4) * 64 + 24, 8)
+    let first = little(data, symbols + 24, 8)
+    let size = little(data, symbols + 32, 8)
+    var at0 = first
+    while at0 < first + size && symbol_count < 262144:
+        let kind = w.byte_at(data, at0 + 4) & 15
+        let place = little(data, at0 + 8, 8)
+        if kind == 2 && place >= exe_text[slot0] && place < exe_text[slot0] + exe_size[slot0]:
+            let from = names0 + little(data, at0, 4)
+            var end = from
+            while w.byte_at(data, end) != 0:
+                end += 1
+            // The table is in address order. Keep it so for the binary search.
+            var k = symbol_count
+            while k > exe_first[slot0] && symbol_at[k - 1] > place:
+                symbol_at[k] = symbol_at[k - 1]
+                symbol_name[k] = symbol_name[k - 1]
+                k -= 1
+            symbol_at[k] = place
+            symbol_name[k] = s.intern(w.view(data, from, end - from))
+            symbol_count += 1
+        at0 += 24
+    exe_last[slot0] = symbol_count
+    return slot0
+
+func exe_of(pid: Int) -> Int
+uses io:
+    let path = process_link(pid, lit("/exe"))
+    if path == 0 || starts(path, "/usr/"):
+        return -1
+    for i in 0..<exe_count:
+        if exe_path[i] == path:
+            return i
+    if exe_count == 32:
+        return -1
+    return read_symbols(path)
+
+// The kernel may place its own pages below the program, so look for its file.
+func load_base(pid: Int, exe: Int) -> i64
+uses io:
+    let v = s.text(paths.bounded(numbered("/proc/", pid, "/maps"), 1048576))
+    var from = 0
+    while from < v.len:
+        let end = lines.end(v, from)
+        let line = paths.slice(v, from, end)
+        from = end + 1
+        if find(line, s.text(exe), 0) < 0:
+            continue
+        var n = 0i64
+        var i = 0
+        while i < line.len && w.view_byte(line, i) != 45:
+            let c = w.view_byte(line, i)
+            var digit = c - 48
+            if c > 57:
+                digit = c - 87
+            n = n * 16i64 + digit as i64
+            i += 1
+        return n
+    broken("a program is not mapped", exe)
+    return 0i64
+
+func memory_file(pid: Int) -> Int
+uses io:
+    return files.open_mode(-100, s.text(numbered("/proc/", pid, "/mem")), 2, 0)
+
+func plant(pid: Int) -> Int
+uses io:
+    let e = exe_of(pid)
+    if e < 0 || exe_first[e] == exe_last[e]:
+        return 0
+    var data = load(exe_path[e])
+    defer:
+        w.close(data)
+    for i in exe_first[e]..<exe_last[e]:
+        w.put_byte(data, symbol_at[i], 204u8)
+    let fd = memory_file(pid)
+    var done = 0i64
+    unsafe:
+        let from = w.read_ptr(data, exe_text[e], exe_size[e])
+        done = linux.syscall4(18u64, fd as u64, from as u64, exe_size[e] as u64,
+            (load_base(pid, exe_path[e]) + exe_text[e] as i64) as u64)
+    files.close(fd)
+    if done != exe_size[e] as i64:
+        broken("cannot place the coverage points", exe_path[e])
+    return e
+
+// A SIGTRAP can be a coverage point or belong to the program. Return true for ours.
+func covered(pid: Int) -> Bool
+uses io:
+    let e = exe_of(pid)
+    if e < 0:
+        return false
+    unsafe:
+        linux.syscall4(101u64, 12u64, pid as u64, 0u64, registers.ptr as u64)
+    let place = (registers[16] - 1i64 - load_base(pid, exe_path[e])) as Int
+    var low = exe_first[e]
+    var high = exe_last[e]
+    while low < high:
+        let mid = (low + high) / 2
+        if symbol_at[mid] < place:
+            low = mid + 1
+        else:
+            high = mid
+    if low == exe_last[e] || symbol_at[low] != place:
+        return false
+    symbol_hit[low] = 1u8
+    let source = files.open(-100, s.text(exe_path[e]), 0)
+    let fd = memory_file(pid)
+    unsafe:
+        let byte0 = path_bytes.ptr as u64
+        linux.syscall4(17u64, source as u64, byte0, 1u64, place as u64)
+        linux.syscall4(18u64, fd as u64, byte0, 1u64, (registers[16] - 1i64) as u64)
+        registers[16] = registers[16] - 1i64
+        linux.syscall4(101u64, 13u64, pid as u64, 0u64, registers.ptr as u64)
+    files.close(source)
+    files.close(fd)
+    return true
+
+func save_coverage(row: Int) -> Int
+uses io:
+    let path = coverage_file(names[row])
+    files.close(folder(paths.parent(path)))
+    let at = bin.pos()
+    s.emit(names[row])
+    bin.byte0(10)
+    var count = 0
+    for i in 0..<symbol_count:
+        // Programs share modules. Write each name once.
+        if symbol_hit[i] != 0u8 && checked_mark[symbol_name[i]] == 0u8:
+            checked_mark[symbol_name[i]] = 1u8
+            s.emit(symbol_name[i])
+            bin.byte0(10)
+            count += 1
+    publish(path, bin.tail(at))
+    bin.rewind(at)
+    let mark = bin.pos()
+    s.emit(names[row])
+    bin.raw(": ")
+    bin.number(count)
+    bin.raw(" of ")
+    bin.number(symbol_count)
+    bin.raw(" functions executed; scripts/verify explain FILE:FUNCTION uses this record\n")
+    return flush(1, mark)
+
+// Run one test with observed functions. It proves nothing about the test, and a
+// later run cannot reuse it as a pass.
+func coverage_command() -> Int
+uses io, link:
+    if selector_count != 1:
+        refuse("usage: coverage TEST", 0)
+    let begin = clock.now()
+    open_image()
+    select(selectors[0])
+    if picked != 1:
+        refuse("coverage needs exactly one test", selectors[0])
+    make_plan()
+    let row = plan[0]
+    if kinds[row] == GO || has_field(row, "exclusive") || has_field(row, "untraced"):
+        refuse("this test cannot be observed", names[row])
+    covering = true
+    if !prepare_compiler():
+        broken("the compiler does not build", 0)
+    debug_compiler()
+    new_run()
+    retain_image()
+    write_plan()
+    subreaper()
+    work = s.join(slot, "/w", lit("0"))
+    names_only = names[row]
+    tools(row)
+    open_lane(view_of(row), 0)
+    if !prepare(row):
+        refuse("the test does not build", reason)
+    acquire(row)
+    sync_lane(true)
+    log_out = job_file(".out")
+    log_err = job_file(".err")
+    make_work(row)
+    var code = 0
+    if kinds[row] == SOURCE:
+        code = run_source_once(row)
+    else:
+        code = attempt(row)
+    if code != 0:
+        show_tail(log_err)
+        return refuse("the test does not pass under observation", reason)
+    save_coverage(row)
+    remove_tree(-100, work, 0)
+    publish(cat(run_dir, "/end"), w.text_view("0"))
+    return elapsed(begin) * 0

@@ -1,0 +1,4 @@
+# Proof rules that may skip a test. An unlisted rule only observes.
+N1 enforce
+N2 enforce
+N3 enforce

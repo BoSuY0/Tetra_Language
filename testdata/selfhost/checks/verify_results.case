@@ -1,0 +1,119 @@
+# The answers of the test core for good and damaged tests in a small checkout.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+)
+% v "{verify} {dir}/store {dir}/repo"
+= an intact test passes and every damaged one is refused with its reason
+. checkout
+: repo/tools/native_verify/tests.entries
++ family damaged
++     bare
++     run ./probe {name}
++     pass one
++     pass two
++
++ command intact
++     as damaged
++
++ command failed
++     as damaged
++
++ command empty
++     as damaged
++
++ command partial
++     as damaged
++
++ command cut
++     as damaged
++
++ command repeated
++     as damaged
++
++ command renamed
++     as damaged
++
++ command extra
++     as damaged
++
++ command status
++     as damaged
++
++ command crash
++     as damaged
++
++ command hang
++     as damaged
++     limit 1
+$ {v} run intact
+> ok      intact
+> 1 passed
+$ {v} run failed
+? 1
+> FAIL    failed
+> FAIL one
+$ {v} run empty
+? 1
+> missing record: PASS one
+$ {v} run partial
+? 1
+> missing record: PASS two
+$ {v} run cut
+? 1
+> the last record is cut off
+$ {v} run repeated
+? 1
+> expected record: PASS two
+$ {v} run renamed
+? 1
+> expected record: PASS one
+$ {v} run extra
+? 1
+> unexpected record: PASS three
+$ {v} run status
+? 1
+> exit status 1
+$ {v} run crash
+? 1
+> stopped by signal 11
+$ {v} run hang
+? 1
+> timed out after 1 s
+= a wrong name, an empty selection and an oversized plan start nothing
+. checkout
+: repo/tools/native_verify/tests.entries
++ command alpha
++     bare
++     groups small
++     run ./probe intact
++
++ command slow
++     bare
++     cost 500
++     run ./probe intact
+$ {v} run alpah
+? 4
+! alpha
+$ {v} run group:none
+? 4
+$ {v} run ./missing/file.t4
+? 4
+$ {v} run
+? 4
+$ {v} run slow --budget=10s
+? 4
+! budget
+$ {v} full
+? 4
+! full --approved
+$ {v} frobnicate
+? 4
+$ {v} run alpha --nonsense
+? 4
+$ {v} history
+" 
+%

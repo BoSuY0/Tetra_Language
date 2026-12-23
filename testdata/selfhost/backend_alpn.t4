@@ -1,6 +1,7 @@
 // Two local TLS peers. The server must require ALPN even on a valid TLS session.
 module backend_alpn
 
+import backend_fixture as fixture
 import lib.core.net.socket as net
 import lib.core.tls as tls
 
@@ -47,7 +48,7 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    if !net.ignore_sigpipe():
+    if !net.ignore_sigpipe() || !fixture.certificate("edge.key", "edge.pem"):
         return 1
     let selected = pair(true)
     if selected != 0:

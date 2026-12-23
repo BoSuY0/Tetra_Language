@@ -1,0 +1,27 @@
+// Run one book of cases and report each case under its name.
+// Usage: check_book COMPILER PRIVATE_DIR BOOK [NAME=VALUE...]
+module check_book
+
+import backend_tool as t
+import case_book as book
+import driver.spelling as s
+import runtime.host as host
+
+func main() -> Int
+uses io, link:
+    let end = host.read_args()
+    var count = 0
+    var at = host.next_arg(0)
+    while at < end:
+        count += 1
+        at = host.next_arg(at)
+    t.open("book", count)
+    at = host.next_arg(host.next_arg(host.next_arg(0)))
+    let path = s.intern(host.argument_view(at))
+    at = host.next_arg(at)
+    while at < end:
+        book.define(s.intern(host.argument_view(at)))
+        at = host.next_arg(at)
+    let failures = book.run(path, true)
+    t.require(failures == 0 && book.count_cases() > 0, "failed cases")
+    return 0

@@ -1,0 +1,223 @@
+# How the test core follows a change in a Git checkout.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+)
+( table
+: repo/tools/native_verify/tests.entries
++ command reads
++     bare
++     run ./probe read input.txt
++     evidence good
++
++ command others
++     bare
++     covers other.txt
++     run ./probe intact
++
++ command whole
++     bare
++     groups gate
++     run ./probe intact
+: git.sh
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ git="git -C $2/repo -c user.name=Test -c user.email=test@example.invalid"
++ commit() { $git add -A; $git commit -qm "$1"; }
++ $git init -q -b main
++ commit first
+)
+% v "{verify} {dir}/store {dir}/repo"
+= a change selects the tests that reach it and names what stayed unchecked
+. checkout
+. table
+: session
++ . ./git.sh
++ $verify run --affected
++ $verify run reads
++ echo good again >$2/repo/input.txt
++ echo new >$2/repo/unknown.txt
++ $verify run --affected --plan
++ $verify run --affected
++ echo "status $?"
++ git -C $2/repo checkout -q input.txt
++ echo more >>$2/repo/other.txt
++ $verify run --affected
++ $verify run reads
+$ /usr/bin/bash session {verify} {dir}
+T no registered test reaches the 0 changed file(s)
+T ok      reads
+T s  reads
+T plan: 1 tests
+T ok      reads
+T this run did not check 1 of 2 changed file(s):
+T   unknown.txt
+T status 0
+T ok      others
+T ok      reads
+T did not check 2 of 2
+= the changes since a commit and the files of a commit can be tested
+. checkout
+. table
+: session
++ . ./git.sh
++ echo bad >$2/repo/input.txt
++ commit second
++ echo good >$2/repo/input.txt
++ echo changed >$2/repo/other.txt
++ commit third
++ $verify run reads
++ $verify run reads --commit=HEAD~1
++ echo "status $?"
++ $verify run --affected --base=HEAD~1 --commit=HEAD
++ $verify run reads --commit=nothing 2>&1
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir}
+T ok      reads
+T FAIL    reads
+T status 1
+T ok      others
+T no such commit
+T status 4
+= a bisection of commits names the first failing one
+. checkout
+. table
+: session
++ . ./git.sh
++ for word in "good 2" "good 3" bad "bad 2" "bad 3"; do
++     echo $word >$2/repo/input.txt
++     commit "$word"
++ done
++ $verify bisect reads HEAD~5
++ echo "expected $(git -C $2/repo rev-parse HEAD~2)"
++ $verify bisect reads HEAD 2>&1
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir}
+c found|first failure: 
+T last pass
+T expected
+T no commits between these two
+T status 4
+= the table of a commit shows which tests came, went or changed
+. checkout
+. table
+: session
++ . ./git.sh
++ sed -i -e s/whole/renewed/ -e 's/covers other.txt/covers input.txt/' \
++     $2/repo/tools/native_verify/tests.entries
++ $verify list --base=HEAD
+$ /usr/bin/bash session {verify} {dir}
+> changed  others
+> removed  whole
+> added    renewed
+> 1 tests unchanged
+= a run accepts exactly the files that it tested
+. checkout
+. table
+: session
++ . ./git.sh
++ $verify full --cold --approved
++ id=$($verify history | head -1 | cut -c1-23)
++ $verify accept-commit ${id%% *} --release
++ $verify run whole --fresh
++ $verify accept-commit last 2>&1
++ echo "status $?"
++ echo good, too >$2/repo/input.txt
++ $git add -A
++ $verify accept-commit ${id%% *}
++ echo "status $?"
++ $verify accept-commit ${id%% *} --tree HEAD
+$ /usr/bin/bash session {verify} {dir}
+T 3 passed
+T accepted: the run tested exactly these files
+T only a finished complete run can accept a commit
+T status 4
+T refused: 1 file(s) differ from the tested image:
+T   input.txt
+T status 1
+T accepted
+= a failure that no rule predicted is remembered for the next change
+. checkout
+. table
+a repo/tools/native_verify/tests.entries \ncommand blind\n    bare\n    untraced\n
+a repo/tools/native_verify/tests.entries     run ./probe read {home}/flag\n
+: flag
++ good
+: session
++ . ./git.sh
++ $verify run blind
++ echo surprise >$2/repo/hidden.txt
++ echo bad >flag
++ $verify run --affected
++ $verify full --cold --approved
++ echo "status $?"
++ echo good >flag
++ $verify run --affected
+$ /usr/bin/bash session {verify} {dir}
+T ok      blind
+T no registered test reaches the 1 changed file(s)
+T FAIL    blind
+T status 1
+T ok      blind
+= a watched selection runs again after every save
+. checkout
+. table
+: session
++ . ./git.sh
++ $verify watch reads >answer 2>&1 &
++ watcher=$!
++ for i in {1..40}; do grep -q passed answer && break; sleep 0.05; done
++ echo bad >$2/repo/input.txt
++ for i in {1..60}; do grep -q failed answer && break; sleep 0.05; done
++ kill $watcher
++ wait $watcher
++ cat answer
+$ /usr/bin/bash session {verify} {dir}
+T ok      reads
+T FAIL    reads
+= generated indexes that Git ignores join an image only on request
+. checkout
+. table
+a repo/tools/native_verify/tests.entries \ncommand graph\n    bare\n
+a repo/tools/native_verify/tests.entries     run ./probe read graphify-out/index\n
+: repo/.gitignore
++ graphify-out/
++ .codegraph/
++ .codegraph-tool/
+: repo/graphify-out/index
++ good
+: repo/.codegraph/data
++ data
+: repo/.codegraph-tool/data
++ data
+: session
++ . ./git.sh
++ $verify run graph
++ echo "status $?"
++ $verify run graph --graph-inputs
+$ /usr/bin/bash session {verify} {dir}
+T FAIL    graph
+T status 1
+T ok      graph
+= an explanation names the tests of a file and the reason
+. checkout
+. table
+: session
++ . ./git.sh
++ $verify run reads others
++ $verify explain input.txt
++ $verify explain other.txt
++ $verify explain nothing.txt 2>&1
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir}
+T reads  read the file in its last pass
+T others  uses the file as a source
+T status 4
+%

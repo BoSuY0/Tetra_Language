@@ -93,7 +93,6 @@ uses io:
 
 func layout() -> Int
 uses io:
-    pinned_input("seed", SEED_HASH)
     pinned_input("testdata/selfhost/invalid_thread.t4",
         "317994de7d8cb84b417e7084a6557e06992a71012f082b026ccca392f7189d15")
     pinned_input("testdata/selfhost/invalid_raw_escape.t4",

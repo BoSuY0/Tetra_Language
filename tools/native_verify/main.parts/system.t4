@@ -1,0 +1,465 @@
+module main
+
+// File identity and process control. The core is a single-threaded Linux program.
+var facts: [18]i64
+var info: [32]i64
+var clone: [2]i64
+var link_text: [4096]u8
+var argv: [600]u64
+var envp: [200]u64
+var arg_list: [600]Int
+var arg_count: Int
+var env_list: [200]Int
+var env_count: Int
+var poll_set: [8]Int
+var child_text: [4096]u8
+
+// Identity of one directory entry, without following a link.
+func stat_at(dir: Int, path: Int) -> Bool
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        return linux.syscall4(262u64, dir as u64, name.data as u64, facts.ptr as u64,
+            256u64) == 0i64
+
+func file_mode() -> Int:
+    return (facts[3] & 65535i64) as Int
+
+func file_bytes() -> i64:
+    return facts[6]
+
+func modified() -> i64:
+    return facts[11] * 1000000000i64 + facts[12]
+
+func changed_at() -> i64:
+    return facts[13] * 1000000000i64 + facts[14]
+
+func inode() -> i64:
+    return facts[1]
+
+func link_target(dir: Int, path: Int) -> Int
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        let dst = link_text.ptr as *mut u8
+        let n = linux.syscall4(267u64, dir as u64, name.data as u64, dst as u64, 4096u64) as Int
+        if n <= 0 || n >= 4096:
+            return 0
+        return s.intern(w.View(data: dst as *const u8, len: n))
+
+func make_link(target: Int, dir: Int, path: Int) -> Bool
+uses io:
+    let source = s.terminated(target)
+    let name = s.terminated(path)
+    unsafe:
+        return linux.syscall3(266u64, source.data as u64, dir as u64, name.data as u64) == 0i64
+
+func unlink_at(dir: Int, path: Int, folder: Bool) -> Bool
+uses io:
+    var flags = 0u64
+    if folder:
+        flags = 512u64
+    let name = s.terminated(path)
+    unsafe:
+        return linux.syscall3(263u64, dir as u64, name.data as u64, flags) == 0i64
+
+func rename_to(from: Int, to: Int) -> Bool
+uses io:
+    let source = s.terminated(from)
+    let name = s.terminated(to)
+    unsafe:
+        return linux.syscall2(82u64, source.data as u64, name.data as u64) == 0i64
+
+func change_mode(path: Int, mode: Int) -> Bool
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        return linux.syscall2(90u64, name.data as u64, mode as u64) == 0i64
+
+// Create the missing parents of a path that is relative to an open root.
+func make_parents(dir: Int, path: Int) -> Int
+uses io:
+    let v = s.text(path)
+    for i in 1..<v.len:
+        if w.view_byte(v, i) == 47:
+            let part = s.terminated(s.intern(paths.slice(v, 0, i)))
+            unsafe:
+                linux.syscall3(258u64, dir as u64, part.data as u64, 493u64)
+    return 0
+
+func folder(path: Int) -> Int
+uses io:
+    make_parents(-100, cat(path, "/"))
+    let fd = files.directory(-100, s.text(path), false)
+    if fd < 0:
+        broken("cannot create directory", path)
+    return fd
+
+// Share the blocks of a file. Copy the bytes where reflinks are not supported.
+func clone_file(from_dir: Int, from: Int, to_dir: Int, to: Int, mode: Int) -> Bool
+uses io:
+    let input = files.open(from_dir, s.text(from), 0)
+    if input < 0:
+        return false
+    defer:
+        files.close(input)
+    var output = files.open_mode(to_dir, s.text(to), 193, mode)
+    if output < 0:
+        make_parents(to_dir, to)
+        unlink_at(to_dir, to, false)
+        output = files.open_mode(to_dir, s.text(to), 193, mode)
+    if output < 0:
+        return false
+    defer:
+        files.close(output)
+    if linux.syscall3(16u64, output as u64, 0x40049409u64, input as u64) == 0i64:
+        return true
+    while true:
+        let n = linux.syscall4(40u64, output as u64, input as u64, 0u64, 1073741824u64)
+        if n < 0i64:
+            return false
+        if n == 0i64:
+            return true
+    return false
+
+// Remove a tree that the core created. Entries can be read-only.
+func remove_tree(dir: Int, path: Int, level: Int) -> Bool
+uses io:
+    if unlink_at(dir, path, false):
+        return true
+    var fd = files.directory(dir, s.text(path), false)
+    if fd < 0:
+        return !stat_at(dir, path)
+    linux.syscall2(91u64, fd as u64, 448u64)
+    entries.start(level)
+    var ok = true
+    while ok && entries.try_advance(fd, level) > 0:
+        ok = remove_tree(fd, s.intern(entries.name(level)), level + 1)
+    files.close(fd)
+    return unlink_at(dir, path, true) && ok
+
+func append_file(path: Int, data: w.View) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 1089, 384)
+    if fd < 0 || !stream.send(fd, data):
+        return broken("cannot write", path)
+    linux.syscall1(75u64, fd as u64)
+    return files.close(fd)
+
+func create_file(path: Int, data: w.View) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 577, 420)
+    if fd < 0 || !stream.send(fd, data):
+        return broken("cannot write", path)
+    return files.close(fd)
+
+// Readers see the old or the complete new file.
+func publish(path: Int, data: w.View) -> Int
+uses io:
+    let temporary = s.join(path, ".", decimal(linux.syscall0(39u64)))
+    create_file(temporary, data)
+    if !rename_to(temporary, path):
+        return broken("cannot publish", path)
+    return 0
+
+func exists(path: Int) -> Bool
+uses io:
+    return stat_at(-100, path)
+
+// Read a file of any practical size. The caller closes the buffer.
+func load(path: Int) -> w.Buffer
+uses io:
+    if !stat_at(-100, path):
+        return w.empty()
+    let size = file_bytes()
+    if size > 1073741824i64:
+        broken("file is too large", path)
+    var data = w.allocate(size as Int + 4096)
+    let n = files.read(-100, s.text(path), data)
+    if n < 0:
+        broken("cannot read", path)
+    loaded = n
+    return data
+
+var loaded: Int
+
+const STOPS: i64 = 16387i64
+const CHILD: i64 = 65536i64
+
+func signal_mask(set: i64) -> Int
+uses io:
+    clone[0] = set
+    unsafe:
+        return linux.syscall4(14u64, 2u64, clone.ptr as u64, 0u64, 8u64) as Int
+
+// Receive SIGHUP, SIGINT, SIGTERM and optionally SIGCHLD through a descriptor.
+func signal_file(set: i64) -> Int
+uses io:
+    signal_mask(set)
+    unsafe:
+        return linux.syscall4(289u64, -1i64 as u64, clone.ptr as u64, 8u64, 0x80800u64) as Int
+
+// The next pending signal, or zero.
+func next_signal(fd: Int) -> Int
+uses io:
+    unsafe:
+        let n = linux.read(fd as i64, info.ptr as *mut u8, 128usize)
+        if n != 128i64:
+            return 0
+        return info[0] as Int
+
+func subreaper() -> Int
+uses io:
+    return linux.syscall5(157u64, 36u64, 1u64, 0u64, 0u64, 0u64) as Int
+
+func fork() -> Int
+uses io:
+    let pid = linux.syscall0(57u64) as Int
+    if pid < 0:
+        broken("cannot start a process", 0)
+    return pid
+
+func pid_file(pid: Int) -> Int
+uses io:
+    return linux.syscall2(434u64, pid as u64, 0u64) as Int
+
+// Wait for one of three descriptors. Return a bit set of the ready ones.
+func ready(a: Int, b: Int, c: Int, ms: Int) -> Int
+uses io:
+    poll_set[0] = a
+    poll_set[1] = 1
+    poll_set[2] = b
+    poll_set[3] = 1
+    poll_set[4] = c
+    poll_set[5] = 1
+    unsafe:
+        let n = linux.syscall3(7u64, poll_set.ptr as u64, 3u64, ms as u64)
+        if n <= 0i64:
+            return 0
+    var bits = 0
+    for i in 0..<3:
+        if poll_set[2 * i + 1] >> 16 != 0:
+            bits = bits | 1 << i
+    return bits
+
+func kill_process(pid: Int, signal: Int) -> Int
+uses io:
+    return linux.syscall2(62u64, pid as i64 as u64, signal as u64) as Int
+
+// The status of a finished child: the exit code, or 256 plus the signal.
+func reap(pid: Int) -> Int
+uses io:
+    unsafe:
+        while true:
+            let rc = linux.syscall5(247u64, 1u64, pid as u64, info.ptr as u64, 4u64, 0u64)
+            if rc == -4i64:
+                continue
+            if rc != 0i64:
+                return -1
+            let code = info[3] as Int
+            if (info[1] as Int) == 1:
+                return code
+            return 256 + code
+    return -1
+
+// The first child of this process, or zero.
+func first_child() -> Int
+uses io:
+    let name = "/proc/thread-self/children\x00"
+    unsafe:
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 0x80000u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let n = linux.read(fd, child_text.ptr as *mut u8, 4096usize) as Int
+        linux.close(fd)
+        if n <= 0:
+            return n
+    var pid = 0
+    var i = 0
+    while child_text[i] as Int >= 48:
+        pid = pid * 10 + child_text[i] as Int - 48
+        i += 1
+    return pid
+
+// Stop every descendant. Orphans reach this process, because it is their subreaper.
+func stop_children() -> Int
+uses io:
+    var stopped = 0
+    while true:
+        let pid = first_child()
+        if pid <= 0:
+            return stopped
+        kill_process(-pid, 9)
+        kill_process(pid, 9)
+        reap(pid)
+        stopped += 1
+    return stopped
+
+func begin_command() -> Int:
+    arg_count = 0
+    env_count = 0
+    return 0
+
+func arg(id: Int) -> Int
+uses io:
+    if arg_count == 598:
+        broken("too many arguments", 0)
+    arg_list[arg_count] = id
+    arg_count += 1
+    return arg_count
+
+func option(text: borrow String) -> Int
+uses io:
+    return arg(lit(text))
+
+func env(text: borrow String, value: Int) -> Int
+uses io:
+    env_list[env_count] = cat(lit(text), "=")
+    if value != 0:
+        env_list[env_count] = s.join(env_list[env_count], "", value)
+    env_count += 1
+    return env_count
+
+func address(id: Int) -> u64
+uses io:
+    if id == 0:
+        id_empty = lit("\x00")
+        unsafe:
+            return s.text(id_empty).data as u64
+    unsafe:
+        return s.terminated(id).data as u64
+
+var id_empty: Int
+
+func opened(path: Int, flags: u64) -> Int
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        return linux.openat(-100i64, name.data, flags, 420u32) as Int
+
+// Start a program in its own session. Its streams go to files, so a surviving
+// descendant cannot hold a pipe. The kernel stops it if this process dies.
+func start(cwd: Int, input: Int, output: Int, errors: Int) -> Int
+uses io:
+    for i in 0..<arg_count:
+        argv[i] = address(arg_list[i])
+    argv[arg_count] = 0u64
+    for i in 0..<env_count:
+        envp[i] = address(env_list[i])
+    envp[env_count] = 0u64
+    let folder0 = address(cwd)
+    let parent = linux.syscall0(39u64)
+    let members = cat(test_group, "/cgroup.procs")
+    let grouped = test_group != 0
+    let pid = fork()
+    if pid != 0:
+        return pid
+    linux.syscall0(112u64)
+    linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64)
+    if linux.syscall0(110u64) != parent:
+        linux.syscall1(231u64, 126u64)
+    if grouped:
+        write_control(members, "0")
+    let zero = opened(input, 0u64)
+    let out = opened(output, 0x241u64)
+    let err = opened(errors, 0x241u64)
+    linux.syscall2(33u64, zero as u64, 0u64)
+    linux.syscall2(33u64, out as u64, 1u64)
+    linux.syscall2(33u64, err as u64, 2u64)
+    signal_mask(0i64)
+    if trace_gate >= 0:
+        enter_trace(trace_gate)
+    // No core files, and close every inherited descriptor.
+    clone[0] = 0i64
+    clone[1] = 0i64
+    unsafe:
+        linux.syscall4(302u64, 0u64, 4u64, clone.ptr as u64, 0u64)
+        linux.syscall3(436u64, 3u64, 0xffffffffu64, 0u64)
+        linux.syscall1(95u64, 18u64)
+        if linux.syscall1(80u64, folder0) == 0i64:
+            linux.syscall3(59u64, argv[0], argv.ptr as u64, envp.ptr as u64)
+    print("verify: cannot start the program\n")
+    linux.syscall1(231u64, 126u64)
+    return 0
+
+// The descriptor that holds a new process until its recorder is attached.
+var trace_gate: Int = -1
+
+const TIMED_OUT: Int = 1024
+const TOO_LONG: Int = 1025
+
+// Wait for a started program. Stop its whole process group at the time limit.
+func finish(pid: Int, limit_ms: Int, output: Int) -> Int
+uses io:
+    let due = clock.now() + limit_ms as i64 * 1000000i64
+    let fd = pid_file(pid)
+    var state = 0
+    while true:
+        let left = (due - clock.now()) / 1000000i64
+        if left <= 0i64:
+            state = TIMED_OUT
+            break
+        var step = 500
+        if left < 500i64:
+            step = left as Int + 1
+        if ready(fd, -1, -1, step) != 0:
+            break
+        if output != 0 && stat_at(-100, output) && file_bytes() > 67108864i64:
+            state = TOO_LONG
+            break
+    files.close(fd)
+    if state != 0:
+        kill_process(-pid, 9)
+        kill_process(pid, 9)
+        reap(pid)
+        return state
+    // The unreaped leader still reserves the group ID.
+    kill_process(-pid, 9)
+    return reap(pid)
+
+// Lock files are never removed. The kernel drops a lock when its owner dies.
+func lock(path: Int, shared: Bool, wait: Bool) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 66, 384)
+    if fd < 0:
+        broken("cannot open lock", path)
+    var kind = 2u64
+    if shared:
+        kind = 1u64
+    if !wait:
+        kind = kind | 4u64
+    while true:
+        let rc = linux.syscall2(73u64, fd as u64, kind)
+        if rc == 0i64:
+            return fd
+        if rc != -4i64:
+            break
+    files.close(fd)
+    return -1
+
+func pause_ms(ms: Int) -> Int
+uses io:
+    return clock.until(clock.now() + ms as i64 * 1000000i64)
+
+// A value of this process's environment.
+func setting(name: borrow String) -> Int
+uses io:
+    return setting_view(w.text_view(name))
+
+func setting_view(name: w.View) -> Int
+uses io:
+    var data = w.allocate(262144)
+    defer:
+        w.close(data)
+    let n = files.read(-100, w.text_view("/proc/self/environ"), data)
+    var i = 0
+    while i < n:
+        var end = i
+        while end < n && w.byte_at(data, end) != 0:
+            end += 1
+        let row = w.view(data, i, end - i)
+        if row.len > name.len && w.view_byte(row, name.len) == 61 &&
+           bin.compare(paths.slice(row, 0, name.len), name) == 0:
+            return s.intern(paths.slice(row, name.len + 1, row.len))
+        i = end + 1
+    return 0

@@ -1,0 +1,221 @@
+# Complete runs, tiers, skips, and the check of the test table.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+)
+( table
+: repo/tools/native_verify/tests.entries
++ command reads
++     bare
++     run ./probe read input.txt
++     evidence good
++
++ command light
++     bare
++     tier light
++     run ./probe intact
++
++ command heavy
++     bare
++     tier deep
++     groups levels
++     run ./probe intact
++
++ command usual
++     bare
++     groups levels
++     run ./probe intact
++
++ command publish
++     bare
++     forbidden it would publish a release
++     run ./probe intact
++
++ command windows
++     bare
++     optional TETRA_CHECK_WINDOWS
++     run ./probe intact
++
++ command toolless
++     bare
++     needs no-such-tool
++     run ./probe intact
++
++ command skipping
++     bare
++     skip unset:DATABASE no database here
++     run ./probe say {name}
+)
+% v "{verify} {dir}/store {dir}/repo"
+= a complete run needs permission and a cold first run, and continues after a failure
+. checkout
+. table
+$ {v} full
+? 4
+! needs the owner's permission
+$ {v} full --approved
+? 4
+! needs one cold run first
+: repo/input.txt
++ bad
+$ {v} full --cold --approved
+? 1
+> complete run:
+> FAIL    reads
+> ok      light
+> not run publish
+> not run windows
+> not run toolless
+> 1 failed
+: repo/input.txt
++ good
+$ {v} full --cold --approved
+> continuing the complete run
+> ok      reads
+> unchanged since a pass
+? 2
+> not run toolless
+$ {v} full --cold --approved --restart
+? 2
+> ok      light
+$ {v} full --approved
+? 2
+> last complete cold run: 
+> 0 h ago
+> unchanged since a pass
+= tests of a higher tier, optional tests and skips need a reason to stay out
+. checkout
+. table
+$ {v} run group:levels
+> ok      usual
+> not run heavy
+> deep tier; name the test or raise the tier
+$ {v} run group:levels --tier=deep
+> ok      heavy
+$ {v} run heavy
+> ok      heavy
+$ {v} run group:levels --tier=lowest
+? 4
+$ {v} run windows
+? 2
+> optional; set TETRA_CHECK_WINDOWS=1
+& TETRA_CHECK_WINDOWS=1
+$ {v} run windows
+> ok      windows
+$ {v} run publish
+? 2
+> it would publish a release
+$ {v} run toolless
+? 2
+> this host has no no-such-tool
+= a test may skip itself only for an approved reason that is true
+. checkout
+: repo/tools/native_verify/tests.entries
++ command right
++     bare
++     skip unset:DATABASE no database here
++     inherit DATABASE
++     run /usr/bin/echo SKIP no database here
++
++ command wrong
++     bare
++     skip unset:DATABASE no database here
++     run /usr/bin/echo SKIP another reason
+$ {v} run right
+? 2
+> not run right
+> no database here because unset:DATABASE
+& DATABASE=present
+$ {v} run right
+? 1
+> skip without approval: no database here
+$ {v} run wrong
+? 1
+> skip without approval: another reason
+= a long complete run needs one more consent
+. checkout
+: repo/tools/native_verify/tests.entries
++ command endless
++     bare
++     cost 7200
++     run ./probe intact
+$ {v} full --cold --approved
+? 4
+! --allow-long starts it anyway
+$ {v} full --cold --approved --allow-long
+> ok      endless
+= a live test runs in the checkout itself and never counts as a proof
+. checkout
+: repo/tools/native_verify/tests.entries
++ command direct
++     live
++     covers input.txt
++     run /usr/bin/bash touch.sh
+: repo/touch.sh
++ echo seen >seen.txt
+$ {v} run direct
+> ok      direct
+f repo/seen.txt
+$ {v} run direct
+> ok      direct
+: repo/touch.sh
++ echo edited >input.txt
+$ {v} run direct
+? 2
+> the checkout changed during a live test: input.txt
+= the check of the table finds tests without a row and rows without a test
+. checkout
+: repo/tools/native_verify/tests.entries
++ command alpha
++     bare
++     run ./probe intact
++
++ aside tests/old_smoke.sh kept only as an example
+: repo/tests/old_smoke.sh
++ true
+$ {v} list --check
+> 0 problem(s)
+: repo/tests/new_smoke.sh
++ true
+: repo/pkg/one_test.go
++ package pkg
+: repo/unit/part.t4
++ test "a new test":
++     expect true
+$ {v} list --check
+? 1
+> tests/new_smoke.sh  has no row in tests.entries
+> unit/part.t4  has no row in tests.entries
+> the generic row for Go tests is missing
+> 3 problem(s)
+: repo/tools/native_verify/tests.entries
++ suite lost
++     program unit/lost.t4
++     pass one
+$ {v} list --check
+? 1
+> lost  has no program unit/lost.t4
+: repo/tools/native_verify/tests.entries
++ command alpha
++     bare
++     run ./probe intact
++
++ command alpha
++     bare
++     run ./probe intact
+$ {v} list --check
+? 4
+: repo/tools/native_verify/tests.entries
++ command alpha
++     nonsense field
+$ {v} list --check
+? 4
+! unknown field
+%

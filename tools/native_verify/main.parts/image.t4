@@ -1,212 +1,354 @@
 module main
 
-var items: Int
-var hashes: [32768]Int
-var attempt_name: Int
-var reading_image: Bool
+// The private copy. An image is a table of paths, kinds and content hashes. The
+// bytes are in the shared blob store, so one image costs only its changed files.
+// `base` is the last capture of the checkout; tests run in lanes, never in it.
+const FILES: Int = 65536
 
-func save(name: borrow String, bytes: wire.View) -> Int
-uses io:
-    let id = str.literal(name)
-    files.create_mode(attempt, str.terminated(id), bytes, 384)
-    if checkout >= 0:
-        return stage_evidence(id, bytes)
-    return 0
+var item_count: Int
+var item_path: [65536]Int
+var item_hash: [65536]Int
+var item_kind: [65536]Int
+var item_size: [65536]i64
+var item_modified: [65536]i64
+var item_changed: [65536]i64
+var item_inode: [65536]i64
 
-func reserve() -> Int
-uses io:
-    reserve_record(".cache/native-verify", previous)
-    return files.create_dir(attempt, wire.text_view("image"))
+var old_count: Int
+var old_path: [65536]Int
+var old_hash: [65536]Int
+var old_kind: [65536]Int
+var old_size: [65536]i64
+var old_modified: [65536]i64
+var old_changed: [65536]i64
+var old_inode: [65536]i64
+// The old row of a path, plus one.
+var old_row: [1048577]Int
+// The current row of a path, plus one.
+var row_of: [1048577]Int
+var order: [65536]Int
 
-func reserve_record(folder: borrow String, prior: Int) -> Int
-uses io:
-    linux.syscall1(95u64, 63u64)
-    let mark = bin.pos()
-    bin.raw(folder)
-    bin.byte0(47)
-    bin.decimal64(clock.wall() as u64)
-    bin.byte0(45)
-    bin.number(linux.syscall0(39u64) as Int)
-    attempt_name = str.capture(mark)
-    if !record_id(attempt_name, folder) || prior != 0 && time_order(attempt_name, prior) <= 0:
-        return reject("invalid or out-of-order attempt time")
-    attempt = pathutil.directories(attempt_name, true)
-    stream.write(2, str.text(attempt_name))
-    stream.write(2, wire.text_view("\n"))
-    return attempt
+var checkout: Int
+var slot: Int
+var base: Int
+var image_digest: Int
+var stage: w.Buffer
 
-// Resolve each directory component relative to the open parent. New files
-// are exclusive to this attempt. Never rewrite a previous image.
-func copy_into(root: Int, path: wire.View, bytes: wire.View, mode: Int) -> Int
-uses io:
-    var parent = root
-    var first = 0
-    var i = 0
-    while i < path.len:
-        if wire.view_byte(path, i) == 47:
-            let next = files.directory(parent, pathutil.slice(path, first, i), true)
-            if parent != root:
-                linux.close(parent as i64)
-            if next < 0:
-                return reject("cannot create source directory")
-            parent = next
-            first = i + 1
-        i += 1
-    let fd = files.open_mode(parent, files.suffix(path, first), 193, mode)
-    if parent != root:
-        linux.close(parent as i64)
-    if fd < 0 || !stream.send(fd, bytes) || linux.close(fd as i64) != 0i64:
-        return reject("cannot write input snapshot")
-    return 0
+// Kinds of entries in an index.
+const PLAIN: Int = 420
+const RUNNABLE: Int = 493
+const LINK: Int = 10
 
-func content(parent: Int, path: wire.View, buf: inout wire.Buffer) -> wire.View
-uses io:
-    let fd = files.open(parent, path, 2048)
-    if fd < 0 || files.kind(fd) != 8:
-        stream.write(2, path)
-        reject(": not a regular input")
-    let n = files.contents(fd, buf)
-    let name = str.terminated(str.intern(path))
-    if n < 0 || !files.current(parent, name.data) || linux.close(fd as i64) != 0i64:
-        stream.write(2, path)
-        reject(": changed, unreadable or oversized input")
-    return wire.view(buf, 0, n)
-
-func copy(root: Int, binary: wire.View) -> Int
-uses io:
-    var buf = wire.allocate(67108865)
-    defer:
-        wire.close(buf)
-    let exe = content(-100, binary, buf)
-    compiler = str.intern(digest.hex(exe))
-    copy_into(root, wire.text_view("compiler"), exe, 320)
-    linux.close(files.create_dir(root, wire.text_view("examples")) as i64)
-    linux.close(files.create_dir(root, wire.text_view("lib")) as i64)
-    linux.close(files.create_dir(root, wire.text_view("packages")) as i64)
-    snapshot = manifest(root, buf, previous != 0)
-    save("inputs.bin", bin.view())
-    bin.rewind(0)
-    if linux.syscall1(81u64, root as u64) != 0i64:
-        return reject("cannot enter input snapshot")
-    return linux.close(root as i64) as Int
-
-// History and source-gate can rebuild the manifest without writing files.
-// Only a live checkout may contain the known Surface import alias.
-func manifest(root: Int, buf: inout wire.Buffer, archived: Bool) -> Int
-uses io:
-    reading_image = archived
-    begin_capture()
-    load_inputs()
-    pin_declared()
-    sources.testing()
-    let found = walk_inputs(true)
-    items = sources.finish()
-    if items != found:
-        return reject("duplicate paths during source enumeration")
-    input_bytes = 0i64
-    var i = 0
-    while i < items:
-        let path = sources.path(i)
-        let data = source_content(path, buf)
-        input_bytes = sum_size(input_bytes, data.len as i64)
-        hashes[i] = str.intern(digest.hex(data))
-        if root >= 0:
-            copy_into(root, path, data, 256)
-        i += 1
-    sync_inputs(root, buf, true)
-    if walk_inputs(false) != items:
-        return reject("source file set changed during capture")
-    if input_document != 0:
-        sync_inputs(-1, buf, false)
-    else if has_inputs():
-        return reject("input manifest presence changed")
-    end_capture()
-    return manifest_digest()
-
-func manifest_digest() -> Int
-uses io:
-    bin.rewind(0)
-    var i = 0
-    while i < items:
-        let path = sources.path(i)
-        if bin.pos() > 16777140 - path.len:
-            return reject("input manifest exceeds capacity")
-        bin.word(path.len)
-        bin.append(path)
-        str.emit(hashes[i])
-        i += 1
-    if input_document != 0:
-        bin.word(0)
-        bin.raw("tetra.verify.inputs.v1")
-        str.emit(input_document)
-        str.emit(declared_digest)
-    return str.intern(digest.hex(bin.view()))
-
-// Independent of driver.tests: scan every eligible document, including
-// files which the compiler's discovery pass did not select.
-func declarations(path: wire.View, first: Int, expected: Int) -> Int
-uses io:
-    let fd = files.open(-100, path, 2048)
-    if fd < 0 || files.kind(fd) != 8:
-        return reject("cannot read source declarations")
-    let size = host.read_document(fd)
-    if expected != 0 && str.intern(digest.hex(host.view(0, size))) != expected:
-        return reject("source snapshot changed")
-    if lex.document() != 0:
-        stream.write(2, path)
-        return reject(": cannot tokenize source")
-    var i = first
-    var ordinal = 0
-    var t = 1
-    while lex.kind(t) != 0:
-        if lex.kind(t) == 1 && lex.kind(t + 1) == 3 && (lex.eq(t, "test") || lex.eq(t, "bench")):
-            let colon = lex.eq(t + 2, ":")
-            if lex.kind(t + 3) == 0 || colon && (lex.line(t + 3) == lex.line(t + 2) ||
-               lex.col(t + 3) <= 1) || !colon && (!lex.eq(t + 2, "{") || lex.eq(t + 3, "}")):
-                stream.write(2, path)
-                return reject(": expected a nonempty test or benchmark body")
-            if lex.eq(t, "test"):
-                let mark = bin.pos()
-                product.string_data(t + 1)
-                let name = str.capture(mark)
-                if i == total || paths[i] != str.intern(path) || labels[i] != name ||
-                   indices[i] != ordinal:
-                    stream.write(2, path)
-                    stream.write(2, wire.text_view(": "))
-                    return mismatch(i, "source declarations differ from registry")
-                i += 1
-            ordinal += 1
-        t += 1
+func remember(i: Int, path: Int, hash0: Int, kind: Int) -> Int:
+    item_path[i] = path
+    item_hash[i] = hash0
+    item_kind[i] = kind
+    item_size[i] = file_bytes()
+    item_modified[i] = modified()
+    item_changed[i] = changed_at()
+    item_inode[i] = inode()
     return i
 
-func reconcile_declarations(scan: Bool, verify: Bool) -> Int
+func load_index(path: Int) -> Int
 uses io:
-    var found = 0
-    for i in 0..<items:
-        let path = sources.path(i)
-        if scan && sources.source(path):
-            found = declarations(path, found, hashes[i])
-        else if verify:
-            let fd = files.open(-100, path, 2048)
-            if fd < 0 || files.kind(fd) != 8 || str.intern(digest.measure(fd).hash) != hashes[i]:
-                return reject("source snapshot changed")
-            linux.close(fd as i64)
-    if scan && found != total:
-        return mismatch(found, "missing registered declaration")
-    return found
+    for i in 0..<old_count:
+        old_row[old_path[i]] = 0
+    old_count = 0
+    var data = load(path)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    if loaded == 0 || !files.ends(all, "\nend\n"):
+        return 0
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        if files.equal(line, "end"):
+            break
+        if old_count == FILES:
+            return broken("too many files in the index", path)
+        var i = 0
+        let n = old_count
+        old_kind[n] = parsed(column(line, i)) as Int
+        old_size[n] = parsed(column(line, i))
+        old_modified[n] = parsed_wide(column(line, i))
+        old_changed[n] = parsed_wide(column(line, i))
+        old_inode[n] = parsed_wide(column(line, i))
+        old_hash[n] = s.intern(column(line, i))
+        old_path[n] = s.intern(paths.slice(line, i, line.len))
+        old_row[old_path[n]] = n + 1
+        old_count += 1
+    return old_count
 
-func verify_sources(scan: Bool) -> Int
+func parsed_wide(v: w.View) -> i64:
+    var n = 0i64
+    for i in 0..<v.len:
+        n = n * 10i64 + (w.view_byte(v, i) - 48) as i64
+    return n
+
+// Rows with a negative size are not part of the indexed tree.
+func save_index(path: Int) -> Int
 uses io:
-    if walk_inputs(false) != items:
-        return reject("source file set changed")
-    verify_inputs()
-    reconcile_declarations(scan, true)
+    let at = bin.pos()
+    for i in 0..<item_count:
+        if item_size[i] < 0i64:
+            continue
+        bin.number(item_kind[i])
+        tab()
+        bin.decimal64(item_size[i] as u64)
+        tab()
+        bin.decimal64(item_modified[i] as u64)
+        tab()
+        bin.decimal64(item_changed[i] as u64)
+        tab()
+        bin.decimal64(item_inode[i] as u64)
+        tab()
+        s.emit(item_hash[i])
+        tab()
+        s.emit(item_path[i])
+        bin.byte0(10)
+    bin.raw("end\n")
+    publish(path, bin.tail(at))
+    return bin.rewind(at)
+
+func same_entry(i: Int, kind: Int) -> Bool:
+    return old_kind[i] == kind && old_size[i] == file_bytes() && old_modified[i] == modified() &&
+        old_changed[i] == changed_at() && old_inode[i] == inode()
+
+// The kind of the last inspected entry, or zero for a special file or directory.
+func entry_kind() -> Int:
+    let mode = file_mode()
+    if mode >> 12 == 10:
+        return LINK
+    if mode >> 12 != 8:
+        return 0
+    if mode & 64 != 0:
+        return RUNNABLE
+    return PLAIN
+
+func unwanted(name: w.View) -> Bool:
+    return files.equal(name, ".git") || files.equal(name, ".cache") ||
+        files.equal(name, ".tetra_cache") || files.equal(name, ".tetra-incremental") ||
+        files.equal(name, "__pycache__") || files.equal(name, "node_modules")
+
+// Without a Git directory every ordinary file belongs to the tree.
+func walk_checkout(dir: Int, prefix: Int, level: Int, out: Int) -> Int
+uses io:
+    entries.start(level)
+    while entries.advance(dir, level):
+        let name = entries.name(level)
+        let kind = entries.kind(level)
+        if unwanted(name) || level == 0 && (files.equal(name, "t") || files.equal(name, "tetra")):
+            continue
+        var path = s.intern(name)
+        if prefix != 0:
+            path = s.join(prefix, "/", path)
+        if kind == 4:
+            let sub = files.directory(dir, s.text(s.intern(name)), false)
+            if sub < 0:
+                broken("cannot read directory", path)
+            walk_checkout(sub, path, level + 1, out)
+            files.close(sub)
+        else if kind == 8 || kind == 10:
+            let at = bin.pos()
+            s.emit(path)
+            bin.byte0(0)
+            flush(out, at)
     return 0
 
-func verify_image(scan: Bool) -> Int
+// The names of all tracked and new files, separated by zero bytes.
+func list_checkout() -> Int
 uses io:
-    verify_sources(scan)
-    let exe = files.open(-100, wire.text_view("compiler"), 2048)
-    if exe < 0 || files.kind(exe) != 8 || str.intern(digest.measure(exe).hash) != compiler:
-        return reject("compiler snapshot changed")
-    return linux.close(exe as i64) as Int
+    let names0 = cat(slot, "/names")
+    if exists(cat(checkout, "/.git")) && exists(lit("/usr/bin/git")):
+        begin_command()
+        option("/usr/bin/git")
+        option("ls-files")
+        option("-z")
+        option("-co")
+        option("--exclude-standard")
+        env("PATH", lit("/usr/bin:/bin"))
+        env("GIT_OPTIONAL_LOCKS", lit("0"))
+        env("HOME", setting("HOME"))
+        let pid = start(checkout, lit("/dev/null"), names0, cat(slot, "/names.err"))
+        if finish(pid, 30000, 0) == 0:
+            return names0
+    let out = files.open_mode(-100, s.text(names0), 577, 384)
+    let dir = files.directory(-100, s.text(checkout), false)
+    walk_checkout(dir, 0, 0, out)
+    files.close(dir)
+    files.close(out)
+    return names0
+
+func measured(dir: Int, path: Int) -> Int
+uses io:
+    let fd = files.open(dir, s.text(path), 0)
+    if fd < 0:
+        return 0
+    let id = s.intern(digest.measure(fd).hash)
+    files.close(fd)
+    return id
+
+// Copy one changed file and hash the copy, so later edits cannot reach a test.
+func capture_file(live: Int, copy: Int, path: Int, kind: Int) -> Int
+uses io:
+    if kind == LINK:
+        let target = link_target(live, path)
+        make_parents(copy, path)
+        unlink_at(copy, path, false)
+        if !make_link(target, copy, path):
+            broken("cannot copy link", path)
+        return store_text(s.text(target))
+    unlink_at(copy, path, false)
+    if !clone_file(live, path, copy, path, kind):
+        broken("cannot copy", path)
+    let id = measured(copy, path)
+    if id == 0:
+        broken("cannot read the copy of", path)
+    return store_file(copy, path, id)
+
+func capture_checkout() -> Int
+uses io:
+    let names0 = list_checkout()
+    if options.graph:
+        // Generated indexes that Git ignores.
+        let out = files.open_mode(-100, s.text(names0), 1025, 384)
+        add_ignored(lit("graphify-out"), out)
+        add_ignored(lit(".codegraph"), out)
+        add_ignored(lit(".codegraph-tool"), out)
+        files.close(out)
+    return capture(checkout, names0)
+
+func add_ignored(path: Int, out: Int) -> Int
+uses io:
+    let dir = files.directory(-100, s.text(s.join(checkout, "/", path)), false)
+    if dir < 0:
+        return refuse("--graph-inputs needs this directory", path)
+    walk_checkout(dir, path, 1, out)
+    return files.close(dir)
+
+// Copy the named files of a tree that others may edit at any time.
+func capture(from: Int, names0: Int) -> Int
+uses io:
+    let live = files.directory(-100, s.text(from), false)
+    let copy = folder(base)
+    let index = cat(base, ".index")
+    load_index(index)
+    var data = load(names0)
+    let size = loaded
+    var at = 0
+    var changes = 0
+    item_count = 0
+    while at < size:
+        var end = at
+        while w.byte_at(data, end) != 0:
+            end += 1
+        let path = s.intern(w.view(data, at, end - at))
+        at = end + 1
+        // Git still lists a deleted file until the deletion is staged.
+        if !stat_at(live, path):
+            continue
+        let kind = entry_kind()
+        if kind == 0 || row_of[path] != 0:
+            continue
+        if item_count == FILES:
+            broken("too many files in the checkout", 0)
+        let row = remember(item_count, path, 0, kind)
+        item_count += 1
+        row_of[path] = row + 1
+        let prior = old_row[path] - 1
+        if prior >= 0 && same_entry(prior, kind):
+            item_hash[row] = old_hash[prior]
+        else:
+            if changes == 0:
+                // An interrupted copy must not look like a finished one.
+                unlink_at(-100, index, false)
+            changes += 1
+            item_hash[row] = capture_file(live, copy, path, kind)
+    w.close(data)
+    for i in 0..<old_count:
+        if row_of[old_path[i]] == 0:
+            if changes == 0:
+                unlink_at(-100, index, false)
+            changes += 1
+            unlink_at(copy, old_path[i], false)
+    sort_items()
+    if changes != 0:
+        save_index(index)
+    files.close(live)
+    files.close(copy)
+    image_digest = view_digest(0)
+    return changes
+
+func sift(root: Int, n: Int) -> Int
+uses io:
+    var i = root
+    while 2 * i + 1 < n:
+        var child = 2 * i + 1
+        if child + 1 < n && s.compare(item_path[order[child]], item_path[order[child + 1]]) < 0:
+            child += 1
+        if s.compare(item_path[order[i]], item_path[order[child]]) >= 0:
+            return i
+        let kept = order[i]
+        order[i] = order[child]
+        order[child] = kept
+        i = child
+    return i
+
+// Digests and lists use one byte order, whatever program listed the files.
+func sort_items() -> Int
+uses io:
+    let n = item_count
+    for k in 0..<n:
+        order[k] = k
+    var i = n / 2
+    while i > 0:
+        i -= 1
+        sift(i, n)
+    i = n
+    while i > 1:
+        i -= 1
+        let kept = order[0]
+        order[0] = order[i]
+        order[i] = kept
+        sift(0, i)
+    return n
+
+// A view is a list of files and directories. Zero stands for the whole tree.
+func in_view(path: Int, view: Int) -> Bool
+uses io:
+    if view == 0:
+        return true
+    let v = s.text(view)
+    var i = 0
+    while i < v.len:
+        let part = word(v, i)
+        if part == path || in_folder(path, part):
+            return true
+    return false
+
+func view_digest(view: Int) -> Int
+uses io:
+    let at = bin.pos()
+    for k in 0..<item_count:
+        let i = order[k]
+        if in_view(item_path[i], view):
+            s.emit(item_path[i])
+            tab()
+            bin.number(item_kind[i])
+            tab()
+            s.emit(item_hash[i])
+            bin.byte0(10)
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
+    return id
+
+func view_size(view: Int) -> Int
+uses io:
+    var n = 0
+    for i in 0..<item_count:
+        if in_view(item_path[i], view):
+            n += 1
+    return n

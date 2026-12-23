@@ -1,5 +1,6 @@
 module backend_h2
 
+import backend_fixture as fixture
 import backend_process as service
 import h2peer as peer
 import lib.core.net.socket as net
@@ -232,7 +233,7 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    if !net.ignore_sigpipe():
+    if !net.ignore_sigpipe() || !fixture.certificate("edge.key", "edge.pem"):
         return 1
     var cmd = proc.command("./h2-origin")
     proc.inherit_environment(cmd, false)

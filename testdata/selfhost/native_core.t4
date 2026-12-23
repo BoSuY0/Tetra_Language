@@ -19,7 +19,6 @@ import runtime.stream as stream
 
 const SAMPLE: String = "testdata/selfhost/isolation.t4src"
 const BASIC: String = "examples/cli/smoke/basic/tooling_tests.tetra"
-const SEED_HASH: String = "d17f68695f72613b940b9185b79fee0b4ddc2807b06aef759c44d48f1e936975"
 var report: doc.Document
 var errors: wire.Buffer
 var scratch: wire.Buffer

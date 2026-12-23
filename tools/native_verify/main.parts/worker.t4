@@ -1,0 +1,724 @@
+module main
+
+// A worker process runs one job in its own lane and writes one row per test.
+var run_name: Int
+var run_dir: Int
+var job_number: Int
+var worker_note: Int
+var work: Int
+var log_out: Int
+var log_err: Int
+var reason: Int
+var result_at: Int
+var used_programs: Int
+var lock_wait: i64
+
+const PASSED: Int = 0
+const FAILED: Int = 1
+const INCOMPLETE: Int = 2
+const SKIPPED: Int = 3
+const NOT_RUN: Int = 4
+
+func verdict_name(code: Int) -> String:
+    if code == PASSED:
+        return "pass"
+    if code == FAILED:
+        return "fail"
+    if code == SKIPPED:
+        return "skip"
+    if code == NOT_RUN:
+        return "notrun"
+    return "incomplete"
+
+// Rows of a result file: verdict, test, milliseconds, reason, processor time in
+// milliseconds, peak memory and swap in MiB, and the identity of all inputs.
+func result(code: Int, row: Int, ms: Int, why: Int) -> Int
+uses io:
+    bin.raw(verdict_name(code))
+    tab()
+    s.emit(names[row])
+    tab()
+    bin.number(ms)
+    tab()
+    s.emit(why)
+    tab()
+    bin.number(used_cpu)
+    tab()
+    bin.number(used_memory)
+    tab()
+    bin.number(used_swap)
+    tab()
+    s.emit(input_key)
+    return bin.byte0(10)
+
+var input_key: Int
+var tier: Int
+
+func note_failure(message: borrow String, detail: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("incomplete\t")
+    s.emit(names[worker_note - 1])
+    bin.raw("\t0\t")
+    bin.raw(message)
+    if detail != 0:
+        bin.raw(": ")
+        s.emit(detail)
+    bin.byte0(10)
+    publish(job_file(".res"), bin.tail(at))
+    return bin.rewind(at)
+
+func job_file(tail: borrow String) -> Int
+uses io:
+    return s.join(run_dir, "/", numbered("", job_number, tail))
+
+// Machine-wide capacity. All checkouts of this user share these lock files.
+func acquire(row: Int) -> Int
+uses io:
+    let begin = clock.now()
+    let dir = s.join(root, "/", lit("slots"))
+    files.close(folder(dir))
+    var at = next_field(row, "uses", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        while i < v.len:
+            lock(s.join(dir, "/use.", word(v, i)), false, true)
+        at = next_field(row, "uses", at)
+    // The turn lock stops new tests while an exclusive test waits for the running ones.
+    let turn = lock(cat(dir, "/turn"), false, true)
+    lock(cat(dir, "/gate"), !has_field(row, "exclusive"), true)
+    files.close(turn)
+    var told = false
+    while true:
+        for i in 0..<machine_slots:
+            if lock(s.join(dir, "/", decimal(i as i64)), false, false) >= 0:
+                lock_wait = clock.now() - begin
+                return i
+        if !told && clock.now() - begin > 2000000000i64:
+            told = true
+            let mark = bin.pos()
+            bin.raw("waiting: other runs use all test slots of this machine\n")
+            flush(2, mark)
+        pause_ms(20)
+    return 0
+
+// The row whose link flags apply to the program that a command starts with.
+var arguments_of: Int = -1
+
+func expand(text: Int) -> Int
+uses io:
+    if starts(text, "{program:"):
+        let source = s.intern(paths.slice(s.text(text), 9, s.text(text).len - 1))
+        let out = program(source, arguments_of)
+        if out == 0:
+            return 0
+        used_programs = s.join(used_programs, " ", measured(-100, out))
+        return out
+    let v = s.text(text)
+    let mark = find(v, w.text_view("={program:"), 0)
+    if mark > 0:
+        // NAME={program:SOURCE} hands a program to a book under a name.
+        let made = expand(rest(text, mark + 1))
+        if made == 0:
+            return 0
+        return s.join(s.intern(paths.slice(v, 0, mark)), "=", made)
+    let at = bin.pos()
+    var i = 0
+    while i < v.len:
+        let part = paths.slice(v, i, v.len)
+        if lines.prefix(part, "{tetra}"):
+            s.emit(lane)
+            bin.raw("/t")
+            i += 7
+        else if lines.prefix(part, "{seed}"):
+            s.emit(unpack_seed())
+            i += 6
+        else if lines.prefix(part, "{work}"):
+            s.emit(work)
+            i += 6
+        else if lines.prefix(part, "{name}"):
+            s.emit(names_only)
+            i += 6
+        else if lines.prefix(part, "{home}"):
+            s.emit(setting("HOME"))
+            i += 6
+        else if lines.prefix(part, "{checkout}"):
+            s.emit(checkout)
+            i += 10
+        else:
+            bin.byte0(w.view_byte(v, i))
+            i += 1
+    return s.capture(at)
+
+var names_only: Int
+
+func command_line(row: Int) -> Bool
+uses io:
+    var at = next_field(row, "run", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        while i < v.len:
+            if arg_count == 0:
+                arguments_of = row
+            let id = expand(word(v, i))
+            arguments_of = -1
+            if id == 0:
+                return false
+            if arg_count == 0 && !contains(id, "/"):
+                let found = locate(id)
+                if found == 0:
+                    broken("missing program", id)
+                arg(found)
+            else:
+                arg(id)
+        at = next_field(row, "run", at)
+    return more_arguments(row)
+
+func more_arguments(row: Int) -> Bool
+uses io:
+    var at = next_field(row, "arg", 0)
+    while at != 0:
+        let id = expand(field_value)
+        if id == 0:
+            return false
+        arg(id)
+        at = next_field(row, "arg", at)
+    return true
+
+// Suites get no environment and an empty PATH. Commands get the tools of the
+// caller, a private home and private temporary directories, and never a display.
+// Names that a row inherits are part of its identity.
+func environment(row: Int) -> Int
+uses io:
+    let deep = s.is(options.tier, "deep") || s.is(options.tier, "exact")
+    if kinds[row] == SUITE || starts(field(row, "run"), "{program:"):
+        env("PATH", 0)
+        if deep:
+            env("TETRA_VERIFY_TIER", options.tier)
+    else:
+        env("PATH", setting("PATH"))
+        env("USER", setting("USER"))
+        env("LANG", lit("C.UTF-8"))
+        env("TETRA_VERIFY", run_name)
+        env("TETRA_VERIFY_TIER", options.tier)
+        if deep:
+            env("TETRA_MEMORY_SOAK_TIER", lit("full"))
+        else:
+            env("TETRA_MEMORY_SOAK_TIER", lit("light"))
+        if kinds[row] == GO || has_field(row, "live"):
+            env("HOME", setting("HOME"))
+            env("XDG_RUNTIME_DIR", setting("XDG_RUNTIME_DIR"))
+        else:
+            env("HOME", cat(work, "/home"))
+            env("XDG_CACHE_HOME", cat(work, "/cache"))
+            env("TMPDIR", cat(work, "/tmp"))
+            files.close(folder(cat(work, "/home")))
+            files.close(folder(cat(work, "/cache")))
+            files.close(folder(cat(work, "/tmp")))
+    var at = next_field(row, "inherit", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        while i < v.len:
+            let name = word(v, i)
+            let value = setting_view(s.text(name))
+            if value != 0:
+                env_list[env_count] = s.join(name, "=", value)
+                env_count += 1
+        at = next_field(row, "inherit", at)
+    at = next_field(row, "env", 0)
+    while at != 0:
+        env_list[env_count] = expand(field_value)
+        env_count += 1
+        at = next_field(row, "env", at)
+    return env_count
+
+func build_problem() -> Int
+uses io:
+    let text = first_line_of(cat(build_failure, ".err"))
+    if text != 0:
+        return s.join(lit("does not build: "), "", text)
+    return lit("does not build")
+
+func first_line_of(path: Int) -> Int
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    var n = lines.end(v, 0)
+    if n > 400:
+        n = 400
+    return s.intern(paths.slice(v, 0, n))
+
+// Build the program and collect its arguments. Set `reason` if that fails.
+func prepare(row: Int) -> Bool
+uses io:
+    reason = 0
+    used_programs = 0
+    // Build placed programs first. A build uses the argument list too.
+    var at = next_field(row, "place", 0)
+    while at != 0:
+        var i = 0
+        arguments_of = row
+        let ok = expand(word(s.text(field_value), i)) != 0
+        arguments_of = -1
+        if !ok:
+            reason = build_problem()
+            return false
+        at = next_field(row, "place", at)
+    let placed = used_programs
+    begin_command()
+    if kinds[row] == SOURCE:
+        return true
+    if kinds[row] != SUITE:
+        if !command_line(row):
+            reason = build_problem()
+            return false
+        return true
+    let exe = program(programs[row], row)
+    if exe == 0:
+        reason = build_problem()
+        return false
+    let own = measured(-100, exe)
+    used_programs = own
+    // Building an argument program needs the argument list, so collect twice.
+    for round in 0..<2:
+        used_programs = own
+        begin_command()
+        arg(exe)
+        if has_field(row, "outside"):
+            arg(compiler)
+        else:
+            arg(cat(lane, "/t"))
+        arg(work)
+        if books[row] != 0:
+            arg(books[row])
+        if !more_arguments(row):
+            reason = build_problem()
+            return false
+    return true
+
+// Tests that watch processes, signals or time must not run under the recorder.
+func traced(row: Int) -> Bool
+uses io:
+    return !options.untraced && kinds[row] != GO && !has_field(row, "untraced") &&
+        !has_field(row, "exclusive") && !has_field(row, "live") && options.repeat == 1
+
+// Start the prepared program, wait for it and remove everything it leaves.
+func execute(row: Int, cwd: Int, limit: Int) -> Int
+uses io:
+    var state = 0
+    forget_trace()
+    open_group(job_number)
+    if traced(row):
+        build_filter()
+        let signals = signal_file(CHILD)
+        let gate_read = process.pipe()
+        let gate_write = process.other()
+        trace_gate = gate_read
+        let pid = start(cwd, lit("/dev/null"), log_out, log_err)
+        trace_gate = -1
+        let ok = seize(pid)
+        stream.send(gate_write, w.text_view("x"))
+        files.close(gate_write)
+        files.close(gate_read)
+        if !ok:
+            broken("cannot record the test process", 0)
+        state = finish_traced(pid, limit * 1000, log_out, signals)
+        files.close(signals)
+    else:
+        trace_gap = lit("not recorded")
+        let pid0 = start(cwd, lit("/dev/null"), log_out, log_err)
+        state = finish(pid0, limit * 1000, log_out)
+    leftover = stop_children()
+    if close_group() != 0:
+        broken("a process of the test cannot be stopped", names[row])
+    return state
+
+var leftover: Int
+
+// Run a prepared suite or command once. Set `reason` unless it passed.
+func attempt(row: Int) -> Int
+uses io:
+    reason = 0
+    env_count = 0
+    environment(row)
+    var cwd = lane
+    if kinds[row] == GO || has_field(row, "live"):
+        cwd = checkout
+    else if has_field(row, "private"):
+        // private [DIRECTORY]: run in the private directory or below it.
+        cwd = paths.join(work, field(row, "private"))
+        files.close(folder(cwd))
+    else if has_field(row, "place"):
+        cwd = work
+    let limit = field_number(row, "limit", 60)
+    let status = execute(row, cwd, limit)
+    if status == TIMED_OUT:
+        reason = numbered("timed out after ", limit, " s")
+        return FAILED
+    if status == TOO_LONG:
+        reason = lit("wrote more than 64 MiB")
+        return FAILED
+    if status >= 256:
+        reason = numbered("stopped by signal ", status - 256, "")
+        return FAILED
+    let expected = field_number(row, "exit", 0)
+    if status != expected:
+        reason = numbered("exit status ", status, "")
+        if kinds[row] == GO && status > 1:
+            return INCOMPLETE
+        return FAILED
+    return judge(row)
+
+var book_text: Int
+
+func open_records(row: Int) -> Int
+uses io:
+    book_text = 0
+    if books[row] != 0:
+        book_text = paths.read(s.join(lane, "/", books[row]))
+    return 0
+
+// The records of a book are its titles, the lines that start with "= ".
+func next_record(row: Int, cursor: Int) -> Int
+uses io:
+    if books[row] == 0:
+        return next_field(row, "pass", cursor)
+    let v = s.text(book_text)
+    var at = cursor
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        if lines.prefix(line, "= "):
+            field_value = s.intern(paths.slice(line, 2, line.len))
+            return at
+    return 0
+
+// The ordered PASS records must equal the registry. Any FAIL line is a failure.
+func judge(row: Int) -> Int
+uses io:
+    var data = load(log_out)
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    if books[row] == 0 && !has_field(row, "pass"):
+        return judge_evidence(row, v)
+    open_records(row)
+    var expected = next_record(row, 0)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        if lines.prefix(line, "FAIL "):
+            reason = s.intern(line)
+            return FAILED
+        if lines.prefix(line, "SKIP "):
+            return judge_skip(row, s.intern(paths.slice(line, 5, line.len)))
+        if !lines.prefix(line, "PASS "):
+            continue
+        if end == v.len:
+            reason = lit("the last record is cut off")
+            return FAILED
+        let record = s.intern(paths.slice(line, 5, line.len))
+        if expected == 0:
+            reason = s.join(lit("unexpected record: PASS "), "", record)
+            return FAILED
+        if record != field_value:
+            reason = s.join(lit("expected record: PASS "), "", field_value)
+            return FAILED
+        expected = next_record(row, expected)
+    if expected != 0:
+        reason = s.join(lit("missing record: PASS "), "", field_value)
+        return FAILED
+    return PASSED
+
+// The condition of an approved skip: unset:NAME, no:TOOL or absent:PATH.
+func condition(id: Int) -> Bool
+uses io:
+    if starts(id, "unset:"):
+        return setting_view(s.text(rest(id, 6))) == 0
+    if starts(id, "no:"):
+        return locate(rest(id, 3)) == 0
+    if starts(id, "absent:"):
+        return !exists(rest(id, 7))
+    return false
+
+// A test may skip itself only for an approved reason whose condition is true now.
+func judge_skip(row: Int, text: Int) -> Int
+uses io:
+    var at = next_field(row, "skip", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        let when = word(v, i)
+        if s.intern(paths.slice(v, i + 1, v.len)) == text && condition(when):
+            reason = s.join(text, " because ", when)
+            return NOT_RUN
+        at = next_field(row, "skip", at)
+    reason = s.join(lit("skip without approval: "), "", text)
+    return FAILED
+
+// Each evidence text must occur after the previous one.
+func judge_evidence(row: Int, v: w.View) -> Int
+uses io:
+    var line0 = 0
+    while line0 < v.len:
+        let end = lines.end(v, line0)
+        let line = paths.slice(v, line0, end)
+        if lines.prefix(line, "SKIP ") && has_field(row, "skip"):
+            return judge_skip(row, s.intern(paths.slice(line, 5, line.len)))
+        if kinds[row] == SUITE && lines.prefix(line, "FAIL "):
+            reason = s.intern(line)
+            return FAILED
+        line0 = end + 1
+    var at = next_field(row, "evidence", 0)
+    var from = 0
+    while at != 0:
+        let part = s.text(field_value)
+        let hit = find(v, part, from)
+        if hit < 0:
+            reason = s.join(lit("missing evidence: "), "", field_value)
+            return FAILED
+        from = hit + part.len
+        at = next_field(row, "evidence", at)
+    return PASSED
+
+func make_work(row: Int) -> Int
+uses io:
+    remove_tree(-100, work, 0)
+    files.close(folder(work))
+    change_mode(work, 448)
+    return place_inputs(row, false)
+
+// place SOURCE [TARGET]: copy inputs into the private directory, which is then
+// the working directory. The input map lists them, since the test reads copies.
+func place_inputs(row: Int, note: Bool) -> Int
+uses io:
+    var at = next_field(row, "place", 0)
+    while at != 0:
+        let v = s.text(field_value)
+        var i = 0
+        arguments_of = row
+        let from = expand(word(v, i))
+        arguments_of = -1
+        var target = from
+        if i < v.len:
+            target = word(v, i)
+        if starts(from, "/"):
+            if !note:
+                if !clone_file(-100, from, -100, s.join(work, "/", target), RUNNABLE):
+                    broken("cannot copy into the private directory", from)
+                change_mode(s.join(work, "/", target), RUNNABLE)
+        else:
+            var found = 0
+            for k in 0..<item_count:
+                let path = item_path[k]
+                if path != from && !in_folder(path, from) || !in_view(path, lane_view):
+                    continue
+                found += 1
+                if note:
+                    note_input(path, 1, 0)
+                    continue
+                let name = s.join(target, "", rest(path, s.text(from).len))
+                if !clone_file(-100, s.join(lane, "/", path), -100,
+                   s.join(work, "/", name), item_kind[k]):
+                    broken("cannot copy into the private directory", path)
+            if found == 0:
+                broken("a placed input does not exist", from)
+            if note && is_folder(from):
+                note_input(from, 2, 0)
+        at = next_field(row, "place", at)
+    return 0
+
+// Leftover processes would disturb later tests. A changed input is worse: the
+// later steps of the test saw other bytes than the recorded image.
+func settle(row: Int, code: Int) -> Int
+uses io:
+    if leftover != 0:
+        let at = bin.pos()
+        bin.raw("note: stopped ")
+        bin.number(leftover)
+        bin.raw(" process(es) that ")
+        s.emit(names[row])
+        bin.raw(" left behind\n")
+        flush(2, at)
+        leftover = 0
+    if kinds[row] == GO:
+        return code
+    if has_field(row, "live"):
+        return live_inputs(row, code)
+    let changed = verify_lane()
+    if changed != 0:
+        reason = s.join(lit("changed its input "), "", changed)
+        return FAILED
+    return code
+
+// A live test runs in the checkout itself. Its named files must equal the image
+// before and after the run, or the result describes no known state.
+func live_inputs(row: Int, code: Int) -> Int
+uses io:
+    load_index(cat(slot, "/base.index"))
+    let live = files.directory(-100, s.text(checkout), false)
+    for i in 0..<old_count:
+        if !covers(row, old_path[i], false):
+            continue
+        if !stat_at(live, old_path[i]) || !same_entry(i, old_kind[i]):
+            reason = s.join(lit("the checkout changed during a live test: "), "", old_path[i])
+            files.close(live)
+            return INCOMPLETE
+    files.close(live)
+    return code
+
+func run_single(row: Int) -> Int
+uses io:
+    let first = clock.now()
+    log_out = job_file(".out")
+    log_err = job_file(".err")
+    var good = 0
+    var code = PASSED
+    var why = 0
+    if !prepare(row):
+        return result(FAILED, row, 0, reason)
+    for i in 0..<options.repeat:
+        make_work(row)
+        let now = settle(row, attempt(row))
+        if now == NOT_RUN:
+            code = now
+            why = reason
+            break
+        if now == PASSED:
+            good += 1
+            continue
+        if code == PASSED:
+            code = now
+            why = reason
+            // Keep the logs of the first failure.
+            log_out = job_file(".more.out")
+            log_err = job_file(".more.err")
+    let ms = ((clock.now() - first) / 1000000i64) as Int
+    if options.repeat > 1 && code != PASSED:
+        why = s.join(s.join(numbered("passed ", good, " of "), "", decimal(
+            options.repeat as i64)), "; ", why)
+    if code == FAILED && doubted != 0:
+        // A rule wanted to skip this test. A second failure refutes the rule.
+        log_out = job_file(".more.out")
+        log_err = job_file(".more.err")
+        make_work(row)
+        if settle(row, attempt(row)) == FAILED:
+            refute(row)
+        else:
+            why = s.join(why, "; ", lit("passed on the second attempt"))
+    if code == PASSED && kinds[row] != GO && !has_field(row, "live"):
+        record_pass(row)
+    if code == PASSED && !has_field(row, "keep"):
+        remove_tree(-100, work, 0)
+    else:
+        keep_work()
+    return result(code, row, ms, why)
+
+func keep_work() -> Int
+uses io:
+    rename_to(work, job_file(".work"))
+    return 0
+
+func record_pass(row: Int) -> Int
+uses io:
+    let map = save_map(row, lane_view, used_programs)
+    record_proof(product_key(row, lane_view, used_programs), row, map)
+    return record_proof(source_key(row, lane_view), row, map)
+
+// Why this test does not run on this host or in this tier, or zero.
+func unavailable(row: Int) -> Int
+uses io:
+    let missing = tools(row)
+    let toggle = field(row, "optional")
+    if toggle != 0 && !s.is(setting_view(s.text(toggle)), "1"):
+        return s.join(lit("optional; set "), "", cat(toggle, "=1"))
+    let refusal = field(row, "forbidden")
+    if refusal != 0:
+        return refusal
+    let level = field(row, "tier")
+    if level != 0 && !by_id[row] && tier_rank(level) > tier_rank(options.tier):
+        return s.join(level, "", lit(" tier; name the test or raise the tier"))
+    if missing != 0:
+        if contains(missing, "/"):
+            return s.join(lit("this checkout has no "), "", missing)
+        return s.join(lit("this host has no "), "", missing)
+    return 0
+
+func tier_rank(id: Int) -> Int
+uses io:
+    if s.is(id, "light"):
+        return 0
+    if s.is(id, "normal") || id == 0:
+        return 1
+    if s.is(id, "deep"):
+        return 2
+    if s.is(id, "exact"):
+        return 3
+    return refuse("the tiers are light, normal, deep and exact", id)
+
+// All tests of the job have a proof. Report them without a lane or a lock.
+func proven_job(job: Int) -> Bool
+uses io:
+    doubted = doubts[plan[job_from[job]]]
+    doubted_run = doubt_runs[plan[job_from[job]]]
+    auditing = audited(plan[job_from[job]])
+    if options.fresh || options.repeat != 1:
+        return false
+    let at = bin.pos()
+    for i in job_from[job]..<job_to[job]:
+        let row = plan[i]
+        if kinds[row] == GO || has_field(row, "always") || has_field(row, "live"):
+            bin.rewind(at)
+            return false
+        input_key = short_hash(product_key(row, lane_view, used_programs), 16)
+        let known = decide(row)
+        if known == 0:
+            bin.rewind(at)
+            return false
+        result(SKIPPED, row, 0, known)
+    return true
+
+// The entry point after the fork.
+func work_on(job: Int, number: Int) -> Int
+uses io, link:
+    let row = plan[job_from[job]]
+    worker_note = row + 1
+    job_number = job
+    used_cpu = 0
+    used_memory = 0
+    used_swap = 0
+    subreaper()
+    work = s.join(slot, "/w", decimal(number as i64))
+    names_only = names[row]
+    let at = bin.pos()
+    let refusal = unavailable(row)
+    open_lane(view_of(row), number)
+    if refusal != 0:
+        for i in job_from[job]..<job_to[job]:
+            result(NOT_RUN, plan[i], 0, refusal)
+    else:
+        // Work out proofs first: they need no lane, no lock and no running test.
+        let built = kinds[row] == GO || prepare(row)
+        if !built || !proven_job(job):
+            if kinds[row] != GO && !built:
+                result(FAILED, row, 0, reason)
+            else:
+                input_key = short_hash(product_key(row, lane_view, used_programs), 16)
+                acquire(row)
+                if kinds[row] != GO && !has_field(row, "live"):
+                    sync_lane(compiler_hash != 0)
+                if kinds[row] == SOURCE:
+                    run_source(job)
+                else:
+                    run_single(row)
+    publish(job_file(".res"), bin.tail(at))
+    linux.syscall1(231u64, 0u64)
+    return 0

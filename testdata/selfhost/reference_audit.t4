@@ -23,6 +23,7 @@ import link.image as bin
 import runtime.files as files
 import runtime.host as host
 import runtime.stream as stream
+import suite_table as table
 
 const FUNCS: Int = 65536
 var buffer: w.Buffer
@@ -408,15 +409,19 @@ uses io:
     let gap = until(link, 0, link.len, 32)
     let suite = s.intern(paths.slice(link, 0, gap))
     let title = s.intern(paths.slice(link, gap + 1, link.len))
-    var name = "testdata/selfhost/suites.entries"
     var row0 = s.join(s.literal("PASS"), " ", title)
     var scope = true
     if s.is(suite, "native_obligations"):
-        name = "testdata/selfhost/obligations.entries"
         row0 = s.join(s.literal("="), " ", title)
     else:
         scope = false
-    let text = s.text(paths.bounded(paths.join(tree, s.literal(name)), 8388608))
+    var book = 0
+    if scope:
+        let name = "testdata/selfhost/obligations.entries"
+        book = paths.bounded(paths.join(tree, s.literal(name)), 8388608)
+    else:
+        book = table.suites(tree)
+    let text = s.text(book)
     var i = 0
     while i < text.len:
         let end = lines.end(text, i)

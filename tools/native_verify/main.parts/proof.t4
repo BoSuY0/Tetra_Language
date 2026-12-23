@@ -1,134 +1,293 @@
-// Summaries cross a process boundary as fixed-width hashes, never as
-// process-local string IDs. Only the child enters a historical source tree.
 module main
 
-var config_hash: Int
-var expected_decisions: [32768]Int
-var expected_opaque: [32768]Bool
+// A recorded pass is reusable only for equal inputs. Unknown means run.
+// RULES changes whenever the core runs or judges tests in another way.
+const RULES: String = "tetra.verify.rules.v3"
 
-func configuration() -> Int
+var host_key: Int
+var tool_note: Int
+
+func host_identity() -> Int
 uses io:
-    bin.rewind(0)
+    host_key = paths.bounded(lit("/proc/sys/kernel/osrelease"), 256)
+    return host_key
+
+// Every tool that a row names, with its identity. Return the first missing tool.
+func tools(row: Int) -> Int
+uses io:
+    let at = bin.pos()
+    var missing = 0
+    var cursor = next_field(row, "needs", 0)
+    while cursor != 0:
+        let line = field_value
+        let v = s.text(line)
+        var i = 0
+        while i < v.len:
+            let name = word(v, i)
+            let path = locate(name)
+            if path == 0:
+                missing = name
+            else:
+                unsafe:
+                    linux.syscall4(262u64, -100i64 as u64, s.terminated(path).data as u64,
+                        facts.ptr as u64, 0u64)
+                s.emit(path)
+                tab()
+                bin.decimal64(file_bytes() as u64)
+                tab()
+                bin.decimal64(modified() as u64)
+                bin.byte0(10)
+        cursor = next_field(row, "needs", cursor)
+    tool_note = hash(bin.tail(at))
+    bin.rewind(at)
+    return missing
+
+func locate(name: Int) -> Int
+uses io:
+    if starts(name, "/"):
+        if exists(name):
+            return name
+        return 0
+    if contains(name, "/"):
+        // A file of the checkout. Some of them are not in every image.
+        let path = s.join(base, "/", name)
+        if exists(path):
+            return path
+        return 0
+    let v = s.text(setting("PATH"))
     var i = 0
-    while i < items:
-        let path = sources.path(i)
-        if bin.pos() > 16777140 - path.len:
-            return reject("configuration index too large")
-        bin.word(path.len)
-        bin.append(path)
-        if shared_input(path):
-            str.emit(hashes[i])
+    while i < v.len:
+        let first = i
+        while i < v.len && w.view_byte(v, i) != 58:
+            i += 1
+        let candidate = s.join(s.intern(paths.slice(v, first, i)), "/", name)
         i += 1
-    if input_document != 0:
-        bin.word(0)
-        str.emit(input_document)
-        str.emit(declared_digest)
-    let id = str.intern(digest.hex(bin.view()))
-    bin.rewind(0)
+        if exists(candidate):
+            return candidate
+    return 0
+
+func view_of(row: Int) -> Int
+uses io:
+    let at = bin.pos()
+    var cursor = next_field(row, "inputs", 0)
+    while cursor != 0:
+        if bin.pos() != at:
+            bin.byte0(32)
+        s.emit(field_value)
+        cursor = next_field(row, "inputs", cursor)
+    return s.capture(at)
+
+// The first key needs no build: equal sources give an equal program.
+func source_key(row: Int, view: Int) -> Int
+uses io:
+    tools(row)
+    let at = bin.pos()
+    bin.raw(RULES)
+    bin.raw("\nsources\n")
+    common_key(row, view)
+    s.emit(compiler_key)
+    s.emit(code_digest)
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
     return id
 
-func read_worker(pid: Int, fd: Int) -> Int
-uses io:
-    if worker.wait(pid, true) != 0:
-        return -1
-    worker.seal(fd)
-    if linux.lseek(fd as i64, 0i64, 0) != 0i64:
-        return reject("cannot read verification worker output")
-    return files.contents(fd, scratch)
+var known_views: [256]Int
+var known_digests: [256]Int
+var known_count: Int
 
-func worker_hash(offset: Int) -> Int
+// The engine fills this list before it starts workers. A worker that restores
+// its lane no longer has the full table.
+func digest_of(view: Int) -> Int
 uses io:
-    let bytes = wire.view(scratch, offset, 64)
-    if !hash_value(bytes):
-        return reject("invalid verification worker digest")
-    return str.intern(bytes)
+    for i in 0..<known_count:
+        if known_views[i] == view:
+            return known_digests[i]
+    let id = view_digest(view)
+    if known_count < 256:
+        known_views[known_count] = view
+        known_digests[known_count] = id
+        known_count += 1
+    return id
 
-func image_facts(d: inout doc.Document, fd: Int, id: Int) -> Int
+func common_key(row: Int, view: Int) -> Int
 uses io:
-    let pipe = worker.memory()
-    defer:
-        linux.close(pipe as i64)
-    let pid = worker.fork()
-    if pid == 0:
-        archived_image(d, fd, id)
-        if with_graph:
-            let config = configuration()
-            str.emit(config)
-            var row = 0
-            while row < total:
-                str.emit(unit_hash[row])
-                if always[row]:
-                    bin.byte0(1)
-                else:
-                    bin.byte0(0)
-                row += 1
-            bin.send(pipe)
-        linux.syscall1(231u64, 0u64)
-    let n = read_worker(pid, pipe)
-    if n < 0:
-        return reject("invalid historical source evidence")
-    if !with_graph:
-        return 0
-    if n != 64 + 65 * total:
-        return reject("missing historical unit fingerprints")
-    config_hash = worker_hash(0)
-    var i = 0
-    while i < total:
-        unit_hash[i] = worker_hash(64 + i * 65)
-        always[i] = wire.byte_at(scratch, 128 + i * 65) != 0
-        i += 1
-    return 0
+    s.emit(names[row])
+    bin.byte0(10)
+    s.emit(definition(row))
+    s.emit(digest_of(view))
+    s.emit(tool_note)
+    s.emit(options.tier)
+    if kinds[row] != SUITE:
+        s.emit(setting("PATH"))
+    inherited(row)
+    return s.emit(host_key)
 
-// Each reused result must lead to a real passing test in the same context.
-// Read one parent at a time, with descending IDs to rule out cycles.
-func check_deltas(d: inout doc.Document) -> Int
+func inherited(row: Int) -> Int
 uses io:
-    while partial:
-        if !prior_complete:
-            return reject("partial run without a complete graph")
-        let parent = base_id
-        let proof = base_receipt
-        let binary = prior_compiler
-        let registry_hash = prior_registry
-        let config = config_hash
-        let width = jobs
-        let enabled = cache
+    var at = next_field(row, "inherit", 0)
+    while at != 0:
+        let v = s.text(field_value)
         var i = 0
-        while i < total:
-            base_units[i] = unit_hash[i]
-            expected_opaque[i] = always[i]
-            expected_decisions[i] = decisions[i]
-            i += 1
-        trial = 0
-        previous = 0
-        mixed = false
-        changed = false
-        let fd = open_prior(parent)
-        let status = inspect_prior(d, fd, parent)
-        if status != 0 || receipt_hash != proof || prior_parent != 0 || !with_graph ||
-           !prior_complete || prior_registry != registry_hash || binary != prior_compiler ||
-           jobs != width || cache != enabled:
-            return reject("missing or incompatible selection proof")
-        image_facts(d, fd, parent)
-        linux.close(fd as i64)
-        if config != config_hash:
-            return reject("configuration changed across partial runs")
-        i = 0
-        while i < total:
-            let action = decide(base_units[i], unit_hash[i], expected_opaque[i])
-            if action != expected_decisions[i]:
-                return mismatch(i, "unproven historical selection")
-            i += 1
+        while i < v.len:
+            let name = word(v, i)
+            s.emit(name)
+            s.emit(setting_view(s.text(name)))
+        at = next_field(row, "inherit", at)
+    return row
+
+// The second key survives edits that change neither the compiler, nor the
+// programs, nor a declared input.
+func product_key(row: Int, view: Int, programs0: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw(RULES)
+    bin.raw("\nproducts\n")
+    common_key(row, view)
+    s.emit(compiler_hash)
+    s.emit(programs0)
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
+    return id
+
+func proof_path(key: Int) -> Int
+uses io:
+    return s.join(s.join(root, "/proof/", short_hash(key, 2)), "/", key)
+
+// The run that recorded a pass for this key, or zero.
+func recorded(key: Int, row: Int) -> Int
+uses io:
+    let path = proof_path(key)
+    if !exists(path):
+        return 0
+    let body = paths.bounded(path, 8192)
+    let v = s.text(body)
+    var at = 0
+    let tag = s.intern(column(v, at))
+    let run0 = s.intern(column(v, at))
+    let name = s.intern(column(v, at))
+    let map = s.intern(column(v, at))
+    if !s.is(tag, "pass") || name != names[row] || !files.ends(v, "\tend\n"):
+        return 0
+    if map != 0 && !host_unchanged(map):
+        return 0
+    return run0
+
+func record_proof(key: Int, row: Int, map: Int) -> Int
+uses io:
+    let path = proof_path(key)
+    files.close(folder(paths.parent(path)))
+    let at = bin.pos()
+    bin.raw("pass\t")
+    s.emit(run_name)
+    tab()
+    s.emit(names[row])
+    tab()
+    s.emit(map)
+    bin.raw("\tend\n")
+    publish(path, bin.tail(at))
+    return bin.rewind(at)
+
+// Rule N1: the complete inputs equal those of a recorded pass.
+// Rule N2: no input that the passing test read has changed.
+// Rule N3: other sources gave the same compiler, programs and declared inputs.
+const ENFORCED: Int = 1
+const SHADOW: Int = 2
+
+var rule_mode: [4]Int
+// The rule that would have skipped the running test, or zero.
+var doubted: Int
+var doubted_run: Int
+// The same for each row, from the check before the workers start.
+var doubts: [8192]Int
+var doubt_runs: [8192]Int
+// The first run of the current complete run from scratch, or zero.
+var campaign: Int
+var auditing: Bool
+
+func disabled_mark(number: Int) -> Int
+uses io:
+    return s.join(root, "/", numbered("disabled/N", number, ""))
+
+// Every unlisted rule only observes: its test runs, and the results are compared.
+func load_rules() -> Int
+uses io:
+    for k in 1..<4:
+        rule_mode[k] = SHADOW
+    let path = s.join(base, "/", lit("tools/native_verify/rules.entries"))
+    if !exists(path):
+        return 0
+    let v = s.text(paths.bounded(path, 65536))
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        if line.len == 0 || w.view_byte(line, 0) == 35:
+            continue
+        var i = 0
+        let name = word(line, i)
+        let mode = word(line, i)
+        for number in 1..<4:
+            if name == numbered("N", number, "") && s.is(mode, "enforce"):
+                rule_mode[number] = ENFORCED
+        if !starts(name, "N") || !s.is(mode, "enforce") && !s.is(mode, "shadow"):
+            for i0 in 1..<4:
+                rule_mode[i0] = SHADOW
+            let mark = bin.pos()
+            bin.raw("warning: rules.entries is invalid; no proof skips a test\n")
+            flush(2, mark)
+            return 0
+    for number0 in 1..<4:
+        if exists(disabled_mark(number0)):
+            rule_mode[number0] = SHADOW
     return 0
 
-func verify_proof(d: inout doc.Document, fd: Int, id: Int) -> Int
+// Use a proof, or only remember it for the comparison with the real result.
+func apply_rule(number: Int, run0: Int) -> Int
 uses io:
-    image_facts(d, fd, id)
-    if partial:
-        let pid = worker.fork()
-        if pid == 0:
-            check_deltas(d)
-            linux.syscall1(231u64, 0u64)
-        if worker.wait(pid, true) != 0:
-            return reject("invalid partial proof chain")
+    if run0 == 0:
+        return 0
+    if auditing:
+        return doubt(number, run0)
+    if options.cold:
+        if campaign != 0 && s.compare(run0, campaign) >= 0:
+            return s.join(numbered("N", number, ""), " ", run0)
+    else if rule_mode[number] == ENFORCED:
+        return s.join(numbered("N", number, ""), " ", run0)
+    return doubt(number, run0)
+
+func doubt(number: Int, run0: Int) -> Int:
+    if doubted == 0:
+        doubted = number
+        doubted_run = run0
     return 0
+
+func decide(row: Int) -> Int
+uses io:
+    let same = recorded(product_key(row, lane_view, used_programs), row)
+    let known = apply_rule(3, same)
+    if known != 0:
+        return known
+    return apply_rule(2, proven_by_map(row, lane_view, used_programs))
+
+// An audit found a failure behind a proof. The rule is off until a person removes the mark.
+func refute(row: Int) -> Int
+uses io:
+    let path = disabled_mark(doubted)
+    files.close(folder(paths.parent(path)))
+    let at = bin.pos()
+    s.emit(names[row])
+    bin.raw(" fails in run ")
+    s.emit(run_name)
+    bin.raw(", but the rule trusted run ")
+    s.emit(doubted_run)
+    bin.byte0(10)
+    create_file(path, bin.tail(at))
+    bin.rewind(at)
+    let mark = bin.pos()
+    bin.raw("warning: rule N")
+    bin.number(doubted)
+    bin.raw(" was wrong and is now off: ")
+    s.emit(path)
+    bin.byte0(10)
+    return flush(2, mark)

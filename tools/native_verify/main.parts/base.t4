@@ -1,0 +1,160 @@
+module main
+
+// Small text helpers. Every string is an interned ID, so equal texts have equal IDs.
+var number_text: [20]u8
+
+func lit(text: borrow String) -> Int
+uses io:
+    return s.literal(text)
+
+func cat(a: Int, text: borrow String) -> Int
+uses io:
+    let at = bin.pos()
+    s.emit(a)
+    bin.raw(text)
+    return s.capture(at)
+
+func decimal(n: i64) -> Int
+uses io:
+    let at = bin.pos()
+    if n < 0i64:
+        bin.byte0(45)
+        bin.decimal64((0i64 - n) as u64)
+    else:
+        bin.decimal64(n as u64)
+    return s.capture(at)
+
+func numbered(prefix: borrow String, n: Int, tail: borrow String) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw(prefix)
+    bin.number(n)
+    bin.raw(tail)
+    return s.capture(at)
+
+// Read a decimal number, or return -1.
+func parsed(data: w.View) -> i64:
+    if data.len < 1 || data.len > 18:
+        return -1i64
+    var n = 0i64
+    for i in 0..<data.len:
+        let c = w.view_byte(data, i) - 48
+        if c < 0 || c > 9:
+            return -1i64
+        n = n * 10i64 + c as i64
+    return n
+
+func natural(id: Int) -> Int
+uses io:
+    let n = parsed(s.text(id))
+    if n > 1000000000i64:
+        return -1
+    return n as Int
+
+func starts(id: Int, text: borrow String) -> Bool
+uses io:
+    return lines.prefix(s.text(id), text)
+
+func ends(id: Int, text: borrow String) -> Bool
+uses io:
+    return files.ends(s.text(id), text)
+
+func rest(id: Int, skip: Int) -> Int
+uses io:
+    let v = s.text(id)
+    return s.intern(paths.slice(v, skip, v.len))
+
+func find(data: w.View, part: w.View, from: Int) -> Int:
+    if part.len == 0:
+        return -1
+    let first = w.view_byte(part, 0)
+    var i = from
+    while i + part.len <= data.len:
+        if w.view_byte(data, i) == first:
+            var j = 1
+            while j < part.len && w.view_byte(data, i + j) == w.view_byte(part, j):
+                j += 1
+            if j == part.len:
+                return i
+        i += 1
+    return -1
+
+func contains(id: Int, text: borrow String) -> Bool
+uses io:
+    return find(s.text(id), w.text_view(text), 0) >= 0
+
+// The next word of a line. The cursor moves behind it.
+func word(data: w.View, at: inout Int) -> Int
+uses io:
+    while at < data.len && w.view_byte(data, at) == 32:
+        at += 1
+    let first = at
+    while at < data.len && w.view_byte(data, at) != 32:
+        at += 1
+    return s.intern(paths.slice(data, first, at))
+
+// The next column of a tab-separated row.
+func column(data: w.View, at: inout Int) -> w.View:
+    let first = at
+    while at < data.len && w.view_byte(data, at) != 9:
+        at += 1
+    let field = paths.slice(data, first, at)
+    at += 1
+    return field
+
+// Text that is built in the byte buffer and written to one descriptor.
+func flush(fd: Int, at: Int) -> Int
+uses io:
+    stream.send(fd, bin.tail(at))
+    return bin.rewind(at)
+
+func milliseconds(ms: Int) -> Int
+uses io:
+    bin.number(ms / 1000)
+    bin.byte0(46)
+    let part = ms % 1000 / 10
+    if part < 10:
+        bin.byte0(48)
+    bin.number(part)
+    return bin.raw(" s")
+
+func tab() -> Int:
+    return bin.byte0(9)
+
+// Refuse before anything started.
+func refuse(message: borrow String, detail: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("verify: ")
+    bin.raw(message)
+    if detail != 0:
+        bin.raw(": ")
+        s.emit(detail)
+    bin.byte0(10)
+    flush(2, at)
+    linux.syscall1(231u64, 4u64)
+    return 4
+
+// The host or the checkout prevents a verdict. This is never a test result.
+func broken(message: borrow String, detail: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("verify: ")
+    bin.raw(message)
+    if detail != 0:
+        bin.raw(": ")
+        s.emit(detail)
+    bin.byte0(10)
+    flush(2, at)
+    if worker_note != 0:
+        note_failure(message, detail)
+    linux.syscall1(231u64, 2u64)
+    return 2
+
+func hash(data: w.View) -> Int
+uses io:
+    return s.intern(digest.hex(data))
+
+func short_hash(id: Int, n: Int) -> Int
+uses io:
+    return s.intern(paths.slice(s.text(id), 0, n))

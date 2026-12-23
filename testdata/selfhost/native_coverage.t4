@@ -12,6 +12,7 @@ import lib.core.wire as w
 import link.image as bin
 import native_review as review
 import reference_roll as roll
+import suite_table as table
 
 var registered: [1048576]Int
 var claimed: [1048576]Int
@@ -118,7 +119,7 @@ uses io:
 func fixtures() -> Int
 uses io:
     review.open()
-    let roster = s.text(paths.read(s.literal("testdata/selfhost/suites.entries")))
+    let roster = s.text(table.suites(s.literal(".")))
     for i in 0..<review.size():
         let key = review.proof(i)
         reviewed(roster, key)
@@ -266,7 +267,7 @@ uses io, link:
     fixtures()
     let data = book("testdata/selfhost/coverage.entries",
         "557f291782f4a9f7fc7a6c042f06a508dc1620e106c1e8036289a8f32108d955")
-    roll.open(paths.read(s.literal("testdata/selfhost/suites.entries")))
+    roll.open(table.suites(s.literal(".")))
     rec.open(data)
     t.require(s.is(rec.take(116), "etra.coverage.v1"), "coverage schema")
     while rec.tag() == 70:

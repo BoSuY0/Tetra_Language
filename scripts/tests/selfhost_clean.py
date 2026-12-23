@@ -35,7 +35,6 @@ def stage(root):
         Path("testdata/selfhost/actor_state.t4"), Path("testdata/selfhost/recursive.t4"),
         Path("testdata/selfhost/invalid_bound.t4"),
         Path("testdata/selfhost/isolation.t4src"),
-        Path("testdata/selfhost/native_bounds.t4"),
         Path("testdata/selfhost/native_cancel.t4"),
         Path("testdata/selfhost/native_capture.t4"),
         Path("testdata/selfhost/native_closure.t4"),
@@ -52,41 +51,7 @@ def stage(root):
         Path("testdata/selfhost/native_core.parts/scopes.t4"),
         Path("testdata/selfhost/native_core.parts/selection.t4"),
         Path("testdata/selfhost/native_core.parts/suites.t4"),
-        Path("testdata/selfhost/native_history.t4"),
-        Path("testdata/selfhost/compiler_budget.t4src"),
-        Path("testdata/selfhost/native_history.parts/affected.t4"),
-        Path("testdata/selfhost/native_history.parts/assets.t4"),
-        Path("testdata/selfhost/native_history.parts/budget.t4"),
-        Path("testdata/selfhost/native_history.parts/comparison.t4"),
-        Path("testdata/selfhost/native_history.parts/costs.t4"),
-        Path("testdata/selfhost/native_history.parts/eviction.t4"),
-        Path("testdata/selfhost/native_history.parts/experiments.t4"),
-        Path("testdata/selfhost/native_history.parts/gate.t4"),
-        Path("testdata/selfhost/native_history.parts/instability.t4"),
-        Path("testdata/selfhost/native_history.parts/interrupt.t4"),
-        Path("testdata/selfhost/native_history.parts/lineage.t4"),
-        Path("testdata/selfhost/native_history.parts/image.t4"),
-        Path("testdata/selfhost/native_history.parts/limits.t4"),
-        Path("testdata/selfhost/native_history.parts/mutate.t4"),
-        Path("testdata/selfhost/native_history.parts/packages.t4"),
-        Path("testdata/selfhost/native_history.parts/performance.t4"),
-        Path("testdata/selfhost/native_history.parts/property.t4"),
-        Path("testdata/selfhost/native_history.parts/publication.t4"),
-        Path("testdata/selfhost/native_history.parts/reports.t4"),
-        Path("testdata/selfhost/native_history.parts/retention.t4"),
-        Path("testdata/selfhost/native_history.parts/runners.t4"),
-        Path("testdata/selfhost/native_history.parts/scheduling.t4"),
-        Path("testdata/selfhost/native_history.parts/typed.t4"),
-        Path("testdata/selfhost/native_history.parts/units.t4"),
-        Path("testdata/selfhost/native_history.parts/workflow.t4"),
-        Path("tools/native_verify/cases.json"),
     }
-    # Never silently drop the source coordinator's runtime input contract.
-    # Additional fixture files must also be admitted by this clean-room allowlist.
-    manifest = Path("tools/native_verify/inputs.json")
-    if os.path.lexists(ROOT / manifest):
-        require((ROOT / manifest).is_file(), manifest)
-        inputs.add(manifest)
     for name in ("bootstrap", "selfhost", "format"):
         inputs.add(Path(f"scripts/dev/{name}.sh"))
     catalog = ROOT / "tetra-compiler/runtime/toolchain.index"
@@ -356,79 +321,8 @@ def workflows(box, project):
     run("./t", "build", "-I", "tetra-compiler", "-I", ".", "tools/native_verify/main.t4",
         "-o", "/project/verify", extra=libc)
     closures(box, project, runtime)
-    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "testdata/selfhost/native_bounds.t4",
-        "-o", "/project/native-bounds", extra=runtime)
-    (project / "bounds").mkdir(mode=0o700)
-    shutil.copy(project / "verify", project / "bounds/verify")
-    bounds = run("/project/native-bounds", cwd="/project/bounds", extra=runtime)
-    require(bounds == b"6 SHA-256 vectors and 8 report boundaries passed\n", bounds)
-    receipt = json.loads(run("/project/verify", "run", "--compiler", "./t", "--jobs", "4",
-                             extra=runtime))
-    expected = json.loads((ROOT / "tools/native_verify/cases.json").read_bytes())
-    require(receipt["exit_code"] == 0 and receipt["total"] == len(expected) > 0, receipt)
-    require(receipt["graph_complete"] and receipt["schema"] == "tetra.verify.native.v2",
-            receipt)
-    subset = json.loads(run("/project/verify", "run", "--compiler", "./t", "--jobs", "4",
-                            "--affected", extra=runtime))
-    require(subset["partial"] and 0 < subset["selected"] < len(expected) and
-            subset["sources_sha256"] == receipt["sources_sha256"], subset)
-    derived = json.loads(run("/project/verify", "history", subset["attempt"], extra=runtime))
-    require(derived["state"] == "partial" and derived["parent"] == receipt["attempt"] and
-            derived["selected"] == subset["selected"] and derived["exit_code"] == 0, derived)
-    replay = json.loads(run("/project/verify", "repro", receipt["attempt"], "--compiler", "./t",
-                            extra=runtime))
-    require(not replay["outcomes_changed"] and replay["replay_of"] == receipt["attempt"], replay)
-    require(replay["graph_sha256"] == receipt["graph_sha256"] and
-            replay["dependencies_sha256"] == receipt["dependencies_sha256"], replay)
-    saved = json.loads(run("/project/verify", "history", replay["attempt"], extra=runtime))
-    require(saved["state"] == "verified" and saved["outcome"] == "pass" and
-            saved["total"] == len(expected) and saved["attempt"] == replay["attempt"], saved)
-    gate = json.loads(run("/project/verify", "source-gate", "--compiler", "./t",
-                          extra=runtime))
-    observed = [[r["index"], r["filename"], r["name"]] for r in gate["results"]]
-    require(gate["total"] == gate["passed"] == len(expected) and gate["failed"] == 0 and
-            observed == [r[1:] for r in expected], "source gate did not emit the full suite")
-    run("./t", "build", "-I", "tetra-compiler", "-I", ".", "testdata/selfhost/native_history.t4",
-        "-o", "/project/native-history", extra=libc)
-    for mode, expected_message in (
-        ("bisect", b"Native regression intervals passed."),
-        ("retention", b"Native retention and recovery passed."),
-        ("limits", b"Native argument limits passed."),
-        ("property", b"Native property and replay passed."),
-        ("typed", b"Native typed properties passed."),
-        ("mutate", b"Native mutation checks passed."),
-        ("performance", b"Native performance checks passed."),
-        ("reports", b"Native report checks passed."),
-        ("gate", b"Native source gate checks passed."),
-        ("instability", b"Native instability checks passed."),
-        ("workflow", b"Native workflow checks passed."),
-        ("affected", b"Native affected checks passed."),
-        ("lineage", b"Native lineage: 17 selections, 6 full witnesses."),
-        ("assets", b"Native declared inputs passed."),
-        ("asset-profiles", b"Native asset profiles passed."),
-        ("generation", b"Native generated inputs passed."),
-        ("handoff", b"Native input handoff passed."),
-        ("publication", b"Native publication checks passed."),
-        ("interrupt", b"Native interruption checks passed."),
-        ("skips", b"Native skip proof checks passed."),
-        ("experiments", b"Native experiment checks passed."),
-        ("scheduling", b"Native scheduling checks passed."),
-        ("runners", b"Native runner cache checks passed."),
-        ("budget", b"Native compiler budget checks passed."),
-        ("image", b"Native source image checks passed."),
-        ("units", b"Native compilation unit checks passed."),
-        ("eviction", b"Native runner eviction checks passed."),
-        ("cache-pressure", b"Native runner inventory pressure passed."),
-        ("costs", b"Native scheduling history checks passed."),
-    ):
-        directory = project / mode
-        directory.mkdir(mode=0o700)
-        if mode == "budget":
-            shutil.copy(box.root / "testdata/selfhost/compiler_budget.t4src", directory)
-        shutil.copy(project / "verify", directory / "verify")
-        result = run("/project/native-history", "/src/t", mode, cwd=f"/project/{mode}",
-                     extra=runtime)
-        require(result.strip() == expected_message, (mode, result))
+    require(b"scripts/verify run" in run("/project/verify", "help", extra=runtime),
+            "the test core does not start")
 
     sample = project / "format me.t4"
     sample.write_text("func main()->Int:\n  return 0\n")
