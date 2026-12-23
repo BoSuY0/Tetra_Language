@@ -102,8 +102,8 @@ uses io, link:
         b.failed += 1
         return false
     let now = kit.micros()
-    keep(b, call.slot, now)
-    wire.put_u32be(b.offsets, call.slot * 4, 0u32)
+    keep(b, client.place(call), now)
+    wire.put_u32be(b.offsets, client.place(call) * 4, 0u32)
     // Cancel a part of the slow calls at once.
     if kind == 9 && b.calls % 3 == 0:
         client.cancel(b.c, b.q, call)
@@ -115,7 +115,7 @@ uses io, link:
 func finished(b: inout Bench, turn: client.Turn) -> void
 uses io:
     let kind = turn.tag % 16
-    let taken = since(b, turn.call.slot)
+    let taken = since(b, client.place(turn.call))
     if kind != 9:
         kit.record(b.all, taken)
     b.done += 1
@@ -220,7 +220,7 @@ uses alloc, io, link, mem, runtime:
 
 // Check both ends of a fragment. The peer sends the same pattern everywhere.
 func matches(b: inout Bench, turn: client.Turn) -> Bool:
-    let slot = turn.call.slot * 4
+    let slot = client.place(turn.call) * 4
     let from = wire.u32be_at(b.offsets, slot) as Int
     let last = turn.data.len - 1
     wire.put_u32be(b.offsets, slot, (from + last + 1) as u32)

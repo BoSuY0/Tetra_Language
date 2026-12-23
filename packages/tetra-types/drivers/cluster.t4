@@ -192,6 +192,8 @@ uses io, link:
         return 5
     return 0
 
+var idle_child: proc.Child
+
 // The current directory must be private and must not hold a cluster yet.
 pub func start(log: Bool) -> Cluster
 uses io, link:
@@ -199,19 +201,12 @@ uses io, link:
     var c = Cluster(
         port: 0,
         status: 0,
-        child: proc.Child(
-            pid: 0,
-            identity: -1,
-            input: -1,
-            output: -1,
-            error: -1,
-            result: proc.ExitStatus(status: 0, code: 0, signal: 0),
-            status: -1
-        ),
+        child: idle_child,
         secret: wire.allocate(64),
         scratch: wire.allocate(256),
         context: tls.closed_context()
     )
+    c.child.status = -1
     if !net.ignore_sigpipe():
         c.status = 9
         return c

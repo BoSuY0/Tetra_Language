@@ -90,6 +90,10 @@ pub struct Call:
     serial: u64
     pub status: Int
 
+// The place of an open call, below the limit of its client. A later call can reuse it.
+pub func place(call: Call) -> Int:
+    return call.slot
+
 pub struct Turn:
     pub kind: Int
     pub call: Call

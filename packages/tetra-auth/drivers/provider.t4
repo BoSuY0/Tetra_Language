@@ -91,6 +91,8 @@ pub const TOKENS: Int = 2
 pub const KEY_LOADS: Int = 3
 pub const REFUSED: Int = 4
 
+var idle_worker: thread.Thread
+
 func word(control: borrow wire.Buffer, index: Int) -> *mut i32:
     unsafe:
         return wire.read_ptr(control, index * 4, 4) as *mut i32
@@ -130,7 +132,7 @@ uses io, link:
         cell: wire.allocate(1024),
         control: control,
         port: net.local_port(listener),
-        worker: thread.Thread(id: 0u64, live: false, status: 0)
+        worker: idle_worker
     )
     set_time(p, now)
     unsafe:
