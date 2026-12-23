@@ -29,7 +29,7 @@ pub func extended(i: Int) -> Bool:
     if op == ir.IMPORT:
         return sym.typ(ir.arg(i)) == 3
     if op == ir.NEW:
-        if ir.aux(i) == ir.CELL_BOX || ir.scalar_width(ir.arg(i)) == 0:
+        if ir.aux(i) == ir.CELL_BOX:
             return false
         if i + 1 < ir.pc() && ir.arg(i + 1) == ir.INTERNAL_BYTES &&
            (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION):

@@ -676,7 +676,7 @@ tetra-compiler/runtime/heap.parts/snapshot.t4
 tetra-compiler/runtime/heap.parts/system.t4
 00005328 43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90
 tetra-compiler/runtime/heap.parts/workers.t4
-00030645 705829da3adfa1c972f334a89a6a58536f347689779b630fc02957571807fe1b
+00031146 f90eeff608227b99b3908e19f3d39601aa7660a1d4021c064990b7e9dccc9d1c
 tetra-compiler/runtime/heap.t4
 00009696 aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5
 tetra-compiler/runtime/library.index

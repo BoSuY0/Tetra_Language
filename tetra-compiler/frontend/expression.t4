@@ -3000,6 +3000,9 @@ uses io:
         let result = ir.emit(ir.LOCAL, slice, 0)
         if members.supported():
             ir.detail(result, ir.LITERAL_OWNER)
+            // A String that has another owner cannot leave with the array.
+            if sym.item(ty) == 3 && !views.private_text():
+                views.borrow()
     return ty
 
 pub func external_address(id: Int, name: Int) -> Int

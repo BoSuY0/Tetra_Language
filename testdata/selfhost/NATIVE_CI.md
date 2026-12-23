@@ -208,15 +208,28 @@ slash of the path with an underscore. If the ledger lists a second revision of a
 the first eight digits of its digest before `.entries`. Read every FAIL, OPEN and VACANT
 row of the output. Fix the compiler, port the test or review the difference before packing.
 
-`reference_audit.t4` checks the exclusions against the test sources. It follows each excluded
-test through the helpers of its package. A test that runs a command, starts a program, calls
-the public build API or holds a Tetra program needs its own written decision. An automatic
-remark about a Go value is not enough. Run the audit after packing. It prints each open test
-and fails:
+`reference_audit.t4` checks the exclusions against the reference sources. It follows each
+excluded test through the helpers of its package. A test is a lead if it runs a command, starts
+a program, names the command, calls the build API or holds a Tetra program. Each lead needs one
+of two proofs:
+
+- No import path leads from `cli/cmd/tetra` to its package, it does not reach the command or the
+  build API, and its decision in the book is reviewed.
+- A rule in `exclusions.entries` covers it. The rule names the native tests that show the public
+  result, or states why there is no result. It can also name a symbol that no source below `cli/`
+  may use, or quote the source that settles the question. The comment in the tool defines the rows.
+
+A missing decision, an unused or repeated rule, an unknown native test, a changed quotation or a
+used symbol fails the audit. Run it after packing. The books also hold nine tests that exist only
+in the main revision of the ledger, so the audit reads their packages from that revision:
 
 ```sh
-git ls-files -- '*_test.go' > "$out/files"
-"$out/reference_audit" "$PWD" "$PWD" "$out/files"
+old="$out/main"; mkdir "$old"
+git archive 0d34d6733 tools/internal/repocmd/validate-doctor tools/internal/verify/native \
+    tools/internal/repocmd/validate-test-report tools/scriptstest/workflows | tar -x -C "$old"
+git ls-files -- '*.go' > "$out/files"
+(cd "$old" && find tools -name '*.go') > "$out/main.files"
+"$out/reference_audit" "$PWD" "$PWD" "$out/files" "$old" "$out/main.files"
 ```
 
 `browser_host.entries` holds the contract scripts of the page host. The host is the script

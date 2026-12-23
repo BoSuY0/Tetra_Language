@@ -1801,7 +1801,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "705829da3adfa1c972f334a89a6a58536f347689779b630fc02957571807fe1b"
+    let heap_pin = "f90eeff608227b99b3908e19f3d39601aa7660a1d4021c064990b7e9dccc9d1c"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

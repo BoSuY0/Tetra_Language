@@ -19385,3 +19385,970 @@ $ ./limited ./huge
 $ ./huge
 ? 1
 " allocated\n
+= Native heap programs reuse, clear and return their memory
+@ compiler/runtime/buildruntime/memrt/linux_x64_zero_reuse_linux_amd64_test.go TestLinuxX64MemoryFullProviderZeroesReusedLiveSpanBlocks
+@ compiler/runtime/buildruntime/memrt/linux_x64_drop_linux_amd64_test.go TestLinuxX64DirectDropCandidateChurnsWithoutLiveRetention
+: limited.t4
++ // limited PROGRAM: run it with a 32 MiB address space.
++ module limited
++
++ import lib.sys.linux as linux
++ import link.tool as tool
++ import runtime.host as host
++
++ var limits: [2]u64
++
++ func main() -> Int
++ uses io:
++     host.read_args()
++     limits[0] = 33554432u64
++     limits[1] = 33554432u64
++     unsafe:
++         let rc = linux.syscall4(302u64, 0u64, 9u64, limits.ptr as u64, 0u64)
++         if rc != 0i64:
++             return 1
++     tool.reset()
++     tool.option("", host.argument_view(host.next_arg(0)))
++     return tool.exec(false)
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
+: sizes.t4
++ // Two live blocks of every size are separate, and a reused block is zero again.
++ func pass(n: Int) -> Int
++ uses alloc, mem:
++     var a = core.make_u8(n)
++     var b = core.make_u8(n)
++     for i in 0..<n:
++         if a[i] != 0u8 || b[i] != 0u8:
++             return 1
++         a[i] = 255u8
++     for i in 0..<n:
++         if b[i] != 0u8:
++             return 2
++         b[i] = 170u8
++     for i in 0..<n:
++         if a[i] != 255u8:
++             return 3
++     drop(a)
++     if b[0] != 170u8 || b[n - 1] != 170u8:
++         return 4
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     for round in 0..<3:
++         var step = 8
++         while step <= 1048576:
++             for n in (step - 1)..<(step + 2):
++                 if pass(n) != 0:
++                     return pass(n)
++             step *= 2
++     return 0
+: twice.t4
++ func main() -> Int
++ uses alloc, capability, mem:
++     unsafe:
++         let mem: cap.mem = core.cap_mem()
++         let p: ptr = core.alloc_bytes(16)
++         let first = core.free_raw(p, mem)
++         let second = core.free_raw(p, mem)
++     return 0
+$ tetra build --no-incremental -O0 -o app sizes.t4
+$ ./limited ./app
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_lifetime.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_leaf.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_nested.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_iteration.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_workers.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_fields.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/field_inout.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/island_ownership.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/island_results.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/raw_transfer.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/temporary_release.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -O3 -o app sizes.t4
+$ ./limited ./app
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_lifetime.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_leaf.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_nested.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_iteration.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_workers.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_fields.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/field_inout.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/island_ownership.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/island_results.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/raw_transfer.t4
+$ ./limited ./app
+" 
+$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/temporary_release.t4
+$ ./limited ./app
+" 
+$ tetra run --allocator=arena @/testdata/selfhost/heap_nested.t4
+$ tetra run --allocator=arena @/testdata/selfhost/heap_iteration.t4
+
+= Islands keep their capacity, bounds and release rules
+@ compiler/runtime/buildruntime/memrt/island_operation_rejection_linux_amd64_test.go TestLinuxX64IslandOperationRejectsMakeArguments
+@ compiler/runtime/buildruntime/memrt/island_lifecycle_limits_linux_amd64_test.go TestLinuxX64IslandLifecycleFullRetainedMappingGovernor
+: limited.t4
++ // limited PROGRAM: run it with a 32 MiB address space.
++ module limited
++
++ import lib.sys.linux as linux
++ import link.tool as tool
++ import runtime.host as host
++
++ var limits: [2]u64
++
++ func main() -> Int
++ uses io:
++     host.read_args()
++     limits[0] = 33554432u64
++     limits[1] = 33554432u64
++     unsafe:
++         let rc = linux.syscall4(302u64, 0u64, 9u64, limits.ptr as u64, 0u64)
++         if rc != 0i64:
++             return 1
++     tool.reset()
++     tool.option("", host.argument_view(host.next_arg(0)))
++     return tool.exec(false)
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
+: large.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     island(0) as empty:
++         let view = core.island_make_u8(empty, 0)
++         if view.len != 0:
++             return 1
++     for i in 0..<32:
++         island(8388608) as owner:
++             var data = core.island_make_u8(owner, 8388608)
++             if data[0] != 0u8 || data[8388607] != 0u8:
++                 return 3
++             data[8388607] = 42u8
++             if data[8388607] != 42u8:
++                 return 2
++             if i % 2 == 0:
++                 drop(owner)
++     return 0
+: limit_m1_0.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(-1)
++         let bytes = core.island_make_u16(owner, 0)
++         let count = bytes.len
++         drop(owner)
++         return count - (0)
+: limit_2147483632_0.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(2147483632)
++         let bytes = core.island_make_u16(owner, 0)
++         let count = bytes.len
++         drop(owner)
++         return count - (0)
+: limit_0_0.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(0)
++         let bytes = core.island_make_u16(owner, 0)
++         let count = bytes.len
++         drop(owner)
++         return count - (0)
+: limit_0_1.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(0)
++         let bytes = core.island_make_u16(owner, 1)
++         let count = bytes.len
++         drop(owner)
++         return count - (1)
+: limit_64_m1.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(64)
++         let bytes = core.island_make_u16(owner, -1)
++         let count = bytes.len
++         drop(owner)
++         return count - (-1)
+: limit_9_5.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(9)
++         let bytes = core.island_make_u16(owner, 5)
++         let count = bytes.len
++         drop(owner)
++         return count - (5)
+: limit_10_5.t4
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(10)
++         let bytes = core.island_make_u16(owner, 5)
++         let count = bytes.len
++         drop(owner)
++         return count - (5)
+$ tetra build --no-incremental -O0 --memory-runtime-v2 -o app large.t4
+$ ./limited ./app
+$ tetra run -O0 @/testdata/selfhost/islands.t4
+$ tetra run -O0 @/testdata/selfhost/dynamic_islands.t4
+$ tetra run -O0 @/testdata/selfhost/island_pages.t4
+$ tetra run -O0 @/testdata/selfhost/island_bounds.t4
+? 70
+$ tetra run -O0 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 limit_m1_0.t4
+? 70
+' island_new_invalid\n
+$ tetra run -O0 --memory-runtime-v2 limit_2147483632_0.t4
+? 70
+' island_new_invalid\n
+$ tetra run -O0 --memory-runtime-v2 limit_0_0.t4
+$ tetra run -O0 --memory-runtime-v2 limit_0_1.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 limit_64_m1.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 limit_9_5.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O0 --memory-runtime-v2 limit_10_5.t4
+$ tetra build --no-incremental -O3 --memory-runtime-v2 -o app large.t4
+$ ./limited ./app
+$ tetra run -O3 @/testdata/selfhost/islands.t4
+$ tetra run -O3 @/testdata/selfhost/dynamic_islands.t4
+$ tetra run -O3 @/testdata/selfhost/island_pages.t4
+$ tetra run -O3 @/testdata/selfhost/island_bounds.t4
+? 70
+$ tetra run -O3 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 limit_m1_0.t4
+? 70
+' island_new_invalid\n
+$ tetra run -O3 --memory-runtime-v2 limit_2147483632_0.t4
+? 70
+' island_new_invalid\n
+$ tetra run -O3 --memory-runtime-v2 limit_0_0.t4
+$ tetra run -O3 --memory-runtime-v2 limit_0_1.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 limit_64_m1.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 limit_9_5.t4
+? 70
+' island_resource_exhausted\n
+$ tetra run -O3 --memory-runtime-v2 limit_10_5.t4
+$ tetra run --islands-debug @/examples/cli/memory/islands/islands_double_free.tetra
+? 1
+! cannot use dropped island resource
+$ tetra run --islands-debug --target wasm32-web @/testdata/selfhost/islands.t4
+? 1
+! islands-debug requires
+
+= Actors keep order, capacity and state across threads
+@ compiler/runtime/actorsrt/actor_mailbox_native_linux_amd64_test.go TestActorMailboxNativeV2CapacityPlusOneBackpressure
+@ compiler/runtime/actorsrt/actor_state_native_linux_amd64_test.go TestActorStateNativeV2DropOncePerTerminalReason
+: depth.t4
++ func main() -> Int
++ uses actors:
++     let me = core.self()
++     if core.send(me, 1) != 1 || core.send(me, 2) != 2 || core.send(me, 3) != -2:
++         return 1
++     if core.recv() != 1 || core.send(me, 4) != 4 || core.recv() != 2 || core.recv() != 4:
++         return 2
++     return 0
+: reuse.t4
++ // A slot has a new identity for each of its actors and retires after the last one.
++ func child() -> Int:
++     return 1
++
++ func main() -> Int
++ uses actors, runtime:
++     let first = core.spawn("child")
++     if core.actor_wait(first).reason != 1:
++         return 1
++     var i = 1
++     while i < 65535:
++         let next = core.spawn("child")
++         if next == first || core.actor_wait(next).reason != 1:
++             return 2
++         i += 1
++     if core.send(core.spawn("child"), 9) != -3:
++         return 3
++     return 0
+: affinity.t4
++ // A saved stack stays on its thread through mailbox, yield and timer waits.
++ module affinity
++
++ import lib.sys.linux as linux
++
++ func worker() -> Int
++ uses actors, runtime, io:
++     let thread = linux.syscall0(186u64)
++     let item = core.recv()
++     if item != 42 || thread != linux.syscall0(186u64):
++         return 10
++     var i = 0
++     while i < 64:
++         if core.yield() != 0 || thread != linux.syscall0(186u64):
++             return 11
++         i += 1
++     if core.sleep_ms(1) != 0 || thread != linux.syscall0(186u64):
++         return 12
++     return 0
++
++ func main() -> Int
++ uses actors, runtime:
++     let a = core.spawn("worker")
++     let b = core.spawn("worker")
++     if core.actor_reap(a) == 0 || core.actor_reap(b) == 0:
++         return 1
++     if core.send(a, 42) != 42 || core.send(b, 42) != 42:
++         return 2
++     if core.actor_wait(a).reason != 0 || core.actor_wait(b).reason != 0:
++         return 3
++     if core.actor_reap(b) != 0 || core.actor_reap(b) != 0 || core.send(b, 1) != -4:
++         return 4
++     return 0
+$ tetra run --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 depth.t4
+$ tetra run --actor-limit=2 reuse.t4
+$ tetra run -I @/ affinity.t4
+$ tetra run -I @/ --actor-workers=2 affinity.t4
+$ tetra run -I @/ -O0 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ -O0 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 @/testdata/selfhost/actor_mail.t4
+$ tetra run -I @/ -O0 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 @/testdata/selfhost/actor_mailbox.t4
+$ tetra run -I @/ -O0 --actor-workers=4 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+$ tetra run -I @/ -O0 --actor-workers=1 @/testdata/selfhost/actor_state.t4
+$ tetra run -I @/ -O0 --actor-limit=3 @/testdata/selfhost/actors.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/local_message.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/copied_message.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/actor_results.t4
+$ tetra run -I @/ -O3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ -O3 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 @/testdata/selfhost/actor_mail.t4
+$ tetra run -I @/ -O3 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 @/testdata/selfhost/actor_mailbox.t4
+$ tetra run -I @/ -O3 --actor-workers=4 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+$ tetra run -I @/ -O3 --actor-workers=1 @/testdata/selfhost/actor_state.t4
+$ tetra run -I @/ -O3 --actor-limit=3 @/testdata/selfhost/actors.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/local_message.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/copied_message.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/actor_results.t4
+$ tetra run -I @/ -O3 --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 @/testdata/selfhost/actor_pressure.t4
+$ tetra run -I @/ --deterministic-clock @/examples/actors/actors_decl_spawn.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/actor_sleep_pingpong.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/actors_pingpong.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/actors_tagged_stress.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/system_messages/system_sender_unchanged.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/system_messages/system_poll_timeout_cancel.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/system_messages/system_monitor_down.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/system_messages/system_exit_trap.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/system_messages/system_user_queue_isolation.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/supervision/restart_tree.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/core_actors_smoke.tetra
+? 42
+$ tetra build -I @/ -o rejected @/examples/actors/system_messages/system_forgery_negative.tetra
+? 1
+! actor payload requires a sendable value
+x rejected
+
+= Tasks and futures join, cancel and retire exactly once
+@ compiler/runtime/actorsrt/task_result_transport_test.go TestTaskResultTransportJoinNativeV2
+@ compiler/runtime/buildruntime/execkernel/async_frame_native_linux_amd64_test.go TestAsyncFrameNativeV3ResumeCancelRaceFailsClosed
+: failure.t4
++ enum Failure:
++     case flag(Bool)
++     case payload(Int, Int, Int, Int, Int)
++ func worker() -> Int throws Failure:
++     throw Failure.payload(2, 3, 5, 7, 11)
++ func main() -> Int
++ uses runtime:
++     let job = core.task_spawn_i32_typed<Failure>("worker")
++     return catch core.task_join_i32_typed<Failure>(job):
++     case Failure.flag(value):
++         1
++     case Failure.payload(a, b, c, d, e):
++         a + b + c + d + e - 28
+: select.t4
++ async func echo(n: Int) -> Int:
++     return n
++
++ async func nested() -> Int:
++     return await echo(123)
++
++ async func main() -> Int
++ uses tasks:
++     let scope = core.task_scope_open(-1)
++     let first = core.start_async(scope, nested())
++     let second = core.start_async(scope, echo(321))
++     if core.select(first, second) != 1:
++         return 1
++     let both = core.join_all(first, second)
++     if core.select(first, second) != 0:
++         return 2
++     return core.task_scope_close(scope)
+$ tetra run failure.t4
+$ tetra run --actor-limit=1 --deterministic-clock select.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O0 --actor-limit=1 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O0 --actor-workers=4 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O0 --deterministic-clock --actor-limit=1 @/testdata/selfhost/future_cancel_tree.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/future_retirement.t4
+$ tetra run -I @/ -O0 --actor-limit=2 --deterministic-clock @/testdata/selfhost/task_groups.t4
+$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/threads.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O3 --actor-limit=1 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O3 --actor-workers=4 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ -O3 --deterministic-clock --actor-limit=1 @/testdata/selfhost/future_cancel_tree.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/future_retirement.t4
+$ tetra run -I @/ -O3 --actor-limit=2 --deterministic-clock @/testdata/selfhost/task_groups.t4
+$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/threads.t4
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/deadline_aware_waits_smoke.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/wait_composition_smoke.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/time_sleep_smoke.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_sleep_deadline_smoke.tetra
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_smoke.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_group_lifecycle_smoke.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_bounded_stress.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/core_async_smoke.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/async_smoke.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/async/scoped_future_smoke.tetra
+? 42
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_join_wait_smoke.tetra
+? 5
+$ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_group_cancel_smoke.tetra
+? 1
+
+= Language programs keep their results at every level
+@ compiler/codegen/backend/x64core/collection_optional_element_linux_amd64_test.go TestCollectionOptionalTransportNativeV4
+$ tetra run -I @/ -O0 @/testdata/selfhost/outcomes.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/nested_try.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/optional_chain.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/ranges.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/portable_values.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/initialization.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/array_values.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/inline_records.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/checked_numbers.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/vectors.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/intervals.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/callable_globals.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/generic_closures.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/copy_into.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/closures.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/storage.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/fixed_width.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/raw_slices.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/atomic_heap.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/iteration.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/ownership.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/integers.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/callback.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/alias.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/buffer.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/registers.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/columns.t4
+$ tetra run -I @/ -O0 @/testdata/selfhost/layout.t4
+$ tetra run -I @/ -I @/packages/tetra-surface -I @/packages/tetra-ui -O0 @/testdata/selfhost/motion.t4
+$ tetra run -O0 @/testdata/selfhost/raw_bounds.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/raw_indirect_bounds.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/raw_slice_bounds.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/atomic_alignment.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/atomic_bounds.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/malformed_enum.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/task_contract.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/frame_view_bounds.t4
+? 70
+$ tetra run -O0 @/testdata/selfhost/lane_bounds.t4
+? 70
+$ tetra run -I @/ -O3 @/testdata/selfhost/outcomes.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/nested_try.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/optional_chain.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/ranges.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/portable_values.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/initialization.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/array_values.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/inline_records.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/checked_numbers.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/vectors.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/intervals.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/callable_globals.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/generic_closures.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/copy_into.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/closures.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/storage.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/fixed_width.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/raw_slices.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/atomic_heap.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/iteration.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/ownership.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/integers.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/callback.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/alias.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/buffer.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/registers.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/columns.t4
+$ tetra run -I @/ -O3 @/testdata/selfhost/layout.t4
+$ tetra run -I @/ -I @/packages/tetra-surface -I @/packages/tetra-ui -O3 @/testdata/selfhost/motion.t4
+$ tetra run -O3 @/testdata/selfhost/raw_bounds.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/raw_indirect_bounds.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/raw_slice_bounds.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/atomic_alignment.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/atomic_bounds.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/malformed_enum.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/task_contract.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/frame_view_bounds.t4
+? 70
+$ tetra run -O3 @/testdata/selfhost/lane_bounds.t4
+? 70
+$ tetra run @/testdata/selfhost/collections.t4 -- Tetra
+$ tetra run @/testdata/selfhost/recursive.t4
+" native recursion\n
+$ tetra run @/testdata/selfhost/spans.t4
+" bounded buffers
+$ tetra run @/testdata/selfhost/desktop.t4
+" desktop storage passed\n
+$ tetra run @/testdata/selfhost/target.t4
+" linux-x64\n
+
+= Each invalid program is refused for its own reason and writes nothing
+@ compiler/frontend/syntax/parser_test.go TestParseTopLevelPlannedFeatureDiagnostics
+$ tetra build -o rejected @/testdata/selfhost/invalid_borrow.t4
+? 1
+! overlapping mutable borrow
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_nested_borrow.t4
+? 1
+! overlapping mutable borrow
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_raw_slice.t4
+? 1
+! borrowed slice return
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_frame_mapping.t4
+? 1
+! frame mapping requires a scoped
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_move.t4
+? 1
+! use after move
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_generic.t4
+? 1
+! type mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_callback.t4
+? 1
+! function signature mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_c_callback.t4
+? 1
+! C callback signature mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_guard.t4
+? 1
+! guard else must leave
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_record.t4
+? 1
+! duplicate record field
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_protocol.t4
+? 1
+! protocol result mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_match.t4
+? 1
+! non-exhaustive match
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_tuple.t4
+? 1
+! invalid tuple index
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_forward.t4
+? 1
+! unknown identifier
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_number.t4
+? 1
+! missing exponent
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_cap.t4
+? 1
+! missing uses effect
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_raw_escape.t4
+? 1
+! type mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_raw_use.t4
+? 1
+! use after move
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_island_return.t4
+? 1
+! arena value cannot escape
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_mutable_closure.t4
+? 1
+! mutable capture requires
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_resource_move.t4
+? 1
+! use after move
+x rejected
+$ tetra build -I @/ -o rejected @/testdata/selfhost/invalid_view_send.t4
+? 1
+! cannot send borrowed view
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_unhandled.t4
+? 1
+! throwing call requires try or catch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_propagation.t4
+? 1
+! error does not match
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_effect.t4
+? 1
+! missing uses effect
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_arena.t4
+? 1
+! island capacity exceeded
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_escape.t4
+? 1
+! cannot store an island view
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_suffix.t4src
+? 1
+! unknown integer suffix
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_thread.t4
+? 1
+! shared mutable global
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_capture.t4
+? 1
+! plain scalar arguments
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_record_capture.t4
+? 1
+! plain scalar arguments
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_extension.t4
+? 1
+! type argument does not implement protocol
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_pointer_width.t4
+? 1
+! address-sized integer
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_const_write.t4
+? 1
+! mutable pointer for write
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_volatile.t4
+? 1
+! type mismatch
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_union.t4
+? 1
+! union field access requires unsafe
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_pack.t4
+? 1
+! packed field value does not fit
+x rejected
+$ tetra build -o rejected @/testdata/selfhost/invalid_transparent.t4
+? 1
+! transparent requires exactly one field
+x rejected
+$ tetra build -I @/ -o rejected @/testdata/selfhost/invalid_actor_ref.t4
+? 1
+! raw actor reference requires unsafe
+x rejected
+$ tetra build -I @/ -o rejected @/testdata/selfhost/invalid_async_capture.t4
+? 1
+! shared mutable global storage
+x rejected
+$ tetra prove @/testdata/selfhost/invalid_divisor.t4
+? 1
+! divisor may be zero
+$ tetra run -I @/ --actor-workers=2 @/testdata/selfhost/invalid_actor_capture.t4
+? 1
+! shared mutable global
+= Loops over text literals release them before the program ends
+# The table of the loop has no name. It must not stay live beside other owned values.
+: limited.t4
++ // limited PROGRAM: run it with a 32 MiB address space.
++ module limited
++
++ import lib.sys.linux as linux
++ import link.tool as tool
++ import runtime.host as host
++
++ var limits: [2]u64
++
++ func main() -> Int
++ uses io:
++     host.read_args()
++     limits[0] = 33554432u64
++     limits[1] = 33554432u64
++     unsafe:
++         let rc = linux.syscall4(302u64, 0u64, 9u64, limits.ptr as u64, 0u64)
++         if rc != 0i64:
++             return 1
++     tool.reset()
++     tool.option("", host.argument_view(host.next_arg(0)))
++     return tool.exec(false)
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
+: early.t4
++ func pick(n: Int) -> Int:
++     for name in ["1", "22", "333"]:
++         if name.len == n:
++             return n
++     return 0
++
++ func grow(n: Int) -> []i32
++ uses alloc, mem:
++     var values: []i32 = core.make_i32(n)
++     values[0] = n
++     return values
++
++ func main() -> Int
++ uses alloc, mem:
++     let kept = grow(4)
++     return pick(2) + kept[0]
+: rounds.t4
++ struct Names:
++     first: String
++     second: String
++
++ func made(n: Int) -> String
++ uses alloc, mem:
++     return "value " + "x"
++
++ func pick(n: Int) -> Int:
++     for name in ["1", "22", "333"]:
++         if name.len == n:
++             return n
++     return 0
++
++ func count(rounds: Int) -> Int:
++     var n = 0
++     for i in 0..<rounds:
++         n += pick(i % 5)
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     let names = Names(first: made(1), second: made(22))
++     let many = [made(1), made(22), made(333)]
++     var n = names.second.len
++     for name in many:
++         n += name.len
++     let held = ["a", "bb"]
++     if count(3000000) != 3600000:
++         return 1
++     return n + held[1].len
+$ tetra build --no-incremental -O0 -o early early.t4
+$ ./limited ./early
+? 6
+$ tetra build --no-incremental -O2 -o early early.t4
+$ ./limited ./early
+? 6
+$ tetra build --no-incremental -O0 -o rounds rounds.t4
+$ ./limited ./rounds
+? 30
+$ tetra build --no-incremental -O2 -o rounds rounds.t4
+$ ./limited ./rounds
+? 30
+= Arrays of text literals leave their function and end with their owner
+# An array owns copied elements. A literal element names program text and has no owner.
+: limited.t4
++ // limited PROGRAM: run it with a 32 MiB address space.
++ module limited
++
++ import lib.sys.linux as linux
++ import link.tool as tool
++ import runtime.host as host
++
++ var limits: [2]u64
++
++ func main() -> Int
++ uses io:
++     host.read_args()
++     limits[0] = 33554432u64
++     limits[1] = 33554432u64
++     unsafe:
++         let rc = linux.syscall4(302u64, 0u64, 9u64, limits.ptr as u64, 0u64)
++         if rc != 0i64:
++             return 1
++     tool.reset()
++     tool.option("", host.argument_view(host.next_arg(0)))
++     return tool.exec(false)
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
+: kept.t4
++ typealias Size = fn(Int) -> Int
++ struct Box:
++     names: []String
++     tag: Int
++ func many() -> []String:
++     return ["a", "abc"]
++ func long() -> String uses alloc, mem:
++     return "yyyyy".copy()
++ func maker(k: Int) -> Size uses alloc, mem:
++     let names = many()
++     let box = Box(names: ["zz", long()], tag: k)
++     return fn(n: Int) -> Int:
++         return names[n].len + box.names[n].len
++ func main() -> Int uses alloc, mem:
++     var n = 0
++     for i in 0..<1000:
++         let f = maker(i)
++         n = f(1)
++     return n
+$ tetra build --no-incremental -O0 -o kept kept.t4
+$ ./limited ./kept
+? 8
+$ tetra build --no-incremental -O2 -o kept kept.t4
+$ ./limited ./kept
+? 8
+$ tetra build --no-incremental -O3 -o kept kept.t4
+$ ./limited ./kept
+? 8
+$ tetra build --no-incremental --no-pie -o kept kept.t4
+$ ./limited ./kept
+? 8
+$ tetra build --no-incremental --target linux-x86 -o small kept.t4
+$ ./small
+? 8
+# An element with another owner cannot leave with the array.
+: lent.t4
++ func many(text: String) -> []String:
++     return ["a", text]
++
++ func main() -> Int uses alloc, mem:
++     let text = "abc".copy()
++     let all = many(text)
++     return all[1].len + text.len
+$ tetra check lent.t4
+? 1
+! lent.t4:1:28: '[': borrowed slice return requires '-> borrow []str' or '.copy()'
+: eaten.t4
++ func eat(names: consume []String) -> Int:
++     return names[0].len
++
++ func main() -> Int uses alloc, mem:
++     let text = "abc".copy()
++     return eat([text]) + text.len
+$ tetra check eaten.t4
+? 1
+! eaten.t4:6:16: '[': cannot consume a borrowed slice
+: field.t4
++ struct Box:
++     names: []String
++     tag: Int
++
++ func box() -> Box uses alloc, mem:
++     let text = "abc".copy()
++     return Box(names: ["a", text], tag: 1)
++
++ func main() -> Int uses alloc, mem:
++     return box().tag
+$ tetra check field.t4
+? 1
+! borrowed field cannot escape via aggregate return
+# The same elements can be read while their owner lives.
+: local.t4
++ func main() -> Int uses alloc, mem:
++     let text = "abc".copy()
++     let names = ["ab", text]
++     var n = 0
++     for name in names:
++         n += name.len
++     for name in [text, "a".copy()]:
++         n += name.len
++     return n + text.len
+$ tetra build --no-incremental -o local local.t4
+$ ./limited ./local
+? 12

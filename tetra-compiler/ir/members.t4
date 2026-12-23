@@ -267,7 +267,11 @@ uses io:
         retire_span(ty, depth, data, index, 0)
         ir.patch(empty, ir.pc())
         ir.emit(ir.LOCAL, cell, 0)
-    ir.emit(ir.COLLECTION, ir.RETIRE, 1)
+    if ty == 3:
+        // An element of an array literal can name program text.
+        ir.emit(ir.COLLECTION, ir.RETIRE_TEXT, 1)
+    else:
+        ir.emit(ir.COLLECTION, ir.RETIRE, 1)
     return ir.emit(ir.POP, 0, 0)
 
 func emit(id: Int, ty: Int, offset: Int, mode: Int) -> Int

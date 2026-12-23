@@ -1,10 +1,18 @@
 // Maintenance tool. Find excluded reference tests that may show public behavior.
-// Usage: reference_audit BOOKS SOURCE TESTS
-// BOOKS is the source root with the reference books, SOURCE a checkout with the Go tests
-// and TESTS the output of `git ls-files '*_test.go'`. Go sources are only read as text.
+// Usage: reference_audit TREE SOURCE FILES [SOURCE FILES]
+// TREE is the source root with the reference books, SOURCE a checkout with the Go tests
+// and FILES the output of `git ls-files '*.go'` there. A second pair adds tests that exist
+// only in another revision. Go sources are only read as text.
 // A test is a lead if its body, or a helper of its package, runs a command, starts a
-// program, calls the public build API or holds a Tetra program. Each lead needs a written
-// decision (`reviewed:`). A remark that the test inspects a Go value is not enough.
+// program, names cli/cmd/tetra, calls the public build API or holds a Tetra program. A remark
+// in the book that the test inspects a Go value is not enough. Each lead needs a proof:
+// - Its package is outside the imports of cli/cmd/tetra, so no command contains it, it does not
+//   reach the command or the build API, and its decision in the book is `reviewed:`.
+// - exclusions.entries explains it:
+//     = why the observation is private          & suite title that shows its public result
+//     - why it has no public result             ^ symbol that no source below cli/ names
+//     < file|text that settles it               : package/, file or file with test names
+//   The most specific pattern decides. Every pattern, link and quotation must be valid.
 module reference_audit
 
 import driver.lines as lines
@@ -40,6 +48,21 @@ var flagged: Int
 var open: Int
 var bare: Int
 var program: Int
+var launcher: Int
+var api: [2097152]Bool
+var driven: Bool
+var outside: Int
+var explained: Int
+var inside: [2097152]Bool
+var importer: [65536]Int
+var imported: [65536]Int
+var imports: Int
+var symbols: [64]Int
+var hidden: Int
+var pattern: [2097152]Bool
+var used: [2097152]Bool
+var patterns: [4096]Int
+var rules: Int
 var command: Int
 var timed: Int
 var shared: Int
@@ -50,12 +73,15 @@ uses io:
         return host.fail(message)
     return 0
 
-func argument(index: Int) -> Int
-uses io:
+func argument_place(index: Int) -> Int:
     var place = host.next_arg(0)
     for i in 0..<index:
         place = host.next_arg(place)
-    return s.intern(host.argument_view(place))
+    return place
+
+func argument(index: Int) -> Int
+uses io:
+    return s.intern(host.argument_view(argument_place(index)))
 
 func until(data: w.View, from: Int, end: Int, byte: Int) -> Int:
     var i = from
@@ -100,13 +126,14 @@ uses io:
     need(n > 0 && n < w.capacity(buffer), "missing, empty or oversized input")
     return w.view(buffer, 0, n)
 
-func mark(list: borrow String) -> Int
+func mark(list: borrow String, calls: Bool) -> Int
 uses io:
     let text = w.text_view(list)
     var i = 0
     while i < text.len:
         let end = until(text, i, text.len, 32)
         public0[s.intern(paths.slice(text, i, end))] = true
+        api[s.intern(paths.slice(text, i, end))] = calls
         i = end + 1
     return 0
 
@@ -203,6 +230,10 @@ uses io:
                     stamp[program] = funcs
                     edges[edge] = program
                     edge += 1
+                if c != 47 && find(text, i, next, "cli/cmd/tetra") >= 0 && stamp[launcher] != funcs:
+                    stamp[launcher] = funcs
+                    edges[edge] = launcher
+                    edge += 1
                 i = next
             else if letter(c) && c > 57:
                 let begin = i
@@ -233,6 +264,8 @@ uses io:
 func reach(dir: Int, start: Int) -> Int
 uses io:
     turn += 1
+    driven = false
+    var strong = 0
     var size = 0
     var f = head[pair(dir, start)]
     while f != 0:
@@ -249,10 +282,11 @@ uses io:
         for e in first[here]..<last[here]:
             let word = edges[e]
             if public0[word]:
-                let hit = s.join(names[here], " -> ", word)
-                if word != program:
-                    return hit
-                weak = hit
+                driven = driven || api[word]
+                if word != program && strong == 0:
+                    strong = s.join(names[here], " -> ", word)
+                else if word == program && weak == 0:
+                    weak = s.join(names[here], " -> ", word)
             if !named[word]:
                 continue
             var g = head[pair(dir, word)]
@@ -265,6 +299,8 @@ uses io:
                     size += 1
                 g = twin[g]
         i += 1
+    if strong != 0:
+        return strong
     return weak
 
 func row() -> Int
@@ -286,6 +322,184 @@ func skip() -> Int:
     while at + 1 < data.len && w.view_byte(data, at) == 43 && w.view_byte(data, at + 1) == 32:
         at = lines.end(data, at) + 1
     return at
+
+// Record which packages of this module a source file imports.
+func packages(path: Int, root: Int) -> Int
+uses io:
+    let text = load(paths.join(root, path), buffer)
+    let stop = find(text, 0, text.len, "\nfunc ")
+    var i = 0
+    while i >= 0:
+        i = find(text, i, text.len, "\"tetra_language/")
+        if i < 0 || stop >= 0 && i > stop:
+            break
+        let end = until(text, i + 1, text.len, 34)
+        need(imports < 65536, "too many imports")
+        importer[imports] = paths.parent(path)
+        imported[imports] = s.intern(paths.slice(text, i + 16, end))
+        imports += 1
+        i = end
+    return imports
+
+func close() -> Int
+uses io:
+    inside[s.literal("cli/cmd/tetra")] = true
+    var count = 1
+    var more = true
+    while more:
+        more = false
+        for i in 0..<imports:
+            if inside[importer[i]] && !inside[imported[i]]:
+                inside[imported[i]] = true
+                count += 1
+                more = true
+    return count
+
+// No source of the command line may name a symbol that a rule calls private.
+func names_symbol(path: Int, root: Int) -> Int
+uses io:
+    if !lines.prefix(s.text(path), "cli/"):
+        return 0
+    let text = load(paths.join(root, path), buffer)
+    var i = 0
+    while i < text.len:
+        let next = opaque(text, i)
+        if next > i:
+            i = next
+        else if letter(w.view_byte(text, i)):
+            let begin = i
+            while letter(w.view_byte(text, i)):
+                i += 1
+            for k in 0..<hidden:
+                if s.text(symbols[k]).len == i - begin &&
+                   bin.compare(s.text(symbols[k]), paths.slice(text, begin, i)) == 0:
+                    line(s.join(path, " names ", symbols[k]))
+                    need(false, "the command line names a symbol that a rule calls private")
+        else:
+            i += 1
+    return 0
+
+func proven(path: Int, subject: Int, hit: Int, reviewed: Bool) -> Bool
+uses io:
+    if hit <= 0:
+        return false
+    let dir = paths.parent(path)
+    if !inside[dir] && !driven && reviewed:
+        outside += 1
+        return true
+    for id in [pair(path, subject), path, s.join(dir, "", s.literal("/"))]:
+        if pattern[id]:
+            used[id] = true
+            explained += 1
+            return true
+    return false
+
+func covers(id: Int) -> Int
+uses io:
+    need(!pattern[id] && rules < 4096, "repeated pattern in exclusions.entries")
+    pattern[id] = true
+    patterns[rules] = id
+    rules += 1
+    return rules
+
+// Titles of the native suites and of the public obligations.
+func titled(tree: Int, link: w.View) -> Bool
+uses io:
+    let gap = until(link, 0, link.len, 32)
+    let suite = s.intern(paths.slice(link, 0, gap))
+    let title = s.intern(paths.slice(link, gap + 1, link.len))
+    var name = "testdata/selfhost/suites.entries"
+    var row0 = s.join(s.literal("PASS"), " ", title)
+    var scope = true
+    if s.is(suite, "native_obligations"):
+        name = "testdata/selfhost/obligations.entries"
+        row0 = s.join(s.literal("="), " ", title)
+    else:
+        scope = false
+    let text = s.text(paths.bounded(paths.join(tree, s.literal(name)), 8388608))
+    var i = 0
+    while i < text.len:
+        let end = lines.end(text, i)
+        let here = paths.slice(text, i, end)
+        if w.view_byte(text, i) == 58 && !s.is(suite, "native_obligations"):
+            scope = bin.compare(paths.slice(text, i + 1, end), s.text(suite)) == 0
+        if scope && bin.compare(here, s.text(row0)) == 0:
+            return true
+        i = end + 1
+    return false
+
+func quoted_in(text: w.View, part: w.View) -> Bool:
+    var i = 0
+    while i + part.len <= text.len:
+        if bin.compare(paths.slice(text, i, i + part.len), part) == 0:
+            return true
+        i += 1
+    return false
+
+func rule(tree: Int) -> Int
+uses io:
+    let file = paths.join(tree, s.literal("testdata/selfhost/exclusions.entries"))
+    data = s.text(paths.bounded(file, 8388608))
+    at = 0
+    var ready = 0
+    while at < data.len:
+        let kind = w.view_byte(data, at)
+        let whole = s.text(row())
+        if kind == 10:
+            continue
+        need(whole.len > 1 && w.view_byte(whole, 0) == 32, "invalid row in exclusions.entries")
+        let rest = paths.slice(whole, 1, whole.len)
+        if kind == 61:
+            need(ready == 0 || ready == 7, "incomplete rule in exclusions.entries")
+            ready = 1
+        else if kind == 38:
+            need(titled(tree, rest), "a rule names no native test")
+            ready |= 2
+        else if kind == 45:
+            ready |= 2
+        else if kind == 94:
+            need(hidden < 64, "too many symbols in exclusions.entries")
+            symbols[hidden] = s.intern(rest)
+            hidden += 1
+        else if kind == 60:
+            let gap = until(rest, 0, rest.len, 124)
+            let quoted = s.intern(paths.slice(rest, 0, gap))
+            let source0 = s.text(paths.bounded(paths.join(tree, quoted), 8388608))
+            need(gap + 1 < rest.len &&
+                quoted_in(source0, paths.slice(rest, gap + 1, rest.len)),
+                "a quotation is not in its file")
+        else if kind == 58:
+            let gap = until(rest, 0, rest.len, 32)
+            let place = s.intern(paths.slice(rest, 0, gap))
+            if gap == rest.len:
+                covers(place)
+            var j = gap + 1
+            while j < rest.len:
+                let stop = until(rest, j, rest.len, 32)
+                covers(pair(place, s.intern(paths.slice(rest, j, stop))))
+                j = stop + 1
+            ready |= 4
+        else:
+            need(false, "invalid row in exclusions.entries")
+    return need(ready == 7, "incomplete rule in exclusions.entries")
+
+func scan(index: Int, tests: Bool) -> Int
+uses io:
+    let root = paths.absolute(argument(index))
+    let list = s.text(paths.bounded(argument(index + 1), 8388608))
+    var i = 0
+    while i < list.len:
+        let end = lines.end(list, i)
+        let path = s.intern(paths.slice(list, i, end))
+        if files.ends(s.text(path), "_test.go"):
+            if tests:
+                source(path, root)
+        else if tests:
+            packages(path, root)
+        else:
+            names_symbol(path, root)
+        i = end + 1
+    return 0
 
 func book(file: Int, tree: Int) -> Int
 uses io:
@@ -324,7 +538,7 @@ uses io:
                 if hit != 0:
                     flagged += 1
                     let why = s.text(note)
-                    if find(why, 0, why.len, " reviewed: ") < 0:
+                    if !proven(path, subject, hit, find(why, 0, why.len, " reviewed: ") >= 0):
                         open += 1
                         if hit < 0:
                             hit = s.literal("no source")
@@ -343,28 +557,34 @@ uses io:
     s.start()
     host.read_args()
     let tree = paths.absolute(argument(0))
-    let root = paths.absolute(argument(1))
     buffer = w.allocate(33554432)
     program = s.literal("@program")
     shared = s.literal("compiler/tests/testkit")
     public0[program] = true
     command = s.literal("Command")
     timed = s.literal("CommandContext")
-    mark("runCLI runCLIWithDeps RunCLI runCLIForTest runTetra buildTetra")
-    mark("Build BuildFile BuildFileWithStats BuildFileWithStatsOpt BuildFileWithOptions")
-    mark("CheckFile CheckProgram CheckFileProgram CheckFileSemanticProgram")
-    mark("CheckWorld CheckWorldOpt")
-    mark("RunNative RunBinary runBinary runBinaryCombined RunBinaryCombined runBinaryProcess")
-    mark("NativeCombinedOutput NativeCombinedOutputContext RunRetryLaunch RunStdio")
-    mark("RunCommandContinuingEvidenceStops NewIncrementalBuildSession BuildNativeExecutable")
-    mark("FormatSource GenerateAPIDocs GenerateAPIDocsFromSource LinkObjectPaths")
-    mark("GenerateInterfaceFile GenerateInterfaceFromSource DiagnosticFromError")
-    let list = s.text(paths.bounded(argument(2), 8388608))
-    var i = 0
-    while i < list.len:
-        let end = lines.end(list, i)
-        source(s.intern(paths.slice(list, i, end)), root)
-        i = end + 1
+    launcher = s.literal("cli/cmd/tetra")
+    public0[launcher] = true
+    api[launcher] = true
+    mark("runCLI runCLIWithDeps RunCLI runCLIForTest runTetra buildTetra", true)
+    mark("Build BuildFile BuildFileWithStats BuildFileWithStatsOpt BuildFileWithOptions", true)
+    mark("CheckFile CheckProgram CheckFileProgram CheckFileSemanticProgram", true)
+    mark("CheckWorld CheckWorldOpt", true)
+    mark("RunNative RunBinary runBinary runBinaryCombined RunBinaryCombined", false)
+    mark("runBinaryProcess NativeCombinedOutput NativeCombinedOutputContext", false)
+    mark("RunRetryLaunch RunStdio RunCommandContinuingEvidenceStops", false)
+    mark("NewIncrementalBuildSession BuildNativeExecutable", true)
+    mark("FormatSource GenerateAPIDocs GenerateAPIDocsFromSource LinkObjectPaths", true)
+    mark("GenerateInterfaceFile GenerateInterfaceFromSource DiagnosticFromError", true)
+    rule(tree)
+    scan(1, true)
+    var pairs = 1
+    if s.text(argument(3)).len != 0:
+        scan(3, true)
+        pairs = 2
+    let commands = close()
+    for i in 0..<pairs:
+        scan(1 + i * 2, false)
     for name in ["1", "2", "3", "4", "5", "6"]:
         let folder = s.literal("testdata/selfhost/reference/book-")
         let file = s.join(folder, name, s.literal(".entries"))
@@ -372,7 +592,14 @@ uses io:
     value("functions", funcs)
     value("excluded tests", total)
     value("without source", bare)
+    value("packages of the command", commands)
     value("leads to public behavior", flagged)
+    value("leads outside the command", outside)
+    value("leads with an explained public result", explained)
     value("leads without a decision", open)
+    for i in 0..<rules:
+        if !used[patterns[i]]:
+            line(s.join(s.literal("UNUSED"), " ", patterns[i]))
+            open += 1
     need(funcs > 0 && total > 0 && open == 0, "excluded tests need a decision")
     return 0
