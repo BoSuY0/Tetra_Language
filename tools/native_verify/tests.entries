@@ -26,6 +26,7 @@ suite native_contracts
     pass all 140 target rows in both JSON modes and stress rejection
 
 suite native_reports
+    groups quick
     groups native-ci
     limit 1800
     pass doctor, scheduler probes and target metadata
@@ -51,6 +52,7 @@ suite native_projects
     pass 457 ELF executions and 159 cross-module diagnostic assertions
 
 suite native_public
+    groups quick
     groups native-ci
     limit 1800
     pass Wasm loaders, x32 ELF, web package identity and native sidecar
@@ -67,18 +69,21 @@ suite native_studio
     pass Studio desktop window, keyboard, accessibility, clipboard and close
 
 suite native_fixtures
+    groups quick
     groups native-ci
     limit 1800
     pass six legacy manifests, lock digest and generated NeedMap
     pass source and Capsule check, build, execution and test discovery
 
 suite native_products
+    groups quick
     groups native-ci
     limit 1800
     pass deterministic web metadata and native shell events
     pass negative length, assets, paint and accessibility; Surface and PE adapters
 
 suite native_examples
+    groups quick
     groups native-ci
     limit 1800
     pass 19 benchmark examples
@@ -92,11 +97,13 @@ suite native_sources
     pass one and two linked library objects
 
 suite backend_blocks
+    groups quick
     groups native-ci
     limit 1800
     pass paired identity, 20% faster and 20% slower with clustered delays
 
 suite backend_incremental
+    groups quick
     groups native-ci
     limit 1800
     pass same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP
@@ -105,21 +112,25 @@ suite backend_incremental
     pass declaration moves, calls, branch fixups, transitive generic, async and move
 
 suite backend_default_cache
+    groups quick
     groups native-ci
     limit 1800
     pass private project cache, clean flag, collision, damage, fallback and writers
 
 suite backend_project_cache
+    groups quick
     groups native-ci
     limit 1800
     pass private project cache, clean flag, collision, damage, fallback and writers
 
 suite backend_check_cache
+    groups quick
     groups native-ci
     limit 1800
     pass isolated check cache, changes, diagnostics, recovery, flags and writers
 
 suite backend_output
+    groups quick
     groups native-ci
     limit 1800
     pass durable output, permissions, races, interrupted, short write and sync errors
@@ -155,6 +166,7 @@ suite backend_packages
     pass two offline locks, deterministic patch, three refusals, 3 runs x 4 policies
 
 suite backend_editor
+    groups quick
     groups native-ci
     limit 1800
     link ssl crypto
@@ -180,16 +192,19 @@ suite backend_controls
     pass matched allocation profiles, four remote checkpoints, three drains
 
 suite native_numbers
+    groups quick
     groups native-ci
     limit 1800
     pass 705 elementary functions and 151 decimal conversions
 
 suite native_unicode
+    groups quick
     groups native-ci
     limit 1800
     pass 91707 bidi, 19338 line-break and 766 grapheme rows
 
 suite native_toon
+    groups quick
     groups native-ci
     limit 1800
     pass 176 decoded, 33 refused and 118 encoded upstream TOON fixtures
@@ -200,6 +215,7 @@ suite native_obligations
     pass public obligations with exact inputs, commands and observations
 
 suite native_actor_net
+    groups quick
     groups native-ci
     limit 1800
     link ssl crypto
@@ -225,6 +241,7 @@ suite native_corpus
     pass 6135 checks and 6135 builds against reviewed outcomes
 
 suite native_coverage
+    groups quick
     groups native-ci
     limit 1800
     pass coverage integrity: 15458 declarations and 28414 nested results
@@ -617,11 +634,13 @@ family case
     arg seed={seed}
 
 book outcomes
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book imports
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
@@ -634,41 +653,49 @@ book literals
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book actor_lifetimes
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book capabilities
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book heap_views
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book patterns
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book specialization
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book surface_turns
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book text_literals
+    groups quick
     groups self-check language
     limit 180
     arg seed={seed}
 
 book bounds
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -682,26 +709,31 @@ book managed
     covers testdata/selfhost/lifetime_cases
 
 book scalar
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book optimization
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book scalar_traps
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book scopes
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book lifetimes
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -709,32 +741,38 @@ book lifetimes
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book actor_capacity
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book code_models
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     covers testdata/selfhost/code_models.t4
 
 book columns
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book docs
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book execution
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book island_guard
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -750,16 +788,19 @@ book history
     arg seed={seed}
 
 book inspect
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
 
 book workspace
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
 
 book publish
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -767,12 +808,14 @@ book publish
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book hub
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
     needs curl openssl
 
 book registry
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -781,11 +824,13 @@ book registry
     covers testdata/selfhost/file_server.t4
 
 book eco
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
 
 book mesh
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -808,6 +853,7 @@ book maintenance
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book project
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -815,29 +861,34 @@ book project
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book command_flags
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book assembly
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs cc
 
 book ffi
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs cc llvm-objdump ld64.lld
 
 book ilp32
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs clang ld.lld
 
 book actor_packets
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -845,6 +896,7 @@ book actor_packets
     covers testdata/selfhost/actor_packets.t4
 
 book packets
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -859,6 +911,7 @@ book spans
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book wasm_traps
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -866,6 +919,7 @@ book wasm_traps
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book units
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -873,23 +927,27 @@ book units
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book todex_run
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
     needs bwrap openssl
 
 book watch
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
 
 book interfaces
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
     arg edit={program:testdata/selfhost/interface_edit.t4}
 
 book profile
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -911,6 +969,7 @@ book dev
     covers testdata/selfhost/dev_present.t4 testdata/selfhost/dev_probe.t4
 
 book usage
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -922,29 +981,34 @@ book tooling
     needs jq
 
 book web_latency
+    groups quick
     groups self-check web
     limit 180
     arg seed={seed}
     needs jq
 
 book discovery
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs jq
 
 book memory_runtime
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     covers testdata/selfhost/memory_runtime.t4.in
 
 book lsp
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
 
 book ui
+    groups quick
     groups self-check web
     limit 180
     arg seed={seed}
@@ -959,18 +1023,21 @@ book render
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book telemetry
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs jq
 
 book reports
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs jq
 
 book surface
+    groups quick
     groups self-check web
     limit 180
     arg seed={seed}
@@ -992,17 +1059,20 @@ book measurement
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book contracts
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book privacy
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     arg broker={program:testdata/selfhost/broker_object.t4}
 
 book reactor
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -1010,21 +1080,25 @@ book reactor
     arg live={program:testdata/selfhost/live_probe.t4}
 
 book faults
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book descriptors
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book editor
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
 
 book workloads
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -1032,6 +1106,7 @@ book workloads
     covers testdata/selfhost/bench_peer.t4
 
 book object_link
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -1039,6 +1114,7 @@ book object_link
     covers testdata/selfhost/object_probe.t4
 
 book history_transport
+    groups quick
     groups self-check packages
     limit 180
     arg seed={seed}
@@ -1046,12 +1122,14 @@ book history_transport
     covers testdata/selfhost/pack_server.t4
 
 book samples
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs objdump
 
 book actors
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
@@ -1068,16 +1146,24 @@ book targets
     groups self-check web
     limit 180
     arg seed={seed}
-    needs node jq chromium
+    needs jq chromium
     arg page={program:testdata/selfhost/web_probe.t4}
 
+book wasi
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs /usr/bin/node
+
 book formats
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}
     needs llvm-readobj llvm-objdump
 
 book refusals
+    groups quick
     groups self-check native
     limit 180
     arg seed={seed}

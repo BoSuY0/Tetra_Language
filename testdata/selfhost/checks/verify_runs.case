@@ -133,6 +133,17 @@ T 1 passed
 T ok      nap
 T 1 passed
 T : passed
+= a reader that leaves early does not stop the run
+. checkout
+. table
+: session
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ $verify run quick nap rest --jobs=1 | head -n 1
++ $verify show last
+$ /usr/bin/bash session {verify} {dir}
+T : passed
+T pass  rest
 = two runs of one checkout at once use separate copies
 . checkout
 . table

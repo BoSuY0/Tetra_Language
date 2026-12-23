@@ -195,7 +195,9 @@ uses io:
 // Receive SIGHUP, SIGINT, SIGTERM and optionally SIGCHLD through a descriptor.
 func signal_file(set: i64) -> Int
 uses io:
-    signal_mask(set)
+    // A reader that leaves early, such as head, must not end the run with SIGPIPE.
+    signal_mask(set | 4096i64)
+    clone[0] = set
     unsafe:
         return linux.syscall4(289u64, -1i64 as u64, clone.ptr as u64, 8u64, 0x80800u64) as Int
 

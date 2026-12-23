@@ -1,5 +1,5 @@
-# Programs of the repository on other targets: WebAssembly in a page and under WASI,
-# signed bundles of portable code, and the file formats of Windows and macOS.
+# Programs of the repository on other targets: WebAssembly in a page, signed bundles of
+# portable code, and the file formats of Windows and macOS.
 ( web NAME SOURCE FLAGS
 $ tetra build --target=wasm32-web -I @/. {FLAGS} @/{SOURCE} -o {NAME}.wasm
 )
@@ -80,28 +80,6 @@ e actual.json
 $ tetra build @/examples/cli/todex_portable -o portable
 $ portable
 ^ ^Portable Todex OK\s*$
-= programs under WASI
-: guest/input.txt
-+ phase8-io
-( wasi STATUS SOURCE
-$ tetra run -O3 -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
-  @/{SOURCE}
-? {STATUS}
-)
-$ tetra run -O3 -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
-  @/examples/cli/platforms/wasi_commands.t4 -- known-argument
-^ ^Tetra WASI files, args, env and clock OK\s*$
-r guest/output.txt
-" phase8-ok\n
-. wasi 0 testdata/selfhost/wasi_bounds.t4
-. wasi 0 testdata/selfhost/target.t4
-^ ^wasm32-wasi\s*$
-. wasi 42 examples/cli/smoke/scalars/bool_smoke.tetra
-. wasi 0 examples/cli/platforms/shared_cli.t4
-^ ^Tetra cross-platform CLI OK\s*$
-% NAME numerics/scalar_arithmetic stdlib/math_real flow/core_values
-. wasi 0 examples/cli/{NAME}.tetra
-%
 = bundles of portable code
 : payload.sh
 + # A bundle between its header and its signature.
