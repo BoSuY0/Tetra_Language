@@ -1,0 +1,215 @@
+// The proofs of the supervisor: several workers behind one listener, a crash under
+// traffic, growing pauses between restarts and a stop that reaches the whole group.
+module drivers.workers
+
+import drivers.fixture as fx
+import drivers.load as load
+import drivers.raw as plug
+import drivers.stand as stand
+import drivers.web as web
+import lib.core.net.poll as clock
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+const WORKERS: Int = 4
+
+func options() -> stand.Options:
+    var o = stand.options()
+    o.workers = WORKERS
+    o.upstream = false
+    o.log = true
+    return o
+
+func wait_children(s: inout stand.Stand, count: Int, ms: Int) -> Bool
+uses io:
+    let until = clock.now_ms(s.f.scratch) + ms as i64
+    while clock.now_ms(s.f.scratch) < until:
+        if fx.children(proc.pid(s.service)) == count:
+            return true
+        fx.pause(s.f.scratch, 2)
+    return false
+
+func kill(pid: Int, signal: Int) -> void
+uses io:
+    // Zero and negative numbers would address whole groups of processes.
+    if pid < 2:
+        return
+    linux.syscall2(62u64, pid as u64, signal as u64)
+
+// The next exit report of the supervisor. Other lines on standard error do not count.
+func pause_of_exit(s: inout stand.Stand, signal: Int) -> i64
+uses io:
+    while true:
+        let size = web.line(proc.stderr(s.service), s.out)
+        if size < 0:
+            return -1i64
+        if web.has(s.out, size, "\"worker_exit\""):
+            if web.number_after(s.out, size, "\"signal\":") != signal as i64:
+                return -2i64
+            return web.number_after(s.out, size, "\"restart_ms\":")
+    return -1i64
+
+func plain(s: inout stand.Stand, count: Int) -> Int
+uses alloc, io, link, mem:
+    var good = 0
+    for i in 0..<count:
+        if stand.status_of(s, "/plain") == 200:
+            good += 1
+    return good
+
+// Many connections at once.
+func take(all: borrow w.Buffer, index: Int) -> plug.Raw:
+    let size = sizeof(plug.Raw) as Int
+    unsafe:
+        let at = w.read_ptr(all, index * size, size) as *const plug.Raw
+        return at.read()
+
+func put(all: inout w.Buffer, index: Int, c: plug.Raw) -> void:
+    let size = sizeof(plug.Raw) as Int
+    unsafe:
+        let at = w.write_ptr(all, index * size, size) as *mut plug.Raw
+        at.write(c)
+
+func open_all(s: borrow stand.Stand, count: Int, target: borrow String) -> w.Buffer
+uses alloc, io, mem:
+    var all = w.allocate(count * sizeof(plug.Raw) as Int)
+    let text = "GET " + target + " HTTP/1.1\r\nHost: x\r\n\r\n"
+    for i in 0..<count:
+        var c = plug.open(s.port)
+        plug.send(c, text)
+        put(all, i, c)
+    return all
+
+// Wait for every answer. Return the number of answers with status 200.
+func answered(all: inout w.Buffer, count: Int, ms: Int) -> Int
+uses io:
+    var good = 0
+    for i in 0..<count:
+        var c = take(all, i)
+        if plug.read(c, "HTTP/1.1 200", ms):
+            good += 1
+        put(all, i, c)
+    return good
+
+func close_all(all: inout w.Buffer, count: Int) -> void
+uses io:
+    for i in 0..<count:
+        var c = take(all, i)
+        plug.close(c)
+    w.close(all)
+
+func sharing(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var all = open_all(s, 64, "/plain")
+    let good = answered(all, 64, 3000)
+    fx.pause(s.f.scratch, 1200)
+    var least = 64i64
+    var sum = 0i64
+    for i in 0..<WORKERS:
+        let name = load.number("tetra_connections{worker=\"", i) + "\"} "
+        let open = stand.metric(s, name)
+        fx.note("  connections of a worker", open)
+        sum += open
+        if open < least:
+            least = open
+    var proof = good == 64 && sum >= 64i64 && least > 0i64
+    stand.check(s, proof, "four workers share one listener")
+    proof = stand.metric(s, "tetra_ready{worker=\"3\"} ") == 1i64
+    stand.check(s, proof, "one metrics page covers every worker")
+    close_all(all, 64)
+
+func crash(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let parent = proc.pid(s.service)
+    var all = open_all(s, 40, "/nap/500")
+    fx.pause(s.f.scratch, 200)
+    let victim = fx.child(parent, 0)
+    kill(victim, 9)
+    var proof = plain(s, 100) == 100
+    stand.check(s, proof, "100 new requests succeed right after a worker is killed")
+    let good = answered(all, 40, 3000)
+    close_all(all, 40)
+    fx.note("  of 40 requests in progress, answered", good as i64)
+    stand.check(s, good >= 20 && good < 40, "only the requests of that worker are lost")
+    var pause = pause_of_exit(s, 9)
+    proof = pause == 100i64 && wait_children(s, WORKERS, 2000)
+    stand.check(s, proof, "the worker is replaced after 100 ms")
+    var least = 100i64
+    proof = true
+    for i in 0..<4:
+        if !proof:
+            break
+        // The newest child is the replacement.
+        let begin = clock.now_ms(s.f.scratch)
+        kill(fx.child(parent, WORKERS - 1), 9)
+        pause = pause_of_exit(s, 9)
+        proof = proof && pause == least * 2i64 && wait_children(s, WORKERS, 10000)
+        let took = clock.now_ms(s.f.scratch) - begin
+        fx.note("  restart took ms", took)
+        proof = proof && took >= pause
+        least = pause
+    stand.check(s, proof, "each further crash doubles the pause")
+
+func blackout(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let parent = proc.pid(s.service)
+    for i in 0..<WORKERS:
+        kill(fx.child(parent, i), 9)
+    let begin = clock.now_ms(s.f.scratch)
+    var all = open_all(s, 40, "/plain")
+    let good = answered(all, 40, 10000)
+    fx.note("  no worker was alive for ms", clock.now_ms(s.f.scratch) - begin)
+    close_all(all, 40)
+    var proof = good == 40
+    stand.check(s, proof, "connections made without any worker wait and are answered")
+    proof = wait_children(s, WORKERS, 10000) && stand.ready(s, 200, 5000)
+    stand.check(s, proof, "all four workers return")
+    // Two sessions for each worker and one that the driver itself keeps.
+    let sessions = "SELECT count(*) FROM pg_stat_activity
+        WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()"
+    proof = fx.until(s.f, sessions, "9", 5000)
+    let size = fx.scalar(s.f.sql, sessions, s.out)
+    fx.note("  database sessions", web.number_after(s.out, size, ""))
+    stand.check(s, proof, "killed workers leave no database session behind")
+
+func group_stop(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let parent = proc.pid(s.service)
+    var all = open_all(s, 40, "/nap/700")
+    fx.pause(s.f.scratch, 200)
+    // A process manager may signal the whole group and not the parent alone.
+    for i in 0..<WORKERS:
+        kill(fx.child(parent, i), 15)
+    kill(parent, 15)
+    let good = answered(all, 40, 3000)
+    close_all(all, 40)
+    stand.check(s, good == 40, "a group stop finishes every running request")
+    let proof = fx.stopped(s.service, 0, 0, 5000)
+    stand.check(s, proof, "the parent exits with status 0")
+
+func orphans(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = stand.start(s, "../probe", options()) && wait_children(s, WORKERS, 2000)
+    let parent = proc.pid(s.service)
+    let one = fx.child(parent, 0)
+    kill(parent, 9)
+    proc.wait(s.service)
+    fx.pause(s.f.scratch, 500)
+    proof = proof && fx.measure(one, "status", "VmRSS:") < 0i64
+    stand.check(s, proof, "workers do not outlive a killed parent")
+    proc.close_stdout(s.service)
+    proc.close_stderr(s.service)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var s = stand.open("../peer")
+    var proof = s.failed == 0 && fx.statement(s.f.sql, "CREATE TABLE ran (payload text)") &&
+        stand.start(s, "../probe", options()) && wait_children(s, WORKERS, 2000)
+    if stand.check(s, proof, "the parent starts four workers"):
+        sharing(s)
+        crash(s)
+        blackout(s)
+        group_stop(s)
+        orphans(s)
+    return stand.close(s)

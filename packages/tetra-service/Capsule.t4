@@ -1,0 +1,9 @@
+manifest "tetra.capsule.v1"
+capsule TetraService:
+    id "tetra://packages/tetra-service"
+    version "0.1.0"
+    source "."
+    target "linux-x64"
+    permission "io"
+    permission "runtime"
+    permission "link"

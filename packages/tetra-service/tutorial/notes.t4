@@ -1,0 +1,45 @@
+// The service of the README tutorial.
+module tutorial.notes
+
+import service.error as error
+import service.host as svc
+
+struct Work:
+    title: svc.Text
+
+typealias Exchange = svc.Exchange
+typealias Next = svc.Next<Work>
+
+func fresh() -> Work:
+    return Work(title: svc.Text(at: 0, length: -1))
+
+func hello(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let name = try svc.path(x, "name")
+    svc.open_object(x, "")
+    svc.field(x, "hello", name)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+func create(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let input = try svc.object(x)
+    w.title = try svc.member_string(x, input, "title", 1, 200)
+    svc.bind(x, w.title)
+    return svc.query(x, "INSERT INTO notes (title) VALUES ($1) RETURNING id", 1, created)
+
+func created(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.internal)
+    let id = svc.cell_long(x, 0)
+    svc.open_object(x, "")
+    svc.field_long(x, "id", id)
+    svc.field(x, "title", w.title)
+    svc.close_object(x)
+    return svc.send<Work>(x, 201)
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var app = svc.service(fresh())
+    svc.get(app, "/hello/{name}", hello)
+    svc.post(app, "/notes", create)
+    svc.body_limit(app, 2048)
+    return svc.run(app)

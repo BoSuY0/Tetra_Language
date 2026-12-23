@@ -1,0 +1,101 @@
+// A bounded in-memory queue of background jobs, and scheduled jobs.
+module service.host
+
+const JOB_BYTES: Int = 1024
+const JOB_HEAD: Int = 24
+const JOB_PAYLOAD: Int = 1000
+
+// The ring starts with its read position, count, capacity and refused total.
+func open_jobs(capacity: Int) -> wire.Buffer
+uses io:
+    var ring = wire.allocate(JOB_BYTES * (capacity + 1))
+    wire.put_u32be(ring, 8, capacity as u32)
+    return ring
+
+func queued_jobs(ring: borrow wire.Buffer) -> Int:
+    return wire.u32be_at(ring, 4) as Int
+
+func refused_jobs(ring: borrow wire.Buffer) -> Int:
+    return wire.u32be_at(ring, 12) as Int
+
+func push_job(ring: inout wire.Buffer, job: Int, from: borrow wire.Buffer, payload: Text) -> Bool:
+    let count = queued_jobs(ring)
+    let capacity = wire.u32be_at(ring, 8) as Int
+    if job < 0 || count >= capacity || payload.length > JOB_PAYLOAD:
+        wire.put_u32be(ring, 12, (refused_jobs(ring) + 1) as u32)
+        return false
+    let slot = (wire.u32be_at(ring, 0) as Int + count) % capacity
+    let at = JOB_BYTES * (slot + 1)
+    var size = payload.length
+    if size < 0:
+        size = 0
+    wire.put_u32be(ring, at, job as u32)
+    wire.put_u32be(ring, at + 4, size as u32)
+    wire.copy(ring, at + JOB_HEAD, from, payload.at, size)
+    wire.put_u32be(ring, 4, (count + 1) as u32)
+    return true
+
+// Queue the jobs that are due. A job that still runs skips its turn.
+func schedule<W>(h: inout Host<W>) -> void:
+    if h.index != 0:
+        return
+    for i in 0..<h.app.job_count:
+        var job = job_at(h.app, i)
+        if job.every_ms > 0 && !job.busy && h.now >= job.due:
+            job.due = h.now + job.every_ms as i64
+            if push_job(h.jobs, i, h.work, Text(at: 0, length: 0)):
+                job.busy = true
+            set_job(h.app, i, job)
+
+func start_jobs<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    while h.spare_jobs > 0 && queued_jobs(h.jobs) > 0:
+        let area = h.c.clients + h.c.requests
+        let slot = take_spare(h, area, h.spare_jobs)
+        var f = load(h, slot)
+        if !fresh_flow(h, f):
+            return
+        let count = queued_jobs(h.jobs)
+        let capacity = wire.u32be_at(h.jobs, 8) as Int
+        let first = wire.u32be_at(h.jobs, 0) as Int
+        let at = JOB_BYTES * (first + 1)
+        let number = wire.u32be_at(h.jobs, at) as Int
+        let size = wire.u32be_at(h.jobs, at + 4) as Int
+        wire.put_u32be(h.jobs, 0, ((first + 1) % capacity) as u32)
+        wire.put_u32be(h.jobs, 4, (count - 1) as u32)
+        if number >= h.app.job_count:
+            continue
+        var job = job_at(h.app, number)
+        if job.running && job.every_ms > 0:
+            job.again = true
+            set_job(h.app, number, job)
+            continue
+        h.spare_jobs -= 1
+        job.busy = true
+        job.running = true
+        set_job(h.app, number, job)
+        // Offset zero means "no record" in the arena, so a payload starts after it.
+        f.x.used = 8
+        let start = reserve(f.x, size)
+        if start >= 0:
+            wire.copy(f.x.arena, start, h.jobs, at + JOB_HEAD, size)
+        f.x.body = Text(at: 8, length: size)
+        f.x.trace = trace.child(trace.empty(), h.work)
+        f.job = number
+        f.until = h.now + h.c.request_ms as i64
+        let run = job.run
+        f.next = chain(HALT, run)
+        drive(h, f, slot, cap)
+
+func end_job<W>(h: inout Host<W>, f: borrow Flow<W>, code: Int) -> void:
+    if code == 200:
+        h.jobs_done += 1i64
+    else:
+        h.jobs_failed += 1i64
+    var job = job_at(h.app, f.job)
+    job.running = false
+    job.busy = job.again
+    if job.again && !push_job(h.jobs, f.job, h.work, Text(at: 0, length: 0)):
+        job.busy = false
+    job.again = false
+    set_job(h.app, f.job, job)

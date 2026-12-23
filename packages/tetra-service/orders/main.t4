@@ -1,0 +1,22 @@
+// The reference order service. Configure it with SERVICE_ variables; see README.md.
+module orders.main
+
+import orders.access as access
+import orders.create as create
+import orders.order as order
+import orders.outbox as outbox
+import orders.read as read
+import service.host as svc
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    var app = svc.service(order.fresh())
+    svc.before(app, access.authenticate)
+    svc.post(app, "/orders", create.create)
+    svc.body_limit(app, 4096)
+    svc.get(app, "/orders", read.page)
+    svc.get(app, "/orders/{id}", read.one)
+    svc.get(app, "/orders.csv", read.export)
+    svc.deadline(app, 60000)
+    svc.every(app, 500, outbox.deliver)
+    return svc.run(app)

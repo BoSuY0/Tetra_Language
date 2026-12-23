@@ -1,0 +1,40 @@
+// The tables of the order service. A migration tool or a test driver applies them. The
+// role settings bound a session that lost its client: PostgreSQL stops its statement
+// and releases its row locks.
+module orders.schema
+
+pub const COUNT: Int = 7
+
+pub func statement(index: Int) -> String:
+    if index == 0:
+        return "ALTER ROLE CURRENT_USER SET client_connection_check_interval = '250ms'"
+    if index == 1:
+        return "ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = '15s'"
+    if index == 2:
+        return "CREATE TABLE sessions (
+            token_hash text PRIMARY KEY,
+            user_id int NOT NULL,
+            expires_at timestamptz NOT NULL)"
+    if index == 3:
+        return "CREATE TABLE stock (
+            sku text PRIMARY KEY,
+            available int NOT NULL CHECK (available >= 0),
+            price_cents bigint NOT NULL)"
+    if index == 4:
+        return "CREATE TABLE orders (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            user_id int NOT NULL,
+            request_key text NOT NULL,
+            sku text NOT NULL REFERENCES stock,
+            quantity int NOT NULL,
+            total_cents bigint NOT NULL,
+            state text NOT NULL DEFAULT 'accepted',
+            UNIQUE (user_id, request_key))"
+    if index == 5:
+        return "CREATE TABLE outbox (
+            order_id bigint PRIMARY KEY REFERENCES orders,
+            body text NOT NULL,
+            attempts int NOT NULL DEFAULT 0,
+            due_at timestamptz NOT NULL,
+            delivered_at timestamptz)"
+    return "CREATE INDEX outbox_due ON outbox (due_at) WHERE delivered_at IS NULL"

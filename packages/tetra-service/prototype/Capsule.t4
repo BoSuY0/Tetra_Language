@@ -1,0 +1,11 @@
+manifest "tetra.capsule.v1"
+capsule TetraServicePrototype:
+    id "tetra://packages/tetra-service/prototype"
+    version "0.1.0"
+    entry "tasks.t4"
+    source "."
+    target "linux-x64"
+    permission "io"
+    permission "runtime"
+    permission "actors"
+    permission "link"

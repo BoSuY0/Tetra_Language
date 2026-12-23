@@ -1,0 +1,156 @@
+// The operations a step can return. Each takes the step that continues with the result.
+module service.host
+
+func halt<W>(x: inout Exchange, w: inout W) -> Next<W> throws error.Error:
+    return last<W>(HALT)
+
+func last<W>(op: Int) -> Next<W>:
+    return Next<W>(op: op, then: halt, failed: halt, guarded: false)
+
+func chain<W>(
+    op: Int,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return Next<W>(op: op, then: then, failed: halt, guarded: false)
+
+// Handle a failure of this one operation instead of ending the request. A failed
+// statement also ends its transaction, so begin again before more transactional work.
+pub func otherwise<W>(
+    next: Next<W>,
+    run: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return Next<W>(op: next.op, then: next.then, failed: run, guarded: true)
+
+// Continue at once with another step. Use it to share the tail of two paths.
+pub func jump<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.first = 0
+    return chain(SLEEP, then)
+
+// Middleware only: go on with the next middleware or the handler.
+pub func forward<W>(x: inout Exchange) -> Next<W>:
+    return last<W>(FORWARD)
+
+// Lease one database session and open a transaction. Whatever ends the request before
+// commit, including a disconnect or a deadline, rolls it back.
+pub func begin<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return chain(BEGIN, then)
+
+// Run one statement with the bound parameters and collect at most max_rows rows. More
+// rows are an error. Outside a transaction it uses a session for this statement only.
+// Never build SQL from input: bind it.
+pub func query<W>(
+    x: inout Exchange,
+    sql: borrow String,
+    max_rows: Int,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.argument = literal(x, sql)
+    x.first = max_rows
+    return chain(QUERY, then)
+
+pub func commit<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return chain(COMMIT, then)
+
+pub func rollback<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return chain(ROLLBACK, then)
+
+// Continue after a delay. Other requests run meanwhile.
+pub func sleep<W>(
+    x: inout Exchange,
+    ms: Int,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.first = ms
+    if ms < 0:
+        x.broken = msg.INVALID
+    return chain(SLEEP, then)
+
+// Give the next fetch or submit less time than the request has left, so that a step
+// can still act on a peer that does not answer.
+pub func within(x: inout Exchange, ms: Int) -> void:
+    x.budget = ms
+    if ms < 1:
+        x.broken = msg.INVALID
+
+// GET a target such as "/stock/7" from the configured upstream 1 to 4. The next step
+// reads answer_status and answer_body. Not allowed while a transaction is open.
+pub func fetch<W>(
+    x: inout Exchange,
+    upstream: Int,
+    target: Text,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.first = upstream
+    x.second = 0
+    x.argument = target
+    return chain(FETCH, then)
+
+// POST the JSON written so far to an upstream. It is never retried, so an unclear
+// result fails as upstream_failed. Give the peer an operation key.
+pub func submit<W>(
+    x: inout Exchange,
+    upstream: Int,
+    target: Text,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.first = upstream
+    x.second = 1
+    x.argument = target
+    return chain(FETCH, then)
+
+// Streaming routes only: wait for the next part of the request body. Finish reading
+// before the response starts; the HTTP session cannot do both at once.
+pub func receive<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return chain(RECEIVE, then)
+
+// Send the written text as the complete response.
+pub func send<W>(x: inout Exchange, status: Int) -> Next<W>:
+    x.status = status
+    return last<W>(SEND)
+
+// Start a response of unknown length. The next step writes a part and calls flush.
+pub func stream<W>(
+    x: inout Exchange,
+    status: Int,
+    media_type: borrow String,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    x.status = status
+    media(x, media_type)
+    return chain(STREAM, then)
+
+// Send the written text as one part. The next step runs when the client took it.
+pub func flush<W>(
+    x: inout Exchange,
+    then: fn(inout Exchange, inout W) -> Next<W> throws error.Error
+) -> Next<W>:
+    return chain(FLUSH, then)
+
+// Send the rest and end a streamed response.
+pub func finish<W>(x: inout Exchange) -> Next<W>:
+    return last<W>(FINISH)
+
+// End a background job successfully.
+pub func done<W>(x: inout Exchange) -> Next<W>:
+    return last<W>(DONE)
+
+// Queue a background job with a small payload. False means that the queue is full or the
+// payload exceeds 1000 bytes. Jobs live in memory: for work that must survive a crash,
+// insert an outbox row in the same transaction and let a scheduled job deliver it.
+pub func enqueue(x: inout Exchange, job: Int, payload: Text) -> Bool:
+    return push_job(x.jobs, job, x.arena, payload)

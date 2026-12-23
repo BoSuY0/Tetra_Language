@@ -1,0 +1,590 @@
+// Validated service configuration. Every variable starts with SERVICE_. An unknown
+// name, a malformed value or an impossible combination stops startup. A diagnostic
+// names the variable and the rule, never the value. Secrets come only from files.
+module service.config
+
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Text:
+    pub at: Int
+    pub length: Int
+
+pub struct Upstream:
+    pub used: Bool
+    pub secure: Bool
+    pub host: Text
+    pub authority: Text
+    pub port: Int
+    pub address: Text
+    pub ca: Text
+    pub token_file: Text
+    pub connections: Int
+
+pub struct Config:
+    text: wire.Buffer
+    used: Int
+    pub listen: net.SocketAddr
+    pub listen_text: Text
+    pub database: Bool
+    pub db_host: Text
+    pub db_port: Int
+    pub db_name: Text
+    pub db_user: Text
+    pub db_ca: Text
+    pub db_tls_name: Text
+    pub db_password_file: Text
+    pub db_pool: Int
+    pub db_connect_ms: Int
+    pub pool_wait_ms: Int
+    pub clients: Int
+    pub requests: Int
+    pub head_bytes: Int
+    pub body_bytes: Int
+    pub stream_bytes: Int
+    pub reply_bytes: Int
+    pub arena_bytes: Int
+    pub request_ms: Int
+    pub idle_ms: Int
+    pub drain_ms: Int
+    pub workers: Int
+    pub job_slots: Int
+    pub job_queue: Int
+    pub memory_kib: Int
+    pub up1: Upstream
+    pub up2: Upstream
+    pub up3: Upstream
+    pub up4: Upstream
+
+pub const OK: Int = 0
+pub const UNKNOWN: Int = 1
+pub const NOT_A_NUMBER: Int = 2
+pub const OUT_OF_RANGE: Int = 3
+pub const NOT_AN_ADDRESS: Int = 4
+pub const EMPTY: Int = 5
+pub const TOO_LONG: Int = 6
+pub const REQUIRED: Int = 7
+pub const CONFLICT: Int = 8
+pub const NOT_A_URL: Int = 9
+pub const UNREADABLE: Int = 10
+pub const NOT_PRIVATE: Int = 11
+pub const DUPLICATE: Int = 12
+const TEXT_BYTES: Int = 8192
+const PREFIX: String = "SERVICE_"
+
+func no_text() -> Text:
+    return Text(at: 0, length: 0)
+
+func no_upstream() -> Upstream:
+    return Upstream(
+        used: false,
+        secure: true,
+        host: no_text(),
+        authority: no_text(),
+        port: 0,
+        address: no_text(),
+        ca: no_text(),
+        token_file: no_text(),
+        connections: 8
+    )
+
+// Working defaults for a service without a database. Naming SERVICE_DB_HOST enables one.
+pub func defaults() -> Config
+uses io:
+    return Config(
+        text: wire.allocate(TEXT_BYTES),
+        used: 0,
+        listen: net.loopback4(8080),
+        listen_text: no_text(),
+        database: false,
+        db_host: no_text(),
+        db_port: 5432,
+        db_name: no_text(),
+        db_user: no_text(),
+        db_ca: no_text(),
+        db_tls_name: no_text(),
+        db_password_file: no_text(),
+        db_pool: 4,
+        db_connect_ms: 3000,
+        pool_wait_ms: 1000,
+        clients: 256,
+        requests: 128,
+        head_bytes: 8192,
+        body_bytes: 65536,
+        stream_bytes: 67108864,
+        reply_bytes: 65536,
+        arena_bytes: 65536,
+        request_ms: 10000,
+        idle_ms: 30000,
+        drain_ms: 10000,
+        workers: 1,
+        job_slots: 2,
+        job_queue: 64,
+        memory_kib: 524288,
+        up1: no_upstream(),
+        up2: no_upstream(),
+        up3: no_upstream(),
+        up4: no_upstream()
+    )
+
+pub func close(c: inout Config) -> void
+uses io:
+    wire.close(c.text)
+
+pub func view(c: borrow Config, text: Text) -> wire.View:
+    return wire.view(c.text, text.at, text.length)
+
+// Include the final NUL that system and TLS interfaces need.
+pub func terminated(c: borrow Config, text: Text) -> wire.View:
+    return wire.view(c.text, text.at, text.length + 1)
+
+pub func same(v: wire.View, text: borrow String) -> Bool:
+    if v.len != text.len:
+        return false
+    for i in 0..<v.len:
+        if wire.view_byte(v, i) != text[i] as Int:
+            return false
+    return true
+
+// Copy one value. A negative length carries the reason for a refusal.
+func keep(c: inout Config, value: wire.View, maximum: Int) -> Text:
+    if value.len < 1:
+        return Text(at: 0, length: -EMPTY)
+    if value.len > maximum || !wire.no_nul(value) || c.used + value.len + 1 > TEXT_BYTES:
+        return Text(at: 0, length: -TOO_LONG)
+    wire.put_view(c.text, c.used, value)
+    wire.put_byte(c.text, c.used + value.len, 0u8)
+    let kept = Text(at: c.used, length: value.len)
+    c.used += value.len + 1
+    return kept
+
+func assign(slot: inout Text, text: Text) -> Int:
+    if text.length < 0:
+        return -text.length
+    slot = text
+    return OK
+
+pub func number(value: wire.View, low: Int, high: Int, out: inout Int) -> Int:
+    if value.len < 1 || value.len > 10:
+        return NOT_A_NUMBER
+    var total = 0i64
+    for i in 0..<value.len:
+        let digit = wire.view_byte(value, i) - 48
+        if digit < 0 || digit > 9:
+            return NOT_A_NUMBER
+        total = total * 10i64 + digit as i64
+    if total < low as i64 || total > high as i64:
+        return OUT_OF_RANGE
+    out = total as Int
+    return OK
+
+func part(value: wire.View, from: Int, to: Int) -> wire.View:
+    if from < 0 || to < from || to > value.len:
+        return wire.View(data: value.data, len: -1)
+    unsafe:
+        return wire.View(data: value.data.offset(from as isize), len: to - from)
+
+func last(value: wire.View, byte: Int) -> Int:
+    var i = value.len - 1
+    while i >= 0 && wire.view_byte(value, i) != byte:
+        i -= 1
+    return i
+
+// Parse a dotted IPv4 literal in host byte order.
+pub func quad(value: wire.View, out: inout u32) -> Bool:
+    var total = 0u32
+    var parts = 0
+    var from = 0
+    for i in 0..<(value.len + 1):
+        if i == value.len || wire.view_byte(value, i) == 46:
+            var octet = 0
+            if number(part(value, from, i), 0, 255, octet) != OK:
+                return false
+            total = total << 8 | octet as u32
+            parts += 1
+            from = i + 1
+    out = total
+    return parts == 4
+
+// Accept IPv4:port and the literals [::1]:port and [::]:port. Names never bind.
+pub func address(value: wire.View, out: inout net.SocketAddr) -> Int:
+    let colon = last(value, 58)
+    var port = 0
+    if colon < 1 || number(part(value, colon + 1, value.len), 0, 65535, port) != OK:
+        return NOT_AN_ADDRESS
+    let host = part(value, 0, colon)
+    if same(host, "[::1]"):
+        out = net.loopback6(port)
+        return OK
+    if same(host, "[::]"):
+        out = net.ipv6(0u64, 0u64, port, 0u32)
+        return OK
+    var bits = 0u32
+    if !quad(host, bits):
+        return NOT_AN_ADDRESS
+    out = net.ipv4(bits, port)
+    return OK
+
+func begins(value: wire.View, text: borrow String) -> Bool:
+    return value.len >= text.len && same(part(value, 0, text.len), text)
+
+// Accept only scheme://host[:port] with no credentials, path or query.
+func url(c: inout Config, up: inout Upstream, value: wire.View) -> Int:
+    var from = 7
+    up.secure = false
+    up.port = 80
+    if begins(value, "https://"):
+        from = 8
+        up.secure = true
+        up.port = 443
+    else if !begins(value, "http://"):
+        return NOT_A_URL
+    let authority = part(value, from, value.len)
+    for i in 0..<authority.len:
+        let b = wire.view_byte(authority, i)
+        let letter = b >= 97 && b <= 122 || b >= 48 && b <= 57
+        if !letter && b != 45 && b != 46 && b != 58:
+            return NOT_A_URL
+    let colon = last(authority, 58)
+    var host = authority
+    if colon >= 0:
+        host = part(authority, 0, colon)
+        if number(part(authority, colon + 1, authority.len), 1, 65535, up.port) != OK:
+            return NOT_A_URL
+    if host.len < 1 || last(host, 58) >= 0:
+        return NOT_A_URL
+    up.used = true
+    let origin = keep(c, authority, 260)
+    let status = assign(up.authority, origin)
+    if status != OK:
+        return status
+    let kept = keep(c, host, 253)
+    return assign(up.host, kept)
+
+func upstream(c: inout Config, up: inout Upstream, name: wire.View, value: wire.View) -> Int:
+    if same(name, "URL"):
+        return url(c, up, value)
+    if same(name, "ADDRESS"):
+        var checked = net.loopback4(0)
+        let status = address(value, checked)
+        if status != OK:
+            return status
+        let kept = keep(c, value, 64)
+        return assign(up.address, kept)
+    if same(name, "CA"):
+        let kept = keep(c, value, 1024)
+        return assign(up.ca, kept)
+    if same(name, "TOKEN_FILE"):
+        let kept = keep(c, value, 1024)
+        return assign(up.token_file, kept)
+    if same(name, "CONNECTIONS"):
+        return number(value, 1, 64, up.connections)
+    return UNKNOWN
+
+func upstream_variable(c: inout Config, name: wire.View, value: wire.View) -> Int:
+    let tail = part(name, 10, name.len)
+    let digit = wire.view_byte(name, 8)
+    if wire.view_byte(name, 9) != 95 || digit < 49 || digit > 52:
+        return UNKNOWN
+    var status = OK
+    if digit == 49:
+        var up = c.up1
+        status = upstream(c, up, tail, value)
+        c.up1 = up
+    else if digit == 50:
+        var up = c.up2
+        status = upstream(c, up, tail, value)
+        c.up2 = up
+    else if digit == 51:
+        var up = c.up3
+        status = upstream(c, up, tail, value)
+        c.up3 = up
+    else:
+        var up = c.up4
+        status = upstream(c, up, tail, value)
+        c.up4 = up
+    return status
+
+func database_variable(c: inout Config, name: wire.View, value: wire.View) -> Int:
+    if same(name, "HOST"):
+        c.database = true
+        let kept = keep(c, value, 253)
+        return assign(c.db_host, kept)
+    if same(name, "PORT"):
+        return number(value, 1, 65535, c.db_port)
+    if same(name, "NAME"):
+        let kept = keep(c, value, 63)
+        return assign(c.db_name, kept)
+    if same(name, "USER"):
+        let kept = keep(c, value, 63)
+        return assign(c.db_user, kept)
+    if same(name, "CA"):
+        let kept = keep(c, value, 1024)
+        return assign(c.db_ca, kept)
+    if same(name, "TLS_NAME"):
+        let kept = keep(c, value, 253)
+        return assign(c.db_tls_name, kept)
+    if same(name, "PASSWORD_FILE"):
+        let kept = keep(c, value, 1024)
+        return assign(c.db_password_file, kept)
+    if same(name, "POOL"):
+        return number(value, 1, 64, c.db_pool)
+    if same(name, "CONNECT_MS"):
+        return number(value, 50, 60000, c.db_connect_ms)
+    if same(name, "WAIT_MS"):
+        return number(value, 1, 60000, c.pool_wait_ms)
+    return UNKNOWN
+
+// Apply one variable. The name excludes the SERVICE_ prefix. Later values win.
+pub func apply(c: inout Config, name: wire.View, value: wire.View) -> Int:
+    if begins(name, "DB_"):
+        return database_variable(c, part(name, 3, name.len), value)
+    if begins(name, "UPSTREAM"):
+        return upstream_variable(c, name, value)
+    if same(name, "LISTEN"):
+        let status = address(value, c.listen)
+        if status != OK:
+            return status
+        let kept = keep(c, value, 64)
+        return assign(c.listen_text, kept)
+    if same(name, "CLIENTS"):
+        return number(value, 1, 16384, c.clients)
+    if same(name, "REQUESTS"):
+        return number(value, 1, 4096, c.requests)
+    if same(name, "HEAD_BYTES"):
+        return number(value, 1024, 65536, c.head_bytes)
+    if same(name, "BODY_BYTES"):
+        return number(value, 1024, 8388608, c.body_bytes)
+    if same(name, "STREAM_BYTES"):
+        return number(value, 1024, 2147483647, c.stream_bytes)
+    if same(name, "REPLY_BYTES"):
+        return number(value, 1024, 8388608, c.reply_bytes)
+    if same(name, "ARENA_BYTES"):
+        return number(value, 1024, 8388608, c.arena_bytes)
+    if same(name, "REQUEST_MS"):
+        return number(value, 10, 600000, c.request_ms)
+    if same(name, "IDLE_MS"):
+        return number(value, 10, 600000, c.idle_ms)
+    if same(name, "DRAIN_MS"):
+        return number(value, 0, 600000, c.drain_ms)
+    if same(name, "WORKERS"):
+        return number(value, 1, 64, c.workers)
+    if same(name, "JOB_SLOTS"):
+        return number(value, 0, 64, c.job_slots)
+    if same(name, "JOB_QUEUE"):
+        return number(value, 1, 65536, c.job_queue)
+    if same(name, "MEMORY_KIB"):
+        return number(value, 16384, 268435456, c.memory_kib)
+    return UNKNOWN
+
+// Sizes that follow from the limits. Buffers cost memory only where a request writes.
+const FRAME_LIMIT: Int = 8388608
+const POOL_FRAMES: i64 = 268435456i64
+
+// A buffered body, the path and the texts of one request.
+pub func arena_bytes(c: borrow Config) -> Int:
+    return c.body_bytes + c.head_bytes + c.arena_bytes
+
+// Sixteen bytes for each JSON value.
+pub func token_bytes(c: borrow Config) -> Int:
+    return max(16384, max(c.body_bytes, c.reply_bytes))
+
+func capped(bytes: Int) -> Int:
+    if bytes > FRAME_LIMIT:
+        return FRAME_LIMIT
+    return bytes
+
+// The parameters of one statement, and one message to or from the database.
+pub func bind_bytes(c: borrow Config) -> Int:
+    return capped(c.body_bytes + 65536)
+
+pub func frame_bytes(c: borrow Config) -> Int:
+    return capped(c.body_bytes + 131072)
+
+func missing(c: borrow Config, up: Upstream) -> Bool:
+    let named = up.address.length + up.ca.length + up.token_file.length > 0
+    return named && !up.used
+
+// Name the first broken rule, or return an empty string.
+pub func conflict(c: borrow Config) -> String:
+    if c.database:
+        if c.db_name.length == 0:
+            return "SERVICE_DB_NAME is required with SERVICE_DB_HOST"
+        if c.db_user.length == 0:
+            return "SERVICE_DB_USER is required with SERVICE_DB_HOST"
+        if c.db_password_file.length == 0:
+            return "SERVICE_DB_PASSWORD_FILE is required with SERVICE_DB_HOST"
+        if c.pool_wait_ms > c.request_ms:
+            return "SERVICE_DB_WAIT_MS must not exceed SERVICE_REQUEST_MS"
+        if c.db_pool * c.workers > 1024:
+            return "SERVICE_DB_POOL times SERVICE_WORKERS must not exceed 1024"
+        if c.db_pool as i64 * frame_bytes(c) as i64 > POOL_FRAMES:
+            return "SERVICE_DB_POOL sessions with SERVICE_BODY_BYTES exceed 256 MiB"
+    let loose = c.db_name.length + c.db_user.length + c.db_ca.length + c.db_tls_name.length +
+        c.db_password_file.length
+    if !c.database && loose > 0:
+        return "SERVICE_DB_HOST is required with other SERVICE_DB variables"
+    // The connections in excess carry health checks while every request slot is busy.
+    if c.requests >= c.clients:
+        return "SERVICE_REQUESTS must be less than SERVICE_CLIENTS"
+    if c.stream_bytes < c.body_bytes:
+        return "SERVICE_STREAM_BYTES must not be less than SERVICE_BODY_BYTES"
+    let active = c.requests as i64 + c.job_slots as i64
+    let each = arena_bytes(c) as i64 + c.reply_bytes as i64 + token_bytes(c) as i64 +
+        bind_bytes(c) as i64
+    if active * each / 1024i64 > c.memory_kib as i64:
+        return "SERVICE_REQUESTS with these buffer limits exceeds SERVICE_MEMORY_KIB"
+    if missing(c, c.up1) || missing(c, c.up2) || missing(c, c.up3) || missing(c, c.up4):
+        return "SERVICE_UPSTREAM<n>_URL is required with other SERVICE_UPSTREAM<n> variables"
+    return ""
+
+pub func reason(status: Int) -> String:
+    if status == UNKNOWN:
+        return "unknown variable"
+    if status == NOT_A_NUMBER:
+        return "expected a decimal number"
+    if status == OUT_OF_RANGE:
+        return "number out of range"
+    if status == NOT_AN_ADDRESS:
+        return "expected IPv4:PORT, [::1]:PORT or [::]:PORT"
+    if status == EMPTY:
+        return "value is empty"
+    if status == TOO_LONG:
+        return "value is too long"
+    if status == NOT_A_URL:
+        return "expected http://host[:port] or https://host[:port]"
+    if status == UNREADABLE:
+        return "cannot read the file"
+    if status == NOT_PRIVATE:
+        return "the file must not be accessible to group or others"
+    return "invalid value"
+
+pub func complain(name: wire.View, why: borrow String) -> void
+uses io:
+    var line = wire.allocate(1024)
+    let head = "config: "
+    wire.put_text(line, 0, head)
+    var end = head.len
+    var shown = name.len
+    if shown > 128:
+        shown = 128
+    if shown > 0:
+        wire.put_view(line, end, part(name, 0, shown))
+        wire.put_text(line, end + shown, ": ")
+        end += shown + 2
+    wire.put_text(line, end, why)
+    wire.put_text(line, end + why.len, "\n")
+    let size = end + why.len + 1
+    linux.write(2i64, wire.read_ptr(line, 0, size), size as usize)
+    wire.close(line)
+
+// Read the process environment as the kernel received it, so misspelled names are seen.
+pub func from_environment(c: inout Config) -> Bool
+uses io:
+    var data = wire.allocate(1048576)
+    let path = wire.text_view("/proc/self/environ\x00")
+    let size = contents(path, data)
+    defer:
+        // A misplaced secret may be among the unknown variables.
+        wire.clear(data, 0, max(size, 0))
+        wire.close(data)
+    if size < 0 || c.text.status != 0:
+        complain(wire.text_view(""), "cannot read the environment")
+        return false
+    var ok = true
+    var from = 0
+    var inherited = 0
+    for i in 0..<size:
+        if wire.byte_at(data, i) == 0:
+            let entry = wire.view(data, from, i - from)
+            from = i + 1
+            if begins(entry, PREFIX):
+                var equals = 8
+                while equals < entry.len && wire.view_byte(entry, equals) != 61:
+                    equals += 1
+                if internal(part(entry, 8, equals)):
+                    inherited += 1
+                    continue
+                let status = apply(c, part(entry, 8, equals), part(entry, equals + 1, entry.len))
+                if status != OK:
+                    complain(part(entry, 0, equals), reason(status))
+                    ok = false
+    // The supervisor sets all four of them for its workers and nobody else sets any.
+    if inherited != 0 && (inherited != 4 || c.workers == 1):
+        complain(wire.text_view(""), "SERVICE_WORKER_ variables are reserved")
+        ok = false
+    if ok:
+        let broken = conflict(c)
+        if broken.len > 0:
+            complain(wire.text_view(""), broken)
+            ok = false
+    return ok
+
+func max(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+// The supervisor passes these to its workers. They are not configuration.
+func internal(name: wire.View) -> Bool:
+    return same(name, "WORKER_INDEX") || same(name, "WORKER_SHARED") ||
+        same(name, "WORKER_LISTENER") || same(name, "WORKER_LEASH")
+
+// True for one word of visible ASCII, which is safe inside a header.
+pub func visible(value: wire.View) -> Bool:
+    for i in 0..<value.len:
+        let b = wire.view_byte(value, i)
+        if b < 33 || b > 126:
+            return false
+    return value.len > 0
+
+pub func contents(path: wire.View, out: inout wire.Buffer) -> Int
+uses io:
+    let fd = linux.openat(-100i64, path.data, linux.O_CLOEXEC as u64, 0u32)
+    if fd < 0i64:
+        return fd as Int
+    var size = 0
+    let capacity = wire.capacity(out)
+    while size < capacity:
+        let room = capacity - size
+        let got = linux.read(fd, wire.write_ptr(out, size, room), room as usize)
+        if got == 0i64:
+            break
+        if got < 0i64 && got != -linux.EINTR as i64:
+            linux.close(fd)
+            return got as Int
+        if got > 0i64:
+            size += got as Int
+    linux.close(fd)
+    if size == capacity:
+        return -7
+    return size
+
+// Read a secret of 1 to 1024 bytes from a file that only its owner can access.
+// Strip one final line break. Return the length or a negative configuration status.
+pub func secret(c: borrow Config, path: Text, out: inout wire.Buffer) -> Int
+uses io:
+    let file = terminated(c, path)
+    var info = wire.allocate(256)
+    defer:
+        wire.close(info)
+    // newfstatat follows a link, as orchestrators mount secrets through one. The mode
+    // of the final file decides.
+    var status = -1i64
+    unsafe:
+        let out0 = wire.write_ptr(info, 0, 144) as u64
+        status = linux.syscall4(262u64, 0xffffff9cu64, file.data as u64, out0, 0u64)
+    if status != 0i64:
+        return -UNREADABLE
+    let mode = wire.byte_at(info, 24) | wire.byte_at(info, 25) << 8
+    if mode & 0xf000 != 0x8000:
+        return -UNREADABLE
+    if mode & 63 != 0:
+        return -NOT_PRIVATE
+    var size = contents(file, out)
+    if size > 0 && wire.byte_at(out, size - 1) == 10:
+        size -= 1
+    if size < 1 || size > 1024:
+        return -UNREADABLE
+    return size

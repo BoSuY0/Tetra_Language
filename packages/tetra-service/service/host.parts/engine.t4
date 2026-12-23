@@ -1,0 +1,416 @@
+// The owner of all requests. A flow is one admitted request or job. Its record lives in
+// a table; it is copied out, driven until it has to wait, and copied back.
+module service.host
+
+const FREE: Int = 0
+const RUNNING: Int = 1
+const READING: Int = 2
+const LEASING: Int = 3
+const BEGINNING: Int = 4
+const QUERYING: Int = 5
+const COMMITTING: Int = 6
+const REVERTING: Int = 7
+const SLEEPING: Int = 8
+const QUEUED: Int = 9
+const CALLING: Int = 10
+const RECEIVING: Int = 11
+const SENDING: Int = 12
+const FLUSHING: Int = 13
+const RECONNECTING: Int = 14
+
+const IDLE: Int = 1
+const ACTIVE: Int = 2
+const REPLYING: Int = 3
+const LINGERING: Int = 4
+
+const TURN: Int = 32
+const TICK_MS: Int = 250
+const LEASE_SLACK_MS: Int = 2000
+const PART_BYTES: Int = 16384
+const KEEP_BYTES: Int = 131072
+const KEEP_TOKENS: Int = 8192
+// The HTTP encoder takes 128 headers in all.
+const MAX_HEADERS: Int = 100
+
+func far() -> i64:
+    return 4000000000000000i64
+
+func min(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+func sooner(a: i64, b: i64) -> i64:
+    if a < b:
+        return a
+    return b
+
+func load<W>(h: borrow Host<W>, index: Int) -> Flow<W>:
+    let size = sizeof(Flow<W>) as Int
+    unsafe:
+        let at = wire.read_ptr(h.flows, index * size, size) as *const Flow<W>
+        return at.read()
+
+func save<W>(h: inout Host<W>, index: Int, flow: Flow<W>) -> void:
+    let size = sizeof(Flow<W>) as Int
+    unsafe:
+        let at = wire.write_ptr(h.flows, index * size, size) as *mut Flow<W>
+        at.write(flow)
+
+func load_conn<W>(h: borrow Host<W>, index: Int) -> Conn:
+    let size = sizeof(Conn) as Int
+    unsafe:
+        let at = wire.read_ptr(h.conns, index * size, size) as *const Conn
+        return at.read()
+
+func save_conn<W>(h: inout Host<W>, index: Int, conn: Conn) -> void:
+    let size = sizeof(Conn) as Int
+    unsafe:
+        let at = wire.write_ptr(h.conns, index * size, size) as *mut Conn
+        at.write(conn)
+
+// Slots of the event set: connections, then flows, then the listener and the clock.
+func flow_slot<W>(h: borrow Host<W>, index: Int) -> Int:
+    return h.c.clients + index
+
+func listen_slot<W>(h: borrow Host<W>) -> Int:
+    return h.c.clients + h.flow_count
+
+func clock_slot<W>(h: borrow Host<W>) -> Int:
+    return h.c.clients + h.flow_count + 1
+
+// Free lists: connections at 0, then request flows, then job flows.
+func give<W>(h: inout Host<W>, area: Int, count: Int, value: Int) -> void:
+    wire.put_u32be(h.spare, (area + count) * 4, value as u32)
+
+func take_spare<W>(h: borrow Host<W>, area: Int, count: Int) -> Int:
+    return wire.u32be_at(h.spare, (area + count - 1) * 4) as Int
+
+func wake<W>(h: inout Host<W>, index: Int) -> void:
+    let at = (h.ready_at + h.ready_count) % h.flow_count
+    wire.put_u32be(h.ready, at * 4, index as u32)
+    h.ready_count += 1
+
+// Drive one flow until it waits, ends or spends its turn.
+func resume<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var f = load(h, index)
+    if f.phase == FREE:
+        return
+    drive(h, f, index, cap)
+
+func drive<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    f.again = true
+    var budget = TURN
+    while f.again && budget > 0:
+        budget -= 1
+        f.again = false
+        if f.phase == RUNNING:
+            step(h, f, index)
+        else if f.phase == READING:
+            read_body(h, f)
+        else if f.phase == RECEIVING:
+            read_part(h, f)
+        else if f.phase == SENDING || f.phase == FLUSHING:
+            pump(h, f, index)
+        else if f.phase == CALLING:
+            exchange(h, f, index, cap)
+    if f.again && f.phase == RUNNING && h.now >= f.until:
+        // Steps that never wait cannot meet the timer, so look at the clock here.
+        f.x.problem = error.problem(error.Reason.deadline, r.TIMEOUT)
+        conclude(h, f, index)
+    if f.phase != FREE:
+        if f.again && !f.queued:
+            f.queued = true
+            wake(h, index)
+        else if !f.again:
+            park(h, f, index)
+    save(h, index, f)
+
+// Arm the deadline of a waiting flow and watch for a client that goes away.
+func park<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses io:
+    if f.phase == SENDING || f.phase == FLUSHING:
+        events.cancel(h.e, flow_slot(h, index))
+        return
+    if f.phase != CALLING:
+        events.watch(h.e, flow_slot(h, index), -1, 0, sooner(f.until, f.wait))
+    if f.conn >= 0 && f.phase != READING && f.phase != RECEIVING:
+        var conn = load_conn(h, f.conn)
+        if !conn.hang:
+            conn.hang = true
+            save_conn(h, f.conn, conn)
+            events.watch(h.e, f.conn, http.descriptor(f.x.session), r.HANGUP, far())
+
+func refused<W>(x: inout Exchange, issue: error.Problem) -> Next<W>:
+    x.problem = issue
+    return last<W>(FAIL)
+
+func step<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    let run = f.next.then
+    var next = catch run(f.x, f.w):
+        case error.Error.rejected(issue):
+            refused<W>(f.x, issue)
+    if f.x.broken != 0 && next.op != FAIL:
+        next = refused<W>(f.x, error.problem(error.Reason.internal, f.x.broken))
+    let op = next.op
+    f.next = next
+    // Consecutive statements of one request share a session. Any other operation gives
+    // it back first, so a request never keeps one while it waits for something else.
+    if f.leased && !f.x.open && op != BEGIN && op != QUERY:
+        release(h, f, index, 200)
+    if op == SEND:
+        respond(h, f, index)
+    else if op == FAIL:
+        conclude(h, f, index)
+    else if op == BEGIN || op == QUERY || op == COMMIT || op == ROLLBACK:
+        database_step(h, f, index, op)
+    else if op == FORWARD && f.layer < f.layers:
+        f.layer += 1
+        enter_layer(h, f)
+        f.again = true
+    else if op == SLEEP:
+        if f.x.first == 0:
+            f.again = true
+        else:
+            f.phase = SLEEPING
+            f.wait = h.now + f.x.first as i64
+    else if op == FETCH && !f.x.open:
+        begin_call(h, f, index)
+    else if op == RECEIVE && f.streams && !f.x.open && !f.x.streaming:
+        f.phase = RECEIVING
+        f.wait = far()
+        f.again = true
+    else if op == STREAM && f.conn >= 0 && !f.x.streaming && !f.x.open:
+        begin_stream(h, f, index)
+    else if op == FLUSH && f.x.streaming && !f.x.open:
+        f.phase = FLUSHING
+        f.sent = 0
+        f.again = true
+    else if op == FINISH && f.x.streaming && !f.x.open:
+        f.phase = SENDING
+        f.sent = 0
+        f.again = true
+    else if op == DONE && f.conn < 0:
+        retire(h, f, index, 200)
+    else:
+        // An operation that this kind of step cannot use, such as a network wait inside
+        // an open transaction or a reply from a job.
+        f.x.problem = error.problem(error.Reason.internal, http.STATE)
+        conclude(h, f, index)
+
+// Select the middleware or handler function that runs next.
+func enter_layer<W>(h: borrow Host<W>, f: inout Flow<W>) -> void:
+    if f.layer < f.layers:
+        let run = layer(h.app, f.layer).run
+        f.next = chain(HALT, run)
+    else:
+        let handler = spec(h.app, f.route).run
+        f.next = chain(HALT, handler)
+
+// An operation failed. Give the step chance to react, or end the request.
+func failed<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, issue: error.Problem) -> void
+uses alloc, io, link, mem:
+    f.x.problem = issue
+    if f.next.guarded && h.now < f.until:
+        let run = f.next.failed
+        f.next = chain(HALT, run)
+        f.phase = RUNNING
+        f.again = true
+        return
+    conclude(h, f, index)
+
+// A flow's own deadline passed.
+func expire<W>(h: inout Host<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    var f = load(h, index)
+    if f.phase == FREE:
+        return
+    if f.phase == CALLING:
+        // The pool checks the limit of the call and frees its connection.
+        drive(h, f, index, cap)
+        return
+    if h.now < f.until:
+        if f.phase == SLEEPING:
+            f.phase = RUNNING
+            drive(h, f, index, cap)
+            return
+        if f.phase == RECONNECTING:
+            f.phase = RUNNING
+            acquire(h, f, index)
+            drive(h, f, index, cap)
+            return
+        if f.phase == LEASING || f.phase == QUEUED:
+            leave_queue(h, f, index)
+            failed(h, f, index, error.problem(error.Reason.overloaded, pool.WAIT_TIMEOUT))
+            drive(h, f, index, cap)
+            return
+    var reason = error.Reason.deadline
+    if f.phase == COMMITTING:
+        reason = error.Reason.unknown_outcome
+    if f.phase == READING || f.phase == RECEIVING:
+        reason = error.Reason.slow
+    f.x.problem = error.problem(reason, r.TIMEOUT)
+    conclude(h, f, index)
+    drive(h, f, index, cap)
+
+// The client went away. Nothing can be sent; undo and free everything.
+func abandon<W>(h: inout Host<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    var f = load(h, index)
+    if f.phase == FREE:
+        return
+    f.x.problem = error.problem(error.Reason.internal, r.CANCEL)
+    retire(h, f, index, 499)
+    save(h, index, f)
+
+// One event of the client side set.
+func client_event<W>(h: inout Host<W>, event: events.Event, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    if event.slot < h.c.clients:
+        connection_event(h, event.slot, event.timeout, cap)
+    else if event.slot < listen_slot(h):
+        let index = event.slot - h.c.clients
+        if event.timeout:
+            expire(h, index, cap)
+        else:
+            resume(h, index, cap)
+    else if event.slot == listen_slot(h):
+        accept_some(h, event.timeout, cap)
+    else:
+        tick(h, cap)
+
+func tick<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem, runtime:
+    let due = h.now + TICK_MS as i64
+    events.watch(h.e, clock_slot(h), -1, 0, due)
+    tel.sample(h.m, core.live_tasks(cap), 0i64)
+    prune(h)
+    if h.database && is_live(h):
+        h.live_at = h.now
+    if !h.draining:
+        schedule(h)
+    start_jobs(h, cap)
+    publish(h)
+
+func reactor_event<W>(h: inout Host<W>, event: r.Event, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    if event.token == h.nested:
+        h.nested = 0u64
+        return
+    if event.token == h.signal:
+        h.signal = 0u64
+        begin_drain(h)
+        return
+    if event.token == h.leash:
+        // The supervisor closed its end of the pipe.
+        h.leash = 0u64
+        begin_drain(h)
+        return
+    let secret = wire.view(h.secret, 0, h.secret_size)
+    let result = pool.advance(h.db, h.q, event, secret)
+    if result.kind == pool.RELEASED:
+        if result.status == 0:
+            h.m.resets += 1i64
+        else:
+            h.m.discarded += 1i64
+    if pool.for_request(result) && result.tag >= 0 && result.tag < h.flow_count:
+        database_event(h, result, cap)
+
+func begin_drain<W>(h: inout Host<W>) -> void
+uses alloc, io, link, mem:
+    if h.draining:
+        return
+    h.draining = true
+    h.drain_until = h.now + h.c.drain_ms as i64
+    if h.accepting:
+        events.release(h.e, listen_slot(h))
+        h.accepting = false
+    net.close_listener(h.listener)
+    for i in 0..<h.c.clients:
+        let conn = load_conn(h, i)
+        if conn.phase == IDLE && !http.has_unread(conn.session):
+            close_conn(h, i)
+
+func busy<W>(h: borrow Host<W>) -> Bool:
+    let unused = h.spare_flows + h.spare_jobs
+    return unused < h.flow_count || h.open_conns > 0 || queued_jobs(h.jobs) > 0
+
+// Serve until a signal arrives and the work in progress ends, or the drain time passes.
+func serve<W>(h: inout Host<W>, cap: cap.io) -> Int
+uses alloc, io, link, mem, runtime:
+    while h.status == 0:
+        h.now = events.now(h.e)
+        if h.draining && (!busy(h) || h.now >= h.drain_until):
+            h.expired = busy(h)
+            return 0
+        var idle = h.ready_count == 0
+        var turns = h.ready_count
+        while turns > 0:
+            turns -= 1
+            let index = wire.u32be_at(h.ready, h.ready_at * 4) as Int
+            h.ready_at = (h.ready_at + 1) % h.flow_count
+            h.ready_count -= 1
+            var f = load(h, index)
+            f.queued = false
+            save(h, index, f)
+            resume(h, index, cap)
+        turns = TURN
+        while turns > 0:
+            turns -= 1
+            let event = events.poll(h.e, h.now)
+            if event.slot == events.NONE:
+                break
+            idle = false
+            client_event(h, event, cap)
+        if h.released != 0:
+            idle = false
+            admit_calls(h, cap)
+        if h.spare_jobs > 0 && queued_jobs(h.jobs) > 0:
+            idle = false
+            start_jobs(h, cap)
+        if h.nested == 0u64:
+            let slot = nested_slot(h)
+            let until = h.now + 60000i64
+            let armed = r.watch(h.q, slot, events.descriptor(h.e), r.READ, until)
+            if armed.status != 0:
+                return 5
+            h.nested = armed.token
+        var ready = r.poll_one(h.q)
+        turns = TURN
+        while ready.token != 0u64 && turns > 0:
+            turns -= 1
+            idle = false
+            reactor_event(h, ready, cap)
+            ready = r.poll_one(h.q)
+        if ready.token != 0u64:
+            reactor_event(h, ready, cap)
+        else if ready.status != r.IDLE:
+            return 5
+        // Look here and not only after a pool event: a request that leaves before its lease
+        // is granted frees a session without any event.
+        if h.line_count > 0 && free_sessions(h) > 0:
+            idle = false
+            serve_line(h, cap)
+        if h.e.status != 0 || h.database && h.db.status != 0:
+            return 5
+        if idle:
+            suspend(h, ready, cap)
+    return h.status
+
+func suspend<W>(h: inout Host<W>, idle: r.Event, cap: cap.io) -> void
+uses io, runtime:
+    var until = events.next_due(h.e, h.now)
+    if h.draining:
+        until = sooner(until, h.drain_until)
+    var event = idle
+    let left = until - h.now
+    if left <= 0i64:
+        return
+    if left < event.delay as i64:
+        event.delay = left as Int
+    let status = r.suspend(h.q, event, cap)
+    if status < 0 && status != r.TIMEOUT:
+        h.status = 5

@@ -1,0 +1,394 @@
+// A service that uses every operation once. The features driver talks to it.
+module drivers.probe
+
+import service.error as error
+import service.host as svc
+
+struct Work:
+    total: i64
+    count: Int
+    trail: Int
+    note: svc.Text
+
+typealias Exchange = svc.Exchange
+typealias Next = svc.Next<Work>
+
+// Middleware leaves a digit each, so a reply shows the order in which it ran.
+func first(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    w.trail = w.trail * 10 + 1
+    return svc.sleep(x, 1, first_done)
+
+func first_done(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    w.trail = w.trail * 10 + 2
+    return svc.forward<Work>(x)
+
+func second(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    w.trail = w.trail * 10 + 3
+    let stop = try svc.query_value(x, "stop")
+    if svc.equals(x, stop, "yes"):
+        throw error.reject(error.Reason.forbidden)
+    return svc.forward<Work>(x)
+
+func inner(x: inout Exchange, w: inout Work) -> void:
+    svc.set_header_word(x, "X-Inner", "1")
+
+func outer(x: inout Exchange, w: inout Work) -> void:
+    svc.set_header_word(x, "X-Outer", "2")
+
+func show_trail(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.open_object(x, "")
+    svc.field_number(x, "trail", w.trail)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+func plain(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.media(x, "text/plain; charset=utf-8")
+    svc.write(x, "plain")
+    return svc.send<Work>(x, 200)
+
+func nap(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let ms = try svc.path(x, "ms")
+    let value = try svc.integer(x, ms, "ms", 0, 60000)
+    return svc.sleep(x, value, plain)
+
+// Count a streamed upload.
+func upload(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.body_ended(x):
+        return svc.receive(x, upload_part)
+    return svc.jump(x, uploaded)
+
+func upload_part(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let part = svc.chunk(x)
+    for i in 0..<part.length:
+        w.total += svc.byte(x, part, i) as i64
+    return try upload(x, w)
+
+func uploaded(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let bytes = svc.received(x)
+    svc.open_object(x, "")
+    svc.field_long(x, "bytes", bytes)
+    svc.field_long(x, "sum", w.total)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+// Read one part, then sleep. The sender has to wait.
+func slow_upload(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.receive(x, slow_part)
+
+func slow_part(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.sleep(x, 100, slow_upload)
+
+// Produce the asked number of 1000-byte lines.
+func download(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let lines = try svc.path(x, "lines")
+    w.count = try svc.integer(x, lines, "lines", 0, 10000000)
+    return svc.stream(x, 200, "text/plain", download_part)
+
+func download_part(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    for i in 0..<16:
+        if w.count == 0:
+            return svc.finish<Work>(x)
+        w.count -= 1
+        for part in 0..<100:
+            svc.write(x, "123456789\n")
+    return svc.flush(x, download_part)
+
+// Fail after the head went out. The client must see a cut body, not a complete one.
+func broken(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.stream(x, 200, "text/plain", broken_part)
+
+func broken_part(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.write(x, "partial")
+    return svc.flush(x, broken_end)
+
+func broken_end(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    throw error.reject(error.Reason.internal)
+
+// Hold an open transaction over a timer. Leave a session setting behind on purpose.
+func hold(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let ms = try svc.path(x, "ms")
+    w.count = try svc.integer(x, ms, "ms", 0, 60000)
+    return svc.begin(x, hold_insert)
+
+func hold_insert(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_number(x, w.count)
+    return svc.query(
+        x,
+        "INSERT INTO held (ms, pid, leftover) VALUES
+            ($1::text::int, pg_backend_pid(), current_setting('my.mark', true))",
+        0,
+        hold_mark
+    )
+
+func hold_mark(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.query(x, "SELECT set_config('my.mark', 'dirty', false)", 1, hold_sleep)
+
+func hold_sleep(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.sleep(x, w.count, hold_commit)
+
+func hold_commit(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.commit(x, plain)
+
+// Use the result of a statement that failed on purpose, in a new transaction.
+func recover(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.begin(x, recover_fail)
+
+func recover_fail(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.otherwise(svc.query(x, "SELECT 1 / 0", 1, plain), recover_again)
+
+func recover_again(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_word(x, "x\"\\\né")
+    return svc.query(x, "SELECT $1::text, NULL, -9223372036854775807, 42, true", 1, recovered)
+
+func recovered(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.internal)
+    let text = svc.cell(x, 0)
+    let nothing = svc.cell(x, 1)
+    svc.open_object(x, "")
+    svc.field(x, "text", text)
+    svc.field(x, "none", nothing)
+    let low = svc.cell_long(x, 2)
+    svc.field_long(x, "low", low)
+    let number = svc.cell_number(x, 3)
+    svc.field_number(x, "number", number)
+    let flag = svc.cell_true(x, 4)
+    svc.field_true(x, "flag", flag)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+func too_many(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.query(x, "SELECT generate_series(1, 10)", 5, plain)
+
+// Mistakes that the host must refuse with a 500 and never pass on.
+func wait_in_transaction(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.begin(x, wait_wrongly)
+
+func wait_wrongly(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let target = svc.literal(x, "/")
+    return svc.fetch(x, 1, target, plain)
+
+func split_header(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.set_header_word(x, "X-Bad", "a\r\nSet-Cookie: b")
+    return svc.send<Work>(x, 204)
+
+// The host owns framing. A handler that sets it would let a client be misled.
+func framing(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.set_header_word(x, "Content-Length", "3")
+    return try plain(x, w)
+
+// Never wait. Only the deadline can end this request.
+func spin(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.jump(x, spin)
+
+// One call to a numbered upstream.
+func relay(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.path(x, "number")
+    let number = try svc.integer(x, text, "number", 0, 9)
+    let target = svc.literal(x, "/")
+    return svc.fetch(x, number, target, relayed)
+
+func relayed(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = svc.answer_body(x)
+    let status = svc.answer_status(x)
+    svc.write_text(x, text)
+    return svc.send<Work>(x, status)
+
+// Show how a JSON body and a bearer token arrive.
+func parse(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let input = try svc.object(x)
+    let list = try svc.member(x, input, "list")
+    let count = svc.size(x, list)
+    svc.open_object(x, "")
+    svc.field_number(x, "count", count)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)
+
+func token(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.bearer(x)
+    svc.write_text(x, text)
+    return svc.send<Work>(x, 200)
+
+// Send the whole body to the database as one parameter.
+func measure(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = svc.body(x)
+    svc.bind(x, text)
+    return svc.query(x, "SELECT octet_length($1::text)", 1, measured)
+
+func measured(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.internal)
+    let size = svc.cell_long(x, 0)
+    svc.write_long(x, size)
+    return svc.send<Work>(x, 200)
+
+// One wrong use of the interface for each number.
+func misuse(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = try svc.path(x, "number")
+    let number = try svc.integer(x, text, "number", 0, 99)
+    if number == 1:
+        return svc.commit(x, plain)
+    if number == 2:
+        return svc.rollback(x, plain)
+    if number == 3:
+        return svc.begin(x, begin_twice)
+    if number == 4:
+        return svc.forward<Work>(x)
+    if number == 5:
+        return svc.done<Work>(x)
+    if number == 6:
+        return svc.flush(x, plain)
+    if number == 7:
+        return svc.receive(x, plain)
+    if number == 8:
+        return svc.sleep(x, -1, plain)
+    if number == 9:
+        svc.open_object(x, "")
+        return svc.send<Work>(x, 200)
+    if number == 10:
+        return svc.send<Work>(x, 100)
+    if number == 11:
+        svc.write_text(x, svc.Text(at: 2000000000, length: 64))
+        return svc.send<Work>(x, 200)
+    if number == 12:
+        svc.write_text(x, svc.Text(at: -64, length: 64))
+        return svc.send<Work>(x, 200)
+    if number == 13:
+        let missing = svc.cell(x, 0)
+        svc.write_text(x, missing)
+        return svc.send<Work>(x, 200)
+    if number == 14:
+        return svc.query(x, "", 1, misuse)
+    if number == 15:
+        let target = svc.literal(x, "/ HTTP/1.1\r\nX: y\r\n\r\nGET /")
+        return svc.fetch(x, 1, target, plain)
+    if number == 16:
+        let forged = svc.Text(at: 2000000000, length: 8)
+        svc.set_header(x, "X-Forged", forged)
+        return svc.send<Work>(x, 204)
+    if number == 17:
+        for i in 0..<120:
+            svc.set_header_word(x, "A", "")
+        return svc.send<Work>(x, 204)
+    if number == 18:
+        let forged = svc.Text(at: 2000000000, length: 8)
+        let joined = svc.join(x, forged, forged)
+        svc.write_text(x, joined)
+        return svc.send<Work>(x, 200)
+    if number == 19:
+        svc.write(x, "text")
+        return svc.send<Work>(x, 204)
+    if number == 20:
+        return svc.stream(x, 204, "text/plain", plain)
+    if number == 21:
+        svc.media(x, "text/plain\r\nX: y")
+        svc.write(x, "text")
+        return svc.send<Work>(x, 200)
+    if number == 22:
+        let missing = try svc.path(x, "absent")
+        svc.write_text(x, missing)
+        return svc.send<Work>(x, 200)
+    if number == 23:
+        let nothing = svc.Text(at: 0, length: -1)
+        if svc.same(x, nothing, nothing):
+            svc.write(x, "equal")
+            return svc.send<Work>(x, 200)
+        throw error.reject(error.Reason.internal)
+    if number == 24:
+        svc.open_object(x, "")
+        svc.field(x, "text", svc.Text(at: 2000000000, length: 8))
+        svc.close_object(x)
+        return svc.send<Work>(x, 200)
+    return svc.send<Work>(x, 204)
+
+func begin_twice(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.begin(x, plain)
+
+func overflow(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    for i in 0..<100000:
+        svc.write(x, "0123456789")
+    return svc.send<Work>(x, 200)
+
+func count_job(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let payload = svc.body(x)
+    svc.bind(x, payload)
+    return svc.query(x, "INSERT INTO ran (payload) VALUES ($1)", 0, job_done)
+
+func job_done(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.done<Work>(x)
+
+func tick_job(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_word(x, "tick")
+    return svc.query(x, "INSERT INTO ran (payload) VALUES ($1)", 0, tick_nap)
+
+func tick_nap(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.sleep(x, 150, tock)
+
+// A tick that follows a tick without a tock between them shows an overlap.
+func tock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_word(x, "tock")
+    return svc.query(x, "INSERT INTO ran (payload) VALUES ($1)", 0, job_done)
+
+func enqueue(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return try enqueue_as(x, 0)
+
+func enqueue_tick(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return try enqueue_as(x, 1)
+
+func enqueue_as(x: inout Exchange, job: Int) -> Next throws svc.Error:
+    let count = try svc.path(x, "count")
+    let asked = try svc.integer(x, count, "count", 0, 100000)
+    let payload = svc.request_id(x)
+    var taken = 0
+    for i in 0..<asked:
+        if svc.enqueue(x, job, payload):
+            taken += 1
+    svc.open_object(x, "")
+    svc.field_number(x, "taken", taken)
+    svc.close_object(x)
+    return svc.send<Work>(x, 202)
+
+func body_back(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let text = svc.body(x)
+    svc.write_text(x, text)
+    return svc.send<Work>(x, 200)
+
+func main() -> Int
+uses alloc, capability, io, link, mem, runtime:
+    let nothing = svc.Text(at: 0, length: -1)
+    var app = svc.service(Work(total: 0i64, count: 0, trail: 0, note: nothing))
+    svc.job(app, count_job)
+    svc.every(app, 100, tick_job)
+    svc.get(app, "/plain", plain)
+    svc.get(app, "/nap/{ms}", nap)
+    svc.post(app, "/slow-upload", slow_upload)
+    svc.stream_body(app, 50000000)
+    svc.post(app, "/upload", upload)
+    svc.stream_body(app, 50000000)
+    svc.deadline(app, 60000)
+    svc.post(app, "/body", body_back)
+    svc.body_limit(app, 5000)
+    svc.get(app, "/download/{lines}", download)
+    svc.deadline(app, 60000)
+    svc.get(app, "/broken", broken)
+    svc.post(app, "/hold/{ms}", hold)
+    svc.get(app, "/recover", recover)
+    svc.get(app, "/too-many", too_many)
+    svc.get(app, "/wait-in-transaction", wait_in_transaction)
+    svc.get(app, "/split-header", split_header)
+    svc.get(app, "/overflow", overflow)
+    svc.post(app, "/enqueue/{count}", enqueue)
+    svc.post(app, "/enqueue-tick/{count}", enqueue_tick)
+    svc.post(app, "/parse", parse)
+    svc.get(app, "/token", token)
+    svc.post(app, "/measure", measure)
+    svc.get(app, "/framing", framing)
+    svc.get(app, "/misuse/{number}", misuse)
+    svc.get(app, "/spin", spin)
+    svc.get(app, "/relay/{number}", relay)
+    svc.before(app, first)
+    svc.before(app, second)
+    svc.after(app, outer)
+    svc.after(app, inner)
+    svc.get(app, "/trail", show_trail)
+    return svc.run(app)

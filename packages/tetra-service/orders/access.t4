@@ -1,0 +1,27 @@
+// Middleware: turn a bearer token into a user. Only the SHA-256 of a token is stored.
+module orders.access
+
+import orders.order as order
+import service.error as error
+import service.host as svc
+
+typealias Exchange = svc.Exchange
+typealias Work = order.Work
+typealias Next = svc.Next<order.Work>
+
+pub func authenticate(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let token = try svc.bearer(x)
+    let hash = svc.digest(x, token)
+    svc.bind(x, hash)
+    return svc.query(
+        x,
+        "SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now()",
+        1,
+        identified
+    )
+
+func identified(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.unauthorized)
+    w.user = svc.cell_number(x, 0)
+    return svc.forward<Work>(x)

@@ -1,0 +1,446 @@
+// What a step reads: path, query, headers, body, JSON, database cells and answers.
+module service.host
+
+func absent() -> Text:
+    return Text(at: 0, length: -1)
+
+pub func is_absent(text: Text) -> Bool:
+    return text.length < 0
+
+// Reserve arena bytes. A full arena marks the exchange broken; the next operation then
+// fails as an internal error instead of using a partial value.
+func reserve(x: inout Exchange, count: Int) -> Int:
+    if count < 0 || !wire.fits(x.arena, x.used, count):
+        x.broken = msg.LIMIT
+        return -1
+    let at = x.used
+    x.used += count
+    return at
+
+// Two views of one arena let a decoder read earlier bytes while it appends later ones.
+func shared(buffer: inout wire.Buffer) -> wire.Buffer:
+    return buffer
+
+// Remember the arena position, and later release everything stored since. A job that
+// walks many batches uses this to stay within its arena.
+pub func mark(x: borrow Exchange) -> Int:
+    return x.used
+
+pub func rewind(x: inout Exchange, position: Int) -> void:
+    if position >= 0 && position <= x.used:
+        x.used = position
+
+pub func literal(x: inout Exchange, value: borrow String) -> Text:
+    let at = reserve(x, value.len)
+    if at < 0:
+        return absent()
+    wire.put_text(x.arena, at, value)
+    return Text(at: at, length: value.len)
+
+pub func decimal(x: inout Exchange, value: i64) -> Text:
+    let start = reserve(x, 24)
+    if start < 0:
+        return absent()
+    let end = put_decimal(x.arena, start, value)
+    x.used = end
+    return Text(at: start, length: end - start)
+
+func put_decimal(out: inout wire.Buffer, at: Int, value: i64) -> Int:
+    if value < 0i64:
+        wire.put_byte(out, at, 45u8)
+        if value <= -10i64:
+            let head = put_decimal(out, at + 1, -(value / 10i64))
+            wire.put_byte(out, head, (48 - (value % 10i64) as Int) as u8)
+            return head + 1
+        wire.put_byte(out, at + 1, (48 - value as Int) as u8)
+        return at + 2
+    var end = at
+    if value >= 10i64:
+        end = put_decimal(out, at, value / 10i64)
+    wire.put_byte(out, end, (48 + (value % 10i64) as Int) as u8)
+    return end + 1
+
+pub func join(x: inout Exchange, first: Text, second: Text) -> Text:
+    if first.length < 0 || second.length < 0:
+        x.broken = msg.INVALID
+        return absent()
+    let at = reserve(x, first.length + second.length)
+    if at < 0:
+        return absent()
+    let source = shared(x.arena)
+    if !wire.copy(x.arena, at, source, first.at, first.length) ||
+       !wire.copy(x.arena, at + first.length, source, second.at, second.length):
+        x.broken = msg.INVALID
+        return absent()
+    return Text(at: at, length: first.length + second.length)
+
+pub func byte(x: borrow Exchange, text: Text, index: Int) -> Int:
+    if index < 0 || index >= text.length:
+        return -1
+    return wire.byte_at(x.arena, text.at + index)
+
+pub func equals(x: borrow Exchange, text: Text, value: borrow String) -> Bool:
+    return text.length == value.len && wire.equals_text(x.arena, text.at, value)
+
+// Compare with a lowercase literal and ignore the case of ASCII letters.
+pub func folded(x: borrow Exchange, text: Text, value: borrow String) -> Bool:
+    if text.length != value.len:
+        return false
+    for i in 0..<value.len:
+        var b = byte(x, text, i)
+        if b >= 65 && b <= 90:
+            b += 32
+        if b != value[i] as Int:
+            return false
+    return true
+
+// An absent text equals nothing, so a missing token never matches a missing secret.
+pub func same(x: borrow Exchange, first: Text, second: Text) -> Bool:
+    if first.length != second.length || first.length < 0:
+        return false
+    for i in 0..<first.length:
+        if wire.byte_at(x.arena, first.at + i) != wire.byte_at(x.arena, second.at + i):
+            return false
+    return true
+
+// Accept a value of LOW to HIGH bytes of UTF-8 without NUL. The name appears in the 400.
+pub func text(x: borrow Exchange, value: Text, name: borrow String, low: Int, high: Int)
+-> Text throws error.Error:
+    if value.length < low || value.length > high || value.length < 0:
+        throw error.invalid(name)
+    let bytes = wire.view(x.arena, value.at, value.length)
+    if value.length > 0 && (!wire.no_nul(bytes) || utf8.invalid_at(bytes.data, bytes.len) != -1):
+        throw error.invalid(name)
+    return value
+
+// Parse a whole decimal number, with an optional minus sign.
+pub func long(x: borrow Exchange, value: Text, name: borrow String, low: i64, high: i64)
+-> i64 throws error.Error:
+    var i = 0
+    let negative = byte(x, value, 0) == 45
+    if negative:
+        i = 1
+    if value.length <= i || value.length > 19 + i:
+        throw error.invalid(name)
+    // Accumulate below zero, which also holds the smallest number.
+    var total = 0i64
+    while i < value.length:
+        let digit = wire.byte_at(x.arena, value.at + i) - 48
+        if digit < 0 || digit > 9 || total < -922337203685477580i64:
+            throw error.invalid(name)
+        total = total * 10i64 - digit as i64
+        if total > 0i64:
+            throw error.invalid(name)
+        i += 1
+    if !negative:
+        total = -total
+    if total < low || total > high || !negative && total < 0i64:
+        throw error.invalid(name)
+    return total
+
+pub func integer(x: borrow Exchange, value: Text, name: borrow String, low: Int, high: Int)
+-> Int throws error.Error:
+    return try long(x, value, name, low as i64, high as i64) as Int
+
+pub func method(x: borrow Exchange) -> Int:
+    return x.method
+
+// The unique identity of this request: the caller's X-Request-Id if valid, or a new one.
+pub func request_id(x: borrow Exchange) -> Text:
+    return x.identity
+
+// A percent-decoded path parameter, named in the route pattern.
+pub func path(x: inout Exchange, name: borrow String) -> Text throws error.Error:
+    let part = router.parameter(x.pattern, name, x.arena, x.captures)
+    if part.length < 0:
+        x.broken = msg.INVALID
+        return absent()
+    let at = reserve(x, part.length)
+    if at < 0:
+        return absent()
+    let source = shared(x.arena)
+    let size = router.decode(source, part, x.arena, at)
+    if size < 0:
+        throw error.invalid(name)
+    x.used = at + size
+    return try text(x, Text(at: at, length: size), name, 1, part.length)
+
+// A decoded query parameter, or an absent text. A repeated or malformed one is refused.
+pub func query_value(x: inout Exchange, name: borrow String) -> Text throws error.Error:
+    let at = x.used
+    let size = http.query_parameter(x.session, name, true, x.arena, at)
+    if size == msg.NOT_FOUND:
+        return absent()
+    if size < 0:
+        throw error.invalid(name)
+    x.used += size
+    return try text(x, Text(at: at, length: size), name, 0, size)
+
+// A header that may occur once, or an absent text.
+pub func header(x: inout Exchange, name: borrow String) -> Text throws error.Error:
+    // The library copies to offset zero of a buffer, so it goes through the work area.
+    let size = http.single_header(x.session, name, x.work)
+    if size == msg.NOT_FOUND:
+        return absent()
+    if size < 0:
+        throw error.invalid(name)
+    let at = reserve(x, size)
+    if at < 0:
+        return absent()
+    wire.copy(x.arena, at, x.work, 0, size)
+    return Text(at: at, length: size)
+
+// The token of "Authorization: Bearer TOKEN". Anything else is 401.
+pub func bearer(x: inout Exchange) -> Text throws error.Error:
+    let value = catch header(x, "Authorization"):
+        case error.Error.rejected(issue):
+            absent()
+    let prefix = "bearer "
+    let scheme = Text(at: value.at, length: prefix.len)
+    if value.length <= prefix.len || !folded(x, scheme, prefix):
+        throw error.reject(error.Reason.unauthorized)
+    return Text(at: value.at + prefix.len, length: value.length - prefix.len)
+
+// The lowercase SHA-256 of a text, 64 characters. Store and compare tokens this way.
+pub func digest(x: inout Exchange, value: Text) -> Text:
+    let at = reserve(x, 64)
+    if at < 0 || value.length < 0:
+        x.broken = msg.INVALID
+        return absent()
+    let input = wire.read_ptr(x.arena, value.at, value.length)
+    let output = wire.write_ptr(x.arena, at + 32, 32)
+    if !sha256.digest(input, value.length, output, x.work):
+        x.broken = msg.INVALID
+        return absent()
+    let alphabet = "0123456789abcdef"
+    for i in 0..<32:
+        let bits = wire.byte_at(x.arena, at + 32 + i)
+        wire.put_byte(x.arena, at + i * 2, alphabet[bits >> 4])
+        wire.put_byte(x.arena, at + i * 2 + 1, alphabet[bits & 15])
+    return Text(at: at, length: 64)
+
+pub func body(x: borrow Exchange) -> Text:
+    return x.body
+
+// Parse one JSON document. Its values stay readable until the next call. A document with
+// more values than one for each 16 bytes of the buffered body limit gives 413.
+pub func parse(x: inout Exchange, source: Text) -> Value throws error.Error:
+    x.count = 0
+    x.document = source
+    if source.length < 1:
+        throw error.invalid("body")
+    let doc = json.parse_bounded(x.arena, source.at, source.length, x.tokens, 32)
+    if doc.status == json.CAPACITY:
+        throw error.reject(error.Reason.too_large)
+    if doc.status != 0:
+        throw error.invalid("body")
+    x.count = doc.count
+    return Value(index: 0, kind: json.value_at(x.tokens, 0, doc.count).kind)
+
+// Parse the request body as a JSON object. Another media type is 415.
+pub func object(x: inout Exchange) -> Value throws error.Error:
+    let mime = try header(x, "Content-Type")
+    let wanted = "application/json"
+    let exact = folded(x, Text(at: mime.at, length: wanted.len), wanted)
+    let next = byte(x, mime, wanted.len)
+    if mime.length < wanted.len || !exact || next != -1 && next != 59 && next != 32:
+        throw error.reject(error.Reason.unsupported)
+    let source = x.body
+    let value = try parse(x, source)
+    if value.kind != json.OBJECT:
+        throw error.invalid("body")
+    return value
+
+func token(x: borrow Exchange, index: Int) -> json.JsonValue:
+    return json.value_at(x.tokens, index, x.count)
+
+pub func is_null(value: Value) -> Bool:
+    return value.kind == json.NULL
+
+pub func is_missing(value: Value) -> Bool:
+    return value.index < 0
+
+func decoded(x: inout Exchange, value: json.JsonValue) -> Text:
+    let at = x.used
+    let source = shared(x.arena)
+    let size = json.read_string(source, x.document.at, x.document.length, value, x.arena, at)
+    if size < 0:
+        return absent()
+    x.used += size
+    return Text(at: at, length: size)
+
+// Find a member of an object. A missing member has no index; a repeated one is refused.
+pub func member(x: inout Exchange, parent: Value, name: borrow String)
+-> Value throws error.Error:
+    var found = Value(index: -1, kind: 0)
+    if parent.index < 0 || parent.kind != json.OBJECT:
+        return found
+    let end = token(x, parent.index).next
+    var at = parent.index + 1
+    while at < end:
+        let start = x.used
+        let key = decoded(x, token(x, at))
+        x.used = start
+        if equals(x, key, name):
+            if found.index >= 0:
+                throw error.invalid(name)
+            found = Value(index: at + 1, kind: token(x, at + 1).kind)
+        at = token(x, at + 1).next
+    return found
+
+// Count members or elements. Compare it with the members you read to refuse extra ones.
+pub func size(x: borrow Exchange, parent: Value) -> Int:
+    if parent.index < 0 || parent.kind != json.OBJECT && parent.kind != json.ARRAY:
+        return -1
+    let end = token(x, parent.index).next
+    var at = parent.index + 1
+    var count = 0
+    while at < end:
+        if parent.kind == json.OBJECT:
+            at += 1
+        at = token(x, at).next
+        count += 1
+    return count
+
+pub func element(x: borrow Exchange, parent: Value, index: Int) -> Value:
+    if parent.index >= 0 && parent.kind == json.ARRAY && index >= 0:
+        let end = token(x, parent.index).next
+        var at = parent.index + 1
+        var count = 0
+        while at < end:
+            if count == index:
+                return Value(index: at, kind: token(x, at).kind)
+            at = token(x, at).next
+            count += 1
+    return Value(index: -1, kind: 0)
+
+pub func string(x: inout Exchange, value: Value, name: borrow String, low: Int, high: Int)
+-> Text throws error.Error:
+    if value.kind != json.STRING || value.index < 0:
+        throw error.invalid(name)
+    let raw = decoded(x, token(x, value.index))
+    return try text(x, raw, name, low, high)
+
+pub func number(x: borrow Exchange, value: Value, name: borrow String, low: Int, high: Int)
+-> Int throws error.Error:
+    if value.kind != json.NUMBER || value.index < 0:
+        throw error.invalid(name)
+    let raw = token(x, value.index)
+    let source = Text(at: x.document.at + raw.start, length: raw.end - raw.start)
+    return try integer(x, source, name, low, high)
+
+pub func boolean(x: borrow Exchange, value: Value, name: borrow String)
+-> Bool throws error.Error:
+    if value.kind != json.TRUE && value.kind != json.FALSE:
+        throw error.invalid(name)
+    return value.kind == json.TRUE
+
+pub func member_string(
+    x: inout Exchange,
+    parent: Value,
+    name: borrow String,
+    low: Int,
+    high: Int
+) -> Text throws error.Error:
+    let value = try member(x, parent, name)
+    return try string(x, value, name, low, high)
+
+pub func member_number(
+    x: inout Exchange,
+    parent: Value,
+    name: borrow String,
+    low: Int,
+    high: Int
+) -> Int throws error.Error:
+    let value = try member(x, parent, name)
+    return try number(x, value, name, low, high)
+
+// The number of rows of the last query.
+pub func rows(x: borrow Exchange) -> Int:
+    return x.rows
+
+// Move to the next row. The first call selects the first row.
+pub func next_row(x: inout Exchange) -> Bool:
+    if x.left == 0:
+        x.row = -1
+        return false
+    if x.row >= 0:
+        for i in 0..<x.columns:
+            let length = wire.u32be_at(x.arena, x.ahead) as Int
+            x.ahead += 4
+            if length != -1:
+                x.ahead += length
+    x.row = x.ahead
+    x.left -= 1
+    return true
+
+// Release the storage of the last result, with every cell and later text. A chain that
+// walks many batches stays within its arena this way.
+pub func drop_rows(x: inout Exchange) -> void:
+    if x.rows > 0:
+        x.used = x.found
+    x.rows = 0
+    x.left = 0
+    x.row = -1
+
+// A column of the current row, counted from zero. NULL is an absent text.
+pub func cell(x: inout Exchange, column: Int) -> Text:
+    if x.row < 0 || column < 0 || column >= x.columns:
+        x.broken = msg.INVALID
+        return absent()
+    var at = x.row
+    for i in 0..<column:
+        let length = wire.u32be_at(x.arena, at) as Int
+        at += 4
+        if length != -1:
+            at += length
+    return Text(at: at + 4, length: wire.u32be_at(x.arena, at) as Int)
+
+// An integer column. A NULL or another type is a bug in the statement, not in the input.
+pub func cell_long(x: inout Exchange, column: Int) -> i64:
+    let value = cell(x, column)
+    let low = -9223372036854775807i64
+    let failed = catch long(x, value, "", low, 9223372036854775807i64):
+        case error.Error.rejected(issue):
+            low - 1i64
+    if failed == low - 1i64:
+        x.broken = pg.INVALID
+        return 0i64
+    return failed
+
+pub func cell_number(x: inout Exchange, column: Int) -> Int:
+    let value = cell_long(x, column)
+    if value > 2147483647i64 || value < -2147483648i64:
+        x.broken = pg.INVALID
+        return 0
+    return value as Int
+
+pub func cell_true(x: inout Exchange, column: Int) -> Bool:
+    let value = cell(x, column)
+    return equals(x, value, "t")
+
+// The status of the last outbound answer. Any complete answer is a success of fetch.
+pub func answer_status(x: borrow Exchange) -> Int:
+    return x.code
+
+pub func answer_body(x: borrow Exchange) -> Text:
+    return x.answer
+
+// The part delivered by the last receive. It stays valid until the next receive.
+pub func chunk(x: borrow Exchange) -> Text:
+    return x.chunk
+
+// True after receive delivered the verified end of the body.
+pub func body_ended(x: borrow Exchange) -> Bool:
+    return x.ended
+
+pub func received(x: borrow Exchange) -> i64:
+    return x.received
+
+// Why the last operation failed. Use it inside an otherwise step.
+pub func failure(x: borrow Exchange) -> error.Problem:
+    return x.problem
+
+// Inside an after function: the status that goes out.
+pub func response_status(x: borrow Exchange) -> Int:
+    return x.status

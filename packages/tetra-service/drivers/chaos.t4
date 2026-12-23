@@ -1,0 +1,187 @@
+// Orders whose clients leave at any moment, while database sessions die under them.
+// Afterwards the database must add up exactly and nothing may be left behind.
+// Arguments: rounds of 16 orders, worker processes.
+module drivers.chaos
+
+import drivers.fixture as fx
+import drivers.load as load
+import drivers.raw as plug
+import drivers.stand as stand
+import drivers.web as web
+import lib.core.process as proc
+import lib.core.wire as w
+import orders.schema as schema
+
+const SIDE: Int = 16
+
+struct Count:
+    seed: u64
+    left: Int
+    answered: Int
+    refused: Int
+    crowded: Int
+    strange: Int
+
+func random(c: inout Count, below: Int) -> Int:
+    var x = c.seed
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    c.seed = x
+    return (x >> 33) as Int % below
+
+func migrate(s: inout stand.Stand) -> Bool
+uses io, link:
+    var ok = true
+    for i in 0..<schema.COUNT:
+        ok = ok && fx.statement(s.f.sql, schema.statement(i))
+    ok = ok && fx.statement(s.f.sql, "INSERT INTO sessions VALUES
+        (encode(sha256('alpha-token-000001'::bytea), 'hex'), 1, now() + interval '1 hour')")
+    ok = ok && fx.statement(s.f.sql, "CREATE TABLE told (request_key text PRIMARY KEY)")
+    return ok && fx.statement(s.f.sql, "INSERT INTO stock
+        VALUES ('one', 10000000, 100), ('two', 10000000, 100)")
+
+func order(round: Int, side: Int) -> String
+uses alloc, mem:
+    let key = load.number("c-", round * SIDE + side)
+    var body = "{\"sku\":\"one\",\"quantity\":2}"
+    if side % 2 == 1:
+        body = "{\"sku\":\"two\",\"quantity\":3}"
+    return "POST /orders HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer alpha-token-000001\r\n" +
+        "Idempotency-Key: " + key + "\r\nContent-Type: application/json\r\n" +
+        "Content-Length: 26\r\n\r\n" + body
+
+// Send a part of the request or all of it. Return true for a complete one.
+func send(c: inout Count, link: inout plug.Raw, text: borrow String) -> Bool
+uses io:
+    if random(c, 10) > 0:
+        return plug.send(link, text)
+    plug.send(link, core.string_window(text, 0, random(c, text.len)))
+    return false
+
+func put(all: inout w.Buffer, index: Int, link: plug.Raw) -> void:
+    let size = sizeof(plug.Raw) as Int
+    unsafe:
+        let at = w.write_ptr(all, index * size, size) as *mut plug.Raw
+        at.write(link)
+
+func take(all: borrow w.Buffer, index: Int) -> plug.Raw:
+    let size = sizeof(plug.Raw) as Int
+    unsafe:
+        let at = w.read_ptr(all, index * size, size) as *const plug.Raw
+        return at.read()
+
+// Remember every key that the service confirmed to a client.
+func judge(s: inout stand.Stand, c: inout Count, link: borrow plug.Raw, key: Int) -> void
+uses alloc, io, link, mem:
+    if plug.starts(link, "HTTP/1.1 201") || plug.starts(link, "HTTP/1.1 202"):
+        c.answered += 1
+        fx.statement(s.f.lock, load.number("INSERT INTO told VALUES ('c-", key) + "')")
+    else if plug.has(link, "\"overloaded\""):
+        c.crowded += 1
+    else if plug.starts(link, "HTTP/1.1 503") || plug.has(link, "\"unknown_outcome\""):
+        c.refused += 1
+    else:
+        c.strange += 1
+
+func round_of(s: inout stand.Stand, c: inout Count, all: inout w.Buffer, round: Int) -> void
+uses alloc, io, link, mem:
+    var stays = 0
+    for i in 0..<SIDE:
+        var link = plug.open(s.port)
+        let text = order(round, i)
+        if send(c, link, text) && random(c, 2) == 0:
+            stays = stays | 1 << i
+        put(all, i, link)
+    if round % 8 == 7:
+        fx.statement(s.f.sql, "DO 'BEGIN PERFORM pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE state LIKE ''idle in%'' LIMIT 1; END'")
+    for i in 0..<SIDE:
+        if stays & (1 << i) == 0:
+            if random(c, 3) == 0:
+                fx.pause(s.f.scratch, random(c, 4))
+            var link = take(all, i)
+            plug.close(link)
+            c.left += 1
+    for i in 0..<SIDE:
+        if stays & (1 << i) != 0:
+            var link = take(all, i)
+            plug.read(link, "}", 8000)
+            judge(s, c, link, round * SIDE + i)
+            plug.close(link)
+
+func sums(s: inout stand.Stand, workers: Int, label: borrow String) -> i64
+uses alloc, io, link, mem:
+    var sum = 0i64
+    for i in 0..<workers:
+        let digit = load.number("{worker=\"", i) + "\"} "
+        let name = label + digit
+        sum += stand.metric(s, name)
+    return sum
+
+func settled(s: inout stand.Stand, workers: Int) -> Bool
+uses alloc, io, link, mem:
+    for i in 0..<300:
+        if sums(s, workers, "tetra_pool_held") == 0i64 &&
+           sums(s, workers, "tetra_requests_running") == 0i64 &&
+           sums(s, workers, "tetra_pool_idle") == 2i64 * workers as i64:
+            return true
+        fx.pause(s.f.scratch, 20)
+    return false
+
+func main() -> Int
+uses alloc, io, link, mem:
+    let rounds = fx.argument(1, 250)
+    let workers = fx.argument(2, 1)
+    var s = stand.open("../peer")
+    var o = stand.options()
+    o.workers = workers
+    o.wait_ms = 3000
+    var proof = s.failed == 0 && migrate(s) && stand.start(s, "../orders", o)
+    if stand.check(s, proof, "the service starts"):
+        var c = Count(
+            seed: 88172645463325252u64,
+            left: 0,
+            answered: 0,
+            refused: 0,
+            crowded: 0,
+            strange: 0
+        )
+        var all = w.allocate(SIDE * sizeof(plug.Raw) as Int)
+        fx.pause(s.f.scratch, 6500)
+        let handles = sums(s, workers, "tetra_descriptors")
+        for round in 0..<rounds:
+            round_of(s, c, all, round)
+        w.close(all)
+        fx.note("  clients that left", c.left as i64)
+        fx.note("  orders confirmed to a client", c.answered as i64)
+        fx.note("  defined refusals", c.refused as i64)
+        proof = c.strange == 0 && c.answered > rounds && c.left > rounds
+        stand.check(s, proof, "every client that stayed got a defined answer")
+        // Sixteen short orders cannot fill three seconds. A client that leaves while it
+        // waits for a session must pass its turn on.
+        fx.note("  requests that waited in vain", c.crowded as i64)
+        stand.check(s, c.crowded == 0, "no request waits in vain for a free session")
+        proof = settled(s, workers)
+        stand.check(s, proof, "every lease and every request slot is free again")
+        proof = fx.check(s.f.sql, "SELECT (SELECT 20000000 - sum(available) FROM stock)
+            - (SELECT coalesce(sum(quantity), 0) FROM orders)", "0")
+        stand.check(s, proof, "stock and orders add up exactly")
+        proof = fx.check(s.f.sql, "SELECT count(*) FROM told
+            WHERE request_key NOT IN (SELECT request_key FROM orders)", "0")
+        stand.check(s, proof, "no confirmed order is missing")
+        proof = fx.until(s.f, "SELECT count(*) FROM outbox WHERE delivered_at IS NULL", "0", 30000)
+        proof = proof && fx.check(s.f.sql, "SELECT (SELECT count(*) FROM outbox)
+            - (SELECT count(*) FROM orders)", "0")
+        stand.check(s, proof, "each order has one outbox row and all are delivered")
+        let open = "SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in%'"
+        proof = fx.check(s.f.sql, open, "0")
+        stand.check(s, proof, "no transaction stays open")
+        fx.pause(s.f.scratch, 6500)
+        let after = sums(s, workers, "tetra_descriptors")
+        fx.note("  descriptors before", handles)
+        fx.note("  descriptors after", after)
+        stand.check(s, after == handles, "no descriptor is left")
+        proof = stand.stop(s, 6000)
+        stand.check(s, proof, "the service drains and exits with status 0")
+    return stand.close(s)

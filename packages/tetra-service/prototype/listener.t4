@@ -1,0 +1,141 @@
+// The evidence behind the shared listener. Four sockets with SO_REUSEPORT each own a
+// queue, so the clients in the queue of a dead worker are lost and the kernel hash
+// decides the share of each worker. One listener that every worker inherits has a
+// single queue, so the clients wait for whoever accepts next.
+module prototype.listener
+
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+import drivers.fixture as fx
+
+const CLIENTS: Int = 64
+const WORKERS: Int = 4
+const AF_INET: u64 = 2u64
+const SOCK_NONBLOCK: u64 = 2049u64
+
+// Bind to loopback. Port zero lets the kernel choose.
+func listener(port: Int, reuse: Bool) -> Int
+uses io:
+    var work = w.allocate(32)
+    defer:
+        w.close(work)
+    let fd = linux.syscall3(41u64, AF_INET, SOCK_NONBLOCK, 0u64)
+    w.clear(work, 0, 32)
+    w.put_byte(work, 0, 2u8)
+    w.put_byte(work, 2, (port / 256) as u8)
+    w.put_byte(work, 3, (port % 256) as u8)
+    w.put_byte(work, 4, 127u8)
+    w.put_byte(work, 7, 1u8)
+    w.put_byte(work, 16, 1u8)
+    unsafe:
+        let address = w.read_ptr(work, 0, 16) as u64
+        let one = w.read_ptr(work, 16, 4) as u64
+        if reuse && linux.syscall5(54u64, fd as u64, 1u64, 15u64, one, 4u64) != 0i64:
+            return -1
+        if linux.syscall3(49u64, fd as u64, address, 16u64) != 0i64:
+            return -1
+    if linux.syscall2(50u64, fd as u64, 1024u64) != 0i64:
+        return -1
+    return fd as Int
+
+func port_of(fd: Int) -> Int
+uses io:
+    var work = w.allocate(32)
+    w.put_byte(work, 16, 16u8)
+    unsafe:
+        let address = w.write_ptr(work, 0, 16) as u64
+        let size = w.write_ptr(work, 16, 4) as u64
+        linux.syscall3(51u64, fd as u64, address, size)
+    let port = w.byte_at(work, 2) * 256 + w.byte_at(work, 3)
+    w.close(work)
+    return port
+
+// Accept and close everything in the queue. Return the count.
+func drain(fd: Int) -> Int
+uses io:
+    var count = 0
+    while true:
+        let client = linux.syscall4(288u64, fd as u64, 0u64, 0u64, 0u64)
+        if client < 0i64:
+            return count
+        linux.close(client)
+        count += 1
+    return count
+
+struct Clients:
+    rows: w.Buffer
+
+func take(c: borrow Clients, index: Int) -> net.TcpStream:
+    let size = sizeof(net.TcpStream) as Int
+    unsafe:
+        let at = w.read_ptr(c.rows, index * size, size) as *const net.TcpStream
+        return at.read()
+
+func connect(port: Int) -> Clients
+uses io:
+    let size = sizeof(net.TcpStream) as Int
+    var c = Clients(rows: w.allocate(CLIENTS * size))
+    for i in 0..<CLIENTS:
+        var stream = net.begin_connect(net.loopback4(port))
+        while net.finish_connect(stream) == net.CONNECTING:
+            linux.syscall3(7u64, 0u64, 0u64, 1u64)
+        unsafe:
+            let at = w.write_ptr(c.rows, i * size, size) as *mut net.TcpStream
+            at.write(stream)
+    return c
+
+// Close the clients. Return how many the kernel had reset.
+func finish(c: inout Clients) -> Int
+uses io:
+    var data = w.allocate(16)
+    var reset = 0
+    for i in 0..<CLIENTS:
+        var stream = take(c, i)
+        let got = net.read(stream, data, 0, 16)
+        if got < 0 && got != -linux.EAGAIN:
+            reset += 1
+        net.close(stream)
+    w.close(data)
+    w.close(c.rows)
+    return reset
+
+func main() -> Int
+uses io:
+    // One queue for each worker.
+    let first = listener(0, true)
+    let port = port_of(first)
+    let second = listener(port, true)
+    let third = listener(port, true)
+    let fourth = listener(port, true)
+    if first < 0 || second < 0 || third < 0 || fourth < 0:
+        print("FAIL the listeners open\n")
+        return 1
+    var c = connect(port)
+    // Worker one dies before it accepts.
+    linux.close(first as i64)
+    let own = [drain(second), drain(third), drain(fourth)]
+    for i in 0..<3:
+        fx.note("SO_REUSEPORT: clients of a living worker", own[i] as i64)
+    let left = CLIENTS - own[0] - own[1] - own[2]
+    let lost = finish(c)
+    fx.note("SO_REUSEPORT: clients in the queue of the dead worker", left as i64)
+    fx.note("SO_REUSEPORT: clients that were reset", lost as i64)
+    linux.close(second as i64)
+    linux.close(third as i64)
+    linux.close(fourth as i64)
+    // One queue for all workers.
+    let shared = listener(0, false)
+    let copy = linux.syscall1(32u64, shared as u64)
+    c = connect(port_of(shared))
+    linux.close(shared as i64)
+    let served = drain(copy as Int)
+    let reset = finish(c)
+    linux.close(copy)
+    fx.note("inherited: clients served after a worker died", served as i64)
+    fx.note("inherited: clients that were reset", reset as i64)
+    if served == CLIENTS && reset == 0 && lost == left && lost > 0:
+        print("PASS listener\n")
+        return 0
+    print("FAIL listener\n")
+    return 1

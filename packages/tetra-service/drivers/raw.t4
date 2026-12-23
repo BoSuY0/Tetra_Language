@@ -1,0 +1,114 @@
+// Bytes on a socket, for requests that no correct client sends.
+module drivers.raw
+
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+pub struct Raw:
+    socket: net.TcpStream
+    work: w.Buffer
+    pub out: w.Buffer
+    pub size: Int
+    pub closed: Bool
+    // The peer ended the connection with an error and not with an orderly end.
+    pub reset: Bool
+
+pub func open(port: Int) -> Raw
+uses io:
+    var socket = net.begin_connect(net.loopback4(port))
+    var status = net.finish_connect(socket)
+    while status == net.CONNECTING:
+        unsafe:
+            linux.syscall3(7u64, 0u64, 0u64, 1u64)
+        status = net.finish_connect(socket)
+    return Raw(
+        socket: socket,
+        work: w.allocate(64),
+        out: w.allocate(1048576),
+        size: 0,
+        closed: false,
+        reset: false
+    )
+
+pub func close(c: inout Raw) -> void
+uses io:
+    net.close(c.socket)
+    w.close(c.work)
+    w.close(c.out)
+
+// Limit what the kernel buffers, so a stalled reader is visible at once.
+pub func small_window(c: borrow Raw) -> void
+uses io:
+    let size = [4096]
+    unsafe:
+        let fd = net.descriptor(c.socket) as u64
+        linux.syscall5(54u64, fd, 1u64, 8u64, size.ptr as u64, 4u64)
+
+pub func send(c: inout Raw, text: borrow String) -> Bool
+uses io:
+    var data = w.allocate(text.len)
+    w.put_text(data, 0, text)
+    let ok = send_bytes(c, data, text.len)
+    w.close(data)
+    return ok
+
+pub func send_bytes(c: inout Raw, data: borrow w.Buffer, size: Int) -> Bool
+uses io:
+    var at = 0
+    while at < size:
+        let sent = net.write(c.socket, data, at, size - at)
+        if sent > 0:
+            at += sent
+        else if sent == -linux.EAGAIN:
+            let until = clock.now_ms(c.work) + 5000i64
+            if clock.until(c.work, net.descriptor(c.socket), clock.WRITE, until) != 0:
+                return false
+        else:
+            return false
+    return true
+
+// Write what the kernel takes without waiting. Return the count.
+pub func push(c: inout Raw, data: borrow w.Buffer, size: Int) -> Int
+uses io:
+    var at = 0
+    while at < size:
+        let sent = net.write(c.socket, data, at, size - at)
+        if sent <= 0:
+            return at
+        at += sent
+    return at
+
+// Read until the text appears, the peer closes or the time passes. Keep earlier bytes.
+pub func read(c: inout Raw, marker: borrow String, ms: Int) -> Bool
+uses io:
+    let until = clock.now_ms(c.work) + ms as i64
+    var from = 0
+    while true:
+        for i in from..<(c.size - marker.len + 1):
+            if marker.len > 0 && w.equals_text(c.out, i, marker):
+                return true
+        if c.size > marker.len:
+            from = c.size - marker.len
+        let room = w.capacity(c.out) - c.size
+        let got = net.read(c.socket, c.out, c.size, room)
+        if got > 0:
+            c.size += got
+        else if got == -linux.EAGAIN:
+            if clock.until(c.work, net.descriptor(c.socket), clock.READ, until) != 0:
+                return false
+        else:
+            c.closed = true
+            c.reset = got < 0
+            return false
+    return false
+
+pub func has(c: borrow Raw, text: borrow String) -> Bool:
+    for i in 0..<(c.size - text.len + 1):
+        if w.equals_text(c.out, i, text):
+            return true
+    return false
+
+pub func starts(c: borrow Raw, text: borrow String) -> Bool:
+    return c.size >= text.len && w.equals_text(c.out, 0, text)

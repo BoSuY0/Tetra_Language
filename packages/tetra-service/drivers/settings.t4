@@ -1,0 +1,183 @@
+// The proofs of the configuration at run time: a wrong value stops the start with a
+// message that names the variable, and no output ever contains a secret.
+module drivers.settings
+
+import drivers.fixture as fx
+import drivers.stand as stand
+import drivers.web as web
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import lib.sys.linux as linux
+import orders.schema as schema
+
+const LEAK: String = "do-not-print-0451"
+const API_TOKEN: String = "peer-api-token-7f3a"
+const USER_TOKEN: String = "user-token-000001"
+
+struct Refusal:
+    code: Int
+    size: Int
+
+// Run the order service with one changed variable and keep what it prints.
+func attempt(s: inout stand.Stand, name: borrow String, value: borrow String) -> Refusal
+uses alloc, io, link, mem:
+    return attempt_with(s, name, value, stand.options())
+
+func attempt_with(
+    s: inout stand.Stand,
+    name: borrow String,
+    value: borrow String,
+    o: stand.Options
+) -> Refusal
+uses alloc, io, link, mem:
+    var cmd = fx.command("../orders")
+    stand.configure(s, cmd, o)
+    proc.env(cmd, name, value)
+    var printed = w.allocate(65536)
+    let result = capture.output_group(cmd, printed, s.out, 5000)
+    proc.close_command(cmd)
+    w.close(printed)
+    if result.status != 0:
+        return Refusal(code: -1, size: 0)
+    return Refusal(code: result.exit.code, size: result.stderr_len)
+
+func refused(
+    s: inout stand.Stand,
+    name: borrow String,
+    value: borrow String,
+    code: Int,
+    message: borrow String
+) -> Bool
+uses alloc, io, link, mem:
+    let got = attempt(s, name, value)
+    let ok = got.code == code && web.has(s.out, got.size, message) &&
+        !web.has(s.out, got.size, value)
+    if !ok:
+        fx.note(name, got.code as i64)
+        linux.write(1i64, w.read_ptr(s.out, 0, got.size), got.size as usize)
+    return ok
+
+func values(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = refused(s, "SERVICE_DB_PASSWORD", LEAK, 78,
+        "SERVICE_DB_PASSWORD: unknown variable")
+    stand.check(s, proof, "an unknown variable is named and its value is not printed")
+    proof = refused(s, "SERVICE_CLIENTS", LEAK, 78, "SERVICE_CLIENTS: expected a decimal") &&
+        refused(s, "SERVICE_DB_POOL", "65", 78, "SERVICE_DB_POOL: number out of range") &&
+        refused(s, "SERVICE_LISTEN", "localhost", 78, "SERVICE_LISTEN: expected IPv4:PORT") &&
+        refused(s, "SERVICE_UPSTREAM1_URL", "ftp://a.test", 78, "SERVICE_UPSTREAM1_URL: ")
+    stand.check(s, proof, "malformed values are refused")
+    proof = refused(s, "SERVICE_REQUESTS", "300", 78, "SERVICE_REQUESTS must be less") &&
+        refused(s, "SERVICE_DB_WAIT_MS", "6000", 78, "SERVICE_DB_WAIT_MS must not exceed")
+    stand.check(s, proof, "values that contradict each other are refused")
+    var name = "/proc/self/none/file"
+    proof = refused(s, "SERVICE_DB_PASSWORD_FILE", name, 3, "SERVICE_DB_PASSWORD_FILE: cannot")
+    proof = proof && refused(s, "SERVICE_DB_CA", name, 3, "SERVICE_DB_CA: cannot load")
+    stand.check(s, proof, "missing files stop the start")
+    proof = fx.create("open.pass\x00", w.text_view(LEAK)) && fx.expose("open.pass\x00") &&
+        refused(s, "SERVICE_DB_PASSWORD_FILE", "open.pass", 3, "must not be accessible") &&
+        !web.has(s.out, w.capacity(s.out), LEAK)
+    stand.check(s, proof, "a password file that others can read is refused")
+    var o = stand.options()
+    o.workers = 4
+    let got = attempt_with(s, "SERVICE_DB_PASSWORD_FILE", name, o)
+    proof = got.code == 3 && web.has(s.out, got.size, "SERVICE_DB_PASSWORD_FILE: cannot")
+    stand.check(s, proof, "missing files stop the start of several workers too")
+    proof = fx.create("split.token\x00", w.text_view("do-not-print-0451\r\nX: y")) &&
+        refused(s, "SERVICE_UPSTREAM1_TOKEN_FILE", "split.token", 3, "SERVICE_UPSTREAM") &&
+        !web.has(s.out, w.capacity(s.out), LEAK)
+    stand.check(s, proof, "a token that could split a header is refused")
+    proof = refused(s, "SERVICE_WORKER_INDEX", "5", 78, "SERVICE_WORKER_") &&
+        refused(s, "SERVICE_WORKER_LISTENER", "0", 78, "SERVICE_WORKER_")
+    stand.check(s, proof, "the variables of the supervisor are not configuration")
+    o.pool = 40
+    o.workers = 1
+    let wide = attempt_with(s, "SERVICE_BODY_BYTES", "8388608", o)
+    proof = wide.code == 78 && web.has(s.out, wide.size, "SERVICE_DB_POOL")
+    stand.check(s, proof, "a pool with too large buffers is refused by name")
+
+// Collect everything the service prints until it exits.
+func drain_log(s: inout stand.Stand, from: Int) -> Int
+uses io:
+    var size = from
+    while size < w.capacity(s.out):
+        let room = w.capacity(s.out) - size
+        let fd = proc.stderr(s.service) as i64
+        let got = linux.read(fd, w.write_ptr(s.out, size, room), room as usize)
+        if got <= 0i64:
+            return size
+        size += got as Int
+    return size
+
+func has_password(s: borrow stand.Stand, size: Int) -> Bool
+uses io:
+    var secret = w.allocate(64)
+    var found = !fx.password(s.f, secret, 0)
+    for i in 0..<(size - 63):
+        var same = 0
+        while same < 64 && w.byte_at(s.out, i + same) == w.byte_at(secret, same):
+            same += 1
+        found = found || same == 64
+    w.close(secret)
+    return found
+
+// Run into several logged failures and search the whole log for every secret.
+func logs(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var o = stand.options()
+    o.log = true
+    var cmd = fx.command("../orders")
+    stand.configure(s, cmd, o)
+    proc.env(cmd, "SERVICE_UPSTREAM1_TOKEN_FILE", "api.token")
+    var proof = fx.create("api.token\x00", w.text_view(API_TOKEN)) &&
+        stand.launch(s, cmd, true)
+    proc.close_command(cmd)
+    stand.check(s, proof, "the service starts with a password file and a token file")
+    proof = web.call(s.port, "GET", "/orders", USER_TOKEN, "", "", s.out).status == 200
+    fx.statement(s.f.sql, "ALTER TABLE orders RENAME TO away")
+    let failed = web.call(s.port, "GET", "/orders", USER_TOKEN, "", "", s.out).status
+    fx.statement(s.f.sql, "ALTER TABLE away RENAME TO orders")
+    stand.check(s, proof && failed >= 500, "a statement error gives a 5xx answer")
+    var from = web.call(s.port, "GET", "/metrics", "", "", "", s.out).size
+    proc.kill(s.service, 15)
+    let size = drain_log(s, from)
+    fx.note("  bytes searched", size as i64)
+    proof = size > from && web.has(s.out, size, "\"level\":\"error\"")
+    stand.check(s, proof, "the error is in the log")
+    proof = !has_password(s, size) && !web.has(s.out, size, API_TOKEN) &&
+        !web.has(s.out, size, USER_TOKEN)
+    stand.check(s, proof, "the log and the metrics contain no secret")
+    proof = fx.stopped(s.service, 0, 0, 3000)
+    stand.check(s, proof, "it exits with status 0")
+
+// A wrong name in the certificate or a wrong password must never give a ready service.
+func trust(s: inout stand.Stand, name: borrow String, value: borrow String) -> Bool
+uses alloc, io, link, mem:
+    var cmd = fx.command("../orders")
+    stand.configure(s, cmd, stand.options())
+    proc.env(cmd, name, value)
+    let ready = stand.launch(s, cmd, false)
+    proc.close_command(cmd)
+    let alive = stand.status_of(s, "/healthz") == 200
+    let refused = stand.status_of(s, "/readyz") == 503
+    let stopped = stand.stop(s, 3000)
+    return !ready && alive && refused && stopped
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var s = stand.open("../peer")
+    var proof = s.failed == 0
+    for i in 0..<schema.COUNT:
+        proof = proof && fx.statement(s.f.sql, schema.statement(i))
+    proof = proof && fx.statement(s.f.sql, "INSERT INTO sessions VALUES
+        (encode(sha256('user-token-000001'::bytea), 'hex'), 1, now() + interval '1 hour')")
+    if stand.check(s, proof, "the database is ready"):
+        values(s)
+        logs(s)
+        proof = trust(s, "SERVICE_DB_TLS_NAME", "other.test")
+        stand.check(s, proof, "a certificate for another host is refused")
+        proof = fx.create("wrong.pass\x00", w.text_view("wrong")) &&
+            trust(s, "SERVICE_DB_PASSWORD_FILE", "wrong.pass")
+        stand.check(s, proof, "a wrong password leaves the service alive but not ready")
+    return stand.close(s)

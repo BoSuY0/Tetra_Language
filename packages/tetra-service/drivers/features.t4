@@ -1,0 +1,605 @@
+// Every operation, limit and protocol edge of the host, against the probe service.
+module drivers.features
+
+import drivers.fixture as fx
+import drivers.load as load
+import drivers.raw as plug
+import drivers.stand as stand
+import drivers.web as web
+import lib.core.http.session as http
+import lib.core.net.poll as clock
+import lib.core.process as proc
+import lib.core.wire as w
+
+func get(s: inout stand.Stand, target: borrow String, code: Int, body: borrow String) -> Bool
+uses alloc, io, link, mem:
+    let reply = web.call(s.port, "GET", target, "", "", "", s.out)
+    return reply.status == code && web.has(s.out, reply.size, body)
+
+// Send raw bytes on a new connection and compare the start of the answer.
+func answers(s: inout stand.Stand, request: borrow String, start: borrow String) -> Bool
+uses io:
+    var c = plug.open(s.port)
+    plug.send(c, request)
+    plug.read(c, "\r\n\r\n", 3000)
+    let ok = plug.starts(c, start)
+    plug.close(c)
+    return ok
+
+func routing(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = get(s, "/trail", 200, "{\"trail\":123}")
+    stand.check(s, proof, "middleware runs in order and may wait")
+    proof = get(s, "/trail?stop=yes", 403, "\"code\":\"forbidden\"")
+    stand.check(s, proof, "middleware can end a request with a typed error")
+    var c = plug.open(s.port)
+    plug.send(c, "GET /trail HTTP/1.1\r\nHost: x\r\nX-Request-Id: my-id_0001\r\n\r\n")
+    plug.read(c, "}", 2000)
+    proof = plug.has(c, "X-Request-Id: my-id_0001\r\n") && plug.has(c, "X-Inner: 1\r\n") &&
+        plug.has(c, "X-Outer: 2\r\n")
+    plug.close(c)
+    stand.check(s, proof, "a valid request ID returns and response functions add headers")
+    c = plug.open(s.port)
+    plug.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\nX-Request-Id: bad id\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = !plug.has(c, "bad id") && plug.has(c, "X-Request-Id: ")
+    plug.close(c)
+    stand.check(s, proof, "an invalid request ID is replaced")
+    proof = get(s, "/nothing", 404, "\"code\":\"not_found\"") &&
+        answers(s, "DELETE /trail HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.1 405 ") &&
+        answers(s, "BREW /trail HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.1 405 ")
+    stand.check(s, proof, "404 and 405 differ")
+    c = plug.open(s.port)
+    plug.send(c, "HEAD /trail HTTP/1.1\r\nHost: x\r\n\r\nGET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = plug.has(c, "Content-Length: 13\r\n") && !plug.has(c, "trail") &&
+        plug.has(c, "\r\n\r\nplain")
+    plug.close(c)
+    stand.check(s, proof, "HEAD has no body and a pipelined request follows")
+
+// Replies that no handler wrote must be as traceable as the others.
+func identity(s: inout stand.Stand, line: borrow String, start: borrow String) -> Bool
+uses alloc, io, mem:
+    var c = plug.open(s.port)
+    plug.send(c, line + " HTTP/1.1\r\nHost: x\r\nX-Request-Id: named-0001\r\n")
+    plug.send(c, "Content-Length: 6000\r\n\r\n")
+    plug.read(c, "\"}}", 2000)
+    let ok = plug.starts(c, start) && plug.has(c, "X-Request-Id: named-0001\r\n") &&
+        plug.has(c, "\"request_id\":\"named-0001\"")
+    plug.close(c)
+    return ok
+
+func identities(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = identity(s, "GET /nothing", "HTTP/1.1 404 ") &&
+        identity(s, "PUT /plain", "HTTP/1.1 405 ") &&
+        identity(s, "POST /healthz", "HTTP/1.1 405 ") &&
+        identity(s, "POST /body", "HTTP/1.1 413 ")
+    stand.check(s, proof, "a refusal without a handler names its request")
+    var c = plug.open(s.port)
+    plug.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "ok", 2000)
+    proof = plug.has(c, "X-Request-Id: ")
+    plug.close(c)
+    stand.check(s, proof, "a health check has a request ID")
+    c = plug.open(s.port)
+    plug.send(c, "GET /token HTTP/1.1\r\nHost: x\r\nAuthorization: bEaReR abc\r\n\r\n")
+    plug.read(c, "abc", 2000)
+    proof = plug.starts(c, "HTTP/1.1 200 ") && plug.has(c, "\r\n\r\nabc")
+    plug.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Length: 14\r\n")
+    plug.send(c, "Content-Type: Application/JSON; charset=utf-8\r\n\r\n{\"list\":[1,2]}")
+    plug.read(c, "2}", 2000)
+    proof = proof && plug.starts(c, "HTTP/1.1 200 ") && plug.has(c, "{\"count\":2}")
+    plug.close(c)
+    stand.check(s, proof, "the case of a scheme and of a media type does not matter")
+
+func protocol(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = answers(s, "GET / HTTP/1.1\r\n\r\n", "HTTP/1.1 400 ") &&
+        answers(s, "GARBAGE\r\n\r\n", "HTTP/1.1 400 ")
+    stand.check(s, proof, "a malformed head gives 400")
+    proof = answers(
+        s,
+        "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 400 "
+    )
+    stand.check(s, proof, "ambiguous framing gives 400")
+    // One segment for each byte, faster than the service reads them.
+    var c = plug.open(s.port)
+    let slow = "GET /plain HTTP/1.1\r\nHost: x\r\nX-Long: "
+    for i in 0..<slow.len:
+        plug.send(c, core.string_window(slow, i, 1))
+    for i in 0..<1500:
+        plug.send(c, "a")
+    plug.send(c, "\r\n\r\n")
+    plug.read(c, "plain", 2000)
+    proof = plug.starts(c, "HTTP/1.1 200 ")
+    plug.close(c)
+    stand.check(s, proof, "a head in single bytes is read")
+    c = plug.open(s.port)
+    plug.send(c, "GET /plain HTTP/1.1\r\nHost: x\r\n")
+    var ok = true
+    for i in 0..<300:
+        ok = ok && plug.send(c, "X-Filler: 0123456789012345678901234567890123456789\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
+    proof = plug.starts(c, "HTTP/1.1 431 ") || c.closed
+    plug.close(c)
+    stand.check(s, proof, "an oversized head is refused")
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n")
+    plug.send(c, "Transfer-Encoding: chunked\r\n\r\n")
+    proof = plug.read(c, "100 Continue\r\n\r\n", 2000)
+    plug.send(c, "3\r\nabc\r\n")
+    fx.pause(s.f.scratch, 30)
+    plug.send(c, "2;ext=1\r\nde\r\n0\r\nX-Trailer: 1\r\n\r\n")
+    proof = proof && plug.read(c, "abcde", 2000)
+    plug.close(c)
+    stand.check(s, proof, "a chunked body arrives after 100 Continue")
+    proof = answers(
+        s, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 5001\r\n\r\n", "HTTP/1.1 413 "
+    )
+    stand.check(s, proof, "a declared body above the route limit gives 413 at once")
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n")
+    for i in 0..<60:
+        plug.send(c, "64\r\n")
+        for part in 0..<10:
+            plug.send(c, "0123456789")
+        plug.send(c, "\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
+    proof = plug.starts(c, "HTTP/1.1 413 ")
+    stand.check(s, proof, "a chunked body above the limit gives 413")
+    plug.close(c)
+    c = plug.open(s.port)
+    plug.send(c, "POST /body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+    plug.read(c, "request_timeout", 6000)
+    proof = plug.starts(c, "HTTP/1.1 408 ")
+    plug.close(c)
+    stand.check(s, proof, "a body that stops gives 408")
+
+func streaming(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let size = 20000000
+    var data = w.allocate(size)
+    var sum = 0i64
+    for i in 0..<size:
+        let byte = (i * 7 + i / 251) & 255
+        w.put_byte(data, i, byte as u8)
+        sum += byte as i64
+    var up = web.connect(s.port)
+    let before = fx.measure(proc.pid(s.service), "status", "VmRSS:")
+    var ok = http.begin_request(up, "POST", "/upload", "localhost", size, true) == 0 &&
+        http.send_head(up) == 0 && http.send_body(up, data, 0, size) == 0 &&
+        http.finish_body(up) == 0
+    var reply = web.receive(up, s.out)
+    http.close(up)
+    let after = fx.measure(proc.pid(s.service), "status", "VmRSS:")
+    var proof = ok && reply.status == 200 &&
+        web.number_after(s.out, reply.size, "\"bytes\":") == size as i64 &&
+        web.number_after(s.out, reply.size, "\"sum\":") == sum
+    stand.check(s, proof, "a 20 MB upload streams through and adds up")
+    fx.note("  resident KiB before", before)
+    fx.note("  resident KiB after", after)
+    stand.check(s, after - before < 1024i64, "the upload needs under 1 MiB of memory")
+    proof = answers(
+        s,
+        "POST /upload HTTP/1.1\r\nHost: x\r\nContent-Length: 50000001\r\n\r\n",
+        "HTTP/1.1 413 "
+    )
+    stand.check(s, proof, "an upload above its limit is refused at once")
+    w.close(data)
+    reply = web.call(s.port, "GET", "/download/1000", "", "", "", s.out)
+    proof = reply.status == 200 && reply.size == 1000000
+    stand.check(s, proof, "a chunked download arrives whole")
+    var c = plug.open(s.port)
+    plug.send(c, "GET /broken HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "\r\n0\r\n\r\n", 2000)
+    proof = c.closed && plug.has(c, "partial") && !plug.has(c, "\r\n0\r\n\r\n")
+    plug.close(c)
+    stand.check(s, proof, "a failure in a stream cuts the body visibly")
+
+// A client that stops reading must stop the producer, not fill memory.
+func backpressure(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let pid = proc.pid(s.service)
+    let before = fx.measure(pid, "status", "VmRSS:")
+    var c = plug.open(s.port)
+    plug.small_window(c)
+    plug.send(c, "GET /download/100000 HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "\r\n\r\n", 2000)
+    fx.pause(s.f.scratch, 300)
+    let start = fx.processor_ms(pid)
+    fx.pause(s.f.scratch, 500)
+    let busy = fx.processor_ms(pid) - start
+    let after = fx.measure(pid, "status", "VmRSS:")
+    plug.close(c)
+    var proof = after - before < 512i64 && busy <= 50i64
+    fx.note("  resident KiB growth with a stalled reader", after - before)
+    stand.check(s, proof, "a stalled reader stops a 100 MB producer")
+    // The other direction: a step that sleeps does not read, so the sender must stop.
+    var data = w.allocate(20000000)
+    c = plug.open(s.port)
+    plug.send(c, "POST /slow-upload HTTP/1.1\r\nHost: x\r\nContent-Length: 20000000\r\n\r\n")
+    fx.pause(s.f.scratch, 50)
+    var sent = plug.push(c, data, 20000000)
+    fx.pause(s.f.scratch, 300)
+    sent += plug.push(c, data, 20000000 - sent)
+    plug.close(c)
+    w.close(data)
+    fx.note("  bytes the kernel took from a fast sender", sent as i64)
+    let later = fx.measure(pid, "status", "VmRSS:")
+    proof = sent < 15000000 && later - before < 512i64
+    stand.check(s, proof, "a slow consumer stops a fast sender")
+
+func time(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    let start = clock.now_ms(s.f.scratch)
+    var proof = get(s, "/nap/200", 200, "plain")
+    let elapsed = clock.now_ms(s.f.scratch) - start
+    proof = proof && elapsed >= 199i64 && elapsed < 400i64
+    stand.check(s, proof, "a timer continues on time")
+    proof = get(s, "/nap/30000", 504, "\"code\":\"deadline_exceeded\"")
+    stand.check(s, proof, "a deadline ends a timer")
+    let first = clock.now_ms(s.f.scratch)
+    proof = get(s, "/spin", 504, "\"code\":\"deadline_exceeded\"") &&
+        clock.now_ms(s.f.scratch) - first < 6000i64
+    stand.check(s, proof, "a deadline ends steps that never wait")
+    // 100 sleepers wait together, not one after another.
+    let limits = clock.now_ms(s.f.scratch)
+    var links = w.allocate(100 * sizeof(http.Session) as Int)
+    let size = sizeof(http.Session) as Int
+    var ok = true
+    for i in 0..<100:
+        var one = web.connect(s.port)
+        ok = ok && web.start(one, "GET", "/nap/300", "", "", "")
+        unsafe:
+            let at = w.write_ptr(links, i * size, size) as *mut http.Session
+            at.write(one)
+    for i in 0..<100:
+        unsafe:
+            let from = w.read_ptr(links, i * size, size) as *const http.Session
+            var one = from.read()
+            ok = ok && web.receive(one, s.out).status == 200
+            http.close(one)
+    w.close(links)
+    let total = clock.now_ms(s.f.scratch) - limits
+    fx.note("  100 timers of 300 ms took ms", total)
+    stand.check(s, ok && total < 900i64, "100 timers run side by side")
+
+func transactions(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var ok = fx.statement(s.f.sql, "DELETE FROM held")
+    for i in 0..<6:
+        ok = ok && web.call(s.port, "POST", "/hold/0", "", "", "", s.out).status == 200
+    var proof = ok && fx.check(s.f.sql, "SELECT count(*) || ':' || count(leftover) FROM held
+        WHERE coalesce(leftover, '') <> ''", "0:0")
+    stand.check(s, proof, "a session returns without the settings of the last request")
+    let idle = "SELECT count(*) FROM pg_stat_activity WHERE state = 'idle in transaction'"
+    var gone = web.connect(s.port)
+    ok = web.start(gone, "POST", "/hold/3000", "", "", "") && fx.until(s.f, idle, "1", 2000)
+    let sessions = "SELECT string_agg(pid::text, ',' ORDER BY pid) FROM pg_stat_activity
+        WHERE usename = 'tetra_service' AND pid NOT IN (SELECT pid FROM own)"
+    var before = w.allocate(256)
+    let size = fx.scalar(s.f.sql, sessions, before)
+    http.close(gone)
+    proof = ok && fx.until(s.f, idle, "0", 1000) &&
+        fx.check(s.f.sql, "SELECT count(*) FROM held WHERE ms = 3000", "0")
+    stand.check(s, proof, "a disconnect inside a transaction rolls it back at once")
+    let now = fx.scalar(s.f.sql, sessions, s.out)
+    proof = size > 0 && now == size
+    for i in 0..<size:
+        proof = proof && w.byte_at(before, i) == w.byte_at(s.out, i)
+    w.close(before)
+    stand.check(s, proof, "the same session continues in the pool")
+    ok = web.call(s.port, "POST", "/hold/1", "", "", "", s.out).status == 200 &&
+        web.call(s.port, "POST", "/hold/1", "", "", "", s.out).status == 200
+    proof = ok && fx.check(s.f.sql, "SELECT count(*) FROM held WHERE leftover = 'dirty'", "0")
+    stand.check(s, proof, "the canceled request left a clean lease")
+    proof = web.call(s.port, "POST", "/hold/8000", "", "", "", s.out).status == 504 &&
+        fx.until(s.f, idle, "0", 1000)
+    stand.check(s, proof, "a deadline inside a transaction rolls it back")
+    let reply = web.call(s.port, "GET", "/recover", "", "", "", s.out)
+    let shown = "{\"text\":\"x\\\"\\\\\\u000aé\",\"none\":null,\"low\":-9223372036854775807,"
+    proof = reply.status == 200 && web.has(s.out, reply.size, shown) &&
+        web.has(s.out, reply.size, "\"number\":42,\"flag\":true}")
+    stand.check(s, proof, "a step handles a failed statement and reads all cell types")
+    proof = get(s, "/too-many", 500, "\"code\":\"internal\"") &&
+        get(s, "/wait-in-transaction", 500, "\"code\":\"internal\"") &&
+        get(s, "/split-header", 500, "\"code\":\"internal\"") &&
+        get(s, "/overflow", 500, "\"code\":\"internal\"") &&
+        get(s, "/framing", 500, "\"code\":\"internal\"") && get(s, "/recover", 200, "42")
+    stand.check(s, proof, "mistakes in a step give 500 and nothing else")
+
+// Numbers 1 to 24 of the probe are wrong uses. None may answer as if it were right.
+func misuses(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var proof = web.call(s.port, "GET", "/misuse/0", "", "", "", s.out).status == 204
+    for i in 1..<25:
+        let target = load.number("/misuse/", i)
+        let reply = web.call(s.port, "GET", target, "", "", "", s.out)
+        var code = 500
+        if i == 15:
+            code = 502
+        if reply.status != code:
+            fx.note("  wrong use answered", i as i64)
+            proof = false
+    proof = proof && stand.metric(s, "tetra_pool_held{worker=\"0\"} ") == 0i64
+    stand.check(s, proof, "24 wrong uses of the interface give an error and leave no lease")
+
+// A trigger that runs at COMMIT makes the commit itself slow or impossible.
+func commits(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var ok = fx.statement(s.f.sql, "CREATE FUNCTION late() RETURNS trigger LANGUAGE plpgsql AS
+        'BEGIN
+            IF NEW.ms = 71 THEN PERFORM pg_sleep(8); END IF;
+            IF NEW.ms = 72 THEN RAISE EXCEPTION ''no''; END IF;
+            RETURN NULL;
+        END'") && fx.statement(s.f.sql, "CREATE CONSTRAINT TRIGGER late AFTER INSERT ON held
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION late()")
+    let running = "SELECT count(*) FROM pg_stat_activity
+        WHERE query = 'COMMIT' AND state = 'active'"
+    var one = web.connect(s.port)
+    ok = ok && web.start(one, "POST", "/hold/71", "", "", "") && fx.until(s.f, running, "1", 2000)
+    ok = ok && fx.check(s.f.sql, "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+        WHERE query = 'COMMIT' AND state = 'active'", "1")
+    var reply = web.receive(one, s.out)
+    http.close(one)
+    var proof = ok && reply.status == 500 &&
+        web.has(s.out, reply.size, "\"code\":\"unknown_outcome\"")
+    stand.check(s, proof, "a session lost during COMMIT gives an unknown outcome")
+    reply = web.call(s.port, "POST", "/hold/71", "", "", "", s.out)
+    proof = reply.status == 500 && web.has(s.out, reply.size, "\"code\":\"unknown_outcome\"")
+    stand.check(s, proof, "a deadline during COMMIT gives an unknown outcome")
+    reply = web.call(s.port, "POST", "/hold/72", "", "", "", s.out)
+    proof = reply.status == 500 && web.has(s.out, reply.size, "\"code\":\"internal\"") &&
+        fx.until(s.f, running, "0", 2000) &&
+        fx.check(s.f.sql, "SELECT count(*) FROM held WHERE ms IN (71, 72)", "0")
+    stand.check(s, proof, "a refused COMMIT is an error and keeps nothing")
+    fx.statement(s.f.sql, "DROP TRIGGER late ON held")
+
+func jobs(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var reply = web.call(s.port, "POST", "/enqueue/10", "", "", "", s.out)
+    var proof = reply.status == 202 && web.has(s.out, reply.size, "{\"taken\":10}") &&
+        fx.until(s.f, "SELECT count(*) FROM ran WHERE length(payload) = 32", "10", 3000)
+    stand.check(s, proof, "queued jobs run with their payload")
+    reply = web.call(s.port, "POST", "/enqueue/1000", "", "", "", s.out)
+    let taken = web.number_after(s.out, reply.size, "\"taken\":")
+    let refused = stand.metric(s, "tetra_jobs_refused_total{worker=\"0\"} ")
+    fx.note("  jobs taken of 1000", taken)
+    proof = taken >= 1i64 && taken <= 66i64 && refused == 1000i64 - taken
+    stand.check(s, proof, "a full queue refuses jobs and counts them")
+    let sql = "SELECT count(*) FROM ran WHERE length(payload) = 32"
+    var expected = w.allocate(16)
+    let end = fx.digits(expected, 0, taken + 10i64)
+    var found = false
+    for i in 0..<300:
+        let size = fx.scalar(s.f.sql, sql, s.out)
+        found = size == end
+        for k in 0..<end:
+            found = found && w.byte_at(expected, k) == w.byte_at(s.out, k)
+        if found:
+            break
+        fx.pause(s.f.scratch, 10)
+    w.close(expected)
+    stand.check(s, found, "every accepted job ran")
+    fx.statement(s.f.sql, "DELETE FROM ran")
+    fx.pause(s.f.scratch, 2000)
+    let ticks = "SELECT count(*) BETWEEN 5 AND 13 FROM ran WHERE payload = 'tick'"
+    proof = fx.check(s.f.sql, ticks, "t")
+    stand.check(s, proof, "a scheduled job runs on time")
+    reply = web.call(s.port, "POST", "/enqueue-tick/6", "", "", "", s.out)
+    fx.pause(s.f.scratch, 1200)
+    proof = reply.status == 202 && fx.check(s.f.sql, "SELECT count(*) FROM (SELECT payload,
+        lag(payload) OVER (ORDER BY at) AS before FROM ran WHERE length(payload) = 4) t
+        WHERE payload = 'tick' AND before = 'tick'", "0")
+    stand.check(s, proof, "a scheduled job never overlaps itself, also when it starts early")
+
+func draining(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var slow = web.connect(s.port)
+    var idle = plug.open(s.port)
+    plug.send(idle, "GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(idle, "plain", 2000)
+    var ok = web.start(slow, "GET", "/nap/700", "", "", "")
+    fx.pause(s.f.scratch, 100)
+    proc.kill(s.service, 15)
+    plug.read(idle, "never", 400)
+    var proof = idle.closed
+    plug.close(idle)
+    stand.check(s, proof, "drain closes an idle connection")
+    let reply = web.receive(slow, s.out)
+    http.close(slow)
+    stand.check(s, ok && reply.status == 200, "drain finishes a running request")
+    // The first signal still counts. A second one would end the process at once.
+    proof = fx.stopped(s.service, 0, 0, 3000)
+    stand.check(s, proof, "a drained service exits with status 0")
+
+func answers_of_relays(s: inout stand.Stand) -> Int
+uses alloc, io, link, mem:
+    var good = 0
+    for round in 0..<10:
+        var a = web.connect(s.port)
+        var b = web.connect(s.port)
+        var c = web.connect(s.port)
+        var d = web.connect(s.port)
+        web.start(a, "GET", "/relay/1", "", "", "")
+        web.start(b, "GET", "/relay/2", "", "", "")
+        web.start(c, "GET", "/relay/1", "", "", "")
+        web.start(d, "GET", "/relay/2", "", "", "")
+        if web.receive(a, s.out).status == 200:
+            good += 1
+        if web.receive(b, s.out).status == 200:
+            good += 1
+        if web.receive(c, s.out).status == 200:
+            good += 1
+        if web.receive(d, s.out).status == 200:
+            good += 1
+        http.close(a)
+        http.close(b)
+        http.close(c)
+        http.close(d)
+    return good
+
+// Two upstreams with one connection each, and larger buffers.
+func upstreams(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var o = stand.options()
+    o.second = true
+    var cmd = fx.command("../probe")
+    stand.configure(s, cmd, o)
+    proc.env(cmd, "SERVICE_BODY_BYTES", "300000")
+    var proof = stand.launch(s, cmd, false)
+    proc.close_command(cmd)
+    // Both answers come back together, so both connections become free together.
+    stand.peer_mode(s, "w")
+    let good = answers_of_relays(s)
+    stand.peer_mode(s, "o")
+    fx.note("  of 40 calls over two single connections, answered", good as i64)
+    stand.check(s, proof && good == 40, "waiting calls of two upstreams do not forget each other")
+    var data = w.allocate(200000)
+    var many = w.allocate(200000)
+    for i in 0..<200000:
+        w.put_byte(data, i, 97u8)
+    w.put_text(many, 0, "{\"list\":[1")
+    for i in 0..<9999:
+        w.put_text(many, 10 + i * 2, ",1")
+    w.put_text(many, 10 + 9999 * 2, "]}")
+    var c = plug.open(s.port)
+    plug.send(c, "POST /measure HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n")
+    plug.send_bytes(c, data, 200000)
+    plug.read(c, "\r\n\r\n200000", 3000)
+    proof = plug.has(c, "\r\n\r\n200000")
+    plug.close(c)
+    stand.check(s, proof, "one parameter can be as large as the body")
+    c = plug.open(s.port)
+    plug.send(c, "POST /parse HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n")
+    plug.send(c, "Content-Length: 20010\r\n\r\n")
+    plug.send_bytes(c, many, 20010)
+    plug.read(c, "}", 3000)
+    proof = plug.has(c, "{\"count\":10000}")
+    plug.close(c)
+    w.close(data)
+    w.close(many)
+    stand.check(s, proof, "a JSON body of 10000 values is read")
+    proof = stand.stop(s, 3000)
+    stand.check(s, proof, "the wide service drains")
+
+// The smallest buffers must still answer every request.
+func narrow(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var cmd = fx.command("../probe")
+    stand.configure(s, cmd, stand.options())
+    proc.env(cmd, "SERVICE_BODY_BYTES", "1024")
+    proc.env(cmd, "SERVICE_ARENA_BYTES", "1024")
+    proc.env(cmd, "SERVICE_REPLY_BYTES", "1024")
+    proc.env(cmd, "SERVICE_STREAM_BYTES", "2000")
+    var proof = stand.launch(s, cmd, false)
+    proc.close_command(cmd)
+    var c = plug.open(s.port)
+    plug.send(c, "GET /nap/")
+    for i in 0..<700:
+        plug.send(c, "0123456789")
+    plug.send(c, " HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "}}", 2000)
+    proof = proof && plug.starts(c, "HTTP/1.1 400 ") && plug.has(c, "\"field\":\"ms\"")
+    plug.close(c)
+    stand.check(s, proof, "a path longer than the arena gets an answer")
+    // Most of the body is still under way when the answer leaves. A reset could destroy
+    // the answer before the client reads it.
+    var rest = w.allocate(400000)
+    c = plug.open(s.port)
+    plug.send(c, "POST /upload HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n")
+    plug.send(c, "\r\n61a80\r\n")
+    let sent = plug.send_bytes(c, rest, 400000)
+    plug.read(c, "never", 3000)
+    proof = sent && plug.starts(c, "HTTP/1.1 413 ") && c.closed && !c.reset
+    plug.close(c)
+    w.close(rest)
+    stand.check(s, proof, "a refused chunk ends without a reset")
+    proof = stand.stop(s, 3000)
+    stand.check(s, proof, "the narrow service drains")
+
+func served(s: borrow stand.Stand) -> plug.Raw
+uses io:
+    var c = plug.open(s.port)
+    plug.send(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+    plug.read(c, "ok", 2000)
+    return c
+
+func crowded(s: inout stand.Stand) -> void
+uses alloc, io, link, mem:
+    var o = stand.options()
+    o.clients = 4
+    o.requests = 2
+    o.request_ms = 1000
+    var proof = stand.start(s, "../probe", o)
+    var a = plug.open(s.port)
+    var b = plug.open(s.port)
+    var c = plug.open(s.port)
+    var d = plug.open(s.port)
+    fx.pause(s.f.scratch, 200)
+    // All four connection slots are idle now. A fifth client takes the oldest one.
+    proof = proof && stand.status_of(s, "/healthz") == 200
+    stand.check(s, proof, "a new client replaces the oldest idle connection")
+    plug.close(a)
+    plug.close(b)
+    plug.close(c)
+    plug.close(d)
+    // Four clients that were just served stay connected. A fifth must not wait until one
+    // of them leaves.
+    a = served(s)
+    b = served(s)
+    c = served(s)
+    d = served(s)
+    let asked = clock.now_ms(s.f.scratch)
+    proof = stand.status_of(s, "/healthz") == 200
+    let waited = clock.now_ms(s.f.scratch) - asked
+    fx.note("  a fifth client waited ms", waited)
+    stand.check(s, proof && waited < 1000i64, "recently served clients do not block a new one")
+    plug.close(a)
+    plug.close(b)
+    plug.close(c)
+    plug.close(d)
+    // A head must be complete within the request time, counted from its first byte.
+    var late = plug.open(s.port)
+    plug.send(late, "GET /plain HTTP/1.1\r\n")
+    let start = clock.now_ms(s.f.scratch)
+    plug.read(late, "never", 5000)
+    let took = clock.now_ms(s.f.scratch) - start
+    fx.note("  an unfinished head was closed after ms", took)
+    proof = late.closed && took >= 950i64 && took < 1500i64
+    plug.close(late)
+    stand.check(s, proof, "an unfinished head ends after the request time")
+    proof = stand.stop(s, 3000)
+    stand.check(s, proof, "it drains as well")
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var s = stand.open("../peer")
+    var proof = s.failed == 0 && fx.statement(s.f.sql, "CREATE TABLE held
+        (ms int, pid int, leftover text)") &&
+        fx.statement(s.f.sql, "ALTER ROLE CURRENT_USER SET
+            client_connection_check_interval = '250ms'") &&
+        fx.statement(s.f.sql, "CREATE TABLE ran (payload text,
+            at timestamptz DEFAULT clock_timestamp())") &&
+        fx.statement(s.f.sql, "CREATE TABLE own AS SELECT pid FROM pg_stat_activity
+            WHERE usename = 'tetra_service'") && stand.start(s, "../probe", stand.options())
+    if stand.check(s, proof, "the probe service starts"):
+        routing(s)
+        identities(s)
+        protocol(s)
+        streaming(s)
+        backpressure(s)
+        time(s)
+        transactions(s)
+        misuses(s)
+        commits(s)
+        jobs(s)
+        draining(s)
+        crowded(s)
+        upstreams(s)
+        narrow(s)
+    return stand.close(s)

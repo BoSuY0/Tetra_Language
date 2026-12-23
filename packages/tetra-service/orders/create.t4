@@ -1,0 +1,149 @@
+// POST /orders: read the stock, take from it conditionally, insert the order and an
+// outbox row, commit, then tell the peer. A repeated Idempotency-Key returns the first
+// order and changes nothing.
+module orders.create
+
+import orders.order as order
+import service.error as error
+import service.host as svc
+
+typealias Exchange = svc.Exchange
+typealias Work = order.Work
+typealias Next = svc.Next<order.Work>
+
+pub func create(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    let key = try svc.header(x, "Idempotency-Key")
+    w.key = try svc.text(x, key, "Idempotency-Key", 1, 64)
+    let input = try svc.object(x)
+    w.sku = try svc.member_string(x, input, "sku", 1, 32)
+    w.quantity = try svc.member_number(x, input, "quantity", 1, 1000)
+    if svc.size(x, input) != 2:
+        throw error.invalid("body")
+    return svc.begin(x, read_stock)
+
+func read_stock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind(x, w.sku)
+    return svc.query(x, "SELECT price_cents FROM stock WHERE sku = $1", 1, take_stock)
+
+func take_stock(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.missing)
+    w.price = svc.cell_long(x, 0)
+    svc.bind(x, w.sku)
+    svc.bind_number(x, w.quantity)
+    return svc.query(
+        x,
+        "UPDATE stock SET available = available - $2
+            WHERE sku = $1 AND available >= $2 RETURNING available",
+        1,
+        insert_order
+    )
+
+func insert_order(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_number(x, w.user)
+    svc.bind(x, w.key)
+    if !svc.next_row(x):
+        // Perhaps this very order took the last items before. The key decides.
+        return svc.query(
+            x,
+            "SELECT id, state FROM orders WHERE user_id = $1 AND request_key = $2",
+            1,
+            earlier_or_sold_out
+        )
+    svc.bind(x, w.sku)
+    svc.bind_number(x, w.quantity)
+    svc.bind_long(x, w.price * w.quantity as i64)
+    return svc.query(
+        x,
+        "INSERT INTO orders (user_id, request_key, sku, quantity, total_cents)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (user_id, request_key) DO NOTHING RETURNING id",
+        1,
+        insert_message
+    )
+
+func insert_message(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        // A repeated request. Give the stock back before the answer.
+        return svc.rollback(x, find_earlier)
+    w.id = svc.cell_long(x, 0)
+    svc.open_object(x, "")
+    svc.field_long(x, "order", w.id)
+    svc.field(x, "sku", w.sku)
+    svc.field_number(x, "quantity", w.quantity)
+    svc.close_object(x)
+    w.message = svc.take(x)
+    svc.bind_long(x, w.id)
+    svc.bind(x, w.message)
+    return svc.query(
+        x,
+        "INSERT INTO outbox (order_id, body, due_at)
+            VALUES ($1, $2, now() + interval '5 seconds')",
+        0,
+        commit
+    )
+
+func commit(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    return svc.commit(x, tell_peer)
+
+// The order is durable from here on. The outbox job repeats a delivery that fails.
+func tell_peer(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.write_text(x, w.message)
+    let target = svc.literal(x, "/orders")
+    svc.within(x, 2000)
+    return svc.otherwise(svc.submit(x, order.PEER, target, told), accepted)
+
+func told(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if svc.answer_status(x) != 200:
+        return svc.jump(x, accepted)
+    svc.bind_long(x, w.id)
+    let next = svc.query(
+        x,
+        "WITH sent AS (UPDATE outbox SET delivered_at = now() WHERE order_id = $1)
+            UPDATE orders SET state = 'confirmed' WHERE id = $1",
+        0,
+        confirmed
+    )
+    return svc.otherwise(next, accepted)
+
+func confirmed(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    show(x, w.id)
+    svc.field_word(x, "state", "confirmed")
+    svc.close_object(x)
+    return svc.send<Work>(x, 201)
+
+func accepted(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    show(x, w.id)
+    svc.field_word(x, "state", "accepted")
+    svc.close_object(x)
+    return svc.send<Work>(x, 202)
+
+func show(x: inout Exchange, id: i64) -> void:
+    svc.rewrite(x)
+    svc.open_object(x, "")
+    svc.field_long(x, "id", id)
+
+func earlier_or_sold_out(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if svc.rows(x) == 0:
+        throw error.reject(error.Reason.conflict)
+    return svc.jump(x, earlier)
+
+func find_earlier(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    svc.bind_number(x, w.user)
+    svc.bind(x, w.key)
+    return svc.query(
+        x,
+        "SELECT id, state FROM orders WHERE user_id = $1 AND request_key = $2",
+        1,
+        earlier
+    )
+
+func earlier(x: inout Exchange, w: inout Work) -> Next throws svc.Error:
+    if !svc.next_row(x):
+        throw error.reject(error.Reason.conflict)
+    let id = svc.cell_long(x, 0)
+    show(x, id)
+    let state = svc.cell(x, 1)
+    svc.field(x, "state", state)
+    svc.close_object(x)
+    return svc.send<Work>(x, 200)

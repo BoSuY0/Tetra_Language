@@ -1,0 +1,255 @@
+// Leases, transactions and statements over lib.core.postgres.pool.
+module service.host
+
+const RECONNECT_MS: Int = 10
+
+func misuse<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    f.x.problem = error.problem(error.Reason.internal, http.STATE)
+    conclude(h, f, index)
+
+func database_step<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, op: Int) -> void
+uses alloc, io, link, mem:
+    if !h.database || op == BEGIN && f.x.open || (op == COMMIT || op == ROLLBACK) && !f.x.open:
+        misuse(h, f, index)
+        return
+    if op == BEGIN && f.leased:
+        f.phase = BEGINNING
+        control(h, f, index, pool.BEGIN)
+        return
+    if op == BEGIN || op == QUERY && !f.leased:
+        f.implicit = op == QUERY
+        f.retries = 0
+        f.patience = h.now + h.c.pool_wait_ms as i64
+        acquire(h, f, index)
+        return
+    if op == QUERY:
+        start_query(h, f, index)
+        return
+    var action = pool.COMMIT
+    f.phase = COMMITTING
+    if op == ROLLBACK:
+        action = pool.ROLLBACK
+        f.phase = REVERTING
+    control(h, f, index, action)
+
+func control<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, action: Int) -> void
+uses alloc, io, link, mem:
+    f.wait = far()
+    let status = pool.control(h.db, h.q, f.lease, action)
+    if status != 0:
+        f.phase = RUNNING
+        release(h, f, index, 500)
+        failed(h, f, index, error.describe(fault.Operation.query, status))
+
+// Lease a free session, or stand in line for one. The line is here and not in the
+// library pool, which scans its whole wait table at every lease.
+func acquire<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    f.since = h.now
+    f.wait = f.patience
+    f.ticketed = false
+    if !is_live(h):
+        // Canceled statements can cost every session at once. The pool reconnects within
+        // milliseconds, so wait for that, but not for a database that is really gone.
+        if h.now - h.live_at < 1500i64 && h.now < f.patience:
+            f.phase = RECONNECTING
+            f.wait = h.now + RECONNECT_MS as i64
+        else:
+            failed(h, f, index, error.describe(fault.Operation.acquire, pool.EMPTY))
+        return
+    f.phase = LEASING
+    h.m.queued += 1i64
+    if h.line_count == 0 && free_sessions(h) > 0:
+        take_ticket(h, f, index)
+        return
+    let at = (h.line_at + h.line_count) % h.flow_count
+    wire.put_u32be(h.line, at * 4, index as u32)
+    h.line_count += 1
+    if h.line_count > h.m.high:
+        h.m.high = h.line_count
+
+func free_sessions<W>(h: borrow Host<W>) -> Int:
+    return pool.stats(h.db).idle - pool.waiting(h.db)
+
+// The lease outlives the request deadline a little, so that the host always acts first
+// and can still roll back.
+func take_ticket<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    f.ticket = pool.acquire(h.db, h.q, index, f.until + LEASE_SLACK_MS as i64)
+    f.ticketed = true
+    if f.ticket.status != 0:
+        f.phase = RUNNING
+        failed(h, f, index, error.describe(fault.Operation.acquire, f.ticket.status))
+
+// Sessions came back to the pool. Hand them to the head of the line.
+func serve_line<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    while h.line_count > 0 && free_sessions(h) > 0:
+        let index = wire.u32be_at(h.line, h.line_at * 4) as Int
+        h.line_at = (h.line_at + 1) % h.flow_count
+        h.line_count -= 1
+        var f = load(h, index)
+        take_ticket(h, f, index)
+        if f.phase == LEASING:
+            save(h, index, f)
+        else:
+            drive(h, f, index, cap)
+
+func leave_line<W>(h: inout Host<W>, ticket: i64) -> void:
+    var kept = 0
+    for i in 0..<h.line_count:
+        let from = wire.u32be_at(h.line, (h.line_at + i) % h.flow_count * 4)
+        if from != ticket:
+            wire.put_u32be(h.line, (h.line_at + kept) % h.flow_count * 4, from as u32)
+            kept += 1
+    h.line_count = kept
+
+func waited<W>(h: inout Host<W>, f: inout Flow<W>) -> void:
+    h.m.wait_ms += h.now - f.since
+    h.m.waits += 1i64
+
+// Leave the queue for a database session or an upstream connection.
+func leave_queue<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses io:
+    if f.phase == LEASING:
+        if f.ticketed:
+            pool.cancel_wait(h.db, h.q, f.ticket)
+        else:
+            leave_line(h, index as i64)
+        waited(h, f)
+        f.phase = RUNNING
+    if f.phase == QUEUED:
+        h.waiting_upstream -= 1
+        f.phase = RUNNING
+
+func start_query<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    let sql = f.x.argument
+    if sql.length > h.text.len:
+        misuse(h, f, index)
+        return
+    put_name(h.text, f.x.arena, sql.at, sql.length)
+    if f.x.used == sql.at + sql.length:
+        f.x.used = sql.at
+    var status = 0
+    unsafe:
+        let bytes = core.slice_prefix_u8(h.text, sql.length)
+        status = pool.submit(
+            h.db, h.q, f.lease, core.string_view_u8_unchecked(bytes), f.x.bind, f.x.first
+        )
+    pg.clear_parameters(f.x.bind)
+    f.x.rows = 0
+    f.x.columns = 0
+    f.x.left = 0
+    f.x.row = -1
+    f.x.ahead = f.x.used
+    f.x.found = f.x.used
+    f.phase = QUERYING
+    f.wait = far()
+    f.since = h.now
+    if status != 0:
+        f.phase = RUNNING
+        release(h, f, index, 500)
+        failed(h, f, index, error.describe(fault.Operation.query, status))
+
+func collect<W>(h: inout Host<W>, f: inout Flow<W>) -> void:
+    let columns = pool.columns(h.db, f.lease)
+    f.x.columns = columns
+    f.x.rows += 1
+    for i in 0..<columns:
+        let at = reserve(f.x, 4)
+        if at < 0:
+            return
+        let cell = pool.column(h.db, f.lease, i, f.x.arena, at + 4)
+        if cell.status != 0:
+            f.x.broken = cell.status
+            return
+        if cell.is_null:
+            wire.put_u32be(f.x.arena, at, 0xffffffffu32)
+        else:
+            wire.put_u32be(f.x.arena, at, cell.length as u32)
+            f.x.used += cell.length
+
+func database_event<W>(h: inout Host<W>, result: pool.Result, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    let index = result.tag
+    var f = load(h, index)
+    if f.phase < LEASING || f.phase > REVERTING:
+        return
+    let phase = f.phase
+    if result.kind == pool.ROW:
+        if f.x.broken == 0:
+            collect(h, f)
+        // Drain the bounded result even after a storage failure.
+        if pool.resume(h.db, h.q, f.lease) != 0:
+            f.x.broken = pg.INVALID
+        save(h, index, f)
+        return
+    f.phase = RUNNING
+    if result.kind == pool.GRANTED:
+        granted(h, f, index, result)
+    else if result.kind == pool.LOST:
+        f.leased = false
+        f.x.open = false
+        h.m.discarded += 1i64
+        // A session can die while idle, for example in a database restart. Nothing ran
+        // yet at BEGIN, so another session is safe. A sent statement is never repeated.
+        if phase == BEGINNING && f.retries <= h.c.db_pool && h.now < f.until:
+            f.retries += 1
+            f.patience = h.now + h.c.pool_wait_ms as i64
+            acquire(h, f, index)
+        else:
+            var op = fault.Operation.query
+            if phase == COMMITTING:
+                op = fault.Operation.commit
+            failed(h, f, index, error.describe(op, result.status))
+    else if result.status != 0:
+        release(h, f, index, 500)
+        failed(h, f, index, error.describe(fault.Operation.query, result.status))
+    else:
+        if phase == BEGINNING:
+            f.x.open = true
+        else:
+            f.x.left = f.x.rows
+            let child = trace_child(h, f)
+            tel.span(h.m, child, tel.SQL, f.route + 1, 200, h.now - f.since)
+        if phase == COMMITTING || phase == REVERTING:
+            f.x.open = false
+            f.x.left = 0
+    drive(h, f, index, cap)
+
+func trace_child<W>(h: inout Host<W>, f: borrow Flow<W>) -> trace.Context
+uses io:
+    if !f.x.trace.sampled || !h.tracing:
+        return trace.empty()
+    return trace.child(f.x.trace, h.work)
+
+func granted<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, result: pool.Result) -> void
+uses alloc, io, link, mem:
+    waited(h, f)
+    if result.status != 0:
+        failed(h, f, index, error.describe(fault.Operation.acquire, result.status))
+        return
+    h.m.grants += 1i64
+    f.lease = result.lease
+    f.leased = true
+    if f.implicit:
+        start_query(h, f, index)
+        return
+    f.phase = BEGINNING
+    control(h, f, index, pool.BEGIN)
+
+// Return a held lease. The pool rolls back what is open and resets the session, or
+// discards the connection if a statement is still running.
+func release<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, code: Int) -> void
+uses io, link:
+    leave_queue(h, f, index)
+    if !f.leased:
+        return
+    f.leased = false
+    f.x.open = false
+    h.m.returned += 1i64
+    let status = pool.finish(h.db, h.q, f.lease)
+    if status == pool.DISCARDED || status == pool.UNKNOWN_COMMIT:
+        h.m.discarded += 1i64

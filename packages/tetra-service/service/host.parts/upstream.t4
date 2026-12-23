@@ -1,0 +1,221 @@
+// Outbound calls over lib.core.http.client, one pool for each configured upstream.
+module service.host
+
+func begin_call<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    let number = f.x.first
+    if number < 1 || number > 4 || f.x.argument.length < 1 || f.x.depth != 0:
+        misuse(h, f, index)
+        return
+    f.upstream = number
+    f.submitted = false
+    f.x.code = 0
+    f.x.answer = absent()
+    if f.x.second == 0:
+        rewrite(f.x)
+    f.limit = f.until
+    if f.x.budget > 0:
+        f.limit = sooner(f.until, h.now + f.x.budget as i64)
+        f.x.budget = 0
+    f.wait = sooner(f.limit, h.now + h.c.pool_wait_ms as i64)
+    checkout(h, f, index)
+
+func checkout<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses alloc, io, link, mem:
+    let call = call_checkout(h, f)
+    f.call = call
+    if call.status == client.BUSY:
+        if f.phase != QUEUED:
+            h.waiting_upstream += 1
+        f.phase = QUEUED
+        return
+    if f.phase == QUEUED:
+        h.waiting_upstream -= 1
+    if call.status != 0:
+        f.phase = RUNNING
+        failed(h, f, index, error.describe(fault.Operation.connect, call.status))
+        return
+    f.phase = CALLING
+    f.since = h.now
+    f.again = true
+
+func call_checkout<W>(h: inout Host<W>, f: inout Flow<W>) -> client.Call
+uses io, link:
+    if f.upstream == 1:
+        return client.checkout(h.up1, h.now, f.limit)
+    if f.upstream == 2:
+        return client.checkout(h.up2, h.now, f.limit)
+    if f.upstream == 3:
+        return client.checkout(h.up3, h.now, f.limit)
+    return client.checkout(h.up4, h.now, f.limit)
+
+func call_step<W>(h: inout Host<W>, f: inout Flow<W>) -> client.Step
+uses io, link:
+    if f.upstream == 1:
+        return client.step(h.up1, f.call, h.now, h.inbox)
+    if f.upstream == 2:
+        return client.step(h.up2, f.call, h.now, h.inbox)
+    if f.upstream == 3:
+        return client.step(h.up3, f.call, h.now, h.inbox)
+    return client.step(h.up4, f.call, h.now, h.inbox)
+
+func call_release<W>(h: inout Host<W>, f: inout Flow<W>) -> Int
+uses io, link:
+    if f.upstream == 1:
+        return client.release(h.up1, f.call, h.now)
+    if f.upstream == 2:
+        return client.release(h.up2, f.call, h.now)
+    if f.upstream == 3:
+        return client.release(h.up3, f.call, h.now)
+    return client.release(h.up4, f.call, h.now)
+
+func call_retry<W>(h: inout Host<W>, f: inout Flow<W>) -> Int
+uses io, link:
+    if f.upstream == 1:
+        return client.retry(h.up1, f.call, h.now)
+    if f.upstream == 2:
+        return client.retry(h.up2, f.call, h.now)
+    if f.upstream == 3:
+        return client.retry(h.up3, f.call, h.now)
+    return client.retry(h.up4, f.call, h.now)
+
+func call_submit<W>(h: inout Host<W>, f: inout Flow<W>, cap: cap.io) -> Int
+uses alloc, io, link, mem:
+    let target = f.x.argument
+    if target.length > h.text.len:
+        return client.INVALID
+    put_name(h.text, f.x.arena, target.at, target.length)
+    let child = trace.child(f.x.trace, h.work)
+    var parent = shared(h.work)
+    if trace.inject(child, parent) < 0:
+        parent = wire.empty()
+    let post = f.x.second == 1
+    var count = 0
+    if post:
+        count = f.x.written
+    let call = f.call
+    let body = shared(f.x.reply)
+    unsafe:
+        let bytes = core.slice_prefix_u8(h.text, target.length)
+        if f.upstream == 1:
+            client.low_latency(h.up1, call, cap)
+            return client.submit_traced(
+                h.up1, call, core.string_view_u8_unchecked(bytes), post, body, count, h.token1,
+                parent
+            )
+        if f.upstream == 2:
+            client.low_latency(h.up2, call, cap)
+            return client.submit_traced(
+                h.up2, call, core.string_view_u8_unchecked(bytes), post, body, count, h.token2,
+                parent
+            )
+        if f.upstream == 3:
+            client.low_latency(h.up3, call, cap)
+            return client.submit_traced(
+                h.up3, call, core.string_view_u8_unchecked(bytes), post, body, count, h.token3,
+                parent
+            )
+        client.low_latency(h.up4, call, cap)
+        return client.submit_traced(
+            h.up4, call, core.string_view_u8_unchecked(bytes), post, body, count, h.token4,
+            parent
+        )
+
+// Advance one call until it must wait for its socket.
+func exchange<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    let result = call_step(h, f)
+    if result.state == client.WAIT:
+        let slot = flow_slot(h, index)
+        events.watch(h.e, slot, result.fd, result.interest, f.limit)
+        return
+    f.again = true
+    if result.state == client.AGAIN:
+        return
+    if result.state == client.READY && !f.submitted:
+        f.submitted = true
+        let status = call_submit(h, f, cap)
+        if status != 0:
+            call_failed(h, f, index, status)
+        return
+    if result.state == client.HEAD:
+        f.x.code = result.code
+        f.x.answer = Text(at: f.x.used, length: 0)
+        return
+    if result.state == client.DATA:
+        let at = reserve(f.x, result.bytes)
+        if at < 0:
+            f.x.broken = 0
+            call_failed(h, f, index, client.INVALID)
+            return
+        wire.copy(f.x.arena, at, h.inbox, 0, result.bytes)
+        f.x.answer.length += result.bytes
+        return
+    if result.state == client.DONE:
+        if f.x.second == 1:
+            rewrite(f.x)
+        tel.span(h.m, f.x.trace, tel.OUTBOUND, f.upstream, f.x.code, h.now - f.since)
+        end_call(h, f, index)
+        f.phase = RUNNING
+        return
+    // Forget the descriptor before the pool replaces a stale idle connection.
+    events.release(h.e, flow_slot(h, index))
+    if call_retry(h, f) == 0:
+        f.submitted = false
+        return
+    call_failed(h, f, index, result.state)
+
+func call_failed<W>(h: inout Host<W>, f: inout Flow<W>, index: Int, status: Int) -> void
+uses alloc, io, link, mem:
+    tel.span(h.m, f.x.trace, tel.OUTBOUND, f.upstream, 0, h.now - f.since)
+    end_call(h, f, index)
+    f.phase = RUNNING
+    if f.x.second == 1:
+        rewrite(f.x)
+    var issue = error.problem(error.Reason.upstream, status)
+    if status == r.TIMEOUT || h.now >= f.until:
+        issue = error.problem(error.Reason.deadline, status)
+    failed(h, f, index, issue)
+
+func end_call<W>(h: inout Host<W>, f: inout Flow<W>, index: Int) -> void
+uses io, link:
+    events.release(h.e, flow_slot(h, index))
+    call_release(h, f)
+    f.call = client.no_call()
+    if h.waiting_upstream > 0:
+        h.released = h.released | 1 << f.upstream
+
+// Give freed connections to the flows that waited longest.
+func admit_calls<W>(h: inout Host<W>, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    let released = h.released
+    h.released = 0
+    for upstream in 1..<5:
+        if released & (1 << upstream) != 0:
+            admit_calls_of(h, upstream, cap)
+
+func admit_calls_of<W>(h: inout Host<W>, upstream: Int, cap: cap.io) -> void
+uses alloc, io, link, mem:
+    while h.waiting_upstream > 0:
+        var first = -1
+        var serial = 0i64
+        for i in 0..<h.flow_count:
+            let f = load(h, i)
+            let older = first < 0 || f.serial < serial
+            if f.phase == QUEUED && f.upstream == upstream && older:
+                first = i
+                serial = f.serial
+        if first < 0:
+            return
+        var f = load(h, first)
+        checkout(h, f, first)
+        if f.phase == QUEUED:
+            return
+        drive(h, f, first, cap)
+
+func prune<W>(h: inout Host<W>) -> void
+uses io, link:
+    client.prune(h.up1, h.now)
+    client.prune(h.up2, h.now)
+    client.prune(h.up3, h.now)
+    client.prune(h.up4, h.now)
