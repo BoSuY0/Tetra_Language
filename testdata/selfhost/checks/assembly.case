@@ -1,0 +1,273 @@
+# Register constraints of inline assembly and global assembly, executed like by the seed. No
+# assembler, linker or program is chosen through PATH.
+( product LEVEL
+$ {seed} build -I @/. {LEVEL} -o reference main.t4
+$ reference
+$ tetra build {LEVEL} -o first main.t4
+$ first
+$ tetra build {LEVEL} -o second main.t4
+m first second
+)
+( narrow LEVEL
+$ tetra build --target=linux-x86 {LEVEL} -o narrow main.t4
+$ narrow
+)
+( wide
+. product -O0
+. product -O3
+)
+( both
+. wide
+. narrow -O0
+. narrow -O3
+)
+= one operand of each direction
+: main.t4
++ func main() -> Int:
++     var answer: u32 = 0u32
++     unsafe:
++         asm("lea {1}, [{0} + 2]", in(reg) 40u32, out(reg) answer,
++             options(nomem, nostack, preserves_flags, volatile))
++     return (answer as Int) - 42
+. both
+= two exchanged registers
+: main.t4
++ func main() -> Int:
++     var left = 0
++     var right = 0
++     unsafe:
++         asm("xchg eax, edx",
++             in("eax", 9), in("edx", 10),
++             lateout("eax", left), lateout("edx", right),
++             options(nomem, nostack, preserves_flags))
++     return (left - 10) * 2 + right - 9
+. both
+= registers above the first eight
+: main.t4
++ func main() -> Int:
++     var total: u64 = 0u64
++     unsafe:
++         asm("mov {2}, {0}; imul {2}, {1}", in("r10", 21u64), in("r12", 2u64),
++             out("rbx", total), options(nomem, nostack))
++     return (total as Int) - 42
+. wide
+= operands of three widths
+: main.t4
++ func main() -> Int:
++     var first: u8 = 0u8
++     var second: u16 = 0u16
++     var third: u32 = 0u32
++     unsafe:
++         asm("mov {0:b}, 42; mov {1:w}, 300; mov {2:e}, 50000",
++             out(reg, first), out(reg, second), out(reg, third))
++     if first != 42u8 || second != 300u16 || third != 50000u32:
++         return 1
++     return 0
+. both
+= a loop with a local label
+: main.t4
++ func main() -> Int:
++     var value: i32 = 0
++     unsafe:
++         asm("mov {1}, {0}; 1: sub {1}, 2; jnz 1b", in(reg) 50, out(reg) value,
++             options(nomem, nostack))
++     return value
+. both
+= memory operands and their widths
+: main.t4
++ func main() -> Int uses alloc, mem:
++     var data = core.make_u8(8)
++     var before: u8 = 0u8
++     unsafe:
++         data[0] = 33
++         asm("mov {1}, BYTE PTR [{0:r}]; add BYTE PTR [{0:r}], 9",
++             in(reg, data.ptr), out(reg, before), options(nostack, volatile))
++     if before != 33u8 || data[0] != 42u8:
++         return 1
++     return 0
+. both
+= exchanges of the full and the low half
+: main.t4
++ func main() -> Int uses alloc, mem:
++     var data = core.make_u8(8)
++     let original = 0x1122334455667788u64
++     var old = 0u64
++     var failed = 0u64
++     var matched = 0u64
++     var result = 0u64
++     unsafe:
++         asm("mov [r9], r11", in("r9", data.ptr), in("r11", original),
++             options(nostack, volatile, preserves_flags))
++         asm("xchg [r9], r10d", in("r9", data.ptr), in("r10", 3u64),
++             lateout("r10", old), options(nostack, volatile))
++         asm("lock cmpxchg [r9], r8", in("r9", data.ptr), in("rax", original),
++             in("r8", 7u64), lateout("rax", failed), options(nostack, volatile))
++         asm("lock cmpxchg [r9], r8d", in("r9", data.ptr), in("rax", 3u64),
++             in("r8", 9u64), lateout("rax", matched), options(nostack, volatile))
++         asm("mov r11, [r9]", in("r9", data.ptr), out("r11", result),
++             options(nostack, volatile))
++     if old != 0x55667788u64 || failed != 0x1122334400000003u64:
++         return 1
++     if matched != 3u64 || result != 0x1122334400000009u64:
++         return 2
++     return 0
+. wide
+= refused statements
+( refused REASON
+$ tetra build main.t4 -o rejected
+? any
+_ {REASON}
+x rejected
+)
+( statement ARGS
+: main.t4
++ func main() -> Int:
++     var value = 0u64
++     unsafe:
++         asm({ARGS})
++     return 0
+)
+( operation TEXT
+. statement {TEXT}, out("rax", value), options(nomem, nostack, preserves_flags)
+)
+. operation "mov rax, [rdi]"
+. refused nomem
+. operation "add rax, 1"
+. refused preserves_flags
+. operation "mov rdx, 1"
+. refused undeclared register
+. operation "ret"
+. refused changes control flow
+. operation "jmp rax"
+. refused cannot branch
+. operation "lea rax, [rsp]"
+. refused nostack
+. operation ".byte 0xc3"
+. refused assembler directives
+. operation "mov rax, [external_symbol]"
+. refused external symbols
+. operation "cpuid"
+. refused undeclared register
+. operation "xgetbv"
+. refused undeclared register
+. operation "mov rbp, rax"
+. refused nostack|stack or frame
+. operation "mov {1}, 42"
+. refused unknown asm operand
+. statement "nop", in("rax", 7), out("eax", value)
+. refused overlapping
+. statement "nop", out(reg) value, out(reg) value
+. refused distinct mutable
+. statement "nop", out(reg) _
+. refused discarded
+. statement "mov [r9], r8d", options(nomem)
+. refused nomem
+. statement "xchg [r9], r10d", out("rax", value)
+. refused undeclared register
+. statement "lock cmpxchg [r9], r8d"
+. refused undeclared register
+. statement "lock cmpxchg [r9], r8", out("rax", value), options(preserves_flags)
+. refused preserves_flags
+. statement "mov r8, [r9]; mov r10, 0", out("r8", value)
+. refused undeclared register
+. statement "nop", options(nostack, nostack)
+. refused duplicate
+. statement "nop", options(unknown)
+. refused unknown
+. statement "nop", clobber_abi("other")
+. refused expected
+. statement "mov rax, rsp", out("rsp", value)
+. refused invalid asm register
+. statement "mov rax, rsp", out("rax", value), options(nostack)
+. refused nostack
+. statement "nop", in(reg) "x"
+. refused integer or raw pointer
+. statement "jmp 1f + 1; 1: mov eax, 42", out("eax", value)
+. refused instruction
+= refused statements and sections of a kernel
+( refused REASON
+$ tetra build --target=x86_64-freestanding --emit=obj --code-model=kernel main.t4 -o rejected
+? any
+! {REASON}
+x rejected
+)
+( statement ARGS
+: main.t4
++ @export("entry")
++ func driver() -> void:
++     unsafe:
++         asm({ARGS})
+)
+. statement "pxor xmm0, xmm0"
+. refused --no-sse
+. statement "mov rax, rsp"
+. refused cannot alias the stack
+. statement "syscall", clobber_abi("C")
+. refused userland system calls
+( section TEXT
+: main.t4
++ module main
++
++ unsafe global_asm("{TEXT}")
++ @export("answer")
++ func answer() -> i32:
++     return 40
+)
+. section .include \"untrusted\"
+. refused cannot include
+. section .INCBIN \"untrusted\"
+. refused cannot include
+. section .text\npxor %xmm0, %xmm0
+. refused --no-sse
+. section .text\nsyscall
+. refused userland system calls
+. section .text\nmov %rax, -8(%rsp)
+. refused --no-red-zone
+. section .text\nnop
+$ tetra build main.t4 -o rejected
+? any
+! freestanding
+x rejected
+# The linker must resolve an actual call from a separately assembled section.
+= a C client and global assembly
+: client.c
++ extern int from_asm(void); int main(void) { return from_asm() - 42; }
+: main.t4
++ module main
++
+\ unsafe global_asm(".section .text.asm,\\"ax\\"\\n.globl from_asm\\nfrom_asm:\\nsub $
+\ 8, %rsp\\ncall answer\\nadd $8, %rsp\\nadd $2, %eax\\nret\\n")\n
++ @export("answer")
++ func answer() -> i32:
++     return 40
+( linked COMPILER
+$ {COMPILER} build --target=x86_64-freestanding --emit=obj --code-model=kernel \
+  -o part.o main.t4
+$ /usr/bin/readelf -r part.o
+^ R_X86_64_PLT32.*answer
+& PATH=/usr/bin
+$ /usr/bin/cc -no-pie -Wl,-z,noexecstack client.c part.o -o client
+$ client
+)
+. linked {seed}
+. linked tetra
+= a freestanding entry in global assembly
+: main.t4
++ module main
++
++ unsafe global_asm(".text\n.globl _start\n_start:\ncall answer\nhlt\n")
++ @export("answer")
++ func answer() -> i32:
++     return 40
+( entry ARCH CALL
+$ tetra build --target={ARCH}-freestanding --emit=obj main.t4 -o part.o
+$ /usr/bin/readelf -rs part.o
+^ {CALL}.*answer
+$ tetra build --target={ARCH}-freestanding main.t4 -o image
+$ /usr/bin/readelf -hs image
+^ Type:\s+EXEC
+c entry|Entry point address:               0x
+^ 0*{entry}\s+0\s+NOTYPE.*_start
+)
+. entry x86_64 R_X86_64_PLT32
+. entry i386 R_386_PC32

@@ -318,7 +318,7 @@ uses io:
         else:
             bin.raw("run ")
             s.emit(run_name)
-            bin.raw(" continues; wait with: scripts/verify run --run=")
+            bin.raw(" continues; wait with: scripts/dev/verify run --run=")
             s.emit(run_name)
             bin.byte0(10)
         flush(1, at)
@@ -459,7 +459,7 @@ uses io:
     milliseconds(ms)
     bin.byte0(10)
     if tally[FAILED] > 1:
-        bin.raw("all failures: scripts/verify show ")
+        bin.raw("all failures: scripts/dev/verify show ")
         s.emit(name)
         bin.raw(" --failures\n")
     return flush(1, at)

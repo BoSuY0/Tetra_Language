@@ -1,0 +1,152 @@
+# Cleaning, the doctor and the smoke programs, each in a directory of its own.
+= only the caches of the chosen target are removed
+: source.t4
++ preserve
+( cached NAME TARGET
+: {NAME}/{TARGET}/nested/table
+\ cached
+l {NAME}/{TARGET}/nested/outside {dir}
+)
+. cached .tetra_cache linux-x64
+. cached .tetra_cache windows-x64
+. cached tetra_cache linux-x64
+. cached tetra_cache windows-x64
+$ tetra clean --target=../
+? any
+$ tetra clean .
+? any
+$ tetra clean --target=linux-x64
+% NAME .tetra_cache tetra_cache
+$ /usr/bin/test -e {NAME}/linux-x64
+? 1
+r {NAME}/windows-x64/nested/table
+" cached
+%
+$ tetra clean
+% NAME .tetra_cache tetra_cache
+$ /usr/bin/test -e {NAME}
+? 1
+%
+r source.t4
+" preserve\n
+= the doctor of the compiler and of projects
+$ tetra doctor --format=json
+j status pass
+^ "name": "target metadata",\s+"status": "pass"
+^ "name": "docs manifest surface",\s+"status": "pass"
+^ "name": "runtime exports",\s+"status": "pass"
+$ /usr/bin/env -C @/. {seed} doctor --format=json examples/apps/tetra_studio
+o seed.json
+$ /usr/bin/env -C @/. {compiler} doctor --format=json examples/apps/tetra_studio
+o tetra.json
+m seed.json tetra.json
+$ tetra new app --lock Proof
+$ tetra doctor --format=json Proof
+j status pass
+: Proof/Tetra.lock
+\ {}
+$ tetra doctor --format=json Proof
+? any
+^ "name": "project lock",\s+"status": "fail"
+r Proof/Tetra.lock
+" {}
+( facts
+: facts.awk
++ # Facts about the cases of a report. "ran" counts the programs that ran and ended with
++ # the expected status, "explained" the refusals that hold the expected diagnostic.
++ function value(line) { sub(/^[^:]*: /, "", line); gsub(/^"|"?,?$/, "", line); return line }
++ /^  "cases"/ { inside = 1 }
++ /^  \]/ { inside = 0 }
++ inside && /^    {/ { delete f }
++ inside && /^      "/ { key = $1; gsub(/[":]/, "", key); f[key] = value($0) }
++ inside && /^    }/ {
++     cases++
++     if (f["pass"] == "true") passed++
++     if (f["ran"] == "true" && f["expected_exit"] == f["actual_exit"]) ran++
++     else if (f["ran"] == "true") wrong++
++     if (f["unsupported"] == "true") {
++         refused++
++         if (f["expected_diagnostic"] != "" && index(f["diagnostic"], f["expected_diagnostic"]))
++             explained++
++     } else if (f["out_path"] ~ "/" f["name"] suffix "$") named++
++     print "case", f["name"], f["expected_exit"], f["actual_exit"] >"/dev/stderr"
++ }
++ END {
++     print "cases", cases + 0, "passed", passed + 0, "ran", ran + 0, "wrong", wrong + 0
++     print "refused", refused + 0, "explained", explained + 0, "named", named + 0
++ }
+)
+( smoke TARGET SUFFIX
+. facts
+$ tetra smoke --target {TARGET} --islands-debug --report-format=both --report {TARGET}.json
+i {TARGET}.toon failed: 0
+r {TARGET}.json
+j failed 0
+$ /usr/bin/awk -v suffix={SUFFIX} -f facts.awk {TARGET}.json
+! case core_slices_smoke 42 42
+)
+( valid TARGET
+: valid.sh
++ # Validate each module that a program of the report ran.
++ export PATH=/usr/bin
++ steps=()
++ for file in $(sed -n 's/^      "out_path": "\(.\+\)",$/\1/p' "$3.json"); do
++     steps+=("valid ${file#"$PWD/"}")
++ done
++ "$1" "$2" "${steps[@]}"
+$ /usr/bin/bash valid.sh {page} @/testdata/selfhost/web_probe.html {TARGET}
+- is not valid
+)
+= every smoke program runs on Linux
+. smoke linux-x64
+" cases 70 passed 70 ran 70 wrong 0\nrefused 0 explained 0 named 70\n
+! case islands_overflow 70 70
+r linux-x64.json
+^ "name": "overflow_trap",\s+"status": "live_trap"
+$ tetra smoke --run=false --report=build-only.json
+$ /usr/bin/awk -f facts.awk build-only.json
+> cases 70 passed 70 ran 0 wrong 0
+= smoke programs of the Web and WASI
+. smoke wasm32-web .wasm
+" cases 15 passed 15 ran 12 wrong 0\nrefused 3 explained 3 named 12\n
+. valid wasm32-web
+n 12 is valid
+r wasm32-web.json
+^ "name": "overflow_trap",\s+"status": "not_run_nonclaim"
+. smoke wasm32-wasi .wasm
+" cases 13 passed 13 ran 10 wrong 0\nrefused 3 explained 3 named 10\n
+. valid wasm32-wasi
+n 10 is valid
+r wasm32-wasi.json
+^ "name": "overflow_trap",\s+"status": "not_run_nonclaim"
+( listed ARGS
+$ /usr/bin/env -C @/. {dir}/host/seed smoke --list --format=json {ARGS}
+o seed.json
+$ tetra smoke --list --format=json {ARGS}
+o tetra.json
+)
+( desktop TARGET SUFFIX
+. facts
+. listed --target={TARGET}
+$ /usr/bin/awk -f facts.awk seed.json
+c listed|refused 
+$ tetra smoke --target {TARGET} --run=false --report report.json
+r report.json
+j failed 0
+$ /usr/bin/awk -v suffix={SUFFIX} -f facts.awk report.json
+" cases 70 passed 70 ran 0 wrong 0\nrefused 15 explained 15 named 55\n
+: same.sh
++ export PATH=/usr/bin
++ awk -f facts.awk seed.json 2>expected >/dev/null
++ awk -f facts.awk report.json 2>actual >/dev/null
++ diff expected actual
+$ /usr/bin/bash same.sh
+)
+= desktop smoke programs are built like the seed lists them
+# The seed finds the list above its own directory.
+p host/cli/internal/cmd/smoke.list @/cli/internal/cmd/smoke.list
+$ /usr/bin/cp {seed} host/seed
+. listed
+m seed.json tetra.json
+. desktop windows-x64 .exe
+. desktop macos-x64

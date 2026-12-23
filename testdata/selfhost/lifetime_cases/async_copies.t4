@@ -1,0 +1,14 @@
+async func duplicate(xs: borrow []u8) -> []u8
+uses alloc, mem:
+    return xs.copy()
+
+async func main() -> Int
+uses alloc, mem:
+    var data = core.make_u8(65536)
+    data[0] = 42
+    for i in 0..<1100:
+        var bytes = (await duplicate(data)).copy()
+        if bytes.len != 65536 || bytes[0] != 42:
+            return 1
+        bytes[0] = 0
+    return data[0] - 42

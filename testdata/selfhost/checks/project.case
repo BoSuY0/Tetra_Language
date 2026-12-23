@@ -1,0 +1,235 @@
+# Local graphs use the same Capsule fields, module roots, capability checks and source
+# digests in project commands and in ordinary compilation.
+( refused ARGS
+$ tetra {ARGS}
+? any
+)
+( like FILE
+m {FILE} {FILE}.first
+)
+( keep FILE
+p {FILE}.first {FILE}
+)
+= dependencies, generated files and locks
+$ tetra new app --lock Tiny
+$ tetra new lib Shared
+a Tiny/Capsule.t4 \n    // Independent note\n
+. keep Tiny/Capsule.t4
+. refused project deps add --path=. Tiny
+: id.sh
++ "$1" project deps add --path=../Shared "--id=bad
++ node" Tiny
+$ /usr/bin/bash id.sh {compiler}
+? any
+. like Tiny/Capsule.t4
+( added
+$ tetra project deps add --path ../Shared Tiny
+> Added dependency: tetra://libs/shared 0.1.0 ../Shared
+)
+. added
+: prefix.sh
++ # The text of the first file starts the second one.
++ exec /usr/bin/cmp -n "$(/usr/bin/stat -c %s "$1")" "$1" "$2"
+$ /usr/bin/bash prefix.sh Tiny/Capsule.t4.first Tiny/Capsule.t4
+p pristine Tiny/Capsule.t4.first
+. keep Tiny/Capsule.t4
+. refused project deps add --path ../Shared Tiny
+. refused project deps remove --id=libs/shared --version=1.2.3 Tiny
+. like Tiny/Capsule.t4
+$ tetra project deps check Tiny
+> Dependencies OK: 1
+: Tiny/src/main.t4
++ module main
++ import api as library
++ func main() -> Int:
++     return library.identity(42) - 42
+. refused project sync --check Tiny
+. refused check Tiny
+. refused check Tiny/src/main.t4
+. refused project sync --target=linux-x64 --all-targets Tiny
+. refused build --artifacts=strict Tiny -o app
+. refused build --artifacts=update Tiny -o app
+. refused build --jobs=5 Tiny -o app
+$ /usr/bin/test -e Tiny/artifacts
+? 1
+$ tetra build --jobs=2 --artifacts=auto Tiny -o app
+> Artifacts repaired:
+$ app
+$ tetra project sync --check Tiny
+$ {seed} project sync --check Tiny
+$ tetra run Tiny
+$ tetra run Tiny/src/main.t4
+i Tiny/Capsule.t4 seed seeds/tiny-deps.t4s
+i Tiny/artifacts/api.linux-x64.tobj api.identity
+$ {seed} interface Shared/src/api.t4
+o seed.t4i
+r Tiny/interfaces/api.t4i
+o actual.t4i
+$ /usr/bin/diff -B seed.t4i actual.t4i
+. keep Tiny/Capsule.t4
+. keep Tiny/Tetra.lock
+$ tetra project sync --jobs=2 Tiny
+. like Tiny/Capsule.t4
+. like Tiny/Tetra.lock
+# An edited lock is repaired only on request, and one with an unknown field never.
+~ Tiny/Tetra.lock|"permissions": [\n        "io"|"permissions": [\n        "mem"
+. refused project sync --check Tiny
+. refused run Tiny
+$ tetra build --artifacts auto --target=linux-x64 Tiny/src/main.t4 -o again
+$ again
+. like Tiny/Tetra.lock
+: sign.sh
++ exec /usr/bin/sed -i '1s/{/{ "signature": "external",/' Tiny/Tetra.lock
+$ /usr/bin/bash sign.sh
+. refused project sync --jobs=2 Tiny
+r Tiny/Tetra.lock
+j signature external
+p Tiny/Tetra.lock Tiny/Tetra.lock.first
+. keep Shared/src/api.t4
+~ Shared/src/api.t4|return value|return value + 1
+. refused project sync --check Tiny
+. refused check Tiny
+$ tetra project sync --jobs=2 Tiny
+$ tetra project sync --check Tiny
+. refused run Tiny
+p Shared/src/api.t4 Shared/src/api.t4.first
+$ tetra project sync --all-targets Tiny
+. like Tiny/Tetra.lock
+a Shared/Capsule.t4     permission "mem"\n
+. refused project deps check Tiny
+. refused project sync --jobs=2 Tiny
+. refused check Tiny
+. like Tiny/Tetra.lock
+$ tetra project deps remove --id libs/shared Tiny
+q Tiny/Capsule.t4 tetra://libs/shared
+$ /usr/bin/bash prefix.sh pristine Tiny/Capsule.t4
+. refused project deps check --unknown Tiny
+= modules of a project with two targets
+$ tetra new app Custom
+~ Custom/Capsule.t4|    target "linux-x64"|    source "other"\n    targets:\n\
+          linux-x64\n        wasm32-web
+. keep Custom/Capsule.t4
+: Custom/src/main.t4
++ module main
++ import extra
++ func main() -> Int:
++     return extra.result()
+: Custom/other/extra.t4
++ module extra
++ pub func result() -> Int:
++     return 0
+$ tetra run Custom
+$ tetra run --target=wasm32-web Custom/src/main.t4
+: both/empty
+$ tetra build --all-targets --jobs 2 -o both Custom
+$ both/app-linux-x64
+$ {page} @/testdata/selfhost/web_probe.html "valid both/app-wasm32-web.wasm"
+> is valid
+# A source other than the entry inherits the project only when its declared name matches a
+# configured module root. A link from outside is readable but mounts no package.
+: Custom/other/alternate.t4
++ module alternate
++ import extra
++ func main() -> Int:
++     return extra.result()
+l alone.t4 Custom/other/alternate.t4
+$ tetra run Custom/other/alternate.t4
+: Custom/other/alternate.t4
++ module alternate
++ func main() -> Int:
++     return 0
++
++ func side()
++ uses actors:
++     return
+. refused check Custom/other/alternate.t4
+! missing Capsule.t4 permission
+$ tetra run alone.t4
+~ Custom/other/alternate.t4|module alternate|module standalone
+$ tetra run Custom/other/alternate.t4
+: Custom/other/alternate.t4
++ module alternate
++ test "local buffer":
++     let values = core.make_u8(8)
++     expect values.len == 8
+$ tetra test Custom/other/alternate.t4
+> PASS local buffer
+a Custom/Capsule.t4     allow:\n        ffi.deny\n
+. refused test Custom/other/alternate.t4
+! missing uses effect
+p Custom/Capsule.t4 Custom/Capsule.t4.first
+a Custom/other/extra.t4 \nfunc side()\nuses actors:\n    return\n
+. refused run Custom
+# An implicit executable is still governed by its nearest package. The older spelling keeps
+# working, with its dependency and permission checks.
+= the older project spelling
+( metadata FILE ROWS
+: {FILE}
++ manifest "tetra.capsule.v1"
++ capsule Legacy:
++     id "tetra://example/legacy"
++     version "1.0.0"
++     target "linux-x64"
+\ {ROWS}
+)
+. metadata Legacy/Tetra.capsule     permission "io"\n
+: Legacy/src/main.tetra
++ func main() -> Int
++ uses io:
++     print("legacy")
++     return 0
+% PATH Legacy/src/main.tetra Legacy/Tetra.capsule Legacy
+$ tetra run {PATH}
+" legacy
+%
+. metadata Legacy/Capsule.t4 
+. refused check Legacy/src/main.tetra
+! missing Capsule.t4 permission
+. metadata Legacy/Capsule.t4     permission "io"\n    dependency "tetra://example/other" "1.0.0"\n
+. refused build -o app Legacy/src/main.tetra
+! missing dependency
+$ tetra run @/examples/cli/projects/dogfood_actor_task
+. metadata Legacy/Capsule.t4     permission "actors"\n    permission "runtime"\n
+p Legacy/src/main.tetra @/examples/cli/projects/dogfood_actor_task/src/main.tetra
+a Legacy/src/main.tetra \nfunc side()\nuses io:\n    print("disallowed")\n
+. refused check Legacy/src/main.tetra
+! missing Capsule.t4 permission
+. refused check @/examples/cli/projects/eco_dogfood/src/main.tetra
+! missing dependency
+# An entry without a module still belongs to the Capsule. Compare with the project build of
+# the seed: its path for loose files drops both the target and the grants.
+= an entry without a module keeps the target and grants of its project
+( products NAME
+$ {seed} build -I @/. -O3 -o {NAME}-project.wasm @/examples/cli/projects/{NAME}
+$ tetra build -O3 -o {NAME}-directory.wasm @/examples/cli/projects/{NAME}
+$ tetra build -O3 -o {NAME}-entry.wasm @/examples/cli/projects/{NAME}/src/main.tetra
+m {NAME}-directory.wasm {NAME}-entry.wasm
+$ {seed} build -I @/. -O3 --target=linux-x64 -o {NAME}-reference \
+  @/examples/cli/projects/{NAME}/src/main.tetra
+$ tetra build -O3 --target=linux-x64 -o {NAME}-native \
+  @/examples/cli/projects/{NAME}/src/main.tetra
+)
+. products dogfood_wasi
+$ dogfood_wasi-reference
+^ ^wasi dogfood: ok\s*$
+$ dogfood_wasi-native
+^ ^wasi dogfood: ok\s*$
+% KIND project directory
+$ {page} @/testdata/selfhost/web_probe.html "module dogfood_wasi-{KIND}.wasm" "call _start"
+> exit 0
+> fd 1 wasi dogfood: ok
+%
+( web NAME
+. products {NAME}
+$ {NAME}-reference
+" 
+$ {NAME}-native
+" 
+% KIND project directory
+$ {page} @/testdata/selfhost/web_probe.html "module {NAME}-{KIND}.wasm" "call tetra_main" text
+> tetra_main = 0
+> text ""
+%
+)
+. web dogfood_web_ui
+. web tetra_control_center

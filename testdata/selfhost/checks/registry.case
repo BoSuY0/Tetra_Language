@@ -1,0 +1,196 @@
+# Resolution, publication and updates against a hostile registry on a loopback address.
+# openssl signs the releases, the registry only serves files and keeps uploads.
+( tools
+: release.sh
++ # release.sh KEY ID VERSION FILE: print the signed release of a file.
++ export PATH=/usr/bin
++ [ -f "$1" ] || openssl genpkey -algorithm ed25519 -out "$1"
++ public=$(openssl pkey -in "$1" -pubout -outform DER | tail -c 32 | base64)
++ hash=$(sha256sum "$4" | cut -c1-64)
++ printf 'TetraHub release v1\0%s\0%s\0%s' "$2" "$3" "$hash" >message
++ sign=$(openssl pkeyutl -sign -inkey "$1" -rawin -in message | base64 -w0)
++ printf '{"id":"%s","version":"%s","sha256":"%s","public_key":"%s","signature":"%s"}' \
++     "$2" "$3" "$hash" "$public" "$sign"
+)
+( snapshot COMPILER FILE
+$ {COMPILER} eco trust snapshot --lock input.lock -o {FILE}
+)
+( refused OLD NEW
+p input.lock good.lock
+~ input.lock|{OLD}|{NEW}
+. snapshot tetra actual
+? any
+m expected actual
+)
+= the trust snapshot of a lock and its edits
+. tools
+: package
+\ test
+$ /usr/bin/bash release.sh key.pem tetra://libs/shared 0.2.1 package
+v hash sha256
+v public public_key
+v signature signature
+o release
+$ /usr/bin/bash release.sh other.pem tetra://libs/shared 0.2.1 package
+v other public_key
+: lock.sh
++ export PATH=/usr/bin
++ printf '{"schema":"tetra.eco.resolution.v1","graph_sha256":"sha256:%s",' \
++     "$(printf graph | sha256sum | cut -c1-64)" >input.lock
++ printf '"packages":[{"id":"%s","version":"0.2.1","origin":"https://hub.invalid",' \
++     tetra://libs/shared >>input.lock
++ printf '"sha256":"%s","release":%s}]}' "$1" "$(cat release)" >>input.lock
+$ /usr/bin/bash lock.sh {hash}
+. snapshot {seed} expected
+. snapshot tetra actual
+m expected actual
+p good.lock input.lock
+. refused "https://hub.invalid","sha256":"{hash}"|"https://hub.invalid","sha256":\
+  "79308e3dea81178247812d2e5e732839c0126c9572f98cb369c358216c63d31b"
+. refused https|http
+. refused "origin"|"unexpected":true,"origin"
+. refused {public}|{other}
+= packages of a hostile registry
+. tools
+: publish.sh
++ # publish.sh COMPILER NAME VERSION EXPRESSION [DEPENDENCY]: pack and list a release.
++ export PATH=/usr/bin
++ dir=$2-$3
++ mkdir -p "$dir/src"
++ printf 'manifest "tetra.capsule.v1"\ncapsule %s:\n    id "tetra://libs/%s"\n' "$2" "$2" \
++     >"$dir/Capsule.t4"
++ printf '    version "%s"\n    source "src"\n    target "linux-x64"\n' "$3" >>"$dir/Capsule.t4"
++ [ -z "$5" ] || echo "    dependency \"tetra://libs/$5\" \"^1.0.0\"" >>"$dir/Capsule.t4"
++ printf 'module %s\npub func value() -> Int:\n    return %s\n' "$2" "$4" >"$dir/src/$2.t4"
++ "$1" eco pack --project -o "$dir.tdx" "$dir/Capsule.t4" || exit
++ at=www/v1/packages/$(printf tetra://libs/%s "$2" | od -An -v -tx1 | tr -d ' \n')
++ mkdir -p "$at"
++ cp "$dir.tdx" "$at/$3"
++ bash release.sh key.pem "tetra://libs/$2" "$3" "$dir.tdx" >"$dir.release"
++ [ -f "$at/index" ] && list=$(sed 's/]$/,/' "$at/index") || list='['
++ printf '%s%s]' "$list" "$(cat "$dir.release")" >"$at/index"
++ echo "at=$at "
+( publish ARGS
+$ /usr/bin/bash publish.sh {compiler} {ARGS}
+)
+( online ARGS
+& TETRA_REGISTRY=http://127.0.0.1:{port}
+$ tetra {ARGS}
+)
+( fetch PATH
+. online eco tetrahub fetch --url http://127.0.0.1:{port}/api/downloads/{PATH} \
+  --id tetra://libs/common --version 1.0.0 --target linux-x64 --to copy -o report.json
+)
+: www/empty
++ present
+s {files} www ephemeral-loopback-fixture
+$ tetra new app --lock App
+. online update --project=App
+p App.before App/Capsule.t4
+. online add --project=App libs/missing
+? any
+m App/Capsule.t4 App.before
+. publish common 1.0.0 42
+c at|at=
+r common-1.0.0.release
+v hash sha256
+v public public_key
+v signature signature
+# A login needs the token and keeps it in a private file.
+w session
+. online eco login
+? any
+& TETRA_REGISTRY_TOKEN=ephemeral-loopback-fixture
+. online eco login
+$ /usr/bin/stat -c %a .tetra_cache/eco/session.json
+" 600\n
+w
+$ tetra eco tetrahub publish --store store --channel=stable common-1.0.0.tdx
+( stored FILE
+p www/api/downloads/packages/tetra_libs_common/1.0.0/linux-x64/{FILE} \
+  store/packages/tetra_libs_common/1.0.0/linux-x64/{FILE}
+)
+. stored metadata.json
+. fetch ..
+? any
+! invalid distribution store
+: www/api/downloads/packages/tetra_libs_common/1.0.0/linux-x64/package.todex
+\ tampered
+. fetch
+? any
+. stored package.todex
+. fetch
+m copy/packages/tetra_libs_common/1.0.0/linux-x64/package.todex common-1.0.0.tdx
+r report.json
+j source_store http://127.0.0.1:{port}/api/downloads
+# Both forms of a private key publish the same signed archive.
+( upload
+y session/key 600
+w session
+. online eco publish --key key {dir}/common-1.0.0.tdx
+w
+m www/upload.body common-1.0.0.tdx
+r www/upload.head
+> PUT /v1/packages/74657472613a2f2f6c6962732f636f6d6d6f6e/1.0.0 HTTP/1.1
+> {hash} {public} {signature}
+e www/upload.head
+)
+p session/key key.pem
+. upload
+: raw.sh
++ export PATH=/usr/bin
++ openssl pkey -in key.pem -outform DER | tail -c 32 | base64 -w0 >session/key
+$ /usr/bin/bash raw.sh
+. upload
+. publish common 2.0.0 43
+. publish shared 1.0.0 1 common
+. online add --project=App libs/common
+r App/Tetra.lock
+j packages/0/version 2.0.0
+# The second package needs an older version of the first.
+. online add --project=App libs/shared@^1.0.0
+r App/Tetra.lock
+j packages/# 2
+j packages/0/version 1.0.0
+j packages/0/release/id tetra://libs/common
+j packages/0/release/version 1.0.0
+j packages/0/release/sha256 {hash}
+j packages/0/release/public_key {public}
+j packages/0/release/signature {signature}
+j packages/1/version 1.0.0
+: App/src/main.t4
++ module main
++ import common as a
++ import shared as b
++ func main() -> Int:
++     return a.value() + b.value() - 43
+p requests www/requests
+. online run App
+m requests www/requests
+$ tetra run App
+$ {seed} run -I @/. App
+# Another publisher cannot replace a version.
+p lock.before App/Tetra.lock
+p index.before {at}/index
+$ /usr/bin/bash release.sh other.pem tetra://libs/common 1.0.0 release.sh
+v other public_key
+v bad signature
+: forge.sh
++ export PATH=/usr/bin
++ printf '[%s]' "$(bash release.sh other.pem tetra://libs/common 1.0.0 release.sh)" >"$1"
+$ /usr/bin/bash forge.sh {at}/index
+. online update --project=App
+? any
+! publisher or immutable
+m App/Tetra.lock lock.before
+p {at}/index index.before
+a App/.tetra_cache/eco/packages/{hash}/source/src/common.t4 // edited\n
+$ tetra check App
+? any
+p App/.tetra_cache/eco/packages/{hash}/source/src/common.t4 common-1.0.0/src/common.t4
+. online remove --project=App libs/shared
+r App/Tetra.lock
+j packages/# 1
+. online remove --project=App libs/common
+r App/Tetra.lock
+j schema tetra.eco.lock.v1

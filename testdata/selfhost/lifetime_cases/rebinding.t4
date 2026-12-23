@@ -1,0 +1,55 @@
+var saved: fn(Int) -> Int = inc
+
+enum Event:
+    case add(fn(Int) -> Int)
+    case missing
+
+func inc(x: Int) -> Int:
+    return x + 1
+
+func install(n: Int) -> Int:
+    saved = fn(x: Int) -> Int = n + x
+    return 0
+
+func pack(n: Int) -> Event:
+    return Event.add(fn(x: Int) -> Int = x + n)
+
+func apply(f: fn(Int) -> Int, n: Int) -> Int:
+    return f(n)
+
+func identity(f: fn(Int) -> Int) -> fn(Int) -> Int:
+    return f
+
+func make(n: Int) -> fn(Int) -> Int:
+    let add: fn(Int) -> Int = fn(x: Int) -> Int = n + x
+    if n == 0:
+        return inc
+    return add
+
+func main() -> Int:
+    var current: fn(Int) -> Int = inc
+    var other: fn(Int) -> Int = inc
+    var i = 2
+    while i < 4098:
+        let before = saved
+        let prior = current
+        install(i)
+        let n = i
+        current = fn(x: Int) -> Int = x + n
+        if prior(2) != i + 1 || before(2) != i + 1:
+            return 1
+        if current(2) != i + 2 || saved(2) != i + 2:
+            return 2
+        let f = identity(make(i))
+        other = make(i)
+        make(i)
+        if other(1) != f(1) || make(i)(41) != apply(make(i), 41):
+            return 3
+        match pack(i):
+        case Event.missing:
+            return 4
+        case Event.add(cb):
+            if cb(1) != i + 1:
+                return 5
+        i += 1
+    return make(0)(1) - 2

@@ -85,7 +85,7 @@ uses io:
     for i in 0..<run_count:
         if run_ids[i] == value:
             return value
-    return refuse("no such run; scripts/verify history shows them", value)
+    return refuse("no such run; scripts/dev/verify history shows them", value)
 
 func status_text(code: Int) -> String:
     if code == 0:

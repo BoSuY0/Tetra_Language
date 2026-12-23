@@ -1,0 +1,11 @@
+func main() -> Int uses alloc, capability, mem:
+    var i = 0
+    while i < 1100:
+        unsafe:
+            let mem = core.cap_mem()
+            let p: ptr = core.__alloc_bytes_internal(65536)
+            let _ = core.store_i32(p, i, mem)
+            if core.load_i32(p, mem) != i:
+                return 1
+        i += 1
+    return 0

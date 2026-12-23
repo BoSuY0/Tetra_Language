@@ -150,7 +150,7 @@ $ /usr/bin/bash session {verify} {dir}
 n 1 failed after you left
 T somebody else
 T notice: run
-T failed after you left; scripts/verify show
+T failed after you left; scripts/dev/verify show
 T {"event":"notice"
 T : failed
 T after reading

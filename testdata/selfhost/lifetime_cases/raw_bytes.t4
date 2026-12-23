@@ -1,0 +1,51 @@
+struct ByteOwner:
+    address: ptr
+
+struct View:
+    bytes: []u8
+
+enum Failed:
+    case data(ptr)
+
+func create(n: Int, fail: Bool) -> ByteOwner throws Failed
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.__alloc_bytes_internal(n)
+        if fail:
+            throw Failed.data(p)
+        return ByteOwner(address: p)
+
+func forward(n: Int, fail: Bool) -> ByteOwner throws Failed
+uses alloc, mem:
+    return try create(n, fail)
+
+func recover(n: Int, fail: Bool) -> ByteOwner
+uses alloc, mem:
+    unsafe:
+        let owner: ByteOwner = catch forward(n, fail):
+            case Failed.data(p):
+                ByteOwner(address: p)
+        return owner
+
+func check(n: Int, depth: Int) -> Int
+uses alloc, capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let first = recover(n, depth == 0)
+        let _ = core.store_i32(first.address, depth + 1, mem)
+        let last = core.ptr_add(first.address, n - 1, mem)
+        let outer = View(bytes: core.raw_slice_u8_from_parts(last, 1, mem))
+        core.store_u8(last, 42u8, mem)
+        if depth > 0 && check(16, depth - 1) != 0:
+            return 1
+        if outer.bytes[0] != 42:
+            return 2
+        return core.load_i32(first.address, mem) - depth - 1
+
+func main() -> Int uses alloc, capability, mem:
+    var i = 0
+    while i < 1100:
+        if check(65536, i % 4) != 0:
+            return 1
+        i += 1
+    return 0

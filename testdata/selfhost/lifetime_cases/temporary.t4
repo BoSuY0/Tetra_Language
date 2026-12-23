@@ -1,0 +1,59 @@
+struct Packet:
+    body: []u8?
+struct Note:
+    label: String
+enum Failure:
+    case invalid(String)
+
+func bytes() -> Packet uses alloc, mem:
+    return Packet(body: core.make_u8(128))
+
+func note() -> Note? uses alloc, mem:
+    return Note(label: "body".copy())
+
+func parse(fail: Bool) -> String throws Failure uses alloc, mem:
+    if fail:
+        throw Failure.invalid("bad".copy())
+    return "ok".copy()
+
+func add(left: borrow String, right: borrow String) -> Int:
+    return left.len + right.len
+
+func pair(fail: Bool) -> Int throws Failure uses alloc, mem:
+    let result = add("x".copy(), try parse(fail))
+    return result
+
+func forward(fail: Bool) -> Int throws Failure uses alloc, mem:
+    return try pair(fail)
+
+func view(text: borrow String) -> borrow String:
+    return text
+
+func dispose(data: consume []u8) -> Bool uses mem:
+    drop(data)
+    return true
+
+func main() -> Int uses alloc, mem:
+    var i = 0
+    while i < 2048:
+        let score = catch forward(i % 2 == 0):
+        case Failure.invalid(reason):
+            reason.len
+        if score != 3:
+            return 1
+        let text = view("kept".copy())
+        let card = bytes()
+        var value = note()
+        value = note()
+        value = none
+        if let body = card.body:
+            if body.len != 128 || text.len != 4:
+                return 2
+        else:
+            return 3
+        let buffer = core.make_u8(32768)
+        let release = i % 2 == 0 && dispose(buffer)
+        if release != (i % 2 == 0):
+            return 4
+        i += 1
+    return 0

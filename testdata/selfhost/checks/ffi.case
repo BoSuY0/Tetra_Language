@@ -1,0 +1,193 @@
+# Objects, libraries and programs of the compiler with C clients, platform linkers and other
+# targets. C compilers build only the independent clients.
+= volatile device access keeps width, order and permission
+( device
+: access.t4
++ func main() -> Int uses alloc, mem, mmio:
++     unsafe:
++         var data = core.make_u8(16)
++         let p = data.ptr as usize
++         core.mmio_write_u8(p as *mut u8, 1u8)
++         core.mmio_write_u16((p + 2usize) as *mut u16, 513u16)
++         core.memory_barrier_write()
++         core.mmio_write_u32(p + 4usize, 42u32)
++         core.memory_barrier_full()
++         core.volatile_write<u8>(p as *mut u8, 23u8)
++         core.compiler_fence()
++         let value = core.mmio_read_u32((p + 4usize) as *const u32)
++         core.memory_barrier_read()
++         core.cpu_relax()
++         if core.mmio_read_u16(p + 2usize) != 513u16:
++             return 1
++         if core.volatile_read<u8>(p as *const u8) != 23u8:
++             return 2
++         return (value as Int) - 42
+)
+. device
+( fences LEVEL
+$ tetra build {LEVEL} -o access access.t4
+$ access
+% CODE e8 f8 f0
+$ /usr/bin/grep -c -aP "\x0f\xae\x{CODE}" access
+%
+)
+. fences -O0
+. fences -O3
+( refused REASON
+$ tetra check access.t4
+? any
+_ {REASON}
+)
+( changed REASON EDIT
+. device
+~ access.t4|{EDIT}
+. refused {REASON}
+)
+. changed missing\suses\seffect mem, mmio|mem
+. changed mutable|type\smismatch p as *mut u8, 1u8|p as *const u8, 1u8
+. changed type\smismatch as *mut u16|as *mut u32
+. changed type\smismatch 513u16)\n        core.memory|513u32)\n        core.memory
+% CALL core.cpu_relax() core.memory_barrier_read()
+: access.t4
++ func main() -> Int:
++     {CALL}
++     return 0
+. refused requires unsafe
+%
+: access.t4
++ func main() -> Int uses mmio:
++     unsafe:
++         return core.volatile_read<u64>(0usize as *const u64) as Int
+$ tetra build --target=linux-x86 access.t4 -o wide
+? any
+! 64-bit
+( compile OUT EMIT TARGET ARGS
+$ tetra build -O3 --target {TARGET} --emit={EMIT} {ARGS} -o {OUT}
+)
+( cc ARGS
+& PATH=/usr/bin
+$ /usr/bin/cc {ARGS}
+)
+= programs with and without a fixed address, also with system libraries
+( linked TYPE ARGS
+. compile app exe linux-x64 {ARGS} @/examples/cli/ffi/c_boundary.tetra
+b app 16 {TYPE}00
+$ app
+. compile dynamic exe linux-x64 {ARGS} -lm -lc -lsqlite3 \
+  @/examples/cli/ffi/system_libraries.tetra
+b dynamic 16 {TYPE}00
+$ dynamic
+)
+# The program reads this file.
+p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
+. linked 03 --debug=false
+. linked 02 --no-pie
+= objects and libraries with C clients
+( client EMIT EXT SOURCE CLIENT
+. compile first.{EXT} {EMIT} linux-x64 @/{SOURCE}
+. compile second.{EXT} {EMIT} linux-x64 @/{SOURCE}
+m first.{EXT} second.{EXT}
+. cc -O2 -Wl,-z,noexecstack -o client @/{CLIENT} {dir}/first.{EXT}
+$ client
+)
+( clients EMIT EXT
+. client {EMIT} {EXT} examples/cli/ffi/callback_library.tetra examples/cli/ffi/callback_client.c
+. client {EMIT} {EXT} compiler/testdata/ffi/abi_values.tetra compiler/testdata/ffi/abi_values.c
+. client {EMIT} {EXT} examples/cli/ffi/c_boundary.tetra compiler/testdata/ffi/library_client.c
+)
+. clients staticlib a
+. clients sharedlib so
+. clients obj o
+$ /usr/bin/readelf -rWsS first.o
+> .note.GNU-stack
+> .rela.text
+> R_X86_64_PC32
+> tetra_rotate_pair
+# Linker inputs on the command line use the platform tool that is named. Loads, stores and
+# addresses of external scalars agree with C.
+= linkers, archives and scripts of the platform
+. cc -O2 -fPIC -c @/compiler/testdata/ffi/system_link.c -o "{dir}/probe with spaces.o"
+$ /usr/bin/ar rcs libprobe.a "probe with spaces.o"
+( system OUT ARGS
+. compile {OUT} exe linux-x64 {ARGS} @/compiler/testdata/ffi/system_link.tetra
+$ {OUT}
+)
+. system with-cc --link-obj "probe with spaces.o"
+. system with-lld --linker=lld -L{dir} -lprobe
+. system with-ld --linker ld --nostdlib "--link-obj=probe with spaces.o" \
+  --linker-script @/compiler/testdata/ffi/native_section.ld
+$ /usr/bin/readelf -WS with-ld
+^ \.probe\b
+# An extern declaration or an unrelated library is not a definition. Never report success for
+# a program that the loader cannot start.
+( refused ARGS
+$ tetra build {ARGS} -o rejected
+? any
+x rejected
+)
+( unresolved ARGS
+. refused -O3 {ARGS}
+! unresolved C symbol
+)
+. unresolved @/compiler/testdata/ffi/system_link.tetra
+. unresolved -lc @/compiler/testdata/ffi/system_link.tetra
+. unresolved -lc -lm @/examples/cli/ffi/system_libraries.tetra
+. unresolved -I @/. @/examples/cli/platforms/windows_native.t4
+( link_refused ARGS
+. refused @/compiler/testdata/ffi/system_link.tetra {ARGS}
+)
+. link_refused --linker=cc --link-obj "probe with spaces.o" --link-obj "probe with spaces.o"
+. link_refused --linker=internal --link-obj "probe with spaces.o"
+. link_refused --linker=ld --link-obj {dir}
+. link_refused --linker=cc --link-obj absent
+. link_refused --linker=lld --link-obj "probe with spaces.o" -lmissing_tetra_test_library
+= objects and libraries of Windows and macOS
+( foreign TARGET RELOCATION
+. compile {TARGET}.obj obj {TARGET} @/examples/cli/ffi/c_boundary.tetra
+$ /usr/bin/llvm-objdump -rt {TARGET}.obj
+> tetra_rotate_pair
+> {RELOCATION}
+. compile {TARGET}.lib staticlib {TARGET} @/examples/cli/ffi/c_boundary.tetra
+$ /usr/bin/llvm-nm --print-armap {TARGET}.lib
+> tetra_rotate_pair in module.
+)
+. foreign windows-x64 IMAGE_REL_AMD64_REL32
+. foreign macos-x64 X86_64_RELOC_SIGNED
+. compile libtest.dylib sharedlib macos-x64 @/examples/cli/ffi/c_boundary.tetra
+$ /usr/bin/llvm-objdump --macho --exports-trie libtest.dylib
+> _tetra_rotate_pair
+$ /usr/bin/ld64.lld -dylib -arch x86_64 -platform_version macos 11 11 -u _tetra_rotate_pair \
+  -o member.dylib macos-x64.lib
+. compile tetra.dll sharedlib windows-x64 @/examples/cli/ffi/c_boundary.tetra
+$ /usr/bin/llvm-readobj --coff-exports tetra.dll
+> Name: tetra_rotate_pair
+= refused exports and extern declarations
+( refused REASON
+$ tetra build --emit=obj source.t4 -o source.o
+? any
+! {REASON}
+x source.o
+)
+: source.t4
++ @export("abc")
++ func a() -> Int:
++     return 1
++ @export("abc")
++ func b() -> Int:
++     return 2
+. refused duplicate native export
+: source.t4
++ @export("bad")
++ func b(s: String) -> Int:
++     return s.len
+. refused unsupported C export
+: source.t4
++ extern "C":
++     static count: i32
++ func main() -> Int:
++     return count
+. refused unsafe x64
+: source.t4
++ extern "C":
++     func invalid(...) -> Int
+. refused fixed parameter

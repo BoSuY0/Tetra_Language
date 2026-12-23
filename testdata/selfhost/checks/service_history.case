@@ -1,0 +1,206 @@
+# Signed histories of a service graph: the compiler and its seed run each other's images,
+# and a merge refuses wider permissions, effects and wire schemas.
+( mesh DIR
+p {DIR}/Tetra.workspace @/examples/econet/shop_mesh/Tetra.workspace
+% NAME auth billing gateway inventory
+p {DIR}/{NAME}/{NAME}.t4 @/examples/econet/shop_mesh/{NAME}/{NAME}.t4
+p {DIR}/{NAME}/Capsule.t4 @/examples/econet/shop_mesh/{NAME}/Capsule.t4
+%
+: split.sh
++ # split.sh ROOT ID TODEX AUTHOR: check the names of the objects and split the bundle
++ # into its body and its signer.
++ export PATH=/usr/bin
++ cd "$1/.tetra/eco/objects" || exit
++ sha256sum -c --quiet - <<<"$2  $2
++ $3  $3" || exit
++ out=$OLDPWD/$2
++ size=$(stat -c %s "$3")
++ dd if="$3" of="$out.body" bs=1 skip=41 count=$((size - 105)) status=none
++ dd if="$3" of="$out.key" bs=1 skip=9 count=32 status=none
++ [ "$(base64 -w0 "$out.key")" = "$4" ] || exit
++ echo "signer=sha256:$(sha256sum <"$out.key" | cut -c1-64)"
+)
+# Keep the parts of a revision as {WORDid}, {WORDpin} and so on.
+( commit COMPILER ROOT WORD MESSAGE
+& XDG_CACHE_HOME={dir}/cache
+$ {COMPILER} eco commit --root {ROOT} -m "{MESSAGE}"
+c {WORD}id|
+c {WORD}pin|{{WORD}id} 
+r {ROOT}/.tetra/eco/objects/{{WORD}id}
+v {WORD}todex Todex
+v {WORD}author Author
+v {WORD}api Interface
+v {WORD}contract Contract
+$ /usr/bin/bash split.sh {ROOT} {{WORD}id} {{WORD}todex} {{WORD}author}
+c {WORD}signer|signer=
+p {WORD}.tdx {ROOT}/.tetra/eco/objects/{{WORD}todex}
+$ /usr/bin/sha256sum {ROOT}/.tetra/eco/objects/{{WORD}api}
+> {{WORD}api}
+)
+( equal ACTUAL EXPECTED
+$ /usr/bin/test {ACTUAL} = {EXPECTED}
+)
+( same_log ROOT BRANCH
+$ {seed} eco log --root {ROOT} {BRANCH}
+o seed.log
+$ tetra eco log --root {ROOT}
+o tetra.log
+m seed.log tetra.log
+)
+( exchange ROOT REFERENCE
+. equal {localpin} {refpin}
+. equal {localapi} {refapi}
+r {ROOT}/.tetra/eco/objects/{localid}
+j Contract {refcontract}
+m {localid}.body {refid}.body
+. same_log {ROOT}
+$ {seed} run --trust-signer {localsigner} local.tdx
+$ tetra run --trust-signer {refsigner} ref.tdx
+)
+# The definition tree and the direct parser must end the branch on the same token. In a
+# verified image the token positions do not refer to contiguous source.
+= a condition that continues on the next line
+. mesh local
+. mesh ref
+% NAME local ref
+~ {NAME}/auth/auth.t4|if customer == 42:|if customer >= 0 &&\n           customer == 42:
+~ {NAME}/auth/auth.t4|\n        return 0|\n          return 0
+%
+. commit {seed} ref/auth ref continued condition
+. commit tetra local/auth local continued condition
+. exchange local/auth
+= every service of the graph
+. mesh base
+. mesh mesh
+( service NAME
+. commit {seed} base/{NAME} ref first
+. commit tetra mesh/{NAME} local first
+. exchange mesh/{NAME}
+$ {seed} interface mesh/{NAME}
+? any
+$ tetra interface mesh/{NAME}
+? any
+)
+( source NAME
+. service {NAME}
+$ {seed} interface mesh/{NAME}/{NAME}.t4
+o seed.t4i
+$ tetra interface mesh/{NAME}/{NAME}.t4
+o tetra.t4i
+m seed.t4i tetra.t4i
+)
+. source auth
+. source billing
+. source inventory
+. service gateway
+( refused ARGS
+$ {ARGS}
+? any
+)
+= permissions of one file system scope
+. mesh mesh
+. commit tetra mesh/auth first first
+$ tetra eco branch --root mesh/auth data
+a mesh/auth/Capsule.t4         fs.read("./data")\n
+. commit tetra mesh/auth read read data
+. equal {readauthor} {firstauthor}
+. equal {readtodex} {firsttodex}
+$ /usr/bin/test {readpin} != {firstpin}
+% COMPILER tetra {seed}
+. refused {COMPILER} eco diff --root mesh/auth {firstid} {readid}
+> allow escalation: fs.read("./data")
+. refused {COMPILER} build --emit=todex -o alone.tdx mesh/auth
+x alone.tdx
+%
+~ mesh/auth/Capsule.t4|./data|./data/store
+. commit tetra mesh/auth narrow narrow
+$ {seed} eco diff --root mesh/auth {readid} {narrowid}
+o seed.diff
+$ tetra eco diff --root mesh/auth {readid} {narrowid}
+o tetra.diff
+m seed.diff tetra.diff
+$ tetra eco branch --root mesh/auth main
+. refused tetra eco merge --root mesh/auth data
+! unsafe merge
+. same_log mesh/auth main
+p mesh/auth/Capsule.t4 @/examples/econet/shop_mesh/auth/Capsule.t4
+$ tetra check mesh/gateway
+# Signed history must record incompatible schema changes so reviewers can reject them.
+# Recording such a revision must not enable it on the wire.
+= wider effects, permissions and wire schemas
+. mesh base
+. mesh mesh
+( restore FILE
+p mesh/billing/{FILE} @/examples/econet/shop_mesh/billing/{FILE}
+)
+( extend
+. restore billing.t4
+~ mesh/billing/billing.t4|func main()|    \
+  func tax(price: Int) -> Int:\n        return price / 3\n\n\
+  func main()
+)
+( incompatible REASON
+% COMPILER tetra {seed}
+. refused {COMPILER} eco diff --root mesh/billing main unsafe
+> {REASON}
+%
+)
+. commit tetra mesh/billing first first
+$ tetra eco branch --root mesh/billing extension
+. extend
+. commit tetra mesh/billing method add method
+$ tetra eco diff --root mesh/billing main extension
+> extension: billing.tax
+$ tetra eco branch --root mesh/billing unsafe main
+. restore billing.t4
+a mesh/billing/Capsule.t4         io\n
+. commit tetra mesh/billing allow allow io
+. incompatible allow escalation: io
+~ mesh/billing/billing.t4|Invoice) -> Int:|Invoice) -> Int\n    uses io:
+~ mesh/billing/billing.t4|main() -> Int:|main() -> Int\nuses io:
+. commit tetra mesh/billing effect use io
+. incompatible effect escalation: billing.charge io
+. restore Capsule.t4
+. restore billing.t4
+( widen ROOT
+~ {ROOT}/billing/billing.t4|pub price: Int|pub price: i64
+~ {ROOT}/billing/billing.t4|invoice.price|(invoice.price as Int)
+)
+. widen mesh
+. commit tetra mesh/billing local new layout
+. incompatible breaking: struct Invoice
+. commit {seed} base/billing old first
+. widen base
+. commit {seed} base/billing ref new layout
+r mesh/billing/.tetra/eco/objects/{localid}
+j Contract {refcontract}
+. equal {localapi} {refapi}
+% COMPILER tetra {seed}
+. refused {COMPILER} check mesh/gateway
+! incompatible wire
+%
+: pin.sh
++ exec /usr/bin/sed -Ei "s,(tetra://billing [^ ]+ )sha256:[0-9a-f]+,\\1$1," mesh/gateway/Capsule.t4
+$ /usr/bin/bash pin.sh {localpin}
+i mesh/gateway/Capsule.t4 {localpin}
+$ tetra check mesh/gateway
+. refused tetra build --topology=local -I @/. -o transport mesh/gateway
+! wire records require public Int fields
+x transport
+p mesh/gateway/Capsule.t4 @/examples/econet/shop_mesh/gateway/Capsule.t4
+$ tetra eco branch --root mesh/billing main
+. refused tetra eco merge --root mesh/billing unsafe
+! unsafe merge
+. restore billing.t4
+. commit tetra mesh/billing parent another parent
+. refused tetra eco merge --root mesh/billing extension
+! diverged
+. extend
+& XDG_CACHE_HOME={dir}/cache
+$ tetra eco merge --root mesh/billing --resolved extension
+c merged|
+r mesh/billing/.tetra/eco/objects/{merged}
+j Parents/# 2
+j Parents/0 {parentid}
+j Parents/1 {methodid}
+. same_log mesh/billing

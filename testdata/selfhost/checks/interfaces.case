@@ -1,0 +1,322 @@
+# Public interface files: their text, the check of a stored file and the contract that a
+# consumer reads instead of the source.
+( refused COMPILER ARGS
+$ {COMPILER} interface {ARGS}
+? any
+)
+= written, current, stale and damaged interfaces
+: math.core.t4
++ module math.core
++
++ pub func add(a: Int, b: Int) -> Int:
++     return a + b
++
++ func hidden() -> Int:
++     return 2
+p first.t4 math.core.t4
+% COMPILER {seed} tetra
+. refused {COMPILER} --check -o new/lib/api.t4i math.core.t4
+$ /usr/bin/test -e new
+? 1
+. refused {COMPILER} math.core.t4 math.core.t4
+. refused {COMPILER} --unknown math.core.t4
+. refused {COMPILER} --check=bad math.core.t4
+. refused {COMPILER} {dir}
+$ {COMPILER} interface
+? any
+%
+$ {seed} interface -o math.core.t4i math.core.t4
+" Wrote interface: math.core.t4i\n
+$ tetra interface -o new/lib/api.t4i math.core.t4
+" Wrote interface: new/lib/api.t4i\n
+m math.core.t4i new/lib/api.t4i
+p good math.core.t4i
+$ tetra interface math.core.t4
+o printed
+- hidden
+$ /usr/bin/diff -B printed good
+$ /usr/bin/stat -c %y new/lib/api.t4i
+o written
+# A change of the body or of a hidden name keeps the interface.
+~ math.core.t4|hidden|helper
+~ math.core.t4|a + b|b + a
+% COMPILER {seed} tetra
+$ {COMPILER} interface --check math.core.t4
+" Interface current: math.core.t4i\n
+$ {COMPILER} interface -check=true -o new/lib/api.t4i math.core.t4
+" Interface current: new/lib/api.t4i\n
+%
+~ math.core.t4|b: Int|b: Bool
+~ math.core.t4|b + a|a
+% COMPILER {seed} tetra
+. refused {COMPILER} --check -o new/lib/api.t4i math.core.t4
+! public API mismatch
+. refused {COMPILER} --diagnostics=json --check math.core.t4
+_ "message":.*public API mismatch
+%
+$ /usr/bin/stat -c %y new/lib/api.t4i
+o now
+m now written
+m new/lib/api.t4i good
+p math.core.t4 first.t4
+( damaged
+p damaged math.core.t4i
+% COMPILER {seed} tetra
+. refused {COMPILER} --check math.core.t4
+%
+m damaged math.core.t4i
+)
+$ /usr/bin/sed 1d good
+o math.core.t4i
+. damaged
+p math.core.t4i good
+~ math.core.t4i|func add|func bad
+. damaged
+$ {edit} text good math.core.t4i "func add" "func bad"
+. damaged
+: math.core.t4i
+. damaged
+# A declaration may say "return pair" even when the semantic contract permutes its borrow
+# sources. Only the interface is visible to the consumer.
+( tools
+: decode.sh
++ # Print the contract block of consumer/lib/api.t4i as JSON.
++ export PATH=/usr/bin
++ block=$(sed -n '/contracts-v6-begin/,/contracts-v6-end/{//d;s,^// ,,;p}' consumer/lib/api.t4i)
++ block=$(tr -d '\n' <<<"$block" | tr '_-' '/+')
++ while [ $((${#block} % 4)) -ne 0 ]; do block=$block=; done
++ base64 -d <<<"$block"
+)
+( check COMPILER
+$ {COMPILER} check --interface-only -I @/. consumer/app/main.t4
+)
+( rejected REASON
+% COMPILER {seed} tetra
+. check {COMPILER}
+? any
+_ {REASON}
+%
+)
+( accepted
+. check {seed}
+. check tetra
+)
+( published
+$ {seed} interface producer/lib/api.t4
+o seed.t4i
+$ tetra interface producer/lib/api.t4
+o consumer/lib/api.t4i
+$ /usr/bin/diff -B seed.t4i consumer/lib/api.t4i
+)
+( compared
+. published
+: consumer/app/main.t4
++ module app.main
++ import lib.api as a
++
++ func main() -> Int:
++     return 0
+. accepted
+$ /usr/bin/bash decode.sh
+)
+= a view that swaps its sources
+. tools
+: producer/lib/api.t4
++ module lib.api
++
++ pub struct Pair:
++     left: []u8
++     right: []u8
++
++ pub func swap(pair: borrow Pair) -> borrow Pair:
++     return Pair(left: pair.right.borrow(), right: pair.left.borrow())
+. compared
+j functions/0/contract/result/owner_summary/right/# 1
+j functions/0/contract/result/owner_summary/right/0/param_index 0
+j functions/0/contract/result/owner_summary/right/0/param_path left
+( view FIELD
+: consumer/app/main.t4
++ module app.main
++ import lib.api as a
++
++ func main() -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let first: island = core.island_new(16)
++         let left: []u8 = core.island_make_u8(first, 1)
++         let second: island = core.island_new(16)
++         let right: []u8 = core.island_make_u8(second, 1)
++         let pair: a.Pair = a.Pair(left: left, right: right)
++         let result: a.Pair = a.swap(pair)
++         drop(first)
++         return result.{FIELD}[0]
+)
+. view right
+. rejected consumed\svalue|dropped\sisland
+. view left
+. accepted
+p api.good consumer/lib/api.t4i
+$ {edit} contract api.good same.t4i 'param_path':'left' 'param_path':'left'
+m same.t4i api.good
+$ {edit} contract api.good consumer/lib/api.t4i \
+  'right':[{'param_index':0,'param_path':'left' 'right':[{'param_index':0,'param_path':'right'
+. check tetra
+? any
+! function contract digest mismatch
+= a typed error that carries a handle
+. tools
+: producer/lib/api.t4
++ module lib.api
++
++ pub struct Box:
++     task0: task.i32
++
++ pub enum Failure:
++     case stopped(task.i32)
++
++ pub func fail(handle: task.i32) -> Int throws Failure
++ uses runtime:
++     throw Failure.stopped(handle)
++
++ pub func wrap(input: Box) -> Int throws Failure
++ uses runtime:
++     let alias: task.i32 = input.task0
++     return try fail(alias)
+. compared
+j functions/1/contract/throws/resource_summary/$case0.payload0/# 1
+j functions/1/contract/throws/resource_summary/$case0.payload0/0/param_index 0
+j functions/1/contract/throws/resource_summary/$case0.payload0/0/param_path task0
+: consumer/app/main.t4
++ module app.main
++ import lib.api as a
++
++ func worker() -> Int:
++     return 7
++
++ func main() -> Int
++ uses runtime:
++     let handle: task.i32 = core.task_spawn_i32("worker")
++     let box: a.Box = a.Box(task0: handle)
++     return catch a.wrap(box):
++     case a.Failure.stopped(other):
++         core.task_join_i32(handle) + core.task_join_i32(other)
+. rejected joined|consumed\svalue
+= closures, optional buffers and open types
+. tools
+: producer/lib/api.t4
++ module lib.api
++
++ pub enum Failure:
++     case bad
++
++ pub enum Choice:
++     case some(fn(Int) -> Int throws Failure)
++     case missing
++
++ pub struct Work:
++     choice: Choice
++
++ pub func make() -> Work:
++     let offset: Int = 3
++     return Work(choice: Choice.some(fn(x: Int) -> Int throws Failure:
++         return x + offset
++     ))
+. compared
+v closure functions/0/contract/name
+j functions/0/contract/privacy/result/parameter_sources/# 2
+j functions/0/contract/privacy/result/parameter_sources/0 0
+j functions/0/contract/privacy/result/parameter_sources/1 1
+( callback PATH VALUE
+j functions/1/contract/result/callable/enum_payload_fields/choice#0:0/{PATH} {VALUE}
+)
+. callback symbol {closure}
+. callback throws_type lib.api.Failure
+. callback escape_captures/# 1
+. callback escape_captures/0/# 3
+. callback escape_captures/0/name offset
+. callback escape_captures/0/type i32
+. callback escape_captures/0/mutable false
+: producer/lib/api.t4
++ module lib.api
++
++ pub struct Buffer:
++     bytes: []u8
++
++ pub func build(enabled: Bool, owner: island) -> Buffer?
++ uses alloc, islands, mem:
++     var result: Buffer? = none
++     if enabled:
++         result = Buffer(bytes: core.island_make_u8(owner, 2))
++     else:
++         result = Buffer(bytes: core.island_make_u8(owner, 2))
++     return result
+. compared
+j functions/0/contract/result/region_summary {"$elem.bytes":1}
+j functions/0/contract/result/release_descriptor/kind concrete
+> aggregate transfer
+v lifecycle functions/0/contract/release_lifecycle_unsupported
+: producer/lib/api.t4
++ module lib.api
++
++ pub func identity<T>(value: T) -> T:
++     return value
+. compared
+j functions/0/contract/generic_arity 1
+: consumer/app/main.t4
++ module app.main
++ import lib.api as a
++
++ func main() -> Int:
++     return a.identity(17)
+. accepted
+# An owned throw needs the matching local release root, in addition to a canonical
+# descriptor from the producer.
+= an owned error and refused exports
+. tools
+: producer/lib/api.t4
++ module lib.api
++
++ pub func fail() -> Int throws []u8
++ uses alloc, mem:
++     throw core.make_u8(2)
+. published
+( client TYPE
+: consumer/app/main.t4
++ module app.main
++ import lib.api as a
++
++ func main() -> Int
++ uses alloc, mem:
++     let bytes: []{TYPE} = core.make_{TYPE}(2)
++     return 0
+)
+. client i32
+. rejected owned\sthrow.*release\sdescriptor
+. client u8
+. accepted
+p api.good consumer/lib/api.t4i
+$ {edit} contract api.good consumer/lib/api.t4i \
+  'early_release_safe':true 'early_release_safe':false
+. check tetra
+? any
+! release descriptor pool digest mismatch
+( refused_source
+% COMPILER {seed} tetra
+. refused {COMPILER} producer/lib/api.t4
+%
+)
+: producer/lib/api.t4
++ module lib.api
++
++ pub func store(xs: consume []u8, out: inout []u8) -> Int:
++     out = xs
++     return 0
+. refused_source
+: producer/lib/api.t4
++ module lib.api
++
++ pub func build(owner: island) -> []u8
++ uses alloc, islands, mem:
++     let alias: []u8 = core.island_make_u8(owner, 2)
++     return alias
+. refused_source

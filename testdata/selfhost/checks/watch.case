@@ -1,0 +1,186 @@
+# The compiler runs a program again after each change of its inputs. The last good program
+# keeps running after a bad change.
+( tools
+: watch.sh
++ # watch.sh COMPILER ARGUMENTS: run the watching compiler, tell its process and its status.
++ /usr/bin/env --default-signal=INT "$@" >log 2>&1 &
++ echo "watch $!"
++ wait $!
++ echo "$?" >status
+: wait.sh
++ # wait.sh TEXT: wait until the text appears in the log after the previous one.
++ export PATH=/usr/bin
++ from=$(cat cursor 2>/dev/null || echo 0)
++ for ((i = 0; i < 250; i++)); do
++     at=$(tail -c +$((from + 1)) log | grep -obaF -- "$1" | head -1 | cut -d: -f1)
++     if [ -n "$at" ]; then
++         echo $((from + at + ${#1})) >cursor
++         exit 0
++     fi
++     sleep 0.02
++ done
++ echo "missing $1: $(cat log)" >&2
++ exit 1
+: stop.sh
++ export PATH=/usr/bin
++ kill -INT "$1"
++ for ((i = 0; i < 250; i++)); do [ -s status ] && break; sleep 0.02; done
++ cat status
+)
+( watch ARGS
+s /usr/bin/env TETRA_SAMPLE=scope XDG_CACHE_HOME={dir}/local TMPDIR={dir} /usr/bin/bash \
+  watch.sh {compiler} run --watch {ARGS}
+)
+( wait TEXT
+$ /usr/bin/bash wait.sh "{TEXT}"
+)
+( save FILE
+$ /usr/bin/mv new {FILE}
+)
+( value TEXT
+: new
++ module value
++ pub func emit() -> Int
++ uses io:
++     print("{TEXT}")
++     return 0
+)
+( running NAME
+$ /usr/bin/cat /proc/{port}/task/{port}/children
+^ ^\d+ ?$
+c {NAME}|
+)
+( stop
+$ /usr/bin/bash stop.sh {port}
+" 0\n
+)
+= options that exclude each other
+: main.t4
++ func main() -> Int:
++     return 0
+( refused COMPILER REASON ARGS
+$ {COMPILER} {ARGS}
+? 2
+! {REASON}
+)
+. refused tetra requires build --watch main.t4
+! requires run
+. refused {seed} watch build --watch main.t4
+. refused tetra cannot run --watch --adaptive-opt live.tdx
+! cannot be combined
+. refused {seed} cannot run --watch --adaptive-opt live.tdx
+! cannot be combined
+. refused tetra Linux run --watch --target=wasm32-web main.t4
+! Linux x64
+= a program and its module
+. tools
+: main.t4
++ module main
++ import lib.sys.linux as linux
++ import value as item
++
++ func main() -> Int
++ uses io:
++     item.emit()
++     linux.syscall0(34u64)
++     return 0
+. value first image
+. save value.t4
+. watch -I @/. --jobs=2 main.t4
+. wait first image
+. running first
+. value first image
+. save value.t4
+. value first image
+\ // comment only\n
+. save value.t4
+. wait watch: unchanged
+. running same
+$ /usr/bin/test {same} = {first}
+: new
++ module value
++ pub func (
+. save value.t4
+. wait watch: build failed
+. running same
+$ /usr/bin/test {same} = {first}
+. value second image
+. save value.t4
+. wait second image
+. running second
+$ /usr/bin/test {second} != {first}
+e value.t4
+. wait watch: build failed
+. value third image
+. save value.t4
+. wait third image
+. running last
+. stop
+$ /usr/bin/test -e /proc/{last}
+? 1
+r log
+n 3 watch: started
+= a signed bundle that others replace
+. tools
+( bundle HOME FILE TEXT
+: main.t4
++ module main
++ func main() -> Int
++ uses io:
++     print("{TEXT}")
++     return 0
+& XDG_CACHE_HOME={dir}/{HOME}
+$ tetra build --emit=todex main.t4 -o {FILE}
+)
+( replace FILE
+p new {FILE}
+. save live.tdx
+)
+. bundle local one.tdx local one
+. bundle local two.tdx local two
+. bundle foreign foreign.tdx never launched
+. replace one.tdx
+. watch live.tdx
+. wait local one
+. replace foreign.tdx
+. wait untrusted Todex signer
+. wait watch: build failed
+. replace two.tdx
+. wait local two
+. replace one.tdx
+. wait local one
+. stop
+r log
+- never launched
+> Todex cache hit
+# The supervisor did not read the Capsule and cannot infer the environment of the child from
+# its arguments. It must use the grants of the accepted worker.
+= grants of the program that runs
+. tools
+: main.t4
++ module main
++ import lib.core.os.environment as config
++ import lib.core.wire as wire
++ func main() -> Int
++ uses io, link:
++     var bytes = wire.allocate(16)
++     let length = config.env("TETRA_SAMPLE", bytes, 0, 16)
++     if length == 5 && wire.equals_text(bytes, 0, "scope"):
++         print("grant present")
++     wire.close(bytes)
++     return 0
+& TETRA_SAMPLE=scope
+$ tetra run -I @/. main.t4
+"
+p Capsule.t4 @/testdata/selfhost/environment/Capsule.t4
+. watch -I @/. main.t4
+. wait grant present
+p new Capsule.t4
+~ new|env.read("TETRA_SAMPLE")|
+. save Capsule.t4
+. wait missing Capsule permission env.read
+. wait watch: build failed
+p new @/testdata/selfhost/environment/Capsule.t4
+. save Capsule.t4
+. wait watch: unchanged
+. stop

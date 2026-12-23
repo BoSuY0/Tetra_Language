@@ -1,0 +1,50 @@
+struct Box:
+    bytes: []u8
+
+enum Stop:
+    case early
+
+func pick(xs: consume []Box, first: Bool) -> Box uses mem:
+    if first:
+        return xs[0]
+    let last = xs[2]
+    return last
+
+func sort(early: Bool, first: Bool) -> Int throws Stop uses alloc, mem:
+    var xs = core.collection_new<Box>(3)
+    var k = 0
+    while k < 3:
+        var bytes = core.make_u8(16384 + k)
+        bytes[0] = 3 - k
+        xs[k] = Box(bytes: bytes)
+        if early:
+            throw Stop.early
+        k += 1
+    var pass = 0
+    while pass < 2:
+        k = 1
+        while k < 3:
+            if xs[k - 1].bytes[0] > xs[k].bytes[0]:
+                let old = xs[k]
+                xs[k] = xs[k - 1]
+                xs[k - 1] = old
+            k += 1
+        pass += 1
+    let j = 0
+    let held = xs[j]
+    xs[j] = xs[j + 1]
+    xs[j + 1] = held
+    let got = pick(xs, first)
+    if first:
+        return got.bytes[0] - 2
+    return got.bytes[0] - 3
+
+func main() -> Int uses alloc, mem:
+    var n = 0
+    var sum = 0
+    while n < 1000:
+        sum = sum + catch sort(n % 4 == 0, n % 2 == 0):
+            case Stop.early:
+                1
+        n += 1
+    return sum - 250

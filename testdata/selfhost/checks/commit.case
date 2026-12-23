@@ -1,0 +1,131 @@
+# A complete scalar history that the compiler signs itself. The signer is the first key pair
+# of RFC 8032, so its public half and its pin do not come from the program under test.
+( key
+{ 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
+)
+( project DIR
+: {DIR}/Capsule.t4
++ manifest "tetra.capsule.v1"
++ capsule Score:
++     id "tetra://score"
++     version "1.0.0"
++     entry "score.t4"
++     allow:
++         ffi.deny
+p {DIR}/score.t4 @/testdata/selfhost/score.t4
+)
+( same_log
+$ {seed} eco log --root score
+o seed.log
+$ tetra eco log --root score
+o tetra.log
+m seed.log tetra.log
+)
+= signed commits, a merge of two parents and an exchanged bundle
+. project score
+. project reference
+. key
+$ tetra eco commit --root score --dev-seed-stdin -m "base test <a&b>"
+c base|
+c pin|{base} 
+$ {seed} eco commit --root reference -m reference
+c other|
+> {other} {pin}
+r score/.tetra/eco/objects/{base}
+v interface Interface
+v contract Contract
+j Author 11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=
+r reference/.tetra/eco/objects/{other}
+j Interface {interface}
+j Contract {contract}
+. same_log
+# A message keeps its quotes and lines.
+: message.sh
++ exec "$1" eco commit --root score --dev-seed-stdin -m 'base "test" <a&b>
++ second line'
+( quoted
+. key
+$ /usr/bin/bash message.sh {compiler}
+)
+. quoted
+c first|
+. same_log
+> "base \"test\" <a&b>\nsecond line"
+< 9d61b19deffd5a60ba844af492ec2cc
+$ tetra eco commit --root score --dev-seed-stdin -m short
+? any
+! 32-byte
+. key
+$ tetra eco commit --root score --dev-seed-stdin -m "   "
+? any
+! empty commit
+~ score/score.t4|price(answer(), 2)|price(answer(), 10)
+$ tetra eco commit --root score -m "bad call"
+? any
+! does not prove where
+$ tetra eco log --root score
+^ ^{first} 
+$ tetra eco branch --root score left
+p score/score.t4 @/testdata/selfhost/score.t4
+~ score/score.t4|x + y|y + x
+. key
+$ tetra eco commit --root score --dev-seed-stdin -m commute
+c left|
+$ tetra eco branch --root score main
+p score/score.t4 @/testdata/selfhost/score.t4
+~ score/score.t4|15, 27|16, 26
+. key
+$ tetra eco commit --root score --dev-seed-stdin -m split
+c right|
+$ tetra eco merge --root score left
+? any
+! diverged
+( unsafe
+. key
+$ tetra eco merge --root score --dev-seed-stdin --resolved left
+? any
+! unsafe merge
+$ tetra eco log --root score
+^ ^{right} 
+)
+a score/Capsule.t4         io\n
+. unsafe
+. project score
+~ score/score.t4|discount < 10|discount < 9
+. unsafe
+. project score
+~ score/score.t4|x + y|y + x
+~ score/score.t4|15, 27|16, 26
+. key
+$ tetra eco merge --root score --dev-seed-stdin --resolved left
+c merged|
+r score/.tetra/eco/objects/{merged}
+j Parents/# 2
+j Parents/0 {right}
+j Parents/1 {left}
+v todex Todex
+. same_log
+$ tetra eco diff --root score {first} {merged}
+" internal\n
+p score/score.tdx score/.tetra/eco/objects/{todex}
+$ tetra run score/score.tdx
+? any
+! untrusted Todex signer
+$ tetra run --trust-signer 0000000000000000000000000000000000000000000000000000000000000000 \
+  score/score.tdx
+? any
+! untrusted Todex signer
+& TRUST=sha256:21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9
+$ /usr/bin/printenv TRUST
+c trust|
+$ tetra run --trust-signer {trust} score/score.tdx
+$ {seed} run --trust-signer {trust} score/score.tdx
+$ tetra eco push --root score --trust-signer {trust} score/score.pack
+" {merged}\n
+. project copy
+p copy/score.t4 score/score.t4
+$ {seed} eco pull --root copy --trust-signer {trust} score/score.pack
+" {merged}\n
+$ {seed} eco log --root copy
+o copy.log
+m copy.log tetra.log

@@ -1,0 +1,117 @@
+# The graph of a workspace, its locks, builds, runs, tests and dependency failures.
+( compare VERB
+$ {seed} workspace {VERB} --format=json "a b"
+o seed.json
+$ tetra workspace {VERB} --format=json "a b"
+o tetra.json
+m seed.json tetra.json
+)
+( new NAME
+$ tetra new app "a b/{NAME}"
+$ tetra workspace add {NAME} --workspace "a b"
+)
+( refused ARGS
+$ tetra workspace {ARGS} --workspace "a b"
+? any
+r a b/Tetra.workspace
+o after
+m before after
+)
+( helper RESULT
+: a b/Lib/src/helper.t4
++ module helper
++
++ pub func identity(n: Int) -> Int:
++     return {RESULT}
++
++ func main() -> Int:
++     return 0
+)
+( build ARGS
+$ tetra workspace build --format=json {ARGS} -o "a b/build" "a b"
+j total 3
+j passed 3
+j members/# 3
+j members/0/path Lib
+j members/1/path App
+j members/2/path Other
+$ "a b/build/App/app"
+? 7
+)
+( statuses LIB APP OTHER
+? 1
+j members/# 3
+j members/0/status {LIB}
+j members/1/status {APP}
+j members/2/status {OTHER}
+)
+= members, locks, products and failures of a workspace
+$ tetra workspace init "a b"
+r a b/Tetra.workspace
+" workspace "tetra.workspace.v1"\n
+$ tetra workspace init "a b"
+? any
+. compare list
+j members null
+. new App
+. new Lib
+. new Other
+r a b/Tetra.workspace
+o before
+. refused add App
+. refused add ../outside
+. refused remove absent
+# The file name of a dependency must match the module that is imported.
+~ a b/Lib/Capsule.t4|src/main.t4|src/helper.t4
+: a b/Lib/src/main.t4
++ // This file has no module or executable code.
+. helper n
+: a b/App/src/main.t4
++ module main
++ import helper as dep
++
++ func main() -> Int:
++     return dep.identity(7)
+$ tetra project deps add --path=../Lib "a b/App"
+. compare list
+j members/# 3
+. compare check
+j status pass
+. compare graph
+j edges/# 1
+j edges/0/from App
+j edges/0/to Lib
+$ tetra workspace sync --check "a b"
+? any
+! would generate
+x a b/Lib/Tetra.lock
+$ tetra workspace sync --jobs=2 "a b"
+T synced: Lib
+T synced: App
+$ tetra workspace sync --check "a b"
+$ {seed} workspace sync --check "a b"
+$ tetra workspace run App --workspace "a b"
+? 7
+. build -O3
+. build -O1 --islands-debug
+. build --release --islands-debug
+$ tetra workspace test --jobs=2 "a b"
+> 3/3 passed
+. helper missing
+$ tetra workspace build --out-dir={dir}/failed --format=json "a b"
+. statuses fail skipped pass
+j members/1/exit_code (none)
+> blocked by failed dependency Lib
+. helper n
+: a b/Lib/tests/broken.t4
++ test "broken":
++     expect false
+$ tetra workspace test --fail-fast --format=json "a b"
+. statuses fail skipped skipped
+> fail-fast after Lib
+$ tetra workspace remove "{dir}/a b/Lib" --workspace "a b"
+$ tetra workspace check "a b"
+? any
+! not a workspace member
+$ tetra workspace add "{dir}/a b/Lib" --workspace "a b"
+$ tetra workspace check "a b"

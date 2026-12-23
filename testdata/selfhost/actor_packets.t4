@@ -27,7 +27,7 @@ var raw: [60]u8
 var deadline: i64
 var line: Int
 
-// All 33 rows from actor_packets.py with the same two images. The reference
+// All 33 rows of a recorded exchange with the same two images. The reference
 // records incoming bytes before unpacking and outgoing bytes after routing.
 const TRACE: String = "54abad5df35ef4a76ec124129b5d4461aaf5908b94e912a811e5a9c49e73144a"
 

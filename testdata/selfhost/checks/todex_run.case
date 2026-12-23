@@ -1,0 +1,137 @@
+# Signed bundles on their own: identity, trust, sandbox, cache and adaptive optimization. All
+# identities and cache entries belong to two private homes.
+( source
+: series.t4
++ module series
++
++ func step(i: Int) -> Int:
++     if i > 0:
++         return 1
++     return 0
++
++ func main() -> Int
++ uses io:
++     var sum = 0
++     var i = 0
++     while i < 64:
++         sum += step(i)
++         i += 1
++     print("one run")
++     return sum - 56
+)
+( home HOME ARGS
+& XDG_CACHE_HOME={dir}/{HOME}
+$ tetra {ARGS}
+)
+( local ARGS
+. home local {ARGS}
+)
+( sign OUT
+. local build --emit=todex -o {OUT} series.t4
+)
+( runs TEXT ARGS
+. local run first.tdx {ARGS}
+? 7
+" one run
+_ {TEXT}
+)
+( refused STATUS TEXT ARGS
+. local {ARGS}
+? {STATUS}
+_ {TEXT}
+)
+= identities, trust and the sandbox
+. source
+. sign first.tdx
+. sign second.tdx
+$ /usr/bin/stat -c "%a %s" local/tetra/todex-signing.seed
+" 600 32\n
+m first.tdx second.tdx
+. home foreign build --emit=todex -o other.tdx series.t4
+: signer.sh
++ export PATH=/usr/bin
++ echo "signer=$(tail -c +10 "$1" | head -c 32 | sha256sum | cut -c1-64)"
+$ /usr/bin/bash signer.sh first.tdx
+c own|signer=
+$ /usr/bin/bash signer.sh other.tdx
+c pin|signer=
+- {own}
+. refused 1 permission\scard(.|\n)*untrusted\sTodex\ssigner run other.tdx
+. refused 1 foreign\ssigner\srequires \
+  run other.tdx --trust-signer=sha256:{pin} --sandbox=off
+. refused 2 unsandboxed run other.tdx --trust-signer=sha256:{pin} --adaptive-opt
+& XDG_CACHE_HOME={dir}/local
+$ {seed} run other.tdx --trust-signer=sha256:{pin} --adaptive-opt
+? 2
+! unsandboxed
+. refused 7 allow:\sio\s\(write\sto\sstdout\) run other.tdx --trust-signer=sha256:{pin}
+" one run
+. refused 1 does\snot\smatch run --trust-signer {pin} first.tdx
+# The two compilers use the same private development identity.
+& XDG_CACHE_HOME={dir}/local
+$ {seed} build -I @/. --emit=todex -o seed.tdx series.t4
+$ /usr/bin/bash signer.sh seed.tdx
+> {own}
+. refused 7 . run seed.tdx
+" one run
+y local/tetra/todex-signing.seed 644
+. refused 1 untrusted\sTodex\ssigner run first.tdx
+. refused 1 could\snot\ssign build --emit=todex -o denied series.t4
+x denied
+= the cache of native images
+. source
+. sign first.tdx
+. runs cache\smiss
+. runs cache\shit
+. runs cache\smiss --sandbox=on
+. runs cache\shit --sandbox=off
+$ /usr/bin/sha256sum first.tdx
+c hash|
+$ /usr/bin/stat -c %a local/tetra/materialized/{hash}/tetra-linux-x64-0.native
+" 600\n
+( damaged
+. runs cache\smiss
+m local/tetra/materialized/{hash}/tetra-linux-x64-0.native image
+)
+p image local/tetra/materialized/{hash}/tetra-linux-x64-0.native
+$ /usr/bin/truncate -s 0 local/tetra/materialized/{hash}/tetra-linux-x64-0.native
+$ /usr/bin/truncate -s 64 local/tetra/materialized/{hash}/tetra-linux-x64-0.native
+. damaged
+: flip.sh
++ export PATH=/usr/bin
++ at=$(($(stat -c %s "$1") - 34))
++ old=$(od -An -tu1 -j$at -N1 "$1")
++ printf "\\x$(printf %02x $((old ^ 1)))" | dd of="$1" bs=1 seek=$at conv=notrunc status=none
+$ /usr/bin/bash flip.sh local/tetra/materialized/{hash}/tetra-linux-x64-0.native
+. damaged
+. runs adaptive\slaunch\s\(-O1\)(.|\n)*published\s-O3\sPGO --adaptive-opt
+. runs cache\shit\s\(-O3\sPGO\)
+. runs cache\shit\s\(-O3\sPGO\) --adaptive-opt
+. runs cache\smiss -O1
+. runs cache\shit\n -O1
+. runs cache\shit\n --sandbox=on
+% COMPILER tetra {seed}
+& XDG_CACHE_HOME={dir}/local
+$ {COMPILER} run --adaptive-opt -O3 first.tdx
+? 2
+! -O1
+%
+: kept
++ a file that a link in the cache names
+p kept.first kept
+l local/tetra/materialized/{hash}/tetra-linux-x64-2.native kept
+. refused 1 invalid\scache\sfile run first.tdx -O2
+m kept kept.first
+= a profile guides the next image
+. source
+. sign first.tdx
+. local materialize -O3 first.tdx --pgo-gen {dir}/branch.pgo -o generate
+$ generate
+? 7
+" one run
+b branch.pgo 0 5445545241504731
+. local materialize -O3 first.tdx --pgo-use {dir}/branch.pgo -o optimized
+$ optimized
+? 7
+" one run
+q optimized {dir}/branch.pgo

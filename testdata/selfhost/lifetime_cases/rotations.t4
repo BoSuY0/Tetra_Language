@@ -1,0 +1,53 @@
+func change(text: inout String, choose: Bool) -> Int uses alloc, mem:
+    if choose:
+        text = "heap".copy()
+    else:
+        text = "static"
+    return text.len
+
+func relay(text: inout String, choose: Bool) -> Int uses alloc, mem:
+    return change(text, choose)
+
+func append(text: inout String) -> Int uses alloc, mem:
+    let before = text.copy()
+    text = before + "!"
+    return text.len
+
+func step(n: Int) -> Int uses alloc, mem:
+    var a = core.make_u8(n + 2)
+    var b = core.make_u8(n + 3)
+    var c = core.make_u8(n + 4)
+    a[0] = 17
+    b[0] = 31
+    c[0] = 42
+    let held = a
+    a = b
+    b = c
+    c = held
+    if a.len != n + 3 || b.len != n + 4 || c.len != n + 2:
+        return 1
+    if a[0] != 31 || b[0] != 42 || c[0] != 17:
+        return 2
+    var text = "begin"
+    var other = "first".copy()
+    let choose = n % 2 == 1
+    let size = relay(text, choose)
+    append(text)
+    if text.len != size + 1:
+        return 3
+    text = text.window(0, 2)
+    other = "literal"
+    change(other, !choose)
+    if text.len != 2 || other.len + size != 10:
+        return 4
+    relay(text, !choose)
+    change(other, choose)
+    return text.len + other.len - 10
+
+func main() -> Int uses alloc, mem:
+    var n = 0
+    while n < 1000:
+        if step(n) != 0:
+            return 1
+        n += 1
+    return 0

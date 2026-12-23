@@ -184,7 +184,7 @@ uses io:
         else:
             bin.raw("notice: run ")
             s.emit(id)
-            bin.raw(" failed after you left; scripts/verify show ")
+            bin.raw(" failed after you left; scripts/dev/verify show ")
             s.emit(id)
             bin.raw(" acknowledges it\n")
         count += 1

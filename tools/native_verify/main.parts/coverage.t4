@@ -193,7 +193,7 @@ uses io:
     bin.number(count)
     bin.raw(" of ")
     bin.number(symbol_count)
-    bin.raw(" functions executed; scripts/verify explain FILE:FUNCTION uses this record\n")
+    bin.raw(" functions executed; scripts/dev/verify explain FILE:FUNCTION uses this record\n")
     return flush(1, mark)
 
 // Run one test with observed functions. It proves nothing about the test, and a

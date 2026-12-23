@@ -1,0 +1,79 @@
+# The symbol graph: declarations, edges, ambiguous calls and paths.
+( same ARGS
+$ {seed} inspect symbols {ARGS} --format=json
+o seed.json
+$ tetra inspect symbols {ARGS} --format=json
+o tetra.json
+m seed.json tetra.json
+)
+= the core library like the seed
+. same --root @/. lib/core
+> "diagnostics": []
+: count.sh
++ export PATH=/usr/bin
++ echo "nodes $(grep -c '"qualified_name":' tetra.json) edges $(grep -c '"relation":' tetra.json)"
+$ /usr/bin/bash count.sh
+c nodes|nodes 
+c edges|edges 
+z 2000 < {nodes}
+z 6000 < {edges}
+= edges of modules, ambiguous calls and refused paths
+: one.t4
++ module one
++ func same() -> Int:
++     return 1
+: two.t4
++ module two
++ func same() -> Int:
++     return 2
+: loose.t4
++ func caller() -> Int:
++     return same()
+: hidden.t4
++ module hidden
++ func unique() -> Int:
++     return 3
+: broken.t4
++ func broken( -> Int
+: caller.t4
++ module app
++ import one
++
++ var n: Int = 0
++
++ func caller() -> Int
++ uses actors, io:
++     n = one.same()
++     let peer = core.spawn("caller")
++     let sent = core.send(peer, 1)
++     return unique() + n
+: vendor/ignored.t4
++ func duplicate() -> Int:
++     return 1
+. same --root {dir} .
+$ tetra inspect symbols --root={dir} . caller.t4 --format=json
+o again.json
+m again.json tetra.json
+j diagnostics/# 1
+j diagnostics/0/source_file broken.t4
+- "duplicate"
+( edge RELATION
+^ "relation": "{RELATION}"
+)
+. edge calls
+. edge imports
+. edge reads
+. edge writes
+. edge sends
+. edge spawns
+. edge uses_effect
+# An ambiguous call has no edge, nor has one that the module does not import.
+n 0 unique",\n      "relation": "calls"
+n 1 one.same",\n      "relation": "calls"
+n 0 "source": "loose.t4::
+$ tetra inspect symbols --root . ../escape.t4
+? any
+! outside root
+$ tetra inspect symbols --format=text
+? any
+! format

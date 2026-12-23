@@ -1,0 +1,194 @@
+# Locks, seeds, the vault and packages of a graph, with both compiler generations. A seed
+# must reconstruct the lock without opening locations that its contents name.
+( graph
+$ tetra new app Client
+$ tetra new lib Common
+$ tetra project deps add --path=../Common Client
+)
+( pair COMPILER NAME
+$ {COMPILER} eco verify --lock-format=both --lock {NAME} {dir}/Client/Capsule.t4
+$ {COMPILER} eco seed export --out {NAME}-seed --format=both {dir}/Common/Capsule.t4 \
+  Client/Capsule.t4
+$ {COMPILER} eco needmap --lock output.lock -o {NAME}-map
+$ {COMPILER} eco needmap -o {NAME}-derived Common/Capsule.t4 Client/Capsule.t4
+)
+( flip FILE OFFSET
+: flip.sh
++ # Change one byte, counted from the start or, below zero, from the end.
++ export PATH=/usr/bin
++ size=$(stat -c %s "$1")
++ at=$(($2 < 0 ? size + $2 : $2))
++ old=$(od -An -tu1 -j$at -N1 "$1")
++ printf "\\x$(printf %02x $((old ^ 1)))" | dd of="$1" bs=1 seek=$at conv=notrunc status=none
+$ /usr/bin/bash flip.sh {FILE} {OFFSET}
+)
+= locks, seeds and maps of a graph
+. graph
+$ tetra eco artifacts build --check --lock output.lock --target=linux-x64 Client/Capsule.t4
+? any
+x output.lock
+$ tetra eco artifacts build --jobs 2 --lock output.lock --target=linux-x64 Client/Capsule.t4
+$ tetra eco artifacts check --lock output.lock --target=linux-x64 Client/Capsule.t4
+$ {seed} eco artifacts check --lock output.lock --target=linux-x64 Client/Capsule.t4
+$ tetra eco verify --target=linux-arm64 Client/Capsule.t4
+? any
+$ tetra eco verify Client/Capsule.t4 Client/Capsule.t4
+? any
+$ {seed} eco verify Client/Capsule.t4
+o verified
+$ tetra eco verify Client/Capsule.t4
+o answer
+m answer verified
+. pair {seed} seed
+. pair tetra native
+% SUFFIX .json .toon -seed.json -seed.toon -map -derived
+m native{SUFFIX} seed{SUFFIX}
+%
+m native.json output.lock
+r native-map
+j edges/# 1
+v second capsules/1/id
+j capsules/0/transitive_need_ids/# 1
+j capsules/0/transitive_need_ids/0 {second}
+$ {seed} eco seed import --lock recovered native-seed.json
+$ tetra eco seed import --lock imported --seed seed-seed.toon --capsules-dir manifests
+m recovered imported
+$ tetra eco verify manifests/Client.t4 manifests/Common.t4
+( invalid
+$ tetra eco seed import --lock rejected invalid
+? any
+x rejected
+)
+p invalid native-seed.json
+~ invalid|"0.1.0",\n        "path": "{dir}/Common|"0.1.1",\n        "path": "{dir}/Common
+. invalid
+p invalid seed-seed.toon
+~ invalid|\n  capsules[2]|\n  capsules[3]
+. invalid
+= the vault and its trust
+. graph
+$ tetra eco artifacts build --lock output.lock --target=linux-x64 Client/Capsule.t4
+$ tetra eco vault add --store vault --kind=interface Client/interfaces/api.t4i
+$ {seed} eco vault add --store vault Client/Capsule.t4
+$ tetra eco vault add --store vault Client/Capsule.t4
+$ tetra eco vault add --store vault --kind=test Client/Capsule.t4
+$ {seed} eco vault list --store vault
+o listed
+$ tetra eco vault list --store vault
+o answer
+m answer listed
+$ tetra eco vault verify --store vault
+" Vault OK: 3 records\n
+$ {seed} eco trust snapshot --lock output.lock --store vault -o expected
+$ tetra eco trust snapshot --lock output.lock --store vault -o actual
+m expected actual
+: object.sh
++ export PATH=/usr/bin
++ echo "object=$(sha256sum Client/Capsule.t4 | cut -c1-64)"
+$ /usr/bin/bash object.sh
+c object|object=
+r vault/objects/sha256/{object}
+: vault/objects/sha256/{object}
+\ corrupt
+$ tetra eco vault verify --store vault
+? any
+$ tetra eco vault add --store vault Client/Capsule.t4
+? any
+= packages, registries and materialization
+. graph
+$ tetra eco artifacts build --lock output.lock --target=linux-x64 Client/Capsule.t4
+$ tetra eco vault add --store vault Client/Capsule.t4
+$ tetra eco trust snapshot --lock output.lock --store vault -o actual
+$ tetra eco pack --project -o client.tdx Client/Capsule.t4
+$ {seed} eco publish --registry original --trust actual --channel=stable client.tdx
+$ tetra eco publish --registry local --trust actual --channel=stable client.tdx
+$ tetra eco publish --registry local --trust actual --channel=stable client.tdx
+? any
+( record NAME
+m {NAME}/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json \
+  original/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json
+)
+. record local
+( download COMPILER NAME
+$ {COMPILER} eco download --registry {NAME} --id=tetra://apps/client --version=0.1.0 \
+  --target=linux-x64 -o {NAME}.tdx
+m {NAME}.tdx client.tdx
+)
+. download tetra original
+. download {seed} local
+$ tetra eco tetrahub mirror --from original --id=tetra://apps/client --version=0.1.0 \
+  --target=linux-x64 --to copy -o mirror.json
+. record copy
+r mirror.json
+j target linux-x64
+a copy/packages/tetra_apps_client/0.1.0/linux-x64/trust.snapshot.json \x20
+$ tetra eco tetrahub download --store copy --id=tetra://apps/client --version=0.1.0 \
+  --target=linux-x64 -o rejected
+? any
+x rejected
+# Different compressors need not choose the same blocks. The uncompressed PAX stream is
+# canonical, including headers, padding and package metadata.
+$ tetra eco pack --project -o again.tdx Client/Capsule.t4
+$ {seed} eco pack --project -o reference.tdx Client/Capsule.t4
+m again.tdx client.tdx
+$ /usr/bin/gzip -dc -S .tdx client.tdx
+o client.tar
+$ /usr/bin/gzip -dc -S .tdx reference.tdx
+o reference.tar
+m client.tar reference.tar
+$ tetra eco unpack reference.tdx -C unpacked
+$ {seed} eco unpack client.tdx -C consumer
+m unpacked/tetra.package.json consumer/tetra.package.json
+m unpacked/Capsule.t4 Client/Capsule.t4
+m consumer/Capsule.t4 Client/Capsule.t4
+$ tetra eco unpack client.tdx -C consumer
+? any
+$ tetra eco materialize client.tdx -C target --target linux-arm64
+? any
+x target
+$ tetra eco materialize client.tdx -C target --target linux-x64 --trust actual
+r actual
+v lock lock_sha256
+r target/tetra.materialization.json
+j lock_sha256 {lock}
+( unpack_refused
+$ tetra eco unpack invalid -C rejected
+? any
+x rejected
+)
+p invalid client.tdx
+. flip invalid -8
+. unpack_refused
+: place.sh
++ export PATH=/usr/bin
++ echo "at=$(grep -obUaF 'manifest "tetra.capsule.v1"' client.tar | head -1 | cut -d: -f1)"
+$ /usr/bin/bash place.sh
+c at|at=
+p invalid.tar client.tar
+. flip invalid.tar {at}
+$ /usr/bin/gzip -c invalid.tar
+o invalid
+. unpack_refused
+= long names and binary files
+$ tetra new app Independent
+: names.sh
++ export PATH=/usr/bin
++ name=
++ while [ ${#name} -lt $((22 * ${#1})) ]; do name=$name$1; done
++ awk 'BEGIN { for (i = 0; i < 81920; i++) printf "%02x", i * 17 % 256 }' >hex
++ sed 's/../\\x&/g' hex | while read -r -n 4096 part; do printf "$part"; done >bytes
++ [ "$(od -An -v -tx1 bytes | tr -d ' \n')" = "$(cat hex)" ] || exit 1
++ cp bytes "Independent/$name"
++ echo "name=$name"
+$ /usr/bin/bash names.sh page-λ
+c name|name=
+$ tetra eco pack --project -o long.tdx Independent/Capsule.t4
+$ {seed} eco unpack long.tdx -C seed-long
+$ tetra eco unpack long.tdx -C long
+m long/{name} bytes
+m seed-long/{name} bytes
+$ {seed} run -I @/. Independent
+o answer
+$ tetra run long
+o other
+m answer other

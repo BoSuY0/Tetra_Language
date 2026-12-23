@@ -1,0 +1,7 @@
+func main() -> Int uses alloc, mem:
+    var src = core.collection_new<String>(2)
+    var dst = core.collection_new<String>(2)
+    src[0] = "first".copy()
+    src[1] = "second".copy()
+    core.collection_transfer(dst, 0, src, 0, 2)
+    return dst[0].len + dst[1].len - 11

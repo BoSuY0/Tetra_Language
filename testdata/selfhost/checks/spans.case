@@ -1,0 +1,118 @@
+# Graphs of a signed bundle: facts about buffers, ownership, the lifetime of views and
+# bounds. openssl signs each graph, so that only the checks of its meaning can refuse it.
+( native OUT TARGET ARGS
+$ tetra materialize {ARGS} --target {TARGET} -o {OUT}
+)
+= a bundle of the seed runs natively and in the browser
+$ {seed} build -I @/. --emit todex -o reference.tdx @/testdata/selfhost/spans.t4
+. native spans linux-x64 reference.tdx
+$ spans
+^ ^bounded buffers\s*$
+. native spans.wasm wasm32-web reference.tdx
+$ {page} @/testdata/selfhost/web_probe.html "module spans.wasm" "call tetra_main" text
+> tetra_main = 0
+> text "bounded buffers
+# seal.sh gives graph.tdx a body in hexadecimal and the signature of a new key.
+( graph HEX
+: seal.sh
++ export PATH=/usr/bin
++ [ -f key.pem ] || openssl genpkey -algorithm ed25519 -out key.pem
++ printf 'TETRATDX\1' >graph.tdx
++ openssl pkey -in key.pem -pubout -outform DER | tail -c 32 >>graph.tdx
++ printf "$(sed 's/../\\x&/g' <<<"$1")" >>graph.tdx
++ openssl pkeyutl -sign -inkey key.pem -rawin -in graph.tdx -out graph.sign
++ cat graph.sign >>graph.tdx
+$ /usr/bin/bash seal.sh {HEX}
+)
+( refused REASON
+$ tetra materialize graph.tdx --target linux-x64 -o refused
+? any
+! {REASON}
+x refused
+)
+# A graph is a list of operations: a constant, an allocation (13), a read (14), a write (15),
+# a drop (16) and a view (17). A fact names the size of a buffer, here 16 MiB.
+= refused graphs
+# A buffer without its fact.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120015040201030414030201031601\
+  0201060000000000000000
+. refused inconsistent field
+# A fact with another size.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120015040201030414030201031601\
+  020106010000010500000000000000
+. refused inconsistent field
+# A function without the effects of a buffer.
+. graph 046d61696e0001046d61696e000102000100070120001304010101060001120015040201030414030201031601\
+  020106010000018080800800000000000000
+. refused missing buffer effects
+# A buffer that nobody drops.
+. graph 046d61696e0001046d61696e000106000100050120001304010101060001120014030201030105010000018080\
+  800800000000000000
+. refused unreleased
+# A drop before a newer buffer.
+. graph 046d61696e0001046d61696e000106000100060120001304010101060001120013040101160102010101000001\
+  8080800800000000000000
+. refused newest
+# A view of a dropped buffer.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120017040201030416010214030504\
+  030107010000018080800800000000000000
+. refused unavailable
+# A write through a read view.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120017040201030415040504030116\
+  01020101010000018080800800000000000000
+. refused read view
+# A buffer as a number.
+. graph 046d61696e0001046d61696e000106000100060120001304010101060001120002020203160102010501000001\
+  8080800800000000000000
+. refused buffer used as scalar
+# A second drop.
+. graph 046d61696e0001046d61696e000106000100060120001304010101060001120016010216010201010100000180\
+  80800800000000000000
+. refused unavailable
+( runs STATUS
+$ tetra materialize graph.tdx --target linux-x64 -o graph
+$ graph
+? {STATUS}
+$ tetra materialize graph.tdx --target wasm32-web -o graph.wasm
+$ {page} @/testdata/selfhost/web_probe.html "module graph.wasm" "call tetra_main"
+)
+= graphs that run or stop at a bound
+# A write and a read.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120015040201030414030201031601\
+  020106010000018080800800000000000000
+. runs 9
+> tetra_main = 9
+# A shorter fact.
+. graph 046d61696e0001046d61696e000106000100070120001305010101060001120015040201030414030201031601\
+  020106010000018080800800000000000000
+. runs 9
+> tetra_main = 9
+# A read of a literal.
+. graph 046d61696e0001046d61696e000106000100041802090700010400010200140301020301040100000002000000\
+  00000000
+. runs 7
+> tetra_main = 7
+# A negative size.
+. graph 046d61696e0001046d61696e00010600010003010100130401011601020101010000018080800800000000000000
+. runs 70
+> tetra_main throws RuntimeError
+# A size above the limit.
+. graph 046d61696e0001046d61696e000106000100030182808010001304010116010201010100000180808008000000\
+  00000000
+. runs 70
+> tetra_main throws RuntimeError
+# A read after the end.
+. graph 046d61696e0001046d61696e000106000100060120001304010101060001120014030203031601020105010000\
+  018080800800000000000000
+. runs 70
+> tetra_main throws RuntimeError
+# A read far after the end.
+. graph 046d61696e0001046d61696e000106000100070120001304010101060001120001220014030205031601020106\
+  010000018080800800000000000000
+. runs 70
+> tetra_main throws RuntimeError
+# A view beyond its buffer.
+. graph 046d61696e0001046d61696e000106000100060120001304010101060001120017040201040416010201010100\
+  00018080800800000000000000
+. runs 70
+> tetra_main throws RuntimeError

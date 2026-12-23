@@ -172,8 +172,8 @@ uses io:
             bin.raw("  nearest: ")
             s.emit(near[i])
             bin.byte0(10)
-    bin.raw("  scripts/verify list shows all names; scripts/verify explain FILE finds the tests ")
-    bin.raw("of a file\n")
+    bin.raw("  scripts/dev/verify list shows all names; scripts/dev/verify explain FILE finds the ")
+    bin.raw("tests of a file\n")
     flush(2, mark)
     linux.syscall1(231u64, 4u64)
     return 4

@@ -1,0 +1,208 @@
+# New projects: their files, checks and first runs on Linux and in the browser.
+= a program with a global record on three targets
+% OPTION -O0 -O3
+$ tetra run --target linux-x64 {OPTION} @/testdata/selfhost/global_record.t4
+$ tetra run --target wasm32-web {OPTION} @/testdata/selfhost/global_record.t4
+$ tetra run --target wasm32-wasi {OPTION} @/testdata/selfhost/global_record.t4
+%
+# Both compilers write the same files.
+( new KIND NAME OPTIONS
+w seed
+$ {dir}/host/seed new {KIND} {NAME} {OPTIONS}
+w
+$ tetra new {KIND} {NAME} {OPTIONS}
+$ /usr/bin/diff -r seed/{NAME} {NAME}
+$ tetra new {KIND} {NAME}
+? any
+)
+# The seed finds its templates above its own directory.
+( seed
+$ /usr/bin/mkdir host seed
+$ /usr/bin/cp {seed} host/seed
+$ /usr/bin/ln -s @/cli host/cli
+$ /usr/bin/ln -s @/lib host/lib
+)
+# The dependency roots name the place of the compiler.
+( both ARGS
+$ {seed} project {ARGS}
+o expected
+$ tetra project {ARGS}
+^ .
+o actual
+$ /usr/bin/jq -S "del(.dependency_roots?)" expected
+o expected.sorted
+$ /usr/bin/jq -S "del(.dependency_roots?)" actual
+o actual.sorted
+m actual.sorted expected.sorted
+)
+( locked NAME
+$ {seed} project sync --check {NAME}
+$ tetra project sync --check {NAME}
+)
+= an application with a lock
+. seed
+. new app 2-new_app --lock
+% PROJECT 2-new_app @/examples/apps/tetra_studio
+. both info --format=json {PROJECT}
+. both deps list --format=json {PROJECT}
+%
+. locked 2-new_app
+$ tetra check 2-new_app
+$ tetra run 2-new_app
+$ tetra test 2-new_app
+> 1/1 passed
+~ 2-new_app/Capsule.t4|0.1.0|0.1.1
+$ tetra project sync --check 2-new_app
+? any
+$ tetra project sync 2-new_app
+. locked 2-new_app
+= a library, a workspace and drivers
+. seed
+. new lib 2-new_lib
+$ tetra check --interface-only 2-new_lib
+. new workspace 2-new_workspace
+$ tetra run 2-new_workspace/app
+. new driver-linux 2-new_linux
+$ tetra run 2-new_linux
+. new driver-freestanding 2-new_freestanding
+$ tetra build --freestanding --emit=obj -o driver.o 2-new_freestanding
+i driver.o driver_init
+= small Surface applications
+. seed
+% KIND minimal dashboard settings
+. new surface-app 2-new_{KIND} --template {KIND} --lock
+$ tetra check 2-new_{KIND}
+. locked 2-new_{KIND}
+$ tetra run 2-new_{KIND}
+$ tetra run --target=wasm32-web 2-new_{KIND}
+%
+# The desktop template runs an endless loop. Its own checks of state, events and views run
+# instead of the loop.
+= the Studio application
+. seed
+. new surface-app 2-new_studio --template studio --lock
+$ tetra check 2-new_studio
+. locked 2-new_studio
+$ tetra build -O3 --allocator=arena 2-new_studio -o studio
+# A release carries nothing of the inspector.
+( without TEXT
+q studio {TEXT}
+)
+. without awaiting committed frame
+. without  history=
+. without src/main.tetra
+. without node=
+p first.tetra 2-new_studio/src/main.tetra
+~ 2-new_studio/src/main.tetra|let app_status: Int = run_studio_application(-1)|\
+  let app_status: Int = 0\n    \
+  if verify_studio_workspace_surfaces() != 0:\n        return 90\n    \
+  if !verify_studio_close_route():\n        return 91\n    \
+  if !verify_studio_keyboard_route():\n        return 92\n    \
+  if !verify_studio_state_round_trip():\n        return 93\n    \
+  if verify_studio_inspector_pointer_route() != 0:\n        return 94
+$ tetra run --allocator=arena 2-new_studio
+p 2-new_studio/src/main.tetra first.tetra
+~ 2-new_studio/src/main.tetra|run_studio_application(-1)|run_studio_application(0)
+$ tetra build --target=wasm32-web 2-new_studio -o page.wasm
+: once.js
++ // One frame on a canvas of the page, without a loop.
++ const { runTetra } = await load('page.mjs');
++ const canvas = document.createElement('canvas');
++ document.body.append(canvas);
++ const put = CanvasRenderingContext2D.prototype.putImageData;
++ CanvasRenderingContext2D.prototype.putImageData = function (image, ...rest) {
++   const colors = new Set(new Uint32Array(image.data.buffer)).size;
++   say('frame', image.width, image.height, colors > 4 ? 'has a picture' : 'is empty');
++   return put.call(this, image, ...rest);
++ };
++ const status = await runTetra(undefined, {
++   verifiedModuleBytes: bytes('page.wasm'),
++   surfaceHostV2: {
++     canvas, storage: new Map(), enableWebGPU: false, synchronousPresent: true,
++     diagnosticSink: text => say('diagnostic', text),
++   },
++ });
++ say('status', status);
+$ {page} @/testdata/selfhost/web_probe.html "module page.wasm" imports "script once.js"
+> .__tetra_surface_host_v2_frame_mapping
+> .__tetra_surface_now_ms
+> frame 320 640 has a picture
+> status 0
+- diagnostic
+# The template has no callbacks for the page. This entry point gives the page the steps of
+# the same loop, so that real input and the end of the page can be tried.
+p 2-new_studio/src/main.tetra first.tetra
+~ 2-new_studio/src/main.tetra|func run_studio_application(|\
+  @export("tetra_surface_web_step")\n\
+  func web_step() -> Int\nuses alloc, capability, mem, surface:\n    \
+  if !studio_runtime.initialized:\n        return 1\n    \
+  let status = step_studio_application(studio_runtime, 0)\n    \
+  if status != 0:\n        \
+  let closed = shutdown_studio_application(studio_runtime)\n        \
+  if closed != 0:\n            return -closed\n    \
+  return status\n\n\
+  @export("tetra_surface_web_animation_active")\n\
+  func animation_active() -> Int:\n    \
+  if studio_runtime.initialized && studio_runtime.scheduler.animations > 0:\n        return 1\n    \
+  return 0\n\nfunc run_studio_application(
+$ tetra build -O3 --target=wasm32-web 2-new_studio -o live.wasm
+: live.js
++ const { runTetra } = await load('live.mjs');
++ const surfaceRoot = document.createElement('div');
++ document.body.append(surfaceRoot);
++ const target = new EventTarget();
++ const frames = [];
++ let steps = 0;
++ const status = await runTetra(new URL('live.wasm', root), {
++   surfaceRoot, enableWebGPU: false, storage: new Map(), lifecycleTarget: target,
++   textRuntimeURL: new URL('live.surface-v2-text.wasm', root),
++   onApplicationStep(result) { steps += 1; say('step', result); },
++   frameMetricsSink(handle, metrics) { frames.push(metrics); },
++ });
++ say('status', status, 'canvases', surfaceRoot.querySelectorAll('canvas').length);
++ const until = async (what, good) => { 
++   for (let i = 0; i < 2000 && !good(); ++i) await later(2);
++   say(good() ? 'has' : 'misses', what);
++ };
++ const canvas = surfaceRoot.querySelector('canvas');
++ const pictures = new Set();
++ const look = async () => {
++   const at = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
++   const sum = await crypto.subtle.digest('SHA-256', at);
++   pictures.add(new Uint8Array(sum).join());
++ };
++ await until('first frame', () => frames.length > 0);
++ await later(50);
++ await look();
++ let serial = frames.at(-1).inputSerial;
++ for (const data of ['Ж', 'T']) {
++   const old = frames.length;
++   for (const kind of ['start', 'update', 'end']) {
++     canvas.dispatchEvent(new CompositionEvent('composition' + kind, {
++       data: kind === 'start' ? '' : data }));
++   }
++   await until('frame after input', () => frames.length > old);
++   await look();
++   const { inputSerial, flags, inputTimestampMS, inputToPresentMS } = frames.at(-1);
++   say('input', inputSerial - serial >= 3, 'interactive', (flags & 4) !== 0, 'timed',
++     inputTimestampMS > 0 && inputToPresentMS >= 0);
++   serial = inputSerial;
++ }
++ say('pictures', pictures.size);
++ const old = steps;
++ for (let i = 0; i < 2; ++i) target.dispatchEvent(new Event('pagehide'));
++ await until('closed', () => steps > old);
++ await later(20);
++ say('left', surfaceRoot.children.length);
+$ {page} @/testdata/selfhost/web_probe.html "script live.js"
+> status 0 canvases 1
+T has first frame
+T has frame after input
+T input true interactive true timed true
+T step 0
+T has frame after input
+T input true interactive true timed true
+T pictures 3
+T step 1
+T has closed
+T left 0

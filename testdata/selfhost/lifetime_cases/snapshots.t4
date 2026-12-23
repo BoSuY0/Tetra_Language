@@ -1,0 +1,43 @@
+struct Box<T>:
+    value: T
+
+struct Slot:
+    item: Box<[]u8>
+
+enum Message:
+    case none_yet
+    case filled([]u8)
+
+var slot: Slot
+var sent: Message
+
+func count(data: borrow []u8) -> Int:
+    return data.len
+
+func update(bytes: borrow []u8, read: fn(borrow []u8) -> Int) -> Int uses alloc, mem:
+    slot.item = Box<[]u8>(value: bytes.window(1, 16384).copy())
+    sent = Message.filled(bytes.window(0, 16384).copy())
+    return read(bytes.window(1, 2).borrow())
+
+func verify(value: borrow Message) -> Int:
+    match value:
+    case Message.filled(data):
+        if data[0] != 7 || data[1] != 9:
+            return 3
+        return 0
+    case Message.none_yet:
+        return 4
+
+func main() -> Int uses alloc, mem:
+    var bytes = core.make_u8(16385)
+    for i in 0..<2048:
+        bytes[0] = 7
+        bytes[1] = 9
+        if update(bytes, count) != 2:
+            return 1
+        bytes[1] = 2
+        if slot.item.value[0] != 9:
+            return 2
+        if verify(sent) != 0:
+            return 3
+    return 0

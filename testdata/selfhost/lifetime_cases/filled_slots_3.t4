@@ -1,0 +1,7 @@
+func main() -> Int uses alloc, mem:
+    var a = core.make_i32(2)
+    var b = core.make_i32(2)
+    a[1] = 5
+    core.collection_swap(a, 0, 1)
+    core.collection_transfer(b, 0, a, 0, 2)
+    return b[0] - 5 + b[1]

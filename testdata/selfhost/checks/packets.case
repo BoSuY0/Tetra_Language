@@ -1,0 +1,50 @@
+# The packet host of a Surface runs without a display. The same program binds only the
+# browser imports that it uses.
+( source
+p main.t4 @/compiler/driver/materialize/testdata/surface_window/main.t4
+~ main.t4|request[2] = 420|request[1] = 3\n    request[2] = 420
+~ main.t4|let info = core.surface_exchange_text(core.slice_prefix_i32(request, 2), "", reply)|\
+  let data = core.make_u8(0)\n    \
+  let info = core.surface_exchange(core.slice_prefix_i32(request, 2), data, reply)\n    \
+  let empty = core.make_i32(0)\n    \
+  if core.surface_exchange(empty, data, reply) != -1:\n        \
+  return 5\n    \
+  request[0] = 7\n    \
+  if core.surface_exchange(request, data, reply) != -1:\n        \
+  return 6
+)
+= packets of a headless window
+. source
+% LEVEL -O0 -O3
+$ {seed} run -I @/. {LEVEL} main.t4
+^ ^Signed Surface window OK\s*$
+$ tetra run {LEVEL} main.t4
+^ ^Signed Surface window OK\s*$
+%
+( imports
+$ tetra build -O3 --target wasm32-web -o window.wasm main.t4
+$ {page} @/testdata/selfhost/web_probe.html "module window.wasm" "imports tetra_surface_web_v1"
+)
+. imports
+n 2 needs tetra_surface_web_v1.
+^ needs tetra_surface_web_v1\.tetra_surface_web\nneeds \
+  tetra_surface_web_v1\.tetra_surface_web_poll_frame\n
+$ /usr/bin/sed -Ei "s/core\.surface_wait_frame\(.*\)/0/" main.t4
+. imports
+n 1 needs tetra_surface_web_v1.
+^ needs tetra_surface_web_v1\.tetra_surface_web\n
+( refused REASON
+$ tetra check main.t4
+? any
+_ {REASON}
+)
+= a reply is exclusive, writable and an effect
+. source
+~ main.t4|2), data, reply|2), reply, reply
+. refused borrow|overlap|loan|alias
+. source
+~ main.t4|var reply|let reply
+. refused mutable|inout|writable
+. source
+~ main.t4|, surface:|:
+. refused effect

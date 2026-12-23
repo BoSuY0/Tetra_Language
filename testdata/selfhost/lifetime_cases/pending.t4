@@ -1,0 +1,59 @@
+struct Payload:
+    bytes: []u8
+
+enum Fault:
+    case stopped
+
+enum Part:
+    case bytes([]u8)
+    case empty
+
+enum Bundle:
+    case joined([]u8, Part, []u8)
+    case empty
+
+func wrap(bytes: consume []u8, fail: Bool) -> Payload throws Fault:
+    if fail:
+        throw Fault.stopped
+    return Payload(bytes: bytes)
+
+func fill() -> []u8 uses alloc, mem:
+    return core.make_u8(65536)
+
+func lend(bytes: borrow []u8, fail: Bool) -> borrow []u8 throws Fault:
+    if fail:
+        throw Fault.stopped
+    return bytes
+
+func assign(fail: Bool) -> Int throws Fault uses alloc, mem:
+    var item = Payload(bytes: core.make_u8(1))
+    let bytes = fill()
+    item = try wrap(bytes, fail)
+    return item.bytes.len - 65536
+
+func join(bytes: borrow []u8, fail: Bool) -> Int throws Fault uses alloc, mem:
+    let together = Bundle.joined(fill(), Part.bytes(fill()), try lend(bytes, fail))
+    return 0
+
+func step(fail: Bool) -> Int uses alloc, mem:
+    var data = core.make_u8(4)
+    data[2] = 42
+    let a = catch assign(fail):
+        case _:
+            1
+    let b = catch join(data, fail):
+        case _:
+            1
+    if data[2] != 42:
+        return 1
+    if fail:
+        return a + b - 2
+    return a + b
+
+func main() -> Int uses alloc, mem:
+    var i = 0
+    while i < 800:
+        if step(i % 2 == 1) != 0:
+            return 1
+        i += 1
+    return 0

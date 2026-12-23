@@ -20,7 +20,7 @@ import runtime.stream as stream
 
 func usage() -> Int
 uses io:
-    print("usage: scripts/verify COMMAND\n")
+    print("usage: scripts/dev/verify COMMAND\n")
     print("  run SELECTOR... [options]     run exactly these tests\n")
     print("      --affected [--base=REF]   the tests that the change reaches\n")
     print("      --plan                    only show the selection and its time\n")
@@ -110,5 +110,5 @@ uses io, link:
         return property_command()
     if host.argument(action, "restamp"):
         return restamp()
-    return refuse("unknown command; see scripts/verify help",
+    return refuse("unknown command; see scripts/dev/verify help",
         s.intern(host.argument_view(action)))

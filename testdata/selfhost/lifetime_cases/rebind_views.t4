@@ -1,0 +1,59 @@
+struct Buffers:
+    data: []u8
+    other: []u8
+
+func tail(xs: borrow []u8) -> borrow []u8:
+    return xs.suffix(1)
+
+func text(xs: borrow String) -> borrow String:
+    return xs.window(1, 2).borrow()
+
+func replace(xs: inout []u8) -> Int uses alloc, mem:
+    xs = core.make_u8(8)
+    return xs.len
+
+func label(xs: inout String) -> Int uses alloc, mem:
+    xs = "replaced".copy()
+    return xs.len
+
+func fill(xs: inout []u8) -> Int uses mem:
+    xs[0] = 42
+    return 0
+
+func update(xs: inout []u8) -> Int uses mem:
+    return fill(xs)
+
+func renew(box: inout Buffers) -> Int uses alloc, mem:
+    return replace(box.data)
+
+func step(n: Int) -> Int uses alloc, mem:
+    var data = core.make_u8(n + 2)
+    var old = data.window(1, 1)
+    update(old)
+    let rest = tail(data)
+    if rest.len != n + 1 || rest[0] != 42:
+        return 1
+    if replace(data) != 8:
+        return 2
+    old = data.prefix(2)
+    update(data)
+    if old.len != 2 || old[0] != 42:
+        return 3
+    var message = "before".copy()
+    let view = text(message)
+    if view.len != 2 || label(message) != 8:
+        return 4
+    var box = Buffers(data: core.make_u8(n), other: core.make_u8(3))
+    let kept = box.other.prefix(1)
+    if renew(box) != 8 || kept.len != 1 || box.data.len != 8:
+        return 5
+    data = core.make_u8(n)
+    return data.len - n + message.len - 8
+
+func main() -> Int uses alloc, mem:
+    var i = 0
+    while i < 1000:
+        if step(1 + i % 31) != 0:
+            return 1
+        i += 1
+    return 0

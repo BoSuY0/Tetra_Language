@@ -321,7 +321,7 @@ def workflows(box, project):
     run("./t", "build", "-I", "tetra-compiler", "-I", ".", "tools/native_verify/main.t4",
         "-o", "/project/verify", extra=libc)
     closures(box, project, runtime)
-    require(b"scripts/verify run" in run("/project/verify", "help", extra=runtime),
+    require(b"scripts/dev/verify run" in run("/project/verify", "help", extra=runtime),
             "the test core does not start")
 
     sample = project / "format me.t4"

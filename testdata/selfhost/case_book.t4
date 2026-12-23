@@ -13,7 +13,8 @@
 //   s program starts a server until the end of the case. Its first line ends
 //     with a port. Later rows may name it as {port}, its process
 //     as {server} and the directory as {dir}. {compiler} is the compiler's path.
-//   c name|prefix keeps the output word after a prefix as {name}
+//   c name|prefix keeps the output word after a prefix as {name}. Paths, texts and
+//     commands may use it
 //   u text repeats the last command until its stdout contains the text
 //   a path text appends to a file
 //   k pid kills a process       p path source copies a repository file
@@ -148,12 +149,13 @@ uses io:
     bin.send_from(2, mark)
     return bin.rewind(mark)
 
-func inside(name: Int) -> Int
+func inside(name0: Int) -> Int
 uses io:
-    let v = s.text(name)
-    t.require(v.len > 0 && w.view_byte(v, 0) != 47 && t.occurrences(name, "..") == 0,
+    let name1 = placed(name0)
+    let v = s.text(name1)
+    t.require(v.len > 0 && w.view_byte(v, 0) != 47 && t.occurrences(name1, "..") == 0,
         "obligation path outside its directory")
-    return paths.join(folder, name)
+    return paths.join(folder, name1)
 
 func settle() -> Int
 uses io:
@@ -264,7 +266,7 @@ uses io:
     var i = 0
     while w.view_byte(v, i) != 124:
         i += 1
-    let prefix = paths.slice(v, i + 1, v.len)
+    let prefix = s.text(placed(s.intern(paths.slice(v, i + 1, v.len))))
     let out = s.text(act.output(op))
     for at in 0..<(out.len - prefix.len + 1):
         if bin.compare(paths.slice(out, at, at + prefix.len), prefix) == 0:
@@ -461,11 +463,16 @@ uses io, link:
     defer:
         proc.close_command(cmd)
     while i < v.len:
-        let start = i + 1
-        i = start
-        while i < v.len && w.view_byte(v, i) != 32:
+        i += 1
+        let mark = bin.pos()
+        var within = false
+        while i < v.len && (within || w.view_byte(v, i) != 32):
+            if w.view_byte(v, i) == 34:
+                within = !within
+            else:
+                bin.byte0(w.view_byte(v, i))
             i += 1
-        t.path(cmd, shared(s.intern(paths.slice(v, start, i))))
+        t.path(cmd, shared(s.capture(mark)))
     t.require(proc.env(cmd, "TETRA_HUB_TOKEN", "local-fixture") == 0, "obligation token")
     t.enter(folder)
     t.require(children.begin(), "cannot start server supervisor")
@@ -790,8 +797,8 @@ uses io, link:
         return t.require(act.status(act.perform(108)) == 0, "cannot create the link")
     if kind == 119:
         place = folder
-        if first != 0:
-            place = inside(first)
+        if v.len > 0:
+            place = inside(s.intern(v))
             act.push(place)
             act.perform(109)
         return 0
@@ -975,7 +982,9 @@ var blocks: Int
 func repeated(v: w.View) -> Int
 uses io:
     let wanted = head_word(v)
-    for b in 0..<blocks:
+    for back in 0..<blocks:
+        // The last definition of a name counts.
+        let b = blocks - 1 - back
         let head = s.text(block_name[b])
         if head_word(head) != wanted:
             continue

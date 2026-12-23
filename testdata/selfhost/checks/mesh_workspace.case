@@ -1,0 +1,132 @@
+# The public invocation of a mesh, the same for both compilers: neither the gateway nor a
+# library path is named.
+( sources PREFIX SUFFIX
+: place.sh
++ # place.sh SHOP [PREFIX SUFFIX]: copy the services into a directory whose name has a space.
++ export PATH=/usr/bin
++ for name in auth billing gateway inventory; do
++     to="mesh space/shop/$2$name$3"
++     mkdir -p "$to"
++     cp "$1/$name/$name.t4" "$1/$name/Capsule.t4" "$to"
++ done
++ chmod -R u+w "mesh space"
+$ /usr/bin/bash place.sh @/examples/econet/shop_mesh {PREFIX} {SUFFIX}
+)
+( local
+. sources
+: mesh space/shop/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "auth"
++ member "billing"
++ member "gateway"
++ member "inventory"
+)
+( cluster
+. sources services/ -backend
+: mesh space/shop/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "services/auth-backend"
++ member "services/billing-backend"
++ member "services/gateway-backend"
++ member "services/inventory-backend"
+)
+( client ARGS
+& XDG_CACHE_HOME={dir}
+$ {ARGS}
+)
+( healthy COMPILER MEMBER COUNT INDEX NAME
+w mesh space/shop/{MEMBER}
+. client {COMPILER} net status
+j # {COUNT}
+j {INDEX}/Name {NAME}
+j {INDEX}/Healthy true
+j {INDEX}/Restarts 0
+v pid {INDEX}/PID
+v rss {INDEX}/RSSKiB
+v peak {INDEX}/PeakKiB
+v latency {INDEX}/LatencyUS
+$ /usr/bin/test {pid} -gt 0 -a {rss} -gt 0 -a {peak} -ge {rss} -a {latency} -ge 0
+)
+# The clients find the workspace from the directory of any member.
+( calls COMPILER MEMBER
+w mesh space/shop/{MEMBER}
+. client {COMPILER} net call checkout 42 4
+" 28\n
+. client {COMPILER} net call checkout 5 4
+" -1\n
+. client {COMPILER} net call checkout 42 20
+" -2\n
+. client {COMPILER} net trace
+n 3 gateway.checkout latency_us=
+^ ("20\d\d-\d\d-\d\dT[\d:.]+Z gateway\.checkout latency_us=\d+ success=true".*){3}
+. client {COMPILER} net deploy
+" "deployed"\n
+. client {COMPILER} net call --workspace "{dir}/mesh space/shop" checkout 42 4
+" 28\n
+w
+)
+= the seed serves a workspace in one process
+. local
+s /usr/bin/env -C "mesh space/shop" TMPDIR={dir} XDG_CACHE_HOME={dir} {seed} net up -I @/.
+. healthy {seed} auth 1 0 gateway
+. calls {seed} auth
+= the seed serves a cluster from another directory
+. cluster
+s /usr/bin/env -C "mesh space" TMPDIR={dir} XDG_CACHE_HOME={dir} {seed} net up -I @/. \
+  "--workspace={dir}/mesh space/shop" --topology=cluster
+. healthy {seed} services/auth-backend 4 0 auth
+. healthy {seed} services/auth-backend 4 1 billing
+. healthy {seed} services/auth-backend 4 2 gateway
+. healthy {seed} services/auth-backend 4 3 inventory
+. calls {seed} services/auth-backend
+= the compiler serves a workspace in one process
+. local
+s /usr/bin/env -C "mesh space/shop" TMPDIR={dir} XDG_CACHE_HOME={dir} {compiler} net up
+. healthy tetra auth 1 0 gateway
+. calls tetra auth
+= the compiler serves a cluster from another directory
+. cluster
+s /usr/bin/env -C "mesh space" TMPDIR={dir} XDG_CACHE_HOME={dir} {compiler} net up \
+  "--workspace={dir}/mesh space/shop" --topology=cluster
+. healthy tetra services/auth-backend 4 0 auth
+. healthy tetra services/auth-backend 4 1 billing
+. healthy tetra services/auth-backend 4 2 gateway
+. healthy tetra services/auth-backend 4 3 inventory
+. calls tetra services/auth-backend
+( refused
+w mesh space/shop
+% COMPILER tetra {seed}
+. client {COMPILER} net up
+? any
+- ready 
+_ .
+%
+w
+)
+= refused service graphs publish no listener
+. local
+$ /usr/bin/sed -Ei "s/sha256:[0-9a-f]{16}/sha256:0000000000000000/" \
+  "mesh space/shop/gateway/Capsule.t4"
+. refused
+# A service outside the workspace, two ingress services, and a missing member.
+. sources
+: mesh space/shop/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "auth"
++ member "gateway"
++ member "inventory"
+. refused
+: mesh space/shop/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "auth"
++ member "billing"
++ member "inventory"
+. refused
+: mesh space/shop/Tetra.workspace
++ workspace "tetra.workspace.v1"
++ member "auth"
++ member "billing"
++ member "gateway"
++ member "inventory"
++ member "missing"
+. refused

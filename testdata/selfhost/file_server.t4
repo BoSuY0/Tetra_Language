@@ -1,8 +1,12 @@
 // Serve the files below one directory over loopback HTTP, one request at a
-// time. Usage: file_server DIR. The first output line ends with the port.
+// time. Usage: file_server DIR [TOKEN]. The first output line ends with the port.
+// With a token the server also takes POST and PUT requests that bear it: it answers
+// 204 or 201 and keeps the last request as DIR/upload.head and DIR/upload.body.
+// DIR/requests has one byte for each request.
 module file_server
 
 import driver.paths as paths
+import driver.lines as lines
 import driver.spelling as s
 import lib.core.net.socket as net
 import lib.core.wire as w
@@ -10,11 +14,58 @@ import link.image as bin
 import runtime.files as files
 import runtime.host as host
 
+var requests: Int
+
 func complete(data: w.View) -> Bool:
     for i in 3..<data.len:
         if w.view_byte(data, i) == 10 && w.view_byte(data, i - 2) == 10:
             return true
     return false
+
+// The value of a header field, whose name is given in lower case with its colon.
+func field(data: w.View, name: borrow String) -> w.View
+uses io:
+    let wanted = w.text_view(name)
+    var i = 0
+    while i + wanted.len < data.len:
+        var same = i > 0 && w.view_byte(data, i - 1) == 10
+        for k in 0..<wanted.len:
+            var c = w.view_byte(data, i + k)
+            if c >= 65 && c <= 90:
+                c += 32
+            same = same && c == w.view_byte(wanted, k)
+        if same:
+            var from = i + wanted.len
+            while w.view_byte(data, from) == 32:
+                from += 1
+            return paths.slice(data, from, lines.end(data, from) - 1)
+        i += 1
+    return paths.slice(data, 0, 0)
+
+func keep(folder: Int, name: borrow String, data: w.View) -> Int
+uses io:
+    let path = paths.join(folder, s.literal(name))
+    let fd = files.open_mode(-100, s.text(path), 577, 384)
+    files.write(fd, data)
+    return files.close(fd)
+
+// Take a request with a body. Return the status.
+func accepted(data: w.View, folder: Int, token: Int) -> Int
+uses io:
+    let bearer = field(data, "authorization:")
+    let mark = bin.pos()
+    bin.raw("Bearer ")
+    s.emit(token)
+    if s.intern(bearer) != s.capture(mark):
+        return 401
+    if lines.prefix(data, "POST "):
+        return 204
+    var body = 3
+    while !complete(paths.slice(data, 0, body)):
+        body += 1
+    keep(folder, "upload.head", paths.slice(data, 0, body))
+    keep(folder, "upload.body", paths.slice(data, body, data.len))
+    return 201
 
 func target(data: w.View, folder: Int) -> Int
 uses io:
@@ -38,7 +89,18 @@ uses io:
         at += n
     return true
 
-func answer(stream: borrow net.TcpStream, folder: Int, buffer: inout w.Buffer) -> Bool
+func decimal(v: w.View) -> Int:
+    var n = 0
+    for i in 0..<v.len:
+        n = n * 10 + w.view_byte(v, i) - 48
+    return n
+
+func answer(
+    stream: borrow net.TcpStream,
+    folder: Int,
+    token: Int,
+    buffer: inout w.Buffer
+) -> Bool
 uses io:
     var n = 0
     while n < 65536 && !complete(w.view(buffer, 0, n)):
@@ -46,12 +108,35 @@ uses io:
         if got <= 0:
             return false
         n += got
+    var head_size = 3
+    while head_size < n && !complete(w.view(buffer, 0, head_size)):
+        head_size += 1
+    let until = head_size + decimal(field(w.view(buffer, 0, head_size), "content-length:"))
+    while n < until && n < w.capacity(buffer):
+        let more = net.read(stream, buffer, n, w.capacity(buffer) - n)
+        if more <= 0:
+            return false
+        n += more
     let path = target(w.view(buffer, 0, n), folder)
     var size = -1
+    var taken = 0
+    if token != 0:
+        requests += 1
+        let count = bin.pos()
+        for i in 0..<requests:
+            bin.byte0(46)
+        keep(folder, "requests", s.text(s.capture(count)))
+        if !lines.prefix(w.view(buffer, 0, n), "GET "):
+            taken = accepted(w.view(buffer, 0, n), folder, token)
     if path != 0 && paths.kind(path) == 8:
         size = files.read(-100, s.text(path), buffer)
     let mark = bin.pos()
-    if size < 0:
+    if taken > 0:
+        bin.raw("HTTP/1.1 ")
+        bin.number(taken)
+        bin.raw(" Answer\r\nContent-Length: 0\r\n")
+        size = 0
+    else if size < 0:
         bin.raw("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n")
         size = 0
     else:
@@ -72,6 +157,9 @@ uses io, link:
     s.start()
     host.read_args()
     let folder = paths.absolute(s.intern(host.argument_view(host.next_arg(0))))
+    var token = 0
+    if host.next_arg(host.next_arg(0)) != host.end_args():
+        token = s.intern(host.argument_view(host.next_arg(host.next_arg(0))))
     let listener = net.tcp_listen(net.loopback4(0), 16, 0)
     var buffer = w.allocate(16777216)
     let mark = bin.pos()
@@ -82,6 +170,6 @@ uses io, link:
     bin.rewind(mark)
     while net.ignore_sigpipe():
         var stream = net.accept(listener)
-        answer(stream, folder, buffer)
+        answer(stream, folder, token, buffer)
         net.close(stream)
     return 1

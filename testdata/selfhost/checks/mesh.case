@@ -1,0 +1,125 @@
+# A service mesh of supervised processes: calls, limits, recovery and verified deployment.
+( shop
+p mesh/Tetra.workspace @/examples/econet/shop_mesh/Tetra.workspace
+% NAME auth billing gateway inventory
+p mesh/{NAME}/{NAME}.t4 @/examples/econet/shop_mesh/{NAME}/{NAME}.t4
+p mesh/{NAME}/Capsule.t4 @/examples/econet/shop_mesh/{NAME}/Capsule.t4
+%
+: node.sh
++ # node.sh NODE SERVER: a supervised process and its memory.
++ export PATH=/usr/bin
++ field() { awk -v name="$2:" '$1 == name { print $2 }' "/proc/$1/status"; }
++ up=$(field "$1" PPid)
++ [ "$(field "$up" PPid)" = "$2" ] && echo "supervised"
++ readlink "/proc/$1/exe"
++ echo "peak $(($(field "$1" VmHWM) + $(field "$up" VmHWM) + $(field "$2" VmHWM))) "
+: rename.sh
++ exec /usr/bin/sed -i s/price/cost/g mesh/billing/billing.t4
+)
+( checkout RESULT ARGS
+$ tetra net call --workspace mesh checkout {ARGS}
+" {RESULT}\n
+)
+( start TOPOLOGY
+. shop
+s tetra net up --workspace mesh --topology={TOPOLOGY} -I @/. mesh/gateway
+)
+( healthy INDEX NAME
+$ tetra net status --workspace mesh
+j {INDEX}/Name {NAME}
+j {INDEX}/Healthy true
+j {INDEX}/Restarts 0
+v pid {INDEX}/PID
+$ /usr/bin/bash node.sh {pid} {server}
+> supervised
+> /memfd:tetra-mesh
+)
+( calls
+. checkout 28 42 4
+. checkout -1 5 4
+. checkout -1 -1 3
+. checkout -2 42 20
+. checkout 70 42 10
+$ tetra net call --workspace mesh checkout 42
+? any
+! argument count
+$ tetra net call --workspace mesh checkout 2147483648 2
+? any
+! out of range
+$ tetra net trace --workspace mesh
+> gateway.checkout reply
+)
+( recovers INDEX NAME
+$ tetra net status --workspace mesh
+v old {INDEX}/PID
+$ /usr/bin/bash node.sh {old} {server}
+> supervised
+k {old}
+$ tetra net status --workspace mesh
+u "Restarts":1
+j {INDEX}/Name {NAME}
+j {INDEX}/Restarts 1
+j {INDEX}/Healthy true
+v new {INDEX}/PID
+$ /usr/bin/test {new} -ne {old}
+. checkout 28 42 4
+$ tetra net trace --workspace mesh
+> {NAME} restart
+)
+# A caller cannot authorize new privileges by editing its own pin at deployment.
+( rejected INDEX
+$ tetra eco pin mesh/billing
+c current|
+$ /usr/bin/test {current} != {baseline}
+~ mesh/gateway/Capsule.t4|{baseline}|{current}
+$ tetra net deploy --workspace mesh
+? any
+! deployment rejected
+$ tetra net status --workspace mesh
+j {INDEX}/PID {gateway}
+. checkout 28 42 4
+. shop
+)
+( deploys INDEX
+$ tetra eco pin mesh/billing
+c baseline|
+$ tetra net status --workspace mesh
+j {INDEX}/Name gateway
+v gateway {INDEX}/PID
+~ mesh/billing/Capsule.t4|ffi.deny|ffi.deny\n        io
+. rejected {INDEX}
+$ /usr/bin/bash rename.sh
+. rejected {INDEX}
+~ mesh/billing/billing.t4|* invoice.price|* invoice.price + 1
+~ mesh/billing/billing.t4|charge(invoice) - 28|charge(invoice) - 29
+$ tetra net deploy --workspace mesh
+" "deployed"\n
+$ tetra net status --workspace mesh
+v next {INDEX}/PID
+$ /usr/bin/test {next} -ne {gateway}
+. checkout 29 42 4
+)
+= one process with every service
+. start local
+$ tetra net status --workspace mesh
+j # 1
+. healthy 0 gateway
+c peak|peak 
+z {peak} < 20480
+. calls
+. recovers 0 gateway
+. deploys 0
+= a cluster with one process for each service
+. start cluster
+$ tetra net status --workspace mesh
+j # 4
+. healthy 0 auth
+. healthy 1 billing
+. healthy 2 gateway
+. healthy 3 inventory
+. calls
+> inventory.available reply
+> billing.charge reply
+> auth.accepted reply
+. recovers 3 inventory
+. deploys 2

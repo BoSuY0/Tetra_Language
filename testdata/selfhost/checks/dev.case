@@ -1,0 +1,450 @@
+# The development loop of a Surface program: its state and actions, rebuilds after edits,
+# the live page of the browser and the evidence of rendered frames.
+( project
+: lib/core/scene.t4
++ module lib.core.scene
++ struct UpdateResult:
++     value: Int
++ struct WindowRuntime:
++     nodes: Int
++ func update_unchanged() -> UpdateResult:
++     return UpdateResult(value: 0)
++ func window_node_count(window: borrow WindowRuntime) -> Int:
++     return window.nodes
+: app/main.tetra
++ module app.main
++ import design.tokens as tokens
++ import design.recipes as recipes
++ import lib.core.scene as scene
++ struct State:
++     revision: Int
++ enum Action:
++     case reload
++     case increment(Int)
++ func init() -> State:
++     return State(revision: 0)
++ func update(state: inout State, action: Action) -> scene.UpdateResult:
++     return scene.update_unchanged()
++ func view(state: borrow State, window: inout scene.WindowRuntime) -> Int:
++     let count = scene.window_node_count(window)
++     return tokens.accent() + recipes.card() + state.revision + count
++ func main() -> Int:
++     let core = tokens.accent()
++     return core + recipes.card()
+: design/tokens.tetra
++ module design.tokens
++ func accent() -> Int:
++     return 17
+: design/recipes.tetra
++ module design.recipes
++ func card() -> Int:
++     return 25
+)
+( field NAME VALUE
+j {NAME} {VALUE}
+)
+( generation COMPILER NAME
+$ {COMPILER} build -I . -I @/. --target wasm32-web -o {NAME}.wasm app/main.tetra
+r {NAME}.wasm-web-generation.json
+)
+# Both compilers name the same state and the same actions.
+( schemas SLOTS ACTIONS
+. generation {seed} control
+v state surface_state_schema_sha256
+v actions surface_action_schema_sha256
+. field surface_state_slots {SLOTS}
+. field surface_action_count {ACTIONS}
+. generation tetra native
+. field surface_state_slots {SLOTS}
+. field surface_action_count {ACTIONS}
+. field surface_state_schema_sha256 {state}
+. field surface_action_schema_sha256 {actions}
+)
+= schemas of the state and the actions
+. project
+. schemas 1 2
+v simple surface_state_schema_sha256
+v simple_actions surface_action_schema_sha256
+p first.tetra app/main.tetra
+~ app/main.tetra|struct State:|struct Inner:\n    name: String\n    age: Int\n\
+  struct State:\n    data: Inner
+~ app/main.tetra|State(revision:|State(data: Inner(name: "hi", age: 7), revision:
+. schemas 4 2
+$ /usr/bin/test {state} = {simple}
+? 1
+$ /usr/bin/test {actions} = {simple_actions}
+( unlike OLD NEW
+p app/main.tetra first.tetra
+$ /usr/bin/sed -i "s/{OLD}/{NEW}/" app/main.tetra
+d app/main.tetra first.tetra
+$ tetra check app/main.tetra
+? any
+_ [Ss]urface
+)
+. unlike func\sview( func draw(
+. unlike state:\sborrow\sState state: inout State
+. unlike state:\sinout\sState state: borrow State
+. unlike action:\sAction action: borrow Action
+. unlike func\sinit() func init(x: Bool)
+( modules STEP LIST
+j steps/{STEP}/{LIST}/# 4
+j steps/{STEP}/{LIST}/0 app.main
+j steps/{STEP}/{LIST}/1 design.recipes
+j steps/{STEP}/{LIST}/2 design.tokens
+j steps/{STEP}/{LIST}/3 lib.core.scene
+)
+= rebuilds of a session with edits of three kinds
+. project
+. generation tetra native
+v state surface_state_schema_sha256
+p first.tetra app/main.tetra
+p tokens.first design/tokens.tetra
+% TARGET linux-x64 wasm32-web
+$ tetra surface dev --out-dir {TARGET} --report {TARGET}.json --target {TARGET} \
+  --source app/main.tetra --change-file source:app/main.tetra \
+  --change-file=recipe:design/recipes.tetra --change-file token:design/tokens.tetra
+r {TARGET}.json
+j pass true
+j hot_reload_claim false
+j steps/# 5
+j steps/1/compiled_modules null
+. modules 0 compiled_modules
+. modules 1 cache_hits
+. modules 2 compiled_modules
+. modules 3 compiled_modules
+. modules 4 compiled_modules
+%
+( program N KIND
+r linux-x64.json
+j steps/{N}/kind {KIND}
+j steps/{N}/pass true
+j steps/{N}/state_schema_sha256 {state}
+$ linux-x64/{KIND}/app
+? 42
+r wasm32-web.json
+j steps/{N}/kind {KIND}
+j steps/{N}/pass true
+j steps/{N}/state_schema_sha256 {state}
+$ {page} @/testdata/selfhost/web_probe.html "module wasm32-web/{KIND}/app.wasm" \
+  "call tetra_main"
+> tetra_main = 42
+r wasm32-web/{KIND}/app.wasm-web-generation.json
+j surface_state_schema_sha256 {state}
+)
+. program 0 initial
+. program 1 warm-cache
+. program 2 token-change
+. program 3 recipe-change
+. program 4 source-change
+m linux-x64/initial/app linux-x64/warm-cache/app
+m wasm32-web/initial/app.wasm wasm32-web/warm-cache/app.wasm
+m app/main.tetra first.tetra
+m design/tokens.tetra tokens.first
+$ tetra surface dev --out-dir simple --report simple.json app/main.tetra
+r simple.json
+j steps/# 2
+: design/ignored.t4
++ module ignored
+p ignored.first design/ignored.t4
+$ tetra surface dev --out-dir unused --report unused.json app/main.tetra \
+  --change-file token:design/ignored.t4
+? any
+r unused.json
+j pass false
+j steps/# 3
+j steps/2/pass false
+x unused/token-change/app
+m design/ignored.t4 ignored.first
+: app/main.tetra
++ module app.main
++ // morph
++ func main() -> Int:
++     let x: Int =
+$ tetra surface dev --out-dir broken --report broken.json app/main.tetra --diagnostics=json
+? any
+r broken.json
+j pass false
+j steps/# 1
+j source_diagnostics/0/kind morph
+^ "line": [1-9]
+j source_diagnostics/0/path {dir}/app/main.tetra
+= a live server keeps the last good generation
+. project
+p original.txt app/main.tetra
+p incompatible.txt app/main.tetra
+$ /usr/bin/sed -i s/revision/changed/g incompatible.txt
+p changed.txt design/tokens.tetra
+~ changed.txt|17|18
+: broken.txt
++ module broken
++ func invalid(
+: foreign.txt
++ unrelated user file
+$ {probe} {compiler}
+> the live page follows generations
+> only generated files are served
+> a broken edit keeps the generation
+> a dependency edit publishes a new generation
+> an incompatible state is refused until it is restored
+> a changed output is not served
+> the server stops cleanly
+( refused OPTION
+$ tetra surface dev --watch --source app/main.tetra --target=wasm32-web --out-dir output \
+  {OPTION}
+? any
+)
+. refused --listen=0.0.0.0:8080
+! loopback
+. refused --poll-interval=1ms
+! 25ms
+# The chain below is synthetic: it checks how reports fit together and renders nothing.
+# In signal.short a hash has two digits and @panel stands for what all commands share.
+( evidence
+$ /usr/bin/sed -E -f expand.sed signal.short
+o signal.json
+)
+( dev COMPILER NAME
+$ {COMPILER} surface dev --source app/main.tetra --out-dir {NAME} --report {NAME}.json \
+  --morph-rendered-beauty-report signal.json
+)
+= the evidence of rendered frames
+. project
+: expand.sed
++ s/"#(..)"/"sha256:00000000000000000000000000000000000000000000000000000000000000\1"/g
++ s/@panel/"source": "app\/main.tetra", "recipe": "panel", "block_id": 2, @color/
++ s/@color/"layer_id": "main", "color": "#181818ff", "quality": "stable"/
+: signal.short
++ {
++   "schema": "tetra.surface.morph-rendered-beauty.v1", "status": "pass", "target": "headless",
++   "scenario_name": "headless-morph:app/main.tetra",
++   "surface_scope": "surface-morph-rendered-beauty-linux-web", "core_primitives": ["Block"],
++   "git_head": "1111111111111111111111111111111111111111",
++   "git_commit": "1111111111111111111111111111111111111111", "git_dirty": true,
++   "product_claim": false, "final_signoff": false,
++   "morph_evidence": {
++     "source": "app/main.tetra", "source_sha256": "#01", "capsule_hash": "#02",
++     "token_graph_hash": "#03", "token_count": 6,
++     "token_categories": ["color", "space", "radius", "typography", "motion", "assets"],
++     "recipe_count": 1, "recipe_expansion_count": 2, "recipe_names": ["panel"],
++     "resolved_morph_scene_hash": "#04", "block_scene_snapshot_hash": "#05"
++   },
++   "block_scene_snapshot": {
++     "schema": "tetra.surface.block-scene-snapshot.v1", "source": "app/main.tetra",
++     "surface_scope": "surface-morph-rendered-beauty-linux-web", "core_primitives": ["Block"],
++     "quality_level": "rich-renderable-block-scene-v1", "recipe_expansion_count": 2,
++     "compact_props_only": false, "node_count": 12, "rich_spec_hash": "#06",
++     "block_scene_hash": "#05",
++     "spec_coverage": {
++       "layout": true, "paint": true, "text": true, "image": true, "input": true, "event": true,
++       "state": true, "motion": true, "accessibility": true
++     }
++   },
++   "render_evidence": {
++     "renderer": "software-rgba-headless", "command_count": 10, "command_stream_hash": "#07"
++   },
++   "renderer_stable_proof": {
++     "schema": "tetra.surface.renderer-stable-proof.v1", "block_scene_hash": "#05",
++     "frame_checksum": "#3c", "render_command_stream_hash": "#07",
++     "pixel_owner": "surface-renderer", "renderer_owned": true, "bridge_owned_pixels": false,
++     "stable_promotion_eligible": true, "block_first": true,
++     "derived_from_render_command_stream": true
++   },
++   "render_command_stream": {
++     "schema": "tetra.surface.render-command-stream.v1", "source": "app/main.tetra",
++     "surface_scope": "surface-morph-rendered-beauty-linux-web",
++     "commands": [
++   {"command": "fill", "order": 1, "source_node_id": "node-0", "checksum": "#32", @panel},
++   {"command": "gradient", "order": 2, "source_node_id": "node-1", "checksum": "#33", @panel},
++   {"command": "IMAGE-FILL", "order": 3, "source_node_id": "node-2", "checksum": "#34", @panel},
++   {"command": "border", "order": 4, "source_node_id": "node-3", "checksum": "#35", @panel},
++   {"command": "radius clip", "order": 5, "source_node_id": "node-4", "checksum": "#36", @panel},
++   {"command": "shadow", "order": 6, "source_node_id": "node-5", "checksum": "#37", @panel},
++   {"command": "overlay", "order": 7, "source_node_id": "node-6", "checksum": "#38", @panel},
++   {"command": "outline", "order": 8, "source_node_id": "node-7", "checksum": "#39", @panel},
++   {"command": "text", "order": 9, "source_node_id": "node-8", "checksum": "#3a", @panel,
++    "raster_format": "builtin-5x7-alpha-mask-v1", "raster_hash": "#26",
++    "raster_width": 5, "raster_height": 7, "raster_coverage": 32},
++   {"command": "icon", "order": 10, "source_node_id": "node-9", "checksum": "#3b", @panel,
++    "raster_format": "builtin-icon-mask-raster-v1", "raster_hash": "#27",
++    "raster_width": 5, "raster_height": 7, "raster_coverage": 32}
++     ],
++     "producer": "surface", "quality_level": "deterministic-render-command-stream-v1",
++     "derived_from_block_scene_snapshot": true, "source_linked": true,
++     "handcrafted_fixture": false, "block_scene_hash": "#05", "frame_checksum": "#3c",
++     "renderer": "software-rgba-headless", "command_count": 10, "command_stream_hash": "#07"
++   },
++   "pixel_evidence": {
++     "frame_artifact": "app/frame", "golden_artifact": "app/golden",
++     "app_source": "app/main.tetra", "frame_producer": "app", "frame_artifact_sha256": "#41",
++     "golden_artifact_sha256": "#42", "golden_checksum": "#3d", "morph_recipe_hash": "#08",
++     "precomputed_fixture_frame": false, "diff_pixels": 1, "diff_ratio_milli": 2,
++     "max_channel_delta": 1, "block_scene_hash": "#05", "frame_checksum": "#3c",
++     "render_command_stream_hash": "#07"
++   },
++   "negative_guards": {
++     "metadata_only_rejected": true, "self_golden_rejected": true,
++     "precomputed_frame_rejected": true, "missing_frame_artifact_rejected": true,
++     "no_dom_ui": true, "no_css_runtime": true, "no_react_runtime": true,
++     "no_electron_runtime": true, "no_native_widgets": true, "no_hidden_app_state": true,
++     "non_block_output_rejected": true, "dirty_checkout_production_rejected": true,
++     "unsupported_target_rejected": true, "renderer_owned_stable_proof_required": true
++   },
++   "nonclaims": [
++     "no Electron runtime claim", "no React runtime claim", "no CSS runtime claim",
++     "no DOM-authored UI claim", "no GPU renderer production claim", "no macOS production claim",
++     "no Windows production claim"
++   ]
++ }
+. evidence
+. dev {seed} control
+r control.json
+v pixels morph_to_pixels
+. dev tetra native
+r native.json
+j morph_to_pixels/pass true
+j morph_to_pixels/render_command_count 10
+j morph_to_pixels {pixels}
+p first.short signal.short
+( broken REASON EDIT
+p signal.short first.short
+: edit.sed
++ {EDIT}
+$ /usr/bin/sed -i -f edit.sed signal.short
+d signal.short first.short
+. evidence
+. dev tetra broken
+? any
+_ {REASON}
+)
+. broken product\sclaim s/"product_claim": false/"product_claim": true/
+. broken coverage\sor\snonclaim s/, *"no macOS production claim"//
+. broken token\sor\srecipe\scount s/"recipe_count": 1/"recipe_count": 2/
+. broken negative\sguards s/"no_css_runtime": true/"no_css_runtime": false/
+. broken scene\scoverage s/"layout": true/"layout": false/
+. broken evidence\schain /renderer-stable-proof/,/}/s/#3c/#16/
+. broken raster\sproof /"text"/,/}/s/"raster_coverage": 32/"raster_coverage": 36/
+. broken raster\sproof s/"icon", /"icon", "marker_only": true, /
+. broken evidence\schain /"border"/s/@panel/"source": "app\/main.tetra.different", \
+  "recipe": "panel", "block_id": 2, @color/
+. broken command\sorder s/"order": 5/"order": 4/
+. broken incomplete\sMorph\srender\scommands s/"gradient"/"fill"/
+. broken command\scount /"render_evidence"/,/}/s/"command_count": 10/"command_count": 11/
+. broken self-golden s/#3d/#3c/
+. broken precomputed\sfixture s/app\/frame/Fixtures\\\\capture/
+. broken nonnegative s/"diff_pixels": 1/"diff_pixels": -1/
+= the browser replaces a generation only by one that has shown a frame
+. project
+p first.tetra app/main.tetra
+p design/present.t4 @/testdata/selfhost/dev_present.t4
+~ design/present.t4|testdata.selfhost.dev_present|design.present
+# main shows a frame, ends with a status, or shows nothing.
+( guest NAME VERSION
+p app/main.tetra first.tetra
+~ app/main.tetra|import design.tokens as|import design.present as presenter\nimport design.tokens as
+$ /usr/bin/sed -i "/^func main/,$d" app/main.tetra
+a app/main.tetra func main() -> Int\nuses alloc, mem, surface:\n    \
+  return presenter.show({VERSION})\n
+$ tetra build --target=wasm32-web -o {NAME}.wasm app/main.tetra
+)
+. guest first 1
+. guest second 2
+. guest failed -42
+. guest silent 0
+# The seed has no adapter for the memory calls of presenter.show. Its copy of the loader is
+# tried with a program that never shows a frame.
+p app/main.tetra first.tetra
+~ app/main.tetra|return core + recipes.card()|return core - 17
+$ {seed} build -I . -I @/. --target=wasm32-web -o control.wasm app/main.tetra
+: control.js
++ const url = new URL('control.wasm', root);
++ const manifest = JSON.parse(new TextDecoder().decode(bytes('control.wasm-web-generation.json')));
++ const { createTetraDevSession } = await load('control.mjs');
++ const session = await createTetraDevSession(url, manifest, { firstPresentTimeoutMS: 50 });
++ await attempt('silent', () => session.reload(url, manifest));
++ session.close();
+$ {page} @/testdata/selfhost/web_probe.html "script control.js"
+_ ^$
+^ silent throws .*first present timed out
+: session.js
++ // Every reload reports its result, the number of frames and whether the page kept the
++ // canvas, the instance and the manifest of the last good generation.
++ let frames = 0;
++ const put = CanvasRenderingContext2D.prototype.putImageData;
++ CanvasRenderingContext2D.prototype.putImageData = function (image, ...rest) {
++   say('frame', image.width * image.height);
++   frames += 1;
++   return put.call(this, image, ...rest);
++ };
++ const guest = name => ({
++   url: new URL(name + '.wasm', root),
++   manifest: JSON.parse(new TextDecoder().decode(bytes(name + '.wasm-web-generation.json'))),
++ });
++ const [first, second, failed, silent] = ['first', 'second', 'failed', 'silent'].map(guest);
++ const { createTetraDevSession } = await load('first.mjs');
++ const surfaceRoot = document.createElement('div');
++ document.body.append(surfaceRoot);
++ const session = await createTetraDevSession(first.url, first.manifest,
++   { enableWebGPU: false, surfaceRoot, firstPresentTimeoutMS: 50 });
++ while (!frames) await later(5);
++ let canvas = surfaceRoot.children[0], instance = session.instance;
++ say('start', surfaceRoot.children.length, frames, instance instanceof WebAssembly.Instance);
++ async function reload(label, { url, manifest }) {
++   const old = session.manifest;
++   const result = await attempt(label, async () => {
++     const { status, firstFramePresented, generation } = await session.reload(url, manifest);
++     return [status, firstFramePresented, generation === manifest.generation_sha256];
++   });
++   const kept = [surfaceRoot.children[0] === canvas, session.instance === instance,
++     session.manifest === old, session.manifest === manifest];
++   say(label, 'keeps', ...kept, frames);
++   return result;
++ }
++ await reload('schema', { ...second, manifest: { ...second.manifest, surface_state_slots: 2 } });
++ const app = { ...second.manifest.app, sha256: '1'.repeat(64) };
++ await reload('digest', { ...second, manifest: { ...second.manifest, app } });
++ await reload('failed', failed);
++ await reload('silent', silent);
++ // A slow candidate loses against a newer one.
++ const plain = globalThis.fetch;
++ let begin, resume;
++ const begun = new Promise(done => { begin = done; });
++ const resumed = new Promise(done => { resume = done; });
++ globalThis.fetch = async (...request) => { begin(); await resumed; return plain(...request); };
++ const late = attempt('late', () => session.reload(first.url, first.manifest));
++ await begun;
++ globalThis.fetch = plain;
++ await reload('second', second);
++ instance = session.instance;
++ canvas = surfaceRoot.children[0];
++ resume();
++ await late;
++ say('late keeps', session.instance === instance, session.manifest === second.manifest);
++ const pending = attempt('pending', () => session.reload(first.url, first.manifest));
++ session.close();
++ await pending;
++ await attempt('closed', () => session.reload(first.url, first.manifest));
+$ {page} @/testdata/selfhost/web_probe.html "script session.js"
+T frame 16
+T start 1 1 true
+T schema throws
+T schema mismatch
+T schema keeps true true true false 1
+T digest throws
+T SHA-256 mismatch
+T digest keeps true true true false 1
+T failed throws
+T startup failed: 42
+T failed keeps true true true false 1
+T silent throws
+T first present timed out
+T silent keeps true true true false 1
+T frame 16
+T second = committed true true
+T second keeps false false false true 2
+T late throws
+T stale candidate
+T late keeps true true
+T pending throws
+T stale candidate
+T closed throws
+T closed session

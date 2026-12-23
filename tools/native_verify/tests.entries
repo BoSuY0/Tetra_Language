@@ -553,9 +553,6 @@ command testdata/selfhost/actor_net.py
     forbidden needs prepared inputs; its Tetra twin replaces it
     run python3 -B {name}
 
-command testdata/selfhost/assembly.mjs
-    as mjs
-
 command testdata/selfhost/backend_events.py
     as py
 
@@ -593,36 +590,11 @@ command testdata/selfhost/browser.mjs
 command testdata/selfhost/cli.mjs
     as mjs
 
-command testdata/selfhost/command_flags.mjs
-    as mjs
-
-command testdata/selfhost/commit.mjs
-    as mjs
-
 command testdata/selfhost/contracts.py
     as py
 
 command testdata/selfhost/descriptors.py
     as py2
-
-command testdata/selfhost/dev.mjs
-    as mjs
-
-command testdata/selfhost/dev_fixture.mjs
-    as mjs
-
-command testdata/selfhost/dev_morph.mjs
-    as mjs
-
-command testdata/selfhost/dev_present.mjs
-    as mjs
-    covers testdata/selfhost/dev_present.t4
-
-command testdata/selfhost/dev_watch.mjs
-    as mjs
-
-command testdata/selfhost/eco.mjs
-    as mjs
 
 command testdata/selfhost/editor.py
     as py2
@@ -630,29 +602,8 @@ command testdata/selfhost/editor.py
 command testdata/selfhost/faults.py
     as py2
 
-command testdata/selfhost/ffi.mjs
-    as mjs
-
-command testdata/selfhost/history.mjs
-    as mjs
-
 command testdata/selfhost/history_transport.py
     as py
-
-command testdata/selfhost/hub.mjs
-    as mjs
-
-command testdata/selfhost/ilp32.mjs
-    as mjs
-
-command testdata/selfhost/inspect.mjs
-    as mjs
-
-command testdata/selfhost/interfaces.mjs
-    as mjs
-
-command testdata/selfhost/lifetime_cases.mjs
-    as mjs
 
 command testdata/selfhost/lsp.mjs
     groups self-check original
@@ -663,19 +614,10 @@ command testdata/selfhost/lsp.mjs
     arg {tetra}
     arg {work}
 
-command testdata/selfhost/maintenance.mjs
-    as mjs
-
 command testdata/selfhost/measurement.mjs
     as mjs
 
 command testdata/selfhost/memory_runtime.mjs
-    as mjs
-
-command testdata/selfhost/mesh.mjs
-    as mjs
-
-command testdata/selfhost/mesh_workspace.mjs
     as mjs
 
 command testdata/selfhost/modules.mjs
@@ -684,26 +626,11 @@ command testdata/selfhost/modules.mjs
 command testdata/selfhost/object_link.py
     as py
 
-command testdata/selfhost/packets.mjs
-    as mjs
-
 command testdata/selfhost/privacy.py
     as py
 
-command testdata/selfhost/profile.mjs
-    as mjs
-
-command testdata/selfhost/project.mjs
-    as mjs
-
-command testdata/selfhost/publish.mjs
-    as mjs
-
 command testdata/selfhost/reactor.py
     as py2
-
-command testdata/selfhost/registry.mjs
-    as mjs
 
 command testdata/selfhost/render.mjs
     as mjs
@@ -714,15 +641,6 @@ command testdata/selfhost/reports.mjs
 command testdata/selfhost/runtime_object.py
     as py2
 
-command testdata/selfhost/scaffold.mjs
-    as mjs
-
-command testdata/selfhost/service_history.mjs
-    as mjs
-
-command testdata/selfhost/spans.mjs
-    as mjs
-
 command testdata/selfhost/surface.mjs
     as mjs
 
@@ -732,25 +650,13 @@ command testdata/selfhost/telemetry.mjs
 command testdata/selfhost/tests.mjs
     as mjs
 
-command testdata/selfhost/todex_run.mjs
-    as mjs
-
 command testdata/selfhost/tooling.mjs
     as mjs
 
 command testdata/selfhost/ui.mjs
     as mjs
 
-command testdata/selfhost/units.mjs
-    as mjs
-
 command testdata/selfhost/usage.mjs
-    as mjs
-
-command testdata/selfhost/wasm_traps.mjs
-    as mjs
-
-command testdata/selfhost/watch.mjs
     as mjs
 
 command testdata/selfhost/web_latency.mjs
@@ -759,14 +665,11 @@ command testdata/selfhost/web_latency.mjs
 command testdata/selfhost/workloads.py
     as py
 
-command testdata/selfhost/workspace.mjs
-    as mjs
-
 command selfhost-direct
     groups self-check original
     limit 3600
     exclusive
-    covers testdata/selfhost/actor_packets.py testdata/selfhost/canvas.py testdata/selfhost/desktop.mjs testdata/selfhost/embedded.sh testdata/selfhost/native_affected.mjs testdata/selfhost/native_verify.mjs testdata/selfhost/web.mjs
+    covers testdata/selfhost/canvas.py testdata/selfhost/desktop.mjs testdata/selfhost/embedded.sh testdata/selfhost/native_affected.mjs testdata/selfhost/native_verify.mjs testdata/selfhost/web.mjs
     run bash scripts/dev/selfhost.sh
 
 # Behaviour of the compiler and its tools, told as books of cases.
@@ -789,6 +692,7 @@ book literals
     groups self-check language
     limit 180
     arg seed={seed}
+    needs chromium
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book actor_lifetimes
@@ -837,6 +741,7 @@ book managed
     groups self-check native
     limit 180
     arg seed={seed}
+    covers testdata/selfhost/lifetime_cases
 
 book scalar
     groups self-check native
@@ -862,6 +767,7 @@ book lifetimes
     groups self-check native
     limit 180
     arg seed={seed}
+    needs chromium
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book actor_capacity
@@ -894,6 +800,177 @@ book island_guard
     groups self-check native
     limit 180
     arg seed={seed}
+
+book commit
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book history
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book inspect
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book workspace
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book publish
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book hub
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs curl openssl
+
+book registry
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs openssl
+    arg files={program:testdata/selfhost/file_server.t4}
+    covers testdata/selfhost/file_server.t4
+
+book eco
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book mesh
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book mesh_workspace
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book service_history
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book maintenance
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book project
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book command_flags
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book assembly
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs cc
+
+book ffi
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs cc llvm-objdump ld64.lld
+
+book ilp32
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs clang ld.lld
+
+book actor_packets
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    arg packets={program:testdata/selfhost/actor_packets.t4}
+    covers testdata/selfhost/actor_packets.t4
+
+book packets
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book spans
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs openssl chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book wasm_traps
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book units
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs openssl chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book todex_run
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs bwrap openssl
+
+book watch
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+
+book interfaces
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    arg edit={program:testdata/selfhost/interface_edit.t4}
+
+book profile
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book scaffold
+    groups self-check packages
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+
+book dev
+    groups self-check web
+    limit 180
+    arg seed={seed}
+    needs chromium
+    arg page={program:testdata/selfhost/web_probe.t4}
+    arg probe={program:testdata/selfhost/dev_probe.t4}
+    covers testdata/selfhost/dev_present.t4 testdata/selfhost/dev_probe.t4
 
 # The test core checks itself in small checkouts of its own.
 family core

@@ -1,0 +1,156 @@
+# The compiler and its seed read, exchange and refuse the same signed service history.
+( restore
+p history/Capsule.t4 @/examples/econet/shop_mesh/billing/Capsule.t4
+p history/billing.t4 @/examples/econet/shop_mesh/billing/billing.t4
+)
+( eco ARGS
+$ tetra eco {ARGS}
+)
+( agree ROOT BRANCH
+$ {seed} eco log --root history {BRANCH}
+o seed.log
+$ tetra eco log --root {ROOT}
+o tetra.log
+m seed.log tetra.log
+)
+( commit NAME MESSAGE
+& XDG_CACHE_HOME={dir}/cache
+$ {seed} eco commit --root history -m "{MESSAGE}"
+c {NAME}|
+)
+( pull PACK
+$ tetra eco pull --root clone --trust-signer {pin} {PACK}
+)
+( refused TEXT
+? any
+! {TEXT}
+)
+= branches, merges, packs and refusals of a signed service history
+. restore
+. commit first base
+r history/.tetra/eco/objects/{first}
+v author Author
+v todex Todex
+v interface Interface
+o first.json
+: signer.sh
++ export PATH=/usr/bin
++ printf 'sha256:'; printf %s "$1" | base64 -d | sha256sum
+$ /usr/bin/bash signer.sh {author}
+c pin|
+p clone/Capsule.t4 history/Capsule.t4
+p clone/billing.t4 history/billing.t4
+$ tetra eco push --root history native.pack
+. refused trust-signer
+$ tetra eco push --root history --trust-signer \
+  sha256:0000000000000000000000000000000000000000000000000000000000000000 native.pack
+. refused untrusted
+$ tetra eco push --root history --trust-signer {pin} native.pack
+" {first}\n
+p base.pack native.pack
+. pull native.pack
+" {first}\n
+. agree clone
+. agree history
+$ tetra eco branch --root history work
+" work {first}\n
+r history/.tetra/eco/refs
+j Head work
+~ history/billing.t4|invoice.units * invoice.price|invoice.price * invoice.units
+. commit next swapped operands
+d history/.tetra/eco/objects/{first} history/.tetra/eco/objects/{next}
+$ tetra eco push --root history --trust-signer {pin} native.pack
+" {next}\n
+$ {seed} eco push --root history --trust-signer {pin} seed.pack
+" {next}\n
+m native.pack seed.pack
+# A pack holds every object of its history, unchanged, and no other.
+r native.pack
+v one Objects/{first}
+v two Objects/{next}
+p corrupt.pack native.pack
+~ corrupt.pack|{one}|{two}
+. pull corrupt.pack
+. refused corrupt pack object
+: missing.sh
++ export PATH=/usr/bin
++ sed "s,\"$1\":\"[^\"]*\"\,\?,," native.pack | sed 's/,}/}/' >missing.pack
+$ /usr/bin/bash missing.sh {first}
+. pull missing.pack
+. refused missing pack object
+p extra.pack native.pack
+~ extra.pack|"Objects":{|"Objects":{\
+  "0000000000000000000000000000000000000000000000000000000000000000":"AA==",
+. pull extra.pack
+. refused unreachable
+. agree clone main
+. pull seed.pack
+" {next}\n
+$ {seed} eco pull --root clone --trust-signer {pin} native.pack
+" {next}\n
+. pull base.pack
+. refused non-fast-forward
+. agree clone
+. agree history
+$ tetra eco diff --root history main work
+" internal\n
+$ tetra eco branch --root history main
+" main {first}\n
+$ tetra eco merge --root history work
+" {next}\n
+. agree history main
+$ tetra eco merge --root history {first}
+" {next}\n
+$ tetra eco branch --root history api main
+" api {next}\n
+: rename.sh
++ exec /usr/bin/sed -i s/price/cost/g history/billing.t4
+p history/billing.t4 @/examples/econet/shop_mesh/billing/billing.t4
+$ /usr/bin/bash rename.sh
+. commit changed wire contract
+$ tetra eco mirror --root history --trust-signer {pin} native.pack
+" {changed}\n
+. pull native.pack
+. refused unsafe pull
+. agree clone main
+$ tetra eco diff --root history main {changed}
+? any
+> breaking: struct Invoice
+$ tetra eco branch --root history main
+$ tetra eco merge --root history api
+. refused unsafe merge
+$ tetra eco push --root history --trust-signer {pin} native.pack
+. refused unrelated history
+r native.pack
+j Tip {changed}
+. agree history work
+$ tetra eco branch --root history permissions
+. restore
+a history/Capsule.t4         io\n
+. commit more additional permission
+$ tetra eco diff --root history main permissions
+? any
+> allow escalation: io
+$ tetra eco branch --root history main
+$ tetra eco merge --root history permissions
+. refused unsafe merge
+$ tetra eco branch --root history ../bad
+. refused invalid branch name
+$ tetra eco branch --root history work api
+. refused already exists
+r history/.tetra/eco/refs
+j Head main
+p history/billing.tdx history/.tetra/eco/objects/{todex}
+& XDG_CACHE_HOME={dir}/cache
+$ {seed} run history/billing.tdx
+$ tetra run history
+~ first.json|"Message":"base"|"Message":"not signed"
+$ /usr/bin/sha256sum first.json
+c forged|
+p history/.tetra/eco/objects/{forged} first.json
+$ tetra eco log --root history {forged}
+. refused invalid signed revision
+: history/.tetra/eco/objects/{interface}
++ damaged
+$ tetra eco log --root history
+. refused corrupt history object

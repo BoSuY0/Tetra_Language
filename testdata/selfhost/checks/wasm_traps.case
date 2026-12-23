@@ -1,0 +1,48 @@
+# A host that returns from a fatal trap must not resume the divide instruction.
+( program TYPE ZERO EXPRESSION
+: main.t4
++ func zero() -> {TYPE}:
++     return {ZERO}
++
++ func main() -> Int:
++     return {EXPRESSION}
+)
+( stops TARGET LEVEL
+$ tetra run --target {TARGET} {LEVEL} main.t4
+? 70
+' tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
+"
+$ tetra build {LEVEL} --target {TARGET} main.t4 -o main.wasm
+)
+# The hosts of the page record the message and the status and return.
+( hosts LEVEL
+. stops wasm32-wasi {LEVEL}
+$ {page} @/testdata/selfhost/web_probe.html "module main.wasm" "call _start"
+^ ^fd 2 tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\nexit 70\n_start throws RuntimeError: .*\s*$
+. stops wasm32-web {LEVEL}
+$ {page} @/testdata/selfhost/web_probe.html "module main.wasm" "call tetra_main" text
+^ ^trap 1\ntetra_main throws RuntimeError: .*\ntext ""\s*$
+$ {page} @/testdata/selfhost/web_probe.html "script loader.js"
+" TetraScalarTrapV1 1 70\nmessage tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n\n\
+  diagnostic tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n\n
+)
+( traps
+: loader.js
++ const loader = await load('main.mjs');
++ const verifiedModuleBytes = bytes('main.wasm');
++ try {
++   say('value', await loader.runTetra(undefined, { verifiedModuleBytes }));
++ } catch (error) {
++   say(error.name, error.trapCode, error.exitEquivalent);
++   say('message', error.message);
++   say('diagnostic', error.diagnosticUTF8);
++ }
+. hosts -O0
+. hosts -O3
+)
+= a remainder of 32 bits
+. program Int 0 7 % zero()
+. traps
+= a quotient of 64 bits
+. program u64 0u64 (7u64 / zero()) as Int
+. traps

@@ -1,0 +1,13 @@
+# Two compiled actor programs exchange packets through a relay that checks every frame.
+( exchange ARGS
+$ tetra build -O3 {ARGS} -o sender @/examples/actors/distributed/sender.tetra
+$ tetra build -O3 {ARGS} -o receiver @/examples/actors/distributed/receiver.tetra
+$ {packets} sender receiver
+)
+= packets of programs with one worker
+. exchange --target=linux-x64
+= packets of programs with two workers
+. exchange --actor-workers=2
+= packets of programs with 32-bit pointers
+f /proc/sys/abi/vsyscall32
+. exchange --target=linux-x86

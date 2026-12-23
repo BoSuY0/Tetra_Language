@@ -1,0 +1,118 @@
+# A build replaces only its own unmodified files. It never follows an output link and never
+# replaces a source, an edited companion or another program.
+( source N
+: sample.t4
++ module sample
++ func main() -> Int
++ uses io:
++     print("value {N}")
++     return {N}
+)
+( says N
+? {N}
+" value {N}
+)
+( refused ARGS
+$ tetra build --memory-runtime-v2=false sample.t4 {ARGS}
+? 1
+)
+= outputs that a build may replace
+. source 4
+$ tetra run -g -o app sample.t4
+. says 4
+i app.debug .debug_line
+$ app
+. says 4
+p first app
+. source 7
+$ tetra run -g -o app sample.t4
+. says 7
+d app first
+$ app
+. says 7
+: sample.t4
++ module bad
++ func main(
+$ tetra run -g -o app sample.t4
+? 1
+$ app
+. says 7
+. source 0
+$ tetra build --memory-runtime-v2=false sample.t4
+$ app
+. says 0
+( conflict COMPILER
+$ {COMPILER} build --memory-runtime-v2=false --allocator=arena sample.t4
+? 2
+! allocator
+)
+. conflict tetra
+! conflicting allocator
+. conflict {seed}
+$ tetra build --legacy-memory-runtime=false sample.t4
+$ tetra run --target=wasm32-wasi -o wasi.wasm sample.t4
+. says 0
+$ tetra build --target=wasm32-web -o web.wasm sample.t4
+. source 8
+$ tetra build --target=wasm32-web -o web.wasm sample.t4
+$ {page} @/testdata/selfhost/web_probe.html "valid wasi.wasm" \
+  "valid web.wasm"
+> wasi.wasm is valid
+> web.wasm is valid
+= an edited companion, program or source stays
+. source 0
+$ tetra build --memory-runtime-v2=false sample.t4
+$ tetra build --target=wasm32-web -o web.wasm sample.t4
+p web.before web.wasm
+: web.mjs
+\ edited
+. source 9
+$ tetra build --target=wasm32-web -o web.wasm sample.t4
+? 1
+! companion
+m web.wasm web.before
+r web.mjs
+" edited
+l another app
+. refused -o another
+$ /usr/bin/ln app hard
+. refused -o app
+$ app
+. says 0
+p sample.before sample.t4
+. refused -o sample.t4
+m sample.t4 sample.before
+$ tetra build --memory-runtime-v2=false sample.t4 -o edited
+y edited 400
+. refused -o edited
+y edited 700
+: edit.sh
++ export PATH=/usr/bin
++ truncate -s -1 edited
++ printf x >>edited
+$ /usr/bin/bash edit.sh
+p edited.before edited
+. refused -o edited
+m edited edited.before
+$ /usr/bin/ls -A
+- .tetra-edit-
+x .debug
+= a bundle never replaces its input
+. source 9
+& XDG_CACHE_HOME={dir}/cache
+$ tetra build --emit=todex -o test.tdx sample.t4
+p before.tdx test.tdx
+( materialize COMPILER
+$ {COMPILER} materialize test.tdx
+? 2
+! -o
+$ {COMPILER} materialize -o test.tdx test.tdx
+? 2
+! differ
+m test.tdx before.tdx
+)
+. materialize {seed}
+. materialize tetra
+& XDG_CACHE_HOME={dir}/cache
+$ tetra run test.tdx
+. says 9

@@ -1,0 +1,126 @@
+# Signed service graphs in both directions. A signed request is still untrusted: each edited
+# graph is signed again, so that it reaches the checks of its meaning.
+( tools
+: parts.sh
++ # parts.sh BUNDLE NAME: write NAME.key and NAME.body, print the signer.
++ export PATH=/usr/bin
++ size=$(stat -c %s "$1")
++ tail -c +10 "$1" | head -c 32 >"$2.key"
++ tail -c +42 "$1" | head -c $((size - 105)) >"$2.body"
++ echo "signer=$(sha256sum <"$2.key" | cut -c1-64)"
+: key.sh
++ # The first key pair of RFC 8032, also in the form that openssl reads.
++ export PATH=/usr/bin
++ seed=9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
++ hex() { sed 's/../\\x&/g' <<<"$1"; }
++ umask 077
++ printf "$(hex $seed)" >"dev seed"
++ printf "$(hex 302e020100300506032b657004220420$seed)" >key.der
++ printf "$(hex d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a)" >author
+: edit.sh
++ # edit.sh BUNDLE TEXT OFFSET SHELL-EXPRESSION: change the byte after a text, where the
++ # expression names its old value as old, and sign the result as bad.tdx.
++ export PATH=/usr/bin
++ size=$(stat -c %s "$1")
++ head -c 9 "$1" >bad.tdx
++ cat author >>bad.tdx
++ tail -c +42 "$1" | head -c $((size - 105)) >>bad.tdx
++ at=$(tail -c +42 bad.tdx | grep -obUaF -- "$2" | head -1 | cut -d: -f1)
++ [ -n "$at" ] || exit 9
++ at=$((at + 41 + $3))
++ old=$(od -An -tu1 -j$at -N1 bad.tdx)
++ printf "\\x$(printf %02x $(($4)))" | dd of=bad.tdx bs=1 seek=$at conv=notrunc status=none
++ openssl pkeyutl -sign -inkey key.der -keyform DER -rawin -in bad.tdx -out bad.sign
++ cat bad.sign >>bad.tdx
+$ /usr/bin/bash key.sh
+$ tetra build -I @/. --emit=todex @/examples/econet/shop_mesh/gateway -o mesh.tdx
+)
+= both compilers write and run the same graph
+. tools
+$ {seed} build -I @/. --emit=todex -o reference.tdx @/examples/econet/shop_mesh/gateway
+$ /usr/bin/bash parts.sh mesh.tdx mesh
+c mesh|signer=
+$ /usr/bin/bash parts.sh reference.tdx reference
+c reference|signer=
+m mesh.body reference.body
+$ /usr/bin/grep -aoF p1: mesh.body
+" p1:\np1:\np1:\np1:\n
+$ tetra run --trust-signer {reference} reference.tdx
+$ {seed} run --trust-signer {mesh} mesh.tdx
+$ tetra materialize --target wasm32-web reference.tdx -o gateway.wasm
+$ {page} @/testdata/selfhost/web_probe.html "module gateway.wasm" "call tetra_main"
+> tetra_main = 0
+= a private key signs like the seed
+. tools
+$ tetra build -I @/. --emit=todex --sign-key "dev seed" -o tagged.tdx \
+  @/examples/econet/shop_mesh/gateway
+$ {seed} build -I @/. --emit=todex --sign-key "dev seed" -o seed.tdx \
+  @/examples/econet/shop_mesh/gateway
+$ /usr/bin/bash parts.sh tagged.tdx tagged
+m tagged.key author
+m tagged.tdx seed.tdx
+( refused KEY ARGS
+$ tetra build -I @/. --sign-key {KEY} @/examples/econet/shop_mesh/gateway {ARGS}
+? any
+x invalid.tdx
+)
+p open author
+y open 644
+. refused open --emit=todex -o invalid.tdx
+: empty
+y empty 600
+. refused empty --emit=todex -o invalid.tdx
+: short
+\ 0123456789012345678901234567890
+y short 600
+. refused short --emit=todex -o invalid.tdx
+: long
+\ 012345678901234567890123456789012
+y long 600
+. refused long --emit=todex -o invalid.tdx
+l link dev seed
+. refused link --emit=todex -o invalid.tdx
+! private
+. refused author
+! requires
+= edited graphs with a valid signature
+. tools
+( refused
+% COMPILER {seed} tetra
+$ {COMPILER} materialize --target linux-x64 bad.tdx -o bad
+? any
+x bad
+%
+)
+( edited REASON ARGS
+$ /usr/bin/bash edit.sh mesh.tdx {ARGS}
+. refused
+_ {REASON}
+)
+. edited memory\splan p1: 3 "old ^ 1"
+. edited provider\scontent\smismatch e3b0c44298fc1c14 0 "old ^ 1"
+. edited TSIR gateway.main 12 "old | 16"
+. edited definition service:Auth 0 88
+. edited unknown|unresolved|undefined|missing auth.accepted 0 120
+= conditions that prove a contract
+( program CONDITION
+: main.t4
++ module contracts
++
++ func positive(value: Int where value > 0) -> Int:
++     return value
++
++ func forward(value: Int, ok: Bool) -> Int:
++     if {CONDITION}:
++         return positive((value))
++     return 0
++
++ func main() -> Int:
++     return forward(9, false) - 9
+)
+. program ((value > 0) && (value < 20))
+$ tetra run main.t4
+. program ((value > 0) && (value < 20)) || ok
+$ tetra check main.t4
+? any
+! does not prove where

@@ -1,0 +1,76 @@
+struct Guard:
+    key: Int
+    data: []u8
+
+extension Guard:
+    func drop(self: inout Guard) -> void:
+        let storage = self.data
+        drop(storage)
+        trace = trace * 10 + self.key
+
+    func inspect(self: borrow Guard) -> Int:
+        return self.key
+
+    func close(self: Guard) -> Int:
+        return self.key
+
+impl Guard: Drop
+
+var trace: Int
+
+func make(key: Int) -> Guard uses alloc, mem:
+    return Guard(key: key, data: core.make_u8(8192))
+
+func check(n: Int) -> Int throws Int:
+    if n < 0:
+        throw 7
+    return n
+
+func read(owner: borrow Guard) -> Int:
+    return owner.key
+
+func finish(owner: consume Guard, n: Int) -> Int:
+    return owner.key + n
+
+func run(n: Int) -> Int throws Int uses alloc, mem:
+    defer:
+        trace = trace * 10 + 3
+    var first = make(1)
+    let second = make(2)
+    first = make(4)
+    defer:
+        trace = trace * 10 + 5
+    if n < 2:
+        let third = make(6)
+        return finish((first), try check(n))
+    let moved = first
+    first = make(7)
+    return read(first)
+
+func main() -> Int uses alloc, mem:
+    for i in 0..<512:
+        trace = 0
+        let n = i % 4 - 1
+        let value = catch run(n):
+        case _:
+            7
+        if n < 2:
+            if trace != 146532:
+                return 1
+            if n < 0 && value != 7 || n >= 0 && value != n + 4:
+                return 2
+        else if trace != 153427 || value != 7:
+            return 3
+        trace = 0
+        make(1)
+        let second = read(make(2))
+        if make(3).key != 3 || second != 2 || trace != 123:
+            return 4
+        let view = make(4).inspect()
+        let held = make(5)
+        let closed = held.close()
+        var last = make(6)
+        last.drop()
+        if view != 4 || closed != 5 || trace != 123456:
+            return 5
+    return 0

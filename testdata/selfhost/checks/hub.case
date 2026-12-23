@@ -1,0 +1,83 @@
+# TetraHub on a loopback address. curl and openssl are the independent clients of its HTTP
+# and TLS protocols and of its release signatures.
+( package
+$ tetra new lib Example
+$ tetra eco pack --project -o example.tdx Example/Capsule.t4
+: sign.sh
++ export PATH=/usr/bin
++ openssl genpkey -algorithm ed25519 -out key.pem
++ public=$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64)
++ hash=$(sha256sum example.tdx | cut -c1-64)
++ printf 'TetraHub release v1\0tetra://libs/example\0000.1.0\0%s' "$hash" >message
++ signature=$(openssl pkeyutl -sign -inkey key.pem -rawin -in message | base64 -w0)
++ printf '{"tetra://libs/example":"%s"}' "$public" >publishers.json
++ echo "Authorization: Bearer local-fixture" >token
++ echo "Tetra-Release: $hash $public $signature" | cat token - >release
++ echo "hash=$hash"
++ echo "public=$public"
++ echo "signature=$signature"
+$ /usr/bin/bash sign.sh
+c hash|hash=
+c public|public=
+c signature|signature=
+)
+( curl CODE ARGS
+$ /usr/bin/curl -s -m 5 --cacert certificate.pem -o answer -w %{http_code} {ARGS}
+" {CODE}
+)
+# Login, a mismatched, a first and a second upload, the index and six downloads at once.
+( exchange INDEX FILE HUB
+. curl 401 -X POST {HUB}/v1/login
+. curl 204 -X POST -H @token {HUB}/v1/login
+. curl 404 {HUB}/{INDEX}
+. curl 400 -T message -H @release {HUB}/{FILE}
+. curl 201 -T example.tdx -H @release {HUB}/{FILE}
+. curl 409 -T example.tdx -H @release {HUB}/{FILE}
+. curl 200 {HUB}/{INDEX}
+r answer
+j # 1
+j 0/# 5
+j 0/id tetra://libs/example
+j 0/version 0.1.0
+j 0/sha256 {hash}
+j 0/public_key {public}
+j 0/signature {signature}
+$ /usr/bin/curl -s -m 9 --cacert certificate.pem -Z --parallel-immediate -w %{http_code} \
+  {HUB}/{FILE} -o got1 {HUB}/{FILE} -o got2 {HUB}/{FILE} -o got3 \
+  {HUB}/{FILE} -o got4 {HUB}/{FILE} -o got5 {HUB}/{FILE} -o got6
+" 200200200200200200
+% N 1 2 3 4 5 6
+m got{N} example.tdx
+%
+)
+= releases over HTTP and a package that uses one
+. package
+: certificate.pem
++ unused
+s tetra eco tetrahub serve --listen=127.0.0.1:0 --store http --publishers publishers.json
+. exchange v1/packages/74657472613a2f2f6c6962732f6578616d706c65/index \
+  v1/packages/74657472613a2f2f6c6962732f6578616d706c65/0.1.0 \
+  http://127.0.0.1:{port}
+$ tetra new app Project
+& TETRA_REGISTRY=http://127.0.0.1:{port}
+$ tetra add --project Project tetra://libs/example
+: Project/src/main.t4
++ module main
++ import api as library
++ func main() -> Int:
++     return library.identity(7) - 7
+$ tetra run Project
+$ {seed} run -I @/. Project
+= releases over TLS
+. package
+: certificate.sh
++ export PATH=/usr/bin
++ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
++     -keyout tls.pem -out certificate.pem -subj /CN=localhost \
++     -addext subjectAltName=IP:127.0.0.1
+$ /usr/bin/bash certificate.sh
+s tetra eco tetrahub serve --listen=127.0.0.1:0 --store tls --publishers publishers.json \
+  --tls-cert certificate.pem --tls-key tls.pem
+. exchange v1/packages/74657472613a2f2f6c6962732f6578616d706c65/index \
+  v1/packages/74657472613a2f2f6c6962732f6578616d706c65/0.1.0 \
+  https://127.0.0.1:{port}

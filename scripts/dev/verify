@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Start the test core. It is built from tools/native_verify by the checked compiler
+# seed, never by the compiler under test. All test logic is in the core.
+set -euo pipefail
+
+checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+store="${XDG_CACHE_HOME:-$HOME/.cache}/tetra/verify"
+umask 077
+mkdir -p "$store/core"
+place="$(printf %s "$checkout" | sha256sum)"
+link="$store/core/${place:0:16}"
+binary="$link/verify"
+
+# The sums name every source of the installed core. The listing notices new fragments.
+listing() { (cd "$checkout" && ls -R tools/native_verify | sha256sum); }
+current() {
+  [[ -x $binary && -f $link/sums && "$(listing)" == "$(< "$link/listing")" ]] &&
+    (cd "$checkout" && sha256sum --status --check "$link/sums") 2> /dev/null
+}
+
+build() {
+  local work="$1" packed raw file
+  cd "$checkout"
+  listing > "$work/listing"
+  { read -r packed file; read -r raw file; } < tetra-compiler/seed/linux-x64.sha256
+  cp tetra-compiler/seed/linux-x64.gz "$work/seed.gz"
+  sha256sum --status --check <<< "$packed  $work/seed.gz"
+  gzip -dc "$work/seed.gz" > "$work/seed"
+  sha256sum --status --check <<< "$raw  $work/seed"
+  chmod 700 "$work/seed"
+  env -i PATH= "$(command -v env)" -C "$checkout" "$work/seed" build --no-incremental -O2 \
+    -I tetra-compiler -I . -o "$work/verify" tools/native_verify/main.t4 > /dev/null
+  "$work/verify" "$store" "$checkout" self-test > "$work/sources"
+  xargs -d '\n' sha256sum < "$work/sources" > "$work/sums"
+}
+
+if ! current; then
+  work="$(mktemp -d "$store/core/new.XXXXXXXX")"
+  trap 'rm -rf -- "$work"' EXIT
+  set +e
+  (set -e; build "$work") 2> "$work/log"
+  status=$?
+  set -e
+  if (( status == 0 )); then
+    mkdir -p "$link"
+    for name in verify listing sums; do mv -fT -- "$work/$name" "$link/$name"; done
+  else
+    echo "verify: the core does not build from this checkout; using the last good core" >&2
+    head -n 5 "$work/log" >&2
+    if [[ ! -x $binary ]]; then
+      binary="$(ls -t "$store"/core/*/verify 2> /dev/null | head -n 1 || true)"
+      [[ -n $binary ]] || { echo "verify: no earlier core exists" >&2; exit 2; }
+    fi
+  fi
+  rm -rf -- "$work"
+  trap - EXIT
+fi
+exec "$binary" "$store" "$checkout" "$@"

@@ -1,0 +1,37 @@
+func select(left: consume []u8, right: consume []u8, first: Bool) -> []u8:
+    if first:
+        return left
+    return right
+
+func pass(bytes: consume []u8) -> []u8 = bytes
+
+func borrow_head(data: borrow []u8) -> borrow []u8:
+    return data.prefix(3)
+
+func snapshot(value: Int) -> fn(Int) -> Int:
+    return fn(x: Int) -> Int:
+        return x + value
+
+func step(first: Bool) -> Int uses alloc, mem:
+    var left = core.make_u8(16384)
+    var right = core.make_u8(32768)
+    left[0] = 21
+    right[0] = 42
+    let selected = select(left, right, first)
+    let echo = pass(selected)
+    let view = borrow_head(echo)
+    let again: fn(borrow []u8) -> borrow []u8 = fn(xs: borrow []u8) -> borrow []u8:
+        return xs.prefix(2)
+    let narrow = again(view)
+    let f = snapshot(narrow.len)
+    if f(40) != 42 || view.len != 3:
+        return 1
+    if first:
+        return narrow[0] - 21
+    return narrow[0] - 42
+
+func main() -> Int uses alloc, mem:
+    for i in 0..<1024:
+        if step(i % 2 == 0) != 0:
+            return 2
+    return 0

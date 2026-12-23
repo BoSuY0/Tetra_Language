@@ -1,0 +1,26 @@
+struct Pair:
+    left: island
+    tag: Int
+    right: island
+
+func send() -> []Pair uses alloc, mem, islands:
+    unsafe:
+        var boxes = core.collection_new<Pair>(2)
+        for i in 0..<4:
+            let a = core.island_new(65536)
+            let b = core.island_new(65536)
+            boxes[0] = Pair(left: a, tag: i, right: b)
+        return boxes
+
+func main() -> Int uses alloc, mem, islands:
+    unsafe:
+        for i in 0..<128:
+            var boxes = send()
+            let pair = boxes[0]
+            let data = core.island_make_u8(pair.left, 8)
+            if data.len != 8 || pair.tag != 3:
+                return 1
+            boxes[0] = Pair(left: pair.right, tag: pair.tag, right: pair.left)
+            let next = boxes[0]
+            drop(next.right)
+        return 0
