@@ -95,6 +95,9 @@ The records of a book are its case names. A command gets the `PATH` of the calle
 and private temporary directories, never a display. One rule covers the legacy Go tests: the core
 passes `./package/TestName` to `scripts/ci/verify run`.
 
+Commands that only maintain the Go tests, such as drafts of their roster, exact cold runs and
+memory evidence, stay in the frozen `scripts/ci/verify`. They are not ported.
+
 | Field | Meaning |
 |---|---|
 | `groups` | names for `group:NAME` |
