@@ -15,6 +15,10 @@ const CHILDREN: Int = 96
 var domain_pages: usize
 var authority_pages: usize
 
+// The top bit of a pin word is an exclusive claim on the domain slot.
+func claim_mask() -> usize:
+    return 0x8000000000000000u64 as usize
+
 func zero_words(base: usize, bytes: Int) -> Int
 uses mem:
     var i = 0

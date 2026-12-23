@@ -793,6 +793,9 @@ uses io:
     if tag == ir.IMM:
         return immediate(a)
     if tag == ir.WIDE:
+        // A sign-extended push of at most five bytes covers most constants.
+        if b == a >> 31:
+            return immediate(a)
         bin.pair(0x48, 0xb8)
         bin.word(a)
         bin.word(b)
@@ -1413,6 +1416,7 @@ uses io:
         if ir.op(i) == ir.ENTER:
             incremental.end_machine(i, links.count())
             caller = ir.aux(i)
+            heap.shorten(caller)
             if provider.replaces(caller):
                 i = scheduler.wrapper(caller, i, bounds)
                 continue

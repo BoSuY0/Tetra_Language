@@ -1,0 +1,480 @@
+// Machine code for the common case of the Linux x64 block heap. Each sequence
+// stands in front of the Tetra routine that it shortens and takes the same stack
+// arguments. It makes every check first. On any doubt it has changed nothing and
+// falls through to the routine. Builds with -O0 or with telemetry have only the
+// routines, so both forms of one program can be compared.
+module codegen.heap
+
+import runtime.host as host
+
+const AX: Int = 0
+const CX: Int = 1
+const DX: Int = 2
+const SP: Int = 4
+const SI: Int = 6
+const DI: Int = 7
+const R8: Int = 8
+const R9: Int = 9
+const R10: Int = 10
+const R11: Int = 11
+
+const LOAD: Int = 0x8b
+const STORE: Int = 0x89
+const ADD: Int = 0x03
+const SUB: Int = 0x2b
+const COMPARE: Int = 0x3b
+const LEA: Int = 0x8d
+
+const BELOW: Int = 0x82
+const ABOVE_EQUAL: Int = 0x83
+const EQUAL: Int = 0x84
+const UNEQUAL: Int = 0x85
+const NOT_ABOVE: Int = 0x86
+const ABOVE: Int = 0x87
+const NOT_NEGATIVE: Int = 0x89
+const NOT_GREATER: Int = 0x8e
+
+// Offsets of runtime/heap.parts/spans.t4: the record of a span, then the book.
+const BASE: Int = 0
+const SLOT: Int = 8
+const LEAD: Int = 16
+const SCALE: Int = 24
+const FREE: Int = 32
+const USED: Int = 40
+const CARVED: Int = 48
+const BIN: Int = 64
+const KIND: Int = 72
+const STATE: Int = 80
+const TAKEN: Int = 0
+const GIVEN: Int = 8
+const LEVEL: Int = 16
+const CREST: Int = 24
+const CHOSEN: Int = 32
+const TOP: Int = 2952
+// The private words and links in front of a payload.
+const TOTAL: Int = -32
+const FLAGS: Int = -24
+const OLDER: Int = -64
+const NEWER: Int = -56
+const TICKET: Int = -48
+// The root record of the memory domain, as in runtime/heap.parts/process.t4.
+// The upper halves of the flags of a state word.
+const CLAIMED: Int = -2147483648
+const REGION: Int = 1073741824
+const OCCUPIED: Int = 268435456
+const LIVE: Int = 136
+const LOGICAL: Int = 144
+const MAX_OWNERS: Int = 392
+const MAX_BYTES: Int = 400
+
+var misses: [32]Int
+var missed: Int
+
+func operand(reg: Int, base: Int, offset: Int) -> Int:
+    let short = offset >= -128 && offset < 128
+    var mode = 0x80
+    if short:
+        mode = 0x40
+    bin.byte0(mode | (reg & 7) << 3 | base & 7)
+    if base & 7 == SP:
+        bin.byte0(0x24)
+    if short:
+        return bin.byte0(offset)
+    return bin.word(offset)
+
+func memory(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.pair(0x48 | reg >> 3 << 2 | base >> 3, op)
+    return operand(reg, base, offset)
+
+func registers(op: Int, reg: Int, other: Int) -> Int:
+    bin.pair(0x48 | reg >> 3 << 2 | other >> 3, op)
+    return bin.byte0(0xc0 | (reg & 7) << 3 | other & 7)
+
+func global(op: Int, reg: Int, offset: Int) -> Int:
+    bin.triple(0x48 | reg >> 3 << 2, op, (reg & 7) << 3 | 5)
+    return links.data(offset)
+
+// Group one: add is operation 0, subtract is 5 and compare is 7.
+func constant(op: Int, reg: Int, n: Int) -> Int:
+    bin.triple(0x48 | reg >> 3, 0x81, 0xc0 | op << 3 | reg & 7)
+    return bin.word(n)
+
+func against(base: Int, offset: Int, n: Int) -> Int:
+    bin.pair(0x48 | base >> 3, 0x81)
+    operand(7, base, offset)
+    return bin.word(n)
+
+func wide(reg: Int, low_part: Int, high_part: Int) -> Int:
+    bin.pair(0x48 | reg >> 3, 0xb8 | reg & 7)
+    bin.word(low_part)
+    return bin.word(high_part)
+
+func step(base: Int, offset: Int, down: Bool) -> Int:
+    bin.pair(0x48 | base >> 3, 0xff)
+    if down:
+        return operand(1, base, offset)
+    return operand(0, base, offset)
+
+func shift(op: Int, reg: Int, n: Int) -> Int:
+    bin.triple(0x48 | reg >> 3, 0xc1, 0xc0 | op << 3 | reg & 7)
+    return bin.byte0(n)
+
+func ahead(condition: Int) -> Int:
+    bin.pair(0x0f, condition)
+    return bin.word(0)
+
+func here(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+func miss(condition: Int) -> Int:
+    misses[missed] = ahead(condition)
+    missed += 1
+    return missed
+
+func miss_empty(reg: Int) -> Int:
+    registers(0x85, reg, reg)
+    return miss(EQUAL)
+
+func finish(value: Bool) -> Int:
+    if value:
+        bin.byte0(0xb8)
+        bin.word(1)
+    bin.byte0(0xc3)
+    while missed > 0:
+        missed -= 1
+        here(misses[missed])
+    return bin.pos()
+
+// All comparisons of valid_process. Leaves the root in rsi.
+func process() -> Int:
+    bin.pair(0x8b, 0x05)
+    links.data(plan.cell(plan.PHASE))
+    bin.triple(0x83, 0xf8, 3)
+    miss(UNEQUAL)
+    global(LOAD, DX, plan.cell(plan.LIFECYCLE))
+    miss_empty(DX)
+    global(LOAD, SI, plan.cell(plan.ROOT))
+    miss_empty(SI)
+    against(DX, 0, 65539)
+    miss(UNEQUAL)
+    wide(AX, 2, 16384)
+    memory(COMPARE, AX, SI, 0)
+    miss(UNEQUAL)
+    bin.pair(0x83, 0x7e)
+    bin.pair(8, 2)
+    miss(UNEQUAL)
+    against(SI, 120, 1)
+    miss(UNEQUAL)
+    against(SI, 13016, 1)
+    miss(UNEQUAL)
+    wide(AX, 1, 1)
+    memory(COMPARE, AX, SI, 16)
+    miss(UNEQUAL)
+    memory(COMPARE, AX, SI, 11968)
+    miss(UNEQUAL)
+    memory(COMPARE, AX, SI, 13000)
+    miss(UNEQUAL)
+    memory(LEA, DX, AX, 1)
+    memory(COMPARE, DX, SI, 12992)
+    miss(UNEQUAL)
+    registers(0x01, AX, AX)
+    memory(COMPARE, AX, SI, 13008)
+    return miss(UNEQUAL)
+
+// rcx holds the payload size less one, at most 4095. Leaves the offset of the
+// class row in rax. Uses rdx and rcx.
+func class_row() -> Int:
+    bin.pair(0x31, 0xc0)
+    constant(7, CX, 16)
+    let smallest = ahead(BELOW)
+    bin.byte0(0x48)
+    bin.triple(0x0f, 0xbd, 0xc1)
+    registers(STORE, CX, DX)
+    bin.triple(0x8d, 0x48, 0xfe)
+    bin.triple(0x48, 0xd3, 0xea)
+    bin.triple(0x8d, 0x44, 0x82)
+    bin.byte0(-19)
+    here(smallest)
+    return shift(4, AX, 6)
+
+// The slot is taken from the current span of the class. A slot is zero except for
+// its first word, so the value needs no clearing.
+func take(flags: Int, linked: Bool) -> Int:
+    memory(LOAD, CX, SP, 8)
+    constant(5, CX, 17)
+    miss(BELOW)
+    constant(7, CX, 4095)
+    miss(ABOVE)
+    memory(LEA, R10, CX, 1)
+    if flags & CLAIMED != 0:
+        process()
+        memory(LOAD, R9, SI, LIVE)
+        memory(COMPARE, R9, SI, MAX_OWNERS)
+        miss(ABOVE_EQUAL)
+        memory(LOAD, R8, SI, LOGICAL)
+        memory(LOAD, AX, SI, MAX_BYTES)
+        registers(0x29, R8, AX)
+        registers(0x39, AX, R10)
+        miss(ABOVE)
+    class_row()
+    global(LOAD, R11, plan.cell(plan.BOOK))
+    miss_empty(R11)
+    registers(STORE, R11, DI)
+    registers(0x01, AX, DI)
+    var chosen = CHOSEN
+    if linked:
+        chosen += 8
+    memory(LOAD, DX, DI, chosen)
+    miss_empty(DX)
+    memory(LOAD, CX, DX, FREE)
+    miss_empty(CX)
+    if linked:
+        global(LOAD, AX, plan.cell(plan.REGION_TICKET))
+        constant(0, AX, 1)
+        miss(EQUAL)
+        global(STORE, AX, plan.cell(plan.REGION_TICKET))
+        memory(STORE, AX, CX, TICKET)
+        global(LOAD, AX, plan.cell(plan.REGION_HEAD))
+        memory(STORE, AX, CX, OLDER)
+        registers(0x85, AX, AX)
+        let first = ahead(EQUAL)
+        memory(STORE, CX, AX, NEWER)
+        here(first)
+        global(STORE, CX, plan.cell(plan.REGION_HEAD))
+    memory(LOAD, AX, CX, TOTAL)
+    memory(STORE, AX, DX, FREE)
+    step(DX, USED, false)
+    memory(LEA, AX, R10, 16)
+    memory(STORE, AX, CX, TOTAL)
+    wide(AX, 0, flags | OCCUPIED)
+    memory(STORE, AX, CX, FLAGS)
+    if flags & CLAIMED != 0:
+        charge()
+    memory(LEA, AX, CX, -16)
+    return finish(false)
+
+// Count one more owner of r10 bytes in the root, the book in r11 and the row in rdi.
+func charge() -> Int:
+    step(SI, LIVE, false)
+    registers(0x01, R10, R8)
+    memory(STORE, R8, SI, LOGICAL)
+    memory(COMPARE, R8, R11, TOP)
+    let under = ahead(NOT_ABOVE)
+    memory(STORE, R8, R11, TOP)
+    here(under)
+    step(DI, TAKEN, false)
+    memory(LOAD, AX, DI, LEVEL)
+    registers(0x01, R10, AX)
+    memory(STORE, AX, DI, LEVEL)
+    memory(COMPARE, AX, DI, CREST)
+    let flat = ahead(NOT_GREATER)
+    memory(STORE, AX, DI, CREST)
+    return here(flat)
+
+// Find the slot of the payload in rcx through the page map. Only then read its
+// private words. Leaves the span in rdx.
+func slot() -> Int:
+    registers(STORE, CX, AX)
+    shift(5, AX, 32)
+    constant(7, AX, 32767)
+    miss(ABOVE)
+    global(LOAD, DI, plan.cell(plan.MAP))
+    miss_empty(DI)
+    bin.pair(0x48, LOAD)
+    bin.pair(0x3c, 0xc7)
+    miss_empty(DI)
+    bin.pair(STORE, 0xc8)
+    bin.triple(0xc1, 0xe8, 16)
+    bin.pair(0x48, LOAD)
+    bin.pair(0x14, 0xc7)
+    miss_empty(DX)
+    registers(STORE, CX, AX)
+    memory(SUB, AX, DX, LEAD)
+    memory(SUB, AX, DX, BASE)
+    registers(STORE, AX, DI)
+    bin.byte0(0x48)
+    bin.pair(0x0f, 0xaf)
+    operand(DI, DX, SCALE)
+    shift(5, DI, 36)
+    memory(COMPARE, DI, DX, CARVED)
+    miss(ABOVE_EQUAL)
+    bin.byte0(0x48)
+    bin.pair(0x0f, 0xaf)
+    operand(DI, DX, SLOT)
+    registers(0x39, AX, DI)
+    return miss(UNEQUAL)
+
+// Clear rcx bytes at rdi, a multiple of 16 at an aligned address.
+func clear(large: Bool) -> Int:
+    var big = 0
+    if !large && !host.no_sse():
+        constant(7, CX, 512)
+        big = ahead(ABOVE)
+        bin.triple(0x0f, 0x57, 0xc0)
+        registers(0x01, DI, CX)
+        let again = bin.pos()
+        bin.triple(0x0f, 0x29, 0x07)
+        bin.triple(0x48, 0x83, 0xc7)
+        bin.byte0(16)
+        registers(0x39, CX, DI)
+        bin.pair(0x72, again - bin.pos() - 2)
+        bin.byte0(0xe9)
+        let done = bin.word(0)
+        here(big)
+        big = done
+    shift(5, CX, 3)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0xf3, 0x48, 0xab)
+    if big != 0:
+        here(big)
+    return bin.pos()
+
+// A release and a retirement differ only in the source of address and size. The
+// state must be exactly a private or a claimed block, perhaps in a region: every
+// share, loan, token and imported block belongs to the routine.
+func give(retiring: Bool) -> Int:
+    if retiring:
+        memory(LOAD, AX, SP, 8)
+        memory(LOAD, CX, AX, 0)
+        registers(0x85, CX, CX)
+        let filled = ahead(UNEQUAL)
+        bin.byte0(0xb8)
+        bin.word(1)
+        bin.byte0(0xc3)
+        here(filled)
+        constant(0, CX, 8)
+    else:
+        memory(LOAD, CX, SP, 16)
+    slot()
+    if retiring:
+        memory(LOAD, R10, CX, TOTAL)
+        constant(5, R10, 16)
+        miss(BELOW)
+    else:
+        memory(LOAD, R10, SP, 8)
+        memory(LEA, AX, R10, 16)
+        memory(COMPARE, AX, CX, TOTAL)
+        miss(UNEQUAL)
+    memory(LOAD, R9, CX, FLAGS)
+    wide(AX, -1, ~(CLAIMED | REGION))
+    registers(0x21, R9, AX)
+    wide(R8, 0, OCCUPIED)
+    registers(0x39, R8, AX)
+    miss(UNEQUAL)
+    against(DX, BIN, 32)
+    miss(ABOVE)
+    against(DX, STATE, 1)
+    let current = ahead(EQUAL)
+    against(DX, STATE, 2)
+    miss(UNEQUAL)
+    against(DX, USED, 1)
+    miss(EQUAL)
+    here(current)
+    // The root stays zero for a block without a claim.
+    bin.pair(0x31, 0xf6)
+    registers(0x85, R9, R9)
+    let private0 = ahead(NOT_NEGATIVE)
+    global(LOAD, SI, plan.cell(plan.ROOT))
+    miss_empty(SI)
+    memory(LOAD, R8, SI, LIVE)
+    miss_empty(R8)
+    memory(LOAD, R11, SI, LOGICAL)
+    registers(0x39, R10, R11)
+    miss(BELOW)
+    here(private0)
+    unlink()
+    if retiring:
+        memory(LOAD, AX, SP, 8)
+        bin.pair(0x31, 0xff)
+        memory(STORE, DI, AX, 0)
+    registers(STORE, CX, R8)
+    registers(STORE, DX, R9)
+    registers(0x85, SI, SI)
+    let uncounted = ahead(EQUAL)
+    step(SI, LIVE, true)
+    registers(0x29, R10, R11)
+    memory(STORE, R11, SI, LOGICAL)
+    memory(LEA, CX, R10, -1)
+    class_row()
+    global(ADD, AX, plan.cell(plan.BOOK))
+    step(AX, GIVEN, false)
+    memory(0x29, R10, AX, LEVEL)
+    here(uncounted)
+    registers(STORE, R8, DI)
+    memory(SUB, DI, R9, LEAD)
+    memory(LOAD, CX, R9, SLOT)
+    clear(false)
+    memory(LOAD, AX, R9, FREE)
+    memory(STORE, AX, R8, TOTAL)
+    memory(STORE, R8, R9, FREE)
+    step(R9, USED, true)
+    return finish(true)
+
+// Take a linked block out of its region. The last check comes before any store.
+func unlink() -> Int:
+    against(DX, KIND, 0)
+    let plain = ahead(EQUAL)
+    against(CX, TICKET, 0)
+    let loose = ahead(EQUAL)
+    memory(LOAD, AX, CX, OLDER)
+    memory(LOAD, DI, CX, NEWER)
+    registers(0x85, DI, DI)
+    let inner = ahead(UNEQUAL)
+    global(COMPARE, CX, plan.cell(plan.REGION_HEAD))
+    miss(UNEQUAL)
+    global(STORE, AX, plan.cell(plan.REGION_HEAD))
+    bin.byte0(0xe9)
+    let joined = bin.word(0)
+    here(inner)
+    memory(STORE, AX, DI, OLDER)
+    here(joined)
+    registers(0x85, AX, AX)
+    let last = ahead(EQUAL)
+    memory(STORE, DI, AX, NEWER)
+    here(last)
+    here(loose)
+    return here(plain)
+
+func leave() -> Int:
+    memory(LOAD, AX, SP, 8)
+    global(COMPARE, AX, plan.cell(plan.REGION_TICKET))
+    miss(ABOVE)
+    global(LOAD, CX, plan.cell(plan.REGION_HEAD))
+    registers(0x85, CX, CX)
+    let empty = ahead(EQUAL)
+    memory(0x39, AX, CX, TICKET)
+    miss(ABOVE)
+    here(empty)
+    return finish(true)
+
+func wipe() -> Int:
+    memory(LOAD, DI, SP, 16)
+    memory(LOAD, CX, SP, 8)
+    registers(0x29, DI, CX)
+    clear(true)
+    return finish(true)
+
+pub func shorten(id: Int) -> Int:
+    if !plan.process_heap() || host.large_model():
+        return 0
+    missed = 0
+    if id == plan.quick(plan.WIPE):
+        return wipe()
+    // A count of every heap event and a plain build use the Tetra code alone.
+    if !host.optimize() || plan.flush() != 0:
+        return 0
+    if id == plan.quick(plan.ACQUIRE):
+        return take(CLAIMED, false)
+    if id == plan.quick(plan.PROCESS_ACQUIRE):
+        return take(CLAIMED | REGION, false)
+    if id == plan.quick(plan.REGION_ACQUIRE):
+        return take(CLAIMED | REGION, true)
+    if id == plan.quick(plan.OWNED):
+        return take(0, false)
+    if id == plan.quick(plan.RELEASE):
+        return give(false)
+    if id == plan.quick(plan.RETIRE):
+        return give(true)
+    if id == plan.quick(plan.REGION_LEAVE):
+        return leave()
+    return 0

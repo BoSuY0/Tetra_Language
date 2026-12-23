@@ -6,7 +6,7 @@ import frontend.interfaces as interfaces
 import frontend.lexer as lex
 import ir.code as ir
 import ir.members as members
-import opt.callback_cells as cells
+import opt.callback_cells as callback_cells
 import opt.lifetime as lifetime
 import opt.snapshots as snapshots
 import opt.stack as stack
@@ -64,6 +64,85 @@ var leave_id: Int
 var reporter: Int
 var operations: [20]Int
 var binding: Int
+
+// Names of the provider that the native fast paths of codegen.heap need: the
+// routines they stand in front of and the variables they read.
+pub const ACQUIRE: Int = 0
+pub const PROCESS_ACQUIRE: Int = 1
+pub const REGION_ACQUIRE: Int = 2
+pub const RELEASE: Int = 3
+pub const RETIRE: Int = 4
+pub const REGION_LEAVE: Int = 5
+pub const WIPE: Int = 6
+pub const OWNED: Int = 7
+pub const PHASE: Int = 0
+pub const LIFECYCLE: Int = 1
+pub const ROOT: Int = 2
+pub const MAP: Int = 3
+pub const BOOK: Int = 4
+pub const REGION_HEAD: Int = 5
+pub const REGION_TICKET: Int = 6
+var quick_ids: [8]Int
+var cells: [7]Int
+
+pub func quick(i: Int) -> Int:
+    return quick_ids[i]
+
+pub func cell(i: Int) -> Int:
+    return cells[i]
+
+func routine_name(i: Int) -> String:
+    match i:
+    case 0:
+        return "acquire"
+    case 1:
+        return "process_acquire"
+    case 2:
+        return "region_acquire"
+    case 3:
+        return "release"
+    case 4:
+        return "retire"
+    case 5:
+        return "region_leave"
+    case 6:
+        return "wipe"
+    case _:
+        return "owned"
+
+func cell_name(i: Int) -> String:
+    match i:
+    case 0:
+        return "phase"
+    case 1:
+        return "lifecycle"
+    case 2:
+        return "root"
+    case 3:
+        return "map"
+    case 4:
+        return "book"
+    case 5:
+        return "region_head"
+    case _:
+        return "region_ticket"
+
+func find(unit: Int, kind: Int, name: borrow String) -> Int
+uses io:
+    var id = sym.count()
+    while id > 0 && sym.owner(id) == unit:
+        if sym.kind(id) == kind && lex.eq(sym.token(id), name):
+            return id
+        id -= 1
+    return host.fail("allocator entry missing")
+
+func bind_quick(unit: Int) -> Int
+uses io:
+    for i in 0..<8:
+        quick_ids[i] = find(unit, 3, routine_name(i))
+    for i in 0..<7:
+        cells[i] = sym.value(find(unit, 2, cell_name(i)))
+    return unit
 
 pub func process_pair() -> Int:
     return binding
@@ -202,7 +281,7 @@ uses io:
     cache_lines = execution
     if !host.check_only() && !host.tsir():
         snapshots.place()
-        cells.place()
+        callback_cells.place()
         serial = lifetime.sequential()
         byte_scopes = lifetime.analyze(serial && host.managed_memory())
     if !host.native_scalars() || host.object():
@@ -320,6 +399,7 @@ uses io:
 pub func bind(unit: Int) -> Int
 uses io:
     if process_heap():
+        bind_quick(unit)
         bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())
     if interfaces.memory():
         if !process_heap():
@@ -349,10 +429,12 @@ uses io:
             shutdown_id = root(unit, "stop_process")
             acquire_id = root(unit, "acquire")
             if extended:
-                extended_id = root(unit, "region_acquire")
                 if nested:
+                    extended_id = root(unit, "region_acquire")
                     region_mark = root(unit, "region_mark")
                     region_leave = root(unit, "region_leave")
+                else:
+                    extended_id = root(unit, "process_acquire")
         if pooled && (acquire_id == 0 || boxes || closures):
             owned_id = root(unit, "owned")
         release_id = root(unit, "release")

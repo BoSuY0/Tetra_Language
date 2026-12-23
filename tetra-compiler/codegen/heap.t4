@@ -16,7 +16,7 @@ pub func scope(local: Bool) -> Bool:
 
 func lock() -> Int:
     if plan.sequential():
-        return 0
+        return bin.pos()
     let loop = bin.pos()
     bin.byte0(0xb8)
     bin.word(1)
@@ -26,6 +26,13 @@ func lock() -> Int:
     bin.pair(0x74, 4)
     bin.pair(0xf3, 0x90)
     return bin.pair(0xeb, loop - bin.pos() - 2)
+
+func unlock() -> Int:
+    if plan.sequential():
+        return bin.pos()
+    bin.pair(0x31, 0xd2)
+    bin.pair(0x89, 0x15)
+    return links.data(sym.storage())
 
 pub func call(id: Int, n: Int, fail: Int) -> Int:
     if id == 0:
@@ -37,10 +44,7 @@ pub func call(id: Int, n: Int, fail: Int) -> Int:
     if n != 0:
         bin.triple(0x48, 0x83, 0xc4)
         bin.byte0(n * 8)
-    if !plan.sequential():
-        bin.pair(0x31, 0xd2)
-        bin.pair(0x89, 0x15)
-        links.data(sym.storage())
+    unlock()
     return id
 
 pub func invoke(id: Int, n: Int, fail: Int) -> Int:
@@ -79,11 +83,16 @@ pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
 
 // On a normal exit, keep the program's status across provider teardown.
 // Failure during startup or teardown is never a successful application exit.
+// A thread of an open scope can still run. The lock keeps it out of the heap
+// until every check and unmapping of the teardown is done.
 pub func lifecycle(id: Int) -> Int:
     if id == 0:
         return bin.pos()
-    bin.pair(0x50, 0xe8)
+    bin.byte0(0x50)
+    lock()
+    bin.byte0(0xe8)
     links.fix(sym.value(id))
+    unlock()
     bin.triple(0x48, 0x85, 0xc0)
     bin.pair(0x75, 12)
     bin.byte0(0xbf)

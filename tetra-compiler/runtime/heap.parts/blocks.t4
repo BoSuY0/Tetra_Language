@@ -1,0 +1,367 @@
+// Blocks inside the spans. Two private words and the two words of the slice
+// descriptor lie in front of every payload:
+//   data - 32: total bytes with the descriptor, or the next free slot
+//   data - 16: element count and data pointer
+// The second private word is zero in a free slot. Otherwise its top bits hold the
+// flags below and its low bits count extra, compiler-proved descriptor owners, or
+// it names the export record. A free slot is zero except for its first word, so
+// a new value needs no clearing and a second release finds no live block.
+module runtime.heap
+
+const BLOCK: usize = 32usize
+const SHARES: usize = 4095usize
+// Slots of kind one and all payloads above 3584 bytes have room for region links.
+const LINKS: usize = 64usize
+
+const CLAIMED: usize = 0usize
+const REGION: usize = 1usize
+const WIDE: usize = 2usize
+const OCCUPIED: usize = 3usize
+const EXPORTED: usize = 4usize
+const LENT: usize = 5usize
+
+func flag(index: usize) -> usize:
+    return ~(~0usize >> 1usize) >> index
+
+func has(state: usize, index: usize) -> Bool:
+    return state & flag(index) != 0usize
+
+func state_of(at: usize) -> usize
+uses mem:
+    return word(at, 1isize)
+
+func mark_state(at: usize, state: usize) -> Int
+uses mem:
+    return set(at, 1isize, state)
+
+// Every range is a multiple of 16 bytes, so it holds an even count of words.
+func clear_words(start: usize, stop: usize) -> Int
+uses mem:
+    unsafe:
+        let words = start as *mut usize
+        var i = 0isize
+        let count = ((stop - start) / sizeof(usize)) as isize
+        while i < count:
+            words.offset(i).write(0usize)
+            words.offset(i + 1isize).write(0usize)
+            i += 2isize
+    return 1
+
+// Clear whole words. Machine code replaces this body on x64. A target with small
+// words asks the system for zero pages, which costs less than its long loop.
+func wipe(start: usize, stop: usize) -> Int
+uses io, mem:
+    let first = (start + PAGE - 1usize) & ~(PAGE - 1usize)
+    let last = stop & ~(PAGE - 1usize)
+    if sizeof(usize) as Int == 4 && first < last &&
+       core.heap_syscall(28, first, last - first, 4) == 0i64:
+        clear_words(start, first)
+        return clear_words(last, stop)
+    return clear_words(start, stop)
+
+// Exported physical blocks honor the v2 usable-size promise. Keep the
+// logical size separate so a native slice never exposes class slack.
+func usable_bytes(n: usize) -> usize:
+    if n == 0usize:
+        return 0usize
+    if n > 32768usize:
+        return (n + 15usize) & ~15usize
+    return capacity(size_class(n))
+
+func payload(total: usize) -> usize:
+    if total < 16usize:
+        return 0usize
+    return total - 16usize
+
+func occupy(data: usize, total: usize) -> usize
+uses mem:
+    set(data - BLOCK, 0isize, total)
+    mark_state(data - BLOCK, flag(OCCUPIED))
+    core.heap_event(1, total)
+    return data - 16usize
+
+// A block above 32 KiB has a mapping of its own. Its units decide which kept
+// mapping can serve it.
+func single(total: usize) -> usize
+uses io, mem:
+    let n = payload(total)
+    if n > (~0usize >> 1usize) - 2usize * UNIT || !open_map():
+        return 0usize
+    let extent = (LINKS + usable_bytes(n) + UNIT - 1usize) & ~(UNIT - 1usize)
+    var span = 0usize
+    var i = note(KEPT) as Int
+    while i > 0 && span == 0usize:
+        i -= 1
+        let item = note(RING + i)
+        if item & WHOLE == WHOLE && word(item & ~WHOLE, BIN) == 45usize &&
+           word(item & ~WHOLE, EXTENT) == extent:
+            span = forget(i) & ~WHOLE
+    if span == 0usize:
+        span = open_span(extent)
+        if span == 0usize:
+            return 0usize
+        set(span, SLOT, extent)
+        set(span, LEAD, LINKS)
+        set(span, CARVED, 1usize)
+        set(span, LIMIT, 1usize)
+        set(span, BIN, 45usize)
+        set(span, KIND, 1usize)
+    set(span, USED, 1usize)
+    set(span, STATE, SINGLE)
+    return occupy(word(span, BASE) + LINKS, total)
+
+func lowest(mask: usize) -> usize:
+    var i = 0usize
+    while mask >> i & 1usize == 0usize:
+        i += 1usize
+    return i
+
+func pick(span: usize) -> usize
+uses mem:
+    let hot = word(span, HOT)
+    let cold = word(span, COLD)
+    var index = word(span, CARVED)
+    if hot != 0usize:
+        index = lowest(hot)
+        set(span, HOT, hot & ~(1usize << index))
+        forget_item(span | index)
+    else if cold != 0usize:
+        index = lowest(cold)
+        set(span, COLD, cold & ~(1usize << index))
+    else:
+        set(span, CARVED, index + 1usize)
+    return slot_data(span, index)
+
+// Return the address of the descriptor, never of an unchecked size. Kind one
+// reserves the region links in front of the private words.
+func reserve(total: usize, kind: usize) -> usize
+uses io, mem:
+    let class_id = size_class(payload(total))
+    if class_id == 45:
+        return single(total)
+    let bin = bin_of(class_id)
+    var linked = kind
+    if bin >= 32:
+        linked = 1usize
+    let span = supply(bin, linked)
+    if span == 0usize:
+        return 0usize
+    var data = word(span, FREE)
+    if paged(bin):
+        data = pick(span)
+    else:
+        set(span, FREE, word(data - BLOCK, 0isize))
+    set(span, USED, word(span, USED) + 1usize)
+    return occupy(data, total)
+
+pub func owned(bytes: usize) -> usize
+uses io, mem:
+    return reserve(bytes, 0usize)
+
+// Give an unlinked slot back after all checks. The next owner of these bytes
+// finds zeros, whatever their class was.
+func recycle(span: usize, data: usize, total: usize) -> Bool
+uses io, mem:
+    // At the end of the program a running thread can still use this memory. It
+    // stays as it is until the process ends, but no routine accepts it again.
+    if deserted:
+        return mark_state(data - BLOCK, 0usize) != 0
+    let lead = word(span, LEAD)
+    let base = word(span, BASE)
+    let bin = word(span, BIN) as Int
+    var stop = data - lead + word(span, SLOT)
+    if bin == 45:
+        stop = data + usable_bytes(total - 16usize)
+        set(span, USED, 0usize)
+        if word(span, EXTENT) > LARGEST_KEPT:
+            mark_state(data - BLOCK, 0usize)
+            return close_span(span)
+        wipe(base, (stop + 15usize) & ~15usize)
+        set(span, STATE, IDLE)
+        return keep(span | WHOLE)
+    wipe(data - lead, stop)
+    let live = word(span, USED) - 1usize
+    set(span, USED, live)
+    let state = word(span, STATE)
+    if state == FULL:
+        enlist(span)
+    if paged(bin):
+        let index = slot_index(span, data - lead - base)
+        set(span, HOT, word(span, HOT) | 1usize << index)
+        return keep(span | index)
+    set(data - BLOCK, 0isize, word(span, FREE))
+    set(span, FREE, data)
+    if live != 0usize || state == CURRENT:
+        return true
+    delist(span)
+    set(span, STATE, IDLE)
+    return keep(span | WHOLE)
+
+// An exact payload start that this heap carved, or zero. The result is the
+// address of the private words. No byte in front of any other pointer is read.
+func lookup(data: usize) -> usize
+uses mem:
+    let span = span_of(data)
+    if span == 0usize:
+        return 0usize
+    let distance = data - word(span, LEAD) - word(span, BASE)
+    let index = slot_index(span, distance)
+    if index >= word(span, CARVED) || index * word(span, SLOT) != distance ||
+       !has(state_of(data - BLOCK), OCCUPIED):
+        return 0usize
+    return data - BLOCK
+
+// The live block around an address: its data and logical size. Bounds stay
+// exact, because the slot can be larger than its value.
+func covers(probe0: usize, start: usize, bytes: usize) -> Bool
+uses mem:
+    let span = span_of(probe0)
+    if span == 0usize:
+        return false
+    let index = slot_index(span, probe0 - word(span, BASE))
+    if index >= word(span, CARVED):
+        return false
+    let data = slot_data(span, index)
+    if !has(state_of(data - BLOCK), OCCUPIED) || start < data:
+        return false
+    let extent = word(data - BLOCK, 0isize) - 16usize
+    return bytes <= extent && start - data <= extent - bytes
+
+// A shared pointer may refer to an interior word. Verify the whole range
+// against one live payload, excluding the allocator and descriptor headers.
+// An empty range can end one past a payload that fills its slot.
+pub func contains(start: usize, bytes: usize) -> Int
+uses mem:
+    if covers(start, start, bytes) || bytes == 0usize && start != 0usize &&
+       covers(start - 1usize, start, 0usize):
+        return 1
+    return 0
+
+// A displaced pointer must stay within its original payload, even if
+// another live allocation happens to contain its destination. A zero-width
+// access permits a one-past result; a load or store always checks its width.
+pub func locate(start: usize, bytes: usize, delta: isize) -> usize
+uses mem:
+    if delta < 0isize:
+        let back = 0usize - (delta as usize)
+        if back > start || contains(start - back, back) == 0:
+            return 0usize
+        return start - back
+    let distance = delta as usize
+    if distance + bytes < distance || contains(start, distance + bytes) == 0:
+        return 0usize
+    return start + distance
+
+// Neither a scope loan nor a pending ABI handoff may be destroyed by a local
+// release. The event before the wipe checks the totals of the domain.
+pub func release(data: usize, bytes: usize) -> Int
+uses io, mem:
+    return dismiss(data, bytes)
+
+func dismiss(data: usize, bytes: usize) -> Int
+uses io, mem:
+    let at = lookup(data)
+    if at == 0usize:
+        return 0
+    let total = word(at, 0isize)
+    let state = state_of(at)
+    if total != bytes + 16usize || has(state, LENT) || has(state, EXPORTED):
+        return 0
+    if state & SHARES != 0usize:
+        return mark_state(at, state - 1usize)
+    let span = span_of(data)
+    if has(state, REGION) && word(span, KIND) != 0usize &&
+       word(data - LINKS, 2isize) != 0usize:
+        if unlink_member(data) == 0:
+            return 0
+    let claimed = has(state, CLAIMED)
+    let wide = has(state, WIDE)
+    if claimed && wide:
+        core.owner_event(5, bytes)
+    else if claimed:
+        core.owner_event(1, bytes)
+    if !recycle(span, data, total):
+        return 0
+    if claimed && wide:
+        core.owner_event(6, bytes)
+    else if claimed:
+        core.owner_event(2, bytes)
+    core.heap_event(4, total)
+    return 1
+
+// An implicit value can be shared by several non-owning projections. Its
+// region outlives them all. The links lie outside the checked payload. An
+// earlier explicit retirement removes the block in O(1). A serial, rather than
+// a pointer, survives retirement of the saved head.
+func link_member(data: usize) -> Int
+uses mem:
+    region_ticket += 1usize
+    set(data - LINKS, 0isize, region_head)
+    set(data - LINKS, 1isize, 0usize)
+    set(data - LINKS, 2isize, region_ticket)
+    if region_head != 0usize:
+        set(region_head - LINKS, 1isize, data)
+    region_head = data
+    return 1
+
+func unlink_member(data: usize) -> Int
+uses mem:
+    let older = word(data - LINKS, 0isize)
+    let newer = word(data - LINKS, 1isize)
+    if newer == 0usize:
+        if region_head != data:
+            return 0
+        region_head = older
+    else:
+        set(newer - LINKS, 0isize, older)
+    if older != 0usize:
+        set(older - LINKS, 1isize, newer)
+    return 1
+
+pub func region_mark() -> usize:
+    return region_ticket
+
+// Loans, unbalanced shares and outstanding exported tokens cannot be destroyed
+// by a region exit.
+func release_member(data: usize) -> Bool
+uses io, mem:
+    let state = state_of(data - BLOCK)
+    let total = word(data - BLOCK, 0isize)
+    if total < 16usize || state & SHARES != 0usize || has(state, LENT) ||
+       has(state, EXPORTED):
+        return false
+    // The machine code in front of release always frees the memory.
+    if deserted:
+        return dismiss(data, total - 16usize) != 0
+    return release(data, total - 16usize) != 0
+
+pub func region_leave(mark: usize) -> Int
+uses io, mem:
+    if mark > region_ticket:
+        return 0
+    while region_head != 0usize:
+        let head = region_head
+        if word(head - LINKS, 2isize) <= mark:
+            break
+        if !release_member(head) || region_head == head:
+            return 0
+    return 1
+
+// Without nested scopes the process scope owns every region block. Such a block
+// has the flag but no links: find all of them once, at the end.
+func leave_process() -> Bool
+uses io, mem:
+    var chunk = chunks
+    while map != 0usize && chunk != 0usize:
+        var span = chunk + RECORD_BYTES
+        while span != chunk + word(chunk, 1isize):
+            var index = 0usize
+            while word(span, USED) != 0usize && index < word(span, CARVED):
+                let data = slot_data(span, index)
+                let state = state_of(data - BLOCK)
+                if has(state, OCCUPIED) && has(state, REGION) && !release_member(data):
+                    return false
+                index += 1usize
+            span += RECORD_BYTES
+        chunk = word(chunk, 0isize)
+    return true
