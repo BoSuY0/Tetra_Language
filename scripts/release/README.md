@@ -1,7 +1,7 @@
 # Release checks
 
 On Linux x86-64, run `bash scripts/release/gate.sh --phase9` to build the release
-bundles, install the Linux bundle outside the checkout, and run the six reference
+bundles, install the Linux bundle outside the checkout, and run the five reference
 projects. See the [portfolio prerequisites](portfolio/README.md).
 
 Run `bash scripts/release/gate.sh` to include the local Actor audit. The external

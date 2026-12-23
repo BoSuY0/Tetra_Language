@@ -1,7 +1,7 @@
 // Compile this file as a consumer of the package selected by the application lock.
 module replay_test
 
-import jobwire as events
+import cursor as events
 
 test "tenant replay isolation":
     let last = events.Cursor(tenant: 7, sequence: 3)

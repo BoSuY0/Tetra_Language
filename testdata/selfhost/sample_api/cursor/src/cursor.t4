@@ -1,0 +1,15 @@
+module cursor
+
+// A cursor identifies one event of one tenant.
+pub struct Cursor:
+    pub tenant: Int
+    pub sequence: Int
+
+pub const MAX_REPLAY: Int = 128
+
+pub func valid(cursor: Cursor) -> Bool:
+    return cursor.tenant > 0 && cursor.sequence >= 0
+
+pub func follows(previous: Cursor, event: Cursor) -> Bool:
+    return valid(previous) && event.tenant == previous.tenant &&
+        event.sequence > previous.sequence && event.sequence - previous.sequence == 1

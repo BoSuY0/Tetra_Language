@@ -1347,7 +1347,7 @@
       "coverage, internal per-server UTC-second Date cache evidence, and Linux ",
       "netrt.Writev/netrt.Sendfile helper evidence through ",
       "tetra.stdlib.http_json.production_stack.v1; P19.3 PostgreSQL source-first and local ",
-      "SCRAM evidence covers lib.core.postgres source rows for DB single query, DB multiple ",
+      "SCRAM evidence covers local source rows for DB single query, DB multiple ",
       "queries, DB updates, and DB fortunes plus internal runtime startup/SCRAM, prepared ",
       "statements, binary int4 helpers, pooling/backpressure, borrowed DataRow decode, and ",
       "checked local SCRAM benchmark reports through ",

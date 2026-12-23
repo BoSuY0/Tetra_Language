@@ -2,6 +2,7 @@
 // compare a clean check, executable bytes, exit status and one real focused test.
 module backend_workspace
 
+import backend_sample as app
 import backend_tool as t
 import driver.content as content
 import driver.paths as paths
@@ -16,7 +17,6 @@ import runtime.stream as stream
 
 var checker: Int
 var selected_compiler: Int
-var generator: Int
 var source: Int
 var proofs: Int
 var objects: Int
@@ -41,21 +41,24 @@ uses io:
         str.emit(text)
     return paths.install(paths.join(source, name), -1, str.text(text))
 
-func copy_api(base: Int, prefix: Int, level: Int) -> Int
+// Every package of the sample application is an input of the workspace.
+func copy_sample(base: Int, prefix: Int, level: Int) -> Int
 uses io:
     let fd = files.directory(-100, str.text(base), false)
-    t.require(fd >= 0, "missing reference service")
+    t.require(fd >= 0, "missing sample application")
     defer:
         files.close(fd)
     entries.start(level)
     while entries.advance(fd, level):
         let name = str.intern(entries.name(level))
         let path = paths.join(base, name)
-        let file = paths.join(prefix, name)
+        var file = name
+        if prefix != 0:
+            file = paths.join(prefix, name)
         if entries.kind(level) == 4:
-            copy_api(path, file, level + 1)
+            copy_sample(path, file, level + 1)
         else:
-            t.require(entries.kind(level) == 8, "unexpected API input type")
+            t.require(entries.kind(level) == 8, "unexpected sample input type")
             fixture(file, paths.read(path), false)
     return 0
 
@@ -101,9 +104,9 @@ uses io:
     source = t.path_in("source")
     proofs = t.path_in("proofs")
     objects = t.path_in("objects")
-    entry[0] = str.literal("api/main.t4")
-    entry[1] = str.literal("api/front.t4")
-    copy_api(paths.child(t.repo(), "examples/services/tetra-api"), str.literal("api"), 0)
+    entry[0] = str.literal("api/src/main.t4")
+    entry[1] = str.literal("api/src/front.t4")
+    copy_sample(app.source(), 0, 0)
     for i in 0..<8:
         client(i)
     let hash = content.hash(bin.view())
@@ -117,7 +120,7 @@ uses io:
     t.log("total lines", lines)
     t.log("synthetic lines", synthetic)
     t.require(synthetic == 51424, "workload changed")
-    t.require(units == 40 && lines == 52097, "fixture changed")
+    t.require(units == 50 && lines == 52671, "fixture changed")
     return t.enter(source)
 
 func checked(label: borrow String, count: Int, legacy: Bool) -> Int
@@ -349,23 +352,20 @@ uses io, link:
     var a = t.command(t.path_in("incremental"))
     var b = t.command(t.path_in("clean"))
     let output = t.run(a, expected)
-    return t.require(output == t.run(b, expected), "different generated adapter behavior")
+    return t.require(output == t.run(b, expected), "different decoder behavior")
 
 func boundary() -> Int
 uses io, link:
     // The repository probe returns 5 if the decoder accepts five copies.
-    let main_file = "source/api/main.t4"
+    let main_file = "source/api/src/main.t4"
     t.write(main_file, t.replace(t.read(main_file), "func main()", str.literal("func ordinary()")))
     let probe = paths.child(t.repo(), "testdata/selfhost/backend_cases/records.t4")
-    t.write("source/api/main.parts/probe.t4", paths.read(probe))
+    t.write("source/api/src/main.parts/probe.t4", paths.read(probe))
     record_pair(0)
-    let schema = "source/api/api.schema"
-    let next = t.replace(t.read(schema), "copies int 1 4", str.literal("copies int 1 5"))
-    t.write(schema, next)
-    var cmd = t.command(generator)
-    t.write("source/api/main.parts/records.t4", t.feed(cmd, next, 0))
+    let records = "source/api/src/main.parts/records.t4"
+    t.write(records, t.replace(t.read(records), "2, 1, 4, false", str.literal("2, 1, 5, false")))
     record_pair(5)
-    print("PASS generated adapter: clean and incremental reject five copies, then accept five\n")
+    print("PASS record decoder: clean and incremental reject five copies, then accept five\n")
     return 0
 
 func controls() -> Int
@@ -376,12 +376,9 @@ uses io, link:
     let next = t.replace(t.read(schema), "128", str.literal("129"))
     t.write(schema, next)
     checked("schema us", 10, false)
-    var cmd = t.command(generator)
-    let data = t.feed(cmd, next, 0)
-    let file = "source/api/main.parts/records.t4"
-    t.require(data != 0 && data != t.read(file), "schema did not affect code")
-    t.write(file, data)
-    checked("regeneration us", 1, false)
+    let file = "source/api/src/main.parts/records.t4"
+    t.write(file, t.replace(t.read(file), "128", str.literal("129")))
+    checked("decoder us", 1, false)
     clean(0, 0)
     matched(0)
     t.require(original != content.file(t.path_in("incremental")).hash, "unchanged service")
@@ -457,12 +454,11 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    t.open("workload", 4)
+    t.open("workload", 3)
     defer:
         t.close()
     checker = t.parameter(2)
     selected_compiler = t.cc()
-    generator = t.parameter(3)
     generate()
     let saved = t.read("source/client0/rates.t4")
     measure(saved)

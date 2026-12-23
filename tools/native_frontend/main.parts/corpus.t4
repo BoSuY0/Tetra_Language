@@ -70,7 +70,7 @@ func count() -> Int:
     if encoding == MEMORY:
         return 2
     if encoding > 0:
-        if encoding == HTML || encoding == CAPSULE || encoding == BROKER || encoding == MANIFEST:
+        if encoding == CAPSULE || encoding == BROKER || encoding == MANIFEST:
             return 4
         return 5
     if actor_target == FRAME:

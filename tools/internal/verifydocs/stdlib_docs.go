@@ -110,9 +110,6 @@ func stableModuleExamplePath(moduleName string) string {
 	case "codec",
 		"tls":
 		return filepath.FromSlash("examples/cli/stdlib/https_json_client.tetra")
-	case "client",
-		"pool":
-		return filepath.FromSlash("examples/cli/stdlib/https_json_server.tetra")
 	case "stream":
 		return filepath.FromSlash("examples/cli/stdlib/json_stream.tetra")
 	case "real":
@@ -135,7 +132,6 @@ func stableModuleExamplePath(moduleName string) string {
 		"trigonometry",
 		"poll",
 		"argv",
-		"scram",
 		"decimal_float",
 		"utf8",
 		"futex_sys",
@@ -197,7 +193,7 @@ func stableModuleExamplePath(moduleName string) string {
 		"surface_render_domain", "surface_renderer", "surface_text_frame",
 		"text_document_v1", "text_editor", "text_history_v1", "text_snapshot_v1":
 		return filepath.FromSlash("examples/cli/core/surface/core_surface2_smoke.tetra")
-	case "postgres", "sync", "testing":
+	case "sync", "testing":
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/cli/core/runtime/core_%s_smoke.tetra", moduleName),
 		)
@@ -376,9 +372,6 @@ func stableNestedModuleForRelPath(rel string) (string, bool) {
 		"net/socket.tetra",
 		"os/argv.tetra",
 		"os/environment.tetra",
-		"postgres/client.tetra",
-		"postgres/pool.tetra",
-		"postgres/scram.tetra",
 		"process/capture.tetra",
 		"string/decimal_float.tetra",
 		"string/utf8.tetra",

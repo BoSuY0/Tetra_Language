@@ -46,7 +46,8 @@ func methods(file *f.FileAST) ([]method, error) {
 			}
 			if p.Type.Name == "Int" {
 				value := add(p.Name)
-				local := fmt.Sprintf("value%d", len(m.words))
+				// Every method shares one dispatch function, where a local name is unique.
+				local := fmt.Sprintf("value%d_%d", len(out)+1, len(m.words))
 				m.guards = append(m.guards, "let "+local+" = "+value)
 				for _, b := range p.Type.Where {
 					n := fmt.Sprint(b.Magnitude)
@@ -186,8 +187,8 @@ func dispatch(frame: inout wire.Buffer) -> Bool
 			fmt.Fprintf(&b, "        if %s:\n", strings.Join(m.bounds, " && "))
 			pad += "    "
 		}
-		fmt.Fprintf(&b, "%slet result = app.%s(%s)\n", pad, m.fn.Name, strings.Join(m.args, ", "))
-		b.WriteString(pad + "return mesh.result(frame, result)\n")
+		fmt.Fprintf(&b, "%sreturn mesh.result(frame, app.%s(%s))\n",
+			pad, m.fn.Name, strings.Join(m.args, ", "))
 	}
 	b.WriteString("    return false\n\n")
 	if local {

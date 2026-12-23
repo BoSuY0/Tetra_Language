@@ -1,0 +1,5 @@
+Order name text 1 128
+Order copies int 1 4
+Order note text? 0 96
+Event tenant int 1 2147483647
+Event sequence int 1 2147483647

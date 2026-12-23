@@ -1,0 +1,14 @@
+manifest "tetra.capsule.v1"
+capsule SampleMonitor:
+    id "tetra://apps/monitor"
+    version "1.0.0"
+    entry "src/monitor.t4"
+    source "src"
+    target "linux-x64"
+    permission "io"
+    permission "runtime"
+    permission "link"
+    dependency "tetra://libs/cursor" "^1.0.0" "../cursor"
+    dependency "tetra://libs/status" "^1.0.0" "../status"
+    allow:
+        ffi.allow("tetra://libs/status")

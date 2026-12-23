@@ -1,8 +1,0 @@
-manifest "tetra.capsule.v1"
-capsule JobCache:
-    id "tetra://libs/jobcache"
-    version "1.0.0"
-    source "src"
-    target "linux-x64"
-    permission "io"
-    dependency "tetra://libs/jobwire" "^1.0.0" "../jobwire"

@@ -4,7 +4,6 @@ module network
 import campaign as g
 import lib.core.http.encode as enc
 import lib.core.net.socket as net
-import lib.core.service.telemetry as tel
 import lib.core.wire as w
 import lib.sys.linux as linux
 import security_kit as kit
@@ -14,8 +13,6 @@ var scratch: w.Buffer
 func main() -> Int
 uses alloc, io, link, mem:
     scratch = w.allocate(65536)
-    if g.selected("pool"):
-        return fx.run_local(pool_suite)
     if g.selected("dns"):
         return g.perform(g.Target(
             name: "dns",
@@ -26,16 +23,6 @@ uses alloc, io, link, mem:
             build: dns_build,
             run: dns_run
         ))
-    if g.selected("values"):
-        return g.perform(g.Target(
-            name: "values",
-            streamed: false,
-            open: value_open,
-            close: value_close,
-            seed: value_seed,
-            build: value_build,
-            run: value_run
-        ))
     if g.selected("websocket"):
         return g.perform(g.Target(
             name: "websocket",
@@ -45,16 +32,6 @@ uses alloc, io, link, mem:
             seed: ws_seed,
             build: ws_build,
             run: ws_run
-        ))
-    if g.selected("jwt"):
-        return g.perform(g.Target(
-            name: "jwt",
-            streamed: false,
-            open: jwt_open,
-            close: jwt_close,
-            seed: jwt_seed,
-            build: jwt_build,
-            run: jwt_run
         ))
     if g.selected("tls"):
         return g.perform(g.Target(

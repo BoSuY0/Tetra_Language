@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Policy:
+    id "tetra://libs/policy"
+    version "1.0.0"
+    source "src"
+    target "linux-x64"
+    dependency "tetra://libs/cursor" "^1.0.0" "../cursor"

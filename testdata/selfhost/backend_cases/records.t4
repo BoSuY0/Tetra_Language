@@ -1,41 +1,39 @@
-// Linked with the application's handlers, replacing only its entry point.
+// Linked with the handlers of the sample application. Replaces its entry point.
 module main
 
-func echo(ctx: inout host.Context, value: Greeting) -> Int throws fault.Fault:
-    return try encode_Greeting(ctx.data, ctx.reply, value)
+func echo(ctx: inout Context, value: Order) -> Int throws rec.Fault:
+    return try encode_order(ctx.data, ctx.reply, value)
 
-func unavailable(ctx: inout host.Context, value: Greeting) -> Int throws fault.Fault:
-    throw fault.Fault.failed(fault.describe(fault.Operation.query, pool.EMPTY))
+func unavailable(ctx: inout Context, value: Order) -> Int throws rec.Fault:
+    throw rec.Fault.failed(rec.Issue(field: 0, cause: 503))
 
-func attempt(ctx: inout host.Context, body: borrow String, repo: Repository) -> fault.Outcome
-throws fault.Fault:
+func attempt(ctx: inout Context, body: borrow String, repo: Repository) -> Int throws rec.Fault:
     if !wire.put_text(ctx.data.input, 0, body):
-        throw fault.validation(0, rec.LIMIT)
+        throw rec.Fault.failed(rec.Issue(field: 0, cause: rec.LIMIT))
     ctx.bytes = body.len
-    let count = try greetings(ctx, repo)
-    return fault.success(count)
+    return try place(ctx, repo)
 
-func bad(ctx: inout host.Context, body: borrow String, field: Int, cause: Int) -> Bool:
+func bad(ctx: inout Context, body: borrow String, field: Int, cause: Int) -> Bool:
     let result = catch attempt(ctx, body, echo):
-        case fault.Fault.failed(issue):
-            fault.failure(issue)
-    return result.issue.field == field && result.issue.cause == cause
+        case rec.Fault.failed(issue):
+            0 - issue.field * 100000 + issue.cause
+    return result == 0 - field * 100000 + cause
 
 func main() -> Int
 uses io:
-    var ctx = host.start(srv.Request(slot: 0, id: 1u64, until: 0i64))
+    var ctx = start()
     defer:
-        host.close(ctx)
+        close(ctx)
     let body = "{\"name\":\"Ada\",\"copies\":2,\"note\":null}"
     let result = catch attempt(ctx, body, echo):
-        case fault.Fault.failed(issue):
-            fault.failure(issue)
-    if result.value != body.len || !wire.equals_text(ctx.reply, 0, body):
+        case rec.Fault.failed(issue):
+            -1
+    if result != body.len || !wire.equals_text(ctx.reply, 0, body):
         return 1
     let failed = catch attempt(ctx, body, unavailable):
-        case fault.Fault.failed(issue):
-            fault.failure(issue)
-    if fault.public_status(failed.issue) != 503:
+        case rec.Fault.failed(issue):
+            issue.cause
+    if failed != 503:
         return 2
     if !bad(ctx, "{\"name\":\"A\",\"copies\":2}", 3, rec.MISSING):
         return 3

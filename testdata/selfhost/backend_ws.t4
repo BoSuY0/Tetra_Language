@@ -1,15 +1,17 @@
-// Independent masked client against the composed service and live outbox.
+// Independent masked WebSocket client and a server-sent event reader against
+// the sample application.
 module backend_ws
 
 import backend_api as api
-import backend_fixture as fx
 import backend_process as service
-import driver.spelling as str
+import backend_sample as sample
+import backend_tool as t
 import lib.core.base64 as b64
 import lib.core.crypto.random as random
 import lib.core.http.message as msg
 import lib.core.http.session as http
 import lib.core.net.socket as net
+import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
 import link.image as bin
@@ -17,9 +19,7 @@ import link.image as bin
 extern "C":
     func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8
 
-const BODY: String = "{\"message\":\"private-ws-marker\",\"priority\":1}"
 var scratch: w.Buffer
-var job: Int
 
 func header(s: borrow net.TcpStream, expected: Int, accept: w.View) -> Bool
 uses io:
@@ -59,7 +59,7 @@ uses io:
             return seen == 7
     return false
 
-func upgrade(s: borrow net.TcpStream, tenant: Int, expected: Int, cursor: Int, mode: Int) -> Bool
+func upgrade(s: borrow net.TcpStream, expected: Int, mode: Int) -> Bool
 uses io, link:
     if s.status != 0 || random.fill_raw(w.write_ptr(scratch, 0, 16), 16) != 16:
         return false
@@ -80,11 +80,7 @@ uses io, link:
     if b64.encode(w.read_ptr(scratch, 80, 20), 20, w.write_ptr(scratch, 100, 28), 28) != 28:
         return false
     let mark = bin.pos()
-    bin.raw("GET /v1/events HTTP/1.1\r\nHost: localhost\r\nLast-Event-ID: ")
-    bin.number(cursor)
-    bin.raw("\r\nAuthorization: Bearer ")
-    bin.append(api.token(tenant))
-    bin.raw("\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ")
+    bin.raw("GET /socket HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ")
     bin.append(w.view(scratch, 16, 24))
     bin.raw("\r\nSec-WebSocket-Version: ")
     if mode == 1:
@@ -150,22 +146,10 @@ func closed(s: borrow net.TcpStream, code: Int) -> Bool
 uses io:
     return read(s, 8) == 2 && w.u16be_at(scratch, 0) == code && net.read(s, scratch, 0, 1) == 0
 
-func event(index: Int, state: borrow String) -> Int
-uses io:
-    let at = bin.pos()
-    bin.raw("id: ")
-    bin.number(index)
-    bin.raw("\nevent: job\ndata: {\"id\": \"")
-    str.emit(job)
-    bin.raw("\", \"state\": \"")
-    bin.raw(state)
-    bin.raw("\"}\n\n")
-    return str.capture(at)
-
-func message(s: borrow net.TcpStream, op: Int, expected: Int) -> Bool
+func message(s: borrow net.TcpStream, op: Int, expected: borrow String) -> Bool
 uses io:
     let n = read(s, op)
-    return n >= 0 && bin.compare(w.view(scratch, 0, n), str.text(expected)) == 0
+    return n >= 0 && n == expected.len && w.equals_text(scratch, 0, expected)
 
 func invalid(s: borrow net.TcpStream, i: Int) -> Bool
 uses io:
@@ -197,18 +181,11 @@ uses io:
         bin.pair(129, 254)
         bin.pair(0, 129)
     else:
-        for j in 0..<128:
+        code = 1009
+        for j in 0..<80:
             w.put_byte(scratch, j, 120u8)
-        if i == 8:
-            code = 1009
-            ok = frame(1, w.view(scratch, 0, 80), false)
-            bin.pair(128, 177)
-        else if i == 9:
-            code = 1008
-            ok = frame(1, w.view(scratch, 0, 128), true)
-        else:
-            code = 1008
-            ok = frame(1, w.text_view("tenant=1"), true)
+        ok = frame(1, w.view(scratch, 0, 80), false)
+        bin.pair(128, 177)
     return ok && api.send(s, bin.tail(start)) && closed(s, code)
 
 func channel(port: Int) -> net.TcpStream
@@ -217,21 +194,17 @@ uses io:
 
 func refusals(port: Int) -> Int
 uses io, link:
-    for i in 0..<15:
+    for i in 0..<11:
         var s = channel(port)
         var ok = false
-        if i == 0:
-            ok = upgrade(s, 0, 401, 0, 0)
-        else if i < 3:
-            ok = upgrade(s, 7, 400, 0, i)
-        else if i == 3:
-            ok = upgrade(s, 7, 409, 1, 0)
+        if i < 2:
+            ok = upgrade(s, 400, i + 1)
         else:
-            ok = upgrade(s, 8, 101, 0, 0) && invalid(s, i - 4)
+            ok = upgrade(s, 101, 0) && invalid(s, i - 2)
         net.close(s)
         if !ok:
             return i + 1
-    print("four handshake and eleven frame or policy refusals\n")
+    print("PASS two handshake and nine frame refusals\n")
     return 0
 
 func fragment(s: borrow net.TcpStream) -> Bool
@@ -245,35 +218,24 @@ uses io:
     let raw = bin.tail(at)
     w.put_view(scratch, 0, raw)
     return api.send(s, w.view(scratch, 0, 1)) && api.send(s, w.view(scratch, 1, 7)) &&
-        api.send(s, w.view(scratch, 8, raw.len - 8)) && message(s, 10, str.literal("probe")) &&
-        message(s, 1, str.literal("paused"))
+        api.send(s, w.view(scratch, 8, raw.len - 8)) && message(s, 10, "probe") &&
+        message(s, 1, "pause")
 
-func live(port: Int, f: inout fx.Fixture, listener: borrow net.TcpListener) -> Int
+func live(port: Int) -> Int
 uses io, link:
     var s = channel(port)
     defer:
         net.close(s)
-    if !upgrade(s, 7, 101, 0, 0):
+    if !upgrade(s, 101, 0) || !fragment(s):
         return 16
-    let pending = api.submit(port, "ws", BODY)
-    job = api.identifier(pending)
-    if job <= 0 || pending != api.expected(job, "pending"):
-        return 17
-    var delivery = api.accept(listener, job, "private-ws-marker", 1)
-    let paused = delivery.valid && message(s, 1, event(1, "pending")) && fragment(s)
-    if !api.reply(delivery, 200) || !paused:
-        return 18
-    if !fx.until(f, "SELECT state FROM jobs.job WHERE tenant=7", "done", 2000):
-        return 19
+    // Answer the ping of the service, then use the channel again.
     let ping = read(s, 9)
     if ping != 1 || !write(s, 10, w.view(scratch, 0, ping)) ||
-       !write(s, 1, w.text_view("resume")) || !message(s, 1, str.literal("resumed")):
-        return 20
-    if !message(s, 1, event(2, "done")):
-        return 21
+       !write(s, 1, w.text_view("Go \xe2\x98\x80")) || !message(s, 1, "Go \xe2\x98\x80"):
+        return 17
     w.put_u16be(scratch, 0, 1000u16)
     if !write(s, 8, w.view(scratch, 0, 2)) || !closed(s, 1000):
-        return 22
+        return 18
     return 0
 
 func idle(port: Int) -> Bool
@@ -281,7 +243,7 @@ uses io, link:
     var s = channel(port)
     defer:
         net.close(s)
-    return upgrade(s, 8, 101, 0, 0) && message(s, 9, str.literal("?")) && closed(s, 1008)
+    return upgrade(s, 101, 0) && message(s, 9, "?") && closed(s, 1008)
 
 func slow(port: Int, n: Int) -> Bool
 uses io, link:
@@ -289,89 +251,74 @@ uses io, link:
     defer:
         net.close(s)
     if n == 4:
-        return upgrade(s, 8, 503, 0, 0) &&
-            api.get(port, 8, str.literal("/v1/jobs"), 200) == str.literal("[]") &&
-            api.subscribers(port, 0)
-    return upgrade(s, 7, 101, 0, 0) && slow(port, n + 1)
+        return upgrade(s, 503, 0) && api.health(port)
+    return upgrade(s, 101, 0) && slow(port, n + 1)
 
-func sse(port: Int) -> Bool
+func order(port: Int, text: borrow String) -> Bool
+uses io:
+    var conn = api.begin(port, "/orders", text)
+    return api.finish(conn, 200) > 0
+
+func feed(port: Int) -> Bool
 uses io, link:
+    if !order(port, "{\"name\":\"a\",\"copies\":1,\"note\":null}") ||
+       !order(port, "{\"name\":\"b\",\"copies\":4,\"note\":null}"):
+        return false
     var session = http.connect(net.loopback4(port), http.default_limits())
     defer:
         http.close(session)
-    let token = api.token(7)
-    w.put_text(scratch, 0, "Bearer ")
-    w.put_view(scratch, 7, token)
-    if http.begin_request(session, "GET", "/v1/events", "localhost", 0, true) != 0 ||
-       http.add_header_bytes(session, "Authorization", scratch, 0, 7 + token.len) != 0 ||
-       http.add_header(session, "Last-Event-ID", "1") != 0 || http.send_head(session) != 0 ||
-       http.finish_body(session) != 0 || http.receive_response(session) != 200:
-        print("SSE request or response failed\n")
+    if http.begin_request(session, "GET", "/feed", "localhost", 0, true) != 0 ||
+       http.send_head(session) != 0 || http.finish_body(session) != 0 ||
+       http.receive_response(session) != 200:
         return false
     if session.head.framing != msg.CHUNKED ||
        !http.header_is(session, "content-type", "text/event-stream") ||
        !http.header_is(session, "cache-control", "no-store"):
-        print("SSE response head mismatch\n")
         return false
-    let expected = str.text(event(2, "done"))
-    var at = 0
-    while at < expected.len:
-        let n = http.read_body(session, scratch, at, expected.len - at)
-        if n <= 0:
-            return false
-        at += n
-        if at >= 8 && w.equals_text(scratch, 0, ": idle\n\n"):
-            w.move_within(scratch, 0, 8, at - 8)
-            at -= 8
-    return bin.compare(w.view(scratch, 0, at), expected) == 0
+    let expected = "id: 1\ndata: done\n\nid: 2\ndata: failed\n\n"
+    let n = http.read_all(session, scratch, 0, 4096)
+    return n == expected.len && w.equals_text(scratch, 0, expected)
 
-func again(port: Int) -> Bool
+func suite(child: borrow proc.Child, s: inout net.TcpStream) -> Int
 uses io, link:
-    var s = channel(port)
-    let ok = upgrade(s, 7, 101, 1, 0) && message(s, 1, event(2, "done"))
-    net.close(s)
-    if !ok:
-        print("WS replay failed\n")
-        return false
-    if !sse(port):
-        print("SSE replay failed\n")
-        return false
-    if api.submit(port, "ws", BODY) != api.expected(job, "done"):
-        print("duplicate did not return the completed job\n")
-        return false
-    return api.subscribers(port, 0)
-
-func suite(f: inout fx.Fixture) -> Int
-uses io, link:
-    var listener = net.tcp_listen(net.loopback4(0), 4, 3000)
-    scratch = w.allocate(8192)
-    defer:
-        net.close_listener(listener)
-        api.close()
-        w.clear(scratch, 0, 8192)
-        w.close(scratch)
-    if !api.start(f) || listener.status != 0:
-        return 30
-    var child = fx.launch(f, net.local_port(listener), 1)
     let port = service.announcement(child)
+    if port <= 0:
+        return 30
     var rc = refusals(port)
     if rc == 0:
-        rc = live(port, f, listener)
-    if rc == 0 && (!idle(port) || !slow(port, 0) || !service.no_children(child)):
-        rc = 23
-    if !fx.stopped(child, 15, 2000):
-        return 24
+        rc = live(port)
     if rc != 0:
         return rc
-    var next = fx.launch(f, 0, 1)
-    let ok = again(service.announcement(next))
-    if !fx.stopped(next, 15, 2000) || !ok:
+    if !idle(port) || !slow(port, 0):
+        return 23
+    if !feed(port) || !service.no_children(child):
+        return 24
+    s = channel(port)
+    if !upgrade(s, 101, 0) || proc.kill(child, 15) != 0:
         return 25
-    if !fx.check(f.sql, "SELECT count(*) FROM jobs.job", "1"):
-        return 26
-    print("PASS fragmented pause, ping, live resume, idle close, four slow peers, WS/SSE replay\n")
+    if !closed(s, 1001):
+        return 27
     return 0
 
 func main() -> Int
-uses alloc, io, link, mem:
-    return fx.run_local(suite)
+uses io, link:
+    t.open("ws", 2)
+    scratch = w.allocate(8192)
+    let binary = t.path_in("api")
+    sample.copy(t.path_in("project"))
+    sample.build(t.cc(), t.path_in("project/api"), binary)
+    var child = sample.launch(binary, false)
+    var last = net.closed_stream()
+    let rc = suite(child, last)
+    net.close(last)
+    if rc != 0:
+        proc.kill(child, 15)
+    let stopped = t.stopped(child, 0, 3000)
+    w.close(scratch)
+    t.close()
+    if rc != 0:
+        return rc
+    if !stopped:
+        return 26
+    print("PASS fragments, ping, echo, idle close, four slow peers, feed and drain with 1001\n")
+    return 0

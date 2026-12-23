@@ -132,12 +132,6 @@ Entries:
   - Example: `examples/core_json_smoke.tetra`
   - Effects: `mem`
 
-- Need: PostgreSQL wire-frame byte-buffer helpers
-  - Import: `import lib.core.postgres as pg`
-  - Example: `examples/core_postgres_smoke.tetra`, `examples/core_postgres_prepared_smoke.tetra`,
-    `examples/core_postgres_result_smoke.tetra`
-  - Effects: `mem`
-
 - Need: Async helper functions
   - Import: `import lib.core.async as async`
   - Example: `examples/core_async_smoke.tetra`
@@ -285,31 +279,7 @@ sentinels for non-three-digit status codes and negative Content-Length values
 rather than serializing malformed headers, and reject CR/LF header injection in
 reason text and response header values plus non-HTAB control-byte header
 values.
-`lib.core.postgres` is a stable executable helper surface for PostgreSQL
-startup, Simple Query, extended-query Parse/Bind/Describe/Execute/Sync,
-RowDescription/DataRow/CommandComplete/ReadyForQuery inspection, Terminate,
-and big-endian wire-frame byte buffers. Its bounded ASCII i32 parser returns
-`0` for malformed, missing, or out-of-range integer text while preserving
-`-2147483648` and `2147483647`; CommandComplete affected-row parsing uses the
-same i32 boundary policy and only returns counts from a trailing digit run.
-DataRow value helpers return sentinels when a positive advertised value length
-is not physically present in the caller-owned byte buffer. Frame total-length
-helpers also return sentinels when the typed frame length would overflow `Int`.
-Parse-frame helpers return sentinels when the parameter type OID count exceeds
-the signed i16 protocol range, and RowDescription/DataRow count readers return
-sentinels for high-bit signed i16 count fields. PostgreSQL C-string length and
-writer helpers return sentinels for embedded NUL bytes in startup, query,
-statement, or portal fields instead of truncating the wire payload.
-P19.3 additionally records bounded internal driver/pool evidence through
-`tetra.stdlib.postgresql.production_driver.v1` and a checked
-`p19.3_postgres_source_first` dry-run gate for DB single query, multiple
-queries, updates, and fortunes source rows. The closure links that source gate
-to checked local SCRAM/PostgreSQL reports accepted by
-`validate-techempower-report`. This does not promote a full source-level
-PostgreSQL driver API or measured speed comparison. It makes no official
-TechEmpower result claim, no production database benchmark claim, no external
-production database deployment claim, no C++/Rust parity claim, and no P20
-performance matrix claim.
+Database clients and service frameworks are separate packages.
 `lib.core.json` is a stable executable byte-buffer helper surface for compact
 JSON response bodies. The runtime package used by backend services also has a
 generic deterministic JSON value parser/writer for objects, arrays, strings,
@@ -688,10 +658,8 @@ the current `lib.core.net` slice provides real linux-x64 TCP socket
 open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close helpers,
 `SO_REUSEPORT`/`TCP_NODELAY`, plus epoll add/mod/delete and wait-one readiness,
 including `epoll_wait_one_into` fd/flags capture and event flag predicates, while full event-loop
-abstractions, broader socket-option APIs, and
-full PostgreSQL access and pooling belong behind future `lib.core.net`
-expansion and higher-level `lib.core.postgres` driver layers above the current
-startup/simple-query/prepared-frame byte-buffer helpers. Importing
+abstractions and broader socket-option APIs belong behind future `lib.core.net`
+expansion. Database clients are separate packages. Importing
 `lib.core.networking` is therefore safe for configuration defaults, but it must
 not be used as evidence that the current stdlib can run a production TCP
 server, parse full HTTP header maps or request bodies, or talk to a database.

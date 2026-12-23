@@ -7,22 +7,9 @@ SHA digests, HMAC, HKDF, authenticated encryption, Unix sockets, and TCP, UDP, a
 The TLS tests require the system OpenSSL development library and a C linker.
 The cross-target tests inspect macOS and Windows object files without running them.
 
-The native PostgreSQL test starts a disposable local cluster with TLS 1.3 and
-SCRAM-SHA-256. This part of the test requires `initdb`, `postgres`, and `pg_ctl`
-on `PATH` and an unprivileged user. A TLS test peer also checks rejection of
-weak SCRAM iterations and a forged server verifier. A separate test checks that
-the client never sends the startup packet when the peer declines TLS.
+`TestNativeHTTPSJSON` builds the optimized Tetra HTTP client and server. It checks
+JSON requests over HTTPS, including chunked bodies and connection reuse. The test
+also uses Go's HTTP client to check the Tetra server's `100-continue` exchange.
 
-`TestNativeHTTPSJSONPostgres` builds the optimized Tetra HTTP client and server.
-It checks JSON requests over HTTPS, including chunked bodies and connection
-reuse, against an isolated PostgreSQL instance when available. The independent
-wire peer runs even without PostgreSQL. It validates TLS, both SCRAM proofs,
-parameter binding, and the session reset after each query. The test also uses
-Go's HTTP client to check the Tetra server's `100-continue` exchange.
-
-`TestNativePostgresPool` verifies session reuse, rollback and reset, stale
-leases, and replacement of discarded sessions against local PostgreSQL.
-`TestNativeTechEmpowerEndpoints` requires `psql` as well. It checks all six
-routes through the native launcher, including committed updates, safe sorted
-Fortunes, and pipelined HTTP responses. It also checks concurrent idle
-connections, shutdown, and certificate validation.
+`TestNativeTechEmpowerEndpoints` checks both routes of the native launcher, pipelined
+HTTP responses, concurrent idle connections, rejected settings and shutdown.

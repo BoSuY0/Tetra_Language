@@ -1,13 +1,24 @@
 # Tetra Language
 
-## Go workspace and style
+## Owner decisions
 
-- Before a direct Go command outside a repository script, create separate task-unique `GOCACHE`
-  and `GOTMPDIR` directories under `.cache/` and remove only those directories when done. Do not
-  use `/tmp`. Repository scripts own their environment.
-- Run at most 4 `tetra build` or compiler processes at once (~700 MiB RAM each).
-- Keep lines within 100 characters and run `gofmt` before committing. Rebuild `./tetra` with
-  `bash scripts/dev/bootstrap.sh` only when compiler or CLI Go sources changed.
+- Tetra compiles itself, so new work goes into Tetra code. The Go tree is a frozen reference.
+  Change it only when the user asks for it. Otherwise report the need.
+- This repository holds the language: the compiler, the standard library and their tools.
+  Application code for backends lives in its own repositories next to this one: `tetra-pg`,
+  `tetra-redis`, `tetra-auth`, `tetra-service` and `tetra-edge`. Do not add database clients,
+  login code or service frameworks here.
+
+## Workspace and style
+
+- After every change in `tetra-compiler/`, run `bash scripts/dev/bootstrap.sh`. It rebuilds and
+  checks `./tetra` and `./t` in about 5 seconds and needs no Go. Without it you test the old
+  compiler.
+- Run at most 8 Tetra compiler processes at once (about 50 MiB each) and at most 4 Go builds.
+- For a direct Go command outside a repository script, use the shared cache
+  `GOCACHE="$PWD/.cache/go-build"` and keep it. Create a new `GOTMPDIR` under `.cache/` and remove
+  only that directory when done. Do not use `/tmp`. Repository scripts own their environment.
+- Keep lines within 100 characters and run `gofmt` before committing Go files.
 - Never run concurrent agents in the same checkout; use a separate `git worktree` from the start
   for parallel work, and run tasks touching overlapping core packages sequentially.
 
@@ -25,24 +36,32 @@
 
 - Run routine local edits, formatting, builds, tests and index refreshes within the requested
   scope without asking for confirmation. Respect explicit limits on load and endurance tests.
-- When drafting a `/goal` that includes the final gate, specify a local commit of only the
-  task's changes unless the user forbids commits. A draft does not authorize a commit.
+- A `/goal` draft names the exact checks to run. It includes a complete suite only when the user
+  agreed to that run. It then specifies a local commit of only the task's changes unless the
+  user forbids commits. A draft does not authorize a commit.
 - If the user explicitly requests that commit directly or in a submitted `/goal`, make it
   without asking again. If commits are forbidden, finish the permitted checks and report
   the blocked gate once without asking for an exception.
 
 ## Validation
 
-- Before any heavy gate, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
+- Run only the tests that your change can break. A complete suite needs the user's permission
+  for that run: `scripts/ci/test.sh`, `scripts/ci/test-all.sh`, `scripts/ci/verify full`,
+  `scripts/dev/bootstrap.sh --self-host-check`, the native CI gate and the release gates. Ask for
+  one before a release or a large push, or after a large merge.
+- One permission covers one run on the final state. After a failure, rerun only what failed. If a
+  quick check refuses to run, fix or report the cause. Never start a complete suite instead.
+- Before a complete suite, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
   fast contract checks fail in seconds. Refresh indexes (`scripts/tools/knowledge_graph.sh`) once
-  after edits stabilize and commit before running the final gate.
-- Canonical Go gate: `bash scripts/ci/test.sh` (sharded by default; add `--fresh` to bypass the
-  Go result cache, or `--knowledge-graph-focused` for graph/context tooling changes). Broader
-  acceptance: `bash scripts/ci/test-all.sh --quick | --full | --stabilization`.
+  after edits stabilize and commit before the run.
+- `bash scripts/ci/test.sh` is the complete Go suite (sharded by default; add `--fresh` to bypass
+  the Go result cache). Its `--knowledge-graph-focused` mode checks graph/context tooling changes
+  and needs no permission. The broader acceptance is
+  `bash scripts/ci/test-all.sh --quick | --full | --stabilization`.
 - For named Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a shared
   cache (`--fresh` bypasses proof skips; `verify show <run> --failures` prints failures).
 - Five packages are heavy to run whole: `compiler/tests/memory`, `compiler/tests/semantics`,
-  `compiler/driver`, `cli/internal/cmd`, and `tools/scriptstest/release_v10`. Target them with focused
-  `-run '<regex>'` calls during iteration and leave full runs to the canonical gate.
+  `compiler/driver`, `cli/internal/cmd`, and `tools/scriptstest/release_v10`. Target them with
+  focused `-run '<regex>'` calls and leave full runs to the complete suite.
 - Run repeat or stress checks as one `-count=N` call (`N <= 20`), never in a shell loop; report
   failing output instead of chasing flakes.

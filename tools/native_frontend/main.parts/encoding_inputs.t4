@@ -1,7 +1,6 @@
-// Registrations from htmlrt and jsonrt. Pins cover input and output of each row.
+// Registrations from jsonrt. Pins cover input and output of each row.
 module main
 
-const HTML: Int = 72
 const JSON_STRING: Int = 74
 const JSON_VIEW: Int = 86
 var encoding: Int
@@ -22,10 +21,6 @@ func encoding_mode(arg: Int) -> Int:
         return JSON_SCAN
     if host.argument(arg, "http"):
         return HTTP
-    if host.argument(arg, "pg-frame"):
-        return PG_FRAME
-    if host.argument(arg, "html"):
-        return HTML
     if host.argument(arg, "json-string"):
         return JSON_STRING
     if host.argument(arg, "json-view"):
@@ -52,10 +47,6 @@ uses io:
         bin.raw("FuzzMemoryAllocationLifecycle\t")
     if encoding == HTTP:
         bin.raw("FuzzHTTPParseRequest\t")
-    if encoding == PG_FRAME:
-        bin.raw("FuzzReadFrameDoesNotPanic\t")
-    if encoding == HTML:
-        bin.raw("FuzzAppendEscapedRemovesRawHTMLSpecials\t")
     if encoding == JSON_STRING:
         bin.raw("FuzzAppendStringProducesValidJSON\t")
     if encoding == JSON_VIEW:
@@ -99,10 +90,6 @@ uses io:
         return require(str.is(hash,
             "110713a0112c5b1e0226042537e6a28141f709ca996ab699febe48f84fc9830a"),
             "memory registration drift")
-    if encoding == HTML:
-        return require(str.is(hash,
-            "85045683404be87dab9698192cb1c85b307441b3192d16c2fd04230d649c7e3c"),
-            "html registration drift")
     if encoding == JSON_STRING:
         return require(str.is(hash,
             "aa6f67502995cc15dcb357f6ed84994bdd0786f0beb44a8786311dc31546468b"),
@@ -128,12 +115,6 @@ func encoding_hash() -> String:
         return strict_hash()
     if encoding == MEMORY:
         return memory_hash()
-    if encoding == HTML:
-        if fixed_table == 1:
-            return "a45965a1c5b4e7389347f88b3612f49dc45cecc1a15878aecaf37381995bcf2c"
-        if fixed_table == 2:
-            return "066d0dc833e7f22a7a4e956b0e68ec49710cd66afa1c16b93b1d064a7b393457"
-        return "828d7f5f7e1cc044447918cb98ad7341e12e16765f5bc666a85b4ab8018ec334"
     if encoding == JSON_STRING:
         if fixed_table == 1:
             return "c0160559032c3b572d1d80028713fe2c0fef3ed347dad0e5eb6cfbdc9b155f8f"
@@ -151,10 +132,6 @@ func encoding_hash() -> String:
 func audit_encodings() -> Int
 uses io:
     audit_protocols()
-    pinned(-100, "compiler/runtime/htmlrt/html.go",
-        "f7f5c716ac82089a4e0f8fefa2a694672f8e72e1821eef91f3ce2535ac56211c")
-    pinned(-100, "compiler/runtime/htmlrt/html_test.go",
-        "090a46c6e409e08790077f379c323c183d62a31b8ccc36254afe33ae394ae95d")
     pinned(-100, "compiler/runtime/jsonrt/json.go",
         "3f69b07d0e985305691c3f8be5cbe3a97f343623632727fd4df5d7ae9976a5de")
     pinned(-100, "compiler/runtime/jsonrt/json_test.go",
@@ -167,18 +144,12 @@ uses io:
         "2cbebdc1a3fd12a26347439275834f74e3fee010d7fd55c9f368521c914ab092")
     pinned(-100, "internal/strictjson/scan_accept.go",
         "ea00806d49de98385e4c76ad1fd957ca587fc4b82f249d9ff7aca404f87ff3b6")
-    no_regressions("compiler/runtime/htmlrt/testdata/fuzz/FuzzAppendEscapedRemovesRawHTMLSpecials")
-    encoding = HTML
-    let html_hash = corpus()
     no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzAppendStringProducesValidJSON")
     encoding = JSON_STRING
     let string_hash = corpus()
     no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzParseValueView")
     encoding = JSON_VIEW
     let view_hash = corpus()
-    encoding = HTML
-    encoding_registration(html_hash, true)
-    bin.byte0(10)
     encoding = JSON_STRING
     encoding_registration(string_hash, true)
     bin.byte0(10)
@@ -202,17 +173,8 @@ func encoding_seed(i: Int) -> Int:
         return strict_seed(i)
     if encoding == MEMORY:
         return memory_seed(i)
-    if encoding == PG_FRAME || encoding == HTTP:
+    if encoding == HTTP:
         return protocol_seed(i)
-    if encoding == HTML:
-        if i == 0:
-            return bin.raw("<script>alert(\"x\");</script>")
-        if i == 1:
-            return bin.raw("Tom & Jerry's")
-        if i == 2:
-            return bin.raw("plain")
-        if i == 3:
-            return bin.raw("日本語")
     if encoding == JSON_STRING:
         if i == 0:
             return bin.raw("Hello, World!")
@@ -254,12 +216,8 @@ func encoding_properties() -> Int:
         return 71
     if encoding == MEMORY:
         return 31
-    if encoding == PG_FRAME:
-        return 15
     if encoding == HTTP:
         return 36
-    if encoding == HTML:
-        return 6
     if encoding == JSON_STRING:
         return 9
     if encoding == JSON_VIEW:
@@ -281,21 +239,8 @@ func encoding_property(i: Int) -> Int:
         return strict_property(i)
     if encoding == MEMORY:
         return memory_property(i)
-    if encoding == PG_FRAME || encoding == HTTP:
+    if encoding == HTTP:
         return protocol_property(i)
-    if encoding == HTML:
-        if i == 0:
-            return bin.raw("<tag attr=\"Tom & Jerry's\">日本語</tag>")
-        if i == 1:
-            return bin.raw("")
-        if i == 2:
-            return bin.raw("'<&>\"")
-        if i == 3:
-            return bin.raw("&amp;&apos;")
-        if i == 4:
-            return bin.raw("\xff\x00<")
-        if i == 5:
-            return bin.raw("a\n🦀\r")
     if encoding == JSON_STRING:
         if i == 0:
             bin.raw("quote \" slash \\ backspace \x08 tab \t")
@@ -416,8 +361,6 @@ func encoding_vector(i: Int) -> Int:
         return ordered_vector(n)
     if encoding == STRICT || encoding == JSON_SCAN:
         return strict_vector(n)
-    if encoding == PG_FRAME && n % 8 != 7:
-        return postgres_vector(n)
     if encoding == HTTP && n % 8 != 7:
         return http_vector(n)
     if encoding == JSON_VIEW:

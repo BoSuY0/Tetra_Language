@@ -415,6 +415,7 @@ func nestedBridgeApproval(t *testing.T, root string) (string, string, testallpla
 	const assertion = "compiler/driver/memory_runtime_auto_test.go"
 	for _, name := range []string{
 		"scripts/dev/selfhost.sh", "tetra-compiler/driver/target_matrix.t4",
+		"tetra-compiler/driver/tests.t4", "tetra-compiler/driver/results.t4",
 	} {
 		captureFixtureWrite(t, filepath.Join(root, name), []byte("# fixture only\n"), 0o644)
 	}
@@ -425,6 +426,8 @@ func nestedBridgeApproval(t *testing.T, root string) (string, string, testallpla
 		"compiler/tests/memory/compiler_standalone_static_cgo_refusal_test.go",
 		"compiler/tests/memory/compiler_explicit_island_static_route_cgo_test.go",
 		"tools/internal/repocmd/validate-linux-native-targets/main.go",
+		"tools/internal/repocmd/validate-test-report/main.go",
+		"tools/internal/repocmd/validate-test-report/source.go",
 		"tools/internal/repocmd/validate-test-all-summary/main.go",
 	} {
 		captureFixtureWrite(t, filepath.Join(root, path), []byte("package fixture\n"), 0o644)

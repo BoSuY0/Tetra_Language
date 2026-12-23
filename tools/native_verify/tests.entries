@@ -153,8 +153,7 @@ suite backend_workspace
     limit 1800
     outside
     arg {program:tools/backend_workspace/check.t4}
-    arg {program:tools/backend_adapters/main.t4}
-    pass generated adapter: clean and incremental reject five copies, then accept five
+    pass record decoder: clean and incremental reject five copies, then accept five
     pass 20 clean edit comparisons and executions, 21 focused tests, 3 matching failures
 
 suite backend_packages
@@ -179,8 +178,7 @@ suite backend_mesh
     groups native-ci
     limit 1800
     link ssl crypto
-    arg {program:tools/backend_workspace/compose.t4}
-    pass affine refusal, real done/failed jobs, legacy island and typed caller
+    pass affine refusal, served done/failed orders, legacy island and typed caller
     pass mutual TLS renewal, two-way revocation, trust change, outage and restart
 
 suite backend_controls
@@ -226,8 +224,7 @@ suite native_services
     limit 1800
     link ssl crypto
     pass TLS 1.3 client, server and certificate refusals
-    pass database peers: no plaintext fallback, weak or forged SCRAM
-    pass local PostgreSQL queries, pool and HTTPS JSON service
+    pass HTTP session and HTTPS JSON service
 
 suite native_reference
     groups native-ci
@@ -237,8 +234,8 @@ suite native_reference
 suite native_corpus
     groups native-ci
     limit 1800
-    pass 6135 clean, bare and project checks, 183 additional JSON cases
-    pass 6135 checks and 6135 builds against reviewed outcomes
+    pass 6093 clean, bare and project checks, 183 additional JSON cases
+    pass 6093 checks and 6093 builds against reviewed outcomes
 
 suite native_coverage
     groups quick
@@ -303,103 +300,6 @@ source lib/core/actors/typed_actor_v1.tetra
 source lib/core/actors/typed_send_v1.tetra
     as sources
     test typed send full-v1 failure status projection
-
-source packages/tetra-edge/tests/frame_test.t4
-    as sources
-    test RFC 6455 masked text example
-    test server frame headers
-    test incomplete headers ask for more
-    test malformed headers
-    test size limits
-    test close codes
-
-source packages/tetra-edge/tests/multipart_test.t4
-    as sources
-    test every split gives the same parts
-    test truncated messages are rejected at every length
-    test malformed parts are rejected
-    test limits
-    test boundary parameter
-    test written forms parse back
-    test writer limits
-
-source packages/tetra-edge/tests/s3_test.t4
-    as sources
-    test decode XML entities up to the last byte of the buffer
-    test refuse unknown and broken entities
-
-source packages/tetra-edge/tests/sigv4_test.t4
-    as sources
-    test GET object
-    test PUT object
-    test queries with and without values
-    test presigned URL
-    test chunked upload
-    test canonical form
-    test invalid credentials and limits
-
-source packages/tetra-edge/tests/sse_test.t4
-    as sources
-    test parse fields, comments and mixed line endings
-    test one byte at a time gives the same events
-    test ignore events without data and IDs with NUL
-    test bound a line and an event
-    test restart drops a partial event and keeps the last ID
-    test restart drops the ID of a partial event
-
-source packages/tetra-edge/tests/text_test.t4
-    as sources
-    test read an HTTP date
-    test refuse a date that does not exist or has another format
-
-source packages/tetra-edge/tests/url_test.t4
-    as sources
-    test normalize absolute URLs
-    test reject unsafe or ambiguous URLs
-    test resolve RFC 3986 references
-    test parse IPv6 text
-    test classify global addresses
-    test exempt one network
-
-source packages/tetra-service/tests/config_test.t4
-    as sources
-    test defaults are consistent
-    test a complete database section is accepted
-    test each missing database field is named
-    test database fields without a host are refused
-    test unknown names are refused
-    test numbers are bounded decimals
-    test listen addresses are literals
-    test upstream URLs carry an origin only
-    test impossible combinations are refused
-    test a pool with too large messages is refused
-    test a token is one visible word
-    test text storage is bounded
-
-source packages/tetra-service/tests/events_test.t4
-    as sources
-    test readiness fires once per watch
-    test a canceled watch never fires
-    test deadlines fire in any order and once
-    test a deadline wins over readiness
-    test a released descriptor can move to another slot
-    test limits are enforced
-
-source packages/tetra-service/tests/names_test.t4
-    as sources
-    test hosts matches any alias and ignores comments
-    test resolver configuration skips IPv6 servers
-    test local names resolve without a query
-
-source packages/tetra-service/tests/router_test.t4
-    as sources
-    test literals win over parameters
-    test unknown paths and wrong methods differ
-    test empty and extra segments do not match
-    test HEAD uses a GET route
-    test parameters are captured by name and decoded once
-    test bad and duplicate patterns are refused
-    test the table is bounded
 
 source packages/tetra-surface/lib/core/surface/text_document_v1.tetra
     as sources
@@ -536,66 +436,6 @@ source packages/tetra-types/tests/zone_test.t4
     test zone names cannot leave the database
     test damaged zone bytes are refused
 
-# Temporary rows: originals that wait for their Tetra ports.
-family mjs
-    groups self-check original
-    env TETRA_SELFHOST_SEED_TYPE=native
-    limit 180
-    run bash -c
-    arg cp "$1" ./seed && exec node "$0" "$PWD/seed" "$2" "$3"
-    arg {name}
-    arg {seed}
-    arg {tetra}
-    arg {work}
-
-family py
-    groups self-check original
-    env TETRA_SELFHOST_SEED_TYPE=native
-    limit 180
-    run bash -c
-    arg cp "$1" ./seed && exec python3 -B "$0" "$PWD/seed" "$2" "$3"
-    arg {name}
-    arg {seed}
-    arg {tetra}
-    arg {work}
-
-family py2
-    groups self-check original
-    env TETRA_SELFHOST_SEED_TYPE=native
-    limit 180
-    run python3 -B {name} {tetra} {work}
-
-command testdata/selfhost/backend_events.py
-    as py
-
-command testdata/selfhost/backend_jobs.py
-    as py2
-
-command testdata/selfhost/backend_load.py
-    groups original
-    forbidden needs prepared inputs; its Tetra twin replaces it
-    run python3 -B {name}
-
-command testdata/selfhost/backend_meter.py
-    as py
-
-command testdata/selfhost/backend_observe.py
-    as py2
-
-command testdata/selfhost/backend_order.py
-    as py2
-
-command testdata/selfhost/backend_peer.py
-    as py
-
-command testdata/selfhost/backend_recovery.py
-    groups original
-    forbidden needs prepared inputs; its Tetra twin replaces it
-    run python3 -B {name}
-
-command testdata/selfhost/backend_transport.py
-    as py2
-
 command scripts/dev/selfhost.sh
     groups bootstrap
     limit 900
@@ -618,6 +458,18 @@ command scripts/release/portfolio/phase9-cluster.sh
     needs socat openssl
     env TETRA_NATIVE_LINKER=1
     run bash {name} {tetra} examples/actors/tetra-cluster/main.t4 {work}/report
+
+# Two processes of the sample service: refusals, 440 requests and their memory.
+command scripts/release/portfolio/phase9-api.sh
+    groups self-check native
+    limit 180
+    needs curl cc
+    run bash -c
+    arg "$1" build -l ssl -l crypto -O2 -o "$2/b" "$3/main.t4" && "$1" build -O2 -o "$2/f" "$3/front.t4" && exec bash "$0" "$2/b" "$2/f" "$2/report"
+    arg {name}
+    arg {tetra}
+    arg {work}
+    arg testdata/selfhost/sample_api/api/src
 
 command bare-metal
     groups self-check native
@@ -1278,7 +1130,7 @@ suite backend_queue
 suite backend_owned
     as probe
     link ssl crypto
-    pass owned listener, request faults and their public status
+    pass owned listener, session faults and returned leases
 
 suite backend_hpack
     as probe
@@ -1339,6 +1191,11 @@ suite security_session
     link ssl crypto
     evidence session: 4 dirty connections refused, 2 quiet connections reused
 
+suite security_deadline
+    as probe
+    link ssl crypto
+    evidence deadline: slow handshake, head and body all ended in time
+
 suite http_delay
     as probe
     link ssl crypto
@@ -1347,78 +1204,29 @@ suite http_delay
     evidence proxy, fastest ms: 
     evidence blocking POST, fastest ms: 
 
-suite security_cancel
-    as service
-    private case
-    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
-    evidence statements still running: 0
-
-suite security_deadline
-    as service
-    private case
-    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
-    evidence hostile peer held the client, ms: 
-    evidence notices held the client, ms: 
-
-suite postgres_delay
-    as service
-    private case
-    place examples/services/tetra-api/migrations/001_jobs.sql project/api/migrations/001_jobs.sql
-    evidence milliseconds for the fastest: 
-
-suite backend_database
-    as service
-    pass two exact regenerations, schema edit and 8 refusals; SHA-256
-    pass injected repository: success, outage, 7 field errors
-    pass legacy and stepped pools: FIFO, stale, cancel, timeout, COMMIT, restart, drain
-    pass 5 terminal releases, primary and cleanup errors, one committed row
-    pass 10 PostgreSQL values and 14 conversion refusals
-    pass 16 requests with column swap, rollback and clean reuse
-
 suite backend_front
     as service
     pass fragmentation, partial upload, backpressure, disconnect, pipeline and errors
     pass held peer, trailers, pipeline, 400/413/431, 100-continue and stop
-
-suite backend_jobs
-    as service
-    pass 13 authentication refusals, read-only scope, 403 and six input rejections
-    pass two tenants, three overlapping writes, conflict, rollback, lost reply and pages
-    pass rotated signing key and no extra process output
-    pass worker crash after effect, four durable jobs, stale acknowledgment refused
-    pass 7 jobs, 8 submissions, 3 lookups, 6 effects, 1 rejection, linked traces
-    pass live SSE, tenant order, replay, 128-ID window, four unread subscribers
+    pass two processes: refusals, partial upload, bounded RSS and descriptors, drain
 
 suite backend_network
     as service
     pass A, AAAA, wrong ID, short reply and independent DNS timeout
     pass Unix progress before TLS drain, 1 MiB exact, identity, timeout and reset
-    pass 6 TLS requests, cross-origin policy, retry, unknown POST and 3 linked spans
+    pass 6 TLS requests, cross-origin policy, retry, unknown POST and trace headers
     pass cancel DNS/connect/handshake/upload/head/body; fresh 200; bytes sent 135168
-
-suite backend_order
-    as service
-    pass two-process stock API: health, two rejections, 40 warm; measured 400
-    pass release, cancellation, timeout, lease reuse, overload and partial upload
-    pass release, cancellation, timeout, lease reuse, overload and partial upload
-    pass traces, signal drains, lease accounting, pressure refusal and redaction
-    pass OTLP, stalled and absent collector, bounded RSS and descriptors
-    pass release, cancellation, timeout, lease reuse, overload and partial upload
 
 suite backend_six
     as service
-    pass missing and empty password refused before binding
-    pass six routes, clamping, HTML, persisted updates, pipeline x16
-    pass finite drain, wrong name, CA, pool capacity, diagnostic redaction
+    pass invalid worker counts refused before binding
     pass empty bind address selected the loopback listener and served JSON
-    pass six routes, clamping, HTML, persisted updates, pipeline x16
-    pass JSON completed while the same controller still blocked /db
-    pass session budget, 31 large rows then JSON and clean supervisor exit
-    pass six routes, clamping, HTML, persisted updates, pipeline x16
-    pass JSON completed while the same controller still blocked /db
-    pass session budget, 31 large rows then JSON and clean supervisor exit
-    pass six routes, clamping, HTML, persisted updates, pipeline x16
-    pass session budget, 31 large rows then JSON and clean supervisor exit
+    pass both routes, 404 for database routes, pipeline x16
+    pass clean supervisor exit
+    pass both routes, 404 for database routes, pipeline x16
+    pass clean supervisor exit
+    pass both routes, 404 for database routes, pipeline x16
+    pass clean supervisor exit
 
 suite backend_tls
     as service
@@ -1426,6 +1234,11 @@ suite backend_tls
     pass four capability, actor, loan and foreign call refusals
     pass 2 exchanges, 4 waits, 2 descriptor reuses, 2 epoch crossings and 2 timers
     pass guard pages around 64 and 128 KiB stacks, SIGTERM and SIGINT
+
+suite backend_ws
+    as service
+    pass two handshake and nine frame refusals
+    pass fragments, ping, echo, idle close, four slow peers, feed and drain with 1001
 
 suite backend_consumer
     as service
@@ -1436,15 +1249,7 @@ suite backend_consumer
     pass stale lock refused by check, build and test; reduced grant refused
     pass tenant replay isolation
     pass tenant replay boundary
-    pass held, canceled, down and restarted Valkey; one durable job
-    pass stale lock refused by check, build and test; reduced grant refused
-    pass tenant replay isolation
-    pass tenant replay boundary
-    pass fragmented pause, ping, live resume, idle close, four slow peers, WS/SSE replay
-    pass stale lock refused by check, build and test; reduced grant refused
-    pass tenant replay isolation
-    pass tenant replay boundary
-    pass external consumers: three offline rebuilds and live workflows
+    pass external consumer: offline rebuilds and a live service
 
 command backend_h2
     as service

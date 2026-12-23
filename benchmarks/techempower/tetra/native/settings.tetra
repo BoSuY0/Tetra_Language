@@ -1,4 +1,4 @@
-// Read and validate the native benchmark settings without logging credentials.
+// Read and validate the native benchmark settings.
 module benchmarks.techempower.tetra.native.settings
 
 import benchmarks.techempower.tetra.native.render as render
@@ -11,30 +11,14 @@ import lib.sys.linux as linux
 pub struct Config:
     data: wire.Buffer
     pub listener: net.SocketAddr
-    pub upstream: resolver.Addresses
-    pub peer: wire.View
-    pub user: wire.View
-    pub database: wire.View
-    pub ca_file: wire.View
-    pub password: wire.View
     pub workers: Int
-    pub pool_size: Int
     pub timeout_ms: Int
     pub status: Int
 
-const BIND: Int = 4097
-const HOST: Int = 4351
-const PEER: Int = 4605
-const USER: Int = 4859
-const DB: Int = 5884
-const CA: Int = 6909
-const PASSWORD: Int = 11006
-const TOTAL_BYTES: Int = 15103
+const HOST_BYTES: Int = 254
 
 pub func close(config: inout Config) -> Int
 uses io:
-    resolver.close(config.upstream)
-    wire.clear(config.data, PASSWORD, TOTAL_BYTES - PASSWORD)
     config.status = env.INVALID
     return wire.close(config.data)
 
@@ -53,93 +37,35 @@ uses io, link:
         say(2i64, "Invalid numeric benchmark setting.\n")
     return value
 
-func text(
-    output: inout wire.Buffer,
-    at: Int,
-    capacity: Int,
-    name: borrow String,
-    fallback: borrow String
-) -> Int
-uses io, link:
-    let count = env.read(name, output, at, capacity)
-    if (count == env.MISSING || count == 0) && wire.put_text(output, at, fallback):
-        return fallback.len - 1
-    return count
-
-func printable_password(password: wire.View) -> Bool:
-    if password.len <= 0:
-        return false
-    var i: Int = 0
-    while i < password.len:
-        let byte = wire.view_byte(password, i)
-        if byte < 32 || byte > 126:
-            return false
-        i = i + 1
-    return true
-
 pub func load() -> Config
 uses io, link:
-    let invalid = wire.text_view("")
     var config = Config(
-        data: wire.allocate(TOTAL_BYTES),
+        data: wire.allocate(HOST_BYTES),
         listener: net.loopback4(-1),
-        upstream: resolver.empty(),
-        peer: invalid,
-        user: invalid,
-        database: invalid,
-        ca_file: invalid,
-        password: invalid,
         workers: 0,
-        pool_size: 0,
         timeout_ms: 0,
         status: env.INVALID,
     )
     if config.data.status != 0:
         return config
     config.workers = number(config.data, "TETRA_TE_WORKERS\x00", 4, 32)
-    config.pool_size = number(config.data, "TETRA_TE_PG_POOL\x00", config.workers * 2, 128)
     config.timeout_ms = number(config.data, "TETRA_TE_TIMEOUT_MS\x00", 5000, 60000)
     let port = number(config.data, "TETRA_TE_PORT\x00", 8080, 65535)
-    let db_port = number(config.data, "TETRA_TE_PG_PORT\x00", 5432, 65535)
-    if config.workers < 1 || config.pool_size < config.workers || config.timeout_ms < 10:
+    if config.workers < 1 || config.timeout_ms < 10 || port < 0:
         return config
-    if port < 0 || db_port <= 0:
+    var size = env.read("TETRA_TE_HOST\x00", config.data, 0, HOST_BYTES)
+    if size == env.MISSING || size == 0:
+        let fallback = "127.0.0.1\x00"
+        wire.put_text(config.data, 0, fallback)
+        size = fallback.len - 1
+    if size <= 0:
         return config
-    let bind_len = text(config.data, BIND, HOST - BIND, "TETRA_TE_HOST\x00", "127.0.0.1\x00")
-    let host_len = text(config.data, HOST, PEER - HOST, "TETRA_TE_PG_HOST\x00", "localhost\x00")
-    let peer_len = text(config.data, PEER, USER - PEER, "TETRA_TE_PG_TLS_NAME\x00", "\x00")
-    let user_len = text(config.data, USER, DB - USER, "TETRA_TE_PG_USER\x00", "benchmarkdbuser\x00")
-    let db_len = text(config.data, DB, CA - DB, "TETRA_TE_PG_DATABASE\x00", "hello_world\x00")
-    let ca_len = text(config.data, CA, PASSWORD - CA, "TETRA_TE_PG_CA_FILE\x00", "\x00")
-    let pass_len = env.read("TETRA_TE_PG_PASSWORD\x00", config.data, PASSWORD, 4097)
-    if pass_len == env.MISSING || pass_len == 0:
-        config.status = env.MISSING
-        return config
-    if bind_len <= 0 || host_len <= 0 || peer_len < 0 || user_len <= 0 || db_len <= 0:
-        return config
-    if ca_len < 0 || pass_len <= 0:
-        return config
-    config.password = wire.view(config.data, PASSWORD, pass_len)
-    if !printable_password(config.password):
-        return config
-    config.user = wire.view(config.data, USER, user_len)
-    config.database = wire.view(config.data, DB, db_len)
-    if ca_len > 0:
-        config.ca_file = wire.view(config.data, CA, ca_len + 1)
-    let host = wire.view(config.data, HOST, host_len + 1)
-    config.peer = host
-    if peer_len > 0:
-        config.peer = wire.view(config.data, PEER, peer_len + 1)
-    let bind = wire.view(config.data, BIND, bind_len + 1)
-    var local = resolver.resolve_bytes(bind, port, true)
+    var local = resolver.resolve_bytes(wire.view(config.data, 0, size + 1), port, true)
     defer:
         resolver.close(local)
     if local.status != 0:
         return config
     config.listener = resolver.at(local, 0)
-    config.upstream = resolver.resolve_bytes(host, db_port, false)
-    if config.upstream.status != 0:
-        return config
     config.status = 0
     return config
 

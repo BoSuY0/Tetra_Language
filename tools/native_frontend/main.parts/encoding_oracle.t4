@@ -40,23 +40,6 @@ func scalar_width(src: wire.View, i: Int) -> Int:
         return 0
     return n
 
-func expected_html(src: wire.View) -> Int:
-    for i in 0..<src.len:
-        let byte = wire.view_byte(src, i)
-        if byte == 34:
-            bin.raw("&quot;")
-        else if byte == 39:
-            bin.raw("&apos;")
-        else if byte == 60:
-            bin.raw("&lt;")
-        else if byte == 62:
-            bin.raw("&gt;")
-        else if byte == 38:
-            bin.raw("&amp;")
-        else:
-            bin.byte0(byte)
-    return bin.pos()
-
 func expected_quote(src: wire.View) -> Int:
     bin.byte0(34)
     var i = 0
@@ -130,10 +113,6 @@ uses io:
         require(bin.compare(bin.view(), result) == 0, "allocator lifecycle mismatch")
         bin.rewind(0)
         return record_encoding(src, result, status)
-    else if encoding == PG_FRAME:
-        status = expected_postgres(src)
-    else if encoding == HTML:
-        expected_html(src)
     else if encoding == JSON_STRING:
         check_decoded(src, result)
         expected_quote(src)

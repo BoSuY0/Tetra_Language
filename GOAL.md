@@ -274,8 +274,8 @@ Run six real projects built with Tetra:
 
 - `tgrep`: file traversal, strings, collections, real threads, optimization,
   and source-level debugging.
-- `tetra-api`: JSON, PostgreSQL with SCRAM/TLS, asynchronous network I/O,
-  and stable memory under load.
+- An API service in its own repository: JSON, PostgreSQL with SCRAM/TLS,
+  asynchronous network I/O, and stable memory under load.
 - `tetra-cluster`: three nodes with mutual TLS, supervision, concurrent
   scheduling, and failover.
 - `tetra-os-mini`: freestanding UART and interrupt drivers in QEMU.

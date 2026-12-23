@@ -4,10 +4,6 @@ struct Peer:
     socket: net.TcpStream
     session: tls.Stream
 
-var submitted: Int
-var spans: [6]Int
-var parents: [6]Int
-
 func accept(listener: borrow net.TcpListener) -> Peer
 uses io, link:
     let socket = net.accept(listener)
@@ -23,18 +19,10 @@ func send(peer: borrow Peer, response: borrow String) -> Bool
 uses io, link:
     return tls.write_text(peer.session, response) == response.len
 
-func trace(at: Int, size: Int) -> Int
-uses io:
-    if size != 55 || !w.equals_text(buf, at, "00-83ad4213418700836d363c4d15ae8640-") ||
-       !w.equals_text(buf, at + 52, "-01") || w.equals_text(buf, at + 36, "77277ecb51588b28"):
-        return -1
-    for i in (at + 36)..<(at + 52):
-        let c = w.byte_at(buf, i)
-        if msg.hex_digit(c) < 0 || c >= 65 && c <= 70:
-            return -1
-    return str.intern(w.view(buf, at + 36, 16))
+const FIRST: String = "00-83ad4213418700836d363c4d15ae8640-1111111111111111-01"
+const POST: String = "00-83ad4213418700836d363c4d15ae8640-2222222222222222-01"
 
-func head(peer: borrow Peer, line: borrow String, auth: Bool, traced: Bool) -> Int
+func head(peer: borrow Peer, line: borrow String, auth: Bool, trace: borrow String) -> Int
 uses io, link:
     var n = 0
     while n < 8192:
@@ -50,7 +38,7 @@ uses io, link:
         return -1
     var pos = line.len + 11
     var seen = false
-    var span = 0
+    var traced = false
     while pos < n - 2:
         let end = msg.line_end(buf, pos, n)
         let field = msg.read_header(buf, pos, end)
@@ -61,36 +49,34 @@ uses io, link:
                 return -1
             seen = true
         if msg.equal_fold(buf, field.name, "traceparent"):
-            if span != 0:
+            if traced || !msg.equals(buf, field.value, trace):
                 return -1
-            span = trace(field.value.start, field.value.size)
+            traced = true
         pos = field.next
-    if seen != auth || span < 0 || (span != 0) != traced:
+    if seen != auth || traced != (trace.len > 0):
         return -1
-    if line == "POST /write":
-        submitted = span
     return request.length
 
 func redirect(a: borrow Peer, second: borrow net.TcpListener) -> Bool
 uses io, link:
-    if head(a, "GET /first", false, true) != 0 ||
+    if head(a, "GET /first", false, FIRST) != 0 ||
        !send(a, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"):
         return false
-    if head(a, "GET /move", true, false) != 0 ||
+    if head(a, "GET /move", true, "") != 0 ||
        !send(a, "HTTP/1.1 302 Found\r\nLocation: https://second.test/final\r\n") ||
        !send(a, "Content-Length: 0\r\n\r\n"):
         return false
     var b = accept(second)
     defer:
         close(b)
-    return head(b, "GET /final", false, false) == 0 &&
-        send(b, "HTTP/1.1 204 No Content\r\n\r\n") && head(a, "GET /retry", false, false) == 0
+    return head(b, "GET /final", false, "") == 0 &&
+        send(b, "HTTP/1.1 204 No Content\r\n\r\n") && head(a, "GET /retry", false, "") == 0
 
 func retry(a: borrow Peer) -> Bool
 uses io, link:
-    if head(a, "GET /retry", false, false) != 0 || !send(a, "HTTP/1.1 204 No Content\r\n\r\n"):
+    if head(a, "GET /retry", false, "") != 0 || !send(a, "HTTP/1.1 204 No Content\r\n\r\n"):
         return false
-    let size = head(a, "POST /write", false, true)
+    let size = head(a, "POST /write", false, POST)
     let payload = "{\"jsonrpc\":\"2.0\",\"method\":\"probe\",\"id\":1}"
     if size != payload.len:
         return false
@@ -102,40 +88,18 @@ uses io, link:
         at += n
     return w.equals_text(buf, 0, payload)
 
-func event(sink: inout net.UdpSocket) -> Bool
-uses io:
-    let packet = net.udp_recv_from(sink, buf, 0, 512)
-    if packet.status != 0 || packet.length <= 0 || packet.length != packet.copied:
-        return false
-    var d = doc.parse(str.intern(w.view(buf, 0, packet.length)))
-    defer:
-        data.close(d)
-    let kind = data.integer(d, 0, "kind")
-    if kind < 3 || kind > 5 || spans[kind] != 0 || data.integer(d, 0, "status") != 503 ||
-       !str.is(doc.field(d, 0, "trace"), "83ad4213418700836d363c4d15ae8640"):
-        return false
-    spans[kind] = doc.required(d, 0, "span")
-    parents[kind] = doc.required(d, 0, "parent")
-    return true
-
 func client() -> Int
 uses io, link:
     var first = net.tcp_listen(net.loopback4(0), 1, 3000)
     var second = net.tcp_listen(net.loopback4(0), 1, 3000)
-    var sink = net.udp_bind(net.loopback4(0), 1000)
     defer:
         net.close_listener(first)
         net.close_listener(second)
-        net.udp_close(sink)
     var code = paths.read(t.fixture("backend_cases/client.t4"))
     code = configure(code, "FIRST_PORT: Int = 0", net.local_port(first))
     code = configure(code, "SECOND_PORT: Int = 0", net.local_port(second))
     compile(code, true, true)
-    var cmd = t.command(t.path_in("child"))
-    let port = t.numeric(net.port(net.udp_local_address(sink).address))
-    proc.env_view(cmd, "TETRA_TRACE_PORT", str.text(port))
-    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
-    proc.close_command(cmd)
+    var child = t.launch("child")
     var a = accept(first)
     let redirected = redirect(a, second)
     close(a)
@@ -143,8 +107,5 @@ uses io, link:
     let sent = retry(b)
     close(b)
     t.require(t.stopped(child, 0, 5000) && redirected && sent, "HTTP pool or retry failure")
-    t.require(event(sink) && event(sink) && event(sink), "missing client trace")
-    t.require(str.is(parents[3], "77277ecb51588b28") && spans[3] == parents[5] &&
-        spans[5] == parents[4] && spans[4] == submitted, "trace chain")
-    print("PASS 6 TLS requests, cross-origin policy, retry, unknown POST and 3 linked spans\n")
+    print("PASS 6 TLS requests, cross-origin policy, retry, unknown POST and trace headers\n")
     return 0
