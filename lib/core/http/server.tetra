@@ -263,7 +263,7 @@ uses io, link:
         let retry = net.accept_retry(stream.status)
         if retry != 1:
             return retry
-        let until = r.now(q) + net.ACCEPT_PAUSE_MS
+        let until = r.now(q) + (net.ACCEPT_PAUSE_MS as i64)
         let pause = r.watch(q, 0, -1, 0, until)
         server.listening = pause.token
         return pause.status

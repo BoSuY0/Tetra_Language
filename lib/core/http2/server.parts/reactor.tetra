@@ -208,7 +208,7 @@ uses io, link:
     if sock.status != 0:
         let retry = net.accept_retry(sock.status)
         if retry == 1:
-            let until = r.now(q) + net.ACCEPT_PAUSE_MS
+            let until = r.now(q) + (net.ACCEPT_PAUSE_MS as i64)
             hub.listen = r.watch(q, 0, -1, 0, until).token
             return hub.listen != 0u64
         return retry == 0

@@ -276,7 +276,7 @@ uses io, runtime:
                 if retry < 0:
                     return retry
                 if retry == 1:
-                    let pause = r.watch(q, 0, -1, 0, time + net.ACCEPT_PAUSE_MS)
+                    let pause = r.watch(q, 0, -1, 0, time + (net.ACCEPT_PAUSE_MS as i64))
                     if pause.status != 0:
                         return pause.status
                     listening = pause.token

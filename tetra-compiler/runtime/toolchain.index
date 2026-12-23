@@ -206,7 +206,7 @@ lib/core/http/encode.tetra
 lib/core/http/message.tetra
 00001233 d6a7272a84efabbfb5e60072d35e2905fec968949462cca92568c915f13ad5f4
 lib/core/http/origin.tetra
-00010360 3c0289baae592e276b6e4932e77e5edd6a93e1684bd46cdc98ea217be988e13b
+00010369 ff6153d9d45ff969ae4e45367dfc8421d9f017acaadf8adb85158f9b6a62307e
 lib/core/http/proxy.tetra
 00001685 9c73a0afd0ed591c184a3654d7dbadabb0208ce08492222b5cb5bfeb96914756
 lib/core/http/request_line.tetra
@@ -214,7 +214,7 @@ lib/core/http/request_line.tetra
 lib/core/http/server.parts/streams.tetra
 00002106 fe9137c818f4a09928635b8d5495c45ff2ccfadd338c8ab05857ac36a5b2be34
 lib/core/http/server.parts/upgrade.tetra
-00024654 3a166039d3f016ef2e381fb3494055389bf387fcf449ea583f21966133391fe8
+00024663 7f2d2cb62423a94b4a3008ae2cab4fe82ed4984e529befcc016d610b33025f05
 lib/core/http/server.tetra
 00000405 f64b6b4ea023dce57ee1390b5060406d3278e6cfab62a34fd8e7220d2b6f8d77
 lib/core/http/session.parts/decoded.tetra
@@ -238,7 +238,7 @@ lib/core/http2/hpack.tetra
 lib/core/http2/server.parts/input.tetra
 00004958 98004c258d933cb8ad522b30f45a2ba4568483dc5b577827113063ae88ae941a
 lib/core/http2/server.parts/output.tetra
-00010800 b29558a20788eb5e589fc9d0ecb42c463ed6e87e4d16097ed75798342ab6f10d
+00010809 d46e8d6b222d971bf836af0ce08d1d1dd414229ea8aea242d370e22791466308
 lib/core/http2/server.parts/reactor.tetra
 00006628 7e8299aa127e0e4af72bb46fff20dd2650ab15445566dd41b3ac003b0e80516f
 lib/core/http2/server.tetra
@@ -278,7 +278,7 @@ lib/core/net/poll.tetra
 lib/core/net/reactor.tetra
 00004481 ad2ba16336ce459060489a8e0da787e5bcdb97ad938d370e7f15d97c4baaf718
 lib/core/net/resolver.tetra
-00025715 a89725f18a5edbc0b07e294768a86c6b67db517e4da770faa8d14b5fcf3ad6f8
+00025712 834c13dca7208c2b26764f7eb67a4c5fc93118a00a335230228431430e4f9f22
 lib/core/net/socket.tetra
 00004571 f17121c2192e00d6dd15674f74a7b781e155ce72dbe5050611a918923b442e9c
 lib/core/net/transport.tetra
@@ -680,7 +680,7 @@ tetra-compiler/runtime/heap.parts/workers.t4
 tetra-compiler/runtime/heap.t4
 00009696 e42553cc7defbca35b70412255921e5935ed91b60d9b6406d72de5f30e97959b
 tetra-compiler/runtime/library.index
-00024665 84c59aed2f075b7d73a39bba14bd33d95d5e82e3b7bf305b4ba85bc3d27372f7
+00024665 429edbd291af1338b2e37bc86217061a15ba7493cd9243093bf355e4df4f61ba
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4

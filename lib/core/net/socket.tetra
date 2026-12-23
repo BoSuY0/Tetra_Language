@@ -60,7 +60,7 @@ const MSG_TRUNC: Int = 0x20
 const MSG_NOSIGNAL: Int = 0x4000
 const INET_WORK: Int = 32
 const UNIX_PATH_BYTES: Int = 108
-pub const ACCEPT_PAUSE_MS: i64 = 100i64
+pub const ACCEPT_PAUSE_MS: Int = 100
 
 // Address bytes are given in network order; the port is a host-order integer.
 pub func ipv4(address: u32, port: Int) -> SocketAddr:
