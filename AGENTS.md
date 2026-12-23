@@ -45,10 +45,15 @@
 
 ## Validation
 
+- `scripts/dev/verify` is the test core for every test. Its guide is
+  `tools/native_verify/README.md`. Use `run NAME...` for named tests, `run --affected` for the
+  tests that reach your changes, `run group:quick` for a short general check (about a minute) and
+  `show last --failures` for the complete output of failures. New tests are Tetra programs or
+  case books with a row in `tools/native_verify/tests.entries`, never Go, JavaScript or Python.
 - Run only the tests that your change can break. A complete suite needs the user's permission
-  for that run: `scripts/ci/test.sh`, `scripts/ci/test-all.sh`, `scripts/ci/verify full`,
-  `scripts/dev/bootstrap.sh --self-host-check`, the native CI gate and the release gates. Ask for
-  one before a release or a large push, or after a large merge.
+  for that run: `scripts/dev/verify full`, `scripts/ci/test.sh`, `scripts/ci/test-all.sh`,
+  `scripts/ci/verify full`, `scripts/dev/bootstrap.sh --self-host-check`, the native CI gate and
+  the release gates. Ask for one before a release or a large push, or after a large merge.
 - One permission covers one run on the final state. After a failure, rerun only what failed. If a
   quick check refuses to run, fix or report the cause. Never start a complete suite instead.
 - Before a complete suite, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
@@ -58,8 +63,8 @@
   the Go result cache). Its `--knowledge-graph-focused` mode checks graph/context tooling changes
   and needs no permission. The broader acceptance is
   `bash scripts/ci/test-all.sh --quick | --full | --stabilization`.
-- For named Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a shared
-  cache (`--fresh` bypasses proof skips; `verify show <run> --failures` prints failures).
+- For named legacy Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a
+  shared cache (`--fresh` bypasses proof skips; `verify show <run> --failures` prints failures).
 - Five packages are heavy to run whole: `compiler/tests/memory`, `compiler/tests/semantics`,
   `compiler/driver`, `cli/internal/cmd`, and `tools/scriptstest/release_v10`. Target them with
   focused `-run '<regex>'` calls and leave full runs to the complete suite.

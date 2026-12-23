@@ -234,6 +234,26 @@ j termination sampler_sigterm
 j exit_status -1
 j warmup_duration_micros 1000000
 j action_trace/target_driver fixture
+# Other programs start and end all the time. One that ends while the processes are listed is
+# skipped. Three measurements of two seconds meet such a moment nearly always.
+: beside.sh
++ # beside.sh COMMAND...: run it three times at once beside short programs.
++ for i in 1 2 3; do while [ ! -e done ]; do /usr/bin/true; done & done
++ for i in 1 2 3; do "$@" --out "beside$i.json" -- --child "a b" & runs="$runs $!"; done
++ status=0
++ for run in $runs; do wait "$run" || status=1; done
++ : >done
++ wait
++ exit $status
+$ /usr/bin/bash beside.sh {compiler} surface measure --executable package/app/target \
+  --package package --build-manifest target.manifest --pair-id pair --run-index 1 \
+  --workload-id idle --phase idle --variant surface --action-trace idle.trace \
+  --dataset-sha256 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 \
+  --font-sha256 795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc \
+  --width 64 --height 48 --release --interval 5ms --max-duration 1s --stop-after-duration \
+  --warmup-duration 1s
+- cannot
+f beside3.json
 # Receipts that the program did not write, a trace without its last line end, a time that
 # does not fit, and another build.
 . trace stale launch,wait-ready,text,close
