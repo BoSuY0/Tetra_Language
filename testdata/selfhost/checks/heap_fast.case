@@ -57,6 +57,8 @@ $ narrow
 > quiet
 = a pair is cheap and the release of many blocks takes linear time
 . program heap_pace -O2
+= large blocks keep their alignment and their mappings merge
+. program heap_maps -O2
 = a changed size or address and a second release stop the program
 . forged head.offset(-2isize).write(count + 1usize)
 . forged head.offset(-2isize).write(count - 1usize)
