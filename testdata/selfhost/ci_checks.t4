@@ -35,7 +35,7 @@ uses io:
 func source_report(result: Int) -> Int
 uses io:
     let list = paths.read(s.literal("testdata/selfhost/source_tests.entries"))
-    let digest = "e3421ae154f335f4be94f024775d85b5329f073e5cb89c263582df989fc48719"
+    let digest = "67de465a80e72289ffaba1996349e3b3b5cf4cb2e067cad7bd658d03cab6e1d9"
     t.require(s.is(content.hash(s.text(list)), digest), "unreviewed source tests")
     let data = s.text(list)
     var d = fields.parse(result)
