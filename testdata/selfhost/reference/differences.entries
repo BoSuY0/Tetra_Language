@@ -8765,6 +8765,12 @@
 :tools/scriptstest/postv04/memory/release_post_v04_actor_runtime_foundation_test.go
 @TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence
 ~scripts of the retained Go gate
+:tools/scriptstest/postv04/memory/release_post_v04_memory_islands_surface_gate_test.go
+@TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEvidence
+<integrated production gate missing "go run ./cli/cmd/tetra smoke
+>integrated production gate missing "go run ./cli/cmd/tetra smoke
+!none
+=the gate runs the installed compiler instead of go run
 :tools/scriptstest/postv04/memory/release_post_v04_ram_contract_smoke_test.go
 @TestReleasePostV04RAMContractSmokeScriptRunsStrictValidators
 ~scripts of the retained Go gate
@@ -8849,6 +8855,12 @@
 @TestMemoryContractProjectionsTwoGeneratorsAgree
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
+:tools/scriptstest/release_v10/release_v10_web_smoke_test.go
+@TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback
+<web smoke script must bind http.server to loopback, missing
+>web smoke script must bind http.server to loopback, missing
+!none
+=the script starts its own server, still bound to 127.0.0.1
 :tools/scriptstest/release_v10/remote_entry_executable_closure_contract_test.go
 @TestHistoricalRemoteFormalProgramsAreOutsideActiveAuthority
 ~scripts of the retained Go gate
@@ -9118,6 +9130,16 @@
 ~scripts of the retained Go gate
 @TestSurfaceReleaseReadinessWorkflowRunsNonOptionalSurfaceGates
 ~scripts of the retained Go gate
+@TestCIWorkflowArtifactNamesAreReleaseAware
+<ci workflow upload-artifact names =
+>ci workflow upload-artifact names =
+!none
+=the workflow also uploads the desktop programs and their native reports
+@TestWorkflowToolchainPinsAreExact
+<contains nonfrozen Go version "go-version: \"1.26.12\""
+>contains nonfrozen Go version "go-version: \"1.26.12\""
+!none
+=the vulnerability scan runs with the patched Go 1.26.12 on purpose
 :tools/scriptstest/workflows/full_platform_ui_runtime_ci_test.go
 @TestFullPlatformUIRuntimeWorkflowRunsWindowsThreadAffinityRegression
 ~scripts of the retained Go gate

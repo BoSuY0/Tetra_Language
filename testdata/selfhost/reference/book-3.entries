@@ -52173,6 +52173,10 @@ H5089985ae8bbe36fd138c89b790c1ca7244fa03b122bc852652b850385243dd2
 =
 +%{REPO}/examples/cli/stdlib/math_values.tetra|
 =
++module_contracts.tetra|
+=
++%{REPO}/examples/cli/stdlib/module_contracts.tetra|
+=
 +owned_hash.tetra|
 =
 +%{REPO}/examples/cli/stdlib/owned_hash.tetra|
@@ -57161,3179 +57165,3184 @@ NTestMemoryLanguageRuntimeAcceptsInBoundsDerivedBorrowedPointerNatively
 ?0 (not (eq o370.0 i0))
 ?0 (contains o370.1 $1)
 ?0 (contains o370.1 $38)
-?1 (eq (piece o144.1 $32 i15) $796)
-!d $797
-?1 (eq (piece o371.1 $32 i0) $798)
+?1 (eq (piece o328.1 $32 i42) $796)
+!r $797 i0
+?0 (not (eq o371.0 i0))
+?0 (contains o371.1 $1)
+?0 (contains o371.1 $38)
+?1 (eq (piece o144.1 $32 i15) $798)
 !d $799
-?1 (eq (piece o372.1 $32 i0) $33)
-?1 (eq (piece o372.1 $32 i1) $800)
-?1 (eq (piece o371.1 $32 i1) $801)
-!d $802
+?1 (eq (piece o372.1 $32 i0) $800)
+!d $801
 ?1 (eq (piece o373.1 $32 i0) $33)
-?1 (eq (piece o373.1 $32 i1) $800)
-?1 (eq (piece o371.1 $32 i2) $803)
+?1 (eq (piece o373.1 $32 i1) $802)
+?1 (eq (piece o372.1 $32 i1) $803)
 !d $804
 ?1 (eq (piece o374.1 $32 i0) $33)
-?1 (eq (piece o374.1 $32 i1) $800)
-?1 (eq (piece o371.1 $32 i3) $805)
+?1 (eq (piece o374.1 $32 i1) $802)
+?1 (eq (piece o372.1 $32 i2) $805)
 !d $806
 ?1 (eq (piece o375.1 $32 i0) $33)
-?1 (eq (piece o375.1 $32 i1) $800)
-?1 (eq (piece o371.1 $32 i4) $807)
+?1 (eq (piece o375.1 $32 i1) $802)
+?1 (eq (piece o372.1 $32 i3) $807)
 !d $808
 ?1 (eq (piece o376.1 $32 i0) $33)
-?1 (eq (piece o376.1 $32 i1) $800)
-?1 (eq (piece o371.1 $32 i5) $809)
+?1 (eq (piece o376.1 $32 i1) $802)
+?1 (eq (piece o372.1 $32 i4) $809)
 !d $810
 ?1 (eq (piece o377.1 $32 i0) $33)
-?1 (eq (piece o377.1 $32 i1) $800)
-?1 (eq (piece o144.1 $32 i16) $811)
+?1 (eq (piece o377.1 $32 i1) $802)
+?1 (eq (piece o372.1 $32 i5) $811)
 !d $812
-?1 (eq (piece o378.1 $32 i0) $103)
-?1 (eq (piece o144.1 $32 i17) $813)
+?1 (eq (piece o378.1 $32 i0) $33)
+?1 (eq (piece o378.1 $32 i1) $802)
+?1 (eq (piece o144.1 $32 i16) $813)
 !d $814
-?1 (eq (piece o379.1 $32 i0) $109)
-?1 (eq (piece o379.1 $32 i1) $33)
-?1 (eq (piece o379.1 $32 i2) $815)
-?1 (eq (piece o379.1 $32 i3) $816)
-?1 (eq (piece o379.1 $32 i4) $817)
-?1 (eq (piece o144.1 $32 i18) $818)
-!d $819
-?1 (eq (piece o380.1 $32 i0) $820)
-?1 (eq (piece o380.1 $32 i1) $821)
-?1 (eq (piece o380.1 $32 i2) $822)
-?1 (eq (piece o380.1 $32 i3) $823)
-?1 (eq (piece o380.1 $32 i4) $824)
-?1 (eq (piece o380.1 $32 i5) $825)
-?1 (eq (piece o1.1 $32 i4) $826)
-!d $827
-?1 (eq (piece o381.1 $32 i0) $828)
+?1 (eq (piece o379.1 $32 i0) $103)
+?1 (eq (piece o144.1 $32 i17) $815)
+!d $816
+?1 (eq (piece o380.1 $32 i0) $109)
+?1 (eq (piece o380.1 $32 i1) $33)
+?1 (eq (piece o380.1 $32 i2) $817)
+?1 (eq (piece o380.1 $32 i3) $818)
+?1 (eq (piece o380.1 $32 i4) $819)
+?1 (eq (piece o144.1 $32 i18) $820)
+!d $821
+?1 (eq (piece o381.1 $32 i0) $822)
+?1 (eq (piece o381.1 $32 i1) $823)
+?1 (eq (piece o381.1 $32 i2) $824)
+?1 (eq (piece o381.1 $32 i3) $825)
+?1 (eq (piece o381.1 $32 i4) $826)
+?1 (eq (piece o381.1 $32 i5) $827)
+?1 (eq (piece o1.1 $32 i4) $828)
 !d $829
-?1 (eq (piece o382.1 $32 i0) $33)
-?1 (eq (piece o381.1 $32 i1) $830)
+?1 (eq (piece o382.1 $32 i0) $830)
 !d $831
 ?1 (eq (piece o383.1 $32 i0) $33)
-?1 (eq (piece o381.1 $32 i2) $832)
+?1 (eq (piece o382.1 $32 i1) $832)
 !d $833
 ?1 (eq (piece o384.1 $32 i0) $33)
-?1 (eq (piece o381.1 $32 i3) $834)
+?1 (eq (piece o382.1 $32 i2) $834)
 !d $835
-?1 (eq (piece o385.1 $32 i0) $836)
-?1 (eq (piece o385.1 $32 i1) $103)
-?1 (eq (piece o385.1 $32 i2) $837)
-!d $838
-?1 (eq (piece o386.1 $32 i0) $839)
-?1 (eq (piece o386.1 $32 i1) $840)
-?1 (eq (piece o386.1 $32 i2) $841)
-?1 (eq (piece o1.1 $32 i5) $842)
-!d $843
-?1 (eq (piece o387.1 $32 i0) $844)
+?1 (eq (piece o385.1 $32 i0) $33)
+?1 (eq (piece o382.1 $32 i3) $836)
+!d $837
+?1 (eq (piece o386.1 $32 i0) $838)
+?1 (eq (piece o386.1 $32 i1) $103)
+?1 (eq (piece o386.1 $32 i2) $839)
+!d $840
+?1 (eq (piece o387.1 $32 i0) $841)
+?1 (eq (piece o387.1 $32 i1) $842)
+?1 (eq (piece o387.1 $32 i2) $843)
+?1 (eq (piece o1.1 $32 i5) $844)
 !d $845
-?1 (eq (piece o388.1 $32 i0) $33)
-?1 (eq (piece o388.1 $32 i1) $846)
-?1 (eq (piece o388.1 $32 i2) $847)
-!d $848
-?1 (eq (piece o389.1 $32 i0) $109)
-?1 (eq (piece o389.1 $32 i1) $849)
-?1 (eq (piece o388.1 $32 i3) $850)
-!d $851
+?1 (eq (piece o388.1 $32 i0) $846)
+!d $847
+?1 (eq (piece o389.1 $32 i0) $33)
+?1 (eq (piece o389.1 $32 i1) $848)
+?1 (eq (piece o389.1 $32 i2) $849)
+!d $850
 ?1 (eq (piece o390.1 $32 i0) $109)
-?1 (eq (piece o390.1 $32 i1) $852)
-?1 (eq (piece o388.1 $32 i4) $853)
-!d $854
+?1 (eq (piece o390.1 $32 i1) $851)
+?1 (eq (piece o389.1 $32 i3) $852)
+!d $853
 ?1 (eq (piece o391.1 $32 i0) $109)
-?1 (eq (piece o391.1 $32 i1) $855)
-?1 (eq (piece o388.1 $32 i5) $856)
-!d $857
+?1 (eq (piece o391.1 $32 i1) $854)
+?1 (eq (piece o389.1 $32 i4) $855)
+!d $856
 ?1 (eq (piece o392.1 $32 i0) $109)
-?1 (eq (piece o392.1 $32 i1) $858)
-?1 (eq (piece o1.1 $32 i6) $859)
-!d $860
-?1 (eq (piece o393.1 $32 i0) $33)
-?1 (eq (piece o1.1 $32 i7) $861)
+?1 (eq (piece o392.1 $32 i1) $857)
+?1 (eq (piece o389.1 $32 i5) $858)
+!d $859
+?1 (eq (piece o393.1 $32 i0) $109)
+?1 (eq (piece o393.1 $32 i1) $860)
+?1 (eq (piece o1.1 $32 i6) $861)
 !d $862
-?1 (eq (piece o394.1 $32 i0) $863)
+?1 (eq (piece o394.1 $32 i0) $33)
+?1 (eq (piece o1.1 $32 i7) $863)
 !d $864
 ?1 (eq (piece o395.1 $32 i0) $865)
 !d $866
 ?1 (eq (piece o396.1 $32 i0) $867)
-?1 (eq (piece o395.1 $32 i1) $868)
-!d $869
-?1 (eq (piece o397.1 $32 i0) $870)
-?1 (eq (piece o397.1 $32 i1) $871)
-?1 (eq (piece o397.1 $32 i2) $867)
-?1 (eq (piece o1.1 $32 i8) $872)
-!d $873
-?1 (eq (piece o398.1 $32 i0) $874)
+!d $868
+?1 (eq (piece o397.1 $32 i0) $869)
+?1 (eq (piece o396.1 $32 i1) $870)
+!d $871
+?1 (eq (piece o398.1 $32 i0) $872)
+?1 (eq (piece o398.1 $32 i1) $873)
+?1 (eq (piece o398.1 $32 i2) $869)
+?1 (eq (piece o1.1 $32 i8) $874)
 !d $875
-?1 (eq (piece o399.1 $32 i0) $33)
-?1 (eq (piece o399.1 $32 i1) $876)
+?1 (eq (piece o399.1 $32 i0) $876)
 !d $877
-?1 (eq (piece o400.1 $32 i0) $109)
-?1 (eq (piece o400.1 $32 i1) $583)
-!d $878
-?1 (eq (piece o401.1 $32 i0) $879)
+?1 (eq (piece o400.1 $32 i0) $33)
+?1 (eq (piece o400.1 $32 i1) $878)
+!d $879
+?1 (eq (piece o401.1 $32 i0) $109)
+?1 (eq (piece o401.1 $32 i1) $583)
 !d $880
 ?1 (eq (piece o402.1 $32 i0) $881)
-?1 (eq (piece o401.1 $32 i1) $882)
-?1 (eq (piece o399.1 $32 i2) $883)
-!d $884
-?1 (eq (piece o403.1 $32 i0) $109)
-?1 (eq (piece o403.1 $32 i1) $583)
-!d $885
-?1 (eq (piece o404.1 $32 i0) $886)
-?1 (eq (piece o399.1 $32 i3) $887)
-!d $888
-?1 (eq (piece o405.1 $32 i0) $109)
-?1 (eq (piece o405.1 $32 i1) $583)
-!d $889
-?1 (eq (piece o406.1 $32 i0) $890)
-?1 (eq (piece o399.1 $32 i4) $891)
-!d $892
-?1 (eq (piece o407.1 $32 i0) $109)
-?1 (eq (piece o407.1 $32 i1) $583)
-!d $893
-?1 (eq (piece o408.1 $32 i0) $894)
-?1 (eq (piece o399.1 $32 i5) $895)
-!d $896
-?1 (eq (piece o409.1 $32 i0) $109)
-?1 (eq (piece o409.1 $32 i1) $583)
-!d $897
-?1 (eq (piece o410.1 $32 i0) $898)
+!d $882
+?1 (eq (piece o403.1 $32 i0) $883)
+?1 (eq (piece o402.1 $32 i1) $884)
+?1 (eq (piece o400.1 $32 i2) $885)
+!d $886
+?1 (eq (piece o404.1 $32 i0) $109)
+?1 (eq (piece o404.1 $32 i1) $583)
+!d $887
+?1 (eq (piece o405.1 $32 i0) $888)
+?1 (eq (piece o400.1 $32 i3) $889)
+!d $890
+?1 (eq (piece o406.1 $32 i0) $109)
+?1 (eq (piece o406.1 $32 i1) $583)
+!d $891
+?1 (eq (piece o407.1 $32 i0) $892)
+?1 (eq (piece o400.1 $32 i4) $893)
+!d $894
+?1 (eq (piece o408.1 $32 i0) $109)
+?1 (eq (piece o408.1 $32 i1) $583)
+!d $895
+?1 (eq (piece o409.1 $32 i0) $896)
+?1 (eq (piece o400.1 $32 i5) $897)
+!d $898
+?1 (eq (piece o410.1 $32 i0) $109)
+?1 (eq (piece o410.1 $32 i1) $583)
 !d $899
 ?1 (eq (piece o411.1 $32 i0) $900)
-?1 (eq (piece o410.1 $32 i1) $901)
-?1 (eq (piece o399.1 $32 i6) $902)
-!d $903
-?1 (eq (piece o412.1 $32 i0) $109)
-?1 (eq (piece o412.1 $32 i1) $583)
-!d $904
-?1 (eq (piece o413.1 $32 i0) $905)
-?1 (eq (piece o398.1 $32 i1) $906)
-!d $907
-?1 (eq (piece o414.1 $32 i0) $33)
-?1 (eq (piece o414.1 $32 i1) $908)
+!d $901
+?1 (eq (piece o412.1 $32 i0) $902)
+?1 (eq (piece o411.1 $32 i1) $903)
+?1 (eq (piece o400.1 $32 i6) $904)
+!d $905
+?1 (eq (piece o413.1 $32 i0) $109)
+?1 (eq (piece o413.1 $32 i1) $583)
+!d $906
+?1 (eq (piece o414.1 $32 i0) $907)
+?1 (eq (piece o399.1 $32 i1) $908)
 !d $909
-?1 (eq (piece o415.1 $32 i0) $390)
-!d $910
-?1 (eq (piece o416.1 $32 i0) $911)
-!r $912 i0
-?0 (not (eq o417.0 i0))
-?0 (contains o417.1 $1)
-?0 (contains o417.1 $38)
-?1 (eq (piece o416.1 $32 i1) $913)
+?1 (eq (piece o415.1 $32 i0) $33)
+?1 (eq (piece o415.1 $32 i1) $910)
+!d $911
+?1 (eq (piece o416.1 $32 i0) $390)
+!d $912
+?1 (eq (piece o417.1 $32 i0) $913)
 !r $914 i0
 ?0 (not (eq o418.0 i0))
 ?0 (contains o418.1 $1)
 ?0 (contains o418.1 $38)
-?1 (eq (piece o416.1 $32 i2) $915)
+?1 (eq (piece o417.1 $32 i1) $915)
 !r $916 i0
 ?0 (not (eq o419.0 i0))
 ?0 (contains o419.1 $1)
 ?0 (contains o419.1 $38)
-?1 (eq (piece o416.1 $32 i3) $917)
+?1 (eq (piece o417.1 $32 i2) $917)
 !r $918 i0
 ?0 (not (eq o420.0 i0))
 ?0 (contains o420.1 $1)
 ?0 (contains o420.1 $38)
-?1 (eq (piece o416.1 $32 i4) $919)
+?1 (eq (piece o417.1 $32 i3) $919)
 !r $920 i0
 ?0 (not (eq o421.0 i0))
 ?0 (contains o421.1 $1)
 ?0 (contains o421.1 $38)
-?1 (eq (piece o415.1 $32 i1) $921)
-!d $922
-?1 (eq (piece o422.1 $32 i0) $923)
-!r $924 i0
-?0 (not (eq o423.0 i0))
-?0 (contains o423.1 $1)
-?0 (contains o423.1 $38)
-?1 (eq (piece o422.1 $32 i1) $925)
+?1 (eq (piece o417.1 $32 i4) $921)
+!r $922 i0
+?0 (not (eq o422.0 i0))
+?0 (contains o422.1 $1)
+?0 (contains o422.1 $38)
+?1 (eq (piece o416.1 $32 i1) $923)
+!d $924
+?1 (eq (piece o423.1 $32 i0) $925)
 !r $926 i0
 ?0 (not (eq o424.0 i0))
 ?0 (contains o424.1 $1)
 ?0 (contains o424.1 $38)
-?1 (eq (piece o422.1 $32 i2) $927)
+?1 (eq (piece o423.1 $32 i1) $927)
 !r $928 i0
 ?0 (not (eq o425.0 i0))
 ?0 (contains o425.1 $1)
 ?0 (contains o425.1 $38)
-?1 (eq (piece o422.1 $32 i3) $929)
+?1 (eq (piece o423.1 $32 i2) $929)
 !r $930 i0
 ?0 (not (eq o426.0 i0))
 ?0 (contains o426.1 $1)
 ?0 (contains o426.1 $38)
-?1 (eq (piece o422.1 $32 i4) $931)
+?1 (eq (piece o423.1 $32 i3) $931)
 !r $932 i0
 ?0 (not (eq o427.0 i0))
 ?0 (contains o427.1 $1)
 ?0 (contains o427.1 $38)
-?1 (eq (piece o415.1 $32 i2) $933)
-!d $934
-?1 (eq (piece o428.1 $32 i0) $935)
-!r $936 i0
-?0 (not (eq o429.0 i0))
-?0 (contains o429.1 $1)
-?0 (contains o429.1 $38)
-?1 (eq (piece o428.1 $32 i1) $937)
+?1 (eq (piece o423.1 $32 i4) $933)
+!r $934 i0
+?0 (not (eq o428.0 i0))
+?0 (contains o428.1 $1)
+?0 (contains o428.1 $38)
+?1 (eq (piece o416.1 $32 i2) $935)
+!d $936
+?1 (eq (piece o429.1 $32 i0) $937)
 !r $938 i0
 ?0 (not (eq o430.0 i0))
 ?0 (contains o430.1 $1)
 ?0 (contains o430.1 $38)
-?1 (eq (piece o415.1 $32 i3) $87)
-!d $939
-?1 (eq (piece o431.1 $32 i0) $940)
-!r $941 i0
-?0 (not (eq o432.0 i0))
-?0 (contains o432.1 $1)
-?0 (contains o432.1 $38)
-?1 (eq (piece o431.1 $32 i1) $942)
+?1 (eq (piece o429.1 $32 i1) $939)
+!r $940 i0
+?0 (not (eq o431.0 i0))
+?0 (contains o431.1 $1)
+?0 (contains o431.1 $38)
+?1 (eq (piece o416.1 $32 i3) $87)
+!d $941
+?1 (eq (piece o432.1 $32 i0) $942)
 !r $943 i0
 ?0 (not (eq o433.0 i0))
 ?0 (contains o433.1 $1)
 ?0 (contains o433.1 $38)
-?1 (eq (piece o431.1 $32 i2) $944)
+?1 (eq (piece o432.1 $32 i1) $944)
 !r $945 i0
 ?0 (not (eq o434.0 i0))
 ?0 (contains o434.1 $1)
 ?0 (contains o434.1 $38)
-?1 (eq (piece o431.1 $32 i3) $946)
+?1 (eq (piece o432.1 $32 i2) $946)
 !r $947 i0
 ?0 (not (eq o435.0 i0))
 ?0 (contains o435.1 $1)
 ?0 (contains o435.1 $38)
-?1 (eq (piece o431.1 $32 i4) $948)
+?1 (eq (piece o432.1 $32 i3) $948)
 !r $949 i0
 ?0 (not (eq o436.0 i0))
 ?0 (contains o436.1 $1)
 ?0 (contains o436.1 $38)
-?1 (eq (piece o431.1 $32 i5) $950)
+?1 (eq (piece o432.1 $32 i4) $950)
 !r $951 i0
 ?0 (not (eq o437.0 i0))
 ?0 (contains o437.1 $1)
 ?0 (contains o437.1 $38)
-?1 (eq (piece o415.1 $32 i4) $952)
-!d $953
-?1 (eq (piece o438.1 $32 i0) $954)
-!r $955 i0
-?0 (not (eq o439.0 i0))
-?0 (contains o439.1 $1)
-?0 (contains o439.1 $38)
-?1 (eq (piece o438.1 $32 i1) $956)
+?1 (eq (piece o432.1 $32 i5) $952)
+!r $953 i0
+?0 (not (eq o438.0 i0))
+?0 (contains o438.1 $1)
+?0 (contains o438.1 $38)
+?1 (eq (piece o416.1 $32 i4) $954)
+!d $955
+?1 (eq (piece o439.1 $32 i0) $956)
 !r $957 i0
 ?0 (not (eq o440.0 i0))
 ?0 (contains o440.1 $1)
 ?0 (contains o440.1 $38)
-?1 (eq (piece o438.1 $32 i2) $958)
+?1 (eq (piece o439.1 $32 i1) $958)
 !r $959 i0
 ?0 (not (eq o441.0 i0))
 ?0 (contains o441.1 $1)
 ?0 (contains o441.1 $38)
-?1 (eq (piece o415.1 $32 i5) $960)
-!d $961
-?1 (eq (piece o442.1 $32 i0) $962)
-!r $963 i0
-?0 (not (eq o443.0 i0))
-?0 (contains o443.1 $1)
-?0 (contains o443.1 $38)
-?1 (eq (piece o442.1 $32 i1) $964)
+?1 (eq (piece o439.1 $32 i2) $960)
+!r $961 i0
+?0 (not (eq o442.0 i0))
+?0 (contains o442.1 $1)
+?0 (contains o442.1 $38)
+?1 (eq (piece o416.1 $32 i5) $962)
+!d $963
+?1 (eq (piece o443.1 $32 i0) $964)
 !r $965 i0
 ?0 (not (eq o444.0 i0))
 ?0 (contains o444.1 $1)
 ?0 (contains o444.1 $38)
-?1 (eq (piece o442.1 $32 i2) $966)
+?1 (eq (piece o443.1 $32 i1) $966)
 !r $967 i0
 ?0 (not (eq o445.0 i0))
 ?0 (contains o445.1 $1)
 ?0 (contains o445.1 $38)
-?1 (eq (piece o442.1 $32 i3) $968)
+?1 (eq (piece o443.1 $32 i2) $968)
 !r $969 i0
 ?0 (not (eq o446.0 i0))
 ?0 (contains o446.1 $1)
 ?0 (contains o446.1 $38)
-?1 (eq (piece o442.1 $32 i4) $970)
+?1 (eq (piece o443.1 $32 i3) $970)
 !r $971 i0
 ?0 (not (eq o447.0 i0))
 ?0 (contains o447.1 $1)
 ?0 (contains o447.1 $38)
-?1 (eq (piece o442.1 $32 i5) $972)
+?1 (eq (piece o443.1 $32 i4) $972)
 !r $973 i0
 ?0 (not (eq o448.0 i0))
 ?0 (contains o448.1 $1)
 ?0 (contains o448.1 $38)
-?1 (eq (piece o415.1 $32 i6) $974)
-!d $975
-?1 (eq (piece o449.1 $32 i0) $976)
-!r $977 i0
-?0 (not (eq o450.0 i0))
-?0 (contains o450.1 $1)
-?0 (contains o450.1 $38)
-?1 (eq (piece o449.1 $32 i1) $978)
+?1 (eq (piece o443.1 $32 i5) $974)
+!r $975 i0
+?0 (not (eq o449.0 i0))
+?0 (contains o449.1 $1)
+?0 (contains o449.1 $38)
+?1 (eq (piece o416.1 $32 i6) $976)
+!d $977
+?1 (eq (piece o450.1 $32 i0) $978)
 !r $979 i0
 ?0 (not (eq o451.0 i0))
 ?0 (contains o451.1 $1)
 ?0 (contains o451.1 $38)
-?1 (eq (piece o414.1 $32 i2) $613)
-!d $980
-?1 (eq (piece o452.1 $32 i0) $981)
+?1 (eq (piece o450.1 $32 i1) $980)
+!r $981 i0
+?0 (not (eq o452.0 i0))
+?0 (contains o452.1 $1)
+?0 (contains o452.1 $38)
+?1 (eq (piece o415.1 $32 i2) $613)
 !d $982
 ?1 (eq (piece o453.1 $32 i0) $983)
-!r $984 i0
-?0 (not (eq o454.0 i0))
-?0 (contains o454.1 $1)
-?0 (contains o454.1 $38)
-?1 (eq (piece o453.1 $32 i1) $985)
+!d $984
+?1 (eq (piece o454.1 $32 i0) $985)
 !r $986 i0
 ?0 (not (eq o455.0 i0))
 ?0 (contains o455.1 $1)
 ?0 (contains o455.1 $38)
-?1 (eq (piece o453.1 $32 i2) $987)
+?1 (eq (piece o454.1 $32 i1) $987)
 !r $988 i0
 ?0 (not (eq o456.0 i0))
 ?0 (contains o456.1 $1)
 ?0 (contains o456.1 $38)
-?1 (eq (piece o453.1 $32 i3) $989)
+?1 (eq (piece o454.1 $32 i2) $989)
 !r $990 i0
 ?0 (not (eq o457.0 i0))
 ?0 (contains o457.1 $1)
 ?0 (contains o457.1 $38)
-?1 (eq (piece o452.1 $32 i1) $991)
-!d $992
-?1 (eq (piece o458.1 $32 i0) $993)
+?1 (eq (piece o454.1 $32 i3) $991)
+!r $992 i0
+?0 (not (eq o458.0 i0))
+?0 (contains o458.1 $1)
+?0 (contains o458.1 $38)
+?1 (eq (piece o453.1 $32 i1) $993)
 !d $994
 ?1 (eq (piece o459.1 $32 i0) $995)
-!r $996 i0
-?0 (not (eq o460.0 i0))
-?0 (contains o460.1 $1)
-?0 (contains o460.1 $38)
-?1 (eq (piece o459.1 $32 i1) $997)
+!d $996
+?1 (eq (piece o460.1 $32 i0) $997)
 !r $998 i0
 ?0 (not (eq o461.0 i0))
 ?0 (contains o461.1 $1)
 ?0 (contains o461.1 $38)
-?1 (eq (piece o459.1 $32 i2) $999)
+?1 (eq (piece o460.1 $32 i1) $999)
 !r $1000 i0
 ?0 (not (eq o462.0 i0))
 ?0 (contains o462.1 $1)
 ?0 (contains o462.1 $38)
-?1 (eq (piece o459.1 $32 i3) $1001)
+?1 (eq (piece o460.1 $32 i2) $1001)
 !r $1002 i0
 ?0 (not (eq o463.0 i0))
 ?0 (contains o463.1 $1)
 ?0 (contains o463.1 $38)
-?1 (eq (piece o459.1 $32 i4) $1003)
+?1 (eq (piece o460.1 $32 i3) $1003)
 !r $1004 i0
 ?0 (not (eq o464.0 i0))
 ?0 (contains o464.1 $1)
 ?0 (contains o464.1 $38)
-?1 (eq (piece o459.1 $32 i5) $1005)
+?1 (eq (piece o460.1 $32 i4) $1005)
 !r $1006 i0
 ?0 (not (eq o465.0 i0))
 ?0 (contains o465.1 $1)
 ?0 (contains o465.1 $38)
-?1 (eq (piece o458.1 $32 i1) $1007)
-!d $1008
-?1 (eq (piece o466.1 $32 i0) $1009)
-!r $1010 i0
-?0 (not (eq o467.0 i0))
-?0 (contains o467.1 $1)
-?0 (contains o467.1 $38)
-?1 (eq (piece o466.1 $32 i1) $1011)
+?1 (eq (piece o460.1 $32 i5) $1007)
+!r $1008 i0
+?0 (not (eq o466.0 i0))
+?0 (contains o466.1 $1)
+?0 (contains o466.1 $38)
+?1 (eq (piece o459.1 $32 i1) $1009)
+!d $1010
+?1 (eq (piece o467.1 $32 i0) $1011)
 !r $1012 i0
 ?0 (not (eq o468.0 i0))
 ?0 (contains o468.1 $1)
 ?0 (contains o468.1 $38)
-?1 (eq (piece o466.1 $32 i2) $1013)
+?1 (eq (piece o467.1 $32 i1) $1013)
 !r $1014 i0
 ?0 (not (eq o469.0 i0))
 ?0 (contains o469.1 $1)
 ?0 (contains o469.1 $38)
-?1 (eq (piece o458.1 $32 i2) $1015)
-!d $1016
-?1 (eq (piece o470.1 $32 i0) $1017)
-!r $1018 i0
-?0 (not (eq o471.0 i0))
-?0 (contains o471.1 $1)
-?0 (contains o471.1 $38)
-?1 (eq (piece o470.1 $32 i1) $1019)
+?1 (eq (piece o467.1 $32 i2) $1015)
+!r $1016 i0
+?0 (not (eq o470.0 i0))
+?0 (contains o470.1 $1)
+?0 (contains o470.1 $38)
+?1 (eq (piece o459.1 $32 i2) $1017)
+!d $1018
+?1 (eq (piece o471.1 $32 i0) $1019)
 !r $1020 i0
 ?0 (not (eq o472.0 i0))
 ?0 (contains o472.1 $1)
 ?0 (contains o472.1 $38)
-?1 (eq (piece o470.1 $32 i2) $1021)
+?1 (eq (piece o471.1 $32 i1) $1021)
 !r $1022 i0
 ?0 (not (eq o473.0 i0))
 ?0 (contains o473.1 $1)
 ?0 (contains o473.1 $38)
-?1 (eq (piece o470.1 $32 i3) $1023)
+?1 (eq (piece o471.1 $32 i2) $1023)
 !r $1024 i0
 ?0 (not (eq o474.0 i0))
 ?0 (contains o474.1 $1)
 ?0 (contains o474.1 $38)
-?1 (eq (piece o470.1 $32 i4) $1025)
+?1 (eq (piece o471.1 $32 i3) $1025)
 !r $1026 i0
 ?0 (not (eq o475.0 i0))
 ?0 (contains o475.1 $1)
 ?0 (contains o475.1 $38)
-?1 (eq (piece o470.1 $32 i5) $1027)
+?1 (eq (piece o471.1 $32 i4) $1027)
 !r $1028 i0
 ?0 (not (eq o476.0 i0))
 ?0 (contains o476.1 $1)
 ?0 (contains o476.1 $38)
-?1 (eq (piece o458.1 $32 i3) $1029)
-!d $1030
-?1 (eq (piece o477.1 $32 i0) $1031)
-!r $1032 i0
-?0 (not (eq o478.0 i0))
-?0 (contains o478.1 $1)
-?0 (contains o478.1 $38)
-?1 (eq (piece o477.1 $32 i1) $1033)
+?1 (eq (piece o471.1 $32 i5) $1029)
+!r $1030 i0
+?0 (not (eq o477.0 i0))
+?0 (contains o477.1 $1)
+?0 (contains o477.1 $38)
+?1 (eq (piece o459.1 $32 i3) $1031)
+!d $1032
+?1 (eq (piece o478.1 $32 i0) $1033)
 !r $1034 i0
 ?0 (not (eq o479.0 i0))
 ?0 (contains o479.1 $1)
 ?0 (contains o479.1 $38)
-?1 (eq (piece o477.1 $32 i2) $1035)
+?1 (eq (piece o478.1 $32 i1) $1035)
 !r $1036 i0
 ?0 (not (eq o480.0 i0))
 ?0 (contains o480.1 $1)
 ?0 (contains o480.1 $38)
-?1 (eq (piece o477.1 $32 i3) $1037)
+?1 (eq (piece o478.1 $32 i2) $1037)
 !r $1038 i0
 ?0 (not (eq o481.0 i0))
 ?0 (contains o481.1 $1)
 ?0 (contains o481.1 $38)
-?1 (eq (piece o458.1 $32 i4) $1039)
-!d $1040
-?1 (eq (piece o482.1 $32 i0) $1041)
-!r $1042 i0
-?0 (not (eq o483.0 i0))
-?0 (contains o483.1 $1)
-?0 (contains o483.1 $38)
-?1 (eq (piece o482.1 $32 i1) $1043)
+?1 (eq (piece o478.1 $32 i3) $1039)
+!r $1040 i0
+?0 (not (eq o482.0 i0))
+?0 (contains o482.1 $1)
+?0 (contains o482.1 $38)
+?1 (eq (piece o459.1 $32 i4) $1041)
+!d $1042
+?1 (eq (piece o483.1 $32 i0) $1043)
 !r $1044 i0
 ?0 (not (eq o484.0 i0))
 ?0 (contains o484.1 $1)
 ?0 (contains o484.1 $38)
-?1 (eq (piece o482.1 $32 i2) $1045)
+?1 (eq (piece o483.1 $32 i1) $1045)
 !r $1046 i0
 ?0 (not (eq o485.0 i0))
 ?0 (contains o485.1 $1)
 ?0 (contains o485.1 $38)
-?1 (eq (piece o482.1 $32 i3) $1047)
+?1 (eq (piece o483.1 $32 i2) $1047)
 !r $1048 i0
 ?0 (not (eq o486.0 i0))
 ?0 (contains o486.1 $1)
 ?0 (contains o486.1 $38)
-?1 (eq (piece o452.1 $32 i2) $1049)
-!d $1050
-?1 (eq (piece o487.1 $32 i0) $1051)
-!r $1052 i0
-?0 (not (eq o488.0 i0))
-?0 (contains o488.1 $1)
-?0 (contains o488.1 $38)
-?1 (eq (piece o487.1 $32 i1) $1053)
+?1 (eq (piece o483.1 $32 i3) $1049)
+!r $1050 i0
+?0 (not (eq o487.0 i0))
+?0 (contains o487.1 $1)
+?0 (contains o487.1 $38)
+?1 (eq (piece o453.1 $32 i2) $1051)
+!d $1052
+?1 (eq (piece o488.1 $32 i0) $1053)
 !r $1054 i0
 ?0 (not (eq o489.0 i0))
 ?0 (contains o489.1 $1)
 ?0 (contains o489.1 $38)
-?1 (eq (piece o487.1 $32 i2) $1055)
+?1 (eq (piece o488.1 $32 i1) $1055)
 !r $1056 i0
 ?0 (not (eq o490.0 i0))
 ?0 (contains o490.1 $1)
 ?0 (contains o490.1 $38)
-?1 (eq (piece o487.1 $32 i3) $1057)
+?1 (eq (piece o488.1 $32 i2) $1057)
 !r $1058 i0
 ?0 (not (eq o491.0 i0))
 ?0 (contains o491.1 $1)
 ?0 (contains o491.1 $38)
-?1 (eq (piece o487.1 $32 i4) $1059)
+?1 (eq (piece o488.1 $32 i3) $1059)
 !r $1060 i0
 ?0 (not (eq o492.0 i0))
 ?0 (contains o492.1 $1)
 ?0 (contains o492.1 $38)
-?1 (eq (piece o487.1 $32 i5) $1061)
+?1 (eq (piece o488.1 $32 i4) $1061)
 !r $1062 i0
 ?0 (not (eq o493.0 i0))
 ?0 (contains o493.1 $1)
 ?0 (contains o493.1 $38)
-?1 (eq (piece o452.1 $32 i3) $1063)
-!d $1064
-?1 (eq (piece o494.1 $32 i0) $1065)
-!r $1066 i0
-?0 (not (eq o495.0 i0))
-?0 (contains o495.1 $1)
-?0 (contains o495.1 $38)
-?1 (eq (piece o494.1 $32 i1) $1067)
+?1 (eq (piece o488.1 $32 i5) $1063)
+!r $1064 i0
+?0 (not (eq o494.0 i0))
+?0 (contains o494.1 $1)
+?0 (contains o494.1 $38)
+?1 (eq (piece o453.1 $32 i3) $1065)
+!d $1066
+?1 (eq (piece o495.1 $32 i0) $1067)
 !r $1068 i0
 ?0 (not (eq o496.0 i0))
 ?0 (contains o496.1 $1)
 ?0 (contains o496.1 $38)
-?1 (eq (piece o494.1 $32 i2) $1069)
+?1 (eq (piece o495.1 $32 i1) $1069)
 !r $1070 i0
 ?0 (not (eq o497.0 i0))
 ?0 (contains o497.1 $1)
 ?0 (contains o497.1 $38)
-?1 (eq (piece o494.1 $32 i3) $1071)
+?1 (eq (piece o495.1 $32 i2) $1071)
 !r $1072 i0
 ?0 (not (eq o498.0 i0))
 ?0 (contains o498.1 $1)
 ?0 (contains o498.1 $38)
-?1 (eq (piece o494.1 $32 i4) $1073)
+?1 (eq (piece o495.1 $32 i3) $1073)
 !r $1074 i0
 ?0 (not (eq o499.0 i0))
 ?0 (contains o499.1 $1)
 ?0 (contains o499.1 $38)
-?1 (eq (piece o494.1 $32 i5) $1075)
+?1 (eq (piece o495.1 $32 i4) $1075)
 !r $1076 i0
 ?0 (not (eq o500.0 i0))
 ?0 (contains o500.1 $1)
 ?0 (contains o500.1 $38)
-?1 (eq (piece o452.1 $32 i4) $1077)
-!d $1078
-?1 (eq (piece o501.1 $32 i0) $1079)
-!r $1080 i0
-?0 (not (eq o502.0 i0))
-?0 (contains o502.1 $1)
-?0 (contains o502.1 $38)
-?1 (eq (piece o501.1 $32 i1) $1081)
+?1 (eq (piece o495.1 $32 i5) $1077)
+!r $1078 i0
+?0 (not (eq o501.0 i0))
+?0 (contains o501.1 $1)
+?0 (contains o501.1 $38)
+?1 (eq (piece o453.1 $32 i4) $1079)
+!d $1080
+?1 (eq (piece o502.1 $32 i0) $1081)
 !r $1082 i0
 ?0 (not (eq o503.0 i0))
 ?0 (contains o503.1 $1)
 ?0 (contains o503.1 $38)
-?1 (eq (piece o501.1 $32 i2) $1083)
+?1 (eq (piece o502.1 $32 i1) $1083)
 !r $1084 i0
 ?0 (not (eq o504.0 i0))
 ?0 (contains o504.1 $1)
 ?0 (contains o504.1 $38)
-?1 (eq (piece o501.1 $32 i3) $1085)
+?1 (eq (piece o502.1 $32 i2) $1085)
 !r $1086 i0
 ?0 (not (eq o505.0 i0))
 ?0 (contains o505.1 $1)
 ?0 (contains o505.1 $38)
-?1 (eq (piece o501.1 $32 i4) $1087)
+?1 (eq (piece o502.1 $32 i3) $1087)
 !r $1088 i0
 ?0 (not (eq o506.0 i0))
 ?0 (contains o506.1 $1)
 ?0 (contains o506.1 $38)
-?1 (eq (piece o452.1 $32 i5) $1089)
-!d $1090
-?1 (eq (piece o507.1 $32 i0) $1091)
+?1 (eq (piece o502.1 $32 i4) $1089)
+!r $1090 i0
+?0 (not (eq o507.0 i0))
+?0 (contains o507.1 $1)
+?0 (contains o507.1 $38)
+?1 (eq (piece o453.1 $32 i5) $1091)
 !d $1092
 ?1 (eq (piece o508.1 $32 i0) $1093)
-!r $1094 i0
-?0 (not (eq o509.0 i0))
-?0 (contains o509.1 $1)
-?0 (contains o509.1 $38)
-?1 (eq (piece o508.1 $32 i1) $1095)
+!d $1094
+?1 (eq (piece o509.1 $32 i0) $1095)
 !r $1096 i0
 ?0 (not (eq o510.0 i0))
 ?0 (contains o510.1 $1)
 ?0 (contains o510.1 $38)
-?1 (eq (piece o508.1 $32 i2) $1097)
+?1 (eq (piece o509.1 $32 i1) $1097)
 !r $1098 i0
 ?0 (not (eq o511.0 i0))
 ?0 (contains o511.1 $1)
 ?0 (contains o511.1 $38)
-?1 (eq (piece o507.1 $32 i1) $1099)
-!d $1100
-?1 (eq (piece o512.1 $32 i0) $1101)
-!r $1102 i0
-?0 (not (eq o513.0 i0))
-?0 (contains o513.1 $1)
-?0 (contains o513.1 $38)
-?1 (eq (piece o512.1 $32 i1) $1103)
+?1 (eq (piece o509.1 $32 i2) $1099)
+!r $1100 i0
+?0 (not (eq o512.0 i0))
+?0 (contains o512.1 $1)
+?0 (contains o512.1 $38)
+?1 (eq (piece o508.1 $32 i1) $1101)
+!d $1102
+?1 (eq (piece o513.1 $32 i0) $1103)
 !r $1104 i0
 ?0 (not (eq o514.0 i0))
 ?0 (contains o514.1 $1)
 ?0 (contains o514.1 $38)
-?1 (eq (piece o512.1 $32 i2) $1105)
+?1 (eq (piece o513.1 $32 i1) $1105)
 !r $1106 i0
 ?0 (not (eq o515.0 i0))
 ?0 (contains o515.1 $1)
 ?0 (contains o515.1 $38)
-?1 (eq (piece o512.1 $32 i3) $1107)
+?1 (eq (piece o513.1 $32 i2) $1107)
 !r $1108 i0
 ?0 (not (eq o516.0 i0))
 ?0 (contains o516.1 $1)
 ?0 (contains o516.1 $38)
-?1 (eq (piece o507.1 $32 i2) $1109)
-!d $1110
-?1 (eq (piece o517.1 $32 i0) $1111)
-!r $1112 i0
-?0 (not (eq o518.0 i0))
-?0 (contains o518.1 $1)
-?0 (contains o518.1 $38)
-?1 (eq (piece o517.1 $32 i1) $1113)
+?1 (eq (piece o513.1 $32 i3) $1109)
+!r $1110 i0
+?0 (not (eq o517.0 i0))
+?0 (contains o517.1 $1)
+?0 (contains o517.1 $38)
+?1 (eq (piece o508.1 $32 i2) $1111)
+!d $1112
+?1 (eq (piece o518.1 $32 i0) $1113)
 !r $1114 i0
 ?0 (not (eq o519.0 i0))
 ?0 (contains o519.1 $1)
 ?0 (contains o519.1 $38)
-?1 (eq (piece o517.1 $32 i2) $1115)
+?1 (eq (piece o518.1 $32 i1) $1115)
 !r $1116 i0
 ?0 (not (eq o520.0 i0))
 ?0 (contains o520.1 $1)
 ?0 (contains o520.1 $38)
-?1 (eq (piece o517.1 $32 i3) $1117)
+?1 (eq (piece o518.1 $32 i2) $1117)
 !r $1118 i0
 ?0 (not (eq o521.0 i0))
 ?0 (contains o521.1 $1)
 ?0 (contains o521.1 $38)
-?1 (eq (piece o517.1 $32 i4) $1119)
+?1 (eq (piece o518.1 $32 i3) $1119)
 !r $1120 i0
 ?0 (not (eq o522.0 i0))
 ?0 (contains o522.1 $1)
 ?0 (contains o522.1 $38)
-?1 (eq (piece o507.1 $32 i3) $1121)
-!d $1122
-?1 (eq (piece o523.1 $32 i0) $1123)
-!r $1124 i0
-?0 (not (eq o524.0 i0))
-?0 (contains o524.1 $1)
-?0 (contains o524.1 $38)
-?1 (eq (piece o523.1 $32 i1) $1125)
+?1 (eq (piece o518.1 $32 i4) $1121)
+!r $1122 i0
+?0 (not (eq o523.0 i0))
+?0 (contains o523.1 $1)
+?0 (contains o523.1 $38)
+?1 (eq (piece o508.1 $32 i3) $1123)
+!d $1124
+?1 (eq (piece o524.1 $32 i0) $1125)
 !r $1126 i0
 ?0 (not (eq o525.0 i0))
 ?0 (contains o525.1 $1)
 ?0 (contains o525.1 $38)
-?1 (eq (piece o523.1 $32 i2) $1127)
+?1 (eq (piece o524.1 $32 i1) $1127)
 !r $1128 i0
 ?0 (not (eq o526.0 i0))
 ?0 (contains o526.1 $1)
 ?0 (contains o526.1 $38)
-?1 (eq (piece o523.1 $32 i3) $1129)
+?1 (eq (piece o524.1 $32 i2) $1129)
 !r $1130 i0
 ?0 (not (eq o527.0 i0))
 ?0 (contains o527.1 $1)
 ?0 (contains o527.1 $38)
-?1 (eq (piece o523.1 $32 i4) $1131)
+?1 (eq (piece o524.1 $32 i3) $1131)
 !r $1132 i0
 ?0 (not (eq o528.0 i0))
 ?0 (contains o528.1 $1)
 ?0 (contains o528.1 $38)
-?1 (eq (piece o507.1 $32 i4) $1133)
-!d $1134
-?1 (eq (piece o529.1 $32 i0) $1135)
-!r $1136 i0
-?0 (not (eq o530.0 i0))
-?0 (contains o530.1 $1)
-?0 (contains o530.1 $38)
-?1 (eq (piece o529.1 $32 i1) $1137)
+?1 (eq (piece o524.1 $32 i4) $1133)
+!r $1134 i0
+?0 (not (eq o529.0 i0))
+?0 (contains o529.1 $1)
+?0 (contains o529.1 $38)
+?1 (eq (piece o508.1 $32 i4) $1135)
+!d $1136
+?1 (eq (piece o530.1 $32 i0) $1137)
 !r $1138 i0
 ?0 (not (eq o531.0 i0))
 ?0 (contains o531.1 $1)
 ?0 (contains o531.1 $38)
-?1 (eq (piece o529.1 $32 i2) $1139)
+?1 (eq (piece o530.1 $32 i1) $1139)
 !r $1140 i0
 ?0 (not (eq o532.0 i0))
 ?0 (contains o532.1 $1)
 ?0 (contains o532.1 $38)
-?1 (eq (piece o529.1 $32 i3) $1141)
+?1 (eq (piece o530.1 $32 i2) $1141)
 !r $1142 i0
 ?0 (not (eq o533.0 i0))
 ?0 (contains o533.1 $1)
 ?0 (contains o533.1 $38)
-?1 (eq (piece o529.1 $32 i4) $1143)
+?1 (eq (piece o530.1 $32 i3) $1143)
 !r $1144 i0
 ?0 (not (eq o534.0 i0))
 ?0 (contains o534.1 $1)
 ?0 (contains o534.1 $38)
-?1 (eq (piece o529.1 $32 i5) $1113)
-!r $1145 i0
+?1 (eq (piece o530.1 $32 i4) $1145)
+!r $1146 i0
 ?0 (not (eq o535.0 i0))
 ?0 (contains o535.1 $1)
 ?0 (contains o535.1 $38)
-?1 (eq (piece o507.1 $32 i5) $1146)
-!d $1147
-?1 (eq (piece o536.1 $32 i0) $1148)
-!r $1149 i0
-?0 (not (eq o537.0 i0))
-?0 (contains o537.1 $1)
-?0 (contains o537.1 $38)
-?1 (eq (piece o536.1 $32 i1) $1150)
+?1 (eq (piece o530.1 $32 i5) $1115)
+!r $1147 i0
+?0 (not (eq o536.0 i0))
+?0 (contains o536.1 $1)
+?0 (contains o536.1 $38)
+?1 (eq (piece o508.1 $32 i5) $1148)
+!d $1149
+?1 (eq (piece o537.1 $32 i0) $1150)
 !r $1151 i0
 ?0 (not (eq o538.0 i0))
 ?0 (contains o538.1 $1)
 ?0 (contains o538.1 $38)
-?1 (eq (piece o536.1 $32 i2) $1152)
+?1 (eq (piece o537.1 $32 i1) $1152)
 !r $1153 i0
 ?0 (not (eq o539.0 i0))
 ?0 (contains o539.1 $1)
 ?0 (contains o539.1 $38)
-?1 (eq (piece o536.1 $32 i3) $1154)
+?1 (eq (piece o537.1 $32 i2) $1154)
 !r $1155 i0
 ?0 (not (eq o540.0 i0))
 ?0 (contains o540.1 $1)
 ?0 (contains o540.1 $38)
-?1 (eq (piece o536.1 $32 i4) $1156)
+?1 (eq (piece o537.1 $32 i3) $1156)
 !r $1157 i0
 ?0 (not (eq o541.0 i0))
 ?0 (contains o541.1 $1)
 ?0 (contains o541.1 $38)
-?1 (eq (piece o536.1 $32 i5) $1158)
+?1 (eq (piece o537.1 $32 i4) $1158)
 !r $1159 i0
 ?0 (not (eq o542.0 i0))
 ?0 (contains o542.1 $1)
 ?0 (contains o542.1 $38)
-?1 (eq (piece o507.1 $32 i6) $1160)
-!d $1161
-?1 (eq (piece o543.1 $32 i0) $1135)
-!r $1162 i0
-?0 (not (eq o544.0 i0))
-?0 (contains o544.1 $1)
-?0 (contains o544.1 $38)
-?1 (eq (piece o543.1 $32 i1) $1113)
-!r $1163 i0
+?1 (eq (piece o537.1 $32 i5) $1160)
+!r $1161 i0
+?0 (not (eq o543.0 i0))
+?0 (contains o543.1 $1)
+?0 (contains o543.1 $38)
+?1 (eq (piece o508.1 $32 i6) $1162)
+!d $1163
+?1 (eq (piece o544.1 $32 i0) $1137)
+!r $1164 i0
 ?0 (not (eq o545.0 i0))
 ?0 (contains o545.1 $1)
 ?0 (contains o545.1 $38)
-?1 (eq (piece o543.1 $32 i2) $1164)
+?1 (eq (piece o544.1 $32 i1) $1115)
 !r $1165 i0
 ?0 (not (eq o546.0 i0))
 ?0 (contains o546.1 $1)
 ?0 (contains o546.1 $38)
-?1 (eq (piece o543.1 $32 i3) $1166)
+?1 (eq (piece o544.1 $32 i2) $1166)
 !r $1167 i0
 ?0 (not (eq o547.0 i0))
 ?0 (contains o547.1 $1)
 ?0 (contains o547.1 $38)
-?1 (eq (piece o543.1 $32 i4) $1168)
+?1 (eq (piece o544.1 $32 i3) $1168)
 !r $1169 i0
 ?0 (not (eq o548.0 i0))
 ?0 (contains o548.1 $1)
 ?0 (contains o548.1 $38)
-?1 (eq (piece o452.1 $32 i6) $1170)
-!d $1171
-?1 (eq (piece o549.1 $32 i0) $1172)
-!r $1173 i0
-?0 (not (eq o550.0 i0))
-?0 (contains o550.1 $1)
-?0 (contains o550.1 $38)
-?1 (eq (piece o549.1 $32 i1) $1174)
+?1 (eq (piece o544.1 $32 i4) $1170)
+!r $1171 i0
+?0 (not (eq o549.0 i0))
+?0 (contains o549.1 $1)
+?0 (contains o549.1 $38)
+?1 (eq (piece o453.1 $32 i6) $1172)
+!d $1173
+?1 (eq (piece o550.1 $32 i0) $1174)
 !r $1175 i0
 ?0 (not (eq o551.0 i0))
 ?0 (contains o551.1 $1)
 ?0 (contains o551.1 $38)
-?1 (eq (piece o549.1 $32 i2) $1176)
+?1 (eq (piece o550.1 $32 i1) $1176)
 !r $1177 i0
 ?0 (not (eq o552.0 i0))
 ?0 (contains o552.1 $1)
 ?0 (contains o552.1 $38)
-?1 (eq (piece o414.1 $32 i3) $1178)
-!d $1179
-?1 (eq (piece o553.1 $32 i0) $109)
-?1 (eq (piece o553.1 $32 i1) $583)
-!d $1180
-?1 (eq (piece o554.1 $32 i0) $1181)
+?1 (eq (piece o550.1 $32 i2) $1178)
+!r $1179 i0
+?0 (not (eq o553.0 i0))
+?0 (contains o553.1 $1)
+?0 (contains o553.1 $38)
+?1 (eq (piece o415.1 $32 i3) $1180)
+!d $1181
+?1 (eq (piece o554.1 $32 i0) $109)
+?1 (eq (piece o554.1 $32 i1) $583)
 !d $1182
-?1 (eq (piece o555.1 $32 i0) $585)
-!r $1183 i0
-?0 (not (eq o556.0 i0))
-?0 (contains o556.1 $1)
-?0 (contains o556.1 $38)
-?1 (eq (piece o554.1 $32 i1) $872)
+?1 (eq (piece o555.1 $32 i0) $1183)
 !d $1184
-?1 (eq (piece o557.1 $32 i0) $1185)
-!r $1186 i0
-?0 (not (eq o558.0 i0))
-?0 (contains o558.1 $1)
-?0 (contains o558.1 $38)
-?1 (eq (piece o557.1 $32 i1) $1187)
+?1 (eq (piece o556.1 $32 i0) $585)
+!r $1185 i0
+?0 (not (eq o557.0 i0))
+?0 (contains o557.1 $1)
+?0 (contains o557.1 $38)
+?1 (eq (piece o555.1 $32 i1) $874)
+!d $1186
+?1 (eq (piece o558.1 $32 i0) $1187)
 !r $1188 i0
 ?0 (not (eq o559.0 i0))
 ?0 (contains o559.1 $1)
 ?0 (contains o559.1 $38)
-?1 (eq (piece o553.1 $32 i2) $607)
-!d $1189
-?1 (eq (piece o560.1 $32 i0) $1190)
-!r $1191 i0
-?0 (not (eq o561.0 i0))
-?0 (contains o561.1 $1)
-?0 (contains o561.1 $38)
-?1 (eq (piece o560.1 $32 i1) $1192)
+?1 (eq (piece o558.1 $32 i1) $1189)
+!r $1190 i0
+?0 (not (eq o560.0 i0))
+?0 (contains o560.1 $1)
+?0 (contains o560.1 $38)
+?1 (eq (piece o554.1 $32 i2) $607)
+!d $1191
+?1 (eq (piece o561.1 $32 i0) $1192)
 !r $1193 i0
 ?0 (not (eq o562.0 i0))
 ?0 (contains o562.1 $1)
 ?0 (contains o562.1 $38)
-?1 (eq (piece o414.1 $32 i4) $1194)
-!d $1195
-?1 (eq (piece o563.1 $32 i0) $1181)
-!d $1196
-?1 (eq (piece o564.1 $32 i0) $585)
-!r $1197 i0
-?0 (not (eq o565.0 i0))
-?0 (contains o565.1 $1)
-?0 (contains o565.1 $38)
-?1 (eq (piece o563.1 $32 i1) $1198)
-!d $1199
-?1 (eq (piece o566.1 $32 i0) $1185)
-!r $1200 i0
-?0 (not (eq o567.0 i0))
-?0 (contains o567.1 $1)
-?0 (contains o567.1 $38)
-?1 (eq (piece o566.1 $32 i1) $1201)
+?1 (eq (piece o561.1 $32 i1) $1194)
+!r $1195 i0
+?0 (not (eq o563.0 i0))
+?0 (contains o563.1 $1)
+?0 (contains o563.1 $38)
+?1 (eq (piece o415.1 $32 i4) $1196)
+!d $1197
+?1 (eq (piece o564.1 $32 i0) $1183)
+!d $1198
+?1 (eq (piece o565.1 $32 i0) $585)
+!r $1199 i0
+?0 (not (eq o566.0 i0))
+?0 (contains o566.1 $1)
+?0 (contains o566.1 $38)
+?1 (eq (piece o564.1 $32 i1) $1200)
+!d $1201
+?1 (eq (piece o567.1 $32 i0) $1187)
 !r $1202 i0
 ?0 (not (eq o568.0 i0))
 ?0 (contains o568.1 $1)
 ?0 (contains o568.1 $38)
-?1 (eq (piece o414.1 $32 i5) $1203)
-!d $1204
-?1 (eq (piece o569.1 $32 i0) $872)
-!d $1205
-?1 (eq (piece o570.1 $32 i0) $1206)
-!r $1207 i0
-?0 (not (eq o571.0 i0))
-?0 (contains o571.1 $1)
-?0 (contains o571.1 $38)
-?1 (eq (piece o570.1 $32 i1) $1208)
+?1 (eq (piece o567.1 $32 i1) $1203)
+!r $1204 i0
+?0 (not (eq o569.0 i0))
+?0 (contains o569.1 $1)
+?0 (contains o569.1 $38)
+?1 (eq (piece o415.1 $32 i5) $1205)
+!d $1206
+?1 (eq (piece o570.1 $32 i0) $874)
+!d $1207
+?1 (eq (piece o571.1 $32 i0) $1208)
 !r $1209 i0
 ?0 (not (eq o572.0 i0))
 ?0 (contains o572.1 $1)
 ?0 (contains o572.1 $38)
-?1 (eq (piece o570.1 $32 i2) $1210)
+?1 (eq (piece o571.1 $32 i1) $1210)
 !r $1211 i0
 ?0 (not (eq o573.0 i0))
 ?0 (contains o573.1 $1)
 ?0 (contains o573.1 $38)
-?1 (eq (piece o414.1 $32 i6) $1212)
-!d $1213
-?1 (eq (piece o574.1 $32 i0) $1214)
+?1 (eq (piece o571.1 $32 i2) $1212)
+!r $1213 i0
+?0 (not (eq o574.0 i0))
+?0 (contains o574.1 $1)
+?0 (contains o574.1 $38)
+?1 (eq (piece o415.1 $32 i6) $1214)
 !d $1215
 ?1 (eq (piece o575.1 $32 i0) $1216)
-!r $1217 i0
-?0 (not (eq o576.0 i0))
-?0 (contains o576.1 $1)
-?0 (contains o576.1 $38)
-?1 (eq (piece o575.1 $32 i1) $1218)
+!d $1217
+?1 (eq (piece o576.1 $32 i0) $1218)
 !r $1219 i0
 ?0 (not (eq o577.0 i0))
 ?0 (contains o577.1 $1)
 ?0 (contains o577.1 $38)
-?1 (eq (piece o575.1 $32 i2) $1220)
+?1 (eq (piece o576.1 $32 i1) $1220)
 !r $1221 i0
 ?0 (not (eq o578.0 i0))
 ?0 (contains o578.1 $1)
 ?0 (contains o578.1 $38)
-?1 (eq (piece o575.1 $32 i3) $1222)
+?1 (eq (piece o576.1 $32 i2) $1222)
 !r $1223 i0
 ?0 (not (eq o579.0 i0))
 ?0 (contains o579.1 $1)
 ?0 (contains o579.1 $38)
-?1 (eq (piece o575.1 $32 i4) $1224)
+?1 (eq (piece o576.1 $32 i3) $1224)
 !r $1225 i0
 ?0 (not (eq o580.0 i0))
 ?0 (contains o580.1 $1)
 ?0 (contains o580.1 $38)
-?1 (eq (piece o574.1 $32 i1) $515)
-!d $1226
-?1 (eq (piece o581.1 $32 i0) $1227)
-!r $1228 i0
-?0 (not (eq o582.0 i0))
-?0 (contains o582.1 $1)
-?0 (contains o582.1 $38)
-?1 (eq (piece o581.1 $32 i1) $1229)
+?1 (eq (piece o576.1 $32 i4) $1226)
+!r $1227 i0
+?0 (not (eq o581.0 i0))
+?0 (contains o581.1 $1)
+?0 (contains o581.1 $38)
+?1 (eq (piece o575.1 $32 i1) $515)
+!d $1228
+?1 (eq (piece o582.1 $32 i0) $1229)
 !r $1230 i0
 ?0 (not (eq o583.0 i0))
 ?0 (contains o583.1 $1)
 ?0 (contains o583.1 $38)
-?1 (eq (piece o581.1 $32 i2) $1231)
+?1 (eq (piece o582.1 $32 i1) $1231)
 !r $1232 i0
 ?0 (not (eq o584.0 i0))
 ?0 (contains o584.1 $1)
 ?0 (contains o584.1 $38)
-?1 (eq (piece o581.1 $32 i3) $1233)
+?1 (eq (piece o582.1 $32 i2) $1233)
 !r $1234 i0
 ?0 (not (eq o585.0 i0))
 ?0 (contains o585.1 $1)
 ?0 (contains o585.1 $38)
-?1 (eq (piece o574.1 $32 i2) $1235)
-!d $1236
-?1 (eq (piece o586.1 $32 i0) $1237)
-!r $1238 i0
-?0 (not (eq o587.0 i0))
-?0 (contains o587.1 $1)
-?0 (contains o587.1 $38)
-?1 (eq (piece o586.1 $32 i1) $1239)
+?1 (eq (piece o582.1 $32 i3) $1235)
+!r $1236 i0
+?0 (not (eq o586.0 i0))
+?0 (contains o586.1 $1)
+?0 (contains o586.1 $38)
+?1 (eq (piece o575.1 $32 i2) $1237)
+!d $1238
+?1 (eq (piece o587.1 $32 i0) $1239)
 !r $1240 i0
 ?0 (not (eq o588.0 i0))
 ?0 (contains o588.1 $1)
 ?0 (contains o588.1 $38)
-?1 (eq (piece o586.1 $32 i2) $1241)
+?1 (eq (piece o587.1 $32 i1) $1241)
 !r $1242 i0
 ?0 (not (eq o589.0 i0))
 ?0 (contains o589.1 $1)
 ?0 (contains o589.1 $38)
-?1 (eq (piece o586.1 $32 i3) $1243)
+?1 (eq (piece o587.1 $32 i2) $1243)
 !r $1244 i0
 ?0 (not (eq o590.0 i0))
 ?0 (contains o590.1 $1)
 ?0 (contains o590.1 $38)
-?1 (eq (piece o574.1 $32 i3) $1245)
-!d $1246
-?1 (eq (piece o591.1 $32 i0) $1247)
-!r $1248 i0
-?0 (not (eq o592.0 i0))
-?0 (contains o592.1 $1)
-?0 (contains o592.1 $38)
-?1 (eq (piece o591.1 $32 i1) $1249)
+?1 (eq (piece o587.1 $32 i3) $1245)
+!r $1246 i0
+?0 (not (eq o591.0 i0))
+?0 (contains o591.1 $1)
+?0 (contains o591.1 $38)
+?1 (eq (piece o575.1 $32 i3) $1247)
+!d $1248
+?1 (eq (piece o592.1 $32 i0) $1249)
 !r $1250 i0
 ?0 (not (eq o593.0 i0))
 ?0 (contains o593.1 $1)
 ?0 (contains o593.1 $38)
-?1 (eq (piece o591.1 $32 i2) $1251)
+?1 (eq (piece o592.1 $32 i1) $1251)
 !r $1252 i0
 ?0 (not (eq o594.0 i0))
 ?0 (contains o594.1 $1)
 ?0 (contains o594.1 $38)
-?1 (eq (piece o591.1 $32 i3) $1253)
+?1 (eq (piece o592.1 $32 i2) $1253)
 !r $1254 i0
 ?0 (not (eq o595.0 i0))
 ?0 (contains o595.1 $1)
 ?0 (contains o595.1 $38)
-?1 (eq (piece o574.1 $32 i4) $1255)
-!d $1256
-?1 (eq (piece o596.1 $32 i0) $1257)
-!r $1258 i0
-?0 (not (eq o597.0 i0))
-?0 (contains o597.1 $1)
-?0 (contains o597.1 $38)
-?1 (eq (piece o596.1 $32 i1) $1259)
+?1 (eq (piece o592.1 $32 i3) $1255)
+!r $1256 i0
+?0 (not (eq o596.0 i0))
+?0 (contains o596.1 $1)
+?0 (contains o596.1 $38)
+?1 (eq (piece o575.1 $32 i4) $1257)
+!d $1258
+?1 (eq (piece o597.1 $32 i0) $1259)
 !r $1260 i0
 ?0 (not (eq o598.0 i0))
 ?0 (contains o598.1 $1)
 ?0 (contains o598.1 $38)
-?1 (eq (piece o414.1 $32 i7) $1261)
-!d $1262
-?1 (eq (piece o599.1 $32 i0) $1181)
-!d $1263
-?1 (eq (piece o600.1 $32 i0) $585)
-!r $1264 i0
-?0 (not (eq o601.0 i0))
-?0 (contains o601.1 $1)
-?0 (contains o601.1 $38)
-?1 (eq (piece o599.1 $32 i1) $1198)
+?1 (eq (piece o597.1 $32 i1) $1261)
+!r $1262 i0
+?0 (not (eq o599.0 i0))
+?0 (contains o599.1 $1)
+?0 (contains o599.1 $38)
+?1 (eq (piece o415.1 $32 i7) $1263)
+!d $1264
+?1 (eq (piece o600.1 $32 i0) $1183)
 !d $1265
-?1 (eq (piece o602.1 $32 i0) $1266)
-!r $1267 i0
-?0 (not (eq o603.0 i0))
-?0 (contains o603.1 $1)
-?0 (contains o603.1 $38)
-?1 (eq (piece o414.1 $32 i8) $1268)
-!d $1269
-?1 (eq (piece o604.1 $32 i0) $1181)
-!d $1270
-?1 (eq (piece o605.1 $32 i0) $585)
-!r $1271 i0
-?0 (not (eq o606.0 i0))
-?0 (contains o606.1 $1)
-?0 (contains o606.1 $38)
-?1 (eq (piece o604.1 $32 i1) $1198)
+?1 (eq (piece o601.1 $32 i0) $585)
+!r $1266 i0
+?0 (not (eq o602.0 i0))
+?0 (contains o602.1 $1)
+?0 (contains o602.1 $38)
+?1 (eq (piece o600.1 $32 i1) $1200)
+!d $1267
+?1 (eq (piece o603.1 $32 i0) $1268)
+!r $1269 i0
+?0 (not (eq o604.0 i0))
+?0 (contains o604.1 $1)
+?0 (contains o604.1 $38)
+?1 (eq (piece o415.1 $32 i8) $1270)
+!d $1271
+?1 (eq (piece o605.1 $32 i0) $1183)
 !d $1272
-?1 (eq (piece o607.1 $32 i0) $1273)
-!r $1274 i0
-?0 (not (eq o608.0 i0))
-?0 (contains o608.1 $1)
-?0 (contains o608.1 $38)
-?1 (eq (piece o414.1 $32 i9) $1275)
-!d $1276
-?1 (eq (piece o609.1 $32 i0) $1181)
-!d $1277
-?1 (eq (piece o610.1 $32 i0) $585)
-!r $1278 i0
-?0 (not (eq o611.0 i0))
-?0 (contains o611.1 $1)
-?0 (contains o611.1 $38)
-?1 (eq (piece o609.1 $32 i1) $1198)
+?1 (eq (piece o606.1 $32 i0) $585)
+!r $1273 i0
+?0 (not (eq o607.0 i0))
+?0 (contains o607.1 $1)
+?0 (contains o607.1 $38)
+?1 (eq (piece o605.1 $32 i1) $1200)
+!d $1274
+?1 (eq (piece o608.1 $32 i0) $1275)
+!r $1276 i0
+?0 (not (eq o609.0 i0))
+?0 (contains o609.1 $1)
+?0 (contains o609.1 $38)
+?1 (eq (piece o415.1 $32 i9) $1277)
+!d $1278
+?1 (eq (piece o610.1 $32 i0) $1183)
 !d $1279
-?1 (eq (piece o612.1 $32 i0) $1280)
-!r $1281 i0
-?0 (not (eq o613.0 i0))
-?0 (contains o613.1 $1)
-?0 (contains o613.1 $38)
-?1 (eq (piece o414.1 $32 i10) $1282)
-!d $1283
-?1 (eq (piece o614.1 $32 i0) $1181)
-!d $1284
-?1 (eq (piece o615.1 $32 i0) $585)
-!r $1285 i0
-?0 (not (eq o616.0 i0))
-?0 (contains o616.1 $1)
-?0 (contains o616.1 $38)
-?1 (eq (piece o614.1 $32 i1) $1198)
+?1 (eq (piece o611.1 $32 i0) $585)
+!r $1280 i0
+?0 (not (eq o612.0 i0))
+?0 (contains o612.1 $1)
+?0 (contains o612.1 $38)
+?1 (eq (piece o610.1 $32 i1) $1200)
+!d $1281
+?1 (eq (piece o613.1 $32 i0) $1282)
+!r $1283 i0
+?0 (not (eq o614.0 i0))
+?0 (contains o614.1 $1)
+?0 (contains o614.1 $38)
+?1 (eq (piece o415.1 $32 i10) $1284)
+!d $1285
+?1 (eq (piece o615.1 $32 i0) $1183)
 !d $1286
-?1 (eq (piece o617.1 $32 i0) $1266)
+?1 (eq (piece o616.1 $32 i0) $585)
 !r $1287 i0
-?0 (not (eq o618.0 i0))
-?0 (contains o618.1 $1)
-?0 (contains o618.1 $38)
-?1 (eq (piece o414.1 $32 i11) $1288)
-!d $1289
-?1 (eq (piece o619.1 $32 i0) $1181)
-!d $1290
-?1 (eq (piece o620.1 $32 i0) $585)
-!r $1291 i0
-?0 (not (eq o621.0 i0))
-?0 (contains o621.1 $1)
-?0 (contains o621.1 $38)
-?1 (eq (piece o619.1 $32 i1) $1198)
+?0 (not (eq o617.0 i0))
+?0 (contains o617.1 $1)
+?0 (contains o617.1 $38)
+?1 (eq (piece o615.1 $32 i1) $1200)
+!d $1288
+?1 (eq (piece o618.1 $32 i0) $1268)
+!r $1289 i0
+?0 (not (eq o619.0 i0))
+?0 (contains o619.1 $1)
+?0 (contains o619.1 $38)
+?1 (eq (piece o415.1 $32 i11) $1290)
+!d $1291
+?1 (eq (piece o620.1 $32 i0) $1183)
 !d $1292
-?1 (eq (piece o622.1 $32 i0) $1293)
-!r $1294 i0
-?0 (not (eq o623.0 i0))
-?0 (contains o623.1 $1)
-?0 (contains o623.1 $38)
-?1 (eq (piece o414.1 $32 i12) $1295)
-!d $1296
-?1 (eq (piece o624.1 $32 i0) $1181)
-!d $1297
-?1 (eq (piece o625.1 $32 i0) $585)
-!r $1298 i0
-?0 (not (eq o626.0 i0))
-?0 (contains o626.1 $1)
-?0 (contains o626.1 $38)
-?1 (eq (piece o624.1 $32 i1) $1198)
+?1 (eq (piece o621.1 $32 i0) $585)
+!r $1293 i0
+?0 (not (eq o622.0 i0))
+?0 (contains o622.1 $1)
+?0 (contains o622.1 $38)
+?1 (eq (piece o620.1 $32 i1) $1200)
+!d $1294
+?1 (eq (piece o623.1 $32 i0) $1295)
+!r $1296 i0
+?0 (not (eq o624.0 i0))
+?0 (contains o624.1 $1)
+?0 (contains o624.1 $38)
+?1 (eq (piece o415.1 $32 i12) $1297)
+!d $1298
+?1 (eq (piece o625.1 $32 i0) $1183)
 !d $1299
-?1 (eq (piece o627.1 $32 i0) $1300)
-!r $1301 i0
-?0 (not (eq o628.0 i0))
-?0 (contains o628.1 $1)
-?0 (contains o628.1 $38)
-?1 (eq (piece o414.1 $32 i13) $1302)
-!d $1303
-?1 (eq (piece o629.1 $32 i0) $1181)
-!d $1304
-?1 (eq (piece o630.1 $32 i0) $585)
-!r $1305 i0
-?0 (not (eq o631.0 i0))
-?0 (contains o631.1 $1)
-?0 (contains o631.1 $38)
-?1 (eq (piece o629.1 $32 i1) $1198)
+?1 (eq (piece o626.1 $32 i0) $585)
+!r $1300 i0
+?0 (not (eq o627.0 i0))
+?0 (contains o627.1 $1)
+?0 (contains o627.1 $38)
+?1 (eq (piece o625.1 $32 i1) $1200)
+!d $1301
+?1 (eq (piece o628.1 $32 i0) $1302)
+!r $1303 i0
+?0 (not (eq o629.0 i0))
+?0 (contains o629.1 $1)
+?0 (contains o629.1 $38)
+?1 (eq (piece o415.1 $32 i13) $1304)
+!d $1305
+?1 (eq (piece o630.1 $32 i0) $1183)
 !d $1306
-?1 (eq (piece o632.1 $32 i0) $1307)
-!r $1308 i0
-?0 (not (eq o633.0 i0))
-?0 (contains o633.1 $1)
-?0 (contains o633.1 $38)
-?1 (eq (piece o414.1 $32 i14) $1309)
-!d $1310
-?1 (eq (piece o634.1 $32 i0) $1181)
-!d $1311
-?1 (eq (piece o635.1 $32 i0) $585)
-!r $1312 i0
-?0 (not (eq o636.0 i0))
-?0 (contains o636.1 $1)
-?0 (contains o636.1 $38)
-?1 (eq (piece o634.1 $32 i1) $1198)
+?1 (eq (piece o631.1 $32 i0) $585)
+!r $1307 i0
+?0 (not (eq o632.0 i0))
+?0 (contains o632.1 $1)
+?0 (contains o632.1 $38)
+?1 (eq (piece o630.1 $32 i1) $1200)
+!d $1308
+?1 (eq (piece o633.1 $32 i0) $1309)
+!r $1310 i0
+?0 (not (eq o634.0 i0))
+?0 (contains o634.1 $1)
+?0 (contains o634.1 $38)
+?1 (eq (piece o415.1 $32 i14) $1311)
+!d $1312
+?1 (eq (piece o635.1 $32 i0) $1183)
 !d $1313
-?1 (eq (piece o637.1 $32 i0) $1314)
-!r $1315 i0
-?0 (not (eq o638.0 i0))
-?0 (contains o638.1 $1)
-?0 (contains o638.1 $38)
-?1 (eq (piece o414.1 $32 i15) $1316)
-!d $1317
-?1 (eq (piece o639.1 $32 i0) $1181)
-!d $1318
-?1 (eq (piece o640.1 $32 i0) $585)
-!r $1319 i0
-?0 (not (eq o641.0 i0))
-?0 (contains o641.1 $1)
-?0 (contains o641.1 $38)
-?1 (eq (piece o639.1 $32 i1) $1198)
+?1 (eq (piece o636.1 $32 i0) $585)
+!r $1314 i0
+?0 (not (eq o637.0 i0))
+?0 (contains o637.1 $1)
+?0 (contains o637.1 $38)
+?1 (eq (piece o635.1 $32 i1) $1200)
+!d $1315
+?1 (eq (piece o638.1 $32 i0) $1316)
+!r $1317 i0
+?0 (not (eq o639.0 i0))
+?0 (contains o639.1 $1)
+?0 (contains o639.1 $38)
+?1 (eq (piece o415.1 $32 i15) $1318)
+!d $1319
+?1 (eq (piece o640.1 $32 i0) $1183)
 !d $1320
-?1 (eq (piece o642.1 $32 i0) $1321)
-!r $1322 i0
-?0 (not (eq o643.0 i0))
-?0 (contains o643.1 $1)
-?0 (contains o643.1 $38)
-?1 (eq (piece o414.1 $32 i16) $1323)
-!d $1324
-?1 (eq (piece o644.1 $32 i0) $1181)
-!d $1325
-?1 (eq (piece o645.1 $32 i0) $585)
-!r $1326 i0
-?0 (not (eq o646.0 i0))
-?0 (contains o646.1 $1)
-?0 (contains o646.1 $38)
-?1 (eq (piece o644.1 $32 i1) $1198)
+?1 (eq (piece o641.1 $32 i0) $585)
+!r $1321 i0
+?0 (not (eq o642.0 i0))
+?0 (contains o642.1 $1)
+?0 (contains o642.1 $38)
+?1 (eq (piece o640.1 $32 i1) $1200)
+!d $1322
+?1 (eq (piece o643.1 $32 i0) $1323)
+!r $1324 i0
+?0 (not (eq o644.0 i0))
+?0 (contains o644.1 $1)
+?0 (contains o644.1 $38)
+?1 (eq (piece o415.1 $32 i16) $1325)
+!d $1326
+?1 (eq (piece o645.1 $32 i0) $1183)
 !d $1327
-?1 (eq (piece o647.1 $32 i0) $1328)
-!r $1329 i0
-?0 (not (eq o648.0 i0))
-?0 (contains o648.1 $1)
-?0 (contains o648.1 $38)
-?1 (eq (piece o414.1 $32 i17) $1330)
-!d $1331
-?1 (eq (piece o649.1 $32 i0) $1181)
-!d $1332
-?1 (eq (piece o650.1 $32 i0) $585)
-!r $1333 i0
-?0 (not (eq o651.0 i0))
-?0 (contains o651.1 $1)
-?0 (contains o651.1 $38)
-?1 (eq (piece o649.1 $32 i1) $1198)
+?1 (eq (piece o646.1 $32 i0) $585)
+!r $1328 i0
+?0 (not (eq o647.0 i0))
+?0 (contains o647.1 $1)
+?0 (contains o647.1 $38)
+?1 (eq (piece o645.1 $32 i1) $1200)
+!d $1329
+?1 (eq (piece o648.1 $32 i0) $1330)
+!r $1331 i0
+?0 (not (eq o649.0 i0))
+?0 (contains o649.1 $1)
+?0 (contains o649.1 $38)
+?1 (eq (piece o415.1 $32 i17) $1332)
+!d $1333
+?1 (eq (piece o650.1 $32 i0) $1183)
 !d $1334
-?1 (eq (piece o652.1 $32 i0) $1335)
-!r $1336 i0
-?0 (not (eq o653.0 i0))
-?0 (contains o653.1 $1)
-?0 (contains o653.1 $38)
-?1 (eq (piece o414.1 $32 i18) $1337)
-!d $1338
-?1 (eq (piece o654.1 $32 i0) $1181)
-!d $1339
-?1 (eq (piece o655.1 $32 i0) $585)
-!r $1340 i0
-?0 (not (eq o656.0 i0))
-?0 (contains o656.1 $1)
-?0 (contains o656.1 $38)
-?1 (eq (piece o654.1 $32 i1) $1198)
+?1 (eq (piece o651.1 $32 i0) $585)
+!r $1335 i0
+?0 (not (eq o652.0 i0))
+?0 (contains o652.1 $1)
+?0 (contains o652.1 $38)
+?1 (eq (piece o650.1 $32 i1) $1200)
+!d $1336
+?1 (eq (piece o653.1 $32 i0) $1337)
+!r $1338 i0
+?0 (not (eq o654.0 i0))
+?0 (contains o654.1 $1)
+?0 (contains o654.1 $38)
+?1 (eq (piece o415.1 $32 i18) $1339)
+!d $1340
+?1 (eq (piece o655.1 $32 i0) $1183)
 !d $1341
-?1 (eq (piece o657.1 $32 i0) $1342)
-!r $1343 i0
-?0 (not (eq o658.0 i0))
-?0 (contains o658.1 $1)
-?0 (contains o658.1 $38)
-?1 (eq (piece o414.1 $32 i19) $1344)
-!d $1345
-?1 (eq (piece o659.1 $32 i0) $1181)
-!d $1346
-?1 (eq (piece o660.1 $32 i0) $585)
-!r $1347 i0
-?0 (not (eq o661.0 i0))
-?0 (contains o661.1 $1)
-?0 (contains o661.1 $38)
-?1 (eq (piece o659.1 $32 i1) $1198)
+?1 (eq (piece o656.1 $32 i0) $585)
+!r $1342 i0
+?0 (not (eq o657.0 i0))
+?0 (contains o657.1 $1)
+?0 (contains o657.1 $38)
+?1 (eq (piece o655.1 $32 i1) $1200)
+!d $1343
+?1 (eq (piece o658.1 $32 i0) $1344)
+!r $1345 i0
+?0 (not (eq o659.0 i0))
+?0 (contains o659.1 $1)
+?0 (contains o659.1 $38)
+?1 (eq (piece o415.1 $32 i19) $1346)
+!d $1347
+?1 (eq (piece o660.1 $32 i0) $1183)
 !d $1348
-?1 (eq (piece o662.1 $32 i0) $1349)
-!r $1350 i0
-?0 (not (eq o663.0 i0))
-?0 (contains o663.1 $1)
-?0 (contains o663.1 $38)
-?1 (eq (piece o414.1 $32 i20) $1351)
-!d $1352
-?1 (eq (piece o664.1 $32 i0) $1181)
-!d $1353
-?1 (eq (piece o665.1 $32 i0) $585)
-!r $1354 i0
-?0 (not (eq o666.0 i0))
-?0 (contains o666.1 $1)
-?0 (contains o666.1 $38)
-?1 (eq (piece o664.1 $32 i1) $1198)
+?1 (eq (piece o661.1 $32 i0) $585)
+!r $1349 i0
+?0 (not (eq o662.0 i0))
+?0 (contains o662.1 $1)
+?0 (contains o662.1 $38)
+?1 (eq (piece o660.1 $32 i1) $1200)
+!d $1350
+?1 (eq (piece o663.1 $32 i0) $1351)
+!r $1352 i0
+?0 (not (eq o664.0 i0))
+?0 (contains o664.1 $1)
+?0 (contains o664.1 $38)
+?1 (eq (piece o415.1 $32 i20) $1353)
+!d $1354
+?1 (eq (piece o665.1 $32 i0) $1183)
 !d $1355
-?1 (eq (piece o667.1 $32 i0) $1356)
-!r $1357 i0
-?0 (not (eq o668.0 i0))
-?0 (contains o668.1 $1)
-?0 (contains o668.1 $38)
-?1 (eq (piece o414.1 $32 i21) $1358)
-!d $1359
-?1 (eq (piece o669.1 $32 i0) $1181)
-!d $1360
-?1 (eq (piece o670.1 $32 i0) $585)
-!r $1361 i0
-?0 (not (eq o671.0 i0))
-?0 (contains o671.1 $1)
-?0 (contains o671.1 $38)
-?1 (eq (piece o669.1 $32 i1) $1198)
+?1 (eq (piece o666.1 $32 i0) $585)
+!r $1356 i0
+?0 (not (eq o667.0 i0))
+?0 (contains o667.1 $1)
+?0 (contains o667.1 $38)
+?1 (eq (piece o665.1 $32 i1) $1200)
+!d $1357
+?1 (eq (piece o668.1 $32 i0) $1358)
+!r $1359 i0
+?0 (not (eq o669.0 i0))
+?0 (contains o669.1 $1)
+?0 (contains o669.1 $38)
+?1 (eq (piece o415.1 $32 i21) $1360)
+!d $1361
+?1 (eq (piece o670.1 $32 i0) $1183)
 !d $1362
-?1 (eq (piece o672.1 $32 i0) $1363)
-!r $1364 i0
-?0 (not (eq o673.0 i0))
-?0 (contains o673.1 $1)
-?0 (contains o673.1 $38)
-?1 (eq (piece o414.1 $32 i22) $1365)
-!d $1366
-?1 (eq (piece o674.1 $32 i0) $1181)
-!d $1367
-?1 (eq (piece o675.1 $32 i0) $585)
-!r $1368 i0
-?0 (not (eq o676.0 i0))
-?0 (contains o676.1 $1)
-?0 (contains o676.1 $38)
-?1 (eq (piece o674.1 $32 i1) $1198)
+?1 (eq (piece o671.1 $32 i0) $585)
+!r $1363 i0
+?0 (not (eq o672.0 i0))
+?0 (contains o672.1 $1)
+?0 (contains o672.1 $38)
+?1 (eq (piece o670.1 $32 i1) $1200)
+!d $1364
+?1 (eq (piece o673.1 $32 i0) $1365)
+!r $1366 i0
+?0 (not (eq o674.0 i0))
+?0 (contains o674.1 $1)
+?0 (contains o674.1 $38)
+?1 (eq (piece o415.1 $32 i22) $1367)
+!d $1368
+?1 (eq (piece o675.1 $32 i0) $1183)
 !d $1369
-?1 (eq (piece o677.1 $32 i0) $1370)
-!r $1371 i0
-?0 (not (eq o678.0 i0))
-?0 (contains o678.1 $1)
-?0 (contains o678.1 $38)
-?1 (eq (piece o414.1 $32 i23) $1372)
-!d $1373
-?1 (eq (piece o679.1 $32 i0) $1181)
-!d $1374
-?1 (eq (piece o680.1 $32 i0) $585)
-!r $1375 i0
-?0 (not (eq o681.0 i0))
-?0 (contains o681.1 $1)
-?0 (contains o681.1 $38)
-?1 (eq (piece o679.1 $32 i1) $1198)
+?1 (eq (piece o676.1 $32 i0) $585)
+!r $1370 i0
+?0 (not (eq o677.0 i0))
+?0 (contains o677.1 $1)
+?0 (contains o677.1 $38)
+?1 (eq (piece o675.1 $32 i1) $1200)
+!d $1371
+?1 (eq (piece o678.1 $32 i0) $1372)
+!r $1373 i0
+?0 (not (eq o679.0 i0))
+?0 (contains o679.1 $1)
+?0 (contains o679.1 $38)
+?1 (eq (piece o415.1 $32 i23) $1374)
+!d $1375
+?1 (eq (piece o680.1 $32 i0) $1183)
 !d $1376
-?1 (eq (piece o682.1 $32 i0) $1377)
-!r $1378 i0
-?0 (not (eq o683.0 i0))
-?0 (contains o683.1 $1)
-?0 (contains o683.1 $38)
-?1 (eq (piece o414.1 $32 i24) $1379)
-!d $1380
-?1 (eq (piece o684.1 $32 i0) $1181)
-!d $1381
-?1 (eq (piece o685.1 $32 i0) $585)
-!r $1382 i0
-?0 (not (eq o686.0 i0))
-?0 (contains o686.1 $1)
-?0 (contains o686.1 $38)
-?1 (eq (piece o684.1 $32 i1) $1198)
+?1 (eq (piece o681.1 $32 i0) $585)
+!r $1377 i0
+?0 (not (eq o682.0 i0))
+?0 (contains o682.1 $1)
+?0 (contains o682.1 $38)
+?1 (eq (piece o680.1 $32 i1) $1200)
+!d $1378
+?1 (eq (piece o683.1 $32 i0) $1379)
+!r $1380 i0
+?0 (not (eq o684.0 i0))
+?0 (contains o684.1 $1)
+?0 (contains o684.1 $38)
+?1 (eq (piece o415.1 $32 i24) $1381)
+!d $1382
+?1 (eq (piece o685.1 $32 i0) $1183)
 !d $1383
-?1 (eq (piece o687.1 $32 i0) $1384)
-!r $1385 i0
-?0 (not (eq o688.0 i0))
-?0 (contains o688.1 $1)
-?0 (contains o688.1 $38)
-?1 (eq (piece o414.1 $32 i25) $1386)
-!d $1387
-?1 (eq (piece o689.1 $32 i0) $1181)
-!d $1388
-?1 (eq (piece o690.1 $32 i0) $585)
-!r $1389 i0
-?0 (not (eq o691.0 i0))
-?0 (contains o691.1 $1)
-?0 (contains o691.1 $38)
-?1 (eq (piece o689.1 $32 i1) $1198)
+?1 (eq (piece o686.1 $32 i0) $585)
+!r $1384 i0
+?0 (not (eq o687.0 i0))
+?0 (contains o687.1 $1)
+?0 (contains o687.1 $38)
+?1 (eq (piece o685.1 $32 i1) $1200)
+!d $1385
+?1 (eq (piece o688.1 $32 i0) $1386)
+!r $1387 i0
+?0 (not (eq o689.0 i0))
+?0 (contains o689.1 $1)
+?0 (contains o689.1 $38)
+?1 (eq (piece o415.1 $32 i25) $1388)
+!d $1389
+?1 (eq (piece o690.1 $32 i0) $1183)
 !d $1390
-?1 (eq (piece o692.1 $32 i0) $1391)
-!r $1392 i0
-?0 (not (eq o693.0 i0))
-?0 (contains o693.1 $1)
-?0 (contains o693.1 $38)
-?1 (eq (piece o414.1 $32 i26) $1393)
-!d $1394
-?1 (eq (piece o694.1 $32 i0) $1181)
-!d $1395
-?1 (eq (piece o695.1 $32 i0) $585)
-!r $1396 i0
-?0 (not (eq o696.0 i0))
-?0 (contains o696.1 $1)
-?0 (contains o696.1 $38)
-?1 (eq (piece o694.1 $32 i1) $1198)
+?1 (eq (piece o691.1 $32 i0) $585)
+!r $1391 i0
+?0 (not (eq o692.0 i0))
+?0 (contains o692.1 $1)
+?0 (contains o692.1 $38)
+?1 (eq (piece o690.1 $32 i1) $1200)
+!d $1392
+?1 (eq (piece o693.1 $32 i0) $1393)
+!r $1394 i0
+?0 (not (eq o694.0 i0))
+?0 (contains o694.1 $1)
+?0 (contains o694.1 $38)
+?1 (eq (piece o415.1 $32 i26) $1395)
+!d $1396
+?1 (eq (piece o695.1 $32 i0) $1183)
 !d $1397
-?1 (eq (piece o697.1 $32 i0) $1398)
-!r $1399 i0
-?0 (not (eq o698.0 i0))
-?0 (contains o698.1 $1)
-?0 (contains o698.1 $38)
-?1 (eq (piece o414.1 $32 i27) $1400)
-!d $1401
-?1 (eq (piece o699.1 $32 i0) $1181)
-!d $1402
-?1 (eq (piece o700.1 $32 i0) $585)
-!r $1403 i0
-?0 (not (eq o701.0 i0))
-?0 (contains o701.1 $1)
-?0 (contains o701.1 $38)
-?1 (eq (piece o699.1 $32 i1) $1198)
+?1 (eq (piece o696.1 $32 i0) $585)
+!r $1398 i0
+?0 (not (eq o697.0 i0))
+?0 (contains o697.1 $1)
+?0 (contains o697.1 $38)
+?1 (eq (piece o695.1 $32 i1) $1200)
+!d $1399
+?1 (eq (piece o698.1 $32 i0) $1400)
+!r $1401 i0
+?0 (not (eq o699.0 i0))
+?0 (contains o699.1 $1)
+?0 (contains o699.1 $38)
+?1 (eq (piece o415.1 $32 i27) $1402)
+!d $1403
+?1 (eq (piece o700.1 $32 i0) $1183)
 !d $1404
-?1 (eq (piece o702.1 $32 i0) $1405)
-!r $1406 i0
-?0 (not (eq o703.0 i0))
-?0 (contains o703.1 $1)
-?0 (contains o703.1 $38)
-?1 (eq (piece o414.1 $32 i28) $1407)
-!d $1408
-?1 (eq (piece o704.1 $32 i0) $1181)
-!d $1409
-?1 (eq (piece o705.1 $32 i0) $585)
-!r $1410 i0
-?0 (not (eq o706.0 i0))
-?0 (contains o706.1 $1)
-?0 (contains o706.1 $38)
-?1 (eq (piece o704.1 $32 i1) $1198)
+?1 (eq (piece o701.1 $32 i0) $585)
+!r $1405 i0
+?0 (not (eq o702.0 i0))
+?0 (contains o702.1 $1)
+?0 (contains o702.1 $38)
+?1 (eq (piece o700.1 $32 i1) $1200)
+!d $1406
+?1 (eq (piece o703.1 $32 i0) $1407)
+!r $1408 i0
+?0 (not (eq o704.0 i0))
+?0 (contains o704.1 $1)
+?0 (contains o704.1 $38)
+?1 (eq (piece o415.1 $32 i28) $1409)
+!d $1410
+?1 (eq (piece o705.1 $32 i0) $1183)
 !d $1411
-?1 (eq (piece o707.1 $32 i0) $1412)
-!r $1413 i0
-?0 (not (eq o708.0 i0))
-?0 (contains o708.1 $1)
-?0 (contains o708.1 $38)
-?1 (eq (piece o414.1 $32 i29) $1414)
-!d $1415
-?1 (eq (piece o709.1 $32 i0) $1181)
-!d $1416
-?1 (eq (piece o710.1 $32 i0) $585)
-!r $1417 i0
-?0 (not (eq o711.0 i0))
-?0 (contains o711.1 $1)
-?0 (contains o711.1 $38)
-?1 (eq (piece o709.1 $32 i1) $1198)
+?1 (eq (piece o706.1 $32 i0) $585)
+!r $1412 i0
+?0 (not (eq o707.0 i0))
+?0 (contains o707.1 $1)
+?0 (contains o707.1 $38)
+?1 (eq (piece o705.1 $32 i1) $1200)
+!d $1413
+?1 (eq (piece o708.1 $32 i0) $1414)
+!r $1415 i0
+?0 (not (eq o709.0 i0))
+?0 (contains o709.1 $1)
+?0 (contains o709.1 $38)
+?1 (eq (piece o415.1 $32 i29) $1416)
+!d $1417
+?1 (eq (piece o710.1 $32 i0) $1183)
 !d $1418
-?1 (eq (piece o712.1 $32 i0) $1419)
-!r $1420 i0
-?0 (not (eq o713.0 i0))
-?0 (contains o713.1 $1)
-?0 (contains o713.1 $38)
-?1 (eq (piece o414.1 $32 i30) $1421)
-!d $1422
-?1 (eq (piece o714.1 $32 i0) $1181)
-!d $1423
-?1 (eq (piece o715.1 $32 i0) $585)
-!r $1424 i0
-?0 (not (eq o716.0 i0))
-?0 (contains o716.1 $1)
-?0 (contains o716.1 $38)
-?1 (eq (piece o714.1 $32 i1) $1198)
+?1 (eq (piece o711.1 $32 i0) $585)
+!r $1419 i0
+?0 (not (eq o712.0 i0))
+?0 (contains o712.1 $1)
+?0 (contains o712.1 $38)
+?1 (eq (piece o710.1 $32 i1) $1200)
+!d $1420
+?1 (eq (piece o713.1 $32 i0) $1421)
+!r $1422 i0
+?0 (not (eq o714.0 i0))
+?0 (contains o714.1 $1)
+?0 (contains o714.1 $38)
+?1 (eq (piece o415.1 $32 i30) $1423)
+!d $1424
+?1 (eq (piece o715.1 $32 i0) $1183)
 !d $1425
-?1 (eq (piece o717.1 $32 i0) $1426)
-!r $1427 i0
-?0 (not (eq o718.0 i0))
-?0 (contains o718.1 $1)
-?0 (contains o718.1 $38)
-?1 (eq (piece o414.1 $32 i31) $1428)
-!d $1429
-?1 (eq (piece o719.1 $32 i0) $1181)
-!d $1430
-?1 (eq (piece o720.1 $32 i0) $585)
-!r $1431 i0
-?0 (not (eq o721.0 i0))
-?0 (contains o721.1 $1)
-?0 (contains o721.1 $38)
-?1 (eq (piece o719.1 $32 i1) $1198)
+?1 (eq (piece o716.1 $32 i0) $585)
+!r $1426 i0
+?0 (not (eq o717.0 i0))
+?0 (contains o717.1 $1)
+?0 (contains o717.1 $38)
+?1 (eq (piece o715.1 $32 i1) $1200)
+!d $1427
+?1 (eq (piece o718.1 $32 i0) $1428)
+!r $1429 i0
+?0 (not (eq o719.0 i0))
+?0 (contains o719.1 $1)
+?0 (contains o719.1 $38)
+?1 (eq (piece o415.1 $32 i31) $1430)
+!d $1431
+?1 (eq (piece o720.1 $32 i0) $1183)
 !d $1432
-?1 (eq (piece o722.1 $32 i0) $1433)
-!r $1434 i0
-?0 (not (eq o723.0 i0))
-?0 (contains o723.1 $1)
-?0 (contains o723.1 $38)
-?1 (eq (piece o414.1 $32 i32) $1435)
-!d $1436
-?1 (eq (piece o724.1 $32 i0) $1181)
-!d $1437
-?1 (eq (piece o725.1 $32 i0) $585)
-!r $1438 i0
-?0 (not (eq o726.0 i0))
-?0 (contains o726.1 $1)
-?0 (contains o726.1 $38)
-?1 (eq (piece o724.1 $32 i1) $1198)
+?1 (eq (piece o721.1 $32 i0) $585)
+!r $1433 i0
+?0 (not (eq o722.0 i0))
+?0 (contains o722.1 $1)
+?0 (contains o722.1 $38)
+?1 (eq (piece o720.1 $32 i1) $1200)
+!d $1434
+?1 (eq (piece o723.1 $32 i0) $1435)
+!r $1436 i0
+?0 (not (eq o724.0 i0))
+?0 (contains o724.1 $1)
+?0 (contains o724.1 $38)
+?1 (eq (piece o415.1 $32 i32) $1437)
+!d $1438
+?1 (eq (piece o725.1 $32 i0) $1183)
 !d $1439
-?1 (eq (piece o727.1 $32 i0) $1273)
+?1 (eq (piece o726.1 $32 i0) $585)
 !r $1440 i0
-?0 (not (eq o728.0 i0))
-?0 (contains o728.1 $1)
-?0 (contains o728.1 $38)
-?1 (eq (piece o414.1 $32 i33) $1441)
-!d $1442
-?1 (eq (piece o729.1 $32 i0) $1181)
-!d $1443
-?1 (eq (piece o730.1 $32 i0) $585)
-!r $1444 i0
-?0 (not (eq o731.0 i0))
-?0 (contains o731.1 $1)
-?0 (contains o731.1 $38)
-?1 (eq (piece o729.1 $32 i1) $1198)
+?0 (not (eq o727.0 i0))
+?0 (contains o727.1 $1)
+?0 (contains o727.1 $38)
+?1 (eq (piece o725.1 $32 i1) $1200)
+!d $1441
+?1 (eq (piece o728.1 $32 i0) $1275)
+!r $1442 i0
+?0 (not (eq o729.0 i0))
+?0 (contains o729.1 $1)
+?0 (contains o729.1 $38)
+?1 (eq (piece o415.1 $32 i33) $1443)
+!d $1444
+?1 (eq (piece o730.1 $32 i0) $1183)
 !d $1445
-?1 (eq (piece o732.1 $32 i0) $1446)
-!r $1447 i0
-?0 (not (eq o733.0 i0))
-?0 (contains o733.1 $1)
-?0 (contains o733.1 $38)
-?1 (eq (piece o414.1 $32 i34) $1448)
-!d $1449
-?1 (eq (piece o734.1 $32 i0) $1181)
-!d $1450
-?1 (eq (piece o735.1 $32 i0) $585)
-!r $1451 i0
-?0 (not (eq o736.0 i0))
-?0 (contains o736.1 $1)
-?0 (contains o736.1 $38)
-?1 (eq (piece o734.1 $32 i1) $1198)
+?1 (eq (piece o731.1 $32 i0) $585)
+!r $1446 i0
+?0 (not (eq o732.0 i0))
+?0 (contains o732.1 $1)
+?0 (contains o732.1 $38)
+?1 (eq (piece o730.1 $32 i1) $1200)
+!d $1447
+?1 (eq (piece o733.1 $32 i0) $1448)
+!r $1449 i0
+?0 (not (eq o734.0 i0))
+?0 (contains o734.1 $1)
+?0 (contains o734.1 $38)
+?1 (eq (piece o415.1 $32 i34) $1450)
+!d $1451
+?1 (eq (piece o735.1 $32 i0) $1183)
 !d $1452
-?1 (eq (piece o737.1 $32 i0) $1453)
-!r $1454 i0
-?0 (not (eq o738.0 i0))
-?0 (contains o738.1 $1)
-?0 (contains o738.1 $38)
-?1 (eq (piece o414.1 $32 i35) $1455)
-!d $1456
-?1 (eq (piece o739.1 $32 i0) $1181)
-!d $1457
-?1 (eq (piece o740.1 $32 i0) $585)
-!r $1458 i0
-?0 (not (eq o741.0 i0))
-?0 (contains o741.1 $1)
-?0 (contains o741.1 $38)
-?1 (eq (piece o739.1 $32 i1) $1198)
+?1 (eq (piece o736.1 $32 i0) $585)
+!r $1453 i0
+?0 (not (eq o737.0 i0))
+?0 (contains o737.1 $1)
+?0 (contains o737.1 $38)
+?1 (eq (piece o735.1 $32 i1) $1200)
+!d $1454
+?1 (eq (piece o738.1 $32 i0) $1455)
+!r $1456 i0
+?0 (not (eq o739.0 i0))
+?0 (contains o739.1 $1)
+?0 (contains o739.1 $38)
+?1 (eq (piece o415.1 $32 i35) $1457)
+!d $1458
+?1 (eq (piece o740.1 $32 i0) $1183)
 !d $1459
-?1 (eq (piece o742.1 $32 i0) $1460)
-!r $1461 i0
-?0 (not (eq o743.0 i0))
-?0 (contains o743.1 $1)
-?0 (contains o743.1 $38)
-?1 (eq (piece o414.1 $32 i36) $1462)
-!d $1463
-?1 (eq (piece o744.1 $32 i0) $1181)
-!d $1464
-?1 (eq (piece o745.1 $32 i0) $585)
-!r $1465 i0
-?0 (not (eq o746.0 i0))
-?0 (contains o746.1 $1)
-?0 (contains o746.1 $38)
-?1 (eq (piece o744.1 $32 i1) $1466)
-!d $1467
-?1 (eq (piece o747.1 $32 i0) $1468)
-!r $1469 i0
-?0 (not (eq o748.0 i0))
-?0 (contains o748.1 $1)
-?0 (contains o748.1 $38)
-?1 (eq (piece o414.1 $32 i37) $1470)
-!d $1471
-?1 (eq (piece o749.1 $32 i0) $1181)
-!d $1472
-?1 (eq (piece o750.1 $32 i0) $585)
-!r $1473 i0
-?0 (not (eq o751.0 i0))
-?0 (contains o751.1 $1)
-?0 (contains o751.1 $38)
-?1 (eq (piece o749.1 $32 i1) $1198)
+?1 (eq (piece o741.1 $32 i0) $585)
+!r $1460 i0
+?0 (not (eq o742.0 i0))
+?0 (contains o742.1 $1)
+?0 (contains o742.1 $38)
+?1 (eq (piece o740.1 $32 i1) $1200)
+!d $1461
+?1 (eq (piece o743.1 $32 i0) $1462)
+!r $1463 i0
+?0 (not (eq o744.0 i0))
+?0 (contains o744.1 $1)
+?0 (contains o744.1 $38)
+?1 (eq (piece o415.1 $32 i36) $1464)
+!d $1465
+?1 (eq (piece o745.1 $32 i0) $1183)
+!d $1466
+?1 (eq (piece o746.1 $32 i0) $585)
+!r $1467 i0
+?0 (not (eq o747.0 i0))
+?0 (contains o747.1 $1)
+?0 (contains o747.1 $38)
+?1 (eq (piece o745.1 $32 i1) $1468)
+!d $1469
+?1 (eq (piece o748.1 $32 i0) $1470)
+!r $1471 i0
+?0 (not (eq o749.0 i0))
+?0 (contains o749.1 $1)
+?0 (contains o749.1 $38)
+?1 (eq (piece o415.1 $32 i37) $1472)
+!d $1473
+?1 (eq (piece o750.1 $32 i0) $1183)
 !d $1474
-?1 (eq (piece o752.1 $32 i0) $1475)
-!r $1476 i0
-?0 (not (eq o753.0 i0))
-?0 (contains o753.1 $1)
-?0 (contains o753.1 $38)
-?1 (eq (piece o414.1 $32 i38) $1477)
-!d $1478
-?1 (eq (piece o754.1 $32 i0) $1181)
-!d $1479
-?1 (eq (piece o755.1 $32 i0) $585)
-!r $1480 i0
-?0 (not (eq o756.0 i0))
-?0 (contains o756.1 $1)
-?0 (contains o756.1 $38)
-?1 (eq (piece o754.1 $32 i1) $1198)
+?1 (eq (piece o751.1 $32 i0) $585)
+!r $1475 i0
+?0 (not (eq o752.0 i0))
+?0 (contains o752.1 $1)
+?0 (contains o752.1 $38)
+?1 (eq (piece o750.1 $32 i1) $1200)
+!d $1476
+?1 (eq (piece o753.1 $32 i0) $1477)
+!r $1478 i0
+?0 (not (eq o754.0 i0))
+?0 (contains o754.1 $1)
+?0 (contains o754.1 $38)
+?1 (eq (piece o415.1 $32 i38) $1479)
+!d $1480
+?1 (eq (piece o755.1 $32 i0) $1183)
 !d $1481
-?1 (eq (piece o757.1 $32 i0) $1482)
-!r $1483 i0
-?0 (not (eq o758.0 i0))
-?0 (contains o758.1 $1)
-?0 (contains o758.1 $38)
-?1 (eq (piece o414.1 $32 i39) $1484)
-!d $1485
-?1 (eq (piece o759.1 $32 i0) $1181)
-!d $1486
-?1 (eq (piece o760.1 $32 i0) $585)
-!r $1487 i0
-?0 (not (eq o761.0 i0))
-?0 (contains o761.1 $1)
-?0 (contains o761.1 $38)
-?1 (eq (piece o759.1 $32 i1) $1198)
+?1 (eq (piece o756.1 $32 i0) $585)
+!r $1482 i0
+?0 (not (eq o757.0 i0))
+?0 (contains o757.1 $1)
+?0 (contains o757.1 $38)
+?1 (eq (piece o755.1 $32 i1) $1200)
+!d $1483
+?1 (eq (piece o758.1 $32 i0) $1484)
+!r $1485 i0
+?0 (not (eq o759.0 i0))
+?0 (contains o759.1 $1)
+?0 (contains o759.1 $38)
+?1 (eq (piece o415.1 $32 i39) $1486)
+!d $1487
+?1 (eq (piece o760.1 $32 i0) $1183)
 !d $1488
-?1 (eq (piece o762.1 $32 i0) $1489)
-!r $1490 i0
-?0 (not (eq o763.0 i0))
-?0 (contains o763.1 $1)
-?0 (contains o763.1 $38)
-?1 (eq (piece o414.1 $32 i40) $1491)
-!d $1492
-?1 (eq (piece o764.1 $32 i0) $1181)
-!d $1493
-?1 (eq (piece o765.1 $32 i0) $585)
-!r $1494 i0
-?0 (not (eq o766.0 i0))
-?0 (contains o766.1 $1)
-?0 (contains o766.1 $38)
-?1 (eq (piece o764.1 $32 i1) $1198)
+?1 (eq (piece o761.1 $32 i0) $585)
+!r $1489 i0
+?0 (not (eq o762.0 i0))
+?0 (contains o762.1 $1)
+?0 (contains o762.1 $38)
+?1 (eq (piece o760.1 $32 i1) $1200)
+!d $1490
+?1 (eq (piece o763.1 $32 i0) $1491)
+!r $1492 i0
+?0 (not (eq o764.0 i0))
+?0 (contains o764.1 $1)
+?0 (contains o764.1 $38)
+?1 (eq (piece o415.1 $32 i40) $1493)
+!d $1494
+?1 (eq (piece o765.1 $32 i0) $1183)
 !d $1495
-?1 (eq (piece o767.1 $32 i0) $1496)
-!r $1497 i0
-?0 (not (eq o768.0 i0))
-?0 (contains o768.1 $1)
-?0 (contains o768.1 $38)
-?1 (eq (piece o414.1 $32 i41) $1498)
-!d $1499
-?1 (eq (piece o769.1 $32 i0) $1181)
-!d $1500
-?1 (eq (piece o770.1 $32 i0) $585)
-!r $1501 i0
-?0 (not (eq o771.0 i0))
-?0 (contains o771.1 $1)
-?0 (contains o771.1 $38)
-?1 (eq (piece o769.1 $32 i1) $1198)
+?1 (eq (piece o766.1 $32 i0) $585)
+!r $1496 i0
+?0 (not (eq o767.0 i0))
+?0 (contains o767.1 $1)
+?0 (contains o767.1 $38)
+?1 (eq (piece o765.1 $32 i1) $1200)
+!d $1497
+?1 (eq (piece o768.1 $32 i0) $1498)
+!r $1499 i0
+?0 (not (eq o769.0 i0))
+?0 (contains o769.1 $1)
+?0 (contains o769.1 $38)
+?1 (eq (piece o415.1 $32 i41) $1500)
+!d $1501
+?1 (eq (piece o770.1 $32 i0) $1183)
 !d $1502
-?1 (eq (piece o772.1 $32 i0) $1503)
-!r $1504 i0
-?0 (not (eq o773.0 i0))
-?0 (contains o773.1 $1)
-?0 (contains o773.1 $38)
-?1 (eq (piece o414.1 $32 i42) $1505)
-!d $1506
-?1 (eq (piece o774.1 $32 i0) $1181)
-!d $1507
-?1 (eq (piece o775.1 $32 i0) $585)
-!r $1508 i0
-?0 (not (eq o776.0 i0))
-?0 (contains o776.1 $1)
-?0 (contains o776.1 $38)
-?1 (eq (piece o774.1 $32 i1) $1198)
+?1 (eq (piece o771.1 $32 i0) $585)
+!r $1503 i0
+?0 (not (eq o772.0 i0))
+?0 (contains o772.1 $1)
+?0 (contains o772.1 $38)
+?1 (eq (piece o770.1 $32 i1) $1200)
+!d $1504
+?1 (eq (piece o773.1 $32 i0) $1505)
+!r $1506 i0
+?0 (not (eq o774.0 i0))
+?0 (contains o774.1 $1)
+?0 (contains o774.1 $38)
+?1 (eq (piece o415.1 $32 i42) $1507)
+!d $1508
+?1 (eq (piece o775.1 $32 i0) $1183)
 !d $1509
-?1 (eq (piece o777.1 $32 i0) $1510)
-!r $1511 i0
-?0 (not (eq o778.0 i0))
-?0 (contains o778.1 $1)
-?0 (contains o778.1 $38)
-?1 (eq (piece o414.1 $32 i43) $1512)
-!d $1513
-?1 (eq (piece o779.1 $32 i0) $1181)
-!d $1514
-?1 (eq (piece o780.1 $32 i0) $585)
-!r $1515 i0
-?0 (not (eq o781.0 i0))
-?0 (contains o781.1 $1)
-?0 (contains o781.1 $38)
-?1 (eq (piece o779.1 $32 i1) $1198)
+?1 (eq (piece o776.1 $32 i0) $585)
+!r $1510 i0
+?0 (not (eq o777.0 i0))
+?0 (contains o777.1 $1)
+?0 (contains o777.1 $38)
+?1 (eq (piece o775.1 $32 i1) $1200)
+!d $1511
+?1 (eq (piece o778.1 $32 i0) $1512)
+!r $1513 i0
+?0 (not (eq o779.0 i0))
+?0 (contains o779.1 $1)
+?0 (contains o779.1 $38)
+?1 (eq (piece o415.1 $32 i43) $1514)
+!d $1515
+?1 (eq (piece o780.1 $32 i0) $1183)
 !d $1516
-?1 (eq (piece o782.1 $32 i0) $1517)
-!r $1518 i0
-?0 (not (eq o783.0 i0))
-?0 (contains o783.1 $1)
-?0 (contains o783.1 $38)
-?1 (eq (piece o414.1 $32 i44) $1519)
-!d $1520
-?1 (eq (piece o784.1 $32 i0) $1181)
-!d $1521
-?1 (eq (piece o785.1 $32 i0) $585)
-!r $1522 i0
-?0 (not (eq o786.0 i0))
-?0 (contains o786.1 $1)
-?0 (contains o786.1 $38)
-?1 (eq (piece o784.1 $32 i1) $1198)
+?1 (eq (piece o781.1 $32 i0) $585)
+!r $1517 i0
+?0 (not (eq o782.0 i0))
+?0 (contains o782.1 $1)
+?0 (contains o782.1 $38)
+?1 (eq (piece o780.1 $32 i1) $1200)
+!d $1518
+?1 (eq (piece o783.1 $32 i0) $1519)
+!r $1520 i0
+?0 (not (eq o784.0 i0))
+?0 (contains o784.1 $1)
+?0 (contains o784.1 $38)
+?1 (eq (piece o415.1 $32 i44) $1521)
+!d $1522
+?1 (eq (piece o785.1 $32 i0) $1183)
 !d $1523
-?1 (eq (piece o787.1 $32 i0) $1524)
-!r $1525 i0
-?0 (not (eq o788.0 i0))
-?0 (contains o788.1 $1)
-?0 (contains o788.1 $38)
-?1 (eq (piece o414.1 $32 i45) $1526)
-!d $1527
-?1 (eq (piece o789.1 $32 i0) $1181)
-!d $1528
-?1 (eq (piece o790.1 $32 i0) $585)
-!r $1529 i0
-?0 (not (eq o791.0 i0))
-?0 (contains o791.1 $1)
-?0 (contains o791.1 $38)
-?1 (eq (piece o789.1 $32 i1) $1198)
+?1 (eq (piece o786.1 $32 i0) $585)
+!r $1524 i0
+?0 (not (eq o787.0 i0))
+?0 (contains o787.1 $1)
+?0 (contains o787.1 $38)
+?1 (eq (piece o785.1 $32 i1) $1200)
+!d $1525
+?1 (eq (piece o788.1 $32 i0) $1526)
+!r $1527 i0
+?0 (not (eq o789.0 i0))
+?0 (contains o789.1 $1)
+?0 (contains o789.1 $38)
+?1 (eq (piece o415.1 $32 i45) $1528)
+!d $1529
+?1 (eq (piece o790.1 $32 i0) $1183)
 !d $1530
-?1 (eq (piece o792.1 $32 i0) $1531)
-!r $1532 i0
-?0 (not (eq o793.0 i0))
-?0 (contains o793.1 $1)
-?0 (contains o793.1 $38)
-?1 (eq (piece o414.1 $32 i46) $1533)
-!d $1534
-?1 (eq (piece o794.1 $32 i0) $1181)
-!d $1535
-?1 (eq (piece o795.1 $32 i0) $585)
-!r $1536 i0
-?0 (not (eq o796.0 i0))
-?0 (contains o796.1 $1)
-?0 (contains o796.1 $38)
-?1 (eq (piece o794.1 $32 i1) $1198)
+?1 (eq (piece o791.1 $32 i0) $585)
+!r $1531 i0
+?0 (not (eq o792.0 i0))
+?0 (contains o792.1 $1)
+?0 (contains o792.1 $38)
+?1 (eq (piece o790.1 $32 i1) $1200)
+!d $1532
+?1 (eq (piece o793.1 $32 i0) $1533)
+!r $1534 i0
+?0 (not (eq o794.0 i0))
+?0 (contains o794.1 $1)
+?0 (contains o794.1 $38)
+?1 (eq (piece o415.1 $32 i46) $1535)
+!d $1536
+?1 (eq (piece o795.1 $32 i0) $1183)
 !d $1537
-?1 (eq (piece o797.1 $32 i0) $1538)
-!r $1539 i0
-?0 (not (eq o798.0 i0))
-?0 (contains o798.1 $1)
-?0 (contains o798.1 $38)
-?1 (eq (piece o414.1 $32 i47) $1540)
-!d $1541
-?1 (eq (piece o799.1 $32 i0) $1181)
-!d $1542
-?1 (eq (piece o800.1 $32 i0) $585)
-!r $1543 i0
-?0 (not (eq o801.0 i0))
-?0 (contains o801.1 $1)
-?0 (contains o801.1 $38)
-?1 (eq (piece o799.1 $32 i1) $1198)
+?1 (eq (piece o796.1 $32 i0) $585)
+!r $1538 i0
+?0 (not (eq o797.0 i0))
+?0 (contains o797.1 $1)
+?0 (contains o797.1 $38)
+?1 (eq (piece o795.1 $32 i1) $1200)
+!d $1539
+?1 (eq (piece o798.1 $32 i0) $1540)
+!r $1541 i0
+?0 (not (eq o799.0 i0))
+?0 (contains o799.1 $1)
+?0 (contains o799.1 $38)
+?1 (eq (piece o415.1 $32 i47) $1542)
+!d $1543
+?1 (eq (piece o800.1 $32 i0) $1183)
 !d $1544
-?1 (eq (piece o802.1 $32 i0) $1545)
-!r $1546 i0
-?0 (not (eq o803.0 i0))
-?0 (contains o803.1 $1)
-?0 (contains o803.1 $38)
-?1 (eq (piece o414.1 $32 i48) $1547)
-!d $1548
-?1 (eq (piece o804.1 $32 i0) $1181)
-!d $1549
-?1 (eq (piece o805.1 $32 i0) $585)
-!r $1550 i0
-?0 (not (eq o806.0 i0))
-?0 (contains o806.1 $1)
-?0 (contains o806.1 $38)
-?1 (eq (piece o804.1 $32 i1) $1198)
+?1 (eq (piece o801.1 $32 i0) $585)
+!r $1545 i0
+?0 (not (eq o802.0 i0))
+?0 (contains o802.1 $1)
+?0 (contains o802.1 $38)
+?1 (eq (piece o800.1 $32 i1) $1200)
+!d $1546
+?1 (eq (piece o803.1 $32 i0) $1547)
+!r $1548 i0
+?0 (not (eq o804.0 i0))
+?0 (contains o804.1 $1)
+?0 (contains o804.1 $38)
+?1 (eq (piece o415.1 $32 i48) $1549)
+!d $1550
+?1 (eq (piece o805.1 $32 i0) $1183)
 !d $1551
-?1 (eq (piece o807.1 $32 i0) $1552)
-!r $1553 i0
-?0 (not (eq o808.0 i0))
-?0 (contains o808.1 $1)
-?0 (contains o808.1 $38)
-?1 (eq (piece o414.1 $32 i49) $1554)
-!d $1555
-?1 (eq (piece o809.1 $32 i0) $1181)
-!d $1556
-?1 (eq (piece o810.1 $32 i0) $585)
-!r $1557 i0
-?0 (not (eq o811.0 i0))
-?0 (contains o811.1 $1)
-?0 (contains o811.1 $38)
-?1 (eq (piece o809.1 $32 i1) $1198)
+?1 (eq (piece o806.1 $32 i0) $585)
+!r $1552 i0
+?0 (not (eq o807.0 i0))
+?0 (contains o807.1 $1)
+?0 (contains o807.1 $38)
+?1 (eq (piece o805.1 $32 i1) $1200)
+!d $1553
+?1 (eq (piece o808.1 $32 i0) $1554)
+!r $1555 i0
+?0 (not (eq o809.0 i0))
+?0 (contains o809.1 $1)
+?0 (contains o809.1 $38)
+?1 (eq (piece o415.1 $32 i49) $1556)
+!d $1557
+?1 (eq (piece o810.1 $32 i0) $1183)
 !d $1558
-?1 (eq (piece o812.1 $32 i0) $1552)
+?1 (eq (piece o811.1 $32 i0) $585)
 !r $1559 i0
-?0 (not (eq o813.0 i0))
-?0 (contains o813.1 $1)
-?0 (contains o813.1 $38)
-?1 (eq (piece o414.1 $32 i50) $1560)
-!d $1561
-?1 (eq (piece o814.1 $32 i0) $1181)
-!d $1562
-?1 (eq (piece o815.1 $32 i0) $585)
-!r $1563 i0
-?0 (not (eq o816.0 i0))
-?0 (contains o816.1 $1)
-?0 (contains o816.1 $38)
-?1 (eq (piece o814.1 $32 i1) $1198)
+?0 (not (eq o812.0 i0))
+?0 (contains o812.1 $1)
+?0 (contains o812.1 $38)
+?1 (eq (piece o810.1 $32 i1) $1200)
+!d $1560
+?1 (eq (piece o813.1 $32 i0) $1554)
+!r $1561 i0
+?0 (not (eq o814.0 i0))
+?0 (contains o814.1 $1)
+?0 (contains o814.1 $38)
+?1 (eq (piece o415.1 $32 i50) $1562)
+!d $1563
+?1 (eq (piece o815.1 $32 i0) $1183)
 !d $1564
-?1 (eq (piece o817.1 $32 i0) $1552)
+?1 (eq (piece o816.1 $32 i0) $585)
 !r $1565 i0
-?0 (not (eq o818.0 i0))
-?0 (contains o818.1 $1)
-?0 (contains o818.1 $38)
-?1 (eq (piece o414.1 $32 i51) $1566)
-!d $1567
-?1 (eq (piece o819.1 $32 i0) $1181)
-!d $1568
-?1 (eq (piece o820.1 $32 i0) $585)
-!r $1569 i0
-?0 (not (eq o821.0 i0))
-?0 (contains o821.1 $1)
-?0 (contains o821.1 $38)
-?1 (eq (piece o819.1 $32 i1) $1198)
+?0 (not (eq o817.0 i0))
+?0 (contains o817.1 $1)
+?0 (contains o817.1 $38)
+?1 (eq (piece o815.1 $32 i1) $1200)
+!d $1566
+?1 (eq (piece o818.1 $32 i0) $1554)
+!r $1567 i0
+?0 (not (eq o819.0 i0))
+?0 (contains o819.1 $1)
+?0 (contains o819.1 $38)
+?1 (eq (piece o415.1 $32 i51) $1568)
+!d $1569
+?1 (eq (piece o820.1 $32 i0) $1183)
 !d $1570
-?1 (eq (piece o822.1 $32 i0) $1571)
-!r $1572 i0
-?0 (not (eq o823.0 i0))
-?0 (contains o823.1 $1)
-?0 (contains o823.1 $38)
-?1 (eq (piece o414.1 $32 i52) $1573)
-!d $1574
-?1 (eq (piece o824.1 $32 i0) $1181)
-!d $1575
-?1 (eq (piece o825.1 $32 i0) $585)
-!r $1576 i0
-?0 (not (eq o826.0 i0))
-?0 (contains o826.1 $1)
-?0 (contains o826.1 $38)
-?1 (eq (piece o824.1 $32 i1) $1198)
+?1 (eq (piece o821.1 $32 i0) $585)
+!r $1571 i0
+?0 (not (eq o822.0 i0))
+?0 (contains o822.1 $1)
+?0 (contains o822.1 $38)
+?1 (eq (piece o820.1 $32 i1) $1200)
+!d $1572
+?1 (eq (piece o823.1 $32 i0) $1573)
+!r $1574 i0
+?0 (not (eq o824.0 i0))
+?0 (contains o824.1 $1)
+?0 (contains o824.1 $38)
+?1 (eq (piece o415.1 $32 i52) $1575)
+!d $1576
+?1 (eq (piece o825.1 $32 i0) $1183)
 !d $1577
-?1 (eq (piece o827.1 $32 i0) $1578)
-!r $1579 i0
-?0 (not (eq o828.0 i0))
-?0 (contains o828.1 $1)
-?0 (contains o828.1 $38)
-?1 (eq (piece o414.1 $32 i53) $1580)
-!d $1581
-?1 (eq (piece o829.1 $32 i0) $1181)
-!d $1582
-?1 (eq (piece o830.1 $32 i0) $585)
-!r $1583 i0
-?0 (not (eq o831.0 i0))
-?0 (contains o831.1 $1)
-?0 (contains o831.1 $38)
-?1 (eq (piece o829.1 $32 i1) $1198)
+?1 (eq (piece o826.1 $32 i0) $585)
+!r $1578 i0
+?0 (not (eq o827.0 i0))
+?0 (contains o827.1 $1)
+?0 (contains o827.1 $38)
+?1 (eq (piece o825.1 $32 i1) $1200)
+!d $1579
+?1 (eq (piece o828.1 $32 i0) $1580)
+!r $1581 i0
+?0 (not (eq o829.0 i0))
+?0 (contains o829.1 $1)
+?0 (contains o829.1 $38)
+?1 (eq (piece o415.1 $32 i53) $1582)
+!d $1583
+?1 (eq (piece o830.1 $32 i0) $1183)
 !d $1584
-?1 (eq (piece o832.1 $32 i0) $1585)
-!r $1586 i0
-?0 (not (eq o833.0 i0))
-?0 (contains o833.1 $1)
-?0 (contains o833.1 $38)
-?1 (eq (piece o414.1 $32 i54) $1587)
-!d $1588
-?1 (eq (piece o834.1 $32 i0) $1181)
-!d $1589
-?1 (eq (piece o835.1 $32 i0) $585)
-!r $1590 i0
-?0 (not (eq o836.0 i0))
-?0 (contains o836.1 $1)
-?0 (contains o836.1 $38)
-?1 (eq (piece o834.1 $32 i1) $1198)
+?1 (eq (piece o831.1 $32 i0) $585)
+!r $1585 i0
+?0 (not (eq o832.0 i0))
+?0 (contains o832.1 $1)
+?0 (contains o832.1 $38)
+?1 (eq (piece o830.1 $32 i1) $1200)
+!d $1586
+?1 (eq (piece o833.1 $32 i0) $1587)
+!r $1588 i0
+?0 (not (eq o834.0 i0))
+?0 (contains o834.1 $1)
+?0 (contains o834.1 $38)
+?1 (eq (piece o415.1 $32 i54) $1589)
+!d $1590
+?1 (eq (piece o835.1 $32 i0) $1183)
 !d $1591
-?1 (eq (piece o837.1 $32 i0) $1592)
-!r $1593 i0
-?0 (not (eq o838.0 i0))
-?0 (contains o838.1 $1)
-?0 (contains o838.1 $38)
-?1 (eq (piece o414.1 $32 i55) $1594)
-!d $1595
-?1 (eq (piece o839.1 $32 i0) $1181)
-!d $1596
-?1 (eq (piece o840.1 $32 i0) $585)
-!r $1597 i0
-?0 (not (eq o841.0 i0))
-?0 (contains o841.1 $1)
-?0 (contains o841.1 $38)
-?1 (eq (piece o839.1 $32 i1) $1198)
+?1 (eq (piece o836.1 $32 i0) $585)
+!r $1592 i0
+?0 (not (eq o837.0 i0))
+?0 (contains o837.1 $1)
+?0 (contains o837.1 $38)
+?1 (eq (piece o835.1 $32 i1) $1200)
+!d $1593
+?1 (eq (piece o838.1 $32 i0) $1594)
+!r $1595 i0
+?0 (not (eq o839.0 i0))
+?0 (contains o839.1 $1)
+?0 (contains o839.1 $38)
+?1 (eq (piece o415.1 $32 i55) $1596)
+!d $1597
+?1 (eq (piece o840.1 $32 i0) $1183)
 !d $1598
-?1 (eq (piece o842.1 $32 i0) $1578)
+?1 (eq (piece o841.1 $32 i0) $585)
 !r $1599 i0
-?0 (not (eq o843.0 i0))
-?0 (contains o843.1 $1)
-?0 (contains o843.1 $38)
-?1 (eq (piece o414.1 $32 i56) $1600)
-!d $1601
-?1 (eq (piece o844.1 $32 i0) $1181)
-!d $1602
-?1 (eq (piece o845.1 $32 i0) $585)
-!r $1603 i0
-?0 (not (eq o846.0 i0))
-?0 (contains o846.1 $1)
-?0 (contains o846.1 $38)
-?1 (eq (piece o844.1 $32 i1) $1198)
+?0 (not (eq o842.0 i0))
+?0 (contains o842.1 $1)
+?0 (contains o842.1 $38)
+?1 (eq (piece o840.1 $32 i1) $1200)
+!d $1600
+?1 (eq (piece o843.1 $32 i0) $1580)
+!r $1601 i0
+?0 (not (eq o844.0 i0))
+?0 (contains o844.1 $1)
+?0 (contains o844.1 $38)
+?1 (eq (piece o415.1 $32 i56) $1602)
+!d $1603
+?1 (eq (piece o845.1 $32 i0) $1183)
 !d $1604
-?1 (eq (piece o847.1 $32 i0) $1273)
+?1 (eq (piece o846.1 $32 i0) $585)
 !r $1605 i0
-?0 (not (eq o848.0 i0))
-?0 (contains o848.1 $1)
-?0 (contains o848.1 $38)
-?1 (eq (piece o414.1 $32 i57) $1606)
-!d $1607
-?1 (eq (piece o849.1 $32 i0) $1181)
-!d $1608
-?1 (eq (piece o850.1 $32 i0) $585)
-!r $1609 i0
-?0 (not (eq o851.0 i0))
-?0 (contains o851.1 $1)
-?0 (contains o851.1 $38)
-?1 (eq (piece o849.1 $32 i1) $1198)
+?0 (not (eq o847.0 i0))
+?0 (contains o847.1 $1)
+?0 (contains o847.1 $38)
+?1 (eq (piece o845.1 $32 i1) $1200)
+!d $1606
+?1 (eq (piece o848.1 $32 i0) $1275)
+!r $1607 i0
+?0 (not (eq o849.0 i0))
+?0 (contains o849.1 $1)
+?0 (contains o849.1 $38)
+?1 (eq (piece o415.1 $32 i57) $1608)
+!d $1609
+?1 (eq (piece o850.1 $32 i0) $1183)
 !d $1610
-?1 (eq (piece o852.1 $32 i0) $1280)
+?1 (eq (piece o851.1 $32 i0) $585)
 !r $1611 i0
-?0 (not (eq o853.0 i0))
-?0 (contains o853.1 $1)
-?0 (contains o853.1 $38)
-?1 (eq (piece o414.1 $32 i58) $1612)
-!d $1613
-?1 (eq (piece o854.1 $32 i0) $1181)
-!d $1614
-?1 (eq (piece o855.1 $32 i0) $585)
-!r $1615 i0
-?0 (not (eq o856.0 i0))
-?0 (contains o856.1 $1)
-?0 (contains o856.1 $38)
-?1 (eq (piece o854.1 $32 i1) $1198)
+?0 (not (eq o852.0 i0))
+?0 (contains o852.1 $1)
+?0 (contains o852.1 $38)
+?1 (eq (piece o850.1 $32 i1) $1200)
+!d $1612
+?1 (eq (piece o853.1 $32 i0) $1282)
+!r $1613 i0
+?0 (not (eq o854.0 i0))
+?0 (contains o854.1 $1)
+?0 (contains o854.1 $38)
+?1 (eq (piece o415.1 $32 i58) $1614)
+!d $1615
+?1 (eq (piece o855.1 $32 i0) $1183)
 !d $1616
-?1 (eq (piece o857.1 $32 i0) $1475)
+?1 (eq (piece o856.1 $32 i0) $585)
 !r $1617 i0
-?0 (not (eq o858.0 i0))
-?0 (contains o858.1 $1)
-?0 (contains o858.1 $38)
-?1 (eq (piece o414.1 $32 i59) $1618)
-!d $1619
-?1 (eq (piece o859.1 $32 i0) $1181)
-!d $1620
-?1 (eq (piece o860.1 $32 i0) $585)
-!r $1621 i0
-?0 (not (eq o861.0 i0))
-?0 (contains o861.1 $1)
-?0 (contains o861.1 $38)
-?1 (eq (piece o859.1 $32 i1) $1198)
+?0 (not (eq o857.0 i0))
+?0 (contains o857.1 $1)
+?0 (contains o857.1 $38)
+?1 (eq (piece o855.1 $32 i1) $1200)
+!d $1618
+?1 (eq (piece o858.1 $32 i0) $1477)
+!r $1619 i0
+?0 (not (eq o859.0 i0))
+?0 (contains o859.1 $1)
+?0 (contains o859.1 $38)
+?1 (eq (piece o415.1 $32 i59) $1620)
+!d $1621
+?1 (eq (piece o860.1 $32 i0) $1183)
 !d $1622
-?1 (eq (piece o862.1 $32 i0) $1517)
+?1 (eq (piece o861.1 $32 i0) $585)
 !r $1623 i0
-?0 (not (eq o863.0 i0))
-?0 (contains o863.1 $1)
-?0 (contains o863.1 $38)
-?1 (eq (piece o414.1 $32 i60) $1624)
-!d $1625
-?1 (eq (piece o864.1 $32 i0) $1181)
-!d $1626
-?1 (eq (piece o865.1 $32 i0) $585)
-!r $1627 i0
-?0 (not (eq o866.0 i0))
-?0 (contains o866.1 $1)
-?0 (contains o866.1 $38)
-?1 (eq (piece o864.1 $32 i1) $1198)
+?0 (not (eq o862.0 i0))
+?0 (contains o862.1 $1)
+?0 (contains o862.1 $38)
+?1 (eq (piece o860.1 $32 i1) $1200)
+!d $1624
+?1 (eq (piece o863.1 $32 i0) $1519)
+!r $1625 i0
+?0 (not (eq o864.0 i0))
+?0 (contains o864.1 $1)
+?0 (contains o864.1 $38)
+?1 (eq (piece o415.1 $32 i60) $1626)
+!d $1627
+?1 (eq (piece o865.1 $32 i0) $1183)
 !d $1628
-?1 (eq (piece o867.1 $32 i0) $1280)
+?1 (eq (piece o866.1 $32 i0) $585)
 !r $1629 i0
-?0 (not (eq o868.0 i0))
-?0 (contains o868.1 $1)
-?0 (contains o868.1 $38)
-?1 (eq (piece o414.1 $32 i61) $1630)
-!d $1631
-?1 (eq (piece o869.1 $32 i0) $1181)
-!d $1632
-?1 (eq (piece o870.1 $32 i0) $585)
-!r $1633 i0
-?0 (not (eq o871.0 i0))
-?0 (contains o871.1 $1)
-?0 (contains o871.1 $38)
-?1 (eq (piece o869.1 $32 i1) $1198)
+?0 (not (eq o867.0 i0))
+?0 (contains o867.1 $1)
+?0 (contains o867.1 $38)
+?1 (eq (piece o865.1 $32 i1) $1200)
+!d $1630
+?1 (eq (piece o868.1 $32 i0) $1282)
+!r $1631 i0
+?0 (not (eq o869.0 i0))
+?0 (contains o869.1 $1)
+?0 (contains o869.1 $38)
+?1 (eq (piece o415.1 $32 i61) $1632)
+!d $1633
+?1 (eq (piece o870.1 $32 i0) $1183)
 !d $1634
-?1 (eq (piece o872.1 $32 i0) $1552)
+?1 (eq (piece o871.1 $32 i0) $585)
 !r $1635 i0
-?0 (not (eq o873.0 i0))
-?0 (contains o873.1 $1)
-?0 (contains o873.1 $38)
-?1 (eq (piece o414.1 $32 i62) $1636)
-!d $1637
-?1 (eq (piece o874.1 $32 i0) $1181)
-!d $1638
-?1 (eq (piece o875.1 $32 i0) $585)
-!r $1639 i0
-?0 (not (eq o876.0 i0))
-?0 (contains o876.1 $1)
-?0 (contains o876.1 $38)
-?1 (eq (piece o874.1 $32 i1) $1198)
+?0 (not (eq o872.0 i0))
+?0 (contains o872.1 $1)
+?0 (contains o872.1 $38)
+?1 (eq (piece o870.1 $32 i1) $1200)
+!d $1636
+?1 (eq (piece o873.1 $32 i0) $1554)
+!r $1637 i0
+?0 (not (eq o874.0 i0))
+?0 (contains o874.1 $1)
+?0 (contains o874.1 $38)
+?1 (eq (piece o415.1 $32 i62) $1638)
+!d $1639
+?1 (eq (piece o875.1 $32 i0) $1183)
 !d $1640
-?1 (eq (piece o877.1 $32 i0) $1552)
+?1 (eq (piece o876.1 $32 i0) $585)
 !r $1641 i0
-?0 (not (eq o878.0 i0))
-?0 (contains o878.1 $1)
-?0 (contains o878.1 $38)
-?1 (eq (piece o414.1 $32 i63) $1642)
-!d $1643
-?1 (eq (piece o879.1 $32 i0) $1181)
-!d $1644
-?1 (eq (piece o880.1 $32 i0) $585)
-!r $1645 i0
-?0 (not (eq o881.0 i0))
-?0 (contains o881.1 $1)
-?0 (contains o881.1 $38)
-?1 (eq (piece o879.1 $32 i1) $1198)
+?0 (not (eq o877.0 i0))
+?0 (contains o877.1 $1)
+?0 (contains o877.1 $38)
+?1 (eq (piece o875.1 $32 i1) $1200)
+!d $1642
+?1 (eq (piece o878.1 $32 i0) $1554)
+!r $1643 i0
+?0 (not (eq o879.0 i0))
+?0 (contains o879.1 $1)
+?0 (contains o879.1 $38)
+?1 (eq (piece o415.1 $32 i63) $1644)
+!d $1645
+?1 (eq (piece o880.1 $32 i0) $1183)
 !d $1646
-?1 (eq (piece o882.1 $32 i0) $1647)
-!r $1648 i0
-?0 (not (eq o883.0 i0))
-?0 (contains o883.1 $1)
-?0 (contains o883.1 $38)
-?1 (eq (piece o414.1 $32 i64) $1649)
-!d $1650
-?1 (eq (piece o884.1 $32 i0) $1181)
-!d $1651
-?1 (eq (piece o885.1 $32 i0) $585)
-!r $1652 i0
-?0 (not (eq o886.0 i0))
-?0 (contains o886.1 $1)
-?0 (contains o886.1 $38)
-?1 (eq (piece o884.1 $32 i1) $1198)
+?1 (eq (piece o881.1 $32 i0) $585)
+!r $1647 i0
+?0 (not (eq o882.0 i0))
+?0 (contains o882.1 $1)
+?0 (contains o882.1 $38)
+?1 (eq (piece o880.1 $32 i1) $1200)
+!d $1648
+?1 (eq (piece o883.1 $32 i0) $1649)
+!r $1650 i0
+?0 (not (eq o884.0 i0))
+?0 (contains o884.1 $1)
+?0 (contains o884.1 $38)
+?1 (eq (piece o415.1 $32 i64) $1651)
+!d $1652
+?1 (eq (piece o885.1 $32 i0) $1183)
 !d $1653
-?1 (eq (piece o887.1 $32 i0) $1517)
+?1 (eq (piece o886.1 $32 i0) $585)
 !r $1654 i0
-?0 (not (eq o888.0 i0))
-?0 (contains o888.1 $1)
-?0 (contains o888.1 $38)
-?1 (eq (piece o887.1 $32 i1) $1655)
+?0 (not (eq o887.0 i0))
+?0 (contains o887.1 $1)
+?0 (contains o887.1 $38)
+?1 (eq (piece o885.1 $32 i1) $1200)
+!d $1655
+?1 (eq (piece o888.1 $32 i0) $1519)
 !r $1656 i0
 ?0 (not (eq o889.0 i0))
 ?0 (contains o889.1 $1)
 ?0 (contains o889.1 $38)
-?1 (eq (piece o414.1 $32 i65) $1657)
-!d $1658
-?1 (eq (piece o890.1 $32 i0) $1181)
-!d $1659
-?1 (eq (piece o891.1 $32 i0) $1660)
-!r $1661 i0
-?0 (not (eq o892.0 i0))
-?0 (contains o892.1 $1)
-?0 (contains o892.1 $38)
-?1 (eq (piece o891.1 $32 i1) $585)
-!r $1662 i0
+?1 (eq (piece o888.1 $32 i1) $1657)
+!r $1658 i0
+?0 (not (eq o890.0 i0))
+?0 (contains o890.1 $1)
+?0 (contains o890.1 $38)
+?1 (eq (piece o415.1 $32 i65) $1659)
+!d $1660
+?1 (eq (piece o891.1 $32 i0) $1183)
+!d $1661
+?1 (eq (piece o892.1 $32 i0) $1662)
+!r $1663 i0
 ?0 (not (eq o893.0 i0))
 ?0 (contains o893.1 $1)
 ?0 (contains o893.1 $38)
-?1 (eq (piece o890.1 $32 i1) $1466)
-!d $1663
-?1 (eq (piece o894.1 $32 i0) $1664)
-!r $1665 i0
-?0 (not (eq o895.0 i0))
-?0 (contains o895.1 $1)
-?0 (contains o895.1 $38)
-?1 (eq (piece o414.1 $32 i66) $1666)
-!d $1667
-?1 (eq (piece o896.1 $32 i0) $1181)
-!d $1668
-?1 (eq (piece o897.1 $32 i0) $585)
-!r $1669 i0
-?0 (not (eq o898.0 i0))
-?0 (contains o898.1 $1)
-?0 (contains o898.1 $38)
-?1 (eq (piece o896.1 $32 i1) $1466)
+?1 (eq (piece o892.1 $32 i1) $585)
+!r $1664 i0
+?0 (not (eq o894.0 i0))
+?0 (contains o894.1 $1)
+?0 (contains o894.1 $38)
+?1 (eq (piece o891.1 $32 i1) $1468)
+!d $1665
+?1 (eq (piece o895.1 $32 i0) $1666)
+!r $1667 i0
+?0 (not (eq o896.0 i0))
+?0 (contains o896.1 $1)
+?0 (contains o896.1 $38)
+?1 (eq (piece o415.1 $32 i66) $1668)
+!d $1669
+?1 (eq (piece o897.1 $32 i0) $1183)
 !d $1670
-?1 (eq (piece o899.1 $32 i0) $1664)
+?1 (eq (piece o898.1 $32 i0) $585)
 !r $1671 i0
-?0 (not (eq o900.0 i0))
-?0 (contains o900.1 $1)
-?0 (contains o900.1 $38)
-?1 (eq (piece o414.1 $32 i67) $1672)
-!d $1673
-?1 (eq (piece o901.1 $32 i0) $1181)
-!d $1674
-?1 (eq (piece o902.1 $32 i0) $585)
-!r $1675 i0
-?0 (not (eq o903.0 i0))
-?0 (contains o903.1 $1)
-?0 (contains o903.1 $38)
-?1 (eq (piece o901.1 $32 i1) $1198)
+?0 (not (eq o899.0 i0))
+?0 (contains o899.1 $1)
+?0 (contains o899.1 $38)
+?1 (eq (piece o897.1 $32 i1) $1468)
+!d $1672
+?1 (eq (piece o900.1 $32 i0) $1666)
+!r $1673 i0
+?0 (not (eq o901.0 i0))
+?0 (contains o901.1 $1)
+?0 (contains o901.1 $38)
+?1 (eq (piece o415.1 $32 i67) $1674)
+!d $1675
+?1 (eq (piece o902.1 $32 i0) $1183)
 !d $1676
-?1 (eq (piece o904.1 $32 i0) $1677)
-!r $1678 i0
-?0 (not (eq o905.0 i0))
-?0 (contains o905.1 $1)
-?0 (contains o905.1 $38)
-?1 (eq (piece o414.1 $32 i68) $1679)
-!d $1680
-?1 (eq (piece o906.1 $32 i0) $1181)
-!d $1681
-?1 (eq (piece o907.1 $32 i0) $585)
-!r $1682 i0
-?0 (not (eq o908.0 i0))
-?0 (contains o908.1 $1)
-?0 (contains o908.1 $38)
-?1 (eq (piece o906.1 $32 i1) $1198)
+?1 (eq (piece o903.1 $32 i0) $585)
+!r $1677 i0
+?0 (not (eq o904.0 i0))
+?0 (contains o904.1 $1)
+?0 (contains o904.1 $38)
+?1 (eq (piece o902.1 $32 i1) $1200)
+!d $1678
+?1 (eq (piece o905.1 $32 i0) $1679)
+!r $1680 i0
+?0 (not (eq o906.0 i0))
+?0 (contains o906.1 $1)
+?0 (contains o906.1 $38)
+?1 (eq (piece o415.1 $32 i68) $1681)
+!d $1682
+?1 (eq (piece o907.1 $32 i0) $1183)
 !d $1683
-?1 (eq (piece o909.1 $32 i0) $1684)
-!r $1685 i0
-?0 (not (eq o910.0 i0))
-?0 (contains o910.1 $1)
-?0 (contains o910.1 $38)
-?1 (eq (piece o414.1 $32 i69) $1686)
-!d $1687
-?1 (eq (piece o911.1 $32 i0) $1181)
-!d $1688
-?1 (eq (piece o912.1 $32 i0) $585)
-!r $1689 i0
-?0 (not (eq o913.0 i0))
-?0 (contains o913.1 $1)
-?0 (contains o913.1 $38)
-?1 (eq (piece o911.1 $32 i1) $1198)
+?1 (eq (piece o908.1 $32 i0) $585)
+!r $1684 i0
+?0 (not (eq o909.0 i0))
+?0 (contains o909.1 $1)
+?0 (contains o909.1 $38)
+?1 (eq (piece o907.1 $32 i1) $1200)
+!d $1685
+?1 (eq (piece o910.1 $32 i0) $1686)
+!r $1687 i0
+?0 (not (eq o911.0 i0))
+?0 (contains o911.1 $1)
+?0 (contains o911.1 $38)
+?1 (eq (piece o415.1 $32 i69) $1688)
+!d $1689
+?1 (eq (piece o912.1 $32 i0) $1183)
 !d $1690
-?1 (eq (piece o914.1 $32 i0) $1647)
+?1 (eq (piece o913.1 $32 i0) $585)
 !r $1691 i0
-?0 (not (eq o915.0 i0))
-?0 (contains o915.1 $1)
-?0 (contains o915.1 $38)
-?1 (eq (piece o414.1 $32 i70) $1692)
-!d $1693
-?1 (eq (piece o916.1 $32 i0) $1181)
-!d $1694
-?1 (eq (piece o917.1 $32 i0) $585)
-!r $1695 i0
-?0 (not (eq o918.0 i0))
-?0 (contains o918.1 $1)
-?0 (contains o918.1 $38)
-?1 (eq (piece o916.1 $32 i1) $1198)
+?0 (not (eq o914.0 i0))
+?0 (contains o914.1 $1)
+?0 (contains o914.1 $38)
+?1 (eq (piece o912.1 $32 i1) $1200)
+!d $1692
+?1 (eq (piece o915.1 $32 i0) $1649)
+!r $1693 i0
+?0 (not (eq o916.0 i0))
+?0 (contains o916.1 $1)
+?0 (contains o916.1 $38)
+?1 (eq (piece o415.1 $32 i70) $1694)
+!d $1695
+?1 (eq (piece o917.1 $32 i0) $1183)
 !d $1696
-?1 (eq (piece o919.1 $32 i0) $1697)
-!r $1698 i0
-?0 (not (eq o920.0 i0))
-?0 (contains o920.1 $1)
-?0 (contains o920.1 $38)
-?1 (eq (piece o414.1 $32 i71) $1699)
-!d $1700
-?1 (eq (piece o921.1 $32 i0) $1181)
-!d $1701
-?1 (eq (piece o922.1 $32 i0) $585)
-!r $1702 i0
-?0 (not (eq o923.0 i0))
-?0 (contains o923.1 $1)
-?0 (contains o923.1 $38)
-?1 (eq (piece o921.1 $32 i1) $1198)
+?1 (eq (piece o918.1 $32 i0) $585)
+!r $1697 i0
+?0 (not (eq o919.0 i0))
+?0 (contains o919.1 $1)
+?0 (contains o919.1 $38)
+?1 (eq (piece o917.1 $32 i1) $1200)
+!d $1698
+?1 (eq (piece o920.1 $32 i0) $1699)
+!r $1700 i0
+?0 (not (eq o921.0 i0))
+?0 (contains o921.1 $1)
+?0 (contains o921.1 $38)
+?1 (eq (piece o415.1 $32 i71) $1701)
+!d $1702
+?1 (eq (piece o922.1 $32 i0) $1183)
 !d $1703
-?1 (eq (piece o924.1 $32 i0) $1266)
+?1 (eq (piece o923.1 $32 i0) $585)
 !r $1704 i0
-?0 (not (eq o925.0 i0))
-?0 (contains o925.1 $1)
-?0 (contains o925.1 $38)
-?1 (eq (piece o414.1 $32 i72) $1705)
-!d $1706
-?1 (eq (piece o926.1 $32 i0) $1181)
-!d $1707
-?1 (eq (piece o927.1 $32 i0) $585)
-!r $1708 i0
-?0 (not (eq o928.0 i0))
-?0 (contains o928.1 $1)
-?0 (contains o928.1 $38)
-?1 (eq (piece o926.1 $32 i1) $1198)
+?0 (not (eq o924.0 i0))
+?0 (contains o924.1 $1)
+?0 (contains o924.1 $38)
+?1 (eq (piece o922.1 $32 i1) $1200)
+!d $1705
+?1 (eq (piece o925.1 $32 i0) $1268)
+!r $1706 i0
+?0 (not (eq o926.0 i0))
+?0 (contains o926.1 $1)
+?0 (contains o926.1 $38)
+?1 (eq (piece o415.1 $32 i72) $1707)
+!d $1708
+?1 (eq (piece o927.1 $32 i0) $1183)
 !d $1709
-?1 (eq (piece o929.1 $32 i0) $1266)
+?1 (eq (piece o928.1 $32 i0) $585)
 !r $1710 i0
-?0 (not (eq o930.0 i0))
-?0 (contains o930.1 $1)
-?0 (contains o930.1 $38)
-?1 (eq (piece o414.1 $32 i73) $1711)
-!d $1712
-?1 (eq (piece o931.1 $32 i0) $1181)
-!d $1713
-?1 (eq (piece o932.1 $32 i0) $585)
-!r $1714 i0
-?0 (not (eq o933.0 i0))
-?0 (contains o933.1 $1)
-?0 (contains o933.1 $38)
-?1 (eq (piece o931.1 $32 i1) $1198)
+?0 (not (eq o929.0 i0))
+?0 (contains o929.1 $1)
+?0 (contains o929.1 $38)
+?1 (eq (piece o927.1 $32 i1) $1200)
+!d $1711
+?1 (eq (piece o930.1 $32 i0) $1268)
+!r $1712 i0
+?0 (not (eq o931.0 i0))
+?0 (contains o931.1 $1)
+?0 (contains o931.1 $38)
+?1 (eq (piece o415.1 $32 i73) $1713)
+!d $1714
+?1 (eq (piece o932.1 $32 i0) $1183)
 !d $1715
-?1 (eq (piece o934.1 $32 i0) $1433)
+?1 (eq (piece o933.1 $32 i0) $585)
 !r $1716 i0
-?0 (not (eq o935.0 i0))
-?0 (contains o935.1 $1)
-?0 (contains o935.1 $38)
-?1 (eq (piece o934.1 $32 i1) $1717)
+?0 (not (eq o934.0 i0))
+?0 (contains o934.1 $1)
+?0 (contains o934.1 $38)
+?1 (eq (piece o932.1 $32 i1) $1200)
+!d $1717
+?1 (eq (piece o935.1 $32 i0) $1435)
 !r $1718 i0
 ?0 (not (eq o936.0 i0))
 ?0 (contains o936.1 $1)
 ?0 (contains o936.1 $38)
-?1 (eq (piece o414.1 $32 i74) $1719)
-!d $1720
-?1 (eq (piece o937.1 $32 i0) $1181)
-!d $1721
-?1 (eq (piece o938.1 $32 i0) $585)
-!r $1722 i0
-?0 (not (eq o939.0 i0))
-?0 (contains o939.1 $1)
-?0 (contains o939.1 $38)
-?1 (eq (piece o937.1 $32 i1) $1198)
+?1 (eq (piece o935.1 $32 i1) $1719)
+!r $1720 i0
+?0 (not (eq o937.0 i0))
+?0 (contains o937.1 $1)
+?0 (contains o937.1 $38)
+?1 (eq (piece o415.1 $32 i74) $1721)
+!d $1722
+?1 (eq (piece o938.1 $32 i0) $1183)
 !d $1723
-?1 (eq (piece o940.1 $32 i0) $1724)
-!r $1725 i0
-?0 (not (eq o941.0 i0))
-?0 (contains o941.1 $1)
-?0 (contains o941.1 $38)
-?1 (eq (piece o414.1 $32 i75) $1726)
-!d $1727
-?1 (eq (piece o942.1 $32 i0) $1181)
-!d $1728
-?1 (eq (piece o943.1 $32 i0) $585)
-!r $1729 i0
-?0 (not (eq o944.0 i0))
-?0 (contains o944.1 $1)
-?0 (contains o944.1 $38)
-?1 (eq (piece o942.1 $32 i1) $1198)
+?1 (eq (piece o939.1 $32 i0) $585)
+!r $1724 i0
+?0 (not (eq o940.0 i0))
+?0 (contains o940.1 $1)
+?0 (contains o940.1 $38)
+?1 (eq (piece o938.1 $32 i1) $1200)
+!d $1725
+?1 (eq (piece o941.1 $32 i0) $1726)
+!r $1727 i0
+?0 (not (eq o942.0 i0))
+?0 (contains o942.1 $1)
+?0 (contains o942.1 $38)
+?1 (eq (piece o415.1 $32 i75) $1728)
+!d $1729
+?1 (eq (piece o943.1 $32 i0) $1183)
 !d $1730
-?1 (eq (piece o945.1 $32 i0) $1724)
+?1 (eq (piece o944.1 $32 i0) $585)
 !r $1731 i0
-?0 (not (eq o946.0 i0))
-?0 (contains o946.1 $1)
-?0 (contains o946.1 $38)
-?1 (eq (piece o414.1 $32 i76) $1732)
-!d $1733
-?1 (eq (piece o947.1 $32 i0) $1181)
-!d $1734
-?1 (eq (piece o948.1 $32 i0) $585)
-!r $1735 i0
-?0 (not (eq o949.0 i0))
-?0 (contains o949.1 $1)
-?0 (contains o949.1 $38)
-?1 (eq (piece o947.1 $32 i1) $1198)
+?0 (not (eq o945.0 i0))
+?0 (contains o945.1 $1)
+?0 (contains o945.1 $38)
+?1 (eq (piece o943.1 $32 i1) $1200)
+!d $1732
+?1 (eq (piece o946.1 $32 i0) $1726)
+!r $1733 i0
+?0 (not (eq o947.0 i0))
+?0 (contains o947.1 $1)
+?0 (contains o947.1 $38)
+?1 (eq (piece o415.1 $32 i76) $1734)
+!d $1735
+?1 (eq (piece o948.1 $32 i0) $1183)
 !d $1736
-?1 (eq (piece o950.1 $32 i0) $1737)
-!r $1738 i0
-?0 (not (eq o951.0 i0))
-?0 (contains o951.1 $1)
-?0 (contains o951.1 $38)
-?1 (eq (piece o414.1 $32 i77) $1739)
-!d $1740
-?1 (eq (piece o952.1 $32 i0) $1181)
-!d $1741
-?1 (eq (piece o953.1 $32 i0) $585)
-!r $1742 i0
-?0 (not (eq o954.0 i0))
-?0 (contains o954.1 $1)
-?0 (contains o954.1 $38)
-?1 (eq (piece o952.1 $32 i1) $1198)
+?1 (eq (piece o949.1 $32 i0) $585)
+!r $1737 i0
+?0 (not (eq o950.0 i0))
+?0 (contains o950.1 $1)
+?0 (contains o950.1 $38)
+?1 (eq (piece o948.1 $32 i1) $1200)
+!d $1738
+?1 (eq (piece o951.1 $32 i0) $1739)
+!r $1740 i0
+?0 (not (eq o952.0 i0))
+?0 (contains o952.1 $1)
+?0 (contains o952.1 $38)
+?1 (eq (piece o415.1 $32 i77) $1741)
+!d $1742
+?1 (eq (piece o953.1 $32 i0) $1183)
 !d $1743
-?1 (eq (piece o955.1 $32 i0) $1489)
+?1 (eq (piece o954.1 $32 i0) $585)
 !r $1744 i0
-?0 (not (eq o956.0 i0))
-?0 (contains o956.1 $1)
-?0 (contains o956.1 $38)
-?1 (eq (piece o414.1 $32 i78) $1745)
-!d $1746
-?1 (eq (piece o957.1 $32 i0) $1181)
-!d $1747
-?1 (eq (piece o958.1 $32 i0) $585)
-!r $1748 i0
-?0 (not (eq o959.0 i0))
-?0 (contains o959.1 $1)
-?0 (contains o959.1 $38)
-?1 (eq (piece o957.1 $32 i1) $1198)
+?0 (not (eq o955.0 i0))
+?0 (contains o955.1 $1)
+?0 (contains o955.1 $38)
+?1 (eq (piece o953.1 $32 i1) $1200)
+!d $1745
+?1 (eq (piece o956.1 $32 i0) $1491)
+!r $1746 i0
+?0 (not (eq o957.0 i0))
+?0 (contains o957.1 $1)
+?0 (contains o957.1 $38)
+?1 (eq (piece o415.1 $32 i78) $1747)
+!d $1748
+?1 (eq (piece o958.1 $32 i0) $1183)
 !d $1749
-?1 (eq (piece o960.1 $32 i0) $1280)
+?1 (eq (piece o959.1 $32 i0) $585)
 !r $1750 i0
-?0 (not (eq o961.0 i0))
-?0 (contains o961.1 $1)
-?0 (contains o961.1 $38)
-?1 (eq (piece o414.1 $32 i79) $1751)
-!d $1752
-?1 (eq (piece o962.1 $32 i0) $1181)
-!d $1753
-?1 (eq (piece o963.1 $32 i0) $585)
-!r $1754 i0
-?0 (not (eq o964.0 i0))
-?0 (contains o964.1 $1)
-?0 (contains o964.1 $38)
-?1 (eq (piece o962.1 $32 i1) $1198)
+?0 (not (eq o960.0 i0))
+?0 (contains o960.1 $1)
+?0 (contains o960.1 $38)
+?1 (eq (piece o958.1 $32 i1) $1200)
+!d $1751
+?1 (eq (piece o961.1 $32 i0) $1282)
+!r $1752 i0
+?0 (not (eq o962.0 i0))
+?0 (contains o962.1 $1)
+?0 (contains o962.1 $38)
+?1 (eq (piece o415.1 $32 i79) $1753)
+!d $1754
+?1 (eq (piece o963.1 $32 i0) $1183)
 !d $1755
-?1 (eq (piece o965.1 $32 i0) $1446)
+?1 (eq (piece o964.1 $32 i0) $585)
 !r $1756 i0
-?0 (not (eq o966.0 i0))
-?0 (contains o966.1 $1)
-?0 (contains o966.1 $38)
-?1 (eq (piece o414.1 $32 i80) $406)
+?0 (not (eq o965.0 i0))
+?0 (contains o965.1 $1)
+?0 (contains o965.1 $38)
+?1 (eq (piece o963.1 $32 i1) $1200)
 !d $1757
-?1 (eq (piece o967.1 $32 i0) $1758)
+?1 (eq (piece o966.1 $32 i0) $1448)
+!r $1758 i0
+?0 (not (eq o967.0 i0))
+?0 (contains o967.1 $1)
+?0 (contains o967.1 $38)
+?1 (eq (piece o415.1 $32 i80) $406)
 !d $1759
-?1 (eq (piece o968.1 $32 i0) $390)
-!d $1760
-?1 (eq (piece o969.1 $32 i0) $1761)
-!r $1762 i0
-?0 (not (eq o970.0 i0))
-?0 (contains o970.1 $1)
-?0 (contains o970.1 $38)
-?1 (eq (piece o969.1 $32 i1) $1763)
+?1 (eq (piece o968.1 $32 i0) $1760)
+!d $1761
+?1 (eq (piece o969.1 $32 i0) $390)
+!d $1762
+?1 (eq (piece o970.1 $32 i0) $1763)
 !r $1764 i0
 ?0 (not (eq o971.0 i0))
 ?0 (contains o971.1 $1)
 ?0 (contains o971.1 $38)
-?1 (eq (piece o969.1 $32 i2) $1765)
+?1 (eq (piece o970.1 $32 i1) $1765)
 !r $1766 i0
 ?0 (not (eq o972.0 i0))
 ?0 (contains o972.1 $1)
 ?0 (contains o972.1 $38)
-?1 (eq (piece o969.1 $32 i3) $1767)
+?1 (eq (piece o970.1 $32 i2) $1767)
 !r $1768 i0
 ?0 (not (eq o973.0 i0))
 ?0 (contains o973.1 $1)
 ?0 (contains o973.1 $38)
-?1 (eq (piece o969.1 $32 i4) $1769)
+?1 (eq (piece o970.1 $32 i3) $1769)
 !r $1770 i0
 ?0 (not (eq o974.0 i0))
 ?0 (contains o974.1 $1)
 ?0 (contains o974.1 $38)
-?1 (eq (piece o969.1 $32 i5) $1771)
+?1 (eq (piece o970.1 $32 i4) $1771)
 !r $1772 i0
 ?0 (not (eq o975.0 i0))
 ?0 (contains o975.1 $1)
 ?0 (contains o975.1 $38)
-?1 (eq (piece o968.1 $32 i1) $960)
-!d $1773
-?1 (eq (piece o976.1 $32 i0) $1774)
-!r $1775 i0
-?0 (not (eq o977.0 i0))
-?0 (contains o977.1 $1)
-?0 (contains o977.1 $38)
-?1 (eq (piece o976.1 $32 i1) $1776)
+?1 (eq (piece o970.1 $32 i5) $1773)
+!r $1774 i0
+?0 (not (eq o976.0 i0))
+?0 (contains o976.1 $1)
+?0 (contains o976.1 $38)
+?1 (eq (piece o969.1 $32 i1) $962)
+!d $1775
+?1 (eq (piece o977.1 $32 i0) $1776)
 !r $1777 i0
 ?0 (not (eq o978.0 i0))
 ?0 (contains o978.1 $1)
 ?0 (contains o978.1 $38)
-?1 (eq (piece o976.1 $32 i2) $1778)
+?1 (eq (piece o977.1 $32 i1) $1778)
 !r $1779 i0
 ?0 (not (eq o979.0 i0))
 ?0 (contains o979.1 $1)
 ?0 (contains o979.1 $38)
-?1 (eq (piece o976.1 $32 i3) $1780)
+?1 (eq (piece o977.1 $32 i2) $1780)
 !r $1781 i0
 ?0 (not (eq o980.0 i0))
 ?0 (contains o980.1 $1)
 ?0 (contains o980.1 $38)
-?1 (eq (piece o976.1 $32 i4) $1782)
+?1 (eq (piece o977.1 $32 i3) $1782)
 !r $1783 i0
 ?0 (not (eq o981.0 i0))
 ?0 (contains o981.1 $1)
 ?0 (contains o981.1 $38)
-?1 (eq (piece o967.1 $32 i1) $1784)
-!d $1785
-?1 (eq (piece o982.1 $32 i0) $390)
-!d $1786
-?1 (eq (piece o983.1 $32 i0) $1787)
-!r $1788 i0
-?0 (not (eq o984.0 i0))
-?0 (contains o984.1 $1)
-?0 (contains o984.1 $38)
-?1 (eq (piece o983.1 $32 i1) $1789)
+?1 (eq (piece o977.1 $32 i4) $1784)
+!r $1785 i0
+?0 (not (eq o982.0 i0))
+?0 (contains o982.1 $1)
+?0 (contains o982.1 $38)
+?1 (eq (piece o968.1 $32 i1) $1786)
+!d $1787
+?1 (eq (piece o983.1 $32 i0) $390)
+!d $1788
+?1 (eq (piece o984.1 $32 i0) $1789)
 !r $1790 i0
 ?0 (not (eq o985.0 i0))
 ?0 (contains o985.1 $1)
 ?0 (contains o985.1 $38)
-?1 (eq (piece o983.1 $32 i2) $1791)
+?1 (eq (piece o984.1 $32 i1) $1791)
 !r $1792 i0
 ?0 (not (eq o986.0 i0))
 ?0 (contains o986.1 $1)
 ?0 (contains o986.1 $38)
-?1 (eq (piece o983.1 $32 i3) $1793)
+?1 (eq (piece o984.1 $32 i2) $1793)
 !r $1794 i0
 ?0 (not (eq o987.0 i0))
 ?0 (contains o987.1 $1)
 ?0 (contains o987.1 $38)
-?1 (eq (piece o983.1 $32 i4) $1795)
+?1 (eq (piece o984.1 $32 i3) $1795)
 !r $1796 i0
 ?0 (not (eq o988.0 i0))
 ?0 (contains o988.1 $1)
 ?0 (contains o988.1 $38)
-?1 (eq (piece o983.1 $32 i5) $1797)
+?1 (eq (piece o984.1 $32 i4) $1797)
 !r $1798 i0
 ?0 (not (eq o989.0 i0))
 ?0 (contains o989.1 $1)
 ?0 (contains o989.1 $38)
-?1 (eq (piece o982.1 $32 i1) $1799)
-!d $1800
-?1 (eq (piece o990.1 $32 i0) $1801)
-!r $1802 i0
-?0 (not (eq o991.0 i0))
-?0 (contains o991.1 $1)
-?0 (contains o991.1 $38)
-?1 (eq (piece o990.1 $32 i1) $1803)
+?1 (eq (piece o984.1 $32 i5) $1799)
+!r $1800 i0
+?0 (not (eq o990.0 i0))
+?0 (contains o990.1 $1)
+?0 (contains o990.1 $38)
+?1 (eq (piece o983.1 $32 i1) $1801)
+!d $1802
+?1 (eq (piece o991.1 $32 i0) $1803)
 !r $1804 i0
 ?0 (not (eq o992.0 i0))
 ?0 (contains o992.1 $1)
 ?0 (contains o992.1 $38)
-?1 (eq (piece o990.1 $32 i2) $1805)
+?1 (eq (piece o991.1 $32 i1) $1805)
 !r $1806 i0
 ?0 (not (eq o993.0 i0))
 ?0 (contains o993.1 $1)
 ?0 (contains o993.1 $38)
-?1 (eq (piece o990.1 $32 i3) $1807)
+?1 (eq (piece o991.1 $32 i2) $1807)
 !r $1808 i0
 ?0 (not (eq o994.0 i0))
 ?0 (contains o994.1 $1)
 ?0 (contains o994.1 $38)
-?1 (eq (piece o990.1 $32 i4) $1809)
+?1 (eq (piece o991.1 $32 i3) $1809)
 !r $1810 i0
 ?0 (not (eq o995.0 i0))
 ?0 (contains o995.1 $1)
 ?0 (contains o995.1 $38)
-?1 (eq (piece o990.1 $32 i5) $1811)
+?1 (eq (piece o991.1 $32 i4) $1811)
 !r $1812 i0
 ?0 (not (eq o996.0 i0))
 ?0 (contains o996.1 $1)
 ?0 (contains o996.1 $38)
-?1 (eq (piece o982.1 $32 i2) $1813)
-!d $1814
-?1 (eq (piece o997.1 $32 i0) $1815)
-!r $1816 i0
-?0 (not (eq o998.0 i0))
-?0 (contains o998.1 $1)
-?0 (contains o998.1 $38)
-?1 (eq (piece o997.1 $32 i1) $1817)
+?1 (eq (piece o991.1 $32 i5) $1813)
+!r $1814 i0
+?0 (not (eq o997.0 i0))
+?0 (contains o997.1 $1)
+?0 (contains o997.1 $38)
+?1 (eq (piece o983.1 $32 i2) $1815)
+!d $1816
+?1 (eq (piece o998.1 $32 i0) $1817)
 !r $1818 i0
 ?0 (not (eq o999.0 i0))
 ?0 (contains o999.1 $1)
 ?0 (contains o999.1 $38)
-?1 (eq (piece o997.1 $32 i2) $1819)
+?1 (eq (piece o998.1 $32 i1) $1819)
 !r $1820 i0
 ?0 (not (eq o1000.0 i0))
 ?0 (contains o1000.1 $1)
 ?0 (contains o1000.1 $38)
-?1 (eq (piece o997.1 $32 i3) $1821)
+?1 (eq (piece o998.1 $32 i2) $1821)
 !r $1822 i0
 ?0 (not (eq o1001.0 i0))
 ?0 (contains o1001.1 $1)
 ?0 (contains o1001.1 $38)
-?1 (eq (piece o997.1 $32 i4) $1823)
+?1 (eq (piece o998.1 $32 i3) $1823)
 !r $1824 i0
 ?0 (not (eq o1002.0 i0))
 ?0 (contains o1002.1 $1)
 ?0 (contains o1002.1 $38)
-?1 (eq (piece o967.1 $32 i2) $1825)
-!d $1826
-?1 (eq (piece o1003.1 $32 i0) $1827)
-!r $1828 i0
-?0 (not (eq o1004.0 i0))
-?0 (contains o1004.1 $1)
-?0 (contains o1004.1 $38)
-?1 (eq (piece o1003.1 $32 i1) $1829)
+?1 (eq (piece o998.1 $32 i4) $1825)
+!r $1826 i0
+?0 (not (eq o1003.0 i0))
+?0 (contains o1003.1 $1)
+?0 (contains o1003.1 $38)
+?1 (eq (piece o968.1 $32 i2) $1827)
+!d $1828
+?1 (eq (piece o1004.1 $32 i0) $1829)
 !r $1830 i0
 ?0 (not (eq o1005.0 i0))
 ?0 (contains o1005.1 $1)
 ?0 (contains o1005.1 $38)
-?1 (eq (piece o1003.1 $32 i2) $1831)
+?1 (eq (piece o1004.1 $32 i1) $1831)
 !r $1832 i0
 ?0 (not (eq o1006.0 i0))
 ?0 (contains o1006.1 $1)
 ?0 (contains o1006.1 $38)
-?1 (eq (piece o1003.1 $32 i3) $1833)
+?1 (eq (piece o1004.1 $32 i2) $1833)
 !r $1834 i0
 ?0 (not (eq o1007.0 i0))
 ?0 (contains o1007.1 $1)
 ?0 (contains o1007.1 $38)
-?1 (eq (piece o967.1 $32 i3) $1835)
-!d $1836
-?1 (eq (piece o1008.1 $32 i0) $1837)
-!r $1838 i0
-?0 (not (eq o1009.0 i0))
-?0 (contains o1009.1 $1)
-?0 (contains o1009.1 $38)
-?1 (eq (piece o1008.1 $32 i1) $1839)
+?1 (eq (piece o1004.1 $32 i3) $1835)
+!r $1836 i0
+?0 (not (eq o1008.0 i0))
+?0 (contains o1008.1 $1)
+?0 (contains o1008.1 $38)
+?1 (eq (piece o968.1 $32 i3) $1837)
+!d $1838
+?1 (eq (piece o1009.1 $32 i0) $1839)
 !r $1840 i0
 ?0 (not (eq o1010.0 i0))
 ?0 (contains o1010.1 $1)
 ?0 (contains o1010.1 $38)
-?1 (eq (piece o1008.1 $32 i2) $1841)
+?1 (eq (piece o1009.1 $32 i1) $1841)
 !r $1842 i0
 ?0 (not (eq o1011.0 i0))
 ?0 (contains o1011.1 $1)
 ?0 (contains o1011.1 $38)
-?1 (eq (piece o1008.1 $32 i3) $1843)
+?1 (eq (piece o1009.1 $32 i2) $1843)
 !r $1844 i0
 ?0 (not (eq o1012.0 i0))
 ?0 (contains o1012.1 $1)
 ?0 (contains o1012.1 $38)
-?1 (eq (piece o967.1 $32 i4) $522)
-!d $1845
-?1 (eq (piece o1013.1 $32 i0) $390)
-!d $1846
-?1 (eq (piece o1014.1 $32 i0) $1847)
-!r $1848 i0
-?0 (not (eq o1015.0 i0))
-?0 (contains o1015.1 $1)
-?0 (contains o1015.1 $38)
-?1 (eq (piece o1014.1 $32 i1) $1849)
+?1 (eq (piece o1009.1 $32 i3) $1845)
+!r $1846 i0
+?0 (not (eq o1013.0 i0))
+?0 (contains o1013.1 $1)
+?0 (contains o1013.1 $38)
+?1 (eq (piece o968.1 $32 i4) $522)
+!d $1847
+?1 (eq (piece o1014.1 $32 i0) $390)
+!d $1848
+?1 (eq (piece o1015.1 $32 i0) $1849)
 !r $1850 i0
 ?0 (not (eq o1016.0 i0))
 ?0 (contains o1016.1 $1)
 ?0 (contains o1016.1 $38)
-?1 (eq (piece o1014.1 $32 i2) $1851)
+?1 (eq (piece o1015.1 $32 i1) $1851)
 !r $1852 i0
 ?0 (not (eq o1017.0 i0))
 ?0 (contains o1017.1 $1)
 ?0 (contains o1017.1 $38)
-?1 (eq (piece o1014.1 $32 i3) $1853)
+?1 (eq (piece o1015.1 $32 i2) $1853)
 !r $1854 i0
 ?0 (not (eq o1018.0 i0))
 ?0 (contains o1018.1 $1)
 ?0 (contains o1018.1 $38)
-?1 (eq (piece o1014.1 $32 i4) $1855)
+?1 (eq (piece o1015.1 $32 i3) $1855)
 !r $1856 i0
 ?0 (not (eq o1019.0 i0))
 ?0 (contains o1019.1 $1)
 ?0 (contains o1019.1 $38)
-?1 (eq (piece o1013.1 $32 i1) $1857)
-!d $1858
-?1 (eq (piece o1020.1 $32 i0) $1859)
-!r $1860 i0
-?0 (not (eq o1021.0 i0))
-?0 (contains o1021.1 $1)
-?0 (contains o1021.1 $38)
-?1 (eq (piece o1020.1 $32 i1) $1861)
+?1 (eq (piece o1015.1 $32 i4) $1857)
+!r $1858 i0
+?0 (not (eq o1020.0 i0))
+?0 (contains o1020.1 $1)
+?0 (contains o1020.1 $38)
+?1 (eq (piece o1014.1 $32 i1) $1859)
+!d $1860
+?1 (eq (piece o1021.1 $32 i0) $1861)
 !r $1862 i0
 ?0 (not (eq o1022.0 i0))
 ?0 (contains o1022.1 $1)
 ?0 (contains o1022.1 $38)
-?1 (eq (piece o967.1 $32 i5) $1063)
-!d $1863
-?1 (eq (piece o1023.1 $32 i0) $1864)
+?1 (eq (piece o1021.1 $32 i1) $1863)
+!r $1864 i0
+?0 (not (eq o1023.0 i0))
+?0 (contains o1023.1 $1)
+?0 (contains o1023.1 $38)
+?1 (eq (piece o968.1 $32 i5) $1065)
 !d $1865
 ?1 (eq (piece o1024.1 $32 i0) $1866)
-!r $1867 i0
-?0 (not (eq o1025.0 i0))
-?0 (contains o1025.1 $1)
-?0 (contains o1025.1 $38)
-?1 (eq (piece o1024.1 $32 i1) $1868)
+!d $1867
+?1 (eq (piece o1025.1 $32 i0) $1868)
 !r $1869 i0
 ?0 (not (eq o1026.0 i0))
 ?0 (contains o1026.1 $1)
 ?0 (contains o1026.1 $38)
-?1 (eq (piece o1024.1 $32 i2) $1870)
+?1 (eq (piece o1025.1 $32 i1) $1870)
 !r $1871 i0
 ?0 (not (eq o1027.0 i0))
 ?0 (contains o1027.1 $1)
 ?0 (contains o1027.1 $38)
-?1 (eq (piece o1024.1 $32 i3) $1872)
+?1 (eq (piece o1025.1 $32 i2) $1872)
 !r $1873 i0
 ?0 (not (eq o1028.0 i0))
 ?0 (contains o1028.1 $1)
 ?0 (contains o1028.1 $38)
-?1 (eq (piece o1023.1 $32 i1) $1874)
-!d $1875
-?1 (eq (piece o1029.1 $32 i0) $1876)
-!r $1877 i0
-?0 (not (eq o1030.0 i0))
-?0 (contains o1030.1 $1)
-?0 (contains o1030.1 $38)
-?1 (eq (piece o1029.1 $32 i1) $1878)
+?1 (eq (piece o1025.1 $32 i3) $1874)
+!r $1875 i0
+?0 (not (eq o1029.0 i0))
+?0 (contains o1029.1 $1)
+?0 (contains o1029.1 $38)
+?1 (eq (piece o1024.1 $32 i1) $1876)
+!d $1877
+?1 (eq (piece o1030.1 $32 i0) $1878)
 !r $1879 i0
 ?0 (not (eq o1031.0 i0))
 ?0 (contains o1031.1 $1)
 ?0 (contains o1031.1 $38)
-?1 (eq (piece o1029.1 $32 i2) $1880)
+?1 (eq (piece o1030.1 $32 i1) $1880)
 !r $1881 i0
 ?0 (not (eq o1032.0 i0))
 ?0 (contains o1032.1 $1)
 ?0 (contains o1032.1 $38)
-?1 (eq (piece o1029.1 $32 i3) $1882)
+?1 (eq (piece o1030.1 $32 i2) $1882)
 !r $1883 i0
 ?0 (not (eq o1033.0 i0))
 ?0 (contains o1033.1 $1)
 ?0 (contains o1033.1 $38)
-?1 (eq (piece o1023.1 $32 i2) $933)
-!d $1884
-?1 (eq (piece o1034.1 $32 i0) $1885)
-!r $1886 i0
-?0 (not (eq o1035.0 i0))
-?0 (contains o1035.1 $1)
-?0 (contains o1035.1 $38)
-?1 (eq (piece o1034.1 $32 i1) $1887)
+?1 (eq (piece o1030.1 $32 i3) $1884)
+!r $1885 i0
+?0 (not (eq o1034.0 i0))
+?0 (contains o1034.1 $1)
+?0 (contains o1034.1 $38)
+?1 (eq (piece o1024.1 $32 i2) $935)
+!d $1886
+?1 (eq (piece o1035.1 $32 i0) $1887)
 !r $1888 i0
 ?0 (not (eq o1036.0 i0))
 ?0 (contains o1036.1 $1)
 ?0 (contains o1036.1 $38)
-?1 (eq (piece o1034.1 $32 i2) $1889)
+?1 (eq (piece o1035.1 $32 i1) $1889)
 !r $1890 i0
 ?0 (not (eq o1037.0 i0))
 ?0 (contains o1037.1 $1)
 ?0 (contains o1037.1 $38)
-?1 (eq (piece o1034.1 $32 i3) $1891)
+?1 (eq (piece o1035.1 $32 i2) $1891)
 !r $1892 i0
 ?0 (not (eq o1038.0 i0))
 ?0 (contains o1038.1 $1)
 ?0 (contains o1038.1 $38)
-?1 (eq (piece o1034.1 $32 i4) $1893)
+?1 (eq (piece o1035.1 $32 i3) $1893)
 !r $1894 i0
 ?0 (not (eq o1039.0 i0))
 ?0 (contains o1039.1 $1)
 ?0 (contains o1039.1 $38)
-?1 (eq (piece o1034.1 $32 i5) $1895)
+?1 (eq (piece o1035.1 $32 i4) $1895)
 !r $1896 i0
 ?0 (not (eq o1040.0 i0))
 ?0 (contains o1040.1 $1)
 ?0 (contains o1040.1 $38)
-?1 (eq (piece o967.1 $32 i6) $1857)
-!d $1897
-?1 (eq (piece o1041.1 $32 i0) $1898)
+?1 (eq (piece o1035.1 $32 i5) $1897)
+!r $1898 i0
+?0 (not (eq o1041.0 i0))
+?0 (contains o1041.1 $1)
+?0 (contains o1041.1 $38)
+?1 (eq (piece o968.1 $32 i6) $1859)
 !d $1899
 ?1 (eq (piece o1042.1 $32 i0) $1900)
-!r $1901 i0
-?0 (not (eq o1043.0 i0))
-?0 (contains o1043.1 $1)
-?0 (contains o1043.1 $38)
-?1 (eq (piece o1042.1 $32 i1) $1902)
+!d $1901
+?1 (eq (piece o1043.1 $32 i0) $1902)
 !r $1903 i0
 ?0 (not (eq o1044.0 i0))
 ?0 (contains o1044.1 $1)
 ?0 (contains o1044.1 $38)
-?1 (eq (piece o1042.1 $32 i2) $1904)
+?1 (eq (piece o1043.1 $32 i1) $1904)
 !r $1905 i0
 ?0 (not (eq o1045.0 i0))
 ?0 (contains o1045.1 $1)
 ?0 (contains o1045.1 $38)
-?1 (eq (piece o1041.1 $32 i1) $1906)
-!d $1907
-?1 (eq (piece o1046.1 $32 i0) $1908)
-!r $1909 i0
-?0 (not (eq o1047.0 i0))
-?0 (contains o1047.1 $1)
-?0 (contains o1047.1 $38)
-?1 (eq (piece o1046.1 $32 i1) $1910)
+?1 (eq (piece o1043.1 $32 i2) $1906)
+!r $1907 i0
+?0 (not (eq o1046.0 i0))
+?0 (contains o1046.1 $1)
+?0 (contains o1046.1 $38)
+?1 (eq (piece o1042.1 $32 i1) $1908)
+!d $1909
+?1 (eq (piece o1047.1 $32 i0) $1910)
 !r $1911 i0
 ?0 (not (eq o1048.0 i0))
 ?0 (contains o1048.1 $1)
 ?0 (contains o1048.1 $38)
-?1 (eq (piece o1046.1 $32 i2) $1912)
+?1 (eq (piece o1047.1 $32 i1) $1912)
 !r $1913 i0
 ?0 (not (eq o1049.0 i0))
 ?0 (contains o1049.1 $1)
 ?0 (contains o1049.1 $38)
-?1 (eq (piece o1046.1 $32 i3) $1914)
+?1 (eq (piece o1047.1 $32 i2) $1914)
 !r $1915 i0
 ?0 (not (eq o1050.0 i0))
 ?0 (contains o1050.1 $1)
 ?0 (contains o1050.1 $38)
-?1 (eq (piece o1046.1 $32 i4) $1916)
+?1 (eq (piece o1047.1 $32 i3) $1916)
 !r $1917 i0
 ?0 (not (eq o1051.0 i0))
 ?0 (contains o1051.1 $1)
 ?0 (contains o1051.1 $38)
-?1 (eq (piece o967.1 $32 i7) $679)
-!d $1918
-?1 (eq (piece o1052.1 $32 i0) $1919)
+?1 (eq (piece o1047.1 $32 i4) $1918)
+!r $1919 i0
+?0 (not (eq o1052.0 i0))
+?0 (contains o1052.1 $1)
+?0 (contains o1052.1 $38)
+?1 (eq (piece o968.1 $32 i7) $679)
 !d $1920
 ?1 (eq (piece o1053.1 $32 i0) $1921)
-!r $1922 i0
-?0 (not (eq o1054.0 i0))
-?0 (contains o1054.1 $1)
-?0 (contains o1054.1 $38)
-?1 (eq (piece o1053.1 $32 i1) $1923)
+!d $1922
+?1 (eq (piece o1054.1 $32 i0) $1923)
 !r $1924 i0
 ?0 (not (eq o1055.0 i0))
 ?0 (contains o1055.1 $1)
 ?0 (contains o1055.1 $38)
-?1 (eq (piece o1053.1 $32 i2) $1925)
+?1 (eq (piece o1054.1 $32 i1) $1925)
 !r $1926 i0
 ?0 (not (eq o1056.0 i0))
 ?0 (contains o1056.1 $1)
 ?0 (contains o1056.1 $38)
-?1 (eq (piece o1052.1 $32 i1) $1927)
-!d $1928
-?1 (eq (piece o1057.1 $32 i0) $1929)
-!r $1930 i0
-?0 (not (eq o1058.0 i0))
-?0 (contains o1058.1 $1)
-?0 (contains o1058.1 $38)
-?1 (eq (piece o1057.1 $32 i1) $1931)
+?1 (eq (piece o1054.1 $32 i2) $1927)
+!r $1928 i0
+?0 (not (eq o1057.0 i0))
+?0 (contains o1057.1 $1)
+?0 (contains o1057.1 $38)
+?1 (eq (piece o1053.1 $32 i1) $1929)
+!d $1930
+?1 (eq (piece o1058.1 $32 i0) $1931)
 !r $1932 i0
 ?0 (not (eq o1059.0 i0))
 ?0 (contains o1059.1 $1)
 ?0 (contains o1059.1 $38)
-?1 (eq (piece o1057.1 $32 i2) $1933)
+?1 (eq (piece o1058.1 $32 i1) $1933)
 !r $1934 i0
 ?0 (not (eq o1060.0 i0))
 ?0 (contains o1060.1 $1)
 ?0 (contains o1060.1 $38)
-?1 (eq (piece o1057.1 $32 i3) $1935)
+?1 (eq (piece o1058.1 $32 i2) $1935)
 !r $1936 i0
 ?0 (not (eq o1061.0 i0))
 ?0 (contains o1061.1 $1)
 ?0 (contains o1061.1 $38)
-?1 (eq (piece o1057.1 $32 i4) $1937)
+?1 (eq (piece o1058.1 $32 i3) $1937)
 !r $1938 i0
 ?0 (not (eq o1062.0 i0))
 ?0 (contains o1062.1 $1)
 ?0 (contains o1062.1 $38)
-?1 (eq (piece o1057.1 $32 i5) $1939)
+?1 (eq (piece o1058.1 $32 i4) $1939)
 !r $1940 i0
 ?0 (not (eq o1063.0 i0))
 ?0 (contains o1063.1 $1)
 ?0 (contains o1063.1 $38)
-?1 (eq (piece o967.1 $32 i8) $1941)
-!d $1942
-?1 (eq (piece o1064.1 $32 i0) $1943)
-!r $1944 i0
-?0 (not (eq o1065.0 i0))
-?0 (contains o1065.1 $1)
-?0 (contains o1065.1 $38)
-?1 (eq (piece o1064.1 $32 i1) $1945)
+?1 (eq (piece o1058.1 $32 i5) $1941)
+!r $1942 i0
+?0 (not (eq o1064.0 i0))
+?0 (contains o1064.1 $1)
+?0 (contains o1064.1 $38)
+?1 (eq (piece o968.1 $32 i8) $1943)
+!d $1944
+?1 (eq (piece o1065.1 $32 i0) $1945)
 !r $1946 i0
 ?0 (not (eq o1066.0 i0))
 ?0 (contains o1066.1 $1)
 ?0 (contains o1066.1 $38)
-?1 (eq (piece o1064.1 $32 i2) $1947)
+?1 (eq (piece o1065.1 $32 i1) $1947)
 !r $1948 i0
 ?0 (not (eq o1067.0 i0))
 ?0 (contains o1067.1 $1)
 ?0 (contains o1067.1 $38)
-?1 (eq (piece o1064.1 $32 i3) $1949)
+?1 (eq (piece o1065.1 $32 i2) $1949)
 !r $1950 i0
 ?0 (not (eq o1068.0 i0))
 ?0 (contains o1068.1 $1)
 ?0 (contains o1068.1 $38)
-?1 (eq (piece o1064.1 $32 i4) $1951)
+?1 (eq (piece o1065.1 $32 i3) $1951)
 !r $1952 i0
 ?0 (not (eq o1069.0 i0))
 ?0 (contains o1069.1 $1)
 ?0 (contains o1069.1 $38)
-?1 (eq (piece o1064.1 $32 i5) $1953)
+?1 (eq (piece o1065.1 $32 i4) $1953)
 !r $1954 i0
 ?0 (not (eq o1070.0 i0))
 ?0 (contains o1070.1 $1)
 ?0 (contains o1070.1 $38)
-?1 (eq (piece o967.1 $32 i9) $87)
-!d $1955
-?1 (eq (piece o1071.1 $32 i0) $660)
-!d $1956
-?1 (eq (piece o1072.1 $32 i0) $1957)
-!r $1958 i0
-?0 (not (eq o1073.0 i0))
-?0 (contains o1073.1 $1)
-?0 (contains o1073.1 $38)
-?1 (eq (piece o1072.1 $32 i1) $1959)
+?1 (eq (piece o1065.1 $32 i5) $1955)
+!r $1956 i0
+?0 (not (eq o1071.0 i0))
+?0 (contains o1071.1 $1)
+?0 (contains o1071.1 $38)
+?1 (eq (piece o968.1 $32 i9) $87)
+!d $1957
+?1 (eq (piece o1072.1 $32 i0) $660)
+!d $1958
+?1 (eq (piece o1073.1 $32 i0) $1959)
 !r $1960 i0
 ?0 (not (eq o1074.0 i0))
 ?0 (contains o1074.1 $1)
 ?0 (contains o1074.1 $38)
-?1 (eq (piece o1072.1 $32 i2) $1961)
+?1 (eq (piece o1073.1 $32 i1) $1961)
 !r $1962 i0
 ?0 (not (eq o1075.0 i0))
 ?0 (contains o1075.1 $1)
 ?0 (contains o1075.1 $38)
-?1 (eq (piece o1071.1 $32 i1) $1963)
-!d $1964
-?1 (eq (piece o1076.1 $32 i0) $1965)
-!r $1966 i0
-?0 (not (eq o1077.0 i0))
-?0 (contains o1077.1 $1)
-?0 (contains o1077.1 $38)
-?1 (eq (piece o1076.1 $32 i1) $1967)
+?1 (eq (piece o1073.1 $32 i2) $1963)
+!r $1964 i0
+?0 (not (eq o1076.0 i0))
+?0 (contains o1076.1 $1)
+?0 (contains o1076.1 $38)
+?1 (eq (piece o1072.1 $32 i1) $1965)
+!d $1966
+?1 (eq (piece o1077.1 $32 i0) $1967)
 !r $1968 i0
 ?0 (not (eq o1078.0 i0))
 ?0 (contains o1078.1 $1)
 ?0 (contains o1078.1 $38)
-?1 (eq (piece o1071.1 $32 i2) $1969)
-!d $1970
-?1 (eq (piece o1079.1 $32 i0) $1971)
-!r $1972 i0
-?0 (not (eq o1080.0 i0))
-?0 (contains o1080.1 $1)
-?0 (contains o1080.1 $38)
-?1 (eq (piece o1079.1 $32 i1) $1973)
+?1 (eq (piece o1077.1 $32 i1) $1969)
+!r $1970 i0
+?0 (not (eq o1079.0 i0))
+?0 (contains o1079.1 $1)
+?0 (contains o1079.1 $38)
+?1 (eq (piece o1072.1 $32 i2) $1971)
+!d $1972
+?1 (eq (piece o1080.1 $32 i0) $1973)
 !r $1974 i0
 ?0 (not (eq o1081.0 i0))
 ?0 (contains o1081.1 $1)
 ?0 (contains o1081.1 $38)
-?1 (eq (piece o1079.1 $32 i2) $1975)
+?1 (eq (piece o1080.1 $32 i1) $1975)
 !r $1976 i0
 ?0 (not (eq o1082.0 i0))
 ?0 (contains o1082.1 $1)
 ?0 (contains o1082.1 $38)
-?1 (eq (piece o1079.1 $32 i3) $1977)
+?1 (eq (piece o1080.1 $32 i2) $1977)
 !r $1978 i0
 ?0 (not (eq o1083.0 i0))
 ?0 (contains o1083.1 $1)
 ?0 (contains o1083.1 $38)
-?1 (eq (piece o1079.1 $32 i4) $1979)
+?1 (eq (piece o1080.1 $32 i3) $1979)
 !r $1980 i0
 ?0 (not (eq o1084.0 i0))
 ?0 (contains o1084.1 $1)
 ?0 (contains o1084.1 $38)
-?1 (eq (piece o1079.1 $32 i5) $1981)
+?1 (eq (piece o1080.1 $32 i4) $1981)
 !r $1982 i0
 ?0 (not (eq o1085.0 i0))
 ?0 (contains o1085.1 $1)
 ?0 (contains o1085.1 $38)
-?1 (eq (piece o967.1 $32 i10) $1983)
-!d $1984
-?1 (eq (piece o1086.1 $32 i0) $390)
-!d $1985
-?1 (eq (piece o1087.1 $32 i0) $1986)
-!r $1987 i0
-?0 (not (eq o1088.0 i0))
-?0 (contains o1088.1 $1)
-?0 (contains o1088.1 $38)
-?1 (eq (piece o1087.1 $32 i1) $1988)
+?1 (eq (piece o1080.1 $32 i5) $1983)
+!r $1984 i0
+?0 (not (eq o1086.0 i0))
+?0 (contains o1086.1 $1)
+?0 (contains o1086.1 $38)
+?1 (eq (piece o968.1 $32 i10) $1985)
+!d $1986
+?1 (eq (piece o1087.1 $32 i0) $390)
+!d $1987
+?1 (eq (piece o1088.1 $32 i0) $1988)
 !r $1989 i0
 ?0 (not (eq o1089.0 i0))
 ?0 (contains o1089.1 $1)
 ?0 (contains o1089.1 $38)
-?1 (eq (piece o1087.1 $32 i2) $1990)
+?1 (eq (piece o1088.1 $32 i1) $1990)
 !r $1991 i0
 ?0 (not (eq o1090.0 i0))
 ?0 (contains o1090.1 $1)
 ?0 (contains o1090.1 $38)
-?1 (eq (piece o1087.1 $32 i3) $1992)
+?1 (eq (piece o1088.1 $32 i2) $1992)
 !r $1993 i0
 ?0 (not (eq o1091.0 i0))
 ?0 (contains o1091.1 $1)
 ?0 (contains o1091.1 $38)
-?1 (eq (piece o1086.1 $32 i1) $87)
-!d $1994
-?1 (eq (piece o1092.1 $32 i0) $1995)
-!r $1996 i0
-?0 (not (eq o1093.0 i0))
-?0 (contains o1093.1 $1)
-?0 (contains o1093.1 $38)
-?1 (eq (piece o1092.1 $32 i1) $1997)
+?1 (eq (piece o1088.1 $32 i3) $1994)
+!r $1995 i0
+?0 (not (eq o1092.0 i0))
+?0 (contains o1092.1 $1)
+?0 (contains o1092.1 $38)
+?1 (eq (piece o1087.1 $32 i1) $87)
+!d $1996
+?1 (eq (piece o1093.1 $32 i0) $1997)
 !r $1998 i0
 ?0 (not (eq o1094.0 i0))
 ?0 (contains o1094.1 $1)
 ?0 (contains o1094.1 $38)
-?1 (eq (piece o1092.1 $32 i2) $1999)
+?1 (eq (piece o1093.1 $32 i1) $1999)
 !r $2000 i0
 ?0 (not (eq o1095.0 i0))
 ?0 (contains o1095.1 $1)
 ?0 (contains o1095.1 $38)
-?1 (eq (piece o1092.1 $32 i3) $2001)
+?1 (eq (piece o1093.1 $32 i2) $2001)
 !r $2002 i0
 ?0 (not (eq o1096.0 i0))
 ?0 (contains o1096.1 $1)
 ?0 (contains o1096.1 $38)
-?1 (eq (piece o1092.1 $32 i4) $2003)
+?1 (eq (piece o1093.1 $32 i3) $2003)
 !r $2004 i0
 ?0 (not (eq o1097.0 i0))
 ?0 (contains o1097.1 $1)
 ?0 (contains o1097.1 $38)
-?1 (eq (piece o414.1 $32 i81) $362)
-!d $2005
-?1 (eq (piece o1098.1 $32 i0) $2006)
+?1 (eq (piece o1093.1 $32 i4) $2005)
+!r $2006 i0
+?0 (not (eq o1098.0 i0))
+?0 (contains o1098.1 $1)
+?0 (contains o1098.1 $38)
+?1 (eq (piece o415.1 $32 i81) $362)
 !d $2007
-?1 (eq (piece o1099.1 $32 i0) $390)
-!d $2008
-?1 (eq (piece o1100.1 $32 i0) $2009)
-!r $2010 i0
-?0 (not (eq o1101.0 i0))
-?0 (contains o1101.1 $1)
-?0 (contains o1101.1 $38)
-?1 (eq (piece o1100.1 $32 i1) $2011)
+?1 (eq (piece o1099.1 $32 i0) $2008)
+!d $2009
+?1 (eq (piece o1100.1 $32 i0) $390)
+!d $2010
+?1 (eq (piece o1101.1 $32 i0) $2011)
 !r $2012 i0
 ?0 (not (eq o1102.0 i0))
 ?0 (contains o1102.1 $1)
 ?0 (contains o1102.1 $38)
-?1 (eq (piece o1100.1 $32 i2) $2013)
+?1 (eq (piece o1101.1 $32 i1) $2013)
 !r $2014 i0
 ?0 (not (eq o1103.0 i0))
 ?0 (contains o1103.1 $1)
 ?0 (contains o1103.1 $38)
-?1 (eq (piece o1100.1 $32 i3) $2015)
+?1 (eq (piece o1101.1 $32 i2) $2015)
 !r $2016 i0
 ?0 (not (eq o1104.0 i0))
 ?0 (contains o1104.1 $1)
 ?0 (contains o1104.1 $38)
-?1 (eq (piece o1099.1 $32 i1) $1857)
-!d $2017
-?1 (eq (piece o1105.1 $32 i0) $2018)
-!r $2019 i0
-?0 (not (eq o1106.0 i0))
-?0 (contains o1106.1 $1)
-?0 (contains o1106.1 $38)
-?1 (eq (piece o1105.1 $32 i1) $2020)
+?1 (eq (piece o1101.1 $32 i3) $2017)
+!r $2018 i0
+?0 (not (eq o1105.0 i0))
+?0 (contains o1105.1 $1)
+?0 (contains o1105.1 $38)
+?1 (eq (piece o1100.1 $32 i1) $1859)
+!d $2019
+?1 (eq (piece o1106.1 $32 i0) $2020)
 !r $2021 i0
 ?0 (not (eq o1107.0 i0))
 ?0 (contains o1107.1 $1)
 ?0 (contains o1107.1 $38)
-?1 (eq (piece o1105.1 $32 i2) $2022)
+?1 (eq (piece o1106.1 $32 i1) $2022)
 !r $2023 i0
 ?0 (not (eq o1108.0 i0))
 ?0 (contains o1108.1 $1)
 ?0 (contains o1108.1 $38)
-?1 (eq (piece o1105.1 $32 i3) $2024)
+?1 (eq (piece o1106.1 $32 i2) $2024)
 !r $2025 i0
 ?0 (not (eq o1109.0 i0))
 ?0 (contains o1109.1 $1)
 ?0 (contains o1109.1 $38)
-?1 (eq (piece o1105.1 $32 i4) $2026)
+?1 (eq (piece o1106.1 $32 i3) $2026)
 !r $2027 i0
 ?0 (not (eq o1110.0 i0))
 ?0 (contains o1110.1 $1)
 ?0 (contains o1110.1 $38)
-?1 (eq (piece o1098.1 $32 i1) $2028)
-!d $2029
-?1 (eq (piece o1111.1 $32 i0) $2030)
-!r $2031 i0
-?0 (not (eq o1112.0 i0))
-?0 (contains o1112.1 $1)
-?0 (contains o1112.1 $38)
-?1 (eq (piece o1111.1 $32 i1) $2032)
+?1 (eq (piece o1106.1 $32 i4) $2028)
+!r $2029 i0
+?0 (not (eq o1111.0 i0))
+?0 (contains o1111.1 $1)
+?0 (contains o1111.1 $38)
+?1 (eq (piece o1099.1 $32 i1) $2030)
+!d $2031
+?1 (eq (piece o1112.1 $32 i0) $2032)
 !r $2033 i0
 ?0 (not (eq o1113.0 i0))
 ?0 (contains o1113.1 $1)
 ?0 (contains o1113.1 $38)
-?1 (eq (piece o1111.1 $32 i2) $2034)
+?1 (eq (piece o1112.1 $32 i1) $2034)
 !r $2035 i0
 ?0 (not (eq o1114.0 i0))
 ?0 (contains o1114.1 $1)
 ?0 (contains o1114.1 $38)
-?1 (eq (piece o1111.1 $32 i3) $2036)
+?1 (eq (piece o1112.1 $32 i2) $2036)
 !r $2037 i0
 ?0 (not (eq o1115.0 i0))
 ?0 (contains o1115.1 $1)
 ?0 (contains o1115.1 $38)
-?1 (eq (piece o1098.1 $32 i2) $2038)
-!d $2039
-?1 (eq (piece o1116.1 $32 i0) $2040)
-!r $2041 i0
-?0 (not (eq o1117.0 i0))
-?0 (contains o1117.1 $1)
-?0 (contains o1117.1 $38)
-?1 (eq (piece o1116.1 $32 i1) $2042)
+?1 (eq (piece o1112.1 $32 i3) $2038)
+!r $2039 i0
+?0 (not (eq o1116.0 i0))
+?0 (contains o1116.1 $1)
+?0 (contains o1116.1 $38)
+?1 (eq (piece o1099.1 $32 i2) $2040)
+!d $2041
+?1 (eq (piece o1117.1 $32 i0) $2042)
 !r $2043 i0
 ?0 (not (eq o1118.0 i0))
 ?0 (contains o1118.1 $1)
 ?0 (contains o1118.1 $38)
-?1 (eq (piece o1116.1 $32 i2) $2044)
+?1 (eq (piece o1117.1 $32 i1) $2044)
 !r $2045 i0
 ?0 (not (eq o1119.0 i0))
 ?0 (contains o1119.1 $1)
 ?0 (contains o1119.1 $38)
-?1 (eq (piece o1116.1 $32 i3) $2046)
+?1 (eq (piece o1117.1 $32 i2) $2046)
 !r $2047 i0
 ?0 (not (eq o1120.0 i0))
 ?0 (contains o1120.1 $1)
 ?0 (contains o1120.1 $38)
-?1 (eq (piece o1116.1 $32 i4) $2048)
+?1 (eq (piece o1117.1 $32 i3) $2048)
 !r $2049 i0
 ?0 (not (eq o1121.0 i0))
 ?0 (contains o1121.1 $1)
 ?0 (contains o1121.1 $38)
-?1 (eq (piece o1116.1 $32 i5) $2050)
+?1 (eq (piece o1117.1 $32 i4) $2050)
 !r $2051 i0
 ?0 (not (eq o1122.0 i0))
 ?0 (contains o1122.1 $1)
 ?0 (contains o1122.1 $38)
-?1 (eq (piece o1098.1 $32 i3) $2052)
-!d $2053
-?1 (eq (piece o1123.1 $32 i0) $2054)
-!r $2055 i0
-?0 (not (eq o1124.0 i0))
-?0 (contains o1124.1 $1)
-?0 (contains o1124.1 $38)
-?1 (eq (piece o1123.1 $32 i1) $2056)
+?1 (eq (piece o1117.1 $32 i5) $2052)
+!r $2053 i0
+?0 (not (eq o1123.0 i0))
+?0 (contains o1123.1 $1)
+?0 (contains o1123.1 $38)
+?1 (eq (piece o1099.1 $32 i3) $2054)
+!d $2055
+?1 (eq (piece o1124.1 $32 i0) $2056)
 !r $2057 i0
 ?0 (not (eq o1125.0 i0))
 ?0 (contains o1125.1 $1)
 ?0 (contains o1125.1 $38)
-?1 (eq (piece o1123.1 $32 i2) $2058)
+?1 (eq (piece o1124.1 $32 i1) $2058)
 !r $2059 i0
 ?0 (not (eq o1126.0 i0))
 ?0 (contains o1126.1 $1)
 ?0 (contains o1126.1 $38)
-?1 (eq (piece o1123.1 $32 i3) $2060)
+?1 (eq (piece o1124.1 $32 i2) $2060)
 !r $2061 i0
 ?0 (not (eq o1127.0 i0))
 ?0 (contains o1127.1 $1)
 ?0 (contains o1127.1 $38)
-?1 (eq (piece o1123.1 $32 i4) $2062)
+?1 (eq (piece o1124.1 $32 i3) $2062)
 !r $2063 i0
 ?0 (not (eq o1128.0 i0))
 ?0 (contains o1128.1 $1)
 ?0 (contains o1128.1 $38)
-?1 (eq (piece o1123.1 $32 i5) $2064)
+?1 (eq (piece o1124.1 $32 i4) $2064)
 !r $2065 i0
 ?0 (not (eq o1129.0 i0))
 ?0 (contains o1129.1 $1)
 ?0 (contains o1129.1 $38)
-?1 (eq (piece o1098.1 $32 i4) $2066)
-!d $2067
-?1 (eq (piece o1130.1 $32 i0) $2068)
-!r $2069 i0
-?0 (not (eq o1131.0 i0))
-?0 (contains o1131.1 $1)
-?0 (contains o1131.1 $38)
-?1 (eq (piece o1130.1 $32 i1) $2070)
+?1 (eq (piece o1124.1 $32 i5) $2066)
+!r $2067 i0
+?0 (not (eq o1130.0 i0))
+?0 (contains o1130.1 $1)
+?0 (contains o1130.1 $38)
+?1 (eq (piece o1099.1 $32 i4) $2068)
+!d $2069
+?1 (eq (piece o1131.1 $32 i0) $2070)
 !r $2071 i0
 ?0 (not (eq o1132.0 i0))
 ?0 (contains o1132.1 $1)
 ?0 (contains o1132.1 $38)
-?1 (eq (piece o1130.1 $32 i2) $2072)
+?1 (eq (piece o1131.1 $32 i1) $2072)
 !r $2073 i0
 ?0 (not (eq o1133.0 i0))
 ?0 (contains o1133.1 $1)
 ?0 (contains o1133.1 $38)
-?1 (eq (piece o1130.1 $32 i3) $2074)
+?1 (eq (piece o1131.1 $32 i2) $2074)
 !r $2075 i0
 ?0 (not (eq o1134.0 i0))
 ?0 (contains o1134.1 $1)
 ?0 (contains o1134.1 $38)
-?1 (eq (piece o1130.1 $32 i4) $2076)
+?1 (eq (piece o1131.1 $32 i3) $2076)
 !r $2077 i0
 ?0 (not (eq o1135.0 i0))
 ?0 (contains o1135.1 $1)
 ?0 (contains o1135.1 $38)
-?1 (eq (piece o1130.1 $32 i5) $2078)
+?1 (eq (piece o1131.1 $32 i4) $2078)
 !r $2079 i0
 ?0 (not (eq o1136.0 i0))
 ?0 (contains o1136.1 $1)
 ?0 (contains o1136.1 $38)
-?1 (eq (piece o1098.1 $32 i5) $2080)
-!d $2081
-?1 (eq (piece o1137.1 $32 i0) $2082)
-!r $2083 i0
-?0 (not (eq o1138.0 i0))
-?0 (contains o1138.1 $1)
-?0 (contains o1138.1 $38)
-?1 (eq (piece o1137.1 $32 i1) $2084)
+?1 (eq (piece o1131.1 $32 i5) $2080)
+!r $2081 i0
+?0 (not (eq o1137.0 i0))
+?0 (contains o1137.1 $1)
+?0 (contains o1137.1 $38)
+?1 (eq (piece o1099.1 $32 i5) $2082)
+!d $2083
+?1 (eq (piece o1138.1 $32 i0) $2084)
 !r $2085 i0
 ?0 (not (eq o1139.0 i0))
 ?0 (contains o1139.1 $1)
 ?0 (contains o1139.1 $38)
-?1 (eq (piece o1098.1 $32 i6) $2086)
-!d $2087
-?1 (eq (piece o1140.1 $32 i0) $2088)
-!r $2089 i0
-?0 (not (eq o1141.0 i0))
-?0 (contains o1141.1 $1)
-?0 (contains o1141.1 $38)
-?1 (eq (piece o1140.1 $32 i1) $2090)
+?1 (eq (piece o1138.1 $32 i1) $2086)
+!r $2087 i0
+?0 (not (eq o1140.0 i0))
+?0 (contains o1140.1 $1)
+?0 (contains o1140.1 $38)
+?1 (eq (piece o1099.1 $32 i6) $2088)
+!d $2089
+?1 (eq (piece o1141.1 $32 i0) $2090)
 !r $2091 i0
 ?0 (not (eq o1142.0 i0))
 ?0 (contains o1142.1 $1)
 ?0 (contains o1142.1 $38)
-?1 (eq (piece o1140.1 $32 i2) $2092)
+?1 (eq (piece o1141.1 $32 i1) $2092)
 !r $2093 i0
 ?0 (not (eq o1143.0 i0))
 ?0 (contains o1143.1 $1)
 ?0 (contains o1143.1 $38)
-?1 (eq (piece o1140.1 $32 i3) $2094)
+?1 (eq (piece o1141.1 $32 i2) $2094)
 !r $2095 i0
 ?0 (not (eq o1144.0 i0))
 ?0 (contains o1144.1 $1)
 ?0 (contains o1144.1 $38)
-?1 (eq (piece o1098.1 $32 i7) $2096)
-!d $2097
-?1 (eq (piece o1145.1 $32 i0) $2098)
-!r $2099 i0
-?0 (not (eq o1146.0 i0))
-?0 (contains o1146.1 $1)
-?0 (contains o1146.1 $38)
-?1 (eq (piece o1145.1 $32 i1) $2100)
+?1 (eq (piece o1141.1 $32 i3) $2096)
+!r $2097 i0
+?0 (not (eq o1145.0 i0))
+?0 (contains o1145.1 $1)
+?0 (contains o1145.1 $38)
+?1 (eq (piece o1099.1 $32 i7) $2098)
+!d $2099
+?1 (eq (piece o1146.1 $32 i0) $2100)
 !r $2101 i0
 ?0 (not (eq o1147.0 i0))
 ?0 (contains o1147.1 $1)
 ?0 (contains o1147.1 $38)
-?1 (eq (piece o1145.1 $32 i2) $2102)
+?1 (eq (piece o1146.1 $32 i1) $2102)
 !r $2103 i0
 ?0 (not (eq o1148.0 i0))
 ?0 (contains o1148.1 $1)
 ?0 (contains o1148.1 $38)
-?1 (eq (piece o1145.1 $32 i3) $2104)
+?1 (eq (piece o1146.1 $32 i2) $2104)
 !r $2105 i0
 ?0 (not (eq o1149.0 i0))
 ?0 (contains o1149.1 $1)
 ?0 (contains o1149.1 $38)
-?1 (eq (piece o1145.1 $32 i4) $2106)
+?1 (eq (piece o1146.1 $32 i3) $2106)
 !r $2107 i0
 ?0 (not (eq o1150.0 i0))
 ?0 (contains o1150.1 $1)
 ?0 (contains o1150.1 $38)
-?1 (eq (piece o1145.1 $32 i5) $2108)
+?1 (eq (piece o1146.1 $32 i4) $2108)
 !r $2109 i0
 ?0 (not (eq o1151.0 i0))
 ?0 (contains o1151.1 $1)
 ?0 (contains o1151.1 $38)
-?1 (eq (piece o1098.1 $32 i8) $2110)
-!d $2111
-?1 (eq (piece o1152.1 $32 i0) $390)
-!d $2112
-?1 (eq (piece o1153.1 $32 i0) $2113)
-!r $2114 i0
-?0 (not (eq o1154.0 i0))
-?0 (contains o1154.1 $1)
-?0 (contains o1154.1 $38)
-?1 (eq (piece o1153.1 $32 i1) $2115)
+?1 (eq (piece o1146.1 $32 i5) $2110)
+!r $2111 i0
+?0 (not (eq o1152.0 i0))
+?0 (contains o1152.1 $1)
+?0 (contains o1152.1 $38)
+?1 (eq (piece o1099.1 $32 i8) $2112)
+!d $2113
+?1 (eq (piece o1153.1 $32 i0) $390)
+!d $2114
+?1 (eq (piece o1154.1 $32 i0) $2115)
 !r $2116 i0
 ?0 (not (eq o1155.0 i0))
 ?0 (contains o1155.1 $1)
 ?0 (contains o1155.1 $38)
-?1 (eq (piece o1153.1 $32 i2) $2117)
+?1 (eq (piece o1154.1 $32 i1) $2117)
 !r $2118 i0
 ?0 (not (eq o1156.0 i0))
 ?0 (contains o1156.1 $1)
 ?0 (contains o1156.1 $38)
-?1 (eq (piece o1152.1 $32 i1) $1857)
-!d $2119
-?1 (eq (piece o1157.1 $32 i0) $2120)
-!r $2121 i0
-?0 (not (eq o1158.0 i0))
-?0 (contains o1158.1 $1)
-?0 (contains o1158.1 $38)
-?1 (eq (piece o1157.1 $32 i1) $2122)
+?1 (eq (piece o1154.1 $32 i2) $2119)
+!r $2120 i0
+?0 (not (eq o1157.0 i0))
+?0 (contains o1157.1 $1)
+?0 (contains o1157.1 $38)
+?1 (eq (piece o1153.1 $32 i1) $1859)
+!d $2121
+?1 (eq (piece o1158.1 $32 i0) $2122)
 !r $2123 i0
 ?0 (not (eq o1159.0 i0))
 ?0 (contains o1159.1 $1)
 ?0 (contains o1159.1 $38)
-?1 (eq (piece o1157.1 $32 i2) $2124)
+?1 (eq (piece o1158.1 $32 i1) $2124)
 !r $2125 i0
 ?0 (not (eq o1160.0 i0))
 ?0 (contains o1160.1 $1)
 ?0 (contains o1160.1 $38)
-?1 (eq (piece o1157.1 $32 i3) $2126)
+?1 (eq (piece o1158.1 $32 i2) $2126)
 !r $2127 i0
 ?0 (not (eq o1161.0 i0))
 ?0 (contains o1161.1 $1)
 ?0 (contains o1161.1 $38)
-?1 (eq (piece o1098.1 $32 i9) $2128)
-!d $2129
-?1 (eq (piece o1162.1 $32 i0) $2130)
-!r $2131 i0
-?0 (not (eq o1163.0 i0))
-?0 (contains o1163.1 $1)
-?0 (contains o1163.1 $38)
-?1 (eq (piece o1162.1 $32 i1) $2132)
+?1 (eq (piece o1158.1 $32 i3) $2128)
+!r $2129 i0
+?0 (not (eq o1162.0 i0))
+?0 (contains o1162.1 $1)
+?0 (contains o1162.1 $38)
+?1 (eq (piece o1099.1 $32 i9) $2130)
+!d $2131
+?1 (eq (piece o1163.1 $32 i0) $2132)
 !r $2133 i0
 ?0 (not (eq o1164.0 i0))
 ?0 (contains o1164.1 $1)
 ?0 (contains o1164.1 $38)
-?1 (eq (piece o1162.1 $32 i2) $2134)
+?1 (eq (piece o1163.1 $32 i1) $2134)
 !r $2135 i0
 ?0 (not (eq o1165.0 i0))
 ?0 (contains o1165.1 $1)
 ?0 (contains o1165.1 $38)
-?1 (eq (piece o1162.1 $32 i3) $2136)
+?1 (eq (piece o1163.1 $32 i2) $2136)
 !r $2137 i0
 ?0 (not (eq o1166.0 i0))
 ?0 (contains o1166.1 $1)
 ?0 (contains o1166.1 $38)
-?1 (eq (piece o1162.1 $32 i4) $2138)
+?1 (eq (piece o1163.1 $32 i3) $2138)
 !r $2139 i0
 ?0 (not (eq o1167.0 i0))
 ?0 (contains o1167.1 $1)
 ?0 (contains o1167.1 $38)
-?1 (eq (piece o1162.1 $32 i5) $2140)
+?1 (eq (piece o1163.1 $32 i4) $2140)
 !r $2141 i0
 ?0 (not (eq o1168.0 i0))
 ?0 (contains o1168.1 $1)
 ?0 (contains o1168.1 $38)
-?1 (eq (piece o1098.1 $32 i10) $87)
-!d $2142
-?1 (eq (piece o1169.1 $32 i0) $2143)
+?1 (eq (piece o1163.1 $32 i5) $2142)
+!r $2143 i0
+?0 (not (eq o1169.0 i0))
+?0 (contains o1169.1 $1)
+?0 (contains o1169.1 $38)
+?1 (eq (piece o1099.1 $32 i10) $87)
 !d $2144
 ?1 (eq (piece o1170.1 $32 i0) $2145)
-!r $2146 i0
-?0 (not (eq o1171.0 i0))
-?0 (contains o1171.1 $1)
-?0 (contains o1171.1 $38)
-?1 (eq (piece o1170.1 $32 i1) $2147)
+!d $2146
+?1 (eq (piece o1171.1 $32 i0) $2147)
 !r $2148 i0
 ?0 (not (eq o1172.0 i0))
 ?0 (contains o1172.1 $1)
 ?0 (contains o1172.1 $38)
-?1 (eq (piece o1170.1 $32 i2) $2149)
+?1 (eq (piece o1171.1 $32 i1) $2149)
 !r $2150 i0
 ?0 (not (eq o1173.0 i0))
 ?0 (contains o1173.1 $1)
 ?0 (contains o1173.1 $38)
-?1 (eq (piece o1170.1 $32 i3) $2151)
+?1 (eq (piece o1171.1 $32 i2) $2151)
 !r $2152 i0
 ?0 (not (eq o1174.0 i0))
 ?0 (contains o1174.1 $1)
 ?0 (contains o1174.1 $38)
-?1 (eq (piece o1170.1 $32 i4) $2153)
+?1 (eq (piece o1171.1 $32 i3) $2153)
 !r $2154 i0
 ?0 (not (eq o1175.0 i0))
 ?0 (contains o1175.1 $1)
 ?0 (contains o1175.1 $38)
-?1 (eq (piece o1170.1 $32 i5) $2155)
+?1 (eq (piece o1171.1 $32 i4) $2155)
 !r $2156 i0
 ?0 (not (eq o1176.0 i0))
 ?0 (contains o1176.1 $1)
 ?0 (contains o1176.1 $38)
-?1 (eq (piece o1169.1 $32 i1) $2038)
-!d $2157
-?1 (eq (piece o1177.1 $32 i0) $2158)
-!r $2159 i0
-?0 (not (eq o1178.0 i0))
-?0 (contains o1178.1 $1)
-?0 (contains o1178.1 $38)
-?1 (eq (piece o1177.1 $32 i1) $2160)
+?1 (eq (piece o1171.1 $32 i5) $2157)
+!r $2158 i0
+?0 (not (eq o1177.0 i0))
+?0 (contains o1177.1 $1)
+?0 (contains o1177.1 $38)
+?1 (eq (piece o1170.1 $32 i1) $2040)
+!d $2159
+?1 (eq (piece o1178.1 $32 i0) $2160)
 !r $2161 i0
 ?0 (not (eq o1179.0 i0))
 ?0 (contains o1179.1 $1)
 ?0 (contains o1179.1 $38)
-?1 (eq (piece o1177.1 $32 i2) $2162)
+?1 (eq (piece o1178.1 $32 i1) $2162)
 !r $2163 i0
 ?0 (not (eq o1180.0 i0))
 ?0 (contains o1180.1 $1)
 ?0 (contains o1180.1 $38)
-?1 (eq (piece o1177.1 $32 i3) $2164)
+?1 (eq (piece o1178.1 $32 i2) $2164)
 !r $2165 i0
 ?0 (not (eq o1181.0 i0))
 ?0 (contains o1181.1 $1)
 ?0 (contains o1181.1 $38)
-?1 (eq (piece o1177.1 $32 i4) $2166)
+?1 (eq (piece o1178.1 $32 i3) $2166)
 !r $2167 i0
 ?0 (not (eq o1182.0 i0))
 ?0 (contains o1182.1 $1)
 ?0 (contains o1182.1 $38)
-?1 (eq (piece o1177.1 $32 i5) $2168)
+?1 (eq (piece o1178.1 $32 i4) $2168)
 !r $2169 i0
 ?0 (not (eq o1183.0 i0))
 ?0 (contains o1183.1 $1)
 ?0 (contains o1183.1 $38)
-?1 (eq (piece o1169.1 $32 i2) $2052)
-!d $2170
-?1 (eq (piece o1184.1 $32 i0) $2171)
-!r $2172 i0
-?0 (not (eq o1185.0 i0))
-?0 (contains o1185.1 $1)
-?0 (contains o1185.1 $38)
-?1 (eq (piece o1184.1 $32 i1) $2173)
+?1 (eq (piece o1178.1 $32 i5) $2170)
+!r $2171 i0
+?0 (not (eq o1184.0 i0))
+?0 (contains o1184.1 $1)
+?0 (contains o1184.1 $38)
+?1 (eq (piece o1170.1 $32 i2) $2054)
+!d $2172
+?1 (eq (piece o1185.1 $32 i0) $2173)
 !r $2174 i0
 ?0 (not (eq o1186.0 i0))
 ?0 (contains o1186.1 $1)
 ?0 (contains o1186.1 $38)
-?1 (eq (piece o1184.1 $32 i2) $2175)
+?1 (eq (piece o1185.1 $32 i1) $2175)
 !r $2176 i0
 ?0 (not (eq o1187.0 i0))
 ?0 (contains o1187.1 $1)
 ?0 (contains o1187.1 $38)
-?1 (eq (piece o1184.1 $32 i3) $2177)
+?1 (eq (piece o1185.1 $32 i2) $2177)
 !r $2178 i0
 ?0 (not (eq o1188.0 i0))
 ?0 (contains o1188.1 $1)
 ?0 (contains o1188.1 $38)
-?1 (eq (piece o1184.1 $32 i4) $2179)
+?1 (eq (piece o1185.1 $32 i3) $2179)
 !r $2180 i0
 ?0 (not (eq o1189.0 i0))
 ?0 (contains o1189.1 $1)
 ?0 (contains o1189.1 $38)
-?1 (eq (piece o1184.1 $32 i5) $2181)
+?1 (eq (piece o1185.1 $32 i4) $2181)
 !r $2182 i0
 ?0 (not (eq o1190.0 i0))
 ?0 (contains o1190.1 $1)
 ?0 (contains o1190.1 $38)
-?1 (eq (piece o1169.1 $32 i3) $960)
-!d $2183
-?1 (eq (piece o1191.1 $32 i0) $2184)
-!r $2185 i0
-?0 (not (eq o1192.0 i0))
-?0 (contains o1192.1 $1)
-?0 (contains o1192.1 $38)
-?1 (eq (piece o1191.1 $32 i1) $2186)
+?1 (eq (piece o1185.1 $32 i5) $2183)
+!r $2184 i0
+?0 (not (eq o1191.0 i0))
+?0 (contains o1191.1 $1)
+?0 (contains o1191.1 $38)
+?1 (eq (piece o1170.1 $32 i3) $962)
+!d $2185
+?1 (eq (piece o1192.1 $32 i0) $2186)
 !r $2187 i0
 ?0 (not (eq o1193.0 i0))
 ?0 (contains o1193.1 $1)
 ?0 (contains o1193.1 $38)
-?1 (eq (piece o1191.1 $32 i2) $2188)
+?1 (eq (piece o1192.1 $32 i1) $2188)
 !r $2189 i0
 ?0 (not (eq o1194.0 i0))
 ?0 (contains o1194.1 $1)
 ?0 (contains o1194.1 $38)
-?1 (eq (piece o1098.1 $32 i11) $2190)
-!d $2191
-?1 (eq (piece o1195.1 $32 i0) $2192)
-!r $2193 i0
-?0 (not (eq o1196.0 i0))
-?0 (contains o1196.1 $1)
-?0 (contains o1196.1 $38)
-?1 (eq (piece o1195.1 $32 i1) $2194)
+?1 (eq (piece o1192.1 $32 i2) $2190)
+!r $2191 i0
+?0 (not (eq o1195.0 i0))
+?0 (contains o1195.1 $1)
+?0 (contains o1195.1 $38)
+?1 (eq (piece o1099.1 $32 i11) $2192)
+!d $2193
+?1 (eq (piece o1196.1 $32 i0) $2194)
 !r $2195 i0
 ?0 (not (eq o1197.0 i0))
 ?0 (contains o1197.1 $1)
 ?0 (contains o1197.1 $38)
-?1 (eq (piece o1195.1 $32 i2) $2196)
+?1 (eq (piece o1196.1 $32 i1) $2196)
 !r $2197 i0
 ?0 (not (eq o1198.0 i0))
 ?0 (contains o1198.1 $1)
 ?0 (contains o1198.1 $38)
-?1 (eq (piece o1195.1 $32 i3) $2198)
+?1 (eq (piece o1196.1 $32 i2) $2198)
 !r $2199 i0
 ?0 (not (eq o1199.0 i0))
 ?0 (contains o1199.1 $1)
 ?0 (contains o1199.1 $38)
-?1 (eq (piece o414.1 $32 i82) $2200)
-!d $2201
-?1 (eq (piece o1200.1 $32 i0) $1181)
-!d $2202
-?1 (eq (piece o1201.1 $32 i0) $585)
-!r $2203 i0
-?0 (not (eq o1202.0 i0))
-?0 (contains o1202.1 $1)
-?0 (contains o1202.1 $38)
-?1 (eq (piece o1200.1 $32 i1) $1198)
+?1 (eq (piece o1196.1 $32 i3) $2200)
+!r $2201 i0
+?0 (not (eq o1200.0 i0))
+?0 (contains o1200.1 $1)
+?0 (contains o1200.1 $38)
+?1 (eq (piece o415.1 $32 i82) $2202)
+!d $2203
+?1 (eq (piece o1201.1 $32 i0) $1183)
 !d $2204
-?1 (eq (piece o1203.1 $32 i0) $1446)
+?1 (eq (piece o1202.1 $32 i0) $585)
 !r $2205 i0
-?0 (not (eq o1204.0 i0))
-?0 (contains o1204.1 $1)
-?0 (contains o1204.1 $38)
-?1 (eq (piece o398.1 $32 i2) $2206)
-!d $2207
-?1 (eq (piece o1205.1 $32 i0) $2208)
-!r $2209 i0
-?0 (not (eq o1206.0 i0))
-?0 (contains o1206.1 $1)
-?0 (contains o1206.1 $38)
-?1 (eq (piece o398.1 $32 i3) $2210)
-!d $2211
-?1 (eq (piece o1207.1 $32 i0) $33)
-?1 (eq (piece o1207.1 $32 i1) $2212)
-?1 (eq (piece o1207.1 $32 i2) $2213)
-?1 (eq (piece o1207.1 $32 i3) $2214)
-?1 (eq (piece o1207.1 $32 i4) $2215)
-?1 (eq (piece o1207.1 $32 i5) $113)
-!d $2216
-?1 (eq (piece o1208.1 $32 i0) $2217)
-?1 (eq (piece o1208.1 $32 i1) $2218)
-?1 (eq (piece o1207.1 $32 i6) $103)
-?1 (eq (piece o1207.1 $32 i7) $2219)
-!d $2220
-?1 (eq (piece o1209.1 $32 i0) $2221)
-?1 (eq (piece o1207.1 $32 i8) $2222)
-?1 (eq (piece o1207.1 $32 i9) $2223)
-?1 (eq (piece o1207.1 $32 i10) $2224)
+?0 (not (eq o1203.0 i0))
+?0 (contains o1203.1 $1)
+?0 (contains o1203.1 $38)
+?1 (eq (piece o1201.1 $32 i1) $1200)
+!d $2206
+?1 (eq (piece o1204.1 $32 i0) $1448)
+!r $2207 i0
+?0 (not (eq o1205.0 i0))
+?0 (contains o1205.1 $1)
+?0 (contains o1205.1 $38)
+?1 (eq (piece o399.1 $32 i2) $2208)
+!d $2209
+?1 (eq (piece o1206.1 $32 i0) $2210)
+!r $2211 i0
+?0 (not (eq o1207.0 i0))
+?0 (contains o1207.1 $1)
+?0 (contains o1207.1 $38)
+?1 (eq (piece o399.1 $32 i3) $2212)
+!d $2213
+?1 (eq (piece o1208.1 $32 i0) $33)
+?1 (eq (piece o1208.1 $32 i1) $2214)
+?1 (eq (piece o1208.1 $32 i2) $2215)
+?1 (eq (piece o1208.1 $32 i3) $2216)
+?1 (eq (piece o1208.1 $32 i4) $2217)
+?1 (eq (piece o1208.1 $32 i5) $113)
+!d $2218
+?1 (eq (piece o1209.1 $32 i0) $2219)
+?1 (eq (piece o1209.1 $32 i1) $2220)
+?1 (eq (piece o1208.1 $32 i6) $103)
+?1 (eq (piece o1208.1 $32 i7) $2221)
+!d $2222
+?1 (eq (piece o1210.1 $32 i0) $2223)
+?1 (eq (piece o1208.1 $32 i8) $2224)
+?1 (eq (piece o1208.1 $32 i9) $2225)
+?1 (eq (piece o1208.1 $32 i10) $2226)
 NTestMemoryLanguageRuntimeRunnableExamplesUseFrozenOwnerAPI
 Fcompiler/tests/memory/memory_runtime_default_publication_linux_test.go
 H70f075e351da73cb9510451e2ba2ca4e52c29ac463f9b969ec41d25d631f6da2

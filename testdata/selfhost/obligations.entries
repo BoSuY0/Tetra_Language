@@ -7811,17 +7811,17 @@ $ ./sign_bundle built.tdx current.tdx main.main main.main
 m tracked.tdx current.tdx
 $ tetra materialize --render=none -o studio tracked.tdx
 f studio
-$ ./sign_bundle studio.tdx provider.tdx c4e8f3ca7109c8b8a4b835b540df3e7353f9c31772dad341a462bb464cc70b13 04e8f3ca7109c8b8a4b835b540df3e7353f9c31772dad341a462bb464cc70b13
+$ ./sign_bundle studio.tdx provider.tdx ade368893ac0de44c0bf83840bf8e83ae6ba82c37fe045d6b7b8cd73ef1ae590 0de368893ac0de44c0bf83840bf8e83ae6ba82c37fe045d6b7b8cd73ef1ae590
 $ tetra materialize -o refused provider.tdx
 ? 1
 ! provider content mismatch
 x refused
-$ ./sign_bundle studio.tdx plan.tdx p1:2d173f00546060b27490bb5062106fb4ebb024fe00da69223a228143d5ac5d56 p1:0d173f00546060b27490bb5062106fb4ebb024fe00da69223a228143d5ac5d56
+$ ./sign_bundle studio.tdx plan.tdx p1:f57e340b868549ff40319a25bd1d32ab70730dbde54fc475a5e65334eb8aeaaa p1:057e340b868549ff40319a25bd1d32ab70730dbde54fc475a5e65334eb8aeaaa
 $ tetra materialize -o refused plan.tdx
 ? 1
 ! memory plan, RenderIR or canonical unit differs
 x refused
-$ ./sign_bundle studio.tdx future.tdx p1:2d173f00546060b27490bb5062106fb4ebb024fe00da69223a228143d5ac5d56 p9:2d173f00546060b27490bb5062106fb4ebb024fe00da69223a228143d5ac5d56
+$ ./sign_bundle studio.tdx future.tdx p1:f57e340b868549ff40319a25bd1d32ab70730dbde54fc475a5e65334eb8aeaaa p9:f57e340b868549ff40319a25bd1d32ab70730dbde54fc475a5e65334eb8aeaaa
 $ tetra materialize -o refused future.tdx
 ? 1
 ! expected a portable p1 memory plan
