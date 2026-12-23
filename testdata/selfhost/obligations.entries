@@ -18382,19 +18382,19 @@ $ tetra eco seed export --format=both --out s22.json lib/Capsule.t4
 ~ s22.json|"generated_at_unix": 0|"generated_at_unix": 0,"generated_at_unix": 0
 $ tetra eco seed import --seed s22.json --seed-format auto --lock o22.lock --capsules-dir o22
 ? 1
-' duplicate key in structured document\n
+' repeated key in structured document\n
 x o22.lock
 $ tetra eco seed export --format=both --out s23.json lib/Capsule.t4
 ~ s23.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": 1, "\x5cu0078": 2
 $ tetra eco seed import --seed s23.json --seed-format auto --lock o23.lock --capsules-dir o23
 ? 1
-' duplicate key in structured document\n
+' repeated key in structured document\n
 x o23.lock
 $ tetra eco seed export --format=both --out s24.json lib/Capsule.t4
 ~ s24.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": {"y": 1, "y": 2}
 $ tetra eco seed import --seed s24.json --seed-format auto --lock o24.lock --capsules-dir o24
 ? 1
-' duplicate key in structured document\n
+' repeated key in structured document\n
 x o24.lock
 $ tetra eco seed export --format=both --out s25.json lib/Capsule.t4
 ~ s25.json|"generated_at_unix": 0|"generated_at_unix": 0,"x": "\xff"

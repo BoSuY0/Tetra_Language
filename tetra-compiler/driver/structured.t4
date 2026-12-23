@@ -116,7 +116,7 @@ uses io:
             let prior = data.string(doc, j)
             if key.len == prior.len && bin.compare(key, prior) == 0 ||
                (escaped(key) || escaped(prior)) && text(doc, i) == text(doc, j):
-                return host.fail("duplicate key in structured document")
+                return host.fail("repeated key in structured document")
             j = data.token(doc, j + 1).next
         i = data.token(doc, i + 1).next
     return end
