@@ -60,7 +60,7 @@ The runner first tests itself. It sends an intact suite and eight damaged ones t
 own supervisor: a FAIL record, no output, a missing, repeated or renamed record, a wrong
 exit status, a crash and a timeout. It also names a suite without a source file. It then
 checks a two-test control before and after breaking one assertion. It checks
-the JSON test report against all 48 file, name and ordinal entries in `source_tests.entries`.
+the JSON test report against all 162 file, name and ordinal entries in `source_tests.entries`.
 It builds these 35 executables without incremental compilation. The ordered PASS records
 must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
 unexpected test names and unfinished coverage review all fail the gate. Look for the final
