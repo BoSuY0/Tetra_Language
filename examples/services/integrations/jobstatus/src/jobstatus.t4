@@ -31,17 +31,17 @@ pub struct Client:
     ctx: tls.Context
     port: Int
 
-const LAYOUT: Int = 0x4a530201
-const AGREEMENT: Int = 0xf02080c
-const PROFILE: Int = 983911877
-const REPORT: Int = 357555755
-const MAGIC: Int = 0x544d5301
-
 extension Client:
     func drop(self: inout Client) -> void:
         self.port = -1
 
 impl Client: Drop
+
+const LAYOUT: Int = 0x4a530201
+const AGREEMENT: Int = 0xf02080c
+const PROFILE: Int = 983911877
+const REPORT: Int = 357555755
+const MAGIC: Int = 0x544d5301
 
 pub func open() -> Client:
     return Client(ctx: tls.closed_context(), port: -1)

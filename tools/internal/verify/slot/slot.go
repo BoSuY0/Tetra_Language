@@ -165,9 +165,11 @@ func Identity(ctx context.Context, path string) (string, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("slot is not a directory: %s", path)
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return "", fmt.Errorf("slot device is unavailable")
+	// Btrfs numbers subvolume devices again on every mount. Its filesystem ID
+	// survives a restart, so markers and records on disk stay valid.
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(path, &fs); err != nil {
+		return "", err
 	}
 	cmd := exec.CommandContext(ctx, "btrfs", "inspect-internal", "rootid", path)
 	raw, err := cmd.Output()
@@ -178,7 +180,7 @@ func Identity(ctx context.Context, path string) (string, error) {
 	if id == "" || strings.Trim(id, "0123456789") != "" {
 		return "", fmt.Errorf("invalid Btrfs root ID")
 	}
-	return fmt.Sprintf("%d:%s", stat.Dev, id), nil
+	return fmt.Sprintf("%08x%08x:%s", uint32(fs.Fsid.X__val[0]), uint32(fs.Fsid.X__val[1]), id), nil
 }
 
 // Capture creates a new slot. An existing directory is never overwritten.

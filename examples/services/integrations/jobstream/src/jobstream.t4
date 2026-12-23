@@ -11,15 +11,6 @@ import lib.core.service.host as host
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 
-// RFC 6455 challenge only. Authentication is the service's bearer check.
-extern "C":
-    func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8
-
-const OUTPUT: Int = 256
-const INPUT: Int = 4352
-const TEXT: Int = 4608
-const MAX_TEXT: Int = 128
-
 struct State:
     due: i64
     beat: i64
@@ -32,6 +23,15 @@ struct State:
     paused: Bool
     ping: Bool
     closing: Bool
+
+const OUTPUT: Int = 256
+const INPUT: Int = 4352
+const TEXT: Int = 4608
+const MAX_TEXT: Int = 128
+
+// RFC 6455 challenge only. Authentication is the service's bearer check.
+extern "C":
+    func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8
 
 func load(b: borrow wire.Buffer) -> State:
     unsafe:

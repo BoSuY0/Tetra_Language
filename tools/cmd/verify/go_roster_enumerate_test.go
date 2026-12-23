@@ -31,7 +31,9 @@ func TestEmitGoRosterEnumeration(t *testing.T) {
 	root, prev, _, draft, _ := enumerationFixture(t)
 	for _, name := range []string{"cli/internal/cmd/tetra_lsp_smoke.go",
 		"compiler/driver/compiler_evidence_gates.go", "tools/internal/repocmd/validate-test-all-summary/main.go",
-		"tools/internal/repocmd/validate-linux-native-targets/main.go"} {
+		"tools/internal/repocmd/validate-linux-native-targets/main.go",
+		"tools/internal/repocmd/validate-test-report/main.go",
+		"tools/internal/repocmd/validate-test-report/source.go"} {
 		writeAcceptFile(t, root, name, "//go:build windows\n\npackage unused\n")
 	}
 	const external = "lib/external_test.go"
