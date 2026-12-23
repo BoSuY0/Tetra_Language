@@ -67,9 +67,9 @@ uses io:
         n += i
         file = doc.token(d, file).next
     totals(d, 0, n)
-    t.require(n == 48 && file == doc.token(d, files).next && item == doc.token(d, results).next,
+    t.require(n == 162 && file == doc.token(d, files).next && item == doc.token(d, results).next,
         "unreviewed or incomplete source test set")
-    print("Tetra tests: 48/48 passed\n")
+    print("Tetra tests: 162/162 passed\n")
     return n
 
 func broken_fixture() -> Int
