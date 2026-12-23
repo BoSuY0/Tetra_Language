@@ -1152,6 +1152,12 @@ book verify_faults
     untraced
     arg verify={program:tools/native_verify/main.t4}
 
+book verify_launcher
+    groups self-check core
+    limit 300
+    untraced
+    covers scripts/dev/verify
+
 # Native backend, protocol and security programs.
 family probe
     groups probes

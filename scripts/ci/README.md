@@ -428,6 +428,10 @@ and emit exact-SHA evidence validated by `validate-toon-v33-conformance`.
 
 ## verify
 
+`scripts/ci/verify` runs Go tests. Every other test has a row in the table of the
+[test core](../../tools/native_verify/README.md), which `scripts/dev/verify` starts. That core can
+also start a Go test by name and then calls this tool.
+
 ### Exact cold acceptance candidate (Linux amd64)
 
 `scripts/ci/verify full --cold-exact` is a separate opt-in prototype.

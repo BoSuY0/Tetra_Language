@@ -255,6 +255,7 @@ func show_plan() -> Int
 uses io:
     let at = bin.pos()
     for i in 0..<planned:
+        settled[plan[i]] = 1u8
         milliseconds(estimate(plan[i]))
         bin.raw("  ")
         s.emit(names[plan[i]])

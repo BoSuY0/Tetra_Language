@@ -116,4 +116,43 @@ $ {v} run alpha --nonsense
 ? 4
 $ {v} history
 " 
+= a test sees only the allowed environment and a private home
+. checkout
+: repo/surroundings.sh
++ echo "secret ${SECRET:-none} display ${DISPLAY:-none}${WAYLAND_DISPLAY:-none}"
++ echo "given ${GIVEN:-none} taken ${TAKEN:-none}"
++ [ "$HOME" != "$1" ] && [ -w "$HOME" ] && [ -w "$TMPDIR" ] && echo private
+: repo/tools/native_verify/tests.entries
++ command surroundings
++     bare
++     env GIVEN=here
++     inherit TAKEN
++     run /usr/bin/bash surroundings.sh
++     arg /outer
++     evidence secret none display nonenone
++     evidence given here taken over
++     evidence private
+& HOME=/outer
+& SECRET=word
+& DISPLAY=:9
+& WAYLAND_DISPLAY=wayland-9
+& TAKEN=over
+$ {v} run surroundings
+> ok      surroundings
+= a host without enough space or memory starts no test
+. checkout
+: repo/tools/native_verify/tests.entries
++ command alpha
++     bare
++     run ./probe intact
+& TETRA_VERIFY_FREE_DISK_GIB=65536
+$ {v} run alpha
+? 4
+! too little disk space is free
+& TETRA_VERIFY_FREE_MEMORY_GIB=65536
+$ {v} run alpha
+? 4
+! too little memory is available
+$ {v} run alpha
+> ok      alpha
 %

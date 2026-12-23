@@ -63,7 +63,8 @@ disk. A test is skipped only if a recorded pass has equal inputs, and the answer
 
 ### Complete runs
 
-`full --approved` runs every row. It needs the owner's permission, and it states its price first.
+`full --cold --plan` shows the selection and its time. `full --approved` runs every row. It needs
+the owner's permission, and it states its price first.
 `--cold` uses no earlier pass. It must come first: a later `full --approved` without `--cold` may
 use proofs, and it runs a random part of the proven tests as an audit. If a cold run stops or
 fails, start the same command again: it runs only the tests that have no pass on the present
@@ -158,6 +159,9 @@ says so first.
 A failure is reported as new, known or unstable, with the run that shows it and the changed files
 that the test read. Images of the newest pass and failure of the last four users stay for `repro`,
 `--own` and `bisect`. Other images leave after 24 newer ones, or when less than 60 GiB are free.
+
+Below 8 GiB of free disk space or 2 GiB of available memory no run starts.
+`TETRA_VERIFY_FREE_DISK_GIB` and `TETRA_VERIFY_FREE_MEMORY_GIB` replace these limits.
 
 A proof does not cover the clock, random numbers or process IDs. Use `always` for a test whose
 verdict depends on them.

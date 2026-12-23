@@ -92,11 +92,19 @@ uses io:
     // Block size and available blocks of struct statfs.
     return (totals[4] * totals[1] / 1048576i64) as Int
 
+// The smallest amount in MiB. A variable in whole GiB replaces the default.
+func floor_mib(name: borrow String, usual: Int) -> Int
+uses io:
+    let given = setting(name)
+    if given == 0:
+        return usual
+    return number_option(given, 0, 0, 65536) * 1024
+
 // Conditions that would turn every result into noise, each with its remedy.
 func preflight() -> Int
 uses io:
-    if free_mib(root) < 8192:
-        refuse("less than 8 GiB is free; free space on the file system of", root)
-    if available_mib() < 2048:
-        refuse("less than 2 GiB of memory is available; close other programs", 0)
+    if free_mib(root) < floor_mib("TETRA_VERIFY_FREE_DISK_GIB", 8192):
+        refuse("too little disk space is free; free some on the file system of", root)
+    if available_mib() < floor_mib("TETRA_VERIFY_FREE_MEMORY_GIB", 2048):
+        refuse("too little memory is available; close other programs", 0)
     return 0

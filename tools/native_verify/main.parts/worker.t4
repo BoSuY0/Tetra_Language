@@ -97,9 +97,13 @@ uses io:
                 return i
         if !told && clock.now() - begin > 2000000000i64:
             told = true
-            let mark = bin.pos()
-            bin.raw("waiting: other runs use all test slots of this machine\n")
-            flush(2, mark)
+            // One worker says it for the whole run.
+            let note = cat(run_dir, "/waiting")
+            if !exists(note):
+                create_file(note, w.text_view(""))
+                let mark = bin.pos()
+                bin.raw("waiting: other runs use all test slots of this machine\n")
+                flush(2, mark)
         pause_ms(20)
     return 0
 

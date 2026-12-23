@@ -161,10 +161,11 @@ uses io:
         stamp += 1
     var at = next_field(row, "arg", 0)
     while at != 0:
-        if starts(field_value, "{program:"):
-            let v = s.text(field_value)
+        let v = s.text(field_value)
+        let mark0 = find(v, w.text_view("{program:"), 0)
+        if mark0 >= 0:
             let from = queued
-            enqueue(s.intern(paths.slice(v, 9, v.len - 1)))
+            enqueue(s.intern(paths.slice(v, mark0 + 9, v.len - 1)))
             expand_queue(from)
         at = next_field(row, "arg", at)
     let mark = last_map(row)
@@ -310,7 +311,10 @@ uses io:
     let list = s.capture(at)
     if open == 0:
         return 0
-    bin.raw("this run did not check ")
+    if options.plan_only:
+        bin.raw("this plan does not check ")
+    else:
+        bin.raw("this run did not check ")
     bin.number(open)
     bin.raw(" of ")
     bin.number(touched_count)

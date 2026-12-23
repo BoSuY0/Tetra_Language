@@ -1,0 +1,41 @@
+# The launcher builds the core with the seed and survives a core that does not build.
+= the core follows its sources, and the last good one serves while they are broken
+: session
++ export PATH=/usr/bin HOME=$1 XDG_CACHE_HOME=$1/cache
++ mkdir -p repo/scripts/dev
++ cd $2
++ cp -r --parents --reflink=auto tetra-compiler lib tools/native_verify scripts/dev/verify $1/repo
++ for index in library standard toolchain; do
++     cat tetra-compiler/runtime/$index.index
++     echo
++ done | sed 's/^+//' | sort -u | while read -r name; do
++     [ -f "$name" ] && echo "$name"
++ done | xargs -d '\n' cp --parents --reflink=auto -t $1/repo
++ cd $1/repo
++ git init -q
++ main=tools/native_verify/main.t4
++ cp $main $1/main.t4
++ echo "func broken(" >>$main
++ scripts/dev/verify help 2>&1
++ echo "status $?"
++ cp $1/main.t4 $main
++ scripts/dev/verify help | head -1
++ sed -i 's/usage: /usage, new: /' $main
++ scripts/dev/verify help | head -1
++ echo "func broken(" >>$main
++ scripts/dev/verify help 2>&1 | grep -E 'verify:|usage'
++ echo changed >tetra-compiler/seed/linux-x64.sha256
++ scripts/dev/verify help 2>&1 | grep -E 'verify:|usage'
++ rm -r $1/cache/tetra/verify/core/*/verify
++ scripts/dev/verify help 2>&1 | tail -1
+$ /usr/bin/bash session {dir} @/.
+T verify: the core does not build from this checkout; using the last good core
+T verify: no earlier core exists
+T status 2
+T usage: scripts/dev/verify COMMAND
+T usage, new: scripts/dev/verify COMMAND
+T using the last good core
+T usage, new:
+T using the last good core
+T usage, new:
+T verify: no earlier core exists
