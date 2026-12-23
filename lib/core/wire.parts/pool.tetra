@@ -1,0 +1,219 @@
+module lib.core.wire
+
+// Return the value found. The word has the new value if that is the old one.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func swap(word: *mut u64, old: u64, new: u64) -> u64
+uses io:
+    var seen: u64 = 0u64
+    unsafe:
+        asm(
+            "lock cmpxchg [{0}], {1}",
+            in(reg) word as u64,
+            in(reg) new,
+            in("rax", old),
+            lateout("rax", seen),
+            options(nostack, volatile)
+        )
+    return seen
+
+func rank(size: Int) -> Int:
+    var result: Int = 0
+    while (1 << SMALLEST) << result < size:
+        result = result + 1
+    return result
+
+func word_of(base: ptr, index: Int) -> *mut u64:
+    unsafe:
+        let words = base as *mut u64
+        return words.offset(index as isize)
+
+// The blocks that hold the head of a chunk are never free.
+func reserved(rank: Int, group: Int) -> u64:
+    if group != 0:
+        return 0u64
+    let head = (TAKEN + (64 >> rank)) * 8
+    let blocks = (head + (1 << (SMALLEST + rank)) - 1) >> (SMALLEST + rank)
+    return (1u64 << (blocks as u64)) - 1u64
+
+// The number of zeroes below the only set bit. Every shift of the de Bruijn number has
+// other upper six bits, and the table maps them back to the shift, written from '0' on.
+func lowest(bit: u64) -> Int:
+    let table = "01`2iaL3mjbZVMA4ngkTec[F]WQNHB<5o_hKlYU@fSdE\\PG;^JX?RDO:I>C9=876"
+    return table[(bit * 0x3f79d71b4cb0a89u64 >> 58u64) as Int] as Int - 48
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func claim(chunk: u64, rank: Int) -> usize
+uses io:
+    let groups = 64 >> rank
+    unsafe:
+        let head = chunk as *mut u64
+        let first = head.offset(FIRST as isize)
+        let start = __method.read(first) as Int
+        var group = start
+        var left = groups
+        while left > 0:
+            let word = head.offset((TAKEN + group) as isize)
+            var old = __method.read(word)
+            while old != ~0u64:
+                let bit = ~old & (old + 1u64)
+                let seen = swap(word, old, old | bit)
+                if seen == old:
+                    if group != start:
+                        first.write(group as u64)
+                    let block = group * 64 + lowest(bit)
+                    return chunk as usize + ((block as usize) << ((SMALLEST + rank) as usize))
+                old = seen
+            group = group + 1
+            if group == groups:
+                group = 0
+            left = left - 1
+    return 0usize
+
+// Private zeroed memory, or a negative Linux status.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func map(size: usize) -> i64
+uses io:
+    let protection = (linux.PROT_READ | linux.PROT_WRITE) as u64
+    let flags = (linux.MAP_PRIVATE | linux.MAP_ANONYMOUS) as u64
+    return linux.mmap(0usize, size, protection, flags, -1i64, 0u64)
+
+// Map one aligned chunk. A mapping next to the last chunk is already aligned.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func map_chunk() -> i64
+uses io:
+    let chunk = CHUNK as usize
+    let near = map(chunk)
+    if near < 0i64 || near as usize & (chunk - 1usize) == 0usize:
+        return near
+    linux.munmap(near as usize, chunk)
+    let wide = map(chunk * 2usize)
+    if wide < 0i64:
+        return wide
+    let base = (wide as usize + chunk - 1usize) & ~(chunk - 1usize)
+    let lead = base - wide as usize
+    if lead != 0usize:
+        linux.munmap(wide as usize, lead)
+    linux.munmap(base + chunk, chunk - lead)
+    return base as i64
+
+// Join the ring after the given chunk, or start the ring.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func join(chunk: u64, after: u64, ring: *mut u64) -> void
+uses io:
+    unsafe:
+        let next = chunk as *mut u64
+        var place = after
+        if place == 0u64:
+            next.write(chunk)
+            place = swap(ring, 0u64, chunk)
+            if place == 0u64:
+                return
+        let link = place as *mut u64
+        var old = __method.read(link)
+        while true:
+            next.write(old)
+            let seen = swap(link, old, chunk)
+            if seen == old:
+                break
+            old = seen
+        ring.write(chunk)
+
+// A block address, or a negative Linux status.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func take(size: Int) -> i64
+uses io:
+    let kind = rank(size)
+    unsafe:
+        let place = word_of(POOL, RINGS + kind)
+        let start = __method.read(place)
+        var chunk = start
+        var last = start
+        var left = SEARCH
+        while chunk != 0u64 && left > 0:
+            let block = claim(chunk, kind)
+            if block != 0usize:
+                if chunk != start:
+                    place.write(chunk)
+                return block as i64
+            last = chunk
+            let link = chunk as *const u64
+            chunk = __method.read(link)
+            if chunk == start:
+                break
+            left = left - 1
+        let fresh = map_chunk()
+        if fresh < 0i64:
+            return fresh
+        let head = fresh as *mut u64
+        let blocks = head.offset(TAKEN as isize)
+        blocks.write(reserved(kind, 0))
+        let own = claim(fresh as u64, kind)
+        join(fresh as u64, last, place)
+        return own as i64
+
+// Keep the pages of the group that became free last. Return those of the one before,
+// unless one of its blocks is in use again.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func rest(word: u64, rank: Int) -> void
+uses io:
+    unsafe:
+        let place = word_of(POOL, RESTING + rank)
+        var old = __method.read(place)
+        while old != word:
+            let seen = swap(place, old, word)
+            if seen == old:
+                break
+            old = seen
+        if old == word || old == 0u64:
+            return
+        let chunk = old as usize & ~((CHUNK - 1) as usize)
+        let group = (old as usize - chunk) as Int / 8 - TAKEN
+        let extent = 64usize << ((SMALLEST + rank) as usize)
+        var from = chunk + group as usize * extent
+        let end = from + extent
+        if group == 0:
+            from = from + PAGE as usize
+        if from >= end:
+            return
+        let unused = reserved(rank, group)
+        let target = old as *mut u64
+        if swap(target, unused, ~0u64) == unused:
+            let bytes = (end - from) as u64
+            linux.syscall3(MADVISE as u64, from as u64, bytes, MADV_DONTNEED as u64)
+            target.write(unused)
+
+// Return the block of an open buffer. Refuse a block that is free already.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func give(base: usize, size: Int) -> Int
+uses io:
+    let kind = rank(size)
+    let chunk = base & ~((CHUNK - 1) as usize)
+    let block = ((base - chunk) >> ((SMALLEST + kind) as usize)) as Int
+    let group = block >> 6
+    let bit = 1u64 << ((block & 63) as u64)
+    unsafe:
+        let head = chunk as *mut u64
+        let word = head.offset((TAKEN + group) as isize)
+        var old = __method.read(word)
+        if old & bit == 0u64:
+            return -linux.EINVAL
+        let lines = base as *mut Line
+        let blank = head.offset(ZEROES as isize) as *const Line
+        var i: Int = 0
+        while i << SMALLEST < size:
+            let next = lines.offset(i as isize)
+            next.write(__method.read(blank))
+            i = i + 1
+        while true:
+            if old & bit == 0u64:
+                return -linux.EINVAL
+            let seen = swap(word, old, old & ~bit)
+            if seen == old:
+                break
+            old = seen
+        let first = head.offset(FIRST as isize)
+        if (group as u64) < __method.read(first):
+            first.write(group as u64)
+        if old & ~bit == reserved(kind, group):
+            rest(word as u64, kind)
+    return 0

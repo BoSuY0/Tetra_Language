@@ -96,6 +96,7 @@ printf 'Backend requests=%s start=%s KiB peak=%s KiB end=%s KiB\n' \
     "$requests" "$start" "$peak" "$end" | tee rss-summary.txt
 printf 'Reactor requests=%s start=%s KiB peak=%s KiB end=%s KiB\n' \
     "$requests" "$front_start" "$front_peak" "$front_end" | tee -a rss-summary.txt
-# One page of allocator noise is normal. Cap both the retained and transient growth.
-(( end - start <= 4 && peak - start <= 64 &&
-   front_end - front_start <= 4 && front_peak - front_start <= 64 ))
+# A pool may touch a few pages when two buffers meet for the first time. A leak of 41 bytes per
+# request still exceeds the limit after 400 requests. Cap the transient growth too.
+(( end - start <= 16 && peak - start <= 64 &&
+   front_end - front_start <= 16 && front_peak - front_start <= 64 ))

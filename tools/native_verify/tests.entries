@@ -516,6 +516,16 @@ book capabilities
     limit 180
     arg seed={seed}
 
+book buffers
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book holders
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
 book heap_views
     groups quick
     groups self-check language

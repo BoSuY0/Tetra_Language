@@ -444,7 +444,9 @@ lib.core.widgets.text_editor
 c5f31586f9dea2488fd814585849aa674cc1274e89ce7ec01c6f72aa60d7166a
 lib.core.wire
 +lib/core/wire.tetra
-bc1af7ea4bc7a3224e79dd0d483eccdc7da1ee5ced93383fe6c337fed33e3f9c
+67e7d1b35c692176de690f0d3504774b826527dfe6d23968f3c6b8753b7abcb5
++lib/core/wire.parts/pool.tetra
+50933ea5e715661e1a14aa7242d38869a074a4a74b8ee5402e0e313909dba004
 lib.experimental.async
 +lib/experimental/async/async.tetra
 c11a27b06ed0b67b873464102d905d70984d62552f4faff12840d294f7e92486

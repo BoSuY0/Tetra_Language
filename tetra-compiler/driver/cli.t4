@@ -167,6 +167,8 @@ uses io:
             bin.raw("  --cpu TIER             baseline, native, sse4.1, avx2 or avx512f\n")
             bin.raw("  --pgo-gen PATH         collect branch and function counts on exit\n")
             bin.raw("  --pgo-use PATH         use counts from a matching -O2 or -O3 build\n")
+            bin.raw("  --memory-holders       list the code that holds memory, at exit and\n")
+            bin.raw("                         after kill -URG\n")
             bin.raw("  --all-targets          build every target in Capsule.t4\n")
             bin.raw("  --jobs N               up to four dependency or target builds at once\n")
             bin.raw("  --artifacts MODE       strict (default) or auto (sync dependencies)\n")
