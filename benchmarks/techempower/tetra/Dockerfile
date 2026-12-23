@@ -27,13 +27,9 @@ COPY --from=build /out/tetra-techempower /usr/local/bin/tetra-techempower
 
 ENV TETRA_TE_HOST=0.0.0.0
 ENV TETRA_TE_PORT=8080
-ENV TETRA_TE_PG_HOST=tfb-database
-ENV TETRA_TE_PG_PORT=5432
-ENV TETRA_TE_PG_USER=benchmarkdbuser
-ENV TETRA_TE_PG_DATABASE=hello_world
 
 EXPOSE 8080
 HEALTHCHECK --interval=2s --timeout=2s --retries=30 \
-  CMD curl -fsS http://127.0.0.1:8080/db >/dev/null || exit 1
+  CMD curl -fsS http://127.0.0.1:8080/json >/dev/null || exit 1
 USER tetra
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/tetra-techempower"]

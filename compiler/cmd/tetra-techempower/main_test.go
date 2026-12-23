@@ -150,15 +150,16 @@ func TestBenchmarkConfigDeclaresTechEmpowerEndpoints(t *testing.T) {
 		t.Fatalf("benchmark config header = %#v", doc)
 	}
 	defaults := doc.Tests[0]["default"]
+	for _, key := range []string{"db_url", "query_url", "update_url", "fortune_url"} {
+		if got, ok := defaults[key]; ok {
+			t.Fatalf("benchmark_config %s = %#v, but the server has no database", key, got)
+		}
+	}
 	expected := map[string]any{
 		"json_url":      "/json",
-		"db_url":        "/db",
-		"query_url":     "/queries?queries=",
-		"update_url":    "/updates?queries=",
-		"fortune_url":   "/fortunes",
 		"plaintext_url": "/plaintext",
 		"port":          float64(8080),
-		"database":      "Postgres",
+		"database":      "None",
 		"language":      "Tetra",
 	}
 	for key, want := range expected {
@@ -214,7 +215,7 @@ func TestPostgresSetupSQLMatchesTechEmpowerSchema(t *testing.T) {
 	}
 }
 
-func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
+func TestDockerComposeWiresAppAndBenchmark(t *testing.T) {
 	raw, err := os.ReadFile(
 		repoPath("benchmarks", "techempower", "tetra", "docker-compose.yml"),
 	)
@@ -224,20 +225,10 @@ func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
 	compose := string(raw)
 	for _, want := range []string{
 		"tetra-techempower:",
-		"tfb-database:",
-		"postgres:16-alpine",
-		"./setup-postgres.sql:/docker-entrypoint-initdb.d/001-setup-postgres.sql:ro",
-		`POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"`,
-		"password_encryption=scram-sha-256",
-		"ssl_min_protocol_version=TLSv1.3",
-		"condition: service_completed_successfully",
-		"TETRA_TE_PG_HOST: tfb-database",
-		"TETRA_TE_PG_CA_FILE: /run/tfb-ca/ca.pem",
-		"tfb-public-ca:/run/tfb-ca:ro",
-		"TETRA_TE_PG_PASSWORD: ${TETRA_TE_PG_PASSWORD:-benchmarkdbpass}",
+		"condition: service_healthy",
 		"TETRA_TE_WORKERS:",
-		"pg_isready",
 		"tetra-benchmark:",
+		"--skip-db",
 		"8080:8080",
 	} {
 		if !strings.Contains(compose, want) {
@@ -251,20 +242,17 @@ func TestLocalRunScriptExportsWorkerCount(t *testing.T) {
 	// for both the documented invocation and the supervisor that starts workers.
 	for file, checks := range map[string][]string{
 		"README.md": {
-			`-o "$work/run-local" benchmarks/techempower/tetra/native/server.tetra`,
+			`-o .cache/run-local benchmarks/techempower/tetra/native/server.tetra`,
 			"TETRA_TE_WORKERS=4",
-			"TETRA_TE_PG_PASSWORD",
-			"\n\"$work/run-local\"\n",
+			"\n.cache/run-local\n",
 		},
 		"native/settings.tetra": {
 			`config.workers = number(config.data, "TETRA_TE_WORKERS\x00", 4, 32)`,
-			`env.read("TETRA_TE_PG_PASSWORD\x00", config.data, PASSWORD, 4097)`,
-			"if pass_len == env.MISSING || pass_len == 0:",
 		},
 		"native/server.tetra": {
 			"var config = settings.load()",
-			"if config.status == env.MISSING:",
-			"worker.run(config, listener, started, cap)",
+			"if config.status != 0:",
+			"worker.run(listener, config.timeout_ms, cap)",
 		},
 	} {
 		raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", file))
@@ -291,7 +279,7 @@ func TestFullLocalScriptHasDockerDaemonPreflight(t *testing.T) {
 		"docker info",
 		"Docker daemon is not reachable",
 		"run-bench.sh",
-		"TETRA_TE_BENCH_SKIP_DB=false",
+		"TETRA_TE_BENCH_SKIP_DB=true",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("run-full-local.sh missing %q", want)

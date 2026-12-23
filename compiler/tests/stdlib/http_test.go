@@ -26,35 +26,14 @@ func TestNativeHTTPSession(t *testing.T) {
 	run(t, program, 0, "")
 }
 
-func TestNativeHTTPSJSONPostgres(t *testing.T) {
+func TestNativeHTTPSJSON(t *testing.T) {
 	requireSystemTLS(t)
 	dir := t.TempDir()
 	// Both optimized executables share the source-module cache but use different APIs.
 	server := buildTLSFixture(t, t.TempDir(), "https_json_server.tetra", true)
 	client := buildTLSFixture(t, t.TempDir(), "https_json_client.tetra", true)
-	certificate, trust := tlsCertificate(t, dir)
-	password := randomPassword(t)
-	defer clear(password)
-	t.Run("wire_peer", func(t *testing.T) {
-		pgPort := startPostgresWirePeer(t, certificate, password)
-		checkNativeAPI(t, dir, server, client, pgPort, password, trust)
-	})
-	t.Run("local_postgres", func(t *testing.T) {
-		initdb, initErr := exec.LookPath("initdb")
-		ctl, ctlErr := exec.LookPath("pg_ctl")
-		if initErr != nil || ctlErr != nil || os.Geteuid() == 0 {
-			t.Skip("isolated PostgreSQL unavailable; the wire-peer subtest covers the exchange")
-		}
-		pgPort := startPostgres(t, dir, initdb, ctl, password)
-		checkNativeAPI(t, dir, server, client, pgPort, password, trust)
-	})
-}
-
-func checkNativeAPI(
-	t *testing.T, dir, server, client string, pgPort int, password []byte, trust *x509.CertPool,
-) {
-	t.Helper()
-	port, wait := startNativeAPIServer(t, dir, server, pgPort, 2, password)
+	_, trust := tlsCertificate(t, dir)
+	port, wait := startNativeAPIServer(t, dir, server, 2)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, client)
@@ -67,17 +46,13 @@ func checkNativeAPI(
 	wait()
 }
 
-func startNativeAPIServer(t *testing.T, dir, binary string, pgPort, clients int, password []byte,
-) (int, func()) {
+func startNativeAPIServer(t *testing.T, dir, binary string, clients int) (int, func()) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, binary)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"TETRA_TEST_DB_PORT="+strconv.Itoa(pgPort),
-		"TETRA_TEST_HTTP_CONNECTIONS="+strconv.Itoa(clients))
-	cmd.Stdin = bytes.NewReader(password)
+	cmd.Env = append(os.Environ(), "TETRA_TEST_HTTP_CONNECTIONS="+strconv.Itoa(clients))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -157,6 +132,6 @@ func checkNativeAPIWithGo(t *testing.T, trust *x509.CertPool, port int) {
 	}
 	var result struct{ Item string }
 	if err := json.Unmarshal(data, &result); err != nil || result.Item != strings.Repeat("Go ☀", 4) {
-		t.Fatalf("database result = %q: %v", data, err)
+		t.Fatalf("API result = %q: %v", data, err)
 	}
 }

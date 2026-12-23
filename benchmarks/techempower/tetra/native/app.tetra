@@ -1,115 +1,40 @@
-// Native request handlers for the six TechEmpower endpoints.
+// Native request handlers for the two TechEmpower endpoints without a database.
 module benchmarks.techempower.tetra.native.app
 
-import benchmarks.techempower.tetra.native.fortunes as fortunes
 import benchmarks.techempower.tetra.native.render as render
-import benchmarks.techempower.tetra.native.worlds as worlds
 import lib.core.http.date as date
 import lib.core.http.server as srv
 import lib.core.net.reactor as r
-import lib.core.postgres.pool as pool
 import lib.core.wire as wire
 
 pub struct App:
-    tasks: wire.Buffer
     reply: wire.Buffer
     scratch: wire.Buffer
     clock: wire.Buffer
     last_second: i64
     pub status: Int
 
-struct Job:
-    request: srv.Request
-    route: Int
-    count: Int
-    ticket: pool.Ticket
-    lease: pool.Lease
-    granted: Bool
-    world: worlds.State
-    list: fortunes.List
-    output: wire.Buffer
-
 pub const CLIENTS: Int = 512
-const DB: Int = 1
-const QUERIES: Int = 2
-const UPDATES: Int = 3
-const FORTUNES: Int = 4
-
-func load(app: borrow App, index: Int) -> Job:
-    let size = sizeof(Job) as Int
-    unsafe:
-        let address = wire.read_ptr(app.tasks, index * size, size) as *const Job
-        return address.read()
-
-func save(app: inout App, job: Job) -> void:
-    let size = sizeof(Job) as Int
-    unsafe:
-        let address = wire.write_ptr(app.tasks, job.request.slot * size, size) as *mut Job
-        address.write(job)
 
 pub func open() -> App
 uses io:
     var app = App(
-        tasks: wire.allocate(CLIENTS * sizeof(Job) as Int),
         reply: wire.allocate(64),
         scratch: wire.allocate(128),
         clock: wire.allocate(date.WORK_BYTES),
         last_second: -1i64,
         status: 0,
     )
-    if app.reply.status != 0 || app.scratch.status != 0 || app.clock.status != 0 ||
-       app.tasks.status != 0:
+    if app.reply.status != 0 || app.scratch.status != 0 || app.clock.status != 0:
         app.status = -1
     return app
 
-func release(job: inout Job) -> void
-uses io:
-    if job.granted:
-        if job.route == FORTUNES:
-            fortunes.close(job.list)
-        else:
-            worlds.close(job.world)
-        wire.close(job.output)
-    job.granted = false
-    job.route = 0
-
 pub func close(app: inout App) -> void
 uses io:
-    if app.tasks.status == 0:
-        var i = 0
-        while i < CLIENTS:
-            var job = load(app, i)
-            if job.route != 0:
-                release(job)
-            i += 1
-    wire.close(app.tasks)
     wire.close(app.clock)
     wire.close(app.scratch)
     wire.close(app.reply)
     app.status = -1
-
-func respond(
-    server: inout srv.Server,
-    q: inout r.Queue,
-    request: srv.Request,
-    code: Int,
-    mime: borrow String,
-    data: borrow wire.Buffer,
-    size: Int,
-    clock: borrow wire.Buffer
-) -> Int
-uses io, link:
-    if size < 0:
-        return srv.respond_with(
-            server, q, request, 500, "text/plain", data, 0, "Tetra", clock, false
-        )
-    return srv.respond_with(server, q, request, code, mime, data, size, "Tetra", clock, code == 200)
-
-func refresh(app: inout App) -> Bool
-uses io:
-    let seconds = date.refresh(app.clock, app.last_second)
-    app.last_second = seconds
-    return seconds >= 0i64
 
 func allow(server: borrow srv.Server, req: srv.Request) -> Int:
     return srv.allow(server, req)
@@ -118,121 +43,30 @@ pub func request(
     app: inout App,
     server: inout srv.Server,
     q: inout r.Queue,
-    db: inout pool.Service,
     req: srv.Request
 ) -> Int
 uses io, link:
-    if !refresh(app):
+    app.last_second = date.refresh(app.clock, app.last_second)
+    if app.last_second < 0i64:
         return -1
     var code = 404
-    var route = 0
+    var size = 0
+    var mime = "text/plain"
     if !srv.method_is(server, req, "GET"):
         code = 405
     else if srv.chunked(server, req):
         code = 400
     else if srv.route(server, req, "GET", "/plaintext", allow) == 0:
-        let size = render.append(app.reply, 0, "Hello, World!")
-        return respond(server, q, req, 200, "text/plain", app.reply, size, app.clock)
+        code = 200
+        size = render.append(app.reply, 0, "Hello, World!")
     else if srv.route(server, req, "GET", "/json", allow) == 0:
-        let bytes = render.message(app.reply, app.scratch)
-        return respond(server, q, req, 200, "application/json", app.reply, bytes, app.clock)
-    else if srv.route(server, req, "GET", "/db", allow) == 0:
-        route = DB
-    else if srv.route(server, req, "GET", "/queries", allow) == 0:
-        route = QUERIES
-    else if srv.route(server, req, "GET", "/updates", allow) == 0:
-        route = UPDATES
-    else if srv.route(server, req, "GET", "/fortunes", allow) == 0:
-        route = FORTUNES
-    if route != 0:
-        var job = load(app, req.slot)
-        job.ticket = pool.acquire(db, q, req.slot, req.until)
-        if job.ticket.status == 0:
-            job.route = route
-            job.request = req
-            job.count = 1
-            if route == QUERIES || route == UPDATES:
-                let n = srv.query_value(server, req, "queries", true, app.scratch)
-                job.count = worlds.query_count(app.scratch, n)
-            save(app, job)
-            return 0
-        code = 503
-    return respond(server, q, req, code, "text/plain", app.reply, 0, app.clock)
-
-pub func cancel(
-    app: inout App,
-    db: inout pool.Service,
-    q: inout r.Queue,
-    request: srv.Request
-) -> void
-uses io, link:
-    var job = load(app, request.slot)
-    if job.route == 0 || job.request.id != request.id:
-        return
-    if job.granted:
-        pool.cancel(db, q, job.lease)
-    else:
-        pool.cancel_wait(db, q, job.ticket)
-    release(job)
-    save(app, job)
-
-func execute(
-    db: inout pool.Service,
-    q: inout r.Queue,
-    result: pool.Result,
-    job: inout Job,
-    scratch: inout wire.Buffer
-) -> Int
-uses io:
-    if result.status != 0:
-        return -1
-    if result.kind == pool.GRANTED:
-        job.granted = true
-        job.lease = result.lease
-        if job.route == FORTUNES:
-            job.list = fortunes.open()
-            job.output = wire.allocate(2097152)
-            if job.output.status != 0:
-                return -1
-            return fortunes.fetch(db, q, job.lease, job.list)
-        job.world = worlds.initialize(job.count, job.route != DB, job.route == UPDATES)
-        job.output = wire.allocate(64 * job.count + 2)
-        if job.output.status != 0:
-            return -1
-        return worlds.fetch(db, q, job.lease, job.world)
-    if job.route == FORTUNES:
-        return fortunes.step(db, q, result, job.list, job.output, scratch)
-    return worlds.step(db, q, result, job.world, job.output)
-
-pub func database(
-    app: inout App,
-    server: inout srv.Server,
-    q: inout r.Queue,
-    db: inout pool.Service,
-    result: pool.Result
-) -> Int
-uses io, link:
-    if !pool.for_request(result):
-        return db.status
-    if result.tag < 0 || result.tag >= CLIENTS:
-        return -1
-    var job = load(app, result.tag)
-    if job.route == 0:
-        return -1
-    let size = execute(db, q, result, job, app.scratch)
-    if size == 0:
-        save(app, job)
-        return 0
-    if job.granted && result.kind != pool.LOST:
-        pool.finish(db, q, job.lease)
-    var mime = "application/json"
-    if job.route == FORTUNES:
-        mime = "text/html; charset=utf-8"
-    if !refresh(app):
-        release(job)
-        save(app, job)
-        return -1
-    let status = respond(server, q, job.request, 200, mime, job.output, size, app.clock)
-    release(job)
-    save(app, job)
-    return status
+        code = 200
+        size = render.message(app.reply, app.scratch)
+        mime = "application/json"
+    if size < 0:
+        code = 500
+        size = 0
+        mime = "text/plain"
+    return srv.respond_with(
+        server, q, req, code, mime, app.reply, size, "Tetra", app.clock, code == 200
+    )

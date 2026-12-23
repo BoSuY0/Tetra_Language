@@ -25,61 +25,6 @@ pub func message(out: inout wire.Buffer, scratch: inout wire.Buffer) -> Int:
         return -1
     return append(out, start + size, "}")
 
-pub func world(out: inout wire.Buffer, at: Int, id: Int, random_number: Int) -> Int:
-    let start_id = append(out, at, "{\"id\":")
-    let end_id = integer(out, start_id, id)
-    let start_random = append(out, end_id, ",\"randomNumber\":")
-    let end_random = integer(out, start_random, random_number)
-    return append(out, end_random, "}")
-
-pub func html_text(
-    out: inout wire.Buffer,
-    at: Int,
-    bytes: borrow wire.Buffer,
-    start: Int,
-    size: Int
-) -> Int:
-    return escape(out, at, bytes, start, size, false)
-
-// Use named entities for all five special characters, including apostrophes.
-pub func escaped(out: inout wire.Buffer, at: Int, bytes: borrow wire.Buffer, size: Int) -> Int:
-    return escape(out, at, bytes, 0, size, true)
-
-func escape(
-    out: inout wire.Buffer,
-    at: Int,
-    bytes: borrow wire.Buffer,
-    start: Int,
-    size: Int,
-    named: Bool
-) -> Int:
-    if !wire.fits(out, at, 0) || !wire.fits(bytes, start, size):
-        return -1
-    var written = at
-    var i: Int = 0
-    while i < size:
-        let byte = wire.byte_at(bytes, start + i)
-        if byte == 38:
-            written = append(out, written, "&amp;")
-        else if byte == 60:
-            written = append(out, written, "&lt;")
-        else if byte == 62:
-            written = append(out, written, "&gt;")
-        else if byte == 34:
-            written = append(out, written, "&quot;")
-        else if byte == 39 && named:
-            written = append(out, written, "&apos;")
-        else if byte == 39:
-            written = append(out, written, "&#39;")
-        else:
-            if !wire.put_byte(out, written, byte as u8):
-                return -1
-            written = written + 1
-        if written < 0:
-            return -1
-        i = i + 1
-    return written
-
 // A nonnegative decimal value with an explicit upper limit.
 pub func unsigned(bytes: borrow wire.Buffer, size: Int, maximum: Int) -> Int:
     if size <= 0 || !wire.fits(bytes, 0, size):
