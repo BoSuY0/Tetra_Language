@@ -1,0 +1,99 @@
+// Every block class through the code that the compiler emits for owned slices.
+// New values are zero, values keep their bytes, and freed memory serves the next
+// owner. The output is equal for every optimization level and memory report.
+module heap_classes
+
+import lib.core.collections.vector as v
+
+struct Item:
+    bytes: []u8
+
+struct Pair:
+    left: []i32
+    right: String
+
+func edge(i: Int) -> Int:
+    var base = 16
+    for step in 0..<(i / 12):
+        base += base
+    return base + base / 4 * (i / 3 % 4) + i % 3 - 1
+
+func fresh(n: Int) -> []u8
+uses alloc, mem:
+    var a = core.make_u8(n)
+    for i in 0..<n:
+        if a[i] != 0u8:
+            a[0] = 255u8
+            return a
+        a[i] = (i % 100 + 1) as u8
+    return a
+
+func holds(a: []u8, n: Int) -> Bool
+uses mem:
+    if a.len != n:
+        return false
+    for i in 0..<n:
+        if a[i] != (i % 100 + 1) as u8:
+            return false
+    return true
+
+// The sizes stand on both sides of each class edge up to 80 KiB.
+func ladder() -> Int
+uses alloc, mem:
+    var sum = 0
+    for i in 0..<150:
+        let n = edge(i)
+        var a = fresh(n)
+        var b = fresh(n + 1)
+        drop(a)
+        var c = fresh(n)
+        if !holds(b, n + 1) || !holds(c, n):
+            return -1
+        drop(b)
+        drop(c)
+        sum += n % 1000
+    return sum
+
+// Records in a vector: each push and pop moves an owner.
+func shuffle(count: Int) -> Int
+uses alloc, mem:
+    var all = v.new<Item>()
+    var sum = 0
+    for round in 0..<3:
+        for i in 0..<count:
+            if !v.push<Item>(all, Item(bytes: fresh(1 + (i * 37 + round) % 900))):
+                return -1
+        for i in 0..<(count / 2):
+            match v.pop<Item>(all):
+            case some(item):
+                sum += item.bytes.len
+                if !holds(item.bytes, item.bytes.len):
+                    return -2
+            case none:
+                return -3
+    drop(all)
+    return sum
+
+func texts(count: Int) -> Int
+uses alloc, mem:
+    var text = "a".copy()
+    var sum = 0
+    for i in 0..<count:
+        text = text + "b"
+        if text.len > 200:
+            text = "c".copy()
+        let pair = Pair(left: core.make_i32(i % 50 + 1), right: text + "d")
+        if pair.left[i % 50] != 0 || pair.right[pair.right.len - 1] != 100:
+            return -1
+        sum += pair.right.len
+    return sum
+
+func main() -> Int
+uses alloc, mem:
+    if ladder() != 47448:
+        return 1
+    if shuffle(2000) != 1348200:
+        return 2
+    if texts(3000) != 304500:
+        return 3
+    return 0

@@ -710,6 +710,12 @@ book heap_views
     limit 180
     arg seed={seed}
 
+book heap_fast
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    covers testdata/selfhost/heap_classes.t4 testdata/selfhost/heap_pace.t4 testdata/selfhost/heap_quiet.t4
+
 book patterns
     groups self-check language
     limit 180

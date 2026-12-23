@@ -1,0 +1,70 @@
+// After a short start the block heap works without a system call. A seccomp filter
+// ends the process at any call but write and exit.
+module heap_quiet
+
+import lib.core.collections.vector as v
+import lib.sys.linux as linux
+
+struct Item:
+    bytes: []u8
+
+var filter: [6]u64
+var program: [2]u64
+
+func rule(code: u64, equal: u64, k: u64) -> u64:
+    return code | equal << 16u64 | k << 32u64
+
+func forbid_calls() -> Bool
+uses io, mem:
+    filter[0] = rule(0x20u64, 0u64, 0u64)
+    filter[1] = rule(0x15u64, 2u64, 1u64)
+    filter[2] = rule(0x15u64, 1u64, 60u64)
+    filter[3] = rule(0x06u64, 0u64, 0x80000000u64)
+    filter[4] = rule(0x06u64, 0u64, 0x7fff0000u64)
+    unsafe:
+        program[0] = 5u64
+        program[1] = filter.ptr as u64
+        return linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
+            linux.syscall3(157u64, 22u64, 2u64, program.ptr as u64) == 0i64
+
+func turn(n: Int) -> Int
+uses alloc, mem:
+    var a = core.make_u8(n)
+    let old = a[n - 1] as Int
+    a[n - 1] = 7u8
+    drop(a)
+    return old
+
+func churn(count: Int) -> Int
+uses alloc, mem:
+    var sum = 0
+    for i in 0..<count:
+        sum += turn(32) + turn(i * 37 % 3000 + 1) + turn(8192) + turn(65536)
+    return sum
+
+// Many blocks at once, freed together.
+func wave(count: Int) -> Int
+uses alloc, mem:
+    var items = v.with_capacity<Item>(count)
+    for i in 0..<count:
+        if !v.push<Item>(items, Item(bytes: core.make_u8(i % 60 + 1))):
+            return 1
+    let rows = v.as_slice<Item>(items)
+    let bad = rows[count - 1].bytes[0] as Int
+    drop(items)
+    return bad
+
+func main() -> Int
+uses alloc, mem, io:
+    var bad = churn(3000) + wave(4000)
+    if !forbid_calls():
+        return 2
+    bad += churn(20000)
+    for i in 0..<100:
+        bad += wave(4000)
+    if bad == 0:
+        print("quiet\n")
+    // The ordinary end of a program needs more calls than the filter allows.
+    unsafe:
+        linux.syscall1(60u64, bad as u64)
+    return 3

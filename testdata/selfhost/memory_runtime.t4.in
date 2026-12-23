@@ -339,6 +339,443 @@ uses io, mem:
         return 79
     return 0
 
+// The block heap: what the program expects of each of 256 places.
+var places: [256]usize
+var lengths: [256]usize
+var seed: u64
+// The expected count, live bytes and peak of each class, then of the process.
+var counted: [47]usize
+var levels: [47]usize
+var peaks: [47]usize
+
+func tally_model(row: Int, n: usize, live: Bool) -> Int:
+    if !live:
+        levels[row] -= n
+        return 1
+    counted[row] += 1usize
+    levels[row] += n
+    if levels[row] > peaks[row]:
+        peaks[row] = levels[row]
+    return 1
+
+// The counters of a snapshot: total bytes, live bytes, peak, blocks and releases.
+func counters_hold(row: Int, before: usize) -> Bool
+uses mem:
+    var base = root + COUNTERS as usize
+    if row < 46:
+        base += ((row + 1) * STRIDE) as usize
+    return load(base, 5 * 8) == before + counted[row] && load(base, 6 * 8) == load(base, 5 * 8) &&
+        load(base, 16) == 0usize && load(base, 24) == peaks[row]
+
+func chance(limit: Int) -> Int:
+    seed = seed * 6364136223846793005u64 + 1442695040888963407u64
+    return ((seed >> 33u64) % limit as u64) as Int
+
+// Sizes around every class edge, whole pages and blocks with their own mapping.
+func any_size() -> usize:
+    let pick0 = chance(20)
+    if pick0 == 0:
+        return (32768 + chance(300000)) as usize
+    if pick0 < 4:
+        return (3500 + chance(29400)) as usize
+    if pick0 < 9:
+        return capacity(chance(45)) + (chance(3) as usize) - (chance(2) as usize)
+    return (1 + chance(700)) as usize
+
+func bit_count(mask: usize) -> usize:
+    var rest = mask
+    var n = 0usize
+    while rest != 0usize:
+        rest = rest & (rest - 1usize)
+        n += 1usize
+    return n
+
+func empty_words(start: usize, stop: usize) -> Bool
+uses mem:
+    var at = start
+    while at != stop:
+        if load(at, 0) != 0usize:
+            return false
+        at += 8usize
+    return true
+
+func fill(data: usize, n: usize) -> Int
+uses mem:
+    unsafe:
+        let bytes = data as *mut u8
+        var i = 0isize
+        while i < n as isize:
+            bytes.offset(i).write((i & 127isize) as u8 + 1u8)
+            i += 1isize
+    return 1
+
+func filled(data: usize, n: usize) -> Bool
+uses mem:
+    unsafe:
+        let bytes = data as *mut u8
+        var i = 0isize
+        while i < n as isize:
+            if bytes.offset(i).read() != (i & 127isize) as u8 + 1u8:
+                return false
+            i += 1isize
+    return true
+
+// One span: slots, lists and counts agree, and every free slot is empty.
+func audit_span(span: usize) -> Int
+uses io, mem:
+    let bin = word(span, BIN) as Int
+    let size = word(span, SLOT)
+    let lead = word(span, LEAD)
+    let carved = word(span, CARVED)
+    let state = word(span, STATE)
+    var live = 0usize
+    if span_of(word(span, BASE)) != span || carved > word(span, LIMIT) ||
+       span_of(word(span, BASE) + word(span, EXTENT) - 1usize) != span:
+        return -1
+    for i in 0..<(carved as Int):
+        let data = slot_data(span, i as usize)
+        if has(state_of(data - BLOCK), OCCUPIED):
+            live += 1usize
+        else:
+            let link = data - BLOCK
+            let stop = data - lead + size
+            // A cold slot has no pages. Reading it would give it some again.
+            let cold = paged(bin) && word(span, COLD) & 1usize << i as usize != 0usize
+            if !cold && bin != 45 && (!empty_words(data - lead, link) ||
+               !empty_words(link + 8usize, stop) || paged(bin) && load(link, 0) != 0usize):
+                return -2
+            if bin == 45 && !empty_words(word(span, BASE), word(span, BASE) + size):
+                return -3
+    if live != word(span, USED):
+        return -4
+    var vacant = 0usize
+    if bin == 45:
+        vacant = 1usize - live
+    else if paged(bin):
+        let hot = word(span, HOT)
+        if hot & word(span, COLD) != 0usize:
+            return -5
+        vacant = bit_count(hot) + bit_count(word(span, COLD))
+    else:
+        var at = word(span, FREE)
+        while at != 0usize && vacant <= carved:
+            if lookup(at) != 0usize || span_of(at) != span:
+                return -6
+            vacant += 1usize
+            at = load(at - BLOCK, 0)
+    if vacant + live != carved:
+        return -7
+    if state == PARTIAL && (live == 0usize || live == word(span, LIMIT)) && !paged(bin) ||
+       state == FULL && live != word(span, LIMIT) || state == IDLE && live != 0usize ||
+       state == SINGLE && live != 1usize:
+        return -8
+    return live as Int
+
+// All live blocks, or a negative code. The kept bytes stay within their bound.
+func audit() -> Int
+uses io, mem:
+    var total = 0
+    var chunk = chunks
+    while map != 0usize && chunk != 0usize:
+        var span = chunk + RECORD_BYTES
+        while span != chunk + word(chunk, 1isize):
+            if word(span, STATE) != 0usize:
+                let n = audit_span(span)
+                if n < 0:
+                    return n
+                total += n
+            span += RECORD_BYTES
+        chunk = word(chunk, 0isize)
+    if map == 0usize:
+        return total
+    var held = 0usize
+    for i in 0..<(note(KEPT) as Int):
+        let item = note(RING + i)
+        held += weight(item)
+        if span_of(word(item & ~WHOLE, BASE)) != item & ~WHOLE:
+            return -9
+    if held != note(HELD) || held > 1048576usize:
+        return -10
+    return total
+
+// Every wrong way to release a live block, and every one after its release.
+func refuses(data: usize, n: usize, live: Bool) -> Bool
+uses io, mem:
+    for step in 1..<48:
+        let away = step as usize
+        if release(data + away, n) != 0 || release(data - away, n) != 0 ||
+           lookup(data + away) != 0usize || lookup(data - away) != 0usize:
+            return false
+    if release(data, n + 1usize) != 0 || release(data, n - 1usize) != 0 ||
+       release(data, n + 16usize) != 0 || release(data, 0usize) != 0:
+        return false
+    if live:
+        return contains(data, n) == 1 && contains(data + n, 0usize) == 1 &&
+            contains(data, n + 1usize) == 0 && contains(data - 1usize, 1usize) == 0 &&
+            contains(data + n, 1usize) == 0 && contains(data + 1usize, n) == 0 &&
+            locate(data, 0usize, n as isize) == data + n &&
+            locate(data, 1usize, n as isize) == 0usize &&
+            locate(data + n - 1usize, 1usize, 0isize - (n as isize - 1isize)) == data &&
+            locate(data, 1usize, 0isize - 1isize) == 0usize
+    return release(data, n) == 0 && contains(data, 1usize) == 0 &&
+        locate(data, 1usize, 0isize) == 0usize
+
+var earlier: [47]usize
+
+func check_steps() -> Int
+uses io, mem:
+    seed = 20261223u64
+    settle()
+    for row in 0..<47:
+        let base = root + (COUNTERS + (row + 1) % 47 * STRIDE) as usize
+        earlier[row] = load(base, 5 * 8)
+        peaks[row] = load(base, 24)
+    var live = 0
+    var bytes = 0usize
+    for step in 0..<12000:
+        let i = chance(256)
+        let data = places[i]
+        if data == 0usize:
+            let n = any_size()
+            var descriptor = 0usize
+            if i % 3 == 0:
+                descriptor = acquire(n + 16usize)
+            else if i % 3 == 1:
+                descriptor = process_acquire(n + 16usize)
+            else:
+                descriptor = region_acquire(n + 16usize)
+            if descriptor == 0usize || descriptor & 15usize != 0usize ||
+               !empty_words(descriptor, descriptor + 16usize + (n + 7usize & ~7usize)):
+                return 101
+            places[i] = descriptor + 16usize
+            lengths[i] = n
+            fill(descriptor + 16usize, n)
+            live += 1
+            bytes += n
+            tally_model(size_class(n), n, true)
+            tally_model(46, n, true)
+        else:
+            let n = lengths[i]
+            if !filled(data, n):
+                return 102
+            if step % 16 == 0 && !refuses(data, n, true):
+                return 103
+            if release(data, n) != 1:
+                return 104
+            if step % 16 == 0 && !refuses(data, n, false):
+                return 105
+            places[i] = 0usize
+            live -= 1
+            bytes -= n
+            tally_model(size_class(n), n, false)
+            tally_model(46, n, false)
+        if load(root, LIVE) != live as usize || load(root, LOGICAL) != bytes:
+            return 106
+        if step % 200 == 0 && audit() != live:
+            return 107
+        // Folding at any time must not change a peak.
+        if step % 777 == 0:
+            settle()
+    for i in 0..<256:
+        if places[i] != 0usize && release(places[i], lengths[i]) != 1:
+            return 108
+        places[i] = 0usize
+    settle()
+    for row in 0..<47:
+        if !counters_hold(row, earlier[row]):
+            return 128
+    if audit() != 0 || load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+        return 109
+    return 0
+
+// Idle spans of small blocks, with and without region links, serve larger classes.
+func check_classes() -> Int
+uses io, mem:
+    for round in 0..<4:
+        var last = 0usize
+        for i in 0..<4000:
+            var descriptor = 0usize
+            if round % 2 == 0:
+                descriptor = process_acquire(56usize)
+            else:
+                descriptor = region_acquire(56usize)
+            if descriptor == 0usize:
+                return 129
+            put(descriptor + 16usize, 0, last)
+            put(descriptor + 16usize, 32, ~0usize)
+            last = descriptor + 16usize
+        while last != 0usize:
+            let next = load(last, 0)
+            if release(last, 40usize) != 1:
+                return 130
+            last = next
+        for i in 0..<400:
+            let descriptor = acquire(616usize)
+            if descriptor == 0usize || !empty_words(descriptor, descriptor + 616usize):
+                return 131
+            put(descriptor + 16usize, 0, last)
+            last = descriptor + 16usize
+        if audit() != 400:
+            return 132
+        while last != 0usize:
+            let next = load(last, 0)
+            if release(last, 600usize) != 1:
+                return 133
+            last = next
+        if audit() != 0:
+            return 134
+    return 0
+
+// Loans, extra owners and unknown addresses. No check may fault.
+func check_owners(p: usize) -> Int
+uses io, mem:
+    let descriptor = acquire(56usize)
+    let data = descriptor + 16usize
+    // A descriptor holds the element count and the data pointer.
+    put(descriptor, 0, 40usize)
+    put(descriptor, 8, data)
+    if descriptor == 0usize || load(data - BLOCK, 0) != 56usize:
+        return 110
+    for i in 0..<4095:
+        if retain(data - 8usize) != data - 8usize:
+            return 111
+    if retain(data - 8usize) != 0usize || retain(descriptor) != 0usize:
+        return 112
+    for i in 0..<4095:
+        if release(data, 40usize) != 1:
+            return 113
+    if load(root, LIVE) != 1usize || release(data, 39usize) != 0:
+        return 114
+    let at = data - BLOCK
+    let state = state_of(at)
+    mark_state(at, state | flag(LENT))
+    if release(data, 40usize) != 0 || retain(data - 8usize) != 0usize:
+        return 115
+    mark_state(at, state)
+    if release(data, 40usize) != 1 || release(data, 40usize) != 0:
+        return 116
+    var stack = 0i64
+    unsafe:
+        asm("mov rax, rsp", lateout("rax", stack), options(volatile))
+    let far = 0x7fffffffe000usize
+    for step in 0..<12:
+        var foreign = 0usize
+        if step == 1:
+            foreign = 8usize
+        if step == 2:
+            foreign = p
+        if step == 3:
+            foreign = stack as usize
+        if step == 4:
+            foreign = map
+        if step == 5:
+            foreign = book
+        if step == 6:
+            foreign = far
+        if step == 7:
+            foreign = ~0usize
+        if step == 8:
+            foreign = 1usize << 47usize
+        if step == 9:
+            foreign = 0usize - 32usize
+        if step == 10:
+            foreign = root
+        if step == 11:
+            foreign = word(chunks, 0isize) + 4096usize
+        if release(foreign, 40usize) != 0 || lookup(foreign) != 0usize ||
+           contains(foreign, 1usize) != 0 || locate(foreign, 1usize, 8isize) != 0usize:
+            return 117
+    return 0
+
+// The owner and byte limits of the process hold exactly.
+func check_limits() -> Int
+uses io, mem:
+    let owners = load(root, MAX_OWNERS)
+    let bytes = load(root, MAX_BYTES)
+    put(root, MAX_OWNERS, 2usize)
+    put(root, MAX_BYTES, 1000usize)
+    let a = acquire(16usize + 600usize)
+    if a == 0usize || acquire(16usize + 401usize) != 0usize:
+        return 118
+    let b = process_acquire(16usize + 400usize)
+    if b == 0usize || acquire(17usize) != 0usize || region_acquire(17usize) != 0usize:
+        return 119
+    put(root, MAX_BYTES, bytes)
+    if acquire(17usize) != 0usize || release(b + 16usize, 400usize) != 1:
+        return 120
+    put(root, MAX_OWNERS, owners)
+    if release(a + 16usize, 600usize) != 1 || load(root, LIVE) != 0usize || audit() != 0:
+        return 121
+    return 0
+
+func resident(p: usize) -> usize
+uses io, mem:
+    return footprint_v1(p)
+
+// Freed memory goes back to the system down to the kept bytes, also when a live
+// block stays in every span.
+func check_return(p: usize) -> Int
+uses io, mem:
+    drop_idle()
+    let before = resident(p)
+    for size in 0..<3:
+        var n = 5000usize
+        if size == 1:
+            n = 30000usize
+        if size == 2:
+            n = 200000usize
+        var last = 0usize
+        for i in 0..<400:
+            let descriptor = owned(n + 16usize)
+            if descriptor == 0usize:
+                return 122
+            put(descriptor + 16usize, 0, last)
+            put(descriptor + 16usize, 4096, 1usize)
+            last = descriptor + 16usize
+        // Keep every 32nd block, then free the others from the last to the first.
+        var held = 0usize
+        var i = 0
+        while last != 0usize:
+            let next = load(last, 0)
+            if i % 32 == 0:
+                put(last, 0, held)
+                held = last
+            else if release(last, n) != 1:
+                return 123
+            last = next
+            i += 1
+        let rest = resident(p)
+        // 13 blocks stay; their pages, the kept bytes, records and tables remain.
+        if rest > before + 1048576usize + 13usize * 212992usize ||
+           size < 2 && rest > before + 1572864usize + 262144usize:
+            return 124
+        while held != 0usize:
+            let next = load(held, 0)
+            if release(held, n) != 1:
+                return 125
+            held = next
+        if audit() != 0 || resident(p) > before + 1048576usize + 262144usize:
+            return 126
+    if !drop_idle() || note(KEPT) != 0usize || resident(p) > before + 131072usize:
+        return 127
+    return 0
+
+func check_heap(p: usize) -> Int
+uses io, mem:
+    let steps = check_steps()
+    if steps != 0:
+        return steps
+    let classes = check_classes()
+    if classes != 0:
+        return classes
+    let owners = check_owners(p)
+    if owners != 0:
+        return owners
+    let limits = check_limits()
+    if limits != 0:
+        return limits
+    return check_return(p)
+
 func main() -> Int
 uses io, mem:
     var p = 0usize
@@ -374,6 +811,9 @@ uses io, mem:
     let snapshot = check_snapshot(p)
     if snapshot != 0:
         return snapshot
+    let blocks = check_heap(p)
+    if blocks != 0:
+        return blocks
     let seals = check_seals(p)
     if seals != 0:
         return seals

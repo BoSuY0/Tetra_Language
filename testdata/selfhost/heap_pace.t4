@@ -1,0 +1,81 @@
+// The cost of the block heap in processor time of one thread. The limits are about
+// ten times the usual cost, so they hold on a busy machine. They still catch a
+// system call for each pair and a release that searches all live blocks.
+module heap_pace
+
+import lib.core.collections.vector as v
+import lib.sys.linux as linux
+
+struct Item:
+    bytes: []u8
+
+var clock: [16]u8
+
+func now() -> i64
+uses io, mem:
+    unsafe:
+        if linux.clock_gettime(3u64, clock.ptr as *mut u8) != 0i64:
+            return 0i64
+        let words = clock.ptr as *mut i64
+        return words.read() * 1000000000i64 + words.offset(1isize).read()
+
+func turn(n: Int) -> Int
+uses alloc, mem:
+    var a = core.make_u8(n)
+    a[n - 1] = 1u8
+    let first = a[0] as Int
+    drop(a)
+    return first
+
+func fill(count: Int) -> v.Vec<Item>
+uses alloc, mem:
+    var all = v.with_capacity<Item>(count)
+    for i in 0..<count:
+        v.push<Item>(all, Item(bytes: core.make_u8(24)))
+    return all
+
+// Nanoseconds for one pair, while `held` blocks of the same class live.
+func pair(count: Int, bytes: Int, held: Int) -> Int
+uses alloc, mem, io:
+    let kept = fill(held)
+    let start = now()
+    var bad = 0
+    for i in 0..<count:
+        bad += turn(bytes)
+    let spent = now() - start
+    if bad != 0 || kept.len != held:
+        return 1000000000
+    return (spent / count as i64) as Int
+
+// Nanoseconds to release this many live blocks.
+func release(count: Int) -> i64
+uses alloc, mem, io:
+    let all = fill(count)
+    let start = now()
+    drop(all)
+    return now() - start
+
+func least(count: Int) -> i64
+uses alloc, mem, io:
+    var best = release(count)
+    for i in 0..<4:
+        let next = release(count)
+        if next < best:
+            best = next
+    return best
+
+func main() -> Int
+uses alloc, mem, io:
+    if pair(400000, 32, 0) > 200:
+        return 1
+    if pair(400000, 32, 100) > 200 || pair(400000, 32, 1000) > 200 ||
+       pair(400000, 32, 10000) > 200:
+        return 2
+    if pair(20000, 8192, 0) > 2500 || pair(5000, 65536, 0) > 20000:
+        return 3
+    let few = least(10000)
+    let many = least(80000)
+    // Eight times the blocks may take twenty times as long, not sixty-four times.
+    if few <= 0i64 || many > few * 20i64 || many > 150000000i64:
+        return 4
+    return 0
