@@ -3,6 +3,7 @@ family sources
     inputs lib examples packages
     limit 60
 
+writes group:quick 100
 
 suite native_smoke
     groups native-ci
@@ -232,6 +233,7 @@ suite native_services
 suite native_reference
     groups native-ci
     limit 1800
+    arg {disk}
     pass recorded reference observations
 
 suite native_corpus
@@ -637,6 +639,7 @@ book outcomes
     groups quick
     groups self-check language
     limit 180
+    writes 4
     arg seed={seed}
 
 book imports
@@ -1219,6 +1222,10 @@ book verify_runs
 
 book verify_images
     as core
+
+book verify_writes
+    as core
+    disk its stores must be on a disk, because the core compares memory with disk
 
 book verify_git
     as core

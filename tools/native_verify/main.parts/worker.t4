@@ -31,12 +31,18 @@ func verdict_name(code: Int) -> String:
     return "incomplete"
 
 // Rows of a result file: verdict, test, milliseconds, reason, processor time in
-// milliseconds, peak memory and swap in MiB, and the identity of all inputs.
+// milliseconds, peak memory and swap in MiB, the identity of all inputs, the job, KiB
+// written to the disk, MiB of files in memory (-1: it had to use the disk), and the KiB
+// for changed files in copies of the checkout.
 func result(code: Int, row: Int, ms: Int, why: Int) -> Int
+uses io:
+    return result_row(code, names[row], ms, why)
+
+func result_row(code: Int, name: Int, ms: Int, why: Int) -> Int
 uses io:
     bin.raw(verdict_name(code))
     tab()
-    s.emit(names[row])
+    s.emit(name)
     tab()
     bin.number(ms)
     tab()
@@ -49,7 +55,30 @@ uses io:
     bin.number(used_swap)
     tab()
     s.emit(input_key)
+    tab()
+    s.emit(decimal(job_number as i64))
+    tab()
+    s.emit(decimal(used_disk))
+    tab()
+    s.emit(decimal(held_most as i64))
+    tab()
+    s.emit(decimal(used_copies))
     return bin.byte0(10)
+
+// KiB that the test cost the disk, and the estimated part for changed files in the
+// copies of the checkout.
+var used_disk: i64
+var used_copies: i64
+
+// The metadata of one changed file in a copy. No process gets the bill for it.
+const COPY_KIB: i64 = 16i64
+
+// The rows of one source file share a process, so each shows an equal part.
+func count_disk(rows: Int) -> Int
+uses io:
+    used_copies = copied as i64 * COPY_KIB / rows as i64
+    used_disk = disk_bytes() / 1024i64 / rows as i64 + used_copies
+    return copied
 
 var input_key: Int
 var tier: Int
@@ -57,14 +86,10 @@ var tier: Int
 func note_failure(message: borrow String, detail: Int) -> Int
 uses io:
     let at = bin.pos()
-    bin.raw("incomplete\t")
-    s.emit(names[worker_note - 1])
-    bin.raw("\t0\t")
-    bin.raw(message)
+    var text = lit(message)
     if detail != 0:
-        bin.raw(": ")
-        s.emit(detail)
-    bin.byte0(10)
+        text = s.join(text, ": ", detail)
+    result(INCOMPLETE, worker_note - 1, 0, text)
     publish(job_file(".res"), bin.tail(at))
     return bin.rewind(at)
 
@@ -100,10 +125,14 @@ uses io:
         files.close(turn)
     var told = false
     while true:
-        for i in 0..<machine_slots:
-            if lock(s.join(dir, "/", decimal(i as i64)), false, false) >= 0:
+        for i in 0..<(2 * machine_slots):
+            // Prefer a slot whose copy of the checkout needs few changes.
+            let own_slot = i % machine_slots
+            if i < machine_slots && !familiar(lane_path(lane_view, own_slot)):
+                continue
+            if lock(s.join(dir, "/", decimal(own_slot as i64)), false, false) >= 0:
                 lock_wait = clock.now() - begin
-                return i
+                return own_slot
         if !told && clock.now() - begin > 2000000000i64:
             told = true
             // One worker says it for the whole run.
@@ -150,6 +179,11 @@ uses io:
         else if lines.prefix(part, "{work}"):
             s.emit(work)
             i += 6
+        else if lines.prefix(part, "{disk}"):
+            // A second private directory, for the parts of a test that need a real disk.
+            disk_place = s.join(slot, "/d", decimal(worker_number as i64))
+            s.emit(disk_place)
+            i += 6
         else if lines.prefix(part, "{name}"):
             s.emit(names_only)
             i += 6
@@ -165,6 +199,7 @@ uses io:
     return s.capture(at)
 
 var names_only: Int
+var disk_place: Int
 
 func command_line(row: Int) -> Bool
 uses io:
@@ -346,6 +381,7 @@ func execute(row: Int, cwd: Int, limit: Int) -> Int
 uses io:
     var state = 0
     forget_trace()
+    watch_memory()
     open_group(job_number)
     if traced(row):
         build_filter()
@@ -368,6 +404,11 @@ uses io:
         let pid0 = start(cwd, lit("/dev/null"), log_out, log_err)
         state = finish(pid0, limit * 1000, log_out)
     leftover = stop_children()
+    if watching:
+        if state < TIMED_OUT && memory_was_full():
+            state = MOVED
+        measure_work()
+        save_weight(row, held_most)
     if close_group() != 0:
         broken("a process of the test cannot be stopped", names[row])
     return state
@@ -391,6 +432,8 @@ uses io:
         cwd = work
     let limit = field_number(row, "limit", 60)
     let status = execute(row, cwd, limit)
+    if status == MOVED:
+        return MOVED
     if status == TIMED_OUT:
         reason = numbered("timed out after ", limit, " s")
         return FAILED
@@ -528,6 +571,10 @@ uses io:
     remove_tree(-100, work, 0)
     files.close(folder(work))
     change_mode(work, 448)
+    if disk_place != 0:
+        remove_tree(-100, disk_place, 0)
+        files.close(folder(disk_place))
+        change_mode(disk_place, 448)
     return place_inputs(row, false)
 
 // place SOURCE [TARGET]: copy inputs into the private directory, which is then
@@ -597,7 +644,7 @@ uses io:
 // before and after the run, or the result describes no known state.
 func live_inputs(row: Int, code: Int) -> Int
 uses io:
-    load_index(cat(slot, "/base.index"))
+    load_index(cat(slot, "/files.index"))
     let live = files.directory(-100, s.text(checkout), false)
     for i in 0..<old_count:
         if !covers(row, old_path[i], false):
@@ -609,19 +656,59 @@ uses io:
     files.close(live)
     return code
 
+// One attempt from an empty private directory. An attempt that needs too much memory
+// says nothing about the test, so it starts again on the disk.
+func run_once(row: Int) -> Int
+uses io:
+    make_work(row)
+    let code = attempt(row)
+    if code != MOVED:
+        return settle(row, code)
+    let at = bin.pos()
+    bin.raw("note: ")
+    s.emit(names[row])
+    bin.raw(" needs more memory for its files than is free; it starts again on the disk\n")
+    flush(2, at)
+    save_weight(row, held_most * 2)
+    if settle(row, PASSED) != PASSED:
+        return FAILED
+    leave_memory(row)
+    let begin = clock.now()
+    if !prepare(row):
+        return FAILED
+    make_work(row)
+    restarted = begin
+    return settle(row, attempt(row))
+
+var restarted: i64
+
+func leave_memory(row: Int) -> Int
+uses io:
+    release_memory()
+    work = s.join(slot, "/w", decimal(worker_number as i64))
+    watching = false
+    held_most = -1
+    return work
+
+var worker_number: Int
+
 func run_single(row: Int) -> Int
 uses io:
-    let first = clock.now()
+    var first = clock.now()
     log_out = job_file(".out")
     log_err = job_file(".err")
+    disk_place = 0
     var good = 0
     var code = PASSED
     var why = 0
     if !prepare(row):
         return result(FAILED, row, 0, reason)
     for i in 0..<options.repeat:
-        make_work(row)
-        let now = settle(row, attempt(row))
+        let now = run_once(row)
+        if restarted != 0i64:
+            // The discarded attempt is no part of the time.
+            first = restarted
+            restarted = 0i64
         if now == NOT_RUN:
             code = now
             why = reason
@@ -643,23 +730,39 @@ uses io:
         // A rule wanted to skip this test. A second failure refutes the rule.
         log_out = job_file(".more.out")
         log_err = job_file(".more.err")
-        make_work(row)
-        if settle(row, attempt(row)) == FAILED:
+        if run_once(row) == FAILED:
             refute(row)
         else:
             why = s.join(why, "; ", lit("passed on the second attempt"))
+    count_disk(1)
+    let allowed = field_number(row, "writes", 0)
+    if code == PASSED && allowed != 0 && held_most >= 0 &&
+       used_disk - used_copies > allowed as i64 * 1024i64:
+        code = FAILED
+        why = s.join(numbered("wrote ", ((used_disk - used_copies) / 1024i64) as Int, ""),
+            " MiB to the disk; its limit is ", decimal(allowed as i64))
+        why = cat(why, " MiB")
     if code == PASSED && kinds[row] != GO && !has_field(row, "live"):
         record_pass(row)
     if code == PASSED && !has_field(row, "keep"):
         remove_tree(-100, work, 0)
+        if disk_place != 0:
+            remove_tree(-100, disk_place, 0)
     else:
         keep_work()
     return result(code, row, ms, why)
 
+// A kept directory must survive a restart, so it leaves the memory.
 func keep_work() -> Int
 uses io:
-    rename_to(work, job_file(".work"))
-    return 0
+    let kept = job_file(".work")
+    if disk_place != 0:
+        rename_to(disk_place, job_file(".work.disk"))
+    if claim_dir == 0 || !in_folder(work, claim_dir):
+        rename_to(work, kept)
+        return kept
+    copy_tree(work, kept, 0)
+    return kept
 
 func record_pass(row: Int) -> Int
 uses io:
@@ -720,21 +823,42 @@ uses io:
         result(SKIPPED, row, 0, known)
     return true
 
+// Choose the place of the private directory when the test may start: the reservation of
+// a test that still waits for its turn would keep others out of the memory.
+func settle_place(row: Int) -> Int
+uses io:
+    if claim_dir == 0:
+        // This value marks a test that could not have memory.
+        if !has_field(row, "disk") && !in_memory(root):
+            held_most = -1
+        return work
+    if has_field(row, "disk"):
+        return work
+    if resize_claim(known_weight(row)):
+        work = cat(claim_dir, "/w")
+        return work
+    return leave_memory(row)
+
 // The entry point after the fork.
 func work_on(job: Int, number: Int) -> Int
 uses io, link:
     let row = plan[job_from[job]]
     worker_note = row + 1
     job_number = job
+    worker_number = number
     used_cpu = 0
     used_memory = 0
     used_swap = 0
+    held_most = 0
+    copied = 0
     subreaper()
+    // The builds of the worker come first. They need little memory.
+    claim_memory(48, group_path(job))
     work = s.join(slot, "/w", decimal(number as i64))
     names_only = names[row]
     let at = bin.pos()
     let refusal = unavailable(row)
-    open_lane(view_of(row), number)
+    open_lane(view_of(row), 0)
     if refusal != 0:
         for i in job_from[job]..<job_to[job]:
             result(NOT_RUN, plan[i], 0, refusal)
@@ -746,13 +870,16 @@ uses io, link:
                 result(FAILED, row, 0, reason)
             else:
                 input_key = short_hash(product_key(row, lane_view, used_programs), 16)
-                acquire(row)
+                let own_slot = acquire(row)
                 if kinds[row] != GO && !has_field(row, "live"):
-                    sync_lane(compiler_hash != 0)
+                    open_lane(lane_view, own_slot)
+                    sync_lane(compiler_hash != 0, group_path(job))
+                settle_place(row)
                 if kinds[row] == SOURCE:
                     run_source(job)
                 else:
                     run_single(row)
     publish(job_file(".res"), bin.tail(at))
+    release_memory()
     linux.syscall1(231u64, 0u64)
     return 0

@@ -230,8 +230,9 @@ if [[ "${1:-}" == --nested ]]; then
 fi
 
 cd "$root"
-mkdir -p .cache
-work="$(mktemp -d "$root/.cache/studio-check-XXXXXXXX")"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
+work="$(mktemp -d "$base/studio-check-XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -m 700 "$work/run" "$work/tmp" "$work/compiler"
 export STUDIO_TODEX_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"

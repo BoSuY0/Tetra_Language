@@ -28,6 +28,7 @@ func file_tests(path: Int) -> Int:
 
 func source_failed(job: Int, code: Int, why: Int, ms: Int) -> Int
 uses io:
+    count_disk(job_to[job] - job_from[job])
     for i in job_from[job]..<job_to[job]:
         result(code, plan[i], ms, why)
     return code
@@ -99,6 +100,7 @@ uses io:
     if seen != count:
         reason = lit("the registry does not match the tests of this file")
         return source_failed(job, FAILED, reason, ms)
+    count_disk(count)
     for i in job_from[job]..<job_to[job]:
         report_case(d, list, plan[i])
     remove_tree(-100, work, 0)

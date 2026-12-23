@@ -27,6 +27,9 @@ var family_name: [256]Int
 var family_first: [256]Int
 var family_last: [256]Int
 var family_count: Int
+var limit_name: [16]Int
+var limit_mib: [16]Int
+var limit_count: Int
 
 func row_error(message: borrow String, at: Int) -> Int
 uses io:
@@ -102,6 +105,14 @@ uses io:
                     aside_list = path0
                 else:
                     aside_list = s.join(aside_list, " ", path0)
+            else if s.is(key, "writes"):
+                // writes SELECTOR MIB: the limit for a run of this selector.
+                var from0 = 7
+                limit_name[limit_count] = word(line, from0)
+                limit_mib[limit_count] = natural(word(line, from0))
+                if limit_count == 15 || limit_mib[limit_count] <= 0:
+                    row_error("a writes row needs a selector and a number of MiB", at)
+                limit_count += 1
             else if s.is(key, "source"):
                 row = add_test(SOURCE, value, end + 1, at)
                 programs[row] = value
@@ -134,7 +145,8 @@ uses io:
     if s.is(key, "program") && row >= 0:
         programs[row] = value
         return 0
-    if s.is(key, "limit") || s.is(key, "cost") || s.is(key, "exit"):
+    if s.is(key, "limit") || s.is(key, "cost") || s.is(key, "exit") ||
+       s.is(key, "writes"):
         if natural(value) < 0:
             return row_error("expected a number", at)
         return 0
@@ -143,7 +155,8 @@ uses io:
        s.is(key, "needs") || s.is(key, "pass") || s.is(key, "evidence") || s.is(key, "test") ||
        s.is(key, "optional") || s.is(key, "covers") || s.is(key, "tier") ||
        s.is(key, "place") || s.is(key, "private") ||
-       s.is(key, "skip") || s.is(key, "inherit") || s.is(key, "forbidden"):
+       s.is(key, "skip") || s.is(key, "inherit") || s.is(key, "forbidden") ||
+       s.is(key, "disk"):
         return 0
     return row_error("unknown field", at)
 

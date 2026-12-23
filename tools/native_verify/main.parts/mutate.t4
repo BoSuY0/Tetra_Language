@@ -100,9 +100,11 @@ const INVALID: Int = 2
 const UNTOUCHED: Int = 3
 
 // Run the tests on the changed image and interpret the rows of that run.
-func trial(tests0: Int, log: Int) -> Int
+func trial(tests0: Int, log: Int, row: Int) -> Int
 uses io:
     begin_nested("run")
+    if row >= 0 && part_of_compiler(row):
+        option("--trial")
     option("--jsonl")
     option("--no-retain-pass")
     option("--budget=24h")
@@ -175,8 +177,8 @@ uses io:
         bin.rewind(mark)
         image_digest = view_digest(0)
         retain_image()
-        let log = cat(slot, "/trial")
-        let grade = trial(tests0, log)
+        let log = cat(scratch, "/trial")
+        let grade = trial(tests0, log, row)
         unlink_at(-100, image_file(image_digest), false)
         item_hash[row] = kept
         if grade == INVALID:
@@ -269,7 +271,7 @@ uses io, link:
         bin.byte0(10)
     let tests0 = s.capture(at)
     retain_image()
-    let first = trial(tests0, cat(slot, "/trial"))
+    let first = trial(tests0, cat(scratch, "/trial"), -1)
     if first == NOTICED || first == INVALID:
         refuse("the named tests must pass before a mutation run", 0)
     let until = clock.now() + options.mutation_time as i64 * 1000000000i64

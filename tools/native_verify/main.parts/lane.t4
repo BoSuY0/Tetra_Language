@@ -1,38 +1,90 @@
 module main
 
-// A lane is one view that one test at a time may use.
+// Copies of the checkout. All checkouts share one pool below v/ and change its copies in
+// place, because a new copy costs the disk about 16 KiB of metadata per file. A test uses
+// the copy with the number of its test slot. A run builds in a copy v/baseN that it locks.
+// NAME.index describes the files, NAME.user the last checkout, and NAME.busy exists while
+// nobody knows the state: a test runs, or it changed a file, or somebody killed the run.
 var lane: Int
 var lane_view: Int
-var lane_id: Int
 
 var intruder: Int
+// Files that this process put into copies or removed.
+var copied: Int
 
 func open_lane(view: Int, number: Int) -> Int
 uses io:
     lane_view = view
     // The whole tree gets the shortest name, because tests put sockets below it.
-    lane = s.join(slot, "/v/", decimal(number as i64))
-    if view != 0:
-        lane = s.join(lane, ".", short_hash(hash(s.text(view)), 8))
+    lane = lane_path(view, number)
     return lane
 
+func lane_path(view: Int, number: Int) -> Int
+uses io:
+    let path = s.join(root, "/v/", decimal(number as i64))
+    if view == 0:
+        return path
+    return s.join(path, ".", short_hash(hash(s.text(view)), 8))
+
+// Did this checkout use the copy last? Then only its recent edits differ.
+func familiar(path: Int) -> Bool
+uses io:
+    let user = cat(path, ".user")
+    return exists(user) && starts_with(paths.bounded(user, 256), place_name())
+
+func starts_with(id: Int, head: Int) -> Bool
+uses io:
+    return find(s.text(id), s.text(head), 0) == 0
+
+// Programs are built in a tree that holds exactly the image of this run.
+func use_tree() -> Int
+uses io:
+    files.close(folder(cat(root, "/v")))
+    lane_view = 0
+    // First a copy that this checkout used, then any other, then a new one.
+    for pass in 0..<3:
+        for i in 0..<64:
+            let path = s.join(root, "/v/base", decimal(i as i64))
+            let known = exists(cat(path, ".index"))
+            if known == (pass == 2) || pass == 0 && !familiar(path):
+                continue
+            if lock(cat(path, ".lock"), false, false) >= 0:
+                lane = path
+                sync_lane(false, 0)
+                unlink_at(-100, cat(lane, ".busy"), false)
+                base = lane
+                return base
+    return broken("too many runs at once", 0)
+
 // Bring the lane to the state of the image. The stat columns of the table then
-// describe the lane, and rows outside the view have a negative size.
-func sync_lane(tools0: Bool) -> Int
+// describe the lane, and rows outside the view have a negative size. The mark stays
+// until verify_lane has seen the lane without a change.
+func sync_lane(tools0: Bool, group: Int) -> Int
 uses io:
     let index = cat(lane, ".index")
-    let clean = exists(index)
-    load_index(index)
+    let busy = cat(lane, ".busy")
     let to = folder(lane)
-    if !clean && first_entry(to):
+    load_index(index)
+    let founding = old_count == 0
+    let user = s.join(place_name(), " ", paths.bounded(lit("/proc/sys/kernel/random/boot_id"), 64))
+    let user_file = cat(lane, ".user")
+    let doubt = exists(busy) || !same_boot(user_file) || index_torn
+    if exists(busy):
+        end_group(paths.bounded(busy, 4096))
+    if founding && first_entry(to):
         remove_extras(to, 0, 0, true)
+    create_file(busy, s.text(group))
+    if doubt && !founding:
+        inspect_lane(to)
     var changes = 0
     for i in 0..<old_count:
         let now = row_of[old_path[i]] - 1
         if now < 0 || !in_view(old_path[i], lane_view):
-            unlink_at(-100, index, false)
             unlink_at(to, old_path[i], false)
+            note_gone(old_path[i])
             changes += 1
+    if changes != 0:
+        tidy_lane(to)
     for i in 0..<item_count:
         let path = item_path[i]
         let prior = old_row[path] - 1
@@ -45,17 +97,49 @@ uses io:
             item_changed[i] = old_changed[prior]
             item_inode[i] = old_inode[prior]
             continue
-        if changes == 0:
-            unlink_at(-100, index, false)
         changes += 1
         restore(to, i)
+        note_fresh(i)
     if tools0:
         place_compiler(to, lit("t"))
         place_compiler(to, lit("tetra"))
     files.close(to)
-    if changes != 0 || !clean:
-        save_index(index)
+    save_index(index, founding)
+    if !exists(user_file) || paths.bounded(user_file, 256) != user:
+        create_file(user_file, s.text(user))
+    copied += changes
     return changes
+
+// After a restart of the computer the last seconds of an earlier copy can be missing.
+func same_boot(user_file: Int) -> Bool
+uses io:
+    let boot = paths.bounded(lit("/proc/sys/kernel/random/boot_id"), 64)
+    return exists(user_file) && find(s.text(paths.bounded(user_file, 256)), s.text(boot), 0) > 0
+
+// Compare the lane with its index. A row that differs loses its hash, so the next
+// sync restores it. Return the first such path.
+func inspect_lane(to: Int) -> Int
+uses io:
+    var changed = 0
+    for i in 0..<old_count:
+        if !stat_at(to, old_path[i]) || !same_entry(i, old_kind[i]):
+            old_hash[i] = 0
+            if changed == 0:
+                changed = old_path[i]
+    tidy_lane(to)
+    return changed
+
+// Not even a directory listing may differ for the next test.
+func tidy_lane(to: Int) -> Int
+uses io:
+    let short = old_row[lit("t")]
+    let long = old_row[lit("tetra")]
+    old_row[lit("t")] = 1
+    old_row[lit("tetra")] = 1
+    remove_extras(to, 0, 0, false)
+    old_row[lit("t")] = short
+    old_row[lit("tetra")] = long
+    return 0
 
 func first_entry(dir: Int) -> Bool
 uses io:
@@ -66,7 +150,8 @@ func restore(to: Int, i: Int) -> Int
 uses io:
     let path = item_path[i]
     let source = stored(i)
-    unlink_at(to, path, false)
+    // A directory can stand where the image has a file.
+    remove_tree(to, path, 1)
     if item_kind[i] == LINK:
         make_parents(to, path)
         if !make_link(paths.bounded(source, 4096), to, path):
@@ -96,7 +181,8 @@ func place_compiler(to: Int, name: Int) -> Int
 uses io:
     if compiler_placed(to, name):
         return 0
-    unlink_at(to, name, false)
+    remove_tree(to, name, 1)
+    copied += 1
     if !clone_file(-100, compiler, to, name, 320):
         broken("cannot place the compiler", name)
     change_mode(s.join(lane, "/", name), 365)
@@ -106,28 +192,17 @@ uses io:
 // result worthless, because later steps of the test saw other bytes.
 func verify_lane() -> Int
 uses io:
-    let index = cat(lane, ".index")
-    load_index(index)
-    intruder = 0
+    load_index(cat(lane, ".index"))
     let to = folder(lane)
-    for i in 0..<old_count:
-        if !stat_at(to, old_path[i]) || !same_entry(i, old_kind[i]):
-            if intruder == 0:
-                intruder = old_path[i]
+    intruder = inspect_lane(to)
     if intruder == 0 && compiler_hash != 0 && !compiler_placed(to, lit("t")):
         intruder = lit("t")
     if intruder == 0 && compiler_hash != 0 && !compiler_placed(to, lit("tetra")):
         intruder = lit("tetra")
-    if intruder != 0:
-        // The next user of the lane builds it again.
-        unlink_at(-100, index, false)
-        return intruder
-    old_row[lit("t")] = 1
-    old_row[lit("tetra")] = 1
-    // Not even a directory listing may differ for the next test.
-    let n = remove_extras(to, 0, 0, false)
     files.close(to)
-    return 0
+    if intruder == 0:
+        unlink_at(-100, cat(lane, ".busy"), false)
+    return intruder
 
 // Remove files that no index row names. Return the number of remaining entries.
 func remove_extras(dir: Int, prefix: Int, level: Int, all: Bool) -> Int

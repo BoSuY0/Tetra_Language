@@ -402,7 +402,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-hash", help="require this SHA-256 for all native rebuilds")
     args = parser.parse_args()
-    cache = ROOT / ".cache"
+    # Under the test core TMPDIR is the private directory of this test.
+    cache = Path(os.environ.get("TMPDIR") or ROOT / ".cache")
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="native-clean-", dir=cache) as tmp:
         root = Path(tmp) / "src"

@@ -127,6 +127,7 @@ uses io:
         if only_failures && good:
             continue
         if options.jsonl:
+            used_disk = row_disk
             show_json(verdict_code(row_tag), row_name, row_ms, row_why)
             continue
         s.emit(row_tag)
@@ -140,6 +141,15 @@ uses io:
             bin.raw(", ")
             bin.number(row_memory)
             bin.raw(" MiB")
+        if row_disk > 0i64:
+            bin.raw(", wrote ")
+            megabytes(row_disk)
+        if row_held > 0:
+            bin.raw(", ")
+            bin.number(row_held)
+            bin.raw(" MiB of files in memory")
+        if row_held < 0:
+            bin.raw(", on the disk for lack of memory")
         if row_swap > 0:
             bin.raw(", swap ")
             bin.number(row_swap)
@@ -233,6 +243,11 @@ var rank_failures: [1048577]Int
 var rank_time: [1048577]i64
 var rank_repeats: [1048577]Int
 var rank_seen: [1048577]u8
+// These follow the order in which the tests appear. The array of the scheduler, which has
+// no work here, names the place of a test.
+var ranked: [65536]Int
+var rank_disk: [65536]i64
+var rank_held: [65536]Int
 
 // Tests in the order of failures found per minute, then of time spent. A repeat
 // is a run whose inputs had already passed.
@@ -253,9 +268,14 @@ uses io:
                 continue
             if rank_runs[name] == 0 && queued < 65536:
                 queue[queued] = name
+                ranked[queued] = name
+                chain_of[name] = queued
                 queued += 1
             rank_runs[name] += 1
             rank_time[name] += row_ms as i64
+            let place = chain_of[name]
+            rank_disk[place] += row_disk - row_copies
+            rank_held[place] = most(rank_held[place], row_held)
             let pair = s.join(name, " ", row_key)
             if s.is(row_tag, "fail"):
                 rank_failures[name] += 1
@@ -288,7 +308,33 @@ uses io:
         s.emit(name0)
         bin.byte0(10)
     flush(1, at)
-    return 0
+    return rank_writes()
+
+// The tests that cost the disk most in an average run, without the changed files in copies
+// of the checkout, which no test decides. The largest amount of files in
+// memory shows what a test would write without it.
+func rank_writes() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("written per run  most files in memory  test\n")
+    for shown in 0..<15:
+        var top = -1
+        for i in 0..<queued:
+            if rank_disk[i] > 0i64 && (top < 0 || average_disk(i) > average_disk(top)):
+                top = i
+        if top < 0:
+            break
+        megabytes(average_disk(top))
+        bin.raw("  ")
+        bin.number(rank_held[top])
+        bin.raw(" MiB  ")
+        s.emit(ranked[top])
+        bin.byte0(10)
+        rank_disk[top] = 0i64
+    return flush(1, at)
+
+func average_disk(i: Int) -> i64:
+    return rank_disk[i] / rank_runs[ranked[i]] as i64
 
 func better(a: Int, b: Int) -> Bool:
     let left = rank_failures[a] as i64 * (rank_time[b] + 1i64)

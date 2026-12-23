@@ -2,7 +2,7 @@ module main
 
 // The private copy. An image is a table of paths, kinds and content hashes. The
 // bytes are in the shared blob store, so one image costs only its changed files.
-// `base` is the last capture of the checkout; tests run in lanes, never in it.
+// `base` is a tree with exactly the files of the image; tests run in lanes, never in it.
 const FILES: Int = 65536
 
 var item_count: Int
@@ -32,7 +32,8 @@ var checkout: Int
 var slot: Int
 var base: Int
 var image_digest: Int
-var stage: w.Buffer
+// Short-lived files of this run: in memory if possible, otherwise the slot.
+var scratch: Int
 
 // Kinds of entries in an index.
 const PLAIN: Int = 420
@@ -49,38 +50,95 @@ func remember(i: Int, path: Int, hash0: Int, kind: Int) -> Int:
     item_inode[i] = inode()
     return i
 
+// Rows that this process changed since it read an index, and paths that left it.
+var fresh_rows: [65536]Int
+var fresh_count: Int
+var gone_paths: [65536]Int
+var gone_count: Int
+// Rows of the index file, also replaced ones. Zero: there was no usable index.
+var index_rows: Int
+// The last block of the index is cut off, so its changes are unknown.
+var index_torn: Bool
+
+// An index is a list of blocks that end with the line "end". A later row replaces an
+// earlier one, and kind 0 removes a path, so a small change needs only a small block.
 func load_index(path: Int) -> Int
 uses io:
     for i in 0..<old_count:
         old_row[old_path[i]] = 0
     old_count = 0
+    fresh_count = 0
+    gone_count = 0
+    index_rows = 0
+    index_torn = false
     var data = load(path)
     defer:
         w.close(data)
     let all = w.view(data, 0, loaded)
-    if loaded == 0 || !files.ends(all, "\nend\n"):
-        return 0
+    var size = all.len
+    while size > 0 && !files.ends(paths.slice(all, 0, size), "\nend\n"):
+        size -= 1
+    index_torn = size != all.len
     var at = 0
-    while at < all.len:
+    while at < size:
         let end = lines.end(all, at)
         let line = paths.slice(all, at, end)
         at = end + 1
         if files.equal(line, "end"):
-            break
-        if old_count == FILES:
-            return broken("too many files in the index", path)
+            continue
+        index_rows += 1
         var i = 0
-        let n = old_count
-        old_kind[n] = parsed(column(line, i)) as Int
-        old_size[n] = parsed(column(line, i))
-        old_modified[n] = parsed_wide(column(line, i))
-        old_changed[n] = parsed_wide(column(line, i))
-        old_inode[n] = parsed_wide(column(line, i))
-        old_hash[n] = s.intern(column(line, i))
-        old_path[n] = s.intern(paths.slice(line, i, line.len))
-        old_row[old_path[n]] = n + 1
-        old_count += 1
+        let kind = parsed(column(line, i)) as Int
+        let bytes = parsed(column(line, i))
+        let modified0 = parsed_wide(column(line, i))
+        let changed0 = parsed_wide(column(line, i))
+        let inode0 = parsed_wide(column(line, i))
+        let content = s.intern(column(line, i))
+        let name = s.intern(paths.slice(line, i, line.len))
+        var n = old_row[name] - 1
+        if kind == 0:
+            if n >= 0:
+                drop_row(n)
+            continue
+        if n < 0:
+            if old_count == FILES:
+                return broken("too many files in the index", path)
+            n = old_count
+            old_count += 1
+        old_kind[n] = kind
+        old_size[n] = bytes
+        old_modified[n] = modified0
+        old_changed[n] = changed0
+        old_inode[n] = inode0
+        old_hash[n] = content
+        old_path[n] = name
+        old_row[name] = n + 1
     return old_count
+
+func drop_row(n: Int) -> Int:
+    old_count -= 1
+    let last = old_count
+    old_row[old_path[n]] = 0
+    if n != last:
+        old_kind[n] = old_kind[last]
+        old_size[n] = old_size[last]
+        old_modified[n] = old_modified[last]
+        old_changed[n] = old_changed[last]
+        old_inode[n] = old_inode[last]
+        old_hash[n] = old_hash[last]
+        old_path[n] = old_path[last]
+        old_row[old_path[n]] = n + 1
+    return last
+
+func note_fresh(i: Int) -> Int:
+    fresh_rows[fresh_count] = i
+    fresh_count += 1
+    return fresh_count
+
+func note_gone(path: Int) -> Int:
+    gone_paths[gone_count] = path
+    gone_count += 1
+    return gone_count
 
 func parsed_wide(v: w.View) -> i64:
     var n = 0i64
@@ -88,29 +146,49 @@ func parsed_wide(v: w.View) -> i64:
         n = n * 10i64 + (w.view_byte(v, i) - 48) as i64
     return n
 
+func index_row(i: Int) -> Int
+uses io:
+    bin.number(item_kind[i])
+    tab()
+    bin.decimal64(item_size[i] as u64)
+    tab()
+    bin.decimal64(item_modified[i] as u64)
+    tab()
+    bin.decimal64(item_changed[i] as u64)
+    tab()
+    bin.decimal64(item_inode[i] as u64)
+    tab()
+    s.emit(item_hash[i])
+    tab()
+    s.emit(item_path[i])
+    return bin.byte0(10)
+
+// Append the changes, or write a new file if most of it would be out of date.
 // Rows with a negative size are not part of the indexed tree.
-func save_index(path: Int) -> Int
+func save_index(path: Int, whole: Bool) -> Int
 uses io:
     let at = bin.pos()
-    for i in 0..<item_count:
-        if item_size[i] < 0i64:
-            continue
-        bin.number(item_kind[i])
-        tab()
-        bin.decimal64(item_size[i] as u64)
-        tab()
-        bin.decimal64(item_modified[i] as u64)
-        tab()
-        bin.decimal64(item_changed[i] as u64)
-        tab()
-        bin.decimal64(item_inode[i] as u64)
-        tab()
-        s.emit(item_hash[i])
-        tab()
-        s.emit(item_path[i])
+    let added = fresh_count + gone_count
+    if whole || index_torn || index_rows == 0 || index_rows + added > 2 * item_count + 100:
+        for i in 0..<item_count:
+            if item_size[i] >= 0i64:
+                index_row(i)
+        bin.raw("end\n")
+        publish(path, bin.tail(at))
+        return bin.rewind(at)
+    if added == 0:
+        return 0
+    for k in 0..<gone_count:
+        bin.raw("0\t0\t0\t0\t0\t\t")
+        s.emit(gone_paths[k])
         bin.byte0(10)
+    for k in 0..<fresh_count:
+        index_row(fresh_rows[k])
     bin.raw("end\n")
-    publish(path, bin.tail(at))
+    let fd = files.open_mode(-100, s.text(path), 1025, 420)
+    if fd < 0 || !stream.send(fd, bin.tail(at)):
+        broken("cannot write", path)
+    files.close(fd)
     return bin.rewind(at)
 
 func same_entry(i: Int, kind: Int) -> Bool:
@@ -161,7 +239,7 @@ uses io:
 // The names of all tracked and new files, separated by zero bytes.
 func list_checkout() -> Int
 uses io:
-    let names0 = cat(slot, "/names")
+    let names0 = cat(scratch, "/names")
     if exists(cat(checkout, "/.git")) && exists(lit("/usr/bin/git")):
         begin_command()
         option("/usr/bin/git")
@@ -172,7 +250,7 @@ uses io:
         env("PATH", lit("/usr/bin:/bin"))
         env("GIT_OPTIONAL_LOCKS", lit("0"))
         env("HOME", setting("HOME"))
-        let pid = start(checkout, lit("/dev/null"), names0, cat(slot, "/names.err"))
+        let pid = start(checkout, lit("/dev/null"), names0, cat(scratch, "/names.err"))
         if finish(pid, 30000, 0) == 0:
             return names0
     let out = files.open_mode(-100, s.text(names0), 577, 384)
@@ -191,23 +269,18 @@ uses io:
     files.close(fd)
     return id
 
-// Copy one changed file and hash the copy, so later edits cannot reach a test.
-func capture_file(live: Int, copy: Int, path: Int, kind: Int) -> Int
+// Store the content of one changed file. The hash describes the stored copy, so later
+// edits of the file cannot reach a test.
+func capture_file(live: Int, path: Int, kind: Int) -> Int
 uses io:
     if kind == LINK:
-        let target = link_target(live, path)
-        make_parents(copy, path)
-        unlink_at(copy, path, false)
-        if !make_link(target, copy, path):
-            broken("cannot copy link", path)
-        return store_text(s.text(target))
-    unlink_at(copy, path, false)
-    if !clone_file(live, path, copy, path, kind):
-        broken("cannot copy", path)
-    let id = measured(copy, path)
+        return store_text(s.text(link_target(live, path)))
+    let id = measured(live, path)
     if id == 0:
-        broken("cannot read the copy of", path)
-    return store_file(copy, path, id)
+        broken("cannot read", path)
+    if exists(blob(id)):
+        return id
+    return store_file(live, path)
 
 func capture_checkout() -> Int
 uses io:
@@ -219,7 +292,7 @@ uses io:
         add_ignored(lit(".codegraph"), out)
         add_ignored(lit(".codegraph-tool"), out)
         files.close(out)
-    return capture(checkout, names0)
+    return capture(checkout, names0, slot)
 
 func add_ignored(path: Int, out: Int) -> Int
 uses io:
@@ -229,17 +302,23 @@ uses io:
     walk_checkout(dir, path, 1, out)
     return files.close(dir)
 
-// Copy the named files of a tree that others may edit at any time.
-func capture(from: Int, names0: Int) -> Int
+// Take the state of the named files of a tree that others may edit at any time. The index
+// in the home directory saves reading files that did not change.
+func capture(from: Int, names0: Int, home: Int) -> Int
 uses io:
     let live = files.directory(-100, s.text(from), false)
-    let copy = folder(base)
-    let index = cat(base, ".index")
-    load_index(index)
+    let index = cat(home, "/files.index")
+    let known = exists(index)
+    // A stored file can have left since the index was written.
+    let trusted = modified_of(index) > modified_of(cat(root, "/cleaned"))
+    if known:
+        load_index(index)
+    else:
+        // The first slot of this checkout has read these files already.
+        load_index(s.join(root, "/", s.join(place_name(), "", lit("/0/files.index"))))
     var data = load(names0)
     let size = loaded
     var at = 0
-    var changes = 0
     item_count = 0
     while at < size:
         var end = at
@@ -259,28 +338,20 @@ uses io:
         item_count += 1
         row_of[path] = row + 1
         let prior = old_row[path] - 1
-        if prior >= 0 && same_entry(prior, kind):
+        if prior >= 0 && same_entry(prior, kind) && (trusted || exists(blob(old_hash[prior]))):
             item_hash[row] = old_hash[prior]
         else:
-            if changes == 0:
-                // An interrupted copy must not look like a finished one.
-                unlink_at(-100, index, false)
-            changes += 1
-            item_hash[row] = capture_file(live, copy, path, kind)
+            item_hash[row] = capture_file(live, path, kind)
+            note_fresh(row)
     w.close(data)
     for i in 0..<old_count:
         if row_of[old_path[i]] == 0:
-            if changes == 0:
-                unlink_at(-100, index, false)
-            changes += 1
-            unlink_at(copy, old_path[i], false)
+            note_gone(old_path[i])
     sort_items()
-    if changes != 0:
-        save_index(index)
+    save_index(index, !known || !trusted)
     files.close(live)
-    files.close(copy)
     image_digest = view_digest(0)
-    return changes
+    return fresh_count + gone_count
 
 func sift(root: Int, n: Int) -> Int
 uses io:

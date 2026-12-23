@@ -44,6 +44,14 @@ func parsed(data: w.View) -> i64:
         n = n * 10i64 + c as i64
     return n
 
+// A column of a result row. Rows of an older core lack the last ones.
+func signed(v: w.View) -> i64:
+    if v.len == 0:
+        return 0i64
+    if w.view_byte(v, 0) == 45:
+        return 0i64 - parsed(paths.slice(v, 1, v.len))
+    return parsed(v)
+
 func natural(id: Int) -> Int
 uses io:
     let n = parsed(s.text(id))

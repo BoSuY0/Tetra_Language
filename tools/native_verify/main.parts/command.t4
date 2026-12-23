@@ -53,6 +53,8 @@ uses io:
         options.retain_pass = true
     else if s.is(id, "--no-retain-pass"):
         options.drop_pass = true
+    else if s.is(id, "--trial"):
+        options.trial = true
     else if s.is(id, "--no-record"):
         options.untraced = true
     else if s.is(id, "--graph-inputs"):
@@ -149,7 +151,13 @@ uses io:
         slot = s.join(home, "/", decimal(i as i64))
         files.close(folder(slot))
         if lock(cat(slot, "/lock"), false, false) >= 0:
-            base = cat(slot, "/base")
+            sweep_slot(slot)
+            open_memory()
+            start_janitor()
+            scratch = slot
+            if claim_memory(96, 0):
+                scratch = cat(claim_dir, "/s")
+                make_private(scratch)
             return i
     return broken("too many runs of this checkout at once", 0)
 
@@ -182,6 +190,7 @@ uses io:
         capture_checkout()
         if options.own != 0:
             load_image(green_image(), options.own)
+    use_tree()
     source_digests()
     host_identity()
     load_rules()
@@ -247,6 +256,8 @@ uses io, link:
         return code
     let hidden = worker_signals()
     let ended = supervise(begin, asked, hidden)
+    release_memory()
+    sweep_memory()
     after_answer()
     return ended
 
@@ -347,6 +358,7 @@ uses io:
 func supervise(begin: i64, asked: Int, held: Int) -> Int
 uses io, link:
     let signals = signal_file(STOPS)
+    front_kib = disk_bytes() / 1024i64
     let pid = fork()
     if pid == 0:
         files.close(held)
@@ -428,8 +440,16 @@ func verdict_of_run() -> Int:
         return 2
     return 0
 
+func written_by(name: Int) -> i64
+uses io:
+    let path = run_file(name, "written")
+    if !exists(path):
+        return -1i64
+    return parsed(s.text(paths.bounded(path, 64)))
+
 func summary(name: Int, ms: Int) -> Int
 uses io:
+    let written = written_by(name)
     let at = bin.pos()
     if options.jsonl:
         bin.raw("{\"event\":\"end\",\"run\":")
@@ -443,6 +463,9 @@ uses io:
         bin.number(verdict_of_run())
         bin.raw(",\"ms\":")
         bin.number(ms)
+        if written >= 0i64:
+            bin.raw(",\"written_kib\":")
+            bin.decimal64(written as u64)
         bin.raw("}\n")
         return flush(1, at)
     bin.raw("run ")
@@ -458,6 +481,9 @@ uses io:
         bin.raw("no tests")
     bin.raw(" in ")
     milliseconds(ms)
+    if written >= 0i64:
+        bin.raw(", wrote ")
+        megabytes(written)
     bin.byte0(10)
     if tally[FAILED] > 1:
         bin.raw("all failures: scripts/dev/verify show ")
@@ -465,8 +491,66 @@ uses io:
         bin.raw(" --failures\n")
     return flush(1, at)
 
+// What the front process wrote before it started the engine.
+var front_kib: i64
+var run_copies: i64
+// A test had to use the disk, because the memory did not suffice.
+var left_memory: Bool
+
+// KiB that this run cost the disk until now. A process that a test hid from the core,
+// for example a service of the system, is not in it.
+func run_kib() -> i64
+uses io:
+    return front_kib + disk_bytes() / 1024i64 + run_copies + copied as i64 * COPY_KIB
+
+// `writes SELECTOR MIB` in the table limits a run of exactly this selector. Changed files
+// in the copies of the checkout do not count: their number depends on the last edits.
+func check_writes(total: i64) -> Int
+uses io:
+    if selector_count != 1 || options.image != 0 || options.commit != 0:
+        return 0
+    for i in 0..<limit_count:
+        if limit_name[i] != selectors[0]:
+            continue
+        let used = (total - run_copies - copied as i64 * COPY_KIB) / 1024i64
+        if used <= limit_mib[i] as i64:
+            return 0
+        var why = s.join(decimal(used), " MiB written to the disk; the limit is ", decimal(
+            limit_mib[i] as i64))
+        why = cat(why, " MiB")
+        if left_memory || memory_root == 0:
+            let at = bin.pos()
+            bin.raw("note: ")
+            s.emit(why)
+            bin.raw(". The limit does not apply, because a test had no room in memory\n")
+            flush(2, at)
+            return 0
+        used_cpu = 0
+        used_memory = 0
+        used_swap = 0
+        input_key = 0
+        held_most = 0
+        used_disk = total
+        job_number = -1
+        standing = lit("show RUN and rank name the tests that write most")
+        tally[FAILED] += 1
+        return hold_result(FAILED, selectors[0], 0, why, standing) + 1
+    return 0
+
+func megabytes(kib: i64) -> Int
+uses io:
+    let tenths = kib * 1024i64 / 100000i64
+    bin.decimal64((tenths / 10i64) as u64)
+    bin.byte0(46)
+    bin.decimal64((tenths % 10i64) as u64)
+    return bin.raw(" MB")
+
 func conclude(begin: i64, asked: Int) -> Int
 uses io:
+    let total = run_kib()
+    check_writes(total)
+    flush_results()
+    publish(cat(run_dir, "/written"), s.text(decimal(total)))
     let code = verdict_of_run()
     summary(run_name, elapsed(begin))
     if code == 0 && options.drop_pass && new_image:

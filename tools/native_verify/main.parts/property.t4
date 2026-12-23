@@ -21,7 +21,7 @@ uses io:
     arg(exe)
     for i in 0..<draw_count:
         arg(decimal(draws[i] as i64))
-    let log = cat(slot, "/property.out")
+    let log = cat(scratch, "/property.out")
     let status = finish(start(base, lit("/dev/null"), log, cat(log, ".err")), 10000, 0)
     property_runs += 1
     if status == 0:

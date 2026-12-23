@@ -117,7 +117,8 @@ uses io:
 func note_host(path: Int, bits: Int) -> Int
 uses io:
     if in_folder(path, root) || in_folder(path, lit("/proc")) || in_folder(path, lit("/sys")) ||
-       in_folder(path, lit("/dev")) || in_folder(path, work):
+       in_folder(path, lit("/dev")) && !in_folder(path, lit("/dev/shm")) ||
+       in_folder(path, work) || claim_dir != 0 && in_folder(path, claim_dir):
         return 0
     let id = host_identity_of(path)
     if id == 0:

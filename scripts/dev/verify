@@ -35,18 +35,34 @@ build() {
 }
 
 if ! current; then
-  work="$(mktemp -d "$store/core/new.XXXXXXXX")"
+  # Build in memory. If that fails, for example without space, the disk decides.
+  places=(/dev/shm "$store/core")
+  [[ ${TETRA_VERIFY_RAM:-} != off ]] || places=("$store/core")
+  work=""
+  status=2
   trap 'rm -rf -- "$work"' EXIT
-  set +e
-  (set -e; build "$work") 2> "$work/log"
-  status=$?
-  set -e
+  for place in "${places[@]}"; do
+    [[ -z $work ]] || rm -rf -- "$work"
+    # What a killed build left.
+    find "$place" -maxdepth 1 -name 'tetra-core.*' -user "$UID" -mmin +60 \
+      -exec rm -rf -- {} + 2> /dev/null || true
+    work="$(mktemp -d "$place/tetra-core.XXXXXXXX" 2> /dev/null)" || continue
+    set +e
+    (set -e; build "$work") 2> "$work/log"
+    status=$?
+    set -e
+    (( status != 0 )) || break
+  done
   if (( status == 0 )); then
     mkdir -p "$link"
-    for name in verify listing sums; do mv -fT -- "$work/$name" "$link/$name"; done
+    # The sums come last, so an interrupted copy does not count as a core.
+    for name in verify listing sums; do
+      cp -- "$work/$name" "$link/$name.$$"
+      mv -fT -- "$link/$name.$$" "$link/$name"
+    done
   else
     echo "verify: the core does not build from this checkout; using the last good core" >&2
-    head -n 5 "$work/log" >&2
+    head -n 5 "$work/log" >&2 || true
     if [[ ! -x $binary ]]; then
       binary="$(ls -t "$store"/core/*/verify 2> /dev/null | head -n 1 || true)"
       [[ -n $binary ]] || { echo "verify: no earlier core exists" >&2; exit 2; }

@@ -1,5 +1,6 @@
 // Replay recorded public observations of the reference test sources. Books
 // hold inputs, actions and assertions as data; no reference source is read.
+// Usage: native_reference COMPILER PRIVATE_DIR DISK_DIR
 module native_reference
 
 import backend_tool as t
@@ -53,6 +54,7 @@ uses io, link:
     t.path(cmd, t.path_in("reference_replay"))
     t.path(cmd, index)
     t.path(cmd, t.numeric(lane))
+    t.path(cmd, t.parameter(2))
     return proc.spawn_group(cmd, proc.PIPE_STDOUT)
 
 func number(text: Int, label: borrow String) -> Int
@@ -109,7 +111,7 @@ uses io:
 
 func main() -> Int
 uses io, link:
-    t.open("reference", 2)
+    t.open("reference", 3)
     defer:
         t.close()
     let index = paths.absolute(s.literal("testdata/selfhost/reference/index.entries"))
