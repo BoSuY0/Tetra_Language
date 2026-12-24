@@ -85,7 +85,7 @@ pub func reborrow(ty: Int) -> Int:
     if sym.slice(ty) && sources & (INPUT | PARAMETER) == INPUT:
         sources = sources | LOCAL_LOAN
     sources = sources | LENT
-    return borrow()
+    return borrow ()
 
 pub func explicit_borrow() -> Bool:
     return sources & loans.BORROWED != 0
@@ -414,6 +414,8 @@ uses io:
 pub func read(id: Int) -> Int
 uses io:
     lend(id, lex.at() - 1)
+    if !lex.eq(lex.at(), "("):
+        escapes(id)
     let ty = sym.typ(id)
     if sym.ordinal(id) != 0:
         sources = sources | loans.BORROWED | GLOBAL
@@ -679,6 +681,16 @@ uses io:
         i += 1
     return id
 
+// A String that a destructor moves out of its value.
+pub func claim_field(name: Int) -> Bool
+uses io:
+    if moved == 256:
+        lex.error(name, "too many moved destructor fields")
+        return false
+    moved_fields[moved] = name
+    moved += 1
+    return true
+
 func transfer_field(name: Int, stop: Int) -> Int
 uses io:
     if sources >> INPUT_SHIFT != 1 || inputs[0] != 65537 ||
@@ -725,8 +737,11 @@ uses io:
         return 0
     places.complete(id, name)
     moved_out(id, 0)
+    let lent = carried
     restore(0)
     if places.payload_base(id) != 0:
+        // The matched value can have the list from somebody else on one path.
+        carried = lent
         extract(ty)
     cleanup.transfer(id)
     return sym.consume(id, name)
@@ -1075,6 +1090,13 @@ func value_source(ty: Int) -> Bool:
 // The environment keeps a captured String. The caller gets a copy of it.
 pub func detach_capture(ty: Int) -> Bool
 uses io:
+    if ty == 3 && !sym.borrowed_result(sym.current()) && sources & loans.BORROWED == 0 &&
+       lent_by_global(0):
+        ir.emit(ir.STRING_COPY, 3, 0)
+        leases.set(0)
+        restore(0)
+        text_copy()
+        return true
     if ty != 3 || sym.borrowed_result(sym.current()) || sources & PARAMETER == 0 ||
        sources & loans.BORROWED != 0 || sources >> INPUT_SHIFT == 0:
         return false

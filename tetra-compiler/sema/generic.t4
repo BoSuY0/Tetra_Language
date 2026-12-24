@@ -161,6 +161,13 @@ uses io:
 pub func register(ty: Int, id: Int, protocol_id: Int) -> Int
 uses io:
     if enclosing != 0:
+        if protocol_id == -1:
+            var made = origins[ty - 32]
+            sym.declare_drop(made)
+            made = head[made] as Int
+            while made != 0:
+                sym.declare_drop(made)
+                made = chain[made] as Int
         if extensions >= 8192:
             return lex.error(sym.token(id), "generic extension limit")
         receivers[extensions] = origins[ty - 32]
@@ -300,6 +307,25 @@ uses io:
     if !drop_enabled || !sym.record(ty):
         return 0
     return methods.destructor(prepare(ty))
+
+// Whether a value of this type, or a part inside of it, has a destructor. A
+// list and a closure end their contents on their own.
+pub func destroys(ty: Int) -> Bool
+uses io:
+    return drop_enabled && part_destroys(ty, 0)
+
+func part_destroys(ty: Int, depth: Int) -> Bool
+uses io:
+    if !sym.record(ty) || depth > 32:
+        return false
+    if destructor(ty) != 0:
+        return true
+    if sym.fixed(ty) || sym.overlay(ty - 32):
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if part_destroys(sym.argtype(ty - 32, i), depth + 1):
+            return true
+    return false
 
 pub func accepts(id: Int, ty: Int) -> Bool
 uses io:
@@ -707,6 +733,8 @@ uses io:
     chain[id] = head[source]
     head[source] = id as u16
     origins[id] = source
+    if sym.drops(source + 32, 0):
+        sym.declare_drop(id)
     bindings[used_bindings] = n
     offsets[id] = used_bindings + 1
     used_bindings += n + 1

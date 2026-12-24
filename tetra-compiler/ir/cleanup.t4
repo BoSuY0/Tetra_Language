@@ -28,6 +28,14 @@ uses io:
             ir.emit(ir.SAVE, flag, 0)
     return id
 
+// The same for each part with a destructor.
+pub func arm_parts(flags: Int, count: Int, live: Int) -> Int
+uses io:
+    for i in 0..<count:
+        ir.emit(ir.IMM, live, 2)
+        ir.emit(ir.SAVE, flags + i * 8, ir.PART_FLAG)
+    return count
+
 // A call can return the text of its argument. Settle the flag once all
 // producers are known.
 pub func adopt(id: Int) -> Int
@@ -35,6 +43,11 @@ uses io:
     ir.emit(ir.IMM, 1, ir.ADOPT)
     ir.emit(ir.SAVE, places.guard_slot(id), 0)
     return id
+
+// The lists of this binding belong to somebody else from now on.
+pub func forget_lists(id: Int) -> Int
+uses io:
+    return arm_parts(places.list_flags(id), places.flagged_lists(id), 0)
 
 pub func transfer(id: Int) -> Int
 uses io:
@@ -52,7 +65,9 @@ uses io:
             ir.emit(ir.LOCAL, base, ir.HANDOFF)
             ir.emit(ir.IMM, 0, 0)
             ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
-    return arm(id, 0)
+    arm(id, 0)
+    forget_lists(id)
+    return arm_parts(places.part_flag(id), places.part_count(id), 0)
 
 // Clear the descriptors of slices and text at this place of a record. Its
 // closures have a share of their own on each side.

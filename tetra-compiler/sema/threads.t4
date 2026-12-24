@@ -132,8 +132,8 @@ uses io:
             let tag = ir.op(pc)
             if tag == ir.CHANNEL_OPEN:
                 return lex.ownership(sym.token(id), "only the scope owner may register a channel")
-            if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY && ir.aux(pc) == 0 ||
-               tag == ir.ROW_BASE:
+            if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ROW_BASE ||
+               tag == ir.ARRAY && (ir.aux(pc) == 0 || ir.aux(pc) == ir.PART_END):
                 return lex.ownership(sym.token(id),
                     "thread accesses shared mutable global storage")
             if tag == ir.DYNAMIC && ir.arg(pc) == 0 || tag == ir.C_INDIRECT || tag == ir.INVOKE:

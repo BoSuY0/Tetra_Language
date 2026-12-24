@@ -32,6 +32,10 @@ uses io:
 pub func waiting(i: Int) -> Bool:
     return i >= 0 && ir.op(i) == ir.LOCAL && ir.aux(i) == ir.PENDING
 
+// A list taken out of an unnamed record. The record can have it from an argument.
+pub func taken_part(i: Int) -> Bool:
+    return i > 0 && ir.op(i) == ir.FIELD && ir.aux(i) == 0 && waiting(i - 1)
+
 // A slot whose fields the ownership pass proves one by one needs no flag. A
 // callee can also hand out storage of an argument in the other records.
 func proved(ty: Int) -> Bool:
@@ -62,6 +66,8 @@ uses io:
         return offset
     if !sym.record(ty):
         return fields(slot, ty, offset, mode, 0)
+    if gen.destructor(ty) != 0:
+        return offset
     for i in 0..<sym.size(ty - 32):
         rest(slot, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), mode, from, stop)
     return offset
@@ -87,17 +93,22 @@ pub func hold(ty: Int, before: u64) -> Bool
 uses io:
     if !unnamed(ty, before):
         return false
-    return hold_under(ty, 0)
+    return hold_under(ty, 0, before)
 
-func hold_under(ty: Int, callee: Int) -> Bool
+func hold_under(ty: Int, callee: Int, before: u64) -> Bool
 uses io:
     let slot = park(ty, callee)
+    let flag = parked_flag
+    var flags = 0
+    if callee == 0:
+        flags = flag_unnamed(slot, ty, flag, 0, 0, before)
     ir.emit(ir.LOCAL, slot, ir.PENDING)
     let first = ir.pc()
     // A result that hands out the storage of the argument has its own share of the closures.
     if callee != 0 && sym.record(ty) && views.callable(ty, 0):
         retire_callbacks(slot, ty, 0, 0)
-    release_rest(slot, parked_flag, ty, 0, 0)
+    release_rest(slot, flag, ty, 0, 0)
+    release_flagged(slot, ty, flags)
     cleanup.loan(first)
     return true
 
@@ -110,8 +121,8 @@ uses io:
         return false
     let part = sym.argtype(ty - 32, field)
     if views.plain_result(part):
-        return hold_under(ty, 0)
-    if leaves(part, 0) <= 0:
+        return hold_under(ty, 0, before)
+    if leaves(part, 0) <= 0 && !gen.destroys(part):
         return false
     let slot = park(ty, 0)
     let from = sym.offset(ty - 32, field)
@@ -145,7 +156,7 @@ uses io:
         if mode == 0 && !views.returns_record(result):
             return 0
         callee = id
-    if hold_under(ty, callee):
+    if hold_under(ty, callee, before):
         return 1
     return 0
 
@@ -188,7 +199,7 @@ func shared(ty: Int, depth: Int, arrays: Bool) -> Bool
 uses io:
     if sym.integer(ty):
         return false
-    if gen.destructor(ty) != 0 || arrays && (sym.fixed(ty) || reusable(ty, 32)):
+    if arrays && (gen.destructor(ty) != 0 || sym.fixed(ty) || reusable(ty, 32)):
         return true
     if !sym.record(ty) || depth > 32:
         return false
@@ -229,10 +240,28 @@ uses io:
     ir.emit(ir.SAVE, sym.value(id), 0)
     needed = true
     let flag = sym.reserve(8)
-    let arm = ir.emit(ir.IMM, 1, proof)
+    var arm = ir.emit(ir.IMM, 1, proof)
     ir.emit(ir.SAVE, flag, 0)
+    var flags = 0
+    if proof == ir.ADOPT && flaggable(ty):
+        // Something that can outlive the owner closes the gate for all flags.
+        let gate = sym.reserve(8)
+        let open = ir.pc()
+        ir.emit(ir.IMM, 1, 2)
+        ir.emit(ir.SAVE, gate, 0)
+        flags = flag_unnamed(sym.value(id), ty, flag, gate, id, 0)
+        if flags == 0:
+            ir.rewind(open)
+        else:
+            arm = open
+            ir.emit(ir.LOCAL, gate, 0)
+            let skip = ir.emit(ir.TRUE, 0, 0)
+            ir.emit(ir.IMM, 0, 2)
+            ir.emit(ir.SAVE, flag, 0)
+            ir.patch(skip, ir.pc())
     let first = ir.pc()
     release_rest(sym.value(id), flag, ty, 0, 0)
+    release_flagged(sym.value(id), ty, flags)
     views.shelter(id, arm)
     return first
 
@@ -267,7 +296,9 @@ uses io:
             ir.emit(ir.FIELD, sym.offset(ty - 32, i), sym.returned(part))
             let id = sym.slot(t, part, false, 0)
             cleanup.view(own(id, part, 2))
-    return ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    // The fields of a new record have taken their share of each closure.
+    return join()
 
 // The expression is over. A plain result ends the owners of its views.
 pub func end_views(mark: Int, ty: Int) -> Int
@@ -296,13 +327,19 @@ uses io:
     ir.detail(field - 1, 0)
     return false
 
+func replaceable(id: Int, ty: Int) -> Bool
+uses io:
+    let whole = sym.typ(id)
+    return supported() && sym.ordinal(id) == 0 && sym.kind(id) == 2 &&
+        (sym.record(whole) || sym.callable(whole)) && sym.size(id) == 0 &&
+        leaves(whole, 0) > 0 && leaves(ty, 0) > 0 &&
+        sym.island_fields(whole) == 0
+
 // The old value of a plain global record. Any local can still name it, so the
 // release stays only if the ownership pass finds no such name.
 func replace_global(id: Int, ty: Int, offset: Int) -> Int
 uses io:
-    let whole = sym.typ(id)
-    if !supported() || !sym.record(whole) || sym.size(id) != 0 || leaves(whole, 0) <= 0 ||
-       leaves(ty, 0) <= 0 || sym.island_fields(whole) != 0 || slots.contains(whole, 0):
+    if !replaceable(id, ty):
         return id
     needed = true
     ir.emit(ir.IMM, id, ir.GLOBAL_OWNER)

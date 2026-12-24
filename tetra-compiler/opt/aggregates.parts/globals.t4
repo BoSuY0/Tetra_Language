@@ -14,7 +14,7 @@ uses io:
     if op == ir.CALL:
         return column.read(writers, ir.arg(k)) != 0
     return op == ir.DYNAMIC && column.read(writers, 0) != 0 || op == ir.AWAIT_TURN ||
-        op == ir.INVOKE || op == ir.FOREIGN || op == ir.C_INDIRECT
+        op == ir.INVOKE || op == ir.SWITCH || op == ir.FOREIGN || op == ir.C_INDIRECT
 
 // The functions that assign to a global String have a list of their own.
 var text_writers: ptr
@@ -86,6 +86,10 @@ uses io:
             if item > 0 && views.plain_result(item):
                 return true
             break
+    // The copy of a value that nothing replaces while it is in use has left a hole.
+    while last + 1 < limit && ir.op(last + 1) == 0 && ir.arg(last + 1) != ir.ENCLOSE &&
+       !stack.targeted(last + 1):
+        last += 1
     if last + 1 >= limit || stack.targeted(last + 1):
         return false
     if ir.op(last + 1) == ir.TAG:
@@ -128,11 +132,82 @@ uses io:
     let item = part(ty, ir.arg(k))
     return item > 0 && views.plain_result(item)
 
+// Whether nobody else owns this word of a new value. A record that a call returns has
+// the same owner as in a local: the one who gets it.
+func given_word(head: Int, last: Int, word: Int, depth: Int) -> Bool
+uses io:
+    if fresh_word(head, last, word, 0):
+        return true
+    let at = previous(last, head)
+    if at <= head || stack.targeted(at) || depth > 8:
+        return false
+    if ir.op(at) == ir.COPY:
+        return given_word(head, at - 1, word, depth + 1)
+    if ir.op(at) == ir.CALL:
+        return given_result(ir.arg(at), word, depth + 1)
+    if ir.op(at) == ir.LOCAL && ir.arg(at) < 0:
+        // An operand waits in a slot for the others.
+        var from = 0
+        for i in head + 1..<end(head):
+            if ir.arg(i) != ir.arg(at) || i == at || ir.op(i) == ir.IMM:
+                continue
+            if ir.op(i) != ir.SAVE || from != 0 || i > at || stack.targeted(i):
+                return false
+            from = i
+        return from != 0 && given_word(head, from - 1, word, depth + 1)
+    if ir.op(at) != ir.RECORD:
+        return false
+    let made = ir.aux(at)
+    let base = stack.height(at) - sym.size(made)
+    for field in 0..<sym.size(made):
+        let ty = sym.argtype(made, field)
+        let first = word - sym.offset(made, field)
+        if sym.record(ty) && first >= 0 && first < sym.returned(ty):
+            return given_word(head, input(at, base, field, head), first, depth + 1)
+    return false
+
+func given_result(id: Int, word: Int, depth: Int) -> Bool
+uses io:
+    if !sym.record(sym.typ(id)) || sym.borrowed_result(id):
+        return false
+    if !members.unflagged(sym.typ(id)):
+        return !lends(id, true)
+    // Such a record has no flag that a function could check before it returns one.
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    var seen = false
+    for i in head + 1..<end(head):
+        if ir.op(i) == ir.RET:
+            let stop = ir.aux(i)
+            if stop <= head || stop > i || stack.targeted(stop) ||
+               !given_word(head, stop - 1, word, depth):
+                return false
+            seen = true
+    return seen
+
+// The old value ends its parts between the new value and this marker.
+func new_value(head: Int, marker: Int) -> Int:
+    let height = stack.height(marker)
+    for i in head + 1..<marker:
+        if ir.op(i) == ir.ARRAY && ir.aux(i) == ir.PART_END && stack.height(i) == height &&
+           ends_before(i, marker, height):
+            return i - 1
+    return marker - 1
+
+func ends_before(first: Int, marker: Int, height: Int) -> Bool:
+    for i in first + 1..<marker:
+        if stack.height(i) < height || ir.op(i) == ir.RET || ir.op(i) == ir.SETFIELD:
+            return false
+    return true
+
 func owned_global(id: Int) -> Bool
 uses io:
     let ty = sym.typ(id)
     let first = sym.value(id)
-    let words = sym.returned(ty)
+    var words = 1
+    if sym.record(ty):
+        words = sym.returned(ty)
     var head = 0
     var fine = true
     for i in 0..<ir.pc():
@@ -140,7 +215,11 @@ uses io:
             head = i
         if ir.op(i) == ir.THREAD || ir.op(i) == ir.C_ENTRY:
             return false
-        if marked(i) && ir.arg(i) == id:
+        if marked(i) && ir.arg(i) == id && sym.callable(ty):
+            // Its share belongs to the closure, so there is nothing to prove here.
+            if ir.op(ir.arg(i + 1)) != ir.STORE || ir.arg(ir.arg(i + 1)) != first:
+                return false
+        else if marked(i) && ir.arg(i) == id:
             let base = store_base(head, i)
             let store = ir.arg(i + 1)
             if base <= head || ir.op(base) != ir.ARRAY || ir.arg(base) != first ||
@@ -155,8 +234,10 @@ uses io:
             if sym.record(item):
                 width = sym.returned(item)
             for word in 0..<width:
-                if members.leaves(part(ty, ir.arg(store) + word), 0) > 0 &&
-                   !fresh_word(head, i - 1, word, 0):
+                // A closure counts its owners at run time.
+                let single = leaf(ty, ir.arg(store) + word, 0)
+                if !sym.callable(single) && members.leaves(single, 0) > 0 &&
+                   !given_word(head, new_value(head, i), word, 0):
                     return false
             ir.detail(base, STORE_BASE)
     head = 0
@@ -170,8 +251,17 @@ uses io:
         else if i > 1 && marked(i - 2):
             // This is the release itself.
             continue
+        else if ir.op(i) == ir.ARRAY && ir.aux(i) == ir.PART_END:
+            // The destructors of the parts run here.
+            continue
+        else if sym.callable(ty):
+            // The first value is the address of a function.
+            fine = fine && (ir.op(i) == ir.GLOBAL && taken_at_once(i + 1) ||
+                ir.op(i) == ir.ARRAY && changed_closures(i, end(head), stack.height(i) + 1, ty) ||
+                ir.op(i) == ir.STORE && (ir.op(i - 1) == ir.FUNCTION && !stack.targeted(i) ||
+                i > 5 && marked(i - 5) && ir.arg(i - 5) == id))
         else if ir.op(i) != ir.ARRAY || ir.arg(i) != first ||
-           !brief(head, i, ty) && !plain_store(head, i, ty):
+           !brief(head, i, ty) && !plain_store(head, i, ty) && !held(head, i, id, 0, 0):
             fine = false
     return fine
 
@@ -184,9 +274,10 @@ uses io:
             found = true
             break
     if !found:
-        return 0
+        return end_holds()
     writers = column.reserve(65536)
     find_writers()
+    find_lenders()
     // Program text needs no owner here. The release skips it.
     image_text = true
     forget()
@@ -197,15 +288,22 @@ uses io:
         var decision = ir.GLOBAL_KEPT
         if owned_global(id):
             decision = ir.GLOBAL_OWNED
+            remember_owned(id)
         for k in 0..<ir.pc():
             if ir.op(k) == ir.ARRAY && ir.aux(k) == STORE_BASE:
                 ir.detail(k, 0)
             if marked(k) && ir.arg(k) == id:
                 ir.detail(k, decision)
     for i in 0..<ir.pc():
+        if marked(i) && ir.aux(i) == ir.GLOBAL_OWNED:
+            count_closures(i)
+    end_holds()
+    for i in 0..<ir.pc():
         if marked(i):
             ir.patch(i, ir.aux(i) - ir.GLOBAL_KEPT)
             ir.detail(i, 2)
+            if ir.arg(i) == 0 && ir.op(ir.arg(i + 1)) == ir.STORE:
+                stack.remove(i, i + 5)
     image_text = false
     return forget()
 

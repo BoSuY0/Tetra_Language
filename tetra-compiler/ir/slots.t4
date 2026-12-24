@@ -90,6 +90,7 @@ uses io:
     if !sym.local_name(t):
         if storing && lex.kind(t) == 1:
             let global = sym.lookup(sym.owner(sym.current()), t)
+            views.stored_at(global, t)
             if sym.ordinal(global) != 0:
                 return roots.use(global, t, true)
         if moving || storing:

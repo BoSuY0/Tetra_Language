@@ -1,0 +1,486 @@
+// A new record can hold a list of somebody else on one path and a new list on another. No
+// proof covers both, so such a binding has a flag for each of its lists. After every new
+// value the program compares the list with the lists of all possible lenders. The binding
+// owns a list that none of them has, and releases it before the next value and at the end
+// of its scope.
+module ir.members
+
+const LISTS: Int = 6
+const LENT_LISTS: Int = 12
+const CONDITIONS: Int = 12
+var equality: Int
+// The lists of the inspected type: their types and places.
+var list_count: Int
+var list_type: [6]Int
+var list_at: [6]Int
+// The lists of the lenders: the binding and the place in it, or no place for a list.
+var lent_count: Int
+var lent_owner: [12]Int
+var lent_at: [12]Int
+// Whether the value names a list of this lender on every path that a loan describes.
+var lent_surely: [12]Bool
+// The value has no new list if one of these conditions holds.
+var condition_count: Int
+var condition_at: [12]Int
+var unknown_lender: Bool
+var own_lender: Bool
+// The number of locals before the value of the next binding.
+var value_depth: Int
+// The old lists of the binding that gets a new value.
+var old_words: Int
+var old_owned: Int
+var old_until: Int
+var stops: [16]Int
+var skips: [48]Int
+
+pub func begin_value(depth: Int) -> Int:
+    value_depth = depth + 1
+    return depth
+
+func add_list(ty: Int, offset: Int) -> Bool:
+    if list_count >= LISTS:
+        return false
+    list_type[list_count] = ty
+    list_at[list_count] = offset
+    list_count += 1
+    return true
+
+func find_lists(ty: Int, offset: Int) -> Bool
+uses io:
+    if sym.slice(ty):
+        return !slots.managed(ty) || add_list(ty, offset)
+    if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            if !find_lists(sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i)):
+                return false
+    return true
+
+// Whether the lists of a value of this type can have flags.
+func flaggable(ty: Int) -> Bool
+uses io:
+    list_count = 0
+    if !supported() || host.ilp32() || host.tsir() || leases.region() != 0 ||
+       !slots.contains(ty, 0) || !sym.record(ty) && !sym.slice(ty) || leaves(ty, 0) <= 0 ||
+       sym.island_fields(ty) != 0 || unflagged(ty) || gen.destroys(ty):
+        return false
+    return find_lists(ty, 0) && list_count != 0
+
+// Whether a list can be anywhere in a value of this type, also in an element.
+func holds_lists(ty: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32 || slots.managed(ty):
+        return true
+    if sym.slice(ty):
+        return holds_lists(sym.item(ty), depth + 1)
+    if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            if holds_lists(sym.argtype(ty - 32, i), depth + 1):
+                return true
+    return false
+
+func block(condition: Int) -> Int
+uses io:
+    if condition == 0 || condition_count >= CONDITIONS:
+        unknown_lender = true
+        return condition
+    for i in 0..<condition_count:
+        if condition_at[i] == condition:
+            return condition
+    condition_at[condition_count] = condition
+    condition_count += 1
+    return condition
+
+func add_lender(owner: Int, offset: Int, sure: Bool) -> Int:
+    for i in 0..<lent_count:
+        if lent_owner[i] == owner && lent_at[i] == offset:
+            lent_surely[i] = lent_surely[i] || sure
+            return i
+    if lent_count >= LENT_LISTS:
+        unknown_lender = true
+        return 0
+    lent_owner[lent_count] = owner
+    lent_at[lent_count] = offset
+    lent_surely[lent_count] = sure
+    lent_count += 1
+    return lent_count
+
+// The lists of this part of a lender. A list inside of an element has no fixed place.
+func lent_lists(owner: Int, ty: Int, offset: Int, condition: Int, depth: Int) -> Int
+uses io:
+    if depth > 32:
+        return block(condition)
+    if sym.slice(ty):
+        if holds_lists(sym.item(ty), 0):
+            block(condition)
+        if slots.managed(ty):
+            add_lender(owner, offset, condition == 0)
+        return owner
+    if !sym.record(ty):
+        return owner
+    if sym.fixed(ty) || sym.overlay(ty - 32) || gen.destructor(ty) != 0:
+        if holds_lists(ty, 0):
+            block(condition)
+        return owner
+    for i in 0..<sym.size(ty - 32):
+        let part = offset + sym.offset(ty - 32, i)
+        lent_lists(owner, sym.argtype(ty - 32, i), part, condition, depth + 1)
+    return owner
+
+// The unnamed owner of a part of a new value hands it to the binding if the flags of the
+// binding cover everything in it.
+func hands_on(id: Int) -> Bool
+uses io:
+    return only_lists(sym.typ(id), 0)
+
+func only_lists(ty: Int, depth: Int) -> Bool
+uses io:
+    if slots.managed(ty):
+        return true
+    if !sym.record(ty) || depth > 32:
+        return leaves(ty, 0) == 0
+    for i in 0..<sym.size(ty - 32):
+        if !only_lists(sym.argtype(ty - 32, i), depth + 1):
+            return false
+    return true
+
+func weigh(loan: Int, id: Int, base: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let path = writeback.lent_path(loan)
+    let condition = writeback.lent_under(loan)
+    if owner == id:
+        own_lender = true
+        return id
+    if owner != views.UNKNOWN && !sym.callable(sym.typ(owner)) &&
+       !views.callable(sym.typ(owner), 0) && !holds_lists(sym.typ(owner), 0):
+        return id
+    let hidden = views.sheltered(loan) && path != views.SLICES
+    if hidden && base != 0 && owner >= 65536 + base:
+        if condition != 0:
+            return block(condition)
+        if ir.arg(places.arm_of(owner)) == 0 || hands_on(owner) || sym.kind(id) == 5:
+            return id
+        return lent_lists(owner, sym.typ(owner), 0, 0, 0)
+    if owner <= 65536 || path == views.WINDOW || owner > 65536 + sym.depth() ||
+       path != views.SLICES && sym.token(owner) != writeback.lender_name(loan) ||
+       hidden && ir.arg(places.arm_of(owner)) == 0 || places.gone(owner - 65536) ||
+       views.enclosed_local(owner) || sym.callable(sym.typ(owner)):
+        return block(condition)
+    if condition != 0 && views.callable(sym.typ(owner), 0):
+        return block(condition)
+    var ty = sym.typ(owner)
+    var offset = 0
+    var p = path + 1
+    while path > 0 && sym.record(ty) && !sym.fixed(ty) && lex.eq(p, "."):
+        let field = sym.field_index(ty - 32, p + 1)
+        if field < 0 || sym.overlay(ty - 32):
+            break
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    if path > 0 && lex.eq(p, "[") && (sym.slice(ty) || sym.fixed(ty)):
+        if holds_lists(sym.item(ty), 0):
+            return block(condition)
+        return id
+    if sym.record(ty) || sym.slice(ty):
+        return lent_lists(owner, ty, offset, condition, 0)
+    return id
+
+// Find everybody who can own the lists of the value of this expression.
+func find_lenders(id: Int, base: Int, stop: Int) -> Int
+uses io:
+    lent_count = 0
+    condition_count = 0
+    unknown_lender = false
+    own_lender = false
+    var i = views.loans_of()
+    if i == 0 && !views.private_result():
+        unknown_lender = true
+    while i != 0 && i != stop:
+        weigh(views.loan_of(i), id, base)
+        i = views.next_of(i)
+    return lent_count
+
+func test_equal() -> Int
+uses io:
+    if equality == 0:
+        equality = lex.span(host.append("=="), 2, 0)
+    ir.emit(ir.BINARY, equality, 5)
+    return equality
+
+func list_word(at: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        return ir.emit(ir.LOCAL, at, 0)
+    // This read leaves the other fields to the proofs of the ownership pass.
+    ir.emit(ir.LOCAL, at, ir.PART_END)
+    return ir.emit(ir.FIELD, offset, 0)
+
+func set_flag(flag: Int, live: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, live, 2)
+    return ir.emit(ir.SAVE, flag, ir.PART_FLAG)
+
+// A payload that left its matched value is an owner, unless that value only had it on loan.
+func demote(at: Int, ty: Int, whole: Int) -> Int
+uses io:
+    for k in 0..<lent_count:
+        if !lent_surely[k]:
+            continue
+        ir.emit(ir.LOCAL, whole, 0)
+        let known = ir.emit(ir.FALSE, 0, 0)
+        lent_word(k)
+        let missing = ir.emit(ir.FALSE, 0, 0)
+        for i in 0..<list_count:
+            lent_word(k)
+            list_word(at, ty, list_at[i])
+            test_equal()
+            let other = ir.emit(ir.FALSE, 0, 0)
+            ir.emit(ir.IMM, 0, 2)
+            ir.emit(ir.SAVE, whole, 0)
+            ir.patch(other, ir.pc())
+        ir.patch(known, ir.pc())
+        ir.patch(missing, ir.pc())
+    return whole
+
+func lent_word(k: Int) -> Int
+uses io:
+    let owner = lent_owner[k]
+    list_word(sym.value(owner), sym.typ(owner), lent_at[k])
+    if sym.inout_slice(owner):
+        ir.emit(ir.DEREF, 0, 0)
+    return owner
+
+// Set the flags of the lists in this range of the value. A flag for the whole value and a
+// gate can already tell that nobody or somebody else owns it.
+func judge(at: Int, ty: Int, flags: Int, whole: Int, gate: Int, from: Int, until: Int) -> Int
+uses io:
+    for i in 0..<list_count:
+        if list_at[i] >= from && list_at[i] < until:
+            set_flag(flags + i * 8, 0)
+    if unknown_lender:
+        return 0
+    var stop_count = 0
+    if whole != 0:
+        demote(at, ty, whole)
+        ir.emit(ir.LOCAL, whole, 0)
+        stops[0] = ir.emit(ir.TRUE, 0, 0)
+        stop_count = 1
+    if gate != 0:
+        ir.emit(ir.LOCAL, gate, 0)
+        stops[stop_count] = ir.emit(ir.FALSE, 0, 0)
+        stop_count += 1
+    for i in 0..<condition_count:
+        let open = ir.emit(ir.IMM, 1, 2)
+        writeback.claim(condition_at[i], open, 0, writeback.KEPT)
+        // The proofs do not know a jump over a plain number.
+        let cell = sym.reserve(8)
+        ir.emit(ir.SAVE, cell, 0)
+        ir.emit(ir.LOCAL, cell, 0)
+        stops[stop_count] = ir.emit(ir.FALSE, 0, 0)
+        stop_count += 1
+    for i in 0..<list_count:
+        if list_at[i] < from || list_at[i] >= until:
+            continue
+        let word = sym.reserve(8)
+        list_word(at, ty, list_at[i])
+        ir.emit(ir.SAVE, word, 0)
+        var skip_count = 0
+        for k in 0..<lent_count:
+            ir.emit(ir.LOCAL, word, 0)
+            lent_word(k)
+            test_equal()
+            skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
+            skip_count += 1
+        // Two names of one list in the value have one owner.
+        for k in 0..<list_count:
+            if k != i && (k < i || list_at[k] < from || list_at[k] >= until):
+                ir.emit(ir.LOCAL, word, 0)
+                list_word(at, ty, list_at[k])
+                test_equal()
+                skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
+                skip_count += 1
+        if own_lender:
+            for k in 0..<list_count:
+                ir.emit(ir.LOCAL, word, 0)
+                ir.emit(ir.LOCAL, old_words + k * 8, 0)
+                test_equal()
+                skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
+                skip_count += 1
+        set_flag(flags + i * 8, 1)
+        for k in 0..<skip_count:
+            ir.patch(skips[k], ir.pc())
+    for k in 0..<stop_count:
+        ir.patch(stops[k], ir.pc())
+    return list_count
+
+func release_lists(at: Int, ty: Int, flags: Int) -> Int
+uses io:
+    for i in 0..<list_count:
+        ir.emit(ir.LOCAL, flags + i * 8, 0)
+        let skip = ir.emit(ir.FALSE, 0, 0)
+        // The address of the word itself would hide the rest of the record from the proofs.
+        let word = sym.reserve(8)
+        list_word(at, ty, list_at[i])
+        ir.emit(ir.SAVE, word, 0)
+        ir.emit(ir.REF, word, 0)
+        retire(list_type[i], 0)
+        ir.patch(skip, ir.pc())
+    return list_count
+
+// Whether the rest of the function assigns to this name or to a field of it.
+func assigned_later(name: Int) -> Bool
+uses io:
+    let margin = sym.margin(sym.current())
+    var t = lex.at()
+    while lex.kind(t) != 0 && (lex.line(t) == lex.line(t - 1) || lex.col(t) > margin):
+        if lex.kind(t) == 1 && lex.same(t, name) && !lex.eq(t - 1, ".") &&
+           lex.eq(places.end(t), "="):
+            return true
+        t += 1
+    return false
+
+// Whether this new binding needs flags. A variable can get a list of its own later.
+func wants_flags(id: Int, ty: Int) -> Bool
+uses io:
+    if value_depth == 0 || id <= 65536 + sym.size(sym.current()) || sym.value(id) >= 0 ||
+       sym.inout_binding(id) || !sym.record(ty) || !flaggable(ty):
+        return false
+    find_lenders(id, value_depth, 0)
+    return lent_count != 0 && !unknown_lender || sym.kind(id) == 5 && assigned_later(sym.token(id))
+
+// The unnamed owners of the parts of a new value hand them to its binding.
+func take_parts(base: Int) -> Int
+uses io:
+    var i = views.loans_of()
+    while i != 0 && !unknown_lender:
+        let loan = views.loan_of(i)
+        if writeback.lender(loan) >= 65536 + base && writeback.lent_under(loan) == 0 &&
+           writeback.lent_path(loan) != views.SLICES && views.sheltered(loan) &&
+           hands_on(writeback.lender(loan)):
+            views.disarm(loan)
+        i = views.next_of(i)
+    return base
+
+// The flags of this binding follow the choice in wants_flags. A binding without a flag for
+// its whole value also has a gate. It closes if something can outlive one of the lists.
+func flag_lists(id: Int, ty: Int) -> Int
+uses io:
+    let whole = places.guard_slot(id)
+    let flags = sym.reserve(list_count * 8 + 8)
+    var gate = 0
+    var arm = 0
+    if whole == 0:
+        gate = flags + list_count * 8
+        arm = ir.emit(ir.IMM, 1, 2)
+        ir.emit(ir.SAVE, gate, 0)
+        views.soften()
+    places.flag_lists(id, flags, list_count, arm)
+    judge(sym.value(id), ty, flags, whole, gate, 0, 65536)
+    take_parts(value_depth)
+    let first = ir.pc()
+    release_lists(sym.value(id), ty, flags)
+    return cleanup.capture(first)
+
+// A new value replaces this part of the binding. Remember the lists that it owns there.
+pub func save_lists(id: Int, ty: Int, offset: Int, t: Int) -> Int
+uses io:
+    old_until = 0
+    let flags = places.list_flags(id)
+    if flags == 0 || !slots.contains(ty, 0):
+        return 0
+    list_count = 0
+    find_lists(sym.typ(id), 0)
+    old_until = offset + 1
+    if sym.record(ty):
+        old_until = offset + sym.returned(ty)
+    views.let_go_of(id, t)
+    find_lenders(id, value_depth, 0)
+    old_words = sym.reserve(list_count * 8)
+    old_owned = sym.reserve(list_count * 8)
+    for i in 0..<list_count:
+        if own_lender:
+            list_word(sym.value(id), sym.typ(id), list_at[i])
+            ir.emit(ir.SAVE, old_words + i * 8, 0)
+        if list_at[i] >= offset && list_at[i] < old_until:
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.SAVE, old_owned + i * 8, 0)
+            ir.emit(ir.LOCAL, flags + i * 8, 0)
+            let skip = ir.emit(ir.FALSE, 0, 0)
+            list_word(sym.value(id), sym.typ(id), list_at[i])
+            ir.emit(ir.SAVE, old_owned + i * 8, 0)
+            ir.patch(skip, ir.pc())
+    return flags
+
+// The new value is in its place. Release the saved lists that it does not name.
+pub func settle_lists(id: Int, offset: Int) -> Int
+uses io:
+    let depth = value_depth
+    value_depth = 0
+    if old_until == 0:
+        return 0
+    let ty = sym.typ(id)
+    let flags = places.list_flags(id)
+    let whole = places.guard_slot(id)
+    var gate = 0
+    if whole == 0:
+        gate = flags + list_count * 8
+    judge(sym.value(id), ty, flags, whole, gate, offset, old_until)
+    take_parts(depth)
+    for i in 0..<list_count:
+        if list_at[i] < offset || list_at[i] >= old_until:
+            continue
+        var stop_count = 1
+        ir.emit(ir.LOCAL, old_owned + i * 8, 0)
+        stops[0] = ir.emit(ir.FALSE, 0, 0)
+        for k in 0..<list_count:
+            ir.emit(ir.LOCAL, old_owned + i * 8, 0)
+            list_word(sym.value(id), ty, list_at[k])
+            test_equal()
+            let next = ir.emit(ir.FALSE, 0, 0)
+            if whole != 0:
+                ir.emit(ir.LOCAL, whole, 0)
+                stops[stop_count] = ir.emit(ir.TRUE, 0, 0)
+                stop_count += 1
+            set_flag(flags + k * 8, 1)
+            stops[stop_count] = ir.emit(ir.JUMP, 0, 0)
+            stop_count += 1
+            ir.patch(next, ir.pc())
+        ir.emit(ir.REF, old_owned + i * 8, 0)
+        retire(list_type[i], 0)
+        for k in 0..<stop_count:
+            ir.patch(stops[k], ir.pc())
+    old_until = 0
+    return id
+
+// The release sites of the words whose owner has no flag.
+func emit_unflagged(id: Int, ty: Int, offset: Int, mode: Int) -> Int
+uses io:
+    if sym.record(ty) && !ended(ty, 1):
+        for i in 0..<sym.size(ty - 32):
+            emit_unflagged(id, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), mode)
+        return offset
+    if slots.managed(ty):
+        return offset
+    return emit(id, ty, offset, mode)
+
+// The same flags for an unnamed value in its slot, or zero if the flag of the whole value
+// tells enough. The loans since the mark belong to the value.
+func flag_unnamed(slot: Int, ty: Int, whole: Int, gate: Int, id: Int, before: u64) -> Int
+uses io:
+    if whole == 0 || !flaggable(ty):
+        return 0
+    find_lenders(id, 0, views.loans_at(before))
+    if lent_count == 0 || unknown_lender:
+        return 0
+    let flags = sym.reserve(list_count * 8)
+    judge(slot, ty, flags, whole, gate, 0, 65536)
+    return flags
+
+func release_flagged(slot: Int, ty: Int, flags: Int) -> Int
+uses io:
+    if flags == 0:
+        return 0
+    list_count = 0
+    find_lists(ty, 0)
+    return release_lists(slot, ty, flags)

@@ -24,6 +24,10 @@ pub const LITERAL_OWNER: Int = 18
 pub const COPIED_MAIL: Int = 19
 // The owner guard was cleared without overwriting the returned value.
 pub const DISARM: Int = 3
+// The flag of a part with a destructor. The write leaves the value below alone.
+pub const PART_FLAG: Int = 8
+// A read that ends such a part. The other fields of the value stay as they are.
+pub const PART_END: Int = 9
 // A temporary reloaded for a pending constructor or call operand.
 pub const PENDING: Int = 4
 // A cleanup flag that stays set only if every producer owns its text.
@@ -134,6 +138,10 @@ pub const INTERNAL_BYTES: Int = 142
 // The closure on the stack gets one more owner, or stays for the whole process.
 pub const SHARE: Int = 146
 pub const PIN: Int = 147
+// PIN for a value that has a share for this place. The ownership pass replaces it.
+pub const PIN_MOVED: Int = 148
+// SHARE for a value that a global can lose while the program still uses it.
+pub const HOLD: Int = 149
 // This owner has no aliases. Frame placement or a function scratch scope
 // can still take over its storage before the allocator is selected.
 pub const PRIVATE_RELEASE: Int = 135

@@ -37,7 +37,15 @@ const CONDITION_CHAIN: Int = 2064384
 const CONDITION_HEADS: Int = 2129920
 // The fact that settles a claim, such as that the owner got another value.
 const CLAIM_UNLESS: Int = 2134016
-const TABLE: Int = 2199552
+// The flags of the parts of each binding that have a destructor.
+pub const PARTS: Int = 2199552
+// The path of a loan of a whole list by a value that holds the list itself. A
+// change of an element does not end it.
+pub const LIST: Int = -3
+// The flags of the lists of each binding, and the gate of the flags.
+pub const LISTS: Int = 2203648
+pub const GATES: Int = 2207744
+const TABLE: Int = 2211840
 var table: ptr
 var loans: Int
 var conditions: Int
@@ -56,6 +64,14 @@ pub const GIVEN: Int = 6
 pub const DESTROYED: Int = 7
 pub const WINDOWED: Int = 8
 pub const ELEMENT: Int = 9
+pub const OWNED: Int = 10
+pub const TWO_NAMES: Int = 11
+pub const REPLACED_GLOBAL: Int = 12
+const LOOPED: Int = 13
+pub const OF_GLOBAL: Int = 14
+pub const NOT_OWNED: Int = 15
+// No parameter has this key.
+const FOREIGN: Int = 1073741824
 
 pub func note(i: Int) -> Int
 uses io:
@@ -160,6 +176,11 @@ pub func windowed(key: Int) -> Int
 uses io:
     return installing(key, 0)
 
+// The fact that the result has storage of a global, or any that no loan names.
+pub func foreign(id: Int) -> Int
+uses io:
+    return installing(id, FOREIGN)
+
 // The fact holds if the condition does, such as that a result can name the
 // storage of the parameter with this key.
 pub func hand_out(key: Int, condition: Int) -> Int
@@ -181,6 +202,19 @@ uses io:
     if kind == RETURNED:
         return lex.named_owner(t, name, name, "the result names storage of '",
             "', which ends here; use .copy()")
+    if kind == TWO_NAMES:
+        return lex.named_owner(t, name, name, "the call can replace the global '",
+            "' under its own name as well")
+    if kind == REPLACED_GLOBAL:
+        return lex.named_owner(t, name, name, "the call can replace the global '",
+            "' while its storage is in use; use .copy()")
+    if kind == LOOPED:
+        return lex.named_owner(t, name, name, "the loop goes on after the storage of '",
+            "' ended")
+    if kind == OF_GLOBAL:
+        return lex.named_owner(t, name, name,
+            "cannot keep the value: it has storage of the global '",
+            "', which its next value ends; use .copy()")
     if kind == CAPTURED:
         return lex.ownership(t, "capture requires a unique owner")
     if kind == INSTALLED_TEXT:
@@ -189,6 +223,9 @@ uses io:
     if kind == GIVEN:
         return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
             "', which belongs to the caller; use .copy()")
+    if kind == OWNED:
+        return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
+            "', which still owns it")
     if kind == WINDOWED:
         return lex.named_owner(t, name, name, "cannot move the value: it has a window into '",
             "'; use .copy()")
@@ -198,6 +235,9 @@ uses io:
     if kind == DESTROYED:
         return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
             "', which its destructor ends; use .copy()")
+    if kind == NOT_OWNED:
+        return lex.named_owner(t, name, name, "the call can replace the list of '",
+            "', which this binding does not own; use .copy()")
     if kind == SHARED_CALLBACK:
         return lex.named_owner(t, name, name, "the call can replace the closure of '",
             "', which this binding does not own")
@@ -227,6 +267,8 @@ uses io:
 
 pub func outlived(i: Int, t: Int) -> Int
 uses io:
+    if note(LOAN_NAME + i) < 0:
+        return claim(note(LOAN_CONDITION + i), t, -note(LOAN_NAME + i), LOOPED)
     return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), USED)
 
 // The releases from this instruction on belong to one drop or assignment.
@@ -282,11 +324,14 @@ uses io:
         i = note(CONDITION_NEXT + i)
     return true
 
-// All bodies are known. Spread the facts through nested calls, then judge
-// the uses that depend on them.
-pub func settle_loans() -> Int
+pub func settled(fact: Int) -> Bool
 uses io:
-    var again = claims != 0
+    return fact == 0 || holds(fact)
+
+// Spread the facts through nested calls.
+pub func spread() -> Int
+uses io:
+    var again = true
     while again:
         again = false
         var i = results
@@ -295,6 +340,13 @@ uses io:
                 set_note(FACTS + note(RESULT_KEY + i), 1)
                 again = true
             i -= 1
+    return results
+
+// All bodies are known. Judge the uses that depend on them.
+pub func settle_loans() -> Int
+uses io:
+    if claims != 0:
+        spread()
     for k in 1..<claims + 1:
         let moves = note(CLAIM_UNLESS + k)
         if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):

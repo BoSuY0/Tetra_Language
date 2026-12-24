@@ -1,0 +1,2068 @@
+# A record can hold a new list on one path and a list of somebody else on another. The program
+# releases exactly the new ones, and a value with a list on loan has no other owner.
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= a list of texts is new on one path and borrowed on another
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Story = fn(inout []String, Int) -> Int uses alloc, io, mem
++
++ var page: wire.Buffer
++
++ struct Row:
++     text: String
++     n: Int
++
++ func word(n: Int) -> String
++ uses alloc, mem:
++     if n == 1:
++         return "abcdefgh ijklmno " + "pqrstuvw 1"
++     return "ABCDEFGH IJKLMNO " + "PQRSTUVW 2"
++
++ func junk() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<String>(10)
++     var k = 0
++     while k < 10:
++         list[k] = "################# " + "#########"
++         k += 1
++     var other = core.make_i32(3)
++     for j in 0..<3:
++         other[j] = 77
++     return list.len + other.len - 13
++
++ func ok(t: borrow String) -> Bool:
++     return t.len == 27 && t[0] == 97 && t[25] == 32 && t[26] == 49
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(text: word(n), n: n)
++
++ func ints(n: Int) -> []i32
++ uses alloc, mem:
++     var v = core.make_i32(3)
++     for j in 0..<3:
++         v[j] = n
++     return v
++
++ func iok(v: borrow []i32) -> Bool:
++     return v.len == 3 && v[0] == 1 && v[2] == 1
++
++ func words(n: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = word(n)
++     v[1] = word(n)
++     return v
++
++ func rows(n: Int) -> []Row
++ uses alloc, mem:
++     var v = core.collection_new<Row>(2)
++     v[0] = row(n)
++     v[1] = row(n)
++     return v
++
++ struct H:
++     list: []String
++     n: Int
++
++ struct Two:
++     a: []String
++     b: []String
++
++ enum Ev:
++     case none3
++     case own([]String)
++
++ func fresh(i: Int) -> []String
++ uses alloc, mem:
++     return words(1)
++
++ func good_list(l: borrow []String) -> Bool:
++     return ok(l[1])
++
++ func look(h: borrow H) -> Int:
++     if good_list(h.list):
++         return 25
++     return -1
++
++ func maybe(v: inout []String, i: Int) -> H?
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     if i & 2 == 0:
++         return H(list: fresh(i), n: 2)
++     return none
++
++ func either(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ struct N:
++     h: H
++     k: Int
++
++ func thrower(v: inout []String, i: Int) -> Int throws Int
++ uses alloc, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     if i & 2 == 0:
++         throw 4
++     return look(h)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func record_var(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     var k = h
++     if i & 2 == 0:
++         k = H(list: fresh(i), n: 5)
++     junk()
++     if look(k) != 25:
++         return -1
++     return look(h)
++
++ func self(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     h = H(list: h.list, n: 3)
++     junk()
++     return look(h)
++
++ func self_var(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     for k in 0..<3:
++         h = H(list: h.list, n: k)
++         junk()
++     return look(h)
++
++ func swap(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: fresh(i))
++     for k in 0..<3:
++         h = Two(a: h.b, b: h.a)
++         junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func shift(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: v)
++     h.a = fresh(i)
++     junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func field_field(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h.b = fresh(i)
++     h.a = h.b
++     junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func give_returned(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return h
++
++ func returned(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_returned(v, i)
++     junk()
++     return look(g)
++
++ func give_returned_part(v: inout []String, i: Int) -> []String
++ uses alloc, mem:
++     var h = H(list: fresh(i), n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return h.list
++
++ func returned_part(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_returned_part(v, i)
++     junk()
++     return look(H(list: g, n: 1))
++
++ func dropped(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     drop(h)
++     junk()
++     return 25
++
++ func opt_payload(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: v, n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     var n = 0
++     if let g = o:
++         let m = g
++         o = none
++         junk()
++         n = look(m)
++     return n
++
++ func enum_named(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     var h = H(list: fresh(i), n: 1)
++     match e:
++     case Ev.own(l):
++         h = H(list: l, n: 1)
++     case _:
++         return -1
++     junk()
++     return look(h)
++
++ func give_enum_out(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++
++ func enum_out(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_enum_out(v, i)
++     junk()
++     return look(g)
++
++ func v_before(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = either(v, i)
++     let n = look(g)
++     v = fresh(i)
++     junk()
++     return n
++
++ func call_loop(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for k in 0..<4:
++         let g = either(v, i + k)
++         if k == 2:
++             continue
++         junk()
++         n += look(g)
++     return n - 50
++
++ func call_var(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var g = either(v, i)
++     for k in 0..<3:
++         g = either(v, i + k)
++         junk()
++         if look(g) != 25:
++             return -1
++     return look(g)
++
++ func pass_chain(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     let g = either(v, i)
++     return g
++
++ func chain(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = pass_chain(v, i)
++     junk()
++     return look(g)
++
++ func pass_chain_two(v: inout []String, i: Int) -> Two
++ uses alloc, mem:
++     let g = either(v, i)
++     return Two(a: g.list, b: fresh(i))
++
++ func chain_two(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = pass_chain_two(v, i)
++     junk()
++     if !good_list(g.b):
++         return -1
++     if !good_list(g.a):
++         return -2
++     return 25
++
++ func dynamic(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let f: fn(inout []String, Int) -> H uses alloc, mem = either
++     let g = f(v, i)
++     junk()
++     return look(g)
++
++ func element(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var all = core.collection_new<[]String>(2)
++     all[0] = fresh(i)
++     all[1] = fresh(i)
++     var h = H(list: all[0], n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 1)
++     junk()
++     if !good_list(all[1]):
++         return -1
++     return look(h)
++
++ func bad_thrown_mid(i: Int) -> []String throws Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         throw 4
++     return fresh(i)
++
++ func thrower2_thrown_mid(v: inout []String, i: Int) -> Int throws Int
++ uses alloc, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: try bad_thrown_mid(i))
++     h = Two(a: v, b: try bad_thrown_mid(i))
++     if !good_list(h.b):
++         return -1
++     return 25
++
++ func thrown_mid(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let r = catch thrower2_thrown_mid(v, i):
++     case _:
++         25
++     junk()
++     return r
++
++ struct Named_text_beside:
++     name: String
++     list: []String
++
++ func pick2_text_beside(i: Int) -> String
++ uses alloc, mem:
++     if i & 1 == 0:
++         return "some long name for this"
++     return "other name " + "for this record"
++
++ func text_beside(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Named_text_beside(name: pick2_text_beside(i), list: v)
++     if i & 1 == 0:
++         h = Named_text_beside(name: pick2_text_beside(i), list: fresh(i))
++     junk()
++     if h.name.len < 5:
++         return -1
++     return look(H(list: h.list, n: 1))
++
++ struct Named_text_call:
++     name: String
++     list: []String
++
++ func named_text_call(v: inout []String, i: Int) -> Named_text_call
++ uses alloc, mem:
++     if i & 1 == 0:
++         return Named_text_call(name: "some name " + "of a record that is long", list: v)
++     return Named_text_call(name: "other name " + "of a record that is long", list: fresh(i))
++
++ func text_call(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = named_text_call(v, i)
++     junk()
++     if h.name.len < 5:
++         return -1
++     return look(H(list: h.list, n: 1))
++
++ func coalesce(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = maybe(v, i) ?? H(list: v, n: 3)
++     junk()
++     return look(h)
++
++ func if_let_call(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var n = 0
++     if let g = maybe(v, i):
++         let x = g.list
++         junk()
++         if !good_list(x):
++             return -3
++         n = look(g)
++     else:
++         n = 25
++     return n
++
++ func match_call(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     match maybe(v, i):
++     case some(g):
++         junk()
++         return look(g)
++     case none:
++         return 25
++
++ func number_c_number(h: inout H, i: Int) -> Int:
++     h.n = i
++     return 0
++
++ func plain_c_number(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_number(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = plain_c_number(v, i)
++     number_c_number(h, i)
++     junk()
++     return look(h)
++
++ func change_c_never(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func never_c_never(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if !good_list(v):
++         return H(list: fresh(i + 1), n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_never(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = never_c_never(v, i)
++     change_c_never(h, i)
++     junk()
++     return look(h)
++
++ struct Named_c_named:
++     name: String
++     list: []String
++ func named_c_named(v: []String, i: Int) -> Named_c_named
++ uses alloc, mem:
++     return Named_c_named(name: "abc" + "def", list: v)
++ func renew_c_named(h: inout Named_c_named, i: Int) -> Int
++ uses alloc, mem:
++     h.name = "some " + "text"
++     return 0
++
++ func c_named(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = named_c_named(v, i)
++     renew_c_named(h, i)
++     junk()
++     if !good_list(h.list):
++         return -1
++     return 25
++
++ struct Named_c_text:
++     name: String
++     list: []String
++ func named_c_text(v: String, i: Int) -> Named_c_text
++ uses alloc, mem:
++     return Named_c_text(name: v, list: fresh(i))
++ func renew_c_text(h: inout Named_c_text, i: Int) -> Int
++ uses alloc, mem:
++     h.list = fresh(i)
++     return 0
++
++ func c_text(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let x = "some " + "text"
++     var h = named_c_text(x, i)
++     renew_c_text(h, i)
++     junk()
++     if !good_list(h.list) || x != "some text":
++         return -1
++     return 25
++
++ func change_c_twice(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func plain_c_twice(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_twice(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = plain_c_twice(v, i)
++     h = H(list: fresh(i), n: 1)
++     change_c_twice(h, i)
++     junk()
++     return look(h)
++
++ func eat_e_fresh(h: consume []String) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func e_fresh(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     let n = eat_e_fresh(h.list)
++     junk()
++     return n
++
++ func eat_e_never(h: consume []String) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func never_e_never(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if !good_list(v):
++         return H(list: fresh(i + 1), n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func e_never(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = never_e_never(v, i)
++     let n = eat_e_never(h.list)
++     junk()
++     return n
++
++ func give_g_opt(v: inout []String, i: Int) -> H?
++ uses alloc, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: v, n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     if let g = o:
++         return g
++     return none
++
++ func g_opt(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_g_opt(v, i)
++     junk()
++     if let h = g:
++         return look(h)
++     return -1
++
++ func give_g_list(v: inout []String, i: Int) -> []String
++ uses alloc, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: fresh(i), n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     if let g = o:
++         return g.list
++     return fresh(i)
++
++ func g_list(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_g_list(v, i)
++     junk()
++     if good_list(g):
++         return 25
++     return -1
++
++ func give_g_nested(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++ func outer_g_nested(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     return give_g_nested(v, i)
++
++ func g_nested(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = outer_g_nested(v, i)
++     junk()
++     return look(g)
++
++ func give_g_unnamed(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++
++ func g_unnamed(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let n = look(give_g_unnamed(v, i))
++     junk()
++     return n
++
++ func k_ifvar(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_ifvar2(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 2)
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     return look(h)
++
++ func k_ifnew(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 2)
++     if i & 1 == 0:
++         h = H(list: fresh(i + 1), n: 1)
++     return look(h)
++
++ func k_matchval(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = match i & 1:
++     case 0:
++         H(list: v, n: 1)
++     case _:
++         H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_optvar(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     else:
++         h = H(list: fresh(i), n: 2)
++     if let g = h:
++         return look(g)
++     return -1
++
++ func k_optonly(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     if let g = h:
++         return look(g)
++     return 25
++
++ func k_optlent(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     if let g = h:
++         return look(g)
++     return 25
++
++ func k_optfunc(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     if let g = maybe(v, i):
++         return look(g)
++     return 25
++
++ func k_func(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = either(v, i)
++     return look(g)
++
++ func k_two(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: v)
++     if h.a.len + h.b.len < 4:
++         return -1
++     return 25
++
++ func k_twokeep(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = Two(a: v, b: fresh(i))
++     if h.a.len + h.b.len < 4:
++         return -1
++     return 25
++
++ func k_loop(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     for k in 0..<3:
++         if (i + k) & 1 == 0:
++             h = H(list: fresh(i), n: 2)
++         else:
++             h = H(list: v, n: 1)
++     return look(h)
++
++ func k_early(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++         if i & 2 == 0:
++             return look(h)
++     return look(h)
++
++ func k_field(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h.list = fresh(i)
++     return look(h)
++
++ func k_direct(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     return look(H(list: fresh(i), n: 1))
++
++ func k_argbranch(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     return look(either(v, i))
++
++ func k_ifexpr(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = maybe(v, i) ?? H(list: fresh(i), n: 3)
++     return look(h)
++
++ func k_enumv(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return look(H(list: l, n: 1))
++     case _:
++         return -1
++
++ func k_localsrc(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var w = fresh(i)
++     var h = H(list: w, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_thrown(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let r = catch thrower(v, i):
++     case _:
++         25
++     return r
++
++ func k_nested(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = N(h: H(list: v, n: 1), k: 1)
++     if i & 1 == 0:
++         h = N(h: H(list: fresh(i), n: 2), k: 2)
++     return look(h.h)
++
++ func check(name: String, story: Story, steady: Bool) -> Int
++ uses alloc, io, mem:
++     var before = 0
++     for i in 0..<3000:
++         if i == 500:
++             before = pages()
++         var v = fresh(0)
++         let n = story(v, i)
++         junk()
++         if n != 25 || !good_list(v):
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if steady && pages() - before > 16:
++         print(name)
++         print(" grows\n")
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("record_var", record_var, false)
++     bad += check("self", self, true)
++     bad += check("self_var", self_var, true)
++     bad += check("swap", swap, true)
++     bad += check("shift", shift, true)
++     bad += check("field_field", field_field, true)
++     bad += check("returned", returned, true)
++     bad += check("returned_part", returned_part, true)
++     bad += check("dropped", dropped, true)
++     bad += check("opt_payload", opt_payload, true)
++     bad += check("enum_named", enum_named, true)
++     bad += check("enum_out", enum_out, true)
++     bad += check("v_before", v_before, true)
++     bad += check("call_loop", call_loop, true)
++     bad += check("call_var", call_var, true)
++     bad += check("chain", chain, true)
++     bad += check("chain_two", chain_two, true)
++     bad += check("dynamic", dynamic, true)
++     bad += check("element", element, true)
++     bad += check("thrown_mid", thrown_mid, true)
++     bad += check("text_beside", text_beside, true)
++     bad += check("text_call", text_call, false)
++     bad += check("coalesce", coalesce, true)
++     bad += check("if_let_call", if_let_call, true)
++     bad += check("match_call", match_call, true)
++     bad += check("c_number", c_number, true)
++     bad += check("c_never", c_never, true)
++     bad += check("c_named", c_named, false)
++     bad += check("c_text", c_text, true)
++     bad += check("c_twice", c_twice, true)
++     bad += check("e_fresh", e_fresh, true)
++     bad += check("e_never", e_never, true)
++     bad += check("g_opt", g_opt, true)
++     bad += check("g_list", g_list, true)
++     bad += check("g_nested", g_nested, true)
++     bad += check("g_unnamed", g_unnamed, true)
++     bad += check("k_ifvar", k_ifvar, true)
++     bad += check("k_ifvar2", k_ifvar2, true)
++     bad += check("k_ifnew", k_ifnew, true)
++     bad += check("k_matchval", k_matchval, true)
++     bad += check("k_optvar", k_optvar, true)
++     bad += check("k_optonly", k_optonly, true)
++     bad += check("k_optlent", k_optlent, true)
++     bad += check("k_optfunc", k_optfunc, true)
++     bad += check("k_func", k_func, true)
++     bad += check("k_two", k_two, true)
++     bad += check("k_twokeep", k_twokeep, true)
++     bad += check("k_loop", k_loop, true)
++     bad += check("k_early", k_early, true)
++     bad += check("k_field", k_field, true)
++     bad += check("k_direct", k_direct, true)
++     bad += check("k_argbranch", k_argbranch, true)
++     bad += check("k_ifexpr", k_ifexpr, true)
++     bad += check("k_enumv", k_enumv, true)
++     bad += check("k_localsrc", k_localsrc, true)
++     bad += check("k_thrown", k_thrown, true)
++     bad += check("k_nested", k_nested, true)
++     return bad
+. run
+= a list of records is new on one path and borrowed on another
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Story = fn(inout []Row, Int) -> Int uses alloc, io, mem
++
++ var page: wire.Buffer
++
++ struct Row:
++     text: String
++     n: Int
++
++ func word(n: Int) -> String
++ uses alloc, mem:
++     if n == 1:
++         return "abcdefgh ijklmno " + "pqrstuvw 1"
++     return "ABCDEFGH IJKLMNO " + "PQRSTUVW 2"
++
++ func junk() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<String>(10)
++     var k = 0
++     while k < 10:
++         list[k] = "################# " + "#########"
++         k += 1
++     var other = core.make_i32(3)
++     for j in 0..<3:
++         other[j] = 77
++     return list.len + other.len - 13
++
++ func ok(t: borrow String) -> Bool:
++     return t.len == 27 && t[0] == 97 && t[25] == 32 && t[26] == 49
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(text: word(n), n: n)
++
++ func ints(n: Int) -> []i32
++ uses alloc, mem:
++     var v = core.make_i32(3)
++     for j in 0..<3:
++         v[j] = n
++     return v
++
++ func iok(v: borrow []i32) -> Bool:
++     return v.len == 3 && v[0] == 1 && v[2] == 1
++
++ func words(n: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = word(n)
++     v[1] = word(n)
++     return v
++
++ func rows(n: Int) -> []Row
++ uses alloc, mem:
++     var v = core.collection_new<Row>(2)
++     v[0] = row(n)
++     v[1] = row(n)
++     return v
++
++ struct H:
++     list: []Row
++     n: Int
++
++ struct Two:
++     a: []Row
++     b: []Row
++
++ enum Ev:
++     case none3
++     case own([]Row)
++
++ func fresh(i: Int) -> []Row
++ uses alloc, mem:
++     return rows(1)
++
++ func good_list(l: borrow []Row) -> Bool:
++     return ok(l[1].text)
++
++ func look(h: borrow H) -> Int:
++     if good_list(h.list):
++         return 25
++     return -1
++
++ func maybe(v: inout []Row, i: Int) -> H?
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     if i & 2 == 0:
++         return H(list: fresh(i), n: 2)
++     return none
++
++ func either(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ struct N:
++     h: H
++     k: Int
++
++ func thrower(v: inout []Row, i: Int) -> Int throws Int
++ uses alloc, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     if i & 2 == 0:
++         throw 4
++     return look(h)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func record_var(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     var k = h
++     if i & 2 == 0:
++         k = H(list: fresh(i), n: 5)
++     junk()
++     if look(k) != 25:
++         return -1
++     return look(h)
++
++ func self(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     h = H(list: h.list, n: 3)
++     junk()
++     return look(h)
++
++ func self_var(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     for k in 0..<3:
++         h = H(list: h.list, n: k)
++         junk()
++     return look(h)
++
++ func swap(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: fresh(i))
++     for k in 0..<3:
++         h = Two(a: h.b, b: h.a)
++         junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func shift(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: v)
++     h.a = fresh(i)
++     junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func field_field(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h.b = fresh(i)
++     h.a = h.b
++     junk()
++     if !good_list(h.a):
++         return -1
++     if !good_list(h.b):
++         return -2
++     return 25
++
++ func give_returned(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return h
++
++ func returned(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_returned(v, i)
++     junk()
++     return look(g)
++
++ func give_returned_part(v: inout []Row, i: Int) -> []Row
++ uses alloc, mem:
++     var h = H(list: fresh(i), n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return h.list
++
++ func returned_part(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_returned_part(v, i)
++     junk()
++     return look(H(list: g, n: 1))
++
++ func dropped(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     drop(h)
++     junk()
++     return 25
++
++ func opt_payload(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: v, n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     var n = 0
++     if let g = o:
++         let m = g
++         o = none
++         junk()
++         n = look(m)
++     return n
++
++ func enum_named(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     var h = H(list: fresh(i), n: 1)
++     match e:
++     case Ev.own(l):
++         h = H(list: l, n: 1)
++     case _:
++         return -1
++     junk()
++     return look(h)
++
++ func give_enum_out(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++
++ func enum_out(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_enum_out(v, i)
++     junk()
++     return look(g)
++
++ func v_before(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = either(v, i)
++     let n = look(g)
++     v = fresh(i)
++     junk()
++     return n
++
++ func call_loop(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for k in 0..<4:
++         let g = either(v, i + k)
++         if k == 2:
++             continue
++         junk()
++         n += look(g)
++     return n - 50
++
++ func call_var(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var g = either(v, i)
++     for k in 0..<3:
++         g = either(v, i + k)
++         junk()
++         if look(g) != 25:
++             return -1
++     return look(g)
++
++ func pass_chain(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     let g = either(v, i)
++     return g
++
++ func chain(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = pass_chain(v, i)
++     junk()
++     return look(g)
++
++ func pass_chain_two(v: inout []Row, i: Int) -> Two
++ uses alloc, mem:
++     let g = either(v, i)
++     return Two(a: g.list, b: fresh(i))
++
++ func chain_two(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = pass_chain_two(v, i)
++     junk()
++     if !good_list(g.b):
++         return -1
++     if !good_list(g.a):
++         return -2
++     return 25
++
++ func dynamic(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let f: fn(inout []Row, Int) -> H uses alloc, mem = either
++     let g = f(v, i)
++     junk()
++     return look(g)
++
++ func element(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var all = core.collection_new<[]Row>(2)
++     all[0] = fresh(i)
++     all[1] = fresh(i)
++     var h = H(list: all[0], n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 1)
++     junk()
++     if !good_list(all[1]):
++         return -1
++     return look(h)
++
++ func bad_thrown_mid(i: Int) -> []Row throws Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         throw 4
++     return fresh(i)
++
++ func thrower2_thrown_mid(v: inout []Row, i: Int) -> Int throws Int
++ uses alloc, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: try bad_thrown_mid(i))
++     h = Two(a: v, b: try bad_thrown_mid(i))
++     if !good_list(h.b):
++         return -1
++     return 25
++
++ func thrown_mid(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let r = catch thrower2_thrown_mid(v, i):
++     case _:
++         25
++     junk()
++     return r
++
++ struct Named_text_beside:
++     name: String
++     list: []Row
++
++ func pick2_text_beside(i: Int) -> String
++ uses alloc, mem:
++     if i & 1 == 0:
++         return "some long name for this"
++     return "other name " + "for this record"
++
++ func text_beside(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Named_text_beside(name: pick2_text_beside(i), list: v)
++     if i & 1 == 0:
++         h = Named_text_beside(name: pick2_text_beside(i), list: fresh(i))
++     junk()
++     if h.name.len < 5:
++         return -1
++     return look(H(list: h.list, n: 1))
++
++ struct Named_text_call:
++     name: String
++     list: []Row
++
++ func named_text_call(v: inout []Row, i: Int) -> Named_text_call
++ uses alloc, mem:
++     if i & 1 == 0:
++         return Named_text_call(name: "some name " + "of a record that is long", list: v)
++     return Named_text_call(name: "other name " + "of a record that is long", list: fresh(i))
++
++ func text_call(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = named_text_call(v, i)
++     junk()
++     if h.name.len < 5:
++         return -1
++     return look(H(list: h.list, n: 1))
++
++ func coalesce(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = maybe(v, i) ?? H(list: v, n: 3)
++     junk()
++     return look(h)
++
++ func if_let_call(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var n = 0
++     if let g = maybe(v, i):
++         let x = g.list
++         junk()
++         if !good_list(x):
++             return -3
++         n = look(g)
++     else:
++         n = 25
++     return n
++
++ func match_call(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     match maybe(v, i):
++     case some(g):
++         junk()
++         return look(g)
++     case none:
++         return 25
++
++ func number_c_number(h: inout H, i: Int) -> Int:
++     h.n = i
++     return 0
++
++ func plain_c_number(v: []Row, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_number(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = plain_c_number(v, i)
++     number_c_number(h, i)
++     junk()
++     return look(h)
++
++ func change_c_never(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func never_c_never(v: []Row, i: Int) -> H
++ uses alloc, mem:
++     if !good_list(v):
++         return H(list: fresh(i + 1), n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_never(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = never_c_never(v, i)
++     change_c_never(h, i)
++     junk()
++     return look(h)
++
++ struct Named_c_named:
++     name: String
++     list: []Row
++ func named_c_named(v: []Row, i: Int) -> Named_c_named
++ uses alloc, mem:
++     return Named_c_named(name: "abc" + "def", list: v)
++ func renew_c_named(h: inout Named_c_named, i: Int) -> Int
++ uses alloc, mem:
++     h.name = "some " + "text"
++     return 0
++
++ func c_named(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = named_c_named(v, i)
++     renew_c_named(h, i)
++     junk()
++     if !good_list(h.list):
++         return -1
++     return 25
++
++ struct Named_c_text:
++     name: String
++     list: []Row
++ func named_c_text(v: String, i: Int) -> Named_c_text
++ uses alloc, mem:
++     return Named_c_text(name: v, list: fresh(i))
++ func renew_c_text(h: inout Named_c_text, i: Int) -> Int
++ uses alloc, mem:
++     h.list = fresh(i)
++     return 0
++
++ func c_text(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let x = "some " + "text"
++     var h = named_c_text(x, i)
++     renew_c_text(h, i)
++     junk()
++     if !good_list(h.list) || x != "some text":
++         return -1
++     return 25
++
++ func change_c_twice(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func plain_c_twice(v: []Row, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func c_twice(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = plain_c_twice(v, i)
++     h = H(list: fresh(i), n: 1)
++     change_c_twice(h, i)
++     junk()
++     return look(h)
++
++ func eat_e_fresh(h: consume []Row) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func e_fresh(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     let n = eat_e_fresh(h.list)
++     junk()
++     return n
++
++ func eat_e_never(h: consume []Row) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func never_e_never(v: []Row, i: Int) -> H
++ uses alloc, mem:
++     if !good_list(v):
++         return H(list: fresh(i + 1), n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func e_never(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = never_e_never(v, i)
++     let n = eat_e_never(h.list)
++     junk()
++     return n
++
++ func give_g_opt(v: inout []Row, i: Int) -> H?
++ uses alloc, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: v, n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     if let g = o:
++         return g
++     return none
++
++ func g_opt(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_g_opt(v, i)
++     junk()
++     if let h = g:
++         return look(h)
++     return -1
++
++ func give_g_list(v: inout []Row, i: Int) -> []Row
++ uses alloc, mem:
++     var o: H? = none
++     if i & 1 == 0:
++         o = H(list: fresh(i), n: 1)
++     else:
++         o = H(list: fresh(i), n: 2)
++     if let g = o:
++         return g.list
++     return fresh(i)
++
++ func g_list(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = give_g_list(v, i)
++     junk()
++     if good_list(g):
++         return 25
++     return -1
++
++ func give_g_nested(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++ func outer_g_nested(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     return give_g_nested(v, i)
++
++ func g_nested(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = outer_g_nested(v, i)
++     junk()
++     return look(g)
++
++ func give_g_unnamed(v: inout []Row, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++
++ func g_unnamed(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let n = look(give_g_unnamed(v, i))
++     junk()
++     return n
++
++ func k_ifvar(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_ifvar2(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 2)
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     return look(h)
++
++ func k_ifnew(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 2)
++     if i & 1 == 0:
++         h = H(list: fresh(i + 1), n: 1)
++     return look(h)
++
++ func k_matchval(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = match i & 1:
++     case 0:
++         H(list: v, n: 1)
++     case _:
++         H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_optvar(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     else:
++         h = H(list: fresh(i), n: 2)
++     if let g = h:
++         return look(g)
++     return -1
++
++ func k_optonly(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     if let g = h:
++         return look(g)
++     return 25
++
++ func k_optlent(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h: H? = none
++     if i & 1 == 0:
++         h = H(list: v, n: 1)
++     if let g = h:
++         return look(g)
++     return 25
++
++ func k_optfunc(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     if let g = maybe(v, i):
++         return look(g)
++     return 25
++
++ func k_func(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let g = either(v, i)
++     return look(g)
++
++ func k_two(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = Two(a: v, b: fresh(i))
++     if i & 1 == 0:
++         h = Two(a: fresh(i), b: v)
++     if h.a.len + h.b.len < 4:
++         return -1
++     return 25
++
++ func k_twokeep(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = Two(a: v, b: fresh(i))
++     if h.a.len + h.b.len < 4:
++         return -1
++     return 25
++
++ func k_loop(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     for k in 0..<3:
++         if (i + k) & 1 == 0:
++             h = H(list: fresh(i), n: 2)
++         else:
++             h = H(list: v, n: 1)
++     return look(h)
++
++ func k_early(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++         if i & 2 == 0:
++             return look(h)
++     return look(h)
++
++ func k_field(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h.list = fresh(i)
++     return look(h)
++
++ func k_direct(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     return look(H(list: fresh(i), n: 1))
++
++ func k_argbranch(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     return look(either(v, i))
++
++ func k_ifexpr(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let h = maybe(v, i) ?? H(list: fresh(i), n: 3)
++     return look(h)
++
++ func k_enumv(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return look(H(list: l, n: 1))
++     case _:
++         return -1
++
++ func k_localsrc(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var w = fresh(i)
++     var h = H(list: w, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     return look(h)
++
++ func k_thrown(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let r = catch thrower(v, i):
++     case _:
++         25
++     return r
++
++ func k_nested(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = N(h: H(list: v, n: 1), k: 1)
++     if i & 1 == 0:
++         h = N(h: H(list: fresh(i), n: 2), k: 2)
++     return look(h.h)
++
++ func check(name: String, story: Story, steady: Bool) -> Int
++ uses alloc, io, mem:
++     var before = 0
++     for i in 0..<3000:
++         if i == 500:
++             before = pages()
++         var v = fresh(0)
++         let n = story(v, i)
++         junk()
++         if n != 25 || !good_list(v):
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if steady && pages() - before > 16:
++         print(name)
++         print(" grows\n")
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("record_var", record_var, false)
++     bad += check("self", self, true)
++     bad += check("self_var", self_var, true)
++     bad += check("swap", swap, true)
++     bad += check("shift", shift, true)
++     bad += check("field_field", field_field, true)
++     bad += check("returned", returned, true)
++     bad += check("returned_part", returned_part, true)
++     bad += check("dropped", dropped, true)
++     bad += check("opt_payload", opt_payload, true)
++     bad += check("enum_named", enum_named, true)
++     bad += check("enum_out", enum_out, true)
++     bad += check("v_before", v_before, true)
++     bad += check("call_loop", call_loop, true)
++     bad += check("call_var", call_var, true)
++     bad += check("chain", chain, true)
++     bad += check("chain_two", chain_two, true)
++     bad += check("dynamic", dynamic, true)
++     bad += check("element", element, true)
++     bad += check("thrown_mid", thrown_mid, true)
++     bad += check("text_beside", text_beside, true)
++     bad += check("text_call", text_call, false)
++     bad += check("coalesce", coalesce, true)
++     bad += check("if_let_call", if_let_call, true)
++     bad += check("match_call", match_call, true)
++     bad += check("c_number", c_number, true)
++     bad += check("c_never", c_never, true)
++     bad += check("c_named", c_named, false)
++     bad += check("c_text", c_text, true)
++     bad += check("c_twice", c_twice, true)
++     bad += check("e_fresh", e_fresh, true)
++     bad += check("e_never", e_never, true)
++     bad += check("g_opt", g_opt, true)
++     bad += check("g_list", g_list, true)
++     bad += check("g_nested", g_nested, true)
++     bad += check("g_unnamed", g_unnamed, true)
++     bad += check("k_ifvar", k_ifvar, true)
++     bad += check("k_ifvar2", k_ifvar2, true)
++     bad += check("k_ifnew", k_ifnew, true)
++     bad += check("k_matchval", k_matchval, true)
++     bad += check("k_optvar", k_optvar, true)
++     bad += check("k_optonly", k_optonly, true)
++     bad += check("k_optlent", k_optlent, true)
++     bad += check("k_optfunc", k_optfunc, true)
++     bad += check("k_func", k_func, true)
++     bad += check("k_two", k_two, true)
++     bad += check("k_twokeep", k_twokeep, true)
++     bad += check("k_loop", k_loop, true)
++     bad += check("k_early", k_early, true)
++     bad += check("k_field", k_field, true)
++     bad += check("k_direct", k_direct, true)
++     bad += check("k_argbranch", k_argbranch, true)
++     bad += check("k_ifexpr", k_ifexpr, true)
++     bad += check("k_enumv", k_enumv, true)
++     bad += check("k_localsrc", k_localsrc, true)
++     bad += check("k_thrown", k_thrown, true)
++     bad += check("k_nested", k_nested, true)
++     return bad
+. run
+( lists
+: main.t4
++ module main
++
++ func ok(t: borrow String) -> Bool:
++     return t.len == 27
++
++ func words(n: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = "a text of a list".copy()
++     v[1] = "abcdefgh ijklmno pqrstuvw 1".copy()
++     return v
++
++ struct H:
++     list: []String
++     n: Int
++
++ struct Two:
++     a: []String
++     b: []String
++
++ enum Ev:
++     case none3
++     case own([]String)
++
++ func fresh(i: Int) -> []String
++ uses alloc, mem:
++     return words(1)
++
++ func good_list(l: borrow []String) -> Bool:
++     return ok(l[1])
++
++ func look(h: borrow H) -> Int:
++     if good_list(h.list):
++         return 25
++     return -1
++
++ func maybe(v: inout []String, i: Int) -> H?
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     if i & 2 == 0:
++         return H(list: fresh(i), n: 2)
++     return none
++
++ func either(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++
++ func junk() -> Int:
++     return 0
++
+)
+= a function replaces a list that its argument can have on loan
+. lists
++ func change(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = either(v, i)
++     change(h, i)
++     junk()
++     return look(h)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
+= a function replaces a list that a local owner still has
+. lists
++ func change(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func plain(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     let w = fresh(i)
++     var h = plain(w, i)
++     change(h, i)
++     junk()
++     if !good_list(w):
++         return -1
++     return look(h)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse the call can replace the list of 'w', which this binding does not own; use .copy()
+= a method replaces a list that its receiver can have on loan
+. lists
++ func plain(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ extension H:
++     func renew(self: inout H, i: Int) -> Int
++     uses alloc, mem:
++         self.list = fresh(i)
++         return 0
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = plain(v, i)
++     h.renew(i)
++     junk()
++     return look(h)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
+= a function forwards a list to one that replaces it
+. lists
++ func change(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     if i & 2 == 0:
++         h.list = fresh(i)
++     return 0
++
++ func plain(v: []String, i: Int) -> H
++ uses alloc, mem:
++     if i & 1 == 0:
++         return H(list: v, n: 1)
++     return H(list: fresh(i), n: 2)
++
++ func more(h: inout H, i: Int) -> Int
++ uses alloc, mem:
++     return change(h, i)
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = plain(v, i)
++     more(h, i)
++     junk()
++     return look(h)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
+= a list of an argument is not consumed through a field
+. lists
++ func eat(h: consume []String) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     let n = eat(h.list)
++     junk()
++     return n
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+= one of two lists of a record is on loan
+. lists
++ func eat(h: consume []String) -> Int
++ uses mem:
++     if good_list(h):
++         return 25
++     return -1
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = Two(a: v, b: fresh(i))
++     let n = eat(h.a)
++     junk()
++     return n
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+= a record that can have a list on loan is not consumed
+. lists
++ func eat(h: consume H) -> Int
++ uses mem:
++     return look(h)
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var h = H(list: v, n: 1)
++     if i & 1 == 0:
++         h = H(list: fresh(i), n: 2)
++     let n = eat(h)
++     junk()
++     return n
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+= a list out of an enum can still be on loan
+. lists
++ func give(v: inout []String, i: Int) -> H
++ uses alloc, mem:
++     var e = Ev.none3
++     if i & 1 == 0:
++         e = Ev.own(fresh(i))
++     else:
++         e = Ev.own(v)
++     match e:
++     case Ev.own(l):
++         return H(list: l, n: 1)
++     case _:
++         return H(list: fresh(i), n: 1)
++
++ func story(v: inout []String, i: Int) -> Int
++ uses alloc, mem, io:
++     var all = core.collection_new<H>(1)
++     all[0] = give(v, i)
++     junk()
++     return look(all[0])
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = fresh(0)
++     return story(v, 1)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()

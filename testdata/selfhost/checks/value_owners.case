@@ -706,3 +706,1469 @@ $ tetra check main.t4
 +         vec.clear<String>(all)
 +     return size - 100
 . run
+= a consumed record with a slice of an island
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem, islands
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ struct Two:
++     first: Call
++     second: Call
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io, islands:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
++
++ struct Packet:
++     bytes: []u8
++     own: []u8
++     tag: Int
++
++ struct Outer:
++     inner: Packet
++     words: []i32
++
++ enum Failure:
++     case stopped
++
++ extension Packet:
++     func finish(self: consume Packet) -> Int
++     uses mem:
++         return self.bytes[0] as Int + self.own[0] as Int + self.tag
++
++ func own(n: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[0] = n as u8
++     return v
++
++ func take(p: consume Packet) -> Int
++ uses mem:
++     return p.bytes[0] as Int + p.own[0] as Int + p.tag
++
++ func swap(p: consume Packet) -> Packet
++ uses alloc, mem:
++     var q = p
++     q.bytes[1] = 77
++     return q
++
++ func same(p: consume Packet) -> Packet:
++     return p
++
++ func forward(p: consume Packet) -> Int
++ uses mem:
++     return take(p)
++
++ func outer(o: consume Outer) -> Int
++ uses mem:
++     return o.inner.bytes[0] as Int + o.inner.own[0] as Int + o.words[1] as Int
++
++ func opened(p: consume Packet?) -> Int
++ uses mem:
++     if let q = p:
++         return q.bytes[0] as Int + q.own[0] as Int
++     return -1
++
++ func identity<T>(v: consume T) -> T:
++     return v
++
++ func number(i: Int) -> Int throws Failure:
++     if i & 1 == 0:
++         throw Failure.stopped
++     return 3
++
++ func late(p: consume Packet, n: Int) -> Int
++ uses mem:
++     return p.bytes[0] as Int + n
++
++ func stopping(i: Int) -> Int throws Failure
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         return late(p, try number(i)) - 8
++
++ func taken(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         return take(p) - 5 - 1 - i
++
++ func forwarded(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         return forward(p) - 5 - 1 - i
++
++ func swapped(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         let q = swap(p)
++         let again = own(9)
++         return q.bytes[1] as Int - 77 + q.own[0] as Int - 1 + again[0] as Int - 9
++
++ func kept(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         let q = same(p)
++         let again = own(9)
++         return q.bytes[0] as Int + q.own[0] as Int - 6 + again[0] as Int - 9
++
++ func method(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         return p.finish() - 6 - i
++
++ func nested(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         var words = core.make_i32(4)
++         words[1] = 7
++         let o = Outer(inner: p, words: words)
++         return outer(o) - 13
++
++ func optional(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         let o: Packet? = p
++         return opened(o) - 6
++
++ func generic(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         let q = identity(p)
++         return q.bytes[0] as Int + q.own[0] as Int - 6
++
++ func dynamic(i: Int) -> Int
++ uses alloc, islands, mem:
++     unsafe:
++         let owner = core.island_new(256)
++         var a = core.island_make_u8(owner, 40)
++         a[0] = 5
++         let p = Packet(bytes: a, own: own(1), tag: i)
++         let f: fn(consume Packet) -> Int uses mem = take
++         return f(p) - 6 - i
++
++ func thrown(i: Int) -> Int
++ uses alloc, islands, mem:
++     return catch stopping(i):
++         case Failure.stopped:
++             0
++
++ func main() -> Int
++ uses alloc, mem, io, islands:
++     page = wire.allocate(4096)
++     check("taken", taken)
++     check("forwarded", forwarded)
++     check("swapped", swapped)
++     check("kept", kept)
++     check("method", method)
++     check("nested", nested)
++     check("optional", optional)
++     check("generic", generic)
++     check("dynamic", dynamic)
++     check("thrown", thrown)
++     return 0
+. run
+= a new list beside a list of an argument
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import lib.core.string as text
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
++ struct Lists:
++     first: []String
++     second: []String
++
++ func names(i: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(3)
++     for k in 0..<3:
++         if i & 1 == 0:
++             v[k] = "a name of the list".copy()
++         else:
++             v[k] = "other name of the list".copy()
++     return v
++
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(18)
++     var b = core.make_u8(22)
++     var c = core.make_u8(24)
++     a[0] = 238
++     b[0] = 238
++     c[0] = 238
++     return a.len + b.len + c.len - 64
++
++ func wrap(v: inout []String, i: Int) -> Lists
++ uses alloc, mem:
++     return Lists(first: v, second: names(i))
++
++ func eat(l: consume Lists) -> Int
++ uses mem:
++     return l.first[0].len + l.second[0].len
++
++ func weigh(l: borrow Lists, i: Int) -> Int:
++     var n = 0
++     for k in 0..<3:
++         n += l.first[k].len + l.second[k].len
++     return n - 120
++
++ func plain(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let h = wrap(v, i + 1)
++     stir()
++     return weigh(h, i) + v[0].len * 0
++
++ func moved(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let h = wrap(v, i + 1)
++     var w = h
++     stir()
++     return weigh(w, i) + v[0].len - 18 - (i & 1) * 4
++
++ func hand(v: inout []String, i: Int) -> Lists
++ uses alloc, mem:
++     let h = wrap(v, i)
++     return h
++
++ func returned(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let h = hand(v, i + 1)
++     stir()
++     return weigh(h, i) + v[0].len - 18 - (i & 1) * 4
++
++ func part_replaced(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     var h = wrap(v, i + 1)
++     h.second = names(i + 1)
++     stir()
++     return weigh(h, i) + v[0].len - 18 - (i & 1) * 4
++
++ func part_taken(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let h = wrap(v, i + 1)
++     let s = h.second
++     stir()
++     return s[1].len - 22 + (i & 1) * 4 + v[0].len - 18 - (i & 1) * 4
++
++ func foreign_part_taken(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let h = wrap(v, i + 1)
++     let s = h.first
++     stir()
++     return s[1].len - 18 - (i & 1) * 4 + v[0].len - 18 - (i & 1) * 4
++
++ func unnamed(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let n = weigh(wrap(v, i + 1), i)
++     wrap(v, i)
++     stir()
++     return n + v[0].len - 18 - (i & 1) * 4
++
++ func looped(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     var n = 0
++     for k in 0..<4:
++         let h = wrap(v, i + 1)
++         if k == 1:
++             continue
++         if k == 3:
++             break
++         n += weigh(h, i)
++     stir()
++     return n + v[0].len - 18 - (i & 1) * 4
++
++ func field_second(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let s = wrap(v, i + 1).second
++     stir()
++     return s[1].len - 22 + (i & 1) * 4 + v[0].len - 18 - (i & 1) * 4
++
++ func second(v: inout []String, i: Int) -> []String
++ uses alloc, mem:
++     let h = wrap(v, i)
++     return h.second
++
++ func returned_second(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let s = second(v, i)
++     stir()
++     return s[1].len - v[0].len
++
++ func returned_second_at_once_second(v: inout []String, i: Int) -> []String
++ uses alloc, mem:
++     return wrap(v, i).second
++
++ func returned_second_at_once(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     let s = returned_second_at_once_second(v, i)
++     stir()
++     return s[1].len - v[0].len
++
++ func bound(v: inout []String, i: Int) -> Lists
++ uses alloc, mem:
++     let r = Lists(first: v, second: names(i))
++     return r
++
++ func named_result(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = bound(v, i)
++     stir()
++     return weigh(h, i) + v[0].len - 22 + (i & 1) * 4
++
++ func named_list_bound(v: inout []String, i: Int) -> Lists
++ uses alloc, mem:
++     let fresh = names(i)
++     return Lists(first: v, second: fresh)
++
++ func named_list(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = named_list_bound(v, i)
++     stir()
++     return weigh(h, i) + v[0].len - 22 + (i & 1) * 4
++
++ func deep(v: inout []String, i: Int, n: Int) -> Lists
++ uses alloc, mem:
++     if n > 0:
++         return deep(v, i, n - 1)
++     return wrap(v, i)
++
++ func chain(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = deep(v, i, 3)
++     stir()
++     return weigh(h, i) + v[0].len - 22 + (i & 1) * 4
++
++ struct Outer:
++     left: Lists
++     n: Int
++     right: []String
++
++ func build(v: inout []String, i: Int) -> Outer
++ uses alloc, mem:
++     return Outer(left: wrap(v, i), n: 4, right: names(i))
++
++ func nested(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = build(v, i)
++     stir()
++     return weigh(h.left, i) + h.n - 4 + h.right[0].len - v[0].len + 4 - (i & 1) * 8
++
++ struct NestedWholeOuter:
++     left: Lists
++     n: Int
++     right: Lists
++
++ func nested_whole_build(v: inout []String, i: Int) -> NestedWholeOuter
++ uses alloc, mem:
++     let a = Lists(first: names(i), second: names(i + 1))
++     return NestedWholeOuter(left: a, n: 4, right: Lists(first: v, second: v))
++
++ func nested_whole(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = nested_whole_build(v, i)
++     stir()
++     return weigh(h.left, i) + h.n - 4 + h.right.first[0].len - v[0].len
++
++ struct Mixed:
++     name: String
++     list: []String
++     bytes: []u8
++     old: []String
++     call: fn(Int) -> Int uses alloc, mem
++
++ func mixed(v: inout []String, name: String, i: Int) -> Mixed
++ uses alloc, mem:
++     let data = core.make_u8(30)
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return x + i
++     return Mixed(name: name.copy(), list: names(i), bytes: data, old: v, call: f)
++
++ func other_values(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = mixed(v, "some name of it", i)
++     stir()
++     let sizes = h.name.len - 15 + h.bytes.len - 30 + h.old[0].len + h.list[2].len - 40
++     return sizes + h.call(1) - i - 1
++
++ struct LentTextMixed:
++     name: String
++     list: []String
++     old: []String
++
++ func lent_text_mixed(v: inout []String, name: String, i: Int) -> LentTextMixed
++ uses alloc, mem:
++     return LentTextMixed(name: name, list: names(i), old: v)
++
++ func lent_text(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let t = "some name of it".copy()
++     let h = lent_text_mixed(v, t, i)
++     stir()
++     return h.name.len - 15 + h.old[0].len + h.list[2].len - 40 + t.len - 15
++
++ struct LentBytesMixed:
++     bytes: []u8
++     list: []String
++     old: []String
++
++ func lent_bytes_mixed(v: inout []String, bytes: []u8, i: Int) -> LentBytesMixed
++ uses alloc, mem:
++     return LentBytesMixed(bytes: bytes, list: names(i), old: v)
++
++ func lent_bytes(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let t = core.make_u8(30)
++     let h = lent_bytes_mixed(v, t, i)
++     stir()
++     return h.bytes.len - 30 + h.old[0].len + h.list[2].len - 40 + t.len - 30
++
++ func old_name_ends_first(i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     var v = names(i + 1)
++     for k in 0..<2:
++         let h = wrap(v, i)
++         n += weigh(h, i)
++     v = names(i)
++     let g = wrap(v, i + 1)
++     n += weigh(g, i)
++     return n
++
++ func argument_changes(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = wrap(v, i)
++     v[0] = "a new text of the list".copy()
++     stir()
++     return h.first[0].len - 22
++
++ func outer(v: inout []String, i: Int) -> Int throws Int
++ uses alloc, mem:
++     let h = wrap(v, i)
++     if i & 1 == 0:
++         throw 3
++     return weigh(h, i)
++
++ func tried(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     return catch outer(v, i):
++         case _:
++             0
++
++ func read_all(l: Lists, i: Int) -> Int:
++     return l.first[0].len + l.second[1].len - 40
++
++ func lent_on(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let h = wrap(v, i)
++     return read_all(h, i) + read_all(wrap(v, i), i) + weigh(h, i)
++
++ struct ClosureBesideMixed:
++     list: []String
++     old: []String
++     call: fn(Int) -> Int uses alloc, mem
++
++ func closure_beside(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     let data = names(i)
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return x + data.len
++     let h = ClosureBesideMixed(list: names(i), old: v.borrow(), call: f)
++     stir()
++     return h.old[0].len + h.list[2].len - 40 + h.call(1) - 4
++
++ struct ClosureReplacedMixed:
++     list: []String
++     old: []String
++     n: Int
++     call: fn(Int) -> Int uses alloc, mem
++
++ func closure_replaced_bound(i: Int) -> fn(Int) -> Int uses alloc, mem
++ uses alloc, mem:
++     let data = names(i)
++     return fn(x: Int) -> Int uses alloc, mem:
++         return x + data.len
++
++ func beside(v: inout []String, i: Int) -> ClosureReplacedMixed
++ uses alloc, mem:
++     return ClosureReplacedMixed(list: names(i), old: v, n: 3, call: closure_replaced_bound(i))
++
++ func closure_replaced(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i + 1)
++     var h = beside(v, i)
++     h.n = 4
++     h.list = names(i)
++     stir()
++     return h.call(2) - 5 + h.list[1].len + h.old[1].len - 40
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("plain", plain)
++     check("moved", moved)
++     check("returned", returned)
++     check("part replaced", part_replaced)
++     check("part taken", part_taken)
++     check("foreign part taken", foreign_part_taken)
++     check("unnamed", unnamed)
++     check("looped", looped)
++     check("field second", field_second)
++     check("returned second", returned_second)
++     check("returned second at once", returned_second_at_once)
++     check("named result", named_result)
++     check("named list", named_list)
++     check("chain", chain)
++     check("nested", nested)
++     check("nested whole", nested_whole)
++     check("other values", other_values)
++     check("lent text", lent_text)
++     check("lent bytes", lent_bytes)
++     check("old name ends first", old_name_ends_first)
++     check("argument changes", argument_changes)
++     check("tried", tried)
++     check("lent on", lent_on)
++     check("closure beside", closure_beside)
++     check("closure replaced", closure_replaced)
++     return 0
+. run
+( lent_list
+: main.t4
++ struct Lists:
++     first: []String
++     second: []String
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ var kept: Lists?
++
++ func names(i: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(3)
++     for k in 0..<3:
++         if i & 1 == 0:
++             v[k] = "a name of the list".copy()
++         else:
++             v[k] = "other name of the list".copy()
++     return v
++
++ func wrap(v: inout []String, i: Int) -> Lists
++ uses alloc, mem:
++     return Lists(first: v, second: names(i))
++
++ func total(l: borrow []String) -> Int:
++     var n = 0
++     for k in 0..<3:
++         n += l[k].len
++     return n
++
++ func weigh(l: borrow Lists) -> Int:
++     return total(l.first) + total(l.second)
++
++ func eat(l: consume Lists) -> Int
++ uses mem:
++     return l.first[0].len + l.second[0].len
++
++ func renew(v: inout []String) -> Int
++ uses alloc, mem:
++     v = names(1)
++     return 0
++
++ func edit(v: inout []String) -> Int
++ uses alloc, mem:
++     v[1] = "a new name in list".copy()
++     return 0
++
+)
+= a record with a list of an argument is not stored in a list
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     var all = core.collection_new<Lists>(1)
++     all[0] = wrap(v, 1)
++     return weigh(all[0])
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a record with a list of an argument is not stored by its name
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = wrap(v, 1)
++     var all = core.collection_new<Lists>(1)
++     all[0] = h
++     return weigh(all[0])
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a closure does not take a list of an argument
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = wrap(v, 1)
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return weigh(h) + x
++     return f(0)
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a record with a list of an argument is not consumed
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = Lists(first: v, second: names(1))
++     return eat(h)
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= the result of a call with a list of an argument is not consumed
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     return eat(wrap(v, 1))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= one list of an argument is not consumed
+. lent_list
++ func eat_list(l: consume []String) -> Int
++ uses mem:
++     return l[0].len
++
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = wrap(v, 1)
++     return eat_list(h.first)
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a global does not take a list of an argument
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     kept = wrap(v, 1)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a record with a list of an argument is not dropped early
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = wrap(v, 1)
++     drop(h)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller
+= a list has one owner in its own function
+. lent_list
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     var all = core.collection_new<Lists>(1)
++     all[0] = wrap(v, 1)
++     return weigh(all[0])
+. refuse cannot move the value: it has storage of 'v', which still owns it
+= a list that a callee replaces ends for every name
+. lent_list
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = wrap(v, 1)
++     renew(v)
++     return weigh(h)
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     return user(v)
+. refuse use after the storage of 'v' ended
+= a record names a list of an argument while the elements change
+. lent_list
++ func bind(v: inout []String, n: Int) -> Lists
++ uses alloc, mem:
++     if n == 0:
++         return Lists(first: names(0), second: names(1))
++     return Lists(first: v, second: names(1))
++
++ func user(v: inout []String) -> Int
++ uses alloc, mem:
++     let h = bind(v, 1)
++     let g = bind(v, 0)
++     var n = 0
++     for i in 0..<4:
++         edit(v)
++         n += weigh(h) + weigh(g)
++     renew(v)
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = names(0)
++     if user(v) != 960:
++         return 1
++     if total(v) != 66:
++         return 2
++     return 0
+. run
+= records of eight texts that can be literals
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import lib.core.string as text
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
++ struct Pair:
++     a: String
++     b: String
++
++ struct Two:
++     first: Pair
++     second: Pair
++
++ struct Four:
++     left: Two
++     right: Two
++
++ func pick(i: Int) -> String:
++     let n = i & 3
++     if n == 0:
++         return "a text of the first kinda"
++     if n == 1:
++         return "b text of the second kinb"
++     if n == 2:
++         return "c text of the third kindc"
++     return "d text of the last kinded"
++
++ func one(i: Int) -> String
++ uses alloc, mem:
++     if i & 4 == 0:
++         return pick(i)
++     return pick(i).copy()
++
++ func make(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(a: one(i), b: one(i + 4))
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(first: make(i), second: make(i + 1))
++
++ func four(i: Int) -> Four
++ uses alloc, mem:
++     return Four(left: two(i), right: two(i + 2))
++
++ func weigh(v: borrow Pair) -> Int:
++     return v.a.len + v.b.len
++
++ func only_two(i: Int) -> Int
++ uses alloc, mem:
++     let v = two(i)
++     return weigh(v.second) - 50
++
++ func one_side(i: Int) -> Int
++ uses alloc, mem:
++     let v = four(i)
++     return weigh(v.left.second) - 50
++
++ func both(i: Int) -> Int
++ uses alloc, mem:
++     let v = four(i)
++     return weigh(v.left.second) + weigh(v.right.first) - 100
++
++ func unread(i: Int) -> Int
++ uses alloc, mem:
++     let v = four(i)
++     return 0
++
++ func inline(i: Int) -> Int
++ uses alloc, mem:
++     let v = Four(left: two(i), right: two(i + 2))
++     return weigh(v.left.second) - 50
++
++ func inline_two(i: Int) -> Int
++ uses alloc, mem:
++     let v = Two(first: make(i), second: make(i + 1))
++     return weigh(v.second) - 50
++
++ func looped(i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<3:
++         let v = four(i + k)
++         n += weigh(v.right.second) - 50
++     return n
++
++ func replaced(i: Int) -> Int
++ uses alloc, mem:
++     var v = four(i)
++     v = four(i + 1)
++     v.left = two(i)
++     v.right.first.a = one(i)
++     return weigh(v.right.second) + weigh(v.left.first) + v.right.first.a.len - 125
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("only two", only_two)
++     check("one side", one_side)
++     check("both", both)
++     check("unread", unread)
++     check("inline", inline)
++     check("inline two", inline_two)
++     check("looped", looped)
++     check("replaced", replaced)
++     return 0
+. run
+= a buffer beside a pointer in a global
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import lib.core.string as text
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
++ struct P:
++     at: ptr
++     b: []u8
++
++ struct S:
++     at: ptr
++     s: text.StringBuf
++
++ struct In:
++     s: text.StringBuf
++     n: Int
++
++ struct O:
++     at: ptr
++     inner: In
++
++ var gp: P
++ var gs: S
++ var go: O
++ var gq: S?
++
++ func fill(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 63) as u8
++     return v
++
++ func buffer(i: Int) -> text.StringBuf
++ uses alloc, mem:
++     var v = text.with_capacity(40)
++     text.push_str(v, "abcdefghijklmnopqrstuvwxy")
++     return v
++
++ func stir() -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<4:
++         var a = core.make_u8(24 + k * 8)
++         for j in 0..<a.len:
++             a[j] = 238u8
++         n += a[3] as Int
++     return n - 952
++
++ func good_buffer(v: borrow text.StringBuf) -> Int
++ uses alloc, mem:
++     let copy = text.to_bytes(v)
++     if copy.len != 25 || copy[3] != 100 || copy[24] != 121:
++         return 1
++     return 0
++
++ func p_of(v: inout []u8) -> P:
++     let nil: ptr = 0
++     return P(at: nil, b: v)
++
++ func s_of(v: inout text.StringBuf) -> S:
++     let nil: ptr = 0
++     return S(at: nil, s: v)
++
++ func in_of(v: inout text.StringBuf) -> In:
++     return In(s: v, n: 1)
++
++ func s_new(i: Int) -> S
++ uses alloc, mem:
++     let nil: ptr = 0
++     return S(at: nil, s: buffer(i))
++
++ func o_new(i: Int) -> O
++ uses alloc, mem:
++     let nil: ptr = 0
++     return O(at: nil, inner: In(s: buffer(i), n: i))
++
++ func part_replaced(i: Int) -> Int
++ uses alloc, mem:
++     go = o_new(i)
++     go.inner = In(s: buffer(i), n: 3)
++     go.inner.s = buffer(i)
++     stir()
++     return good_buffer(go.inner.s)
++
++ func new_one(i: Int) -> Int
++ uses alloc, mem:
++     go = o_new(i)
++     stir()
++     return good_buffer(go.inner.s)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("part replaced", part_replaced)
++     check("new one", new_one)
++     return 0
+. run
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import lib.core.string as text
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
++ struct P:
++     at: ptr
++     b: []u8
++
++ struct S:
++     at: ptr
++     s: text.StringBuf
++
++ struct In:
++     s: text.StringBuf
++     n: Int
++
++ struct O:
++     at: ptr
++     inner: In
++
++ var gp: P
++ var gs: S
++ var go: O
++ var gq: S?
++
++ func fill(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 63) as u8
++     return v
++
++ func buffer(i: Int) -> text.StringBuf
++ uses alloc, mem:
++     var v = text.with_capacity(40)
++     text.push_str(v, "abcdefghijklmnopqrstuvwxy")
++     return v
++
++ func stir() -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<4:
++         var a = core.make_u8(24 + k * 8)
++         for j in 0..<a.len:
++             a[j] = 238u8
++         n += a[3] as Int
++     return n - 952
++
++ func good_buffer(v: borrow text.StringBuf) -> Int
++ uses alloc, mem:
++     let copy = text.to_bytes(v)
++     if copy.len != 25 || copy[3] != 100 || copy[24] != 121:
++         return 1
++     return 0
++
++ func p_of(v: inout []u8) -> P:
++     let nil: ptr = 0
++     return P(at: nil, b: v)
++
++ func s_of(v: inout text.StringBuf) -> S:
++     let nil: ptr = 0
++     return S(at: nil, s: v)
++
++ func in_of(v: inout text.StringBuf) -> In:
++     return In(s: v, n: 1)
++
++ func s_new(i: Int) -> S
++ uses alloc, mem:
++     let nil: ptr = 0
++     return S(at: nil, s: buffer(i))
++
++ func o_new(i: Int) -> O
++ uses alloc, mem:
++     let nil: ptr = 0
++     return O(at: nil, inner: In(s: buffer(i), n: i))
++
++ func again() -> S:
++     return gs
++
++ func global_copied(i: Int) -> Int
++ uses alloc, mem:
++     gs = s_new(i)
++     gq = again()
++     gs = s_new(i + 1)
++     stir()
++     if let v = gq:
++         return good_buffer(v.s) + good_buffer(gs.s)
++     return 1
++
++ func local_named(i: Int) -> Int
++ uses alloc, mem:
++     gs = s_new(i)
++     let w = gs
++     gs = s_new(i + 1)
++     stir()
++     return good_buffer(w.s) + good_buffer(gs.s)
++
++ func lent_bytes(i: Int) -> Int
++ uses alloc, mem:
++     let nil: ptr = 0
++     if i & 1 == 0:
++         gp = P(at: nil, b: fill(i + 1))
++     else:
++         var v = fill(i)
++         gp = p_of(v)
++     stir()
++     if gp.b.len != 40:
++         return 1
++     return 0
++
++ func lent_buffer(i: Int) -> Int
++ uses alloc, mem:
++     if i & 1 == 0:
++         gs = s_new(i)
++     else:
++         var v = buffer(i)
++         gs = s_of(v)
++     stir()
++     return good_buffer(gs.s)
++
++ func lent_inner(i: Int) -> Int
++ uses alloc, mem:
++     let nil: ptr = 0
++     if i & 1 == 0:
++         go = o_new(i)
++     else:
++         var v = buffer(i)
++         go = O(at: nil, inner: in_of(v))
++     stir()
++     return good_buffer(go.inner.s)
++
++ func moved(i: Int) -> Int
++ uses alloc, mem:
++     let w = s_new(i)
++     gs = w
++     stir()
++     return good_buffer(gs.s)
++
++ func moved_inner(i: Int) -> Int
++ uses alloc, mem:
++     let nil: ptr = 0
++     let w = In(s: buffer(i), n: 1)
++     go = O(at: nil, inner: w)
++     stir()
++     return good_buffer(go.inner.s)
++
++ func right(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     for i in 0..<100:
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     right("lent bytes", lent_bytes)
++     right("lent buffer", lent_buffer)
++     right("lent inner", lent_inner)
++     right("moved", moved)
++     right("moved inner", moved_inner)
++     right("global copied", global_copied)
++     right("local named", local_named)
++     return 0
+. run

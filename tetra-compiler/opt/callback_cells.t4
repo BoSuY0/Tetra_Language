@@ -37,7 +37,8 @@ func invokes(read: Int) -> Bool:
                     return false
                 n += 1
             return true
-        if op != ir.LOCAL && op != ir.IMM && op != ir.WIDE && op != ir.CAST && op != ir.NEG:
+        if op != 0 && op != ir.LOCAL && op != ir.IMM && op != ir.WIDE &&
+           op != ir.CAST && op != ir.NEG:
             return false
         i += 1
     return false
@@ -56,12 +57,32 @@ func confined(head: Int, write: Int) -> Bool:
         i += 1
     return true
 
+// The store behind the release of the old closure in this global, or zero.
+func global_release(site: Int) -> Int:
+    var i = site
+    if i + 5 < ir.pc() && ir.op(i) == ir.IMM && ir.op(i + 1) == ir.FALSE &&
+       ir.arg(i + 1) == i + 5:
+        i += 2
+    if i + 3 >= ir.pc() || !global_retirement(i) || ir.op(i + 3) != ir.STORE ||
+       ir.arg(i + 3) != ir.arg(i) || stack.targeted(site):
+        return 0
+    return i + 3
+
+func global_retirement(i: Int) -> Bool:
+    return i + 2 < ir.pc() && ir.op(i) == ir.ARRAY && ir.op(i + 1) == ir.COLLECTION &&
+        ir.arg(i + 1) == members.ENVIRONMENT && ir.op(i + 2) == ir.POP
+
 // A closure assigned to an existing mutable local has to retire the
 // old value before the final SAVE. Verify the complete guarded sequence.
 func destination(site: Int) -> Int:
     var next = site + 1
     if next < ir.pc() && ir.op(next) == ir.COLLECTION && ir.arg(next) == ir.PIN:
         next += 1
+    while next < ir.pc() && ir.op(next) == 0:
+        next += 1
+    let first = global_release(next)
+    if first != 0:
+        return first
     if next >= ir.pc() || stack.targeted(next):
         return 0
     if ir.op(next) == ir.STORE || ir.op(next) == ir.SAVE:
@@ -113,7 +134,8 @@ func readers(first: Int, write: Int, words: Int, commit: Bool) -> Int:
             if op == ir.op(write) && i != write:
                 if i <= head || ir.op(i - 1) != ir.FUNCTION || stack.targeted(i):
                     return -1
-            if global && op == ir.ARRAY || !global && op == ir.REF && !retirement(i):
+            if global && op == ir.ARRAY && !global_retirement(i) ||
+               !global && op == ir.REF && !retirement(i):
                 return -1
             if op == load && !invokes(i):
                 if !ir.alias_site(i) || !confined(head, i + 2):
@@ -143,6 +165,9 @@ func place_cell(head: Int, site: Int) -> Bool:
         if storage < 0:
             return false
         mode = -storage - 1
+        // Every other store puts a function there, so nothing needs a release.
+        if ir.op(write - 1) == ir.POP:
+            stack.remove(site + 1, write)
     if aliases != 0:
         readers(head, write, words, true)
     ir.detail(site, mode)

@@ -1,0 +1,3163 @@
+# A value ends its own destructor first and then the destructors of its parts, in the order
+# of their declaration. Every part ends once, however the value leaves its place.
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+( guard
+: main.t4
++ struct Guard:
++     tag: Int
++     text: String
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.text
++         drop(held)
++
++ impl Guard: Drop
++
++ struct Pair:
++     first: Guard
++     second: Guard
++
++ func make(i: Int) -> Guard
++ uses alloc, mem:
++     return Guard(tag: i, text: "a text of a guard".copy())
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(first: make(i), second: make(i + 1))
++
+)
+= the order and the number of destructor runs
+: main.t4
++ module main
++
++ import lib.core.collections.deque as dq
++ import lib.core.collections.owned_btree as ob
++ import lib.core.collections.owned_hash as oh
++ import lib.core.collections.vector as vec
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ struct G:
++     n: Int
++     s: String
++
++ var log: Int
++ var steps: Int
++
++ extension G:
++     func drop(self: inout G) -> void:
++         log = log * 10 + self.n
++         let h = self.s
++         drop(h)
++
++ impl G: Drop
++
++ struct K:
++     n: Int
++
++ extension K:
++     func drop(self: inout K) -> void:
++         log = log * 10 + self.n
++
++ impl K: Drop
++
++ struct H:
++     a: G
++     b: G
++
++ struct N:
++     a: K
++     s: String
++
++ struct D:
++     g: G
++     n: Int
++
++ extension D:
++     func drop(self: inout D) -> void:
++         log = log * 10 + self.n
++
++ impl D: Drop
++
++ enum E:
++     case none1
++     case one(G)
++     case two(G, G)
++     case deep(H, Int)
++
++ var keep: G?
++ var keeph: H?
++
++ func word(n: Int) -> String
++ uses alloc, mem:
++     if n == 0:
++         return "zero" + "zero"
++     return "word word " + "word word"
++
++ func mk(n: Int) -> G
++ uses alloc, mem:
++     return G(n: n, s: word(n))
++
++ func hh(a: Int, b: Int) -> H
++ uses alloc, mem:
++     return H(a: mk(a), b: mk(b))
++
++ func nn(a: Int) -> N
++ uses alloc, mem:
++     return N(a: K(n: a), s: word(a))
++
++ func dd(a: Int, n: Int) -> D
++ uses alloc, mem:
++     return D(g: mk(a), n: n)
++
++ func maybe(n: Int) -> G?
++ uses alloc, mem:
++     if n == 0:
++         return none
++     return mk(n)
++
++ func risky(n: Int) -> G throws Int
++ uses alloc, mem:
++     if n == 0:
++         throw 7
++     return mk(n)
++
++ func eat(g: consume G) -> Int:
++     return g.n + g.s.len
++
++ func look(g: borrow G) -> Int:
++     return g.n + g.s.len - 18
++
++ func eath(h: consume H) -> Int:
++     return h.a.n + h.b.n
++
++ func lookh(h: borrow H) -> Int:
++     return h.a.n + h.b.n + h.a.s.len - 18
++
++ typealias Story = fn() -> Int uses alloc, mem
++
++ var page: wire.Buffer
++
++ func pages() -> Int
++ uses alloc, mem, io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ // Each digit of the log is one destructor, or a mark of the story.
++ func check(name: String, want: Int, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<3000:
++         if i == 1000:
++             before = pages()
++         log = 0
++         story()
++         if log != want:
++             print("\(name): \(log) and not \(want)\n")
++             return 1
++     if pages() - before > 16:
++         print("\(name) grows\n")
++     return 0
++
++ func story_global_payload_read() -> Int
++ uses alloc, mem:
++     keep = mk(1)
++     if let g = keep:
++         look(g)
++     keep = none
++     return 0
++
++ func story_hold() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     return h.a.n
++
++ func story_after_partial() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     eat(h.b)
++     return 0
++
++ func from_mode0(h: H) -> Int:
++     return h.a.n
++
++ func story_mode0() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     return from_mode0(h)
++
++ func story_dtor_part() -> Int
++ uses alloc, mem:
++     let d = dd(1, 2)
++     return 0
++
++ func f_throw1() -> Int throws Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if h.a.n == 1:
++         throw 3
++     return h.a.n
++
++ func story_throw1() -> Int
++ uses alloc, mem:
++     let n = catch f_throw1():
++     case _:
++         0
++     return n
++
++ func f_throw_mid(h: consume H) -> Int:
++     return h.a.n
++
++ func g_throw_mid() -> Int throws Int
++ uses alloc, mem:
++     return f_throw_mid(H(a: mk(1), b: try risky(0)))
++
++ func story_throw_mid() -> Int
++ uses alloc, mem:
++     return catch g_throw_mid():
++     case _:
++         0
++
++ func f_try_arg2(a: consume H, b: consume G) -> Int:
++     return a.a.n + b.n
++
++ func g_try_arg2() -> Int throws Int
++ uses alloc, mem:
++     return f_try_arg2(hh(1, 2), try risky(0))
++
++ func story_try_arg2() -> Int
++ uses alloc, mem:
++     return catch g_try_arg2():
++     case _:
++         0
++
++ func f_early(n: Int) -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if n == 1:
++         return 5
++     let k = hh(3, 4)
++     return h.a.n + k.a.n
++
++ func story_early() -> Int
++ uses alloc, mem:
++     return f_early(1)
++
++ func f_early2(n: Int) -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if n == 1:
++         return 5
++     let k = hh(3, 4)
++     return h.a.n + k.a.n
++
++ func story_early2() -> Int
++ uses alloc, mem:
++     return f_early2(2)
++
++ func story_loop1() -> Int
++ uses alloc, mem:
++     for k in 0..<3:
++         let h = hh(1, 2)
++     return 0
++
++ func story_loop_break() -> Int
++ uses alloc, mem:
++     for k in 0..<5:
++         let h = hh(1, 2)
++         if k == 1:
++             break
++     return 0
++
++ func story_loop_continue() -> Int
++ uses alloc, mem:
++     for k in 0..<2:
++         let h = hh(1, 2)
++         if k == 1:
++             continue
++         log = log * 10 + 3
++     return 0
++
++ func story_while1() -> Int
++ uses alloc, mem:
++     var k = 0
++     while k < 2:
++         let h = hh(1, 2)
++         k += h.a.n
++     return 0
++
++ func story_var_replace() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     h = hh(3, 4)
++     return 0
++
++ func story_var_field() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     h.a = mk(3)
++     log = log * 10 + 3
++     h.a = h.a
++     return 0
++
++ func story_var_field2() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     h.a = mk(3)
++     return h.a.n
++
++ func story_cond_move() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if h.a.n == 1:
++         eath(h)
++     return 0
++
++ func story_cond_move2() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if h.a.n == 2:
++         eath(h)
++     return 0
++
++ func story_cond_part() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if h.a.n == 1:
++         eat(h.b)
++     return 0
++
++ func story_cond_part2() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     if h.a.n == 2:
++         eat(h.b)
++     return 0
++
++ func story_renew_part() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     eat(h.b)
++     h.b = mk(3)
++     eat(h.b)
++     return 0
++
++ func story_opt1() -> Int
++ uses alloc, mem:
++     let g = maybe(1)
++     return 0
++
++ func story_opt_none() -> Int
++ uses alloc, mem:
++     let g = maybe(0)
++     return 0
++
++ func story_opt_replace() -> Int
++ uses alloc, mem:
++     var g = maybe(1)
++     g = maybe(2)
++     return 0
++
++ func story_opt_to_none() -> Int
++ uses alloc, mem:
++     var g = maybe(1)
++     g = none
++     log = log * 10 + 3
++     return 0
++
++ func story_opt_iflet() -> Int
++ uses alloc, mem:
++     if let g = maybe(1):
++         look(g)
++     return 0
++
++ func story_opt_iflet_move() -> Int
++ uses alloc, mem:
++     let o = maybe(1)
++     if let g = o:
++         eat(g)
++         log = log * 10 + 3
++     return 0
++
++ func story_opt_iflet_keep() -> Int
++ uses alloc, mem:
++     let o = maybe(1)
++     if let g = o:
++         look(g)
++         log = log * 10 + 3
++     return 0
++
++ func f_guard_let() -> Int
++ uses alloc, mem:
++     guard let g = maybe(1) else:
++         return 0
++     log = 3
++     return look(g)
++
++ func story_guard_let() -> Int
++ uses alloc, mem:
++     return f_guard_let()
++
++ func f_guard_let_else() -> Int
++ uses alloc, mem:
++     let k = mk(2)
++     guard let g = maybe(0) else:
++         return 0
++     log = 3
++     return look(g)
++
++ func story_guard_let_else() -> Int
++ uses alloc, mem:
++     return f_guard_let_else()
++
++ func story_coalesce() -> Int
++ uses alloc, mem:
++     let g = maybe(1) ?? mk(2)
++     return 0
++
++ func story_coalesce2() -> Int
++ uses alloc, mem:
++     let g = maybe(0) ?? mk(2)
++     return 0
++
++ func story_coalesce3() -> Int
++ uses alloc, mem:
++     let k = mk(2)
++     let g = maybe(1) ?? k
++     return 0
++
++ func story_enum1() -> Int
++ uses alloc, mem:
++     let e = E.two(mk(1), mk(2))
++     return 0
++
++ func story_enum2() -> Int
++ uses alloc, mem:
++     let e = E.one(mk(1))
++     return 0
++
++ func story_enum3() -> Int
++ uses alloc, mem:
++     let e = E.none1
++     return 0
++
++ func story_enum_deep() -> Int
++ uses alloc, mem:
++     let e = E.deep(hh(1, 2), 7)
++     return 0
++
++ func story_enum_match() -> Int
++ uses alloc, mem:
++     let e = E.two(mk(1), mk(2))
++     match e:
++     case E.two(a, b):
++         look(a)
++         log = 3
++     case _:
++         log = 9
++     return 0
++
++ func story_enum_match_move() -> Int
++ uses alloc, mem:
++     let e = E.two(mk(1), mk(2))
++     match e:
++     case E.two(a, b):
++         eat(a)
++         log = log * 10 + 3
++     case _:
++         log = 9
++     return 0
++
++ func story_enum_match_move2() -> Int
++ uses alloc, mem:
++     let e = E.two(mk(1), mk(2))
++     match e:
++     case E.two(a, b):
++         eat(b)
++     case _:
++         log = 9
++     return 0
++
++ func story_enum_match_temp() -> Int
++ uses alloc, mem:
++     match E.two(mk(1), mk(2)):
++     case E.two(a, b):
++         look(a)
++         log = 3
++     case _:
++         log = 9
++     return 0
++
++ func story_enum_match_wild() -> Int
++ uses alloc, mem:
++     match E.two(mk(1), mk(2)):
++     case _:
++         look(mk(0))
++     return 0
++
++ func story_enum_replace() -> Int
++ uses alloc, mem:
++     var e = E.two(mk(1), mk(2))
++     e = E.one(mk(3))
++     return 0
++
++ func story_enum_replace2() -> Int
++ uses alloc, mem:
++     var e = E.one(mk(3))
++     e = E.deep(hh(1, 2), 1)
++     e = E.one(mk(4))
++     return 0
++
++ func story_enum_deep_move() -> Int
++ uses alloc, mem:
++     let e = E.deep(hh(1, 2), 1)
++     match e:
++     case E.deep(h, n):
++         eath(h)
++     case _:
++         log = 9
++     return 0
++
++ func story_ignored() -> Int
++ uses alloc, mem:
++     hh(1, 2)
++     return 0
++
++ func story_ignored_opt() -> Int
++ uses alloc, mem:
++     maybe(1)
++     return 0
++
++ func story_temp_field() -> Int
++ uses alloc, mem:
++     let n = hh(1, 2).a.n
++     return n
++
++ func story_temp_field_part() -> Int
++ uses alloc, mem:
++     let g = hh(1, 2).a
++     return g.n
++
++ func story_temp_field_part2() -> Int
++ uses alloc, mem:
++     let g = hh(1, 2).b
++     return g.n
++
++ func story_temp_arg() -> Int
++ uses alloc, mem:
++     lookh(hh(1, 2))
++     return 0
++
++ func story_temp_arg_field() -> Int
++ uses alloc, mem:
++     look(hh(1, 2).a)
++     return 0
++
++ func story_consume_part_temp() -> Int
++ uses alloc, mem:
++     eat(hh(1, 2).b)
++     return 0
++
++ func story_dd1() -> Int
++ uses alloc, mem:
++     let d = dd(1, 2)
++     return 0
++
++ func story_dd_replace() -> Int
++ uses alloc, mem:
++     var d = dd(1, 2)
++     d = dd(3, 4)
++     return 0
++
++ func story_dd_part_replace() -> Int
++ uses alloc, mem:
++     var d = dd(1, 2)
++     d.g = mk(3)
++     return 0
++
++ func story_drop1() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     drop(h)
++     log = log * 10 + 3
++     return 0
++
++ func story_drop_part() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     drop(h.b)
++     log = log * 10 + 3
++     return 0
++
++ func story_swap_move() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     let k = hh(3, 4)
++     return 0
++
++ func f_ret_part() -> G
++ uses alloc, mem:
++     let h = hh(1, 2)
++     return h.a
++
++ func story_ret_part() -> Int
++ uses alloc, mem:
++     let g = f_ret_part()
++     return 0
++
++ func f_inout_replace(h: inout H) -> Int
++ uses alloc, mem:
++     h = hh(3, 4)
++     return 0
++
++ func story_inout_replace() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     f_inout_replace(h)
++     return 0
++
++ func f_inout_part(h: inout H) -> Int
++ uses alloc, mem:
++     h.a = mk(3)
++     return 0
++
++ func story_inout_part() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     f_inout_part(h)
++     return 0
++
++ func f_inout_g(h: inout G) -> Int
++ uses alloc, mem:
++     h = mk(2)
++     return 0
++
++ func story_inout_g() -> Int
++ uses alloc, mem:
++     var h = mk(1)
++     f_inout_g(h)
++     return 0
++
++ func f_inout_g_part(h: inout G) -> Int
++ uses alloc, mem:
++     h = mk(3)
++     return 0
++
++ func story_inout_g_part() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     f_inout_g_part(h.a)
++     return 0
++
++ func f_inout_opt(h: inout G?) -> Int
++ uses alloc, mem:
++     h = maybe(2)
++     return 0
++
++ func story_inout_opt() -> Int
++ uses alloc, mem:
++     var h = maybe(1)
++     f_inout_opt(h)
++     return 0
++
++ struct BoxGeneric1<T>:
++     v: T
++     n: Int
++
++ func boxed_generic1<T>(v: consume T) -> BoxGeneric1<T>:
++     return BoxGeneric1<T>(v: v, n: 1)
++
++ func story_generic1() -> Int
++ uses alloc, mem:
++     let b = boxed_generic1<H>(hh(1, 2))
++     return b.n
++
++ func second_generic2<T>(a: consume T, b: consume T) -> T:
++     return b
++
++ func story_generic2() -> Int
++ uses alloc, mem:
++     let g = second_generic2<G>(mk(2), mk(1))
++     return g.n
++
++ func wrap_generic_opt<T>(a: consume T) -> T?:
++     return a
++
++ func story_generic_opt() -> Int
++ uses alloc, mem:
++     let g = wrap_generic_opt<H>(hh(1, 2))
++     return 0
++
++ struct GBGenericDrop<T>:
++     v: T
++
++ extension<T> GBGenericDrop<T>:
++     func drop(self: inout GBGenericDrop<T>) -> void:
++         log = log * 10 + 5
++
++ impl<T> GBGenericDrop<T>: Drop
++
++ func story_generic_drop() -> Int
++ uses alloc, mem:
++     let g = GBGenericDrop<Int>(v: 1)
++     return 0
++
++ func f_nested_match_ret(e: consume E) -> Int:
++     match e:
++     case E.two(a, b):
++         return a.n
++     case _:
++         return 0
++
++ func story_nested_match_ret() -> Int
++ uses alloc, mem:
++     return f_nested_match_ret(E.two(mk(1), mk(2)))
++
++ func f_catch_err() -> Int throws G
++ uses alloc, mem:
++     throw mk(7)
++
++ func story_catch_err() -> Int
++ uses alloc, mem:
++     return catch f_catch_err():
++     case _:
++         0
++
++ func f_rethrow() -> Int throws G
++ uses alloc, mem:
++     throw mk(7)
++
++ func g_rethrow() -> Int throws G
++ uses alloc, mem:
++     let k = mk(2)
++     return try f_rethrow()
++
++ func story_rethrow() -> Int
++ uses alloc, mem:
++     return catch g_rethrow():
++     case _:
++         0
++
++ func story_vec_h() -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<H>(4)
++     vec.push<H>(v, hh(1, 2))
++     vec.push<H>(v, hh(3, 4))
++     return 0
++
++ func story_vec_n() -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<N>(4)
++     vec.push<N>(v, nn(1))
++     vec.push<N>(v, nn(2))
++     return 0
++
++ func story_clos_h() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     let f = fn() -> Int:
++         return h.a.n + 3
++     log = f()
++     return 0
++
++ func story_clos_n() -> Int
++ uses alloc, mem:
++     let h = nn(1)
++     let f = fn() -> Int:
++         return h.a.n + 3
++     log = f()
++     return 0
++
++ func story_glob_h() -> Int
++ uses alloc, mem:
++     keeph = hh(1, 2)
++     keeph = hh(3, 4)
++     log = log * 10 + 9
++     keeph = none
++     return 0
++
++ func story_glob_replace_used() -> Int
++ uses alloc, mem:
++     keeph = hh(1, 2)
++     if let v = keeph:
++         log = 3
++         keeph = none
++     return 0
++
++ func story_hand1() -> Int
++ uses alloc, mem:
++     let d = WHand1(g: mk(1), k: K(n: 2))
++     return 0
++
++ struct WHand1:
++     g: G
++     k: K
++
++ extension WHand1:
++     func drop(self: inout WHand1) -> void:
++         let held = self.g
++         drop(held)
++
++ impl WHand1: Drop
++
++ func story_hand_branch() -> Int
++ uses alloc, mem:
++     let d = WHandBranch(g: mk(1), k: 1)
++     if true:
++         let e = WHandBranch(g: mk(2), k: 0)
++         log = 1
++     log = log * 10 + 9
++     return 0
++
++ struct WHandBranch:
++     g: G
++     k: Int
++
++ extension WHandBranch:
++     func drop(self: inout WHandBranch) -> void:
++         if self.k == 1:
++             let held = self.g
++             drop(held)
++
++ impl WHandBranch: Drop
++
++ func story_gen_hold() -> Int
++ uses alloc, mem:
++     let d = HoldGenHold<H>(v: hh(1, 2))
++     return d.v.a.n
++
++ struct HoldGenHold<T>:
++     v: T
++
++ func ident_gen_id<T>(x: consume T) -> T:
++     return x
++
++ func story_gen_id() -> Int
++ uses alloc, mem:
++     let d = ident_gen_id<H>(hh(1, 2))
++     return d.a.n
++
++ func story_early_loop() -> Int
++ uses alloc, mem:
++     for i in 0..<9:
++         let h = hh(1, 2)
++         if i == 1:
++             return 0
++     return 0
++
++ func story_break_loop() -> Int
++ uses alloc, mem:
++     for i in 0..<9:
++         let h = hh(1, 2)
++         break
++     log = log * 10 + 9
++     return 0
++
++ func story_while_push() -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<H>(4)
++     var i = 0
++     while i < 2:
++         vec.push<H>(v, hh(2 * i + 1, 2 * i + 2))
++         i = i + 1
++     return 0
++
++ func story_consume_part() -> Int
++ uses alloc, mem:
++     let h = hh(1, 2)
++     eat(h.b)
++     return 0
++
++ func f_inout_repl(h: inout H) -> void
++ uses alloc, mem:
++     h = hh(3, 4)
++     log = log * 10 + 9
++     return
++
++ func story_inout_repl() -> Int
++ uses alloc, mem:
++     var h = hh(1, 2)
++     f_inout_repl(h)
++     return 0
++
++ func story_vec_h_get() -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<H>(4)
++     vec.push<H>(v, hh(1, 2))
++     if let x = vec.get<H>(v, 0):
++         log = 8 + x.a.n
++     return 0
++
++ func fill_vec_k() -> void
++ uses alloc, mem:
++     var v = vec.with_capacity<K>(4)
++     vec.push<K>(v, K(n: 1))
++     vec.push<K>(v, K(n: 2))
++
++ func story_vec_k() -> Int
++ uses alloc, mem:
++     fill_vec_k()
++     log = log * 10 + 9
++     return 0
++
++ func fill_vec_g() -> void
++ uses alloc, mem:
++     var v = vec.with_capacity<G>(4)
++     vec.push<G>(v, mk(1))
++     vec.push<G>(v, mk(2))
++
++ func story_vec_g() -> Int
++ uses alloc, mem:
++     fill_vec_g()
++     log = log * 10 + 9
++     return 0
++
++ func story_list_k2() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     log = 3
++     return 0
++
++ func story_list_k3() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     all[0] = K(n: 3)
++     return 0
++
++ func story_list_h2() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 2)
++     all[1] = hh(3, 4)
++     return 0
++
++ func story_list_e() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<E>(3)
++     all[0] = E.two(mk(1), mk(2))
++     all[1] = E.none1
++     all[2] = E.deep(hh(3, 4), 5)
++     return 0
++
++ struct HoldGenDropList<T>:
++     v: T
++
++ extension<T> HoldGenDropList<T>:
++     func drop(self: inout HoldGenDropList<T>) -> void:
++         log = log * 10 + 9
++
++ impl<T> HoldGenDropList<T>: Drop
++
++ func story_gen_drop_list() -> Int
++ uses alloc, mem:
++     var v = vec.new<HoldGenDropList<Int>>()
++     vec.push<HoldGenDropList<Int>>(v, HoldGenDropList<Int>(v: 4))
++     vec.push<HoldGenDropList<Int>>(v, HoldGenDropList<Int>(v: 4))
++     vec.clear<HoldGenDropList<Int>>(v)
++     log = log * 100 + 12
++     return 0
++
++ func story_v_grow_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     vec.push<H>(v, hh(3, 4))
++     vec.push<H>(v, hh(5, 6))
++     vec.reserve<H>(v, 90)
++     log = 9
++     return 0
++
++ func story_v_ins_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.insert<H>(v, 0, hh(1, 2))
++     vec.insert<H>(v, 0, hh(3, 4))
++     log = 9
++     return 0
++
++ func story_v_rem_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     vec.push<H>(v, hh(3, 4))
++     vec.remove<H>(v, 0)
++     log = log * 10 + 9
++     return 0
++
++ func story_v_clear_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     vec.push<H>(v, hh(3, 4))
++     vec.clear<H>(v)
++     log = log * 10 + 9
++     vec.push<H>(v, hh(1, 2))
++     return 0
++
++ func story_v_next_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     vec.push<H>(v, hh(3, 4))
++     var it = vec.iter()
++     while true:
++         guard let x = vec.next<H>(v, it) else:
++             break
++         log = 9
++     return 0
++
++ func take_v_moved_H(v: consume vec.Vec<H>) -> Int
++ uses mem:
++     log = 9
++     return vec.capacity<H>(v)
++
++ func story_v_moved_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     return take_v_moved_H(v)
++
++ func give_v_ret_H() -> vec.Vec<H>
++ uses alloc, mem:
++     var v = vec.new<H>()
++     vec.push<H>(v, hh(1, 2))
++     return v
++
++ func story_v_ret_H() -> Int
++ uses alloc, mem:
++     let v = give_v_ret_H()
++     log = 9
++     return 0
++
++ func story_q_H() -> Int
++ uses alloc, mem:
++     var v = dq.new<H>()
++     dq.push_back<H>(v, hh(1, 2))
++     dq.push_back<H>(v, hh(3, 4))
++     dq.pop_front<H>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_q_grow_H() -> Int
++ uses alloc, mem:
++     var v = dq.new<H>()
++     dq.push_back<H>(v, hh(1, 2))
++     dq.push_front<H>(v, hh(3, 4))
++     dq.push_back<H>(v, hh(5, 6))
++     dq.reserve<H>(v, 50)
++     log = 9
++     return 0
++
++ func story_q_clear_H() -> Int
++ uses alloc, mem:
++     var v = dq.new<H>()
++     dq.push_back<H>(v, hh(1, 2))
++     dq.clear<H>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_oh_H() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, H>()
++     oh.insert<Int, H>(v, oh.entry<Int, H>(5, hh(1, 2)))
++     log = 9
++     return 0
++
++ func story_oh_rem_H() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, H>()
++     oh.insert<Int, H>(v, oh.entry<Int, H>(5, hh(1, 2)))
++     oh.remove<Int, H>(v, 5)
++     log = log * 10 + 9
++     return 0
++
++ func story_ob_H() -> Int
++ uses alloc, mem:
++     var v = ob.new<Int, H>()
++     ob.insert<Int, H>(v, ob.entry<Int, H>(7, hh(1, 2)))
++     ob.insert<Int, H>(v, ob.entry<Int, H>(5, hh(3, 4)))
++     log = 9
++     return 0
++
++ func story_v_grow_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     vec.push<K>(v, K(n: 2))
++     vec.push<K>(v, K(n: 3))
++     vec.reserve<K>(v, 90)
++     log = 9
++     return 0
++
++ func story_v_ins_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.insert<K>(v, 0, K(n: 1))
++     vec.insert<K>(v, 0, K(n: 2))
++     log = 9
++     return 0
++
++ func story_v_rem_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     vec.push<K>(v, K(n: 2))
++     vec.remove<K>(v, 0)
++     log = log * 10 + 9
++     return 0
++
++ func story_v_clear_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     vec.push<K>(v, K(n: 2))
++     vec.clear<K>(v)
++     log = log * 10 + 9
++     vec.push<K>(v, K(n: 1))
++     return 0
++
++ func story_v_next_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     vec.push<K>(v, K(n: 2))
++     var it = vec.iter()
++     while true:
++         guard let x = vec.next<K>(v, it) else:
++             break
++         log = 9
++     return 0
++
++ func take_v_moved_K(v: consume vec.Vec<K>) -> Int
++ uses mem:
++     log = 9
++     return vec.capacity<K>(v)
++
++ func story_v_moved_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     return take_v_moved_K(v)
++
++ func give_v_ret_K() -> vec.Vec<K>
++ uses alloc, mem:
++     var v = vec.new<K>()
++     vec.push<K>(v, K(n: 1))
++     return v
++
++ func story_v_ret_K() -> Int
++ uses alloc, mem:
++     let v = give_v_ret_K()
++     log = 9
++     return 0
++
++ func story_q_K() -> Int
++ uses alloc, mem:
++     var v = dq.new<K>()
++     dq.push_back<K>(v, K(n: 1))
++     dq.push_back<K>(v, K(n: 2))
++     dq.pop_front<K>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_q_grow_K() -> Int
++ uses alloc, mem:
++     var v = dq.new<K>()
++     dq.push_back<K>(v, K(n: 1))
++     dq.push_front<K>(v, K(n: 2))
++     dq.push_back<K>(v, K(n: 3))
++     dq.reserve<K>(v, 50)
++     log = 9
++     return 0
++
++ func story_q_clear_K() -> Int
++ uses alloc, mem:
++     var v = dq.new<K>()
++     dq.push_back<K>(v, K(n: 1))
++     dq.clear<K>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_oh_K() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, K>()
++     oh.insert<Int, K>(v, oh.entry<Int, K>(5, K(n: 1)))
++     log = 9
++     return 0
++
++ func story_oh_rem_K() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, K>()
++     oh.insert<Int, K>(v, oh.entry<Int, K>(5, K(n: 1)))
++     oh.remove<Int, K>(v, 5)
++     log = log * 10 + 9
++     return 0
++
++ func story_ob_K() -> Int
++ uses alloc, mem:
++     var v = ob.new<Int, K>()
++     ob.insert<Int, K>(v, ob.entry<Int, K>(7, K(n: 1)))
++     ob.insert<Int, K>(v, ob.entry<Int, K>(5, K(n: 2)))
++     log = 9
++     return 0
++
++ func story_v_grow_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     vec.push<G>(v, mk(2))
++     vec.push<G>(v, mk(3))
++     vec.reserve<G>(v, 90)
++     log = 9
++     return 0
++
++ func story_v_ins_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.insert<G>(v, 0, mk(1))
++     vec.insert<G>(v, 0, mk(2))
++     log = 9
++     return 0
++
++ func story_v_rem_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     vec.push<G>(v, mk(2))
++     vec.remove<G>(v, 0)
++     log = log * 10 + 9
++     return 0
++
++ func story_v_clear_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     vec.push<G>(v, mk(2))
++     vec.clear<G>(v)
++     log = log * 10 + 9
++     vec.push<G>(v, mk(1))
++     return 0
++
++ func story_v_next_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     vec.push<G>(v, mk(2))
++     var it = vec.iter()
++     while true:
++         guard let x = vec.next<G>(v, it) else:
++             break
++         log = 9
++     return 0
++
++ func take_v_moved_G(v: consume vec.Vec<G>) -> Int
++ uses mem:
++     log = 9
++     return vec.capacity<G>(v)
++
++ func story_v_moved_G() -> Int
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     return take_v_moved_G(v)
++
++ func give_v_ret_G() -> vec.Vec<G>
++ uses alloc, mem:
++     var v = vec.new<G>()
++     vec.push<G>(v, mk(1))
++     return v
++
++ func story_v_ret_G() -> Int
++ uses alloc, mem:
++     let v = give_v_ret_G()
++     log = 9
++     return 0
++
++ func story_q_G() -> Int
++ uses alloc, mem:
++     var v = dq.new<G>()
++     dq.push_back<G>(v, mk(1))
++     dq.push_back<G>(v, mk(2))
++     dq.pop_front<G>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_q_grow_G() -> Int
++ uses alloc, mem:
++     var v = dq.new<G>()
++     dq.push_back<G>(v, mk(1))
++     dq.push_front<G>(v, mk(2))
++     dq.push_back<G>(v, mk(3))
++     dq.reserve<G>(v, 50)
++     log = 9
++     return 0
++
++ func story_q_clear_G() -> Int
++ uses alloc, mem:
++     var v = dq.new<G>()
++     dq.push_back<G>(v, mk(1))
++     dq.clear<G>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_oh_G() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, G>()
++     oh.insert<Int, G>(v, oh.entry<Int, G>(5, mk(1)))
++     log = 9
++     return 0
++
++ func story_oh_rem_G() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, G>()
++     oh.insert<Int, G>(v, oh.entry<Int, G>(5, mk(1)))
++     oh.remove<Int, G>(v, 5)
++     log = log * 10 + 9
++     return 0
++
++ func story_ob_G() -> Int
++ uses alloc, mem:
++     var v = ob.new<Int, G>()
++     ob.insert<Int, G>(v, ob.entry<Int, G>(7, mk(1)))
++     ob.insert<Int, G>(v, ob.entry<Int, G>(5, mk(2)))
++     log = 9
++     return 0
++
++ func story_v_grow_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     vec.push<D>(v, dd(3, 4))
++     vec.push<D>(v, dd(5, 6))
++     vec.reserve<D>(v, 90)
++     log = 9
++     return 0
++
++ func story_v_ins_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.insert<D>(v, 0, dd(1, 2))
++     vec.insert<D>(v, 0, dd(3, 4))
++     log = 9
++     return 0
++
++ func story_v_rem_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     vec.push<D>(v, dd(3, 4))
++     vec.remove<D>(v, 0)
++     log = log * 10 + 9
++     return 0
++
++ func story_v_clear_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     vec.push<D>(v, dd(3, 4))
++     vec.clear<D>(v)
++     log = log * 10 + 9
++     vec.push<D>(v, dd(1, 2))
++     return 0
++
++ func story_v_next_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     vec.push<D>(v, dd(3, 4))
++     var it = vec.iter()
++     while true:
++         guard let x = vec.next<D>(v, it) else:
++             break
++         log = 9
++     return 0
++
++ func take_v_moved_D(v: consume vec.Vec<D>) -> Int
++ uses mem:
++     log = 9
++     return vec.capacity<D>(v)
++
++ func story_v_moved_D() -> Int
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     return take_v_moved_D(v)
++
++ func give_v_ret_D() -> vec.Vec<D>
++ uses alloc, mem:
++     var v = vec.new<D>()
++     vec.push<D>(v, dd(1, 2))
++     return v
++
++ func story_v_ret_D() -> Int
++ uses alloc, mem:
++     let v = give_v_ret_D()
++     log = 9
++     return 0
++
++ func story_q_D() -> Int
++ uses alloc, mem:
++     var v = dq.new<D>()
++     dq.push_back<D>(v, dd(1, 2))
++     dq.push_back<D>(v, dd(3, 4))
++     dq.pop_front<D>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_q_grow_D() -> Int
++ uses alloc, mem:
++     var v = dq.new<D>()
++     dq.push_back<D>(v, dd(1, 2))
++     dq.push_front<D>(v, dd(3, 4))
++     dq.push_back<D>(v, dd(5, 6))
++     dq.reserve<D>(v, 50)
++     log = 9
++     return 0
++
++ func story_q_clear_D() -> Int
++ uses alloc, mem:
++     var v = dq.new<D>()
++     dq.push_back<D>(v, dd(1, 2))
++     dq.clear<D>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_oh_D() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, D>()
++     oh.insert<Int, D>(v, oh.entry<Int, D>(5, dd(1, 2)))
++     log = 9
++     return 0
++
++ func story_oh_rem_D() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, D>()
++     oh.insert<Int, D>(v, oh.entry<Int, D>(5, dd(1, 2)))
++     oh.remove<Int, D>(v, 5)
++     log = log * 10 + 9
++     return 0
++
++ func story_ob_D() -> Int
++ uses alloc, mem:
++     var v = ob.new<Int, D>()
++     ob.insert<Int, D>(v, ob.entry<Int, D>(7, dd(1, 2)))
++     ob.insert<Int, D>(v, ob.entry<Int, D>(5, dd(3, 4)))
++     log = 9
++     return 0
++
++ func story_v_grow_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     vec.push<N>(v, nn(2))
++     vec.push<N>(v, nn(3))
++     vec.reserve<N>(v, 90)
++     log = 9
++     return 0
++
++ func story_v_ins_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.insert<N>(v, 0, nn(1))
++     vec.insert<N>(v, 0, nn(2))
++     log = 9
++     return 0
++
++ func story_v_rem_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     vec.push<N>(v, nn(2))
++     vec.remove<N>(v, 0)
++     log = log * 10 + 9
++     return 0
++
++ func story_v_clear_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     vec.push<N>(v, nn(2))
++     vec.clear<N>(v)
++     log = log * 10 + 9
++     vec.push<N>(v, nn(1))
++     return 0
++
++ func story_v_next_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     vec.push<N>(v, nn(2))
++     var it = vec.iter()
++     while true:
++         guard let x = vec.next<N>(v, it) else:
++             break
++         log = 9
++     return 0
++
++ func take_v_moved_N(v: consume vec.Vec<N>) -> Int
++ uses mem:
++     log = 9
++     return vec.capacity<N>(v)
++
++ func story_v_moved_N() -> Int
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     return take_v_moved_N(v)
++
++ func give_v_ret_N() -> vec.Vec<N>
++ uses alloc, mem:
++     var v = vec.new<N>()
++     vec.push<N>(v, nn(1))
++     return v
++
++ func story_v_ret_N() -> Int
++ uses alloc, mem:
++     let v = give_v_ret_N()
++     log = 9
++     return 0
++
++ func story_q_N() -> Int
++ uses alloc, mem:
++     var v = dq.new<N>()
++     dq.push_back<N>(v, nn(1))
++     dq.push_back<N>(v, nn(2))
++     dq.pop_front<N>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_q_grow_N() -> Int
++ uses alloc, mem:
++     var v = dq.new<N>()
++     dq.push_back<N>(v, nn(1))
++     dq.push_front<N>(v, nn(2))
++     dq.push_back<N>(v, nn(3))
++     dq.reserve<N>(v, 50)
++     log = 9
++     return 0
++
++ func story_q_clear_N() -> Int
++ uses alloc, mem:
++     var v = dq.new<N>()
++     dq.push_back<N>(v, nn(1))
++     dq.clear<N>(v)
++     log = log * 10 + 9
++     return 0
++
++ func story_oh_N() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, N>()
++     oh.insert<Int, N>(v, oh.entry<Int, N>(5, nn(1)))
++     log = 9
++     return 0
++
++ func story_oh_rem_N() -> Int
++ uses alloc, mem:
++     var v = oh.new<Int, N>()
++     oh.insert<Int, N>(v, oh.entry<Int, N>(5, nn(1)))
++     oh.remove<Int, N>(v, 5)
++     log = log * 10 + 9
++     return 0
++
++ func story_ob_N() -> Int
++ uses alloc, mem:
++     var v = ob.new<Int, N>()
++     ob.insert<Int, N>(v, ob.entry<Int, N>(7, nn(1)))
++     ob.insert<Int, N>(v, ob.entry<Int, N>(5, nn(2)))
++     log = 9
++     return 0
++
++ struct BagRetK:
++     items: []K
++     n: Int
++
++ var keptb_ret_K: BagRetK?
++
++ func fill_ret_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_ret_K() -> BagRetK
++ uses alloc, mem:
++     return BagRetK(items: fill_ret_K(), n: 3)
++
++ func swallow_ret_K(b: consume BagRetK) -> Int:
++     return b.n
++
++ func story_ret_K() -> Int
++ uses alloc, mem:
++     let a = fill_ret_K()
++     log = 9
++     return a.len
++
++ struct BagRecK:
++     items: []K
++     n: Int
++
++ var keptb_rec_K: BagRecK?
++
++ func fill_rec_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_rec_K() -> BagRecK
++ uses alloc, mem:
++     return BagRecK(items: fill_rec_K(), n: 3)
++
++ func swallow_rec_K(b: consume BagRecK) -> Int:
++     return b.n
++
++ func story_rec_K() -> Int
++ uses alloc, mem:
++     let a = bag_rec_K()
++     log = 9
++     return a.n
++
++ struct BagRecmoveK:
++     items: []K
++     n: Int
++
++ var keptb_recmove_K: BagRecmoveK?
++
++ func fill_recmove_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_recmove_K() -> BagRecmoveK
++ uses alloc, mem:
++     return BagRecmoveK(items: fill_recmove_K(), n: 3)
++
++ func swallow_recmove_K(b: consume BagRecmoveK) -> Int:
++     return b.n
++
++ func story_recmove_K() -> Int
++ uses alloc, mem:
++     let a = bag_recmove_K()
++     let b = a
++     return b.n
++
++ struct BagRecoptK:
++     items: []K
++     n: Int
++
++ var keptb_recopt_K: BagRecoptK?
++
++ func fill_recopt_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_recopt_K() -> BagRecoptK
++ uses alloc, mem:
++     return BagRecoptK(items: fill_recopt_K(), n: 3)
++
++ func swallow_recopt_K(b: consume BagRecoptK) -> Int:
++     return b.n
++
++ func story_recopt_K() -> Int
++ uses alloc, mem:
++     let a: BagRecoptK? = bag_recopt_K()
++     log = 9
++     if let x = a:
++         return x.n
++     return 0
++
++ struct BagReceatK:
++     items: []K
++     n: Int
++
++ var keptb_receat_K: BagReceatK?
++
++ func fill_receat_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_receat_K() -> BagReceatK
++ uses alloc, mem:
++     return BagReceatK(items: fill_receat_K(), n: 3)
++
++ func swallow_receat_K(b: consume BagReceatK) -> Int:
++     return b.n
++
++ func story_receat_K() -> Int
++ uses alloc, mem:
++     let a = bag_receat_K()
++     swallow_receat_K(a)
++     log = log * 10 + 9
++     return 0
++
++ struct BagRecreplK:
++     items: []K
++     n: Int
++
++ var keptb_recrepl_K: BagRecreplK?
++
++ func fill_recrepl_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_recrepl_K() -> BagRecreplK
++ uses alloc, mem:
++     return BagRecreplK(items: fill_recrepl_K(), n: 3)
++
++ func swallow_recrepl_K(b: consume BagRecreplK) -> Int:
++     return b.n
++
++ func story_recrepl_K() -> Int
++ uses alloc, mem:
++     var a = bag_recrepl_K()
++     a = bag_recrepl_K()
++     log = log * 10 + 9
++     return 0
++
++ struct BagRecfieldK:
++     items: []K
++     n: Int
++
++ var keptb_recfield_K: BagRecfieldK?
++
++ func fill_recfield_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_recfield_K() -> BagRecfieldK
++ uses alloc, mem:
++     return BagRecfieldK(items: fill_recfield_K(), n: 3)
++
++ func swallow_recfield_K(b: consume BagRecfieldK) -> Int:
++     return b.n
++
++ func story_recfield_K() -> Int
++ uses alloc, mem:
++     var a = bag_recfield_K()
++     a.items = fill_recfield_K()
++     log = log * 10 + 9
++     return 0
++
++ struct BagVecrecK:
++     items: []K
++     n: Int
++
++ var keptb_vecrec_K: BagVecrecK?
++
++ func fill_vecrec_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_vecrec_K() -> BagVecrecK
++ uses alloc, mem:
++     return BagVecrecK(items: fill_vecrec_K(), n: 3)
++
++ func swallow_vecrec_K(b: consume BagVecrecK) -> Int:
++     return b.n
++
++ func story_vecrec_K() -> Int
++ uses alloc, mem:
++     var v = vec.new<BagVecrecK>()
++     vec.push<BagVecrecK>(v, bag_vecrec_K())
++     vec.push<BagVecrecK>(v, bag_vecrec_K())
++     return 0
++
++ struct BagTmpK:
++     items: []K
++     n: Int
++
++ var keptb_tmp_K: BagTmpK?
++
++ func fill_tmp_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_tmp_K() -> BagTmpK
++ uses alloc, mem:
++     return BagTmpK(items: fill_tmp_K(), n: 3)
++
++ func swallow_tmp_K(b: consume BagTmpK) -> Int:
++     return b.n
++
++ func story_tmp_K() -> Int
++ uses alloc, mem:
++     bag_tmp_K()
++     log = log * 10 + 9
++     return 0
++
++ struct BagNestedK:
++     items: []K
++     n: Int
++
++ var keptb_nested_K: BagNestedK?
++
++ func fill_nested_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_nested_K() -> BagNestedK
++ uses alloc, mem:
++     return BagNestedK(items: fill_nested_K(), n: 3)
++
++ func swallow_nested_K(b: consume BagNestedK) -> Int:
++     return b.n
++
++ func story_nested_K() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<[]K>(2)
++     a[0] = fill_nested_K()
++     a[1] = fill_nested_K()
++     return 0
++
++ struct BagTakeK:
++     items: []K
++     n: Int
++
++ var keptb_take_K: BagTakeK?
++
++ func fill_take_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_take_K() -> BagTakeK
++ uses alloc, mem:
++     return BagTakeK(items: fill_take_K(), n: 3)
++
++ func swallow_take_K(b: consume BagTakeK) -> Int:
++     return b.n
++
++ func story_take_K() -> Int
++ uses alloc, mem:
++     var a = fill_take_K()
++     let x = a[0]
++     drop(x)
++     log = log * 10 + 9
++     return 0
++
++ struct BagBorrowelK:
++     items: []K
++     n: Int
++
++ var keptb_borrowel_K: BagBorrowelK?
++
++ func fill_borrowel_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_borrowel_K() -> BagBorrowelK
++ uses alloc, mem:
++     return BagBorrowelK(items: fill_borrowel_K(), n: 3)
++
++ func swallow_borrowel_K(b: consume BagBorrowelK) -> Int:
++     return b.n
++
++ func story_borrowel_K() -> Int
++ uses alloc, mem:
++     var a = fill_borrowel_K()
++     look2_borrowel_K(a[1])
++     log = 9
++     return 0
++
++ func look2_borrowel_K(a: borrow K) -> Int:
++     return 1
++
++ struct BagForeachK:
++     items: []K
++     n: Int
++
++ var keptb_foreach_K: BagForeachK?
++
++ func fill_foreach_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_foreach_K() -> BagForeachK
++ uses alloc, mem:
++     return BagForeachK(items: fill_foreach_K(), n: 3)
++
++ func swallow_foreach_K(b: consume BagForeachK) -> Int:
++     return b.n
++
++ func story_foreach_K() -> Int
++ uses alloc, mem:
++     let a = fill_foreach_K()
++     for x in a:
++         log = 9
++     return 0
++
++ struct BagThrK:
++     items: []K
++     n: Int
++
++ var keptb_thr_K: BagThrK?
++
++ func fill_thr_K() -> []K
++ uses alloc, mem:
++     var all = core.collection_new<K>(2)
++     all[0] = K(n: 1)
++     all[1] = K(n: 2)
++     return all
++
++ func bag_thr_K() -> BagThrK
++ uses alloc, mem:
++     return BagThrK(items: fill_thr_K(), n: 3)
++
++ func swallow_thr_K(b: consume BagThrK) -> Int:
++     return b.n
++
++ func story_thr_K() -> Int
++ uses alloc, mem:
++     return catch thrower_thr_K():
++         case _:
++             0
++
++ func thrower_thr_K() -> Int throws Int
++ uses alloc, mem:
++     let a = bag_thr_K()
++     if a.n == 3:
++         throw 4
++     return 1
++
++ struct BagRetH:
++     items: []H
++     n: Int
++
++ var keptb_ret_H: BagRetH?
++
++ func fill_ret_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_ret_H() -> BagRetH
++ uses alloc, mem:
++     return BagRetH(items: fill_ret_H(), n: 3)
++
++ func swallow_ret_H(b: consume BagRetH) -> Int:
++     return b.n
++
++ func story_ret_H() -> Int
++ uses alloc, mem:
++     let a = fill_ret_H()
++     log = 9
++     return a.len
++
++ struct BagRecH:
++     items: []H
++     n: Int
++
++ var keptb_rec_H: BagRecH?
++
++ func fill_rec_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_rec_H() -> BagRecH
++ uses alloc, mem:
++     return BagRecH(items: fill_rec_H(), n: 3)
++
++ func swallow_rec_H(b: consume BagRecH) -> Int:
++     return b.n
++
++ func story_rec_H() -> Int
++ uses alloc, mem:
++     let a = bag_rec_H()
++     log = 9
++     return a.n
++
++ struct BagRecmoveH:
++     items: []H
++     n: Int
++
++ var keptb_recmove_H: BagRecmoveH?
++
++ func fill_recmove_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_recmove_H() -> BagRecmoveH
++ uses alloc, mem:
++     return BagRecmoveH(items: fill_recmove_H(), n: 3)
++
++ func swallow_recmove_H(b: consume BagRecmoveH) -> Int:
++     return b.n
++
++ func story_recmove_H() -> Int
++ uses alloc, mem:
++     let a = bag_recmove_H()
++     let b = a
++     return b.n
++
++ struct BagRecoptH:
++     items: []H
++     n: Int
++
++ var keptb_recopt_H: BagRecoptH?
++
++ func fill_recopt_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_recopt_H() -> BagRecoptH
++ uses alloc, mem:
++     return BagRecoptH(items: fill_recopt_H(), n: 3)
++
++ func swallow_recopt_H(b: consume BagRecoptH) -> Int:
++     return b.n
++
++ func story_recopt_H() -> Int
++ uses alloc, mem:
++     let a: BagRecoptH? = bag_recopt_H()
++     log = 9
++     if let x = a:
++         return x.n
++     return 0
++
++ struct BagReceatH:
++     items: []H
++     n: Int
++
++ var keptb_receat_H: BagReceatH?
++
++ func fill_receat_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_receat_H() -> BagReceatH
++ uses alloc, mem:
++     return BagReceatH(items: fill_receat_H(), n: 3)
++
++ func swallow_receat_H(b: consume BagReceatH) -> Int:
++     return b.n
++
++ func story_receat_H() -> Int
++ uses alloc, mem:
++     let a = bag_receat_H()
++     swallow_receat_H(a)
++     log = log * 10 + 9
++     return 0
++
++ struct BagRecreplH:
++     items: []H
++     n: Int
++
++ var keptb_recrepl_H: BagRecreplH?
++
++ func fill_recrepl_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_recrepl_H() -> BagRecreplH
++ uses alloc, mem:
++     return BagRecreplH(items: fill_recrepl_H(), n: 3)
++
++ func swallow_recrepl_H(b: consume BagRecreplH) -> Int:
++     return b.n
++
++ func story_recrepl_H() -> Int
++ uses alloc, mem:
++     var a = bag_recrepl_H()
++     a = bag_recrepl_H()
++     log = log * 10 + 9
++     return 0
++
++ struct BagRecfieldH:
++     items: []H
++     n: Int
++
++ var keptb_recfield_H: BagRecfieldH?
++
++ func fill_recfield_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_recfield_H() -> BagRecfieldH
++ uses alloc, mem:
++     return BagRecfieldH(items: fill_recfield_H(), n: 3)
++
++ func swallow_recfield_H(b: consume BagRecfieldH) -> Int:
++     return b.n
++
++ func story_recfield_H() -> Int
++ uses alloc, mem:
++     var a = bag_recfield_H()
++     a.items = fill_recfield_H()
++     log = log * 10 + 9
++     return 0
++
++ struct BagVecrecH:
++     items: []H
++     n: Int
++
++ var keptb_vecrec_H: BagVecrecH?
++
++ func fill_vecrec_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_vecrec_H() -> BagVecrecH
++ uses alloc, mem:
++     return BagVecrecH(items: fill_vecrec_H(), n: 3)
++
++ func swallow_vecrec_H(b: consume BagVecrecH) -> Int:
++     return b.n
++
++ func story_vecrec_H() -> Int
++ uses alloc, mem:
++     var v = vec.new<BagVecrecH>()
++     vec.push<BagVecrecH>(v, bag_vecrec_H())
++     vec.push<BagVecrecH>(v, bag_vecrec_H())
++     return 0
++
++ struct BagTmpH:
++     items: []H
++     n: Int
++
++ var keptb_tmp_H: BagTmpH?
++
++ func fill_tmp_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_tmp_H() -> BagTmpH
++ uses alloc, mem:
++     return BagTmpH(items: fill_tmp_H(), n: 3)
++
++ func swallow_tmp_H(b: consume BagTmpH) -> Int:
++     return b.n
++
++ func story_tmp_H() -> Int
++ uses alloc, mem:
++     bag_tmp_H()
++     log = log * 10 + 9
++     return 0
++
++ struct BagNestedH:
++     items: []H
++     n: Int
++
++ var keptb_nested_H: BagNestedH?
++
++ func fill_nested_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_nested_H() -> BagNestedH
++ uses alloc, mem:
++     return BagNestedH(items: fill_nested_H(), n: 3)
++
++ func swallow_nested_H(b: consume BagNestedH) -> Int:
++     return b.n
++
++ func story_nested_H() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<[]H>(2)
++     a[0] = fill_nested_H()
++     a[1] = fill_nested_H()
++     return 0
++
++ struct BagTakeH:
++     items: []H
++     n: Int
++
++ var keptb_take_H: BagTakeH?
++
++ func fill_take_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_take_H() -> BagTakeH
++ uses alloc, mem:
++     return BagTakeH(items: fill_take_H(), n: 3)
++
++ func swallow_take_H(b: consume BagTakeH) -> Int:
++     return b.n
++
++ func story_take_H() -> Int
++ uses alloc, mem:
++     var a = fill_take_H()
++     let x = a[0]
++     drop(x)
++     log = log * 10 + 9
++     return 0
++
++ struct BagBorrowelH:
++     items: []H
++     n: Int
++
++ var keptb_borrowel_H: BagBorrowelH?
++
++ func fill_borrowel_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_borrowel_H() -> BagBorrowelH
++ uses alloc, mem:
++     return BagBorrowelH(items: fill_borrowel_H(), n: 3)
++
++ func swallow_borrowel_H(b: consume BagBorrowelH) -> Int:
++     return b.n
++
++ func story_borrowel_H() -> Int
++ uses alloc, mem:
++     var a = fill_borrowel_H()
++     look2_borrowel_H(a[1])
++     log = 9
++     return 0
++
++ func look2_borrowel_H(a: borrow H) -> Int:
++     return 1
++
++ struct BagForeachH:
++     items: []H
++     n: Int
++
++ var keptb_foreach_H: BagForeachH?
++
++ func fill_foreach_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_foreach_H() -> BagForeachH
++ uses alloc, mem:
++     return BagForeachH(items: fill_foreach_H(), n: 3)
++
++ func swallow_foreach_H(b: consume BagForeachH) -> Int:
++     return b.n
++
++ func story_foreach_H() -> Int
++ uses alloc, mem:
++     let a = fill_foreach_H()
++     for x in a:
++         log = 9
++     return 0
++
++ struct BagThrH:
++     items: []H
++     n: Int
++
++ var keptb_thr_H: BagThrH?
++
++ func fill_thr_H() -> []H
++ uses alloc, mem:
++     var all = core.collection_new<H>(2)
++     all[0] = hh(1, 1)
++     all[1] = hh(2, 2)
++     return all
++
++ func bag_thr_H() -> BagThrH
++ uses alloc, mem:
++     return BagThrH(items: fill_thr_H(), n: 3)
++
++ func swallow_thr_H(b: consume BagThrH) -> Int:
++     return b.n
++
++ func story_thr_H() -> Int
++ uses alloc, mem:
++     return catch thrower_thr_H():
++         case _:
++             0
++
++ func thrower_thr_H() -> Int throws Int
++ uses alloc, mem:
++     let a = bag_thr_H()
++     if a.n == 3:
++         throw 4
++     return 1
++
++ func story_order2() -> Int
++ uses alloc, mem:
++     let a = mk(1)
++     let b = mk(2)
++     return 0
++
++ enum WWDropOne:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWDropOne:
++     func drop(self: inout WWDropOne) -> void:
++         match self:
++         case WWDropOne.one(g, _):
++             drop(g)
++         case WWDropOne.two(h):
++             drop(h)
++         case _:
++             return
++
++ impl WWDropOne: Drop
++
++ func story_w_drop_one() -> Int
++ uses alloc, mem:
++     let w = WWDropOne.one(mk(1), 5)
++     log = 9
++     return 0
++
++ enum WWDropTwo:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWDropTwo:
++     func drop(self: inout WWDropTwo) -> void:
++         match self:
++         case WWDropTwo.one(g, _):
++             drop(g)
++         case WWDropTwo.two(h):
++             drop(h)
++         case _:
++             return
++
++ impl WWDropTwo: Drop
++
++ func story_w_drop_two() -> Int
++ uses alloc, mem:
++     let w = WWDropTwo.two(hh(1, 2))
++     log = 9
++     return 0
++
++ enum WWDropNil:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWDropNil:
++     func drop(self: inout WWDropNil) -> void:
++         match self:
++         case WWDropNil.one(g, _):
++             drop(g)
++         case WWDropNil.two(h):
++             drop(h)
++         case _:
++             return
++
++ impl WWDropNil: Drop
++
++ func story_w_drop_nil() -> Int
++ uses alloc, mem:
++     let w = WWDropNil.nothing
++     log = 9
++     return 0
++
++ enum WWLookOne:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWLookOne:
++     func drop(self: inout WWLookOne) -> void:
++         match self:
++         case WWLookOne.one(g, _):
++             log = log * 10 + g.n
++         case _:
++             log = log * 10 + 7
++
++ impl WWLookOne: Drop
++
++ func story_w_look_one() -> Int
++ uses alloc, mem:
++     let w = WWLookOne.one(mk(1), 5)
++     log = 9
++     return 0
++
++ enum WWLookTwo:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWLookTwo:
++     func drop(self: inout WWLookTwo) -> void:
++         match self:
++         case WWLookTwo.one(g, _):
++             log = log * 10 + g.n
++         case _:
++             log = log * 10 + 7
++
++ impl WWLookTwo: Drop
++
++ func story_w_look_two() -> Int
++ uses alloc, mem:
++     let w = WWLookTwo.two(hh(1, 2))
++     log = 9
++     return 0
++
++ enum WWLookNil:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWLookNil:
++     func drop(self: inout WWLookNil) -> void:
++         match self:
++         case WWLookNil.one(g, _):
++             log = log * 10 + g.n
++         case _:
++             log = log * 10 + 7
++
++ impl WWLookNil: Drop
++
++ func story_w_look_nil() -> Int
++ uses alloc, mem:
++     let w = WWLookNil.nothing
++     log = 9
++     return 0
++
++ enum WWNoneOne:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWNoneOne:
++     func drop(self: inout WWNoneOne) -> void:
++         match self:
++         case _:
++             log = log * 10 + 7
++
++ impl WWNoneOne: Drop
++
++ func story_w_none_one() -> Int
++ uses alloc, mem:
++     let w = WWNoneOne.one(mk(1), 5)
++     log = 9
++     return 0
++
++ enum WWNoneTwo:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWNoneTwo:
++     func drop(self: inout WWNoneTwo) -> void:
++         match self:
++         case _:
++             log = log * 10 + 7
++
++ impl WWNoneTwo: Drop
++
++ func story_w_none_two() -> Int
++ uses alloc, mem:
++     let w = WWNoneTwo.two(hh(1, 2))
++     log = 9
++     return 0
++
++ enum WWNoneNil:
++     case one(G, Int)
++     case two(H)
++     case nothing
++
++ extension WWNoneNil:
++     func drop(self: inout WWNoneNil) -> void:
++         match self:
++         case _:
++             log = log * 10 + 7
++
++ impl WWNoneNil: Drop
++
++ func story_w_none_nil() -> Int
++ uses alloc, mem:
++     let w = WWNoneNil.nothing
++     log = 9
++     return 0
++
++ enum WWIflet:
++     case one(G)
++     case nothing
++
++ extension WWIflet:
++     func drop(self: inout WWIflet) -> void:
++         if let WWIflet.one(g) = self:
++             drop(g)
++
++ impl WWIflet: Drop
++
++ func story_w_iflet() -> Int
++ uses alloc, mem:
++     let w = WWIflet.one(mk(1))
++     log = 9
++     return 0
++
++ struct WWOpt:
++     g: G?
++
++ extension WWOpt:
++     func drop(self: inout WWOpt) -> void:
++         if let g = self.g:
++             drop(g)
++
++ impl WWOpt: Drop
++
++ func story_w_opt() -> Int
++ uses alloc, mem:
++     let w = WWOpt(g: mk(1))
++     log = 9
++     return 0
++
++ struct RDOptdrop:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_d_optdrop() -> RDOptdrop
++ uses alloc, mem:
++     return RDOptdrop(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ extension RDOptdrop:
++     func drop(self: inout RDOptdrop) -> void:
++         if let g = self.g:
++             drop(g)
++
++ impl RDOptdrop: Drop
++
++ func story_d_optdrop() -> Int
++ uses alloc, mem:
++     let r = rr_d_optdrop()
++     log = 9
++     return 0
++
++ struct RDOptlook:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_d_optlook() -> RDOptlook
++ uses alloc, mem:
++     return RDOptlook(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ extension RDOptlook:
++     func drop(self: inout RDOptlook) -> void:
++         if let g = self.g:
++             log = log * 10 + 9
++
++ impl RDOptlook: Drop
++
++ func story_d_optlook() -> Int
++ uses alloc, mem:
++     let r = rr_d_optlook()
++     log = 9
++     return 0
++
++ struct RDMatch:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_d_match() -> RDMatch
++ uses alloc, mem:
++     return RDMatch(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ extension RDMatch:
++     func drop(self: inout RDMatch) -> void:
++         match self.e:
++         case E.two(a, b):
++             drop(a)
++         case _:
++             return
++
++ impl RDMatch: Drop
++
++ func story_d_match() -> Int
++ uses alloc, mem:
++     let r = rr_d_match()
++     log = 9
++     return 0
++
++ struct RDBoth:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_d_both() -> RDBoth
++ uses alloc, mem:
++     return RDBoth(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ extension RDBoth:
++     func drop(self: inout RDBoth) -> void:
++         match self.e:
++         case E.two(a, b):
++             drop(a)
++             drop(b)
++         case _:
++             return
++
++ impl RDBoth: Drop
++
++ func story_d_both() -> Int
++ uses alloc, mem:
++     let r = rr_d_both()
++     log = 9
++     return 0
++
++ struct RLOptdrop:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_l_optdrop() -> RLOptdrop
++ uses alloc, mem:
++     return RLOptdrop(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ func story_l_optdrop() -> Int
++ uses alloc, mem:
++     var r = rr_l_optdrop()
++     if let g = r.g:
++         drop(g)
++     return 0
++
++ struct RLOpteat:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_l_opteat() -> RLOpteat
++ uses alloc, mem:
++     return RLOpteat(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ func story_l_opteat() -> Int
++ uses alloc, mem:
++     var r = rr_l_opteat()
++     if let g = r.g:
++         eat(g)
++     return 0
++
++ struct RLMatch:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_l_match() -> RLMatch
++ uses alloc, mem:
++     return RLMatch(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ func story_l_match() -> Int
++ uses alloc, mem:
++     var r = rr_l_match()
++     match r.e:
++     case E.two(a, b):
++         drop(a)
++     case _:
++         log = 7
++     log = log * 10 + 9
++     return 0
++
++ struct RLRenew:
++     g: G?
++     e: E
++     n: Int
++
++ func rr_l_renew() -> RLRenew
++ uses alloc, mem:
++     return RLRenew(g: mk(1), e: E.two(mk(2), mk(3)), n: 5)
++
++ func story_l_renew() -> Int
++ uses alloc, mem:
++     var r = rr_l_renew()
++     if let g = r.g:
++         drop(g)
++     r.g = mk(4)
++     drop(r.g)
++     log = log * 10 + 9
++     return 0
++
++ struct RPGuard:
++     g: G?
++     n: G
++
++ func story_p_guard() -> Int
++ uses alloc, mem:
++     var r = RPGuard(g: mk(1), n: mk(2))
++     guard let g = r.g else:
++         return 1
++     eat(g)
++     log = log * 10 + 9
++     return 0
++
++ struct RPNone:
++     g: G?
++     n: G
++
++ func story_p_none() -> Int
++ uses alloc, mem:
++     var r = RPNone(g: none, n: mk(2))
++     if let g = r.g:
++         eat(g)
++     log = log * 10 + 9
++     return 0
++
++ struct RPDeep:
++     g: G?
++     n: G
++
++ struct SPDeep:
++     k: Int
++     r: RPDeep
++
++ func story_p_deep() -> Int
++ uses alloc, mem:
++     let s = SPDeep(k: 1, r: RPDeep(g: mk(1), n: mk(2)))
++     if let g = s.r.g:
++         eat(g)
++     log = log * 10 + 9
++     return 0
++
++ struct RPPart:
++     h: H?
++     n: G
++
++ func story_p_part() -> Int
++ uses alloc, mem:
++     let s = RPPart(h: hh(1, 2), n: mk(3))
++     if let h = s.h:
++         eat(h.b)
++     log = log * 10 + 9
++     return 0
++
++ struct RPRet:
++     g: G?
++     n: Int
++
++ func f_p_ret(r: consume RPRet) -> G
++ uses alloc, mem:
++     if let g = r.g:
++         return g
++     return mk3_p_ret()
++
++ func mk3_p_ret() -> G
++ uses alloc, mem:
++     return mk(3)
++
++ func story_p_ret() -> Int
++ uses alloc, mem:
++     let g = f_p_ret(RPRet(g: mk(1), n: 1))
++     return 0
++
++ struct RPSib:
++     e: E
++     n: Int
++
++ func story_p_sib() -> Int
++ uses alloc, mem:
++     let r = RPSib(e: E.two(mk(1), mk(2)), n: 1)
++     match r.e:
++     case E.two(a, b):
++         eat(a)
++         eat(b)
++     case _:
++         log = 4
++     log = log * 10 + 9
++     return r.n
++
++ struct RPBranch:
++     g: G?
++     n: G
++
++ func story_p_branch() -> Int
++ uses alloc, mem:
++     var r = RPBranch(g: mk(1), n: mk(2))
++     if let g = r.g:
++         if g.n == 1:
++             eat(g)
++             log = log * 10 + 3
++         else:
++             log = 7
++     log = log * 10 + 9
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("global_payload_read", 1, story_global_payload_read)
++     check("hold", 12, story_hold)
++     check("after_partial", 21, story_after_partial)
++     check("mode0", 12, story_mode0)
++     check("dtor_part", 21, story_dtor_part)
++     check("throw1", 12, story_throw1)
++     check("throw_mid", 1, story_throw_mid)
++     check("try_arg2", 12, story_try_arg2)
++     check("early", 12, story_early)
++     check("early2", 3412, story_early2)
++     check("loop1", 121212, story_loop1)
++     check("loop_break", 1212, story_loop_break)
++     check("loop_continue", 31212, story_loop_continue)
++     check("while1", 1212, story_while1)
++     check("var_replace", 1234, story_var_replace)
++     check("var_field", 1332, story_var_field)
++     check("var_field2", 132, story_var_field2)
++     check("cond_move", 12, story_cond_move)
++     check("cond_move2", 12, story_cond_move2)
++     check("cond_part", 21, story_cond_part)
++     check("cond_part2", 12, story_cond_part2)
++     check("renew_part", 231, story_renew_part)
++     check("opt1", 1, story_opt1)
++     check("opt_none", 0, story_opt_none)
++     check("opt_replace", 12, story_opt_replace)
++     check("opt_to_none", 13, story_opt_to_none)
++     check("opt_iflet", 1, story_opt_iflet)
++     check("opt_iflet_move", 13, story_opt_iflet_move)
++     check("opt_iflet_keep", 31, story_opt_iflet_keep)
++     check("guard_let", 31, story_guard_let)
++     check("guard_let_else", 2, story_guard_let_else)
++     check("coalesce", 1, story_coalesce)
++     check("coalesce2", 2, story_coalesce2)
++     check("coalesce3", 12, story_coalesce3)
++     check("enum1", 12, story_enum1)
++     check("enum2", 1, story_enum2)
++     check("enum3", 0, story_enum3)
++     check("enum_deep", 12, story_enum_deep)
++     check("enum_match", 312, story_enum_match)
++     check("enum_match_move", 132, story_enum_match_move)
++     check("enum_match_move2", 21, story_enum_match_move2)
++     check("enum_match_temp", 312, story_enum_match_temp)
++     check("enum_match_wild", 12, story_enum_match_wild)
++     check("enum_replace", 123, story_enum_replace)
++     check("enum_replace2", 3124, story_enum_replace2)
++     check("enum_deep_move", 12, story_enum_deep_move)
++     check("ignored", 12, story_ignored)
++     check("ignored_opt", 1, story_ignored_opt)
++     check("temp_field", 21, story_temp_field)
++     check("temp_field_part", 21, story_temp_field_part)
++     check("temp_field_part2", 12, story_temp_field_part2)
++     check("temp_arg", 12, story_temp_arg)
++     check("temp_arg_field", 21, story_temp_arg_field)
++     check("consume_part_temp", 12, story_consume_part_temp)
++     check("dd1", 21, story_dd1)
++     check("dd_replace", 2143, story_dd_replace)
++     check("dd_part_replace", 123, story_dd_part_replace)
++     check("drop1", 123, story_drop1)
++     check("drop_part", 231, story_drop_part)
++     check("swap_move", 3412, story_swap_move)
++     check("ret_part", 21, story_ret_part)
++     check("inout_replace", 1234, story_inout_replace)
++     check("inout_part", 132, story_inout_part)
++     check("inout_g", 12, story_inout_g)
++     check("inout_g_part", 132, story_inout_g_part)
++     check("inout_opt", 12, story_inout_opt)
++     check("generic1", 12, story_generic1)
++     check("generic2", 21, story_generic2)
++     check("generic_opt", 12, story_generic_opt)
++     check("generic_drop", 5, story_generic_drop)
++     check("nested_match_ret", 12, story_nested_match_ret)
++     check("catch_err", 7, story_catch_err)
++     check("rethrow", 27, story_rethrow)
++     check("vec_h", 1234, story_vec_h)
++     check("vec_n", 12, story_vec_n)
++     check("clos_h", 412, story_clos_h)
++     check("clos_n", 41, story_clos_n)
++     check("glob_h", 12934, story_glob_h)
++     check("glob_replace_used", 312, story_glob_replace_used)
++     check("hand1", 12, story_hand1)
++     check("hand_branch", 1291, story_hand_branch)
++     check("gen_hold", 12, story_gen_hold)
++     check("gen_id", 12, story_gen_id)
++     check("early_loop", 1212, story_early_loop)
++     check("break_loop", 129, story_break_loop)
++     check("while_push", 1234, story_while_push)
++     check("consume_part", 21, story_consume_part)
++     check("inout_repl", 12934, story_inout_repl)
++     check("vec_h_get", 912, story_vec_h_get)
++     check("vec_k", 129, story_vec_k)
++     check("vec_g", 129, story_vec_g)
++     check("list_k2", 312, story_list_k2)
++     check("list_k3", 132, story_list_k3)
++     check("list_h2", 1234, story_list_h2)
++     check("list_e", 1234, story_list_e)
++     check("gen_drop_list", 9912, story_gen_drop_list)
++     check("v_grow_H", 9123456, story_v_grow_H)
++     check("v_ins_H", 93412, story_v_ins_H)
++     check("v_rem_H", 12934, story_v_rem_H)
++     check("v_clear_H", 1234912, story_v_clear_H)
++     check("v_next_H", 91234, story_v_next_H)
++     check("v_moved_H", 912, story_v_moved_H)
++     check("v_ret_H", 912, story_v_ret_H)
++     check("q_H", 12934, story_q_H)
++     check("q_grow_H", 9341256, story_q_grow_H)
++     check("q_clear_H", 129, story_q_clear_H)
++     check("oh_H", 912, story_oh_H)
++     check("oh_rem_H", 129, story_oh_rem_H)
++     check("ob_H", 91234, story_ob_H)
++     check("v_grow_K", 9123, story_v_grow_K)
++     check("v_ins_K", 921, story_v_ins_K)
++     check("v_rem_K", 192, story_v_rem_K)
++     check("v_clear_K", 1291, story_v_clear_K)
++     check("v_next_K", 912, story_v_next_K)
++     check("v_moved_K", 91, story_v_moved_K)
++     check("v_ret_K", 91, story_v_ret_K)
++     check("q_K", 192, story_q_K)
++     check("q_grow_K", 9213, story_q_grow_K)
++     check("q_clear_K", 19, story_q_clear_K)
++     check("oh_K", 91, story_oh_K)
++     check("oh_rem_K", 19, story_oh_rem_K)
++     check("ob_K", 912, story_ob_K)
++     check("v_grow_G", 9123, story_v_grow_G)
++     check("v_ins_G", 921, story_v_ins_G)
++     check("v_rem_G", 192, story_v_rem_G)
++     check("v_clear_G", 1291, story_v_clear_G)
++     check("v_next_G", 912, story_v_next_G)
++     check("v_moved_G", 91, story_v_moved_G)
++     check("v_ret_G", 91, story_v_ret_G)
++     check("q_G", 192, story_q_G)
++     check("q_grow_G", 9213, story_q_grow_G)
++     check("q_clear_G", 19, story_q_clear_G)
++     check("oh_G", 91, story_oh_G)
++     check("oh_rem_G", 19, story_oh_rem_G)
++     check("ob_G", 912, story_ob_G)
++     check("v_grow_D", 9214365, story_v_grow_D)
++     check("v_ins_D", 94321, story_v_ins_D)
++     check("v_rem_D", 21943, story_v_rem_D)
++     check("v_clear_D", 2143921, story_v_clear_D)
++     check("v_next_D", 92143, story_v_next_D)
++     check("v_moved_D", 921, story_v_moved_D)
++     check("v_ret_D", 921, story_v_ret_D)
++     check("q_D", 21943, story_q_D)
++     check("q_grow_D", 9432165, story_q_grow_D)
++     check("q_clear_D", 219, story_q_clear_D)
++     check("oh_D", 921, story_oh_D)
++     check("oh_rem_D", 219, story_oh_rem_D)
++     check("ob_D", 92143, story_ob_D)
++     check("v_grow_N", 9123, story_v_grow_N)
++     check("v_ins_N", 921, story_v_ins_N)
++     check("v_rem_N", 192, story_v_rem_N)
++     check("v_clear_N", 1291, story_v_clear_N)
++     check("v_next_N", 912, story_v_next_N)
++     check("v_moved_N", 91, story_v_moved_N)
++     check("v_ret_N", 91, story_v_ret_N)
++     check("q_N", 192, story_q_N)
++     check("q_grow_N", 9213, story_q_grow_N)
++     check("q_clear_N", 19, story_q_clear_N)
++     check("oh_N", 91, story_oh_N)
++     check("oh_rem_N", 19, story_oh_rem_N)
++     check("ob_N", 912, story_ob_N)
++     check("ret_K", 912, story_ret_K)
++     check("rec_K", 912, story_rec_K)
++     check("recmove_K", 12, story_recmove_K)
++     check("recopt_K", 912, story_recopt_K)
++     check("receat_K", 129, story_receat_K)
++     check("recrepl_K", 12912, story_recrepl_K)
++     check("recfield_K", 12912, story_recfield_K)
++     check("vecrec_K", 1212, story_vecrec_K)
++     check("tmp_K", 129, story_tmp_K)
++     check("nested_K", 1212, story_nested_K)
++     check("take_K", 192, story_take_K)
++     check("borrowel_K", 912, story_borrowel_K)
++     check("foreach_K", 912, story_foreach_K)
++     check("thr_K", 12, story_thr_K)
++     check("ret_H", 91122, story_ret_H)
++     check("rec_H", 91122, story_rec_H)
++     check("recmove_H", 1122, story_recmove_H)
++     check("recopt_H", 91122, story_recopt_H)
++     check("receat_H", 11229, story_receat_H)
++     check("recrepl_H", 112291122, story_recrepl_H)
++     check("recfield_H", 112291122, story_recfield_H)
++     check("vecrec_H", 11221122, story_vecrec_H)
++     check("tmp_H", 11229, story_tmp_H)
++     check("nested_H", 11221122, story_nested_H)
++     check("take_H", 11922, story_take_H)
++     check("borrowel_H", 91122, story_borrowel_H)
++     check("foreach_H", 91122, story_foreach_H)
++     check("thr_H", 1122, story_thr_H)
++     check("order2", 21, story_order2)
++     check("w_drop_one", 91, story_w_drop_one)
++     check("w_drop_two", 912, story_w_drop_two)
++     check("w_drop_nil", 9, story_w_drop_nil)
++     check("w_look_one", 911, story_w_look_one)
++     check("w_look_two", 9712, story_w_look_two)
++     check("w_look_nil", 97, story_w_look_nil)
++     check("w_none_one", 971, story_w_none_one)
++     check("w_none_two", 9712, story_w_none_two)
++     check("w_none_nil", 97, story_w_none_nil)
++     check("w_iflet", 91, story_w_iflet)
++     check("w_opt", 91, story_w_opt)
++     check("d_optdrop", 9123, story_d_optdrop)
++     check("d_optlook", 99123, story_d_optlook)
++     check("d_match", 9213, story_d_match)
++     check("d_both", 9231, story_d_both)
++     check("l_optdrop", 123, story_l_optdrop)
++     check("l_opteat", 123, story_l_opteat)
++     check("l_match", 2913, story_l_match)
++     check("l_renew", 14923, story_l_renew)
++     check("p_guard", 192, story_p_guard)
++     check("p_none", 92, story_p_none)
++     check("p_deep", 192, story_p_deep)
++     check("p_part", 2913, story_p_part)
++     check("p_ret", 1, story_p_ret)
++     check("p_sib", 129, story_p_sib)
++     check("p_branch", 1392, story_p_branch)
++     return 0
+. run
+= a closure that leaves does not take a value with a destructor in a part
+. guard
++ typealias Call = fn(Int) -> Int
++
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let held = pair(i)
++     return fn(x: Int) -> Int:
++         return held.first.tag + x
++
++ func main() -> Int
++ uses alloc, mem:
++     let f = bind(1)
++     return f(0) - 1
+. refuse cannot capture a value with a destructor in one of its parts
+= a part does not end twice
+. guard
++ func main() -> Int
++ uses alloc, mem:
++     let held = pair(1)
++     drop(held.first)
++     drop(held.first)
++     return 0
+. refuse cannot use consumed value 'held.first'
+= a value has one owner, also when only a part has a destructor
+. guard
++ func eat(value: consume Pair) -> Int:
++     return value.first.tag
++
++ func main() -> Int
++ uses alloc, mem:
++     let held = pair(1)
++     eat(held)
++     return held.second.tag
+. refuse cannot use consumed value 'held'
+= a payload that left its field is gone
+. guard
++ struct Holder:
++     guard: Guard?
++     n: Int
++
++ func eat(value: consume Guard) -> Int:
++     return value.tag
++
++ func main() -> Int
++ uses alloc, mem:
++     let held = Holder(guard: make(1), n: 1)
++     if let guard = held.guard:
++         eat(guard)
++     if let guard = held.guard:
++         return guard.text.len
++     return 0
+. refuse cannot use consumed value 'held.guard'
+= a loop does not move an outer value twice
+. guard
++ func eat(value: consume Pair) -> Int:
++     return value.first.tag
++
++ func main() -> Int
++ uses alloc, mem:
++     let held = pair(1)
++     var n = 0
++     for i in 0..<2:
++         n += eat(held)
++     return n
+. refuse cannot consume an outer owner in a repeated block
+= a value in a list element of a borrowed list stays there
+. guard
++ func take(all: borrow []Pair) -> Pair:
++     return all[0]
++
++ func main() -> Int
++ uses alloc, mem:
++     var all = core.collection_new<Pair>(1)
++     all[0] = pair(1)
++     let held = take(all)
++     return held.first.tag - 1
+. refuse collection element requires consume, inout or local ownership

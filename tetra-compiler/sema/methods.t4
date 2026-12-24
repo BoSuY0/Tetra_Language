@@ -19,12 +19,9 @@ var type_count: Int
 var defaults: [8192]u16
 var bindings: [4096]Int
 var places: [4096]Int
-var destructors: [65536]u16
 
 pub func destructor(ty: Int) -> Int:
-    if sym.record(ty):
-        return destructors[ty - 32] as Int
-    return 0
+    return sym.drop_method(ty)
 
 pub func implement_drop(unit: Int, ty: Int, t: Int) -> Int
 uses io:
@@ -40,8 +37,7 @@ uses io:
                 return lex.ownership(t, "drop must be synchronous and return void")
             if sym.effect(id) != 0:
                 return lex.effects(t, "Drop must have no effects")
-            destructors[ty - 32] = id as u16
-            return id
+            return sym.set_drop(ty, id)
         i += 1
     return lex.ownership(t, "missing drop method")
 

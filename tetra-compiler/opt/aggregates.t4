@@ -15,6 +15,7 @@ import opt.range_facts as facts
 import opt.stack as stack
 import runtime.column as column
 import runtime.host as host
+import sema.generic as gen
 import sema.roots as roots
 import frontend.lexer as lex
 import sema.symbols as sym
@@ -46,6 +47,10 @@ func end(head: Int) -> Int:
         i += 1
     return i
 
+// The destructor of a part gets nothing but that part.
+func part_end(i: Int) -> Bool:
+    return ir.op(i) == ir.LOCAL && ir.aux(i) == ir.PART_END
+
 // Skip other cleanups while inspecting the value immediately below them.
 func previous(i: Int, head: Int) -> Int:
     var k = i
@@ -60,6 +65,10 @@ func previous(i: Int, head: Int) -> Int:
             if stack.targeted(k - 2):
                 return head
             k -= 3
+        else if k > head + 1 && ir.op(k) == ir.SAVE && ir.aux(k) == ir.PART_FLAG:
+            if stack.targeted(k) || stack.targeted(k - 1):
+                return head
+            k -= 2
         else if ir.op(k) == 0:
             if stack.targeted(k):
                 return head
@@ -237,7 +246,7 @@ func read_call(i: Int, call: Int) -> Bool:
     while k < limit:
         if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= call:
             return false
-        if ir.arg(k) == ir.arg(i):
+        if ir.arg(k) == ir.arg(i) && !part_end(k):
             if ir.op(k) == ir.REF && members.local_site(k + 1):
                 k += 3
                 continue
@@ -400,7 +409,7 @@ uses io:
         return record_uses(head, limit, slot, depth + 1, at + 2)
     var k = head + 1
     while k < limit:
-        if ir.arg(k) == slot:
+        if ir.arg(k) == slot && !part_end(k):
             let tag = ir.op(k)
             if tag == ir.SAVE && k != at + 2 || tag == ir.REF || tag == ir.INC:
                 return false
@@ -530,7 +539,8 @@ func raw_descriptor(i: Int, limit: Int) -> Bool:
 // An owning local needs a fresh producer. A parameter is only on loan.
 // Keep plain indexed locals eligible for frame placement and scratch reuse.
 func buffer_region(head: Int, limit: Int, slot: Int, depth: Int, guarded: Bool,
-                   start: Int, stop: Int) -> Int
+                   start: Int,
+                   stop: Int) -> Int
 uses io:
     var initialized = slot > 0
     var lent = false
@@ -885,7 +895,7 @@ uses io:
         if ir.op(k) == ir.LOCAL && k + 2 < limit && members.site(k + 2):
             k += 4
             continue
-        if ir.arg(k) == offset:
+        if ir.arg(k) == offset && !part_end(k):
             if ir.op(k) == ir.REF:
                 if k + 1 < limit && members.local_site(k + 1):
                     k += 3
@@ -941,7 +951,7 @@ uses io:
         if op == ir.LOCAL && i + 2 < limit && members.site(i + 2):
             i += 4
             continue
-        if ir.arg(i) == slot:
+        if ir.arg(i) == slot && !part_end(i):
             if op == ir.SAVE:
                 if saved != head || i <= skipped || stack.targeted(i) ||
                    !fresh(head, i - 1, depth + 1):
@@ -1644,7 +1654,7 @@ uses io:
         if op == ir.LOCAL && i + 2 < limit && members.site(i + 2):
             i += 4
             continue
-        if ir.arg(i) == offset:
+        if ir.arg(i) == offset && !part_end(i):
             if op == ir.REF:
                 return false
             if op == ir.SAVE:
@@ -1794,7 +1804,7 @@ uses io:
         let op = ir.op(i)
         if i > after && op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) < after:
             return false
-        if i < stop && ir.arg(i) == offset:
+        if i < stop && ir.arg(i) == offset && !part_end(i):
             if op == ir.SAVE:
                 if offset > 0 || saved != head || stack.targeted(i):
                     return false
@@ -1899,14 +1909,32 @@ func disarmed(last: Int) -> Bool:
     var i = last
     while ir.op(i) == ir.COPY:
         i -= 1
+    while ir.op(i) == ir.SAVE && ir.aux(i) == ir.PART_FLAG:
+        i -= 2
     return ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 2) == ir.LOCAL
+
+// Whether this function returns a local that gave its value away. The proof of
+// a new value does not see that the guard of such a local can be zero.
+func hands_on(id: Int) -> Bool:
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    for i in head + 1..<end(head):
+        if ir.op(i) == ir.RET && ir.aux(i) > head && ir.aux(i) <= i && disarmed(ir.aux(i) - 1):
+            return true
+    return false
 
 // Whether a call in this value can return text with another owner. A record
 // can also hold a slice of an argument.
 func foreign(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
 uses io:
-    if depth > 8 || last <= head || ir.op(last) == ir.TEXT ||
-       !disarmed(last) && fresh(head, last, 0):
+    if depth > 8 || last <= head || ir.op(last) == ir.TEXT:
+        return false
+    let made = made_record(head, last)
+    if made != 0 && ir.op(made) == ir.CALL && lends(ir.arg(made), slices) &&
+       hands_on(ir.arg(made)):
+        return true
+    if !disarmed(last) && fresh(head, last, 0):
         return false
     var i = value_start(head, last)
     while i <= last:
@@ -1965,20 +1993,15 @@ uses io:
         i += 1
     return false
 
-// A function can return its own String parameter, or the result of a
-// function that does. The new owner of such a value must not release it.
-func adoptions() -> Int
+var lenders_known: Bool
+
+// Find the functions whose result can hold storage of an argument.
+func find_lenders() -> Int
 uses io:
-    var needed = false
-    var i = 0
-    while i < ir.pc():
-        if ir.op(i) == ir.IMM && ir.aux(i) >= ir.ADOPT && ir.aux(i) <= ir.LENDING:
-            needed = true
-            break
-        i += 1
-    if !needed:
+    if lenders_known:
         return 0
-    i = 0
+    lenders_known = true
+    var i = 0
     while i < ir.pc():
         if ir.op(i) == ir.ENTER && sym.lends_text(ir.aux(i)) && maker(ir.aux(i), 0):
             sym.own_text(ir.aux(i))
@@ -1997,6 +2020,22 @@ uses io:
                     sym.lend_slice(id)
                     changed = true
             i += 1
+    return forget()
+
+// A function can return its own String parameter, or the result of a
+// function that does. The new owner of such a value must not release it.
+func adoptions() -> Int
+uses io:
+    var needed = false
+    var i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.IMM && ir.aux(i) >= ir.ADOPT && ir.aux(i) <= ir.LENDING:
+            needed = true
+            break
+        i += 1
+    if !needed:
+        return 0
+    find_lenders()
     var head = 0
     i = 0
     while i < ir.pc():
@@ -2018,7 +2057,7 @@ uses io:
                     last -= 1
                 last -= 2
             ir.detail(i, 2)
-            if foreign(head, last, true, 0):
+            if foreign(head, last, true, 0) && !own_part(head, i, last):
                 ir.patch(i, 0)
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.LENDING:
             ir.detail(i, 2)

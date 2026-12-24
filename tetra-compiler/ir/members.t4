@@ -16,6 +16,7 @@ import sema.resources as leases
 import sema.symbols as sym
 import sema.variants as variants
 import sema.views as views
+import sema.writeback as writeback
 
 pub const LEAVE: Int = 128
 pub const REPLACE: Int = 129
@@ -179,11 +180,11 @@ uses io:
         return -1
     if sym.overlay(ty - 32):
         return -1
-    // A field with a destructor stays out of the way of its neighbours only
-    // if it holds no storage of its own.
-    let destroyed = gen.destructor(ty) != 0
-    if destroyed && level == 0:
-        return -1
+    // A destructor ends the storage of its value, too.
+    if gen.destructor(ty) != 0:
+        if level == 0:
+            return -1
+        return 0
     var count = 0
     var i = 0
     while i < sym.size(ty - 32):
@@ -192,8 +193,6 @@ uses io:
             return -1
         count += part
         i += 1
-    if destroyed && count > 0:
-        return -1
     return count
 
 func collected(ty: Int, level: Int) -> Bool
@@ -277,8 +276,14 @@ uses io:
         ir.emit(ir.LOCAL, data, 0)
         let empty = ir.emit(ir.FALSE, 0, 0)
         if sym.record(ty):
+            // The element is alive as long as its cell has a box.
+            if gen.destroys(ty):
+                destroy(data, ty, 0, false, lex.at() - 1)
+            if gen.destructor(ty) != 0:
+                slots.unbox(cell, data, 0)
+                return ir.patch(empty, ir.pc())
             let items = leaves(ty, 0)
-            if items < 0 || items == 0 && sym.island_fields(ty) == 0:
+            if items < 0 || items == 0 && sym.island_fields(ty) == 0 && !sym.drops(ty, 0):
                 return lex.ownership(lex.at() - 1, "unsupported collection record release")
             if sym.island_fields(ty) != 0:
                 headers.walk(ty, data, 0, 0, 0)
@@ -324,6 +329,8 @@ uses io:
             ir.emit(ir.COLLECTION, mode, 1)
         return ir.emit(ir.POP, 0, 0)
     if sym.record(ty):
+        if ended(ty, depth):
+            return offset
         var i = 0
         var at = offset
         while i < sym.size(ty - 32):
@@ -707,7 +714,11 @@ uses io:
 // Never release a borrowed field or a forwarded callback here.
 pub func lend_callback(id: Int, ty: Int) -> Int
 uses io:
-    if sym.borrowed_result(id) || sym.asynchronous(id) || !callback_value(ty, ir.pc() - 1):
+    if sym.borrowed_result(id) || sym.asynchronous(id):
+        return 0
+    if views.callbacks_only(ty):
+        take_global(ty)
+    if !callback_value(ty, ir.pc() - 1):
         return 0
     let cell = sym.reserve(8)
     ir.emit(ir.SAVE, cell, 0)
@@ -741,12 +752,16 @@ uses io:
     if !unnamed(ty, 0):
         return false
     let slot = park(ty, 0)
-    release_rest(slot, parked_flag, ty, 0, 0)
+    let flag = parked_flag
+    let flags = flag_unnamed(slot, ty, flag, 0, 0, 0)
+    release_rest(slot, flag, ty, 0, 0)
+    release_flagged(slot, ty, flags)
     return true
 
 pub func manage(id: Int) -> Int
 uses io:
     let ty = sym.typ(id)
+    let flagged = wants_flags(id, ty)
     if !supported():
         if sym.value(id) < 0 && sym.view(id) == 0 && sym.origin(id) == 0 && leaves(ty, 0) > 0 &&
            ty != 3:
@@ -760,10 +775,12 @@ uses io:
         candidate(id, ty)
     if direct_owner(id, ty):
         places.protect(id, sym.reserve(8))
-        if sym.callable(ty) && !views.environment(id) && !views.holds_closures():
+        if sure_at + 1 == ir.pc():
+            cleanup.arm(id, 1)
+        else if sym.callable(ty) && !views.environment(id) && !holds_closures(ir.pc() - 1):
             cleanup.arm(id, 0)
-        else if views.lendable(ty) && ir.op(ir.pc() - 1) == ir.SAVE &&
-           ir.arg(ir.pc() - 1) == sym.value(id):
+        else if ir.op(ir.pc() - 1) == ir.SAVE && ir.arg(ir.pc() - 1) == sym.value(id) &&
+           (views.lendable(ty) || taken_part(ir.pc() - 2)):
             cleanup.adopt(id)
         else:
             cleanup.arm(id, 1)
@@ -782,8 +799,14 @@ uses io:
        (sym.carries_view(ty, 0) || views.owns_text(id) || views.private_result()) &&
        leaves(ty, 0) > 0:
         let mark = ir.pc()
-        emit(id, ty, 0, LEAVE)
+        if flagged:
+            emit_unflagged(id, ty, 0, LEAVE)
+        else:
+            emit(id, ty, 0, LEAVE)
         cleanup.capture(mark)
+    if flagged:
+        flag_lists(id, ty)
+    value_depth = 0
     return id
 
 // Replace the value on the stack by one with its own Strings and closures.
@@ -983,7 +1006,7 @@ pub func retire_callbacks(base: Int, ty: Int, offset: Int, depth: Int) -> Int
 uses io:
     if sym.callable(ty):
         return fields(base, ty, offset, ir.RETIRE, 0)
-    if !sym.record(ty) || depth > 32:
+    if !sym.record(ty) || depth > 32 || ended(ty, depth):
         return offset
     for i in 0..<sym.size(ty - 32):
         let part = offset + sym.offset(ty - 32, i)
@@ -1059,6 +1082,8 @@ uses io:
         if sym.inout_binding(id) && sym.flat_slice(ty) &&
            ir.pc() > 0 && ir.op(ir.pc() - 1) == ir.LOCAL && ir.arg(ir.pc() - 1) > 0:
             ir.share_candidate()
+        if places.list_flags(id) != 0:
+            return emit_unflagged(id, ty, offset, REPLACE)
         emit(id, ty, offset, REPLACE)
     return id
 
@@ -1177,7 +1202,10 @@ uses io:
         sym.revoke_views(id, t)
     else:
         end_windows(id, leased, t)
-    emit(id, ty, offset, mode)
+    if taken_field(id) && buffers(ty, 0):
+        end_buffers(sym.value(id), ty, offset)
+    else:
+        emit(id, ty, offset, mode)
     retire_sources(id)
     ir.emit(ir.IMM, 0, 0)
     return true

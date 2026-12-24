@@ -1,0 +1,646 @@
+// Values that name storage of a global. Any function can give the global another
+// value, so a use after a call can find that storage gone. The loans of a body name
+// the global as their lender. Which calls end them is known when all body_count are: a
+// store fact names the function that stores, the global and the path of the part.
+module sema.views
+
+// Each store into a global: the instruction, the global, the path, whether it can end
+// storage, and the fact under which the call of an inout argument does so.
+const STORE_LIMIT: Int = 131072
+const STORE_PC: Int = 0
+const STORE_ID: Int = 131072
+const STORE_PATH: Int = 262144
+const STORE_ENDS: Int = 393216
+const STORE_UNDER: Int = 524288
+// Each question whether a callee can end storage of a global.
+const ASKED_LIMIT: Int = 65536
+const ASKED_KEY: Int = 655360
+const ASKED_CALLEE: Int = 720896
+const ASKED_ID: Int = 786432
+const ASKED_PATH: Int = 851968
+const ASKED_NEXT: Int = 917504
+const ASKED_HEADS: Int = 983040
+// Copies of global records that go again if nothing stores while they are in use.
+const COPIES_LIMIT: Int = 65536
+const COPY_PC: Int = 987136
+const COPY_LAST: Int = 1052672
+const COPY_ID: Int = 1118208
+const COPY_PATH: Int = 1183744
+const COPY_LENT: Int = 1249280
+// Functions that a call passes to a parameter of its callee.
+const PASSED_LIMIT: Int = 65536
+const PASSED_PC: Int = 1314816
+const PASSED_TO: Int = 1380352
+const PASSED_KEY: Int = 1445888
+// Parameters that a function passes on, from one key to a callee and its key.
+const FORWARD_LIMIT: Int = 16384
+const FORWARD_FROM: Int = 1511424
+const FORWARD_TO: Int = 1527808
+const FORWARD_KEY: Int = 1544192
+const FORWARD_SEEN: Int = 1560576
+const STORES_SIZE: Int = 1576960
+var forward_count: Int
+var forward_at: Int
+var forward_callee: Int
+var forward_key: Int
+var passed_count: Int
+var passed_next: Int
+var stores_table: ptr
+var store_count: Int
+var asked_count: Int
+var copy_count: Int
+// The copies from here on belong to the current function.
+var body_copies: Int
+var lent_globals: Bool
+var lent_loops: Bool
+
+func put(i: Int, value: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if stores_table == nil:
+        stores_table = column.reserve(STORES_SIZE)
+    return column.write(stores_table, i, value)
+
+func get(i: Int) -> Int
+uses io:
+    return column.read(stores_table, i)
+
+// Whether an old value of this type has storage that ends with it.
+func ends_storage(ty: Int) -> Bool
+uses io:
+    return holding(ty) || sym.managed_collection(ty) || gen.destroys(ty)
+
+// The type of the place that starts at this token, up to its last index.
+func place_type(id: Int, path: Int) -> Int
+uses io:
+    var ty = sym.typ(id)
+    var p = path + 1
+    while path != 0:
+        if sym.record(ty) && lex.eq(p, "."):
+            var index = sym.field_index(ty - 32, p + 1)
+            if lex.kind(p + 1) == 2:
+                index = lex.number(p + 1)
+            if index < 0 || index >= sym.size(ty - 32):
+                return ty
+            ty = sym.argtype(ty - 32, index)
+            p += 2
+        else if (sym.slice(ty) || sym.fixed(ty)) && lex.eq(p, "["):
+            var depth = 1
+            p += 1
+            while depth > 0 && lex.kind(p) != 0:
+                if lex.eq(p, "["):
+                    depth += 1
+                if lex.eq(p, "]"):
+                    depth -= 1
+                p += 1
+            ty = sym.item(ty)
+        else:
+            return ty
+    return ty
+
+// Whether an index follows the fields of this path.
+func indexed_path(path: Int) -> Bool
+uses io:
+    return path > 0 && lex.eq(places.end(path), "[")
+
+// The next value of a global always ends the values with a destructor, and everything in
+// a global that is an owner by itself. The ownership pass keeps the storage of any other
+// record while something names it.
+func volatile_part(id: Int, path: Int) -> Bool
+uses io:
+    if sym.kind(id) != 2 || sym.size(id) > 0:
+        return false
+    if sym.ordinal(id) != 0:
+        return ends_storage(place_type(id, path))
+    var ty = sym.typ(id)
+    var p = path + 1
+    while true:
+        if gen.destroys(ty) && (path == 0 || gen.destructor(ty) != 0):
+            return true
+        if path == 0 || !sym.record(ty) || !lex.eq(p, "."):
+            break
+        let index = sym.field_index(ty - 32, p + 1)
+        if index < 0:
+            break
+        ty = sym.argtype(ty - 32, index)
+        p += 2
+    return gen.destroys(ty)
+
+func lend_global(id: Int, t: Int) -> Int
+uses io:
+    var path = 0
+    if lex.kind(t) == 1 && lex.name(t) == lex.name(sym.token(id)):
+        path = t
+    if volatile_part(id, path):
+        lent_globals = true
+        push(writeback.loan(id, sym.token(id), path, 0), 0)
+    else if sym.listing(place_type(id, path), 0):
+        push(writeback.loan(UNKNOWN, 0, 0, 0), 0)
+    return id
+
+// The fact that the callee ends storage of an inout argument, or only that of the
+// argument as a whole.
+func storing(key: Int, whole: Bool) -> Int
+uses io:
+    if whole:
+        return writeback.installing(key, -70001)
+    return writeback.installing(key, -70002)
+
+// An assignment to this path is complete.
+pub func stored_at(id: Int, path: Int) -> Int
+uses io:
+    let ends = ends_storage(place_type(id, path))
+    if id <= 65536:
+        if sym.kind(id) != 2:
+            return id
+        note_store(id, path, ends, 0)
+        if ends && lent_globals:
+            places.release(id, sym.token(id), path, sym.depth(), path, 0)
+    if !ends:
+        return id
+    if sym.inout_binding(id):
+        let key = parameter_key(sym.current(), id - 65537)
+        writeback.hand_out(storing(key, false), 0)
+        if !indexed_path(path):
+            writeback.hand_out(storing(key, true), 0)
+    return restarted(id, path, 0)
+
+func note_store(id: Int, path: Int, ends: Bool, fact: Int) -> Int
+uses io:
+    if store_count >= STORE_LIMIT:
+        return lex.lifetime(path, "too many stores to globals")
+    put(STORE_PC + store_count, ir.pc())
+    put(STORE_ID + store_count, id)
+    put(STORE_PATH + store_count, path)
+    put(STORE_ENDS + store_count, 0)
+    if ends:
+        put(STORE_ENDS + store_count, 1)
+    put(STORE_UNDER + store_count, fact)
+    store_count += 1
+    return id
+
+// A loop goes on with the storage that it has started with.
+func restarted(id: Int, path: Int, fact: Int) -> Int
+uses io:
+    if lent_loops && !indexed_path(path):
+        places.release(id, -sym.token(id), path, sym.depth(), path, fact)
+    return id
+
+// The callee can store into this inout argument.
+pub func stored_by(id: Int, callee: Int, index: Int, path: Int, dynamic: Bool) -> Int
+uses io:
+    let ty = place_type(id, path)
+    let ends = ends_storage(ty)
+    if id <= 65536 && sym.kind(id) != 2:
+        return id
+    if dynamic:
+        signature(callee)
+    let key = parameter_key(callee, index)
+    if id <= 65536:
+        note_store(id, path, false, 0)
+        if ends:
+            note_store(id, path, true, storing(key, false))
+            if sym.size(id) == 0:
+                let fact = asked(callee, id, path)
+                writeback.claim(writeback.under(fact, 0), path, sym.token(id),
+                    writeback.TWO_NAMES)
+            if lent_globals:
+                places.release(id, sym.token(id), path, sym.depth(), path, storing(key, false))
+    if !ends:
+        return id
+    if sym.inout_binding(id):
+        let here = parameter_key(sym.current(), id - 65537)
+        writeback.hand_out(storing(here, false), writeback.under(storing(key, false), 0))
+        writeback.hand_out(storing(here, true), writeback.under(storing(key, true), 0))
+    return restarted(id, path, storing(key, true))
+
+// The fact that a call of this function ends storage at this path of a global.
+func asked(callee: Int, id: Int, path: Int) -> Int
+uses io:
+    let bucket = ASKED_HEADS + ((callee * 31 + id * 7 + path) & 4095)
+    var i = get_asked(bucket)
+    while i != 0:
+        if get(ASKED_CALLEE + i) == callee && get(ASKED_ID + i) == id &&
+           get(ASKED_PATH + i) == path:
+            return get(ASKED_KEY + i)
+        i = get(ASKED_NEXT + i)
+    if asked_count >= ASKED_LIMIT - 1:
+        return lex.lifetime(lex.at(), "too many calls with storage of globals")
+    asked_count += 1
+    i = asked_count
+    put(ASKED_KEY + i, writeback.open_site(ir.pc()))
+    put(ASKED_CALLEE + i, callee)
+    put(ASKED_ID + i, id)
+    put(ASKED_PATH + i, path)
+    put(ASKED_NEXT + i, get(bucket))
+    put(bucket, i)
+    return get(ASKED_KEY + i)
+
+func get_asked(bucket: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if stores_table == nil:
+        return 0
+    return get(bucket)
+
+// The arguments of a call are complete. The callee can end the storage of a global that
+// an argument, an earlier operand or a binding names.
+pub func called(id: Int, dynamic: Bool, first: Int, t: Int) -> Int
+uses io:
+    var callee = id
+    for k in first..<store_count:
+        put(STORE_PC + k, ir.pc())
+    if !lent_globals || sym.kind(id) == 6:
+        return id
+    if sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK:
+        callee = FROM_C
+    if dynamic:
+        signature(callee)
+    var i = carried
+    while i != 0:
+        let loan = column.read(lists, i)
+        let owner = writeback.lender(loan)
+        if owner < UNKNOWN:
+            let fact = asked(callee, owner, writeback.lent_path(loan))
+            writeback.claim(writeback.under(fact, writeback.lent_under(loan)), t,
+                sym.token(owner), writeback.REPLACED_GLOBAL)
+        i = after(i)
+    for slot in 1..<sym.depth() + 1:
+        i = places.next_loan(slot, 0)
+        while i != 0:
+            let next = places.next_loan(slot, i)
+            let loan = places.loan_at(i)
+            let owner = writeback.lender(loan)
+            if owner < UNKNOWN && writeback.lender_name(loan) > 0:
+                let path = writeback.lent_path(loan)
+                places.release(owner, sym.token(owner), path, sym.depth(), t,
+                    asked(callee, owner, path))
+            else if owner < UNKNOWN:
+                let path = writeback.lent_path(loan)
+                places.release(owner, -sym.token(owner), path, sym.depth(), t,
+                    asked(callee, owner, path))
+            i = next
+    return callee
+
+pub func stores_so_far() -> Int:
+    return store_count
+
+// The storage of a loop belongs to the place at this token. Nothing may end it before
+// the last iteration.
+pub func follow(id: Int, first: Int, stop: Int) -> Bool
+uses io:
+    var t = first
+    var last = stop
+    while lex.eq(t, "(") && lex.eq(last - 1, ")"):
+        t += 1
+        last -= 1
+    if !loans.path_to(t, last):
+        return false
+    let owner = sym.lookup(sym.owner(sym.current()), t)
+    if owner <= 65536 && (sym.kind(owner) != 2 || sym.size(owner) > 0) ||
+       !ends_storage(place_type(owner, t)):
+        return false
+    lent_loops = true
+    if owner <= 65536:
+        lent_globals = true
+    places.lend(id - 65536, writeback.loan(owner, -sym.token(owner), t, 0), t)
+    return true
+
+// A String in the value belongs to a global with a destructor or a list. The result of
+// the function gets a copy.
+func lent_by_global(before: Int) -> Bool
+uses io:
+    var i = carried
+    while i != 0 && i != before:
+        if writeback.lender(column.read(lists, i)) < UNKNOWN:
+            return true
+        i = after(i)
+    return false
+
+// The new owner of the value outlives the loan of a global.
+func keeps_global(ty: Int, t: Int) -> Int
+uses io:
+    var i = carried
+    while lent_globals && holding(ty) && i != 0:
+        let loan = column.read(lists, i)
+        let owner = writeback.lender(loan)
+        if owner < UNKNOWN:
+            writeback.claim(writeback.lent_under(loan), t, sym.token(owner), writeback.OF_GLOBAL)
+        i = after(i)
+    return t
+
+// A copy of a record of a global, at this instruction. A copy in use up to the end of a
+// call or a statement gets its last instruction later. A borrowed argument needs its copy
+// only if the record itself or storage in it can change, but not for a number in it.
+pub func copied_global(pc: Int, id: Int, path: Int, lent: Bool) -> Int
+uses io:
+    if copy_count >= COPIES_LIMIT:
+        return lex.lifetime(path, "too many copies of globals")
+    put(COPY_PC + copy_count, pc)
+    put(COPY_LAST + copy_count, 0)
+    put(COPY_ID + copy_count, id)
+    put(COPY_PATH + copy_count, path)
+    put(COPY_LENT + copy_count, 0)
+    if lent:
+        put(COPY_LENT + copy_count, 1)
+    copy_count += 1
+    return copy_count
+
+pub func copies_so_far() -> Int:
+    return copy_count
+
+pub func end_copies(first: Int) -> Int
+uses io:
+    for i in first..<copy_count:
+        if get(COPY_LAST + i) == 0:
+            put(COPY_LAST + i, ir.pc())
+    return first
+
+// A parameter that the callee only calls lets nobody else call the function in it. Any
+// other use can store the function in a place that every caller of its type can read.
+pub func escapes(id: Int) -> Int
+uses io:
+    if id <= 65536 || id > 65536 + sym.size(sym.current()) || !sym.callable(sym.typ(id)):
+        return id
+    let key = parameter_key(sym.current(), id - 65537)
+    if forward_at != lex.at() - 1 || forward_count >= FORWARD_LIMIT:
+        return writeback.hand_out(hiding(key), 0)
+    put(FORWARD_FROM + forward_count, key)
+    put(FORWARD_TO + forward_count, forward_callee)
+    put(FORWARD_KEY + forward_count, forward_key)
+    forward_count += 1
+    return writeback.hand_out(hiding(key), writeback.under(hiding(forward_key), 0))
+
+// This name is an argument by itself.
+pub func forwards_name(t: Int, callee: Int, index: Int) -> Int
+uses io:
+    forward_at = 0
+    if t != 0 && sym.kind(callee) == 3 && sym.callable(sym.argtype(callee, index)):
+        forward_at = t
+        forward_callee = callee
+        forward_key = parameter_key(callee, index)
+    return t
+
+func hiding(key: Int) -> Int
+uses io:
+    return writeback.installing(key, -70003)
+
+// The argument on the stack is a plain function.
+pub func passed_function(callee: Int, index: Int) -> Int
+uses io:
+    let pc = ir.pc() - 1
+    if ir.op(pc) != ir.FUNCTION || sym.kind(callee) != 3 || passed_count >= PASSED_LIMIT ||
+       !sym.callable(sym.argtype(callee, index)):
+        return callee
+    put(PASSED_PC + passed_count, pc)
+    put(PASSED_TO + passed_count, callee)
+    put(PASSED_KEY + passed_count, parameter_key(callee, index))
+    passed_count += 1
+    return callee
+
+// Only this callee can call the function, or those that it passes the function to.
+func confine(id: Int, callee: Int, key: Int, depth: Int, pc: Int) -> Int
+uses io:
+    if depth > 1000:
+        return anyone_calls(id)
+    edge(callee, id)
+    for i in 0..<forward_count:
+        if get(FORWARD_FROM + i) == key && get(FORWARD_SEEN + i) != pc:
+            put(FORWARD_SEEN + i, pc)
+            confine(id, get(FORWARD_TO + i), get(FORWARD_KEY + i), depth + 1, pc)
+    return id
+
+// A value of a function type can be any function with that signature.
+func anyone_calls(id: Int) -> Int
+uses io:
+    edge(ANYONE, id)
+    for i in 0..<signature_count:
+        let ty = column.read(lists, SIGNATURES + i)
+        if ty != id && sym.same_abi(ty, id):
+            edge(ty, id)
+    return id
+
+// Whether the call around the function at this instruction passes it to a callee that
+// does not hide it.
+func confined(pc: Int) -> Bool
+uses io:
+    while passed_next < passed_count && get(PASSED_PC + passed_next) < pc:
+        passed_next += 1
+    if passed_next < passed_count && get(PASSED_PC + passed_next) == pc &&
+       !writeback.settled(hiding(get(PASSED_KEY + passed_next))):
+        confine(ir.arg(pc), get(PASSED_TO + passed_next), get(PASSED_KEY + passed_next), 0,
+            pc)
+        return true
+    return false
+
+func open_body_copies() -> Int
+uses io:
+    end_copies(body_copies)
+    body_copies = copy_count
+    return body_copies
+
+// The calls of the program from the callee to its callers. Two more nodes stand for any
+// function whose address is taken and for any function that C can call.
+const ANYONE: Int = 65536
+const FROM_C: Int = 65537
+const NODES_END: Int = 65538
+// Offsets in the table of the calls.
+const EDGE_HEADS: Int = 0
+const MARKS: Int = 65538
+const QUEUE: Int = 131076
+const STARTS: Int = 196614
+const EDGE_FROM: Int = 262152
+const EDGE_NEXT: Int = 2359304
+const EDGES_LIMIT: Int = 2097152
+var callers: ptr
+var edge_total: Int
+var body_count: Int
+var round: Int
+
+func edge(from: Int, to: Int) -> Int
+uses io:
+    let head = column.read(callers, EDGE_HEADS + to)
+    if head != 0 && column.read(callers, EDGE_FROM + head) == from:
+        return to
+    if edge_total >= EDGES_LIMIT - 1:
+        return host.fail("too many calls in the program")
+    edge_total += 1
+    column.write(callers, EDGE_FROM + edge_total, from)
+    column.write(callers, EDGE_NEXT + edge_total, head)
+    return column.write(callers, EDGE_HEADS + to, edge_total)
+
+func target(pc: Int) -> Int:
+    let op = ir.op(pc)
+    if op == ir.CALL:
+        return ir.arg(pc)
+    if op == ir.DYNAMIC:
+        if ir.arg(pc) > 0:
+            return ir.arg(pc)
+        return ANYONE
+    if op == ir.AWAIT_TURN || op == ir.INVOKE || op == ir.SWITCH:
+        return ANYONE
+    if op == ir.FOREIGN || op == ir.C_INDIRECT:
+        return FROM_C
+    return 0
+
+func draw_calls() -> Int
+uses io:
+    callers = column.reserve(EDGE_NEXT + EDGES_LIMIT)
+    edge_total = 0
+    body_count = 0
+    round = 0
+    var id = 0
+    for pc in 0..<ir.pc():
+        let op = ir.op(pc)
+        if op == ir.ENTER:
+            id = ir.aux(pc)
+            column.write(callers, STARTS + body_count, pc)
+            body_count += 1
+            if sym.asynchronous(id):
+                edge(ANYONE, id)
+        else if op == ir.FUNCTION || op == ir.THREAD:
+            if op == ir.THREAD || !confined(pc):
+                anyone_calls(ir.arg(pc))
+        else if op == ir.C_ENTRY:
+            edge(FROM_C, ir.arg(pc))
+        else if target(pc) > 0:
+            edge(id, target(pc))
+            if op == ir.DYNAMIC && !known_signature(ir.arg(pc)):
+                edge(ir.arg(pc), ANYONE)
+    return edge_total
+
+func known_signature(id: Int) -> Bool
+uses io:
+    for i in 0..<signature_count:
+        if column.read(lists, SIGNATURES + i) == id:
+            return true
+    return id <= 0
+
+// The function around this instruction.
+func body_at(pc: Int) -> Int
+uses io:
+    var low = 0
+    var high = body_count
+    while low + 1 < high:
+        let middle = (low + high) / 2
+        if column.read(callers, STARTS + middle) <= pc:
+            low = middle
+        else:
+            high = middle
+    if body_count == 0:
+        return 0
+    return ir.aux(column.read(callers, STARTS + low))
+
+// Mark every function that can store into this path of a global.
+func mark_stores(id: Int, path: Int, use: Int) -> Bool
+uses io:
+    round += 1
+    var count = 0
+    for i in 0..<store_count:
+        if !changes_use(i, id, path, use):
+            continue
+        count = enqueue(body_at(get(STORE_PC + i)), count)
+    var next = 0
+    while next < count:
+        var e = column.read(callers, EDGE_HEADS + column.read(callers, QUEUE + next))
+        while e != 0:
+            count = enqueue(column.read(callers, EDGE_FROM + e), count)
+            e = column.read(callers, EDGE_NEXT + e)
+        next += 1
+    return count != 0
+
+// What the user of a part of a global relies on: that its storage stays, or that the
+// record stays as well, or that nothing in it changes.
+const STORAGE: Int = 0
+const RECORD: Int = 1
+const CONTENT: Int = 2
+
+func changes_use(i: Int, id: Int, path: Int, use: Int) -> Bool
+uses io:
+    let at = get(STORE_PATH + i)
+    if get(STORE_ID + i) != id || !places.overlaps(at, path):
+        return false
+    if use == CONTENT || use == RECORD && places.covers(at, path) && !indexed_path(at):
+        return true
+    return get(STORE_ENDS + i) != 0 && writeback.settled(get(STORE_UNDER + i))
+
+func enqueue(id: Int, count: Int) -> Int
+uses io:
+    if column.read(callers, MARKS + id) == round:
+        return count
+    column.write(callers, MARKS + id, round)
+    column.write(callers, QUEUE + count, id)
+    return count + 1
+
+func marked(id: Int) -> Bool
+uses io:
+    return id > 0 && column.read(callers, MARKS + id) == round
+
+// All body_count are known. Answer the questions and take out the copies that nobody needs.
+func settle_globals() -> Int
+uses io:
+    if asked_count == 0 && copy_count == 0:
+        return forget_stores()
+    writeback.spread()
+    draw_calls()
+    for i in 1..<asked_count + 1:
+        let id = get(ASKED_ID + i)
+        if id == 0:
+            continue
+        let path = get(ASKED_PATH + i)
+        let any = mark_stores(id, path, STORAGE)
+        for k in i..<asked_count + 1:
+            if get(ASKED_ID + k) == id && places.covers(path, get(ASKED_PATH + k)) &&
+               places.covers(get(ASKED_PATH + k), path):
+                if any && marked(get(ASKED_CALLEE + k)):
+                    writeback.hand_out(get(ASKED_KEY + k), 0)
+                put(ASKED_ID + k, 0)
+    for i in 0..<copy_count:
+        let id = get(COPY_ID + i)
+        if id == 0:
+            continue
+        let path = get(COPY_PATH + i)
+        let lent = get(COPY_LENT + i)
+        let use = CONTENT - lent
+        let any = mark_stores(id, path, use)
+        for k in i..<copy_count:
+            if get(COPY_ID + k) == id && get(COPY_LENT + k) == lent &&
+               places.covers(path, get(COPY_PATH + k)) &&
+               places.covers(get(COPY_PATH + k), path):
+                let pc = get(COPY_PC + k)
+                if ir.op(pc) == ir.COPY && !(any && stores_between(k, id, path, use)):
+                    ir.erase(pc)
+                put(COPY_ID + k, 0)
+    callers = column.release(callers)
+    return forget_stores()
+
+func stores_between(copy: Int, id: Int, path: Int, use: Int) -> Bool
+uses io:
+    let first = get(COPY_PC + copy)
+    var last = get(COPY_LAST + copy)
+    if last == 0:
+        last = ir.pc()
+    for i in 0..<store_count:
+        let pc = get(STORE_PC + i)
+        if pc >= first && pc <= last && changes_use(i, id, path, use):
+            return true
+    for pc in first..<last:
+        if marked(target(pc)):
+            return true
+    return false
+
+func forget_stores() -> Int
+uses io:
+    let nil: ptr = 0
+    if stores_table != nil:
+        stores_table = column.release(stores_table)
+    store_count = 0
+    asked_count = 0
+    copy_count = 0
+    passed_count = 0
+    passed_next = 0
+    forward_count = 0
+    body_copies = 0
+    lent_globals = false
+    lent_loops = false
+    return 0

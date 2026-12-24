@@ -858,14 +858,15 @@ $ tetra run -O3 main.t4
 + uses alloc, mem, io:
 +     return total(open(i)) + open(i).name.len - 179
 +
-+ // Such a record may be used after its copy went to a callee.
-+ func copied(i: Int) -> Int
++ // Such a record has one owner. The callee ends the handle once.
++ func consumed(i: Int) -> Int
 + uses alloc, mem, io:
++     let before = closed
 +     let v = open(i)
 +     let w = v
 +     let n = take(w)
 +     stir()
-+     return n + v.name[0] as Int - 136
++     return n + closed - before - 40
 +
 + // The destructor of a field runs only after the field moved out.
 + func moved(i: Int) -> Int
@@ -876,7 +877,7 @@ $ tetra run -O3 main.t4
 +         return 1
 +     return close(v) - before - 1
 +
-+ func close(v: borrow Open) -> Int
++ func close(v: consume Open) -> Int
 + uses alloc, mem, io:
 +     let handle = v.handle
 +     drop(handle)
@@ -888,9 +889,6 @@ $ tetra run -O3 main.t4
 +     check("a record beside a handle", bound)
 +     check("an unnamed record beside a handle", unnamed)
 +     check("a handle that moved out", moved)
-+     // Its storage stays alive.
-+     for i in 0..<200:
-+         if copied(i) != 0:
-+             return 1
++     check("a consumed record beside a handle", consumed)
 +     return 0
 . run

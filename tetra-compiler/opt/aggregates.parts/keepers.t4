@@ -4,6 +4,8 @@
 module opt.aggregates
 
 const CELLS: Int = 6
+// The limit for a set that gets whole records.
+const RECORD_CELLS: Int = 16
 const ROOTS: Int = 24
 const COMPARED: Int = 32
 
@@ -29,7 +31,7 @@ var root_offset: [64]Int
 var root_word: [64]Int
 var root_count: Int
 var equal_jumps: [128]Int
-var skip_jumps: [8]Int
+var skip_jumps: [16]Int
 var value_jumps: [128]Int
 
 // Tell the later passes which releases this function has lost.

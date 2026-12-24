@@ -115,10 +115,29 @@ uses io:
         slot = sym.dependent(id, slot)
     return id
 
+// A callee that replaces this list also ends the old one. The binding can have got that
+// list from a call that returns storage of its arguments.
+func own_lists(id: Int, key: Int, t: Int) -> Int
+uses io:
+    var fact = 0
+    var i = places.next_loan(id - 65536, 0)
+    while i != 0:
+        let loan = places.loan_at(i)
+        let owner = writeback.lender(loan)
+        if owner > 65536 && owner != id && places.arm_of(owner) == 0 &&
+           sym.listing(sym.typ(owner), 0):
+            if fact == 0:
+                fact = writeback.replacement(key)
+            writeback.claim(writeback.under(fact, writeback.lent_under(loan)), t,
+                writeback.lender_name(loan), writeback.NOT_OWNED)
+        i = places.next_loan(id - 65536, i)
+    return id
+
 // Relate corresponding fields across a call. A change to one field
 // must not invalidate an independent borrow of another field.
 func project(id: Int, t: Int, ty: Int, tree: Int, source: Int, base: Int,
-             offset: Int, level: Int) -> Int
+             offset: Int,
+             level: Int) -> Int
 uses io:
     if sym.slice(ty) || ty == 3:
         let key = writeback.field(source, offset, t)
@@ -129,6 +148,8 @@ uses io:
             let forwarded = sym.inout_binding(id) && sym.carrier(sym.typ(id))
             if !forwarded && !places.fresh_backing(id):
                 writeback.require_owner(key, t)
+            else if !forwarded:
+                own_lists(id, key, t)
             places.delayed(id - 65536, key)
         return leaf(id, t, tree, key, base + offset)
     if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.fixed(ty):

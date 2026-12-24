@@ -15,6 +15,7 @@ var used: Int
 pub const SHARED: Int = 1048576
 const AUTHORITY: Int = 1048576
 const LATER_LOAN: Int = 2097152
+const PROBE: Int = 4194304
 
 // The first word uses its parameter key. Intern further word offsets
 // only for aggregate arguments that can reach a descriptor write.
@@ -83,6 +84,13 @@ pub func require_owner(key: Int, t: Int) -> Int
 uses io:
     return shared(AUTHORITY + key, t)
 
+// The fact that the callee replaces the owned backing of this field.
+pub func replacement(key: Int) -> Int
+uses io:
+    let fact = open_site(ir.pc())
+    shared(PROBE + key, -fact)
+    return fact
+
 pub func later_loan(key: Int, name: Int) -> Int
 uses io:
     return shared(LATER_LOAN + key, name)
@@ -116,6 +124,10 @@ uses io:
             if key < 0:
                 let proof = -key - 1
                 if column.read(changed, proof & (SHARED - 1)) == 2:
+                    if proof >= PROBE:
+                        hand_out(-at, 0)
+                        j += 1
+                        continue
                     if proof >= LATER_LOAN:
                         return lex.disjoint(at, at)
                     if proof >= AUTHORITY:

@@ -236,7 +236,7 @@ uses io:
         places.mutate(id)
         places.forget_cells(id, t)
         sym.revoke_views(id, t)
-        views.ended(id, t, t)
+        views.changed(id, t)
     if sensitive.borrowed(id) || sensitive.contains(ty, 0) != 0:
         return lex.confidential(t, "privacy storage cannot be passed inout")
     if !lex.eq(lex.at(), "."):
@@ -517,6 +517,7 @@ uses io:
                (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
                views.private_result():
                 members.pending(ty)
+            views.unexplained(views.loans_at(prior), ty, views.ownerless(prior))
             views.keep_loans(views.loans_at(prior), ty)
             views.combine(prior)
             if i < n && outcome.checked(sym.typ(sym.current())):
@@ -626,7 +627,8 @@ func call_name(t: Int, target: Int, dynamic: Bool) -> Int:
     return bin.byte0(39)
 
 func argument_error(t: Int, owner: Int, mode: Int, target: Int, index: Int,
-    site: Int, dynamic: Bool) -> Int
+    site: Int,
+    dynamic: Bool) -> Int
 uses io:
     let start = bin.pos()
     sig.token(sym.token(owner))
@@ -645,7 +647,9 @@ uses io:
 // Only label a conflict when both actuals are direct references to the
 // same local in this call. The ordinary checks handle projected places.
 func callback_overlap(site: Int, target: Int, index: Int, first: Int, t: Int,
-    local: Int, mark: Int, mode: Int) -> Int
+    local: Int,
+    mark: Int,
+    mode: Int) -> Int
 uses io:
     if index == 0 || t != first + 2 * index || !lex.eq(site, "(") ||
        lex.kind(site - 1) != 1 || !sym.local_name(site - 1):
@@ -685,6 +689,8 @@ func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int
 uses io:
     let receiver_loans = views.received()
     let provenance = views.argument()
+    let stores = views.stores_so_far()
+    let copies = views.copies_so_far()
     var fresh_parts = 0
     var receiver_mode = 0
     var id = library(source, source, "monitor_refused")
@@ -768,7 +774,8 @@ uses io:
         let self_type = sym.argtype(id, 0)
         let destructor = gen.destructor(self_type)
         var mode0 = sym.mode(id, 0)
-        if destructor != 0 && (destructor == id || mode0 == 0):
+        let destroyed = gen.destroys(self_type)
+        if destroyed && (destructor == id || mode0 == 0):
             mode0 = 3
         receiver_mode = mode0
         var self_start = receiver
@@ -785,13 +792,17 @@ uses io:
             let local0 = sym.lookup(sym.owner(sym.current()), self_start)
             if destructor == id && sym.kind(local0) != 5:
                 return lex.ownership(self_start, "inout requires a mutable binding")
+            if mode0 == 3 && gen.destroys(self_type):
+                destruction.movable(local0, self_start, self_stop)
             loans.take(local0, self_start, mode0, mark)
             if mode0 == 3:
                 views.ended(local0, self_start, self_start)
+                places.leave_subject(local0, sym.depth(), self_start)
             if mode0 == 2:
                 loans.mutation(local0, self_start, self_type, id, 0, dynamic)
                 views.exchanged(local0, id, 0, self_start, self_type, dynamic)
-        else if destructor != 0 && destruction.fresh(self_type) && sym.mode(id, 0) < 2:
+                views.stored_by(local0, id, 0, self_start, dynamic)
+        else if destroyed && destruction.fresh(self_type) && sym.mode(id, 0) < 2:
             if mode0 == 1:
                 if sym.borrowed_result(id):
                     return lex.lifetime(t, "borrowed result would outlive temporary receiver")
@@ -800,6 +811,10 @@ uses io:
             if lex.eq(receiver, "?"):
                 return lex.ownership(t, "optional payload does not allow inout or consume")
             return lex.error(receiver, "mutable method requires a binding")
+        if mode0 == 3:
+            members.own_windows(self_start, self_type)
+        else if mode0 < 2:
+            members.copy_global(self_start, self_stop, self_type, mode0 == 1)
         if mode0 == 3 && sym.size(id) > 1 && outcome.checked(sym.typ(sym.current())):
             destruction.pending(receiver, self_type)
         i = 1
@@ -865,6 +880,7 @@ uses io:
         comma = true
         let start = lex.at()
         var mode = sym.mode(id, index)
+        var copied = false
         leases.set(0)
         let parent_view = views.argument()
         var ty: Int = 0
@@ -900,6 +916,8 @@ uses io:
                 let unknown = dynamic || interfaces.imported(sym.owner(id))
                 loans.mutation(cell_id, start, ty, id, index, unknown)
             views.exchanged(sym.local_id(start), id, index, start, ty, dynamic)
+            views.stored_by(sym.lookup(sym.owner(sym.current()), start), id, index, start,
+                dynamic)
             if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
                 return lex.ownership(start, "inout argument must be a mutable local value")
         else if single && raw.handle(sym.argtype(id, index)):
@@ -922,7 +940,10 @@ uses io:
                 views.adopt(views.OWNERS)
             else if sym.kind(id) != 6:
                 views.adopt(0)
+            if single && !dynamic && index < sym.size(id):
+                views.forwards_name(start, id, index)
             ty = parse(1)
+            views.forwards_name(0, 0, 0)
             views.adopt(adopting)
             if single && mode == 3:
                 places.taking(0, 0)
@@ -934,7 +955,7 @@ uses io:
                     slots.inherit()
                 members.into_bundle(start, ty)
             // By-value Drop arguments transfer the same authority as consume.
-            if mode == 0 && sym.kind(id) != 6 && gen.destructor(ty) != 0:
+            if mode == 0 && sym.kind(id) != 6 && gen.destroys(ty):
                 mode = 3
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
@@ -946,6 +967,9 @@ uses io:
                adopting == views.OWNERS && destruction.move_slice(start, ty)) ||
                kept && destruction.move_slice(start, ty):
                 views.extract(ty)
+            if sym.kind(id) == 6 && ty == 3 && sym.argtype(id, index) == 3 &&
+               members.keeps_text(id + 32):
+                members.own_text(start)
             if mode == 3 && sym.callable(ty):
                 views.check_argument(start, ty, id)
             if mode == 3:
@@ -959,6 +983,8 @@ uses io:
                 stop -= 1
             let local_path = loans.path_to(root, stop)
             if mode == 3 && !local_path:
+                if gen.destroys(ty):
+                    destruction.transfer(start, ty, 0)
                 if ty == 25:
                     if leases.unique(start) != leases.OWNED:
                         return lex.ownership(start, "consume requires an owned island")
@@ -968,9 +994,12 @@ uses io:
                 let caller = sym.owner(sym.current())
                 if root + 1 == stop || catalog.resolve(caller, root) == 0:
                     let local = sym.lookup(caller, root)
+                    if mode == 3 && gen.destroys(ty):
+                        destruction.movable(local, root, stop)
                     loans.project_to(local, root, mode, mark, stop)
                     if mode == 3:
                         views.ended(local, root, start)
+                        places.leave_subject(local, sym.depth(), root)
                         destruction.vacate(root, stop, true)
                     if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                        root + 1 == stop && members.supported():
@@ -980,6 +1009,7 @@ uses io:
                 members.moves(local_path && members.moved(sym.local_id(root)))
                 if !members.only_lent(ty, mode):
                     members.own_argument(ty, parent_view)
+                    copied = members.own_windows(start, ty)
             if mode == 1 && destruction.fresh(ty):
                 if sym.borrowed_result(id):
                     return lex.lifetime(start, "borrowed result would outlive temporary owner")
@@ -987,6 +1017,8 @@ uses io:
             if mode == 0 && sym.borrowed_result(id) && sym.record(ty) &&
                sym.carries_view(ty, 0) && views.ownerless(parent_view):
                 return lex.lifetime(start, "borrowed result would outlive temporary owner")
+            if mode < 2 && (sym.kind(id) != 6 || i + 1 < sym.size(id)):
+                members.copy_global(root, stop, ty, mode == 1)
             // A by-value slice may still be stored by the callee. The
             // release remains only if every body proves the opposite.
             var use = mode
@@ -1001,7 +1033,8 @@ uses io:
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
         if i + 1 < sym.size(id) && outcome.checked(sym.typ(sym.current())):
             if mode == 3 && (sym.island_fields(ty) != 0 || sym.record(ty) &&
-               sym.carries_view(ty, 0) && leases.region() == 0 && !members.only_lent(ty, mode)):
+               sym.carries_view(ty, 0) && (copied || leases.region() == 0) &&
+               !members.only_lent(ty, mode)):
                 members.pending(ty)
             else if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                leases.region() == 0 && (members.temporary(ty) || ir.pc() > 0 &&
@@ -1012,6 +1045,8 @@ uses io:
                (owned_operand(ty) || sym.slice(ty) && members.bundle(id + 32)):
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
+        if !dynamic:
+            views.passed_function(id, index)
         let literal = sym.kind(id) == 6 || foreign
         if sym.kind(id) == 6 && index < 62 && members.owned_part(ty, parent_view):
             fresh_parts = fresh_parts | 1 << index
@@ -1094,9 +1129,13 @@ uses io:
         views.combine(provenance)
         islands.finish_call(t, id, true)
         construct(id + 32)
+        views.end_copies(copies)
         if parted:
             members.hold_parts(lex.at() - 1, id + 32, fresh_parts)
         return id + 32
+    views.called(id, dynamic, stores, t)
+    if suspend:
+        views.called(65536, false, stores, t)
     leases.result(t, id, dynamic)
     let given = views.loans_of()
     views.result(provenance, id, dynamic, suspend)
@@ -1150,6 +1189,8 @@ uses io:
     else if !islands.budget_check(id):
         ir.emit(ir.CALL, id, i)
     islands.finish_call(t, id, false)
+    if !sym.borrowed_result(id):
+        views.end_copies(copies)
     if sym.view_result(id):
         ir.emit(ir.FIELD, 1, 1)
     members.finish(pending, sym.typ(id))
@@ -3722,6 +3763,8 @@ uses io:
 func project_owned(t: Int, ty: Int, receiver: Int, view_mark: u64) -> Int
 uses io:
     let mark = cleanup.mark()
+    if sym.record(ty):
+        destruction.project(t, ty, sym.field_index(ty - 32, lex.at()))
     let held = sym.record(ty) &&
         members.hold_field(ty, sym.field_index(ty - 32, lex.at()), view_mark)
     let result = project_member(t, ty, receiver, view_mark)
@@ -3742,7 +3785,8 @@ uses io:
         return lex.confidential(t, "opaque privacy value")
     // The payload of an unnamed optional is an unnamed value itself.
     var mark = 0
-    if members.unnamed(ty, view_mark):
+    let owned = destruction.fresh(ty)
+    if owned || members.unnamed(ty, view_mark):
         mark = ir.PENDING
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -3763,6 +3807,8 @@ uses io:
     if views.plain_result(value):
         members.end_views(pending, value)
     members.forsake(pending, locals)
+    if gen.destroys(value) && !destruction.fresh(value):
+        return lex.ownership(t, "cannot take a value with a destructor out of a named optional")
     var result = value
     if !variants.optional(value):
         result = variants.option(value, t)
@@ -3773,6 +3819,8 @@ uses io:
     ir.patch(absent, ir.pc())
     outcome.zero(result)
     ir.patch(done, ir.pc())
+    if gen.destroys(result):
+        members.join()
     return result
 
 // A store overwrites an element in place, and the slice can end before the
@@ -3874,7 +3922,8 @@ uses io:
             let projection_mark = cleanup.mark()
             // A method uses the declared receiver mode in call_args. Only
             // a field projection borrows the temporary here.
-            let fresh = destruction.fresh(ty) && sym.field_index(ty - 32, t + 1) >= 0
+            let fresh = gen.destructor(ty) != 0 && destruction.fresh(ty) &&
+                sym.field_index(ty - 32, t + 1) >= 0
             if fresh:
                 destruction.temporary(receiver, ty, true)
             ty = project_owned(t, ty, receiver, view_mark)
@@ -4053,6 +4102,9 @@ uses io:
                 return operand_block(1, indent, recover)
             if !variants.optional(left):
                 return lex.syntax(t, "expected an optional before ??")
+            let parted = gen.destroys(left)
+            if parted:
+                destruction.transfer(resource_start, left, 0)
             lex.take()
             lex.take()
             let slot = sym.reserve(8)
@@ -4071,6 +4123,8 @@ uses io:
             let locals = sym.depth()
             let pending = cleanup.mark()
             let other = operand_block(1, indent, recover)
+            if parted:
+                destruction.transfer(argument, other, 0)
             members.forsake(pending, locals)
             let preserve = other == left || other == 9
             if !preserve:
@@ -4089,6 +4143,8 @@ uses io:
                 ir.emit(ir.FIELD, sym.offset(owner, 1), sym.returned(item))
             leases.set(leases.combine(fallback, t))
             ir.patch(done, ir.pc())
+            if parted:
+                members.join()
             views.projected(source_view, left)
             leases.finish(resource_start, left)
             return left
@@ -4178,6 +4234,7 @@ uses io:
             let reversed = left == 9 && variants.optional(right)
             if rank == 3 && (reversed || variants.optional(left) && right == 9):
                 if reversed:
+                    destruction.hold(t, right)
                     members.hold(right, right_view)
                     let saved = sym.reserve(8)
                     ir.emit(ir.SAVE, saved, 0)
@@ -4185,6 +4242,7 @@ uses io:
                     ir.emit(ir.LOCAL, saved, 0)
                 else if ir.op(ir.pc() - 1) == ir.IMM:
                     ir.rewind(ir.pc() - 1)
+                    destruction.hold(t, left)
                     members.hold(left, source_view)
                 else:
                     ir.emit(ir.POP, 0, 0)

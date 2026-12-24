@@ -195,7 +195,7 @@ uses io:
         return true
     var ty = column.read(slot_type, key)
     if n == 4:
-        ty = part_type(ty, ir.arg(i + 1), true)
+        ty = part_type(ty, ir.arg(i + 1), 1)
     return ty < 0 || flat(ty) || sym.record(ty)
 
 // Find the slots that still release a value that a cell could hold.
@@ -284,7 +284,8 @@ uses io:
             flags = flags | PUBLISHED | FOREIGN | DERIVED
         else:
             let s = root(holder(slot))
-            flags = flags | set_flags[s] & (BORN | FOREIGN | PUBLISHED | DERIVED | WRITTEN)
+            flags = flags | set_flags[s] & (BORN | FOREIGN | PUBLISHED | DERIVED | WRITTEN |
+                PARTED | RENEWED)
             params = params | set_params[s]
             if set_flags[s] & OPAQUE != 0 ||
                takes(subject, p) && set_flags[s] & WRITTEN != 0 &&

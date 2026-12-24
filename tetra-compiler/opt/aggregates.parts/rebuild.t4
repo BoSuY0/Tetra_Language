@@ -87,8 +87,11 @@ uses io:
             var wanted = set_births[s]
             if set_looped[s] != 0u8:
                 wanted = max_of(wanted, set_names[s])
-            if wanted > CELLS:
-                wanted = CELLS
+            var most = CELLS
+            if set_cells[s] == 2:
+                most = RECORD_CELLS
+            if wanted > most:
+                wanted = most
                 set_looped[s] = 1u8
             set_cells[s] = max_of(wanted, 1)
             set_cell[s] = cell_words
@@ -115,6 +118,9 @@ uses io:
     if r == 0 || !words_of(ty):
         return 0
     set_births[r] += word_count
+    if word_count > 1:
+        // Its words live at the same time.
+        set_cells[r] = 2
     if repeats(i):
         set_looped[r] = 1u8
     return r
@@ -450,7 +456,10 @@ uses io:
     if r == 0:
         return 0
     let slot = spare(argument_base + given[n])
-    if given_kind[n] & VIEW != 0 || !words_of(given_type[n]) && given_kind[n] & PLACE != 0:
+    if given_parts[n]:
+        if given_kind[n] & VIEW != 0 || !words_beside(given_type[n], 1):
+            return disown(r)
+    else if given_kind[n] & VIEW != 0 || !words_of(given_type[n]) && given_kind[n] & PLACE != 0:
         return disown(r)
     root_count = 0
     if !add_words(given_kind[n], slot):
@@ -472,7 +481,15 @@ uses io:
         if !flat(ty) && !sym.record(ty) || !carrier(ty) || !lends0 && !returns0 ||
            entry(id, p) & RELEASED != 0 && p < 30 && foreign_given & 1 << p == 0:
             continue
-        if !words_of(ty):
+        // A new part can get the address of the old one that has ended.
+        var known = false
+        if entry(id, p) & RENEWED != 0 && sym.mode(id, p) == 2:
+            continue
+        if entry(id, p) & PARTED != 0 && sym.mode(id, p) == 2:
+            known = words_beside(ty, -1)
+        else:
+            known = words_of(ty)
+        if !known:
             return -1
         let slot = spare(argument_base + ir.aux(i) - 1 - p)
         root_count = 0

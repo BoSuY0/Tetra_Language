@@ -211,7 +211,7 @@ uses io:
     if slots.managed(ty):
         let item = sym.item(ty)
         return members.leaves(item, 0) > 0 && sym.island_fields(item) == 0 &&
-            releasable(item, depth + 1)
+            !sym.drops(item, 0) && releasable(item, depth + 1)
     if sym.record(ty):
         var i = 0
         while i < sym.size(ty - 32):
@@ -232,6 +232,7 @@ uses io:
     let outer = sym.lookup(sym.owner(sym.current()), token)
     let ty = sym.typ(outer)
     leases.capture(outer, token)
+    views.escapes(outer)
     if sensitive.borrowed(outer) || !safe_type(ty, 0) || gen.destructor(ty) != 0:
         if ty == sym.TASK_GROUP && sym.asynchronous(sym.current()):
             return lex.lifetime(token,
@@ -249,6 +250,9 @@ uses io:
     if sym.direct_only(outer):
         return lex.lifetime(token, "a borrowed closure cannot escape")
     let field = sym.parameter(record, sym.token(outer), ty)
+    if !stack && gen.destroys(ty):
+        // The release of an environment does not run destructors.
+        return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
     let copied = !stack && views.textual(ty, 0) && !sym.carries_view(ty, 0) &&
         members.supported() && members.leaves(ty, 0) > 0 && releasable(ty, 0)
     if copied && views.captured(outer):
@@ -262,6 +266,8 @@ uses io:
         return ir.emit(ir.LOCAL, sym.value(outer), 0)
     let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
         sym.record(ty) && sym.carries_view(ty, 0)
+    if resource && gen.destroys(ty):
+        return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
     if resource:
         let index = outer - 65537
         if sym.record(ty) && index < sym.size(sym.current()) &&

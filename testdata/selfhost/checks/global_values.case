@@ -1,0 +1,2260 @@
+# The storage of a global ends when the global gets another value. A program that still names
+# the old value has a copy of it, or the compiler refuses it.
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= a value of a global stays as it was when the global gets another one
+: main.t4
++ module main
++
++ struct Row:
++     text: String
++     n: Int
++
++ struct Box:
++     row: Row
++     more: Row?
++
++ struct G:
++     s: String
++     n: Int
++
++ extension G:
++     func drop(self: inout G) -> void:
++         drops += 1
++         let h = self.s
++         drop(h)
++
++ impl G: Drop
++
++ struct D:
++     g: G
++     n: Int
++
++ enum E:
++     case none1
++     case one(Row)
++     case two(String, Int)
++
++ enum EG:
++     case none2
++     case oneg(G)
++
++ var drops: Int
++ var hold: []String
++ var hold2: []i32
++
++ func word(n: Int) -> String
++ uses alloc, mem:
++     if n == 1:
++         return "abcdefgh ijklmno " + "pqrstuvw 1"
++     return "ABCDEFGH IJKLMNO " + "PQRSTUVW 2"
++
++ func junk() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<String>(40)
++     var k = 0
++     while k < 40:
++         list[k] = "################# " + "#########"
++         k += 1
++     hold = list
++     var other = core.make_i32(3)
++     for j in 0..<3:
++         other[j] = 77
++     hold2 = other
++     return 0
++
++ func ok(t: borrow String) -> Bool:
++     return t.len == 27 && t[0] == 97 && t[25] == 32 && t[26] == 49
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(text: word(n), n: n)
++
++ func box(n: Int) -> Box
++ uses alloc, mem:
++     return Box(row: row(n), more: row(n))
++
++ func mg(n: Int) -> G
++ uses alloc, mem:
++     return G(s: word(n), n: n)
++
++ func ints(n: Int) -> []i32
++ uses alloc, mem:
++     var v = core.make_i32(3)
++     for j in 0..<3:
++         v[j] = n
++     return v
++
++ func iok(v: borrow []i32) -> Bool:
++     return v.len == 3 && v[0] == 1 && v[2] == 1
++
++ func words(n: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = word(n)
++     v[1] = word(n)
++     return v
++
++ func rows(n: Int) -> []Row
++ uses alloc, mem:
++     var v = core.collection_new<Row>(2)
++     v[0] = row(n)
++     v[1] = row(n)
++     return v
++
++ func gs(n: Int) -> []G
++ uses alloc, mem:
++     var v = core.collection_new<G>(2)
++     v[0] = mg(n)
++     v[1] = mg(n)
++     return v
++
++ struct Spot:
++     x: Int
++     y: Int
++
++ struct K:
++     n: Int
++
++ extension K:
++     func drop(self: inout K) -> void:
++         drops += 1
++
++ impl K: Drop
++
++ struct Deep:
++     a: Row?
++     b: Box
++     names: []String
++
++ func deep(n: Int) -> Deep
++ uses alloc, mem:
++     return Deep(a: row(n), b: box(n), names: words(n))
++
++ func see(v: borrow String) -> Int:
++     if ok(v):
++         return 0
++     return 3
++
++ func pick(r: borrow Row) -> borrow Row:
++     return r
++
++ func first(r: Row) -> String:
++     return r.text
++
++ extension Row:
++     func good(self: borrow Row, k: Int) -> Int:
++         if ok(self.text) && k == 1:
++             return 0
++         return 3
++
++ struct PL:
++     at: ptr
++     items: []i32
++     names: []String
++
++ func pl(n: Int) -> PL
++ uses alloc, mem:
++     let nil: ptr = 0
++     return PL(at: nil, items: ints(n), names: words(n))
++
++ func each(list: borrow []Row, f: fn(Int) -> Int uses alloc, mem, io) -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for r in list:
++         n += f(r.n)
++     return n
++
++ func plain(n: Int) -> Int
++ uses alloc, io, mem:
++     return n
++
++ var kept_iflet_str_none_here: String?
++
++ func iflet_str_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_iflet_str_none_here = word(1)
++     if let v = kept_iflet_str_none_here:
++         kept_iflet_str_none_here = none
++         junk()
++         if ok(v):
++             return 0
++         return 3
++     return 4
++
++ var kept_iflet_row_none_here: Row?
++
++ func iflet_row_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_iflet_row_none_here = row(1)
++     if let v = kept_iflet_row_none_here:
++         kept_iflet_row_none_here = none
++         junk()
++         if ok(v.text) && v.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_iflet_row_new_call: Row?
++
++ func swap_iflet_row_new_call() -> Int
++ uses alloc, io, mem:
++     kept_iflet_row_new_call = row(2)
++     return 0
++
++ func iflet_row_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_iflet_row_new_call = row(1)
++     if let v = kept_iflet_row_new_call:
++         swap_iflet_row_new_call()
++         junk()
++         if ok(v.text) && v.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_iflet_box_none_call: Box?
++
++ func swap_iflet_box_none_call() -> Int
++ uses alloc, io, mem:
++     kept_iflet_box_none_call = none
++     return 0
++
++ func iflet_box_none_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_iflet_box_none_call = box(1)
++     if let v = kept_iflet_box_none_call:
++         swap_iflet_box_none_call()
++         junk()
++         if ok(v.row.text) && v.row.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_guard_row_none_here: Row?
++
++ func guard_row_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_guard_row_none_here = row(1)
++     guard let v = kept_guard_row_none_here else:
++         return 4
++     kept_guard_row_none_here = none
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ var kept_guard_box_new_call: Box?
++
++ func swap_guard_box_new_call() -> Int
++ uses alloc, io, mem:
++     kept_guard_box_new_call = box(2)
++     return 0
++
++ func guard_box_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_guard_box_new_call = box(1)
++     guard let v = kept_guard_box_new_call else:
++         return 4
++     swap_guard_box_new_call()
++     junk()
++     if ok(v.row.text) && v.row.n == 1:
++         return 0
++     return 3
++
++ var kept_match_row_none_call: Row?
++
++ func swap_match_row_none_call() -> Int
++ uses alloc, io, mem:
++     kept_match_row_none_call = none
++     return 0
++
++ func match_row_none_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_match_row_none_call = row(1)
++     match kept_match_row_none_call:
++     case some(v):
++         swap_match_row_none_call()
++         junk()
++         if ok(v.text) && v.n == 1:
++             return 0
++         return 3
++     case none:
++         return 4
++
++ var kept_match_str_new_here: String?
++
++ func match_str_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_match_str_new_here = word(1)
++     match kept_match_str_new_here:
++     case some(v):
++         kept_match_str_new_here = word(2)
++         junk()
++         if ok(v):
++             return 0
++         return 3
++     case none:
++         return 4
++
++ var kept_match_box_none_here: Box?
++
++ func match_box_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_match_box_none_here = box(1)
++     match kept_match_box_none_here:
++     case some(v):
++         kept_match_box_none_here = none
++         junk()
++         if ok(v.row.text) && v.row.n == 1:
++             return 0
++         return 3
++     case none:
++         return 4
++
++ var kept_letopt_row_none_call: Row?
++
++ func swap_letopt_row_none_call() -> Int
++ uses alloc, io, mem:
++     kept_letopt_row_none_call = none
++     return 0
++
++ func letopt_row_none_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_letopt_row_none_call = row(1)
++     let w = kept_letopt_row_none_call
++     swap_letopt_row_none_call()
++     junk()
++     if let v = w:
++         if ok(v.text) && v.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_letopt_box_new_here: Box?
++
++ func letopt_box_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_letopt_box_new_here = box(1)
++     let w = kept_letopt_box_new_here
++     kept_letopt_box_new_here = box(2)
++     junk()
++     if let v = w:
++         if ok(v.row.text) && v.row.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_let_str_new_call: String
++
++ func swap_let_str_new_call() -> Int
++ uses alloc, io, mem:
++     kept_let_str_new_call = word(2)
++     return 0
++
++ func let_str_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_let_str_new_call = word(1)
++     let v = kept_let_str_new_call
++     swap_let_str_new_call()
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_let_row_new_here: Row
++
++ func let_row_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_let_row_new_here = row(1)
++     let v = kept_let_row_new_here
++     kept_let_row_new_here = row(2)
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ var kept_let_box_new_call: Box
++
++ func swap_let_box_new_call() -> Int
++ uses alloc, io, mem:
++     kept_let_box_new_call = box(2)
++     return 0
++
++ func let_box_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_let_box_new_call = box(1)
++     let v = kept_let_box_new_call
++     swap_let_box_new_call()
++     junk()
++     if ok(v.row.text) && v.row.n == 1:
++         return 0
++     return 3
++
++ var kept_var_row_new_call: Row
++
++ func swap_var_row_new_call() -> Int
++ uses alloc, io, mem:
++     kept_var_row_new_call = row(2)
++     return 0
++
++ func var_row_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_var_row_new_call = row(1)
++     var v = kept_var_row_new_call
++     swap_var_row_new_call()
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ var kept_borrow_str_new_here: String
++
++ func read_borrow_str_new_here(v: borrow String) -> Int
++ uses alloc, io, mem:
++     kept_borrow_str_new_here = word(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ func borrow_str_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrow_str_new_here = word(1)
++     return read_borrow_str_new_here(kept_borrow_str_new_here)
++
++ var kept_borrow_row_new_here: Row
++
++ func read_borrow_row_new_here(v: borrow Row) -> Int
++ uses alloc, io, mem:
++     kept_borrow_row_new_here = row(2)
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ func borrow_row_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrow_row_new_here = row(1)
++     return read_borrow_row_new_here(kept_borrow_row_new_here)
++
++ var kept_borrow_row_new_call: Row
++
++ func read_borrow_row_new_call(v: borrow Row) -> Int
++ uses alloc, io, mem:
++     swap_borrow_row_new_call()
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ func swap_borrow_row_new_call() -> Int
++ uses alloc, io, mem:
++     kept_borrow_row_new_call = row(2)
++     return 0
++
++ func borrow_row_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrow_row_new_call = row(1)
++     return read_borrow_row_new_call(kept_borrow_row_new_call)
++
++ var kept_borrow_box_new_call: Box
++
++ func read_borrow_box_new_call(v: borrow Box) -> Int
++ uses alloc, io, mem:
++     swap_borrow_box_new_call()
++     junk()
++     if ok(v.row.text) && v.row.n == 1:
++         return 0
++     return 3
++
++ func swap_borrow_box_new_call() -> Int
++ uses alloc, io, mem:
++     kept_borrow_box_new_call = box(2)
++     return 0
++
++ func borrow_box_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrow_box_new_call = box(1)
++     return read_borrow_box_new_call(kept_borrow_box_new_call)
++
++ var kept_plainarg_row_new_call: Row
++
++ func read_plainarg_row_new_call(v: Row) -> Int
++ uses alloc, io, mem:
++     swap_plainarg_row_new_call()
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ func swap_plainarg_row_new_call() -> Int
++ uses alloc, io, mem:
++     kept_plainarg_row_new_call = row(2)
++     return 0
++
++ func plainarg_row_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_plainarg_row_new_call = row(1)
++     return read_plainarg_row_new_call(kept_plainarg_row_new_call)
++
++ var kept_borrowopt_row_none_here: Row?
++
++ func read_borrowopt_row_none_here(w: borrow Row?) -> Int
++ uses alloc, io, mem:
++     if let v = w:
++         kept_borrowopt_row_none_here = none
++         junk()
++         if ok(v.text) && v.n == 1:
++             return 0
++         return 3
++     return 4
++
++ func borrowopt_row_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrowopt_row_none_here = row(1)
++     return read_borrowopt_row_none_here(kept_borrowopt_row_none_here)
++
++ var kept_borrowopt_box_none_call: Box?
++
++ func read_borrowopt_box_none_call(w: borrow Box?) -> Int
++ uses alloc, io, mem:
++     if let v = w:
++         swap_borrowopt_box_none_call()
++         junk()
++         if ok(v.row.text) && v.row.n == 1:
++             return 0
++         return 3
++     return 4
++
++ func swap_borrowopt_box_none_call() -> Int
++ uses alloc, io, mem:
++     kept_borrowopt_box_none_call = none
++     return 0
++
++ func borrowopt_box_none_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_borrowopt_box_none_call = box(1)
++     return read_borrowopt_box_none_call(kept_borrowopt_box_none_call)
++
++ var kept_args_row_new_here: Row
++
++ func two_args_row_new_here(v: borrow Row, n: Int) -> Int:
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ func side_args_row_new_here() -> Int
++ uses alloc, io, mem:
++     kept_args_row_new_here = row(2)
++     junk()
++     return 1
++
++ func args_row_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_args_row_new_here = row(1)
++     return two_args_row_new_here(kept_args_row_new_here, side_args_row_new_here())
++
++ var kept_args_str_new_call: String
++
++ func two_args_str_new_call(v: borrow String, n: Int) -> Int:
++     if ok(v):
++         return 0
++     return 3
++
++ func side_args_str_new_call() -> Int
++ uses alloc, io, mem:
++     kept_args_str_new_call = word(2)
++     junk()
++     return 1
++
++ func args_str_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_args_str_new_call = word(1)
++     return two_args_str_new_call(kept_args_str_new_call, side_args_str_new_call())
++
++ var kept_part_row_text_new_here: Row
++
++ func part_row_text_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_part_row_text_new_here = row(1)
++     let v = kept_part_row_text_new_here.text
++     kept_part_row_text_new_here = row(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_part_box_row_new_call: Box
++
++ func swap_part_box_row_new_call() -> Int
++ uses alloc, io, mem:
++     kept_part_box_row_new_call = box(2)
++     return 0
++
++ func part_box_row_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_part_box_row_new_call = box(1)
++     let v = kept_part_box_row_new_call.row
++     swap_part_box_row_new_call()
++     junk()
++     if ok(v.text) && v.n == 1:
++         return 0
++     return 3
++
++ var kept_part_box_rowtext_new_here: Box
++
++ func part_box_rowtext_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_part_box_rowtext_new_here = box(1)
++     let v = kept_part_box_rowtext_new_here.row.text
++     kept_part_box_rowtext_new_here = box(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_enum_one_none_here: E
++
++ func enum_one_none_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_enum_one_none_here = E.one(row(1))
++     match kept_enum_one_none_here:
++     case E.one(v):
++         kept_enum_one_none_here = E.none1
++         junk()
++         if ok(v.text):
++             return 0
++         return 3
++     case _:
++         return 4
++
++ var kept_enum_one_new_call: E
++
++ func swap_enum_one_new_call() -> Int
++ uses alloc, io, mem:
++     kept_enum_one_new_call = E.one(row(2))
++     return 0
++
++ func enum_one_new_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_enum_one_new_call = E.one(row(1))
++     match kept_enum_one_new_call:
++     case E.one(v):
++         swap_enum_one_new_call()
++         junk()
++         if ok(v.text):
++             return 0
++         return 3
++     case _:
++         return 4
++
++ var kept_enum_two_none_call: E
++
++ func swap_enum_two_none_call() -> Int
++ uses alloc, io, mem:
++     kept_enum_two_none_call = E.none1
++     return 0
++
++ func enum_two_none_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_enum_two_none_call = E.two(word(1), 1)
++     match kept_enum_two_none_call:
++     case E.two(v, n):
++         swap_enum_two_none_call()
++         junk()
++         if ok(v) && n == 1:
++             return 0
++         return 3
++     case _:
++         return 4
++
++ var kept_enum_two_new_here: E
++
++ func enum_two_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_enum_two_new_here = E.two(word(1), 1)
++     match kept_enum_two_new_here:
++     case E.two(v, n):
++         kept_enum_two_new_here = E.one(row(2))
++         junk()
++         if ok(v) && n == 1:
++             return 0
++         return 3
++     case _:
++         return 4
++
++ var kept_boxmore_iflet_new_here: Box
++
++ func boxmore_iflet_new_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_boxmore_iflet_new_here = box(1)
++     if let v = kept_boxmore_iflet_new_here.more:
++         kept_boxmore_iflet_new_here = box(2)
++         junk()
++         if ok(v.text):
++             return 0
++         return 3
++     return 4
++
++ var kept_f_after_g_here: G?
++
++ func f_after_g_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_after_g_here = mg(1)
++     if let v = kept_f_after_g_here:
++         if !ok(v.s):
++             return 3
++         kept_f_after_g_here = none
++         junk()
++     return 0
++
++ var kept_f_after_row_here: Row?
++
++ func f_after_row_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_after_row_here = row(1)
++     if let v = kept_f_after_row_here:
++         if !ok(v.text):
++             return 3
++         kept_f_after_row_here = none
++         junk()
++     return 0
++
++ var kept_f_argtext_row_call: Row
++
++ func read_f_argtext_row_call(v: borrow String) -> Int
++ uses alloc, io, mem:
++     swap_f_argtext_row_call()
++     junk()
++     return see(v)
++
++ func swap_f_argtext_row_call() -> Int
++ uses alloc, io, mem:
++     kept_f_argtext_row_call = row(2)
++     return 0
++
++ func f_argtext_row_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_argtext_row_call = row(1)
++     return read_f_argtext_row_call(kept_f_argtext_row_call.text)
++
++ var kept_f_els_g_here: G?
++
++ func f_els_g_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_els_g_here = mg(1)
++     if let v = kept_f_els_g_here:
++         if v.n == 7:
++             kept_f_els_g_here = none
++             return 5
++         if ok(v.s):
++             return 0
++         return 3
++     return 4
++
++ var kept_f_els_ints_here: []i32?
++
++ func f_els_ints_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_els_ints_here = ints(1)
++     return 0
++
++ var kept_f_loopback_row_call: Row?
++
++ func swap_f_loopback_row_call() -> Int
++ uses alloc, io, mem:
++     kept_f_loopback_row_call = none
++     return 0
++
++ func f_loopback_row_call(round: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_loopback_row_call = row(1)
++     if let v = kept_f_loopback_row_call:
++         for i in 0..<2:
++             if !ok(v.text):
++                 return 3
++             swap_f_loopback_row_call()
++             junk()
++         return 0
++     return 4
++
++ var kept_f_nest_row_here: Row?
++
++ func read_f_nest_row_here(v: borrow Row) -> Int
++ uses alloc, io, mem:
++     swap_f_nest_row_here()
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ func swap_f_nest_row_here() -> Int
++ uses alloc, io, mem:
++     kept_f_nest_row_here = none
++     return 0
++
++ func f_nest_row_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_nest_row_here = row(1)
++     if let w = kept_f_nest_row_here:
++         return read_f_nest_row_here(w)
++     return 4
++
++ var kept_f_ret_g_here: G
++
++ func peek_f_ret_g_here() -> String
++ uses io:
++     return kept_f_ret_g_here.s
++
++ func f_ret_g_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_ret_g_here = mg(1)
++     let v = peek_f_ret_g_here()
++     kept_f_ret_g_here = mg(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_f_rows_elcopy_here: []Row
++
++ func f_rows_elcopy_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_rows_elcopy_here = rows(1)
++     let v = kept_f_rows_elcopy_here[1].text.copy()
++     kept_f_rows_elcopy_here = rows(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_f_text_row_here: Row
++
++ func f_text_row_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_text_row_here = row(1)
++     let v = kept_f_text_row_here.text
++     kept_f_text_row_here = row(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ var kept_f_wrap_row_call: Row
++
++ func swap_f_wrap_row_call() -> Int
++ uses alloc, io, mem:
++     kept_f_wrap_row_call = row(2)
++     return 0
++
++ func f_wrap_row_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_f_wrap_row_call = row(1)
++     let w = Row(text: kept_f_wrap_row_call.text, n: 1)
++     swap_f_wrap_row_call()
++     junk()
++     if ok(w.text):
++         return 0
++     return 3
++
++ var kept_g_addr_here: Row
++
++ func side_g_addr_here() -> Int
++ uses alloc, io, mem:
++     swap_g_addr_here()
++     junk()
++     return 1
++
++ func mix_g_addr_here(a: Row, k: Int, b: Row) -> Int:
++     if ok(a.text) && !ok(b.text):
++         return 0
++     return 3
++
++ func swap_g_addr_here() -> Int
++ uses alloc, io, mem:
++     kept_g_addr_here = row(2)
++     return 0
++
++ func g_addr_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_addr_here = row(1)
++     return mix_g_addr_here(kept_g_addr_here, side_g_addr_here(), kept_g_addr_here)
++
++ var kept_g_closure_call: Row?
++
++ func swap_g_closure_call() -> Int
++ uses alloc, io, mem:
++     kept_g_closure_call = none
++     return 0
++
++ func g_closure_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_closure_call = row(1)
++     if let v = kept_g_closure_call:
++         let f = fn() -> Int:
++             return see(v.text)
++         swap_g_closure_call()
++         junk()
++         return f()
++     return 4
++
++ var kept_g_construct_here: Row
++
++ func side_g_construct_here() -> Int
++ uses alloc, io, mem:
++     swap_g_construct_here()
++     junk()
++     return 1
++
++ func swap_g_construct_here() -> Int
++ uses alloc, io, mem:
++     kept_g_construct_here = row(2)
++     return 0
++
++ func g_construct_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_construct_here = row(1)
++     let v = Row(text: kept_g_construct_here.text, n: side_g_construct_here())
++     return see(v.text)
++
++ var kept_g_constructrow_here: Row
++
++ struct Two_g_constructrow_here:
++     a: Row
++     n: Int
++
++ func side_g_constructrow_here() -> Int
++ uses alloc, io, mem:
++     swap_g_constructrow_here()
++     junk()
++     return 1
++
++ func swap_g_constructrow_here() -> Int
++ uses alloc, io, mem:
++     kept_g_constructrow_here = row(2)
++     return 0
++
++ func g_constructrow_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_constructrow_here = row(1)
++     let v = Two_g_constructrow_here(a: kept_g_constructrow_here, n: side_g_constructrow_here())
++     return see(v.a.text)
++
++ var kept_g_dyn_here: Row?
++
++ func run_g_dyn_here(f: fn() -> Int uses alloc, mem, io) -> Int
++ uses alloc, io, mem:
++     return f()
++
++ func swap_g_dyn_here() -> Int
++ uses alloc, io, mem:
++     kept_g_dyn_here = none
++     return 0
++
++ func g_dyn_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_dyn_here = row(1)
++     if let v = kept_g_dyn_here:
++         run_g_dyn_here(swap_g_dyn_here)
++         junk()
++         return see(v.text)
++     return 4
++
++ var kept_g_ifval_here: Row?
++
++ func g_ifval_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_ifval_here = row(1)
++     let z = row(9)
++     let v = kept_g_ifval_here ?? z
++     kept_g_ifval_here = none
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ var kept_g_k_here: K?
++
++ func g_k_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_k_here = K(n: 1)
++     if let p = kept_g_k_here:
++         kept_g_k_here = none
++         if p.n == 1:
++             return 0
++         return 3
++     return 4
++
++ var kept_g_karg_here: K
++
++ func rd_g_karg_here(p: borrow K) -> Int
++ uses alloc, io, mem:
++     swap_g_karg_here()
++     if p.n == 1:
++         return 0
++     return 3
++
++ func swap_g_karg_here() -> Int
++ uses alloc, io, mem:
++     kept_g_karg_here = K(n: 2)
++     return 0
++
++ func g_karg_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_karg_here = K(n: 1)
++     return rd_g_karg_here(kept_g_karg_here)
++
++ var kept_g_loopbreak_here: []String
++
++ func g_loopbreak_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_loopbreak_here = words(1)
++     for v in kept_g_loopbreak_here:
++         if ok(v):
++             kept_g_loopbreak_here = words(2)
++             break
++     junk()
++     return 0
++
++ var kept_g_loopset_here: []i32
++
++ func g_loopset_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_loopset_here = ints(1)
++     for v in kept_g_loopset_here:
++         kept_g_loopset_here[0] = v
++     kept_g_loopset_here = ints(2)
++     return 0
++
++ var kept_g_matchval_here: Row?
++
++ func g_matchval_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_matchval_here = row(1)
++     let v = match kept_g_matchval_here:
++     case some(x):
++         x
++     case none:
++         row(9)
++     kept_g_matchval_here = none
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ var kept_g_optchain_here: Row?
++
++ func g_optchain_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_optchain_here = row(1)
++     if let v = kept_g_optchain_here?.text:
++         kept_g_optchain_here = none
++         junk()
++         return see(v)
++     return 4
++
++ var kept_g_outer_here: Row?
++
++ func g_outer_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_outer_here = row(1)
++     var v = row(9)
++     if let x = kept_g_outer_here:
++         v = x
++     kept_g_outer_here = none
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ var kept_g_outer2_call: Row?
++
++ func swap_g_outer2_call() -> Int
++ uses alloc, io, mem:
++     kept_g_outer2_call = row(2)
++     return 0
++
++ func g_outer2_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_outer2_call = row(1)
++     var v = row(9)
++     match kept_g_outer2_call:
++     case some(x):
++         v = x
++     case none:
++         return 4
++     swap_g_outer2_call()
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ var kept_g_pick_here: Row
++
++ func g_pick_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_pick_here = row(1)
++     let v = pick(kept_g_pick_here)
++     kept_g_pick_here = row(2)
++     junk()
++     if ok(v.text):
++         return 0
++     return 3
++
++ var kept_g_recv_here: Row
++
++ func side_g_recv_here() -> Int
++ uses alloc, io, mem:
++     swap_g_recv_here()
++     junk()
++     return 1
++
++ func swap_g_recv_here() -> Int
++ uses alloc, io, mem:
++     kept_g_recv_here = row(2)
++     return 0
++
++ func g_recv_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_recv_here = row(1)
++     return kept_g_recv_here.good(side_g_recv_here())
++
++ var kept_g_spot_here: Spot?
++
++ func g_spot_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_spot_here = Spot(x: 1, y: 2)
++     if let p = kept_g_spot_here:
++         kept_g_spot_here = none
++         if p.x == 1 && p.y == 2:
++             return 0
++         return 3
++     return 4
++
++ var kept_g_spotarg_here: Spot
++
++ func rd_g_spotarg_here(p: borrow Spot) -> Int
++ uses alloc, io, mem:
++     swap_g_spotarg_here()
++     if p.x == 1 && p.y == 2:
++         return 0
++     return 3
++
++ func swap_g_spotarg_here() -> Int
++ uses alloc, io, mem:
++     kept_g_spotarg_here = Spot(x: 5, y: 5)
++     return 0
++
++ func g_spotarg_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_spotarg_here = Spot(x: 1, y: 2)
++     return rd_g_spotarg_here(kept_g_spotarg_here)
++
++ var kept_g_spotval_here: Spot
++
++ func rd_g_spotval_here(p: Spot) -> Int
++ uses alloc, io, mem:
++     kept_g_spotval_here.x = 9
++     if p.x == 1 && p.y == 2:
++         return 0
++     return 3
++
++ func g_spotval_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_spotval_here = Spot(x: 1, y: 2)
++     return rd_g_spotval_here(kept_g_spotval_here)
++
++ var kept_g_textlet_here: Row
++
++ func g_textlet_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_textlet_here = row(1)
++     let v = kept_g_textlet_here.text
++     kept_g_textlet_here.text = word(2)
++     junk()
++     return see(v)
++
++ var kept_g_textset_here: Row
++
++ func rd_g_textset_here(v: borrow Row) -> Int
++ uses alloc, io, mem:
++     kept_g_textset_here.text = word(2)
++     junk()
++     return see(v.text)
++
++ func g_textset_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_textset_here = row(1)
++     return rd_g_textset_here(kept_g_textset_here)
++
++ var kept_g_twoglobals_here: Row?
++
++ var second_g_twoglobals_here: Row?
++
++ func g_twoglobals_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_twoglobals_here = row(1)
++     if let v = kept_g_twoglobals_here:
++         second_g_twoglobals_here = v
++         kept_g_twoglobals_here = none
++         junk()
++         if let w = second_g_twoglobals_here:
++             if ok(w.text) && ok(v.text):
++                 return 0
++         return 3
++     return 4
++
++ var kept_g_while_here: Row?
++
++ func g_while_here(round: Int) -> Int
++ uses alloc, io, mem:
++     kept_g_while_here = row(1)
++     var i = 0
++     while i < 3:
++         i += 1
++         if let v = kept_g_while_here:
++             kept_g_while_here = none
++             junk()
++             if !ok(v.text):
++                 return 3
++             kept_g_while_here = v
++             continue
++         return 4
++     return 0
++
++ var kept_h_each_here: []Row
++
++ func h_each_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_each_here = rows(1)
++     return each(kept_h_each_here, plain) - 2
++
++ var kept_h_eachlit_here: []Row
++
++ func h_eachlit_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_eachlit_here = rows(1)
++     return each(kept_h_eachlit_here, fn(x: Int) -> Int uses alloc, mem, io { return x }) - 2
++
++ var kept_h_pl_here: PL
++
++ func h_pl_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_pl_here = pl(1)
++     let v = kept_h_pl_here
++     kept_h_pl_here = pl(2)
++     junk()
++     if iok(v.items) && ok(v.names[1]):
++         return 0
++     return 3
++
++ var kept_h_plarg_here: PL
++
++ func rd_h_plarg_here(v: borrow PL) -> Int
++ uses alloc, io, mem:
++     swap_h_plarg_here()
++     junk()
++     if iok(v.items) && ok(v.names[1]):
++         return 0
++     return 3
++
++ func swap_h_plarg_here() -> Int
++ uses alloc, io, mem:
++     kept_h_plarg_here = pl(2)
++     return 0
++
++ func h_plarg_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_plarg_here = pl(1)
++     return rd_h_plarg_here(kept_h_plarg_here)
++
++ var kept_h_plitems_here: PL
++
++ func h_plitems_here(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_plitems_here = pl(1)
++     let v = kept_h_plitems_here.items
++     kept_h_plitems_here.items = ints(2)
++     junk()
++     if iok(v):
++         return 0
++     return 3
++
++ var kept_h_plopt_call: PL?
++
++ func swap_h_plopt_call() -> Int
++ uses alloc, io, mem:
++     kept_h_plopt_call = none
++     return 0
++
++ func h_plopt_call(i: Int) -> Int
++ uses alloc, io, mem:
++     kept_h_plopt_call = pl(1)
++     if let v = kept_h_plopt_call:
++         swap_h_plopt_call()
++         junk()
++         if iok(v.items) && ok(v.names[1]):
++             return 0
++         return 3
++     return 4
++
++ func wrong(name: String) -> Int
++ uses io:
++     print(name)
++     print(" is wrong\n")
++     return 1
++
++ func test_iflet_str_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if iflet_str_none_here(i) != 0:
++             return wrong("iflet_str_none_here")
++     return 0
++
++ func test_iflet_row_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if iflet_row_none_here(i) != 0:
++             return wrong("iflet_row_none_here")
++     return 0
++
++ func test_iflet_row_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if iflet_row_new_call(i) != 0:
++             return wrong("iflet_row_new_call")
++     return 0
++
++ func test_iflet_box_none_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if iflet_box_none_call(i) != 0:
++             return wrong("iflet_box_none_call")
++     return 0
++
++ func test_guard_row_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if guard_row_none_here(i) != 0:
++             return wrong("guard_row_none_here")
++     return 0
++
++ func test_guard_box_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if guard_box_new_call(i) != 0:
++             return wrong("guard_box_new_call")
++     return 0
++
++ func test_match_row_none_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if match_row_none_call(i) != 0:
++             return wrong("match_row_none_call")
++     return 0
++
++ func test_match_str_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if match_str_new_here(i) != 0:
++             return wrong("match_str_new_here")
++     return 0
++
++ func test_match_box_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if match_box_none_here(i) != 0:
++             return wrong("match_box_none_here")
++     return 0
++
++ func test_letopt_row_none_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if letopt_row_none_call(i) != 0:
++             return wrong("letopt_row_none_call")
++     return 0
++
++ func test_letopt_box_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if letopt_box_new_here(i) != 0:
++             return wrong("letopt_box_new_here")
++     return 0
++
++ func test_let_str_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if let_str_new_call(i) != 0:
++             return wrong("let_str_new_call")
++     return 0
++
++ func test_let_row_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if let_row_new_here(i) != 0:
++             return wrong("let_row_new_here")
++     return 0
++
++ func test_let_box_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if let_box_new_call(i) != 0:
++             return wrong("let_box_new_call")
++     return 0
++
++ func test_var_row_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if var_row_new_call(i) != 0:
++             return wrong("var_row_new_call")
++     return 0
++
++ func test_borrow_str_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrow_str_new_here(i) != 0:
++             return wrong("borrow_str_new_here")
++     return 0
++
++ func test_borrow_row_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrow_row_new_here(i) != 0:
++             return wrong("borrow_row_new_here")
++     return 0
++
++ func test_borrow_row_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrow_row_new_call(i) != 0:
++             return wrong("borrow_row_new_call")
++     return 0
++
++ func test_borrow_box_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrow_box_new_call(i) != 0:
++             return wrong("borrow_box_new_call")
++     return 0
++
++ func test_plainarg_row_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if plainarg_row_new_call(i) != 0:
++             return wrong("plainarg_row_new_call")
++     return 0
++
++ func test_borrowopt_row_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrowopt_row_none_here(i) != 0:
++             return wrong("borrowopt_row_none_here")
++     return 0
++
++ func test_borrowopt_box_none_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if borrowopt_box_none_call(i) != 0:
++             return wrong("borrowopt_box_none_call")
++     return 0
++
++ func test_args_row_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if args_row_new_here(i) != 0:
++             return wrong("args_row_new_here")
++     return 0
++
++ func test_args_str_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if args_str_new_call(i) != 0:
++             return wrong("args_str_new_call")
++     return 0
++
++ func test_part_row_text_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if part_row_text_new_here(i) != 0:
++             return wrong("part_row_text_new_here")
++     return 0
++
++ func test_part_box_row_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if part_box_row_new_call(i) != 0:
++             return wrong("part_box_row_new_call")
++     return 0
++
++ func test_part_box_rowtext_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if part_box_rowtext_new_here(i) != 0:
++             return wrong("part_box_rowtext_new_here")
++     return 0
++
++ func test_enum_one_none_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if enum_one_none_here(i) != 0:
++             return wrong("enum_one_none_here")
++     return 0
++
++ func test_enum_one_new_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if enum_one_new_call(i) != 0:
++             return wrong("enum_one_new_call")
++     return 0
++
++ func test_enum_two_none_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if enum_two_none_call(i) != 0:
++             return wrong("enum_two_none_call")
++     return 0
++
++ func test_enum_two_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if enum_two_new_here(i) != 0:
++             return wrong("enum_two_new_here")
++     return 0
++
++ func test_boxmore_iflet_new_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if boxmore_iflet_new_here(i) != 0:
++             return wrong("boxmore_iflet_new_here")
++     return 0
++
++ func test_f_after_g_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_after_g_here(i) != 0:
++             return wrong("f_after_g_here")
++     return 0
++
++ func test_f_after_row_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_after_row_here(i) != 0:
++             return wrong("f_after_row_here")
++     return 0
++
++ func test_f_argtext_row_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_argtext_row_call(i) != 0:
++             return wrong("f_argtext_row_call")
++     return 0
++
++ func test_f_els_g_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_els_g_here(i) != 0:
++             return wrong("f_els_g_here")
++     return 0
++
++ func test_f_els_ints_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_els_ints_here(i) != 0:
++             return wrong("f_els_ints_here")
++     return 0
++
++ func test_f_loopback_row_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_loopback_row_call(i) != 0:
++             return wrong("f_loopback_row_call")
++     return 0
++
++ func test_f_nest_row_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_nest_row_here(i) != 0:
++             return wrong("f_nest_row_here")
++     return 0
++
++ func test_f_ret_g_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_ret_g_here(i) != 0:
++             return wrong("f_ret_g_here")
++     return 0
++
++ func test_f_rows_elcopy_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_rows_elcopy_here(i) != 0:
++             return wrong("f_rows_elcopy_here")
++     return 0
++
++ func test_f_text_row_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_text_row_here(i) != 0:
++             return wrong("f_text_row_here")
++     return 0
++
++ func test_f_wrap_row_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if f_wrap_row_call(i) != 0:
++             return wrong("f_wrap_row_call")
++     return 0
++
++ func test_g_addr_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_addr_here(i) != 0:
++             return wrong("g_addr_here")
++     return 0
++
++ func test_g_closure_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_closure_call(i) != 0:
++             return wrong("g_closure_call")
++     return 0
++
++ func test_g_construct_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_construct_here(i) != 0:
++             return wrong("g_construct_here")
++     return 0
++
++ func test_g_constructrow_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_constructrow_here(i) != 0:
++             return wrong("g_constructrow_here")
++     return 0
++
++ func test_g_dyn_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_dyn_here(i) != 0:
++             return wrong("g_dyn_here")
++     return 0
++
++ func test_g_ifval_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_ifval_here(i) != 0:
++             return wrong("g_ifval_here")
++     return 0
++
++ func test_g_k_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_k_here(i) != 0:
++             return wrong("g_k_here")
++     return 0
++
++ func test_g_karg_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_karg_here(i) != 0:
++             return wrong("g_karg_here")
++     return 0
++
++ func test_g_loopbreak_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_loopbreak_here(i) != 0:
++             return wrong("g_loopbreak_here")
++     return 0
++
++ func test_g_loopset_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_loopset_here(i) != 0:
++             return wrong("g_loopset_here")
++     return 0
++
++ func test_g_matchval_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_matchval_here(i) != 0:
++             return wrong("g_matchval_here")
++     return 0
++
++ func test_g_optchain_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_optchain_here(i) != 0:
++             return wrong("g_optchain_here")
++     return 0
++
++ func test_g_outer_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_outer_here(i) != 0:
++             return wrong("g_outer_here")
++     return 0
++
++ func test_g_outer2_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_outer2_call(i) != 0:
++             return wrong("g_outer2_call")
++     return 0
++
++ func test_g_pick_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_pick_here(i) != 0:
++             return wrong("g_pick_here")
++     return 0
++
++ func test_g_recv_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_recv_here(i) != 0:
++             return wrong("g_recv_here")
++     return 0
++
++ func test_g_spot_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_spot_here(i) != 0:
++             return wrong("g_spot_here")
++     return 0
++
++ func test_g_spotarg_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_spotarg_here(i) != 0:
++             return wrong("g_spotarg_here")
++     return 0
++
++ func test_g_spotval_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_spotval_here(i) != 0:
++             return wrong("g_spotval_here")
++     return 0
++
++ func test_g_textlet_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_textlet_here(i) != 0:
++             return wrong("g_textlet_here")
++     return 0
++
++ func test_g_textset_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_textset_here(i) != 0:
++             return wrong("g_textset_here")
++     return 0
++
++ func test_g_twoglobals_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_twoglobals_here(i) != 0:
++             return wrong("g_twoglobals_here")
++     return 0
++
++ func test_g_while_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if g_while_here(i) != 0:
++             return wrong("g_while_here")
++     return 0
++
++ func test_h_each_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_each_here(i) != 0:
++             return wrong("h_each_here")
++     return 0
++
++ func test_h_eachlit_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_eachlit_here(i) != 0:
++             return wrong("h_eachlit_here")
++     return 0
++
++ func test_h_pl_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_pl_here(i) != 0:
++             return wrong("h_pl_here")
++     return 0
++
++ func test_h_plarg_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_plarg_here(i) != 0:
++             return wrong("h_plarg_here")
++     return 0
++
++ func test_h_plitems_here() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_plitems_here(i) != 0:
++             return wrong("h_plitems_here")
++     return 0
++
++ func test_h_plopt_call() -> Int
++ uses alloc, io, mem:
++     for i in 0..<40:
++         if h_plopt_call(i) != 0:
++             return wrong("h_plopt_call")
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var bad = 0
++     bad += test_iflet_str_none_here()
++     bad += test_iflet_row_none_here()
++     bad += test_iflet_row_new_call()
++     bad += test_iflet_box_none_call()
++     bad += test_guard_row_none_here()
++     bad += test_guard_box_new_call()
++     bad += test_match_row_none_call()
++     bad += test_match_str_new_here()
++     bad += test_match_box_none_here()
++     bad += test_letopt_row_none_call()
++     bad += test_letopt_box_new_here()
++     bad += test_let_str_new_call()
++     bad += test_let_row_new_here()
++     bad += test_let_box_new_call()
++     bad += test_var_row_new_call()
++     bad += test_borrow_str_new_here()
++     bad += test_borrow_row_new_here()
++     bad += test_borrow_row_new_call()
++     bad += test_borrow_box_new_call()
++     bad += test_plainarg_row_new_call()
++     bad += test_borrowopt_row_none_here()
++     bad += test_borrowopt_box_none_call()
++     bad += test_args_row_new_here()
++     bad += test_args_str_new_call()
++     bad += test_part_row_text_new_here()
++     bad += test_part_box_row_new_call()
++     bad += test_part_box_rowtext_new_here()
++     bad += test_enum_one_none_here()
++     bad += test_enum_one_new_call()
++     bad += test_enum_two_none_call()
++     bad += test_enum_two_new_here()
++     bad += test_boxmore_iflet_new_here()
++     bad += test_f_after_g_here()
++     bad += test_f_after_row_here()
++     bad += test_f_argtext_row_call()
++     bad += test_f_els_g_here()
++     bad += test_f_els_ints_here()
++     bad += test_f_loopback_row_call()
++     bad += test_f_nest_row_here()
++     bad += test_f_ret_g_here()
++     bad += test_f_rows_elcopy_here()
++     bad += test_f_text_row_here()
++     bad += test_f_wrap_row_call()
++     bad += test_g_addr_here()
++     bad += test_g_closure_call()
++     bad += test_g_construct_here()
++     bad += test_g_constructrow_here()
++     bad += test_g_dyn_here()
++     bad += test_g_ifval_here()
++     bad += test_g_k_here()
++     bad += test_g_karg_here()
++     bad += test_g_loopbreak_here()
++     bad += test_g_loopset_here()
++     bad += test_g_matchval_here()
++     bad += test_g_optchain_here()
++     bad += test_g_outer_here()
++     bad += test_g_outer2_call()
++     bad += test_g_pick_here()
++     bad += test_g_recv_here()
++     bad += test_g_spot_here()
++     bad += test_g_spotarg_here()
++     bad += test_g_spotval_here()
++     bad += test_g_textlet_here()
++     bad += test_g_textset_here()
++     bad += test_g_twoglobals_here()
++     bad += test_g_while_here()
++     bad += test_h_each_here()
++     bad += test_h_eachlit_here()
++     bad += test_h_pl_here()
++     bad += test_h_plarg_here()
++     bad += test_h_plitems_here()
++     bad += test_h_plopt_call()
++     return bad
+. run
+( globals
+: main.t4
++ module main
++
++ struct Row:
++     text: String
++     n: Int
++
++ struct G:
++     s: String
++     n: Int
++
++ extension G:
++     func drop(self: inout G) -> void:
++         drops += 1
++         let h = self.s
++         drop(h)
++
++ impl G: Drop
++
++ var drops: Int
++ var hold: []String
++ var hold2: []i32
++
++ func word(n: Int) -> String
++ uses alloc, mem:
++     if n == 1:
++         return "abcdefgh ijklmno pqrstuvw 1".copy()
++     return "ABCDEFGH IJKLMNO PQRSTUVW 2".copy()
++
++ func junk() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<String>(40)
++     var k = 0
++     while k < 40:
++         list[k] = "###########################".copy()
++         k += 1
++     hold = list
++     var other = core.make_i32(3)
++     for j in 0..<3:
++         other[j] = 77
++     hold2 = other
++     return 0
++
++ func ok(t: borrow String) -> Bool:
++     return t.len == 27 && t[0] == 97 && t[25] == 32 && t[26] == 49
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(text: word(n), n: n)
++
++ func mg(n: Int) -> G
++ uses alloc, mem:
++     return G(s: word(n), n: n)
++
++ func ints(n: Int) -> []i32
++ uses alloc, mem:
++     var v = core.make_i32(3)
++     for j in 0..<3:
++         v[j] = n
++     return v
++
++ func words(n: Int) -> []String
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = word(n)
++     v[1] = word(n)
++     return v
++
++ func rows(n: Int) -> []Row
++ uses alloc, mem:
++     var v = core.collection_new<Row>(2)
++     v[0] = row(n)
++     v[1] = row(n)
++     return v
++
+)
+= a value with a destructor ends with its global
+. globals
++ var kept: G?
++
++ func story() -> Int
++ uses alloc, mem, io:
++     if let v = kept:
++         kept = none
++         junk()
++         if ok(v.s) && v.n == 1:
++             return 0
++         return 3
++     return 4
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = mg(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = mg(1)
++     return story()
+. refuse use after the storage of 'kept' ended; use .copy()
+= a guard names a list of a global
+. globals
++ var kept: []Row?
++
++ func story() -> Int
++ uses alloc, mem, io:
++     guard let v = kept else:
++         return 4
++     kept = none
++     junk()
++     if v.len == 2 && ok(v[1].text):
++         return 0
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = rows(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = rows(1)
++     return story()
+. refuse use after the storage of 'kept' ended; use .copy()
+= a borrowed list of a global ends in the called function
+. globals
++ var kept: []String
++
++ func read(v: borrow []String) -> Int
++ uses alloc, mem, io:
++     swap()
++     junk()
++     if v.len == 2 && ok(v[1]):
++         return 0
++     return 3
++
++ func swap() -> Int
++ uses alloc, mem, io:
++     kept = words(2)
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     return read(kept)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = words(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = words(1)
++     return story()
+. refuse the call can replace the global 'kept' while its storage is in use; use .copy()
+= a borrowed value of a global ends in the called function
+. globals
++ var kept: G
++
++ func read(v: borrow G) -> Int
++ uses alloc, mem, io:
++     kept = mg(2)
++     junk()
++     if ok(v.s) && v.n == 1:
++         return 0
++     return 3
++
++ func story() -> Int
++ uses alloc, mem, io:
++     return read(kept)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = mg(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = mg(1)
++     return story()
+. refuse the call can replace the global 'kept' while its storage is in use; use .copy()
+= a later argument replaces the global of an earlier one
+. globals
++ var kept: []Row
++
++ func two(v: borrow []Row, n: Int) -> Int:
++     if v.len == 2 && ok(v[1].text):
++         return 0
++     return 3
++
++ func side() -> Int
++ uses alloc, mem, io:
++     kept = rows(2)
++     junk()
++     return 1
++
++ func story() -> Int
++ uses alloc, mem, io:
++     return two(kept, side())
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = rows(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = rows(1)
++     return story()
+. refuse the call can replace the global 'kept' while its storage is in use; use .copy()
+= a field of a global with a destructor
+. globals
++ var kept: G
++
++ func story() -> Int
++ uses alloc, mem, io:
++     let v = kept.s
++     kept = mg(2)
++     junk()
++     if ok(v):
++         return 0
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = mg(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = mg(1)
++     return story()
+. refuse use after the storage of 'kept' ended; use .copy()
+= a loop goes over a list that its body replaces
+. globals
++ var kept: []String
++
++ func swap() -> Int
++ uses alloc, mem, io:
++     kept = words(2)
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     for v in kept:
++         swap()
++         junk()
++         if !(ok(v)):
++             return 3
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = words(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = words(1)
++     return story()
+. refuse use after the storage of 'kept' ended; use .copy()
+= a payload with a destructor ends with its enum
+. globals
++ enum EG:
++     case none2
++     case oneg(G)
++
++ var kept: EG
++
++ func swap() -> Int
++ uses alloc, mem, io:
++     kept = EG.oneg(mg(2))
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     match kept:
++     case EG.oneg(v):
++         swap()
++         junk()
++         if ok(v.s):
++             return 0
++         return 3
++     case _:
++         return 4
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = EG.oneg(mg(1))
++     let r = story()
++     if r != 0:
++         return r
++     kept = EG.oneg(mg(1))
++     return story()
+. refuse use after the storage of 'kept' ended; use .copy()
+= a function replaces a global that it also has as an inout argument
+. globals
++ var kept: Row?
++
++ func read(w: inout Row?) -> Int
++ uses alloc, mem, io:
++     if let v = w:
++         swap()
++         junk()
++         if ok(v.text):
++             return 0
++         return 3
++     return 4
++
++ func swap() -> Int
++ uses alloc, mem, io:
++     kept = none
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     return read(kept)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = row(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = row(1)
++     return story()
+. refuse the call can replace the global 'kept' under its own name as well
+= an element of a global ends in the called function
+. globals
++ func see(v: borrow String) -> Int:
++     if ok(v):
++         return 0
++     return 3
++
++ var kept: []String
++
++ func read(v: borrow String) -> Int
++ uses alloc, mem, io:
++     kept[1] = word(2)
++     junk()
++     return see(v)
++
++ func story() -> Int
++ uses alloc, mem, io:
++     return read(kept[1])
++
++ func main() -> Int
++ uses alloc, mem, io:
++     kept = words(1)
++     let r = story()
++     if r != 0:
++         return r
++     kept = words(1)
++     return story()
+. refuse the call can replace the global 'kept' while its storage is in use; use .copy()
+= a loop goes on after its list got another value
+. globals
++ func main() -> Int
++ uses alloc, mem, io:
++     var kept = words(1)
++     for v in kept:
++         kept = words(2)
++         junk()
++         if !(ok(v)):
++             return 3
++     return 0
+. refuse use after the storage of 'kept' ended; use .copy()

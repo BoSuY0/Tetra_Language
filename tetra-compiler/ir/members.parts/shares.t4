@@ -1,7 +1,7 @@
 // Closures with more than one owner. A record, an element, a result, a guarded
 // binding and an environment each own their closures. A value that stays with its
 // old owner brings one more share of the same storage there. A closure in
-// a global stays for the life of the process.
+// a global stays for the life of the process if a name could still read it later.
 module ir.members
 
 var wrapped: Int
@@ -38,11 +38,26 @@ func settled(i: Int, depth: Int) -> Bool:
     if op == ir.COPY:
         return settled(i - 1, depth + 1)
     // A field of an unnamed record, or the result of a call in a try.
-    if op == ir.FIELD && produced(i):
+    if op == ir.FIELD && (waiting(i - 1) || tried(i)):
         return settled_slot(i - 1, depth)
     if waiting(i):
         return settled_slot(i, depth)
     return op == ir.ENCLOSE || op == ir.FUNCTION || op == ir.COLLECTION && ir.arg(i) == ir.SHARE
+
+// The result behind a try. A field of a name can follow a return as well.
+func tried(i: Int) -> Bool:
+    var k = i - 2
+    if i < 3 || ir.op(k) != ir.RET || ir.op(i - 1) != ir.LOCAL:
+        return false
+    while k > 0 && ir.op(k) != ir.ENTER:
+        if ir.op(k) == ir.SAVE && ir.arg(k) == ir.arg(i - 1):
+            let call = ir.op(k - 1) == ir.CALL || ir.op(k - 1) == ir.DYNAMIC
+            if !call || ir.arg(k - 1) <= 0:
+                return false
+            let ty = sym.typ(ir.arg(k - 1))
+            return sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME
+        k -= 1
+    return false
 
 func settled_slot(i: Int, depth: Int) -> Bool:
     var k = i - 1
@@ -92,6 +107,13 @@ uses io:
     return supported() && sym.record(ty) && unflagged(ty) && gen.destructor(ty) == 0 &&
         views.callable(ty, 0)
 
+// Whether the value stored by the operations up to here can have a closure to release.
+// The global or the arm that a shared closure comes from does not show in its flags.
+func holds_closures(at: Int) -> Bool:
+    if ir.op(at) == ir.POP && ir.op(at - 1) == ir.COLLECTION && ir.arg(at - 1) == ir.SHARE:
+        return true
+    return views.holds_closures() || at > 1 && ir.op(at) == ir.SAVE && at - 1 == joined
+
 // A new binding with a guard owns its closures, too. So does an immutable one
 // without a guard if its value has no other owner. Its other names are loans.
 pub func own_binding(id: Int) -> Int
@@ -117,11 +139,13 @@ uses io:
         return 0
     // Without a guard each other record has its own share as well: a variable can change,
     // and so can the variable behind another name of its value.
-    if (sharing(ty) || sym.record(ty) && (sym.kind(id) != 4 || !owned)) && id > 65536:
+    // Nor can a name rely on a global.
+    if id > 65536 && (sharing(ty) || sym.record(ty) && (sym.kind(id) != 4 || !owned) ||
+       global_closure(ty, last)):
         places.own_share(id)
         if !owned:
             share_slot(sym.value(id), ty)
-    else if !owned || sym.kind(id) != 4 || !views.holds_closures():
+    else if !owned || sym.kind(id) != 4 || !holds_closures(ir.pc() - 1):
         return 0
     let first = ir.pc()
     release_fields(sym.value(id), ty, 0, 0)
@@ -148,7 +172,7 @@ uses io:
         ir.emit(ir.SAVE, cell, 0)
         ir.emit(ir.REF, cell, 0)
         return retire(ty, 0)
-    if !sym.record(ty) || depth > 32:
+    if !sym.record(ty) || depth > 32 || ended(ty, depth):
         return offset
     for i in 0..<sym.size(ty - 32):
         let part = offset + sym.offset(ty - 32, i)
@@ -163,20 +187,24 @@ uses io:
     ir.emit(ir.COLLECTION, ir.SHARE, 1)
     return ir.emit(ir.POP, 0, 0)
 
-// The same for a value that replaces another one. A closure in a global has no
-// owner that could release it.
+// The same for a value that replaces another one. A closure in a global stays for the
+// whole process, unless opt.aggregates proves that the next assignment can release it.
 pub func own_stored(id: Int, ty: Int) -> Int
 uses io:
     if id <= 65536:
-        return pin(ty)
+        return pin(id, ty)
     if places.guard_slot(id) != 0 || sym.inout_binding(id) || places.owns_share(id):
         return own_callbacks(ty, 0)
     return 0
 
-func pin(ty: Int) -> Int
+func pin(id: Int, ty: Int) -> Int
 uses io:
+    let moved = moving
+    moving = false
     if !supported() || !views.callable(ty, 0) || ir.op(ir.pc() - 1) == ir.FUNCTION:
         return 0
+    if replaceable(id, ty) && (moved || settled(ir.pc() - 1, 0) || views.fresh_callbacks(0)):
+        return share(ty, ir.PIN_MOVED)
     return share(ty, ir.PIN)
 
 func share(ty: Int, mode: Int) -> Int
@@ -196,6 +224,9 @@ uses io:
         ir.emit(ir.COLLECTION, mode, 1)
         return ir.emit(ir.POP, 0, 0)
     if !sym.record(ty) || depth > 32:
+        return offset
+    // The destructor ends the only share of a closure in its value.
+    if (mode == ir.PIN || mode == ir.PIN_MOVED) && gen.destructor(ty) != 0:
         return offset
     for i in 0..<sym.size(ty - 32):
         let part = offset + sym.offset(ty - 32, i)

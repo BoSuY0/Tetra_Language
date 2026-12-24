@@ -151,6 +151,9 @@ uses io:
     parents[slot] = 0u16
     labels[slot] = 0
     guards[slot] = 0
+    writeback.set_note(writeback.PARTS + slot, 0)
+    writeback.set_note(writeback.LISTS + slot, 0)
+    writeback.set_note(writeback.GATES + slot, 0)
     owners[slot] = 0u8
     bases[slot] = 0
     matched[slot] = 0u16
@@ -214,6 +217,54 @@ pub func guard_slot(id: Int) -> Int:
         return 0
     return guards[id - 65536]
 
+// This binding owns the parts behind these flags in the frame. A payload uses
+// some of the flags of its owner. Without flags the binding itself keeps the
+// state of its value. One note holds the place of the flags and their number.
+pub func own_parts(id: Int, flags: Int, count: Int) -> Int
+uses io:
+    return writeback.set_note(writeback.PARTS + id - 65536, -flags * 512 + count + 1)
+
+pub func owns_parts(id: Int) -> Bool
+uses io:
+    return id > 65536 && writeback.note(writeback.PARTS + id - 65536) != 0
+
+pub func part_flag(id: Int) -> Int
+uses io:
+    if id <= 65536:
+        return 0
+    return -(writeback.note(writeback.PARTS + id - 65536) >> 12) * 8
+
+pub func part_count(id: Int) -> Int
+uses io:
+    if part_flag(id) == 0:
+        return 0
+    return (writeback.note(writeback.PARTS + id - 65536) & 4095) - 1
+
+// The flags in the frame for the lists that this binding can own, and the place in the
+// program that opens their gate.
+pub func flag_lists(id: Int, flags: Int, count: Int, gate: Int) -> Int
+uses io:
+    writeback.set_note(writeback.GATES + id - 65536, gate)
+    return writeback.set_note(writeback.LISTS + id - 65536, -flags * 16 + count)
+
+pub func list_flags(id: Int) -> Int
+uses io:
+    if id <= 65536:
+        return 0
+    return -(writeback.note(writeback.LISTS + id - 65536) >> 7) * 8
+
+pub func flagged_lists(id: Int) -> Int
+uses io:
+    if id <= 65536:
+        return 0
+    return writeback.note(writeback.LISTS + id - 65536) & 127
+
+pub func gate_of(id: Int) -> Int
+uses io:
+    if id <= 65536:
+        return 0
+    return writeback.note(writeback.GATES + id - 65536)
+
 pub func capture(id: Int, base: Int, field: Int) -> Int:
     bases[id - 65536] = base
     columns[id - 65536] = field
@@ -224,6 +275,27 @@ pub func refer(id: Int, root: Int, path: Int) -> Int:
     matched_at[id - 65536] = path
     return id
 
+// The payload of a matched field can move out. Then the field is gone. This
+// type of reference has a negative path.
+pub func leaves_subject(id: Int) -> Int:
+    matched_at[id - 65536] = -matched_at[id - 65536]
+    return id
+
+pub func leave_subject(id: Int, live: Int, t: Int) -> Int
+uses io:
+    if id <= 65536 || matched[id - 65536] == 0u16 || matched_at[id - 65536] >= 0:
+        return id
+    let owner = matched[id - 65536] as Int
+    let path = -matched_at[id - 65536]
+    // Another match of the field has bindings of the same payload.
+    for i in owner + 1..<live + 1:
+        var at = matched_at[i]
+        if at < 0:
+            at = -at
+        if matched[i] as Int == owner && at != path && overlaps(at, path) && !gone(i):
+            invalidate(i, t)
+    return consume (owner, path, t)
+
 // Replacing a matched place ends every record binding of its payload.
 pub func expire(id: Int, path: Int, live: Int, t: Int) -> Int
 uses io:
@@ -231,7 +303,10 @@ uses io:
         return id
     var i = live
     while i > id - 65536:
-        if matched[i] as Int == id - 65536 && overlaps(matched_at[i], path) && !gone(i):
+        var at = matched_at[i]
+        if at < 0:
+            at = -at
+        if matched[i] as Int == id - 65536 && overlaps(at, path) && !gone(i):
             invalidate(i, t)
         i -= 1
     return id
@@ -287,7 +362,7 @@ pub func end(path: Int) -> Int:
 
 // Path zero covers the entire binding. Otherwise the token immediately
 // after the local names the first field. Compare only the shared prefix.
-func covers(a: Int, b: Int) -> Bool:
+pub func covers(a: Int, b: Int) -> Bool:
     if a == 0:
         return true
     if a > 0 && b <= -16384:
@@ -304,7 +379,7 @@ func covers(a: Int, b: Int) -> Bool:
         j += 2
     return true
 
-func overlaps(a: Int, b: Int) -> Bool:
+pub func overlaps(a: Int, b: Int) -> Bool:
     return covers(a, b) || covers(b, a)
 
 func record(slot: Int, path: Int, reason: Int, t: Int) -> Int
@@ -1081,10 +1156,15 @@ uses io:
     while i != 0:
         let loan = loan_at(i)
         let owner = writeback.lender(loan)
-        let arm = arm_of(owner)
+        var arm = 0
+        if owner > 65536:
+            arm = arm_of(owner)
         if arm != 0:
             writeback.claim(writeback.lent_under(loan), arm, writeback.lender_name(loan),
                 writeback.KEPT)
+        if gate_of(owner) != 0:
+            writeback.claim(writeback.lent_under(loan), gate_of(owner),
+                writeback.lender_name(loan), writeback.KEPT)
         i = next_loan(slot, i)
     return slot
 
@@ -1119,6 +1199,9 @@ uses io:
 pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
+    if part == writeback.LIST || path == writeback.LIST:
+        return part == path && writeback.lender(loan) == owner &&
+            writeback.lender_name(loan) == name
     return part >= 0 && writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
         overlaps(part, path) && !apart(part, path)
 
@@ -1151,9 +1234,18 @@ uses io:
                        (!registering || h < prior):
                         writeback.outlived(last, held_path[h])
                     h += 1
-                record(slot, -16384 - last, ENDED, t)
+                if !ended_before(slot, last):
+                    record(slot, -16384 - last, ENDED, t)
             i = next
     return owner
+
+func ended_before(slot: Int, loan: Int) -> Bool:
+    var i = heads[slot] as Int
+    while i > loop_base && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == ENDED as u8 && paths[i] == -16384 - loan:
+            return true
+        i = previous[i] as Int
+    return false
 
 // Another owner took this part of the storage of a binding, if the condition
 // holds. The binding still names it, and so does every other loan of it.
@@ -1162,6 +1254,8 @@ uses io:
     release(id, writeback.lender_name(loan), writeback.lent_path(loan), limit, t,
         writeback.fact_of(condition))
     lends = true
+    if writeback.lent_path(loan) == writeback.LIST:
+        release(id, writeback.lender_name(loan), 0, limit, t, writeback.fact_of(condition))
     let last = writeback.loan(id, writeback.lender_name(loan), writeback.lent_path(loan),
         condition)
     for h in 0..<count:
@@ -1198,7 +1292,9 @@ uses io:
     var last = changes
     while last > 0 && !(reasons[last] == LEND as u8 && paths[last] == -16384 - loan):
         last -= 1
-    let part = writeback.lent_path(loan)
+    var part = writeback.lent_path(loan)
+    if part == writeback.LIST:
+        part = 0
     var i = heads[owner - 65536] as Int
     while last > 0 && i > last:
         if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
@@ -1210,7 +1306,7 @@ uses io:
 pub func shares(loan: Int, t: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
-    return part == 0 || part > 0 && overlaps(part, t) && !apart(part, t)
+    return part == 0 || part == writeback.LIST || part > 0 && overlaps(part, t) && !apart(part, t)
 
 // Whether a read at this token still sees the part that a binding gave away.
 func given_part(slot: Int, at: Int, t: Int) -> Bool

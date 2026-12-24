@@ -6,10 +6,12 @@ import frontend.catalog as catalog
 import frontend.expression as expr
 import frontend.lexer as lex
 import ir.code as ir
+import ir.members as members
 import ir.raw_owners as owners
 import ir.strings as strings
 import runtime.host as host
 import sema.generic as gen
+import sema.loans as loans
 import sema.places as places
 import sema.raw as raw
 import sema.regions as regions
@@ -34,6 +36,12 @@ var boundary: Int
 var root: Int
 var path: Int
 var shared: Bool
+// The binding whose parts the payloads of this match name.
+var holder: Int
+var column_flags: Int
+// The flags in front of the matched field of the holder.
+var part_flags: Int
+var part_subject: Bool
 var equality: Int
 var minimum: Int
 var maximum: Int
@@ -57,6 +65,42 @@ uses io:
     root = sym.local_id(t)
     shared = root <= 65536 || last != stop || sym.inout_binding(root) || sym.kind(root) == 5
     return t
+
+pub func owned_by(id: Int) -> Int:
+    holder = id
+    part_flags = 0
+    part_subject = false
+    return id
+
+// The subject can be a field of a value that has a flag for each part. A
+// payload that moves out clears the flag there and ends the field.
+pub func part_of(t: Int, stop: Int) -> Int
+uses io:
+    if holder != 0 || t + 1 >= stop || !sym.local_name(t) || !loans.path_to(t, stop):
+        return holder
+    let id = sym.local_id(t)
+    if places.part_flag(id) == 0:
+        return 0
+    var ty = sym.typ(id)
+    var offset = 0
+    var p = t + 1
+    while p < stop:
+        if !sym.record(ty) || variants.tagged(ty) || sym.overlay(ty - 32) ||
+           gen.destructor(ty) != 0 && (p != t + 1 || gen.destructor(ty) != sym.current()):
+            return 0
+        let field = sym.field_index(ty - 32, p + 1)
+        if field < 0:
+            return 0
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    // A value with a destructor of its own does not hand its payload out.
+    if !gen.destroys(ty) || gen.destructor(ty) != 0:
+        return 0
+    part_flags = members.part_index(sym.typ(id), offset)
+    part_subject = true
+    holder = id
+    return id
 
 pub func mark() -> Int:
     return count
@@ -140,7 +184,7 @@ func plain(ty: Int, depth: Int) -> Bool
 uses io:
     if !sym.record(ty):
         return scalar(ty) && ty != 3
-    if depth > 32 || sym.affine_editor(ty) || raw.pending(ty) || gen.destructor(ty) != 0:
+    if depth > 32 || sym.affine_editor(ty) || raw.pending(ty) || gen.destroys(ty):
         return false
     let id = ty - 32
     if sym.kind(id) != 6 && !tuple(ty) && !variants.tagged(ty):
@@ -166,6 +210,7 @@ uses io:
 pub func optional(id: Int, slot: Int, name: Int) -> Int
 uses io:
     boundary = sym.depth()
+    column_flags = 0
     let result = capture(id, slot, 1, name)
     places.matched_path(sym.depth(), true, 0, 0)
     return result
@@ -184,6 +229,12 @@ uses io:
     if sym.slice(ty) || ty == 3 || sym.callable(ty) ||
        sym.record(ty) && !plain(ty, 0) && gen.destructor(ty) == 0:
         places.capture(local, slot, sym.offset(id, i))
+    if places.part_flag(holder) != 0 && gen.destroys(ty):
+        places.own_parts(local, places.part_flag(holder) + (part_flags + column_flags) * 8,
+            members.parts(ty, false))
+        if part_subject:
+            places.refer(local, holder, path)
+            places.leaves_subject(local)
     views.bind(local, ty)
     views.attach(local, ty)
     ir.emit(ir.LOCAL, slot, 0)
@@ -194,7 +245,7 @@ uses io:
         if plain(ty, 0):
             let words = sym.returned(ty)
             ir.emit(ir.COPY, sym.reserve(words * 8), words)
-        else if root > 65536:
+        else if root > 65536 && !(part_subject && gen.destroys(ty)):
             places.refer(local, root, path)
     return ir.emit(ir.SAVE, sym.value(local), 0)
 
@@ -260,6 +311,8 @@ uses io:
             if i > 1:
                 lex.need(",")
             let before = sym.depth()
+            if top:
+                column_flags = members.parts_before(id + 32, tag, i)
             if !payload(id, slot, variants.column(id, tag, i), !top):
                 simple = false
             else if top && sym.depth() == before + 1:

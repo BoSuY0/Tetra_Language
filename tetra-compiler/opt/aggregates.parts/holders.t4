@@ -21,6 +21,8 @@ const MISSED: Int = 64
 const ATTENDED: Int = 128
 const USED: Int = 256 // a name, a loan or an end inside this function
 const HANDED: Int = 512 // a callee has released it
+const PARTED: Int = 8192 // a destructor has released the words of a part
+const RENEWED: Int = 16384 // the same for the whole value
 const REGIONAL: Int = 4096 // one of its values ends with an arena
 
 // How a function treats an argument or its result.
@@ -318,8 +320,9 @@ func flat(ty: Int) -> Bool:
 
 // The type of the part of a record that starts at this word. A load wants
 // the innermost scalar or descriptor and not a record around it.
-func part_type(ty: Int, word: Int, inline: Bool) -> Int
+func part_type(ty: Int, word: Int, width: Int) -> Int
 uses io:
+    let inline = width != 0
     if ty == WORD && word == 0 && !inline:
         return 3
     if ty < 32 || !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
@@ -329,10 +332,11 @@ uses io:
         let item = sym.argtype(id, i)
         let first = sym.offset(id, i)
         if sym.record(item):
-            if word == first && inline:
+            // One word can also stand for the address of any record here.
+            if word == first && (width == 1 || sym.returned(item) == width):
                 return item
             if word >= first && word < first + sym.returned(item):
-                return part_type(item, word - first, inline)
+                return part_type(item, word - first, width)
         else if word == first && inline && flat(item):
             return WORD
         else if word == first:
@@ -343,8 +347,21 @@ uses io:
 var word_list: [64]Int
 var word_count: Int
 
+// Zero for every word, one for those inside of a part with a destructor, and
+// minus one for the others.
+var parts_only: Int
+
 func collect_words(ty: Int, base: Int, level: Int) -> Bool
 uses io:
+    if level > 0 && parts_only != 0 && sym.record(ty) && gen.destructor(ty) != 0:
+        if parts_only < 0:
+            return true
+        parts_only = 0
+        let known = collect_words(ty, base, level)
+        parts_only = 1
+        return known
+    if parts_only > 0 && (ty == WORD || flat(ty)):
+        return level > 0
     if ty == WORD || flat(ty):
         if word_count >= 32:
             return false
@@ -355,7 +372,10 @@ uses io:
         return level > 0
     if level > 16 || sym.overlay(ty - 32):
         return false
+    let texts = members.keeps_text(ty)
     for i in 0..<sym.size(ty - 32):
+        if texts && sym.argtype(ty - 32, i) == 3:
+            continue
         if !collect_words(sym.argtype(ty - 32, i), base + sym.offset(ty - 32, i), level + 1):
             return false
     return true
@@ -365,17 +385,41 @@ uses io:
     word_count = 0
     return ty != UNKNOWN && collect_words(ty, 0, 0)
 
+// The words that the destructors of its parts release, or all the others.
+func words_beside(ty: Int, side: Int) -> Bool
+uses io:
+    parts_only = side
+    let known = words_of(ty)
+    parts_only = 0
+    return known
+
 // A closure owns what it captures, so it carries no text or buffer of a set.
-func carrier(ty: Int) -> Bool:
+func carrier(ty: Int) -> Bool
+uses io:
     if sym.callable(ty):
         return false
     if !sym.record(ty):
         return !views.detached(ty)
     if sym.fixed(ty):
         return carrier(sym.argtype(ty - 32, 0))
+    let texts = members.keeps_text(ty)
     for i in 0..<sym.size(ty - 32):
-        if carrier(sym.argtype(ty - 32, i)):
+        if !(texts && sym.argtype(ty - 32, i) == 3) && carrier(sym.argtype(ty - 32, i)):
             return true
+    return false
+
+// Is this word a String that ends with the destructor of its record?
+func private_text(ty: Int, word: Int) -> Bool
+uses io:
+    if ty < 32 || !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
+        return false
+    for i in 0..<sym.size(ty - 32):
+        let item = sym.argtype(ty - 32, i)
+        let first = sym.offset(ty - 32, i)
+        if item == 3 && word == first:
+            return members.keeps_text(ty)
+        if sym.record(item) && word >= first && word < first + sym.returned(item):
+            return private_text(item, word - first)
     return false
 
 // The effects of the current instruction on owned values. The emission
@@ -384,6 +428,7 @@ var given: [64]Int
 var given_kind: [64]Int
 var given_set: [64]Int
 var given_type: [64]Int
+var given_parts: [64]Bool
 var given_count: Int
 // One bit for each argument that a callee ends although this function does not own it.
 var foreign_given: Int
@@ -417,6 +462,7 @@ uses io:
     given_kind[given_count] = kind
     given_set[given_count] = s
     given_type[given_count] = type_at(depth)
+    given_parts[given_count] = how == PARTED
     given_count += 1
     return mark_set(s, how)
 

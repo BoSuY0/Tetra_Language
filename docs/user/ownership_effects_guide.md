@@ -17,6 +17,72 @@ Use diagnostics from `./tetra check <file>` as the source of truth. If a rule is
 documented here but not covered by tests and release evidence, it remains a
 future blocker rather than a user guarantee.
 
+## Destructors
+
+`impl T: Drop` gives a type a destructor. The compiler runs it, and the destructors of all values
+inside of a value, without any code of yours.
+
+```tetra
+struct Pair:
+    first: File      // both fields have a destructor
+    second: File
+
+func use(path: String) -> Int
+uses alloc, mem:
+    let pair = Pair(first: open(path), second: open(path))
+    return pair.first.size      // closes pair.first, then pair.second
+```
+
+- **When.** A value ends with its block, also after `return`, `throw`, `break` and `continue`. It
+  ends earlier when it is replaced, when a callee consumes it and does not hand it on, or when its
+  list or collection removes it or ends. Locals of one block end in reverse order.
+- **Order.** The destructor of the value itself runs first. Then its parts end in the order of
+  their declaration: the fields of a record, the value in an optional, the payloads of an enum
+  case and the elements of a list. A part can have parts of its own.
+- **Once.** Each destructor runs exactly once. A part that you moved out ends with its new owner. A
+  part that you replace ends at that moment. A destructor may end a field by hand, with
+  `let held = self.field` and `drop(held)`; that field does not end again.
+- **One owner.** A record, an optional or an enum with such a part has one owner, like the part. A
+  move ends the old name, and the compiler refuses any later use of it.
+- **Strings.** A value with a destructor owns the Strings in its own fields. A field takes a copy
+  if the String has another owner. What the destructor leaves in the fields goes back to the heap.
+- **One field of an unnamed value.** `make().first` takes that field out. The rest of the value
+  ends first.
+- **Limits.** Globals do not end with the process. A closure that can leave its function cannot
+  capture a value with such a part, and a fixed array cannot hold one: the compiler refuses both.
+
+## Values of globals
+
+A global can get another value at any time, also inside of a function that you call. A name for the
+old value stays correct, or the compiler refuses the program.
+
+```tetra
+var kept: Row?
+
+func use() -> Int
+uses alloc, mem, io:
+    if let row = kept:
+        kept = none
+        return row.text.len     // row still has the old text
+    return 0
+```
+
+- **Strings and plain records.** The name keeps the old value. The program copies the record only if
+  something can replace it while the name is in use. The old Strings are not freed then.
+- **Lists, buffers, destructors and root records.** Their storage ends with the replacement. The
+  compiler refuses a later use of the old name, a call that can replace the global while an argument
+  names its storage, and a global that a function gets as `inout` and also replaces by its name.
+  Take a `.copy()` first, or read what you need before the replacement.
+- **Loops.** A loop keeps the list that it started with. Leave the loop with `break` or `return`
+  after you replace that list.
+
+## Lists that a record can have on loan
+
+A record can hold a new list on one path and a list of its caller on another. The program knows at
+run time which of its lists are its own, and releases only those. Such a record has no other owner:
+the compiler refuses to consume it, or to pass it as `inout` to a function that replaces the list,
+if the list can belong to somebody else. Use `.copy()` for the list then.
+
 ## Arenas
 
 A request handler often builds many small values and needs none of them after its answer.

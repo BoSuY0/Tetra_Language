@@ -81,9 +81,15 @@ uses io:
     var error_type = outcome.project(slot, ty, 2)
     // An error with storage of its own has no other owner than the handler.
     var owner = 0
-    if members.keeps_error(error_type):
+    let parted = gen.destroys(error_type)
+    if members.keeps_error(error_type) || parted:
         owner = sym.slot(t, error_type, false, 0)
-        members.keep(owner, error_type)
+        if parted:
+            ir.emit(ir.SAVE, sym.value(owner), 0)
+            ir.emit(ir.LOCAL, sym.value(owner), 0)
+            destruction.keep(owner)
+        else:
+            members.keep(owner, error_type)
     else:
         ir.rewind(ir.pc() - 2)
         members.discarded_error(slot, ty)
@@ -134,6 +140,7 @@ uses io:
     expr.callback_type(ty)
     closures.local(t, start, ty, mutable)
     slots.begin(start)
+    let depth = sym.depth()
     let actual = members.name_array(value(indent, ty))
     if !annotated || ty == 19 && raw.view(actual):
         ty = sym.plain(actual)
@@ -154,7 +161,7 @@ uses io:
         views.transfer(start, actual, 0)
     else:
         views.transfer(start, ty, 0)
-        destruction.transfer(start, ty, 0)
+        destruction.binding(start, ty, mutable)
     if sym.record(ty) && !sensitive.opaque(ty) && !expr.copied():
         let words = sym.returned(ty)
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
@@ -178,6 +185,7 @@ uses io:
     sensitive.bind(id, start, origin)
     views.bind(id, ty)
     members.own_binding(id)
+    members.begin_value(depth)
     destruction.manage(id)
     views.attach(id, ty)
     members.snapshot(id, start)
@@ -390,6 +398,7 @@ uses io:
         roots.use(id, t, true)
     views.check_field(id, t)
     let ty = sym.typ(id)
+    let depth = sym.depth()
     if raw.pending(ty) || raw.handle(ty):
         return lex.ownership(t, "cannot reassign a raw owner or free result")
     if sensitive.contains(ty, 0) != 0:
@@ -496,14 +505,26 @@ uses io:
             destruction.transfer(from, target, id)
         if target == 3 && places.guard_slot(id) != 0 && destruction.move_text(from):
             views.extract(target)
+        let text = target == 3 && members.keeps_text(owner + 32)
+        if text:
+            members.own_text(from)
         views.destination(id, target, t)
         if sym.slice(target) && views.destroys(owner, field):
             views.given(0, target, from)
-        views.renewed(id, t, slots.contains(target, 0) ||
+        views.renewed(id, t, text || slots.contains(target, 0) ||
             sym.inout_binding(id) && views.callable(target, 0) && !views.retains(id) ||
             places.guard_slot(id) != 0 && members.leaves(target, 0) != 0)
         members.own_stored(id, target)
+        // A destructor can still read the global with its old value.
+        if id <= 65536:
+            members.replace_destructors(id, target, offset, t)
         members.replace(id, target, offset)
+        members.begin_value(depth)
+        members.save_lists(id, target, offset, t)
+        if id > 65536:
+            members.replace_destructors(id, target, offset, t)
+        if text:
+            members.replace_text(id, offset)
         views.released()
         regions.bind(id, target)
         views.bind(id, target)
@@ -523,7 +544,8 @@ uses io:
                 index += 1
             if index == sym.size(ty - 32):
                 places.replace(id, 0)
-        return ir.emit(ir.SETFIELD, offset, sym.returned(target))
+        ir.emit(ir.SETFIELD, offset, sym.returned(target))
+        return members.settle_lists(id, offset)
     if lex.accept("["):
         expr.place(id)
         return element(t, ty)
@@ -546,6 +568,8 @@ uses io:
             slots.contains(ty, 0))
         members.own_stored(id, ty)
         destruction.replace(id)
+        members.begin_value(depth)
+        members.save_lists(id, ty, 0, t)
         views.released()
         regions.rebind(id, ty)
         views.bind(id, ty)
@@ -555,7 +579,8 @@ uses io:
         places.replace(id, t)
         places.renew(id, t)
         views.attach(id, ty)
-        return ir.emit(ir.SETFIELD, 0, sym.returned(ty))
+        ir.emit(ir.SETFIELD, 0, sym.returned(ty))
+        return members.settle_lists(id, 0)
     if sym.slice(ty):
         if sym.kind(id) == 2 && sym.size(id) > 0:
             return lex.error(t, "cannot replace a fixed array")
@@ -647,6 +672,8 @@ uses io:
     if sym.callable(ty):
         members.moves(false)
         members.own_stored(id, ty)
+    if sym.callable(ty) && sym.kind(id) == 2 && id <= 65536:
+        members.replace(id, ty, 0)
     if sym.callable(ty) && places.guard_slot(id) != 0:
         views.renewed(id, t, true)
         members.replace(id, ty, 0)
@@ -703,7 +730,9 @@ uses io:
 
 func subject(t: Int, ty: Int) -> Int
 uses io:
-    if variants.tagged(ty) && !sym.affine_editor(ty) && lex.at() == t + 1 && sym.local_name(t):
+    // Only the destructor of an editor value leaves the subject in its place.
+    let stays = !sym.affine_editor(ty) || gen.destructor(ty) == sym.current()
+    if variants.tagged(ty) && stays && lex.at() == t + 1 && sym.local_name(t):
         return sym.lookup(sym.owner(sym.current()), t)
     return 0
 
@@ -716,7 +745,12 @@ uses io:
     let ty = expr.parse(1)
     destruction.match_owner(t, ty)
     outer_loans = outer
+    if views.callbacks_only(ty):
+        members.take_global(ty)
     let owner = hold(t - 1, t, ty)
+    let copies = views.copies_so_far()
+    if owner == 0:
+        members.copy_global(t, lex.at(), ty, false)
     let result = cases(indent, expected, t, ty, subject(t, ty), owner)
     if owner != 0:
         if expected >= 0 || result != 1:
@@ -725,16 +759,29 @@ uses io:
             members.join()
         cleanup.leave(resources)
         sym.scope(locals)
+    // The value of an arm can still be a part of the copy.
+    if expected < 0:
+        views.end_copies(copies)
     return result
 
 // The hidden owner of an unnamed subject. It lives as long as the bindings
 // of the payload. Without one the result is zero.
 func hold(name: Int, t: Int, ty: Int) -> Int
 uses io:
-    if variants.tagged(ty) && lex.at() == t + 1 && sym.local_name(t) || !members.keeps(ty):
+    if variants.tagged(ty) && lex.at() == t + 1 && sym.local_name(t):
+        return 0
+    let parted = destruction.fresh(ty) && !sym.affine_editor(ty)
+    let kept = members.keeps(ty)
+    if !parted && !kept:
         return 0
     let id = sym.slot(name, ty, false, 0)
-    members.keep(id, ty)
+    if kept:
+        members.keep(id, ty)
+    else:
+        ir.emit(ir.SAVE, sym.value(id), 0)
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+    if parted:
+        destruction.keep(id)
     return id
 
 func cases(indent: Int, expected: Int, t: Int, ty: Int, parent: Int, owner: Int) -> Int
@@ -798,6 +845,8 @@ uses io:
             return lex.syntax(token, "expected a wildcard for a record error")
         leases.set(matched_source)
         patterns.subject(t, subject_end)
+        patterns.owned_by(parent + owner)
+        patterns.part_of(t, subject_end)
         let earlier = views.mark()
         let earlier_inputs = views.hold_inputs()
         views.resume(subject_state, subject_inputs)
@@ -829,7 +878,7 @@ uses io:
             skip = patterns.guard(0)
         let braced_arm = lex.open_block()
         let resources = cleanup.mark()
-        if wildcard:
+        if wildcard && sym.affine_editor(ty):
             destruction.discard(t, ty, slot)
         destruction.captured(mark)
         if expected < 0:
@@ -852,6 +901,7 @@ uses io:
             views.transfer(start, actual, 0)
             destruction.transfer(start, actual, 0)
             members.own_callbacks(result, prior)
+            views.unexplained(merged_loans, actual, views.ownerless(prior))
             views.keep_loans(merged_loans, actual)
             // Nor can the value outlive the hidden owners of this arm.
             var first = owner
@@ -917,15 +967,20 @@ uses io:
     let input = lex.at()
     let ty = expr.parse(1)
     let parent = subject(input, ty)
-    hold(first - 1, input, ty)
+    members.keep_global(ty)
+    let owner = hold(first - 1, input, ty)
     let locals = sym.depth()
     destruction.match_owner(input, ty)
     if !variants.tagged(ty):
         return lex.syntax(first, "if let requires optional value or enum case")
+    if owner == 0:
+        members.copy_global(input, lex.at(), ty, false)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     let end = lex.at()
     patterns.subject(input, end)
+    patterns.owned_by(parent + owner)
+    patterns.part_of(input, end)
     lex.seek(first)
     var tag: Int = 1
     if variants.optional(ty) && !lex.eq(first, "none") && !lex.eq(first + 1, "("):
@@ -965,7 +1020,8 @@ uses io:
     let source = lex.at()
     let ty = expr.parse(1)
     let parent = subject(source, ty)
-    hold(name - 1, source, ty)
+    members.keep_global(ty)
+    let owner = hold(name - 1, source, ty)
     let retained = leases.value()
     let subject_loans = views.loans_of()
     if !variants.optional(ty):
@@ -980,6 +1036,8 @@ uses io:
         lex.need(":")
     else:
         lex.open_block()
+    if owner == 0:
+        members.copy_global(source, stop, ty, false)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
@@ -994,6 +1052,8 @@ uses io:
     ir.patch(success, ir.pc())
     leases.set(retained)
     patterns.subject(source, stop)
+    patterns.owned_by(parent + owner)
+    patterns.part_of(source, stop)
     views.set_loans(subject_loans)
     patterns.optional(ty - 32, slot, name)
     views.payload(sym.depth() - 1, parent)
@@ -1011,6 +1071,7 @@ uses io:
     let t = lex.at()
     let locals = sym.depth()
     let subjects = cleanup.mark()
+    let copies = views.copies_so_far()
     if lex.accept("let"):
         conditional_binding()
     else:
@@ -1064,10 +1125,14 @@ uses io:
     // The hidden owner of the subject ends behind both arms.
     cleanup.emit(subjects)
     cleanup.leave(subjects)
+    views.end_copies(copies)
     return 0
 
 // A literal bound can prove that a body never runs or never repeats.
 const REPEATS: Int = 2
+// The binding of the loop for the collection that it goes through, and that place.
+var loop_items: Int
+var loop_items_at: Int
 
 // The expression names only this binding, also in parentheses.
 func itself(first: Int, last: Int, id: Int) -> Bool:
@@ -1087,6 +1152,7 @@ uses io:
     let base = places.loop_start(incoming, t)
     let falls = block(indent) != 1
     if falls && runs == REPEATS:
+        next_item()
         places.loop_ready(lex.at(), false)
         leases.repeats(lex.at())
     places.next_path(incoming, sym.depth(), falls && runs != 0)
@@ -1104,8 +1170,17 @@ uses io:
     exits = chain
     return 0
 
+// The next iteration still reads the collection of this loop.
+func next_item() -> Int
+uses io:
+    if loop_items != 0:
+        places.read(loop_items - 65536, loop_items_at, true)
+    return loop_items
+
 func loop_body(indent: Int) -> Int
 uses io:
+    let outer_items = loop_items
+    loop_items = 0
     let nesting = places.loop_scope(sym.depth())
     let prior = repeat_at
     let chain = exits
@@ -1119,6 +1194,7 @@ uses io:
     lex.open_block()
     let end = ir.emit(ir.FALSE, 0, 0)
     finish_loop(indent, end, prior, chain, t, runs)
+    loop_items = outer_items
     places.loop_scope(nesting)
     return 0
 
@@ -1164,7 +1240,12 @@ uses io:
         lex.take()
     let runs = iterations(lex.at())
     let resources = cleanup.mark()
+    let first = lex.at()
     let source = expr.iterable()
+    let stop = lex.at()
+    let outer_items = loop_items
+    let outer_place = loop_items_at
+    loop_items = 0
     let owner = hold_items(name + 1, source)
     let index = sym.reserve(8)
     let bound = sym.reserve(8)
@@ -1203,6 +1284,11 @@ uses io:
         collection = sym.reserve(8)
         element = expr.element_type(source)
         ir.emit(ir.SAVE, collection, 0)
+        if owner == 0 && sym.slice(source):
+            let id = sym.slot(name + 1, source, false, collection)
+            if views.follow(id, first, stop):
+                loop_items = id
+                loop_items_at = first
         ir.emit(ir.IMM, 0, 0)
         ir.emit(ir.SAVE, index, 0)
         if records:
@@ -1265,8 +1351,13 @@ uses io:
         views.attach(binding, element)
         if sym.managed_collection(layout):
             views.element(binding, element)
-    let nesting = places.loop_scope(mark)
+    var outside = mark
+    if loop_items != 0:
+        outside = loop_items - 65536
+    let nesting = places.loop_scope(outside)
     finish_loop(indent, end, prior, chain, lex.at(), runs)
+    loop_items = outer_items
+    loop_items_at = outer_place
     places.loop_scope(nesting)
     cleanup.emit(resources)
     cleanup.leave(resources)
@@ -1508,6 +1599,7 @@ uses io:
         views.leave_scope(places.outer_slots(), t)
         places.loop_edge(t)
         if !lex.eq(t, "break"):
+            next_item()
             leases.repeats(t)
         places.settle(0)
         cleanup.emit(loop_mark)
@@ -1537,7 +1629,9 @@ uses io:
         tail += 2
     let field = tail != next && (lex.eq(tail, "=") || lex.assignment(tail) || lex.eq(tail, "["))
     if field || lex.assignment(next) || lex.eq(next, "=") || lex.eq(next, "["):
+        let written = sym.lookup(sym.owner(sym.current()), t)
         assign()
+        views.stored_at(written, t)
     else:
         let ignored = expr.require_bound(t, expr.parse(1))
         if raw.pending(ignored) || raw.handle(ignored):
@@ -1546,9 +1640,7 @@ uses io:
             return lex.ownership(t, "use drop to release a named resource")
         if sym.affine_editor(ignored) || destruction.fresh(ignored):
             destruction.transfer(t, ignored, 0)
-            let slot = sym.reserve(8)
-            ir.emit(ir.SAVE, slot, 0)
-            destruction.discard(t, ignored, slot)
+            destruction.ignore(t, ignored)
         else if !members.discarded(ignored):
             ir.emit(ir.POP, 0, 0)
     return 0

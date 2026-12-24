@@ -199,6 +199,10 @@ uses io:
     push(ALIEN, 0, UNKNOWN)
     return i
 
+// The slot of the value whose part ends in this call, or zero.
+var ending: Int
+var whole_ends: Bool
+
 func pass_argument(id: Int, p: Int, depth: Int) -> Int
 uses io:
     let flags = entry(id, p)
@@ -215,6 +219,19 @@ uses io:
     if !carrier(sym.argtype(id, p)):
         // An address that travels as a number is out of sight.
         return publish(depth)
+    if flags & RELEASED != 0 && ending != 0 && kind & PLACE != 0:
+        // The rest of the value stays with its owner.
+        let owner = parameter_of(subject, ending)
+        if owner >= 0 && sym.mode(subject, owner) == 2:
+            if whole_ends:
+                mark_set(s, RENEWED)
+            else:
+                mark_set(s, PARTED)
+            pass_on(depth, 0)
+        else:
+            pass_on(depth, HANDED)
+        given_type[given_count - 1] = sym.argtype(id, p)
+        return s
     if flags & RELEASED != 0:
         if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
             return mark_set(s, OPAQUE)
@@ -229,6 +246,14 @@ uses io:
     mark_set(s, flags & MISSED | USED)
     if mode != 2:
         return s
+    if flags & (PARTED | RENEWED) != 0:
+        // The callee has replaced a part, and the destructor has ended the old one.
+        if kind & PLACE == 0:
+            return mark_set(s, OPAQUE)
+        if flags & RENEWED != 0:
+            pass_on(depth, 0)
+        else:
+            pass_on(depth, PARTED)
     if flags & DERIVED != 0:
         mark_set(s, DERIVED)
     if flags & FOREIGN != 0:
@@ -242,6 +267,9 @@ uses io:
             column.write(slot_kind, key, names_of(key) | OBJECT)
             altered = true
     if flags & (FOREIGN | PUBLISHED) != 0 || flags & BORN == 0:
+        return s
+    // No cell can hold a list whose elements need releases. Its owner here ends it.
+    if kind & SLOT != 0 && !flat(sym.argtype(id, p)):
         return s
     if lent_count >= 32:
         return mark_set(s, OPAQUE)
@@ -327,6 +355,12 @@ uses io:
     else:
         watch(id)
     let hidden = n - sym.size(id)
+    ending = 0
+    whole_ends = part_end(i - 1)
+    if whole_ends:
+        ending = ir.arg(i - 1)
+    else if ir.op(i - 1) == ir.FIELD && part_end(i - 2):
+        ending = ir.arg(i - 2)
     for p in 0..<sym.size(id):
         pass_argument(id, p, n - 1 - p)
     mix_arguments(id, n)
@@ -417,8 +451,9 @@ uses io:
     take_off(2)
     return push(kind, s, UNKNOWN)
 
-func load_field(word: Int, inline: Bool) -> Int
+func load_field(word: Int, width: Int) -> Int
 uses io:
+    let inline = width != 0
     let kind = kind_at(0)
     let s = set_at(0)
     let ty = type_at(0)
@@ -437,7 +472,9 @@ uses io:
         if inline && kind & (VIEW | OBJECT) != 0:
             return push(VIEW | kind & ALIEN, s, UNKNOWN)
         return push(ALIEN, 0, UNKNOWN)
-    let part = part_type(ty, word, inline)
+    let part = part_type(ty, word, width)
+    if private_text(ty, word):
+        return push(ALIEN, 0, part)
     if inline:
         return push(kind, s, part)
     let derived = s != 0 && set_flags[root(s)] & DERIVED != 0
@@ -478,8 +515,11 @@ uses io:
         else:
             assign(offset, 0)
     else if kind & PLACE != 0 && set_at(1) != 0:
-        let part = part_type(type_at(1), ir.arg(i), ir.aux(i) != 0)
+        let part = part_type(type_at(1), ir.arg(i), ir.aux(i))
         let plain0 = part != UNKNOWN && !carrier(part)
+        if private_text(type_at(1), ir.arg(i)):
+            pass_on(0, HANDED)
+            return take_off(2)
         if value & VIEW == 0 && set_at(0) != 0 && kept_outside(set_at(1)):
             mark_set(set_at(1), BORN | WRITTEN)
             publish(0)
@@ -506,6 +546,9 @@ uses io:
     for p in 0..<n:
         if kind_at(n - 1 - p) != 0:
             let item = sym.argtype(shape, p)
+            if item == 3 && members.keeps_text(shape + 32):
+                pass_on(n - 1 - p, HANDED)
+                continue
             install(s, n - 1 - p, !carrier(item))
     take_off(n)
     return push(PLACE, s, shape + 32)
@@ -543,7 +586,8 @@ uses io:
         if kind_at(0) & OBJECT != 0 && set_at(0) != 0:
             arrive_owned(set_at(0), OBJECT, 3, false)
         return top
-    if detail == ir.INTERNAL_BYTES || detail == ir.SHARE || detail == ir.PIN:
+    if detail == ir.INTERNAL_BYTES || detail == ir.SHARE || detail == ir.PIN ||
+       detail == ir.PIN_MOVED || detail == ir.HOLD:
         return top
     if detail == members.ENVIRONMENT && ir.op(i - 1) == ir.FIELD:
         return scalar_step(1)
@@ -562,6 +606,11 @@ uses io:
     var base = 0
     if kind_at(n - 1) & (OBJECT | VIEW) != 0:
         base = set_at(n - 1)
+    if action == 7 && kind_at(n - 1) == OBJECT:
+        // An explicit drop ends the block here.
+        pass_on(n - 1, HANDED)
+        take_off(n)
+        return push(0, 0, 0)
     for d in 0..<n:
         if d < n - 1 || action == 7 || action == 8 || kind_at(d) & (SLOT | PLACE) != 0:
             publish(d)
@@ -668,7 +717,7 @@ uses io:
         return push(0, 0, 0)
     if op == ir.FIELD:
         touch(1)
-        return load_field(ir.arg(i), ir.aux(i) != 0)
+        return load_field(ir.arg(i), ir.aux(i))
     if (op == ir.BINARY || op == ir.LESS) && top > 1 && kind_at(0) + kind_at(1) == 0:
         return scalar_step(2)
     if op == 0:
@@ -736,7 +785,7 @@ uses io:
         let s = set_at(0)
         let ty = type_at(0)
         if kind & SLOT != 0 || kind & PLACE != 0 && ty == WORD:
-            return load_field(0, false)
+            return load_field(0, 0)
         take_off(1)
         if kind & PLACE != 0:
             return push(OBJECT | VIEW, s, UNKNOWN)

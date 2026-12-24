@@ -802,6 +802,7 @@ $ tetra run -O3 main.t4
 + uses alloc, mem:
 +     var h = Pair(first: guard(i), second: guard(i + 1))
 +     let k = h
++     h = Pair(first: guard(i + 2), second: guard(i + 1))
 +     h.first = guard(i + 2)
 +     let old = h.second
 +     h = Pair(first: guard(i + 3), second: guard(i + 4))
@@ -907,5 +908,720 @@ $ tetra run -O3 main.t4
 +     page = wire.allocate(4096)
 +     check("two lists", lists)
 +     check("numbers and texts", trees)
++     return 0
+. run
+= a global releases the closure that it loses
+. counted
++ enum Slot:
++     case empty
++     case one(Call)
++     case both(Call, Call)
++
++ struct Nest:
++     n: Int
++     inner: Holder
++     again: Call?
++
++ var kept: Call?
++ var bare: Call = fixed
++ var bare2: Call = fixed
++ var pair: Two?
++ var plain: Holder
++ var copy_of: Holder
++ var slot: Slot
++ var nest: Nest
++
++ func stir() -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<4:
++         var a = core.make_u8(24 + k * 8)
++         for j in 0..<a.len:
++             a[j] = 238u8
++         n += a[3] as Int
++     return n - 952
++
++ func set_plain(i: Int) -> Int
++ uses alloc, mem:
++     plain = Holder(call: bind(i), n: i)
++     stir()
++     return 1
++
++ func set_kept(i: Int) -> Int
++ uses alloc, mem:
++     kept = bind(i)
++     stir()
++     return 1
++
++ func fixed(x: Int) -> Int uses alloc, mem:
++     return x + 7
++
++ func set_bare(i: Int) -> Int
++ uses alloc, mem:
++     bare = bind(i)
++     stir()
++     return 1
++
++ func itself(i: Int) -> Int
++ uses alloc, mem:
++     let part = i & 7
++     let more = part * 3
++     let own = fn(x: Int) -> Int uses alloc, mem:
++         let done = set_plain(x)
++         return x + part + more + done - 1
++     plain = Holder(call: own, n: 1)
++     return plain.call(1) - 1 - part * 4 + plain.call(1) - good(1)
++
++ func itself_optional(i: Int) -> Int
++ uses alloc, mem:
++     let part = i & 7
++     let more = part * 3
++     kept = fn(x: Int) -> Int uses alloc, mem:
++         set_kept(x)
++         return x + part + more
++     if let v = kept:
++         let first = v(1)
++         stir()
++         return first + v(1) - 2 - part * 8
++     return 1
++
++ func argument(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     return plain.call(set_plain(i + 1)) - good(i)
++
++ func named(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let g = plain.call
++     var h = plain.call
++     set_plain(i + 1)
++     let r = g(1) + h(1) - 2 * good(i)
++     h = plain.call
++     set_plain(i + 2)
++     return r + h(1) - good(i + 1)
++
++ func named_record(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let g = plain
++     var h = plain
++     set_plain(i + 1)
++     let r = g.call(1) + h.call(1) - 2 * good(i)
++     h = plain
++     set_plain(i + 2)
++     return r + h.call(1) - good(i + 1) + plain.call(1) - good(i + 2)
++
++ func matched(i: Int) -> Int
++ uses alloc, mem:
++     slot = Slot.one(bind(i))
++     var n = 0
++     match slot:
++     case Slot.empty:
++         n = 1
++     case Slot.one(f):
++         slot = Slot.both(bind(i + 1), bind(i + 2))
++         stir()
++         n = f(1) - good(i)
++     case Slot.both(f, g):
++         n = 2
++     match slot:
++     case Slot.both(f, g):
++         slot = Slot.empty
++         stir()
++         return n + f(1) + g(1) - good(i + 1) - good(i + 2)
++     case _:
++         return 3
++
++ func match_value(i: Int) -> Int
++ uses alloc, mem:
++     slot = Slot.one(bind(i))
++     let g = match slot:
++         case Slot.one(f):
++             f
++         case Slot.both(f, h):
++             h
++         case Slot.empty:
++             bind(0)
++     slot = Slot.empty
++     stir()
++     return g(1) - good(i)
++
++ func bound(i: Int) -> Int
++ uses alloc, mem:
++     set_kept(i)
++     if let v = kept:
++         set_kept(i + 1)
++         if let w = kept:
++             kept = none
++             stir()
++             return v(1) + w(1) - good(i) - good(i + 1)
++     return 1
++
++ func returned_get() -> Call
++ uses alloc, mem:
++     return plain.call
++
++ func returned_opt() -> Call?
++ uses alloc, mem:
++     return kept
++
++ func returned(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     set_kept(i)
++     let g = returned_get()
++     let k = returned_opt()
++     set_plain(i + 1)
++     set_kept(i + 1)
++     var n = returned_get()(1) - good(i + 1)
++     if let v = k:
++         n += v(1) - good(i)
++     return g(1) - good(i) + n
++
++ func between(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     copy_of = plain
++     set_plain(i + 1)
++     let a = copy_of.call(1) - good(i)
++     copy_of.call = plain.call
++     set_plain(i + 2)
++     let b = copy_of.call(1) - good(i + 1)
++     plain.call = plain.call
++     stir()
++     return a + b + plain.call(1) - good(i + 2)
++
++ func whole_use(v: borrow Holder, i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i + 1)
++     set_plain(i + 2)
++     return v.call(1)
++
++ func whole_passed(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let n = whole_use(plain, i)
++     if n != good(i) && n != good(i + 2):
++         return 1
++     return 0
++
++ func call_use(v: borrow Call, i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i + 1)
++     set_plain(i + 2)
++     return v(1)
++
++ func call_passed(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     return call_use(plain.call, i) - good(i)
++
++ func captured(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let g = plain.call
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return g(x) + plain.call(x)
++     set_plain(i + 1)
++     let r = f(1) - good(i) - good(i + 1)
++     set_plain(i + 2)
++     return r + f(1) - good(i) - good(i + 2)
++
++ func loops(i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<6:
++         set_kept(i + k)
++         if let v = kept:
++             if k == 1:
++                 continue
++             set_kept(i)
++             if k == 4:
++                 break
++             n += v(1) - good(i + k)
++     return n
++
++ func guarded(i: Int) -> Int
++ uses alloc, mem:
++     set_kept(i)
++     guard let v = kept else:
++         return 1
++     set_kept(i + 1)
++     guard let w = kept else:
++         return 1
++     kept = none
++     stir()
++     return v(1) + w(1) - good(i) - good(i + 1)
++
++ func function_first(i: Int) -> Int
++ uses alloc, mem:
++     plain = Holder(call: fixed, n: 1)
++     let a = plain.call(1) - 8
++     set_plain(i)
++     let g = plain.call
++     plain.call = fixed
++     stir()
++     return a + g(1) - good(i) + plain.call(1) - 8
++
++ func nested(i: Int) -> Int
++ uses alloc, mem:
++     nest = Nest(n: i, inner: Holder(call: bind(i), n: 2), again: bind(i + 1))
++     let inner = nest.inner
++     nest.inner.call = bind(i + 2)
++     stir()
++     var r = inner.call(1) - good(i) + nest.inner.call(1) - good(i + 2)
++     if let v = nest.again:
++         nest = Nest(n: i, inner: inner, again: none)
++         stir()
++         r += v(1) - good(i + 1) + nest.inner.call(1) - good(i)
++     return r
++
++ func thrown_arg(i: Int) -> Int throws Int
++ uses alloc, mem:
++     set_plain(i + 1)
++     if i & 1 == 0:
++         throw 3
++     return 1
++
++ func thrown_try(i: Int) -> Int throws Int
++ uses alloc, mem:
++     return plain.call(try thrown_arg(i))
++
++ func thrown(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let n = catch thrown_try(i):
++         case _:
++             good(i)
++     return n - good(i)
++
++ func short(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     if i & 1 == 0 && plain.call(set_plain(i + 1)) != good(i):
++         return 1
++     if i & 1 == 0 || plain.call(1) == good(i):
++         return 0
++     return 2
++
++ func chosen(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     copy_of = Holder(call: bind(i + 1), n: 0)
++     let g = match i & 1:
++         case 0:
++             plain.call
++         case _:
++             copy_of.call
++     set_plain(i + 5)
++     copy_of = Holder(call: bind(i + 5), n: 0)
++     stir()
++     return g(1) - good(i + (i & 1))
++
++ func pairs(i: Int) -> Int
++ uses alloc, mem:
++     var h = Holder(call: bind(i), n: 1)
++     let f = h.call
++     pair = Two(first: h.call, second: h.call)
++     stir()
++     if let v = pair:
++         pair = Two(first: v.second, second: bind(i + 1))
++         stir()
++         let r = v.first(1) - good(i)
++         if let w = pair:
++             pair = none
++             stir()
++             return r + w.first(1) + w.second(1) + f(1) - 2 * good(i) - good(i + 1)
++     return 1
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("itself", itself)
++     check("itself optional", itself_optional)
++     check("argument", argument)
++     check("named", named)
++     check("named record", named_record)
++     check("matched", matched)
++     check("match value", match_value)
++     check("bound", bound)
++     check("returned", returned)
++     check("between", between)
++     check("whole passed", whole_passed)
++     check("call passed", call_passed)
++     check("captured", captured)
++     check("loops", loops)
++     check("guarded", guarded)
++     check("function first", function_first)
++     check("nested", nested)
++     check("thrown", thrown)
++     check("short", short)
++     check("chosen", chosen)
++     check("pairs", pairs)
++     return 0
+. run
+. counted
++ enum Slot:
++     case empty
++     case one(Call)
++     case both(Call, Call)
++
++ struct Nest:
++     n: Int
++     inner: Holder
++     again: Call?
++
++ var kept: Call?
++ var bare: Call = fixed
++ var bare2: Call = fixed
++ var pair: Two?
++ var plain: Holder
++ var copy_of: Holder
++ var slot: Slot
++ var nest: Nest
++
++ func stir() -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<4:
++         var a = core.make_u8(24 + k * 8)
++         for j in 0..<a.len:
++             a[j] = 238u8
++         n += a[3] as Int
++     return n - 952
++
++ func set_plain(i: Int) -> Int
++ uses alloc, mem:
++     plain = Holder(call: bind(i), n: i)
++     stir()
++     return 1
++
++ func set_kept(i: Int) -> Int
++ uses alloc, mem:
++     kept = bind(i)
++     stir()
++     return 1
++
++ func fixed(x: Int) -> Int uses alloc, mem:
++     return x + 7
++
++ func set_bare(i: Int) -> Int
++ uses alloc, mem:
++     bare = bind(i)
++     stir()
++     return 1
++
++ func b_plain(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     return bare(1) - good(i)
++
++ func b_argument(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     return bare(set_bare(i + 1)) - good(i)
++
++ func b_use(v: borrow Call, i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i + 1)
++     set_bare(i + 2)
++     return v(1)
++
++ func b_passed(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     return b_use(bare, i) - good(i)
++
++ func b_named(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     let g = bare
++     var h = bare
++     set_bare(i + 1)
++     let r = g(1) + h(1) - 2 * good(i)
++     h = bare
++     let k = g
++     set_bare(i + 2)
++     return r + h(1) - good(i + 1) + k(1) - good(i)
++
++ func b_itself(i: Int) -> Int
++ uses alloc, mem:
++     let part = i & 7
++     let more = part * 3
++     bare = fn(x: Int) -> Int uses alloc, mem:
++         let done = set_bare(x)
++         return x + part + more + done - 1
++     return bare(1) - 1 - part * 4 + bare(1) - good(1)
++
++ func b_direct(i: Int) -> Int
++ uses alloc, mem:
++     let part = i & 7
++     bare = fn(x: Int) -> Int uses alloc, mem:
++         return x + part
++     let first = bare
++     bare = fn(x: Int) -> Int uses alloc, mem:
++         return x + part * 2
++     return first(1) + bare(1) - 2 - part * 3
++
++ func b_get() -> Call
++ uses alloc, mem:
++     return bare
++
++ func b_returned(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     let g = b_get()
++     set_bare(i + 1)
++     return g(1) - good(i) + b_get()(1) - good(i + 1)
++
++ func b_between(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     bare2 = bare
++     plain.call = bare
++     set_bare(i + 1)
++     bare = bare
++     stir()
++     let r = bare2(1) + plain.call(1) + bare(1) - 2 * good(i) - good(i + 1)
++     bare2 = plain.call
++     plain.call = fixed
++     stir()
++     return r + bare2(1) - good(i) + plain.call(1) - 8
++
++ func b_captured(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     let g = bare
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return g(x) + bare(x)
++     set_bare(i + 1)
++     let r = f(1) - good(i) - good(i + 1)
++     set_bare(i + 2)
++     return r + f(1) - good(i) - good(i + 2)
++
++ func b_chosen(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     bare2 = bind(i + 1)
++     let g = match i & 1:
++         case 0:
++             bare
++         case _:
++             bare2
++     set_bare(i + 5)
++     bare2 = bind(i + 5)
++     stir()
++     return g(1) - good(i + (i & 1))
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("b plain", b_plain)
++     check("b argument", b_argument)
++     check("b passed", b_passed)
++     check("b named", b_named)
++     check("b itself", b_itself)
++     check("b direct", b_direct)
++     check("b returned", b_returned)
++     check("b between", b_between)
++     check("b captured", b_captured)
++     check("b chosen", b_chosen)
++     return 0
+. run
+. counted
++ enum Slot:
++     case empty
++     case one(Call)
++     case both(Call, Call)
++
++ struct Nest:
++     n: Int
++     inner: Holder
++     again: Call?
++
++ var kept: Call?
++ var bare: Call = fixed
++ var bare2: Call = fixed
++ var pair: Two?
++ var plain: Holder
++ var copy_of: Holder
++ var slot: Slot
++ var nest: Nest
++
++ func stir() -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<4:
++         var a = core.make_u8(24 + k * 8)
++         for j in 0..<a.len:
++             a[j] = 238u8
++         n += a[3] as Int
++     return n - 952
++
++ func set_plain(i: Int) -> Int
++ uses alloc, mem:
++     plain = Holder(call: bind(i), n: i)
++     stir()
++     return 1
++
++ func set_kept(i: Int) -> Int
++ uses alloc, mem:
++     kept = bind(i)
++     stir()
++     return 1
++
++ func fixed(x: Int) -> Int uses alloc, mem:
++     return x + 7
++
++ func set_bare(i: Int) -> Int
++ uses alloc, mem:
++     bare = bind(i)
++     stir()
++     return 1
++
++ func named(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let g = plain.call
++     var h = plain.call
++     set_plain(i + 1)
++     let r = g(1) + h(1) - 2 * good(i)
++     h = plain.call
++     set_plain(i + 2)
++     return r + h(1) - good(i + 1)
++
++ func matched(i: Int) -> Int
++ uses alloc, mem:
++     slot = Slot.one(bind(i))
++     var n = 0
++     match slot:
++     case Slot.empty:
++         n = 1
++     case Slot.one(f):
++         slot = Slot.both(bind(i + 1), bind(i + 2))
++         stir()
++         n = f(1) - good(i)
++     case Slot.both(f, g):
++         n = 2
++     match slot:
++     case Slot.both(f, g):
++         slot = Slot.empty
++         stir()
++         return n + f(1) + g(1) - good(i + 1) - good(i + 2)
++     case _:
++         return 3
++
++ func bound(i: Int) -> Int
++ uses alloc, mem:
++     set_kept(i)
++     if let v = kept:
++         set_kept(i + 1)
++         if let w = kept:
++             kept = none
++             stir()
++             return v(1) + w(1) - good(i) - good(i + 1)
++     return 1
++
++ func returned_get() -> Call
++ uses alloc, mem:
++     return plain.call
++
++ func returned_opt() -> Call?
++ uses alloc, mem:
++     return kept
++
++ func returned(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     set_kept(i)
++     let g = returned_get()
++     let k = returned_opt()
++     set_plain(i + 1)
++     set_kept(i + 1)
++     var n = returned_get()(1) - good(i + 1)
++     if let v = k:
++         n += v(1) - good(i)
++     return g(1) - good(i) + n
++
++ func inout_change(v: inout Holder, i: Int) -> Int
++ uses alloc, mem:
++     v = Holder(call: bind(i), n: i)
++     stir()
++     return v.call(1) - good(i)
++
++ func inout_whole(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let r = inout_change(plain, i + 1)
++     return r + plain.call(1) - good(i + 1)
++
++ func inout_call(v: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     v = bind(i)
++     stir()
++     return v(1) - good(i)
++
++ func inout_field(i: Int) -> Int
++ uses alloc, mem:
++     set_plain(i)
++     let r = inout_call(plain.call, i + 1)
++     return r + plain.call(1) - good(i + 1)
++
++ func loops(i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<6:
++         set_kept(i + k)
++         if let v = kept:
++             if k == 1:
++                 continue
++             set_kept(i)
++             if k == 4:
++                 break
++             n += v(1) - good(i + k)
++     return n
++
++ func pairs(i: Int) -> Int
++ uses alloc, mem:
++     var h = Holder(call: bind(i), n: 1)
++     let f = h.call
++     pair = Two(first: h.call, second: h.call)
++     stir()
++     if let v = pair:
++         pair = Two(first: v.second, second: bind(i + 1))
++         stir()
++         let r = v.first(1) - good(i)
++         if let w = pair:
++             pair = none
++             stir()
++             return r + w.first(1) + w.second(1) + f(1) - 2 * good(i) - good(i + 1)
++     return 1
++
++ func b_change(v: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     v = bind(i)
++     stir()
++     return v(1) - good(i)
++
++ func b_inout(i: Int) -> Int
++ uses alloc, mem:
++     set_bare(i)
++     let r = b_change(bare, i + 1)
++     return r + bare(1) - good(i + 1)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         var bad = named(i) + matched(i) + bound(i) + returned(i)
++         bad += inout_whole(i) + inout_field(i) + loops(i) + pairs(i) + b_inout(i)
++         if bad != 0:
++             return 1
++     if pages() - before > 32:
++         return 2
 +     return 0
 . run

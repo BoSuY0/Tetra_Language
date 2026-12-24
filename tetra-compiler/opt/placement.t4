@@ -102,6 +102,10 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
         else if op == ir.COPY_INTO:
             if above == 0 || above == 1:
                 return k
+        else if op == ir.COLLECTION && ir.arg(k) == ir.SHARE:
+            // From here on another owner has a share.
+            if above == 0:
+                return k
         else if op == ir.COLLECTION && ranged(ir.arg(k)):
             if above < ir.aux(k):
                 // A transfer has five operands. Its source is the third.
@@ -144,6 +148,9 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
             if above < ir.aux(k):
                 return -k
             if op == ir.DYNAMIC && above == ir.aux(k):
+                // The dispatch is the last use of the closure.
+                if views.plain_result(sym.typ(ir.arg(k))):
+                    return k
                 return 0
         else if op >= ir.CHANNEL_OPEN && op <= ir.CHANNEL_RECEIVE:
             if above < ir.aux(k):
@@ -598,7 +605,7 @@ pub func inspect(head: Int, limit: Int, offset: Int, depth: Int, ty: Int) -> Boo
     var assigned = false
     var i = head + 1
     while i < limit:
-        if ir.arg(i) == offset:
+        if ir.arg(i) == offset && !(ir.op(i) == ir.LOCAL && ir.aux(i) == ir.PART_END):
             if ir.op(i) == ir.SAVE:
                 if assigned || stack.targeted(i):
                     return false

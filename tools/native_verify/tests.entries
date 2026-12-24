@@ -598,6 +598,18 @@ book text_loans
     groups self-check language
     limit 180
 
+book destructors
+    groups self-check language
+    limit 180
+
+book global_values
+    groups self-check language
+    limit 180
+
+book list_flags
+    groups self-check language
+    limit 180
+
 book value_owners
     groups self-check language
     limit 180

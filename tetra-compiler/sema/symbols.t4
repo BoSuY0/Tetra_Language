@@ -89,6 +89,9 @@ var loans: Int
 // Declared, forward, visiting, or complete. Validate value layout even
 // for an unused type; its first projection must not trigger recursion.
 var layout_state: [65536]u8
+// The destructor of each record type, or a mark until a generic type is ready.
+const DROP_DECLARED: u16 = 65535
+var destructors: [65536]u16
 pub const CAP_MEM: Int = 327619
 pub const RAW_VIEW: Int = 500000
 pub const LEGACY_TASK: Int = 327624
@@ -279,7 +282,7 @@ pub func stride(ty: Int) -> Int:
 // a word that says whether it is set, and then its fields. Only the compiler
 // may form the address of such an element.
 pub func inline_items(ty: Int) -> Bool:
-    return ty >= 700000 && slice(ty) && record(item(ty)) && !owning_element(item(ty), 0)
+    return ty >= 700000 && slice(ty) && record(item(ty)) && !managed_collection(ty)
 
 // Such a slice is one block. Its elements have no storage of their own.
 pub func flat_slice(ty: Int) -> Bool:
@@ -666,6 +669,18 @@ pub func place_snapshot(words: Int) -> Int:
     let offset0 = space
     space += words * 8
     return offset0
+
+// A global without an initializer holds no value at first. Give each part with
+// a destructor a word that says whether the program has stored it. Only a
+// function has island headers, so their column keeps the place for a global.
+pub func stored_flags(id: Int, count: Int) -> Int
+uses io:
+    if island_headers[id] == 0:
+        let offset0 = place_snapshot(count)
+        if offset0 < 0:
+            return lex.error(ids[id], "global storage exceeds 128 MiB")
+        island_headers[id] = offset0 + 8
+    return island_headers[id]
 
 // A negative ordinal marks an immutable value. Both forms have private
 // storage, initialized once before the entry function.
@@ -1199,8 +1214,36 @@ pub func indirect(id: Int) -> Bool:
 pub func inout_slice(id: Int) -> Bool:
     return access[id] == 2 && slice(types[id])
 
-// A slice of records holds one pointer per element. Records with owned
-// fields need a separate release walk; plain records retain their layout.
+pub func drop_method(ty: Int) -> Int:
+    if !record(ty) || destructors[ty - 32] == DROP_DECLARED:
+        return 0
+    return destructors[ty - 32] as Int
+
+pub func set_drop(ty: Int, method: Int) -> Int:
+    destructors[ty - 32] = method as u16
+    return method
+
+pub func declare_drop(id: Int) -> Int:
+    if destructors[id] == 0:
+        destructors[id] = DROP_DECLARED
+    return id
+
+// Whether a destructor is declared for this type or for a part of it. The
+// layout of a list depends on it, so a generic type must not change it later.
+pub func drops(ty: Int, depth: Int) -> Bool:
+    if !record(ty) || depth > 32:
+        return false
+    if destructors[ty - 32] != 0:
+        return true
+    if fixed(ty) || overlay(ty - 32):
+        return false
+    for i in 0..<size(ty - 32):
+        if drops(argtype(ty - 32, i), depth + 1):
+            return true
+    return false
+
+// A slice of records holds one pointer per element. Records with owned fields
+// or a destructor need a release walk; plain records retain their layout.
 func owning_element(ty: Int, depth: Int) -> Bool:
     if slice(ty) || ty == 3 || ty == 25 || callable(ty):
         return true
@@ -1218,8 +1261,19 @@ pub func managed_collection(ty: Int) -> Bool:
         let elem = argtype(ty - 32, 0)
         return elem == 3 || slice(elem) || callable(elem)
     if slice(ty) && record(item(ty)):
-        return owning_element(item(ty), 0)
+        return owning_element(item(ty), 0) || drops(item(ty), 0)
     return ty == 13 || nested_slice(ty)
+
+// Whether a value of this type has a list that owns its elements.
+pub func listing(ty: Int, depth: Int) -> Bool:
+    if managed_collection(ty):
+        return true
+    if !record(ty) || fixed(ty) || depth > 32:
+        return false
+    for i in 0..<size(ty - 32):
+        if listing(argtype(ty - 32, i), depth + 1):
+            return true
+    return false
 
 // A flat carrier owns one record backing and at most one packed directory.
 // Its layout identifies fields; only a fresh binding grants replacement.
@@ -1298,7 +1352,7 @@ uses io:
             break
         ty = argtype(ty - 32, index)
         p += 2
-    return borrowing(ty, 0) || flat_slice(ty) || record(ty) && holds_slice(ty, 0)
+    return borrowing(ty, 0) || slice(ty) || record(ty) && holds_slice(ty, 0)
 
 pub func require_live(id: Int, t: Int) -> Int
 uses io:

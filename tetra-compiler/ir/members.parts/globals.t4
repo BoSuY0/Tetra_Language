@@ -1,0 +1,91 @@
+// Closures that a global record holds. The program can replace them while a call or a
+// binding still uses the old ones, so each such use has a share of its own.
+module ir.members
+
+// Whether the value of this operation comes out of a global.
+func from_global(i: Int) -> Bool:
+    var at = i
+    var steps = 0
+    while at > 0 && steps < 32:
+        steps += 1
+        if ir.op(at) == ir.ARRAY || ir.op(at) == ir.GLOBAL && at == i:
+            return ir.op(at) == ir.GLOBAL || ir.aux(at) == 0
+        if ir.op(at) == ir.FIELD:
+            at -= 1
+        else if ir.op(at) == ir.LOCAL && ir.arg(at) < 0:
+            let slot = ir.arg(at)
+            while at > 0 && ir.op(at) != ir.ENTER && (ir.op(at) != ir.SAVE || ir.arg(at) != slot):
+                at -= 1
+            if ir.op(at) != ir.SAVE:
+                return false
+            at -= 1
+        else:
+            return false
+    return false
+
+// Whether closures are the only parts that somebody has to release.
+pub func counted(ty: Int, depth: Int) -> Bool
+uses io:
+    if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32) || depth > 32:
+        return sym.callable(ty) || leaves(ty, 0) == 0
+    for i in 0..<sym.size(ty - 32):
+        if !counted(sym.argtype(ty - 32, i), depth + 1):
+            return false
+    return gen.destructor(ty) == 0
+
+// A closure that a name takes out of a global, unlike one that a name holds already.
+func global_closure(ty: Int, last: Int) -> Bool:
+    var i = last
+    if i > 0 && ir.op(i) == 0 && ir.op(i - 1) == ir.GLOBAL:
+        i -= 1
+    return sym.callable(ty) && i >= 0 && (ir.op(i) == ir.FIELD || ir.op(i) == ir.GLOBAL) &&
+        from_global(i)
+
+// Turn closures read from a global into a value with an owner of its own.
+pub func take_global(ty: Int) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if !supported() || last < 0 || leaves(ty, 0) <= 0 || !counted(ty, 0) ||
+       sym.callable(ty) && ir.op(last) == ir.LOCAL || !from_global(last):
+        return false
+    if sym.record(ty):
+        let words = sym.returned(ty)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    share(ty, ir.HOLD)
+    join()
+    return true
+
+// The same for the subject of a statement. Its share ends with the current scope.
+pub func keep_global(ty: Int) -> Bool
+uses io:
+    if !take_global(ty):
+        return false
+    let cell = sym.reserve(8)
+    ir.emit(ir.SAVE, cell, 0)
+    let first = ir.pc()
+    fields(cell, ty, 0, ir.RETIRE, 0)
+    cleanup.capture(first)
+    ir.emit(ir.LOCAL, cell, 0)
+    return true
+
+// The record at this place of a global gets a copy, so that its user does not see the next
+// value. The copy goes again if nothing can store a value while it is in use.
+pub func copy_global(first: Int, stop: Int, ty: Int, lent: Bool) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    var t = first
+    var limit = stop
+    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+        t += 1
+        limit -= 1
+    if !sym.record(ty) || sym.fixed(ty) || last < 1 || !loans.path_to(t, limit) ||
+       sym.local_name(t) || ir.op(last) != ir.ARRAY && (ir.op(last) != ir.FIELD ||
+       ir.aux(last) == 0) || !from_global(last):
+        return false
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    // The closures of a copy need shares of their own.
+    if sym.kind(id) != 2 || sym.size(id) > 0 || leaves(ty, 0) > 0 && views.callable(ty, 0):
+        return false
+    let words = sym.returned(ty)
+    views.copied_global(ir.emit(ir.COPY, sym.reserve(words * 8), words), id, t, lent)
+    return true
