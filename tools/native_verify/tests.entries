@@ -134,6 +134,7 @@ suite backend_output
     groups quick
     groups native-ci
     limit 1800
+    disk on tmpfs 1 of 25 races shows the loser an output without its mark
     pass durable output, permissions, races, interrupted, short write and sync errors
 
 suite backend_relink

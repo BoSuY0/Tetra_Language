@@ -193,8 +193,9 @@ lowers the common budget. If the store itself lies in memory, tests work in the 
 The written bytes are those that the processes handed to a disk, before compression. A short-lived
 file may count although it never arrives. The kernel does not bill the metadata of btrfs to a
 process, so the core adds 16 KiB for each file that it changes in a copy of the checkout. The
-limits of `writes` ignore this part, because it depends on the last edits, and do not apply when a
-test had to use the disk for lack of memory.
+limits of `writes` ignore this part and what the core wrote before the test began, for example a
+new compiler, because both depend on earlier runs. They also do not apply when a test had to use
+the disk for lack of memory.
 
 Below 8 GiB of free disk space or 2 GiB of available memory no run starts.
 `TETRA_VERIFY_FREE_DISK_GIB` and `TETRA_VERIFY_FREE_MEMORY_GIB` replace these limits.
