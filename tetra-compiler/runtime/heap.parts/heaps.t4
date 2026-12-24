@@ -140,13 +140,13 @@ uses io, mem:
     return keep(span | WHOLE)
 
 // Give the pages of an idle small span back for its owner. Only the owner can
-// unmap it, because a check of a stale pointer reads a slot without the lock.
+// unmap it, because a check of a stale pointer reads a slot without the lock. Pages
+// that the program locked stay until then.
 func hollow(span: usize) -> Bool
 uses io, mem:
     let base = word(span, BASE)
     let bytes = word(span, EXTENT)
-    if core.heap_syscall(28, base, bytes, 4) != 0i64:
-        return false
+    core.heap_syscall(28, base, bytes, 4)
     set(span, CARVED, 0usize)
     set(span, FREE, 0usize)
     set(span, STATE, HOLLOW)

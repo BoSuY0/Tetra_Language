@@ -540,7 +540,7 @@ book heap_fast
     groups self-check native
     limit 180
     arg seed={seed}
-    covers testdata/selfhost/heap_classes.t4 testdata/selfhost/heap_maps.t4 testdata/selfhost/heap_pace.t4 testdata/selfhost/heap_quiet.t4
+    covers testdata/selfhost/heap_classes.t4 testdata/selfhost/heap_locked.t4 testdata/selfhost/heap_maps.t4 testdata/selfhost/heap_pace.t4 testdata/selfhost/heap_quiet.t4
 
 book heap_threads
     groups self-check native

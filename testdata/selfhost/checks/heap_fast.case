@@ -92,6 +92,9 @@ $ narrow
 . program heap_pace -O2
 = large blocks keep their alignment and their mappings merge
 . program heap_maps -O2
+= a program that locks its memory can release every block
+. program heap_locked -O0
+. program heap_locked -O2
 = a changed size or address and a second release stop the program
 . forged head.offset(-2isize).write(count + 1usize)
 . forged head.offset(-2isize).write(count - 1usize)

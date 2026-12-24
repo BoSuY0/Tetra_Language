@@ -1707,13 +1707,13 @@ uses io:
         while more > 0:
             var source: Int = 0
             if blocks && more == 1:
-                let units_pin = "e720c68ccfa6651a9ba5feef124d84f08d514985412809d6e5aa2e303b3d17b1"
+                let units_pin = "1c0baa6af1f71e600fc679805773e13c85e7918fd15e00d841796f137c87f4c5"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
                 let rows_pin = "c918a9bd188f69986d01b9618b4c144300239f2260c1ab16f62cdff99fc71f09"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
-                let each_pin = "91782b669b5e73d84f7077438d799979533e4bf8e32bdec471efa226936289d9"
+                let each_pin = "dacaae2de89a33c77ddd68207e1bc58244edaecf4d93a3718866984896d1ab5b"
                 source = host.verified("tetra-compiler/runtime/heap.parts/heaps.t4", each_pin)
             else if blocks && more == 3:
                 let lone_pin = "d6d01baa24a89c04027200824d69895bce3cdf8214bd021f71e63ead06a48ef6"

@@ -444,8 +444,9 @@ uses io, mem:
         return close_span(span)
     let size = word(span, SLOT)
     let start = word(span, BASE) + index * size
-    if core.heap_syscall(28, start, size, 4) != 0i64:
-        return false
+    // Locked memory keeps its pages. The slot is zero already, so it still serves as a
+    // cold one, and the unmapping of the whole span returns the pages.
+    core.heap_syscall(28, start, size, 4)
     let bit = 1usize << index
     set(span, HOT, word(span, HOT) & ~bit)
     set(span, COLD, word(span, COLD) | bit)
