@@ -414,7 +414,7 @@ func (r *smokeRunner) runFocusedCompilerTests(ctx context.Context) error {
 		{
 			name: "backend format emission",
 			kind: "positive",
-			pkg: ("./compiler/codegen/backend/linux_x64 ./compiler/internal/" +
+			pkg: ("./compiler/codegen/backend/linux_x64 ./compiler/codegen/" +
 				"backend/wasm32_wasi ./compiler/codegen/backend/wasm32_web"),
 			pattern: ("^(TestCodegenObjectLinuxX64SetsTargetAndUsesSysVRelocs|TestLinkO" +
 				"bjectWASIImportExportShape|TestLinkObjectWebImportExportShape|TestLinkOb" +
@@ -423,14 +423,14 @@ func (r *smokeRunner) runFocusedCompilerTests(ctx context.Context) error {
 		{
 			name:          "CLI build option diagnostics",
 			kind:          "negative",
-			pkg:           "./cli/cmd/tetra",
+			pkg:           "./cli/internal/cmd",
 			pattern:       "TestBuildCommandJSONDiagnosticsForOptionValidation",
 			expectedError: "unsupported --runtime",
 		},
 		{
 			name:    "compiler cache separates modes",
 			kind:    "positive",
-			pkg:     "./compiler",
+			pkg:     "./compiler/driver",
 			pattern: "TestBuildCacheSeparatesNativeDebugAndReleaseModes",
 		},
 	}
@@ -449,7 +449,9 @@ func (r *smokeRunner) runFocusedCompilerTests(ctx context.Context) error {
 				res,
 			)
 		}
-		if res.err != nil || res.exitCode != 0 {
+		// A pattern without a match also exits with 0, but it proves nothing.
+		if res.err != nil || res.exitCode != 0 ||
+			strings.Contains(res.output, "[no tests to run]") {
 			r.cases = append(
 				r.cases,
 				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
@@ -615,7 +617,7 @@ func compilerProductionAudit() []compilerprod.AuditReport {
 		},
 		{
 			Requirement: "wasm target emission",
-			Artifact: ("compiler/codegen/backend/wasm32_wasi; compiler/internal/" +
+			Artifact: ("compiler/codegen/backend/wasm32_wasi; compiler/codegen/" +
 				"backend/wasm32_web; examples/cli/smoke/basic/hello.tetra"),
 			Evidence: ("fresh CLI emits wasm32-wasi and wasm32-web modules with valid " +
 				"wasm headers and web loader"),

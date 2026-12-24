@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 	"tetra_language/internal/strictjson"
 	"time"
@@ -319,14 +318,18 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}
 	sidecarConsistencyErr := validateNativeRuntimeSidecarConsistency(nativeReportPath)
 
-	selfPath, err := os.Executable()
-	if err != nil || strings.TrimSpace(selfPath) == "" {
-		selfPath = "tools/internal/repocmd/ui-production-runtime-smoke"
+	// The repo command holds every tool, so its first argument names this one.
+	repoPath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the repo command: %w", err)
 	}
+	const command = "ui-production-runtime-smoke"
+	selfPath := repoPath + " " + command
 	runtimeRes := runCommand(
 		ctx,
 		10*time.Second,
-		selfPath,
+		repoPath,
+		command,
 		"--internal-check",
 		"runtime",
 	)
@@ -343,7 +346,7 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 			runtimeRes.output,
 		)
 	}
-	stressRes := runCommand(ctx, 10*time.Second, selfPath, "--internal-check", "stress")
+	stressRes := runCommand(ctx, 10*time.Second, repoPath, command, "--internal-check", "stress")
 	r.recordProcess(
 		"desktop UI widget stress",
 		"stress",
