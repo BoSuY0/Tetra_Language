@@ -245,3 +245,52 @@ $ tetra check main.t4
 +     m = Holder(call: bind(2))
 +     return m.call(0) - 42
 . run
+# The environments have no owner here. They stay, and the program still ends as it should.
+= closures that nothing releases do not stop a correct program at its end
+: main.t4
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ struct Pair:
++     call: Call
++     name: String
++
++ struct Row:
++     data: []u8
++     id: Int
++
++ func row(i: Int) -> Row
++ uses alloc, mem:
++     var data = core.make_u8(40)
++     data[0] = (i & 63) as u8
++     return Row(data: data, id: i)
++
++ func same<T>(v: consume T) -> T:
++     return v
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     return "a text of letters".copy()
++
++ func bind(v: consume String) -> Call
++ uses alloc, mem:
++     return fn(x: Int) -> Int uses alloc, mem:
++         return v.len + x
++
++ func use(i: Int, a: consume Row, b: consume Row) -> Int
++ uses alloc, mem:
++     let pair = Pair(call: bind(text(i) + "tail"), name: same<String>(text(i + 1)))
++     return pair.name.len - 17
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var bad = 0
++     for i in 0..<3000:
++         bad += use(i, same<Row>(row(i)), row(i + 1))
++     print("done\n")
++     return bad
+$ tetra run -O0 main.t4
+" done\n
+$ tetra run -O2 main.t4
+" done\n
+$ tetra run -O3 main.t4
+" done\n

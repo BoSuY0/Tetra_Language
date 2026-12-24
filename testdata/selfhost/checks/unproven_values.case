@@ -183,6 +183,155 @@ $ tetra run -O3 main.t4
 +     bad += check("by_returned_argument", by_returned_argument)
 +     return bad
 . run
+= a call replaces a value in the state of its caller
+. common
++
++ struct Row:
++     id: Int
++     user: String
++
++ struct State:
++     last: String
++     data: []u8
++     count: Int
++
++ struct Service:
++     last: String
++     names: []String
++     rows: []Row
++
++ struct Server:
++     service: Service
++     port: Int
++
++ struct Spot:
++     x: Int
++     y: Int
++
++ struct Peer:
++     at: ptr
++     key: [4]Int
++     spots: []Spot
++     names: []String
++
++ func note(state: inout State, i: Int) -> Int
++ uses alloc, mem:
++     state.last = word(i)
++     state.data = bytes(i)
++     state.count += 1
++     return state.last.len - 40
++
++ func perhaps(state: inout State, i: Int) -> Int
++ uses alloc, mem:
++     if i & 1 == 0:
++         state.last = word(i)
++         return 1
++     return 0
++
++ func serve(service: inout Service, name: borrow String, i: Int) -> Int
++ uses alloc, mem:
++     service.last = name.copy()
++     service.names[i & 1] = name.copy()
++     service.rows[i & 1] = Row(id: i, user: name.copy())
++     return service.last.len + service.rows[i & 1].user.len - 80
++
++ func names() -> []String
++ uses alloc, mem:
++     var all = core.collection_new<String>(2)
++     all[0] = word(0)
++     all[1] = word(1)
++     return all
++
++ func rows() -> []Row
++ uses alloc, mem:
++     var all = core.collection_new<Row>(2)
++     all[0] = Row(id: 0, user: word(0))
++     all[1] = Row(id: 1, user: word(1))
++     return all
++
++ func by_plain_state(i: Int) -> Int
++ uses alloc, mem, io:
++     var state = State(last: word(i), data: bytes(i), count: 0)
++     var bad = 0
++     for k in 0..<4:
++         bad += note(state, k)
++     stir()
++     return bad + state.count - 4 + state.last.len - 40 + state.data[0] as Int - 3
++
++ func by_text_of_the_program(i: Int) -> Int
++ uses alloc, mem, io:
++     var state = State(last: "", data: bytes(i), count: 0)
++     var bad = 0
++     for k in 0..<4:
++         bad += perhaps(state, i + k)
++         stir()
++     return bad - 2 + state.last.len - 40 + state.data[0] as Int - (i & 63)
++
++ func by_an_old_name(i: Int) -> Int
++ uses alloc, mem, io:
++     var state = State(last: word(i), data: bytes(i), count: 0)
++     var bad = 0
++     for k in 0..<4:
++         let old = state.last.copy()
++         bad += note(state, k)
++         stir()
++         bad += old.len - 40
++     return bad + state.last.len - 40
++
++ func by_managed_lists(i: Int) -> Int
++ uses alloc, mem, io:
++     var service = Service(last: "", names: names(), rows: rows())
++     var bad = 0
++     for k in 0..<4:
++         bad += serve(service, "a text of exactly forty characters, here", k)
++     stir()
++     return bad + service.last.len + service.names[1].len + service.rows[0].user.len - 120
++
++ func by_nested_state(i: Int) -> Int
++ uses alloc, mem, io:
++     let made = Service(last: "", names: names(), rows: rows())
++     var server = Server(service: made, port: i)
++     var bad = 0
++     for k in 0..<4:
++         bad += serve(server.service, "a text of exactly forty characters, here", k)
++     stir()
++     return bad + server.port - i + server.service.last.len - 40
++
++ func by_a_list_without_a_name(i: Int) -> Int
++ uses alloc, mem, io:
++     let list = names()
++     let service = Service(last: "", names: list, rows: rows())
++     stir()
++     return service.names[0].len + service.last.len + service.rows[1].user.len - 80
++
++ func peer(i: Int) -> Peer
++ uses alloc, mem:
++     let nil: ptr = 0
++     var spots = core.collection_new<Spot>(8)
++     spots[7] = Spot(x: i, y: 7)
++     return Peer(at: nil, key: [1, 2, 3, i], spots: spots, names: names())
++
++ func by_a_pointer_beside_a_list(i: Int) -> Int
++ uses alloc, mem, io:
++     var one = peer(i)
++     let first = one.spots[7].x + one.names[1].len - 40
++     one = peer(i + 1)
++     stir()
++     return first + one.spots[7].x - 2 * i - 1 + one.names[0].len - 40 + one.key[3] - i - 1
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("by_plain_state", by_plain_state)
++     bad += check("by_text_of_the_program", by_text_of_the_program)
++     bad += check("by_an_old_name", by_an_old_name)
++     bad += check("by_managed_lists", by_managed_lists)
++     bad += check("by_nested_state", by_nested_state)
++     bad += check("by_a_list_without_a_name", by_a_list_without_a_name)
++     bad += check("by_a_pointer_beside_a_list", by_a_pointer_beside_a_list)
++     return bad
+. run
 = values that one path hands on
 . common
 +

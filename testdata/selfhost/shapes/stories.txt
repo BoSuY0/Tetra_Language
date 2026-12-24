@@ -1256,3 +1256,72 @@ uses alloc, mem:
         n += weigh(w.first) - want(i) + weigh(w.second) - want(i + 1)
     stir()
     return n + weigh(v) - want(i)
+
+= state_replaced_in_a_loop
+struct $S_State:
+    value: $T
+    name: String
+    rows: []String
+    count: Int
+
+struct $S_Outer:
+    state: $S_State
+    turns: Int
+
+func $S_set(s: inout $S_State, i: Int) -> Int
+uses alloc, mem:
+    s.value = make(i)
+    s.name = pick(i) + ""
+    s.count += 1
+    return weigh(s.value) - want(i)
+
+func $S_turn(o: inout $S_Outer, i: Int) -> Int
+uses alloc, mem:
+    var n = $S_set(o.state, i)
+    if i & 1 == 0:
+        n += $S_set(o.state, i + 1)
+    o.state.rows[i & 1] = pick(i) + ""
+    o.turns += 1
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var rows = core.collection_new<String>(2)
+    rows[0] = pick(i) + ""
+    rows[1] = pick(i) + ""
+    var o = $S_Outer(state: $S_State(value: make(i), name: "", rows: rows, count: 0), turns: 0)
+    var n = 0
+    for k in 0..<9:
+        n += $S_turn(o, i + k)
+        stir()
+        let last = i + k + 1 - ((i + k) & 1)
+        n += weigh(o.state.value) - want(last) + text_mark(o.state.name) - want(last)
+        n += text_mark(o.state.rows[(i + k) & 1]) - want(i + k)
+    return n + o.turns - 9
+
+= state_replaced_beside_an_old_name
+struct $S_State:
+    value: $T
+    count: Int
+
+func $S_set(s: inout $S_State, i: Int) -> Int
+uses alloc, mem:
+    if i % 3 != 0:
+        s.value = make(i)
+    s.count = i
+    return s.count - i
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var s = $S_State(value: make(3 * i), count: 0)
+    var n = 0
+    var held = 3 * i
+    for k in 3 * i..<3 * i + 9:
+        let before = weigh(s.value)
+        n += $S_set(s, k)
+        stir()
+        n += before - want(held)
+        if k % 3 != 0:
+            held = k
+        n += weigh(s.value) - want(held)
+    return n

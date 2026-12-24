@@ -164,26 +164,37 @@ uses io:
 
 // Whether the owner of this record has no flag. A flag refuses a second use of
 // the whole value and lets a callee release what it consumes. Programs may use
-// a record twice if it has a pointer, a slice of plain records, a field with a
-// destructor or very many fields. Only the proof in opt.aggregates releases it.
+// a record twice if it has a field with a destructor or very many fields, or if
+// it has a pointer, a fixed array or a slice of plain records and no list that
+// owns its elements. Only the proof in opt.aggregates releases such a record.
 pub func unflagged(ty: Int) -> Bool
 uses io:
     if !sym.record(ty):
         return false
     let count = leaves(ty, 0)
-    return count > 64 || count > 0 && shared(ty, 0, false)
+    return count > 64 || count > 0 &&
+        (shared(ty, 0, false) || !slots.contains(ty, 0) && reusable(ty, 0))
 
 func shared(ty: Int, depth: Int, arrays: Bool) -> Bool
 uses io:
     if sym.integer(ty):
         return false
-    if named_elsewhere(ty) || sym.inline_items(ty) || gen.destructor(ty) != 0 ||
-       sym.fixed(ty) && (arrays || !slots.managed(ty)):
+    if gen.destructor(ty) != 0 || arrays && (sym.fixed(ty) || reusable(ty, 32)):
         return true
     if !sym.record(ty) || depth > 32:
         return false
     for i in 0..<sym.size(ty - 32):
         if shared(sym.argtype(ty - 32, i), depth + 1, arrays):
+            return true
+    return false
+
+func reusable(ty: Int, depth: Int) -> Bool:
+    if named_elsewhere(ty) || sym.inline_items(ty) || sym.fixed(ty) && !slots.managed(ty):
+        return true
+    if !sym.record(ty) || depth > 31:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if reusable(sym.argtype(ty - 32, i), depth + 1):
             return true
     return false
 

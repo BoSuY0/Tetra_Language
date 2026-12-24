@@ -268,12 +268,13 @@ pub func region_scope(head: Int) -> Bool:
     regional = region_mark != 0 && lifetime.region_scope(head)
     return regional
 
-// Nobody releases this environment of a function. The end of an arena takes it back.
+// The environment of a function on the heap. Some of them lose their owner, or never had
+// one: the end of the region around it takes it back.
 func captured(i: Int) -> Bool:
-    return ir.op(i) == ir.ENCLOSE && ir.aux(i) == 1
+    return ir.op(i) == ir.ENCLOSE && (ir.aux(i) == 2 || ir.aux(i) == 1 && arena_used)
 
 pub func site(i: Int) -> Bool:
-    implicit = extended_id != 0 && (lifetime.extended(i) || arena_used && captured(i))
+    implicit = extended_id != 0 && (lifetime.extended(i) || captured(i))
     // The function that owns internal bytes can live longer than a region.
     lasting = arena_used && ir.op(i) == ir.NEW && i + 1 < ir.pc() &&
         ir.arg(i + 1) == ir.INTERNAL_BYTES &&
@@ -421,7 +422,7 @@ uses io:
             nested = nested || lifetime.region_scope(i)
         if !extended && !scoped && lifetime.extended(i):
             extended = true
-        captures = captures || captured(i)
+        captures = captures || tag == ir.ENCLOSE && ir.aux(i) == 1
         // A raw pointer can escape every frame. Its allocation belongs to
         // the outer process scope unless a narrower scope pops it first.
         if tag == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES &&
@@ -482,7 +483,7 @@ uses io:
         i += 1
     // Execution records require aligned payloads even without an explicit
     // drop. The generic bump allocator guarantees only word alignment.
-    extended = extended || captures && arena_used
+    extended = extended || closures || captures && arena_used
     if extended && host.standalone_linux() && !host.legacy():
         pooled = true
         released = true

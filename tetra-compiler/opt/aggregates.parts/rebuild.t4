@@ -115,13 +115,16 @@ uses io:
     if r == 0 || !words_of(ty):
         return 0
     set_births[r] += word_count
-    var j = i
-    while j < subject_limit:
-        if ir.op(j) >= ir.JUMP && ir.op(j) <= ir.TRUE && ir.arg(j) <= i:
-            set_looped[r] = 1u8
-            return r
-        j += 1
+    if repeats(i):
+        set_looped[r] = 1u8
     return r
+
+// Whether a later branch leads back to this instruction or before it.
+func repeats(i: Int) -> Bool:
+    for j in i..<subject_limit:
+        if ir.op(j) >= ir.JUMP && ir.op(j) <= ir.TRUE && ir.arg(j) <= i:
+            return true
+    return false
 
 // The releases that are still in the code must not share a value with a cell.
 func manageable(r: Int) -> Bool
@@ -426,6 +429,8 @@ uses io:
         paused = false
     copy_step(i)
     filled = top
+    if lends0 && repeats(i):
+        replaced_loans(i)
     if known_words >= 0:
         for n in 0..<lent_count:
             if managed(lent_set[n]) != 0:
@@ -494,6 +499,19 @@ func add_known(i: Int) -> Int:
     return root_count
 
 var argument_count: Int
+
+// The callee can have put a new value into an inout argument. End the old one
+// before the new one needs its cell.
+func replaced_loans(i: Int) -> Int
+uses io:
+    for n in 0..<lent_count:
+        let r = managed(lent_set[n])
+        var first = r != 0
+        for k in 0..<n:
+            first = first && managed(lent_set[k]) != r
+        if first:
+            sweep(r, column.load(lives, i + 1), 0)
+    return lent_count
 
 func collect_loan(n: Int) -> Int
 uses io:

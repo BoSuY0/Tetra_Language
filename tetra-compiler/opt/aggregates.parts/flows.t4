@@ -534,8 +534,10 @@ uses io:
     if detail == ir.INTERNAL_BYTES:
         return top
     if retirement(i):
-        let kind = kind_at(0)
-        if kind & SLOT != 0 || set_at(0) != 0:
+        // A value that became an element has left its cell. The collection ends it.
+        let element = ir.op(i - 1) == ir.COLLECTION &&
+            (ir.arg(i - 1) == ir.CELL || ir.arg(i - 1) == ir.LIVE_CELL)
+        if kind_at(0) & SLOT != 0 || set_at(0) != 0 && !element:
             mark_set(argument_set(0), OPAQUE)
         take_off(1)
         return push(0, 0, 0)
@@ -621,6 +623,21 @@ func touch(n: Int) -> Int:
             mark_set(set_at(d), USED)
     return n
 
+// The release of a collection keeps the address of its slot while it walks over
+// the elements. No cell can hold such a collection, and an element has left them.
+func walks(i: Int) -> Bool:
+    let slot = ir.arg(i)
+    for j in i + 1..<subject_limit - 1:
+        let op = ir.op(j)
+        if ir.arg(j) == slot && (op == ir.LOCAL || op == ir.SAVE || op == ir.REF):
+            if op != ir.LOCAL:
+                return false
+            if ir.op(j + 1) == ir.COLLECTION && ir.arg(j + 1) == ir.RETIRE:
+                return true
+            if ir.op(j + 1) != ir.DEREF:
+                return false
+    return false
+
 func step(i: Int) -> Int
 uses io:
     let op = ir.op(i)
@@ -653,6 +670,9 @@ uses io:
             mark_set(set_at(0), MISSED)
         if ir.aux(i) == ir.DISARM:
             part_moved(i)
+        if kind_at(0) & SLOT != 0 && walks(i):
+            column.write(slot_kind, key, names_of(key) | ALIEN)
+            return take_off(1)
         assign(ir.arg(i), 0)
         return take_off(1)
     if op == ir.REF:

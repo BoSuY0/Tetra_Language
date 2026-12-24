@@ -358,7 +358,9 @@ uses io:
        sym.record(ty) && leaves(ty, 0) > 0 && slots.contains(ty, 0):
         if parameter:
             return sym.mode(sym.current(), id - 65537) == 3
-        return views.private_result() && sym.origin(id) == 0 && sym.view(id) == 0
+        // The release of a record leaves program text in its String fields alone.
+        return (views.private_result() || sym.record(ty) && views.private_text()) &&
+            sym.origin(id) == 0 && sym.view(id) == 0
     if views.environment(id) && (sym.callable(ty) ||
        sym.record(ty) && !sym.carries_view(ty, 0) && leaves(ty, 0) > 0):
         // The caller still owns a callback of its argument in a new record.
