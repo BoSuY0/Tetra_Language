@@ -16,7 +16,7 @@ if [[ -n ${TETRA_DRIVER_PORTFOLIO:-} ]]; then
     os_project=$TETRA_DRIVER_PORTFOLIO/tetra-os-mini
     driver_project=$TETRA_DRIVER_PORTFOLIO/tetra-linux-drv
 fi
-work_base=${TETRA_DRIVER_WORK_BASE:-"$repo/.cache"}
+work_base=${TETRA_DRIVER_WORK_BASE:-"${TMPDIR:-$repo/.cache}"}
 mode=all
 case "${1:-}" in
     "") ;;

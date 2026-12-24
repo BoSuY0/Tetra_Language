@@ -4,8 +4,9 @@ set -euo pipefail
 umask 077
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 tests="$root/packages/tetra-surface/tests"
-mkdir -p "$root/.cache"
-work="$(mktemp -d "$root/.cache/surface-hosted-wayland-XXXXXXXX")"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
+work="$(mktemp -d "$base/surface-hosted-wayland-XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -m 700 "$work/run"
 

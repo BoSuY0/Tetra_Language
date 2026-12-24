@@ -2,7 +2,7 @@ module main
 
 // A recorded pass is reusable only for equal inputs. Unknown means run.
 // RULES changes whenever the core runs or judges tests in another way.
-const RULES: String = "tetra.verify.rules.v3"
+const RULES: String = "tetra.verify.rules.v4"
 
 var host_key: Int
 var tool_note: Int

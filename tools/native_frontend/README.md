@@ -9,11 +9,12 @@ explicit `compare lower` command also runs a trusted compiler to build
 TSIR for fixed inputs. There is no Go, shell or Node child. The driver
 requires procfs, the loader and libc.
 Use a fresh, private working directory for **each** run. The driver is
-not a sandbox.
+not a sandbox. The directory below lies in memory, so copy the evidence of a
+failure to the disk.
 
 ```sh
 set -eu
-work=$(mktemp -d "$PWD/.cache/frontend-XXXXXXXX")
+work=$(mktemp -d /dev/shm/tetra-frontend-XXXXXXXX)
 env PATH='' "$compiler" build -I tetra-compiler -I . \
   tools/native_frontend/main.t4 -o "$work/driver"
 env PATH='' "$work/driver" audit

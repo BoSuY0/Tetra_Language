@@ -13,6 +13,7 @@ import runtime.clock as clock
 import runtime.files as files
 import runtime.generated as generated
 import runtime.process as process
+import runtime.stream as stream
 
 func build(cache: Bool, status: Int) -> Int
 uses io, link:
@@ -154,7 +155,10 @@ uses io, link:
     proc.close_stdout(child)
     proc.close_stderr(child)
     if result.code != 0:
-        t.require(result.code == 1 && t.occurrences(err, "concurrent") == 1, "wrong race error")
+        let lost = result.code == 1 && t.occurrences(err, "concurrent") == 1
+        if !lost:
+            stream.write(2, str.text(err))
+        t.require(lost, "wrong race error")
     return result.code
 
 func race() -> Int

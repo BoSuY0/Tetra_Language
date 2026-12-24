@@ -5,9 +5,10 @@ umask 077
 ulimit -c 0
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 package="$root/packages/tetra-surface"
-mkdir -p "$root/.cache"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
 # Niri's IPC socket must fit in a Unix socket address.
-work="$(mktemp -d "$root/.cache/sl-XXXXXXXX")"
+work="$(mktemp -d "$base/sl-XXXXXXXX")"
 trap 'cd "$root"; rm -rf -- "$work"' EXIT
 mkdir -m 700 "$work/run" "$work/tmp"
 

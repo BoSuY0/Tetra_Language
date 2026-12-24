@@ -214,7 +214,10 @@ uses io:
             if output != 0 && stat_at(-100, output) && file_bytes() > 67108864i64:
                 state = TOO_LONG
                 break
-            ready(signals, -1, -1, 200)
+            if memory_over():
+                state = MOVED
+                break
+            ready(signals, -1, -1, 100)
             while next_signal(signals) != 0:
                 got = 0
             continue

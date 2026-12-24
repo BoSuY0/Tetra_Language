@@ -13,9 +13,10 @@ bash scripts/dev/verify run ./tools/scriptstest/structure/TestName    # a legacy
 bash scripts/dev/verify show last --failures         # the complete output of the failures
 ```
 
-A run prints one line per test, then the count, the time and the changed files that no test of
-the run reached. A failure appears at once with the end of its output. The complete logs stay on
-disk. A test is skipped only if a recorded pass has equal inputs, and the answer says so.
+A run prints one line per test, then the count, the time, what it wrote to the disk and the changed
+files that no test of the run reached. A failure appears at once with the end of its output. The
+complete logs stay on disk. A test is skipped only if a recorded pass has equal inputs, and the
+answer says so.
 
 | Exit status | Meaning |
 |---|---|
@@ -43,9 +44,10 @@ disk. A test is skipped only if a recorded pass has equal inputs, and the answer
 - `--no-wait` returns at once, and `run --run=RUN` waits for that run. Equal requests on equal
   files share one run. A failure that nobody waited for is shown before your next answer, until
   `show RUN` reads it. `TETRA_VERIFY_SUBSCRIBER` names the reader; the default is the checkout.
-- `show RUN` prints results, times, processor time and peak memory. `history TEST` lists all
-  outcomes of a test. `rank` orders tests by failures found per minute. `reuse` reports what the
-  proofs saved. `images` and `clean` show and remove retained copies.
+- `show RUN` prints results, times, processor time, peak memory and written bytes. `history TEST`
+  lists all outcomes of a test. `rank` orders tests by failures found per minute and then names the
+  tests that write most to the disk. `reuse` reports what the proofs saved. `images` and `clean`
+  show and remove retained copies.
 - `repro RUN [TEST]` repeats recorded failures on their recorded files, even after a fix.
 - `bisect TEST GOOD [BAD]` finds the first failing commit, or the first failing run if you pass
   run IDs. Every step is a fresh run.
@@ -88,6 +90,7 @@ follow with four spaces. Fields can repeat. `family NAME` holds shared fields fo
 | `book NAME` | a book of cases, `testdata/selfhost/checks/NAME.case` |
 | `command NAME` | any other program: its exit status and its evidence decide |
 | `aside PATH REASON` | a file that looks like a test but is none |
+| `writes SELECTOR MIB` | a run of exactly this selector fails above this amount of written data |
 
 A suite starts as `PROGRAM COMPILER PRIVATE_DIRECTORY [ARGUMENTS]` with an empty environment and an
 empty `PATH`. It must print exactly its `pass` records as `PASS TEXT` lines in the listed order.
@@ -107,6 +110,8 @@ memory evidence, stay in the frozen `scripts/ci/verify`. They are not ported.
 | `env NAME=VALUE`, `inherit NAME` | the environment beyond the defaults |
 | `exit` | the expected exit status |
 | `limit`, `cost` | time limit and first estimate in seconds |
+| `writes` | MiB that the test may write to the disk in each repeat |
+| `disk REASON` | the private directory must lie on a real disk, not in memory |
 | `inputs` | the only files that the test may see; the default is the whole copy |
 | `place SOURCE [TARGET]` | copy a file into the private directory and run there |
 | `private [DIRECTORY]` | run in the private directory |
@@ -122,9 +127,10 @@ memory evidence, stay in the frozen `scripts/ci/verify`. They are not ported.
 | `covers` | files that belong to the test although nothing imports them |
 | `link`, `opt`, `outside` | libraries, build flags, and a compiler path outside the copy |
 
-`{tetra}`, `{seed}`, `{work}`, `{checkout}`, `{home}`, `{name}` and `{program:FILE.t4}` stand for
-the compiler under test, the trusted seed, the private directory, the checkout, the home
-directory, the row name and a program built from that file.
+`{tetra}`, `{seed}`, `{work}`, `{disk}`, `{checkout}`, `{home}`, `{name}` and `{program:FILE.t4}`
+stand for the compiler under test, the trusted seed, the private directory, the checkout, the home
+directory, the row name and a program built from that file. `{disk}` is a second private directory
+that is always on a disk.
 
 ### Add a test
 
@@ -144,24 +150,60 @@ says so first.
 1. **Copy.** The core hashes changed files and stores each content once below
    `~/.cache/tetra/verify`. The list of paths and hashes is the image of the run. Edits in the
    checkout cannot reach a running test. Without `--graph-inputs` the image leaves out the
-   generated code indexes.
+   generated code indexes. All checkouts share one pool of copies in `v/`. The core changes a copy
+   in place, because a new one costs the disk about 200 MB of metadata. While a test uses a copy,
+   a mark says that its state is unknown. After a kill, a restart or damage by a test the next user
+   compares every file and repairs the changed ones.
 2. **Build.** Seed, stage 1 and stage 2 build the compiler from the image, as `selfhost.sh` does.
-   Equal sources reuse the earlier compiler, and equal inputs reuse a built test program.
+   Equal sources reuse the earlier compiler, and equal inputs reuse a built test program. Builds run
+   in memory, and only the finished file goes to the disk, with its checksum.
 3. **Skip.** A pass proves a later test in three ways: equal inputs (N1), no change in what the
    passing test read (N2), or changed sources that gave the same compiler and programs (N3).
    Rows, tools, the kernel release, the tier and host files that the test read belong to the
    inputs. An unknown answer means that the test runs. `rules.entries` enables the rules. An audit
    that finds a failure behind a proof switches that rule off until a person deletes the mark.
 4. **Run.** Every worker owns a copy with the declared inputs only. At most 8 tests run at once on
-   the machine, over all checkouts. The longest test starts first. The core records which files a
+   the machine, over all checkouts. The private directory of a test lies in memory, see below. The
+   longest test starts first. The core records which files a
    test opened, listed or missed. A test that changes its own input does not pass. A timeout stops
    the whole process group, and processes that a test leaves behind are stopped and reported.
-5. **Record.** Results are on disk before they are printed. Locks belong to the kernel, so a
+5. **Record.** Results are on disk before they are printed. Tests that end within one second share
+   one write. Locks belong to the kernel, so a
    killed core leaves nothing to repair: its run is `incomplete` and never counts as a pass.
 
 A failure is reported as new, known or unstable, with the run that shows it and the changed files
 that the test read. Images of the newest pass and failure of the last four users stay for `repro`,
 `--own` and `bisect`. Other images leave after 24 newer ones, or when less than 60 GiB are free.
+
+### Memory instead of the disk
+
+The compiler writes every output with `fsync`, so the short-lived files of tests would all reach the
+disk. The private directory of a test is therefore `/dev/shm/tetra-verify-UID/N/w`.
+
+- All runs of all checkouts share half of the memory that is available above 3 GiB. A test reserves
+  256 MiB, or what it needed last time. Without room it works on the disk.
+- Ten times per second the core looks whether a test outgrows its reservation. If no more memory is
+  free, the core discards the attempt, says so, and starts the test again on the disk. It does the
+  same if the file system in memory was full, and after a failure if less than 512 MiB of it were
+  free or the output says `No space left on device`. The discarded attempt never decides.
+- A deleted file counts while a process holds it open, if the user manager gives the test a control
+  group. A deleted file that is only mapped does not count.
+- A row that needs `fsync`, reflinks or another property of a real file system says `disk REASON`.
+- A failed test keeps its directory: the core copies it to the record of the run on the disk. It
+  says how many entries it could not copy, for example below 64 nested directories.
+- The kernel frees the lock of a killed run. A janitor process, the end of every run and the start
+  of the next one remove directories without a lock.
+
+`TETRA_VERIFY_RAM` names another tmpfs directory with mode 0700, or is `off`. `TETRA_VERIFY_RAM_MIB`
+lowers the common budget. If the store itself lies in memory, tests work in the store, unless
+`TETRA_VERIFY_RAM` names a directory.
+
+The written bytes are those that the processes handed to a disk, before compression. A short-lived
+file may count although it never arrives. The kernel does not bill the metadata of btrfs to a
+process, so the core adds 16 KiB for each file that it changes in a copy of the checkout. The
+limits of `writes` ignore this part and what the core wrote before the test began, for example a
+new compiler, because both depend on earlier runs. They also do not apply when a test had to use
+the disk for lack of memory.
 
 Below 8 GiB of free disk space or 2 GiB of available memory no run starts.
 `TETRA_VERIFY_FREE_DISK_GIB` and `TETRA_VERIFY_FREE_MEMORY_GIB` replace these limits.

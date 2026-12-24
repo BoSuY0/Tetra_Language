@@ -119,7 +119,6 @@ uses io, link:
     let top = s.join(id, "    version \"0.1.0\"\n    entry \"src/main.t4\"\n", 0)
     let body = s.join(top, "    sources:\n        src\n    targets:\n        linux-x64\n", 0)
     t.write("project/Capsule.t4", body)
-    t.enter(t.root())
     standalone(exe, false)
     standalone(exe, true)
     let signature = s.literal("func bytes(n: Int) -> []u8 uses alloc, mem:\n")
@@ -142,6 +141,8 @@ uses io, link:
         t.occurrences(summary, "standard: ") == 1 &&
         t.occurrences(summary, "toolchain: ") == 1 &&
         t.occurrences(summary, "templates: ") == 1, "asset or pin check incomplete")
+    // The command builds below its working directory and finds the checkout by its own path.
+    t.enter(t.root())
     smoke(false)
     smoke(true)
     print("PASS catalog, pins and 140 live Linux smoke cases\n")

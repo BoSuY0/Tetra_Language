@@ -1,0 +1,124 @@
+# scripts/dev/bootstrap.sh builds in memory, writes only a changed launcher and survives a stop.
+( session
+: setup
++ export PATH=$1/fake:/usr/bin HOME=$1 XDG_CACHE_HOME=$1/cache TETRA_BOOTSTRAP_RAM=$1/ram
++ mkdir -p $1/repo/scripts/dev $1/repo/testdata/selfhost $1/ram $1/fake
++ cd $2
++ cp -r --parents --reflink=auto tetra-compiler lib examples/cli/smoke/basic $1/repo
++ cp scripts/dev/bootstrap.sh scripts/dev/selfhost.sh $1/repo/scripts/dev
++ cp testdata/selfhost/recursive.t4 $1/repo/testdata/selfhost
++ for index in library standard toolchain; do
++     cat tetra-compiler/runtime/$index.index
++     echo
++ done | sed 's/^+//' | sort -u | while read -r name; do
++     [ -f "$name" ] && echo "$name"
++ done | xargs -d '\n' cp --parents --reflink=auto -t $1/repo
++ cd $1/repo
++ boot() { bash scripts/dev/bootstrap.sh 2>&1; }
++ short() { grep -oE '^(Built|Unchanged): \./.*|starting again.*' || true; }
++ state() { stat -c '%i %z' tetra t; }
++ left() { find $1/ram .cache . -maxdepth 1 -name '*tetra-*.*' -o -maxdepth 1 -name '.tetra-*'; }
++ fake() { cat >$1/fake/$2; chmod 755 $1/fake/$2; }
+)
+= equal launchers stay, and only a different one is written
+. session
+: run
++ . ./setup
++ boot | short
++ state >$1/first
++ boot | short
++ state | cmp - $1/first && echo "nothing written"
++ echo older >>t
++ boot | short
++ state | head -1 | cmp - <(head -1 $1/first) && echo "tetra stays"
++ cmp tetra t && echo "t is repaired"
++ left $1
++ ls -A .cache | wc -l
+$ /usr/bin/bash run {dir} @/.
+T Built: ./tetra ./t
+T Unchanged: ./tetra ./t
+T nothing written
+T Built: ./tetra ./t
+T tetra stays
+T t is repaired
+T 0
+- tetra-
+
+= a killed bootstrap leaves the launchers, and the next one removes its files
+. session
+: run
++ . ./setup
++ printf '#!/usr/bin/bash\necho old\n' >tetra
++ chmod 755 tetra
++ cp tetra t
++ # The third comparison of the build is late enough for a full directory in memory.
++ printf '#!/usr/bin/bash\n[ -f %s/hold ] && { echo x >%s/held; exec sleep 60; }\n' $1 $1 >f
++ echo 'exec /usr/bin/cmp "$@"' >>f
++ fake $1 cmp <f
++ for signal in TERM KILL; do
++     touch $1/hold
++     rm -f $1/held
++     setsid bash scripts/dev/bootstrap.sh >$1/log 2>&1 &
++     pid=$!
++     for i in {1..600}; do [ -f $1/held ] && break; sleep 0.1; done
++     du -sm $1/ram | awk '$1 > 20 { print "stages in memory" }'
++     kill -$signal -$pid
++     wait $pid 2>/dev/null
++     echo "$signal $?"
++     ./tetra
++     ./t
++     ls $1/ram | wc -l
++ done
++ rm $1/hold
++ boot | short
++ cmp tetra t && ./tetra version >/dev/null && echo installed
++ left $1
+$ /usr/bin/bash run {dir} @/.
+T stages in memory
+T TERM 143
+T old
+T old
+T 0
+T stages in memory
+T KILL 137
+T old
+T old
+T 1
+T Built: ./tetra ./t
+T installed
+- tetra-
+
+= without room in memory the same steps run on the disk
+. session
+: run
++ . ./setup
++ fake $1 df <<'X'
++ #!/usr/bin/bash
++ # The first question finds room, later ones do not.
++ n=99999999
++ [ -f $HOME/asked ] && n=1000
++ [ -f $HOME/late ] && touch $HOME/asked
++ printf 'head\ntmpfs 9 9 %s 1%% /\n' $n
++ X
++ fake $1 gzip <<'X'
++ #!/usr/bin/bash
++ case ${!#} in $HOME/ram/*) echo "no space left" >&2; exit 1 ;; esac
++ echo "on the disk" >&2
++ exec /usr/bin/gzip "$@"
++ X
++ touch $1/late
++ bash scripts/dev/bootstrap.sh 2>&1 | grep -E 'no space|starting|on the disk$|^Built: \./'
++ rm $1/late
++ boot | grep -E 'no space|starting|on the disk$|^Unchanged'
++ rm $1/asked
++ TETRA_BOOTSTRAP_RAM=off boot | grep -E 'no space|starting|on the disk$|^Unchanged'
++ left $1
+$ /usr/bin/bash run {dir} @/.
+T no space left
+T starting again on the disk
+T on the disk
+T Built: ./tetra ./t
+T on the disk
+T Unchanged: ./tetra ./t
+T on the disk
+T Unchanged: ./tetra ./t

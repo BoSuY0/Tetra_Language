@@ -1,0 +1,420 @@
+# What a run writes to the disk: private directories in memory, their budget, the way to the
+# disk, and the cleaning after a kill. The store of these runs needs a real disk.
+( checkout
+: repo/tools/native_verify/rules.entries
++ N1 enforce
++ N2 enforce
++ N3 enforce
+: repo/input.txt
++ good
+: repo/other.txt
++ other
+: repo/tools/native_verify/tests.entries
++ writes group:small 1
++ writes group:heavy 1
++ writes group:within 1
++
++ family bash
++     bare
++
++ command where
++     as bash
++     groups small
++     run /usr/bin/bash where.sh {work}
++     evidence /
++
++ command real
++     as bash
++     disk this test looks at its file system
++     run /usr/bin/bash where.sh {work}
++     evidence /
++
++ command large
++     as bash
++     run /usr/bin/bash large.sh {work} {home}
++     evidence complete
++
++ command holds
++     as bash
++     run /usr/bin/bash holds.sh {work} {home}/go
++
++ command long
++     as bash
++     limit 30
++     run /usr/bin/bash long.sh {work} {home}
++
++ command breaks
++     as bash
++     run /usr/bin/bash breaks.sh {work}
++
++ command heavy
++     as bash
++     groups heavy
++     run /usr/bin/bash heavy.sh {home}/heavy
++
++ command limited
++     as bash
++     writes 1
++     run /usr/bin/bash heavy.sh {home}/limited
++
++ command within
++     as bash
++     groups within
++     writes 1
++     run /usr/bin/bash heavy.sh {home}/within 600000
++
++ command hidden
++     as bash
++     run /usr/bin/bash hidden.sh {work} {home}
++
++ command wants
++     as bash
++     run /usr/bin/bash wants.sh {work} {home}/go 300M
++
++ command demands
++     as bash
++     run /usr/bin/bash wants.sh {work} {home}/repo 3000M
++
++ command reads
++     as bash
++     run /usr/bin/bash reads.sh
++     evidence good
++
++ command damages
++     as bash
++     run /usr/bin/bash damages.sh
+: repo/where.sh
++ mkdir -p $1/deep/er
++ echo x >$1/deep/er/file
++ echo $1
+: repo/large.sh
++ echo start >>$2/starts
++ fallocate -l 400M $1/big
++ sleep 0.6
++ echo complete
+: repo/holds.sh
++ echo x >$1/file
++ while ! [ -e $2 ]; do sleep 0.05; done
+: repo/long.sh
++ echo x >$1/file
++ touch $2/running
++ sleep 20
+: repo/breaks.sh
++ echo evidence >$1/left.txt
++ truncate -s 1T $1/holes
++ mkdir $1/sub
++ ln -s ../left.txt $1/sub/link
++ mkdir -p $1/closed/in $1/$(printf 'd/%.0s' {1..70})
++ echo hidden evidence >$1/closed/in/file
++ chmod 000 $1/closed
++ exit 1
+: repo/heavy.sh
++ head -c ${2:-3000000} /dev/urandom >$1
+: repo/hidden.sh
++ echo start >>$2/starts
++ exec 3>$1/x
++ rm $1/x
++ fallocate -l 600M /dev/fd/3
++ sleep 1
+: repo/wants.sh
++ echo x >$1/file
++ while ! [ -e $2 ]; do sleep 0.05; done
++ fallocate -l $3 $1/big || { rm -f $1/big; exit 1; }
+: repo/reads.sh
++ cat input.txt
+: repo/damages.sh
++ echo bad >input.txt
++ rm other.txt
++ mkdir other.txt extra
++ echo x >extra/file
+: setup.sh
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ ram=$(mktemp -d /dev/shm/tetra-verify-test.XXXXXX)
++ trap 'rm -rf -- "$ram"' EXIT
++ export TETRA_VERIFY_RAM=$ram TETRA_VERIFY_RAM_MIB=450
++ left() { find $ram -mindepth 1 -type d | wc -l; }
+)
+= a private directory lies in memory, and a row can ask for the disk
+. checkout
+: session
++ . ./setup.sh
++ $verify run where
++ $verify run real
++ cat store/runs/*/0.out | sed "s,$ram,RAM,; s,$2,DIR,"
++ echo "left $(left)"
++ TETRA_VERIFY_RAM=off $verify run where --fresh
++ $verify show last
++ tail -n 1 $(ls -d store/runs/* | tail -1)/0.out | grep -c "^$2/store"
+$ /usr/bin/bash session {verify} {dir}
+T ok      where
+T ok      real
+T RAM/1/w
+T DIR/store/
+T left 0
+T ok      where
+T on the disk for lack of memory
+T 1
+= a test that outgrows the memory runs again on the disk and stays there
+. checkout
+: session
++ . ./setup.sh
++ $verify run large 2>&1
++ echo "starts $(wc -l <starts)"
++ $verify run large --fresh 2>&1
++ echo "starts $(wc -l <starts)"
++ $verify show last
++ TETRA_VERIFY_RAM_MIB=2000 $verify run large --fresh 2>&1
++ echo "starts $(wc -l <starts)"
++ $verify show last
++ echo "left $(left)"
+$ /usr/bin/bash session {verify} {dir}
+n 1 starts again on the disk
+T ok      large
+T starts 2
+T ok      large
+T starts 3
+T on the disk for lack of memory
+T ok      large
+T starts 4
+T 400 MiB of files in memory
+T left 0
+= a deleted file that a test holds open counts too
+. checkout
+: session
++ . ./setup.sh
++ $verify run hidden 2>&1
++ echo "starts $(wc -l <starts)"
++ $verify show last
+$ /usr/bin/bash session {verify} {dir}
+n 1 needs more memory for its files than is free; it starts again on the disk
+T ok      hidden
+T starts 2
+T on the disk for lack of memory
+= all runs share one budget
+. checkout
+: session
++ . ./setup.sh
++ cp -r repo second
++ $verify run holds >first &
++ until [ -e $ram/1/w/file ]; do sleep 0.02; done
++ $1 $2/store $2/second run where
++ $1 $2/store $2/second show last
++ touch go
++ wait
++ cat first
++ $verify run where --fresh
++ $verify show last | grep -c "lack of memory"
++ echo "left $(left)"
+$ /usr/bin/bash session {verify} {dir}
+T ok      where
+T on the disk for lack of memory
+T ok      holds
+T ok      where
+T 0
+T left 0
+= a killed run leaves nothing in memory
+. checkout
+: session
++ . ./setup.sh
++ for victims in engine front "front engine"; do
++     $verify run long >/dev/null 2>&1 &
++     front=$!
++     until [ -e running ]; do sleep 0.02; done
++     echo "before $(ls $ram/*/w/file | wc -l)"
++     for pid in $(pgrep -P $front); do
++         pgrep -P $pid >/dev/null && engine=$pid
++     done
++     for victim in $victims; do kill -9 ${!victim}; done
++     for i in {1..100}; do [ $(left) = 0 ] && break; sleep 0.05; done
++     echo "without $victims: left $(left)"
++     rm running
++ done
++ $verify run long >/dev/null 2>&1 &
++ until [ -e running ]; do sleep 0.02; done
++ pkill -9 -f "^$verify"
++ sleep 0.3
++ echo "without a janitor: left $(($(left) > 0))"
++ $verify run where
++ echo "after the next run: left $(left)"
+$ /usr/bin/bash session {verify} {dir}
+T before 1
+T without engine: left 0
+T without front: left 0
+T before 1
+T without front engine: left 0
+T without a janitor: left 1
+T ok      where
+T after the next run: left 0
+= a killed run leaves no private directory on the disk
+. checkout
+: session
++ . ./setup.sh
++ export TETRA_VERIFY_RAM=off
++ places() { ls -d store/????????/*/[wd]? 2>/dev/null | wc -l; }
++ $verify run long >/dev/null 2>&1 &
++ until [ -e running ]; do sleep 0.02; done
++ echo "before $(places)"
++ front=$!
++ for pid in $(pgrep -P $front); do
++     pgrep -P $pid >/dev/null && engine=$pid
++ done
++ kill -9 $engine $front
++ for i in {1..100}; do [ $(places) = 0 ] && break; sleep 0.05; done
++ echo "with a janitor: left $(places)"
++ rm running
++ $verify run long >/dev/null 2>&1 &
++ until [ -e running ]; do sleep 0.02; done
++ pkill -9 -f "^$verify"
++ sleep 0.3
++ echo "without a janitor: left $(places)"
++ $verify run where
++ echo "after the next run: left $(places)"
+$ /usr/bin/bash session {verify} {dir}
+T before 1
+T with a janitor: left 0
+T without a janitor: left 1
+T ok      where
+T after the next run: left 0
+= a failed test keeps its directory on the disk
+. checkout
+: session
++ . ./setup.sh
++ $verify run breaks 2>&1
++ cd store/runs/*/0.work
++ cat sub/link
++ stat -c "mode %a" closed
++ chmod 700 closed
++ cat closed/in/file
++ stat -c "size %s" holes
++ echo "blocks $(($(stat -c %b holes) < 100))"
++ rm -r d
++ echo "left $(left)"
+$ /usr/bin/bash session {verify} {dir}
+T note: 1 files or directories could not be copied to 
+T FAIL    breaks
+T evidence
+T mode 0
+T hidden evidence
+T size 1099511627776
+T blocks 1
+T left 0
+= the written bytes are recorded and limited
+. checkout
+: session
++ . ./setup.sh
++ $verify run group:small
++ $verify run group:small --fresh | sed -n 's/.*, wrote /second run: /p'
++ $verify run heavy --jsonl
++ $verify show last | grep '^pass'
++ $verify run limited
++ $verify run group:heavy --fresh
++ echo "status $?"
++ $verify show last --failures
++ $verify rank | sed -n "/^written/,\$p"
+$ /usr/bin/bash session {verify} {dir}
+^ 1 passed in [0-9.]+ s, wrote [0-2]\.[0-9] MB
+^ second run: 0\.[01] MB
+^ "written_kib":29[0-9][0-9],
+^ pass  heavy .*, wrote 3\.[0-9] MB
+^ FAIL    limited .*wrote [2-9] MiB to the disk; its limit is 1 MiB
+^ FAIL    group:heavy .*[2-9] MiB written to the disk; the limit is 1 MiB
+T status 1
+T fail  group:heavy
+T written per run
+^ 3\.0 MB  0 MiB  (heavy|limited)
+= a limit of written data applies to each repeat
+. checkout
+: session
++ . ./setup.sh
++ $verify run within --repeat=3
++ $verify run group:within --fresh --repeat=3
+$ /usr/bin/bash session {verify} {dir}
+^ ok      within .*
+^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
+^ ok      within .*
+^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
+= a damaged or abandoned copy is repaired without a new one
+. checkout
+: session
++ . ./setup.sh
++ $verify run reads
++ $verify run damages
++ ls store/v/0/other.txt
++ $verify run reads --fresh
++ $verify show last | sed -n 's/, .*wrote / wrote /p'
++ ls -A store/v/0 | tr '\n' ' '
++ $verify run long >/dev/null 2>&1 &
++ until [ -e running ]; do sleep 0.02; done
++ echo bad >store/v/0/input.txt
++ rm -r store/v/0/tools
++ pkill -9 -f "^$verify"
++ $verify run reads --fresh
++ $verify run where --fresh
++ echo "copies $(ls -d store/v/*/ | wc -l)"
+$ /usr/bin/bash session {verify} {dir}
+T ok      reads
+T FAIL    damages
+T changed its input
+T ok      reads
+^ pass  reads  [^\n]* wrote 0\.[0-9] MB
+T breaks.sh damages.sh heavy.sh hidden.sh holds.sh input.txt large.sh long.sh other.txt
+T ok      reads
+T ok      where
+T copies 2
+= checkouts share the copies and never each other's files
+. checkout
+: session
++ . ./setup.sh
++ cp -r repo second
++ echo bad >second/input.txt
++ rm second/other.txt
++ for i in 1 2 3; do
++     $verify run reads --fresh >>first &
++     $1 $2/store $2/second run reads --fresh >>second.log &
++     wait
++ done
++ grep -c "ok      reads" first
++ grep -c "FAIL    reads" second.log
++ $1 $2/store $2/second run reads --fresh >/dev/null
++ ls store/v/base*/other.txt | wc -l
+$ /usr/bin/bash session {verify} {dir}
+" 3\n3\n1\n
+= a full file system in memory spoils no result
+. checkout
+: session
++ export PATH=/usr/bin HOME=$2
++ mkdir ram
++ mount -t tmpfs -o size=1400M,mode=700 tmpfs $2/ram
++ export TETRA_VERIFY_RAM=$2/ram
++ $1 $2/store $2/repo run holds 2>&1 &
++ until [ -e ram/1/w/file ]; do sleep 0.02; done
++ fallocate -l 1360M ram/others
++ sleep 0.5
++ touch go
++ wait
++ $1 $2/store $2/repo run where --fresh
+$ /usr/bin/unshare -Urm /usr/bin/bash session {verify} {dir}
+T starts again on the disk
+T ok      holds
+T ok      where
+= a failure for lack of space in memory decides nothing
+. checkout
+: session
++ export PATH=/usr/bin HOME=$2
++ mkdir ram
++ mount -t tmpfs -o size=1000M,mode=700 tmpfs $2/ram
++ export TETRA_VERIFY_RAM=$2/ram
++ $1 $2/store $2/repo run demands 2>&1
++ $1 $2/store $2/repo run wants 2>&1 &
++ until [ -e ram/1/w/file ]; do sleep 0.02; done
++ fallocate -l 800M ram/others
++ touch go
++ wait
++ $1 $2/store $2/repo show last
+$ /usr/bin/unshare -Urm /usr/bin/bash session {verify} {dir}
+T demands failed while the memory for files was short; it starts again on the disk
+T ok      demands
+T wants failed while the memory for files was short; it starts again on the disk
+T ok      wants
+T on the disk for lack of memory

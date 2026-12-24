@@ -15,6 +15,19 @@
 +
 + test "doubling small numbers":
 +     expect doubled(21) == 42
+: repo/unit/slow.t4
++ import lib.sys.linux as linux
++
++ var span: [2]i64
++
++ test "a slow test passes":
++     span[0] = 3i64
++     unsafe:
++         linux.syscall2(35u64, span.ptr as u64, 0u64)
++     expect span[0] == 3i64
++
++ test "a failure stays a failure":
++     expect span[0] == 1i64
 : repo/unit/suite.t4
 + func doubled(n: Int) -> Int:
 +     if n < 3:
@@ -50,6 +63,10 @@
 +     test doubling keeps zero
 +     test doubling small numbers
 +
++ source unit/slow.t4
++     test a slow test passes
++     test a failure stays a failure
++
 + suite small
 +     program unit/suite.t4
 +     inputs unit
@@ -76,7 +93,7 @@
 . checkout
 : session
 + . ./setup.sh
-+ $verify run unit small version
++ $verify run unit/shift.t4 small version
 + $verify run "doubling small numbers" --fresh
 + echo "// A remark." >>tetra-compiler/driver/lines.t4
 + $verify run small version
@@ -99,4 +116,26 @@ T FAIL    small
 T does not build
 T FAIL    the compiler does not build from the copied sources
 T status 1
+%
+# The store of this run lies in memory too. For the core it is the disk.
+= a full file system in memory spoils no source test
+% v "{verify} {dir}/store {dir}/repo"
+. checkout
+: session
++ . ./setup.sh
++ mkdir $2/ram
++ mount -t tmpfs -o size=1000M,mode=700 tmpfs $2/ram
++ export TETRA_VERIFY_RAM=$2/ram
++ $verify run "a slow test passes" "a failure stays a failure" 2>&1 &
++ for i in {1..2000}; do [ -e $2/ram/1/w ] && break; sleep 0.02; done
++ fallocate -l 960M $2/ram/others
++ wait
++ $verify show last
++ exit 0
+$ /usr/bin/unshare -Urm /usr/bin/bash session {verify} {dir} @/.
+n 1 starts again on the disk
+T ok      unit/slow.t4#a slow test passes
+T FAIL    unit/slow.t4#a failure stays a failure
+n 0 the test command ended
+T on the disk for lack of memory
 %

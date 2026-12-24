@@ -92,7 +92,8 @@ uses io, link:
 
 func invalid_stress() -> Int
 uses io, link:
-    var cmd = t.command(t.cc())
+    // Without TMPDIR the target suite works below the working directory.
+    var cmd = t.bare_command(t.cc())
     t.arg(cmd, "test")
     t.arg(cmd, "--target=x64")
     t.arg(cmd, "--atomic-stress")

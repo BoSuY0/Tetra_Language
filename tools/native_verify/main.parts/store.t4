@@ -9,13 +9,16 @@ func scratch_name(path: Int) -> Int
 uses io:
     return s.join(path, ".", decimal(linux.syscall0(39u64)))
 
-func store_file(dir: Int, path: Int, id: Int) -> Int
+// Copy a file into the store and name the copy by its content.
+func store_file(dir: Int, path: Int) -> Int
 uses io:
+    let temporary = scratch_name(cat(root, "/blob/00/new"))
+    if !clone_file(dir, path, -100, temporary, 384):
+        broken("cannot store the copy of", path)
+    let id = measured(-100, temporary)
     let place = blob(id)
-    if exists(place):
-        return id
-    let temporary = scratch_name(place)
-    if !clone_file(dir, path, -100, temporary, 384) || !rename_to(temporary, place):
+    files.close(folder(paths.parent(place)))
+    if !rename_to(temporary, place):
         broken("cannot store the copy of", path)
     return id
 
@@ -28,21 +31,14 @@ uses io:
         publish(place, data)
     return id
 
-// The blob of one table row. The cleaner may have removed it while the captured
-// tree still has the file.
+// The blob of one table row.
 func stored(i: Int) -> Int
 uses io:
     let place = blob(item_hash[i])
-    if exists(place):
-        return place
-    if item_kind[i] == LINK:
-        store_text(s.text(link_target(-100, s.join(base, "/", item_path[i]))))
-        return place
-    let copy = files.directory(-100, s.text(base), false)
-    if copy < 0:
-        broken("a stored file is missing", item_path[i])
-    store_file(copy, item_path[i], item_hash[i])
-    files.close(copy)
+    if !exists(place):
+        // The next run reads every file again.
+        unlink_at(-100, cat(slot, "/files.index"), false)
+        broken("a stored file is missing; run it again", item_path[i])
     return place
 
 func image_file(id: Int) -> Int
@@ -126,15 +122,7 @@ uses io:
     image_digest = view_digest(0)
     if own == 0 && image_digest != id:
         broken("the retained image is damaged", path)
-    return use_tree()
-
-// Programs are built in a tree that holds exactly the image of this run.
-func use_tree() -> Int
-uses io:
-    open_lane(0, 99)
-    sync_lane(false)
-    base = lane
-    return base
+    return item_count
 
 var stale_count: Int
 var stale_age: [65536]i64
