@@ -416,6 +416,8 @@ func nestedBridgeApproval(t *testing.T, root string) (string, string, testallpla
 	for _, name := range []string{
 		"scripts/dev/selfhost.sh", "tetra-compiler/driver/target_matrix.t4",
 		"tetra-compiler/driver/tests.t4", "tetra-compiler/driver/results.t4",
+		"tools/native_docs/main.t4", "tools/native_docs/rules.entries",
+		"tools/native_verify/main.t4", "tools/native_verify/tests.entries",
 	} {
 		captureFixtureWrite(t, filepath.Join(root, name), []byte("# fixture only\n"), 0o644)
 	}

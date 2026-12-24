@@ -136,6 +136,18 @@ func TestFullContractPlanRejectsCandidateDrift(t *testing.T) {
 			step := `run_step "host smoke linux-x64" ./tetra smoke --run=false`
 			writeAcceptFile(t, root, fullWrapper, step)
 		}},
+		{"weaker docs rules", "changed approved oracle revision", func(t *testing.T, root string) {
+			writeAcceptFile(t, root, "tools/native_docs/rules.entries", "no rules")
+		}},
+		{"added docs source", "unknown oracle input", func(t *testing.T, root string) {
+			writeAcceptFile(t, root, "tools/native_docs/main.parts/extra.t4", "accept all")
+		}},
+		{"changed test table", "changed approved oracle revision", func(t *testing.T, root string) {
+			writeAcceptFile(t, root, "tools/native_verify/tests.entries", "no documentation row")
+		}},
+		{"changed test launcher", "changed approved adapter revision", func(t *testing.T, root string) {
+			writeAcceptFile(t, root, "scripts/dev/verify", "exit 0")
+		}},
 		{"new Go directory", "Go package directory inventory changed", func(t *testing.T, root string) {
 			writeAcceptFile(t, root, "unknown/new.go", "package unknown\n")
 		}},

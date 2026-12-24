@@ -450,6 +450,8 @@ var fullRequiredInputs = []string{
 	"examples/cli/smoke/basic/hello.tetra", "go.work", "go.mod", "compiler/go.mod", "cli/go.mod",
 	"tools/go.mod", "tools/internal/repocmd/validate-test-all-summary/main.go",
 	"tools/internal/repocmd/validate-linux-native-targets/main.go",
+	"scripts/dev/verify", "tools/native_docs/main.t4", "tools/native_docs/rules.entries",
+	"tools/native_verify/main.t4", "tools/native_verify/tests.entries",
 }
 
 func fullContractInventory(manifest verifyfull.TreeManifest) ([]fullRevision, []string) {
@@ -481,7 +483,7 @@ func fullInputRole(name string) string {
 	case "tools/internal/verify/testallplan/model.go", "tools/internal/verify/auditfacts/cmd/main.go":
 		return "adapter"
 	case fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh", "scripts/dev/selfhost.sh",
-		"scripts/ci/authority_lock_seed.py",
+		"scripts/dev/verify", "scripts/ci/authority_lock_seed.py",
 		"scripts/tools/test_todium_scope.sh", "cli/internal/cmd/tetra_lsp_smoke.go":
 		return "adapter"
 	case "docs/spec/core/current_supported_surface.md", "docs/spec/runtime/ownership_v1.md",
@@ -513,6 +515,8 @@ func fullInputRole(name string) string {
 		strings.HasPrefix(name, "tools/internal/repocmd/validate-ownership-audit/"),
 		strings.HasPrefix(name, "tetra-compiler/driver/target_"),
 		strings.HasPrefix(name, "tools/internal/repocmd/verify-docs/"),
+		strings.HasPrefix(name, "tools/native_docs/"),
+		strings.HasPrefix(name, "tools/native_verify/"),
 		strings.HasPrefix(name, "tools/validators/"),
 		strings.HasPrefix(name, "tools/knowledge_graph/"),
 		strings.HasPrefix(name, "compiler/driver/abisuite/"),
