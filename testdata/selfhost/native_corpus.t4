@@ -117,7 +117,8 @@ uses io:
     let bytes = files.read(-100, w.text_view("testdata/selfhost/native.entries"), raw)
     t.require(bytes > 0, "missing native entries")
     var doc = json.Document(body: w.allocate(bytes), tokens: w.allocate(2097152),
-        size: 0, count: 0)
+        size: 0,
+        count: 0)
     var start = 0
     var used = 0
     for i in 0..<bytes:
@@ -306,6 +307,13 @@ uses io, link:
     t.path(cmd, src)
     t.require(proc.env_view(cmd, "TMPDIR", s.text(dir)) == 0 &&
         proc.env_view(cmd, "XDG_CACHE_HOME", s.text(dir)) == 0, "check environment")
+    // The project cache lies in the working directory. The checkout is on the disk, so only
+    // its own fixtures, which have relative paths, run there.
+    if mode == 2 && w.view_byte(s.text(src), 0) == 47:
+        t.enter(t.root())
+        let result = t.run(cmd, expected)
+        t.enter(t.repo())
+        return result
     return t.run(cmd, expected)
 
 func diagnostic_pair(src: Int, dir: Int, expected: Int) -> Int
