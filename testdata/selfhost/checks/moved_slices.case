@@ -477,3 +477,56 @@ $ tetra check main.t4
 +         return 1
 +     return 0
 . run
+= one slice in two fields
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = bytes(1)
++     let w = Pair(a: v, b: v)
++     return eat(w)
+. refuse cannot consume 'w': two of its fields have the same slice; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     let w: Pair? = Pair(a: v.a, b: v.a)
++     if let x = w:
++         return eat(x)
++     return 0
+. refuse cannot consume 'x': two of its fields have the same slice; use .copy()
+. common
++
++ func twice(v: consume Pair) -> Pair:
++     return Pair(a: v.a, b: v.a)
++
++ func main() -> Int
++ uses alloc, mem:
++     return sum(twice(pair(1)))
+. refuse aggregate result contains aliased fields
+. common
++
++ func turn(v: consume Pair) -> Pair:
++     return Pair(a: v.b, b: v.a)
++
++ func round(i: Int) -> Int
++ uses alloc, mem:
++     let v = bytes(i)
++     var w = Pair(a: v, b: v)
++     let n = sum(w)
++     w = Pair(a: v, b: v.copy())
++     let x = pair(i)
++     let y = Pair(a: x.b, b: x.a)
++     return n + eat(w) + eat(turn(y))
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<9000:
++         n = (n * 31 + round(i)) & 65535
++     if n != 22776:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run

@@ -271,7 +271,7 @@ pub func loop_scope(limit: Int) -> Int:
     repeated = limit
     return enclosing
 
-func end(path: Int) -> Int:
+pub func end(path: Int) -> Int:
     var i = path + 1
     while lex.eq(i, ".") && lex.kind(i + 1) == 1 && !lex.eq(i + 2, "("):
         i += 2

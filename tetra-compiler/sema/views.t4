@@ -1045,6 +1045,8 @@ uses io:
            !places.fresh_backing(inputs[0]) || sym.aliased(inputs[0]):
             return lex.ownership(t, "aggregate with a collection field cannot be returned")
     if !sym.borrowed_result(sym.current()) && sym.record(ty) && sym.carries_view(ty, 0):
+        if twins(0):
+            return lex.ownership(t, "aggregate result contains aliased fields")
         disjoint_result(t)
     if callable(ty, 0):
         environments.returning(sym.current(), producer)

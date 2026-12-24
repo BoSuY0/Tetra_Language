@@ -15,6 +15,9 @@ const CARRIERS: Int = 102400
 const ORIGINS: Int = 118784
 // The result can name all of this argument, whatever the callee hands out.
 const WHOLE: Int = 65535
+// A field of a new record names this part itself, or a second field does.
+const FIELD: Int = 65534
+const TWIN: Int = 65533
 var lists: ptr
 var cells: Int
 // The loans of the current expression, the newest first.
@@ -357,11 +360,26 @@ uses io:
         t += 1
     return false
 
+// Whether two fields of this record, or of the one it names, share a slice.
+func paired(id: Int) -> Bool
+uses io:
+    if places.shares_text(id):
+        return true
+    var i = places.next_loan(id - 65536, 0)
+    while i != 0:
+        let owner = writeback.lender(places.loan_at(i))
+        if sym.record(sym.typ(owner)) && places.shares_text(owner):
+            return true
+        i = places.next_loan(id - 65536, i)
+    return false
+
 // An argument that its callee consumes. A leaf of a record with slices of more
 // than one owner does not tell which of them it names, and the leases follow a
 // slice that a binding names.
 pub func consumed_argument(before: u64, ty: Int, t: Int) -> Int
 uses io:
+    if sym.record(ty) && twins(list(before)):
+        return lex.ownership(t, "two fields of the record have the same slice; use .copy()")
     var root = t
     var stop = lex.at()
     while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
@@ -369,6 +387,9 @@ uses io:
         stop -= 1
     if sym.local_name(root) && loans.path_to(root, stop):
         let id = sym.local_id(root)
+        if slicing(ty) && sym.record(ty) && root + 1 == stop && paired(id):
+            return lex.named_owner(t, root, root, "cannot consume '",
+                "': two of its fields have the same slice; use .copy()")
         var k = list(before)
         while slicing(ty) && k != 0:
             let loan = column.read(lists, k)
@@ -406,6 +427,8 @@ uses io:
     if id <= 65536:
         give_up(0, 0)
         given(0, ty, lex.at() - 1)
+    else if sym.record(ty) && slicing(ty) && twins(0):
+        places.share_text(id, sym.token(id))
     if textual(ty, 0) && (id <= 65536 || sym.inout_binding(id)):
         share_texts(id)
     if id <= 65536 || !carries(ty):
@@ -621,6 +644,8 @@ uses io:
     if sym.kind(callee) == 6:
         if slicing(ty) && destroys(callee, index):
             given(stop, ty, lex.at() - 1)
+        if slicing(ty) && first != stop:
+            pair_fields(first, stop)
         return keep_loans(stop, ty)
     carried = stop
     if sheltering && (mode == 3 || stored(callee, ty, mode)):
@@ -645,6 +670,37 @@ uses io:
                 push(window_of(loan, parameter_key(callee, index)), WHOLE)
         i = after(i)
     return ty
+
+// Remember which part of a binding a field of the new record names.
+func pair_fields(first: Int, stop: Int) -> Int
+uses io:
+    let loan = column.read(lists, first)
+    let path = writeback.lent_path(loan)
+    if path <= 0 || places.end(path) != lex.at():
+        return first
+    var stamp = FIELD
+    var i = after(first)
+    while i != 0:
+        let other = column.read(lists, STAMPS + i)
+        if (other == FIELD || other == TWIN) &&
+           places.lent_by(column.read(lists, i), writeback.lender(loan),
+           writeback.lender_name(loan), path):
+            stamp = TWIN
+        i = after(i)
+    return column.write(lists, STAMPS + first, stamp)
+
+// Whether two fields of the value name the same slice of a binding that this
+// function owns. A consumer would release it twice.
+pub func twins(stop: Int) -> Bool
+uses io:
+    var i = carried
+    while i != 0 && i != stop:
+        if column.read(lists, STAMPS + i) == TWIN:
+            let owner = writeback.lender(column.read(lists, i))
+            if owner > captures || !parameter(owner):
+                return true
+        i = after(i)
+    return false
 
 // Whether the callee can keep a slice of this argument beyond the call.
 func stored(callee: Int, ty: Int, mode: Int) -> Bool:
