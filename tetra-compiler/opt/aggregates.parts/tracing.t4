@@ -188,7 +188,8 @@ uses io:
 // The release of any other part of a record stays as it is.
 func holdable(i: Int, n: Int, key: Int) -> Bool
 uses io:
-    if names_of(key) & (OBJECT | PLACE) == 0:
+    if names_of(key) & (OBJECT | PLACE) == 0 ||
+       n == 4 && ir.arg(i + 2) & ~members.OMIT == members.ENVIRONMENT:
         return false
     if names_of(key) & PLACE == 0:
         return true

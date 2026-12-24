@@ -77,7 +77,7 @@ uses io:
             state = state | PROVEN
         let param = parameter_of(subject, ir.arg(i))
         if column.read(notes, action) == CLOSED_NOTE ||
-           ir.arg(action) & ~members.OMIT == members.ENVIRONMENT ||
+           n == 3 && ir.arg(action) & ~members.OMIT == members.ENVIRONMENT ||
            param >= 0 && sym.mode(subject, param) == 2 && state & (PROVEN | ARMED) != 0:
             state = state | CLOSED_SLOT
         column.write(slot_state, key, state)
@@ -492,7 +492,8 @@ uses io:
     for p in 0..<n:
         if kind_at(n - 1 - p) != 0:
             let item = sym.argtype(shape, p)
-            let plain0 = !carrier(item)
+            // A closure has a release of its own next to those of the cells.
+            let plain0 = !carrier(item) || sym.callable(item)
             install(s, n - 1 - p, plain0)
     take_off(n)
     return push(PLACE, s, shape + 32)
