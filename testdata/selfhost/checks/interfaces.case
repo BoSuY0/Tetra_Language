@@ -320,3 +320,13 @@ $ {edit} contract api.good consumer/lib/api.t4i \
 +     let alias: []u8 = core.island_make_u8(owner, 2)
 +     return alias
 . refused_source
+= a comparison of texts with several paths to one result
+: same.t4
++ module same
++
++ pub func same(a: borrow String, b: borrow String, c: borrow String) -> Bool:
++     return a == "one" && b == c || c == "two"
+$ tetra interface -o same.t4i same.t4
+" Wrote interface: same.t4i\n
+$ tetra interface --check same.t4
+" Interface current: same.t4i\n

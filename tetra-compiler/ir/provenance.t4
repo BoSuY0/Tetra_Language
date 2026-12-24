@@ -440,9 +440,11 @@ uses io:
         let dest = ir.arg(pc)
         if ir.aux(pc) == 0 && ir.op(dest) == ir.IMM && ir.op(dest - 1) == ir.JUMP &&
            ir.arg(dest - 1) == dest + 1:
+            // Several paths can meet in one constant. Keep the sources of all of
+            // them: with only the last one the walk would never settle.
             let child = ssa.target(b, ir.op(pc) == ir.FALSE)
-            if short_value[child] != value:
-                short_value[child] = value
+            if short_value[child] | value != short_value[child]:
+                short_value[child] |= value
                 changed = true
         if guards[b] != value:
             guards[b] = value
