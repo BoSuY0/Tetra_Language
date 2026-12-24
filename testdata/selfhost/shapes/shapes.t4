@@ -454,7 +454,8 @@ uses io, link:
         append(w.view(stderr, 0, find_line(stderr, result.stderr_len, 0)))
     // The story is over when it reports growth. A closure that nobody released
     // can still stop the program in the last check of its memory.
-    let growth = same(w.view(stdout, 0, 6), w.text_view("grows "))
+    let growth =
+        result.stdout_len >= 6 && same(w.view(stdout, 0, 6), w.text_view("grows "))
     if growth:
         growing += 1
     else:

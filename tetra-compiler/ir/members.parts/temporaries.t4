@@ -7,14 +7,26 @@ module ir.members
 pub func unnamed(ty: Int, before: u64) -> Bool
 uses io:
     let last = ir.pc() - 1
-    if !supported() || last < 0 || !views.ownerless(before) || leases.region() != 0 ||
-       leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0:
+    if !supported() || last < 0 || leases.region() != 0 ||
+       !views.ownerless(before) && !owned_array(ty) || leaves(ty, 0) <= 0 ||
+       sym.island_fields(ty) != 0:
         return false
     let op = ir.op(last)
     if op == ir.CALL || op == ir.DYNAMIC:
         return ir.arg(last) > 0 && !sym.borrowed_result(ir.arg(last))
     return produced(last) || op == ir.LOCAL && ir.aux(last) == ir.COPIED_MAIL ||
-        op == ir.RECORD || !sym.record(ty) && temporary(ty)
+        op == ir.RECORD || !sym.record(ty) && (temporary(ty) || owned_array(ty))
+
+// An array literal owns its elements, too.
+func owned_array(ty: Int) -> Bool:
+    return supported() && ir.pc() > 0 && slots.managed(ty) && literal(ir.pc() - 1)
+
+// A name for such an array is its owner, whatever its elements came from.
+pub func name_array(ty: Int) -> Int
+uses io:
+    if owned_array(ty):
+        views.unborrow()
+    return ty
 
 // The value in this slot, read again after the release of its neighbours.
 pub func waiting(i: Int) -> Bool:

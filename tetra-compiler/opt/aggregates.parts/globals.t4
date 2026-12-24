@@ -16,6 +16,26 @@ uses io:
     return op == ir.DYNAMIC && column.read(writers, 0) != 0 || op == ir.AWAIT_TURN ||
         op == ir.INVOKE || op == ir.FOREIGN || op == ir.C_INDIRECT
 
+// The functions that assign to a global String have a list of their own.
+var text_writers: ptr
+
+// Can this instruction itself retire the old value of a global?
+func assigns(i: Int) -> Bool:
+    if writers == text_writers:
+        return ir.op(i) == ir.COLLECTION && ir.arg(i) & ~members.OMIT == members.TEXT_REPLACE
+    return marked(i)
+
+// The program reads every String of this cell before it assigns a new one.
+func brief_text(head: Int, i: Int) -> Bool
+uses io:
+    let nil: ptr = 0
+    if text_writers == nil:
+        text_writers = column.reserve(65536)
+        writers = text_writers
+        find_writers()
+    writers = text_writers
+    return brief(head, i, 3)
+
 func marked(i: Int) -> Bool:
     return ir.op(i) == ir.IMM && ir.aux(i) >= ir.GLOBAL_OWNER && ir.aux(i) <= ir.GLOBAL_OWNED
 
@@ -30,7 +50,7 @@ uses io:
         for i in 0..<ir.pc():
             if ir.op(i) == ir.ENTER:
                 id = ir.aux(i)
-            if column.read(writers, id) == 0 && (marked(i) || writes(i)):
+            if column.read(writers, id) == 0 && (assigns(i) || writes(i)):
                 column.write(writers, id, 1)
                 again = true
             if ir.op(i) == ir.FUNCTION && column.read(writers, 0) == 0 &&
@@ -78,7 +98,7 @@ uses io:
             return false
         // All reads of the slot follow this store, in the same scope.
         for k in next + 1..<limit:
-            if marked(k) || writes(k):
+            if assigns(k) || writes(k):
                 return false
         return true
     let at = placement.terminal(last, limit, stack.height(i) + 1)

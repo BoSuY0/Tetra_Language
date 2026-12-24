@@ -1,0 +1,486 @@
+# A release without a proof for the whole program. Each value has one owner that ends once on
+# every path. The programs count the pages of the process and print the name of each story that
+# keeps memory or reads a wrong value.
+( common
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Story = fn(Int) -> Int uses alloc, mem, io
++
++ struct Holder:
++     data: []u8
++     tag: Int
++
++ struct Named:
++     name: String
++     tag: Int
++
++ var page: wire.Buffer
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(100)
++     v[0] = (i & 63) as u8
++     return v
++
++ func word(i: Int) -> String
++ uses alloc, mem:
++     return "a text of exactly forty characters, here".copy()
++
++ func hold(i: Int) -> Holder
++ uses alloc, mem:
++     return Holder(data: bytes(i), tag: i)
++
++ func named(i: Int) -> Named
++ uses alloc, mem:
++     return Named(name: word(i), tag: i)
++
++ // Take the place of memory that is free too early.
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(100)
++     var b = core.make_u8(39)
++     for i in 0..<39:
++         a[i] = 238u8
++         b[i] = 238u8
++     return a[7] as Int - b[9] as Int
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+= results of recursion, function values, mixed text and two definitions
+. common
++
++ func down(i: Int, depth: Int) -> []u8
++ uses alloc, mem:
++     if depth == 0:
++         return bytes(i)
++     return down(i, depth - 1)
++
++ func even(i: Int, depth: Int) -> String
++ uses alloc, mem:
++     if depth == 0:
++         return word(i)
++     return odd(i, depth - 1)
++
++ func odd(i: Int, depth: Int) -> String
++ uses alloc, mem:
++     if depth == 0:
++         return "program text of exactly forty characters"
++     return even(i, depth - 1)
++
++ func spent(v: consume []u8, depth: Int) -> Int:
++     if depth == 0:
++         return v[0] as Int
++     return spent(v, depth - 1)
++
++ func by_recursion(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = down(i, 3)
++     stir()
++     return v[0] as Int - (i & 63)
++
++ func by_mutual_recursion(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = even(i, i & 3)
++     stir()
++     return v.len - 40
++
++ func by_spent_argument(i: Int) -> Int
++ uses alloc, mem, io:
++     return spent(bytes(i), 2) - (i & 63)
++
++ func by_function_value(i: Int) -> Int
++ uses alloc, mem, io:
++     let f: fn(Int) -> Holder uses alloc, mem = hold
++     let v = f(i)
++     stir()
++     return v.data[0] as Int - (v.tag & 63)
++
++ func either(i: Int) -> String
++ uses alloc, mem:
++     if i & 1 == 0:
++         return "program text of exactly forty characters"
++     return word(i)
++
++ func by_mixed_text(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = either(i)
++     stir()
++     return v.len - 40
++
++ func twice(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(10)
++     if i & 1 == 0:
++         v = bytes(i)
++     v[0] = 7
++     return v
++
++ func by_two_definitions(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = twice(i)
++     stir()
++     return v[0] as Int - 7
++
++ func same(v: consume String) -> String:
++     return v
++
++ func by_returned_argument(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = same(word(i))
++     stir()
++     return v.len - 40
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("by_recursion", by_recursion)
++     bad += check("by_mutual_recursion", by_mutual_recursion)
++     bad += check("by_spent_argument", by_spent_argument)
++     bad += check("by_function_value", by_function_value)
++     bad += check("by_mixed_text", by_mixed_text)
++     bad += check("by_two_definitions", by_two_definitions)
++     bad += check("by_returned_argument", by_returned_argument)
++     return bad
+. run
+= values that one path hands on
+. common
++
++ func size(v: consume String) -> Int:
++     return v.len
++
++ func pass(v: consume Holder, i: Int) -> Holder throws Int:
++     if i & 3 == 0:
++         throw i
++     return v
++
++ func by_branch(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = word(i)
++     if i & 1 == 0:
++         return size(v) - 40
++     return v.len - 40
++
++ func by_break(i: Int) -> Int
++ uses alloc, mem, io:
++     var kept = bytes(0)
++     for k in 0..<4:
++         let v = bytes(i + k)
++         if k == i & 3:
++             kept = v
++             break
++     stir()
++     return kept[0] as Int - ((i + (i & 3)) & 63)
++
++ func by_throw(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = catch pass(hold(i), i):
++     case _:
++         hold(i)
++     stir()
++     return v.data[0] as Int - (i & 63)
++
++ func by_two_exits(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = bytes(i)
++     defer:
++         stir()
++     if i & 1 == 0:
++         return v[0] as Int - (i & 63)
++     return v.len - 100
++
++ func by_exchange(i: Int) -> Int
++ uses alloc, mem, io:
++     var a = named(i)
++     var b = Named(name: "short".copy(), tag: 5)
++     let c = a
++     a = b
++     b = c
++     stir()
++     return a.name.len + b.name.len + a.tag - 50
++
++ enum Kept:
++     case none
++     case one(Holder)
++
++ func lent(v: Holder, w: borrow Holder) -> Int
++ uses alloc, mem:
++     var kept = Kept.none
++     kept = Kept.one(v)
++     var other = w
++     other.data = bytes(9)
++     match kept:
++     case Kept.one(x):
++         return x.data[0] as Int + other.data[0] as Int
++     case _:
++         return 0
++
++ // The caller keeps both arguments. The callee keeps only what it made.
++ func by_lent_argument(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = hold(i)
++     let n = lent(v, v) + lent(hold(i), v)
++     stir()
++     return n - 2 * (i & 63) - 18 + v.data[0] as Int - (i & 63)
++
++ func part(v: consume Named) -> String:
++     return v.name
++
++ struct Both:
++     left: []u8
++     right: []u8
++
++ func left(v: consume Both, i: Int) -> Both
++ uses alloc, mem:
++     return Both(left: v.right, right: bytes(i))
++
++ func by_part(i: Int) -> Int
++ uses alloc, mem, io:
++     let s = part(named(i))
++     let v = left(Both(left: bytes(i), right: bytes(i + 1)), i + 2)
++     stir()
++     return s.len - 40 + v.left[0] as Int - (i + 1 & 63) + v.right[0] as Int - (i + 2 & 63)
++
++ func by_old_field(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = Both(left: bytes(i), right: bytes(i + 1))
++     let old = v.left
++     v.left = bytes(i + 2)
++     stir()
++     return old[0] as Int - (i & 63) + v.left[0] as Int - (i + 2 & 63)
++
++ func by_same_field(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = Both(left: bytes(i), right: bytes(i + 1))
++     v.left = v.right
++     stir()
++     return v.left[0] as Int - v.right[0] as Int
++
++ func by_field(i: Int) -> Int
++ uses alloc, mem, io:
++     let h = named(i)
++     let v = h.name
++     stir()
++     return v.len - 40
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("by_branch", by_branch)
++     bad += check("by_break", by_break)
++     bad += check("by_throw", by_throw)
++     bad += check("by_two_exits", by_two_exits)
++     bad += check("by_exchange", by_exchange)
++     bad += check("by_field", by_field)
++     bad += check("by_lent_argument", by_lent_argument)
++     bad += check("by_part", by_part)
++     bad += check("by_old_field", by_old_field)
++     bad += check("by_same_field", by_same_field)
++     return bad
+. run
+= methods, closures and globals
+. common
++
++ struct Case:
++     parts: []String
++     text: String
++
++ extension Case:
++     func take(self: consume Case) -> []String:
++         return self.parts
++     func label(self: borrow Case) -> String
++     uses alloc, mem:
++         return self.text.copy()
++
++ var title: String = "none"
++ var label: String = "none"
++
++ func case_of(i: Int) -> Case
++ uses alloc, mem:
++     var v = core.collection_new<String>(2)
++     v[0] = word(i)
++     v[1] = word(i)
++     return Case(parts: v, text: word(i))
++
++ func length(v: borrow String) -> Int:
++     return v.len
++
++ func by_consumed_receiver(i: Int) -> Int
++ uses alloc, mem, io:
++     let c = case_of(i)
++     let v = c.take()
++     stir()
++     return v[0].len + v[1].len - 80
++
++ func by_borrowed_receiver(i: Int) -> Int
++ uses alloc, mem, io:
++     let c = case_of(i)
++     let v = c.label()
++     stir()
++     return v.len + c.parts[1].len - 80
++
++ func by_captured_text(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = word(i)
++     let f = fn(x: Int) -> Int:
++         return v.len + x
++     stir()
++     return f(1) - 41
++
++ func by_global_text(i: Int) -> Int
++ uses alloc, mem, io:
++     title = word(i)
++     stir()
++     return length(title) - 40
++
++ func rename() -> Int
++ uses alloc, mem:
++     label = "replaced".copy()
++     return stir()
++
++ func used(v: borrow String, f: fn() -> Int uses alloc, mem) -> Int
++ uses alloc, mem:
++     f()
++     return v[0] as Int - 97
++
++ // The function value replaces the text while its caller still reads it.
++ func by_global_in_use(i: Int) -> Int
++ uses alloc, mem, io:
++     if i > 9:
++         return 0
++     let f: fn() -> Int uses alloc, mem = rename
++     label = word(i)
++     let first = used(label, f)
++     label = word(i)
++     let held = label
++     f()
++     return first + held.len - 40
++
++ func by_text_literal(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = word(i)
++     let list: []String = [v, "program text", word(i)]
++     stir()
++     return list[0].len + list[1].len + list[2].len + v.len - 132
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("by_consumed_receiver", by_consumed_receiver)
++     bad += check("by_borrowed_receiver", by_borrowed_receiver)
++     bad += check("by_captured_text", by_captured_text)
++     bad += check("by_global_text", by_global_text)
++     bad += check("by_global_in_use", by_global_in_use)
++     bad += check("by_text_literal", by_text_literal)
++     return bad
+. run
+= windows that a loop makes again
+. common
++
++ // The loop counts for itself.
++ func by_window(i: Int) -> Int
++ uses alloc, mem, io:
++     if i != 0:
++         return 0
++     var total = 0
++     var before = 0
++     for k in 0..<40000:
++         if k == 500:
++             before = pages()
++         var a = core.make_u8(100)
++         a[5] = 9
++         var w = a.window(0, 100)
++         for n in 0..<5:
++             w = w.window(1, w.len - 1)
++         total += w.len + w[0] as Int - 104
++     if pages() - before > 32:
++         return 1
++     return total
++
++ // The old window keeps its own bounds. Its descriptor stays, so few rounds are enough.
++ func by_old_window(i: Int) -> Int
++ uses alloc, mem, io:
++     if i > 9:
++         return 0
++     var a = bytes(i)
++     for k in 0..<100:
++         a[k] = k as u8
++     var w = a.window(0, 5)
++     for k in 1..<10:
++         let old = w
++         w = a.window(k, 5)
++         if old[0] as Int != k - 1 || w[0] as Int != k:
++             return 1
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     var bad = 0
++     bad += check("by_window", by_window)
++     bad += check("by_old_window", by_old_window)
++     return bad
+. run
+= scratch buffers in a loop of a program without system calls
+: main.t4
++ module main
++
++ func main() -> Int
++ uses alloc, mem:
++     var total = 0
++     for i in 0..<100000:
++         var a = core.make_u8(1000 + (i & 7))
++         var b = core.make_u8(1000 + (i & 3))
++         a[1] = 1
++         total += a[1] as Int + b[2] as Int
++     return total - 100000
+( run
+$ tetra build -O0 -o {dir}/scratch main.t4
+$ /usr/bin/prlimit --as=67108864 {dir}/scratch
+$ tetra build -O2 -o {dir}/scratch main.t4
+$ /usr/bin/prlimit --as=67108864 {dir}/scratch
+$ tetra build -O3 -o {dir}/scratch main.t4
+$ /usr/bin/prlimit --as=67108864 {dir}/scratch
+)

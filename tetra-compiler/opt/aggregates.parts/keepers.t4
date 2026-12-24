@@ -1,0 +1,539 @@
+// Hidden cells for values without a static owner. Every value that a
+// function makes enters an empty cell. A cell keeps its value until no live
+// name of the set holds it. A value that leaves the function leaves its cell.
+module opt.aggregates
+
+const CELLS: Int = 6
+const ROOTS: Int = 24
+const COMPARED: Int = 32
+
+var left_pc: ptr
+var left_slot: ptr
+var left_count: Int
+var changed_at: ptr
+var traced_at: ptr
+var any_change: Int
+var kept_heads: ptr
+var kept_count: Int
+var lives: ptr
+var moved: ptr
+var slot_bit: ptr
+var set_cell: [16384]Int
+var set_cells: [16384]Int
+var filled: Int
+var base_frame: Int
+var cell_words: Int
+var spare_words: Int
+var root_way: [64]Int
+var root_offset: [64]Int
+var root_word: [64]Int
+var root_count: Int
+var equal_jumps: [128]Int
+var skip_jumps: [8]Int
+var value_jumps: [128]Int
+
+// Tell the later passes which releases this function has lost.
+func recall(head: Int, limit: Int) -> Int
+uses io:
+    var low = 0
+    var high = left_count
+    while low < high:
+        let middle = (low + high) / 2
+        if column.read(left_pc, middle) < head:
+            low = middle + 1
+        else:
+            high = middle
+    let first = low
+    while low < left_count && column.read(left_pc, low) < limit:
+        let key = slot_at(column.read(left_slot, low))
+        column.write(slot_state, key, state_of(key) | LEFT_OUT)
+        low += 1
+    return first
+
+func left_at(i: Int) -> Int
+uses io:
+    var low = 0
+    var high = left_count
+    while low < high:
+        let middle = (low + high) / 2
+        if column.read(left_pc, middle) < i:
+            low = middle + 1
+        else:
+            high = middle
+    if low < left_count && column.read(left_pc, low) == i:
+        return column.read(left_slot, low)
+    return 0
+
+func left_out(i: Int) -> Bool
+uses io:
+    if ir.op(i) == 0:
+        return ir.arg(i) == members.RESULT && column.read(notes, i) == LOST
+    return ir.op(i) == ir.COLLECTION && ir.arg(i) & members.OMIT != 0 && retirement(i) &&
+        ir.op(i - 1) != ir.ARRAY
+
+func reserve_tables() -> Int
+uses io:
+    join_at = column.reserve(ir.pc() + 2)
+    born_set = column.reserve(ir.pc() + 2)
+    region = column.reserve(132096)
+    region_epoch = column.reserve(132096)
+    slot_epoch = column.reserve(132096)
+    slot_set = column.reserve(132096)
+    slot_type = column.reserve(132096)
+    slot_flag = column.reserve(132096)
+    slot_kind = column.reserve(132096)
+    slot_state = column.reserve(132096)
+    slot_bit = column.reserve(132096)
+    gathered = column.reserve(65536)
+    roster = column.reserve(65536)
+    result_flags = column.reserve(65536)
+    result_params = column.reserve(65536)
+    captured_flags = column.reserve(65536)
+    entry_flags = column.reserve(524288)
+    entry_params = column.reserve(524288)
+    address_taken = column.reserve(65536)
+    call_sites = column.reserve(ir.pc() + 2)
+    first_site = column.reserve(65536)
+    changed_at = column.reserve(65536)
+    traced_at = column.reserve(65536)
+    return address_count
+
+// Decide which functions need cells. Runs before the releases are fixed.
+func find_holders() -> Int
+uses io:
+    reserve_tables()
+    var head = 0
+    for i in 0..<ir.pc():
+        let op = ir.op(i)
+        if op == 0 && ir.arg(i) != members.RESULT || op == ir.LOCAL || op == ir.IMM:
+            continue
+        if op == ir.ENTER:
+            column.write(call_sites, call_count, -1)
+            head = i
+            call_count += 1
+            column.write(first_site, ir.aux(i), call_count)
+            if consumer(ir.aux(i)):
+                watch(ir.aux(i))
+        else if op == ir.CALL:
+            let id = ir.arg(i)
+            if receives(id):
+                column.write(call_sites, call_count, i)
+                call_count += 1
+                if owning[id] == 2u8:
+                    watch(ir.aux(head))
+        else if op == ir.DYNAMIC:
+            column.write(call_sites, call_count, i)
+            call_count += 1
+        else if op == ir.FUNCTION:
+            if column.read(gathered, ir.arg(i)) != -1:
+                column.write(gathered, ir.arg(i), -1)
+                column.write(address_taken, address_count, ir.arg(i))
+                address_count += 1
+        else if (op == 0 || op == ir.COLLECTION) && left_out(i) || birth(i, op):
+            watch(ir.aux(head))
+    for i in 0..<address_count:
+        column.write(gathered, column.read(address_taken, i), 0)
+    if members_watched == 0:
+        return 0
+    var rounds = 0
+    tables_changed = true
+    while tables_changed:
+        tables_changed = false
+        rounds += 1
+        if rounds > 40:
+            return 0
+        var n = 0
+        while n < members_watched:
+            examine(column.read(roster, n), 0)
+            n += 1
+        if neglect:
+            neglect = false
+            watch_callers()
+    return mark_holders()
+
+// Can this instruction make a value that needs a release?
+func birth(i: Int, op: Int) -> Bool:
+    return op == ir.SLICE_COPY || op == ir.TEXT_WINDOW ||
+        op == ir.STRING_COPY && (ir.arg(i) == ir.CONCAT || ir.arg(i) == 3 || ir.arg(i) == 14)
+
+// Does this function take an owned value from its callers?
+func consumer(id: Int) -> Bool
+uses io:
+    for p in 0..<sym.size(id):
+        if takes(id, p):
+            return true
+    return false
+
+func takes(id: Int, p: Int) -> Bool
+uses io:
+    let mode = sym.mode(id, p)
+    return (mode == 3 || mode == sym.MOVE) && carrier(sym.argtype(id, p))
+
+// Look at the callees first, so that most functions need one look only.
+func examine(id: Int, depth: Int) -> Int
+uses io:
+    let start = callee_head(id)
+    if start < 0 || !outdated(id):
+        return 0
+    let first = column.read(traced_at, id) == 0
+    column.write(traced_at, id, clock + 1)
+    if first && depth < 100:
+        var n = column.read(first_site, id)
+        while n < call_count && column.read(call_sites, n) > 0:
+            let i = column.read(call_sites, n)
+            if ir.op(i) == ir.CALL && column.read(traced_at, ir.arg(i)) == 0:
+                watch(ir.arg(i))
+                examine(ir.arg(i), depth + 1)
+            n += 1
+    if carrier(sym.typ(id)) && maker(id, 0):
+        proven[id] = 1u8
+    if proven[id] != 0u8 && column.read(result_flags, id) == 0:
+        column.write(result_flags, id, BORN)
+        result_changed = true
+    clock += 2
+    column.write(traced_at, id, clock)
+    trace(start)
+    if conclude():
+        column.write(changed_at, id, clock + 1)
+    watched[id] = 1u8
+    if !refused && wanted_cells():
+        watched[id] = 2u8
+        cells_wanted = true
+    return id
+
+// 1: nothing to follow, 2: an owned result, 3: only arguments.
+var owning: [65536]u8
+// The sites of each function follow a -1.
+var call_sites: ptr
+var first_site: ptr
+var call_count: Int
+
+// Can a value with an owner enter or leave this function?
+func receives(id: Int) -> Bool
+uses io:
+    if id <= 0 || id >= 65536:
+        return false
+    if owning[id] == 0u8:
+        owning[id] = 1u8
+        if callee_head(id) >= 0:
+            if carrier(sym.typ(id)):
+                owning[id] = 2u8
+            else:
+                for p in 0..<sym.size(id):
+                    if carrier(sym.argtype(id, p)):
+                        owning[id] = 3u8
+    return owning[id] != 1u8
+
+// Callers of a function that does not release an argument need a look, too.
+func watch_callers() -> Int
+uses io:
+    var open_call = false
+    for i in 0..<address_count:
+        if neglected[column.read(address_taken, i)] != 0u8:
+            open_call = true
+    var head = 0
+    for n in 0..<call_count:
+        let i = column.read(call_sites, n)
+        if i < 0:
+            continue
+        if ir.op(i) == ir.CALL && neglected[ir.arg(i)] != 0u8 ||
+           ir.op(i) == ir.DYNAMIC && open_call:
+            head = i
+            while ir.op(head) != ir.ENTER:
+                head -= 1
+            watch(ir.aux(head))
+    return head
+
+// A function needs another look only after one of its callees has changed.
+func outdated(id: Int) -> Bool
+uses io:
+    let last = column.read(traced_at, id)
+    if last == 0:
+        return true
+    if any_change <= last:
+        return false
+    var n = column.read(first_site, id)
+    while n < call_count && column.read(call_sites, n) > 0:
+        let i = column.read(call_sites, n)
+        if ir.op(i) == ir.DYNAMIC || column.read(changed_at, ir.arg(i)) > last:
+            return true
+        n += 1
+    return false
+
+func wanted_cells() -> Bool:
+    for s in 1..<sets + 1:
+        if root(s) == s && helped(s):
+            return true
+    return false
+
+// Has a look at some function asked for cells?
+var cells_wanted: Bool
+
+func mark_holders() -> Int
+uses io:
+    if !cells_wanted:
+        return 0
+    left_pc = column.reserve(ir.pc())
+    left_slot = column.reserve(ir.pc())
+    kept_heads = column.reserve(members_watched + 1)
+    // The roster follows calls. The records follow the program text.
+    for start in 0..<ir.pc():
+        if ir.op(start) != ir.ENTER || watched[ir.aux(start)] != 2u8 || !trace(start):
+            continue
+        let needed = wanted_cells()
+        var i = start + 1
+        while i < subject_limit:
+            var n = release_length(i)
+            let lost = n == 0 && column.read(notes, i) == LOST
+            if lost:
+                i -= 1
+                n = 3
+            if n == 0:
+                i += 1
+                continue
+            let key = slot_at(ir.arg(i))
+            let s = holder(key)
+            if s != 0 && state_of(key) & CLOSED_SLOT == 0 && helped(s) &&
+               (lost || holdable(i, n, key)):
+                column.write(left_pc, left_count, i)
+                column.write(left_slot, left_count, ir.arg(i))
+                left_count += 1
+                let action = i + n - 2
+                if !lost && ir.arg(action) & members.OMIT == 0:
+                    if members.site(action) || members.local_site(action) ||
+                       ir.arg(action) == members.TEXT_REPLACE:
+                        ir.patch(action, ir.arg(action) | members.OMIT)
+                    else:
+                        stack.remove(i, i + n)
+            i += n
+        if needed && kept_count < members_watched:
+            column.write(kept_heads, kept_count, start)
+            kept_count += 1
+    return kept_count
+
+func put(tag: Int, operand: Int, detail: Int) -> Int
+uses io:
+    let n = ir.emit(tag, operand, detail)
+    stack.set_height(n, filled)
+    if tag == ir.IMM || tag == ir.LOCAL || tag == ir.REF:
+        filled += 1
+    else if tag == ir.SAVE || tag == ir.POP || tag == ir.LESS || tag == ir.TRUE ||
+       tag == ir.FALSE:
+        filled -= 1
+    return n
+
+func land(branch: Int) -> Int:
+    ir.patch(branch, ir.pc())
+    return stack.mark_target(ir.pc())
+
+func spare(n: Int) -> Int:
+    if n >= spare_words:
+        spare_words = n + 1
+    return -(base_frame + (cell_words + n + 1) * 8)
+
+func add_root(way: Int, offset: Int, word: Int) -> Bool:
+    if root_count >= 64:
+        return false
+    root_way[root_count] = way
+    root_offset[root_count] = offset
+    root_word[root_count] = word
+    root_count += 1
+    return true
+
+func load_root(n: Int) -> Int
+uses io:
+    if root_way[n] == 0:
+        return put(ir.LOCAL, root_offset[n], 0)
+    if root_way[n] == 1:
+        put(ir.REF, root_offset[n] + root_word[n] * 8, 0)
+        return put(ir.FIELD, 0, 0)
+    put(ir.LOCAL, root_offset[n], 0)
+    return put(ir.FIELD, root_word[n], 0)
+
+// Continue after this code if the two words differ.
+func when_equal(n: Int, slot: Int) -> Int
+uses io:
+    load_root(n)
+    put(ir.LOCAL, slot, 0)
+    put(ir.LESS, 0, 0)
+    let less = put(ir.TRUE, 0, 0)
+    put(ir.LOCAL, slot, 0)
+    load_root(n)
+    put(ir.LESS, 0, 0)
+    let equal = put(ir.FALSE, 0, 0)
+    land(less)
+    return equal
+
+func cell_slot(r: Int, n: Int) -> Int:
+    return -(base_frame + (set_cell[r] + n + 1) * 8)
+
+func release_cell(slot: Int) -> Int
+uses io:
+    put(ir.REF, slot, 0)
+    put(ir.COLLECTION, ir.RETIRE_TEXT, 1)
+    return put(ir.POP, 0, 0)
+
+func clear_cell(slot: Int) -> Int
+uses io:
+    put(ir.IMM, 0, 0)
+    return put(ir.SAVE, slot, 0)
+
+// How a value of this set waits on the operand stack: 1 stands for an address
+// of a record or a slot, 2 for the value itself.
+func on_pile(r: Int) -> Int
+uses io:
+    var found = 0
+    for i in 0..<top:
+        let kind = pile_kind[i] as Int
+        if pile_set[i] != 0 && root(pile_set[i]) == r:
+            if kind & (OBJECT | VIEW) != 0 || kind & PLACE == 0:
+                return 2
+            found = 1
+        if kind & SLOT != 0:
+            let s = holder(slot_at(pile_type[i]))
+            if s != 0 && root(s) == r:
+                found = 1
+    return found
+
+func alive(key: Int, mask: i64) -> Bool
+uses io:
+    let bit = column.read(slot_bit, key)
+    return bit == 0 || mask & 1i64 << (bit - 1) != 0i64
+
+// The result of a call can contain an old value of the set. It waits in the
+// slot held, if that is not zero.
+// Collect the words that can still reach a value of this set. A live view or
+// an unknown layout keeps every value.
+func find_roots(r: Int, mask: i64, held: Int) -> Bool
+uses io:
+    root_count = 0
+    if held != 0 && (!words_of(arrival_type) || !add_words(arrival_kind, held)):
+        return false
+    let waiting = on_pile(r)
+    if waiting == 2:
+        return false
+    var frames = waiting == 1
+    for n in 0..<slot_count:
+        let offset = slots_used[n]
+        let key = place_key(offset)
+        let s = holder(key)
+        if s == 0 || root(s) != r:
+            continue
+        let kind = names_of(key)
+        let param = parameter_of(subject, offset)
+        let shared = param >= 0 && sym.mode(subject, param) == 2
+        if !shared && waiting == 0 && !alive(key, mask):
+            continue
+        if kind & VIEW != 0 || kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
+            return false
+        if kind & PLACE != 0:
+            frames = true
+            if offset > 0:
+                if !words_of(column.read(slot_type, key)):
+                    return false
+                for w in 0..<word_count:
+                    if !add_root(2, offset, word_list[w]):
+                        return false
+        else if kind & OBJECT != 0:
+            if !add_root(0, offset, 0):
+                return false
+    if frames:
+        for n in 0..<frame_count:
+            if root(frame_set[n]) == r && !frame_roots(n):
+                return false
+    return root_count <= ROOTS
+
+func frame_roots(n: Int) -> Bool
+uses io:
+    if frame_type[n] == UNKNOWN:
+        if frame_words[n] > 16:
+            return false
+        for w in 0..<frame_words[n]:
+            if !add_root(1, frame_slot[n], w):
+                return false
+        return true
+    if !words_of(frame_type[n]):
+        return false
+    for w in 0..<word_count:
+        if !add_root(1, frame_slot[n], word_list[w]):
+            return false
+    return true
+
+// Release the values that no live name can reach any more.
+func sweep(r: Int, mask: i64, held: Int) -> Bool
+uses io:
+    if !find_roots(r, mask, held):
+        return false
+    for n in 0..<set_cells[r]:
+        let slot = cell_slot(r, n)
+        put(ir.LOCAL, slot, 0)
+        let empty = put(ir.FALSE, 0, 0)
+        for w in 0..<root_count:
+            equal_jumps[w] = when_equal(w, slot)
+        release_cell(slot)
+        for w in 0..<root_count:
+            land(equal_jumps[w])
+        land(empty)
+    return true
+
+// Move a new value to an empty cell. Without one the value stays alive.
+func keep_value(r: Int, slot: Int) -> Int
+uses io:
+    for n in 0..<set_cells[r]:
+        let cell = cell_slot(r, n)
+        put(ir.LOCAL, cell, 0)
+        let taken = put(ir.TRUE, 0, 0)
+        put(ir.LOCAL, slot, 0)
+        put(ir.SAVE, cell, 0)
+        skip_jumps[n] = put(ir.JUMP, 0, 0)
+        land(taken)
+    for n in 0..<set_cells[r]:
+        land(skip_jumps[n])
+    return r
+
+// Keep the value only if no cell has it and the callee did not merely hand
+// back one of the words that the caller had before.
+func keep_unknown(r: Int, slot: Int, first: Int, last: Int) -> Int
+uses io:
+    var n = 0
+    for w in first..<last:
+        value_jumps[n] = when_equal(w, slot)
+        n += 1
+    root_count = last
+    for c in 0..<set_cells[r]:
+        add_root(0, cell_slot(r, c), 0)
+        value_jumps[n] = when_equal(root_count - 1, slot)
+        n += 1
+    root_count = last
+    keep_value(r, slot)
+    for w in 0..<n:
+        land(value_jumps[w])
+    return n
+
+// Two fields of one record can name the same block.
+func keep_part(r: Int, slot: Int, words: Int) -> Int
+uses io:
+    if words > 1:
+        return keep_unknown(r, slot, root_count, root_count)
+    return keep_value(r, slot)
+
+func disown(r: Int) -> Int
+uses io:
+    for n in 0..<set_cells[r]:
+        clear_cell(cell_slot(r, n))
+    return r
+
+// The value at root n leaves the function. One cell at most has it.
+func give_away(r: Int, n: Int) -> Int
+uses io:
+    for c in 0..<set_cells[r]:
+        let cell = cell_slot(r, c)
+        let equal = when_equal(n, cell)
+        let next = put(ir.JUMP, 0, 0)
+        land(equal)
+        clear_cell(cell)
+        skip_jumps[c] = put(ir.JUMP, 0, 0)
+        land(next)
+    for c in 0..<set_cells[r]:
+        land(skip_jumps[c])
+    return r

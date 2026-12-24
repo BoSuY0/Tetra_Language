@@ -166,7 +166,11 @@ pub func cached(pc: Int) -> Int:
         return 1
     return 2
 
-func pin(entry: Int, last: Int) -> Bool:
+func pin(entry: Int, stop: Int) -> Bool:
+    // A removed function leaves holes behind the one before it.
+    var last = stop
+    while last > entry + 1 && ir.op(last - 1) == 0:
+        last -= 1
     // TOBJ binds the heap in r12..r15. Only standalone Linux executables
     // have the full bank available to the private calling convention.
     if !host.level_three() || host.target_id() != 1 || host.large_model() || host.object() ||

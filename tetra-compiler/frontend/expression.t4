@@ -2993,6 +2993,8 @@ uses io:
     let value_slot = sym.reserve(8)
     var length: Int = 0
     var size: Int = 0
+    let before = views.mark()
+    var foreign = false
     while !lex.accept("]"):
         let token = lex.at()
         if ty != 0:
@@ -3005,6 +3007,8 @@ uses io:
         let item = sym.item(ty)
         if !implicit_integer(token, item, actual):
             sym.compatible(token, item, actual)
+        if item == 3 && members.supported():
+            foreign = own_element(before) || foreign
         if length == 0:
             ir.emit(ir.SAVE, value_slot, 0)
             size = ir.emit(ir.IMM, 0, 1)
@@ -3030,10 +3034,21 @@ uses io:
         let result = ir.emit(ir.LOCAL, slice, 0)
         if members.supported():
             ir.detail(result, ir.LITERAL_OWNER)
-            // A String that has another owner cannot leave with the array.
-            if sym.item(ty) == 3 && !views.private_text():
+            // Without .copy() an array with such a String stays in its scope.
+            if foreign:
                 views.borrow()
     return ty
+
+// The array owns each of its Strings. Program text needs no owner, and a
+// String that has another owner stays there: the array takes a copy.
+func own_element(before: u64) -> Bool
+uses io:
+    let foreign = !views.unowned_text(before)
+    if foreign:
+        ir.emit(ir.STRING_COPY, 3, 0)
+        leases.set(0)
+    views.restore(before)
+    return foreign
 
 pub func external_address(id: Int, name: Int) -> Int
 uses io:
@@ -3567,6 +3582,7 @@ uses io:
         members.lend_value(lex.at(), method_id, ty, sym.mode(method_id, 0), view_mark)
         views.receive(view_mark)
         let result = call_args(method, method_id, false, false, receiver)
+        views.parted(view_mark, method_id)
         members.finish(mark, sym.typ(method_id))
         return result
     if sym.record(ty):

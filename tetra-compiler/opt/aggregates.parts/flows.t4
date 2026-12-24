@@ -1,0 +1,772 @@
+// The effect of one instruction on the names and values of a function.
+module opt.aggregates
+
+// A note on a release: it stays in charge, or it is gone already.
+const CLOSED_NOTE: Int = 1
+const LOST: Int = 2
+
+func retirement(i: Int) -> Bool:
+    if ir.op(i) != ir.COLLECTION || ir.aux(i) != 1:
+        return false
+    let kind = ir.arg(i) & ~members.OMIT
+    return kind >= members.LEAVE && kind <= ir.RETIRE_TEXT ||
+        kind >= members.OPERAND && kind <= members.OPERAND_FIELD
+
+// The length of a release that names one slot, or zero.
+func release_length(i: Int) -> Int:
+    let op = ir.op(i)
+    if op != ir.LOCAL && op != ir.REF || i + 3 >= ir.pc():
+        return 0
+    if (op == ir.REF || op == ir.LOCAL) && retirement(i + 1) && ir.op(i + 2) == ir.POP &&
+       !stack.targeted(i + 1) && !stack.targeted(i + 2):
+        return 3
+    if op == ir.LOCAL && ir.op(i + 1) == ir.FIELD && ir.aux(i + 1) != 0 && retirement(i + 2) &&
+       ir.op(i + 3) == ir.POP && !stack.targeted(i + 1) && !stack.targeted(i + 2) &&
+       !stack.targeted(i + 3):
+        return 4
+    return 0
+
+func parameter_slot(id: Int, param: Int) -> Int:
+    return (sym.parameter_base(id) - param) * 8
+
+func parameter_of(id: Int, offset: Int) -> Int:
+    let param = sym.parameter_base(id) - offset / 8
+    if offset <= 0 || param < 0 || param >= sym.size(id):
+        return -1
+    return param
+
+// Without a loop one look at every instruction is enough.
+var looped: Bool
+var release_at: [4096]Int
+var release_count: Int
+
+// Collect the releases of every slot before the first value flows.
+func survey(first: Int, limit: Int) -> Int
+uses io:
+    var i = first
+    looped = false
+    release_count = 0
+    while i < limit:
+        let op = ir.op(i)
+        var n = 0
+        if op == ir.REF || op == ir.LOCAL:
+            n = release_length(i)
+        if n == 0:
+            if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= i:
+                looped = true
+            if op == 0 && column.read(notes, i) == LOST:
+                let lost = slot_at(ir.arg(i - 1))
+                column.write(slot_state, lost, state_of(lost) | LEFT_OUT)
+            i += 1
+            continue
+        let action = i + n - 2
+        let key = slot_at(ir.arg(i))
+        if release_count >= 4096:
+            refused = true
+        if refused:
+            return 0
+        release_at[release_count] = i
+        release_count += 1
+        var state = state_of(key)
+        if ir.arg(action) & members.OMIT != 0:
+            state = state | LEFT_OUT
+        else if ir.arg(action) == ir.RETIRE || ir.arg(action) == ir.RETIRE_TEXT ||
+           ir.arg(action) == members.ENVIRONMENT:
+            state = state | ARMED
+        else:
+            state = state | PROVEN
+        let param = parameter_of(subject, ir.arg(i))
+        if column.read(notes, action) == CLOSED_NOTE ||
+           ir.arg(action) & ~members.OMIT == members.ENVIRONMENT ||
+           param >= 0 && sym.mode(subject, param) == 2 && state & (PROVEN | ARMED) != 0:
+            state = state | CLOSED_SLOT
+        column.write(slot_state, key, state)
+        if i > first + 1 && ir.op(i - 1) == ir.FALSE && ir.op(i - 2) == ir.LOCAL &&
+           column.read(slot_flag, key) == 0:
+            column.write(slot_flag, key, ir.arg(i - 2))
+        i += n
+    return i
+
+// An owner guard that is clear from the start: nothing releases the value.
+func unguarded(i: Int, key: Int) -> Bool
+uses io:
+    let flag = column.read(slot_flag, key)
+    if flag == 0:
+        return false
+    if ir.op(i - 1) == ir.SAVE && ir.arg(i - 1) == flag:
+        return ir.op(i - 2) == ir.IMM && ir.arg(i - 2) == 0
+    return ir.op(i + 1) == ir.IMM && ir.arg(i + 1) == 0 && ir.op(i + 2) == ir.SAVE &&
+        ir.arg(i + 2) == flag
+
+// The guard of a record ends with the move of one field. The other fields
+// have no owner then.
+func part_moved(i: Int) -> Int
+uses io:
+    var from = i - 2
+    if ir.op(from) == ir.SAVE:
+        from -= 1
+    if ir.op(from) == ir.COPY:
+        from -= 1
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        if column.read(slot_flag, key) == ir.arg(i) && names_of(key) & PLACE != 0 &&
+           !(ir.op(from) == ir.LOCAL && ir.arg(from) == slots_used[n]):
+            mark_set(holder(key), MISSED)
+    return from
+
+func callee_head(id: Int) -> Int:
+    if id <= 0 || id >= 65536:
+        return -1
+    let head = sym.value(id)
+    if head < 0 || head + 1 >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id ||
+       ir.op(head + 1) == ir.IMPORT:
+        return -1
+    return head
+
+func watch(id: Int) -> Int
+uses io:
+    if watched[id] == 0u8 && members_watched < 65535:
+        watched[id] = 1u8
+        column.write(roster, members_watched, id)
+        members_watched += 1
+        tables_changed = true
+    return id
+
+// The joint effect of every function whose address has this type.
+var address_taken: ptr
+var address_count: Int
+var gathered: ptr
+// Every look at a function has a number. A change has the next one.
+var clock: Int
+
+func raise_flags(key: Int, flags: Int, params: Int) -> Int
+uses io:
+    column.write(entry_flags, key, column.read(entry_flags, key) | flags)
+    return column.write(entry_params, key, column.read(entry_params, key) | params)
+
+func raise_result(id: Int, flags: Int, params: Int) -> Int
+uses io:
+    column.write(result_flags, id, column.read(result_flags, id) | flags)
+    return column.write(result_params, id, column.read(result_params, id) | params)
+
+func gather(id: Int) -> Bool
+uses io:
+    if column.read(gathered, id) > any_change:
+        return true
+    column.write(gathered, id, clock)
+    for i in 0..<address_count:
+        let target = column.read(address_taken, i)
+        if sym.same_abi(id, target):
+            if callee_head(target) < 0:
+                raise_result(id, FOREIGN | RESULT_VIEW, 0)
+                column.write(result_params, id, -1)
+                for p in 0..<sym.size(id):
+                    let key = sym.key(id, p)
+                    raise_flags(key, PUBLISHED | DERIVED | FOREIGN, 0)
+                continue
+            watch(target)
+            raise_result(id, column.read(result_flags, target), column.read(result_params, target))
+            column.write(captured_flags, id,
+                column.read(captured_flags, id) | column.read(captured_flags, target))
+            for p in 0..<sym.size(id):
+                let key = sym.key(id, p)
+                let from = sym.key(target, p)
+                raise_flags(key, column.read(entry_flags, from), column.read(entry_params, from))
+    return true
+
+// The set behind an argument. A slot address names the cell itself.
+func argument_set(depth: Int) -> Int
+uses io:
+    if kind_at(depth) & SLOT != 0:
+        let key = slot_at(type_at(depth))
+        if holder(key) == 0:
+            column.write(slot_set, key, new_set(0, 0))
+        return holder(key)
+    return set_at(depth)
+
+func forget_call(i: Int, n: Int) -> Int
+uses io:
+    publish_all(n)
+    take_off(n)
+    push(ALIEN, 0, UNKNOWN)
+    return i
+
+func pass_argument(id: Int, p: Int, depth: Int) -> Int
+uses io:
+    let flags = entry(id, p)
+    let kind = kind_at(depth)
+    let mode = sym.mode(id, p)
+    if kind & SLOT != 0 && mode != 2:
+        return mark_set(argument_set(depth), OPAQUE)
+    let s = argument_set(depth)
+    if s == 0:
+        return 0
+    if !carrier(sym.argtype(id, p)):
+        // An address that travels as a number is out of sight.
+        return publish(depth)
+    if flags & RELEASED != 0:
+        if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
+            return mark_set(s, OPAQUE)
+        // The value ends there, so no other name of it stays in use.
+        return pass_on(depth, HANDED)
+    if flags & PUBLISHED != 0:
+        if kind & SLOT != 0:
+            return mark_set(s, OPAQUE)
+        return publish(depth)
+    mark_set(s, flags & MISSED | USED)
+    if mode != 2:
+        return s
+    if flags & DERIVED != 0:
+        mark_set(s, DERIVED)
+    if flags & FOREIGN != 0:
+        mark_set(s, FOREIGN)
+    if flags & WRITTEN == 0:
+        return s
+    mark_set(s, WRITTEN)
+    if kind & SLOT != 0:
+        let key = slot_at(type_at(depth))
+        if names_of(key) & OBJECT == 0:
+            column.write(slot_kind, key, names_of(key) | OBJECT)
+            altered = true
+    if flags & (FOREIGN | PUBLISHED) != 0 || flags & BORN == 0:
+        return s
+    if lent_count >= 32:
+        return mark_set(s, OPAQUE)
+    loaned[lent_count] = depth
+    lent_set[lent_count] = s
+    lent_type[lent_count] = type_at(depth)
+    if kind & SLOT != 0:
+        lent_type[lent_count] = WORD
+    lent_count += 1
+    return mark_set(s, BORN)
+
+// Arguments that a callee stores into each other share one set.
+func mix_arguments(id: Int, n: Int) -> Int
+uses io:
+    for p in 0..<sym.size(id):
+        let others = column.read(entry_params, sym.key(id, p))
+        let s = argument_set(n - 1 - p)
+        for q in 0..<sym.size(id):
+            let depth = n - 1 - q
+            if s != 0 && q != p && q < 30 && others & 1 << q != 0:
+                let from = argument_set(depth)
+                meet(s, from)
+                if from != 0 && kind_at(depth) & VIEW != 0:
+                    mark_set(s, DERIVED)
+                if kind_at(depth) & ALIEN != 0:
+                    mark_set(s, FOREIGN)
+    return n
+
+// A closure in this frame lends its captured values to its body.
+func lend_captures(id: Int, n: Int) -> Int
+uses io:
+    let s = set_at(n)
+    let flags = column.read(captured_flags, id)
+    for p in 0..<sym.size(id):
+        if column.read(entry_params, sym.key(id, p)) & CAPTURED != 0:
+            // The body has stored a captured value into an argument.
+            publish(n - 1 - p)
+            mark_set(argument_set(n - 1 - p), OPAQUE)
+            mark_set(s, OPAQUE)
+    if kind_at(n) & SLOT != 0:
+        return publish(n)
+    if s != 0 && flags != 0:
+        mark_set(s, PUBLISHED | OPAQUE)
+    return s
+
+// A call without a tracked argument that returns plain data has no effect.
+func concerned(id: Int, n: Int) -> Bool
+uses io:
+    if carrier(sym.typ(id)):
+        return true
+    for d in 0..<n:
+        if set_at(d) != 0 || kind_at(d) & SLOT != 0:
+            return true
+    return false
+
+func call_step(i: Int) -> Int
+uses io:
+    let id = ir.arg(i)
+    let dynamic = ir.op(i) == ir.DYNAMIC
+    var n = ir.aux(i)
+    if dynamic && id <= 0 || !dynamic && callee_head(id) < 0 ||
+       n != sym.parameter_base(id) - 1 || sym.island_result(id):
+        if dynamic:
+            n += 1
+        return forget_call(i, n)
+    if !concerned(id, n):
+        take_off(n)
+        if dynamic:
+            take_off(1)
+        return push(0, 0, 0)
+    if dynamic:
+        gather(id)
+    else:
+        watch(id)
+    let hidden = n - sym.size(id)
+    for p in 0..<sym.size(id):
+        pass_argument(id, p, n - 1 - p)
+    mix_arguments(id, n)
+    if dynamic:
+        lend_captures(id, n)
+    let ty = sym.typ(id)
+    let flags = column.read(result_flags, id)
+    let sources = column.read(result_params, id)
+    var s = 0
+    var kind = 0
+    if sym.record(ty) && hidden > 0:
+        if kind_at(0) & SLOT == 0:
+            refused = true
+            return 0
+        s = frame_set[frame_at(type_at(0), sym.returned(ty), ty)]
+        kind = PLACE
+    else if sym.view_result(id):
+        s = produce(i)
+        kind = VIEW
+    else if carrier(ty):
+        s = produce(i)
+        kind = OBJECT
+        if !flat(ty):
+            kind = VIEW
+    var tracked = false
+    for p in 0..<sym.size(id):
+        let depth = n - 1 - p
+        if kind_at(depth) & (OBJECT | PLACE | SLOT) != 0 && argument_set(depth) != 0:
+            tracked = true
+        if (sources == -1 || p < 30 && sources & 1 << p != 0) && kind_at(depth) != 0:
+            let from = argument_set(depth)
+            if from != 0:
+                if s == 0:
+                    s = produce(i)
+                    kind = VIEW
+                meet(s, from)
+            if kind_at(depth) & ALIEN != 0:
+                mark_set(s, FOREIGN)
+            if kind_at(depth) & (VIEW | SLOT) != 0 || flags & RESULT_VIEW != 0:
+                if kind == PLACE:
+                    mark_set(s, DERIVED)
+                else:
+                    kind = kind | VIEW
+    if dynamic && sources & CAPTURED != 0 && carrier(ty):
+        if set_at(n) != 0 && s != 0:
+            meet(s, set_at(n))
+            mark_set(s, DERIVED)
+            if kind != PLACE:
+                kind = kind | VIEW
+        else if s != 0:
+            mark_set(s, FOREIGN)
+            if kind != PLACE:
+                kind = kind | ALIEN
+    if s != 0 && flags & FOREIGN != 0:
+        mark_set(s, FOREIGN)
+        if kind != PLACE:
+            kind = kind | ALIEN
+    take_off(n)
+    if dynamic:
+        take_off(1)
+    push(kind, s, ty)
+    if s != 0 && flags & BORN != 0 && flags & FOREIGN == 0 && kind & VIEW == 0 &&
+       words_of(ty) && word_count > 0:
+        arrive_owned(s, kind, ty, tracked)
+    return s
+
+func binary_view(i: Int) -> Int
+uses io:
+    var kind = 0
+    var s = 0
+    for d in 0..<2:
+        if kind_at(d) & SLOT != 0:
+            publish(d)
+        else if set_at(d) != 0:
+            s = meet(s, set_at(d))
+            kind = VIEW
+    let ty = ir.aux(i)
+    if ir.op(i) == ir.BINARY && (ty == 1 || ty == 2 || ty == 4 || ty == 6 || ty == 7):
+        kind = 0
+        s = 0
+    take_off(2)
+    return push(kind, s, UNKNOWN)
+
+func load_field(word: Int, inline: Bool) -> Int
+uses io:
+    let kind = kind_at(0)
+    let s = set_at(0)
+    let ty = type_at(0)
+    if kind & SLOT != 0:
+        let key = slot_at(ty)
+        let region0 = covered(ty)
+        take_off(1)
+        if region0 >= 0 || inline || word != 0:
+            if region0 >= 0:
+                mark_set(frame_set[region0], OPAQUE)
+            mark_set(holder(key), OPAQUE)
+            return push(ALIEN, 0, UNKNOWN)
+        return push(names_of(key), holder(key), column.read(slot_type, key))
+    take_off(1)
+    if kind & PLACE == 0:
+        if inline && kind & (VIEW | OBJECT) != 0:
+            return push(VIEW | kind & ALIEN, s, UNKNOWN)
+        return push(ALIEN, 0, UNKNOWN)
+    let part = part_type(ty, word, inline)
+    if inline:
+        return push(kind, s, part)
+    let derived = s != 0 && set_flags[root(s)] & DERIVED != 0
+    if part != UNKNOWN && !carrier(part):
+        if derived && ir.scalar_width(part) == 8:
+            return push(VIEW, s, part)
+        return push(0, 0, part)
+    var loaded = OBJECT
+    if part != UNKNOWN && !flat(part):
+        loaded = ALIEN
+    if derived:
+        loaded = loaded | VIEW
+    else if loaded == ALIEN:
+        return push(ALIEN, 0, part)
+    return push(loaded | kind & ALIEN, s, part)
+
+// The function has releases of its own for an inout argument of this set. They
+// and the caller end what it stores there, so no cell keeps it.
+func kept_outside(s: Int) -> Bool
+uses io:
+    for p in 0..<sym.size(subject):
+        if sym.mode(subject, p) == 2:
+            let key = place_key(parameter_slot(subject, p))
+            if column.read(slot_epoch, key) == visit && state_of(key) & CLOSED_SLOT != 0 &&
+               holder(key) != 0 && root(holder(key)) == root(s):
+                return true
+    return false
+
+func store_field(i: Int) -> Int
+uses io:
+    let kind = kind_at(1)
+    let value = kind_at(0)
+    if kind & SLOT != 0:
+        let offset = type_at(1)
+        if ir.arg(i) != 0 || covered(offset) >= 0:
+            publish(0)
+            mark_set(holder(slot_at(offset)), OPAQUE)
+        else:
+            assign(offset, 0)
+    else if kind & PLACE != 0 && set_at(1) != 0:
+        let part = part_type(type_at(1), ir.arg(i), ir.aux(i) != 0)
+        let plain0 = part != UNKNOWN && !carrier(part)
+        if value & VIEW == 0 && set_at(0) != 0 && kept_outside(set_at(1)):
+            mark_set(set_at(1), BORN | WRITTEN)
+            publish(0)
+        else if value != 0 && !(plain0 && set_at(0) == 0):
+            install(set_at(1), 0, plain0)
+            mark_set(set_at(1), WRITTEN)
+        if kind & ALIEN != 0:
+            publish(0)
+    else:
+        publish(0)
+    return take_off(2)
+
+func build_record(i: Int) -> Int
+uses io:
+    let shape = ir.aux(i)
+    let n = sym.size(shape)
+    if n > top:
+        refused = true
+        return 0
+    let place0 = frame_at(ir.arg(i), sym.returned(shape + 32), shape + 32)
+    if refused:
+        return 0
+    let s = frame_set[place0]
+    for p in 0..<n:
+        if kind_at(n - 1 - p) != 0:
+            let item = sym.argtype(shape, p)
+            let plain0 = !carrier(item)
+            install(s, n - 1 - p, plain0)
+    take_off(n)
+    return push(PLACE, s, shape + 32)
+
+func copy_record(i: Int) -> Int
+uses io:
+    let kind = kind_at(0)
+    let s = set_at(0)
+    var ty = type_at(0)
+    if ir.aux(i) < 0:
+        publish(0)
+        take_off(1)
+        return push(ALIEN, 0, UNKNOWN)
+    if kind & (SLOT | VIEW | OBJECT) != 0 && kind & PLACE == 0:
+        if kind & SLOT != 0:
+            publish(0)
+        ty = UNKNOWN
+    let place0 = frame_at(ir.arg(i), ir.aux(i), ty)
+    if refused:
+        return 0
+    let copied = frame_set[place0]
+    if kind & PLACE != 0 && s != 0:
+        meet(copied, s)
+    if kind & PLACE == 0 || kind & ALIEN != 0:
+        mark_set(copied, FOREIGN)
+    take_off(1)
+    return push(PLACE, copied, frame_type[place0])
+
+func collection_step(i: Int) -> Int
+uses io:
+    let detail = ir.arg(i)
+    let n = ir.aux(i)
+    if detail == ir.RETAIN:
+        // One more share of the same block, with a release of its own.
+        if kind_at(0) & OBJECT != 0 && set_at(0) != 0:
+            arrive_owned(set_at(0), OBJECT, 3, false)
+        return top
+    if detail == ir.INTERNAL_BYTES:
+        return top
+    if retirement(i):
+        let kind = kind_at(0)
+        if kind & SLOT != 0 || set_at(0) != 0:
+            mark_set(argument_set(0), OPAQUE)
+        take_off(1)
+        return push(0, 0, 0)
+    let action = ir.slot_operation(detail) / 16
+    if n < 1 || n > top:
+        refused = true
+        return 0
+    var base = 0
+    if kind_at(n - 1) & (OBJECT | VIEW) != 0:
+        base = set_at(n - 1)
+    for d in 0..<n:
+        if d < n - 1 || action == 7 || action == 8 || kind_at(d) & (SLOT | PLACE) != 0:
+            publish(d)
+    take_off(n)
+    if detail == ir.CELL || detail == ir.LIVE_CELL:
+        if base != 0:
+            return push(VIEW, base, UNKNOWN)
+        return push(ALIEN, 0, UNKNOWN)
+    return push(0, 0, 0)
+
+func make_object(i: Int, inputs: Int, owned: Bool) -> Int
+uses io:
+    take_off(inputs)
+    if !owned:
+        return push(ALIEN, 0, UNKNOWN)
+    let s = produce(i)
+    push(OBJECT, s, 3)
+    return arrive_owned(s, OBJECT, 3, false)
+
+func view_of(i: Int, inputs: Int) -> Int
+uses io:
+    var s = 0
+    for d in 0..<inputs:
+        if kind_at(d) & (SLOT | PLACE) != 0:
+            publish(d)
+        else:
+            s = meet(s, set_at(d))
+    take_off(inputs)
+    if s == 0:
+        return push(ALIEN, 0, UNKNOWN)
+    return push(VIEW, s, UNKNOWN)
+
+func scalar_step(inputs: Int) -> Int:
+    take_off(inputs)
+    return push(0, 0, 0)
+
+func load_slot(i: Int) -> Int
+uses io:
+    let offset = ir.arg(i)
+    let inside = covered(offset)
+    if inside >= 0:
+        return push(OBJECT | VIEW, frame_set[inside], UNKNOWN)
+    if ir.aux(i) == ir.COPIED_MAIL:
+        // The decoder has built this record from private parts.
+        let mail = slot_at(offset)
+        return push(names_of(mail), holder(mail), column.read(slot_type, mail))
+    let key = slot_at(offset)
+    push(names_of(key), holder(key), column.read(slot_type, key))
+    return top
+
+func address_slot(i: Int) -> Int
+uses io:
+    let offset = ir.arg(i)
+    if ir.op(i + 1) == ir.ZERO:
+        let n = frame_at(offset, ir.arg(i + 1), UNKNOWN)
+        return push(PLACE, frame_set[n], frame_type[n])
+    if i > 1 && ir.op(i - 1) == ir.POP && ir.op(i - 2) == ir.BUFFER &&
+       ir.arg(i - 2) + 16 == offset:
+        if ir.op(i + 1) != ir.SAVE:
+            return push(0, 0, 0)
+        let n = frame_at(offset, ir.aux(i - 2) / 8, UNKNOWN)
+        return push(PLACE, frame_set[n], frame_type[n])
+    let inside = covered(offset)
+    if inside >= 0 && frame_slot[inside] != offset:
+        return push(PLACE, frame_set[inside], UNKNOWN)
+    slot_at(offset)
+    return push(SLOT, 0, offset)
+
+// The last values do more than move on to a record, a consumer or the caller.
+func touch(n: Int) -> Int:
+    for d in 0..<n:
+        if d < top && set_at(d) != 0:
+            mark_set(set_at(d), USED)
+    return n
+
+func step(i: Int) -> Int
+uses io:
+    let op = ir.op(i)
+    given_count = 0
+    lent_count = 0
+    arrival = 0
+    if op == ir.LOCAL:
+        return load_slot(i)
+    if op == ir.IMM:
+        return push(0, 0, 0)
+    if op == ir.FIELD:
+        touch(1)
+        return load_field(ir.arg(i), ir.aux(i) != 0)
+    if (op == ir.BINARY || op == ir.LESS) && top > 1 && kind_at(0) + kind_at(1) == 0:
+        return scalar_step(2)
+    if op == 0:
+        if ir.share_site(i) && ir.arg(i) == ir.RETAIN && kind_at(0) & OBJECT != 0 &&
+           set_at(0) != 0:
+            arrive_owned(set_at(0), OBJECT, 3, false)
+        return top
+    if op == ir.WIDE || op == ir.TEXT || op == ir.FUNCTION || op == ir.BUFFER:
+        return push(0, 0, 0)
+    if op == ir.SAVE:
+        let key = slot_at(ir.arg(i))
+        touch(1)
+        if kind_at(0) & (OBJECT | PLACE) != 0 && set_at(0) != 0 && unguarded(i, key):
+            mark_set(set_at(0), MISSED)
+        if ir.aux(i) == ir.DISARM:
+            part_moved(i)
+        assign(ir.arg(i), 0)
+        return take_off(1)
+    if op == ir.REF:
+        return address_slot(i)
+    if op == ir.POP:
+        touch(1)
+        return take_off(1)
+    if op == ir.INC || op == ir.JUMP || op == ir.BARRIER || op == ir.PANIC || op == ir.ZERO:
+        return top
+    if op == ir.TRUE || op == ir.FALSE:
+        touch(1)
+        return take_off(1)
+    if op == ir.UNWIND:
+        touch(top)
+        top = 0
+        return 0
+    if op == ir.GLOBAL || op == ir.ARRAY || op == ir.TABLE || op == ir.ROW_BASE ||
+       op == ir.C_ENTRY:
+        return push(ALIEN, 0, UNKNOWN)
+    if op == ir.STORE:
+        publish(0)
+        return take_off(1)
+    if op == ir.SETFIELD || op == ir.WRITE:
+        touch(2)
+        return store_field(i)
+    if op == ir.RECORD:
+        return build_record(i)
+    if op == ir.COPY:
+        return copy_record(i)
+    if op == ir.CALL || op == ir.DYNAMIC:
+        return call_step(i)
+    if op == ir.RET:
+        // What waits below the result gets lost.
+        take_off(1)
+        return touch(top)
+    touch(3)
+    return other_step(i)
+
+func other_step(i: Int) -> Int
+uses io:
+    let op = ir.op(i)
+    if op == ir.DEREF:
+        let kind = kind_at(0)
+        let s = set_at(0)
+        let ty = type_at(0)
+        if kind & SLOT != 0 || kind & PLACE != 0 && ty == WORD:
+            return load_field(0, false)
+        take_off(1)
+        if kind & PLACE != 0:
+            return push(OBJECT | VIEW, s, UNKNOWN)
+        return push(ALIEN, 0, UNKNOWN)
+    if op == ir.LENGTH || op == ir.TAG || op == ir.NEG || op == ir.NOT ||
+       op == ir.COMPLEMENT || op == ir.SWAP || op == ir.COUNT_BITS || op == ir.ALIGN_WORD ||
+       ir.output(op):
+        return scalar_step(1)
+    if op == ir.CAST:
+        let width = ir.scalar_width(ir.arg(i))
+        if width != 0 && width != 8 || kind_at(0) == 0:
+            return scalar_step(1)
+        return view_of(i, 1)
+    if op == ir.DATA:
+        return view_of(i, 1)
+    if op == ir.BINARY || op == ir.OFFSET:
+        return binary_view(i)
+    if op == ir.LESS || op == ir.EQUAL_TAG || op == ir.ROTATE:
+        return scalar_step(2)
+    if op == ir.INDEX:
+        let item = ir.arg(i)
+        let base = set_at(1)
+        if ir.scalar_width(item) != 0 && !sym.record(item):
+            return scalar_step(2)
+        take_off(2)
+        if sym.record(item) && base != 0:
+            return push(VIEW, base, UNKNOWN)
+        return push(ALIEN, 0, UNKNOWN)
+    if op == ir.PUT:
+        publish(0)
+        return take_off(3)
+    if op == ir.NEW:
+        let raw = ir.aux(i) == ir.CELL_BOX || ir.arg(i + 1) == ir.INTERNAL_BYTES &&
+            (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION)
+        let ty = sym.collection(ir.arg(i))
+        if !raw && !flat(ty):
+            // Its elements need releases of their own. No cell can hold it.
+            take_off(1)
+            return push(OBJECT, produce(i), ty)
+        return make_object(i, 1, !raw)
+    if op == ir.SLICE_COPY:
+        return make_object(i, 1, !ir.local_copy(i))
+    if op == ir.TEXT_WINDOW:
+        return make_object(i, 3, true)
+    if op == ir.STRING_COPY:
+        if ir.arg(i) == ir.CONCAT:
+            if ir.aux(i) & 1 != 0:
+                publish(1)
+            if ir.aux(i) & 2 != 0:
+                publish(0)
+            return make_object(i, 2, true)
+        return make_object(i, 1, ir.arg(i) == 3 || ir.arg(i) == 14)
+    if op == ir.FRAME_SLICE:
+        return make_object(i, 1, false)
+    if op == ir.WINDOW:
+        return view_of(i, 3)
+    if op == ir.RAW_SLICE:
+        if ir.aux(i) == 1:
+            return view_of(i, 3)
+        return view_of(i, 2)
+    if op == ir.READPTR:
+        if ir.scalar_width(ir.arg(i)) != 0:
+            return scalar_step(1)
+        take_off(1)
+        return push(ALIEN, 0, UNKNOWN)
+    if op == ir.WRITEPTR:
+        publish(0)
+        return scalar_step(2)
+    if op == ir.COLLECTION:
+        return collection_step(i)
+    if op == ir.ENCLOSE:
+        if ir.aux(i) != 0:
+            publish(0)
+            take_off(1)
+            return push(ALIEN, 0, UNKNOWN)
+        if kind_at(0) & PLACE != 0 && set_at(0) != 0:
+            let s = set_at(0)
+            take_off(1)
+            return push(VIEW, s, UNKNOWN)
+        return view_of(i, 1)
+    if op == ir.SYSTEM || op == ir.FOREIGN || op == ir.DESCRIPTOR:
+        return forget_call(i, ir.aux(i))
+    // Nothing is known about the effect of any other operation.
+    surrender()
+    top = 0
+    if i + 1 < ir.pc() && ir.op(i + 1) != ir.ENTER:
+        let height = stack.height(i + 1)
+        while top < height && !refused:
+            push(ALIEN, 0, UNKNOWN)
+    return top

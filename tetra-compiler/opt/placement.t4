@@ -473,8 +473,30 @@ func frame_loan(head: Int, end: Int, i: Int, call: Int) -> Bool:
         return local_alias(head, end, call, false)
     return confined(i, call, false)
 
+// The sites whose proof waits for the current one.
+var chain: [33]Int
+
+func waiting(site: Int, depth: Int) -> Bool:
+    for i in 0..<depth + 1:
+        if chain[i] == site:
+            return true
+    return false
+
+// A loop that contains the read and the site reuses the frame words of the
+// site while the name from this read still needs their old contents.
+func reused(site: Int, read: Int, end: Int) -> Bool:
+    if read > site:
+        return false
+    for i in site + 1..<end:
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= read:
+            return true
+    return false
+
 func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
-    if depth > 32 || site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
+    if depth > 32:
+        return false
+    chain[depth] = site
+    if site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
         return false
     let offset = ir.arg(site + 1)
     if offset >= 0:
@@ -531,7 +553,8 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                     continue
                 if at < 0 && ir.op(site) == ir.WINDOW && (local_argument(i, -at) ||
                    confined(i, -at, true) ||
-                   ir.op(-at) == ir.WINDOW && bound(head, end, -at, depth + 1)):
+                   ir.op(-at) == ir.WINDOW && (waiting(-at, depth) ||
+                   bound(head, end, -at, depth + 1))):
                     i += 1
                     continue
                 if at == 0 && ir.op(site) == ir.SLICE_COPY:
@@ -539,7 +562,8 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                         return false
                     i += 1
                     continue
-                if at == 0 && ir.op(site) != ir.NEW && bound(head, end, i, depth + 1):
+                if at == 0 && ir.op(site) != ir.NEW && !reused(site, i, end) &&
+                   bound(head, end, i, depth + 1):
                     i += 1
                     continue
                 if at == 0 || at < 0 && (ir.op(site) == ir.NEW || !borrowed(i, -at, depth)):

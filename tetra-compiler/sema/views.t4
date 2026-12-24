@@ -75,6 +75,9 @@ pub func restore(value: u64) -> Int:
 pub func borrow() -> Int:
     return state(sources | loans.BORROWED)
 
+pub func unborrow() -> Int:
+    return state(sources & ~loans.BORROWED)
+
 // A window retains its source region. An explicit reborrow of a value
 // or an inout parameter establishes a new loan in the callee's frame.
 pub func reborrow(ty: Int) -> Int:
@@ -446,6 +449,17 @@ uses io:
             else:
                 producer = environments.join(producer, id)
     return sources
+
+// A method result owes its receiver no more than the result of a plain call
+// owes an argument. Loans that the callee hands out stay.
+pub func parted(before: u64, id: Int) -> Int
+uses io:
+    if sym.borrowed_result(id) || callable(sym.typ(id), 0):
+        return 0
+    let given = carried
+    restore(before)
+    carried = given
+    return 0
 
 // A direct call forwarding its sole fresh argument can preserve the
 // caller's ownership. There must be no other expression, capture or

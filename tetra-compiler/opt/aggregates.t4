@@ -4,13 +4,16 @@
 module opt.aggregates
 
 import frontend.attributes as attrs
+import frontend.closures as closures
 import ir.code as ir
 import ir.members as members
 import ir.strings as strings
 import opt.address_loans as addresses
 import opt.placement as placement
+import opt.range_facts as facts
 import opt.stack as stack
 import runtime.column as column
+import runtime.host as host
 import sema.roots as roots
 import frontend.lexer as lex
 import sema.symbols as sym
@@ -22,10 +25,10 @@ var results: [65536]u8
 var indirect: [65536]u8
 var payloads: [131072]u8
 var allowed: [132096]u8
-var epochs: [132096]Int
+var epochs: ptr
 var epoch: Int
 var checking: [65536]u8
-var forwarding: [524288]u8
+var forwarding: ptr
 var inspection_budget: Int
 var captures: Bool
 
@@ -297,16 +300,16 @@ uses io:
     if read_call(i, call):
         return true
     let key = sym.key(id, param)
-    if forwarding[key] != 0:
-        return forwarding[key] == 2u8
-    forwarding[key] = 1u8
+    if column.read(forwarding, key) != 0:
+        return column.read(forwarding, key) == 2
+    column.write(forwarding, key, 1)
     let head = sym.value(id)
     if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
         return false
     let slot = (sym.parameter_base(id) - param) * 8
     if private_buffer(head, end(head), slot, depth + 1, false) == 0:
         return false
-    forwarding[key] = 2u8
+    column.write(forwarding, key, 2)
     return true
 
 // Distinct flat element types cannot exchange backing stores. Do not
@@ -1218,10 +1221,11 @@ uses io:
             if from <= head || ir.op(from) != ir.LOCAL || ir.arg(from) >= 0:
                 return i
             let key = 131072 + ir.arg(from) / 8
-            if epochs[key] != epoch || allowed[key] != SHARED as u8:
+            if column.read(epochs, key) != epoch || allowed[key] != SHARED as u8:
                 return i
             let owner = 131072 + ir.arg(i - 2) / 8
-            if allowed[owner] == 1u8 && epochs[owner] == epoch && ir.share_site(from + 1):
+            if allowed[owner] == 1u8 && column.read(epochs, owner) == epoch &&
+               ir.share_site(from + 1):
                 ir.patch(from + 1, ir.RETAIN)
                 return i
             if action == members.LEAVE:
@@ -1304,6 +1308,8 @@ uses io:
        !stack.targeted(i - 1) && !stack.targeted(i):
         let owner = ir.arg(i - 2)
         return owner < 0 || owner > 0 && incoming(head, owner, depth, false)
+    if op == ir.SETFIELD:
+        return vacated(head, i, depth)
     if op == ir.COPY && !stack.targeted(i):
         return fresh(head, i - 1, depth + 1)
     if op == ir.LOCAL && ir.aux(i) == ir.COPIED_MAIL:
@@ -1340,6 +1346,28 @@ uses io:
                 return false
         field += 1
     return true
+
+// A field that moved out of a record. The record belongs to this function and
+// has lost the field, so that its own release cannot reach the value.
+func vacated(head: Int, last: Int, depth: Int) -> Bool
+uses io:
+    var i = last
+    let owner = ir.arg(last - 2)
+    while i > head + 3 && ir.op(i) == ir.SETFIELD && ir.op(i - 1) == ir.IMM &&
+       ir.arg(i - 1) == 0 && ir.op(i - 2) == ir.LOCAL && ir.aux(i - 2) == ir.HANDOFF &&
+       ir.arg(i - 2) == owner:
+        if stack.targeted(i) || stack.targeted(i - 1) || stack.targeted(i - 2):
+            return false
+        i -= 3
+    if i == last || stack.targeted(i):
+        return false
+    if ir.op(i) == ir.COPY:
+        i -= 1
+    if ir.op(i) != ir.FIELD || ir.op(i - 1) != ir.LOCAL || ir.arg(i - 1) != owner:
+        return false
+    if owner > 0:
+        return incoming(head, owner, depth + 1, false)
+    return source(head, i - 1, depth + 1)
 
 // The end of the value that a waiting operand names, or the head.
 func waited(head: Int, i: Int) -> Int:
@@ -1462,16 +1490,16 @@ uses io:
     if sym.mode(id, param) != 2:
         return false
     let key = sym.key(id, param)
-    if forwarding[key] != 0:
-        return forwarding[key] == 2u8
-    forwarding[key] = 1u8
+    if column.read(forwarding, key) != 0:
+        return column.read(forwarding, key) == 2
+    column.write(forwarding, key, 1)
     let head = sym.value(id)
     if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
         return false
     let slot = (sym.parameter_base(id) - param) * 8
     if !uses_only(head, end(head), slot, depth + 1):
         return false
-    forwarding[key] = 2u8
+    column.write(forwarding, key, 2)
     return true
 
 // Every owning field must either be freshly created or come from a
@@ -1631,7 +1659,58 @@ uses io:
                !passed(i, limit, depth)):
                 return false
         i += 1
-    return initialized
+    return initialized && !overtaken(head, limit, offset, ty)
+
+// Whether a local name of a field is still in use after the record gets a
+// new value for it. The old value must then outlive the assignment. For a
+// String the loans refuse such a program, as long as the release is there.
+func overtaken(head: Int, limit: Int, offset: Int, ty: Int) -> Bool
+uses io:
+    for i in head + 1..<limit - 2:
+        if ir.op(i) != ir.LOCAL || ir.arg(i) != offset || ir.op(i + 1) != ir.FIELD:
+            continue
+        var at = i + 1
+        var field = ty
+        while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
+            field = part(field, ir.arg(at))
+            at += 1
+        if at >= limit || ir.op(at) != ir.SAVE || stack.targeted(at) || field == 3:
+            continue
+        for k in head + 1..<limit:
+            if ir.op(k) == ir.LOCAL && ir.arg(k) == offset && k != i:
+                let site = rewritten(k, limit)
+                if site != 0 && in_use(head, limit, at, site):
+                    return true
+    return false
+
+// The instruction that can replace a field of the record loaded here.
+func rewritten(i: Int, limit: Int) -> Int:
+    if members.site(i + 2):
+        if ir.arg(i + 2) & ~members.OMIT == members.REPLACE:
+            return i + 2
+        return 0
+    let base = stack.height(i + 1)
+    let k = -placement.terminal(i, limit, base)
+    if k <= i || ir.op(k) != ir.CALL:
+        return 0
+    let id = ir.arg(k)
+    let param = base - 1 + ir.aux(k) - stack.height(k)
+    if param >= 0 && param < sym.size(id) && sym.mode(id, param) != 2:
+        return 0
+    return k
+
+// Can a read of the slot saved here follow this site?
+func in_use(head: Int, limit: Int, saved: Int, site: Int) -> Bool:
+    let slot = ir.arg(saved)
+    var from = limit
+    for k in site + 1..<limit:
+        if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= site && ir.arg(k) < from:
+            from = ir.arg(k)
+    for k in head + 1..<limit:
+        if ir.arg(k) == slot && (ir.op(k) == ir.LOCAL || ir.op(k) == ir.REF) &&
+           (k > site && saved < site || k >= from && (saved < from || saved > k)):
+            return true
+    return false
 
 // Prove the inverse edge as well. Every call of a mutator must supply a
 // private, non-aliased binding. Reject recursion and unknown callers.
@@ -1776,7 +1855,7 @@ uses io:
         let op = ir.op(i)
         if op == ir.ENTER:
             head = i
-        if op == ir.THREAD || op == ir.C_ENTRY || op == ir.FUNCTION:
+        if op == ir.THREAD || op == ir.C_ENTRY:
             return false
         if ir.arg(i) == cell && op == ir.ARRAY && (ir.op(i + 1) != ir.COLLECTION ||
            ir.arg(i + 1) & ~members.OMIT != members.TEXT_REPLACE):
@@ -1794,14 +1873,8 @@ uses io:
             if ir.op(i - 4) != ir.TEXT && !fresh(head, i - 4, 0):
                 return false
         if ir.arg(i) == cell && op == ir.GLOBAL:
-            let at = placement.terminal(i, end(head), stack.height(i) + 1)
-            if at <= 0 || ir.op(at) == ir.RECORD:
+            if !brief_text(head, i):
                 return false
-            var k = i + 1
-            while k < at:
-                if ir.op(k) == ir.CALL || ir.op(k) == ir.DYNAMIC:
-                    return false
-                k += 1
         i += 1
     return true
 
@@ -1819,11 +1892,20 @@ func text_call(i: Int) -> Bool:
 func lends(id: Int, slices: Bool) -> Bool:
     return sym.lends_text(id) || slices && sym.lends_slice(id)
 
+// A local gave this value away and cleared its guard. The guard itself can be
+// zero because of the producer, so ask the producers of the local instead.
+func disarmed(last: Int) -> Bool:
+    var i = last
+    while ir.op(i) == ir.COPY:
+        i -= 1
+    return ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 2) == ir.LOCAL
+
 // Whether a call in this value can return text with another owner. A record
 // can also hold a slice of an argument.
 func foreign(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
 uses io:
-    if depth > 8 || last <= head || ir.op(last) == ir.TEXT || fresh(head, last, 0):
+    if depth > 8 || last <= head || ir.op(last) == ir.TEXT ||
+       !disarmed(last) && fresh(head, last, 0):
         return false
     var i = value_start(head, last)
     while i <= last:
@@ -1930,6 +2012,8 @@ uses io:
             captures = true
             break
         pc += 1
+    forwarding = column.reserve(524288)
+    epochs = column.reserve(132096)
     adoptions()
     global_owners()
     if roots.needs_proof():
@@ -1949,6 +2033,7 @@ uses io:
     if !members.requested():
         return 0
     installations()
+    notes = column.reserve(ir.pc() + 2)
     // A window can be confined even if a borrower returns an aggregate.
     // Publish a result proof only for direct calls whose every exit has
     // independently owned leaves. Then place the remaining descriptors.
@@ -1976,6 +2061,9 @@ uses io:
         var aliases = false
         var i = head + 1
         while i < limit:
+            if ir.op(i) != ir.COLLECTION && ir.op(i) != ir.STRING_COPY:
+                i += 1
+                continue
             if strings.concat(i):
                 operands(head, i)
             else if ir.op(i) == ir.STRING_COPY && ir.arg(i) == 14:
@@ -1987,6 +2075,7 @@ uses io:
             else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.RESULT:
                 if i < head + 6 || !factory(i - 5, 0):
                     stack.remove(i - 1, i + 2)
+                    column.write(notes, i, LOST)
                 else:
                     ir.patch(i, members.LEAVE)
             else if members.site(i) &&
@@ -2017,8 +2106,8 @@ uses io:
                 if members.local_site(i):
                     offset = ir.arg(i - 1)
                 let key = 131072 + offset / 8
-                if epochs[key] != epoch:
-                    epochs[key] = epoch
+                if column.read(epochs, key) != epoch:
+                    column.write(epochs, key, epoch)
                     allowed[key] = 0u8
                     if members.local_site(i):
                         if offset < 0 || incoming(head, offset, 0, false):
@@ -2059,7 +2148,7 @@ uses io:
         while i + 3 < limit:
             if ir.op(i) == ir.LOCAL && ir.share_site(i + 2) && snapshot(head, limit, i, 0):
                 let record_key = 131072 + ir.arg(i) / 8
-                if epochs[record_key] == epoch && allowed[record_key] == 1u8:
+                if column.read(epochs, record_key) == epoch && allowed[record_key] == 1u8:
                     let slot = ir.arg(i + 3)
                     var k = i + 4
                     while k + 2 < limit:
@@ -2069,8 +2158,12 @@ uses io:
                         k += 1
             i += 1
         head = limit
+    find_holders()
     var pos = 0
     while pos < ir.pc():
+        if ir.op(pos) != 0 && ir.op(pos) != ir.COLLECTION:
+            pos += 1
+            continue
         if ir.share_site(pos) && ir.arg(pos) == ir.RETAIN:
             ir.retain(pos)
         else if members.local_site(pos) || ir.op(pos) == ir.COLLECTION &&

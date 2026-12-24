@@ -1,0 +1,494 @@
+// Owners that no static proof covers. Follow every value of a function to all
+// the names that can hold it. One set collects names and values that can meet.
+// The emission in keepers.t4 gives each such set hidden cells at run time.
+module opt.aggregates
+
+// What a word on the operand stack or in a slot can hold.
+const OBJECT: Int = 1 // the exact descriptor of an object of the set
+const VIEW: Int = 2 // an address that needs an object of the set
+const PLACE: Int = 4 // the address of an inline record of the set
+const SLOT: Int = 8 // the address of a frame slot
+const ALIEN: Int = 16 // a value that somebody else owns
+
+// What a set can hold, and what happened to its values.
+const BORN: Int = 1
+const FOREIGN: Int = 2
+const PUBLISHED: Int = 4
+const DERIVED: Int = 8
+const OPAQUE: Int = 16
+const WRITTEN: Int = 32
+const MISSED: Int = 64
+const ATTENDED: Int = 128
+const USED: Int = 256 // a name, a loan or an end inside this function
+const HANDED: Int = 512 // a callee has released it
+
+// How a function treats an argument or its result.
+const RELEASED: Int = 1024
+const RESULT_VIEW: Int = 2048
+
+// What the releases of a slot look like.
+const LEFT_OUT: Int = 1
+const PROVEN: Int = 2
+const ARMED: Int = 4
+const CLOSED_SLOT: Int = 8
+const CHARGED: Int = 16 // one of its releases names a word that a cell can hold
+
+// The captured words of a closure travel like one more parameter.
+const CAPTURED: Int = 1 << 30
+const WORD: Int = -3 // one descriptor behind an address
+const UNKNOWN: Int = -1
+const SETS: Int = 16383
+const DEPTH: Int = 1024
+
+var next_set: [16384]Int
+var set_flags: [16384]Int
+var set_params: [16384]Int
+var sets: Int
+var altered: Bool
+var refused: Bool
+
+var slot_epoch: ptr
+var slot_set: ptr
+var slot_kind: ptr
+var slot_type: ptr
+var slot_state: ptr
+var slot_flag: ptr
+var slots_used: [8192]Int
+var slot_count: Int
+
+var frame_slot: [4096]Int
+var frame_words: [4096]Int
+var frame_type: [4096]Int
+var frame_set: [4096]Int
+var frame_count: Int
+var region_epoch: ptr
+var region: ptr
+
+var pile_kind: [1024]u8
+var pile_set: [1024]Int
+var pile_type: [1024]Int
+var pile_from: [1024]Int
+var top: Int
+
+var join_at: ptr
+var join_kind: [8192]u8
+var join_set: [8192]Int
+var join_type: [8192]Int
+var joins: Int
+var born_set: ptr
+var join_pc: [8192]Int
+var join_places: Int
+var born_pc: [16384]Int
+var born_places: Int
+var notes: ptr
+var visit: Int
+
+var watched: [65536]u8
+var roster: ptr
+var members_watched: Int
+var result_flags: ptr
+var result_params: ptr
+var entry_flags: ptr
+var entry_params: ptr
+// What a closure does with its captured words.
+var captured_flags: ptr
+var tables_changed: Bool
+// The function under inspection and its limits.
+var subject: Int
+var subject_head: Int
+var subject_limit: Int
+
+func root(s: Int) -> Int:
+    var i = s
+    while next_set[i] != i:
+        next_set[i] = next_set[next_set[i]]
+        i = next_set[i]
+    return i
+
+func new_set(flags: Int, params: Int) -> Int:
+    if sets >= SETS:
+        refused = true
+        return 1
+    sets += 1
+    next_set[sets] = sets
+    set_flags[sets] = flags
+    set_params[sets] = params
+    return sets
+
+func mark_set(s: Int, flags: Int) -> Int:
+    if s == 0:
+        return 0
+    let r = root(s)
+    if set_flags[r] & flags != flags:
+        set_flags[r] = set_flags[r] | flags
+        altered = true
+    return r
+
+// Zero stands for a value without a set.
+func meet(a: Int, b: Int) -> Int:
+    if a == 0 || b == 0:
+        return a + b
+    let x = root(a)
+    let y = root(b)
+    if x == y:
+        return x
+    altered = true
+    next_set[y] = x
+    set_flags[x] = set_flags[x] | set_flags[y]
+    set_params[x] = set_params[x] | set_params[y]
+    return x
+
+func place_key(offset: Int) -> Int:
+    return 131072 + offset / 8
+
+func state_of(key: Int) -> Int
+uses io:
+    return column.read(slot_state, key)
+
+func names_of(key: Int) -> Int
+uses io:
+    return column.read(slot_kind, key)
+
+func holder(key: Int) -> Int
+uses io:
+    return column.read(slot_set, key)
+
+func entry(id: Int, param: Int) -> Int
+uses io:
+    return column.read(entry_flags, sym.key(id, param))
+
+func slot_at(offset: Int) -> Int
+uses io:
+    let key = place_key(offset)
+    if key < 0 || key >= 132096:
+        refused = true
+        return 0
+    if column.read(slot_epoch, key) != visit:
+        column.write(slot_epoch, key, visit)
+        column.write(slot_set, key, 0)
+        column.write(slot_kind, key, 0)
+        column.write(slot_type, key, 0)
+        column.write(slot_state, key, 0)
+        column.write(slot_flag, key, 0)
+        if slot_count >= 8192:
+            refused = true
+            return key
+        slots_used[slot_count] = offset
+        slot_count += 1
+    return key
+
+func covered(offset: Int) -> Int
+uses io:
+    let key = place_key(offset)
+    if key < 0 || key >= 132096 || column.read(region_epoch, key) != visit:
+        return -1
+    return column.read(region, key)
+
+// An inline record in the frame. A layout can appear with a later store.
+func frame_at(offset: Int, words: Int, ty: Int) -> Int
+uses io:
+    let known = covered(offset)
+    if known >= 0 && frame_slot[known] == offset:
+        if frame_type[known] == UNKNOWN && ty >= 0:
+            frame_type[known] = ty
+            altered = true
+        else if frame_type[known] != ty && ty >= 0:
+            mark_set(frame_set[known], OPAQUE)
+        if words > frame_words[known]:
+            mark_set(frame_set[known], OPAQUE)
+        return known
+    if known >= 0 || frame_count >= 4096 || words < 0 || words > 4096:
+        refused = true
+        return 0
+    let n = frame_count
+    frame_count += 1
+    frame_slot[n] = offset
+    frame_words[n] = words
+    frame_type[n] = ty
+    frame_set[n] = new_set(0, 0)
+    for i in 0..<words:
+        let key = place_key(offset + i * 8)
+        if key < 0 || key >= 132096 || column.read(region_epoch, key) == visit:
+            refused = true
+            return n
+        column.write(region_epoch, key, visit)
+        column.write(region, key, n)
+    return n
+
+func push(kind: Int, s: Int, ty: Int) -> Int:
+    if top >= DEPTH:
+        refused = true
+        return top
+    pile_kind[top] = kind as u8
+    pile_set[top] = s
+    pile_type[top] = ty
+    pile_from[top] = 0
+    top += 1
+    return top
+
+func take_off(n: Int) -> Int:
+    top -= n
+    if top < 0:
+        refused = true
+        top = 0
+    return top
+
+func kind_at(depth: Int) -> Int:
+    if depth >= top:
+        refused = true
+        return 0
+    return pile_kind[top - 1 - depth] as Int
+
+func set_at(depth: Int) -> Int:
+    return pile_set[top - 1 - depth]
+
+func type_at(depth: Int) -> Int:
+    return pile_type[top - 1 - depth]
+
+func joined_type(a: Int, b: Int) -> Int:
+    if a == b || b == 0:
+        return a
+    if a == 0:
+        return b
+    return UNKNOWN
+
+// The set of a mixed value also knows that a part of it is not its own.
+func blend(kind: Int, s: Int) -> Int:
+    if kind & ALIEN != 0 && s != 0:
+        mark_set(s, FOREIGN)
+    return kind
+
+func remember(to: Int) -> Int
+uses io:
+    let height = stack.height(to)
+    if height != top:
+        refused = true
+        return 0
+    if height == 0:
+        return 0
+    if column.read(join_at, to) == 0:
+        if joins + height >= 8191:
+            refused = true
+            return 0
+        column.write(join_at, to, joins + 1)
+        join_pc[join_places] = to
+        join_places += 1
+        for i in 0..<height:
+            join_kind[joins + i] = pile_kind[i]
+            join_set[joins + i] = pile_set[i]
+            join_type[joins + i] = pile_type[i]
+        joins += height
+        altered = true
+        return height
+    let first = column.read(join_at, to) - 1
+    for i in 0..<height:
+        let at = first + i
+        let kind = join_kind[at] as Int | pile_kind[i] as Int
+        let s = meet(join_set[at], pile_set[i])
+        let ty = joined_type(join_type[at], pile_type[i])
+        if kind != join_kind[at] as Int || s != join_set[at] || ty != join_type[at]:
+            if kind != join_kind[at] as Int || ty != join_type[at] ||
+               s != 0 && join_set[at] == 0:
+                altered = true
+            join_kind[at] = kind as u8
+            join_set[at] = s
+            join_type[at] = ty
+        blend(kind, s)
+    return height
+
+func arrive(i: Int, reached: Bool) -> Int
+uses io:
+    if reached:
+        remember(i)
+    let height = stack.height(i)
+    top = 0
+    if column.read(join_at, i) == 0:
+        while top < height && !refused:
+            push(0, 0, 0)
+        return top
+    let first = column.read(join_at, i) - 1
+    while top < height && !refused:
+        let at = first + top
+        push(join_kind[at] as Int, join_set[at], join_type[at])
+    return top
+
+func flat(ty: Int) -> Bool:
+    return ty == 3 || sym.flat_slice(ty)
+
+// The type of the part of a record that starts at this word. A load wants
+// the innermost scalar or descriptor and not a record around it.
+func part_type(ty: Int, word: Int, inline: Bool) -> Int
+uses io:
+    if ty == WORD && word == 0 && !inline:
+        return 3
+    if ty < 32 || !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
+        return UNKNOWN
+    let id = ty - 32
+    for i in 0..<sym.size(id):
+        let item = sym.argtype(id, i)
+        let first = sym.offset(id, i)
+        if sym.record(item):
+            if word == first && inline:
+                return item
+            if word >= first && word < first + sym.returned(item):
+                return part_type(item, word - first, inline)
+        else if word == first && inline && flat(item):
+            return WORD
+        else if word == first:
+            return item
+    return UNKNOWN
+
+// Name the words of a record that hold a releasable descriptor.
+var word_list: [64]Int
+var word_count: Int
+
+func collect_words(ty: Int, base: Int, level: Int) -> Bool
+uses io:
+    if ty == WORD || flat(ty):
+        if word_count >= 32:
+            return false
+        word_list[word_count] = base
+        word_count += 1
+        return true
+    if !sym.record(ty) || sym.fixed(ty):
+        return level > 0
+    if level > 16 || sym.overlay(ty - 32):
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if !collect_words(sym.argtype(ty - 32, i), base + sym.offset(ty - 32, i), level + 1):
+            return false
+    return true
+
+func words_of(ty: Int) -> Bool
+uses io:
+    word_count = 0
+    return ty != UNKNOWN && collect_words(ty, 0, 0)
+
+func carrier(ty: Int) -> Bool:
+    return !views.plain_result(ty)
+
+// The effects of the current instruction on owned values. The emission
+// reads them before it copies the instruction.
+var given: [64]Int
+var given_kind: [64]Int
+var given_set: [64]Int
+var given_type: [64]Int
+var given_count: Int
+var loaned: [64]Int
+var lent_set: [64]Int
+var lent_type: [64]Int
+var lent_count: Int
+var arrival: Int
+var arrival_kind: Int
+var arrival_type: Int
+var arrival_checked: Bool
+
+// A value leaves the names of this function. Nothing here may release it.
+func publish(depth: Int) -> Int
+uses io:
+    return pass_on(depth, PUBLISHED)
+
+func pass_on(depth: Int, how: Int) -> Int
+uses io:
+    let kind = kind_at(depth)
+    if kind & SLOT != 0:
+        return mark_set(holder(slot_at(type_at(depth))), OPAQUE)
+    let s = set_at(depth)
+    if s == 0:
+        return 0
+    if given_count >= 64:
+        return mark_set(s, OPAQUE)
+    given[given_count] = depth
+    given_kind[given_count] = kind
+    given_set[given_count] = s
+    given_type[given_count] = type_at(depth)
+    given_count += 1
+    return mark_set(s, how)
+
+func arrive_owned(s: Int, kind: Int, ty: Int, checked: Bool) -> Int:
+    arrival = s
+    arrival_kind = kind
+    arrival_type = ty
+    arrival_checked = checked
+    return mark_set(s, BORN)
+
+func publish_all(n: Int) -> Int
+uses io:
+    for i in 0..<n:
+        publish(i)
+    return n
+
+func surrender() -> Int
+uses io:
+    for i in 0..<top:
+        let kind = kind_at(i)
+        if kind & SLOT != 0:
+            mark_set(holder(slot_at(type_at(i))), OPAQUE)
+        else:
+            mark_set(set_at(i), OPAQUE)
+    return top
+
+// Store a stack value into a record or a cell that belongs to a set.
+func install(s: Int, depth: Int, plain0: Bool) -> Int
+uses io:
+    let kind = kind_at(depth)
+    if kind & SLOT != 0:
+        mark_set(holder(slot_at(type_at(depth))), OPAQUE)
+        return mark_set(s, OPAQUE)
+    if kind & ALIEN != 0 && !plain0:
+        mark_set(s, FOREIGN)
+    if set_at(depth) != 0:
+        let one = meet(s, set_at(depth))
+        if kind & VIEW != 0:
+            mark_set(one, DERIVED)
+        return one
+    return s
+
+func assign(offset: Int, depth: Int) -> Int
+uses io:
+    let kind = kind_at(depth)
+    let inside = covered(offset)
+    if inside >= 0:
+        mark_set(frame_set[inside], OPAQUE)
+        return install(frame_set[inside], depth, false)
+    if kind == 0:
+        return 0
+    let key = slot_at(offset)
+    if refused:
+        return 0
+    if kind & SLOT != 0:
+        // A stored address can outlive every use that this pass knows.
+        mark_set(holder(slot_at(type_at(depth))), OPAQUE)
+        column.write(slot_kind, key, names_of(key) | ALIEN)
+        return 0
+    var s = set_at(depth)
+    if s != 0 && state_of(key) & CLOSED_SLOT != 0 && kind & VIEW == 0:
+        // The other owner of this slot releases the value.
+        publish(depth)
+        s = 0
+        if names_of(key) & ALIEN == 0:
+            column.write(slot_kind, key, names_of(key) | ALIEN)
+            altered = true
+        blend(ALIEN, holder(key))
+        return 0
+    let merged = names_of(key) | kind
+    let together = meet(holder(key), s)
+    if merged != names_of(key) || holder(key) == 0 && together != 0:
+        altered = true
+    column.write(slot_kind, key, merged)
+    column.write(slot_set, key, together)
+    let ty = joined_type(column.read(slot_type, key), type_at(depth))
+    if ty != column.read(slot_type, key):
+        column.write(slot_type, key, ty)
+        altered = true
+    blend(merged, together)
+    return together
+
+func produce(i: Int) -> Int
+uses io:
+    if column.read(born_set, i) == 0:
+        column.write(born_set, i, new_set(0, 0))
+        if born_places < 16384:
+            born_pc[born_places] = i
+            born_places += 1
+    return column.read(born_set, i)

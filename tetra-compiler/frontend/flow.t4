@@ -132,7 +132,7 @@ uses io:
     expr.callback_type(ty)
     closures.local(t, start, ty, mutable)
     slots.begin(start)
-    let actual = value(indent, ty)
+    let actual = members.name_array(value(indent, ty))
     if !annotated || ty == 19 && raw.view(actual):
         ty = sym.plain(actual)
     if ty == 19 && sym.callable(actual) && lex.eq(start, "fn"):

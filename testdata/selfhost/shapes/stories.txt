@@ -1095,3 +1095,164 @@ uses alloc, mem:
     let v = h.take()
     stir()
     return weigh(v) - want(i + 1)
+
+= field_replaced_while_read
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Two(first: make(i), second: make(i + 1))
+    let old = h.first
+    h.first = make(i + 2)
+    stir()
+    return weigh(old) + weigh(h.first) - want(i) - want(i + 2)
+
+= replaced_through_inout_while_read
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_put(h: inout $S_Two, i: Int) -> Int
+uses alloc, mem:
+    h.second = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Two(first: make(i), second: make(i + 1))
+    let old = h.second
+    $S_put(h, i + 2)
+    stir()
+    return weigh(old) + weigh(h.second) - want(i + 1) - want(i + 2)
+
+= one_value_in_two_fields
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_double(i: Int) -> $S_Two
+uses alloc, mem:
+    var h = $S_Two(first: make(i), second: make(i + 1))
+    h.first = h.second
+    return h
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let h = $S_double(i)
+    stir()
+    return weigh(h.first) - weigh(h.second)
+
+= records_of_new_records
+struct $S_Two:
+    first: $T
+    second: $T
+
+struct $S_Four:
+    left: $S_Two
+    right: $S_Two
+
+func $S_two(i: Int) -> $S_Two
+uses alloc, mem:
+    return $S_Two(first: make(i), second: make(i + 1))
+
+func $S_four(i: Int) -> $S_Four
+uses alloc, mem:
+    return $S_Four(left: $S_two(i), right: $S_two(i + 2))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = $S_four(i)
+    stir()
+    return weigh(v.left.second) + weigh(v.right.first) - want(i + 1) - want(i + 2)
+
+= lent_or_made
+func $S_either(v: $T, i: Int) -> Int
+uses alloc, mem:
+    var w = make(i + 1)
+    if i & 1 == 0:
+        w = v
+    return weigh(w)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = make(i)
+    let n = $S_either(v, i)
+    stir()
+    return n + weigh(v) - want(i) - want(i + (i & 1))
+
+= record_kept_by_a_local
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_read(v: $S_Two) -> Int
+uses alloc, mem:
+    var w = v
+    return weigh(w.first) + weigh(w.second)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let n = $S_read($S_Two(first: make(i), second: make(i + 1)))
+    stir()
+    return n - want(i) - want(i + 1)
+
+= one_field_of_a_consumed_record
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_first(v: consume $S_Two) -> $T:
+    return v.first
+
+func $S_with(v: consume $S_Two, i: Int) -> $S_Two
+uses alloc, mem:
+    return $S_Two(first: v.second, second: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = $S_first($S_Two(first: make(i), second: make(i + 1)))
+    let w = $S_with($S_Two(first: make(i), second: make(i + 1)), i + 2)
+    stir()
+    return weigh(v) + weigh(w.first) + weigh(w.second) - want(i) - want(i + 1) - want(i + 2)
+
+= inout_kept_in_a_record_and_replaced
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_put(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    v = make(i)
+    let h = $S_Two(first: v, second: make(i + 1))
+    let n = weigh(h.first) + weigh(h.second)
+    v = make(i + 2)
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i + 3)
+    let n = $S_put(v, i)
+    stir()
+    return n + weigh(v) - want(i) - want(i + 1) - want(i + 2)
+
+= inout_handed_back_in_a_record
+struct $S_Two:
+    first: $T
+    second: $T
+
+func $S_wrap(v: inout $T, i: Int) -> $S_Two
+uses alloc, mem:
+    return $S_Two(first: v, second: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    for k in 0..<3:
+        let h = $S_wrap(v, i + 1)
+        var w = h
+        n += weigh(w.first) - want(i) + weigh(w.second) - want(i + 1)
+    stir()
+    return n + weigh(v) - want(i)

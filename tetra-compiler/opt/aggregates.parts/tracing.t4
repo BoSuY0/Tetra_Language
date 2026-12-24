@@ -1,0 +1,328 @@
+// Repeat the flow of a function until no set changes, and derive what each
+// function does with its arguments and its result.
+module opt.aggregates
+
+func open_function(head: Int) -> Int
+uses io:
+    subject = ir.aux(head)
+    subject_head = head
+    subject_limit = end(head)
+    // The holes of a deleted function can follow this one.
+    while ir.op(subject_limit - 1) == 0:
+        subject_limit -= 1
+    visit += 1
+    sets = 0
+    slot_count = 0
+    frame_count = 0
+    joins = 0
+    refused = false
+    forget_places()
+    survey(head + 1, subject_limit)
+    recall(head, subject_limit)
+    for p in 0..<sym.size(subject):
+        let ty = sym.argtype(subject, p)
+        if !carrier(ty):
+            continue
+        let key = slot_at(parameter_slot(subject, p))
+        let mode = sym.mode(subject, p)
+        let state = state_of(key)
+        var flags = 0
+        var params = 0
+        if p < 30:
+            params = 1 << p
+        else:
+            flags = FOREIGN | PUBLISHED
+        if mode != 2 && (state & (PROVEN | ARMED) != 0 ||
+           entry(subject, p) & RELEASED != 0):
+            // The function owns this argument from its first instruction.
+            flags = BORN
+            params = 0
+        let s = new_set(flags, params)
+        column.write(slot_set, key, s)
+        column.write(slot_type, key, ty)
+        var kind = VIEW
+        if sym.record(ty):
+            kind = PLACE
+        else if mode == 2:
+            kind = PLACE
+            column.write(slot_type, key, WORD)
+        else if flat(ty):
+            kind = OBJECT
+        column.write(slot_kind, key, kind)
+    if closures.captured(subject):
+        let key = slot_at(environment_slot(subject))
+        column.write(slot_set, key, new_set(0, CAPTURED))
+        column.write(slot_type, key, closures.environment(subject) + 32)
+        column.write(slot_kind, key, PLACE)
+    return subject_limit
+
+// Clear only what the last function has written.
+func forget_places() -> Int
+uses io:
+    for n in 0..<join_places:
+        column.write(join_at, join_pc[n], 0)
+    for n in 0..<born_places:
+        column.write(born_set, born_pc[n], 0)
+    join_places = 0
+    born_places = 0
+    return 0
+
+func environment_slot(id: Int) -> Int:
+    return (sym.parameter_base(id) + 1) * 8
+
+func flow_once() -> Int
+uses io:
+    var reached = true
+    top = 0
+    var next = 0
+    var i = subject_head + 1
+    while i < subject_limit && !refused:
+        if stack.targeted(i):
+            arrive(i, reached)
+            reached = true
+        else if !reached:
+            top = 0
+            let height = stack.height(i)
+            while top < height && !refused:
+                push(0, 0, 0)
+        let op = ir.op(i)
+        if next < release_count && release_at[next] == i:
+            next += 1
+            i += release_length(i)
+            continue
+        if op == ir.RET:
+            leave(i)
+        step(i)
+        if counting:
+            count_birth(i, arrival, arrival_type)
+            for w in 0..<lent_count:
+                count_birth(i, lent_set[w], lent_type[w])
+        if op >= ir.JUMP && op <= ir.TRUE:
+            remember(ir.arg(i))
+        reached = op != ir.JUMP && op != ir.RET
+        if reached && !refused && i + 1 < subject_limit && top != stack.height(i + 1):
+            refused = true
+        i += 1
+    return i
+
+// Classify the result of one return.
+func leave(i: Int) -> Int
+uses io:
+    let kind = kind_at(0)
+    if kind == 0:
+        return 0
+    var flags = column.read(result_flags, subject)
+    if kind & SLOT != 0:
+        publish(0)
+        flags = flags | FOREIGN
+    if kind & ALIEN != 0 && carrier(sym.typ(subject)):
+        flags = flags | FOREIGN
+    if set_at(0) != 0:
+        let s = root(set_at(0))
+        if kind & VIEW != 0 || set_flags[s] & DERIVED != 0:
+            flags = flags | RESULT_VIEW
+        if set_flags[s] & (FOREIGN | PUBLISHED | OPAQUE) != 0:
+            flags = flags | FOREIGN
+        flags = flags | set_flags[s] & BORN
+        let params = column.read(result_params, subject)
+        if params | set_params[s] != params:
+            column.write(result_params, subject, params | set_params[s])
+            result_changed = true
+    if flags != column.read(result_flags, subject) && proven[subject] == 0u8:
+        column.write(result_flags, subject, flags)
+        result_changed = true
+    return flags
+
+// Functions with a result that every return owns.
+var proven: [65536]u8
+var result_changed: Bool
+// Functions that leave the release of an argument to their callers.
+var neglected: [65536]u8
+var neglect: Bool
+
+// A set needs help if a release of one of its values was left out, or if a
+// guard never covered it. A set with an unknown owner keeps its other guards.
+func helped(s: Int) -> Bool:
+    let flags = set_flags[root(s)]
+    return flags & (BORN | MISSED) == BORN | MISSED && flags & OPAQUE == 0
+
+// A set without any release needs help as well. True if a set needs help.
+func orphaned() -> Bool
+uses io:
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        if holder(key) != 0 && state_of(key) & (CHARGED | CLOSED_SLOT) != 0:
+            mark_set(holder(key), ATTENDED)
+    var any = false
+    for s in 1..<sets + 1:
+        if root(s) == s:
+            if set_flags[s] & (BORN | USED | ATTENDED | OPAQUE) == BORN | USED:
+                mark_set(s, MISSED)
+            if helped(s):
+                any = true
+    return any
+
+func separated() -> Bool
+uses io:
+    var found = false
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        let s = holder(key)
+        let state = state_of(key)
+        if s != 0 && state & LEFT_OUT != 0:
+            mark_set(s, MISSED)
+    weigh_releases()
+    if !orphaned():
+        return false
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        let s = holder(key)
+        let state = state_of(key)
+        if s != 0 && in_charge(key):
+            if helped(s) && set_flags[root(s)] & FOREIGN != 0:
+                close_slot(slots_used[n])
+                found = true
+    return found
+
+// Can a cell hold the target of this release? A cell holds descriptors only.
+// The release of any other part of a record stays as it is.
+func holdable(i: Int, n: Int, key: Int) -> Bool
+uses io:
+    if names_of(key) & (OBJECT | PLACE) == 0:
+        return false
+    if names_of(key) & PLACE == 0:
+        return true
+    var ty = column.read(slot_type, key)
+    if n == 4:
+        ty = part_type(ty, ir.arg(i + 1), true)
+    return ty < 0 || flat(ty) || sym.record(ty)
+
+// Find the slots that still release a value that a cell could hold.
+func weigh_releases() -> Int
+uses io:
+    for r in 0..<release_count:
+        let i = release_at[r]
+        let n = release_length(i)
+        let key = slot_at(ir.arg(i))
+        if ir.arg(i + n - 2) & members.OMIT == 0 && holdable(i, n, key):
+            column.write(slot_state, key, state_of(key) | CHARGED)
+    return release_count
+
+func in_charge(key: Int) -> Bool
+uses io:
+    return state_of(key) & (CHARGED | CLOSED_SLOT) == CHARGED
+
+// Its own releases stay in charge of this slot.
+func close_slot(offset: Int) -> Int
+uses io:
+    for r in 0..<release_count:
+        let i = release_at[r]
+        if ir.arg(i) == offset:
+            column.write(notes, i + release_length(i) - 2, CLOSED_NOTE)
+    return offset
+
+func trace(head: Int) -> Bool
+uses io:
+    while true:
+        open_function(head)
+        altered = true
+        var passes = 0
+        while altered && !refused:
+            altered = false
+            flow_once()
+            passes += 1
+            if !looped:
+                altered = false
+            if passes > 24:
+                refused = true
+        if refused:
+            return false
+        if !separated():
+            return true
+    return true
+
+// Does a local name of this set release what an argument brought in?
+func set_released(r: Int, kinds: Int) -> Bool
+uses io:
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        if state_of(key) & (CHARGED | CLOSED_SLOT) != 0 && state_of(key) & kinds != 0 &&
+           holder(key) != 0 && root(holder(key)) == r:
+            return true
+    return false
+
+// A guard is never up for a value that the caller only lends.
+func releasing(p: Int) -> Int:
+    if sym.mode(subject, p) == 0:
+        return PROVEN
+    return PROVEN | ARMED
+
+// Has a local name of this set lost its release?
+func forsaken(r: Int) -> Bool
+uses io:
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        if state_of(key) & LEFT_OUT != 0 && holder(key) != 0 && root(holder(key)) == r:
+            return true
+    return false
+
+// Publish what the callers need to know. True if a caller has to look again.
+func conclude() -> Bool
+uses io:
+    var changed = result_changed
+    for p in 0..<sym.size(subject):
+        let ty = sym.argtype(subject, p)
+        if !carrier(ty):
+            continue
+        let slot = place_key(parameter_slot(subject, p))
+        let state = state_of(slot)
+        let key = sym.key(subject, p)
+        var flags = column.read(entry_flags, key)
+        var params = column.read(entry_params, key)
+        if refused || holder(slot) == 0:
+            flags = flags | PUBLISHED | FOREIGN | DERIVED
+        else:
+            let s = root(holder(slot))
+            flags = flags | set_flags[s] & (BORN | FOREIGN | PUBLISHED | DERIVED | WRITTEN)
+            params = params | set_params[s]
+            if set_flags[s] & OPAQUE != 0 ||
+               takes(subject, p) && set_flags[s] & WRITTEN != 0 &&
+               state & (PROVEN | ARMED) == 0 && sym.record(ty):
+                flags = flags | PUBLISHED
+        // The set of a borrowed argument can hold other values with a release.
+        let known = !refused && holder(slot) != 0
+        if state & (PROVEN | ARMED) != 0 || known && sym.mode(subject, p) != 1 &&
+           (set_released(root(holder(slot)), releasing(p)) ||
+           set_flags[root(holder(slot))] & HANDED != 0):
+            flags = flags | RELEASED
+        let given_up = known && forsaken(root(holder(slot)))
+        if state & (PROVEN | ARMED) == 0 && (state & LEFT_OUT != 0 || given_up ||
+           takes(subject, p) || sym.mode(subject, p) == 2 && flags & WRITTEN != 0):
+            // The caller has to look after the value, now that nobody does.
+            if flags & MISSED == 0:
+                neglected[subject] = 1u8
+                neglect = true
+            flags = flags | MISSED
+        if flags != column.read(entry_flags, key) || params != column.read(entry_params, key):
+            column.write(entry_flags, key, flags)
+            column.write(entry_params, key, params)
+            changed = true
+    if closures.captured(subject):
+        var flags = PUBLISHED
+        let slot = place_key(environment_slot(subject))
+        if !refused && holder(slot) != 0:
+            let s = root(holder(slot))
+            flags = set_flags[s] & (FOREIGN | PUBLISHED | OPAQUE | WRITTEN | DERIVED)
+            if set_released(s, PROVEN | ARMED) || forsaken(s) || set_flags[s] & HANDED != 0:
+                flags = flags | PUBLISHED
+        if flags != column.read(captured_flags, subject):
+            column.write(captured_flags, subject, flags)
+            changed = true
+    if refused && proven[subject] == 0u8 && column.read(result_flags, subject) & FOREIGN == 0:
+        raise_result(subject, FOREIGN | RESULT_VIEW, -1)
+        changed = true
+    result_changed = false
+    if changed:
+        tables_changed = true
+        any_change = clock + 1
+    return changed

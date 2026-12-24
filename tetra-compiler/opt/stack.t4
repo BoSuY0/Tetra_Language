@@ -25,6 +25,12 @@ pub func copy_height(dest: Int, source: Int) -> Int:
     heights[dest] = heights[source]
     return dest
 
+// Code that a late pass inserts knows its own operand depth.
+pub func set_height(dest: Int, depth: Int) -> Int:
+    targets[dest] = 0u8
+    heights[dest] = (depth + 1) as u16
+    return dest
+
 pub func mark_target(dest: Int) -> Int:
     targets[dest] = 1u8
     return dest
