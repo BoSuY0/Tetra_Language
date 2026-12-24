@@ -120,8 +120,14 @@ install_native() {
     if [[ -f $tool ]]; then
       ln -T -- "$tool" "$work/previous-$tool"
     fi
-    cp --reflink=auto -- "$product" "$work/new-$tool"
-    chmod 755 "$work/new-$tool"
+    # The first launcher is the product itself, the other one a copy that shares its blocks.
+    if (( ${#changed[@]} == 1 )); then
+      chmod 755 "$product"
+      ln -T -- "$product" "$work/new-$tool"
+    else
+      cp --reflink=auto -- "$product" "$work/new-$tool"
+      chmod 755 "$work/new-$tool"
+    fi
     cmp "$product" "$work/new-$tool"
     ln -T -- "$work/new-$tool" "$work/installed-$tool"
   done
