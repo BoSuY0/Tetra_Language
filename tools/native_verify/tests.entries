@@ -1246,6 +1246,14 @@ book verify_faults
     untraced
     arg verify={program:tools/native_verify/main.t4}
 
+# It needs no compiler under test: the scripts start with the checked seed.
+book bootstrap
+    groups self-check
+    limit 300
+    cost 45
+    untraced
+    covers scripts/dev/bootstrap.sh scripts/dev/selfhost.sh
+
 book verify_launcher
     groups self-check core
     limit 300

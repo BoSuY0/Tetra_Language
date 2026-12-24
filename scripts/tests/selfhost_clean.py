@@ -16,7 +16,7 @@ BOOT = ("/bin/bash", "/src/scripts/dev/bootstrap.sh")
 FORMAT = ("/bin/bash", "/src/scripts/dev/format.sh")
 # Only wrapper invocations get these programs. CLI calls have no host bin directories.
 TOOLS = (
-    "bash cat chmod cmp cp dirname env flock grep gzip install ln mkdir mktemp mv readelf "
+    "bash cat chmod cmp cp df dirname env flock grep gzip ln mkdir mktemp mv readelf "
     "rm sha256sum timeout uname"
 ).split()
 
@@ -155,6 +155,14 @@ def install(box, root, project, expected):
     require(expected is None or digest == expected, digest)
     require(sha(root / "t") == digest, "launchers differ")
 
+    def state():
+        found = [(root / tool).stat() for tool in ("tetra", "t")]
+        return [(item.st_ino, item.st_ctime_ns) for item in found]
+
+    before = state()
+    require(b"Unchanged: ./tetra ./t" in box.run(*BOOT), "installed the same compiler again")
+    require(state() == before, "wrote equal launchers")
+
     # Remove the bundled seed completely and rebuild only from the installed compiler.
     saved = (root / SEED).read_bytes()
     (root / SEED).unlink()
@@ -190,6 +198,12 @@ def reject_bad_install(box, root, digest):
     box.run(*BOOT, fail=b"refusing to replace")
     (root / "t").unlink()
     (root / "backup").rename(root / "t")
+
+    # Equal launchers stay as they are, so give both other bytes first.
+    for tool in ("tetra", "t"):
+        with (root / tool).open("ab") as file:
+            file.write(b"older")
+    digest = sha(root / "tetra")
 
     # Interrupt only the second replacement. Both original directory entries must survive.
     wrapper = root / "fail-second"

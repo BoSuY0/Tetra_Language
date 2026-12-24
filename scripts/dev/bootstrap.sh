@@ -20,6 +20,8 @@ the same fixed point as ./tetra and ./t. No Go tools are used in this path.
 --compact             Pack the verified compiler with UPX before installation.
                       Override UPX with TETRA_BOOTSTRAP_UPX.
 TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled seed.
+The stages are built in memory. TETRA_BOOTSTRAP_RAM names another tmpfs directory than
+/dev/shm, or is off. Launchers that already have the right bytes are not written again.
 
 Reference and recovery only:
 --go-seed -o FILE     Build the Go reference CLI at a new, separate path.
@@ -44,7 +46,7 @@ invalid() {
 restore_or_clean() {
   local tool failed=0
   if (( replacing )); then
-    for tool in tetra t; do
+    for tool in "${changed[@]}"; do
       if [[ $tool -ef $work/installed-$tool ]]; then
         if [[ -f $work/previous-$tool ]]; then
           mv -fT -- "$work/previous-$tool" "$tool" || failed=1
@@ -87,12 +89,13 @@ install_native() {
   check_launcher t
   work="$(mktemp -d "$repo_root/.tetra-install-XXXXXXXX")"
   replacing=0
+  changed=()
   trap restore_or_clean EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   product="$work/native"
-  bash "$script_dir/selfhost.sh" -o "$product"
   if [[ $1 == compact ]]; then
+    bash "$script_dir/selfhost.sh" -o "$product"
     # Native ELF output already has no debug sections.
     "$upx" --best --lzma -q -o "$work/packed" "$product"
     "$upx" -tq "$work/packed"
@@ -103,18 +106,27 @@ install_native() {
     fi
     mkdir "$work/empty"
     timeout 30s env PATH="$work/empty" "$product" check -I . tetra-compiler
+  else
+    bash "$script_dir/selfhost.sh" --launchers "$work"
   fi
   for tool in tetra t; do
     check_launcher "$tool"
+    # Without a product both launchers have the right bytes.
+    [[ -e $product ]] || break
+    if [[ -x $tool ]] && cmp -s "$product" "$tool"; then
+      continue
+    fi
+    changed+=("$tool")
     if [[ -f $tool ]]; then
       ln -T -- "$tool" "$work/previous-$tool"
     fi
-    install -m 0755 -- "$product" "$work/new-$tool"
+    cp --reflink=auto -- "$product" "$work/new-$tool"
+    chmod 755 "$work/new-$tool"
     cmp "$product" "$work/new-$tool"
     ln -T -- "$work/new-$tool" "$work/installed-$tool"
   done
   replacing=1
-  for tool in tetra t; do
+  for tool in "${changed[@]}"; do
     if [[ -f $work/previous-$tool ]]; then
       [[ ! -L $tool && $tool -ef $work/previous-$tool ]] || exit 1
       mv -fT -- "$work/new-$tool" "$tool"
@@ -124,7 +136,17 @@ install_native() {
     cmp "$product" "$tool"
   done
   replacing=0
-  echo "Built: ./tetra ./t"
+  # The project lock is ours, so these belong to installations that were killed.
+  for tool in .tetra-install-????????; do
+    if [[ -O $tool && ! -L $tool && $repo_root/$tool != "$work" ]]; then
+      rm -rf -- "$tool"
+    fi
+  done
+  if (( ${#changed[@]} )); then
+    echo "Built: ./tetra ./t"
+  else
+    echo "Unchanged: ./tetra ./t"
+  fi
   echo "Artifact: $release_artifact"
 }
 
