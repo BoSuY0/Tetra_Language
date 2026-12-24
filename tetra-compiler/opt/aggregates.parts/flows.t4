@@ -26,6 +26,11 @@ func release_length(i: Int) -> Int:
         return 4
     return 0
 
+// The closure of a record has its own release and owns what it captures. It
+// says nothing about the text and the buffers next to it.
+func closure_field(i: Int, n: Int) -> Bool:
+    return n == 4 && ir.arg(i + 2) & ~members.OMIT == members.ENVIRONMENT
+
 func parameter_slot(id: Int, param: Int) -> Int:
     return (sym.parameter_base(id) - param) * 8
 
@@ -60,6 +65,9 @@ uses io:
             i += 1
             continue
         let action = i + n - 2
+        if closure_field(i, n):
+            i += n
+            continue
         let key = slot_at(ir.arg(i))
         if release_count >= 4096:
             refused = true
@@ -201,12 +209,17 @@ uses io:
     let s = argument_set(depth)
     if s == 0:
         return 0
+    // A part of a record without text and buffers says nothing about the rest.
+    if sym.record(sym.argtype(id, p)) && !carrier(sym.argtype(id, p)):
+        return 0
     if !carrier(sym.argtype(id, p)):
         // An address that travels as a number is out of sight.
         return publish(depth)
     if flags & RELEASED != 0:
         if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
             return mark_set(s, OPAQUE)
+        if p < 30 && (kind & ALIEN != 0 || set_flags[root(s)] & FOREIGN != 0):
+            foreign_given = foreign_given | 1 << p
         // The value ends there, so no other name of it stays in use.
         return pass_on(depth, HANDED)
     if flags & PUBLISHED != 0:
@@ -336,7 +349,8 @@ uses io:
     else if carrier(ty):
         s = produce(i)
         kind = OBJECT
-        if !flat(ty):
+        // A collection owns its elements, like a new one of this function.
+        if !flat(ty) && !sym.managed_collection(ty):
             kind = VIEW
     var tracked = false
     // Not every part of a record with a window has a release of its own.
@@ -492,9 +506,7 @@ uses io:
     for p in 0..<n:
         if kind_at(n - 1 - p) != 0:
             let item = sym.argtype(shape, p)
-            // A closure has a release of its own next to those of the cells.
-            let plain0 = !carrier(item) || sym.callable(item)
-            install(s, n - 1 - p, plain0)
+            install(s, n - 1 - p, !carrier(item))
     take_off(n)
     return push(PLACE, s, shape + 32)
 
@@ -531,8 +543,10 @@ uses io:
         if kind_at(0) & OBJECT != 0 && set_at(0) != 0:
             arrive_owned(set_at(0), OBJECT, 3, false)
         return top
-    if detail == ir.INTERNAL_BYTES:
+    if detail == ir.INTERNAL_BYTES || detail == ir.SHARE || detail == ir.PIN:
         return top
+    if detail == members.ENVIRONMENT && ir.op(i - 1) == ir.FIELD:
+        return scalar_step(1)
     if retirement(i):
         // A value that became an element has left its cell. The collection ends it.
         let element = ir.op(i - 1) == ir.COLLECTION &&
@@ -642,6 +656,7 @@ func step(i: Int) -> Int
 uses io:
     let op = ir.op(i)
     given_count = 0
+    foreign_given = 0
     lent_count = 0
     arrival = 0
     birth_flags = BORN
@@ -670,7 +685,7 @@ uses io:
             mark_set(set_at(0), MISSED)
         if ir.aux(i) == ir.DISARM:
             part_moved(i)
-        if kind_at(0) & SLOT != 0 && walks(i):
+        if kind_at(0) & (SLOT | PLACE) != 0 && walks(i):
             column.write(slot_kind, key, names_of(key) | ALIEN)
             return take_off(1)
         assign(ir.arg(i), 0)

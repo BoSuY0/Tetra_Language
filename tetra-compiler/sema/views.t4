@@ -194,6 +194,16 @@ pub func ownerless(before: u64) -> Bool:
 pub func private_callbacks() -> Bool:
     return sources & CALLBACK_INPUT == 0
 
+// Whether the closures of this value came from a call or left their owner.
+pub func fresh_callbacks(before: u64) -> Bool:
+    return sources & ENVIRONMENT != 0 &&
+        sources & (CALLBACK_INPUT | PARAMETER | loans.BORROWED) == 0 &&
+        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
+
+// Whether the value can have a closure with storage of its own.
+pub func holds_closures() -> Bool:
+    return sources & (CALLABLES | PARAMETER | INPUT) != 0
+
 pub func references(id: Int) -> Bool:
     var i = 0
     while i < sources >> INPUT_SHIFT:
@@ -344,8 +354,20 @@ uses io:
     producer = environments.join(producer, sym.current())
     return state(sources | ENVIRONMENT)
 
+// The same for a literal that owns only copies.
+pub func copied_environment() -> Int
+uses io:
+    let node = environments.literal()
+    producer = environments.join(producer, node)
+    state(sources | ENVIRONMENT)
+    return node
+
 pub func environment(id: Int) -> Bool:
     return sym.source_flags(id) & ENVIRONMENT != 0
+
+// Whether this binding of a closure body names a part of its environment.
+pub func captured(id: Int) -> Bool:
+    return id > 65536 && sym.source_flags(id) & CAPTURE_INPUT != 0
 
 pub func captured_field(id: Int) -> Int:
     sym.track_source(id, CAPTURE_INPUT)
@@ -1048,6 +1070,21 @@ func value_source(ty: Int) -> Bool:
        sym.carrier(sym.typ(owner)) || return_parameter != 0 && return_parameter != owner:
         return false
     return_parameter = owner
+    return true
+
+// The environment keeps a captured String. The caller gets a copy of it.
+pub func detach_capture(ty: Int) -> Bool
+uses io:
+    if ty != 3 || sym.borrowed_result(sym.current()) || sources & PARAMETER == 0 ||
+       sources & loans.BORROWED != 0 || sources >> INPUT_SHIFT == 0:
+        return false
+    for i in 0..<sources >> INPUT_SHIFT:
+        if !captured(inputs[i]):
+            return false
+    ir.emit(ir.STRING_COPY, 3, 0)
+    leases.set(0)
+    restore(0)
+    text_copy()
     return true
 
 pub func returning(t: Int, ty: Int) -> Int

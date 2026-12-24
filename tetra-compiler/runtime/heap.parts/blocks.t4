@@ -19,6 +19,9 @@ const WIDE: usize = 2usize
 const OCCUPIED: usize = 3usize
 const EXPORTED: usize = 4usize
 const LENT: usize = 5usize
+// The program counts the owners of a closure while it runs. A count that is left
+// at the end of the process belongs to a global.
+const CLOSURE: usize = 8usize
 
 func flag(index: usize) -> usize:
     return ~(~0usize >> 1usize) >> index
@@ -368,9 +371,18 @@ uses io, mem:
         let head = region_head
         if word(head - LINKS, 2isize) <= mark:
             break
+        if mark == 0usize:
+            forget_owners(head)
         if !release_member(head) || region_head == head:
             return 0
     return 1
+
+func forget_owners(data: usize) -> Int
+uses mem:
+    let state = state_of(data - BLOCK)
+    if has(state, CLOSURE):
+        return mark_state(data - BLOCK, state & ~SHARES)
+    return 0
 
 // A thread that still runs at the end keeps its blocks and frees them without the
 // lock. None of them may be an owner outside of a region, shared, lent or exported.
@@ -378,7 +390,8 @@ func harmless(state: usize) -> Bool:
     if !has(state, OCCUPIED):
         return true
     if has(state, REGION) || has(state, INSIDE):
-        return state & SHARES == 0usize && !has(state, LENT) && !has(state, EXPORTED)
+        return (state & SHARES == 0usize || has(state, CLOSURE)) && !has(state, LENT) &&
+            !has(state, EXPORTED)
     return !has(state, CLAIMED)
 
 // Without nested scopes the process scope owns every region block. Such a block
@@ -397,8 +410,10 @@ uses io, mem:
                 if busy:
                     if !harmless(state):
                         return false
-                else if has(state, OCCUPIED) && has(state, REGION) && !release_member(data):
-                    return false
+                else if has(state, OCCUPIED) && has(state, REGION):
+                    forget_owners(data)
+                    if !release_member(data):
+                        return false
                 index += 1usize
             span += RECORD_BYTES
         chunk = word(chunk, 0isize)

@@ -89,6 +89,13 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     let detail = ir.slot_operation(encoded)
     var op = detail / 16
     let width = ir.slot_width(encoded)
+    if detail == ir.SHARE || detail == ir.PIN:
+        // The value stays on the stack. Without closures on the heap nothing counts owners.
+        if plan.share_closure() == 0:
+            return bin.pos()
+        bin.triple(0xff, 0x34, 0x24)
+        bin.pair(0x6a, detail - ir.SHARE)
+        return heap.invoke(plan.share_closure(), 2, fail)
     if op == 9:
         bin.triple(0x48, 0x8d, 0x05)
         links.relative(0)

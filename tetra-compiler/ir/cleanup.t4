@@ -54,6 +54,19 @@ uses io:
             ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
     return arm(id, 0)
 
+// Clear the descriptors of slices and text at this place of a record. Its
+// closures have a share of their own on each side.
+pub func empty(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.slice(ty) || ty == 3:
+        ir.emit(ir.LOCAL, base, ir.HANDOFF)
+        ir.emit(ir.IMM, 0, 0)
+        return ir.emit(ir.SETFIELD, offset, 0)
+    if sym.record(ty) && !sym.fixed(ty):
+        for i in 0..<sym.size(ty - 32):
+            empty(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i))
+    return offset
+
 pub func mark() -> Int:
     return depth
 

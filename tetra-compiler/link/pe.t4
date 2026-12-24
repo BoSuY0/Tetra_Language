@@ -313,7 +313,7 @@ func unwind_row(begin: Int, end: Int, shape: Int) -> Int:
 func unwind_rows(shapes: Int) -> Int:
     let first = bin.align(4096)
     var k = 0
-    var i = 0
+    var i = ir.first_function()
     while i < ir.pc():
         var begin = links.offset(i)
         var shape = shapes

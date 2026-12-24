@@ -292,7 +292,9 @@ uses io:
                 flags = flags | PUBLISHED
         // The set of a borrowed argument can hold other values with a release.
         let known = !refused && holder(slot) != 0
-        if state & (PROVEN | ARMED) != 0 || known && sym.mode(subject, p) != 1 &&
+        // Cells take the place of every release in the set of an inout argument.
+        let celled = known && sym.mode(subject, p) == 2 && helped(holder(slot))
+        if state & (PROVEN | ARMED) != 0 || known && !celled && sym.mode(subject, p) != 1 &&
            (set_released(root(holder(slot)), releasing(p)) ||
            set_flags[root(holder(slot))] & HANDED != 0):
             flags = flags | RELEASED

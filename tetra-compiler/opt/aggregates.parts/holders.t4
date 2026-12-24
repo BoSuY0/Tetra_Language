@@ -365,8 +365,18 @@ uses io:
     word_count = 0
     return ty != UNKNOWN && collect_words(ty, 0, 0)
 
+// A closure owns what it captures, so it carries no text or buffer of a set.
 func carrier(ty: Int) -> Bool:
-    return !views.detached(ty)
+    if sym.callable(ty):
+        return false
+    if !sym.record(ty):
+        return !views.detached(ty)
+    if sym.fixed(ty):
+        return carrier(sym.argtype(ty - 32, 0))
+    for i in 0..<sym.size(ty - 32):
+        if carrier(sym.argtype(ty - 32, i)):
+            return true
+    return false
 
 // The effects of the current instruction on owned values. The emission
 // reads them before it copies the instruction.
@@ -375,6 +385,8 @@ var given_kind: [64]Int
 var given_set: [64]Int
 var given_type: [64]Int
 var given_count: Int
+// One bit for each argument that a callee ends although this function does not own it.
+var foreign_given: Int
 var loaned: [64]Int
 var lent_set: [64]Int
 var lent_type: [64]Int

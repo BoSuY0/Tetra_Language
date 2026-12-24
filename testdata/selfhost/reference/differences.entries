@@ -414,11 +414,6 @@
 !none
 =the native command line states the same refusal in its own words
 :cli/internal/cmd/new_surface_app_test.go
-@TestNewSurfaceAppGeneratesSurface2Studio
-<release host binary retained Inspector devtool payload
->release host binary retained Inspector devtool payload
-!none
-=report fields of the Go backend; native reports have their own schema
 @TestNewSurfaceAppGeneratesSurface2Studio*
 <frame view allocations = [
 >frame view allocations = [

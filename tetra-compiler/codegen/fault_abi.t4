@@ -244,7 +244,7 @@ uses io:
     bin.raw("_start")
     var previous = 0
     var n = 0
-    i = 0
+    i = ir.first_function()
     while i < ir.pc():
         let first = i
         let start = links.offset(first)

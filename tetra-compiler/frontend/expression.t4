@@ -430,6 +430,7 @@ func construct(ty: Int) -> Int
 uses io:
     let offset = sym.reserve(sym.returned(ty) * 8)
     ir.emit(ir.RECORD, offset, ty - 32)
+    members.wrap(0, 0)
     return ty
 
 pub func convert(t: Int, expected: Int, actual: Int) -> Int
@@ -458,9 +459,12 @@ uses io:
         convert(t, inner, actual)
         leases.optional(t, inner)
         let slot = sym.reserve(8)
-        ir.emit(ir.SAVE, slot, 0)
+        let saved = ir.emit(ir.SAVE, slot, 0)
         ir.emit(ir.IMM, 1, 0)
         ir.emit(ir.LOCAL, slot, 0)
+        construct(expected)
+        members.wrap(ir.pc() - 1, saved - 1)
+        return expected
     return construct(expected)
 
 // A field that was evaluated before a throwing one still needs its release.
@@ -468,6 +472,8 @@ func owned_operand(ty: Int) -> Bool
 uses io:
     if ty == 3 || sym.slice(ty):
         return members.temporary(ty) || ir.pc() > 0 && members.produced(ir.pc() - 1)
+    if sym.callable(ty):
+        return ir.pc() > 0 && ir.op(ir.pc() - 1) != ir.FUNCTION
     return sym.record(ty) && members.leaves(ty, 0) > 0
 
 func variant(id: Int) -> Int
@@ -506,6 +512,7 @@ uses io:
                 slots.observe(t, start)
                 members.into_bundle(start, ty)
             destruction.transfer(start, ty, 0)
+            members.own_callbacks(ty, prior)
             if i < n && outcome.checked(sym.typ(sym.current())) &&
                (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
                views.private_result():
@@ -678,6 +685,7 @@ func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int
 uses io:
     let receiver_loans = views.received()
     let provenance = views.argument()
+    var fresh_parts = 0
     var receiver_mode = 0
     var id = library(source, source, "monitor_refused")
     if host.kernel() && attrs.interrupt(id):
@@ -930,6 +938,8 @@ uses io:
                 mode = 3
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
+                if sym.kind(id) == 6:
+                    members.own_callbacks(ty, parent_view)
             let kept = sym.kind(id) == 6 && sym.slice(ty) && views.destroys(id, index)
             if adopting != 0 && sym.kind(id) == 6 &&
                (ty == 3 && destruction.move_text(start) ||
@@ -967,6 +977,9 @@ uses io:
                         members.handoff(local)
             if mode == 3 && members.supported():
                 destruction.take_argument(ty, root, stop, parent_view)
+                members.moves(local_path && members.moved(sym.local_id(root)))
+                if !members.only_lent(ty, mode):
+                    members.own_argument(ty, parent_view)
             if mode == 1 && destruction.fresh(ty):
                 if sym.borrowed_result(id):
                     return lex.lifetime(start, "borrowed result would outlive temporary owner")
@@ -976,7 +989,10 @@ uses io:
                 return lex.lifetime(start, "borrowed result would outlive temporary owner")
             // A by-value slice may still be stored by the callee. The
             // release remains only if every body proves the opposite.
-            if mode > 1 || members.lend_value(lex.at(), id, ty, mode, parent_view) == 0:
+            var use = mode
+            if members.only_lent(ty, mode):
+                use = 0
+            if use > 1 || members.lend_value(lex.at(), id, ty, use, parent_view) == 0:
                 if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
                    sym.slice(ty) && members.produced(ir.pc() - 1)):
                     members.lend(t, id, ty)
@@ -984,8 +1000,8 @@ uses io:
         // without transferring its owner to another Tetra routine.
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
         if i + 1 < sym.size(id) && outcome.checked(sym.typ(sym.current())):
-            if mode == 3 && (sym.island_fields(ty) != 0 ||
-               sym.record(ty) && sym.carries_view(ty, 0) && leases.region() == 0):
+            if mode == 3 && (sym.island_fields(ty) != 0 || sym.record(ty) &&
+               sym.carries_view(ty, 0) && leases.region() == 0 && !members.only_lent(ty, mode)):
                 members.pending(ty)
             else if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                leases.region() == 0 && (members.temporary(ty) || ir.pc() > 0 &&
@@ -997,6 +1013,8 @@ uses io:
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
         let literal = sym.kind(id) == 6 || foreign
+        if sym.kind(id) == 6 && index < 62 && members.owned_part(ty, parent_view):
+            fresh_parts = fresh_parts | 1 << index
         if !literal && mode != 1:
             let owner = views.argument_source(parent_view, 0, ty)
             if owner != 0:
@@ -1072,9 +1090,13 @@ uses io:
         leases.surface_result(t, handles)
     if sym.kind(id) == 6:
         cleanup.commit(pending)
+        let parted = fresh_parts != 0 && !views.unowned_text(provenance)
         views.combine(provenance)
         islands.finish_call(t, id, true)
-        return construct(id + 32)
+        construct(id + 32)
+        if parted:
+            members.hold_parts(lex.at() - 1, id + 32, fresh_parts)
+        return id + 32
     leases.result(t, id, dynamic)
     let given = views.loans_of()
     views.result(provenance, id, dynamic, suspend)
@@ -3049,6 +3071,8 @@ uses io:
             sym.compatible(token, item, actual)
         if item == 3 && members.supported():
             foreign = own_element(before) || foreign
+        members.moves(false)
+        members.own_callbacks(item, before)
         if length == 0:
             ir.emit(ir.SAVE, value_slot, 0)
             size = ir.emit(ir.IMM, 0, 1)
@@ -3208,6 +3232,8 @@ uses io:
 
 func tuple_item(t: Int, expected: Int, position: Int, actual: Int) -> Int
 uses io:
+    members.moves(false)
+    members.own_callbacks(actual, 0)
     if sym.record(expected) && sym.kind(expected - 32) == sym.TUPLE &&
        position < sym.size(expected - 32):
         let item = sym.argtype(expected - 32, position)

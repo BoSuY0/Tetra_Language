@@ -33134,11 +33134,41 @@ H0a5880dac7d31bc470a024686454bdd202a4e935ae736afd0de13862bbd5c720
 =
 +draft_studio_inspector_nodes|
 =
++initialize_studio_inspector|
+=
++prepare_studio_inspector|
+=
++capture_studio_inspector|
+=
++format_snapshot_with_timeline|
+=
++ history=|
+=
++src/main.tetra|
+=
++node=|
+=
++let app_status: Int = run_studio_application(-1)|
+=
+-let workspace_verify: Int = verify_studio_workspace_surfaces()|
+-    if workspace_verify != 0:|
+-        return 120 + workspace_verify|
+-    let app_status: Int = 0|
+-    if !verify_studio_close_route():|
+-        return 91|
+-    if !verify_studio_keyboard_route():|
+-        return 92|
+-    if !verify_studio_state_round_trip():|
+-        return 93|
+-    let inspector_verify: Int = verify_studio_inspector_pointer_route()|
+-    if inspector_verify != 0:|
++        return 100 + inspector_verify|
+=
++%{ROOT}/t1/surface-studio.wasm|
+=
 +%{ROOT}/t1/SurfaceStudioWeb|
 =
 +wasm32-web|
-=
-+%{ROOT}/t1/surface-studio.wasm|
 =
 +react-dashboard|
 =
@@ -33199,8 +33229,9 @@ H0a5880dac7d31bc470a024686454bdd202a4e935ae736afd0de13862bbd5c720
 %335-337 file surface-studio cli/internal/cmd/new_surface_app_test.go
 %184-350 reviewed difference: report fields of the Go backend; native reports have their ow
 + n schema cli/internal/cmd/build_test.go
-%362-69 reviewed difference: report fields of the Go backend; native reports have their own
-+  schema cli/internal/cmd/new_surface_app_test.go
+%432-437 cmd.cliDeps cli/internal/cmd/new_surface_app_test.go
+%450-450 skip: real Linux Wayland target unavailable  cli/internal/cmd/new_surface_app_test
++ .go
 %504-513 reviewed difference: the native compiler has the adapter that the reference lacks 
 + cli/internal/cmd/new_surface_app_test.go
 :TestNewSurfaceAppGeneratesSurface2Minimal
@@ -33714,58 +33745,78 @@ NTestNewSurfaceAppGeneratesSurface2Settings
 ?1 (not (eq (json_length o8.1 $393) i0))
 !r $244 i0
 ?0 (not (eq o9.0 i0))
-?1 (contains o9.1 $394)
+?0 (contains o9.1 $394)
+?0 (contains o9.1 $395)
+?0 (contains o9.1 $396)
+?0 (contains o9.1 $397)
+?0 (contains o9.1 $398)
+?0 (contains o9.1 $201)
+?0 (contains o9.1 $399)
+?0 (contains o9.1 $400)
+?0 (contains o9.1 $401)
+&(replace_one o4.1 $402 $403)
+?0 (eq v0 o4.1)
+!w $69 v0 i420
+?0 (not (eq o10.0 i0))
+!w $69 o4.1 i420
+?0 (not (eq o11.0 i0))
+!s $404 i1
 ~0
 ~10
 ~11
 ~12
 ~13
+~14
+~4
+~5
 NTestNewSurfaceAppGeneratesSurface2Studio/memory-evidence
+NTestNewSurfaceAppGeneratesSurface2Studio/headless
+ETestNewSurfaceAppGeneratesSurface2Studio/display
 NTestNewSurfaceAppGeneratesSurface2Studio
 :TestSurfaceStudioWebInteractionTraceRequiresCanonicalAdapter
 @cli/internal/cmd/new_surface_app_test.go:484
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $64 $395
+!x $1 $2 $3 i0 $4 $5 $6 $64 $405
 ?0 (not (eq o2.0 i0))
-!x $1 $2 $3 i0 $239 $241 $396 $243 $397 $395
+!x $1 $2 $3 i0 $239 $241 $406 $243 $404 $405
 ?1 (not (eq o3.0 i1))
-~14
+~15
 NTestSurfaceStudioWebInteractionTraceRequiresCanonicalAdapter
 :TestNewSurfaceAppRejectsUnknownTemplateKind
 @cli/internal/cmd/new_surface_app_test.go:516
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $398 $399
+!x $1 $2 $3 i0 $4 $5 $6 $407 $408
 ?0 (not (eq o2.0 i2))
-?0 (not (contains (join $3 o2.2) $400))
+?0 (not (contains (join $3 o2.2) $409))
 NTestNewSurfaceAppRejectsUnknownTemplateKind
 :TestSurfaceMigrateCheckReportsLegacyAuthoringWithSourceLocations
 @cli/internal/cmd/new_surface_app_test.go:544
 !m $0
-!m $401
+!m $410
 ?0 (not (eq o2.0 i0))
-!w $402 $403 i420
+!w $411 $412 i420
 ?0 (not (eq o3.0 i0))
 !m $0
 ?0 (not (eq o4.0 i0))
-!w $404 $405 i420
+!w $413 $414 i420
 ?0 (not (eq o5.0 i0))
-!x $1 $2 $3 i0 $406 $407 $408 $0
+!x $1 $2 $3 i0 $415 $416 $417 $0
 ?0 (not (eq o6.0 i1))
-?0 (not (contains (join $3 o6.1) $409))
-?0 (not (contains (join $3 o6.1) $410))
-?0 (not (contains (join $3 o6.1) $411))
-?0 (not (contains (join $3 o6.1) $412))
-?0 (not (contains (join $3 o6.1) $413))
-?0 (not (contains (join $3 o6.1) $414))
+?0 (not (contains (join $3 o6.1) $418))
+?0 (not (contains (join $3 o6.1) $419))
+?0 (not (contains (join $3 o6.1) $420))
+?0 (not (contains (join $3 o6.1) $421))
+?0 (not (contains (join $3 o6.1) $422))
+?0 (not (contains (join $3 o6.1) $423))
 NTestSurfaceMigrateCheckReportsLegacyAuthoringWithSourceLocations
 :TestSurfaceMigrateCheckAcceptsGeneratedSurface2Project
 @cli/internal/cmd/new_surface_app_test.go:578
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $415
+!x $1 $2 $3 i0 $4 $5 $6 $7 $424
 ?0 (not (eq o2.0 i0))
-!x $1 $2 $3 i0 $406 $407 $408 $415
+!x $1 $2 $3 i0 $415 $416 $417 $424
 ?0 (not (eq o3.0 i0))
-?0 (not (contains (join $3 o3.1) $416))
+?0 (not (contains (join $3 o3.1) $425))
 NTestSurfaceMigrateCheckAcceptsGeneratedSurface2Project
 Fcli/internal/cmd/phase_tooling_test.go
 H870749ba558c4cd2e88ec203d4364137ddd711f5d7ea2ffbbe7e93f9a552749a
@@ -221540,26 +221591,3 @@ WTestLinuxX64IslandLifecycleFullRetainedMappingGovernor
 @compiler/runtime/buildruntime/memrt/island_lifecycle_limits_linux_amd64_test.go:92
 ~2
 WTestLinuxX64IslandLifecycleOwnerCapacityBoundary
-Fcompiler/runtime/buildruntime/memrt/island_lifecycle_linux_amd64_test.go
-H3975de955c2aae3a62e85fddfe08892e8a27c1654570d7ac89373d9cf4044953
-%17-65 reviewed: runs machine code of the private Go memory runtime; native_lifetimes, nati
-+ ve_projects and backend_controls run programs on the native heap compiler/runtime/buildrun
-+ time/memrt/island_lifecycle_linux_amd64_test.go
-%67-91 reviewed: runs machine code of the private Go memory runtime; native_lifetimes, nati
-+ ve_projects and backend_controls run programs on the native heap compiler/runtime/buildrun
-+ time/memrt/island_lifecycle_linux_amd64_test.go
-%93-123 reviewed: runs machine code of the private Go memory runtime; native_lifetimes, nat
-+ ive_projects and backend_controls run programs on the native heap compiler/runtime/buildru
-+ ntime/memrt/island_lifecycle_linux_amd64_test.go
-:TestLinuxX64IslandLifecycle
-@compiler/runtime/buildruntime/memrt/island_lifecycle_linux_amd64_test.go:17
-~0
-WTestLinuxX64IslandLifecycle
-:TestLinuxX64IslandLifecycleReusesOnlyFreeRows
-@compiler/runtime/buildruntime/memrt/island_lifecycle_linux_amd64_test.go:67
-~1
-WTestLinuxX64IslandLifecycleReusesOnlyFreeRows
-:TestLinuxX64IslandLifecycleRollsBackBackingFailure
-@compiler/runtime/buildruntime/memrt/island_lifecycle_linux_amd64_test.go:93
-~2
-WTestLinuxX64IslandLifecycleRollsBackBackingFailure

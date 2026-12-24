@@ -109,7 +109,7 @@ uses io:
     let table = bin.word(0)
     bin.fill_to(base + 32 + functions * 32)
     var row = base + 32
-    i = 0
+    i = ir.first_function()
     while i < ir.pc():
         let id = ir.aux(i)
         let token = sym.token(id)
@@ -126,7 +126,7 @@ uses io:
     bin.align(4)
     bin.patch(table, (bin.pos() - base) / 4)
     row = base + 32
-    i = 0
+    i = ir.first_function()
     while i < ir.pc():
         let first = i
         bin.patch(row + 4, rows)

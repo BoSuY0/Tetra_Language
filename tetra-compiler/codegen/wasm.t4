@@ -888,9 +888,7 @@ uses io:
 pub func generate() -> Int
 uses io:
     out.begin()
-    var i: Int = 0
-    while i < ir.pc() && ir.op(i) == 0:
-        i += 1
+    var i: Int = ir.first_function()
     while i < ir.pc():
         let head = i
         i += 1

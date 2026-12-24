@@ -124,6 +124,8 @@ uses io:
         else if op == ir.DYNAMIC:
             column.write(call_sites, call_count, i)
             call_count += 1
+            if ir.arg(i) > 0 && carrier(sym.typ(ir.arg(i))):
+                watch(ir.aux(head))
         else if op == ir.FUNCTION:
             if column.read(gathered, ir.arg(i)) != -1:
                 column.write(gathered, ir.arg(i), -1)

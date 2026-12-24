@@ -32,6 +32,8 @@ var binding: Int
 var declared: Int
 var direct: Int
 var snapshots: Bool
+// Whether the literal took over the owner of a value.
+var moved: Bool
 
 func pending() -> Bool:
     let nil: ptr = 0
@@ -218,6 +220,13 @@ uses io:
             i += 1
     return true
 
+// The binding stays usable and keeps its own Strings and closures.
+func copy_value(record: Int, field: Int, outer: Int) -> Int
+uses io:
+    sym.pass(record, field, 3)
+    ir.emit(ir.LOCAL, sym.value(outer), 0)
+    return members.duplicate(sym.typ(outer))
+
 func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
 uses io:
     let outer = sym.lookup(sym.owner(sym.current()), token)
@@ -240,6 +249,10 @@ uses io:
     if sym.direct_only(outer):
         return lex.lifetime(token, "a borrowed closure cannot escape")
     let field = sym.parameter(record, sym.token(outer), ty)
+    let copied = !stack && views.textual(ty, 0) && !sym.carries_view(ty, 0) &&
+        members.supported() && members.leaves(ty, 0) > 0 && releasable(ty, 0)
+    if copied && views.captured(outer):
+        return copy_value(record, field, outer)
     if sym.view(outer) != 0 || sym.origin(outer) != 0:
         if !stack || !sym.slice(ty) && ty != 3:
             return lex.named_lifetime(token, token, "borrowed local '",
@@ -262,11 +275,14 @@ uses io:
         views.capture_owner(outer, token)
         if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")
+        moved = true
         sym.pass(record, field, 3)
         ir.emit(ir.LOCAL, sym.value(outer), 0)
         // Reading a projection in the body transfers the complete binding.
         return loans.take(outer, sym.token(outer), 3, loans.mark())
     views.lend(outer, 0)
+    if copied && sym.kind(outer) != 1 && !views.constant_text(outer):
+        return copy_value(record, field, outer)
     if sym.kind(outer) == 5:
         let erased = declared == 19 && initializer == sym.token(record)
         if erased && !stack:
@@ -291,6 +307,8 @@ uses io:
         if ty == 3:
             return ir.emit(ir.TEXT, sym.value(outer), 0)
         return ir.emit(ir.IMM, sym.value(outer), ty)
+    if !stack && members.supported() && views.callable(ty, 0) && releasable(ty, 0):
+        return copy_value(record, field, outer)
     return ir.emit(ir.LOCAL, sym.value(outer), 0)
 
 pub func literal(t: Int, expected: Int) -> Int
@@ -418,6 +436,7 @@ uses io:
     // An immutable aggregate initializer can hold a callback after
     // this frame exits. Capture scalar values now, never stack addresses.
     let snapshot = initializer != 0 && binding != 0 && initializer < t && expected != 0
+    moved = false
     if sym.kind(id) == 7:
         // This binding names a template. Each direct call selects its own
         // specialization; the binding never has a callable address.
@@ -448,22 +467,24 @@ uses io:
         if fields < sym.size(record):
             ir.emit(ir.IMM, sym.size(record) - fields, 1)
             sym.parameter(record, 0, 1)
-            views.owned_environment()
-            copy = 2
+            if moved:
+                views.owned_environment()
+                copy = 2
+            else:
+                // Such an environment may have more than one owner, for
+                // example a global. Then nobody releases it.
+                copy = -views.copied_environment()
+                snapshots = true
         else if stack:
             copy = 0
             direct = 1
-        else if !generic && members.supported() && views.callbacks_only(sym.typ(sym.current())):
-            // A returned snapshot still has an allocation, even with
-            // no owned fields. Reserve its empty trailer until we know
-            // whether a caller needs a shared copy of the environment.
+        else if !generic && members.supported():
+            // The owner of a snapshot releases it, even without owned fields.
             ir.emit(ir.IMM, 0, 1)
             sym.parameter(record, 0, 1)
-            copy = -1
-            if returned(t, stop):
+            copy = 2
+            if views.callbacks_only(sym.typ(sym.current())) && returned(t, stop):
                 views.return_slot()
-                copy = -2
-            snapshots = true
         if borrowed:
             direct = 2
         let words = sym.returned(record + 32)
@@ -471,6 +492,11 @@ uses io:
         ir.emit(ir.ENCLOSE, words, copy)
     lex.seek(stop)
     return id + 65568
+
+// The storage of a closure counts its owners at run time, except on the
+// targets without a managed heap. There a second owner keeps it for good.
+func exclusive(id: Int) -> Bool:
+    return members.supported() || policy.exclusive(id)
 
 pub func resolve() -> Int
 uses io:
@@ -492,12 +518,17 @@ uses io:
     while i < ir.pc():
         if ir.op(i) == ir.ENTER:
             id = ir.aux(i)
-        if ir.op(i) == ir.ENCLOSE && ir.aux(i) == -2:
-            if policy.exclusive(id):
+        if ir.op(i) == ir.ENCLOSE && ir.aux(i) < -2:
+            if exclusive(-ir.aux(i)):
                 ir.detail(i, 2)
             else:
                 ir.detail(i, 1)
-        if ir.op(i) == ir.RET && views.callbacks_only(sym.typ(id)) && policy.exclusive(id):
+        else if ir.op(i) == ir.ENCLOSE && ir.aux(i) == -2:
+            if exclusive(id):
+                ir.detail(i, 2)
+            else:
+                ir.detail(i, 1)
+        if ir.op(i) == ir.RET && views.callbacks_only(sym.typ(id)) && exclusive(id):
             var value = ir.aux(i) - 1
             if sym.record(sym.typ(id)):
                 if value < 0:

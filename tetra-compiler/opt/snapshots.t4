@@ -95,6 +95,12 @@ pub func helper(id: Int, depth: Int) -> Bool:
     proofs[id] = 2u8
     return true
 
+// Whether this closure has no owned field. Such a record can also live
+// outside of the heap, and then every release leaves it alone.
+pub func bare(pc: Int) -> Bool:
+    return ir.op(pc) == ir.ENCLOSE && (ir.aux(pc) == 1 || ir.aux(pc) == 2 && pc > 1 &&
+        ir.op(pc - 1) == ir.RECORD && ir.op(pc - 2) == ir.IMM && ir.arg(pc - 2) == 0)
+
 func confined(head: Int, depth: Int) -> Bool:
     var pc = head + 1
     while pc < ir.pc() && ir.op(pc) != ir.ENTER:
@@ -106,14 +112,15 @@ func confined(head: Int, depth: Int) -> Bool:
             if !plain(ir.arg(pc)):
                 return false
         else if op == ir.ENCLOSE:
-            if depth != 0 || ir.aux(pc) == 2:
+            if depth != 0 || ir.aux(pc) == 2 && !bare(pc):
                 return false
         else if op == ir.JUMP || op == ir.TRUE || op == ir.FALSE:
             // Another iteration may overwrite an earlier live snapshot.
             if depth == 0 && ir.arg(pc) <= pc:
                 return false
         else if op == ir.COLLECTION:
-            if ir.arg(pc) < members.LEAVE || ir.arg(pc) > members.ENVIRONMENT:
+            if ir.arg(pc) != ir.SHARE &&
+               (ir.arg(pc) < members.LEAVE || ir.arg(pc) > members.ENVIRONMENT):
                 return false
         else if !local(op):
             return false
@@ -173,7 +180,7 @@ uses io:
     while pc < ir.pc():
         if ir.op(pc) == ir.ENTER:
             owner = ir.aux(pc)
-        else if ir.op(pc) == ir.ENCLOSE && ir.aux(pc) == 1 && once(edges, owner):
+        else if bare(pc) && once(edges, owner):
             let address = sym.place_snapshot(ir.arg(pc))
             if address >= 0:
                 ir.detail(pc, -address - 1)
@@ -216,7 +223,7 @@ uses io:
         if ir.op(pc) == ir.ENTER:
             head = pc
             checked = false
-        if ir.op(pc) == ir.ENCLOSE && ir.aux(pc) == 1 && head >= 0:
+        if bare(pc) && head >= 0:
             if !checked:
                 let root = ir.aux(head)
                 allowed = plain(root) && !sym.asynchronous(root) && confined(head, 0)

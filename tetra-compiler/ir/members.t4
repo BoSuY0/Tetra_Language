@@ -707,8 +707,7 @@ uses io:
 // Never release a borrowed field or a forwarded callback here.
 pub func lend_callback(id: Int, ty: Int) -> Int
 uses io:
-    if !views.plain_result(sym.typ(id)) || sym.borrowed_result(id) ||
-       sym.asynchronous(id) || !callback_value(ty, ir.pc() - 1):
+    if sym.borrowed_result(id) || sym.asynchronous(id) || !callback_value(ty, ir.pc() - 1):
         return 0
     let cell = sym.reserve(8)
     ir.emit(ir.SAVE, cell, 0)
@@ -723,11 +722,9 @@ uses io:
 
 func callback_value(ty: Int, i: Int) -> Bool
 uses io:
-    if !supported() || i < 0 || !views.callbacks_only(ty) || !views.private_result() ||
-       !views.private_callbacks() || leaves(ty, 0) <= 0:
+    if !supported() || i < 0 || !views.callbacks_only(ty) || leaves(ty, 0) <= 0:
         return false
-    let op = ir.op(i)
-    return op == ir.CALL || op == ir.DYNAMIC || op == ir.ENCLOSE || op == ir.RECORD
+    return ir.op(i) != ir.FUNCTION && settled(i, 0)
 
 // A statement that ignores a call result is the last owner of that value.
 pub func discarded(ty: Int) -> Bool
@@ -763,7 +760,7 @@ uses io:
         candidate(id, ty)
     if direct_owner(id, ty):
         places.protect(id, sym.reserve(8))
-        if sym.callable(ty) && !views.environment(id):
+        if sym.callable(ty) && !views.environment(id) && !views.holds_closures():
             cleanup.arm(id, 0)
         else if views.lendable(ty) && ir.op(ir.pc() - 1) == ir.SAVE &&
            ir.arg(ir.pc() - 1) == sym.value(id):
@@ -788,6 +785,40 @@ uses io:
         emit(id, ty, 0, LEAVE)
         cleanup.capture(mark)
     return id
+
+// Replace the value on the stack by one with its own Strings and closures.
+// The empty payload columns of a sum have none.
+pub func duplicate(ty: Int) -> Int
+uses io:
+    if ty == 3:
+        return ir.emit(ir.STRING_COPY, 3, 0)
+    if sym.callable(ty):
+        return share(ty, ir.SHARE)
+    let words = sym.returned(ty)
+    ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    let base = sym.reserve(8)
+    ir.emit(ir.SAVE, base, 0)
+    duplicate_fields(base, ty, 0)
+    return ir.emit(ir.LOCAL, base, 0)
+
+func duplicate_fields(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if ty == 3:
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        let empty = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        ir.emit(ir.STRING_COPY, 3, 0)
+        ir.emit(ir.SETFIELD, offset, 0)
+        return ir.patch(empty, ir.pc())
+    if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            let part = offset + sym.offset(ty - 32, i)
+            duplicate_fields(base, sym.argtype(ty - 32, i), part)
+        return offset
+    return share_fields(base, ty, offset, ir.SHARE, 0)
 
 // A move of one field leaves its siblings with the enclosing cleanup.
 // Empty the moved descriptors, or that cleanup would release them again.
@@ -977,7 +1008,7 @@ uses io:
         if ty == sym.typ(id):
             let literal = ty == 3 && ir.pc() != 0 && ir.op(ir.pc() - 1) == ir.TEXT
             guarded(id, ty)
-            if literal:
+            if literal || views.callbacks_only(ty):
                 cleanup.arm(id, 1)
             else if views.private_result() && views.private_callbacks():
                 if views.lendable(ty):
@@ -1001,6 +1032,9 @@ uses io:
             let live = ir.emit(ir.FALSE, 0, 0)
             emit(id, ty, offset, ir.RETIRE)
             ir.patch(live, ir.pc())
+        return id
+    if places.owns_share(id):
+        release_fields(sym.value(id), ty, offset, 1)
         return id
     if supported() && id > 65536 && (sym.value(id) < 0 || sym.inout_binding(id)) &&
        sym.record(sym.typ(id)) && leaves(ty, 0) > 0 && leaves(sym.typ(id), 0) > 0:

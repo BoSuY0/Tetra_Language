@@ -93,6 +93,18 @@ pub func retire(op: Int, fail: Int) -> Int:
         invoke(plan.retire(), 1, fail)
     return ops.zero()
 
+// Pass both words of the closure on the stack, and leave it there. Without closures on the
+// heap nothing counts owners.
+pub func share(forever: Int, fail: Int) -> Int:
+    if plan.share_closure() == 0:
+        return bin.pos()
+    for _ in 0..<2:
+        bin.pair(0xff, 0x74)
+        bin.pair(0x24, 4)
+    ops.immediate(0)
+    ops.immediate(forever)
+    return invoke(plan.share_closure(), 2, fail)
+
 pub func release(width: Int, fail: Int) -> Int:
     ops.take(1)
     ops.take(0)

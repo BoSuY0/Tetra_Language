@@ -49,6 +49,8 @@ var retire_id: Int
 var retain_id: Int
 var retained: Bool
 var closure_id: Int
+var share_id: Int
+var shared_closures: Bool
 var closures: Bool
 var aggregates: Bool
 var channels: Bool
@@ -328,6 +330,9 @@ pub func retain() -> Int:
 pub func retire_closure() -> Int:
     return closure_id
 
+pub func share_closure() -> Int:
+    return share_id
+
 pub func owned_text() -> Bool:
     return aggregates && enabled()
 
@@ -451,6 +456,8 @@ uses io:
             pooled = true
         if tag == ir.COLLECTION && ir.arg(i) == ir.RETAIN:
             retained = true
+        shared_closures = shared_closures ||
+            tag == ir.COLLECTION && (ir.arg(i) == ir.SHARE || ir.arg(i) == ir.PIN)
         if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX:
             boxes = true
         let retiring = tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT && ir.aux(i) != 0
@@ -585,6 +592,8 @@ uses io:
         drain_id = root(unit, "channel_drain")
     if closures:
         closure_id = root(unit, "retire_closure")
+        if shared_closures:
+            share_id = root(unit, "share_closure")
     if private_pages:
         checkpoint_id = root(unit, "checkpoint")
         if host.legacy():

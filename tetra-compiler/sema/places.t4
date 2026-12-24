@@ -165,7 +165,15 @@ pub func rename(id: Int) -> Int:
     return id
 
 pub func is_renamed(id: Int) -> Bool:
-    return id > 65536 && renamed[id - 65536] != 0
+    return id > 65536 && renamed[id - 65536] == 1u8
+
+// A record without a guard whose closures have a share for this binding.
+pub func own_share(id: Int) -> Int:
+    renamed[id - 65536] = 2u8
+    return id
+
+pub func owns_share(id: Int) -> Bool:
+    return id > 65536 && renamed[id - 65536] == 2u8
 
 pub func inherit_backing(id: Int) -> Int:
     inherited[id - 65536] = 1u8
@@ -940,7 +948,9 @@ uses io:
     var index = slot
     var field = path
     var part = 0
-    keep_lenders(slot)
+    // Without a path the binding only lost its name for the storage.
+    if path != 0:
+        keep_lenders(slot)
     while index > 0:
         let exits = lex.eq(t - 1, "return") && !registering
         // A whole value passed by consume may exit the loop on this path.

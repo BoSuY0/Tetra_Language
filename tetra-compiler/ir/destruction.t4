@@ -53,6 +53,7 @@ uses io:
 
 pub func parameters(id: Int) -> Int
 uses io:
+    members.end_with_destructor(id)
     var i: Int = 0
     while i < sym.size(id):
         let mode = sym.mode(id, i)
@@ -143,6 +144,7 @@ uses io:
         places.complete(id, root)
         sym.consume_field(id, root)
     views.moved_out(id, root)
+    members.moves(true)
     return members.vacate(id, offset, ty)
 
 // A String that takes a place with its own cleanup leaves the old one.
@@ -244,7 +246,9 @@ uses io:
 
 func move_value(t: Int, ty: Int, target: Int, result: Bool) -> Int
 uses io:
+    members.moves(false)
     if slots.take(t, ty):
+        members.moves(true)
         return 0
     let destructor = gen.destructor(ty) != 0 || sym.affine_editor(ty)
     if !destructor && !sym.record(ty) && ty != 3 && !sym.callable(ty) &&
@@ -280,10 +284,12 @@ uses io:
         cleanup.transfer(id)
         sym.consume(id, name)
         views.moved_out(id, 0)
+        members.moves(true)
         return views.transferred()
     if target == id:
         return lex.error(name, "cannot move a resource over itself")
     views.moved_out(id, 0)
+    members.moves(true)
     return clear(id, name)
 
 pub func match_owner(t: Int, ty: Int) -> Int

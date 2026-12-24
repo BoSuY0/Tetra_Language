@@ -72,6 +72,8 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     let detail = ir.slot_operation(encoded)
     var op = detail / 16
     let width = ir.slot_width(encoded)
+    if detail == ir.SHARE || detail == ir.PIN:
+        return heap.share(detail - ir.SHARE, fail)
     if op == 8 || op == 9:
         if detail == ir.INTERNAL_BYTES:
             return heap.descriptor(plan.byte_owner(), fail)

@@ -83,6 +83,23 @@ $ /usr/bin/bash run.sh ./main
 . bounds 3 let _read = items[i]
 . bounds -1 items[i] = 1
 . bounds 3 items[i] += 1
+# The optimizer removes the first function. It has no row in the table of active functions.
+: main.t4
++ func spare(i: Int) -> Int:
++     return i + 2
++
++ func index(i: Int) -> Int:
++     var items: [3]Int = [0, 1, 2]
++     items[i] = 1
++     return items[1]
++
++ func main() -> Int:
++     return index(3) + 1
+$ tetra build {LEVEL} -o main main.t4
+$ /usr/bin/bash run.sh ./main
+? 1
+_ ^tetra: bounds\strap\n  at index \+0x
+^ ^$
 : main.t4
 + func fail() -> Int uses io:
 +     core.panic("fixture stopped")

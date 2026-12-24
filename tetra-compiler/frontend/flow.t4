@@ -100,6 +100,7 @@ uses io:
     ir.patch(success, ir.pc())
     outcome.project(slot, ty, 1)
     ir.patch(done, ir.pc())
+    members.join()
     leases.set(leases.combine(handles, t))
     return result
 
@@ -176,6 +177,7 @@ uses io:
     slots.finish(id, ty)
     sensitive.bind(id, start, origin)
     views.bind(id, ty)
+    members.own_binding(id)
     destruction.manage(id)
     views.attach(id, ty)
     members.snapshot(id, start)
@@ -296,6 +298,8 @@ uses io:
     if cell != 0 && sym.slice(item):
         slots.transfer(t, source, item)
     destruction.transfer(source, item, 0)
+    if cell != 0:
+        members.own_callbacks(item, 0)
     sensitive.escape(t, origin, item)
     if cell != 0:
         if sym.record(item) && leases.region() == 0:
@@ -498,6 +502,7 @@ uses io:
         views.renewed(id, t, slots.contains(target, 0) ||
             sym.inout_binding(id) && views.callable(target, 0) && !views.retains(id) ||
             places.guard_slot(id) != 0 && members.leaves(target, 0) != 0)
+        members.own_stored(id, target)
         members.replace(id, target, offset)
         views.released()
         regions.bind(id, target)
@@ -539,6 +544,7 @@ uses io:
         views.renewed(id, t, places.guard_slot(id) != 0 || gen.destructor(ty) != 0 ||
             sym.inout_binding(id) && views.callable(ty, 0) && !views.retains(id) ||
             slots.contains(ty, 0))
+        members.own_stored(id, ty)
         destruction.replace(id)
         views.released()
         regions.rebind(id, ty)
@@ -638,6 +644,9 @@ uses io:
     sensitive.escape(t, previous, ty)
     if lex.eq(op, "=") && !expr.implicit_integer(start, ty, actual):
         sym.compatible(t, ty, actual)
+    if sym.callable(ty):
+        members.moves(false)
+        members.own_stored(id, ty)
     if sym.callable(ty) && places.guard_slot(id) != 0:
         views.renewed(id, t, true)
         members.replace(id, ty, 0)
@@ -712,6 +721,8 @@ uses io:
     if owner != 0:
         if expected >= 0 || result != 1:
             cleanup.emit(resources)
+        if expected >= 0:
+            members.join()
         cleanup.leave(resources)
         sym.scope(locals)
     return result
@@ -840,6 +851,7 @@ uses io:
             constraints.check_alias(result, 0, start, lex.at())
             views.transfer(start, actual, 0)
             destruction.transfer(start, actual, 0)
+            members.own_callbacks(result, prior)
             views.keep_loans(merged_loans, actual)
             // Nor can the value outlive the hidden owners of this arm.
             var first = owner
@@ -891,6 +903,7 @@ uses io:
         regions.joined(t - 1, results)
     views.set_loans(merged_loans)
     ir.emit(ir.LOCAL, output, 0)
+    members.join()
     return result
 
 func conditional_binding() -> Int
@@ -1439,6 +1452,7 @@ uses io:
         raw.lifetime(t, 0, failure)
         regions.escape(t, failure)
         destruction.throwing(error_start, failure)
+        members.own_callbacks(failure, 0)
         views.leaving(t, failure)
         sensitive.escape(t, error_source, failure)
         return outcome.propagate(t, failure)
@@ -1458,18 +1472,20 @@ uses io:
             expr.callback_type(ty)
             let actual = value(indent, ty)
             regions.leave_function(start, actual)
-            if !sym.borrowed_result(sym.current()):
-                slots.take(start, actual)
+            let left = !sym.borrowed_result(sym.current()) && slots.take(start, actual)
             leases.escape(t, ty, true)
             if expr.in_island() && sym.carries_view(ty, 0) && !members.slice_copy(ir.pc() - 1):
                 return lex.lifetime(t, "arena value cannot escape")
             raw.lifetime(t, 0, ty)
             members.require_bundle(start, actual)
             regions.escape(t, actual)
+            views.detach_capture(ty)
             views.returning(t, ty)
             if !expr.implicit_integer(start, ty, actual):
                 expr.convert(t, ty, actual)
             destruction.returning(start, ty)
+            if !sym.borrowed_result(sym.current()) && !left:
+                members.own_callbacks(ty, 0)
             views.leaving(t, ty)
             views.lending(ty)
             sensitive.escape(t, source, ty)
@@ -1860,17 +1876,19 @@ uses io:
             views.restore(0)
             expr.callback_type(result)
             let actual = expr.parse(1)
-            if !sym.borrowed_result(id):
-                slots.take(first, actual)
+            let left = !sym.borrowed_result(id) && slots.take(first, actual)
             if !expr.implicit_integer(first, result, actual):
                 expr.convert(first, result, actual)
             constraints.check_alias(result, 0, first, lex.at())
             leases.escape(first, result, true)
             members.require_bundle(first, actual)
             regions.escape(first, result)
+            views.detach_capture(result)
             views.returning(first, result)
             raw.lifetime(first, 0, result)
             destruction.returning(first, result)
+            if !sym.borrowed_result(id) && !left:
+                members.own_callbacks(result, 0)
             views.leaving(first, result)
             views.lending(result)
             if trailing:

@@ -470,7 +470,7 @@ uses io:
         let sources = column.read(result_params, id)
         let returns0 = sources == -1 || p < 30 && sources & 1 << p != 0
         if !flat(ty) && !sym.record(ty) || !carrier(ty) || !lends0 && !returns0 ||
-           entry(id, p) & RELEASED != 0:
+           entry(id, p) & RELEASED != 0 && p < 30 && foreign_given & 1 << p == 0:
             continue
         if !words_of(ty):
             return -1

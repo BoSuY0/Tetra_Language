@@ -34,6 +34,14 @@ uses io:
     right[id] = b
     return id
 
+// One literal whose number of owners is not known yet.
+pub func literal() -> Int
+uses io:
+    if count == 65534:
+        return lex.error(lex.at(), "callback result graph limit")
+    count += 1
+    return MUTABLE + count
+
 pub func returning(id: Int, origin: Int) -> Int
 uses io:
     left[id] = join(left[id], origin)

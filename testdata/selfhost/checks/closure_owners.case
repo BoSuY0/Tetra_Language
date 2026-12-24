@@ -294,3 +294,618 @@ $ tetra run -O2 main.t4
 " done\n
 $ tetra run -O3 main.t4
 " done\n
+# Records, lists, results, captured variables and arms own their closures. The programs count
+# the pages of the process and print the name of each story that keeps a closure or loses one.
+( counted
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ struct Holder:
++     call: Call
++     n: Int
++
++ struct Two:
++     first: Call
++     second: Call
++
++ var page: wire.Buffer
++
++ // The result for the argument 1 is 41 + (i & 63).
++ func bind(i: Int) -> Call
++ uses alloc, mem:
++     let part = i & 63
++     let rest = 40 - part + part
++     return fn(x: Int) -> Int uses alloc, mem:
++         return rest + x + part
++
++ func good(i: Int) -> Int:
++     return 41 + (i & 63)
++
++ func ask(f: borrow Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func maybe(i: Int) -> Call throws Int
++ uses alloc, mem:
++     if i & 3 == 0:
++         throw 4
++     return bind(i)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
+)
+= every holder of a closure owns it
+. counted
++ func same(f: Call) -> Call:
++     return f
++
++ func pass<T>(v: T) -> T:
++     return v
++
++ func either(f: Call, i: Int) -> Call
++ uses alloc, mem:
++     if i & 1 == 0:
++         return f
++     return bind(i)
++
++ func pair(f: Call, i: Int) -> Two
++ uses alloc, mem:
++     return Two(first: f, second: bind(i))
++
++ func sum(h: Two) -> Int
++ uses alloc, mem:
++     return h.first(1) + h.second(1)
++
++ func results(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     let g = same(f)
++     let h = either(f, i)
++     let k = pass<Call>(f)
++     let m = pair(f, i)
++     return f(1) + g(1) + h(1) + k(1) + m.first(1) + m.second(1) - 6 * good(i)
++
++ func store(f: Call, i: Int) -> Int
++ uses alloc, mem:
++     let twice = Two(first: f, second: f)
++     let mixed = Two(first: f, second: bind(i))
++     let n = sum(Two(first: f, second: bind(i)))
++     var h = Holder(call: f, n: 1)
++     h = Holder(call: mixed.second, n: 2)
++     let last = h.call(1)
++     h = Holder(call: twice.first, n: 3)
++     return n + f(1) + twice.second(1) + mixed.second(1) + h.call(1) + last - 7 * good(i)
++
++ func fields(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     return store(f, i) + f(1) - good(i)
++
++ struct Outer:
++     inner: Holder
++     n: Int
++
++ func inner_records(i: Int) -> Int
++ uses alloc, mem:
++     let o = Outer(inner: Holder(call: bind(i), n: 1), n: 2)
++     let h = o.inner
++     return h.call(1) + o.inner.call(1) - 2 * good(i)
++
++ func element(i: Int) -> Call
++ uses alloc, mem:
++     var all = core.collection_new<Call>(2)
++     all[0] = bind(i)
++     all[1] = all[0]
++     return all[1]
++
++ func row(all: consume []Holder, at: Int) -> Holder
++ uses mem:
++     return all[at]
++
++ // The list owns its element, the caller still owns the argument.
++ func lent(f: Call, i: Int) -> Int
++ uses alloc, mem:
++     var all = core.collection_new<Call>(2)
++     all[0] = f
++     all[1] = bind(i)
++     return all[0](1) + all[1](1)
++
++ func elements(i: Int) -> Int
++ uses alloc, mem:
++     let f = element(i)
++     var all = core.collection_new<Holder>(3)
++     for k in 0..<3:
++         all[k] = Holder(call: bind(i), n: k)
++     let h = row(all, i % 3)
++     return lent(f, i) + f(1) + h.call(1) - 4 * good(i)
++
++ func option(f: Call, i: Int) -> Int
++ uses alloc, mem:
++     let o: Call? = f
++     if let g = o:
++         return g(1)
++     return 0
++
++ func small_values(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     let n = option(f, i) + f(1)
++     let t = (f, 4)
++     let g = t.0
++     return n + g(1) + t.1 - 4 - 3 * good(i)
++
++ func within(i: Int) -> Call
++ uses alloc, mem:
++     let f = bind(i)
++     return fn(x: Int) -> Int uses alloc, mem:
++         return f(x) + f(1)
++
++ func around(h: Holder) -> Call
++ uses alloc, mem:
++     return fn(x: Int) -> Int uses alloc, mem:
++         return h.call(x)
++
++ func captured(i: Int) -> Int
++ uses alloc, mem:
++     let f = within(i)
++     let h = Holder(call: bind(i), n: 1)
++     let g = around(h)
++     return f(1) + g(1) + h.call(1) - 4 * good(i)
++
++ func replace(v: inout Call, i: Int) -> Int
++ uses alloc, mem:
++     let h = Two(first: v, second: bind(i))
++     let n = h.first(1) + h.second(1)
++     v = bind(i)
++     return n
++
++ func replace_field(v: inout Holder, i: Int) -> Int
++ uses alloc, mem:
++     let f = v.call
++     let n = f(1)
++     v = Holder(call: bind(i), n: 1)
++     return n
++
++ func current(v: inout Call) -> Call:
++     return v
++
++ func replaced(i: Int) -> Int
++ uses alloc, mem:
++     var f = bind(i)
++     var h = Holder(call: bind(i), n: 1)
++     var n = 0
++     for k in 0..<3:
++         n += replace(f, i) + replace_field(h, i)
++     let g = current(f)
++     n += g(1)
++     f = bind(i + 1)
++     return n + f(1) + h.call(1) - 11 * good(i) - good(i + 1)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a result", results)
++     check("a field", fields)
++     check("a record in a record", inner_records)
++     check("an element", elements)
++     check("a tuple and an option", small_values)
++     check("a captured closure", captured)
++     check("an inout argument", replaced)
++     return 0
+. run
+= the arms of match and catch own their closures
+. counted
++ enum Way:
++     case one(Call)
++     case two(Int, Call)
++     case none0
++
++ func way(i: Int) -> Way
++ uses alloc, mem:
++     if i & 3 == 0:
++         return Way.one(bind(i))
++     if i & 3 == 1:
++         return Way.two(i, bind(i))
++     return Way.none0
++
++ func match_ways(h: Call, i: Int) -> Int
++ uses alloc, mem:
++     let f = match way(i):
++     case Way.one(v):
++         v
++     case Way.two(n, v):
++         v
++     case Way.none0:
++         h
++     let r = match i & 3:
++     case 0:
++         Holder(call: h, n: 1)
++     case _:
++         Holder(call: bind(i), n: 1)
++     return f(1) + r.call(1) + h(1) - 3 * good(i)
++
++ func matched(i: Int) -> Int
++ uses alloc, mem:
++     let h = bind(i)
++     return match_ways(h, i) + h(1) - good(i)
++
++ func chosen(f: Call, i: Int) -> Call
++ uses alloc, mem:
++     return match i & 3:
++     case 0:
++         f
++     case _:
++         bind(i)
++
++ func returned(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     return ask(chosen(f, i)) + ask(chosen(f, i | 1)) + f(1) - 2 * good(i) - good(i | 1)
++
++ func rescue(f: Call, i: Int) -> Call
++ uses alloc, mem:
++     return catch maybe(i):
++     case _:
++         f
++
++ func fail(f: Call, i: Int) -> Int throws Holder
++ uses alloc, mem:
++     if i & 1 == 0:
++         throw Holder(call: f, n: 1)
++     return f(1)
++
++ func caught(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     let g = rescue(f, i)
++     let n = catch fail(f, i):
++     case _:
++         good(i)
++     return f(1) + g(1) + n - 3 * good(i)
++
++ func add(a: borrow Call, b: borrow Call) -> Int
++ uses alloc, mem:
++     return a(1) + b(1)
++
++ func both(i: Int) -> Int throws Int
++ uses alloc, mem:
++     let t = Two(first: bind(i), second: try maybe(i))
++     return add(bind(i), try maybe(i)) + t.first(1) + t.second(1)
++
++ func failed(i: Int) -> Int
++ uses alloc, mem:
++     let n = catch both(i):
++     case _:
++         4 * good(i)
++     return n - 4 * good(i)
++
++ func hold(i: Int) -> Holder
++ uses alloc, mem:
++     return Holder(call: bind(i), n: i)
++
++ func unnamed(i: Int) -> Int
++ uses alloc, mem:
++     return ask(hold(i).call) + hold(i).n - i - good(i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("match", matched)
++     check("a returned match", returned)
++     check("catch", caught)
++     check("an error in the middle", failed)
++     check("an unnamed record", unnamed)
++     return 0
+. run
+= closures beside pointers, destructors and text
+. counted
++ struct Pointer:
++     at: ptr
++     call: Call
++
++ struct Mixed:
++     name: String
++     call: Call
++
++ struct Ends:
++     call: Call
++     n: Int
++
++ struct Leaves:
++     call: Call
++     n: Int
++
++ var ended: Int
++
++ extension Ends:
++     func drop(self: inout Ends) -> void:
++         let held = self.call
++         drop(held)
++         ended += 1
++
++ impl Ends: Drop
++
++ extension Leaves:
++     func drop(self: inout Leaves) -> void:
++         ended += 1
++
++ impl Leaves: Drop
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     return "a text of thirty letters, or so".copy()
++
++ func pointer(i: Int) -> Pointer
++ uses alloc, mem:
++     let nil: ptr = 0
++     return Pointer(at: nil, call: bind(i))
++
++ func pointers(i: Int) -> Int
++ uses alloc, mem:
++     var v = pointer(i + 1)
++     v = pointer(i)
++     let w = v
++     let o: Pointer? = pointer(i)
++     if let p = o:
++         return p.call(1) + v.call(1) + w.call(1) - 3 * good(i)
++     return 1
++
++ func ending(i: Int) -> Ends
++ uses alloc, mem:
++     let v = Ends(call: bind(i), n: 1)
++     ended = v.call(1)
++     return v
++
++ func destructors(i: Int) -> Int
++ uses alloc, mem:
++     let first = ending(i)
++     let second = Leaves(call: bind(i), n: 1)
++     return first.call(1) + second.call(1) - 2 * good(i)
++
++ func mix(f: Call, i: Int) -> Mixed
++ uses alloc, mem:
++     return Mixed(name: text(i), call: f)
++
++ func texts(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     var m = mix(f, i)
++     let name = m.name.copy()
++     m = mix(bind(i), i)
++     m.name = text(i)
++     return m.call(1) + f(1) + name.len - m.name.len - 2 * good(i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a pointer", pointers)
++     check("a destructor", destructors)
++     check("a text", texts)
++     return 0
+. run
+= consumed records and the old names of replaced ones
+. counted
++ struct Pointer:
++     at: ptr
++     call: Call
++
++ struct Mixed:
++     at: ptr
++     call: Call
++     name: String
++
++ struct Guard:
++     call: Call
++     n: Int
++
++ struct Pair:
++     first: Guard
++     second: Guard
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.call
++         drop(held)
++
++ impl Guard: Drop
++
++ func name() -> String
++ uses alloc, mem:
++     return "a text of thirty letters or so".copy()
++
++ func eat(h: consume Holder) -> Int
++ uses alloc, mem:
++     return h.call(1)
++
++ func eat_pointer(h: consume Pointer) -> Int
++ uses alloc, mem:
++     return h.call(1)
++
++ func eat_mixed(h: consume Mixed) -> Int
++ uses alloc, mem:
++     return h.call(1) + h.name.len - 30
++
++ func hand_mixed(h: consume Mixed) -> Mixed:
++     return h
++
++ // A lent closure is given away five times. The last closure must not get its memory.
++ func give(f: Call, i: Int) -> Int
++ uses alloc, mem:
++     let nil: ptr = 0
++     var h = Holder(call: f, n: 1)
++     let p = Pointer(at: nil, call: f)
++     let m = hand_mixed(Mixed(at: nil, call: f, name: name()))
++     var n = eat(h) + eat_pointer(p) + eat_pointer(Pointer(at: nil, call: f))
++     n += eat_mixed(Mixed(at: nil, call: f, name: name()))
++     let last = bind(i + 1)
++     return n + m.call(1) + m.name.len - 30 + last(1) - good(i + 1)
++
++ func consumed(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     return give(f, i) + f(1) - 6 * good(i)
++
++ func replace(f: Call, i: Int) -> Int
++ uses alloc, mem:
++     var h = Holder(call: f, n: 1)
++     let first = h
++     h = Holder(call: bind(i + 1), n: 2)
++     let second = h.call
++     h = Holder(call: bind(i + 2), n: 3)
++     let last = bind(i + 3)
++     let n = first.call(1) + second(1) + h.call(1) + last(1)
++     return n - good(i) - good(i + 1) - good(i + 2) - good(i + 3)
++
++ func aliases(i: Int) -> Int
++ uses alloc, mem:
++     let f = bind(i)
++     return replace(f, i) + f(1) - good(i)
++
++ func guard(i: Int) -> Guard
++ uses alloc, mem:
++     return Guard(call: bind(i), n: i)
++
++ func guards(i: Int) -> Int
++ uses alloc, mem:
++     var h = Pair(first: guard(i), second: guard(i + 1))
++     let k = h
++     h.first = guard(i + 2)
++     let old = h.second
++     h = Pair(first: guard(i + 3), second: guard(i + 4))
++     let last = bind(i + 5)
++     let n = k.first.call(1) + old.call(1) + h.second.call(1) + last(1)
++     return n - good(i) - good(i + 1) - good(i + 4) - good(i + 5)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a consumed record", consumed)
++     check("a replaced record", aliases)
++     check("a replaced destructor", guards)
++     return 0
+. run
+= a new list beside a list of an inout argument
+. counted
++ struct Lists:
++     first: []String
++     second: []String
++
++ struct Tree:
++     nodes: []i32
++     names: []String
++
++ struct Trees:
++     first: Tree
++     second: Tree
++
++ func names(i: Int) -> []String
++ uses alloc, mem:
++     var all = core.collection_new<String>(2)
++     all[0] = "a text of thirty letters, or so".copy()
++     all[1] = "a short one".copy()
++     return all
++
++ func use(v: Lists) -> Int:
++     return v.first[0].len + v.second[1].len - 42
++
++ func bound(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     let h = Lists(first: v, second: names(i))
++     return use(h)
++
++ func passed(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     return use(Lists(first: v, second: names(i)))
++
++ func looped(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     for j in 0..<3:
++         let h = Lists(first: v, second: names(i))
++         if j == 1:
++             continue
++         n += use(h)
++     return n
++
++ func second_of(v: inout []String, i: Int) -> []String
++ uses alloc, mem:
++     let h = Lists(first: v, second: names(i))
++     return h.second
++
++ func renewed(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     v = names(i)
++     let h = Lists(first: v, second: names(i))
++     let n = use(h)
++     v = names(i)
++     return n
++
++ func lists(i: Int) -> Int
++ uses alloc, mem:
++     var v = names(i)
++     var n = 0
++     for k in 0..<3:
++         n += bound(v, i) + passed(v, i) + looped(v, i) + renewed(v, i)
++     let w = second_of(v, i)
++     return n + v[0].len - w[0].len
++
++ func tree(i: Int) -> Tree
++ uses alloc, mem:
++     var nodes = core.make_i32(8)
++     nodes[1] = i as i32
++     return Tree(nodes: nodes, names: names(i))
++
++ func grow(v: inout Tree, i: Int) -> Int
++ uses alloc, mem:
++     v = tree(i)
++     let h = Trees(first: v, second: tree(i))
++     let n = h.first.nodes[1] as Int - h.second.nodes[1] as Int
++     v = tree(i)
++     return n
++
++ func trees(i: Int) -> Int
++ uses alloc, mem:
++     var v = tree(i)
++     let n = grow(v, i) + grow(v, i)
++     return n + v.nodes[1] as Int - i + v.names[1].len - 11
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("two lists", lists)
++     check("numbers and texts", trees)
++     return 0
+. run

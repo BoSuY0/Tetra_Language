@@ -612,7 +612,7 @@ tetra-compiler/runtime/fault_signals.t4
 tetra-compiler/runtime/heap.parts/arena.t4
 00006069 0884ce1d549b875748e7112fe25370698117930826a856faf0581d64057be97b
 tetra-compiler/runtime/heap.parts/authority.t4
-00014565 f49c43dc0b7b8f1cf2814d3157fb868555cb3d12000fe57e593ed06961423360
+00015075 3920a3630b0d6d72ae49da6600725f942968688627cac09dc280d5c12b6b8019
 tetra-compiler/runtime/heap.parts/blocks.t4
 00004796 f795e199594cc6129cc3a3d5385db5551dac9c94b2bae939101b2d6316422861
 tetra-compiler/runtime/heap.parts/contract.t4
@@ -646,7 +646,7 @@ tetra-compiler/runtime/heap.parts/spans.t4
 tetra-compiler/runtime/heap.parts/system.t4
 00005328 43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90
 tetra-compiler/runtime/heap.parts/workers.t4
-00020462 cc9f9d2739e963b5c182024ebb9a38de74c4526209b2848e074653274d89a883
+00021546 ee5bb3f4dc302842455e82bbe87c29df2d53b1e3e8fa2058ac053623ad8a43c6
 tetra-compiler/runtime/heap.t4
 00015428 53f9dedb2cfe10547ab8443e6580293f9369f5f34d834388565b93b6924cc1f2
 tetra-compiler/runtime/holders.t4

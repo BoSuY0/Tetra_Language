@@ -131,6 +131,9 @@ pub const RETIRE: Int = 132
 pub const RETIRE_TEXT: Int = 140
 pub const RETAIN: Int = 141
 pub const INTERNAL_BYTES: Int = 142
+// The closure on the stack gets one more owner, or stays for the whole process.
+pub const SHARE: Int = 146
+pub const PIN: Int = 147
 // This owner has no aliases. Frame placement or a function scratch scope
 // can still take over its storage before the allocator is selected.
 pub const PRIVATE_RELEASE: Int = 135
@@ -318,6 +321,13 @@ pub func output(tag: Int) -> Bool:
 
 pub func pc() -> Int:
     return count
+
+// Functions without a caller leave empty instructions, also before the first function.
+pub func first_function() -> Int:
+    var i = 0
+    while i < count && ops[i] == 0u8:
+        i += 1
+    return i
 
 pub func op(i: Int) -> Int:
     return ops[i] as Int

@@ -138,19 +138,24 @@ uses io:
     return ty
 
 // A guarded binding can lend a slice inside of a new record without a move.
-// The path of such a loan. Where the record can outlive the binding, the
-// record keeps the storage and the guard of the binding is cleared.
+// The path of such a loan, named by the token of its read. Where the record
+// can outlive the binding, the record keeps the storage and the guard of the
+// binding is cleared. A record that leaves the function takes one field only.
 const SLICES: Int = -1
+var departing: Int
 // The path of a loan by a call whose result has a window into its argument.
 const WINDOW: Int = -2
 
-func lend_slices(id: Int) -> Int
+func lend_slices(id: Int, path: Int) -> Int
 uses io:
     if places.guard_slot(id) == 0 || places.arm_of(id) != 0 || !sym.record(sym.typ(id)) ||
        !sym.carries_view(sym.typ(id), 0) || sym.island_fields(sym.typ(id)) != 0:
         return id
     sheltering = true
-    return push(writeback.loan(id, sym.token(id), SLICES, 0), 0)
+    var name = sym.token(id)
+    if path != 0:
+        name = path
+    return push(writeback.loan(id, name, SLICES, 0), 0)
 
 // Unnamed values live in hidden bindings. The rules of the language do not
 // know them. Where a value can outlive such an owner, the owner keeps its
@@ -173,9 +178,36 @@ uses io:
 func keep(loan: Int, condition: Int) -> Int
 uses io:
     if writeback.lent_path(loan) == SLICES:
+        if departing != 0 && take_field(writeback.lender(loan), writeback.lender_name(loan)):
+            return loan
         return cleanup.arm(writeback.lender(loan), 0)
     return writeback.claim(condition, places.arm_of(writeback.lender(loan)),
         writeback.lender_name(loan), writeback.KEPT)
+
+// The result names one field of this record. Empty that field, so that the
+// guard still releases the others.
+func take_field(id: Int, path: Int) -> Bool
+uses io:
+    if path == sym.token(id) || places.payload_base(id) != 0:
+        return false
+    var ty = sym.typ(id)
+    var offset = 0
+    var p = path + 1
+    while sym.record(ty) && lex.eq(p, "."):
+        let field = sym.field_index(ty - 32, p + 1)
+        if field < 0:
+            return false
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    if p == path + 1 || lex.eq(p, ".") || lex.eq(p, "[") || lex.eq(p, "(") ||
+       gen.destructor(ty) != 0 || !carries(ty):
+        return false
+    if sym.record(departing) && ir.op(ir.pc() - 1) != ir.RECORD:
+        let words = sym.returned(departing)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    cleanup.empty(sym.value(id), ty, offset)
+    return true
 
 // The value goes to a place that no hidden owner from this one on outlives.
 pub func give_up(first: Int, before: Int) -> Int
@@ -187,6 +219,24 @@ uses io:
             keep(loan, writeback.lent_under(loan))
         i = after(i)
     return first
+
+// The value has a share of each closure in it, so it needs no hidden owner of
+// one. The other loans since the mark stay.
+pub func shed(before: u64) -> Int
+uses io:
+    let last = list(before)
+    var i = carried
+    while sheltering && i != 0 && i != last && !sheltered(column.read(lists, i)):
+        i = after(i)
+    if !sheltering || i == 0 || i == last:
+        return carried
+    i = carried
+    carried = last
+    while i != 0 && i != last:
+        if !sheltered(column.read(lists, i)):
+            push(column.read(lists, i), column.read(lists, STAMPS + i))
+        i = after(i)
+    return carried
 
 // A value of this type can name storage, whatever kind it is.
 func stores(ty: Int) -> Bool:
@@ -230,7 +280,10 @@ uses io:
     let ty = sym.typ(id)
     if sym.scalar(ty) && ty != 3:
         return id
-    lend_slices(id)
+    var path = 0
+    if lex.kind(t) == 1 && lex.name(t) == lex.name(sym.token(id)):
+        path = t
+    lend_slices(id, path)
     if sheltering && !holding(ty):
         var i = places.next_loan(id - 65536, 0)
         while i != 0:
@@ -245,9 +298,6 @@ uses io:
     // A consumer, a new record or drop can end a String without a guard.
     if id <= captures || owning(id) || retiring(id) ||
        ty == 3 && !constant_text(id):
-        var path = 0
-        if lex.kind(t) == 1 && lex.name(t) == lex.name(sym.token(id)):
-            path = t
         push(writeback.loan(id, sym.token(id), path, lending_fact(id)), 0)
     return id
 
@@ -466,7 +516,8 @@ uses io:
             var i = places.next_loan(slot, 0)
             while i != 0:
                 let loan = places.loan_at(i)
-                if writeback.lender(loan) == from && writeback.lender_name(loan) == handed_name:
+                if writeback.lender(loan) == from && (writeback.lent_path(loan) == SLICES ||
+                   writeback.lender_name(loan) == handed_name):
                     let condition = writeback.lent_under(loan)
                     let next = writeback.loan(id, sym.token(id), 0, condition)
                     places.lend(slot, next, sym.token(id))
@@ -833,7 +884,9 @@ pub func leaving(t: Int, ty: Int) -> Int
 uses io:
     let id = sym.current()
     if stores(ty):
+        departing = ty
         give_up(0, 0)
+        departing = 0
     var i = carried
     while i != 0 && holding(ty):
         let loan = column.read(lists, i)

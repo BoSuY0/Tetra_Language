@@ -59,7 +59,9 @@ func confined(head: Int, write: Int) -> Bool:
 // A closure assigned to an existing mutable local has to retire the
 // old value before the final SAVE. Verify the complete guarded sequence.
 func destination(site: Int) -> Int:
-    let next = site + 1
+    var next = site + 1
+    if next < ir.pc() && ir.op(next) == ir.COLLECTION && ir.arg(next) == ir.PIN:
+        next += 1
     if next >= ir.pc() || stack.targeted(next):
         return 0
     if ir.op(next) == ir.STORE || ir.op(next) == ir.SAVE:
@@ -180,7 +182,7 @@ pub func place() -> Int:
     while i < ir.pc() && seen < 64:
         if ir.op(i) == ir.ENTER:
             head = i
-        if head >= 0 && ir.op(i) == ir.ENCLOSE && ir.aux(i) == 1:
+        if head >= 0 && snapshots.bare(i):
             seen += 1
             if place_cell(head, i) || projected(head, i):
                 count += 1
