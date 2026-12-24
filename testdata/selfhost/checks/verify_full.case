@@ -142,6 +142,32 @@ $ {v} run right
 $ {v} run wrong
 ? 1
 > skip without approval: another reason
+= a complete run leaves out a higher tier, and neither its time nor a release counts it
+. checkout
+: repo/tools/native_verify/tests.entries
++ command quick
++     bare
++     cost 1
++     run ./probe intact
++
++ command legacy
++     bare
++     tier normal
++     cost 7200
++     run ./probe intact
+$ {v} full --cold --plan
+> about 1.00 s
+$ {v} full --cold --approved
+> not run legacy
+> normal tier; name the test or raise the tier
+$ {v} accept-commit last --release
+? 4
+! a release needs --tier=normal
+$ {v} full --cold --approved --tier=normal
+? 4
+! --allow-long starts it anyway
+$ {v} full --cold --approved --tier=normal --allow-long
+> ok      legacy
 = a long complete run needs one more consent
 . checkout
 : repo/tools/native_verify/tests.entries

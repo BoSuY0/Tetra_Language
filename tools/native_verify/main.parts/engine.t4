@@ -123,7 +123,7 @@ var fresh_cost: [8192]Int
 // An unknown test counts as thirty seconds, or its time limit if that is shorter.
 func estimate(row: Int) -> Int
 uses io:
-    if has_field(row, "forbidden"):
+    if has_field(row, "forbidden") || above_tier(row):
         return 0
     let known = cost_of[names[row]]
     if known > 0:

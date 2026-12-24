@@ -76,6 +76,9 @@ complete run describes exactly the staged files, or those of `--tree REF`. `--re
 only a cold run in which every test ran.
 
 `--tier` is `light`, `normal`, `deep` or `exact`. A row above the chosen tier runs only by name.
+The default is `light`, which leaves out `go-suite`, the 20-minute suite of the frozen Go tree. Run
+`full --cold --approved --tier=normal` before a release, and after a change to Go code or to files
+that the Go tests read, such as `examples`. `--release` refuses a run that left out such a row.
 
 ## The table of tests
 

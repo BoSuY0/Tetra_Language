@@ -88,7 +88,7 @@ uses io:
 
 func parse_options(first: Int, end: Int) -> Int
 uses io:
-    options.jobs = 4
+    options.jobs = 8
     options.budget = 120
     options.repeat = 1
     options.max_mutants = 3

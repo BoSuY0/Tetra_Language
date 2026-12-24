@@ -59,14 +59,17 @@
 - Run only the tests that your change can break. A complete suite needs the user's permission
   for that run: `scripts/dev/verify full`, `scripts/ci/test.sh`, `scripts/ci/test-all.sh`,
   `scripts/ci/verify full`, `scripts/dev/bootstrap.sh --self-host-check`, the native CI gate and
-  the release gates. Ask for one before a release or a large push, or after a large merge.
+  the release gates. A script of your own that chains such commands or repeats their work also
+  counts. Ask for one before a release or a large push, or after a large merge.
 - One permission covers one run on the final state. After a failure, rerun only what failed. If a
   quick check refuses to run, fix or report the cause. Never start a complete suite instead.
 - Before a complete suite, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
   fast contract checks fail in seconds. Refresh indexes (`scripts/tools/knowledge_graph.sh`) once
   after edits stabilize and commit before the run.
 - `bash scripts/ci/test.sh` is the complete Go suite (sharded by default; add `--fresh` to bypass
-  the Go result cache). Its `--knowledge-graph-focused` mode checks graph/context tooling changes
+  the Go result cache). `scripts/dev/verify full` leaves it out. Add `--tier=normal` before a
+  release, or if Go code or files that Go tests read, such as `examples`, changed. Its
+  `--knowledge-graph-focused` mode checks graph/context tooling changes
   and needs no permission. The broader acceptance is
   `bash scripts/ci/test-all.sh --quick | --full | --stabilization`.
 - For named legacy Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a

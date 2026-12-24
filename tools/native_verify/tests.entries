@@ -1164,7 +1164,9 @@ book verify_runs
 book verify_images
     as core
 
+# It measures written data and free memory, which tests at the same time would change.
 book verify_writes
+    exclusive
     as core
     disk its stores must be on a disk, because the core compares memory with disk
 
@@ -1869,8 +1871,10 @@ command examples/cli/projects/tetra_control_center/scripts/smoke.sh
     limit 300
     run bash {name}
 
+# The Go tree is frozen, so a complete run includes its suite only with --tier=normal.
 command go-suite
     groups go
+    tier normal
     cost 1000
     exclusive
     live

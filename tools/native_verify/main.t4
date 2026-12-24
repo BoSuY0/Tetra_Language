@@ -24,7 +24,7 @@ uses io:
     print("  run SELECTOR... [options]     run exactly these tests\n")
     print("      --affected [--base=REF]   the tests that the change reaches\n")
     print("      --plan                    only show the selection and its time\n")
-    print("      --budget=120s --jobs=4 --repeat=N --fail-fast --quiet --jsonl\n")
+    print("      --budget=120s --jobs=8 --repeat=N --fail-fast --quiet --jsonl\n")
     print("      --fresh                   use no recorded pass and join no equal run\n")
     print("      --tier=light|normal|deep|exact\n")
     print("      --own PATH                the last green image plus only these paths\n")

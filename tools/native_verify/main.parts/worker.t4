@@ -811,14 +811,18 @@ uses io:
     let refusal = field(row, "forbidden")
     if refusal != 0:
         return refusal
-    let level = field(row, "tier")
-    if level != 0 && !by_id[row] && tier_rank(level) > tier_rank(options.tier):
-        return s.join(level, "", lit(" tier; name the test or raise the tier"))
+    if above_tier(row):
+        return s.join(field(row, "tier"), "", lit(" tier; name the test or raise the tier"))
     if missing != 0:
         if contains(missing, "/"):
             return s.join(lit("this checkout has no "), "", missing)
         return s.join(lit("this host has no "), "", missing)
     return 0
+
+func above_tier(row: Int) -> Bool
+uses io:
+    let level = field(row, "tier")
+    return level != 0 && !by_id[row] && tier_rank(level) > tier_rank(options.tier)
 
 func tier_rank(id: Int) -> Int
 uses io:
