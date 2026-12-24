@@ -1876,22 +1876,6 @@ family smoke
     env GOAMD64=v1
     run bash {name} --report-dir {work}/report
 
-family smoke2
-    groups release
-    limit 1800
-    untraced
-    env CARGO_HOME={home}/.cargo
-    env RUSTUP_HOME={home}/.rustup
-    uses release
-    inherit GOFLAGS
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    env GOTOOLCHAIN=go1.26.5
-    env GOEXPERIMENT=nodwarf5
-    env CGO_ENABLED=0
-    env GOAMD64=v1
-    run bash {name} --report-dir reports/verify
-
 family smoke1
     groups release
     limit 1800
@@ -1916,6 +1900,11 @@ family blocked
 family retired
     groups release
     forbidden the script itself reports: historical Surface v1
+    run bash {name}
+
+family morph1
+    groups release
+    forbidden its example uses Morph v1, which left the library in 1a2bd0c88
     run bash {name}
 
 family git
@@ -2092,7 +2081,7 @@ command scripts/release/surface/security-gate.sh
     as gate
 
 command scripts/release/surface/surface-crash-report-smoke.sh
-    as smoke2
+    as morph1
 
 command scripts/release/surface/surface-dev-workflow-smoke.sh
     as retired
@@ -2143,7 +2132,7 @@ command scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-i18n-smoke.sh
-    as smoke2
+    as morph1
 
 command scripts/release/surface/surface-inspector-smoke.sh
     as retired
@@ -2196,7 +2185,7 @@ command scripts/release/surface/surface-linux-x64-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-package-smoke.sh
-    as smoke2
+    as morph1
 
 command scripts/release/surface/surface-product-slice-gate.sh
     as blocked
@@ -2247,7 +2236,7 @@ command scripts/release/surface/surface-wasm32-web-smoke.sh
     as blocked
 
 command scripts/release/surface/surface-widget-migration-smoke.sh
-    as smoke2
+    as morph1
 
 command scripts/release/surface/visual-gate.sh
     as gate

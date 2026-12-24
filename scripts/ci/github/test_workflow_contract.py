@@ -81,7 +81,7 @@ class WorkflowContractTests(unittest.TestCase):
             set(workflow["on"]), {"push", "pull_request", "schedule", "workflow_dispatch"}
         )
         self.assertEqual(workflow["on"]["schedule"], [{"cron": "23 2 * * *"}])
-        fast = {"fast-smoke-linux", "fast-go-linux"}
+        fast = {"fast-smoke-linux": 5, "fast-go-linux": 15}
         for name, job in workflow["jobs"].items():
             with self.subTest(job=name):
                 if name in fast:
@@ -89,7 +89,12 @@ class WorkflowContractTests(unittest.TestCase):
                         job["if"],
                         "github.event_name == 'push' || github.event_name == 'pull_request'",
                     )
-                    self.assertEqual(job["timeout-minutes"], 5)
+                    self.assertEqual(job["timeout-minutes"], fast[name])
+                elif name == "desktop-build":
+                    self.assertEqual(job["if"], "github.event_name != 'schedule'")
+                elif name == "desktop-native":
+                    self.assertEqual(job["needs"], "desktop-build")
+                    self.assertNotIn("if", job)
                 elif name == "nightly-full-linux":
                     self.assertEqual(job["if"], "github.event_name == 'schedule'")
                     step = next(s for s in job["steps"] if s.get("name") == "Run full package tests")
@@ -100,7 +105,7 @@ class WorkflowContractTests(unittest.TestCase):
                         {
                             "./compiler/tests/memory",
                             "./compiler/tests/semantics",
-                            "./compiler",
+                            "./compiler/driver",
                             "./cli/...",
                             "./tools/scriptstest/release_v10",
                         },

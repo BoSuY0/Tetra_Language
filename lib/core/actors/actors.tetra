@@ -392,33 +392,36 @@ uses actors:
     case StatusResult.node_down:
         return MonitorResult.node_down
     case StatusResult.ok(state):
+        var exited = false
         match state:
         case ActorStatus.exited_normal:
-            return monitor_result(core.actor_monitor(target), true)
+            exited = true
         case ActorStatus.exited_error(code):
-            return monitor_result(core.actor_monitor(target), true)
+            exited = true
         case ActorStatus.dead:
             return MonitorResult.stale
         case ActorStatus.starting:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.ready:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.running:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.blocked:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.sleeping:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.waiting:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.stopping:
-            return monitor_result(core.actor_monitor(target), true)
+            exited = true
         case ActorStatus.canceled:
-            return monitor_result(core.actor_monitor(target), true)
+            exited = true
         case ActorStatus.restarting:
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
         case ActorStatus.unknown(code):
-            return monitor_result(core.actor_monitor(target), false)
+            exited = false
+        let reference: actor.monitor = core.actor_monitor(target)
+        return monitor_result(reference, exited)
 
 func monitor_result(reference: consume actor.monitor, exited: Bool) -> MonitorResult:
     if monitor_refused(reference):

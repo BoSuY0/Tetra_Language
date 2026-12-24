@@ -90,7 +90,7 @@ compiler/driver/feature_catalog.json
 compiler/frontend/formats/catalog.json
 00001250 bdffcd2d2ff6548a0fe69e823c9baf069d479a333a0635f334fa6507d6c36282
 compiler/frontend/module/interpolation.t4
-00014796 785b8345ad47ad7a34bb5d3542ae8a78fdb0a7c075697bf5f1e1ce1b388e95a1
+00014434 e06d7d291bc0353cbb44b1050676a37aa4f035974e1228a51607328ead756429
 lib/core/actors/actors.tetra
 00004430 52210de1e77bacebaa621a2450f82ac251da01c72f1d2ecf21e9be1f69ac6e51
 lib/core/actors/relations.tetra
@@ -652,7 +652,7 @@ tetra-compiler/runtime/heap.t4
 tetra-compiler/runtime/holders.t4
 00009696 e42553cc7defbca35b70412255921e5935ed91b60d9b6406d72de5f30e97959b
 tetra-compiler/runtime/library.index
-00022111 15cb9798f5bdf286553bffa86c86d4a46458ac146425abee97f4072c84682a1f
+00022111 1e25ec9c7a3f93631247a6b3e90c2fa6530344eef0589b19c1babefcc6f1ef77
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4
