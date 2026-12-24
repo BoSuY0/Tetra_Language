@@ -144,7 +144,8 @@ jobs:
         shell: bash
         run: |
           bash scripts/dev/bootstrap.sh
-          bash scripts/dev/verify run group:quick --jobs=4 --budget=900s
+          # Without earlier runs the core guesses the time, so the budget is generous.
+          bash scripts/dev/verify run group:quick --jobs=4 --budget=2000s
   nightly-full-linux:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
