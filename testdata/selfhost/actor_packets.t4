@@ -121,6 +121,8 @@ uses io:
     let client = process.other()
     outputs[node] = process.pipe()
     let write_end = process.other()
+    // The program looks for its welcome once. It must wait there before the program starts.
+    membership(2, node, node)
     let pid = process.fork_program()
     if pid == 0:
         return exec_peer(node, client, write_end)
@@ -128,7 +130,6 @@ uses io:
     linux.close(client as i64)
     linux.close(write_end as i64)
     linux.close(programs[node] as i64)
-    membership(2, node, node)
     let end = clock.now() + 4000000000i64
     let ready = "ready\n"
     for i in 0..<ready.len:

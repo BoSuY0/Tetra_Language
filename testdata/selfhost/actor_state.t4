@@ -39,6 +39,10 @@ uses actors, runtime:
         let result = core.recv_until(core.deadline_ms(200))
         if result.error != 0 || result.value != 21 + i:
             return 2
-        if core.actor_reap(worker) != 0:
-            return 3
+        // The reply can arrive before the worker has ended.
+        let limit = core.deadline_ms(2000)
+        while core.actor_reap(worker) != 0:
+            if core.time_now_ms() > limit:
+                return 3
+            let _pause = core.sleep_ms(1)
     return 0
