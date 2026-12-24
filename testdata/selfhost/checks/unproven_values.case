@@ -484,3 +484,109 @@ $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 $ tetra build -O3 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 )
+= two owners of one value inside a function
+. common
++
++ struct Three:
++     a: []u8
++     b: []u8
++     n: Int
++
++ func same<X>(v: consume X) -> X:
++     return v
++
++ func small(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 127) as u8
++     return v
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     let t = "another text that lives on"
++     return t + " the heap"
++
++ func find(i: Int, v: consume Three?) -> String throws Int
++ uses alloc, mem:
++     var total = 0
++     if i & 3 != 1:
++         return same<String>(text(i))
++         total += 1
++     throw i
++
++ // The drop of the first text and a hidden owner both released it.
++ func dropped(i: Int, v: String) -> Int
++ uses alloc, mem:
++     var total = 0
++     var first = catch find(i, Three(a: small(i * 3), b: small(i + 2), n: i)):
++     case _:
++         text(i + 2) + "tail"
++     var second = catch find(i, Three(a: small(i * 3), b: small(i + 2), n: i)):
++     case _:
++         text(i + 2)
++     drop(first)
++     return total
++
++ func round(i: Int) -> Int
++ uses alloc, mem:
++     var total = 0
++     let kept = catch find(i + 1, Three(a: small(i + 2), b: small(i), n: i * 3)):
++     case _:
++         text(i)
++     var list = core.collection_new<String>(2)
++     list[0] = text(i)
++     list[1] = text(i * 3)
++     total += dropped(i, list[0])
++     return total
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<3000:
++         n = (n * 31 + round(i)) & 1048575
++     if n != 0:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run
+. common
++
++ struct Three:
++     a: []u8
++     b: []u8
++     n: Int
++
++ func same<X>(v: consume X) -> X:
++     return v
++
++ func small(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 127) as u8
++     return v
++
++ // Only one path moves a part of the argument.
++ func parted(i: Int, v: consume Three) -> Int
++ uses alloc, mem:
++     var n = 0
++     if n & 1 == 0:
++         if i & 3 != 1:
++             var part = v.b
++     else:
++         var list = core.collection_new<Three>(2)
++         list[0] = v
++         list[1] = Three(a: small(i + 1), b: small(i * 3), n: i * 3)
++     return n
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<3000:
++         n += parted(i, Three(a: small(i), b: small(i * 3), n: i + 1))
++     if n != 0:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run

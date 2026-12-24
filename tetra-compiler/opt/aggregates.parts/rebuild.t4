@@ -276,7 +276,7 @@ uses io:
         let key = place_key(offset)
         let mode = sym.mode(subject, p)
         if column.read(slot_epoch, key) != visit || mode == 1 || mode == 2 ||
-           entry(subject, p) & RELEASED == 0:
+           entry(subject, p) & RELEASED == 0 || state_of(key) & CLOSED_SLOT != 0:
             continue
         let r = managed(holder(key))
         if r != 0 && words_of(column.read(slot_type, key)):
