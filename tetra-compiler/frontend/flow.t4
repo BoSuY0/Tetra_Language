@@ -1176,6 +1176,8 @@ uses io:
     lex.open_block()
     let mark = sym.depth()
     let deferred = cleanup.mark()
+    // The region ends before a defer of the block around it runs.
+    let outer_frame = cleanup.block(deferred)
     regions.open_arena()
     regions.enter_arena(t)
     let stops = block(indent)
@@ -1183,6 +1185,7 @@ uses io:
         cleanup.emit(deferred)
     regions.leave_arena()
     cleanup.leave(deferred)
+    cleanup.block(outer_frame)
     sym.scope(mark)
     return stops
 

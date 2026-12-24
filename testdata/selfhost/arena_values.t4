@@ -247,6 +247,41 @@ uses alloc, mem:
                 break
     return sum == 3000 * 5 + 2000 * 18 && core.arena_left() == 2147483647
 
+// A defer of the outside runs after the end of the region, also behind an early return.
+func early(service: inout Service, n: Int) -> Int
+uses alloc, mem:
+    var line = "from " + "outside"
+    defer:
+        service.log = line + "!"
+    for i in 0..<n:
+        defer:
+            line = line + "x"
+        arena(4096):
+            let name = "from " + "inside"
+            defer:
+                service.deep.row.name = name + "?"
+            arena(4096):
+                let short = name + "z"
+                if i == 2:
+                    return short.len
+                if i == 1:
+                    continue
+    return 0
+
+func defers() -> Bool
+uses alloc, mem:
+    var service = Service(
+        rows: vector.new<Row>(),
+        names: table.new<String, Int>(),
+        deep: result(1),
+        log: ""
+    )
+    for i in 0..<20:
+        if early(service, 3) != 12:
+            return false
+    noise()
+    return service.log == "from outsidexxx!" && service.deep.row.name == "from inside?"
+
 func filled(n: Int) -> []u8
 uses alloc, mem:
     var bytes = core.make_u8(n)
@@ -285,5 +320,7 @@ uses alloc, io, mem:
         return 6
     if !bodies():
         return 7
+    if !defers():
+        return 8
     print("arena values\n")
     return 0

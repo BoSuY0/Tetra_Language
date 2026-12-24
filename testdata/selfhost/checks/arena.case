@@ -366,6 +366,9 @@ x rejected
 . kept 67:14 text pass(text)
 . kept 67:13 text run(text)
 . kept 69:18 why let n = catch fail(text):\n        case Bad.text(why):\n            keep(why)
+. kept 69:14 text arena(10):\n            let n = 1\n        keep(text)
+. kept 71:18 text arena(10):\n            let n = 1\n        arena(10):\n            let m = 2\
+  \n            keep(text)
 . base
 ~ main.t4|RESULT|Int
 ~ main.t4|REST|0
@@ -379,6 +382,7 @@ x rejected
 $ tetra run -I @/. main.t4
 )
 . accept note(text)
+. accept arena(10):\n            let n = 1\n        note(text)
 . accept keep(text.copy())
 . accept keep("x" + "y")
 . accept vector.push<Box>(service.rows, Box(text: text.copy()))
@@ -419,6 +423,8 @@ $ tetra run -I @/. main.t4
 )
 . actor 16:16 wait wait()
 . actor 16:9 return core.recv()
+~ main.t4|let text = "a" + "b"|arena(9):\n            let n = 1
+. build 17:9 return an arena cannot cover a suspension
 = a destructor may use its value but not keep it
 ( destructor BODY
 : main.t4
@@ -445,4 +451,6 @@ $ tetra run -I @/. main.t4
 $ tetra run -O0 main.t4
 $ tetra run -O2 main.t4
 . destructor kept = self.name
+. build 8:10 drop a destructor keeps memory of an arena
+~ main.t4|"def")|"def")\n        arena(9):\n            let n = value.name.len
 . build 8:10 drop a destructor keeps memory of an arena
