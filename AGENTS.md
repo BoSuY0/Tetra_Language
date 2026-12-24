@@ -13,7 +13,8 @@
 
 - After every change in `tetra-compiler/`, run `bash scripts/dev/bootstrap.sh`. It rebuilds and
   checks `./tetra` and `./t` in about 5 seconds and needs no Go. Without it you test the old
-  compiler.
+  compiler. After a change in `lib/` or in a file that the compiler embeds, run
+  `bash scripts/dev/reseed.sh` first and commit the changed indexes, pins and seed.
 - Run at most 8 Tetra compiler processes at once (about 50 MiB each) and at most 4 Go builds.
 - For a direct Go command outside a repository script, use the shared cache
   `GOCACHE="$PWD/.cache/go-build"` and keep it. Create a new `GOTMPDIR` under `.cache/` and remove

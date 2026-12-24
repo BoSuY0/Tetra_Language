@@ -122,3 +122,29 @@ T on the disk
 T Unchanged: ./tetra ./t
 T on the disk
 T Unchanged: ./tetra ./t
+
+= reseed restores a damaged index, its pins and the seed
+. session
+: run
++ . ./setup
++ mkdir -p scripts/tools
++ cp $2/scripts/tools/selfhost_assets.py scripts/tools
++ cp $2/scripts/dev/reseed.sh scripts/dev
++ boot | short
++ seed=tetra-compiler/seed/linux-x64
++ find tetra-compiler -type f | sort | xargs sha256sum >$1/right
++ sed -i 1d tetra-compiler/runtime/library.index
++ sed -i -E 's/(heap_pin = ")[0-9a-f]{4}/\10000/' tetra-compiler/frontend/catalog.t4
++ echo damaged >$seed.sha256
++ sha256sum --quiet -c $1/right 2>/dev/null | wc -l
++ bash scripts/dev/reseed.sh | tail -1
++ sha256sum --quiet -c $1/right && echo restored
++ stat -c '%i %z' $seed.gz >$1/first
++ bash scripts/dev/reseed.sh >/dev/null
++ stat -c '%i %z' $seed.gz | cmp - $1/first && echo "nothing written"
+$ /usr/bin/bash run {dir} @/.
+T Built: ./tetra ./t
+T 3
+T Seed, indexes and pins match the sources.
+T restored
+T nothing written

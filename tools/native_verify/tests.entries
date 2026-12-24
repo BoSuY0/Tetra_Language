@@ -1114,7 +1114,7 @@ book bootstrap
     limit 300
     cost 45
     untraced
-    covers scripts/dev/bootstrap.sh scripts/dev/selfhost.sh
+    covers scripts/dev/bootstrap.sh scripts/dev/selfhost.sh scripts/dev/reseed.sh
 
 book verify_launcher
     groups self-check core
