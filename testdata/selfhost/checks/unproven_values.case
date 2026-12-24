@@ -476,14 +476,12 @@ $ tetra run -O3 main.t4
 +         a[1] = 1
 +         total += a[1] as Int + b[2] as Int
 +     return total - 100000
-( run
 $ tetra build -O0 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 $ tetra build -O2 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 $ tetra build -O3 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
-)
 = two owners of one value inside a function
 . common
 +
@@ -590,3 +588,48 @@ $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 +         return 1
 +     return 0
 . run
+= a message leaves its values with the sender
+: main.t4
++ struct Item:
++     data: []u8
++     name: String
++
++ enum Mail:
++     case item(Item)
++     case empty
++
++ func item(i: Int) -> Item
++ uses alloc, mem:
++     var data = core.make_u8(3000)
++     data[2999] = (i & 63) as u8
++     return Item(data: data, name: "a name".copy())
++
++ func receive() -> Int
++ uses actors, runtime, alloc, mem:
++     match core.recv_typed<Mail>():
++     case Mail.item(v):
++         return v.data[2999] as Int + v.name.len
++     case _:
++         return 100
++
++ func round(i: Int) -> Int
++ uses actors, runtime, alloc, mem:
++     let v = item(i)
++     let sent = core.send_typed(core.self(), Mail.item(v))
++     let mail = Mail.item(item(i))
++     let again = core.send_typed(core.self(), mail)
++     return receive() + receive() + sent + again - 2 * (i & 63) - 12
++
++ func main() -> Int
++ uses actors, runtime, alloc, mem:
++     var bad = 0
++     for i in 0..<60000:
++         if round(i) != 0:
++             bad = 1
++     return bad
+$ tetra build -O0 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail
+$ tetra build -O2 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail
+$ tetra build -O3 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail

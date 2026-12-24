@@ -284,10 +284,20 @@ uses io:
             return true
     return false
 
+// The actor runtime copies a message before this call returns. The sender
+// keeps every value of it.
+func copies_message(i: Int, id: Int) -> Bool:
+    return ir.op(i) == ir.CALL && ir.aux(i) == 14 && catalog.actor_unit() != 0 &&
+        sym.owner(id) == catalog.actor_unit() && catalog.runtime_provider(sym.owner(id)) &&
+        lex.eq(sym.token(id), "send_typed")
+
 func call_step(i: Int) -> Int
 uses io:
     let id = ir.arg(i)
     let dynamic = ir.op(i) == ir.DYNAMIC
+    if copies_message(i, id):
+        take_off(14)
+        return push(0, 0, 0)
     var n = ir.aux(i)
     if dynamic && id <= 0 || !dynamic && callee_head(id) < 0 ||
        n != sym.parameter_base(id) - 1 || sym.island_result(id):

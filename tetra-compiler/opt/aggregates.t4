@@ -4,6 +4,7 @@
 module opt.aggregates
 
 import frontend.attributes as attrs
+import frontend.catalog as catalog
 import frontend.closures as closures
 import ir.code as ir
 import ir.members as members
