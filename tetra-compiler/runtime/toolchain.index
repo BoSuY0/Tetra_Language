@@ -610,7 +610,7 @@ tetra-compiler/runtime/execution.t4
 tetra-compiler/runtime/fault_signals.t4
 00006069 0884ce1d549b875748e7112fe25370698117930826a856faf0581d64057be97b
 tetra-compiler/runtime/heap.parts/authority.t4
-00013666 b6f070db51c4addb619a16b94bc41d01b57af6fd8e51551a484bdde150e3a8dd
+00014154 c918a9bd188f69986d01b9618b4c144300239f2260c1ab16f62cdff99fc71f09
 tetra-compiler/runtime/heap.parts/blocks.t4
 00004796 f795e199594cc6129cc3a3d5385db5551dac9c94b2bae939101b2d6316422861
 tetra-compiler/runtime/heap.parts/contract.t4
@@ -620,7 +620,7 @@ tetra-compiler/runtime/heap.parts/domains.t4
 tetra-compiler/runtime/heap.parts/evidence.t4
 00006622 b4792bbd5555fa5a55626ae380f02ee710b4f13f8d249d4fadda623ca19a1488
 tetra-compiler/runtime/heap.parts/freeze.t4
-00014710 681075ac19427eaf79b1654b2339ba4008b0c4e2ce81825f37144f588c9a0b93
+00016651 91782b669b5e73d84f7077438d799979533e4bf8e32bdec471efa226936289d9
 tetra-compiler/runtime/heap.parts/heaps.t4
 00003651 83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a
 tetra-compiler/runtime/heap.parts/ledger.t4
@@ -632,11 +632,11 @@ tetra-compiler/runtime/heap.parts/process.t4
 tetra-compiler/runtime/heap.parts/sha256.t4
 00004875 f7fa0ec0644da9a478c821aa0515cd116d7d4d84c8bea1c7e712702dbc227558
 tetra-compiler/runtime/heap.parts/shutdown.t4
-00001113 ea580ca2f05bc83460b726028dff93a2052c3e0b786a2644755a91049aedb494
+00001270 d6d01baa24a89c04027200824d69895bce3cdf8214bd021f71e63ead06a48ef6
 tetra-compiler/runtime/heap.parts/single.t4
 00005876 b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e
 tetra-compiler/runtime/heap.parts/snapshot.t4
-00018592 f6abe936cb708156d2c2a600409017a961d8825293dee0a820aaae344194e26f
+00018695 e720c68ccfa6651a9ba5feef124d84f08d514985412809d6e5aa2e303b3d17b1
 tetra-compiler/runtime/heap.parts/spans.t4
 00004630 ae5c5774be14a6f33f63004e738e136b2ffd673c4c1fb8e7eb9b36025f8a3c70
 tetra-compiler/runtime/heap.parts/system.t4

@@ -463,9 +463,10 @@ uses io, mem:
 
 func keep(item: usize) -> Bool
 uses io, mem:
-    if resting:
-        return discard(item)
     let bytes = weight(item)
+    if resting:
+        if note(KEPT) as Int == RING_SIZE || !warm_up(bytes):
+            return discard(item)
     while note(KEPT) as Int == RING_SIZE || note(HELD) + bytes > KEEP:
         if !evict():
             return false
@@ -535,6 +536,8 @@ func drop_idle() -> Bool
 uses io, mem:
     if map == 0usize:
         return true
+    if !cool():
+        return false
     while note(KEPT) != 0usize:
         if !evict():
             return false

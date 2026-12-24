@@ -31,6 +31,7 @@ const EQUAL: Int = 0x84
 const UNEQUAL: Int = 0x85
 const NOT_ABOVE: Int = 0x86
 const ABOVE: Int = 0x87
+const NEGATIVE: Int = 0x88
 const NOT_NEGATIVE: Int = 0x89
 const NOT_GREATER: Int = 0x8e
 
@@ -61,8 +62,15 @@ const OWNER_FLOOR: Int = 3616
 const BYTE_FLOOR: Int = 3624
 const QUEUE: Int = 3712
 const MAIL_OWNERS: Int = 3720
+const MAIL_BYTES: Int = 3728
+const MODE: Int = 3776
+const MAIL: Int = 4096
 const OWNER: Int = 56
+const REMOTE: Int = 192
+const TAIL: Int = 200
 const PARKED: Int = 208
+const AFTER: Int = 216
+const QUEUED: Int = 224
 // The private words and links in front of a payload.
 const TOTAL: Int = -32
 const FLAGS: Int = -24
@@ -157,12 +165,15 @@ func finish(value: Bool) -> Int:
         here(misses[missed])
     return bin.pos()
 
-// All comparisons of valid_process. Leaves the root in rsi.
-func process() -> Int:
+func phase() -> Int:
     bin.pair(0x8b, 0x05)
     links.data(plan.cell(plan.PHASE))
     bin.triple(0x83, 0xf8, 3)
-    miss(UNEQUAL)
+    return miss(UNEQUAL)
+
+// All comparisons of valid_process. Leaves the root in rsi.
+func process() -> Int:
+    phase()
     global(LOAD, DX, plan.cell(plan.LIFECYCLE))
     miss_empty(DX)
     global(LOAD, SI, plan.cell(plan.ROOT))
@@ -305,9 +316,8 @@ func charge() -> Int:
     memory(STORE, AX, DI, CREST)
     return here(flat)
 
-// Find the slot of the payload in rcx through the page map. Only then read its
-// private words. Leaves the span in rdx.
-func slot() -> Int:
+// Leave the span record of the address in rcx in rdx.
+func record() -> Int:
     registers(STORE, CX, AX)
     shift(5, AX, 32)
     constant(7, AX, 32767)
@@ -321,8 +331,23 @@ func slot() -> Int:
     bin.triple(0xc1, 0xe8, 16)
     bin.pair(0x48, LOAD)
     bin.pair(0x14, 0xc7)
-    miss_empty(DX)
-    if plan.local():
+    return miss_empty(DX)
+
+// Find the slot of the payload in rcx through the page map. Only then read its
+// private words. Leaves the span in rdx. With a heap for each thread, r11 holds the
+// book of the owner: this thread, or a foreign one that only a lock holder accepts.
+func slot(foreign: Bool) -> Int:
+    record()
+    if foreign:
+        own(AX)
+        memory(LOAD, R11, DX, OWNER)
+        registers(0x39, R11, AX)
+        miss(EQUAL)
+        against(R11, MODE, 1)
+        miss(UNEQUAL)
+        against(DX, BIN, 32)
+        miss(ABOVE)
+    else if plan.local():
         // Another owner can change the record, and a large block can leave at any
         // time. Nothing else is read then. Only this thread reuses its records.
         own(R11)
@@ -372,20 +397,23 @@ func clear(large: Bool) -> Int:
     return bin.pos()
 
 // Leave the block in rcx, its span in rdx, its size in r10 and its state in r9.
-func find(retiring: Bool) -> Int:
+func find(retiring: Bool, foreign: Bool) -> Int:
     if retiring:
         memory(LOAD, AX, SP, 8)
         memory(LOAD, CX, AX, 0)
         registers(0x85, CX, CX)
-        let filled = ahead(UNEQUAL)
-        bin.byte0(0xb8)
-        bin.word(1)
-        bin.byte0(0xc3)
-        here(filled)
+        if foreign:
+            miss(EQUAL)
+        else:
+            let filled = ahead(UNEQUAL)
+            bin.byte0(0xb8)
+            bin.word(1)
+            bin.byte0(0xc3)
+            here(filled)
         constant(0, CX, 8)
     else:
         memory(LOAD, CX, SP, 16)
-    slot()
+    slot(foreign)
     if retiring:
         memory(LOAD, R10, CX, TOTAL)
         constant(5, R10, 16)
@@ -406,7 +434,7 @@ func find(retiring: Bool) -> Int:
 // state must be exactly a private or a claimed block, perhaps in a region: every
 // share, loan, token and imported block belongs to the routine.
 func give(retiring: Bool) -> Int:
-    find(retiring)
+    find(retiring, false)
     if plan.local():
         return give_own(retiring)
     against(DX, BIN, 32)
@@ -458,6 +486,12 @@ func give(retiring: Bool) -> Int:
     step(R9, USED, true)
     return finish(true)
 
+// One atomic exchange of the state in rcx from rax to rdi.
+func exchange_state() -> Int:
+    bin.byte0(0xf0)
+    bin.triple(0x48, 0x0f, 0xb1)
+    return operand(DI, CX, FLAGS)
+
 // The release of a block of this thread. One exchange ends its live state, so a
 // release by another thread cannot also succeed. A partial span is counted last and
 // with a second exchange: from then on its last parked slot lets others empty it.
@@ -484,9 +518,7 @@ func give_own(retiring: Bool) -> Int:
     here(private0)
     registers(STORE, R9, AX)
     bin.pair(0x31, 0xff)
-    bin.byte0(0xf0)
-    bin.triple(0x48, 0x0f, 0xb1)
-    operand(DI, CX, FLAGS)
+    exchange_state()
     miss(UNEQUAL)
     if retiring:
         memory(LOAD, AX, SP, 8)
@@ -527,6 +559,90 @@ func give_own(retiring: Bool) -> Int:
     here(busy)
     return finish(true)
 
+// Under the lock: release a small block of another running thread. This does what
+// visit and park of heaps.t4 do. The slot is counted first, because its owner can
+// release at the same time. If no live block is left then, the count goes back and
+// the routine empties the span.
+func give_other(retiring: Bool) -> Int:
+    phase()
+    find(retiring, true)
+    registers(0x85, R9, R9)
+    let private0 = ahead(NOT_NEGATIVE)
+    global(LOAD, SI, plan.cell(plan.ROOT))
+    miss_empty(SI)
+    memory(LOAD, AX, R11, OWNERS)
+    memory(COMPARE, AX, R11, MAIL_OWNERS)
+    miss(NOT_ABOVE)
+    memory(LOAD, AX, R11, BYTES)
+    memory(SUB, AX, R11, MAIL_BYTES)
+    registers(0x39, R10, AX)
+    miss(BELOW)
+    against(SI, LIVE, 0)
+    miss(EQUAL)
+    memory(COMPARE, R10, SI, LOGICAL)
+    miss(ABOVE)
+    here(private0)
+    bin.byte0(0xf0)
+    step(DX, PARKED, false)
+    against(DX, STATE, 1)
+    let current = ahead(EQUAL)
+    memory(LOAD, AX, DX, USED)
+    memory(COMPARE, AX, DX, PARKED)
+    let last = ahead(EQUAL)
+    here(current)
+    registers(STORE, R9, AX)
+    bin.pair(0x31, 0xff)
+    exchange_state()
+    let lost = ahead(UNEQUAL)
+    memory(LEA, AX, R10, 16)
+    memory(COMPARE, AX, CX, TOTAL)
+    let ended = ahead(EQUAL)
+    memory(STORE, R9, CX, FLAGS)
+    here(lost)
+    here(last)
+    step(DX, PARKED, true)
+    registers(0x39, AX, AX)
+    miss(EQUAL)
+    here(ended)
+    if retiring:
+        memory(LOAD, AX, SP, 8)
+        memory(STORE, DI, AX, 0)
+    registers(STORE, CX, R8)
+    registers(0x85, R9, R9)
+    registers(STORE, DX, R9)
+    let uncounted = ahead(NOT_NEGATIVE)
+    step(SI, LIVE, true)
+    memory(0x29, R10, SI, LOGICAL)
+    step(R11, MAIL_OWNERS, false)
+    memory(0x01, R10, R11, MAIL_BYTES)
+    memory(LEA, CX, R10, -1)
+    class_row()
+    shift(5, AX, 2)
+    registers(0x01, R11, AX)
+    step(AX, MAIL, false)
+    memory(0x01, R10, AX, MAIL + 8)
+    here(uncounted)
+    registers(STORE, R8, DI)
+    memory(SUB, DI, R9, LEAD)
+    memory(LOAD, CX, R9, SLOT)
+    clear(false)
+    memory(LOAD, AX, R9, REMOTE)
+    memory(STORE, AX, R8, TOTAL)
+    memory(STORE, R8, R9, REMOTE)
+    registers(0x85, AX, AX)
+    let longer = ahead(UNEQUAL)
+    memory(STORE, R8, R9, TAIL)
+    here(longer)
+    against(R9, QUEUED, 0)
+    let waiting = ahead(UNEQUAL)
+    step(R9, QUEUED, false)
+    memory(LOAD, AX, R11, QUEUE)
+    memory(STORE, AX, R9, AFTER)
+    memory(STORE, R9, R11, QUEUE)
+    here(waiting)
+    gate(leave_at)
+    return finish(true)
+
 // Take a linked block out of its region. The last check comes before any store.
 func unlink() -> Int:
     against(DX, KIND, 0)
@@ -551,6 +667,68 @@ func unlink() -> Int:
     here(last)
     here(loose)
     return here(plain)
+
+// The checks of covers in blocks.t4 for a range in one live block. Any block of this
+// thread needs no lock. A large one can go away without it, so it needs the lock like
+// a block of another thread. Its owner can free it even then, which the second look
+// at the state finds. An offset moves the result, and a negative one is a miss.
+func within(offset: Bool, foreign: Bool) -> Int:
+    if offset:
+        memory(LOAD, CX, SP, 24)
+        memory(LOAD, SI, SP, 8)
+        registers(0x85, SI, SI)
+        miss(NEGATIVE)
+        memory(ADD, SI, SP, 16)
+        miss(BELOW)
+    else:
+        memory(LOAD, CX, SP, 16)
+        memory(LOAD, SI, SP, 8)
+    record()
+    if plan.local() && !foreign:
+        own(R11)
+        memory(COMPARE, R11, DX, OWNER)
+        miss(UNEQUAL)
+        against(DX, BIN, 32)
+        miss(ABOVE)
+    registers(STORE, CX, DI)
+    memory(SUB, DI, DX, BASE)
+    bin.byte0(0x48)
+    bin.pair(0x0f, 0xaf)
+    operand(DI, DX, SCALE)
+    shift(5, DI, 36)
+    memory(COMPARE, DI, DX, CARVED)
+    miss(ABOVE_EQUAL)
+    bin.byte0(0x48)
+    bin.pair(0x0f, 0xaf)
+    operand(DI, DX, SLOT)
+    memory(ADD, DI, DX, LEAD)
+    memory(ADD, DI, DX, BASE)
+    registers(0x29, DI, CX)
+    miss(BELOW)
+    memory(LOAD, R9, DI, FLAGS)
+    wide(AX, 0, OCCUPIED)
+    registers(0x85, AX, R9)
+    miss(EQUAL)
+    memory(LOAD, R10, DI, TOTAL)
+    constant(5, R10, 16)
+    miss(BELOW)
+    memory(LOAD, AX, DX, SLOT)
+    memory(SUB, AX, DX, LEAD)
+    registers(0x39, AX, R10)
+    miss(ABOVE)
+    memory(COMPARE, R9, DI, FLAGS)
+    miss(UNEQUAL)
+    registers(0x29, CX, R10)
+    miss(BELOW)
+    registers(0x39, R10, SI)
+    miss(ABOVE)
+    if foreign:
+        gate(leave_at)
+    if offset:
+        memory(LOAD, AX, SP, 24)
+        memory(ADD, AX, SP, 8)
+        return finish(false)
+    return finish(true)
 
 func leave() -> Int:
     memory(LOAD, AX, SP, 8)
@@ -579,18 +757,29 @@ func shortened() -> Bool:
 func quick(id: Int) -> Bool:
     return shortened() && (id == plan.quick(plan.ACQUIRE) || id == plan.quick(plan.OWNED) ||
         id == plan.quick(plan.PROCESS_ACQUIRE) || id == plan.quick(plan.RELEASE) ||
-        id == plan.quick(plan.RETIRE))
+        id == plan.quick(plan.RETIRE) || id == plan.quick(plan.CONTAINS) ||
+        id == plan.quick(plan.LOCATE))
 
 // The body that follows runs under the lock. A caller that has it already is a
 // routine of the heap. For any other caller take it and pass the same arguments.
 func fallback(id: Int) -> Int:
     var n = 1
-    if id == plan.quick(plan.RELEASE):
+    if id == plan.quick(plan.RELEASE) || id == plan.quick(plan.CONTAINS):
         n = 2
+    else if id == plan.quick(plan.LOCATE):
+        n = 3
     own(AX)
     global(COMPARE, AX, plan.cell(plan.HOLDER))
     let inside = ahead(EQUAL)
     gate(enter_at)
+    if id == plan.quick(plan.RELEASE):
+        give_other(false)
+    else if id == plan.quick(plan.RETIRE):
+        give_other(true)
+    else if id == plan.quick(plan.CONTAINS):
+        within(false, true)
+    else if id == plan.quick(plan.LOCATE):
+        within(true, true)
     for i in 0..<n:
         bin.triple(0xff, 0x74, 0x24)
         bin.byte0(n * 8)
@@ -631,4 +820,8 @@ func shorten_common(id: Int) -> Int:
         return give(true)
     if id == plan.quick(plan.REGION_LEAVE):
         return leave()
+    if id == plan.quick(plan.CONTAINS):
+        return within(false, false)
+    if id == plan.quick(plan.LOCATE):
+        return within(true, false)
     return 0

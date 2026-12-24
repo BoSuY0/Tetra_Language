@@ -1,0 +1,56 @@
+// Threads that allocate and free only their own blocks need no lock. The limit for
+// the processor time is generous: a shared heap needs a hundred times as much.
+module heap_scale
+
+import lib.sys.linux as linux
+
+var words: [2]i64
+
+// Processor time of all threads in nanoseconds.
+func spent() -> i64
+uses io, mem:
+    unsafe:
+        if linux.clock_gettime(2u64, words.ptr as *mut u8) != 0i64:
+            return 0i64
+    return words[0] * 1000000000i64 + words[1]
+
+func pairs(count: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for i in 0..<count:
+        var a = core.make_u8(32)
+        n += a[31] as Int
+        a[31] = 1u8
+        drop(a)
+    return n
+
+// Eight threads with work of their own need little more time than eight times one.
+func pace(count: Int) -> Int
+uses alloc, io, mem, tasks:
+    let start = spent()
+    if pairs(count) != 0:
+        return 1
+    let one = spent() - start
+    let scope = core.task_scope_open(-1)
+    let a = core.start_thread(scope, pairs(count))
+    let b = core.start_thread(scope, pairs(count))
+    let c = core.start_thread(scope, pairs(count))
+    let d = core.start_thread(scope, pairs(count))
+    let e = core.start_thread(scope, pairs(count))
+    let f = core.start_thread(scope, pairs(count))
+    let g = core.start_thread(scope, pairs(count))
+    let h = core.start_thread(scope, pairs(count))
+    var bad = core.join_thread(scope, a).value + core.join_thread(scope, b).value
+    bad += core.join_thread(scope, c).value + core.join_thread(scope, d).value
+    bad += core.join_thread(scope, e).value + core.join_thread(scope, f).value
+    bad += core.join_thread(scope, g).value + core.join_thread(scope, h).value
+    if bad != 0 || core.task_scope_close(scope) != 0:
+        return 2
+    let eight = spent() - start - one
+    if one <= 0i64 || eight > one * 48i64:
+        return 3
+    return 0
+
+func main() -> Int
+uses alloc, io, mem, tasks:
+    return pace(400000)

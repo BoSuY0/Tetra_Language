@@ -173,7 +173,7 @@ uses io, mem:
     if bin == 45:
         stop = data + usable_bytes(total - 16usize)
         set(span, USED, 0usize)
-        if resting || word(span, EXTENT) > LARGEST_KEPT:
+        if resting && !warm_up(0usize) || word(span, EXTENT) > LARGEST_KEPT:
             mark_state(data - BLOCK, 0usize)
             return close_span(span)
         wipe(base, (stop + 15usize) & ~15usize)
@@ -228,7 +228,7 @@ uses mem:
     let total = word(data - BLOCK, 0isize)
     // Another thread can release the block now. Then its first word is no size.
     if !has(state, OCCUPIED) || start < data || total < 16usize ||
-       total - 16usize > word(span, SLOT) - word(span, LEAD) || !steady(data - BLOCK, state):
+       total - 16usize > word(span, SLOT) - word(span, LEAD) || !steady(span, data - BLOCK, state):
         return false
     let extent = total - 16usize
     return bytes <= extent && start - data <= extent - bytes
@@ -362,6 +362,15 @@ uses io, mem:
             return 0
     return 1
 
+// A thread that still runs at the end keeps its blocks and frees them without the
+// lock. None of them may be an owner outside of a region, shared, lent or exported.
+func harmless(state: usize) -> Bool:
+    if !has(state, OCCUPIED):
+        return true
+    if has(state, REGION):
+        return state & SHARES == 0usize && !has(state, LENT) && !has(state, EXPORTED)
+    return !has(state, CLAIMED)
+
 // Without nested scopes the process scope owns every region block. Such a block
 // has the flag but no links: find all of them once, at the end.
 func leave_process() -> Bool
@@ -371,11 +380,14 @@ uses io, mem:
         var span = chunk + RECORD_BYTES
         while span != chunk + word(chunk, 1isize):
             var index = 0usize
+            let busy = in_use(span)
             while word(span, USED) != 0usize && index < word(span, CARVED):
                 let data = slot_data(span, index)
                 let state = state_of(data - BLOCK)
-                if has(state, OCCUPIED) && has(state, REGION) && !release_member(data) &&
-                   (!several() || !deserted || state_of(data - BLOCK) == state):
+                if busy:
+                    if !harmless(state):
+                        return false
+                else if has(state, OCCUPIED) && has(state, REGION) && !release_member(data):
                     return false
                 index += 1usize
             span += RECORD_BYTES

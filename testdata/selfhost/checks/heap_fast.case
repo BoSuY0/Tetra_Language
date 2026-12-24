@@ -28,6 +28,39 @@ $ tetra run {LEVEL} forge.t4
 ? 70
 %
 )
+( reach STATUS CHANGE
+: reach.t4
++ module reach
++
++ // A block of 40 bytes has room for 64, and the next block follows it. The thread
++ // makes the same access to a block of another heap.
++ func touch(place: usize) -> Int
++ uses alloc, capability, mem:
++     var large = core.make_u8(100000)
++     unsafe:
++         let memory = core.cap_mem()
++         let big = large.ptr as usize
++         let p = CHANGE
++         return core.atomic_load_i32_relaxed(p, memory) + 7
++
++ func main() -> Int
++ uses alloc, capability, mem, tasks:
++     var held = core.make_u8(40)
++     var next = core.make_u8(40)
++     var place = 0usize
++     unsafe:
++         place = held.ptr as usize
++     if touch(place) != 7 || next[0] != 0u8:
++         return 1
++     let scope = core.task_scope_open(-1)
++     let other = core.start_thread(scope, touch(place))
++     return core.join_thread(scope, other).value
+~ reach.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} reach.t4
+? {STATUS}
+%
+)
 = new values are zero and keep their bytes in every class
 . program heap_classes -O0
 . program heap_classes -O2
@@ -69,6 +102,25 @@ $ narrow
 . forged head.offset(-1isize).write(other.ptr as usize)
 . forged head.offset(-1isize).write(8usize)
 . forged head.offset(-1isize).write(~0usize)
+= a checked access stays within one live block of any heap
+. reach 7 place as ptr
+. reach 7 (place + 36usize) as ptr
+. reach 7 big as ptr
+. reach 7 (big + 99996usize) as ptr
+. reach 7 core.ptr_add(place as ptr, 36, memory)
+. reach 7 core.ptr_add(core.ptr_add(place as ptr, 40, memory), -4, memory)
+. reach 7 core.ptr_add(big as ptr, 65536, memory)
+. reach 70 (place + 40usize) as ptr
+. reach 70 (place + 64usize) as ptr
+. reach 70 (place - 4usize) as ptr
+. reach 70 (place - 16usize) as ptr
+. reach 70 (big + 100000usize) as ptr
+. reach 70 (big + 1048576usize) as ptr
+. reach 70 core.ptr_add(place as ptr, 40, memory)
+. reach 70 core.ptr_add(place as ptr, 44, memory)
+. reach 70 core.ptr_add(place as ptr, -4, memory)
+. reach 70 core.ptr_add(place as ptr, 2147483647, memory)
+. reach 70 core.ptr_add(big as ptr, 100000, memory)
 = a thread of an open scope can still run while the program ends
 : late.t4
 + module late
@@ -92,9 +144,8 @@ $ narrow
 +     b[2] = 4u8
 +     return b[2] as Int + 3
 $ tetra build -O2 late.t4 -o late
-# The thread can end the program with status 2 or 70 before the first one ends it with 7.
 % N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 \
   31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
 $ late
-? any
+? 7
 %

@@ -14,7 +14,7 @@ uses mem:
 func end_block(at: usize, state: usize, total: usize) -> Bool:
     return true
 
-func steady(at: usize, state: usize) -> Bool:
+func steady(span: usize, at: usize, state: usize) -> Bool:
     return true
 
 func visit(span: usize, data: usize, bytes: usize, state: usize) -> Int:
@@ -26,12 +26,21 @@ func park(span: usize, data: usize) -> Bool:
 func hollow(span: usize) -> Bool:
     return false
 
+func warm_up(bytes: usize) -> Bool:
+    return false
+
+func cool() -> Bool:
+    return true
+
 func close_books() -> Bool:
     return true
 
 func still_running() -> Bool
 uses mem:
     return working()
+
+func in_use(span: usize) -> Bool:
+    return false
 
 func balanced() -> Bool:
     return false

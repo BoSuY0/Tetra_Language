@@ -49,6 +49,7 @@ uses io, mem:
     let mine = book
     var owners = 0usize
     var bytes = 0usize
+    var cached = 0usize
     var error = 0
     book = books
     while book != 0usize:
@@ -66,16 +67,18 @@ uses io, mem:
         if note(OWNER_ROOM) - note(OWNERS) > 8192usize ||
            note(BYTE_ROOM) - note(BYTES) > 2097152usize:
             error = 3
-        if note(MODE) != RUNNING && (note(KEPT) != 0usize || note(QUEUE) != 0usize ||
+        if note(MODE) != RUNNING:
+            cached += note(HELD)
+        if note(MODE) != RUNNING && (note(QUEUE) != 0usize ||
            note(MAIL_OWNERS) != 0usize || note(OWNER_ROOM) != note(OWNERS)):
             error = 4
         book = note(FOLLOWING)
     book = mine
-    if owners != load(root, LIVE) || bytes != load(root, LOGICAL):
+    if cached != warm || warm > KEEP || owners != load(root, LIVE) || bytes != load(root, LOGICAL):
         return 5
     return error
 
-// A heap without a thread holds only spans with live blocks, none of them current.
+// A heap without a thread has no current span and no slot that waits for its owner.
 func audit_rested() -> Bool
 uses io, mem:
     var chunk = chunks
@@ -83,8 +86,9 @@ uses io, mem:
         var span = chunk + RECORD_BYTES
         while span != chunk + word(chunk, 1isize):
             if word(span, STATE) != 0usize && word(word(span, OWNER), MODE as isize) == ASLEEP &&
-               (word(span, STATE) == CURRENT || word(span, USED) == 0usize ||
-               word(span, PARKED) != 0usize):
+               (word(span, STATE) == CURRENT || word(span, PARKED) != 0usize ||
+               word(span, USED) == 0usize && word(span, STATE) == FULL ||
+               word(span, STATE) == HOLLOW):
                 return false
             span += RECORD_BYTES
         chunk = word(chunk, 0isize)

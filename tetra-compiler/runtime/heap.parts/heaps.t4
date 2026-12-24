@@ -35,6 +35,10 @@ const RESTED: Int = 474
 // Releases by other threads: count and bytes for each class, on a page of their own.
 const MAIL: Int = 512
 
+// The owner reads its mail when this much has arrived, and at its end.
+const FULL_OWNERS: usize = 64usize
+const FULL_BYTES: usize = 65536usize
+
 const RUNNING: usize = 1usize
 const ASLEEP: usize = 2usize
 
@@ -46,6 +50,8 @@ const BYTE_STEP: usize = 1048576usize
 // All heaps, those without a thread, and the heap of the lock holder.
 var books: usize
 var rested: usize
+// What the ring of every ended thread holds, together at most as much as one ring.
+var warm: usize
 var holder: usize
 
 func several() -> Bool:
@@ -70,9 +76,10 @@ uses mem:
     mark_state(at, state)
     return false
 
-func steady(at: usize, state: usize) -> Bool
+// Only its own thread can release a block without the lock.
+func steady(span: usize, at: usize, state: usize) -> Bool
 uses mem:
-    return change_state(at, state, state)
+    return word(span, OWNER) == book || change_state(at, state, state)
 
 // Release a block of another heap. If that thread has ended, this one acts as the
 // owner. Otherwise it may change everything that only a lock holder uses.
@@ -164,12 +171,16 @@ uses io, mem:
                     return fault(2008)
             else if state == FULL:
                 enlist(span)
-    if note(MAIL_OWNERS) != 0usize:
+    if note(MAIL_OWNERS) >= FULL_OWNERS || note(MAIL_BYTES) >= FULL_BYTES:
         read_mail()
     return 1
 
+// Unread mail changes no limit: it lowers the room and its use by the same amounts.
+// Only a peak can be too high, at most by what these two bounds leave unread.
 func read_mail() -> Int
 uses mem:
+    if note(MAIL_OWNERS) == 0usize:
+        return 0
     for class_id in 0..<CLASS_COUNT:
         let n = note(MAIL + class_id * 2)
         if n != 0usize:
@@ -299,6 +310,7 @@ uses io, mem:
     var next = rested
     if next != 0usize:
         rested = word(next, RESTED as isize)
+        warm -= word(next, HELD as isize)
     else:
         next = map_memory(0usize, BOOK_WORDS * 8usize)
         if next == 0usize:
@@ -315,25 +327,59 @@ pub func heap_cancel(at: usize) -> Int
 uses mem:
     set(at, MODE as isize, ASLEEP)
     set(at, RESTED as isize, rested)
+    warm += word(at, HELD as isize)
     rested = at
     return 1
 
-// The last call of a thread. Live blocks stay valid, all other memory goes back.
+// The last call of a thread. Live blocks stay valid. The heap keeps some empty spans
+// for the next thread. All other memory goes back to the system.
 pub func heap_leave() -> Int
 uses io, mem:
-    if !drop_idle():
-        return fault(2008)
     for bin in 0..<45:
         if bin_of(bin) == bin:
             for kind in 0..<2:
                 let span = note(seat(bin, CHOSEN, kind as usize))
-                if span != 0usize:
-                    choose(bin, word(span, KIND), 0usize)
-                    set(span, STATE, FULL)
-                    if roomy(span):
-                        enlist(span)
+                if span != 0usize && !unseat(bin, span):
+                    return fault(2008)
+    while note(HELD) > KEEP - warm:
+        if !evict():
+            return fault(2008)
+    read_mail()
     yield_lease(0usize, 0usize)
     return heap_cancel(book)
+
+// No thread takes slots from this span any more.
+func unseat(bin: Int, span: usize) -> Bool
+uses io, mem:
+    choose(bin, word(span, KIND), 0usize)
+    if word(span, USED) == 0usize && !paged(bin):
+        set(span, STATE, IDLE)
+        return keep(span | WHOLE)
+    set(span, STATE, FULL)
+    if roomy(span):
+        enlist(span)
+    return !paged(bin) || retire_span(span)
+
+// Let the heap of an ended thread keep some more, unless the bound is reached.
+func warm_up(bytes: usize) -> Bool:
+    if warm + bytes >= KEEP:
+        return false
+    warm += bytes
+    return true
+
+// Give back what the heaps of ended threads keep for the next ones.
+func cool() -> Bool
+uses io, mem:
+    let mine = book
+    var done = true
+    book = rested
+    while book != 0usize:
+        while done && note(KEPT) != 0usize:
+            done = evict()
+        book = note(RESTED)
+    book = mine
+    warm = 0usize
+    return done
 
 func still_running() -> Bool
 uses mem:
@@ -344,8 +390,14 @@ uses mem:
         at = word(at, FOLLOWING as isize)
     return false
 
-// No live owner is left in any heap. With all threads ended, the amounts that the
-// heaps hold must also be the ones that the process gave out.
+func in_use(span: usize) -> Bool
+uses mem:
+    let at = word(span, OWNER)
+    return deserted && at != book && at != 0usize && word(at, MODE as isize) == RUNNING
+
+// No live owner is left in the heaps of this thread and of all ended ones. The sweep
+// before looked at the blocks of the threads that still run, whose counters move.
+// With all threads ended, the process gave out what the heaps hold.
 func balanced() -> Bool
 uses mem:
     if !deserted:
@@ -356,7 +408,8 @@ uses mem:
     var level = true
     book = books
     while book != 0usize:
-        if note(OWNERS) != note(MAIL_OWNERS) || note(BYTES) != note(MAIL_BYTES):
+        if (book == mine || note(MODE) != RUNNING) &&
+           (note(OWNERS) != note(MAIL_OWNERS) || note(BYTES) != note(MAIL_BYTES)):
             level = false
         book = note(FOLLOWING)
     book = mine
@@ -372,6 +425,7 @@ uses io, mem:
     var crest = 0usize
     book = books
     while book != 0usize:
+        read_mail()
         delta += note(BYTES) - note(MARK)
         crest += note(TOP) - note(MARK)
         record_note(MARK, note(BYTES))

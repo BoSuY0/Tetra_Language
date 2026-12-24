@@ -78,6 +78,8 @@ pub const RETIRE: Int = 4
 pub const REGION_LEAVE: Int = 5
 pub const WIPE: Int = 6
 pub const OWNED: Int = 7
+pub const CONTAINS: Int = 8
+pub const LOCATE: Int = 9
 pub const PHASE: Int = 0
 pub const LIFECYCLE: Int = 1
 pub const ROOT: Int = 2
@@ -87,7 +89,7 @@ pub const REGION_HEAD: Int = 5
 pub const REGION_TICKET: Int = 6
 // With a heap for each thread the generated code also needs these.
 pub const HOLDER: Int = 7
-var quick_ids: [8]Int
+var quick_ids: [10]Int
 var cells: [8]Int
 var collect_id: Int
 var first_id: Int
@@ -117,8 +119,12 @@ func routine_name(i: Int) -> String:
         return "region_leave"
     case 6:
         return "wipe"
-    case _:
+    case 7:
         return "owned"
+    case 8:
+        return "contains"
+    case _:
+        return "locate"
 
 func cell_name(i: Int) -> String:
     match i:
@@ -150,7 +156,7 @@ uses io:
 
 func bind_quick(unit: Int) -> Int
 uses io:
-    for i in 0..<8:
+    for i in 0..<10:
         quick_ids[i] = find(unit, 3, routine_name(i))
     for i in 0..<7:
         cells[i] = sym.value(find(unit, 2, cell_name(i)))
