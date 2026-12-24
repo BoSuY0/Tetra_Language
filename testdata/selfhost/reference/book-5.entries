@@ -171199,8 +171199,8 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 =
 +scripts/dump.sh|
 %69-62 legacy tool: value limit tools/scriptstest/shell/shell_portability_test.go
-%34-64 legacy tool: method of strings.Fields tools/scriptstest/shell/shell_portability_test
-+ .go
+%34-64 legacy tool: method of strings.TrimSpace tools/scriptstest/shell/shell_portability_t
++ est.go
 %228-240 legacy shell script tools/scriptstest/shell/shell_portability_test.go
 :TestShellScriptsUsePortableBashSafetyHeader
 @tools/scriptstest/shell/shell_portability_test.go:12
@@ -172033,7 +172033,7 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 &(piece o59.1 $1 i1)
 ?0 (not (eq v40 $312))
 ?1 (contains o59.1 $313)
-?1 (eq v38 i471)
+?1 (eq v38 i476)
 ?0 (eq (fields (trim v39)) i3)
 &(trim v40)
 ?1 (eq (fields v41) i3)
@@ -179451,7 +179451,6 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 ?0 (eq (fields (trim (piece o232.1 $1 i245))) i3)
 ?0 (eq (fields (trim (piece o232.1 $1 i246))) i3)
 ?0 (eq (fields (trim (piece o232.1 $1 i247))) i3)
-?0 (eq (fields (trim (piece o232.1 $1 i248))) i3)
 ~0
 ~1
 NTestShellScriptsUsePortableBashSafetyHeader/surface-ui-truth-audit.sh

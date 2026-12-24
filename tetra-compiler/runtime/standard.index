@@ -70,7 +70,7 @@ lib.core.collections.owned_btree
 e7140c2ca066d3c0c1a10b9fcbf0bbd7ec3abf6d89da75cbb25f416d10978619
 lib.core.collections.owned_hash
 +lib/core/collections/owned_hash.tetra
-85b7c35541a9e756c34d2026eb66e1013a5ae48349ba075af513dc7405b575ab
+f4d4dc1820798436cb2640c5bd9b877854bfc66892fed41fe63ebc0a37bf395e
 lib.core.collections.storage
 +lib/core/collections/storage.tetra
 09b64a8e2ee1c8acc7fc796891c712e5b0cbbaf862e2ce0f4c221303aba80eef

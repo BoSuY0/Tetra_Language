@@ -1,14 +1,12 @@
 // Every request builds its text in an arena of its own. The end of the block gives the
 // memory back in one step, so the program needs as much memory for many requests as for
-// a few. Run: ./tetra run examples/cli/memory/arena/requests.t4
-module requests
+// a few. Run: ./tetra run testdata/selfhost/arena_requests.t4
+module arena_requests
 
 import lib.core.collections.owned_hash as table
 import lib.core.collections.vector as vector
 import lib.core.string as text
 import lib.sys.linux as linux
-
-const BUDGET: Int = 1048576
 
 struct Visit:
     name: String
@@ -17,6 +15,7 @@ struct Visit:
 struct Service:
     visits: table.HashMap<String, Int>
 
+const BUDGET: Int = 1048576
 var usage: [18]i64
 
 // The most memory that the process ever held, in KiB.

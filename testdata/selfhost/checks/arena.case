@@ -145,7 +145,7 @@ $ tetra run {LEVEL} main.t4
 . program arena_pace -O3
 > quiet
 = many requests need no more memory than a few
-$ tetra run -O2 -I @/. @/examples/cli/memory/arena/requests.t4
+$ tetra run -O2 -I @/. @/testdata/selfhost/arena_requests.t4
 " 100000 requests, one arena each: memory stays constant\n
 = the reports count an arena as one owner and nothing stays at the end
 $ tetra build -O2 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \

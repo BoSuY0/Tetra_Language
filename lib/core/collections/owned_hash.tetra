@@ -114,7 +114,10 @@ uses alloc, mem:
 
 func required_buckets<K, V>(current: Int, used: Int, additional: Int) -> Int:
     let limit = storage.capacity_limit<Entry<K, V>>(MAX_BUCKETS + 1) - 1
-    return hash.reserve_buckets(current, used, additional, limit)
+    let size = hash.reserve_buckets(current, used, additional, limit)
+    if size == current || storage.arena_fits(size + 1, storage.element_bytes<Entry<K, V>>()):
+        return size
+    return -1
 
 func reserve_table<K, V, Table>(table: inout Table, additional: Int) -> Bool
 uses alloc, mem:
@@ -124,8 +127,6 @@ uses alloc, mem:
         return false
     if size == current:
         return true
-    if !storage.arena_fits(size + 1, storage.element_bytes<Entry<K, V>>()):
-        return false
     return resize<K, V>(table.slots, size)
 
 pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool

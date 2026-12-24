@@ -50,7 +50,7 @@ uses alloc, mem:
 - Outer values follow the rules of the heap. A text that you replace in a field of an outer record
   goes back to the heap at once, also when a function replaces it through `inout`.
 
-[examples/cli/memory/arena/requests.t4](../../examples/cli/memory/arena/requests.t4) handles
+[testdata/selfhost/arena_requests.t4](../../testdata/selfhost/arena_requests.t4) handles
 100000 requests this way and checks that its memory stays constant.
 
 ## Effects And Capabilities

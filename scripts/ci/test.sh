@@ -180,7 +180,7 @@ shard_scratch_dir() {
     if [[ "$mount_info" == "tmpfs "* && ",${mount_info#* }," != *,noexec,* ]]; then
       available_kb="$(df -Pk "$runtime_dir" | awk 'NR==2 {print $4}')" || available_kb=0
       if [[ "${available_kb:-0}" -ge 2097152 ]]; then
-        dir="$runtime_dir/tetra-ci-shard-builds"
+        dir="$runtime_dir/tetra-ci-$(cksum <<<"$repo_root" | cut -d " " -f 1)"
       fi
     fi
   fi
@@ -188,6 +188,11 @@ shard_scratch_dir() {
   if [[ -L "$dir" || ! -O "$dir" ]]; then
     echo "test.sh: shard scratch directory must be owned by the caller" >&2
     return 1
+  fi
+  if [[ "$dir" != "$repo_root"/* ]]; then
+    # A generated app finds the Surface package in a folder above its own.
+    mkdir -p -- "$dir/packages"
+    ln -sfn -- "$repo_root/packages/tetra-surface" "$dir/packages/tetra-surface"
   fi
   printf '%s\n' "$dir"
 }

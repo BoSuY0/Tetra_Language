@@ -140,7 +140,7 @@ lib/core/collections/heap.tetra
 lib/core/collections/order.tetra
 00007560 e7140c2ca066d3c0c1a10b9fcbf0bbd7ec3abf6d89da75cbb25f416d10978619
 lib/core/collections/owned_btree.tetra
-00010012 85b7c35541a9e756c34d2026eb66e1013a5ae48349ba075af513dc7405b575ab
+00010047 f4d4dc1820798436cb2640c5bd9b877854bfc66892fed41fe63ebc0a37bf395e
 lib/core/collections/owned_hash.tetra
 00004187 09b64a8e2ee1c8acc7fc796891c712e5b0cbbaf862e2ce0f4c221303aba80eef
 lib/core/collections/storage.tetra
@@ -652,7 +652,7 @@ tetra-compiler/runtime/heap.t4
 tetra-compiler/runtime/holders.t4
 00009696 e42553cc7defbca35b70412255921e5935ed91b60d9b6406d72de5f30e97959b
 tetra-compiler/runtime/library.index
-00022111 1e25ec9c7a3f93631247a6b3e90c2fa6530344eef0589b19c1babefcc6f1ef77
+00022111 d6a846d09758c4103908152a8de0dc3ae0ef0157d24496d73186be6801beff6d
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4
