@@ -284,15 +284,22 @@ run_step() {
   local end_s
   start_s="$(date +%s)"
 
-  if "$@" >"$log_path" 2>&1; then
-    end_s="$(date +%s)"
+  # As a condition, a step would run on after a failed command. The subshell stops there.
+  local exit_code
+  set +e
+  (
+    set -e
+    "$@"
+  ) >"$log_path" 2>&1
+  exit_code="$?"
+  set -e
+  end_s="$(date +%s)"
+  if [[ "$exit_code" -eq 0 ]]; then
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     if [[ "$json_only" != true ]]; then
       printf '   pass (%ss)\n' "$((end_s - start_s))"
     fi
   else
-    local exit_code="$?"
-    end_s="$(date +%s)"
     record_step "$name" "fail" "$((end_s - start_s))" "$exit_code" "$log_rel" "$command"
     failed_count=$((failed_count + 1))
     if [[ "$json_only" != true ]]; then

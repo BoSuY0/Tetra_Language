@@ -4,6 +4,8 @@ set -euo pipefail
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
 check_eco_suite() {
+  # The lock file keeps these paths, and its format wants them relative.
+  local capsules="${tmp_dir#"$repo_root"/}"
   mkdir -p "$tmp_dir/project/src"
   cat >"$tmp_dir/project/Tetra.capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
@@ -30,13 +32,13 @@ TETRA
   ./tetra eco verify \
     --target linux-x64 \
     --lock "$tmp_dir/tetra.lock.json" \
-    "$tmp_dir/project/Tetra.capsule" \
-    "$tmp_dir/Core.capsule"
+    "$capsules/project/Tetra.capsule" \
+    "$capsules/Core.capsule"
   go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/tetra.lock.json"
   ./tetra eco seed export \
     --out "$tmp_dir/tetra.seed.json" \
-    "$tmp_dir/project/Tetra.capsule" \
-    "$tmp_dir/Core.capsule"
+    "$capsules/project/Tetra.capsule" \
+    "$capsules/Core.capsule"
   go run ./tools/cmd/repo validate-eco-seed --seed "$tmp_dir/tetra.seed.json"
   ./tetra eco seed import \
     --seed "$tmp_dir/tetra.seed.json" \
@@ -50,7 +52,9 @@ TETRA
   ./tetra eco unpack "$tmp_dir/project.todex" -C "$tmp_dir/unpacked"
   go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"
   test -f "$tmp_dir/unpacked/src/main.tetra"
+  # The trust check below wants one record for each of the two capsules.
   ./tetra eco vault add --store "$tmp_dir/vault" --kind source examples/cli/flow/flow_hello.tetra
+  ./tetra eco vault add --store "$tmp_dir/vault" --kind source "$tmp_dir/Core.capsule"
   ./tetra eco vault list --store "$tmp_dir/vault"
   ./tetra eco vault verify --store "$tmp_dir/vault"
   go run ./tools/cmd/repo validate-eco-vault --store "$tmp_dir/vault"

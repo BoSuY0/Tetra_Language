@@ -9066,6 +9066,8 @@
 ~scripts of the retained Go gate
 @TestTestAllValidatesSummaryArtifacts
 ~scripts of the retained Go gate
+@TestTestAllValidatesTestRunnerJSONReport
+~scripts of the retained Go gate
 :tools/scriptstest/test_all/test_all_runner_observation_test.go
 @TestTestAllRunnerObservationCoversExpectedFailureMismatch
 ~validates or drives the retained Go reference gate under tools/, which the tetra command

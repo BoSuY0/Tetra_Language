@@ -15,7 +15,7 @@ check_release_version() {
   version="$(./tetra version)"
   if [[ "$version" != "$release_version" ]]; then
     echo "expected $release_version, got $version" >&2
-    exit 1
+    return 1
   fi
   echo "$version"
 }
@@ -40,18 +40,18 @@ check_bootstrap() {
   bash scripts/dev/bootstrap.sh
 }
 
-source_test_profile=(--source-roots=examples,lib,packages --source-target=linux-x64)
-
 run_source_tests() {
-  # The verifier checks the same bytes it emits, including in quick mode.
-  go run ./tools/cmd/repo validate-test-report --run-native=./tetra \
-    "${source_test_profile[@]}" >"$report_dir/tetra-test-report.json"
+  # The first command fails for a test file that the core does not know.
+  bash scripts/dev/verify list --check || return 1
+  TETRA_VERIFY_FREE_DISK_GIB="${TETRA_VERIFY_FREE_DISK_GIB:-3}" \
+    bash scripts/dev/verify run group:source --fresh --budget=600s
 }
 
 check_test_json() {
-  test -s "$report_dir/tetra-test-report.json" || return 1
-  go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json" \
-    "${source_test_profile[@]}"
+  local report="$report_dir/tetra-test-report.json"
+  ./tetra test --require-tests --report=json --target=linux-x64 examples lib packages \
+    >"$report" || return 1
+  go run ./tools/cmd/repo validate-test-report --report "$report"
 }
 
 check_tetra_doc() {
@@ -81,12 +81,12 @@ check_json_diagnostic_case() {
 }
 
 check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown identifier" TETRA2001 \
+  check_json_diagnostic_case "invalid-diagnostic" "unknown function" TETRA2001 \
     <<'TETRA' || return 1
 func main() -> Int:
     return missing_call()
 TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "missing uses effect" TETRA2103 \
+  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" TETRA2103 \
     <<'TETRA' || return 1
 func main() -> Int:
     print("missing uses\n")
@@ -97,7 +97,7 @@ TETRA
 func main() -> Int:
 	return 0
 TETRA
-  check_json_diagnostic_case "planned-actor-diagnostic" "expected const" TETRA0001 \
+  check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations" TETRA0001 \
     <<'TETRA' || return 1
 actor Worker:
     return 0

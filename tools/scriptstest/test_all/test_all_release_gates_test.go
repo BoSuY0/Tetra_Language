@@ -336,11 +336,19 @@ func TestTestAllValidatesTestRunnerJSONReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json"`
-	if !strings.Contains(string(raw), want) ||
-		!strings.Contains(string(raw), "--source-roots=examples,lib,packages") ||
-		!strings.Contains(string(raw), "validate-test-report --run-native=./tetra") {
-		t.Fatalf("test_all missing test report validation %q", want)
+	for _, want := range []string{
+		"bash scripts/dev/verify list --check || return 1",
+		"bash scripts/dev/verify run group:source --fresh",
+		"./tetra test --require-tests --report=json --target=linux-x64 examples lib packages",
+		`go run ./tools/cmd/repo validate-test-report --report "$report"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("test_all misses %q", want)
+		}
+	}
+	// The frozen Go parser refuses newer syntax, so it must not read the test sources.
+	if strings.Contains(string(raw), "--source-roots") {
+		t.Fatal("test_all reads the test sources with the Go parser")
 	}
 }
 
@@ -641,10 +649,10 @@ func TestTestAllValidatesJSONDiagnosticShape(t *testing.T) {
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "json diagnostic shape" check_json_diagnostic`,
-		`check_json_diagnostic_case "invalid-diagnostic" "unknown identifier" TETRA2001`,
-		`check_json_diagnostic_case "missing-effect-diagnostic" "missing uses effect" TETRA2103`,
+		`check_json_diagnostic_case "invalid-diagnostic" "unknown function" TETRA2001`,
+		`check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" TETRA2103`,
 		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" TETRA0001`,
-		`check_json_diagnostic_case "planned-actor-diagnostic" "expected const" TETRA0001`,
+		`check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations" TETRA0001`,
 		`--code "$code"`,
 		`--require-position`,
 		`./tetra build --target wasm32-wasi -o "$wasm_out" examples/cli/smoke/basic/hello.tetra`,

@@ -77,6 +77,17 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
+		filepath.Join(root, "scripts", "dev", "verify"),
+		shellScript("#!/usr/bin/env bash", "set -euo pipefail",
+			`case "$*" in`,
+			`  "list --check" | "run group:source --fresh --budget=600s") ;;`,
+			`  *) exit 4 ;;`,
+			`esac`),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
 		filepath.Join(root, "scripts", "ci", "test.sh"),
 		shellScript("#!/usr/bin/env bash", "set -euo pipefail",
 			"go test -json ./... ./compiler/... ./cli/... ./tools/..."),
@@ -255,10 +266,6 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"st report env leaked into fake go\" >&2\n    exit 44\n  fi\nfi\n" +
 		`if [[ "${1-} ${2-}" == "run ./tools/cmd/repo" ]]; then
   set -- run "$3" "${@:4}"
-fi
-if [[ "${1-} ${2-} ${3-}" == "run validate-test-report --run-native=./tetra" ]]; then
-  [[ "$4 $5" == "--source-roots=examples,lib,packages --source-target=linux-x64" ]]
-  exec ./tetra test --require-tests --report=json --target=linux-x64 examples lib packages
 fi
 ` +
 		"emit_tetra_api_metadata() {\n  printf '%s' '<!-- tetra-api-met" +

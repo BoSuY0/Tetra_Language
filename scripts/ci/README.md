@@ -152,26 +152,36 @@ directory. Full and stabilization modes run the canonical `test.sh` once.
 Their safety-readiness stage requires that same run to pass, then validates
 the current CLI feature report. It does not repeat the safety Go tests.
 
-All three modes run the `tetra test sources` stage once. To run just this stage
-after building the native CLI, use:
+A step stops at its first failed command, and that command's status is the result.
+
+All three modes run the `tetra test sources` stage once. It uses the test core, which
+fails for a test file or a test that its table does not name:
+
+```sh
+scripts/dev/verify list --check
+scripts/dev/verify run group:source --fresh --budget=600s
+```
+
+Full and stabilization modes then save the CLI report of the same tests as
+`tetra-test-report.json` and check its structure. The independent ABI, atomic and fuzz
+suites still run through `test.sh`.
+
+The older verifier compares a run with the declarations that the frozen Go parser finds:
 
 ```sh
 go run ./tools/cmd/repo validate-test-report --run-native=./tetra \
-  --source-roots=examples,lib,packages --source-target=linux-x64
+  --source-roots=examples,lib --source-target=linux-x64
 ```
 
-The verifier reads test declarations before starting the CLI. It checks each
+It reads test declarations before starting the CLI. It checks each
 relative filename, declaration index and name in order, and requires every case
 to pass. It compares source file hashes before and after the run. Use an isolated
 checkout if concurrent edits are possible: a temporary edit restored during the
-run can escape that comparison. The stage saves stdout as `tetra-test-report.json`.
-The independent ABI, atomic and fuzz suites still run through `test.sh`.
-Add `--source-jobs=4` to enable parallel files and timing output. The verifier
-reads the sources with the frozen Go parser, which refuses the newer syntax of
-`packages/tetra-types`. The PR job therefore runs the same tests through the test
-core: `scripts/dev/verify run group:source`.
+run can escape that comparison. Add `--source-jobs=4` to enable parallel files and
+timing output. The Go parser refuses the newer syntax of `packages/tetra-types`, so the
+root `packages` fails. No CI stage uses this verifier for the sources.
 
-The roots may be a subset of the three shown above. Discovery includes fragments
+The roots may be a subset of `examples`, `lib` and `packages`. Discovery includes fragments
 as separate files, skips hidden directories and capsule manifests, and ignores
 the Surface engine import alias. Other symlinks and duplicate roots fail.
 Benchmarks occupy declaration indices but are not source tests.
@@ -187,7 +197,7 @@ and contiguous indices. It also accepts well-formed failure reports.
 
 Use a current native compiler. Pass `--compiler=PATH` after the action to select
 a local bootstrap instead of `./tetra`. The Linux x64 runner uses the same three
-roots as CI. CI additionally compares the report with the independent Go parser.
+roots as CI.
 
 ```sh
 scripts/ci/verify native run --jobs=4 --cache --repeat=3

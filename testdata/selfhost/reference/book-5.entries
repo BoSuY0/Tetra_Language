@@ -193638,25 +193638,6 @@ H3b0577c9f9130673793e17b0f32a1ea3b922ac48fffd887636d3241a2e604b39
 =
 +go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"|
 =
-+%{REPO}/scripts/ci/test-all.sh|
-=
-+%{REPO}/scripts/ci/test-all/helpers.sh|
-=
-+%{REPO}/scripts/ci/test-all/reporting.sh|
-=
-+%{REPO}/scripts/ci/test-all/core_checks.sh|
-=
-+%{REPO}/scripts/ci/test-all/blocker_gates.sh|
-=
-+%{REPO}/scripts/ci/test-all/smoke_docs_checks.sh|
-=
-+%{REPO}/scripts/ci/test-all/tooling_checks.sh|
-=
-=
--|
-=
-+go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json"|
-=
 +%{ROOT}/t1|
 =
 +%{ROOT}/t1/scripts|
@@ -193669,15 +193650,25 @@ H3b0577c9f9130673793e17b0f32a1ea3b922ac48fffd887636d3241a2e604b39
 =
 +%{ROOT}/t1/scripts/release/post_v0_4|
 =
++%{REPO}/scripts/ci/test-all.sh|
+=
 +%{ROOT}/t1/scripts/ci/test-all.sh|
 =
 +%{ROOT}/t1/scripts/ci/test-all|
 =
++%{REPO}/scripts/ci/test-all/helpers.sh|
+=
 +%{ROOT}/t1/scripts/ci/test-all/helpers.sh|
+=
++%{REPO}/scripts/ci/test-all/reporting.sh|
 =
 +%{ROOT}/t1/scripts/ci/test-all/reporting.sh|
 =
++%{REPO}/scripts/ci/test-all/core_checks.sh|
+=
 +%{ROOT}/t1/scripts/ci/test-all/core_checks.sh|
+=
++%{REPO}/scripts/ci/test-all/blocker_gates.sh|
 =
 +%{ROOT}/t1/scripts/ci/test-all/blocker_gates.sh|
 =
@@ -193685,7 +193676,11 @@ H3b0577c9f9130673793e17b0f32a1ea3b922ac48fffd887636d3241a2e604b39
 =
 +%{ROOT}/t1/scripts/ci/test-all/go_results.py|
 =
++%{REPO}/scripts/ci/test-all/smoke_docs_checks.sh|
+=
 +%{ROOT}/t1/scripts/ci/test-all/smoke_docs_checks.sh|
+=
++%{REPO}/scripts/ci/test-all/tooling_checks.sh|
 =
 +%{ROOT}/t1/scripts/ci/test-all/tooling_checks.sh|
 =
@@ -194766,6 +194761,9 @@ H3b0577c9f9130673793e17b0f32a1ea3b922ac48fffd887636d3241a2e604b39
 =
 +%{ROOT}/t3/.test-all-trace|
 =
+=
+-|
+=
 +run_step "short alias version" check_short_alias_version|
 =
 +run_step "targets json report" check_targets_report|
@@ -194796,6 +194794,8 @@ H3b0577c9f9130673793e17b0f32a1ea3b922ac48fffd887636d3241a2e604b39
 %193-202 reviewed: scripts of the retained Go gate tools/scriptstest/test_all/test_all_rele
 + ase_gates_test.go
 %204-213 reviewed: scripts of the retained Go gate tools/scriptstest/test_all/test_all_rele
++ ase_gates_test.go
+%334-343 reviewed: scripts of the retained Go gate tools/scriptstest/test_all/test_all_rele
 + ase_gates_test.go
 %345-355 reviewed: scripts of the retained Go gate tools/scriptstest/test_all/test_all_rele
 + ase_gates_test.go
@@ -194959,449 +194959,433 @@ NTestReleaseV06GateValidatesEcoUnpack
 NTestReleaseV06GateValidatesEcoVault
 :TestTestAllValidatesTestRunnerJSONReport
 @tools/scriptstest/test_all/test_all_release_gates_test.go:334
-!r $35 i0
-?0 (not (eq o1.0 i0))
-!r $36 i0
-?0 (not (eq o2.0 i0))
-!r $37 i0
-?0 (not (eq o3.0 i0))
-!r $38 i0
-?0 (not (eq o4.0 i0))
-!r $39 i0
-?0 (not (eq o5.0 i0))
-!r $40 i0
-?0 (not (eq o6.0 i0))
-!r $41 i0
-?0 (not (eq o7.0 i0))
-?0 (not (contains (join (join (join (join (join (join (join (join (join (join (join (join (
-+ join (join $42 o1.1) $43) o2.1) $43) o3.1) $43) o4.1) $43) o5.1) $43) o6.1) $43) o7.1) $43
-+ ) $44))
-NTestTestAllValidatesTestRunnerJSONReport
+~5
+WTestTestAllValidatesTestRunnerJSONReport
 :TestTestAllValidatesSummaryArtifacts
 @tools/scriptstest/test_all/test_all_release_gates_test.go:345
-~5
+~6
 WTestTestAllValidatesSummaryArtifacts
 :TestTestAllTopLevelGoTestBypassesCache
 @tools/scriptstest/test_all/test_all_release_gates_test.go:357
-~6
+~7
 WTestTestAllTopLevelGoTestBypassesCache
 :TestTestAllQuickGoShardRequiresOptIn
 @tools/scriptstest/test_all/test_all_release_gates_test.go:385
-!m $45
-!m $46
+!m $35
+!m $36
 ?0 (not (eq o2.0 i0))
-!m $47
+!m $37
 ?0 (not (eq o3.0 i0))
-!m $48
+!m $38
 ?0 (not (eq o4.0 i0))
-!m $49
+!m $39
 ?0 (not (eq o5.0 i0))
-!m $50
+!m $40
 ?0 (not (eq o6.0 i0))
-!r $35 i0
+!r $41 i0
 ?0 (not (eq o7.0 i0))
-!w $51 o7.1 i493
+!w $42 o7.1 i493
 ?0 (not (eq o8.0 i0))
-!m $52
+!m $43
 ?0 (not (eq o9.0 i0))
-!r $36 i0
+!r $44 i0
 ?0 (not (eq o10.0 i0))
-!w $53 o10.1 i420
+!w $45 o10.1 i420
 ?0 (not (eq o11.0 i0))
-!r $37 i0
+!r $46 i0
 ?0 (not (eq o12.0 i0))
-!w $54 o12.1 i420
+!w $47 o12.1 i420
 ?0 (not (eq o13.0 i0))
-!r $38 i0
+!r $48 i0
 ?0 (not (eq o14.0 i0))
-!w $55 o14.1 i420
+!w $49 o14.1 i420
 ?0 (not (eq o15.0 i0))
-!r $39 i0
+!r $50 i0
 ?0 (not (eq o16.0 i0))
-!w $56 o16.1 i420
+!w $51 o16.1 i420
 ?0 (not (eq o17.0 i0))
-!r $57 i0
+!r $52 i0
 ?0 (not (eq o18.0 i0))
-!w $58 o18.1 i420
+!w $53 o18.1 i420
 ?0 (not (eq o19.0 i0))
-!r $40 i0
+!r $54 i0
 ?0 (not (eq o20.0 i0))
-!w $59 o20.1 i420
+!w $55 o20.1 i420
 ?0 (not (eq o21.0 i0))
-!r $41 i0
+!r $56 i0
 ?0 (not (eq o22.0 i0))
-!w $60 o22.1 i420
+!w $57 o22.1 i420
 ?0 (not (eq o23.0 i0))
-!w $61 $62 i493
+!w $58 $59 i493
 ?0 (not (eq o24.0 i0))
-!w $63 $64 i493
+!w $60 $61 i493
 ?0 (not (eq o25.0 i0))
-!w $65 $66 i493
+!w $62 $63 i493
 ?0 (not (eq o26.0 i0))
-!w $67 $68 i493
+!w $64 $65 i493
 ?0 (not (eq o27.0 i0))
-!w $69 $70 i493
+!w $66 $67 i493
 ?0 (not (eq o28.0 i0))
-!w $71 $72 i493
+!w $68 $69 i493
 ?0 (not (eq o29.0 i0))
-!m $73
+!m $70
 ?0 (not (eq o30.0 i0))
-!w $74 $75 i420
+!w $71 $72 i420
 ?0 (not (eq o31.0 i0))
-!m $76
+!m $73
 ?0 (not (eq o32.0 i0))
-!r $77 i0
+!r $74 i0
 ?0 (not (eq o33.0 i0))
-!w $78 o33.1 i420
+!w $75 o33.1 i420
 ?0 (not (eq o34.0 i0))
-!r $79 i0
+!r $76 i0
 ?0 (not (eq o35.0 i0))
-!w $80 o35.1 i420
+!w $77 o35.1 i420
 ?0 (not (eq o36.0 i0))
-!w $81 $82 i493
+!w $78 $79 i493
 ?0 (not (eq o37.0 i0))
-!w $83 $84 i493
+!w $80 $81 i493
 ?0 (not (eq o38.0 i0))
-!w $85 $86 i493
+!w $82 $83 i493
 ?0 (not (eq o39.0 i0))
-!m $87
-!m $88
+!m $84
+!m $85
 ?0 (not (eq o41.0 i0))
-!m $89
+!m $86
 ?0 (not (eq o42.0 i0))
-!m $90
+!m $87
 ?0 (not (eq o43.0 i0))
-!m $91
+!m $88
 ?0 (not (eq o44.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o45.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o46.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o47.0 i0))
-!k $93
+!k $90
 ?0 (not (eq o48.0 i0))
-!m $93
+!m $90
 ?0 (not (eq o49.0 i0))
-!m $94
-!m $95
+!m $91
+!m $92
 ?0 (not (eq o51.0 i0))
-!m $96
+!m $93
 ?0 (not (eq o52.0 i0))
-!m $97
+!m $94
 ?0 (not (eq o53.0 i0))
-!m $98
+!m $95
 ?0 (not (eq o54.0 i0))
-!m $99
+!m $96
 ?0 (not (eq o55.0 i0))
-!r $35 i0
-?0 (not (eq o56.0 i0))
-!w $100 o56.1 i493
-?0 (not (eq o57.0 i0))
-!m $101
-?0 (not (eq o58.0 i0))
-!r $36 i0
-?0 (not (eq o59.0 i0))
-!w $102 o59.1 i420
-?0 (not (eq o60.0 i0))
-!r $37 i0
-?0 (not (eq o61.0 i0))
-!w $103 o61.1 i420
-?0 (not (eq o62.0 i0))
-!r $38 i0
-?0 (not (eq o63.0 i0))
-!w $104 o63.1 i420
-?0 (not (eq o64.0 i0))
-!r $39 i0
-?0 (not (eq o65.0 i0))
-!w $105 o65.1 i420
-?0 (not (eq o66.0 i0))
-!r $57 i0
-?0 (not (eq o67.0 i0))
-!w $106 o67.1 i420
-?0 (not (eq o68.0 i0))
-!r $40 i0
-?0 (not (eq o69.0 i0))
-!w $107 o69.1 i420
-?0 (not (eq o70.0 i0))
 !r $41 i0
+?0 (not (eq o56.0 i0))
+!w $97 o56.1 i493
+?0 (not (eq o57.0 i0))
+!m $98
+?0 (not (eq o58.0 i0))
+!r $44 i0
+?0 (not (eq o59.0 i0))
+!w $99 o59.1 i420
+?0 (not (eq o60.0 i0))
+!r $46 i0
+?0 (not (eq o61.0 i0))
+!w $100 o61.1 i420
+?0 (not (eq o62.0 i0))
+!r $48 i0
+?0 (not (eq o63.0 i0))
+!w $101 o63.1 i420
+?0 (not (eq o64.0 i0))
+!r $50 i0
+?0 (not (eq o65.0 i0))
+!w $102 o65.1 i420
+?0 (not (eq o66.0 i0))
+!r $52 i0
+?0 (not (eq o67.0 i0))
+!w $103 o67.1 i420
+?0 (not (eq o68.0 i0))
+!r $54 i0
+?0 (not (eq o69.0 i0))
+!w $104 o69.1 i420
+?0 (not (eq o70.0 i0))
+!r $56 i0
 ?0 (not (eq o71.0 i0))
-!w $108 o71.1 i420
+!w $105 o71.1 i420
 ?0 (not (eq o72.0 i0))
-!w $109 $62 i493
+!w $106 $59 i493
 ?0 (not (eq o73.0 i0))
-!w $110 $64 i493
+!w $107 $61 i493
 ?0 (not (eq o74.0 i0))
-!w $111 $66 i493
+!w $108 $63 i493
 ?0 (not (eq o75.0 i0))
-!w $112 $68 i493
+!w $109 $65 i493
 ?0 (not (eq o76.0 i0))
-!w $113 $70 i493
+!w $110 $67 i493
 ?0 (not (eq o77.0 i0))
-!w $114 $72 i493
+!w $111 $69 i493
 ?0 (not (eq o78.0 i0))
-!m $115
+!m $112
 ?0 (not (eq o79.0 i0))
-!w $116 $75 i420
+!w $113 $72 i420
 ?0 (not (eq o80.0 i0))
-!m $117
+!m $114
 ?0 (not (eq o81.0 i0))
-!r $77 i0
+!r $74 i0
 ?0 (not (eq o82.0 i0))
-!w $118 o82.1 i420
+!w $115 o82.1 i420
 ?0 (not (eq o83.0 i0))
-!r $79 i0
+!r $76 i0
 ?0 (not (eq o84.0 i0))
-!w $119 o84.1 i420
+!w $116 o84.1 i420
 ?0 (not (eq o85.0 i0))
-!w $120 $82 i493
+!w $117 $79 i493
 ?0 (not (eq o86.0 i0))
-!w $121 $84 i493
+!w $118 $81 i493
 ?0 (not (eq o87.0 i0))
-!w $122 $86 i493
+!w $119 $83 i493
 ?0 (not (eq o88.0 i0))
-!m $123
-!m $124
+!m $120
+!m $121
 ?0 (not (eq o90.0 i0))
-!m $125
+!m $122
 ?0 (not (eq o91.0 i0))
-!m $126
+!m $123
 ?0 (not (eq o92.0 i0))
-!m $127
+!m $124
 ?0 (not (eq o93.0 i0))
-!m $128
+!m $125
 ?0 (not (eq o94.0 i0))
-!m $128
+!m $125
 ?0 (not (eq o95.0 i0))
-!m $128
+!m $125
 ?0 (not (eq o96.0 i0))
-!k $129
+!k $126
 ?0 (not (eq o97.0 i0))
-!m $129
+!m $126
 ?0 (not (eq o98.0 i0))
-~7
 ~8
 ~9
+~10
 NTestTestAllQuickGoShardRequiresOptIn/default
 NTestTestAllQuickGoShardRequiresOptIn/opt_in
 NTestTestAllQuickGoShardRequiresOptIn
 :TestTestAllChecksShortAliasVersion
 @tools/scriptstest/test_all/test_all_release_gates_test.go:425
-!r $35 i0
-?0 (not (eq o1.0 i0))
-!r $36 i0
-?0 (not (eq o2.0 i0))
-!r $37 i0
-?0 (not (eq o3.0 i0))
-!r $38 i0
-?0 (not (eq o4.0 i0))
-!r $39 i0
-?0 (not (eq o5.0 i0))
-!r $40 i0
-?0 (not (eq o6.0 i0))
 !r $41 i0
+?0 (not (eq o1.0 i0))
+!r $44 i0
+?0 (not (eq o2.0 i0))
+!r $46 i0
+?0 (not (eq o3.0 i0))
+!r $48 i0
+?0 (not (eq o4.0 i0))
+!r $50 i0
+?0 (not (eq o5.0 i0))
+!r $54 i0
+?0 (not (eq o6.0 i0))
+!r $56 i0
 ?0 (not (eq o7.0 i0))
-&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $42 o1
-+ .1) $43) o2.1) $43) o3.1) $43) o4.1) $43) o5.1) $43) o6.1) $43) o7.1) $43)
-?0 (not (contains v0 $130))
+&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $127 o
++ 1.1) $128) o2.1) $128) o3.1) $128) o4.1) $128) o5.1) $128) o6.1) $128) o7.1) $128)
+?0 (not (contains v0 $129))
 ?0 (not (contains v0 $14))
 NTestTestAllChecksShortAliasVersion
 :TestTestAllValidatesHostSmokeReport
 @tools/scriptstest/test_all/test_all_release_gates_test.go:441
-~10
+~11
 WTestTestAllValidatesHostSmokeReport
 :TestTestAllFormatterCoversRuntimeSources
 @tools/scriptstest/test_all/test_all_release_gates_test.go:468
-~11
+~12
 WTestTestAllFormatterCoversRuntimeSources
 :TestTestAllScansFlowOnlySources
 @tools/scriptstest/test_all/test_all_release_gates_test.go:480
-~12
+~13
 WTestTestAllScansFlowOnlySources
 :TestTestAllValidatesTargetsJSONReport
 @tools/scriptstest/test_all/test_all_release_gates_test.go:492
-!r $35 i0
-?0 (not (eq o1.0 i0))
-!r $36 i0
-?0 (not (eq o2.0 i0))
-!r $37 i0
-?0 (not (eq o3.0 i0))
-!r $38 i0
-?0 (not (eq o4.0 i0))
-!r $39 i0
-?0 (not (eq o5.0 i0))
-!r $40 i0
-?0 (not (eq o6.0 i0))
 !r $41 i0
+?0 (not (eq o1.0 i0))
+!r $44 i0
+?0 (not (eq o2.0 i0))
+!r $46 i0
+?0 (not (eq o3.0 i0))
+!r $48 i0
+?0 (not (eq o4.0 i0))
+!r $50 i0
+?0 (not (eq o5.0 i0))
+!r $54 i0
+?0 (not (eq o6.0 i0))
+!r $56 i0
 ?0 (not (eq o7.0 i0))
-&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $42 o1
-+ .1) $43) o2.1) $43) o3.1) $43) o4.1) $43) o5.1) $43) o6.1) $43) o7.1) $43)
+&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $127 o
++ 1.1) $128) o2.1) $128) o3.1) $128) o4.1) $128) o5.1) $128) o6.1) $128) o7.1) $128)
+?0 (not (contains v0 $130))
 ?0 (not (contains v0 $131))
 ?0 (not (contains v0 $132))
-?0 (not (contains v0 $133))
 NTestTestAllValidatesTargetsJSONReport
 :TestTestAllValidatesDoctorJSONReport
 @tools/scriptstest/test_all/test_all_release_gates_test.go:509
-!r $35 i0
-?0 (not (eq o1.0 i0))
-!r $36 i0
-?0 (not (eq o2.0 i0))
-!r $37 i0
-?0 (not (eq o3.0 i0))
-!r $38 i0
-?0 (not (eq o4.0 i0))
-!r $39 i0
-?0 (not (eq o5.0 i0))
-!r $40 i0
-?0 (not (eq o6.0 i0))
 !r $41 i0
+?0 (not (eq o1.0 i0))
+!r $44 i0
+?0 (not (eq o2.0 i0))
+!r $46 i0
+?0 (not (eq o3.0 i0))
+!r $48 i0
+?0 (not (eq o4.0 i0))
+!r $50 i0
+?0 (not (eq o5.0 i0))
+!r $54 i0
+?0 (not (eq o6.0 i0))
+!r $56 i0
 ?0 (not (eq o7.0 i0))
-&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $42 o1
-+ .1) $43) o2.1) $43) o3.1) $43) o4.1) $43) o5.1) $43) o6.1) $43) o7.1) $43)
+&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $127 o
++ 1.1) $128) o2.1) $128) o3.1) $128) o4.1) $128) o5.1) $128) o6.1) $128) o7.1) $128)
+?0 (not (contains v0 $133))
 ?0 (not (contains v0 $134))
 ?0 (not (contains v0 $135))
-?0 (not (contains v0 $136))
 NTestTestAllValidatesDoctorJSONReport
 :TestTestAllRunsCheckAndDocCommands
 @tools/scriptstest/test_all/test_all_release_gates_test.go:526
-!r $35 i0
-?0 (not (eq o1.0 i0))
-!r $36 i0
-?0 (not (eq o2.0 i0))
-!r $37 i0
-?0 (not (eq o3.0 i0))
-!r $38 i0
-?0 (not (eq o4.0 i0))
-!r $39 i0
-?0 (not (eq o5.0 i0))
-!r $40 i0
-?0 (not (eq o6.0 i0))
 !r $41 i0
+?0 (not (eq o1.0 i0))
+!r $44 i0
+?0 (not (eq o2.0 i0))
+!r $46 i0
+?0 (not (eq o3.0 i0))
+!r $48 i0
+?0 (not (eq o4.0 i0))
+!r $50 i0
+?0 (not (eq o5.0 i0))
+!r $54 i0
+?0 (not (eq o6.0 i0))
+!r $56 i0
 ?0 (not (eq o7.0 i0))
-&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $42 o1
-+ .1) $43) o2.1) $43) o3.1) $43) o4.1) $43) o5.1) $43) o6.1) $43) o7.1) $43)
+&(join (join (join (join (join (join (join (join (join (join (join (join (join (join $127 o
++ 1.1) $128) o2.1) $128) o3.1) $128) o4.1) $128) o5.1) $128) o6.1) $128) o7.1) $128)
+?0 (not (contains v0 $136))
 ?0 (not (contains v0 $137))
 ?0 (not (contains v0 $138))
 ?0 (not (contains v0 $139))
-?0 (not (contains v0 $140))
 NTestTestAllRunsCheckAndDocCommands
 :TestTestAllFullRunsSafetyReadinessGate
 @tools/scriptstest/test_all/test_all_release_gates_test.go:544
-~13
+~14
 WTestTestAllFullRunsSafetyReadinessGate
 :TestTestAllFullFailsOnSafetyReadinessValidatorFailure
 @tools/scriptstest/test_all/test_all_release_gates_test.go:563
-!m $45
-!m $46
+!m $35
+!m $36
 ?0 (not (eq o2.0 i0))
-!m $47
+!m $37
 ?0 (not (eq o3.0 i0))
-!m $48
+!m $38
 ?0 (not (eq o4.0 i0))
-!m $49
+!m $39
 ?0 (not (eq o5.0 i0))
-!m $50
+!m $40
 ?0 (not (eq o6.0 i0))
-!r $35 i0
-?0 (not (eq o7.0 i0))
-!w $51 o7.1 i493
-?0 (not (eq o8.0 i0))
-!m $52
-?0 (not (eq o9.0 i0))
-!r $36 i0
-?0 (not (eq o10.0 i0))
-!w $53 o10.1 i420
-?0 (not (eq o11.0 i0))
-!r $37 i0
-?0 (not (eq o12.0 i0))
-!w $54 o12.1 i420
-?0 (not (eq o13.0 i0))
-!r $38 i0
-?0 (not (eq o14.0 i0))
-!w $55 o14.1 i420
-?0 (not (eq o15.0 i0))
-!r $39 i0
-?0 (not (eq o16.0 i0))
-!w $56 o16.1 i420
-?0 (not (eq o17.0 i0))
-!r $57 i0
-?0 (not (eq o18.0 i0))
-!w $58 o18.1 i420
-?0 (not (eq o19.0 i0))
-!r $40 i0
-?0 (not (eq o20.0 i0))
-!w $59 o20.1 i420
-?0 (not (eq o21.0 i0))
 !r $41 i0
+?0 (not (eq o7.0 i0))
+!w $42 o7.1 i493
+?0 (not (eq o8.0 i0))
+!m $43
+?0 (not (eq o9.0 i0))
+!r $44 i0
+?0 (not (eq o10.0 i0))
+!w $45 o10.1 i420
+?0 (not (eq o11.0 i0))
+!r $46 i0
+?0 (not (eq o12.0 i0))
+!w $47 o12.1 i420
+?0 (not (eq o13.0 i0))
+!r $48 i0
+?0 (not (eq o14.0 i0))
+!w $49 o14.1 i420
+?0 (not (eq o15.0 i0))
+!r $50 i0
+?0 (not (eq o16.0 i0))
+!w $51 o16.1 i420
+?0 (not (eq o17.0 i0))
+!r $52 i0
+?0 (not (eq o18.0 i0))
+!w $53 o18.1 i420
+?0 (not (eq o19.0 i0))
+!r $54 i0
+?0 (not (eq o20.0 i0))
+!w $55 o20.1 i420
+?0 (not (eq o21.0 i0))
+!r $56 i0
 ?0 (not (eq o22.0 i0))
-!w $60 o22.1 i420
+!w $57 o22.1 i420
 ?0 (not (eq o23.0 i0))
-!w $61 $62 i493
+!w $58 $59 i493
 ?0 (not (eq o24.0 i0))
-!w $63 $64 i493
+!w $60 $61 i493
 ?0 (not (eq o25.0 i0))
-!w $65 $66 i493
+!w $62 $63 i493
 ?0 (not (eq o26.0 i0))
-!w $67 $68 i493
+!w $64 $65 i493
 ?0 (not (eq o27.0 i0))
-!w $69 $70 i493
+!w $66 $67 i493
 ?0 (not (eq o28.0 i0))
-!w $71 $72 i493
+!w $68 $69 i493
 ?0 (not (eq o29.0 i0))
-!m $73
+!m $70
 ?0 (not (eq o30.0 i0))
-!w $74 $75 i420
+!w $71 $72 i420
 ?0 (not (eq o31.0 i0))
-!m $76
+!m $73
 ?0 (not (eq o32.0 i0))
-!r $77 i0
+!r $74 i0
 ?0 (not (eq o33.0 i0))
-!w $78 o33.1 i420
+!w $75 o33.1 i420
 ?0 (not (eq o34.0 i0))
-!r $79 i0
+!r $76 i0
 ?0 (not (eq o35.0 i0))
-!w $80 o35.1 i420
+!w $77 o35.1 i420
 ?0 (not (eq o36.0 i0))
-!w $81 $82 i493
+!w $78 $79 i493
 ?0 (not (eq o37.0 i0))
-!w $83 $84 i493
+!w $80 $81 i493
 ?0 (not (eq o38.0 i0))
-!w $85 $86 i493
+!w $82 $83 i493
 ?0 (not (eq o39.0 i0))
-!m $87
-!m $88
+!m $84
+!m $85
 ?0 (not (eq o41.0 i0))
-!m $89
+!m $86
 ?0 (not (eq o42.0 i0))
-!m $90
+!m $87
 ?0 (not (eq o43.0 i0))
-!m $91
+!m $88
 ?0 (not (eq o44.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o45.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o46.0 i0))
-!m $92
+!m $89
 ?0 (not (eq o47.0 i0))
-!k $93
+!k $90
 ?0 (not (eq o48.0 i0))
-!m $93
+!m $90
 ?0 (not (eq o49.0 i0))
-~7
 ~8
-~14
+~9
+~15
 NTestTestAllFullFailsOnSafetyReadinessValidatorFailure
 :TestTestAllFullRunsOwnershipAuditGate
 @tools/scriptstest/test_all/test_all_release_gates_test.go:615
-~15
+~16
 WTestTestAllFullRunsOwnershipAuditGate
 :TestTestAllValidatesJSONDiagnosticShape
 @tools/scriptstest/test_all/test_all_release_gates_test.go:634
-~16
+~17
 WTestTestAllValidatesJSONDiagnosticShape
 :TestTestAllValidatesSmokeListJSONReport
 @tools/scriptstest/test_all/test_all_release_gates_test.go:658
-~17
+~18
 WTestTestAllValidatesSmokeListJSONReport
 Ftools/scriptstest/test_all/test_all_runner_observation_test.go
 H3a5d17f9d71669896c65f1055ee6cad83ba389ac80fe3a9a37c047dfef487a76

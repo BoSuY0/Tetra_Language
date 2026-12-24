@@ -210,7 +210,7 @@ run_tetra_smoke_target() {
 
 check_host_smoke() {
   run_tetra_smoke_target "linux-x64" "true" "$report_dir/host-smoke.json" || return 1
-  host_smoke_validated=true
+  : >"$tmp_dir/host-smoke-validated"
 }
 
 check_smoke_list() {
@@ -248,7 +248,7 @@ check_linux_x64_cross_target_smoke() {
 }
 
 copy_validated_host_smoke() {
-  if [[ "${host_smoke_validated:-false}" != true ]]; then
+  if [[ ! -f "$tmp_dir/host-smoke-validated" ]]; then
     echo "Linux x64 build evidence requires a passed host smoke check" >&2
     return 1
   fi
