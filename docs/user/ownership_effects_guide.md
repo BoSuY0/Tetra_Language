@@ -20,8 +20,8 @@ future blocker rather than a user guarantee.
 ## Arenas
 
 A request handler often builds many small values and needs none of them after its answer.
-`arena(limit):` gives all of them back in one step at the end of the block, and memory stays
-constant over any number of requests. Functions that you call from the block need no change.
+`arena(limit):` gives all of them back in one step at the end of the block, so they take the same
+memory for any number of requests. Functions that you call from the block need no change.
 
 ```tetra
 func handle(service: inout Service, name: borrow String) -> Int
@@ -45,7 +45,10 @@ uses alloc, mem:
 - A function that keeps memory, for example in a global, runs outside of the arena. It takes no
   owner from the block: pass `text.copy()`.
 - Destructors, `defer` and errors run as always, before the memory goes back.
-- An arena cannot contain `await` or a wait for a message.
+- An arena cannot contain `await`, a message to an actor or a wait for one. Any of these can let
+  another task run. Send the message after the end of the block.
+- Outer values follow the rules of the heap. A text that you replace in a field of an `inout`
+  record stays in memory until the function that owns the record ends.
 
 [examples/cli/memory/arena/requests.t4](../../examples/cli/memory/arena/requests.t4) handles
 100000 requests this way and checks that its memory stays constant.

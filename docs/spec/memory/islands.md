@@ -83,15 +83,19 @@ uses alloc, mem:
    functions that the block calls. A thread that starts in the block uses the heap.
 2. An outer place is a binding from before the block, an `inout` parameter, a global, a result or
    an error. A type that holds memory goes there only from a constant, another outer place, a
-   copy, a join, a call that is given no owner of the region, or a constructor, `match` or
-   optional of such values. A region binding that is passed as `inout` counts as given.
+   copy, a join, a call that is given no owner of the region, a field of such a call, or a
+   constructor, tuple, `match` or optional of such values. A region binding that is passed as
+   `inout` counts as given.
 3. The operation that makes such a value runs outside of the region, on the heap. So does a call
    that takes an outer place as `inout`, and a call that can throw an error with memory.
 4. A function keeps memory if it stores an owner in a global, sends it, starts a thread, calls
    foreign code, or gives an owner to a function that does. It runs outside of every region and
    accepts no owner of one.
-5. `await`, a receive and every call that can suspend are compile errors in the block.
+5. `await`, a message to an actor, a receive and every call that can suspend are compile errors
+   in the block.
 6. Regions nest. What leaves the inner one goes to the heap, never to the outer region.
+7. The region ends after the `defer` statements and destructors of the block, and before those of
+   the blocks around it.
 
 The budget does not stop a program. A library operation that can refuse does so if its request
 does not fit, and other allocations continue. `core.arena_left()` returns the lowest value so far:

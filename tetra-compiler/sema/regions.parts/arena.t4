@@ -164,6 +164,17 @@ uses io:
         return ir.detail(hole, new_node(first, 0))
     return 0
 
+// A literal around one expression is the result of its display call, behind a local.
+pub func formatted(t: Int, first: Int) -> Int
+uses io:
+    if !in_arena() || ir.op(ir.pc() - 1) == ir.CALL:
+        return 0
+    let node = new_node(t, 0)
+    for i in first..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0:
+            ir.detail(i, node)
+    return node
+
 // The expression that starts here ends with the last node.
 pub func covers(first: Int) -> Int
 uses io:
@@ -173,7 +184,38 @@ uses io:
     if nodes != 0 && column.read(node_last, nodes) == lex.at() &&
        column.read(node_first, nodes) > first:
         column.write(node_first, nodes, first)
-    return nodes
+    return project(first)
+
+// A field of a new value leaves with the value. A copy of the field also runs outside.
+func project(first: Int) -> Int
+uses io:
+    // A call begins at its own name, behind the module or the receiver.
+    var name = first
+    while lex.kind(name) == 1 && lex.eq(name + 1, ".") && lex.kind(name + 2) == 1:
+        name += 2
+    var n = nodes
+    while n > 0 && column.read(node_first, n) > name:
+        n -= 1
+    if n == 0 || column.read(node_first, n) < first:
+        return nodes
+    var p = column.read(node_last, n)
+    if p >= lex.at():
+        return nodes
+    while p < lex.at():
+        if !lex.eq(p, ".") || lex.kind(p + 1) != 1:
+            return nodes
+        p += 2
+    var made = false
+    for i in statement_at..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE:
+            if ir.aux(i) == n:
+                made = true
+            else if made && ir.aux(i) == 0 && ir.op(i + 1) != ir.CALL &&
+               ir.op(i + 1) != ir.DYNAMIC:
+                ir.detail(i, n)
+    column.write(node_first, n, first)
+    column.write(node_last, n, p)
+    return n
 
 func brackets(first: Int, stop: Int) -> Int:
     var deep = 0
@@ -203,22 +245,31 @@ uses io:
         return 0
     return -arena_level(id)
 
+// The newest node that covers exactly these tokens, or zero.
+func known(first: Int, stop: Int) -> Int
+uses io:
+    var n = nodes
+    while n > 0 && column.read(node_first, n) >= first:
+        if column.read(node_first, n) == first && column.read(node_last, n) == stop:
+            return n
+        n -= 1
+    return 0
+
 pub func source(first0: Int, stop0: Int, ty: Int) -> Int
 uses io:
     if !holds_memory(ty, 0):
         return 0
     var first = first0
     var stop = stop0
-    while lex.eq(first, "(") && brackets(first, stop) == stop:
+    var n = known(first, stop)
+    while n == 0 && lex.eq(first, "(") && brackets(first, stop) == stop:
         first += 1
         stop -= 1
+        n = known(first, stop)
+    if n != 0:
+        return n
     if stop == first + 1 && (lex.kind(first) == 3 || lex.eq(first, "none")):
         return 0
-    var n = nodes
-    while n > 0 && column.read(node_first, n) >= first:
-        if column.read(node_first, n) == first && column.read(node_last, n) == stop:
-            return n
-        n -= 1
     if lex.kind(first) == 1 && !lex.eq(first, "match") && !lex.eq(first, "try") &&
        !lex.eq(first, "fn") && !lex.eq(first, "catch"):
         return place_level(first, stop)

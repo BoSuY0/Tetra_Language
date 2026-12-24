@@ -330,6 +330,7 @@ x rejected
 . refuse 68:40 row let row = Box(text: "x" + "y")\n        vector.push<Box>(service.rows, row)
 . refuse 67:42 table table.insert<String, Int>(names, table.entry<String, Int>(text, 1))
 . refuse 67:18 Box all[1] = Box(text: text)
+. refuse 67:15 wrap out = wrap(text).text
 . refuse 69:19 row let made = vector.pop<Box>(rows)\n        if let row = made:\
   \n            out = row.text
 . refuse 68:19 row for row in vector.as_slice<Box>(rows):\n            out = row.text
@@ -353,6 +354,7 @@ x rejected
 . result 67:16 same String "" return same(text)
 . result 67:16 Box Box Box(text:"") return Box(text: text)
 . result 67:16 wrap Box Box(text:"") return wrap(text)
+. result 67:16 ( (String,Int) ("",1) return (text, 2)
 . result 68:20 vector Box Box(text:"") if true:\n            return vector.as_slice<Box>(rows)[0]
 = a function that keeps memory takes no owner of the region
 ( kept AT NAME BODY
@@ -383,6 +385,8 @@ $ tetra run -I @/. main.t4
 )
 . accept note(text)
 . accept arena(10):\n            let n = 1\n        note(text)
+. accept out = text.window(0, 1).copy()
+. accept service.box = Box(text: wrap(text.copy()).text)
 . accept keep(text.copy())
 . accept keep("x" + "y")
 . accept vector.push<Box>(service.rows, Box(text: text.copy()))

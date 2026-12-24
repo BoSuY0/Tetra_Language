@@ -2310,6 +2310,8 @@ uses io:
     leases.set(source)
     let result = view_method(t, ty, before)
     if held:
+        // The release of the source hides the copy from the end of the expression.
+        islands.fresh(t)
         cleanup.commit(pending)
         ir.detail(ir.pc() - 1, ir.HANDOFF)
     return result
@@ -3147,7 +3149,10 @@ uses io:
     views.restore(view)
     leases.set(tree)
     lex.seek(outer)
-    return interpolation.result(start)
+    let at = ir.pc()
+    interpolation.result(start)
+    islands.formatted(t, at)
+    return 3
 
 func tuple_item(t: Int, expected: Int, position: Int, actual: Int) -> Int
 uses io:
@@ -3236,6 +3241,8 @@ uses io:
         let inner = operators(1, true, 0, no_block)
         if lex.eq(lex.at(), ","):
             let mark = tuples.mark()
+            islands.begin_call(t)
+            islands.argument(t + 1, lex.at(), inner, 0)
             tuple_item(t + 1, expected, 0, numbers.resolved(t, inner))
             var tree = leases.member(0, 0, t + 1)
             var position: Int = 1
@@ -3244,12 +3251,15 @@ uses io:
                 let prior = views.argument()
                 if contextual && position < sym.size(expected - 32):
                     callback_type(sym.argtype(expected - 32, position))
-                tuple_item(part, expected, position, parse(1))
+                let made = parse(1)
+                islands.argument(part, lex.at(), made, 0)
+                tuple_item(part, expected, position, made)
                 tree = leases.member(tree, position, part)
                 views.combine(prior)
                 position += 1
             lex.need(")")
             leases.set(tree)
+            islands.finish_call(t, 0, true)
             return construct(tuples.finish(mark, t))
         lex.need(")")
         return inner
