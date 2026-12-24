@@ -145,7 +145,10 @@ jobs:
         run: |
           bash scripts/dev/bootstrap.sh
           # Without earlier runs the core guesses the time, so the budget is generous.
-          bash scripts/dev/verify run group:quick --jobs=4 --budget=2000s
+          # group:source is a part of group:quick. Naming both lifts the write limit of
+          # group:quick, which protects the disk of a developer. A new runner always has to
+          # write its first copies and programs.
+          bash scripts/dev/verify run group:source group:quick --jobs=4 --budget=2000s
   nightly-full-linux:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04

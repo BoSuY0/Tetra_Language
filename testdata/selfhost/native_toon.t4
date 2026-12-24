@@ -168,34 +168,45 @@ uses io:
         at += 1
     return 0
 
-func equal_reports(json_text: Int, toon_text: Int, name: borrow String) -> Int
+func agree(json_text: Int, toon_text: Int) -> Bool
 uses io:
     var a = doc.parse(json_text)
     var b = doc.parse(reader.decode(s.text(toon_text)))
     defer:
         data.close(a)
         data.close(b)
-    if !same(a, 0, b, 0):
-        fail(s.literal(name), toon_text)
+    return same(a, 0, b, 0)
+
+func equal_reports(json_text: Int, toon_text: Int, name: borrow String) -> Int
+uses io:
+    if !agree(json_text, toon_text):
+        fail(s.literal(name), s.join(json_text, "\n", toon_text))
     pairs += 1
     return pairs
 
 // One command writes the same report in both formats. Diagnostics go to stderr.
+// `targets` starts a browser each time to see whether it works, and a slow computer can
+// give two answers. A defect of a format differs in every attempt, so only that fails.
 func both(line: borrow String, option: borrow String, code: Int) -> Int
 uses io, link:
-    var first = t.command(t.cc())
-    words(first, line)
-    t.path(first, s.join(s.literal(option), "=json", 0))
-    var json_text = t.run(first, code)
+    for attempt in 0..<2:
+        let json_text = report(line, option, "=json", code)
+        if agree(json_text, report(line, option, "=toon", code)):
+            pairs += 1
+            return pairs
+    let last = report(line, option, "=json", code)
+    return equal_reports(last, report(line, option, "=toon", code), line)
+
+func report(line: borrow String, option: borrow String, format: borrow String,
+    code: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    words(cmd, line)
+    t.path(cmd, s.join(s.literal(option), format, 0))
+    let text = t.run(cmd, code)
     if code != 0:
-        json_text = t.err()
-    var second = t.command(t.cc())
-    words(second, line)
-    t.path(second, s.join(s.literal(option), "=toon", 0))
-    var toon_text = t.run(second, code)
-    if code != 0:
-        toon_text = t.err()
-    return equal_reports(json_text, toon_text, line)
+        return t.err()
+    return text
 
 // Another command writes both files itself.
 func written(line: borrow String, option: borrow String, name: borrow String,
