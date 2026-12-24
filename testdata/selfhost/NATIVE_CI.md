@@ -219,16 +219,20 @@ of two proofs:
   may use, or quote the source that settles the question. The comment in the tool defines the rows.
 
 A missing decision, an unused or repeated rule, an unknown native test, a changed quotation or a
-used symbol fails the audit. Run it after packing. The books also hold nine tests that exist only
-in the main revision of the ledger, so the audit reads their packages from that revision:
+used symbol fails the audit. Run it after packing. Tests of code that has left this repository
+exist only in the history, so the audit reads the Go sources of the revision that holds every
+reference test. Lay the same sources over the checkout to evaluate such a file. The books also
+hold nine tests that exist only in the main revision of the ledger, so the audit reads their
+packages from that revision:
 
 ```sh
-old="$out/main"; mkdir "$old"
+go="$out/go"; old="$out/main"; mkdir "$go" "$old"
+git archive 3796ca713 | tar -x -C "$go" --wildcards '*.go'
 git archive 0d34d6733 tools/internal/repocmd/validate-doctor tools/internal/verify/native \
     tools/internal/repocmd/validate-test-report tools/scriptstest/workflows | tar -x -C "$old"
-git ls-files -- '*.go' > "$out/files"
+(cd "$go" && find . -name '*.go' -printf '%P\n') > "$out/files"
 (cd "$old" && find tools -name '*.go') > "$out/main.files"
-"$out/reference_audit" "$PWD" "$PWD" "$out/files" "$old" "$out/main.files"
+"$out/reference_audit" "$PWD" "$go" "$out/files" "$old" "$out/main.files"
 ```
 
 `browser_host.entries` holds the contract scripts of the page host. The host is the script

@@ -693,6 +693,8 @@
 >replacement borrows the old owner
 <payload view 'returned' is used after replacement of owner 'maybe'
 >use after move: local 'returned' has no disjoint-owner proof
+<payload view 'returned' is used after replacement of owner 'maybe'
+>use after move: cannot use consumed value 'returned'
 <payload view 'view' is used after replacement
 >deferred cleanup would use a moved value
 <payload view 'view' is used after replacement
@@ -1115,6 +1117,8 @@
 :compiler/tests/memory/owned_string_aggregate_test.go
 <borrow result requires caller storage
 >borrowed return must derive from a borrowed parameter
+<consumed
+>use after the storage of 'box' ended; use .copy()
 <owned String aggregate return requires owned authority
 >borrowed field cannot escape via aggregate return: borrowed local 'view' cannot escape via return
 <owned String constructor moves source 'text' more than once
@@ -1250,6 +1254,8 @@
 >use after move: cannot use consumed value 'r'
 <cannot use consumed value 'x.$elem'
 >use after move: cannot use consumed value 'x'
+<consume parameter of 'consume' requires owned allocation authority for 'bytes'
+>cannot consume a borrowed slice
 <drop expects an owned value, got 'Packet'
 >cannot drop a borrowed record
 <drop expects an owned value, got 'Packet'
@@ -2304,3 +2310,6 @@
 >throw type mismatch: error does not match the enclosing throws declaration
 <try is only allowed in throwing functions
 >error does not match the enclosing throws declaration
+:compiler/tests/stdlib/collection_transfer_test.go
+<local 'view' has no disjoint-owner proof
+>use after the storage of 'items' ended; use .copy()

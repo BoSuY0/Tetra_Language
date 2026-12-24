@@ -33,7 +33,10 @@ if [[ -z $work ]]; then
   mkdir -p .cache
   work="$(mktemp -d "$repo_root/.cache/tetra-reseed.XXXXXXXX")"
 fi
-trap 'rm -rf -- "$work"' EXIT
+cleanup() {
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
 
 digest() {
   sha256sum < "$1" | cut -d' ' -f1

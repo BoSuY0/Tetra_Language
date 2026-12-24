@@ -1791,7 +1791,8 @@ reinit_after_move_test.go, owned_slice_release_test.go, send_typed_owned_test.go
 selfhost managed, island_guard and actor_capacity tests.
 
 ```cases
-0111 4 464 1392 1639 2026 2234 2310 2691 2752 3652 4141 4776 5787 5858 6067 | use after move
+0111 4 464 1392 1639 2026 2234 2310 2691 2752 3652 4141 4776 5787 6067 | use after move
+0111 5858 | use after the storage of 'box' ended
 0111 614 3615 4386 | cannot use consumed value
 ```
 

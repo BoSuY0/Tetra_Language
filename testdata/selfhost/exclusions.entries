@@ -313,3 +313,10 @@
 : compiler/runtime/buildruntime/memrt/linux_x64_kernel_normal_stack_clone_owner_candidate_linux_amd64_test.go
 : compiler/runtime/buildruntime/memrt/linux_x64_kernel_partial_startup_reclaim_candidate_linux_amd64_test.go
 : compiler/runtime/buildruntime/memrt/maintenance_actor_linux_amd64_test.go
+
+= runs an example of the PostgreSQL client, which lives in the tetra-pg repository
+- the language has no database client; the drivers of tetra-pg run against a real server
+: compiler/driver/compiler_core_runtime_test.go TestBuildCorePostgresPreparedSmoke
+: compiler/driver/compiler_core_runtime_test.go TestBuildCorePostgresResultSmoke
+: compiler/driver/compiler_core_runtime_test.go TestBuildCorePostgresSmoke
+: compiler/tests/stdlib/techempower_test.go TestNativeTechEmpowerEndpoints

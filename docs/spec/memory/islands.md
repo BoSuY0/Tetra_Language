@@ -69,7 +69,7 @@ uses alloc, capability, islands, mem:
 type works in it. `limit` is an `Int`, the budget in bytes. The word is a keyword only in this
 form, so a function named `arena` stays legal.
 
-```tetra
+```t4
 func handle(service: inout Service, name: borrow String) -> Int
 uses alloc, mem:
     arena(1048576):

@@ -834,6 +834,15 @@
 @TestReplayWorkerRejectsUnisolatedGoDirectories
 ~opt-in test of the retained Go gate under tools/ or its build cache; the tetra command do
 + es not contain it
+:compiler/cmd/tetra-techempower/main_test.go
+@TestBenchmarkConfigDeclaresTechEmpowerEndpoints
+~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
+@TestDockerComposeWiresAppAndPostgres
+~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
+@TestFullLocalScriptHasDockerDaemonPreflight
+~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
+@TestLocalRunScriptExportsWorkerCount
+~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
 :compiler/codegen/backend/linux_x64/codegen_reduction_test.go
 @TestNativeReductionKeepsScalarTailAndBoundsTrap
 &native_obligations Optimized loops keep tails, calls and bounds at every level
@@ -1068,6 +1077,12 @@
 !none
 =private Go runtime image; the native runtime has its own programs
 :compiler/driver/compiler_core_runtime_test.go
+@TestBuildCorePostgresPreparedSmoke
+~the PostgreSQL client and its examples live in the tetra-pg repository
+@TestBuildCorePostgresResultSmoke
+~the PostgreSQL client and its examples live in the tetra-pg repository
+@TestBuildCorePostgresSmoke
+~the PostgreSQL client and its examples live in the tetra-pg repository
 @TestBuildFlowIslandSyntax
 <ISLANDV2001
 >native Island build error = <nil>
@@ -7534,6 +7549,9 @@
 :compiler/tests/stdlib/scoped_thread_test.go
 @TestNativeScopedThreadsOverlap
 &native_obligations Scoped threads overlap in one native wait
+:compiler/tests/stdlib/techempower_test.go
+@TestNativeTechEmpowerEndpoints
+~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
 :compiler/tests/stdlib/tls_test.go
 @TestSystemTLS13Interoperability
 &native_services examples
