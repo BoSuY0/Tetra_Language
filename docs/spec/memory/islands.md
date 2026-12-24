@@ -108,8 +108,10 @@ released block is wiped at once. A region takes chunks of 64 KiB, and a block ab
 mapping of its own. Each thread keeps one empty chunk, so a region that fits in it needs no system
 call. Memory reports count a chunk as one owner, the place of the statement.
 
-Regions exist on Linux x64 with the current memory runtime. Programs with foreign code, imported
-objects or assembly, and other targets, apply the same rules and use the plain heap.
+Regions exist on Linux x64 with the current memory runtime. A program may call C and still use
+them. Other targets apply the same rules and use the plain heap. So do programs in which a thread
+can appear that Tetra did not start: those that give C a function to call, and those with imported
+objects or assembly of their own. In all these cases `core.arena_left()` stays 2147483647.
 
 ## Owner arena
 

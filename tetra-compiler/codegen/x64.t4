@@ -855,9 +855,10 @@ uses io:
             bin.byte0(0x5e)
             if b < 0:
                 addressing.address(-b - 1, 7)
-            else if b == 2:
+            else if b == 2 || plan.arenas():
                 // Owned environments use the allocator's exact payload
                 // address. Bit 62 distinguishes them from stack captures.
+                // The allocator gives those without an owner to the region around them.
                 bin.byte0(0xba)
                 bin.word(a * 8 + 16)
                 heap.reserve(true, bounds)

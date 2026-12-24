@@ -24,6 +24,121 @@ $ {FILE}
 > arena threads
 . program arena_threads -O3
 > arena threads
+= calls to C and buffers of the library leave the arenas on
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++
++ extern "C":
++     func strlen(text: *const u8) -> usize
++
++ // Each thread has a budget of its own.
++ func turn(rounds: Int) -> Int
++ uses alloc, mem:
++     var sum = 0
++     for i in 0..<rounds:
++         arena(65536):
++             let word = "a word " + "of a thread"
++             var copy = core.make_u8(32)
++             copy[i % 32] = 1u8
++             sum += word.len + copy[i % 32] as Int
++             if core.arena_left() > 65536 - 50 || core.arena_left() < 60000:
++                 sum += 100000
++     return sum
++
++ func measured(page: inout wire.Buffer) -> Int
++ uses alloc, link, mem:
++     arena(65536):
++         let word = "a word " + "for C"
++         unsafe:
++             wire.write_ptr(page, 0, 1).write(65u8)
++             let count = strlen(wire.read_ptr(page, 0, 2)) as Int
++             if core.arena_left() < 65536:
++                 return word.len + count
++     return 0
++
++ func main() -> Int
++ uses alloc, io, link, mem, tasks:
++     let scope = core.task_scope_open(-1)
++     let a = core.start_thread(scope, turn(300))
++     let b = core.start_thread(scope, turn(300))
++     var sum = turn(300)
++     for i in 0..<300:
++         var page = wire.allocate(4096)
++         sum += measured(page)
++         wire.close(page)
++     sum += core.join_thread(scope, a).value + core.join_thread(scope, b).value
++     core.task_scope_close(scope)
++     return sum - 900 * 19 - 300 * 13
+% LEVEL -O0 -O2 -O3
+$ tetra build {LEVEL} -I @/. -l c main.t4 -o main
+$ main
+%
+= a function that C can call uses the plain heap, also on a thread of C
+: main.t4
++ module main
++
++ import lib.core.sync.thread as thread
++
++ func turn(context: ptr) -> ptr
++ uses alloc, mem:
++     var sum = 0
++     for i in 0..<300:
++         arena(65536):
++             let word = "a word " + "of a thread"
++             var copy = core.make_u8(32)
++             copy[i % 32] = 1u8
++             sum += word.len + copy[i % 32] as Int + core.arena_left() - 2147483647
++     unsafe:
++         return sum as usize as ptr
++
++ func main() -> Int
++ uses alloc, io, link, mem:
++     let nil: ptr = 0
++     unsafe:
++         let entry = turn as extern "C" fn(ptr) -> ptr
++         var a = thread.spawn(entry, nil)
++         var b = thread.spawn(entry, nil)
++         var sum = turn(nil) as usize as Int
++         sum += thread.join(a).value as usize as Int
++         sum += thread.join(b).value as usize as Int
++         return sum - 900 * 19
+% LEVEL -O0 -O2 -O3
+$ tetra build {LEVEL} -I @/. -l c main.t4 -o main
+$ main
+%
+= a function that a global keeps belongs to nobody, and the program still ends well
+: main.t4
++ module main
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ var kept: Call?
++
++ func make(n: Int) -> Call
++ uses alloc, mem:
++     return fn(x: Int) -> Int uses alloc, mem:
++         return x + n
++
++ func turn(i: Int) -> Int
++ uses alloc, mem:
++     arena(65536):
++         kept = make(i)
++         let part = make(i + 1)
++         if let v = kept:
++             return v(1) + part(1) - 2 * i - 3
++     return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<200:
++         if turn(i) != 0:
++             return 1
++     return 0
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} main.t4
+%
 = requests take linear time and need no system call
 . program arena_pace -O2
 > quiet

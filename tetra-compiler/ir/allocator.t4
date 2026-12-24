@@ -212,8 +212,9 @@ pub const ARENA_FITS: Int = 3
 pub func arena(i: Int) -> Int:
     return arena_ids[i]
 
-// Only this compiler can give a new thread its heap. A thread made by foreign code,
-// by linked objects or by assembly shares one heap with the others, behind a lock.
+// Only this compiler can give a new thread its heap. A thread made by C, by linked objects
+// or by assembly shares one heap with the others, behind a lock. C can only run a thread
+// here if it holds the address of a function of the program.
 // Without any thread one heap serves a program that only makes system calls.
 func one_heap_each() -> Bool:
     if !process_heap() || interfaces.memory() || host.large_model():
@@ -230,8 +231,9 @@ func one_heap_each() -> Bool:
             caller = ir.aux(i)
         if tag == ir.THREAD || tag == ir.SWITCH && ir.arg(i) == 2:
             threads = true
-        if tag == ir.FOREIGN || tag == ir.IMPORT || tag == ir.C_INDIRECT || tag == ir.C_ENTRY ||
-           tag == ir.ASSEMBLY || tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE ||
+        if tag == ir.IMPORT || tag == ir.C_ENTRY || tag == ir.ASSEMBLY ||
+           tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE &&
+           !sym.unit_is(sym.owner(caller), "lib.core.wire") ||
            tag == ir.SYSTEM && ir.arg(i) == -1 && !sym.unit_is(sym.owner(caller), "lib.sys.linux"):
             arena_used = false
             return false
@@ -266,8 +268,12 @@ pub func region_scope(head: Int) -> Bool:
     regional = region_mark != 0 && lifetime.region_scope(head)
     return regional
 
+// Nobody releases this environment of a function. The end of an arena takes it back.
+func captured(i: Int) -> Bool:
+    return ir.op(i) == ir.ENCLOSE && ir.aux(i) == 1
+
 pub func site(i: Int) -> Bool:
-    implicit = extended_id != 0 && lifetime.extended(i)
+    implicit = extended_id != 0 && (lifetime.extended(i) || arena_used && captured(i))
     // The function that owns internal bytes can live longer than a region.
     lasting = arena_used && ir.op(i) == ir.NEW && i + 1 < ir.pc() &&
         ir.arg(i + 1) == ir.INTERNAL_BYTES &&
@@ -406,6 +412,7 @@ uses io:
         released = true
         dynamic = interfaces.memory()
     var scoped = false
+    var captures = false
     var i: Int = 0
     while i < ir.pc():
         let tag = ir.op(i)
@@ -414,6 +421,7 @@ uses io:
             nested = nested || lifetime.region_scope(i)
         if !extended && !scoped && lifetime.extended(i):
             extended = true
+        captures = captures || captured(i)
         // A raw pointer can escape every frame. Its allocation belongs to
         // the outer process scope unless a narrower scope pops it first.
         if tag == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES &&
@@ -474,6 +482,7 @@ uses io:
         i += 1
     // Execution records require aligned payloads even without an explicit
     // drop. The generic bump allocator guarantees only word alignment.
+    extended = extended || captures && arena_used
     if extended && host.standalone_linux() && !host.legacy():
         pooled = true
         released = true
