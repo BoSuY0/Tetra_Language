@@ -57,6 +57,7 @@ if ! current; then
     mkdir -p "$link"
     # The sums come last, so an interrupted copy does not count as a core.
     for name in verify listing sums; do
+      ! cmp -s -- "$work/$name" "$link/$name" || continue
       cp -- "$work/$name" "$link/$name.$$"
       mv -fT -- "$link/$name.$$" "$link/$name"
     done

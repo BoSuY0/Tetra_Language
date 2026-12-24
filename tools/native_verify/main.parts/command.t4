@@ -55,6 +55,8 @@ uses io:
         options.drop_pass = true
     else if s.is(id, "--trial"):
         options.trial = true
+    else if s.is(id, "--fault"):
+        options.fault = true
     else if s.is(id, "--no-record"):
         options.untraced = true
     else if s.is(id, "--graph-inputs"):

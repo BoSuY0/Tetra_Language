@@ -747,7 +747,7 @@ uses io:
         why = s.join(numbered("wrote ", ((used_disk - used_copies) / 1024i64) as Int, ""),
             " MiB to the disk; its limit is ", decimal(allowed as i64))
         why = cat(why, " MiB")
-    if code == PASSED && kinds[row] != GO && !has_field(row, "live"):
+    if code == PASSED && kinds[row] != GO && !has_field(row, "live") && !options.fault:
         record_pass(row)
     if code == PASSED && !has_field(row, "keep"):
         remove_tree(-100, work, 0)

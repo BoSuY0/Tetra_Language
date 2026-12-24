@@ -88,12 +88,14 @@ T 0 test(s) reach it directly
 . checkout
 : session
 + . ./setup.sh
-+ $verify mutate unit/suite.t4 small --max-mutants=20
-+ echo "status $?"
++ $verify mutate unit/suite.t4 small --max-mutants=20 | tee first
++ echo "status ${PIPESTATUS[0]}"
++ $verify mutate unit/suite.t4 small --max-mutants=20 | cmp - first && echo "the same again"
 $ /usr/bin/bash session {verify} {dir} @/.
 > noticed  unit/suite.t4
 > MISSED   unit/suite.t4
 > status 1
+> the same again
 = a passing run can try faults in its changed lines
 . checkout
 : session

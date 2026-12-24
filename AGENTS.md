@@ -10,6 +10,11 @@
   `bash scripts/dev/bootstrap.sh` only when compiler or CLI Go sources changed.
 - Never run concurrent agents in the same checkout; use a separate `git worktree` from the start
   for parallel work, and run tasks touching overlapping core packages sequentially.
+- The SSD of this computer wears out, and `tetra build` syncs every output to it. Put programs,
+  logs and test data of the Tetra tools that you delete afterwards into a new directory from
+  `mktemp -d /dev/shm/tetra-XXXXXXXX`, at most 2 GB, and remove it at the end. Run tests through
+  `scripts/dev/verify` and rebuild with `scripts/dev/bootstrap.sh`: both already do this. The
+  disk is only for results to keep and for tests of a real file system.
 
 ## Search and navigation
 

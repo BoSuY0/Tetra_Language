@@ -21,16 +21,21 @@ running the unpacked Tetra compiler. It builds stage 1 from source. Stages 2 and
 use `--bundle-toolchain` to include the standard library, templates and runtime providers.
 The compiler processes have an empty `PATH`. The script checks the static ELF images,
 compares stages 2 and 3 byte for byte, runs a compiled program and runs a native test.
-Only then does it replace `./tetra` and `./t` with identical copies. A missing or corrupt
-seed stops the build. It never selects the old launchers or Go as a fallback.
+Only then does it replace `./tetra` and `./t` with identical copies. A launcher that already has
+these bytes stays as it is. A missing or corrupt seed stops the build. It never selects the old
+launchers or Go as a fallback.
+
+The compiler syncs every output, so files that live for seconds would still wear out an SSD. The
+script therefore builds in `/dev/shm` and uses `.cache/` only without enough memory. Do the same
+with programs of your own that you delete afterwards, and remove their directory at the end.
 
 To rebuild from an existing trusted native compiler without changing the launchers:
 
 ```sh
-mkdir -p .cache
-work=$(mktemp -d "$PWD/.cache/native-XXXXXXXX")
+work=$(mktemp -d /dev/shm/tetra-native-XXXXXXXX)
 TETRA_STAGE0="$PWD/tetra" bash scripts/dev/bootstrap.sh --self-host -o "$work/tetra"
 cmp ./tetra "$work/tetra"
+rm -r "$work"
 ```
 
 Compare binaries built from the same sources and assets, without optional UPX packing.
@@ -271,8 +276,7 @@ seed and its checksum file from a trusted copy before the next default rebuild.
 Builds can replace unchanged outputs they generated. Use a fresh directory for these examples.
 
 ```sh
-mkdir -p .cache
-work=$(mktemp -d "$PWD/.cache/native-XXXXXXXX")
+work=$(mktemp -d /dev/shm/tetra-native-XXXXXXXX)
 bash scripts/dev/bootstrap.sh --self-host -o "$work/tetra"
 "$work/tetra" check -I . tetra-compiler
 "$work/tetra" prove examples/cli/contracts/main.t4

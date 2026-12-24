@@ -103,6 +103,9 @@ const UNTOUCHED: Int = 3
 func trial(tests0: Int, log: Int, row: Int) -> Int
 uses io:
     begin_nested("run")
+    // A pass with a fault proves nothing. Recorded, it would hide the fault from the next trial.
+    if row >= 0:
+        option("--fault")
     if row >= 0 && part_of_compiler(row):
         option("--trial")
     option("--jsonl")

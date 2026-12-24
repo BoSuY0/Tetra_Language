@@ -27,6 +27,8 @@ struct Options:
     drop_pass: Bool
     // The compiler of this image is needed once.
     trial: Bool
+    // A pass on this image proves nothing for later runs.
+    fault: Bool
     untraced: Bool
     graph: Bool
     mutate: Bool
