@@ -1,5 +1,8 @@
 # Tetra Surface Production Platform
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: planned scoped production contract.
 
 This document defines the final Surface production claim target:
@@ -158,7 +161,7 @@ The first claim gate is `tetra.surface.prod-claim.v1`, validated by
 
 The command is:
 
-`go run -buildvcs=false ./tools/cmd/repo validate-surface-prod-claim --report <report>`
+`validate-surface-prod-claim --report <report>`
 
 The release-script wrapper is:
 

@@ -201,8 +201,8 @@ uses io, link:
         var run = t.command(exe)
         t.require(t.run(run, 42) == 0 && t.err() == 0, "Surface intrinsic result")
 
-    // The native emitter supports this PE route. Do not require a Go
-    // backend's missing-adapter error. Parse, but do not execute, the PE.
+    // The native emitter supports this PE route. Do not require a
+    // missing-adapter error. Parse, but do not execute, the PE.
     let input = "examples/cli/memory/islands/islands_hello.tetra"
     let path = build("windows", input, "windows-x64")
     var b = wire.allocate(4194304)

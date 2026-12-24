@@ -208,7 +208,7 @@ uses io:
         return READ
     if starts(file, "tetra-compiler/") && needs_compiler(row) && !ends(file, ".md"):
         return COMPILER
-    if reach_known || kinds[row] == GO:
+    if reach_known:
         return NONE
     return UNKNOWN
 
@@ -238,7 +238,7 @@ uses io:
         refuse("--affected needs a Git checkout or --base", 0)
     var unknown = 0
     for row in 0..<tests:
-        if !runnable(row) || in_group(row, lit("go-tests")):
+        if !runnable(row):
             continue
         var level = NONE
         var through = false

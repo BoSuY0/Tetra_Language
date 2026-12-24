@@ -43,7 +43,7 @@ must reject unsupported schemas instead of accepting unknown shape drift.
 ## Manifest
 
 Generated manifest changes must be regenerated from the same branch state and
-validated with `tools/internal/repocmd/validate-manifest`. Breaking manifest changes require
+validated with `validate-manifest`. Breaking manifest changes require
 release notes and migration instructions for downstream tooling.
 
 ## API Diff

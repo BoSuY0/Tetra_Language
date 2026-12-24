@@ -36,5 +36,5 @@ dispatch, witness tables, trait objects, captured closures, full first-class
 function values, distributed actors, native UI runtime widgets, or full v1.0
 language guarantees.
 
-Use `compiler/features.go`, `docs/generated/manifest.json`, and
+Use `tetra features`, `docs/generated/manifest.json`, and
 `docs/spec/core/current_supported_surface.md` as the release-truth alignment points.

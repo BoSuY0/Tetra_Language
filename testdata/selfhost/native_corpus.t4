@@ -92,7 +92,7 @@ func load_ledger() -> Int
 uses io:
     ledger = w.allocate(500000)
     let n = files.read(-100, w.text_view("tetra-compiler/MIGRATION.md"), ledger)
-    let pin = "9a3cf10186e486fd8d52dca374078e776b4e0c59bf7ffc5b36f54706bf0e5d7f"
+    let pin = "441545cf916dace4f50e81cbfdcf3c159c561dcc1794d52e42558dfaacc86bfb"
     t.require(n > 0 && s.is(content.hash(w.view(ledger, 0, n)), pin), "unreviewed ledger")
     var lane = 0
     var group = false
@@ -142,7 +142,7 @@ uses io:
         used += count
         start = i + 1
     w.close(raw)
-    let pin = "37677889c899551044c43b845d6b50d95b0f5f8f44bc3814b11c8555e851f091"
+    let pin = "b8002a1838b3e6b47d73733fc43a4d31055ef15b17ae22c3f829ddce082af350"
     t.require(start == bytes && s.is(content.hash(w.view(doc.body, 0, used)), pin) &&
         json.parse(doc, used) == 0, "wrong native input corpus")
     return doc

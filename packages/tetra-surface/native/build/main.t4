@@ -1,0 +1,418 @@
+// Rebuilds the native objects of the Surface package from a recipe of pinned tools,
+// sources and commands. README.md of the package describes the recipe language.
+module main
+
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import elf
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const LIMIT: Int = 33554432
+var names: [64]Int
+var values: [64]Int
+var variables: Int
+var words: [128]Int
+var count: Int
+var check: Bool
+var changed: Bool
+var line: Int
+var buffer: wire.Buffer
+
+func require(ok: Bool, why: borrow String, what: Int) -> Int
+uses io:
+    if ok:
+        return 0
+    let mark = bin.pos()
+    bin.raw("line ")
+    bin.number(line)
+    bin.raw(": ")
+    bin.raw(why)
+    str.emit(what)
+    return host.failure("native recipe ", str.text(str.capture(mark)))
+
+func assign(name: Int, value: Int) -> Int
+uses io:
+    for i in 0..<variables:
+        if names[i] == name:
+            values[i] = value
+            return 0
+    require(variables < names.len, "too many variables: ", name)
+    names[variables] = name
+    values[variables] = value
+    variables += 1
+    return 0
+
+func lookup(name: Int) -> Int
+uses io:
+    for i in 0..<variables:
+        if names[i] == name:
+            return values[i]
+    return require(false, "unknown variable ", name)
+
+func letter(c: Int) -> Bool:
+    return c == 95 || (c >= 97 && c <= 122)
+
+// Replace $name by its value. Values are not expanded a second time.
+func expand(text: wire.View) -> Int
+uses io:
+    let mark = bin.pos()
+    var i = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        i += 1
+        if c != 36:
+            bin.byte0(c)
+            continue
+        let first = i
+        while i < text.len && letter(wire.view_byte(text, i)):
+            i += 1
+        str.emit(lookup(str.intern(paths.slice(text, first, i))))
+    return str.capture(mark)
+
+func add(word: Int) -> Int
+uses io:
+    require(count < words.len, "too many words", 0)
+    words[count] = word
+    count += 1
+    return 0
+
+func split(text: wire.View) -> Int
+uses io:
+    var i = 0
+    while i < text.len:
+        while i < text.len && wire.view_byte(text, i) == 32:
+            i += 1
+        let first = i
+        while i < text.len && wire.view_byte(text, i) != 32:
+            i += 1
+        if i > first:
+            add(str.intern(paths.slice(text, first, i)))
+    return 0
+
+func load(path: Int) -> Int
+uses io:
+    let n = files.read(-100, str.text(path), buffer)
+    require(n >= 0, "cannot read ", path)
+    return n
+
+func save(path: Int, data: wire.View) -> Int
+uses io:
+    let folder = files.directory(-100, str.text(paths.parent(path)), false)
+    require(folder >= 0, "cannot open the folder of ", path)
+    let leaf = str.terminated(paths.leaf(path))
+    if paths.kind(path) == 0:
+        files.create_mode(folder, leaf, data, 420)
+    else:
+        files.replace(folder, leaf, data, 420)
+    files.close(folder)
+    return 0
+
+func command(first: Int) -> proc.Command
+uses io:
+    var cmd = proc.command("/usr/bin/env")
+    for setting in ["LC_ALL=C", "SOURCE_DATE_EPOCH=0", "ZERO_AR_DATE=1"]:
+        proc.arg(cmd, setting)
+    for i in first..<count:
+        proc.arg_view(cmd, str.text(words[i]))
+    require(cmd.status == 0, "invalid command ", words[first])
+    return cmd
+
+func collect(first: Int) -> Int
+uses io, link:
+    var cmd = command(first)
+    var errors = wire.allocate(1048576)
+    let run = capture.output(cmd, buffer, errors, 60000)
+    require(run.status == 0 && run.exit.status == 0 && run.exit.signal == 0 &&
+        run.exit.code == 0, "failed command ", words[first])
+    proc.close_command(cmd)
+    wire.close(errors)
+    let text = wire.view(buffer, 0, run.stdout_len)
+    let mark = bin.pos()
+    for i in 0..<text.len:
+        var c = wire.view_byte(text, i)
+        if c == 10:
+            c = 32
+        bin.byte0(c)
+    return str.capture(mark)
+
+func run() -> Int
+uses io, link:
+    var cmd = command(1)
+    var child = proc.spawn(cmd, 0)
+    require(child.status == 0, "cannot start ", words[1])
+    let status = proc.wait(child)
+    proc.close_command(cmd)
+    require(status.status == 0 && status.signal == 0 && status.code == 0,
+        "failed command ", words[1])
+    return 0
+
+func tool(text: wire.View) -> Int
+uses io, link:
+    var at = 0
+    while at < text.len && wire.view_byte(text, at) != 58:
+        at += 1
+    require(at + 2 < text.len, "expected NAME: VERSION", 0)
+    count = 0
+    add(str.literal("tool"))
+    add(str.intern(paths.slice(text, 0, at)))
+    add(str.literal("--version"))
+    let output = str.text(collect(1))
+    let want = paths.slice(text, at + 2, text.len)
+    let long0 = output.len > want.len && wire.view_byte(output, want.len) == 32
+    if !long0 || bin.compare(paths.slice(output, 0, want.len), want) != 0:
+        return require(false, "need another version of ", words[1])
+    count = 0
+    return 0
+
+func hex(n: Int) -> Int:
+    let digits = "0123456789abcdef"
+    bin.byte0(digits[n / 16] as Int)
+    return bin.byte0(digits[n % 16] as Int)
+
+// Write SPIR-V as an array of 32-bit words.
+func shader() -> Int
+uses io:
+    let size = load(words[1])
+    require(size % 4 == 0, "unaligned SPIR-V: ", words[1])
+    let mark = bin.pos()
+    bin.raw("// Generated by packages/tetra-surface/native/build.sh. Do not edit.\n")
+    bin.raw("#include <stdint.h>\nstatic const uint32_t tetra_vulkan_probe_spv[] = {\n")
+    for i in 0..<(size / 4):
+        if i % 7 == 0:
+            bin.raw("   ")
+        bin.raw(" 0x")
+        for j in 0..<4:
+            hex(wire.byte_at(buffer, i * 4 + 3 - j))
+        bin.raw("u,")
+        if i % 7 == 6 || i * 4 + 4 == size:
+            bin.byte0(10)
+    bin.raw("};\n")
+    save(words[2], bin.tail(mark))
+    return bin.rewind(mark)
+
+// Embed one font pack: ID, name, path, SHA-256 and size come from the recipe.
+func font(mark: Int) -> Int
+uses io:
+    let size = load(words[3])
+    let digest = content.hash(wire.view(buffer, 0, size))
+    require(digest == words[4], "wrong SHA-256 of ", words[3])
+    bin.raw("// pack=")
+    str.emit(words[1])
+    bin.raw(" name=")
+    str.emit(words[2])
+    bin.raw(" path=")
+    str.emit(words[3])
+    bin.raw(" sha256=")
+    str.emit(digest)
+    bin.raw(" bytes=")
+    bin.number(size)
+    bin.raw("\nstatic const uint8_t tetra_surface_v2_builtin_font_")
+    str.emit(words[1])
+    bin.raw("[")
+    bin.number(size)
+    bin.raw("] = {\n")
+    for i in 0..<size:
+        if i % 12 == 0:
+            bin.raw("    ")
+        bin.raw("0x")
+        hex(wire.byte_at(buffer, i))
+        bin.byte0(44)
+        if i % 12 == 11 || i + 1 == size:
+            bin.byte0(10)
+    bin.raw("};\nenum { TETRA_SURFACE_V2_BUILTIN_FONT_")
+    str.emit(words[1])
+    bin.raw("_LEN = ")
+    bin.number(size)
+    bin.raw(" };\n")
+    return mark
+
+// Publish a result, or compare it with the file in the package.
+func install() -> Int
+uses io:
+    let made = content.file(words[1])
+    if paths.kind(words[2]) != 0 && content.file(words[2]).hash == made.hash:
+        return report("same ")
+    changed = true
+    if check:
+        return report("different ")
+    let size = load(words[1])
+    save(words[2], wire.view(buffer, 0, size))
+    return report("updated ")
+
+func report(state: borrow String) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw(state)
+    str.emit(words[2])
+    bin.byte0(10)
+    stream.write(1, bin.tail(mark))
+    return bin.rewind(mark)
+
+func object() -> Int
+uses io:
+    let mark = bin.pos()
+    bin.byte0(32)
+    for i in 3..<count:
+        str.emit(words[i])
+        bin.byte0(32)
+    let public0 = str.capture(mark)
+    let size = load(words[1])
+    save(words[2], elf.canonical(buffer, size, public0, count - 3))
+    return 0
+
+func apply() -> Int
+uses io, link:
+    let verb = words[0]
+    if str.is(verb, "run"):
+        return run()
+    if str.is(verb, "flags"):
+        return assign(words[1], collect(2))
+    if str.is(verb, "pin"):
+        return require(count == 3 && content.file(words[1]).hash == words[2],
+            "wrong SHA-256 of ", words[1])
+    if str.is(verb, "copy"):
+        let size = load(words[1])
+        return save(words[2], wire.view(buffer, 0, size))
+    if str.is(verb, "shader"):
+        return shader()
+    if str.is(verb, "canonical"):
+        return object()
+    if str.is(verb, "install"):
+        return install()
+    return require(false, "unknown step ", verb)
+
+var fonts: Int
+var fonts_path: Int
+
+// One logical line: continuation lines are indented. A leading | keeps one argument whole.
+func step(text: wire.View, first: Bool) -> Int
+uses io, link:
+    if !first:
+        if text.len > 6 && wire.view_byte(text, 4) == 124:
+            return add(expand(paths.slice(text, 6, text.len)))
+        return split(str.text(expand(text)))
+    count = 0
+    return split(str.text(expand(text)))
+
+func finish() -> Int
+uses io, link:
+    if count == 0:
+        return 0
+    if str.is(words[0], "font"):
+        font(fonts)
+    else:
+        apply()
+    count = 0
+    return 0
+
+func starts(text: wire.View, word: borrow String) -> Bool:
+    return text.len >= word.len &&
+        bin.compare(paths.slice(text, 0, word.len), wire.text_view(word)) == 0
+
+// Run the lines up to `done` once for every value.
+func each(recipe: wire.View, text: wire.View, first: Int, last: Int) -> Int
+uses io, link:
+    count = 0
+    split(str.text(expand(text)))
+    let total = count
+    let mark = line
+    var items = wire.allocate(words.len * 4)
+    for i in 0..<total:
+        wire.put_u32be(items, i * 4, words[i] as u32)
+    var stop = first
+    while stop < last && !starts(paths.slice(recipe, stop, last), "\ndone\n"):
+        stop += 1
+    require(total > 2 && stop < last, "expected each NAME VALUES and done", 0)
+    for i in 2..<total:
+        line = mark
+        assign(wire.u32be_at(items, 4) as Int, wire.u32be_at(items, i * 4) as Int)
+        count = 0
+        block(recipe, first, stop + 1)
+    wire.close(items)
+    line += 1
+    return stop + 6
+
+func block(recipe: wire.View, first: Int, last: Int) -> Int
+uses io, link:
+    var at = first
+    while at < last:
+        var end = at
+        while end < last && wire.view_byte(recipe, end) != 10:
+            end += 1
+        var text = paths.slice(recipe, at, end)
+        at = end + 1
+        line += 1
+        if starts(text, "set ") || starts(text, "each "):
+            let start = bin.pos()
+            bin.append(text)
+            while at + 4 < last && wire.view_byte(recipe, at) == 32:
+                at += 3
+                while wire.view_byte(recipe, at) != 10:
+                    bin.byte0(wire.view_byte(recipe, at))
+                    at += 1
+                at += 1
+                line += 1
+            text = str.text(str.capture(start))
+        if text.len == 0 || wire.view_byte(text, 0) == 35:
+            continue
+        if wire.view_byte(text, 0) == 32:
+            step(text, false)
+            continue
+        finish()
+        if starts(text, "tool "):
+            tool(str.text(expand(paths.slice(text, 5, text.len))))
+        else if starts(text, "set "):
+            var space = 4
+            while space < text.len && wire.view_byte(text, space) != 32:
+                space += 1
+            assign(str.intern(paths.slice(text, 4, space)),
+                expand(paths.slice(text, space + 1, text.len)))
+        else if starts(text, "each "):
+            at = each(recipe, text, at, last)
+        else if starts(text, "header "):
+            fonts = bin.pos()
+            bin.raw("// Generated by packages/tetra-surface/native/build.sh. Do not edit.\n")
+            bin.raw("#ifndef TETRA_SURFACE_V2_BUILTIN_FONTS_H\n")
+            bin.raw("#define TETRA_SURFACE_V2_BUILTIN_FONTS_H\n")
+            fonts_path = expand(paths.slice(text, 7, text.len))
+        else if starts(text, "end"):
+            bin.raw("#endif\n")
+            save(fonts_path, bin.tail(fonts))
+            bin.rewind(fonts)
+        else:
+            step(text, true)
+    return finish()
+
+func main() -> Int
+uses io, link:
+    str.start()
+    buffer = wire.allocate(LIMIT)
+    let end = host.read_args()
+    var at = host.next_arg(0)
+    if at >= end:
+        return host.usage_error("surface-native RECIPE [--check] NAME=VALUE...")
+    let recipe = str.intern(host.argument_view(at))
+    at = host.next_arg(at)
+    while at < end:
+        let text = host.argument_view(at)
+        if host.argument(at, "--check"):
+            check = true
+        else:
+            var equal = 0
+            while equal < text.len && wire.view_byte(text, equal) != 61:
+                equal += 1
+            assign(str.intern(paths.slice(text, 0, equal)),
+                str.intern(paths.slice(text, equal + 1, text.len)))
+        at = host.next_arg(at)
+    let source = str.text(paths.read(recipe))
+    block(source, 0, source.len)
+    if check && changed:
+        return 1
+    return 0

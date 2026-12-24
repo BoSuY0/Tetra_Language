@@ -6,11 +6,7 @@ template_path=""
 
 current_release_version() {
   local version=""
-  local version_file="compiler/driver/version/version.go"
-  if [[ -f "$version_file" ]]; then
-    version="$(sed -nE 's/^const CompilerVersion = "([^"]+)"/\1/p' "$version_file" | head -n 1)"
-  fi
-  if [[ -z "$version" && -x ./tetra ]]; then
+  if [[ -x ./tetra ]]; then
     version="$(./tetra version 2>/dev/null || true)"
   fi
   if [[ -z "$version" ]]; then
@@ -112,14 +108,9 @@ Decision: <approved for @RELEASE_VERSION@ release | blocked>
 
 ## Evidence Commands
 
-- `go run ./tools/cmd/repo verify-docs
-  --manifest docs/generated/manifest.json`: <pass/fail, date, log path>
-- `go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem'
-  -count=1`: <pass/fail, date, log path>
-- `go test ./compiler/... -run 'Privacy|Consent|Budget|Effect'
-  -count=1`: <pass/fail, date, log path>
-- `go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust'
-  -count=1`: <pass/fail, date, log path>
+- `bash scripts/dev/verify run documentation manifest --fresh`: <pass/fail, date, log path>
+- `bash scripts/dev/verify run group:quick group:core group:native-ci --fresh`:
+  <pass/fail, date, log path>
 - `bash scripts/release/wasi-smoke.sh --report <path>`: <pass/fail, date, log path>
 - `bash scripts/release/web-smoke.sh --report <path>`: <pass/fail, date, log path>
 
@@ -201,13 +192,9 @@ require_passing_evidence_regex() {
 }
 
 require_passing_evidence_command \
-  'go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json'
+  'bash scripts/dev/verify run documentation manifest --fresh'
 require_passing_evidence_command \
-  "go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1"
-require_passing_evidence_command \
-  "go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1"
-require_passing_evidence_command \
-  "go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1"
+  'bash scripts/dev/verify run group:quick group:core group:native-ci --fresh'
 require_passing_evidence_regex \
   '^- `bash scripts/release/wasi-smoke\.sh --report ([^`<>[:space:]]+|<path>)`: pass$' \
   'bash scripts/release/wasi-smoke.sh --report PATH'

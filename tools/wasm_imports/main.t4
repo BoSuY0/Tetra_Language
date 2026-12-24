@@ -1,0 +1,143 @@
+// Check that WebAssembly programs import only the functions of their host.
+// Usage: wasm_imports wasi|web FILE...
+module main
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+const WASI: String = "wasi_snapshot_preview1"
+const WEB: String = "tetra_web_v0.4.0"
+const SURFACE: String = "tetra_surface_host_v1"
+const FRAME: String = " open close begin_frame present_rgba now_ms request_redraw "
+const POINTER: String = " poll_event_x poll_event_y poll_event_button "
+const INPUT: String = " poll_event_kind poll_event_into "
+const TEXT: String = " poll_event_text_len poll_event_text_into poll_composition_into "
+const CLIPBOARD: String = " clipboard_write_text clipboard_read_text_into "
+
+var wasi: Bool
+var file: Int
+var at: Int
+
+func bad(why: borrow String) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(file)
+    bin.raw(": ")
+    bin.raw(why)
+    return host.failure("invalid WebAssembly program: ", bin.tail(mark))
+
+func byte(v: w.View, end: Int) -> Int
+uses io:
+    if at >= end:
+        return bad("it ends too early")
+    at += 1
+    return w.view_byte(v, at - 1)
+
+// An unsigned LEB128 number of 32 bits. Sizes above 2^31 cannot be real.
+func number(v: w.View, end: Int) -> Int
+uses io:
+    var n = 0i64
+    var scale = 1i64
+    for i in 0..<5:
+        let b = byte(v, end)
+        n += (b % 128) as i64 * scale
+        if b < 128:
+            if n > 2147483647i64:
+                return bad("a number is too large")
+            return n as Int
+        scale *= 128i64
+    return bad("a number is too long")
+
+func name(v: w.View, end: Int) -> w.View
+uses io:
+    let n = number(v, end)
+    if n > end - at:
+        bad("a name leaves its section")
+    at += n
+    return paths.slice(v, at - n, at)
+
+func listed(names: borrow String, id: w.View) -> Bool
+uses io:
+    let list = w.text_view(names)
+    for i in 0..<(list.len - id.len - 1):
+        if w.view_byte(list, i) == 32 && w.view_byte(list, i + id.len + 1) == 32 &&
+           bin.compare(paths.slice(list, i + 1, i + id.len + 1), id) == 0:
+            return true
+    return false
+
+func allowed(owner: w.View, id: w.View) -> Bool
+uses io:
+    if wasi:
+        return files.equal(owner, WASI) &&
+            (files.equal(id, "fd_write") || files.equal(id, "proc_exit"))
+    if files.equal(owner, WEB):
+        return files.equal(id, "console_log") || files.equal(id, "panic")
+    if !files.equal(owner, SURFACE):
+        return false
+    let prefix = "__tetra_surface_"
+    if id.len <= prefix.len || !files.equal(paths.slice(id, 0, prefix.len), prefix):
+        return false
+    let call = paths.slice(id, prefix.len, id.len)
+    return listed(FRAME, call) || listed(POINTER, call) || listed(INPUT, call) ||
+        listed(TEXT, call) || listed(CLIPBOARD, call)
+
+func check_imports(v: w.View, end: Int) -> Int
+uses io:
+    let count = number(v, end)
+    for i in 0..<count:
+        let owner = name(v, end)
+        let id = name(v, end)
+        if byte(v, end) != 0:
+            return bad("only functions may be imported")
+        number(v, end)
+        if !allowed(owner, id):
+            let mark = bin.pos()
+            bin.append(owner)
+            bin.byte0(46)
+            bin.append(id)
+            return host.failure("disallowed import: ", bin.tail(mark))
+    if at != end:
+        return bad("the import section has trailing bytes")
+    return count
+
+func check() -> Int
+uses io:
+    let v = s.text(paths.read(paths.absolute(file)))
+    let head = w.text_view("\x00asm\x01\x00\x00\x00")
+    if v.len < 8 || bin.compare(paths.slice(v, 0, 8), head) != 0:
+        return bad("wrong header")
+    at = 8
+    var seen = false
+    while at < v.len:
+        let section = byte(v, v.len)
+        let size = number(v, v.len)
+        if size > v.len - at:
+            return bad("a section leaves the file")
+        let end = at + size
+        if section == 2:
+            if seen:
+                return bad("two import sections")
+            seen = true
+            check_imports(v, end)
+        at = end
+    return 0
+
+func main() -> Int
+uses io:
+    s.start()
+    let end = host.read_args()
+    let target = host.next_arg(0)
+    var next = host.next_arg(target)
+    wasi = target < end && host.argument(target, "wasi")
+    if next >= end || !wasi && !host.argument(target, "web"):
+        return host.usage_error("wasm_imports wasi|web FILE...")
+    while next < end:
+        file = s.intern(host.argument_view(next))
+        check()
+        next = host.next_arg(next)
+    print("PASS only imports of the host\n")
+    return 0

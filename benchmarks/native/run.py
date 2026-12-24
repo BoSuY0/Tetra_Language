@@ -134,13 +134,8 @@ def build(directory, cpu, cases, matrix_peers=False):
         ])
     if matrix_peers:
         cxx, zig = os.environ.get("CXX", "clang++"), os.environ.get("ZIG", "zig")
-        go = os.environ.get("GO", "go")
-        for name in ("tetra-default", "cpp", "zig", "go"):
+        for name in ("tetra-default", "cpp", "zig"):
             outputs[name] = directory / name
-        for key in ("GOCACHE", "GOTMPDIR"):
-            folder = directory / key.lower()
-            folder.mkdir(mode=0o700)
-            env[key] = str(folder)
         env["ZIG_GLOBAL_CACHE_DIR"] = str(directory / "zig-global")
         env["ZIG_LOCAL_CACHE_DIR"] = str(directory / "zig-local")
         commands.extend([
@@ -150,8 +145,6 @@ def build(directory, cpu, cases, matrix_peers=False):
              "-o", str(outputs["cpp"]), str(SOURCE / "matrix.cpp")],
             [zig, "build-exe", "-O", "ReleaseFast", "-mcpu=baseline",
              f"-femit-bin={outputs['zig']}", str(SOURCE / "matrix.zig")],
-            [go, "build", "-p=4", "-o", str(outputs["go"]),
-             str(SOURCE / "go_matrix" / "main_linux.go")],
         ])
     for command in commands:
         result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
@@ -167,7 +160,6 @@ def build(directory, cpu, cases, matrix_peers=False):
     if matrix_peers:
         versions["cpp"] = subprocess.check_output([cxx, "--version"], text=True).splitlines()[0]
         versions["zig"] = subprocess.check_output([zig, "version"], text=True).strip()
-        versions["go"] = subprocess.check_output([go, "version"], env=env, text=True).strip()
     return outputs, versions
 
 
@@ -462,7 +454,7 @@ def main():
                         help="wall seconds per sample (default 300, or 900 for async_tasks)")
     parser.add_argument("--quick", action="store_true", help="check parity without reporting speed")
     parser.add_argument("--matrix-peers", action="store_true",
-                        help="also check default Tetra, C++, Zig and Go on the matrix case")
+                        help="also check default Tetra, C++ and Zig on the matrix case")
     parser.add_argument("--json", type=Path, help="write separate machine-readable results")
     options = parser.parse_args()
     cases = options.cases or list(CASES)

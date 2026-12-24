@@ -306,7 +306,7 @@ uses io:
     if release && (!s.is(kind, "full cold") || run_status(run0) != 0):
         refuse("a release needs a cold run in which every test passed", run0)
     if release && left_out(run0):
-        refuse("the run left out tests of a higher tier; a release needs --tier=normal", run0)
+        refuse("the run left out tests of a higher tier; a release needs every test", run0)
     let wanted = image_of(run0)
     open_slot()
     if ref != 0:

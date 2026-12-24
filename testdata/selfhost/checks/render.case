@@ -148,7 +148,7 @@ m app.json vulkan.json
 # The seed finds the headers of the processor renderer above its own directory.
 $ /usr/bin/mkdir host
 $ /usr/bin/cp {seed} host/seed
-$ /usr/bin/ln -s @/compiler host/compiler
+$ /usr/bin/ln -s @/assets host/assets
 % MODE spirv cpu
 . materialized host/seed seed-{MODE} --target linux-x64 --render={MODE} app.tdx
 . materialized tetra app-{MODE} --target linux-x64 --render={MODE} app.tdx

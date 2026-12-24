@@ -1,5 +1,0 @@
-{
-  "schema": "tetra.verify.rules.v1",
-  "run": ["N1", "N3"],
-  "full": []
-}

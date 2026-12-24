@@ -1,4 +1,4 @@
-"""Prove the Linux native bootstrap and CLI work in an offline, Go-free filesystem."""
+"""Prove the Linux native bootstrap and CLI work in an offline, empty filesystem."""
 
 import argparse
 import hashlib
@@ -51,7 +51,7 @@ def stage(root):
         path = Path(name)
         require(path.suffix in allowed and not path.is_absolute() and ".." not in path.parts, path)
         inputs.add(path)
-    for line in (ROOT / "cli/internal/cmd/smoke.list").read_text().splitlines():
+    for line in (ROOT / "assets/compiler/smoke.list").read_text().splitlines():
         if line.startswith(" "):
             path = Path(line.strip())
             require(path.suffix in (".t4", ".tetra"), path)
@@ -72,7 +72,7 @@ def stage(root):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, dest)
         dest.chmod(0o600)
-    print(f"Staged {len(inputs)} non-executable inputs. No Go files or SDK.", flush=True)
+    print(f"Staged {len(inputs)} non-executable inputs.", flush=True)
 
 
 def shell_tools():
@@ -176,7 +176,6 @@ def install(box, root, project, expected):
 
 def reject_bad_install(box, root, digest):
     box.run(*BOOT, "--self-host", "-o", "t", fail=b"new output file")
-    box.run(*BOOT, "--reference-check", "./t", fail=b"Expected a Go CLI")
     seed = root / SEED
     packed = seed.read_bytes()
     seed.write_bytes(packed[:-1])
@@ -395,7 +394,7 @@ def standalone(root):
     projects(run, project)
     # Corrupt a catalogued input, then the lookup table. Neither may be used.
     data = bytearray((isolated / "t").read_bytes())
-    metadata = (root / "compiler/driver/feature_catalog.json").read_bytes()
+    metadata = (root / "assets/compiler/features.json").read_bytes()
     position = data.rindex(metadata)
     data[position] ^= 1
     (isolated / "t").write_bytes(data)
@@ -430,7 +429,7 @@ def main():
         editor(box)
         count = standalone(root)
         reject_bad_install(box, root, digest)
-        print(f"Passed {count + box.calls} Go-free invocations. Native SHA-256: {digest}")
+        print(f"Passed {count + box.calls} isolated invocations. Native SHA-256: {digest}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,286 @@
+// Rewrites a partially linked ELF64 x86-64 object into a form that depends only on its
+// content: private symbols become local, symbols are sorted, sections are packed.
+module elf
+
+import driver.spelling as str
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+const SYMBOLS: Int = 65536
+const SECTIONS: Int = 4096
+
+var input: wire.Buffer
+var result: wire.Buffer
+var used: Int
+var table: Int
+var sections: Int
+var symtab: Int
+var symbols: Int
+var strings: Int
+var strings_size: Int
+var localized: [65536]Bool
+var order: [65536]Int
+var remap: [65536]Int
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(why)
+    return 0
+
+func number(at: Int, bytes: Int) -> Int
+uses io:
+    require(at >= 0 && wire.fits(input, at, bytes), "native object: offset is out of bounds")
+    if bytes == 8:
+        require(number(at + 4, 4) == 0, "native object: value is too large")
+        return number(at, 4)
+    var n = 0
+    for i in 0..<bytes:
+        n = n * 256 + wire.byte_at(input, at + bytes - 1 - i)
+    require(n >= 0, "native object: value is too large")
+    return n
+
+func store(at: Int, value: Int, bytes: Int) -> Int:
+    var n = value
+    for i in 0..<bytes:
+        wire.put_byte(input, at + i, (n & 255) as u8)
+        n = n >> 8
+    return 0
+
+func head(section: Int) -> Int:
+    return table + section * 64
+
+func kind(section: Int) -> Int
+uses io:
+    return number(head(section) + 4, 4)
+
+func offset(section: Int) -> Int
+uses io:
+    return number(head(section) + 24, 8)
+
+func size(section: Int) -> Int
+uses io:
+    return number(head(section) + 32, 8)
+
+func link(section: Int) -> Int
+uses io:
+    return number(head(section) + 40, 4)
+
+func symbol(index: Int) -> Int
+uses io:
+    return offset(symtab) + index * 24
+
+func symbol_name(index: Int) -> Int
+uses io:
+    let first = number(symbol(index), 4)
+    require(first < strings_size, "native object: symbol name is out of bounds")
+    var end = first
+    while end < strings_size && wire.byte_at(input, strings + end) != 0:
+        end += 1
+    require(end < strings_size, "native object: symbol name is not terminated")
+    return str.intern(wire.view(input, strings + first, end - first))
+
+func listed(names: Int, name: Int) -> Bool
+uses io:
+    let mark = bin.pos()
+    bin.byte0(32)
+    str.emit(name)
+    bin.byte0(32)
+    let word = str.text(str.capture(mark))
+    let all = str.text(names)
+    for at in 0..<(all.len + 1 - word.len):
+        var same = 0
+        while same < word.len &&
+           wire.view_byte(all, at + same) == wire.view_byte(word, same):
+            same += 1
+        if same == word.len:
+            return true
+    return false
+
+// Locals sort before globals. Equal classes compare by their raw bytes.
+func before(a: Int, b: Int) -> Bool
+uses io:
+    let x = symbol(a)
+    let y = symbol(b)
+    let local_a = wire.byte_at(input, x + 4) < 16
+    if local_a != (wire.byte_at(input, y + 4) < 16):
+        return local_a
+    for i in 0..<24:
+        let d = wire.byte_at(input, x + i) - wire.byte_at(input, y + i)
+        if d != 0:
+            return d < 0
+    return a < b
+
+func sort(count: Int) -> Int
+uses io:
+    var gap = count / 2
+    while gap > 0:
+        for i in gap..<count:
+            let item = order[i]
+            var j = i
+            while j >= gap && before(item, order[j - gap]):
+                order[j] = order[j - gap]
+                j -= gap
+            order[j] = item
+        gap = gap / 2
+    return 0
+
+// A mov through the GOT of a symbol that is now local becomes a lea of its address.
+func relax(section: Int) -> Int
+uses io:
+    let target = number(head(section) + 44, 4)
+    require(target < sections, "native object: relocation target is out of bounds")
+    var at = offset(section)
+    let end = at + size(section)
+    while at < end:
+        let form = number(at + 8, 4)
+        if (form == 41 || form == 42) && localized[known(number(at + 12, 4))]:
+            let place = number(at, 8)
+            require(place >= 2 && place <= size(target), "native object: bad GOT relocation")
+            let opcode = offset(target) + place - 2
+            require(wire.byte_at(input, opcode) == 139, "native object: GOT use is not a mov")
+            wire.put_byte(input, opcode, 141u8)
+            store(at + 8, 2, 4)
+        at += 24
+    return 0
+
+func known(index: Int) -> Int
+uses io:
+    require(index < symbols, "native object: relocation symbol is out of bounds")
+    return index
+
+func relocations(section: Int, pass0: Int) -> Int
+uses io:
+    let form = kind(section)
+    if link(section) != symtab || (form != 4 && form != 9):
+        return 0
+    let entry = 24 - (form / 9) * 8
+    require(number(head(section) + 56, 8) == entry && size(section) % entry == 0,
+        "native object: invalid relocation section")
+    if pass0 == 0:
+        if form == 4:
+            relax(section)
+        return 0
+    var at = offset(section)
+    let end = at + size(section)
+    while at < end:
+        let next = remap[known(number(at + 12, 4))]
+        require(next >= 0, "native object: relocation of an anonymous symbol")
+        store(at + 12, next, 4)
+        at += entry
+    return 0
+
+func parse() -> Int
+uses io:
+    require(number(0, 4) == 1179403647 && number(4, 2) == 258 && number(16, 2) == 1 &&
+        number(18, 2) == 62, "native object: expected a relocatable ELF64 x86-64 file")
+    require(number(56, 2) == 0 && number(32, 8) == 0, "native object: has program headers")
+    table = number(40, 8)
+    sections = number(60, 2)
+    require(number(58, 2) == 64 && sections > 0 && sections <= SECTIONS &&
+        wire.fits(input, table, sections * 64), "native object: invalid section table")
+    symtab = 0
+    for i in 0..<sections:
+        if kind(i) != 8:
+            require(wire.fits(input, offset(i), size(i)), "native object: bad section bounds")
+        if kind(i) == 2:
+            require(symtab == 0, "native object: multiple symbol tables")
+            symtab = i
+    require(symtab != 0 && number(head(symtab) + 56, 8) == 24 && size(symtab) % 24 == 0 &&
+        size(symtab) >= 24 && link(symtab) < sections, "native object: invalid symbol table")
+    symbols = size(symtab) / 24
+    require(symbols <= SYMBOLS, "native object: too many symbols")
+    strings = offset(link(symtab))
+    strings_size = size(link(symtab))
+    return 0
+
+// Every public name must be defined, and nothing may stay undefined.
+func localize(names: Int, count: Int) -> Int
+uses io:
+    var kept = 0
+    var public0 = 0
+    for i in 1..<symbols:
+        let at = symbol(i)
+        let binding = wire.byte_at(input, at + 4) / 16
+        let section = number(at + 6, 2)
+        localized[i] = false
+        remap[i] = 0
+        if number(at, 4) == 0 && binding == 0 && section == 0:
+            remap[i] = -1
+            continue
+        if section == 0:
+            return host.failure("native object: undefined symbol ", str.text(symbol_name(i)))
+        if binding != 0:
+            if listed(names, symbol_name(i)):
+                public0 += 1
+            else:
+                wire.put_byte(input, at + 4, (wire.byte_at(input, at + 4) & 15) as u8)
+                localized[i] = true
+        order[kept] = i
+        kept += 1
+    localized[0] = false
+    require(public0 == count, "native object: public symbols differ from the recipe")
+    return kept
+
+func emit(data: Int, count: Int) -> Int
+uses io:
+    require(wire.copy(result, used, input, data, count), "native object: output is too large")
+    used += count
+    return 0
+
+func pad(boundary: Int) -> Int
+uses io:
+    while used % boundary != 0:
+        require(wire.put_byte(result, used, 0u8), "native object: output is too large")
+        used += 1
+    return 0
+
+// Rewrite the object. `names` lists the public symbols, one space around each.
+pub func canonical(source: borrow wire.Buffer, length: Int, names: Int, count: Int) -> wire.View
+uses io:
+    wire.close(input)
+    wire.close(result)
+    input = wire.allocate(length)
+    result = wire.allocate(length + 1048576)
+    require(wire.copy(input, 0, source, 0, length), "native object: empty input")
+    parse()
+    let kept = localize(names, count)
+    for i in 0..<sections:
+        relocations(i, 0)
+    sort(kept)
+    remap[0] = 0
+    var locals = 1
+    for i in 0..<kept:
+        remap[order[i]] = i + 1
+        if wire.byte_at(input, symbol(order[i]) + 4) < 16:
+            locals += 1
+    for i in 0..<sections:
+        relocations(i, 1)
+    used = 0
+    emit(0, 64)
+    var starts = wire.allocate(SECTIONS * 4)
+    for i in 1..<sections:
+        let align = number(head(i) + 48, 8)
+        if align != 0:
+            require(align <= 1048576 && (align & (align - 1)) == 0,
+                "native object: invalid section alignment")
+            pad(align)
+        wire.put_u32be(starts, i * 4, used as u32)
+        if i == symtab:
+            emit(symbol(0), 24)
+            for j in 0..<kept:
+                emit(symbol(order[j]), 24)
+        else if kind(i) != 8:
+            emit(offset(i), size(i))
+    pad(8)
+    let headers = used
+    for i in 1..<sections:
+        store(head(i) + 24, wire.u32be_at(starts, i * 4) as Int, 8)
+    wire.close(starts)
+    store(head(symtab) + 32, (kept + 1) * 24, 8)
+    store(head(symtab) + 44, locals, 4)
+    emit(table, sections * 64)
+    store(40, headers, 8)
+    wire.copy(result, 40, input, 40, 8)
+    return wire.view(result, 0, used)

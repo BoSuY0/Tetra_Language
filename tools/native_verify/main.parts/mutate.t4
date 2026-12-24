@@ -291,7 +291,7 @@ uses io:
     let at = bin.pos()
     for i in 0..<planned:
         let row = plan[i]
-        if settled[row] == 0u8 || kinds[row] == GO:
+        if settled[row] == 0u8:
             continue
         let level = reaches(row, file)
         if level >= READ || level == COMPILER && in_group(row, lit("quick")):
@@ -363,9 +363,8 @@ func mutate_changes() -> Int
 uses io:
     let at = bin.pos()
     for i in 0..<planned:
-        if !in_group(plan[i], lit("go-tests")):
-            s.emit(names[plan[i]])
-            bin.byte0(10)
+        s.emit(names[plan[i]])
+        bin.byte0(10)
     let tests0 = s.capture(at)
     let until = clock.now() + options.mutation_time as i64 * 1000000000i64
     var missed0 = 0

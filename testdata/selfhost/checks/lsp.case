@@ -142,7 +142,7 @@ j 16/result null
 + while IFS= read -r body; do
 +   printf 'Content-Length: %d\r\n\r\n%s' "${#body}" "$body"
 + done <"$1" | "$2" lsp --stdio
-$ /usr/bin/bash feed.sh @/cli/internal/cmd/testdata/lsp/full_session.jsonl {compiler}
+$ /usr/bin/bash feed.sh @/testdata/lsp/full_session.jsonl {compiler}
 . replies 12
 - "error"
 . report 1 file:///fixture.tetra 0

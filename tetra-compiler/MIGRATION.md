@@ -1,8 +1,10 @@
 # Tetra compiler cutover
 
 Frozen on 2026-12-14. **80/80 checks passed.** On 2026-12-16, the verified self-hosted
-compiler n98b replaced both `./tetra` and `./t`. Go remains isolated for reference and
-recovery. See [the final verification record](#final-candidate-n98b-2026-12-16).
+compiler n98b replaced both `./tetra` and `./t`. On 2026-12-24 the Go sources left the
+repository. Their last revision is `5c8c34e18`. This record is history, except for the verdict
+maps and the reviewed cases, which the suite `native_corpus` still reads. See
+[the final verification record](#final-candidate-n98b-2026-12-16).
 
 ## Scope and evidence
 

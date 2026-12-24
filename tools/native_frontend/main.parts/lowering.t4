@@ -91,12 +91,12 @@ uses io:
         program(data)
         bin.patch(length, bin.pos() - length - 4)
     require(files.equal(digest.hex(bin.view()), PROGRAM_HASH),
-        "lowering generator differs from the Go enumeration")
+        "lowering generator differs from the reference enumeration")
     return bin.rewind(0)
 
 // Traverse all programs in a different order during exploration.
 // 4099 is coprime to 12800. The high bits deliberately exercise
-// the reductions in the Go generator without replaying the raw seeds.
+// the reductions in the reference generator without replaying the raw seeds.
 func lowering_case(ordinal: Int) -> Int
 uses io:
     representative((ordinal - 1) * 4099 % PROGRAMS)

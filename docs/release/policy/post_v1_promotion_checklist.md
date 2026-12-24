@@ -1,5 +1,8 @@
 # Post-v1 Feature Promotion Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../spec/policy/reference_names.md).
+
 Status: required checklist before post-v1 features move into release scope.
 
 Use this checklist for closures, enum payloads, structured concurrency, full UI

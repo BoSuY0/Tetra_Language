@@ -20,7 +20,7 @@ import runtime.stream as stream
 import runtime.supervised_capture as supervised
 
 const USAGE: String = "editor run|compare|protocol|edits EXE SHA256 NEW_DIR; inspect|pack|audit"
-const TRANSCRIPT: String = "cli/internal/cmd/testdata/lsp/full_session.jsonl"
+const TRANSCRIPT: String = "testdata/lsp/full_session.jsonl"
 const BOUND: String = "testdata/selfhost/invalid_bound.t4"
 const BUFFER: String = "testdata/selfhost/buffer.t4"
 var root: Int

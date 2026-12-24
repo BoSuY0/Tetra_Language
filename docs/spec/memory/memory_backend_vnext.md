@@ -88,7 +88,7 @@ process-RSS evidence.
 
 ## Current Runtime ABI Model
 
-`compiler/runtime/runtimeabi` owns the current in-repo data model:
+`runtimeabi` owns the current in-repo data model:
 
 - schema: `tetra.memory.backend-contract.v1`;
 - operations: `reserve`, `commit`, `decommit`, `release`, `trim`, `footprint`;

@@ -36,7 +36,7 @@ env PATH='' "$work/driver" build "$work/first"
 
 The raw seed builds the driver directly. The driver verifies the exact
 manifest and compressed bytes, inflates in Tetra and checks the raw hash
-before running stage zero. Neither the coordinator nor a Go helper enters
+before running stage zero. Neither the coordinator nor a reference helper enters
 this chain. The driver ignores ambient compiler overrides.
 
 ## Subsequent builds and recovery

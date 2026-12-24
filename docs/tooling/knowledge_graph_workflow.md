@@ -92,7 +92,7 @@ IDs consistently in full and targeted updates. Use labels to find long symbols.
 A full update also drops links to undefined nodes, such as standard library imports.
 
 - The Tetra extractor uses `GRAPHIFY_TETRA_BIN`, then the bootstrapped `./tetra`,
-  then `tetra` on `PATH`, then `go run ./cli/cmd/tetra` with a `go.work`.
+  then `tetra` on `PATH`.
   Changing the compiler command or binary forces a full symbol refresh.
   A file-only fallback fails the refresh.
 - `TMPDIR` must resolve outside the checkout. Inside it, the patch rebuild reports
@@ -115,10 +115,10 @@ install it only to satisfy `check`.
 
 ## Index roles
 
-- Graphify maps Go and Tetra sources, documentation, contracts, release evidence,
+- Graphify maps Tetra sources and scripts, documentation, contracts, release evidence,
   and explicit cross-domain links. Its local AST layer is maintained by `refresh`.
-- Project-local CodeGraph answers current Go caller, callee, call-path, impact, and
-  affected-test questions.
+- Project-local CodeGraph answers caller, callee and call-path questions about the scripts in
+  Python and JavaScript. It does not read Tetra.
 - `./tetra inspect symbols [PATH...] --format=json` is the authoritative compiler
   export for exact Tetra symbols. After compiler or CLI source changes, first run
   `bash scripts/dev/bootstrap.sh`.
@@ -146,17 +146,12 @@ followed or replaced automatically.
 
 ## Acceptance and limits
 
-The focused canonical gate for knowledge-graph tooling
-runs formatting, line-length, both graph-tool regression suites, and the
-known-answer baseline:
+The checks of the graph tools are the regression suite and the known-answer baseline:
 
 ```sh
-bash scripts/ci/test.sh --knowledge-graph-focused
+bash scripts/dev/verify run scripts/tools/test_knowledge_graph.py
+python3 tools/knowledge_graph/verify_baseline.py
 ```
-
-Run the full `bash scripts/ci/test.sh` Go gate only when Go behavior or a
-cross-cutting acceptance contract can change. Do not add that unrelated gate to
-an isolated graph-tooling change.
 
 The versioned known-answer corpus is
 `docs/contracts/knowledge_graph_baseline.v1.json`. It contains stable queries and
@@ -173,7 +168,7 @@ Tetra symbol-export inputs. `graphify-out/` is reproducible local state and is n
 committed.
 
 The link manifest is `docs/contracts/knowledge_graph_links.v1.json`. Only exact,
-repository-relative, unique endpoints are accepted. Conceptual Tetra-to-Go
+repository-relative, unique endpoints are accepted. Conceptual
 relations are never inferred from similar names. `refresh` replaces only links
 with the `repository-link` origin. It preserves extracted links and rejects a
 missing or ambiguous endpoint. Declared links are part of the local graph layer,

@@ -46,7 +46,6 @@ The validator rejects:
 Primary CLI:
 
 ```text
-go run ./tools/cmd/validate-surface-windows-target --report
 reports/surface-prod/P17-windows-target/windows-surface-boundary.json
 ```
 

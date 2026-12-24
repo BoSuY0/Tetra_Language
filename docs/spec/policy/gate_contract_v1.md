@@ -7,7 +7,8 @@ the gate runs, which reports must exist, which validators check those reports, w
 reports support, which nonclaims remain explicitly out of scope, and which artifacts CI must
 preserve.
 
-The Go model and validator live in `tools/internal/gatecontract`.
+No present gate uses this contract. The model and its validator left with the reference compiler,
+see [the note on names](reference_names.md).
 
 ## Required Top-Level Fields
 
@@ -33,7 +34,7 @@ The Go model and validator live in `tools/internal/gatecontract`.
 Each `steps` entry requires:
 
 - `id`: unique step identifier.
-- `kind`: step category, for example `go-test`, `go-run`, or `shell`.
+- `kind`: step category, for example `shell`.
 - `command`: command string used by the producer or runner.
 - `working_dir`: working directory for the command.
 - `required`: whether failure blocks the gate.
@@ -65,7 +66,7 @@ an individual required report quietly opts out.
 ## Validators, Claims, Nonclaims, And CI Artifacts
 
 Validators require unique `id` values plus `kind` and `command`. They are the bridge from the
-contract to Go validators or other local validation commands.
+contract to local validation commands.
 
 Claims require unique `id` values and a `statement`. A release document should only make a claim
 when the contract has a passing required report that references that claim.

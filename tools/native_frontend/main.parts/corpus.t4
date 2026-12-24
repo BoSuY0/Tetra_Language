@@ -175,7 +175,7 @@ uses io:
     bin.rewind(0)
     return length
 
-// SHA-256 of the concatenated uint32le length and bytes of each Go
+// SHA-256 of the concatenated uint32le length and bytes of each reference
 // registration. Targets with separate regression tables pin those independently.
 func corpus() -> Int
 uses io:
@@ -248,37 +248,11 @@ uses io:
     actor_target = 0
     let link_hash = audit_link()
     audit_syntax()
-    pinned(-100, "compiler/frontend/syntax/lexer_test.go",
-        "e1dabf425e374760168f31b3f00c5675c124c69b3502a27eef0ecde964768bde")
     audit_crashers()
     verify_token_inputs(true)
     verify_token_inputs(false)
-    pinned(-100, "compiler/frontend/syntax/source_comments_test.go",
-        "b2c086c0b800d94f647fd2e5fe3cf78e0808fdf5f97c25496e74866bf1de12fb")
-    pinned(-100, "compiler/frontend/syntax/source_comments.go",
-        "aafe04681199fad51eeaa1c53953f3e8b22d3f31877dac810a5ce138bb90fcf4")
-    pinned(-100, "compiler/frontend/syntax/literals.go",
-        "058dc3952045c99dbf063d5c14c5c3f49fac23c1584224118f57e5e73866bdcb")
-    pinned(-100, "compiler/frontend/syntax/lexer.go",
-        "c6e418ba2a70bffb25a305f578d2a58bece2f5d6cf5ac438ed5c7868105b7914")
-    pinned(-100, "compiler/frontend/syntax/diagnostics.go",
-        "b8e9686e34fb46d239c581dbb42d34048a7c8807f37b5232d214d31fbae40785")
-    pinned(-100, "compiler/frontend/syntax/fuzz_test.go",
-        "199a4164caba8368ff1c1d6e68474c893d63d07e7ee1b613dbd17ed6ee66cf77")
-    pinned(-100, "compiler/tests/fuzz/fuzz_pipeline_test.go",
-        "5ebb5c39eb7a578e0ae8c522f99c1137680dad584b1757f6e6d2ce7ca948a3d4")
-    pinned(-100, "compiler/ir/lower/verify.go",
-        "3088ed7019410c5eb6ea204012f78365a96b058977de954b8b67bf1333c5fbd0")
-    pinned(-100, "compiler/ir/lower/verify_test.go",
-        "63185984f8b78344e2a2f1bbce46b0cc0f0da7fec83b4ff2418f958c5b1870af")
-    pinned(-100, "compiler/tests/frontend/format_property_test.go",
-        "1aef5397e3852dfeffe96e0cc04cc81d96d42267640e81edf0ff80e8134047c0")
-    pinned(-100, "compiler/tests/frontend/format_test.go",
-        "1c7895783e34de7411073c3418d7e8def4c50cf140deede76068dd1f636c9254")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzLexer")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzSourceCommentMask")
-    no_regressions("compiler/tests/fuzz/testdata/fuzz/FuzzLoweringPipelineVerifiesIR")
-    let root = wire.text_view("compiler/tests/fuzz/testdata/fuzz/FuzzFormatSourceIdempotent")
+    no_regressions("testdata/fuzz/FuzzLoweringPipelineVerifiesIR")
+    let root = wire.text_view("testdata/fuzz/FuzzFormatSourceIdempotent")
     let fd = files.directory(-100, root, false)
     require(fd >= 0, "missing formatter regressions")
     pinned(fd, "a6f92f521222550c",

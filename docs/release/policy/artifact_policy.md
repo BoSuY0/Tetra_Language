@@ -1,5 +1,8 @@
 # Release Artifact Policy
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../spec/policy/reference_names.md).
+
 Status: current release artifact policy for `v0.4.0`, with future v1.0 notes.
 This file defines which artifacts are tracked and which are regenerated into a
 report directory.
@@ -11,7 +14,7 @@ report directory.
 - Artifact: `docs/generated/manifest.json`.
 - Tracked: yes.
 - Regenerate command:
-  `go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json`.
+  `bash scripts/dev/verify run manifest` checks it, see `tools/manifest/README.md`.
 - Notes: must match the current compiler metadata.
 
 ### v1.0 Generated Snapshots
@@ -49,30 +52,18 @@ report directory.
 - Artifact: web UI smoke report.
 - Tracked: report artifact by default.
 - Regenerate command: `bash scripts/release/web-smoke.sh --report <path>`.
-- Validation command:
-  `go run ./tools/cmd/repo validate-web-ui-smoke --report <path>`.
 - Notes: a `pass` report requires a UI-specific source, `ok:*` browser result,
   UI sidecars/DOM evidence, and `ui-event-dispatch:web-command-dispatch` in
   `runtime_trace`.
 - Notes: host/browser limits are archived as validated `blocked` reports and
   remain release blockers.
 
-### Native UI Shell Trace
-
-- Artifact: native UI shell trace.
-- Tracked: report artifact when native UI sidecars are generated.
-- Regenerate command:
-  `go run ./tools/cmd/validate-native-ui-smoke --report <output>.ui.shell.json`.
-- Notes: validates `tetra.ui.native-shell.v1` sidecars for command-dispatch
-  runtime identity, state/view evidence, event operation traces,
-  post-dispatch bindings, and binding/action widgets.
-
 ### Test-All Summaries
 
 - Artifact: test-all summaries.
 - Tracked: report artifact by default.
 - Regenerate command:
-  `bash scripts/ci/test-all.sh --full --keep-going --report-dir <dir>`.
+  `bash scripts/dev/verify full`.
 - Notes: keep logs with summary JSON/Markdown.
 
 ### Reproducible Build Proof
@@ -95,23 +86,11 @@ report directory.
   command results, decision for the current repository version, and residual
   risks.
 
-### Release-State Audit
-
-- Artifact: release-state audit.
-- Tracked: report artifact by default.
-- Regenerate command:
-  `go run ./tools/cmd/repo validate-release-state --format=json --report-dir <dir>`.
-- Notes: archives branch, version, git status, required artifact presence,
-  manifest freshness, and last gate evidence.
-
 ### v0.4.0 Completion Audit
 
 - Artifact: `v0.4.0` completion audit.
 - Tracked: yes for the scoped v0.4.0 objective.
-- Regenerate command:
-  `go run ./tools/cmd/repo validate-v0-4-completion-audit`.
-- Required flags:
-  `--audit docs/release/v0_4_0_completion_audit.md --expected-status achieved`.
+- Regenerate command: none. It is a finished record.
 - Notes: validates prompt-to-artifact checklist and achieved result
   classifications.
 - Notes: validates the six-column release evidence matrix, positive and
@@ -134,14 +113,9 @@ report directory.
 - Artifact: artifact hash manifest.
 - Tracked: report artifact by default, tracked only for reviewed release
   snapshots.
-- Regenerate command:
-  `go run ./tools/cmd/repo validate-artifact-hashes --write`.
-- Required flags:
-  `--root <dir>/artifacts --out <dir>/artifacts/artifact-hashes.json`.
-- Notes: hash manifest records path, sha256, size, and JSON schema where
-  present.
-- Validation command:
-  `go run ./tools/cmd/repo validate-artifact-hashes --manifest <path>`.
+- Regenerate command: `bash scripts/release/gate.sh --external-evidence --report-dir <dir>`.
+- Notes: `artifact-hashes.txt` records the path and SHA-256 of every file of the report.
+- Validation command: `sha256sum -c artifact-hashes.txt` in the report directory.
 
 ### v0.2.0 Release Gate Artifacts
 
@@ -158,7 +132,7 @@ report directory.
 - Artifact: `v0.2.0` quick-wrapper evidence.
 - Tracked: report artifact by default.
 - Regenerate command:
-  `bash scripts/ci/test-all.sh --quick --report-dir <dir>/test-all-quick`.
+  `bash scripts/dev/verify run group:quick`.
 - Notes: captured separately from the nested full gate so local iteration
   evidence and final release evidence remain distinguishable.
 

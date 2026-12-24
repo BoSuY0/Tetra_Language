@@ -1,5 +1,5 @@
-// Ordered fixtures from flow_parser_properties_test.go and
-// source_comments_test.go. Preserve comment and string bytes exactly.
+// Ordered fixtures from the parser and comment tests of the reference. Preserve
+// comment and string bytes exactly.
 module main
 
 const FLOW_PROPERTIES: Int = 33

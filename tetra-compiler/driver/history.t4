@@ -143,7 +143,7 @@ uses io:
         return host.fail("invalid revision JSON")
     return revision.verify(doc, source, scratch)
 
-// Go quotes log messages as text, while signed JSON escapes HTML delimiters.
+// The report format quotes log messages as text, while signed JSON escapes HTML delimiters.
 // Consume escape pairs together so a literal backslash never introduces an escape.
 func log_message(doc: borrow data.Document) -> Int:
     let message = data.string(doc, data.field(doc, 0, "Message"))

@@ -19,7 +19,7 @@ $ tetra new {KIND} {NAME}
 ( seed
 $ /usr/bin/mkdir host seed
 $ /usr/bin/cp {seed} host/seed
-$ /usr/bin/ln -s @/cli host/cli
+$ /usr/bin/ln -s @/assets host/assets
 $ /usr/bin/ln -s @/lib host/lib
 )
 # The dependency roots name the place of the compiler.

@@ -1,5 +1,8 @@
 # Actors Platform Smoke Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 Date: 2025-12-30
 Target version: linux-x64
 Git HEAD:

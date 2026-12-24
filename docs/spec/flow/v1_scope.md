@@ -34,13 +34,13 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: Flow-only scan and formatter check over release source roots.
   - Gates:
-    - `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
+    - `validate-flow-only examples lib __rt runtime/selfhost`
     - `./tetra fmt --check examples lib __rt runtime/selfhost`
   - Owner: frontend agent.
 - Parser and diagnostics for supported Flow forms:
   - Decision: Required.
   - Evidence: frontend parser/diagnostic tests and docs verification.
-  - Gate: `go test ./compiler/frontend/syntax/... -count=1`.
+  - Gate: `bash scripts/dev/verify run native_corpus formats`.
   - Owner: frontend agent.
 - Function-type/callable Level 0 MVP boundary:
   - Decision: required as constrained MVP.
@@ -115,7 +115,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: specs, module effect metadata audit, and diagnostic shape tests.
   - Gate terms: `Unsafe`, `Capability`, `Effect`, `Privacy`, `Consent`, `Mem`.
-  - Extra gate: `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1`.
+  - Extra gate: `bash scripts/dev/verify run native_reports`.
   - Owner: safety/tooling agent.
 - Privacy, consent, and budget contract:
   - Decision: required as static v1 MVP.
@@ -175,7 +175,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   `clean`, and `version`:
   - Decision: Required.
   - Evidence: CLI package tests and release gate command coverage.
-  - Gates: `go test ./cli/... -count=1`; `bash scripts/release/v0_4_0/gate.sh`.
+  - Gates: `bash scripts/dev/verify full`; `bash scripts/release/gate.sh`.
   - Future gate: v1 gate is blocked until promotion.
   - Owner: CLI agent.
 - Formatter contract:
@@ -188,25 +188,24 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: manifest validation, docs verification, and API docs validation.
   - Gate: `bash scripts/dev/verify run documentation`.
-  - Extra gate: `go run ./tools/cmd/repo validate-api-docs --docs <generated-docs>`.
+  - Extra gate: `validate-api-docs --docs <generated-docs>`.
   - Owner: docs agent.
 - JSON diagnostics, test reports, target reports, doctor reports, and smoke reports:
   - Decision: Required.
   - Evidence: schema validator tests and release gate validator steps.
-  - Gates: `go test ./tools/... -count=1`; `bash scripts/ci/test-all.sh --full`.
+  - Gate: `bash scripts/dev/verify full`.
   - Owner: tools agent.
 - LSP stdio baseline:
   - Decision: Required.
   - Evidence: LSP validator and transcript coverage.
-  - Gate: `go test ./tools/internal/repocmd/validate-lsp-stdio/...`.
-  - Extra gate: `go test ./tools/internal/repocmd/validate-lsp-smoke/... -count=1`.
+  - Gate: `bash scripts/dev/verify run lsp`.
   - Owner: LSP agent.
 - Local Eco package lifecycle:
   - Decision: Required.
   - Evidence: capsule verify/pack/unpack/vault/publish metadata fixtures.
   - Extra evidence: lock generation and validation through `--lock` workflows.
   - Gate: relevant Eco validator tests.
-  - Extra gate: `bash scripts/ci/test-all.sh --full --keep-going`.
+  - Extra gate: `bash scripts/dev/verify full`.
   - Owner: Eco agent.
 
 ## Evidence Artifact Map

@@ -68,7 +68,7 @@ Surface production requirements.
 
 ## Validation
 
-`tools/validators/surface.ValidateReport` rejects production Block motion
+`validators/surface.ValidateReport` rejects production Block motion
 reports when:
 
 - `animation_scheduler` is absent for `examples/surface_block_motion.tetra`

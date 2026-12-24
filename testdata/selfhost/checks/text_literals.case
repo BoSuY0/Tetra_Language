@@ -1,8 +1,8 @@
 # Interpolated text and trailing blocks.
 = the ergonomics example
-$ {seed} run -I @/. --allocator=global @/cli/internal/cmd/fmt/testdata/ergonomics/main.t4
+$ {seed} run -I @/. --allocator=global @/testdata/fmt/ergonomics/main.t4
 " Hello, Zoë! count=13; '\\(' true quoted 26\n
-$ tetra run -O3 @/cli/internal/cmd/fmt/testdata/ergonomics/main.t4
+$ tetra run -O3 @/testdata/fmt/ergonomics/main.t4
 " Hello, Zoë! count=13; '\\(' true quoted 26\n
 = interpolated text and its formatted source
 ( base

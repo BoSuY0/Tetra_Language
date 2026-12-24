@@ -33,7 +33,7 @@ protocol_impl_smoke dogfood_cli
 
 
 def catalog(target):
-    lines = Path("cli/internal/cmd/smoke.list").read_text(encoding="utf-8").splitlines()
+    lines = Path("assets/compiler/smoke.list").read_text(encoding="utf-8").splitlines()
     cases = {}
     for index in range(0, len(lines), 2):
         group, name, code, mode = lines[index].split()

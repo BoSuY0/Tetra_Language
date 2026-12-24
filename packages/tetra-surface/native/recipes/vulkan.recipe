@@ -1,0 +1,22 @@
+# The headless Vulkan renderer. It needs glslc from shaderc and clang.
+set native packages/tetra-surface/native
+set out packages/tetra-surface/objects
+run glslc --target-env=vulkan1.0 -O $native/surface_v2_vulkan_probe.comp -o $work/probe.spv
+shader $work/probe.spv $work/probe.h
+install $work/probe.h $native/surface_v2_vulkan_probe_spv.h
+run clang -std=c11 -Oz -ffreestanding -fno-builtin -fno-jump-tables -fno-stack-protector
+    -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fvisibility=hidden
+    -c $native/surface_v2_vulkan_linux_x64.c -o $work/compiled.o
+run ld -r -T $native/surface_v2_text_linux_x64.ld --gc-sections
+    --undefined=__tetra_surface_v2_vulkan_abi_version
+    --undefined=__tetra_surface_v2_vulkan_probe
+    --undefined=__tetra_surface_v2_vulkan_device_create
+    --undefined=__tetra_surface_v2_vulkan_device_destroy
+    --undefined=__tetra_surface_v2_vulkan_submit_empty
+    --undefined=__tetra_surface_v2_vulkan_shader_probe
+    --undefined=__tetra_surface_v2_vulkan_compute_probe
+    --undefined=__tetra_surface_v2_vulkan_fill_bgra
+    --undefined=__tetra_surface_v2_vulkan_fill_bgra_batch
+    --undefined=__tetra_surface_v2_vulkan_stats
+    $work/compiled.o -o $work/runtime.o
+install $work/runtime.o $out/surface_v2_vulkan_linux_x64.o

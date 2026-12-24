@@ -1,0 +1,81 @@
+# The text and image module for wasm32-web. The sources are in $cache.
+# $sysroot is a WASI sysroot. README.md of the web host names the expected packages.
+tool clang: clang version 22.1.5
+tool clang++: clang version 22.1.5
+tool cmake: cmake version 4.2.1
+tool tar: tar (GNU tar) 1.35
+set native packages/tetra-surface/native
+set harfbuzz $work/src/harfbuzz-14.2.0
+set freetype $work/src/freetype-2.14.3
+set webp $work/src/libwebp-1.6.0
+set stb $cache/stb_image-31c1ad37456438565541f4919958214b6e762fb4.h
+pin $cache/harfbuzz-14.2.0.tar.xz
+    94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff
+pin $cache/freetype-2.14.3.tar.xz
+    36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f
+pin $stb 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
+pin $cache/libwebp-1.6.0.tar.gz
+    656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561
+run mkdir -p $webp $work/build
+run tar -xf $cache/freetype-2.14.3.tar.xz -C $work/src
+run tar -xf $cache/harfbuzz-14.2.0.tar.xz -C $work/src
+run tar -xf $cache/libwebp-1.6.0.tar.gz -C $webp
+copy $stb $webp/stb_image.h
+set sections -Oz -ffunction-sections -fdata-sections -fno-ident
+set unwind -fno-unwind-tables -fno-asynchronous-unwind-tables
+set defines -DHB_NO_OPEN -DHB_NO_GETENV -DHB_NO_MMAP -DHB_NO_ATEXIT -DHB_NO_MT
+run cmake -S $freetype -B $work/build/freetype -DCMAKE_SYSTEM_NAME=Generic
+    -DCMAKE_C_COMPILER=clang
+    -DCMAKE_C_COMPILER_TARGET=wasm32-wasip1 -DCMAKE_SYSROOT=$sysroot
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+    -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=TRUE -DFT_DISABLE_BZIP2=TRUE -DFT_DISABLE_PNG=TRUE
+    -DFT_DISABLE_HARFBUZZ=TRUE -DFT_DISABLE_BROTLI=TRUE -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$sections $unwind -mllvm -wasm-enable-sjlj
+run cmake --build $work/build/freetype --parallel 4
+run cmake -S $harfbuzz -B $work/build/harfbuzz -DCMAKE_SYSTEM_NAME=Generic
+    -DCMAKE_C_COMPILER=clang
+    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_TARGET=wasm32-wasip1
+    -DCMAKE_CXX_COMPILER_TARGET=wasm32-wasip1 -DCMAKE_SYSROOT=$sysroot
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+    -DBUILD_SHARED_LIBS=OFF -DHB_BUILD_UTILS=OFF -DHB_BUILD_SUBSET=OFF -DHB_BUILD_RASTER=OFF
+    -DHB_BUILD_VECTOR=OFF -DHB_BUILD_GPU=OFF -DHB_HAVE_CAIRO=OFF -DHB_HAVE_FREETYPE=OFF
+    -DHB_HAVE_GRAPHITE2=OFF -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_GOBJECT=OFF
+    -DHAVE_MMAP=FALSE -DHAVE_MPROTECT=FALSE -DHAVE_SYSCONF=FALSE -DHAVE_GETPAGESIZE=FALSE
+    -DHAVE_ISATTY=FALSE -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$sections $unwind
+    | -DCMAKE_CXX_FLAGS=$sections -fno-exceptions -fno-rtti $unwind $defines
+run cmake --build $work/build/harfbuzz --target harfbuzz --parallel 4
+run cmake -S $webp -B $work/build/libwebp -DCMAKE_SYSTEM_NAME=Generic
+    -DCMAKE_C_COMPILER=clang
+    -DCMAKE_C_COMPILER_TARGET=wasm32-wasip1 -DCMAKE_SYSROOT=$sysroot
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
+    -DBUILD_SHARED_LIBS=OFF -DWEBP_USE_THREAD=OFF -DWEBP_ENABLE_SIMD=OFF
+    -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF
+    -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF
+    -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+    -DWEBP_BUILD_LIBWEBPMUX=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$sections $unwind -DNDEBUG
+run cmake --build $work/build/libwebp --target webpdecoder --parallel 4
+run clang --target=wasm32-wasip1 --sysroot=$sysroot -std=c11 -Oz -ffunction-sections -fdata-sections
+    -fno-ident -fno-unwind-tables -fno-asynchronous-unwind-tables -mllvm -wasm-enable-sjlj
+    -I$harfbuzz/src -I$freetype/include -I$work/build/freetype/include
+    -Ipackages/tetra-surface/native -c packages/tetra-surface/web/native/surface_v2_text_web.c
+    -o $work/build/text.o
+run clang --target=wasm32-wasip1 --sysroot=$sysroot -std=c11 -Oz -DNDEBUG -ffunction-sections
+    -fdata-sections -fno-ident -fno-unwind-tables -fno-asynchronous-unwind-tables -I$webp
+    -I$webp/src -c packages/tetra-surface/native/surface_v2_assets.c -o $work/build/assets.o
+run clang++ --target=wasm32-wasip1 --sysroot=$sysroot -Oz -nostartfiles -Wl,--no-entry
+    -Wl,--export-memory -Wl,--export=__tetra_surface_v2_text_capabilities
+    -Wl,--export=__tetra_surface_v2_allocation_snapshot
+    -Wl,--export=__tetra_surface_v2_text_alloc -Wl,--export=__tetra_surface_v2_text_free
+    -Wl,--export=__tetra_surface_v2_register_font_pack
+    -Wl,--export=__tetra_surface_v2_register_font -Wl,--export=__tetra_surface_v2_release_font
+    -Wl,--export=__tetra_surface_v2_shape_utf8 -Wl,--export=__tetra_surface_v2_raster_glyph
+    -Wl,--export=__tetra_surface_v2_asset_capabilities
+    -Wl,--export=__tetra_surface_v2_asset_sha256 -Wl,--export=__tetra_surface_v2_asset_probe
+    -Wl,--export=__tetra_surface_v2_asset_decode -Wl,--max-memory=67108864 -Wl,--wrap=malloc
+    -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free -Wl,--gc-sections -Wl,--strip-all
+    $work/build/text.o $work/build/assets.o $work/build/harfbuzz/libharfbuzz.a
+    $work/build/freetype/libfreetype.a $work/build/libwebp/libwebpdecoder.a -lsetjmp -o
+    $work/build/text.wasm
+install $work/build/text.wasm packages/tetra-surface/web/surface_v2_text_web.wasm

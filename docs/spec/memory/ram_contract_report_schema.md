@@ -14,16 +14,16 @@ Status: current scoped schema contract.
 
 ## Validators
 
-- `go run ./tools/cmd/repo validate-ram-contract-report --report ram-contract-report.json`
-- `go run ./tools/cmd/repo validate-memory-grade-report --report memory-grade-report.json`
-- `go run ./tools/cmd/repo validate-proof-store-summary --report proof-store-summary.json`
-- `go run ./tools/cmd/repo validate-validation-pipeline-coverage --report
+- `validate-ram-contract-report --report ram-contract-report.json`
+- `validate-memory-grade-report --report memory-grade-report.json`
+- `validate-proof-store-summary --report proof-store-summary.json`
+- `validate-validation-pipeline-coverage --report
   validation-pipeline-coverage.json`
-- `go run ./tools/cmd/repo validate-heap-blockers --report heap-blockers.json`
-- `go run ./tools/cmd/repo validate-copy-blockers --report copy-blockers.json`
-- `go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle --report fuzz/ram-contract-fuzz-oracle.json
+- `validate-heap-blockers --report heap-blockers.json`
+- `validate-copy-blockers --report copy-blockers.json`
+- `validate-ram-contract-fuzz-oracle --report fuzz/ram-contract-fuzz-oracle.json
   --artifact-dir .`
-- `go run ./tools/cmd/repo validate-ram-contract-release --report-dir reports/ram-contract-release
+- `validate-ram-contract-release --report-dir reports/ram-contract-release
   --current-git-head "$(git rev-parse HEAD)"`
 
 ## Required Fields

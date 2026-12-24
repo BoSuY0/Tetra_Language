@@ -64,7 +64,7 @@ uses io:
     return bin.append(doc.bytes(tree, index))
 
 // V6 omits absent optional fields and uses snake case on the wire. The
-// signed preimage requires every field in order, with the Go schema names.
+// signed preimage requires every field in order, with the original schema names.
 pub func authenticate(tree: borrow doc.Document, entry: Int, hash: Int) -> Int
 uses io:
     let claim = doc.field(tree, entry, "contract")

@@ -1,13 +1,13 @@
 # Examples Index
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../spec/policy/reference_names.md).
+
 Status: release-covered examples index. The current support boundary is
 `docs/spec/core/current_supported_surface.md`. Validate with:
 
 ```sh
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
-go run ./tools/cmd/validate-example-index \
-  --smoke-list reports/smoke-list-linux-x64.json \
-  --index docs/user/reference/examples_index.md
 ```
 
 ## Generated Docs Naming Policy
@@ -1276,14 +1276,7 @@ exclusion reason reported by the smoke list.
 ```sh
 ./tetra fmt --check examples
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
-go run ./tools/cmd/repo validate-smoke-list \
-  --report reports/smoke-list-linux-x64.json \
-  --examples-root examples
 ./tetra test --report=json examples > reports/examples-test-report.json
-go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
-go run ./tools/cmd/validate-example-index \
-  --smoke-list reports/smoke-list-linux-x64.json \
-  --index docs/user/reference/examples_index.md
 ./tetra run --target linux-x64 examples/cli/projects/dogfood_cli/src/main.tetra
 ./tetra run --target linux-x64 examples/cli/projects/dogfood_actor_task/src/main.tetra
 ./tetra run --target linux-x64 examples/cli/projects/eco_dogfood/src/main.tetra

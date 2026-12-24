@@ -1,0 +1,85 @@
+# Rules of tools/source_rules. README.md there describes the rows.
+width 100
+
+root .github
+root assets
+root benchmarks
+root docs/spec
+root docs/testing
+root docs/tooling
+root editors
+root examples
+root lib
+root packages
+root runtime
+root scripts
+root testdata/selfhost
+root tetra-compiler
+root tools
+
+ending .c
+ending .css
+ending .comp
+ending .h
+ending .js
+ending .md
+ending .mjs
+ending .py
+ending .recipe
+ending .rs
+ending .sh
+ending .t4
+ending .tetra
+ending .yaml
+ending .yml
+
+skip __pycache__
+skip node_modules
+skip target
+
+# Go is not part of this repository.
+refuse .go
+
+workflows .github/workflows
+runner ubuntu-24.04
+action actions/attest@a1948c3f048ba23858d222213b7c278aabede763
+action actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+action actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+action actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+
+
+# Older files with long lines.
+long assets/web/surface_host.js 415
+long benchmarks/surface2-electron-studio/action_channel.js 7
+long benchmarks/surface2-electron-studio/main.js 14
+long docs/spec/core/current_supported_surface.md 9
+long docs/spec/policy/cli_contracts.md 1
+long docs/spec/runtime/effects_capabilities_privacy_v1.md 7
+long docs/spec/standard_library/stdlib.md 5
+long docs/spec/surface_host_abi_v2.md 1
+long docs/spec/surface/morph/surface_morph_stable_candidate.md 1
+long docs/spec/surface/surface_v1.md 15
+long docs/spec/ui/ui_v0.4.0.md 1
+long docs/spec/ui/ui_v1.md 1
+long editors/tree-sitter-tetra/grammar.js 1
+long editors/vscode/extension.js 3
+long editors/vscode/extension.test.js 1
+long examples/cli/projects/tetra_control_center/backend/tcc_backend.py 29
+long examples/cli/projects/tetra_control_center/tests/test_backend.py 4
+long examples/cli/projects/tetra_control_center/tests/test_ui_contract.py 1
+long examples/cli/todex_portable/verify.py 1
+long .github/ISSUE_TEMPLATE/config.yml 1
+long packages/tetra-surface/lib/core/block/block.tetra 1
+long packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra 3
+long packages/tetra-surface/native/surface_host_v2_linux_x64.c 363
+long packages/tetra-surface/native/surface_v2_assets.c 15
+long packages/tetra-surface/native/surface_v2_builtin_fonts.h 3
+long packages/tetra-surface/native/surface_v2_text_libc_linux_x64.c 3
+long packages/tetra-surface/native/surface_v2_text_linux_x64.c 4
+long packages/tetra-surface/native/surface_v2_vulkan_linux_x64.c 46
+long packages/tetra-surface/native/surface_v2_vulkan_minimal.h 33
+long packages/tetra-surface/native/surface_v2_vulkan_probe.comp 173
+long packages/tetra-surface/web/native/surface_v2_text_web.c 16
+long scripts/tools/knowledge_graph.py 3
+long scripts/tools/test_knowledge_graph.py 8
+long scripts/tools/web_run_module.mjs 46

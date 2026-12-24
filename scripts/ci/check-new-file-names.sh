@@ -14,13 +14,12 @@ case $# in
     ;;
 esac
 
-versioned_go='_v[0-9]+(_[[:alnum:]_]+)?[.]go$'
 roadmap='^(validate-.*-roadmap-v|product_orchestration_v)[0-9].*[.]py$'
 git diff --no-renames --diff-filter=A --name-only -z "${diff_args[@]}" -- | (
   failed=0
   while IFS= read -r -d '' path; do
     name="${path##*/}"
-    if [[ "$name" =~ $versioned_go || "$name" =~ $roadmap ]]; then
+    if [[ "$name" =~ $roadmap ]]; then
       printf 'Use an existing file or an unversioned name: %q\n' "$path" >&2
       failed=1
     fi

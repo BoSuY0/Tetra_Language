@@ -1,5 +1,8 @@
 # Surface Production Example Suite
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 `tetra.surface.example-suite-report.v1` records
 `surface-production-example-suite-v1` evidence for realistic Surface app
 shapes. The release gate is

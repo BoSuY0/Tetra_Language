@@ -9,7 +9,7 @@ If you are new to this repository, first read `docs/user/reference/status.md` an
 path in `docs/user/start/tutorial_path.md`.
 
 On Linux x86-64, build or rebuild the CLI from the repository's verified Tetra seed.
-The compiler, test runner and rebuild need no Go installation. See the
+The compiler, test runner and rebuild need no other compiler. See the
 [compiler guide](../../../tetra-compiler/README.md) for required host utilities and recovery.
 
 ```sh
@@ -54,11 +54,9 @@ For a compact command reference, see `docs/user/start/cli_cheatsheet.md`.
 To test compiler changes without installing another binary, run
 `bash scripts/dev/bootstrap.sh --self-host-check`. The compiler guide lists the extra test tools.
 
-The following optional repository checks include the Go reference and release validators.
-They require a Go development environment:
+To compare the documents with the sources, run:
 
 ```sh
-bash scripts/ci/test-all.sh --full --keep-going
 bash scripts/dev/verify run documentation
 ```
 

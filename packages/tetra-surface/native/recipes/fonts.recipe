@@ -1,0 +1,10 @@
+# The font tables that the text runtimes embed.
+header $work/fonts.h
+font 1 common-latin-cyrillic assets/surface/fonts/NotoSans-UI.ttf
+    fbc0a971e182ee7b0135d1087d48935b175b7a7245c837ac80d9cbf46456fa1f
+font 4 arabic assets/surface/fonts/packs/NotoSansArabic-UI.ttf
+    16034e8459e23bf64de34b49f9ec3065e66b97eaa05f561d47f4bb3eb05c808b
+font 6 emoji-ui assets/surface/fonts/packs/NotoEmoji-UI.ttf
+    6992103a8fb346f706c43e1d033b286d785fc2c19a2cef668c77847138328a1a
+end
+install $work/fonts.h packages/tetra-surface/native/surface_v2_builtin_fonts.h

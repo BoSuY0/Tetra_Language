@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the versioned 12-query knowledge-graph acceptance corpus."""
+"""Run the versioned knowledge-graph acceptance corpus."""
 
 from __future__ import annotations
 

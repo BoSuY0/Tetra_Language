@@ -74,15 +74,15 @@ bash scripts/release/gate.sh --external-evidence \
   - `REPORT_DIR/summary.md`
 - Required result: pass with `failed_count: 0`.
 
-### Go workspace tests
+### Native tests
 
 - Command:
 
 ```sh
-go test ./compiler/... ./cli/... ./tools/... -count=1
+bash scripts/dev/verify run group:quick group:core group:native-ci --fresh
 ```
 
-- Evidence path: `REPORT_DIR/logs/go-test-all.log`.
+- Evidence path: `REPORT_DIR/logs/native-tests.log`.
 - Required result: pass with exit code 0.
 
 ### v1 language scope
@@ -115,8 +115,7 @@ go run ./tools/cmd/repo validate-flow-only \
 - Commands:
 
 ```sh
-go test ./cli/... -count=1
-go test ./tools/... -count=1
+bash scripts/dev/verify run group:core --fresh
 ```
 
 - Additional gate step: JSON report validators.

@@ -57,8 +57,7 @@ To check the same file in nested Wayland, Firefox and Chromium:
 
 ```sh
 bash packages/tetra-surface/tests/check_studio.sh "$bundle"
-TETRA_STUDIO_TODEX="$PWD/$bundle" TETRA_STUDIO_FIREFOX_HEADED=1 \
-  go test ./compiler/codegen/backend/wasm32_web -run '^TestStudioTodex$' -count=1
+bash scripts/dev/verify run native_studio
 ```
 
 ## Use the workbench

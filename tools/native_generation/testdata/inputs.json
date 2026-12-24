@@ -1,9 +1,0 @@
-{
-  "schema": "tetra.verify.inputs.v1",
-  "files": [
-    ["lib/value.t4", "generated"],
-    ["testdata/first asset", "asset"],
-    ["testdata/make.t4", "generator"],
-    ["testdata/second", "fixture"]
-  ]
-}

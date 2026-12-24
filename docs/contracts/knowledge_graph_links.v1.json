@@ -6,50 +6,37 @@
         "path": "docs/spec/core/current_supported_surface.md"
       },
       "target": {
-        "path": "compiler/frontend/syntax/parser.go",
-        "symbol": "ParseFile()"
+        "path": "tetra-compiler/frontend/flow.t4"
       },
       "relation": "implemented_by",
-      "rationale": "The canonical frontend parser implements the supported Tetra syntax surface."
+      "rationale": "The Flow parser implements the supported Tetra syntax surface."
     },
     {
       "source": {
         "path": "docs/spec/policy/cli_contracts.md"
       },
       "target": {
-        "path": "cli/internal/cmd/cli_invocation.go",
-        "symbol": "runCLI()"
+        "path": "tetra-compiler/driver/cli.t4"
       },
       "relation": "implemented_by",
-      "rationale": "runCLI is the top-level dispatcher for the documented command contract."
-    },
-    {
-      "source": {
-        "path": "compiler/driver/compiler_facade.go",
-        "symbol": "Lower()"
-      },
-      "target": {
-        "path": "compiler/driver/compiler_suite_test.go"
-      },
-      "relation": "validated_by",
-      "rationale": "The compiler suite covers the public facade and lowering pipeline."
+      "rationale": "The command dispatcher implements the documented command contract."
     },
     {
       "source": {
         "path": "docs/release/v1_0/v1_0_integration_audit.md"
       },
       "target": {
-        "path": "compiler/driver/compiler_suite_test.go"
+        "path": "testdata/selfhost/native_semantics.t4"
       },
       "relation": "validated_by",
-      "rationale": "Compiler integration tests provide executable evidence for the v1 integration audit."
+      "rationale": "The semantic suite gives executable evidence for the v1 integration audit."
     },
     {
       "source": {
         "path": "examples/cli/flow/flow_grammar_surface_smoke.tetra"
       },
       "target": {
-        "path": "compiler/frontend/syntax/frontend_core.go"
+        "path": "tetra-compiler/frontend/flow.t4"
       },
       "relation": "implemented_by",
       "rationale": "The Flow grammar smoke is parsed by the canonical frontend implementation."

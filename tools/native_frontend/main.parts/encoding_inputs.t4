@@ -132,22 +132,8 @@ func encoding_hash() -> String:
 func audit_encodings() -> Int
 uses io:
     audit_protocols()
-    pinned(-100, "compiler/runtime/jsonrt/json.go",
-        "3f69b07d0e985305691c3f8be5cbe3a97f343623632727fd4df5d7ae9976a5de")
-    pinned(-100, "compiler/runtime/jsonrt/json_test.go",
-        "9fd5a4377d6dd4765687ec49eefe429b08ae067155867013dbec4aea2cd60e51")
-    pinned(-100, "compiler/runtime/jsonrt/view.go",
-        "4d6449380cef1ecd69200bc6f32feb9fc25fd7c201f77fae7e62365bc3208c5d")
-    pinned(-100, "compiler/runtime/jsonrt/view_test.go",
-        "69fca89aed11fe37a8a67a89b7b8c70a2042a7374ce9813bfac453ce82830268")
-    pinned(-100, "internal/strictjson/strictjson.go",
-        "2cbebdc1a3fd12a26347439275834f74e3fee010d7fd55c9f368521c914ab092")
-    pinned(-100, "internal/strictjson/scan_accept.go",
-        "ea00806d49de98385e4c76ad1fd957ca587fc4b82f249d9ff7aca404f87ff3b6")
-    no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzAppendStringProducesValidJSON")
     encoding = JSON_STRING
     let string_hash = corpus()
-    no_regressions("compiler/runtime/jsonrt/testdata/fuzz/FuzzParseValueView")
     encoding = JSON_VIEW
     let view_hash = corpus()
     encoding = JSON_STRING

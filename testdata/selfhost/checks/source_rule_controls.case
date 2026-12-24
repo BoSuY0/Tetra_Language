@@ -1,0 +1,129 @@
+# The rules of source files (tools/source_rules) must notice every kind of defect. Each case is a
+# small repository with one rule file.
+( check CODE
+e source_rules
+$ {rules} rules.entries
+? {CODE}
+)
+( rules
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ ending .md
++ skip vendor
++ refuse .go
++ workflows .github/workflows
++ runner ubuntu-24.04
++ action actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+)
+= a clean repository passes
+. rules
+: src/a.t4
++ 12345678901234567890
++ єєєєєєєєєєєєєєєєєєєє
+: src/vendor/b.t4
++ 1234567890123456789012345
+: src/.hidden/c.t4
++ 1234567890123456789012345
+: src/table.md
++ | a table row may be long |
++ See https://example.com/long
++ ```
++ code of a document may be long
++ ```
+: .github/workflows/ci.yml
++ jobs:
++   test:
++     runs-on: ubuntu-24.04
++     steps:
++       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
++       - uses: "./local"
+. check 0
+" PASS lines of 2 files\nPASS fixed versions in 1 workflows\n
+' 
+
+= long lines and refused files are found
+. rules
+: src/a.t4
++ short
++ 123456789012345678901
++ єєєєєєєєєєєєєєєєєєєєє
+: src/doc.md
++ a sentence that is too long
+: src/deep/main.go
++ package main
+: .github/workflows/ci.yml
++ jobs:
+. check 1
+- PASS
+! src/a.t4:2: too many long lines: 2, permitted 0
+! src/doc.md:1: too many long lines: 1, permitted 0
+! src/deep/main.go: refused kind of file: .go
+
+= an exception permits an exact number of lines
+: src/a.t4
++ 123456789012345678901
+: src/b.t4
++ 123456789012345678901
++ 123456789012345678901
+: src/c.t4
++ short
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ long src/a.t4 1
++ long src/b.t4 1
++ long src/c.t4 1
++ long src/gone.t4 1
+. check 1
+! src/b.t4:1: too many long lines: 2, permitted 1
+! src/c.t4: fewer long lines than the rule, lower it: 0, permitted 1
+! src/gone.t4: exception for a file that is not checked
+- src/a.t4
+
+= workflows use fixed runners, actions and containers
+. rules
+: src/a.t4
++ short
+: .github/workflows/ci.yml
++ runs-on: ubuntu-latest
++ runs-on: ubuntu-22.04
++ runs-on: windows-latest
++ runs-on: macos-latest
++ - uses: actions/checkout
++ - uses: actions/checkout@v4
++   uses: 'other/action@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0'
++ - uses: docker://alpine:3
+. check 1
+- PASS
+! .github/workflows/ci.yml:1: another Linux runner: ubuntu-latest
+! .github/workflows/ci.yml:2: another Linux runner: ubuntu-22.04
+! .github/workflows/ci.yml:3: runner without a version
+! .github/workflows/ci.yml:4: runner without a version
+! .github/workflows/ci.yml:5: action without an approved revision: actions/checkout
+! .github/workflows/ci.yml:6: action without an approved revision: actions/checkout@v4
+! .github/workflows/ci.yml:7: action without an approved revision: other/action@
+! .github/workflows/ci.yml:8: container without a digest: docker://alpine:3
+
+= a wrong rule never looks like a clean repository
+: src/a.t4
++ short
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ longest src/a.t4 1
+. check 1
+! invalid rule: line 4: unknown row
+: rules.entries
++ width 20
+. check 1
+! expected width, root and ending rows
+: rules.entries
++ width 20
++ root missing
++ ending .t4
+. check 1
+! cannot read a directory: missing

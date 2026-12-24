@@ -24,7 +24,7 @@ STANDARD = (
     "lib/core", "lib/experimental", "lib/sys", "packages/tetra-surface/lib/core",
     "packages/tetra-surface/lib/surface", "packages/tetra-ui/lib/tdlib",
 )
-TEMPLATES = ROOT / "cli/internal/cmd/scaffold/templates"
+TEMPLATES = ROOT / "assets/templates"
 
 
 def digest(data):
@@ -102,15 +102,15 @@ def template_pin():
 def toolchain(catalogs):
     """Pin only inputs used by the installed native CLI, never compiler or cache trees."""
     paths = {
-        "cli/internal/cmd/smoke.list", "compiler/driver/feature_catalog.json",
-        "compiler/frontend/formats/catalog.json", "compiler/frontend/module/interpolation.t4",
-        "compiler/codegen/cpuraster/runtime.h", "scripts/tools/wasi_run_module.mjs",
+        "assets/compiler/smoke.list", "assets/compiler/features.json",
+        "assets/compiler/formats.json", "assets/compiler/interpolation.t4",
+        "assets/compiler/cpuraster.h", "scripts/tools/wasi_run_module.mjs",
         "runtime/selfhost/privacy_token_linux_x64.tetra", "runtime/selfhost/fault_linux_x64.tetra",
     }
     for name, content in catalogs.items():
         paths.add(f"tetra-compiler/runtime/{name}.index")
         paths.update(row[1:] for row in content.decode().splitlines() if row.startswith("+"))
-    paths.update(f"cli/internal/cmd/scaffold/templates/{p}.tmpl" for p in template_names())
+    paths.update(f"assets/templates/{p}.tmpl" for p in template_names())
     assets = (ROOT / "tetra-compiler/link/web_assets.t4").read_text()
     paths.update(re.findall(r'read\(\d+, "([^"]+\.(?:js|wasm))"', assets))
     for name in ("host_wayland", "v2_assets", "v2_text", "v2_vulkan"):

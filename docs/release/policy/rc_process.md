@@ -83,20 +83,19 @@ same-commit checks:
   - **Required evidence:** `./tetra version` and `./t version` output recorded before the gate runs.
 
 - **Check:** Deterministic generated docs
-  - **Required evidence:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+  - **Required evidence:** `bash scripts/dev/verify run documentation manifest`
     exit code and log.
 
 - **Check:** Diagnostic contract
-  - **Required evidence:** `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1` exit code and
-    package summary.
+  - **Required evidence:** `bash scripts/dev/verify run group:core --fresh` exit code and test
+    summary.
 
 - **Check:** Reproducible builds
   - **Required evidence:** `bash scripts/release/reproducible-build.sh --report
     REPORT_DIR/artifacts/reproducible-build.json` plus validator result when available.
 
 - **Check:** Artifact hashes
-  - **Required evidence:** `go run ./tools/cmd/repo validate-artifact-hashes --manifest
-    REPORT_DIR/artifacts/artifact-hashes.json` exit code and missing-artifact count.
+  - **Required evidence:** `sha256sum -c artifact-hashes.txt` exit code in the report directory.
 
 - **Check:** Flake reruns
   - **Required evidence:** Exact package/test rerun commands from
@@ -113,7 +112,7 @@ version, report directory, target, or generated artifact state. Anti-patterns:
 
 - Copying a passing older release-gate row into a future `v1.0.0` handoff.
 - Citing `docs/generated/manifest.json` after changing compiler metadata but
-  before rerunning `go run ./tools/cmd/repo gen-manifest`.
+  before rerunning `bash scripts/dev/verify run manifest`.
 - Treating a build-only WASM smoke report as browser or WASI runner execution.
 - Marking a checklist row complete because a matching command passed in an older
   report archive.

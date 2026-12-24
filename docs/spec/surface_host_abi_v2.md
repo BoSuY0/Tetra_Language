@@ -166,7 +166,7 @@ bytes, input timestamp milliseconds, input serial, persistent-worker wakeups,
 and reserved zero. Validity bits are `1=frame-build/raster timing`,
 `2=allocation count/bytes`, and `4=input timestamp/serial`; fields whose bit is
 clear must be zero. Worker wakeups are always a valid counter. All counters are non-negative and the generation must equal
-the DisplayList/damage/header generation. Tetra validation, the Go packet
+the DisplayList/damage/header generation. Tetra validation, the packet
 decoder and the Linux host all reject malformed or cross-generation metrics
 before presentation. A zero validity flag is an explicit unavailable sample,
 not measured zero; performance promotion must not infer missing timing,

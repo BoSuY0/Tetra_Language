@@ -23,43 +23,43 @@ not close the row.
 
 - **Item:** Unsafe builtins inventory is current
   - **Evidence source:** `docs/spec/runtime/unsafe.md`
-  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
-  - **Required evidence fields:** commit, command exit code, docs verifier output, reviewer/date
+  - **Command:** `bash scripts/dev/verify run documentation`
+  - **Required evidence fields:** commit, command exit code, check output, reviewer/date
 
 - **Item:** Capability boundary map is current
   - **Evidence source:** `docs/spec/runtime/capabilities.md`; `docs/spec/runtime/effects_capabilities_privacy_v1.md`
-  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+  - **Command:** `bash scripts/dev/verify run documentation`
   - **Required evidence fields:** commit, command exit code, cited docs paths, reviewer/date
 
 - **Item:** Safe/unsafe boundary tests pass
-  - **Evidence source:** compiler safety packages
-  - **Command:** `go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`
+  - **Evidence source:** native test suites
+  - **Command:** `bash scripts/dev/verify run group:quick group:core group:native-ci --fresh`
   - **Required evidence fields:** commit, command exit code, package summary, failing test names if
     any
 
 - **Item:** Capsule permission failure tests pass
-  - **Evidence source:** CLI/tooling tests
-  - **Command:** `go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`
+  - **Evidence source:** native test suites
+  - **Command:** `bash scripts/dev/verify run group:quick group:core group:native-ci --fresh`
   - **Required evidence fields:** commit, command exit code, package summary, failing test names if
     any
 
 - **Item:** Eco package trust threat model is reviewed
   - **Evidence source:** `docs/spec/policy/eco_publishing_v1.md`
-  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+  - **Command:** `bash scripts/dev/verify run documentation`
   - **Required evidence fields:** commit, command exit code, accepted trust boundary decision,
     reviewer/date
 
 - **Item:** WASM/WASI/web host threat model is reviewed
   - **Evidence source:** `docs/backend/wasm_backend_plan.md`; `docs/user/wasm_ui_guide.md`
-  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+  - **Command:** `bash scripts/dev/verify run documentation`
   - **Required evidence fields:** commit, command exit code, WASI report path, web UI report path,
     reviewer/date
 
 - **Item:** Privacy/consent/resource-budget release decision is reviewed
   - **Evidence source:** `docs/spec/runtime/effects_capabilities_privacy_v1.md`;
     `docs/spec/flow/v1_scope.md`
-  - **Command:** `go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`; `go run
-    ./tools/internal/repocmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Command:** `bash scripts/dev/verify run group:quick group:core group:native-ci --fresh`;
+    `bash scripts/dev/verify run documentation`
   - **Required evidence fields:** commit, both exit codes, resource-budget decision, reviewer/date
 
 - **Item:** Named reviewer signoff validates

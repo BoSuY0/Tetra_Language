@@ -580,14 +580,6 @@ The build flag `--islands-debug` enables runtime checks for islands:
 
 ## Epic 06 coverage
 
-Unsafe policy is covered by the release-blocking safety slice:
-
-```sh
-go test ./compiler/... \
-  -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
-  -count=1
-```
-
 The slice checks both sides of the boundary: safe scoped islands remain available without `unsafe`,
 while raw allocation, direct island creation, manual `free`, capability construction, raw memory
 access, MMIO, symbol lookup, and context switching stay rejected unless they appear inside an

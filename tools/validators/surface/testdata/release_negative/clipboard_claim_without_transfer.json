@@ -1,5 +1,0 @@
-{
-  "validator": "text-input",
-  "mutation": "clipboard_without_transfer",
-  "expected_error": "clipboard_owned_copy"
-}

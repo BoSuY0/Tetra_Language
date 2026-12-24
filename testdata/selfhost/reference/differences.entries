@@ -1,3 +1,457 @@
+:tools/validators/surface/surface_suite_test.go
+@TestSurfaceReleaseNegativeFixturesRejectFakeClaims
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsExperimentalTrue
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsProductionClaimFalse
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsMetadataOnlyAccessibility
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsPlatformClaimWithoutProbe
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsNodeOnlyBrowserRelease
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsMemfdLinuxRelease
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsMissingClipboard
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsMissingComposition
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsToolkitWithoutScroll
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsToolkitWithoutCheckbox
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsToolkitSingleExampleClaim
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsUserJS
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsDOMUI
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsLegacySidecars
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsCopiedMissingProducerMetadata
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsStaleGitHead
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseRejectsMissingCommandLine
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/validators/memorycorev2/report_test.go
+@TestMemoryCoreV2ValidateReportAcceptsPositiveFixture
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportRejectsNegativeFixture
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportAcceptsPartialWasmBackendSupport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportRejectsRequiredGuards
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportAcceptsLegacyFinalSignoffAlias
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportRequiresImplementationSecuritySignoffStatus
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMemoryCoreV2ValidateReportRejectsNotRequiredReleaseSecuritySignoff
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/workflows/container_workflow_test.go
+@TestContainerCICompilesAndRunsWithoutPublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/test_all/test_all_shadow_test.go
+@TestTestAllQuickShadowBindsRunnerReports
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/test_all/test_all_safety_reuse_test.go
+@TestFullSafetyCoverageRequiresTheCurrentCanonicalSuite
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/probes/surface_linux_release_window_test.go
+@TestLinuxRealWindowRequiresWayland
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/gates/surface_visual_gate_test.go
+@TestSurfaceVisualGateRunsBlockSystemVisualEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceVisualGateRejectsWriteGoldenMode
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceVisualGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/gates/surface_token_graph_gate_test.go
+@TestSurfaceMorphGateRunsTokenGraphContractValidator
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceMorphGatePublishesRecipeAuthoringEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/gates/surface_release_gate_report_dir_test.go
+@TestSurfaceReleaseGateScriptDocumentsGuardAndMetadata
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseGateRejectsSymlinkReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseGateRejectsTraversalReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseGateRejectsUnsafeReportDirForms
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/gates/surface_product_gate_test.go
+@TestSurfaceProductGateRunsScopedProductEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceProductGateWritesP29RequiredSummaryAliases
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceProductSliceGateRunsFlagshipEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceProductGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/surface/gates/surface_block_release_gate_test.go
+@TestSurfaceBlockSystemGateRunsStrictOrderedEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceBlockSystemGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceBlockSystemGateRejectsSymlinkReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSurfaceReleaseReadinessCIUploadsBlockSystemReports
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/structure/surface_wasm_browser_release_test.go
+@TestBrowserSmokeTimeoutCleansChildren
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/structure/surface_runtime_evidence_route_test.go
+@TestSurfaceRuntimeEvidenceRoutesRefuseWithoutPass
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/shell/shell_portability_test.go
+@TestShellScriptsUsePortableBashSafetyHeader
+~an input of this test belonged to the Go tools and left the repository with them
+@TestShellScriptsDoNotDefaultTetraArtifactsToTmpfs
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCanonicalTestScriptDoesNotMutateFormatting
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFormattingWorkflowSeparatesCheckAndWrite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestDumpProjectWorkflowLivesInDevScript
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v10/trace_isolation_build_test.go
+@TestTraceIsolationBuildOwnedOutputsExist
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTraceIsolationBuildNormativeBindings
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v10/roadmap_v2_schema_test.go
+@TestRoadmapRFC8785GoldenVectors
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v10/release_v10_wasi_smoke_test.go
+@TestReleaseV10WASISmokeWorkflowLivesInVersionedReleaseScript
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleaseV10WASISmokeUsesUnifiedCLIRuntimePath
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/release_v10/release_v10_gate_test.go
+@TestReleaseV10GateUsesRealV1Boundary
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/release_v10/artifacts/api_diff_report_test.go
+@TestReleaseV10APIDiffWorkflowLivesInVersionedReleaseScript
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/release_v040/release_v040_native_ui_smoke_test.go
+@TestReleaseV040NativeUISmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v040/release_v040_distributed_actor_smoke_test.go
+@TestReleaseV040DistributedActorSmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v040/release_bootstrap_test.go
+@TestBootstrapUsesTheRuntimeTrustBuildSettings
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/static/release_v030_gate_report_dir_test.go
+@TestReleaseV030GateRejectsExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsSymlinkToExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsDashPrefixedExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonDirectoryReportPath
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsDanglingReportDirSymlink
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsReportDirSymlinkToFile
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/static/release_v030_gate_final_summary_test.go
+@TestReleaseV030GateBlocksFinalSummaryWhenPostSummaryArtifactHashCheckFails
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateBlocksFinalSummaryWhenDetachedSecurityHashFails
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRecordsCIMissingSignoffFinalArtifactHashRefreshFailure
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateCanonicalizesArtifactManifestWithPython3WhenPythonIsUnavailable
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRefreshesReleaseStateAfterFinalSummary
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/release_v030_gate_security_signoff_test.go
+@TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateCIMissingSignoffWritesDetachedHashOutsideCanonicalManifest
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRequiresSecuritySignoffOutsideCIMode
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRequireCleanRequiresSecuritySignoffEvenInCIMode
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/release_v030_gate_security_signoff_acceptance_test.go
+@TestReleaseV030GateAcceptsSameRunSecuritySignoffWithFreshReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateAcceptsSecuritySignoffPathStartingWithDash
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateWritesDetachedSecurityReviewHashOutsideCanonicalManifest
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/release_v030_gate_runtime_smoke_test.go
+@TestReleaseV030GateRejectsBuildOnlyRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsWrongVersionRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenWindowsReportInvalid
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenRuntimeCopyFails
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateAcceptsRuntimeSmokeSourcePathStartingWithDash
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_v030/release_v030_gate_runtime_smoke_schema_test.go
+@TestReleaseV030GateRejectsWrongGitHeadRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsRunnerRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsInvalidTimestampRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsLooseTimestampRuntimeSmokeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsMissingRequiredRuntimeSmokeCase
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsRuntimeSmokeCaseErrorText
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsEmptyRuntimeSmokeCaseName
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonStringRuntimeSmokeCaseName
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonBooleanRuntimeSmokeCaseStatus
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCaseExitFields
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCounts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonBooleanRuntimeSmokeIslandsDebug
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonBooleanRuntimeSmokeBuildOnly
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNonStringRuntimeSmokeRunner
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_legacy/release_v020_gate_test.go
+@TestReleaseV020GateDelegatesWithV020Boundary
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV020GateRejectsNonDirectoryReportPathBeforeBootstrap
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV020GateRejectsDanglingReportDirSymlinkBeforeBootstrap
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV020GateRejectsNonEmptyReportDirBeforeBootstrap
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV020GateRejectsDashPrefixedNonEmptyReportDirBeforeBootstrap
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_legacy/release_v013_gate_test.go
+@TestReleaseV013GateIsCanonicalPatchGate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV013GateValidatesPerformanceEvidenceArtifact
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV013GateRejectsNonDirectoryReportPathBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV013GateRejectsDanglingReportDirSymlinkBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV013GateRejectsNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV013GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_legacy/release_v012_gate_test.go
+@TestReleaseV012GateArchivesReleaseStateWithExpectedVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV012GateRejectsMissingReportDirArgument
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV012GateRejectsNonDirectoryReportPathBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV012GateRejectsDanglingReportDirSymlinkBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV012GateRejectsNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV012GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/release_legacy/release_v011_gate_test.go
+@TestReleaseV011GateDocumentsMandatoryTargets
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateKeepsCurrentValidators
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRecordsBinarySizeEvidenceBeforeRepro
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateValidatesJSONDiagnostics
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRequiresSecurityReviewSignoff
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateArchivesReleaseStateKnownIssuesAndHashes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateChecksGeneratedArtifactChurn
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRunsVersionPreflightBeforePackageTests
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRejectsMissingReportDirArgument
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRejectsNonDirectoryReportPathBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRejectsDanglingReportDirSymlinkBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRejectsNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV011GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/release_post_v04_ui_toolkit_core_gate_test.go
+@TestReleasePostV04UIToolkitCoreGateRunsProductionEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04READMEAdvertisesUIToolkitCoreGate
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/postv04/release_post_v04_ui_production_runtime_smoke_test.go
+@TestReleasePostV04UIProductionRuntimeSmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/release_post_v04_parallel_production_smoke_test.go
+@TestReleasePostV04ParallelProductionSmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/release_post_v04_linux_native_targets_test.go
+@TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04LinuxNativeTargetScriptsUsePersistentGoCache
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04LinuxNativeTargetScriptsDefaultToCurrentSourceCLI
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04LinuxNativeTargetScriptsUseRuntimeRunnerSmoke
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/release_post_v04_compiler_production_smoke_test.go
+@TestReleasePostV04CompilerProductionSmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04MemoryParallelCompilerGateRunsOrderedLayerGates
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/production/release_post_v04_wasm_ui_gui_gate_test.go
+@TestReleasePostV04WASMUIGUIGateRunsProductionEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04READMEAdvertisesWASMUIGUIGate
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleaseV0400GateDelegatesToPostV04WASMUIGUIGate
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/production/release_post_v04_combined_production_gate_test.go
+@TestReleasePostV04CombinedProductionGateRunsOrderedLayerGates
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/memory/release_post_v04_memory_production_smoke_test.go
+@TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04MemoryProductionSmokeSetsRepoLocalGoCacheDefaults
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04MemoryProductionSmokePreservesCallerGoCacheOverrides
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/postv04/memory/release_post_v04_memory_100_prod_stable_gate_test.go
+@TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04Memory100ProdStableGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/scriptstest/fuzz/fuzz_nightly_test.go
+@TestFuzzNightlyWrapperDocumentsBoundedCommands
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFuzzNightlyDocsNameWrapperAndCrashers
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/scriptstest/bootstrap_standalone_static_v2_test.go
+@TestStandaloneStaticHostV2DormantWrapperRefusesBeforeGoOrPublication
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/verify/trust/generator_cache_test.go
+@TestGeneratorRejectsUnsafeSharedCache
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/v1roadmapexec/planroot/planroot_test.go
+@TestPlanRootFinalizeAndVerifyActiveProjection
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/v1roadmapexec/model/semantic_u64_test.go
+@TestSemanticU64BoundaryVectors
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSemanticU64RejectsClosedNegativeClasses
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/v1roadmapexec/model/capacity_lease_v2_corpus_test.go
+@TestCapacityLeaseV2Corpus
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/toonlegacy/toonlegacy_test.go
+@TestFrozenHistoricalTOONCorpusMigratesToStrictV33
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/seccompc/resolve_elf_test.go
+@TestResolveManifestRoleBytesUsesExactProvidedELF
+~an input of this test belonged to the Go tools and left the repository with them
+@TestResolveManifestRoleBytesRejectsELFAndCallsiteSubstitution
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/repocmd/validate-v1-profiles/main_test.go
+@TestActorCapabilityProfileBindings
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/internal/repocmd/validate-actor-capabilities/main_test.go
+@TestValidateActorCapabilityRejectsMissingRequiredCapability
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsManifestOwnedMissingCapability
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsManifestOwnedMissingNonclaimTerm
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsLocalRuntimeTargetDrift
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsFoundationTargetDrift
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsMissingReferencedFile
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestValidateActorCapabilityRejectsDocsMissingRequiredNonclaimTerms
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+:tools/internal/controlseal/static_seccomp_v8_test.go
+@TestControlSealStaticSeccompClosureV8AcceptsOneExactLineage
+~an input of this test belonged to the Go tools and left the repository with them
+@TestControlSealStaticSeccompClosureV8RejectsLineageSubstitution
+~an input of this test belonged to the Go tools and left the repository with them
+@TestControlSealStaticSeccompClosureV8RejectsManifestCompilerProjectionSubstitution
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/receipt_readback_callsite_binding_v1_test.go
+@TestCSE3002ReceiptReadbackCallsiteBindingV1ReplaysExactClosure
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCSE3002ReceiptReadbackCallsiteBindingV1RejectsAmbiguousRows
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/launch_trace_v15_test.go
+@TestCSE3009LaunchReceiptV13ReplaysC15ReservationAndReadback
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/launch_trace_v10_test.go
+@TestCSE3009LaunchReceiptV10ReplaysC14ReservationAndReadback
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/domain_verdict_v15_test.go
+@TestCSE3009DomainVerdictV15RejectsPartialHistoricalProjection
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/candidate_sink_callsite_binding_v1_test.go
+@TestCSE3002CandidateSinkCallsiteBindingV1ReplaysExactClosure
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCSE3002CandidateSinkCallsiteBindingV1RejectsAmbiguousRows
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/internal/controlseal/active_launch_v15_linux_x64_test.go
+@TestCSE3009LaunchReceiptTraceAuthorityV15AcceptsCompleteL13
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCSE3010DomainVerdictV15AcceptsCompleteActiveLineage
+~an input of this test belonged to the Go tools and left the repository with them
+:tools/cmd/verify/fingerprint_test.go
+@TestVerifyFingerprintCoversLocalImportClosure
+~an input of this test belonged to the Go tools and left the repository with them
+:compiler/runtime/surface_v2/runtime_test.go
+@TestWebTextRuntimeProvenanceMatchesExactInputs
+~an input of this test belonged to the Go tools and left the repository with them
+:compiler/driver/entryledger/scan_test.go
+@TestProcessBehaviorInventoryIncludesCacheReaders
+~an input of this test belonged to the Go tools and left the repository with them
+:compiler/driver/buildnative/trusted_native_bundle_test.go
+@TestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM
+~an input of this test belonged to the Go tools and left the repository with them
+:compiler/cmd/validate-standalone-static-host-v2/source_projection_bootstrap_test.go
+@TestSourceProjectionV3BootstrapChecksHelperBeforeExecution
+~an input of this test belonged to the Go tools and left the repository with them
+:compiler/cmd/amd-host-validation-bundle/main_test.go
+@TestZen4FixtureResolvesAVX512F
+~an input of this test belonged to the Go tools and left the repository with them
+@TestAMDValidationRejectsIntelVendor
+~an input of this test belonged to the Go tools and left the repository with them
+@TestAMDValidationRejectsUnsafeXCR0Evidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSnapshotDigestCoversRawCPUIDDrift
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReportIsNonAuthoritativeAndPrivate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestSnapshotParserRejectsUnknownAndTrailingData
+~an input of this test belonged to the Go tools and left the repository with them
 :cli/internal/actornet/broker_shutdown_test.go
 @TestBrokerCloseClosesUnregisteredConnections
 &native_actor_net authenticated broker sessions
@@ -830,6 +1284,10 @@
 ~opt-in test of the retained Go gate under tools/ or its build cache; the tetra command do
 + es not contain it
 :compiler/cmd/tetra-techempower/main_test.go
+@TestLocalBenchmarkArtifactsExist
+~an input of this test belonged to the Go tools and left the repository with them
+@TestPostgresSetupSQLMatchesTechEmpowerSchema
+~an input of this test belonged to the Go tools and left the repository with them
 @TestBenchmarkConfigDeclaresTechEmpowerEndpoints
 ~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
 @TestDockerComposeWiresAppAndPostgres
@@ -6807,6 +7265,8 @@
 !none
 =the native diagnostic names the same defect in other words
 :compiler/tests/safety/epic06_safety_test.go
+@TestEpic06DocsAndReleaseGateAlignWithUsesCapabilityUnsafeOwnershipIslandCoverage
+~inspects a script, workflow or contract that changed when the Go tools left the repository
 @TestEpic06CapabilityAndIslandExamplesUseAuditedEffects*
 <expected success, got error: test.tetra:8:30: island capacit
 >expected success, got error: test.tetra:8:30: island capacit
@@ -7966,6 +8426,8 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/cmd/verify/launcher_test.go
+@TestVerifyLauncherHashesBatchesWithoutChangingFingerprint
+~an input of this test belonged to the Go tools and left the repository with them
 @TestVerifyLauncherRejectsStaleBinaryAfterFailedBuild
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -8770,35 +9232,87 @@
 ~opt-in test of the retained Go gate under tools/ or its build cache; the tetra command do
 + es not contain it
 :tools/scriptstest/actor_claims_regression_workflow_test.go
+@TestActorClaimsRegressionManualRunIncludesLegacyActorDocs
+~an input of this test belonged to the Go tools and left the repository with them
 @TestActorClaimsRegressionWorkflowRunsManuallyWithoutReleaseGate
 ~scripts of the retained Go gate
 :tools/scriptstest/memory_gate_workflow_test.go
+@TestReleasePostV04MemoryProductionSmokeRunsSeparateLeakAndBenchGates
+~CI and the releases do not run Go tests any more
 @TestCIWorkflowIncludesMemoryLeakAndLatencyGates
 ~scripts of the retained Go gate
 :tools/scriptstest/postv04/memory/release_post_v04_actor_runtime_foundation_test.go
+@TestReleasePostV04ActorRuntimeFoundationGateRejectsUnsafeReportDirs
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence
 ~scripts of the retained Go gate
 :tools/scriptstest/postv04/memory/release_post_v04_memory_islands_surface_gate_test.go
+@TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleasePostV04MemoryIslandsSurfaceProductionGateRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEvidence
 <integrated production gate missing "go run ./cli/cmd/tetra smoke
 >integrated production gate missing "go run ./cli/cmd/tetra smoke
 !none
 =the gate runs the installed compiler instead of go run
 :tools/scriptstest/postv04/memory/release_post_v04_ram_contract_smoke_test.go
+@TestReleasePostV04RAMContractSmokeRejectsStaleReportDir
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleasePostV04RAMContractSmokeScriptRunsStrictValidators
 ~scripts of the retained Go gate
 :tools/scriptstest/release_v030/static/release_v030_gate_evidence_test.go
+@TestReleaseV030GateRequireCleanRejectsDirtyWorktree
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateValidatesFuzzArtifactsAfterShortFuzz
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRefreshesReleaseStateAfterFinalSummaryWrite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateWritesBlockedReleaseStateBeforeCIMissingSignoffExit
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV030GateHashesEntireReportDirectory
 ~scripts of the retained Go gate
 @TestReleaseV030GateValidatesGateSummaryArtifacts
 ~scripts of the retained Go gate
 :tools/scriptstest/release_v030/static/release_v030_gate_residual_risks_test.go
+@TestReleaseV030GateRejectsUntriagedUnstableSeeds
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateAcceptsTriagedUnstableSeeds
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateWritesResidualRisksJSONArtifact
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateAcceptsResidualRisksSourcePathStartingWithDash
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsUnownedHighMediumResidualRisk
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsResidualRisksJSONForWrongReleaseVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsMalformedResidualRisksJSON
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsNullResidualRisksArray
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateRejectsResidualRiskMissingRequiredFields
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV030RunnableGateFiltersAmbientResidualRisksEnv
 ~checks private Go helpers of the retained Go gate
 :tools/scriptstest/release_v030/static/release_v030_gate_static_test.go
+@TestReleaseV030ChecklistAndGateRequireSecuritySignoff
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030GateGoTestStepUnsetsReleaseInputEnv
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV030SecurityReviewWrapperUsesV030Name
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV030GateUsesDedicatedV030Boundary
 ~scripts of the retained Go gate
 :tools/scriptstest/release_v040/release_v040_gate_test.go
+@TestReleaseV040GateWritesBlockedSummaryOnReadinessFailure
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV040GateRejectsNonEmptyReportDirBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV040GateRejectsNonDirectoryReportPathBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV040GateRejectsDanglingReportDirSymlinkBeforeSideEffects
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV040GateUsesDedicatedReadinessPreflight
 ~scripts of the retained Go gate
 :tools/scriptstest/release_v10/artifacts/release_binary_size_test.go
@@ -8808,6 +9322,8 @@
 @TestReleaseV10ReproAllowsExistingRegularReportOverwrite
 ~scripts of the retained Go gate
 :tools/scriptstest/release_v10/artifacts/security_review_test.go
+@TestReleaseV040SecurityReviewWorkflowLivesInVersionedReleaseScript
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV040SecurityReviewValidatesScopedSignoff
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -8840,6 +9356,14 @@
 ~opt-in test of the retained Go gate under tools/ or its build cache; the tetra command do
 + es not contain it
 :tools/scriptstest/release_v10/control_seal_successor_semantic_test.go
+@TestControlSealSuccessorRawBundleIndependentOracle
+~an input of this test belonged to the Go tools and left the repository with them
+@TestControlSealSuccessorHistoricalCorpusIsSelfContained
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCaptureWorkerStartV2GoldenIsLiteralAndExact
+~an input of this test belonged to the Go tools and left the repository with them
+@TestControlSealSuccessorTypedY1V2GoldensAndBoundaries
+~an input of this test belonged to the Go tools and left the repository with them
 @TestControlSealEvidenceV1LegacyReplayIsExplicitlyNonpromotable
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -8869,6 +9393,10 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/release_v10/release_v10_web_smoke_test.go
+@TestReleaseV10WebSmokeWorkflowLivesInVersionedReleaseScript
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleaseV10WebSmokeScriptValidatesReportBeforeExit
+~inspects a script, workflow or contract that changed when the Go tools left the repository
 @TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback
 <web smoke script must bind http.server to loopback, missing
 >web smoke script must bind http.server to loopback, missing
@@ -8964,6 +9492,10 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/release_v10/trace_isolation_runtime_test.go
+@TestTraceIsolationRuntimeOwnedClosureAndMutationCorpus
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTraceIsolationRuntimeMutationIDsAreCanonical
+~an input of this test belonged to the Go tools and left the repository with them
 @TestTraceIsolationRuntimeBootScriptIsFailClosed
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -8976,10 +9508,28 @@
 @TestLineLengthCommandBaselineAndStrictMode
 ~scripts of the retained Go gate
 :tools/scriptstest/structure/no_wrapper_structure_test.go
+@TestNoWrapperTargetDirectoriesHaveReadmes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestNoWrapperScriptstestDirectoriesHaveReadmes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestNoWrapperReleaseDirectoriesHaveReadmes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestNoWrapperCompilerTestDirectoriesHaveReadmes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestNoWrapperToolAndExampleDirectoriesHaveReadmes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestNoWrapperRootScriptEntryPointsAreRemoved
+~inspects a script, workflow or contract that changed when the Go tools left the repository
 @TestNoWrapperCompilerRootTestsAreDocumentedExceptions
 ~inspects only the layout of the Go sources; the native compiler has its own sources and ru
 + les
 :tools/scriptstest/structure/release_surface_smoke_test.go
+@TestReleaseSurfaceSmokeScriptsUseStrictReleaseValidation
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseSurfaceAPIStabilityGateDocumentsStableAPIChecks
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseSurfaceExamplesRejectFakePromotionSources
 ~scripts of the retained Go gate
 :tools/scriptstest/structure/strict_json_ingress_test.go
@@ -8991,6 +9541,8 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/surface/probes/surface_ui_truth_audit_test.go
+@TestSurfaceUITruthAuditScriptContract
+~an input of this test belonged to the Go tools and left the repository with them
 @TestSurfaceUITruthAuditRejectsUnsafeReportDirs
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -9021,6 +9573,24 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/test_all/test_all_hermetic_env_test.go
+@TestTestAllHermeticEnvRejectsAmbientControlMatrix
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllExplicitFailureControlsAreIsolated
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFakeRepoIgnoresAmbientTargetHostReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllHermeticRunsDoNotCrossContaminate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllHermeticEnvHasUniqueDeterministicKeys
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllNormalFakeGoTraceShowsNoSkipControls
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFailureEvidenceRejectsEscapingLogPath
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFailureEvidenceDoesNotExposeAmbientSecret
+~an input of this test belonged to the Go tools and left the repository with them
 @TestTestAllNormalPassAssertionEmitsFailureEvidence
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -9037,6 +9607,50 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/test_all/test_all_release_gates_test.go
+@TestReleaseV06GateValidatesHostSmokeReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV05GateValidatesJSONReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesTestRunnerJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesDocsManifests
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateChecksShortAliasVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesLSPSmokeJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesLSPStdioTranscript
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesGeneratedAPIDocs
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesTargetsJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesDoctorJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateRunsCheckAndDocCommands
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesJSONDiagnosticShape
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesSmokeListJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesEcoLock
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesEcoUnpack
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseV06GateValidatesEcoVault
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickGoShardRequiresOptIn
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllChecksShortAliasVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesTargetsJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesDoctorJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRunsCheckAndDocCommands
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullFailsOnSafetyReadinessValidatorFailure
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV06GateFormatterCoversRuntimeSources
 ~scripts of the retained Go gate
 @TestReleaseV06GateScansFlowOnlySources
@@ -9086,6 +9700,40 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/test_all/test_all_surface_tooling_test.go
+@TestSmokeSourceSetsUseUnifiedRegistry
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllWASMSchemaChecksUseArtifactSmokeReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullValidatesPerformanceReportWhenPresent
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullRunsTechEmpowerReportValidationForPresentReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullRunsDocsManifestDiffStep
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesLSPSmokeJSONReport
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesLSPStdioTranscript
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesGeneratedAPIDocs
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesEcoLock
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesEcoUnpack
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllValidatesEcoVault
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullValidatesCrossTargetSmokeReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullCrossTargetSmokeRetainsMacFailure
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullAggregatesToolingSummary
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllStabilizationRunsFocusedGates
+~an input of this test belonged to the Go tools and left the repository with them
 @TestReleaseV012GateFormatterCoversRuntimeSources
 ~scripts of the retained Go gate
 @TestTestAllFullValidatesTechEmpowerReportsWhenPresent
@@ -9097,6 +9745,74 @@
 @Test_test_all_validates_tool011_eco_reports
 ~scripts of the retained Go gate
 :tools/scriptstest/test_all/test_all_test.go
+@TestTestAllQuickJSONIncludesStepExitCodes
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickWritesTOONSummaryMirror
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRunsUnsafePromotionBlockerSuite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickReportsUnsafePromotionBlockerSuite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickIgnoresAmbientFakeFailureControls
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickFailsWhenUnsafePromotionBlockerSuiteMissing
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickReportsBoundsProofBlockerSuite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickFailsWhenBoundsProofBlockerSuiteMissing
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickReportsMemoryFuzzOracleGate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickReportsRAMContractFuzzOracleGate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickFailsWhenRAMContractFuzzOracleGateTestsMissing
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickFailsWhenMemoryFuzzOracleGateTestsMissing
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRunsHostLeakBlockerSuite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickReportsHostLeakBlockerSuite
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllStabilizationRunsCurrentMemorySurface2Gate
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllWorkflowLivesInCIEntryPoint
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllReleaseArtifactFollowsReleaseVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllReleaseArtifactCanBeOverridden
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsMalformedReportDirFlag
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsExistingReportPathFile
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsDanglingReportDirSymlink
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsReportDirSymlinkToFile
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsSymlinkToExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllAllowsExistingEmptyReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllAllowsDashPrefixedFreshReportDir
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsSymlinkToEmptyReportDirBeforeExecution
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsDashPrefixedExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRejectsDashPrefixedSymlinkToExistingReportArtifacts
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllRunsFromNestedWorkingDirectory
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllKeepGoingJSONRecordsFailingExitCode
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllJSONSmokeValidatorFailureIsNotMasked
+~an input of this test belonged to the Go tools and left the repository with them
+@TestTestAllFailurePathPreservesSummaryWhenSummaryValidatorFails
+~an input of this test belonged to the Go tools and left the repository with them
 @TestTestAllRequiredNameMembershipIsPipefailSafe
 ~scripts of the retained Go gate
 @TestTestAllRunsBoundsProofBlockerSuite
@@ -9110,6 +9826,18 @@
 @TestTestAllStabilizationProducesAPIReviewWithoutApprovingBaseline
 ~scripts of the retained Go gate
 :tools/scriptstest/test_all/test_script_test.go
+@TestCanonicalTestScriptArtifactFollowsTetraVersion
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCanonicalTestScriptSkipsDeletedTrackedGoFilesDuringFormatCheck
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCanonicalTestScriptUsageDocumentsFocusedTargets
+~an input of this test belonged to the Go tools and left the repository with them
+@TestCanonicalTestScriptPinsRuntimeTrustGoToolchain
+~an input of this test belonged to the Go tools and left the repository with them
+@Test_cheatsheet_docs_example_eco_pack_unpack
+~the example of the document no longer runs a Go validator; the documentation rules check it
+@Test_stdlib_standard_library_guide_tetra_doc_examples_invariant
+~the example of the document no longer runs a Go validator; the documentation rules check it
 @TestCanonicalTestScriptHasFocusedTargets
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
@@ -9117,6 +9845,20 @@
 ~validates or drives the retained Go reference gate under tools/, which the tetra command
 +  does not contain; the native gate is testdata/selfhost/native_ci.t4
 :tools/scriptstest/workflows/ci_workflow_test.go
+@TestCIWorkflowArtifactNamesAreReleaseAware
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestCIWorkflowIncludesMinimalActionAndShellLinting
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestCIWorkflowIncludesActorRuntimeFoundationGateJob
+~scripts of the retained Go gate
+@TestSurfaceProductSliceGateWorkflowWiringHasNoBypass
+~scripts of the retained Go gate
+@TestCIWorkflowDoesNotRepeatTheCanonicalGoSuite
+~CI and the releases do not run Go tests any more
+@TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts
+~CI and the releases do not run Go tests any more
+@TestWorkflowToolchainPinsAreExact
+~CI and the releases do not run Go tests any more
 @TestCIWorkflowIncludesCurrentV100ReleaseReadinessJob
 ~scripts of the retained Go gate
 @TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob
@@ -9150,15 +9892,56 @@
 >ci workflow upload-artifact names =
 !none
 =the workflow also uploads the desktop programs and their native reports
-@TestWorkflowToolchainPinsAreExact
-<contains nonfrozen Go version "go-version: \"1.26.12\""
->contains nonfrozen Go version "go-version: \"1.26.12\""
-!none
-=the vulnerability scan runs with the patched Go 1.26.12 on purpose
 :tools/scriptstest/workflows/full_platform_ui_runtime_ci_test.go
+@TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFullPlatformUIRuntimeWorkflowRunsManually
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFullPlatformUIRuntimeWorkflowFetchesHistoryForDocVerification
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFullPlatformUIRuntimeWorkflowEnablesWindowsLongPathsBeforeCheckout
+~an input of this test belonged to the Go tools and left the repository with them
+@TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports
+~an input of this test belonged to the Go tools and left the repository with them
+@TestMainCIWorkflowDelegatesFullPlatformUIRuntimeFanIn
+~an input of this test belonged to the Go tools and left the repository with them
 @TestFullPlatformUIRuntimeWorkflowRunsWindowsThreadAffinityRegression
 ~scripts of the retained Go gate
+:tools/scriptstest/workflows/json_toon_assurance_workflow_test.go
+@TestJSONTOONAssuranceRunnerDefinesRequiredProfilesAndTargets
+~CI and the releases do not run Go tests any more
+:tools/scriptstest/workflows/release_full_platform_ui_runtime_gate_test.go
+@TestReleaseFullPlatformSmokeScriptsExist
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformGitHubActionsStartupDiagnosticIsBlockedOnly
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformTargetHostHelperDocumentsManualEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformTargetHostEvidenceRequestBundle
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformWindowsPowerShellTargetHostHelper
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformSmokeScriptsAcceptValidatedExternalEvidence
+~an input of this test belonged to the Go tools and left the repository with them
+@TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence
+~CI and the releases do not run Go tests any more
 :tools/scriptstest/workflows/release_packages_gates_test.go
+@TestReleasePackagesWorkflowRunsMemoryProductionGateBeforePublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesRunsIntegratedMemoryIslandsSurfaceGateBeforePublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesRunsRAMContractGateBeforePublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesWorkflowSupportsNonPublishingDryRun
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesRunsMemory100ProdStableGateBeforePublishing
+~inspects a script, workflow or contract that changed when the Go tools left the repository
+@TestReleasePackagesWorkflowReleaseNotesDeclarePerformanceNonClaims
+~inspects a script, workflow or contract that changed when the Go tools left the repository
 @TestReleasePackagesRunsSurfaceGateBeforePublishing
 ~scripts of the retained Go gate
 :tools/unicodegen/main_test.go

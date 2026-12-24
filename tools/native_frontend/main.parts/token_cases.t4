@@ -129,7 +129,7 @@ func crasher(i: Int) -> Int:
 
 func audit_crashers() -> Int
 uses io:
-    let root = wire.text_view("compiler/frontend/syntax/testdata/lexer/crashers")
+    let root = wire.text_view("testdata/lexer/crashers")
     let fd = files.directory(-100, root, false)
     require(fd >= 0, "missing lexer crashers")
     pinned(fd, "invalid_utf8.tetra",

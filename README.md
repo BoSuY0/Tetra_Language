@@ -62,7 +62,7 @@ uses io:
 
 On Linux x86-64, build from the repository root. You need Bash, GNU coreutils,
 binutils, diffutils, grep, gzip and flock (util-linux). The verified Tetra seed
-builds both `./tetra` and `./t` offline. No Go installation is needed.
+builds both `./tetra` and `./t` offline.
 
 ```sh
 bash scripts/dev/bootstrap.sh
@@ -74,7 +74,7 @@ bash scripts/dev/bootstrap.sh
 
 Run `./t test lib examples packages` for the checkout's Tetra tests.
 See [the native compiler guide](tetra-compiler/README.md) for reproducible
-rebuilds, target tools, and the separate reference and recovery procedure.
+rebuilds and target tools.
 
 `check` and `build` are the core user workflow: `check` gives the same
 semantic safety feedback without writing an artifact, and `build` emits the
@@ -139,7 +139,7 @@ Container package:
 docker run --rm ghcr.io/bosuy0/tetra-language:1.0.0 tetra version
 ```
 
-Homebrew on Linux x86-64 (the v1.0.0 formula builds from the native seed without Go):
+Homebrew on Linux x86-64 (the v1.0.0 formula builds from the native seed):
 
 ```sh
 brew tap BoSuY0/tetra
@@ -244,7 +244,7 @@ See the [documentation index](docs/README.md) and
     <tr>
       <td><span style="color:#7c3aed"><strong>Types</strong></span></td>
       <td>Grow constrained generic functions, static protocol conformance, enums, optionals, extensions, and modules.</td>
-      <td><code>go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module|Generic|Conformance' -count=1</code></td>
+      <td><code>scripts/dev/verify run group:quick</code></td>
     </tr>
     <tr>
       <td><span style="color:#059669"><strong>Memory</strong></span></td>
@@ -269,7 +269,7 @@ See the [documentation index](docs/README.md) and
     <tr>
       <td><span style="color:#334155"><strong>Tooling</strong></span></td>
       <td>Keep CLI, LSP, JSON diagnostics, reports, manifests, and release gates boring and reproducible.</td>
-      <td><code>go test ./cli/... ./tools/... -count=1</code> plus manifest/docs validators.</td>
+      <td><code>scripts/dev/verify run group:core</code> plus manifest/docs validators.</td>
     </tr>
     <tr>
       <td><span style="color:#e11d48"><strong>v1.0</strong></span></td>

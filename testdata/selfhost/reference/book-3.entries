@@ -12210,7 +12210,7 @@ H517306e3d26df77a4decc4ef3d771fd293dd13ba80aabe45aed9a1fdee675e29
 =
 +%{ROOT}/t3/legacy|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t4|
 =
@@ -13488,7 +13488,7 @@ H2df5b72cd6d2b8f6150a1a45720becc8b97f8c7c7f2d958063525ced498aa15c
 =
 +%{ROOT}/t2/legacy|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3/main.tetra|
 =
@@ -16330,7 +16330,7 @@ H67208d3f21502fc675c8330888320e7612e16bd5a4f07870d106e12f064269fa
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -17051,7 +17051,7 @@ Hf04b837a08f25a8f7031605449781dba007f010d837eb52f20bd96e4a255dd9b
 -        i = i + 1|
 -    return bad|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +    |
 =
@@ -18592,7 +18592,7 @@ H3084d935b12a53ca28dc5dcbb314869524f310648fec3b6cf56fa20126bc6637
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -19351,7 +19351,7 @@ Ha69dba1689a51a501d8a0fa88fc02bb4bc93b4c61a6db9a51515dee45f0c6823
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -19963,7 +19963,7 @@ Hb5ddf05c9a871e7edc7c56d396d05c84da5618cfc91fd2154e50eb2103ad5322
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -20460,7 +20460,7 @@ H23e00b2e472e4a9215bf664e9b82f1c7f0796727e90bab97a0c993e29a3b3b2c
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -22788,7 +22788,7 @@ H984887a790f96a945210a8ed0ac8de5cd4254f1e1fdc2eb6d7b1dd13e49785e5
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -23569,7 +23569,7 @@ H7b55977df82ef5945c0746f6920a2a038eb2cf08d45238fa904cdb1d1788ac6f
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -26598,7 +26598,7 @@ Hee883327a55fba795b75810e2489dc3dbc4f65ee92841e899f88b9e956584c07
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -27935,7 +27935,7 @@ H052b546d9cbb5b4539cd68efee4d5083b191ce18e790efb642f3a1c4d2d2e0fa
 =
 +%{REPO}/examples/cli/memory/islands/islands_overflow.tetra|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 -island_resource_exhausted|
 =
@@ -28322,7 +28322,7 @@ H6bf873bbd5e432072602cc46173c0c25c5d4abe0c209e0512acfbbc2a1e2eb37
 =
 +%{ROOT}/t9/aggregate|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +native post-exec peak RSS: |
 =
@@ -29235,7 +29235,7 @@ H13f5e6fd1f61f47a76205eb5a46de8b30fdf7f96241f52d796bc2955a50cef4f
 -        drop(owner)|
 -        return result - 7|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 -struct OwnerBox:|
 -    owner: island|
@@ -30110,7 +30110,7 @@ H13b53ca55329e0377876d009b7f7ea3480b2a74528cfe5a8471d462d56d183b7
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -32495,7 +32495,7 @@ Ha8139fa9262218a5cd0aa56760887c4c14a1f52920fc212ca84c8c1c4759e206
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2/main.tetra|
 =
@@ -33120,7 +33120,7 @@ He7604ce2f897c55fe925c3dd626891324a9c95e28dbeb45810d35ba0acd49ae3
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +PATH=/usr/bin:/bin|
 =
@@ -33721,7 +33721,7 @@ H8a0323a87a16ef18e49daebcdc296221e0eb3150380d660c5b1c7de4571b27e9
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -35192,7 +35192,7 @@ H6d41065dd429a69ac4ced4c6301842456465dcb29e7007a0a722d290f5ea0fa7
 -        index = index + 1|
 -    return 0|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 -enum Inner:|
 -    case empty|
@@ -37077,7 +37077,7 @@ Hfeaf4234aabc6c5cbe63b80c3bcd923b07bc462678a9a7d185066a1cb8cd59d5
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -37523,7 +37523,7 @@ H78468ab6bcb20ab14c9decf7188d5a54d8bf9a53926871fd9cf71c5af987092a
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -37708,7 +37708,7 @@ Hfa1ebb054dfe2de8adf007a92e8380ca6bfb2e15a50157417ec2c1e1c4bd25eb
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -37894,7 +37894,7 @@ H632f0a65259e1d0639db1e74f2c80a6e4dc48dbf66a08059b4475317a29ca1d4
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -38556,7 +38556,7 @@ H305a5edfd682205ca98f25a34abf9dbbc3087a861371dcdd22f92911af20f361
 -        index = index + 1|
 -    return bad|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +-O0|
 =
@@ -40084,7 +40084,7 @@ H7690ee92f2074b6cfa1db7ee5021dd5e7a0a9b5d3740cca68493ab9bc53bd231
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -41482,7 +41482,7 @@ Hb0a3103a32f03717a32d673f3b9aa98e781b268c0541fe25698366e26fc226df
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -43255,7 +43255,7 @@ Ha924c48646dc015d25ba89f6f90cb7507361aa366ff453b2eb07c34e82260743
 =
 +%{ROOT}/t1/iterated-owner|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -43620,7 +43620,7 @@ Hca9bd019e601d14a88e0c502eb3e4565a960e129eed2ae9180b4da16b6a14c7c
 =
 +planned_storage: Stack actual_lowering_storage: Stack|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -44090,7 +44090,7 @@ H5c36bbff2b943e27f0db93fc3798b6c472c2caaed98d06d51bbe1ac726b979e8
 =
 +%{ROOT}/t1/loop-local-owned-drop|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t1/loop-shape.tetra|
 =
@@ -44514,7 +44514,7 @@ H5e540dac60850e04ceb017b59857d4018679b9cbc9acfd759a6a59bafd68920d
 =
 +%{ROOT}/t1/match-expr-release|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -44939,7 +44939,7 @@ Hd16745e7b44dfdb4b29c4190a0645c6a9668fad734196b7b0107970cb6e283b4
 =
 +%{ROOT}/t1/match-iflet-drop|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -47943,7 +47943,7 @@ WTestMemoryRuntimeV2GateRejectsMissingOrSubstitutedOwnerFixture
 Fcompiler/tests/memory/memory_language_runtime_test.go
 H5089985ae8bbe36fd138c89b790c1ca7244fa03b122bc852652b850385243dd2
 =
-+%{REPO}/compiler/tests/fixtures/memory_owner_return_v1.tetra|
++%{REPO}/testdata/fixtures/memory_owner_return_v1.tetra|
 =
 +core.alloc_bytes|
 =
@@ -47978,7 +47978,7 @@ H5089985ae8bbe36fd138c89b790c1ca7244fa03b122bc852652b850385243dd2
 =
 +%{ROOT}/t1/memory-owner-return|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t1/two-live-allocations.tetra|
 =
@@ -57333,7 +57333,7 @@ Hd7322c66f2ab22acf7737ba96e6ae78623610c20a6fea862a7f59cf283f3b216
 -uses alloc, islands, mem:|
 -    return step()|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 -func view(owner: borrow island) -> borrow []u8|
 -uses alloc, islands, mem:|
@@ -58321,7 +58321,7 @@ H0c36baceac22e4621c044e230d30fc24b2e0888a63737645b049ea25d299dc04
 =
 +%{ROOT}/t1/nested-release|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -61780,7 +61780,7 @@ Hb882761db81432a14c832d350dd28f4a042abed3dab8893d25cf953270c95a2c
 =
 +%{ROOT}/t3/legacy|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t4|
 =
@@ -63180,7 +63180,7 @@ H17e279443de85285e7cbd7515f9a64e82de52b84694a59cb1ba3986c24162666
 =
 +%{ROOT}/t2/auto|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -65897,7 +65897,7 @@ Hf0d49201f697796a39f617e12dfd1f081e9d8f97af4f4d5853563bb409ebdbda
 =
 +%{ROOT}/t2/owned-slice-throwing-wrong|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -69666,7 +69666,7 @@ H18bf943dc26fea926cf337c48c9daf72fa995981216c60be6631114591472506
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -70161,7 +70161,7 @@ H66a6696e4b1b25bc9612bcd046dc8e5f9802f4c9825189e12afaa837bdbf6547
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -71265,7 +71265,7 @@ H2ffeb06f808c7539c4e541d6791730ea5680d5f84f7ba65f2aba78da92fab677
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -71568,7 +71568,7 @@ H56faec2f7fa758e3db86bc4401afbf7c2e21e696a1261d95e8acefb3b64c768c
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -74707,7 +74707,7 @@ H5214f79b6f92e5ef59c9357d6af973fca9efeda007b4330de09a558a624660c3
 =
 +%{ROOT}/t1/raw-view-u8_len|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -75415,7 +75415,7 @@ H2c90287a7673e2ed9f2d0ea9fbc5c0d728bf6980d13c672a2e2ae7d1a2af866a
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -76048,7 +76048,7 @@ Hc882b6e5d9bbabe3227374e640efc314730a0ff9afefddf34a4c3cef2795c7f3
 =
 +%{ROOT}/t1/dataflow|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -77873,7 +77873,7 @@ H1d0ab945f1f81a67a7a08e9542e57af9562df2431f9dc1cc3072d5e74ead0d2a
 =
 +%{ROOT}/t2/auto|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -78427,7 +78427,7 @@ Hf59b17909760ff16b15c040a2c985ad7b81bab4d22d884bfacdbb0d73a9d0744
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -79578,7 +79578,7 @@ H40b77b04b0d2212744ad47c45339c96def753ae2096b112e412f0a2fc5d1f30e
 =
 +%{ROOT}/t1/legacy|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +    |
 =
@@ -80203,7 +80203,7 @@ H45279bb7fa936464b92ae7ee127e36c72a0e51b708adb9a1c376e516cfa56f51
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -81238,7 +81238,7 @@ H5ea09886ab93091ed8a6d00c98a13f350a515fe7930b6cc14485c7b3b1d66623
 =
 +%{ROOT}/t1/short-circuit-release|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -83138,7 +83138,7 @@ H64a86d7babd530e37c571ee034550a0d2b1f2828bb2dee50b7fd26c722d6276b
 =
 +%{ROOT}/t16/checksum|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t1/e04.tetra|
 =
@@ -84200,7 +84200,7 @@ Hb2746a0aea251ec4c24ba91ba45c2dece5d4ddfdc33b01666588046d7d40e4ed
 =
 +%{ROOT}/t1/sum-release-enum_scope_end|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -86586,7 +86586,7 @@ H8e0ed4f70c49461d4f90834e616a5bd773dbade8947f66d100debb521a16ae0d
 =
 +%{ROOT}/t1/main|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =

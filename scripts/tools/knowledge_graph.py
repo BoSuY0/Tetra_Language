@@ -381,7 +381,7 @@ def _tetra_command(root: Path) -> str:
 def _compiler_binding(root: Path) -> dict[str, str | None]:
     command = _tetra_command(root)
     if not command:
-        return {"command": "go run ./cli/cmd/tetra"}
+        return {"command": "./tetra"}
     program = shlex.split(command)[0]
     path = root / program if "/" in program else Path(shutil.which(program) or program)
     return {"command": command, "sha256": _optional_sha256(path.resolve())}

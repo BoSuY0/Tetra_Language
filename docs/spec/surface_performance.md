@@ -1,5 +1,8 @@
 # Surface Performance And Memory Evidence
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Surface performance evidence is experimental under `ui.surface-block-system`.
 The P31 contract uses schema `tetra.surface.perf-report.v1` and level
 `surface-performance-memory-v1`. The supported deterministic path is

@@ -120,4 +120,4 @@ facts.
 
 Promotion rule: a cell may move from `diagnostic` or `partial` to `supported` only in the same
 change that adds executable or strict object/runner evidence and updates
-`tools/internal/repocmd/validate-linux-native-targets` requirements.
+`validate-linux-native-targets` requirements.

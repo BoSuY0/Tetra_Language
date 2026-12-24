@@ -77,15 +77,6 @@ The required nonclaims are:
 
 ## Verification
 
-The narrow validator and generator checks are:
-
-```sh
-go test -buildvcs=false ./tools/validators/surface -run \
-  'AccessibilityRequiresProductionTargetEvidence|ReleaseAccessibility|AccessibilityTarget' -count=1
-go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run \
-  'ReleaseAccessibility|Accessibility' -count=1
-```
-
 Release scripts for headless, Linux, and wasm32-web accessibility reports must
 emit `accessibility_target` next to `accessibility_tree` and then pass
-`tools/validators/surface.ValidateReport`.
+`validators/surface.ValidateReport`.

@@ -106,7 +106,7 @@ func category(kind: Int) -> Int:
 
 var closures: [16385]Int
 
-// Go appends synthetic functions after all named functions, in completion
+// reference appends synthetic functions after all named functions, in completion
 // order. Preserve nested closures even under an unprojected statement.
 func emit_closures() -> Int
 uses io:
@@ -175,7 +175,7 @@ uses io:
         if v.kind == syntax.CLOSURE:
             next = v.after
             continue
-        // The Go walk descends through IfStmt but not IfLetStmt.
+        // The reference walk descends through IfStmt but not IfLetStmt.
         if v.kind == syntax.IF_LET:
             next = v.after
         if v.kind == syntax.MODULE:

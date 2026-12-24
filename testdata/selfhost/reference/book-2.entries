@@ -12922,7 +12922,7 @@ Hcc37b75b0acf276e315238c3ebbf6d03361394b8ee7c68bee92b359bf3d2fe8a
 =
 +licenses/HARFBUZZ-COPYING|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/HARFBUZZ-COPYING|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/HARFBUZZ-COPYING|
 =
 +dependencies/0/license_sha256|
 =
@@ -12930,7 +12930,7 @@ Hcc37b75b0acf276e315238c3ebbf6d03361394b8ee7c68bee92b359bf3d2fe8a
 =
 +licenses/FREETYPE-FTL.TXT|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/FREETYPE-FTL.TXT|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/FREETYPE-FTL.TXT|
 =
 +dependencies/1/license_sha256|
 =
@@ -12938,7 +12938,7 @@ Hcc37b75b0acf276e315238c3ebbf6d03361394b8ee7c68bee92b359bf3d2fe8a
 =
 +licenses/STB-LICENSE|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/STB-LICENSE|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/STB-LICENSE|
 =
 +dependencies/2/license_sha256|
 =
@@ -12946,7 +12946,7 @@ Hcc37b75b0acf276e315238c3ebbf6d03361394b8ee7c68bee92b359bf3d2fe8a
 =
 +licenses/LIBWEBP-COPYING|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/LIBWEBP-COPYING|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/LIBWEBP-COPYING|
 =
 +dependencies/3/license_sha256|
 =
@@ -12977,103 +12977,12 @@ Hcc37b75b0acf276e315238c3ebbf6d03361394b8ee7c68bee92b359bf3d2fe8a
 %108-110 surface_v2.WebTextSourceSHA256 compiler/runtime/surface_v2/runtime_test.go
 %142-144 surface_v2.WebTextWASM compiler/runtime/surface_v2/runtime_test.go
 %146-148 surface_v2.WebTextWASM compiler/runtime/surface_v2/runtime_test.go
+%75-75 reviewed: an input of this test belonged to the Go tools and left the repository 
++ with them compiler/runtime/surface_v2/runtime_test.go
 :TestWebTextRuntimeProvenanceMatchesExactInputs
 @compiler/runtime/surface_v2/runtime_test.go:75
-!r $0 i0
-?0 (not (eq o1.0 i0))
-?0 (not (json_valid o1.1))
-?0 (not (eq (json_text o1.1 $1) $2))
-?0 (not (eq (json_text o1.1 $3) $4))
-?0 (not (eq (json_text o1.1 $5) $6))
-?0 (not (eq (json_text o1.1 $7) $8))
-?0 (not (eq (json_text o1.1 $9) $10))
-?0 (not (eq (json_text o1.1 $11) $12))
-?0 (not (eq (json_text o1.1 $13) $14))
-?0 (not (eq (json_text o1.1 $15) $16))
-?0 (not (eq (json_text o1.1 $17) $18))
-?0 (not (eq (json_text o1.1 $19) $20))
-?0 (not (eq (json_int o1.1 $21) i67108864))
-?0 (not (eq (json_int o1.1 $22) i41943040))
-?0 (not (eq (json_int o1.1 $23) i16777216))
-?0 (not (eq (json_int o1.1 $24) i6291456))
-?0 (not (eq (json_int o1.1 $25) i1048576))
-?0 (not (eq (json_int o1.1 $26) i1048576))
-?0 (not (eq (json_text o1.1 $27) $28))
-?0 (not (eq (json_text o1.1 $29) $30))
-?0 (not (eq (json_text o1.1 $31) $32))
-?0 (not (eq (json_text o1.1 $33) $34))
-?0 (not (eq (json_text o1.1 $35) $36))
-?1 (eq (json_text o1.1 $37) $38)
-?1 (eq (json_text o1.1 $39) $40)
-!r $41 i0
-?0 (not (eq o2.0 i0))
-?0 (not (eq (hex (slice (digest o2.1) i0 (len (digest o2.1)))) (json_text o1.1 $42)))
-?1 (eq (json_text o1.1 $43) $44)
-!r $45 i0
-?0 (not (eq o3.0 i0))
-?0 (not (eq (hex (slice (digest o3.1) i0 (len (digest o3.1)))) (json_text o1.1 $46)))
-?1 (eq (json_text o1.1 $47) $48)
-!r $49 i0
-?0 (not (eq o4.0 i0))
-?0 (not (eq (hex (slice (digest o4.1) i0 (len (digest o4.1)))) (json_text o1.1 $50)))
-?1 (eq (json_text o1.1 $51) $52)
-!r $53 i0
-?0 (not (eq o5.0 i0))
-?0 (not (eq (hex (slice (digest o5.1) i0 (len (digest o5.1)))) (json_text o1.1 $54)))
-?1 (eq (json_text o1.1 $55) $56)
-!r $57 i0
-?0 (not (eq o6.0 i0))
-?0 (not (eq (hex (slice (digest o6.1) i0 (len (digest o6.1)))) (json_text o1.1 $58)))
-&(eq (json_length o1.1 $59) i4)
-?0 (not v0)
-?0 (not (eq (json_text o1.1 $60) $61))
-?0 (not (eq (json_text o1.1 $62) $63))
-?0 (not (eq (json_text o1.1 $64) $65))
-?0 (not (eq (json_text o1.1 $66) $67))
-?0 (not (eq (json_text o1.1 $68) $69))
-?0 (not (eq (json_text o1.1 $70) $71))
-?0 (not (eq (json_text o1.1 $72) $73))
-?0 (not (eq (json_text o1.1 $74) $75))
-?0 (not (eq (json_text o1.1 $76) $77))
-?0 (not (eq (json_text o1.1 $78) $79))
-?0 (not (eq (json_text o1.1 $80) $81))
-?0 (not (eq (json_text o1.1 $82) $83))
-?0 (not (eq (json_text o1.1 $84) $85))
-?0 (not (eq (json_text o1.1 $86) $87))
-?0 (not (eq (json_text o1.1 $88) $79))
-?0 (not (eq (json_text o1.1 $89) $90))
-?0 (not (eq (json_text o1.1 $91) $92))
-?1 v0
-?1 (eq (json_text o1.1 $93) $94)
-!r $95 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (hex (slice (digest o7.1) i0 (len (digest o7.1)))) (json_text o1.1 $96)))
-?1 (eq (json_text o1.1 $97) $98)
-!r $99 i0
-?0 (not (eq o8.0 i0))
-?0 (not (eq (hex (slice (digest o8.1) i0 (len (digest o8.1)))) (json_text o1.1 $100)))
-?1 (eq (json_text o1.1 $101) $102)
-!r $103 i0
-?0 (not (eq o9.0 i0))
-?0 (not (eq (hex (slice (digest o9.1) i0 (len (digest o9.1)))) (json_text o1.1 $104)))
-?1 (eq (json_text o1.1 $105) $106)
-!r $107 i0
-?0 (not (eq o10.0 i0))
-?0 (not (eq (hex (slice (digest o10.1) i0 (len (digest o10.1)))) (json_text o1.1 $108)))
-?0 (not (json_true o1.1 $109))
-?0 (not (json_true o1.1 $110))
-?0 (json_true o1.1 $111)
-?0 (not (json_true o1.1 $112))
-?0 (not (json_true o1.1 $113))
-?0 (not (json_true o1.1 $114))
-?0 (not (json_true o1.1 $115))
-?0 (not (json_true o1.1 $116))
-?0 (not (json_true o1.1 $117))
-?0 (json_true o1.1 $118)
-?0 (not (eq (json_text o1.1 $119) $120))
-~0
-~1
-NTestWebTextRuntimeProvenanceMatchesExactInputs
+~4
+WTestWebTextRuntimeProvenanceMatchesExactInputs
 :TestWebTextWASMReturnsIndependentCompilerOwnedBytes
 @compiler/runtime/surface_v2/runtime_test.go:139
 ~2
@@ -75871,7 +75780,7 @@ Ha8fca024022028b4021eeac5c0b6bfbec85e204817d9d46085a3a4f2fac84053
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/backend|
++%{REPO}|
 =
 -tetra: bounds trap|
 =
@@ -75989,7 +75898,7 @@ H6009958092b0e83a2e9a7202e597598eb0abe9fb4e908b623b9c0f09928f5514
 =
 +%{ROOT}/t1/copy_value_0|
 =
-+%{REPO}/compiler/tests/backend|
++%{REPO}|
 =
 +-O2|
 =
@@ -87161,7 +87070,7 @@ H965baa0a6cc82057a931bcdbaa2f7f2424b1d0830da5a8ccdd81bbbd7bb5e5e4
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/captures|
++%{REPO}|
 =
 -func main() -> Int:|
 -    let base: Int = 1|
@@ -87851,7 +87760,7 @@ Ha6558e5f301dcb15bd82ecbcbd1d1f7043f0b4ec7a949a83de98b98389c3cfee
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/captures|
++%{REPO}|
 =
 -module lib.maker|
 -|
@@ -88649,7 +88558,7 @@ H00a6e6d881a0ef44271fa6cc1abe03de3489b6925e49fbfd5e0270523dec8176
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/captures|
++%{REPO}|
 =
 +%{ROOT}/t1/lib/pack.t4|
 =
@@ -89005,7 +88914,7 @@ H59ebf8ce0b9375c649c171000efe723a7e2573e051f7332678cef3931bcce2a4
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 -func add1(x: Int) -> Int:|
 -    return x + 1|
@@ -89275,7 +89184,7 @@ Hec410c866f4efed9b2537175b4e73876e0e666df6d4b4424e4b3cba98df8aaf6
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 -func add1(x: Int) -> Int:|
 -    return x + 1|
@@ -89722,7 +89631,7 @@ H689ef6d10af5d75a5d8a05e60c2016f1b3c4738b83b94af81b061330fb3c3a0e
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 -module lib.callbacks|
 -|
@@ -90112,7 +90021,7 @@ He1a7e59c03dbcb1a4f05ebbb9a343c76774e931e0d9a8b3f4bffcf5b4994a6a8
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 +%{ROOT}/t1/lib|
 =
@@ -90402,7 +90311,7 @@ H6bfe0ac65a93f3589473abb9883e6cef1d473f664dbebc7458de11bd9ab20f67
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 -struct Holder:|
 -    cb: fn(Int) -> Int|
@@ -90823,7 +90732,7 @@ H8bef83889627c4f0f13ced4e4778973f4e9149debd53a46c72551664ac137664
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/core|
++%{REPO}|
 =
 -func apply(cb: fn(Int) -> Int, x: Int) -> Int:|
 -    return cb(x)|
@@ -92695,7 +92604,7 @@ H5626f1a019b36cb04383f8843efa92ef24aba080ae116a800e699a18ae5fbe78
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/cross_module|
++%{REPO}|
 =
 -module app.main|
 -import lib.callbacks as callbacks|
@@ -93073,7 +92982,7 @@ H5e329cae469769f659f9d095820282df5a248dc5474917d5ce2bd2e3434de1da
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/cross_module|
++%{REPO}|
 =
 -module app.main|
 -import lib.math as math|
@@ -93207,7 +93116,7 @@ Hfdb3c20f4c040d2947646ca82bbadc4617916578fe387ccb2218e3919623677b
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/cross_module|
++%{REPO}|
 =
 -module app.main|
 -import lib.math as math|
@@ -93427,7 +93336,7 @@ H61506e4286ebd3c7bbf611b566f25890e64f22161187ad913fa8063e2f5e6a0b
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/cross_module|
++%{REPO}|
 =
 +%{ROOT}/t1/lib/math.t4|
 =
@@ -93814,7 +93723,7 @@ H69d997675bc3649529e0f4b7953b97bfe0d9d7c72c4c59af3662c0ba3367e22b
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -enum MaybeCallback:|
 -    case some(fn(Int) -> Int)|
@@ -95372,7 +95281,7 @@ H2575db904d0460337dbf9c235de1c9a65bdd61a62c1828243faf293c2f0e4d4b
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -enum Boom:|
 -    case bad|
@@ -96688,7 +96597,7 @@ H426458db88ba5eab4d5c6bc2cf42f2eec67000df83010d2b2db8a1a72380ceb8
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -module app.main|
 -import lib.callbacks as callbacks|
@@ -96921,7 +96830,7 @@ H76ed1090eb319cb139d93f3341a2a4c55e7eec5d54676c61897909568bcb059d
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -val plusOne: fn(Int) -> Int = add1|
 -|
@@ -98106,7 +98015,7 @@ H43c4f0dc967e2655f5085f4bade9173023208528177b53ce92599600f1a095a8
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -module lib.pack|
 -|
@@ -98783,7 +98692,7 @@ Heb51e48bc30d98295fe3a2119b32b32e998b3fd7f104dfaae64571f4e7e73f32
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/globals|
++%{REPO}|
 =
 -|
 -var cb: fn(Int) -> Int = identity|
@@ -99720,7 +99629,7 @@ Hd9453bd7eb7b469651166d63c796d3a3952dd629a86bfbfea731db48e3baf464
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/reassignment|
++%{REPO}|
 =
 +%{ROOT}/t1/lib|
 =
@@ -99904,7 +99813,7 @@ H597ab84ff18b1bbb98f82d05d50f8f7c629074bc40c9d5b418167a8ce6f5f039
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/reassignment|
++%{REPO}|
 =
 -func add1(x: Int) -> Int:|
 -    return x + 1|
@@ -101506,7 +101415,7 @@ H5cbe80dfaabeb67ac60f6c5b21d6b75e75481adb0ece973a73c6d65621ddace7
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/throwing|
++%{REPO}|
 =
 -enum Boom:|
 -    case bad|
@@ -102758,7 +102667,7 @@ H6d875bc89cfa7fb7e67a4ee33c164e986cc22a78ab63a91153e9fd1ee854f22f
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/callables/unsupported|
++%{REPO}|
 =
 +%{ROOT}/t16|
 =
@@ -104638,7 +104547,7 @@ Hd3e3a484e69565a85ddaf3c75d3c9a04376837085f2de011433aa3eae76b3f73
 =
 +%{ROOT}/t1/c_boundary|
 =
-+%{REPO}/compiler/tests/ffi|
++%{REPO}|
 =
 +windows-x64|
 =
@@ -104738,7 +104647,7 @@ Hb7d6c006ffa7563ef882af3bf0b0b409c125ae560c1658c32b360465be73b527
 =
 +/usr/bin/cc|
 =
-+%{REPO}/compiler/tests/ffi|
++%{REPO}|
 =
 +-O2|
 =
@@ -104841,13 +104750,13 @@ H3c40a79a0c7622fc499adadfa8475df6e99fa91d5ab299a6f5c16675e363491b
 =
 +/usr/bin/cc|
 =
-+%{REPO}/compiler/tests/ffi|
++%{REPO}|
 =
 +PATH=/usr/bin|
 =
 +%{ROOT}/t1/libcheck.a.client|
 =
-+%{REPO}/compiler/testdata/ffi/library_client.c|
++%{REPO}/testdata/ffi/library_client.c|
 =
 +sharedlib|
 =
@@ -104962,7 +104871,7 @@ Hca9aec02332de71741024091beebcbea1fb3aa014d74feab2cb05b68412b993a
 =
 +%{ROOT}/t1/first.exe|
 =
-+%{REPO}/compiler/tests/ffi|
++%{REPO}|
 =
 +%{ROOT}/t1/second.exe|
 %18-88 ported: native_obligations Each system linker joins C code and external data compile
@@ -154122,7 +154031,7 @@ H99c585d5b63bd4a94d564c82ea59f5204dc149dde2d3a5228236a73d9db7aef3
 =
 +%{CC}|
 =
-+%{REPO}/compiler/tests/fixtures|
++%{REPO}|
 =
 =
 +check|
@@ -154137,7 +154046,7 @@ H99c585d5b63bd4a94d564c82ea59f5204dc149dde2d3a5228236a73d9db7aef3
 =
 +%{REPO}/packages/tetra-ui|
 =
-+%{REPO}/compiler/tests/fixtures/surface_text_call_v1.tetra|
++%{REPO}/testdata/fixtures/surface_text_call_v1.tetra|
 =
 +code|
 =
@@ -154506,7 +154415,7 @@ Hdf03eadc3d8177b85355f92c6a84789e858128129b061fea4e55af0ac9f81852
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler/tests/lowering|
++%{REPO}|
 =
 +%{ROOT}/t1/linux-x64|
 =
@@ -158029,7 +157938,7 @@ Hb9d5cb089b75671b105b5aeb21fc204be7e0f39994d0500fd70123c77bdbb3f2
 =
 +%{ROOT}/t2/auto|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -160499,7 +160408,7 @@ Hd3a8a009f7f1fac270d1556099e8c4bacfa4275d4586b7c7d1091b8f774a70fc
 =
 +%{ROOT}/t1/n12_repeated_string_copy-default|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -160660,7 +160569,7 @@ Hc38b15c1fca43edaee012a1fe69442da763f556bdbadde87a5b0e892a261fc76
 =
 +%{ROOT}/t1/aggregate-branching-pass-through|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -166523,7 +166432,7 @@ H6cee2e79d58f9f318b7fd600307e928099c074deaea9bbe6b1fd14a6c4355f07
 =
 +%{ROOT}/t1/aggregate|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -170005,7 +169914,7 @@ H4df35dc060e84b97947e98ab9f16af6c80997ac6993e5be4a5fe34de4425e14f
 =
 +%{ROOT}/t2/auto|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -171262,7 +171171,7 @@ Hd1b38889c0b061bbe223fa5f140ccff83dd8fcc6597ef89f6b6f8df035331df3
 =
 +%{ROOT}/t1/branch-arm-owned-drop|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t1/nested-loop-owned-drop.tetra|
 =
@@ -173798,7 +173707,7 @@ H88184f15d09675199339e10aa09270fa6b2195e23d8c1a91558c4285077a440b
 =
 +%{ROOT}/t1/branch-diamond|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -174154,7 +174063,7 @@ H65223ddd1dcfc53f9b08bb310192ee572c8067e03d6295c389a44d4ca4f8480f
 =
 +%{ROOT}/t1/catch-release|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -174768,7 +174677,7 @@ H8f42b1d426cb8a4898f3a8084a0fc217cc346369adef69609959f7169b1e1f6d
 =
 +%{ROOT}/t1/cleanup-only|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -177087,7 +176996,7 @@ H6e6db261df7a24c7772c021370a00c0edc068671efdb9ddfdd92dd3c6d8c19a4
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -178003,7 +177912,7 @@ Ha227adfaaeaca1696cbb2a9cb4ea83aeafe95f32e886216c02ee7e22643f68c3
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -178337,7 +178246,7 @@ Ha129550775196802b2b85f63d77d52c3bf88038cb567f81a21a5656fcfb9c3ca
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -178993,7 +178902,7 @@ Heb3e2b3c6be935cec7181a1f280e7e3224967f339888a907df627ec27bd2e478
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -179376,7 +179285,7 @@ H76861ccd77a3eba97e8dc3654f17b3b648750dbfae27c72a34130aa539a75a1d
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -179591,7 +179500,7 @@ H5c0b02e092fa800ae6aaf19906621b59e07e9ae76d378fb7a07d174519d45486
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -187572,7 +187481,7 @@ Hb68ab473e727b7103bcfb5d03f2b2b2f2ddefc8849336cdbedce852d0b456b68
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -187896,7 +187805,7 @@ H6c055fd70b2618224779df68b066fa9a33e8a63b5e1afe8172143c799ba46316
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -190009,7 +189918,7 @@ H8d510813ca47c095b5b6bc8bf6f351c9d1401b6211e8cef7368493a8a1956c42
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -190462,7 +190371,7 @@ H436927472f6785b5ac4cf385c9f5c8b576ffd628af7ebd579da12ac9ba17dde3
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -191135,7 +191044,7 @@ H2ee3d70df78c8d9faf9a42fa03759d8409e4a42a3e3bd5adf7f8167d4c0eb2cb
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -191761,7 +191670,7 @@ H0ec932dd06353f7135e28ba283f02fa195954991ec54bccfd56786e1358dac2a
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -192520,7 +192429,7 @@ H1b5f10c77eab41afa2058ef1fcf97064741a0eef1dcd44de1f50ba71bbd23550
 =
 +%{ROOT}/t2/auto|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t3|
 =
@@ -195299,7 +195208,7 @@ Hd68e0ad643cf2c9d60fd1a1b392caf70dc854ad20235f74144c5cabf71dedbc2
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -196327,7 +196236,7 @@ H8a140ed832a78d537e1bc8aba90edbb3243cf0889991c185c7431fc87a79b537
 =
 +ELF|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +PATH=/usr/bin:/bin|
 =
@@ -201664,7 +201573,7 @@ He83152fabc2a61a50f57a0d7387cceaf8beac8bf28651a288bc7c211d01d4e14
 =
 +%{ROOT}/t1/range-preheader|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -201985,7 +201894,7 @@ Hf0a6f3434bf1c67eb27ddad2ec58be4752d30f69820fe69d176b7132bc204e0c
 =
 +%{ROOT}/t1/for-range-drop|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -202478,7 +202387,7 @@ H71bebef846dca29247e10f507c50373d191a7407896e477ccce33608501fafd1
 =
 +%{ROOT}/t1/legacy|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +    |
 =
@@ -203276,7 +203185,7 @@ Hdc0a013b9fda7340f05b81000844f0545c33c7a6a1bd68b1b5eaadf520f35173
 -        index = index + 1|
 -    return 0|
 =
-+%{REPO}/compiler/tests/memory|
++%{REPO}|
 =
 +--legacy-memory-runtime|
 =

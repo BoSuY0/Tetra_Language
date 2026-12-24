@@ -1,6 +1,6 @@
 module main
 
-// Record the actual server parser separately from the Go contract.
+// Record the actual server parser separately from the reference contract.
 // A chunked head does not imply that its chunk stream is complete.
 func server_status(head: http.Head, n: Int) -> Int:
     if head.status == http.NOT_FOUND:

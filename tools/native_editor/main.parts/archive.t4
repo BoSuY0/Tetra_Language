@@ -1,4 +1,4 @@
-// Reversible projection of the Go test streams. No JSON reserialization.
+// Reversible projection of the reference test streams. No JSON reserialization.
 module main
 
 const SESSIONS: String = "tools/native_editor/stdio.sessions"

@@ -337,7 +337,7 @@ uses io, link:
         else if fixed && formatting:
             require(n < 0 && missing_body(2), "expected incomplete body diagnostic")
         total += 1
-        // Preserve the original Go checks before extending the same streams.
+        // Preserve the original reference checks before extending the same streams.
         if compare_syntax && total == SYNTAX_PREFIX:
             check_artifact("decisions.bin", false)
             if !decisions_only:

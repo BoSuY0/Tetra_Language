@@ -208,6 +208,7 @@ suite native_toon
     groups native-ci
     limit 1800
     pass 176 decoded, 33 refused and 118 encoded upstream TOON fixtures
+    pass 10 reports of the command line agree in JSON and TOON
 
 suite native_obligations
     groups native-ci
@@ -240,11 +241,6 @@ suite native_corpus
     pass 6093 clean, bare and project checks, 183 additional JSON cases
     pass 6093 checks and 6093 builds against reviewed outcomes
 
-suite native_coverage
-    groups quick
-    groups native-ci
-    limit 1800
-    pass coverage integrity: 15458 declarations and 28414 nested results
 # The registry of all tests. tools/native_verify/README.md explains the rows.
 
 
@@ -500,6 +496,52 @@ suite documentation
     pass the example index lists the required examples
     pass library modules have comments, effects, examples and guide records
     pass examples of the specifications compile
+
+command source_rules
+    groups source quick
+    limit 60
+    run {program:tools/source_rules/main.t4}
+    arg tools/source_rules/rules.entries
+    evidence PASS lines of
+    evidence PASS fixed versions in
+
+book source_rule_controls
+    groups quick
+    limit 60
+    arg rules={program:tools/source_rules/main.t4}
+
+book wasm_imports
+    groups quick
+    limit 60
+    arg imports={program:tools/wasm_imports/main.t4}
+
+command core_boundaries
+    groups source quick
+    limit 60
+    run {program:tools/native_boundaries/main.t4} core
+    evidence Checked imports in
+
+command boundary_controls
+    groups quick
+    limit 60
+    run {program:tools/native_boundaries/main.t4} controls
+    evidence Core and compiler boundary controls passed.
+
+command manifest
+    groups quick
+    limit 60
+    run {program:tools/manifest/main.t4}
+    arg --check
+    evidence The manifest matches the compiler.
+
+command surface_fonts
+    groups quick
+    limit 60
+    run {program:packages/tetra-surface/native/build/main.t4}
+    arg packages/tetra-surface/native/recipes/fonts.recipe
+    arg --check
+    arg work={work}
+    evidence same packages/tetra-surface/native/surface_v2_builtin_fonts.h
 
 book documentation_rules
     groups quick
@@ -1486,11 +1528,6 @@ command native_toon_report
     evidence TOON report limits and recovery passed
 
 # Tests outside testdata/selfhost keep their language. Their exit status decides.
-family removed
-    groups external
-    forbidden its subject left the repository in 96a27caae
-    run python3 -B {name}
-
 family python
     groups external
     limit 600
@@ -1503,317 +1540,7 @@ command examples/cli/projects/tetra_control_center/tests/test_backend.py
 command examples/cli/projects/tetra_control_center/tests/test_ui_contract.py
     as python
 
-command scripts/ci/github/test_report_test_failure.py
-    as python
-
-command scripts/ci/github/test_workflow_contract.py
-    as python
-
-command scripts/release/test_validate_remote_semantic_contracts.py
-    as python
-    needs .workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/P117-planning-authority-boundary-v1.md
-
 command scripts/tools/test_knowledge_graph.py
-    as python
-
-command tools/internal/verify/admission/test_runtime_trust_status.py
-    as python
-
-command tools/roadmapexec/engine-b/test_engine.py
-    as python
-
-command tools/scriptstest/release_v10/capture_native_bootstrap_sources_v1_test.py
-    as removed
-
-command tools/scriptstest/release_v10/derive_rust_vendored_closure_v1_test.py
-    as python
-
-command tools/scriptstest/release_v10/memory_contract_projections_v1_test.py
-    as python
-
-command tools/scriptstest/release_v10/native_command_source_registry_v1_test.py
-    as python
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v38_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v39_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v40_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v41_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v42_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v43_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v44_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v45_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v46_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v47_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v48_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v49_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v50_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v51_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v52_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v53_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v54_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v55_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v56_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v57_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v58_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v59_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v60_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v61_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_source_capture_kit_v62_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v10_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v11_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v12_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v13_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v14_static_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v14_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v15_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v16_recipe_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v17_dynamic_hosts_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v18_source_capture_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v19_source_stage_role_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v20_live_bootstrap_identity_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v21_glibc_mirror_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v22_glibc_complete_mirror_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v23_response_drain_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v24_gnu_keyring_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v25_gcc_legacy_signature_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v26_openpgp_authority_scope_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v27_primary_authority_subkey_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v28_certify_only_primary_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v29_gnu_expired_primary_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v30_http_terminal_diagnostic_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v31_http_user_agent_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v32_mrustc_vcs_identity_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v33_gnu_mirror_recovery_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v34_secondary_gnu_mirror_recovery_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v35_go_download_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v36_unlisted_redirect_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v37_wayland_exact_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v38_wayland_second_exact_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v39_listed_redirect_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v3_schema_closure_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v40_wayland_sigv4_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v41_wayland_sigv4_response_overrides_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v42_wayland_signature_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v43_wayland_signature_second_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v44_wayland_signature_response_overrides_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v45_wayland_signature_response_profile_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v46_wayland_signature_pgp_content_type_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v47_wayland_protocols_release_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v48_wayland_protocols_second_release_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v49_wayland_protocols_signed_query_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v4_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v50_wayland_protocols_signature_first_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v51_wayland_protocols_signature_second_redirect_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v52_wayland_protocols_signature_response_profile_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v53_wayland_protocols_signature_response_overrides_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v54_artifact_size_mismatch_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v55_artifact_size_digest_diagnostic_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v56_markupsafe_provenance_artifact_authority_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v57_markupsafe_provenance_bounded_cryptographic_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v58_packaging_provenance_bounded_cryptographic_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v59_live_bootstrap_archive_root_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v5_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v60_derived_debian_snapshot_redirect_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v61_derived_debian_transport_alias_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v62_transport_observation_number_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v6_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v7_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v8_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/native_toolchain_v9_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/product_orchestration_successor_test.py
-    as removed
-
-command tools/scriptstest/release_v10/roadmap_execution_kernel_test.py
-    as removed
-
-command tools/scriptstest/release_v10/v1_011_surface_authority_test.py
-    as removed
-
-command tools/scriptstest/release_v10/v1_011_surface_replay_test.py
-    as removed
-
-command tools/scriptstest/release_v10/v1_integration_context_test.py
-    as removed
-
-command tools/scriptstest/release_v10/v1_toolchain_test.py
-    as removed
-
-command tools/scriptstest/release_v10/verify_rust_source_tree_v1_test.py
-    as removed
-
-command scripts/ci/test_authority_lock_seed.py
     as python
 
 command editors/vscode/extension.test.js
@@ -1871,16 +1598,6 @@ command examples/cli/projects/tetra_control_center/scripts/smoke.sh
     limit 300
     run bash {name}
 
-# The Go tree is frozen, so a complete run includes its suite only with --tier=normal.
-command go-suite
-    groups go
-    tier normal
-    cost 1000
-    exclusive
-    live
-    limit 7200
-    run bash scripts/ci/test.sh
-
 # Release drivers write their report into the private directory.
 family smoke
     groups release
@@ -1889,13 +1606,6 @@ family smoke
     env CARGO_HOME={home}/.cargo
     env RUSTUP_HOME={home}/.rustup
     uses release
-    inherit GOFLAGS
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    env GOTOOLCHAIN=go1.26.5
-    env GOEXPERIMENT=nodwarf5
-    env CGO_ENABLED=0
-    env GOAMD64=v1
     run bash {name} --report-dir {work}/report
 
 family smoke1
@@ -1905,47 +1615,7 @@ family smoke1
     env CARGO_HOME={home}/.cargo
     env RUSTUP_HOME={home}/.rustup
     uses release
-    inherit GOFLAGS
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    env GOTOOLCHAIN=go1.26.5
-    env GOEXPERIMENT=nodwarf5
-    env CGO_ENABLED=0
-    env GOAMD64=v1
     run bash {name} --report {work}/report.json
-
-family blocked
-    groups release
-    forbidden the script itself reports: no source-bound Surface 2 runtime producer exists
-    run bash {name}
-
-family retired
-    groups release
-    forbidden the script itself reports: historical Surface v1
-    run bash {name}
-
-family morph1
-    groups release
-    forbidden its example uses Morph v1, which left the library in 1a2bd0c88
-    run bash {name}
-
-family git
-    groups release
-    limit 1800
-    untraced
-    env CARGO_HOME={home}/.cargo
-    env RUSTUP_HOME={home}/.rustup
-    uses release
-    inherit GOFLAGS
-    env GOCACHE={checkout}/.cache/go-build
-    env GOMODCACHE={home}/go/pkg/mod
-    env GOTOOLCHAIN=go1.26.5
-    env GOEXPERIMENT=nodwarf5
-    env CGO_ENABLED=0
-    env GOAMD64=v1
-    env GIT_DIR={checkout}/.git
-    env GIT_OPTIONAL_LOCKS=0
-    run bash {name} --report-dir reports/verify
 
 family gate
     groups release
@@ -1957,344 +1627,14 @@ family host
     forbidden needs another host or a CI runner
     run bash {name}
 
-command scripts/release/actor-remote-lifecycle-linux-x64-smoke.sh
-    as git
-
-command scripts/release/actor-system-messages-linux-x64-smoke.sh
-    as git
-    env CGO_ENABLED=1
-
-command scripts/release/full_platform/macos-ui-runtime-smoke.sh
-    as host
-
-command scripts/release/full_platform/target-host-ui-runtime-smoke.sh
-    as host
-
-command scripts/release/full_platform/ui-runtime-gate.sh
-    as gate
-
-command scripts/release/full_platform/windows-ui-runtime-smoke.sh
-    as host
-
 command scripts/release/gate.sh
-    as gate
-
-command scripts/release/memory/memory-core-v2-gate.sh
     as gate
 
 command scripts/release/native-actor-platform-linux-x64-gate.sh
     as gate
 
-command scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh
-    as smoke
-
 command scripts/release/post_v0_4/linux-native-targets-smoke.sh
     as smoke
-
-command scripts/release/post_v0_4/linux-x32-smoke.sh
-    as smoke
-
-command scripts/release/post_v0_4/linux-x86-smoke.sh
-    as smoke
-
-command scripts/release/post_v0_4/memory-100-prod-stable-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-island-proof-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-islands-surface-production-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-leak-soak-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-parallel-compiler-production-linux-x64-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh
-    as git
-
-command scripts/release/post_v0_4/memory-runtime-latency-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh
-    as smoke
-
-command scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh
-    as git
-
-command scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh
-    as smoke
-
-command scripts/release/post_v0_4/ui-toolkit-core-production-gate.sh
-    as gate
-
-command scripts/release/post_v0_4/wasm-ui-gui-production-gate.sh
-    as gate
-
-command scripts/release/safe-view-lifetime/gate.sh
-    as gate
-
-command scripts/release/surface/api-stability-gate.sh
-    as gate
-
-command scripts/release/surface/block-system-gate.sh
-    as gate
-
-command scripts/release/surface/cpu-render-gate.sh
-    as gate
-
-command scripts/release/surface/crash-gate.sh
-    as gate
-
-command scripts/release/surface/dev-loop-gate.sh
-    as gate
-
-command scripts/release/surface/electron-comparison-gate.sh
-    as gate
-
-command scripts/release/surface/example-suite-gate.sh
-    as gate
-
-command scripts/release/surface/gate.sh
-    as gate
-
-command scripts/release/surface/i18n-gate.sh
-    as gate
-
-command scripts/release/surface/ipc-lifecycle-gate.sh
-    as gate
-
-command scripts/release/surface/migration-gate.sh
-    as gate
-
-command scripts/release/surface/morph-gate.sh
-    as gate
-
-command scripts/release/surface/morph-rendered-beauty-gate.sh
-    as gate
-
-command scripts/release/surface/package-gate.sh
-    as gate
-
-command scripts/release/surface/perf-gate.sh
-    as gate
-
-command scripts/release/surface/prod-claim-gate.sh
-    as gate
-
-command scripts/release/surface/prod-gate.sh
-    as gate
-
-command scripts/release/surface/product-gate.sh
-    as gate
-
-command scripts/release/surface/release-gate.sh
-    as gate
-
-command scripts/release/surface/security-gate.sh
-    as gate
-
-command scripts/release/surface/surface-crash-report-smoke.sh
-    as morph1
-
-command scripts/release/surface/surface-dev-workflow-smoke.sh
-    as retired
-
-command scripts/release/surface/surface-docs-claims-gate.sh
-    as gate
-
-command scripts/release/surface/surface-headless-accessibility-metadata-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-app-model-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-block-system-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-component-tree-api-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-component-tree-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-minimal-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-morph-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-release-accessibility-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-release-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-release-text-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-release-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-text-focus-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-i18n-smoke.sh
-    as morph1
-
-command scripts/release/surface/surface-inspector-smoke.sh
-    as retired
-
-command scripts/release/surface/surface-linux-x64-native-host-smoke.sh
-    groups release
-    forbidden needs the Wayland session of a person
-    run bash {name}
-
-command scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-component-tree-api-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-component-tree-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-text-focus-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-release-accessibility-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-release-app-shell-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-release-text-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-release-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-release-window-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-linux-x64-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-package-smoke.sh
-    as morph1
-
-command scripts/release/surface/surface-product-slice-gate.sh
-    as blocked
-
-command scripts/release/surface/surface-reference-apps-smoke.sh
-    as retired
-
-command scripts/release/surface/surface-template-smoke.sh
-    as retired
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-release-accessibility-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-release-browser-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-release-text-input-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-release-toolkit-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-wasm32-web-smoke.sh
-    as blocked
-
-command scripts/release/surface/surface-widget-migration-smoke.sh
-    as morph1
-
-command scripts/release/surface/visual-gate.sh
-    as gate
-
-command scripts/release/v0.4.0_0/gate.sh
-    as gate
-
-command scripts/release/v0_1_1/gate.sh
-    as gate
-
-command scripts/release/v0_1_2/gate.sh
-    as gate
-
-command scripts/release/v0_1_3/gate.sh
-    as gate
-
-command scripts/release/v0_2_0/gate.sh
-    as gate
-
-command scripts/release/v0_3_0/gate.sh
-    as gate
-
-command scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh
-    as git
-
-command scripts/release/v0_4_0/gate.sh
-    as gate
-
-command scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh
-    as smoke
-
-command scripts/release/v0_5/gate.sh
-    as gate
-
-command scripts/release/v0_6/gate.sh
-    as gate
 
 command scripts/release/wasi-smoke.sh
     as smoke1
@@ -2302,23 +1642,16 @@ command scripts/release/wasi-smoke.sh
 command scripts/release/web-smoke.sh
     as smoke1
 
-command scripts/ci/hosted-go-gate.sh
+command scripts/ci/native-test-tools.sh
     as host
 
 command scripts/ci/native_smoke.py
     as host
 
-command tools/internal/verify/admission/test_nested_guard.sh
-    groups external
-    forbidden writes into the main checkout and needs a staged client
-    run bash {name}
-
 command scripts/tests/selfhost_clean.py
     as python
     needs bwrap
 
-aside scripts/release/surface/prod-gate/gate-report.sh a part of the script beside its directory
-aside scripts/release/v0_3_0/gate/runtime_smoke.sh a part of the script beside its directory
 aside testdata/selfhost/backend_before.t4 a build of the measuring program backend_builds
 aside testdata/selfhost/backend_changes.t4 a build of the measuring program backend_builds
 aside testdata/selfhost/backend_check_pairs.t4 a build of the measuring program backend_builds
@@ -2328,26 +1661,10 @@ aside testdata/selfhost/backend_matrix.t4 measures two compiler builds
 aside testdata/selfhost/backend_contention.t4 keeps one core busy for a measurement
 aside testdata/selfhost/native_closure.t4 prints the modules that one build loads
 aside testdata/selfhost/native_bootstrap.t4 checks a trial tool against a retained compiler
-aside testdata/selfhost/native_cli_reports.t4 needs the retained reports of tools/native_reports/README.md
-aside testdata/selfhost/native_smoke_list.t4 needs the retained reports of tools/native_reports/README.md
-aside testdata/selfhost/native_nested.t4 needs tools/native_reports, which no longer builds: static data exceeds 128 MiB
-aside testdata/selfhost/native_conversion.t4 needs a converter run of tools/native_reports/README.md
 aside testdata/selfhost/backend_cases/replay_test.t4 backend_consumer runs it
-aside scripts/tests/selfhost_parity.py replays an untracked Go corpus
-aside scripts/ci/test-all/blocker_gates.sh a part of scripts/ci/test-all.sh
-aside scripts/ci/test-all/smoke_docs_checks.sh a part of scripts/ci/test-all.sh
-aside scripts/tools/run_wasi_smoke_from_report.mjs a runner that the WASI smoke starts
 aside packages/tetra-surface/tests/generate_engine_graphemes.py generates a data table
 aside packages/tetra-surface/tests/ programs that the checks of this directory build
-aside tools/scriptstest/release_v030/testdata/ input of a Go test
-aside tools/scriptstest/release_v10/testdata/ input of a Go test
 aside testdata/selfhost/performance/ input of the performance suites
 aside tetra-compiler/codegen/x86_test.t4 a module of the compiler
 aside tetra-compiler/driver/ modules of the compiler
-aside tools/native_reports/main.parts/test_report.t4 a fragment of the report reader
-# Every legacy Go test runs through its own core: ./package/TestName.
-command go-tests
-    groups go-tests
-    live
-    limit 7200
-    run bash scripts/ci/verify run --budget=2h {name}
+aside testdata/parser/ input of the parser suites

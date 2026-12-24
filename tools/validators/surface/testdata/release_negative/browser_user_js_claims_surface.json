@@ -1,5 +1,0 @@
-{
-  "validator": "browser-release",
-  "mutation": "user_js_claims_surface",
-  "expected_error": "no_user_js"
-}

@@ -2,14 +2,13 @@
 
 `scripts/dev/verify` runs the tests of this repository. You name the tests, and the core runs
 exactly these on a private copy of the checkout. It never adds or drops a test silently. The core
-is a Tetra program for Linux x86-64. It needs no Go, Node.js or Python.
+is a Tetra program for Linux x86-64. It needs no other language.
 
 ```sh
 bash scripts/dev/verify run samples formats          # two tests by name
 bash scripts/dev/verify run --affected               # the tests that reach your changes
 bash scripts/dev/verify run group:quick --jobs=8     # a group
 bash scripts/dev/verify run lib/core/json            # all tests of a file or directory
-bash scripts/dev/verify run ./tools/scriptstest/structure/TestName    # a legacy Go test
 bash scripts/dev/verify show last --failures         # the complete output of the failures
 ```
 
@@ -30,8 +29,8 @@ answer says so.
 
 `scripts/dev/verify help` prints all commands. Some of them need more words.
 
-- `run` accepts a test ID, a file, a directory, the label of a source test, `group:NAME` or
-  `./package/TestName`. An unknown name is refused with the nearest names. `--plan` shows the
+- `run` accepts a test ID, a file, a directory, the label of a source test or
+  `group:NAME`. An unknown name is refused with the nearest names. `--plan` shows the
   selection and its estimated time. If the estimate exceeds `--budget` (120 s), the run does not
   start. The budget is also the time limit of the run.
 - `--affected` compares the checkout with the last commit, or with `--base=REF`. It chooses tests
@@ -76,9 +75,8 @@ complete run describes exactly the staged files, or those of `--tree REF`. `--re
 only a cold run in which every test ran.
 
 `--tier` is `light`, `normal`, `deep` or `exact`. A row above the chosen tier runs only by name.
-The default is `light`, which leaves out `go-suite`, the 20-minute suite of the frozen Go tree. Run
-`full --cold --approved --tier=normal` before a release, and after a change to Go code or to files
-that the Go tests read, such as `examples`. `--release` refuses a run that left out such a row.
+The default is `light`. `--release` refuses a run that left out a row of a higher tier. The present
+table has no such row.
 
 ## The table of tests
 
@@ -98,11 +96,7 @@ follow with four spaces. Fields can repeat. `family NAME` holds shared fields fo
 A suite starts as `PROGRAM COMPILER PRIVATE_DIRECTORY [ARGUMENTS]` with an empty environment and an
 empty `PATH`. It must print exactly its `pass` records as `PASS TEXT` lines in the listed order.
 The records of a book are its case names. A command gets the `PATH` of the caller, a private home
-and private temporary directories, never a display. One rule covers the legacy Go tests: the core
-passes `./package/TestName` to `scripts/ci/verify run`.
-
-Commands that only maintain the Go tests, such as drafts of their roster, exact cold runs and
-memory evidence, stay in the frozen `scripts/ci/verify`. They are not ported.
+and private temporary directories, never a display.
 
 | Field | Meaning |
 |---|---|

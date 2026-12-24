@@ -1,4 +1,4 @@
-// Preserve the Go bound and distinguish discarded inputs from validator calls.
+// Preserve the bound of the reference and distinguish discarded inputs from validator calls.
 module main
 
 const MANIFEST: Int = 77
@@ -6,17 +6,6 @@ var stages: [17]Int
 
 func audit_manifest() -> Int
 uses io:
-    pinned(-100, "tools/internal/repocmd/validate-manifest/fuzz_test.go",
-        "d4aff52432254b02daadbde68c5e2f30ec407c1e7268f4fa54a2bb57d816b7cd")
-    pinned(-100, "tools/internal/repocmd/validate-manifest/main.go",
-        "df8cfc9e6426a7e3d23b7e009dec94c83a8ae0398760506bd492aea839d61d32")
-    pinned(-100, "tools/internal/reportdecode/reportdecode.go",
-        "67991679c8cbfb38c7d9d17d99c5a57417ef05d26a0cf102cd295114f1962ce6")
-    let path = wire.text_view("tools/internal/repocmd/validate-manifest")
-    let parent = files.directory(-100, path, false)
-    require(parent >= 0, "missing manifest validator")
-    no_regressions_at(parent, "testdata/fuzz/FuzzValidateManifestDoesNotPanic")
-    linux.close(parent as i64)
     encoding = MANIFEST
     let hash = corpus()
     encoding_registration(hash, true)

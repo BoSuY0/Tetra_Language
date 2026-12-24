@@ -67,7 +67,7 @@ func mode(id: Int) -> String:
         return "wasi_runner"
     return "host_native"
 
-// State the native limitations here. The Go implementation lists checks
+// State the native limitations here. The reference implementation lists checks
 // specific to that compiler in this free-form field.
 func limitation(id: Int) -> String:
     if id == 14:

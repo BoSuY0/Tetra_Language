@@ -857,5 +857,5 @@ service contract passes.
 Focused verification:
 
 ```sh
-go test ./compiler -run TestMicroserviceExamplesAndBugLedger -count=1
+./t check examples/services/microservices
 ```

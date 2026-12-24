@@ -1,0 +1,158 @@
+// The release surface covers all value widths, independent of the build host.
+module tools.manifest.builtins
+
+import driver.paths as paths
+import driver.spelling as str
+import ir.atomic as atomic
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.host as host
+
+const NEVER: Int = 0
+const ALWAYS: Int = 1
+const SCOPED: Int = 2
+const ALIAS: Int = 4
+var previous: Int
+var count: Int
+
+func words(key: borrow String, text: wire.View, sorted: Bool) -> Int
+uses io:
+    if text.len == 0:
+        return 0
+    json.key(key)
+    json.array()
+    var start = 0
+    var last = wire.text_view("")
+    while start <= text.len:
+        var end = start
+        while end < text.len && wire.view_byte(text, end) != 32:
+            end += 1
+        let value = paths.slice(text, start, end)
+        if value.len == 0 || sorted && bin.compare(last, value) >= 0:
+            return host.failure("invalid builtin list: ", text)
+        json.item()
+        json.quoted(value)
+        last = value
+        start = end + 1
+    return json.close()
+
+func entry(name: Int, params: wire.View, result: borrow String, effects: borrow String,
+    flags: Int) -> Int
+uses io:
+    if str.compare(previous, name) >= 0 || result.len == 0:
+        return host.failure("invalid or unordered builtin: ", str.text(name))
+    previous = name
+    count += 1
+    json.item()
+    json.object()
+    if flags & ALIAS != 0:
+        words("aliases", str.text(name), true)
+    words("effects", wire.text_view(effects), true)
+    json.key("name")
+    let at = bin.pos()
+    bin.raw("core.")
+    str.emit(name)
+    json.quote(at)
+    words("param_types", params, false)
+    json.field("return_type", result)
+    let policy = flags & ~ALIAS
+    if policy == SCOPED:
+        json.field("unsafe_details",
+            "requires unsafe when the island argument is not a scoped island variable")
+        json.field("unsafe_policy", "conditional")
+    else if policy == ALWAYS:
+        json.field("unsafe_policy", "always")
+    else if policy == NEVER:
+        json.field("unsafe_policy", "never")
+    else:
+        return host.failure("unknown builtin safety policy: ", str.text(name))
+    return json.close()
+
+func declare(
+    name: borrow String,
+    params: borrow String,
+    result: borrow String,
+    effects: borrow String,
+    flags: Int
+) -> Int
+uses io:
+    return entry(str.literal(name), wire.text_view(params), result, effects, flags)
+
+func ordered(
+    op: Int,
+    verb: borrow String,
+    ty: borrow String,
+    size: Int,
+    order: Int,
+    suffix: borrow String
+) -> Int
+uses io:
+    // Use the release x64 model for the union of supported order/width pairs.
+    if !atomic.valid(1, op, size, size, order):
+        return 0
+    let at = bin.pos()
+    bin.raw("atomic_")
+    bin.raw(verb)
+    bin.byte0(95)
+    if op != atomic.FENCE:
+        bin.raw(ty)
+        bin.byte0(95)
+    bin.raw(suffix)
+    let name = str.capture(at)
+    if op != atomic.FENCE:
+        bin.raw("ptr ")
+        if op != atomic.LOAD:
+            bin.raw(ty)
+            bin.byte0(32)
+        if op == atomic.CAS || op == atomic.WEAK:
+            bin.raw(ty)
+            bin.byte0(32)
+    bin.raw("cap.mem")
+    let params = str.capture(at)
+    return entry(name, str.text(params), ty, "mem", ALWAYS)
+
+func orders(op: Int, verb: borrow String, ty: borrow String, size: Int) -> Int
+uses io:
+    ordered(op, verb, ty, size, 4, "acq_rel")
+    ordered(op, verb, ty, size, 2, "acquire")
+    ordered(op, verb, ty, size, 1, "relaxed")
+    ordered(op, verb, ty, size, 3, "release")
+    return ordered(op, verb, ty, size, 5, "seq_cst")
+
+func widths(op: Int, verb: borrow String) -> Int
+uses io:
+    orders(op, verb, "i32", 4)
+    orders(op, verb, "i64", 8)
+    orders(op, verb, "ptr", 8)
+    orders(op, verb, "u16", 2)
+    return orders(op, verb, "u8", 1)
+
+func atomics() -> Int
+uses io:
+    let before = count
+    widths(atomic.CAS, "compare_exchange")
+    widths(atomic.WEAK, "compare_exchange_weak")
+    widths(atomic.SWAP, "exchange")
+    orders(atomic.FENCE, "fence", "i32", 0)
+    widths(atomic.ADD, "fetch_add")
+    widths(atomic.AND, "fetch_and")
+    widths(atomic.OR, "fetch_or")
+    widths(atomic.SUB, "fetch_sub")
+    widths(atomic.XOR, "fetch_xor")
+    widths(atomic.LOAD, "load")
+    widths(atomic.STORE, "store")
+    if count - before != 235:
+        return host.fail("unexpected atomic builtin coverage")
+    return count
+
+pub func emit() -> Int
+uses io:
+    str.start()
+    previous = 0
+    count = 0
+    json.array()
+    declarations()
+    if count != 482:
+        return host.fail("unexpected builtin coverage")
+    return json.close()

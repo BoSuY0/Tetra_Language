@@ -1,5 +1,8 @@
 # Tetra v0.2.0 Scope Contract
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: archived minor scope. This document defines what had to stay true for the repository to
 claim the historical `v0.2.0` profile.
 
@@ -45,13 +48,9 @@ The archived `v0.2.0` release truth was valid only when:
 
 ## Required Verification Envelope
 
-- `go test ./compiler/... ./cli/... ./tools/... -count=1`
-- `bash scripts/ci/test-all.sh --quick`
-- `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+- `bash scripts/dev/verify full`
+- `bash scripts/dev/verify run documentation`
 - `git diff --check`
-- Epic 08 focused gate:
-  `go test ./compiler/ir/lower ./compiler -run
-  "Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI|Unsafe" -count=1`
 - final gate:
   `TETRA_SECURITY_REVIEW_SIGNOFF=<path> bash scripts/release/v0_2_0/gate.sh --report-dir <dir>`
 

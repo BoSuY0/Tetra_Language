@@ -1921,7 +1921,7 @@ uses io:
                 if host.legacy():
                     return lex.error(t, "string interpolation requires the global allocator")
                 if interpolation_unit == 0:
-                    let name = "compiler/frontend/module/interpolation"
+                    let name = "assets/compiler/interpolation"
                     interpolation_unit = runtime_module(name, "interpolation", 7)
                 let saved = lex.at()
                 var fragment = lex.expand(t)

@@ -21,17 +21,8 @@ A valid snapshot uses level `surface-inspector-json-mvp-v1` and records:
 - Negative guards for docs-only trees, missing source locations, missing
   layout boxes, missing accessibility views, and missing performance counters.
 
-The validator is `tools/cmd/validate-surface-inspector-snapshot` and the
-generator is `tools/cmd/surface-inspect`.
-
-```sh
-go run -buildvcs=false ./tools/cmd/surface-inspect \
-  --report reports/surface-prod/P23-inspector/headless/surface-headless-block-system.json \
-  --out reports/surface-prod/P23-inspector/headless/surface-inspector-snapshot.json
-
-go run -buildvcs=false ./tools/cmd/validate-surface-inspector-snapshot \
-  --snapshot reports/surface-prod/P23-inspector/headless/surface-inspector-snapshot.json
-```
+The validator is `validate-surface-inspector-snapshot` and the
+generator is `surface-inspect`.
 
 The user-facing CLI wrapper is:
 

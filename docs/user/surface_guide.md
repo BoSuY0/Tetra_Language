@@ -1,5 +1,8 @@
 # Tetra Surface Guide
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 Status: current for the bounded Surface v1 linux-x64 real-window and
 wasm32-web browser-canvas release scope. Headless Surface is a release evidence
 target. macOS/Windows Surface and wasm32-wasi Surface UI are unsupported in
@@ -252,20 +255,6 @@ intentionally described as fast rebuild evidence: it is not hot reload, not an
 Electron dev server, and not React Fast Refresh.
 
 ## Surface Inspector
-
-Use `tools/cmd/surface-inspector` to turn validated Surface runtime reports into
-a static `tetra.surface.inspector.v1` report:
-
-```text
-go run ./tools/cmd/surface-inspector \
-  --runtime-report block:path/to/surface-headless-block-system.json \
-  --runtime-report morph:path/to/surface-headless-morph.json \
-  --runtime-report morph-rendered-beauty:path/to/morph-rendered-beauty.json \
-  --runtime-report app-model:path/to/surface-headless-app-model.json \
-  --runtime-report accessibility:path/to/surface-headless-release-accessibility.json \
-  --out reports/surface-inspector/surface-inspector.json \
-  --html reports/surface-inspector/surface-inspector.html
-```
 
 The report exposes Block tree, resolved Morph tokens, layout, paint,
 accessibility, event route, focus, and perf-counter state. With a

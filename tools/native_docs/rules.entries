@@ -567,7 +567,7 @@ document docs/audits/memory/islands/memory-islands-surface-final-production-read
     has 'final|production|audit|overclaim' -count=1
     has git diff --check
     has git status --short
-    has go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has verify-docs --manifest docs/generated/manifest.json
     has reports/mis-ideal/p13/integrated
     has reports/mis-ideal/p15/docs-manifest-overclaim.md
     has changed files
@@ -575,12 +575,12 @@ document docs/audits/memory/islands/memory-islands-surface-final-production-read
     has docs/generated/manifest.json
     has docs/release/surface/memory_islands_surface_scope.md
     has scripts/release/post_v0_4/memory-islands-surface-production-gate.sh
-    has tools/internal/repocmd/validate-island-proof
-    has tools/internal/repocmd/validate-memory-islands-surface-production
+    has validate-island-proof
+    has validate-memory-islands-surface-production
     has residual risks
     has remote github actions
-    has tools/internal/repocmd/dump-project
-    has tools/validators/postv04prod
+    has dump-project
+    has validators/postv04prod
     has no memory 100% claim
     has no arbitrary unsafe external pointer safety
     has no full formal proof
@@ -611,8 +611,8 @@ document docs/audits/memory/islands/memory-islands-final-production-readiness.md
     has reports/memory-islands-ideal/final/memory-production
     has memory-islands-surface-production-gate.sh --report-dir
     has reports/memory-islands-ideal/final/integrated
-    has go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
-    has go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has validate-manifest --manifest docs/generated/manifest.json
+    has verify-docs --manifest docs/generated/manifest.json
     has git diff --check
     has ## artifact log
     has reports/memory-islands-ideal/final/memory-production
@@ -708,7 +708,7 @@ document docs/backend/wasm_backend_plan.md
     exact Phase 2: WASI runner
     exact Phase 3: Web runtime
     exact Phase 4: v1.0 release gate
-    exact go run ./tools/cmd/repo validate-targets
+    exact validate-targets
     exact bash scripts/release/gate.sh
     exact wasmtime
     exact browser automation
@@ -770,7 +770,21 @@ document docs/spec/standard_library/stdlib.md
     has not an alias for sockets
     has does not open sockets
 
+document docs/user/start/cli_cheatsheet.md
+    has ./tetra eco pack --project examples/cli/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"
+    has ./tetra eco unpack "$tmp_dir/package.tdx" -C "$tmp_dir/unpacked"
+
 document docs/user/platform/standard_library_guide.md
+    lacks prefix-style helpers
+    lacks Slice length and first/fallback helpers
+    has `strings.is_empty(value)`
+    has `strings.ascii_sum(value)`
+    has `strings.ascii_len(value)`
+    has `slices.sum_u8(values)`
+    has `slices.weighted_sum_i32(values)`
+    has `slices.sum_i32(values)`
+    has experimental stdlib modules render as `lib.experimental.<name>`
+    has stable stdlib modules render as `lib.core.<name>`
     has Linux TCP socket client/server I/O helpers
     has `net.socket_tcp4(io_cap)`
     has `net.connect_tcp4_loopback(fd, port, io_cap)`
@@ -1106,7 +1120,6 @@ document docs/user/platform/ram_contracts.md
     has --memory-budget
     has --ram-contract
     has TETRA4100
-    has validate-ram-contract-release
     has no zero-copy for all programs claim
 
 document docs/audits/memory/ram-raw/ram-contract-compiler-readiness.md
@@ -1122,7 +1135,7 @@ document docs/audits/memory/ram-raw/ram-contract-compiler-readiness.md
     has .github/workflows/ci.yml
     has .github/workflows/release-packages.yml
     has go test -buildvcs=false
-    has go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has verify-docs --manifest docs/generated/manifest.json
     has git diff --check
     has reports/ram-contract-release
     has no full formal proof claim

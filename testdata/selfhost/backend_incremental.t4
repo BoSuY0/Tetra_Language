@@ -369,7 +369,7 @@ uses io, link:
     t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_move.t4")))
     return failure()
 
-// Consumer behavior in compiler/tests/runtime/cache_test.go. Force the
+// Consumer behavior of the reference cache test. Force the
 // per-function path and check both the resulting image and the saved work.
 func consumers() -> Int
 uses io, link:

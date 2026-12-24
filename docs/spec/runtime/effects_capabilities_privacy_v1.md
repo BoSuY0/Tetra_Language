@@ -313,23 +313,11 @@ for actors, tasks, islands, and structs containing those handles.
 
 ## Epic 06 release evidence
 
-The release-blocking safety slice is:
-
-```sh
-go test ./compiler/... \
-  -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
-  -count=1
-```
-
-That slice includes positive and negative checks for transitive `uses` propagation, capability
+The release-blocking safety tests include positive and negative checks for transitive `uses`
+propagation, capability
 attenuation, unsafe-only builtins, ownership transfer, region escape prevention, privacy consent
 clauses, and budget lowering guards.
 
-The Plan250 Epic 04 regression slice is intentionally narrower but more boundary-focused:
-
-```sh
-go test ./compiler -run "Plan250Safety|Plan250Runtime|Plan250Link" -count=1
-```
-
-It covers branch/loop ownership merges, cross-module actor message sendability, reserved runtime
+They also cover branch/loop ownership merges, cross-module actor message sendability, reserved
+runtime
 symbol diagnostics, TOBJ metadata diagnostics, and stable panic/exit result reporting.

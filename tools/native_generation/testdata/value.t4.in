@@ -1,3 +1,0 @@
-module lib.value
-pub func ok() -> Bool:
-    return true

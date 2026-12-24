@@ -8,19 +8,19 @@ files that link into C programs and Linux kernel modules.
 
 ## 0. Hard bans
 
-1. Do not add numbered Go source files such as `*_v28.go`, new roadmap
+1. Do not add numbered source files such as `*_v28.t4`, new roadmap
    validators, or new versioned orchestration scripts. Change the canonical
    implementation in place and consolidate its older versions when practical.
 2. A feature passes only when `./tetra build` compiles a real `.t4` or `.tetra`
    program and the program runs on the target platform or in QEMU. A report,
-   a source-only check, or a Go simulator does not establish runtime behavior.
+   a source-only check, or a simulator does not establish runtime behavior.
 3. Do not add optimizer or code generation special cases that identify a
    benchmark by its function name or IR length. Optimize arbitrary code.
 4. Keep boot, context switch, and syscall code short and clear. Use assembly,
    freestanding C, or Tetra for that code. After Phases 1 and 2, write
    high-level runtime behavior and the standard library in Tetra.
-5. Follow [AGENTS.md](AGENTS.md) for Go caches, the limit of four compiler
-   processes, and search boundaries. Build the local CLI with
+5. Follow [AGENTS.md](AGENTS.md) for the limit of eight compiler
+   processes and for search boundaries. Build the local CLI with
    `bash scripts/dev/bootstrap.sh`.
 
 Work one phase at a time. Phase 0 precedes Phase 1. Phase 1 unlocks Phases 2
@@ -32,11 +32,11 @@ needs Phases 1, 2, and 5. Phase 7 needs Phases 3 and 6. Phase 8 needs Phases 2,
 
 - **S0.1:** Preserve the unfinished runtime tracks on
   `archive/wip-capy-bound-shutdown-v27`. Keep the optional collection fix in
-  its own commit if its native and focused Go tests pass.
+  its own commit if its native tests pass.
 - **S0.2:** Use this plan as the roadmap. Retire the versioned v1 validators
   and orchestration scripts. The old files and their tests remain recoverable
   in Git at `dcd0dd969`. The v1 release entry point is
-  [gate.sh](scripts/release/v1_0/gate.sh). Reject new versioned Go and roadmap
+  [gate.sh](scripts/release/gate.sh). Reject new versioned roadmap
   files in CI. Keep historical fixtures only where tests still require them.
 - **S0.3:** Run bootstrap, frontend and CLI tests, Linux x64 smoke, and
   standalone execution on pushes and pull requests. Target five minutes for
@@ -216,7 +216,7 @@ and regressions for `SEC-001` through `SEC-004`.
   HTTPS client, streaming JSON parsing and serialization, and a
   PostgreSQL driver with SCRAM, parameterized queries, and pooling.
 - **S6.8:** Add CLI flag parsing and testing helpers. Remove duplicate
-  Go servers and run TechEmpower on actual Tetra code.
+  servers and run TechEmpower on actual Tetra code.
 
 **Pass:** Run a `tfind` or `tgrep` CLI that handles arguments and recursive
 file I/O. Exercise an HTTPS JSON client and load-test a Tetra HTTP/JSON

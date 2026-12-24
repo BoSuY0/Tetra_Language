@@ -1,12 +1,12 @@
 {
-  "schema": "tetra.actor.release_contract.v1",
-  "id": "actor-runtime-foundation-linux-x64-contract",
   "capability_id": "actor_runtime_foundation_linux_x64",
-  "target": "linux-x64",
-  "scope": "linux-x64",
   "claims": [
     "linux-x64 scoped actor/task runtime foundation evidence"
   ],
+  "gate_refs": [
+    "scripts/release/native-actor-platform-linux-x64-gate.sh"
+  ],
+  "id": "actor-runtime-foundation-linux-x64-contract",
   "nonclaims": [
     "no full Erlang/OTP actor runtime claim",
     "no cluster membership or reconnect/retry production claim",
@@ -14,19 +14,11 @@
     "no distributed zero-copy pointer or region transfer claim",
     "no formal race proof claim"
   ],
-  "validators": [
-    "validate-actor-runtime-foundation",
-    "actorprod"
-  ],
   "reports": [
-    "actor-runtime-foundation-manifest.json",
-    "artifact-hashes.json",
-    "distributed-actors-linux-x64/distributed-actors-linux-x64.json",
-    "parallel-production-linux-x64/parallel-production-linux-x64.json"
+    "actor-local-audit.json",
+    "audit-hashes.txt"
   ],
-  "gate_refs": [
-    "scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh",
-    "scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh",
-    "scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh"
-  ]
+  "schema": "tetra.actor.release_contract.v1",
+  "scope": "linux-x64",
+  "target": "linux-x64"
 }

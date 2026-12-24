@@ -1,5 +1,8 @@
 # v0.5 Integrated Alpha Release Gate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 > Historical checkpoint. This gate documented the v0.5 release branch only.
 > The current public baseline is `v0.2.0`; future release scope lives in
 > `docs/spec/flow/v1_scope.md` and `docs/checklists/v1_0_release_gate.md`.

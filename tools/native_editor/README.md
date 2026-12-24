@@ -1,9 +1,9 @@
 # Installed editor protocol checks
 
 This Linux x64 comparison runs a trusted installed compiler over real pipes.
-It covers [the live LSP fixture](../../testdata/selfhost/lsp.mjs) and the
+It covers the live LSP fixture and the
 build and execution of the resulting edit in the self-host script. The
-reference route remains required. The tool does not start an editor UI.
+tool does not start an editor UI.
 
 From the source root, use a private directory and a compiler with a digest
 from an independent build record. Use a new output directory each time.
@@ -36,7 +36,7 @@ the output directory.
 The two sessions check ordered responses independently of the LSP framing
 reader. The first covers recovery from bad JSON, bounds, quick fixes, stale
 changes, UTF-16 columns, navigation, closing a document and a core import.
-The second uses [the shared transcript](../../cli/internal/cmd/testdata/lsp/full_session.jsonl).
+The second uses [the shared transcript](../../testdata/lsp/full_session.jsonl).
 The fixture is ASCII. Its quick fix must be an insertion inside the document.
 The original program must fail for the missing effect without leaving a
 product. The edited program must build, print exactly `x` and exit 42.
@@ -81,7 +81,7 @@ env PATH='' "$work/editor" compare "$compiler" "$approved" "$work/comparison"
 ```
 
 This runs each of 36 sessions in a separate process. The pinned
-[archive](stdio.sessions) contains both directions from the Go tests.
+[archive](stdio.sessions) contains both directions from the reference tests.
 It requires no reference executable. Each `@` line names a test and session.
 A `?` line starts a request or notification. An `!` line starts a reply or
 publication. Join subsequent `+` lines without the marker or newline. The
@@ -95,11 +95,11 @@ extra frames fail. All reference processes exited zero with empty stderr.
 A server exit of one counts as a difference and permits the next session
 to run. Other nonzero exits, signals, stderr or malformed output stop the
 comparison. Check `comparison.txt`, individual exit rows and raw streams.
-The comparison is intentionally stricter than individual Go assertions.
+The comparison is intentionally stricter than individual reference assertions.
 Replaying a second session does not prove that applying a candidate edit
 produced its input. Keep the separate live check.
 
-For maintainers who have the original, private Go captures:
+For maintainers who have the original, private reference captures:
 
 ```sh
 env PATH='' "$work/editor" pack "$raw" "$work/reference.sessions"
@@ -116,7 +116,7 @@ and response values against the pinned archive without running the server.
 
 The comparison implementation of `validate-lsp-stdio` reads a captured
 response stream or an interleaved stream of requests and responses.
-It does not need the checkout, Go, a server, or any pinned test files.
+It does not need the checkout, reference, a server, or any pinned test files.
 
 ```sh
 env PATH='' "$work/editor" validate-lsp-stdio --transcript "$work/session/shared.out"
@@ -131,7 +131,7 @@ It checks diagnostics after changes and the editor-specific result shapes.
 Validation alone cannot establish that the server produced the transcript.
 
 To compare against the private command fixtures, point `cases` at the
-original captures, one directory per Go test with `input` and `output`:
+original captures, one directory per reference test with `input` and `output`:
 
 ```sh
 env PATH='' "$work/editor" check-validator "$cases" "$work/validation"
@@ -140,12 +140,12 @@ env PATH='' "$work/editor" check-validator "$cases" "$work/validation"
 The parent verifies a digest over the sorted names and both byte hashes.
 Each case launches a fresh Tetra process with an empty environment. The
 parent compares status, stdout and stderr. It accounts for the extra
-status line printed by the Go launcher on rejection. The last two cases
+status line printed by the reference launcher on rejection. The last two cases
 exercise the frame size limit and decoding a normal exit notification.
 
-Do not switch CI on these results. Native checks are stricter on unknown
+Native checks are stricter on unknown
 response IDs, repeated IDs, null diagnostics and non-null shutdown results.
-Go accepts a wider set of header spellings and has no aggregate file cap.
+The reference accepts a wider set of header spellings and has no aggregate file cap.
 
 ## File analysis validator
 
@@ -161,10 +161,9 @@ env PATH='' "$work/editor" check-smoke "$smoke_cases" "$work/smoke-check"
 
 Use `--format=toon` on both commands for explicit TOON. The validator
 defaults to auto detection. The comparison checks the digest of the
-[schema](../internal/reportverify/schemas/lsp-smoke.json) and the private
+[schema](../../testdata/editor/lsp-smoke.json) and the private
 captures. It uses the same layout as the transcript cases, with two
 underscores for the slash in each subtest name. The validator implements
 these schema rules directly. It does not interpret arbitrary schemas.
 The native reader currently limits JSON to 4 MiB and TOON input to
-16 KiB. The reference accepts reports up to 64 MiB. Keep the reference
-route until limits and format compatibility have been reviewed.
+16 KiB. The reference accepts reports up to 64 MiB.

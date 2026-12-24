@@ -1,5 +1,8 @@
 # Tetra Current Supported Surface
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: current for `v1.0.0`.
 
 This document records support in the local Tetra source profile. A local release does not
@@ -29,22 +32,10 @@ The current major line is `v1.0.0`. The local gate runs on Linux x86-64.
 - The local gate verifies the Linux release, cross-built archives, and the scoped Actor audit.
 - Independent multi-host benchmarks, external security signoff, and native macOS and Windows
   runs remain separate.
-- The full v1 safety scope requires a fresh aggregate compiler check:
-
-  ```sh
-  safety_re='Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island'
-  safety_re="$safety_re|Actor|Task|Unsafe|Capability|Effect"
-  safety_re="$safety_re|Privacy|Consent|Budget|MMIO|Mem"
-  go test ./compiler/... \
-    -run "$safety_re" \
-    -count=1
-  ```
-
-  It also requires `bash scripts/dev/verify run documentation`.
-- Historical gate: `scripts/release/v0_4_0/gate.sh` remains for the `v0.4.0` profile.
-- Previous gate: `scripts/release/v0_2_0/gate.sh` remains for the immutable `v0.2.0` tag.
-- Historical gate: `scripts/release/v0_1_3/gate.sh` remains for the immutable `v0.1.3` tag.
-- Historical gate: `scripts/release/v0_1_1/gate.sh` remains for the immutable `v0.1.1` tag.
+- The full v1 safety scope requires a complete run of the test core on the release commit,
+  `bash scripts/dev/verify full`. It includes the check of this documentation.
+- The gates of the older releases are in the revisions of their tags, for example
+  `scripts/release/v0_4_0/gate.sh` and `scripts/release/v0_2_0/gate.sh`.
 
 ## Memory/Islands/Surface Scoped Release Truth
 
@@ -125,7 +116,7 @@ final release audit proves that separate checkout state.
   memory bounds, raw pointer-slot base/offset, and island/free smokes are target-specific build
   evidence, not a production memory-runtime claim. `linux-x86` and `linux-x32` must not be described
   as production targets until runtime, stdlib, FFI, ABI, linker, atomic, smoke, fuzz, brutal,
-  runner, and artifact-hash gates pass through `tools/internal/repocmd/validate-linux-native-targets` and the
+  runner, and artifact-hash gates pass through `validate-linux-native-targets` and the
   target metadata is updated in the same evidence-backed change.
 - WASM artifact/import preflight for `wasm32-wasi` and `wasm32-web` through `smoke --run=false`,
   with runtime proof coming from the dedicated WASI and web runner smoke reports validated by the
@@ -216,7 +207,7 @@ final release audit proves that separate checkout state.
   differential interpreter that compares source interpreter, stack backend, register backend, and
   optimized backend results; machine-checkable optimizer validation metadata with sha256
   before/after IR hashes; a self-hosting gate that blocks claims until compiler subset, register
-  backend, optimizer, allocator/runtime, stdlib, small compiler component, Go-vs-Tetra output
+  backend, optimizer, allocator/runtime, stdlib, small compiler component, reference-vs-Tetra output
   comparison, deterministic bootstrap, and cross-platform bootstrap evidence are all present; and a
   small formal core spec for values, provenance, borrow/copy, bounds proofs, allocation intent, and
   check-elimination validity; and a security review gate for unsafe APIs, capabilities, memory
@@ -611,13 +602,13 @@ final release audit proves that separate checkout state.
   `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` builds a fresh CLI, starts
   `tetra actor-net`, compiles and runs Linux-x64 actor nodes, writes a
   `tetra.actors.distributed-runtime.v1` report, and validates it with
-  `go run ./tools/cmd/repo validate-distributed-actor-runtime`. A `tetra.actors.transport.v1` report or
+  `validate-distributed-actor-runtime`. A `tetra.actors.transport.v1` report or
   `validate-actor-transport` run remains transport-only evidence and is insufficient by itself.
 - Non-Linux-x64 distributed actor targets, multi-threaded scheduling, and broader
   structured-concurrency guarantees beyond the documented cooperative task group handles remain
   outside this claim unless separately promoted.
 - P6.3 per-core actor scheduling is represented by a checked prototype model in
-  `compiler/runtime/parallelrt` and by required `tetra.parallel.production.v1` benchmark rows. That
+  `parallelrt` and by required `tetra.parallel.production.v1` benchmark rows. That
   evidence covers single-core compatibility, two-core work stealing, bounded typed mailboxes, actor
   ping-pong/fanout comparison, and zero-copy owned-region message transfer; it does not promote the
   production runtime to a full per-core worker scheduler.
@@ -636,7 +627,7 @@ final release audit proves that separate checkout state.
   construction. Database clients and service frameworks are separate packages, not part of
   `lib.core`. Real transport remains separate from `lib.core.networking` policy helpers and still
   requires broader `lib.core.net` event-loop/socket-option expansion.
-- The internal P7 runtime evidence includes `compiler/runtime/stdlibrt` region-aware
+- The internal P7 runtime evidence includes `stdlibrt` region-aware
   collection/buffer storage planning, `jsonrt.ParseValueView` borrowed JSON string/byte views with
   region copies for escaped strings, `httprt.ParseRequestView` allocation-free request-head parsing
   with borrowed header views, and `pgrt` borrowed DataRow/binary int4 helpers. These are runtime
@@ -674,7 +665,7 @@ final release audit proves that separate checkout state.
   matrix claim, no C++/Rust parity claim, no measured speed comparison claim, and no runtime
   behavior change claim.
 - P8 benchmark evidence is tooling-level claim discipline, not a new language semantic mode.
-  `tools/cmd/truth-bench-harness` validates the default full local Tetra/C/C++/Rust benchmark matrix
+  `truth-bench-harness` validates the default full local Tetra/C/C++/Rust benchmark matrix
   with compiler-version, target-CPU, binary-size, runtime, proof, allocation, and bounds report
   evidence. It also validates named bounded scopes such as `p19.1_generic_collections` and
   `p19.2_http_json_source_first` when a slice needs a checked artifact before the full P20 matrix.
@@ -682,13 +673,13 @@ final release audit proves that separate checkout state.
   C++/Rust parity claim, no production-web-stack claim, and no external benchmark claim for
   TechEmpower may be made without matching official evidence.
 - P11 verified-track evidence is intentionally internal. The stable scalar-i32 subset lives in
-  `compiler/driver/differential`; it interprets stack IR and Machine IR for small scalar/loop
+  `differential`; it interprets stack IR and Machine IR for small scalar/loop
   cases, compares them with a source interpreter and optimized stack IR, and rejects lane
-  mismatches. The translation-validation metadata builder in `compiler/ir/validation` records
+  mismatches. The translation-validation metadata builder in `validation` records
   machine-checkable hashes and validation counters for optimization passes, while
-  `compiler/driver/selfhostgate` keeps self-hosting blocked until compiler subset, backend,
+  `selfhostgate` keeps self-hosting blocked until compiler subset, backend,
   optimizer, allocator/runtime, stdlib, compiler component, output comparison, deterministic
-  bootstrap, and cross-platform bootstrap evidence are present. `compiler/ir/formalcore`
+  bootstrap, and cross-platform bootstrap evidence are present. `formalcore`
   validates the small formal-core concept/rule inventory for values, provenance, regions,
   borrow/copy, bounds proofs, allocation length contracts, allocation intent, raw pointer bounds
   metadata, and check-elimination validity; it is not a full language formalization.
@@ -716,7 +707,8 @@ final release audit proves that separate checkout state.
   public source interpreter, or public backend selector.
 - P23.3 self-hosting gate v1 is current as internal evidence: `tetra.self_hosting.gate.v1` records
   the self-host subset boundary, current backend/optimizer/allocator/runtime/stdlib evidence, and
-  explicit blockers for small compiler component compile, Go compiler output vs Tetra-compiled
+  explicit blockers for small compiler component compile, reference compiler output vs
+  Tetra-compiled
   output comparison, deterministic bootstrap chain, and cross-platform bootstrap story. The current
   report requires `SelfHostingClaimed=false` and `GateDecision.Allowed=false`; it is not a
   self-hosting claim, deterministic bootstrap chain, cross-platform bootstrap story, runtime
@@ -760,8 +752,8 @@ final release audit proves that separate checkout state.
 - P24.2 compatibility/stability v1 is current as internal audit evidence:
   `tetra.compatibility.stability.v1` records stable diagnostic codes, versioned report schemas,
   manifest compatibility checks, a breaking-change migration guide, and a deprecation policy. It
-  reuses `DiagnosticCodeRegistry`, `tools/internal/repocmd/validate-diagnostic`, P21-P24 schema constants,
-  `tools/internal/repocmd/validate-manifest`, `docs/generated/manifest.json`,
+  reuses `DiagnosticCodeRegistry`, `validate-diagnostic`, P21-P24 schema constants,
+  `validate-manifest`, `docs/generated/manifest.json`,
   `docs/spec/policy/api_diff_policy.md`, `docs/release/policy/breaking-change-migration-guide.md`,
   `docs/release/policy/deprecation_policy.md`, `docs/release/v1_0/v1_0_x_maintenance_policy.md`, and
   `docs/spec/standard_library/stdlib_naming_versioning.md`. It is not a full backward compatibility
@@ -1047,7 +1039,7 @@ final release audit proves that separate checkout state.
   - Feature: Surface inspector
     - Status: current.
     - Scope:
-      `tools/cmd/surface-inspector` emits `tetra.surface.inspector.v1` and
+      `surface-inspector` emits `tetra.surface.inspector.v1` and
       `surface-inspector-v1` static JSON plus optional HTML tool reports for
       Block tree, Morph tokens, layout, paint, accessibility, event routes,
       focus, perf counters, source locations, and hidden-state scan evidence.
@@ -1158,21 +1150,10 @@ final release audit proves that separate checkout state.
   P28 docs governance requires this vocabulary to stay present in the Surface release docs,
   generated manifest references, examples index, and user guide. The docs gate is:
   `bash scripts/dev/verify run documentation`; the claim scanner is
-  `go run ./tools/cmd/repo validate-surface-claims --root .`; and the scoped product evidence gate is
+  `validate-surface-claims --root .`; and the scoped product evidence gate is
   `bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1`. That
   product gate is mandatory product evidence, but it is not the final `PROD_STABLE_SCOPED` verdict;
-  P29 owns the final same-commit audit. The same claim-tier boundary is mirrored by
-  `scripts/release/surface/contracts/surface-release-v1.json`; its dry-run
-  command checks the machine-readable validation/report/upload plan when the
-  report directory is empty:
-
-  ```sh
-  go run ./tools/cmd/repo run-gate \
-    --contract scripts/release/surface/contracts/surface-release-v1.json \
-    --report-dir reports/surface-product-v1 \
-    --dry-run \
-    --json
-  ```
+  P29 owns the final same-commit audit.
 
   The shell gate remains the evidence producer, preserving `NONCLAIM`
   boundaries for remote CI execution and unsupported macOS/Windows runtime
@@ -1197,7 +1178,7 @@ final release audit proves that separate checkout state.
   from token graph and recipe expansion through Block scene, render command stream, frame artifact,
   golden artifact, and diff metrics. This is not hot reload, not an Electron dev server, and not
   React Fast Refresh; a full process restart remains documented as fast rebuild until a real reload
-  loop has evidence. The current inspector is `tools/cmd/surface-inspector`. It aggregates validated
+  loop has evidence. The current inspector is `surface-inspector`. It aggregates validated
   runtime reports into `surface-inspector-v1` evidence for Block, Morph, layout, paint,
   accessibility, event routes, focus, and perf counters. With a Morph rendered beauty input it also
   reports recipe expansions, Block scene nodes, render commands, frame artifacts, golden diff
@@ -1332,7 +1313,7 @@ final release audit proves that separate checkout state.
   memfd-only, docs-only, metadata-only, legacy `.ui.*`, DOM/web-only, fake, or stale evidence for
   that promotion level. The legacy `scripts/release/surface/surface-wasm32-web-smoke.sh` and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh` wrappers call the retired
-  `tools/cmd/surface-runtime-smoke`. Web wrappers that still call it do not produce current
+  `surface-runtime-smoke`. Web wrappers that still call it do not produce current
   Surface 2 evidence. The standalone Node runner is separate from the Surface browser canvas/input
   evidence level. That level requires a real Chromium-compatible browser, presentation and
   readback of Tetra-owned RGBA pixels, and pointer/key/resize/text dispatch through the Surface

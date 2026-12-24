@@ -112,7 +112,7 @@ func actor_hash() -> String:
             return "08a62e07a48939cc987fa895c3168401fce04c6d3dbbaead109499e1ad161a12"
         if fixed_table == 2:
             return "5c760ceab51083da1b3ad2feeca3f515fda10f36166bce71978e5bb369cdbd54"
-        // Rows 19 and 20 use Go EncodeFrame. Go DecodeFrame checks the
+        // Rows 19 and 20 use reference EncodeFrame. reference DecodeFrame checks the
         // monitor rejection reason before loading its payload. See W08.
         return "444954c1a434ec6437be1ffc58df1e234172be958fba72d15171a4a1c8eb7926"
     if fixed_table == 1:
@@ -133,20 +133,8 @@ uses io:
 
 func audit_actor() -> Int
 uses io:
-    pinned(-100, "testdata/selfhost/actor_packets.py",
-        "dcea5b4c33e5d814efad1f179a202888f1b3cd17152fa2f4aa2bb5bfc973dfd3")
     pinned(-100, "examples/actors/distributed/sender.tetra",
         "d62379149694cb804484cd66a5b1044f0ed06b706699f78db7c6e2b5285018a5")
     pinned(-100, "examples/actors/distributed/receiver.tetra",
         "caba2bb960f91dea2aae2182dbea11a4301c1c1a9afe4592a1bb72496653451d")
-    pinned(-100, "compiler/actorwire/frame.go",
-        "80445939dbd1188919887a159642f46ca75fab80b8d3317d561e8b6a55a19c07")
-    pinned(-100, "compiler/actorwire/frame_test.go",
-        "f7e342ab4df331b3a2483eec04285bc5dbb74e5fa301dd5d6a46f2fd8e9fdd2f")
-    pinned(-100, "compiler/actorwire/monitor_test.go",
-        "ddde950d1eba6b9093531efdb57aaf237515162c345e1bc7d0772f25ba60a024")
-    pinned(-100, "compiler/actorwire/frame_fuzz_test.go",
-        "c80a98246d35e9ec31987c524415d9f6521efe61839313992ca137a893a37c9c")
-    no_regressions("compiler/actorwire/testdata/fuzz/FuzzActorFrameRoundTrip")
-    no_regressions("compiler/actorwire/testdata/fuzz/FuzzActorRefIdentityRoundTrip")
     return 0

@@ -1,5 +1,8 @@
 # UI Toolkit Core
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: current post-v0.4 production promotion for the platform-independent `tetra.ui.toolkit.v1`
 contract/runtime core.
 
@@ -51,7 +54,7 @@ reports/ui-toolkit-core`
 
 The required smoke report is `reports/ui-toolkit-core/ui-toolkit-core.json` and is validated by:
 
-`go run ./tools/cmd/repo validate-ui-toolkit-core --report reports/ui-toolkit-core/ui-toolkit-core.json`
+`validate-ui-toolkit-core --report reports/ui-toolkit-core/ui-toolkit-core.json`
 
 The validator rejects docs-only, metadata-only, preview-only, runtime-less, native-shell
 sidecar-only, web-only, build-only, fake, mock, placeholder, missing widget execution, missing event

@@ -2,8 +2,8 @@
 
 On Linux x86-64, run `bash scripts/dev/bootstrap.sh` from the repository root. This verifies the
 native seed, builds the compiler three times, and installs the identical second and third stage
-result as `./tetra` and `./t`. These steps, including rebuilding after a compiler change, need
-no Go toolchain. See [the compiler guide](../../tetra-compiler/README.md) for prerequisites.
+result as `./tetra` and `./t`. These steps, including rebuilding after a compiler change, work
+offline. See [the compiler guide](../../tetra-compiler/README.md) for prerequisites.
 
 Run `./t doctor` to check the installation. The commands below assume the directory that contains
 `tetra` is on your PATH. For a local checkout, use the absolute path to that binary instead.
@@ -113,12 +113,8 @@ the behavior of package code.
 ## Optional repository CI checks
 
 Use `tetra lsp --stdio-smoke FILE` to test the language server and produce a JSON report.
-The separate Go reference and release checks validate JSON and TOON reports with these commands:
+The suites `native_reports`, `lsp` and `eco` of the test core check these and the other reports:
 
 ```sh
-go run ./tools/cmd/repo validate-lsp-smoke --report FILE
-go run ./tools/cmd/repo validate-formats --report FILE
-go run ./tools/cmd/repo validate-eco-materialization --materialization FILE
+bash scripts/dev/verify run native_reports lsp eco
 ```
-
-The native build and test runner do not invoke these validators.

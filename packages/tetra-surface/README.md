@@ -132,10 +132,28 @@ color emoji font. The input fixtures also need a C compiler, `pkg-config`,
 `setxkbmap`, `xrdb`, and the Wayland, X11, XInput, XTest, XRandR, Xcursor, XCB, and
 xkbcommon development files.
 
-To regenerate the authenticated native object, run `go run ./cmd/gensurface2host`
-from `compiler/driver/buildnative`. Use the pinned Clang version from the generator,
+To regenerate the authenticated native objects, run `bash packages/tetra-surface/native/build.sh
+host`, and `vulkan` or `fonts` instead of `host` for the other inputs. Each recipe in
+`native/recipes` lists the sources, the flags and the result. A program written in Tetra checks
+and rewrites the object file. With `--check` the command compares the result with the file in the
+repository and changes nothing. Use the Clang version that the checked-in object names,
 Vulkan headers, and the Wayland, X11, xkbcommon, HarfBuzz, and FreeType development
 files. Bootstrap the compiler after regenerating the object and its hash pins.
+
+A recipe has one step per line. Indented lines continue a step, and `| TEXT` keeps an argument with
+spaces in one piece. `$NAME` inserts a variable; `$work` is a private directory and `$cache` holds
+downloaded sources.
+
+| Step | Meaning |
+| --- | --- |
+| `tool NAME: VERSION` | the first line of `NAME --version` must start with this text |
+| `set NAME WORDS`, `flags NAME PACKAGES` | a variable, from words or from `pkg-config` |
+| `pin FILE SHA256` | the file must have this digest |
+| `run COMMAND`, `copy FROM TO` | start a tool, copy a file |
+| `shader`, `font`, `header ... end` | write SPIR-V or font tables as a C header |
+| `each NAME VALUES ... done` | repeat the lines for every value |
+| `canonical FROM TO SYMBOLS` | sort the object and keep only these public symbols |
+| `install FROM TO` | update the file in the package, or compare it with `--check` |
 
 To build a compact Linux x64 compiler, run `bash scripts/dev/bootstrap.sh --compact`
 with `strip` and `upx` on `PATH`. The script requires a result below 25 MB.

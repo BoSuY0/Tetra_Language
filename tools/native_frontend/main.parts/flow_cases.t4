@@ -7,7 +7,7 @@ const ERRORS: Int = 4
 const SYNTAX_PREFIX: Int = 8192
 const SYNTAX_TRIALS: Int = 16384
 
-// Go independently generated each mutation and ran ParseFile and Parse.
+// reference independently generated each mutation and ran ParseFile and Parse.
 // Compare both decisions and every input without equating diagnostic text.
 func check_decisions(hash: wire.View, complete: Bool) -> Int
 uses io:
@@ -184,7 +184,8 @@ uses io:
             "diagnostic mutation projections differ from reference")
     if flow_properties:
         if parse_target == PARSER:
-            return require(files.equal(hash, PARSER_EXPECTED), "parser properties differ from Go")
+            let same = files.equal(hash, PARSER_EXPECTED)
+            return require(same, "parser properties differ from reference")
         return require(files.equal(hash, FLOW_EXPECTED), "Flow properties differ from reference")
     var ok = false
     if parse_target == VALID && !sweeping:
@@ -199,7 +200,7 @@ uses io:
         ok = files.equal(hash, "66de30425baf7467553f3d620c6b6124832085da01fbd114280c09400e59ef55")
     if parse_target == PARSER && !sweeping:
         ok = files.equal(hash, "82e21d4fda7103141ae4e438a73c291b33e7e50cce133de0af4ddd468d9cd3a2")
-    return require(ok, "syntax observations differ from Go reference")
+    return require(ok, "syntax observations differ from reference")
 
 func parse_name() -> Int:
     if parse_target == PARSER:
@@ -230,40 +231,6 @@ uses io:
 
 func audit_syntax() -> Int
 uses io:
-    pinned(-100, "compiler/frontend/syntax/layout.go",
-        "e7301f93e9be751180857a16c710d04dc3da6e27505ad0ced57d599b513b4e70")
-    pinned(-100, "compiler/frontend/syntax/flow_source_locations.go",
-        "1301b51da9433f9a4c7e5240528140f9b0cef81e85d131324102af33c4081c18")
-    pinned(-100, "compiler/frontend/syntax/ergonomics.go",
-        "000314a5399096adb8f22a839eb85753b5d18549262a74c7487cb147eff33eee")
-    pinned(-100, "compiler/frontend/syntax/collection_optional_type_grouping.go",
-        "9697a10f848de188aa53c0f7188213477d89e35d4abafd507a69fe663a1f2f63")
-    pinned(-100, "compiler/frontend/syntax/match_patterns.go",
-        "add97b72bba5294849c5fd56775f63554838955c5b7362574566afba49409162")
-    pinned(-100, "compiler/frontend/syntax/parser_test.go",
-        "7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb")
-    pinned(-100, "compiler/frontend/syntax/parser_capsule_structs_test.go",
-        "cdd36fd1539f84ceb11df349cc71243bd3602a5c089bea6782a42709cd364c41")
-    pinned(-100, "compiler/frontend/syntax/parser_types_stmt_core.go",
-        "37500ceab69635322d38991ae1f7ef859740d41d86315210a127d4eac8a02901")
-    pinned(-100, "compiler/frontend/syntax/parser_exprs.go",
-        "03db3b51c8b50337969df1c44814259c5fcef2406dca21173b272871ec6a4cc1")
-    pinned(-100, "compiler/frontend/syntax/frontend_core_parse_view_decl.go",
-        "6762a9ede676de1237f3adaed78517cfcaddf75c5fd5fd0e17199d1eaf037995")
-    pinned(-100, "compiler/frontend/syntax/flow_parser_properties_test.go",
-        "0ac900f81d188eaab938b256d0d12dbb82712fb388d7d0cf9ca16b84a74b9164")
-    pinned(-100, "compiler/frontend/syntax/parser.go",
-        "d184b50681af68de5240d563e107c66b40ddc97fff1c1e6396c3add88b8f6dd7")
-    pinned(-100, "compiler/frontend/syntax/flow.go",
-        "e1fe08a043b38c5005b639f235b6564664b0e595f6de2aee520d4d4be130381e")
-    pinned(-100, "compiler/frontend/syntax/parser_recovery_flow.go",
-        "ea253bcabd462ee8f8cf48ec8c4f7ca8204313a7b56aeb4d866481614474506c")
-    pinned(-100, "compiler/frontend/syntax/frontend_core.go",
-        "77bbaf2760f1024809a37af0bb593e5a27595ac8ddb8cf3aaa9cb5aafcf5e4af")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzParser")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowFileDiagnostics")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowValidPrograms")
-    no_regressions("compiler/frontend/syntax/testdata/fuzz/FuzzFlowIndependentErrors")
     for t in 1..<5:
         parse_target = t
         if t == PARSER || t == DIAGNOSTICS:

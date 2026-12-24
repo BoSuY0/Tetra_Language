@@ -6,20 +6,7 @@ This contract freezes `Block` as the runtime primitive for the Surface Block/Mor
 Compatibility helpers such as Button, Card, TextBox, TextField, Sidebar, and Modal may exist as
 recipes or helper APIs, but they are not core Surface primitives.
 
-The machine-readable contract lives in `docs/spec/surface/surface_block_contract.json` and is
-validated by:
-
-```sh
-go run ./tools/cmd/repo validate-surface-block-contract \
-  --contract docs/spec/surface/surface_block_contract.json
-```
-
-Individual reports can be checked for the independent Block evidence shape with:
-
-```sh
-go run ./tools/cmd/repo validate-surface-block-contract \
-  --report reports/surface-block/p18-budget/headless/surface-headless-block-system.json
-```
+The machine-readable contract is `docs/spec/surface/surface_block_contract.json`.
 
 ## ABI Slots
 

@@ -112,15 +112,12 @@ mkdir -p -- "$report_dir"
 docs_out="$report_dir/api-docs.md"
 diff_out="$report_dir/api-diff.json"
 
-# Candidate docs should use tracked examples so local untracked WIP files do not
-# change release-gate output.
-mapfile -t tracked_examples < <(git ls-files 'examples/*.tetra')
-if [[ "${#tracked_examples[@]}" -eq 0 ]]; then
-  echo "release/v1_0/api-diff: no tracked examples found under examples/" >&2
+# Local files that are not in the index would change the result.
+if [[ -n "$(git ls-files --others --exclude-standard -- examples)" ]]; then
+  echo "release/v1_0/api-diff: untracked files under examples/" >&2
   exit 1
 fi
-go run ./tools/cmd/repo gen-docs "${tracked_examples[@]}" >"$docs_out"
-go run ./tools/cmd/repo validate-api-docs --docs "$docs_out"
+./tetra doc examples >"$docs_out"
 
 args=(
   --docs "$docs_out"

@@ -1,5 +1,8 @@
 # Surface Dev Loop
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: experimental Block-system developer evidence for
 `ui.surface-block-system`.
 
@@ -22,8 +25,6 @@ tetra surface dev \
   --change-file token:packages/tetra-surface/lib/core/morph/morph.tetra \
   --change-file recipe:packages/tetra-surface/lib/core/morph/morph.tetra \
   --change-file source:examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
-go run -buildvcs=false ./tools/cmd/repo validate-surface-dev-workflow \
-  --report <report-dir>/surface-dev-workflow.json
 tetra surface package <dir> -o <report-dir>/surface-desk.tdx
 ```
 

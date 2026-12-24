@@ -52,12 +52,12 @@ test and all 70 Linux x64 smoke cases passed.
 The latest run held RSS at 89,824 KiB and peak RSS at 112,788 KiB at all ten
 frame samples. The host lacked Vulkan headers, so the test used a private
 copy of the headers through `CPATH`. The JSON and HTTP checks also rejected
-invalid input. Preflight, 25 Go packages, and eight selected driver tests
+invalid input. Preflight, 25 reference packages, and eight selected driver tests
 passed with the latest compiler.
 
 The stale local `scripts/release/v1_0/__pycache__` directory blocks preflight's
 release structure check. A view of the tracked release files excludes it.
-The focused Go run used the historical optimizer audit fixture at
+The focused reference run used the historical optimizer audit fixture at
 `96a27caae^:reports/optimizer-core-coverage-v1/closure.md`. The checkout no
 longer tracks that fixture. Two opt-in real WebGPU tests were skipped.
 
@@ -246,7 +246,7 @@ Peak RSS was 42.4% lower than Rust for ECS (18.98 vs. 32.94 MiB) and
 61.3% lower for scoped Island HTTP (0.99 vs. 2.56 MiB). Median HTTP p99
 latency was 22.9 µs for Tetra and 17.6 µs for Rust. This run did not
 repeat the async workload. The JSON and HTTP checks rejected invalid
-input. All 25 focused Go packages and all 70 Linux x64 smoke tests passed.
+input. All 25 focused reference packages and all 70 Linux x64 smoke tests passed.
 
 ## Repeated loop guards
 
@@ -270,7 +270,7 @@ for their case. The shortest sample took 2.066652 CPU seconds.
 Peak RSS was 42.3% lower than Rust for ECS (18.98 vs. 32.92 MiB) and
 60.6% lower for scoped Island HTTP (0.99 vs. 2.52 MiB). Median HTTP p99
 latency was 22.2 µs for Tetra and 17.5 µs for Rust. The async workload was
-not repeated. All 25 focused Go packages, seven selected driver tests, and
+not repeated. All 25 focused reference packages, seven selected driver tests, and
 all 70 Linux x64 smoke tests passed. JSON and HTTP rejected invalid input.
 
 ## Bounds-check experiments on CPU 2

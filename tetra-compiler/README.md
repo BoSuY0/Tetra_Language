@@ -2,7 +2,7 @@
 
 Run these commands from the repository root on Linux x86-64. The host needs Bash, GNU
 coreutils, binutils, diffutils, gzip, grep and flock (util-linux). The default bootstrap,
-application builds, test runner and compiler rebuilds work offline without Go.
+application builds, test runner and compiler rebuilds work offline.
 
 ## Build and rebuild
 
@@ -23,7 +23,7 @@ The compiler processes have an empty `PATH`. The script checks the static ELF im
 compares stages 2 and 3 byte for byte, runs a compiled program and runs a native test.
 Only then does it replace `./tetra` and `./t` with identical copies. A launcher that already has
 these bytes stays as it is. A missing or corrupt seed stops the build. It never selects the old
-launchers or Go as a fallback.
+launchers as a fallback.
 
 The compiler syncs every output, so files that live for seconds would still wear out an SSD. The
 script therefore builds in `/dev/shm` and uses `.cache/` only without enough memory. Do the same
@@ -59,7 +59,7 @@ To run the Tetra tests with the installed compiler, use:
 ./t test --require-tests lib examples packages
 ```
 
-This checks the standard library, examples and packages without Go. At the migration
+This checks the standard library, examples and packages. At the migration
 baseline, these directories contain 48 tests in 24 modules. For machine-readable
 results, add `--report=json` or `--report=toon` before the directory names.
 With `--require-tests`, an empty selection returns status 2 after writing the report.
@@ -225,7 +225,7 @@ bash scripts/dev/verify run samples formats
 bash scripts/dev/verify run --affected
 ```
 
-Run as a normal user. The tests are Tetra programs and case books. They need no Go, Node.js or
+Run as a normal user. The tests are Tetra programs and case books. They need no Node.js or
 Python. A test that compares with another tool names it in `tools/native_verify/tests.entries`:
 OpenSSL, jq, Git, clang, LLVM, GDB, Chromium, bubblewrap (with user namespaces), the OpenSSH SFTP
 client, socat, QEMU for x86-64 and AArch64, and `node` as the WASI runtime of `tetra run`. The
@@ -234,42 +234,28 @@ holds for Wine (`wine`), the RISC-V boards (`riscv_boards`), and the user emulat
 (`linux_riscv64`, `linux_arm64`). The books `firmware`, `riscv_boards` and other programs with
 `--semihosting` give their guest access to host I/O, so run only trusted sources that way.
 
-For the frozen compatibility audit and the isolated no-Go rebuild, use:
+To prove that a rebuild needs nothing else from the host, run:
 
 ```sh
-python3 -B scripts/tests/selfhost_parity.py ./tetra --frozen "$SNAPSHOT" --reviewed --jobs 3
 python3 -B scripts/tests/selfhost_clean.py
 ```
 
-The first command checks both verdict maps against [the migration record](MIGRATION.md).
-Set `SNAPSHOT` to the retained directory containing `original.sha256` and `original/`.
-The command checks the manifest against the ledger, verifies each file and compiles in a
-private copy. Extra files are ignored. Without `--frozen`, the live checkout must match the
-corpus fingerprint. The audit reads Go test sources but never runs Go. It checks Linux
-executable layouts and uses Node.js to validate the Wasm modules without running them. Omit
-`--reviewed` to fail on any raw difference. The second requires Bubblewrap and local desktop
-libraries. It rebuilds in a private filesystem and checks both launchers outside the checkout.
+It requires Bubblewrap and local desktop libraries, rebuilds in a private filesystem and checks
+both launchers outside the checkout. [The migration record](MIGRATION.md) keeps the frozen
+verdicts of the reference compiler and every reviewed difference from it. The suite
+`native_corpus` compares the current compiler with them.
 
-## Reference and recovery only
+## Recovery
 
-If no trusted native seed is available, use Go 1.26.5 and the reference sources. The first
-command below builds a separate Go CLI. That CLI builds an unbundled native seed. Use the
-seed to check the normal rebuild, then compare it with the full Go-seeded verification:
+The seed is the only way to build the compiler from nothing. Restore a damaged seed and its
+checksum file from Git. Another trusted native compiler can replace the seed:
 
 ```sh
-mkdir -p .cache
-work=$(mktemp -d "$PWD/.cache/recovery-XXXXXXXX")
-bash scripts/dev/bootstrap.sh --go-seed -o "$work/go-cli"
-"$work/go-cli" build --memory-runtime-v2 -o "$work/stage1" tetra-compiler
-TETRA_STAGE0="$work/stage1" bash scripts/dev/bootstrap.sh --self-host -o "$work/candidate"
-sha256sum "$work/candidate"
-bash scripts/dev/bootstrap.sh --reference-check "$work/go-cli"
+TETRA_STAGE0=/path/to/tetra bash scripts/dev/bootstrap.sh
 ```
 
-The candidate hash must match both printed stage 2 and stage 3 hashes. None of these commands
-installs the Go CLI. To install after verification, run
-`TETRA_STAGE0="$work/candidate" bash scripts/dev/bootstrap.sh`. Restore a damaged repository
-seed and its checksum file from a trusted copy before the next default rebuild.
+The compiler that was written in Go is not part of this repository. Its last revision is
+`5c8c34e18`.
 
 ## Try a native build
 
@@ -344,7 +330,7 @@ for the CPU path. For example:
 
 The native linker verifies the SHA-256 of the existing Linux Surface object before
 linking it. The object comes from the C platform provider; it is not a compiler or a
-Go runtime. The resulting apps use the system Wayland, X11, font and graphics libraries.
+language runtime. The resulting apps use the system Wayland, X11, font and graphics libraries.
 The two nested Wayland checks above exercise real windows and enforce a separate RSS
 limit. A successful bootstrap alone does not verify interactive rendering or that limit.
 

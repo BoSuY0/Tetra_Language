@@ -1,41 +1,41 @@
 production_multithreaded_scheduler
-native-workers race-and-stress
+native-tests
 The integrated scheduler and memory reports need acceptance.
 
 actor_lifecycle_supervision
-native-lifecycle kernel-exit native-sender-generation native-membership portfolio remote-lifecycle
+native-tests portfolio broker-unit-tests
 The builtin relay delivers peer exits. The integrated distribution report still needs acceptance.
 
 supervision_restart_tree
-portfolio restart-tree model-supervision native-lifecycle
+portfolio restart-tree native-tests
 The cluster runs nested local supervision on two peers. The final report needs acceptance.
 
 cluster_membership
-native-membership broker-unit-tests portfolio
+native-tests broker-unit-tests portfolio
 The relay isolates incomplete frames. Signed membership and production partition tests are open.
 
 reconnect_retry_tls_auth
-native-membership broker-unit-tests portfolio
+native-tests broker-unit-tests portfolio
 The portfolio retries with mTLS. The production transport and revocation reports need acceptance.
 
 distributed_region_serialization
-receiver-wire native-owned-send portfolio
+native-tests portfolio
 Prove cross-node reconstruction of copy-safe values in independent storage. Islands stay local.
 
 full_structured_concurrency
-native-structured race-and-stress
+native-tests
 The integrated actor/task scope report must prove the full cancellation and cleanup contract.
 
 production_broker_deployment
-launcher broker-unit-tests
+native-tests broker-unit-tests
 The ring tests do not exercise startup, rollout, upgrade, or drain of the pinned broker image.
 
 native_surface_host
-native-host-and-text native-wayland portfolio
+native-tests portfolio
 The TD-010C Host bootstrap and real input on headless Weston need integrated evidence.
 
 app_grade_text_filesystem_package
-native-host-and-text filesystem portfolio
+native-tests portfolio
 A packaged editor must prove UTF-8 editing, filesystem capability use, and redacted failures.
 
 flagship_native_reference_app
@@ -47,7 +47,7 @@ parity-fixtures
 The fixtures model Actor and TLS. Tier 2 needs live benchmarks on distinct hosts.
 
 runtime_stress_invariants
-native-soak race-and-stress fuzz-frame fuzz-reference broker-unit-tests
+native-soak native-tests broker-unit-tests
 The native soak covers allocator and mailbox load. The full P21 campaign still needs acceptance.
 
 strict_aggregate_release_gate

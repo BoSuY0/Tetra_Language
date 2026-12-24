@@ -1,4 +1,4 @@
-# Go build/cache artifacts
+# Build and cache artifacts
 .gocache/
 # Root cache contents stay local; .cache/.ignore is tracked to hide them from rg.
 /.cache/*
@@ -44,7 +44,6 @@ dist/
 out/
 reports/
 /AGENTS.md.bak
-/create_dumps*.go
 /todium-project.toml
 /app
 /app.exe

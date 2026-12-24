@@ -3,7 +3,7 @@
 Status: Memory Production Core v1 schema contract.
 
 `tetra.memory-report.v1` is a serialized projection of compiler-owned memory facts. It is not a
-source of truth. The compiler creates and validates facts in `compiler/ir/memoryfacts`,
+source of truth. The compiler creates and validates facts in `memoryfacts`,
 attaches lowered artifact ids when a storage or lowering claim is made, then writes the report as
 reviewable evidence.
 
@@ -208,7 +208,7 @@ invalidated_by_call
 ## Storage Classes
 
 The v1 validator accepts the bounded storage vocabulary currently implemented by
-`compiler/ir/memoryfacts`:
+`memoryfacts`:
 
 ```text
 UnknownConservative
@@ -230,7 +230,7 @@ tests and manifest-visible schema notes.
 
 ## Required Rejections
 
-`tools/cmd/validate-memory-report` and `compiler/ir/memoryfacts.ValidateReport` reject:
+`validate-memory-report` and `memoryfacts.ValidateReport` reject:
 
 - missing or unknown `schema_version`;
 - empty `rows`;
@@ -299,7 +299,7 @@ not reference a source fact id is invalid even if the human-readable claim looks
 ## Graph Projection Integrity
 
 Memory Ideal Vertical Slice v8 adds an explicit graph/report projection gate.
-`compiler/ir/memoryfacts.ValidateReportProjection` validates a `tetra.memory-report.v1` value
+`memoryfacts.ValidateReportProjection` validates a `tetra.memory-report.v1` value
 against the compiler-owned `MemoryFactGraph` that produced it. The graph remains the source of
 truth; the report remains a projection.
 
@@ -850,10 +850,6 @@ operations only. It is not a proof of pointer validity, bounds, ownership, noali
 or trusted storage lowering.
 
 ## Validation Command
-
-```bash
-go run ./tools/cmd/validate-memory-report --report path/to/file.memory.json
-```
 
 For compiler integration, use `tetra build --emit-memory-report` with the normal build target and
 inspect the sibling `.memory.json` artifact.

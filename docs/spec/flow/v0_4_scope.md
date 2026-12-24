@@ -1,5 +1,8 @@
 # Tetra v0.4.0 Linux-x64 Production Scope
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: selected scoped production contract, not a cross-platform or v1.0 claim.
 
 The current release truth remains `docs/spec/core/current_supported_surface.md` until the `v0.4.0`
@@ -94,15 +97,8 @@ The final Linux-x64 gate must include at least:
 ./t version
 ./tetra features --format=json
 ./tetra targets --format=json
-go test ./compiler/... ./cli/... ./tools/... -count=1
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
-go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report \
-  reports/v0.4.0/linux-host-smoke.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/repo validate-v0-4-readiness --features reports/v0.4.0/features.json --targets \
-  reports/v0.4.0/targets.json --manifest docs/generated/manifest.json --scope-decisions \
-  docs/release/v0_4/data/v0_4_0_scope_decisions.json
 git diff --check
 git status --porcelain --untracked-files=all
 bash scripts/release/v0_4_0/gate.sh --report-dir <report-dir> --require-clean

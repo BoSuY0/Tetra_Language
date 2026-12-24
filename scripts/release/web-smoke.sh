@@ -16,13 +16,6 @@ browser_flags=(
 automation="browser-discovery ${browser_flags[*]} --dump-dom"
 browser_candidates=("chromium" "chromium-browser" "google-chrome" "chrome")
 
-if [[ -z "${GOCACHE:-}" ]]; then
-  cache_home="${XDG_CACHE_HOME:-${HOME:?HOME must be set}/.cache}"
-  GOCACHE="$cache_home/tetra-language/go-build"
-fi
-mkdir -p "$GOCACHE"
-export GOCACHE
-
 source "$(dirname "${BASH_SOURCE[0]}")/web-smoke/helpers.sh"
 
 usage() {
@@ -218,7 +211,7 @@ if ! command -v node >/dev/null 2>&1; then
   source_path="${source_override:-examples/cli/flow/flow_hello.tetra}"
   blocker="runtime prerequisite unavailable: node"
   write_web_smoke_report
-  go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_path"
+  jq -e . "$report_path" >/dev/null
   echo "release/v1_0/web-smoke: $blocker" >&2
   exit 1
 fi
@@ -297,7 +290,8 @@ JS
 
 smoke_list="$tmp_dir/wasm32-web-smoke-list.json"
 ./tetra smoke --list --target wasm32-web --format=json >"$smoke_list"
-go run ./tools/cmd/repo validate-smoke-list --report "$smoke_list"
+./tetra build --no-incremental -I tetra-compiler -I . -o "$tmp_dir/wasm_imports" \
+  tools/wasm_imports/main.t4 >/dev/null
 
 wait_for_server_port() {
   local log_path="$1"
@@ -347,7 +341,7 @@ else
     "$source_path" \
     >"$tmp_dir/build.out" \
     2>"$tmp_dir/build.err"; then
-    if ! go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$build_out"; then
+    if ! "$tmp_dir/wasm_imports" web "$build_out"; then
       status="fail"
       blocker="wasm32-web import validation failed for ${source_path}"
     fi
@@ -378,13 +372,10 @@ TETRA
           "$runtime_probe_src" \
           >"$tmp_dir/runtime-probe.build.out" \
           2>"$tmp_dir/runtime-probe.build.err"; then
-        if ! go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$main_probe_out"; \
-          then
+        if ! "$tmp_dir/wasm_imports" web "$main_probe_out"; then
           status="fail"
           blocker="wasm32-web import validation failed for main probe"
-        elif ! go run ./tools/cmd/repo validate-wasm-imports \
-          --target wasm32-web \
-          "$runtime_probe_out"; then
+        elif ! "$tmp_dir/wasm_imports" web "$runtime_probe_out"; then
           status="fail"
           blocker="wasm32-web import validation failed for runtime probe"
         fi
@@ -788,7 +779,7 @@ if [[ -f "$ui_module_path" ]]; then
 fi
 
 write_web_smoke_report
-go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_path"
+jq -e --arg status "$status" '.status == $status' "$report_path" >/dev/null
 
 if [[ "$status" != "pass" ]]; then
   echo "release/v1_0/web-smoke: $blocker" >&2

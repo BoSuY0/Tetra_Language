@@ -6,16 +6,8 @@ const JSON_SCAN: Int = 75
 
 func audit_strict() -> Int
 uses io:
-    pinned(-100, "internal/strictjson/strictjson.go",
-        "2cbebdc1a3fd12a26347439275834f74e3fee010d7fd55c9f368521c914ab092")
-    pinned(-100, "internal/strictjson/scan_accept.go",
-        "ea00806d49de98385e4c76ad1fd957ca587fc4b82f249d9ff7aca404f87ff3b6")
-    pinned(-100, "internal/strictjson/fuzz_test.go",
-        "6765cdc2460a7b0e8d14cb53362a1770b8c7cbf25ae4f4e59d60316b458e643f")
-    pinned(-100, "internal/strictjson/scan_accept_test.go",
-        "50ee423fe06b2c5a660b255a4adc4aa8aa4663925cea5cfc7cc4a4cc9bdfc0ba")
-    no_regressions("internal/strictjson/testdata/fuzz/FuzzScanAcceptsImpliesTokenWalk")
-    let path = wire.text_view("internal/strictjson/testdata/fuzz/FuzzStrictJSONValidate")
+    no_regressions("testdata/fuzz/FuzzScanAcceptsImpliesTokenWalk")
+    let path = wire.text_view("testdata/fuzz/FuzzStrictJSONValidate")
     let fd = files.directory(-100, path, false)
     require(fd >= 0, "missing strict JSON regressions")
     pinned(fd, "regression-valid",

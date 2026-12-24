@@ -1,7 +1,7 @@
 # The packet host of a Surface runs without a display. The same program binds only the
 # browser imports that it uses.
 ( source
-p main.t4 @/compiler/driver/materialize/testdata/surface_window/main.t4
+p main.t4 @/testdata/materialize/surface_window/main.t4
 ~ main.t4|request[2] = 420|request[1] = 3\n    request[2] = 420
 ~ main.t4|let info = core.surface_exchange_text(core.slice_prefix_i32(request, 2), "", reply)|\
   let data = core.make_u8(0)\n    \

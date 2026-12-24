@@ -35,12 +35,6 @@ Done when:
 - The Flow parser posture is explicit: native parser is canonical; normalization
   is migration-only.
 
-Verification:
-
-```sh
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
-```
-
 ### Phase 1: Dual-Path Migration (Native Primary, Normalization Compatibility)
 
 Goal: make native Flow parsing the primary implementation path while keeping
@@ -56,13 +50,6 @@ Done when:
   declaration diagnostics, CRLF/tab/Unicode span checks, and migration
   normalization boundary diagnostics.
 
-Verification:
-
-```sh
-go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
-```
-
 ### Phase 2: Release-Profile Cutover
 
 Goal: remove normalization-first behavior from canonical release paths.
@@ -77,7 +64,6 @@ Done when:
 Verification:
 
 ```sh
-go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
 bash scripts/release/gate.sh
 ```
 
@@ -91,21 +77,11 @@ Done when:
 - Migration tooling status is documented (retained short-term or removed).
 - No canonical compile/check/fmt code path routes through normalization.
 
-Verification:
-
-```sh
-go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
-```
-
 ## Gate Commands Summary
 
 Use these commands as the decision gates during migration and release
 readiness:
 
 ```sh
-go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 bash scripts/release/gate.sh
 ```

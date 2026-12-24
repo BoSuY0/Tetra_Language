@@ -7,12 +7,7 @@ are complete.
 ## Source Shape
 
 The current profile uses Flow indentation syntax for release-covered sources.
-The full v1.0 language contract remains future scope. Release sources are
-checked with:
-
-```sh
-go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
-```
+The full v1.0 language contract remains future scope.
 
 ## Modules And Functions
 
@@ -51,7 +46,7 @@ the release gate has evidence for it.
 Function types, callable Level 1/Level 2, and selected safe first-class
 callable behavior are current only within the bounded scope described by
 `docs/spec/core/current_supported_surface.md`, `docs/generated/manifest.json`, and
-`compiler/features.go`. Anything outside that bounded scope remains future.
+`tetra features`. Anything outside that bounded scope remains future.
 
 For a compact map of current and excluded `v0.4.0` behavior, see
 `docs/spec/core/current_supported_surface.md` and `docs/release-notes/v0_4_0.md`.
@@ -59,5 +54,4 @@ For a compact map of current and excluded `v0.4.0` behavior, see
 ## Diagnostics
 
 For humans, use the default CLI output. For tools, use JSON diagnostics where a
-command supports them and validate reports through the matching validator under
-`tools/cmd/`.
+command supports them.

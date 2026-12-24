@@ -1,4 +1,4 @@
-// Repository transcript validation. Unlike the native server, the Go
+// Repository transcript validation. Unlike the native server, the reference
 // validator accepts LF headers and up to four MiB per JSON message.
 module main
 

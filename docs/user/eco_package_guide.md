@@ -86,21 +86,15 @@ Publishing boundary:
 - none of these commands are claims about global discovery, federation,
   consensus, or a distributed mesh.
 
-## Validator Contracts
+## Checks
 
-Release checks use machine-validated artifacts:
+The commands check their own inputs. `tetra eco verify`, `unpack`, `vault verify`, `publish` and
+`tetrahub mirror` enforce schema, path and hash constraints and reject malformed metadata. The
+suites `eco`, `registry`, `publish` and `hub` of the test core cover these refusals:
 
-- `go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock`
-- `go run ./tools/cmd/repo validate-eco-unpack --dir out`
-- `go run ./tools/cmd/repo validate-eco-vault --store .tetra/todex-vault`
-- `go run ./tools/cmd/repo validate-eco-publish --registry .tetra/registry-beta --id <id> --version
-  <x.y.z> --target <triple>`
-- `go run ./tools/cmd/repo validate-eco-publish --registry .tetra/registry-stable --id <id> --version
-  <x.y.z> --target <triple> --channel stable`
-- `go run ./tools/cmd/validate-eco-mirror --mirror tetra.eco.mirror.json`
-
-The validators enforce schema/path/hash constraints, reject malformed metadata,
-and keep local workflows deterministic.
+```sh
+bash scripts/dev/verify run eco registry publish hub
+```
 
 Selected Eco report artifacts support TOON as an opt-in mirror or input:
 
@@ -117,8 +111,7 @@ vault `records.json` remain canonical JSON compatibility files.
 
 `tetra eco pack Capsule.t4 -o manifest-only.tdx` writes a manifest-only Todex
 archive. Use it when you only need to move or inspect the package manifest. It
-does not include source roots such as `src/`, so unpacking it is not expected to
-pass `go run ./tools/cmd/repo validate-eco-unpack --dir out`.
+does not include source roots such as `src/`, so unpacking it does not give a usable project.
 
 `tetra eco pack --project Capsule.t4 -o app.tdx` writes a project bundle. It
 includes the manifest, project sources, and package metadata. Use this mode for
@@ -127,7 +120,6 @@ the pack/unpack workflow that is validated by:
 ```sh
 ./tetra eco pack --project Capsule.t4 -o app.tdx
 ./tetra eco unpack app.tdx -C out
-go run ./tools/cmd/repo validate-eco-unpack --dir out
 ```
 
 `tetra eco publish --target <triple>` is optional. When omitted, publish uses
@@ -188,8 +180,7 @@ only validates and reports stale declared artifacts.
 
 ## Gate Evidence
 
-`bash scripts/ci/test-all.sh --full --keep-going` includes an `eco dependency
-bundle vault` step that exercises:
+The suites above exercise:
 
 - verify + lock
 - seed export/import
@@ -201,12 +192,4 @@ bundle vault` step that exercises:
 - publish/download
 - TetraHub beta publish/download
 
-The current release gate runs that coverage through its stabilization wrapper:
-
-```sh
-env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash scripts/ci/test-all.sh --stabilization \
-  --keep-going --report-dir "$artifacts_dir/test-all"
-```
-
-That command is invoked by the active release gate named in
-`docs/spec/core/current_supported_surface.md`.
+`scripts/release/gate.sh --external-evidence` runs them with the complete suite.

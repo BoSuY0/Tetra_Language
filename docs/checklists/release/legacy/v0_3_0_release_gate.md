@@ -1,5 +1,8 @@
 # v0.3.0 Release Gate Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 Status: historical release-gate checklist for the `v0.3.0` release line. The
 active release profile has moved past this version; retagging this historical line
 would still require a fresh passing gate

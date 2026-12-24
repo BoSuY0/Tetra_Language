@@ -92,8 +92,8 @@ $ client
 )
 ( clients EMIT EXT
 . client {EMIT} {EXT} examples/cli/ffi/callback_library.tetra examples/cli/ffi/callback_client.c
-. client {EMIT} {EXT} compiler/testdata/ffi/abi_values.tetra compiler/testdata/ffi/abi_values.c
-. client {EMIT} {EXT} examples/cli/ffi/c_boundary.tetra compiler/testdata/ffi/library_client.c
+. client {EMIT} {EXT} testdata/ffi/abi_values.tetra testdata/ffi/abi_values.c
+. client {EMIT} {EXT} examples/cli/ffi/c_boundary.tetra testdata/ffi/library_client.c
 )
 . clients staticlib a
 . clients sharedlib so
@@ -106,16 +106,16 @@ $ /usr/bin/readelf -rWsS first.o
 # Linker inputs on the command line use the platform tool that is named. Loads, stores and
 # addresses of external scalars agree with C.
 = linkers, archives and scripts of the platform
-. cc -O2 -fPIC -c @/compiler/testdata/ffi/system_link.c -o "{dir}/probe with spaces.o"
+. cc -O2 -fPIC -c @/testdata/ffi/system_link.c -o "{dir}/probe with spaces.o"
 $ /usr/bin/ar rcs libprobe.a "probe with spaces.o"
 ( system OUT ARGS
-. compile {OUT} exe linux-x64 {ARGS} @/compiler/testdata/ffi/system_link.tetra
+. compile {OUT} exe linux-x64 {ARGS} @/testdata/ffi/system_link.tetra
 $ {OUT}
 )
 . system with-cc --link-obj "probe with spaces.o"
 . system with-lld --linker=lld -L{dir} -lprobe
 . system with-ld --linker ld --nostdlib "--link-obj=probe with spaces.o" \
-  --linker-script @/compiler/testdata/ffi/native_section.ld
+  --linker-script @/testdata/ffi/native_section.ld
 $ /usr/bin/readelf -WS with-ld
 ^ \.probe\b
 # An extern declaration or an unrelated library is not a definition. Never report success for
@@ -129,12 +129,12 @@ x rejected
 . refused -O3 {ARGS}
 ! unresolved C symbol
 )
-. unresolved @/compiler/testdata/ffi/system_link.tetra
-. unresolved -lc @/compiler/testdata/ffi/system_link.tetra
+. unresolved @/testdata/ffi/system_link.tetra
+. unresolved -lc @/testdata/ffi/system_link.tetra
 . unresolved -lc -lm @/examples/cli/ffi/system_libraries.tetra
 . unresolved -I @/. @/examples/cli/platforms/windows_native.t4
 ( link_refused ARGS
-. refused @/compiler/testdata/ffi/system_link.tetra {ARGS}
+. refused @/testdata/ffi/system_link.tetra {ARGS}
 )
 . link_refused --linker=cc --link-obj "probe with spaces.o" --link-obj "probe with spaces.o"
 . link_refused --linker=internal --link-obj "probe with spaces.o"

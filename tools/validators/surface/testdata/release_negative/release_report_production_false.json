@@ -1,5 +1,0 @@
-{
-  "validator": "release-summary",
-  "mutation": "production_false",
-  "expected_error": "production_claim"
-}

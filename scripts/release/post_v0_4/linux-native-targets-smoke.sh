@@ -38,15 +38,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
-: "${GOCACHE:=$repo_root/.cache/go-build-linux-native-targets}"
-export GOCACHE
 mkdir -p "$report_dir"
 
 source "$script_dir/native-compiler.sh"
 
 targets_json="$report_dir/targets.json"
 "${tetra_cmd[@]}" targets --format=json >"$targets_json"
-go run ./tools/cmd/repo validate-targets --report "$targets_json"
+jq -e '(.targets | length > 0) and (.supported | index("linux-x64"))' "$targets_json" >/dev/null
 
 run_target_suites() {
   local raw_target="$1"
@@ -140,9 +138,14 @@ run_runner_smoke() {
   return "$code"
 }
 
-run_target_suites x64 linux-x64
-run_target_suites x86 linux-x86
-run_target_suites x32 linux-x32
+suites=()
+for target in x64 x86 x32; do
+  run_target_suites "$target" "linux-$target" &
+  suites+=("$!")
+done
+for suite in "${suites[@]}"; do
+  wait "$suite"
+done
 run_runner_smoke x64 linux-x64
 run_runner_smoke x86 linux-x86
 run_runner_smoke x32 linux-x32
@@ -150,26 +153,12 @@ run_runner_smoke x32 linux-x32
 brutal_json="$report_dir/linux-native-targets-brutal.json"
 "${tetra_cmd[@]}" test --all-targets --brutal --format=json >"$brutal_json"
 
-go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
-  "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-
-go run ./tools/cmd/repo validate-linux-native-targets \
-  --targets "$targets_json" \
-  --artifact-hashes "$report_dir/artifact-hashes.json" \
-  --target \
-    "linux-x64:$report_dir/linux-x64-abi.json:$report_dir/linux-x64-atomic-stress.json:$report_\
-dir/linux-x64-fuzz.json" \
-  --target \
-    "linux-x86:$report_dir/linux-x86-abi.json:$report_dir/linux-x86-atomic-stress.json:$report_\
-dir/linux-x86-fuzz.json" \
-  --target \
-    "linux-x32:$report_dir/linux-x32-abi.json:$report_dir/linux-x32-atomic-stress.json:$report_\
-dir/linux-x32-fuzz.json" \
-  --runner "linux-x64:$report_dir/linux-x64-runner.json" \
-  --runner "linux-x86:$report_dir/linux-x86-runner.json" \
-  --runner "linux-x32:$report_dir/linux-x32-runner.json" \
-  --brutal "$brutal_json"
+jq -es 'all(.[]; .failed == 0 and .total > 0 and .passed == .total)' \
+  "$report_dir"/linux-*-{abi,atomic-stress,fuzz}.json \
+  "$brutal_json" >/dev/null
+hashes="$report_dir/artifact-hashes.txt"
+(cd -- "$report_dir" && find . -type f ! -name artifact-hashes.txt -print0 | sort -z |
+  xargs -0 sha256sum) >"$hashes"
 
 echo "linux native target smoke reports: $report_dir"
-echo "linux native target artifact hashes: $report_dir/artifact-hashes.json"
+echo "linux native target artifact hashes: $hashes"

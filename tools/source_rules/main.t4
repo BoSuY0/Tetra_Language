@@ -1,0 +1,381 @@
+// Check the length of source lines and the fixed versions in GitHub workflows.
+// Usage: source_rules RULES, from the root of the repository. README.md describes the rows.
+module main
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+
+const LONGEST: Int = 8388608
+
+var width: Int
+var row: Int
+var findings: Int
+var checked: Int
+var endings: [64]Int
+var ending_count: Int
+var refused: [16]Int
+var refused_count: Int
+var skipped: [64]Int
+var skipped_count: Int
+var roots: [64]Int
+var root_count: Int
+// Files with older long lines, the permitted number and whether the file was seen.
+var allowed: [1024]Int
+var allowance: [1024]Int
+var used: [1024]Bool
+var allowed_count: Int
+var actions: [64]Int
+var action_count: Int
+var runner: Int
+var workflows: Int
+
+func need(ok: Bool, message: borrow String) -> Int
+uses io:
+    if ok:
+        return 0
+    let mark = bin.pos()
+    bin.raw("line ")
+    bin.number(row)
+    bin.raw(": ")
+    bin.raw(message)
+    return host.failure("invalid rule: ", bin.tail(mark))
+
+func finding(file: Int, line: Int, message: borrow String, detail: w.View) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(file)
+    if line > 0:
+        bin.byte0(58)
+        bin.number(line)
+    bin.raw(": ")
+    bin.raw(message)
+    bin.append(detail)
+    bin.byte0(10)
+    bin.send_from(2, mark)
+    findings += 1
+    return bin.rewind(mark)
+
+func blank() -> w.View:
+    return w.text_view("")
+
+func word(v: w.View, at: inout Int) -> Int
+uses io:
+    while at < v.len && w.view_byte(v, at) == 32:
+        at += 1
+    let from = at
+    while at < v.len && w.view_byte(v, at) != 32:
+        at += 1
+    return s.intern(paths.slice(v, from, at))
+
+func decimal(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var n = 0
+    need(v.len > 0 && v.len < 7, "expected a number")
+    for i in 0..<v.len:
+        let d = w.view_byte(v, i) - 48
+        need(d >= 0 && d <= 9, "expected a number")
+        n = n * 10 + d
+    return n
+
+func rule(key: Int, value: Int, line: w.View, at: inout Int) -> Int
+uses io:
+    need(value != 0, "a row needs a value")
+    if s.is(key, "width"):
+        width = decimal(value)
+    else if s.is(key, "root"):
+        need(root_count < 64, "too many roots")
+        roots[root_count] = value
+        root_count += 1
+    else if s.is(key, "ending"):
+        need(ending_count < 64, "too many endings")
+        endings[ending_count] = value
+        ending_count += 1
+    else if s.is(key, "refuse"):
+        need(refused_count < 16, "too many refused endings")
+        refused[refused_count] = value
+        refused_count += 1
+    else if s.is(key, "skip"):
+        need(skipped_count < 64, "too many skipped directories")
+        skipped[skipped_count] = value
+        skipped_count += 1
+    else if s.is(key, "long"):
+        need(allowed_count < 1024, "too many exceptions")
+        allowed[allowed_count] = value
+        allowance[allowed_count] = decimal(word(line, at))
+        need(allowance[allowed_count] > 0, "an exception needs a positive number")
+        for i in 0..<allowed_count:
+            need(allowed[i] != value, "a second exception for one file")
+        allowed_count += 1
+    else if s.is(key, "workflows"):
+        workflows = value
+    else if s.is(key, "runner"):
+        runner = value
+    else if s.is(key, "action"):
+        need(action_count < 64, "too many actions")
+        need(has(s.text(value), "@"), "an action needs a revision")
+        actions[action_count] = value
+        action_count += 1
+    else:
+        need(false, "unknown row")
+    return need(word(line, at) == 0, "unexpected text after the row")
+
+func read_rules(name: Int) -> Int
+uses io:
+    let text = s.text(paths.read(paths.absolute(name)))
+    var at = 0
+    while at < text.len:
+        let end = lines.end(text, at)
+        let line = paths.slice(text, at, end)
+        row += 1
+        at = end + 1
+        if line.len == 0 || w.view_byte(line, 0) == 35:
+            continue
+        var i = 0
+        let key = word(line, i)
+        rule(key, word(line, i), line, i)
+    row += 1
+    need(width > 0 && root_count > 0 && ending_count > 0, "expected width, root and ending rows")
+    return need(workflows == 0 || runner != 0, "workflows need a runner row")
+
+func find(v: w.View, part: w.View, start: Int) -> Int:
+    var i = start
+    while i + part.len <= v.len:
+        var j = 0
+        while j < part.len && w.view_byte(v, i + j) == w.view_byte(part, j):
+            j += 1
+        if j == part.len:
+            return i
+        i += 1
+    return -1
+
+func has(v: w.View, part: borrow String) -> Bool:
+    return find(v, w.text_view(part), 0) >= 0
+
+func begins(v: w.View, part: borrow String) -> Bool:
+    return lines.prefix(v, part)
+
+func maintained(leaf: w.View) -> Bool
+uses io:
+    for i in 0..<ending_count:
+        let tail = s.text(endings[i])
+        if leaf.len > tail.len && find(leaf, tail, leaf.len - tail.len) >= 0:
+            return true
+    return false
+
+// Unicode code points, not bytes.
+func points(v: w.View) -> Int:
+    var n = 0
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c < 128 || c >= 192:
+            n += 1
+    if v.len > 0 && w.view_byte(v, v.len - 1) == 13:
+        n -= 1
+    return n
+
+func open_text(fd: Int, path: Int, limit: Int) -> w.View
+uses io:
+    if fd < 0 || files.kind(fd) != 8:
+        host.failure("expected a regular file: ", s.text(path))
+    host.read_document(fd)
+    let n = host.length() - 1
+    if n > limit:
+        host.failure("the file is too large: ", s.text(path))
+    return host.view(0, n)
+
+func check_lines(parent: Int, leaf: w.View, path: Int) -> Int
+uses io:
+    let text = open_text(files.open(parent, leaf, 2048), path, LONGEST)
+    let markdown = files.ends(leaf, ".md")
+    var fenced = false
+    var long = 0
+    var number = 0
+    var first = 0
+    var at = 0
+    checked += 1
+    while at < text.len:
+        let end = lines.end(text, at)
+        let line = paths.slice(text, at, end)
+        at = end + 1
+        number += 1
+        if markdown:
+            let body = lines.trim(line)
+            if begins(body, "```") || begins(body, "~~~"):
+                fenced = !fenced
+                continue
+            if fenced || begins(body, "|") || has(body, "://"):
+                continue
+        if line.len > width && points(line) > width:
+            long += 1
+            if first == 0:
+                first = number
+    var permitted = 0
+    for i in 0..<allowed_count:
+        if allowed[i] == path:
+            permitted = allowance[i]
+            used[i] = true
+    if long != permitted:
+        let mark = bin.pos()
+        bin.number(long)
+        bin.raw(", permitted ")
+        bin.number(permitted)
+        let detail = s.capture(mark)
+        if long > permitted:
+            return finding(path, first, "too many long lines: ", s.text(detail))
+        return finding(path, 0, "fewer long lines than the rule, lower it: ", s.text(detail))
+    return 0
+
+func skip(leaf: w.View) -> Bool
+uses io:
+    if w.view_byte(leaf, 0) == 46:
+        return true
+    for i in 0..<skipped_count:
+        if bin.compare(leaf, s.text(skipped[i])) == 0:
+            return true
+    return false
+
+func walk(fd: Int, path: Int, level: Int) -> Int
+uses io:
+    if fd < 0:
+        return host.failure("cannot read a directory: ", s.text(path))
+    entries.start(level)
+    while entries.advance(fd, level):
+        let leaf = entries.name(level)
+        let kind = entries.kind(level)
+        let id = paths.join(path, s.intern(leaf))
+        if kind == 4:
+            if !skip(leaf):
+                walk(files.directory(fd, leaf, false), id, level + 1)
+            continue
+        for i in 0..<refused_count:
+            let tail = s.text(refused[i])
+            if leaf.len > tail.len && find(leaf, tail, leaf.len - tail.len) >= 0:
+                finding(id, 0, "refused kind of file: ", tail)
+        if maintained(leaf):
+            check_lines(fd, leaf, id)
+    return linux.close(fd as i64) as Int
+
+func hexadecimal(v: w.View) -> Bool:
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            return false
+    return true
+
+func label_end(v: w.View, start: Int) -> Int:
+    var i = start
+    while i < v.len:
+        let c = w.view_byte(v, i)
+        let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57
+        if !letter && c != 45 && c != 46 && c != 95:
+            return i
+        i += 1
+    return i
+
+func check_action(path: Int, number: Int, line: w.View) -> Int
+uses io:
+    var body = lines.trim(line)
+    if begins(body, "-"):
+        body = lines.trim(paths.slice(body, 1, body.len))
+    if !begins(body, "uses:"):
+        return 0
+    body = lines.trim(paths.slice(body, 5, body.len))
+    var end = 0
+    while end < body.len && w.view_byte(body, end) > 32 && w.view_byte(body, end) != 35:
+        end += 1
+    var first = 0
+    while first < end && (w.view_byte(body, first) == 34 || w.view_byte(body, first) == 39):
+        first += 1
+    while end > first && (w.view_byte(body, end - 1) == 34 || w.view_byte(body, end - 1) == 39):
+        end -= 1
+    let action = paths.slice(body, first, end)
+    if begins(action, "./"):
+        return 0
+    if begins(action, "docker://"):
+        let at = find(action, w.text_view("@sha256:"), 0)
+        if at < 0 || action.len != at + 72 ||
+           !hexadecimal(paths.slice(action, at + 8, action.len)):
+            return finding(path, number, "container without a digest: ", action)
+        return 0
+    for i in 0..<action_count:
+        if bin.compare(action, s.text(actions[i])) == 0:
+            return 0
+    return finding(path, number, "action without an approved revision: ", action)
+
+func check_workflow(parent: Int, leaf: w.View, path: Int) -> Int
+uses io:
+    let text = open_text(files.open(parent, leaf, 131072 + 2048), path, LONGEST)
+    if text.len == 0:
+        return finding(path, 0, "empty workflow", blank())
+    var number = 0
+    var at = 0
+    while at < text.len:
+        let end = lines.end(text, at)
+        let line = paths.slice(text, at, end)
+        at = end + 1
+        number += 1
+        if has(line, "windows-latest") || has(line, "macos-latest"):
+            finding(path, number, "runner without a version", blank())
+        var label = find(line, w.text_view("ubuntu-"), 0)
+        while label >= 0:
+            let stop = label_end(line, label)
+            let name = paths.slice(line, label, stop)
+            if bin.compare(name, s.text(runner)) != 0:
+                finding(path, number, "another Linux runner: ", name)
+            label = find(line, w.text_view("ubuntu-"), stop)
+        check_action(path, number, line)
+    return 1
+
+func check_workflows() -> Int
+uses io:
+    let fd = files.directory(-100, s.text(workflows), false)
+    if fd < 0:
+        return host.failure("cannot read the workflows: ", s.text(workflows))
+    var count = 0
+    entries.start(0)
+    while entries.advance(fd, 0):
+        let leaf = entries.name(0)
+        if files.ends(leaf, ".yml") || files.ends(leaf, ".yaml"):
+            check_workflow(fd, leaf, paths.join(workflows, s.intern(leaf)))
+            count += 1
+    linux.close(fd as i64)
+    if count == 0:
+        finding(workflows, 0, "no workflow files", blank())
+    return count
+
+func main() -> Int
+uses io:
+    s.start()
+    let end = host.read_args()
+    let name = host.next_arg(0)
+    if name >= end || host.next_arg(name) != end:
+        return host.usage_error("source_rules RULES")
+    read_rules(s.intern(host.argument_view(name)))
+    for i in 0..<root_count:
+        walk(files.directory(-100, s.text(roots[i]), false), roots[i], 0)
+    for i in 0..<allowed_count:
+        if !used[i]:
+            finding(allowed[i], 0, "exception for a file that is not checked", blank())
+    var count = 0
+    if workflows != 0:
+        count = check_workflows()
+    if findings != 0:
+        return 1
+    let mark = bin.pos()
+    bin.raw("PASS lines of ")
+    bin.number(checked)
+    bin.raw(" files\n")
+    if count > 0:
+        bin.raw("PASS fixed versions in ")
+        bin.number(count)
+        bin.raw(" workflows\n")
+    bin.send_from(1, mark)
+    return 0

@@ -95,8 +95,4 @@ are specified in:
 
 ```sh
 bash scripts/dev/verify run documentation
-go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
-go test ./compiler/... -run \
-  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
-  -count=1
 ```

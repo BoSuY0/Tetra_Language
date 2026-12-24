@@ -38,7 +38,7 @@ backport new syntax, new targets, or beta ecosystem features into `v1.0.x`.
 Nightly or maintenance-branch automation should run:
 
 ```sh
-go test ./compiler/... ./cli/... ./tools/... -count=1
+bash scripts/dev/verify run group:quick group:core group:native-ci --fresh
 bash scripts/ci/test-all.sh --full --keep-going
 go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```

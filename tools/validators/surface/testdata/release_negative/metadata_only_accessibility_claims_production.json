@@ -1,5 +1,0 @@
-{
-  "validator": "accessibility-metadata",
-  "mutation": "metadata_only_claims_production",
-  "expected_error": "production_claim"
-}

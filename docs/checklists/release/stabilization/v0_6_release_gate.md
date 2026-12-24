@@ -1,5 +1,8 @@
 # v0.6 Usable Alpha Release Gate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 > Historical checkpoint. This gate documented the v0.6 release branch only.
 > The current public baseline is `v0.2.0`; use
 > `docs/checklists/v0_2_0_release_gate.md` for current release work.

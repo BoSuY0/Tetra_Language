@@ -54,7 +54,7 @@ uses io, link:
     var total = 18
     if smoke:
         total = 14
-        fixture("tools/internal/reportverify/schemas/lsp-smoke.json", SCHEMA_PIN)
+        fixture("testdata/editor/lsp-smoke.json", SCHEMA_PIN)
         read_cases(source, total, SMOKE_PIN)
     else:
         read_cases(source, total, CASE_PIN)
@@ -72,7 +72,7 @@ uses io, link:
             passed += 1
         else:
             let err = exercise(name, str.text(samples[i]), 1, smoke)
-            // The reference used go run, which adds its own status line.
+            // The reference ran through a tool that adds its own status line.
             let captured = str.join(str.intern(err), "exit status 1\n", 0)
             if captured != verdicts[i]:
                 return host.failure("wrong validator refusal: ", str.text(name))

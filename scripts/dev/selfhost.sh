@@ -9,7 +9,6 @@ cd "$repo"
 args=("$@")
 output=
 launchers=
-reference_seed=
 case "$#:${1:-}" in
   0:) ;;
   2:-o)
@@ -24,12 +23,8 @@ case "$#:${1:-}" in
     [[ -d $2 ]] || exit 2
     launchers=$2
     ;;
-  2:--reference)
-    [[ -n $2 ]] || exit 2
-    reference_seed=$2
-    ;;
   *)
-    echo "Usage: bash scripts/dev/selfhost.sh [-o NEW_FILE | --reference GO_CLI]" >&2
+    echo "Usage: bash scripts/dev/selfhost.sh [-o NEW_FILE]" >&2
     exit 2
     ;;
 esac
@@ -43,7 +38,7 @@ umask 077
 # The stages live for seconds, but the compiler syncs each output. Keep them in memory if this
 # directory has room for them. Without room, the same steps run below .cache on the disk.
 memory="${TETRA_BOOTSTRAP_RAM:-/dev/shm}"
-if [[ $memory == off || -n $reference_seed ]]; then
+if [[ $memory == off ]]; then
   memory=
 fi
 room() { # room MIB: is this much free in the directory, and 1 GiB in the whole memory?
@@ -110,15 +105,14 @@ stage1="$work/stage1/tetra"
 stage2="$work/stage2/tetra"
 stage3="$work/stage3/tetra"
 
-# Inspect the exact private copy that will run. Go may enter the reference
-# lane explicitly, but never through an old ./tetra or a native seed override.
+# Inspect the exact private copy that will run. Only Tetra builds this compiler.
 inspect_native() {
   LC_ALL=C readelf -WhlS -- "$1" > "$work/segments"
   if ! grep -Eq 'Machine: +Advanced Micro Devices X86-64' "$work/segments" ||
      ! grep -Eq 'Class: +ELF64' "$work/segments" ||
      ! grep -Eq 'LOAD .* R E ' "$work/segments" ||
      ! grep -Eq 'LOAD .* RW ' "$work/segments" ||
-     grep -Eq 'INTERP|DYNAMIC|RWE|\.go\.buildinfo|\.gopclntab|\.note\.go\.' "$work/segments"; then
+     grep -Eq 'INTERP|DYNAMIC|RWE' "$work/segments"; then
     echo "Expected a static native Linux x86-64 compiler with separate code and data." >&2
     exit 1
   fi
@@ -151,7 +145,7 @@ native() {
 }
 
 unset TETRA_SELFHOST_SEED_TYPE
-seed="${reference_seed:-${TETRA_STAGE0:-}}"
+seed="${TETRA_STAGE0:-}"
 if [[ -n $seed ]]; then
   if [[ ! -f $seed || ! -x $seed ]]; then
     echo "Expected an executable compiler seed: $seed" >&2
@@ -163,24 +157,12 @@ else
   bundled_seed
 fi
 
-if [[ -n $reference_seed ]]; then
-  LC_ALL=C readelf -SW -- "$stage0" > "$work/reference-sections"
-  if ! grep -Fq '.go.buildinfo' "$work/reference-sections"; then
-    echo "Expected a Go CLI for --reference-check." >&2
-    exit 2
-  fi
-  mkdir "$work"/{go,gotmp}
-  export GOCACHE="$work/go" GOTMPDIR="$work/gotmp" GOMAXPROCS=4
-  echo "Bootstrap: Go reference"
-  "$stage0" build --memory-runtime-v2 -o "$stage1" tetra-compiler
-else
-  inspect_native "$stage0"
-  export TETRA_SELFHOST_SEED_TYPE=native
-  echo "Bootstrap: native Tetra"
-  native "$stage0" build --memory-runtime-v2 -I . -o "$stage1" tetra-compiler
-fi
+inspect_native "$stage0"
+export TETRA_SELFHOST_SEED_TYPE=native
+echo "Bootstrap: native Tetra"
+native "$stage0" build --memory-runtime-v2 -I . -o "$stage1" tetra-compiler
 
-# Neither Go nor a system assembler or linker may be on the child PATH.
+# No system assembler or linker may be on the child PATH.
 inspect_native "$stage1"
 native "$stage1" build --bundle-toolchain -I . tetra-compiler -o "$stage2"
 inspect_native "$stage2"

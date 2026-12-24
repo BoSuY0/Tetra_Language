@@ -209,7 +209,7 @@ uses io, link:
         refuse("coverage needs exactly one test", selectors[0])
     make_plan()
     let row = plan[0]
-    if kinds[row] == GO || has_field(row, "exclusive") || has_field(row, "untraced"):
+    if has_field(row, "exclusive") || has_field(row, "untraced"):
         refuse("this test cannot be observed", names[row])
     covering = true
     if !prepare_compiler():

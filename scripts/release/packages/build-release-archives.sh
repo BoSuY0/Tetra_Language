@@ -80,12 +80,10 @@ mkdir "$source_root"
 git archive --format=tar "$revision" \
   README.md LICENSE install.sh scripts/dev/{bootstrap,selfhost}.sh \
   scripts/tools/wasi_run_module.mjs \
-  tetra-compiler lib runtime/selfhost cli/internal/cmd/{scaffold/templates,smoke.list} \
-  compiler/codegen/{backend/wasm32_web,cpuraster} compiler/driver/feature_catalog.json \
-  compiler/frontend/{formats/catalog.json,module/interpolation.t4} \
+  tetra-compiler lib runtime/selfhost assets/{compiler,templates,web} \
   packages/tetra-surface/{lib,objects,web} packages/tetra-ui/lib \
-  examples/cli/smoke/basic/tooling_tests.tetra testdata/selfhost/recursive.t4 \
-  ':(exclude)*.go' | tar -xf - -C "$source_root"
+  examples/cli/smoke/basic/tooling_tests.tetra testdata/selfhost/recursive.t4 |
+  tar -xf - -C "$source_root"
 env -u TETRA_STAGE0 bash "$source_root/scripts/dev/bootstrap.sh" \
   --self-host -o "$build_root/tetra"
 actual="$("$build_root/tetra" version)"

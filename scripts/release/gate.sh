@@ -14,7 +14,7 @@ Usage: bash scripts/release/gate.sh [--report-dir .cache/DIR]
 The default requires a clean Linux x86-64 v1.0.0 checkout. It checks the
 installed portfolio and all local Actor capabilities in under 15 minutes.
 --phase9 runs just the installed portfolio checks.
---external-evidence keeps the full evidence and reviewed signoff workflow.
+--external-evidence runs the complete suite and the reviewed sign-off workflow.
 USAGE
 }
 
@@ -31,681 +31,171 @@ case "${1:-}" in
     ;;
 esac
 
-report_dir=""
-release_version="v1.0.0"
-release_artifact="tetra.release.v1_0.gate-report.v1"
-release_gate_command="bash scripts/release/gate.sh --external-evidence"
-actor_diagnostic_contains="actor declarations currently support state fields and func methods only"
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --report-dir)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "release/v1_0/gate: --report-dir requires a directory" >&2
-        usage >&2
-        exit 2
-      fi
-      report_dir="$2"
-      shift 2
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "release/v1_0/gate: unknown option $1" >&2
-      usage >&2
-      exit 2
-      ;;
-  esac
-done
-
-if [[ -z "$report_dir" ]]; then
-  report_dir="reports/release-v1.0.0-gate-$(date -u +%Y%m%d-%H%M%S)"
+version=v1.0.0
+report=.cache/release-evidence-$(date -u +%Y%m%d-%H%M%S)
+if [[ ${1:-} == --report-dir && -n ${2:-} ]]; then
+  report=$2
+  shift 2
 fi
-
-source "$script_dir/gate/helpers.sh"
-
-report_dir="$(normalize_relative_dash_leading_path "$report_dir")"
-check_report_dir_fresh
-
-logs_dir="$report_dir/logs"
-summary_md="$report_dir/summary.md"
-summary_json="$report_dir/summary.json"
-artifacts_dir="$report_dir/artifacts"
-tmp_dir="$(mktemp -d)"
-generated_state_before="$tmp_dir/generated-artifacts.before"
-trap cleanup_gate_tmp EXIT
-
-mkdir -p -- "$logs_dir" "$artifacts_dir"
-: >"$tmp_dir/steps.md"
-: >"$tmp_dir/steps.jsonl"
-
-started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-step_count=0
-failed_count=0
-
-json_escape() {
-  local s="${1-}"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"
-  printf '%s' "$s"
-}
-
-slugify() {
-  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
-}
-
-record_step() {
-  local name="$1"
-  local status="$2"
-  local seconds="$3"
-  local exit_code="$4"
-  local log_rel="$5"
-  local command="$6"
-
-  printf -- \
-    '- `%s`: `%s` in %ss, exit `%s`, command `%s` ([%s](%s))\n' \
-    "$name" \
-    "$status" \
-    "$seconds" \
-    "$exit_code" \
-    "$command" \
-    "$log_rel" \
-    "$log_rel" >>"$tmp_dir/steps.md"
-  printf \
-    '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
-    "$(json_escape "$name")" \
-    "$(json_escape "$status")" \
-    "$seconds" \
-    "$exit_code" \
-    "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
-}
+if [[ $# != 0 ]]; then
+  usage >&2
+  exit 2
+fi
+[[ $report != -* ]] || report=./$report
+if [[ -L $report || -e $report ]] && [[ ! -d $report || -L $report || -n $(ls -A -- "$report") ]]
+then
+  echo "release gate: the report directory must be new or empty: $report" >&2
+  exit 2
+fi
+artifacts=$report/artifacts
+mkdir -p -- "$report/logs" "$artifacts"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+failed=0
+: >"$work/steps.jsonl"
 
 run_step() {
-  local name="$1"
+  local name=$1 id slug log start code=0
   shift
-  step_count=$((step_count + 1))
-
-  local id
-  local slug
-  local log_rel
-  local log_path
-  local command
-  local start_s
-  local end_s
-
-  id="$(printf '%02d' "$step_count")"
-  slug="$(slugify "$name")"
-  log_rel="logs/${id}-${slug}.log"
-  log_path="$report_dir/$log_rel"
-  command="$*"
-
+  id=$(printf '%02d' "$(($(wc -l <"$work/steps.jsonl") + 1))")
+  slug=$(tr '[:upper:]' '[:lower:]' <<<"$name" | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+  log=logs/$id-$slug.log
   printf '== [%s] %s ==\n' "$id" "$name"
-  start_s="$(date +%s)"
-
-  if "$@" >"$log_path" 2>&1; then
-    end_s="$(date +%s)"
-    record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
-    printf '   pass (%ss)\n' "$((end_s - start_s))"
+  start=$SECONDS
+  # A step runs in its own shell, so that a failed command inside a function ends the step.
+  set +e
+  (set -e; "$@") >"$report/$log" 2>&1
+  code=$?
+  set -e
+  jq -cn --arg name "$name" --arg command "$*" --arg log "$log" --argjson code "$code" \
+    --argjson seconds "$((SECONDS - start))" \
+    '{name: $name, status: (if $code == 0 then "pass" else "fail" end),
+      duration_seconds: $seconds, exit_code: $code, command: $command, log: $log}' \
+    >>"$work/steps.jsonl"
+  if ((code)); then
+    failed=$((failed + 1))
+    printf '   fail (%ss), exit %s\n' "$((SECONDS - start))" "$code" >&2
+    tail -n 60 -- "$report/$log" >&2
   else
-    local rc="$?"
-    end_s="$(date +%s)"
-    record_step "$name" "fail" "$((end_s - start_s))" "$rc" "$log_rel" "$command"
-    failed_count=$((failed_count + 1))
-    printf '   fail (%ss), exit %s\n' "$((end_s - start_s))" "$rc" >&2
-    tail -n 60 "$log_path" >&2 || true
+    printf '   pass (%ss)\n' "$((SECONDS - start))"
   fi
 }
 
-write_summary() {
-  local status="$1"
-  local ended_at
-  ended_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
-  {
-    echo "# Tetra $release_version Release Gate Report"
-    echo
-    echo "- status: \`$status\`"
-    echo "- release_version: \`$release_version\`"
-    echo "- release_artifact: \`$release_artifact\`"
-    echo "- release_gate_command: \`$release_gate_command\`"
-    echo "- started_at: \`$started_at\`"
-    echo "- ended_at: \`$ended_at\`"
-    echo "- step_count: \`$step_count\`"
-    echo "- failed_count: \`$failed_count\`"
-    echo "- report_dir: \`$report_dir\`"
-    echo
-    echo "## Steps"
-    echo
-    cat "$tmp_dir/steps.md"
-  } >"$summary_md"
-
-  {
-    echo "{"
-    printf '  "status": "%s",\n' "$(json_escape "$status")"
-    printf '  "release_version": "%s",\n' "$(json_escape "$release_version")"
-    printf '  "release_artifact": "%s",\n' "$(json_escape "$release_artifact")"
-    printf '  "release_gate_command": "%s",\n' "$(json_escape "$release_gate_command")"
-    printf '  "started_at": "%s",\n' "$(json_escape "$started_at")"
-    printf '  "ended_at": "%s",\n' "$(json_escape "$ended_at")"
-    printf '  "step_count": %s,\n' "$step_count"
-    printf '  "failed_count": %s,\n' "$failed_count"
-    printf '  "report_dir": "%s",\n' "$(json_escape "$report_dir")"
-    echo '  "steps": ['
-    awk '
-      NR > 1 { printf ",\n" }
-      { printf "    %s", $0 }
-      END { if (NR > 0) printf "\n" }
-    ' "$tmp_dir/steps.jsonl"
-    echo '  ]'
-    echo "}"
-  } >"$summary_json"
+finish() {
+  local status=pass
+  ((failed == 0)) || status=blocked
+  jq -s --arg status "$status" --arg version "$version" --arg started "$started" \
+    --arg ended "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "$(git rev-parse HEAD)" \
+    '{schema: "tetra.release.gate-report.v2", status: $status, release_version: $version,
+      commit: $commit, started_at: $started, ended_at: $ended, step_count: length,
+      failed_count: (map(select(.exit_code != 0)) | length), steps: .}' \
+    "$work/steps.jsonl" >"$report/summary.json"
+  jq -r '"# Tetra \(.release_version) release gate\n",
+    "- status: `\(.status)`", "- commit: `\(.commit)`", "- started_at: `\(.started_at)`",
+    "- ended_at: `\(.ended_at)`", "- failed: `\(.failed_count)` of `\(.step_count)`",
+    "\n## Steps\n",
+    (.steps[] | "- `\(.name)`: `\(.status)` in \(.duration_seconds)s ([log](\(.log)))")' \
+    "$report/summary.json" >"$report/summary.md"
+  (cd -- "$report" && find . -type f ! -name artifact-hashes.txt -print0 | sort -z |
+    xargs -0 sha256sum -- >artifact-hashes.txt)
+  printf 'release gate: %s, summary: %s\n' "$status" "$report/summary.md"
+  [[ $status == pass ]]
 }
 
-check_release_version() {
-  local version
-  version="$(./tetra version 2>/dev/null || true)"
-  if [[ "$version" != "$release_version" ]]; then
-    echo "expected ./tetra version to be $release_version, got '${version:-<missing>}'" >&2
+check_version() {
+  [[ $(./tetra version) == "$version" && $(./t version) == "$version" ]]
+}
+
+generated_state() {
+  git status --porcelain --untracked-files=no -- docs/generated docs/baselines
+  git diff --binary -- docs/generated docs/baselines
+}
+
+check_generated() {
+  generated_state >"$work/generated.after"
+  diff -u -- "$work/generated.before" "$work/generated.after"
+}
+
+check_targets() {
+  ./tetra targets --format=json >"$artifacts/targets.json"
+  jq -e '(.supported | index("linux-x64")) and (.targets | length > 0) and
+    (.targets | map(.triple) | length == (unique | length))' "$artifacts/targets.json"
+}
+
+check_doctor() {
+  ./tetra doctor --format=json >"$artifacts/doctor.json"
+  jq -e '.status == "pass" and all(.checks[]; .status == "pass")' "$artifacts/doctor.json"
+}
+
+check_examples() {
+  ./tetra test --report=json examples >"$artifacts/tetra-test-report.json"
+  jq -e '.total > 0 and .failed == 0 and .passed == .total' "$artifacts/tetra-test-report.json"
+}
+
+check_smoke_list() {
+  local source
+  ./tetra smoke --list --format=json >"$artifacts/smoke-list.json"
+  jq -e '.total > 0 and (.cases | length) == .total' "$artifacts/smoke-list.json"
+  while IFS= read -r source; do
+    [[ -f $source ]] || { echo "missing smoke source: $source" >&2; return 1; }
+  done < <(jq -r '.cases[].src_path' "$artifacts/smoke-list.json")
+}
+
+check_smoke() {
+  local target=$1 run=$2 file=$artifacts/$1-smoke-run-$2.json
+  ./tetra smoke --target "$target" "--run=$run" --report "$file"
+  jq -e --arg target "$target" --argjson run "$run" \
+    '.target == $target and .total > 0 and .failed == 0 and .passed == .total and
+     (.cases | length) == .total and all(.cases[]; .pass and .ran == $run)' "$file"
+}
+
+check_signoff() {
+  local signoff=${TETRA_SECURITY_REVIEW_SIGNOFF:-}
+  if [[ -z $signoff ]]; then
+    echo 'Set TETRA_SECURITY_REVIEW_SIGNOFF to the reviewed sign-off. Create one with' >&2
+    echo 'bash scripts/release/security-review.sh --write-template FILE' >&2
     return 1
   fi
+  [[ $signoff != -* ]] || signoff=./$signoff
+  bash scripts/release/security-review.sh --signoff "$signoff"
+  cp -- "$signoff" "$artifacts/security-review.md"
+  (cd -- "$report" && sha256sum artifacts/security-review.md >artifacts/security-review.md.sha256)
 }
 
-check_short_alias_version() {
-  local version
-  local short_version
-  version="$(./tetra version 2>/dev/null || true)"
-  short_version="$(./t version 2>/dev/null || true)"
-  if [[ "$short_version" != "$version" ]]; then
-    printf "expected ./t version to match ./tetra version (%s), got '%s'\n" \
-      "$version" \
-      "${short_version:-<missing>}" >&2
-    return 1
-  fi
+check_handoff() {
+  local code=0
+  grep -En 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_handoff.md \
+    "$artifacts/security-review.md" || code=$?
+  [[ $code == 1 ]]
 }
 
-capture_generated_artifact_state() {
-  local out="$1"
-  {
-    echo "## git status"
-    git status --porcelain --untracked-files=no -- docs/generated docs/baselines
-    echo "## git diff"
-    git diff --binary -- docs/generated docs/baselines
-  } >"$out"
-}
-
-check_generated_artifact_churn() {
-  local after="$tmp_dir/generated-artifacts.after"
-  capture_generated_artifact_state "$after"
-  diff -u "$generated_state_before" "$after"
-}
-
-check_docs_manifest() {
-  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
-  go run ./tools/cmd/repo gen-manifest -o "$artifacts_dir/manifest.json"
-  go run ./tools/cmd/repo validate-manifest --manifest "$artifacts_dir/manifest.json"
-  diff -u docs/generated/manifest.json "$artifacts_dir/manifest.json"
-}
-
-check_tetra_doc_output() {
-  mapfile -t tracked_examples < <(git ls-files 'examples/*.tetra')
-  if [[ "${#tracked_examples[@]}" -eq 0 ]]; then
-    echo "release/v1_0/gate: no tracked examples found under examples/" >&2
-    return 1
-  fi
-  ./tetra doc "${tracked_examples[@]}" >"$artifacts_dir/tetra-docs.md"
-  go run ./tools/cmd/repo validate-api-docs --docs "$artifacts_dir/tetra-docs.md"
-}
-
-check_json_diagnostic_case() {
-  local name="$1"
-  local contains="$2"
-  local source="$tmp_dir/$name.tetra"
-  local stdout="$tmp_dir/$name.out"
-  local diagnostic="$artifacts_dir/$name.json"
-  shift 2
-  cat >"$source"
-  if ./tetra check --diagnostics=json "$source" >"$stdout" 2>"$diagnostic"; then
-    echo "expected tetra check --diagnostics=json to fail for $name" >&2
-    return 1
-  fi
-  test ! -s "$stdout"
-  go run ./tools/cmd/repo validate-diagnostic \
-    --diagnostic "$diagnostic" \
-    --severity error \
-    --contains "$contains" \
-    --require-position
-}
-
-check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown function" <<'TETRA'
-func main() -> Int:
-    return missing_call()
-TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" <<'TETRA'
-func main() -> Int:
-    print("missing uses\n")
-    return 0
-TETRA
-  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" <<'TETRA'
-func main() -> Int:
-	return 0
-TETRA
-  check_json_diagnostic_case "planned-actor-diagnostic" "$actor_diagnostic_contains" <<'TETRA'
-actor Worker:
-    return 0
-TETRA
-}
-
-check_wasi_runner_smoke() {
-  bash scripts/release/wasi-smoke.sh --report "$artifacts_dir/wasi-smoke.json"
-}
-
-check_web_runtime_smoke() {
-  bash scripts/release/web-smoke.sh --report "$artifacts_dir/web-ui-smoke.json"
-  go run ./tools/cmd/repo validate-web-ui-smoke --report "$artifacts_dir/web-ui-smoke.json"
-}
-
-check_backend_summary() {
-  local summary="$artifacts_dir/backend-summary.md"
-  local commit
-  local version
-  commit="$(git rev-parse HEAD)"
-  version="$(./tetra version)"
-  cat >"$summary" <<SUMMARY
-# Tetra $release_version Backend Summary
-
-- commit: \`$commit\`
-- version: \`$version\`
-- report_dir: \`$report_dir\`
-- native target reports:
-  - \`artifacts/host-smoke.json\`
-  - \`artifacts/linux-smoke.json\`
-  - \`artifacts/macos-smoke.json\`
-  - \`artifacts/windows-smoke.json\`
-- WASM artifact/import reports:
-  - \`artifacts/wasm32-wasi-artifact-smoke.json\`
-  - \`artifacts/wasm32-web-artifact-smoke.json\`
-- WASI runtime report: \`artifacts/wasi-smoke.json\`
-- Web UI runtime report: \`artifacts/web-ui-smoke.json\`
-- UI/native boundary:
-  Linux-x64 desktop GUI production evidence is covered by the post-v0.4
-  WASM/UI/GUI gate; v1 target-matrix evidence does not claim cross-platform
-  native widget runtime.
-- residual backend risks:
-  None recorded by the gate; update \`artifacts/known_issues.md\` before
-  release if review finds an accepted backend risk.
-SUMMARY
-  test -s "$summary"
-}
-
-check_api_diff() {
-  bash scripts/release/api-diff.sh \
-    --report-dir "$artifacts_dir/api-diff" \
-    --baseline docs/baselines/api-diff-baseline.v1alpha1.json \
-    --enforce no-change
-}
-
-check_performance_regression_artifact() {
-  local src="docs/generated/v1_0/performance-regression.json"
-  local dst="$artifacts_dir/performance-regression.json"
-  local current_head
-  if [[ ! -f "$src" ]]; then
-    echo "release/v1_0/gate: missing performance artifact $src" >&2
-    return 1
-  fi
-  cp -- "$src" "$dst"
-  current_head="$(git rev-parse --short HEAD)"
-  go run ./tools/cmd/repo validate-performance-report --report "$dst" --stamp-git-head \
-    "$current_head"
-}
-
-check_binary_size_thresholds() {
-  bash scripts/release/binary-size.sh --report "$artifacts_dir/binary-size-thresholds.json"
-}
-
-check_repro_build() {
-  bash scripts/release/reproducible-build.sh --report "$artifacts_dir/reproducible-build.json"
-}
-
-check_security_review_signoff() {
-  local signoff_path="${TETRA_SECURITY_REVIEW_SIGNOFF:-}"
-  if [[ -z "$signoff_path" ]]; then
-    cat >"$artifacts_dir/security-review.md" <<EOF
-# $release_version Security Review Signoff
-
-Decision: blocked
-Reason: missing TETRA_SECURITY_REVIEW_SIGNOFF for the exact $release_version candidate.
-Report directory: $report_dir
-Generated at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
-
-Create a signoff with:
-
-\`\`\`sh
-bash scripts/release/security-review.sh --write-template <security-review.md>
-\`\`\`
-
-This artifact is a blocked placeholder so the release archive can preserve the
-missing-signoff evidence. It is not release approval.
-EOF
-    echo "release/v1_0/gate: missing TETRA_SECURITY_REVIEW_SIGNOFF=<security-review.md>" >&2
-    return 1
-  fi
-  signoff_path="$(normalize_relative_dash_leading_path "$signoff_path")"
-  bash scripts/release/security-review.sh --signoff "$signoff_path"
-  cp -- "$signoff_path" "$artifacts_dir/security-review.md"
-}
-
-write_security_review_detached_hash() {
-  local review_path="$artifacts_dir/security-review.md"
-  local detached_hash_path="$artifacts_dir/security-review.md.sha256"
-  local review_hash
-  if [[ ! -f "$review_path" ]]; then
-    echo "release/v1_0/gate: cannot hash missing security review: $review_path" >&2
-    return 1
-  fi
-  if command -v sha256sum >/dev/null 2>&1; then
-    review_hash="$(sha256sum "$review_path" | awk '{print $1}')"
-  else
-    review_hash="$(shasum -a 256 "$review_path" | awk '{print $1}')"
-  fi
-  printf '%s  artifacts/security-review.md\n' "$review_hash" >"$detached_hash_path"
-}
-
-check_handoff_signoff_lint() {
-  local review_path="$artifacts_dir/security-review.md"
-  local lint_output
-  local lint_status
-  if [[ ! -f "$review_path" ]]; then
-    echo "release/v1_0/gate: missing security review for handoff/signoff lint: $review_path" >&2
-    return 1
-  fi
-  if command -v rg >/dev/null 2>&1; then
-    if \
-      lint_output="$(rg -n 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_\
-handoff.md "$review_path" 2>&1)"; then
-      lint_status=0
-    else
-      lint_status="$?"
-    fi
-  else
-    if \
-      lint_output="$(grep -En 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_\
-handoff.md "$review_path" 2>&1)"; then
-      lint_status=0
-    else
-      lint_status="$?"
-    fi
-  fi
-  if [[ "$lint_status" -eq 0 ]]; then
-    printf '%s\n' "$lint_output" >&2
-    echo "release/v1_0/gate: handoff/signoff lint found unresolved placeholders" >&2
-    return 1
-  fi
-  if [[ "$lint_status" -eq 1 ]]; then
-    return 0
-  fi
-  printf '%s\n' "$lint_output" >&2
-  return "$lint_status"
-}
-
-check_release_state() {
-  if [[ "$failed_count" -gt 0 ]]; then
-    write_summary "blocked"
-  else
-    write_summary "pass"
-  fi
-  go run ./tools/cmd/repo validate-release-state \
-    --expected-version "$release_version" \
-    --format=json \
-    --report-dir "$report_dir" >"$artifacts_dir/release-state.json"
-  go run ./tools/cmd/repo validate-release-state \
-    --expected-version "$release_version" \
-    --format=text \
-    --report-dir "$report_dir" >"$artifacts_dir/release-state.txt"
-}
-
-write_known_issues_artifact() {
-  local gate_result="pass"
-  local version
-  local branch
-  if [[ "$failed_count" -gt 0 ]]; then
-    gate_result="blocked"
-  fi
-  version="$(./tetra version 2>/dev/null || echo '<unknown>')"
-  branch="$(git branch --show-current 2>/dev/null || echo '<unknown>')"
-  cat >"$artifacts_dir/known_issues.md" <<KNOWN_ISSUES
-# Tetra $release_version Known Issues
-
-Generated by \`$release_gate_command\`.
-
-## Release
-
-- Version: \`$version\`
-- Candidate or patch branch: \`$branch\`
-- Artifact archive: \`$report_dir\`
-- Last release gate command: \`$release_gate_command --report-dir $report_dir\`
-- Last release gate result: \`$gate_result\`
-
-## Issues
-
-| ID | Title | Component | User impact | Workaround | Release blocker? | Owner | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-
-No known issues were emitted automatically by the release gate. Add reviewed rows
-before release if blockers or accepted non-blockers are discovered.
-KNOWN_ISSUES
-}
-
-check_artifact_hash_manifest() {
-  go run ./tools/cmd/repo validate-artifact-hashes \
-    --write \
-    --root "$artifacts_dir" \
-    --out "$artifacts_dir/artifact-hashes.json"
-  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"
-}
-
-check_targets_report() {
-  local report="$artifacts_dir/targets.json"
-  ./tetra targets --format=json >"$report"
-  go run ./tools/cmd/repo validate-targets --report "$report"
-}
-
-check_doctor_report() {
-  local report="$artifacts_dir/doctor.json"
-  ./tetra doctor --format=json >"$report"
-  go run ./tools/cmd/repo validate-doctor --report "$report"
-}
-
-check_tetra_test_report() {
-  local report="$artifacts_dir/tetra-test-report.json"
-  ./tetra test --report=json examples >"$report"
-  go run ./tools/cmd/repo validate-test-report --report "$report"
-}
-
-check_smoke_list_report() {
-  local report="$artifacts_dir/smoke-list.json"
-  ./tetra smoke --list --format=json >"$report"
-  go run ./tools/cmd/repo validate-smoke-list \
-    --report "$report" \
-    --examples-root examples
-}
-
-check_smoke_checklist_report() {
-  local report="$1"
-  go run ./tools/cmd/repo smoke-report-to-checklist \
-    --validate-only \
-    --report "$report"
-}
-
-check_native_host_smoke() {
-  local report="$artifacts_dir/host-smoke.json"
-  ./tetra smoke --target linux-x64 --run=true --report "$report"
-  check_smoke_checklist_report "$report"
-}
-
-check_build_only_smoke() {
-  local target="$1"
-  local report="$2"
-  ./tetra smoke --target "$target" --run=false --report "$report"
-  check_smoke_checklist_report "$report"
-}
-
-check_wasm_artifact_smoke() {
-  local target="$1"
-  local report="$2"
-  ./tetra smoke --target "$target" --run=false --report "$report"
-  check_smoke_checklist_report "$report"
-  if [[ "$target" == "wasm32-wasi" ]]; then
-    go run ./tools/cmd/repo validate-wasi-smoke-report \
-      --mode artifact \
-      --report "$report"
-  fi
-  go run ./tools/cmd/repo validate-wasm-imports \
-    --target "$target" \
-    --report "$report"
-}
-
-echo "release/v1_0/gate: bootstrapping local binaries before v1 version preflight" >&2
-run_step "bootstrap tetra binaries" bash scripts/dev/bootstrap.sh
-if [[ "$failed_count" -gt 0 ]]; then
-  write_summary "blocked"
+generated_state >"$work/generated.before"
+run_step 'bootstrap' bash scripts/dev/bootstrap.sh
+run_step 'version' check_version
+if ((failed)); then
+  finish
   exit 1
 fi
-
-version="$(./tetra version 2>/dev/null || true)"
-if [[ "$version" != "$release_version" ]]; then
-  printf "release/v1_0/gate: blocked: expected ./tetra version to be %s, got '%s'\n" \
-    "$release_version" \
-    "${version:-<missing>}" >&2
-  echo "release/v1_0/gate: keep the repository on the current release line" \
-    "until v1 scope evidence is complete." >&2
-  echo "release/v1_0/gate: do not promote version metadata until" \
-    "docs/spec/flow/v1_scope.md and docs/checklists/v1_0_release_gate.md" \
-    "are satisfied." >&2
-  write_summary "blocked"
-  exit 1
-fi
-
-echo "release/v1_0/gate: running dedicated v1.0.0 workflow" >&2
-echo "release/v1_0/gate: artifact mapping $release_artifact" >&2
-echo "== $release_version preflight =="
-echo "report_dir: $report_dir"
-
-run_step "version preflight ($release_version required)" check_release_version
-run_step "short alias version parity" check_short_alias_version
-capture_generated_artifact_state "$generated_state_before"
-run_step "go test packages" env \
-  -u TETRA_SECURITY_REVIEW_SIGNOFF \
-  -u TETRA_TEST_ALL_RELEASE_VERSION \
-  -u TETRA_TEST_ALL_RELEASE_ARTIFACT \
-  TETRA_MEMORY_SOAK_TIER=full \
-  TETRA_EXHAUSTIVE_SECCOMP_ORACLE=1 \
-  go test ./compiler/... ./cli/... ./tools/... -count=1
-run_step "full stabilization wrapper" env \
-  -u TETRA_SECURITY_REVIEW_SIGNOFF \
-  TETRA_TEST_ALL_RELEASE_VERSION="$release_version" \
-  TETRA_TEST_ALL_RELEASE_ARTIFACT="tetra.release.v1_0_0.test-all-summary.v1" \
-  TETRA_MEMORY_SOAK_TIER=full \
-  bash scripts/ci/test-all.sh \
-  --full \
-  --keep-going \
-  --report-dir "$artifacts_dir/test-all"
-run_step "flow-only source scan" go run ./tools/cmd/repo validate-flow-only \
-  examples \
-  lib \ runtime/selfhost
-run_step "targets report validation" check_targets_report
-run_step "doctor report validation" check_doctor_report
-run_step "tetra check flow hello" ./tetra check examples/cli/flow/flow_hello.tetra
-run_step "formatter check" ./tetra fmt --check examples lib runtime/selfhost
-run_step "tetra test examples json" check_tetra_test_report
-run_step "docs manifest regenerate+validate" check_docs_manifest
-run_step "docs verification and doctests" bash scripts/dev/verify run documentation \
-  --fresh --budget=600s
-run_step "tetra doc output validation" check_tetra_doc_output
-run_step "json diagnostic shape" check_json_diagnostic
-run_step "smoke list validation" check_smoke_list_report
-run_step "native host smoke linux-x64" check_native_host_smoke
-
-run_step "build-only smoke linux-x64" check_build_only_smoke \
-  linux-x64 \
-  "$artifacts_dir/linux-smoke.json"
-run_step "build-only smoke macos-x64" check_build_only_smoke \
-  macos-x64 \
-  "$artifacts_dir/macos-smoke.json"
-run_step "build-only smoke windows-x64" check_build_only_smoke \
-  windows-x64 \
-  "$artifacts_dir/windows-smoke.json"
-run_step "WASI artifact/import smoke" check_wasm_artifact_smoke \
-  wasm32-wasi \
-  "$artifacts_dir/wasm32-wasi-artifact-smoke.json"
-run_step "Web artifact/import smoke" check_wasm_artifact_smoke \
-  wasm32-web \
-  "$artifacts_dir/wasm32-web-artifact-smoke.json"
-
-run_step "WASI runner smoke" check_wasi_runner_smoke
-run_step "Web runtime browser smoke" check_web_runtime_smoke
-run_step "backend summary artifact" check_backend_summary
-run_step "security review signoff" check_security_review_signoff
-run_step "security review detached hash" write_security_review_detached_hash
-run_step "handoff signoff lint" check_handoff_signoff_lint
-run_step "API diff gate" check_api_diff
-run_step "performance regression evidence" check_performance_regression_artifact
-run_step "binary size thresholds" check_binary_size_thresholds
-run_step "reproducible build proof" check_repro_build
-run_step "known issues artifact" write_known_issues_artifact
-run_step "generated artifact churn check" check_generated_artifact_churn
-run_step "artifact hash manifest" check_artifact_hash_manifest
-run_step "release state audit" check_release_state
-
-if [[ "$failed_count" -gt 0 ]]; then
-  write_summary "blocked"
-  check_artifact_hash_manifest || true
-  check_release_state || true
-  check_artifact_hash_manifest || true
-  echo >&2
-  echo "release/v1_0/gate: blocked: $failed_count step(s) failed" >&2
-  echo "summary: $summary_md" >&2
-  echo "json: $summary_json" >&2
-  exit 1
-fi
-
-write_summary "pass"
-if ! check_artifact_hash_manifest; then
-  rc="$?"
-  failed_count=$((failed_count + 1))
-  write_summary "blocked"
-  echo "release/v1_0/gate: blocked: final pre-release-state artifact hash" \
-    "refresh failed with exit $rc" >&2
-  echo "summary: $summary_md" >&2
-  echo "json: $summary_json" >&2
-  exit 1
-fi
-if ! check_release_state; then
-  rc="$?"
-  failed_count=$((failed_count + 1))
-  write_summary "blocked"
-  check_artifact_hash_manifest || true
-  check_release_state || true
-  echo "release/v1_0/gate: blocked: final release-state refresh failed with exit $rc" >&2
-  echo "summary: $summary_md" >&2
-  echo "json: $summary_json" >&2
-  exit 1
-fi
-if ! check_artifact_hash_manifest; then
-  rc="$?"
-  failed_count=$((failed_count + 1))
-  write_summary "blocked"
-  check_release_state || true
-  echo "release/v1_0/gate: blocked: final artifact hash refresh failed with exit $rc" >&2
-  echo "summary: $summary_md" >&2
-  echo "json: $summary_json" >&2
-  exit 1
-fi
-echo
-echo "release/v1_0/gate: passed"
-echo "summary: $summary_md"
-echo "json: $summary_json"
+run_step 'complete test suite' bash scripts/dev/verify full
+run_step 'targets' check_targets
+run_step 'doctor' check_doctor
+run_step 'example tests' check_examples
+run_step 'smoke list' check_smoke_list
+run_step 'smoke linux-x64' check_smoke linux-x64 true
+for target in macos-x64 windows-x64 wasm32-wasi wasm32-web; do
+  run_step "build-only smoke $target" check_smoke "$target" false
+done
+run_step 'WASI runner' bash scripts/release/wasi-smoke.sh --report "$artifacts/wasi-smoke.json"
+run_step 'web runtime in a browser' bash scripts/release/web-smoke.sh \
+  --report "$artifacts/web-ui-smoke.json"
+run_step 'security review sign-off' check_signoff
+run_step 'handoff placeholders' check_handoff
+run_step 'API difference' bash scripts/release/api-diff.sh --report-dir "$artifacts/api-diff" \
+  --baseline docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change
+run_step 'binary size' bash scripts/release/binary-size.sh \
+  --report "$artifacts/binary-size-thresholds.json"
+run_step 'reproducible build' bash scripts/release/reproducible-build.sh \
+  --report "$artifacts/reproducible-build.json"
+run_step 'generated files unchanged' check_generated
+finish

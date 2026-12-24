@@ -7,7 +7,7 @@ $manifest.local_release as $local |
 ($checks | map(.id) | sort) as $check_ids |
 ((($rows | map(.id) | sort) == ($manifest.required_v1_capabilities | sort)) and
     ($rows | length == 14) and
-    ($check_ids | length == 24 and length == (unique | length)) and
+    ($check_ids | length == 8 and length == (unique | length)) and
     ($check_ids == ($local.required_checks | sort)) and
     all($checks[]; .exit_code == 0)) as $complete |
 ($complete and $claim.promotion_eligible == true and $claim.claim_state == "READY" and

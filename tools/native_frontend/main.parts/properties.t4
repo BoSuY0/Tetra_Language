@@ -2,7 +2,7 @@ module main
 
 // TestFormatSourceIdempotencePropertySuite (0..5), parser-supported
 // escapes (6), malformed comments and input (7..9), control bytes (10).
-// The remaining checks are native regressions, not extra Go obligations.
+// The remaining checks are native regressions, not extra reference obligations.
 const PROPERTIES: Int = 16
 
 func property_input(i: Int) -> Int

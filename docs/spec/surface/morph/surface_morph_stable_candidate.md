@@ -1,17 +1,15 @@
 # Tetra Surface Morph Stable Candidate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../policy/reference_names.md).
+
 Status: design freeze for a future stable candidate. Current `lib.core.morph` remains `EXPERIMENTAL`
 and is not Surface v1 production support.
 
 This document defines the promotion boundary for turning the current Morph Capsule evidence layer
-into a stable authoring/style/recipe graph. It does not promote Morph today. The machine-readable
-contract lives in `docs/spec/surface/morph/surface_morph_stable_candidate_contract.json` and is
-validated by:
-
-```sh
-go run ./tools/cmd/validate-surface-morph-stable-candidate \
-  --contract docs/spec/surface/morph/surface_morph_stable_candidate_contract.json
-```
+into a stable authoring/style/recipe graph. It does not promote Morph today.
+The machine-readable contract is
+`docs/spec/surface/morph/surface_morph_stable_candidate_contract.json`.
 
 ## Observed Current State
 
@@ -21,7 +19,7 @@ go run ./tools/cmd/validate-surface-morph-stable-candidate \
   source.
 - `scripts/release/surface/morph-gate.sh` writes deterministic headless `tetra.surface.morph.v1`
   evidence plus `tetra.surface.morph.gate.v1`.
-- `tools/internal/repocmd/validate-surface-morph-report` and `tools/validators/surface` validate the experimental
+- `validate-surface-morph-report` and `validators/surface` validate the experimental
   Morph report envelope.
 - Current target evidence is deterministic headless Morph evidence. Stable promotion needs target
   evidence for the scoped production Surface targets.

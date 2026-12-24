@@ -138,7 +138,8 @@ uses io:
         let name = docs.uri(pool, i)
         if name.len == 0:
             continue
-        if !independent && !member && primary == 0 && operation != analysis.FORMAT && main_file(name):
+        let candidate = !independent && !member && primary == 0
+        if candidate && operation != analysis.FORMAT && main_file(name):
             root = i
         let row = analysis.sheet_add(name, docs.document(pool, i), docs.version(i))
         if row == 0:

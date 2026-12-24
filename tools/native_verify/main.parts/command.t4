@@ -222,7 +222,7 @@ uses io, link:
     if everything:
         open_campaign()
         for row in 0..<tests:
-            if runnable(row) && !in_group(row, lit("go-tests")):
+            if runnable(row):
                 choose(row)
     for i in 0..<selector_count:
         select(selectors[i])

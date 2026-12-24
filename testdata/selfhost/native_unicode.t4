@@ -11,7 +11,7 @@ import lib.core.wire as w
 import link.image as bin
 import runtime.inflate as inflate
 
-const FIXTURES: String = "tools/unicodegen/testdata/17.0.0"
+const FIXTURES: String = "tools/native_unicode/data/17.0.0"
 
 var failures: Int
 var controls: Int

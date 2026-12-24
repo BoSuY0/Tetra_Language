@@ -1,5 +1,0 @@
-{
-  "validator": "toolkit",
-  "mutation": "single_example_claims_production",
-  "expected_error": "sources"
-}

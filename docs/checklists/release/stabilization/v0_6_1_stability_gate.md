@@ -1,5 +1,8 @@
 # v0.6.1 Stability Gate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 Use this checklist before labeling a build or branch as the first 0.6.x
 stabilization point release.
 

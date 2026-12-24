@@ -40,14 +40,11 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export GOTOOLCHAIN=go1.26.5 GOTELEMETRY=off GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
-export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$stage/go"
 export XDG_CACHE_HOME="$stage/cache" TMPDIR="$stage/tmp"
-mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$XDG_CACHE_HOME" "$TMPDIR"
+mkdir -p -- "$XDG_CACHE_HOME" "$TMPDIR"
 
 printf 'Source: %s\nCandidate: %s\n' "$(git rev-parse HEAD)" "$candidate" >"$report/result.txt"
-version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
-    compiler/driver/version/version.go)
+version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/driver/output.t4)
 if [[ $version != v1.0.0 && $candidate != true ]]; then
     printf 'Phase 9 final gate requires v1.0.0. Current source: %s\n' "$version" >&2
     exit 1
@@ -137,21 +134,23 @@ run wasi wasi || true
 
 arm64() (
     local qemu=${TETRA_QEMU_AARCH64:-qemu-aarch64-static}
-    local package="tetra-$version-linux-arm64"
-    local arm="$stage/$package/bin"
     cd -- "$stage/work"
-    tar -xzf "$bundles/reference/$package.tar.gz" -C "$stage" || exit "$?"
-    [[ $(timeout 20s "$qemu" "$arm/tetra" version) == "$version" ]] || exit 1
-    [[ $(timeout 20s "$qemu" "$arm/t" version) == "$version" ]] || exit 1
-    timeout 60s "$qemu" "$arm/tetra" build --target linux-arm64 -o shared-cli-arm64 \
+    timeout 60s "$compiler" build --target linux-arm64 -o shared-cli-arm64 \
         examples/cli/platforms/shared_cli.t4 || exit "$?"
     timeout 20s "$qemu" ./shared-cli-arm64 >"$report/arm64.out" || exit "$?"
     grep -Fx 'Tetra cross-platform CLI OK' "$report/arm64.out"
 )
 run linux-arm64 arm64 || true
 
-source "$repo/scripts/ci/test-all/smoke_docs_checks.sh"
-run lsp check_lsp_stdio "$compiler" "$report/lsp-stdio.out" || true
+# The language server book of the test core with the installed compiler.
+lsp() (
+    "$compiler" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+        -o "$stage/work/check_book" testdata/selfhost/check_book.t4 || exit "$?"
+    mkdir -m 700 -- "$stage/work/lsp" || exit "$?"
+    "$stage/work/check_book" "$compiler" "$stage/work/lsp" testdata/selfhost/checks/lsp.case \
+        seed="$compiler"
+)
+run lsp lsp || true
 run security env TETRA_PHASE9_COMPILER="$compiler" TETRA_PHASE9_WORK_DIR="$stage/work" \
     bash "$here/phase9-security.sh" "$report/security" || true
 printf '%s\n' 'macOS and Windows native execution: external CI.' >>"$report/result.txt"

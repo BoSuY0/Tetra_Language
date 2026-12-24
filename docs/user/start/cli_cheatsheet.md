@@ -18,7 +18,7 @@ bash scripts/dev/bootstrap.sh
 ```
 
 `./t` and `./tetra` are identical native executables. On Linux x86-64, the same bootstrap
-command rebuilds both without Go. To check the compiler without replacing the launchers, run
+command rebuilds both offline. To check the compiler without replacing the launchers, run
 `bash scripts/dev/bootstrap.sh --self-host-check`.
 
 ## Single-File Workflow
@@ -104,9 +104,8 @@ Chromium-compatible browser runner is discoverable. Missing runners are reported
 
 `actor-net` runs the broker used by the Linux x64 distributed actor tests. The broker requires
 `--tls-cert`, `--tls-key`, `--client-ca` and `--client-crl`, even on the loopback interface. Its
-report is broker telemetry; the production distributed runtime gate also needs executable
-node-process evidence validated by
-`go run ./tools/cmd/repo validate-distributed-actor-runtime --report <path>`.
+report is broker telemetry; the suite
+`native_actor_net` checks real node processes.
 
 ## Cache Cleanup
 
@@ -133,9 +132,6 @@ place.
 
 ## Eco And Artifacts
 
-The final command uses an optional Go release validator. The native pack and unpack
-commands do not require it.
-
 ```sh
 ./tetra eco verify --target linux-x64 --lock Tetra.lock Capsule.t4
 ./tetra eco artifacts check --target linux-x64 --lock Tetra.lock Capsule.t4
@@ -145,14 +141,12 @@ commands do not require it.
 tmp_dir="$(mktemp -d)"
 ./tetra eco pack --project examples/cli/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"
 ./tetra eco unpack "$tmp_dir/package.tdx" -C "$tmp_dir/unpacked"
-go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"
 ```
 
 Use `--check` for dry-run artifact validation. Use build modes only when you intend to create or
 refresh local artifacts. `workspace run --artifacts=auto` does the same refresh for the selected
 workspace member before execution. For `eco pack`, the default without `--project` writes only the
-manifest into the Todex archive; use `--project` for a source-bearing project bundle that passes
-`validate-eco-unpack`. `.todex` remains accepted as a compatibility alias for local package paths.
+manifest into the Todex archive; use `--project` for a source-bearing project bundle. `.todex` remains accepted as a compatibility alias for local package paths.
 
 ## Diagnostics And Reports
 
@@ -166,14 +160,8 @@ manifest into the Todex archive; use `--project` for a source-bearing project bu
 JSON diagnostics use stable fields for tooling: `code`, `message`, `file`, `line`, `column`,
 `severity`, and optional `hint`.
 
-Validated diagnostic JSON is a single object. To test the separate Go report validator, use:
-
-```sh
-go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
-```
-
-The validator accepts severities `error`, `warning`, `info`, and `hint`, and it requires `file`,
-`line`, and `column` to appear together when a source position is present.
+Diagnostic JSON is a single object. The severities are `error`, `warning`, `info`, and `hint`.
+`file`, `line`, and `column` appear together when a source position is present.
 
 TOON is opt-in for selected structured reports. JSON remains the default and canonical format, while
 `--report-format=both` writes a `.toon` mirror beside the JSON path when that command supports it.
@@ -191,14 +179,12 @@ The Wave-A docs closure cites:
 
 ## Release-Maintainer Commands
 
-These repository checks include Go reference tests. They are separate from `./tetra test`.
+These repository checks are separate from `./tetra test`.
 
 ```sh
-bash scripts/ci/test.sh
-bash scripts/ci/test-all.sh --quick
-bash scripts/ci/test-all.sh --full --keep-going
-bash scripts/ci/test-all.sh --stabilization --keep-going
-bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/fuzz-nightly-smoke
+bash scripts/dev/verify run --affected
+bash scripts/dev/verify run group:quick
+bash scripts/release/gate.sh
 ```
 
 Final release proof must use the release checklist and gate for the active line, not this

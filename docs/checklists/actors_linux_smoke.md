@@ -1,5 +1,8 @@
 # Actors Linux Smoke Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 > **Deprecated:** use `docs/checklists/actors_platform_smoke.md` (this file is kept for historical
 reference).
 

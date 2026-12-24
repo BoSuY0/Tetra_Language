@@ -1,5 +1,8 @@
 # Surface Widget To Block/Morph Migration
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Surface migration evidence is experimental under `ui.surface-block-system`.
 The P32 contract uses schema `tetra.surface.migration-report.v1` and level
 `surface-widget-block-migration-v1`. The supported deterministic path is

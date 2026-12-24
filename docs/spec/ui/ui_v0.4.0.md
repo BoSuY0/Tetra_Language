@@ -1,5 +1,8 @@
 # UI v0.4.0 Surface
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: current `v0.4.0` metadata UI surface with separately gated post-v0.4 browser-backed Web UI
 and Linux-x64 native runtime smoke paths. This does not claim GTK/Qt/OS widget backends,
 macOS/Windows native UI runtimes, or platform accessibility integration.
@@ -93,7 +96,7 @@ evidence. The JSON sidecar also includes a deterministic `widgets` array for eac
 widgets record hydrated display values plus style/accessibility metadata, and event widgets record
 the action-to-command dispatch entrypoint. It is a production artifact contract and smoke target for
 the native shell preview, not a full platform widget toolkit. Validate native shell JSON traces with
-`go run ./tools/cmd/validate-native-ui-smoke --report <output>.ui.shell.json`. The validator
+`validate-native-ui-smoke --report <output>.ui.shell.json`. The validator
 requires `tetra.ui.native-shell.v1`, `tetra.ui.v0.4.0`, native shell command-dispatch runtime
 identity, state/view evidence, event operation traces, post-dispatch bindings, and both
 binding/action widgets.
@@ -111,12 +114,6 @@ records:
 - ordered repeated events with before/after state maps and widget updates;
 - negative invalid widget, malformed metadata, unsupported event, and command failure cases;
 - runtime lifecycle close.
-
-Validate the production native runtime report with:
-
-```sh
-go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
-```
 
 The native runtime validator rejects metadata-only, web-only, native-shell sidecar-only,
 fake/mock/placeholder, missing event execution, and missing state transition evidence. macOS/Windows
@@ -164,7 +161,7 @@ evidence paths only as provenance.
 
 ### Native Shell Trace Validator
 
-- Value: `go run ./tools/cmd/validate-native-ui-smoke`.
+- Value: `validate-native-ui-smoke`.
 - Required flag: `--report <output>.ui.shell.json`.
 
 ### Native Linux-x64 Runtime Report
@@ -173,7 +170,7 @@ evidence paths only as provenance.
 
 ### Native Linux-x64 Runtime Validator
 
-- Value: `go run ./tools/cmd/repo validate-native-ui-runtime`.
+- Value: `validate-native-ui-runtime`.
 - Required flag: `--report reports/v0.4.0/native-ui-linux-x64.json`.
 
 ### Native Linux-x64 Runtime Schema

@@ -16,32 +16,8 @@ Enforcement failures use `TETRA4100`.
 
 ## Validation
 
-Use the release validator when checking a complete bundle:
-
-```sh
-go run ./tools/cmd/repo validate-ram-contract-release --report-dir reports/ram-contract-release
-```
-
 The Linux-x64 release gate's machine-readable contract lives at
 `scripts/release/post_v0_4/contracts/ram-contract-linux-x64.json`.
-
-Use the individual validators for focused iteration:
-
-```sh
-go run ./tools/cmd/repo validate-ram-contract-report --report \
-  reports/ram-contract-release/ram-contract-report.json
-go run ./tools/cmd/repo validate-memory-grade-report --report \
-  reports/ram-contract-release/memory-grade-report.json
-go run ./tools/cmd/repo validate-proof-store-summary --report \
-  reports/ram-contract-release/proof-store-summary.json
-go run ./tools/cmd/repo validate-validation-pipeline-coverage --report \
-  reports/ram-contract-release/validation-pipeline-coverage.json
-go run ./tools/cmd/repo validate-heap-blockers --report reports/ram-contract-release/heap-blockers.json
-go run ./tools/cmd/repo validate-copy-blockers --report reports/ram-contract-release/copy-blockers.json
-go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle --report \
-  reports/ram-contract-release/fuzz/ram-contract-fuzz-oracle.json --artifact-dir \
-  reports/ram-contract-release
-```
 
 ## Nonclaims
 

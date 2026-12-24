@@ -2,7 +2,7 @@
 
 This page describes the older layout. For the current source tree, use
 [Getting started](start/getting_started.md). The native build, tests and compiler
-rebuild run without Go on Linux x86-64.
+rebuild run offline on Linux x86-64.
 
 ## Bootstrap
 
@@ -54,7 +54,6 @@ For a compact command reference, see `docs/user/cli_cheatsheet.md`.
 For repository-level confidence, use:
 
 ```sh
-bash scripts/ci/test-all.sh --full --keep-going
 bash scripts/dev/verify run documentation
 ```
 

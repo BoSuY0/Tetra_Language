@@ -53,7 +53,6 @@ The validator rejects:
 Primary CLI:
 
 ```text
-go run ./tools/cmd/validate-surface-macos-target --report
 reports/surface-prod/P18-macos-target/macos-surface-boundary.json
 ```
 

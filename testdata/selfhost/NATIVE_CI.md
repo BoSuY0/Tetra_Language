@@ -27,8 +27,7 @@ files from the same trusted revision. On any interrupted run, keep the old direc
 start from another clean path with empty caches and use a fresh work directory.
 Do not promote a compiler built from a failed check.
 
-No Go, Node or Python installation, package download, external network or Go result
-cache is needed. The checkout may omit every Go source, module and workspace file.
+No Node or Python installation, package download or external network is needed.
 Commands create their caches in the checkout, so it must be writable; a throwaway
 overlay over a read-only tree is enough. The host must provide:
 
@@ -50,7 +49,7 @@ namespace sandbox. No debugging port is opened. The desktop programs draw into a
 Wayland compositor in `studio_window.t4`, which also sends keys and owns the clipboard.
 Use a local filesystem that permits executable files, locks,
 rename and sync. Keep loopback available when isolating the network. The regular
-bootstrap can build a bundled launcher from the verified seed without Go. Its
+bootstrap can build a bundled launcher from the verified seed. Its
 separate `--self-host-check` integration tests need additional host tools.
 
 ## Required results
@@ -59,8 +58,8 @@ The runner builds the [test core](../../tools/native_verify/README.md) with the 
 test and starts the groups `native-ci` and `source` without any earlier pass. The rows are in
 [tests.entries](../../tools/native_verify/tests.entries). The core compares the ordered PASS
 records and the names of all source tests with these rows. Abnormal termination, a timeout, a
-missing or repeated record, an unexpected test name and an unfinished coverage review all fail
-the gate. `scripts/dev/verify run group:core` tests the core itself with damaged tests. Look for
+missing or repeated record and an unexpected test name all fail the gate. `scripts/dev/verify run
+group:core` tests the core itself with damaged tests. Look for
 the final `PASS native Linux x64 CI` and exit status zero. An individual PASS line is
 insufficient.
 
@@ -100,7 +99,6 @@ insufficient.
 | native_services | TLS 1.3 peers, an HTTP session and an HTTPS service |
 | native_reference | Recorded public actions and assertions of the legacy tests |
 | native_corpus | 6,093 three-way checks, 183 extra JSON cases and 6,093 clean builds |
-| native_coverage | Versioned source, outcome, assertion location and native evidence checks |
 
 The workspace and package suites use a verified, byte-identical compiler copy in
 the private directory. This isolates the compiler from undeclared library roots.
@@ -122,44 +120,6 @@ that the reference reads are refused: a bare quote inside a quoted string, a sig
 array count and values on the line of a table header. Object keys match exactly, while the
 reference also accepts another letter case.
 
-## Coverage ledger
-
-`coverage.entries` starts with `tetra.coverage.v1`. F/H identify source and SHA-256.
-D is its declaration range. T names the parent; N adds a nested suffix. Both carry
-three historical outcomes (combined, clean main, candidate; p/f/s/- for pass, fail,
-skip or absent), followed by a proof ID or ?. A records line, byte column and call
-for a potential assertion or helper. These sites are ordered within a declaration.
-Nested results share the enclosing site's inventory. Sites are leads for review, not
-proof that a dynamic assertion ran. Z counts declarations, children, sites, repeated
-names and proof IDs. A name alone is never a key.
-
-K retains the old classification: U unmapped, L literal only, I internal or API,
-T tooling, S semantic, B lifetime, J diagnostic pair, O other. No classification
-waives a test. S/P/L/O proof numbers index the semantic, project, lifetime and
-ownership books respectively, starting at one. Named roles refer to `review.entries`
-and its documented command cases. A question mark refers to the reference books below.
-The suite checks uniqueness, declaration identity, book pins, suite procedure names and
-the revision of each source file. It fails on a missing, stale or duplicate decision and
-on any unresolved row. Never infer coverage from a matching literal, a passing historical
-result or a label such as internal.
-
-For maintenance only, use a read-only reference checkout, the archived test map and
-three-run inventory, and the matching historical source tree for removed declarations.
-Set MAP, INVENTORY and HISTORY to their absolute paths. Use a fresh private directory.
-
-```sh
-out=$(mktemp -d ../review-XXXXXXXX)
-git ls-files -- '*_test.go' > "$out/files"
-./t build -I . -I tetra-compiler -I testdata/selfhost -o "$out/index" \
-    testdata/selfhost/native_inventory.t4
-"$out/index" ./t "$out" "$MAP" "$INVENTORY" "$out/files" "$HISTORY" > "$out/coverage.entries"
-```
-
-Compare the ledger and `inventory/{projects,studio}.entries` in that directory to
-the reviewed files. Reconcile every difference with source assertions and rerun the
-affected suite before updating pins. The ordinary gate does not use these inputs
-or execute the inventory generator.
-
 ## Reference books
 
 `reference/index.entries` lists the shards with their tests, checks and SHA-256. A shard
@@ -171,18 +131,18 @@ read results. An assertion compares observations of this run with a constant, or
 each other. A changed observation fails the test. No book holds expected output that was
 copied from the native compiler. Each test ends with its decisions:
 
-- N: replayed. Notes (`~`) mark assertions about private Go values, which have no credit.
+- N: replayed. Notes (`~`) mark assertions about private values of the reference compiler, which
+  have no credit.
 - W: one decision for the whole test, either a port (`ported: suite case`) or an exclusion
   (`reviewed: reason`). A port must name an existing case.
-- E: the test only inspects a private Go value; the first note names its symbol and lines.
+- E: the test only inspects such a private value; the first note names its symbol and lines.
 - L: the test has no assertion about an observation.
 
 A test that never runs a native program or reads a repository file has no native evidence.
 It needs a reviewed reason. `reference/differences.entries` is the reviewed table. A row
 names a reference assertion, the native result and one proof: `!run` builds the accepted
 program at -O0 and -O3 and compares both executions, `!refused` requires a refusal of the
-same source, and `!none` marks a difference in wording or in a private report. `wording.entries`
-pairs a fragment of a reference diagnostic with the native text of the same error. The
+same source, and `!none` marks a difference in wording or in a private report. The
 decisions behind these reasons are in [the migration record](../../tetra-compiler/MIGRATION.md).
 
 `obligations.entries` holds the ports. The comment in `native_obligations.t4` defines its
@@ -190,50 +150,11 @@ rows. An `@` row names the covered reference test. `scheduler.object` is an obje
 the reference compiler (SHA-256 `73b98abeb397d17c4d4ff30998fa61e4ba843a6a4b5967938c6a3871e4e140d5`).
 The native linker must accept it.
 
-The books change only in maintenance. `reference_eval.t4` interprets legacy test source as
-data. It never runs Go. It maps public helper calls to compiler commands and refuses to
-continue on an unknown construct. Build the tools with the include flags of the runner:
-
-```sh
-books=testdata/selfhost/reference
-"$out/reference_eval" ./t "$out/work" DIR "$out/raw/FILE.entries" FILE \
-    $books/wording.entries - $books/differences.entries
-"$out/reference_books" ./t "$out/pack" "$out/raw" "$out/reference"
-```
-
-Evaluate in a disposable overlay of the checkout, because commands leave caches there.
-DIR is a package directory and FILE one of its test files; the raw name replaces each
-slash of the path with an underscore. If the ledger lists a second revision of a file, put
-the first eight digits of its digest before `.entries`. Read every FAIL, OPEN and VACANT
-row of the output. Fix the compiler, port the test or review the difference before packing.
-
-`reference_audit.t4` checks the exclusions against the reference sources. It follows each
-excluded test through the helpers of its package. A test is a lead if it runs a command, starts
-a program, names the command, calls the build API or holds a Tetra program. Each lead needs one
-of two proofs:
-
-- No import path leads from `cli/cmd/tetra` to its package, it does not reach the command or the
-  build API, and its decision in the book is reviewed.
-- A rule in `exclusions.entries` covers it. The rule names the native tests that show the public
-  result, or states why there is no result. It can also name a symbol that no source below `cli/`
-  may use, or quote the source that settles the question. The comment in the tool defines the rows.
-
-A missing decision, an unused or repeated rule, an unknown native test, a changed quotation or a
-used symbol fails the audit. Run it after packing. Tests of code that has left this repository
-exist only in the history, so the audit reads the Go sources of the revision that holds every
-reference test. Lay the same sources over the checkout to evaluate such a file. The books also
-hold nine tests that exist only in the main revision of the ledger, so the audit reads their
-packages from that revision:
-
-```sh
-go="$out/go"; old="$out/main"; mkdir "$go" "$old"
-git archive 3796ca713 | tar -x -C "$go" --wildcards '*.go'
-git archive 0d34d6733 tools/internal/repocmd/validate-doctor tools/internal/verify/native \
-    tools/internal/repocmd/validate-test-report tools/scriptstest/workflows | tar -x -C "$old"
-(cd "$go" && find . -name '*.go' -printf '%P\n') > "$out/files"
-(cd "$old" && find tools -name '*.go') > "$out/main.files"
-"$out/reference_audit" "$PWD" "$go" "$out/files" "$old" "$out/main.files"
-```
+The books are finished. The reference compiler and its tests were written in Go and have left this
+repository, so no new book can be recorded; the last revision with them is `5c8c34e18`. Test names
+that end in `_test.go` say where an input came from. When the language changes on purpose, port the
+affected test to a suite or a case book, change its decision in the book, and update the digest and
+the counts in `reference/index.entries`.
 
 `browser_host.entries` holds the contract scripts of the page host. The host is the script
 that a Web build of a Surface program writes. `native_studio` runs each script in a real page,
@@ -251,7 +172,7 @@ entries. The runner never executes arbitrary extracted programs. It checks failu
 and inspects successful ELF or Wasm output. Bare and project-cache checks must
 match the clean exit code, stdout and stderr. The 183 CLI diagnostic literals
 also run with JSON in all three modes. A literal is evidence for that input only. It does not
-reproduce a surrounding Go test's generated files or assertions. For example, a
+reproduce the generated files of the surrounding reference test or assertions. For example, a
 missing companion module may trigger an import error before an ownership check.
 
 The lifetime suite also reconstructs 79 complete CLI tests. Each case label names
@@ -282,7 +203,7 @@ the shared island factory where the source expression requires it.
 `native_semantics` requires all 55 positive programs to check and all 363
 negatives to fail for the stated reason. It compares exit status, stdout
 and stderr across clean, bare, project and explicit directory checks. It does not run
-the programs or claim to test Go lowering objects. Cache parity alone does
+the programs. Cache parity alone does
 not satisfy a diagnostic assertion. For the three independent setup errors documented
 in [n44c](../../tetra-compiler/MIGRATION.md), require the original program's exact earlier
 error, the reference assertion on a valid setup and a passing control. The mixed pointer
@@ -299,14 +220,7 @@ unchanged caller. Compare clean and warm executable bytes and exit codes. A
 shifted ordinal must still call the correct function. Private targets, arity,
 effect, result type and producer errors must keep the same diagnostics.
 
-The native tests use public compiler behavior. They do not claim equivalence to Go
-AST or IR objects, Go package layout, replay internals, all release evidence,
-other browsers, other GPU drivers or a remote deployment. The native compiler emits
-PE for islands and can build the Surface example with its default allocator. The
-old missing-adapter and allocator refusals belong to the reference implementation.
-The current Island specification contains no executable example fences. The native
-suite exercises the repository's runnable Island examples instead. Native formatting
-checks token preservation on rewrite and idempotence, not Go AST equivalence.
-
-Keep the [legacy CI](../../scripts/ci/README.md) and the separate bootstrap result
-visible. This gate does not turn either of them into a pass.
+The native tests use public compiler behavior. They do not cover other browsers, other GPU
+drivers or a remote deployment. The current Island specification contains no executable example
+fences. The native suite exercises the repository's runnable Island examples instead. Native
+formatting checks token preservation on rewrite and idempotence.

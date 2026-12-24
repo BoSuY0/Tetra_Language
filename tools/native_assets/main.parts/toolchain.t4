@@ -2,7 +2,7 @@ module main
 
 const RUNTIME: String = "tetra-compiler/runtime/"
 const HEAP_PARTS: String = "tetra-compiler/runtime/heap.parts/"
-const PREFIX: String = "cli/internal/cmd/scaffold/templates/"
+const PREFIX: String = "assets/templates/"
 
 func include(id: Int) -> wire.View
 uses io:
@@ -88,7 +88,7 @@ uses io:
         require(end > 0, "invalid web asset declaration")
         let path = paths.slice(data, at, at + end)
         if files.ends(path, ".js") || files.ends(path, ".wasm"):
-            require(lines.prefix(path, "compiler/codegen/backend/wasm32_web/") ||
+            require(lines.prefix(path, "assets/web/") ||
                 lines.prefix(path, "packages/tetra-surface/web/"), "unexpected web asset root")
             include(str.intern(path))
             found += 1
@@ -111,11 +111,11 @@ uses io:
     derived[str.literal(TOOL)] = true
     index_file(LIB, library, clean)
     index_file(STD, standard, clean)
-    asset("cli/internal/cmd/smoke.list")
-    asset("compiler/driver/feature_catalog.json")
-    asset("compiler/frontend/formats/catalog.json")
-    asset("compiler/frontend/module/interpolation.t4")
-    asset("compiler/codegen/cpuraster/runtime.h")
+    asset("assets/compiler/smoke.list")
+    asset("assets/compiler/features.json")
+    asset("assets/compiler/formats.json")
+    asset("assets/compiler/interpolation.t4")
+    asset("assets/compiler/cpuraster.h")
     asset("scripts/tools/wasi_run_module.mjs")
     asset("runtime/selfhost/privacy_token_linux_x64.tetra")
     asset("runtime/selfhost/fault_linux_x64.tetra")

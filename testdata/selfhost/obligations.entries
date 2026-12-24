@@ -867,20 +867,20 @@ x out
 
 = Capsule graphs report the exact broken relation
 @ cli/internal/cmd/eco_wave10_test.go TestEcoCapsuleFixtureMatrix
-$ tetra eco verify --target linux-x64 @/cli/internal/cmd/testdata/eco_capsules/matrix/valid/Tetra.capsule @/cli/internal/cmd/testdata/eco_capsules/matrix/valid/Core.capsule
-$ tetra eco verify --target linux-x64 @/cli/internal/cmd/testdata/eco_capsules/matrix/missing_dependency/Tetra.capsule
+$ tetra eco verify --target linux-x64 @/testdata/eco_capsules/matrix/valid/Tetra.capsule @/testdata/eco_capsules/matrix/valid/Core.capsule
+$ tetra eco verify --target linux-x64 @/testdata/eco_capsules/matrix/missing_dependency/Tetra.capsule
 ? 1
 ! missing dependency tetra://fixture/missing
-$ tetra eco verify @/cli/internal/cmd/testdata/eco_capsules/matrix/malformed/Tetra.capsule
+$ tetra eco verify @/testdata/eco_capsules/matrix/malformed/Tetra.capsule
 ? 1
 ! expected quoted string
-$ tetra eco verify @/cli/internal/cmd/testdata/eco_capsules/matrix/unsupported_target/Tetra.capsule
+$ tetra eco verify @/testdata/eco_capsules/matrix/unsupported_target/Tetra.capsule
 ? 1
 ! unsupported target plan9-x64
-$ tetra eco verify --target linux-x64 @/cli/internal/cmd/testdata/eco_capsules/matrix/duplicate_dependency/Tetra.capsule @/cli/internal/cmd/testdata/eco_capsules/matrix/duplicate_dependency/Core.capsule
+$ tetra eco verify --target linux-x64 @/testdata/eco_capsules/matrix/duplicate_dependency/Tetra.capsule @/testdata/eco_capsules/matrix/duplicate_dependency/Core.capsule
 ? 1
 ! duplicate dependency tetra://fixture/core 0.1.0
-$ tetra eco verify --target linux-x64 @/cli/internal/cmd/testdata/eco_capsules/matrix/permission_mismatch/Tetra.capsule @/cli/internal/cmd/testdata/eco_capsules/matrix/permission_mismatch/Core.capsule
+$ tetra eco verify --target linux-x64 @/testdata/eco_capsules/matrix/permission_mismatch/Tetra.capsule @/testdata/eco_capsules/matrix/permission_mismatch/Core.capsule
 ? 1
 ! missing required permission mmio for dependency tetra://fixture/core
 
@@ -5112,7 +5112,7 @@ x app
 = Font text is shaped and rastered
 @ compiler/driver/compiler_surface_runtime_test.go TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64
 @ compiler/driver/compiler_surface_runtime_test.go TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
-p font.ttf @/compiler/testdata/surface2/fonts/NotoSansTest-Regular.ttf
+p font.ttf @/testdata/surface2/fonts/NotoSansTest-Regular.ttf
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
 : text.t4
 + module text
@@ -5309,7 +5309,7 @@ $ ./image_dump app
 
 = Text falls back to the first complete font
 @ compiler/driver/compiler_surface_runtime_test.go TestSurfaceV2SelectsFirstCompleteFallbackFontLinuxX64
-p font.ttf @/compiler/testdata/surface2/fonts/NotoSansTest-Regular.ttf
+p font.ttf @/testdata/surface2/fonts/NotoSansTest-Regular.ttf
 p first.ttf font.ttf
 ~ first.ttf|\x02\x00\x20\x0e\x71|\x02\x00\x20\x0e\x70
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
@@ -5390,7 +5390,7 @@ $ ./image_dump app
 
 = A malformed font cannot leave the text service
 @ compiler/driver/compiler_surface_runtime_test.go TestSurfaceV2FreeTypeMalformedCmapIsContainedLinuxX64
-p font.ttf @/compiler/testdata/surface2/fonts/NotoSansTest-Regular.ttf
+p font.ttf @/testdata/surface2/fonts/NotoSansTest-Regular.ttf
 ~ font.ttf|\x04\x00\x28|\x04\x00\x01
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
 : malformed.t4
@@ -7121,7 +7121,7 @@ m plain app
 r app.alloc.json
 = A fragment shader renders the exact reference pixels on the CPU
 @ cli/internal/cmd/build/shader_test.go TestShaderFragmentMaterializers
-p backdrop_input.h @/cli/internal/cmd/build/testdata/shader/backdrop_input.h
+p backdrop_input.h @/testdata/shader/backdrop_input.h
 : check.c
 + #include <math.h>
 + #define tetra_shader_entry_backdrop emitted_backdrop
@@ -7217,39 +7217,39 @@ p backdrop_input.h @/cli/internal/cmd/build/testdata/shader/backdrop_input.h
 +     }
 +     return 0;
 + }
-$ tetra build --emit=spirv --shader-entry=backdrop -o backdrop_one.spv @/cli/internal/cmd/build/testdata/shader/backdrop.tetra
-$ tetra build --emit=spirv --shader-entry=backdrop -o backdrop_two.spv @/cli/internal/cmd/build/testdata/shader/backdrop.tetra
+$ tetra build --emit=spirv --shader-entry=backdrop -o backdrop_one.spv @/testdata/shader/backdrop.tetra
+$ tetra build --emit=spirv --shader-entry=backdrop -o backdrop_two.spv @/testdata/shader/backdrop.tetra
 m backdrop_one.spv backdrop_two.spv
 $ /usr/bin/spirv-val --target-env vulkan1.1 backdrop_one.spv
-$ tetra build --emit=shader-obj --shader-entry=backdrop -o backdrop.o @/cli/internal/cmd/build/testdata/shader/backdrop.tetra
-$ tetra build --emit=shader-c --shader-entry=backdrop -o backdrop.c @/cli/internal/cmd/build/testdata/shader/backdrop.tetra
+$ tetra build --emit=shader-obj --shader-entry=backdrop -o backdrop.o @/testdata/shader/backdrop.tetra
+$ tetra build --emit=shader-c --shader-entry=backdrop -o backdrop.c @/testdata/shader/backdrop.tetra
 & PATH=/usr/bin
 & TMPDIR={dir}
 $ /usr/bin/cc -std=c11 -O2 -ffp-contract=off check.c backdrop.o -o check -lm
 $ ./check
-$ tetra build --emit=spirv --shader-entry=fullscreen -o fullscreen_one.spv @/cli/internal/cmd/build/testdata/shader/fullscreen.tetra
-$ tetra build --emit=spirv --shader-entry=fullscreen -o fullscreen_two.spv @/cli/internal/cmd/build/testdata/shader/fullscreen.tetra
+$ tetra build --emit=spirv --shader-entry=fullscreen -o fullscreen_one.spv @/testdata/shader/fullscreen.tetra
+$ tetra build --emit=spirv --shader-entry=fullscreen -o fullscreen_two.spv @/testdata/shader/fullscreen.tetra
 m fullscreen_one.spv fullscreen_two.spv
 $ /usr/bin/spirv-val --target-env vulkan1.1 fullscreen_one.spv
 
 = Vertex and compute shaders keep their results on the CPU
 @ cli/internal/cmd/build/shader_test.go TestShaderVertexAndComputeMaterializers
-p stages_cpu.c @/cli/internal/cmd/build/testdata/shader/stages_cpu.c
-$ tetra build --emit=spirv --shader-entry=frame -o frame_one.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
-$ tetra build --emit=spirv --shader-entry=frame -o frame_two.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
+p stages_cpu.c @/testdata/shader/stages_cpu.c
+$ tetra build --emit=spirv --shader-entry=frame -o frame_one.spv @/testdata/shader/stages.tetra
+$ tetra build --emit=spirv --shader-entry=frame -o frame_two.spv @/testdata/shader/stages.tetra
 m frame_one.spv frame_two.spv
 $ /usr/bin/spirv-val --target-env vulkan1.1 frame_one.spv
-$ tetra build --emit=shader-c --shader-entry=frame -o frame.c @/cli/internal/cmd/build/testdata/shader/stages.tetra
-$ tetra build --emit=spirv --shader-entry=process -o process_one.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
-$ tetra build --emit=spirv --shader-entry=process -o process_two.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=shader-c --shader-entry=frame -o frame.c @/testdata/shader/stages.tetra
+$ tetra build --emit=spirv --shader-entry=process -o process_one.spv @/testdata/shader/stages.tetra
+$ tetra build --emit=spirv --shader-entry=process -o process_two.spv @/testdata/shader/stages.tetra
 m process_one.spv process_two.spv
 $ /usr/bin/spirv-val --target-env vulkan1.1 process_one.spv
-$ tetra build --emit=shader-c --shader-entry=process -o process.c @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=shader-c --shader-entry=process -o process.c @/testdata/shader/stages.tetra
 & PATH=/usr/bin
 & TMPDIR={dir}
 $ /usr/bin/cc -std=c11 -O2 -ffp-contract=off stages_cpu.c -o stages -lm
 $ ./stages
-$ tetra build --emit=spirv -o rejected.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=spirv -o rejected.spv @/testdata/shader/stages.tetra
 ? 1
 ! --shader-entry is required
 x rejected.spv
@@ -7358,27 +7358,27 @@ $ ./channel
 @ compiler/tests/ffi/system_link_test.go TestSystemLinkerCallsCAndReadsExternalData
 & PATH=/usr/bin
 & TMPDIR={dir}
-$ /usr/bin/cc -fPIC -c @/compiler/testdata/ffi/system_link.c -o probe.o
+$ /usr/bin/cc -fPIC -c @/testdata/ffi/system_link.c -o probe.o
 & PATH=/usr/bin
 & TMPDIR={dir}
 $ /usr/bin/ar rcs libprobe.a probe.o
-p link.ld @/compiler/testdata/ffi/native_section.ld
+p link.ld @/testdata/ffi/native_section.ld
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
 & PATH=/usr/bin
 & TMPDIR={dir}
-$ tetra build --no-incremental --link-obj=probe.o -o cc.exe @/compiler/testdata/ffi/system_link.tetra
+$ tetra build --no-incremental --link-obj=probe.o -o cc.exe @/testdata/ffi/system_link.tetra
 $ ./cc.exe
 $ ./image_dump cc.exe
 - .probe
 & PATH=/usr/bin
 & TMPDIR={dir}
-$ tetra build --no-incremental --linker=lld -l probe -L . -o lld.exe @/compiler/testdata/ffi/system_link.tetra
+$ tetra build --no-incremental --linker=lld -l probe -L . -o lld.exe @/testdata/ffi/system_link.tetra
 $ ./lld.exe
 $ ./image_dump lld.exe
 - .probe
 & PATH=/usr/bin
 & TMPDIR={dir}
-$ tetra build --no-incremental --linker=ld --link-obj=probe.o --linker-script=link.ld -o ld.exe @/compiler/testdata/ffi/system_link.tetra
+$ tetra build --no-incremental --linker=ld --link-obj=probe.o --linker-script=link.ld -o ld.exe @/testdata/ffi/system_link.tetra
 $ ./ld.exe
 $ ./image_dump ld.exe
 > .probe
@@ -7935,7 +7935,7 @@ u cache hit (-O3 PGO)
 @ compiler/driver/materialize/scalar_test.go TestTodexExecutesPortableGeometry
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o web_run @/testdata/selfhost/web_run.t4
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
-p geometry.t4 @/compiler/driver/materialize/testdata/geometry.t4
+p geometry.t4 @/testdata/materialize/geometry.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -I @/packages/tetra-surface -o app.tdx geometry.t4
 & XDG_CACHE_HOME={dir}/cache
@@ -7978,7 +7978,7 @@ m app.tdx again.tdx
 @ compiler/driver/materialize/scalar_test.go TestTodexExecutesOwnedBuffers
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o web_run @/testdata/selfhost/web_run.t4
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
-p buffers.t4 @/compiler/driver/materialize/testdata/buffers.t4
+p buffers.t4 @/testdata/materialize/buffers.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -I @/packages/tetra-surface -o app.tdx buffers.t4
 & XDG_CACHE_HOME={dir}/cache
@@ -8018,7 +8018,7 @@ $ tetra run --sandbox=on app.tdx
 m app.tdx again.tdx
 
 = A portable program receives only the grants that it declares
-p buffers.t4 @/compiler/driver/materialize/testdata/buffers.t4
+p buffers.t4 @/testdata/materialize/buffers.t4
 : quiet.t4
 + func half(x: f64) -> f64:
 +     return x * 0.5
@@ -9904,8 +9904,8 @@ $ ./inventory-test
 
 = A signed window bundle runs in the page host without change
 @ compiler/codegen/backend/wasm32_web/surface_todex_test.go TestSurfaceWindowTodexRoundTrip
-p window/Capsule.t4 @/compiler/driver/materialize/testdata/surface_window/Capsule.t4
-p window/main.t4 @/compiler/driver/materialize/testdata/surface_window/main.t4
+p window/Capsule.t4 @/testdata/materialize/surface_window/Capsule.t4
+p window/main.t4 @/testdata/materialize/surface_window/main.t4
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o web_run @/testdata/selfhost/web_run.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -o window.tdx window
@@ -9920,7 +9920,7 @@ $ ./web_run window
 
 = A lock with another graph digest is refused
 @ cli/internal/cmd/eco_wave10_test.go TestEcoLockFixtureRejectsGraphHashMismatch
-p tetra.lock.json @/cli/internal/cmd/testdata/eco_capsules/matrix/lock_mismatch/tetra.lock.json
+p tetra.lock.json @/testdata/eco_capsules/matrix/lock_mismatch/tetra.lock.json
 $ tetra eco trust snapshot --lock tetra.lock.json --store vault -o trust.json
 ? 1
 ! lock graph_sha256 mismatch
@@ -10790,15 +10790,15 @@ $ ./records addends records_win.o
 & TMPDIR={dir}
 $ /usr/bin/cc -B/usr/bin -O2 -Wl,-z,noexecstack -DTETRA_TEST_WIN64=1 -o records_pe client.c records_win.o
 $ ./records_pe
-$ tetra build --no-incremental --emit obj -o values.o @/compiler/testdata/ffi/abi_values.tetra
+$ tetra build --no-incremental --emit obj -o values.o @/testdata/ffi/abi_values.tetra
 & TMPDIR={dir}
-$ /usr/bin/cc -B/usr/bin -O2 -Wl,-z,noexecstack -o values_elf @/compiler/testdata/ffi/abi_values.c values.o
+$ /usr/bin/cc -B/usr/bin -O2 -Wl,-z,noexecstack -o values_elf @/testdata/ffi/abi_values.c values.o
 $ ./values_elf
-$ tetra build --no-incremental --emit obj --target windows-x64 -o values.obj @/compiler/testdata/ffi/abi_values.tetra
+$ tetra build --no-incremental --emit obj --target windows-x64 -o values.obj @/testdata/ffi/abi_values.tetra
 $ /usr/bin/objcopy -I pe-x86-64 -O elf64-x86-64 values.obj values_win.o
 $ ./records addends values_win.o
 & TMPDIR={dir}
-$ /usr/bin/clang -B/usr/bin -O2 -Wl,-z,noexecstack -DTETRA_TEST_WIN64=1 -o values_pe @/compiler/testdata/ffi/abi_values.c values_win.o
+$ /usr/bin/clang -B/usr/bin -O2 -Wl,-z,noexecstack -DTETRA_TEST_WIN64=1 -o values_pe @/testdata/ffi/abi_values.c values_win.o
 $ ./values_pe
 
 = Linker options that a build cannot trust are refused
@@ -16336,15 +16336,15 @@ $ tetra check --diagnostics=json h.t4
 ! "line": 2,
 ! "column": 12,
 ! "severity": "error"
-$ tetra check @/compiler/frontend/syntax/testdata/lexer/crashers/invalid_utf8.tetra
+$ tetra check @/testdata/lexer/crashers/invalid_utf8.tetra
 ? 1
-$ tetra check @/compiler/frontend/syntax/testdata/lexer/crashers/long_line.tetra
+$ tetra check @/testdata/lexer/crashers/long_line.tetra
 ? 1
-$ tetra check @/compiler/frontend/syntax/testdata/lexer/crashers/mixed_whitespace.tetra
+$ tetra check @/testdata/lexer/crashers/mixed_whitespace.tetra
 ? 1
-$ tetra check @/compiler/frontend/syntax/testdata/lexer/crashers/unsupported_escape.tetra
+$ tetra check @/testdata/lexer/crashers/unsupported_escape.tetra
 ? 1
-$ tetra check @/compiler/frontend/syntax/testdata/lexer/crashers/unterminated_string.tetra
+$ tetra check @/testdata/lexer/crashers/unterminated_string.tetra
 ? 1
 
 = Comments, line endings and Unicode keep source positions
@@ -16432,7 +16432,7 @@ $ tetra run main.t4
 @ compiler/tests/semantics/semantics_types_protocols_test.go TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries
 @ compiler/tests/frontend/format_test.go TestT4FormatRegistryDeclaresOfficialFamily
 $ tetra features --format=json
-} a09039940679461b25e1c49ba481dda153ecea1d376a5bb74ebdc46a61c612e6
+} 669c4111b2536b5694f6ab38a097f4852b12739dcd5727dbd31febb203373d81
 $ tetra features
 } 26ebd388c3fcf483a458b9ca0c4230078ae87f4a3cc8375ac5f85137a6ad3b42
 $ tetra formats --format=json
@@ -16770,7 +16770,7 @@ $ tetra surface dev --watch --source app/main.tetra --target=wasm32-web --out-di
 : package/asset.bin
 + before
 $ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out raw.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out raw.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
 r raw.json
 > "schema": "tetra.surface2.performance.raw.v2"
 > "schema": "tetra.surface2.performance.sampler.v1"
@@ -16793,22 +16793,22 @@ r raw.json
 > "unix_nano": 
 : kept.json
 + keep
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out kept.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out kept.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
 ? 1
 ! expected a new performance output
 r kept.json
 " keep\n
-$ tetra surface measure --executable missing --package package --build-manifest manifest.json --interval 5ms --out none.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable missing --package package --build-manifest manifest.json --interval 5ms --out none.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
 ? 1
 x none.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out changed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- change {dir}/package/asset.bin
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out changed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- change {dir}/package/asset.bin
 ? 1
 ! release package changed during measurement
 x changed.json
 r package/asset.bin
 " after
 ~ manifest.json|"binary_sha256": "|"binary_sha256": "0
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out build-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out build-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
 ? 1
 x build-out.json
 ~ manifest.json|"binary_sha256": "0|"binary_sha256": "
@@ -16882,10 +16882,10 @@ x trace-out.json
 $ /usr/bin/git hash-object -w target.txt
 $ /usr/bin/git update-index --add --cacheinfo 120000,01196353b62db727e6543e0ad042eeeff35365bd,alias
 $ /usr/bin/git checkout-index alias
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
 ? 1
 x folder/out.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/deep/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/deep/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
 ? 1
 x folder/deep
 : target.txt
@@ -16893,11 +16893,11 @@ x folder/deep
 $ /usr/bin/git hash-object -w target.txt
 $ /usr/bin/git update-index --add --cacheinfo 120000,7a0b7f0078361bdeeb90e0b1b96cd55a4c0d14d4,package/alias
 $ /usr/bin/git checkout-index package/alias
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
 ? 1
 ! package is too large or contains a link or special file
 x alias-out.json
-$ tetra surface measure --executable package/app --package package --out raw2.json --pair-id pair-1 --run-index 1 --workload-id studio-1280x800 --variant surface --phase startup --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800
+$ tetra surface measure --executable package/app --package package --out raw2.json --pair-id pair-1 --run-index 1 --workload-id studio-1280x800 --variant surface --phase startup --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800
 ? 2
 > --build-manifest
 x raw2.json
@@ -16996,7 +16996,7 @@ x ack-silent.json
 : package/asset.bin
 + before
 $ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out live.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out live.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 r live.json
 > "termination": "natural_exit"
 > "completed_steps": 5
@@ -17009,40 +17009,40 @@ r live.json
 > "completion": "presented"
 > "completion": "closed"
 > "generation": 3
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out early.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act early
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out early.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act early
 ? 1
 x early.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out sequence.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act sequence
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out sequence.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act sequence
 ? 1
 x sequence.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out completion.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act completion
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out completion.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act completion
 ? 1
 x completion.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unpresented.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unpresented
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unpresented.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unpresented
 ? 1
 x unpresented.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out zero.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act zero
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out zero.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act zero
 ? 1
 x zero.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out magic.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act magic
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out magic.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act magic
 ? 1
 x magic.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out version.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act version
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out version.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act version
 ? 1
 x version.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out reserved.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act reserved
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out reserved.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act reserved
 ? 1
 x reserved.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out generation.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act generation
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out generation.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act generation
 ? 1
 x generation.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out clock.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act clock
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out clock.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act clock
 ? 1
 x clock.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out driver.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act driver
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out driver.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act driver
 ? 1
 x driver.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unclosed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unclosed
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unclosed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unclosed
 ? 1
 x unclosed.json
 : open.json
@@ -17083,37 +17083,37 @@ $ tetra surface measure soak --report live.json --out soak.json
 ? 1
 ! soak validation requires a Surface phase=soak raw report
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited0.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited0.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited0.json|"value_sha256": "45fdaf06a76823338ac864b1c590621f70b34805c6d91db15401ab4d68f382b0|"value_sha256": "0000000000000000000000000000000000000000000000000000000000000000
 $ tetra surface measure soak --report edited0.json --out soak.json
 ? 1
 ! expected canonical serialized data
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited1.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited1.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited1.json|"completion": "closed"|"completion": "ready"
 $ tetra surface measure soak --report edited1.json --out soak.json
 ? 1
 ! expected canonical serialized data
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited2.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited2.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited2.json|"generation": 2|"generation": 9
 $ tetra surface measure soak --report edited2.json --out soak.json
 ? 1
 ! target receipt time or generation is out of order
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited3.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited3.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited3.json|"target_driver": "test-target-action-channel-v1"|"target_driver": "runner-action-channel-v1"
 $ tetra surface measure soak --report edited3.json --out soak.json
 ? 1
 ! invalid target driver
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited4.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited4.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited4.json|"value": "ctrl+p"|"value": "ctrl+shift+p"
 $ tetra surface measure soak --report edited4.json --out soak.json
 ? 1
 ! action trace does not match workload
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited5.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/compiler/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited5.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
 ~ edited5.json|"target_completed_steps": 5|"target_completed_steps": 4
 $ tetra surface measure soak --report edited5.json --out soak.json
 ? 1
@@ -18218,15 +18218,15 @@ x none
 
 = A shader entry selects one kernel of the module
 @ cli/internal/cmd/build/shader_test.go TestShaderBuildModes
-$ tetra build --emit=render-ir --shader-entry=frame -o frame.json @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=render-ir --shader-entry=frame -o frame.json @/testdata/shader/stages.tetra
 r frame.json
 > "Name": "frame"
 - "Name": "blur"
 } f76e277fb4a9b68997645210b9fc7c7fc8008def811cb303739242a717a1c8c3
-$ tetra build --emit=spirv --shader-entry=frame -o frame.spv @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=spirv --shader-entry=frame -o frame.spv @/testdata/shader/stages.tetra
 r frame.spv
 } 170d9f2adbc8416028501f709afbbc29f028671727bce6bc5fc2be3aabecd556
-$ tetra build --emit=render-ir --shader-entry=absent -o none @/cli/internal/cmd/build/testdata/shader/stages.tetra
+$ tetra build --emit=render-ir --shader-entry=absent -o none @/testdata/shader/stages.tetra
 ? 1
 ! missing shader entry
 x none
@@ -19094,8 +19094,8 @@ $ ./app
 
 = A signed window needs its grant, a desktop and its own output file
 @ compiler/driver/materialize/surface_test.go TestTodexSurfaceWindow
-p window/Capsule.t4 @/compiler/driver/materialize/testdata/surface_window/Capsule.t4
-p window/main.t4 @/compiler/driver/materialize/testdata/surface_window/main.t4
+p window/Capsule.t4 @/testdata/materialize/surface_window/Capsule.t4
+p window/main.t4 @/testdata/materialize/surface_window/main.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -o window.tdx window
 & XDG_CACHE_HOME={dir}/cache

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fixed assurance budgets: pr:2s, nightly:5m, release:30s.
 profile=""
 out_dir=""
 
@@ -34,9 +33,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$profile" in
-  pr) fuzztime="2s" ;;
-  nightly) fuzztime="5m" ;;
-  release) fuzztime="30s" ;;
+  pr | nightly | release) ;;
   *) echo "invalid assurance profile: $profile" >&2; usage >&2; exit 2 ;;
 esac
 [[ -n "$out_dir" ]] || { echo "--out-dir is required" >&2; exit 2; }
@@ -104,41 +101,29 @@ run_step() {
     "$((ended - started))" >> "$results"
 }
 
-run_step "strict-json-tests" go test ./internal/strictjson -count=1
-run_step "toon-tests" go test ./internal/toon -count=1
-run_step "json-runtime-tests" go test ./compiler/runtime/jsonrt -count=1
-run_step "integration-tests" go test ./internal/outputformat ./tools/internal/reportdecode -count=1
-run_step "fuzz-strict-json" go test ./internal/strictjson -run '^$' \
-  -fuzz=FuzzStrictJSONValidate "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-json-view" go test ./compiler/runtime/jsonrt -run '^$' \
-  -fuzz=FuzzParseValueView "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-toon-decode" go test ./internal/toon -run '^$' \
-  -fuzz=FuzzConvertTOONToJSON "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-toon-ordered" go test ./internal/toon -run '^$' \
-  -fuzz=FuzzOrderedJSONParser "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-json-string" go test ./compiler/runtime/jsonrt -run '^$' \
-  -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" -parallel=1
+export TETRA_VERIFY_FREE_DISK_GIB="${TETRA_VERIFY_FREE_DISK_GIB:-3}"
+run_step "toon-tests" bash scripts/dev/verify run native_toon native_numbers \
+  --fresh --budget=900s
+run_step "json-tests" bash scripts/dev/verify run native_obligations --fresh --budget=1800s
 
 head_sha="${ASSURANCE_GIT_HEAD:-$(git rev-parse HEAD)}"
 source_name="${ASSURANCE_SOURCE:-local}"
 github_run_id="${GITHUB_RUN_ID:-}"
-if ! go run ./tools/cmd/repo validate-toon-v33-conformance \
-  --write-live \
-  --report "$report" \
-  --results "$results" \
-  --current-git-head "$head_sha" \
-  --source "$source_name" \
-  --profile "$profile" \
-  --github-run-id "$github_run_id"; then
-  failed=$((failed + 1))
-fi
+manifest=testdata/toon/v3.3.0/FIXTURES.sha256
+status=pass
+[[ "$failed" -eq 0 ]] || status=fail
+jq -s --arg status "$status" --arg head "$head_sha" --arg source "$source_name" \
+  --arg profile "$profile" --arg run "$github_run_id" --arg os "$(uname -s)" \
+  --arg arch "$(uname -m)" --arg manifest "$(sha256sum "$manifest" | cut -d ' ' -f 1)" \
+  '{schema: "tetra.json-toon-assurance.v1", status: $status, repo_head: $head, source: $source,
+    profile: $profile, github_run_id: $run, runner_os: $os, runner_arch: $arch,
+    fixtures_manifest_sha256: $manifest, results: .}' "$results" > "$report"
 
 {
   echo "# JSON/TOON Assurance"
   echo
   echo "- profile: \`$profile\`"
   echo "- repository_head: \`$head_sha\`"
-  echo "- fuzztime: \`$fuzztime\`"
   echo "- result: \`$([[ "$failed" -eq 0 ]] && echo pass || echo fail)\`"
   echo "- evidence: \`report.json\`"
 } > "$summary"

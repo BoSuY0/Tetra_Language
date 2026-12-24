@@ -22,19 +22,6 @@ uses io:
 
 func audit_protocols() -> Int
 uses io:
-    pinned(-100, "compiler/runtime/httprt/http1.go",
-        "dc201164eea6ea8146da0eab3817c8cea2384b78d414c6d807dbe66e25437cd9")
-    pinned(-100, "compiler/runtime/httprt/http1_test.go",
-        "9bc183c107b513f5372c17665fcf531ae655d522f1d4e5bb69e086c602cc7df4")
-    pinned(-100, "compiler/runtime/httprt/framing.go",
-        "5671fcd82095f6d4da98922c2aae8651b9a16f6556ba9fa7aea75e840f654978")
-    pinned(-100, "compiler/runtime/httprt/framing_test.go",
-        "ff1e5e839f37449ccfe639f9fffe6ec63cd4cd5e9a805f5200c0239abd2d99e6")
-    pinned(-100, "compiler/runtime/httprt/request_view.go",
-        "f93008dff1ecd5f0273588368bbaea7ceb2e1ceb7d5894cd0f5f921c6090c717")
-    pinned(-100, "compiler/runtime/httprt/request_view_test.go",
-        "a3b7fd65f7ff80dca61fbf51c68c1228cd96f50357823e35240e5bc75f15147c")
-    no_regressions("compiler/runtime/httprt/testdata/fuzz/FuzzHTTPParseRequest")
     encoding = HTTP
     let requests = corpus()
     encoding_registration(requests, true)

@@ -1,5 +1,8 @@
 # Tetra Surface Morph Capsule
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../policy/reference_names.md).
+
 Status: experimental evidence layer over the Surface Block System.
 
 Morph Capsule is an authoring layer for scoped tokens, materials, affordances, state lenses, motion
@@ -14,13 +17,13 @@ UI, platform-native widgets, GPU rendering, Windows/macOS production, and broad 
 Stable promotion is frozen separately in
 `docs/spec/surface/morph/surface_morph_stable_candidate.md`. The machine-readable contract is
 `docs/spec/surface/morph/surface_morph_stable_candidate_contract.json` and is validated by
-`tools/cmd/validate-surface-morph-stable-candidate`. That validator is a design freeze guard only;
+`validate-surface-morph-stable-candidate`. That validator is a design freeze guard only;
 it is not the Surface product gate and does not promote Morph out of the `EXPERIMENTAL` tier.
 
 Rendered beauty proof is tracked separately by
 `docs/spec/surface/morph/surface_morph_rendered_beauty.md` and
 `docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json`, validated through
-`tools/cmd/validate-surface-morph-rendered-beauty`. That contract requires the full
+`validate-surface-morph-rendered-beauty`. That contract requires the full
 Morph-to-Block-to-render-commands-to-pixels-to-golden evidence chain before any Morph beauty product
 claim.
 
@@ -37,7 +40,7 @@ Morph v1 is validated by `tetra.surface.morph.v1` reports inside the normal
   - `examples/apps/surface/morph_core/surface_morph_editor_shell.tetra`
   - `examples/apps/surface/morph_core/surface_morph_glass_panel.tetra`
   - `examples/apps/surface/morph_core/surface_morph_studio_shell.tetra`
-- report validator: `tools/internal/repocmd/validate-surface-morph-report`
+- report validator: `validate-surface-morph-report`
 - gate: `scripts/release/surface/morph-gate.sh`
 
 The gate requires deterministic headless evidence, same-commit validation, a Block System evidence
@@ -109,18 +112,6 @@ bash scripts/release/surface/surface-headless-morph-smoke.sh \
 
 bash scripts/release/surface/morph-gate.sh \
   --report-dir reports/surface-morph/gate
-```
-
-For one report:
-
-```sh
-go run ./tools/cmd/repo validate-surface-morph-report \
-  --report reports/surface-morph/headless/surface-headless-morph.json
-
-go run ./tools/cmd/repo validate-surface-token-graph \
-  --contract docs/spec/surface/surface_token_graph_contract.json \
-  --report reports/surface-morph/headless/surface-headless-morph.json \
-  --root .
 ```
 
 ## Nonclaims

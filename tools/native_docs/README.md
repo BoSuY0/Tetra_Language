@@ -1,7 +1,7 @@
 # Documentation check
 
 The check compares the documents of this repository with its sources and with the rules in
-[rules.entries](rules.entries). It is written in Tetra, needs no Go and changes no file.
+[rules.entries](rules.entries). It is written in Tetra and changes no file.
 
 ```sh
 bash scripts/dev/verify run documentation         # the documents of this checkout

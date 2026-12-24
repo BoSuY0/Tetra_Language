@@ -1,6 +1,6 @@
 // Independent layout for these tiny fixtures: all text bodies fit in
 // one 16-byte slot and every nonempty data block fits in one cache line.
-// The worker must also match the pinned Go transcripts in fixed campaigns.
+// The worker must also match the pinned reference transcripts in fixed campaigns.
 module main
 
 func expected_text() -> Int:
@@ -123,19 +123,6 @@ func refusal(i: Int, err: wire.View) -> Bool:
 
 func audit_link() -> Int
 uses io:
-    pinned(-100, "compiler/link/linker/linkcore/linkcore_fuzz_test.go",
-        "1896755e04b8c7ea061941d70877a643303fc58a8ab8e62e7ea03e71d7dbb721")
-    pinned(-100, "compiler/link/linker/linkcore/linkcore_test.go",
-        "058c54560299b7159242331ad206fc6900b71832986208cde8b027db283d073d")
-    pinned(-100, "compiler/link/linker/linkcore/linkcore.go",
-        "acb3fc1f56fe3f278a26257658521b18d1eda548e8d0e807ef8b57d3e5d7a606")
-    pinned(-100, "compiler/ir/format/tobj/object.go",
-        "e620761f6fa7f5064da38cce707cde1138ec65f5256d15300f4d991c59829530")
-    pinned(-100, "compiler/ir/format/tobj/requirements.go",
-        "e066a3588f57959979d2da49065ce2df424b3f304871df34e2570e841e523783")
-    pinned(-100, "compiler/ir/format/tobj/contract_digests.go",
-        "2c0953d5d7d2efc9c87968a79208a8424bcf705a85a51ac10b246769350a0b30")
-    no_regressions("compiler/link/linker/linkcore/testdata/fuzz/FuzzLinkX64ObjectsDoesNotPanic")
     linking = true
     let registration = corpus()
     linking = false

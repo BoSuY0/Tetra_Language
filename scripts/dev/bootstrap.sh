@@ -12,7 +12,7 @@ usage() {
 Usage: bash scripts/dev/bootstrap.sh [OPTION]
 
 Build the Linux x86-64 Tetra compiler from the verified native seed and install
-the same fixed point as ./tetra and ./t. No Go tools are used in this path.
+the same fixed point as ./tetra and ./t.
 
 --self-host -o FILE   Write a new native executable without changing either launcher.
 --self-host-check     Verify a bootstrap without installing, then run the self-check tests
@@ -22,17 +22,11 @@ the same fixed point as ./tetra and ./t. No Go tools are used in this path.
 TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled seed.
 The stages are built in memory. TETRA_BOOTSTRAP_RAM names another tmpfs directory than
 /dev/shm, or is off. Launchers that already have the right bytes are not written again.
-
-Reference and recovery only:
---go-seed -o FILE     Build the Go reference CLI at a new, separate path.
---reference-check FILE
-                      Verify a bootstrap that starts with that Go reference CLI, then
-                      run the same tests.
 USAGE
 }
 
 self_check() {
-  bash "$script_dir/selfhost.sh" "$@"
+  bash "$script_dir/selfhost.sh"
   exec bash "$script_dir/verify" run group:self-check
 }
 
@@ -177,14 +171,6 @@ case "$1" in
   --self-host)
     [[ $# == 3 && $2 == -o && -n $3 ]] || invalid
     exec bash "$script_dir/selfhost.sh" -o "$3"
-    ;;
-  --go-seed)
-    [[ $# == 3 && $2 == -o && -n $3 ]] || invalid
-    exec bash "$script_dir/go-seed.sh" "$3"
-    ;;
-  --reference-check)
-    [[ $# == 2 && -n $2 ]] || invalid
-    self_check --reference "$2"
     ;;
   *)
     echo "bootstrap: unknown option $1" >&2

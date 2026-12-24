@@ -13,6 +13,5 @@ Cancellation is a documented non-goal for the v1 cooperative task MVP.
 Focused release verification:
 
 ```sh
-pattern='Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress'
-go test ./compiler/... ./cli/... -run "$pattern" -count=1
+./tetra run examples/cli/projects/dogfood_actor_task/src/main.tetra
 ```

@@ -24,8 +24,6 @@ Path-based report commands keep JSON by default and can add TOON mirrors:
 
 ```sh
 tetra smoke --target linux-x64 --run=false --report reports/smoke.json --report-format=both
-bash scripts/ci/test-all.sh --quick --report-dir reports/test-all --report-format=both
-go run ./tools/cmd/repo gen-manifest -o reports/manifest.json --format=both
 ```
 
 Selected Eco report artifacts also support TOON or JSON+TOON mirrors:
@@ -41,21 +39,6 @@ tetra eco tetrahub mirror --from store-a --to store-b --id tetra://app --version
   linux-x64 -o mirror.json --format=both
 ```
 
-The matching validators accept JSON and TOON for these reports:
-
-```sh
-go run ./tools/cmd/repo validate-targets --report targets.toon
-go run ./tools/cmd/repo validate-features --report features.toon
-go run ./tools/cmd/repo validate-formats --report formats.toon
-go run ./tools/cmd/repo validate-doctor --report doctor.toon
-go run ./tools/cmd/repo validate-diagnostic --diagnostic diagnostic.toon
-go run ./tools/cmd/repo validate-test-report --report test-report.toon
-go run ./tools/cmd/repo validate-smoke-list --report smoke-list.toon --format=toon
-go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report smoke.toon --format=toon
-go run ./tools/cmd/repo validate-lsp-smoke --report lsp-smoke.toon --format=toon
-go run ./tools/cmd/repo validate-manifest --manifest manifest.toon --format=toon
-```
-
 TOON input is decoded into the same typed report model used by the JSON
 validators. Unknown fields and malformed reports remain validation failures.
 
@@ -67,12 +50,6 @@ HTTP selects TOON only when its `Accept` quality is strictly higher than JSON;
 ties, wildcards, and a missing header remain JSON. File payloads contain no
 terminal newline; terminal-facing CLI writers add one. `both` writes are
 transactional across the JSON and TOON targets.
-
-Historical Tetra TOON can be converted explicitly:
-
-```sh
-go run ./tools/cmd/toon-migrate --in old.toon --out canonical.toon --input-format=legacy-toon
-```
 
 TOON support does not imply token savings, speed improvements, or wholesale
 release artifact migration. Those require separate measured evidence before

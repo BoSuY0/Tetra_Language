@@ -1,5 +1,8 @@
 # Surface Cookbook
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../spec/policy/reference_names.md).
+
 Status: current for `surface-v1-linux-web` project onboarding evidence.
 
 This cookbook is a design-system guide for the bounded Surface Linux/web scope. It does not promote

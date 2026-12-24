@@ -301,7 +301,7 @@ uses io, link:
     t.require(s.is(content.hash(s.text(html)), pin), "Studio presentation fixture drift")
     rec.open(html)
     t.write("presentation.html", rec.field(62))
-    let fixture = "compiler/codegen/backend/wasm32_web/testdata/studio_interaction.html"
+    let fixture = "testdata/web/studio_interaction.html"
     let page = paths.read(s.literal(fixture))
     let digest = "0d7e447b469f8a584654b3d0593725aa161874ca840fb17d02a60daf4a38b469"
     t.require(s.is(content.hash(s.text(page)), digest), "Studio interaction fixture drift")

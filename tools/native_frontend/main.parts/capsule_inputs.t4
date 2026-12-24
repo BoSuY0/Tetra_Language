@@ -5,15 +5,6 @@ const CAPSULE: Int = 67
 
 func audit_capsule() -> Int
 uses io:
-    pinned(-100, "cli/internal/cmd/eco_fuzz_test.go",
-        "fd8d2531145c25b23f4b5dc26ea2fe3c6b54789b11c66d670dfeb6cab5fd835c")
-    pinned(-100, "cli/internal/cmd/capsule_adapter.go",
-        "13e69eb6d7193bd18813372eb7b69784ff3b428ed4c538e1d87196b464f929e7")
-    pinned(-100, "cli/internal/cmd/capsule/manifest.go",
-        "9c1f2300b678cc98a0c5fa00cabf6382b4af1fc2cccab20290f96bb687ed49f1")
-    pinned(-100, "cli/internal/cmd/eco/version.go",
-        "746fb7040186d8cf915ad50196e01b3e42e8307cd3323709e8e16529adfe133f")
-    no_regressions("cli/internal/cmd/testdata/fuzz/FuzzParseCapsuleDoesNotPanic")
     encoding = CAPSULE
     let hash = corpus()
     encoding_registration(hash, true)
@@ -47,7 +38,7 @@ func capsule_seed(i: Int) -> Int:
 func demo_capsule() -> Int:
     return bin.raw("capsule Demo:\nid \"tetra://demo\"\nversion \"1.2.3\"\n")
 
-// Go accepts these four documents. Require the existing stricter native
+// reference accepts these four documents. Require the existing stricter native
 // policy separately, without reporting them as a successful comparison.
 func capsule_control(i: Int) -> Int:
     if i == 0:

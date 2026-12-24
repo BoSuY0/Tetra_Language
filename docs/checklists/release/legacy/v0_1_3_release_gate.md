@@ -1,5 +1,8 @@
 # v0.1.3 Production Release Gate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 Status: checked against the canonical `v0.1.3` release evidence archive.
 Required checkboxes below are tied to
 `reports/codex-v0_1_3-post-bump-release-gate-2`, produced by

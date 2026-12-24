@@ -2,7 +2,7 @@
 
 Use the Linux x64 native compiler from a verified recovery. Set `compiler`
 to its absolute path and `work` to a new private directory. Run from the
-checkout root. No downloads, language interpreter or Go helper are required.
+checkout root. No downloads, language interpreter or reference helper are required.
 The file operations below stage a local comparison; the generator itself
 only uses Tetra. Do not run these commands over an existing source tree.
 
@@ -15,12 +15,12 @@ PATH='' "$work/unicode" verify "$work/out"
 
 The default check compares both installed tables. Generation needs no
 installed table. Supply `--data DIR` before the operation to use a clean
-copy of `tools/unicodegen/testdata/17.0.0`. Keep the copies separate.
+copy of `tools/native_unicode/data/17.0.0`. Keep the copies separate.
 The ten plain inputs must match the pinned hashes in `tools/unicodegen`.
 The two gzip inputs must decompress to the approved text, header and
 row count. The manifest identifies the compressed bytes as read.
 
-The three products are pinned to the accepted Go and Python outputs,
+The three products are pinned to the accepted reference and Python outputs,
 including their existing header comments. Use `--emit surface`, `--emit engine`
 or `--emit corpus` for one product on stdout. Generation creates a fresh
 directory and writes `unicode.sha256` last. Verification recomputes and
@@ -56,7 +56,7 @@ Engine checks both directions and prints
 `Unicode 17 grapheme corpus: 766/766 passed` with exit 0. Surface uses the
 same array, inserts each input and checks the boundary at **every** byte
 offset. Expect no output and exit **42**. This exercises the Surface API
-without reproducing the Go test's unrolled compiler workload.
+without reproducing the reference test's unrolled compiler workload.
 
 For failure controls, work on separate copies:
 
@@ -100,10 +100,10 @@ to another run.
 PATH='' "$work/conformance" verify "$work/live" trial "$compiler" "$approved" "$proof"
 ```
 
-For the frozen Linux x64 Go reference only, set `facts` to the parent of
+For the frozen Linux x64 reference only, set `facts` to the parent of
 `original.bidi` and `original.line-break`. The read-only command checks
 all 40 original JSON records byte for byte, including their original
-checker identities. It does not require the TSV files or an installed Go.
+checker identities. It does not require the TSV files or an installed reference.
 
 ```sh
 PATH='' "$work/conformance" reference "$facts" original

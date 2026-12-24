@@ -1,4 +1,4 @@
-// The Go seed embeds these catalogs. The native reader verifies their bytes
+// The compiler embeds these catalogs. The native reader verifies their bytes
 // before decoding, joins prose fragments and emits the same public fields.
 module driver.metadata
 
@@ -13,10 +13,10 @@ import runtime.host as host
 pub func load(features: Bool) -> Int
 uses io:
     if features:
-        let key = "468a62a142a9f3f5f44a294e52b7ecc1b9ec4c57149905c59da7d8f5d7be4fb1"
-        return host.verified("compiler/driver/feature_catalog.json", key)
+        let key = "8047709d5b6860c22c6e9896f36679a4fcd813c1dddec6726f42ae7efbd66776"
+        return host.verified("assets/compiler/features.json", key)
     let formats = "21dac82b1698b18dd9a158bbcd8c2488745a5f253e45e6d340de2cb6672710c1"
-    return host.verified("compiler/frontend/formats/catalog.json", formats)
+    return host.verified("assets/compiler/formats.json", formats)
 
 func text(doc: borrow data.Document, row: Int, name: borrow String) -> Int:
     return bin.append(data.string(doc, data.field(doc, row, name)))

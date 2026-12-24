@@ -5,15 +5,8 @@ const BROKER: Int = 66
 
 func audit_broker() -> Int
 uses io:
-    pinned(-100, "cli/internal/actornet/broker_fuzz_test.go",
-        "e4c2fc6e3cbc78cc3c03a4f571b0f3ed832eb7ad43d46c9f07083f1fb61a612c")
-    pinned(-100, "cli/internal/actornet/broker_tls.go",
-        "24d6f71ae03bb8172c0dd044e0c2ec29a0539431d7adba259588aee294be2b65")
     pinned(-100, "tetra-compiler/runtime/actor_certs.t4",
         "b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37")
-    pinned(-100, "lib/core/tls.tetra",
-        "886e408fac3eb0194a08cc515ba50270b594b51644e03d1317fc7bb232491f79")
-    no_regressions("cli/internal/actornet/testdata/fuzz/FuzzBrokerCertificateNodeID")
     encoding = BROKER
     let hash = corpus()
     encoding_registration(hash, true)

@@ -1,5 +1,8 @@
 # Surface CI Release Gates
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: current production-gate contract for the scoped Surface production
 claim path.
 
@@ -19,7 +22,7 @@ artifact upload directory also writes `surface-prod-gate-summary.json` and
 
 The validator command is:
 
-`go run -buildvcs=false ./tools/cmd/repo validate-surface-release-state --report-dir <surface-release-v1>
+`validate-surface-release-state --report-dir <surface-release-v1>
 --scope PROD_STABLE_SCOPED_LINUX_WEB_APP_UI`
 
 That production scope remains invalid unless `surface-release-summary.json`,

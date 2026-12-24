@@ -1,6 +1,6 @@
 # API Docs Metadata
 
-`tools/internal/repocmd/gen-docs` emits Markdown API docs with a small machine-readable metadata comment directly
+`gen-docs` emits Markdown API docs with a small machine-readable metadata comment directly
 below the top-level heading:
 
 ```md
@@ -30,7 +30,7 @@ The hash input is the newline-joined list of:
 This keeps the prototype stable across prose-only documentation edits while still detecting public
 API additions, removals, and signature changes.
 
-`tools/internal/repocmd/validate-api-docs` rejects docs with missing metadata, unsupported schemas, invalid hash
+`validate-api-docs` rejects docs with missing metadata, unsupported schemas, invalid hash
 prefixes, mismatched counts, or mismatched hashes.
 
 ## API Diff Policy

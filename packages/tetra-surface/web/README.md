@@ -149,8 +149,7 @@ The host also accepts a linear framebuffer on WebGPU.
 
 ~~~sh
 bash scripts/dev/bootstrap.sh
-go test -p 2 ./compiler/codegen/wgsl ./compiler/codegen/backend/wasm32_web \
-    -run 'TestMaterialize|TestWebSurfaceRenderGraphAdapter|TestStudioUsesBrowserHost'
+bash scripts/dev/verify run native_studio
 ~~~
 
 The browser check needs Chromium, Node, and a WebGPU adapter. It verifies the
@@ -160,17 +159,13 @@ poll, and the glyph atlas after a canceled frame.
 The Studio check uses the same app source as Linux. It renders the four tabs and
 checks fractional resize, glyph coverage, slider input, Cyrillic editing, paste,
 copy, and the quit shortcut.
-`TestStudioFirefoxFallback` checks render, input, and fractional resize in Firefox
-with WebGPU disabled. Set `TETRA_STUDIO_FIREFOX_HEADED=1` on a display to check
-both WebGL2 and Canvas2D.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
-headless Chromium if the default adapter cannot create a swapchain. Set
-`TETRA_REAL_WEBGPU_SOFTWARE=1` to use SwiftShader for WebGL2 in the adapter tests.
+headless Chromium if the default adapter cannot create a swapchain.
 
 ## Rebuild the text runtime
 
-Run `go run ./cmd/gentextweb` from `compiler/runtime/surface_v2` with the tool
-versions in `web-text-inputs.json`. Set `TETRA_SURFACE2_WASI_SYSROOT` to use a local
+Run `bash packages/tetra-surface/native/build.sh web` with the tool
+versions in `native/inputs/web-text-inputs.json`. Set `TETRA_SURFACE2_WASI_SYSROOT` to use a local
 sysroot instead of `/usr/share/wasi-sysroot`. The checked-in module uses Arch's
 `wasi-libc 1:0+592+161b3195-1`, `wasi-libc++` and `wasi-libc++abi` at `22.1.0-1`,
 and `wasi-compiler-rt 22.1.0-2`. A newer sysroot can add a clock import that the

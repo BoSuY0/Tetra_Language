@@ -1,5 +1,8 @@
 # Async And Actors Guide
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 Status: user guide for current local async/task/actor behavior. The current
 support boundary is `docs/spec/core/current_supported_surface.md`; distributed actor
 support, full cancellation, and structured concurrency remain outside the
@@ -152,7 +155,7 @@ scoped fairness/starvation boundary for the current runtime, not a preemptive
 or production multi-threaded scheduler guarantee.
 
 The P6.3 per-core scheduler work is currently a checked prototype model in
-`compiler/runtime/parallelrt`, validated by the parallel production smoke
+`parallelrt`, validated by the parallel production smoke
 report. It covers single-core compatibility, two-core work stealing, bounded
 typed mailboxes, and actor transfer benchmark rows, but it does not claim a
 general production actor runtime or production multi-threaded scheduler.
@@ -177,11 +180,11 @@ Transport-only
 support; executable `tetra.actors.distributed-runtime.v1` smoke evidence is
 required.
 
-`tools/cmd/validate-actor-transport` exists for release evidence around the
+`validate-actor-transport` exists for release evidence around the
 transport shape. It validates a `tetra.actors.transport.v1` JSON
 envelope/trace/hash report, but distributed actor runtime support is proven by
 `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` plus
-`tools/internal/repocmd/validate-distributed-actor-runtime`. The distributed runtime report
+`validate-distributed-actor-runtime`. The distributed runtime report
 must carry same-commit `git_head`, `artifact_hashes`, ordered frame evidence,
 and the exact foundation nonclaims listed below.
 
@@ -221,9 +224,6 @@ target metadata and required `__tetra_*` exports before linking.
 ## Verification
 
 ```sh
-go test ./compiler/... ./cli/... -run \
-  "Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress" -count=1
-go test ./compiler -run "Plan250Safety|Plan250Runtime|Plan250Link" -count=1
 bash scripts/dev/verify run documentation
 ./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-actors-smoke.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir \

@@ -1,5 +1,8 @@
 # v0.1.1 Production Release Gate
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 Status: checked against the canonical `v0.1.1` release evidence archive.
 Required checkboxes below are tied to
 `/tmp/tetra-v0_1_1-final-release-gate-20260427`, produced by

@@ -1,5 +1,8 @@
 # Surface Packaging Evidence
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: experimental Surface distribution evidence for the scoped Linux package
 path. This is not a Windows installer production claim, not a macOS production
 claim, and not an auto-update production claim.

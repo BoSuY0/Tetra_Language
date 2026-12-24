@@ -1,5 +1,8 @@
 # WASM And UI Guide
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../spec/policy/reference_names.md).
+
 Status: user guide for WASM/UI boundaries. The current support boundary is
 `docs/spec/core/current_supported_surface.md`; WASM release evidence is split into artifact/import
 preflight and runner-backed runtime proof. `wasm32-wasi` runtime support is conditional on a
@@ -25,9 +28,6 @@ Required release checks:
 ./tetra smoke --target wasm32-web --run=false --report /tmp/tetra-web-artifact.json
 bash scripts/release/wasi-smoke.sh --report /tmp/tetra-wasi-smoke.json
 bash scripts/release/web-smoke.sh --report /tmp/tetra-web-smoke.json
-go run ./tools/cmd/repo validate-web-ui-smoke --report /tmp/tetra-web-smoke.json
-bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
 ```
 
 ## UI

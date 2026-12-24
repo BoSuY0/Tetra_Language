@@ -317,7 +317,7 @@ uses io, link:
     roster = content(paths.child(image, "inputs.sha256"))
     pins = content(paths.child(image, "pins.txt"))
     controls("clean", "", "", "")
-    controls("template", "cli/internal/cmd/scaffold/templates/app/README.md.tmpl", "changed\n",
+    controls("template", "assets/templates/app/README.md.tmpl", "changed\n",
         "stale native compiler assets: toolchain, templates\n")
     controls("web", "packages/tetra-surface/web/atlas.js", "// changed\n",
         "stale native compiler assets: toolchain\n")

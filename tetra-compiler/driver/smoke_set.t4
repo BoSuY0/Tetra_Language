@@ -82,7 +82,7 @@ uses io:
         group = "wasm-wasi-build-only"
     count = 0
     let hash = "fabb12536338ba6b2c75617752e643ca9f7f45ac83486ba7ffc1b7e35f284790"
-    let at = host.verified("cli/internal/cmd/smoke.list", hash)
+    let at = host.verified("assets/compiler/smoke.list", hash)
     row.start(str.intern(host.view(at, host.length() - at - 1)))
     while row.next():
         if row.size() != 4 || count == 256:

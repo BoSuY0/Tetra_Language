@@ -19,7 +19,7 @@ The canonical state is `memorypipeline.State`. It owns:
 - optional lowering evidence after `LowerPlannedProgram`;
 - module plan and lowering digests used by cache attestation.
 
-The core fact vocabulary lives in `compiler/ir/memoryfacts`. Stage adapters
+The core fact vocabulary lives in `memoryfacts`. Stage adapters
 may translate PLIR, allocation plan, validation, lowering, or optimizer evidence
 into facts, but policy vocabulary and proof resolution stay in the canonical
 core.

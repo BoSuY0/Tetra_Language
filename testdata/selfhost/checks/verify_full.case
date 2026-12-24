@@ -162,7 +162,7 @@ $ {v} full --cold --approved
 > normal tier; name the test or raise the tier
 $ {v} accept-commit last --release
 ? 4
-! a release needs --tier=normal
+! a release needs every test
 $ {v} full --cold --approved --tier=normal
 ? 4
 ! --allow-long starts it anyway
@@ -213,8 +213,6 @@ $ {v} list --check
 > 0 problem(s)
 : repo/tests/new_smoke.sh
 + true
-: repo/pkg/one_test.go
-+ package pkg
 : repo/unit/part.t4
 + test "a new test":
 +     expect true
@@ -222,8 +220,7 @@ $ {v} list --check
 ? 1
 > tests/new_smoke.sh  has no row in tests.entries
 > unit/part.t4  has no row in tests.entries
-> the generic row for Go tests is missing
-> 3 problem(s)
+> 2 problem(s)
 : repo/tools/native_verify/tests.entries
 + suite lost
 +     program unit/lost.t4

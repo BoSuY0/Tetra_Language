@@ -157,14 +157,10 @@ arena and `end_build` fails with the layout or text status, so a view never rend
 
 ## Evidence
 
-- `compiler/tests/semantics/surface_runtime_test.go` builds the Morph tree, checks the resolved
-  layout boxes, renders headless, injects a press and confirms the reducer observed it.
-- `compiler/tests/semantics/surface_runtime_gpu_test.go` renders the same two frames in CPU
-  mode and in preferred GPU mode. A host without a usable device must fall back and match the
-  CPU frames pixel for pixel; a host with a Vulkan device must report `backend_vulkan()` for
-  both frames, hold the device and keep a clean diagnostic. Both paths assert pixel parity
-  against the CPU frames.
-- `cli/internal/cmd/tetra_suite_test.go` generates every `tetra new surface-app` template, checks,
-  builds and runs it without a display.
+- The suites `surface`, `ui` and `native_studio` of the test core build real applications and
+  check layout, pixels, input and the close request:
+  `bash scripts/dev/verify run surface ui native_studio`.
+- `tetra new surface-app` writes a project for every template. Its `check` and `build` need no
+  display.
 - `examples/apps/surface/app/showcase.tetra` is the full desktop showcase with themes, density, a
   navigation rail, metric panels, an editable notes model and a status bar.

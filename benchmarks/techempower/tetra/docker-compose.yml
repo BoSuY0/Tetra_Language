@@ -14,26 +14,3 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
-
-  tetra-benchmark:
-    image: golang:1.26.5-bookworm
-    profiles:
-      - benchmark
-    working_dir: /src
-    volumes:
-      - ../../..:/src
-    command:
-      - "sh"
-      - "-lc"
-      - >-
-        mkdir -p reports/techempower &&
-        go run ./compiler/cmd/tetra-techempower-bench
-        --base-url http://tetra-techempower:8080
-        --report reports/techempower/tetra-compose-benchmark.json
-        --skip-db
-        --requests ${TETRA_TE_BENCH_REQUESTS:-256}
-        --concurrency ${TETRA_TE_BENCH_CONCURRENCY:-32}
-        --min-rps ${TETRA_TE_BENCH_MIN_RPS:-1}
-    depends_on:
-      tetra-techempower:
-        condition: service_healthy

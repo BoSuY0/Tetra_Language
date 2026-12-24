@@ -149,7 +149,7 @@ uses io:
     bin.append(hash)
     return bin.pair(34, 125)
 
-// Go's digest preimage uses exported field names at the top level. The stored
+// The reference's digest preimage uses exported field names at the top level. The stored
 // contract instead uses JSON tags and omits absent lifecycle and actor fields.
 func contract(id: Int, digesting: Bool) -> Int
 uses io:

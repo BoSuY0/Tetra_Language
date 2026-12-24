@@ -1,0 +1,192 @@
+// Writes docs/generated/manifest.json from the tables and catalogs of the compiler.
+module main
+
+import driver.capabilities as caps
+import driver.document as doc
+import driver.output as output
+import driver.platforms as platforms
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.targets as targets
+import tools.manifest.builtins as builtins
+
+const OUTPUT: String = "docs/generated/manifest.json"
+var source: doc.Document
+var scratch: wire.Buffer
+var order: [64]Int
+
+func decoded(index: Int) -> wire.View
+uses io:
+    let size = doc.decode(source, index, scratch, 0)
+    if size < 0:
+        host.fail("cannot decode catalog text")
+    return wire.view(scratch, 0, size)
+
+func field(key: Int, catalog: Bool) -> Int
+uses io:
+    let index = key + 1
+    let value = doc.token(source, index)
+    json.item()
+    doc.raw(source, key)
+    bin.byte0(58)
+    if !catalog:
+        return doc.raw(source, index)
+    if value.kind == codec.STRING:
+        return json.quoted(decoded(index))
+    if value.kind != codec.ARRAY:
+        return doc.raw(source, index)
+    let docs = doc.matches(source, key, "docs")
+    if docs:
+        json.array()
+    else:
+        bin.byte0(34)
+    var i = index + 1
+    while i < value.next:
+        if docs:
+            json.item()
+            json.quoted(decoded(i))
+        else:
+            json.part(decoded(i))
+        i += 1
+    if docs:
+        return json.close()
+    return bin.byte0(34)
+
+// Catalog keys are pinned ASCII. Target keys are compiler-owned literals.
+func record(row: Int, catalog: Bool) -> Int
+uses io:
+    if doc.token(source, row).kind != codec.OBJECT:
+        return host.fail("expected release record")
+    var n = 0
+    var key = row + 1
+    while key < doc.token(source, row).next:
+        if n == 64:
+            return host.fail("release record has too many fields")
+        var slot = n
+        while slot > 0:
+            let cmp = bin.compare(doc.string(source, order[slot - 1]), doc.string(source, key))
+            if cmp == 0:
+                return host.fail("duplicate release field")
+            if cmp < 0:
+                break
+            order[slot] = order[slot - 1]
+            slot -= 1
+        order[slot] = key
+        n += 1
+        key = doc.token(source, key + 1).next
+    json.object()
+    for i in 0..<n:
+        field(order[i], catalog)
+    return json.close()
+
+func catalog(path: borrow String) -> Int
+uses io:
+    let n = files.read(-100, wire.text_view(path), source.body)
+    if n <= 0:
+        return host.failure("missing catalog of the compiler: ", wire.text_view(path))
+    if doc.parse(source, n) != 0 || !doc.is_array(source, 0):
+        return host.fail("invalid compiler catalog")
+    json.array()
+    var row = 1
+    while row < source.count:
+        json.item()
+        record(row, true)
+        row = doc.token(source, row).next
+    return json.close()
+
+func mode(id: Int) -> String:
+    if targets.bare(id):
+        return "unsupported"
+    if id == 14 || id == 15:
+        return "host_probed"
+    if id == 2:
+        return "web_runner"
+    if id == 12:
+        return "wasi_runner"
+    return "host_native"
+
+func platform(id: Int) -> Int
+uses io:
+    let at = bin.pos()
+    json.object()
+    json.field("triple", targets.name(id))
+    if platforms.build_only(id):
+        json.field("status", "build_only")
+    else:
+        json.field("status", "supported")
+    json.field("os", targets.system(id))
+    json.field("arch", targets.cpu(id))
+    json.field("abi", targets.abi(id))
+    json.field("data_model", targets.model(id))
+    json.field("format", targets.format(id))
+    json.field("exe_ext", targets.extension(id))
+    json.boolean("collect_imports", id == 6 || id == 13)
+    json.field("run_mode", mode(id))
+    caps.display(id)
+    caps.layout(id)
+    if targets.bare(id):
+        json.field("unsupported_reason", "requires a boot environment")
+    else if id == 14 || id == 15:
+        json.key("unsupported_reason")
+        release_reason(id)
+    caps.runtime_tier(id)
+    caps.memory_tier(id)
+    caps.syscalls(id)
+    json.boolean("supports_debug_info", id == 1)
+    json.boolean("supports_release_optimize", id <= 7 || id == 12 || id == 13)
+    json.close()
+    let raw = bin.tail(at)
+    if !wire.put_view(source.body, 0, raw) || doc.parse(source, raw.len) != 0:
+        return host.fail("invalid release target")
+    bin.rewind(at)
+    return record(0, false)
+
+func main() -> Int
+uses io:
+    let end = host.read_args()
+    let option = host.next_arg(0)
+    let check = option < end && host.argument(option, "--check")
+    if option < end && (!check || host.next_arg(option) != end):
+        return host.usage_error("manifest [--check], from the root of the repository")
+    source = doc.allocate(1048576)
+    scratch = wire.allocate(65536)
+    defer:
+        wire.close(scratch)
+        doc.close(source)
+    json.canonical()
+    json.object()
+    json.key("builtins")
+    builtins.emit()
+    json.field("compiler_version", output.version())
+    json.key("features")
+    catalog("assets/compiler/features.json")
+    json.key("formats")
+    catalog("assets/compiler/formats.json")
+    json.key("runtime_abi")
+    runtime_abi()
+    json.key("targets")
+    json.array()
+    for i in 0..<platforms.RELEASED:
+        json.item()
+        platform(platforms.ordinal(i))
+    json.close()
+    json.close()
+    let n = files.read(-100, wire.text_view(OUTPUT), source.body)
+    if n >= 0 && bin.compare(wire.view(source.body, 0, n), bin.view()) == 0:
+        stream.write(1, wire.text_view("The manifest matches the compiler.\n"))
+        return 0
+    if check:
+        return host.fail("docs/generated/manifest.json is out of date: run tools/manifest")
+    let folder = files.directory(-100, wire.text_view("docs/generated"), false)
+    let leaf = wire.text_view("manifest.json\x00")
+    if n < 0:
+        files.create_mode(folder, leaf, bin.view(), 420)
+    else:
+        files.replace(folder, leaf, bin.view(), 420)
+    files.close(folder)
+    return 0

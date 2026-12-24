@@ -72,7 +72,7 @@ Typical diagnostic:
 planned feature
 ```
 
-Fix: confirm the feature status in `compiler/features.go` and
+Fix: confirm the feature status in `tetra features` and
 `docs/spec/core/current_supported_surface.md`. Features listed as `experimental`,
 `planned`, or `post-v1` need a promotion checklist before being treated as
 current support.
@@ -122,7 +122,6 @@ Command:
 ```sh
 ./tetra project sync --check .
 ./tetra project sync .
-go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock
 ```
 
 Typical diagnostic:
@@ -140,13 +139,6 @@ Capsule.t4` path is still available.
 
 ## Example Index Mismatch
 
-Command:
-
-```sh
-go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index \
-  docs/user/examples_index.md
-```
-
 Typical diagnostic:
 
 ```text
@@ -159,13 +151,6 @@ exclusion.
 
 ## Smoke List Coverage Gap
 
-Command:
-
-```sh
-go run ./tools/cmd/repo validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
-  examples
-```
-
 Typical diagnostic:
 
 ```text
@@ -177,12 +162,6 @@ Fix: either add the example to smoke-list generation or add it to
 forward slashes, no absolute paths).
 
 ## Test Report Shape Mismatch
-
-Command:
-
-```sh
-go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
-```
 
 Typical diagnostic:
 

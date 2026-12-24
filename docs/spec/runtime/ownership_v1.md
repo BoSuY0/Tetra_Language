@@ -168,14 +168,6 @@ actor safety, and synchronization-aware race proofs remain outside this local pr
 
 ## Epic 06 coverage
 
-Ownership coverage is release-blocking in the focused safety slice:
-
-```sh
-go test ./compiler/... -run \
-  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
-  -count=1
-```
-
 The slice checks allowed borrow forwarding, distinct `borrow`/`inout` locals,
 same-module/cross-module struct-field partial consume with sibling-field reuse, and enum payload
 binding partial consume with sibling-payload reuse plus whole-value call/let/return rejection with
@@ -268,11 +260,3 @@ mismatch diagnostics with stable TETRA2001 CLI JSON evidence, and same-module/cr
 protocol requirement parameter ownership mismatch diagnostics with stable TETRA2001 JSON diagnostic
 evidence, and ambiguous resource provenance; and verifies actor/task handles cannot be used after
 ownership transfer.
-
-Plan250 Epic 04 coverage additionally exercises branch-merge region diagnostics, looped
-use-after-consume/resource-use diagnostics, cross-module typed actor message sendability,
-conservative worker effect-boundary race diagnostics, and deterministic budget guard lowering:
-
-```sh
-go test ./compiler -run "Plan250Safety|Plan250Runtime|Plan250Link" -count=1
-```

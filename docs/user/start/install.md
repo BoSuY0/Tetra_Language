@@ -6,7 +6,7 @@ Homebrew commands below once the corresponding package is published.
 ## Build the current native compiler
 
 From a Linux x86-64 checkout, run `bash scripts/dev/bootstrap.sh`. This builds `./tetra` and
-`./t` locally from the verified native seed, without Go or a network connection. Run `./t doctor`
+`./t` locally from the verified native seed, without a network connection. Run `./t doctor`
 to verify the result. See [the compiler guide](../../../tetra-compiler/README.md) for requirements.
 The release downloads below are separate from this checkout.
 
@@ -67,6 +67,6 @@ tetra version
 ```
 
 The v1.0.0 formula builds from the source archive with the native Tetra seed on Linux x86-64.
-It needs no Go compiler. The workflow can also push
+The workflow can also push
 `Formula/tetra.rb` to the tap when `HOMEBREW_TAP_TOKEN` is configured and `update_homebrew_tap` is
 enabled.

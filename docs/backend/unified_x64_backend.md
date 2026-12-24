@@ -63,10 +63,10 @@ Each platform backend used to repeat the pattern:
 ## Refactor direction (“hourglass”)
 
 Implemented:
-- Shared TOBJ builder: `compiler/codegen/backend/x64obj` (data blobs + call/import patches +
+- Shared TOBJ builder: `x64obj` (data blobs + call/import patches +
   relocs).
-- Shared IR emission switch: `compiler/codegen/backend/x64core` (single IR → x64 switch).
-- ABI/OS services layer: `compiler/codegen/backend/x64abi` (SysV Unix vs Win64).
+- Shared IR emission switch: `x64core` (single IR → x64 switch).
+- ABI/OS services layer: `x64abi` (SysV Unix vs Win64).
 
 Platform backends are now thin:
 - `linux_x64`: ELF executable path + TOBJ object path use `x64core.NewEmitFunc(x64abi.LinuxSysV())`.
@@ -77,7 +77,7 @@ Platform backends are now thin:
 ## Intel CPUID target-profile foundation
 
 The shared x64 backend has an Intel-only host-profile boundary in
-`compiler/codegen/backend/x64`:
+`x64`:
 
 - host assembly captures CPUID leaves `0`, `1`, and `7` plus `XCR0` when the
   operating system enables XSAVE;

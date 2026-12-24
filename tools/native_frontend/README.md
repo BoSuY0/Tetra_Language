@@ -6,7 +6,7 @@ actor wire, HTTP, JSON, TOON and Capsule modules.
 It never executes campaign inputs.
 The [memory target](#allocator-lifecycle) runs a separately linked, trusted worker. Only the
 explicit `compare lower` command also runs a trusted compiler to build
-TSIR for fixed inputs. There is no Go, shell or Node child. The driver
+TSIR for fixed inputs. There is no shell or Node child. The driver
 requires procfs, the loader and libc.
 Use a fresh, private working directory for **each** run. The driver is
 not a sandbox. The directory below lies in memory, so copy the evidence of a
@@ -99,8 +99,7 @@ env -C "$dir" PATH='' "$work/driver" compare lower
 
 ## Contracts
 
-- `audit` needs the checkout. It checks 74 pinned Go files, the
-  Python actor relay and its two endpoint sources, the
+- `audit` needs the checkout. It checks two pinned actor programs, the
   regression inventory, ordered seeds, lexer cases, comment fixtures,
   syntax cases and lowering source domain. A changed registration or regression
   requires a new independent comparison.
@@ -122,7 +121,7 @@ env -C "$dir" PATH='' "$work/driver" compare lower
   Each pass runs in a new process. `compare format` additionally checks
   the exact reference outputs and incomplete-body error. Expected results
   never come from the candidate.
-- `properties format` runs 11 cases from four Go parents and five native
+- `properties format` runs 11 cases from four reference tests and five native
   regressions. See [the fixtures](main.parts/properties.t4). These are
   separate from the seed inventory and the timed campaigns.
 - `explore TARGET MS` generates cases for a monotonic dispatch budget
@@ -150,7 +149,7 @@ The [worker](main.parts/flow_result.t4) checks strict file parsing, standalone p
 restrictions, ordered errors and repeatable recovery. It compares the full native node
 records on success and mutates a copy of the caller buffer to test source ownership.
 
-| Target | Go registration | Seeds | Replay bytes |
+| Target | Registration | Seeds | Replay bytes |
 | --- | --- | ---: | --- |
 | parser | FuzzParser | 27 | Raw source |
 | diagnostics | FuzzFlowFileDiagnostics | 14 | Raw source with at most 128 LF bytes |
@@ -172,25 +171,24 @@ surviving text parses. Replay always starts from the original bytes.
 
 Seeds, sweeps, 33 [diagnostic cases](main.parts/flow_properties.t4) and 24
 [parser cases](main.parts/flow_boundaries.t4) check the complete projection against frozen
-Go results. The parser cases include long sequences of incomplete declarations. Keep the
+The reference results. The parser cases include long sequences of incomplete declarations. Keep the
 same worker timeout for these inputs. The projection includes the path, three outcomes,
 selected declaration and statement fields, and ordered diagnostics. It groups declarations
-as in Go while retaining source order within each category. It does not establish expression
+as in the reference while retaining source order within each category. It does not establish
+expression
 tree or type equivalence.
 
-The [Flow child checks](../native_pilot/README.md#generated-flow-children)
+The Flow child checks
 cover protocol requirements, extension methods, implementations, throwing
 functions, optional bindings, catch expressions and single-return closures.
-The Go projection flattens extension methods and appends synthetic closures.
+The reference projection flattens extension methods and appends synthetic closures.
 It excludes protocol requirements and does not descend into `IfLetStmt`.
 The native snapshot retains those subtrees.
 
 `decisions parser` and `decisions diagnostics` compare inputs and both strict decisions.
 `compare parser` and `compare diagnostics` also require the complete projection. Each
 command checks the original 8192 mutations, then all 16384 in order. A mismatch at either
-point prevents completion. See the [comparison record][progress].
-
-[progress]: ../../docs/testing/native_progress.md#flow-comparison-and-recovery-limits
+point prevents completion.
 
 ## Comments and lexer comparisons
 
@@ -215,7 +213,7 @@ interpolation at both sides of the depth limit, NUL, invalid UTF-8 and
 recovery are separate obligations.
 
 The [token fixtures](main.parts/token_cases.t4) preserve table order and
-duplicates from `compiler/frontend/syntax/lexer_test.go`. Indices are local
+duplicates from the reference lexer test. Indices are local
 to `compare lexer`. Compare every token including EOF, or the rejection
 offset for the three malformed escape and string cases.
 
@@ -237,7 +235,7 @@ offset for the three malformed escape and string cases.
 | 113–114 | TestLexLongLineAndLargeFileSmoke |
 
 The fixed table admits a 32 KiB identifier and an 86,016-byte file. It
-does not raise the replay limit. The Go trace represents keywords as
+does not raise the replay limit. The reference trace represents keywords as
 words with their spelling, because the native parser distinguishes them
 by spelling. This does not establish keyword behavior in the parser.
 
@@ -260,14 +258,14 @@ user code, an import, a path or a flag.
 - `seeds lower` keeps all four original byte vectors. Two select addition;
   none selects the call. Do not count this run as full template coverage.
 - `sweep lower` checks all 12,800 distinct programs. The frozen SHA-256
-  covers each representative and its exact Go-generated source in template,
+  covers each representative and its exact reference-generated source in template,
   first operand, then second operand or loop-bound order. Before dispatch
   the driver checks the generator. Before publishing it checks the actual
   observed sequence against the same independent digest.
 - `explore lower MS` and `case lower N` use scalar-ssa-v1. The representative
   index is `((N - 1) * 4099) % 12800`. High bits vary without changing the
   source. Each cycle covers the entire source domain. This deterministic
-  schedule is not Go's coverage-guided strategy.
+  schedule is not the reference's coverage-guided strategy.
 - `compare lower` requires a trusted, matching, bundled `./tetra` in the
   working directory. It checks twelve fixed inputs including the original
   seeds, an empty vector, high bits, both branch outcomes and the missing
@@ -291,8 +289,8 @@ programs, runtime ABI metadata or machine code.
 
 ## Portable x64 linking
 
-The original [linker generator](../../compiler/link/linker/linkcore/linkcore_fuzz_test.go)
-does not supply a requirement profile. Go refuses the first shuffled object before
+The original linker generator
+does not supply a requirement profile. The reference refuses the first shuffled object before
 linking. Its no-panic test accepts this error. The native worker checks both paths:
 
 1. Pass the first header up to the absent profile to the native reader. Require
@@ -302,7 +300,7 @@ linking. Its no-panic test accepts this error. The native worker checks both pat
    [Link the objects](../../tetra-compiler/link/objects.parts/portable.t4) in module order.
    Require the precise entry, call and address patches, table, padding, data, names,
    offsets and deferred relocation records. The parent computes a separate layout
-   for these small bodies. Fixed runs must also match the Go transcript hashes.
+   for these small bodies. Fixed runs must also match the reference transcript hashes.
 
 `seeds link` replays the three registrations. For `case`, `compare` and `explore`,
 ordinal N gives raw count (N−1) modulo 256 and seed N times 0x9e3779b97f4a7c15
@@ -332,7 +330,7 @@ as above. The control is a real typed module whose three operations refuse every
 request. The [adapter](../native_memory/bridge.t4) checks its pinned TOBJ v10
 digest before using the declaration, profile and symbol records. It emits x64
 calls to the three ownership imports. The linker binds them to the native v2 heap.
-Do not substitute the control or a Go helper for the positive run.
+Do not substitute the control for the positive run.
 
 ```sh
 src=tools/native_memory
@@ -378,7 +376,7 @@ wrong digest is a setup error. The control must run and produce a framed observa
   `properties` covers empty and odd inputs, zero-sized requests, explicit drops,
   64 live blocks, ignored tails, every byte size at all five supported alignments,
   and all 256 raw alignment values. `compare` checks 1,024 deterministic vectors.
-  All three tables have separate Go reference hashes.
+  All three tables have separate reference hashes.
 - Each ordinal starts at state `i`, takes `i * 37 % 139` bytes, and advances
   `x = x * 48271 % 2147483647` before each byte. Take bits 8–15. Replace size
   multiples of seven with zero. Replace alignment bytes not divisible by three
@@ -391,7 +389,7 @@ wrong digest is a setup error. The control must run and produce a framed observa
 - The driver models the expected status, size class, live count and logical bytes
   after each operation. These intermediate counters are reconstructed. The real
   heap checks empty root counters during process shutdown. A nonzero exit invalidates
-  even a complete response. The Go reference also reads operation pins; the native
+  even a complete response. The reference also reads operation pins; the native
   root has no equivalent public snapshot. No pointer, token or authority is logged.
 
 <a id="http-and-postgresql"></a>
@@ -401,7 +399,7 @@ wrong digest is a setup error. The control must run and produce a framed observa
 The raw-byte target supports `seeds`, `properties`, `compare`, `explore`,
 `case` and `replay`. No socket, service or credentials are required. The
 registration has five seeds. Fixed tables bind the full input and output
-sequence to independent Go results. Timed runs require both outcomes.
+sequence to independent reference results. Timed runs require both outcomes.
 Input size is at most 16,384 bytes. Ordinals 1–1,024 form the comparison
 window. Even ordinals mutate seeds; odd ones generate structured or raw
 [protocol inputs](main.parts/protocol_inputs.t4).
@@ -409,7 +407,7 @@ window. Even ordinals mutate seeds; odd ones generate structured or raw
 - `http` runs the [server parser](../../lib/core/http/message.tetra) and a
   [test-only Tetra implementation](main.parts/http_request.t4) of the
   `FuzzHTTPParseRequest` contract. Only the latter is compared byte for byte
-  with Go. It uses the shared HTTP token, header and span operations.
+  with the reference. It uses the shared HTTP token, header and span operations.
   The 36 properties also cover pipeline offsets, body truncation, custom
   limits, ambiguous framing, numeric overflow and borrowed request bytes.
   The parent checks line, field and body slices against the input and
@@ -428,10 +426,10 @@ contain policy differences; it does not establish interchangeability.
 ## JSON strings and views
 
 Both targets take raw bytes, up to 16,384 per process. The fixed tables
-bind every input and result to an independent Go comparison. The parent also
+bind every input and result to an independent reference comparison. The parent also
 checks each response during exploration and replay. No database is used.
 
-| Target | Go registration | Seeds | Property rows |
+| Target | Registration | Seeds | Property rows |
 | --- | --- | ---: | ---: |
 | json-string | FuzzAppendStringProducesValidJSON | 5 | 9 |
 | json-view | FuzzParseValueView | 5 | 35 |
@@ -480,7 +478,7 @@ are never interpreted as Tetra code.
   budget first, then falls back to decoded strings when necessary. Fast
   acceptance must imply token acceptance. The default validation decision
   determines the campaign rejection count. The transport cap is 16 KiB even
-  for the unlimited profile. Comparisons cover decisions, not Go error text.
+  for the unlimited profile. Comparisons cover decisions, not reference error text.
 
 Each target has [its own seeds and pinned tables](main.parts/strict_inputs.t4).
 Even ordinals edit a registration. Odd ordinals generate decimals, nested arrays,
@@ -504,14 +502,14 @@ in decimal without converting the number to binary64.
 - `compare` checks the first 1,024 ordinals. Even ordinals mutate a seed.
   Odd ordinals generate numbers, nested arrays, tables, duplicate keys and
   strings. The fixed checks hash the original inputs and both outputs against
-  the independent Go tables.
+  the independent reference tables.
 - The parent independently parses the input and compact JSON. It checks
   member order, strings, number spelling and decimal equality by subtracting
   signed exponents one digit at a time. For arbitrary replay and timed inputs,
   it checks TOON framing and UTF-8. These checks alone do not establish TOON
   semantic equality.
 - `audit` reads the nine original encoder files under
-  `internal/toon/testdata/upstream/v3.3.0/fixtures/encode`. It checks the pinned
+  `testdata/toon/v3.3.0/fixtures/encode`. It checks the pinned
   bytes, file count and every expected string. `TOON-v3.3-encode` reports 118
   default cases and 35 option cases.
   The [bounded v3.3 encoder](../../tetra-compiler/driver/toon_v33.t4)
@@ -554,15 +552,15 @@ format, 16 reached inventory checks. Stage 16 grants no release approval.
 The summary reports oversize separately. A crash, invalid stage or
 workspace failure cannot satisfy a refusal.
 
-`properties` covers 40 inputs including the Go negative suite, the last
+`properties` covers 40 inputs including the reference negative suite, the last
 in-bound byte and the first excluded byte, integer limits, duplicate keys,
 TOON and two well-shaped rows with an incomplete target inventory.
 `compare` checks 1,024 ordered input/stage pairs. Even ordinals mutate
 registrations. Odd ones cycle through structured documents. Timed runs
 require all 16 stages and no missing observations. The oracle for arbitrary
 replay checks framing and the size boundary, not the precise diagnostic.
-Keep the Go validator for format semantics, target inventory, ABI, feature
-claims, noncanonical field spellings and documents outside this profile.
+It does not check format semantics, the target inventory, the ABI, feature claims,
+noncanonical field spellings or documents outside this profile.
 
 ## Broker certificate metadata
 
@@ -624,7 +622,7 @@ execute anything declared in the file.
   and uniqueness by key within each kind. Artifact and native rows use
   the remaining columns to break ties. The projection omits file paths
   and the implicit schema.
-- `controls capsule` is separate. Go accepts an empty ID suffix, ignores
+- `controls capsule` is separate. The reference accepts an empty ID suffix, ignores
   a parent-relative source, retains a parent-relative entry and uses the
   last repeated entry. Tetra must reject each with the expected diagnostic.
   These four differences need independent review. Do not count them as
@@ -632,7 +630,7 @@ execute anything declared in the file.
 
 ## Actor frames and references
 
-The [registration source](../../compiler/actorwire/frame_fuzz_test.go) defines
+The registration source defines
 12 inputs for `frame` and three for `identity`. The driver checks registration
 bytes before dispatch. Each worker starts in a fresh process. `compare` runs the
 first 1024 [generated cases](main.parts/actor_inputs.t4) of each target. Both
@@ -652,11 +650,11 @@ a checked codec result. A worker exit, timeout or signal fails the campaign.
 For `properties frame`, rows 0–7 cover the typed round trip, legacy width,
 bad header, count and node limits. Rows 8–18 cover the three monitor kinds
 and eight invalid combinations. Rows 19–20 exercise rejection details 1 and 2.
-Rows 21–22 cover dirty padding and an extra byte. The Go encoder accepts rows
+Rows 21–22 cover dirty padding and an extra byte. The reference encoder accepts rows
 19–20 but its decoder rejects them before reading the detail. The native
-broker already admits them. The pinned expectation uses the Go encoder for
+broker already admits them. The pinned expectation uses the reference encoder for
 these two rows and identifies the differences in `complete`. This is not a
-clean parity result. See [the register](../../docs/testing/native_progress.md#w08-actor-wire).
+clean parity result.
 
 For `properties identity`, rows 0–2 are the original local, remote and legacy
 references. Rows 3–8 exercise zero generation, zero epoch, invalid node IDs and

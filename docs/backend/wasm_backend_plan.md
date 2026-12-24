@@ -10,7 +10,7 @@ supports `wasm32-wasi` through `wasmtime` or the Node WASI fallback and supports
 targets still keep explicit missing-runner diagnostics. Browser UI event
 dispatch is production evidence only when the dedicated Web UI smoke report
 loads real WASM, mounts DOM from `tetra.ui.v0.4.0`, dispatches events, and passes
-`go run ./tools/cmd/repo validate-web-ui-smoke`.
+`validate-web-ui-smoke`.
 
 v0.4.0 checkpoint (current behavior in this repository):
 
@@ -72,12 +72,12 @@ Required work:
   artifact extension, and import policy.
 - Keep unsupported-feature diagnostics precise while each WASM slice is incomplete.
 - Add target-list tests that distinguish supported WASM from unknown targets.
-- Keep `tetra targets --format=json` and `go run ./tools/cmd/repo validate-targets` in the verification
+- Keep `tetra targets --format=json` and `validate-targets` in the verification
   path.
 
 Done when:
 
-- `go run ./tools/cmd/repo validate-targets` accepts the updated target JSON.
+- `validate-targets` accepts the updated target JSON.
 - Unknown targets still fail as unsupported, not planned.
 - WASM targets no longer become supported by metadata alone; the backend smoke must be real.
 
@@ -170,8 +170,6 @@ Required work:
 - Keep docs and target metadata validation in the same gate:
 
 ```sh
-go run ./tools/cmd/repo validate-targets
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 bash scripts/release/gate.sh
 ```
 

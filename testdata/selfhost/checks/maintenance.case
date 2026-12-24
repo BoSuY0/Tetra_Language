@@ -144,7 +144,7 @@ $ /usr/bin/bash same.sh
 )
 = desktop smoke programs are built like the seed lists them
 # The seed finds the list above its own directory.
-p host/cli/internal/cmd/smoke.list @/cli/internal/cmd/smoke.list
+p host/assets/compiler/smoke.list @/assets/compiler/smoke.list
 $ /usr/bin/cp {seed} host/seed
 . listed
 m seed.json tetra.json

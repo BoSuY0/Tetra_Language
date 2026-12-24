@@ -1,5 +1,5 @@
 // Stack-level fixtures, independent of the scalar generator. Cases 0..8
-// correspond to TestVerifyFuncRejects* in compiler/ir/lower/verify_test.go.
+// correspond to TestVerifyFuncRejects* of the reference.
 // Each runs first with a balanced neighbor, then with one deliberate defect.
 module main
 

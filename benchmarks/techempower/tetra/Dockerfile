@@ -1,20 +1,13 @@
-FROM golang:1.26.5-bookworm AS build
+FROM debian:bookworm AS build
 
 WORKDIR /src
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libssl-dev \
+  && apt-get install -y --no-install-recommends binutils gcc libc6-dev libssl-dev \
   && rm -rf /var/lib/apt/lists/*
-COPY go.mod go.sum go.work go.work.sum ./
-COPY cli ./cli
-COPY compiler ./compiler
-COPY internal ./internal
-COPY lib ./lib
-COPY tools ./tools
-COPY scripts/dev/bootstrap.sh ./scripts/dev/bootstrap.sh
-COPY benchmarks/techempower/tetra/native ./benchmarks/techempower/tetra/native
+COPY . ./
 RUN bash scripts/dev/bootstrap.sh \
   && mkdir /out \
-  && ./tetra build -target linux-x64 -release -linker cc -l ssl -l crypto \
+  && ./tetra build --release -I . -l ssl -l crypto \
     -o /out/tetra-techempower benchmarks/techempower/tetra/native/server.tetra
 
 FROM debian:bookworm-slim

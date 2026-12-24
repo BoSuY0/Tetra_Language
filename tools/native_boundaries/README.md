@@ -14,20 +14,20 @@ PATH='' "$work/check" compiler --inventory >"$work/graph.tsv" 2>"$work/graph.err
 ```
 
 Check each exit status. A violation exits 1. Never treat an unchanged
-number of violations as a pass. The
-[required check](../cmd/dep-lint/main.go) remains in place.
+number of violations as a pass. `core_boundaries` and `boundary_controls` run the first two
+modes in the test core. The compiler mode still reports paths from sema to link.
 
 - `core` checks module ownership and imports under `lib/core`. It applies
   the exact names and families from the Surface bundle policy, including
   underscore suffixes on `lib.core.surface` and dot-separated descendants
   of the four families. An alias does not change the dependency.
-- `compiler` measures the effect of applying the existing Go boundaries
-  to the Tetra implementation. It checks all paths from frontend to codegen
+- `compiler` measures the boundaries of the former reference compiler
+  in the Tetra implementation. It checks all paths from frontend to codegen
   and from sema to link. Files declaring the same module contribute to one
   adjacency list. For each offending module it reports one shortest path,
   breaking ties by file and declaration order. Cycles terminate.
 - `controls` checks the Surface import refusal and cyclic, transitive path
-  from the two [reference tests](../cmd/dep-lint/main_test.go). It also
+  from the two reference tests. It also
   checks legal near matches, named imports, transitive public re-exports,
   shortest paths and both rules.
 - The separate client checks a shared cursor across output APIs, JSON
@@ -43,6 +43,5 @@ and directories without links. Limits: 4,096 files, 8,191 module names,
 
 This tool reads tokens, not a full syntax tree. Run syntax checks separately.
 The dependency graph records declarations, not resolved imports, generated
-dependencies or dynamic effects. The Go source layout, generated-file and
-entry point checks still need their own coverage. No new exclusions or
+dependencies or dynamic effects. No new exclusions or
 baseline allowances are authorized by a comparison.

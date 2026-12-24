@@ -1,5 +1,8 @@
 # Tetra v0.3.0 Next-Cycle Scope
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: historical scope contract for the `v0.3.0` minor line.
 
 The current release truth stays in `docs/spec/core/current_supported_surface.md`. This document
@@ -21,38 +24,30 @@ reporting-only.
 - **Area:** Enum payload match
   - **Candidate outcome:** Promoted: positional enum payload constructors/bindings for
     match/catch/if-let with exhaustive unguarded enum match/catch diagnostics.
-  - **Required evidence before support claim:** `go test ./compiler/... -run 'Enum
-    | Match    | TypedError' -count=1`; cross-module constructor/match is check/lower covered.
+  - **Required evidence before support claim:** the complete suite, `bash scripts/dev/verify full`;
+    cross-module constructor/match is check/lower covered.
 
 - **Area:** Callable Level 1
   - **Candidate outcome:** Either promote a narrow non-capturing symbol-backed callable expansion or
     keep it experimental with stable diagnostics.
-  - **Required evidence before support claim:** `go test ./compiler/... -run 'Closure
-    | Callable | FunctionType' -count=1`; feature registry/docs alignment.
+  - **Required evidence before support claim:** the complete suite, `bash scripts/dev/verify full`;
+    feature registry/docs alignment.
 
 - **Area:** Static protocol-bound generics
   - **Candidate outcome:** Promoted: static protocol-bound generic argument validation during
     monomorphization, including same-module/cross-module conformance and visibility diagnostics; no
     dynamic dispatch.
-  - **Required evidence before support claim:** `go test ./compiler/... -run 'Generic
-    | Protocol | Conformance                                                                   |
-    Extension' -count=1`.
+  - **Required evidence before support claim:** the complete suite, `bash scripts/dev/verify full`.
 
 - **Area:** Ownership/resource safety
   - **Candidate outcome:** Reduce false negatives inside the conservative MVP while keeping lifetime
     SSA explicitly planned.
-  - **Required evidence before support claim:** `go test ./compiler/... -run 'Ownership
-    | Borrow   | Consume                                                                       |
-    Inout                 | Lifetime | Resource
-    | Island | Task' -count=1`.
+  - **Required evidence before support claim:** the complete suite, `bash scripts/dev/verify full`.
 
 - **Area:** Capsule/Eco artifacts
   - **Candidate outcome:** Make local path dependency artifact generation, validation, and repair
     guidance easier to use.
-  - **Required evidence before support claim:** `go test ./cli/... ./tools/... -run 'Eco
-    | Project  | Workspace                                                                     |
-    Artifact              | Capsule  | Lock' -count=1`; `bash scripts/ci/test-all.sh --full
-    --keep-going`.
+  - **Required evidence before support claim:** the complete suite, `bash scripts/dev/verify full`.
 
 - **Area:** WASI/Web smoke clarity
   - **Candidate outcome:** Distinguish build-only evidence, missing runner/browser dependencies, and
@@ -62,7 +57,7 @@ reporting-only.
 
 ## Engineering Hygiene Work
 
-- `scripts/ci/test.sh` must remain non-mutating and fail when Go files need formatting.
+- `scripts/ci/preflight-fast.sh` must remain non-mutating and fail when files need formatting.
 - GitHub Actions should keep cross-platform smoke coverage and add Linux jobs for full wrapper,
   coverage, race detection, and short fuzz smoke.
 - Large CLI/Eco/compiler files may be split mechanically inside the same package when tests prove
@@ -82,10 +77,7 @@ reporting-only.
 Before any `v0.3.0` support claim, collect fresh evidence for:
 
 ```sh
-go test ./compiler/... ./cli/... ./tools/... -count=1
-bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir <report-dir>
 bash scripts/dev/fuzz-nightly.sh --short --out-dir <report-dir>/fuzz-short
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 ```
 

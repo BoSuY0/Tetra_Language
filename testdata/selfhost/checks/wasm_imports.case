@@ -1,0 +1,22 @@
+# tools/wasm_imports finds imports that a host does not provide.
+= programs import only the functions of their host
+: a.tetra
++ func main() -> Int
++ uses io:
++     print("hello\n")
++     return 0
+$ tetra build --target wasm32-wasi -o a.wasm a.tetra
+$ tetra build --target wasm32-web -o a.web a.tetra
+$ {imports} wasi a.wasm
+> PASS
+$ {imports} web a.web
+> PASS
+$ {imports} web a.web a.wasm
+? 1
+! disallowed import: wasi_snapshot_preview1.
+$ {imports} wasi a.web
+? 1
+! disallowed import: tetra_web_v0.4.0.
+$ {imports} wasi a.tetra
+? 1
+! wrong header

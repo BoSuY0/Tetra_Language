@@ -20,8 +20,6 @@ func kind_name(row: Int) -> String:
         return "suite"
     if kinds[row] == COMMAND:
         return "command"
-    if kinds[row] == GO:
-        return "go"
     return "source"
 
 // Test ID, kind, last measured or written time, groups.
@@ -72,7 +70,7 @@ uses io:
 // so that a new file there is either connected or set aside with a reason.
 func test_like(path: Int) -> Bool
 uses io:
-    if ends(path, "_test.go") || starts(path, "docs/"):
+    if starts(path, "docs/"):
         return false
     let v = s.text(path)
     let script = files.ends(v, ".py") || files.ends(v, ".sh") || files.ends(v, ".mjs") ||
@@ -155,18 +153,15 @@ uses io:
     let at = bin.pos()
     var problems = 0
     var kept = 0
-    var go_files = 0
     for k in 0..<item_count:
         let path = item_path[order[k]]
-        if ends(path, "_test.go"):
-            go_files += 1
         if starts(path, "testdata/selfhost/") && !ends(path, ".golden"):
             index_words(path, 1)
     for i in 0..<item_count:
         let path0 = item_path[order[i]]
         let native = ends(path0, ".t4") || ends(path0, ".tetra")
         var wanted = test_like(path0) || starts(path0, "testdata/selfhost/checks/")
-        if native && !wanted && !starts(path0, "compiler/") && !starts(path0, "docs/"):
+        if native && !wanted && !starts(path0, "docs/"):
             wanted = declares_test(path0)
         if native && !wanted && starts(path0, "testdata/selfhost/"):
             // A program there is a suite, a module or a named fixture.
@@ -179,11 +174,8 @@ uses io:
         problems += 1
         s.emit(path0)
         bin.raw("  has no row in tests.entries\n")
-    if go_files != 0 && by_name[lit("go-tests")] == 0:
-        problems += 1
-        bin.raw("the generic row for Go tests is missing\n")
     for row in 0..<tests:
-        if !runnable(row) || kinds[row] == GO || programs[row] == 0:
+        if !runnable(row) || programs[row] == 0:
             continue
         if row_of[programs[row]] == 0 || books[row] != 0 && row_of[books[row]] == 0:
             problems += 1
@@ -195,8 +187,6 @@ uses io:
     bin.raw(" rows, ")
     bin.number(kept)
     bin.raw(" test files, ")
-    bin.number(go_files)
-    bin.raw(" Go test files, ")
     bin.number(problems)
     bin.raw(" problem(s)\n")
     flush(1, at)

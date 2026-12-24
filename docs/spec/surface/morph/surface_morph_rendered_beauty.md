@@ -28,13 +28,6 @@ The machine-readable contract is:
 
 - `docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json`
 
-The validator is:
-
-```sh
-go run ./tools/cmd/validate-surface-morph-rendered-beauty \
-  --contract docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json
-```
-
 The report schema required by this contract is:
 
 - `tetra.surface.morph-rendered-beauty.v1`

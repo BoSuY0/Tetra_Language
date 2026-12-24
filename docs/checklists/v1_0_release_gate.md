@@ -17,22 +17,21 @@ Run these commands on the same clean Linux x86-64 commit:
 ```sh
 bash scripts/ci/preflight-fast.sh --require-clean
 bash scripts/release/gate.sh
-bash scripts/ci/test.sh
 ```
 
 The release gate must finish in under 15 minutes. In its printed report directory, verify:
 
 - `actor-local-audit.json`: `local_release.decision` is `PASS`. The commit and tree match the
-  checkout. All 24 checks and all 14 local capability rows pass. The 10,240-Actor soak records
+  checkout. All 8 checks and all 14 local capability rows pass. The 10,240-Actor soak records
   start, peak, and end RSS for 300 seconds after warm-up.
 - `portfolio/versions.log`: both installed CLI names report `v1.0.0`.
 - `portfolio/result.txt`: all six pure-Tetra apps, QEMU x86-64 and AArch64 checks, WASI,
-  LSP, SEC-001 through SEC-004, and the fuzz checks pass.
-- `portfolio/bundles/checksums.txt`: two builds match for Linux x64 and arm64, macOS x64 and
-  arm64, and Windows x64. `audit-hashes.txt` binds the archive to the check output.
+  LSP, SEC-001 through SEC-004, and the allocator oracle pass.
+- `portfolio/bundles/checksums.txt`: two builds match for Linux x64. `audit-hashes.txt` binds the archive to the check output.
 
 The baseline audit ran at `c369865519cc6289d04542aaef0689f5a2fbdd07`. It passed 24/24
-checks across 14 capabilities, including the three-node cluster test. The soak recorded
+checks across 14 capabilities, including the three-node cluster test. Most of those checks
+were tests of the reference compiler, which one native check now replaces. The soak recorded
 91,180 KiB at start, peak, and end. The release gate runs these checks again for the promoted
 commit. The baseline does not certify a later commit.
 
@@ -65,8 +64,8 @@ These legs remain open. They do not block local promotion.
   report set. Independent multi-host benchmarks and the full stress campaign remain open.
 - [ ] External security signoff binds a reviewer and the reviewed commit to the archive,
   artifact hashes, decision, and residual risks. Local SEC regressions do not replace review.
-- [ ] Native macOS and Windows runs use those systems in external CI. The local gate verifies
-  cross-built archives without executing them on Linux.
+- [ ] Native macOS and Windows runs use those systems in external CI. The local gate builds
+  programs for them without executing them.
 
 The original evidence checklist below applies to that wider signoff. Keep each claim within
 `docs/spec/flow/v1_scope.md` and the post-v1 promotion policy. Do not cite local Actor results
@@ -89,39 +88,10 @@ bash scripts/release/native-actor-platform-linux-x64-gate.sh --report-dir \
 - [ ] `bash scripts/dev/bootstrap.sh`
 - [ ] `./tetra version`
 - [ ] `./t version`
-- [ ] `go test ./compiler/frontend/syntax/... -count=1`
-- [ ] `go test ./compiler/... -run 'Closure|FunctionType|Callable|Capsule|Property' -count=1`
-- [ ] Compiler type/module sweep:
-
-      ```sh
-      go test ./compiler/... \
-        -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module' \
-        -count=1
-      ```
-- [ ] Compiler safety sweep:
-
-      ```sh
-      pattern='Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task'
-      pattern="${pattern}|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem"
-      go test ./compiler/... \
-        -run "$pattern" \
-        -count=1
-      ```
-- [ ] `go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`
-- [ ] `go test ./compiler/... -run 'Async|Await|Task|TypedError' -count=1`
-- [ ] `go test ./compiler/... -run 'Task|Runtime|Async|Stress' -count=1`
-- [ ] `go test ./compiler/... -run 'Actor|Actors|Runtime|Ownership' -count=1`
-- [ ] `go test ./compiler/... -run 'Runtime|ABI|Object|Link' -count=1`
-- [ ] `go test ./compiler/... -run 'UI|View|State|Style|Accessibility|NativeShell' -count=1`
-- [ ] `go test ./cli/... -count=1`
-- [ ] `go test ./tools/... -count=1`
-- [ ] `bash scripts/ci/test-all.sh --full --keep-going --report-dir <report-dir>/artifacts/test-all`
-- [ ] `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
-- [ ] `./tetra fmt --check examples lib __rt runtime/selfhost`
-- [ ] `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
-- [ ] `go run ./tools/cmd/repo validate-api-docs --docs <generated-docs>`
-- [ ] `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1`
-- [ ] `go test ./tools/internal/repocmd/validate-lsp-stdio/... ./tools/internal/repocmd/validate-lsp-smoke/... -count=1`
+- [ ] `bash scripts/dev/verify run group:quick group:core group:native-ci --fresh`
+- [ ] `bash scripts/dev/verify full`
+- [ ] `./tetra fmt --check examples lib runtime/selfhost`
+- [ ] `bash scripts/dev/verify run documentation manifest`
 - [ ] `./tetra smoke --target linux-x64 --run=true --report <report-dir>/artifacts/host-smoke.json`
 - [ ] macOS build-only smoke:
 
@@ -174,20 +144,6 @@ bash scripts/release/native-actor-platform-linux-x64-gate.sh --report-dir \
       ```sh
       bash scripts/release/reproducible-build.sh \
         --report <report-dir>/artifacts/reproducible-build.json
-      ```
-- [ ] Release-state validation:
-
-      ```sh
-      go run ./tools/cmd/repo validate-release-state \
-        --expected-version v1.0.0 \
-        --format=text \
-        --report-dir <report-dir>
-      ```
-- [ ] Artifact-hash validation:
-
-      ```sh
-      go run ./tools/cmd/repo validate-artifact-hashes \
-        --manifest <report-dir>/artifacts/artifact-hashes.json
       ```
 - [ ] Handoff/signoff placeholder scan:
 

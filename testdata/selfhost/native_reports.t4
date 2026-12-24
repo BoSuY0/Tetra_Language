@@ -12,7 +12,6 @@ import driver.spelling as s
 import driver.structured as doc
 import lib.core.wire as wire
 import link.image as bin
-import native_review as review
 
 var commands: [128]Int
 
@@ -78,7 +77,9 @@ uses io, link:
             check_usage(name)
             count += 1
     t.log("documented commands", count)
-    let required = s.text(review.commands())
+    let first = "version targets features formats doctor actor-net project workspace new check"
+    let last = "build run fmt test surface doc inspect interface smoke clean eco lsp"
+    let required = s.text(s.join(s.literal(first), " ", s.literal(last)))
     var pos = 0
     while pos < required.len:
         let from = pos

@@ -29,30 +29,27 @@ roadmaps.
 1. Document target status and limitations.
 2. Add build-only smoke first.
 3. Add runner/browser automation only when the runner is real in CI.
-4. Validate reports with `tools/internal/repocmd/smoke-report-to-checklist --validate-only`.
+4. Add a row for the runner to the test core.
 
 ## Test Strategy
 
 Use the narrowest test that proves the change, then run the nearby gate:
 
 ```sh
-go test ./compiler/... ./cli/... ./tools/... -count=1
-bash scripts/ci/test-all.sh --full --keep-going
+bash scripts/dev/verify run --affected
 bash scripts/dev/verify run documentation
 ```
 
-For release scripts, keep tests in `tools/scriptstest` aligned with the shell
-contract.
+New tests are Tetra programs or case books with a row in
+`tools/native_verify/tests.entries`. See [the test core](../../tools/native_verify/README.md).
 
 ## Generated Artifacts Policy
 
 Generated artifacts are either tracked deliberately or written under a report
-directory. The detailed policy is `docs/release/artifact_policy.md`.
+directory. The detailed policy is `docs/release/policy/artifact_policy.md`.
 
 ## Release Process
 
-The release process is documented in `docs/release/rc_process.md`.
-For the current release line, use `scripts/release/v0_2_0/gate.sh`; do not
+The release process is documented in `docs/release/policy/rc_process.md`.
+The gate is `scripts/release/gate.sh`; do not
 bypass the version preflight or mark checklist items complete without evidence.
-`scripts/release/gate.sh` is retained only as a compatibility alias until
-a real `v1.0.0` gate is rebuilt from `docs/spec/v1_scope.md`.

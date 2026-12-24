@@ -1,5 +1,8 @@
 # Surface Morph Recipe Cookbook
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 Status: experimental P08 authoring evidence.
 
 Morph recipes are a convenience layer over `lib.core.block`. They provide

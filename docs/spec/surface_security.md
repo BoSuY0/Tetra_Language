@@ -1,5 +1,8 @@
 # Surface Security And Sandbox Evidence
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: experimental security and sandbox evidence for the scoped Surface
 production track. This does not claim a browser plugin sandbox, Node/Electron
 process sandbox parity, remote-code execution support, or arbitrary untrusted

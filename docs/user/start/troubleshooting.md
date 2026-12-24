@@ -129,7 +129,7 @@ graph_sha256 mismatch
 
 Fix: first review changes to dependency permissions and targets. To accept them, run
 `tetra project sync .` from the project root. This updates `Tetra.lock` and local dependency
-artifacts. Run `tetra project sync --check .` again. Neither step requires Go.
+artifacts. Run `tetra project sync --check .` again. Both steps work offline.
 
 ## Example Index Mismatch
 
@@ -144,13 +144,6 @@ group, and expected behavior match the smoke-list case or documented exclusion.
 
 ## Smoke List Coverage Gap
 
-Optional Go release validator:
-
-```sh
-go run ./tools/cmd/repo validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
-  examples
-```
-
 Typical diagnostic:
 
 ```text
@@ -161,12 +154,6 @@ Fix: either add the example to smoke-list generation or add it to `excluded_exam
 reason. Keep paths portable (`examples/...`, forward slashes, no absolute paths).
 
 ## Test Report Shape Mismatch
-
-Optional Go release validator:
-
-```sh
-go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
-```
 
 Typical diagnostic:
 

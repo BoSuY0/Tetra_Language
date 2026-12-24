@@ -54,4 +54,4 @@ For a compact map of current and excluded `v0.4.0` behavior, see
 ## Diagnostics
 
 For humans, use the default CLI output. For tools, use JSON diagnostics where a command supports
-them and validate reports through the matching validator under `tools/cmd/`.
+them.

@@ -35,15 +35,6 @@ uses io:
 
 func audit_memory() -> Int
 uses io:
-    pinned(-100, "compiler/runtime/runtimeabi/memory_allocator_fuzz_test.go",
-        "42bb6700e70796e9c17e45db20ed85b2cce302c09b850ffdf9fc7900e35754b1")
-    pinned(-100, "compiler/runtime/runtimeabi/memory_allocator.go",
-        "afdcd893027088d5e77a06f9ed55027865efbfeda446e076263f3a5636dcf0fe")
-    pinned(-100, "compiler/runtime/runtimeabi/memory_runtime.go",
-        "f3ea17c538c890b764f21cfdcdd4ddf8d682c6e6ba39605297cdaa4bb8d3f032")
-    pinned(-100, "compiler/runtime/runtimeabi/memory_values.go",
-        "f0d1aafdbb2c9f92a07a62473fb58231d5f18e359fc7f871a5e41b0599d903a3")
-    no_regressions("compiler/runtime/runtimeabi/testdata/fuzz/FuzzMemoryAllocationLifecycle")
     encoding = MEMORY
     let hash = corpus()
     encoding_registration(hash, true)

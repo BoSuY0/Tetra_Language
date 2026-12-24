@@ -16,9 +16,6 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      GOCACHE: ${{ github.workspace }}/.cache/go-build-fast-smoke
-      GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-fast-smoke
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -44,12 +41,6 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
           fi
           bash scripts/ci/check-new-file-names.sh "$BASE_SHA" HEAD
-      - name: Prepare Go cache and temporary directories
-        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-          cache: false
       - name: Build and run native programs
         shell: bash
         run: |
@@ -64,7 +55,6 @@ jobs:
           # Without earlier runs the core guesses the time, so the budget is generous.
           TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run group:source \
             --jobs=4 --budget=600s
-          TETRA_NATIVE_TEST_COMPILER="$PWD/tetra" go test -count=1 ./tools/internal/verify/native
           bash scripts/ci/standalone-cli.sh ./tetra
   desktop-build:
     if: github.event_name != 'schedule'
@@ -78,10 +68,6 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-          cache: false
       - name: Cross-build with the release compiler
         shell: bash
         env:
@@ -92,10 +78,6 @@ jobs:
           cmp ./tetra ./t
           [[ $(./tetra version) == v1.0.0 ]]
           python3 -B scripts/ci/native_smoke.py build "$TARGET" programs
-          if [[ "$TARGET" != macos-arm64 ]]; then
-            go run -buildvcs=false ./tools/cmd/repo smoke-report-to-checklist \
-              --validate-only --report programs/cross.json
-          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v1.0.0-${{ github.sha }}-programs-${{ matrix.target }}
@@ -124,7 +106,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/ci/native_smoke.py
-            cli/internal/cmd/smoke.list
+            assets/compiler/smoke.list
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
@@ -144,17 +126,10 @@ jobs:
           name: tetra-v1.0.0-${{ github.sha }}-native-${{ matrix.target }}
           path: ${{ matrix.report }}
           if-no-files-found: error
-  fast-go-linux:
+  fast-native-linux:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CGO_ENABLED: "0"
-      GOAMD64: v1
-      GOEXPERIMENT: nodwarf5
-      GOTOOLCHAIN: go1.26.5
-      GOCACHE: ${{ github.workspace }}/.cache/go-build-fast-go
-      GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-fast-go
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -163,57 +138,29 @@ jobs:
             /*
             !/docs/contracts/release/
           sparse-checkout-cone-mode: false
-      - name: Prepare Go cache and temporary directories
-        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-          cache: false
-      - name: Frontend, CLI and bundled library tests
+      - name: Install the tools of the native tests
+        run: bash scripts/ci/native-test-tools.sh
+      - name: Quick native tests
         shell: bash
         run: |
-          # The full nightly suite also tests the complete Studio runtime.
-          slow='TestNewSurfaceAppGeneratesSurface2Studio'
-          go test ./lib ./compiler/frontend/syntax/... ./cli/... -p=4 -count=1 \
-            -timeout=4m -skip "^($slow)$"
+          bash scripts/dev/bootstrap.sh
+          bash scripts/dev/verify run group:quick --jobs=4 --budget=900s
   nightly-full-linux:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - ./compiler/tests/memory
-          - ./compiler/tests/semantics
-          - ./compiler/driver
-          - ./cli/...
-          - ./tools/scriptstest/release_v10
-    env:
-      CGO_ENABLED: "0"
-      GOAMD64: v1
-      GOEXPERIMENT: nodwarf5
-      GOTOOLCHAIN: go1.26.5
-      GOCACHE: ${{ github.workspace }}/.cache/go-build-nightly
-      GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-nightly
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
-      - name: Prepare Go cache and temporary directories
-        run: mkdir -p "$GOCACHE" "$GOTMPDIR"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-          cache: false
-      - name: Run full package tests
+      - name: Install the tools of the native tests
+        run: bash scripts/ci/native-test-tools.sh
+      - name: Run all native tests
         shell: bash
-        env:
-          GO_PACKAGE: ${{ matrix.package }}
-          TETRA_MEMORY_SOAK_TIER: full
-          TETRA_EXHAUSTIVE_SECCOMP_ORACLE: "1"
         run: |
-          go test "$GO_PACKAGE" -p=4 -count=1 -timeout=3h
+          bash scripts/dev/bootstrap.sh
+          bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
+            --fresh --jobs=4 --budget=9000s
   container-build-linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -248,77 +195,14 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
       - name: Shell syntax
         shell: bash
         run: find scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
-      - name: Workflow toolchain pin validation
-        shell: bash
-        run: go run -buildvcs=false ./tools/cmd/repo validate-toolchain-lock --workflow-only
-  repo-health-ratchet-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Line-length migration ratchet gate
+      - name: Source rules and workflow versions
         shell: bash
         run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-repo-health-ratchet-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-repo-health-ratchet-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          go run -buildvcs=false ./tools/cmd/validate/line-length \
-            --max 100 \
-            --baseline tools/cmd/validate/line-length/baseline.json \
-            --ratchet
-      - name: Line-length baseline update policy
-        shell: bash
-        run: |
-          set -euo pipefail
-          baseline_path="tools/cmd/validate/line-length/baseline.json"
-          if git diff --quiet HEAD^ HEAD -- "$baseline_path"; then
-            echo "line-length baseline unchanged"
-            exit 0
-          fi
-          previous_baseline="${RUNNER_TEMP}/line-length-baseline.previous.json"
-          git show "HEAD^:${baseline_path}" > "$previous_baseline"
-          migration_sha="39b698a76abd765e9b108b6e8a7ade1fbad2ed63e360624ba0680ffe7734b016"
-          candidate_sha="$(sha256sum "$baseline_path" | cut -d ' ' -f 1)"
-          if grep -Eq '"allowances"[[:space:]]*:[[:space:]]*\[\]' \
-            "$previous_baseline" && [[ "$candidate_sha" == "$migration_sha" ]]; then
-            echo "approved one-time line-length migration baseline bootstrap"
-            exit 0
-          fi
-          go run -buildvcs=false ./tools/cmd/validate/line-length \
-            --check-baseline-update "$previous_baseline" \
-            --baseline "$baseline_path"
-      - name: Repository health report
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p reports/repo-health
-          go run -buildvcs=false ./tools/cmd/validate/repo-health \
-            --roots . \
-            --strict \
-            --format text \
-            --json-output reports/repo-health/current.json \
-            --markdown-output reports/repo-health/current.md \
-            --test-counts-output reports/repo-health/test-counts.json
-      - name: Upload repository health report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-repo-health-${{ github.sha }}
-          path: reports/repo-health
+          bash scripts/dev/bootstrap.sh
+          bash scripts/dev/verify run source_rules source_rule_controls
   test:
     if: github.event_name == 'workflow_dispatch'
     strategy:
@@ -334,38 +218,17 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
+      - name: Install the tools of the native tests
+        run: bash scripts/ci/native-test-tools.sh
       - name: Test
         if: matrix.canonical
         shell: bash
-        run: bash scripts/ci/hosted-go-gate.sh bash scripts/ci/test.sh
-        env:
-          TETRA_CI_NATIVE_CLI: ./tetra
-          TETRA_TEST_FRESH: "1"
-      - name: TOON format focused gate
-        id: toon_gate
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          TETRA_CMD: ./tetra
         run: |
-          docs_manifest="$(mktemp -d "$RUNNER_TEMP/tetra-docs.XXXXXX")/manifest.json"
-          TETRA_CI_DOCS_MANIFEST_OUT="$docs_manifest" bash scripts/ci/toon-format-check.sh
-          printf 'docs_manifest=%s\n' "$docs_manifest" >>"$GITHUB_OUTPUT"
-      - name: Verify docs manifest
-        if: matrix.canonical
-        shell: bash
-        env:
-          TETRA_CI_DOCS_MANIFEST: ${{ steps.toon_gate.outputs.docs_manifest }}
-        run: |
-          cp -- "$TETRA_CI_DOCS_MANIFEST" docs/generated/manifest.json
-          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
-          git diff --exit-code -- docs/generated/manifest.json
+          bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
+            --fresh --jobs=4 --budget=6000s
       - name: Smoke
         shell: bash
         run: |
@@ -379,11 +242,9 @@ jobs:
             --run=true \
             --islands-debug \
             --report "smoke_${target}_islands_debug.json"
-          go run ./tools/cmd/repo smoke-report-to-checklist \
-            --validate-only --report "smoke_${target}.json"
-          go run ./tools/cmd/repo smoke-report-to-checklist \
-            --validate-only --report "smoke_${target}_islands_debug.json"
-
+          jq -e '.failed == 0 and (.cases | length > 0 and all(.pass))' "smoke_${target}.json"
+          jq -e '.failed == 0 and (.cases | length > 0 and all(.pass))' \
+            "smoke_${target}_islands_debug.json"
       - name: Smoke summary
         shell: bash
         run: |
@@ -450,125 +311,6 @@ jobs:
           name: tetra-v1.0.0-${{ github.sha }}-smoke-${{ runner.os }}
           path: |
             smoke_*.json
-  test-all-quick-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Prepare hosted Go gate
-        run: bash scripts/ci/hosted-go-gate.sh --prepare
-      - name: Quick stabilization wrapper
-        shell: bash
-        run: |
-          xvfb-run -a \
-            bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-quick-ci -- \
-            bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick
-      - name: Upload quick test report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-test-all-quick-linux
-          path: reports/ci-test-all-quick
-  memory-leak-soak-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Memory correctness leak-soak gate
-        shell: bash
-        run: |
-          bash scripts/release/post_v0_4/memory-leak-soak-gate.sh \
-            --report-dir reports/memory-leak-soak
-          go run ./tools/cmd/repo validate-memory-gates \
-            --kind leak \
-            --report reports/memory-leak-soak/memory-leak-soak.json \
-            --report-dir reports/memory-leak-soak
-      - name: Upload memory leak-soak report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-memory-leak-soak-linux
-          path: reports/memory-leak-soak
-  memory-runtime-latency-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Memory runtime latency canary
-        shell: bash
-        run: |
-          bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh \
-            --report-dir reports/memory-runtime-latency
-          go run ./tools/cmd/repo validate-memory-gates \
-            --kind bench \
-            --report reports/memory-runtime-latency/memory-runtime-latency.json \
-            --report-dir reports/memory-runtime-latency
-      - name: Upload memory runtime latency report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-memory-runtime-latency-linux
-          path: reports/memory-runtime-latency
-  stabilization-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Prepare hosted Go gate
-        run: bash scripts/ci/hosted-go-gate.sh --prepare
-      - name: v1.0.0 stabilization wrapper
-        shell: bash
-        env:
-          TETRA_MEMORY_SOAK_TIER: full
-        run: |
-          xvfb-run -a \
-            bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci -- \
-            bash scripts/ci/test-all.sh \
-              --stabilization --keep-going \
-              --report-dir reports/ci-test-all-stabilization
-
-      - name: Upload stabilization test report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-test-all-stabilization-linux
-          path: reports/ci-test-all-stabilization
   release-v1-0-0-readiness-linux:
     if: github.event_name == 'workflow_dispatch'
     needs: test
@@ -578,9 +320,6 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -597,38 +336,10 @@ jobs:
           ./tetra features --format=json > reports/v1.0.0/features.json
           ./tetra targets --format=json > reports/v1.0.0/targets.json
           ./tetra smoke --target linux-x64 --run=true --report reports/v1.0.0/linux-host-smoke.json
-          bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh \
-            --report-dir reports/v1.0.0
-          bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v1.0.0
           cp reports/v1.0.0/features.json reports/ci-release-v1.0.0-readiness/features.json
           cp reports/v1.0.0/targets.json reports/ci-release-v1.0.0-readiness/targets.json
-          # Retest the inherited scope against fresh reports, preserving the historical audit.
-          jq --arg version v1.0.0 '
-            {
-              "compiler/sema/semantics/semantics_checker.go":
-                "compiler/sema/semantics/world_check.go",
-              "compiler/sema/semantics/semantics_expressions.go":
-                "compiler/sema/semantics/expressions.go",
-              "docs/spec/v1_scope.md": "docs/spec/flow/v1_scope.md",
-              "docs/spec/stdlib.md": "docs/spec/standard_library/stdlib.md"
-            } as $moved |
-            .release_version as $old |
-            .release_version = $version |
-            walk(if type == "string" then
-              ($moved[.] // .) |
-              split("reports/" + $old + "/") | join("reports/" + $version + "/")
-            else . end)
-          ' docs/release/v0_4/data/v0_4_0_scope_decisions.json > reports/v1.0.0/scope.json
-          go run ./tools/cmd/repo validate-v0-4-readiness \
-            --expected-version v1.0.0 \
-            --features reports/v1.0.0/features.json \
-            --targets reports/v1.0.0/targets.json \
-            --manifest docs/generated/manifest.json \
-            --scope-decisions reports/v1.0.0/scope.json
-          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
-          go run ./tools/cmd/repo validate-v0-4-completion-audit \
-            --audit docs/release/v0_4/v0_4_0_completion_audit.md \
-            --expected-status achieved
+          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation manifest \
+            --budget=600s
       - name: Upload v1.0.0 release readiness report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -637,403 +348,3 @@ jobs:
           path: |
             reports/ci-release-v1.0.0-readiness
             reports/v1.0.0
-  surface-product-slice-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Surface product-slice gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-surface-product-slice-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-surface-product-slice-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          if ! command -v weston >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y weston
-          fi
-          export XDG_RUNTIME_DIR="${RUNNER_TEMP:-/tmp}/surface-wayland-runtime"
-          mkdir -p "$XDG_RUNTIME_DIR"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          weston_log="${RUNNER_TEMP:-/tmp}/surface-product-slice-weston.log"
-          weston \
-            --backend=headless-backend.so \
-            --socket=wayland-surface-product-slice-ci \
-            --idle-time=0 \
-            >"$weston_log" 2>&1 &
-          weston_pid=$!
-          cleanup_weston() {
-            kill "$weston_pid" >/dev/null 2>&1
-          }
-          trap cleanup_weston EXIT
-          waited=0
-          while [[ \
-            ! -S "$XDG_RUNTIME_DIR/wayland-surface-product-slice-ci" && \
-            "$waited" -lt 100 \
-          ]]; do
-            sleep 0.1
-            waited=$((waited + 1))
-          done
-          if [[ ! -S "$XDG_RUNTIME_DIR/wayland-surface-product-slice-ci" ]]; then
-            if [[ -f "$weston_log" ]]; then
-              cat "$weston_log" >&2
-            fi
-            exit 1
-          fi
-          export WAYLAND_DISPLAY=wayland-surface-product-slice-ci
-          bash scripts/release/surface/surface-product-slice-gate.sh \
-            --report-dir reports/surface-product-slice-ci
-      - name: Upload Surface product-slice reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-surface-product-slice-${{ github.sha }}-linux-x64
-          path: reports/surface-product-slice-ci
-  surface-release-readiness-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Surface Morph gate
-        shell: bash
-        run: |
-          bash scripts/release/surface/morph-gate.sh --report-dir reports/surface-morph-gate
-
-      - name: Surface product gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-surface-ci -- \
-            bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1
-      - name: Surface experimental regression gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-surface-experimental-ci -- \
-            bash scripts/release/surface/gate.sh \
-              --report-dir reports/surface-experimental-regression
-
-      - name: Safe view lifetime gate
-        shell: bash
-        run: |
-          bash scripts/release/safe-view-lifetime/gate.sh --report-dir reports/safe-view-lifetime
-
-      - name: Surface API stability gate
-        shell: bash
-        run: |
-          bash scripts/release/surface/api-stability-gate.sh \
-            --report-dir reports/surface-api-stability-v1
-      - name: Full tests
-        shell: bash
-        env:
-          TETRA_MEMORY_SOAK_TIER: full
-          TETRA_TEST_FRESH: "1"
-        run: |
-          bash scripts/ci/hosted-go-gate.sh bash scripts/ci/test.sh
-      - name: Docs and manifest
-        shell: bash
-        run: |
-          go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json
-          go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
-          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
-          git diff --exit-code -- docs/generated/manifest.json
-      - name: Surface final readiness
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-surface-final-readiness-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-surface-final-readiness-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          mkdir -p reports/surface-ui-production-final
-          go run ./tools/cmd/repo validate-surface-final-readiness \
-            --write \
-            --report-dir reports/surface-ui-production-final \
-            --product-report-dir reports/surface-product-v1 \
-            --expected-scope surface-v1-linux-web \
-            --current-git-head "${GITHUB_SHA}"
-          go run ./tools/cmd/repo validate-artifact-hashes \
-            --write \
-            --root reports/surface-ui-production-final \
-            --out reports/surface-ui-production-final/artifact-hashes.json
-          go run ./tools/cmd/repo validate-artifact-hashes \
-            --manifest reports/surface-ui-production-final/artifact-hashes.json
-          go run ./tools/cmd/repo validate-surface-final-readiness \
-            --report-dir reports/surface-ui-production-final \
-            --expected-scope surface-v1-linux-web \
-            --require-clean \
-            --require-package
-      - name: Upload release reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-surface-release-v1-${{ github.sha }}
-          path: |
-            reports/surface-product-v1
-            reports/surface-product-v1/block-system
-            reports/surface-product-v1/morph
-            reports/surface-morph-gate
-            reports/surface-experimental-regression
-            reports/safe-view-lifetime
-            reports/surface-api-stability-v1
-            reports/surface-ui-production-final
-  memory-islands-surface-release-readiness-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Integrated Memory/Islands/Surface release gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-memory-islands-surface-ci -- \
-            bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh \
-              --report-dir reports/memory-islands-surface-production
-
-      - name: Upload integrated Memory/Islands/Surface release reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-memory-islands-surface-${{ github.sha }}
-          path: reports/memory-islands-surface-production
-  actor-runtime-foundation-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Actor runtime foundation gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-actor-runtime-foundation-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-actor-runtime-foundation-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          bash scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh \
-            --report-dir reports/actor-runtime-foundation/final
-      - name: Upload actor runtime foundation reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64
-          path: |
-            reports/actor-runtime-foundation/final/**
-
-  ram-contract-release-readiness-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: RAM contract release gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-ram-contract-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-ram-contract-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh \
-            --report-dir reports/ram-contract-release
-      - name: Upload RAM contract release reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-ram-contract-${{ github.sha }}-linux-x64
-          path: reports/ram-contract-release
-  memory-100-prod-stable-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Bootstrap
-        shell: bash
-        run: bash scripts/dev/bootstrap.sh
-      - name: Memory100 prod-stable gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GOTELEMETRY=off
-          export GOCACHE="${PWD}/.cache/go-build-memory-100-prod-stable-ci"
-          export GOTMPDIR="${PWD}/.cache/go-tmp-memory-100-prod-stable-ci"
-          mkdir -p "$GOCACHE" "$GOTMPDIR"
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-memory-100-ci -- \
-            bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh \
-              --report-dir reports/memory-100/final
-
-      - name: Upload Memory100 prod-stable reports
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64
-          path: reports/memory-100/final
-  techempower-report-schemas-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Validate TechEmpower report schemas
-        shell: bash
-        run: |
-          go run ./tools/cmd/repo validate-techempower-report \
-            --report docs/benchmarks/techempower_local_smoke_skip_db_report.json \
-            --allow-skip-db
-          go run ./tools/cmd/repo validate-techempower-report \
-            --report docs/benchmarks/techempower_scram_single_query_local_report.json
-          go run ./tools/cmd/repo validate-techempower-report \
-            --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-          go run ./tools/cmd/repo validate-techempower-report \
-            --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
-  coverage-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Coverage
-        shell: bash
-        run: |
-          go test ./compiler/... ./cli/... ./tools/... \
-            -covermode=atomic -coverprofile=coverage.out -count=1
-          go tool cover -func=coverage.out | tee coverage.txt
-      - name: Upload coverage report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-coverage-linux
-          path: |
-            coverage.out
-            coverage.txt
-  race-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Race detector
-        shell: bash
-        run: go test -race ./compiler/... ./cli/... ./tools/... -count=1
-  supply-chain-vulnerability-scan-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.12"
-          check-latest: true
-      - name: Install govulncheck
-        shell: bash
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
-      - name: govulncheck
-        shell: bash
-        run: govulncheck ./compiler/... ./cli/... ./tools/...
-  fuzz-short-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Short fuzz smoke
-        shell: bash
-        run: bash scripts/dev/fuzz-nightly.sh --short --out-dir "$RUNNER_TEMP/fuzz-short"
-      - name: Upload fuzz short report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-fuzz-short-linux
-          path: ${{ runner.temp }}/fuzz-short
-  fuzz-nightly-linux:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Nightly fuzz/property/stress
-        shell: bash
-        run: bash scripts/dev/fuzz-nightly.sh --fuzztime 5m --out-dir "$RUNNER_TEMP/fuzz-nightly"
-      - name: Upload fuzz nightly report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-v1.0.0-${{ github.sha }}-fuzz-nightly-linux
-          path: ${{ runner.temp }}/fuzz-nightly

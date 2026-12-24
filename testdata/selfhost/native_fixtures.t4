@@ -10,7 +10,7 @@ import driver.structured as doc
 import lib.core.wire as wire
 import link.image as bin
 
-const ROOT: String = "cli/internal/cmd/testdata/eco_capsules/matrix"
+const ROOT: String = "testdata/eco_capsules/matrix"
 
 func fixture(folder: borrow String, name: borrow String) -> Int
 uses io:

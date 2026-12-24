@@ -288,7 +288,7 @@ local/store-backed metadata layout.
 `tetra eco tetrahub mirror` is a local store-to-store synchronization primitive, not a network mesh.
 It validates the source package metadata, package bytes, and optional trust snapshot before copying
 them byte-for-byte into the destination store. The command emits `tetra.eco.mirror.v1`, validated by
-`tools/cmd/validate-eco-mirror`.
+`validate-eco-mirror`.
 
 `tetra eco tetrahub fetch` is the matching single-origin HTTP(S) fetch primitive. It downloads
 `metadata.json`, `package.todex`, and the optional trust snapshot from one TetraHub store URL,
@@ -400,13 +400,13 @@ global trust federation remain outside the current support claim.
 
 Focused verification command:
 
-`go test ./cli/... ./tools/... -run 'Eco|Project|Workspace|Artifact|Capsule|Lock' -count=1`
+`bash scripts/dev/verify run eco registry publish`
 
 Gate workflow command:
 
-`bash scripts/release/v0_3_0/gate.sh`
+`bash scripts/release/gate.sh`
 
-That gate invokes the stabilization wrapper around `scripts/ci/test-all.sh` and must pass before
+That gate must pass before
 claiming current Eco/Todex release health. For user-facing command coverage, keep this spec aligned
 with `docs/user/platform/eco_package_guide.md` and the current release-truth layer in
 `docs/spec/core/current_supported_surface.md`.

@@ -68,7 +68,7 @@ uses io:
     str.start()
     let end = host.read_args()
     var mode = host.next_arg(0)
-    var source = str.literal("tools/unicodegen/testdata/17.0.0")
+    var source = str.literal("tools/native_unicode/data/17.0.0")
     if host.argument(mode, "--data"):
         let arg = host.next_arg(mode)
         require(arg < end, USAGE)

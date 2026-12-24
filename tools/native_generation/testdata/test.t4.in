@@ -1,4 +1,0 @@
-import lib.value as value
-
-test "generated value":
-    expect value.ok()

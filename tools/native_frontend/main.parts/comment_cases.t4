@@ -103,7 +103,7 @@ uses io:
     require(files.equal(hash, MASK_INPUTS), "comment comparison inputs differ from reference")
     return bin.rewind(0)
 
-// The Go reference emitted input, result and framing for both passes.
+// The reference emitted input, result and framing for both passes.
 // Include actual bytes, not just a count or an accept/reject decision.
 func check_mask_stream(hash: wire.View) -> Int
 uses io:

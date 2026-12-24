@@ -1,5 +1,8 @@
 # v0.2.0 Release Gate Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../../../spec/policy/reference_names.md).
+
 Status: green gate evidence integrated for the `v0.2.0` release line. This
 checklist is release proof only for checked rows that cite fresh evidence from
 the exact candidate archive.

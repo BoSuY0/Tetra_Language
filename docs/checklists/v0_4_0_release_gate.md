@@ -1,5 +1,8 @@
 # v0.4.0 Release Gate Checklist
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../spec/policy/reference_names.md).
+
 Status: Linux-x64 production gate selected; tag-ready status requires a passing
 gate and clean worktree.
 

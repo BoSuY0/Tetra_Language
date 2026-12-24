@@ -5,7 +5,7 @@ Browse [apps](apps/), [CLI programs](cli/), [services](services/), [actors](acto
 
 ## Phase 9 reference projects
 
-These examples use Tetra application code without a Go or Python runtime service. The gate
+These examples use Tetra application code without a runtime service in another language. The gate
 uses host tools to build fixtures and check the programs.
 
 | Project | Local check |

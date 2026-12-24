@@ -152,7 +152,7 @@ uses io:
             j += 1
     else:
         text("")
-    // This emitter has no Go memory plan, lowering proof or CPU cache variant.
+    // This emitter has no reference memory plan, lowering proof or CPU cache variant.
     var k: Int = 0
     while k < 5:
         text("")

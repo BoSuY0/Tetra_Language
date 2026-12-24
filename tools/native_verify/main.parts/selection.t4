@@ -42,14 +42,6 @@ uses io:
         at = next_field(row, "covers", at)
     return false
 
-func go_selector(id: Int) -> Bool
-uses io:
-    if !starts(id, "./"):
-        return false
-    let leaf = files.basename(s.text(id))
-    return lines.prefix(leaf, "Test") || lines.prefix(leaf, "Example") ||
-        lines.prefix(leaf, "Fuzz") || lines.prefix(leaf, "Benchmark")
-
 func select(value: Int) -> Int
 uses io:
     let before = picked
@@ -61,8 +53,6 @@ uses io:
         if picked == before && !already(value, group):
             suggest(value, true)
         return picked
-    if go_selector(value):
-        return choose(go_row(value))
     if by_name[value] != 0:
         by_id[by_name[value] - 1] = true
         return choose(by_name[value] - 1)
@@ -86,20 +76,6 @@ uses io:
         if runnable(row) && in_group(row, group):
             return true
     return false
-
-// A legacy Go test has no row of its own. scripts/ci/verify checks the name.
-func go_row(value: Int) -> Int
-uses io:
-    if by_name[value] != 0:
-        return by_name[value] - 1
-    let shared = by_name[lit("go-tests")]
-    if shared == 0:
-        refuse("the registry has no go-tests row", value)
-    let row = add_test(GO, value, first_line[shared - 1], 0)
-    last_line[row] = last_line[shared - 1]
-    families[row] = families[shared - 1]
-    programs[row] = value
-    return row
 
 func most(a: Int, b: Int) -> Int:
     return a + b - least(a, b)

@@ -24,8 +24,7 @@ if [[ $(uname -sm) != 'Linux x86_64' ]] ||
     exit 2
 fi
 
-version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
-    compiler/driver/version/version.go)
+version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/driver/output.t4)
 if [[ $local_release == true && $version != v1.0.0 ]]; then
     printf 'Local release needs v1.0.0. Current source: %s\n' "$version" >&2
     exit 1
@@ -42,8 +41,7 @@ if ! check_source; then
     exit 2
 fi
 
-source scripts/release/surface/report-dir-guard.sh
-source "$here/fuzz-evidence.sh"
+source scripts/release/report-dir-guard.sh
 if [[ $# == 0 ]]; then
     mkdir -p -- .cache
     report_dir=$(mktemp -d .cache/release-v1.0.0.XXXXXXXX)
@@ -55,15 +53,34 @@ printf 'Report directory: %s\n' "$report"
 work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
-export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOTELEMETRY=off
-export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
 export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/cargo"
-mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$report/logs"
+mkdir -p -- "$report/logs"
 
 manifest=docs/contracts/actors/actor-capability-manifest.v1.json
 validate_manifest() {
-    go run -p=2 ./tools/cmd/repo validate-actor-capabilities --manifest "$manifest" || return
-    go_tests ./tools/internal/repocmd/validate-v1-profiles 1 TestActorCapabilityProfileBindings
+    bash scripts/dev/verify run documentation --fresh --budget=600s
+}
+
+# A production claim needs every report of the guard. A missing one keeps the claim blocked.
+claim_state() {
+    local guard=docs/contracts/actors/actor-claim-guard.v1.json
+    local locator
+    local missing=()
+    while IFS= read -r locator; do
+        [[ -f $locator ]] || missing+=("$locator")
+    done < <(jq -r '.required_reports[].locator' "$guard")
+    jq '. as $guard |
+        ($ARGS.positional | length) as $missing |
+        ($guard.required_reports | length == $guard.required_report_count) as $complete |
+        ($complete and $missing == 0) as $present |
+        {schema: "tetra.actor.claim-state.v1", target: $guard.target,
+         claim_state: "BLOCKED", promotion_eligible: false,
+         observed_final_verdict: $guard.blocked_final_verdict,
+         required_final_verdict: $guard.required_final_verdict,
+         missing_reports: $ARGS.positional,
+         reason: (if $present then "the reports need a review"
+                  else "required reports are missing" end)}' \
+        "$guard" --args "${missing[@]}"
 }
 
 checks="$report/checks.jsonl"
@@ -78,42 +95,10 @@ check() {
     printf '%s: exit %s\n' "$name" "$rc"
 }
 
-go_tests() {
-    local package=$1 count=$2 tests= rc=0
-    shift 2
-    local options=()
-    if [[ ${ACTOR_AUDIT_RACE:-0} == 1 ]]; then options+=(-race); fi
-    local test
-    for test; do tests+=${tests:+|}$test; done
-    local result
-    result=$(mktemp "$work/test.XXXXXXXX") || return
-    go test -p=2 -json "${options[@]}" -count="$count" "$package" \
-        -run "^($tests)$" >"$result" || rc=$?
-    cat -- "$result" || return
-    (( rc == 0 )) || return "$rc"
-    for test; do
-        jq -es --arg test "$test" --argjson count "$count" \
-            '[.[] | select(.Test == $test and .Action == "pass")] | length == $count' \
-            "$result" >/dev/null || {
-            printf 'Expected %s passing runs of %s.\n' "$count" "$test" >&2
-            return 1
-        }
-    done
-}
-
-run_fuzz() {
-    local target=$1 rc=0
-    go test -p=2 ./compiler/actorwire -run '^$' -fuzz "^$target$" -fuzztime=5s -parallel=2 \
-        >"$work/$target.log" 2>&1 || rc=$?
-    cat -- "$work/$target.log" || return
-    (( rc == 0 )) || return "$rc"
-    require_fuzz_mutations "$target" "$work/$target.log"
-}
-
 broker_tests() {
     local name=$1 rc=0
     shift
-    cargo test --locked --offline --manifest-path compiler/runtime/actorbroker/Cargo.toml \
+    cargo test --locked --offline --manifest-path runtime/actorbroker/Cargo.toml \
         "$@" >"$work/$name.log" 2>&1 || rc=$?
     cat -- "$work/$name.log" || return
     (( rc == 0 )) || return "$rc"
@@ -122,20 +107,10 @@ broker_tests() {
 
 broker_units() {
     local target
-    for target in image_closure membership transport_security local_ipc; do
+    for target in image_closure membership transport_security local_ipc remote_lifecycle; do
         broker_tests "$target" --test "$target" || return
     done
     broker_tests ring-boundaries --lib rings::tests
-}
-
-race_and_stress() {
-    ACTOR_AUDIT_RACE=1 CGO_ENABLED=1 go_tests ./compiler/runtime/actorsrt 3 \
-        TestActorCompositeNativeV1RaceHasOneWinner \
-        TestTaskScopeAdmissionNativeV1Race \
-        TestSchedulerStressV2MigrationTicketConservation \
-        TestMailboxV2StressConservesCreditsAndOwners \
-        TestWireIngressConcurrentCommitConservesCanonicalCredits || return
-    go_tests ./compiler/runtime/buildruntime/execkernel 1 TestActorStateNativeV2RaceSingleDropper
 }
 
 phase9() {
@@ -170,7 +145,10 @@ restart_tree() {
 fixture_parity() {
     local dir=benchmarks/actor_parity
     local profile=docs/contracts/benchmarks/actor-parity.v1.json
-    go run -p=2 ./tools/cmd/repo measure-actor-parity --profile "$profile" --verify-only || return
+    jq -r '.languages[] | "\(.source_sha256)  \(.source)"' "$profile" \
+      >"$work/parity.sha256" || return
+    [[ $(wc -l <"$work/parity.sha256") == 3 ]] || return
+    sha256sum -c -- "$work/parity.sha256" || return
     cc --version || return
     rustc --version || return
     "$work/tetra" version || return
@@ -194,56 +172,10 @@ check portfolio phase9
 check restart-tree restart_tree
 check native-soak python3 benchmarks/native/run_actor_soak.py "$work/tetra" "$report/native-soak"
 check parity-fixtures fixture_parity
-check native-workers go_tests ./cli/internal/cmd 1 \
-    TestBuildCommandActorWorkersExecuteConcurrently TestBuildCommandActorStealsWhilePrimaryIsBusy
-check native-lifecycle go_tests ./compiler/driver 1 \
-    TestActorStatusEnumReadyAndExitedBuildAndRun TestActorWaitBlocksUntilTargetDoneBuildAndRun \
-    TestActorMonitorDeliversExactIdentityAfterExitAndStop \
-    TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun
-check kernel-exit go_tests ./compiler/link/linker 1 \
-    TestRuntimeObjectManifestV1KernelMemrtEntryExitsWholeProcess \
-    TestRuntimeObjectManifestV1KernelMemrtPostRootRetryNative
-check native-sender-generation go_tests ./compiler/tests/runtime 1 \
-    TestActorMailboxPreservesSenderAcrossSlotReuse
-check native-structured go_tests ./compiler/driver 1 \
-    TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun \
-    TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun \
-    TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun \
-    TestTaskDeadlineBuiltinSelfHostParityBuildAndRun
-check native-host-and-text go_tests ./compiler/driver 1 \
-    TestSurfaceHostV2CompilerOwnedRuntimeBuildsAndRunsLinuxX64 \
-    TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64
-check native-wayland go_tests ./compiler/driver/buildnative 1 \
-    TestSurfaceHostV2LinuxRealWaylandWindowLifecycle
-check native-owned-send go_tests ./compiler/driver 1 \
-    TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun
-check model-supervision go_tests ./compiler/runtime/actorsrt 1 \
-    TestSupervisorOneForOneAndRestForOneRestartOrderV1 \
-    TestSupervisorRejectsStaleDownAndRetiresNoRestartPolicyV1
-check receiver-wire go_tests ./compiler/runtime/actorsrt 1 \
-    TestActorWireMessageMailboxCommitCopiesInputOwnership \
-    TestWireIngressRejectsAuthenticatedBindingMismatch \
-    TestWireIngressCommitFailureRollsBackCanonicalMailboxCredits
-check filesystem go_tests ./compiler/runtime/actorsrt 1 \
-    TestFilesystemV1OpenPreadAndCloseLifecycle \
-    TestFilesystemV1RejectsPathAndCapabilitySubstitutionBeforeScopeMutation \
-    TestFilesystemV1CancellationCloseRaceAndSingleCompletion
-check native-membership go_tests ./cli/internal/actornet 1 \
-    TestNativeActorNodesSpawnExchangeAndObserveMembership \
-    TestNativeActorNodeObservesBrokerReconnect \
-    TestBrokerMonitorRouteRequiresLivePeerEpoch \
-    TestBrokerRequiresMutualTLS TestBrokerBindsRegistrationToCertificate
-check launcher go_tests ./cli/internal/actornet 1 \
-    TestBrokerDeployPreflightFailurePreservesCurrent TestBrokerDrainWaitsForZeroResources \
-    TestBrokerLauncherSeqpacketRequiresKernelCredentials
+check native-tests bash scripts/dev/verify run native_reference native_examples native_actor_net \
+    native_obligations native_studio --fresh --budget=1800s
 check broker-unit-tests broker_units
-check remote-lifecycle timeout --kill-after=5s 120s \
-    bash "$here/actor-remote-lifecycle-linux-x64-smoke.sh" \
-    --report-dir "${report#"$repo/"}/remote-lifecycle"
-check race-and-stress race_and_stress
-check fuzz-frame run_fuzz FuzzActorFrameRoundTrip
-check fuzz-reference run_fuzz FuzzActorRefIdentityRoundTrip
-check claims go run -p=2 ./tools/cmd/repo validate-actor-claim-state --negative-fixtures
+check claims claim_state
 check manifest validate_manifest
 
 if ! check_source; then

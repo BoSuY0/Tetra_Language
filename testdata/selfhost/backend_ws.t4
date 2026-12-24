@@ -80,7 +80,8 @@ uses io, link:
     if b64.encode(w.read_ptr(scratch, 80, 20), 20, w.write_ptr(scratch, 100, 28), 28) != 28:
         return false
     let mark = bin.pos()
-    bin.raw("GET /socket HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ")
+    bin.raw("GET /socket HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n")
+    bin.raw("Upgrade: websocket\r\nSec-WebSocket-Key: ")
     bin.append(w.view(scratch, 16, 24))
     bin.raw("\r\nSec-WebSocket-Version: ")
     if mode == 1:

@@ -1,5 +1,5 @@
-// Source dependency checks. The Tetra compiler and Go compiler have
-// different graphs. Report a real path, never suppress a known violation.
+// Source dependency checks of the compiler and the core library.
+// Report a real path, never suppress a known violation.
 module main
 
 import driver.paths as paths

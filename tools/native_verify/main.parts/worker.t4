@@ -260,7 +260,7 @@ uses io:
             env("TETRA_MEMORY_SOAK_TIER", lit("full"))
         else:
             env("TETRA_MEMORY_SOAK_TIER", lit("light"))
-        if kinds[row] == GO || has_field(row, "live"):
+        if has_field(row, "live"):
             env("HOME", setting("HOME"))
             env("XDG_RUNTIME_DIR", setting("XDG_RUNTIME_DIR"))
         else:
@@ -378,7 +378,7 @@ uses io:
 // Tests that watch processes, signals or time must not run under the recorder.
 func traced(row: Int) -> Bool
 uses io:
-    return !options.untraced && kinds[row] != GO && !has_field(row, "untraced") &&
+    return !options.untraced && !has_field(row, "untraced") &&
         !has_field(row, "exclusive") && !has_field(row, "live") && options.repeat == 1
 
 // Start the prepared program, wait for it and remove everything it leaves.
@@ -428,7 +428,7 @@ uses io:
     env_count = 0
     environment(row)
     var cwd = lane
-    if kinds[row] == GO || has_field(row, "live"):
+    if has_field(row, "live"):
         cwd = checkout
     else if has_field(row, "private"):
         // private [DIRECTORY]: run in the private directory or below it.
@@ -452,8 +452,6 @@ uses io:
     let expected = field_number(row, "exit", 0)
     if status != expected:
         reason = numbered("exit status ", status, "")
-        if kinds[row] == GO && status > 1:
-            return INCOMPLETE
         return FAILED
     return judge(row)
 
@@ -636,8 +634,6 @@ uses io:
         bin.raw(" left behind\n")
         flush(2, at)
         leftover = 0
-    if kinds[row] == GO:
-        return code
     if has_field(row, "live"):
         return live_inputs(row, code)
     let changed = verify_lane()
@@ -765,7 +761,7 @@ uses io:
         why = s.join(numbered("wrote ", (written / 1024i64) as Int, ""),
             " MiB to the disk; its limit is ", decimal(allowed as i64))
         why = cat(why, " MiB")
-    if code == PASSED && kinds[row] != GO && !has_field(row, "live") && !options.fault:
+    if code == PASSED && !has_field(row, "live") && !options.fault:
         record_pass(row)
     if code == PASSED && !has_field(row, "keep"):
         remove_tree(-100, work, 0)
@@ -847,7 +843,7 @@ uses io:
     let at = bin.pos()
     for i in job_from[job]..<job_to[job]:
         let row = plan[i]
-        if kinds[row] == GO || has_field(row, "always") || has_field(row, "live"):
+        if has_field(row, "always") || has_field(row, "live"):
             bin.rewind(at)
             return false
         input_key = short_hash(product_key(row, lane_view, used_programs), 16)
@@ -900,14 +896,14 @@ uses io, link:
             result(NOT_RUN, plan[i], 0, refusal)
     else:
         // Work out proofs first: they need no lane, no lock and no running test.
-        let built = kinds[row] == GO || prepare(row)
+        let built = prepare(row)
         if !built || !proven_job(job):
-            if kinds[row] != GO && !built:
+            if !built:
                 result(FAILED, row, 0, reason)
             else:
                 input_key = short_hash(product_key(row, lane_view, used_programs), 16)
                 let own_slot = acquire(row)
-                if kinds[row] != GO && !has_field(row, "live"):
+                if !has_field(row, "live"):
                     open_lane(lane_view, own_slot)
                     sync_lane(compiler_hash != 0, group_path(job))
                 settle_place(row)

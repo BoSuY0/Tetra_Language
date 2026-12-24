@@ -12,6 +12,7 @@ import driver.structured as doc
 import driver.toon as toon
 import driver.toon_reader as reader
 import lib.core.json.codec as json
+import lib.core.process as proc
 import lib.core.wire as wire
 import link.image as bin
 import runtime.host as host
@@ -24,6 +25,7 @@ var decoded: Int
 var refused: Int
 var encoded: Int
 var failures: Int
+var pairs: Int
 
 func fail(name: Int, got: Int) -> Int
 uses io:
@@ -132,7 +134,7 @@ uses io:
 
 func fixtures(kind: borrow String) -> Int
 uses io, link:
-    let folder = paths.join(s.literal("internal/toon/testdata/upstream/v3.3.0/fixtures"),
+    let folder = paths.join(s.literal("testdata/toon/v3.3.0/fixtures"),
         s.literal(kind))
     var files = 0
     var file = t.nth(folder, ".json", 0)
@@ -154,6 +156,77 @@ uses io, link:
         file = t.nth(folder, ".json", files)
     return files
 
+func words(cmd: inout proc.Command, line: borrow String) -> Int
+uses io:
+    let v = s.text(s.literal(line))
+    var at = 0
+    while at < v.len:
+        let from = at
+        while at < v.len && wire.view_byte(v, at) != 32:
+            at += 1
+        t.path(cmd, s.intern(paths.slice(v, from, at)))
+        at += 1
+    return 0
+
+func equal_reports(json_text: Int, toon_text: Int, name: borrow String) -> Int
+uses io:
+    var a = doc.parse(json_text)
+    var b = doc.parse(reader.decode(s.text(toon_text)))
+    defer:
+        data.close(a)
+        data.close(b)
+    if !same(a, 0, b, 0):
+        fail(s.literal(name), toon_text)
+    pairs += 1
+    return pairs
+
+// One command writes the same report in both formats. Diagnostics go to stderr.
+func both(line: borrow String, option: borrow String, code: Int) -> Int
+uses io, link:
+    var first = t.command(t.cc())
+    words(first, line)
+    t.path(first, s.join(s.literal(option), "=json", 0))
+    var json_text = t.run(first, code)
+    if code != 0:
+        json_text = t.err()
+    var second = t.command(t.cc())
+    words(second, line)
+    t.path(second, s.join(s.literal(option), "=toon", 0))
+    var toon_text = t.run(second, code)
+    if code != 0:
+        toon_text = t.err()
+    return equal_reports(json_text, toon_text, line)
+
+// Another command writes both files itself.
+func written(line: borrow String, option: borrow String, name: borrow String,
+    rest: borrow String) -> Int
+uses io, link:
+    let stem = t.path_in(name)
+    var cmd = t.command(t.cc())
+    words(cmd, line)
+    t.arg(cmd, option)
+    t.path(cmd, s.join(stem, ".json", 0))
+    words(cmd, rest)
+    t.run(cmd, 0)
+    return equal_reports(paths.read(s.join(stem, ".json", 0)),
+        paths.read(s.join(stem, ".toon", 0)), name)
+
+func reports() -> Int
+uses io, link:
+    both("targets", "--format", 0)
+    both("features", "--format", 0)
+    both("formats", "--format", 0)
+    both("doctor", "--format", 0)
+    both("smoke --list --target linux-x64", "--format", 0)
+    both("lsp --stdio-smoke examples/cli/flow/flow_hello.tetra", "--format", 0)
+    both("run --target not-a-target", "--diagnostics", 2)
+    written("eco verify --target linux-x64", "--lock", "lock",
+        "--lock-format=both examples/cli/projects/hello_t4/Capsule.t4")
+    written("eco seed export", "--out", "seed",
+        "--format=both examples/cli/projects/hello_t4/Capsule.t4")
+    written("smoke --target linux-x64 --run=false", "--report", "smoke", "--report-format=both")
+    return pairs
+
 func main() -> Int
 uses io, link:
     s.start()
@@ -170,4 +243,6 @@ uses io, link:
         "different or missing TOON results")
     t.require(bounded(), "an expanded TOON document must stay within the output capacity")
     print("PASS 176 decoded, 33 refused and 118 encoded upstream TOON fixtures\n")
+    t.require(reports() == 10 && failures == 0, "a TOON report differs from its JSON report")
+    print("PASS 10 reports of the command line agree in JSON and TOON\n")
     return 0

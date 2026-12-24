@@ -23,7 +23,7 @@ var target: Int
 func add(path: borrow String) -> Int
 uses io:
     let pos = bin.pos()
-    bin.raw("cli/internal/cmd/scaffold/templates/")
+    bin.raw("assets/templates/")
     bin.raw(path)
     bin.raw(".tmpl")
     let start = host.asset_view(bin.tail(pos))

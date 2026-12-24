@@ -1,5 +1,8 @@
 # Tetra Surface v1
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](../policy/reference_names.md).
+
 Status: current for Surface v1 linux-x64 real-window, scoped Linux app-shell, and wasm32-web
 browser-canvas release scope. Headless is a release evidence target. macOS/Windows Surface and
 wasm32-wasi Surface UI are not production-supported in this release.
@@ -72,7 +75,7 @@ signoff.
 The Surface v1 docs/gate contract is mirrored by
 `scripts/release/surface/contracts/surface-release-v1.json`; for an empty report directory, the
 dry-run plan is
-`go run ./tools/cmd/repo run-gate --contract scripts/release/surface/contracts/surface-release-v1.json
+`run-gate --contract scripts/release/surface/contracts/surface-release-v1.json
 --report-dir reports/surface-product-v1 --dry-run --json`.
 The shell gates still produce evidence, and the dry-run path does not execute the gate, prove remote
 CI execution, or promote macOS/Windows runtime support.
@@ -147,7 +150,7 @@ bash scripts/release/surface/visual-gate.sh \
 ```
 
 It runs the Block-system gate and writes `tetra.surface.visual-regression.v1` evidence through
-`tools/internal/repocmd/surface-visual-diff` plus `tools/internal/repocmd/validate-surface-visual-report`. The report requires
+`surface-visual-diff` plus `validate-surface-visual-report`. The report requires
 deterministic frame/golden/diff rows, token/theme conformance evidence, layout evidence,
 accessibility evidence, performance evidence, same-commit golden heads, and negative guards for
 screenshot-only, stale-golden, major-drift, missing Block graph, missing layout, missing
@@ -164,7 +167,7 @@ Morph capsule/token/recipe evidence, a resolved Morph scene, a Block scene snaps
 stream evidence, real frame artifacts, separate pixel goldens, and product-claim guards before Morph
 can be described as the rendered beauty layer.
 
-The Morph token graph contract is validated by `tools/internal/repocmd/validate-surface-token-graph` against
+The Morph token graph contract is validated by `validate-surface-token-graph` against
 `docs/spec/surface/surface_token_graph_contract.json`. It requires a single capsule source of truth,
 typed color/space/radius/border/elevation/opacity/typography/ motion/z/assets/density categories,
 explicit namespaces/imports, no global cascade, fixed
@@ -762,7 +765,7 @@ recipe-change, source-change, positioned source diagnostics, and artifact hashes
 evidence only; it does not claim hot reload, an Electron dev server, React Fast Refresh, or a
 browser-DOM application UI reload loop. The release gate must also include `surface-inspector.json`
 with `schema:"tetra.surface.inspector.v1"` and `model:"surface-inspector-v1"`. That report is
-produced by `tools/cmd/surface-inspector` from validated Surface runtime reports and exposes Block
+produced by `surface-inspector` from validated Surface runtime reports and exposes Block
 tree, resolved Morph tokens, layout, paint, accessibility, event route, focus, and perf-counter
 state. It also records source locations, input report coverage, hidden-state scan results, JSON
 output, and an optional static HTML tool report. It is not browser devtools, React devtools, DOM
@@ -868,9 +871,7 @@ scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata
 The headless entrypoint is:
 
 ```text
-go run ./tools/cmd/surface-runtime-smoke --mode headless --report
 reports/surface/surface-headless.json
-go run ./tools/cmd/repo validate-surface-runtime --report reports/surface/surface-headless.json
 ```
 
 It emits `tetra.surface.runtime.v1` evidence for the pure-Tetra
@@ -978,7 +979,7 @@ minimal text payload copy into caller-owned memory, and an optional compiler-own
 dimensions, stride, pixel length, and SHA-256 checksum from wasm memory without printing to stdout.
 The runtime validator requires that web trace schema for wasm32-web reports, requires the trace
 `wasm_path` to match the reported `.wasm` component artifact, and maps its runner frame orders back
-to the reported Surface frames. The `tools/internal/repocmd/validate-wasm-imports` rejects imports outside that
+to the reported Surface frames. The `validate-wasm-imports` rejects imports outside that
 allowlist. The `surface-wasm32-web-smoke.sh` gate emits a strict `tetra.surface.runtime.v1` report
 with process, pre/post frame, host-provided event, state-transition, compiler-owned loader,
 import-allowlist, actual presented frame trace, and no-legacy-sidecar evidence. This is still not

@@ -5,11 +5,11 @@ Status: linux implementation contract for local benchmark evidence.
 ## Purpose
 
 Process RSS telemetry records resident set size for the benchmarked OS process while
-`tools/cmd/local-benchmark-tier1` executes a local Tier 1 benchmark row. It is process memory
+`local-benchmark-tier1` executes a local Tier 1 benchmark row. It is process memory
 evidence, not Tetra heap evidence and not an official benchmark claim.
 
-This spec defines the RSS sidecar artifact consumed by `tools/cmd/local-benchmark-tier1` and
-`tools/cmd/validate-local-benchmark-tier1`.
+This spec defines the RSS sidecar artifact consumed by `local-benchmark-tier1` and
+`validate-local-benchmark-tier1`.
 
 ## Schema
 
@@ -130,7 +130,7 @@ pre_exit
 
 ## P0 Baseline Harness
 
-`tools/cmd/ram-p0-baseline` generates a `tetra.local_benchmark.process_rss_telemetry.v2`
+`ram-p0-baseline` generates a `tetra.local_benchmark.process_rss_telemetry.v2`
 sidecar under `reports/stabilization/tetra-ram-p0-baseline-<sha>/` with host fingerprint,
 command manifest, raw phase samples, optional `smaps_rollup` snapshots, validator output, and
 artifact hashes. It is a baseline harness only; it does not claim allocator reuse, release, target
@@ -162,7 +162,7 @@ report_generation
 final_cleanup
 ```
 
-Each phase records Go heap allocation/sys bytes, Linux `/proc/self/status` RSS when available,
+Each phase records heap allocation/sys bytes, Linux `/proc/self/status` RSS when available,
 module/object/IR counts, retained source/semantic graph counts, worker count and reason, report
 mode, target, and requested jobs. The `source_file_count` field records retained loaded source AST
 files. The `checked_function_count` and `checked_type_count` fields record retained semantic graph
@@ -183,7 +183,7 @@ The `object_retention_link` phase records native object references while linking
 successful link, the native executable path drops module object and linked-object references before
 UI/report generation; `report_generation` and `final_cleanup` therefore record `object_count: 0`
 for this released-object boundary.
-Before the retained-state `object_retention_link` snapshot, profiled native builds ask the Go
+Before the retained-state `object_retention_link` snapshot, profiled native builds ask the
 runtime to release already-dead compiler allocations while native object references are still
 retained and counted. This keeps the snapshot focused on live object/link retention rather than
 earlier temporary compiler pages.
@@ -204,7 +204,7 @@ build.
 This artifact is diagnostic evidence for compiler max-RSS work only; it does not by itself claim a
 compiler RSS reduction, a benchmark improvement, or cross-host RSS comparability.
 
-`tools/cmd/ram-p7-compiler-rss` generates a non-ignored diagnostic bundle under
+`ram-p7-compiler-rss` generates a non-ignored diagnostic bundle under
 `reports/stabilization/tetra-ram-p7-compiler-rss-<sha>/`. The bundle records synthetic and
 selected real-source compiler workload scenarios, their `tetra.compiler.phase-profile.v1`
 artifacts, executable/report outputs, host fingerprint, command manifest, validator output, and
@@ -213,14 +213,14 @@ median/min/max/dispersion RSS fields, and can include expected compile-error sce
 error path is covered explicitly. Repo-backed batch scenarios use `source_paths` plus
 `source_count`, `compiler_profile_count`, and `executable_count` so multiple entry points compiled
 inside one measured sample are not collapsed into a single opaque source.
-Each measured sample runs after the harness asks the Go runtime to release retained pages, so
+Each measured sample runs after the harness asks the runtime to release retained pages, so
 scenario ordering and earlier samples do not inflate the next sample's `source_loading_parsing`
 snapshot. Report-enabled compiler builds also release transient report-generation allocations before
 the `report_generation` phase snapshot, so that row represents retained compiler/report state after
 report files are emitted rather than unreclaimed encoder/report temporaries.
 The harness also performs one compiler-process warmup before measured scenarios. The warmup builds a
 tiny valid program in a removed `.process-warmup-*` scratch directory under the bundle root and then
-releases Go-retained pages. It warms the Go/compiler process only; it does not warm measured
+releases retained pages. It warms the compiler process only; it does not warm measured
 scenario `.tetra_cache` directories or change cold/warm scenario cache semantics.
 
 When matching report-off and report-on scenarios share module count, worker count, warm-cache mode,
@@ -319,15 +319,6 @@ The bundle validator checks both `scenario-summary.json` and `target-scope.json`
 missing required non-claim targets, empty non-claim reasons, any host RSS claim for a target other
 than `linux-x64`, and any `host_rss_measured` row when the host is not `linux/amd64`.
 
-The same tool can also compare a baseline bundle with a candidate bundle:
-
-```text
-go run ./tools/cmd/ram-p7-compiler-rss \
-  --compare-baseline-dir <baseline-bundle> \
-  --compare-candidate-dir <candidate-bundle> \
-  --compare-out <candidate-bundle>/baseline-candidate-comparison.json
-```
-
 The comparison artifact schema is:
 
 ```text
@@ -398,7 +389,7 @@ Do not copy `rss_peak_bytes` into `rss_current_bytes`.
 
 The following are not valid evidence for process RSS runtime measurements:
 
-- Go `runtime.MemStats` from the benchmark runner or compiler process.
+- Heap counters of the runtime from the benchmark runner or compiler process.
 - Tetra heap sidecars such as `tetra.runtime.heap_telemetry.v1`.
 - allocation-plan reports or compiler estimates.
 - binary size.

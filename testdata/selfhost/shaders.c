@@ -1,5 +1,5 @@
 // Exercise the actual ABI of the three independently compiled shader objects.
-#include "compiler/codegen/cpuraster/runtime.h"
+#include "assets/compiler/cpuraster.h"
 
 int tetra_shader_entry_screen(const tetra_shader_resources *, uint32_t, uint32_t,
                               const void *, size_t, void *, size_t);

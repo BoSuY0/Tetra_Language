@@ -4,7 +4,7 @@
 ( seed
 $ /usr/bin/mkdir host
 $ /usr/bin/cp {seed} host/seed
-% FOLDER cli compiler lib runtime tetra-compiler
+% FOLDER assets lib runtime tetra-compiler
 $ /usr/bin/ln -s @/{FOLDER} host/{FOLDER}
 %
 )

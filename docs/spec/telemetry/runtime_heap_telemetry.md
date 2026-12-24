@@ -7,8 +7,8 @@ Status: linux-x64 implementation contract for local benchmark evidence.
 Runtime heap telemetry records Tetra heap activity observed while a compiled Tetra binary executes.
 It is evidence for local benchmark rows, not a global memory claim.
 
-This spec defines the sidecar artifact used by `tools/cmd/local-benchmark-tier1` and
-`tools/cmd/validate-local-benchmark-tier1`.
+This spec defines the sidecar artifact used by `local-benchmark-tier1` and
+`validate-local-benchmark-tier1`.
 
 ## Schema
 
@@ -141,7 +141,7 @@ In local Tier 1 benchmark memory evidence:
 
 The following are not valid evidence for `heap_alloc_bytes.runtime_measured`:
 
-- Go `runtime.MemStats` from the benchmark runner or compiler process.
+- Heap counters of the runtime from the benchmark runner or compiler process.
 - process RSS from `/proc`, `getrusage`, or another process sampler.
 - allocation-plan reports or compiler estimates.
 - allocation-plan reports or compiler estimates in v2 `metric_sources`.

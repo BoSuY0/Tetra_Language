@@ -23,7 +23,7 @@ Tetra targets the official TOON specification:
 | File extension     | `.toon`                               |
 
 `SPEC.md`, the license, schema, and all 389 upstream fixtures are vendored under
-`internal/toon/testdata/upstream/v3.3.0`. The default decoder never falls back to the historical
+`testdata/toon/v3.3.0`. The default decoder never falls back to the historical
 Tetra dialect. Future upstream changes require an explicit version and fixture update.
 
 ## Core Policy
@@ -76,9 +76,6 @@ Supported structured CLI/report/validator paths are JSON-compatible and testable
 - `tetra eco trust snapshot --format=toon|both`
 - `tetra eco materialize --metadata-format toon|both`
 - `tetra eco tetrahub mirror|fetch --format=toon|both`
-- `tools/internal/repocmd/gen-manifest --format=toon|both`
-- `scripts/ci/test-all.sh --report-format toon|both`
-- selected validators that accept TOON by decoding into existing validation models
 
 HTTP considers all `Accept` qualities. TOON is selected only when its effective quality is strictly
 higher; ties, wildcards, and missing headers choose JSON, while `q=0` excludes a representation.
@@ -126,15 +123,15 @@ TOON is Tetra's internal protocol.
 
 ## Legacy Migration
 
-Use `go run ./tools/cmd/toon-migrate --in <old> --out <new> --input-format=legacy-toon` for
-historical Tetra output. Runtime decoders and validators never invoke migration implicitly.
+The converter for historical Tetra output left the repository with the reference compiler. Runtime
+decoders never accept the old dialect.
 
 ## Evidence Required Before Public Support
 
 TOON support is public only when the implementation series provides:
 
 - pinned upstream provenance and fixtures;
-- `internal/toon` encoder/decoder/conversion tests;
+- encoder/decoder/conversion tests;
 - deterministic encoder tests;
 - strict decoder and negative/security tests;
 - JSON/TOON roundtrip tests;

@@ -522,7 +522,7 @@ Hb56eff69a849f8272793c389dced2cbb058ee55cdef5c8e76403fb737c3c91cc
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -975,7 +975,7 @@ H5817330a7f4c9bcb960bac416a36f3e4ed5ec65c0a925ef73b8cc19923dcceda
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -12099,7 +12099,7 @@ H30338311e91c7beb588c7fb536bd805b5155f5da2ddb30729675c0533fa27e36
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -12169,7 +12169,7 @@ H4f5a27457670c6cac473ea9458a6b21fa0069ed3bc979fce14fb8441253aee9b
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -12435,9 +12435,9 @@ H4f5a27457670c6cac473ea9458a6b21fa0069ed3bc979fce14fb8441253aee9b
 =
 +build accepts at most one input path|
 =
-+%{REPO}/compiler/driver/materialize/testdata/surface_window/Capsule.t4|
++%{REPO}/testdata/materialize/surface_window/Capsule.t4|
 =
-+%{REPO}/compiler/driver/materialize/testdata/surface_window/main.t4|
++%{REPO}/testdata/materialize/surface_window/main.t4|
 =
 +--emit|
 =
@@ -13143,7 +13143,7 @@ Hdad6de4b64259dcaec1f4099ddc1aeec189095280d39b06909c74891bb500338
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -13912,7 +13912,7 @@ H9e4a5cc4e33e901739cc77f445468a6e120a853396ce3bfb4c04bf3776901c7d
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -14412,7 +14412,7 @@ H26f8eb46c11b15e1c2e6b1faa143a5279434bd85caaffd3992e1461c2b28326c
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -15719,7 +15719,7 @@ H5023fd65ed62a2470c300e34a709f98e85f42e54de1d2885e727748db3885038
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -16076,7 +16076,7 @@ Hfd10bb1c7817e0e5f882699103d02d9b81e12b619b41932791b79c38c4d6634e
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -17650,7 +17650,7 @@ H7e41c9378d4b9cbe7c90b2c74b0aac834ad0350662375c36a72c35d21283fc7c
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -17713,7 +17713,7 @@ Hf2878c5ed264272f88e79af9084472950a1193dd6ee4f4abeea8f2e76765c2da
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -18373,7 +18373,7 @@ H058c7375a64a12f476b8069fbfcf10a47956a194b77853dbee2cb620b5bf234d
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -18908,7 +18908,7 @@ H15aa0a70c4ae448b749332e07b7aaa3ff6c8bfd0aceb7cdb8ed3760c9f661fe1
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -20796,7 +20796,7 @@ H930343e0133a64bc025cb3d87fd29ebc7af97bcbe7c0e84311fb7309c3e9e1bc
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -21656,7 +21656,7 @@ Hd29bfebd1011bc6601c3679ae5f1a57b8f7f44a502deef381fe3299c1843bffc
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -22466,7 +22466,7 @@ H82140e9bc2abf566694fd04dcd4c286711cef63cf9a8187b0202c5f9b4610c70
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -23670,7 +23670,7 @@ H3b343bccec4806ee5a6d51cd2994368d74a8174cff375b3d97d5a0915b88826d
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +check|
@@ -25363,7 +25363,7 @@ H790abfdb5dc5cdf169917ad301426338c1e08a50e77796197c8d96af4b2f697d
 -        src|
 -        ui|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 +%{ROOT}/t1/Math|
 =
@@ -25771,7 +25771,7 @@ H51553cdc0510d556dbed51af083f39be59f702340c249fd2849dfe71f068ae0b
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +version|
@@ -25800,7 +25800,7 @@ H8e9e06cbeac9ab7a024208125af72b69e33efc741f8a56f6a53c1bb3fb793a6e
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +doc|
@@ -25919,7 +25919,7 @@ H47afe81edbe2c3b78972798ab1c814744fd47e5c73a0bd11c38f2fecef9960fd
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +doctor|
@@ -26424,7 +26424,7 @@ H9ab2b951aa1b852c5f6638af097a19c104cdf8c3c7e6fbcef917f76ca179efcc
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +eco|
@@ -27105,7 +27105,7 @@ Hfc450de348df969dc3447c0d47829c95bd6c780462a15adb7f89a89b6dba08eb
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +eco|
@@ -27919,7 +27919,7 @@ Haf00dc65b246492701063ced3aab7e296630055c669ea3086ca95be74efdc1bb
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +eco|
@@ -28517,11 +28517,11 @@ H6e0b11d70c0d83b8cbcfab86088b862c2c5c2c4c55cdf64f087606827d3c62be
 =
 +%{ROOT}/t1|
 =
-+%{REPO}/cli/internal/cmd/fmt/testdata/ergonomics/main.t4|
++%{REPO}/testdata/fmt/ergonomics/main.t4|
 =
 +%{ROOT}/t1/main.t4|
 =
-+%{REPO}/cli/internal/cmd/fmt/testdata/ergonomics/settings.t4|
++%{REPO}/testdata/fmt/ergonomics/settings.t4|
 =
 +%{ROOT}/t1/settings.t4|
 =
@@ -28556,7 +28556,7 @@ H6e0b11d70c0d83b8cbcfab86088b862c2c5c2c4c55cdf64f087606827d3c62be
 =
 +%{ROOT}/t1/ergonomics|
 =
-+%{REPO}/cli/internal/cmd/fmt|
++%{REPO}|
 =
 -Hello, Zoë! count=13; '\(' true quoted 26|
 %17-44 ported: native_obligations Formatting keeps compact syntax and is stable cli/interna
@@ -28603,7 +28603,7 @@ H262ac8a703fadcace1b1d1da2a10534a9e90fd164e43dd64879e96b7bceb9389
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +fmt|
@@ -28816,7 +28816,7 @@ H40388e0003750a9cb21ac3a499220d48c1fcc63eb0b295e011482087a3a62487
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +interface|
@@ -28937,7 +28937,7 @@ H9f4830353926d05aa4bc57bac4f5349496aee0ea2c6203b14dadca8b0ea1bb7a
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +lsp|
@@ -29148,7 +29148,7 @@ H2d0295cc37f1c458091244045509688081977e52cc71d7d9ee8ebc8d0341d385
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +targets|
@@ -32168,7 +32168,7 @@ Hfbf39a64830ba7846fd0b89ed5408bce99fde5e760491112a48af21f01781836
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +new|
@@ -32338,7 +32338,7 @@ H0a5880dac7d31bc470a024686454bdd202a4e935ae736afd0de13862bbd5c720
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +new|
@@ -34093,7 +34093,7 @@ H09be784a5bcd5fc1998829b080e63ff3bc846076f9324465e30d3eaa74fc577b
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +run|
@@ -34469,7 +34469,7 @@ H16a3e499fbc436a6faa83b00554f0dbf55804ad9f18958313b266edd07e2fc3d
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +project|
@@ -35046,7 +35046,7 @@ He375d5f4689a7959bd3e822e704d385c4a6c6f3737a43627ab53ed07f0721b1a
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +run|
@@ -35372,7 +35372,7 @@ H01e670ccda90cd131c992c4272d62f69bf2990be99d274dbf6953c8700f95ae2
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -35435,7 +35435,7 @@ H3faaf09eeadbc8cea6f04e4ca578e459b208057fb189bab51a84b4bdb9e635f9
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +run|
@@ -36335,7 +36335,7 @@ Headc53d726efa252ba00977153e19242f85b138d1c35775a71a841865054acb0
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +smoke|
@@ -40347,7 +40347,7 @@ Hee5627ddaa50e56b9d76d969e628c2796a5fd4894badb76c7d83ae4185952623
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +surface|
@@ -40782,7 +40782,7 @@ H52a25d20ccd8b9627732586b9a2a2b400311fb19f572c4d5f36357f34a08952d
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +surface|
@@ -41042,7 +41042,7 @@ He7f843eddde2c1bd27873548a2c602eff06f7db2e100f13817be3cafc90c90a6
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +test|
@@ -42409,7 +42409,7 @@ H9b4038424f107d6a7ec2e7080fd82eb08c5a7494d2726cfd6c5b4ff0932e416c
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +build|
@@ -42607,7 +42607,7 @@ H1c4e6d809dc0a7fa96f1d3e8334934475e2a31d85898ecfff3164e494c24d4c6
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +eco|
@@ -42664,7 +42664,7 @@ H5d19da3cef437da8198c125abf4442840fa7722ce2c9deda255276da380c9063
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +actor-net|
@@ -42700,7 +42700,7 @@ H285eeaa4f498069031dbccd51f4580de49c5235a3c8cfe5b9f113b26ce669e51
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +run|
@@ -42834,7 +42834,7 @@ Hd982f54c8043965550b31269dd31d83a6c1f070a7b4271dd67bfdc4f4bb943ad
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +inspect|
@@ -42941,7 +42941,7 @@ H6dcf567af8550a6066186399beb1b3b862266a311c3afdea899c0de725c10e83
 =
 +TETRA0001|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 +fmt|
 =
@@ -43091,7 +43091,7 @@ Ha8da53a20de8160bea3a1991bdc36a5301d3a2c4aae1b639df69dcc42d3864d7
 =
 +%{CC}|
 =
-+%{REPO}/cli/internal/cmd|
++%{REPO}|
 =
 =
 +workspace|
@@ -43997,67 +43997,32 @@ Hded4a82e7ba797c860a408f91013ccdd1e1ca601108aa0eec10eb832529a0a52
 + ain_test.go
 %126-128 amd-host-validation-bundle.parseSnapshot compiler/cmd/amd-host-validation-bundle/m
 + ain_test.go
+%11-11 reviewed: an input of this test belonged to the Go tools and left the repository 
++ with them compiler/cmd/amd-host-validation-bundle/main_test.go
 :TestZen4FixtureResolvesAVX512F
 @compiler/cmd/amd-host-validation-bundle/main_test.go:11
-!r $0 i0
-?0 (not (eq o1.0 i0))
-~0
-~1
-~2
-~3
-NTestZen4FixtureResolvesAVX512F
+~18
+WTestZen4FixtureResolvesAVX512F
 :TestAMDValidationRejectsIntelVendor
 @compiler/cmd/amd-host-validation-bundle/main_test.go:30
-!r $0 i0
-?0 (not (eq o1.0 i0))
-~0
-~4
-NTestAMDValidationRejectsIntelVendor
+~18
+WTestAMDValidationRejectsIntelVendor
 :TestAMDValidationRejectsUnsafeXCR0Evidence
 @compiler/cmd/amd-host-validation-bundle/main_test.go:39
-!r $0 i0
-?0 (not (eq o1.0 i0))
-!r $0 i0
-?0 (not (eq o2.0 i0))
-!r $0 i0
-?0 (not (eq o3.0 i0))
-~0
-~5
-NTestAMDValidationRejectsUnsafeXCR0Evidence/missing_x87
-NTestAMDValidationRejectsUnsafeXCR0Evidence/partial_AVX-512
-NTestAMDValidationRejectsUnsafeXCR0Evidence/AVX2_without_AVX
-NTestAMDValidationRejectsUnsafeXCR0Evidence
+~18
+WTestAMDValidationRejectsUnsafeXCR0Evidence
 :TestSnapshotDigestCoversRawCPUIDDrift
 @compiler/cmd/amd-host-validation-bundle/main_test.go:62
-!r $0 i0
-?0 (not (eq o1.0 i0))
-~0
-~6
-~7
-~8
-NTestSnapshotDigestCoversRawCPUIDDrift
+~18
+WTestSnapshotDigestCoversRawCPUIDDrift
 :TestReportIsNonAuthoritativeAndPrivate
 @compiler/cmd/amd-host-validation-bundle/main_test.go:78
-!r $0 i0
-?0 (not (eq o1.0 i0))
-!m $1
-!s $2 i1
-~0
-~9
-~10
-~11
-~12
-~13
-~14
-~15
-NTestReportIsNonAuthoritativeAndPrivate
+~18
+WTestReportIsNonAuthoritativeAndPrivate
 :TestSnapshotParserRejectsUnknownAndTrailingData
 @compiler/cmd/amd-host-validation-bundle/main_test.go:117
-!r $0 i0
-?0 (not (eq o1.0 i0))
-~16
-~17
-NTestSnapshotParserRejectsUnknownAndTrailingData
+~18
+WTestSnapshotParserRejectsUnknownAndTrailingData
 Fcompiler/cmd/generate-runtime-object-trust-standalone-static-v2-internal/main_test.go
 H820a5aafcfed92d5c741d2bdc2a7ce0747ab3897d84c2373c8b7d9dc8c3eba6f
 %51-247 generate-runtime-object-trust-standalone-static-v2-internal.standaloneStaticGoOutpu
@@ -44679,6 +44644,8 @@ H7cb1382e23cf388435a9c29b1431b9b422ec5a4956dd9490aa7d9cb31fb59579
 + s in tetra-pg compiler/cmd/tetra-techempower/main_test.go
 %282-300 reviewed: the benchmark server has no database now that the PostgreSQL client live
 + s in tetra-pg compiler/cmd/tetra-techempower/main_test.go
+%171-171 reviewed: an input of this test belonged to the Go tools and left the repositor
++ y with them compiler/cmd/tetra-techempower/main_test.go
 :TestConfigFromEnvDefaults
 @compiler/cmd/tetra-techempower/main_test.go:15
 ~0
@@ -44718,38 +44685,12 @@ ETestRandomWorldIDsStayInTechEmpowerRange
 WTestBenchmarkConfigDeclaresTechEmpowerEndpoints
 :TestLocalBenchmarkArtifactsExist
 @compiler/cmd/tetra-techempower/main_test.go:171
-!s $0 i1
-?0 (not (eq o1.0 i0))
-!s $1 i1
-?0 (not (eq o2.0 i0))
-!s $2 i1
-?0 (not (eq o3.0 i0))
-!s $3 i1
-?0 (not (eq o4.0 i0))
-!s $4 i1
-?0 (not (eq o5.0 i0))
-!s $5 i1
-?0 (not (eq o6.0 i0))
-!s $6 i1
-?0 (not (eq o7.0 i0))
-!s $7 i1
-?0 (not (eq o8.0 i0))
-NTestLocalBenchmarkArtifactsExist
+~14
+WTestLocalBenchmarkArtifactsExist
 :TestPostgresSetupSQLMatchesTechEmpowerSchema
 @compiler/cmd/tetra-techempower/main_test.go:188
-!r $7 i0
-?0 (not (eq o1.0 i0))
-?0 (not (contains o1.1 $8))
-?0 (not (contains o1.1 $9))
-?0 (not (contains o1.1 $10))
-?0 (not (contains o1.1 $11))
-?0 (not (contains o1.1 $12))
-?0 (not (contains o1.1 $13))
-?0 (not (contains o1.1 $14))
-?0 (not (contains o1.1 $15))
-?0 (not (contains o1.1 $16))
-?0 (not (eq (count o1.1 $17) i12))
-NTestPostgresSetupSQLMatchesTechEmpowerSchema
+~14
+WTestPostgresSetupSQLMatchesTechEmpowerSchema
 :TestDockerComposeWiresAppAndPostgres
 @compiler/cmd/tetra-techempower/main_test.go:217
 ~11
@@ -45639,6 +45580,9 @@ H596b96970a182d500c72381a5d624f6cc57566b33c0f2dd48db0dd1761422ce6
 + -v2/source_projection_bootstrap_test.go
 %148-226 cc.projectionBootstrapFixtureForTestV3.root compiler/cmd/validate-standalone-stati
 + c-host-v2/source_projection_bootstrap_test.go
+%122-122 reviewed: an input of this test belonged to the Go tools and left the repositor
++ y with them compiler/cmd/validate-standalone-static-host-v2/source_projection_bootstra
++ p_test.go
 :TestSourceProjectionV3RepositoryVerifierUsesClosedProjection
 @compiler/cmd/validate-standalone-static-host-v2/source_projection_bootstrap_test.go:46
 !m $0
@@ -45651,39 +45595,8 @@ LTestSourceProjectionV3RepositoryVerifierUsesClosedProjection/input-1
 ETestSourceProjectionV3RepositoryVerifierUsesClosedProjection
 :TestSourceProjectionV3BootstrapChecksHelperBeforeExecution
 @compiler/cmd/validate-standalone-static-host-v2/source_projection_bootstrap_test.go:122
-!r $2 i0
-?0 (not (eq o1.0 i0))
-?0 (lt (index o1.1 $3) i0)
-?0 (lt (index (slice o1.1 (add (index o1.1 $3) i67) (len o1.1)) $4) i0)
-!m $0
-!m $1
-!m $5
-!m $6
-!m $7
-!m $8
-!m $9
-!m $10
-!m $11
-!m $12
-!m $13
-!m $14
-~0
-~3
-~4
-~5
-ETestSourceProjectionV3BootstrapChecksHelperBeforeExecution/linux-unmasked-byte
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/denials-unmasked-byte
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/ordinary-unmasked-byte
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/source-view-unmasked-byte
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-unverified-code
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-wrong-kind
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-wrong-class
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-wrong-byte-count
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-duplicate
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/helper-symlink
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/projection-wrong-kind
-LTestSourceProjectionV3BootstrapChecksHelperBeforeExecution/projection-unlisted-path
-NTestSourceProjectionV3BootstrapChecksHelperBeforeExecution
+~6
+WTestSourceProjectionV3BootstrapChecksHelperBeforeExecution
 Fcompiler/cmd/validate-standalone-static-host-v2/source_projection_test.go
 H71081217f7b15e37d3ab1520fc28d4476688389da85353580735634208b32829
 %21-56 source file generated_linux_x64_v1.go compiler/cmd/validate-standalone-static-host-v
@@ -48762,7 +48675,7 @@ WTestBrowserSurfaceHostV2ConsumesCanonicalDisplayListAfterControlledWebGPUPromot
 Fcompiler/codegen/backend/wasm32_web/text_runtime_test.go
 He377882b1818bafe67100144dff311c0dca9f0b11b51c6c31f0f2b776c50a760
 =
-+%{REPO}/compiler/testdata/surface2/fonts/NotoSansTest-Regular.ttf|
++%{REPO}/testdata/surface2/fonts/NotoSansTest-Regular.ttf|
 =
 +%{REPO}/assets/surface/fonts/packs/NotoSansArabic-UI.ttf|
 =
@@ -52549,7 +52462,7 @@ H24d0239d302848a9b269399b19b935cb5104b14d5f76619b4432b9e53657a114
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -val MESSAGE_POOL_SAFE_MESSAGES: i32 = 682|
@@ -54476,7 +54389,7 @@ H4703da8212e23a42b9b81b897b6b3269edb71e3e7aa36b83a267fbbbe69a85f5
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -actor Worker:|
@@ -55044,7 +54957,7 @@ H7f464bd45cbdd2823f11d07d4cd5959d54ba60a4d7814ec886822d107803ed56
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func worker_a() -> Int|
@@ -55686,7 +55599,7 @@ H2a04c27fb843c7ae5faf752020e1e9bfbda581140c898b5fa28f957c07a20632
 =
 +%{ROOT}/t1/actors_pingpong|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +--runtime|
 =
@@ -56185,7 +56098,7 @@ He35c41161cd7e52a335a8718cbe749c70ba6c40791f2ade18774237cb6884e5b
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2/main.tetra|
 =
@@ -56653,7 +56566,7 @@ H9abe3838960ce7b57c43cbbb14cdd252fe611d14361ff5cae37d4c575f60dce7
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 :TestBoolSumRawStoragePreservesValuesAndNeighbors
 @compiler/driver/bool_niche_linux_amd64_test.go:5
 !m $0
@@ -56730,7 +56643,7 @@ Heb29cbada86432bec05a46188bc81837125148343296dabb43ec0caac17045f6
 =
 +%{ROOT}/t1/0|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +-O3|
 =
@@ -56888,7 +56801,7 @@ Haf1fcea2fa619f238afa355f083dda9d58d079ac5a6b854c681d159d92d20476
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -57941,7 +57854,7 @@ H02791642aef097770250c7f3b0ca8cd090e90284a0b8261a06eb8a8e1f054b64
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -57960,7 +57873,7 @@ H02791642aef097770250c7f3b0ca8cd090e90284a0b8261a06eb8a8e1f054b64
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58231,7 +58144,7 @@ H7a0f3d279d0107ac3f3ed1a0cf8c0e8d38e8f462067f29ac0b746c45f0988e02
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58250,7 +58163,7 @@ H7a0f3d279d0107ac3f3ed1a0cf8c0e8d38e8f462067f29ac0b746c45f0988e02
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58431,7 +58344,7 @@ Hb40605d3c06e220e9ac9976e01467cd726315fd956e3cc7cbf689df4606a828f
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58450,7 +58363,7 @@ Hb40605d3c06e220e9ac9976e01467cd726315fd956e3cc7cbf689df4606a828f
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58526,7 +58439,7 @@ Hf1f4e181657837a7b28ba6f023a91fa30b7f264fc66346f6f073c1d8ac247980
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58545,7 +58458,7 @@ Hf1f4e181657837a7b28ba6f023a91fa30b7f264fc66346f6f073c1d8ac247980
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58632,7 +58545,7 @@ Ha609f9162fe56d35ee55a16ab5bf95624f74fe15b9ecb3cf020b0d53f52ae7d9
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58651,7 +58564,7 @@ Ha609f9162fe56d35ee55a16ab5bf95624f74fe15b9ecb3cf020b0d53f52ae7d9
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58709,7 +58622,7 @@ H6e33166e9f93e7805d7d6fa9996098539df6ef9be951e0144b0462c9c2afe225
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58728,7 +58641,7 @@ H6e33166e9f93e7805d7d6fa9996098539df6ef9be951e0144b0462c9c2afe225
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -58769,7 +58682,7 @@ H595ca9b8b50a13fafa913c47209ed40854f611860a13082adfa9ee10d2648f8d
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -58788,7 +58701,7 @@ H595ca9b8b50a13fafa913c47209ed40854f611860a13082adfa9ee10d2648f8d
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -59587,7 +59500,7 @@ H349623eb267103faa1e210b624fd57708c0b75c7189f83433c0a380971bd74f0
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -59606,7 +59519,7 @@ H349623eb267103faa1e210b624fd57708c0b75c7189f83433c0a380971bd74f0
 =
 +-fno-stack-protector|
 =
-+../../../packages/tetra-surface/native/surface_host_v2_linux_x64.c|
++packages/tetra-surface/native/surface_host_v2_linux_x64.c|
 =
 +-o|
 =
@@ -59776,7 +59689,7 @@ H411875852be530ad3038fd312d8e0a2d0c482420f57da7c1412290e8e4e2937f
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -59795,7 +59708,7 @@ H411875852be530ad3038fd312d8e0a2d0c482420f57da7c1412290e8e4e2937f
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -59853,7 +59766,7 @@ Hf993adc7d14ea35c309c873dfaf08a294325e824b17ebfcc55a9c27dd1699615
 =
 +/usr/bin/clang|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -59872,7 +59785,7 @@ Hf993adc7d14ea35c309c873dfaf08a294325e824b17ebfcc55a9c27dd1699615
 =
 +-fno-stack-protector|
 =
-+-I../../../packages/tetra-surface|
++-Ipackages/tetra-surface|
 =
 +-o|
 =
@@ -59963,7 +59876,7 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 =
 +/usr/bin/cc|
 =
-+%{REPO}/compiler/driver/buildnative|
++%{REPO}|
 =
 =
 +PATH=/usr/bin|
@@ -60217,7 +60130,7 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 =
 +licenses/HARFBUZZ-COPYING|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/HARFBUZZ-COPYING|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/HARFBUZZ-COPYING|
 =
 +dependencies/0/license_sha256|
 =
@@ -60225,7 +60138,7 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 =
 +licenses/FREETYPE-FTL.TXT|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/FREETYPE-FTL.TXT|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/FREETYPE-FTL.TXT|
 =
 +dependencies/1/license_sha256|
 =
@@ -60233,7 +60146,7 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 =
 +licenses/STB-LICENSE|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/STB-LICENSE|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/STB-LICENSE|
 =
 +dependencies/2/license_sha256|
 =
@@ -60241,7 +60154,7 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 =
 +licenses/LIBWEBP-COPYING|
 =
-+%{REPO}/compiler/runtime/surface_v2/licenses/LIBWEBP-COPYING|
++%{REPO}/packages/tetra-surface/native/inputs/licenses/LIBWEBP-COPYING|
 =
 +dependencies/3/license_sha256|
 =
@@ -60283,6 +60196,8 @@ H7d9e8e52624f2cfa09cf2d6dfed0f6f5c74b0b4c6b266bf0f48333b7aafdb216
 + ed_native_bundle_test.go
 %517-520 buildnative.ValidateCompilerOwnedSurfaceV2Inputs compiler/driver/buildnative/trust
 + ed_native_bundle_test.go
+%389-389 reviewed: an input of this test belonged to the Go tools and left the repositor
++ y with them compiler/driver/buildnative/trusted_native_bundle_test.go
 :TestLoadTrustedNativeBundleReadsVerifiedELFObjectAndArchive
 @compiler/driver/buildnative/trusted_native_bundle_test.go:18
 !m $0
@@ -60437,67 +60352,8 @@ WTestLoadTrustedNativeBundleRequiresExactDependencySBOMBijection
 ETestReadTrustedARArchiveRejectsInvalidOddMemberPadding
 :TestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM
 @compiler/driver/buildnative/trusted_native_bundle_test.go:389
-!r $52 i0
-?0 (not (eq o1.0 i0))
-?0 (not (json_valid o1.1))
-?0 (not (eq (json_text o1.1 $53) $54))
-?0 (not (eq (json_text o1.1 $55) $56))
-?0 (not (eq (json_text o1.1 $57) $58))
-?0 (eq (json_length o1.1 $59) i0)
-?1 (eq (json_text o1.1 $60) $61)
-?1 (eq (json_text o1.1 $62) $63)
-?1 (eq (json_text o1.1 $64) $65)
-?1 (eq (json_text o1.1 $66) $67)
-?1 (eq (json_text o1.1 $68) $69)
-?1 (eq (leaf (json_text o1.1 $70)) $71)
-?1 (eq (json_text o1.1 $72) $73)
-?1 (eq (json_text o1.1 $74) $75)
-?1 (eq (json_text o1.1 $76) $77)
-?1 (eq (json_text o1.1 $78) $79)
-!r $80 i0
-?0 (not (eq o2.0 i0))
-?0 (not (eq (hex (slice (digest o2.1) i0 (len (digest o2.1)))) (json_text o1.1 $81)))
-!r $82 i0
-?0 (not (eq o3.0 i0))
-?0 (not (eq (hex (slice (digest o3.1) i0 (len (digest o3.1)))) (json_text o1.1 $83)))
-!r $84 i0
-?0 (not (eq o4.0 i0))
-?0 (not (eq (hex (slice (digest o4.1) i0 (len (digest o4.1)))) (json_text o1.1 $85)))
-!r $86 i0
-?0 (not (eq o5.0 i0))
-?0 (not (eq (hex (slice (digest o5.1) i0 (len (digest o5.1)))) (json_text o1.1 $87)))
-!r $88 i0
-?0 (not (eq o6.0 i0))
-?0 (not (eq (hex (slice (digest o6.1) i0 (len (digest o6.1)))) (json_text o1.1 $89)))
-!r $90 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (hex (slice (digest o7.1) i0 (len (digest o7.1)))) (json_text o1.1 $91)))
-&(eq (json_length o1.1 $92) i4)
-?0 (not v0)
-?0 (not (eq (json_length o1.1 $93) i4))
-?1 v0
-?1 (eq (json_text o1.1 $94) $95)
-!r $96 i0
-?0 (not (eq o8.0 i0))
-?0 (not (eq (hex (slice (digest o8.1) i0 (len (digest o8.1)))) (json_text o1.1 $97)))
-?1 (eq (json_text o1.1 $98) $99)
-!r $100 i0
-?0 (not (eq o9.0 i0))
-?0 (not (eq (hex (slice (digest o9.1) i0 (len (digest o9.1)))) (json_text o1.1 $101)))
-?1 (eq (json_text o1.1 $102) $103)
-!r $104 i0
-?0 (not (eq o10.0 i0))
-?0 (not (eq (hex (slice (digest o10.1) i0 (len (digest o10.1)))) (json_text o1.1 $105)))
-?1 (eq (json_text o1.1 $106) $107)
-!r $108 i0
-?0 (not (eq o11.0 i0))
-?0 (not (eq (hex (slice (digest o11.1) i0 (len (digest o11.1)))) (json_text o1.1 $109)))
-?0 (not (eq (json_length o1.1 $110) i0))
-~15
-~16
-~17
-~18
-NTestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM
+~19
+WTestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM
 Fcompiler/driver/buildplan/module_jobs_test.go
 Hb0136156c645397938fc45f58eb268917b6b9c83c8d7899b3150a663a19a3df6
 %45-54 buildplan.EffectiveWorkerCount compiler/driver/buildplan/module_jobs_test.go
@@ -61171,7 +61027,7 @@ H872883a6e8880e14190ce31b6edc0dfe27cef55e255594f8a8ae3150297eda1c
 =
 +%{ROOT}/t1/app|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -module mathops|
 -|
@@ -61289,7 +61145,7 @@ Hd11345b217731f144d43969eb0fef6d37b0b75ad4bf2dc7479e76886fabe6509
 =
 +%{ROOT}/t1/probe|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/probe.bounds.json|
 =
@@ -61755,7 +61611,7 @@ H7ec269a57fbd2b9ff9cf56fc52b5658bac3371aa0b0ce9430d97874f31da8be2
 =
 +fAn|
 =
-+%{REPO}/compiler|
++%{REPO}|
 %66-70 reviewed difference: machine code of the Go optimizer; the native result is checked 
 + by running it compiler/driver/column_vector_linux_amd64_test.go
 %24-26 x64.CaptureHostIntelTargetEvidence compiler/driver/column_vector_linux_amd64_test.go
@@ -61902,7 +61758,7 @@ Hd872eaa49fa92cd26a627d1651ae9da7356db777ae0c6c2f476c5ed796284621
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -62353,7 +62209,7 @@ Hfb681b16d40a658cd09eb5c37ff1d1ffbae33c7fd17a64dc4aaeddaffac2832c
 =
 +%{ROOT}/t1/kernel-memrt-main-worker|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 %25-27 tobj.NewObjectRequirementProfileV1 compiler/driver/compiler_build_runtime_test.go
 %34-37 cc.linkNativeProductV1 compiler/driver/compiler_build_runtime_test.go
@@ -62537,7 +62393,7 @@ H706bbedbc2da806c3ef22319b0f3d8d5aa6b9482003c9e9ff2019d5e03ce98ab
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{REPO}/examples/cli/core/platform/core_filesystem_smoke.tetra|
 =
@@ -63421,7 +63277,7 @@ H3fd3686bc5c065aba96b698c6a6e8995dd247533bab7ec36f64bfb1deb29748f
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -Hello from Tetra!|
 =
@@ -74118,7 +73974,7 @@ Hef0c7ae2596cbccd28fe49909f9d274dddb8a4d40027ee9a33c11e0293ee280e
 =
 +%{ROOT}/t1/program|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +--memory-runtime-v2|
 =
@@ -77102,7 +76958,7 @@ H9c902f348798423254254380382d7a6b564e8e3f6f023269b4df6e8a8c78a265
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -struct Vec2 { x: i32, y: i32 }|
 -fun sum(v: Vec2): i32 {|
@@ -80337,7 +80193,7 @@ H1199b486226b6e616d45205f089bda994ea5bff29b7d9642a0093e2e7a836968
 =
 +%{ROOT}/t2/closed-island-v2|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 =
 +PATH=/usr/bin:/bin|
@@ -80494,7 +80350,7 @@ H49c27aec69bac789fda6c3f477ef5571c1c9df9d64701ab0a2d77bc5a5c5f1b7
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func status_code(status: actor.status) -> Int:|
@@ -82023,7 +81879,7 @@ Hf59d1439f5d2df23f022eeb9a5c68120fed172aa15e86f2bfa999103cb8aebc0
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +windows-x64|
 =
@@ -82750,7 +82606,7 @@ H9d838cda34aeb7af7270c0af37005eaa0b513f0bc49368a4504de0cf2389d8f0
 =
 +%{ROOT}/t1/dev-bin|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +TETRA_SURFACE_INSPECTOR_DEVTOOL|
 =
@@ -82848,7 +82704,7 @@ H4090b9fa7e74cdff0b1c768c861886161ff63448e05f22e0ecf3532bb7f7d494
 =
 +%{ROOT}/t1/surface-v2-handshake|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/surface_host_v2_handshake.tetra|
 =
@@ -84425,7 +84281,7 @@ H87666c0362f18f3f964ec7297f81e9d3e848c8d36d476726e04beccb7da8b04a
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +fn main() -> i32 { return 84 / 2 }|
 =
@@ -85074,7 +84930,7 @@ He58283120381e170024c5f227f11db438d3b13e0aef548e49e5b74ba32b25ef1
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -Hello from Tetra!|
 =
@@ -87388,7 +87244,7 @@ Hef6c86c30cabc4eb741cea0e5d69ab163c3a5e2360faf4dff9d2f01693fbf16d
 =
 +%{ROOT}/t1/native|
 =
-+%{REPO}/compiler|
++%{REPO}|
 %34-36 x64.CaptureHostIntelTargetEvidence compiler/driver/cpu_selection_linux_amd64_test.go
 %38-40 x64.CaptureHostIntelTargetEvidence.Profile compiler/driver/cpu_selection_linux_amd64
 + _test.go
@@ -87793,7 +87649,7 @@ H8d593530b30497466e2fb87e6edf23c93678734aa133a5da434ea28a01466b6e
 =
 +%{ROOT}/t4/dispatch|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2/methods.tetra|
 =
@@ -89535,665 +89391,12 @@ H4bae9f3a76a15ae7b423aaaee09771499e9ff2c13b2fa860fd61d9eb0208c5b8
 +entries/6/class|
 =
 +process-behavior|
+%10-10 reviewed: an input of this test belonged to the Go tools and left the repository 
++ with them compiler/driver/entryledger/scan_test.go
 :TestProcessBehaviorInventoryIncludesCacheReaders
 @compiler/driver/entryledger/scan_test.go:10
-!r $0 i0
-?0 (not (eq o1.0 i0))
-?0 (not (json_valid o1.1))
-?0 (not (eq (json_text o1.1 $1) $2))
-?1 (eq (json_length o1.1 $3) i19)
-?1 (not (eq (json_text o1.1 $4) $5))
-?1 (not (eq (json_text o1.1 $6) $5))
-?1 (not (eq (json_text o1.1 $7) $5))
-?1 (not (eq (json_text o1.1 $8) $5))
-?1 (not (eq (json_text o1.1 $9) $5))
-?1 (not (eq (json_text o1.1 $10) $5))
-?0 (not (eq (json_text o1.1 $11) $5))
-?1 (eq (json_length o1.1 $12) i5)
-?0 (eq (json_text o1.1 $13) $14)
-?1 (eq (json_text o1.1 $15) $14)
-?0 (eq (json_text o1.1 $13) $16)
-?0 (eq (json_text o1.1 $15) $16)
-?1 (eq (json_text o1.1 $17) $16)
-?0 (eq (json_text o1.1 $13) $18)
-?0 (eq (json_text o1.1 $15) $18)
-?0 (eq (json_text o1.1 $17) $18)
-?0 (eq (json_text o1.1 $19) $18)
-?1 (eq (json_text o1.1 $20) $18)
-?1 (eq (json_length o1.1 $21) i498)
-?0 (eq (json_text o1.1 $22) $23)
-?0 (eq (json_text o1.1 $24) $23)
-?0 (eq (json_text o1.1 $25) $23)
-?0 (eq (json_text o1.1 $26) $23)
-?0 (eq (json_text o1.1 $27) $23)
-?0 (eq (json_text o1.1 $28) $23)
-?0 (eq (json_text o1.1 $29) $23)
-?0 (eq (json_text o1.1 $30) $23)
-?0 (eq (json_text o1.1 $31) $23)
-?0 (eq (json_text o1.1 $32) $23)
-?0 (eq (json_text o1.1 $33) $23)
-?0 (eq (json_text o1.1 $34) $23)
-?0 (eq (json_text o1.1 $35) $23)
-?0 (eq (json_text o1.1 $36) $23)
-?0 (eq (json_text o1.1 $37) $23)
-?0 (eq (json_text o1.1 $38) $23)
-?0 (eq (json_text o1.1 $39) $23)
-?0 (eq (json_text o1.1 $40) $23)
-?0 (eq (json_text o1.1 $41) $23)
-?0 (eq (json_text o1.1 $42) $23)
-?0 (eq (json_text o1.1 $43) $23)
-?0 (eq (json_text o1.1 $44) $23)
-?0 (eq (json_text o1.1 $45) $23)
-?0 (eq (json_text o1.1 $46) $23)
-?0 (eq (json_text o1.1 $47) $23)
-?0 (eq (json_text o1.1 $48) $23)
-?0 (eq (json_text o1.1 $49) $23)
-?0 (eq (json_text o1.1 $50) $23)
-?0 (eq (json_text o1.1 $51) $23)
-?0 (eq (json_text o1.1 $52) $23)
-?0 (eq (json_text o1.1 $53) $23)
-?0 (eq (json_text o1.1 $54) $23)
-?0 (eq (json_text o1.1 $55) $23)
-?0 (eq (json_text o1.1 $56) $23)
-?0 (eq (json_text o1.1 $57) $23)
-?0 (eq (json_text o1.1 $58) $23)
-?0 (eq (json_text o1.1 $59) $23)
-?0 (eq (json_text o1.1 $60) $23)
-?0 (eq (json_text o1.1 $61) $23)
-?0 (eq (json_text o1.1 $62) $23)
-?0 (eq (json_text o1.1 $63) $23)
-?0 (eq (json_text o1.1 $64) $23)
-?0 (eq (json_text o1.1 $65) $23)
-?0 (eq (json_text o1.1 $66) $23)
-?0 (eq (json_text o1.1 $67) $23)
-?0 (eq (json_text o1.1 $68) $23)
-?0 (eq (json_text o1.1 $69) $23)
-?0 (eq (json_text o1.1 $70) $23)
-?0 (eq (json_text o1.1 $71) $23)
-?0 (eq (json_text o1.1 $72) $23)
-?0 (eq (json_text o1.1 $73) $23)
-?0 (eq (json_text o1.1 $74) $23)
-?0 (eq (json_text o1.1 $75) $23)
-?0 (eq (json_text o1.1 $76) $23)
-?0 (eq (json_text o1.1 $77) $23)
-?0 (eq (json_text o1.1 $78) $23)
-?0 (eq (json_text o1.1 $79) $23)
-?0 (eq (json_text o1.1 $80) $23)
-?0 (eq (json_text o1.1 $81) $23)
-?0 (eq (json_text o1.1 $82) $23)
-?0 (eq (json_text o1.1 $83) $23)
-?0 (eq (json_text o1.1 $84) $23)
-?0 (eq (json_text o1.1 $85) $23)
-?0 (eq (json_text o1.1 $86) $23)
-?0 (eq (json_text o1.1 $87) $23)
-?0 (eq (json_text o1.1 $88) $23)
-?0 (eq (json_text o1.1 $89) $23)
-?0 (eq (json_text o1.1 $90) $23)
-?0 (eq (json_text o1.1 $91) $23)
-?0 (eq (json_text o1.1 $92) $23)
-?0 (eq (json_text o1.1 $93) $23)
-?0 (eq (json_text o1.1 $94) $23)
-?0 (eq (json_text o1.1 $95) $23)
-?0 (eq (json_text o1.1 $96) $23)
-?0 (eq (json_text o1.1 $97) $23)
-?0 (eq (json_text o1.1 $98) $23)
-?0 (eq (json_text o1.1 $99) $23)
-?0 (eq (json_text o1.1 $100) $23)
-?0 (eq (json_text o1.1 $101) $23)
-?0 (eq (json_text o1.1 $102) $23)
-?0 (eq (json_text o1.1 $103) $23)
-?0 (eq (json_text o1.1 $104) $23)
-?0 (eq (json_text o1.1 $105) $23)
-?0 (eq (json_text o1.1 $106) $23)
-?0 (eq (json_text o1.1 $107) $23)
-?0 (eq (json_text o1.1 $108) $23)
-?0 (eq (json_text o1.1 $109) $23)
-?0 (eq (json_text o1.1 $110) $23)
-?0 (eq (json_text o1.1 $111) $23)
-?0 (eq (json_text o1.1 $112) $23)
-?0 (eq (json_text o1.1 $113) $23)
-?0 (eq (json_text o1.1 $114) $23)
-?0 (eq (json_text o1.1 $115) $23)
-?0 (eq (json_text o1.1 $116) $23)
-?0 (eq (json_text o1.1 $117) $23)
-?0 (eq (json_text o1.1 $118) $23)
-?0 (eq (json_text o1.1 $119) $23)
-?0 (eq (json_text o1.1 $120) $23)
-?0 (eq (json_text o1.1 $121) $23)
-?0 (eq (json_text o1.1 $122) $23)
-?0 (eq (json_text o1.1 $123) $23)
-?0 (eq (json_text o1.1 $124) $23)
-?0 (eq (json_text o1.1 $125) $23)
-?0 (eq (json_text o1.1 $126) $23)
-?0 (eq (json_text o1.1 $127) $23)
-?0 (eq (json_text o1.1 $128) $23)
-?0 (eq (json_text o1.1 $129) $23)
-?0 (eq (json_text o1.1 $130) $23)
-?0 (eq (json_text o1.1 $131) $23)
-?0 (eq (json_text o1.1 $132) $23)
-?0 (eq (json_text o1.1 $133) $23)
-?0 (eq (json_text o1.1 $134) $23)
-?0 (eq (json_text o1.1 $135) $23)
-?0 (eq (json_text o1.1 $136) $23)
-?0 (eq (json_text o1.1 $137) $23)
-?0 (eq (json_text o1.1 $138) $23)
-?0 (eq (json_text o1.1 $139) $23)
-?0 (eq (json_text o1.1 $140) $23)
-?0 (eq (json_text o1.1 $141) $23)
-?0 (eq (json_text o1.1 $142) $23)
-?0 (eq (json_text o1.1 $143) $23)
-?0 (eq (json_text o1.1 $144) $23)
-?0 (eq (json_text o1.1 $145) $23)
-?0 (eq (json_text o1.1 $146) $23)
-?0 (eq (json_text o1.1 $147) $23)
-?0 (eq (json_text o1.1 $148) $23)
-?0 (eq (json_text o1.1 $149) $23)
-?0 (eq (json_text o1.1 $150) $23)
-?0 (eq (json_text o1.1 $151) $23)
-?0 (eq (json_text o1.1 $152) $23)
-?0 (eq (json_text o1.1 $153) $23)
-?0 (eq (json_text o1.1 $154) $23)
-?0 (eq (json_text o1.1 $155) $23)
-?0 (eq (json_text o1.1 $156) $23)
-?0 (eq (json_text o1.1 $157) $23)
-?0 (eq (json_text o1.1 $158) $23)
-?0 (eq (json_text o1.1 $159) $23)
-?0 (eq (json_text o1.1 $160) $23)
-?0 (eq (json_text o1.1 $161) $23)
-?0 (eq (json_text o1.1 $162) $23)
-?0 (eq (json_text o1.1 $163) $23)
-?0 (eq (json_text o1.1 $164) $23)
-?0 (eq (json_text o1.1 $165) $23)
-?0 (eq (json_text o1.1 $166) $23)
-?0 (eq (json_text o1.1 $167) $23)
-?0 (eq (json_text o1.1 $168) $23)
-?0 (eq (json_text o1.1 $169) $23)
-?0 (eq (json_text o1.1 $170) $23)
-?0 (eq (json_text o1.1 $171) $23)
-?0 (eq (json_text o1.1 $172) $23)
-?0 (eq (json_text o1.1 $173) $23)
-?0 (eq (json_text o1.1 $174) $23)
-?0 (eq (json_text o1.1 $175) $23)
-?0 (eq (json_text o1.1 $176) $23)
-?0 (eq (json_text o1.1 $177) $23)
-?0 (eq (json_text o1.1 $178) $23)
-?0 (eq (json_text o1.1 $179) $23)
-?0 (eq (json_text o1.1 $180) $23)
-?0 (eq (json_text o1.1 $181) $23)
-?0 (eq (json_text o1.1 $182) $23)
-?0 (eq (json_text o1.1 $183) $23)
-?0 (eq (json_text o1.1 $184) $23)
-?0 (eq (json_text o1.1 $185) $23)
-?0 (eq (json_text o1.1 $186) $23)
-?0 (eq (json_text o1.1 $187) $23)
-?0 (eq (json_text o1.1 $188) $23)
-?0 (eq (json_text o1.1 $189) $23)
-?0 (eq (json_text o1.1 $190) $23)
-?0 (eq (json_text o1.1 $191) $23)
-?0 (eq (json_text o1.1 $192) $23)
-?0 (eq (json_text o1.1 $193) $23)
-?0 (eq (json_text o1.1 $194) $23)
-?0 (eq (json_text o1.1 $195) $23)
-?0 (eq (json_text o1.1 $196) $23)
-?0 (eq (json_text o1.1 $197) $23)
-?0 (eq (json_text o1.1 $198) $23)
-?0 (eq (json_text o1.1 $199) $23)
-?0 (eq (json_text o1.1 $200) $23)
-?0 (eq (json_text o1.1 $201) $23)
-?0 (eq (json_text o1.1 $202) $23)
-?0 (eq (json_text o1.1 $203) $23)
-?0 (eq (json_text o1.1 $204) $23)
-?0 (eq (json_text o1.1 $205) $23)
-?0 (eq (json_text o1.1 $206) $23)
-?0 (eq (json_text o1.1 $207) $23)
-?0 (eq (json_text o1.1 $208) $23)
-?0 (eq (json_text o1.1 $209) $23)
-?0 (eq (json_text o1.1 $210) $23)
-?0 (eq (json_text o1.1 $211) $23)
-?0 (eq (json_text o1.1 $212) $23)
-?0 (eq (json_text o1.1 $213) $23)
-?0 (eq (json_text o1.1 $214) $23)
-?0 (eq (json_text o1.1 $215) $23)
-?0 (eq (json_text o1.1 $216) $23)
-?0 (eq (json_text o1.1 $217) $23)
-?0 (eq (json_text o1.1 $218) $23)
-?0 (eq (json_text o1.1 $219) $23)
-?0 (eq (json_text o1.1 $220) $23)
-?0 (eq (json_text o1.1 $221) $23)
-?0 (eq (json_text o1.1 $222) $23)
-?0 (eq (json_text o1.1 $223) $23)
-?0 (eq (json_text o1.1 $224) $23)
-?0 (eq (json_text o1.1 $225) $23)
-?0 (eq (json_text o1.1 $226) $23)
-?0 (eq (json_text o1.1 $227) $23)
-?0 (eq (json_text o1.1 $228) $23)
-?0 (eq (json_text o1.1 $229) $23)
-?0 (eq (json_text o1.1 $230) $23)
-?0 (eq (json_text o1.1 $231) $23)
-?0 (eq (json_text o1.1 $232) $23)
-?0 (eq (json_text o1.1 $233) $23)
-?0 (eq (json_text o1.1 $234) $23)
-?0 (eq (json_text o1.1 $235) $23)
-?0 (eq (json_text o1.1 $236) $23)
-?0 (eq (json_text o1.1 $237) $23)
-?0 (eq (json_text o1.1 $238) $23)
-?0 (eq (json_text o1.1 $239) $23)
-?0 (eq (json_text o1.1 $240) $23)
-?0 (eq (json_text o1.1 $241) $23)
-?0 (eq (json_text o1.1 $242) $23)
-?0 (eq (json_text o1.1 $243) $23)
-?0 (eq (json_text o1.1 $244) $23)
-?0 (eq (json_text o1.1 $245) $23)
-?0 (eq (json_text o1.1 $246) $23)
-?0 (eq (json_text o1.1 $247) $23)
-?0 (eq (json_text o1.1 $248) $23)
-?0 (eq (json_text o1.1 $249) $23)
-?0 (eq (json_text o1.1 $250) $23)
-?0 (eq (json_text o1.1 $251) $23)
-?0 (eq (json_text o1.1 $252) $23)
-?0 (eq (json_text o1.1 $253) $23)
-?0 (eq (json_text o1.1 $254) $23)
-?0 (eq (json_text o1.1 $255) $23)
-?0 (eq (json_text o1.1 $256) $23)
-?0 (eq (json_text o1.1 $257) $23)
-?0 (eq (json_text o1.1 $258) $23)
-?0 (eq (json_text o1.1 $259) $23)
-?0 (eq (json_text o1.1 $260) $23)
-?0 (eq (json_text o1.1 $261) $23)
-?0 (eq (json_text o1.1 $262) $23)
-?0 (eq (json_text o1.1 $263) $23)
-?0 (eq (json_text o1.1 $264) $23)
-?0 (eq (json_text o1.1 $265) $23)
-?0 (eq (json_text o1.1 $266) $23)
-?0 (eq (json_text o1.1 $267) $23)
-?0 (eq (json_text o1.1 $268) $23)
-?0 (eq (json_text o1.1 $269) $23)
-?0 (eq (json_text o1.1 $270) $23)
-?0 (eq (json_text o1.1 $271) $23)
-?0 (eq (json_text o1.1 $272) $23)
-?0 (eq (json_text o1.1 $273) $23)
-?0 (eq (json_text o1.1 $274) $23)
-?0 (eq (json_text o1.1 $275) $23)
-?0 (eq (json_text o1.1 $276) $23)
-?0 (eq (json_text o1.1 $277) $23)
-?0 (eq (json_text o1.1 $278) $23)
-?0 (eq (json_text o1.1 $279) $23)
-?0 (eq (json_text o1.1 $280) $23)
-?0 (eq (json_text o1.1 $281) $23)
-?0 (eq (json_text o1.1 $282) $23)
-?0 (eq (json_text o1.1 $283) $23)
-?0 (eq (json_text o1.1 $284) $23)
-?0 (eq (json_text o1.1 $285) $23)
-?0 (eq (json_text o1.1 $286) $23)
-?0 (eq (json_text o1.1 $287) $23)
-?0 (eq (json_text o1.1 $288) $23)
-?0 (eq (json_text o1.1 $289) $23)
-?0 (eq (json_text o1.1 $290) $23)
-?0 (eq (json_text o1.1 $291) $23)
-?0 (eq (json_text o1.1 $292) $23)
-?0 (eq (json_text o1.1 $293) $23)
-?0 (eq (json_text o1.1 $294) $23)
-?0 (eq (json_text o1.1 $295) $23)
-?0 (eq (json_text o1.1 $296) $23)
-?0 (eq (json_text o1.1 $297) $23)
-?0 (eq (json_text o1.1 $298) $23)
-?0 (eq (json_text o1.1 $299) $23)
-?0 (eq (json_text o1.1 $300) $23)
-?0 (eq (json_text o1.1 $301) $23)
-?0 (eq (json_text o1.1 $302) $23)
-?0 (eq (json_text o1.1 $303) $23)
-?0 (eq (json_text o1.1 $304) $23)
-?0 (eq (json_text o1.1 $305) $23)
-?0 (eq (json_text o1.1 $306) $23)
-?0 (eq (json_text o1.1 $307) $23)
-?0 (eq (json_text o1.1 $308) $23)
-?0 (eq (json_text o1.1 $309) $23)
-?0 (eq (json_text o1.1 $310) $23)
-?0 (eq (json_text o1.1 $311) $23)
-?0 (eq (json_text o1.1 $312) $23)
-?0 (eq (json_text o1.1 $313) $23)
-?0 (eq (json_text o1.1 $314) $23)
-?0 (eq (json_text o1.1 $315) $23)
-?0 (eq (json_text o1.1 $316) $23)
-?0 (eq (json_text o1.1 $317) $23)
-?0 (eq (json_text o1.1 $318) $23)
-?0 (eq (json_text o1.1 $319) $23)
-?0 (eq (json_text o1.1 $320) $23)
-?0 (eq (json_text o1.1 $321) $23)
-?0 (eq (json_text o1.1 $322) $23)
-?0 (eq (json_text o1.1 $323) $23)
-?0 (eq (json_text o1.1 $324) $23)
-?0 (eq (json_text o1.1 $325) $23)
-?0 (eq (json_text o1.1 $326) $23)
-?0 (eq (json_text o1.1 $327) $23)
-?0 (eq (json_text o1.1 $328) $23)
-?0 (eq (json_text o1.1 $329) $23)
-?0 (eq (json_text o1.1 $330) $23)
-?0 (eq (json_text o1.1 $331) $23)
-?0 (eq (json_text o1.1 $332) $23)
-?0 (eq (json_text o1.1 $333) $23)
-?0 (eq (json_text o1.1 $334) $23)
-?0 (eq (json_text o1.1 $335) $23)
-?0 (eq (json_text o1.1 $336) $23)
-?0 (eq (json_text o1.1 $337) $23)
-?1 (eq (json_text o1.1 $338) $23)
-?0 (eq (json_text o1.1 $22) $339)
-?0 (eq (json_text o1.1 $24) $339)
-?0 (eq (json_text o1.1 $25) $339)
-?0 (eq (json_text o1.1 $26) $339)
-?0 (eq (json_text o1.1 $27) $339)
-?0 (eq (json_text o1.1 $28) $339)
-?0 (eq (json_text o1.1 $29) $339)
-?0 (eq (json_text o1.1 $30) $339)
-?0 (eq (json_text o1.1 $31) $339)
-?0 (eq (json_text o1.1 $32) $339)
-?0 (eq (json_text o1.1 $33) $339)
-?0 (eq (json_text o1.1 $34) $339)
-?0 (eq (json_text o1.1 $35) $339)
-?0 (eq (json_text o1.1 $36) $339)
-?0 (eq (json_text o1.1 $37) $339)
-?0 (eq (json_text o1.1 $38) $339)
-?0 (eq (json_text o1.1 $39) $339)
-?0 (eq (json_text o1.1 $40) $339)
-?0 (eq (json_text o1.1 $41) $339)
-?0 (eq (json_text o1.1 $42) $339)
-?0 (eq (json_text o1.1 $43) $339)
-?0 (eq (json_text o1.1 $44) $339)
-?0 (eq (json_text o1.1 $45) $339)
-?0 (eq (json_text o1.1 $46) $339)
-?0 (eq (json_text o1.1 $47) $339)
-?0 (eq (json_text o1.1 $48) $339)
-?0 (eq (json_text o1.1 $49) $339)
-?0 (eq (json_text o1.1 $50) $339)
-?0 (eq (json_text o1.1 $51) $339)
-?0 (eq (json_text o1.1 $52) $339)
-?0 (eq (json_text o1.1 $53) $339)
-?0 (eq (json_text o1.1 $54) $339)
-?0 (eq (json_text o1.1 $55) $339)
-?0 (eq (json_text o1.1 $56) $339)
-?0 (eq (json_text o1.1 $57) $339)
-?0 (eq (json_text o1.1 $58) $339)
-?0 (eq (json_text o1.1 $59) $339)
-?0 (eq (json_text o1.1 $60) $339)
-?0 (eq (json_text o1.1 $61) $339)
-?0 (eq (json_text o1.1 $62) $339)
-?0 (eq (json_text o1.1 $63) $339)
-?0 (eq (json_text o1.1 $64) $339)
-?0 (eq (json_text o1.1 $65) $339)
-?0 (eq (json_text o1.1 $66) $339)
-?0 (eq (json_text o1.1 $67) $339)
-?0 (eq (json_text o1.1 $68) $339)
-?0 (eq (json_text o1.1 $69) $339)
-?0 (eq (json_text o1.1 $70) $339)
-?0 (eq (json_text o1.1 $71) $339)
-?0 (eq (json_text o1.1 $72) $339)
-?0 (eq (json_text o1.1 $73) $339)
-?0 (eq (json_text o1.1 $74) $339)
-?0 (eq (json_text o1.1 $75) $339)
-?0 (eq (json_text o1.1 $76) $339)
-?0 (eq (json_text o1.1 $77) $339)
-?0 (eq (json_text o1.1 $78) $339)
-?0 (eq (json_text o1.1 $79) $339)
-?0 (eq (json_text o1.1 $80) $339)
-?0 (eq (json_text o1.1 $81) $339)
-?0 (eq (json_text o1.1 $82) $339)
-?0 (eq (json_text o1.1 $83) $339)
-?0 (eq (json_text o1.1 $84) $339)
-?0 (eq (json_text o1.1 $85) $339)
-?0 (eq (json_text o1.1 $86) $339)
-?0 (eq (json_text o1.1 $87) $339)
-?0 (eq (json_text o1.1 $88) $339)
-?0 (eq (json_text o1.1 $89) $339)
-?0 (eq (json_text o1.1 $90) $339)
-?0 (eq (json_text o1.1 $91) $339)
-?0 (eq (json_text o1.1 $92) $339)
-?0 (eq (json_text o1.1 $93) $339)
-?0 (eq (json_text o1.1 $94) $339)
-?0 (eq (json_text o1.1 $95) $339)
-?0 (eq (json_text o1.1 $96) $339)
-?0 (eq (json_text o1.1 $97) $339)
-?0 (eq (json_text o1.1 $98) $339)
-?0 (eq (json_text o1.1 $99) $339)
-?0 (eq (json_text o1.1 $100) $339)
-?0 (eq (json_text o1.1 $101) $339)
-?0 (eq (json_text o1.1 $102) $339)
-?0 (eq (json_text o1.1 $103) $339)
-?0 (eq (json_text o1.1 $104) $339)
-?0 (eq (json_text o1.1 $105) $339)
-?0 (eq (json_text o1.1 $106) $339)
-?0 (eq (json_text o1.1 $107) $339)
-?0 (eq (json_text o1.1 $108) $339)
-?0 (eq (json_text o1.1 $109) $339)
-?0 (eq (json_text o1.1 $110) $339)
-?0 (eq (json_text o1.1 $111) $339)
-?0 (eq (json_text o1.1 $112) $339)
-?0 (eq (json_text o1.1 $113) $339)
-?0 (eq (json_text o1.1 $114) $339)
-?0 (eq (json_text o1.1 $115) $339)
-?0 (eq (json_text o1.1 $116) $339)
-?0 (eq (json_text o1.1 $117) $339)
-?0 (eq (json_text o1.1 $118) $339)
-?0 (eq (json_text o1.1 $119) $339)
-?0 (eq (json_text o1.1 $120) $339)
-?0 (eq (json_text o1.1 $121) $339)
-?0 (eq (json_text o1.1 $122) $339)
-?0 (eq (json_text o1.1 $123) $339)
-?0 (eq (json_text o1.1 $124) $339)
-?0 (eq (json_text o1.1 $125) $339)
-?0 (eq (json_text o1.1 $126) $339)
-?0 (eq (json_text o1.1 $127) $339)
-?0 (eq (json_text o1.1 $128) $339)
-?0 (eq (json_text o1.1 $129) $339)
-?0 (eq (json_text o1.1 $130) $339)
-?0 (eq (json_text o1.1 $131) $339)
-?0 (eq (json_text o1.1 $132) $339)
-?0 (eq (json_text o1.1 $133) $339)
-?0 (eq (json_text o1.1 $134) $339)
-?0 (eq (json_text o1.1 $135) $339)
-?0 (eq (json_text o1.1 $136) $339)
-?0 (eq (json_text o1.1 $137) $339)
-?0 (eq (json_text o1.1 $138) $339)
-?0 (eq (json_text o1.1 $139) $339)
-?0 (eq (json_text o1.1 $140) $339)
-?0 (eq (json_text o1.1 $141) $339)
-?0 (eq (json_text o1.1 $142) $339)
-?0 (eq (json_text o1.1 $143) $339)
-?0 (eq (json_text o1.1 $144) $339)
-?0 (eq (json_text o1.1 $145) $339)
-?0 (eq (json_text o1.1 $146) $339)
-?0 (eq (json_text o1.1 $147) $339)
-?0 (eq (json_text o1.1 $148) $339)
-?0 (eq (json_text o1.1 $149) $339)
-?0 (eq (json_text o1.1 $150) $339)
-?0 (eq (json_text o1.1 $151) $339)
-?0 (eq (json_text o1.1 $152) $339)
-?0 (eq (json_text o1.1 $153) $339)
-?0 (eq (json_text o1.1 $154) $339)
-?0 (eq (json_text o1.1 $155) $339)
-?0 (eq (json_text o1.1 $156) $339)
-?0 (eq (json_text o1.1 $157) $339)
-?0 (eq (json_text o1.1 $158) $339)
-?0 (eq (json_text o1.1 $159) $339)
-?0 (eq (json_text o1.1 $160) $339)
-?0 (eq (json_text o1.1 $161) $339)
-?0 (eq (json_text o1.1 $162) $339)
-?0 (eq (json_text o1.1 $163) $339)
-?0 (eq (json_text o1.1 $164) $339)
-?0 (eq (json_text o1.1 $165) $339)
-?0 (eq (json_text o1.1 $166) $339)
-?0 (eq (json_text o1.1 $167) $339)
-?0 (eq (json_text o1.1 $168) $339)
-?0 (eq (json_text o1.1 $169) $339)
-?0 (eq (json_text o1.1 $170) $339)
-?0 (eq (json_text o1.1 $171) $339)
-?0 (eq (json_text o1.1 $172) $339)
-?0 (eq (json_text o1.1 $173) $339)
-?0 (eq (json_text o1.1 $174) $339)
-?0 (eq (json_text o1.1 $175) $339)
-?0 (eq (json_text o1.1 $176) $339)
-?0 (eq (json_text o1.1 $177) $339)
-?0 (eq (json_text o1.1 $178) $339)
-?0 (eq (json_text o1.1 $179) $339)
-?0 (eq (json_text o1.1 $180) $339)
-?0 (eq (json_text o1.1 $181) $339)
-?0 (eq (json_text o1.1 $182) $339)
-?0 (eq (json_text o1.1 $183) $339)
-?0 (eq (json_text o1.1 $184) $339)
-?0 (eq (json_text o1.1 $185) $339)
-?0 (eq (json_text o1.1 $186) $339)
-?0 (eq (json_text o1.1 $187) $339)
-?0 (eq (json_text o1.1 $188) $339)
-?0 (eq (json_text o1.1 $189) $339)
-?0 (eq (json_text o1.1 $190) $339)
-?0 (eq (json_text o1.1 $191) $339)
-?0 (eq (json_text o1.1 $192) $339)
-?0 (eq (json_text o1.1 $193) $339)
-?0 (eq (json_text o1.1 $194) $339)
-?0 (eq (json_text o1.1 $195) $339)
-?0 (eq (json_text o1.1 $196) $339)
-?0 (eq (json_text o1.1 $197) $339)
-?0 (eq (json_text o1.1 $198) $339)
-?0 (eq (json_text o1.1 $199) $339)
-?0 (eq (json_text o1.1 $200) $339)
-?0 (eq (json_text o1.1 $201) $339)
-?0 (eq (json_text o1.1 $202) $339)
-?0 (eq (json_text o1.1 $203) $339)
-?0 (eq (json_text o1.1 $204) $339)
-?0 (eq (json_text o1.1 $205) $339)
-?0 (eq (json_text o1.1 $206) $339)
-?0 (eq (json_text o1.1 $207) $339)
-?0 (eq (json_text o1.1 $208) $339)
-?0 (eq (json_text o1.1 $209) $339)
-?0 (eq (json_text o1.1 $210) $339)
-?0 (eq (json_text o1.1 $211) $339)
-?0 (eq (json_text o1.1 $212) $339)
-?0 (eq (json_text o1.1 $213) $339)
-?0 (eq (json_text o1.1 $214) $339)
-?0 (eq (json_text o1.1 $215) $339)
-?0 (eq (json_text o1.1 $216) $339)
-?0 (eq (json_text o1.1 $217) $339)
-?0 (eq (json_text o1.1 $218) $339)
-?0 (eq (json_text o1.1 $219) $339)
-?0 (eq (json_text o1.1 $220) $339)
-?0 (eq (json_text o1.1 $221) $339)
-?0 (eq (json_text o1.1 $222) $339)
-?0 (eq (json_text o1.1 $223) $339)
-?0 (eq (json_text o1.1 $224) $339)
-?0 (eq (json_text o1.1 $225) $339)
-?0 (eq (json_text o1.1 $226) $339)
-?0 (eq (json_text o1.1 $227) $339)
-?0 (eq (json_text o1.1 $228) $339)
-?0 (eq (json_text o1.1 $229) $339)
-?0 (eq (json_text o1.1 $230) $339)
-?0 (eq (json_text o1.1 $231) $339)
-?0 (eq (json_text o1.1 $232) $339)
-?0 (eq (json_text o1.1 $233) $339)
-?0 (eq (json_text o1.1 $234) $339)
-?0 (eq (json_text o1.1 $235) $339)
-?0 (eq (json_text o1.1 $236) $339)
-?0 (eq (json_text o1.1 $237) $339)
-?0 (eq (json_text o1.1 $238) $339)
-?0 (eq (json_text o1.1 $239) $339)
-?0 (eq (json_text o1.1 $240) $339)
-?0 (eq (json_text o1.1 $241) $339)
-?0 (eq (json_text o1.1 $242) $339)
-?0 (eq (json_text o1.1 $243) $339)
-?0 (eq (json_text o1.1 $244) $339)
-?0 (eq (json_text o1.1 $245) $339)
-?0 (eq (json_text o1.1 $246) $339)
-?0 (eq (json_text o1.1 $247) $339)
-?0 (eq (json_text o1.1 $248) $339)
-?0 (eq (json_text o1.1 $249) $339)
-?0 (eq (json_text o1.1 $250) $339)
-?0 (eq (json_text o1.1 $251) $339)
-?0 (eq (json_text o1.1 $252) $339)
-?0 (eq (json_text o1.1 $253) $339)
-?0 (eq (json_text o1.1 $254) $339)
-?0 (eq (json_text o1.1 $255) $339)
-?0 (eq (json_text o1.1 $256) $339)
-?0 (eq (json_text o1.1 $257) $339)
-?0 (eq (json_text o1.1 $258) $339)
-?0 (eq (json_text o1.1 $259) $339)
-?0 (eq (json_text o1.1 $260) $339)
-?0 (eq (json_text o1.1 $261) $339)
-?0 (eq (json_text o1.1 $262) $339)
-?0 (eq (json_text o1.1 $263) $339)
-?0 (eq (json_text o1.1 $264) $339)
-?0 (eq (json_text o1.1 $265) $339)
-?0 (eq (json_text o1.1 $266) $339)
-?0 (eq (json_text o1.1 $267) $339)
-?0 (eq (json_text o1.1 $268) $339)
-?0 (eq (json_text o1.1 $269) $339)
-?0 (eq (json_text o1.1 $270) $339)
-?0 (eq (json_text o1.1 $271) $339)
-?0 (eq (json_text o1.1 $272) $339)
-?0 (eq (json_text o1.1 $273) $339)
-?0 (eq (json_text o1.1 $274) $339)
-?0 (eq (json_text o1.1 $275) $339)
-?0 (eq (json_text o1.1 $276) $339)
-?0 (eq (json_text o1.1 $277) $339)
-?0 (eq (json_text o1.1 $278) $339)
-?0 (eq (json_text o1.1 $279) $339)
-?0 (eq (json_text o1.1 $280) $339)
-?0 (eq (json_text o1.1 $281) $339)
-?0 (eq (json_text o1.1 $282) $339)
-?0 (eq (json_text o1.1 $283) $339)
-?0 (eq (json_text o1.1 $284) $339)
-?0 (eq (json_text o1.1 $285) $339)
-?0 (eq (json_text o1.1 $286) $339)
-?0 (eq (json_text o1.1 $287) $339)
-?0 (eq (json_text o1.1 $288) $339)
-?0 (eq (json_text o1.1 $289) $339)
-?0 (eq (json_text o1.1 $290) $339)
-?0 (eq (json_text o1.1 $291) $339)
-?0 (eq (json_text o1.1 $292) $339)
-?0 (eq (json_text o1.1 $293) $339)
-?0 (eq (json_text o1.1 $294) $339)
-?0 (eq (json_text o1.1 $295) $339)
-?0 (eq (json_text o1.1 $296) $339)
-?0 (eq (json_text o1.1 $297) $339)
-?0 (eq (json_text o1.1 $298) $339)
-?0 (eq (json_text o1.1 $299) $339)
-?0 (eq (json_text o1.1 $300) $339)
-?0 (eq (json_text o1.1 $301) $339)
-?0 (eq (json_text o1.1 $302) $339)
-?0 (eq (json_text o1.1 $303) $339)
-?0 (eq (json_text o1.1 $304) $339)
-?0 (eq (json_text o1.1 $305) $339)
-?0 (eq (json_text o1.1 $306) $339)
-?0 (eq (json_text o1.1 $307) $339)
-?0 (eq (json_text o1.1 $308) $339)
-?0 (eq (json_text o1.1 $309) $339)
-?0 (eq (json_text o1.1 $310) $339)
-?0 (eq (json_text o1.1 $311) $339)
-?0 (eq (json_text o1.1 $312) $339)
-?0 (eq (json_text o1.1 $313) $339)
-?0 (eq (json_text o1.1 $314) $339)
-?0 (eq (json_text o1.1 $315) $339)
-?0 (eq (json_text o1.1 $316) $339)
-?0 (eq (json_text o1.1 $317) $339)
-?0 (eq (json_text o1.1 $318) $339)
-?0 (eq (json_text o1.1 $319) $339)
-?0 (eq (json_text o1.1 $320) $339)
-?0 (eq (json_text o1.1 $321) $339)
-?0 (eq (json_text o1.1 $322) $339)
-?0 (eq (json_text o1.1 $323) $339)
-?0 (eq (json_text o1.1 $324) $339)
-?0 (eq (json_text o1.1 $325) $339)
-?0 (eq (json_text o1.1 $326) $339)
-?0 (eq (json_text o1.1 $327) $339)
-?0 (eq (json_text o1.1 $328) $339)
-?0 (eq (json_text o1.1 $329) $339)
-?0 (eq (json_text o1.1 $330) $339)
-?0 (eq (json_text o1.1 $331) $339)
-?0 (eq (json_text o1.1 $332) $339)
-?0 (eq (json_text o1.1 $333) $339)
-?0 (eq (json_text o1.1 $334) $339)
-?0 (eq (json_text o1.1 $335) $339)
-?0 (eq (json_text o1.1 $336) $339)
-?1 (eq (json_text o1.1 $337) $339)
-?0 (not (eq (json_text o1.1 $340) $341))
-NTestProcessBehaviorInventoryIncludesCacheReaders
+~0
+WTestProcessBehaviorInventoryIncludesCacheReaders
 Fcompiler/driver/entryledger/world_capture_test.go
 Hb43d259311e2c088d115d2bc523d882bb0f1428994b25e364552ac93a1688337
 =
@@ -92627,7 +91830,7 @@ H048ef56552fa3f2e6425467a100ea3fe57559371f157c20b7ff2b3a0f7f93a19
 -uses capability, io:|
 -    unsafe:|
 -        let cap: cap.io = core.cap_io()|
--        if !core.fs_exists("../README.md", cap):|
+-        if !core.fs_exists("README.md", cap):|
 -            return 11|
 -        if core.fs_exists("__tetra_missing_fs_exists_smoke__", cap):|
 -            return 12|
@@ -92647,7 +91850,7 @@ H048ef56552fa3f2e6425467a100ea3fe57559371f157c20b7ff2b3a0f7f93a19
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func worker() -> Int:|
@@ -92657,7 +91860,7 @@ H048ef56552fa3f2e6425467a100ea3fe57559371f157c20b7ff2b3a0f7f93a19
 -uses capability, io, runtime:|
 -    unsafe:|
 -        let cap: cap.io = core.cap_io()|
--        if !core.fs_exists("../README.md", cap):|
+-        if !core.fs_exists("README.md", cap):|
 -            return 11|
 -        if core.fs_exists("__tetra_missing_fs_exists_smoke__", cap):|
 -            return 12|
@@ -92697,7 +91900,7 @@ H048ef56552fa3f2e6425467a100ea3fe57559371f157c20b7ff2b3a0f7f93a19
 -uses capability, io, runtime:|
 -    unsafe:|
 -        let cap: cap.io = core.cap_io()|
--        if !core.fs_exists("../README.md", cap):|
+-        if !core.fs_exists("README.md", cap):|
 -            return 11|
 -        if core.fs_exists("__tetra_missing_fs_exists_smoke__", cap):|
 -            return 12|
@@ -93189,7 +92392,7 @@ H1783668e3c2d829a11d92b95252cb87855aed86370de3b2cebc4ef8e2285ff1d
 =
 +%{ROOT}/t1/rows-0|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +-O3|
 =
@@ -93256,7 +92459,7 @@ H84922258fb0746ec335552259ad4d4111fcdba455c0a5936b98b35f655acce14
 =
 +%{ROOT}/t1/accesses|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -93842,7 +93045,7 @@ H5dffe4411fe6f48228d0cdc39680d5a0d34b743f8b705b6259b37ad993e008fe
 =
 +%{ROOT}/t1/memory_runtime_v2_owned_slice|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/memory_runtime_v2_boundaries.tetra|
 =
@@ -96469,7 +95672,7 @@ Hc83d39b4a3974799f9800940fff490badb75a553748b5b0f9fc682858fec3d20
 =
 +%{ROOT}/t12/lib/worker.tetra|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func fill() -> []u8|
@@ -97146,7 +96349,7 @@ H4f95a1fab8f4d0f5b6841a0e6105c99e96c139b1c2b8e7367b3d8708b3c1568d
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -97351,7 +96554,7 @@ Hd55dba343675ec7dd55681931f45aac3919a10f8e071c30f48745bd84807661a
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func main() -> Int|
@@ -97554,7 +96757,7 @@ H33db54a5d6534b4836dd88987d3fed874d9ae56c4cd373485620ac96ae37086e
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/net_socket_lifecycle_x32.tetra|
 =
@@ -98646,7 +97849,7 @@ H6e0439e19443c5a7b8f0f33ea9ed743d33b27e763943541e5eb14c24fe8a53d3
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 :TestRawPointerOptionalStoragePreservesPresentPointerBits
 @compiler/driver/raw_pointer_optional_linux_amd64_test.go:5
 !m $0
@@ -98735,7 +97938,7 @@ H49a929010e9dbbb74a38867298b9f5ae759811c659774c315fecfa20a7fc1563
 =
 +%{ROOT}/t1/0|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +-O3|
 =
@@ -99433,7 +98636,7 @@ Hfd6b0813c5590d6bf7184752a92f8e8e58e753ce59524b002b465d2b30908314
 =
 +%{ROOT}/t1/heap-smoke|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 =
@@ -100209,7 +99412,7 @@ Ha0c353d03150c4ee50d15d37e990f9114530531252c3ad029944be48de8b1c52
 =
 +%{ROOT}/t1/0|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +-O3|
 =
@@ -100485,7 +99688,7 @@ H91e4e0115884832188b340ce06a0ec091346b496de4d69b26bdbd1a9855c4806
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2|
 =
@@ -100591,7 +99794,7 @@ H411f18c9546b9a02d7f7abe2e9bfb24f0920f66bd9a4b574834e093f5ebbf2be
 =
 +%{ROOT}/t1/rows-0|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +-O3|
 =
@@ -100821,7 +100024,7 @@ H6246821b906ae5ec7fdc3a80d398962cfc6ebb81cd07aafcb21822df04b80d9c
 =
 +functions/1/sites/2/removed|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/ranges.tetra|
 =
@@ -101007,7 +100210,7 @@ Hb24e3a01bac3dfc7a9af7f87290e182435a45b44c9c62bd79f2eaaf2d11e967a
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func main() -> Int|
@@ -103349,7 +102552,7 @@ H75194008e16a8a251cb05feca962ba6ef797524d4051d6395cd0eb27feaa1e3e
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func worker() -> Int|
@@ -103942,7 +103145,7 @@ H8b9c305c76e10f502f63c2a1c6423aea7f9631b7a9ab577d7a22efcbbd90bf27
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func main() -> Int|
@@ -105203,7 +104406,7 @@ Hacd19af3201c50a1807a814c42386638774ffa875a14fe5e46762d4ebe2ddc73
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -|
 -func worker() -> Int|
@@ -105701,7 +104904,7 @@ Haa662c6e7190bae7e13e60754ec80e56e876d655927e24c4333563ba04c9cd58
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t2/main.tetra|
 =
@@ -106062,7 +105265,7 @@ Hea25302fae7985d1410f71cee242e35de605a0e4431b9e2272f6d4f5e0eb7a37
 =
 +%{ROOT}/t1/time-x86|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/task_x86.tetra|
 =
@@ -107132,7 +106335,7 @@ Hdc7a783edfdc9976a02ebf2ceec7c0cd35ae36ad87cad71ca34ff589233529d9
 =
 +ELF|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 +%{ROOT}/t1/app/main.tetra|
 =
@@ -109224,7 +108427,7 @@ H2d65945418f351e420ed3dfdac3b797697494e4b8824b569dfd861b3156493df
 =
 +%{ROOT}/t1/points|
 =
-+%{REPO}/compiler|
++%{REPO}|
 %79-97 ported: native_obligations Vector values, lanes and layouts compiler/driver/vector_t
 + ypes_test.go
 %99-160 ported: native_obligations Wide vector tiers compiler/driver/vector_types_test.go
@@ -109836,7 +109039,7 @@ Hef53373deb7fea279b2dd676339b8c7afb18490b913011820d4c0164d2ea6f87
 =
 +%{ROOT}/t3/probe.bounds.json|
 =
-+%{REPO}/compiler|
++%{REPO}|
 =
 -module probe|
 -|
@@ -114572,7 +113775,7 @@ WTestParseFileDiagnosticsRecoversIndependentTopLevelNonFunctionDeclarations
 Fcompiler/frontend/syntax/parser_test.go
 H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/core/module.tetra|
++%{REPO}/testdata/parser/positive/core/module.tetra|
 =
 +%{ROOT}/t1|
 =
@@ -114591,9 +113794,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +cannot open |
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/module.tetra|
++%{REPO}/testdata/parser/negative/core/module.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/module.diag|
++%{REPO}/testdata/parser/negative/core/module.diag|
 =
 +%{ROOT}/t2|
 =
@@ -114605,7 +113808,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +TETRA0001|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/core/function.tetra|
++%{REPO}/testdata/parser/positive/core/function.tetra|
 =
 +%{ROOT}/t3|
 =
@@ -114615,9 +113818,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/core/function.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/function.tetra|
++%{REPO}/testdata/parser/negative/core/function.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/function.diag|
++%{REPO}/testdata/parser/negative/core/function.diag|
 =
 +%{ROOT}/t4|
 =
@@ -114627,7 +113830,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/function.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/core/control_flow.tetra|
++%{REPO}/testdata/parser/positive/core/control_flow.tetra|
 =
 +%{ROOT}/t5|
 =
@@ -114637,9 +113840,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/core/control_flow.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/control_flow.tetra|
++%{REPO}/testdata/parser/negative/core/control_flow.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/control_flow.diag|
++%{REPO}/testdata/parser/negative/core/control_flow.diag|
 =
 +%{ROOT}/t6|
 =
@@ -114649,7 +113852,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/control_flow.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/core/declarations.tetra|
++%{REPO}/testdata/parser/positive/core/declarations.tetra|
 =
 +%{ROOT}/t7|
 =
@@ -114663,9 +113866,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +fixtures/declarations.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/declarations.tetra|
++%{REPO}/testdata/parser/negative/core/declarations.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/declarations.diag|
++%{REPO}/testdata/parser/negative/core/declarations.diag|
 =
 +%{ROOT}/t8|
 =
@@ -114675,7 +113878,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/declarations.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/core/tests.tetra|
++%{REPO}/testdata/parser/positive/core/tests.tetra|
 =
 +%{ROOT}/t9|
 =
@@ -114685,9 +113888,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/core/tests.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/tests.tetra|
++%{REPO}/testdata/parser/negative/core/tests.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/core/tests.diag|
++%{REPO}/testdata/parser/negative/core/tests.diag|
 =
 +%{ROOT}/t10|
 =
@@ -114697,7 +113900,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/tests.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/types/optionals.tetra|
++%{REPO}/testdata/parser/positive/types/optionals.tetra|
 =
 +%{ROOT}/t11|
 =
@@ -114707,9 +113910,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/types/optionals.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/optionals.tetra|
++%{REPO}/testdata/parser/negative/types/optionals.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/optionals.diag|
++%{REPO}/testdata/parser/negative/types/optionals.diag|
 =
 +%{ROOT}/t12|
 =
@@ -114719,7 +113922,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/optionals.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/types/enums.tetra|
++%{REPO}/testdata/parser/positive/types/enums.tetra|
 =
 +%{ROOT}/t13|
 =
@@ -114729,9 +113932,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/types/enums.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/enums.tetra|
++%{REPO}/testdata/parser/negative/types/enums.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/enums.diag|
++%{REPO}/testdata/parser/negative/types/enums.diag|
 =
 +%{ROOT}/t14|
 =
@@ -114741,7 +113944,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/enums.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/types/generics.tetra|
++%{REPO}/testdata/parser/positive/types/generics.tetra|
 =
 +%{ROOT}/t15|
 =
@@ -114751,9 +113954,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/types/generics.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/generics.tetra|
++%{REPO}/testdata/parser/negative/types/generics.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/generics.diag|
++%{REPO}/testdata/parser/negative/types/generics.diag|
 =
 +%{ROOT}/t16|
 =
@@ -114763,7 +113966,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/generics.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/types/protocols.tetra|
++%{REPO}/testdata/parser/positive/types/protocols.tetra|
 =
 +%{ROOT}/t17|
 =
@@ -114773,9 +113976,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/types/protocols.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/protocols.tetra|
++%{REPO}/testdata/parser/negative/types/protocols.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/protocols.diag|
++%{REPO}/testdata/parser/negative/types/protocols.diag|
 =
 +%{ROOT}/t18|
 =
@@ -114785,7 +113988,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/protocols.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/types/extensions.tetra|
++%{REPO}/testdata/parser/positive/types/extensions.tetra|
 =
 +%{ROOT}/t19|
 =
@@ -114795,9 +113998,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/types/extensions.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/extensions.tetra|
++%{REPO}/testdata/parser/negative/types/extensions.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/types/extensions.diag|
++%{REPO}/testdata/parser/negative/types/extensions.diag|
 =
 +%{ROOT}/t20|
 =
@@ -114807,7 +114010,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/extensions.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/surfaces/async.tetra|
++%{REPO}/testdata/parser/positive/surfaces/async.tetra|
 =
 +%{ROOT}/t21|
 =
@@ -114817,9 +114020,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/surfaces/async.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/async.tetra|
++%{REPO}/testdata/parser/negative/surfaces/async.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/async.diag|
++%{REPO}/testdata/parser/negative/surfaces/async.diag|
 =
 +%{ROOT}/t22|
 =
@@ -114829,7 +114032,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/async.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/surfaces/match.tetra|
++%{REPO}/testdata/parser/positive/surfaces/match.tetra|
 =
 +%{ROOT}/t23|
 =
@@ -114839,9 +114042,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/surfaces/match.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/match.tetra|
++%{REPO}/testdata/parser/negative/surfaces/match.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/match.diag|
++%{REPO}/testdata/parser/negative/surfaces/match.diag|
 =
 +%{ROOT}/t24|
 =
@@ -114851,7 +114054,7 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/negative/match.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/positive/surfaces/ui.tetra|
++%{REPO}/testdata/parser/positive/surfaces/ui.tetra|
 =
 +%{ROOT}/t25|
 =
@@ -114861,9 +114064,9 @@ H7cfec86514e23d6b137a37d3f13aaa53b3f32ca87b7d59c00e7d0ebef2e3bafb
 =
 +testdata/parser/positive/surfaces/ui.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/ui.tetra|
++%{REPO}/testdata/parser/negative/surfaces/ui.tetra|
 =
-+%{REPO}/compiler/frontend/syntax/testdata/parser/negative/surfaces/ui.diag|
++%{REPO}/testdata/parser/negative/surfaces/ui.diag|
 =
 +%{ROOT}/t26|
 =
@@ -136374,7 +135577,7 @@ H357bf968803ff2bdf4359747a26079021f4635da83a97499dad875207b724480
 =
 +%{ROOT}/t3/lowered-island|
 =
-+%{REPO}/compiler/ir/lower|
++%{REPO}|
 =
 +%{ROOT}/t4|
 =

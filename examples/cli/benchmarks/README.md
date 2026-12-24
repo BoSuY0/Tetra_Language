@@ -11,15 +11,7 @@ program returns exit code `0` when its checksum matches the expected result.
 Run the corpus contract with:
 
 ```sh
-go test ./compiler/tests/runtime -run TestBenchmarkExamplesCompileAndRun -count=1
-```
-
-Run Go benchmark timing over the existing compiler performance suite with:
-
-```sh
-bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|'
-bench+='GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)'
-go test ./compiler/tests/runtime -run '^$' -bench="$bench" -count=5
+bash scripts/dev/verify run native_corpus samples
 ```
 
 ## Upstream Coverage Map
@@ -42,7 +34,7 @@ go test ./compiler/tests/runtime -run '^$' -bench="$bench" -count=5
 
 ## TechEmpower Web Stack
 
-The runnable HTTP/PostgreSQL benchmark app lives outside this scale-down
+The runnable HTTP benchmark app lives outside this scale-down
 language-kernel corpus at `benchmarks/techempower/tetra/`. See
 `docs/benchmarks/techempower_web_stack.md` for endpoint coverage, local run
 commands, and current upstream-submission limitations.

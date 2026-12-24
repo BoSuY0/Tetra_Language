@@ -2,7 +2,7 @@
 
 Status: local Tier 1 benchmark validator policy.
 
-This policy lets `tools/cmd/validate-local-benchmark-tier1` fail a local benchmark report when a
+This policy lets `validate-local-benchmark-tier1` fail a local benchmark report when a
 measured Tetra row exceeds a pinned process RSS peak budget. It is a local regression gate, not a
 portable memory claim.
 
@@ -27,7 +27,7 @@ bytes_committed
 bytes_copied
 domain_bytes
 binary_size_bytes
-Go runtime MemStats
+heap counters of the benchmark runner
 allocation report estimates
 ```
 
@@ -122,21 +122,6 @@ ceil(rss_peak_budget_bytes * (1 + allowed_variance_percent / 100))
 ```
 
 ## CLI Usage
-
-Run the normal Tier 1 validator:
-
-```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget go run ./tools/cmd/validate-local-benchmark-tier1 \
-  --report reports/local-benchmark-tier1-v1/report.json
-```
-
-Run with a local RSS budget policy:
-
-```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget go run ./tools/cmd/validate-local-benchmark-tier1 \
-  --report reports/local-benchmark-tier1-v1/report.json \
-  --rss-budget-policy docs/spec/local-rss-budget-policy.local.json
-```
 
 The policy file should stay local unless its host profile and nonclaims are intentionally part of a
 checked-in evidence artifact.

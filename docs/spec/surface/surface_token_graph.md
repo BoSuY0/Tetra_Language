@@ -4,15 +4,7 @@ Status: current contract for the Morph token/theme/style graph evidence slice. T
 boundary guard for the Block/Morph track, not production Morph support and not a browser CSS
 cascade.
 
-The machine-readable contract is `docs/spec/surface/surface_token_graph_contract.json` and is
-validated by:
-
-```sh
-go run ./tools/cmd/repo validate-surface-token-graph \
-  --contract docs/spec/surface/surface_token_graph_contract.json \
-  --report reports/surface-morph/gate/headless/surface-headless-morph.json \
-  --root .
-```
+The machine-readable contract is `docs/spec/surface/surface_token_graph_contract.json`.
 
 ## Source Of Truth
 

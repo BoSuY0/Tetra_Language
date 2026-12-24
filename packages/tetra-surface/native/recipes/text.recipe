@@ -1,0 +1,104 @@
+# The static text and image objects for Linux x64. The sources are in $cache.
+tool clang: clang version 22.1.5
+tool clang++: clang version 22.1.5
+tool cmake: cmake version 4.2.1
+tool ld: GNU ld (GNU Binutils) 2.46.0
+tool tar: tar (GNU tar) 1.35
+set native packages/tetra-surface/native
+set out packages/tetra-surface/objects
+set harfbuzz $work/src/harfbuzz-14.2.0
+set freetype $work/src/freetype-2.14.3
+set webp $work/src/libwebp-1.6.0
+set stb $cache/stb_image-31c1ad37456438565541f4919958214b6e762fb4.h
+pin $cache/harfbuzz-14.2.0.tar.xz
+    94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff
+pin $cache/freetype-2.14.3.tar.xz
+    36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f
+pin $stb 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
+pin $cache/libwebp-1.6.0.tar.gz
+    656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561
+run mkdir -p $webp $work/build
+run tar -xf $cache/freetype-2.14.3.tar.xz -C $work/src
+run tar -xf $cache/harfbuzz-14.2.0.tar.xz -C $work/src
+run tar -xf $cache/libwebp-1.6.0.tar.gz -C $webp
+copy $stb $webp/stb_image.h
+set common -Oz -ffunction-sections -fdata-sections -fno-pic -fno-stack-protector -fno-ident
+    -fno-builtin -fno-unwind-tables -fno-asynchronous-unwind-tables
+run cmake -S $freetype -B $work/build/freetype -G
+    | Unix Makefiles
+    -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_SHARED_LIBS=OFF
+    -DPKG_CONFIG_EXECUTABLE=/bin/false -DFT_DISABLE_ZLIB=TRUE -DFT_DISABLE_BZIP2=TRUE
+    -DFT_DISABLE_PNG=TRUE -DFT_DISABLE_HARFBUZZ=TRUE -DFT_DISABLE_BROTLI=TRUE
+    -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$common
+# The order of archive members and symbols is part of the pinned objects: build serially.
+run cmake --build $work/build/freetype --parallel 1
+set defines -DHB_NO_OPEN -DHB_NO_GETENV -DHB_NO_MMAP -DHB_NO_ATEXIT -DHB_NO_MT -DHB_NO_VAR
+    -DHB_NO_DRAW -DHB_NO_COLOR -DHB_NO_MATH -DHB_NO_METRICS -DHB_NO_STYLE -DHB_NO_NAME
+    -DHB_NO_BITMAP -DHB_NO_AAT -DHB_NO_LEGACY -DHB_NO_BUFFER_SERIALIZE -DHB_NO_BUFFER_VERIFY
+    -DHB_NO_FACE_COLLECT_UNICODES -DHB_NO_SETLOCALE -DHB_NO_VERTICAL -DHB_NO_HINTING
+run cmake -S $harfbuzz -B $work/build/harfbuzz -G
+    | Unix Makefiles
+    -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=MinSizeRel
+    -DBUILD_SHARED_LIBS=OFF -DPKG_CONFIG_EXECUTABLE=/bin/false -DHB_BUILD_UTILS=OFF
+    -DHB_BUILD_SUBSET=OFF -DHB_BUILD_RASTER=OFF -DHB_BUILD_VECTOR=OFF -DHB_BUILD_GPU=OFF
+    -DHB_HAVE_CAIRO=OFF -DHB_HAVE_FREETYPE=OFF -DHB_HAVE_GRAPHITE2=OFF -DHB_HAVE_GLIB=OFF
+    -DHB_HAVE_ICU=OFF -DHB_HAVE_GOBJECT=OFF -DHAVE_MMAP=FALSE -DHAVE_MPROTECT=FALSE
+    -DHAVE_SYSCONF=FALSE -DHAVE_GETPAGESIZE=FALSE -DHAVE_ISATTY=FALSE
+    -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$common
+    | -DCMAKE_CXX_FLAGS=$common -fno-exceptions -fno-rtti $defines
+run cmake --build $work/build/harfbuzz --target harfbuzz --parallel 1
+run cmake -S $webp -B $work/build/libwebp -G
+    | Unix Makefiles
+    -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_SHARED_LIBS=OFF
+    -DWEBP_USE_THREAD=OFF -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF
+    -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF
+    -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF
+    -DWEBP_BUILD_EXTRAS=OFF -DWEBP_BUILD_LIBWEBPMUX=OFF -DWEBP_ENABLE_SIMD=OFF
+    -DCMAKE_POSITION_INDEPENDENT_CODE=OFF
+    | -DCMAKE_C_FLAGS=$common -DNDEBUG
+run cmake --build $work/build/libwebp --target webpdecoder --parallel 1
+set compile clang -std=c11 -Oz -ffunction-sections -fdata-sections -fno-pic
+    -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident
+    -fno-builtin
+set includes -I$freetype/include -I$work/build/freetype/include
+run $compile -I$harfbuzz/src $includes -c $native/surface_v2_text_linux_x64.c
+    -o $work/build/bridge.o
+run $compile -c $native/surface_v2_text_libc_linux_x64.c -o $work/build/libc.o
+run $compile -DFT2_BUILD_LIBRARY -DFT_CONFIG_MODULES_H="surface_v2_freetype_modules.h"
+    -I$native $includes -c $freetype/src/base/ftinit.c -o $work/build/ftinit.o
+run $compile -DNDEBUG -I$webp -I$webp/src -c $native/surface_v2_assets.c
+    -o $work/build/assets.o
+set link ld -r -T $native/surface_v2_text_linux_x64.ld --gc-sections
+set public --undefined=__tetra_surface_v2_allocation_snapshot
+    --undefined=__tetra_surface_v2_raster_glyph
+    --undefined=__tetra_surface_v2_register_font_pack
+    --undefined=__tetra_surface_v2_register_font
+    --undefined=__tetra_surface_v2_release_font
+    --undefined=__tetra_surface_v2_shape_utf8
+run $link $public $work/build/bridge.o $work/build/libc.o $work/build/ftinit.o
+    $work/build/harfbuzz/libharfbuzz.a $work/build/freetype/libfreetype.a
+    -o $work/build/text-groups.o
+run $link $public $work/build/text-groups.o -o $work/build/text-merged.o
+canonical $work/build/text-merged.o $work/build/text.o
+    __tetra_surface_v2_allocation_snapshot
+    __tetra_surface_v2_raster_glyph
+    __tetra_surface_v2_register_font_pack
+    __tetra_surface_v2_register_font
+    __tetra_surface_v2_release_font
+    __tetra_surface_v2_shape_utf8
+install $work/build/text.o $out/surface_v2_text_linux_x64.o
+set public --undefined=__tetra_surface_v2_asset_capabilities
+    --undefined=__tetra_surface_v2_asset_decode
+    --undefined=__tetra_surface_v2_asset_probe
+    --undefined=__tetra_surface_v2_asset_sha256
+run $link $public $work/build/assets.o $work/build/libc.o
+    $work/build/libwebp/libwebpdecoder.a -o $work/build/assets-groups.o
+run $link $public $work/build/assets-groups.o -o $work/build/assets-merged.o
+canonical $work/build/assets-merged.o $work/build/assets.o
+    __tetra_surface_v2_asset_capabilities
+    __tetra_surface_v2_asset_decode
+    __tetra_surface_v2_asset_probe
+    __tetra_surface_v2_asset_sha256
+install $work/build/assets.o $out/surface_v2_assets_linux_x64.o

@@ -62,12 +62,12 @@ $ tetra materialize @/examples/cli/todex_portable/app.tdx --target windows-x64 -
 . build project.exe @/examples/cli/projects/dogfood_actor_task/src/main.tetra -O3
 . wine project
 # Libraries for C.
-p client.c @/compiler/testdata/ffi/library_client.c
+p client.c @/testdata/ffi/library_client.c
 . build boundary.lib @/examples/cli/ffi/c_boundary.tetra --emit=staticlib
 . client archive client.c boundary.lib
 . wine archive
-. build values.obj @/compiler/testdata/ffi/abi_values.tetra --emit=obj
-. client values @/compiler/testdata/ffi/abi_values.c values.obj
+. build values.obj @/testdata/ffi/abi_values.tetra --emit=obj
+. client values @/testdata/ffi/abi_values.c values.obj
 . wine values
 . build tetra.dll @/examples/cli/ffi/c_boundary.tetra --emit=sharedlib
 . imports tetra.dll tetra_rotate_pair\ntetra_update_packet

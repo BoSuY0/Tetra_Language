@@ -44,8 +44,7 @@ uses io:
     print("  restamp --plan                stale indexes, pins and seed digests\n")
     print("  full --approved [--cold [--restart] [--allow-long]] [--mutants]\n")
     print("  accept-commit RUN [--tree REF] [--release]\n")
-    print("SELECTOR: test ID, file, directory, source test label, group:NAME, or\n")
-    print("  ./package/TestName for a legacy Go test\n")
+    print("SELECTOR: test ID, file, directory, source test label, or group:NAME\n")
     print("exit: 0 passed, 1 a test failed, 2 incomplete, 3 still running,\n")
     print("  4 refused before start\n")
     return 0

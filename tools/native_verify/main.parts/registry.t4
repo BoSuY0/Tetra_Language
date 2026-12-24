@@ -4,7 +4,6 @@ module main
 const SUITE: Int = 1
 const COMMAND: Int = 2
 const SOURCE: Int = 3
-const GO: Int = 4
 const MOST: Int = 8192
 
 var registry: Int

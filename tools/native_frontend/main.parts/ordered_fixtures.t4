@@ -79,7 +79,7 @@ uses io:
 
 func upstream_encode() -> Int
 uses io:
-    let path = wire.text_view("internal/toon/testdata/upstream/v3.3.0/fixtures/encode")
+    let path = wire.text_view("testdata/toon/v3.3.0/fixtures/encode")
     let folder = files.directory(-100, path, false)
     require(folder >= 0, "missing TOON encode fixtures")
     default_cases = 0
@@ -117,29 +117,7 @@ uses io:
 
 func audit_ordered() -> Int
 uses io:
-    pinned(-100, "internal/toon/api_v33.go",
-        "800ed06a2d88b01c9a403f9aaec8c2b53f55497f369aa314a084c49aa325c8e4")
-    pinned(-100, "internal/toon/number_v33.go",
-        "4d67f6c0af3f5860b55c28d72faaa0e66e07dcd0d41da88b411773f26a233b82")
-    pinned(-100, "internal/toon/model.go",
-        "221b2e6cf50750e9f40068dacf2847346e67d7225f99d0fb36f6e6834574737f")
-    pinned(-100, "internal/toon/json_ordered.go",
-        "f3f7f2c0aa0c127f5057b390f40c4cebec1058c1fc60105500cee1e37e53cd9c")
-    pinned(-100, "internal/toon/errors.go",
-        "11378863442de87e4b6ed9cf07341f3f3b96aacdc5b82cae87792d761864c60d")
-    pinned(-100, "internal/toon/host_normalize.go",
-        "5126a87487bbbfc1129ae6331e4b518247c25eb6bd2f28a3dff79257532001f2")
-    pinned(-100, "internal/toon/encoder_v33.go",
-        "181e58cf76d5fabc50fb731c7640dc0c59db1652141a5fb58cfc3a5b79288f24")
-    pinned(-100, "internal/toon/decoder_v33.go",
-        "df63c192b88ddc820f2eb4e12b556283e3927bba89f988817bac1df2f230a6a7")
-    pinned(-100, "internal/toon/toon.go",
-        "b87e2daf3c1f1ae827e93663f4844144495ea3dfc0d03f5a281f646de67bf573")
-    pinned(-100, "internal/toon/fuzz_test.go",
-        "3fbb0931a2aab51f6f2e2d2f2979642043dd1e49e5ed8e5c9d4ae897921f8d76")
-    pinned(-100, "internal/toon/v33_conformance_test.go",
-        "d6310599b3ad5aa786c9993e9c864d0ddc4f0d1281cdd285f20ac68ec67944d9")
-    let path = wire.text_view("internal/toon/testdata/fuzz/FuzzOrderedJSONParser")
+    let path = wire.text_view("testdata/fuzz/FuzzOrderedJSONParser")
     let fd = files.directory(-100, path, false)
     require(fd >= 0, "missing ordered JSON corpus")
     pinned(fd, "regression-number-order",

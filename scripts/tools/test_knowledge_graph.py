@@ -37,7 +37,7 @@ def write_repository_link_fixture(
 ) -> Path:
     manifest = root / knowledge_graph.REPOSITORY_LINK_MANIFEST
     source = root / "docs/spec/policy.md"
-    target = root / "compiler/main.go"
+    target = root / "compiler/main.t4"
     manifest.parent.mkdir(parents=True)
     source.parent.mkdir(parents=True)
     target.parent.mkdir(parents=True)
@@ -51,7 +51,7 @@ def write_repository_link_fixture(
                     {
                         "source": {"path": "docs/spec/policy.md"},
                         "target": {
-                            "path": "compiler/main.go",
+                            "path": "compiler/main.t4",
                             "symbol": "Build()",
                         },
                         "relation": "implemented_by",
@@ -82,7 +82,7 @@ def write_repository_link_fixture(
         {
             "id": f"compiler_main_build_{index}",
             "label": "Build()",
-            "source_file": "compiler/main.go",
+            "source_file": "compiler/main.t4",
             "source_location": f"L{index + 1}",
         }
         for index in range(target_count)
@@ -224,9 +224,9 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             root = Path(directory)
             (root / "graphify-out").mkdir()
             (root / "graphify-out/graph.json").write_text("{}", encoding="utf-8")
-            (root / "old.go").write_text("package old\n", encoding="utf-8")
-            old_hash = md5(b"package old\n")
-            (root / "old.go").rename(root / "new.go")
+            (root / "old.t4").write_text("func old() -> Int:\n    return 0\n", encoding="utf-8")
+            old_hash = md5(b"func old() -> Int:\n    return 0\n")
+            (root / "old.t4").rename(root / "new.t4")
             (root / "guide.md").write_text("# Changed\n", encoding="utf-8")
             (root / "new.md").write_text("# New\n", encoding="utf-8")
             legacy = root / "legacy.md"
@@ -235,7 +235,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             (root / "graphify-out/manifest.json").write_text(
                 json.dumps(
                     {
-                        "old.go": {
+                        "old.t4": {
                             "mtime": 1,
                             "ast_hash": old_hash,
                             "semantic_hash": "",
@@ -256,7 +256,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             )
             detection = {
                 "files": {
-                    "code": [str(root / "new.go")],
+                    "code": [str(root / "new.t4")],
                     "document": [
                         str(root / "guide.md"),
                         str(root / "new.md"),
@@ -281,11 +281,11 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 graph_sources,
             )
 
-            self.assertEqual(("new.go",), state.local_stale)
+            self.assertEqual(("new.t4",), state.local_stale)
             self.assertEqual(("guide.md", "new.md"), state.semantic_stale)
             self.assertEqual(("legacy.md",), state.semantic_uncovered)
-            self.assertEqual(("old.go",), state.deleted)
-            self.assertEqual(("old.go -> new.go",), state.renamed)
+            self.assertEqual(("old.t4",), state.deleted)
+            self.assertEqual(("old.t4 -> new.t4",), state.renamed)
             self.assertEqual(("removed.md",), state.stale_graph_sources)
             self.assertEqual(("notes.bin",), state.uncovered)
             self.assertEqual(("ignored",), state.ignored)
@@ -327,12 +327,12 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             root = Path(directory)
             (root / "graphify-out").mkdir()
             (root / "graphify-out/graph.json").write_text("{}", encoding="utf-8")
-            source = root / "main.go"
+            source = root / "main.t4"
             source.write_text("package main\n", encoding="utf-8")
             (root / "graphify-out/manifest.json").write_text(
                 json.dumps(
                     {
-                        "main.go": {
+                        "main.t4": {
                             "mtime": source.stat().st_mtime,
                             "ast_hash": "manifest-hash",
                             "semantic_hash": "",
@@ -359,14 +359,14 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             root = Path(directory)
             (root / "graphify-out").mkdir()
             (root / "graphify-out/graph.json").write_text("{}", encoding="utf-8")
-            source = root / "main.go"
+            source = root / "main.t4"
             source.write_text("package changed\n", encoding="utf-8")
             (root / "graphify-out/manifest.json").write_text(
                 json.dumps(
                     {
-                        "main.go": {
+                        "main.t4": {
                             "mtime": source.stat().st_mtime,
-                            "ast_hash": md5(b"package old\n"),
+                            "ast_hash": md5(b"func old() -> Int:\n    return 0\n"),
                             "semantic_hash": "",
                         }
                     }
@@ -381,7 +381,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 force_hash_paths=frozenset({source}),
             )
 
-            self.assertEqual(("main.go",), state.local_stale)
+            self.assertEqual(("main.t4",), state.local_stale)
 
     def test_classified_video_is_a_nonblocking_coverage_gap(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -412,15 +412,15 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             root = Path(directory)
             (root / "graphify-out").mkdir()
             (root / "graphify-out/graph.json").write_text("{}", encoding="utf-8")
-            source = root / "main.go"
+            source = root / "main.t4"
             source.write_text("package changed\n", encoding="utf-8")
             (root / "graphify-out/manifest.json").write_text(
                 json.dumps(
                     {
-                        "main.go": {
+                        "main.t4": {
                             "mtime": 1,
-                            "ast_hash": md5(b"package old\n"),
-                            "semantic_hash": md5(b"package old\n"),
+                            "ast_hash": md5(b"func old() -> Int:\n    return 0\n"),
+                            "semantic_hash": md5(b"func old() -> Int:\n    return 0\n"),
                         }
                     }
                 ),
@@ -432,19 +432,19 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 {"files": {"code": [str(source)]}},
                 load_manifest(root),
                 GraphSourceState(
-                    frozenset({"main.go"}),
-                    frozenset({"main.go"}),
+                    frozenset({"main.t4"}),
+                    frozenset({"main.t4"}),
                 ),
             )
 
-            self.assertEqual(("main.go",), state.local_stale)
-            self.assertEqual(("main.go",), state.semantic_stale)
+            self.assertEqual(("main.t4",), state.local_stale)
+            self.assertEqual(("main.t4",), state.semantic_stale)
             self.assertEqual((), state.semantic_uncovered)
 
     def test_coverage_gap_does_not_make_fresh_index_stale(self) -> None:
         state = graphify_state(
             semantic_uncovered=("guide.md",),
-            excluded=("ignored.go",),
+            excluded=("ignored.t4",),
             ignored=("build",),
             pruned_noise_dirs=("vendor",),
             uncovered=("artifact.bin",),
@@ -682,7 +682,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_excluded_graph_sources_use_a_local_purge(self) -> None:
-        before = graphify_state(stale_graph_sources=(".cache/old.go",))
+        before = graphify_state(stale_graph_sources=(".cache/old.t4",))
         after_purge = graphify_state()
         codegraph = CodeGraphState(True, False, "fresh")
         with tempfile.TemporaryDirectory() as directory, mock.patch(
@@ -721,11 +721,11 @@ class KnowledgeGraphStateTest(unittest.TestCase):
         self.assertEqual(after_purge, result.graphify)
         prune.assert_called_once_with(
             Path(directory),
-            (".cache/old.go",),
+            (".cache/old.t4",),
             semantic_only=False,
         )
         merge_manifest.assert_called_once_with(
-            Path(directory), (".cache/old.go",), None
+            Path(directory), (".cache/old.t4",), None
         )
         run.assert_not_called()
 
@@ -789,22 +789,22 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 "nodes": [
                     {
                         "id": "ast",
-                        "source_file": "main.go",
+                        "source_file": "main.t4",
                         "_origin": "ast",
                     },
-                    {"id": "semantic", "source_file": "main.go"},
+                    {"id": "semantic", "source_file": "main.t4"},
                 ],
                 "links": [
                     {
                         "source": "ast",
                         "target": "ast",
-                        "source_file": "main.go",
+                        "source_file": "main.t4",
                         "_origin": "ast",
                     },
                     {
                         "source": "semantic",
                         "target": "ast",
-                        "source_file": "main.go",
+                        "source_file": "main.t4",
                     },
                 ],
                 "hyperedges": [],
@@ -814,7 +814,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
 
             removed = knowledge_graph._prune_graph_sources(
                 root,
-                ("main.go",),
+                ("main.t4",),
                 semantic_only=True,
             )
             result = json.loads(graph_path.read_text(encoding="utf-8"))
@@ -1140,7 +1140,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 self.assertEqual(root, run_root)
                 self.assertEqual(sys.executable, command[0])
                 self.assertEqual("__local-update", command[2])
-                self.assertEqual(["--changed-path", "main.go"], command[-2:])
+                self.assertEqual(["--changed-path", "main.t4"], command[-2:])
                 self.assertNotIn("GRAPHIFY_OUT", kwargs["environment"])
                 graph_path.write_text('{"nodes":[{"id":"new"}]}\n', encoding="utf-8")
 
@@ -1150,7 +1150,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             ):
                 changed = knowledge_graph._local_graphify_update(
                     root,
-                    ("main.go",),
+                    ("main.t4",),
                     full=False,
                     machine_output=False,
                 )
@@ -1165,7 +1165,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             graph_path = graph_dir / "graph.json"
             graph_path.write_text('{"a":1}\n', encoding="utf-8")
             original = graph_path.stat()
-            state = GraphSourceState(frozenset({"a.go"}), frozenset())
+            state = GraphSourceState(frozenset({"a.t4"}), frozenset())
             index_path = graph_dir / knowledge_graph.SOURCE_INDEX_NAME
             knowledge_graph._write_source_index(index_path, graph_path, state)
             graph_path.write_text('{"b":1}\n', encoding="utf-8")
@@ -1468,7 +1468,7 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             root = Path(directory)
             (root / "graphify-out").mkdir()
             old = graphify_state(semantic_stale=("old.md",))
-            current = graphify_state(local_stale=("main.go",))
+            current = graphify_state(local_stale=("main.t4",))
             artifacts = {
                 "graphSha256": "1" * 64,
                 "manifestSha256": "2" * 64,
@@ -1525,9 +1525,9 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 cwd=root,
                 check=True,
             )
-            tracked = root / "main.go"
+            tracked = root / "main.t4"
             tracked.write_text("package main\n", encoding="utf-8")
-            subprocess.run(("git", "add", "main.go"), cwd=root, check=True)
+            subprocess.run(("git", "add", "main.t4"), cwd=root, check=True)
             subprocess.run(
                 ("git", "commit", "-qm", "baseline"),
                 cwd=root,

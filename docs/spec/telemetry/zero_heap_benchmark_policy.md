@@ -27,7 +27,7 @@ These are not substitutes for heap evidence:
 
 - RSS samples;
 - allocation report estimates;
-- Go `runtime.MemStats`;
+- heap counters of the benchmark runner;
 - binary size;
 - missing JSON fields;
 - `unsupported` or `blocked` heap evidence on a measured linux-x64 Tetra row.
@@ -88,7 +88,7 @@ measured dimension is not a simple program runtime memory path.
 
 ## Validator Rule
 
-`tools/cmd/validate-local-benchmark-tier1` must reject a measured Tetra row in a zero-heap-required
+`validate-local-benchmark-tier1` must reject a measured Tetra row in a zero-heap-required
 category when any required heap field is non-zero, missing as runtime evidence, unsupported,
 blocked, fake-measured, stale, or not backed by the row's heap sidecar.
 
@@ -128,7 +128,7 @@ Placement rule:
 Current implementation lives in:
 
 ```text
-tools/internal/zeroheapbench
-tools/cmd/local-benchmark-zero-heap
-tools/cmd/validate-local-benchmark-zero-heap
+zeroheapbench
+local-benchmark-zero-heap
+validate-local-benchmark-zero-heap
 ```

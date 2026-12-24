@@ -1,5 +1,8 @@
 # Tetra Surface Renderer Backend Decision
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: experimental GPU/compositor decision gate.
 
 This document defines `tetra.surface.renderer-backend.v1`, the Surface
@@ -67,19 +70,6 @@ reports, and public positioning must keep GPU as experimental/nonclaim.
 
 ## Validator
 
-The validator command is:
-
-```sh
-go run -buildvcs=false ./tools/cmd/repo validate-surface-renderer-report \
-  --report <report>
-```
-
-The test command for this gate is:
-
-```sh
-go test -buildvcs=false ./tools/internal/repocmd/validate-surface-renderer-report -count=1
-```
-
 The validator rejects:
 
 - GPU production claims without target-host backend reports;
@@ -96,7 +86,7 @@ The validator rejects:
   "status": "pass",
   "decision": "software-only-prod-go-gpu-experimental",
   "scope": "surface-prod-scoped-linux-web",
-  "producer": "tools/internal/repocmd/validate-surface-renderer-report",
+  "producer": "validate-surface-renderer-report",
   "software_baseline": {
     "backend": "software-rgba",
     "production_path": true,

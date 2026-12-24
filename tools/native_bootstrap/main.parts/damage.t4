@@ -8,7 +8,7 @@ uses io:
     var offset = assets.offset
     while at < assets.index.len:
         let item = bundle.entry(assets.index, at)
-        if files.equal(item.path, "compiler/driver/feature_catalog.json"):
+        if files.equal(item.path, "assets/compiler/features.json"):
             break
         offset += item.length
         at = item.next

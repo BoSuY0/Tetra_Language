@@ -62,11 +62,7 @@ uses io:
 
 func audit_toon() -> Int
 uses io:
-    pinned(-100, "internal/toon/decoder_test.go",
-        "2cc21a1050b8d381bfe052d5f90d990f396b84194612352391674df9d445be46")
-    pinned(-100, "internal/toon/limits_test.go",
-        "86c7ffa9174bb2f7cdf2529c1b91656b70b05739f09a9b6be11fcc5c78fcd6bb")
-    let path = wire.text_view("internal/toon/testdata/fuzz/FuzzConvertTOONToJSON")
+    let path = wire.text_view("testdata/fuzz/FuzzConvertTOONToJSON")
     let fd = files.directory(-100, path, false)
     require(fd >= 0, "missing TOON corpus")
     pinned(fd, "regression-root-array",
@@ -81,7 +77,7 @@ uses io:
     bin.send(1)
     bin.rewind(0)
     encoding = 0
-    let fixtures = wire.text_view("internal/toon/testdata/upstream/v3.3.0/fixtures/decode")
+    let fixtures = wire.text_view("testdata/toon/v3.3.0/fixtures/decode")
     let folder = files.directory(-100, fixtures, false)
     require(folder >= 0, "missing TOON decode fixtures")
     default_cases = 0

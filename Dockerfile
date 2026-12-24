@@ -15,13 +15,9 @@ COPY lib/core/ lib/core/
 COPY lib/experimental/ lib/experimental/
 COPY lib/sys/ lib/sys/
 COPY runtime/selfhost/*.tetra runtime/selfhost/
-COPY cli/internal/cmd/scaffold/templates/ cli/internal/cmd/scaffold/templates/
-COPY cli/internal/cmd/smoke.list cli/internal/cmd/
-COPY compiler/codegen/backend/wasm32_web/*.js compiler/codegen/backend/wasm32_web/
-COPY compiler/codegen/cpuraster/runtime.h compiler/codegen/cpuraster/
-COPY compiler/driver/feature_catalog.json compiler/driver/
-COPY compiler/frontend/formats/catalog.json compiler/frontend/formats/
-COPY compiler/frontend/module/interpolation.t4 compiler/frontend/module/
+COPY assets/compiler/ assets/compiler/
+COPY assets/templates/ assets/templates/
+COPY assets/web/ assets/web/
 COPY packages/tetra-surface/lib/ packages/tetra-surface/lib/
 COPY packages/tetra-surface/objects/*.o packages/tetra-surface/objects/
 COPY packages/tetra-surface/web/*.js packages/tetra-surface/web/*.wasm packages/tetra-surface/web/

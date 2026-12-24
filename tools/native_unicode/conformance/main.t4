@@ -21,7 +21,7 @@ import runtime.supervised_capture as supervised
 
 const USAGE: String = "conformance reference DIR ID | run|verify DIR ID COMPILER SHA256 [PROOF]"
 const TEST: String = "./compiler/tests/semantics/TestSurfaceTextUnicode17Official"
-const INPUT: String = "compiler/tests/semantics/testdata/surface_text_unicode_"
+const INPUT: String = "testdata/unicode/surface_text_unicode_"
 var scratch: wire.Buffer
 var root: Int
 var dir: Int
@@ -79,7 +79,7 @@ uses io, link:
     tag = 66
     prefix = str.join(str.literal(TEST), "BidiCharacterExhaustiveRuntime", 0)
     total = 91707
-    fixture = str.literal("tools/unicodegen/testdata/17.0.0/BidiCharacterTest.txt.gz")
+    fixture = str.literal("tools/native_unicode/data/17.0.0/BidiCharacterTest.txt.gz")
     fixture_size = 409230
     fixture_hash = str.literal("9dc3ac3d145e65988da136d6d29f261fe1856c0cde3b5cf9f73107f35d5dbb9a")
     pack(true, "a3e6e905ab5afbe318a96df5401d0372a04cd73ef139ab5e3cf0ae241c255488")
@@ -96,7 +96,7 @@ uses io, link:
     tag = 76
     prefix = str.join(str.literal(TEST), "LineBreakExhaustiveRuntime", 0)
     total = 19338
-    fixture = str.literal("tools/unicodegen/testdata/17.0.0/LineBreakTest.txt.gz")
+    fixture = str.literal("tools/native_unicode/data/17.0.0/LineBreakTest.txt.gz")
     fixture_size = 222617
     fixture_hash = str.literal("45ee5e5f541bccd988ccf54c28d9ce8dee6442e54d10d4d715b8a1642a165c98")
     pack(false, "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752")

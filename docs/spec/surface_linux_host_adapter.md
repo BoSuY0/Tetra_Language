@@ -1,5 +1,8 @@
 # Surface Linux Host Adapter
 
+> Some scripts that this document names left the repository with the reference compiler.
+> See the [list and the present checks](policy/reference_names.md).
+
 Status: current scoped linux-x64 production host-adapter evidence for Surface v1.
 
 `tetra.surface.linux-host-adapter.v1` is the Linux target-host evidence object

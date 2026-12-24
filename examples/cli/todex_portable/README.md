@@ -67,7 +67,7 @@ For an interactive window, use `core.surface_wait_frame(request)` between
 frames. Pass three i32 words: command 4, the window handle, and the native
 timeout in milliseconds. On the web this yields to the next animation frame
 through JS Promise Integration. A nonblocking packet exchange does not wait.
-See the [window example](../../../compiler/driver/materialize/testdata/surface_window/main.t4).
+See the [window example](../../../testdata/materialize/surface_window/main.t4).
 The example opens a window, checks its geometry, waits, and closes it.
 It does not use the Studio renderer.
 

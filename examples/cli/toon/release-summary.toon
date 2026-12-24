@@ -7,6 +7,6 @@ failed_count: 0
 release_version: v0.2.0
 release_artifact: tetra.release.v0_2_0.test-all-summary.v1
 steps[3]{name,status,duration_seconds,exit_code,command,log}:
-  go test all packages,pass,1,0,go test ./compiler/... ./cli/... ./tools/... -count=1,logs/01-go-test-all-packages.log
+  complete test suite,pass,1,0,bash scripts/dev/verify full,logs/01-complete-test-suite.log
   json diagnostic shape,pass,1,0,check_json_diagnostic,logs/02-json-diagnostic-shape.log
   host smoke linux-x64,pass,1,0,check_host_smoke,logs/03-host-smoke-linux-x64.log

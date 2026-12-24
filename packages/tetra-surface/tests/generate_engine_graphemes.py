@@ -6,7 +6,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[3]
-UCD = ROOT / "tools/unicodegen/testdata/17.0.0"
+UCD = ROOT / "tools/native_unicode/data/17.0.0"
 GCB = {
     "CR": 1, "LF": 2, "Control": 3, "Extend": 4, "ZWJ": 5,
     "Regional_Indicator": 6, "Prepend": 7, "SpacingMark": 8,

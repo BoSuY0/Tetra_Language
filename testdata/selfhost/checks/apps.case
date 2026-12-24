@@ -9,7 +9,7 @@ T {TEXT}
 = surfaces, text and tests of the engine
 . ui run testdata/selfhost/surface_providers.t4 -O3
 . ui run testdata/selfhost/motion.t4 -O3
-. ui run compiler/tests/fixtures/surface_text_call_v1.tetra --memory-runtime-v2
+. ui run testdata/fixtures/surface_text_call_v1.tetra --memory-runtime-v2
 % NAME surface/core_draw_smoke surface/core_surface2_smoke surface_app/core_surface_runtime_smoke
 . ui run examples/cli/core/{NAME}.tetra -O3
 ? 42

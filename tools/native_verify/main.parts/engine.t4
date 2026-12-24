@@ -166,8 +166,7 @@ uses io:
     for i in 0..<planned:
         let row = plan[i]
         var known = 0
-        if kinds[row] != GO && !has_field(row, "always") && !has_field(row, "live") &&
-           !audited(row):
+        if !has_field(row, "always") && !has_field(row, "live") && !audited(row):
             doubted = 0
             known = apply_rule(1, recorded(source_key(row, view_of(row)), row))
             doubts[row] = doubted

@@ -105,7 +105,7 @@ proof/allocation/bounds and `tetra.stdlib.postgresql.production_driver.v1` cover
 covers startup/SCRAM, prepared statements, binary int4 helpers, pooling/backpressure, borrowed
 DataRow decode, and local `/db`, `/queries`, `/updates`, and `/fortunes` correctness evidence. The
 closure also links checked local SCRAM/PostgreSQL reports for all six endpoints, the `/db` matrix,
-and the `/queries`/`/updates`/`/fortunes` matrix through `tools/internal/repocmd/validate-techempower-report`. It
+and the `/queries`/`/updates`/`/fortunes` matrix through `validate-techempower-report`. It
 does not promote a full source-level PostgreSQL driver API or external production database
 deployment. It makes no official benchmark result claim for TechEmpower, no production database
 benchmark claim,
@@ -1266,7 +1266,7 @@ public key of prime order.
 helpers for the JSON response shapes needed by the local TechEmpower-compatible stack. It does not
 open sockets, parse HTTP, allocate buffers for callers, or talk to PostgreSQL.
 
-The compiler/runtime also has an internal `compiler/runtime/jsonrt` `ParseValueView` path for P7
+The compiler/runtime also has an internal `jsonrt` `ParseValueView` path for P7
 web-stack evidence: unescaped JSON strings borrow from the caller-owned input bytes, escaped strings
 copy into a provided request region, and malformed input produces no unsafe facts. That internal API
 is not part of the stable `lib.core.json` Tetra-source surface.
@@ -1299,7 +1299,7 @@ negative Content-Length values, CR/LF header injection, and non-HTAB control-byt
 instead of serializing malformed headers. It does not open sockets, accept clients, parse full HTTP
 header maps or request bodies, schedule event loops, or talk to PostgreSQL.
 
-The compiler/runtime also has an internal `compiler/runtime/httprt` `ParseRequestView` path for P7
+The compiler/runtime also has an internal `httprt` `ParseRequestView` path for P7
 web-stack evidence. It parses a complete request head from a caller-owned byte buffer with
 caller-provided header scratch storage, returns borrowed header views, and reports request storage
 without allocating on the hot path. That internal API is not a new stable `lib.core.http` function.

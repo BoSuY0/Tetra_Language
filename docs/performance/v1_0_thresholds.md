@@ -12,9 +12,6 @@ The JSON evidence is deterministic by policy:
 ## Command
 
 ```sh
-go test ./compiler/... \
-  -bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|'\
-'GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)' -run '^$' -count=5
 bash scripts/release/binary-size.sh --report docs/generated/v1_0/binary-size-thresholds.json
 ```
 
@@ -55,22 +52,9 @@ summary.metrics_sha256:
 
 The current release artifact is
 `docs/generated/v1_0/performance-regression.json`, with a readable summary in
-`docs/generated/v1_0/performance-regression.md`. Validate the JSON shape with:
-
-```sh
-go run ./tools/cmd/repo validate-performance-report --report \
-  docs/generated/v1_0/performance-regression.json
-```
+`docs/generated/v1_0/performance-regression.md`.
 
 ## Latest Local Measurement Snapshot
-
-Captured for plan250 QA evidence on 2026-04-29 with:
-
-```sh
-go test ./compiler/... \
-  -bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|'\
-'GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)' -run '^$' -count=1
-```
 
 Host evidence from the benchmark output: `linux/amd64`, CPU
 `Intel(R) Core(TM) i9-14900HX`.
