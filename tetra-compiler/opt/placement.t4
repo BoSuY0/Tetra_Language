@@ -77,6 +77,13 @@ pub func use(i: Int, end: Int, base: Int) -> Int:
 pub func crossed() -> Int:
     return crossing
 
+// A swap, a clear, a test and a move inside one slice use elements, never the
+// allocation. So does a transfer if the elements own nothing.
+func ranged(detail: Int) -> Bool:
+    let operation = ir.slot_operation(detail) / 16
+    return operation >= 1 && operation <= 6 || ir.slot_width(detail) > 8 &&
+        (operation == ir.OWNED_SWAP / 16 || operation == ir.OWNED_TRANSFER / 16)
+
 // Negative results are potential loans, not proof of locality. The
 // ownership pass must check the specific callee and parameter.
 pub func terminal(i: Int, end: Int, base: Int) -> Int:
@@ -95,11 +102,10 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
         else if op == ir.COPY_INTO:
             if above == 0 || above == 1:
                 return k
-        else if op == ir.COLLECTION && (ir.arg(k) / 16 == 1 || ir.arg(k) / 16 == 3 ||
-           ir.arg(k) / 16 == 4):
-            // A swap or range clear uses elements, never the allocation.
+        else if op == ir.COLLECTION && ranged(ir.arg(k)):
             if above < ir.aux(k):
-                if above == ir.aux(k) - 1:
+                // A transfer has five operands. Its source is the third.
+                if above == ir.aux(k) - 1 || ir.aux(k) == 5 && above == 2:
                     return k
                 return 0
         else if op == ir.STRING_COPY:
@@ -115,7 +121,7 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
             if above < 2:
                 return 0
         else if op == ir.CAST || op == ir.NEG || op == ir.COMPLEMENT || op == ir.NOT ||
-           op == ir.DEREF || op == ir.FIELD:
+           op == ir.DEREF || op == ir.FIELD || op == ir.COPY:
             if above < 1:
                 return 0
         else if op == ir.RECORD:
@@ -281,8 +287,8 @@ func local_argument(site: Int, call: Int) -> Bool:
         return false
     let id = ir.arg(call)
     if id <= 0 || sym.asynchronous(id) ||
-       sym.borrowed_result(id) && !views.plain_result(sym.typ(id)) ||
-       views.carries(sym.typ(id)) && !views.plain_result(sym.typ(id)) &&
+       sym.borrowed_result(id) && !views.detached(sym.typ(id)) ||
+       views.carries(sym.typ(id)) && !views.detached(sym.typ(id)) &&
        (ir.op(call) != ir.CALL || independent[id] == 0u8) ||
        ir.aux(call) != sym.parameter_base(id) - 1:
         return false
@@ -336,7 +342,7 @@ func confined(i: Int, call: Int, descriptor: Bool) -> Bool:
         return false
     let id = ir.arg(call)
     if id <= 0 || sym.asynchronous(id) || ir.aux(call) != sym.parameter_base(id) - 1 ||
-       !views.plain_result(sym.typ(id)):
+       !views.detached(sym.typ(id)):
         return false
     let index = stack.height(i + 1) - 1 + ir.aux(call) - stack.height(call)
     if index < 0 || index >= sym.size(id) || !sym.slice(sym.argtype(id, index)):
@@ -349,7 +355,7 @@ func confined(i: Int, call: Int, descriptor: Bool) -> Bool:
     if first < 0 || first >= ir.pc() || ir.op(first) != ir.ENTER || ir.aux(first) != id:
         return false
     let slot = (sym.parameter_base(id) - index) * 8
-    let flat = ir.scalar_width(sym.item(sym.argtype(id, index))) != 0
+    let flat = sym.flat_slice(sym.argtype(id, index))
     if address && !flat:
         return false
     var stop = first + 1
@@ -467,8 +473,30 @@ func frame_loan(head: Int, end: Int, i: Int, call: Int) -> Bool:
         return local_alias(head, end, call, false)
     return confined(i, call, false)
 
+// The sites whose proof waits for the current one.
+var chain: [33]Int
+
+func waiting(site: Int, depth: Int) -> Bool:
+    for i in 0..<depth + 1:
+        if chain[i] == site:
+            return true
+    return false
+
+// A loop that contains the read and the site reuses the frame words of the
+// site while the name from this read still needs their old contents.
+func reused(site: Int, read: Int, end: Int) -> Bool:
+    if read > site:
+        return false
+    for i in site + 1..<end:
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= read:
+            return true
+    return false
+
 func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
-    if depth > 32 || site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
+    if depth > 32:
+        return false
+    chain[depth] = site
+    if site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
         return false
     let offset = ir.arg(site + 1)
     if offset >= 0:
@@ -525,7 +553,8 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                     continue
                 if at < 0 && ir.op(site) == ir.WINDOW && (local_argument(i, -at) ||
                    confined(i, -at, true) ||
-                   ir.op(-at) == ir.WINDOW && bound(head, end, -at, depth + 1)):
+                   ir.op(-at) == ir.WINDOW && (waiting(-at, depth) ||
+                   bound(head, end, -at, depth + 1))):
                     i += 1
                     continue
                 if at == 0 && ir.op(site) == ir.SLICE_COPY:
@@ -533,7 +562,8 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                         return false
                     i += 1
                     continue
-                if at == 0 && ir.op(site) != ir.NEW && bound(head, end, i, depth + 1):
+                if at == 0 && ir.op(site) != ir.NEW && !reused(site, i, end) &&
+                   bound(head, end, i, depth + 1):
                     i += 1
                     continue
                 if at == 0 || at < 0 && (ir.op(site) == ir.NEW || !borrowed(i, -at, depth)):

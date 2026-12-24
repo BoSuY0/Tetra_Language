@@ -1,0 +1,589 @@
+# A slice of plain records is one block and its elements lie in it. A store replaces an element in
+# place, and the slice releases all of them. A value that was read before stays as it was.
+( common
+: main.t4
++ module main
++
++ import lib.core.collections.deque as queue
++ import lib.core.collections.owned_btree as tree
++ import lib.core.collections.owned_hash as hash
++ import lib.core.collections.vector as vec
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ typealias Story = fn(Int) -> Int uses alloc, mem, io
++
++ struct Spot:
++     x: Int
++     y: Int
++     at: f64
++
++ struct Line:
++     from: Spot
++     to: Spot
++     cells: [3]Int
++
++ struct Track:
++     spots: []Spot
++     tag: Int
++
++ var page: wire.Buffer
++
++ func spot(i: Int) -> Spot:
++     return Spot(x: i, y: 0 - i, at: 1.5)
++
++ func line(i: Int) -> Line:
++     return Line(from: spot(i), to: spot(i + 1), cells: [i, 1, 2])
++
++ func spots(i: Int) -> []Spot
++ uses alloc, mem:
++     var v = core.collection_new<Spot>(8)
++     for k in 0..<8:
++         v[k] = spot(i + k)
++     return v
++
++ // Take the place of memory that is free too early.
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(100)
++     var b = core.make_u8(39)
++     for i in 0..<39:
++         a[i] = 238u8
++         b[i] = 238u8
++     return a[7] as Int - b[9] as Int
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
++
++ func check(name: String, story: Story) -> Int
++ uses alloc, mem, io:
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         if story(i) != 0:
++             print(name)
++             print(" is wrong\n")
++             return 1
++     if pages() - before > 32:
++         print(name)
++         print(" grows\n")
++     return 0
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( small
+: main.t4
++ module main
++
++ struct Spot:
++     x: Int
++     y: Int
++     at: f64
++
++ func spot(i: Int) -> Spot:
++     return Spot(x: i, y: 0 - i, at: 1.5)
++
+)
+( built TARGET LEVEL STATUS
+$ tetra build --target {TARGET} {LEVEL} -o program main.t4
+$ program
+? {STATUS}
+)
+( ends STATUS
+. built linux-x64 -O0 {STATUS}
+. built linux-x64 -O2 {STATUS}
+. built linux-x64 -O3 {STATUS}
+. built linux-x86 -O2 {STATUS}
+)
+= stores and slices that end
+. common
++
++ var kept: []Line
++
++ func total(v: borrow []Spot) -> Int:
++     var n = 0
++     for p in v:
++         n += p.x
++     return n
++
++ func bound(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = spots(i)
++     stir()
++     return total(v) - 8 * i - 28
++
++ func replaced(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = spots(i)
++     v = spots(i + 1)
++     stir()
++     return v[7].x + v[7].y + v[0].x - i - 1
++
++ func field(i: Int) -> Int
++ uses alloc, mem, io:
++     var t = Track(spots: spots(i), tag: i)
++     t.spots = spots(i + 1)
++     stir()
++     return t.spots[0].x - t.tag - 1
++
++ func unnamed(i: Int) -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for p in spots(i):
++         n += p.x
++     return n + total(spots(i)) - spots(i)[2].x - 15 * i - 54
++
++ func left(i: Int) -> Int
++ uses alloc, mem, io:
++     for p in spots(i):
++         if p.x == i + 3:
++             return 0
++     return 1
++
++ func dropped(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = spots(i)
++     let last = v[7]
++     drop(v)
++     stir()
++     return last.x - i - 7
++
++ func pushed(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Spot>()
++     for k in 0..<20:
++         vec.push<Spot>(v, spot(i + k))
++     if let p = vec.get<Spot>(v, 19):
++         return p.x - i - 19
++     return 1
++
++ func perhaps(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = core.collection_new<Int?>(4)
++     let some: Int? = i
++     let none_yet: Int? = none
++     for k in 0..<4:
++         v[k] = none_yet
++     v[2] = some
++     if let x = v[1]:
++         return 1
++     if let x = v[2]:
++         return x - i
++     return 1
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     kept = core.collection_new<Line>(4)
++     var before = 0
++     for i in 0..<9000:
++         if i == 1000:
++             before = pages()
++         kept[i & 3] = line(i)
++         if kept[i & 3].to.x != i + 1:
++             return 1
++     if pages() - before > 32:
++         print("a store grows\n")
++     check("a bound slice", bound)
++     check("a new slice", replaced)
++     check("a slice in a record", field)
++     check("a slice without a name", unnamed)
++     check("return from for", left)
++     check("drop", dropped)
++     check("a vector", pushed)
++     check("optional elements", perhaps)
++     return 0
+. run
+= the collections of the library with plain rows
+. common
++
++ func hashed(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = hash.new<Int, Int>()
++     for k in 0..<40:
++         if !hash.insert<Int, Int>(rows, hash.entry<Int, Int>(k * 7, i + k)):
++             return 1
++     hash.insert<Int, Int>(rows, hash.entry<Int, Int>(21, i))
++     for k in 0..<20:
++         if let old = hash.remove<Int, Int>(rows, k * 14):
++             if old.value != i + k * 2:
++                 return 1
++         else:
++             return 1
++     stir()
++     var n = 0
++     for k in 0..<40:
++         if let row = hash.get<Int, Int>(rows, k * 7):
++             n += row.value - i
++     return n + hash.len<Int, Int>(rows) - 417
++
++ func ordered(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = tree.new<Int, Spot>()
++     for k in 0..<40:
++         if !tree.insert<Int, Spot>(rows, tree.entry<Int, Spot>(k * 17 % 40, spot(i + k))):
++             return 1
++     for k in 0..<20:
++         if !tree.remove<Int, Spot>(rows, k):
++             return 1
++     stir()
++     var n = 0
++     for k in 0..<40:
++         if let row = tree.get<Int, Spot>(rows, k * 17 % 40):
++             n += row.value.x + row.value.y + 1
++     return n + rows.len - 40
++
++ func queued(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = queue.new<Spot>()
++     for k in 0..<12:
++         queue.push_back<Spot>(rows, spot(i + k))
++     for k in 0..<6:
++         if let p = queue.pop_front<Spot>(rows):
++             if p.x != i + k:
++                 return 1
++     for k in 0..<8:
++         queue.push_back<Spot>(rows, spot(i + 12 + k))
++     queue.push_front<Spot>(rows, spot(i))
++     if let p = queue.get<Spot>(rows, 14):
++         if p.x != i + 19:
++             return 1
++     queue.clear<Spot>(rows)
++     queue.push_back<Spot>(rows, spot(i + 1))
++     stir()
++     if let p = queue.pop_back<Spot>(rows):
++         return p.x - i - 1
++     return 1
++
++ func listed(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = vec.new<Line>()
++     for k in 0..<9:
++         vec.insert<Line>(rows, k / 2, line(i + k))
++     if let p = vec.remove<Line>(rows, 0):
++         if p.from.x != i + 1:
++             return 1
++     vec.set<Line>(rows, 0, line(i))
++     if let p = vec.get<Line>(rows, 0):
++         if p.to.x != i + 1:
++             return 1
++     vec.clear<Line>(rows)
++     vec.push<Line>(rows, line(i + 5))
++     stir()
++     if let p = vec.pop<Line>(rows):
++         return p.cells[0] - i - 5
++     return 1
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a hash table", hashed)
++     check("a tree", ordered)
++     check("a queue", queued)
++     check("a vector", listed)
++     return 0
+. run
+= the collections of the library with rows that own texts
+. common
++
++ func digit(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(k % 20, 1).copy()
++
++ func smap(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = hash.new<String, String>()
++     for k in 0..<9:
++         let row = hash.entry<String, String>("key " + digit(k), "a value " + digit(i))
++         hash.insert<String, String>(rows, row)
++     if let row = hash.get<String, String>(rows, "key 3"):
++         if row.value.len < 5:
++             return 1
++     for k in 0..<4:
++         if let old = hash.remove<String, String>(rows, "key " + digit(k)):
++             if old.value.len < 5:
++                 return 1
++         else:
++             return 1
++     return hash.len<String, String>(rows) - 5
++
++ func sset(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = hash.new_set<String>()
++     for k in 0..<9:
++         hash.set_insert<String>(rows, "key " + digit(k))
++     hash.set_remove<String>(rows, "key 1")
++     if hash.set_contains<String>(rows, "key 1"):
++         return 1
++     return 0
++
++ func iset(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = hash.new_set<Int>()
++     for k in 0..<9:
++         hash.set_insert<Int>(rows, k + i)
++     hash.set_remove<Int>(rows, i)
++     var it = hash.iter()
++     var n = 0
++     while true:
++         if let row = hash.set_next<Int>(rows, it):
++             n += 1
++         else:
++             break
++     return n - 8
++
++ func stree(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = tree.new<String, String>()
++     for k in 0..<9:
++         let row = tree.entry<String, String>("key " + digit(k), "a value " + digit(i))
++         tree.insert<String, String>(rows, row)
++     for k in 0..<4:
++         tree.remove<String, String>(rows, "key " + digit(k))
++     return rows.len - 5
++
++ func squeue(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = queue.new<String>()
++     for k in 0..<9:
++         queue.push_back<String>(rows, "key " + digit(k))
++     for k in 0..<4:
++         if let t = queue.pop_front<String>(rows):
++             if t.len < 5:
++                 return 1
++     queue.clear<String>(rows)
++     return 0
++
++ func svec(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = vec.new<String>()
++     for k in 0..<9:
++         vec.push<String>(rows, "key " + digit(k))
++     vec.insert<String>(rows, 3, "x" + digit(i))
++     if let t = vec.remove<String>(rows, 5):
++         if t.len < 5:
++             return 1
++     return rows.len - 9
++
++ func imap_iter(i: Int) -> Int
++ uses alloc, mem, io:
++     var rows = hash.new<Int, Spot>()
++     for k in 0..<9:
++         hash.insert<Int, Spot>(rows, hash.entry<Int, Spot>(k, spot(k)))
++     var it = hash.iter()
++     var n = 0
++     while true:
++         if let row = hash.next<Int, Spot>(rows, it):
++             n += row.value.x
++         else:
++             break
++     return n - 36
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a hash map of texts", smap)
++     check("a set of texts", sset)
++     check("a set of numbers", iset)
++     check("a tree of texts", stree)
++     check("a queue of texts", squeue)
++     check("a vector of texts", svec)
++     check("an iteration", imap_iter)
++     return 0
+. run
+= a value that was read before a store
+. common
++
++ enum Shape:
++     case none
++     case at(Spot)
++
++ var last: Spot
++
++ // Write over the frames of the calls that ended.
++ func dirt(n: Int) -> Int:
++     var a: [8]Int = [n, n, n, n, n, n, n, n]
++     if n > 0:
++         return dirt(n - 1) + a[3]
++     return a[0]
++
++ func item(v: borrow []Spot, i: Int) -> Spot:
++     return v[i]
++
++ func maybe(v: borrow []Spot, i: Int) -> Spot?:
++     return v[i]
++
++ func pair(v: borrow []Spot, i: Int) -> (Spot, Int):
++     return (v[i], i)
++
++ func shape(v: borrow []Spot, i: Int) -> Shape:
++     return Shape.at(v[i])
++
++ func chosen(v: borrow []Spot, i: Int) -> Spot:
++     return match i:
++     case 1:
++         v[i]
++     case _:
++         v[0]
++
++ func risky(v: borrow []Spot, i: Int) -> Int throws Shape:
++     if i >= 0:
++         throw Shape.at(v[i])
++     return 1
++
++ func change(v: inout []Spot) -> Spot:
++     v[0] = spot(9)
++     return v[1]
++
++ func add(a: Spot, b: Spot) -> Int:
++     return a.x * 10 + b.x
++
++ func order(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = spots(1)
++     let first = v[0]
++     v[0] = v[1]
++     v[1] = first
++     if add(v[0], v[1]) != 21 || add(v[0], change(v)) != 21 || v[0].x != 9:
++         return 1
++     return 0
++
++ func during_loop() -> Int
++ uses alloc, mem, io:
++     var v = spots(1)
++     v[0] = spot(9)
++     v[1] = spot(1)
++     var n = 0
++     for p in v:
++         v[1] = spot(7)
++         v[2] = v[1]
++         n = n * 10 + p.x
++     return n - 97745678
++
++ func away(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = spots(2)
++     let a = item(v, 1)
++     let b = maybe(v, 1)
++     let c = pair(v, 1)
++     let d = shape(v, 1)
++     let e = chosen(v, 1)
++     last = v[1]
++     let caught = catch risky(v, 1):
++     case Shape.at(q):
++         dirt(9) * 0 + q.x
++     case _:
++         0
++     v[1] = spot(50)
++     drop(v)
++     stir()
++     dirt(9)
++     guard let q = b else:
++         return 1
++     match d:
++     case Shape.at(p):
++         return a.x * q.x * c.0.x * e.x * last.x * caught * p.x - 2187
++     case _:
++         return 1
++
++ func inner(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = core.collection_new<Line>(2)
++     v[0] = line(1)
++     v[1] = line(5)
++     let to = v[0].to
++     let cells = v[0].cells
++     v[0] = Line(from: v[1].to, to: v[0].from, cells: v[1].cells)
++     v[1] = v[0]
++     if to.x != 2 || cells[0] != 1 || v[1].from.x != 6 || v[1].to.x != 1:
++         return 1
++     return v[1].cells[0] - 5
++
++ func ranges(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = core.collection_new<Line>(3)
++     var w = core.collection_new<Line>(5)
++     for k in 0..<3:
++         v[k] = line(k * 10)
++     core.collection_swap(v, 0, 2)
++     core.collection_transfer(w, 1, v, 0, 3)
++     if w[1].from.x != 20 || w[2].to.x != 11 || w[3].cells[2] != 2:
++         return 1
++     return w[3].from.x
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("the order of stores", order)
++     check("a value that leaves", away)
++     check("a part of an element", inner)
++     check("swap and transfer", ranges)
++     return during_loop()
+. run
+= an element that was never set
+. small
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Spot>(3)
++     v[0] = spot(1)
++     return v[1].x
+. ends 70
+. small
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Spot>(3)
++     var w = core.collection_new<Spot>(3)
++     v[0] = spot(1)
++     core.collection_transfer(w, 0, v, 0, 2)
++     return w[0].x
+. built linux-x64 -O0 1
+. built linux-x64 -O3 1
+. built linux-x86 -O2 70
+. small
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Spot>(3)
++     for k in 0..<3:
++         v[k] = spot(k)
++     return v[v.len].x
+. ends 70
+= both sizes of a word
+. small
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Spot>(3)
++     var w = core.collection_new<Spot>(4)
++     for k in 0..<3:
++         v[k] = spot(k + 1)
++     let first = v[0]
++     v[0] = v[1]
++     v[1] = first
++     core.collection_swap(v, 0, 2)
++     core.collection_transfer(w, 1, v, 0, 3)
++     var n = 0
++     for k in 1..<4:
++         if w[k].x + w[k].y != 0 || w[k].at != 1.5:
++             return 1
++         n = n * 10 + w[k].x
++     return n - 270
+. ends 42

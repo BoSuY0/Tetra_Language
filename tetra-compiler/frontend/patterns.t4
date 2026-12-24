@@ -181,9 +181,11 @@ uses io:
     leases.bind(local, ty)
     regions.bind(local, ty)
     leases.set(prior)
-    if sym.slice(ty) || ty == 3 || sym.callable(ty):
+    if sym.slice(ty) || ty == 3 || sym.callable(ty) ||
+       sym.record(ty) && !plain(ty, 0) && gen.destructor(ty) == 0:
         places.capture(local, slot, sym.offset(id, i))
     views.bind(local, ty)
+    views.attach(local, ty)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
     if shared && sym.record(ty):

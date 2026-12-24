@@ -228,6 +228,7 @@ uses io:
         ops.move(0, 70)
         linux.exit()
     island_faults.emit(bounds)
+    island_faults.views(bounds)
     scalar_fail = bounds
     exhausted_fail = bounds
     if !host.kernel() && (scalar.required() || scalar.exhausted()):

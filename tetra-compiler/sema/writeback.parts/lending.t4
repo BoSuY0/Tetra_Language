@@ -1,0 +1,273 @@
+// A String or a closure names storage of another binding until it is copied.
+// A loan is that owner, the path of the part and the condition under which
+// the loan exists. A result of a call is a loan of an argument only if the
+// callee hands the argument out, and that can be known much later. Condition
+// zero always holds. Any other is a list of parameters that must be handed out.
+module sema.writeback
+
+const LOANS: Int = 32768
+const CONDITIONS: Int = 65536
+// All tables share one mapping, which holds no pages until they are used.
+const LOAN_OWNER: Int = 0
+const LOAN_NAME: Int = 32768
+const LOAN_PATH: Int = 65536
+const LOAN_CONDITION: Int = 98304
+const LOAN_NEXT: Int = 131072
+const LOAN_HEADS: Int = 163840
+const CONDITION_KEY: Int = 167936
+const CONDITION_NEXT: Int = 233472
+const RESULT_KEY: Int = 299008
+const RESULT_CONDITION: Int = 364544
+const CLAIM_CONDITION: Int = 430080
+const CLAIM_TOKEN: Int = 495616
+const CLAIM_NAME: Int = 561152
+const CLAIM_KIND: Int = 626688
+// Per function notes of sema.places: the last reads, defers and ends.
+pub const NOTES: Int = 692224
+// The release instructions that the ownership pass can still omit.
+const SITE_FIRST: Int = 753664
+const SITE_LAST: Int = 819200
+// Facts that a condition can name. A site has a negative key, a parameter
+// that is handed out its own key. A parameter that is replaced and a pair of
+// parameters have later keys.
+const FACTS: Int = 950272
+const REPLACED: Int = 524288
+const INSTALLED: Int = 1048576
+const CONDITION_CHAIN: Int = 2064384
+const CONDITION_HEADS: Int = 2129920
+// The fact that settles a claim, such as that the owner got another value.
+const CLAIM_UNLESS: Int = 2134016
+const TABLE: Int = 2199552
+var table: ptr
+var loans: Int
+var conditions: Int
+var results: Int
+var claims: Int
+var sites: Int
+var site_cursor: Int
+pub const USED: Int = 0
+pub const RETURNED: Int = 1
+pub const SHARED_CALLBACK: Int = 2
+pub const CAPTURED: Int = 3
+const INSTALLED_TEXT: Int = 4
+// No error. The unnamed value whose flag is armed at this token stays alive.
+pub const KEPT: Int = 5
+
+pub func note(i: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if table == nil:
+        return 0
+    return column.read(table, i)
+
+pub func set_note(i: Int, value: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if table == nil:
+        table = column.reserve(TABLE)
+    return column.write(table, i, value)
+
+// The loans of one body refer to its locals. Conditions stay to the end.
+pub func open_body() -> Int
+uses io:
+    while loans > 0:
+        set_note(LOAN_HEADS + (note(LOAN_OWNER + loans) & 4095), 0)
+        loans -= 1
+    return 0
+
+pub func loan(owner: Int, name: Int, path: Int, condition: Int) -> Int
+uses io:
+    let bucket = owner & 4095
+    var i = note(LOAN_HEADS + bucket)
+    while i != 0:
+        if note(LOAN_OWNER + i) == owner && note(LOAN_NAME + i) == name &&
+           note(LOAN_PATH + i) == path && note(LOAN_CONDITION + i) == condition:
+            return i
+        i = note(LOAN_NEXT + i)
+    if loans >= LOANS - 1:
+        return lex.lifetime(name, "too many loans of text")
+    loans += 1
+    set_note(LOAN_OWNER + loans, owner)
+    set_note(LOAN_NAME + loans, name)
+    set_note(LOAN_PATH + loans, path)
+    set_note(LOAN_CONDITION + loans, condition)
+    set_note(LOAN_NEXT + loans, note(LOAN_HEADS + bucket))
+    set_note(LOAN_HEADS + bucket, loans)
+    return loans
+
+pub func lender(i: Int) -> Int
+uses io:
+    return note(LOAN_OWNER + i)
+
+pub func lender_name(i: Int) -> Int
+uses io:
+    return note(LOAN_NAME + i)
+
+pub func lent_path(i: Int) -> Int
+uses io:
+    return note(LOAN_PATH + i)
+
+pub func lent_under(i: Int) -> Int
+uses io:
+    return note(LOAN_CONDITION + i)
+
+// The loan also needs the callee to hand out the parameter of this key.
+pub func under(key: Int, condition: Int) -> Int
+uses io:
+    var i = condition
+    while i != 0:
+        if note(CONDITION_KEY + i) == key:
+            return condition
+        i = note(CONDITION_NEXT + i)
+    let bucket = (key * 31 + condition) & 4095
+    i = note(CONDITION_HEADS + bucket)
+    while i != 0:
+        if note(CONDITION_KEY + i) == key && note(CONDITION_NEXT + i) == condition:
+            return i
+        i = note(CONDITION_CHAIN + i)
+    if conditions >= CONDITIONS - 1:
+        return lex.lifetime(lex.at(), "too many loans across calls")
+    conditions += 1
+    set_note(CONDITION_KEY + conditions, key)
+    set_note(CONDITION_NEXT + conditions, condition)
+    set_note(CONDITION_CHAIN + conditions, note(CONDITION_HEADS + bucket))
+    set_note(CONDITION_HEADS + bucket, conditions)
+    return conditions
+
+// The fact that the callee gives this inout parameter a new value.
+pub func replacing(key: Int) -> Int:
+    return REPLACED + key
+
+// The fact that the callee stores one parameter in another inout one. The
+// condition of both names the pair.
+pub func installing(source: Int, dest: Int) -> Int
+uses io:
+    return INSTALLED + under(source, under(dest, 0))
+
+// The fact that the callee assigns to this inout parameter or a part of it.
+// What the parameter held before can have moved to another owner then.
+pub func assigning(key: Int) -> Int
+uses io:
+    return installing(key, key)
+
+// The fact holds if the condition does, such as that a result can name the
+// storage of the parameter with this key.
+pub func hand_out(key: Int, condition: Int) -> Int
+uses io:
+    if condition == 0:
+        set_note(FACTS + key, 1)
+    else if !holds(key):
+        if results >= CONDITIONS - 1:
+            return lex.lifetime(lex.at(), "too many loans across calls")
+        results += 1
+        set_note(RESULT_KEY + results, key)
+        set_note(RESULT_CONDITION + results, condition)
+    return key
+
+func expired(t: Int, name: Int, kind: Int) -> Int
+uses io:
+    if kind == KEPT:
+        return ir.patch(t, 0)
+    if kind == RETURNED:
+        return lex.named_owner(t, name, name, "the result names storage of '",
+            "', which ends here; use .copy()")
+    if kind == CAPTURED:
+        return lex.ownership(t, "capture requires a unique owner")
+    if kind == INSTALLED_TEXT:
+        return lex.named_owner(t, name, name, "the call stores the storage of '",
+            "' in an inout argument; use .copy()")
+    if kind == SHARED_CALLBACK:
+        return lex.named_owner(t, name, name, "the call can replace the closure of '",
+            "', which this binding does not own")
+    return lex.named_owner(t, name, name, "use after the storage of '", "' ended; use .copy()")
+
+// The value at this token names storage that is gone if the loan exists.
+pub func claim(condition: Int, t: Int, name: Int, kind: Int) -> Int
+uses io:
+    if condition == 0:
+        return expired(t, name, kind)
+    if claims >= CONDITIONS - 1:
+        return lex.lifetime(t, "too many loans across calls")
+    claims += 1
+    set_note(CLAIM_CONDITION + claims, condition)
+    set_note(CLAIM_TOKEN + claims, t)
+    set_note(CLAIM_NAME + claims, name)
+    set_note(CLAIM_KIND + claims, kind)
+    set_note(CLAIM_UNLESS + claims, 0)
+    return t
+
+// The callee stores the storage of one argument in another one. This is a
+// move if it also gives the first argument a new value.
+pub func claim_installed(condition: Int, moves: Int, t: Int, name: Int) -> Int
+uses io:
+    claim(condition, t, name, INSTALLED_TEXT)
+    return set_note(CLAIM_UNLESS + claims, moves)
+
+pub func outlived(i: Int, t: Int) -> Int
+uses io:
+    return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), USED)
+
+// The releases from this instruction on belong to one drop or assignment.
+// Whether they stay is known when the ownership pass has seen all bodies.
+pub func open_site(first: Int) -> Int
+uses io:
+    if sites >= CONDITIONS - 1:
+        return lex.lifetime(lex.at(), "too many releases of text")
+    sites += 1
+    set_note(SITE_FIRST + sites, first)
+    set_note(SITE_LAST + sites, first)
+    return -sites
+
+pub func close_site(site: Int, last: Int) -> Int
+uses io:
+    if site != 0:
+        set_note(SITE_LAST - site, last)
+    return site
+
+// The release at this instruction stays. Ask in the order of the program.
+pub func kept_release(pc: Int) -> Int
+uses io:
+    while site_cursor < sites && note(SITE_LAST + site_cursor + 1) <= pc:
+        site_cursor += 1
+    if site_cursor < sites && note(SITE_FIRST + site_cursor + 1) <= pc:
+        set_note(FACTS - site_cursor - 1, 1)
+    return pc
+
+// The loan as it ends if this fact holds.
+pub func ended_at(i: Int, fact: Int) -> Int
+uses io:
+    if fact == 0:
+        return i
+    return loan(lender(i), lender_name(i), lent_path(i), under(fact, lent_under(i)))
+
+func holds(key: Int) -> Bool
+uses io:
+    return note(FACTS + key) != 0
+
+func exists(condition: Int) -> Bool
+uses io:
+    var i = condition
+    while i != 0:
+        if !holds(note(CONDITION_KEY + i)):
+            return false
+        i = note(CONDITION_NEXT + i)
+    return true
+
+// All bodies are known. Spread the facts through nested calls, then judge
+// the uses that depend on them.
+pub func settle_loans() -> Int
+uses io:
+    var again = claims != 0
+    while again:
+        again = false
+        var i = results
+        while i > 0:
+            if !holds(note(RESULT_KEY + i)) && exists(note(RESULT_CONDITION + i)):
+                set_note(FACTS + note(RESULT_KEY + i), 1)
+                again = true
+            i -= 1
+    for k in 1..<claims + 1:
+        let moves = note(CLAIM_UNLESS + k)
+        if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
+            expired(note(CLAIM_TOKEN + k), note(CLAIM_NAME + k), note(CLAIM_KIND + k))
+    return claims

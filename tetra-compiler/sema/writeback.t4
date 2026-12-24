@@ -4,6 +4,7 @@
 module sema.writeback
 
 import frontend.lexer as lex
+import ir.code as ir
 import runtime.column as column
 
 var changed: ptr

@@ -29,8 +29,27 @@ var evidence: ptr
 pub func start() -> Int
 uses io:
     if reports.requested() && ir.pc() > 0:
-        evidence = column.reserve(ir.pc() * 4)
+        // A later pass can append a second copy of a function.
+        evidence = column.reserve(4194304)
     return 0
+
+// The guard of a proven check, or zero.
+pub func guard_of(site: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if evidence == nil || ir.op(site) != ir.INDEX && ir.op(site) != ir.PUT || ir.aux(site) >= 0:
+        return 0
+    return guard(site)
+
+// The proof of a check moves with the check and with its guard.
+pub func follow(site: Int, from: Int, guard0: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if evidence != nil:
+        for n in 0..<4:
+            column.write(evidence, site * 4 + n, column.read(evidence, from * 4 + n))
+        column.write(evidence, site * 4 + 2, guard0)
+    return site
 
 pub func prove(site: Int, kind: Int, variable: Int, source: Int, guard: Int) -> Int
 uses io:

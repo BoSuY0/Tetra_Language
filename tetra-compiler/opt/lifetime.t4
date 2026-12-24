@@ -115,8 +115,21 @@ func classify(head: Int) -> Int:
             kind = 2
         else if !local_op(tag):
             return 0
+        if kind == 2 && tag >= ir.JUMP && tag <= ir.TRUE && repeats(ir.arg(i), i) &&
+           sole(head) < 0:
+            return 0
         i += 1
     return kind
+
+// Scratch pages come back only at the end of the function. An allocation in a
+// loop would take new ones in every round, except for a sole owner.
+func repeats(first: Int, last: Int) -> Bool:
+    for i in first..<last:
+        let tag = ir.op(i)
+        if (tag == ir.NEW || tag == ir.WINDOW && !ir.local_view(i) || tag == ir.SLICE_COPY ||
+           tag == ir.TEXT_WINDOW || tag == ir.STRING_COPY) && !ir.local_copy(i):
+            return true
+    return false
 
 // A pointer inside a returned record or an error belongs to the caller.
 // Pop byte allocations only at a frame whose inputs and output cannot
@@ -338,6 +351,9 @@ pub func restart(head: Int) -> Int:
         return byte_restart(head)
     if !scoped(head):
         return -1
+    return sole(head)
+
+func sole(head: Int) -> Int:
     var site = -1
     var i = head + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:

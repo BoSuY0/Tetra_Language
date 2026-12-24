@@ -38,8 +38,8 @@ uses alloc, mem:
 - A value that holds memory leaves the block only as a constant, a `.copy()`, a text join, a call
   or a constructor that takes no owner from the block. The compiler refuses anything else:
   `region value cannot escape; use .copy()`. Numbers and other scalars are free.
-- `limit` is a budget in bytes. `vector.push`, the maps, the heaps and `text.concat` refuse to
-  grow past it. Code that cannot refuse, for example a text join, continues.
+- `limit` is a budget in bytes. `vector.push`, the maps and the heaps refuse to grow past it.
+  Code that cannot refuse, for example a text join, continues.
   `core.arena_left()` is negative from the first refusal or overrun to the end of the block.
   Outside of an arena it is 2147483647.
 - A function that keeps memory, for example in a global, runs outside of the arena. It takes no

@@ -394,34 +394,53 @@ uses actors:
     case StatusResult.ok(state):
         match state:
         case ActorStatus.exited_normal:
-            return MonitorResult.target_already_exited(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), true)
         case ActorStatus.exited_error(code):
-            return MonitorResult.target_already_exited(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), true)
         case ActorStatus.dead:
             return MonitorResult.stale
         case ActorStatus.starting:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.ready:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.running:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.blocked:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.sleeping:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.waiting:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.stopping:
-            return MonitorResult.target_already_exited(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), true)
         case ActorStatus.canceled:
-            return MonitorResult.target_already_exited(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), true)
         case ActorStatus.restarting:
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
         case ActorStatus.unknown(code):
-            return MonitorResult.monitoring(core.actor_monitor(target))
+            return monitor_result(core.actor_monitor(target), false)
 
+func monitor_result(reference: consume actor.monitor, exited: Bool) -> MonitorResult:
+    if monitor_refused(reference):
+        return MonitorResult.resource_exhausted
+    if exited:
+        return MonitorResult.target_already_exited(reference)
+    return MonitorResult.monitoring(reference)
+
+// The native compiler asks its scheduler instead of these two bodies. The
+// reference compiler has no bounded event pool and no selective removal.
+func monitor_refused(reference: borrow actor.monitor) -> Bool:
+    return false
+
+func demonitor_flush(reference: consume actor.monitor) -> Int
+uses actors:
+    return core.actor_demonitor(reference)
+
+// With flush, an event that the monitor has already queued is removed too.
 pub func demonitor(reference: consume actor.monitor, flush: Bool) -> Bool
 uses actors:
+    if flush:
+        return demonitor_flush(reference) == 0
     return core.actor_demonitor(reference) == 0
 
 pub func set_trap_exit(enabled: Bool) -> Bool

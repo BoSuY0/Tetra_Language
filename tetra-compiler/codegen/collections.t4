@@ -2,6 +2,7 @@
 // Always validate both ranges before moving the first element.
 module codegen.collections
 
+import codegen.addressing as addressing
 import codegen.cell_checks as cells
 import codegen.copy_bytes as transfer
 import codegen.heap as heap
@@ -19,10 +20,25 @@ func span(width: Int, fail: Int) -> Int:
     cells.reject(0x82, fail, true)
     bin.triple(0x48, 0x39, 0xcf)
     cells.reject(0x82, fail, true)
-    bin.triple(0x48, 0x6b, 0xd2)
-    bin.byte0(width)
+    addressing.multiply(2, width)
     bin.triple(0x48, 0x8b, 0)
     return bin.triple(0x48, 1, 0xd0)
+
+// The cell on the stack can name program text, which nobody releases.
+// Empty such a cell. All other values must still pass the allocator's
+// exact descriptor and ownership checks.
+pub func forget_literal() -> Int:
+    bin.triple(0x48, 0x8b, 0x0c)
+    bin.byte0(0x24) // rcx = cell
+    bin.triple(0x48, 0x8b, 0x01)
+    bin.triple(0x48, 0x8d, 0x15)
+    links.relative(0)
+    bin.triple(0x48, 0x29, 0xd0) // rax = value - image base
+    bin.pair(0x48, 0x3d)
+    links.image_size()
+    bin.pair(0x73, 7)
+    bin.triple(0x48, 0xc7, 1)
+    return bin.word(0)
 
 func copy_into(width: Int, fail: Int) -> Int:
     bin.pair(0x5f, 0x5e)
@@ -49,7 +65,7 @@ func single(width: Int, checked: Bool, move: Bool, fail: Int) -> Int:
     bin.byte0(0xb9)
     bin.word(width)
     if checked:
-        cells.owners(move, true, fail)
+        cells.owners(move, true, width, fail)
     let loop_start = bin.pos()
     bin.pair(0x8a, 6)
     bin.pair(0x86, 7)
@@ -60,9 +76,9 @@ func single(width: Int, checked: Bool, move: Bool, fail: Int) -> Int:
     bin.pair(0x75, loop_start - bin.pos() - 2)
     return bin.pair(0x6a, 0)
 
-pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
+pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     if tag == ir.COPY_INTO:
-        return copy_into(detail, fail)
+        return copy_into(encoded, fail)
     if tag == ir.REPLACE_SLICE:
         bin.pair(0x5e, 0x5f)
         bin.triple(0x48, 0x8b, 0x46)
@@ -70,8 +86,9 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         bin.triple(0x48, 0x89, 0x47)
         bin.byte0(0xf8)
         return bin.pair(0x48, 0xa5)
+    let detail = ir.slot_operation(encoded)
     var op = detail / 16
-    let width = detail & 15
+    let width = ir.slot_width(encoded)
     if op == 9:
         bin.triple(0x48, 0x8d, 0x05)
         links.relative(0)
@@ -87,27 +104,21 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         if detail == ir.RETAIN:
             heap.invoke(plan.retain(), 1, fail)
             return bin.byte0(0x50)
-        if detail == ir.RETIRE_TEXT:
-            // Empty a literal cell. All other values must still pass
-            // the allocator's exact descriptor and ownership checks.
-            bin.triple(0x48, 0x8b, 0x0c)
-            bin.byte0(0x24) // rcx = cell
-            bin.triple(0x48, 0x8b, 0x01)
-            bin.triple(0x48, 0x8d, 0x15)
-            links.relative(0)
-            bin.triple(0x48, 0x29, 0xd0) // rax = value - image base
-            bin.pair(0x48, 0x3d)
-            links.image_size()
-            bin.pair(0x73, 7)
-            bin.triple(0x48, 0xc7, 1)
-            bin.word(0)
+        // Only RETIRE names a type that never holds program text.
+        if detail != ir.RETIRE:
+            forget_literal()
         heap.invoke(plan.retire(), 1, fail)
         return bin.pair(0x6a, 0)
     if op == 7:
         if objects.active():
             return objects.release()
-        if plan.release() != 0:
+        if plan.release() != 0 && width < 128:
             return heap.release(width, fail)
+        if plan.release() != 0:
+            bin.byte0(0x59)
+            addressing.multiply(1, width)
+            bin.byte0(0x51)
+            return heap.release(1, fail)
         op = 3
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         return single(width, op != 1, op == 6, fail)
@@ -141,8 +152,7 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         bin.pair(0x5a, 0x58)
         span(width, fail)
     bin.triple(0x48, 0x89, 0xc7)
-    bin.triple(0x48, 0x6b, 0xc9)
-    bin.byte0(width)
+    addressing.multiply(1, width)
     if op == 2:
         // Overlapping windows cannot transfer ownership to each other.
         bin.triple(0x48, 0x29, 0xf0)
@@ -153,7 +163,7 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         bin.triple(0x48, 0x39, 0xc8)
         cells.reject(0x82, fail, true)
         if detail == ir.OWNED_TRANSFER:
-            cells.owners(true, true, fail)
+            cells.owners(true, true, width, fail)
         bin.pair(0x56, 0x51)
         bin.pair(0xf3, 0xa4)
         bin.pair(0x59, 0x5f)

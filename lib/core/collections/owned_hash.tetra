@@ -190,6 +190,8 @@ uses mem:
     if drop:
         core.__collection_drop_span_internal(slots, found, 1)
     else:
+        // A plain row that an earlier removal copied out still fills the spare slot.
+        core.__collection_drop_span_internal(slots, held, 1)
         core.__collection_relocate_internal(slots, held, found)
     var gap = found
     var index = gap + 1

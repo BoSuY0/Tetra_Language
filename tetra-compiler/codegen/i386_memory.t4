@@ -58,8 +58,19 @@ uses io:
         width = sym.stride(ty)
         item = sym.item(ty)
         bin.pair(0x8b, 0x3f)
-        bin.triple(0x6b, 0xc9, width)
+        ops.scale(1, width)
     bin.pair(1, 0xcf)
+    if sym.inline_items(ty):
+        if store:
+            bin.pair(0x89, 0xc6)
+            bin.pair(0xc7, 7)
+            bin.word(1)
+            bin.triple(0x83, 0xc7, 8)
+            return ops.copy(width / 8 - 1)
+        bin.triple(0x83, 0x3f, 0)
+        ops.guard(0x84, trap)
+        bin.triple(0x8d, 0x47, 8)
+        return ops.word(0)
     if sym.record(item):
         if store:
             bin.pair(0x89, 0xc6)

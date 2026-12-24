@@ -2,6 +2,7 @@
 // The native side owns ticket validation, transfers and the join-before-drop rule.
 module codegen.channels
 
+import codegen.addressing as addressing
 import codegen.heap as heap
 import codegen.fault_abi as fault
 import codegen.storage as storage
@@ -36,7 +37,8 @@ func open(item: Int, fail: Int) -> Int:
     // The scope and both descriptors are already on the operand stack.
     bin.byte0(0x68)
     bin.word(item)
-    bin.pair(0x6a, sym.stride(sym.collection(item)))
+    bin.byte0(0x68)
+    bin.word(sym.stride(sym.collection(item)))
     registry_argument()
     heap.call(plan.register_queue(), 6, fail)
     return bin.byte0(0x50)
@@ -71,8 +73,7 @@ func access(tag: Int, item: Int, fail: Int) -> Int:
         bin.pair(0xf8, 1)
         guard(0x85, fail)
         let width = sym.stride(sym.collection(item))
-        bin.triple(0x48, 0x6b, 0xd2)
-        bin.byte0(width)
+        addressing.multiply(2, width)
         bin.triple(0x48, 0x8b, 0x36)
         bin.triple(0x48, 1, 0xd6)
         bin.triple(0x48, 0x8b, 0x3f)

@@ -1415,7 +1415,7 @@ uses io:
     // whole or projected store. Give it the same lifetime as an initializer.
     let owned = sym.slice(ty) || ty == 3 && !image ||
         sym.record(ty) && (assigned || n != 0 || sym.carries_view(ty, 0)) &&
-        members_ir.leaves(ty, 0) > 0
+        members_ir.rooted(ty)
     if owned && members_ir.supported() && !lex.eq(word, "const"):
         if n > 0:
             ty = tuples.fixed(start_type, ty, n)
@@ -1583,7 +1583,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "4d66c1824d3879878b0f64b3dcde4e8331ee46a777dcbfd4ed1e88f5bc2492d6"
+        let actor_pin = "50124c2df7fb83ec0d7e7426ac7fa18e19876d262d0f86f5f1f6ffabcadca3e9"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.

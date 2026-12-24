@@ -128,6 +128,9 @@ var heads: [SLOTS * 2]Int
 var lengths: [SLOTS * 2]Int
 var tails: [SLOTS * 2]Int
 var recycled: [2]Int
+// Each active monitor keeps one free row for its last event.
+var event_rows: Int
+var watching: Int
 var used: [2]Int
 var messages: [(CAPACITY + EVENTS) * 8]Int
 // Widen local payloads without serializing pointers in the wire frame.
@@ -234,6 +237,7 @@ func allocate(channel: Int) -> Int:
     if head != 0:
         let old = head - 1
         recycled[channel] = messages[old + 7]
+        event_rows += channel
         return old
     var index = used[channel]
     if channel == 0:
@@ -243,6 +247,7 @@ func allocate(channel: Int) -> Int:
         if index >= EVENTS:
             return -1
         index += CAPACITY
+    event_rows += channel
     used[channel] = used[channel] + 1
     return index * 8
 
@@ -295,6 +300,7 @@ func remove(slot: Int, channel: Int) -> Int:
     return recycle(row, channel)
 
 func recycle(row: Int, channel: Int) -> Int:
+    event_rows -= channel
     messages[row + 7] = recycled[channel]
     recycled[channel] = row + 1
     return row
@@ -615,6 +621,12 @@ uses io:
     // Scalar messages use the widest case. Lowering zeroes inactive fields.
     return deliver(peer, 7, wire_tag, schema & 255)
 
+func end_watch(i: Int) -> Int:
+    if watches[i] != 0:
+        watching -= 1
+    watches[i] = 0
+    return i
+
 func notify(peer: actor, kind: Int, serial: Int, reason: Int, code: Int) -> Int
 uses io:
     var i: Int = 0
@@ -622,7 +634,7 @@ uses io:
         if watches[i] != 0 && targets[i] == peer as Int && routes[i] == address(peer):
             if serial == 0 || watches[i] == serial:
                 event(i / MAX_WATCH, kind, peer, watches[i], reason, code)
-                watches[i] = 0
+                end_watch(i)
         i += 1
     return 0
 
@@ -652,9 +664,13 @@ uses io:
     watched[available] = peer as Int
     return 0
 
+// The pool must have a row for the event before the monitor exists. A full
+// pool gives a reference that names no monitor.
 pub func actor_monitor(peer: actor) -> actor.monitor
 uses io:
     init()
+    if event_rows + watching >= EVENTS:
+        return 0 as actor.monitor
     sequence += 1
     let end = (current + 1) * MAX_WATCH
     var i = current * MAX_WATCH
@@ -676,6 +692,7 @@ uses io:
         return sequence as actor.monitor
     if i >= watch_end:
         watch_end = i + 1
+    watching += 1
     watches[i] = sequence
     targets[i] = peer as Int
     routes[i] = address(peer)
@@ -686,12 +703,40 @@ uses io:
     var i = current * MAX_WATCH
     while i < (current + 1) * MAX_WATCH:
         if watches[i] == reference as Int && watches[i] != 0:
-            watches[i] = 0
+            end_watch(i)
             if routes[i] != 0 && !outbound(13, ref(targets[i], routes[i]), reference as Int):
                 return -1
             return 0
         i += 1
     return -1
+
+pub func monitor_refused(reference: actor.monitor) -> Bool:
+    return reference as Int == 0
+
+// A monitor that ended has at most one event. Take it out of the queue.
+pub func demonitor_flush(reference: actor.monitor) -> Int
+uses io:
+    let status = actor_demonitor(reference)
+    let queue = current + SLOTS
+    var before = -1
+    var row = heads[queue]
+    for i in 0..<lengths[queue]:
+        let next = messages[row + 7]
+        if messages[row + 2] != 1 && messages[row + 3] == reference as Int:
+            if before < 0:
+                heads[queue] = next
+            else:
+                messages[before + 7] = next
+            if i + 1 == lengths[queue]:
+                tails[queue] = before
+            lengths[queue] = lengths[queue] - 1
+            core.actor_event(current, 3, 32 + messages[row + 4] * 8)
+            clear_payload(row)
+            recycle(row, 1)
+            return status
+        before = row
+        row = next
+    return status
 
 func stopping(slot: Int, code: Int) -> Int:
     if waiting[slot] >= 0:
@@ -748,7 +793,7 @@ uses io:
         i += 1
     i = slot * MAX_WATCH
     while i < (slot + 1) * MAX_WATCH && i < watch_end:
-        watches[i] = 0
+        end_watch(i)
         i += 1
     i = 0
     while waiters > 0 && i < extent:
@@ -1073,7 +1118,7 @@ uses io:
     while i < watch_end:
         if watches[i] != 0 && routes[i] >> 16 == id:
             event(i / MAX_WATCH, 3, ref(targets[i], routes[i]), watches[i], 7, 1)
-            watches[i] = 0
+            end_watch(i)
         i += 1
     i = 0
     while i < extent:

@@ -231,6 +231,15 @@ runtime evidence and may remain conservative in reports until target-aware raw-s
 added. None of these rows produce `safe_known`, noalias, `index_in_range`, or
 bounds-check-elimination permission.
 
+`core.raw_slice_*_from_parts` accepts only a range that lies in one live allocation of the Tetra
+heap or in an addressable static array. The check runs in every build, because the capability
+does not name an allocation. Memory from `mmap`, from a device or from C is outside that set: on
+Linux x64 and x86 the program stops with status 70 and prints `tetra: slice range is not in
+Tetra memory; use pointer.slice(n)`. A checked pointer access outside the set stops with the
+same status and no message. For such memory call `pointer.slice(n)` in an unsafe block. It
+checks the length, the alignment and the null address, and the caller vouches for the range and
+its lifetime.
+
 Atomic and architecture-pointer raw memory builtins are also unsafe-only. The manifest expands them
 by operation, value width, and memory order; this literal registry keeps the generated surface
 auditable:

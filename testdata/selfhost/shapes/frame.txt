@@ -1,0 +1,148 @@
+// The common part of every generated program.
+import lib.core.collections.owned_btree as tree
+import lib.core.collections.owned_hash as hash
+import lib.core.collections.vector as vec
+import lib.core.string as text
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+typealias Call = fn(Int) -> Int uses alloc, mem
+
+struct Box<T>:
+    tag: Int
+    value: T
+
+enum Outcome<T>:
+    case bad(Int)
+    case good(T)
+
+const REPEATS: Int = 1024
+
+var dropped: Int
+var page: wire.Buffer
+var line: wire.Buffer
+var used: Int
+
+func want(i: Int) -> Int:
+    return (i & 3) + 1
+
+func pick(i: Int) -> String:
+    let n = i & 3
+    if n == 0:
+        return "a text of the first kinda"
+    if n == 1:
+        return "b text of the second kinb"
+    if n == 2:
+        return "c text of the third kindc"
+    return "d text of the last kinded"
+
+func text_mark(v: borrow String) -> Int:
+    if v.len < 25 || v[0] != v[v.len - 1]:
+        return -1
+    return v[0] as Int - 96
+
+// Take the place of memory that is free too early.
+func stir() -> Int
+uses alloc, mem:
+    var a = core.make_u8(40)
+    var b = core.make_u8(100)
+    for k in 0..<40:
+        a[k] = 238u8
+        b[k] = 238u8
+    return a[7] as Int + b[9] as Int - 476
+
+func identity<T>(v: consume T) -> T:
+    return v
+
+func put_text(s: borrow String) -> Int:
+    for k in 0..<s.len:
+        wire.put_byte(line, used, s[k])
+        used += 1
+    return used
+
+func put_number(n: Int) -> Int:
+    if n < 0:
+        put_text("-")
+        return put_number(0 - n)
+    if n > 9:
+        put_number(n / 10)
+    wire.put_byte(line, used, (n % 10 + 48) as u8)
+    used += 1
+    return used
+
+func send() -> Int
+uses io:
+    linux.write(1i64, wire.read_ptr(line, 0, used), used as usize)
+    used = 0
+    return 0
+
+// Mapped plus resident pages of this process. The buffer has a fixed place.
+func pages() -> Int
+uses io:
+    unsafe:
+        let name = wire.text_view("/proc/self/statm\x00")
+        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+        let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
+        linux.close(fd)
+        var total = 0
+        var field = 0
+        var words = 0
+        for k in 0..<n:
+            let c = wire.byte_at(page, k)
+            if c < 48:
+                total += field
+                field = 0
+                words += 1
+                if words == 2:
+                    break
+            else:
+                field = field * 10 + c - 48
+        return total
+
+func repeat(story: Call, from: Int, count: Int) -> Int
+uses alloc, mem:
+    for i in from..<from + count:
+        let result = story(i)
+        if result != 0:
+            return result
+    return 0
+
+// The number of the story is the only argument.
+func selected() -> Int
+uses io:
+    let name = wire.text_view("/proc/self/cmdline\x00")
+    let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+    let n = linux.read(fd, wire.write_ptr(page, 0, 4096), 4096usize) as Int
+    linux.close(fd)
+    var at = 0
+    while wire.byte_at(page, at) != 0:
+        at += 1
+    var number = 0
+    for k in at + 1..<n - 1:
+        number = number * 10 + wire.byte_at(page, k) - 48
+    return number
+
+func note(word: borrow String, value: Int) -> Int
+uses io:
+    put_text(word)
+    put_number(value)
+    put_text(" ")
+    return send()
+
+// A suspicion counts only after many more repetitions show the same growth.
+func measure(story: Call) -> Int
+uses alloc, io, mem:
+    var result = repeat(story, 0, 16)
+    var before = pages()
+    if result == 0:
+        result = repeat(story, 16, 256)
+    var after = pages()
+    if result == 0 && after > before:
+        before = after
+        result = repeat(story, 1024, REPEATS)
+        after = pages()
+        if after - before >= REPEATS / 256:
+            note("grows ", (after - before) / 2 * 4096 / REPEATS)
+    if result != 0:
+        note("wrong ", result)
+    return 0

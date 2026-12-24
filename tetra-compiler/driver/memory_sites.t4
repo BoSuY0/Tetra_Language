@@ -83,7 +83,8 @@ func copying(i: Int) -> Bool:
         return true
     if tag == ir.COPY_INTO || tag == ir.REPLACE_SLICE || tag == ir.COPY:
         return true
-    if tag == ir.COLLECTION && (ir.arg(i) / 16 == 2 || ir.arg(i) == ir.OWNED_TRANSFER):
+    let slot = ir.slot_operation(ir.arg(i))
+    if tag == ir.COLLECTION && (slot / 16 == 2 || slot == ir.OWNED_TRANSFER):
         return true
     if tag == ir.PUT && ir.arg(i) >= 700000:
         return sym.record(sym.item(ir.arg(i)))
@@ -135,7 +136,7 @@ uses io:
             return -1i64
         var width = ir.scalar_width(a)
         if width == 0:
-            width = 8
+            width = sym.stride(sym.collection(a))
         return width as i64 * count0 as i64
     if tag == ir.ISLAND_OPEN:
         return placement.length(i) as i64

@@ -4,26 +4,31 @@
 module opt.aggregates
 
 import frontend.attributes as attrs
+import frontend.closures as closures
 import ir.code as ir
 import ir.members as members
 import ir.strings as strings
 import opt.address_loans as addresses
 import opt.placement as placement
+import opt.range_facts as facts
 import opt.stack as stack
+import runtime.column as column
+import runtime.host as host
 import sema.roots as roots
 import frontend.lexer as lex
 import sema.symbols as sym
 import sema.variants as variants
 import sema.views as views
+import sema.writeback as writeback
 
 var results: [65536]u8
 var indirect: [65536]u8
 var payloads: [131072]u8
 var allowed: [132096]u8
-var epochs: [132096]Int
+var epochs: ptr
 var epoch: Int
 var checking: [65536]u8
-var forwarding: [524288]u8
+var forwarding: ptr
 var inspection_budget: Int
 var captures: Bool
 
@@ -211,7 +216,7 @@ func read_call(i: Int, call: Int) -> Bool:
     inspection_budget = 1024
     if !reader(id, 0):
         return false
-    if views.plain_result(sym.typ(id)):
+    if views.detached(sym.typ(id)):
         return true
     // A wrapper may carry the loan back into the caller. Require one
     // observed result and a stable owner for the rest of this frame.
@@ -295,16 +300,16 @@ uses io:
     if read_call(i, call):
         return true
     let key = sym.key(id, param)
-    if forwarding[key] != 0:
-        return forwarding[key] == 2u8
-    forwarding[key] = 1u8
+    if column.read(forwarding, key) != 0:
+        return column.read(forwarding, key) == 2
+    column.write(forwarding, key, 1)
     let head = sym.value(id)
     if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
         return false
     let slot = (sym.parameter_base(id) - param) * 8
     if private_buffer(head, end(head), slot, depth + 1, false) == 0:
         return false
-    forwarding[key] = 2u8
+    column.write(forwarding, key, 2)
     return true
 
 // Distinct flat element types cannot exchange backing stores. Do not
@@ -312,11 +317,10 @@ uses io:
 func separate(ty: Int, source: Int, depth: Int) -> Bool:
     if depth > 24:
         return false
-    if views.plain_result(ty):
+    if views.detached(ty):
         return true
     if sym.slice(ty):
-        return ty != source && ir.scalar_width(sym.item(ty)) != 0 &&
-            ir.scalar_width(sym.item(source)) != 0
+        return ty != source && sym.flat_slice(ty) && sym.flat_slice(source)
     if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
         return false
     var n = 0
@@ -327,7 +331,7 @@ func separate(ty: Int, source: Int, depth: Int) -> Bool:
     return true
 
 func single_output(id: Int, param: Int) -> Bool:
-    if sym.body(id) == 0 || sym.asynchronous(id) || !views.plain_result(sym.typ(id)):
+    if sym.body(id) == 0 || sym.asynchronous(id) || !views.detached(sym.typ(id)):
         return false
     var i = 0
     while i < sym.size(id):
@@ -349,12 +353,12 @@ func renews(i: Int, call: Int, limit: Int) -> Bool:
         return false
     let ty = sym.typ(id)
     return sym.slice(ty) && ty == sym.argtype(id, param) && !sym.borrowed_result(id) &&
-        ir.scalar_width(sym.item(ty)) != 0
+        sym.flat_slice(ty)
 
 func released(i: Int, limit: Int, slot: Int) -> Bool:
     if i + 5 >= limit || ir.op(i + 1) != ir.LOCAL || ir.arg(i + 1) != slot ||
        ir.op(i + 2) != ir.LENGTH || ir.op(i + 3) != ir.COLLECTION ||
-       ir.arg(i + 3) / 16 != 7 || ir.op(i + 4) != ir.IMM || ir.arg(i + 4) != 0 ||
+       ir.slot_operation(ir.arg(i + 3)) / 16 != 7 || ir.op(i + 4) != ir.IMM || ir.arg(i + 4) != 0 ||
        ir.op(i + 5) != ir.SAVE || ir.arg(i + 5) != slot || ir.aux(i + 5) != ir.HANDOFF:
         return false
     var k = i + 1
@@ -1072,7 +1076,7 @@ func owned_text(i: Int, depth: Int) -> Bool
 uses io:
     if ir.op(i) == ir.POP && ir.aux(i) == ir.HANDOFF:
         return members.text(i)
-    if ir.op(i) == ir.TEXT_WINDOW:
+    if ir.op(i) == ir.TEXT_WINDOW || ir.op(i) == ir.TEXT && image_text:
         return true
     if ir.op(i) == ir.STRING_COPY:
         return ir.arg(i) == 3 || ir.arg(i) == 14 || strings.concat(i)
@@ -1090,9 +1094,11 @@ func copy_view(head: Int, limit: Int, i: Int) -> Int:
     var p = head + 1
     while p < limit:
         if (p < i || p > i + 3) && ir.arg(p) == temp &&
-           (ir.op(p) == ir.LOCAL || ir.op(p) == ir.SAVE || ir.op(p) == ir.REF):
+           (ir.op(p) == ir.LOCAL || ir.op(p) == ir.SAVE ||
+           ir.op(p) == ir.REF && !members.local_site(p + 1)):
             return i
         p += 1
+    // Without a store the releases of the view find no owner and go too.
     stack.remove(i, i + 3)
     return ir.patch(i + 3, 14)
 
@@ -1215,10 +1221,11 @@ uses io:
             if from <= head || ir.op(from) != ir.LOCAL || ir.arg(from) >= 0:
                 return i
             let key = 131072 + ir.arg(from) / 8
-            if epochs[key] != epoch || allowed[key] != SHARED as u8:
+            if column.read(epochs, key) != epoch || allowed[key] != SHARED as u8:
                 return i
             let owner = 131072 + ir.arg(i - 2) / 8
-            if allowed[owner] == 1u8 && epochs[owner] == epoch && ir.share_site(from + 1):
+            if allowed[owner] == 1u8 && column.read(epochs, owner) == epoch &&
+               ir.share_site(from + 1):
                 ir.patch(from + 1, ir.RETAIN)
                 return i
             if action == members.LEAVE:
@@ -1277,6 +1284,8 @@ uses io:
     if i <= head:
         return false
     let op = ir.op(i)
+    if op == ir.TEXT && image_text:
+        return true
     if op == ir.NEW || op == ir.SLICE_COPY || members.literal(i) || op == ir.TEXT_WINDOW ||
        op == ir.STRING_COPY && owned_text(i, depth):
         return true
@@ -1299,8 +1308,15 @@ uses io:
        !stack.targeted(i - 1) && !stack.targeted(i):
         let owner = ir.arg(i - 2)
         return owner < 0 || owner > 0 && incoming(head, owner, depth, false)
+    if op == ir.SETFIELD:
+        return vacated(head, i, depth)
     if op == ir.COPY && !stack.targeted(i):
         return fresh(head, i - 1, depth + 1)
+    if op == ir.LOCAL && ir.aux(i) == ir.COPIED_MAIL:
+        return !stack.targeted(i)
+    if members.waiting(i) && !stack.targeted(i):
+        let origin = waited(head, i)
+        return origin > head && fresh(head, origin, depth + 1)
     if op == ir.LOCAL:
         if i + 1 < ir.pc() && ir.op(i + 1) == ir.RECORD &&
            returned_buffer(head, ir.arg(i), depth, true):
@@ -1308,6 +1324,8 @@ uses io:
         return source(head, i, depth)
     if op == ir.CALL || op == ir.DYNAMIC:
         return factory(i, depth + 1)
+    if op == ir.FIELD && members.waiting(i - 1):
+        return fresh_part(head, i, depth + 1)
     if op == ir.FIELD:
         return propagated(head, i, depth)
     if op != ir.RECORD:
@@ -1329,6 +1347,51 @@ uses io:
         field += 1
     return true
 
+// A field that moved out of a record. The record belongs to this function and
+// has lost the field, so that its own release cannot reach the value.
+func vacated(head: Int, last: Int, depth: Int) -> Bool
+uses io:
+    var i = last
+    let owner = ir.arg(last - 2)
+    while i > head + 3 && ir.op(i) == ir.SETFIELD && ir.op(i - 1) == ir.IMM &&
+       ir.arg(i - 1) == 0 && ir.op(i - 2) == ir.LOCAL && ir.aux(i - 2) == ir.HANDOFF &&
+       ir.arg(i - 2) == owner:
+        if stack.targeted(i) || stack.targeted(i - 1) || stack.targeted(i - 2):
+            return false
+        i -= 3
+    if i == last || stack.targeted(i):
+        return false
+    if ir.op(i) == ir.COPY:
+        i -= 1
+    if ir.op(i) != ir.FIELD || ir.op(i - 1) != ir.LOCAL || ir.arg(i - 1) != owner:
+        return false
+    if owner > 0:
+        return incoming(head, owner, depth + 1, false)
+    return source(head, i - 1, depth + 1)
+
+// The end of the value that a waiting operand names, or the head.
+func waited(head: Int, i: Int) -> Int:
+    var saved = i - 1
+    while saved > head && !(ir.op(saved) == ir.SAVE && ir.arg(saved) == ir.arg(i)):
+        saved -= 1
+    if saved <= head || stack.targeted(saved):
+        return head
+    return saved - 1
+
+// A field taken out of an unnamed record, with all its descriptors.
+func fresh_part(head: Int, i: Int, depth: Int) -> Bool
+uses io:
+    let origin = waited(head, i - 1)
+    if origin <= head || stack.targeted(i):
+        return false
+    var words = 1
+    if ir.aux(i) > 1:
+        words = ir.aux(i)
+    for word in 0..<words:
+        if !fresh_word(head, origin, ir.arg(i) + word, depth + 1):
+            return false
+    return true
+
 // One descriptor of a waiting record operand. The other fields may be
 // program text or loans without hiding a fresh one from the unwind.
 func fresh_word(head: Int, last: Int, word: Int, depth: Int) -> Bool
@@ -1338,9 +1401,19 @@ uses io:
         return false
     if ir.op(at) == ir.COPY && !stack.targeted(at):
         return fresh_word(head, at - 1, word, depth + 1)
-    if ir.op(at) == ir.LOCAL && ir.aux(at) == ir.PENDING && ir.op(at - 1) == ir.SAVE &&
-       ir.arg(at - 1) == ir.arg(at) && !stack.targeted(at):
-        return fresh_word(head, at - 2, word, depth + 1)
+    if members.waiting(at) && !stack.targeted(at):
+        return fresh_word(head, waited(head, at), word, depth + 1)
+    if ir.op(at) == ir.FIELD && members.waiting(at - 1) && !stack.targeted(at):
+        return fresh_word(head, waited(head, at - 1), ir.arg(at) + word, depth + 1)
+    if (ir.op(at) == ir.CALL || ir.op(at) == ir.DYNAMIC) && sym.record(sym.typ(ir.arg(at))) &&
+       sym.kind(sym.typ(ir.arg(at)) - 32) == sym.OUTCOME:
+        // Either payload of an outcome can be private without the other.
+        var column = 1
+        if word >= sym.offset(sym.typ(ir.arg(at)) - 32, 2):
+            column = 2
+        return payload(at, column, depth + 1)
+    if ir.op(at) == ir.LOCAL && ir.aux(at) == ir.COPIED_MAIL:
+        return !stack.targeted(at)
     if ir.op(at) != ir.RECORD:
         return fresh(head, at, depth + 1)
     let id = ir.aux(at)
@@ -1351,6 +1424,8 @@ uses io:
         let part_word = word - sym.offset(id, field)
         if part_word == 0 && !sym.record(ty) ||
            sym.record(ty) && part_word >= 0 && part_word < sym.returned(ty):
+            if members.leaves(ty, 0) == 0:
+                return true
             let from = input(at, base, field, head)
             if zero_value(from, ty):
                 return true
@@ -1415,16 +1490,16 @@ uses io:
     if sym.mode(id, param) != 2:
         return false
     let key = sym.key(id, param)
-    if forwarding[key] != 0:
-        return forwarding[key] == 2u8
-    forwarding[key] = 1u8
+    if column.read(forwarding, key) != 0:
+        return column.read(forwarding, key) == 2
+    column.write(forwarding, key, 1)
     let head = sym.value(id)
     if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
         return false
     let slot = (sym.parameter_base(id) - param) * 8
     if !uses_only(head, end(head), slot, depth + 1):
         return false
-    forwarding[key] = 2u8
+    column.write(forwarding, key, 2)
     return true
 
 // Every owning field must either be freshly created or come from a
@@ -1495,6 +1570,11 @@ uses io:
         n += 1
     return -1
 
+// A part without storage of its own, like a raw pointer or a plain array.
+func plain(ty: Int) -> Bool
+uses io:
+    return views.detached(ty) || members.leaves(ty, 0) == 0
+
 func independent(ty: Int, i: Int, limit: Int) -> Bool
 uses io:
     if ty < 32 || i + 1 >= limit:
@@ -1505,7 +1585,7 @@ uses io:
         field = part(field, ir.arg(at))
         if field == -1:
             return false
-        if views.plain_result(field) || !captures && sym.callable(field):
+        if plain(field) || !captures && sym.callable(field):
             return ir.aux(at) == 0 || sym.record(field)
         if ir.aux(at) == 0:
             return false
@@ -1517,17 +1597,20 @@ uses io:
         let op = ir.op(at)
         if op == ir.SETFIELD && stack.height(at) == base + 1:
             let target = part(field, ir.arg(at))
-            return target != -1 && views.plain_result(target)
-        if op == ir.IMM || op == ir.WIDE || op == ir.LOCAL || op == ir.REF:
+            return target != -1 && plain(target)
+        if op == ir.IMM || op == ir.WIDE || op == ir.LOCAL || op == ir.REF ||
+           op == ir.GLOBAL || op == ir.ARRAY:
             at += 1
             continue
         if stack.height(at) == base || op == ir.CALL &&
-           stack.height(at) - ir.aux(at) < base || op == ir.DYNAMIC:
+           stack.height(at) - ir.aux(at) < base || op == ir.DYNAMIC ||
+           op == ir.RECORD && stack.height(at) - sym.size(ir.aux(at)) < base:
             return false
         if op != ir.FIELD && op != ir.CAST && op != ir.NEG && op != ir.BINARY && op != ir.CALL &&
-           op != ir.LENGTH && op != ir.DEREF:
+           op != ir.LENGTH && op != ir.DEREF && op != ir.RECORD && op != ir.COPY &&
+           op != ir.INDEX && op != ir.SAVE:
             return false
-        if op == ir.BINARY && stack.height(at) < base + 2:
+        if (op == ir.BINARY || op == ir.INDEX) && stack.height(at) < base + 2:
             return false
         at += 1
     return false
@@ -1576,7 +1659,58 @@ uses io:
                !passed(i, limit, depth)):
                 return false
         i += 1
-    return initialized
+    return initialized && !overtaken(head, limit, offset, ty)
+
+// Whether a local name of a field is still in use after the record gets a
+// new value for it. The old value must then outlive the assignment. For a
+// String the loans refuse such a program, as long as the release is there.
+func overtaken(head: Int, limit: Int, offset: Int, ty: Int) -> Bool
+uses io:
+    for i in head + 1..<limit - 2:
+        if ir.op(i) != ir.LOCAL || ir.arg(i) != offset || ir.op(i + 1) != ir.FIELD:
+            continue
+        var at = i + 1
+        var field = ty
+        while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
+            field = part(field, ir.arg(at))
+            at += 1
+        if at >= limit || ir.op(at) != ir.SAVE || stack.targeted(at) || field == 3:
+            continue
+        for k in head + 1..<limit:
+            if ir.op(k) == ir.LOCAL && ir.arg(k) == offset && k != i:
+                let site = rewritten(k, limit)
+                if site != 0 && in_use(head, limit, at, site):
+                    return true
+    return false
+
+// The instruction that can replace a field of the record loaded here.
+func rewritten(i: Int, limit: Int) -> Int:
+    if members.site(i + 2):
+        if ir.arg(i + 2) & ~members.OMIT == members.REPLACE:
+            return i + 2
+        return 0
+    let base = stack.height(i + 1)
+    let k = -placement.terminal(i, limit, base)
+    if k <= i || ir.op(k) != ir.CALL:
+        return 0
+    let id = ir.arg(k)
+    let param = base - 1 + ir.aux(k) - stack.height(k)
+    if param >= 0 && param < sym.size(id) && sym.mode(id, param) != 2:
+        return 0
+    return k
+
+// Can a read of the slot saved here follow this site?
+func in_use(head: Int, limit: Int, saved: Int, site: Int) -> Bool:
+    let slot = ir.arg(saved)
+    var from = limit
+    for k in site + 1..<limit:
+        if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= site && ir.arg(k) < from:
+            from = ir.arg(k)
+    for k in head + 1..<limit:
+        if ir.arg(k) == slot && (ir.op(k) == ir.LOCAL || ir.op(k) == ir.REF) &&
+           (k > site && saved < site || k >= from && (saved < from || saved > k)):
+            return true
+    return false
 
 // Prove the inverse edge as well. Every call of a mutator must supply a
 // private, non-aliased binding. Reject recursion and unknown callers.
@@ -1721,7 +1855,7 @@ uses io:
         let op = ir.op(i)
         if op == ir.ENTER:
             head = i
-        if op == ir.THREAD || op == ir.C_ENTRY || op == ir.FUNCTION:
+        if op == ir.THREAD || op == ir.C_ENTRY:
             return false
         if ir.arg(i) == cell && op == ir.ARRAY && (ir.op(i + 1) != ir.COLLECTION ||
            ir.arg(i + 1) & ~members.OMIT != members.TEXT_REPLACE):
@@ -1739,14 +1873,8 @@ uses io:
             if ir.op(i - 4) != ir.TEXT && !fresh(head, i - 4, 0):
                 return false
         if ir.arg(i) == cell && op == ir.GLOBAL:
-            let at = placement.terminal(i, end(head), stack.height(i) + 1)
-            if at <= 0 || ir.op(at) == ir.RECORD:
+            if !brief_text(head, i):
                 return false
-            var k = i + 1
-            while k < at:
-                if ir.op(k) == ir.CALL || ir.op(k) == ir.DYNAMIC:
-                    return false
-                k += 1
         i += 1
     return true
 
@@ -1759,44 +1887,57 @@ func value_start(head: Int, last: Int) -> Int:
     return i
 
 func text_call(i: Int) -> Bool:
-    return (ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC) && views.textual(sym.typ(ir.arg(i)), 0)
+    return (ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC) && views.lendable(sym.typ(ir.arg(i)))
 
-// Whether a call in this value can return text with another owner.
-func foreign(head: Int, last: Int, depth: Int) -> Bool
+func lends(id: Int, slices: Bool) -> Bool:
+    return sym.lends_text(id) || slices && sym.lends_slice(id)
+
+// A local gave this value away and cleared its guard. The guard itself can be
+// zero because of the producer, so ask the producers of the local instead.
+func disarmed(last: Int) -> Bool:
+    var i = last
+    while ir.op(i) == ir.COPY:
+        i -= 1
+    return ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 2) == ir.LOCAL
+
+// Whether a call in this value can return text with another owner. A record
+// can also hold a slice of an argument.
+func foreign(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
 uses io:
-    if depth > 8 || last <= head || ir.op(last) == ir.TEXT || fresh(head, last, 0):
+    if depth > 8 || last <= head || ir.op(last) == ir.TEXT ||
+       !disarmed(last) && fresh(head, last, 0):
         return false
     var i = value_start(head, last)
     while i <= last:
         if text_call(i):
-            if ir.op(i) == ir.CALL && sym.lends_text(ir.arg(i)):
+            if ir.op(i) == ir.CALL && lends(ir.arg(i), slices):
                 return true
-            if ir.op(i) == ir.DYNAMIC && !factory(i, 0) && lending_target(ir.arg(i)):
+            if ir.op(i) == ir.DYNAMIC && !factory(i, 0) && lending_target(ir.arg(i), slices):
                 return true
         if ir.op(i) == ir.LOCAL && ir.arg(i) < 0:
             var saved = i - 1
             while saved > head:
                 if ir.op(saved) == ir.SAVE && ir.arg(saved) == ir.arg(i) &&
-                   foreign(head, saved - 1, depth + 1):
+                   foreign(head, saved - 1, slices, depth + 1):
                     return true
                 saved -= 1
         i += 1
     return false
 
-func lending_target(id: Int) -> Bool:
+func lending_target(id: Int, slices: Bool) -> Bool:
     var at = 0
     while at < ir.pc():
-        if ir.op(at) == ir.FUNCTION && sym.same_abi(id, ir.arg(at)) && sym.lends_text(ir.arg(at)):
+        if ir.op(at) == ir.FUNCTION && sym.same_abi(id, ir.arg(at)) && lends(ir.arg(at), slices):
             return true
         at += 1
     return false
 
-func forwards(head: Int) -> Bool
+func forwards(head: Int, slices: Bool) -> Bool
 uses io:
     var i = head + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         if ir.op(i) == ir.RET && ir.aux(i) > head && ir.aux(i) <= i &&
-           foreign(head, ir.aux(i) - 1, 0):
+           foreign(head, ir.aux(i) - 1, slices, 0):
             return true
         i += 1
     return false
@@ -1808,7 +1949,7 @@ uses io:
     var needed = false
     var i = 0
     while i < ir.pc():
-        if ir.op(i) == ir.IMM && (ir.aux(i) == ir.ADOPT || ir.aux(i) == ir.REQUIRE_TEXT):
+        if ir.op(i) == ir.IMM && ir.aux(i) >= ir.ADOPT && ir.aux(i) <= ir.LENDING:
             needed = true
             break
         i += 1
@@ -1826,8 +1967,11 @@ uses io:
         while i < ir.pc():
             if ir.op(i) == ir.ENTER:
                 let id = ir.aux(i)
-                if views.textual(sym.typ(id), 0) && !sym.lends_text(id) && forwards(i):
+                if views.textual(sym.typ(id), 0) && !sym.lends_text(id) && forwards(i, false):
                     sym.lend_text(id)
+                    changed = true
+                if sym.record(sym.typ(id)) && !sym.lends_slice(id) && forwards(i, true):
+                    sym.lend_slice(id)
                     changed = true
             i += 1
     var head = 0
@@ -1836,7 +1980,7 @@ uses io:
         if ir.op(i) == ir.ENTER:
             head = i
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.REQUIRE_TEXT:
-            if foreign(head, i - 1, 0):
+            if foreign(head, i - 1, false, 0):
                 return lex.ownership(ir.arg(i),
                     "the String can belong to an argument of the call; use .copy()")
             stack.remove(i, i + 2)
@@ -1848,14 +1992,17 @@ uses io:
                     last -= 1
                 last -= 2
             ir.detail(i, 2)
-            if foreign(head, last, 0):
+            if foreign(head, last, true, 0):
                 ir.patch(i, 0)
+        else if ir.op(i) == ir.IMM && ir.aux(i) == ir.LENDING:
+            ir.detail(i, 2)
+            var live = 1
+            if lends(ir.arg(i), true):
+                live = 0
+            ir.patch(i, live)
         i += 1
     // The later passes know more places that install a value.
-    for id in 0..<65536:
-        results[id] = 0u8
-        indirect[id] = 0u8
-    return i
+    return forget()
 
 pub func plan() -> Int
 uses io:
@@ -1865,7 +2012,10 @@ uses io:
             captures = true
             break
         pc += 1
+    forwarding = column.reserve(524288)
+    epochs = column.reserve(132096)
     adoptions()
+    global_owners()
     if roots.needs_proof():
         var site0 = 0
         while site0 < ir.pc():
@@ -1883,6 +2033,7 @@ uses io:
     if !members.requested():
         return 0
     installations()
+    notes = column.reserve(ir.pc() + 2)
     // A window can be confined even if a borrower returns an aggregate.
     // Publish a result proof only for direct calls whose every exit has
     // independently owned leaves. Then place the remaining descriptors.
@@ -1910,6 +2061,9 @@ uses io:
         var aliases = false
         var i = head + 1
         while i < limit:
+            if ir.op(i) != ir.COLLECTION && ir.op(i) != ir.STRING_COPY:
+                i += 1
+                continue
             if strings.concat(i):
                 operands(head, i)
             else if ir.op(i) == ir.STRING_COPY && ir.arg(i) == 14:
@@ -1921,6 +2075,7 @@ uses io:
             else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.RESULT:
                 if i < head + 6 || !factory(i - 5, 0):
                     stack.remove(i - 1, i + 2)
+                    column.write(notes, i, LOST)
                 else:
                     ir.patch(i, members.LEAVE)
             else if members.site(i) &&
@@ -1951,8 +2106,8 @@ uses io:
                 if members.local_site(i):
                     offset = ir.arg(i - 1)
                 let key = 131072 + offset / 8
-                if epochs[key] != epoch:
-                    epochs[key] = epoch
+                if column.read(epochs, key) != epoch:
+                    column.write(epochs, key, epoch)
                     allowed[key] = 0u8
                     if members.local_site(i):
                         if offset < 0 || incoming(head, offset, 0, false):
@@ -1993,7 +2148,7 @@ uses io:
         while i + 3 < limit:
             if ir.op(i) == ir.LOCAL && ir.share_site(i + 2) && snapshot(head, limit, i, 0):
                 let record_key = 131072 + ir.arg(i) / 8
-                if epochs[record_key] == epoch && allowed[record_key] == 1u8:
+                if column.read(epochs, record_key) == epoch && allowed[record_key] == 1u8:
                     let slot = ir.arg(i + 3)
                     var k = i + 4
                     while k + 2 < limit:
@@ -2003,8 +2158,12 @@ uses io:
                         k += 1
             i += 1
         head = limit
+    find_holders()
     var pos = 0
     while pos < ir.pc():
+        if ir.op(pos) != 0 && ir.op(pos) != ir.COLLECTION:
+            pos += 1
+            continue
         if ir.share_site(pos) && ir.arg(pos) == ir.RETAIN:
             ir.retain(pos)
         else if members.local_site(pos) || ir.op(pos) == ir.COLLECTION &&
@@ -2012,6 +2171,7 @@ uses io:
             if ir.arg(pos) & members.OMIT != 0:
                 stack.remove(pos - 1, pos + 2)
             else if ir.arg(pos) == members.TEXT_REPLACE:
+                writeback.kept_release(pos)
                 ir.patch(pos, ir.RETIRE_TEXT)
             else if ir.arg(pos) != ir.PRIVATE_RELEASE:
                 ir.patch(pos, members.LEAVE)
@@ -2021,6 +2181,8 @@ uses io:
             else if ir.arg(pos) == members.CALLBACK_ERROR:
                 ir.patch(pos, members.ENVIRONMENT)
             else:
+                writeback.kept_release(pos)
                 ir.patch(pos, members.LEAVE)
         pos += 1
+    writeback.settle_loans()
     return epoch

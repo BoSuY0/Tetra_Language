@@ -1,4 +1,4 @@
-// Linux x86 island operations share fatal exits. Emit only the messages a
+// Linux x86 island and slice checks share fatal exits. Emit only the messages a
 // program can reach, and keep the actual shutdown (including telemetry)
 // on the same path as the other status-70 failures.
 module codegen.island_faults
@@ -12,6 +12,7 @@ import runtime.host as host
 var new_pc: Int
 var make_pc: Int
 var exhausted_pc: Int
+var view_pc: Int
 
 pub func invalid_new() -> Int:
     return new_pc
@@ -21,6 +22,23 @@ pub func invalid_make() -> Int:
 
 pub func exhausted() -> Int:
     return exhausted_pc
+
+// A slice check cannot prove memory of the system or of C. Say so, and name
+// the view that the programmer can vouch for.
+pub func views(fail: Int) -> Int
+uses io:
+    view_pc = fail
+    if !host.standalone_linux() && !(host.i386() && !host.object() && !host.relocatable()):
+        return fail
+    var view = false
+    for i in 0..<ir.pc():
+        view = view || ir.op(i) == ir.RAW_SLICE && ir.checked_view(ir.aux(i))
+    if view:
+        view_pc = report("tetra: slice range is not in Tetra memory; use pointer.slice(n)\n", fail)
+    return view_pc
+
+pub func foreign_view() -> Int:
+    return view_pc
 
 pub func report(message: borrow String, fail: Int) -> Int:
     let start = bin.pos()

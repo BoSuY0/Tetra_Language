@@ -54,6 +54,13 @@ pub func move(reg: Int, n: Int) -> Int:
     bin.byte0(0xb8 + reg)
     return bin.word(n)
 
+// Multiply a register by the width of an element.
+pub func scale(reg: Int, width: Int) -> Int:
+    if width < 128:
+        return bin.triple(0x6b, 0xc0 + reg * 9, width)
+    bin.pair(0x69, 0xc0 + reg * 9)
+    return bin.word(width)
+
 pub func copy(words: Int) -> Int:
     move(1, words * 2)
     return bin.pair(0xf3, 0xa5)

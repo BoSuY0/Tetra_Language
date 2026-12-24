@@ -6,6 +6,7 @@ import frontend.lexer as lex
 import ir.cleanup as cleanup
 import ir.code as ir
 import lib.core.wire as wire
+import runtime.column as column
 import runtime.output as bin
 import runtime.diagnostic as diagnostic
 import runtime.host as host
@@ -18,6 +19,7 @@ import sema.resources as leases
 import sema.signature as sig
 import sema.symbols as sym
 import sema.variants as variants
+import sema.writeback as writeback
 
 const INPUT: Int = 2
 const LOCAL: Int = 4
@@ -45,6 +47,7 @@ const PAUSED: Int = 65536
 const LOCAL_LOAN: Int = 131072
 const FLAGS: Int = 16383 | LENT | PAUSED | LOCAL_LOAN
 const INPUT_SHIFT: Int = 18
+const NODES: Int = 131071
 var sources: Int
 var producer: Int
 // The low bits describe the result. The high bits are a stack mark
@@ -58,18 +61,22 @@ var result_count: Int
 var result_inputs: [4096]u16
 
 pub func mark() -> u64:
-    return producer as u64 << 32 | sources as u64
+    return carried as u64 << 49 | producer as u64 << 32 | sources as u64
 
 func state(value: Int) -> Int:
     sources = value
     return sources
 
 pub func restore(value: u64) -> Int:
-    producer = (value >> 32) as Int
+    producer = (value >> 32) as Int & NODES
+    carried = list(value)
     return state(value as Int)
 
 pub func borrow() -> Int:
     return state(sources | loans.BORROWED)
+
+pub func unborrow() -> Int:
+    return state(sources & ~loans.BORROWED)
 
 // A window retains its source region. An explicit reborrow of a value
 // or an inout parameter establishes a new loan in the callee's frame.
@@ -97,7 +104,9 @@ pub func taken() -> Bool:
     return sources & TAKEN != 0
 
 pub func extract(ty: Int) -> Int:
+    let loans0 = carried
     restore(0)
+    carried = loans0
     if ty == 3:
         return text_copy()
     if sym.callable(ty):
@@ -153,9 +162,28 @@ pub func text_field() -> Int:
 
 // Remember a function that may return the String of one of its inputs.
 pub func lending(ty: Int) -> Int:
+    let id = sym.current()
+    if sym.record(ty) && sym.carries_view(ty, 0) && !sym.borrowed_result(id):
+        for i in 0..<sources >> INPUT_SHIFT:
+            for k in 0..<sym.size(id):
+                if sym.mode(id, k) != 3 && sym.derived(inputs[i], 65537 + k):
+                    sym.lend_slice(id)
     if !textual(ty, 0) || private_text():
         return 0
-    return sym.lend_text(sym.current())
+    return sym.lend_text(id)
+
+// A call that returns such a type can hand out storage of an argument.
+pub func lendable(ty: Int) -> Bool:
+    return textual(ty, 0) || sym.record(ty) && sym.carries_view(ty, 0)
+
+// A record result shows in the ownership pass whether it has such storage. An
+// outcome does so only if its payloads are records or text themselves.
+pub func returns_record(ty: Int) -> Bool:
+    if sym.slice(ty) || sym.callable(ty) || ty == 19:
+        return false
+    if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
+        return returns_record(sym.argtype(ty - 32, 1)) && returns_record(sym.argtype(ty - 32, 2))
+    return true
 
 // Whether an argument has no owner outside of the call.
 pub func ownerless(before: u64) -> Bool:
@@ -220,6 +248,7 @@ pub func payload(first: Int, parent: Int) -> Int:
     return parent
 
 pub func text_window(before: u64) -> Int:
+    carried = list(before)
     return state((sources & ~LITERAL) | (before as Int & LITERAL))
 
 pub func allocation() -> Int:
@@ -267,7 +296,7 @@ pub func sole_text(id: Int) -> Bool:
         return false
     return !parameter(id) && sym.source_flags(id) & ALIASED_TEXT == 0
 
-func callable(ty: Int, depth: Int) -> Bool:
+pub func callable(ty: Int, depth: Int) -> Bool:
     if sym.callable(ty) || depth > 32:
         return true
     if sym.record(ty):
@@ -287,6 +316,18 @@ pub func callbacks_only(ty: Int) -> Bool:
 pub func plain_result(ty: Int) -> Bool:
     return sym.scalar(ty) && ty != 3 || sym.record(ty) && !sym.carries_view(ty, 0) &&
         !contains(ty, 0) && !callable(ty, 0)
+
+// Whether a value of this type names no storage at all. The rules of the
+// language count an array as a view, but its words are a copy.
+pub func detached(ty: Int) -> Bool:
+    if !sym.record(ty):
+        return plain_result(ty)
+    if sym.fixed(ty):
+        return detached(sym.argtype(ty - 32, 0))
+    for i in 0..<sym.size(ty - 32):
+        if !detached(sym.argtype(ty - 32, i)):
+            return false
+    return true
 
 pub func closure() -> Int:
     return state(sources | CAPTURED)
@@ -324,10 +365,12 @@ pub func snapshot() -> Int:
         producer = environments.MUTABLE
     return state(sources | SNAPSHOT)
 
-pub func enter(id: Int) -> Int:
+pub func enter(id: Int) -> Int
+uses io:
     moved = 0
     return_parameter = 0
     result_count = 0
+    open_loans(id)
     var i: Int = 0
     while i < sym.size(id):
         let ty = sym.argtype(id, i)
@@ -347,6 +390,7 @@ pub func enter(id: Int) -> Int:
 
 pub func read(id: Int) -> Int
 uses io:
+    lend(id, lex.at() - 1)
     let ty = sym.typ(id)
     if sym.ordinal(id) != 0:
         sources = sources | loans.BORROWED | GLOBAL
@@ -383,7 +427,8 @@ pub func argument() -> u64:
 
 pub func combine(before: u64) -> Int
 uses io:
-    producer = environments.join(producer, (before >> 32) as Int)
+    producer = environments.join(producer, (before >> 32) as Int & NODES)
+    join_loans(list(before))
     // Moving an owned field or match arm resets the input stack. Restore
     // the earlier dependencies after the move, including any borrowed arm.
     if sources >> INPUT_SHIFT < before as Int >> INPUT_SHIFT:
@@ -416,6 +461,17 @@ uses io:
             else:
                 producer = environments.join(producer, id)
     return sources
+
+// A method result owes its receiver no more than the result of a plain call
+// owes an argument. Loans that the callee hands out stay.
+pub func parted(before: u64, id: Int) -> Int
+uses io:
+    if sym.borrowed_result(id) || callable(sym.typ(id), 0):
+        return 0
+    let given = carried
+    restore(before)
+    carried = given
+    return 0
 
 // A direct call forwarding its sole fresh argument can preserve the
 // caller's ownership. There must be no other expression, capture or
@@ -611,6 +667,7 @@ uses io:
     if sym.view(id) != 0 || sym.origin(id) != 0:
         return 0
     places.complete(id, name)
+    moved_out(id, 0)
     restore(0)
     if places.payload_base(id) != 0:
         extract(ty)
@@ -776,8 +833,9 @@ uses io:
     if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
         sym.track_source(id, ALIASED_TEXT)
     if sources & CALLABLES != 0 && callable(ty, 0):
-        if sym.callable(ty) && !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
-           sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0:
+        if !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
+           sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0 &&
+           (sym.callable(ty) || sym.record(ty) && second_owner()):
             environments.require_copy(producer, site, id <= 65536)
         if id > 65536 && sym.inout_binding(id) && sources & CALLBACK_INPUT != 0 &&
            !same_receiver(id):
@@ -785,6 +843,8 @@ uses io:
         if id > 65536:
             sym.track_producer(id, producer)
             sym.track_source(id, sources & CALLABLES)
+            if sources & ENVIRONMENT != 0:
+                carry(id)
         else if sources & CALLBACK_INPUT != 0:
             let local = sym.local_id(lex.at() - 1)
             if local > 65536 && local <= 65536 + sym.size(sym.current()) &&

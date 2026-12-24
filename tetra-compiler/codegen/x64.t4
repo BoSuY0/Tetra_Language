@@ -263,6 +263,8 @@ uses io:
         bin.triple(0x48, 0x8b, 0)
     else:
         fast.guard(ty, mode >= 0, bounds)
+    if sym.inline_items(ty):
+        return element(store, sym.stride(ty))
     if ty >= 700000:
         let width = sym.stride(ty)
         if width == 2:
@@ -309,6 +311,26 @@ uses io:
     else:
         bin.triple(0xf, 0xb6, 0x4)
         bin.byte0(0x8)
+    return bin.byte0(0x50)
+
+// rax: elements; rcx: index; rdx: record to store. A store overwrites the
+// element in place and marks it as set. A read needs a set element.
+func element(store: Bool, width: Int) -> Int:
+    addressing.multiply(1, width)
+    if store:
+        bin.triple(0x48, 0x89, 0xd6)
+        bin.triple(0x48, 0x8d, 0x7c)
+        bin.pair(8, 8) // lea rdi, [rax + rcx + 8]
+        bin.triple(0x48, 0xc7, 4)
+        bin.byte0(8)
+        bin.word(1)
+        return copy_words(width / 8 - 1)
+    bin.triple(0x48, 0x83, 0x3c)
+    bin.pair(8, 0)
+    bin.pair(0xf, 0x84)
+    links.relative(bounds)
+    bin.triple(0x48, 0x8d, 0x44)
+    bin.pair(8, 8) // lea rax, [rax + rcx + 8]
     return bin.byte0(0x50)
 
 func buffer_header(offset: Int, length: Int, bytes: Int) -> Int:
@@ -1401,6 +1423,7 @@ uses io:
         bin.byte0(0xe9)
         links.relative(exit_at)
     island_faults.emit(bounds)
+    island_faults.views(memory_fail)
     scalar_fail = scalar_failure(scalar.diagnostic(), scalar.required(), object_output)
     exhausted_fail = scalar_failure(scalar.mismatch(), scalar.exhausted(), object_output)
     fault.emit()

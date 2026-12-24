@@ -1,0 +1,546 @@
+// Write a new body for every function that needs hidden cells. The old body
+// disappears, so no other function moves.
+module opt.aggregates
+
+var argument_base: Int
+var counting: Bool
+var set_names: [16384]Int
+var set_births: [16384]Int
+var set_looped: [16384]u8
+var known_words: Int
+var paused: Bool
+
+pub func hold() -> Int
+uses io:
+    if kept_count > 0:
+        lives = column.wide(ir.pc() + 2)
+        moved = column.reserve(ir.pc() + 2)
+        moved_from = column.reserve(1048577)
+    for n in 0..<kept_count:
+        let head = column.read(kept_heads, n)
+        if ir.pc() < 900000 && trace(head):
+            rebuild(head)
+    lives = column.release(lives)
+    moved = column.release(moved)
+    moved_from = column.release(moved_from)
+    join_at = column.release(join_at)
+    born_set = column.release(born_set)
+    region = column.release(region)
+    region_epoch = column.release(region_epoch)
+    gathered = column.release(gathered)
+    roster = column.release(roster)
+    result_flags = column.release(result_flags)
+    result_params = column.release(result_params)
+    slot_flag = column.release(slot_flag)
+    slot_epoch = column.release(slot_epoch)
+    slot_set = column.release(slot_set)
+    slot_type = column.release(slot_type)
+    slot_kind = column.release(slot_kind)
+    slot_state = column.release(slot_state)
+    slot_bit = column.release(slot_bit)
+    changed_at = column.release(changed_at)
+    traced_at = column.release(traced_at)
+    captured_flags = column.release(captured_flags)
+    entry_flags = column.release(entry_flags)
+    entry_params = column.release(entry_params)
+    notes = column.release(notes)
+    left_pc = column.release(left_pc)
+    left_slot = column.release(left_slot)
+    kept_heads = column.release(kept_heads)
+    address_taken = column.release(address_taken)
+    call_sites = column.release(call_sites)
+    left_count = 0
+    let rebuilt = kept_count
+    kept_count = 0
+    return rebuilt
+
+// Cells for one set: one for every name and one for the value in between.
+func assign_cells() -> Bool
+uses io:
+    cell_words = 0
+    spare_words = 0
+    for s in 1..<sets + 1:
+        set_cells[s] = 0
+        set_cell[s] = 0
+        set_names[s] = 0
+        set_births[s] = 0
+        set_looped[s] = 0u8
+    var any = false
+    for s in 1..<sets + 1:
+        if root(s) == s && helped(s) && manageable(s):
+            set_cells[s] = 1
+            any = true
+    if !any:
+        return false
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        let r = managed(holder(key))
+        if r != 0 && names_of(key) & OBJECT != 0:
+            set_names[r] += 1
+    for n in 0..<frame_count:
+        let r = managed(frame_set[n])
+        if r != 0 && words_of(frame_type[n]):
+            set_names[r] += word_count
+    count_births()
+    for s in 1..<sets + 1:
+        if set_cells[s] != 0:
+            var wanted = set_births[s]
+            if set_looped[s] != 0u8:
+                wanted = max_of(wanted, set_names[s])
+            if wanted > CELLS:
+                wanted = CELLS
+                set_looped[s] = 1u8
+            set_cells[s] = max_of(wanted, 1)
+            set_cell[s] = cell_words
+            cell_words += set_cells[s]
+    return cell_words < 4096
+
+// How many values can wait in the cells of a set, and whether they repeat.
+func count_births() -> Int
+uses io:
+    counting = true
+    flow_once()
+    counting = false
+    for p in 0..<sym.size(subject):
+        let key = place_key(parameter_slot(subject, p))
+        if column.read(slot_epoch, key) == visit && managed(holder(key)) != 0 &&
+           words_of(column.read(slot_type, key)):
+            let owned = managed(holder(key))
+            set_births[owned] += word_count
+    return top
+
+func count_birth(i: Int, s: Int, ty: Int) -> Int
+uses io:
+    let r = managed(s)
+    if r == 0 || !words_of(ty):
+        return 0
+    set_births[r] += word_count
+    var j = i
+    while j < subject_limit:
+        if ir.op(j) >= ir.JUMP && ir.op(j) <= ir.TRUE && ir.arg(j) <= i:
+            set_looped[r] = 1u8
+            return r
+        j += 1
+    return r
+
+// The releases that are still in the code must not share a value with a cell.
+func manageable(r: Int) -> Bool
+uses io:
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        if holder(key) != 0 && root(holder(key)) == r && in_charge(key):
+            return false
+    return true
+
+func managed(s: Int) -> Int:
+    if s == 0:
+        return 0
+    let r = root(s)
+    if set_cells[r] == 0:
+        return 0
+    return r
+
+func number_slots() -> Int
+uses io:
+    var bits = 0
+    for n in 0..<slot_count:
+        let key = place_key(slots_used[n])
+        column.write(slot_bit, key, 0)
+        if managed(holder(key)) != 0 && bits < 62:
+            bits += 1
+            column.write(slot_bit, key, bits)
+    return bits
+
+func measure_lives() -> Int
+uses io:
+    for i in subject_head..<subject_limit + 1:
+        column.store(lives, i, 0i64)
+    var again = true
+    while again:
+        again = false
+        var i = subject_limit - 1
+        while i > subject_head:
+            let op = ir.op(i)
+            var mask = 0i64
+            if op != ir.RET && op != ir.JUMP:
+                mask = column.load(lives, i + 1)
+            if op >= ir.JUMP && op <= ir.TRUE:
+                mask = mask | column.load(lives, ir.arg(i))
+            if (op == ir.SAVE || op == ir.LOCAL || op == ir.REF || op == ir.INC) &&
+               column.read(slot_epoch, place_key(ir.arg(i))) == visit:
+                let bit = column.read(slot_bit, place_key(ir.arg(i)))
+                if bit != 0:
+                    let one = 1i64 << (bit - 1)
+                    if op == ir.SAVE:
+                        mask = mask & (mask ^ one)
+                    else:
+                        mask = mask | one
+            if mask != column.load(lives, i):
+                column.store(lives, i, mask)
+                again = true
+            i -= 1
+    return subject_limit
+
+func rebuild(head: Int) -> Int
+uses io:
+    if !assign_cells():
+        return 0
+    number_slots()
+    measure_lives()
+    base_frame = ir.arg(head)
+    filled = 0
+    let first = ir.pc()
+    copy_step(head)
+    for n in 0..<cell_words:
+        put(ir.IMM, 0, 0)
+        put(ir.SAVE, -(base_frame + (n + 1) * 8), 0)
+    own_parameters()
+    var reached = true
+    top = 0
+    var i = head + 1
+    while i < subject_limit:
+        if stack.targeted(i):
+            arrive(i, reached)
+            reached = true
+        else if !reached:
+            top = 0
+            while top < stack.height(i):
+                push(0, 0, 0)
+        filled = stack.height(i)
+        column.write(moved, i, ir.pc())
+        if stack.targeted(i):
+            stack.mark_target(ir.pc())
+        let n = release_length(i)
+        if n != 0:
+            for k in i..<i + n:
+                column.write(moved, k, ir.pc())
+                copy_step(k)
+            i += n
+            continue
+        let op = ir.op(i)
+        // A guard can skip its release. The sweep belongs before the guard.
+        if op == ir.LOCAL && ir.op(i + 1) == ir.FALSE && left_at(i + 2) != 0:
+            clean_scope(i, i + 2)
+        else if left_at(i) != 0 && !(ir.op(i - 1) == ir.FALSE && ir.op(i - 2) == ir.LOCAL):
+            clean_scope(i, i)
+        if op == ir.RET:
+            finish_return()
+        if op == ir.BARRIER && ir.arg(i) == ir.ARENA_CLOSE:
+            close_region(column.load(lives, i))
+        if op == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE:
+            // It belongs directly in front of the instruction that it covers.
+            paused = true
+            i += 1
+            continue
+        surround(i)
+        reached = op != ir.JUMP && op != ir.RET
+        i += 1
+    column.write(moved, subject_limit, ir.pc())
+    ir.patch(first, base_frame + (cell_words + spare_words) * 8)
+    if base_frame + (cell_words + spare_words) * 8 > 1048576:
+        return host.fail("stack arena limit")
+    relocate(first)
+    i = head
+    while i < subject_limit:
+        ir.rewrite(i, 0, 0, 0)
+        stack.copy_height(i, i)
+        i += 1
+    sym.bind(subject, first)
+    return first
+
+func copy_step(i: Int) -> Int
+uses io:
+    ir.mark(ir.line(i))
+    let n = ir.emit(0, 0, 0)
+    ir.copy_instruction(n, i)
+    if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE || ir.op(i) == ir.RET:
+        column.write(moved_from, n, i + 1)
+    let guard0 = facts.guard_of(i)
+    if guard0 > subject_head && guard0 < i:
+        facts.follow(n, i, column.read(moved, guard0))
+    return stack.set_height(n, stack.height(i))
+
+var moved_from: ptr
+
+// Point the copied branches at the copied instructions.
+func relocate(first: Int) -> Int
+uses io:
+    for i in first..<ir.pc():
+        let from = column.read(moved_from, i)
+        if from != 0:
+            column.write(moved_from, i, 0)
+            if ir.op(i) != ir.RET:
+                ir.patch(i, column.read(moved, ir.arg(from - 1)))
+                stack.mark_target(ir.arg(i))
+            let detail = ir.aux(from - 1)
+            if detail > subject_head && detail <= subject_limit:
+                ir.detail(i, column.read(moved, detail))
+    return first
+
+func own_parameters() -> Int
+uses io:
+    for p in 0..<sym.size(subject):
+        let offset = parameter_slot(subject, p)
+        let key = place_key(offset)
+        let mode = sym.mode(subject, p)
+        if column.read(slot_epoch, key) != visit || mode == 1 || mode == 2 ||
+           entry(subject, p) & RELEASED == 0:
+            continue
+        let r = managed(holder(key))
+        if r != 0 && words_of(column.read(slot_type, key)):
+            // The callers of a function without a consume parameter keep the
+            // value, unless every release in the set is a release of this value.
+            if mode == 0 && set_births[r] != word_count:
+                continue
+            root_count = 0
+            add_words(names_of(key), offset)
+            let words = root_count
+            for n in 0..<words:
+                load_root(n)
+                put(ir.SAVE, spare(0), 0)
+                keep_part(r, spare(0), words)
+    return top
+
+// The words of the last call of words_of, below a value or an address.
+func add_words(kind: Int, offset: Int) -> Bool:
+    if kind & PLACE == 0:
+        return add_root(0, offset, 0)
+    for w in 0..<word_count:
+        if !add_root(2, offset, word_list[w]):
+            return false
+    return true
+
+// The memory of a region goes away with it. What no live name can reach ends now, and
+// no cell may name one of its values afterwards. A value from outside that shares such a
+// cell stays alive, because nothing here can tell the two apart.
+func close_region(mask: i64) -> Int
+uses io:
+    for s in 1..<sets + 1:
+        if root(s) == s && set_cells[s] != 0 && set_flags[s] & REGIONAL != 0:
+            sweep(s, mask, 0)
+            disown(s)
+    return sets
+
+// A group of adjacent releases needs one sweep, a return needs none.
+func clean_scope(i: Int, site: Int) -> Int
+uses io:
+    let r = managed(holder(place_key(left_at(site))))
+    if r == 0:
+        return 0
+    var next = site + 1
+    while next < subject_limit && (ir.op(next) == 0 || release_length(next) != 0):
+        if left_at(next) != 0 && !stack.targeted(next) &&
+           managed(holder(place_key(left_at(next)))) == r:
+            return 0
+        next += max_of(release_length(next), 1)
+    if ir.op(next) == ir.RET:
+        return 0
+    sweep(r, column.load(lives, i), 0)
+    return r
+
+func finish_return() -> Int
+uses io:
+    let kind = kind_at(0)
+    var r = 0
+    if kind & SLOT == 0:
+        r = managed(set_at(0))
+    var safe = true
+    let held = spare(0)
+    if r != 0:
+        safe = kind & VIEW == 0 && (kind & PLACE == 0 ||
+            set_flags[r] & DERIVED == 0 && words_of(type_at(0)))
+        if safe:
+            put(ir.SAVE, held, 0)
+            root_count = 0
+            safe = add_words(kind, held)
+            let count = root_count
+            for n in 0..<count:
+                give_away(r, n)
+    for s in 1..<sets + 1:
+        if root(s) == s && set_cells[s] != 0 && (s != r || safe):
+            if settle_loans_of(s):
+                for n in 0..<set_cells[s]:
+                    release_cell(cell_slot(s, n))
+    if r != 0 && safe:
+        put(ir.LOCAL, held, 0)
+    return r
+
+// What the function stored through an inout argument belongs to the caller.
+func settle_loans_of(r: Int) -> Bool
+uses io:
+    for p in 0..<sym.size(subject):
+        let offset = parameter_slot(subject, p)
+        let key = place_key(offset)
+        if sym.mode(subject, p) != 2 || column.read(slot_epoch, key) != visit ||
+           holder(key) == 0 || root(holder(key)) != r ||
+           set_flags[r] & WRITTEN == 0 || names_of(key) & PLACE == 0:
+            continue
+        if set_flags[r] & DERIVED != 0 || !words_of(column.read(slot_type, key)):
+            return false
+        root_count = 0
+        if !add_words(PLACE, offset):
+            return false
+        let count = root_count
+        for n in 0..<count:
+            give_away(r, n)
+    return true
+
+// Copy one instruction together with its effects on the cells.
+func surround(i: Int) -> Int
+uses io:
+    let op = ir.op(i)
+    let height = top
+    step(i)
+    var deepest = -1
+    for n in 0..<given_count:
+        if managed(given_set[n]) != 0:
+            deepest = max_of(deepest, given[n])
+    var lends0 = false
+    for n in 0..<lent_count:
+        if managed(lent_set[n]) != 0:
+            lends0 = true
+    let r = managed(arrival)
+    let compared = (op == ir.CALL || op == ir.DYNAMIC) && (lends0 || r != 0 && arrival_checked)
+    if compared:
+        deepest = ir.aux(i) - 1
+    if deepest >= height:
+        return host.fail("invalid operand of a hidden owner")
+    argument_base = 4
+    argument_count = ir.aux(i)
+    known_words = 0
+    if deepest >= 0:
+        for d in 0..<deepest + 1:
+            put(ir.SAVE, spare(argument_base + d), 0)
+        for n in 0..<given_count:
+            hand_over(n)
+        if compared:
+            known_words = remember_words(i, lends0)
+        var d = deepest
+        while d >= 0:
+            put(ir.LOCAL, spare(argument_base + d), 0)
+            d -= 1
+    if op >= ir.JUMP && op <= ir.TRUE:
+        remember(ir.arg(i))
+    if paused:
+        copy_step(i - 1)
+        paused = false
+    copy_step(i)
+    filled = top
+    if known_words >= 0:
+        for n in 0..<lent_count:
+            if managed(lent_set[n]) != 0:
+                collect_loan(n)
+    if r != 0 && (known_words >= 0 || !arrival_checked):
+        welcome(i, r)
+    return i
+
+func max_of(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+func hand_over(n: Int) -> Int
+uses io:
+    let r = managed(given_set[n])
+    if r == 0:
+        return 0
+    let slot = spare(argument_base + given[n])
+    if given_kind[n] & VIEW != 0 || !words_of(given_type[n]) && given_kind[n] & PLACE != 0:
+        return disown(r)
+    root_count = 0
+    if !add_words(given_kind[n], slot):
+        return disown(r)
+    let count = root_count
+    for w in 0..<count:
+        give_away(r, w)
+    return r
+
+// Copy every word that the callee can hand back. Negative: too many.
+func remember_words(i: Int, lends0: Bool) -> Int
+uses io:
+    let id = ir.arg(i)
+    var count = 0
+    for p in 0..<sym.size(id):
+        let ty = sym.argtype(id, p)
+        let sources = column.read(result_params, id)
+        let returns0 = sources == -1 || p < 30 && sources & 1 << p != 0
+        if !flat(ty) && !sym.record(ty) || !carrier(ty) || !lends0 && !returns0 ||
+           entry(id, p) & RELEASED != 0:
+            continue
+        if !words_of(ty):
+            return -1
+        let slot = spare(argument_base + ir.aux(i) - 1 - p)
+        root_count = 0
+        if !add_words(kind_of_argument(id, p), slot):
+            return -1
+        let words = root_count
+        if count + words > COMPARED:
+            return -1
+        for w in 0..<words:
+            load_root(w)
+            put(ir.SAVE, spare(argument_base + ir.aux(i) + count), 0)
+            count += 1
+    return count
+
+func kind_of_argument(id: Int, p: Int) -> Int:
+    if sym.mode(id, p) == 2 || sym.record(sym.argtype(id, p)):
+        return PLACE
+    return OBJECT
+
+func add_known(i: Int) -> Int:
+    root_count = 0
+    for w in 0..<known_words:
+        add_root(0, spare(argument_base + argument_count + w), 0)
+    return root_count
+
+var argument_count: Int
+
+func collect_loan(n: Int) -> Int
+uses io:
+    let r = managed(lent_set[n])
+    let slot = spare(argument_base + loaned[n])
+    if !words_of(lent_type[n]):
+        return 0
+    let words = word_count
+    for w in 0..<words:
+        root_count = 0
+        add_root(2, slot, word_list[w])
+        load_root(0)
+        put(ir.SAVE, spare(1), 0)
+        add_known(n)
+        keep_unknown(r, spare(1), 0, root_count)
+    return words
+
+// A new value of this function enters a cell.
+func welcome(i: Int, r: Int) -> Int
+uses io:
+    let kind = arrival_kind
+    if !words_of(arrival_type):
+        return 0
+    let words = word_count
+    let held = spare(2)
+    put(ir.SAVE, held, 0)
+    top -= 1
+    if set_looped[r] != 0u8 && i + 1 < subject_limit:
+        var checked = 0
+        if arrival_checked:
+            checked = held
+        sweep(r, column.load(lives, i + 1), checked)
+    top += 1
+    words_of(arrival_type)
+    for w in 0..<words:
+        root_count = 0
+        if kind & PLACE != 0:
+            add_root(2, held, word_list[w])
+        else:
+            add_root(0, held, 0)
+        load_root(0)
+        put(ir.SAVE, spare(1), 0)
+        if arrival_checked:
+            add_known(i)
+            keep_unknown(r, spare(1), 0, root_count)
+        else:
+            keep_part(r, spare(1), words)
+        words_of(arrival_type)
+    put(ir.LOCAL, held, 0)
+    return words

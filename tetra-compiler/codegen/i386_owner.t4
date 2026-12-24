@@ -6,6 +6,7 @@ import codegen.i386_heap as heap
 import codegen.i386_ops as ops
 import codegen.i386_regions as pages
 import codegen.i386_storage as arena
+import codegen.island_faults as faults
 import codegen.owner as owner
 import codegen.storage as storage
 import codegen.x86_atomic as atom
@@ -181,7 +182,7 @@ func slice(item: Int, mode: Int, fail: Int) -> Int:
         bin.byte0((1 << shift) - 1)
         ops.guard(0x85, fail)
     if ir.checked_view(mode):
-        lookup(-1, false, fail)
+        lookup(-1, false, faults.foreign_view())
     else if mode == 1:
         extent(-1, fail)
     else:

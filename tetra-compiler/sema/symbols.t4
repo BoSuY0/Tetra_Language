@@ -75,6 +75,9 @@ var editor_module: Int
 var region_masks: [4096]Int
 var direct: [4096]u8
 var returns_view: [65536]u8
+const LENDS_TEXT: u8 = 1
+const SHARES_TEXT: u8 = 2
+const LENDS_SLICE: u8 = 4
 var text_lenders: [65536]u8
 var view_state: [4096]Int
 var provenance: [4096]u16
@@ -268,7 +271,19 @@ pub func stride(ty: Int) -> Int:
         return 4
     if ty == 700007:
         return 2
+    if inline_items(ty):
+        return words(item(ty), 0) * 8 + 8
     return 8
+
+// A slice of plain records keeps its elements in one block. Each element has
+// a word that says whether it is set, and then its fields. Only the compiler
+// may form the address of such an element.
+pub func inline_items(ty: Int) -> Bool:
+    return ty >= 700000 && slice(ty) && record(item(ty)) && !owning_element(item(ty), 0)
+
+// Such a slice is one block. Its elements have no storage of their own.
+pub func flat_slice(ty: Int) -> Bool:
+    return slice(ty) && !managed_collection(ty)
 
 pub func future(ty: Int) -> Bool:
     return ty > FUTURE && ty < FUTURE + 65568
@@ -291,6 +306,11 @@ pub func callable(ty: Int) -> Bool:
 
 pub func typed_ticket(ty: Int) -> Bool:
     return ty > TICKET && ty < TICKET + 65568
+
+// An actor, a task or a code address. The runtime owns what it names.
+pub func identity(ty: Int) -> Bool:
+    return ty == ACTOR || ty == 327618 || ty == 327626 || ty == LEGACY_TASK ||
+        ty == TASK_GROUP || ty == FNPTR || typed_ticket(ty)
 
 pub func pointer(ty: Int) -> Bool:
     if widths.address(ty):
@@ -427,6 +447,20 @@ uses io:
             return lex.error(token(id), "record exceeds stack limit")
         i += 1
     return words
+
+// The same size once the layout is known to be valid.
+func words(ty: Int, depth: Int) -> Int:
+    if !record(ty) || depth > 32:
+        return 1
+    let id = ty - 32
+    if overlay(id):
+        return (values[id] + 7) / 8
+    if fixed(ty):
+        return size(id) * words(argtype(id, 0), depth + 1)
+    var total = 0
+    for i in 0..<size(id):
+        total += words(argtype(id, i), depth + 1)
+    return total
 
 pub func returned(ty: Int) -> Int
 uses io:
@@ -1148,7 +1182,7 @@ pub func integer(ty: Int) -> Bool:
     return ty == 1 || ty == 15 || ty == I8 || ty >= 4 && ty <= 8 || widths.nominal(ty)
 
 pub func indirect(id: Int) -> Bool:
-    return access[id] == 2 && scalar(plain(types[id]))
+    return access[id] == 2 && (scalar(plain(types[id])) || callable(types[id]))
 
 pub func inout_slice(id: Int) -> Bool:
     return access[id] == 2 && slice(types[id])
@@ -1228,12 +1262,35 @@ uses io:
         return lex.disjoint(t, name)
     return places.moved(id - 65536, t, name)
 
+func borrowing(ty: Int, depth0: Int) -> Bool:
+    if ty == 3 || callable(ty):
+        return true
+    if !record(ty) || depth0 > 32:
+        return false
+    for i in 0..<size(ty - 32):
+        if borrowing(argtype(ty - 32, i), depth0 + 1):
+            return true
+    return false
+
+// Whether the path at this token selects a String, a closure or a record
+// with one. A number next to a String stays usable when the text is gone.
+func names_storage(root0: Int, t: Int) -> Bool:
+    var ty = root0
+    var p = t + 1
+    while record(ty) && lex.eq(p, "."):
+        let index = field_index(ty - 32, p + 1)
+        if index < 0:
+            break
+        ty = argtype(ty - 32, index)
+        p += 2
+    return borrowing(ty, 0)
+
 pub func require_live(id: Int, t: Int) -> Int
 uses io:
     if id > 65536 + live:
         return lex.ownership(t, "use after move")
     if id > 65536:
-        let live_state = places.read(id - 65536, t)
+        let live_state = places.read(id - 65536, t, names_storage(types[id], t))
         if live_state < 0:
             if callable(types[id]):
                 return lex.lifetime(t, "callable capture cannot be used after await suspension")
@@ -1548,24 +1605,31 @@ pub func set_view(id: Int, state: Int) -> Int:
 
 // The function can return a String that something else still owns.
 pub func lend_text(id: Int) -> Int:
-    if text_lenders[id] == 0:
-        text_lenders[id] = 1u8
+    text_lenders[id] = text_lenders[id] | LENDS_TEXT
     return id
 
 // The returned binding holds the String of an argument on some path.
 pub func share_text(id: Int) -> Int:
-    text_lenders[id] = 2u8
+    text_lenders[id] = text_lenders[id] | LENDS_TEXT | SHARES_TEXT
     return id
 
 pub func shares_text(id: Int) -> Bool:
-    return text_lenders[id] == 2
+    return text_lenders[id] & SHARES_TEXT != 0
 
 pub func own_text(id: Int) -> Int:
-    text_lenders[id] = 0u8
+    text_lenders[id] = text_lenders[id] & LENDS_SLICE
     return id
 
 pub func lends_text(id: Int) -> Bool:
-    return text_lenders[id] != 0
+    return text_lenders[id] & LENDS_TEXT != 0
+
+// The returned record can hold a slice of an argument.
+pub func lend_slice(id: Int) -> Int:
+    text_lenders[id] = text_lenders[id] | LENDS_SLICE
+    return id
+
+pub func lends_slice(id: Int) -> Bool:
+    return text_lenders[id] & LENDS_SLICE != 0
 
 pub func source_flags(id: Int) -> Int:
     if id <= 65536:

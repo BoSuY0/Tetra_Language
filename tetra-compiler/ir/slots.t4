@@ -154,7 +154,9 @@ uses io:
        ir.op(last - 1) != ir.COLLECTION ||
        ir.arg(last - 1) != ir.LIVE_CELL:
         return false
-    access(t, true, false)
+    let id = access(t, true, false)
+    if id > 65536:
+        views.moved_out(id, t)
     let slot = sym.reserve(8)
     ir.rewind(last)
     ir.emit(ir.SAVE, slot, 0)

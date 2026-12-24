@@ -1,0 +1,75 @@
+# A pointer or slice that Tetra cannot prove stops with status 70, and the slice says why. The
+# caller can vouch for memory of the system or of C with pointer.slice(n).
+( programs
+: slice.t4
++ module slice
++
++ import lib.core.wire as wire
++
++ func main() -> Int
++ uses capability, io, mem:
++     var page = wire.allocate(4096)
++     wire.put_byte(page, 0, 7u8)
++     unsafe:
++         let data = wire.write_ptr(page, 0, 4096)
++         let memory = core.cap_mem()
++         let bytes = core.raw_slice_u8_from_parts(data, 4096, memory)
++         return bytes[0] as Int - 7
+: pointer.t4
++ module pointer
++
++ import lib.core.wire as wire
++
++ func main() -> Int
++ uses capability, io, mem:
++     var page = wire.allocate(4096)
++     unsafe:
++         let memory = core.cap_mem()
++         return core.load_i32(wire.write_ptr(page, 0, 4096) as ptr, memory)
+: vouched.t4
++ module vouched
++
++ import lib.core.wire as wire
++
++ func main() -> Int
++ uses io, mem:
++     var page = wire.allocate(4096)
++     wire.put_byte(page, 0, 7u8)
++     unsafe:
++         let bytes = wire.write_ptr(page, 0, 4096).slice(4096)
++         return bytes[0] as Int - 7
+)
+( stops ARGS
+$ tetra run {ARGS} slice.t4
+? 70
+' tetra: slice range is not in Tetra memory; use pointer.slice(n)\n
+$ tetra run {ARGS} pointer.t4
+? 70
+'
+$ tetra run {ARGS} vouched.t4
+"
+)
+= memory of the system on Linux x64
+. programs
+. stops -O0
+. stops -O3
+= an address of nobody on Linux x86
+( address NAME BODY
+: {NAME}.t4
++ module {NAME}
++
++ func main() -> Int
++ uses capability, io, mem:
++     unsafe:
++         let memory = core.cap_mem()
++         let data = 4096 as ptr
++         {BODY}
+)
+. address slice return core.raw_slice_u8_from_parts(data, 64, memory)[0] as Int
+. address pointer return core.load_i32(data, memory)
+$ tetra run --target=linux-x86 -O0 slice.t4
+? 70
+' tetra: slice range is not in Tetra memory; use pointer.slice(n)\n
+$ tetra run --target=linux-x86 -O3 pointer.t4
+? 70
+'

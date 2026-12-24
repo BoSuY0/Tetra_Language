@@ -4,6 +4,7 @@ module ir.strings
 
 import frontend.lexer as lex
 import ir.code as ir
+import ir.members as members
 import runtime.host as host
 import sema.symbols as sym
 
@@ -11,6 +12,17 @@ var equality: Int
 
 pub func concat(i: Int) -> Bool:
     return ir.op(i) == ir.STRING_COPY && ir.arg(i) == ir.CONCAT
+
+// The operation that made the value on the stack. An argument without a name
+// ends before the result is used, and the result then waits in a slot.
+func producer() -> Int:
+    let last = ir.pc() - 1
+    var i = last
+    if members.waiting(last):
+        while i > 0 && (ir.op(i) != ir.SAVE || ir.arg(i) != ir.arg(last)):
+            i -= 1
+        return i - 1
+    return last
 
 // The copy reads both strings after evaluating both operands. The other
 // operand must not move or mutate a named input, including inside a call.
@@ -26,9 +38,10 @@ uses io:
         if sym.inout_binding(id):
             return lex.ownership(start, "String addition cannot read an inout binding")
         return id
-    let last_op = ir.op(ir.pc() - 1)
+    let made = producer()
+    let last_op = ir.op(made)
     if last_op == ir.TEXT || last_op == ir.STRING_COPY ||
-       last_op == ir.CALL && !sym.borrowed_result(ir.arg(ir.pc() - 1)):
+       last_op == ir.CALL && !sym.borrowed_result(ir.arg(made)):
         return 0
     return lex.ownership(start, "String addition requires a literal, owner or direct result")
 

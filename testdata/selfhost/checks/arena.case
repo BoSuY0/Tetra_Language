@@ -146,29 +146,35 @@ $ tetra run {LEVEL} forge.t4
 . forged 70 head.offset(-1isize).write(other.ptr as usize)
 . forged 70 head.offset(-1isize).write(8usize)
 . forged 70 head.offset(-1isize).write(~0usize)
+( twice STATUS CHANGE
 : twice.t4
 + module twice
-+
-+ struct Box:
-+     text: String
-+
-+ func put(slot: inout Box, from: inout Box) -> Int
-+ uses mem:
-+     slot = Box(text: from.text)
-+     return 0
 +
 + func main() -> Int
 + uses alloc, mem:
 +     arena(65536):
-+         var a = Box(text: "x" + "y")
-+         var b = Box(text: "a" + "b")
-+         put(a, b)
-+         return a.text.len
++         var held = core.make_u8(40)
++         var first = core.make_u8(40)
++         var rows = core.collection_new<[]u8>(2)
++         unsafe:
++             // Both elements get the name of the first one.
++             let name = first.ptr as usize - 8usize
++             rows[0] = first
++             rows[1] = core.make_u8(40)
++             var word = held.ptr as *mut usize
++             while word.read() != name:
++                 word = word.offset(1isize)
++             word.offset(1isize).CHANGE
++         held[0] = rows[1][0]
 +     return 0
-$ tetra run -O0 twice.t4
-? 70
-$ tetra run -O2 twice.t4
-? 70
+~ twice.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} twice.t4
+? {STATUS}
+%
+)
+. twice 70 write(name)
+. twice 0 read()
 = a checked access stays within one live block of the arena
 ( reach STATUS CHANGE
 : reach.t4

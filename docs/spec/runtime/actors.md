@@ -161,6 +161,11 @@ monitor/demonitor
 cleanup, and trap-exit toggling. These wrappers do not provide remote lifecycle
 or OTP compatibility. The sealed local supervisor runtime below owns restart
 semantics.
+The event pool of the native scheduler has 4096 rows. Each active monitor keeps
+one of them free for its last event. If no row is left, `monitor` returns
+`MonitorResult.resource_exhausted` and creates no monitor. Receiving an event
+gives its row back. `demonitor(reference, true)` also removes the event
+that the monitor has already queued.
 In one line: local lifecycle wrappers now exist, and local restart ownership is
 defined by the separate sealed supervisor contract.
 

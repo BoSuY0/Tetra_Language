@@ -28,6 +28,9 @@ uses io:
     let method = gen.destructor(sym.typ(id))
     if method == 0:
         return members.manage(id)
+    // The lender of a borrowed value destroys it.
+    if id > 65536 + sym.size(sym.current()) && sym.view(id) != 0:
+        return id
     // A mutable record keeps a stable address across a move. Clearing
     // that address would write the replacement through a null pointer.
     if sym.kind(id) == 5:
@@ -137,6 +140,7 @@ uses io:
     if !moved:
         places.complete(id, root)
         sym.consume_field(id, root)
+    views.moved_out(id, root)
     return members.vacate(id, offset, ty)
 
 // A String that takes a place with its own cleanup leaves the old one.
@@ -191,7 +195,7 @@ uses io:
 // The callee releases what it consumes. Its caller must own all of it.
 pub func take_argument(ty: Int, root: Int, stop: Int, before: u64) -> Int
 uses io:
-    if members.leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0:
+    if members.leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0 || members.unflagged(ty):
         return 0
     let text = views.textual(ty, 0)
     if sym.local_name(root) && loans.path_to(root, stop):
@@ -232,7 +236,9 @@ uses io:
         return 0
     let id = sym.lookup(sym.owner(sym.current()), name)
     if !destructor:
-        if sym.callable(ty) && !views.environment(id):
+        // A later call can still give a returned variable an environment.
+        if sym.callable(ty) && !views.environment(id) &&
+           !(result && places.guard_slot(id) != 0):
             return 0
         if sym.view(id) != 0 || sym.origin(id) != 0 && sym.island_fields(ty) == 0:
             return 0
@@ -248,9 +254,11 @@ uses io:
         places.complete(id, name)
         cleanup.transfer(id)
         sym.consume(id, name)
+        views.moved_out(id, 0)
         return views.transferred()
     if target == id:
         return lex.error(name, "cannot move a resource over itself")
+    views.moved_out(id, 0)
     return clear(id, name)
 
 pub func match_owner(t: Int, ty: Int) -> Int
@@ -303,8 +311,11 @@ uses io:
 pub func release(id: Int, t: Int) -> Bool
 uses io:
     let method = gen.destructor(sym.typ(id))
+    views.ending(id, t, t, method != 0 || places.guard_slot(id) != 0 || !sym.record(sym.typ(id)))
     if method == 0:
-        return members.drop(id, t)
+        let done = members.drop(id, t)
+        views.released()
+        return done
     invoke(id, method)
     clear(id, t)
     ir.emit(ir.IMM, 0, 0)

@@ -1,0 +1,216 @@
+// A plain global record. An assignment releases the old value only if the
+// whole program proves that no other name can still read that storage.
+module opt.aggregates
+
+// The base address of an assignment, while the proof runs.
+const STORE_BASE: Int = 71
+var image_text: Bool
+var writers: ptr
+
+// Whether this instruction can run an assignment to a global record.
+func writes(k: Int) -> Bool
+uses io:
+    let op = ir.op(k)
+    if op == ir.CALL:
+        return column.read(writers, ir.arg(k)) != 0
+    return op == ir.DYNAMIC && column.read(writers, 0) != 0 || op == ir.AWAIT_TURN ||
+        op == ir.INVOKE || op == ir.FOREIGN || op == ir.C_INDIRECT
+
+// The functions that assign to a global String have a list of their own.
+var text_writers: ptr
+
+// Can this instruction itself retire the old value of a global?
+func assigns(i: Int) -> Bool:
+    if writers == text_writers:
+        return ir.op(i) == ir.COLLECTION && ir.arg(i) & ~members.OMIT == members.TEXT_REPLACE
+    return marked(i)
+
+// The program reads every String of this cell before it assigns a new one.
+func brief_text(head: Int, i: Int) -> Bool
+uses io:
+    let nil: ptr = 0
+    if text_writers == nil:
+        text_writers = column.reserve(65536)
+        writers = text_writers
+        find_writers()
+    writers = text_writers
+    return brief(head, i, 3)
+
+func marked(i: Int) -> Bool:
+    return ir.op(i) == ir.IMM && ir.aux(i) >= ir.GLOBAL_OWNER && ir.aux(i) <= ir.GLOBAL_OWNED
+
+// Collect the functions that reach such an assignment. Entry zero stands for
+// any function whose address is taken.
+func find_writers() -> Int
+uses io:
+    var again = true
+    while again:
+        again = false
+        var id = 0
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                id = ir.aux(i)
+            if column.read(writers, id) == 0 && (assigns(i) || writes(i)):
+                column.write(writers, id, 1)
+                again = true
+            if ir.op(i) == ir.FUNCTION && column.read(writers, 0) == 0 &&
+               column.read(writers, ir.arg(i)) != 0:
+                column.write(writers, 0, 1)
+                again = true
+    return 0
+
+// The address of the record that the assignment of this marker changes.
+func store_base(head: Int, marker: Int) -> Int:
+    let level = stack.height(marker) - 2
+    var i = marker - 1
+    while i > head && stack.height(i) > level:
+        i -= 1
+    return i
+
+func covers(i: Int, first: Int, words: Int) -> Bool:
+    let op = ir.op(i)
+    return (op == ir.ARRAY || op == ir.GLOBAL || op == ir.STORE) && ir.arg(i) >= first &&
+        ir.arg(i) < first + words * 8
+
+// A read of the global ends before anything can assign to it.
+func brief(head: Int, i: Int, ty: Int) -> Bool
+uses io:
+    let limit = end(head)
+    var last = i
+    var word = 0
+    while last + 1 < limit && ir.op(last + 1) == ir.FIELD && !stack.targeted(last + 1):
+        last += 1
+        word += ir.arg(last)
+        if ir.aux(last) == 0:
+            let item = part(ty, word)
+            if item > 0 && views.plain_result(item):
+                return true
+            break
+    if last + 1 >= limit || stack.targeted(last + 1):
+        return false
+    if ir.op(last + 1) == ir.TAG:
+        return true
+    var next = last + 1
+    if ir.op(next) == ir.COPY:
+        next += 1
+    if ir.op(next) == ir.SAVE && !stack.targeted(next):
+        if !placement.observed(head, limit, ir.arg(next), 0):
+            return false
+        // All reads of the slot follow this store, in the same scope.
+        for k in next + 1..<limit:
+            if assigns(k) || writes(k):
+                return false
+        return true
+    let at = placement.terminal(last, limit, stack.height(i) + 1)
+    var stop = at
+    if at < 0:
+        stop = -at
+    if at == 0 || ir.op(stop) == ir.RECORD:
+        return false
+    for k in last + 1..<stop + 1:
+        if writes(k):
+            return false
+    return at > 0 || ir.op(stop) == ir.CALL &&
+        (placement.temporary_loan(last, stop) || read_call(last, stop))
+
+// The assignment of a plain field leaves every owner in place.
+func plain_store(head: Int, i: Int, ty: Int) -> Bool
+uses io:
+    let limit = end(head)
+    let base = stack.height(i)
+    var k = i + 1
+    while k < limit && !(ir.op(k) == ir.SETFIELD && stack.height(k) == base + 2):
+        if stack.height(k) <= base || ir.op(k) == ir.RET:
+            return false
+        k += 1
+    if k >= limit || ir.aux(k) != 0:
+        return false
+    let item = part(ty, ir.arg(k))
+    return item > 0 && views.plain_result(item)
+
+func owned_global(id: Int) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    let first = sym.value(id)
+    let words = sym.returned(ty)
+    var head = 0
+    var fine = true
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if ir.op(i) == ir.THREAD || ir.op(i) == ir.C_ENTRY:
+            return false
+        if marked(i) && ir.arg(i) == id:
+            let base = store_base(head, i)
+            let store = ir.arg(i + 1)
+            if base <= head || ir.op(base) != ir.ARRAY || ir.arg(base) != first ||
+               ir.op(store) != ir.SETFIELD:
+                return false
+            var item = ty
+            if ir.aux(store) == 0 || ir.arg(store) != 0:
+                item = part(ty, ir.arg(store))
+            if item <= 0:
+                return false
+            var width = 1
+            if sym.record(item):
+                width = sym.returned(item)
+            for word in 0..<width:
+                if members.leaves(part(ty, ir.arg(store) + word), 0) > 0 &&
+                   !fresh_word(head, i - 1, word, 0):
+                    return false
+            ir.detail(base, STORE_BASE)
+    head = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if !covers(i, first, words):
+            continue
+        if ir.op(i) == ir.ARRAY && ir.aux(i) == STORE_BASE:
+            ir.detail(i, 0)
+        else if i > 1 && marked(i - 2):
+            // This is the release itself.
+            continue
+        else if ir.op(i) != ir.ARRAY || ir.arg(i) != first ||
+           !brief(head, i, ty) && !plain_store(head, i, ty):
+            fine = false
+    return fine
+
+// Decide every assignment before the first one changes.
+func global_owners() -> Int
+uses io:
+    var found = false
+    for i in 0..<ir.pc():
+        if marked(i):
+            found = true
+            break
+    if !found:
+        return 0
+    writers = column.reserve(65536)
+    find_writers()
+    // Program text needs no owner here. The release skips it.
+    image_text = true
+    forget()
+    for i in 0..<ir.pc():
+        if ir.op(i) != ir.IMM || ir.aux(i) != ir.GLOBAL_OWNER:
+            continue
+        let id = ir.arg(i)
+        var decision = ir.GLOBAL_KEPT
+        if owned_global(id):
+            decision = ir.GLOBAL_OWNED
+        for k in 0..<ir.pc():
+            if ir.op(k) == ir.ARRAY && ir.aux(k) == STORE_BASE:
+                ir.detail(k, 0)
+            if marked(k) && ir.arg(k) == id:
+                ir.detail(k, decision)
+    for i in 0..<ir.pc():
+        if marked(i):
+            ir.patch(i, ir.aux(i) - ir.GLOBAL_KEPT)
+            ir.detail(i, 2)
+    image_text = false
+    return forget()
+
+func forget() -> Int:
+    for id in 0..<65536:
+        results[id] = 0u8
+        indirect[id] = 0u8
+    return 0

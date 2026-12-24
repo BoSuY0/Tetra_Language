@@ -3,6 +3,7 @@
 module codegen.storage
 
 import codegen.addressing as addressing
+import codegen.collections as collections
 import codegen.heap as heap
 import codegen.fault_abi as fault
 import codegen.object_heap as objects
@@ -115,6 +116,12 @@ pub func scale(item: Int) -> Int:
        sym.slice(item) || sym.callable(item):
         return 3
     return 0
+
+// The bytes of one element in a backing.
+pub func width(item: Int) -> Int:
+    if sym.record(item):
+        return sym.stride(sym.collection(item))
+    return 1 << scale(item)
 
 // Reserve rdx bytes. Return the address in rdi. Preserve rcx and rsi.
 // The atomic cursor is shared by all workers. Check the end before the first store.
@@ -257,8 +264,7 @@ func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
         bin.triple(0x48, 0x8d, 0x34)
         bin.byte0(0x10)
         return text_extent(fail)
-    bin.triple(0x48, 0xc1, 0xe2)
-    bin.byte0(scale(item))
+    addressing.multiply(2, width(item))
     bin.triple(0x48, 0x8b, 0x30)
     bin.triple(0x48, 0x1, 0xd6)
     return descriptor(slot, fail)
@@ -303,6 +309,7 @@ func append_text(mask: Int, fail: Int) -> Int:
         if mask & (1 << side) != 0:
             bin.triple(0x48, 0x8d, 0x44)
             bin.triple(0x24, 16 - side * 8, 0x50)
+            collections.forget_literal()
             heap.invoke(plan.retire(), 1, fail)
     bin.triple(0x58, 0x48, 0x83)
     return bin.triple(0xc4, 16, 0x50)
@@ -311,7 +318,7 @@ pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
     if op == ir.STRING_COPY && item == ir.CONCAT:
         return append_text(slot, fail)
     if objects.active() && op == ir.NEW:
-        return objects.allocate(1 << scale(item), false)
+        return objects.allocate(width(item), false)
     if objects.active() && op == ir.SLICE_COPY:
         return objects.allocate(item, true)
     if op == ir.WINDOW || op == ir.TEXT_WINDOW:
@@ -341,12 +348,11 @@ pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
         var maximum = LIMIT
         if plan.enabled():
             maximum = 2147483647
-        bin.word(maximum >> scale(item))
+        bin.word(maximum / width(item))
         bin.pair(0xf, 0x87)
         links.relative(fail)
         bin.triple(0x48, 0x89, 0xca)
-        bin.triple(0x48, 0xc1, 0xe2)
-        bin.byte0(scale(item))
+        addressing.multiply(2, width(item))
         bin.triple(0x48, 0x83, 0xc2)
         bin.byte0(16)
         if slot == ir.CELL_BOX && plan.enabled():

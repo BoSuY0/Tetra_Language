@@ -23,15 +23,20 @@ func vacant(base: Int, wide: Bool) -> Int:
     return bin.byte0(4)
 
 // SI and DI are the validated source and destination. CX is the byte count.
-// A swap needs two occupied slots. A move needs vacant destinations.
-pub func owners(move: Bool, wide: Bool, fail: Int) -> Int:
+// A swap needs two occupied slots. A move needs vacant destinations. The first
+// word of a wide element tells whether it is set.
+pub func owners(move: Bool, wide: Bool, width: Int, fail: Int) -> Int:
     if wide:
         bin.byte0(0x48)
     bin.pair(0x89, 0xca)
     let again = bin.pos()
     if wide:
         bin.byte0(0x48)
-    bin.triple(0x83, 0xea, 8)
+    if width < 128:
+        bin.triple(0x83, 0xea, width)
+    else:
+        bin.pair(0x81, 0xea)
+        bin.word(width)
     bin.pair(0x0f, 0x82)
     let end = bin.word(0)
     vacant(0x16, wide)

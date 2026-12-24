@@ -3,6 +3,7 @@
 // r12: list head, r13/r14: hidden memory binding, r15: aligned call anchor.
 module codegen.object_heap
 
+import codegen.addressing as addressing
 import ir.code as ir
 import link.fixups as links
 import link.image as bin
@@ -27,7 +28,7 @@ pub func configure() -> Int:
             owners = true
         else if op == ir.WINDOW || op == ir.RAW_SLICE:
             descriptors = true
-        else if op == ir.COLLECTION && ir.arg(i) / 16 == 7:
+        else if op == ir.COLLECTION && ir.slot_operation(ir.arg(i)) / 16 == 7:
             drops = true
         i += 1
     drops = drops || owners
@@ -231,8 +232,9 @@ pub func allocate(width: Int, copied: Bool) -> Int:
     fail(0x87)
     bin.triple(0x49, 0x89, 0x4c)
     bin.pair(0x24, -8)
-    bin.triple(0x48, 0x6b, 0xf9)
-    bin.pair(width, 0xbe)
+    bin.triple(0x48, 0x89, 0xcf)
+    addressing.multiply(7, width)
+    bin.byte0(0xbe)
     bin.word(width)
     bin.byte0(0xe8)
     links.relative(allocate_at)

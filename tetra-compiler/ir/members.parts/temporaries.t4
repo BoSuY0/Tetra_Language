@@ -1,0 +1,270 @@
+// Unnamed values. A call result, a new record or a field taken out of one has
+// no binding that would release it. The expression that uses such a value
+// holds it in a slot and releases it when its last use is over.
+module ir.members
+
+// Whether nothing else can own the value on the stack or name its storage.
+pub func unnamed(ty: Int, before: u64) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if !supported() || last < 0 || leases.region() != 0 ||
+       !views.ownerless(before) && !owned_array(ty) || leaves(ty, 0) <= 0 ||
+       sym.island_fields(ty) != 0:
+        return false
+    let op = ir.op(last)
+    if op == ir.CALL || op == ir.DYNAMIC:
+        return ir.arg(last) > 0 && !sym.borrowed_result(ir.arg(last))
+    return produced(last) || op == ir.LOCAL && ir.aux(last) == ir.COPIED_MAIL ||
+        op == ir.RECORD || !sym.record(ty) && (temporary(ty) || owned_array(ty))
+
+// An array literal owns its elements, too.
+func owned_array(ty: Int) -> Bool:
+    return supported() && ir.pc() > 0 && slots.managed(ty) && literal(ir.pc() - 1)
+
+// A name for such an array is its owner, whatever its elements came from.
+pub func name_array(ty: Int) -> Int
+uses io:
+    if owned_array(ty):
+        views.unborrow()
+    return ty
+
+// The value in this slot, read again after the release of its neighbours.
+pub func waiting(i: Int) -> Bool:
+    return i >= 0 && ir.op(i) == ir.LOCAL && ir.aux(i) == ir.PENDING
+
+// A slot whose fields the ownership pass proves one by one needs no flag. A
+// callee can also hand out storage of an argument in the other records.
+func proved(ty: Int) -> Bool:
+    return !sym.record(ty) && !sym.callable(ty) && !slots.managed(ty) ||
+        sym.record(ty) && flat(ty)
+
+// Release the value in this slot, except for the words of one field.
+func release_rest(slot: Int, flag: Int, ty: Int, from: Int, stop: Int) -> Int
+uses io:
+    var skip = 0
+    if flag != 0:
+        ir.emit(ir.LOCAL, flag, 0)
+        skip = ir.emit(ir.FALSE, 0, 0)
+    if stop > from:
+        var mode = OPERAND_FIELD
+        if !proved(ty):
+            mode = ir.RETIRE
+        rest(slot, ty, 0, mode, from, stop)
+    else:
+        release_operand(slot, ty, proved(ty))
+    if skip != 0:
+        ir.patch(skip, ir.pc())
+    return slot
+
+func rest(slot: Int, ty: Int, offset: Int, mode: Int, from: Int, stop: Int) -> Int
+uses io:
+    if offset >= from && offset < stop:
+        return offset
+    if !sym.record(ty):
+        return fields(slot, ty, offset, mode, 0)
+    for i in 0..<sym.size(ty - 32):
+        rest(slot, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), mode, from, stop)
+    return offset
+
+func park(ty: Int, callee: Int) -> Int
+uses io:
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    var flag = 0
+    if callee != 0:
+        flag = sym.reserve(8)
+        ir.emit(ir.IMM, callee, ir.LENDING)
+        ir.emit(ir.SAVE, flag, 0)
+    else if !proved(ty):
+        flag = sym.reserve(8)
+        ir.emit(ir.IMM, 1, ir.ADOPT)
+        ir.emit(ir.SAVE, flag, 0)
+    parked_flag = flag
+    return slot
+
+// Hold the value until the end of the expression commits the cleanup.
+pub func hold(ty: Int, before: u64) -> Bool
+uses io:
+    if !unnamed(ty, before):
+        return false
+    return hold_under(ty, 0)
+
+func hold_under(ty: Int, callee: Int) -> Bool
+uses io:
+    let slot = park(ty, callee)
+    ir.emit(ir.LOCAL, slot, ir.PENDING)
+    let first = ir.pc()
+    release_rest(slot, parked_flag, ty, 0, 0)
+    cleanup.loan(first)
+    return true
+
+// The expression goes on with one field of an unnamed record. A plain field
+// leaves the record held. Any other takes the storage along, so that only
+// the rest of the record ends here.
+pub func hold_field(ty: Int, field: Int, before: u64) -> Bool
+uses io:
+    if !sym.record(ty) || field < 0 || sym.overlay(ty - 32) || !unnamed(ty, before):
+        return false
+    let part = sym.argtype(ty - 32, field)
+    if views.plain_result(part):
+        return hold_under(ty, 0)
+    if leaves(part, 0) <= 0:
+        return false
+    let slot = park(ty, 0)
+    let from = sym.offset(ty - 32, field)
+    var words = 1
+    if sym.record(part):
+        words = sym.returned(part)
+    release_rest(slot, parked_flag, ty, from, from + words)
+    ir.emit(ir.LOCAL, slot, ir.PENDING)
+    return false
+
+// The caller of a synchronous function still owns an unnamed argument. The
+// result can name its storage only if the callee hands that out.
+pub func lend_value(t: Int, id: Int, ty: Int, mode: Int, before: u64) -> Int
+uses io:
+    if sym.kind(id) != 3 || sym.asynchronous(id) || mode > 1:
+        return 0
+    if sym.borrowed_result(id):
+        if hold_view(t, ty, before):
+            return 1
+        return 0
+    if views.callbacks_only(ty) || !unnamed(ty, before):
+        return 0
+    for i in 0..<sym.size(id):
+        let part = sym.argtype(id, i)
+        if sym.mode(id, i) == 2 && !views.plain_result(part) &&
+           (mode == 0 || views.holding(ty) && views.holding(part)):
+            return 0
+    let result = sym.typ(id)
+    var callee = 0
+    if !views.plain_result(result):
+        if mode == 0 && !views.returns_record(result):
+            return 0
+        callee = id
+    if hold_under(ty, callee):
+        return 1
+    return 0
+
+// End the loans of an expression whose value is on the stack.
+pub func finish(mark: Int, ty: Int) -> Int
+uses io:
+    if !cleanup.lent(mark) || views.plain_result(ty):
+        return cleanup.commit(mark)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    cleanup.commit(mark)
+    return ir.emit(ir.LOCAL, slot, ir.PENDING)
+
+// Whether a global of this type is an owner that no local can alias. A record
+// with a fixed array or without a flag keeps the rules of a plain global.
+pub func rooted(ty: Int) -> Bool
+uses io:
+    return leaves(ty, 0) > 0 && !unflagged(ty) && !shared(ty, 0, true)
+
+// Whether the owner of this record has no flag. A flag refuses a second use of
+// the whole value and lets a callee release what it consumes. Programs may use
+// a record twice if it has a pointer, a slice of plain records, a field with a
+// destructor or very many fields. Only the proof in opt.aggregates releases it.
+pub func unflagged(ty: Int) -> Bool
+uses io:
+    if !sym.record(ty):
+        return false
+    let count = leaves(ty, 0)
+    return count > 64 || count > 0 && shared(ty, 0, false)
+
+func shared(ty: Int, depth: Int, arrays: Bool) -> Bool
+uses io:
+    if sym.integer(ty):
+        return false
+    if named_elsewhere(ty) || sym.inline_items(ty) || gen.destructor(ty) != 0 ||
+       sym.fixed(ty) && (arrays || !slots.managed(ty)):
+        return true
+    if !sym.record(ty) || depth > 32:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if shared(sym.argtype(ty - 32, i), depth + 1, arrays):
+            return true
+    return false
+
+// The storage behind such a word belongs to other code, or to the runtime.
+func named_elsewhere(ty: Int) -> Bool:
+    return ty == 19 || sym.pointer(ty) || sym.identity(ty)
+
+// Whether the value on the stack needs a hidden binding to release it.
+pub func keeps(ty: Int) -> Bool
+uses io:
+    return unnamed(ty, 0)
+
+// The statement has this unnamed value for its subject. Bind it to the hidden
+// owner and leave it on the stack.
+pub func keep(id: Int, ty: Int) -> Int
+uses io:
+    cleanup.capture(own(id, ty))
+    return ir.emit(ir.LOCAL, sym.value(id), 0)
+
+// Write the release of the hidden owner, and return its first operation.
+func own(id: Int, ty: Int) -> Int
+uses io:
+    ir.emit(ir.SAVE, sym.value(id), 0)
+    needed = true
+    let flag = sym.reserve(8)
+    let arm = ir.emit(ir.IMM, 1, ir.ADOPT)
+    ir.emit(ir.SAVE, flag, 0)
+    let first = ir.pc()
+    release_rest(sym.value(id), flag, ty, 0, 0)
+    views.shelter(id, arm)
+    return first
+
+// The callee returns a view of this unnamed argument. The owner lives as long
+// as a view in the same block can.
+pub func hold_view(t: Int, ty: Int, before: u64) -> Bool
+uses io:
+    if views.callbacks_only(ty) || !unnamed(ty, before):
+        return false
+    let id = sym.slot(t, ty, false, 0)
+    cleanup.view(own(id, ty))
+    ir.emit(ir.LOCAL, sym.value(id), 0)
+    return true
+
+// The expression is over. A plain result ends the owners of its views.
+pub func end_views(mark: Int, ty: Int) -> Int
+uses io:
+    if cleanup.mark() != mark && views.plain_result(ty):
+        cleanup.end_views(mark, true)
+    return ty
+
+// Only one path makes these views, and the value of the expression can be one
+// of them. Then nothing after the join can tell whether to release the owner.
+pub func forsake(mark: Int, locals: Int) -> Int
+uses io:
+    for slot in locals + 1..<sym.depth() + 1:
+        let arm = places.arm_of(65536 + slot)
+        if arm != 0:
+            ir.patch(arm, 0)
+    return cleanup.end_views(mark, false)
+
+// The same for the error that a handler takes out of an outcome.
+pub func keeps_error(ty: Int) -> Bool
+uses io:
+    let field = ir.pc() - 1
+    ir.detail(field - 1, ir.PENDING)
+    if unnamed(ty, 0):
+        return true
+    ir.detail(field - 1, 0)
+    return false
+
+// The old value of a plain global record. Any local can still name it, so the
+// release stays only if the ownership pass finds no such name.
+func replace_global(id: Int, ty: Int, offset: Int) -> Int
+uses io:
+    let whole = sym.typ(id)
+    if !supported() || !sym.record(whole) || sym.size(id) != 0 || leaves(whole, 0) <= 0 ||
+       leaves(ty, 0) <= 0 || sym.island_fields(whole) != 0 || slots.contains(whole, 0):
+        return id
+    needed = true
+    ir.emit(ir.IMM, id, ir.GLOBAL_OWNER)
+    let skip = ir.emit(ir.FALSE, 0, 0)
+    retire_global(id, ty, offset)
+    ir.patch(skip, ir.pc())
+    return id

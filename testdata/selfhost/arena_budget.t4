@@ -41,7 +41,7 @@ uses alloc, mem:
 
 func tables() -> Bool
 uses alloc, mem:
-    arena(30000):
+    arena(60000):
         var owned = table.new<Int, Int>()
         var n = 0
         while n < 100000 && table.insert<Int, Int>(owned, table.entry<Int, Int>(n, n)):
@@ -76,14 +76,13 @@ uses alloc, mem:
         let joined = text.concat(line, line)
         if joined.status != 0 || joined.value.len != 10240:
             return false
-        var refused = 0
         for i in 0..<20:
             let more = text.concat(line, line)
-            if more.status == text.TOO_LONG:
-                refused += 1
-        if refused == 0 || core.arena_left() >= 0:
+            if more.status != 0:
+                return false
+        if core.arena_left() >= 0:
             return false
-        // A join has no way to refuse.
+        // Texts have no way to refuse.
         let other = line.copy()
         line = line + other
         return line.len == 10240

@@ -30,6 +30,13 @@ pub const PENDING: Int = 4
 pub const ADOPT: Int = 1073741824
 // The same proof for a consumer that must own the text. Holds a token.
 pub const REQUIRE_TEXT: Int = 1073741825
+// The flag of a lent argument. It holds the callee, which can hand it out.
+pub const LENDING: Int = 1073741826
+// An assignment to a global record holds its symbol. The ownership pass
+// decides whether the old value can be released: not at all, or always.
+pub const GLOBAL_OWNER: Int = 1073741827
+pub const GLOBAL_KEPT: Int = 1073741828
+pub const GLOBAL_OWNED: Int = 1073741829
 // One evaluation of the receiver of a compound indexed assignment.
 pub const UPDATE_BASE: Int = 5
 // DEREF of a secret without a declassify operation.
@@ -185,6 +192,7 @@ pub const ARENA_FITS: Int = 68
 // Notes of the frontend in a hole. No backend sees them as an instruction.
 pub const ARENA_SITE: Int = 69
 pub const ARENA_KEEPS: Int = 70
+pub const ARENA_INSIDE: Int = 71
 // Positive handles select bytes in ir.assembly_data. The allocator intrinsic
 // has no source bytes: the backend expands it at the final instruction site.
 // Both forms carry their net change in evaluation stack depth in aux.
@@ -515,6 +523,23 @@ pub func scalar_width(item: Int) -> Int:
     if item == 5 || item == 8:
         return 8
     return 0
+
+// The low bits of a collection operation name it. The others count the words
+// of an element that has more than one.
+const OPERATIONS: Int = 512
+
+pub func slot_operation(detail: Int) -> Int:
+    return detail & OPERATIONS - 1
+
+pub func slot_width(detail: Int) -> Int:
+    if detail >= OPERATIONS:
+        return detail / OPERATIONS * 8
+    return detail & 15
+
+pub func slot_detail(operation: Int, width: Int) -> Int:
+    if width > 8:
+        return operation * 16 + 8 + width / 8 * OPERATIONS
+    return operation * 16 + width
 
 // FRAME_SLICE is internal. It consumes the length exactly like NEW.
 pub func frame_slice(i: Int, offset: Int, length: Int) -> Int:

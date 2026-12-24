@@ -1,0 +1,1066 @@
+# A String or a record names storage of its owner until it is copied. The compiler refuses a
+# use after the owner has ended, and accepts moves, program text and views that end before it.
+( common
+: main.t4
++ struct User:
++     name: String
++     age: Int
++
++ struct Two:
++     a: String
++     b: String
++
++ struct Out:
++     user: User
++     tag: Int
++
++ func mk() -> String
++ uses alloc, mem:
++     return "AAAAAAAAAAAAAAAAAAAA".copy()
++
++ func bb() -> String
++ uses alloc, mem:
++     return "BBBBBBBBBBBBBBBBBBBB".copy()
++
++ func same(s: String) -> String:
++     return s
++
++ func bad(n: borrow String) -> Bool
++ uses alloc, mem:
++     let z = "CCCCCCCCCCCCCCCCCCCC".copy()
++     let y = "DDDDDDDDDDDDDDDDDDDD".copy()
++     return n[0] != 65 || z.len + y.len != 40
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= a field, a result and a record end with their owner
+. common
++
++ func nm(u: User) -> String:
++     return u.name
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = nm(u)
++     drop(u)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func wrap(s: String) -> User:
++     return User(name: s, age: 0)
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = wrap(t)
++     drop(t)
++     if bad(n.name):
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ extension User:
++     func title(self: User) -> String:
++         return self.name
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.title()
++     drop(u)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func id<T>(v: T) -> T:
++     return v
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = id<String>(t)
++     drop(t)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ func inner(s: String) -> String:
++     return s
++
++ func outer(s: String) -> String:
++     return inner(inner(s))
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = outer(t)
++     drop(t)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ typealias Pick = fn(String) -> String
++
++ func main() -> Int
++ uses alloc, mem:
++     let f: Pick = same
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = f(t)
++     drop(t)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ func user() -> User
++ uses alloc, mem:
++     return User(name: mk(), age: 1)
++
++ func main() -> Int
++ uses alloc, mem:
++     let w = user()
++     let n = w.name
++     drop(w)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'w' ended; use .copy()
+. common
++
++ struct Deep:
++     user: User?
++
++ func main() -> Int
++ uses alloc, mem:
++     var d = Deep(user: User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0))
++     let n = d.user?.name ?? "x"
++     d.user = none
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'd' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let o: String? = none
++     let n = o ?? u.name
++     drop(u)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+= a new value ends the views of the old one
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = Two(a: "AAAAAAAAAAAAAAAAAAAA".copy(), b: "AAAAAAAAAAAAAAAAAAAA".copy())
++     let n = u.a
++     u.a = "BBBBBBBBBBBBBBBBBBBB".copy()
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 0)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func user() -> User
++ uses alloc, mem:
++     return User(name: mk(), age: 1)
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = user()
++     let n = w.name
++     w = user()
++     let z = bb()
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'w' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<User>(1)
++     a[0] = User(name: mk(), age: 1)
++     let s = a[0].name
++     a[0] = User(name: bb(), age: 1)
++     if bad(s):
++         return 3
++     return 0
+. refuse use after the storage of 'a' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var r: String? = "AAAAAAAAAAAAAAAAAAAA".copy()
++     if let a = r:
++         r = "BBBBBBBBBBBBBBBBBBBB".copy()
++         if bad(a):
++             return 3
++     return 0
+. refuse use after the storage of 'r' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var r: User? = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     if let a = r:
++         let n = a.name
++         r = none
++         if bad(n):
++             return 3
++     return 0
+. refuse use after the storage of 'r' ended; use .copy()
+. common
++
++ enum K:
++     case no
++     case one(String)
++
++ func main() -> Int
++ uses alloc, mem:
++     var r = K.one("AAAAAAAAAAAAAAAAAAAA".copy())
++     match r:
++     case K.no:
++         return 1
++     case K.one(a):
++         r = K.no
++         if bad(a):
++             return 3
++     return 0
+. refuse use after the storage of 'r' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = "AAAAAAAAAAAAAAAAAAAA".copy()
++     a = same(a)
++     if bad(a):
++         return 3
++     return 0
+. refuse use after the storage of 'a' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     a = User(name: same(a.name), age: 2)
++     if bad(a.name):
++         return 3
++     return 0
+. refuse use after the storage of 'a' ended; use .copy()
+= an owner that ends with its block
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var n = "A"
++     if n.len == 1:
++         let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++         n = u.name
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var n = "A"
++     if n.len == 1:
++         let u = "AAAAAAAAAAAAAAAAAAAA".copy()
++         n = same(u)
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func get() -> String
++ uses alloc, mem:
++     let u = "AAAAAAAAAAAAAAAAAAAA".copy()
++     return same(u)
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get()
++     if bad(n):
++         return 3
++     return 0
+. refuse the result names storage of 'u', which ends here; use .copy()
+. common
++
++ func nm(u: User) -> String:
++     return u.name
++
++ func get() -> String
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     return nm(u)
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get()
++     if bad(n):
++         return 3
++     return 0
+. refuse the result names storage of 'u', which ends here; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     var n = "AAAAAAAAAAAAAAAAAAAA"
++     if u.age == 0:
++         n = u.name
++     u.name = "BBBBBBBBBBBBBBBBBBBB".copy()
++     if bad(n):
++         return 3
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+= elements of a collection and turns of a loop
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     var last = "x"
++     for s in a:
++         last = s
++         break
++     drop(a)
++     if bad(last):
++         return 3
++     return 0
+. refuse use after the storage of 'a' ended; use .copy()
+. common
++
++ func get() -> String
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     for s in a:
++         return s
++     return "x"
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get()
++     if bad(n):
++         return 3
++     return 0
+. refuse the result names storage of 'a', which ends here; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     var last = "AAAA"
++     for i in 0..<3:
++         if bad(last):
++             return 3
++         last = u.name
++         u.name = "AAAAAAAAAAAAAAAAAAAA".copy()
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     var last = "AAAA"
++     for i in 0..<3:
++         u.name = "AAAAAAAAAAAAAAAAAAAA".copy()
++         if bad(last):
++             return 3
++         last = u.name
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     var last = u.name
++     for i in 0..<3:
++         u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++         if bad(last):
++             return 3
++         last = u.name
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+= a closure and a defer that keep a view
+. common
++
++ typealias Get = fn(Int) -> Int
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = same(t)
++     let f: Get = fn(x: Int) -> Int:
++         return n[0] as Int + x
++     drop(t)
++     let y = "CCCCCCCCCCCCCCCCCCCC".copy()
++     if f(0) + y.len != 85:
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ typealias Get = fn() -> String
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = same(t)
++     let f: Get = fn() -> String:
++         return n
++     let c = f()
++     drop(t)
++     if bad(c):
++         return 3
++     return 0
+. refuse use after the storage of 't' ended; use .copy()
+. common
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     let f: Call = fn(x: Int) -> Int uses alloc, mem:
++         if bad(n):
++             return 3
++         return x
++     drop(u)
++     return f(0)
+. refuse capture requires a unique owner
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     defer:
++         bad(n)
++     drop(u)
++     return 0
+. refuse use after the storage of 'u' ended; use .copy()
+= a call that stores a view in another argument
+. common
++
++ func set(u: inout User, s: String) -> Int:
++     u.name = s
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     set(u, t)
++     if bad(u.name) || bad(t):
++         return 3
++     return 0
+. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. common
++
++ func set(u: inout String, s: String) -> Int
++ uses alloc, mem:
++     u = s
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = "BBBBBBBBBBBBBBBBBBBB".copy()
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     set(u, t)
++     if bad(u):
++         return 3
++     return 0
+. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. common
++
++ func set(u: inout User, s: String) -> Int:
++     u.name = s
++     return 0
++
++ func outer(u: inout User, s: String) -> Int:
++     return set(u, s)
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     outer(u, t)
++     if bad(u.name) || bad(t):
++         return 3
++     return 0
+. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. common
++
++ func set(u: inout User, s: String) -> Int:
++     u.name = s
++     return 0
++
++ func outer(u: inout User) -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     return set(u, t)
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     outer(u)
++     if bad(u.name):
++         return 3
++     return 0
+. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. common
++
++ extension User:
++     func set(self: inout User, s: String) -> Int:
++         self.name = s
++         return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     u.set(t)
++     if bad(u.name) || bad(t):
++         return 3
++     return 0
+. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. common
++
++ func turn(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     a.name = b.name
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     var b = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     turn(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. refuse the call stores the storage of 'b' in an inout argument; use .copy()
+. common
++
++ typealias Turn = fn(inout User, String) -> Int
++
++ func turn(a: inout User, b: String) -> Int:
++     a.name = b
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     let f: Turn = turn
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let b = "AAAAAAAAAAAAAAAAAAAA".copy()
++     f(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. refuse the call stores the storage of 'b' in an inout argument; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     a[0] = same(a[0])
++     if bad(a[0]):
++         return 3
++     return 0
+. refuse the String can belong to an argument of the call; use .copy()
+= moves and exchanges
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     let v = u
++     if bad(n):
++         return 3
++     return v.age
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     let v = Out(user: u, tag: 0)
++     if bad(n):
++         return 3
++     return v.tag
+. run
+. common
++
++ func get() -> String
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     return u.name
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get()
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func turn(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     let n = a.name
++     a.name = b.name
++     b.name = n
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     var b = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     turn(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. run
+. common
++
++ func turn(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     let n = a.name
++     a.name = b.name
++     b.name = n
++     return 0
++
++ func outer(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     return turn(a, b)
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     var b = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     outer(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. run
+. common
++
++ func turn(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     let n = a
++     a = b
++     b = n
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     var b = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     turn(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. run
+. common
++
++ func turn(a: inout User, b: inout User) -> Int
++ uses alloc, mem:
++     a.name = b.name
++     b.name = "BBBBBBBBBBBBBBBBBBBB".copy()
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     var b = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 1)
++     turn(a, b)
++     if bad(a.name):
++         return 3
++     return 0
+. run
+. common
++
++ func set(u: inout User, s: consume String) -> Int
++ uses alloc, mem:
++     u.name = s
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     set(u, t)
++     if bad(u.name):
++         return 3
++     return 0
+. run
+. common
++
++ func set(u: inout User, s: String) -> Int
++ uses alloc, mem:
++     u.name = s.copy()
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     set(u, t)
++     if bad(u.name) || bad(t):
++         return 3
++     return 0
+. run
+. common
++
++ enum K:
++     case no
++     case one(String)
++
++ func get(k: consume K) -> String:
++     match k:
++     case K.one(s):
++         return s
++     case K.no:
++         return "x"
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get(K.one("AAAAAAAAAAAAAAAAAAAA".copy()))
++     if bad(n):
++         return 3
++     return 0
+. run
+= views that end before their owner
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     var n = u.name
++     let k = n.len
++     n = mk()
++     drop(u)
++     if bad(n):
++         return 3
++     return k - 20
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = Two(a: "AAAAAAAAAAAAAAAAAAAA".copy(), b: "AAAAAAAAAAAAAAAAAAAA".copy())
++     let n = u.a
++     u.b = "BBBBBBBBBBBBBBBBBBBB".copy()
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<User>(2)
++     a[0] = User(name: mk(), age: 1)
++     a[1] = User(name: mk(), age: 1)
++     let s = a[0].name
++     a[1] = User(name: bb(), age: 1)
++     if bad(s):
++         return 3
++     return 0
+. run
+. common
++
++ struct Mix:
++     s: String
++     k: Int
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let m = Mix(s: same(u.name), k: 0)
++     drop(u)
++     return m.k
+. run
+. common
++
++ func snd(a: String, b: String) -> String:
++     return b
++
++ func main() -> Int
++ uses alloc, mem:
++     let a = "XXXXXXXXXXXXXXXXXXXX".copy()
++     let b = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = snd(a, b)
++     drop(a)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func size(a: Int, s: String) -> String
++ uses alloc, mem:
++     return s
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 0)
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = size(u.name.len, t)
++     drop(u)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func inner(s: String) -> String
++ uses alloc, mem:
++     return s.copy()
++
++ func outer(s: String) -> String
++ uses alloc, mem:
++     return inner(s)
++
++ func main() -> Int
++ uses alloc, mem:
++     let t = "AAAAAAAAAAAAAAAAAAAA".copy()
++     let n = outer(t)
++     drop(t)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     var last = "x"
++     for s in a:
++         last = s
++     if bad(last):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var last = 0
++     for i in 0..<3:
++         let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++         let n = u.name
++         if bad(n):
++             return 3
++         last = n.len
++     return last - 20
+. run
+. common
++
++ func get(a: borrow []String) -> String
++ uses alloc, mem:
++     for s in a:
++         return s.copy()
++     return "x"
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.collection_new<String>(1)
++     a[0] = mk()
++     let n = get(a)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     if n.len == 3:
++         drop(u)
++         return 4
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA".copy(), age: 0)
++     let n = u.name
++     var k = 0
++     defer:
++         k = n.len
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func user() -> User
++ uses alloc, mem:
++     return User(name: mk(), age: 1)
++
++ func work(u: borrow User) -> Int
++ uses alloc, mem:
++     var v = u
++     let n = v.name
++     v = user()
++     let z = bb()
++     if bad(n):
++         return 3
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     let w = User(name: mk(), age: 1)
++     return work(w)
+. run
+= program text and values shared on purpose
+. common
++
++ func get(i: Int) -> String
++ uses alloc, mem:
++     let u = User(name: "AAAAAAAAAAAAAAAAAAAA", age: i)
++     let n = u.name
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = get(1)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = User(name: "AAAAAAAAAAAAAAAAAAAA", age: 1)
++     let n = w.name
++     w = User(name: "BBBBBBBBBBBBBBBBBBBB", age: 1)
++     if bad(n):
++         return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBB", age: 1)
++     var n = u.name
++     for i in 0..<3:
++         n = u.name
++         u = User(name: "BBBB", age: 1)
++     return n.len - 4
+. run
+. common
++
++ func set(u: inout User, s: String) -> Int:
++     u.name = s
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var u = User(name: "BBBBBBBBBBBBBBBBBBBB".copy(), age: 1)
++     set(u, "AAAAAAAAAAAAAAAAAAAA")
++     if bad(u.name):
++         return 3
++     return 0
+. run
+. common
++
++ func next(u: User) -> User
++ uses alloc, mem:
++     return User(name: u.name.copy(), age: u.age + 1)
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = User(name: mk(), age: 1)
++     for i in 0..<5:
++         w = next(w)
++     if bad(w.name):
++         return 3
++     return w.age - 6
+. run
+. common
++
++ func next(u: User) -> User
++ uses alloc, mem:
++     return User(name: u.name, age: u.age + 1)
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = User(name: mk(), age: 1)
++     for i in 0..<5:
++         w = next(w)
++     if bad(w.name):
++         return 3
++     return w.age - 6
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = User(name: mk(), age: 1)
++     for i in 0..<5:
++         w = User(name: w.name, age: w.age + 1)
++     if bad(w.name):
++         return 3
++     return w.age - 6
+. run

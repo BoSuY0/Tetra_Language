@@ -126,7 +126,7 @@ uses io:
     while i < sym.size(factory):
         let item = sym.argtype(factory, i)
         // A borrowed flat slice cannot leave through an owning result.
-        let flat = sym.slice(item) && ir.scalar_width(sym.item(item)) != 0
+        let flat = sym.flat_slice(item)
         if !sym.scalar(item) && !flat || (item == 3 || flat) && sym.mode(factory, i) != 1:
             return lex.ownership(t, "global producer requires scalar or borrowed inputs")
         i += 1

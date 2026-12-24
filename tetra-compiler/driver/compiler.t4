@@ -123,6 +123,7 @@ uses io:
     aggregates.plan()
     placement.plan()
     ranges.plan()
+    aggregates.hold()
     let user_ir = flow.runtime_bodies()
     constraints.finish()
     stack.extend(user_ir)

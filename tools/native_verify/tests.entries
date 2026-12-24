@@ -530,6 +530,22 @@ book holders
     limit 180
     arg seed={seed}
 
+book closure_owners
+    groups self-check language
+    limit 180
+
+book text_loans
+    groups self-check language
+    limit 180
+
+book value_owners
+    groups self-check language
+    limit 180
+
+book foreign_memory
+    groups self-check language
+    limit 180
+
 book heap_views
     groups quick
     groups self-check language
@@ -578,6 +594,23 @@ book text_literals
     limit 180
     arg seed={seed}
 
+book unnamed_values
+    groups self-check language
+    limit 300
+
+book unproven_values
+    groups self-check language
+    limit 300
+
+book record_slices
+    groups self-check language
+    limit 300
+
+book value_shapes
+    groups self-check language
+    limit 300
+    arg shapes={program:testdata/selfhost/shapes/shapes.t4}
+
 book bounds
     groups quick
     groups self-check native
@@ -623,6 +656,10 @@ book lifetimes
     arg seed={seed}
     needs chromium
     arg page={program:testdata/selfhost/web_probe.t4}
+
+book actor_monitors
+    groups self-check native
+    limit 180
 
 book actor_capacity
     groups quick

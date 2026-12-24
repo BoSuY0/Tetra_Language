@@ -102,7 +102,8 @@ uses io:
     return ir.emit(ir.BARRIER, ir.ARENA_LEFT, 0)
 
 // The library asks this function before it takes memory for a growing collection. Its
-// body is the answer without an arena.
+// body is the answer without an arena. lib.core.string does not ask: signed portable
+// bundles name the digest of that module, so its source stays as it is.
 pub func budget_check(id: Int) -> Bool
 uses io:
     if !lex.eq(sym.token(id), "arena_fits") || !separate() || !lex.known("arena") ||
@@ -613,6 +614,9 @@ uses io:
         if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE:
             if column.read(node_marks, ir.aux(i)) & 2 != 0 && separate():
                 ir.rewrite(i, ir.BARRIER, ir.ARENA_PAUSE, 0)
+            else if separate():
+                // The hidden owners must know which values end with the region.
+                ir.rewrite(i, 0, ir.ARENA_INSIDE, 0)
             else:
                 ir.rewrite(i, 0, 0, 0)
     return 1

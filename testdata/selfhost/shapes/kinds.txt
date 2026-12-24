@@ -1,0 +1,413 @@
+// Owned values for the shape test. A base makes a value from an integer. A
+// wrapper puts one or more values of an inner kind into a new one.
+//   = name type     starts a kind      + text      starts a wrapper
+//   - name type     starts a base outside the groups short and all
+// $N names the kind, $T its type, $J and $I the same of the inner kind.
+// make$N(i) returns a value with the mark want(i). weigh$N reads the mark
+// back and returns a negative number for damaged contents.
+= text String
+func make$N(i: Int) -> String
+uses alloc, mem:
+    return pick(i).copy()
+
+func weigh$N(v: borrow String) -> Int:
+    return text_mark(v)
+
+= bytes []u8
+func make$N(i: Int) -> []u8
+uses alloc, mem:
+    var v = core.make_u8(40)
+    for k in 0..<40:
+        v[k] = want(i) as u8
+    return v
+
+func weigh$N(v: borrow []u8) -> Int:
+    if v.len != 40:
+        return -1
+    for k in 1..<40:
+        if v[k] != v[0]:
+            return -2
+    return v[0] as Int
+
+= joined String
+func make$N(i: Int) -> String
+uses alloc, mem:
+    return pick(i) + " " + pick(i)
+
+func weigh$N(v: borrow String) -> Int:
+    return text_mark(v)
+
+= mixed String
+func make$N(i: Int) -> String
+uses alloc, mem:
+    if i & 4 == 0:
+        return pick(i)
+    return pick(i).copy()
+
+func weigh$N(v: borrow String) -> Int:
+    return text_mark(v)
+
+= page []u8
+func make$N(i: Int) -> []u8
+uses alloc, mem:
+    var v = core.make_u8(5000)
+    v[0] = want(i) as u8
+    v[4999] = want(i) as u8
+    return v
+
+func weigh$N(v: borrow []u8) -> Int:
+    if v.len != 5000 || v[4999] != v[0]:
+        return -1
+    return v[0] as Int
+
+= words []i32
+func make$N(i: Int) -> []i32
+uses alloc, mem:
+    var v = core.make_i32(10)
+    for k in 0..<10:
+        v[k] = want(i)
+    return v
+
+func weigh$N(v: borrow []i32) -> Int:
+    if v.len != 10:
+        return -1
+    for k in 1..<10:
+        if v[k] != v[0]:
+            return -2
+    return v[0]
+
+= builder text.StringBuf
+func make$N(i: Int) -> text.StringBuf
+uses alloc, mem:
+    var v = text.with_capacity(60)
+    text.push_str(v, pick(i))
+    text.push_str(v, pick(i))
+    return v
+
+func weigh$N(v: borrow text.StringBuf) -> Int
+uses alloc, mem:
+    let copy = text.to_bytes(v)
+    if copy.len != 50 || copy[0] != copy[49]:
+        return -1
+    return copy[0] as Int - 96
+
+- points []Spot$N
+struct Spot$N:
+    at: Int
+    side: f64
+    pair: (Int, Int)
+
+func make$N(i: Int) -> []Spot$N
+uses alloc, mem:
+    var v = core.collection_new<Spot$N>(6)
+    for k in 0..<6:
+        v[k] = Spot$N(at: want(i), side: 1.5, pair: (k, want(i)))
+    return v
+
+func weigh$N(v: borrow []Spot$N) -> Int:
+    if v.len != 6:
+        return -1
+    var n = 0
+    for spot in v:
+        if spot.at != spot.pair.1 || spot.at != v[0].at || spot.pair.0 != n:
+            return -2
+        n += 1
+    return v[0].at
+
+- pointed Pointed$N
+struct Pointed$N:
+    at: ptr
+    cells: [3]Int
+    data: []u8
+
+func make$N(i: Int) -> Pointed$N
+uses alloc, mem:
+    let nil: ptr = 0
+    var v = core.make_u8(40)
+    v[0] = want(i) as u8
+    v[39] = want(i) as u8
+    return Pointed$N(at: nil, cells: [1, 2, want(i)], data: v)
+
+func weigh$N(v: borrow Pointed$N) -> Int:
+    if v.data.len != 40 || v.data[0] != v.data[39] || v.cells[2] != v.data[0] as Int:
+        return -1
+    return v.cells[2]
+
+- handled Handled$N
+struct Handle$N:
+    number: Int
+    at: ptr
+
+extension Handle$N:
+    func drop(self: inout Handle$N) -> void:
+        dropped += 1
+
+impl Handle$N: Drop
+
+struct Handled$N:
+    handle: Handle$N
+    name: String
+
+func make$N(i: Int) -> Handled$N
+uses alloc, mem:
+    let nil: ptr = 0
+    return Handled$N(handle: Handle$N(number: want(i), at: nil), name: pick(i).copy())
+
+func weigh$N(v: borrow Handled$N) -> Int:
+    if text_mark(v.name) != v.handle.number:
+        return -1
+    return v.handle.number
+
+= function Call
+func make$N(i: Int) -> Call
+uses alloc, mem:
+    let first = want(i)
+    let second = i & 1023
+    let third = i & 511
+    return fn(x: Int) -> Int uses alloc, mem:
+        if second & 511 != third:
+            return -1
+        return first + x
+
+func weigh$N(v: Call) -> Int
+uses alloc, mem:
+    return v(0)
+
++ record Record$N
+struct Record$N:
+    tag: Int
+    value: $I
+
+func make$N(i: Int) -> Record$N
+uses alloc, mem:
+    return Record$N(tag: i, value: make$J(i))
+
+func weigh$N(v: borrow Record$N) -> Int
+uses alloc, mem:
+    if want(v.tag) != weigh$J(v.value):
+        return -1
+    return want(v.tag)
+
++ pair Pair$N
+struct Pair$N:
+    left: $I
+    right: $I
+
+func make$N(i: Int) -> Pair$N
+uses alloc, mem:
+    return Pair$N(left: make$J(i), right: make$J(i + 1))
+
+func weigh$N(v: borrow Pair$N) -> Int
+uses alloc, mem:
+    let n = weigh$J(v.left)
+    if want(n) != weigh$J(v.right):
+        return -1
+    return n
+
++ option $I?
+func make$N(i: Int) -> $I?
+uses alloc, mem:
+    return make$J(i)
+
+func weigh$N(v: borrow $I?) -> Int
+uses alloc, mem:
+    if let x = v:
+        return weigh$J(x)
+    return -1
+
++ payload Payload$N
+enum Payload$N:
+    case empty
+    case full($I)
+    case both(Int, $I)
+
+func make$N(i: Int) -> Payload$N
+uses alloc, mem:
+    if i & 4 == 0:
+        return Payload$N.full(make$J(i))
+    return Payload$N.both(i, make$J(i))
+
+func weigh$N(v: borrow Payload$N) -> Int
+uses alloc, mem:
+    match v:
+    case Payload$N.empty:
+        return -1
+    case Payload$N.full(x):
+        return weigh$J(x)
+    case Payload$N.both(n, y):
+        if want(n) != weigh$J(y):
+            return -2
+        return want(n)
+
++ slice []$I
+func make$N(i: Int) -> []$I
+uses alloc, mem:
+    var v = core.collection_new<$I>(3)
+    for k in 0..<3:
+        v[k] = make$J(i + k)
+    return v
+
+func weigh$N(v: borrow []$I) -> Int
+uses alloc, mem:
+    let n = weigh$J(v[0])
+    if v.len != 3 || weigh$J(v[1]) != want(n) || weigh$J(v[2]) != want(n + 1):
+        return -1
+    return n
+
++ vector vec.Vec<$I>
+func make$N(i: Int) -> vec.Vec<$I>
+uses alloc, mem:
+    var v = vec.new<$I>()
+    for k in 0..<3:
+        vec.push<$I>(v, make$J(i + k))
+    return v
+
+func weigh$N(v: borrow vec.Vec<$I>) -> Int
+uses alloc, mem:
+    var n = -1
+    if v.len != 3:
+        return -1
+    if let a = vec.get<$I>(v, 0):
+        n = weigh$J(a)
+    if let b = vec.get<$I>(v, 2):
+        if weigh$J(b) != want(n + 1):
+            return -2
+    return n
+
++ hash hash.HashMap<Int, $I>
+func make$N(i: Int) -> hash.HashMap<Int, $I>
+uses alloc, mem:
+    var v = hash.new<Int, $I>()
+    for k in 0..<3:
+        hash.insert<Int, $I>(v, hash.entry<Int, $I>(k, make$J(i + k)))
+    return v
+
+func weigh$N(v: borrow hash.HashMap<Int, $I>) -> Int
+uses alloc, mem:
+    if let row = hash.get<Int, $I>(v, 0):
+        return weigh$J(row.value)
+    return -1
+
++ named hash.HashMap<String, $I>
+func make$N(i: Int) -> hash.HashMap<String, $I>
+uses alloc, mem:
+    var v = hash.new<String, $I>()
+    for k in 0..<3:
+        hash.insert<String, $I>(v, hash.entry<String, $I>(pick(k).copy(), make$J(i + k)))
+    return v
+
+func weigh$N(v: borrow hash.HashMap<String, $I>) -> Int
+uses alloc, mem:
+    if let row = hash.get<String, $I>(v, pick(0)):
+        return weigh$J(row.value)
+    return -1
+
++ tree tree.BTreeMap<Int, $I>
+func make$N(i: Int) -> tree.BTreeMap<Int, $I>
+uses alloc, mem:
+    var v = tree.new<Int, $I>()
+    for k in 0..<3:
+        tree.insert<Int, $I>(v, tree.entry<Int, $I>(k, make$J(i + k)))
+    return v
+
+func weigh$N(v: borrow tree.BTreeMap<Int, $I>) -> Int
+uses alloc, mem:
+    if let row = tree.get<Int, $I>(v, 0):
+        return weigh$J(row.value)
+    return -1
+
++ box Box<$I>
+func make$N(i: Int) -> Box<$I>
+uses alloc, mem:
+    return Box<$I>(tag: i, value: make$J(i))
+
+func weigh$N(v: borrow Box<$I>) -> Int
+uses alloc, mem:
+    if want(v.tag) != weigh$J(v.value):
+        return -1
+    return want(v.tag)
+
++ outcome Outcome<$I>
+func make$N(i: Int) -> Outcome<$I>
+uses alloc, mem:
+    return Outcome<$I>.good(make$J(i))
+
+func weigh$N(v: borrow Outcome<$I>) -> Int
+uses alloc, mem:
+    match v:
+    case Outcome<$I>.bad(n):
+        return -1
+    case Outcome<$I>.good(x):
+        return weigh$J(x)
+
++ pointer Pointer$N
+struct Pointer$N:
+    at: ptr
+    value: $I
+
+func make$N(i: Int) -> Pointer$N
+uses alloc, mem:
+    let nil: ptr = 0
+    return Pointer$N(at: nil, value: make$J(i))
+
+func weigh$N(v: borrow Pointer$N) -> Int
+uses alloc, mem:
+    return weigh$J(v.value)
+
++ wire Wire$N
+struct Wire$N:
+    page: wire.Buffer
+    value: $I
+
+func make$N(i: Int) -> Wire$N
+uses alloc, mem:
+    return Wire$N(page: wire.empty(), value: make$J(i))
+
+func weigh$N(v: borrow Wire$N) -> Int
+uses alloc, mem:
+    return weigh$J(v.value)
+
++ guard Guard$N
+struct Guard$N:
+    tag: Int
+    value: $I
+
+extension Guard$N:
+    func drop(self: inout Guard$N) -> void:
+        let held = self.value
+        dropped += 1
+        drop(held)
+
+impl Guard$N: Drop
+
+func make$N(i: Int) -> Guard$N
+uses alloc, mem:
+    return Guard$N(tag: i, value: make$J(i))
+
+func weigh$N(v: borrow Guard$N) -> Int
+uses alloc, mem:
+    if want(v.tag) != weigh$J(v.value):
+        return -1
+    return want(v.tag)
+
++ capture Call
+func make$N(i: Int) -> Call
+uses alloc, mem:
+    let value = make$J(i)
+    return fn(x: Int) -> Int uses alloc, mem:
+        return weigh$J(value) + x
+
+func weigh$N(v: Call) -> Int
+uses alloc, mem:
+    return v(0)
+
++ tuple (Int, $I)
+func make$N(i: Int) -> (Int, $I)
+uses alloc, mem:
+    return (i, make$J(i))
+
+func weigh$N(v: borrow (Int, $I)) -> Int
+uses alloc, mem:
+    if want(v.0) != weigh$J(v.1):
+        return -1
+    return want(v.0)

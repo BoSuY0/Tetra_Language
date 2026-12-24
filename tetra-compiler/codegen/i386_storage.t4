@@ -1,6 +1,7 @@
 // GPRs hold native pointers; descriptors and user-visible slots are eight bytes apart.
 module codegen.i386_storage
 
+import codegen.i386_collections as collections
 import codegen.i386_ops as ops
 import codegen.i386_heap as heap
 import codegen.owner as owner
@@ -87,7 +88,8 @@ func extent(width: Int, prefix: Int, fail: Int) -> Int:
         limit = 2147483647
     bin.word((limit - prefix) / width)
     ops.guard(0x87, fail)
-    bin.triple(0x6b, 0xd1, width)
+    bin.pair(0x89, 0xca)
+    ops.scale(2, width)
     bin.triple(0x83, 0xc2, prefix)
     if plan.enabled() && prefix == 16:
         return heap.reserve(true, fail)
@@ -110,7 +112,7 @@ func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
     if text:
         bin.triple(0x8d, 0x34, 0x10)
         return text_extent(fail)
-    bin.triple(0xc1, 0xe2, storage.scale(item))
+    ops.scale(2, storage.width(item))
     bin.pair(0x8b, 0x30)
     bin.pair(1, 0xd6)
     return descriptor(slot, fail)
@@ -144,6 +146,7 @@ pub func append_text(mask: Int, fail: Int) -> Int:
             bin.triple(0x8d, 0x44, 0x24)
             bin.byte0(16 - side * 8)
             ops.word(0)
+            collections.forget_literal()
             heap.retire(8, fail)
             ops.pop()
     ops.take(0)
@@ -164,7 +167,7 @@ pub func slice(op: Int, item: Int, slot: Int, fail: Int) -> Int:
             text_extent(fail)
     else:
         ops.take(1)
-        extent(1 << storage.scale(item), 16, fail)
+        extent(storage.width(item), 16, fail)
         bin.triple(0x8d, 0x77, 16)
     bin.pair(0x89, 0xf)
     bin.triple(0x83, 0xc7, 8)
