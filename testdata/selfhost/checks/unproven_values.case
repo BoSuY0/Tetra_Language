@@ -633,3 +633,48 @@ $ tetra build -O2 -o {dir}/mail main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/mail
 $ tetra build -O3 -o {dir}/mail main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/mail
+= a record with a window has no owner for all of its parts
+: main.t4
++ struct Pair:
++     a: []u8
++     b: []u8
++
++ func make(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[0] = i as u8
++     return v
++
++ func cut(v: []u8, other: Int) -> Pair
++ uses alloc, mem:
++     return Pair(a: v.window(0, 1), b: make(other))
++
++ func again(v: []u8, other: Int) -> Pair
++ uses alloc, mem:
++     let pair = cut(v, other)
++     return pair
++
++ func same(pair: consume Pair) -> Pair:
++     return pair
++
++ func total(pair: borrow Pair) -> Int:
++     return pair.a[0] as Int + pair.a.len + pair.b[0] as Int + pair.b.len
++
++ func work(i: Int) -> Int
++ uses alloc, mem:
++     let v = make(i)
++     let named = cut(v, 1)
++     let first = cut(make(i), 2)
++     let second = again(make(i), 3)
++     let third = same(same(cut(make(i), 4)))
++     var last = cut(make(i), 5)
++     last = cut(make(i), 6)
++     return total(named) + total(first) + total(second) + total(third) + total(last) - 5 * i
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         if work(i) != 221:
++             return 1
++     return 0
+. run

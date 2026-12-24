@@ -339,8 +339,14 @@ uses io:
         if !flat(ty):
             kind = VIEW
     var tracked = false
+    // Not every part of a record with a window has a release of its own.
+    var parted = flags & RESULT_VIEW != 0
     for p in 0..<sym.size(id):
         let depth = n - 1 - p
+        if takes(id, p) && set_flags[root(argument_set(depth))] & DERIVED != 0:
+            parted = true
+            if kind == PLACE:
+                mark_set(s, DERIVED)
         if kind_at(depth) & (OBJECT | PLACE | SLOT) != 0 && argument_set(depth) != 0:
             tracked = true
         if (sources == -1 || p < 30 && sources & 1 << p != 0) && kind_at(depth) != 0:
@@ -375,7 +381,7 @@ uses io:
     if dynamic:
         take_off(1)
     push(kind, s, ty)
-    if s != 0 && flags & BORN != 0 && flags & FOREIGN == 0 && kind & VIEW == 0 &&
+    if s != 0 && flags & BORN != 0 && flags & FOREIGN == 0 && kind & VIEW == 0 && !parted &&
        words_of(ty) && word_count > 0:
         arrive_owned(s, kind, ty, tracked)
     return s
