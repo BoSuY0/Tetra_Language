@@ -13,6 +13,7 @@ const SIGNATURES: Int = 98304
 // Function values, each with the node of the graph that made it.
 const CARRIERS: Int = 102400
 const ORIGINS: Int = 118784
+const HELD: Int = 135168
 // The result can name all of this argument, whatever the callee hands out.
 const WHOLE: Int = 65535
 // A field of a new record names this part itself, or a second field does.
@@ -29,6 +30,7 @@ var receiver: Int
 var captures: Int
 var signature_count: Int
 var carrier_count: Int
+var held_inputs: Int
 var ending_site: Int
 var renewing: Int
 var renewing_at: Int
@@ -37,12 +39,13 @@ pub func open_loans(id: Int) -> Int
 uses io:
     let nil: ptr = 0
     if lists == nil:
-        lists = column.reserve(ORIGINS + 16384)
+        lists = column.reserve(HELD + 16384)
     writeback.open_body()
     cells = 0
     carried = 0
     handed = 0
     receiver = 0
+    held_inputs = 0
     renewing = 0
     sheltering = false
     captures = 65536 + sym.size(id)
@@ -80,6 +83,30 @@ uses io:
     column.write(lists, LINKS + cells, carried)
     carried = cells
     return cells
+
+// Keep the inputs of the current value, such as the subject of a match. Every
+// arm binds its payload to them, whatever the arms before it have read.
+pub func hold_inputs() -> Int
+uses io:
+    let first = held_inputs
+    let count = sources >> INPUT_SHIFT
+    if held_inputs + count > 16384:
+        return lex.lifetime(lex.at(), "too many inputs of a match")
+    for i in 0..<count:
+        column.write(lists, HELD + first + i, inputs[i])
+    held_inputs += count
+    return first
+
+pub func resume(value: u64, first: Int) -> Int
+uses io:
+    restore(value)
+    for i in 0..<sources >> INPUT_SHIFT:
+        inputs[i] = column.read(lists, HELD + first + i)
+    return first
+
+pub func release_inputs(first: Int) -> Int:
+    held_inputs = first
+    return first
 
 func after(cell: Int) -> Int
 uses io:

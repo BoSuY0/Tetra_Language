@@ -258,6 +258,7 @@ uses io:
                 "' cannot escape via function capture")
         if sym.aliases_storage(outer) || places.is_renamed(outer):
             return lex.ownership(token, "capture requires a unique owner")
+        places.complete(outer, token)
         views.capture_owner(outer, token)
         if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")

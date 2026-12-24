@@ -754,6 +754,8 @@ uses io:
     var ways = 0
     var merged: Int = 0
     var merged_loans = base_loans
+    let subject_state = views.mark()
+    let subject_inputs = views.hold_inputs()
     // Both aligned arms and a single indented group are valid. The first
     // arm determines the margin; a dedented case belongs to an outer match.
     let margin = lex.col(lex.at())
@@ -771,9 +773,15 @@ uses io:
             return lex.syntax(token, "expected a wildcard for a record error")
         leases.set(matched_source)
         patterns.subject(t, subject_end)
+        let earlier = views.mark()
+        let earlier_inputs = views.hold_inputs()
+        views.resume(subject_state, subject_inputs)
         views.set_loans(subject_loans)
         let tag = patterns.choice(slot, ty, true)
         views.payload(mark, parent)
+        let bound_loans = views.loans_of()
+        views.release_inputs(views.resume(earlier, earlier_inputs))
+        views.set_loans(bound_loans)
         let rejected = patterns.rejected()
         let wildcard = tag == patterns.ANY
         fallback = wildcard
@@ -838,6 +846,7 @@ uses io:
         if skip != 0:
             ir.patch(skip, ir.pc())
     lex.close_block(braces)
+    views.release_inputs(subject_inputs)
     leases.set(merged)
     // Both unguarded Bool literals initialize the continuation. Match
     // expressions still require the language's explicit fallback arm.
