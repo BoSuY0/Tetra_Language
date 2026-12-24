@@ -623,22 +623,19 @@ final release audit proves that separate checkout state.
   production runtime to a full per-core worker scheduler.
 - A full TechEmpower-compatible web stack is still broader than the current stable Tetra source
   surface: no production HTTP server, full HTTP header/body parser, full event-loop abstraction,
-  io_uring path, per-core worker runtime, broad socket-option API, or PostgreSQL socket/database
-  runtime is supported by the current `v0.4.0` profile. `lib.core.net` now provides executable
-  linux-x64 TCP socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close
-  helpers, `SO_REUSEPORT` and `TCP_NODELAY` helpers, plus epoll
+  io_uring path, per-core worker runtime, or broad socket-option API is supported by the current
+  `v0.4.0` profile. `lib.core.net` now provides executable linux-x64 TCP socket
+  open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close helpers, `SO_REUSEPORT` and
+  `TCP_NODELAY` helpers, plus epoll
   create/add-read/add-read-write/mod-read/mod-read-write/delete/wait-one and wait-one-into readiness
   flag helpers, `SOCK_NONBLOCK`/`SOCK_CLOEXEC` accept helpers, and
   `EPOLLIN`/`EPOLLOUT`/`EPOLLERR`/`EPOLLHUP` predicates for local client/server slices.
   `lib.core.http` now provides executable HTTP/1.1 String and byte-buffer request-line routing,
   byte-buffer request-head framing for pipelined local server slices, and response byte-buffer
   helpers. `lib.core.json` provides executable JSON byte-buffer helpers for response body
-  construction. `lib.core.postgres` now provides executable PostgreSQL wire-frame byte-buffer
-  helpers for startup, simple query, extended-query Parse/Bind/Describe/Execute/Sync,
-  RowDescription/DataRow/CommandComplete/ReadyForQuery inspection, and terminate messages. Real
-  transport and full database APIs remain separate from `lib.core.networking` policy helpers and
-  still require broader `lib.core.net` event-loop/socket-option expansion and `lib.core.postgres`
-  driver/pool layers.
+  construction. Database clients and service frameworks are separate packages, not part of
+  `lib.core`. Real transport remains separate from `lib.core.networking` policy helpers and still
+  requires broader `lib.core.net` event-loop/socket-option expansion.
 - The internal P7 runtime evidence includes `compiler/runtime/stdlibrt` region-aware
   collection/buffer storage planning, `jsonrt.ParseValueView` borrowed JSON string/byte views with
   region copies for escaped strings, `httprt.ParseRequestView` allocation-free request-head parsing
@@ -664,17 +661,18 @@ final release audit proves that separate checkout state.
   scatter/gather integration claim, no HTTP static-file sendfile path claim, no zero-copy production
   file-serving claim, no non-Linux writev/sendfile parity claim, and no measured speed comparison
   claim.
-- P19.3 closure evidence adds `tetra.stdlib.postgresql.production_driver.v1` coverage for
-  startup/SCRAM, prepared statements, binary int4 helpers, pooling/backpressure, borrowed DataRow
-  decode, local `/db`, `/queries`, `/updates`, and `/fortunes` endpoint correctness, and a checked
-  `p19.3_postgres_source_first` truth-bench-harness dry-run artifact. That artifact has Tetra-only
-  `DB single query`, `DB multiple queries`, `DB updates`, and `DB fortunes` rows plus Tetra
-  proof/allocation/bounds/P19.3 coverage paths. The closure also requires
-  `validate-techempower-report` to accept the checked local SCRAM semantic report, `/db` matrix
-  report, and `/queries`/`/updates`/`/fortunes` matrix report. It is not a full source-level
-  PostgreSQL driver API or external production database deployment. It makes no official result
-  claim for TechEmpower, no production database benchmark claim, no P20 performance matrix claim, no
-  C++/Rust parity claim, no measured speed comparison claim, and no runtime behavior change claim.
+- P19.3 closure evidence adds `tetra.stdlib.postgresql.production_driver.v1` coverage of the
+  internal runtime of the reference compiler for startup/SCRAM, prepared statements, binary int4
+  helpers, pooling/backpressure, borrowed DataRow decode, local `/db`, `/queries`, `/updates`, and
+  `/fortunes` endpoint correctness, and a checked `p19.3_postgres_source_first` truth-bench-harness
+  dry-run artifact. That artifact has Tetra-only `DB single query`, `DB multiple queries`,
+  `DB updates`, and `DB fortunes` rows plus Tetra proof/allocation/bounds/P19.3 coverage paths. The
+  closure also requires `validate-techempower-report` to accept the checked local SCRAM semantic
+  report, `/db` matrix report, and `/queries`/`/updates`/`/fortunes` matrix report. It is not a full
+  source-level PostgreSQL driver API or external production database deployment. It makes no
+  official result claim for TechEmpower, no production database benchmark claim, no P20 performance
+  matrix claim, no C++/Rust parity claim, no measured speed comparison claim, and no runtime
+  behavior change claim.
 - P8 benchmark evidence is tooling-level claim discipline, not a new language semantic mode.
   `tools/cmd/truth-bench-harness` validates the default full local Tetra/C/C++/Rust benchmark matrix
   with compiler-version, target-CPU, binary-size, runtime, proof, allocation, and bounds report
@@ -745,8 +743,7 @@ final release audit proves that separate checkout state.
   `EPOLLIN`/`EPOLLOUT`/`EPOLLERR`/`EPOLLHUP` predicates. `lib.core.http` now provides executable
   HTTP/1.1 String and byte-buffer request-line routing, byte-buffer request-head framing, and
   response byte-buffer helpers. `lib.core.json` provides executable JSON response byte-buffer
-  helpers. `lib.core.postgres` provides wire-frame byte-buffer helpers for
-  Parse/Bind/Describe/Execute/Sync and RowDescription/DataRow/CommandComplete/ReadyForQuery.
+  helpers.
   `lib.core.net` event-loop/socket-option expansion remains future work.
   Networking parser nonclaims: parser, full event-loop abstraction, io_uring path, per-core worker
   runtime.

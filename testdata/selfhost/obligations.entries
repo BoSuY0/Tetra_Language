@@ -16432,7 +16432,7 @@ $ tetra run main.t4
 @ compiler/tests/semantics/semantics_types_protocols_test.go TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries
 @ compiler/tests/frontend/format_test.go TestT4FormatRegistryDeclaresOfficialFamily
 $ tetra features --format=json
-} 77e12c5182af84136f781ab495d71e231ed26f0783fedd9f9d81591dafaf0dc3
+} a09039940679461b25e1c49ba481dda153ecea1d376a5bb74ebdc46a61c612e6
 $ tetra features
 } 26ebd388c3fcf483a458b9ca0c4230078ae87f4a3cc8375ac5f85137a6ad3b42
 $ tetra formats --format=json

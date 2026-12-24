@@ -222,7 +222,7 @@ uses io, link:
     option("--root")
     arg(base)
     env("PATH", 0)
-    let log = cat(slot, "/restamp.out")
+    let log = cat(scratch, "/restamp.out")
     let status = finish(start(base, lit("/dev/null"), log, cat(log, ".err")), 60000, 0)
     let at = bin.pos()
     bin.append(s.text(paths.bounded(log, 1048576)))

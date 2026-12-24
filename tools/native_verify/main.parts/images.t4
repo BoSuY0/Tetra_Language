@@ -155,7 +155,7 @@ uses io:
     sort_ages()
     // Short of space, only protected images stay.
     var limit = IMAGES
-    if free_mib(root) < 61440:
+    if free_mib(root) < 61440 && !in_memory(root):
         limit = 1
     for i in 0..<stale_count:
         let id = paths.leaf(stale_path[i])
@@ -167,8 +167,61 @@ uses io:
         remove_tree(-100, s.join(root, "/runs/", run_ids[k]), 0)
     keep_newest("/cc", 8, 30i64)
     keep_newest("/active", 256, 7i64)
+    // Each program has a checksum beside it.
+    keep_newest("/bin", 1024, 7i64)
+    expire_copies()
+    expire_old_slots()
     expire("/proof", 30i64)
     return expire("/map", 30i64)
+
+// Remove copies of the checkout that no run changed for a month. The index of a copy
+// changes with every edit that reaches it. The caller is alone with the store.
+func expire_copies() -> Int
+uses io:
+    stale_count = 0
+    list_ages(cat(root, "/v"), 0)
+    let oldest = clock.wall() - 2592000000000000i64
+    var removed = 0
+    for i in 0..<stale_count:
+        if !ends(stale_path[i], ".index") || stale_age[i] >= oldest:
+            continue
+        let v = s.text(stale_path[i])
+        let copy = s.intern(paths.slice(v, 0, v.len - 6))
+        // Without its index the copy counts as new, even if this stops half-way.
+        unlink_at(-100, stale_path[i], false)
+        remove_tree(-100, copy, 0)
+        unlink_at(-100, cat(copy, ".user"), false)
+        unlink_at(-100, cat(copy, ".image"), false)
+        removed += 1
+    return removed
+
+// Cores before the shared copies kept a copy for every checkout. Remove those that no such
+// core used for two weeks.
+func expire_old_slots() -> Int
+uses io:
+    let oldest = clock.wall() - 1209600000000000i64
+    stale_count = 0
+    list_ages(root, 0)
+    let places = stale_count
+    var removed = 0
+    for i in 0..<places:
+        for n in 0..<64:
+            let place = s.join(stale_path[i], "/", decimal(n as i64))
+            let mark = cat(place, "/base.index")
+            if !exists(mark):
+                continue
+            if modified_of(mark) >= oldest || modified_of(cat(place, "/files.index")) >= oldest:
+                continue
+            for part in 0..<3:
+                var id = lit("/base")
+                if part == 1:
+                    id = lit("/v")
+                if part == 2:
+                    id = lit("/bin")
+                remove_tree(-100, s.join(place, "", id), 0)
+            unlink_at(-100, mark, false)
+            removed += 1
+    return removed
 
 func modified_of(path: Int) -> i64
 uses io:
@@ -253,6 +306,8 @@ uses io:
     if image_digest == wanted:
         print("accepted: the run tested exactly these files\n")
         return 0
+    for k0 in 0..<old_count:
+        old_row[old_path[k0]] = 0
     for i in 0..<item_count:
         old_row[item_path[i]] = i + 1
     var differences = 0
@@ -294,26 +349,30 @@ uses io:
     flush(1, mark)
     return 1
 
-// The staged files, without touching the index of the checkout.
+// The staged files. Git writes their tree from a copy of its index, so the index of the
+// checkout stays as it is.
 func capture_staged() -> Int
 uses io:
-    let home = cat(slot, "/staged")
-    remove_tree(-100, cat(home, "/tree"), 0)
-    files.close(folder(cat(home, "/tree")))
     if !git():
         refuse("this needs a Git checkout", checkout)
-    option("checkout-index")
-    option("-a")
-    option("-f")
-    arg(s.join(lit("--prefix="), "", cat(home, "/tree/")))
-    if git_output("/git.tree") == 0:
+    option("rev-parse")
+    option("--path-format=absolute")
+    option("--git-path")
+    option("index")
+    let place = git_output("/git.index")
+    if place == 0:
+        broken("cannot read the staged files", 0)
+    let copy = cat(scratch, "/staged.index")
+    unlink_at(-100, copy, false)
+    if !clone_file(-100, first_line_of(place), -100, copy, 384):
         broken("cannot read the staged files", 0)
     git()
-    option("ls-files")
-    option("-z")
-    let list = git_output("/git.names")
-    base = cat(home, "/base")
-    return capture(cat(home, "/tree"), list)
+    env("GIT_INDEX_FILE", copy)
+    option("write-tree")
+    let tree0 = git_output("/git.staged")
+    if tree0 == 0:
+        broken("cannot read the staged files", 0)
+    return capture_tree(short_hash(paths.bounded(tree0, 256), 40))
 
 // Rows that a commit added, removed or changed, compared with the current table.
 func roster(ref: Int) -> Int

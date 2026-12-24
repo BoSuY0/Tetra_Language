@@ -136,7 +136,7 @@ uses io, mem:
     let base = map_memory(0usize, bytes)
     if base == 0usize:
         return false
-    core.heap_event(5, bytes)
+    core.heap_event(5, bytes, base)
     map = base
     book = base + (ROOT_WORDS + LEAF_WORDS) * sizeof(usize) as usize
     ceiling = base & ~(UNIT - 1usize)
@@ -169,7 +169,7 @@ uses io, mem:
             leaf = map_memory(0usize, bytes)
             if leaf == 0usize:
                 return 0usize
-            core.heap_event(5, bytes)
+            core.heap_event(5, bytes, leaf)
             set(leaf, LEAF_WORDS as isize, leaves)
             leaves = leaf
         set(map, index, leaf)
@@ -209,7 +209,7 @@ uses io:
         if tail != 0usize && !unmap_memory(base + bytes, tail):
             return 0usize
     ceiling = base
-    core.heap_event(5, bytes)
+    core.heap_event(5, bytes, base)
     return base
 
 func take_record() -> usize
@@ -224,7 +224,7 @@ uses io, mem:
         let chunk = map_memory(0usize, chunk_bytes())
         if chunk == 0usize:
             return 0usize
-        core.heap_event(5, chunk_bytes())
+        core.heap_event(5, chunk_bytes(), chunk)
         open_chunk(chunk, chunk_bytes())
     at = next_record
     next_record += RECORD_BYTES
@@ -262,7 +262,7 @@ uses io, mem:
     let bytes = word(span, EXTENT)
     if !unmap_memory(base, bytes):
         return false
-    core.heap_event(6, bytes)
+    core.heap_event(6, bytes, base)
     var at = base
     while at != base + bytes:
         if span_of(at) == span:
@@ -573,13 +573,13 @@ uses io, mem:
         let before = word(last, 0isize)
         if !unmap_memory(last, chunk_bytes()):
             return false
-        core.heap_event(6, chunk_bytes())
+        core.heap_event(6, chunk_bytes(), last)
         last = before
     while leaves > 1usize:
         let more = word(leaves, LEAF_WORDS as isize)
         if !unmap_memory(leaves, LEAF_WORDS * sizeof(usize) as usize + PAGE):
             return false
-        core.heap_event(6, LEAF_WORDS * sizeof(usize) as usize + PAGE)
+        core.heap_event(6, LEAF_WORDS * sizeof(usize) as usize + PAGE, leaves)
         leaves = more
-    core.heap_event(6, first_bytes())
+    core.heap_event(6, first_bytes(), base)
     return unmap_memory(base, first_bytes())

@@ -1,6 +1,6 @@
 module main
-import jobwire as wire
-import jobpolicy as gate
+import cursor as wire
+import policy as gate
 
 func main() -> Int:
     let head = wire.Cursor(tenant: 7, sequence: 3)

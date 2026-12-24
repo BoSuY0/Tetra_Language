@@ -53,6 +53,8 @@ uses io:
         flags.declare("allocator: runtime: runtime-object: jobs: g deterministic-clock")
         flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
         flags.declare("link-object* link-obj* l* L* linker: islands-debug")
+    if build || run:
+        flags.declare("memory-holders")
     if testing:
         flags.declare("run: timeout: report: format: nocapture require-tests")
         flags.declare("list timings test-cache test-graph test-bundle")

@@ -15,6 +15,7 @@ var reached: [65536]Int
 var queue: [65536]Int
 var pending: Int
 var scheduler: Int
+var recorder: Int
 
 // The scheduler owns a flat copy until the scope drains. No copied slot may
 // carry a pointer, including fields in an inactive arm of a sum.
@@ -116,6 +117,11 @@ pub func task(id: Int, unit: Int) -> Int:
     scheduler = unit
     return enqueue(id)
 
+// The list of memory holders has a lock of its own.
+pub func recorded(unit: Int) -> Int:
+    recorder = unit
+    return recorder
+
 pub func verify() -> Int
 uses io:
     var i: Int = 0
@@ -126,7 +132,8 @@ uses io:
             let tag = ir.op(pc)
             if tag == ir.CHANNEL_OPEN:
                 return lex.ownership(sym.token(id), "only the scope owner may register a channel")
-            if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY || tag == ir.ROW_BASE:
+            if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY && ir.aux(pc) == 0 ||
+               tag == ir.ROW_BASE:
                 return lex.ownership(sym.token(id),
                     "thread accesses shared mutable global storage")
             if tag == ir.DYNAMIC && ir.arg(pc) == 0 || tag == ir.C_INDIRECT || tag == ir.INVOKE:
@@ -137,9 +144,11 @@ uses io:
             // in a function literal or reference in this same call graph.
             if tag == ir.CALL || tag == ir.FUNCTION:
                 let target = ir.arg(pc)
-                // Only the compiler's sealed scheduler owns synchronized
-                // state. Keep validating every ordinary callee of the task.
-                if scheduler == 0 || sym.owner(target) != scheduler:
+                // Only the compiler's sealed scheduler and its list of memory
+                // holders own synchronized state. Keep validating every ordinary
+                // callee of the task.
+                let unit = sym.owner(target)
+                if unit != scheduler && unit != recorder || unit == 0:
                     enqueue(target)
             pc += 1
         i += 1

@@ -4,7 +4,6 @@ module benchmarks.techempower.tetra.native.server
 import benchmarks.techempower.tetra.native.settings as settings
 import benchmarks.techempower.tetra.native.worker as worker
 import lib.core.net.socket as net
-import lib.core.os.environment as env
 import lib.core.wire as wire
 import lib.sys.linux as linux
 
@@ -120,7 +119,7 @@ uses io, link, runtime:
             if pid == 0:
                 if !child_setup(work, parent):
                     return 1
-                if worker.run(config, listener, started, cap) != 0:
+                if worker.run(listener, config.timeout_ms, cap) != 0:
                     return 1
                 return 0
             let slot = pid_at(work, started)
@@ -136,17 +135,11 @@ uses io, link, runtime:
 
 func main() -> Int
 uses capability, io, link, runtime:
-    // PR_SET_DUMPABLE: keep credentials out of application core dumps.
-    if linux.syscall5(157u64, 4u64, 0u64, 0u64, 0u64, 0u64) != 0i64:
-        return 1
     var config = settings.load()
     defer:
         settings.close(config)
-    if config.status == env.MISSING:
-        settings.say(2i64, "Set TETRA_TE_PG_PASSWORD for PostgreSQL SCRAM authentication.\n")
-        return 2
     if config.status != 0:
-        settings.say(2i64, "Invalid benchmark configuration or PostgreSQL host.\n")
+        settings.say(2i64, "Invalid benchmark configuration.\n")
         return 2
     var listener = net.tcp_listen(config.listener, 4096, 0)
     defer:

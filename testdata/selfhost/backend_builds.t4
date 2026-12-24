@@ -264,9 +264,8 @@ uses io:
 func logic(n: Int) -> Int
 uses io:
     if service:
-        // Enforce a cursor policy in the live jobs handler. The invalid
-        // request takes the existing typed error return, before binding.
-        bin.raw("if after ")
+        // Refuse an event body by its size, before the tenant changes.
+        bin.raw("if bytes ")
         if n == 30:
             bin.raw(">")
         else if n % 2 == 0:
@@ -275,8 +274,8 @@ uses io:
             bin.raw("==")
         bin.byte0(32)
         bin.number(n)
-        bin.raw(":\n            return 400\n        if limit == 0:")
-        return t.replace(original, "if limit == 0:", str.capture(0))
+        bin.raw(":\n        return 400\n    if decision == gate.ACCEPT:")
+        return t.replace(original, "if decision == gate.ACCEPT:", str.capture(0))
     if broad:
         bin.raw("module shared\npub struct Layout:\n")
         for i in 0..<(n - 29):
@@ -321,15 +320,16 @@ uses io:
         next = logic(n)
     else if n != 30:
         if service:
-            let upper = "SELECT"
-            let lower = "select"
+            let upper = "FAILED"
+            let lower = "failed"
+            bin.raw("return \"")
             for i in 0..<6:
                 if (n - 30) & (1 << i) != 0:
-                    bin.byte0(lower[i] as Int)
-                else:
                     bin.byte0(upper[i] as Int)
-            bin.raw(" * FROM jobs.claim()")
-            next = t.replace(original, "SELECT * FROM jobs.claim()", str.capture(0))
+                else:
+                    bin.byte0(lower[i] as Int)
+            bin.byte0(34)
+            next = t.replace(original, "return \"failed\"", str.capture(0))
         else if str.is(scenario, "client"):
             next = t.replace(original, "return 30\n", str.join(str.literal("return "), "",
                 str.join(t.numeric(n), "\n", 0)))
@@ -861,6 +861,24 @@ uses io:
     let file = str.join(prefix, ".t4", 0)
     return paths.install(file, paths.prior(file), str.text(data))
 
+func service_file(from: borrow String, to: borrow String) -> Int
+uses io:
+    let data = str.text(paths.read(str.literal(from)))
+    return paths.install(paths.child(str.literal("service"), to), -1, data)
+
+// The sample application without its Capsules. Capsule builds never relink.
+func prepare() -> Int
+uses io:
+    workspace.generate()
+    service_file("cursor/src/cursor.t4", "cursor.t4")
+    service_file("policy/src/policy.t4", "policy.t4")
+    service_file("record/src/record.t4", "record.t4")
+    service_file("duplex/src/duplex.t4", "duplex.t4")
+    service_file("duplex/src/duplex.parts/frames.t4", "duplex.parts/frames.t4")
+    service_file("api/src/main.t4", "main.t4")
+    service_file("api/src/main.parts/records.t4", "main.parts/records.t4")
+    return service_file("api/src/main.parts/orders.t4", "main.parts/orders.t4")
+
 func scalable(label: borrow String, count: Int) -> Int
 uses io, link:
     if trial != 0 && !str.is(trial, label):
@@ -933,12 +951,12 @@ uses io, link:
     structural = true
     measuring = baseline
     if section == 0 || str.is(section, "service"):
-        workspace.generate()
+        prepare()
         let rates = str.literal("client0/rates.t4")
         let next = str.join(paths.read(rates), "\nfunc adjust(x: Int) -> Int:\n    return x\n", 0)
         paths.install(rates, paths.prior(rates), str.text(next))
         benchmark("body", "client0/main.t4", "client0/rates.t4", 0)
-        benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
+        benchmark("handler", "service/main.t4", "service/main.parts/orders.t4", 0)
     if section == 0 || str.is(section, "branches"):
         scalable("branch512", 4)
         scalable("branch1536", 12)
@@ -967,9 +985,9 @@ uses io, link:
     compiler[0] = t.cc()
     compiler[1] = t.parameter(2)
     roots = t.parameter(3)
-    workspace.generate()
+    prepare()
     benchmark("client", "client0/main.t4", "client0/rates.t4", 0)
-    benchmark("api", "api/main.t4", "api/main.t4", 0)
+    benchmark("api", "service/main.t4", "service/main.parts/orders.t4", 0)
     scalable("small", 4)
     scalable("medium", 12)
     scalable("large", 32)
@@ -1022,8 +1040,8 @@ uses io, link:
         roots = t.parameter(3)
         structural = true
         if str.is(suite, "service"):
-            workspace.generate()
-            return benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
+            prepare()
+            return benchmark("handler", "service/main.t4", "service/main.parts/orders.t4", 0)
         t.require(str.is(suite, "changes"), "session requires service or changes")
     else:
         t.require(project || tracing || str.is(mode, "explicit"),

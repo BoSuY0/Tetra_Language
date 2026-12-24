@@ -36,22 +36,6 @@ uses link:
             return 0
         return raw.read() as Int
 
-pub func read_password(output: inout wire.Buffer) -> Int
-uses io:
-    let capacity = wire.capacity(output)
-    var offset: Int = 0
-    while offset < capacity:
-        let dest = wire.write_ptr(output, offset, capacity - offset)
-        let bytes = linux.read(0i64, dest, (capacity - offset) as usize)
-        if bytes == 0i64:
-            return offset
-        if bytes == -linux.EINTR as i64:
-            continue
-        if bytes < 0i64:
-            return -1
-        offset = offset + bytes as Int
-    return -1
-
 // The fixture is a standalone process. Ignore SIGPIPE only in this process.
 pub func ignore_sigpipe(work: inout wire.Buffer) -> Bool
 uses io:

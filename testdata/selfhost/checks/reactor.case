@@ -1,0 +1,122 @@
+# Actors that wait: timers, descriptors, signals and the stacks of the runtime.
+= timers with both clocks
+: clock.t4
++ func main() -> Int uses runtime:
++     let start = core.time_now_ms()
++     let after = core.deadline_ms(75)
++     if core.sleep_until(after) != 0:
++         return 1
++     if core.time_now_ms() - start < 75 || !core.timer_ready(after):
++         return 2
++     return 0
+: timed.sh
++ # The real clock may not run ahead.
++ first=$EPOCHREALTIME
++ ./clock || exit
++ (( ${EPOCHREALTIME/./} - ${first/./} >= 74000 )) || echo early
+$ tetra build -O3 -o clock clock.t4
+$ /usr/bin/bash timed.sh
+^ ^$
+_ ^$
+$ tetra build -O3 --deterministic-clock -o clock clock.t4
+$ clock
+^ ^$
+_ ^$
+# Descriptor 3 is ready later, 4 stays empty, 5 blocks, 6 is closed and 7 is writable.
+( waits
+: waits.t4
++ func tick() -> Int
++ uses io, runtime:
++     if core.sleep_ms(20) != 0:
++         return 1
++     print("other actor ran\n")
++     return 0
++
++ async func child() -> Int uses runtime:
++     let _delay = core.sleep_ms(2)
++     return 42
++
++ async func probe(cap: cap.io) -> Int
++ uses actors, io, runtime, tasks:
++     let other = core.spawn("tick")
++     let first = core.wait_fd(3, 1, core.deadline_ms(2000), cap)
++     if first <= 0 || first & 1 == 0:
++         return 1
++     if core.wait_fd(3, 1, -1, cap) != 1:
++         return 2
++     let start = core.time_now_ms()
++     if core.wait_fd(4, 1, core.deadline_ms(20), cap) != -110:
++         return 3
++     if core.time_now_ms() - start < 20:
++         return 4
++     if core.wait_fd(3, 8, -1, cap) != -22:
++         return 5
++     if core.wait_fd(5, 1, core.deadline_ms(30), cap) != -22:
++         return 6
++     let closed = core.wait_fd(6, 1, core.deadline_ms(1000), cap)
++     if closed <= 0 || closed & 16 == 0:
++         return 7
++     if core.wait_fd(4, 1, -2, cap) != -22:
++         return 8
++     if core.wait_fd(7, 4, -1, cap) != 4:
++         return 9
++     if core.wait_fd(-1, 1, -1, cap) != -9:
++         return 10
++     if core.actor_wait(other).reason != 0:
++         return 11
++     let scope = core.task_scope_open(-1)
++     let job = core.start_async(scope, child())
++     let result = await job
++     if core.task_scope_close(scope) != 0:
++         return 12
++     match result:
++     case FutureResult<Int>.ready(value):
++         return value - 42
++     case _:
++         return 13
++
++ async func main() -> Int
++ uses actors, capability, io, runtime, tasks:
++     unsafe:
++         return await probe(core.cap_io())
+)
+= waits for descriptors let other actors run
+. waits
+% LEVEL -O0 -O3
+% WORKERS 1 2
+$ tetra build {LEVEL} --actor-workers={WORKERS} -o waits waits.t4
+$ {live} reactor ./waits
+" descriptor waits let other actors run\n
+%
+%
+= a program for macOS binds its system library
+. waits
+$ tetra build -O3 --target=macos-x64 -o waits waits.t4
+b waits 0 cffaedfe07000001
+b waits 12 02000000
+$ /usr/bin/llvm-objdump --macho --dyld-info waits
+% NAME kevent kqueue fcntl close clock_gettime_nsec_np
+> _{NAME}
+%
+= a signal ends a program that waits
+: sleeps.t4
++ func main() -> Int
++ uses io, runtime:
++     print("ready\n")
++     return core.sleep_ms(5000)
+: signal.sh
++ # signal.sh NAME: stop the waiting program.
++ exec 3< <(exec ./sleeps 2>errors)
++ read -r line <&3
++ kill -s "$1" $!
++ wait $!
++ echo "$line $?" "$(/usr/bin/cat errors - <&3)"
+$ tetra build -O3 -o sleeps sleeps.t4
+$ /usr/bin/bash signal.sh TERM
+^ ^ready 143\s*$
+$ /usr/bin/bash signal.sh INT
+^ ^ready 130\s*$
+~ sleeps.t4|5000|750
+$ tetra build -O3 -o sleeps sleeps.t4
+$ {live} guards ./sleeps
+" actor and reactor stacks lie between guard pages\n

@@ -1,8 +1,0 @@
-// Gap: binding an element of a String array ends the program with status 70 and no message
-// instead of returning 5. The compiler accepts it. The driver fuzz.t4 uses match instead.
-module gaps.string_element
-
-func main() -> Int:
-    let names = ["decimal", "money"]
-    let kept = names[1]
-    return kept.len

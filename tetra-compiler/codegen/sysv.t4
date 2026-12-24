@@ -5,6 +5,7 @@ module codegen.sysv
 import codegen.foreign as foreign
 import codegen.abi as abi
 import codegen.addressing as addressing
+import codegen.telemetry as telemetry
 import frontend.lexer as lex
 import link.dynamic as dynamic
 import link.reloc as definitions
@@ -276,8 +277,13 @@ uses io:
     if sym.record(result):
         abi.mem(0x8d, RAX, RBX, locals[RESULT])
         bin.byte0(0x50)
+    let program = id == sym.entry() && host.memory_holders()
+    if program:
+        telemetry.start()
     bin.byte0(0xe8)
     links.fix(sym.value(id))
+    if program:
+        telemetry.flush()
     if sym.record(result):
         abi.mem(0x8d, RCX, RBX, locals[RESULT])
         if classes[RESULT] == MEMORY:

@@ -332,8 +332,17 @@ uses io, link:
     t.require(proc.inherit_environment(cmd, false) == 0 && proc.env(cmd, "PATH", "") == 0,
         "cannot isolate replay environment")
     let variables = arg[3]
+    var own = false
     for i in 0..<variables:
         environment(cmd, arg[4 + i])
+        let pair = s.text(arg[4 + i])
+        own = own || pair.len > 7 && files.equal(paths.slice(pair, 0, 7), "TMPDIR=")
+    if !own && arg[0] == t.cc():
+        // Otherwise the compiler keeps its temporary files below its working directory,
+        // which is the checkout on the disk.
+        let place = paths.join(t.root(), s.literal("t"))
+        files.close(paths.directories(place, false))
+        t.require(proc.env_view(cmd, "TMPDIR", s.text(place)) == 0, "cannot set TMPDIR")
     for i in (4 + variables)..<args:
         t.path(cmd, arg[i])
     if arg[1] != 0:

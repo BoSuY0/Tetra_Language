@@ -1,0 +1,272 @@
+// Sample application of the self-hosting tests: one reactor, several packages
+// and state in memory. README.md lists the routes and the tests.
+module main
+
+import cursor as protocol
+import duplex as duplex
+import lib.core.http.encode as encode
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.os.environment as env
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import policy as gate
+import record as rec
+
+typealias Repository = fn(inout Context, Order) -> Int throws rec.Fault
+
+struct Context:
+    data: rec.Store
+    reply: wire.Buffer
+    bytes: Int
+
+const CLIENTS: Int = 32
+const CHANNELS: Int = 4
+const HELD: Int = -1
+const OPENED: Int = -2
+
+var table: wire.Buffer
+var opened: [32]Bool
+var held: [32]srv.Request
+var waiting: [32]Bool
+var streamed: [32]Int
+var channels: Int
+var stopping: Bool
+
+// One channel record for each client slot.
+func load(slot: Int) -> duplex.Channel:
+    let size = sizeof(duplex.Channel) as Int
+    unsafe:
+        let at = wire.read_ptr(table, slot * size, size) as *const duplex.Channel
+        return at.read()
+
+func save(slot: Int, ch: duplex.Channel) -> void:
+    let size = sizeof(duplex.Channel) as Int
+    unsafe:
+        let at = wire.write_ptr(table, slot * size, size) as *mut duplex.Channel
+        at.write(ch)
+
+func start() -> Context
+uses io:
+    return Context(data: rec.open(2048), reply: wire.allocate(2048), bytes: 0)
+
+func close(ctx: inout Context) -> void
+uses io:
+    wire.close(ctx.reply)
+    rec.close(ctx.data)
+
+func answer(ctx: inout Context, text: borrow String) -> Int:
+    ctx.bytes = 0
+    if !wire.put_text(ctx.reply, 0, text):
+        return 500
+    ctx.bytes = text.len
+    return 200
+
+func upgrade(server: borrow srv.Server, req: srv.Request, now: i64) -> Int
+uses io, link:
+    if channels >= CHANNELS:
+        return 503
+    if !srv.can_upgrade(server, req):
+        return 400
+    var ch = duplex.Channel(buffer: wire.allocate(duplex.BYTES), interest: 0, until: 0i64)
+    if ch.buffer.status != 0:
+        return 503
+    let status = duplex.accept(server, req, ch.buffer, now)
+    if status != 101:
+        wire.close(ch.buffer)
+        return status
+    save(req.slot, ch)
+    opened[req.slot] = true
+    channels += 1
+    return OPENED
+
+func posted(ctx: inout Context, events: Bool) -> Int throws rec.Fault:
+    if events:
+        let status = try advance(ctx)
+        ctx.bytes = 0
+        return status
+    ctx.bytes = try place(ctx, store)
+    return 200
+
+func submit(server: borrow srv.Server, ctx: inout Context, req: srv.Request, events: Bool) -> Int:
+    ctx.bytes = srv.copy_body(server, req, ctx.data.input)
+    let status = catch posted(ctx, events):
+        case rec.Fault.failed(issue):
+            400
+    if status >= 400:
+        ctx.bytes = 0
+    return status
+
+func route(server: borrow srv.Server, ctx: inout Context, req: srv.Request, now: i64) -> Int
+uses io, link:
+    ctx.bytes = 0
+    let health = srv.route(server, req, "GET", "/health", srv.allow)
+    if health == 0:
+        return answer(ctx, "{\"ok\":true}")
+    if health != 404:
+        return health
+    if srv.route(server, req, "POST", "/orders", srv.json_only) == 0:
+        return submit(server, ctx, req, false)
+    let orders = srv.route(server, req, "GET", "/orders", srv.allow)
+    if orders == 0:
+        ctx.bytes = list(ctx.reply)
+        return 200
+    if orders != 404:
+        // A POST with another content type is 415, other methods are 405.
+        if srv.method_is(server, req, "POST"):
+            return 415
+        return orders
+    let event = srv.route(server, req, "POST", "/events", srv.json_only)
+    if event == 0:
+        return submit(server, ctx, req, true)
+    if event != 404:
+        return event
+    let hold = srv.route(server, req, "GET", "/hold", srv.allow)
+    if hold == 0:
+        held[req.slot] = req
+        waiting[req.slot] = true
+        return HELD
+    if hold != 404:
+        return hold
+    let socket = srv.route(server, req, "GET", "/socket", srv.allow)
+    if socket == 0:
+        return upgrade(server, req, now)
+    return socket
+
+func forget(slot: Int) -> void
+uses io:
+    waiting[slot] = false
+    if opened[slot]:
+        var ch = load(slot)
+        wire.close(ch.buffer)
+        opened[slot] = false
+        channels -= 1
+
+func converse(server: inout srv.Server, q: inout r.Queue, req: srv.Request) -> void
+uses io, link:
+    let now = r.now(q)
+    let stop = stopping || now + 100i64 >= req.until
+    var ch = load(req.slot)
+    let status = duplex.step(server, req, ch, stop, now)
+    save(req.slot, ch)
+    if status == duplex.PENDING:
+        var due = ch.until
+        if due > req.until:
+            due = req.until
+        if srv.channel_wait(server, q, req, ch.interest, due) == 0:
+            return
+    srv.end_channel(server, q, req)
+    forget(req.slot)
+
+func feed(server: inout srv.Server, ctx: inout Context, q: inout r.Queue, req: srv.Request) -> Int
+uses io, link:
+    var mime = ""
+    if streamed[req.slot] == 0:
+        mime = "text/event-stream"
+    if streamed[req.slot] == total:
+        if total == 0:
+            return srv.respond(server, q, req, 204, "", ctx.reply, 0)
+        return srv.stream(server, q, req, "", ctx.reply, 0)
+    let size = event_text(ctx.reply, streamed[req.slot])
+    streamed[req.slot] = streamed[req.slot] + 1
+    return srv.stream(server, q, req, mime, ctx.reply, size)
+
+func handle(server: inout srv.Server, ctx: inout Context, q: inout r.Queue, req: srv.Request)
+-> Int
+uses io, link:
+    if srv.route(server, req, "GET", "/feed", srv.allow) == 0:
+        streamed[req.slot] = 0
+        return feed(server, ctx, q, req)
+    let code = route(server, ctx, req, r.now(q))
+    if code == HELD:
+        return 0
+    if code == OPENED:
+        converse(server, q, req)
+        return 0
+    var mime = ""
+    if ctx.bytes > 0:
+        mime = "application/json"
+    return srv.respond(server, q, req, code, mime, ctx.reply, ctx.bytes)
+
+// Answer the held requests. A channel closes at its next event or timer.
+func finish(server: inout srv.Server, ctx: inout Context, q: inout r.Queue) -> void
+uses io, link:
+    stopping = true
+    for i in 0..<CLIENTS:
+        if waiting[i]:
+            waiting[i] = false
+            answer(ctx, "{\"held\":true}")
+            srv.respond(server, q, held[i], 200, "application/json", ctx.reply, ctx.bytes)
+    srv.drain(server, q)
+
+func announce(ctx: inout Context, port: Int) -> Bool
+uses io:
+    let size = encode.unsigned(ctx.reply, 0, port, 10)
+    let end = add(ctx.reply, size, "\n")
+    if port <= 0 || end < 0:
+        return false
+    return linux.write(1i64, wire.read_ptr(ctx.reply, 0, end), end as usize) == end as i64
+
+func listen(local: Bool) -> net.TcpListener
+uses io:
+    if local:
+        return net.unix_listen("backend.sock\x00", 32, 0)
+    return net.tcp_listen(net.loopback4(0), 32, 0)
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    let stop = core.shutdown_fd(cap)
+    if stop < 0 || !net.ignore_sigpipe():
+        return 1
+    var ctx = start()
+    table = wire.allocate(CLIENTS * sizeof(duplex.Channel) as Int)
+    var q = r.open(CLIENTS + 2)
+    let local = env.env("SAMPLE_LOCAL", ctx.reply, 0, 8) > 0
+    let listener = listen(local)
+    let port = net.local_port(listener)
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 1024, timeout_ms: 10000)
+    let options = srv.Options(clients: CLIENTS, idle_ms: 2000, limits: limits)
+    var server = srv.open(listener, options, q)
+    defer:
+        linux.close(stop as i64)
+        srv.close(server, q)
+        r.close(q)
+        close(ctx)
+        wire.close(table)
+    if server.status != 0 || table.status != 0 || ctx.reply.status != 0 ||
+       !rec.ready(ctx.data):
+        return 2
+    let until = r.now(q) + 3600000i64
+    var alarm = r.watch(q, CLIENTS + 1, stop, r.READ, until).token
+    if alarm == 0u64:
+        return 3
+    if local:
+        print("ready\n")
+    else if !announce(ctx, port):
+        return 4
+    while true:
+        let turn = srv.next(server, q, cap)
+        let req = turn.request
+        if turn.kind == srv.DRAINED:
+            return 0
+        if turn.kind == srv.EXTERNAL && turn.event.token == alarm:
+            alarm = 0u64
+            finish(server, ctx, q)
+        else if turn.kind == srv.CANCELED:
+            forget(req.slot)
+        else if turn.kind == srv.CHANNEL:
+            converse(server, q, req)
+        else if turn.kind == srv.WRITABLE:
+            feed(server, ctx, q, req)
+        else if turn.kind == srv.REQUEST:
+            handle(server, ctx, q, req)
+        else:
+            return 5
+    return 6
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        return run(core.cap_io())

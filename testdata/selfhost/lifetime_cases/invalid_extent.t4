@@ -1,4 +1,5 @@
-func checked(n: Int) -> Int uses alloc, capability, mem:
+func checked(n: Int) -> Int
+uses alloc, capability, mem:
     unsafe:
         let mem = core.cap_mem()
         let p: ptr = core.__alloc_bytes_internal(16)
@@ -6,5 +7,6 @@ func checked(n: Int) -> Int uses alloc, capability, mem:
         let window = core.raw_slice_i32_from_parts(q, n, mem)
         return window.len - n
 
-func main() -> Int uses alloc, capability, mem:
+func main() -> Int
+uses alloc, capability, mem:
     return checked(4)

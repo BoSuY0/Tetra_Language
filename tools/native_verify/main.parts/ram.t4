@@ -1,0 +1,486 @@
+module main
+
+// Private directories in memory. What a test writes there never reaches the disk.
+// All runs of this user share one directory and one budget. A directory belongs to a
+// process while that process holds its lock, so the kernel frees it after a kill.
+const CLAIMS: Int = 64
+// Without a record a test reserves this much. A record exists above it.
+const USUAL_MIB: Int = 256
+// Reservations leave this much of the file system free.
+const SPARE_MIB: Int = 512
+
+// Zero: the store is in memory itself, or this host has no usable tmpfs.
+var memory_root: Int
+var claim_number: Int = -1
+var claim_lock: Int = -1
+var claim_dir: Int
+var claim_mib: Int
+var claim_group: Int
+// The private directory of the running test is in memory.
+var watching: Bool
+var held_now: Int
+var held_most: Int
+var next_look: i64
+var next_walk: i64
+var used_then: Int
+// The least free space of the file system in MiB while the test ran.
+var least_free: Int
+
+func file_system(path: Int) -> i64
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        if linux.syscall2(137u64, name.data as u64, totals.ptr as u64) != 0i64:
+            return 0i64
+    return totals[0]
+
+// Programs of tests must be able to start there, so a noexec mount does not count.
+func in_memory(path: Int) -> Bool
+uses io:
+    return file_system(path) == 0x1021994i64 && totals[10] & 8i64 == 0i64
+
+func make_private(path: Int) -> Bool
+uses io:
+    let name = s.terminated(path)
+    unsafe:
+        linux.syscall2(83u64, name.data as u64, 448u64)
+    // Refuse a link and the directory of another user.
+    let mine = linux.syscall0(107u64)
+    return stat_at(-100, path) && file_mode() == 16832 && facts[3] >> 32i64 == mine
+
+func open_memory() -> Int
+uses io:
+    memory_root = 0
+    var dir = setting("TETRA_VERIFY_RAM")
+    if s.is(dir, "off") || dir == 0 && in_memory(root):
+        return 0
+    if dir == 0:
+        dir = numbered("/dev/shm/tetra-verify-", linux.syscall0(107u64) as Int, "")
+    if !make_private(dir) || !in_memory(dir):
+        return 0
+    memory_root = dir
+    return sweep_memory()
+
+func claim_file(i: Int) -> Int
+uses io:
+    return s.join(memory_root, "/", numbered("", i, ".lock"))
+
+func claimed_dir(i: Int) -> Int
+uses io:
+    return s.join(memory_root, "/", decimal(i as i64))
+
+// Like lock without waiting, but a full file system is no reason to stop.
+func grab(path: Int) -> Int
+uses io:
+    let fd = files.open_mode(-100, s.text(path), 66, 384)
+    if fd >= 0 && linux.syscall2(73u64, fd as u64, 6u64) == 0i64:
+        return fd
+    if fd >= 0:
+        files.close(fd)
+    return -1
+
+func gate_memory() -> Int
+uses io:
+    return lock(cat(memory_root, "/gate"), false, true)
+
+// MiB that other processes reserved. The caller holds the gate.
+func reserved_mib() -> Int
+uses io:
+    var sum = 0
+    for i in 0..<CLAIMS:
+        let path = claim_file(i)
+        if i == claim_number || !exists(path):
+            continue
+        let fd = grab(path)
+        if fd >= 0:
+            files.close(fd)
+            continue
+        var at = 0
+        sum += most(0, parsed(s.text(word(s.text(paths.bounded(path, 8192)), at))) as Int)
+    return sum
+
+// Half of the memory that is available above the limit for a start, and never more
+// than the file system holds. Reserved memory that is in use counts twice.
+func memory_room() -> Int
+uses io:
+    let low = floor_mib("TETRA_VERIFY_FREE_MEMORY_GIB", 2048) + 1024
+    var room = least((available_mib() - low) / 2, free_mib(memory_root) - SPARE_MIB)
+    let given = setting("TETRA_VERIFY_RAM_MIB")
+    if given != 0:
+        room = least(room, number_option(given, 0, 0, 16777216))
+    return room - reserved_mib()
+
+func write_claim() -> Bool
+uses io:
+    let at = bin.pos()
+    bin.number(claim_mib)
+    bin.byte0(32)
+    s.emit(claim_group)
+    bin.byte0(10)
+    linux.syscall2(77u64, claim_lock as u64, 0u64)
+    linux.syscall3(8u64, claim_lock as u64, 0u64, 0u64)
+    let done = stream.send(claim_lock, bin.tail(at))
+    bin.rewind(at)
+    return done
+
+// Reserve memory and create an empty directory. False: work on the disk.
+func claim_memory(mib: Int, group: Int) -> Bool
+uses io:
+    claim_number = -1
+    claim_dir = 0
+    if memory_root == 0:
+        return false
+    let gate = gate_memory()
+    if mib <= memory_room():
+        for i in 0..<CLAIMS:
+            let fd = grab(claim_file(i))
+            if fd < 0:
+                continue
+            claim_lock = fd
+            claim_mib = mib
+            claim_group = group
+            let dir = claimed_dir(i)
+            if clear_claim(i) && write_claim() && make_private(dir):
+                claim_number = i
+                claim_dir = dir
+                break
+            files.close(fd)
+    files.close(gate)
+    return claim_dir != 0
+
+func resize_claim(mib: Int) -> Bool
+uses io:
+    let gate = gate_memory()
+    let fits = mib <= claim_mib || mib <= memory_room()
+    if fits:
+        claim_mib = mib
+        write_claim()
+    files.close(gate)
+    return fits
+
+func release_memory() -> Int
+uses io:
+    if claim_number < 0:
+        return 0
+    remove_tree(-100, claim_dir, 0)
+    linux.syscall2(77u64, claim_lock as u64, 0u64)
+    claim_number = -1
+    claim_dir = 0
+    return files.close(claim_lock)
+
+// The caller holds the lock of this number, so its former owner is dead.
+func clear_claim(i: Int) -> Bool
+uses io:
+    let dir = claimed_dir(i)
+    if !exists(dir):
+        return true
+    let body = s.text(paths.bounded(claim_file(i), 8192))
+    var at = 0
+    word(body, at)
+    end_group(word(body, at))
+    return remove_tree(-100, dir, 0)
+
+// Remove the directories of killed runs.
+func sweep_memory() -> Int
+uses io:
+    if memory_root == 0:
+        return 0
+    var removed = 0
+    for i in 0..<CLAIMS:
+        if !exists(claimed_dir(i)):
+            continue
+        let fd = grab(claim_file(i))
+        if fd < 0:
+            continue
+        if clear_claim(i):
+            linux.syscall2(77u64, fd as u64, 0u64)
+            removed += 1
+        files.close(fd)
+    return removed
+
+// Remove the private directories that a killed run left on the disk. A run holds the lock
+// of its slot, so a slot whose lock is free has no running test.
+func sweep_slots(home: Int) -> Int
+uses io:
+    var removed = 0
+    for i in 0..<64:
+        let place = s.join(home, "/", decimal(i as i64))
+        if !exists(place):
+            continue
+        let gate = lock(cat(place, "/lock"), false, false)
+        if gate < 0:
+            continue
+        removed += sweep_slot(place)
+        files.close(gate)
+    return removed
+
+func sweep_slot(place: Int) -> Int
+uses io:
+    let dir = files.directory(-100, s.text(place), false)
+    if dir < 0:
+        return 0
+    var removed = 0
+    entries.start(0)
+    while entries.advance(dir, 0):
+        let id = s.intern(entries.name(0))
+        let v = s.text(id)
+        if entries.kind(0) != 4 || v.len < 2:
+            continue
+        // Only wN and dN.
+        let first = w.view_byte(v, 0)
+        let second = w.view_byte(v, 1)
+        if (first == 119 || first == 100) && second >= 48 && second < 58:
+            remove_tree(dir, id, 1)
+            removed += 1
+    files.close(dir)
+    return removed
+
+// The janitor has no other task than to outlive a killed run. Every process of the run
+// holds the other end of its pipe, so the pipe closes when the last one is gone.
+func start_janitor() -> Int
+uses io:
+    let home = s.join(root, "/", place_name())
+    let gate_read = process.pipe()
+    janitor_pipe = process.other()
+    let pid = fork()
+    if pid != 0:
+        return files.close(gate_read)
+    linux.syscall0(112u64)
+    let zero = opened(lit("/dev/null"), 2u64)
+    for fd in 0..<3:
+        linux.syscall2(33u64, zero as u64, fd as u64)
+    linux.syscall2(33u64, gate_read as u64, 3u64)
+    linux.syscall3(436u64, 4u64, 0xffffffffu64, 0u64)
+    unsafe:
+        while linux.read(3i64, path_bytes.ptr as *mut u8, 1usize) == -4i64:
+            continue
+    sweep_memory()
+    sweep_slots(home)
+    linux.syscall1(231u64, 0u64)
+    return 0
+
+var janitor_pipe: Int
+
+// Bytes that a tree occupies. It runs beside the test, so entries may vanish.
+func tree_bytes(dir: Int, level: Int) -> i64
+uses io:
+    var sum = 0i64
+    entries.start(level)
+    while entries.try_advance(dir, level) > 0:
+        let name = entries.name(level)
+        if entries.kind(level) == 4:
+            let sub = files.directory(dir, name, false)
+            if sub >= 0:
+                if level < 62:
+                    sum += tree_bytes(sub, level + 1)
+                files.close(sub)
+            continue
+        unsafe:
+            // The kernel ends every name with a zero byte.
+            if linux.syscall4(262u64, dir as u64, name.data as u64, facts.ptr as u64,
+               256u64) == 0i64:
+                sum += facts[8] * 512i64
+    return sum
+
+// A deleted file stays in memory while a process of the test holds it open, but no name
+// leads to it. Only the control group names all processes. The mark of a file is its number.
+var open_files: [1024]i64
+
+func deleted_bytes() -> i64
+uses io:
+    if test_group == 0 || !stat_at(-100, claim_dir):
+        return 0i64
+    let device = facts[0]
+    var data = w.allocate(65536)
+    defer:
+        w.close(data)
+    let n = files.read(-100, s.text(cat(test_group, "/cgroup.procs")), data)
+    let list = w.view(data, 0, most(n, 0))
+    var sum = 0i64
+    var count = 0
+    var at = 0
+    while at < list.len:
+        let end = lines.end(list, at)
+        let pid = s.intern(paths.slice(list, at, end))
+        at = end + 1
+        let dir = files.directory(-100, s.text(s.join(lit("/proc/"), "", cat(pid, "/fd"))), false)
+        if dir < 0:
+            continue
+        entries.start(0)
+        while count < 1024 && entries.try_advance(dir, 0) > 0:
+            let name = entries.name(0)
+            unsafe:
+                // This follows the link of the descriptor to the file.
+                if linux.syscall4(262u64, dir as u64, name.data as u64, facts.ptr as u64,
+                   0u64) != 0i64:
+                    continue
+            if facts[0] != device || facts[2] != 0i64 || file_mode() >> 12 != 8:
+                continue
+            // Processes share open files.
+            open_files[count] = inode()
+            var first = 0
+            while open_files[first] != inode():
+                first += 1
+            if first == count:
+                sum += facts[8] * 512i64
+                count += 1
+        files.close(dir)
+    return sum
+
+func measure_work() -> Int
+uses io:
+    let dir = files.directory(-100, s.text(work), false)
+    if dir >= 0:
+        held_now = ((tree_bytes(dir, 0) + deleted_bytes()) / 1048576i64) as Int
+        files.close(dir)
+    held_most = most(held_most, held_now)
+    return held_now
+
+func watch_memory() -> Int
+uses io:
+    watching = claim_dir != 0 && in_folder(work, claim_dir)
+    held_now = 0
+    next_look = 0i64
+    next_walk = 0i64
+    if watching:
+        used_then = free_mib(memory_root)
+        least_free = used_then
+    return held_now
+
+// Must the running test leave the memory? The free space of the file system tells at once
+// whether anybody wrote much. Only then, and once a second, the core measures the test.
+func memory_over() -> Bool
+uses io:
+    let now = clock.now()
+    if !watching || now < next_look:
+        return false
+    next_look = now + 100000000i64
+    let space = free_mib(memory_root)
+    least_free = least(least_free, space)
+    let possible = held_now + most(0, used_then - space)
+    if now >= next_walk || possible > claim_mib * 3 / 4:
+        used_then = space
+        measure_work()
+        // A large tree takes a while to measure. That may cost 5 % of the time.
+        let rest0 = (clock.now() - now) * 20i64
+        next_walk = now + 1000000000i64 + rest0
+        next_look = now + 100000000i64 + rest0
+    if held_now > claim_mib * 3 / 4 && !resize_claim(held_now * 2) &&
+       !resize_claim(held_now + held_now / 4) && held_now > claim_mib:
+        return true
+    if space < 64:
+        return true
+    return held_now > 64 && available_mib() < floor_mib("TETRA_VERIFY_FREE_MEMORY_GIB", 2048)
+
+// A write may have failed for lack of space, whatever the test made of it.
+func memory_was_full() -> Bool
+uses io:
+    least_free = least(least_free, free_mib(memory_root))
+    return watching && least_free < 64
+
+// Can lack of space be the reason of a failure? All reservations together leave SPARE_MIB
+// free. With less, another program fills the file system, and a large write can fail
+// although some space is left. A test can also ask for more than there is and say so.
+func memory_was_short() -> Bool
+uses io:
+    return watching && (least_free < SPARE_MIB || says_full(log_out) || says_full(log_err))
+
+func says_full(path: Int) -> Bool
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    return find(w.view(data, 0, loaded), w.text_view("No space left on device"), 0) >= 0
+
+func weight_file(row: Int) -> Int
+uses io:
+    return s.join(root, "/weight/", hash(s.text(names[row])))
+
+func known_weight(row: Int) -> Int
+uses io:
+    let path = weight_file(row)
+    if !exists(path):
+        return USUAL_MIB
+    return most(USUAL_MIB, natural(paths.bounded(path, 64)))
+
+func save_weight(row: Int, mib: Int) -> Int
+uses io:
+    let wanted = mib + mib / 4
+    let prior = known_weight(row)
+    if wanted <= prior && (wanted > prior / 2 || prior == USUAL_MIB):
+        return 0
+    let path = weight_file(row)
+    files.close(folder(paths.parent(path)))
+    return publish(path, s.text(decimal(wanted as i64)))
+
+// Copy a tree to another file system. Holes stay holes. Sockets and pipes have no content.
+// Return the number of entries that could not be copied.
+func copy_tree(from: Int, to: Int, level: Int) -> Int
+uses io:
+    if level >= 64 || !stat_at(-100, from):
+        return 1
+    let mode = file_mode() & 4095
+    var dir = files.directory(-100, s.text(from), false)
+    if dir < 0:
+        // The test took the permission away. The copy gets the same mode.
+        change_mode(from, 448)
+        dir = files.directory(-100, s.text(from), false)
+    if dir < 0:
+        return 1
+    files.close(folder(to))
+    var missing = 0
+    entries.start(level)
+    while true:
+        let found = entries.try_advance(dir, level)
+        if found <= 0:
+            if found < 0:
+                missing += 1
+            break
+        let name = s.intern(entries.name(level))
+        let source = s.join(from, "/", name)
+        let target = s.join(to, "/", name)
+        let kind = entries.kind(level)
+        var done = true
+        if kind == 4:
+            missing += copy_tree(source, target, level + 1)
+        else if kind == 10:
+            done = make_link(link_target(-100, source), -100, target)
+        else if kind == 8:
+            done = copy_sparse(source, target)
+        if !done:
+            missing += 1
+    files.close(dir)
+    change_mode(to, mode)
+    return missing
+
+func copy_sparse(from: Int, to: Int) -> Bool
+uses io:
+    if !stat_at(-100, from):
+        return false
+    let size = file_bytes()
+    let mode = file_mode() & 511
+    var input = files.open(-100, s.text(from), 0)
+    if input < 0:
+        change_mode(from, 384)
+        input = files.open(-100, s.text(from), 0)
+    if input < 0:
+        return false
+    let output = files.open_mode(-100, s.text(to), 193, 384)
+    var good = output >= 0 && linux.syscall2(77u64, output as u64, size as u64) == 0i64
+    var at = 0i64
+    while good && at < size:
+        let first = linux.syscall3(8u64, input as u64, at as u64, 3u64)
+        if first < 0i64:
+            break
+        let last = linux.syscall3(8u64, input as u64, first as u64, 4u64)
+        linux.syscall3(8u64, input as u64, first as u64, 0u64)
+        linux.syscall3(8u64, output as u64, first as u64, 0u64)
+        at = first
+        while good && at < last:
+            let n = linux.syscall4(40u64, output as u64, input as u64, 0u64, (last - at) as u64)
+            good = n > 0i64
+            at += n
+    linux.syscall2(91u64, output as u64, mode as u64)
+    files.close(input)
+    files.close(output)
+    return good

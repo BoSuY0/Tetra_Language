@@ -1,0 +1,167 @@
+# Facts that the compiler tells about itself, programs of all targets that it runs, and
+# builds of a project for several targets.
+# The seed finds its data above its own directory.
+( seed
+$ /usr/bin/mkdir host
+$ /usr/bin/cp {seed} host/seed
+% FOLDER cli compiler lib runtime tetra-compiler
+$ /usr/bin/ln -s @/{FOLDER} host/{FOLDER}
+%
+)
+( same ARGS
+$ {dir}/host/seed {ARGS}
+o reference
+$ tetra {ARGS}
+o actual
+m actual reference
+)
+= version, features and formats
+. seed
+. same version
+$ tetra --help
+> materialize
+( emit COMPILER
+$ {COMPILER} build -h
+" 
+_ --?emit 
+)
+. emit {seed}
+. emit tetra
+! --emit
+% COMMAND formats features
+% FORMAT json text toon
+. same {COMMAND} --format={FORMAT}
+%
+%
+$ tetra features --format csv
+? any
+! format
+$ tetra version extra
+? any
+! arguments
+= targets and the doctor
+. seed
+. same targets --format=json
+j targets/# 12
+$ /usr/bin/jq .targets actual
+o targets.first
+$ tetra targets --experimental --format=json
+o all
+j targets/# 16
+( target INDEX NAME FIELD VALUE
+j targets/{INDEX}/triple {NAME}
+j targets/{INDEX}/{FIELD} {VALUE}
+)
+. target 3 wasm32-wasi run_supported true
+. target 4 wasm32-web run_supported true
+. target 8 linux-x32 register_width_bits 64
+. target 8 linux-x32 pointer_width_bits 32
+. target 10 i386-freestanding run_supported false
+$ /usr/bin/jq .targets[:12] all
+o targets.all
+m targets.all targets.first
+$ /usr/bin/jq .supported actual
+o supported.first
+$ /usr/bin/jq .supported all
+o supported.all
+m supported.all supported.first
+$ tetra targets --format toon
+> wasm32-web
+# The book "maintenance" compares this answer with the one of the seed.
+$ tetra doctor --format=json
+j status pass
+> "tooling commands"
+- "status": "fail"
+= the language server reads one file
+. seed
+( smoke FILE COUNT
+. same lsp --stdio-smoke @/{FILE} --format=json
+^ "uri": "/.*/{FILE}"
+j diagnostics/# {COUNT}
+^ "symbols": \[(.|\n)*"name"(.|\n)*"name"(.|\n)*"hovers": \[(.|\n)*"name"(.|\n)*"name"
+)
+% FILE examples/cli/flow/flow_hello.tetra testdata/selfhost/checked_numbers.t4 \
+  testdata/selfhost/optional_chain.t4
+. smoke {FILE} 0
+. same lsp --stdio-smoke @/{FILE} --format=toon
+%
+. smoke testdata/selfhost/invalid_bound.t4 1
+> where contract
+. smoke testdata/selfhost/invalid_protocol.t4 1
+> protocol
+$ tetra lsp --stdio --format=toon
+? any
+! JSON-RPC
+$ tetra lsp --stdio --format=json
+" 
+= WebAssembly programs run in the browser and under WASI
+% TARGET wasm32-web wasm32-wasi
+$ tetra run -I @/. --target {TARGET} @/testdata/selfhost/target.t4
+^ ^{TARGET}\s*$
+$ tetra run -I @/. --target {TARGET} @/examples/cli/smoke/scalars/bool_smoke.tetra
+? 42
+%
+: guest/input.txt
++ phase8-io
+$ tetra run -I @/. --target=wasm32-wasi --wasi-dir guest --wasi-env=TETRA_WASI_SMOKE=known \
+  @/examples/cli/platforms/wasi_commands.t4 -- known-argument
+> files, args, env and clock OK
+$ /usr/bin/cat guest/output.txt
+" phase8-ok\n
+$ tetra run --wasi-env=TETRA_WASI_SMOKE=known @/examples/cli/platforms/wasi_commands.t4
+? any
+! require run
+$ tetra run -I @/. --target=wasm32-web @/testdata/selfhost/target.t4 -- x
+? any
+! no program arguments
+# The loop of Studio waits for a user. A browser without one reports its deadline.
+$ tetra run -I @/. --target=wasm32-web @/examples/apps/tetra_studio
+? any
+! browser result timeout
+# One token overflows the short length and line fields, the next one the extended column.
+= a very long literal and far columns
+: wide.sh
++ export PATH=/usr/bin
++ long() { head -c "$1" /dev/zero | tr '\0' "$2"; }
++ start() { echo module extended; long 524287 '\n'; echo 'func main() -> Int:'; }
++ { start; echo "    return (\"$(long 70003 x)\").len - 70003"; } >extended.t4
++ { start; echo "    return $(long 5000 ' ')unknown"; } >unknown.t4
+$ /usr/bin/bash wide.sh
+$ tetra run extended.t4
+" 
+$ tetra check unknown.t4
+? any
+! 524290:5012:
+= a project for several targets
+: Platforms/Capsule.t4
++ capsule Platforms:
++     entry "target.t4"
++     target "wasm32-web"
++     target "linux-x64"
++     target "windows-x64"
++     allow:
++         io
+p Platforms/target.t4 @/testdata/selfhost/target.t4
+w Platforms
+$ tetra run
+^ ^wasm32-web\s*$
+$ tetra build
+b Platforms/app.wasm 0 0061736d
+$ tetra build --all-targets -o=.
+m Platforms/app-wasm32-web.wasm Platforms/app.wasm
+b Platforms/app-windows-x64.exe 0 4d5a
+( linux ARGS
+$ {ARGS}
+^ ^linux-x64\s*$
+)
+. linux Platforms/app-linux-x64
+. linux tetra run --target=linux-x64 --runtime=builtin --allocator=global --actor-workers=1 \
+  --actor-limit=8
+. linux tetra run --target linux-x64 --allocator arena
+w
+$ tetra build Platforms --allocator=arena --memory-runtime-v2
+? any
+! conflicting allocator
+$ tetra build --all-targets --target=linux-x64 Platforms
+? any
+! without an explicit target

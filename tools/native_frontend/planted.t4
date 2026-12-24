@@ -18,8 +18,8 @@ struct Plant:
     after: String
     count: Int
 
-const STREAM: String = "examples/services/integrations/jobstream/src"
-const WIRE: String = "examples/services/integrations/jobwire/src"
+const DUPLEX: String = "testdata/selfhost/sample_api/duplex/src"
+const CASES: Int = 10
 
 var turn: Int
 
@@ -35,36 +35,16 @@ func plant(index: Int) -> Plant:
             count: 1
         )
     if index == 1:
-        // A decimal wraps around instead of being refused.
-        return Plant(
-            target: "values",
-            ms: "4000",
-            file: "lib/core/postgres/value.tetra",
-            before: "value >= 100000000000000000i64",
-            after: "value >= 9000000000000000000i64",
-            count: 1
-        )
-    if index == 2:
         // A message may exceed its limit by one frame.
         return Plant(
             target: "websocket",
             ms: "4000",
-            file: "examples/services/integrations/jobstream/src/jobstream.parts/frames.t4",
+            file: "testdata/selfhost/sample_api/duplex/src/duplex.parts/frames.t4",
             before: "x.total + n > MAX_TEXT",
             after: "x.total > MAX_TEXT",
             count: 1
         )
-    if index == 3:
-        // An expired token still names its tenant.
-        return Plant(
-            target: "jwt",
-            ms: "4000",
-            file: "lib/core/service/principal.tetra",
-            before: "expiry as i64 <= now",
-            after: "expiry as i64 < 0i64",
-            count: 1
-        )
-    if index == 4:
+    if index == 2:
         // A cut connection looks like a complete response.
         return Plant(
             target: "tls",
@@ -74,7 +54,7 @@ func plant(index: Int) -> Plant:
             after: "handle, got)\n        if code == 6 || code == 1 || code == 5:",
             count: 1
         )
-    if index == 5:
+    if index == 3:
         // An old token cancels the watch that took its slot.
         return Plant(
             target: "reactor",
@@ -84,7 +64,7 @@ func plant(index: Int) -> Plant:
             after: "if row.token == 0u64:",
             count: 1
         )
-    if index == 6:
+    if index == 4:
         // Each connection keeps its body buffer.
         return Plant(
             target: "server",
@@ -94,17 +74,7 @@ func plant(index: Int) -> Plant:
             after: "    client.phase = NONE",
             count: 1
         )
-    if index == 7:
-        // A returned session keeps the state of the last tenant.
-        return Plant(
-            target: "pool",
-            ms: "15000",
-            file: "lib/core/postgres/pool.parts/steps.tetra",
-            before: "\"DISCARD ALL\"",
-            after: "\"DISCARD PLANS\"",
-            count: 3
-        )
-    if index == 8:
+    if index == 5:
         // The dynamic table keeps one entry too many.
         return Plant(
             target: "hpack",
@@ -114,7 +84,7 @@ func plant(index: Int) -> Plant:
             after: "if end > available:",
             count: 1
         )
-    if index == 9:
+    if index == 6:
         // Another parser reads a body that this one frames as chunked.
         return Plant(
             target: "http",
@@ -124,7 +94,7 @@ func plant(index: Int) -> Plant:
             after: "",
             count: 1
         )
-    if index == 10:
+    if index == 7:
         // A large chunk size wraps around.
         return Plant(
             target: "chunk",
@@ -134,7 +104,7 @@ func plant(index: Int) -> Plant:
             after: "result < 0",
             count: 1
         )
-    if index == 11:
+    if index == 8:
         // The next caller gets an answer that nobody asked for.
         return Plant(
             target: "client",
@@ -169,12 +139,12 @@ uses io, link:
         t.arg(cmd, "-l")
         t.arg(cmd, "llhttp")
         source = "tools/native_frontend/peers.t4"
-    for i in 0..<8:
+    for i in 0..<7:
         t.arg(cmd, "-I")
         if i == 0:
             t.path(cmd, t.root())
         if i == 1:
-            t.path(cmd, t.path_in(STREAM))
+            t.path(cmd, t.path_in(DUPLEX))
         if i == 2:
             t.path(cmd, t.repo())
         if i == 3:
@@ -184,9 +154,7 @@ uses io, link:
         if i == 5:
             t.path(cmd, paths.child(t.repo(), "tools/native_frontend"))
         if i == 6:
-            t.path(cmd, paths.child(t.repo(), STREAM))
-        if i == 7:
-            t.path(cmd, paths.child(t.repo(), WIRE))
+            t.path(cmd, paths.child(t.repo(), DUPLEX))
     return t.compile(cmd, paths.child(t.repo(), source), "")
 
 // One campaign in a fresh directory. Show its report.
@@ -235,11 +203,8 @@ func main() -> Int
 uses io, link:
     t.open("planted", 2)
     copy("lib")
-    copy(STREAM)
-    copy("examples/services/tetra-api/migrations")
-    let from = t.read("examples/services/tetra-api/migrations/001_jobs.sql")
-    t.write("run/project/api/migrations/001_jobs.sql", from)
-    for i in 0..<13:
+    copy(DUPLEX)
+    for i in 0..<CASES:
         examine(plant(i), i)
-    t.log("planted defects found", 13)
+    t.log("planted defects found", CASES)
     return t.close()

@@ -16,7 +16,7 @@ BOOT = ("/bin/bash", "/src/scripts/dev/bootstrap.sh")
 FORMAT = ("/bin/bash", "/src/scripts/dev/format.sh")
 # Only wrapper invocations get these programs. CLI calls have no host bin directories.
 TOOLS = (
-    "bash cat chmod cmp cp dirname env flock grep gzip install ln mkdir mktemp mv readelf "
+    "bash cat chmod cmp cp df dirname env flock grep gzip ln mkdir mktemp mv readelf "
     "rm sha256sum timeout uname"
 ).split()
 
@@ -39,19 +39,9 @@ def stage(root):
         Path("testdata/selfhost/native_capture.t4"),
         Path("testdata/selfhost/native_closure.t4"),
         Path("testdata/selfhost/native_core.t4"),
-        Path("testdata/selfhost/native_core.parts/capsules.t4"),
-        Path("testdata/selfhost/native_core.parts/discovery.t4"),
-        Path("testdata/selfhost/native_core.parts/format.t4"),
-        Path("testdata/selfhost/native_core.parts/format_errors.t4"),
-        Path("testdata/selfhost/native_core.parts/format_write.t4"),
-        Path("testdata/selfhost/native_core.parts/lifecycle.t4"),
-        Path("testdata/selfhost/native_core.parts/limits.t4"),
-        Path("testdata/selfhost/native_core.parts/parts.t4"),
-        Path("testdata/selfhost/native_core.parts/records.t4"),
-        Path("testdata/selfhost/native_core.parts/scopes.t4"),
-        Path("testdata/selfhost/native_core.parts/selection.t4"),
-        Path("testdata/selfhost/native_core.parts/suites.t4"),
     }
+    parts = ROOT / "testdata/selfhost/native_core.parts"
+    inputs.update(path.relative_to(ROOT) for path in parts.glob("*.t4"))
     for name in ("bootstrap", "selfhost", "format"):
         inputs.add(Path(f"scripts/dev/{name}.sh"))
     catalog = ROOT / "tetra-compiler/runtime/toolchain.index"
@@ -165,6 +155,14 @@ def install(box, root, project, expected):
     require(expected is None or digest == expected, digest)
     require(sha(root / "t") == digest, "launchers differ")
 
+    def state():
+        found = [(root / tool).stat() for tool in ("tetra", "t")]
+        return [(item.st_ino, item.st_ctime_ns) for item in found]
+
+    before = state()
+    require(b"Unchanged: ./tetra ./t" in box.run(*BOOT), "installed the same compiler again")
+    require(state() == before, "wrote equal launchers")
+
     # Remove the bundled seed completely and rebuild only from the installed compiler.
     saved = (root / SEED).read_bytes()
     (root / SEED).unlink()
@@ -200,6 +198,12 @@ def reject_bad_install(box, root, digest):
     box.run(*BOOT, fail=b"refusing to replace")
     (root / "t").unlink()
     (root / "backup").rename(root / "t")
+
+    # Equal launchers stay as they are, so give both other bytes first.
+    for tool in ("tetra", "t"):
+        with (root / tool).open("ab") as file:
+            file.write(b"older")
+    digest = sha(root / "tetra")
 
     # Interrupt only the second replacement. Both original directory entries must survive.
     wrapper = root / "fail-second"
@@ -321,8 +325,8 @@ def workflows(box, project):
     run("./t", "build", "-I", "tetra-compiler", "-I", ".", "tools/native_verify/main.t4",
         "-o", "/project/verify", extra=libc)
     closures(box, project, runtime)
-    require(b"scripts/dev/verify run" in run("/project/verify", "help", extra=runtime),
-            "the test core does not start")
+    usage = run("/project/verify", "/project/store", "/src", "help", extra=runtime)
+    require(b"scripts/dev/verify COMMAND" in usage, "the test core does not start")
 
     sample = project / "format me.t4"
     sample.write_text("func main()->Int:\n  return 0\n")
@@ -412,7 +416,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expect-hash", help="require this SHA-256 for all native rebuilds")
     args = parser.parse_args()
-    cache = ROOT / ".cache"
+    # Under the test core TMPDIR is the private directory of this test.
+    cache = Path(os.environ.get("TMPDIR") or ROOT / ".cache")
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="native-clean-", dir=cache) as tmp:
         root = Path(tmp) / "src"

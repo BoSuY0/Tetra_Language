@@ -17,7 +17,7 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-docker compose -f "$COMPOSE_FILE" up -d --build tfb-database tetra-techempower
+docker compose -f "$COMPOSE_FILE" up -d --build tetra-techempower
 
 cleanup() {
   if [ "${TETRA_TE_KEEP_COMPOSE:-false}" != "true" ]; then
@@ -28,18 +28,18 @@ trap cleanup EXIT INT TERM
 
 ready=false
 for _ in $(seq 1 60); do
-  if curl -fsS "$TETRA_TE_BENCH_BASE_URL/db" >/dev/null 2>&1; then
+  if curl -fsS "$TETRA_TE_BENCH_BASE_URL/json" >/dev/null 2>&1; then
     ready=true
     break
   fi
   sleep 1
 done
 if [ "$ready" = "false" ]; then
-  echo "The native benchmark and its database did not become ready." >&2
+  echo "The native benchmark did not become ready." >&2
   exit 1
 fi
 
-TETRA_TE_BENCH_SKIP_DB=false \
+TETRA_TE_BENCH_SKIP_DB=true \
 TETRA_TE_BENCH_BASE_URL="$TETRA_TE_BENCH_BASE_URL" \
 TETRA_TE_BENCH_REPORT="$TETRA_TE_BENCH_REPORT" \
 TETRA_TE_BENCH_REQUESTS="$TETRA_TE_BENCH_REQUESTS" \

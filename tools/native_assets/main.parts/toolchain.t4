@@ -131,6 +131,7 @@ uses io:
     runtime_file("execution")
     runtime_file("fault_signals")
     runtime_file("heap")
+    runtime_file("holders")
     runtime_file("surface")
     runtime_file("telemetry")
     runtime_file("text_editor")

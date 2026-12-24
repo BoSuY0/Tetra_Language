@@ -38,6 +38,8 @@ uses io:
 func build(i: Int, file: Int) -> Int
 uses io:
     invoke.compiler("build")
+    // Each program is built once. The project cache would only lose its own entries.
+    tool.arg("--no-incremental")
     tool.option("--target=", wire.text_view(targets.name(target)))
     if target == 1 || target == 14 || target == 15:
         tool.arg("--memory-runtime-v2")

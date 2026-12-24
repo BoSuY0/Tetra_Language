@@ -1,0 +1,156 @@
+# The command grammar: help, exit statuses and channels of all commands, before any look at a
+# project or an account. No command writes a file.
+( tools
+: usage.sh
++ # usage.sh SEED COMPILER ARGUMENT...: both compilers answer in the directory "empty".
++ # A shape is the exit status and the channels that carry text.
++ export PATH=/usr/bin TMPDIR=$PWD/empty XDG_CACHE_HOME=$PWD/empty
++ answer() {
++   (cd empty && exec "$1" "${@:3}") >"$2.out" 2>"$2.err"
++   echo "$? $([ -s "$2.out" ] && echo out)$([ -s "$2.err" ] && echo err)" >"$2.shape"
++   cat "$2.out" "$2.err" >"$2.text"
++ }
++ answer "$1" reference "${@:3}"
++ answer "$2" actual "${@:3}"
++ cat actual.out
++ cat actual.err >&2
++ read -r status _ <actual.shape
++ # The reference lists options at the start of a line.
++ if [ "$status" = 0 ]; then
++   sed -nE 's/^  --?([A-Za-z0-9_][A-Za-z0-9_-]*)([ =\t].*)?$/\1/p' reference.text |
++     while read -r name; do
++       grep -qE -- "(^|[][ |(\t])--?$name([^A-Za-z0-9_-]|\$)" actual.text ||
++         echo "missing option $name" >&2
++     done
++ fi
++ exit "$status"
+$ /usr/bin/mkdir empty
+)
+( both STATUS ARGS
+$ /usr/bin/bash usage.sh {seed} {compiler} {ARGS}
+? {STATUS}
+m actual.shape reference.shape
+)
+( help ARGS
+. both 0 {ARGS}
+- missing option
+r actual.text
+^ [Uu]sage
+)
+( clean
+$ /usr/bin/ls -A empty
+" 
+)
+= the overview and the help of every command
+. tools
+% OPTION -h --help
+. help {OPTION}
+% NAME version targets features formats new project workspace interface doctor actor-net net \
+  check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
+  update lsp
+^ \s{NAME}\s
+%
+% NAME version targets features formats new project workspace interface doctor actor-net net \
+  check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
+  update lsp
+. help {NAME} {OPTION}
+i actual.text {NAME}
+%
+. help eco {OPTION}
+$ /usr/bin/cat actual.out
+> eco verify --lock
+. help add {OPTION}
+$ /usr/bin/cat actual.err
+> --git
+. both 2 not-a-command {OPTION}
+! unknown command "not-a-command"
+%
+. clean
+= an unknown option and missing names
+. tools
+% NAME version targets features formats new project workspace interface doctor actor-net net \
+  check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
+  update lsp
+. both 2 {NAME} --definitely-invalid
+" 
+%
+# prove takes exactly one path. A leading dash does not make it a switch.
+. both 1 prove --definitely-invalid
+" 
+. both 2
+. both 2 not-a-command
+. both 2 add
+. both 2 remove
+. both 2 update id
+. both 2 add bad/id/
+. both 2 remove bad/id/
+. both 2 add library@not-semver
+. clean
+= the help of every subcommand
+. tools
+% NAME app lib workspace driver-linux driver-freestanding surface-app
+. help new {NAME} --help
+%
+% NAME node
+. help actor-net {NAME} --help
+%
+% NAME symbols
+. help inspect {NAME} --help
+%
+% NAME list check graph sync build test
+. help workspace {NAME} --help
+%
+% NAME info sync deps
+. help project {NAME} --help
+%
+% NAME list check add remove
+. help project deps {NAME} --help
+%
+% NAME pack unpack artifacts needmap vault login publish download commit branch diff merge log \
+  push pull mirror
+. help eco {NAME} --help
+%
+% NAME build check
+. help eco artifacts {NAME} --help
+%
+% NAME import export
+. help eco seed {NAME} --help
+%
+% NAME snapshot
+. help eco trust {NAME} --help
+%
+% NAME serve publish download mirror fetch
+. help eco tetrahub {NAME} --help
+%
+% NAME check run dev inspect migrate provenance golden measure compile-svg
+. help surface {NAME} --help
+%
+% NAME soak freeze-pairs compare
+. help surface measure {NAME} --help
+%
+# These answer like a wrong call, the last ones with the status 1.
+% NAME up status trace call deploy
+. both 2 net {NAME} --help
+%
+% NAME add remove run
+. both 2 workspace {NAME} --help
+%
+% NAME seed trust materialize tetrahub pin
+. both 2 eco {NAME} --help
+%
+% NAME add list verify
+. both 2 eco vault {NAME} --help
+%
+% NAME capture approve compare
+. both 1 surface golden {NAME} --help
+%
+. help eco verify --help
+> Usage of eco verify:
+. help surface measure web-latency --help
+> 30 Web runner traces
+# The reference creates a directory with the name --help.
+w empty
+$ tetra workspace init --help
+w
+> usage: tetra workspace init
+. clean

@@ -18,7 +18,8 @@ impl Guard: Drop
 
 var trace: Int
 
-func make(key: Int) -> Guard uses alloc, mem:
+func make(key: Int) -> Guard
+uses alloc, mem:
     return Guard(key: key, data: core.make_u8(8192))
 
 func check(n: Int) -> Int throws Int:
@@ -32,7 +33,8 @@ func read(owner: borrow Guard) -> Int:
 func finish(owner: consume Guard, n: Int) -> Int:
     return owner.key + n
 
-func run(n: Int) -> Int throws Int uses alloc, mem:
+func run(n: Int) -> Int throws Int
+uses alloc, mem:
     defer:
         trace = trace * 10 + 3
     var first = make(1)
@@ -47,7 +49,8 @@ func run(n: Int) -> Int throws Int uses alloc, mem:
     first = make(7)
     return read(first)
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     for i in 0..<512:
         trace = 0
         let n = i % 4 - 1

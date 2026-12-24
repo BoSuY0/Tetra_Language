@@ -1,0 +1,307 @@
+# Compiled objects: the seed and the compiler write the same interface, each can link the
+# objects of the other, and changed or wrong objects are refused.
+( described TARGET ADAPTER FILE
+$ {object} describe {FILE}.tobj {TARGET} {ADAPTER}
+o {FILE}.functions
+)
+( same A B
+m {A}.functions {B}.functions
+)
+# Both compilers write the interface and the object of a repository module.
+( emitted NAME FLAGS
+$ {seed} interface -o seed-{NAME}.t4i @/testdata/selfhost/{NAME}.t4
+$ tetra interface -o {NAME}.t4i @/testdata/selfhost/{NAME}.t4
+m {NAME}.t4i seed-{NAME}.t4i
+$ {seed} build --emit tobj {FLAGS} -o seed-{NAME}.tobj @/testdata/selfhost/{NAME}.t4
+$ tetra build --emit tobj {FLAGS} -o {NAME}.tobj @/testdata/selfhost/{NAME}.t4
+. described linux-x64 - seed-{NAME}
+. described linux-x64 - {NAME}
+. same {NAME} seed-{NAME}
+)
+( refused MESSAGE
+? 1
+_ {MESSAGE}
+x bad
+)
+= programs with two objects
+p client.t4 @/testdata/selfhost/object_client.t4
+. emitted score --no-incremental
+. emitted object_math --no-incremental
+( linked COMPILER FIRST SECOND
+$ {COMPILER} build -o client --link-object {FIRST}.tobj --link-object {SECOND}.tobj client.t4
+$ client
+" Linked Tetra objects passed\n
+)
+. linked {seed} score object_math
+. linked tetra seed-score seed-object_math
+. linked tetra object_math score
+$ tetra build -o bad --link-object score.tobj client.t4
+. refused --link-object
+$ tetra build -o bad --link-object score.tobj --link-object score.tobj client.t4
+. refused duplicate TOBJ
+( changed REASON
+$ tetra build -o bad --link-object changed.tobj --link-object object_math.tobj client.t4
+. refused {REASON}
+)
+# One bit of the hash of the interface, then of the digest of a function.
+$ {object} describe score.tobj linux-x64 -
+c API|interface sha256:
+c DIGEST|score.price 2 1 digest:
+$ {object} flip score.tobj changed.tobj sha256:{API} 8
+. changed API hash
+$ {object} flip score.tobj changed.tobj {DIGEST} 8
+. changed function digest
+p changed.tobj score.tobj
+$ /usr/bin/truncate -s -1 changed.tobj
+. changed TOBJ
+# The compiler checks the source of the interface too.
+~ score.t4i|return amount|return 1
+$ tetra build -o bad --link-object score.tobj --link-object object_math.tobj client.t4
+. refused content hash
+= modules without a name
+: plus.t4
++ @export("plus")
++ func plus(a: i32, b: i32) -> i32:
++     return a + b
+$ {seed} build --emit=tobj -o seed-plus.tobj plus.t4
+$ tetra build --emit=tobj -o plus.tobj plus.t4
+. described linux-x64 plus seed-plus
+. described linux-x64 plus plus
+. same plus seed-plus
+^ ^name __entry\ninterface sha256:[0-9a-f]+\nfunction plus [^\n]*\n$
+$ tetra build --target=x32 --emit=tobj -o bad plus.t4
+. refused duplicate exported symbol
+( library
+: library/printer.t4
++ module printer
++
++ @export("ffi_bias")
++ func bias(value: i32) -> i32:
++     return value + 12
++
++ pub func report(value: i32) -> i32
++ uses io:
++     print("linked desktop library\n")
++     return bias(value)
+: client.t4
++ module client
++ import object_math as math
++ import printer as output
++
++ func main() -> Int
++ uses io:
++     if math.difference(3, 17) != -14:
++         return 1
++     let total = math.packed(1, 2, 3, 4, 5, 6, 7, 8)
++     if output.report(total) != 42:
++         return 2
++     return 0
+$ tetra interface -o object_math.t4i @/testdata/selfhost/object_math.t4
+$ tetra interface -o printer.t4i library/printer.t4
+)
+( object ROLE COMPILER TARGET ADAPTER
+$ {COMPILER} build --target {TARGET} --emit=tobj -o {ROLE}-math.tobj \
+  @/testdata/selfhost/object_math.t4
+$ {COMPILER} build --target {TARGET} --emit=tobj -o {ROLE}-printer.tobj library/printer.t4
+. described {TARGET} {ADAPTER} {ROLE}-math
+. described {TARGET} {ADAPTER} {ROLE}-printer
+)
+( objects TARGET ADAPTER
+. object seed {seed} {TARGET} {ADAPTER}
+. object own tetra {TARGET} {ADAPTER}
+. same own-math seed-math
+. same own-printer seed-printer
+)
+( program COMPILER ROLE TARGET MAGIC
+$ {COMPILER} build --target {TARGET} --link-object {ROLE}-math.tobj \
+  --link-object {ROLE}-printer.tobj -o program client.t4
+b program 0 {MAGIC}
+i program linked desktop library
+)
+( programs TARGET MAGIC
+. program tetra seed {TARGET} {MAGIC}
+. program {seed} own {TARGET} {MAGIC}
+. program tetra own {TARGET} {MAGIC}
+$ {seed} build --target linux-x64 --emit=tobj -o other.tobj @/testdata/selfhost/object_math.t4
+$ tetra build --target {TARGET} --link-object other.tobj --link-object own-printer.tobj -o bad \
+  client.t4
+. refused target mismatch
+)
+# A kernel without 32-bit programs cannot run them.
+( tried TEXT
+: tried.sh
++ [ -e /proc/sys/abi/vsyscall32 ] || { printf "$1"; exit 0; }
++ ./program
+$ /usr/bin/bash tried.sh "{TEXT}"
+" {TEXT}
+)
+= objects for 32-bit programs
+. library
+. objects linux-x86 -
+. programs linux-x86 7f454c4601
+. tried linked desktop library\n
+. objects linux-x32 -
+. programs linux-x32 7f454c4601
+= objects for desktop systems
+. library
+( broken TARGET OLD NEW
+: broken.sh
++ # Change each copy of a name in the object.
++ LC_ALL=C /usr/bin/sed "s/$1/$2/g" own-printer.tobj >broken.tobj
++ ! /usr/bin/cmp -s broken.tobj own-printer.tobj
+$ /usr/bin/bash broken.sh {OLD} {NEW}
+$ tetra build --target {TARGET} --link-object own-math.tobj --link-object broken.tobj -o bad \
+  client.t4
+)
+% TARGET windows-x64
+. objects {TARGET} ffi_bias
+. programs {TARGET} 4d5a
+i program WriteFile
+. broken {TARGET} kernel32.WriteFile kernel32.WriteFil?
+. refused TOBJ
+. broken {TARGET} ffi_bias\x81 __tetra_\x81
+. refused invalid TOBJ native export
+%
+% TARGET macos-x64
+. objects {TARGET} ffi_bias
+. programs {TARGET} cffaedfe
+i program _write
+. broken {TARGET} _write _writ?
+. refused TOBJ
+. broken {TARGET} ffi_bias\x81 __tetra_\x81
+. refused invalid TOBJ native export
+%
+= memory of an object does not leave its function
+( escapes
+% TARGET linux-x64 linux-x86 linux-x32
+$ tetra build --target {TARGET} --emit=tobj -o bad escape.t4
+. refused byte storage must remain local
+%
+)
+: escape.t4
++ func escape() -> ptr
++ uses alloc, capability, mem:
++     unsafe:
++         return core.__alloc_bytes_internal(4)
++     return 0
+. escapes
+: escape.t4
++ var slot: ptr
++
++ func receive(p: ptr) -> Int:
++     slot = p
++     return 17
++
++ func forward() -> Int
++ uses alloc, capability, mem:
++     unsafe:
++         let p = core.__alloc_bytes_internal(4)
++         return receive(p)
++     return 1
+. escapes
+: escape.t4
++ var slot: ptr
++
++ func escape() -> Int
++ uses alloc, capability, mem:
++     unsafe:
++         slot = core.__alloc_bytes_internal(4)
++     return 0
+. escapes
+# Memory stays valid when more is taken, and comes back at each way out.
+: library/local_atom.t4
++ module local_atom
++
++ pub func replace(value: i32) -> i32
++ uses alloc, capability, mem:
++     unsafe:
++         let mem = core.cap_mem()
++         let first = core.__alloc_bytes_internal(8)
++         core.atomic_store_i32_release(first, 41, mem)
++         var i = 0
++         while i < 3:
++             let next = core.__alloc_bytes_internal(4)
++             if core.atomic_exchange_i32_seq_cst(next, i, mem) != 0:
++                 return -1
++             i += 1
++         if core.atomic_fetch_add_i32_acq_rel(first, i, mem) != 41:
++             return -3
++         return value
++     return -2
+: atoms.t4
++ module atoms
++ import local_atom as atom
++
++ func main() -> Int
++ uses alloc, capability, mem:
++     var value = 1
++     while value < 65:
++         if atom.replace(value) != value:
++             return 1
++         value += 1
++     return 0
+$ tetra interface -o local_atom.t4i library/local_atom.t4
+% TARGET linux-x64 linux-x86 linux-x32
+$ {seed} build --target {TARGET} --emit=tobj -o seed-atom.tobj library/local_atom.t4
+$ tetra build --target {TARGET} --emit=tobj -o atom.tobj library/local_atom.t4
+. described {TARGET} - seed-atom
+. described {TARGET} - atom
+. same atom seed-atom
+$ {seed} build -I @/. --target {TARGET} --link-object atom.tobj -o consumed-{TARGET} atoms.t4
+$ tetra build --target {TARGET} --link-object seed-atom.tobj -o imported-{TARGET} atoms.t4
+$ tetra build --target {TARGET} --link-object atom.tobj -o local-{TARGET} atoms.t4
+%
+% NAME consumed imported local
+$ {NAME}-linux-x64
+^ ^$
+$ /usr/bin/cp {NAME}-linux-x86 program
+. tried
+%
+= contracts of memory and of the scheduler
+. emitted abi_records --memory-runtime-v2
+. emitted abi_buffers --memory-runtime-v2
+p client.t4 @/testdata/selfhost/abi_client.t4
+( linked COMPILER FIRST SECOND
+$ {COMPILER} build -I @/. -o client --memory-runtime-v2 \
+  --link-object {FIRST}.tobj --link-object {SECOND}.tobj client.t4
+$ client
+^ ^$
+)
+. linked {seed} abi_records abi_buffers
+. linked tetra seed-abi_records seed-abi_buffers
+. linked tetra abi_records abi_buffers
+$ {object} describe abi_buffers.tobj linux-x64 -
+^ abi_buffers.repeated [0-9]+ [0-9]+ digest:[0-9a-f]{64} abi:[0-9a-f]{64}\n
+: digest.sh
++ /usr/bin/sed -n 's/^function abi_buffers.repeated .* abi:/abi:/p' abi_buffers.functions
+$ /usr/bin/bash digest.sh
+c DIGEST|abi:
+$ {object} flip abi_buffers.tobj bad_buffers.tobj {DIGEST} 3
+$ tetra build -o bad --memory-runtime-v2 --link-object abi_records.tobj \
+  --link-object bad_buffers.tobj client.t4
+. refused physical ABI digest
+. emitted abi_async --memory-runtime-v2
+p client.t4 @/testdata/selfhost/abi_await.t4.in
+% NAME seed-abi_async abi_async
+i {NAME}.tobj __tetra_actor_await_turn
+$ tetra build -o client --memory-runtime-v2 --actor-limit=1 --deterministic-clock \
+  --link-object {NAME}.tobj client.t4
+$ client
+^ ^$
+%
+# The entry of the runtime has no other address.
+~ abi_async.tobj|__tetra_actor_await_turn\x00|__tetra_actor_await_turn\x01
+$ tetra build -o bad --memory-runtime-v2 --link-object abi_async.tobj client.t4
+. refused TOBJ await reference
+: client.t4
++ module abi_await
++ import abi_async as api
++
++ async func paused(xs: borrow []u8) -> Int:
++     let result = await api.view(xs)
++     return result.len
++
++ func main() -> Int:
++     return 0
+$ tetra check client.t4
+. refused await suspension

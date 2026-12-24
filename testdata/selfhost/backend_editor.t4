@@ -5,6 +5,7 @@ module backend_editor
 import backend_api as api
 import backend_fixture as fx
 import backend_process as service
+import backend_sample as sample
 import backend_tool as t
 import driver.document as data
 import driver.documents as docs
@@ -25,7 +26,6 @@ var file: [3]Int
 var uri: [3]Int
 var version: [3]Int
 var live: [3]Int
-var related: Int
 var request: Int
 var input: Int
 var output: Int
@@ -109,57 +109,45 @@ uses io:
     print("PASS rechecked effect, mutability and import fixes\n")
     return 0
 
+// The caller in main.t4 follows a function of its other part across packages.
 func routes() -> Int
 uses io:
     edit(0, live[0], false)
-    edit(1, t.replace(live[1], "module main", str.literal("module main\n// 🌐")), false)
-    apply(query("rename", 0, "jobs(server", "job_routes", 0, 0), 2)
-    edit(1, paths.read(file[1]), false)
-    t.require(related == 1, "missing caller diagnostic")
-    edit(0, paths.read(file[0]), false)
-    return definition("job_routes", 1)
-
-func probe(f: inout fx.Fixture) -> Int
-uses io, link:
-    var child = fx.launch(f, 0, 2)
-    let port = service.announcement(child)
-    let ok = port > 0 && api.health(port) && service.no_children(child)
-    if !fx.stopped(child, 15, 2000) || !ok:
-        return 11
-    print("PASS renamed service handler across ordered parts and served /health\n")
-    return 0
-
-func copy(name: borrow String) -> Int
-uses io:
-    let src = paths.child(paths.child(t.repo(), "examples/services/tetra-api"), name)
-    let dst = paths.child(t.path_in("project/api"), name)
-    return paths.install(dst, -1, str.text(paths.read(src)))
+    change(1, t.replace(live[1], "module main", str.literal("module main\n// 🌐")))
+    flush()
+    checked(1, true, false)
+    checked(0, true, false)
+    apply(query("rename", 0, "advance(ctx", "event_order", 0, 0), 2)
+    change(1, paths.read(file[1]))
+    flush()
+    checked(1, true, false)
+    checked(0, true, true)
+    let list = doc.array(reply, data.field(reply, 0, "params"), "diagnostics")
+    let range = data.field(reply, list + 1, "range")
+    t.require(offset(live[0], range, "start") == find(0, "advance(ctx"), "wrong caller range")
+    change(0, paths.read(file[0]))
+    flush()
+    checked(0, true, false)
+    checked(1, true, false)
+    return definition("event_order", 1)
 
 func application() -> Int
-uses alloc, io, link, mem:
-    copy("main.t4")
-    copy("main.parts/jobs.t4")
-    copy("main.parts/records.t4")
-    copy("migrations/001_jobs.sql")
-    let folder = t.path_in("project/api")
-    prepare(0, folder, "main.t4")
-    prepare(1, folder, "main.parts/jobs.t4")
-    session(folder, 2)
-    var cmd = t.command(t.cc())
-    t.arg(cmd, "build")
-    t.arg(cmd, "-O2")
-    t.arg(cmd, "-l")
-    t.arg(cmd, "ssl")
-    t.arg(cmd, "-l")
-    t.arg(cmd, "crypto")
-    t.arg(cmd, "-o")
-    t.path(cmd, t.path_in("backend"))
-    t.path(cmd, file[0])
-    t.run(cmd, 0)
-    let run = t.path_in("fixture")
-    files.close(paths.directories(run, true))
-    t.enter(run)
-    return fx.run_local(probe)
+uses io, link:
+    let folder = t.path_in("project")
+    sample.copy(folder)
+    let app = paths.child(folder, "api")
+    prepare(0, app, "src/main.t4")
+    prepare(1, app, "src/main.parts/orders.t4")
+    prepare(2, app, "src/main.parts/records.t4")
+    session(app, 2)
+    let binary = t.path_in("backend")
+    sample.build(t.cc(), app, binary)
+    var child = sample.launch(binary, false)
+    let port = service.announcement(child)
+    let ok = port > 0 && api.health(port) && service.no_children(child)
+    t.require(fx.stopped(child, 15, 2000) && ok, "renamed service failed")
+    print("PASS renamed service handler across ordered parts and served /health\n")
+    return 0
 
 func main() -> Int
 uses alloc, io, link, mem:

@@ -23,8 +23,8 @@ uses io:
 // Run the prepared Git command. Its output goes to a file of this slot.
 func git_output(name: borrow String) -> Int
 uses io:
-    let out = cat(slot, name)
-    let pid = start(checkout, lit("/dev/null"), out, cat(slot, "/git.err"))
+    let out = cat(scratch, name)
+    let pid = start(checkout, lit("/dev/null"), out, cat(scratch, "/git.err"))
     if finish(pid, 300000, 0) != 0:
         return 0
     return out
@@ -109,10 +109,14 @@ uses io:
         arg(saved_args[k])
     return id
 
-// The files of a commit, in a private work tree with its own Git index.
+// The files of a commit, in a private work tree with its own Git index. The tree stays,
+// so the next commit changes only some files.
 func capture_commit(ref: Int) -> Int
 uses io:
-    let id = commit_id(ref)
+    return capture_tree(commit_id(ref))
+
+func capture_tree(id: Int) -> Int
+uses io:
     let home = cat(slot, "/git")
     let work_tree = cat(home, "/tree")
     files.close(folder(work_tree))
@@ -133,8 +137,7 @@ uses io:
     let list = git_output("/git.names")
     if list == 0:
         broken("cannot list the files of the commit", id)
-    base = cat(home, "/base")
-    return capture(work_tree, list)
+    return capture(work_tree, list, home)
 
 var reach_row: Int = -1
 var reach_known: Bool
@@ -161,10 +164,11 @@ uses io:
         stamp += 1
     var at = next_field(row, "arg", 0)
     while at != 0:
-        if starts(field_value, "{program:"):
-            let v = s.text(field_value)
+        let v = s.text(field_value)
+        let mark0 = find(v, w.text_view("{program:"), 0)
+        if mark0 >= 0:
             let from = queued
-            enqueue(s.intern(paths.slice(v, 9, v.len - 1)))
+            enqueue(s.intern(paths.slice(v, mark0 + 9, v.len - 1)))
             expand_queue(from)
         at = next_field(row, "arg", at)
     let mark = last_map(row)
@@ -310,7 +314,10 @@ uses io:
     let list = s.capture(at)
     if open == 0:
         return 0
-    bin.raw("this run did not check ")
+    if options.plan_only:
+        bin.raw("this plan does not check ")
+    else:
+        bin.raw("this run did not check ")
     bin.number(open)
     bin.raw(" of ")
     bin.number(touched_count)

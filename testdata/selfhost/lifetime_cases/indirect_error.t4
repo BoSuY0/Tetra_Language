@@ -1,11 +1,13 @@
-func fail() -> Int throws []u8 uses alloc, mem:
+func fail() -> Int throws[]u8
+uses alloc, mem:
     throw core.make_u8(65536)
 
-func invoke(cb: fn() -> Int throws []u8 uses alloc, mem) -> Int throws []u8
+func invoke(cb: fn() -> Int throws[]u8 uses alloc, mem) -> Int throws[]u8
 uses alloc, mem:
     return try cb()
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var i = 0
     while i < 600:
         let code = catch invoke(fail):

@@ -1,0 +1,91 @@
+// The shared sample application of README.md in sample_api. Copy its packages
+// into the private directory of the caller, then lock, check and build them.
+module backend_sample
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as proc
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+
+pub func source() -> Int
+uses io:
+    return paths.child(t.repo(), "testdata/selfhost/sample_api")
+
+func tree(from: Int, to: Int, level: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(from), false)
+    t.require(fd >= 0, "missing sample package")
+    defer:
+        files.close(fd)
+    entries.start(level)
+    while entries.advance(fd, level):
+        let name = str.intern(entries.name(level))
+        let path = paths.join(from, name)
+        let file = paths.join(to, name)
+        if entries.kind(level) == 4:
+            tree(path, file, level + 1)
+        else:
+            t.require(entries.kind(level) == 8, "unexpected sample input")
+            paths.install(file, -1, str.text(paths.read(path)))
+    return 0
+
+pub func copy(folder: Int) -> Int
+uses io:
+    return tree(source(), folder, 0)
+
+func hash(app: Int) -> Int
+uses io:
+    let text = paths.read(paths.child(app, "Tetra.lock"))
+    t.require(text > 0, "missing dependency lock")
+    return str.intern(digest.hex(str.text(text)))
+
+pub func options(cmd: inout proc.Command, output: Int) -> Int
+uses io:
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "ssl")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "crypto")
+    t.arg(cmd, "--actor-workers=1")
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "-o")
+    return t.path(cmd, output)
+
+// Resolve and lock the application, then check and build it. Neither command
+// may change the lock.
+pub func build(compiler: Int, app: Int, output: Int) -> Int
+uses io, link:
+    let file = paths.child(app, "Tetra.lock")
+    var resolve = t.command(compiler)
+    t.arg(resolve, "eco")
+    t.arg(resolve, "verify")
+    t.arg(resolve, "--lock")
+    t.path(resolve, file)
+    t.path(resolve, paths.child(app, "Capsule.t4"))
+    t.run(resolve, 0)
+    let lock = hash(app)
+    var check = t.command(compiler)
+    t.arg(check, "check")
+    t.path(check, app)
+    t.run(check, 0)
+    t.require(hash(app) == lock, "check changed the lock")
+    var cmd = t.command(compiler)
+    options(cmd, output)
+    t.path(cmd, app)
+    t.run(cmd, 0)
+    return t.require(hash(app) == lock, "build changed the lock")
+
+// The application announces its port, or serves backend.sock when local.
+pub func launch(binary: Int, local: Bool) -> proc.Child
+uses io, link:
+    var cmd = t.command(binary)
+    defer:
+        proc.close_command(cmd)
+    if local:
+        proc.env(cmd, "SAMPLE_LOCAL", "1")
+    return proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT | proc.PIPE_STDERR)

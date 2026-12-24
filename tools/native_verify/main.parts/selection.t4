@@ -101,6 +101,9 @@ uses io:
     programs[row] = value
     return row
 
+func most(a: Int, b: Int) -> Int:
+    return a + b - least(a, b)
+
 func least(a: Int, b: Int) -> Int:
     if a < b:
         return a

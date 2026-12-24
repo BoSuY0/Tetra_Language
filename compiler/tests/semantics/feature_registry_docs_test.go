@@ -264,7 +264,7 @@ func checkFeatureRegistryDocs(
 	}
 	for _, want := range []string{
 		"P19.3 PostgreSQL source-first and local SCRAM evidence",
-		"lib.core.postgres source rows",
+		"local source rows",
 		"DB single query",
 		"DB multiple queries",
 		"DB updates",

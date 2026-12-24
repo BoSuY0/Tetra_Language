@@ -1,0 +1,269 @@
+# The heap telemetry of programs: what a run writes, what it counts for the process, for
+# actors and for threads, and what it refuses.
+( tools
+: facts.jq
++ # Name the facts of a report that do not hold.
++ .domain_bytes[0] as $process | .domain_bytes[1:] as $actors | [
++   (.schema == "tetra.runtime.heap_telemetry.v1" or "schema"),
++   (.target == "linux-x64" or "target"),
++   (.method == "tetra_linux_x64_heap_telemetry_v1" or "method"),
++   (.program == $program or "program"),
++   (.exit_status == $status or "exit status"),
++   (.heap_total_alloc_bytes == .bytes_requested or "total"),
++   (.actor_snapshot_record_count == ($actors | length) or "records"),
++   (.heap_current_bytes <= .heap_peak_bytes or "current"),
++   (.heap_peak_bytes <= .bytes_requested or "peak"),
++   ($process == { domain_id: "process", kind: "process", requested_bytes: .bytes_requested,
++     reserved_bytes: .bytes_reserved, current_bytes: .heap_current_bytes,
++     peak_bytes: .heap_peak_bytes } or "process")
++ ] | map(strings)[]
+)
+( build FILE ARGS
+$ tetra build -O3 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir {dir} \
+  -o {FILE} {ARGS}
+x {FILE}.heap.json
+)
+( run FILE STATUS
+$ {FILE}
+? {STATUS}
+" 
+' 
+$ /usr/bin/stat -c %a {FILE}.heap.json
+" 600\n
+$ /usr/bin/jq -f facts.jq --arg program {FILE} --argjson status {STATUS} {FILE}.heap.json
+" 
+)
+( fact FILE FACT
+$ /usr/bin/jq -c "{FACT}" {FILE}.heap.json
+" true\n
+)
+( released FILE
+. fact {FILE} .heap_current_bytes==0 and .bytes_reserved==0
+)
+( sample NAME
+. build {NAME} @/testdata/selfhost/{NAME}.t4
+. run {NAME} 0
+)
+= a program without a heap and reports that exist
+. tools
+$ tetra build -O3 -I @/. -o plain @/testdata/selfhost/frame_storage.t4
+$ plain
+x plain.heap.json
+q plain tetra.runtime.heap_telemetry
+. build tracked --fail-if-heap @/testdata/selfhost/frame_storage.t4
+. run tracked 0
+. fact tracked .heap_allocation_count==0 and .heap_peak_bytes==0 and .bytes_reserved==0
+. fact tracked .actor_snapshot_record_count==0
+# A run never replaces a report, not even through a link.
+( kept FILE
+p first.json tracked.heap.json
+$ {FILE}
+? 125
+! runtime heap telemetry
+m tracked.heap.json first.json
+)
+. kept tracked
+. build linked @/testdata/selfhost/frame_storage.t4
+l linked.heap.json tracked.heap.json
+. kept linked
+# The name of the program stands in the report, whatever its characters are.
+: quoted.sh
++ name='app "quoted" 1'
++ "$1" build --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir "$PWD" -o "$name" \
++   "$2" && "./$name" && /usr/bin/cat "$name.heap.json"
+$ /usr/bin/bash quoted.sh {compiler} @/testdata/selfhost/target.t4
+> "program":"app \"quoted\" 1"
+= blocks live as long as their owners
+. tools
+. sample heap_lifetime
+. released heap_lifetime
+. fact heap_lifetime .heap_allocation_count>3000
+. fact heap_lifetime .heap_peak_bytes>1048576 and .heap_peak_bytes<2*1048576
+. sample heap_leaf
+. released heap_leaf
+. fact heap_leaf .heap_allocation_count==160 and .bytes_requested==80*.heap_peak_bytes
+# Six arrays overlap at the greatest depth. A sibling takes the place of the last one after
+# its return, while all ancestors remain charged.
+. sample heap_nested
+. released heap_nested
+. fact heap_nested .heap_allocation_count==64*11
+. fact heap_nested .heap_peak_bytes==6*(131072+16) and .bytes_requested==64*11*(131072+16)
+# The loop of a fixed size uses its own frame. Only one dynamic allocation may be alive in
+# each of the 96 turns, also after a continue.
+. sample heap_iteration
+. released heap_iteration
+. fact heap_iteration .heap_allocation_count==96 and .heap_peak_bytes==1048576+95+16
+. fact heap_iteration .bytes_requested==(1048576+16)*96+95*48
+. sample heap_workers
+. fact heap_workers .heap_current_bytes==0
+% NAME scoped_channels scoped_threads
+. build {NAME} @/examples/cli/stdlib/{NAME}.tetra
+. run {NAME} 0
+. fact {NAME} .heap_current_bytes==0
+%
+: fetch.t4
++ func fetch(n: Int) -> Int
++ uses mem, alloc:
++     let data = core.make_u8(n)
++     return data[n] as Int
++
++ func main() -> Int
++ uses mem, alloc:
++     return fetch(8)
+. build fetch fetch.t4
+. run fetch 70
+. fact fetch .heap_allocation_count==1
+= actors own their mail and their stacks
+. tools
+. build pool --actor-workers=4 @/testdata/selfhost/worker_pool.t4
+. run pool 0
+. fact pool .actor_live_count==1 and .actor_snapshot_record_count==4
+. fact pool ([.domain_bytes[1:][].copy_count]|add)==6
+. fact pool all(.domain_bytes[1:][];.peak_bytes>0 and .bytes_copied>0)
+. fact pool all(.domain_bytes[1:][];.current_bytes==.stack_live_bytes)
+. fact pool all(.domain_bytes[1:][];.mailbox_current_bytes==0)
+. fact pool all(.domain_bytes[1:][];.stack_reserved_bytes==.stack_live_bytes+.stack_retained_bytes)
+r pool.heap.json
+n 4 "kind":"actor","domain_id":"domain:actor:
+# An accepted copy, a rejected one and an unread one. The scheduler owns the messages, sender
+# and receiver own separate texts.
+: wave.t4
++ enum Message:
++     case line(String)
++     case lost
++
++ func main() -> Int uses alloc, mem, actors:
++     for i in 0..<256:
++         if core.send_typed(core.self(), Message.line("ok".copy())) != 0:
++             return 1
++         if core.send_typed(core.self(), Message.line("overfull".copy())) != -2:
++             return 2
++         let incoming = core.recv_typed<Message>()
++         match incoming:
++         case Message.line(text):
++             if text.len != 2 || text[0] != 111 || text[1] != 107:
++                 return 3
++         case Message.lost:
++             return 4
++     return core.send_typed(core.self(), Message.line("unread".copy()))
+% WORKERS 1 2
+. build wave{WORKERS} --actor-limit=4 --actor-mailbox-depth=1 --actor-workers={WORKERS} wave.t4
+. run wave{WORKERS} 0
+. released wave{WORKERS}
+. fact wave{WORKERS} .bytes_requested>.heap_peak_bytes*100
+. fact wave{WORKERS} .domain_bytes[1]|.copy_count==257 and .mailbox_peak_bytes>0
+. fact wave{WORKERS} .domain_bytes[1].mailbox_current_bytes==0
+%
+: spawn.sh
++ # A program that starts 48 actors and then waits for them.
++ printf 'func done() -> Int:\n    return 0\n\nfunc main() -> Int\nuses actors:\n'
++ for i in {0..47}; do echo "    let p$i = core.spawn(\"done\")"; done
++ for i in {0..47}; do echo "    let w$i = core.actor_wait(p$i)"; done
++ echo '    return 7'
+$ /usr/bin/bash spawn.sh
+o many.t4
+. build many many.t4
+. run many 7
+. fact many .actor_live_count==1 and .actor_snapshot_record_count==49
+. fact many ([.domain_bytes[1:][].stack_live_bytes]|add)==0
+. fact many ([.domain_bytes[1:][].stack_retained_bytes]|add)<=8*131072
+. fact many ([.domain_bytes[1:][]|.stack_retained_bytes+.stack_released_bytes]|add)==48*131072
+= threads and their scopes give everything back
+. tools
+# The limit of three workers holds the main thread and two running children.
+( scope NAME
+: {NAME}.t4
++ func worker(value: Int) -> Int uses mem:
++     return value
++ func main() -> Int uses alloc, mem, tasks:
++     let scope = core.task_scope_open(-1)
+)
+. scope tickets
++     let first = core.start_thread(scope, worker(41))
++     let pending = core.start_thread(scope, worker(42))
++     let refused = core.start_thread(scope, worker(43))
++     let full = core.join_thread(scope, refused)
++     if full.error != 3 || full.value != 0:
++         return 1
++     let saved = core.join_thread(scope, first)
++     for i in 0..<96:
++         let next = core.start_thread(scope, worker(i))
++         let reply = core.join_thread(scope, next)
++         if reply.error != 0 || reply.value != i:
++             return 2
++     if core.task_scope_close(scope) != 0 || saved.error != 0 || saved.value != 41:
++         return 3
++     return 0
+. build tickets --actor-workers=3 tickets.t4
+. run tickets 0
+. fact tickets .heap_current_bytes==0 and .bytes_requested>.heap_peak_bytes*20
+# A reused block never revives the identity of an old worker or scope.
+( empty NAME
+. build {NAME} {NAME}.t4
+. run {NAME} 0
+. fact {NAME} .heap_current_bytes==0
+)
+. scope stale_worker
++     let ticket = core.start_thread(scope, worker(1))
++     let joined = core.join_thread(scope, ticket)
++     let next = core.start_thread(scope, worker(2))
++     let stale = core.join_thread(scope, ticket)
++     if stale.error != 3 || stale.value != 0 || core.join_thread(scope, next).value != 2:
++         return 1
++     return core.task_scope_close(scope)
+. empty stale_worker
+. scope other_scope
++     let ticket = core.start_thread(scope, worker(1))
++     let other = core.task_scope_open(-1)
++     let wrong = core.join_thread(other, ticket)
++     if wrong.error != 3 || wrong.value != 0 || core.join_thread(scope, ticket).value != 1:
++         return 1
++     return core.task_scope_close(other) + core.task_scope_close(scope)
+. empty other_scope
+. scope closed_scope
++     let status = core.task_scope_close(scope)
++     let other = core.task_scope_open(-1)
++     let invalid = core.start_thread(scope, worker(1))
++     if core.join_thread(other, invalid).error != 3 || core.task_scope_close(scope) != 3:
++         return 1
++     return core.task_scope_close(other)
+. empty closed_scope
+. scope cancelled_scope
++     let ticket = core.start_thread(scope, worker(9))
++     if core.task_scope_cancel(scope) != 0 || core.task_scope_cancel(scope) != 0:
++         return 1
++     let stopped = core.start_thread(scope, worker(2))
++     if core.join_thread(scope, stopped).error != 3 || core.join_thread(scope, ticket).value != 9:
++         return 2
++     if core.task_scope_close(scope) != 0 || core.task_scope_cancel(scope) != 3:
++         return 3
++     return core.task_scope_close(scope) - 3
+. empty cancelled_scope
+. scope expired_scope
++     if core.task_scope_close(scope) != 0:
++         return 1
++     let expired = core.task_scope_open(0)
++     let invalid = core.start_thread(expired, worker(1))
++     if core.join_thread(expired, invalid).error != 3 || core.task_scope_close(expired) != 3:
++         return 2
++     let deadline = 2147483646
++     let bounded = core.task_scope_open(deadline)
++     let refused = core.start_thread(bounded, worker(2))
++     if core.join_thread(bounded, refused).error != 3:
++         return 3
++     return core.task_scope_close(bounded)
+. empty expired_scope
+= refused requests
+( refused REASON ARGS
+$ tetra build -O3 -o refused {ARGS} @/testdata/selfhost/frame_storage.t4
+? any
+_ {REASON}
+x refused
+)
+. refused expected.*telemetry --emit-runtime-heap-telemetry
+. refused expected.*telemetry --runtime-heap-telemetry-dir {dir}
+% FLAGS --target=linux-arm64 --allocator=arena
+. refused Linux\sx64 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir {dir} {FLAGS}
+%
+. refused existing.*directory --emit-runtime-heap-telemetry \
+  --runtime-heap-telemetry-dir @/testdata/selfhost/frame_storage.t4

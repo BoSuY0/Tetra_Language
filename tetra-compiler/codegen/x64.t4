@@ -1339,6 +1339,7 @@ uses io:
         owner.initialize()
         objects.initialize()
         fault.start(actors.reactor_entry() != 0)
+        telemetry.start()
         heap.lifecycle(plan.startup())
         reactor.start()
         fault.main_stack(actors.reactor_entry())
@@ -1385,7 +1386,7 @@ uses io:
     objects.emit()
     if provider.active():
         scheduler.adapters(bounds)
-    let allocate = host.optimize() && !host.debug()
+    let allocate = host.optimize() && !host.debug() && !host.memory_holders()
     let vectorize = host.vectorize()
     // Object allocations belong to the consumer's heap. There is no private
     // arena cursor to save or restore around an internal scalar function.
@@ -1493,6 +1494,7 @@ uses io:
     rel.place_enter(0)
     links.label(ir.pc())
     fault.finish()
+    telemetry.finish()
     host.took(8, started)
     let linking = host.tick()
     defer:

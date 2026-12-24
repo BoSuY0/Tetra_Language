@@ -173,6 +173,35 @@ TOON is opt-in for selected structured reports. JSON remains the default and
 canonical format, while `--report-format=both` writes a `.toon` mirror beside
 the JSON path when that command supports it.
 
+## Which Code Holds Memory
+
+```sh
+./tetra run --memory-holders examples/flow_hello.tetra
+./tetra build -O2 --memory-holders -o server server.t4
+kill -URG "$(pidof server)"
+```
+
+A program built with `--memory-holders` writes a list to standard error when it ends, and
+each time it receives `SIGURG`. Every row has the bytes and blocks that are still in use, then
+the calls that led to the allocation, from the innermost one outwards:
+
+```text
+memory holders: 391 KiB in use in 301 blocks at the end
+     293 KiB       300 blocks  accept (app.t4:10) < forget (app.t4:16) < main (app.t4:23)
+      98 KiB         1 block   main (app.t4:22)
+```
+
+The 16 largest places have a row of their own. If more memory was in use earlier, a second
+list shows its peak. A place whose bytes grow from one `SIGURG` to the next is a leak.
+
+- The list covers the heap (text, lists, records) and `lib.core.wire` buffers. It does not cover
+  islands, thread stacks, direct `mmap` calls or the memory of C libraries.
+- The calls stop after 12 levels, marked with `...`.
+- A forked child writes the list with one of its next allocations after the signal.
+- A program that a signal ends, or that calls `exit` of the C library, writes no final list.
+- The flag works for native Linux x64 executables, also with `-l` libraries. The program runs
+  slower with it. Other builds contain nothing of this.
+
 ## Plan250 CLI Evidence
 
 The Wave-A docs closure cites:

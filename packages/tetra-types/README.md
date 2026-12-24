@@ -71,11 +71,8 @@ the listed library, and run it in an empty directory.
 
 | Driver | Compared with | Link | Default |
 |---|---|---|---|
-| `decimal_postgres.t4` | PostgreSQL `numeric` | `-l ssl -l crypto` | 100000 operations |
 | `zone_glibc.t4` | glibc for every zone of `/usr/share/zoneinfo` | | 200 instants a zone |
 | `codecs.t4` | Round trips; `inet_pton` and the libcurl URL parser | `-l curl` | 200000 per codec |
 | `regex_pcre2.t4` | PCRE2 on the shared syntax; hostile patterns | `-l pcre2-8` | 100000 patterns |
 
-`fuzz.t4` and `faults.t4` of tetra-auth also cover this package. `decimal_postgres.t4` starts its
-own server from `/usr/bin` in the current directory.
 `gaps` holds minimal programs for compiler limits that shaped this code.

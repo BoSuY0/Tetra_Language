@@ -1,26 +1,20 @@
 module main
 
 func encoding_trial(mode: Int, src: borrow wire.Buffer, n: Int) -> Int
-uses io, mem, alloc:
+uses alloc, io, mem:
     if mode == TOON:
         return toon_trial(src, n)
     if mode == ORDERED:
         return ordered_trial(src, n)
     if mode == STRICT || mode == JSON_SCAN:
         return strict_trial(mode, src, n)
-    if mode == PG_FRAME:
-        return postgres_trial(src, n)
     if mode == HTTP:
         return http_trial(src, n)
     var out = wire.allocate(6 * n + 16)
     defer:
         wire.close(out)
     require(n <= view.LIMIT && wire.put_byte(out, 0, 37u8), "encoding workspace")
-    if mode == HTML:
-        let end = render.escaped(out, 1, src, n)
-        require(end > 0 && wire.byte_at(out, 0) == 37, "HTML append failed")
-        bin.append(wire.view(out, 1, end - 1))
-    else if mode == JSON_STRING:
+    if mode == JSON_STRING:
         let length = codec.write_repaired_string(wire.view(src, 0, n), out, 1)
         require(length >= 2 && wire.byte_at(out, 0) == 37, "JSON append failed")
         bin.append(wire.view(out, 1, length))
@@ -50,34 +44,9 @@ uses io:
     return require(n == want.len && files.equal(wire.view(first, 0, n), want),
         "rendered payload differs")
 
-func check_html() -> Int
-uses io:
-    let text = "'<>\"&"
-    require(wire.put_text(second, 3, text), "cannot set HTML input")
-    check_rendered(render.html_text(first, 0, second, 3, text.len),
-        "&#39;&lt;&gt;&quot;&amp;")
-    var list = fortunes.open()
-    defer:
-        fortunes.close(list)
-    require(fortunes.add(list, 7, "Zulu") &&
-        fortunes.add(list, 11, "<script>alert(\"x\");</script>") &&
-        fortunes.add(list, 5, "Alpha & Beta"), "cannot create fortune list")
-    let n = fortunes.template(list, first)
-    require(n > 0, "cannot render fortunes")
-    return require(files.equal(digest.hex(wire.view(first, 0, n)),
-        "4b247bfed76461e40046a3a7524d105fb6bd6fa9b302de72e940349733b799eb"),
-        "wrong fortune sort order, markup or escaping")
-
 func check_payloads() -> Int
 uses io:
     check_rendered(render.message(first, second), "{\"message\":\"Hello, World!\"}")
-    check_rendered(render.world(first, 0, 3217, 2149), "{\"id\":3217,\"randomNumber\":2149}")
-    var at = render.append(first, 0, "[")
-    at = render.world(first, at, 1, 42)
-    at = render.append(first, at, ",")
-    at = render.world(first, at, 2, 84)
-    check_rendered(render.append(first, at, "]"),
-        "[{\"id\":1,\"randomNumber\":42},{\"id\":2,\"randomNumber\":84}]")
     var small = wire.allocate(8)
     defer:
         wire.close(small)
@@ -149,12 +118,8 @@ uses io:
 
 func encoding_checks() -> Int
 uses io:
-    if encoding == PG_FRAME:
-        return check_postgres()
     if encoding == HTTP:
         return check_requests()
-    if encoding == HTML:
-        return check_html()
     if encoding == JSON_STRING:
         return check_payloads()
     return check_views()

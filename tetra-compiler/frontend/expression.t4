@@ -148,7 +148,12 @@ uses io:
         ir.emit(ir.ROW_BASE, id, direct)
         return sym.typ(id)
     if kind == 1:
-        if sym.typ(id) == 3:
+        if id == catalog.pool():
+            if address == 0:
+                sym.bind(id, sym.place_snapshot(16) + 1)
+            // The mark says that every thread may reach this storage.
+            ir.emit(ir.ARRAY, sym.value(id) - 1, 1)
+        else if sym.typ(id) == 3:
             ir.emit(ir.TEXT, address, 0)
         else if sym.callable(sym.typ(id)):
             if address == 0:
@@ -1079,6 +1084,11 @@ uses io:
         ir.emit(ir.DYNAMIC, id, i)
     else if i == 4 && catalog.native_blocks(id):
         ir.emit(ir.X86_TEMPLATE, ir.DIGEST_BLOCKS_TEMPLATE, -3)
+    else if host.memory_holders() && lex.eq(sym.token(id), "note") &&
+       catalog.imported(sym.owner(id), "lib.core.wire"):
+        // The list of memory holders follows the frames from here to the caller.
+        ir.emit(ir.REF, 0, 0)
+        ir.emit(ir.CALL, actors.routine(catalog.telemetry_unit(), "note"), 3)
     else:
         ir.emit(ir.CALL, id, i)
     if sym.view_result(id):

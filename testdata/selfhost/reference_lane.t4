@@ -1,5 +1,5 @@
 // Replay every fourth chunk of the reference books in bounded processes.
-// Usage: reference_lane COMPILER PRIVATE_DIR WORKER INDEX LANE
+// Usage: reference_lane COMPILER PRIVATE_DIR WORKER INDEX LANE DISK_DIR
 module reference_lane
 
 import backend_tool as t
@@ -25,6 +25,31 @@ var tests: Int
 var checks: Int
 var failed: Int
 
+// This test reads a directory in the order in which it made the entries. A tmpfs lists the
+// newest entry first, so its chunk runs in a directory on a disk.
+const ORDERED: String = "\n:TestNativeCommandLineTools\n"
+
+// The number of the ordered test in its book, or -1.
+func ordered(book: Int) -> Int
+uses io:
+    var text = w.allocate(8388608)
+    defer:
+        w.close(text)
+    let size = files.read(-100, s.text(book), text)
+    t.require(size > 0, "cannot read the reference book")
+    var number = 0
+    var at = 0
+    while at < size:
+        if w.byte_at(text, at) == 58:
+            if at > 0 && at + ORDERED.len <= size &&
+               files.equal(w.view(text, at - 1, ORDERED.len), ORDERED):
+                return number
+            number += 1
+        while at < size && w.byte_at(text, at) != 10:
+            at += 1
+        at += 1
+    return -1
+
 func counted(report: Int, label: borrow String) -> Int
 uses io:
     let from = ops.find(report, s.literal(label), 0)
@@ -33,9 +58,9 @@ uses io:
     let start = from + label.len
     return rec.decimal(ops.cut(report, start, ops.find(report, s.literal("\n"), start)))
 
-func chunk(book: Int, first: Int, count: Int) -> Int
+func chunk(book: Int, first: Int, count: Int, home: Int) -> Int
 uses io, link:
-    let folder = paths.join(t.root(), s.join(s.literal("chunk"), "", t.numeric(turn)))
+    let folder = paths.join(home, s.join(s.literal("chunk"), "", t.numeric(turn)))
     files.close(paths.directories(folder, true))
     var cmd = t.command(t.parameter(2))
     defer:
@@ -66,7 +91,7 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    t.open("lane", 5)
+    t.open("lane", 6)
     defer:
         t.close()
     data = w.allocate(65536)
@@ -81,13 +106,17 @@ uses io, link:
         let total = rec.decimal(rec.take(35))
         rec.take(33)
         rec.take(61)
+        let special = ordered(book)
         var first = 0
         while first < total:
             var size = CHUNK
             if size > total - first:
                 size = total - first
             if turn % LANES == lane:
-                chunk(book, first, size)
+                var place = t.root()
+                if special >= first && special < first + size:
+                    place = t.parameter(5)
+                chunk(book, first, size, place)
             turn += 1
             first += size
     t.log("lane tests", tests)

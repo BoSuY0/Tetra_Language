@@ -21,7 +21,7 @@ uses io:
     let base = core.heap_syscall(9, 0, bytes, 3, 34, -1, 0)
     if base <= 0i64:
         return 0usize
-    core.heap_event(5, bytes)
+    core.heap_event(5, bytes, base as usize)
     return base as usize
 
 func aligned(bytes: usize) -> usize:
@@ -35,7 +35,7 @@ uses io:
     if size > SPAN / 2usize:
         let page = mapping(size)
         if page != 0usize:
-            core.heap_event(1, bytes)
+            core.heap_event(1, bytes, page)
         return page
     if remaining < size:
         cursor = mapping(SPAN)
@@ -45,7 +45,7 @@ uses io:
     let result = cursor
     cursor += size
     remaining -= size
-    core.heap_event(1, bytes)
+    core.heap_event(1, bytes, result)
     return result
 
 // The caller keeps the previous head in its own frame, below the operand
@@ -66,7 +66,7 @@ uses io, mem:
                 prior.offset(2isize).write(used + size)
                 let charged = prior.offset(3isize)
                 charged.write(charged.read() + bytes)
-                core.heap_event(2, bytes)
+                core.heap_event(2, bytes, scratch)
                 return scratch + used
         var extent = size + HEADER
         if extent < SPAN:
@@ -80,7 +80,7 @@ uses io, mem:
         block.offset(2isize).write(size + HEADER)
         block.offset(3isize).write(bytes)
         scratch = base
-        core.heap_event(2, bytes)
+        core.heap_event(2, bytes, base)
         return base + HEADER
 
 pub func reset(previous: usize) -> Int
@@ -94,8 +94,8 @@ uses io, mem:
             let charged = block.offset(3isize).read()
             if core.heap_syscall(11, base, extent) != 0i64:
                 return 0
-            core.heap_event(3, charged)
-            core.heap_event(6, extent)
+            core.heap_event(3, charged, base)
+            core.heap_event(6, extent, base)
     scratch = previous
     return 1
 

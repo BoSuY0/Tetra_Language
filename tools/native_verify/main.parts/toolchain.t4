@@ -40,6 +40,11 @@ uses io:
                 bundled[row] = 1
     return 0
 
+func part_of_compiler(i: Int) -> Bool
+uses io:
+    return bundled[i] != 0 || starts(item_path[i], "tetra-compiler/") &&
+        !ends(item_path[i], ".md") || starts(item_path[i], "lib/")
+
 func source_digests() -> Int
 uses io:
     mark_assets("tetra-compiler/runtime/library.index")
@@ -48,8 +53,7 @@ uses io:
     var at = bin.pos()
     for k in 0..<item_count:
         let i = order[k]
-        if bundled[i] != 0 || starts(item_path[i], "tetra-compiler/") &&
-           !ends(item_path[i], ".md") || starts(item_path[i], "lib/"):
+        if part_of_compiler(i):
             s.emit(item_path[i])
             tab()
             s.emit(item_hash[i])
@@ -108,7 +112,7 @@ uses io:
     option("-dc")
     arg(cat(asset, ".gz"))
     env("PATH", lit("/usr/bin:/bin"))
-    let pid = start(base, lit("/dev/null"), temporary, cat(slot, "/seed.err"))
+    let pid = start(base, lit("/dev/null"), temporary, cat(scratch, "/seed.err"))
     if finish(pid, 60000, 0) != 0 || measured(-100, temporary) != raw:
         broken("the seed does not match its checksum", 0)
     change_mode(temporary, 448)
@@ -116,7 +120,8 @@ uses io:
     return seed
 
 // Seed -> stage 1 -> bundled stage 2, as scripts/dev/selfhost.sh builds ./tetra.
-// Equal sources give the finished compiler from an earlier run.
+// Equal sources give the finished compiler from an earlier run. The stages are built in
+// memory. The compiler of a mutation trial stays there, because no later run needs it.
 func prepare_compiler() -> Bool
 uses io:
     let dir = s.join(root, "/cc/", short_hash(compiler_key, 24))
@@ -128,11 +133,12 @@ uses io:
             return true
         remove_tree(-100, dir, 0)
     unpack_seed()
-    files.close(folder(dir))
-    let owner = decimal(linux.syscall0(39u64))
-    let stage1 = s.join(cat(dir, "/stage1."), "", owner)
-    let stage2 = s.join(cat(dir, "/stage2."), "", owner)
-    let log = s.join(cat(dir, "/log."), "", owner)
+    let place = cat(scratch, "/cc")
+    remove_tree(-100, place, 0)
+    files.close(folder(place))
+    let stage1 = cat(place, "/stage1")
+    let stage2 = cat(place, "/stage2")
+    let log = cat(place, "/log")
     let source = lit("tetra-compiler")
     compile(seed, stage1, source)
     option("--memory-runtime-v2")
@@ -147,12 +153,25 @@ uses io:
         return false
     compiler_hash = measured(-100, stage2)
     change_mode(stage2, 365)
-    rename_to(stage2, compiler)
     unlink_at(-100, stage1, false)
-    unlink_at(-100, log, false)
-    unlink_at(-100, cat(log, ".err"), false)
+    if options.trial && in_memory(scratch):
+        compiler = stage2
+        return true
+    // The checksum names a complete file, so neither needs to wait for the disk.
+    files.close(folder(dir))
+    keep_file(stage2, compiler, 365)
+    unlink_at(-100, stage2, false)
     publish(mark, s.text(compiler_hash))
     return true
+
+// Copy a finished file into the store. Readers see it complete or not at all.
+func keep_file(from: Int, to: Int, mode: Int) -> Int
+uses io:
+    let temporary = scratch_name(to)
+    if !clone_file(-100, from, -100, temporary, mode) || !change_mode(temporary, mode) ||
+       !rename_to(temporary, to):
+        broken("cannot store the copy of", from)
+    return to
 
 // The same compiler with symbols, for coverage.
 func debug_compiler() -> Int
@@ -166,7 +185,7 @@ uses io:
     compile(plain, temporary, lit("tetra-compiler"))
     // It reads its libraries from the checkout: -g excludes a bundle.
     option("-g")
-    build_failure = cat(slot, "/debug.log")
+    build_failure = cat(scratch, "/debug.log")
     if !build_step(base, build_failure):
         show_tail(cat(build_failure, ".err"))
         return broken("the compiler does not build with symbols", 0)
@@ -196,14 +215,18 @@ uses io:
     s.emit(level)
     let key = hash(bin.tail(at))
     bin.rewind(at)
-    let dir = cat(slot, "/bin")
-    let out = s.join(dir, "/", short_hash(key, 32))
-    if exists(out):
+    // All checkouts share the programs. The checksum shows a file that a crash cut off.
+    let out = s.join(cat(root, "/bin"), "/", short_hash(key, 32))
+    let mark = cat(out, ".sha256")
+    if exists(out) && exists(mark) && measured(-100, out) == paths.read(mark):
         return out
-    files.close(folder(dir))
-    let owner = decimal(linux.syscall0(39u64))
-    let temporary = s.join(out, ".", owner)
-    let log = s.join(out, ".log.", owner)
+    files.close(folder(cat(root, "/bin")))
+    var place = cat(slot, "/build")
+    if claim_dir != 0:
+        place = cat(claim_dir, "/build")
+    files.close(folder(place))
+    let temporary = s.join(place, "/", decimal(linux.syscall0(39u64)))
+    let log = cat(temporary, ".log")
     compile(compiler, temporary, source)
     arg(level)
     if covering:
@@ -220,7 +243,9 @@ uses io:
     if !build_step(base, log):
         build_failure = log
         return 0
-    rename_to(temporary, out)
+    keep_file(temporary, out, 493)
+    publish(mark, s.text(measured(-100, temporary)))
+    unlink_at(-100, temporary, false)
     unlink_at(-100, log, false)
     unlink_at(-100, cat(log, ".err"), false)
     return out

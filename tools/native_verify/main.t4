@@ -79,7 +79,7 @@ uses io, link:
     if host.argument(action, "run"):
         return run_command(false)
     if host.argument(action, "full"):
-        if !options.approved:
+        if !options.approved && !options.plan_only:
             return refuse("a complete run needs the owner's permission: full --approved", 0)
         return run_command(true)
     if host.argument(action, "history"):

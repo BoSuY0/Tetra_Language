@@ -1,0 +1,186 @@
+# Secret values and consent: a linked broker gives a program one grant, the compiler keeps
+# secrets inside of guarded functions, and damaged brokers are refused.
+( issuer COMPILER
+p __rt/consent_issuer.t4 @/testdata/selfhost/__rt/consent_issuer.t4
+$ {COMPILER} build --target linux-x64 --emit tobj -o issuer.tobj __rt/consent_issuer.t4
+$ {broker} seal issuer.tobj approved.tobj
+~ __rt/consent_issuer.t4|        return 0\n|        return 0x5201\n
+$ {COMPILER} build --target linux-x64 --emit tobj -o issuer-denied.tobj __rt/consent_issuer.t4
+$ {broker} seal issuer-denied.tobj denied.tobj
+)
+( refused_run MESSAGE
+? 1
+! {MESSAGE}
+^ ^$
+)
+= a grant of the broker shows the values once
+p main.t4 @/examples/cli/privacy/main.t4
+$ tetra check main.t4
+" Checked: main.t4\n
+$ tetra run main.t4
+. refused_run broker
+p repeated.t4 main.t4
+~ repeated.t4|    return review(token)|    review(token)\n    \
+  let again = core.consent_token()\n    \
+  return review(again)
+# The issuer comes from both compilers.
+% MAKER {seed} tetra
+. issuer {MAKER}
+% LEVEL -O0 -O3
+$ tetra build {LEVEL} --runtime-object approved.tobj main.t4 -o review
+" Built: review\n
+$ review
+" approvedgreenOK
+_ ^$
+$ tetra run {LEVEL} --runtime-object=denied.tobj main.t4
+? 70
+^ ^$
+%
+$ tetra run --runtime-object approved.tobj main.t4
+" approvedgreenOK
+$ tetra run --runtime-object approved.tobj repeated.t4
+? 70
+" approvedgreenOK
+%
+# A program cannot bring its own gate.
+p __rt/privacy_token.tetra @/runtime/selfhost/privacy_token_linux_x64.tetra
+$ tetra build --emit tobj -o private.tobj __rt/privacy_token.tetra
+. refused_run reserved privacy gate symbol
+x private.tobj
+= the guard asks for consent before the function starts
+. issuer tetra
+: disposal.t4
++ func dispose(token: consent.token, value: consume island) -> Int
++ uses privacy
++ privacy
++ consent(token):
++     drop(value)
++     return 0
++
++ func main() -> Int
++ uses alloc, islands, mem, privacy
++ privacy:
++     unsafe:
++         let token = core.consent_token()
++         let value = core.island_new(64)
++         return dispose(token, value)
+# Reading a secret does not make it public, but it needs consent too.
+: legacy.t4
++ func reveal(token: consent.token, value: secret.i32) -> Int
++ uses alloc, io, mem, privacy
++ privacy
++ consent(token):
++     let raw: Int = core.secret_unseal_i32(value, token)
++     return raw
++
++ func main() -> Int
++ uses alloc, io, mem, privacy
++ privacy:
++     let token = core.consent_token()
++     let wrapped = core.secret_seal_i32(7, token)
++     return reveal(token, wrapped)
+( run LEVEL SOURCE STATUS BROKER
+$ tetra run {LEVEL} --runtime-object {BROKER} {SOURCE}
+? {STATUS}
+^ ^$
+)
+% LEVEL -O0 -O3
+$ tetra run {LEVEL} disposal.t4
+. refused_run broker
+. run {LEVEL} disposal.t4 0 approved.tobj
+. run {LEVEL} disposal.t4 70 denied.tobj
+. run {LEVEL} legacy.t4 7 approved.tobj
+. run {LEVEL} legacy.t4 70 denied.tobj
+%
+= secrets stay inside of a guarded function that nobody calls
+. issuer tetra
+( body TEXT
+: legacy.t4
++ var leaked: Int = 0
++
++ func stash(x: Int) -> Int:
++     leaked = x
++     return 0
++
++ func apply(cb: fn(Int) -> Int, x: Int) -> Int:
++     return cb(x)
++
++ func choose(x: Int, y: Int) -> Int:
++     return y
++
++ func reveal(token: consent.token, value: secret.i32) -> Int
++ uses alloc, io, mem, privacy
++ privacy
++ consent(token):
++     let raw: Int = core.secret_unseal_i32(value, token)
+\     {TEXT}\n
++     return 0
++
++ func main() -> Int:
++     return 0
+)
+( leaks TEXT
+. body {TEXT}
+$ tetra check legacy.t4
+. refused_run secret-tainted
+$ tetra build -O3 legacy.t4 --runtime-object approved.tobj -o bad
+. refused_run secret-tainted
+x bad
+)
+( keeps TEXT
+. body {TEXT}
+$ tetra check legacy.t4
+" Checked: legacy.t4\n
+)
+. leaks leaked = raw
+. leaks stash(raw)
+. leaks apply(stash, raw)
+. leaks leaked = choose(0, raw)
+. leaks if raw == 1:\n        leaked = 42\n    else:\n        leaked = 7
+. leaks if raw == 0:\n        print("zero")
+. leaks defer:\n        leaked = raw
+. leaks let n = match raw:\n    case 7 | 8:\n        1\n    case _:\n        0\n    leaked = n
+. leaks let n = match leaked:\n    case 7 if raw == 1:\n        1\n    case _:\n        0\n    \
+  leaked = n
+. leaks var n = 0\n    while n == 0:\n        leaked = n\n        n = raw
+. leaks var b = core.make_u8(2)\n    b[0] = raw\n    b[1] = 10\n    print(b)
+. leaks var b = core.make_u8(2)\n    b[0] += raw\n    print(b)
+. keeps leaked = declassify(value, token)
+. keeps leaked = choose(raw, 0)
+. keeps var n = raw\n    if leaked == 1:\n        n = 7\n    else:\n        n = 8\n    leaked = n
+. keeps if raw == 7:\n        let result = choose(1, 2)\n    leaked = 3
+= damaged brokers and programs without a valid consent
+. issuer tetra
+$ {broker} aliases approved.tobj
+" aliases\n
+( refused BROKER
+$ tetra run --runtime-object {BROKER} @/examples/cli/privacy/main.t4
+? 1
+^ ^$
+)
+. refused issuer.tobj
+% CHANGE short long digest section signature target
+$ {broker} {CHANGE} approved.tobj bad.tobj
+. refused bad.tobj
+%
+( edited CHANGE
+p main.t4 @/examples/cli/privacy/main.t4
+~ main.t4|{CHANGE}
+$ tetra check main.t4
+? 1
+^ ^$
+)
+. edited print(declassify(label, token))|print(label)
+! declassify
+. edited drop(account)|let duplicate = account
+! declassify
+. edited let label:|var label:
+! immutable
+. edited drop(label)|drop(label)\n    drop(label)
+! move
+. edited declassify(label, token)|declassify(label, core.consent_token())
+! consent
+. edited return review(token)|review(token)\n    return review(token)
+! move
+. edited privacy\nconsent(token)|consent(token)
+! privacy

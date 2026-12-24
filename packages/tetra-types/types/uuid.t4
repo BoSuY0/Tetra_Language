@@ -1,13 +1,14 @@
-// UUID versions 4 and 7 (RFC 9562), on the codec PostgreSQL parameters already use.
+// UUID versions 4 and 7 (RFC 9562).
 module types.uuid
 
-import lib.core.postgres.value as value
-import lib.core.service.fault as fault
+import lib.core.crypto.random as os_random
 import lib.core.wire as wire
 import types.reject as reject
 import types.time as time
 
-pub typealias Uuid = value.Uuid
+pub struct Uuid:
+    pub high: u64
+    pub low: u64
 
 // One owner per generator. It orders IDs of the same millisecond, which plain v7 does not.
 pub struct Generator:
@@ -20,17 +21,44 @@ typealias Reason = reject.Reason
 pub const TEXT_BYTES: Int = 36
 pub const BYTES: Int = 16
 
+func dash(i: Int) -> Bool:
+    return i == 8 || i == 13 || i == 18 || i == 23
+
+func digit(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    let lower = c | 32
+    if lower >= 97 && lower <= 102:
+        return lower - 87
+    return -1
+
 // Accept the 36-character form of version 4 or 7 in either case. Refuse braces and URNs.
 pub func parse(text: wire.View) -> Uuid throws Error:
-    let id = catch value.uuid(text):
-        case fault.Fault.failed(issue):
-            Uuid(high: 0u64, low: 0u64)
-    if value.version(id) == 0:
+    if text.len != TEXT_BYTES:
+        throw reject.of(Reason.malformed)
+    var id = Uuid(high: 0u64, low: 0u64)
+    for i in 0..<TEXT_BYTES:
+        let c = wire.view_byte(text, i)
+        if dash(i):
+            if c != 45:
+                throw reject.of(Reason.malformed)
+        else:
+            let n = digit(c)
+            if n < 0:
+                throw reject.of(Reason.malformed)
+            if i < 18:
+                id.high = id.high << 4 | n as u64
+            else:
+                id.low = id.low << 4 | n as u64
+    if version(id) != 4 && version(id) != 7:
         throw reject.of(Reason.malformed)
     return id
 
+// 0 for another variant than the one of RFC 9562.
 pub func version(id: Uuid) -> Int:
-    return value.version(id)
+    if id.low >> 62 != 2u64:
+        return 0
+    return (id.high >> 12 & 15u64) as Int
 
 // Write lower-case text and return the end offset.
 pub func write(out: inout wire.Buffer, at: Int, id: Uuid) -> Int throws Error:
@@ -39,8 +67,8 @@ pub func write(out: inout wire.Buffer, at: Int, id: Uuid) -> Int throws Error:
     if version(id) != 4 && version(id) != 7:
         throw reject.of(Reason.malformed)
     var bits = id.high
-    for i in 0..<36:
-        if i == 8 || i == 13 || i == 18 || i == 23:
+    for i in 0..<TEXT_BYTES:
+        if dash(i):
             wire.put_byte(out, at + i, 45u8)
         else:
             if i == 19:
@@ -73,18 +101,26 @@ pub func read_bytes(data: borrow wire.Buffer, at: Int) -> Uuid throws Error:
         throw reject.of(Reason.malformed)
     return id
 
+// Fresh entropy for every ID. Version 7 keeps the time in the upper 48 bits.
 func generate(kind: Int, millis: i64) -> Uuid throws Error
 uses io:
-    var scratch = wire.allocate(16)
-    defer:
-        wire.clear(scratch, 0, 16)
-        wire.close(scratch)
-    let id = catch value.generate(scratch, kind, millis):
-        case fault.Fault.failed(issue):
-            Uuid(high: 0u64, low: 0u64)
-    if version(id) != kind:
+    if millis < 0i64 || millis >= 281474976710656i64:
         throw reject.of(Reason.unavailable)
-    return id
+    var scratch = wire.allocate(BYTES)
+    defer:
+        wire.clear(scratch, 0, BYTES)
+        wire.close(scratch)
+    if !wire.fits(scratch, 0, BYTES):
+        throw reject.of(Reason.unavailable)
+    if os_random.fill_raw(wire.write_ptr(scratch, 0, BYTES), BYTES) != BYTES:
+        throw reject.of(Reason.unavailable)
+    var high = wire.u32be_at(scratch, 0) as u64 << 32 | wire.u32be_at(scratch, 4) as u64
+    var low = wire.u32be_at(scratch, 8) as u64 << 32 | wire.u32be_at(scratch, 12) as u64
+    if kind == 7:
+        high = millis as u64 << 16 | (high & 4095u64)
+    high = high & 0xffffffffffff0fffu64 | kind as u64 << 12
+    low = low & 0x3fffffffffffffffu64 | 0x8000000000000000u64
+    return Uuid(high: high, low: low)
 
 // 122 random bits from the operating system.
 pub func random() -> Uuid throws Error

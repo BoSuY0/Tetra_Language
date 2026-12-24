@@ -3,8 +3,8 @@
 // Runtime boundary: request-line classification and response serialization
 // only. This module does not open sockets, accept clients, parse full HTTP
 // messages, schedule event loops, or talk to PostgreSQL. Transport runtime
-// work belongs in `lib.core.net`; database runtime work belongs in
-// `lib.core.postgres`.
+// work belongs in `lib.core.net`; database clients are separate
+// packages.
 // ```tetra doctest
 // func http_doctest() -> Int
 // uses alloc, mem:

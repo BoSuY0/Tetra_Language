@@ -25,6 +25,10 @@ struct Options:
     plan_only: Bool
     retain_pass: Bool
     drop_pass: Bool
+    // The compiler of this image is needed once.
+    trial: Bool
+    // A pass on this image proves nothing for later runs.
+    fault: Bool
     untraced: Bool
     graph: Bool
     mutate: Bool
@@ -119,6 +123,8 @@ var fresh_cost: [8192]Int
 // An unknown test counts as thirty seconds, or its time limit if that is shorter.
 func estimate(row: Int) -> Int
 uses io:
+    if has_field(row, "forbidden"):
+        return 0
     let known = cost_of[names[row]]
     if known > 0:
         return known - 1
@@ -171,34 +177,110 @@ uses io:
             chosen[row] = 0u8
             used_cpu = 0
             used_memory = 0
-            let at = bin.pos()
-            result(SKIPPED, row, 0, known)
-            bin.rewind(bin.pos() - 1)
-            bin.raw("\t-1\n")
-            append_result(at)
+            job_number = -1
+            hold_result(SKIPPED, names[row], 0, known, 0)
             tally[SKIPPED] += 1
             settled[row] = 1u8
-            show_result(SKIPPED, names[row], 0, known)
+    flush_results()
     return skipped
 
-// Rows are on disk before anybody sees them.
-func append_result(at: Int) -> Int
-uses io:
-    stream.send(results_file, bin.tail(at))
-    linux.syscall1(75u64, results_file as u64)
-    return bin.rewind(at)
+// Finished tests that wait for their common write. Each write costs the disk about
+// 90 KB, whatever its size, so tests that end within one second share it.
+var held_count: Int
+var held_since: i64
+var held_failure: Bool
+var held_text: [8192]Int
+var held_code: [8192]Int
+var held_name: [8192]Int
+var held_ms: [8192]Int
+var held_why: [8192]Int
+var held_job: [8192]Int
+var held_standing: [8192]Int
+var held_disk: [8192]i64
 
-func makespan() -> Int:
+func hold_result(code: Int, name: Int, ms: Int, why: Int, standing0: Int) -> Int
+uses io:
+    let n = held_count
+    let at = bin.pos()
+    result_row(code, name, ms, why)
+    held_text[n] = s.capture(at)
+    held_code[n] = code
+    held_name[n] = name
+    held_ms[n] = ms
+    held_why[n] = why
+    held_job[n] = job_number
+    held_standing[n] = standing0
+    held_disk[n] = used_disk
+    if n == 0:
+        held_since = clock.now()
+        held_failure = false
+    held_failure = held_failure || code == FAILED
+    held_count = n + 1
+    if held_count == 8192:
+        flush_results()
+    return n
+
+// Rows are on disk before anybody sees them.
+func flush_results() -> Int
+uses io:
+    if held_count == 0:
+        return 0
+    let at = bin.pos()
+    for i in 0..<held_count:
+        s.emit(held_text[i])
+    let written = stream.send(results_file, bin.tail(at))
+    if !written || linux.syscall1(75u64, results_file as u64) != 0i64:
+        broken("cannot write the results of", run_name)
+    bin.rewind(at)
+    let count = held_count
+    held_count = 0
+    for i0 in 0..<count:
+        used_disk = held_disk[i0]
+        show_result(held_code[i0], held_name[i0], held_ms[i0], held_why[i0])
+        if held_code[i0] == FAILED && !options.jsonl:
+            explain_failure(held_standing[i0], held_job[i0])
+    return count
+
+func explain_failure(standing0: Int, job: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("  | ")
+    s.emit(standing0)
+    bin.byte0(10)
+    flush(1, mark)
+    if job >= 0 && !first_failure:
+        first_failure = true
+        show_log(run_dir, job)
+    return job
+
+func results_due() -> Bool
+uses io:
+    return held_count != 0 && (held_failure || busy() == 0 ||
+        clock.now() - held_since > 1000000000i64)
+
+func makespan() -> Int
+uses io:
     var sum = 0i64
+    var alone = 0
     var longest = 0
     for i in 0..<jobs:
+        let row = plan[job_from[i]]
+        if has_field(row, "exclusive"):
+            alone += job_cost[i]
+            continue
         sum += job_cost[i] as i64
-        if job_cost[i] > longest:
-            longest = job_cost[i]
-    let spread = (sum / options.jobs as i64) as Int
-    if spread > longest:
-        return spread
-    return longest
+        let shared = field(row, "uses")
+        var chain = job_cost[i]
+        if shared != 0:
+            // Tests that hold the same resource run one after another.
+            chain += chain_of[shared]
+            chain_of[shared] = chain
+        longest = most(longest, chain)
+    for i in 0..<jobs:
+        chain_of[field(plan[job_from[i]], "uses")] = 0
+    return alone + most(longest, (sum / options.jobs as i64) as Int)
+
+var chain_of: [1048577]Int
 
 func check_budget() -> Int
 uses io:
@@ -259,6 +341,8 @@ uses io:
     bin.raw(verdict_name(code))
     bin.raw("\",\"ms\":")
     bin.number(ms)
+    bin.raw(",\"written_kib\":")
+    s.emit(decimal(used_disk))
     bin.raw(",\"reason\":")
     json_text(why)
     bin.raw("}\n")
@@ -362,15 +446,25 @@ uses io:
         used_cpu = parsed(column(line, i)) as Int
         used_memory = parsed(column(line, i)) as Int
         used_swap = parsed(column(line, i)) as Int
-        input_key = s.intern(paths.slice(line, i, line.len))
+        input_key = s.intern(column(line, i))
+        column(line, i)
+        used_disk = signed(column(line, i))
+        held_most = signed(column(line, i)) as Int
+        used_copies = signed(column(line, i))
+        run_copies += used_copies
+        left_memory = left_memory || held_most < 0
         let row = plan[index]
         if name != names[row]:
             break
         let code = verdict_code(tag)
         finish_test(index, code, ms, why, job)
-        if code == PASSED:
+        // A failure may end early, so it only raises the estimate.
+        if code == PASSED || code == FAILED && ms > estimate(row):
             fresh_cost[row] = ms + 1
         index += 1
+    used_disk = 0i64
+    held_most = 0
+    used_copies = 0i64
     while index < job_to[job]:
         finish_test(index, INCOMPLETE, 0, lit("the worker ended without a result"), job)
         index += 1
@@ -396,24 +490,9 @@ uses io:
     if code == FAILED:
         // Compare with earlier runs before this result joins them.
         classify(names[row], input_key)
-    let at = bin.pos()
-    result(code, row, ms, why)
-    bin.rewind(bin.pos() - 1)
-    tab()
-    bin.number(job)
-    bin.byte0(10)
-    append_result(at)
-    show_result(code, names[row], ms, why)
+    job_number = job
+    hold_result(code, names[row], ms, why, standing)
     if code == FAILED:
-        if !options.jsonl:
-            let mark = bin.pos()
-            bin.raw("  | ")
-            s.emit(standing)
-            bin.byte0(10)
-            flush(1, mark)
-        if job >= 0 && !first_failure && !options.jsonl:
-            first_failure = true
-            show_log(run_dir, job)
         if options.fail_fast:
             stopping = FAILED
     return code
@@ -465,11 +544,12 @@ uses io, link:
                 work_on(job, k)
             worker_pid[k] = pid
             worker_job[k] = job
-        if busy() == 0:
-            return stopping
-        if stopping != 0:
+        if busy() == 0 || stopping != 0:
+            flush_results()
             stop_children()
             return stopping
+        if results_due():
+            flush_results()
         wait_worker(signals)
     return 0
 
@@ -496,13 +576,17 @@ uses io:
         bin.raw(" s is used up; the remaining tests did not finish\n")
         flush(2, at)
         return -1
-    let bits = ready(guard, signals, -1, 1000)
+    var patience = 1000
+    if held_count != 0:
+        patience = 100
+    let bits = ready(guard, signals, -1, patience)
     var signal = 17
     while bits & 2 != 0 && signal == 17:
         signal = next_signal(signals)
     if bits & 1 != 0 || signal != 17 && signal != 0:
         // The front process or the user ended the run.
         stop_children()
+        flush_results()
         linux.syscall1(231u64, 2u64)
     return -1
 

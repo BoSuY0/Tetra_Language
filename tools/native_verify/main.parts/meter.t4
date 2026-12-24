@@ -7,10 +7,9 @@ var used_cpu: Int
 var used_memory: Int
 var used_swap: Int
 
-// The application slice of the user manager, if this process can create groups there.
-func open_group(number: Int) -> Int
+// The path of the group of one job in the application slice of the user manager, or zero.
+func group_path(number: Int) -> Int
 uses io:
-    test_group = 0
     let own = paths.bounded(lit("/proc/self/cgroup"), 4096)
     let v = s.text(own)
     let mark = find(v, w.text_view(".service/app.slice/"), 0)
@@ -18,11 +17,30 @@ uses io:
         return 0
     let slice = s.intern(paths.slice(v, 3, mark + 18))
     let name = s.join(s.join(lit("/tetra-verify-"), "", run_name), "-", decimal(number as i64))
-    let path = s.join(s.join(lit("/sys/fs/cgroup"), "", slice), "", name)
-    make_parents(-100, cat(path, "/"))
-    if exists(cat(path, "/cgroup.procs")):
-        test_group = path
+    return s.join(s.join(lit("/sys/fs/cgroup"), "", slice), "", name)
+
+func open_group(number: Int) -> Int
+uses io:
+    test_group = 0
+    let path = group_path(number)
+    if path != 0:
+        make_parents(-100, cat(path, "/"))
+        if exists(cat(path, "/cgroup.procs")):
+            test_group = path
     return test_group
+
+// Stop what a killed run left. The text comes from a file, so accept only names of the core.
+func end_group(path: Int) -> Int
+uses io:
+    if path == 0 || !starts(path, "/sys/fs/cgroup/") || !contains(path, "/tetra-verify-") ||
+       contains(path, "/../") || !exists(path):
+        return 0
+    write_control(cat(path, "/cgroup.kill"), "1")
+    var tries = 0
+    while !unlink_at(-100, path, true) && tries < 200:
+        pause_ms(5)
+        tries += 1
+    return tries
 
 func write_control(path: Int, text: borrow String) -> Bool
 uses io:
@@ -76,12 +94,21 @@ uses io:
 
 func available_mib() -> Int
 uses io:
-    let v = s.text(paths.bounded(lit("/proc/meminfo"), 65536))
+    var data = w.allocate(16384)
+    defer:
+        w.close(data)
+    let n = files.read(-100, w.text_view("/proc/meminfo"), data)
+    let v = w.view(data, 0, most(n, 0))
     let at = find(v, w.text_view("MemAvailable:"), 0)
     if at < 0:
         return 0
     var i = at + 13
-    return (parsed(s.text(word(v, i))) / 1024i64) as Int
+    while w.view_byte(v, i) == 32:
+        i += 1
+    var end = i
+    while end < v.len && w.view_byte(v, end) != 32:
+        end += 1
+    return (parsed(paths.slice(v, i, end)) / 1024i64) as Int
 
 func free_mib(path: Int) -> Int
 uses io:
@@ -92,11 +119,31 @@ uses io:
     // Block size and available blocks of struct statfs.
     return (totals[4] * totals[1] / 1048576i64) as Int
 
+// The smallest amount in MiB. A variable in whole GiB replaces the default.
+func floor_mib(name: borrow String, usual: Int) -> Int
+uses io:
+    let given = setting(name)
+    if given == 0:
+        return usual
+    return number_option(given, 0, 0, 65536) * 1024
+
 // Conditions that would turn every result into noise, each with its remedy.
 func preflight() -> Int
 uses io:
-    if free_mib(root) < 8192:
-        refuse("less than 8 GiB is free; free space on the file system of", root)
-    if available_mib() < 2048:
-        refuse("less than 2 GiB of memory is available; close other programs", 0)
+    if free_mib(root) < floor_mib("TETRA_VERIFY_FREE_DISK_GIB", 8192):
+        refuse("too little disk space is free; free some on the file system of", root)
+    if available_mib() < floor_mib("TETRA_VERIFY_FREE_MEMORY_GIB", 2048):
+        refuse("too little memory is available; close other programs", 0)
     return 0
+
+// Bytes that this process and its finished children handed to a disk, less than a block
+// each time rounded up. Files in memory do not count.
+func disk_bytes() -> i64
+uses io:
+    var sum = 0i64
+    unsafe:
+        for who in 0..<2:
+            // The caller itself, then all children that it reaped with their children.
+            linux.syscall2(98u64, (0i64 - who as i64) as u64, totals.ptr as u64)
+            sum += totals[12] * 512i64
+    return sum

@@ -56,6 +56,7 @@
 +
 + command version
 +     run {tetra} version
++     writes 1
 +     evidence v1
 : setup.sh
 + export PATH=/usr/bin HOME=$2
@@ -87,12 +88,14 @@ T 0 test(s) reach it directly
 . checkout
 : session
 + . ./setup.sh
-+ $verify mutate unit/suite.t4 small --max-mutants=20
-+ echo "status $?"
++ $verify mutate unit/suite.t4 small --max-mutants=20 | tee first
++ echo "status ${PIPESTATUS[0]}"
++ $verify mutate unit/suite.t4 small --max-mutants=20 | cmp - first && echo "the same again"
 $ /usr/bin/bash session {verify} {dir} @/.
 > noticed  unit/suite.t4
 > MISSED   unit/suite.t4
 > status 1
+> the same again
 = a passing run can try faults in its changed lines
 . checkout
 : session
@@ -108,6 +111,8 @@ $ /usr/bin/bash session {verify} {dir} @/.
 + $verify full --cold --approved --mutants --detection-matrix --max-mutants=1 \
 +     --new-test-budget=5s
 + $verify mutate unit/suite.t4 small version --max-mutants=9 --detection-matrix
++ echo "a new compiler does not count against the limit of a test"
++ $verify mutate tetra-compiler/driver/archive.t4 version --max-mutants=1
 + echo "done"
 $ /usr/bin/bash session {verify} {dir} @/.
 T ok      small
@@ -120,6 +125,8 @@ T new tests: 0, 0.00 s, within the limit of 5 s
 T noticed  unit/suite.t4:3 + => - small
 T missed by the named tests
 T no fault of its own: version
+T a new compiler does not count against the limit of a test
+T MISSED   tetra-compiler/driver/archive.t4
 - no fault of its own: small
 = a property run shrinks the first failing input
 . checkout

@@ -2,8 +2,9 @@
 // listener and services it while each real compiler process is running.
 module backend_packages
 
-import backend_tool as t
 import backend_process as service
+import backend_sample as sample
+import backend_tool as t
 import driver.content as content
 import driver.document as data
 import driver.httpd as http
@@ -41,23 +42,26 @@ uses io, link:
     let key = str.literal(name)
     let tag = str.literal(version)
     let path = paths.join(t.root(), str.join(key, "", tag))
-    let src = paths.child(t.repo(), "examples/services/integrations")
+    let src = sample.source()
     let real = paths.kind(paths.join(src, key)) == 4
-    var spec = paths.read(paths.child(src, "jobwire/Capsule.t4"))
+    var spec = paths.read(paths.child(src, "cursor/Capsule.t4"))
     let file = str.join(str.literal("src/"), name, str.literal(".t4"))
     var code = 0
     if real:
         let package_dir = paths.join(src, key)
         spec = paths.read(paths.child(package_dir, "Capsule.t4"))
+        // A published package names its dependencies without a local path.
+        if t.occurrences(spec, " \"../") != 0:
+            spec = t.replace(spec, " \"../cursor\"", 0)
         code = paths.read(paths.join(package_dir, file))
         // Only the disposable signed packages have this observable patch.
-        if str.is(key, "jobwire"):
+        if str.is(key, "cursor"):
             var body = "\npub func revision() -> Int:\n    return 10\n"
             if version == "1.0.1":
                 body = "\npub func revision() -> Int:\n    return 11\n"
             code = str.join(code, body, 0)
     else:
-        spec = t.replace(spec, "jobwire", key)
+        spec = t.replace(spec, "cursor", key)
         code = str.join(str.literal("module "), name,
             str.literal("\npub func number() -> Int:\n    return 1\n"))
     let label = str.join(str.literal("version \""), version, str.literal("\""))
@@ -185,7 +189,9 @@ uses io, link:
         return t.require(false, "unexpected package resolution")
     return 0
 
-func selected(first: borrow String, second: borrow String) -> Int
+// Check the locked wire version, and the policy version unless it is empty.
+// Return the digest of the last package.
+func selected(wire: borrow String, policy: borrow String) -> Int
 uses io:
     var lock = doc.parse(t.read("Client/Tetra.lock"))
     defer:
@@ -193,14 +199,15 @@ uses io:
     let packages = doc.array(lock, 0, "packages")
     let end = data.token(lock, packages).next
     var row = packages + 1
-    t.require(row < end && str.is(doc.field(lock, row, "version"), first), "first version")
-    let digest = doc.field(lock, row, "sha256")
-    if second.len > 0:
-        t.require(str.is(doc.field(lock, row, "id"), "tetra://libs/jobpolicy"), "policy missing")
+    t.require(row < end && str.is(doc.field(lock, row, "version"), wire) &&
+        str.is(doc.field(lock, row, "id"), "tetra://libs/cursor"), "wire version")
+    var digest = doc.field(lock, row, "sha256")
+    if policy.len > 0:
         row = data.token(lock, row).next
-        t.require(row < end && str.is(doc.field(lock, row, "version"), second), "wire version")
-    t.require(str.is(doc.field(lock, row, "id"), "tetra://libs/jobwire") &&
-        data.token(lock, row).next == end, "incorrect package selection")
+        t.require(row < end && str.is(doc.field(lock, row, "version"), policy) &&
+            str.is(doc.field(lock, row, "id"), "tetra://libs/policy"), "policy version")
+        digest = doc.field(lock, row, "sha256")
+    t.require(data.token(lock, row).next == end, "incorrect package selection")
     return digest
 
 func execute() -> Int
@@ -250,10 +257,10 @@ uses io, link:
 
 func resolve(listener: borrow net.TcpListener) -> Int
 uses io, link:
-    pack("jobwire", "1.0.0", "")
-    pack("jobwire", "2.0.0", "")
-    pack("jobpolicy", "1.0.0", "")
-    pack("incompatible", "1.0.0", "    dependency \"tetra://libs/jobwire\" \"^2.0.0\"\n")
+    pack("cursor", "1.0.0", "")
+    pack("cursor", "2.0.0", "")
+    pack("policy", "1.0.0", "")
+    pack("incompatible", "1.0.0", "    dependency \"tetra://libs/cursor\" \"^2.0.0\"\n")
     pack("nativeinput", "1.0.0", "    native:\n        libs \"ssl\" \"crypto\"\n")
     var cmd = t.command(t.cc())
     t.arg(cmd, "new")
@@ -262,9 +269,9 @@ uses io, link:
     t.path(cmd, client)
     t.run(cmd, 0)
     online(listener, "", "")
-    online(listener, "libs/jobwire", "")
+    online(listener, "libs/cursor", "")
     selected("2.0.0", "")
-    online(listener, "libs/jobpolicy@^1.0.0", "")
+    online(listener, "libs/policy@^1.0.0", "")
     let fixture = paths.child(t.repo(), "testdata/selfhost/package_client.t4")
     t.write("Client/src/main.t4", paths.read(fixture))
     selected("1.0.0", "1.0.0")
@@ -273,9 +280,9 @@ uses io, link:
     online(listener, "libs/nativeinput", "may not run native build steps")
     t.require(first == t.read("Client/Tetra.lock"), "failure changed the lock")
     execute()
-    pack("jobwire", "1.0.1", "")
+    pack("cursor", "1.0.1", "")
     online(listener, "", "")
-    selected("1.0.0", "1.0.1")
+    selected("1.0.1", "1.0.0")
     let stable = t.read("Client/Tetra.lock")
     reverse = true
     online(listener, "", "")
@@ -288,9 +295,9 @@ uses io, link:
     execute()
     check(0, "checked ")
     check(0, "reuse ")
-    let digest = selected("1.0.0", "1.0.1")
+    let digest = selected("1.0.1", "1.0.0")
     let folder = paths.join(t.path_in("Client/.tetra_cache/eco/packages"), digest)
-    let cached = paths.child(folder, "source/src/jobpolicy.t4")
+    let cached = paths.child(folder, "source/src/policy.t4")
     let pristine = paths.read(cached)
     let drift = str.join(pristine, "// drift\n", 0)
     paths.install(cached, pristine, str.text(drift))

@@ -12,7 +12,7 @@ func main() -> Int
 uses io, link:
     t.open("obligations", 2)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "b56f017957020fdd587d1f04a37c7472145105e6efea774b3b42dd3bc79b58e9"
+    let pin = "b8b64641e2fe7463735b1aeff9c13567b55cc9d31fa4ce28ad69b63a7f5609a2"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

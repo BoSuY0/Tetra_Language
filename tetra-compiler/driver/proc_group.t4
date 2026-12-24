@@ -158,7 +158,15 @@ uses io:
     var seen = false
     var count: Int = 0
     entries.start(0)
-    while entries.advance(root, 0):
+    while true:
+        let step = entries.try_advance(root, 0)
+        if step == 0:
+            break
+        // The kernel lists a process that ends meanwhile without a type, and it cannot be opened.
+        if step == -5:
+            continue
+        if step < 0:
+            return host.fail("cannot list processes")
         let name = entries.name(0)
         let pid = decimal(name, 0, name.len) as Int
         if pid > 0:

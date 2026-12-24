@@ -1,0 +1,460 @@
+# Build manifests, measurements of live programs, the check of long runs and the comparison
+# of two products. All hashes are computed here again.
+= the shortest decimal text of real numbers
+: numbers
++ 0000000000000000 0  8000000000000000 -0  3ff0000000000000 1  3ff199999999999a 1.1
++ bff3c083126e978d -1.2345  3fd5555555555555 0.3333333333333333  4023ffffffffffff 9.999999999999998
++ 3eb0c6f7a0b5ed8d 0.000001  3e7ad7f29abcaf48 1e-7  4415af1d78b58c40 100000000000000000000
++ 444b1ae4d6e2ef50 1e+21  0000000000000001 5e-324  7fefffffffffffff 1.7976931348623157e+308
++ 0010000000000000 2.2250738585072014e-308  0020000000000000 4.450147717014403e-308
++ 0170000000000000 9.332636185032189e-302  06d2a542ab99c75f 8.414709848078964e-276
++ 084804d2e335626a 9.092974268256817e-269  0991c65981f7a73a 1.4112000805986722e-262
++ 8b2c6895e754f9e4 -7.5680249530792815e-255  8ca574820e7aa917 -9.589242746631384e-248
++ 8dfdcf72c8640795 -2.7941549819892585e-241  0f84e3a6c9cc1815 6.569865987187891e-234
++ 1102bffd431a47ec 9.893582466233816e-227  12629f0a7b2bac7a 4.1211848524175664e-220
++ 93dd4d940383c558 -5.440211108893697e-213  95600d70e09903e0 -9.999902065507034e-206
++ 96c489375a946546 -5.365729180004349e-199  18332b7cb3afef6a 4.201670368266409e-192
++ 19baf057c392e1e6 9.906073556948705e-185  1b2514c2500ce5df 6.502878401571168e-178
++ 9c86409455a2bba9 -2.879033166650653e-171  9e16252f3430b8fd -9.613974918795567e-164
++ 9f849f1ac0eca3e8 -7.509872467716762e-157  20d39fcfe5d30992 1.4987720966295233e-150
++ 2271cffa10eceee9 9.129452507276277e-143  23e375aae5d6d617 8.366556385360561e-136
++ a4ef69d7caff11f8 -8.851309290403876e-131  a6cbf84ecdd733b2 -8.462204041751707e-122
++ a841d73eceb4b50c -9.055783620066237e-115  a988dddfe6324d12 -1.3235175009777302e-108
++ 2b255965668fa2a9 7.625584504796029e-101  2c9feb39f14c1f28 9.56375928404503e-94
++ 2df58e72c85d0bfe 2.7090578830786906e-87  af7f79a171bda416 -6.636338842129675e-80
++ b0fbee63ef8f477c -9.880316240928618e-73  b25b3b69d1ba3569 -4.04037645323065e-66
++ 33d627182fed912c 5.514266812416906e-59  3557f1711e3a6085 9.999118601072672e-52
++ 36be348d57c4867b 5.290826861200238e-45  b82d23fe85ad117e -4.2818266949615107e-38
++ b9b41d9c37b635c6 -9.917788534431159e-31  bb1f1e9dc0a7139d -6.435381333569995e-24
++ 3c8115a0d58a16fa 2.963685787093853e-17  3e108ed122b8d184 9.637953862840878e-10
++ 3f7e8513e8f8f47b 0.0074511316047934885  c0cefb222923a73a -15862.2668804709
++ c26aac9e1f117448 -916521547915.6338  c3dcdba4cdc0cc85 -8317747426285983000
++ 44f76da540a4f7bc 1.770192510541358e+24  46c4f9f4c952e699 8.509035245341184e+32
++ 483a804d2ea70a3f 9.017883476488092e+39  498150f7e766a54f 1.2357312274522402e+46
++ cb200aba5747e31d -7.68254661323667e+53  cc97bda99c9217e2 -9.537526527594718e+60
++ cdef247967667e1c -2.6237485370392875e+67  4f77b5615d067d04 6.702291758433747e+74
++ 50f4cd6d2656578d 9.866275920404853e+81  5253e71e685048f9 3.959251501818342e+88
++ d3d0be2b113931a8 -5.587890488516163e+95  d551dad489f54196 -9.997551733586199e+102
++ d6b6351a470f5b2b -5.215510020869119e+109  582623a3a24b60b9 4.36164755247825e+116
++ 59ae09fb2e8a3f11 9.928726480845371e+123  5b16f6fd081cf8c2 6.367380071391379e+130
++ dc7a35d6793c6e25 -3.048106211022167e+137  de08c224defdb663 -9.66117770008393e+144
++ df7694dd2d52f50e -7.39180696649223e+151  60c860faab985e53 1.673557003028069e+158
++ 6263f87d648a9938 9.200260381967906e+165  63d565312a23174d 8.268286794901035e+172
++ e4fa356f3ad9a978 -2.6551154023966793e+178  e6bf75a697a29cfc -8.555199789753222e+186
++ e833ae4d072554d3 -8.979276806892913e+193  e977fe3f2cc23935 -1.1478481378318723e+200
++ 6b181ad0c05b7b29 7.738906815578891e+207  6c91a81ade11142c 9.510546532543745e+214
++ 6de67857a7271de8 2.538233627620363e+221  ef71daf0d9462ba2 -6.767719568873076e+228
++ f0eefbd78f3c74ea -9.851462604682474e+235  f24d13e70a7d7da9 -3.8778163540943047e+242
++ 73c94d473db06864 5.661076368981803e+249  754aa08f20d78595 9.995201585807313e+256
++ 76b05294555795d9 5.139784559875353e+263  f820d025690918a6 -4.441126687075084e+270
++ f9a66d51ae5881ac -9.938886539233752e+277
+: program.sh
++ # Each pair of words holds the bits of a number and its text.
++ export PATH=/usr/bin
++ printf '%s\n' 'module main' 'import link.real_text as real' 'import link.image as bin' \
++   'func main() -> Int' 'uses io:' >main.t4
++ tr -s ' ' '\n' <numbers | paste -d ' ' - - | while read -r bits text; do
++   printf '    real.write(core.f64_from_bits(0x%su64))\n    bin.byte0(10)\n' $bits >>main.t4
++   echo "$text"
++ done >expected
++ echo '    return bin.send(1)' >>main.t4
+$ /usr/bin/bash program.sh
+$ tetra run -I @/. -I @/tetra-compiler main.t4
+o actual
+m actual expected
+# Each fact of a manifest is compared with the files that it describes.
+( tools
+: facts.sh
++ export PATH=/usr/bin
++ sha() { local hash; hash=$(sha256sum); printf '%s' "${hash%% *}"; }
++ # manifest FILE TARGET SOURCE BINARY COMPILER: print the facts that are wrong.
++ manifest() {
++   jq -r --arg target "$2" --arg source "$(sha <"$3")" --arg binary "$(sha <"$4")" \
++     --arg compiler "$(sha <"$5")" --arg units "$(jq -jc .source_units "$1" | sha)" \
++     --arg outputs "$(jq -jc .output_artifacts "$1" | sha)" '
++     {schema: (.schema == "tetra.surface2.build-manifest.v2"),
++       target: (.target == $target), optimized: .release_optimize,
++       source: (.input_sha256 == $source), compiler: (.compiler_sha256 == $compiler),
++       binary: (.binary_sha256 == $binary), units: (.source_closure_sha256 == $units),
++       outputs: (.output_set_sha256 == $outputs)}
++     | to_entries[] | select(.value != true).key' "$1"
++   jq -r '.output_artifacts[] | "\(.sha256) \(.bytes) \(.file)"' "$1" |
++     while read -r hash size file; do
++       [ "$hash $size" = "$(sha <"$file") $(stat -c %s "$file")" ] || echo "$file"
++     done
++   echo checked
++ }
++ # package DIRECTORY: the hash of its two files.
++ package() {
++   {
++     printf 'tetra.surface2.package-tree.v1\0'
++     for file in app/target app.js; do
++       printf '%s:%s:%s:%s:%s\0' ${#file} $file "$(stat -c %a "$1/$file")" \
++         "$(stat -c %s "$1/$file")" "$(sha <"$1/$file")"
++     done
++   } | sha
++ }
++ "$@"
+)
+( facts FILE TARGET SOURCE BINARY COMPILER
+$ /usr/bin/bash facts.sh manifest {FILE} {TARGET} {SOURCE} {BINARY} {COMPILER}
+" checked\n
+)
+= manifests of builds
+. tools
+( built COMPILER OUT TARGET SOURCE
+$ {COMPILER} build -O3 -I @/. --target {TARGET} --build-manifest {OUT}.manifest -o {OUT} \
+  {SOURCE}
+)
+. built {seed} seed linux-x64 @/examples/cli/stdlib/sha256.tetra
+. facts seed.manifest linux-x64 @/examples/cli/stdlib/sha256.tetra seed {seed}
+. built tetra sha linux-x64 @/examples/cli/stdlib/sha256.tetra
+. facts sha.manifest linux-x64 @/examples/cli/stdlib/sha256.tetra sha {compiler}
+% NAME seed sha
+$ /usr/bin/jq "[.source_units,.vcs]" {NAME}.manifest
+o {NAME}.units
+%
+m sha.units seed.units
+$ sha
+. built tetra firmware.wasm wasm32-web @/testdata/selfhost/firmware.t4
+. facts firmware.wasm.manifest wasm32-web @/testdata/selfhost/firmware.t4 firmware.wasm \
+  {compiler}
+$ /usr/bin/jq -c "[.output_artifacts[].role]" firmware.wasm.manifest
+" ["app","generation-manifest","loader"]\n
+$ {page} @/testdata/selfhost/web_probe.html "valid firmware.wasm"
+> firmware.wasm is valid
+( refused FLAGS
+$ tetra build -I @/. --build-manifest bad {FLAGS} -o rejected @/examples/cli/stdlib/sha256.tetra
+? any
+x bad
+x rejected
+)
+. refused --emit tsir
+_ --build-manifest requires one internally linked executable
+. refused --all-targets
+_ --build-manifest, --cpu or PGO require a single target
+. refused --linker cc
+_ --build-manifest requires one internally linked executable
+. refused --build-manifest repeat
+_ expected one build manifest path
+x repeat
+# An existing manifest stays.
+p kept sha.manifest
+$ tetra build --build-manifest sha.manifest -I @/. -o rejected @/examples/cli/stdlib/sha256.tetra
+? any
+_ expected a new and distinct --build-manifest file
+m sha.manifest kept
+x rejected
+( prepared
+. tools
+$ tetra build -O3 --target linux-x64 -I @/. --build-manifest target.manifest -o target \
+  @/testdata/selfhost/measure_target.t4
+$ /usr/bin/install -D -m 755 target package/app/target
+: package/app.js
+\ test asset
+: trace.jq
++ {schema: "tetra.surface2.performance.action-trace.v1", workload_id: $name,
++   steps: [$steps / "," | to_entries[] | {sequence: (.key + 1), kind: .value, target: "app",
++     value: ({text: "Hi", "wait-idle": "1s"}[.value] // "")}]}
+)
+# The hashes of the data and of the font are those of these two words.
+( measure COMPILER NAME PHASE OPTIONS
+$ {COMPILER} surface measure --executable package/app/target --package package \
+  --build-manifest target.manifest --out {NAME}.json --pair-id pair --run-index 1 \
+  --workload-id {NAME} --phase {PHASE} --variant surface --action-trace {NAME}.trace \
+  --dataset-sha256 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 \
+  --font-sha256 795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc \
+  --width 64 --height 48 --release --interval 5ms {OPTIONS} -- --child "a b"
+)
+( trace NAME STEPS
+$ /usr/bin/jq -n --arg name {NAME} --arg steps {STEPS} -f trace.jq
+o {NAME}.trace
+)
+( idle
+. trace idle launch,wait-ready,wait-idle
+. measure tetra idle idle --max-duration 1s --stop-after-duration --warmup-duration 1s
+)
+= measurements of live programs
+. prepared
+: measured.sh
++ # measured.sh NAME COMPILER: print the facts of a measurement that are wrong.
++ export PATH=/usr/bin
++ sha() { bash facts.sh sha; }
++ jq -r --arg runtime "$(sha <target)" --arg sampler "$(sha <"$2")" \
++   --arg manifest "$(sha <target.manifest)" --slurpfile product target.manifest \
++   --arg package "$(bash facts.sh package package)" --slurpfile trace "$1.trace" \
++   --arg trace_hash "$(sha <"$1.trace")" '
++   {schema: (.schema == "tetra.surface2.performance.raw.v2"),
++     promotion: (.promotion_eligible == false),
++     runtime: (.executable.runtime_sha256 == $runtime), sampler: (.sampler.sha256 == $sampler),
++     manifest: (.build_manifest_sha256 == $manifest), product: (.build_manifest == $product[0]),
++     package: (.package.sha256 == $package), files: (.package.file_count == 2),
++     clock: (.environment.clock_ticks_method == "linux_auxv_at_clktck_v1"),
++     ticks: (.environment.clock_ticks_per_second > 0), args: (.args == ["--child", "a b"]),
++     group: (.pid > 0 and .pid == .process_group_id),
++     samples: ((.samples | length) > 0 and .wait4_peak_rss_bytes > 0),
++     peak: (.peak_rss_bytes == ([.wait4_peak_rss_bytes, .samples[].rss_bytes] | max)),
++     completed: (.action_trace.completed_steps == ($trace[0].steps | length)),
++     trace: (.action_trace.sha256 == $trace_hash),
++     steps: (.action_trace.steps == $trace[0].steps)}
++   | to_entries[] | select(.value != true).key' "$1.json"
++ echo checked
+( facts_of NAME COMPILER
+$ /usr/bin/bash measured.sh {NAME} {COMPILER}
+" checked\n
+)
+% NAME first control
+. trace {NAME} launch
+%
+. measure tetra first startup --max-duration 1s
+. facts_of first {compiler}
+. measure {seed} control startup --max-duration 1s
+. facts_of control {seed}
+# The program starts a second process that touches two mebibytes.
+: child.jq
++ .termination, any(.samples[]; .process_count == 2 and .rss_bytes > 2097152)
+% NAME first control
+$ /usr/bin/jq -c -f child.jq {NAME}.json
+" "natural_exit"\ntrue\n
+%
+. trace live launch,wait-ready,text,close
+. measure tetra live interaction --max-duration 1s
+. facts_of live {compiler}
+: live.jq
++ .action_trace | .target_driver, (.target_receipts | map(.completion), map(.generation))
+$ /usr/bin/jq -c -f live.jq live.json
+" "fixture"\n["ready","presented","closed"]\n[1,2,2]\n
+r live.json
+j action_trace/target_receipts/1/value_sha256 \
+  3639efcd08abb273b1619e82e78c29a7df02c1051b1820e99fc395dcaa3326b8
+. idle
+. facts_of idle {compiler}
+r idle.json
+j termination sampler_sigterm
+j exit_status -1
+j warmup_duration_micros 1000000
+j action_trace/target_driver fixture
+# Other programs start and end all the time. One that ends while the processes are listed is
+# skipped. Three measurements of two seconds meet such a moment nearly always.
+: beside.sh
++ # beside.sh COMMAND...: run it three times at once beside short programs.
++ for i in 1 2 3; do while [ ! -e done ]; do /usr/bin/true; done & done
++ for i in 1 2 3; do "$@" --out "beside$i.json" -- --child "a b" & runs="$runs $!"; done
++ status=0
++ for run in $runs; do wait "$run" || status=1; done
++ : >done
++ wait
++ exit $status
+$ /usr/bin/bash beside.sh {compiler} surface measure --executable package/app/target \
+  --package package --build-manifest target.manifest --pair-id pair --run-index 1 \
+  --workload-id idle --phase idle --variant surface --action-trace idle.trace \
+  --dataset-sha256 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 \
+  --font-sha256 795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc \
+  --width 64 --height 48 --release --interval 5ms --max-duration 1s --stop-after-duration \
+  --warmup-duration 1s
+- cannot
+f beside3.json
+# Receipts that the program did not write, a trace without its last line end, a time that
+# does not fit, and another build.
+. trace stale launch,wait-ready,text,close
+. measure tetra stale interaction --max-duration 1s
+? any
+_ target receipt time or generation is out of order
+x stale.json
+. trace bad launch
+$ /usr/bin/truncate -s -1 bad.trace
+. measure tetra bad startup --max-duration 1s
+? any
+_ expected a canonical action trace for this workload
+x bad.json
+. trace long launch
+. measure tetra long startup --max-duration 1s --warmup-duration 9999999999999999h
+? any
+_ duration overflow
+x long.json
+~ target.manifest|"binary_sha256": "|"binary_sha256": "0
+. trace wrong launch
+. measure tetra wrong startup --max-duration 1s
+? any
+_ build manifest digest mismatch
+x wrong.json
+# Reports with chosen samples. They only show what the checks accept, never a speed.
+( series
+: series.jq
++ def series($seconds; memory; ticks):
++   (.started_unix_nano, .sample_interval_micros) = null
++   | .started_unix_nano = 1000000000 | .finished_unix_nano = 1000000000 * ($seconds + 1)
++   | .sample_interval_micros = 1000000 | .max_duration_micros = $seconds * 1000000
++   | .samples = [range($seconds + 1) | {unix_nano: ((. + 1) * 1000000000), process_count: 1,
++       rss_bytes: memory, user_cpu_ticks: ticks, system_cpu_ticks: 0}]
++   | .peak_rss_bytes = ([.samples[].rss_bytes] | max)
++   | .wait4_peak_rss_bytes = .peak_rss_bytes;
+)
+( check COMPILER COMMAND OUT ARGS
+$ {COMPILER} surface measure {COMMAND} {ARGS} --out {OUT}
+)
+# A changed report is refused. The caller says why.
+( changed FILE COMMAND ARGS
+p original.json {FILE}
+$ /usr/bin/jq -f change.jq original.json
+o {FILE}
+. check tetra {COMMAND} refused.json {ARGS}
+? any
+x refused.json
+)
+= the memory of a long run
+. prepared
+. idle
+. series
+: soak.jq
++ include "series";
++ series(1801; 5000 + . + (if . >= 1501 then 1 else 0 end); .) | .workload.phase = "soak"
+$ /usr/bin/jq -L . -f soak.jq idle.json
+o first.json
+p soak.json first.json
+. check tetra soak actual.json --report soak.json
+. check {seed} soak reference.json --report soak.json
+m actual.json reference.json
+r actual.json
+j post_warm_growth_bytes 1202
+l linked.json soak.json
+. check tetra soak refused.json --report linked.json
+? any
+_ expected a local performance input without symlinks
+x refused.json
+( refused CHANGE
+: change.jq
++ {CHANGE}
+p soak.json first.json
+. changed soak.json soak --report soak.json
+)
+. refused del(.samples[100:105])
+_ soak sample gap exceeds five intervals
+. refused del(.samples[0:2])
+_ soak requires 30 minutes at intervals of at most one second
+. refused .build_manifest_sha256 |= "0" + .[1:]
+_ raw performance embedded build manifest hash mismatch
+. refused .action_trace.steps[1].target = "wrong"
+_ action trace does not match workload
+. refused .samples[123].user_cpu_ticks = 0
+_ nonmonotonic performance samples
+. refused .samples[123].rss_bytes = 100000000
+_ invalid process, duration or peak memory evidence
+. refused .executable.runtime_sha256 |= "0" + .[1:]
+_ expected canonical serialized data
+. refused .promotion_eligible = true
+_ expected canonical serialized data
+. refused .extra = true
+_ expected canonical serialized data
+. refused (.peak_rss_bytes, (.samples[-151:][] | .rss_bytes)) = 100000000
+_ soak post-warm RSS growth exceeds 2 MiB
+= pairs of two products
+. prepared
+. idle
+. series
+# The second program only stands in for the other product. It is large enough for the
+# budget of a package, which is a quarter of the other one.
+$ {seed} build -O3 -I @/. --target linux-x64 --build-manifest actors.manifest -o actors \
+  @/testdata/selfhost/actor_state.t4
+: enough.sh
++ size() { /usr/bin/stat -c %s "$1"; }
++ (($(size actors) >= 4 * ($(size package/app/target) + 10)))
+$ /usr/bin/bash enough.sh
+: pairs.jq
++ include "series";
++ $build[0] as $build |
++ series(10; (if $other then 50000000 else 15000000 end) + $i + .;
++   if . < 10 then 0 elif $other then $i + 10 else $i % 3 end)
++ | .build_manifest = $build | .build_manifest_sha256 = $hash
++ | .workload.pair_id = "pair-\($i)" | .workload.run_index = 3 * $i
++ | .environment.clock_ticks_per_second = 100
++ | if $other then
++     .workload.variant = "electron"
++     | .executable = {requested_path: $path, resolved_path: $path, sha256: $build.binary_sha256,
++         runtime_path: $path, runtime_sha256: $build.binary_sha256}
++     | .package = {requested_path: $path, resolved_path: $path, kind: "file",
++         sha256: $build.binary_sha256, bytes: $size, file_count: 1}
++   else . end
+: pairs.sh
++ # Write thirty pairs of reports. The files of the other product stand in reverse order.
++ export PATH=/usr/bin
++ sha() { bash facts.sh sha; }
++ vcs='.vcs = {kind: "git", commit: ("a" * 40), dirty: false}'
++ jq "$vcs" target.manifest >surface.build
++ units='[{"module":"electron-app/main.js","sha256":"'$(printf fixture | sha)'"}]'
++ jq --argjson units "$units" --arg hash "$(printf %s "$units" | sha)" "$vcs"'
++   | .target = "electron-linux-x64" | .source_units = $units | .source_closure_sha256 = $hash
++   | .compiler_version = "tetra.surface2.electron-producer.v1 electron/29.1.0"' \
++   actors.manifest >electron.build
++ mkdir -p surface electron
++ for i in {1..30}; do
++   for kind in surface electron; do
++     [ $kind = surface ] && name=$i || name=$((31 - i))
++     jq -L . --argjson i $i --argjson other $([ $kind = electron ] && echo true || echo false) \
++       --slurpfile build $kind.build --arg hash "$(sha <$kind.build)" --arg path "$PWD/actors" \
++       --argjson size "$(stat -c %s actors)" -f pairs.jq idle.json >$kind/$name.json
++   done
++ done
+$ /usr/bin/bash pairs.sh
+. check tetra freeze-pairs pairs.json --root . --surface-dir surface --electron-dir electron
+. check {seed} freeze-pairs reference.json --root . --surface-dir surface --electron-dir electron
+m pairs.json reference.json
+. check tetra compare summary.json --manifest pairs.json
+. check {seed} compare reference-summary.json --manifest pairs.json
+m summary.json reference-summary.json
+r summary.json
+j pair_count 30
+j median_surface_cpu_core_fraction 0.001
+$ /usr/bin/jq "[.pairs[].run_index]==[range(3;91;3)]" summary.json
+" true\n
+p first.json surface/1.json
+( refused CHANGE
+: change.jq
++ {CHANGE}
+p surface/1.json first.json
+. changed surface/1.json freeze-pairs --root . --surface-dir surface --electron-dir electron
+)
+. refused .workload.pair_id = "pair-2"
+_ duplicate pair ID
+. refused .workload.run_index = 1000
+_ unmatched pair ID or run index
+. refused .environment.page_size += 1
+_ unstable benchmark protocol, package or build identity
+. refused .args += ["unexpected"]
+_ unstable benchmark protocol, package or build identity
+. refused del(.samples[-1])
+_ invalid paired observation window
+. refused .action_trace.target_driver = "runner-forgery"
+_ invalid target driver
+# This report has the right hash of its manifest.
+$ /usr/bin/jq ".vcs.dirty=true" surface.build
+o dirty.build
+$ /usr/bin/bash -c "/usr/bin/bash facts.sh sha <dirty.build"
+c DIRTY|
+. refused .build_manifest.vcs.dirty = true | .build_manifest_sha256 = "{DIRTY}"
+_ raw performance embedded build manifest hash mismatch
+. check tetra compare refused.json --manifest pairs.json
+? any
+_ raw performance report digest mismatch
+x refused.json
+p surface/1.json first.json
+: package/app.js
+\ changed after measurement
+. check tetra compare refused.json --manifest pairs.json
+? any
+_ release package changed during measurement
+x refused.json
+: package/app.js
+\ test asset
+# With more work in half of the runs the first product is over its budget.
+: more.sh
++ for i in {1..16}; do
++   /usr/bin/jq '.samples[-1].user_cpu_ticks += 5' surface/$i.json >more.json
++   /usr/bin/cp more.json surface/$i.json
++ done
+$ /usr/bin/bash more.sh
+. check tetra freeze-pairs excess.json --root . --surface-dir surface --electron-dir electron
+. check tetra compare refused.json --manifest excess.json
+? any
+_ paired performance budget failure: absolute_idle_cpu_budget_pass
+x refused.json

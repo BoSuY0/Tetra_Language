@@ -118,6 +118,7 @@ var profile_path: Int
 var collect_profile: Bool
 var scalar_only: Int
 var debug_info: Int
+var holders: Bool
 var runtime_profile: Int
 var memory_v2: Int
 var guard_islands: Bool
@@ -409,6 +410,10 @@ pub func level_three() -> Bool:
 
 pub func debug() -> Bool:
     return debug_info == 1
+
+// Count heap blocks by the places that hold them and list these at run time.
+pub func memory_holders() -> Bool:
+    return holders
 
 pub func evidence() -> Bool:
     // The lifecycle harness requests the legacy v2 switch explicitly. Selecting
@@ -1983,6 +1988,10 @@ uses io:
             debug_info = 1
             index = next_arg(index)
             continue
+        if argument(index, "--memory-holders"):
+            holders = true
+            index = next_arg(index)
+            continue
         if argument(index, "--freestanding") || argument(index, "--no-std"):
             freestanding = 1
             index = next_arg(index)
@@ -2407,6 +2416,12 @@ uses io:
         return fail("--code-model=kernel and large require x86-64")
     if return_thunk && (!kernel_model() || representation != 8):
         return fail("--kernel-return-thunk requires --code-model=kernel and --emit obj")
+    if holders:
+        if target_id() != 1 || representation != 0 || interface_only || all_targets || mesh() ||
+           runtime_object != 0 || external_count != 0 || no_stdlib || arena:
+            return fail("--memory-holders requires a native Linux x64 executable")
+        if profiling() || reports.enabled(reports.TELEMETRY):
+            return fail("--memory-holders excludes profiles and heap telemetry")
     if reports.requested():
         if interface_only || all_targets || representation != 0 || mesh():
             return fail("build reports require one executable output")

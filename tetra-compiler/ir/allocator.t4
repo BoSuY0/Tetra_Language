@@ -63,6 +63,8 @@ var byte_id: Int
 var mark_id: Int
 var leave_id: Int
 var reporter: Int
+var opener: Int
+var waiter: Int
 var operations: [20]Int
 var binding: Int
 
@@ -309,6 +311,17 @@ pub func checkpoint(bytes: Bool) -> Int:
 pub func observe(id: Int) -> Int:
     reporter = ir.request(id)
     return reporter
+
+pub func introduce(first: Int, second: Int) -> Int:
+    opener = ir.request(first)
+    waiter = ir.request(second)
+    return opener
+
+pub func opening() -> Int:
+    return opener
+
+pub func waiting() -> Int:
+    return waiter
 
 pub func flush() -> Int:
     return reporter

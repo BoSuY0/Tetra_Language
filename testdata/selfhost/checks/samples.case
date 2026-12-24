@@ -1,0 +1,201 @@
+# Programs of the repository that check themselves. A status of 42 is their own answer.
+( ran STATUS SOURCE FLAGS
+$ tetra run -I @/. {FLAGS} @/{SOURCE}
+? {STATUS}
+)
+( built SOURCE FLAGS
+$ tetra build -I @/. {FLAGS} @/{SOURCE} -o program
+)
+( says TEXT
+^ ^{TEXT}\s*$
+)
+# Thirty-two mebibytes of addresses are enough.
+( small
+: small.sh
++ ulimit -v 32768
++ "$@"
+)
+= the first programs
+. ran 0 examples/cli/smoke/basic/hello.tetra -O1
+. says Hello from Tetra!
+. ran 0 testdata/selfhost/recursive.t4 -O1
+. says native recursion
+. ran 0 testdata/selfhost/desktop.t4 -O1
+. says desktop storage passed
+. ran 0 testdata/selfhost/layout.t4 -O1
+. says storage layout passed
+. ran 0 testdata/selfhost/target.t4 -O1
+. says linux-x64
+. ran 0 testdata/selfhost/spans.t4 -O1
+. says bounded buffers
+. ran 0 examples/cli/platforms/shared_cli.t4 -O3
+. says Tetra cross-platform CLI OK
+. ran 0 examples/cli/contracts/main.t4 -O1
+. says contracts passed
+= one statement and one value of the language each
+( smoke STATUS GROUP NAME
+. ran {STATUS} examples/cli/smoke/{GROUP}/{NAME}_smoke.tetra -O1
+)
+. smoke 94 language struct_ctor
+. smoke 49 language globals
+. smoke 42 errors typed_errors
+. smoke 55 control for_range
+% NAME generic generic_struct protocol_impl extension
+. smoke 42 language {NAME}
+%
+% NAME bool compound_assignment const const_bool local_const unary_not
+. smoke 42 scalars {NAME}
+%
+% NAME complex_control_flow else_if for_collection for_collection_u8 loop_control
+. smoke 42 control {NAME}
+%
+% NAME optional optional_match optional_match_some enum_match enum_exhaustive_match enum_payload
+. smoke 42 types {NAME}
+%
+= values, closures, islands and generics
+% NAME outcomes nested_try optional_chain ranges portable_values dynamic_islands initialization \
+  array_values inline_records checked_numbers vectors actor_results intervals island_pages \
+  callable_globals generic_closures copy_into
+. ran 0 testdata/selfhost/{NAME}.t4 -O3
+%
+% NAME iteration ownership integers callback alias buffer islands
+. ran 0 testdata/selfhost/{NAME}.t4 -O1
+%
+% LEVEL -O0 -O3
+% NAME copied_message closures storage fixed_width raw_slices atomic_heap
+. ran 0 testdata/selfhost/{NAME}.t4 {LEVEL}
+%
+. ran 0 examples/services/network/ipv4_tcp_header.tetra {LEVEL}
+%
+. built testdata/selfhost/collections.t4 -O1
+$ program Tetra
+$ tetra run @/testdata/selfhost/collections.t4 -- Tetra
+. built testdata/selfhost/frame_views.t4 --fail-if-heap -O3
+$ program
+= examples of the language
+% NAME numerics/scalar_arithmetic stdlib/math_real flow/core_values generics/generic_values \
+  generics/ring_buffer benchmarks/classic/awfy_closure_dispatch \
+  memory/safe_view/safe_view_actor_copy_boundary
+. ran 0 examples/cli/{NAME}.tetra -O3
+%
+. ran 0 examples/cli/core/memory/allocator.t4 -O3
+. ran 42 examples/cli/core/platform/core_net_smoke.tetra -O3
+. ran 42 examples/cli/core/memory/core_capability_smoke.tetra -O3
+. ran 123 examples/cli/memory/raw/mmio_smoke.tetra -O3
+. ran 66 examples/cli/memory/raw/ctx_switch_sysv_smoke.tetra -O3
+. ran 70 examples/cli/memory/islands/islands_overflow.tetra --memory-runtime-v2
+= the standard library
+p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
+% NAME production_collections owned_vector owned_sort owned_hash owned_heap format \
+  collection_growth sha256
+. ran 0 examples/cli/stdlib/{NAME}.tetra -O3
+%
+. built examples/cli/stdlib/process.tetra -O1
+$ /usr/bin/env -i PATH= T6_K=inherited ./program
+. built examples/cli/stdlib/buffered_io.tetra -O1
+$ program
+b buf 0 010203
+$ /usr/bin/stat -c %s buf
+" 3\n
+% NAME channel_contention synchronization
+. built examples/cli/stdlib/{NAME}.tetra -O3 -l c -l atomic
+$ program
+%
+. built examples/cli/stdlib/owned_text.tetra -O1
+: words.sh
++ printf -v long '%08192d' 0
++ ./program --mode= -abvalue --limit -11 --missing -- --literal '🦊' '' "$long"
+$ /usr/bin/bash words.sh
+% LEVEL -O0 -O3
+. ran 0 examples/cli/stdlib/scoped_channels.tetra {LEVEL}
+. ran 0 examples/cli/ffi/c_boundary.tetra {LEVEL}
+. built examples/cli/ffi/system_libraries.tetra {LEVEL} -l c -l m -l sqlite3
+$ program
+%
+= input that is not there twice
+< Tetra\n
+. ran 0 testdata/selfhost/transfer.t4 -O1
+" Te
+< x
+. ran 0 testdata/selfhost/descriptor.t4 -O3
+= tests that change their globals
+p isolation.t4src @/testdata/selfhost/isolation.t4src
+$ tetra test isolation.t4src
+? 1
+: expected
++ PASS write
++ PASS fresh
++ expect failed: state == 1
++ stacktrace:
++   mismatch (isolation.t4src:13:5)
++ FAIL mismatch (exit code 1)
++ test entry: __tetra_test_2_mismatch (isolation.t4src:12)
++ PASS last
++ Tetra tests: 3/4 passed
+o actual
+m actual expected
+$ tetra test @/examples/cli/smoke/basic/tooling_tests.tetra
+^ (^|\n)PASS math\n
+= memory that is used again
+. small
+% NAME heap_lifetime heap_leaf heap_nested heap_iteration heap_workers heap_fields field_inout \
+  island_ownership island_results raw_transfer temporary_release
+. built testdata/selfhost/{NAME}.t4 -O3
+$ /usr/bin/bash small.sh ./program
+%
+. ran 0 testdata/selfhost/heap_nested.t4 -O3 --allocator=arena
+. ran 0 testdata/selfhost/heap_iteration.t4 -O3 --allocator=arena
+= accesses out of bounds
+% NAME raw_bounds raw_indirect_bounds raw_slice_bounds island_bounds atomic_alignment \
+  atomic_bounds malformed_enum task_contract frame_view_bounds
+. ran 70 testdata/selfhost/{NAME}.t4 -O3
+%
+. ran 70 testdata/selfhost/lane_bounds.t4 -O2
+= shadow stacks
+# A kernel without shadow stacks for programs answers 1 to both constructors.
+$ {seed} build -o reference @/testdata/selfhost/shadow_token.t4
+. built testdata/selfhost/shadow_token.t4 -O1
+: compare.sh
++ ./reference; expected=$?
++ ./program; actual=$?
++ [ $actual = $expected ] && [ $actual -le 1 ]
+$ /usr/bin/bash compare.sh
+= registers, columns and vectors
+% NAME registers columns
+. built testdata/selfhost/{NAME}.t4 -O0
+$ /usr/bin/mv program {NAME}-0
+$ {NAME}-0
+. built testdata/selfhost/{NAME}.t4 -O2
+$ /usr/bin/mv program {NAME}-2
+$ {NAME}-2
+%
+z registers-2 < registers-0
+# Only the private array loses the three bytes of padding of its rows. The other names and
+# the array for C keep their rows of sixteen bytes.
+: storage.sh
++ export PATH=/usr/bin LC_ALL=C
++ storage() { readelf -lW "$1" | awk '$1 == "LOAD" && $7 == "RW" {print $6}'; }
++ echo $(($(storage columns-0) - $(storage columns-2)))
+$ /usr/bin/bash storage.sh
+" 384\n
+( lanes FLAGS
+. built testdata/selfhost/lanes.t4 -O2 {FLAGS}
+$ program
+$ /usr/bin/objdump -D -b binary -m i386:x86-64 program
+)
+. lanes --cpu=baseline
+^ \bpaddd\b
+^ \bmovdqu\b
+. lanes --no-sse
+- paddd
+- movdqu
+= format and interfaces
+$ tetra fmt --check @/tetra-compiler/main.t4
+$ tetra fmt --check @/testdata/selfhost/ownership.t4
+$ tetra fmt @/testdata/selfhost/color.t4
+o color.t4
+p original.t4 @/testdata/selfhost/color.t4
+m color.t4 original.t4
+$ {seed} interface -o reference.t4i @/testdata/selfhost/recursive.t4
+$ tetra interface -o recursive.t4i @/testdata/selfhost/recursive.t4
+m recursive.t4i reference.t4i

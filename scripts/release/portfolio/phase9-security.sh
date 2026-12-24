@@ -68,8 +68,15 @@ check SEC-002 ./tools/internal/surfacehost TestProtocolRejectsPayloadLengthAbove
 (unset TETRA_PHASE9_COMPILER
  check SEC-003 ./compiler/tests/safety TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce)
 if [[ -n ${TETRA_PHASE9_COMPILER:-} ]]; then
-    python3 -B testdata/selfhost/privacy.py "$compiler" "$compiler" "$fixture_root" \
-        >"$report/SEC-003-native.log" 2>&1
+    # The book of the test core with one compiler as its own reference.
+    for program in check_book broker_object; do
+        "$compiler" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+            -o "$fixture_root/$program" "testdata/selfhost/$program.t4"
+    done
+    mkdir -m 700 -- "$fixture_root/privacy"
+    "$fixture_root/check_book" "$compiler" "$fixture_root/privacy" \
+        testdata/selfhost/checks/privacy.case seed="$compiler" \
+        broker="$fixture_root/broker_object" >"$report/SEC-003-native.log" 2>&1
 fi
 check SEC-004-surface ./tools/internal/surfacehost \
     TestSurfaceHostSocketRequiresPacketRecordsAndMatchingPeer

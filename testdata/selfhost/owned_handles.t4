@@ -1,0 +1,133 @@
+// Move-only handles over descriptors and over leases of a small counter pool.
+// Drop invalidates the local token and performs no I/O. Use a scoped callback
+// or an explicit consuming close for the cleanup.
+module owned_handles
+
+import lib.core.http.session as http
+import lib.core.net.socket as net
+
+pub enum Fault:
+    case failed(Int)
+
+pub struct Listener:
+    socket: net.TcpListener
+    pub status: Int
+
+pub struct Stream:
+    socket: net.TcpStream
+    pub status: Int
+
+pub struct Session:
+    session: http.Session
+    pub status: Int
+
+pub struct Lease:
+    slot: Int
+    pub status: Int
+
+pub struct Transaction:
+    slot: Int
+    pub status: Int
+
+pub struct Pool:
+    pub leases: Int
+    pub open: Int
+
+const STALE: Int = -116
+
+extension Listener:
+    func drop(self: inout Listener) -> void:
+        self.status = STALE
+
+extension Stream:
+    func drop(self: inout Stream) -> void:
+        self.status = STALE
+
+extension Session:
+    func drop(self: inout Session) -> void:
+        self.status = STALE
+
+extension Lease:
+    func drop(self: inout Lease) -> void:
+        self.status = STALE
+
+extension Transaction:
+    func drop(self: inout Transaction) -> void:
+        self.status = STALE
+
+impl Listener: Drop
+impl Stream: Drop
+impl Session: Drop
+impl Lease: Drop
+impl Transaction: Drop
+
+pub func listen(address: net.SocketAddr, backlog: Int) -> Listener
+uses io:
+    let socket = net.tcp_listen(address, backlog, 0)
+    return Listener(socket: socket, status: socket.status)
+
+pub func port(listener: borrow Listener) -> Int
+uses io:
+    return net.local_port(listener.socket)
+
+pub func close_listener(listener: consume Listener) -> Int
+uses io:
+    var socket = listener.socket
+    return net.close_listener(socket)
+
+pub func accept(listener: borrow Listener) -> Stream
+uses io:
+    let socket = net.try_accept(listener.socket)
+    return Stream(socket: socket, status: socket.status)
+
+pub func close_stream(stream: consume Stream) -> Int
+uses io:
+    var socket = stream.socket
+    return net.close(socket)
+
+pub func session(stream: consume Stream, limits: http.Limits) -> Session
+uses io, link:
+    let value = http.from_accepted(stream.socket, limits)
+    return Session(session: value, status: value.status)
+
+pub func close_session(value: consume Session) -> Int
+uses io, link:
+    var raw = value.session
+    return http.close(raw)
+
+// Close the session after a result and after a fault of the handler.
+pub func with_session(
+    value: consume Session,
+    handler: fn(borrow Session) -> Int throws Fault uses io, link
+) -> Int throws Fault
+uses io, link:
+    let code = catch handler(value):
+        case Fault.failed(problem):
+            0 - problem
+    let cleanup = close_session(value)
+    if code < 0:
+        throw Fault.failed(0 - code)
+    if cleanup != 0:
+        throw Fault.failed(500)
+    return code
+
+pub func acquire(pool: inout Pool) -> Lease:
+    pool.leases += 1
+    return Lease(slot: pool.leases, status: 0)
+
+pub func begin(pool: inout Pool, value: consume Lease) -> Transaction:
+    pool.open += 1
+    return Transaction(slot: value.slot, status: value.status)
+
+pub func end(pool: inout Pool, tx: consume Transaction) -> Lease:
+    pool.open -= 1
+    return Lease(slot: tx.slot, status: tx.status)
+
+pub func release(pool: inout Pool, value: consume Lease) -> Int:
+    pool.leases -= 1
+    return value.status
+
+pub func abort(pool: inout Pool, tx: consume Transaction) -> Int:
+    pool.open -= 1
+    pool.leases -= 1
+    return tx.status

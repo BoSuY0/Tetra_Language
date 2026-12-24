@@ -36,8 +36,7 @@ overlay over a read-only tree is enough. The host must provide:
 - nested user and mount namespaces, and kernel support for 32-bit x86 programs;
 - Bash, coreutils, grep, gzip and the standard Unix text tools;
 - a C toolchain: cc, clang, as, ar, ld, lld, objcopy and objdump;
-- the native desktop, SQLite and TLS libraries with their linker names, OpenSSL and the
-  PostgreSQL server tools;
+- the native desktop, SQLite and TLS libraries with their linker names, and OpenSSL;
 - a Vulkan driver that the loader finds, for example SwiftShader in
   /usr/share/vulkan/icd.d;
 - curl, spirv-val, git and a D-Bus session: dbus-daemon, dbus-run-session, busctl and the
@@ -56,15 +55,14 @@ separate `--self-host-check` integration tests need additional host tools.
 
 ## Required results
 
-The runner first tests itself. It sends an intact suite and eight damaged ones through its
-own supervisor: a FAIL record, no output, a missing, repeated or renamed record, a wrong
-exit status, a crash and a timeout. It also names a suite without a source file. It then
-checks a two-test control before and after breaking one assertion. It checks
-the JSON test report against all 162 file, name and ordinal entries in `source_tests.entries`.
-It builds these 35 executables without incremental compilation. The ordered PASS records
-must match `suites.entries`. Abnormal termination, timeout, missing or duplicate records,
-unexpected test names and unfinished coverage review all fail the gate. Look for the final
-`PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
+The runner builds the [test core](../../tools/native_verify/README.md) with the compiler under
+test and starts the groups `native-ci` and `source` without any earlier pass. The rows are in
+[tests.entries](../../tools/native_verify/tests.entries). The core compares the ordered PASS
+records and the names of all source tests with these rows. Abnormal termination, a timeout, a
+missing or repeated record, an unexpected test name and an unfinished coverage review all fail
+the gate. `scripts/dev/verify run group:core` tests the core itself with damaged tests. Look for
+the final `PASS native Linux x64 CI` and exit status zero. An individual PASS line is
+insufficient.
 
 | Suite | Behavior checked |
 | --- | --- |
@@ -89,7 +87,7 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | backend_output | Output durability, metadata, short writes and races |
 | backend_relink | Image replacement, flags, effects, ownership and runtime inputs |
 | backend_session | Client exits, edits, invalidation, peer checks, crashes and idle shutdown |
-| backend_workspace | Generated files, handler edits, focused tests and invalidation |
+| backend_workspace | Data files, decoder edits, focused tests and invalidation |
 | backend_packages | Private registry on loopback, offline locks, patching and rollback |
 | backend_editor | Live stdio, denied and canceled edits, closed workspace files, an API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
@@ -99,9 +97,9 @@ unexpected test names and unfinished coverage review all fail the gate. Look for
 | native_toon | Strict TOON v3.3 input and output of the pinned upstream fixtures |
 | native_obligations | Exact inputs, commands and observations of ported public tests |
 | native_actor_net | Packets, authenticated brokers, routing and reconnection of nodes |
-| native_services | TLS 1.3 peers, PostgreSQL authentication, queries and an HTTPS service |
+| native_services | TLS 1.3 peers, an HTTP session and an HTTPS service |
 | native_reference | Recorded public actions and assertions of the legacy tests |
-| native_corpus | 6,135 three-way checks, 183 extra JSON cases and 6,135 clean builds |
+| native_corpus | 6,093 three-way checks, 183 extra JSON cases and 6,093 clean builds |
 | native_coverage | Versioned source, outcome, assertion location and native evidence checks |
 
 The workspace and package suites use a verified, byte-identical compiler copy in
@@ -189,7 +187,8 @@ decisions behind these reasons are in [the migration record](../../tetra-compile
 
 `obligations.entries` holds the ports. The comment in `native_obligations.t4` defines its
 rows. An `@` row names the covered reference test. `scheduler.object` is an object file of
-the reference compiler with the digest in `runtime_object.py`. The native linker must accept it.
+the reference compiler (SHA-256 `73b98abeb397d17c4d4ff30998fa61e4ba843a6a4b5967938c6a3871e4e140d5`).
+The native linker must accept it.
 
 The books change only in maintenance. `reference_eval.t4` interprets legacy test source as
 data. It never runs Go. It maps public helper calls to compiler commands and refuses to

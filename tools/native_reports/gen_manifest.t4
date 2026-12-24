@@ -18,7 +18,7 @@ import tools.native_reports.builtins as builtins
 import tools.native_reports.manifest_pair as pair
 
 // Match the compiler metadata pins. Use explicit inputs, without ancestor searches.
-const FEATURES: String = "a753d847a2f8891887cd7025a699db7c16f6aed0d1aa33622a3fe8f6d47a7b6a"
+const FEATURES: String = "468a62a142a9f3f5f44a294e52b7ecc1b9ec4c57149905c59da7d8f5d7be4fb1"
 const FORMATS: String = "21dac82b1698b18dd9a158bbcd8c2488745a5f253e45e6d340de2cb6672710c1"
 var source: doc.Document
 var scratch: wire.Buffer

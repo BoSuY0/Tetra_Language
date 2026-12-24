@@ -77,7 +77,7 @@ func occupy(data: usize, total: usize) -> usize
 uses mem:
     set(data - BLOCK, 0isize, total)
     mark_state(data - BLOCK, flag(OCCUPIED))
-    core.heap_event(1, total)
+    core.heap_event(1, total, data)
     return data - 16usize
 
 // A block above 32 KiB has a mapping of its own. Its units decide which kept
@@ -301,7 +301,7 @@ uses io, mem:
         core.owner_event(6, bytes)
     else if claimed:
         core.owner_event(2, bytes)
-    core.heap_event(4, total)
+    core.heap_event(4, total, data)
     return 1
 
 // An implicit value can be shared by several non-owning projections. Its

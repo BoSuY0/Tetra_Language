@@ -6,8 +6,8 @@
 // SO_REUSEPORT/TCP_NODELAY helpers, and epoll add/mod/delete plus wait-one
 // fd/readiness flag capture and predicates live in `lib.core.net`; full event-loop abstractions and
 // broader socket-option APIs
-// remain future transport work. Database work belongs in
-// planned `lib.core.postgres`. HTTP response byte-buffer helpers live in
+// remain future transport work. Database clients are
+// separate packages. HTTP response byte-buffer helpers live in
 // `lib.core.http`; JSON byte-buffer helpers live in `lib.core.json`.
 // ```tetra doctest
 // func networking_doctest() -> Int:

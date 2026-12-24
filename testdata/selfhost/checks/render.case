@@ -1,0 +1,195 @@
+# Shaders: the kernels of both compilers in all forms, their checks, and the render output
+# of portable bundles for Vulkan, for the processor and for the page.
+( emitted COMPILER FILE ARGS
+$ {COMPILER} build -I @/. -o {FILE} {ARGS}
+)
+( same ARGS
+. emitted {seed} reference {ARGS}
+. emitted tetra actual {ARGS}
+m actual reference
+)
+( refused REASON ARGS
+$ tetra {ARGS}
+? any
+_ {REASON}
+x refused
+)
+= typed kernels and the rules of shaders
+% FILE @/packages/tetra-surface/lib/engine/draw_batch.t4 @/packages/tetra-ui/lib/ui/liquid_glass.t4
+. same --emit=render-ir {FILE}
+%
+. same --emit=render-ir --shader-gpu --shader-pixel-format=rgba8unorm \
+  @/packages/tetra-surface/tests/web_adapter_smoke.t4
+. same --emit=render-ir --shader-entry capture @/packages/tetra-ui/lib/ui/liquid_glass.t4
+( shader REASON BODY
+: shade.t4
+\ @shader(fragment)\nfunc shade(x: f32) -> vec4:\n    {BODY}\n
+. refused {REASON} build --emit=render-ir -o refused shade.t4
+)
+. shader pure\sshader return print(x)
+. shader component let a = vec2(1)\n    return vec4(a.z)
+. shader require\sf32 return vec4(0.0f64)
+. shader uniform\sfragment if x > 0:\n        return vec4(fwidth(x))\n    return vec4(0)
+. shader unknown\sshader\svalue if x > 0:\n        let a = vec4(0)\n    return a
+. shader paths\sreturn if x > 0:\n        return vec4(1)
+. shader immutable var v = vec4(0)\n    return v
+( kernels
+: kernels.sh
++ # Collect the kernels of the drawing library, the glass and a smoke test in one program.
++ export PATH=/usr/bin
++ from() { sed -n '/^@shader(/,$p' "$1/packages/$2"; }
++ from "$1" tetra-surface/lib/engine/draw_batch.t4
++ from "$1" tetra-ui/lib/ui/liquid_glass.t4
++ from "$1" tetra-surface/tests/web_adapter_smoke.t4 | sed '/^func packet(/,$d'
++ cat <<END
++ @shader(compute)
++ func divide(
++     @builtin(global_id) id: vec3<u32>,
++     @binding(0, 0) numbers: storage<i32>,
++     @binding(0, 1) result: storage<i32>
++ ) -> void:
++     let n = numbers[id.x]
++     result[id.z] = n / (id.y as i32) + (n as f32) as i32
++
++ func main() -> Int:
++     return 0
++ END
+$ /usr/bin/bash kernels.sh @/.
+o program.t4
+)
+= WGSL, SPIR-V and C for every kernel
+. kernels
+$ {seed} build --target wasm32-web -o reference.wasm program.t4
+$ tetra build --target wasm32-web -o actual.wasm program.t4
+: wgsl.js
++ // The kernels as the loader of the program reads them.
++ const { readTetraWGSL } = await load('actual.mjs');
++ const kernels = readTetraWGSL(await WebAssembly.compile(bytes('actual.wasm')));
++ const section = async file => {
++   const module = await WebAssembly.compile(bytes(file));
++   return new TextDecoder().decode(WebAssembly.Module.customSections(module, 'tetra.wgsl.v1')[0]);
++ };
++ const text = await section('actual.wasm');
++ say('same', text === await section('reference.wasm'));
++ say('loader', JSON.stringify(kernels) === JSON.stringify(JSON.parse(text)));
++ say('names', ...kernels.map(kernel => kernel.Name));
+$ {page} @/testdata/selfhost/web_probe.html "script wgsl.js" "module actual.wasm" "call tetra_main"
+> same true
+> loader true
+> names batch_pixel batch_vertex blur capture composite divide downsample fullscreen glass \
+  light_field scene screen upsample
+> tetra_main = 0
+. refused --shader-entry build -I @/. --emit=spirv --shader-pixel-format rgba8unorm \
+  -o refused program.t4
+. refused pure build -I @/. --emit=spirv --shader-pixel-format rgba8unorm --shader-gpu=false \
+  -o refused program.t4
+% KERNEL batch_pixel batch_vertex blur capture composite divide downsample fullscreen glass \
+  light_field scene screen upsample
+. same --emit=shader-c --shader-pixel-format rgba8unorm --shader-gpu --shader-entry {KERNEL} \
+  program.t4
+. same --emit=spirv --shader-pixel-format rgba8unorm --shader-entry {KERNEL} program.t4
+b actual 0 03022307
+$ /usr/bin/spirv-val --target-env vulkan1.1 actual
+%
+= vertex, fragment and compute objects run on the processor
+. kernels
+( object NAME SOURCE
+. emitted tetra {NAME}.o --emit=shader-obj --shader-pixel-format rgba8unorm --shader-gpu \
+  --shader-entry {NAME} {SOURCE}
+)
+. object screen program.t4
+. object divide program.t4
+. object tint @/testdata/selfhost/color.t4
+& PATH=/usr/bin
+$ /usr/bin/cc -std=c11 -I @/. @/testdata/selfhost/shaders.c screen.o tint.o divide.o -lm -o host
+$ host
+( bundle COMPILER FILE
+$ {COMPILER} build -I @/. --emit=todex -o {FILE} drawing.t4
+)
+( materialized COMPILER FILE ARGS
+$ {COMPILER} materialize -o {FILE} {ARGS}
+)
+( page_runs FILE
+$ {page} @/testdata/selfhost/web_probe.html "module {FILE}" "section tetra.wgsl.v1" \
+  "call tetra_main"
+> tetra_main = 0
+)
+= bundles with kernels for every renderer
+: drawing.sh
++ # The kernels of the smoke test without the glass.
++ export PATH=/usr/bin
++ sed -n '/^@shader(vertex)/,$p' "$1" | sed -z 's/@shader(fragment)\nfunc glass.*//'
++ printf '\nfunc main() -> Int:\n    return 0\n'
+$ /usr/bin/bash drawing.sh @/packages/tetra-surface/tests/web_adapter_smoke.t4
+o drawing.t4
+. bundle {seed} seed.tdx
+. bundle tetra app.tdx
+% BUNDLE seed app
+. materialized tetra {BUNDLE} --target linux-x64 {BUNDLE}.tdx
+$ {BUNDLE}
+. materialized tetra {BUNDLE}.wasm --target wasm32-web {BUNDLE}.tdx
+. page_runs {BUNDLE}.wasm
+%
+> 1 sections tetra.wgsl.v1
+> "Name"
+. materialized tetra plain.wasm --target wasm32-web --render=none app.tdx
+. page_runs plain.wasm
+> 0 sections tetra.wgsl.v1
+. materialized tetra plain --target linux-x64 --render=none app.tdx
+$ plain
+x plain.render
+. materialized tetra vulkan --target linux-x64 --render=vulkan app.tdx
+$ vulkan
+$ /usr/bin/jq -S . app.render/render.json
+o app.json
+$ /usr/bin/jq -S . vulkan.render/render.json
+o vulkan.json
+m app.json vulkan.json
+# The seed finds the headers of the processor renderer above its own directory.
+$ /usr/bin/mkdir host
+$ /usr/bin/cp {seed} host/seed
+$ /usr/bin/ln -s @/compiler host/compiler
+% MODE spirv cpu
+. materialized host/seed seed-{MODE} --target linux-x64 --render={MODE} app.tdx
+. materialized tetra app-{MODE} --target linux-x64 --render={MODE} app.tdx
+$ seed-{MODE}
+$ app-{MODE}
+$ /usr/bin/jq -S . seed-{MODE}.render/render.json
+o seed.json
+$ /usr/bin/jq -S . app-{MODE}.render/render.json
+o app.json
+j backend {MODE}
+m app.json seed.json
+$ /usr/bin/jq ".kernels|length" app-{MODE}.render/render.json
+^ ^([2-9]|[1-9][0-9]+)\s*$
+%
+$ /usr/bin/diff -r seed-spirv.render app-spirv.render
+: objects.sh
++ export PATH=/usr/bin
++ jq -r '.kernels[]' "$1/render.json" | while read -r file; do readelf -h "$1/$file" || exit 1; done
+$ /usr/bin/bash objects.sh app-cpu.render
+> REL (Relocatable file)
+- EXEC
+- DYN
+. refused compatible\shost\starget materialize --target=wasm32-web --render=cpu -o refused app.tdx
+: refused.render
++ kept
+p kept refused.render
+. refused render\soutput materialize -o refused app.tdx
+m refused.render kept
+# A signature does not make a graph valid: here one stores through a value that comes later.
+: damage.sh
++ # Change the first store to use the value 0, and sign the graph with a new key.
++ export PATH=/usr/bin LC_ALL=C
++ openssl genpkey -algorithm ed25519 -out key.pem
++ size=$(($(stat -c %s app.tdx) - 105))
++ printf 'TETRATDX\1' >bad.tdx
++ openssl pkey -in key.pem -pubout -outform DER | tail -c 32 >>bad.tdx
++ tail -c +42 app.tdx | head -c "$size" >>bad.tdx
++ at=$(grep -obUaP '\x05store\x00\x00\x02' bad.tdx | head -1 | cut -d : -f 1)
++ [ -n "$at" ] || exit 1
++ printf '\0' | dd of=bad.tdx bs=1 seek=$((at + 9)) conv=notrunc status=none
++ openssl pkeyutl -sign -inkey key.pem -rawin -in bad.tdx -out sign
++ cat sign >>bad.tdx
+$ /usr/bin/bash damage.sh
+. refused expected\san\searlier\sshader\svalue materialize -o refused bad.tdx

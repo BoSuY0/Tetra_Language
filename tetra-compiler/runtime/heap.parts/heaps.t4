@@ -136,7 +136,9 @@ uses io, mem:
 // unmap it, because a check of a stale pointer reads a slot without the lock.
 func hollow(span: usize) -> Bool
 uses io, mem:
-    if core.heap_syscall(28, word(span, BASE), word(span, EXTENT), 4) != 0i64:
+    let base = word(span, BASE)
+    let bytes = word(span, EXTENT)
+    if core.heap_syscall(28, base, bytes, 4) != 0i64:
         return false
     set(span, CARVED, 0usize)
     set(span, FREE, 0usize)
@@ -301,7 +303,7 @@ uses io, mem:
         next = map_memory(0usize, BOOK_WORDS * 8usize)
         if next == 0usize:
             return 0usize
-        core.heap_event(5, BOOK_WORDS * 8usize)
+        core.heap_event(5, BOOK_WORDS * 8usize, next)
         set(next, SELF as isize, next)
         set(next, FOLLOWING as isize, books)
         books = next
@@ -410,7 +412,7 @@ uses io, mem:
         let next = word(at, FOLLOWING as isize)
         if !unmap_memory(at, BOOK_WORDS * 8usize):
             return false
-        core.heap_event(6, BOOK_WORDS * 8usize)
+        core.heap_event(6, BOOK_WORDS * 8usize, at)
         at = next
     books = 0usize
     return true

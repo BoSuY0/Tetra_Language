@@ -6,14 +6,16 @@ enum Packet:
     case bytes([]u8)
     case empty
 
-func unpack(packet: consume Packet) -> []u8 uses alloc, mem:
+func unpack(packet: consume Packet) -> []u8
+uses alloc, mem:
     match packet:
     case Packet.bytes(data):
         return data
     case Packet.empty:
         return core.make_u8(0)
 
-func close(flag: Bool) -> Int uses alloc, mem:
+func close(flag: Bool) -> Int
+uses alloc, mem:
     let left = core.make_u8(8192)
     let right = core.make_u8(4096)
     let a = Pair(left: left, right: right)
@@ -29,7 +31,8 @@ func close(flag: Bool) -> Int uses alloc, mem:
             return 2
     return 0
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     for i in 0..<1024:
         let bytes = unpack(Packet.bytes(core.make_u8(32768)))
         if bytes.len != 32768 || close(i % 2 == 0) != 0:

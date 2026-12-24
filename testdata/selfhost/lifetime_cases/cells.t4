@@ -4,13 +4,15 @@ struct Box:
 enum Stop:
     case early
 
-func pick(xs: consume []Box, first: Bool) -> Box uses mem:
+func pick(xs: consume []Box, first: Bool) -> Box
+uses mem:
     if first:
         return xs[0]
     let last = xs[2]
     return last
 
-func sort(early: Bool, first: Bool) -> Int throws Stop uses alloc, mem:
+func sort(early: Bool, first: Bool) -> Int throws Stop
+uses alloc, mem:
     var xs = core.collection_new<Box>(3)
     var k = 0
     while k < 3:
@@ -39,7 +41,8 @@ func sort(early: Bool, first: Bool) -> Int throws Stop uses alloc, mem:
         return got.bytes[0] - 2
     return got.bytes[0] - 3
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var n = 0
     var sum = 0
     while n < 1000:

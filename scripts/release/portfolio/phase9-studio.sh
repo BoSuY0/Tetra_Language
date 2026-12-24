@@ -30,7 +30,7 @@ native="$work/packages/tetra-surface/native"
 printf 'int main(void) { return tetra_canvas_serve(); }\n' |
     cc -O2 -x c -include "$native/canvas_present.c" - -lvulkan -lxcb -o "$work/presenter"
 "$work/studio" --once >"$work/frame.bin"
-python3 -B "$repo/testdata/selfhost/canvas.py" "$work/frame.bin"
+"$compiler" run -I "$repo" "$repo/testdata/selfhost/studio_frame.t4" <"$work/frame.bin"
 python3 "$surface/tests/check_canvas.py" "$work/presenter" --bounds "$work/frame.bin" \
     | tee "$work/headless.log"
 status=0

@@ -1,6 +1,0 @@
-manifest "tetra.capsule.v1"
-capsule jobwire:
-    id "tetra://libs/jobwire"
-    version "1.0.0"
-    source "src"
-    target "linux-x64"

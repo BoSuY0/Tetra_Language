@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Record:
+    id "tetra://libs/record"
+    version "1.0.0"
+    source "src"
+    target "linux-x64"
+    permission "io"

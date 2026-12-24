@@ -1,0 +1,126 @@
+# Programs of the repository on other targets: WebAssembly in a page, signed bundles of
+# portable code, and the file formats of Windows and macOS.
+( web NAME SOURCE FLAGS
+$ tetra build --target=wasm32-web -I @/. {FLAGS} @/{SOURCE} -o {NAME}.wasm
+)
+# Every program ends with 0, writes its text and gives its heap back.
+( quiet NAME
+^ (^|\n){NAME}\nheap 0\ntetra_main = 0\nheap 0\ntext ""(\n|$)
+)
+( writes NAME TEXT
+^ (^|\n){NAME}\nheap 0\ntetra_main = 0\nheap 0\ntext "{TEXT}(\\n)?"(\n|$)
+)
+( page NAMES
+: programs.js
++ for (const name of '{NAMES}'.split(' ')) {
++   say(name);
++   await steps.module(name + '.wasm');
++   if (WebAssembly.Module.imports(module).some(item => item.module.startsWith('wasi'))) {
++     say('needs WASI');
++   }
++   steps.heap();
++   await steps.call('tetra_main');
++   steps.heap();
++   steps.text();
++   // Shaders are functions of the module.
++   if (app.green) say('green', app.green().join(' '));
++   if (app.tint) say('tint', app.tint(0.5, 0.25).join(' '), 'and', app.tint(1, 0).join(' '));
++ }
+$ {page} @/testdata/selfhost/web_probe.html "script programs.js"
+)
+= programs of a page
+% NAME recursive iteration ownership integers callback storage fixed_width desktop alias islands \
+  dynamic_islands portable_values outcomes nested_try spans target heap_nested heap_iteration \
+  copy_into
+. web {NAME} testdata/selfhost/{NAME}.t4 -O1
+%
+% NAME closures columns optional_chain ranges frame_views vectors inline_records
+. web {NAME} testdata/selfhost/{NAME}.t4 -O3
+%
+. web shared examples/cli/platforms/shared_cli.t4 -O3
+. web contracts examples/cli/contracts/main.t4 -O1
+. web escaped examples/cli/memory/safe_view/safe_view_aggregate_copy_escape.tetra -O1
+. web gateway examples/econet/shop_mesh/gateway -O1
+. page recursive iteration ownership integers callback storage fixed_width desktop alias islands \
+  dynamic_islands portable_values outcomes nested_try spans target heap_nested heap_iteration \
+  copy_into closures columns optional_chain ranges frame_views vectors inline_records shared \
+  contracts escaped gateway
+- needs WASI
+. writes recursive native recursion
+. writes desktop desktop storage passed
+. writes spans bounded buffers
+. writes target wasm32-web
+. writes shared Tetra cross-platform CLI OK
+. writes contracts contracts passed
+% NAME iteration ownership integers callback storage fixed_width alias islands dynamic_islands \
+  portable_values outcomes nested_try heap_nested heap_iteration copy_into closures columns \
+  optional_chain ranges frame_views vectors inline_records escaped gateway
+. quiet {NAME}
+%
+= shaders and their code
+( shader NAME SOURCE
+$ {seed} build --emit=render-ir -o reference.json @/{SOURCE}
+$ /usr/bin/jq -S . reference.json
+o reference
+$ tetra build --emit=render-ir -o actual.json @/{SOURCE}
+$ /usr/bin/jq -S . actual.json
+o actual
+m reference actual
+e reference.json
+e actual.json
+. web {NAME} {SOURCE} -O1
+)
+. shader tint testdata/selfhost/color.t4
+. shader green examples/cli/todex_portable/main.t4src
+. page tint green
+. quiet tint
+> tint 0.5 0.25 0.125 1 and 1 0 0 1
+. writes green Portable Todex OK
+> green 0 1 0 1
+$ tetra build @/examples/cli/todex_portable -o portable
+$ portable
+^ ^Portable Todex OK\s*$
+= bundles of portable code
+: payload.sh
++ # A bundle between its header and its signature.
++ size=$(/usr/bin/stat -c %s bundle.tdx)
++ /usr/bin/tail -c +42 bundle.tdx | /usr/bin/head -c $((size - 105)) >payload
+% NAME testdata/selfhost/recursive.t4 testdata/selfhost/spans.t4 examples/cli/todex_portable
+$ tetra build --emit=tsir @/{NAME} -o graph
+$ tetra build --emit=tsir @/{NAME} -o repeated
+m graph repeated
+$ tetra build --emit todex @/{NAME} -o bundle.tdx
+$ /usr/bin/bash payload.sh
+m graph payload
+$ {seed} materialize bundle.tdx --target linux-x64 -o reference
+$ tetra materialize bundle.tdx --target linux-x64 -o program
+$ reference
+^ ^[A-Za-z ]+\s*$
+o expected.txt
+$ program
+o actual.txt
+m expected.txt actual.txt
+% FILE graph repeated bundle.tdx payload reference program
+e {FILE}
+%
+%
+= bundles in a page and the signed bundle of the first compiler
+$ tetra build --emit todex @/testdata/selfhost/recursive.t4 -o recursive.tdx
+$ tetra build --emit todex @/testdata/selfhost/spans.t4 -o spans.tdx
+$ tetra build --emit todex @/examples/cli/todex_portable -o portable.tdx
+p signed.tdx @/examples/cli/todex_portable/app.tdx
+% NAME recursive spans portable signed
+$ tetra materialize {NAME}.tdx --target wasm32-web -o {NAME}.wasm
+%
+. page recursive spans portable signed
+. writes recursive native recursion
+. writes spans bounded buffers
+. writes portable Portable Todex OK
+. writes signed Portable Todex OK
+n 2 green 0 1 0 1
+$ tetra run --trust-signer 9354477f6c12fb8bf5ca55cf0ce15d09d7adb2a58519a01be86c047243a00832 \
+  signed.tdx
+^ ^Portable Todex OK\s*$
+$ tetra materialize signed.tdx --target linux-x64 -o program
+$ program
+^ ^Portable Todex OK\s*$

@@ -1,0 +1,107 @@
+# The programs of benchmarks/native do the right work. Two rounds of each are enough here.
+# Another implementation computes each checksum: the seed, this script, or a constant from
+# benchmarks/native/run.py.
+( tools
+: input.sh
++ export PATH=/usr/bin LC_ALL=C
++ # words N...: print numbers as little-endian words of four bytes.
++ words() {
++   local n
++   for n; do
++     printf "$(printf '\\x%02x' $((n & 255)) $((n >> 8 & 255)) \
++       $((n >> 16 & 255)) $((n >> 24 & 255)))"
++   done
++ }
++ # The same numbers in each run.
++ state=1188989633
++ next() { state=$(((state * 1103515245 + 12345) & 0x7fffffff)); value=$((state >> 8)); }
++ # header CASE SIZE: two rounds with a fixed seed and SIZE bytes of data after it.
++ header() { printf "\\x0$1"; words 2 1188989633 $2; }
++ # numbers COUNT: a JSON array of numbers from -999999 to 999999, in the variable text.
++ numbers() {
++   local i
++   values=(0 -999999 999999)
++   for ((i = 3; i < $1; ++i)); do next; values+=($((value % 1999999 - 999999))); done
++   printf -v text ', %d' "${values[@]}"
++   text=$'[\n'"${text:2}"$'\n]\n'
++ }
++ # digest ROUNDS: the checksum of the values as eight bytes.
++ digest() {
++   local i round sum=1188989633
++   for ((round = 0; round < $1; ++round)); do
++     sum=$((sum ^ round))
++     for i in "${values[@]}"; do sum=$((sum * 1099511628211 ^ (i + 999999))); done
++   done
++   words $((sum & 0xffffffff)) $((sum >> 32 & 0xffffffff))
++ }
+)
+( built NAME SOURCE
+$ tetra build -O3 -I @/. -o {NAME} @/benchmarks/native/{SOURCE}
+)
+= matrices, JSON, a hash table, sorting and SipHash
+. tools
+. built bench main.t4
+$ {seed} build -O3 -I @/. -o reference @/benchmarks/native/main.t4
+: inputs.sh
++ . ./input.sh
++ for case in 1 3 4 5; do header $case 0 >input$case; done
++ numbers 1536
++ { header 2 ${#text}; printf %s "$text"; } >input2
++ digest 2 >digest
+$ /usr/bin/bash inputs.sh
+% CASE 1 2 3 4 5
+$ {bench} ./bench input{CASE}
+o actual{CASE}
+$ {bench} ./reference input{CASE}
+o reference{CASE}
+m actual{CASE} reference{CASE}
+$ /usr/bin/stat -c %s actual{CASE}
+" 8\n
+%
+m actual2 digest
+= echoes of a connection
+. tools
+. built bench main.t4
+: inputs.sh
++ . ./input.sh
++ header 6 0 >header
++ for i in 0 1; do { words $i 0; head -c 65528 bench; } >data$i; done
+$ /usr/bin/bash inputs.sh
+$ {bench} ./bench +header +data0 =data0 +data1 =data1
+^ ^$
+= requests with a body in two parts
+. tools
+. built service island_http.t4
+: inputs.sh
++ . ./input.sh
++ header 7 0 >header
++ for i in 0 1; do
++   next
++   numbers $((128 + value % 896))
++   next
++   split=$((value % (${#text} - 1) + 1))
++   {
++     printf 'POST /ingest HTTP/1.1\r\nHost: localhost\r\nContent-Length: '
++     printf '%04d\r\n\r\n%s' ${#text} "${text:0:split}"
++   } >head$i
++   printf %s "${text:split}" >body$i
++   { printf 'HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n'; digest 1; } >answer$i
++ done
+$ /usr/bin/bash inputs.sh
+$ {bench} ./service +header +head0 +body0 =answer0 +head1 +body1 =answer1
+^ ^$
+= entities and tasks
+. tools
+: inputs.sh
++ . ./input.sh
++ header 8 0 >tasks
++ header 9 0 >entities
+$ /usr/bin/bash inputs.sh
+. built ecs ecs.t4
+$ {bench} ./ecs entities
+o digest
+b digest 0 8b40777d7aff34d6
+. built async async_tasks.t4
+$ {bench} ./async tasks
+o digest
+b digest 0 d2fad0a603375e4c

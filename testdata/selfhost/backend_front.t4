@@ -1,10 +1,11 @@
-// Exercise the ordinary front separately with a controlled Unix peer and
-// with a real stepped HTTP origin. No service credentials or external client.
+// Exercise the sample front separately with a controlled Unix peer, with a
+// stepped HTTP origin and with the sample application. No external client.
 module backend_front
 
 import backend_api as api
 import backend_fixture as fx
 import backend_process as service
+import backend_sample as sample
 import backend_tool as t
 import driver.paths as paths
 import driver.spelling as str
@@ -143,10 +144,8 @@ uses alloc, io, link, mem:
     defer:
         w.close(buf)
         t.close()
-    var cmd = t.build("front", false, false)
-    t.arg(cmd, "--actor-workers=1")
-    t.arg(cmd, "-O2")
-    t.compile(cmd, paths.child(t.repo(), "examples/services/tetra-api/front.t4"), "")
+    let source = sample.source()
+    programs(source, 1)
     var srv = t.build("origin", false, true)
     t.arg(srv, "-O2")
     t.arg(srv, "--actor-workers=1")
@@ -170,4 +169,12 @@ uses alloc, io, link, mem:
         return result
     t.require(drained && done, "stepped cancellation or drain")
     print("PASS held peer, trailers, pipeline, 400/413/431, 100-continue and stop\n")
+    let one = pair("pair")
+    if one != 0:
+        return one
+    programs(source, 2)
+    let two = pair("workers")
+    if two != 0:
+        return two
+    print("PASS two processes: refusals, partial upload, bounded RSS and descriptors, drain\n")
     return 0

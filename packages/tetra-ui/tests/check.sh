@@ -17,8 +17,9 @@ if [[ ! -x ./tetra ]]; then
     exit 2
 fi
 
-mkdir -p .cache
-stage="$(mktemp -d "$root/.cache/tetra-ui-check-XXXXXXXX")"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
+stage="$(mktemp -d "$base/tetra-ui-check-XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 project="$stage/app"
 mkdir -p "$project/examples/apps" "$project/tests" "$stage/tmp" "$stage/compiler"
@@ -38,8 +39,10 @@ capsule TetraUIIntegration:
     allow:
         ffi.allow("tetra://packages/tetra-surface")
         ffi.allow("tetra://packages/tetra-ui")
-    dependency "tetra://packages/tetra-ui" "0.1.0" "../../../packages/tetra-ui"
+    dependency "tetra://packages/tetra-ui" "0.1.0" "PACKAGES/tetra-ui"
 CAPSULE
+# A dependency path starts at the capsule that names it.
+sed -i "s|PACKAGES|$(realpath --relative-to="$project" "$root/packages")|" "$project/Capsule.t4"
 # The external demo is the consumer's entry, outside both dependency roots.
 # Stage its bytes inside the consumer. Keep the package test links below.
 cp "$root/examples/apps/tetragram_core_demo.t4" "$project/examples/apps/"

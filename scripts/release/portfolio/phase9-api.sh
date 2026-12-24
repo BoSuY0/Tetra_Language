@@ -11,13 +11,9 @@ front=$(realpath -- "$2")
 mkdir -- "$3"
 work=$(realpath -- "$3")
 cd -- "$work"
-for tool in initdb pg_ctl postgres openssl curl awk shuf; do
+for tool in curl awk; do
     command -v "$tool" >/dev/null
 done
-if (( EUID == 0 )); then
-    echo 'Run this test as an ordinary user; initdb refuses root.' >&2
-    exit 2
-fi
 
 server=
 reactor=
@@ -30,33 +26,12 @@ cleanup() {
         kill "$server" 2>/dev/null || true
         wait "$server" 2>/dev/null || true
     fi
-    if [[ -f db/postmaster.pid ]]; then
-        pg_ctl -D db -m fast -w -t 15 stop >>postgres.log 2>&1
-    fi
-    rm -f -- password key.pem backend.sock
+    rm -f -- backend.sock
 }
 trap cleanup EXIT
-openssl rand -hex 32 | tr -d '\n' >password
-initdb -D db -U tetra_api --auth=scram-sha-256 --pwfile="$work/password" \
-    --no-locale -E UTF8 --no-sync >initdb.log 2>&1
-printf '%s\n' 'hostssl all all 127.0.0.1/32 scram-sha-256' >db/pg_hba.conf
-openssl req -x509 -nodes -newkey rsa:2048 -days 1 -sha256 -subj '/CN=localhost' \
-    -addext 'subjectAltName=DNS:localhost' -keyout key.pem -out ca.pem >openssl.log 2>&1
-
-port=$(shuf -i 21000-39000 -n 1)
-cat >db/postgresql.auto.conf <<CONF
-listen_addresses = '127.0.0.1'
-port = $port
-unix_socket_directories = ''
-ssl = on
-ssl_cert_file = '../ca.pem'
-ssl_key_file = '../key.pem'
-ssl_min_protocol_version = 'TLSv1.3'
-CONF
-pg_ctl -D db -l postgres.log -t 15 -w start >pg-start.log 2>&1
 
 mkfifo ready backend-ready
-TETRA_DB_PORT=$port TETRA_API_LOCAL=1 "$backend" <password >backend-ready 2>service.log &
+SAMPLE_LOCAL=1 "$backend" >backend-ready 2>service.log &
 server=$!
 exec {worker_ready}<backend-ready
 read -r -t 10 startup <&"$worker_ready"
@@ -66,24 +41,27 @@ exec {worker_ready}<&-
 reactor=$!
 exec {announce}<ready
 if ! read -r -t 10 api_port <&"$announce" || [[ ! $api_port =~ ^[0-9]{1,5}$ ]]; then
-    echo 'tetra-api failed to announce its listener.' >&2
+    echo 'The front failed to announce its listener.' >&2
     exit 1
 fi
 exec {announce}<&-
-rm -- ready backend-ready password
+rm -- ready backend-ready
 url="http://127.0.0.1:$api_port"
+order='{"name":"a \"quoted\" name","copies":2,"note":""}'
 request() {
     local result
     result=$(curl --noproxy '*' -fsS --max-time 5 -H 'Content-Type: application/json' \
-        --data-binary '{"name":"a \"quoted\" name"}' "$url/names")
-    [[ $result == '{"name":"a \"quoted\" name"}' ]]
+        --data-binary "$order" "$url/orders")
+    [[ $result == "$order" ]]
 }
 [[ $(curl --noproxy '*' -fsS --max-time 5 "$url/health") == '{"ok":true}' ]]
 bad=$(curl --noproxy '*' -sS --max-time 5 -o rejected.body -w '%{http_code}' \
-    -H 'Content-Type: application/json' --data-binary '{"name":17}' "$url/names")
+    -H 'Content-Type: application/json' \
+    --data-binary '{"name":17,"copies":2,"note":""}' "$url/orders")
 [[ $bad == 400 ]]
 bad=$(curl --noproxy '*' -sS --max-time 5 -o rejected.body -w '%{http_code}' \
-    -H 'Content-Type: application/json' --data-binary '{"name":"a","name":"b"}' "$url/names")
+    -H 'Content-Type: application/json' \
+    --data-binary '{"name":"a","name":"b","copies":2,"note":""}' "$url/orders")
 [[ $bad == 400 ]]
 
 rss() {
@@ -118,6 +96,7 @@ printf 'Backend requests=%s start=%s KiB peak=%s KiB end=%s KiB\n' \
     "$requests" "$start" "$peak" "$end" | tee rss-summary.txt
 printf 'Reactor requests=%s start=%s KiB peak=%s KiB end=%s KiB\n' \
     "$requests" "$front_start" "$front_peak" "$front_end" | tee -a rss-summary.txt
-# One page of allocator noise is normal. Cap both the retained and transient growth.
-(( end - start <= 4 && peak - start <= 64 &&
-   front_end - front_start <= 4 && front_peak - front_start <= 64 ))
+# A pool may touch a few pages when two buffers meet for the first time. A leak of 41 bytes per
+# request still exceeds the limit after 400 requests. Cap the transient growth too.
+(( end - start <= 16 && peak - start <= 64 &&
+   front_end - front_start <= 16 && front_peak - front_start <= 64 ))

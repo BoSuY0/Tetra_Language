@@ -1,0 +1,310 @@
+# The commands for Surface applications: canonical shapes from SVG, the search for old
+# interfaces, scene packets with the snapshot of a host, their origin, and golden images.
+( svg TEXT
+: path.svg
+\ {TEXT}
+$ {seed} surface compile-svg --out reference.pathblob path.svg
+$ tetra surface compile-svg --out geometry.pathblob path.svg
+m geometry.pathblob reference.pathblob
+b geometry.pathblob 0 54504231
+$ /usr/bin/bash size.sh
+)
+( path DATA
+. svg <svg viewBox="0 0 32 32"><path d="{DATA}"/></svg>
+)
+( bad TEXT
+: path.svg
+\ {TEXT}
+. refused
+)
+( refused
+$ tetra surface compile-svg --out geometry.pathblob path.svg
+? any
+_ .
+m geometry.pathblob reference.pathblob
+)
+= shapes from SVG paths
+: size.sh
++ # The header counts all words of the file.
++ words=$(/usr/bin/od -An -td4 -j 28 -N 4 geometry.pathblob)
++ [ $((words * 4)) = "$(/usr/bin/stat -c %s geometry.pathblob)" ]
+. svg <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 2h3v4l-3 0z"/></svg>
+. svg <svg viewBox="-2 3 4 5"><path d="M-2 3L2 8"/></svg>
+. path M1 1 C2 2 3 3 4 4 s2 2 3 3 Q8 8 9 9 t2 2 A3 4 45 1 0 20 21z
+. path m.5-.5 1e1 0 v2.3e-1 H1.5 c0 0 -1 3 -4 0 z m1 2t2 3t2 3
+. path M0 1 A1 1 0 1 1 1 0 a-1 4 0 0 1 0 0 a0 2 0 0 1 2 4
+. path M0 1 A120.5 21.75 -23.5 1 1 -12.3 11.7 a12 3 45 0 0 2 5
+. svg <!--shape--><svg viewBox="0 0 3 3"><path d="M&#49; 1"></path><path d="M2 2z"/></svg>
+# A refused shape keeps the last output.
+. bad <!DOCTYPE svg><svg viewBox="0 0 32 32"><path d="M1 2"/></svg>
+. bad <?xml version="1.0"?><svg viewBox="0 0 32 32"><path d="M1 2"/></svg>
+. bad <svg viewBox="0 0 32 32"><path onclick="call()" d="M1 0"/></svg>
+. bad <svg viewBox="0 0 32 32"><path href="x" d="M1 0"/></svg>
+. bad <svg xmlns="foreign" viewBox="0 0 32 32"><path d="M1 0"/></svg>
+. bad <svg viewBox="0 0 1 1" viewBox="0 0 32 32"><path d="M1 0"/></svg>
+. bad <svg viewBox="0 0 32 32"><path d="M0 0"/></svg><svg viewBox="0 0 32 32"><path d="M0 1"/></svg>
+( bad_path DATA
+. bad <svg viewBox="0 0 32 32"><path d="{DATA}"/></svg>
+)
+. bad_path M1 2A3 4 5 6 0 7 8
+. bad_path M1e999 0
+. bad_path M1e 0
+. bad_path M33554432 0
+: long.sh
++ # A path with too many points, or a file with too many blanks after it.
++ export PATH=/usr/bin
++ printf '<svg viewBox="0 0 32 32"><path d="M0 0'
++ [ "$1" = path ] && { printf L; head -c 65535 /dev/zero | sed 's/\x00/1 1 /g'; }
++ printf '"/></svg>'
++ [ "$1" = blanks ] && printf '%1048576s' ''
++ exit 0
+% KIND path blanks
+$ /usr/bin/bash long.sh {KIND}
+o path.svg
+. refused
+%
+= old interfaces, a run and a check
+: audit/.hidden/bad.t4
++ LegacyBlock
+$ tetra surface migrate --check audit
+> Surface 2 migration check: clean
+: audit/a.t4
++   morph.Capsule
++ import lib.core.block
+: audit/b.JSON
++ "web-canvas"
+: audit/c.tetra
++ present_bgra present_rgba LegacyBlock morph.expand_
+$ {seed} surface migrate --check audit
+? any
+^ 6 legacy Surface authoring issue
+o reference
+$ tetra surface migrate --check audit
+? any
+o actual
+m actual reference
+$ tetra surface run @/examples/cli/smoke/basic/hello.tetra
+^ ^Hello from Tetra!\s*$
+$ tetra surface check -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui \
+  @/examples/apps/tetra_studio
+^ ^Checked:
+# The scene comes from a compiled program. The snapshot of the host around it is made here,
+# so that no part of the reader can be left out unseen.
+( tools
+: bytes.sh
++ export PATH=/usr/bin LC_ALL=C
++ # words N...: print numbers as little-endian words.
++ words() {
++   local n
++   for n; do
++     printf "$(printf '\\x%02x' $((n & 255)) $((n >> 8 & 255)) \
++       $((n >> 16 & 255)) $((n >> 24 & 255)))"
++   done
++ }
++ word() { od -An -td4 -j "$2" -N 4 "$1" | tr -d ' '; }
++ # put FILE OFFSET: replace bytes by the input.
++ put() { dd of="$1" bs=1 seek="$2" conv=notrunc status=none; }
++ digest() { printf "$(sha256sum | cut -c 1-64 | sed 's/../\\x&/g')"; }
+: host.sh
++ # Write host.tsh, which describes the frame scene.tsf and the pixels in the file frame.
++ . ./bytes.sh
++ generation=$(word scene.tsf 24)
++ words 843859028 2 $generation 23 2 0 1145850956 $generation 23 1 0 0 0 0 0 0 0 \
++   11 12 13 14 15 -16 64 128 256 512 0 0 0 0 >part.0
++ printf '\4\11' >part.1
++ words 843924564 2 $generation 1 64 0 1 0 >part.2
++ words 844383565 2 $generation 3 1 2 3 4 0 0 1 0 >part.3
++ : >part.4
++ head -c 256 /dev/zero >host.tsh
++ words 843600724 2 256 | put host.tsh 0
++ tail -c +21 scene.tsf | head -c 20 | put host.tsh 20
++ words 42 5 | put host.tsh 40
++ for i in 0 1 2 3 4; do
++   size=$(stat -c %s part.$i)
++   words "$(stat -c %s host.tsh)" "$size" | put host.tsh $((52 + i * 8))
++   cat part.$i >>host.tsh
++   head -c $((-size & 7)) /dev/zero >>host.tsh
++ done
++ words "$(stat -c %s host.tsh)" | put host.tsh 12
++ tail -c +65 scene.tsf | digest | put host.tsh 96
++ digest <part.0 | put host.tsh 128
++ digest <frame | put host.tsh 160
+$ tetra build -O3 -I @/. -I @/packages/tetra-surface -o producer \
+  @/testdata/selfhost/scene_packet.t4
+$ producer
+o scene.tsf
+$ /usr/bin/bash pixels.sh
+$ /usr/bin/bash host.sh
+)
+: snapshot
++ --frame-packet scene.tsf --host-packet host.tsh
+( pixels
+: pixels.sh
++ # Eight by eight pixels, all bytes 33. An argument changes the first and the last byte.
++ export PATH=/usr/bin
++ head -c 256 /dev/zero | tr '\0' '!' >frame
++ [ "$1" ] || exit 0
++ printf '\377' | dd of=frame bs=1 conv=notrunc status=none
++ printf '\0' | dd of=frame bs=1 seek=255 conv=notrunc status=none
+$ /usr/bin/bash pixels.sh
+)
+( provenance COMPILER OUT
+$ {COMPILER} surface provenance --source @/testdata/selfhost/scene_packet.t4 \
+  --dependencies path.svg --binary producer --trace snapshot.json --frame frame \
+  --host-packet host.tsh --frame-packet scene.tsf --out {OUT}
+)
+( traced
+: path.svg
++ <svg/>
+$ tetra surface inspect --frame-packet scene.tsf --host-packet host.tsh --out snapshot.json
+)
+= scene packets with the snapshot of a host
+. pixels
+. tools
+$ {seed} surface inspect --frame-packet scene.tsf
+o reference
+$ tetra surface inspect --frame-packet scene.tsf
+o actual
+m actual reference
+j nodes/1/parent_key_lo 1
+$ {seed} surface inspect --frame-packet scene.tsf --host-packet host.tsh
+o reference
+$ tetra surface inspect --frame-packet scene.tsf --host-packet host.tsh
+o actual
+m actual reference
+j nodes/1/parent_key_lo 1
+. traced
+m snapshot.json reference
+. provenance {seed} reference.json
+. provenance tetra proof.json
+m proof.json reference.json
+: corrupt.sh
++ # corrupt.sh FILE OFFSET VALUE: the offset may name the nodes 0 and 1 and the source record.
++ . ./bytes.sh
++ at() { jq "[.records[] | select(.kind == \"$1\")][$2]$3" reference; }
++ first=$(at node 0 .word_offset) second=$(at node 1 .word_offset)
++ key=$(at node 0 '.words[2]') source=$(at source-location 0 .word_offset)
++ text=$(word scene.tsf 48) metrics=$(word host.tsh 76)
++ cp "$1" good
++ words $(($3)) | put "$1" $(($2))
+( corrupted FILE OFFSET VALUE WHY
+$ /usr/bin/bash corrupt.sh {FILE} {OFFSET} {VALUE}
+$ tetra surface inspect --frame-packet scene.tsf --host-packet host.tsh --out snapshot.json
+? any
+_ {WHY}
+m snapshot.json reference
+$ /usr/bin/cp good {FILE}
+)
+. corrupted scene.tsf 4 3 malformed Surface 2 frame packet
+. corrupted scene.tsf 20 123 invalid Surface window identity or metrics
+. corrupted scene.tsf 44 0x40000000 invalid Surface scene extent
+. corrupted scene.tsf 64+(second+3)*4 first+1 invalid Surface parent reference
+. corrupted scene.tsf 64+(second+2)*4 key sentinel or duplicate Surface node key
+. corrupted scene.tsf 64+(source+4)*4 0 malformed Surface record or reference
+. corrupted scene.tsf text -1 invalid Surface UTF-8 payload
+. corrupted host.tsh 20 123 canonical Surface frame and Host packet identity mismatch
+. corrupted host.tsh 192 1 nonzero reserved Surface Host word
+. corrupted host.tsh 256+72 13 malformed DisplayList command extent
+. corrupted host.tsh metrics+12 0 invalid Surface Host runtime metrics or total size
+: frame
++ different
+. provenance tetra proof.json
+? any
+_ Surface provenance Host hashes do not match canonical artifacts
+m proof.json reference.json
+( captured COMPILER OUT
+$ {COMPILER} surface golden capture --case test/pixels --target headless --frame frame \
+  --provenance proof.json --host-packet host.tsh --frame-packet scene.tsf --out {OUT}
+)
+( approved COMPILER CAPTURE OUT DIGEST
+$ {COMPILER} surface golden approve --capture {CAPTURE} --reviewer local-test \
+  --approval-id fixture:1 --out {OUT} --expected-frame-sha256 \
+  {DIGEST}
+)
+( compared COMPILER CAPTURE BASELINE OUT
+$ {COMPILER} surface golden compare --capture {CAPTURE} --baseline {BASELINE} --out {OUT}
+)
+( refused_golden WHY
+? any
+_ {WHY}
+x invalid
+)
+( git ARGS
+$ /usr/bin/git -c user.name=Tetra -c user.email=test@localhost -c commit.gpgsign=false \
+  -c core.hooksPath=/dev/null {ARGS}
+)
+= golden images
+. git init -q
+. git commit -q --allow-empty -m start
+. pixels
+. tools
+. traced
+. provenance tetra proof.json
+. captured {seed} original
+o reference.txt
+. captured tetra candidate
+o actual.txt
+m actual.txt reference.txt
+. approved {seed} candidate reference \
+  6bcedd0e1e34dfb98a5df2d2541dcff46f7c4c11d826e5f5b4c6369c2f7ef3bf
+o reference.txt
+. approved tetra original approved \
+  6bcedd0e1e34dfb98a5df2d2541dcff46f7c4c11d826e5f5b4c6369c2f7ef3bf
+o actual.txt
+m actual.txt reference.txt
+% FILE approval.json capture.json frame.bin frame.packet host.packet provenance.json
+m approved/{FILE} reference/{FILE}
+%
+. compared {seed} candidate approved seed-pass
+. compared tetra candidate reference pass
+m pass/comparison.json seed-pass/comparison.json
+r pass/comparison.json
+j changed_bytes 0
+j max_channel_delta 0
+j pass true
+# Nothing is replaced, and only approved images serve as a baseline.
+. captured tetra original
+? any
+_ golden output already exists
+. approved tetra candidate invalid \
+  0000000000000000000000000000000000000000000000000000000000000000
+. refused_golden expected frame SHA-256 does not match candidate
+. compared tetra candidate original invalid
+. refused_golden expected a regular golden document
+l linked approved
+. compared tetra candidate linked invalid
+. refused_golden missing golden bundle directory
+~ approved/approval.json|"frame_sha256": "6|"frame_sha256": "0
+. compared tetra candidate approved invalid
+. refused_golden baseline approval does not match capture
+~ approved/approval.json|"frame_sha256": "0|"frame_sha256": "6
+~ candidate/capture.json|"width_26_6": 512|"width_26_6": 88
+. approved tetra candidate invalid \
+  6bcedd0e1e34dfb98a5df2d2541dcff46f7c4c11d826e5f5b4c6369c2f7ef3bf
+. refused_golden capture manifest identity or artifact mismatch
+~ candidate/capture.json|"width_26_6": 88|"width_26_6": 512
+~ proof.json|{|{"extra": true,
+. captured tetra invalid
+. refused_golden provenance does not bind canonical visual artifacts
+~ proof.json|"extra": true,|
+~ proof.json|"window_id": 7,|"window_id": 125,
+. captured tetra invalid
+. refused_golden provenance does not bind canonical visual artifacts
+~ proof.json|"window_id": 125,|"window_id": 7,
+# The first and the last byte of the pixels change.
+$ /usr/bin/bash pixels.sh changed
+. captured tetra invalid
+. refused_golden Surface provenance Host hashes do not match canonical artifacts
+$ /usr/bin/bash host.sh
+. traced
+. provenance tetra proof.json
+. captured tetra changed
+. compared {seed} changed approved seed-fail
+? any
+. compared tetra changed reference fail
+? any
+m fail/comparison.json seed-fail/comparison.json
+r fail/comparison.json
+j changed_bytes 2
+j max_channel_delta 222
+j pass false

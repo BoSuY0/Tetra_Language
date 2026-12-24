@@ -1,0 +1,38 @@
+// Fields and limits of api.schema.
+module main
+
+struct Order:
+    name: rec.Text
+    copies: rec.Integer
+    note: rec.Text
+
+struct Event:
+    tenant: rec.Integer
+    sequence: rec.Integer
+
+func decode_order(s: inout rec.Store, bytes: Int) -> Order throws rec.Fault:
+    let fields = try rec.object(s, bytes)
+    let cell1 = try rec.member(s, "name", 1, false)
+    let name = try rec.text(s, cell1, 1, 1, 128, false)
+    let cell2 = try rec.member(s, "copies", 2, true)
+    let copies = try rec.integer(s, cell2, 2, 1, 4, false)
+    let cell3 = try rec.member(s, "note", 3, false)
+    let note = try rec.text(s, cell3, 3, 0, 96, true)
+    let count = try rec.finish(s, 3)
+    return Order(name: name, copies: copies, note: note)
+
+func encode_order(s: borrow rec.Store, out: inout wire.Buffer, value: Order) -> Int
+throws rec.Fault:
+    var pos = try rec.write_text(s, out, 0, "name", value.name)
+    pos = try rec.write_integer(out, pos, "copies", value.copies)
+    pos = try rec.write_text(s, out, pos, "note", value.note)
+    return try rec.end_object(out, pos)
+
+func decode_event(s: inout rec.Store, bytes: Int) -> Event throws rec.Fault:
+    let fields = try rec.object(s, bytes)
+    let cell1 = try rec.member(s, "tenant", 1, true)
+    let tenant = try rec.integer(s, cell1, 1, 1, 2147483647, false)
+    let cell2 = try rec.member(s, "sequence", 2, true)
+    let sequence = try rec.integer(s, cell2, 2, 1, 2147483647, false)
+    let count = try rec.finish(s, 2)
+    return Event(tenant: tenant, sequence: sequence)

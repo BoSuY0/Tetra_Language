@@ -1,0 +1,123 @@
+// Run a program of benchmarks/native, which stops itself so that its memory can be measured.
+//   bench_peer PROGRAM INPUT      gives it a file; its output is the output of this program
+//   bench_peer PROGRAM STEP...    gives it a connection: +FILE sends, =FILE expects a file
+// The status is the status of the program.
+module bench_peer
+
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+var argv: [2]u64
+var status: [1]Int
+var data: w.Buffer
+
+func call(number: u64, a: u64, b: u64, c: u64) -> Int
+uses io:
+    var n = -4i64
+    while n == -4i64:
+        n = linux.syscall3(number, a, b, c)
+    return n as Int
+
+// Start the program with one descriptor as its input, and also as its output.
+func start(program: Int, input: Int, both: Bool) -> Int
+uses io:
+    let pid = linux.syscall0(57u64) as Int
+    if pid == 0:
+        linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64)
+        call(33u64, input as u64, 0u64, 0u64)
+        if both:
+            call(33u64, input as u64, 1u64, 0u64)
+        unsafe:
+            argv[0] = s.terminated(program).data as u64
+            linux.syscall3(59u64, argv[0], argv.ptr as u64, (argv.ptr as u64) + 8u64)
+        linux.syscall1(231u64, 127u64)
+    return pid
+
+// The program may stop when its work is done and once more when its runtime ends.
+func finish(pid: Int) -> Int
+uses io:
+    var stops = 0
+    while true:
+        unsafe:
+            let done = linux.syscall4(61u64, pid as u64, status.ptr as u64, 2u64, 0u64)
+            if done != pid as i64:
+                return host.fail("cannot wait for the program")
+        if status[0] & 255 != 127:
+            if status[0] & 127 != 0:
+                return host.fail("the program ended by a signal")
+            if stops == 0 && status[0] == 0:
+                return host.fail("the program did not stop for a measurement")
+            return status[0] >> 8 & 255
+        if status[0] >> 8 != 19 || stops == 2:
+            return host.fail("unexpected stop of the program")
+        stops += 1
+        call(62u64, pid as u64, 18u64, 0u64)
+    return 0
+
+func content(step: Int) -> Int
+uses io:
+    return paths.read(s.intern(files.suffix(s.text(step), 1)))
+
+func hear(fd: Int, want: w.View) -> Int
+uses io:
+    var n = 0
+    while n < want.len:
+        unsafe:
+            let at = w.write_ptr(data, n, want.len - n) as u64
+            let got = call(0u64, fd as u64, at, (want.len - n) as u64)
+            if got <= 0:
+                return host.fail("the program closed the connection")
+            n += got
+    if bin.compare(w.view(data, 0, n), want) != 0:
+        return host.fail("wrong answer of the program")
+    return n
+
+func converse(program: Int, first: Int) -> Int
+uses io:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 0)
+    var client = net.tcp_connect(net.loopback4(net.local_port(listener)), 1000)
+    var peer = net.accept(listener)
+    if client.status != 0 || peer.status != 0:
+        return host.fail("cannot connect")
+    let fd = net.descriptor(client)
+    let pid = start(program, net.descriptor(peer), true)
+    net.close(peer)
+    var at = first
+    while at < host.end_args():
+        let step = s.intern(host.argument_view(at))
+        let text = s.text(content(step))
+        if w.view_byte(s.text(step), 0) == 43:
+            if !stream.send(fd, text):
+                return host.fail("cannot send to the program")
+        else:
+            hear(fd, text)
+        at = host.next_arg(at)
+    // No more input. The program may not say anything else.
+    call(48u64, fd as u64, 1u64, 0u64)
+    let code = finish(pid)
+    unsafe:
+        if call(0u64, fd as u64, w.write_ptr(data, 0, 1) as u64, 1u64) != 0:
+            return host.fail("unexpected bytes after the last answer")
+    return code
+
+func main() -> Int
+uses io:
+    s.start()
+    host.read_args()
+    data = w.allocate(131072)
+    linux.syscall1(37u64, 20u64)
+    let at = host.next_arg(0)
+    let program = s.intern(host.argument_view(at))
+    let first = host.next_arg(at)
+    let byte = w.view_byte(host.argument_view(first), 0)
+    if byte == 43:
+        return converse(program, first)
+    let input = files.source(host.argument_view(first))
+    return finish(start(program, input, false))

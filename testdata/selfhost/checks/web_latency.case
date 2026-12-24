@@ -1,0 +1,105 @@
+# The summary of 30 timing traces of the web runner. The traces are made up: they check
+# the validator, not the speed of a program.
+( traces
+: traces.sh
++ # Write input.json, which names the traces from 30 down to 1, and all traces.
++ export PATH=/usr/bin
++ sha() { local sum; sum=$(printf %s "$1" | sha256sum); echo "\"${sum%% *}\""; }
++ names=$(for i in {30..1}; do printf '"trace-%d.json",' "$i"; done)
++ echo '{"schema":"tetra.surface2.performance.web-latency-manifest.v1",' \
++   "\"traces\":[${names%,}]}" >input.json
++ cat >head <<END
++ { "schema": "tetra.surface.web-runner-trace.v1", "stage": "complete", "exit_code": 0,
++   "artifact_identity": {
++     "package_sha256": $(sha package), "wasm_sha256": $(sha wasm),
++     "loader_sha256": $(sha loader), "support_sha256": $(sha support),
++     "runner_sha256": $(sha runner) },
++   "environment_identity": {
++     "runtime": "node-browser-harness", "runtime_version": "v24.0.0", "platform": "linux",
++     "arch": "x64", "cpu_info_sha256": $(sha cpu) },
++   "workload_identity": {
++     "run_index": @RUN, "workload_id": "studio-64x48", "dataset_sha256": $(sha data),
++     "font_sha256": $(sha font), "width": 64, "height": 48, "release_mode": true },
++   "timings_ms": { "bootstrap": @START, "initial_present": 30.75,
++     "interaction_step": 2e-7, "interaction_present": 3.141592653589793 },
++   "frame_metrics": [
++ END
++ for i in {1..30}; do
++   start=$((80125 + i * 100))
++   [ "$i" = 30 ] && start=500000
++   {
++     sed "s/@RUN/$i/; s/@START/${start%???}.${start: -3}/" head
++     for j in {0..19}; do
++       [ "$j" = 0 ] || echo ,
++       raster=1500
++       [ "$j" = 19 ] && raster=40000
++       printf '{"flags": 5, "frameBuildMicros": %d, "rasterMicros": %d, ' $((2000 + j + i)) $raster
++       printf '"inputTimestampMS": 1000, "inputSerial": %d, ' $((j + 1))
++       printf '"presentedTimestampMS": %d.25, "inputToPresentMS": %d.25}' $((1000 + j)) "$j"
++     done
++     echo ']}'
++   } >"trace-$i.json"
++ done
+$ /usr/bin/bash traces.sh
+p first.json trace-1.json
+)
+( summary COMPILER NAME
+$ {COMPILER} surface measure web-latency --manifest input.json --out {NAME}.json
+)
+= the percentiles of all runs
+. traces
+. summary {seed} control
+. summary tetra actual
+m actual.json control.json
+r actual.json
+j cold_meaningful_p95_ms 113.775
+j input_to_present_p95_ms 19.25
+j frame_build_raster_p95_ms 3.547
+# The runner also writes profiles and counts of allocations. A frame without input has the
+# latency -1 and is no observation.
+: current.sed
++ s/{ "schema"/{ "profiles": [], "schema"/
++ s/"timings_ms": {/"timings_ms": { "close_step": 0.1,/
++ s/]}$/, {"handle": 1, "generation": 21, "workerWakeups": 0, "allocatedBytes": 0, @/
++ s/@$/"allocationCount": 0, "flags": 0, "frameBuildMicros": 0, "rasterMicros": 0, @/
++ s/@$/"inputTimestampMS": 0, "inputSerial": 0, "presentedTimestampMS": 1021, @/
++ s/@$/"inputToPresentMS": -1}]}/
+$ /usr/bin/sed -i -f current.sed trace-1.json
+d trace-1.json first.json
+. summary tetra current
+f current.json
+$ /usr/bin/jq -c ".frame_metrics|length" trace-1.json
+" 21\n
+= traces that do not belong together
+. traces
+( rejected REASON EDIT
+p trace-1.json first.json
+: edit.sed
++ {EDIT}
+$ /usr/bin/sed -i -f edit.sed trace-1.json
+d trace-1.json first.json
+. summary tetra rejected
+? any
+_ {REASON}
+x rejected.json
+)
+. rejected Web\straces\srequire\scontiguous\srun\sindices\s1..30 s/"run_index": 1/"run_index": 2/
+. rejected identity\schanged s/"width": 64/"width": 65/
+. rejected invalid\sWeb\strace\sSHA-256 s/"cpu_info_sha256": "./"cpu_info_sha256": "x/
+. rejected identity\schanged s/"cpu_info_sha256": "../"cpu_info_sha256": "00/
+. rejected Web\slatency\sbudget\sexceeded s/"initial_present": 30.75/"initial_present": 200/
+. rejected nonpositive\sWeb\srunner\sphase\stiming s/"bootstrap": 80.225/"bootstrap": 0/
+. rejected identity\schanged s/"runner_sha256": "../"runner_sha256": "00/
+. rejected unknown\sMET2\sfields\sor\sflags s/"flags": 5/"flags": 8/
+. rejected invalid\sinput-correlated s/"inputToPresentMS": 0.25/"inputToPresentMS": 0.76/
+. rejected invalid\sinput-correlated s/"inputTimestampMS": 1000/"inputTimestampMS": 0/
+. rejected unknown\sMET2\sfields\sor\sflags s/{"flags"/{"extra": true, "flags"/
+. rejected complete\sWeb\srunner\strace s/"complete"/"created"/
+. rejected complete\sWeb\srunner\strace s/{ "schema"/{ "extra": true, "schema"/
+p trace-1.json first.json
+~ input.json|"trace-30.json"|"../outside.json"
+p outside.json trace-30.json
+. summary tetra outside
+? any
+_ .
+x outside.json.json

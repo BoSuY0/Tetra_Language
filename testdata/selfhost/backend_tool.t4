@@ -86,7 +86,16 @@ uses io:
     wire.close(stdout)
     return 0
 
+// The compiler keeps its temporary files in the private directory of the test. Without
+// TMPDIR it would use the working directory, which is the checkout on the disk.
 pub func command(exe: Int) -> proc.Command
+uses io:
+    var cmd = bare_command(exe)
+    if home != 0 && exe == compiler:
+        require(proc.env_view(cmd, "TMPDIR", str.text(home)) == 0, "cannot set TMPDIR")
+    return cmd
+
+pub func bare_command(exe: Int) -> proc.Command
 uses io:
     var cmd = proc.command_view(str.text(exe))
     require(proc.inherit_environment(cmd, false) == 0 && proc.env(cmd, "PATH", "") == 0,

@@ -1,0 +1,189 @@
+# The language server in two sessions of an editor: live edits, stale versions, positions in
+# UTF-16 and names, and then a recorded session whose suggested edit gives a valid program.
+( send METHOD PARAMS
+| {"jsonrpc":"2.0","method":"{METHOD}","params":{PARAMS}}
+)
+( ask ID METHOD PARAMS
+| {"jsonrpc":"2.0","id":{ID},"method":"{METHOD}","params":{PARAMS}}
+)
+( open URI TEXT
+. send textDocument/didOpen {"textDocument":{"uri":"{URI}","version":1,"languageId":"tetra", \
+  "text":"{TEXT}"}}
+)
+( tools
+: replies.sh
++ # Turn the framed answers of the server into one JSON array.
++ export PATH=/usr/bin LC_ALL=C
++ exec <"$1"
++ separator='['
++ while IFS= read -r header; do
++   [[ $header =~ ^Content-Length:\ ([0-9]+)$'\r'$ ]] || exit 1
++   length=${BASH_REMATCH[1]}
++   IFS= read -r blank && [ "$blank" = $'\r' ] || exit 1
++   IFS= read -r -N "$length" body && [ "${#body}" = "$length" ] || exit 1
++   printf '%s%s' "$separator" "$body"
++   separator=','
++ done
++ echo ']'
+)
+( span PATH LINE FROM TO
+j {PATH}/start/line {LINE}
+j {PATH}/start/character {FROM}
+j {PATH}/end/line {LINE}
+j {PATH}/end/character {TO}
+)
+( report INDEX URI COUNT
+j {INDEX}/method textDocument/publishDiagnostics
+j {INDEX}/params/uri {URI}
+j {INDEX}/params/diagnostics/# {COUNT}
+)
+( answer INDEX ID
+j {INDEX}/id {ID}
+j {INDEX}/error (none)
+)
+( replies COUNT
+o frames
+$ /usr/bin/bash replies.sh frames
+n {COUNT} "jsonrpc":"2.0"
+j # {COUNT}
+)
+# The document calls positive with a number that keeps or breaks its rule.
+( change VERSION NUMBER
+. send textDocument/didChange {"textDocument":{"uri":"file:///untitled/editor.t4", \
+  "version":{VERSION}},"contentChanges":[{"text":"module editor\n\n\
+  func positive(n: Int where n > 0) -> Int:\n    return n\n\n\
+  func main() -> Int:\n    return positive({NUMBER})\n"}]}
+)
+( actions ID DIAGNOSTICS
+. ask "{ID}" textDocument/codeAction {"textDocument":{"uri":"file:///untitled/editor.t4"}, \
+  "range":{"start":{"line":6,"character":20},"end":{"line":6,"character":21}}, \
+  "context":{"diagnostics":[{DIAGNOSTICS}]}}
+)
+( name ID METHOD
+. ask {ID} {METHOD} {"textDocument":{"uri":"file:///untitled/editor.t4"}, \
+  "position":{"line":6,"character":15}}
+)
+( close URI
+. send textDocument/didClose {"textDocument":{"uri":"{URI}"}}
+)
+= edits, stale versions and positions
+. tools
+p library.t4 @/testdata/selfhost/buffer.t4
+. ask 0 initialize {}
+. send initialized {}
+| {"bad"
+. open file:///untitled/editor.t4 module editor\n\n\
+  func positive(n: Int where n > 0) -> Int:\n    return n\n\n\
+  func main() -> Int:\n    return positive(0)\n
+. actions fix
+. actions stale {"message":"not from the compiler", \
+  "range":{"start":{"line":6,"character":20},"end":{"line":6,"character":21}}}
+. open file:///untitled/другий.t4 module second\nfunc main() -> Int\nuses io:\n     \
+  print(\"🌎\" + missing)\n
+. change 2 1
+# An older version changes nothing.
+. change 1 0
+. name 3 textDocument/definition
+. name 4 textDocument/hover
+. actions clean
+. close file:///untitled/другий.t4
+. change 3 -2
+. actions negative
+. close file:///untitled/editor.t4
+. name 5 textDocument/definition
+. open file://{dir}/library.t4 module buffer\nfunc main() -> Int\nuses alloc, mem:\n     \
+  var data = core.make_u8(2)\n    return data.len - 2\n
+. ask 6 shutdown null
+. send exit {}
+$ tetra lsp --stdio
+. replies 17
+. answer 0 0
+j 0/result/capabilities/positionEncoding utf-16
+j 1/id null
+j 1/error/code -32700
+. report 2 file:///untitled/editor.t4 1
+. span 2/params/diagnostics/0/range 6 20 21
+> where contract
+. answer 3 fix
+> "changes":{"file:///untitled/editor.t4":[{"range":{"start":{"character":20,"line":6},\
+  "end":{"character":21,"line":6}},"newText":"1"}]}
+. answer 4 stale
+j 4/result/# 0
+. report 5 file:///untitled/другий.t4 1
+# The globe takes two units of UTF-16.
+. span 5/params/diagnostics/0/range 3 18 25
+. report 6 file:///untitled/editor.t4 0
+j 6/params/version 2
+. answer 7 3
+j 7/result/# 1
+. span 7/result/0/range 2 5 13
+. answer 8 4
+j 8/result/contents/kind markdown
+j 8/result/contents/value     func positive(n: Int where n > 0) -> Int:
+. answer 9 clean
+j 9/result/# 0
+. report 10 file:///untitled/другий.t4 0
+. report 11 file:///untitled/editor.t4 1
+j 11/params/version 3
+. answer 12 negative
+> "changes":{"file:///untitled/editor.t4":[{"range":{"start":{"character":20,"line":6},\
+  "end":{"character":22,"line":6}},"newText":"1"}]}
+. report 13 file:///untitled/editor.t4 0
+j 14/id 5
+j 14/error/code -32602
+. report 15 file://{dir}/library.t4 0
+. answer 16 6
+j 16/result null
+= a recorded session with an edit that repairs the program
+. tools
+: feed.sh
++ # Send every line of a recorded session to the server.
++ export PATH=/usr/bin LC_ALL=C
++ while IFS= read -r body; do
++   printf 'Content-Length: %d\r\n\r\n%s' "${#body}" "$body"
++ done <"$1" | "$2" lsp --stdio
+$ /usr/bin/bash feed.sh @/cli/internal/cmd/testdata/lsp/full_session.jsonl {compiler}
+. replies 12
+- "error"
+. report 1 file:///fixture.tetra 0
+. answer 2 2
+j 2/result/0/name answer
+. span 2/result/0/selectionRange 0 6 12
+. answer 3 3
+j 3/result/contents/value     const answer: Int = 42
+. answer 4 4
+j 4/result/0/label answer
+. answer 5 5
+j 5/result/# 1
+j 5/result/0/uri file:///fixture.tetra
+. span 5/result/0/range 0 6 12
+. answer 6 6
+j 6/result/# 2
+. span 6/result/0/range 0 6 12
+. span 6/result/1/range 3 9 15
+j 6/result/1/uri file:///fixture.tetra
+. answer 7 7
+> "changes":{"file:///fixture.tetra":[{"range":{"start":{"character":6,"line":0},\
+  "end":{"character":12,"line":0}},"newText":"value"},\
+  {"range":{"start":{"character":9,"line":3},\
+  "end":{"character":15,"line":3}},"newText":"value"}]}
+. answer 8 8
+> "newText":"const answer: Int = 42\n\nfunc main() -> Int:\n    return answer\n"}]
+. report 9 file:///fixture.tetra 1
+j 9/params/diagnostics/0/code TETRA2001
+j 9/params/diagnostics/0/message function 'main' uses effect 'io' but does not declare it
+. answer 10 9
+j 10/result/0/title Add uses io to function main
+> "changes":{"file:///fixture.tetra":[{"range":{"start":{"character":18,"line":2},\
+  "end":{"character":18,"line":2}},"newText":" uses io"}]}
+. answer 11 10
+j 11/result null
+: fixture.t4
++ const answer: Int = 42
++
++ func main() -> Int uses io:
++     print("x")
++     return answer
+$ tetra run fixture.t4
+? 42
+" x

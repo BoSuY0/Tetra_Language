@@ -18,7 +18,6 @@ import lib.core.math.exponential as exponential
 import lib.core.math.trigonometry as trig
 import lib.core.net.poll as poll
 import lib.core.os.argv as argv
-import lib.core.postgres.scram as scram
 import lib.core.string.decimal_float as decimal
 import lib.core.string.utf8 as utf8
 import lib.core.sync.futex_sys as futex
@@ -66,7 +65,7 @@ uses alloc, io, mem:
     let word = ghash.Word(high: 0u64, low: 1u64)
     if word.low != 1u64 || !scratch.valid(0usize, 0):
         return 2
-    if point.WORK_BYTES < field.ELEMENT_BYTES || scram.WORK_BYTES < 32:
+    if point.WORK_BYTES < field.ELEMENT_BYTES:
         return 3
     if !collection_contracts():
         return 4

@@ -5,13 +5,16 @@ struct Note:
 enum Failure:
     case invalid(String)
 
-func bytes() -> Packet uses alloc, mem:
+func bytes() -> Packet
+uses alloc, mem:
     return Packet(body: core.make_u8(128))
 
-func note() -> Note? uses alloc, mem:
+func note() -> Note?
+uses alloc, mem:
     return Note(label: "body".copy())
 
-func parse(fail: Bool) -> String throws Failure uses alloc, mem:
+func parse(fail: Bool) -> String throws Failure
+uses alloc, mem:
     if fail:
         throw Failure.invalid("bad".copy())
     return "ok".copy()
@@ -19,21 +22,25 @@ func parse(fail: Bool) -> String throws Failure uses alloc, mem:
 func add(left: borrow String, right: borrow String) -> Int:
     return left.len + right.len
 
-func pair(fail: Bool) -> Int throws Failure uses alloc, mem:
+func pair(fail: Bool) -> Int throws Failure
+uses alloc, mem:
     let result = add("x".copy(), try parse(fail))
     return result
 
-func forward(fail: Bool) -> Int throws Failure uses alloc, mem:
+func forward(fail: Bool) -> Int throws Failure
+uses alloc, mem:
     return try pair(fail)
 
 func view(text: borrow String) -> borrow String:
     return text
 
-func dispose(data: consume []u8) -> Bool uses mem:
+func dispose(data: consume []u8) -> Bool
+uses mem:
     drop(data)
     return true
 
-func main() -> Int uses alloc, mem:
+func main() -> Int
+uses alloc, mem:
     var i = 0
     while i < 2048:
         let score = catch forward(i % 2 == 0):

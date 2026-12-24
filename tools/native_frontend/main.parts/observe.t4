@@ -197,12 +197,8 @@ uses io, link:
         return observe("json-scan", src, first)
     if encoding == MEMORY:
         return observe("memory-trial", src, first)
-    if encoding == PG_FRAME:
-        return observe("pg-frame", src, first)
     if encoding == HTTP:
         return observe("http", src, first)
-    if encoding == HTML:
-        return observe("html", src, first)
     if encoding == JSON_STRING:
         return observe("json-string", src, first)
     if encoding == JSON_VIEW:

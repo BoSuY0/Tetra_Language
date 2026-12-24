@@ -60,6 +60,9 @@ $ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/v
 $ {v} full
 ? 4
 ! needs the owner's permission
+$ {v} full --cold --plan
+> plan: 
+> nothing was run
 $ {v} full --approved
 ? 4
 ! needs one cold run first

@@ -1,0 +1,160 @@
+# Contracts on values: how many proofs a program needs, which programs are refused, and
+# predicates in interfaces. The seed must agree with the compiler.
+( both ARGS
+$ {seed} {ARGS}
+$ tetra {ARGS}
+)
+( proved COUNT
+% COMPILER {seed} tetra
+$ {COMPILER} prove main.t4
+" Proved {COUNT} obligations: main.t4\n
+_ ^$
+%
+)
+( rejected REASON
+% ACTION check prove
+% COMPILER {seed} tetra
+$ {COMPILER} {ACTION} main.t4
+? 1
+! {REASON}
+%
+%
+)
+( example
+p main.t4 @/examples/cli/contracts/main.t4
+)
+= the command and its usage
+. example
+( usage STATUS ARGS
+$ tetra prove {ARGS}
+? {STATUS}
+! usage: tetra prove <module>
+^ ^$
+)
+. usage 0 --help
+. usage 0 -h
+. usage 2 main.t4 main.t4
+$ tetra prove
+? 2
+! usage: tetra prove <module>
+^ ^$
+. proved 7
+~ main.t4|let port: Port = endpoint(443u16)|let n = 443u16\n    let port: Port = endpoint(n)
+. proved 7
+= programs whose contracts do not hold
+( broken CHANGE
+. example
+~ main.t4|{CHANGE}
+)
+. broken func endpoint|struct Record:\n    port: Port\n\nfunc endpoint
+. rejected where requires
+. broken let port: Port|let f: fn(u16) -> u16 = endpoint\n    let port: Port
+. rejected check its where contract
+. broken endpoint(443u16)|endpoint(0u16)
+. rejected where contract for port
+. broken transfer(23u64)|transfer(1001u64)
+. rejected requires [1, 1000]; inferred 1001
+. broken return port|return 0u16
+. rejected where contract for result
+. broken value >= 1|value > 65535
+. rejected empty where range
+. broken amount > 0|other > 0
+. rejected where must compare 'amount'
+. broken value > 0 && value <= 1000|value <= 1000
+. rejected where contract for amount
+. broken value > 0 && value <= 1000|value > 0
+. rejected where contract for amount
+. broken return 0u64|return transfer(value)
+. rejected where contract for amount
+# A division without a proof is valid, but it is not proved.
+. broken  where divisor > 0|
+. both check main.t4
+% COMPILER {seed} tetra
+$ {COMPILER} prove main.t4
+? 1
+! cannot prove divisor is nonzero
+%
+= ranges at the end of the largest numbers
+( wide
+: main.t4
++ module main
++
++ type High = u64 where value >= 9223372036854775808
++ type Top = High where value > 18446744073709551613
++
++ func high(n: Top) -> High:
++     return n
++
++ func half(x: u64) -> u64:
++     if x == 0u64 || x > 8u64:
++         return 0u64
++     else:
++         return 8u64 / x
++
++ func main() -> Int:
++     let h: High = high(18446744073709551615)
++     if h != 18446744073709551615u64 || half(2u64) != 4u64:
++         return 1
++     return 0
+)
+. wide
+. proved 4
+. both run main.t4
+~ main.t4|high(18446744073709551615)|high(18446744073709551613)
+. rejected where contract for n
+. wide
+~ main.t4|return n|return n + 2u64
+. rejected where contract for result
+= predicates in interfaces
+( interface NAME
+$ {seed} interface -o reference.t4i providers/{NAME}.t4
+$ /usr/bin/mkdir -p lib
+$ tetra interface -o lib/{NAME}.t4i providers/{NAME}.t4
+m lib/{NAME}.t4i reference.t4i
+)
+: providers/aliases.t4
++ module lib.aliases
++
++ type Positive = Int where value > 0
++ type Small = Positive where value < 100
++
++ pub func require(n: Small where n >= 5) -> Positive:
++     return n
+. interface aliases
+: providers/signed.t4
++ module lib.signed
++
++ pub func pick(n: i64 where n >= -9223372036854775808 && n < 0) -> i64:
++     return n
+. interface signed
+: providers/bound.t4
++ module lib.bound
++
++ pub func take(n: borrow u64 where n >= 9223372036854775808) -> u64:
++     return n
+. interface bound
+: main.t4
++ module app
++ import lib.bound as bound
++
++ func main() -> Int:
++     let value = 9223372036854775808u64
++     let result = bound.take(value)
++     return 0
+$ tetra check main.t4
+~ main.t4|9223372036854775808|1
+$ tetra check main.t4
+? 1
+! where contract for n
+# The right hash of a changed file does not make a weaker predicate valid.
+: weaken.sh
++ export PATH=/usr/bin
++ body=$(tail -n +2 lib/bound.t4i | sed 's/ where n >= 9223372036854775808//')
++ hash=$(sha256sum <<<"$body")
++ printf '// t4i-hash: sha256:%s\n%s\n' "${hash%% *}" "$body" >changed.t4i
++ mv changed.t4i lib/bound.t4i
+$ /usr/bin/bash weaken.sh
+q lib/bound.t4i where n
+$ tetra check main.t4
+? 1
+! T4I where contract mismatch

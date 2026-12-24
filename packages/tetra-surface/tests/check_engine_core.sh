@@ -15,8 +15,9 @@ fi
 
 # The native Surface capsule carries platform dependencies. Stage the pure modules and
 # the original demo/test sources in an independent module root with no capsule.
-mkdir -p .cache
-stage="$(mktemp -d "$root/.cache/engine-check-XXXXXXXX")"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
+stage="$(mktemp -d "$base/engine-check-XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/lib" "$stage/examples/apps" "$stage/tests" "$stage/tmp"
 ln -s "$root/packages/tetra-surface/lib/engine" "$stage/lib/engine"

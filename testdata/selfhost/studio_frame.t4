@@ -1,0 +1,72 @@
+// Read one frame of the native Studio from standard input and check it without a display:
+// a TCS1 header, the title, a background and rectangles that stay inside of the window and
+// hold the memory and the processor chart. The status names the first rule that fails.
+module studio_frame
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const LIMIT: Int = 65536
+const WIDTH: Int = 640
+const HEIGHT: Int = 300
+
+func word(frame: borrow wire.Buffer, at: Int) -> i64:
+    var value = 0i64
+    for i in 0..<4:
+        let byte = wire.byte_at(frame, at + i) as i64
+        value = value | (byte << (8 * i))
+    return value
+
+func receive(frame: inout wire.Buffer) -> Int
+uses io, link:
+    var size = 0
+    while size < LIMIT:
+        let room = wire.write_ptr(frame, size, LIMIT - size)
+        let got = linux.read(0i64, room, (LIMIT - size) as usize) as Int
+        if got <= 0:
+            return size
+        size += got
+    return size
+
+func check(frame: borrow wire.Buffer, size: Int) -> Int:
+    if size < 16 || !wire.equals_text(frame, 0, "TCS1"):
+        return 1
+    if word(frame, 4) != WIDTH as i64 || word(frame, 8) != HEIGHT as i64:
+        return 2
+    let title = word(frame, 12)
+    if title > (size - 24) as i64 || !wire.equals_text(frame, 16, "Tetra Control Center"):
+        return 3
+    let start = 24 + title as Int
+    let count = word(frame, start - 4)
+    if count < 2i64 || count > 92i64 || size != start + count as Int * 20:
+        return 4
+    var memory = false
+    var processor = false
+    for i in 0..<(count as Int):
+        let at = start + i * 20
+        let x = word(frame, at)
+        let y = word(frame, at + 4)
+        let width = word(frame, at + 8)
+        let height = word(frame, at + 12)
+        let color = word(frame, at + 16)
+        // Negative numbers have their top bit set, so that they are too large here.
+        if x >= WIDTH as i64 || y >= HEIGHT as i64 || width == 0i64 || height == 0i64:
+            return 5
+        if width > WIDTH as i64 - x || height > HEIGHT as i64 - y:
+            return 6
+        memory = memory || color == 0x2C68A2FFi64
+        processor = processor || color == 0x1D7F55FFi64
+    if !memory || !processor:
+        return 7
+    return 0
+
+func main() -> Int
+uses io, link:
+    var frame = wire.allocate(LIMIT)
+    if frame.status != 0:
+        return 8
+    let size = receive(frame)
+    let status = check(frame, size)
+    if status == 0:
+        print("Native Studio: one complete frame with memory and CPU charts\n")
+    return status

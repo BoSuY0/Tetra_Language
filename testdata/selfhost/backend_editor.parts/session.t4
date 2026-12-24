@@ -99,25 +99,17 @@ uses io:
 
 func diagnostics(index: Int, invalid: Bool) -> Int
 uses io:
-    while true:
-        receive()
-        let params = data.field(reply, 0, "params")
-        t.require(str.is(doc.field(reply, 0, "method"), "textDocument/publishDiagnostics"),
-            "expected published diagnostics")
-        let target = identify(params)
-        t.require(version[target] == data.integer(reply, params, "version"), "stale diagnostics")
-        let list = doc.array(reply, params, "diagnostics")
-        t.require(list > 0, "missing diagnostics")
-        let issues = data.token(reply, list).next > list + 1
-        if target == index:
-            t.require(issues == invalid, "wrong diagnostic status")
-            return list
-        t.require(target == 0 && issues && related == 0, "unexpected related diagnostic")
-        let range = data.field(reply, list + 1, "range")
-        t.require(offset(live[0], range, "start") == find(0, "jobs(server"),
-            "wrong caller range")
-        related += 1
-    return -1
+    receive()
+    let params = data.field(reply, 0, "params")
+    t.require(str.is(doc.field(reply, 0, "method"), "textDocument/publishDiagnostics"),
+        "expected published diagnostics")
+    t.require(identify(params) == index, "unexpected related diagnostic")
+    t.require(version[index] == data.integer(reply, params, "version"), "stale diagnostics")
+    let list = doc.array(reply, params, "diagnostics")
+    t.require(list > 0, "missing diagnostics")
+    let issues = data.token(reply, list).next > list + 1
+    t.require(issues == invalid, "wrong diagnostic status")
+    return list
 
 func edit(index: Int, text: Int, invalid: Bool) -> Int
 uses io:
@@ -139,7 +131,6 @@ uses io, link:
     input = proc.stdin(child)
     output = proc.stdout(child)
     request = 0
-    related = 0
     bin.rewind(0)
     bin.raw("{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}},")
     if mode == 3:

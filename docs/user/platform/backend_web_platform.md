@@ -3,11 +3,13 @@
 Status: local production-capable backend stack for Linux HTTP/PostgreSQL services, validated by the
 TechEmpower-compatible benchmark app.
 
+Database clients and service frameworks are separate packages for Tetra programs. The
+PostgreSQL driver below is internal to the reference compiler and its benchmark app.
+
 This stack has two layers:
 
-- Tetra-source low-level modules: `lib.core.net`, `lib.core.http`, `lib.core.json`, and
-  `lib.core.postgres` expose executable byte-buffer, socket, epoll, HTTP response, JSON, and
-  PostgreSQL wire-frame helpers.
+- Tetra-source low-level modules: `lib.core.net`, `lib.core.http`, and `lib.core.json` expose
+  executable byte-buffer, socket, epoll, HTTP response, and JSON helpers.
 - Runtime/server packages: `compiler/runtime/netrt`, `compiler/runtime/httprt`,
   `compiler/runtime/webrt`, `compiler/runtime/jsonrt`, and `compiler/runtime/pgrt` provide the
   production HTTP server, routing, JSON value handling, PostgreSQL driver, and pool used by the

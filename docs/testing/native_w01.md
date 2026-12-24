@@ -87,7 +87,7 @@ tests have Tetra controls. Their differences still require independent review.
   reader with valid, empty, duplicate and reversed lists and an empty hash.
   A live edit selects only the second file and retains its ordinal after a
   benchmark. Removing its declaration forces a full run. The
-  [Tetra lineage probe][lineage] also covers the [Node reference][affected]:
+  [Tetra lineage probe][lineage] also covers what a Node program checked before:
   changes to shared fragments through two import paths, two generations of
   partial results, two replays, tampering with a rehashed decision, lost
   parent evidence and full fallbacks. It compares every skipped or partial
@@ -191,7 +191,6 @@ These scenarios compare implementations; they cannot serve as Go-free gates.
 [selection]: ../../testdata/selfhost/native_history.parts/affected.t4
 [lineage]: ../../testdata/selfhost/native_history.parts/lineage.t4
 [experiments]: ../../testdata/selfhost/native_history.parts/experiments.t4
-[affected]: ../../testdata/selfhost/native_affected.mjs
 [mutate]: ../../testdata/selfhost/native_history.parts/mutate.t4
 [property]: ../../testdata/selfhost/native_history.parts/property.t4
-[guide]: ../../tools/native_verify/README.md#compare-the-source-stage
+[guide]: ../../tools/native_verify/README.md

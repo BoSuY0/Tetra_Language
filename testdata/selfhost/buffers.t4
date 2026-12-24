@@ -1,0 +1,251 @@
+// Small wire buffers share memory between sizes, threads and a forked child.
+module buffers
+
+import lib.core.sync.thread as thread
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const WORKERS: Int = 4
+const SLOTS: Int = 600
+const TURNS: Int = 8000
+const SYS_FORK: Int = 57
+const SYS_WAIT4: Int = 61
+const SYS_EXIT_GROUP: Int = 231
+
+struct Seat:
+    table: *mut wire.Buffer
+    worker: Int
+    turns: Int
+
+// Fill and check the whole buffer, so that two owners of one byte notice each other.
+func paint(buffer: inout wire.Buffer, mark: Int) -> void:
+    var i: Int = 0
+    while i < wire.capacity(buffer):
+        wire.put_byte(buffer, i, (mark + i & 255) as u8)
+        i = i + 1
+
+func painted(buffer: borrow wire.Buffer, mark: Int) -> Bool:
+    var i: Int = 0
+    while i < wire.capacity(buffer):
+        if wire.byte_at(buffer, i) != (mark + i & 255):
+            return false
+        i = i + 1
+    return true
+
+func blank(buffer: borrow wire.Buffer) -> Bool:
+    var i: Int = 0
+    while i < wire.capacity(buffer):
+        if wire.byte_at(buffer, i) != 0:
+            return false
+        i = i + 1
+    return true
+
+func aligned(buffer: borrow wire.Buffer) -> Bool:
+    var step: Int = 64
+    while step < wire.capacity(buffer) && step < 4096:
+        step = step * 2
+    unsafe:
+        return wire.read_ptr(buffer, 0, 1) as usize & (step - 1) as usize == 0usize
+
+func every_size() -> Int
+uses io:
+    var size: Int = 1
+    while size <= 4200:
+        var one = wire.allocate(size)
+        var two = wire.allocate(size)
+        if one.status != 0 || two.status != 0 || !aligned(one) || !aligned(two):
+            return 1
+        if !blank(one) || !blank(two) || wire.capacity(one) != size:
+            return 2
+        paint(one, 1)
+        paint(two, 2)
+        if !painted(one, 1) || wire.close(one) != 0 || !painted(two, 2) || wire.close(two) != 0:
+            return 3
+        // A closed buffer has no bytes, and closing it again does nothing.
+        if wire.byte_at(one, 0) != -1 || wire.capacity(one) != 0 || wire.close(one) != 0:
+            return 4
+        size = size + 1 + size / 8
+    return 0
+
+// The pool refuses a second close through a forbidden copy of an open buffer.
+func closed_twice() -> Int
+uses io:
+    var hold = wire.allocate(sizeof(wire.Buffer) as Int)
+    var first = wire.allocate(100)
+    unsafe:
+        let place = wire.write_ptr(hold, 0, sizeof(wire.Buffer) as Int) as *mut wire.Buffer
+        place.write(first)
+        var copy = place.read()
+        if wire.close(first) != 0 || wire.close(copy) != -linux.EINVAL:
+            return 5
+    if wire.close(hold) != 0:
+        return 6
+    return 0
+
+func open_all(table: *mut wire.Buffer, from: Int, to: Int, size: Int) -> Bool
+uses io:
+    unsafe:
+        var i = from
+        while i < to:
+            var one = wire.allocate(size)
+            if one.status != 0 || !blank(one):
+                return false
+            paint(one, i)
+            let slot = table.offset(i as isize)
+            slot.write(one)
+            i = i + 1
+    return true
+
+func close_all(table: *mut wire.Buffer, from: Int, to: Int) -> Bool
+uses io:
+    unsafe:
+        var i = to
+        while i > from:
+            i = i - 1
+            let slot = table.offset(i as isize)
+            var one = slot.read()
+            if !painted(one, i) || wire.close(one) != 0:
+                return false
+    return true
+
+// Memory goes back to Linux in groups of 64 buffers. A group in use must keep its bytes.
+func groups() -> Int
+uses io:
+    let bytes = 320 * sizeof(wire.Buffer) as Int
+    var hold = wire.allocate(bytes)
+    unsafe:
+        let table = wire.write_ptr(hold, 0, bytes) as *mut wire.Buffer
+        var size: Int = 64
+        while size <= 4096:
+            if !open_all(table, 0, 320, size) || !close_all(table, 0, 128):
+                return 13
+            if !open_all(table, 0, 50, size) || !close_all(table, 128, 256):
+                return 14
+            if !open_all(table, 50, 256, size) || !close_all(table, 0, 320):
+                return 15
+            size = size * 2
+    if wire.close(hold) != 0:
+        return 16
+    return 0
+
+func size_of(random: Int) -> Int:
+    let kind = random >> 4 & 7
+    return (random >> 8 & (64 << kind) - 1) % 4096 + 1
+
+func next(random: Int) -> Int:
+    return (random * 1103 + 12345) & 0xfffff
+
+// Every turn closes the buffer of one slot, also one that another worker opened in the
+// last round, and opens a new one.
+func work(context: ptr) -> ptr
+uses io:
+    let nil: ptr = 0
+    unsafe:
+        let place = context as *mut Seat
+        let seat = place.read()
+        var random = seat.worker * 7919 + seat.turns
+        var turn: Int = 0
+        while turn < seat.turns:
+            random = next(random)
+            let index = (random >> 3) % (SLOTS / WORKERS) * WORKERS + seat.worker
+            let slot = seat.table.offset(index as isize)
+            var old = slot.read()
+            if wire.capacity(old) > 0:
+                if !painted(old, index) || wire.close(old) != 0:
+                    return nil
+            random = next(random)
+            var fresh = wire.allocate(size_of(random))
+            if fresh.status != 0 || !blank(fresh):
+                return nil
+            paint(fresh, index)
+            slot.write(fresh)
+            turn = turn + 1
+    return context
+
+func leave(code: Int) -> void
+uses io:
+    linux.syscall1(SYS_EXIT_GROUP as u64, code as u64)
+
+// No lock can stay behind in a child of a process with busy threads.
+func child() -> Int
+uses io:
+    unsafe:
+        let id = linux.syscall0(SYS_FORK as u64)
+        if id == 0i64:
+            var i: Int = 0
+            while i < 300:
+                var one = wire.allocate(i * 13 % 4096 + 1)
+                if one.status != 0 || !blank(one):
+                    leave(1)
+                paint(one, i)
+                if i % 3 != 0 && wire.close(one) != 0:
+                    leave(2)
+                i = i + 1
+            leave(0)
+        if id < 0i64:
+            return 7
+        var status = wire.allocate(4)
+        let word = wire.write_ptr(status, 0, 4)
+        if linux.syscall4(SYS_WAIT4 as u64, id as u64, word as u64, 0u64, 0u64) != id:
+            return 8
+        let code = wire.u32be_at(status, 0)
+        wire.close(status)
+        if code != 0i64:
+            return 9
+    return 0
+
+func threads() -> Int
+uses io, link:
+    let nil: ptr = 0
+    let row = sizeof(wire.Buffer) as Int
+    let seat = sizeof(Seat) as Int
+    let handle = sizeof(thread.Thread) as Int
+    var table = wire.allocate(SLOTS * row)
+    var seats = wire.allocate(WORKERS * seat)
+    var live = wire.allocate(WORKERS * handle)
+    unsafe:
+        let start = work as extern "C" fn(ptr) -> ptr
+        let slots = wire.write_ptr(table, 0, SLOTS * row) as *mut wire.Buffer
+        var round: Int = 0
+        while round < 3:
+            var i: Int = 0
+            while i < WORKERS:
+                // Each round moves the workers on to the slots of their neighbours.
+                let place = wire.write_ptr(seats, i * seat, seat) as *mut Seat
+                place.write(Seat(table: slots, worker: (i + round) % WORKERS, turns: TURNS))
+                let saved = wire.write_ptr(live, i * handle, handle) as *mut thread.Thread
+                saved.write(thread.spawn(start, place as ptr))
+                i = i + 1
+            let status = child()
+            i = 0
+            while i < WORKERS:
+                let joining = wire.write_ptr(live, i * handle, handle) as *mut thread.Thread
+                var one = joining.read()
+                let joined = thread.join(one)
+                if joined.status != 0 || joined.value == nil:
+                    return 10
+                i = i + 1
+            if status != 0:
+                return status
+            round = round + 1
+        var index: Int = 0
+        while index < SLOTS:
+            var last = __method.read(slots.offset(index as isize))
+            if wire.capacity(last) > 0:
+                if !painted(last, index) || wire.close(last) != 0:
+                    return 11
+            index = index + 1
+    if wire.close(live) != 0 || wire.close(seats) != 0 || wire.close(table) != 0:
+        return 12
+    return 0
+
+func main() -> Int
+uses io, link:
+    var result = every_size()
+    if result == 0:
+        result = closed_twice()
+    if result == 0:
+        result = groups()
+    if result == 0:
+        result = threads()
+    return result

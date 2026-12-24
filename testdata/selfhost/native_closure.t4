@@ -41,7 +41,7 @@ uses io:
         var edge = sym.first_import(i)
         while edge != 0:
             let target = sym.import_target(edge)
-            if target < 1 || target > count || imports >= 4095:
+            if target < 1 || target > count || imports >= 8191:
                 return host.fail("invalid import table")
             json.item()
             bin.number(target)

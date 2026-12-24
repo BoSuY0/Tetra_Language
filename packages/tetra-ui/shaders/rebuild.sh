@@ -4,8 +4,9 @@ umask 077
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$root"
 test -x ./tetra
-mkdir -p .cache
-work="$(mktemp -d "$root/.cache/ui-shaders-XXXXXXXX")"
+base="${TMPDIR:-$root/.cache}"
+mkdir -p "$base"
+work="$(mktemp -d "$base/ui-shaders-XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 
@@ -16,6 +17,7 @@ generated="$work/shader_assets.t4"
 
 emit() {
     local source="$1" entry="$2" pairs="${3:-}" size
+    rm -f "$work/raw.spv"
     ./tetra build --emit=spirv --shader-entry="$entry" -o "$work/raw.spv" "$source"
     if [[ -n "$pairs" ]]; then
         # RenderIR keeps textures and samplers separate. Assign samplers at 8+n to

@@ -4,6 +4,7 @@ import ast
 import concurrent.futures
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -324,8 +325,12 @@ def replay(cli, args, compiler, ledger, root, names):
     failures = 0
     reviewed = 0
     stale = 0
-    (ROOT / ".cache").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ROOT / ".cache", prefix="parity-") as name:
+    # The compiler syncs each of these short-lived programs, so keep them off the disk.
+    place = Path(os.environ.get("TMPDIR") or "/dev/shm")
+    if not os.access(place, os.W_OK):
+        place = ROOT / ".cache"
+        place.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=place, prefix="parity-") as name:
         work = Path(name)
         (work / "empty").mkdir()
 

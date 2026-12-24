@@ -1,0 +1,20 @@
+# The daily command "tetra test DIRECTORY..." finds and runs every test of the library, the
+# examples and the packages without import roots. Each file also has a row of its own.
+= the tests of the repository
+: declared.sh
++ # List all declared tests without the help of the compiler.
++ export PATH=/usr/bin LC_ALL=C
++ grep -rE '^test "[^"]+":' "$@" | sed -E 's/^([^:]+):test "([^"]+)":.*/\1|\2/' | sort
+$ /usr/bin/bash declared.sh @/lib @/examples @/packages
+o declared
+$ tetra test --jobs=1 --report=json @/lib @/examples @/packages
+o report.json
+j failed 0
+: passed.jq
++ .results[] | select(.passed and .exit_code == 0) | .filename + "|" + .name
+$ /usr/bin/jq -r -f passed.jq report.json
+o names
+$ /usr/bin/env LC_ALL=C /usr/bin/sort names
+o passed
+> lib/core/actors/relations.tetra|
+m passed declared

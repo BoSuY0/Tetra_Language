@@ -1,4 +1,4 @@
-// Consume the native HTTPS JSON API and verify the database result.
+// Consume the native HTTPS JSON API and verify its result.
 module examples.cli.stdlib.https_json_client
 
 import examples.cli.stdlib.fixture_io as fixture

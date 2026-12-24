@@ -79,6 +79,7 @@ var heap_unit: Int
 var process_heap: Bool
 var thread_heaps: Bool
 var counter_unit: Int
+var buffer_pool: Int
 var fault_unit: Int
 var signal_part: Bool
 var presenters: [512]u8
@@ -173,6 +174,11 @@ pub func allocator_unit() -> Int:
 
 pub func telemetry_unit() -> Int:
     return counter_unit
+
+// The null pointer that lib.core.wire declares for the state of its buffer pool. In a Linux
+// x64 image it is the address of 16 zeroed words that change only through atomic exchanges.
+pub func pool() -> Int:
+    return buffer_pool
 
 pub func trace_unit() -> Int:
     return fault_unit
@@ -319,7 +325,7 @@ func standard(a: Int, n: Int) -> Int:
         return 1
     if !core0:
         return 0
-    if lex.eq(n, "net") || lex.eq(n, "http") || lex.eq(n, "postgres"):
+    if lex.eq(n, "net") || lex.eq(n, "http"):
         return 4
     if lex.eq(n, "fs") || lex.eq(n, "os") || lex.eq(n, "process") || lex.eq(n, "string"):
         return 1
@@ -1373,6 +1379,9 @@ uses io:
     let id = sym.declare(unit, name, category, exported)
     if attrs.pending():
         attrs.attach(id)
+    if category == 1 && lex.eq(name, "POOL") && imported(unit, "lib.core.wire") &&
+       host.target_id() == 1 && !host.tsir():
+        buffer_pool = id
     if category == 1 && lex.accept("="):
         if lex.eq(word, "const") && lex.eq(lex.at(), "["):
             return constant_table(id, 0, 0)
@@ -1698,13 +1707,13 @@ uses io:
         while more > 0:
             var source: Int = 0
             if blocks && more == 1:
-                let units_pin = "c750aad35771648f815982d27aa58e779d3bc2b4f1ec3b75ba7a826265441a07"
+                let units_pin = "f6abe936cb708156d2c2a600409017a961d8825293dee0a820aaae344194e26f"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "58c69555f8925c6ed5301effa992a3c1833993c0b63f28d73771389800f2ce75"
+                let rows_pin = "b6f070db51c4addb619a16b94bc41d01b57af6fd8e51551a484bdde150e3a8dd"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
-                let each_pin = "b4ad273537cea4910c5618eee7c839028e0d98c3a8ce45937d88bf9aaab5baed"
+                let each_pin = "681075ac19427eaf79b1654b2339ba4008b0c4e2ce81825f37144f588c9a0b93"
                 source = host.verified("tetra-compiler/runtime/heap.parts/heaps.t4", each_pin)
             else if blocks && more == 3:
                 let lone_pin = "ea580ca2f05bc83460b726028dff93a2052c3e0b786a2644755a91049aedb494"
@@ -1844,9 +1853,15 @@ pub func telemetry() -> Int
 uses io:
     sym.enter(0)
     unit = total
-    counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
-    let stats_pin = "42c2515812605b1fd428bd91eabe53f9113726d6c45478d875f1046d5d13c57d"
-    let source = host.verified("tetra-compiler/runtime/telemetry.t4", stats_pin)
+    var path = "tetra-compiler/runtime/telemetry.t4"
+    var stats_pin = "bda5d70e2515252c43ccd38feeb9aa5998f6a13889996de7ccae3049bdb8b2ae"
+    if host.memory_holders():
+        counter_unit = runtime_module("tetra-compiler/runtime/holders", "holders", 7)
+        path = "tetra-compiler/runtime/holders.t4"
+        stats_pin = "53f9dedb2cfe10547ab8443e6580293f9369f5f34d834388565b93b6924cc1f2"
+    else:
+        counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
+    let source = host.verified(path, stats_pin)
     manifest.generated(counter_unit)
     register(source)
     declare_module(counter_unit)
@@ -1863,7 +1878,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "ad992f25fb02477e7fdb7d83ae11ecf1969a05da037b4af946a6e0de72ce5468"
+    let heap_pin = "686c9e3ca5f96fbf91cab553fabbafebe0e5522a8ec8ef708b05032195bfd542"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

@@ -122,21 +122,47 @@ uses io:
             return true
     return false
 
-// Remove a tree that the core created. Entries can be read-only.
+// Remove a tree that the core created. Entries can be read-only, and deeper than the
+// reader of directories allows. Such parts move to the top first.
+var remove_top: Int = -1
+
 func remove_tree(dir: Int, path: Int, level: Int) -> Bool
 uses io:
     if unlink_at(dir, path, false):
         return true
+    let name = s.terminated(path)
+    if level >= 62 && remove_top >= 0:
+        let lifted = s.terminated(numbered("lifted.", clock.now() as Int & 1073741823, ""))
+        unsafe:
+            return linux.syscall4(264u64, dir as u64, name.data as u64, remove_top as u64,
+                lifted.data as u64) == 0i64
     var fd = files.directory(dir, s.text(path), false)
     if fd < 0:
-        return !stat_at(dir, path)
+        if !stat_at(dir, path):
+            return true
+        unsafe:
+            linux.syscall3(268u64, dir as u64, name.data as u64, 448u64)
+        fd = files.directory(dir, s.text(path), false)
+        if fd < 0:
+            return false
+    let outer = remove_top
+    if outer < 0:
+        remove_top = fd
     linux.syscall2(91u64, fd as u64, 448u64)
-    entries.start(level)
     var ok = true
-    while ok && entries.try_advance(fd, level) > 0:
-        ok = remove_tree(fd, s.intern(entries.name(level)), level + 1)
+    var gone0 = false
+    for tries in 0..<200:
+        linux.syscall3(8u64, fd as u64, 0u64, 0u64)
+        entries.start(level)
+        while ok && entries.try_advance(fd, level) > 0:
+            ok = remove_tree(fd, s.intern(entries.name(level)), level + 1)
+        gone0 = unlink_at(dir, path, true)
+        // Only the top can have received new entries.
+        if gone0 || !ok || outer >= 0:
+            break
+    remove_top = outer
     files.close(fd)
-    return unlink_at(dir, path, true) && ok
+    return gone0
 
 func append_file(path: Int, data: w.View) -> Int
 uses io:
@@ -195,7 +221,9 @@ uses io:
 // Receive SIGHUP, SIGINT, SIGTERM and optionally SIGCHLD through a descriptor.
 func signal_file(set: i64) -> Int
 uses io:
-    signal_mask(set)
+    // A reader that leaves early, such as head, must not end the run with SIGPIPE.
+    signal_mask(set | 4096i64)
+    clone[0] = set
     unsafe:
         return linux.syscall4(289u64, -1i64 as u64, clone.ptr as u64, 8u64, 0x80800u64) as Int
 
@@ -387,6 +415,8 @@ var trace_gate: Int = -1
 
 const TIMED_OUT: Int = 1024
 const TOO_LONG: Int = 1025
+// The test needs more memory for its files than it may have.
+const MOVED: Int = 1026
 
 // Wait for a started program. Stop its whole process group at the time limit.
 func finish(pid: Int, limit_ms: Int, output: Int) -> Int
@@ -400,9 +430,14 @@ uses io:
             state = TIMED_OUT
             break
         var step = 500
-        if left < 500i64:
+        if watching:
+            step = 100
+        if left < step as i64:
             step = left as Int + 1
         if ready(fd, -1, -1, step) != 0:
+            break
+        if memory_over():
+            state = MOVED
             break
         if output != 0 && stat_at(-100, output) && file_bytes() > 67108864i64:
             state = TOO_LONG
