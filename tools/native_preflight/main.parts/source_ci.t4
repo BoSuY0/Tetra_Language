@@ -14,7 +14,7 @@ uses io:
     original("scripts/ci/test-all/reporting.sh",
         "8f84ab3bc2a189be6ae111557ae9ef509ef49e7b798cf9caa2bbf7873304bdaa")
     original(".github/workflows/ci.yml",
-        "8f3444d7d2cbcb532f44ad20c7824f397b78b01d8f836f50f1d3eafc47c9819f")
+        "0348228630c5481e6a9e042b0aa72566525cf46d957d403461241a4ee03a380a")
     original("tools/internal/verify/testallplan/model.go",
         "390bf618267283666c24939121537ea214e2c564607fa907a8f1587bcfde2acb")
     return original("tools/internal/repocmd/validate-test-report/main.go",

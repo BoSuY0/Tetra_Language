@@ -912,9 +912,8 @@ func TestPullRequestRunsNativeSources(t *testing.T) {
 	job := workflowJobSection(string(raw), "fast-smoke-linux:")
 	for _, want := range []string{
 		"github.event_name == 'pull_request'",
-		"validate-test-report --run-native=./tetra",
-		"--source-roots=examples,lib,packages --source-target=linux-x64",
-		"--source-jobs=4",
+		"bash scripts/dev/verify list --check",
+		"bash scripts/dev/verify run group:source",
 		"TETRA_NATIVE_TEST_COMPILER=\"$PWD/tetra\" go test -count=1 ./tools/internal/verify/native",
 	} {
 		if !strings.Contains(job, want) {

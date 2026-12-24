@@ -166,7 +166,10 @@ to pass. It compares source file hashes before and after the run. Use an isolate
 checkout if concurrent edits are possible: a temporary edit restored during the
 run can escape that comparison. The stage saves stdout as `tetra-test-report.json`.
 The independent ABI, atomic and fuzz suites still run through `test.sh`.
-The PR job adds `--source-jobs=4` to enable parallel files and timing output.
+Add `--source-jobs=4` to enable parallel files and timing output. The verifier
+reads the sources with the frozen Go parser, which refuses the newer syntax of
+`packages/tetra-types`. The PR job therefore runs the same tests through the test
+core: `scripts/dev/verify run group:source`.
 
 The roots may be a subset of the three shown above. Discovery includes fragments
 as separate files, skips hidden directories and capsule manifests, and ignores
