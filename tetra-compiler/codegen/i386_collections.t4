@@ -16,7 +16,7 @@ func span(width: Int, fail: Int) -> Int:
     ops.guard(0x82, fail)
     bin.pair(0x39, 0xcf)
     ops.guard(0x82, fail)
-    bin.triple(0x6b, 0xd2, width)
+    ops.scale(2, width)
     bin.pair(0x8b, 0)
     return bin.pair(1, 0xd0)
 
@@ -45,7 +45,7 @@ func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     bin.pair(0x89, 0xc7)
     ops.move(1, width)
     if checked:
-        cells.owners(consume, false, fail)
+        cells.owners(consume, false, width, fail)
     let start = bin.pos()
     bin.pair(0x8a, 6)
     bin.pair(0x86, 7)
@@ -54,7 +54,7 @@ func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     bin.pair(0xe2, start - bin.pos() - 2)
     return ops.zero()
 
-pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
+pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     if tag == ir.COPY_INTO:
         ops.take(7)
         ops.take(6)
@@ -62,15 +62,16 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         bin.triple(0x39, 0x4f, -8)
         ops.guard(0x82, fail)
         ops.word(1)
-        return transfer.move_bytes(detail, false)
+        return transfer.move_bytes(encoded, false)
     if tag == ir.REPLACE_SLICE:
         ops.take(6)
         ops.take(7)
         bin.triple(0x8b, 0x46, -8)
         bin.triple(0x89, 0x47, -8)
         return bin.pair(0xa5, 0xa5)
+    let detail = ir.slot_operation(encoded)
     var op = detail / 16
-    let width = detail & 15
+    let width = ir.slot_width(encoded)
     if op == 8 || op == 9:
         if detail == ir.INTERNAL_BYTES:
             return heap.descriptor(plan.byte_owner(), fail)
@@ -79,8 +80,13 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         if op == 8 && detail != ir.RETIRE:
             forget_literal()
         return heap.retire(op, fail)
-    if op == 7 && plan.enabled():
+    if op == 7 && plan.enabled() && width < 128:
         return heap.release(width, fail)
+    if op == 7 && plan.enabled():
+        ops.take(1)
+        ops.scale(1, width)
+        ops.word(1)
+        return heap.release(1, fail)
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         return single(width, op != 1, op == 6, fail)
     if detail == ir.OWNED_TRANSFER:
@@ -111,7 +117,7 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         ops.take(0)
         span(width, fail)
     bin.pair(0x89, 0xc7)
-    bin.triple(0x6b, 0xc9, width)
+    ops.scale(1, width)
     if op == 2:
         bin.pair(0x29, 0xf0)
         bin.pair(0x73, 2)
@@ -119,7 +125,7 @@ pub func generate(tag: Int, detail: Int, fail: Int) -> Int:
         bin.pair(0x39, 0xc8)
         ops.guard(0x82, fail)
         if detail == ir.OWNED_TRANSFER:
-            cells.owners(true, false, fail)
+            cells.owners(true, false, width, fail)
         bin.pair(0x56, 0x51)
         bin.pair(0xf3, 0xa4)
         bin.pair(0x59, 0x5f)

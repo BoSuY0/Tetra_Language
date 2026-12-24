@@ -4,3 +4,12 @@
 = short combinations of values and stories
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 short 3344 881
 > 0 broken
+= plain records in a slice, and pointers beside an owner
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 points 14 3
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointed 18 5
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 record.points 18 3
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 slice.points 1 5
+> 0 broken

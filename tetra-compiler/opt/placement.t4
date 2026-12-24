@@ -77,6 +77,13 @@ pub func use(i: Int, end: Int, base: Int) -> Int:
 pub func crossed() -> Int:
     return crossing
 
+// A swap or a clear uses elements, never the allocation. So does a transfer
+// if the elements own nothing.
+func ranged(detail: Int) -> Bool:
+    let operation = ir.slot_operation(detail) / 16
+    return operation >= 1 && operation <= 4 || ir.slot_width(detail) > 8 &&
+        (operation == ir.OWNED_SWAP / 16 || operation == ir.OWNED_TRANSFER / 16)
+
 // Negative results are potential loans, not proof of locality. The
 // ownership pass must check the specific callee and parameter.
 pub func terminal(i: Int, end: Int, base: Int) -> Int:
@@ -95,11 +102,10 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
         else if op == ir.COPY_INTO:
             if above == 0 || above == 1:
                 return k
-        else if op == ir.COLLECTION && (ir.arg(k) / 16 == 1 || ir.arg(k) / 16 == 3 ||
-           ir.arg(k) / 16 == 4):
-            // A swap or range clear uses elements, never the allocation.
+        else if op == ir.COLLECTION && ranged(ir.arg(k)):
             if above < ir.aux(k):
-                if above == ir.aux(k) - 1:
+                // A transfer has five operands. Its source is the third.
+                if above == ir.aux(k) - 1 || ir.aux(k) == 5 && above == 2:
                     return k
                 return 0
         else if op == ir.STRING_COPY:
@@ -115,7 +121,7 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
             if above < 2:
                 return 0
         else if op == ir.CAST || op == ir.NEG || op == ir.COMPLEMENT || op == ir.NOT ||
-           op == ir.DEREF || op == ir.FIELD:
+           op == ir.DEREF || op == ir.FIELD || op == ir.COPY:
             if above < 1:
                 return 0
         else if op == ir.RECORD:
@@ -349,7 +355,7 @@ func confined(i: Int, call: Int, descriptor: Bool) -> Bool:
     if first < 0 || first >= ir.pc() || ir.op(first) != ir.ENTER || ir.aux(first) != id:
         return false
     let slot = (sym.parameter_base(id) - index) * 8
-    let flat = ir.scalar_width(sym.item(sym.argtype(id, index))) != 0
+    let flat = sym.flat_slice(sym.argtype(id, index))
     if address && !flat:
         return false
     var stop = first + 1

@@ -26,6 +26,14 @@ pub func base(offset: Int) -> Int:
     bin.pair(0x49, 0xbb)
     return links.absolute(offset)
 
+// Multiply a low register by the width of an element.
+pub func multiply(reg: Int, width: Int) -> Int:
+    bin.byte0(0x48)
+    if width < 128:
+        return bin.triple(0x6b, 0xc0 + reg * 9, width)
+    bin.pair(0x69, 0xc0 + reg * 9)
+    return bin.word(width)
+
 pub func accumulator(offset: Int, operation: Int, full: Bool) -> Int:
     if host.large_model():
         base(offset)

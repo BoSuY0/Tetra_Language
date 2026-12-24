@@ -191,7 +191,7 @@ uses io:
             if sheltered(places.loan_at(i)):
                 push(places.loan_at(i), 0)
             i = places.next_loan(id - 65536, i)
-    if sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0:
+    if sym.flat_slice(ty):
         return id
     if holding(ty):
         var i = places.next_loan(id - 65536, 0)

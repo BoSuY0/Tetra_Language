@@ -153,7 +153,7 @@ uses io:
     else:
         views.transfer(start, ty, 0)
         destruction.transfer(start, ty, 0)
-    if sym.record(ty) && !sensitive.opaque(ty):
+    if sym.record(ty) && !sensitive.opaque(ty) && !expr.copied():
         let words = sym.returned(ty)
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
     sym.local_declaration(t, ty, level > 1)
@@ -168,7 +168,7 @@ uses io:
     if !mutable && sym.callable(ty) && start + 1 == lex.at() && host.managed_memory():
         ir.alias_candidate()
         views.independent_of(sym.local_id(start))
-    if !mutable && sym.slice(ty) && members.supported() && ir.scalar_width(sym.item(ty)) != 0:
+    if !mutable && members.supported() && sym.flat_slice(ty):
         members.snapshot_field()
     let saved = ir.emit(ir.SAVE, sym.value(id), 0)
     ir.binding(saved, t, mutable, sym.plain(ty) == 1)
@@ -1212,6 +1212,8 @@ uses io:
             ir.emit(ir.COPY, sym.reserve(words * 8), words)
         else:
             ir.emit(ir.INDEX, layout, 0)
+            if sym.inline_items(layout):
+                expr.detach(element)
         ir.emit(ir.SAVE, sym.value(binding), 0)
         if owner != 0:
             views.lend(owner, 0)

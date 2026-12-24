@@ -317,8 +317,7 @@ func separate(ty: Int, source: Int, depth: Int) -> Bool:
     if views.plain_result(ty):
         return true
     if sym.slice(ty):
-        return ty != source && ir.scalar_width(sym.item(ty)) != 0 &&
-            ir.scalar_width(sym.item(source)) != 0
+        return ty != source && sym.flat_slice(ty) && sym.flat_slice(source)
     if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
         return false
     var n = 0
@@ -351,12 +350,12 @@ func renews(i: Int, call: Int, limit: Int) -> Bool:
         return false
     let ty = sym.typ(id)
     return sym.slice(ty) && ty == sym.argtype(id, param) && !sym.borrowed_result(id) &&
-        ir.scalar_width(sym.item(ty)) != 0
+        sym.flat_slice(ty)
 
 func released(i: Int, limit: Int, slot: Int) -> Bool:
     if i + 5 >= limit || ir.op(i + 1) != ir.LOCAL || ir.arg(i + 1) != slot ||
        ir.op(i + 2) != ir.LENGTH || ir.op(i + 3) != ir.COLLECTION ||
-       ir.arg(i + 3) / 16 != 7 || ir.op(i + 4) != ir.IMM || ir.arg(i + 4) != 0 ||
+       ir.slot_operation(ir.arg(i + 3)) / 16 != 7 || ir.op(i + 4) != ir.IMM || ir.arg(i + 4) != 0 ||
        ir.op(i + 5) != ir.SAVE || ir.arg(i + 5) != slot || ir.aux(i + 5) != ir.HANDOFF:
         return false
     var k = i + 1

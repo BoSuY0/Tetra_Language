@@ -191,7 +191,7 @@ pub func required(i: Int) -> Bool:
     if tag == ir.ENCLOSE && ir.aux(i) > 0:
         return true
     if tag == ir.PUT && ir.arg(i) >= 700000:
-        return sym.record(sym.item(ir.arg(i)))
+        return sym.record(sym.item(ir.arg(i))) && !sym.inline_items(ir.arg(i))
     return false
 
 pub func aligned_records() -> Bool:
@@ -238,7 +238,7 @@ uses io:
                 i += 2
                 continue
             ir.patch(i, members.LEAVE)
-        if tag == ir.COLLECTION && ir.arg(i) / 16 == 7 && !host.legacy():
+        if tag == ir.COLLECTION && ir.slot_operation(ir.arg(i)) / 16 == 7 && !host.legacy():
             released = true
         if tag == ir.COLLECTION && ir.arg(i) == members.ENVIRONMENT ||
            tag == ir.ENCLOSE && ir.aux(i) == 2:

@@ -55,8 +55,7 @@ pub func supported() -> Bool:
 // Replacing an owned buffer changes the descriptor itself. All native
 // inout calls of that type must carry the caller's descriptor cell.
 pub func by_cell(ty: Int) -> Bool:
-    return sym.slice(ty) && supported() &&
-        (ir.scalar_width(sym.item(ty)) != 0 || slots.managed(ty))
+    return sym.slice(ty) && supported()
 
 // A length or independent copy does not keep a reference to the
 // receiver. Retire the receiver only if every possible result is owned.
@@ -74,7 +73,7 @@ uses io:
         return op
     if !sym.slice(ty) || !supported() || last < 0 || ir.arg(last) <= 0 ||
        ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC ||
-       sym.borrowed_result(ir.arg(last)) || ir.scalar_width(sym.item(ty)) == 0:
+       sym.borrowed_result(ir.arg(last)) || !sym.flat_slice(ty):
         return ir.emit(op, arg, 0)
     needed = true
     let slot = sym.reserve(8)
@@ -96,7 +95,7 @@ pub func slice_copy(i: Int) -> Bool:
 pub func discarded_error(slot: Int, ty: Int) -> Int
 uses io:
     let failure = sym.argtype(ty - 32, 2)
-    let buffer = sym.slice(failure) && ir.scalar_width(sym.item(failure)) > 0
+    let buffer = sym.flat_slice(failure)
     if supported() && (buffer || failure == 3 || sym.callable(failure)):
         needed = true
         let first = ir.pc()
@@ -162,7 +161,7 @@ uses io:
         if repair:
             return 0
         return 1
-    if ty == 3 || sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0:
+    if ty == 3 || sym.flat_slice(ty):
         return 1
     if sym.integer(ty) || ty == 2 || sym.floating(ty) || ty == sym.CHAR:
         return 0
@@ -365,11 +364,10 @@ uses io:
         // The parameter still owns its input on all paths except those
         // that return or forward it. Those transfers clear the guard.
         if sym.slice(ty) && result == ty && !sym.borrowed_result(sym.current()):
-            return ir.scalar_width(sym.item(ty)) != 0
+            return sym.flat_slice(ty)
         if sym.carries_view(result, 0) || result == 3:
             return false
-        return sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0 ||
-            ty == 3 || variants.tagged(ty) && leaves(ty, 0) > 0
+        return sym.flat_slice(ty) || ty == 3 || variants.tagged(ty) && leaves(ty, 0) > 0
     if !views.private_result() || sym.origin(id) != 0 || sym.view(id) != 0:
         return false
     // A mutable sum can start in an empty arm and acquire an owning
@@ -570,7 +568,7 @@ uses io:
 // Preserve its lexical exits until all participating bodies are available.
 func candidate(id: Int, ty: Int) -> Int
 uses io:
-    if sym.value(id) >= 0 || ir.pc() < 2 || ty != 3 && ir.scalar_width(sym.item(ty)) == 0:
+    if sym.value(id) >= 0 || ir.pc() < 2 || ty != 3 && !sym.flat_slice(ty):
         return id
     let saved = ir.pc() - 1
     if ir.op(saved) != ir.SAVE || ir.arg(saved) != sym.value(id):
@@ -656,7 +654,7 @@ pub func temporary(ty: Int) -> Bool:
     let op = ir.op(ir.pc() - 1)
     if ty == 3:
         return text(ir.pc() - 1)
-    return sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0 &&
+    return sym.flat_slice(ty) &&
         (op == ir.NEW || slice_copy(ir.pc() - 1) || literal(ir.pc() - 1))
 
 pub func lend(t: Int, id: Int, ty: Int) -> Int
@@ -666,7 +664,7 @@ uses io:
     if views.callbacks_only(ty):
         return lend_callback(id, ty)
     let definite = temporary(ty)
-    if !definite && (ty != 3 && (!sym.slice(ty) || ir.scalar_width(sym.item(ty)) == 0) ||
+    if !definite && (ty != 3 && !sym.flat_slice(ty) ||
        !produced(ir.pc() - 1)):
         return 0
     let derived = sym.borrowed_result(id)
@@ -764,7 +762,7 @@ uses io:
         candidate(id, ty)
     else if id > 65536 && id <= 65536 + sym.size(sym.current()) &&
        sym.mode(sym.current(), id - 65537) == 3 && sym.origin(id) == 0 &&
-       (ty == 3 || sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0):
+       (ty == 3 || sym.flat_slice(ty)):
         // A different result type may carry an input or a fresh copy.
         // Keep the cleanup only for an unforwarded, private argument.
         local_buffer(id)
@@ -1008,7 +1006,7 @@ uses io:
                 return lex.ownership(lex.at() - 1,
                     "collection replacement requires an owned allocation")
             return exchange_fields(id, ty, offset, 0)
-        if sym.inout_binding(id) && sym.slice(ty) && ir.scalar_width(sym.item(ty)) != 0 &&
+        if sym.inout_binding(id) && sym.flat_slice(ty) &&
            ir.pc() > 0 && ir.op(ir.pc() - 1) == ir.LOCAL && ir.arg(ir.pc() - 1) > 0:
             ir.share_candidate()
         emit(id, ty, offset, REPLACE)
@@ -1131,7 +1129,7 @@ uses io:
     while i > 0:
         let local = 65536 + i
         if shared_source[i] != 0u8 && sym.value(local) < 0 &&
-           places.guard_slot(local) == 0 && ir.scalar_width(sym.item(sym.typ(local))) != 0:
+           places.guard_slot(local) == 0 && sym.flat_slice(sym.typ(local)):
             release_candidate(sym.value(local))
         i -= 1
     return id

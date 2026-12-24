@@ -271,7 +271,19 @@ pub func stride(ty: Int) -> Int:
         return 4
     if ty == 700007:
         return 2
+    if inline_items(ty):
+        return words(item(ty), 0) * 8 + 8
     return 8
+
+// A slice of plain records keeps its elements in one block. Each element has
+// a word that says whether it is set, and then its fields. Only the compiler
+// may form the address of such an element.
+pub func inline_items(ty: Int) -> Bool:
+    return ty >= 700000 && slice(ty) && record(item(ty)) && !owning_element(item(ty), 0)
+
+// Such a slice is one block. Its elements have no storage of their own.
+pub func flat_slice(ty: Int) -> Bool:
+    return slice(ty) && !managed_collection(ty)
 
 pub func future(ty: Int) -> Bool:
     return ty > FUTURE && ty < FUTURE + 65568
@@ -435,6 +447,20 @@ uses io:
             return lex.error(token(id), "record exceeds stack limit")
         i += 1
     return words
+
+// The same size once the layout is known to be valid.
+func words(ty: Int, depth: Int) -> Int:
+    if !record(ty) || depth > 32:
+        return 1
+    let id = ty - 32
+    if overlay(id):
+        return (values[id] + 7) / 8
+    if fixed(ty):
+        return size(id) * words(argtype(id, 0), depth + 1)
+    var total = 0
+    for i in 0..<size(id):
+        total += words(argtype(id, i), depth + 1)
+    return total
 
 pub func returned(ty: Int) -> Int
 uses io:

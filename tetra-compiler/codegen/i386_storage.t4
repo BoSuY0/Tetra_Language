@@ -88,7 +88,8 @@ func extent(width: Int, prefix: Int, fail: Int) -> Int:
         limit = 2147483647
     bin.word((limit - prefix) / width)
     ops.guard(0x87, fail)
-    bin.triple(0x6b, 0xd1, width)
+    bin.pair(0x89, 0xca)
+    ops.scale(2, width)
     bin.triple(0x83, 0xc2, prefix)
     if plan.enabled() && prefix == 16:
         return heap.reserve(true, fail)
@@ -111,7 +112,7 @@ func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
     if text:
         bin.triple(0x8d, 0x34, 0x10)
         return text_extent(fail)
-    bin.triple(0xc1, 0xe2, storage.scale(item))
+    ops.scale(2, storage.width(item))
     bin.pair(0x8b, 0x30)
     bin.pair(1, 0xd6)
     return descriptor(slot, fail)
@@ -166,7 +167,7 @@ pub func slice(op: Int, item: Int, slot: Int, fail: Int) -> Int:
             text_extent(fail)
     else:
         ops.take(1)
-        extent(1 << storage.scale(item), 16, fail)
+        extent(storage.width(item), 16, fail)
         bin.triple(0x8d, 0x77, 16)
     bin.pair(0x89, 0xf)
     bin.triple(0x83, 0xc7, 8)

@@ -1,6 +1,7 @@
 // Owned values for the shape test. A base makes a value from an integer. A
 // wrapper puts one or more values of an inner kind into a new one.
 //   = name type     starts a kind      + text      starts a wrapper
+//   - name type     starts a base outside the groups short and all
 // $N names the kind, $T its type, $J and $I the same of the inner kind.
 // make$N(i) returns a value with the mark want(i). weigh$N reads the mark
 // back and returns a negative number for damaged contents.
@@ -89,6 +90,48 @@ uses alloc, mem:
     if copy.len != 50 || copy[0] != copy[49]:
         return -1
     return copy[0] as Int - 96
+
+- points []Spot$N
+struct Spot$N:
+    at: Int
+    side: f64
+    pair: (Int, Int)
+
+func make$N(i: Int) -> []Spot$N
+uses alloc, mem:
+    var v = core.collection_new<Spot$N>(6)
+    for k in 0..<6:
+        v[k] = Spot$N(at: want(i), side: 1.5, pair: (k, want(i)))
+    return v
+
+func weigh$N(v: borrow []Spot$N) -> Int:
+    if v.len != 6:
+        return -1
+    var n = 0
+    for spot in v:
+        if spot.at != spot.pair.1 || spot.at != v[0].at || spot.pair.0 != n:
+            return -2
+        n += 1
+    return v[0].at
+
+- pointed Pointed$N
+struct Pointed$N:
+    at: ptr
+    cells: [3]Int
+    data: []u8
+
+func make$N(i: Int) -> Pointed$N
+uses alloc, mem:
+    let nil: ptr = 0
+    var v = core.make_u8(40)
+    v[0] = want(i) as u8
+    v[39] = want(i) as u8
+    return Pointed$N(at: nil, cells: [1, 2, want(i)], data: v)
+
+func weigh$N(v: borrow Pointed$N) -> Int:
+    if v.data.len != 40 || v.data[0] != v.data[39] || v.cells[2] != v.data[0] as Int:
+        return -1
+    return v.cells[2]
 
 = function Call
 func make$N(i: Int) -> Call

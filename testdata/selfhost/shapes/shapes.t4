@@ -6,6 +6,8 @@
 //   WORK is a private directory, LEVEL an option like -O2 and JOBS a digit.
 //   KIND is one kind, like text or record.slice.text, "short" for all bases
 //   and all pairs with a wrapper, or "all" for chains of two wrappers too.
+//   Marks in kinds.txt: "=" a base, "+" a wrapper, "-" a base that belongs to
+//   no group. Such a base runs only by its name and has its own limits.
 // Status 1 means that a story stops or reads a wrong value. Status 2 means
 // that more than GROWING stories lose memory, that the compiler refuses more
 // than REFUSED stories or that the test itself failed. With these two numbers
@@ -162,7 +164,7 @@ uses io:
     while at < end:
         let next = line_end(at)
         let mark = source(at)
-        if (mark == 61 || mark == 43) && source(at + 1) == 32:
+        if (mark == 61 || mark == 43 || mark == 45) && source(at + 1) == 32:
             if count == BLOCKS:
                 return fail("shapes: too many blocks\n")
             if count > first:
@@ -503,12 +505,16 @@ uses io, link:
     grouped = complete || same(wanted, w.text_view("short"))
     for a in 0..<kind_count:
         chosen[0] = a
-        if blocks[a].kind == 61:
+        if grouped && blocks[a].kind == 45:
+            continue
+        if blocks[a].kind != 43:
             visit(1)
             continue
         for b in 0..<kind_count:
             chosen[1] = b
-            if blocks[b].kind == 61:
+            if grouped && blocks[b].kind == 45:
+                continue
+            if blocks[b].kind != 43:
                 visit(2)
                 continue
             if grouped && !complete:

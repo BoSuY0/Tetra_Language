@@ -57,6 +57,8 @@ import sema.sensitive as sensitive
 import sema.constraints as constraints
 import sema.scopes as scopes
 
+// The end of the last copy of an element.
+var detached: Int
 var unsafe_depth: Int
 var regions: [130]Int
 var capacities: [130]Int
@@ -1012,8 +1014,8 @@ uses io:
             raw.validate(start, index, lex.at())
         if mode == 2 && ty != expected:
             return lex.error(start, "inout type mismatch")
-        if sym.kind(id) == 6 && mode == 0 && members.supported() && sym.slice(ty) &&
-           ir.scalar_width(sym.item(ty)) != 0 && !members.bundle(id + 32) &&
+        if sym.kind(id) == 6 && mode == 0 && members.supported() &&
+           sym.flat_slice(ty) && !members.bundle(id + 32) &&
            ir.op(ir.pc() - 1) == ir.LOCAL && ir.arg(ir.pc() - 1) < 0:
             ir.share_candidate()
         constraints.argument(id, index, start, lex.at())
@@ -2075,12 +2077,14 @@ uses io:
     loans.release(mark)
     if (op == 3 || op == 4) && slots.managed(ty) && members.supported():
         return members.clear(ty, op == 3)
-    var detail = op * 16 + sym.stride(ty)
+    var detail = ir.slot_detail(op, sym.stride(ty))
     if slots.managed(ty) || sym.record(sym.item(ty)):
         if op == 1:
             detail = ir.OWNED_SWAP
         if op == 2:
             detail = ir.OWNED_TRANSFER
+        if sym.inline_items(ty):
+            detail = ir.slot_detail(detail / 16, sym.stride(ty))
     ir.emit(ir.COLLECTION, detail, argc)
     if op == 5:
         return 2
@@ -2711,7 +2715,7 @@ uses io:
         if item == 4:
             limit = 2147483647
         if item == 3 || sym.record(item) || sym.slice(item) || sym.callable(item):
-            limit = 268435455
+            limit = 2147483647 / sym.stride(sym.collection(item))
         ir.emit(ir.IMM, limit, 1)
         return 1
     if lex.eq(t, "string_view_u8_unchecked"):
@@ -3104,7 +3108,7 @@ uses io:
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LENGTH, 0, 0)
-    ir.emit(ir.COLLECTION, 112 + sym.stride(ty), 2)
+    ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(ty)), 2)
     return 0
 
 func format_text(t: Int) -> Int
@@ -3419,7 +3423,7 @@ uses io:
         place(owner)
         place(owner)
         ir.emit(ir.LENGTH, 0, 0)
-        ir.emit(ir.COLLECTION, 112 + sym.stride(owned), 2)
+        ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(owned)), 2)
         if places.movable(owner) && sym.value(owner) < 0 && places.guard_slot(owner) == 0:
             // Conditional drop leaves an empty cell for the lexical cleanup.
             ir.emit(ir.IMM, 0, 0)
@@ -3676,13 +3680,32 @@ uses io:
     ir.patch(done, ir.pc())
     return result
 
+// A store overwrites an element in place, and the slice can end before the
+// value does. Take a copy.
+pub func detach(ty: Int) -> Int
+uses io:
+    let words = sym.returned(ty)
+    if words == 0:
+        return ty
+    ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    detached = ir.pc()
+    return ty
+
+pub func copied() -> Bool:
+    return detached == ir.pc()
+
 func postfix(casts: Bool, negative: Bool) -> Int
 uses io:
     let receiver = lex.at()
     let view_mark = views.mark()
     var ty = primary(negative)
+    // Whether the value is still the address of an element.
+    var inside = false
     while true:
         let t = lex.at()
+        if inside && !(sym.record(ty) && lex.eq(t, ".") && sym.field_index(ty - 32, t + 1) >= 0):
+            detach(ty)
+            inside = false
         if !casts && outcome.checked(ty):
             break
         if sym.affine_editor(ty) && sym.owner(ty - 32) != sym.owner(sym.current()):
@@ -3709,8 +3732,8 @@ uses io:
             require_bound(receiver, ty)
             leases.verify(t)
             let element_mark = cleanup.mark()
-            let held = (ty == 3 || sym.slice(ty) && sym.scalar(sym.item(ty)) &&
-                sym.item(ty) != 3) && members.hold(ty, view_mark)
+            let held = (ty == 3 || sym.inline_items(ty) || sym.slice(ty) &&
+                sym.scalar(sym.item(ty)) && sym.item(ty) != 3) && members.hold(ty, view_mark)
             if inline_record(ty):
                 ty = record_address(t, ty)
                 continue
@@ -3742,8 +3765,13 @@ uses io:
                 slots.read(receiver, element_type(ty))
             else:
                 index_op(ir.INDEX, layout, ty)
+                inside = sym.inline_items(ty)
             ty = element_type(ty)
             if held:
+                if inside:
+                    // The slice ends here, and its elements end with it.
+                    detach(ty)
+                    inside = false
                 cleanup.commit(element_mark)
         else if lex.accept("."):
             require_bound(receiver, ty)
@@ -3754,6 +3782,7 @@ uses io:
             if fresh:
                 destruction.temporary(receiver, ty, true)
             ty = project_owned(t, ty, receiver, view_mark)
+            inside = inside && sym.record(ty)
             if fresh:
                 if !views.plain_result(ty):
                     return lex.lifetime(t, "projection would outlive temporary owner")

@@ -476,6 +476,23 @@ pub func scalar_width(item: Int) -> Int:
         return 8
     return 0
 
+// The low bits of a collection operation name it. The others count the words
+// of an element that has more than one.
+const OPERATIONS: Int = 512
+
+pub func slot_operation(detail: Int) -> Int:
+    return detail & OPERATIONS - 1
+
+pub func slot_width(detail: Int) -> Int:
+    if detail >= OPERATIONS:
+        return detail / OPERATIONS * 8
+    return detail & 15
+
+pub func slot_detail(operation: Int, width: Int) -> Int:
+    if width > 8:
+        return operation * 16 + 8 + width / 8 * OPERATIONS
+    return operation * 16 + width
+
 // FRAME_SLICE is internal. It consumes the length exactly like NEW.
 pub func frame_slice(i: Int, offset: Int, length: Int) -> Int:
     extra[i] = length * 16 + args[i]
