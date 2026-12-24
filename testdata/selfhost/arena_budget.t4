@@ -1,0 +1,135 @@
+// The limit of an arena is a budget. The library refuses to grow past it and leaves a
+// mark. Code that cannot refuse goes on, and the count tells it.
+module arena_budget
+
+import lib.core.collections.hash as plain
+import lib.core.collections.owned_hash as table
+import lib.core.collections.vector as vector
+import lib.core.string as text
+
+const NONE: Int = 2147483647
+
+func filled(n: Int) -> []Int
+uses alloc, mem:
+    var words = core.make_i32(n)
+    words[n - 1] = 1
+    return words
+
+func less(a: borrow Int, b: borrow Int) -> Bool:
+    return a < b
+
+func vectors(kept: inout vector.Vec<Int>) -> Bool
+uses alloc, mem:
+    arena(10000):
+        if core.arena_left() != 10000:
+            return false
+        var rows = vector.new<Int>()
+        var pushed = 0
+        while vector.push<Int>(rows, pushed):
+            pushed += 1
+        // The rows and the count stay valid after the refusal.
+        if pushed < 500 || pushed > 2500 || rows.len != pushed || core.arena_left() >= 0:
+            return false
+        let small = filled(10)
+        if small.len != 10 || core.arena_left() >= 0:
+            return false
+        // This vector is no part of the arena.
+        for i in 0..<20000:
+            if !vector.push<Int>(kept, i):
+                return false
+    return core.arena_left() == NONE
+
+func tables() -> Bool
+uses alloc, mem:
+    arena(30000):
+        var owned = table.new<Int, Int>()
+        var n = 0
+        while n < 100000 && table.insert<Int, Int>(owned, table.entry<Int, Int>(n, n)):
+            n += 1
+        if n < 300 || n > 3000 || core.arena_left() >= 0:
+            return false
+    arena(30000):
+        var words = plain.new_keyed<Int, Int>()
+        var n = 0
+        while n < 100000 && plain.insert<Int, Int>(words, n, n):
+            n += 1
+        if n < 300 || n > 3000 || core.arena_left() >= 0:
+            return false
+    arena(10000):
+        var queue = vector.new_heap<Int>(less)
+        var n = 0
+        while n < 100000 && vector.heap_push<Int>(queue, n):
+            n += 1
+        return n >= 500 && n <= 2500 && core.arena_left() < 0
+    return false
+
+func texts() -> Bool
+uses alloc, mem:
+    arena(200000):
+        var line = "0123456789".copy()
+        for i in 0..<9:
+            let other = line.copy()
+            line = line + other
+        let left = core.arena_left()
+        if line.len != 5120 || left <= 0 || left > 195000:
+            return false
+        let joined = text.concat(line, line)
+        if joined.status != 0 || joined.value.len != 10240:
+            return false
+        var refused = 0
+        for i in 0..<20:
+            let more = text.concat(line, line)
+            if more.status == text.TOO_LONG:
+                refused += 1
+        if refused == 0 || core.arena_left() >= 0:
+            return false
+        // A join has no way to refuse.
+        let other = line.copy()
+        line = line + other
+        return line.len == 10240
+    return false
+
+func blocks() -> Bool
+uses alloc, mem:
+    arena(5000):
+        let words = filled(100)
+        let left = core.arena_left()
+        if words.len != 100 || left > 4600 || left < 4400:
+            return false
+        arena(100000):
+            let inner = filled(20000)
+            if inner.len != 20000 || core.arena_left() > 20000:
+                return false
+        if core.arena_left() != left:
+            return false
+        // Far more than the budget, and more than a chunk holds.
+        let large = filled(100000)
+        return large[99999] == 1 && large[0] == 0 && core.arena_left() < 0
+    return false
+
+func left(limit: Int) -> Int
+uses alloc, mem:
+    arena(limit):
+        let text = "ab" + "c"
+        return core.arena_left() - text.len + 3
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var kept = vector.new<Int>()
+    if core.arena_left() != NONE:
+        return 1
+    if !vectors(kept) || kept.len != 20000:
+        return 2
+    if !tables():
+        return 3
+    if !texts():
+        return 4
+    if !blocks():
+        return 5
+    if core.arena_left() != NONE:
+        return 6
+    if left(-5) >= 0 || left(0) >= 0 || left(-NONE) >= 0 || left(NONE) < NONE - 1000:
+        return 7
+    print("arena budget\n")
+    return 0

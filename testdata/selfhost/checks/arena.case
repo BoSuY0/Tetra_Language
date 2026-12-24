@@ -1,0 +1,460 @@
+# The statement arena(limit): what stays in the block, what leaves it, and what is refused.
+( program FILE LEVEL
+$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+$ {FILE}
+)
+= values leave an arena as copies and calls on the heap
+. program arena_values -O0
+> arena values
+. program arena_values -O2
+> arena values
+. program arena_values -O3
+> arena values
+= the budget refuses the growth of the library and leaves a mark
+. program arena_budget -O0
+> arena budget
+. program arena_budget -O2
+> arena budget
+. program arena_budget -O3
+> arena budget
+= every thread has arenas of its own and may read those of its opener
+. program arena_threads -O0
+> arena threads
+. program arena_threads -O2
+> arena threads
+. program arena_threads -O3
+> arena threads
+= requests take linear time and need no system call
+. program arena_pace -O2
+> quiet
+. program arena_pace -O3
+> quiet
+= many requests need no more memory than a few
+$ tetra run -O2 -I @/. @/examples/cli/memory/arena/requests.t4
+" 100000 requests, one arena each: memory stays constant\n
+= the reports count an arena as one owner and nothing stays at the end
+$ tetra build -O2 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  @/testdata/selfhost/arena_threads.t4 -o counted
+$ counted
+> arena threads
+r counted.heap.json
+j heap_current_bytes 0
+j bytes_reserved 0
+$ tetra build -O2 -I @/. --memory-holders @/testdata/selfhost/arena_threads.t4 -o holders
+$ holders
+> arena threads
+_ nothing is in use at the end
+( ended STATUS ACTION
+: main.t4
++ module main
++
++ import lib.core.os as os
++
++ func main() -> Int
++ uses alloc, io, mem:
++     arena(4096):
++         let text = "a" + "b"
++         var i = text.len
++         ACTION
++     return 0
+~ main.t4|ACTION|{ACTION}
+$ tetra run -O0 -I @/. main.t4
+? {STATUS}
+$ tetra build -O2 -I @/. --memory-holders main.t4 -o holders
+$ holders
+? {STATUS}
+)
+= a program can end inside of the block
+. ended 7 os.exit(text.len + 5)
+. ended 2 return text.len
+. ended 70 return text[i] as Int
+= other targets run the same block on the plain heap
+: main.t4
++ module main
++
++ func sum(n: Int) -> Int
++ uses alloc, mem:
++     arena(4096):
++         var bytes = core.make_u8(n)
++         bytes[n - 1] = 7u8
++         let left = core.arena_left()
++         return bytes[n - 1] as Int + (left - 2147483647)
++     return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 1..<100:
++         if sum(i * 100) != 7:
++             return 1
++     return core.arena_left() - 2147483647
+( narrow FLAGS
+$ tetra build {FLAGS} main.t4 -o other
+$ other
+)
+. narrow --target linux-x86 -O0
+. narrow --target linux-x86 -O2
+. narrow --legacy-memory-runtime -O2
+% TARGET linux-x32 windows-x64 macos-x64 wasm32-wasi linux-arm64
+$ tetra build --target {TARGET} main.t4 -o {TARGET}
+f {TARGET}
+%
+= a function with the name of the statement stays legal
+: main.t4
++ func arena(n: Int) -> Int:
++     return n + 1
++
++ func main() -> Int:
++     var arena_left = arena(1)
++     arena(2)
++     return arena_left + arena(
++         3) - 6
+$ tetra run main.t4
+= wrong sizes, addresses and second releases stop the program
+( forged STATUS CHANGE
+: forge.t4
++ module forge
++
++ var other: [128]u8
++
++ func main() -> Int
++ uses alloc, mem:
++     arena(65536):
++         var held = core.make_u8(40)
++         var a = core.make_u8(40)
++         a[1] = held[1]
++         unsafe:
++             let head = a.ptr as *mut usize
++             let count = head.offset(-2isize).read()
++             let data = head.offset(-1isize).read()
++             CHANGE
++         drop(a)
++         drop(held)
++     return 7
+~ forge.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} forge.t4
+? {STATUS}
+%
+)
+. forged 7 head.offset(-2isize).write(count)
+. forged 70 head.offset(-2isize).write(count + 1usize)
+. forged 70 head.offset(-2isize).write(count - 1usize)
+. forged 70 head.offset(-1isize).write(data + 8usize)
+. forged 70 head.offset(-1isize).write(data + 16usize)
+. forged 70 head.offset(-1isize).write(held.ptr as usize)
+. forged 70 head.offset(-1isize).write(held.ptr as usize - 1usize)
+. forged 70 head.offset(-1isize).write(other.ptr as usize)
+. forged 70 head.offset(-1isize).write(8usize)
+. forged 70 head.offset(-1isize).write(~0usize)
+: twice.t4
++ module twice
++
++ struct Box:
++     text: String
++
++ func put(slot: inout Box, from: inout Box) -> Int
++ uses mem:
++     slot = Box(text: from.text)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     arena(65536):
++         var a = Box(text: "x" + "y")
++         var b = Box(text: "a" + "b")
++         put(a, b)
++         return a.text.len
++     return 0
+$ tetra run -O0 twice.t4
+? 70
+$ tetra run -O2 twice.t4
+? 70
+= a checked access stays within one live block of the arena
+( reach STATUS CHANGE
+: reach.t4
++ module reach
++
++ func main() -> Int
++ uses alloc, capability, mem:
++     var ended = 0usize
++     arena(1048576):
++         var held = core.make_u8(40)
++         var next = core.make_u8(40)
++         var large = core.make_u8(100000)
++         next[0] = held[0]
++         unsafe:
++             let memory = core.cap_mem()
++             let place = held.ptr as usize
++             let big = large.ptr as usize
++             ended = place
++             let p = CHANGE
++             return core.atomic_load_i32_relaxed(p, memory) + 7
++     return 0
+~ reach.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} reach.t4
+? {STATUS}
+%
+)
+. reach 7 place as ptr
+. reach 7 (place + 36usize) as ptr
+. reach 7 (big + 99996usize) as ptr
+. reach 7 core.ptr_add(core.ptr_add(place as ptr, 40, memory), -4, memory)
+. reach 70 (place + 40usize) as ptr
+. reach 70 (place - 4usize) as ptr
+. reach 70 (place - 32usize) as ptr
+. reach 70 (big + 100000usize) as ptr
+. reach 70 core.ptr_add(place as ptr, 44, memory)
+. reach 70 core.ptr_add(big as ptr, 100000, memory)
+~ reach.t4|let p = core.ptr_add(big as ptr, 100000, memory)|drop(held)\n            \
+  let p = place as ptr
+$ tetra run -O2 reach.t4
+? 70
+: after.t4
++ module after
++
++ func main() -> Int
++ uses alloc, capability, mem:
++     var place = 0usize
++     arena(4096):
++         var held = core.make_u8(40)
++         held[0] = 1u8
++         unsafe:
++             place = held.ptr as usize
++     unsafe:
++         let memory = core.cap_mem()
++         return core.atomic_load_i32_relaxed(place as ptr, memory) + 7
+$ tetra run -O2 after.t4
+? 70
+= memory of the region cannot leave the block
+( base
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as table
++ import lib.core.collections.vector as vector
++
++ enum Bad:
++     case text(String)
++
++ struct Box:
++     text: String
++
++ struct Service:
++     rows: vector.Vec<Box>
++     box: Box
++
++ struct Action:
++     run: fn() -> Int
++
++ var last: String = ""
++ var maybe: Box? = none
++ var cell: fn() -> Int = zero
++
++ func zero() -> Int:
++     return 0
++
++ func wrap(text: consume String) -> Box
++ uses mem:
++     return Box(text: text)
++
++ func keep(text: consume String) -> Int
++ uses alloc, mem:
++     last = text
++     return last.len
++
++ func pass(text: consume String) -> Int
++ uses alloc, mem:
++     return keep(text)
++
++ func note(text: borrow String) -> Int
++ uses alloc, mem:
++     last = text.copy()
++     return last.len
++
++ func same(text: borrow String) -> borrow String:
++     return text
++
++ func swap(a: inout Box, b: inout Box) -> Int
++ uses mem:
++     let t = a
++     a = b
++     b = t
++     return 0
++
++ func fail(text: consume String) -> Int throws Bad
++ uses alloc, mem:
++     throw Bad.text(text)
++
++ func work(service: inout Service, run: fn(consume String) -> Int uses alloc, mem) -> RESULT
++ uses alloc, mem:
++     var out = "o" + "ut"
++     var opt: String? = none
++     var all = core.collection_new<Box>(2)
++     var names = table.new<String, Int>()
++     arena(4096):
++         let text = "a" + "b"
++         var rows = vector.new<Box>()
++         BODY
++     return REST
++
++ func main() -> Int
++ uses alloc, mem:
++     var service = Service(rows: vector.new<Box>(), box: Box(text: ""))
++     return work(service, keep)
+)
+( build AT NAME TEXT
+$ tetra build -I @/. main.t4 -o rejected
+? 1
+! main.t4:{AT}: '{NAME}': {TEXT}
+x rejected
+)
+( refuse AT NAME BODY
+. base
+~ main.t4|RESULT|Int
+~ main.t4|REST|0
+~ main.t4|BODY|{BODY}
+. build {AT} {NAME} region value cannot escape; use .copy()
+)
+. refuse 67:15 text out = text
+. refuse 67:15 text opt = text
+. refuse 67:17 Box maybe = Box(text: text)
+. refuse 67:16 text last = text
+. refuse 67:16 fn cell = fn() -> Int { return text.len }
+. refuse 67:28 text service.box.text = text
+. refuse 67:23 wrap service.box = wrap(text)
+. refuse 67:23 Box service.box = Box(text: text)
+. refuse 67:24 rows service.rows = rows
+. refuse 67:40 Box vector.push<Box>(service.rows, Box(text: text))
+. refuse 67:40 wrap vector.push<Box>(service.rows, wrap(text))
+. refuse 68:40 row let row = Box(text: "x" + "y")\n        vector.push<Box>(service.rows, row)
+. refuse 67:42 table table.insert<String, Int>(names, table.entry<String, Int>(text, 1))
+. refuse 67:18 Box all[1] = Box(text: text)
+. refuse 67:15 wrap out = wrap(text).text
+. refuse 69:19 row let made = vector.pop<Box>(rows)\n        if let row = made:\
+  \n            out = row.text
+. refuse 68:19 row for row in vector.as_slice<Box>(rows):\n            out = row.text
+. refuse 68:27 inner var inner = Box(text: "x" + "y")\n        swap(service.box, inner)
+. refuse 68:15 near let near = same(text)\n        out = near
+. refuse 67:15 match out = match rows.len:\n        case 0:\n            text\
+  \n        case _:\n            "x"
+. refuse 68:19 text defer:\n            out = text
+. refuse 71:25 deep arena(4096):\n            var inner = "x" + "y"\n            arena(10):\
+  \n                let deep = "y" + "z"\n                inner = deep
+. refuse 69:19 moved if rows.len == 0:\n            var moved = "x" + "y"\n            out = moved
+( result AT NAME TYPE VALUE BODY
+. base
+~ main.t4|RESULT|{TYPE}
+~ main.t4|REST|{VALUE}
+~ main.t4|BODY|{BODY}
+~ main.t4|return work(service, keep)|work(service, keep)\n    return 0
+. build {AT} {NAME} region value cannot escape; use .copy()
+)
+. result 67:16 text String "" return text
+. result 67:16 same String "" return same(text)
+. result 67:16 Box Box Box(text:"") return Box(text: text)
+. result 67:16 wrap Box Box(text:"") return wrap(text)
+. result 67:16 ( (String,Int) ("",1) return (text, 2)
+. result 68:20 vector Box Box(text:"") if true:\n            return vector.as_slice<Box>(rows)[0]
+= a function that keeps memory takes no owner of the region
+( kept AT NAME BODY
+. base
+~ main.t4|RESULT|Int
+~ main.t4|REST|0
+~ main.t4|BODY|{BODY}
+. build {AT} {NAME} region value cannot be given to a function that keeps it; use .copy()
+)
+. kept 67:14 text keep(text)
+. kept 67:14 text pass(text)
+. kept 67:13 text run(text)
+. kept 69:18 why let n = catch fail(text):\n        case Bad.text(why):\n            keep(why)
+. kept 69:14 text arena(10):\n            let n = 1\n        keep(text)
+. kept 71:18 text arena(10):\n            let n = 1\n        arena(10):\n            let m = 2\
+  \n            keep(text)
+. base
+~ main.t4|RESULT|Int
+~ main.t4|REST|0
+~ main.t4|BODY|core.collection_swap(all, 0, 1)
+. build 67:30 all an arena cannot give memory to this outer value
+( accept BODY
+. base
+~ main.t4|RESULT|Int
+~ main.t4|REST|0
+~ main.t4|BODY|{BODY}
+$ tetra run -I @/. main.t4
+)
+. accept note(text)
+. accept arena(10):\n            let n = 1\n        note(text)
+. accept out = text.window(0, 1).copy()
+. accept service.box = Box(text: wrap(text.copy()).text)
+. accept keep(text.copy())
+. accept keep("x" + "y")
+. accept vector.push<Box>(service.rows, Box(text: text.copy()))
+. accept let n = catch fail(text):\n        case Bad.text(why):\n            why.len
+= a block of an arena cannot wait
+: main.t4
++ async func one() -> Int
++ uses runtime:
++     return 1
++
++ async func main() -> Int
++ uses alloc, mem, runtime:
++     arena(4096):
++         return await one()
++     return 0
+. build 7:5 arena an arena cannot be used in async code
+( actor AT NAME CALL
+: main.t4
++ func wait() -> Int
++ uses actors:
++     return core.recv()
++
++ func pong() -> Int
++ uses actors:
++     let value = core.recv()
++     return core.send(core.sender(), value + 1)
++
++ func main() -> Int
++ uses actors, alloc, mem:
++     var peer: actor = core.spawn("pong")
++     core.send(peer, 41)
++     arena(4096):
++         let text = "a" + "b"
++         return CALL - 42
++     return 1
+~ main.t4|CALL|{CALL}
+. build {AT} {NAME} an arena cannot cover a suspension
+)
+. actor 16:16 wait wait()
+. actor 16:9 return core.recv()
+~ main.t4|let text = "a" + "b"|arena(9):\n            let n = 1
+. build 17:9 return an arena cannot cover a suspension
+= a destructor may use its value but not keep it
+( destructor BODY
+: main.t4
++ struct Keep:
++     name: String
++
++ var closed: Int = 0
++ var kept: String = ""
++
++ extension Keep:
++     func drop(self: inout Keep) -> void:
++         BODY
++
++ impl Keep: Drop
++
++ func main() -> Int
++ uses alloc, mem:
++     arena(4096):
++         let value = Keep(name: "abc" + "def")
++     return closed - 6
+~ main.t4|BODY|{BODY}
+)
+. destructor closed += self.name.len
+$ tetra run -O0 main.t4
+$ tetra run -O2 main.t4
+. destructor kept = self.name
+. build 8:10 drop a destructor keeps memory of an arena
+~ main.t4|"def")|"def")\n        arena(9):\n            let n = value.name.len
+. build 8:10 drop a destructor keeps memory of an arena

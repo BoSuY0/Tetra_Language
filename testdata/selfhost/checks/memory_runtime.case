@@ -4,7 +4,9 @@
 # program calls Linux through the public library instead, and always runs the portable hash.
 ( program
 : assemble.sh
-+ # assemble.sh CHECKOUT TEST: write main.t4 with the provider and the program TEST.
++ # assemble.sh CHECKOUT TEST [UNUSED [ARENAS]]: write main.t4 with the provider and the
++ # program TEST. A program has the part for one heap or the part for a heap of each thread,
++ # and the part with arenas or the part without them.
 + export PATH=/usr/bin LC_ALL=C
 + calls=
 + for n in {0..6}; do
@@ -17,11 +19,16 @@
 +   calls+="s/$from\\)/$to)/g;"
 + done
 + heap=$1/tetra-compiler/runtime/heap
++ unused=$heap.parts/${3:-heaps.t4}
++ without=$heap.parts/${4:-arena.t4}
++ test -f "$unused" -a -f "$without"
 + sed -zE "$calls" "$1/tetra-compiler/runtime/telemetry.t4" |
 +   sed 's/^module runtime\.telemetry$/module metrics\nimport lib.sys.linux as linux/' >metrics.t4
 + {
 +   printf 'module app\nimport lib.sys.linux as linux\nimport metrics as metrics\n'
-+   for part in "$heap.t4" "$heap".parts/*.t4; do sed '$a\' "$part"; done |
++   for part in "$heap.t4" "$heap".parts/*.t4; do
++     [ "$part" = "$unused" ] || [ "$part" = "$without" ] || sed '$a\' "$part"
++   done |
 +     sed -zE "$calls" | sed -E -f local.sed
 +   cat "$2"
 + } >main.t4
@@ -34,7 +41,7 @@
 )
 = all entry points without and with optimization
 . program
-$ /usr/bin/bash assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in
+$ /usr/bin/bash -e assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in
 q main.t4 core.heap_
 : show.sh
 + # Print the snapshot at the start of the output of a run, and what follows it.
@@ -65,6 +72,30 @@ $ /usr/bin/bash show.sh
 ^ scope 5: 1=17 2=20 3=20 4=20 5=1\nscope 7: 1=17 2=20 3=20\n
 m digests expected
 %
+= the same block checks and the steps of several threads on a heap for each of them
+. program
+: join.sh
++ export PATH=/usr/bin
++ grep -q '^// One heap for the whole program:' "$1/memory_runtime.t4.in"
++ sed '/^\/\/ One heap for the whole program:/,$d' "$1/memory_runtime.t4.in"
++ cat "$1/memory_heaps.t4.in"
+$ /usr/bin/bash -e join.sh @/testdata/selfhost
+o heaps.t4
+$ /usr/bin/bash -e assemble.sh @/. heaps.t4 single.t4
+q main.t4 core.heap_
+% MODE -O0 -O3
+$ tetra build {MODE} -I @/. main.t4 -o run
+$ run
+%
+= the same block checks with the part for arenas
+. program
+$ /usr/bin/bash -e assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in heaps.t4 plain.t4
+q main.t4 core.heap_
+% MODE -O0 -O3
+$ tetra build {MODE} -I @/. main.t4 -o run
+$ run
+o snapshot
+%
 = a fault ends the process with its number
 . program
 # One program for each fault: the start of the test program, a setup and the fault.
@@ -78,7 +109,7 @@ i start.t4 func main
 \     {ACTION}\n    return 91\n
 $ /usr/bin/cat start.t4 {SETUP}.t4 fault.t4
 o test.t4
-$ /usr/bin/bash assemble.sh @/. test.t4
+$ /usr/bin/bash -e assemble.sh @/. test.t4
 $ tetra build -O3 -I @/. main.t4 -o fault
 $ fault
 ? 70

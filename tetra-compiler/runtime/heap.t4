@@ -1,34 +1,19 @@
 // Compiler-injected Linux heap. The calling convention serializes the
 // mutable lists if the program can start threads. None of these functions
-// allocate through the language heap or call back into user code.
+// allocate through the language heap or call back into user code. The blocks
+// that a program can free live in heap.parts/spans.t4 and heap.parts/blocks.t4.
 module runtime.heap
 
 const SPAN: usize = 65536usize
-const DIRECT: usize = 4096usize
 const HEADER: usize = 32usize
-// Direct slice data follows the private row and the two-word descriptor.
-// Align the payload for cache-line-aligned native packet and worker ABIs.
-const DIRECT_PAD: usize = 16usize
-// Slab bases are page aligned and direct allocations use a zero base.
-// Count extra, compiler-proved descriptor owners in the unused low bits.
-// A normal allocation has no extra owners and pays no storage overhead.
-const SHARES: usize = 4095usize
-
-// Bit 63 is outside the Linux userspace address range. A claim follows
-// the allocation, not any individual descriptor. Scratch pages, boxes,
-// empty values and the worker registry are private allocator storage.
-func claim_mask() -> usize:
-    return 0x8000000000000000u64 as usize
 
 var cursor: usize
 var remaining: usize
 var scratch: usize
+var idle_scratch: usize
 var byte_head: usize
 var region_head: usize
 var region_ticket: usize
-const LINKS: usize = 24usize
-var classes: [7]usize
-var active: [128]usize
 var issued: usize
 var handles: [128]usize
 
@@ -42,25 +27,6 @@ uses io:
 
 func aligned(bytes: usize) -> usize:
     return (bytes + 7usize) & (0usize - 8usize)
-
-// Exported physical blocks honor the v2 usable-size promise. Keep the
-// logical size separate so a native slice never exposes class slack.
-func usable_bytes(n: usize) -> usize:
-    if n == 0usize:
-        return 0usize
-    if n <= 16usize:
-        return 16usize
-    var step = 16usize
-    if n <= 32768usize:
-        step = 4usize
-        while step * 8usize < n:
-            step += step
-    return (n + step - 1usize) & (0usize - step)
-
-func physical_bytes(total: usize, storage: usize) -> usize:
-    if storage & (claim_mask() >> 2usize) != 0usize:
-        return aligned(usable_bytes(total - 16usize)) + 16usize
-    return aligned(total)
 
 // Shared descriptors, copied strings and escaping environments live until
 // process exit. Suballocate small values from zero-filled, demand-paged spans.
@@ -106,7 +72,11 @@ uses io, mem:
         var extent = size + HEADER
         if extent < SPAN:
             extent = SPAN
-        let base = mapping(extent)
+        var base = idle_scratch
+        if extent == SPAN && base != 0usize:
+            idle_scratch = 0usize
+        else:
+            base = mapping(extent)
         if base == 0usize:
             return 0usize
         let block = base as *mut usize
@@ -127,12 +97,29 @@ uses io, mem:
             scratch = block.read()
             let extent = block.offset(1isize).read()
             let charged = block.offset(3isize).read()
+            // One empty span stays for the next scope, so a loop of calls that need
+            // scratch memory makes no system call.
+            if extent == SPAN && idle_scratch == 0usize:
+                wipe(base, block.offset(2isize).read() + base + 15usize & ~15usize)
+                idle_scratch = base
+                core.heap_event(3, charged, base)
+                continue
             if core.heap_syscall(11, base, extent) != 0i64:
                 return 0
             core.heap_event(3, charged, base)
             core.heap_event(6, extent, base)
     scratch = previous
     return 1
+
+func drop_scratch() -> Bool
+uses io:
+    if idle_scratch == 0usize:
+        return true
+    if core.heap_syscall(11, idle_scratch, SPAN) != 0i64:
+        return false
+    core.heap_event(6, SPAN, idle_scratch)
+    idle_scratch = 0usize
+    return true
 
 // The Linux process arena has a distinct failure contract. Share the
 // demand-paged spans and scoped checkpoints, without adding reference counts
@@ -153,286 +140,6 @@ uses io:
 pub func process_temporary(bytes: usize) -> usize
 uses io, mem:
     return process_result(temporary(bytes))
-
-func bucket(address: usize) -> Int:
-    return ((address >> 6usize ^ address >> 12usize) & 127usize) as Int
-
-// Non-full spans are doubly linked within each size class. A span contains
-// a page-aligned header followed by slots, each with a private ownership row.
-// Header: next, previous, free-list head, high water mark, live slots.
-func prepend(index: Int, base: usize) -> Int
-uses mem:
-    unsafe:
-        let span = base as *mut usize
-        let next = classes[index]
-        if next != 0usize:
-            let head = next as *mut usize
-            head.offset(1isize).write(base)
-        span.write(next)
-        span.offset(1isize).write(0usize)
-        classes[index] = base
-    return 1
-
-func unlink(index: Int, base: usize) -> Int
-uses mem:
-    unsafe:
-        let span = base as *mut usize
-        let next = span.read()
-        let previous = span.offset(1isize).read()
-        if previous == 0usize:
-            classes[index] = next
-        else:
-            let left = previous as *mut usize
-            left.write(next)
-        if next != 0usize:
-            let right = next as *mut usize
-            right.offset(1isize).write(previous)
-    return 1
-
-func full(base: usize, size: usize) -> Bool
-uses mem:
-    unsafe:
-        let span = base as *mut usize
-        return span.offset(2isize).read() == 0usize &&
-            span.offset(3isize).read() + size > SPAN
-
-func small(index: Int, size: usize) -> usize
-uses io, mem:
-    var base = classes[index]
-    unsafe:
-        if base == 0usize:
-            base = mapping(SPAN)
-            if base == 0usize:
-                return 0usize
-            let fresh = base as *mut usize
-            fresh.offset(3isize).write(64usize)
-            prepend(index, base)
-        let span = base as *mut usize
-        var at = span.offset(2isize).read()
-        if at != 0usize:
-            let slot = at as *mut usize
-            span.offset(2isize).write(slot.read())
-        else:
-            let top = span.offset(3isize).read()
-            at = base + top
-            span.offset(3isize).write(top + size)
-        span.offset(4isize).write(span.offset(4isize).read() + 1usize)
-        if full(base, size):
-            unlink(index, base)
-        let header = at as *mut usize
-        header.offset(2isize).write(base)
-        header.offset(3isize).write(index as usize)
-        return at
-
-// An exact address lookup precedes every owned drop. Never infer a header by
-// reading memory before an arbitrary slice, e.g. a window or a static array.
-pub func owned(bytes: usize) -> usize
-uses io, mem:
-    return reserve_payload(bytes, 0usize)
-
-func reserve_payload(bytes: usize, padding: usize) -> usize
-uses io, mem:
-    var address: usize = 0usize
-    let required = aligned(bytes) + HEADER + padding
-    if required < bytes:
-        return 0usize
-    if required <= DIRECT:
-        var size = 64usize
-        var index: Int = 0
-        while size < required:
-            size += size
-            index += 1
-        address = small(index, size)
-    else:
-        let page = mapping(required + DIRECT_PAD)
-        if page != 0usize:
-            address = page + DIRECT_PAD
-    if address == 0usize:
-        return 0usize
-    unsafe:
-        let row = address as *mut usize
-        let key = bucket(address)
-        row.write(active[key])
-        row.offset(1isize).write(bytes)
-        active[key] = address
-    core.heap_event(1, bytes, address)
-    return address + HEADER
-
-func recycle(address: usize, base: usize, index: Int) -> Int
-uses io, mem:
-    let size = 64usize << (index as usize)
-    unsafe:
-        let span = base as *mut usize
-        let count = span.offset(4isize).read() - 1usize
-        span.offset(4isize).write(count)
-        if count == 0usize:
-            unlink(index, base)
-            if core.heap_syscall(11, base, SPAN) != 0i64:
-                return 0
-            core.heap_event(6, SPAN, base)
-            return 1
-        if full(base, size):
-            prepend(index, base)
-        let slot = address as *mut usize
-        var i = 4isize
-        while i < (size / sizeof(usize)) as isize:
-            slot.offset(i).write(0usize)
-            i += 1isize
-        slot.write(span.offset(2isize).read())
-        span.offset(2isize).write(address)
-    return 1
-
-// A shared pointer may refer to an interior word. Verify the whole range
-// against one live payload, excluding the allocator and descriptor headers.
-pub func contains(start: usize, bytes: usize) -> Int
-uses mem:
-    var key: Int = 0
-    unsafe:
-        while key < 128:
-            var at = active[key]
-            while at != 0usize:
-                let row = at as *mut usize
-                let base = at + HEADER + 16usize
-                if start >= base:
-                    let extent = row.offset(1isize).read() - 16usize
-                    if bytes <= extent && start - base <= extent - bytes:
-                        return 1
-                at = row.read()
-            key += 1
-    return 0
-
-// A displaced pointer must stay within its original payload, even if
-// another live allocation happens to contain its destination. A zero-width
-// access permits a one-past result; a load or store always checks its width.
-pub func locate(start: usize, bytes: usize, delta: isize) -> usize
-uses mem:
-    if delta < 0isize:
-        let back = 0usize - (delta as usize)
-        if back > start || contains(start - back, back) == 0:
-            return 0usize
-        return start - back
-    let distance = delta as usize
-    if distance + bytes < distance || contains(start, distance + bytes) == 0:
-        return 0usize
-    return start + distance
-
-pub func release(data: usize, bytes: usize) -> Int
-uses io, mem:
-    let address = data - HEADER - 16usize
-    let key = bucket(address)
-    var at = active[key]
-    var previous: usize = 0usize
-    unsafe:
-        while at != 0usize:
-            let row = at as *mut usize
-            if at == address:
-                let total = row.offset(1isize).read()
-                // Neither a scope loan nor a pending ABI handoff may
-                // be destroyed by a local release.
-                let state = row.offset(3isize).read()
-                if total != bytes + 16usize || state >= 8usize:
-                    return 0
-                let storage = row.offset(2isize).read()
-                let registered = storage & (claim_mask() >> 1usize) != 0usize
-                let claimed = storage & claim_mask() != 0usize
-                let wide = storage & (claim_mask() >> 2usize) != 0usize
-                let base = storage & ~(7usize * (claim_mask() >> 2usize))
-                if base & SHARES != 0usize:
-                    row.offset(2isize).write(storage - 1usize)
-                    return 1
-                var padding = 0usize
-                if registered:
-                    if unlink_member(at) == 0:
-                        return 0
-                if registered || wide:
-                    padding = LINKS
-                if claimed && wide:
-                    core.owner_event(5, bytes)
-                else if claimed:
-                    core.owner_event(1, bytes)
-                if previous == 0usize:
-                    active[key] = row.read()
-                else:
-                    let prior = previous as *mut usize
-                    prior.write(row.read())
-                if base == 0usize:
-                    let size = DIRECT_PAD + HEADER + physical_bytes(total, storage) + padding
-                    if core.heap_syscall(11, at - DIRECT_PAD, size) != 0i64:
-                        return 0
-                    core.heap_event(6, size, at)
-                else if recycle(at, base, (state & 7usize) as Int) == 0:
-                    return 0
-                if claimed && wide:
-                    core.owner_event(6, bytes)
-                else if claimed:
-                    core.owner_event(2, bytes)
-                core.heap_event(4, total, at)
-                return 1
-            previous = at
-            at = row.read()
-    return 0
-
-// An implicit value can be shared by several non-owning projections. Its
-// region outlives them all. Only those allocations have a trailer, outside
-// the checked payload. An earlier explicit retirement removes it in O(1).
-// A serial, rather than a pointer, survives retirement of the saved head.
-func trailer(at: usize) -> *mut usize
-uses mem:
-    unsafe:
-        let row = at as *mut usize
-        let n = physical_bytes(row.offset(1isize).read(), row.offset(2isize).read())
-        return (at + HEADER + n) as *mut usize
-
-func link_member(at: usize) -> Int
-uses mem:
-    unsafe:
-        let entry = trailer(at)
-        region_ticket += 1usize
-        entry.write(region_head)
-        entry.offset(1isize).write(0usize)
-        entry.offset(2isize).write(region_ticket)
-        if region_head != 0usize:
-            trailer(region_head).offset(1isize).write(at)
-        region_head = at
-    return 1
-
-func unlink_member(at: usize) -> Int
-uses mem:
-    unsafe:
-        let entry = trailer(at)
-        let older = entry.read()
-        let newer = entry.offset(1isize).read()
-        if newer == 0usize:
-            if region_head != at:
-                return 0
-            region_head = older
-        else:
-            trailer(newer).write(older)
-        if older != 0usize:
-            trailer(older).offset(1isize).write(newer)
-    return 1
-
-pub func region_mark() -> usize:
-    return region_ticket
-
-pub func region_leave(mark: usize) -> Int
-uses io, mem:
-    if mark > region_ticket:
-        return 0
-    unsafe:
-        while region_head != 0usize:
-            let head = region_head
-            if trailer(head).offset(2isize).read() <= mark:
-                break
-            let row = head as *mut usize
-            let total = row.offset(1isize).read()
-            // Loans, unbalanced shares and outstanding exported tokens
-            // cannot be destroyed by a region exit.
-            if total < 16usize || row.offset(2isize).read() & SHARES != 0usize ||
-               row.offset(3isize).read() >= 8usize ||
-               release(head + HEADER + 16usize, total - 16usize) == 0 || region_head == head:
-                return 0
-    return 1
 
 // A checked internal byte allocation exposes the data, never its slice
 // descriptor. In a closed synchronous call tree that private word links
@@ -460,22 +167,11 @@ uses io, mem:
         let at = lookup(data)
         if at == 0usize:
             return 0
-        unsafe:
-            let total = (at as *mut usize).offset(1isize).read()
-            byte_head = (byte_head as *mut usize).read()
-            if total < 16usize || release(data, total - 16usize) == 0:
-                return 0
+        let total = word(at, 0isize)
+        byte_head = word(byte_head, 0isize)
+        if total < 16usize || release(data, total - 16usize) == 0:
+            return 0
     return 1
-
-// An exact live payload, never a descriptor or an interior pointer.
-func lookup(data: usize) -> usize
-uses mem:
-    let address = data - HEADER - 16usize
-    var at = active[bucket(address)]
-    unsafe:
-        while at != 0usize && at != address:
-            at = (at as *mut usize).read()
-    return at
 
 // A scope and its worker tickets are not addresses. Tokens are never
 // reissued even when a new worker occupies the very same heap block.
@@ -516,6 +212,17 @@ uses mem:
                 return at
     return 0usize
 
+// A worker without a join can still run, even when its scope has ended.
+func working() -> Bool
+uses mem:
+    for key in 0..<128:
+        var at = handles[key]
+        while at != 0usize:
+            if word(at, 8isize) & 1usize != 0usize:
+                return true
+            at = word(at, 9isize)
+    return false
+
 // A scope stores its deadline (-1 for unbounded, 0 after cancel) in word
 // two and its future group in word seven. A ticket uses these words for
 // its stack and incoming list link, so joins can unlink in any order.
@@ -532,7 +239,7 @@ uses io, mem:
     let next = issued + 2usize
     if next == 0usize:
         return 0usize
-    let at = owned(80usize)
+    let at = reserve(80usize, 0usize)
     if at == 0usize:
         return 0usize
     issued = next
@@ -607,13 +314,18 @@ uses mem:
     unsafe:
         let view = descriptor as *mut usize
         let count = view.offset(-1isize).read()
-        let row = at as *mut usize
+        let state = state_of(at)
         if count == 0usize || count > 2147483647usize / stride ||
-           view.read() != descriptor + 8usize || row.offset(3isize).read() >= 8usize ||
-           row.offset(2isize).read() & SHARES != 0usize ||
-           row.offset(1isize).read() != count * stride + 16usize:
+           view.read() != descriptor + 8usize || has(state, LENT) || has(state, EXPORTED) ||
+           has(state, INSIDE) || arena_span(span_of(at)) ||
+           state & SHARES != 0usize || word(at, 0isize) != count * stride + 16usize:
             return 0usize
     return at
+
+func lend(at: usize) -> Bool
+uses mem:
+    let state = state_of(at)
+    return has(state, OCCUPIED) && change_state(at, state, state | flag(LENT))
 
 // The first three words hold the sequence and a readable empty slice.
 // Each of the 64 reusable rows holds ticket, scope, control, data and type.
@@ -642,10 +354,12 @@ uses mem:
         while i < 64:
             let row = base.offset((3 + i * 5) as isize)
             if row.read() == 0usize:
-                let first = (left as *mut usize).offset(3isize)
-                let second = (right as *mut usize).offset(3isize)
-                first.write(first.read() | 8usize)
-                second.write(second.read() | 8usize)
+                // The owner of a block can release it without the lock.
+                if !lend(left):
+                    return 0usize
+                if !lend(right):
+                    change_state(left, state_of(left), state_of(left) & ~flag(LENT))
+                    return 0usize
                 let ticket = next | i as usize
                 row.offset(1isize).write(scope)
                 row.offset(2isize).write(control)
@@ -686,8 +400,7 @@ uses mem:
                         let at = lookup(row.offset(j).read() + 8usize)
                         if at == 0usize:
                             return 0
-                        let state = (at as *mut usize).offset(3isize)
-                        state.write(state.read() & 7usize)
+                        change_state(at, state_of(at), state_of(at) & ~flag(LENT))
                         j += 1isize
                     row.write(0usize)
             i += 1
@@ -701,13 +414,11 @@ uses mem:
     let at = lookup(data)
     if at == 0usize:
         return 0usize
-    unsafe:
-        let row = at as *mut usize
-        let base = row.offset(2isize).read()
-        if base & SHARES == SHARES || row.offset(3isize).read() >= 8usize ||
-           row.offset(1isize).read() < 16usize || (descriptor as *mut usize).read() != data:
-            return 0usize
-        row.offset(2isize).write(base + 1usize)
+    let state = state_of(at)
+    if has(state, LENT) || has(state, EXPORTED) || state & SHARES == SHARES ||
+       word(at, 0isize) < 16usize || word(descriptor, 0isize) != data ||
+       !change_state(at, state, state + 1usize):
+        return 0usize
     return descriptor
 
 // The compiler supplies an exclusive local, record field or collection cell.
@@ -724,8 +435,7 @@ uses io, mem:
         let address = lookup(data)
         if address == 0usize:
             return 0
-        let header = address as *mut usize
-        let bytes = header.offset(1isize).read()
+        let bytes = word(address, 0isize)
         if bytes < 16usize:
             return 0
         field.write(0usize)
@@ -827,7 +537,7 @@ uses io, mem:
         let address = lookup(data)
         if address == 0usize:
             return 0
-        let total = (address as *mut usize).offset(1isize).read()
+        let total = word(address, 0isize)
         if total < 40usize || total & 7usize != 0usize:
             return 0
         let words = (total - 16usize) / 8usize

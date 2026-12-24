@@ -587,6 +587,8 @@ uses io:
     if tag == ir.AWAIT_TURN:
         return tobj.await_turn()
     if tag == ir.BARRIER:
+        if a >= ir.ARENA_PAUSE:
+            return heap.region(a, bounds)
         return atomic.barrier(a)
     if tag == ir.X86_TEMPLATE:
         if a == ir.DIGEST_BLOCKS_TEMPLATE:
@@ -793,6 +795,9 @@ uses io:
     if tag == ir.IMM:
         return immediate(a)
     if tag == ir.WIDE:
+        // A sign-extended push of at most five bytes covers most constants.
+        if b == a >> 31:
+            return immediate(a)
         bin.pair(0x48, 0xb8)
         bin.word(a)
         bin.word(b)
@@ -1268,6 +1273,27 @@ uses io:
         return call + 1
     return first
 
+// Pause the active arena around the next instruction. An error of a callee is a
+// result, so there is only one way to continue.
+func outside(pause: Int) -> Int
+uses io:
+    let i = pause + 1
+    let tag = ir.op(i)
+    if tag != ir.CALL && tag != ir.DYNAMIC && tag != ir.STRING_COPY && tag != ir.SLICE_COPY &&
+       tag != ir.TEXT_WINDOW && tag != ir.NEW:
+        return host.fail("a pause of an arena lost its instruction")
+    links.label(i)
+    plan.site(i)
+    heap.pause(false)
+    let spill = host.optimize() && !host.debug() && !host.memory_holders() && linear.spill(tag)
+    if spill:
+        fast.transfer(false, i)
+    instruction(tag, ir.arg(i), ir.aux(i))
+    if spill:
+        fast.transfer(true, i)
+    heap.pause(true)
+    return i + 1
+
 // Only functions with a single register assignment across all joins
 // can use specialized scalar paths. Every cloned access still uses the
 // original guard or its proof, and every copied return keeps its ABI.
@@ -1393,6 +1419,8 @@ uses io:
     var scoped = false
     var byte_scope = false
     var restart = -1
+    // The whole call of such a function runs outside of an active arena.
+    var paused = false
     var i: Int = 0
     let stop = ir.pc()
     while i < stop:
@@ -1414,6 +1442,7 @@ uses io:
         if ir.op(i) == ir.ENTER:
             incremental.end_machine(i, links.count())
             caller = ir.aux(i)
+            heap.shorten(caller)
             if provider.replaces(caller):
                 i = scheduler.wrapper(caller, i, bounds)
                 continue
@@ -1423,9 +1452,10 @@ uses io:
             byte_scope = plan.region_scope(i) || sequential && lifetime.byte_scope(i)
             if scoped || byte_scope:
                 restart = lifetime.restart(i)
+            paused = plan.keeps(caller)
             if allocate:
-                linear.plan(i, !scoped && !byte_scope)
-            let plain = !scoped && !byte_scope && !host.thunk() && !host.profiling()
+                linear.plan(i, !scoped && !byte_scope && !paused)
+            let plain = !scoped && !byte_scope && !paused && !host.thunk() && !host.profiling()
             let skip = incremental.machine(caller, i, stop, links.count(), plain, fault.active())
             if skip != i:
                 if fault.active():
@@ -1435,6 +1465,11 @@ uses io:
         plan.site(i)
         if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
             storage.restore(bounds, byte_scope || i != restart, byte_scope)
+        if paused && ir.op(i) == ir.RET:
+            heap.pause(true)
+        if ir.op(i) == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE:
+            i = outside(i)
+            continue
         if vectorize && ir.op(i) == ir.JUMP:
             column_lanes.prefix(i)
             sse.prefix(i)
@@ -1454,7 +1489,7 @@ uses io:
                 instruction(ir.ROW, ir.arg(i), ir.arg(i + 1))
                 i += 2
                 continue
-            if ir.op(i) == ir.LOCAL && linear.home(0) != 0 && !scoped && !byte_scope:
+            if ir.op(i) == ir.LOCAL && linear.home(0) != 0 && !scoped && !byte_scope && !paused:
                 let after = forward(i, caller)
                 if after > i:
                     i = after
@@ -1463,7 +1498,8 @@ uses io:
             if next > i:
                 i = next
                 continue
-        if ir.op(i) == ir.CALL && !scoped && !byte_scope && tail_call(i, caller, false):
+        if ir.op(i) == ir.CALL && !scoped && !byte_scope && !paused &&
+           tail_call(i, caller, false):
             i += 1
             continue
         if guided && ir.op(i) == ir.CALL && inline_leaf(i, caller):
@@ -1481,6 +1517,8 @@ uses io:
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             storage.checkpoint(byte_scope)
+        if paused && ir.op(i) == ir.ENTER:
+            heap.pause(false)
         else if allocate && ir.op(i) == ir.ENTER && linear.home(0) != 0:
             i = specialize(i, stop)
             continue

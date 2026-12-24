@@ -458,6 +458,17 @@ uses io:
     buckets[h] = t
     return t
 
+// Does any scanned source contain this word?
+pub func known(text: borrow String) -> Bool:
+    var h = 0
+    for i in 0..<text.len:
+        h = h * 31 + text[i] as Int & 131071
+    while buckets[h] != 0:
+        if eq(buckets[h], text):
+            return true
+        h = h + 1 & 131071
+    return false
+
 pub func span(start: Int, size: Int, tag: Int) -> Int
 uses io:
     if count >= tape.LIMIT - 1 || start < 0 || size < 0 || start > host.length() - size:

@@ -4,7 +4,6 @@
 module runtime.heap
 
 const ROOT_BYTES: usize = 16384usize
-const PAGE: usize = 4096usize
 const ACTIVE: usize = 2usize
 const HANDLE: Int = 16
 const EPOCH: Int = 120
@@ -233,21 +232,9 @@ uses io, mem:
         if worker_attach_v2(1usize, process_pair[0], 0usize, 0usize, 1usize, output) != 0usize:
             return 0
     main_tls = attached[0]
-    return resume_host()
-
-// Each doubling after 16 has four evenly spaced sizes. Class 45 holds
-// direct mappings. The wire counters are indexed from one.
-func size_class(n: usize) -> Int:
-    if n > 32768usize:
-        return 45
-    if n <= 16usize:
+    if !arena_ready():
         return 0
-    var base = 16usize
-    var first = 0
-    while n > base + base:
-        base += base
-        first += 4
-    return first + 1 + ((n - base - 1usize) / (base >> 2usize)) as Int
+    return resume_host()
 
 func add(base: usize, offset: Int, n: usize) -> usize
 uses mem:
@@ -291,17 +278,9 @@ uses mem:
         counter(base, 3, 0usize - usable)
     return 1
 
-// A drop starts after the exact address, size, loan state and last share
-// have been checked. Completion follows successful recycling or munmap.
-pub func owner_event(op: Int, bytes: usize) -> Int
-uses io, mem:
-    // Imported blocks retain the exporting allocator's class padding.
-    if op >= 5:
-        return account(main_tls, op - 4, bytes, usable_bytes(bytes))
-    return account(main_tls, op, bytes, bytes)
-
 func account(worker: usize, op: Int, bytes: usize, usable: usize) -> Int
 uses io, mem:
+    fold(size_class(bytes))
     if op == 0:
         add(root, LIVE, 1usize)
         add(root, LOGICAL, bytes)
@@ -319,6 +298,8 @@ uses io, mem:
                 return fault(2008)
             add(root, 152, ~0usize)
             add(root, 160, 0usize - bytes)
+    record_note(MARK, load(root, LOGICAL))
+    record_note(TOP, load(root, LOGICAL))
     let base = root + COUNTERS as usize
     record_event(base, op, bytes, usable)
     if worker != 0usize:
@@ -330,29 +311,47 @@ pub func acquire(total: usize) -> usize
 uses io, mem:
     return claim(total, 0usize)
 
+// A block without a lexical home that a nested scope can release. It gets links.
 pub func region_acquire(total: usize) -> usize
 uses io, mem:
+    if active_arena() != 0usize:
+        return claim(total, 1usize)
     if region_ticket == ~0usize:
         return 0usize
-    return claim(total, LINKS)
+    let descriptor = claim(total, 1usize)
+    if descriptor != 0usize:
+        let at = descriptor + 16usize - BLOCK
+        mark_state(at, state_of(at) | flag(REGION))
+        link_member(descriptor + 16usize)
+    return descriptor
 
-func claim(total: usize, padding: usize) -> usize
+// The same block in a program whose only region is the process scope.
+pub func process_acquire(total: usize) -> usize
+uses io, mem:
+    let descriptor = claim(total, 0usize)
+    if descriptor != 0usize && active_arena() == 0usize:
+        let at = descriptor + 16usize - BLOCK
+        mark_state(at, state_of(at) | flag(REGION))
+    return descriptor
+
+func claim(total: usize, kind: usize) -> usize
 uses io, mem:
     if total < 16usize || !valid_process():
         return 0usize
+    if active_arena() != 0usize:
+        return arena_take(total)
     let bytes = total - 16usize
-    if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
+    if several():
+        if bytes != 0usize && !lease(bytes):
+            return 0usize
+    else if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
        bytes > load(root, MAX_BYTES) - load(root, LOGICAL)):
         return 0usize
-    let descriptor = reserve_payload(total, padding)
-    if descriptor != 0usize:
-        let at = descriptor - HEADER
-        if padding != 0usize:
-            put(at, 16, load(at, 16) | (claim_mask() >> 1usize))
-            link_member(at)
-        if bytes != 0usize:
-            put(at, 16, load(at, 16) | claim_mask())
-            owner_event(0, bytes)
+    let descriptor = reserve(total, kind)
+    if descriptor != 0usize && bytes != 0usize:
+        let at = descriptor + 16usize - BLOCK
+        mark_state(at, state_of(at) | flag(CLAIMED))
+        owner_event(0, bytes)
     return descriptor
 
 pub func stop_process() -> Int
@@ -361,12 +360,24 @@ uses io, mem:
         return 0
     if byte_head != 0usize && byte_leave(0usize) == 0:
         return fatal()
+    if active_arena() != 0usize || !drop_scratch():
+        return fault(2011)
     if trim_v1() != 0i64 || load(root, 152) != 0usize || load(root, 160) != 0usize:
         return fault(2011)
-    if region_leave(0usize) == 0:
+    deserted = still_running()
+    if region_leave(0usize) == 0 || !leave_process():
         return fault(2011)
-    if load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+    var level = load(root, LIVE) == 0usize && load(root, LOGICAL) == 0usize
+    if several():
+        level = balanced()
+    if !level:
         return fault(2011)
+    // A running thread reads the root and its own heap without the lock. All
+    // memory stays until the process ends, and nothing can check moving counters.
+    if several() && deserted:
+        closed = true
+        return 1
+    settle()
     let data = root + COUNTERS as usize
     if load(root, LIVE) != load(data, 32) || load(root, LOGICAL) != load(data, 0) ||
        load(data, 8) != load(data, 16) || load(data, 16) != 0usize ||
@@ -375,6 +386,8 @@ uses io, mem:
     if worker_detach_v2(main_tls, 1usize) != 0usize || load(root, WORKER_COUNT) != 0usize:
         return 0
     main_tls = 0usize
+    if !close_map():
+        return 0
     transition(3, 4)
     let n = freeze_plan()
     freeze_evidence(n)

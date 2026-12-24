@@ -1,0 +1,327 @@
+// The model checks for programs with a heap for each thread. One real thread plays
+// all of them in turn, so every order of steps can be repeated.
+const LANES: Int = 5
+var lanes: [LANES]usize
+
+func parked_slots(span: usize) -> usize
+uses mem:
+    return word(span, PARKED)
+
+func first_parked(span: usize) -> usize
+uses mem:
+    return word(span, REMOTE)
+
+func live_blocks() -> usize
+uses mem:
+    let mine = book
+    var n = 0usize
+    book = books
+    while book != 0usize:
+        n += note(OWNERS) - note(MAIL_OWNERS)
+        book = note(FOLLOWING)
+    book = mine
+    return n
+
+func live_bytes() -> usize
+uses mem:
+    let mine = book
+    var n = 0usize
+    book = books
+    while book != 0usize:
+        n += note(BYTES) - note(MAIL_BYTES)
+        book = note(FOLLOWING)
+    book = mine
+    return n
+
+func forget_lease() -> Int
+uses mem:
+    return yield_lease(0usize, 0usize)
+
+// What the machine code does when it takes the lock.
+func become(lane: usize) -> Int
+uses io, mem:
+    book = lane
+    return collect()
+
+// The books of all heaps agree with the root, with their rings and with their spans.
+func audit_books() -> Int
+uses io, mem:
+    let mine = book
+    var owners = 0usize
+    var bytes = 0usize
+    var cached = 0usize
+    var error = 0
+    book = books
+    while book != 0usize:
+        owners += note(OWNER_ROOM) - note(MAIL_OWNERS)
+        bytes += note(BYTE_ROOM) - note(MAIL_BYTES)
+        var held = 0usize
+        for i in 0..<(note(KEPT) as Int):
+            let item = note(RING + i)
+            held += weight(item)
+            if word(item & ~WHOLE, OWNER) != book:
+                error = 1
+        if held != note(HELD) || held > 1048576usize || note(OWNERS) > note(OWNER_ROOM) ||
+           note(BYTES) > note(BYTE_ROOM) || note(MAIL_OWNERS) > note(OWNERS):
+            error = 2
+        if note(OWNER_ROOM) - note(OWNERS) > 8192usize ||
+           note(BYTE_ROOM) - note(BYTES) > 2097152usize:
+            error = 3
+        if note(MODE) != RUNNING:
+            cached += note(HELD)
+        if note(MODE) != RUNNING && (note(QUEUE) != 0usize ||
+           note(MAIL_OWNERS) != 0usize || note(OWNER_ROOM) != note(OWNERS)):
+            error = 4
+        book = note(FOLLOWING)
+    book = mine
+    if cached != warm || warm > KEEP || owners != load(root, LIVE) || bytes != load(root, LOGICAL):
+        return 5
+    return error
+
+// A heap without a thread has no current span and no slot that waits for its owner.
+func audit_rested() -> Bool
+uses io, mem:
+    var chunk = chunks
+    while chunk != 0usize:
+        var span = chunk + RECORD_BYTES
+        while span != chunk + word(chunk, 1isize):
+            if word(span, STATE) != 0usize && word(word(span, OWNER), MODE as isize) == ASLEEP &&
+               (word(span, STATE) == CURRENT || word(span, PARKED) != 0usize ||
+               word(span, USED) == 0usize && word(span, STATE) == FULL ||
+               word(span, STATE) == HOLLOW):
+                return false
+            span += RECORD_BYTES
+        chunk = word(chunk, 0isize)
+    return true
+
+func check_lanes() -> Int
+uses io, mem:
+    seed = 7119u64
+    lanes[0] = book
+    for i in 1..<LANES:
+        lanes[i] = heap_open()
+        if lanes[i] == 0usize:
+            return 140
+    var live = 0
+    var bytes = 0usize
+    for step in 0..<30000:
+        let i = chance(256)
+        let lane = lanes[chance(LANES)]
+        if become(lane) != 1:
+            return 141
+        let data = places[i]
+        if data == 0usize:
+            let n = any_size()
+            var descriptor = 0usize
+            if i % 2 == 0:
+                descriptor = acquire(n + 16usize)
+            else:
+                descriptor = process_acquire(n + 16usize)
+            if descriptor == 0usize || descriptor & 15usize != 0usize ||
+               !empty_words(descriptor, descriptor + 16usize + (n + 7usize & ~7usize)):
+                return 142
+            places[i] = descriptor + 16usize
+            lengths[i] = n
+            fill(descriptor + 16usize, n)
+            live += 1
+            bytes += n
+        else:
+            let n = lengths[i]
+            if !filled(data, n):
+                return 143
+            if step % 32 == 0 && !refuses(data, n, true):
+                return 144
+            if release(data, n) != 1 || book != lane || visiting || resting:
+                return 145
+            if step % 32 == 0 && !refuses(data, n, false):
+                return 146
+            places[i] = 0usize
+            live -= 1
+            bytes -= n
+        if live_blocks() != live as usize || live_bytes() != bytes:
+            return 147
+        if step % 150 == 0:
+            if audit_all() != live:
+                return 148
+            if audit_books() != 0:
+                return 149
+        // A thread ends and another one starts, usually with the same heap.
+        if step % 400 == 399:
+            let j = 1 + chance(LANES - 1)
+            become(lanes[j])
+            if heap_leave() != 1 || !audit_rested() || audit_books() != 0:
+                return 150
+            lanes[j] = heap_open()
+    become(lanes[0])
+    for i in 0..<256:
+        if places[i] != 0usize && release(places[i], lengths[i]) != 1:
+            return 151
+        places[i] = 0usize
+    if audit_all() != 0 || live_blocks() != 0usize || live_bytes() != 0usize:
+        return 152
+    return 0
+
+func audit_all() -> Int
+uses io, mem:
+    return audit()
+
+// The owner waits while another thread releases its blocks, also when the owner
+// released a few in every span itself. The memory goes back without the owner.
+func check_waiting(p: usize) -> Int
+uses io, mem:
+    let owner = lanes[1]
+    let other = lanes[2]
+    for size in 0..<4:
+        var n = 40usize
+        if size == 1:
+            n = 3000usize
+        if size == 2:
+            n = 20000usize
+        if size == 3:
+            n = 200000usize
+        become(owner)
+        drop_idle()
+        become(other)
+        drop_idle()
+        let before = resident(p)
+        become(owner)
+        var last = 0usize
+        var count = (16777216usize / n) as Int
+        if count > 60000:
+            count = 60000
+        for i in 0..<count:
+            let descriptor = acquire(n + 16usize)
+            if descriptor == 0usize:
+                return 153
+            put(descriptor + 16usize, 0, last)
+            last = descriptor + 16usize
+        // Every seventh block is one that the owner releases first.
+        var at = last
+        var kept = 0usize
+        var i = 0
+        while at != 0usize:
+            let next = load(at, 0)
+            if i % 7 == 3:
+                if release(at, n) != 1:
+                    return 154
+            else:
+                put(at, 0, kept)
+                kept = at
+            at = next
+            i += 1
+        become(other)
+        while kept != 0usize:
+            let next = load(kept, 0)
+            if release(kept, n) != 1:
+                return 155
+            kept = next
+        if audit_books() != 0 || audit() != 0:
+            return 156
+        // One kept mebibyte, a current span for a class, records and tables.
+        if resident(p) > before + 1048576usize + 524288usize:
+            return 157
+        become(owner)
+        if note(QUEUE) != 0usize || audit() != 0 || note(OWNERS) != 0usize:
+            return 158
+    return 0
+
+// Many heaps with one block each leave the limits to the thread that needs them.
+func check_leases() -> Int
+uses io, mem:
+    let bytes = load(root, MAX_BYTES)
+    become(lanes[0])
+    forget_lease()
+    var last = 0usize
+    for i in 0..<100:
+        become(heap_open())
+        let descriptor = acquire(48usize)
+        if descriptor == 0usize:
+            return 159
+        put(descriptor + 16usize, 0, last)
+        last = descriptor + 16usize
+        put(last, 8, book)
+    become(lanes[0])
+    // 100 leases of at most two steps can be out. All the rest is still free.
+    let rest = load(root, MAX_BYTES) - load(root, LOGICAL)
+    if rest + 209715200usize < load(root, MAX_BYTES) || !lease(rest) || lease(rest + 1usize):
+        return 160
+    forget_lease()
+    put(root, MAX_BYTES, load(root, LOGICAL) + 1000usize)
+    let edge = acquire(1016usize)
+    if edge == 0usize || acquire(17usize) != 0usize || release(edge + 16usize, 1000usize) != 1:
+        return 161
+    put(root, MAX_BYTES, bytes)
+    while last != 0usize:
+        let next = load(last, 0)
+        let lane = load(last, 8)
+        become(lanes[0])
+        if release(last, 32usize) != 1:
+            return 162
+        become(lane)
+        if heap_leave() != 1:
+            return 163
+        last = next
+    become(lanes[0])
+    if audit_books() != 0 || audit() != 0:
+        return 164
+    return 0
+
+// The totals of all heaps reach the rows of the process, the worker and the classes.
+func check_totals() -> Int
+uses io, mem:
+    for i in 1..<LANES:
+        become(lanes[i])
+        if heap_leave() != 1:
+            return 165
+    become(lanes[0])
+    if still_running() || !balanced():
+        return 166
+    settle()
+    let base = root + COUNTERS as usize
+    let taken = load(base, 5 * 8)
+    let given = load(base, 6 * 8)
+    settle()
+    if taken == 0usize || taken != given || load(base, 5 * 8) != taken || load(base, 16) != 0usize:
+        return 167
+    var sum = 0usize
+    var crests = 0usize
+    for class_id in 0..<CLASS_COUNT:
+        let row = base + ((class_id + 1) * STRIDE) as usize
+        sum += load(row, 5 * 8)
+        crests += load(row, 24)
+        if load(row, 5 * 8) != load(row, 6 * 8) || load(row, 16) != 0usize:
+            return 168
+    if sum != taken || crests < load(base, 24):
+        return 169
+    return 0
+
+func check_heaps(p: usize) -> Int
+uses io, mem:
+    let shared = check_lanes()
+    if shared != 0:
+        return shared
+    let waiting = check_waiting(p)
+    if waiting != 0:
+        return waiting
+    let leases = check_leases()
+    if leases != 0:
+        return leases
+    return check_totals()
+
+func main() -> Int
+uses io, mem:
+    var p = 0usize
+    unsafe:
+        p = probe.ptr as usize
+    if start_process() == 0 || heap_first() == 0usize || still_running():
+        return 1
+    // With one thread the peaks and the limits are exactly those of a single heap.
+    let blocks = check_heap(p)
+    if blocks != 0:
+        return blocks
+    let heaps = check_heaps(p)
+    if heaps != 0:
+        return heaps
+    if stop_process() != 1 || map != 0usize || books != 0usize:
+        return 4
+    return 0

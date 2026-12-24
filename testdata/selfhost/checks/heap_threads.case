@@ -1,0 +1,90 @@
+# A heap for each thread: blocks that change threads, threads that end, and what the
+# machine code does without a lock.
+( program FILE LEVEL
+$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+$ {FILE}
+)
+= blocks of every class cross between threads that start and end
+. program heap_lanes -O0
+. program heap_lanes -O2
+. program heap_lanes -O3
+= memory follows the live blocks through waiting, ending and new threads
+. program heap_threads -O0
+. program heap_threads -O2
+. program heap_threads -O3
+= threads with blocks of their own do not wait for each other
+. program heap_scale -O2
+. program heap_scale -O3
+( race FIRST SECOND
+: race.t4
++ module race
++
++ import lib.sys.linux as linux
++
++ // Add to one of the counters. Each has a cache line of its own.
++ func step(page: usize, i: Int, n: Int) -> Int
++ uses capability, mem:
++     unsafe:
++         let memory = core.cap_mem()
++         let word = (page as *mut i32).offset((i * 16) as isize)
++         return core.atomic_fetch_add_i32_seq_cst(word as ptr, n, memory)
++
++ func meet(page: usize) -> Int
++ uses capability, mem:
++     step(page, 1, 1)
++     while step(page, 0, 0) == 0:
++         step(page, 2, 0)
++     return 0
++
++ func again(page: usize, target: usize) -> Int
++ uses alloc, capability, mem:
++     var a = core.make_u8(40)
++     unsafe:
++         let head = a.ptr as *mut usize
++         if target != 0usize:
++             head.offset(-1isize).write(target)
++     meet(page)
++     drop(a)
++     return 0
++
++ func main() -> Int
++ uses alloc, capability, io, mem, tasks:
++     var words = core.make_i32(64)
++     var held = core.make_u8(40)
++     var target = 0usize
++     var page = 0usize
++     unsafe:
++         target = (held.ptr as *mut usize).offset(-1isize).read()
++         page = words.ptr as usize
++     let second = SECOND
++     let scope = core.task_scope_open(-1)
++     let a = core.start_thread(scope, again(page, FIRST))
++     let b = core.start_thread(scope, again(page, second))
++     while step(page, 1, 0) != 2:
++         step(page, 2, 0)
++     step(page, 0, 1)
++     if second == 0usize:
++         drop(held)
++     let ra = core.join_thread(scope, a)
++     let rb = core.join_thread(scope, b)
++     unsafe:
++         linux.syscall1(231u64, 7u64)
++     return 7
+~ race.t4|FIRST|{FIRST}
+~ race.t4|SECOND|{SECOND}
+$ tetra build -O2 -I @/. race.t4 -o race
+)
+= of two releases of one block at the same moment one stops the program
+. race 0usize 0usize
+$ race
+? 7
+. race target target
+% N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+$ race
+? 70
+%
+. race target 0usize
+% N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+$ race
+? 70
+%

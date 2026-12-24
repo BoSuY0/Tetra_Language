@@ -58,7 +58,7 @@ lib.core.collections.deque
 d39b52b1c373c3e2c6e4cc4069ffc429823e1433a7ce9154e326991f1a21bf8c
 lib.core.collections.hash
 +lib/core/collections/hash.tetra
-8a78ee474583891d6dd66841fd0b1d060ac348cdd5d8e4085df0597d7b256bdd
+1a36656fb08b1cf64111f09c2a80836188cdb93dc5cedf679f9b4fa5b193a00c
 lib.core.collections.heap
 +lib/core/collections/heap.tetra
 a9f80f6ef3226e4f9b035ec1402889c073c46ce8e838f15774c9844c6664443c
@@ -70,13 +70,13 @@ lib.core.collections.owned_btree
 e7140c2ca066d3c0c1a10b9fcbf0bbd7ec3abf6d89da75cbb25f416d10978619
 lib.core.collections.owned_hash
 +lib/core/collections/owned_hash.tetra
-0f5351bfafc3f633c455e8784a25b3dbcfc06b0f04b3f1545a8c20b45fde2f2e
+2141fa80265cd26adc526e17a7e11f3265eeaa472f4ffc6fac004c2cfb60cadf
 lib.core.collections.storage
 +lib/core/collections/storage.tetra
-14ddd1258a9280fe3149eb770925ed32abf83b274def3b9ab8e29fe0e2a6d895
+09b64a8e2ee1c8acc7fc796891c712e5b0cbbaf862e2ce0f4c221303aba80eef
 lib.core.collections.vector
 +lib/core/collections/vector.tetra
-3150a5ac8fd76b94028389d491e9fe761d2e890e1d1aa00d1cd3065d226add29
+24fa5caca3494413036656ac92d3209e471920570c1759349fd08f009a3f9b1b
 lib.core.component
 +packages/tetra-surface/lib/core/surface/component.tetra
 f0295145fb723e16cb56169229a37095b684309d60e3a441a6c86449e1d3a151

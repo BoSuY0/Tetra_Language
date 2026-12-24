@@ -11,7 +11,6 @@ const AUTH_AT: Int = 48
 const SHARD_AT: Int = 56
 const DROP_AT: Int = 64
 const NEXT_AT: Int = 72
-var exported_rows: [128]usize
 // Used only to distinguish a recently retired identity from an unrelated
 // address. A successful lookup always requires a live export record.
 var retired_addresses: [128]usize
@@ -20,31 +19,42 @@ var object_epoch: usize
 var pending_head: usize
 var pending_tail: usize
 
+func bucket(address: usize) -> Int:
+    return ((address >> 6usize ^ address >> 12usize) & 127usize) as Int
+
+func record_mask() -> usize:
+    return 0x0000ffffffffffffu64 as usize
+
+// The state of an exported block names its record instead of counting owners.
 func export_at(data: usize) -> usize
 uses mem:
-    var row = exported_rows[bucket(data)]
-    while row != 0usize:
-        if load(row, DATA_AT) == data:
-            return row
-        row = load(row, 0)
-    return 0usize
+    let at = lookup(data)
+    if at == 0usize || !has(state_of(at), EXPORTED):
+        return 0usize
+    let row = state_of(at) & record_mask()
+    if load(row, DATA_AT) != data:
+        return 0usize
+    return row
+
+func unexport(at: usize) -> Int
+uses mem:
+    return mark_state(at, state_of(at) & ~record_mask() & ~flag(EXPORTED))
 
 func register_export(data: usize, n: usize, usable: usize, domain: usize,
                      auth: usize, worker: usize) -> usize
 uses io, mem:
     let at = lookup(data)
-    if at == 0usize || load(at, 8) != n + 16usize || load(at, 16) & SHARES != 0usize ||
-       load(at, 24) >= 8usize || object_epoch >= 0xffffffffu64 as usize:
+    if at == 0usize || word(at, 0isize) != n + 16usize || has(state_of(at), LENT) ||
+       has(state_of(at), EXPORTED) || state_of(at) & SHARES != 0usize ||
+       object_epoch >= 0xffffffffu64 as usize:
         return 0usize
-    let meta = owned(96usize)
+    let meta = reserve(96usize, 0usize)
     if meta == 0usize:
         return 0usize
     let row = meta + 16usize
-    let key = bucket(data)
     // Never reuse an exported epoch, even after a span address is reused.
     object_epoch += 1usize
     let token = pair(1, object_epoch as Int)
-    put(row, 0, exported_rows[key])
     put(row, DATA_AT, data)
     put(row, TOKEN_AT, token)
     put(row, SIZE_AT, n)
@@ -54,9 +64,7 @@ uses io, mem:
     put(row, SHARD_AT, worker)
     put(row, DROP_AT, 0usize)
     put(row, NEXT_AT, 0usize)
-    exported_rows[key] = row
-    put(at, 16, load(at, 16) & ~claim_mask())
-    put(at, 24, load(at, 24) | 16usize)
+    mark_state(at, state_of(at) & ~flag(CLAIMED) | flag(EXPORTED) | row)
     return token
 
 func remove_export(row: usize) -> Int
@@ -64,17 +72,6 @@ uses io, mem:
     let key = bucket(load(row, DATA_AT))
     retired_addresses[key] = load(row, DATA_AT)
     retired_tokens[key] = load(row, TOKEN_AT)
-    var prior = 0usize
-    var at = exported_rows[key]
-    while at != row:
-        if at == 0usize:
-            return fault(2008)
-        prior = at
-        at = load(at, 0)
-    if prior == 0usize:
-        exported_rows[key] = load(row, 0)
-    else:
-        put(prior, 0, load(row, 0))
     if release(row, 80usize) == 0:
         return fault(2008)
     return 1
@@ -119,10 +116,10 @@ pub func issue(data: usize, bytes: usize) -> usize
 uses io, mem:
     let at = lookup(data)
     if !valid_process() || at == 0usize ||
-       bytes != 0usize && load(at, 16) & claim_mask() == 0usize:
+       bytes != 0usize && !has(state_of(at), CLAIMED):
         return 0usize
     var usable = bytes
-    if load(at, 16) & (claim_mask() >> 2usize) != 0usize:
+    if has(state_of(at), WIDE):
         usable = usable_bytes(bytes)
     return register_export(data, bytes, usable, load(root, HANDLE), load(root, AUTHORITY), main_tls)
 
@@ -141,20 +138,19 @@ uses io, mem:
        load(row, AUTH_AT) != load(root, AUTHORITY):
         return 0usize
     let at = lookup(data)
-    if at == 0usize || load(at, 8) != bytes + 16usize || load(at, 24) >> 3usize != 2usize:
+    if word(at, 0isize) != bytes + 16usize || has(state_of(at), LENT):
         return 0usize
-    var flags = load(at, 16)
-    if bytes != 0usize:
-        flags = flags | claim_mask()
     // An imported result has no earlier lexical home. Reuse its reserved
     // links until an explicit drop takes it out of this region.
-    if flags & (claim_mask() >> 2usize) != 0usize && flags & (claim_mask() >> 1usize) == 0usize:
-        if region_ticket == ~0usize:
-            return 0usize
-        link_member(at)
-        flags = flags | (claim_mask() >> 1usize)
-    put(at, 16, flags)
-    put(at, 24, load(at, 24) & 7usize)
+    let linking = has(state_of(at), WIDE) && !has(state_of(at), REGION)
+    if linking && region_ticket == ~0usize:
+        return 0usize
+    unexport(at)
+    if bytes != 0usize:
+        mark_state(at, state_of(at) | flag(CLAIMED))
+    if linking:
+        link_member(data)
+        mark_state(at, state_of(at) | flag(REGION))
     put(data - 8usize, 0, data)
     remove_export(row)
     return data - 8usize
@@ -196,13 +192,11 @@ uses io, mem:
         return 4usize
     if n > load(root, MAX_BYTES) - load(root, LOGICAL):
         return 5usize
-    let padding = aligned(usable) - aligned(n) + LINKS
-    let descriptor = reserve_payload(n + 16usize, padding)
+    let descriptor = reserve(n + 16usize, 1usize)
     if descriptor == 0usize:
         return 4usize
-    let at = descriptor - HEADER
     let data = descriptor + 16usize
-    put(at, 16, load(at, 16) | (claim_mask() >> 2usize))
+    mark_state(data - BLOCK, state_of(data - BLOCK) | flag(WIDE))
     let token = register_export(data, n, usable, domain, auth, worker)
     if token == 0usize:
         if release(data, n) == 0:
@@ -226,9 +220,9 @@ uses io, mem:
     let usable = load(row, USABLE_AT)
     let worker = load(row, SHARD_AT)
     let at = lookup(data)
-    if at == 0usize || load(at, 24) >> 3usize != 2usize || load(at, 8) != bytes + 16usize:
+    if at == 0usize || export_at(data) != row || word(at, 0isize) != bytes + 16usize:
         return fault(2008)
-    put(at, 24, load(at, 24) & 7usize)
+    unexport(at)
     if release(data, bytes) == 0:
         return fault(2008)
     discharge(slot, bytes, usable)
@@ -343,13 +337,12 @@ pub func drop_finish_v2(data: usize, token: usize, domain: usize, auth: usize) -
 uses io, mem:
     return drop_object(data, token, domain, auth, true)
 
-// Recycle already unmaps the last block in each span. Draining the
-// deferred queue also releases any now-empty backing mappings.
+// Drain the deferred queue, then return all kept and empty memory.
 pub func trim_v1() -> i64
 uses io, mem:
     if pending_head != 0usize:
         drain_remote(0usize, 2147483647)
-    if pending_head != 0usize || pending_tail != 0usize:
+    if pending_head != 0usize || pending_tail != 0usize || !drop_idle():
         return -1i64
     return 0i64
 
@@ -366,24 +359,26 @@ uses io, mem:
 
 // Snapshot the caller's 32-byte entries once under the heap lock. Do not
 // inspect allocation metadata until every source pair has been validated.
-var move_rows: [256]usize
-var move_sources: [256]usize
-var move_tokens: [256]usize
-var move_slots: [257]usize
+// Four tables follow each other: rows, sources, tokens and domain slots. One
+// array has one descriptor, so an ordinary program touches one page of it.
+const SOURCES: Int = 256
+const TOKENS: Int = 512
+const SLOTS: Int = 768
+var moves: [1025]usize
 
 func include_slot(slot: usize, size: Int) -> Int:
     if slot == root:
         return size
     var index = 0
-    while index < size && move_slots[index] < slot:
+    while index < size && moves[SLOTS + index] < slot:
         index += 1
-    if index < size && move_slots[index] == slot:
+    if index < size && moves[SLOTS + index] == slot:
         return size
     var j = size
     while j > index:
-        move_slots[j] = move_slots[j - 1]
+        moves[SLOTS + j] = moves[SLOTS + j - 1]
         j -= 1
-    move_slots[index] = slot
+    moves[SLOTS + index] = slot
     return size + 1
 
 func change_pin(slot: usize, before: usize, after: usize) -> Bool
@@ -397,7 +392,7 @@ uses io, mem:
     var i = n
     while i > 0:
         i -= 1
-        if !change_pin(move_slots[i], claim_mask() | 1usize, 0usize):
+        if !change_pin(moves[SLOTS + i], claim_mask() | 1usize, 0usize):
             return fault(2008)
     return 0
 
@@ -406,7 +401,7 @@ uses io, mem:
 func lock_slots(n: Int) -> Bool
 uses io, mem:
     for i in 0..<n:
-        let slot = move_slots[i]
+        let slot = moves[SLOTS + i]
         if !change_pin(slot, 0usize, 1usize):
             unlock_slots(i)
             return false
@@ -419,21 +414,21 @@ uses io, mem:
 
 func check_move(index: Int) -> usize
 uses io, mem:
-    let source = move_sources[index]
+    let source = moves[SOURCES + index]
     var domain = load(root, HANDLE)
     if source != root:
         domain = load(source, 8)
-    let row = checked_export(move_rows[index], move_tokens[index], domain, domain)
+    let row = checked_export(moves[index], moves[TOKENS + index], domain, domain)
     if load(row, DROP_AT) != 0usize:
         return fault(2006) as usize
     var n = 1usize
     var bytes = load(row, SIZE_AT)
     var capacity = load(row, USABLE_AT)
     for i in 0..<index:
-        if move_rows[i] == row:
+        if moves[i] == row:
             return 1usize
-        if move_sources[i] == source:
-            let prior = move_rows[i]
+        if moves[SOURCES + i] == source:
+            let prior = moves[i]
             if load(prior, SIZE_AT) > ~bytes || load(prior, USABLE_AT) > ~capacity:
                 return 2usize
             bytes += load(prior, SIZE_AT)
@@ -442,7 +437,7 @@ uses io, mem:
     if source != root && (load(source, BLOCKS) < n || load(source, IN_USE) < capacity ||
        load(source, 104) < bytes || load(source, 112) < capacity):
         return fault(2008) as usize
-    move_rows[index] = row
+    moves[index] = row
     return 0usize
 
 func commit_move(size: Int, target: usize, domain: usize, auth: usize,
@@ -456,13 +451,13 @@ uses io, mem:
         let checked = check_move(i)
         if checked != 0usize:
             return checked
-        let row = move_rows[i]
+        let row = moves[i]
         let n = load(row, SIZE_AT)
         let physical = load(row, USABLE_AT)
         if physical > ~moved || n > ~requested:
             return 2usize
         moved += physical
-        if move_sources[i] != target:
+        if moves[SOURCES + i] != target:
             requested += n
             usable += physical
             incoming += 1usize
@@ -478,9 +473,9 @@ uses io, mem:
     if moved > ~load(counters, (id - 1) * 8) || logical > ~load(counters, (id + 1) * 8):
         return 2usize
     for i in 0..<size:
-        let source = move_sources[i]
+        let source = moves[SOURCES + i]
         if source != target:
-            let row = move_rows[i]
+            let row = moves[i]
             let n = load(row, SIZE_AT)
             let physical = load(row, USABLE_AT)
             discharge(source, n, physical)
@@ -521,9 +516,9 @@ uses io, mem:
             return 10usize
         different = different || source != target
         slots = include_slot(source, slots)
-        move_sources[i] = source
-        move_rows[i] = load(entry, 0)
-        move_tokens[i] = load(entry, 8)
+        moves[SOURCES + i] = source
+        moves[i] = load(entry, 0)
+        moves[TOKENS + i] = load(entry, 8)
     if different && !lock_slots(slots):
         return 15usize
     let result = commit_move(size, target, domain, auth, kind, logical)

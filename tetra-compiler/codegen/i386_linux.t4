@@ -36,6 +36,8 @@ uses io:
         return 125
     if n == 11:
         return 91
+    if n == 28:
+        return 219
     if n == 55:
         return 365
     if n == 72:

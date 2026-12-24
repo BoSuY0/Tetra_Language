@@ -1,0 +1,154 @@
+# The block heap in whole programs: machine code for the common case, Tetra code for the rest.
+( program FILE LEVEL
+$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+$ {FILE}
+)
+( forged CHANGE
+: forge.t4
++ module forge
++
++ var other: [128]u8
++
++ func main() -> Int
++ uses alloc, mem:
++     var held = core.make_u8(40)
++     var a = core.make_u8(40)
++     a[1] = held[1]
++     unsafe:
++         let head = a.ptr as *mut usize
++         let count = head.offset(-2isize).read()
++         let data = head.offset(-1isize).read()
++         CHANGE
++     drop(a)
++     drop(held)
++     return 7
+~ forge.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} forge.t4
+? 70
+%
+)
+( reach STATUS CHANGE
+: reach.t4
++ module reach
++
++ // A block of 40 bytes has room for 64, and the next block follows it. The thread
++ // makes the same access to a block of another heap.
++ func touch(place: usize) -> Int
++ uses alloc, capability, mem:
++     var large = core.make_u8(100000)
++     unsafe:
++         let memory = core.cap_mem()
++         let big = large.ptr as usize
++         let p = CHANGE
++         return core.atomic_load_i32_relaxed(p, memory) + 7
++
++ func main() -> Int
++ uses alloc, capability, mem, tasks:
++     var held = core.make_u8(40)
++     var next = core.make_u8(40)
++     var place = 0usize
++     unsafe:
++         place = held.ptr as usize
++     if touch(place) != 7 || next[0] != 0u8:
++         return 1
++     let scope = core.task_scope_open(-1)
++     let other = core.start_thread(scope, touch(place))
++     return core.join_thread(scope, other).value
+~ reach.t4|CHANGE|{CHANGE}
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} reach.t4
+? {STATUS}
+%
+)
+= new values are zero and keep their bytes in every class
+. program heap_classes -O0
+. program heap_classes -O2
+. program heap_classes -O3
+$ tetra build -O2 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  @/testdata/selfhost/heap_classes.t4 -o counted
+$ counted
+r counted.heap.json
+v count heap_allocation_count
+v bytes bytes_requested
+j heap_current_bytes 0
+j bytes_reserved 0
+$ tetra build -O3 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  @/testdata/selfhost/heap_classes.t4 -o again
+$ again
+r again.heap.json
+j heap_allocation_count {count}
+j bytes_requested {bytes}
+$ tetra build --target linux-x86 -I @/. @/testdata/selfhost/heap_classes.t4 -o narrow
+$ narrow
+= pairs and waves of blocks need no system call
+. program heap_quiet -O0
+> quiet
+. program heap_quiet -O2
+> quiet
+. program heap_quiet -O3
+> quiet
+= a pair is cheap and the release of many blocks takes linear time
+. program heap_pace -O2
+= large blocks keep their alignment and their mappings merge
+. program heap_maps -O2
+= a program that locks its memory can release every block
+. program heap_locked -O0
+. program heap_locked -O2
+= a changed size or address and a second release stop the program
+. forged head.offset(-2isize).write(count + 1usize)
+. forged head.offset(-2isize).write(count - 1usize)
+. forged head.offset(-1isize).write(data + 8usize)
+. forged head.offset(-1isize).write(data + 16usize)
+. forged head.offset(-1isize).write(held.ptr as usize)
+. forged head.offset(-1isize).write(held.ptr as usize - 1usize)
+. forged head.offset(-1isize).write(other.ptr as usize)
+. forged head.offset(-1isize).write(8usize)
+. forged head.offset(-1isize).write(~0usize)
+= a checked access stays within one live block of any heap
+. reach 7 place as ptr
+. reach 7 (place + 36usize) as ptr
+. reach 7 big as ptr
+. reach 7 (big + 99996usize) as ptr
+. reach 7 core.ptr_add(place as ptr, 36, memory)
+. reach 7 core.ptr_add(core.ptr_add(place as ptr, 40, memory), -4, memory)
+. reach 7 core.ptr_add(big as ptr, 65536, memory)
+. reach 70 (place + 40usize) as ptr
+. reach 70 (place + 64usize) as ptr
+. reach 70 (place - 4usize) as ptr
+. reach 70 (place - 16usize) as ptr
+. reach 70 (big + 100000usize) as ptr
+. reach 70 (big + 1048576usize) as ptr
+. reach 70 core.ptr_add(place as ptr, 40, memory)
+. reach 70 core.ptr_add(place as ptr, 44, memory)
+. reach 70 core.ptr_add(place as ptr, -4, memory)
+. reach 70 core.ptr_add(place as ptr, 2147483647, memory)
+. reach 70 core.ptr_add(big as ptr, 100000, memory)
+= a thread of an open scope can still run while the program ends
+: late.t4
++ module late
++
++ func churn(k: Int) -> Int
++ uses alloc, mem:
++     var n = k
++     while n > 0:
++         var a = core.make_u8(40)
++         a[1] = 1u8
++         n = a[1] as Int
++         drop(a)
++     return 0
++
++ func main() -> Int
++ uses alloc, tasks, mem, runtime:
++     let scope = core.task_scope_open(-1)
++     let t = core.start_thread(scope, churn(1))
++     core.sleep_ms(3)
++     var b = core.make_u8(40)
++     b[2] = 4u8
++     return b[2] as Int + 3
+$ tetra build -O2 late.t4 -o late
+% N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 \
+  31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
+$ late
+? 7
+%

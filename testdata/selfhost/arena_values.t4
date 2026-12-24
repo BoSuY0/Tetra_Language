@@ -1,0 +1,364 @@
+// What leaves an arena is made on the heap, and what stays ends with the block.
+module arena_values
+
+import lib.core.collections.owned_hash as table
+import lib.core.collections.vector as vector
+import lib.core.string as text
+
+enum Bad:
+    case text(String)
+
+struct Row:
+    name: String
+    id: Int
+
+struct Deep:
+    row: Row
+    n: Int
+
+struct Service:
+    rows: vector.Vec<Row>
+    names: table.HashMap<String, Int>
+    deep: Deep
+    log: String
+
+struct Closing:
+    name: String
+
+var closed: Int = 0
+var kept: String = ""
+
+extension Closing:
+    func drop(self: inout Closing) -> void:
+        closed += self.name.len
+
+impl Closing: Drop
+
+extension Service:
+    func rename(self: inout Service, name: consume String) -> Int
+    uses alloc, mem:
+        self.deep.row.name = name
+        return self.deep.n
+
+// Write over the memory that a wrong release would give back.
+func noise() -> Int
+uses alloc, mem:
+    var sum = 0
+    for n in 1..<40:
+        var bytes = core.make_u8(n * 100)
+        for i in 0..<bytes.len:
+            bytes[i] = 33u8
+        sum += bytes[n] as Int
+    return sum
+
+func clone(row: borrow Row) -> Row
+uses alloc, mem:
+    return Row(name: row.name.copy(), id: row.id)
+
+func maybe(n: Int) -> String?
+uses alloc, mem:
+    if n == 0:
+        return none
+    return "gi" + "ven"
+
+func made(name: borrow String) -> vector.Vec<Row>
+uses alloc, mem:
+    var rows = vector.new<Row>()
+    vector.push<Row>(rows, Row(name: name.copy(), id: 1))
+    return rows
+
+func answer(service: inout Service, id: Int) -> String
+uses alloc, mem:
+    arena(65536):
+        let name = "a name " + "in the region"
+        vector.push<Row>(service.rows, Row(name: name.copy(), id: id))
+        let row = Row(name: "a direct " + "row", id: id)
+        vector.push<Row>(service.rows, clone(row))
+        vector.push<Row>(service.rows, Row(name: "made " + "outside", id: id))
+        table.insert<String, Int>(service.names, table.entry<String, Int>(name.copy(), id))
+        service.rename(name.copy())
+        service.log = service.log.copy() + name
+        return name.copy()
+    return ""
+
+func leave() -> Bool
+uses alloc, mem:
+    var service = Service(
+        rows: vector.new<Row>(),
+        names: table.new<String, Int>(),
+        deep: Deep(row: Row(name: "", id: 0), n: 7),
+        log: ""
+    )
+    for i in 0..<100:
+        if answer(service, i) != "a name in the region":
+            return false
+    noise()
+    var size = 0
+    for row in vector.as_slice<Row>(service.rows):
+        size += row.name.len
+    return size == 100 * (20 + 12 + 12) && service.log.len == 2000 &&
+        service.deep.row.name == "a name in the region" &&
+        table.contains<String, Int>(service.names, "a name in the region")
+
+func result(n: Int) -> Deep
+uses alloc, mem:
+    arena(4096):
+        let name = "abc" + "def"
+        return Deep(row: Row(name: name.copy(), id: n), n: n)
+    return Deep(row: Row(name: "", id: 0), n: 0)
+
+// An outer binding is a source like a copy, and a constant needs no memory.
+func bindings() -> Bool
+uses alloc, mem:
+    var out = "o" + "ut"
+    var other = "x".copy()
+    var bytes = core.make_u8(2)
+    var chosen: String? = none
+    var rows = vector.new<Row>()
+    for i in 0..<100:
+        arena(4096):
+            let name = "abc" + "def"
+            other = match i % 3:
+            case 0:
+                name + "!"
+            case 1:
+                "plain"
+            case _:
+                name.copy()
+            out = out + name
+            chosen = maybe(i)
+            bytes = core.make_u8(i + 1)
+            bytes[i] = 5u8
+            rows = made(name)
+            defer:
+                kept = name.copy()
+    noise()
+    if out.len != 603 || other != "abcdef!" || kept != "abcdef" || chosen == none:
+        return false
+    return bytes.len == 100 && bytes[99] == 5u8 && bytes[0] == 0u8 &&
+        vector.as_slice<Row>(rows)[0].name == "abcdef" && result(3).row.name == "abcdef"
+
+// A keeping function runs outside, also below a call that is outside already.
+func keep(name: borrow String) -> Int
+uses alloc, mem:
+    kept = name.copy()
+    return kept.len
+
+func both(name: borrow String) -> String
+uses alloc, mem:
+    keep(name)
+    let own = kept.copy()
+    return name + " " + own
+
+func keeping() -> Bool
+uses alloc, mem:
+    var out = ""
+    for i in 0..<300:
+        arena(65536):
+            let name = "a long text " + "that does not live"
+            keep(name)
+            out = both(name)
+            let left = core.arena_left()
+            if left >= 65536 || left < 65000:
+                return false
+        noise()
+        if kept != "a long text that does not live" || out.len != 61:
+            return false
+    return true
+
+func each<T>(value: borrow T, n: Int) -> Int
+uses alloc, mem:
+    keep("gen" + "eric")
+    var rows = vector.new<Int>()
+    vector.push<Int>(rows, n)
+    return rows.len
+
+func run(work: fn(Int) -> Int uses alloc, mem) -> Int
+uses alloc, mem:
+    return work(1)
+
+// The bodies that the compiler makes in the middle of a block are functions like others.
+func bodies() -> Bool
+uses alloc, mem:
+    var sum = 0
+    for i in 0..<100:
+        arena(65536):
+            let row = Row(name: "x" + "y", id: i)
+            sum += each<Row>(row, 2)
+            sum += run(fn(n: Int) -> Int uses alloc, mem { return keep("in" + "line") + n })
+        noise()
+        if kept != "inline":
+            return false
+    return sum == 800
+
+func fail(n: Int) -> String throws Bad
+uses alloc, mem:
+    keep("kept " + "text")
+    if n % 2 == 1:
+        throw Bad.text("a long " + "failure")
+    return "a good " + "result"
+
+func through(n: Int) -> Int throws Bad
+uses alloc, mem:
+    arena(4096):
+        let peer = Closing(name: "pe" + "er")
+        let name = try fail(n)
+        return name.len + peer.name.len
+    return 0
+
+// A pause ends with its call, also if the call throws.
+func throwing() -> Bool
+uses alloc, mem:
+    closed = 0
+    var total = 0
+    for i in 0..<100:
+        total += catch through(i):
+        case Bad.text(why):
+            noise() - noise() + why.len
+        arena(65536):
+            let got = catch fail(i):
+            case Bad.text(why):
+                why
+            let before = core.arena_left()
+            let mine = "inside " + "of it"
+            if core.arena_left() == before || mine.len != 12 || got.len > 14:
+                return false
+    return total == 50 * 17 + 50 * 14 && closed == 400
+
+// Loops leave the block at any place. An inner block ends before the outer one.
+func nested() -> Bool
+uses alloc, mem:
+    var sum = 0
+    for i in 0..<3000:
+        arena(65536):
+            var outer = vector.new<String>()
+            arena(4096):
+                vector.push<String>(outer, "value " + "of a call")
+                let inner = "in" + "ner"
+                sum += inner.len
+                if i % 3 == 0:
+                    continue
+            if core.arena_left() <= 4096:
+                return false
+            vector.push<String>(outer, "x" + "yz")
+            for item in vector.as_slice<String>(outer):
+                sum += item.len
+            if i == 2999:
+                break
+    return sum == 3000 * 5 + 2000 * 18 && core.arena_left() == 2147483647
+
+// A defer of the outside runs after the end of the region, also behind an early return.
+func early(service: inout Service, n: Int) -> Int
+uses alloc, mem:
+    var line = "from " + "outside"
+    defer:
+        service.log = line + "!"
+    for i in 0..<n:
+        defer:
+            line = line + "x"
+        arena(4096):
+            let name = "from " + "inside"
+            defer:
+                service.deep.row.name = name + "?"
+            arena(4096):
+                let short = name + "z"
+                if i == 2:
+                    return short.len
+                if i == 1:
+                    continue
+    return 0
+
+func defers() -> Bool
+uses alloc, mem:
+    var service = Service(
+        rows: vector.new<Row>(),
+        names: table.new<String, Int>(),
+        deep: result(1),
+        log: ""
+    )
+    for i in 0..<20:
+        if early(service, 3) != 12:
+            return false
+    noise()
+    return service.log == "from outsidexxx!" && service.deep.row.name == "from inside?"
+
+func several(n: Int) -> (String, Int, Row)
+uses alloc, mem:
+    arena(4096):
+        let name = "abc" + "def"
+        return (name + "!", n, Row(name: name.copy(), id: n))
+    return ("", 0, Row(name: "", id: 0))
+
+// A field or a window of a new value leaves like the value.
+func parts() -> Bool
+uses alloc, io, mem:
+    var service = Service(
+        rows: vector.new<Row>(),
+        names: table.new<String, Int>(),
+        deep: result(1),
+        log: ""
+    )
+    var out = ""
+    var name = ""
+    var number = ""
+    for i in 0..<50:
+        arena(65536):
+            var buffer = text.with_capacity(40)
+            text.push_str(buffer, "a text " + "in a buffer")
+            out = text.to_string(buffer).value
+            name = clone(Row(name: out + "!", id: i)).name
+            vector.push<Row>(service.rows, Row(name: out.window(2, 4).copy(), id: i))
+            service.deep.row = result(i).row
+            number = "\(i)"
+    let group = several(3)
+    noise()
+    if number != "49" || group.0 != "abcdef!" || group.2.name != "abcdef" || group.1 != 3:
+        return false
+    return out == "a text in a buffer" && name == "a text in a buffer!" &&
+        vector.as_slice<Row>(service.rows)[49].name == "text" &&
+        service.deep.row.name == "abcdef"
+
+func filled(n: Int) -> []u8
+uses alloc, mem:
+    var bytes = core.make_u8(n)
+    for i in 0..<n:
+        bytes[i] = 77u8
+    return bytes
+
+// A value that ends inside of the block is wiped at once.
+func wiped(n: Int) -> Bool
+uses alloc, mem:
+    arena(65536):
+        var secret = filled(n)
+        let after = filled(40)
+        var sum = 0
+        unsafe:
+            let at = secret.ptr as *const u8
+            drop(secret)
+            for i in 0..<n:
+                sum += at.offset(i as isize).read() as Int
+        return sum == 0 && after[39] == 77u8
+    return false
+
+func main() -> Int
+uses alloc, io, mem:
+    if !leave():
+        return 1
+    if !bindings():
+        return 2
+    if !keeping():
+        return 3
+    if !throwing():
+        return 4
+    if !nested():
+        return 5
+    if !wiped(40) || !wiped(300) || !wiped(5000) || !wiped(20000):
+        return 6
+    if !bodies():
+        return 7
+    if !defers():
+        return 8
+    if !parts():
+        return 9
+    print("arena values\n")
+    return 0

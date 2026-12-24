@@ -124,6 +124,8 @@ uses alloc, mem:
         return false
     if size == current:
         return true
+    if !storage.arena_fits(size + 1, storage.element_bytes<Entry<K, V>>()):
+        return false
     return resize<K, V>(table.slots, size)
 
 pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool

@@ -1,0 +1,77 @@
+// Every thread has arenas of its own. A thread that ends inside of the block may read
+// memory of the arena, and what it allocates itself comes from the heap.
+module arena_threads
+
+import lib.core.collections.vector as vector
+
+func own(rounds: Int) -> Int
+uses alloc, mem:
+    var sum = 0
+    for i in 0..<rounds:
+        arena(1048576):
+            var rows = vector.new<String>()
+            for k in 0..<100:
+                vector.push<String>(rows, "row " + "of a thread")
+            for row in vector.as_slice<String>(rows):
+                sum += row.len
+            let large = core.make_u8(40000 + i)
+            sum += large[i] as Int
+    return sum / rounds
+
+func read(place: usize, count: Int) -> Int
+uses alloc, capability, mem:
+    let copy = core.make_i32(count)
+    var sum = copy[0]
+    unsafe:
+        let memory = core.cap_mem()
+        for i in 0..<count:
+            let at = place + (i * 4) as usize
+            sum += core.atomic_load_i32_relaxed(at as ptr, memory)
+    return sum + own(3)
+
+func lent() -> Int
+uses alloc, capability, mem, tasks:
+    var sum = 0
+    for round in 0..<20:
+        arena(65536):
+            var small = core.make_i32(50)
+            var large = core.make_i32(20000)
+            small[49] = 7
+            large[19999] = 5
+            var a = 0usize
+            var b = 0usize
+            unsafe:
+                a = small.ptr as usize
+                b = large.ptr as usize
+            let scope = core.task_scope_open(-1)
+            let first = core.start_thread(scope, read(a, 50))
+            let second = core.start_thread(scope, read(b, 20000))
+            let third = core.start_thread(scope, own(2))
+            let mine = "made " + "meanwhile"
+            sum += core.join_thread(scope, first).value + core.join_thread(scope, second).value
+            sum += core.join_thread(scope, third).value + mine.len + small[49] + large[19999]
+            core.task_scope_close(scope)
+    return sum
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let scope = core.task_scope_open(-1)
+    let a = core.start_thread(scope, own(1000))
+    let b = core.start_thread(scope, own(1000))
+    let c = core.start_thread(scope, own(1000))
+    let d = core.start_thread(scope, own(1000))
+    let e = core.start_thread(scope, own(1000))
+    let f = core.start_thread(scope, own(1000))
+    let g = core.start_thread(scope, own(1000))
+    var sum = own(1000)
+    sum += core.join_thread(scope, a).value + core.join_thread(scope, b).value
+    sum += core.join_thread(scope, c).value + core.join_thread(scope, d).value
+    sum += core.join_thread(scope, e).value + core.join_thread(scope, f).value
+    sum += core.join_thread(scope, g).value
+    core.task_scope_close(scope)
+    if sum != 8 * 1500:
+        return 1
+    if lent() != 20 * (3 * 1500 + 14 + 24):
+        return 2
+    print("arena threads\n")
+    return 0

@@ -146,6 +146,7 @@ uses io, mem:
         return 14usize
     if out + size as usize < out || load(root, 176) == ~0usize:
         return 2usize
+    settle()
     let start = snapshot_header(out, size, scopes)
     let process = root + COUNTERS as usize
     var next = write_scope(out, 0, start, 1, load(root, HANDLE), process)

@@ -1,0 +1,118 @@
+// The cost of an arena in processor time of one thread. The limits are about ten times
+// the usual cost. They catch a search through all blocks and a slow end of a block. The
+// last part runs with a seccomp filter, which ends the process at any system call but
+// write and exit: after a short start a request needs none, and so no new memory.
+module arena_pace
+
+import lib.core.collections.vector as vector
+import lib.core.string as text
+import lib.sys.linux as linux
+
+struct Row:
+    name: String
+    id: Int
+
+var filter: [6]u64
+var program: [2]u64
+var clock: [16]u8
+
+func rule(code: u64, equal: u64, k: u64) -> u64:
+    return code | equal << 16u64 | k << 32u64
+
+func forbid_calls() -> Bool
+uses io, mem:
+    filter[0] = rule(0x20u64, 0u64, 0u64)
+    filter[1] = rule(0x15u64, 2u64, 1u64)
+    filter[2] = rule(0x15u64, 1u64, 60u64)
+    filter[3] = rule(0x6u64, 0u64, 0x80000000u64)
+    filter[4] = rule(0x6u64, 0u64, 0x7fff0000u64)
+    unsafe:
+        program[0] = 5u64
+        program[1] = filter.ptr as u64
+        return linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
+            linux.syscall3(157u64, 22u64, 2u64, program.ptr as u64) == 0i64
+
+func now() -> i64
+uses io, mem:
+    unsafe:
+        if linux.clock_gettime(3u64, clock.ptr as *mut u8) != 0i64:
+            return 0i64
+        let words = clock.ptr as *mut i64
+        return words.read() * 1000000000i64 + words.offset(1isize).read()
+
+func fill(count: Int) -> Int
+uses alloc, mem:
+    var rows = vector.new<Row>()
+    for i in 0..<count:
+        if !vector.push<Row>(rows, Row(name: "row number " + "text", id: i)):
+            return -1
+    return rows.len
+
+// Nanoseconds for an arena that holds this many records.
+func records(count: Int) -> i64
+uses alloc, io, mem:
+    var best = 1000000000000i64
+    for i in 0..<5:
+        let start = now()
+        arena(1073741824):
+            if fill(count) != count:
+                return 0i64
+        let spent = now() - start
+        if spent < best:
+            best = spent
+    return best
+
+func request(id: Int) -> Int
+uses alloc, mem:
+    arena(65536):
+        var rows = vector.new<Row>()
+        for i in 0..<20:
+            vector.push<Row>(rows, Row(name: "name " + "of a row", id: id))
+        var out = text.with_capacity(400)
+        for row in vector.as_slice<Row>(rows):
+            text.push_str(out, row.name)
+        let body = text.to_string(out).value
+        return body.len
+    return 0
+
+// Blocks of one call after the other, without an end of the arena between them.
+func short(count: Int) -> Int
+uses alloc, mem:
+    var sum = 0
+    arena(4096):
+        for i in 0..<count:
+            var a = core.make_u8(32)
+            a[31] = 1u8
+            sum += a[0] as Int + a.len
+            drop(a)
+        if core.arena_left() < 3000:
+            return 0
+    return sum
+
+func main() -> Int
+uses alloc, io, mem:
+    let few = records(50000)
+    let many = records(200000)
+    // Four times the records may take ten times as long, not sixteen times.
+    if few <= 0i64 || many > few * 10i64 || many > 400000000i64:
+        return 1
+    var bad = 0
+    var start = now()
+    for i in 0..<20000:
+        bad += request(i) - 260
+    if now() - start > 1000000000i64:
+        return 2
+    start = now()
+    bad += short(400000) - 12800000
+    if now() - start > 100000000i64:
+        return 3
+    if !forbid_calls():
+        return 4
+    for i in 0..<50000:
+        bad += request(i) - 260
+    if bad == 0:
+        print("quiet\n")
+    // The ordinary end of a program needs more calls than the filter allows.
+    unsafe:
+        linux.syscall1(60u64, bad as u64)
+    return 5

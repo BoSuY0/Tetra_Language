@@ -66,7 +66,7 @@ index() {
   put "$work/index" "$runtime/$1.index"
 }
 
-# Every other pin stands beside its host.verified(FILE, PIN). A name holds the nearest text above it.
+# Every other pin stands beside its host.verified(FILE, PIN). A name holds the nearest text above.
 awk '
   function text(value) {
     if (value ~ /^"/) return substr(value, 2, length(value) - 2)

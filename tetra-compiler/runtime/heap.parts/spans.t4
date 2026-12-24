@@ -1,0 +1,590 @@
+// Spans of the block heap. A span is a private mapping of whole, aligned 64 KiB
+// units. A page map leads from any address to the record of its span in constant
+// time. Records and map leaves stay mapped until the heap closes, so a stale
+// pointer cannot fault in a check. No header lies inside a span.
+module runtime.heap
+
+const PAGE: usize = 4096usize
+const UNIT: usize = 65536usize
+// The first mapping holds the map root, one leaf, the book, the first records and
+// the ring of kept memory. A small program touches one page of each table.
+const ROOT_WORDS: usize = 32768usize
+const LEAF_WORDS: usize = 65536usize
+const BOOK_WORDS: usize = 1024usize
+const CHUNK_WORDS: usize = 8192usize
+
+// Words of a span record. Its address leaves room for a slot number in the ring.
+// The last quarter is written by other threads, so it has a cache line of its own.
+const RECORD_BYTES: usize = 256usize
+const RECORD_WORDS: Int = 32
+const BASE: isize = 0isize
+const SLOT: isize = 1isize
+const LEAD: isize = 2isize
+const SCALE: isize = 3isize
+const FREE: isize = 4isize
+const USED: isize = 5isize
+const CARVED: isize = 6isize
+// The book of the heap that made the span. Only its thread takes slots from it.
+const OWNER: isize = 7isize
+const BIN: isize = 8isize
+const KIND: isize = 9isize
+const STATE: isize = 10isize
+const LIMIT: isize = 11isize
+const EXTENT: isize = 12isize
+const NEXT: isize = 13isize
+const PRIOR: isize = 14isize
+const HOT: isize = 16isize
+const COLD: isize = 17isize
+
+// A partial span is linked in its bin and has room. A full one has no list.
+const CURRENT: usize = 1usize
+const PARTIAL: usize = 2usize
+const FULL: usize = 3usize
+const IDLE: usize = 4usize
+const SINGLE: usize = 5usize
+
+// The book of the heap: one row of eight words for each telemetry class, then
+// totals. The native fast path uses the same offsets.
+const ROW_WORDS: Int = 8
+const TAKEN: Int = 0
+const GIVEN: Int = 1
+const LEVEL: Int = 2
+const CREST: Int = 3
+const CHOSEN: Int = 4
+const WAITING: Int = 6
+const MARK: Int = 368
+const TOP: Int = 369
+const KEPT: Int = 370
+const HELD: Int = 371
+const SELF: Int = 372
+const SPARE: Int = 373
+const RING: Int = 384
+const RING_SIZE: Int = 64
+
+// Freed memory that later allocations can use without a system call. Above this
+// bound the oldest item goes back to the system, never the newest one.
+const KEEP: usize = 1048576usize
+const LARGEST_KEPT: usize = 262144usize
+// A ring entry is the record of an idle span, or a record and a slot number.
+const WHOLE: usize = 127usize
+
+var map: usize
+var book: usize
+var leaves: usize
+var chunks: usize
+var next_record: usize
+var ceiling: usize
+var closed: Bool
+var deserted: Bool
+// The book belongs to another thread that still runs, or to one that has ended.
+var visiting: Bool
+var resting: Bool
+
+func word(at: usize, i: isize) -> usize
+uses mem:
+    unsafe:
+        return (at as *mut usize).offset(i).read()
+
+func set(at: usize, i: isize, n: usize) -> Int
+uses mem:
+    unsafe:
+        let field = (at as *mut usize).offset(i)
+        field.write(n)
+    return 1
+
+func note(i: Int) -> usize
+uses mem:
+    return word(book, i as isize)
+
+func record_note(i: Int, n: usize) -> Int
+uses mem:
+    return set(book, i as isize, n)
+
+func map_memory(place: usize, bytes: usize) -> usize
+uses io:
+    let base = core.heap_syscall(9, place, bytes, 3, 34, -1, 0)
+    if base <= 0i64:
+        return 0usize
+    return base as usize
+
+func unmap_memory(base: usize, bytes: usize) -> Bool
+uses io:
+    return core.heap_syscall(11, base, bytes) == 0i64
+
+func first_bytes() -> usize:
+    let words = ROOT_WORDS + LEAF_WORDS + BOOK_WORDS + CHUNK_WORDS
+    return words * sizeof(usize) as usize
+
+func chunk_bytes() -> usize:
+    return CHUNK_WORDS * sizeof(usize) as usize
+
+func open_chunk(at: usize, bytes: usize) -> Int
+uses mem:
+    set(at, 0isize, chunks)
+    set(at, 1isize, bytes)
+    chunks = at
+    next_record = at + RECORD_BYTES
+    return 1
+
+func open_map() -> Bool
+uses io, mem:
+    if map != 0usize:
+        return true
+    if closed:
+        return false
+    let bytes = first_bytes()
+    let base = map_memory(0usize, bytes)
+    if base == 0usize:
+        return false
+    core.heap_event(5, bytes, base)
+    map = base
+    book = base + (ROOT_WORDS + LEAF_WORDS) * sizeof(usize) as usize
+    ceiling = base & ~(UNIT - 1usize)
+    record_note(SELF, book)
+    return open_chunk(book + BOOK_WORDS * sizeof(usize) as usize, chunk_bytes()) != 0
+
+// The record of the span that holds an address, or zero. The two shifts also
+// work for a word of 32 bits. No user address of Linux x64 has bit 47 set.
+func span_of(at: usize) -> usize
+uses mem:
+    let high_part = at >> 16usize >> 16usize
+    if map == 0usize || high_part >= ROOT_WORDS:
+        return 0usize
+    let leaf = word(map, high_part as isize)
+    if leaf == 0usize:
+        return 0usize
+    return word(leaf, (at >> 16usize & 65535usize) as isize)
+
+func leaf_for(at: usize) -> usize
+uses io, mem:
+    let index = (at >> 16usize >> 16usize) as isize
+    var leaf = word(map, index)
+    if leaf == 0usize:
+        if leaves == 0usize:
+            leaf = map + ROOT_WORDS * sizeof(usize) as usize
+            leaves = 1usize
+        else:
+            // The word after an extra leaf links all of them for the shutdown.
+            let bytes = LEAF_WORDS * sizeof(usize) as usize + PAGE
+            leaf = map_memory(0usize, bytes)
+            if leaf == 0usize:
+                return 0usize
+            core.heap_event(5, bytes, leaf)
+            set(leaf, LEAF_WORDS as isize, leaves)
+            leaves = leaf
+        set(map, index, leaf)
+    return leaf
+
+func bind_units(base: usize, bytes: usize, span: usize) -> Bool
+uses io, mem:
+    var at = base
+    while at != base + bytes:
+        let leaf = leaf_for(at)
+        if leaf == 0usize:
+            return false
+        set(leaf, (at >> 16usize & 65535usize) as isize, span)
+        at += UNIT
+    return true
+
+// Whole units let the kernel merge neighbours. Ask for the place below the last
+// span or in the last gap: usually one call gives an aligned mapping.
+func map_units(bytes: usize) -> usize
+uses io:
+    var place = 0usize
+    if ceiling > bytes:
+        place = ceiling - bytes
+    var base = map_memory(place, bytes)
+    if base == 0usize:
+        return 0usize
+    if base & (UNIT - 1usize) != 0usize:
+        if !unmap_memory(base, bytes):
+            return 0usize
+        let wide = map_memory(0usize, bytes + UNIT)
+        if wide == 0usize:
+            return 0usize
+        base = (wide + UNIT - 1usize) & ~(UNIT - 1usize)
+        if base != wide && !unmap_memory(wide, base - wide):
+            return 0usize
+        let tail = wide + UNIT - base
+        if tail != 0usize && !unmap_memory(base + bytes, tail):
+            return 0usize
+    ceiling = base
+    core.heap_event(5, bytes, base)
+    return base
+
+func take_record() -> usize
+uses io, mem:
+    // A record never moves to another heap: its thread can read it without the lock.
+    var at = note(SPARE)
+    if at != 0usize:
+        record_note(SPARE, word(at, NEXT))
+        set(at, NEXT, 0usize)
+        return at
+    if next_record == chunks + word(chunks, 1isize):
+        let chunk = map_memory(0usize, chunk_bytes())
+        if chunk == 0usize:
+            return 0usize
+        core.heap_event(5, chunk_bytes(), chunk)
+        open_chunk(chunk, chunk_bytes())
+    at = next_record
+    next_record += RECORD_BYTES
+    return at
+
+func drop_record(span: usize) -> Int
+uses mem:
+    for i in 0..<RECORD_WORDS:
+        set(span, i as isize, 0usize)
+    set(span, NEXT, note(SPARE))
+    return record_note(SPARE, span)
+
+func open_span(bytes: usize) -> usize
+uses io, mem:
+    if !open_map():
+        return 0usize
+    let span = take_record()
+    if span == 0usize:
+        return 0usize
+    let base = map_units(bytes)
+    if base == 0usize:
+        drop_record(span)
+        return 0usize
+    set(span, BASE, base)
+    set(span, EXTENT, bytes)
+    set(span, OWNER, book)
+    if !bind_units(base, bytes, span):
+        close_span(span)
+        return 0usize
+    return span
+
+func close_span(span: usize) -> Bool
+uses io, mem:
+    let base = word(span, BASE)
+    let bytes = word(span, EXTENT)
+    if !unmap_memory(base, bytes):
+        return false
+    core.heap_event(6, bytes, base)
+    var at = base
+    while at != base + bytes:
+        if span_of(at) == span:
+            bind_units(at, UNIT, 0usize)
+        at += UNIT
+    ceiling = base + bytes
+    return drop_record(span) != 0
+
+// Four classes for each doubling after 16, as in the telemetry. Class 45 holds
+// blocks with a mapping of their own.
+func size_class(n: usize) -> Int:
+    if n > 32768usize:
+        return 45
+    if n <= 16usize:
+        return 0
+    var base = 16usize
+    var first = 0
+    while n > base + base:
+        base += base
+        first += 4
+    return first + 1 + ((n - base - 1usize) / (base >> 2usize)) as Int
+
+func capacity(class_id: Int) -> usize:
+    if class_id == 0:
+        return 16usize
+    let base = 16usize << ((class_id - 1) / 4) as usize
+    return base + (base >> 2usize) * ((class_id - 1) % 4 + 1) as usize
+
+// Classes with equal slots share the largest class of the group as their bin.
+func bin_of(class_id: Int) -> Int:
+    if class_id >= 1 && class_id <= 4:
+        return 4
+    if class_id >= 33 && class_id <= 35:
+        return 35
+    if class_id == 5 || class_id == 7 || class_id == 36 || class_id == 38:
+        return class_id + 1
+    return class_id
+
+func first_class(bin: Int) -> Int:
+    var i = bin
+    while i > 0 && bin_of(i - 1) == bin:
+        i -= 1
+    return i
+
+// Slots of payloads above 4 KiB cover whole pages. A free one can give its pages
+// back alone, so one live block never keeps the memory of its neighbours.
+func paged(bin: Int) -> Bool:
+    return bin > 32
+
+func seat(class_id: Int, field: Int, kind: usize) -> Int:
+    return class_id * ROW_WORDS + field + kind as Int
+
+func choose(bin: Int, kind: usize, span: usize) -> Int
+uses mem:
+    var i = first_class(bin)
+    while i <= bin:
+        record_note(seat(i, CHOSEN, kind), span)
+        // Every payload from this bin on has room for region links.
+        if bin >= 32:
+            record_note(seat(i, CHOSEN, 0usize), span)
+        i += 1
+    if span != 0usize:
+        set(span, STATE, CURRENT)
+    return 1
+
+func enlist(span: usize) -> Int
+uses mem:
+    let place = seat(word(span, BIN) as Int, WAITING, word(span, KIND))
+    let head = note(place)
+    set(span, NEXT, head)
+    set(span, PRIOR, 0usize)
+    if head != 0usize:
+        set(head, PRIOR, span)
+    set(span, STATE, PARTIAL)
+    return record_note(place, span)
+
+func delist(span: usize) -> Int
+uses mem:
+    let after = word(span, NEXT)
+    let before = word(span, PRIOR)
+    if before == 0usize:
+        record_note(seat(word(span, BIN) as Int, WAITING, word(span, KIND)), after)
+    else:
+        set(before, NEXT, after)
+    if after != 0usize:
+        set(after, PRIOR, before)
+    set(span, NEXT, 0usize)
+    return set(span, PRIOR, 0usize)
+
+func shape(span: usize, bin: Int, kind: usize) -> Int
+uses mem:
+    var lead = 32usize
+    if kind != 0usize:
+        lead = 64usize
+    var size = (lead + capacity(bin) + 15usize) & ~15usize
+    if paged(bin):
+        size = (size + PAGE - 1usize) & ~(PAGE - 1usize)
+    set(span, SLOT, size)
+    set(span, LEAD, lead)
+    // Rounded up, 2^36 divided by the slot size gives every quotient below 2^18.
+    set(span, SCALE, ((0x1000000000u64 + size as u64 - 1u64) / size as u64) as usize)
+    set(span, LIMIT, word(span, EXTENT) / size)
+    set(span, BIN, bin as usize)
+    return set(span, KIND, kind)
+
+func slot_index(span: usize, distance: usize) -> usize
+uses mem:
+    return (distance as u64 * word(span, SCALE) as u64 >> 36u64) as usize
+
+func slot_data(span: usize, index: usize) -> usize
+uses mem:
+    return word(span, BASE) + index * word(span, SLOT) + word(span, LEAD)
+
+// Build the free list one page at a time. Pages without a slot stay untouched.
+func carve(span: usize) -> Int
+uses mem:
+    let size = word(span, SLOT)
+    let base = word(span, BASE)
+    var index = word(span, CARVED)
+    let stop = (base + (index + 1usize) * size + PAGE - 1usize) & ~(PAGE - 1usize)
+    set(span, FREE, slot_data(span, index))
+    var last = 0usize
+    while index < word(span, LIMIT) && base + (index + 1usize) * size <= stop:
+        let data = slot_data(span, index)
+        if last != 0usize:
+            set(last - BLOCK, 0isize, data)
+        last = data
+        index += 1usize
+    return set(span, CARVED, index)
+
+func roomy(span: usize) -> Bool
+uses mem:
+    return word(span, USED) != word(span, LIMIT)
+
+// The bytes that one kept item can hold resident.
+func weight(item: usize) -> usize
+uses mem:
+    let span = item & ~WHOLE
+    if item & WHOLE != WHOLE:
+        return word(span, SLOT)
+    // A large block, or a chunk of an arena.
+    if word(span, BIN) >= 45usize:
+        return word(span, EXTENT)
+    return (word(span, CARVED) * word(span, SLOT) + PAGE - 1usize) & ~(PAGE - 1usize)
+
+func forget(index: Int) -> usize
+uses mem:
+    let item = note(RING + index)
+    let last = note(KEPT) as Int - 1
+    var i = index
+    while i < last:
+        record_note(RING + i, note(RING + i + 1))
+        i += 1
+    record_note(RING + last, 0usize)
+    record_note(KEPT, last as usize)
+    record_note(HELD, note(HELD) - weight(item))
+    return item
+
+func forget_item(item: usize) -> Bool
+uses mem:
+    var i = note(KEPT) as Int
+    while i > 0:
+        i -= 1
+        if note(RING + i) == item:
+            return forget(i) != 0usize
+    return false
+
+// Give the oldest kept item back to the system.
+func evict() -> Bool
+uses io, mem:
+    return discard(forget(0))
+
+func discard(item: usize) -> Bool
+uses io, mem:
+    let span = item & ~WHOLE
+    let index = item & WHOLE
+    if index == WHOLE:
+        if visiting && (!paged(word(span, BIN) as Int) || arena_span(span)):
+            return hollow(span)
+        return close_span(span)
+    let size = word(span, SLOT)
+    let start = word(span, BASE) + index * size
+    // Locked memory keeps its pages. The slot is zero already, so it still serves as a
+    // cold one, and the unmapping of the whole span returns the pages.
+    core.heap_syscall(28, start, size, 4)
+    let bit = 1usize << index
+    set(span, HOT, word(span, HOT) & ~bit)
+    set(span, COLD, word(span, COLD) | bit)
+    return retire_span(span)
+
+// An empty span with only cold slots holds no memory. Unmap it when no kept
+// slot names it. The current span of a bin stays.
+func retire_span(span: usize) -> Bool
+uses io, mem:
+    if word(span, USED) != 0usize || word(span, HOT) != 0usize ||
+       word(span, STATE) == CURRENT:
+        return true
+    delist(span)
+    return close_span(span)
+
+func keep(item: usize) -> Bool
+uses io, mem:
+    let bytes = weight(item)
+    if resting:
+        if note(KEPT) as Int == RING_SIZE || !warm_up(bytes):
+            return discard(item)
+    while note(KEPT) as Int == RING_SIZE || note(HELD) + bytes > KEEP:
+        if !evict():
+            return false
+    let last = note(KEPT)
+    record_note(RING + last as Int, item)
+    record_note(KEPT, last + 1usize)
+    return record_note(HELD, note(HELD) + bytes) != 0
+
+// Reuse an idle span, preferably one of the same shape. Any other span first
+// loses its free list. All other bytes of its slots are already zero.
+func revive(bin: Int, kind: usize) -> usize
+uses mem:
+    var found = -1
+    var i = note(KEPT) as Int
+    while i > 0:
+        i -= 1
+        let item = note(RING + i)
+        let span = item & ~WHOLE
+        if item & WHOLE == WHOLE && word(span, BIN) != 45usize:
+            if word(span, BIN) == bin as usize && word(span, KIND) == kind:
+                return forget(i) & ~WHOLE
+            if found < 0:
+                found = i
+    if found < 0:
+        return 0usize
+    let other = forget(found) & ~WHOLE
+    for index in 0..<(word(other, CARVED) as Int):
+        set(slot_data(other, index as usize) - BLOCK, 0isize, 0usize)
+    set(other, FREE, 0usize)
+    set(other, CARVED, 0usize)
+    shape(other, bin, kind)
+    return other
+
+// A current span with at least one free slot.
+func supply(bin: Int, kind: usize) -> usize
+uses io, mem:
+    if !open_map():
+        return 0usize
+    let old = note(seat(bin, CHOSEN, kind))
+    if old != 0usize && roomy(old):
+        if !paged(bin) && word(old, FREE) == 0usize:
+            carve(old)
+        return old
+    var span = note(seat(bin, WAITING, kind))
+    if span != 0usize:
+        delist(span)
+    else:
+        if !paged(bin):
+            span = revive(bin, kind)
+        if span == 0usize:
+            var bytes = UNIT
+            if paged(bin):
+                bytes = 4usize * UNIT
+            span = open_span(bytes)
+            if span == 0usize:
+                return 0usize
+            shape(span, bin, kind)
+    if old != 0usize:
+        set(old, STATE, FULL)
+    choose(bin, kind, span)
+    if !paged(bin) && word(span, FREE) == 0usize:
+        carve(span)
+    return span
+
+// Return everything that holds no live block. Used by a trim and at the end.
+func drop_idle() -> Bool
+uses io, mem:
+    if map == 0usize:
+        return true
+    if !cool():
+        return false
+    while note(KEPT) != 0usize:
+        if !evict():
+            return false
+    for bin in 0..<45:
+        if bin_of(bin) == bin:
+            for kind in 0..<2:
+                let span = note(seat(bin, CHOSEN, kind as usize))
+                if span != 0usize && word(span, USED) == 0usize:
+                    choose(bin, word(span, KIND), 0usize)
+                    if !close_span(span):
+                        return false
+    return true
+
+// Unmap the map and all records when no span is left. A block of an open scope
+// can still serve a running thread: then only the end of the process frees it.
+func close_map() -> Bool
+uses io, mem:
+    closed = true
+    if map == 0usize || !drop_idle():
+        return map == 0usize
+    var chunk = chunks
+    while chunk != 0usize:
+        var at = chunk + RECORD_BYTES
+        while at != chunk + word(chunk, 1isize):
+            if word(at, STATE) != 0usize:
+                return true
+            at += RECORD_BYTES
+        chunk = word(chunk, 0isize)
+    if !close_books():
+        return false
+    let base = map
+    let first = book + BOOK_WORDS * sizeof(usize) as usize
+    var last = chunks
+    map = 0usize
+    while last != first:
+        let before = word(last, 0isize)
+        if !unmap_memory(last, chunk_bytes()):
+            return false
+        core.heap_event(6, chunk_bytes(), last)
+        last = before
+    while leaves > 1usize:
+        let more = word(leaves, LEAF_WORDS as isize)
+        if !unmap_memory(leaves, LEAF_WORDS * sizeof(usize) as usize + PAGE):
+            return false
+        core.heap_event(6, LEAF_WORDS * sizeof(usize) as usize + PAGE, leaves)
+        leaves = more
+    core.heap_event(6, first_bytes(), base)
+    return unmap_memory(base, first_bytes())

@@ -1,0 +1,51 @@
+// Neighbouring mappings of large blocks merge, and large payloads keep the
+// alignment of 64 bytes.
+module heap_maps
+
+import lib.core.collections.vector as v
+import lib.sys.linux as linux
+
+struct Item:
+    bytes: []u8
+
+var part: [4096]u8
+
+func mappings() -> Int
+uses io, mem:
+    var lines = 0
+    let path = "/proc/self/maps\0"
+    unsafe:
+        let fd = linux.syscall3(2u64, path.ptr as u64, 0u64, 0u64)
+        if fd < 0i64:
+            return 1000000
+        var n = 1i64
+        while n > 0i64:
+            n = linux.read(fd, part.ptr as *mut u8, 4096usize)
+            for i in 0..<(n as Int):
+                if part[i] == 10u8:
+                    lines += 1
+        linux.syscall1(3u64, fd as u64)
+    return lines
+
+func aligned(a: []u8) -> Bool
+uses mem:
+    unsafe:
+        return a.ptr as usize & 63usize == 0usize
+
+func main() -> Int
+uses alloc, mem, io:
+    for i in 0..<300:
+        let small = core.make_u8(4049 + i)
+        let large = core.make_u8(5000 + i * 220)
+        if !aligned(small) || !aligned(large):
+            return 1
+    let before = mappings()
+    var all = v.with_capacity<Item>(2000)
+    for i in 0..<2000:
+        if !v.push<Item>(all, Item(bytes: core.make_u8(40000))):
+            return 2
+    let spent = mappings() - before
+    drop(all)
+    if spent > 40:
+        return 3
+    return 0

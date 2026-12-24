@@ -1,0 +1,117 @@
+// Producers that start and end, and consumers that free what they made. Sizes come
+// from every class, and each consumer checks the bytes of what it gets. There are
+// more threads than most machines have processors for.
+module heap_lanes
+
+import lib.core.sync.mpsc.scoped as mpsc
+
+struct Parcel:
+    mark: Int
+    bytes: []u8
+    name: String
+
+struct Exchange:
+    producers: Int
+    each: Int
+
+func size_of(n: Int) -> Int:
+    let k = (n * 7919 + 13) % 1000
+    if k < 5:
+        return 40000 + k * 60000
+    if k < 60:
+        return 4100 + k * 400
+    return k % 600 + 1
+
+func make(slot: inout []Parcel, n: Int) -> Int
+uses alloc, mem:
+    let size = size_of(n)
+    var bytes = core.make_u8(size)
+    if bytes[0] != 0 || bytes[size - 1] != 0 || bytes[size / 2] != 0:
+        return 1
+    bytes[0] = (n & 63) as u8 + 1u8
+    bytes[size - 1] = (n & 63) as u8 + 1u8
+    let name = __method.copy("parcel")
+    slot[0] = Parcel(mark: n, bytes: bytes, name: name)
+    return 0
+
+func good(p: borrow Parcel) -> Bool
+uses mem:
+    let size = size_of(p.mark)
+    return p.bytes.len == size && p.bytes[size - 1] == (p.mark & 63) as u8 + 1u8 &&
+        p.name.len == 6 && p.name[5] == 108u8
+
+func short_life(n: Int) -> Int
+uses alloc, mem:
+    var a = core.make_u8(n % 5000 + 10)
+    var b = core.make_i32(n % 300 + 3)
+    a[1] = 1u8
+    b[1] = 5
+    let r = a[1] as Int + b[1]
+    drop(a)
+    drop(b)
+    return r
+
+func produce(sender: mpsc.Sender<Parcel>, first: Int, count: Int) -> Int
+uses alloc, capability, io, mem:
+    var source = mpsc.staging<Parcel>()
+    for i in 0..<count:
+        if make(source, first + i) != 0:
+            return 1
+        if short_life(first + i) != 6:
+            return 5
+        if mpsc.send<Parcel>(sender, source) != 0:
+            return 2
+    return 0
+
+func consume(receiver: mpsc.Receiver<Parcel>) -> Int
+uses alloc, capability, io, mem:
+    var slot = mpsc.staging<Parcel>()
+    var n = 0
+    while true:
+        let status = mpsc.receive<Parcel>(receiver, slot)
+        if status == mpsc.END:
+            return n
+        if status != 0 || !good(slot[0]):
+            return -1000000
+        core.__collection_drop_span_internal(slot, 0, 1)
+        if short_life(n) != 6:
+            return -2000000
+        n += 1
+    return n
+
+extension Exchange:
+    func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        let c1 = core.start_thread(scope, consume(channel.receiver))
+        let c2 = core.start_thread(scope, consume(channel.receiver))
+        let c3 = core.start_thread(scope, consume(channel.receiver))
+        for round in 0..<self.producers:
+            let p1 = core.start_thread(scope, produce(channel.sender, round * 1000, self.each))
+            let p2 = core.start_thread(scope, produce(channel.sender, round * 77, self.each))
+            let p3 = core.start_thread(scope, produce(channel.sender, round * 11, self.each / 7))
+            let p4 = core.start_thread(scope, produce(channel.sender, round * 3, self.each / 50))
+            let r1 = core.join_thread(scope, p1)
+            let r2 = core.join_thread(scope, p2)
+            let r3 = core.join_thread(scope, p3)
+            let r4 = core.join_thread(scope, p4)
+            if r1.error + r2.error + r3.error + r4.error != 0:
+                return 20
+            if r1.value + r2.value + r3.value + r4.value != 0:
+                return 21
+        if mpsc.close_send<Parcel>(channel.receiver) != 0:
+            return 22
+        let a = core.join_thread(scope, c1)
+        let b = core.join_thread(scope, c2)
+        let c = core.join_thread(scope, c3)
+        let all = self.producers * (self.each * 2 + self.each / 7 + self.each / 50)
+        if a.value + b.value + c.value != all:
+            return 23
+        return 0
+
+impl Exchange: mpsc.Runner:
+    type Channel = mpsc.Channel<Parcel>
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let job = Exchange(producers: 12, each: 700)
+    return mpsc.with_channel<Parcel, Exchange>(16, job)

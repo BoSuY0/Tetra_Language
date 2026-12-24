@@ -6,7 +6,7 @@ import frontend.interfaces as interfaces
 import frontend.lexer as lex
 import ir.code as ir
 import ir.members as members
-import opt.callback_cells as cells
+import opt.callback_cells as callback_cells
 import opt.lifetime as lifetime
 import opt.snapshots as snapshots
 import opt.stack as stack
@@ -22,6 +22,13 @@ var shared: Bool
 var exposed: Bool
 var cache_lines: Bool
 var serial: Bool
+var local_heaps: Bool
+var arena_used: Bool
+var lasting: Bool
+
+pub func outlasting() -> Bool:
+    return lasting
+var arena_ids: [4]Int
 var validate_id: Int
 var locate_id: Int
 var grow_id: Int
@@ -67,6 +74,170 @@ var waiter: Int
 var operations: [20]Int
 var binding: Int
 
+// Names of the provider that the native fast paths of codegen.heap need: the
+// routines they stand in front of and the variables they read.
+pub const ACQUIRE: Int = 0
+pub const PROCESS_ACQUIRE: Int = 1
+pub const REGION_ACQUIRE: Int = 2
+pub const RELEASE: Int = 3
+pub const RETIRE: Int = 4
+pub const REGION_LEAVE: Int = 5
+pub const WIPE: Int = 6
+pub const OWNED: Int = 7
+pub const CONTAINS: Int = 8
+pub const LOCATE: Int = 9
+pub const PHASE: Int = 0
+pub const LIFECYCLE: Int = 1
+pub const ROOT: Int = 2
+pub const MAP: Int = 3
+pub const BOOK: Int = 4
+pub const REGION_HEAD: Int = 5
+pub const REGION_TICKET: Int = 6
+// With a heap for each thread the generated code also needs these.
+pub const HOLDER: Int = 7
+var quick_ids: [10]Int
+var cells: [8]Int
+var collect_id: Int
+var first_id: Int
+var thread_id: Int
+var cancel_id: Int
+var rest_id: Int
+
+pub func quick(i: Int) -> Int:
+    return quick_ids[i]
+
+pub func cell(i: Int) -> Int:
+    return cells[i]
+
+func routine_name(i: Int) -> String:
+    match i:
+    case 0:
+        return "acquire"
+    case 1:
+        return "process_acquire"
+    case 2:
+        return "region_acquire"
+    case 3:
+        return "release"
+    case 4:
+        return "retire"
+    case 5:
+        return "region_leave"
+    case 6:
+        return "wipe"
+    case 7:
+        return "owned"
+    case 8:
+        return "contains"
+    case _:
+        return "locate"
+
+func cell_name(i: Int) -> String:
+    match i:
+    case 0:
+        return "phase"
+    case 1:
+        return "lifecycle"
+    case 2:
+        return "root"
+    case 3:
+        return "map"
+    case 4:
+        return "book"
+    case 5:
+        return "region_head"
+    case 6:
+        return "region_ticket"
+    case _:
+        return "holder"
+
+func find(unit: Int, kind: Int, name: borrow String) -> Int
+uses io:
+    var id = sym.count()
+    while id > 0 && sym.owner(id) == unit:
+        if sym.kind(id) == kind && lex.eq(sym.token(id), name):
+            return id
+        id -= 1
+    return host.fail("allocator entry missing")
+
+func bind_quick(unit: Int) -> Int
+uses io:
+    for i in 0..<10:
+        quick_ids[i] = find(unit, 3, routine_name(i))
+    for i in 0..<7:
+        cells[i] = sym.value(find(unit, 2, cell_name(i)))
+    if local_heaps:
+        cells[HOLDER] = sym.value(find(unit, 2, cell_name(HOLDER)))
+        collect_id = root(unit, "collect")
+        first_id = root(unit, "heap_first")
+        thread_id = root(unit, "heap_open")
+        cancel_id = root(unit, "heap_cancel")
+        rest_id = root(unit, "heap_leave")
+    return unit
+
+// Every thread has its own heap, and the common case needs no lock.
+pub func local() -> Bool:
+    return local_heaps
+
+pub func collect() -> Int:
+    return collect_id
+
+pub func first_heap() -> Int:
+    return first_id
+
+pub func thread_heap() -> Int:
+    return thread_id
+
+pub func cancel_heap() -> Int:
+    return cancel_id
+
+pub func rest_heap() -> Int:
+    return rest_id
+
+// The program has the statement `arena` and every thread knows its own book. In any
+// other program the same blocks come from the heap.
+pub func arenas() -> Bool:
+    return arena_used
+
+// Functions that keep memory of a caller pause its region while they run.
+pub func keeps(id: Int) -> Bool
+uses io:
+    return arena_used && ir.keeps(id)
+
+pub const ARENA_OPEN: Int = 0
+pub const ARENA_CLOSE: Int = 1
+pub const ARENA_LEFT: Int = 2
+pub const ARENA_FITS: Int = 3
+
+pub func arena(i: Int) -> Int:
+    return arena_ids[i]
+
+// Only this compiler can give a new thread its heap. A thread made by foreign code,
+// by linked objects or by assembly shares one heap with the others, behind a lock.
+// Without any thread one heap serves a program that only makes system calls.
+func one_heap_each() -> Bool:
+    if !process_heap() || interfaces.memory() || host.large_model():
+        arena_used = false
+        return false
+    if serial && !arena_used:
+        return false
+    var threads = false
+    var caller = 0
+    var i = 0
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            caller = ir.aux(i)
+        if tag == ir.THREAD || tag == ir.SWITCH && ir.arg(i) == 2:
+            threads = true
+        if tag == ir.FOREIGN || tag == ir.IMPORT || tag == ir.C_INDIRECT || tag == ir.C_ENTRY ||
+           tag == ir.ASSEMBLY || tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE ||
+           tag == ir.SYSTEM && ir.arg(i) == -1 && !sym.unit_is(sym.owner(caller), "lib.sys.linux"):
+            arena_used = false
+            return false
+        i += 1
+    return threads
+
 pub func process_pair() -> Int:
     return binding
 
@@ -97,6 +268,10 @@ pub func region_scope(head: Int) -> Bool:
 
 pub func site(i: Int) -> Bool:
     implicit = extended_id != 0 && lifetime.extended(i)
+    // The function that owns internal bytes can live longer than a region.
+    lasting = arena_used && ir.op(i) == ir.NEW && i + 1 < ir.pc() &&
+        ir.arg(i + 1) == ir.INTERNAL_BYTES &&
+        (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION)
     return implicit
 
 pub func allocation(local: Bool, internal: Bool) -> Int:
@@ -215,7 +390,7 @@ uses io:
     cache_lines = execution
     if !host.check_only() && !host.tsir():
         snapshots.place()
-        cells.place()
+        callback_cells.place()
         serial = lifetime.sequential()
         byte_scopes = lifetime.analyze(serial && host.managed_memory())
     if !host.native_scalars() || host.object():
@@ -253,6 +428,12 @@ uses io:
             ir.patch(i, members.LEAVE)
         if tag == ir.COLLECTION && ir.arg(i) / 16 == 7 && !host.legacy():
             released = true
+        if tag == ir.BARRIER && ir.arg(i) == ir.ARENA_OPEN && host.standalone_linux() &&
+           !host.legacy():
+            arena_used = true
+            aggregates = true
+            released = true
+            pooled = true
         if tag == ir.COLLECTION && ir.arg(i) == members.ENVIRONMENT ||
            tag == ir.ENCLOSE && ir.aux(i) == 2:
             closures = true
@@ -301,6 +482,7 @@ uses io:
         released = true
     if pooled && !released:
         dynamic = true
+    local_heaps = one_heap_each()
     return enabled()
 
 func root(unit: Int, name: borrow String) -> Int
@@ -332,7 +514,13 @@ uses io:
 
 pub func bind(unit: Int) -> Int
 uses io:
+    if arena_used:
+        arena_ids[ARENA_OPEN] = root(unit, "arena_open")
+        arena_ids[ARENA_CLOSE] = root(unit, "arena_close")
+        arena_ids[ARENA_LEFT] = root(unit, "arena_left")
+        arena_ids[ARENA_FITS] = root(unit, "arena_fits")
     if process_heap():
+        bind_quick(unit)
         bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())
     if interfaces.memory():
         if !process_heap():
@@ -362,10 +550,12 @@ uses io:
             shutdown_id = root(unit, "stop_process")
             acquire_id = root(unit, "acquire")
             if extended:
-                extended_id = root(unit, "region_acquire")
                 if nested:
+                    extended_id = root(unit, "region_acquire")
                     region_mark = root(unit, "region_mark")
                     region_leave = root(unit, "region_leave")
+                else:
+                    extended_id = root(unit, "process_acquire")
         if pooled && (acquire_id == 0 || boxes || closures):
             owned_id = root(unit, "owned")
         release_id = root(unit, "release")

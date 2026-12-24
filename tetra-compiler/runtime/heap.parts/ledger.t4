@@ -1,0 +1,102 @@
+// Counters of ordinary owners. Every pair of an allocation and a release changes
+// one row of the book: the totals of its class. The rows of the process, the main
+// worker and the class in the snapshot get the sums later, together with the exact
+// peaks. An event of an exported object settles its class first.
+module runtime.heap
+
+// A drop starts after the exact address, size, loan state and last share
+// have been checked. Completion follows successful recycling or munmap.
+pub func owner_event(op: Int, bytes: usize) -> Int
+uses io, mem:
+    // Imported blocks retain the exporting allocator's class padding.
+    if op >= 5:
+        return account(main_tls, op - 4, bytes, usable_bytes(bytes))
+    if several():
+        return count_owner(op, bytes)
+    let row = size_class(bytes) * ROW_WORDS
+    if op == 0:
+        add(root, LIVE, 1usize)
+        let live = add(root, LOGICAL, bytes)
+        if live > note(TOP):
+            record_note(TOP, live)
+        record_note(row + TAKEN, note(row + TAKEN) + 1usize)
+        let level = note(row + LEVEL) + bytes
+        record_note(row + LEVEL, level)
+        // Releases of blocks from before the last fold can make a level negative.
+        if level as isize > note(row + CREST) as isize:
+            record_note(row + CREST, level)
+        return 1
+    if load(root, LIVE) == 0usize || load(root, LOGICAL) < bytes:
+        return fatal()
+    if op == 2:
+        add(root, LIVE, 0usize - 1usize)
+        add(root, LOGICAL, 0usize - bytes)
+        record_note(row + GIVEN, note(row + GIVEN) + 1usize)
+        record_note(row + LEVEL, note(row + LEVEL) - bytes)
+    return 1
+
+func raise(base: usize, delta: usize, crest: usize) -> Int
+uses mem:
+    let live = load(base, 16)
+    if live + crest > load(base, 24):
+        put(base, 24, live + crest)
+    add(base, 0, delta)
+    add(base, 8, delta)
+    return put(base, 16, live + delta)
+
+func main_counters() -> usize:
+    if main_tls == 0usize:
+        return 0usize
+    return main_tls + TLS_COUNTERS as usize
+
+// Move live bytes and peaks into the rows of one class, the process and the
+// main worker. Between two folds only ordinary owners change them.
+func fold(class_id: Int) -> Int
+uses io, mem:
+    if map == 0usize:
+        return 0
+    let now = load(root, LOGICAL)
+    let delta = now - note(MARK)
+    let crest = note(TOP) - note(MARK)
+    let base = root + COUNTERS as usize
+    raise(base, delta, crest)
+    let worker = main_counters()
+    if worker != 0usize:
+        raise(worker, delta, crest)
+    record_note(MARK, now)
+    record_note(TOP, now)
+    let row = class_id * ROW_WORDS
+    raise(base + ((class_id + 1) * STRIDE) as usize, note(row + LEVEL), note(row + CREST))
+    record_note(row + LEVEL, 0usize)
+    return record_note(row + CREST, 0usize)
+
+func tally(base: usize, taken: usize, given: usize) -> Int
+uses mem:
+    counter(base, 5, taken - given)
+    counter(base, 6, taken)
+    counter(base, 7, given)
+    counter(base, 8, given)
+    counter(base, 19, given)
+    counter(base, 20, given)
+    return 1
+
+func settle() -> Int
+uses io, mem:
+    if map == 0usize:
+        return 0
+    if several():
+        return settle_books()
+    let base = root + COUNTERS as usize
+    let worker = main_counters()
+    for i in 0..<CLASS_COUNT:
+        fold(i)
+        let row = i * ROW_WORDS
+        let taken = note(row + TAKEN)
+        let given = note(row + GIVEN)
+        record_note(row + TAKEN, 0usize)
+        record_note(row + GIVEN, 0usize)
+        tally(base, taken, given)
+        tally(base + ((i + 1) * STRIDE) as usize, taken, given)
+        if worker != 0usize:
+            tally(worker, taken, given)
+    return 1

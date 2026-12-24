@@ -30,6 +30,15 @@ pub func capacity_for(current: Int, required: Int, limit: Int) -> Int:
         return limit
     return size
 
+// Does a new backing fit the budget of the arena around this call? The compiler puts the
+// answer here in a program that uses the statement `arena`. Any other memory has no budget.
+pub func arena_fits(count: Int, size: Int) -> Bool:
+    return count >= 0 && size > 0
+
+// The bytes that one element takes in its backing.
+pub func element_bytes<T>() -> Int:
+    return 2147483647 / core.collection_capacity_limit<T>()
+
 // Return the current or next capacity, or -1 if the requested growth does not fit.
 pub func reserve_capacity<T>(current: Int, used: Int, additional: Int, maximum: Int) -> Int:
     if used < 0 || used > current || additional < 0:
@@ -40,7 +49,10 @@ pub func reserve_capacity<T>(current: Int, used: Int, additional: Int, maximum: 
     let required = used + additional
     if required <= current:
         return current
-    return capacity_for(current, required, limit)
+    let capacity = capacity_for(current, required, limit)
+    if !arena_fits(capacity, element_bytes<T>()):
+        return -1
+    return capacity
 
 // Copy a prefix of packed elements. The prefix must fit both backings.
 pub func copy_packed<T>(source: borrow []T, used: Int, capacity: Int) -> []T
