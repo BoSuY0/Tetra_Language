@@ -134,7 +134,7 @@ T Unchanged: ./tetra ./t
 + seed=tetra-compiler/seed/linux-x64
 + find tetra-compiler -type f | sort | xargs sha256sum >$1/right
 + sed -i 1d tetra-compiler/runtime/library.index
-+ sed -i -E 's/(heap_pin = ")[0-9a-f]{4}/\10000/' tetra-compiler/frontend/catalog.t4
++ sed -i -E 's/((heap|units|tls)_pin = ")[0-9a-f]{4}/\10000/' tetra-compiler/frontend/catalog.t4
 + echo damaged >$seed.sha256
 + sha256sum --quiet -c $1/right 2>/dev/null | wc -l
 + bash scripts/dev/reseed.sh | tail -1
