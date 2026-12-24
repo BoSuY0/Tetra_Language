@@ -99,8 +99,6 @@ const END_TOKEN: Int = 40960
 const END_FACT: Int = 49152
 // The fact that a function value of this binding has an environment.
 const CARRIES: Int = 57344
-// The first variable of a String with more than one name.
-const FIRST_NAME: Int = 1507328
 var end_count: Int
 var lends: Bool
 var dead: Bool
@@ -145,7 +143,6 @@ uses io:
     touched[slot] = 0
     set_note(TEXT_TOUCHED + slot, 0)
     set_note(CARRIES + slot, 0)
-    set_note(FIRST_NAME + slot, 0)
     if t == repeated_name:
         unstable[slot] = 1u8
     heads[slot] = 0u16
@@ -1171,24 +1168,10 @@ uses io:
     return record(id - 65536, path, RESTORE, path)
 
 // A String that a global or the caller names as well has no single owner. It
-// keeps its state until the variable gets a new value. A second name of the
-// same String leads to the first one.
-pub func name_text(id: Int, source: Int) -> Int
-uses io:
-    var first = 0
-    if source > 65536 && source != id:
-        first = source - 65536
-        if note(FIRST_NAME + first) != 0:
-            first = note(FIRST_NAME + first)
-    return set_note(FIRST_NAME + id - 65536, first)
-
+// keeps this state until the variable gets a new value.
 pub func share_text(id: Int, t: Int) -> Int
 uses io:
-    var slot = id - 65536
-    while slot > 0:
-        record(slot, -16384, SHARED, t)
-        slot = note(FIRST_NAME + slot)
-    return id
+    return record(id - 65536, -16384, SHARED, t)
 
 pub func shares_text(id: Int) -> Bool:
     var i = heads[id - 65536] as Int

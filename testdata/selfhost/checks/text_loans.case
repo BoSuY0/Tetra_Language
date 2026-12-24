@@ -1064,6 +1064,91 @@ $ tetra check main.t4
 +         return 3
 +     return w.age - 6
 . run
+= a String that a callee has consumed
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     let n = eat(v)
++     if bad(w):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = User(name: same(v), age: 1)
++     let n = eat(v)
++     if bad(w.name):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     var w = "none"
++     if v.len == 20:
++         w = v
++     let n = eat(v)
++     if bad(w):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let f = fn(n: Int) -> Bool uses alloc, mem:
++         return bad(v)
++     let n = eat(v)
++     if f(n):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     if w.len == 3:
++         return eat(v)
++     let first = w.copy()
++     var last = w
++     let f = fn(n: Int) -> Int uses alloc, mem:
++         return v.len + n
++     var n = f(1)
++     n += eat(v)
++     last = bb()
++     let text = "program text"
++     let other = text
++     n += eat(text) + other.len
++     if bad(first) || last[0] != 66:
++         return 3
++     return n - 65
+. run
 = a String that a global or the caller names as well
 . common
 +

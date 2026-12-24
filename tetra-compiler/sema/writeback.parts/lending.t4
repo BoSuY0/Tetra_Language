@@ -37,7 +37,7 @@ const CONDITION_CHAIN: Int = 2064384
 const CONDITION_HEADS: Int = 2129920
 // The fact that settles a claim, such as that the owner got another value.
 const CLAIM_UNLESS: Int = 2134016
-const TABLE: Int = 2203648
+const TABLE: Int = 2199552
 var table: ptr
 var loans: Int
 var conditions: Int

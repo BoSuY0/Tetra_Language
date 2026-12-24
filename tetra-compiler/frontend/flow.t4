@@ -1305,7 +1305,6 @@ uses io:
 func statement(indent: Int) -> Int
 uses io:
     views.restore(0)
-    views.forget_names(0)
     leases.set(0)
     let t = lex.at()
     ir.mark(lex.line(t))

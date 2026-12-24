@@ -212,7 +212,9 @@ uses io:
         while i != 0:
             push(places.loan_at(i), 0)
             i = places.next_loan(id - 65536, i)
-    if id <= captures || owning(id) || retiring(id):
+    // A consumer, a new record or drop can end a String without a guard.
+    if id <= captures || owning(id) || retiring(id) ||
+       ty == 3 && !constant_text(id):
         var path = 0
         if lex.kind(t) == 1 && lex.name(t) == lex.name(sym.token(id)):
             path = t
@@ -404,6 +406,8 @@ uses io:
     if id <= 65536:
         give_up(0, 0)
         given(0, ty, lex.at() - 1)
+    if textual(ty, 0) && (id <= 65536 || sym.inout_binding(id)):
+        share_texts(id)
     if id <= 65536 || !carries(ty):
         return id
     if from != 0 && from != id:
@@ -434,6 +438,18 @@ uses io:
                 if sym.inout_binding(id):
                     install(loan, id)
             i = after(i)
+    return id
+
+// A global or a variable of the caller names these Strings from now on.
+func share_texts(id: Int) -> Int
+uses io:
+    var i = carried
+    while i != 0:
+        let loan = column.read(lists, i)
+        let owner = writeback.lender(loan)
+        if owner != id && owner > captures && sym.typ(owner) == 3 && direct(loan):
+            places.share_text(owner, lex.at() - 1)
+        i = after(i)
     return id
 
 // An inout argument of this function now names storage of another one.

@@ -667,7 +667,6 @@ func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int
 uses io:
     let receiver_loans = views.received()
     let provenance = views.argument()
-    let names = views.name_mark()
     var receiver_mode = 0
     var id = library(source, source, "monitor_refused")
     if host.kernel() && attrs.interrupt(id):
@@ -1060,7 +1059,6 @@ uses io:
     leases.result(t, id, dynamic)
     let given = views.loans_of()
     views.result(provenance, id, dynamic, suspend)
-    views.forget_names(names)
     views.set_loans(given)
     views.lent_result(id, provenance, receiver_loans, receiver_mode, dynamic)
     if suspend && host.object():
