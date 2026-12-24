@@ -801,3 +801,82 @@ $ tetra run -O3 main.t4
 +     use("view fallback", view_fallback)
 +     return 0
 . run
+= the neighbours of a field with a destructor
+. common
++
++ struct Handle:
++     number: Int
++     at: ptr
++
++ struct Open:
++     handle: Handle
++     name: String
++     data: []u8
++
++ var closed: Int
++
++ extension Handle:
++     func drop(self: inout Handle) -> void:
++         closed += self.number
++
++ impl Handle: Drop
++
++ func open(i: Int) -> Open
++ uses alloc, mem:
++     let nil: ptr = 0
++     return Open(handle: Handle(number: 1, at: nil), name: word(i), data: bytes(i))
++
++ func total(v: borrow Open) -> Int:
++     return v.handle.number + v.name.len + v.data.len
++
++ func take(v: consume Open) -> Int:
++     return v.name.len
++
++ func bound(i: Int) -> Int
++ uses alloc, mem, io:
++     var v = open(i)
++     v.name = word(i)
++     v = open(i)
++     stir()
++     return total(v) - 140
++
++ func unnamed(i: Int) -> Int
++ uses alloc, mem, io:
++     return total(open(i)) + open(i).name.len - 179
++
++ // Such a record may be used after its copy went to a callee.
++ func copied(i: Int) -> Int
++ uses alloc, mem, io:
++     let v = open(i)
++     let w = v
++     let n = take(w)
++     stir()
++     return n + v.name[0] as Int - 136
++
++ // The destructor of a field runs only after the field moved out.
++ func moved(i: Int) -> Int
++ uses alloc, mem, io:
++     let before = closed
++     let v = open(i)
++     if closed != before:
++         return 1
++     return close(v) - before - 1
++
++ func close(v: borrow Open) -> Int
++ uses alloc, mem, io:
++     let handle = v.handle
++     drop(handle)
++     return closed
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a record beside a handle", bound)
++     check("an unnamed record beside a handle", unnamed)
++     check("a handle that moved out", moved)
++     // Its storage stays alive.
++     for i in 0..<200:
++         if copied(i) != 0:
++             return 1
++     return 0
+. run

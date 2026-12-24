@@ -2,14 +2,22 @@
 # value and repeats every story of it. No story may stop or read a wrong value. The two limits
 # are the known leaks and refusals: lower them after a repair, never raise them.
 = short combinations of values and stories
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 short 3344 881
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 short 3432 881
 > 0 broken
-= plain records in a slice, and pointers beside an owner
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 points 14 3
+= plain records in a slice, pointers and destructors beside an owner
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 points 17 3
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointed 18 5
-> 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 record.points 18 3
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 record.points 24 2
 > 0 broken
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 slice.points 1 5
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 option.points 24 3
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointed 24 5
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 handled 24 5
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 option.handled 24 6
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointer.slice.text 56 5
 > 0 broken

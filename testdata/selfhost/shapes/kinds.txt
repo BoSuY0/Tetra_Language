@@ -133,6 +133,31 @@ func weigh$N(v: borrow Pointed$N) -> Int:
         return -1
     return v.cells[2]
 
+- handled Handled$N
+struct Handle$N:
+    number: Int
+    at: ptr
+
+extension Handle$N:
+    func drop(self: inout Handle$N) -> void:
+        dropped += 1
+
+impl Handle$N: Drop
+
+struct Handled$N:
+    handle: Handle$N
+    name: String
+
+func make$N(i: Int) -> Handled$N
+uses alloc, mem:
+    let nil: ptr = 0
+    return Handled$N(handle: Handle$N(number: want(i), at: nil), name: pick(i).copy())
+
+func weigh$N(v: borrow Handled$N) -> Int:
+    if text_mark(v.name) != v.handle.number:
+        return -1
+    return v.handle.number
+
 = function Call
 func make$N(i: Int) -> Call
 uses alloc, mem:

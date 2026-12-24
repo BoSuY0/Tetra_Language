@@ -195,7 +195,7 @@ uses io:
 // The callee releases what it consumes. Its caller must own all of it.
 pub func take_argument(ty: Int, root: Int, stop: Int, before: u64) -> Int
 uses io:
-    if members.leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0:
+    if members.leaves(ty, 0) <= 0 || sym.island_fields(ty) != 0 || members.unflagged(ty):
         return 0
     let text = views.textual(ty, 0)
     if sym.local_name(root) && loans.path_to(root, stop):
