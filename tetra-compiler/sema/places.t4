@@ -27,6 +27,7 @@ const WATCH: Int = 15
 pub const RESET: Int = 16
 const LEND: Int = 17
 const ENDED: Int = 18
+const SHARED: Int = 19
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -270,7 +271,7 @@ pub func loop_scope(limit: Int) -> Int:
     repeated = limit
     return enclosing
 
-func end(path: Int) -> Int:
+pub func end(path: Int) -> Int:
     var i = path + 1
     while lex.eq(i, ".") && lex.kind(i + 1) == 1 && !lex.eq(i + 2, "("):
         i += 2
@@ -797,7 +798,7 @@ uses io:
         if text && lends && !lex.eq(end(t), "="):
             var k = heads[slot] as Int
             while k != 0 && !(reasons[k] == RESTORE as u8 && covers(paths[k], -16384)):
-                if reasons[k] == ENDED as u8:
+                if reasons[k] == ENDED as u8 && given_part(slot, k, t):
                     writeback.outlived(loan_at(k), t)
                 k = previous[k] as Int
         let cause = blocked(slot, t)
@@ -1144,6 +1145,80 @@ uses io:
             i = next
     return owner
 
+// Another owner took this part of the storage of a binding, if the condition
+// holds. The binding still names it, and so does every other loan of it.
+pub func give(id: Int, loan: Int, condition: Int, limit: Int, t: Int) -> Int
+uses io:
+    release(id, writeback.lender_name(loan), writeback.lent_path(loan), limit, t,
+        writeback.fact_of(condition))
+    lends = true
+    let last = writeback.loan(id, writeback.lender_name(loan), writeback.lent_path(loan),
+        condition)
+    for h in 0..<count:
+        if held[h] as Int == id - 65536 && note(TEXT_HELD + h) != 0 &&
+           (!registering || h < prior) && shares(last, held_path[h]):
+            writeback.outlived(last, held_path[h])
+    return record(id - 65536, -16384 - last, ENDED, t)
+
+// An assignment that found nothing to repair still ends the loans of slices.
+pub func renew(id: Int, path: Int) -> Int
+uses io:
+    if !lends || id <= 65536 || heads[id - 65536] != 0:
+        return id
+    return record(id - 65536, path, RESTORE, path)
+
+// A String that a global or the caller names as well has no single owner. It
+// keeps this state until the variable gets a new value.
+pub func share_text(id: Int, t: Int) -> Int
+uses io:
+    return record(id - 65536, -16384, SHARED, t)
+
+pub func shares_text(id: Int) -> Bool:
+    var i = heads[id - 65536] as Int
+    while i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == SHARED as u8:
+            return true
+        i = previous[i] as Int
+    return false
+
+// Whether the owner has got a new value for this part since the last binding
+// with the loan. The value of the loan has no other name then.
+pub func replaced(owner: Int, loan: Int) -> Bool
+uses io:
+    var last = changes
+    while last > 0 && !(reasons[last] == LEND as u8 && paths[last] == -16384 - loan):
+        last -= 1
+    let part = writeback.lent_path(loan)
+    var i = heads[owner - 65536] as Int
+    while last > 0 && i > last:
+        if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
+            return true
+        i = previous[i] as Int
+    return false
+
+// Whether a loan of a binding shares storage with the path at this token.
+pub func shares(loan: Int, t: Int) -> Bool
+uses io:
+    let part = writeback.lent_path(loan)
+    return part == 0 || part > 0 && overlaps(part, t) && !apart(part, t)
+
+// Whether a read at this token still sees the part that a binding gave away.
+func given_part(slot: Int, at: Int, t: Int) -> Bool
+uses io:
+    let loan = loan_at(at)
+    let part = writeback.lent_path(loan)
+    if writeback.lender(loan) != 65536 + slot:
+        return true
+    if part > 0 && (!overlaps(part, t) || apart(part, t)) || blocked(slot, t) != 0:
+        return false
+    var i = heads[slot] as Int
+    while i != 0 && i != at:
+        if reasons[i] == RESTORE as u8 && paths[i] > 0 &&
+           (covers(paths[i], t) || part > 0 && covers(paths[i], part)):
+            return false
+        i = previous[i] as Int
+    return true
+
 // Report a loan that the next iteration still uses. The owner ended in
 // this one, or it ends early in the next, before the read of the loan.
 func carried_loan(i: Int) -> Int
@@ -1251,7 +1326,7 @@ uses io:
             let moved = lex.eq(t, "break") && (reasons[i] == CONSUMED as u8 ||
                 reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
             let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
-                reasons[i] == ENDED as u8
+                reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8
             if slot > repeated || !moved && !kept || restored(i):
                 continue
         else:

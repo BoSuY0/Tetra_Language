@@ -1064,3 +1064,315 @@ $ tetra check main.t4
 +         return 3
 +     return w.age - 6
 . run
+= a String that a callee has consumed
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     let n = eat(v)
++     if bad(w):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = User(name: same(v), age: 1)
++     let n = eat(v)
++     if bad(w.name):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     var w = "none"
++     if v.len == 20:
++         w = v
++     let n = eat(v)
++     if bad(w):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let f = fn(n: Int) -> Bool uses alloc, mem:
++         return bad(v)
++     let n = eat(v)
++     if f(n):
++         return 3
++     return n - 20
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     if w.len == 3:
++         return eat(v)
++     let first = w.copy()
++     var last = w
++     let f = fn(n: Int) -> Int uses alloc, mem:
++         return v.len + n
++     var n = f(1)
++     n += eat(v)
++     last = bb()
++     let text = "program text"
++     let other = text
++     n += eat(text) + other.len
++     if bad(first) || last[0] != 66:
++         return 3
++     return n - 65
+. run
+= a String that a global or the caller names as well
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     last = v
++     return eat(Kept(name: v, data: core.make_u8(4)))
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     last = w
++     return eat(Kept(name: v, data: core.make_u8(4)))
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     record = User(name: v, age: v.len)
++     return finish(v)
+. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func put(k: inout String) -> Int
++ uses alloc, mem:
++     let v = mk()
++     k = v
++     return eat(Kept(name: v, data: core.make_u8(4)))
++
++ func main() -> Int
++ uses alloc, mem:
++     var k = mk()
++     return put(k) + k.len
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = mk()
++     last = v
++     if last.len == 3:
++         v = mk()
++     return finish(v)
+. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func choose(i: Int) -> Int
++ uses alloc, mem:
++     let v = mk()
++     if i & 1 == 0:
++         last = v
++         return v.len
++     return eat(Kept(name: v, data: core.make_u8(4)))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = mk()
++     last = v
++     v = bb()
++     var n = finish(v)
++     let w = mk()
++     record = User(name: w.copy(), age: w.len)
++     n += eat(Kept(name: w, data: core.make_u8(4)))
++     n += choose(0) + choose(1)
++     if bad(last) || bad(record.name):
++         return 3
++     return n - 88
+. run
+= a record with text that a callee hands back
+. common
++
++ var last: User?
++
++ func pass(u: User) -> User:
++     return u
++
++ func named(u: User) -> User:
++     let v = u
++     return v
++
++ func kept() -> Bool
++ uses alloc, mem:
++     if let u = last:
++         return bad(u.name)
++     return true
++
++ func main() -> Int
++ uses alloc, mem:
++     last = pass(User(name: mk(), age: 1))
++     if kept():
++         return 3
++     last = named(User(name: mk(), age: 2))
++     if kept():
++         return 4
++     return 0
+. run
+. common
++
++ func pass(u: User) -> User:
++     return u
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<User>(2)
++     list[0] = pass(User(name: mk(), age: 1))
++     return list[0].name.len - 20
+. refuse the String can belong to an argument of the call; use .copy()
+. common
++
++ func eat(u: consume User) -> Int:
++     return u.name.len
++
++ func pass(u: User) -> User:
++     return u
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = User(name: mk(), age: 1)
++     let n = eat(pass(v))
++     return n + v.name.len
+. refuse the String can belong to an argument of the call; use .copy()
+= an array literal copies text that a callee hands back
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         let v = mk()
++         let list: []String = [same(v), same(mk()), same("AAAA"), bb()]
++         if bad(list[0]) || bad(list[1]) || bad(list[2]) || !bad(list[3]) || bad(v):
++             return 3
++     return 0
+. run
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var n = 0
++     for i in 0..<100:
++         let v = "AAAAAAAAAAAAAAAAAAAA".copy()
++         let list: []String = [same(v), "BBBBBBBBBBBBBBBBBBBB".copy()]
++         n += list[0].len + list[1].len + v.len
++     return n - 6000
+. run

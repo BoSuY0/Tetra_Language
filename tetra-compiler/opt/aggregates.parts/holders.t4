@@ -465,7 +465,7 @@ uses io:
         column.write(slot_kind, key, names_of(key) | ALIEN)
         return 0
     var s = set_at(depth)
-    if s != 0 && state_of(key) & CLOSED_SLOT != 0 && kind & VIEW == 0:
+    if s != 0 && state_of(key) & CLOSED_SLOT != 0 && kind & (OBJECT | VIEW) != VIEW:
         // The other owner of this slot releases the value.
         publish(depth)
         s = 0

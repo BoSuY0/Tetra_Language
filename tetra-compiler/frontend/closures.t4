@@ -250,8 +250,15 @@ uses io:
     let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
         sym.record(ty) && sym.carries_view(ty, 0)
     if resource:
+        let index = outer - 65537
+        if sym.record(ty) && index < sym.size(sym.current()) &&
+           sym.mode(sym.current(), index) != 3:
+            // The caller still owns the storage of a plain argument.
+            return lex.named_lifetime(token, token, "borrowed local '",
+                "' cannot escape via function capture")
         if sym.aliases_storage(outer) || places.is_renamed(outer):
             return lex.ownership(token, "capture requires a unique owner")
+        places.complete(outer, token)
         views.capture_owner(outer, token)
         if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")

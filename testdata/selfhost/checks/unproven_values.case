@@ -476,11 +476,260 @@ $ tetra run -O3 main.t4
 +         a[1] = 1
 +         total += a[1] as Int + b[2] as Int
 +     return total - 100000
-( run
 $ tetra build -O0 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 $ tetra build -O2 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 $ tetra build -O3 -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
-)
+= two owners of one value inside a function
+. common
++
++ struct Three:
++     a: []u8
++     b: []u8
++     n: Int
++
++ func same<X>(v: consume X) -> X:
++     return v
++
++ func small(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 127) as u8
++     return v
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     let t = "another text that lives on"
++     return t + " the heap"
++
++ func find(i: Int, v: consume Three?) -> String throws Int
++ uses alloc, mem:
++     var total = 0
++     if i & 3 != 1:
++         return same<String>(text(i))
++         total += 1
++     throw i
++
++ // The drop of the first text and a hidden owner both released it.
++ func dropped(i: Int, v: String) -> Int
++ uses alloc, mem:
++     var total = 0
++     var first = catch find(i, Three(a: small(i * 3), b: small(i + 2), n: i)):
++     case _:
++         text(i + 2) + "tail"
++     var second = catch find(i, Three(a: small(i * 3), b: small(i + 2), n: i)):
++     case _:
++         text(i + 2)
++     drop(first)
++     return total
++
++ func round(i: Int) -> Int
++ uses alloc, mem:
++     var total = 0
++     let kept = catch find(i + 1, Three(a: small(i + 2), b: small(i), n: i * 3)):
++     case _:
++         text(i)
++     var list = core.collection_new<String>(2)
++     list[0] = text(i)
++     list[1] = text(i * 3)
++     total += dropped(i, list[0])
++     return total
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<3000:
++         n = (n * 31 + round(i)) & 1048575
++     if n != 0:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run
+. common
++
++ struct Three:
++     a: []u8
++     b: []u8
++     n: Int
++
++ func same<X>(v: consume X) -> X:
++     return v
++
++ func small(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     for k in 0..<40:
++         v[k] = (i & 127) as u8
++     return v
++
++ // Only one path moves a part of the argument.
++ func parted(i: Int, v: consume Three) -> Int
++ uses alloc, mem:
++     var n = 0
++     if n & 1 == 0:
++         if i & 3 != 1:
++             var part = v.b
++     else:
++         var list = core.collection_new<Three>(2)
++         list[0] = v
++         list[1] = Three(a: small(i + 1), b: small(i * 3), n: i * 3)
++     return n
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<3000:
++         n += parted(i, Three(a: small(i), b: small(i * 3), n: i + 1))
++     if n != 0:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run
+= a message leaves its values with the sender
+: main.t4
++ struct Item:
++     data: []u8
++     name: String
++
++ enum Mail:
++     case item(Item)
++     case empty
++
++ func item(i: Int) -> Item
++ uses alloc, mem:
++     var data = core.make_u8(3000)
++     data[2999] = (i & 63) as u8
++     return Item(data: data, name: "a name".copy())
++
++ func receive() -> Int
++ uses actors, runtime, alloc, mem:
++     match core.recv_typed<Mail>():
++     case Mail.item(v):
++         return v.data[2999] as Int + v.name.len
++     case _:
++         return 100
++
++ func round(i: Int) -> Int
++ uses actors, runtime, alloc, mem:
++     let v = item(i)
++     let sent = core.send_typed(core.self(), Mail.item(v))
++     let mail = Mail.item(item(i))
++     let again = core.send_typed(core.self(), mail)
++     return receive() + receive() + sent + again - 2 * (i & 63) - 12
++
++ func main() -> Int
++ uses actors, runtime, alloc, mem:
++     var bad = 0
++     for i in 0..<60000:
++         if round(i) != 0:
++             bad = 1
++     return bad
+$ tetra build -O0 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail
+$ tetra build -O2 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail
+$ tetra build -O3 -o {dir}/mail main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/mail
+= a record with a window has no owner for all of its parts
+: main.t4
++ struct Pair:
++     a: []u8
++     b: []u8
++
++ func make(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[0] = i as u8
++     return v
++
++ func cut(v: []u8, other: Int) -> Pair
++ uses alloc, mem:
++     return Pair(a: v.window(0, 1), b: make(other))
++
++ func again(v: []u8, other: Int) -> Pair
++ uses alloc, mem:
++     let pair = cut(v, other)
++     return pair
++
++ func same(pair: consume Pair) -> Pair:
++     return pair
++
++ func total(pair: borrow Pair) -> Int:
++     return pair.a[0] as Int + pair.a.len + pair.b[0] as Int + pair.b.len
++
++ func work(i: Int) -> Int
++ uses alloc, mem:
++     let v = make(i)
++     let named = cut(v, 1)
++     let first = cut(make(i), 2)
++     let second = again(make(i), 3)
++     let third = same(same(cut(make(i), 4)))
++     var last = cut(make(i), 5)
++     last = cut(make(i), 6)
++     return total(named) + total(first) + total(second) + total(third) + total(last) - 5 * i
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         if work(i) != 221:
++             return 1
++     return 0
+. run
+= a named text in a record next to a closure
+: main.t4
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ struct Item:
++     call: Call
++     name: String
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i & 3 == 0:
++         return "program text"
++     var long = "0123456789abcdef0123456789abcdef".copy()
++     for k in 0..<10:
++         let half = long.copy()
++         long = long + half
++     return long
++
++ func bind(v: consume String) -> Call
++ uses alloc, mem:
++     return fn(x: Int) -> Int uses alloc, mem:
++         return v.len + x
++
++ func use(item: borrow Item) -> Int
++ uses alloc, mem:
++     return item.call(1) + item.name.len
++
++ func named(i: Int) -> Int
++ uses alloc, mem:
++     let name = text(i)
++     var item = Item(call: bind(text(i + 1)), name: name)
++     let first = use(item)
++     item = Item(call: bind(text(i + 2)), name: text(i + 3))
++     return first - use(item) + name.len - text(i).len
++
++ func perhaps(i: Int) -> Int
++ uses alloc, mem:
++     let name = text(i)
++     let found: Item? = Item(call: bind(text(i)), name: name)
++     if let item = found:
++         return use(item) - 2 * name.len - 1
++     return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<12000:
++         if perhaps(i) != 0 || named(4 * i + 1) != 32756:
++             return 1
++     return 0
+$ tetra build -O0 -o {dir}/pair main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/pair
+$ tetra build -O2 -o {dir}/pair main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/pair
+$ tetra build -O3 -o {dir}/pair main.t4
+$ /usr/bin/prlimit --as=268435456 {dir}/pair

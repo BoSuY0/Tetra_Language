@@ -104,7 +104,7 @@ uses io:
         if !sym.inout_binding(id) && (sym.view(id) != 0 || sym.origin(id) != 0 ||
            parameter && sym.mode(sym.current(), id - 65537) != 3):
             return lex.ownership(t, "collection element requires consume, inout or local ownership")
-        if sym.aliased(id):
+        if sym.aliased(id) && !(storing && views.only_elements(id)):
             let name = sym.token(65536 + sym.dependent(id, 0))
             return lex.named_owner(t, name, name, "unaliased collection ownership required: '",
                 "' borrows a collection element")
@@ -278,4 +278,6 @@ uses io:
     let id = sym.lookup(sym.owner(sym.current()), t)
     if sym.ordinal(id) != 0:
         return id
+    if views.only_elements(id):
+        sym.revoke_views(id, t)
     return places.element(id - 65536, t, key(t), false, true)

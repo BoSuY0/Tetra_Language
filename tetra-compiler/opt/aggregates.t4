@@ -4,6 +4,7 @@
 module opt.aggregates
 
 import frontend.attributes as attrs
+import frontend.catalog as catalog
 import frontend.closures as closures
 import ir.code as ir
 import ir.members as members
@@ -1932,12 +1933,34 @@ func lending_target(id: Int, slices: Bool) -> Bool:
         at += 1
     return false
 
+// Whether this value holds a whole record with text that the caller lends.
+func passes(head: Int, last: Int, depth: Int) -> Bool
+uses io:
+    if depth > 8 || last <= head || !disarmed(last) && fresh(head, last, 0):
+        return false
+    let id = ir.aux(head)
+    for i in value_start(head, last)..<last + 1:
+        if ir.op(i) != ir.LOCAL || ir.op(i + 1) == ir.FIELD:
+            continue
+        for p in 0..<sym.size(id):
+            let ty = sym.argtype(id, p)
+            if ir.arg(i) == parameter_slot(id, p) && sym.record(ty) && views.textual(ty, 0) &&
+               sym.mode(id, p) != 3 && sym.mode(id, p) != sym.MOVE:
+                return true
+        var saved = i - 1
+        while ir.arg(i) < 0 && saved > head:
+            if ir.op(saved) == ir.SAVE && ir.arg(saved) == ir.arg(i) &&
+               passes(head, saved - 1, depth + 1):
+                return true
+            saved -= 1
+    return false
+
 func forwards(head: Int, slices: Bool) -> Bool
 uses io:
     var i = head + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         if ir.op(i) == ir.RET && ir.aux(i) > head && ir.aux(i) <= i &&
-           foreign(head, ir.aux(i) - 1, slices, 0):
+           (foreign(head, ir.aux(i) - 1, slices, 0) || !slices && passes(head, ir.aux(i) - 1, 0)):
             return true
         i += 1
     return false
@@ -1980,10 +2003,13 @@ uses io:
         if ir.op(i) == ir.ENTER:
             head = i
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.REQUIRE_TEXT:
-            if foreign(head, i - 1, false, 0):
+            let kept = foreign(head, i - 1, false, 0)
+            if kept && ir.arg(i) != 0:
                 return lex.ownership(ir.arg(i),
                     "the String can belong to an argument of the call; use .copy()")
             stack.remove(i, i + 2)
+            if kept:
+                ir.rewrite(i, ir.STRING_COPY, 3, 0)
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.ADOPT:
             var last = i - 2
             if ir.op(i - 1) != ir.SAVE:

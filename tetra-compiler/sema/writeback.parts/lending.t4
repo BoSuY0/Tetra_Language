@@ -52,6 +52,10 @@ pub const CAPTURED: Int = 3
 const INSTALLED_TEXT: Int = 4
 // No error. The unnamed value whose flag is armed at this token stays alive.
 pub const KEPT: Int = 5
+pub const GIVEN: Int = 6
+pub const DESTROYED: Int = 7
+pub const WINDOWED: Int = 8
+pub const ELEMENT: Int = 9
 
 pub func note(i: Int) -> Int
 uses io:
@@ -150,6 +154,12 @@ pub func assigning(key: Int) -> Int
 uses io:
     return installing(key, key)
 
+// The fact that the result of the callee has a window into this argument. A
+// window has no storage to release.
+pub func windowed(key: Int) -> Int
+uses io:
+    return installing(key, 0)
+
 // The fact holds if the condition does, such as that a result can name the
 // storage of the parameter with this key.
 pub func hand_out(key: Int, condition: Int) -> Int
@@ -176,6 +186,18 @@ uses io:
     if kind == INSTALLED_TEXT:
         return lex.named_owner(t, name, name, "the call stores the storage of '",
             "' in an inout argument; use .copy()")
+    if kind == GIVEN:
+        return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
+            "', which belongs to the caller; use .copy()")
+    if kind == WINDOWED:
+        return lex.named_owner(t, name, name, "cannot move the value: it has a window into '",
+            "'; use .copy()")
+    if kind == ELEMENT:
+        return lex.named_owner(t, name, name,
+            "cannot move the value: it has storage of an element of '", "'; use .copy()")
+    if kind == DESTROYED:
+        return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
+            "', which its destructor ends; use .copy()")
     if kind == SHARED_CALLBACK:
         return lex.named_owner(t, name, name, "the call can replace the closure of '",
             "', which this binding does not own")
@@ -239,6 +261,13 @@ uses io:
     if fact == 0:
         return i
     return loan(lender(i), lender_name(i), lent_path(i), under(fact, lent_under(i)))
+
+// A fact that holds under exactly this condition.
+pub func fact_of(condition: Int) -> Int
+uses io:
+    if condition == 0:
+        return 0
+    return hand_out(open_site(ir.pc()), condition)
 
 func holds(key: Int) -> Bool
 uses io:
