@@ -501,6 +501,7 @@ uses io:
             update(operation, from, target)
         places.expire(id, t, sym.depth(), t)
         places.replace(id, t)
+        places.renew(id, t)
         views.attach(id, target)
         if repairing:
             var index = 0
@@ -537,6 +538,7 @@ uses io:
         sensitive.escape(t, previous, ty)
         places.expire(id, t, sym.depth(), t)
         places.replace(id, t)
+        places.renew(id, t)
         views.attach(id, ty)
         return ir.emit(ir.SETFIELD, 0, sym.returned(ty))
     if sym.slice(ty):

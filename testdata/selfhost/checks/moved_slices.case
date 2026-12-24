@@ -442,3 +442,38 @@ $ tetra check main.t4
 +         return 1
 +     return 0
 . run
+= an owner with a new value
+. common
++
++ func taken(k: inout Pair?) -> Int
++ uses alloc, mem:
++     if let v = k:
++         let w = v
++         k = none
++         return eat(w)
++     return 8
++
++ func round(i: Int) -> Int
++ uses alloc, mem:
++     var v = pair(i)
++     let w = v
++     v = pair(i + 1)
++     var n = eat(w) + sum(v)
++     var whole = Named(name: "a name", pair: pair(i))
++     let part = whole.pair
++     whole.pair = pair(i + 2)
++     n += eat(part) + sum(whole.pair)
++     var k: Pair? = pair(i)
++     n += taken(k)
++     return n + taken(k)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<9000:
++         n = (n * 31 + round(i)) & 65535
++     if n != 16456:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run

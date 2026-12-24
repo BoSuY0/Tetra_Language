@@ -325,7 +325,8 @@ uses io:
     if writeback.lent_path(loan) == WINDOW:
         return writeback.claim(writeback.lent_under(loan), t, writeback.lender_name(loan),
             writeback.WINDOWED)
-    if sheltered(loan) || sym.typ(owner) == 3 || places.gone(owner - 65536):
+    if sheltered(loan) || sym.typ(owner) == 3 || places.gone(owner - 65536) ||
+       places.replaced(owner, loan):
         return t
     let condition = writeback.lent_under(loan)
     if gen.destructor(sym.typ(owner)) != 0:

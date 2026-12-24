@@ -1159,6 +1159,28 @@ uses io:
             writeback.outlived(last, held_path[h])
     return record(id - 65536, -16384 - last, ENDED, t)
 
+// An assignment that found nothing to repair still ends the loans of slices.
+pub func renew(id: Int, path: Int) -> Int
+uses io:
+    if !lends || id <= 65536 || heads[id - 65536] != 0:
+        return id
+    return record(id - 65536, path, RESTORE, path)
+
+// Whether the owner has got a new value for this part since the last binding
+// with the loan. The value of the loan has no other name then.
+pub func replaced(owner: Int, loan: Int) -> Bool
+uses io:
+    var last = changes
+    while last > 0 && !(reasons[last] == LEND as u8 && paths[last] == -16384 - loan):
+        last -= 1
+    let part = writeback.lent_path(loan)
+    var i = heads[owner - 65536] as Int
+    while last > 0 && i > last:
+        if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
+            return true
+        i = previous[i] as Int
+    return false
+
 // Whether a loan of a binding shares storage with the path at this token.
 pub func shares(loan: Int, t: Int) -> Bool
 uses io:
