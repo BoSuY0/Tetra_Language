@@ -59,7 +59,7 @@ They require a Go development environment:
 
 ```sh
 bash scripts/ci/test-all.sh --full --keep-going
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 ## Multi-Module Layout

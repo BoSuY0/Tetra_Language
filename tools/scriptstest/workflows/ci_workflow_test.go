@@ -254,7 +254,7 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 		"name: Docs and manifest",
 		"go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json",
 		"go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
-		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
+		"TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s",
 		"git diff --exit-code -- docs/generated/manifest.json",
 		"name: Surface final readiness",
 		"mkdir -p reports/surface-ui-production-final",
@@ -773,7 +773,7 @@ func TestCIWorkflowIncludesCurrentV100ReleaseReadinessJob(t *testing.T) {
 		"--manifest docs/generated/manifest.json \\",
 		"docs/release/v0_4/data/v0_4_0_scope_decisions.json > reports/v1.0.0/scope.json",
 		"--scope-decisions reports/v1.0.0/scope.json",
-		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
+		"TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s",
 		("go run ./tools/cmd/repo validate-v0-4-completion-audit --audit docs/" +
 			"release/v0_4/v0_4_0_completion_audit.md --expected-status achieved"),
 		"name: tetra-v1.0.0-${{ github.sha }}-release-readiness-linux",

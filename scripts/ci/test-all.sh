@@ -237,8 +237,7 @@ run_step "host smoke linux-x64" check_host_smoke
 
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "docs manifest diff" check_docs_manifest
-  run_step "docs verification" \
-    go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+  run_step "docs verification" check_documentation
   run_step "safety readiness evidence" check_safety_readiness
   if [[ -n "$shadow_capture_audit" ]]; then
     run_step "ownership production audit" run_captured_audit

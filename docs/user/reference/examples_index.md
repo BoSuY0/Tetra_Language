@@ -158,7 +158,7 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Expected behavior:** exits 42 through the starter scalar Surface host ABI
 
 - **Example:** `examples/cli/core/surface/core_morph_smoke.tetra`
-  - **Purpose:** Experimental Morph Capsule helper smoke for recipes and Block expansion checks.
+  - **Purpose:** Experimental Morph smoke for design tokens, text scaling and recipes.
   - **Target group:** native
   - **Expected behavior:** exits 42 through pure Morph self-checks
 
@@ -699,8 +699,8 @@ Entries:
                        app-shell support
 
 - Example: `examples/cli/core/surface/core_morph_smoke.tetra`
-  - Purpose: Experimental Morph Capsule helper smoke for `lib.core.morph` recipes and Block
-             expansion checks.
+  - Purpose: Experimental smoke for the design tokens, text scaling and recipes of
+             `lib.core.morph`.
   - Target group: native
   - Expected behavior: exits 42 through pure Morph self-checks; does not claim Surface v1 production
                        support

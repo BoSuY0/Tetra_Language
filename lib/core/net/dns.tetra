@@ -1,6 +1,15 @@
 // Nonblocking direct DNS address lookup against an explicit IPv4 resolver.
 // No libc name-service calls, search domains, recursive alias chasing or retries.
 // Only accept an IN A/AAAA answer for the exact question from the configured peer.
+// Effects: io
+// ```tetra doctest
+// func lookup(server: lib.core.net.socket.SocketAddr, until: i64) -> Int
+// uses io:
+//     var request = lib.core.net.dns.start(server, "example.org", 443, false, until)
+//     let status = request.status
+//     lib.core.net.dns.close(request)
+//     return status
+// ```
 module lib.core.net.dns
 
 import lib.core.net.reactor as r

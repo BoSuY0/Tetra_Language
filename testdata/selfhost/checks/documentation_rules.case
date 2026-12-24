@@ -1,0 +1,301 @@
+# The documentation checker (tools/native_docs) must notice every kind of defect. Each case is a
+# small repository with one rule file.
+( check CODE
+e documentation
+$ {docs} {compiler} {dir} rules.entries
+? {CODE}
+)
+= rules about the text of documents
+: guide.md
++ # Guide
++
++ The `Fast`
++ path is **current**. It does not claim
++ target parity.
++
++ - Windows is supported
++
++ Digest 0123456789abcdef
+: other.md
++ Status: `DECIDED`
+: rules.entries
++ words denials
++     text does not claim | no | forbid*
++ section texts agree
++ document guide.md
++     has the fast path is current
++     exact **current**
++     hex 16
++     lacks obsolete
++     never target parity unless {denials}
++     never linux & supported
++ document guide.md
++     with other.md
++     has digest
++     exact Status: `DECIDED`
+. check 0
+" PASS texts agree\n
+' 
+: rules.entries
++ words denials
++     text no | forbid*
++ section texts agree
++ document guide.md
++     has slow path
++     exact Fast path
++     hex 17
++     lacks **current**
++     never target parity unless {denials}
++     never windows & supported
++ section one document has the text, not each
++ document guide.md
++     with other.md
++     each Digest
+. check 1
+- PASS
+! guide.md: missing text: slow path
+! guide.md: missing text: Fast path
+! guide.md: missing text: 17
+! guide.md: forbidden text: **current**
+! guide.md:5: forbidden statement: it does not claim target parity
+! guide.md:7: forbidden statement: windows is supported
+! other.md: missing text: Digest
+
+= a sentence, a list item and a table row are statements of their own
+: guide.md
++ Surface is new. Parity is not measured.
++
++ | Surface | none |
++ | Parity | none |
++
++ - Surface
++ - Parity
+: rules.entries
++ section statements
++ document guide.md
++     never surface & parity
+. check 0
+" PASS statements\n
+: guide.md
++ Surface has the same speed
++ as others, so it has parity.
+. check 1
+! guide.md:1: forbidden statement: surface has the same speed as others, so it has parity
+= rules about records
+: scope.json
++ {"schema": "v1", "rows": [
++   {"id": "a", "status": "current", "file": "guide.md", "notes": ["plain text"]},
++   {"id": "b", "status": "planned", "file": "guide.md", "notes": ["more"]}
++ ]}
+: guide.md
++ Rows a and b.
+: rules.entries
++ words states
++     text current | planned
++ section records agree
++ record scope.json
++     value schema v1
++     count rows/* 2
++     count rows/*[status=current]/id 1
++     filled rows/*/notes
++     among rows/*/status {states}
++     among rows/*/id a|b|c
++     unique rows/*/id
++     files rows/*/file
++     stands rows/*/id guide.md
++     apart rows/*/status guide.md
++     item rows/*[id=a]
++     value ./status current
++     holds plain text
++     columns rows/* id status
++     row a current
++     row b planned
+. check 0
+" PASS records agree\n
+: scope.json
++ {"schema": "v2", "rows": [
++   {"id": "a", "status": "current", "file": "lost.md", "notes": []},
++   {"id": "a", "status": "ready", "file": "guide.md", "notes": ["more"]},
++   {"id": "z", "status": "planned", "file": "../guide.md", "notes": ["more"]}
++ ]}
+. check 1
+- PASS
+! scope.json: unexpected value: schema v2
+! scope.json: unexpected number of values at: rows/* 2
+! scope.json: empty value at: rows/*/notes
+! scope.json: unexpected value: rows/*/status ready
+! scope.json: unexpected value: rows/*/id z
+! scope.json: repeated value: a
+! scope.json: missing file: lost.md
+! scope.json: missing file: ../guide.md
+! scope.json: value is absent from: guide.md: z
+! scope.json: expected one item at: rows/*[id=a]
+= rows of a table and values of the compiler
+: scope.json
++ {"rows": [
++   {"id": "a", "status": "current"},
++   {"id": "b", "status": "lost"}
++ ], "flag": "--no-such-flag"}
+: rules.entries
++ section tables
++ record scope.json
++     columns rows/* id status
++     row a current
++     row b planned
++     row c planned
++ section too few rows
++ record scope.json
++     columns rows/* id status
++     row a current
++ section missing values
++ record scope.json
++     filled rows/*/owner
++     known flag targets --format=json
+. check 1
+- PASS
+! scope.json: unexpected row: b lost
+! scope.json:   instead of: b planned
+! scope.json: missing row: c planned
+! scope.json: rows without a rule after row: 1
+! scope.json: missing field in: rows/*/owner
+! scope.json: value is absent from: targets --format=json: --no-such-flag
+= examples in documents compile
+: guide.md
++ ```tetra
++ func add(a: Int, b: Int) -> Int:
++     return a + b
++ ```
++
++ A join needs `build`.
++
++ ```t4
++ func join(name: String) -> String
++ uses alloc, mem:
++     return "hello " + name
++ ```
++
++ ```tetra pseudocode
++ func add(...)
++ ```
++
++ ```text
++ nothing
++ ```
+: rules.entries
++ section examples
++ code guide.md
+. check 0
+" PASS examples\n
+: docs/one.md
++ ```tetra
++ func add() -> Int:
++     return lost
++ ```
++ ```tetra
++ ```
+: docs/deep/two.md
++ Text
++ ```tetra
++ func main() -> Int:
++     return 0
+: rules.entries
++ section examples
++ code docs
+. check 1
+- PASS
+! docs/deep/two.md:2: unfinished example
+! docs/one.md:1: the example does not compile:
+! 'lost': unknown identifier
+! docs/one.md:5: empty example
+= modules of a library
+: lib/core/text/slug.tetra
++ // Short names for links.
++ // Effects: io
++ // ```tetra doctest
++ // func size() -> Int
++ // uses io:
++ //     return lib.core.text.slug.show("name")
++ // ```
++ module lib.core.text.slug
++
++ pub func show(name: borrow String) -> Int
++ uses io:
++     print(name)
++     return name.len
+: examples/slug.tetra
++ module examples.slug
++
++ import lib.core.text.slug as slug
++
++ func main() -> Int
++ uses io:
++     return slug.show("name")
+: guide.md
++ - **Need:** Short names
++   - **Import:** `import lib.core.text.slug as slug`
++   - **Example:** `examples/slug.tetra`
++   - **Effects:** `io`
+: rules.entries
++ roots .
++ section library
++ library lib/core
++     guide guide.md
+. check 0
+" PASS library\n
+~ examples/slug.tetra|slug.show("name")|slug.lost("name")
+. check 1
+! examples/slug.tetra: the example does not compile:
+~ examples/slug.tetra|slug.lost("name")|slug.show("name")
+~ guide.md|`io`|`none`
+. check 1
+! guide.md: wrong effects of module: lib.core.text.slug, expected io
+~ guide.md|lib.core.text.slug|lib.core.text.lost
+. check 1
+! guide.md: missing record of module: lib.core.text.slug
+: lib/core/text/slug.tetra
++ module lib.core.text.slug_v2
++
++ pub func show(name: borrow String) -> Int
++ uses io:
++     print(name)
++     return name.len
+. check 1
+- PASS
+! lib/core/text/slug.tetra: missing comment before the module
+! lib/core/text/slug.tetra: the file does not have the name of its module: lib.core.text.slug_v2
+! lib/core/text/slug.tetra: missing `// Effects:` line, expected: io
+! lib/core/text/slug.tetra: missing `tetra doctest` example
+= a wrong rule is no clean document
+: guide.md
++ Text
+( refuse MESSAGE
+e documentation
+$ {docs} {compiler} {dir} rules.entries
+? 1
+- PASS
+! invalid rule: rules.entries:{MESSAGE}
+)
+: rules.entries
++ section empty
++ document guide.md
+. refuse 2: the row above checks nothing
+: rules.entries
++ document guide.md
++     has text
+. refuse 1: expected a section before this row
+: rules.entries
++ section unknown
++ document guide.md
++     hass text
+. refuse 3: unknown text rule
+: rules.entries
++ section unknown
++ document guide.md
++     never text unless {lost}
+. refuse 3: unknown word set
+: rules.entries
++ section missing document
++ document lost.md
++     lacks text
+. check 1
+! lost.md: missing document

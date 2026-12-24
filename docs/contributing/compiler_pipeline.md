@@ -69,6 +69,6 @@ internal packages from new external callers.
 go test ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test.sh
 bash scripts/ci/test-all.sh --quick
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 git diff --check
 ```

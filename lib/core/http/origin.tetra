@@ -1,5 +1,17 @@
 // Keep the optional driver calls out of the HTTP/1.1 server. Only an
 // origin that installs a driver needs the indirect calls and its private state.
+// Effects: io, link, runtime
+// ```tetra doctest
+// func turn(
+//     server: inout lib.core.http.server.Server,
+//     queue: inout lib.core.net.reactor.Queue,
+//     state: inout lib.core.wire.Buffer,
+//     driver: lib.core.http.server.Transport,
+//     cap: cap.io
+// ) -> Int
+// uses io, link, runtime:
+//     return lib.core.http.origin.next(server, queue, state, driver, cap).kind
+// ```
 module lib.core.http.origin
 
 import lib.core.http.server as srv

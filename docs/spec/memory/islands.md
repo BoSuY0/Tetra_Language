@@ -70,6 +70,17 @@ type works in it. `limit` is an `Int`, the budget in bytes. The word is a keywor
 form, so a function named `arena` stays legal.
 
 ```t4
+struct Service:
+    rows: Int
+    last_name: String
+
+func render(rows: Int, name: borrow String) -> String
+uses alloc, mem:
+    return name.copy()
+
+func respond(service: borrow Service, body: borrow String) -> Int:
+    return service.rows + body.len
+
 func handle(service: inout Service, name: borrow String) -> Int
 uses alloc, mem:
     arena(1048576):

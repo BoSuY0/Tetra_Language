@@ -51,17 +51,15 @@ and distributed execution outside Linux.
 Actor declarations are supported in the current language surface:
 
 ```tetra
-actor Counter {
+actor Counter:
     var count: Int = 0
     val step: UInt8 = 1
     const boost: UInt16 = 2
     var err: task.error = 0
 
-    func run() -> Int {
+    func run() -> Int:
         count = count + step
         return count + boost + err
-    }
-}
 ```
 
 Current actor-state field constraints:

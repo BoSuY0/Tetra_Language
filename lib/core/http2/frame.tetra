@@ -1,3 +1,9 @@
+// HTTP/2 frame headers (RFC 9113): nine bytes before every payload.
+// Effects: none
+// ```tetra doctest
+// func settings(output: inout lib.core.wire.Buffer) -> Bool:
+//     return lib.core.http2.frame.put(output, 0, 0, lib.core.http2.frame.SETTINGS, 0, 0)
+// ```
 module lib.core.http2.frame
 
 import lib.core.wire as w

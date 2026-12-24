@@ -40,7 +40,7 @@ The current major line is `v1.0.0`. The local gate runs on Linux x86-64.
     -count=1
   ```
 
-  It also requires `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
+  It also requires `bash scripts/dev/verify run documentation`.
 - Historical gate: `scripts/release/v0_4_0/gate.sh` remains for the `v0.4.0` profile.
 - Previous gate: `scripts/release/v0_2_0/gate.sh` remains for the immutable `v0.2.0` tag.
 - Historical gate: `scripts/release/v0_1_3/gate.sh` remains for the immutable `v0.1.3` tag.
@@ -1157,7 +1157,7 @@ final release audit proves that separate checkout state.
 
   P28 docs governance requires this vocabulary to stay present in the Surface release docs,
   generated manifest references, examples index, and user guide. The docs gate is:
-  `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`; the claim scanner is
+  `bash scripts/dev/verify run documentation`; the claim scanner is
   `go run ./tools/cmd/repo validate-surface-claims --root .`; and the scoped product evidence gate is
   `bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1`. That
   product gate is mandatory product evidence, but it is not the final `PROD_STABLE_SCOPED` verdict;

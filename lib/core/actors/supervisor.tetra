@@ -47,7 +47,7 @@ struct History:
     g: u64
     h: u64
 
-func strategy_code_v1(strategy: SupervisorStrategy) -> Int:
+pub func strategy_code_v1(strategy: SupervisorStrategy) -> Int:
     match strategy:
     case SupervisorStrategy.one_for_one:
         return 1

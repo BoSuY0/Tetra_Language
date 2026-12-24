@@ -1,5 +1,18 @@
 // One loopback client owns one private upstream, including pipelined bytes.
 // Never share an upstream between clients or retry after a partial transfer.
+// Effects: io, runtime
+// ```tetra doctest
+// func forward(listener: borrow lib.core.net.socket.TcpListener, cap: cap.io) -> Int
+// uses io, runtime:
+//     let limits = lib.core.http.proxy.Limits(
+//         clients: 32,
+//         head_bytes: 4096,
+//         body_bytes: 1024,
+//         idle_ms: 2000,
+//         total_ms: 30000
+//     )
+//     return lib.core.http.proxy.serve(listener, "service.sock\x00", limits, cap)
+// ```
 module lib.core.http.proxy
 
 import lib.core.http.message as msg

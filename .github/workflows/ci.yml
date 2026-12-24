@@ -364,7 +364,7 @@ jobs:
           TETRA_CI_DOCS_MANIFEST: ${{ steps.toon_gate.outputs.docs_manifest }}
         run: |
           cp -- "$TETRA_CI_DOCS_MANIFEST" docs/generated/manifest.json
-          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
           git diff --exit-code -- docs/generated/manifest.json
       - name: Smoke
         shell: bash
@@ -625,7 +625,7 @@ jobs:
             --targets reports/v1.0.0/targets.json \
             --manifest docs/generated/manifest.json \
             --scope-decisions reports/v1.0.0/scope.json
-          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
           go run ./tools/cmd/repo validate-v0-4-completion-audit \
             --audit docs/release/v0_4/v0_4_0_completion_audit.md \
             --expected-status achieved
@@ -753,7 +753,7 @@ jobs:
         run: |
           go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json
           go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
-          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+          TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run documentation --budget=600s
           git diff --exit-code -- docs/generated/manifest.json
       - name: Surface final readiness
         shell: bash

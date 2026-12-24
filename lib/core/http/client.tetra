@@ -1,5 +1,14 @@
 // One pool per configured origin and trust context. Never retain a request
 // buffer outside a live exchange. No automatic redirects or replay of writes.
+// Effects: io, link
+// ```tetra doctest
+// func reuse(pool: inout lib.core.http.client.Pool, now: i64) -> Int
+// uses io, link:
+//     let call = lib.core.http.client.checkout(pool, now, now + 1000i64)
+//     if call.status != 0:
+//         return call.status
+//     return lib.core.http.client.release(pool, call, now)
+// ```
 module lib.core.http.client
 
 import lib.core.crypto.random as random

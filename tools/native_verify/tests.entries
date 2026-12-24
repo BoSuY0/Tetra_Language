@@ -488,6 +488,24 @@ family case
     limit 180
     arg seed={seed}
 
+suite documentation
+    program tools/native_docs/main.t4
+    groups quick
+    limit 180
+    arg tools/native_docs/rules.entries
+    pass scope decisions, canonical paths and registries agree
+    pass the manifest names documented targets, symbols, builtins and features
+    pass release documents make no claim without evidence
+    pass library documents describe the network, memory and RAM contracts
+    pass the example index lists the required examples
+    pass library modules have comments, effects, examples and guide records
+    pass examples of the specifications compile
+
+book documentation_rules
+    groups quick
+    limit 180
+    arg docs={program:tools/native_docs/main.t4}
+
 book outcomes
     groups quick
     groups self-check language

@@ -1,0 +1,254 @@
+module main
+
+// Compile the code blocks of documents and of module comments.
+var roots: [8]Int
+var root_count: Int
+var examples: Int
+// A module whose examples must name it.
+var subject: Int
+var subject_seen: Bool
+var answer: w.Buffer
+var trouble: w.Buffer
+var used_module: [64]Int
+var used_count: Int
+
+func start_examples() -> Int
+uses io:
+    answer = w.allocate(1048576)
+    trouble = w.allocate(1048576)
+    return 0
+
+func set_roots(value: Int) -> Int
+uses io:
+    let v = s.text(value)
+    var at = 0
+    root_count = 0
+    while at < v.len:
+        need(root_count < 8, "too many roots")
+        roots[root_count] = word(v, at)
+        root_count += 1
+    return root_count
+
+// The first line of the message of a refused program, or zero.
+func compile(program: Int, building: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    if building:
+        t.arg(cmd, "build")
+        t.arg(cmd, "-o")
+        t.path(cmd, t.path_in("example"))
+    else:
+        t.arg(cmd, "check")
+    for i in 0..<root_count:
+        t.arg(cmd, "-I")
+        t.path(cmd, paths.absolute(roots[i]))
+    t.path(cmd, program)
+    t.require(children.begin(), "cannot supervise the compiler")
+    let run = capture.exchange_group(cmd, w.text_view(""), answer, trouble, 60000)
+    t.require(children.finish(), "orphaned compiler process")
+    t.require(run.status == 0 && run.exit.status == 0 && run.exit.signal == 0,
+        "the compiler did not finish")
+    if run.exit.code == 0:
+        return 0
+    let v = w.view(trouble, 0, run.stderr_len)
+    var at = 0
+    let end = lines.end(v, 0)
+    let prefix = s.text(program)
+    if v.len > prefix.len && bin.compare(paths.slice(v, 0, prefix.len), prefix) == 0:
+        at = prefix.len + 1
+    let message = intern(paths.slice(v, at, end))
+    if message == 0:
+        return lit("no message")
+    return message
+
+// `check` is the faster command, but it refuses a few programs that `build` accepts, for
+// example a sum of two texts. A reader builds the example.
+func refusal(program: Int) -> Int
+uses io, link:
+    if compile(program, false) == 0:
+        return 0
+    return compile(program, true)
+
+func tagged(info: w.View, tag: borrow String) -> Bool
+uses io:
+    var at = 0
+    while at < info.len:
+        if s.is(word(info, at), tag):
+            return true
+    return false
+
+func skipped(info: w.View) -> Bool
+uses io:
+    return tagged(info, "pseudocode") || tagged(info, "negative") ||
+        tagged(info, "unsupported") || tagged(info, "skip") || tagged(info, "noverify") ||
+        tagged(info, "no-verify")
+
+// The longest module name at a position of a text.
+func module_at(v: w.View, at: Int) -> Int
+uses io:
+    var best = 0
+    for i in 0..<modules:
+        let name = s.text(module_name[i])
+        if at + name.len < v.len && w.view_byte(v, at + name.len) == 46 &&
+           name.len > s.text(best).len &&
+           bin.compare(paths.slice(v, at, at + name.len), name) == 0:
+            best = module_name[i]
+    return best
+
+func alias(owner: Int) -> Int
+uses io:
+    var i = 0
+    while i < used_count && used_module[i] != owner:
+        i += 1
+    t.require(i < 64, "too many modules in one example")
+    used_module[i] = owner
+    if i == used_count:
+        used_count += 1
+    bin.raw("documented")
+    return bin.number(i + 1)
+
+func has_main(v: w.View) -> Bool:
+    var at = 0
+    while at < v.len:
+        if begins(v, at, "func main(") || begins(v, at, "pub func main(") ||
+           begins(v, at, "async func main("):
+            return true
+        at = lines.end(v, at) + 1
+    return false
+
+// A complete program around the example. Full names of library modules become aliases,
+// because a program imports what it uses.
+func complete(body: Int) -> Int
+uses io:
+    let v = s.text(body)
+    let mark = bin.pos()
+    var own = 0
+    var at = 0
+    used_count = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        if begins(v, at, "module ") && own == 0:
+            own = intern(paths.slice(v, at, end))
+        else if begins(v, at, "import "):
+            bin.append(paths.slice(v, at, end))
+        else:
+            var i = at
+            while i < end:
+                var owner = 0
+                if begins(v, i, "lib.") && !letter(v, i - 1):
+                    owner = module_at(v, i)
+                if owner != 0:
+                    alias(owner)
+                    i += s.text(owner).len
+                else:
+                    bin.byte0(w.view_byte(v, i))
+                    i += 1
+        bin.byte0(10)
+        at = end + 1
+    let text = s.capture(mark)
+    if own == 0:
+        own = lit("module example")
+    s.emit(own)
+    bin.raw("\n\n")
+    for i in 0..<used_count:
+        bin.raw("import ")
+        s.emit(used_module[i])
+        bin.raw(" as documented")
+        bin.number(i + 1)
+        bin.byte0(10)
+    s.emit(text)
+    if !has_main(v):
+        bin.raw("\nfunc main() -> Int:\n    return 0\n")
+    return s.capture(mark)
+
+func manifest(body: Int) -> Int
+uses io, link:
+    // The entry of the described project must exist.
+    let v = s.text(body)
+    let entry = before(v, 0, "entry \"") + 7
+    t.write("capsule/Capsule.t4", body)
+    if entry < v.len:
+        let name = intern(paths.slice(v, entry, before(v, entry, "\"")))
+        let path = paths.join(t.path_in("capsule"), name)
+        paths.install(path, paths.prior(path),
+            w.text_view("func main() -> Int:\n    return 0\n"))
+    return refusal(t.path_in("capsule"))
+
+func try_example(file: Int, line: Int, info: w.View, body: Int) -> Int
+uses io, link:
+    var message = 0
+    examples += 1
+    if subject != 0 && holds(body, subject):
+        subject_seen = true
+    if skipped(info):
+        return 0
+    if body == 0:
+        return finding(file, line, "empty example", 0)
+    if tagged(info, "capsule"):
+        message = manifest(body)
+    else:
+        t.write("example.t4", complete(body))
+        message = refusal(t.path_in("example.t4"))
+    if message != 0:
+        return finding(file, line, "the example does not compile", message)
+    return 0
+
+// Compile every block that begins with ```tetra or ```t4. In a source file the blocks stand
+// in line comments.
+func scan_blocks(file: Int, text: Int, comments: Bool) -> Int
+uses io, link:
+    let v = s.text(text)
+    var at = 0
+    var number = 0
+    var first = 0
+    var info = 0
+    var mark = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        var line = paths.slice(v, at, end)
+        at = end + 1
+        number += 1
+        if comments:
+            let trimmed = lines.trim(line)
+            if !begins(trimmed, 0, "//") || begins(trimmed, 0, "///"):
+                if first > 0:
+                    bin.rewind(mark)
+                    return finding(file, first, "unfinished example", 0)
+                continue
+            line = paths.slice(trimmed, 2, trimmed.len)
+            if w.view_byte(line, 0) == 32:
+                line = paths.slice(line, 1, line.len)
+        let bare = lines.trim(line)
+        if first > 0:
+            if files.equal(bare, "```"):
+                try_example(file, first, s.text(info), s.capture(mark))
+                first = 0
+            else:
+                bin.append(line)
+                bin.byte0(10)
+        else if begins(bare, 0, "```"):
+            var i = 3
+            let language = word(bare, i)
+            if s.is(language, "tetra") || s.is(language, "t4"):
+                first = number
+                info = intern(paths.slice(bare, 3, bare.len))
+                mark = bin.pos()
+    if first > 0:
+        bin.rewind(mark)
+        return finding(file, first, "unfinished example", 0)
+    return examples
+
+func check_code(name: Int) -> Int
+uses io, link:
+    let kind = paths.kind(paths.absolute(name))
+    if kind == 8:
+        return scan_blocks(name, paths.read(paths.absolute(name)), false)
+    if kind != 4:
+        return finding(name, 0, "missing document", 0)
+    listed = 0
+    walk(name, 0, ".md")
+    for i in 0..<listed:
+        scan_blocks(listing[i], paths.read(paths.absolute(listing[i])), false)
+    return listed

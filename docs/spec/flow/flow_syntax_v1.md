@@ -478,6 +478,9 @@ for `fn(...) -> ...` globals:
 var base: Int = 40 + 2
 var enabled: Bool = true && !false
 var cb: fn(Int) -> Int = add1
+
+func add1(value: Int) -> Int:
+    return value + 1
 ```
 
 Current MVP limits for top-level `var` initializers:
@@ -702,6 +705,14 @@ syntax and constrained extensions remain post-v1.
 Protocols:
 
 ```tetra
+struct Vec2:
+    x: Int
+    y: Int
+
+extension Vec2:
+    func draw(self: Vec2) -> Int:
+        return self.x + self.y
+
 protocol Renderable:
     func draw(self: Vec2) -> Int
 
@@ -724,17 +735,15 @@ Generic protocol requirements are supported using syntax such as
 Actor declarations (subset):
 
 ```tetra
-actor Counter {
+actor Counter:
     var count: Int = 0
     val step: UInt8 = 1
     const boost: UInt16 = 2
     var err: task.error = 0
 
-    func run() -> Int {
+    func run() -> Int:
         count = count + step
         return count + boost + err
-    }
-}
 ```
 
 The current actor declaration subset supports `var`/`val`/`const` fields with state types `Int`,
@@ -789,26 +798,38 @@ Memory Runtime V2. A legacy build excludes that declaration before type checking
 Unsafe and scoped islands:
 
 ```tetra
-func main() -> Int:
+func answer() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let layout = raw.Layout(bytes: 4, alignment: 4)
+        let owner: raw.Allocation = try core.allocate_raw(layout, allocator, mem)
+        let p: ptr = core.borrow_raw(owner)
+        let _: Int = core.store_i32(p, 42, mem)
+        return core.load_i32(p, mem)
+
+func main() -> Int
+uses alloc, capability, islands, mem:
     island(64) as isl:
         var msg: []UInt8 = core.island_make_u8(isl, 1)
         msg[0] = 10
-
-    unsafe:
-        let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
-        let _: Int = core.store_i32(p, 42, mem)
-        return core.load_i32(p, mem)
-    return 0
+    return catch answer():
+    case _:
+        1
 ```
 
 Arenas. `arena` is a keyword only before a parenthesis whose closing mark has a colon after it:
 
 ```tetra
+module greeting
+
+import lib.core.string as text
+
 func handle(name: borrow String) -> Int
 uses alloc, mem:
     arena(1048576):
-        let line = "hello " + name.copy()
+        let line = "hello " + name
         return line.len
     return 0
 ```

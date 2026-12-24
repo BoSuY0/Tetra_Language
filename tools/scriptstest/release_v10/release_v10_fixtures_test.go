@@ -109,6 +109,9 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		"scripts/dev/bootstrap.sh",
 		"#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n",
 	)
+	writeScript("scripts/dev/verify", `#!/usr/bin/env bash
+[[ "$*" == "run documentation --fresh --budget=600s" ]]
+`)
 	writeScript("scripts/ci/test-all.sh", `#!/usr/bin/env bash
 set -euo pipefail
 report_dir=""

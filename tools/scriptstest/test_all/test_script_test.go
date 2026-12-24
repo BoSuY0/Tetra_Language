@@ -998,7 +998,7 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 		`examples/cli/core/data/core_math_smoke.tetra \`,
 		`> reports/stdlib-api-docs.md`,
 		`go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md`,
-		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
+		`bash scripts/dev/verify run documentation`,
 		`./tetra doc examples > reports/examples-docs.md`,
 	} {
 		if !strings.Contains(workflow, want) {

@@ -1,6 +1,12 @@
 // Linux x64 compiler admission for an inherited native test session.
 // A sealed memfd identifies the compiler by device and inode. No path,
 // environment variable, shared writable counter or persistent lock is needed.
+// Effects: io
+// ```tetra doctest
+// func leave(session: Int, scratch: *mut u8) -> Int
+// uses io:
+//     return lib.core.process.admission.lease(session, scratch, true)
+// ```
 module lib.core.process.admission
 
 import lib.sys.linux as linux

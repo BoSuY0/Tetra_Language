@@ -224,7 +224,7 @@ target metadata and required `__tetra_*` exports before linking.
 go test ./compiler/... ./cli/... -run \
   "Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress" -count=1
 go test ./compiler -run "Plan250Safety|Plan250Runtime|Plan250Link" -count=1
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-actors-smoke.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir \
   /tmp/tetra-distributed-actors

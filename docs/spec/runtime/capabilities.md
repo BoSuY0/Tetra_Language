@@ -15,13 +15,12 @@ builtins. The containing function must also declare the corresponding effects; `
 declaration, not a token grant.
 
 ```tetra
-fun main(): i32 uses capability, io, mem {
-  unsafe {
-    let io: cap.io = core.cap_io()
-    let mem: cap.mem = core.cap_mem()
-  }
-  return 0
-}
+func main() -> Int
+uses capability, io, mem:
+    unsafe:
+        let io: cap.io = core.cap_io()
+        let mem: cap.mem = core.cap_mem()
+    return 0
 ```
 
 ## Using Capabilities
@@ -29,23 +28,22 @@ fun main(): i32 uses capability, io, mem {
 Some builtins require a capability parameter in addition to `unsafe`:
 
 ```tetra
-fun main(): i32 uses alloc, capability, io, mem, mmio {
-  unsafe {
-    let io: cap.io = core.cap_io()
-    let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(4)
-    let v: i32 = core.mmio_read_i32(p, io)
-    let w: i32 = core.mmio_write_i32(p, v, io)
-    let x: i32 = core.load_i32(p, mem)
-    let y: i32 = core.store_i32(p, x, mem)
-    let b: u8 = core.load_u8(p, mem)
-    let c: u8 = core.store_u8(p, b, mem)
-    let slot: ptr = core.alloc_bytes(8)
-    let _sp: ptr = core.store_ptr(slot, p, mem)
-    let p2: ptr = core.load_ptr(slot, mem)
-  }
-  return 0
-}
+func copy_words() -> Int throws raw.AllocateError
+uses capability, io, mem, mmio:
+    unsafe:
+        let io: cap.io = core.cap_io()
+        let mem: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let word = raw.Layout(bytes: 4, alignment: 4)
+        let owner: raw.Allocation = try core.allocate_raw(word, allocator, mem)
+        let p: ptr = core.borrow_raw(owner)
+        let v: Int = core.mmio_read_i32(p, io)
+        let w: Int = core.mmio_write_i32(p, v, io)
+        let x: Int = core.load_i32(p, mem)
+        let y: Int = core.store_i32(p, x, mem)
+        let b: UInt8 = core.load_u8(p, mem)
+        let c: UInt8 = core.store_u8(p, b, mem)
+    return 0
 ```
 
 ## Safe Wrapper Pattern

@@ -7,11 +7,10 @@ well-reviewed.
 ## Unsafe-Only Builtins Registry
 
 The following operations are gated behind `unsafe`. The generated manifest records the same policy
-in each builtin's `unsafe_policy` field, and
-`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json` checks that this registry
-stays current. This registry describes safety policy only; target/backend support can still vary
-and is governed by the explicit target matrix below. An unsupported target rejects before backend
-emission; no unsafe operation is replaced by a compatibility fallback.
+in each builtin's `unsafe_policy` field, and `bash scripts/dev/verify run documentation` checks that
+this registry stays current. This registry describes safety policy only; target/backend support can
+still vary and is governed by the explicit target matrix below. An unsupported target rejects before
+backend emission; no unsafe operation is replaced by a compatibility fallback.
 
 ### Channel internals
 

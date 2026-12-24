@@ -2,9 +2,10 @@
 // themselves; callers still declare matching uses effects.
 // Effects: capability, io, mem
 // ```tetra doctest
-// func capability_doctest() -> Int:
-//     let _: cap.mem = lib.core.capability.mem()
-//     let _: cap.io = lib.core.capability.io()
+// func capability_doctest() -> Int
+// uses capability, io, mem:
+//     let memory: cap.mem = lib.core.capability.mem()
+//     let ports: cap.io = lib.core.capability.io()
 //     return 0
 // ```
 module lib.core.capability

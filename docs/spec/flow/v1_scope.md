@@ -52,7 +52,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: experimental until promoted.
   - Evidence: symbol-backed non-capturing callable expansion stays labeled.
   - Gate terms: `Closure`, `FunctionType`, `Callable`.
-  - Docs gate: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
+  - Docs gate: `bash scripts/dev/verify run documentation`.
   - Owner: frontend/semantics/docs agents.
 - Callable Level 2 captured closure and escape model:
   - Decision: planned/experimental.
@@ -187,7 +187,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
 - Docs manifest, doctests, and generated API docs:
   - Decision: Required.
   - Evidence: manifest validation, docs verification, and API docs validation.
-  - Gate: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
+  - Gate: `bash scripts/dev/verify run documentation`.
   - Extra gate: `go run ./tools/cmd/repo validate-api-docs --docs <generated-docs>`.
   - Owner: docs agent.
 - JSON diagnostics, test reports, target reports, doctor reports, and smoke reports:

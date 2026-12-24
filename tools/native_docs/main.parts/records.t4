@@ -1,0 +1,231 @@
+module main
+
+// Rules for JSON files. A path names keys and indexes between slashes. * stands for every
+// element, and *[KEY=A|B] for those whose field KEY has one of the values.
+var data: doc.Document
+var hits: [8192]Int
+var hit: Int
+var misses: Int
+// The object that `item` selected.
+var chosen: Int
+// Rows of the expected table.
+var grid: [8192]Int
+var grid_size: Int
+var grid_row: Int
+var columns: Int
+
+func open_record(name: Int) -> Int
+uses io:
+    let path = paths.absolute(name)
+    if paths.kind(path) != 8:
+        return host.failure("missing record: ", s.text(name))
+    data = structured.parse(paths.read(path))
+    chosen = 0
+    columns = 0
+    return 0
+
+func close_record() -> Int
+uses io:
+    finish_table()
+    return doc.close(data)
+
+func finish_table() -> Int
+uses io:
+    if columns != 0 && grid_row < grid_size:
+        finding(row_name, 0, "rows without a rule after row", t.numeric(grid_row))
+    columns = 0
+    return 0
+
+func value_of(index: Int) -> Int
+uses io:
+    if doc.token(data, index).kind == json.STRING:
+        return structured.text(data, index)
+    return intern(doc.bytes(data, index))
+
+func one_of(value: Int, choices: w.View) -> Bool
+uses io:
+    var at = 0
+    if w.view_byte(choices, 0) == 123 && w.view_byte(choices, choices.len - 1) == 125:
+        let set = find_set(intern(paths.slice(choices, 1, choices.len - 1)))
+        need(set >= 0, "unknown word set")
+        for i in set_first[set]..<set_last[set]:
+            if alternative[i] == value:
+                return true
+        return false
+    while at <= choices.len:
+        let end = before(choices, at, "|")
+        if intern(paths.slice(choices, at, end)) == value:
+            return true
+        at = end + 1
+    return false
+
+func passes(index: Int, filters: w.View) -> Bool
+uses io:
+    var at = 0
+    while at < filters.len:
+        let end = before(filters, at, "]")
+        let equal = before(filters, at, "=")
+        need(w.view_byte(filters, at) == 91 && equal < end, "invalid filter")
+        let field0 = doc.find(data, index, paths.slice(filters, at + 1, equal))
+        if field0 < 0 || !one_of(value_of(field0), paths.slice(filters, equal + 1, end)):
+            return false
+        at = end + 1
+    return true
+
+func descend(index: Int, path: w.View, at: Int) -> Int
+uses io:
+    if at >= path.len:
+        need(hit < 8192, "too many values")
+        hits[hit] = index
+        hit += 1
+        return hit
+    let end = before(path, at, "/")
+    let part = paths.slice(path, at, end)
+    let value = doc.token(data, index)
+    if w.view_byte(part, 0) == 42:
+        if value.kind != json.ARRAY && value.kind != json.OBJECT:
+            misses += 1
+            return hit
+        var i = index + 1
+        while i < value.next:
+            if value.kind == json.OBJECT:
+                i += 1
+            if passes(i, paths.slice(part, 1, part.len)):
+                descend(i, path, end + 1)
+            i = doc.token(data, i).next
+        return hit
+    let child = doc.find(data, index, part)
+    if child < 0:
+        misses += 1
+        return hit
+    return descend(child, path, end + 1)
+
+// Collect the values of a path. A path that begins with ./ starts at the item.
+func select(path: Int) -> Int
+uses io:
+    let v = s.text(path)
+    hit = 0
+    misses = 0
+    if begins(v, 0, "./"):
+        descend(chosen, v, 2)
+    else:
+        descend(0, v, 0)
+    if hit == 0 && misses == 0:
+        finding(row_name, 0, "no value at", path)
+    if misses > 0:
+        finding(row_name, 0, "missing field in", path)
+    return hit
+
+func empty(index: Int) -> Bool:
+    let value = doc.token(data, index)
+    if value.kind == json.STRING:
+        return value.end - value.start <= 2
+    if value.kind == json.ARRAY || value.kind == json.OBJECT:
+        return value.next == index + 1
+    return value.kind == json.NULL
+
+func repository_file(name: Int) -> Bool
+uses io:
+    let v = s.text(name)
+    return v.len > 0 && w.view_byte(v, 0) != 47 && !begins(v, 0, "..") &&
+        paths.clean(v) == name && paths.kind(paths.absolute(name)) == 8
+
+// The output of the compiler for the words of a rule.
+func compiler_output(v: w.View, start: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    var at = start
+    while at < v.len:
+        t.path(cmd, word(v, at))
+    return t.run(cmd, 0)
+
+func check_row(value: Int) -> Int
+uses io:
+    need(columns != 0, "expected columns before the first row")
+    grid_row += 1
+    if grid_row > grid_size:
+        return finding(row_name, 0, "missing row", value)
+    let mark = bin.pos()
+    let keys = s.text(columns)
+    var at = 0
+    while at < keys.len:
+        let key = word(keys, at)
+        let found = doc.find(data, grid[grid_row - 1], s.text(key))
+        if bin.pos() > mark:
+            bin.byte0(32)
+        if found < 0:
+            bin.byte0(45)
+        else:
+            s.emit(value_of(found))
+    let actual = s.capture(mark)
+    if actual != value:
+        finding(row_name, 0, "unexpected row", actual)
+        return finding(row_name, 0, "  instead of", value)
+    return 0
+
+func check_record(key: Int, value: Int) -> Int
+uses io, link:
+    if s.is(key, "row"):
+        return check_row(value)
+    finish_table()
+    let v = s.text(value)
+    if s.is(key, "holds"):
+        // The item contains the text as it stands in the file.
+        if !holds(intern(doc.bytes(data, chosen)), value):
+            return finding(row_name, 0, "missing text in the item", value)
+        return 0
+    var at = 0
+    let path = word(v, at)
+    let more = rest(v, at)
+    let n = select(path)
+    if n == 0:
+        return 0
+    if s.is(key, "item"):
+        need(more == 0, "an item needs one path")
+        if n != 1:
+            return finding(row_name, 0, "expected one item at", path)
+        chosen = hits[0]
+        return chosen
+    if s.is(key, "columns"):
+        columns = more
+        grid_size = n
+        grid_row = 0
+        for i in 0..<n:
+            grid[i] = hits[i]
+        return n
+    if s.is(key, "count"):
+        if n != decimal(more):
+            return finding(row_name, 0, "unexpected number of values at", value)
+        return 0
+    if s.is(key, "unique"):
+        for i in 0..<n:
+            for j in 0..<i:
+                if value_of(hits[i]) == value_of(hits[j]):
+                    finding(row_name, 0, "repeated value", value_of(hits[i]))
+        return 0
+    if s.is(key, "filled"):
+        for i in 0..<n:
+            if empty(hits[i]):
+                finding(row_name, 0, "empty value at", path)
+        return 0
+    var other = 0
+    if s.is(key, "known"):
+        other = compiler_output(s.text(more), 0)
+    else if s.is(key, "stands") || s.is(key, "apart"):
+        other = paths.read(paths.absolute(more))
+    else:
+        need(s.is(key, "value") || s.is(key, "among") || s.is(key, "files"),
+            "unknown record rule")
+    for i in 0..<n:
+        let text = value_of(hits[i])
+        if s.is(key, "value") && text != more:
+            finding(row_name, 0, "unexpected value", s.join(path, " ", text))
+        else if s.is(key, "among") && !one_of(text, s.text(more)):
+            finding(row_name, 0, "unexpected value", s.join(path, " ", text))
+        else if s.is(key, "files") && !repository_file(text):
+            finding(row_name, 0, "missing file", text)
+        else if (s.is(key, "known") || s.is(key, "stands")) && !holds(other, text):
+            finding(row_name, 0, "value is absent from", s.join(more, ": ", text))
+        else if s.is(key, "apart") && holds(other, text):
+            finding(row_name, 0, "value still stands in", s.join(more, ": ", text))
+    return 0

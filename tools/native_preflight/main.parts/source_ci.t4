@@ -8,13 +8,13 @@ var reference_tool: Int
 func source_contract() -> Int
 uses io:
     original("scripts/ci/test-all.sh",
-        "542e876e1708b0545685293debfc676181de38a27b0ba190bcf43ea277af0dc7")
+        "65886044630c044dd5e52b3da975a7f0c3c7387faf4b513422e45ca85c46eb91")
     original("scripts/ci/test-all/core_checks.sh",
-        "9713ddc606d52bc78c6cf493b80715e38243ae6a7fc2aaaa84320e2f775d912e")
+        "5c060233f233581c1dac3a422f76234f099fc68633517e70b8f2ca5fd037b1eb")
     original("scripts/ci/test-all/reporting.sh",
         "5121a26baab131cae41d362979488c6f361740809857918c7b83c47d71f1771f")
     original(".github/workflows/ci.yml",
-        "0348228630c5481e6a9e042b0aa72566525cf46d957d403461241a4ee03a380a")
+        "4cbdd44beffb4e1ad661b87eb68aff726388847b28ab34324942e326368bbfdf")
     original("tools/internal/verify/testallplan/model.go",
         "390bf618267283666c24939121537ea214e2c564607fa907a8f1587bcfde2acb")
     return original("tools/internal/repocmd/validate-test-report/main.go",

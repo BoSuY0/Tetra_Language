@@ -1,6 +1,15 @@
 // One authorized owner multiplexes a bounded set of descriptors. Only scalar
 // values enter core.wait_fd. A registration borrows the descriptor until it
 // completes or is canceled; remove it before closing the socket.
+// Effects: io, runtime
+// ```tetra doctest
+// func idle() -> Int
+// uses io:
+//     var queue = lib.core.net.reactor.open(8)
+//     let count = lib.core.net.reactor.active(queue)
+//     lib.core.net.reactor.close(queue)
+//     return count
+// ```
 module lib.core.net.reactor
 
 import lib.core.net.poll as poll

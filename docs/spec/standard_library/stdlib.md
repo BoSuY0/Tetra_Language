@@ -37,8 +37,9 @@ library.
 Every stable `lib.core.*` module has a checked stable-core smoke example under
 `examples/core_*_smoke.tetra`. In this spec, "checked" means the example exists, imports the stable
 `lib.core.*` module directly, is covered by the stdlib documentation/completeness workflow, and is
-accepted by `tools/internal/repocmd/verify-docs`. It does not mean that every stable-core smoke is an active case
-in the default `./tetra smoke --list --format=json` linux-x64 profile.
+accepted by the [documentation check](../../../tools/native_docs/README.md). It does not mean that
+every stable-core smoke is an active case in the default `./tetra smoke --list --format=json`
+linux-x64 profile.
 
 The default linux-x64 smoke profile is a narrower runtime smoke list. It currently includes
 `examples/cli/core/data/core_math_smoke.tetra` and `examples/cli/core/memory/core_memory_smoke.tetra` as
@@ -49,7 +50,7 @@ profile scope, not a withdrawal of stable stdlib evidence.
 Stable stdlib release evidence therefore comes from the separate stdlib completeness workflow
 documented in `docs/user/platform/standard_library_guide.md#verification`: generated API docs for
 `lib/core`, `lib/experimental`, and all `examples/core_*_smoke.tetra` files, followed by
-`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`. The smoke-list contract is
+`bash scripts/dev/verify run documentation`. The smoke-list contract is
 validated separately with `validate-smoke-list`, which requires examples to be either active smoke
 cases or explicit `excluded_examples`.
 
@@ -1487,9 +1488,10 @@ Stable `lib.core.*` modules are required to include:
 - an `// Effects: ...` metadata line (`none` or a comma-separated list)
 - a checked stable-core smoke example under `examples/core_*_smoke.tetra`
 
-`tools/internal/repocmd/verify-docs` enforces these requirements. Default smoke-list membership is tracked
-separately by `./tetra smoke --list --format=json`; stable core smoke examples that are not active
-linux-x64 smoke cases must remain listed as `excluded_examples` there.
+The [documentation check](../../../tools/native_docs/README.md) enforces these requirements. Default
+smoke-list membership is tracked separately by `./tetra smoke --list --format=json`; stable core
+smoke examples that are not active linux-x64 smoke cases must remain listed as `excluded_examples`
+there.
 
 Stable examples used as release evidence must import `lib.core.*` directly and must not import
 `lib.experimental.*`.

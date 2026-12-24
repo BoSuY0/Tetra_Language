@@ -1,5 +1,14 @@
 // A step never waits. The owner schedules the requested readiness with the
 // operation's original deadline. Read and write at most one TLS record per turn.
+// Effects: io, link
+// ```tetra doctest
+// func unsent() -> Int
+// uses io:
+//     var output = lib.core.net.transport.output(4096)
+//     let bytes = lib.core.net.transport.pending(output)
+//     lib.core.net.transport.close(output)
+//     return bytes
+// ```
 module lib.core.net.transport
 
 import lib.core.net.reactor as reactor

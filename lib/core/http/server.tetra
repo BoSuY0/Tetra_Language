@@ -1,6 +1,20 @@
 // Bounded HTTP origin. One owner drives parsing, handler admission and writes.
 // Slots 0..capacity belong to this server. Other queue slots are returned to
 // the owner for database, outbound and shutdown work.
+// Effects: io, link, runtime
+// ```tetra doctest
+// func health(
+//     server: inout lib.core.http.server.Server,
+//     queue: inout lib.core.net.reactor.Queue,
+//     request: lib.core.http.server.Request,
+//     body: borrow lib.core.wire.Buffer
+// ) -> Int
+// uses io, link:
+//     var code = 404
+//     if lib.core.http.server.path_is(server, request, "/health"):
+//         code = 200
+//     return lib.core.http.server.respond(server, queue, request, code, "text/plain", body, 0)
+// ```
 module lib.core.http.server
 
 import lib.core.http.message as msg

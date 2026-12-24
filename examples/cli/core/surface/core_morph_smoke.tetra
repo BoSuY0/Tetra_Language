@@ -1,29 +1,45 @@
-// Core lib.core.morph Morph Capsule smoke.
+// Core lib.core.morph design tokens and recipes: no window and no drawing.
 module examples.cli.core.surface.core_morph_smoke
 
-import lib.core.block as block
 import lib.core.morph as morph
+import lib.core.scene as scene
 
-func main() -> Int:
-    let recipe: morph.Recipe = morph.recipe_control_action()
-    let form_recipe: morph.Recipe = morph.recipe_form_field()
-    let row_recipe: morph.Recipe = morph.recipe_list_row()
-    let expansion: morph.RecipeExpansion = morph.recipe_expansion(form_recipe, block.id(7))
-    let policy: morph.TokenGraphPolicy = morph.token_graph_policy_default()
-    let density: morph.DensityMapping = morph.density_mapping_default()
-    var _0 = morph.capsule_self_check()
-    if _0:
-        _0 = morph.recipe_expands_to_block(recipe)
-    if _0:
-        _0 = morph.recipe_expands_to_block(form_recipe)
-    if _0:
-        _0 = morph.recipe_expands_to_block(row_recipe)
-    if _0:
-        _0 = morph.expansion_valid(expansion)
-    if _0:
-        _0 = morph.token_graph_policy_valid(policy)
-    if _0:
-        _0 = morph.density_mapping_valid(density)
-    if _0:
-        return 42
-    return 1
+func context_of(theme: Int, scale: Int) -> morph.TokenContext:
+    return morph.token_context_scaled(
+        theme,
+        morph.contrast_standard_id(),
+        morph.density_normal_id(),
+        morph.variant_default_id(),
+        morph.state_default_id(),
+        scale
+    )
+
+func main() -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(morph.precision_token_word_count())
+    let tokens: morph.TokenTable = morph.precision_token_table(words)
+    let light: morph.TokenContext = context_of(morph.theme_light_id(), 65536)
+    let dark: morph.TokenContext = context_of(morph.theme_graphite_id(), 65536)
+    let canvas: morph.TokenID = morph.token_id_surface_canvas()
+
+    // One token has a value of its own in every theme.
+    let day: morph.TokenResolveResult = morph.token_resolve(tokens, canvas, light)
+    let night: morph.TokenResolveResult = morph.token_resolve(tokens, canvas, dark)
+    if day.status != morph.token_status_ok() || night.status != morph.token_status_ok():
+        return 1
+    if !morph.token_value_valid(day.value) || day.value.a <= night.value.a:
+        return 2
+
+    // Text lines grow with the text scale of the user.
+    let large: morph.TokenContext = context_of(morph.theme_light_id(), 131072)
+    let line: Int = morph.recipe_text_line(tokens, light, morph.recipe_kind_label())
+    if line <= 0 || morph.recipe_text_line(tokens, large, morph.recipe_kind_label()) != line * 2:
+        return 3
+
+    // A recipe names the behavior of a control and the direction of its children.
+    let button: Int = morph.recipe_kind_button()
+    if !morph.recipe_is_control(button) || !morph.recipe_accepts_action(button):
+        return 4
+    if morph.recipe_layout_mode(morph.recipe_kind_toolbar()) != scene.layout_mode_row():
+        return 5
+    return 42

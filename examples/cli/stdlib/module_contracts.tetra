@@ -1,3 +1,5 @@
+// Small uses of library modules. The HTTP client and server need OpenSSL:
+// ./tetra run -l ssl -l crypto examples/cli/stdlib/module_contracts.tetra
 module examples.cli.stdlib.module_contracts
 
 import lib.core.base64 as base64
@@ -13,17 +15,32 @@ import lib.core.crypto.scalar25519 as scalar
 import lib.core.crypto.scratch as scratch
 import lib.core.econet.channel as channel
 import lib.core.econet.mesh as mesh
+import lib.core.http.client as pooled
+import lib.core.http.origin as origin
+import lib.core.http.proxy as proxy
 import lib.core.http.request_line as request
+import lib.core.http.server as service
+import lib.core.http.session as http
+import lib.core.http2.fields as fields
+import lib.core.http2.frame as frame
+import lib.core.http2.hpack as hpack
+import lib.core.http2.server as http2
 import lib.core.math.exponential as exponential
 import lib.core.math.trigonometry as trig
+import lib.core.net.dns as dns
 import lib.core.net.poll as poll
+import lib.core.net.reactor as reactor
+import lib.core.net.socket as net
+import lib.core.net.transport as stream
 import lib.core.os.argv as argv
+import lib.core.process.admission as admission
 import lib.core.string.decimal_float as decimal
 import lib.core.string.utf8 as utf8
 import lib.core.sync.futex_sys as futex
 import lib.core.sync.mpsc.ring as ring
 import lib.core.sync.native_futex as gate
 import lib.core.time.calendar as calendar
+import lib.core.tls as tls
 import lib.core.wire as wire
 
 // The caller supplies a readable 32-byte key.
@@ -47,6 +64,49 @@ func notify_one(address: u64) -> Int
 uses io:
     return futex.wake(address, 1)
 
+// The caller owns the listener. Every client gets a connection of its own to the service.
+func forward(listener: borrow net.TcpListener, cap: cap.io) -> Int
+uses io, runtime:
+    let limits = proxy.Limits(
+        clients: 32,
+        head_bytes: 4096,
+        body_bytes: 1024,
+        idle_ms: 2000,
+        total_ms: 30000
+    )
+    return proxy.serve(listener, "service.sock\x00", limits, cap)
+
+// Watch the descriptor in a ready queue and call dns.step when it is readable.
+func start_lookup(server: net.SocketAddr, until: i64) -> dns.Lookup
+uses io:
+    return dns.start(server, "example.org", 443, false, until)
+
+// The caller supplies the inherited session and 192 private bytes.
+func leave_session(session: Int, scratch: *mut u8) -> Int
+uses io:
+    return admission.lease(session, scratch, true)
+
+func header_contracts() -> Bool
+uses io:
+    var block = wire.allocate(64)
+    var decoded = wire.allocate(256)
+    var decoder = hpack.open(hpack.MAX_TABLE)
+    defer:
+        hpack.close(decoder)
+        wire.close(decoded)
+        wire.close(block)
+    // Entry 54 of the static table has the name `server`.
+    let size = hpack.append(block, 0, 54, wire.text_view("tetra"))
+    if size <= 0 || decoder.status != 0:
+        return false
+    let end = hpack.decode(decoder, wire.view(block, 0, size), decoded)
+    if end != 43 || !fields.trailers(decoded, end):
+        return false
+    if !frame.put(block, 0, end, frame.HEADERS, 4, 1):
+        return false
+    let head = frame.read(block)
+    return head.size == end && head.stream == 1 && frame.validate(head, 0) == 0
+
 func has_arguments() -> Bool
 uses alloc, io, mem:
     let args = argv.arguments()
@@ -58,8 +118,134 @@ uses alloc, mem:
     let queue = ring.new<Int>(4)
     return item.value == 42 && pages.MIN_KEYS > 0 && ring.capacity<Int>(queue) == 4
 
+// Continue the exchange of a pooled client until it has a result for the caller.
+func advance(
+    pool: inout pooled.Pool,
+    call: pooled.Call,
+    data: inout wire.Buffer,
+    time: inout wire.Buffer
+) -> pooled.Step
+uses io, link:
+    var step = pooled.step(pool, call, poll.now_ms(time), data)
+    while step.state == pooled.WAIT || step.state == pooled.AGAIN:
+        if step.state == pooled.WAIT &&
+           poll.until(time, step.fd, step.interest, call.until) != 0:
+            return step
+        step = pooled.step(pool, call, poll.now_ms(time), data)
+    return step
+
+// Answer one request and leave when the last client is gone.
+func serve(
+    server: inout service.Server,
+    queue: inout reactor.Queue,
+    data: inout wire.Buffer,
+    cap: cap.io
+) -> Int
+uses io, link, runtime:
+    // Without HTTP/2 connections the origin speaks only HTTP/1.1.
+    let bounds = service.Bounds(
+        connections: 0,
+        streams: 1,
+        body: 256,
+        deadline_ms: 1000,
+        drain_ms: 500
+    )
+    let driver = http2.transport(bounds)
+    var state = wire.empty()
+    if !origin.start(server, queue, state, driver):
+        return 25
+    while true:
+        let turn = origin.next(server, queue, state, driver, cap)
+        if turn.kind == service.DRAINED:
+            return 0
+        if turn.kind != service.REQUEST || !service.path_is(server, turn.request, "/health"):
+            return 26
+        if !wire.put_text(data, 0, "ready"):
+            return 27
+        if service.respond(server, queue, turn.request, 200, "text/plain", data, 5) != 0:
+            return 28
+        service.drain(server, queue)
+    return 29
+
+// One owner drives both ends: the kernel holds the bytes between two steps.
+func ready_queue(data: inout wire.Buffer, cap: cap.io) -> Int
+uses io, link, runtime:
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 256, timeout_ms: 1000)
+    let listener = net.tcp_listen(net.loopback4(0), 2, 1000)
+    let endpoint = net.loopback4(net.local_port(listener))
+    let options = service.Options(clients: 2, idle_ms: 1000, limits: limits)
+    var queue = reactor.open(4)
+    var server = service.open(listener, options, queue)
+    var time = wire.allocate(64)
+    let target = pooled.Origin(endpoint: endpoint, authority: "localhost", tls_name: "")
+    var pool = pooled.open(target, tls.closed_context(), limits, 1, 1000)
+    defer:
+        pooled.close(pool)
+        service.close(server, queue)
+        reactor.close(queue)
+        wire.close(time)
+    if server.status != 0 || time.status != 0 || pool.status != 0:
+        return 21
+    let now = poll.now_ms(time)
+    let call = pooled.checkout(pool, now, now + 1000i64)
+    if call.status != 0 || advance(pool, call, data, time).state != pooled.READY:
+        return 22
+    if pooled.submit(pool, call, "/health", false, data, 0, "") != 0:
+        return 23
+    let first = pooled.step(pool, call, poll.now_ms(time), data)
+    if first.state != pooled.WAIT && first.state != pooled.AGAIN:
+        return 24
+    let served = serve(server, queue, data, cap)
+    if served != 0:
+        return served
+    let head = advance(pool, call, data, time)
+    if head.state != pooled.HEAD || head.code != 200:
+        return 30
+    if advance(pool, call, data, time).bytes != 5 || !wire.equals_text(data, 0, "ready"):
+        return 31
+    if advance(pool, call, data, time).state != pooled.DONE:
+        return 32
+    return pooled.release(pool, call, poll.now_ms(time))
+
+// An output keeps the bytes that a nonblocking socket does not take at once.
+func staged(data: inout wire.Buffer) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 1000)
+    var raw = net.tcp_connect(net.loopback4(net.local_port(listener)), 1000)
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 5, timeout_ms: 1000)
+    var server = http.accept(listener, limits)
+    var output = stream.output(256)
+    defer:
+        stream.close(output)
+        http.close(server)
+        net.close(raw)
+        net.close_listener(listener)
+    let head = "GET /staged HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    if !wire.put_text(data, 0, head) || stream.stage(output, data, 0, head.len) != 0:
+        return 33
+    let plain = tls.closed_stream()
+    while stream.pending(output) > 0:
+        if stream.flush(raw, plain, false, output).status != 0:
+            return 34
+    if http.receive_request(server) != 0 || !http.path_is(server, "/staged"):
+        return 35
+    return 0
+
+func services() -> Int
+uses capability, io, link, runtime:
+    var data = wire.allocate(256)
+    defer:
+        wire.close(data)
+    if data.status != 0:
+        return 20
+    let sent = staged(data)
+    if sent != 0:
+        return sent
+    unsafe:
+        return ready_queue(data, core.cap_io())
+
 func main() -> Int
-uses alloc, io, mem:
+uses alloc, capability, io, link, mem, runtime:
     if base64.encoded_length(32) != 44 || aes.BLOCK_BYTES != 16:
         return 1
     let word = ghash.Word(high: 0u64, low: 1u64)
@@ -78,4 +264,6 @@ uses alloc, io, mem:
     let number = decimal.parse("1.5")
     if !number.ok || !has_arguments():
         return 8
-    return 0
+    if !header_contracts():
+        return 9
+    return services()

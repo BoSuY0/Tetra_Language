@@ -171198,9 +171198,8 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 +go run ./tools/cmd/repo dump-project "$@"|
 =
 +scripts/dump.sh|
-%69-62 legacy tool: value limit tools/scriptstest/shell/shell_portability_test.go
-%34-64 legacy tool: method of strings.TrimSpace tools/scriptstest/shell/shell_portability_t
-+ est.go
+%70-62 legacy tool: value limit tools/scriptstest/shell/shell_portability_test.go
+%34-64 legacy tool: method .Run tools/scriptstest/shell/shell_portability_test.go
 %228-240 legacy shell script tools/scriptstest/shell/shell_portability_test.go
 :TestShellScriptsUsePortableBashSafetyHeader
 @tools/scriptstest/shell/shell_portability_test.go:12
@@ -171790,7 +171789,7 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 &(piece o52.1 $1 i1)
 ?0 (not (eq v26 $312))
 ?1 (contains o52.1 $313)
-?1 (eq v24 i347)
+?1 (eq v24 i346)
 ?0 (eq (fields (trim v25)) i3)
 &(trim v26)
 ?1 (eq (fields v27) i3)
@@ -179450,7 +179449,6 @@ Hd2c5e768fd342e981d1fd6937a82b8162be5c786bac31878d3e9dd36a1b223e4
 ?0 (eq (fields (trim (piece o232.1 $1 i244))) i3)
 ?0 (eq (fields (trim (piece o232.1 $1 i245))) i3)
 ?0 (eq (fields (trim (piece o232.1 $1 i246))) i3)
-?0 (eq (fields (trim (piece o232.1 $1 i247))) i3)
 ~0
 ~1
 NTestShellScriptsUsePortableBashSafetyHeader/surface-ui-truth-audit.sh

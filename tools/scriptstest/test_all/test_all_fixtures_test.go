@@ -81,6 +81,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		shellScript("#!/usr/bin/env bash", "set -euo pipefail",
 			`case "$*" in`,
 			`  "list --check" | "run group:source --fresh --budget=600s") ;;`,
+			`  "run documentation --fresh --budget=600s") ;;`,
 			`  *) exit 4 ;;`,
 			`esac`),
 		0o755,

@@ -197,6 +197,11 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/buffered_io.tetra`
   - **Effects:** `alloc, mem`
 
+- **Need:** Pooled client connections for one HTTP or HTTPS origin
+  - **Import:** `import lib.core.http.client as client`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, link`
+
 - **Need:** Format an HTTP Date value (IMF-fixdate)
   - **Import:** `import lib.core.http.date as date`
   - **Example:** `examples/cli/stdlib/http_message.tetra`
@@ -212,10 +217,25 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/http_message.tetra`
   - **Effects:** `none`
 
+- **Need:** Drive HTTP/1.1 and HTTP/2 connections of one server from a ready queue
+  - **Import:** `import lib.core.http.origin as origin`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, link, runtime`
+
+- **Need:** Forward HTTP/1.1 requests to a service on a Unix socket
+  - **Import:** `import lib.core.http.proxy as proxy`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, runtime`
+
 - **Need:** Read an HTTP/1.1 request line without allocating or checking any headers
   - **Import:** `import lib.core.http.request_line as request_line`
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `none`
+
+- **Need:** HTTP/1.1 and HTTP/2 server with bounded connections, streams and bodies
+  - **Import:** `import lib.core.http.server as server`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, link, runtime`
 
 - **Need:** Native HTTP/1.1 client and origin server sessions
   - **Import:** `import lib.core.http.session as session`
@@ -225,6 +245,26 @@ generated docs run.
 - **Need:** TCP and TLS I/O for HTTP sessions
   - **Import:** `import lib.core.http.transport as transport`
   - **Example:** `examples/cli/stdlib/http_session.tetra`
+  - **Effects:** `io, link`
+
+- **Need:** Validate the decoded fields of an HTTP/2 request
+  - **Import:** `import lib.core.http2.fields as fields`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** Read and write HTTP/2 frame headers
+  - **Import:** `import lib.core.http2.frame as frame`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
+- **Need:** HPACK header compression with a bounded dynamic table
+  - **Import:** `import lib.core.http2.hpack as hpack`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
+- **Need:** HTTP/2 streams, flow control and limits of one server connection
+  - **Import:** `import lib.core.http2.server as http2`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `io, link`
 
 - **Need:** Buffered readers and writers with owned byte storage
@@ -262,10 +302,20 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `none`
 
+- **Need:** Look up a host name without blocking the ready queue
+  - **Import:** `import lib.core.net.dns as dns`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
+
 - **Need:** Poll one Linux x86-64 descriptor against an absolute monotonic deadline
   - **Import:** `import lib.core.net.poll as poll`
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `io`
+
+- **Need:** Wait for many sockets, deadlines and signals in one ready queue
+  - **Import:** `import lib.core.net.reactor as reactor`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, runtime`
 
 - **Need:** Linux x86-64 system DNS and numeric address resolution
   - **Import:** `import lib.core.net.resolver as resolver`
@@ -276,6 +326,11 @@ generated docs run.
   - **Import:** `import lib.core.net.socket as socket`
   - **Example:** `examples/cli/stdlib/datagram_unix.tetra`
   - **Effects:** `io`
+
+- **Need:** Nonblocking TCP or TLS bytes with a bounded output buffer
+  - **Import:** `import lib.core.net.transport as transport`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io, link`
 
 - **Need:** Owned process argument list
   - **Import:** `import lib.core.os.argv as argv`
@@ -291,6 +346,11 @@ generated docs run.
   - **Import:** `import lib.core.os as os`
   - **Example:** `examples/cli/stdlib/files.tetra`
   - **Effects:** `alloc, io, mem`
+
+- **Need:** Limit the number of running sessions of a program across processes
+  - **Import:** `import lib.core.process.admission as admission`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `io`
 
 - **Need:** Bounded stdout and stderr capture
   - **Import:** `import lib.core.process.capture as capture`
@@ -1539,7 +1599,7 @@ Run a focused native example:
 Check all stable module docs and doctests:
 
 ```sh
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 ## Using A Module
@@ -1585,13 +1645,13 @@ mkdir -p reports
   examples/cli/core/platform/core_time_smoke.tetra \
   > reports/stdlib-api-docs.md
 go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 This workflow catches missing stable module docs, doctests, effects metadata, and generated API
 rendering for `lib.core.*` and `lib.experimental.*` modules and their release-covered core smoke
 examples. This is the separate stable stdlib verification workflow for stable-core smoke evidence
-that is outside the default linux-x64 smoke profile. The `verify-docs` command is the completeness
+that is outside the default linux-x64 smoke profile. The `documentation` test is the completeness
 gate; the `./tetra doc lib/core lib/experimental ...` command proves the public API docs render for
 the same stdlib surface.
 

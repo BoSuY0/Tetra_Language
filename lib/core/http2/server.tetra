@@ -1,5 +1,16 @@
 // Native HTTP/2 server for the bounded Linux reactor. One owner, one watch
 // per connection. Only the protocol and transport own descriptors.
+// Effects: io, link
+// ```tetra doctest
+// func fits(connections: Int, streams: Int) -> Bool:
+//     return lib.core.http2.server.supported(lib.core.http.server.Bounds(
+//         connections: connections,
+//         streams: streams,
+//         body: 1024,
+//         deadline_ms: 1000,
+//         drain_ms: 500
+//     ))
+// ```
 module lib.core.http2.server
 
 import lib.core.http.encode as enc

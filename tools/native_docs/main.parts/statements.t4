@@ -1,0 +1,190 @@
+module main
+
+func open_set(name: Int) -> Int
+uses io:
+    need(sets < 64, "too many word sets")
+    need(find_set(name) < 0, "repeated word set")
+    set_name[sets] = name
+    set_first[sets] = alternatives
+    set_last[sets] = alternatives
+    sets += 1
+    return sets
+
+func find_set(name: Int) -> Int:
+    for i in 0..<sets:
+        if set_name[i] == name:
+            return i
+    return -1
+
+func add_alternative(text0: w.View) -> Int
+uses io:
+    // A final * also accepts longer words.
+    var text = lines.trim(text0)
+    let open = text.len > 1 && w.view_byte(text, text.len - 1) == 42
+    if open:
+        text = paths.slice(text, 0, text.len - 1)
+    need(alternatives < 2048, "too many phrases")
+    alternative[alternatives] = folded(text)
+    open_end[alternatives] = open
+    alternatives += 1
+    return alternatives
+
+func add_alternatives(value: Int) -> Int
+uses io:
+    let v = s.text(value)
+    var at = 0
+    while at <= v.len:
+        var end = at
+        while end < v.len && w.view_byte(v, end) != 124:
+            end += 1
+        let part = lines.trim(paths.slice(v, at, end))
+        if w.view_byte(part, 0) == 123 && w.view_byte(part, part.len - 1) == 125:
+            let set = find_set(intern(paths.slice(part, 1, part.len - 1)))
+            need(set >= 0 && set + 1 <= sets, "unknown word set")
+            for i in set_first[set]..<set_last[set]:
+                need(alternatives < 2048, "too many phrases")
+                alternative[alternatives] = alternative[i]
+                open_end[alternatives] = open_end[i]
+                alternatives += 1
+        else:
+            add_alternative(part)
+        at = end + 1
+    if row == WORDS:
+        set_last[sets - 1] = alternatives
+    return alternatives
+
+func add_term(v: w.View) -> Int
+uses io:
+    need(terms < 8, "too many terms in one rule")
+    term_first[terms] = alternatives
+    add_alternatives(intern(v))
+    term_last[terms] = alternatives
+    terms += 1
+    return terms
+
+// The end of the text before a separator, or the end of the whole text.
+func before(v: w.View, at: Int, separator: borrow String) -> Int:
+    var i = at
+    while i < v.len && !begins(v, i, separator):
+        i += 1
+    return i
+
+func ends_statement(v: w.View, at: Int) -> Bool:
+    let c = w.view_byte(v, at)
+    if c == 10:
+        return true
+    let next = w.view_byte(v, at + 1)
+    return (c == 46 || c == 33 || c == 63 || c == 59) && (at + 1 >= v.len || next <= 32)
+
+func statement(text: Int, at: Int) -> Int
+uses io:
+    let v = s.text(text)
+    opening = at
+    while opening > 0 && !ends_statement(v, opening - 1):
+        opening -= 1
+    closing = at
+    while closing < v.len && !ends_statement(v, closing):
+        closing += 1
+    return opening
+
+func whole(v: w.View, at: Int, size: Int, open: Bool) -> Bool:
+    if letter(v, at) && letter(v, at - 1):
+        return false
+    return open || !letter(v, at + size - 1) || !letter(v, at + size)
+
+func mentions(v: w.View, term: Int) -> Bool
+uses io:
+    let here = intern(v)
+    for a in term_first[term]..<term_last[term]:
+        var at = locate(here, alternative[a], 0)
+        while at >= 0:
+            if whole(v, at, s.text(alternative[a]).len, open_end[a]):
+                return true
+            at = locate(here, alternative[a], at + 1)
+    return false
+
+// never TERM & TERM... [unless TERM]: no statement holds all terms, unless it also holds
+// the last one.
+func never(index: Int, excused: Bool) -> Int
+uses io:
+    let text = plain[index]
+    let v = s.text(text)
+    var required = terms
+    if excused:
+        required -= 1
+    for a in term_first[0]..<term_last[0]:
+        var at = locate(text, alternative[a], 0)
+        while at >= 0:
+            var next = at + 1
+            if whole(v, at, s.text(alternative[a]).len, open_end[a]):
+                statement(text, at)
+                let place = lines.trim(paths.slice(v, opening, closing))
+                var all = true
+                for term in 1..<required:
+                    all = all && mentions(place, term)
+                if all && !(excused && mentions(place, required)):
+                    let first = at
+                    let quote = intern(place)
+                    next = closing
+                    fold(texts[index], first)
+                    finding(document[index], fold_line, "forbidden statement", quote)
+            at = locate(text, alternative[a], next)
+    return 0
+
+func hexadecimal(text: Int, size: Int) -> Bool
+uses io:
+    let v = s.text(text)
+    var run = 0
+    for i in 0..<(v.len + 1):
+        let c = w.view_byte(v, i)
+        if i < v.len && (c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            run += 1
+        else:
+            if run == size && !letter(v, i) && !letter(v, i - run - 1):
+                return true
+            run = 0
+    return false
+
+func check_text(key: Int, value: Int) -> Int
+uses io:
+    need(value != 0, "a text rule needs a text")
+    var found = 0
+    var size = 0
+    if s.is(key, "never"):
+        let v = s.text(value)
+        let kept = alternatives
+        let end = before(v, 0, " unless ")
+        var at = 0
+        terms = 0
+        while at < end:
+            let stop = least(before(v, at, " & "), end)
+            add_term(paths.slice(v, at, stop))
+            at = stop + 3
+        if end < v.len:
+            add_term(paths.slice(v, end + 8, v.len))
+        for i in 0..<documents:
+            never(i, end < v.len)
+        alternatives = kept
+        return 0
+    if s.is(key, "hex"):
+        size = decimal(value)
+    let phrase = folded(s.text(value))
+    for i in 0..<documents:
+        var here = false
+        if s.is(key, "has"):
+            here = locate(plain[i], phrase, 0) >= 0
+        else if size > 0:
+            here = hexadecimal(texts[i], size)
+        else if s.is(key, "exact") || s.is(key, "each") || s.is(key, "lacks"):
+            here = holds(texts[i], value)
+        else:
+            refuse("unknown text rule")
+        if here:
+            found += 1
+            if s.is(key, "lacks"):
+                finding(document[i], 0, "forbidden text", value)
+        else if s.is(key, "each"):
+            finding(document[i], 0, "missing text", value)
+    if found == 0 && !s.is(key, "lacks") && !s.is(key, "each"):
+        return finding(row_name, 0, "missing text", value)
+    return found

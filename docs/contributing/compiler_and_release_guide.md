@@ -38,7 +38,7 @@ Use the narrowest test that proves the change, then run the nearby gate:
 ```sh
 go test ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test-all.sh --full --keep-going
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 For release scripts, keep tests in `tools/scriptstest` aligned with the shell

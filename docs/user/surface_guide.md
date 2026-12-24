@@ -37,7 +37,7 @@ evidence:
   - **Author-facing meaning:** explicit wording for adjacent capabilities that are deliberately not
     claimed
 
-The docs governance checks are `validate-manifest`, `verify-docs`, and
+The docs governance checks are `validate-manifest`, the `documentation` test, and
 `validate-surface-claims`. The scoped product gate is:
 
 ```sh

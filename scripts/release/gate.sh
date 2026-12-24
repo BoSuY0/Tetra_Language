@@ -623,8 +623,8 @@ run_step "tetra check flow hello" ./tetra check examples/cli/flow/flow_hello.tet
 run_step "formatter check" ./tetra fmt --check examples lib runtime/selfhost
 run_step "tetra test examples json" check_tetra_test_report
 run_step "docs manifest regenerate+validate" check_docs_manifest
-run_step "docs verification and doctests" go run ./tools/cmd/repo verify-docs \
-  --manifest docs/generated/manifest.json
+run_step "docs verification and doctests" bash scripts/dev/verify run documentation \
+  --fresh --budget=600s
 run_step "tetra doc output validation" check_tetra_doc_output
 run_step "json diagnostic shape" check_json_diagnostic
 run_step "smoke list validation" check_smoke_list_report

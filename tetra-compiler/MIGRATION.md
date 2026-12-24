@@ -2270,6 +2270,17 @@ See privacy.py for actual linked broker checks, including denial and tamper case
 0100 4086
 ```
 
+### Decision repaired-examples
+
+Both pinned refusals were defects of the example, not of a compiler. Case 4963 calls
+strategy_code_v1 of lib.core.actors.supervisor, which the module now exports. Case 5122 called
+the earlier Morph API and now uses the present one. The documentation test compiles both, and
+this replay builds them. Both built programs exit with the expected status 42.
+
+```cases
+1100 4963 5122
+```
+
 ## Pinned verdicts
 
 These maps preserve the exact reference decisions and starting failures. Keys sort by ascending

@@ -94,7 +94,7 @@ are specified in:
 ## Verification
 
 ```sh
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
 go test ./compiler/... -run \
   "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \

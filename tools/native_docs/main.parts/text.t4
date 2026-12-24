@@ -1,0 +1,163 @@
+module main
+
+// Rules for the text of documents. Phrases are compared without markup, case and line
+// breaks. A statement is a sentence, a list item, a table row or a heading.
+var documents: Int
+var document: [64]Int
+var texts: [64]Int
+// The same documents without markup.
+var plain: [64]Int
+// Alternatives of the named sets first, then those of the present rule.
+var alternative: [2048]Int
+var open_end: [2048]Bool
+var alternatives: Int
+var sets: Int
+var set_name: [64]Int
+var set_first: [64]Int
+var set_last: [64]Int
+var terms: Int
+var term_first: [8]Int
+var term_last: [8]Int
+var fold_line: Int
+// The statement around the last hit.
+var opening: Int
+var closing: Int
+
+func add_document(name: Int) -> Int
+uses io:
+    need(documents < 64, "too many documents in one row")
+    let path = paths.absolute(name)
+    if paths.kind(path) != 8:
+        return finding(name, 0, "missing document", 0)
+    document[documents] = name
+    texts[documents] = paths.read(path)
+    plain[documents] = fold(texts[documents], -1)
+    documents += 1
+    return 0
+
+func begins(v: w.View, at: Int, text: borrow String) -> Bool:
+    return at + text.len <= v.len && files.equal(paths.slice(v, at, at + text.len), text)
+
+func gap(mark: Int, c: Int) -> Int
+uses io:
+    if bin.pos() == mark:
+        return 0
+    let last = w.view_byte(bin.tail(bin.pos() - 1), 0)
+    if last == 32:
+        bin.rewind(bin.pos() - 1)
+        return gap(mark, c)
+    if last != 10:
+        bin.byte0(c)
+    return 0
+
+func numbered(line: w.View) -> Bool:
+    var i = 0
+    while i < line.len && w.view_byte(line, i) >= 48 && w.view_byte(line, i) <= 57:
+        i += 1
+    return i > 0 && begins(line, i, ". ")
+
+// Lower case without markup, quotes and comments. A line feed ends a statement that has no
+// final punctuation; every other blank is one space. The source line of the byte `stop`
+// goes to fold_line.
+func fold(text: Int, stop: Int) -> Int
+uses io:
+    let v = s.text(text)
+    let mark = bin.pos()
+    var at = 0
+    var number = 0
+    var fenced = false
+    var hidden = false
+    fold_line = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = lines.trim(paths.slice(v, at, end))
+        at = end + 1
+        number += 1
+        let fence = begins(line, 0, "```")
+        let item = begins(line, 0, "- ") || begins(line, 0, "* ") || begins(line, 0, "+ ")
+        let first = w.view_byte(line, 0)
+        let alone = item || numbered(line) || first == 35 || first == 124
+        if line.len == 0 || fence || fenced || alone:
+            gap(mark, 10)
+        else:
+            gap(mark, 32)
+        if fence:
+            fenced = !fenced
+            continue
+        var i = 0
+        if item:
+            i = 2
+        while i < line.len:
+            var c = w.view_byte(line, i)
+            i += 1
+            if hidden:
+                if c == 62 && begins(line, i - 3, "-->"):
+                    hidden = false
+                continue
+            if c == 60 && begins(line, i, "!--"):
+                hidden = true
+                continue
+            if c == 96 || c == 34:
+                continue
+            if c == 42 && w.view_byte(line, i) == 42:
+                i += 1
+                continue
+            if c == 92 && w.view_byte(line, i) == 124:
+                continue
+            if c == 124 || c < 32:
+                c = 32
+            if c >= 65 && c <= 90:
+                c += 32
+            if c == 32:
+                gap(mark, 32)
+            else:
+                bin.byte0(c)
+        if first == 35:
+            gap(mark, 10)
+        if fold_line == 0 && stop >= 0 && bin.pos() - mark > stop:
+            fold_line = number
+    while bin.pos() > mark && w.view_byte(bin.tail(bin.pos() - 1), 0) <= 32:
+        bin.rewind(bin.pos() - 1)
+    return s.capture(mark)
+
+func folded(v: w.View) -> Int
+uses io:
+    let id = fold(intern(v), -1)
+    need(id != 0, "empty phrase")
+    return id
+
+// A line feed of the text matches a space of the phrase.
+func locate(text: Int, part: Int, start: Int) -> Int
+uses io:
+    let v = s.text(text)
+    let p = s.text(part)
+    let first = w.view_byte(p, 0)
+    for i in start..<(v.len - p.len + 1):
+        if w.view_byte(v, i) != first:
+            continue
+        var j = 1
+        while j < p.len:
+            let c = w.view_byte(v, i + j)
+            let d = w.view_byte(p, j)
+            if c != d && !(c == 10 && d == 32):
+                break
+            j += 1
+        if j == p.len:
+            return i
+    return -1
+
+func holds(text: Int, part: Int) -> Bool
+uses io:
+    let v = s.text(text)
+    let p = s.text(part)
+    let first = w.view_byte(p, 0)
+    for i in 0..<(v.len - p.len + 1):
+        if w.view_byte(v, i) == first && bin.compare(paths.slice(v, i, i + p.len), p) == 0:
+            return true
+    return false
+
+func letter(v: w.View, at: Int) -> Bool:
+    if at < 0 || at >= v.len:
+        return false
+    let c = w.view_byte(v, at)
+    return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95

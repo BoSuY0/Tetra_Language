@@ -1,6 +1,11 @@
 // HTTP/2 field validation and dispatch metadata. No request line or HTTP/1
 // parser: method, target and query are independent spans. Regular fields
 // share the bounded header iterator used by the service's typed extractors.
+// Effects: none
+// ```tetra doctest
+// func complete(fields: borrow lib.core.wire.Buffer, end: Int) -> Bool:
+//     return lib.core.http2.fields.trailers(fields, end)
+// ```
 module lib.core.http2.fields
 
 import lib.core.http.message as msg

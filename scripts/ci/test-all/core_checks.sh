@@ -47,6 +47,12 @@ run_source_tests() {
     bash scripts/dev/verify run group:source --fresh --budget=600s
 }
 
+check_documentation() {
+  # The rules of tools/native_docs also compile the examples of the library and the docs.
+  TETRA_VERIFY_FREE_DISK_GIB="${TETRA_VERIFY_FREE_DISK_GIB:-3}" \
+    bash scripts/dev/verify run documentation --fresh --budget=600s
+}
+
 check_test_json() {
   local report="$report_dir/tetra-test-report.json"
   ./tetra test --require-tests --report=json --target=linux-x64 examples lib packages \

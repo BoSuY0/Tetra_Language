@@ -877,7 +877,7 @@ Run a focused native example:
 Check all stable module docs and doctests:
 
 ```sh
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 ## Using A Module
@@ -924,14 +924,14 @@ mkdir -p reports
   examples/core_time_smoke.tetra \
   > reports/stdlib-api-docs.md
 go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md
-go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/dev/verify run documentation
 ```
 
 This workflow catches missing stable module docs, doctests, effects metadata,
 and generated API rendering for `lib.core.*` and `lib.experimental.*` modules
 and their release-covered core smoke examples. This is the separate stable
 stdlib verification workflow for stable-core smoke evidence that is outside the
-default linux-x64 smoke profile. The `verify-docs` command is the completeness
+default linux-x64 smoke profile. The `documentation` test is the completeness
 gate; the `./tetra doc lib/core lib/experimental ...` command proves the public
 API docs render for the same stdlib surface.
 

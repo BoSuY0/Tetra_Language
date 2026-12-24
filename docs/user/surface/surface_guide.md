@@ -33,8 +33,8 @@ Surface docs use five claim tiers so examples and release notes do not outrun ev
   - **Author-facing meaning:** explicit wording for adjacent capabilities that are deliberately not
     claimed
 
-The docs governance checks are `validate-manifest`, `verify-docs`, and `validate-surface-claims`.
-The scoped product gate is:
+The docs governance checks are `validate-manifest`, the `documentation` test, and
+`validate-surface-claims`. The scoped product gate is:
 
 ```sh
 bash scripts/release/surface/product-gate.sh \

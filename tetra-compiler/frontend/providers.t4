@@ -59,7 +59,7 @@ func load(standard: Bool) -> Int
 uses io:
     var separator: Int = 32
     if standard:
-        let extra = "d6a846d09758c4103908152a8de0dc3ae0ef0157d24496d73186be6801beff6d"
+        let extra = "b55c8fbb365f46fcf6a581c2ebbad8958af981fa376c52cd21fe06eccc1fc0c5"
         cursor = host.verified("tetra-compiler/runtime/standard.index", extra)
         separator = 10
     else:

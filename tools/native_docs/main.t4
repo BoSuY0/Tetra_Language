@@ -1,0 +1,220 @@
+// Check the documentation of a repository against its sources and against the
+// rows of a rule file. README.md describes the rows.
+// Usage: docs COMPILER PRIVATE_DIRECTORY RULES, from the root of the repository.
+module main
+
+import backend_tool as t
+import driver.document as doc
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as structured
+import frontend.lexer as lex
+import lib.core.json.codec as json
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+
+const DOCUMENT: Int = 1
+const RECORD: Int = 2
+const LIBRARY: Int = 3
+const CODE: Int = 4
+const WORDS: Int = 5
+const ROOTS: Int = 6
+
+var rules: Int
+var rule_line: Int
+var findings: Int
+// The open section and its findings when it began.
+var section: Int
+var section_start: Int
+var row: Int
+var row_name: Int
+var row_fields: Int
+
+func lit(text: borrow String) -> Int
+uses io:
+    return s.literal(text)
+
+func intern(v: w.View) -> Int
+uses io:
+    return s.intern(v)
+
+func refuse(message: borrow String) -> Int
+uses io:
+    // A wrong rule must never look like a clean document.
+    let mark = bin.pos()
+    s.emit(rules)
+    bin.byte0(58)
+    bin.number(rule_line)
+    bin.raw(": ")
+    bin.raw(message)
+    return host.failure("invalid rule: ", bin.tail(mark))
+
+func need(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return refuse(message)
+    return 0
+
+// Report one defect at a line of a file, or in the whole file.
+func finding(file: Int, line: Int, message: borrow String, detail: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(file)
+    if line > 0:
+        bin.byte0(58)
+        bin.number(line)
+    bin.raw(": ")
+    bin.raw(message)
+    if detail != 0:
+        bin.raw(": ")
+        let v = s.text(detail)
+        bin.append(paths.slice(v, 0, least(v.len, 400)))
+    bin.byte0(10)
+    bin.send_from(2, mark)
+    findings += 1
+    return bin.rewind(mark)
+
+func least(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+// The next word of a line and the position after it.
+func word(v: w.View, at: inout Int) -> Int
+uses io:
+    while at < v.len && w.view_byte(v, at) == 32:
+        at += 1
+    let from = at
+    while at < v.len && w.view_byte(v, at) != 32:
+        at += 1
+    return intern(paths.slice(v, from, at))
+
+func rest(v: w.View, at: Int) -> Int
+uses io:
+    return intern(lines.trim(paths.slice(v, at, v.len)))
+
+func decimal(id: Int) -> Int
+uses io:
+    let v = s.text(id)
+    var n = 0
+    need(v.len > 0 && v.len < 9, "expected a number")
+    for i in 0..<v.len:
+        let d = w.view_byte(v, i) - 48
+        need(d >= 0 && d <= 9, "expected a number")
+        n = n * 10 + d
+    return n
+
+func finish_section() -> Int
+uses io:
+    if section != 0 && findings == section_start:
+        let mark = bin.pos()
+        bin.raw("PASS ")
+        s.emit(section)
+        bin.byte0(10)
+        bin.send_from(1, mark)
+        bin.rewind(mark)
+    section_start = findings
+    return 0
+
+func start_row(kind: Int, name: Int) -> Int
+uses io:
+    need(section != 0 || kind == WORDS || kind == ROOTS, "expected a section before this row")
+    row = kind
+    row_name = name
+    row_fields = 0
+    return need(name != 0, "a row needs a name")
+
+func finish_row() -> Int
+uses io, link:
+    if row == 0:
+        return 0
+    need(row_fields > 0 || row == CODE || row == ROOTS, "the row above checks nothing")
+    if row == LIBRARY:
+        check_library()
+    if row == RECORD:
+        close_record()
+    row = 0
+    return 0
+
+func field(key: Int, value: Int) -> Int
+uses io, link:
+    need(row != 0, "a field without a row")
+    row_fields += 1
+    if row == WORDS:
+        need(s.is(key, "text"), "unknown field")
+        return add_alternatives(value)
+    if row == DOCUMENT:
+        if s.is(key, "with"):
+            row_fields -= 1
+            return add_document(value)
+        return check_text(key, value)
+    if row == RECORD:
+        return check_record(key, value)
+    if row == LIBRARY:
+        return library_field(key, value)
+    return refuse("unknown field")
+
+func read_rules() -> Int
+uses io, link:
+    let text = s.text(paths.read(paths.absolute(rules)))
+    var at = 0
+    while at < text.len:
+        let end = lines.end(text, at)
+        let line = paths.slice(text, at, end)
+        rule_line += 1
+        at = end + 1
+        if line.len == 0 || w.view_byte(line, 0) == 35:
+            continue
+        var i = 0
+        let key = word(line, i)
+        let value = rest(line, i)
+        if w.view_byte(line, 0) == 32:
+            field(key, value)
+            continue
+        finish_row()
+        if s.is(key, "section"):
+            finish_section()
+            section = value
+        else if s.is(key, "words"):
+            start_row(WORDS, value)
+            open_set(value)
+        else if s.is(key, "document"):
+            start_row(DOCUMENT, value)
+            documents = 0
+            add_document(value)
+        else if s.is(key, "record"):
+            start_row(RECORD, value)
+            open_record(value)
+        else if s.is(key, "library"):
+            start_row(LIBRARY, value)
+            open_library(value)
+        else if s.is(key, "roots"):
+            start_row(ROOTS, value)
+            set_roots(value)
+        else if s.is(key, "code"):
+            start_row(CODE, value)
+            check_code(value)
+        else:
+            refuse("unknown row")
+    finish_row()
+    return finish_section()
+
+func main() -> Int
+uses io, link:
+    t.open("documentation", 3)
+    var at = host.next_arg(0)
+    for i in 0..<2:
+        at = host.next_arg(at)
+    rules = intern(host.argument_view(at))
+    start_examples()
+    read_rules()
+    if findings > 0:
+        return 1
+    return 0

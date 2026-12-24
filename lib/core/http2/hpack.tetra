@@ -1,6 +1,11 @@
 // HPACK (RFC 7541). One decoder per direction and connection. Do not continue
 // after INVALID. LIMIT still consumes the block, including dynamic table changes.
 // A list beyond MAX_LIST is INVALID: one-byte references must not buy unbounded work.
+// Effects: io
+// ```tetra doctest
+// func indexed(output: inout lib.core.wire.Buffer) -> Int:
+//     return lib.core.http2.hpack.number(output, 0, 7, 128, 2)
+// ```
 module lib.core.http2.hpack
 
 import lib.core.wire as wire

@@ -1,0 +1,1217 @@
+# Rules for the documentation of this repository. README.md explains the rows.
+
+roots . packages/tetra-surface
+
+# Effect names of the capabilities and members of the effect groups.
+words cap.io
+    text io
+words cap.mem
+    text mem
+words effects.all
+    text actors | alloc | budget | capability | control | io | islands | link | mem | mmio
+    text privacy | runtime | surface | tasks
+words effects.cap.io
+    text capability | io | mmio
+words effects.cap.mem
+    text capability | mem
+words effects.memory
+    text alloc | islands | mem
+words effects.policy
+    text budget | privacy
+words effects.runtime
+    text actors | control | link | runtime | tasks
+
+# Words that turn a claim into the denial of this claim.
+words denials
+    text does not claim | do not claim | does not prove | do not prove | does not promote
+    text do not promote | must not use | not an official | not a fastest | not fastest
+    text not target parity | not a benchmark | not a full | not full | not a runtime measurement
+    text not complete | not leak-free | not leak free | not memory 100
+    text not a clean release-candidate | not clean release-candidate | no official | no fastest
+    text no target parity | no leak-free | no leak free | no memory 100 | no arbitrary unsafe
+    text no broad memory | no full | makes no | model-only | model only | non-goal | non goal
+    text out of scope | not included | does not include | absent | no production object memory
+    text no production persistent memory | no production actor runtime
+    text no actor production gate passed | no performance superiority | no c++/rust parity
+    text no measured speed comparison | no todium | no memoryfield | no prod_ready | not prod_ready
+    text no prod_ready_proven | not prod_ready_proven | not_claimed | without an official
+    text without official | forbid* | non-claim* | nonclaim*
+
+words actor denials
+    text {denials} | no cluster membership | no reconnect/retry | no non-linux distributed
+    text no distributed zero-copy | no distributed zero copy | no formal race proof
+    text does not implement | does not mark | not claimed | not made | remain rejected
+    text remains rejected | rejected by | requires separate promotion evidence
+    text require separate promotion evidence | outside this claim | outside the current
+    text outside this transfer contract | outside the current transfer contract | block a full
+    text blockers | blocked
+
+words surface denials
+    text not | no | cannot | non-goal* | nonclaim* | non-claim* | forbid* | reject* | outside
+    text rather than | explicit boundary
+
+words surface limits
+    text {surface denials} | future work | remain future | without | unsupported | requires real
+    text require real | invalid until
+
+words promotion
+    text release-ready | release ready | current | production | supported | production-supported
+
+words widgets
+    text button | textfield | text field | card | sidebar | modal
+words block only
+    text {surface limits} | block as the only core primitive | block is the only core primitive
+    text block remains the only core primitive
+
+words feature states
+    text current | experimental | release_candidate | unsupported | legacy_compatibility
+    text planned | post-v1
+
+# Claims without evidence.
+words broad claims
+    text fastest language | fastest-language | official benchmark result | official benchmark
+    text official techempower result | official techempower | target parity | target-parity
+    text all-target memory parity | all target memory parity | zero-cost performance
+    text zero cost performance | memory 100% | memory 100 percent | full formal proof
+    text formal proof of memory safety | perfect memory | leak-free | leak free | leak freedom
+    text no leaks | no memory leaks | islandkernel complete | islandkernel is complete
+    text island kernel complete | island kernel is complete | full islandkernel | full island kernel
+    text arbitrary unsafe pointer safety | arbitrary external pointer safety
+
+words memory products
+    text production object memory | object memory production | production persistent memory
+    text persistent memory production | todium | memoryfield | memoryruntime | memoryeval
+    text false memory | stale memory | wal-backed object memory | wal backed object memory
+    text fts-backed object memory | fts backed object memory | vacuum-backed object memory
+    text retention-backed object memory
+
+words memory kinds
+    text object memory | persistent memory | persistent/object memory | object/persistent memory
+
+words product words
+    text production | prod_ready | release-ready | release ready | supported | current | ships
+    text backed by
+
+words platform claims
+    text {broad claims} | fully production-ready | 100% production-ready
+    text production-ready across all targets | arbitrary unsafe external pointer safety
+    text full formal proof | full target parity | all-platform surface
+    text clean release-candidate checkout
+
+words audit claims
+    text {platform claims} | prod_ready_proven | prod_ready | all gates passed | no residual risks
+    text no blockers
+
+words handoff claims
+    text {broad claims} | production actor runtime | full production actor runtime
+    text actor runtime production ready | actor runtime is production ready
+    text actor production gate passed | actor production gate is passed
+    text production actor gate passed | production actor gate is passed | benchmark phase may claim
+    text performance superiority | measured speed comparison | c++/rust parity | c++ and rust parity
+    text rust/c++ parity | prod_ready_proven | prod_ready
+
+words actor claims
+    text full production actor runtime | full production actor-runtime | production actor runtime
+    text production actor-runtime | actor runtime production ready
+    text actor runtime is production ready | actor production gate passed
+    text actor production gate is passed | production actor gate passed
+    text production actor gate is passed | full erlang/otp actor runtime | erlang/otp actor runtime
+    text windows distributed actor runtime | macos distributed actor runtime
+    text non-linux distributed actor runtime support | non-linux distributed actor runtime target
+    text non-linux distributed actor targets | distributed zero-copy | distributed zero copy
+    text cluster membership | reconnect/retry production | formal race proof | prod_ready_proven
+
+words ram denials
+    text {denials} | no zero heap | no zero-copy | no all-target
+
+words ram claims
+    text {broad claims} | zero heap for all programs | zero-heap for all programs
+    text zero copy for all programs | zero-copy for all programs | heap-free for all programs
+    text copy-free for all programs | all-target ram parity | all target ram parity
+    text ram parity across all targets | full formal proof | proof complete | proof-complete
+    text prod_ready_proven
+
+section scope decisions, canonical paths and registries agree
+
+document docs/release/v1_0/v1_0_scope_decisions.md
+    exact # Tetra v1.0.0 Scope Decisions
+    exact Status: DECIDED
+    exact Decision: A0
+    exact Decision scope: full v1
+    exact Decision authority:
+    exact Production baseline: linux-x64
+    exact Surface headless oracle: release evidence target
+    exact Surface linux-x64 real-window: production target
+    exact Surface wasm32-web browser-canvas: production target
+    exact Surface macOS: unsupported
+    exact Surface Windows: unsupported
+    exact Surface wasm32-wasi UI: unsupported
+    exact Compiler macos-x64: build-only
+    exact Compiler windows-x64: build-only
+    exact Compiler wasm32-wasi: runner
+    exact Compiler wasm32-web: runner
+    exact Compiler linux-x86: build-only
+    exact Compiler linux-x32: build-only
+    exact Linux-x64 native Actor platform: mandatory
+    exact Actor final report count: 16
+    exact Eco distributed network: post-v1
+    exact Historical flow scope: adopt
+    exact Historical root scope duplicate: supersede
+    exact Historical distributed Eco claim: post-v1
+    exact Owner: architecture council under the delegated authority above
+    exact Reviewer: `/root/p13_docs_manifest_scope` and `/root/p15_feasibility`
+    exact Decision date: 2026-07-14
+    lacks Approval scope:
+    lacks Approval semantics:
+    lacks Approval date:
+    never human approved | status: approved | : unknown
+
+record docs/schemas/release/v1-scope.v1.json
+    value schema https://tetra-lang.org/schemas/release/v1-scope.schema.json
+    value authority/status DECIDED
+    value authority/kind typed_decision
+    value authority/source docs/release/v1_0/v1_0_scope_decisions.md
+    value schema_version 1
+    value decision_id A0
+    filled nonclaims
+    value row_count 28
+    filled rows/*/owner
+    filled rows/*/gates
+    filled rows/*/artifacts
+    among rows/*/source_path docs/spec/flow/v1_scope.md
+    stands rows/*/source_anchor docs/spec/flow/v1_scope.md
+    columns rows/* ordinal row_id requirement area target_tier
+    row 1 flow-syntax required language all-v1-targets
+    row 2 parser-diagnostics required language all-v1-targets
+    row 3 callable-level0 required_constrained language all-v1-targets
+    row 4 callable-level1 experimental language registry-scoped
+    row 5 callable-level2 planned language registry-scoped
+    row 6 capsule-metadata required_constrained language all-v1-targets
+    row 7 generic-functions required_constrained language all-v1-targets
+    row 8 protocol-conformance required_constrained language all-v1-targets
+    row 9 core-type-contracts required_constrained language all-v1-targets
+    row 10 ownership-markers required_constrained language all-v1-targets
+    row 11 resource-lifetime required_constrained language all-v1-targets
+    row 12 actor-task-transfer required_constrained language linux-x64-production
+    row 13 lifetime-ssa current language registry-scoped
+    row 14 safety-checks required language all-v1-targets
+    row 15 effects-capabilities required language all-v1-targets
+    row 16 privacy-consent-budget required_constrained language all-v1-targets
+    row 17 async-functions required_constrained runtime all-v1-targets
+    row 18 task-runtime required_constrained runtime registry-scoped
+    row 19 actors-runtime required_constrained runtime registry-scoped
+    row 20 native-actor-platform required runtime linux-x64-production
+    row 21 runtime-abi required runtime all-v1-targets
+    row 22 ui-metadata required_constrained runtime registry-scoped
+    row 23 cli-commands required tooling all-v1-targets
+    row 24 formatter required tooling all-v1-targets
+    row 25 docs-manifest required tooling all-v1-targets
+    row 26 json-reports required tooling all-v1-targets
+    row 27 lsp required tooling all-v1-targets
+    row 28 eco-local required tooling registry-scoped
+
+record docs/schemas/release/canonical-paths.v1.json
+    value schema https://tetra-lang.org/schemas/release/canonical-paths.schema.json
+    value authority/status DECIDED
+    value authority/kind typed_decision
+    value authority/source docs/release/v1_0/v1_0_scope_decisions.md
+    value schema_version 1
+    value decision_id A0
+    filled nonclaims
+    value row_count 14
+    files rows/*/canonical_path
+    unique rows/*/canonical_path
+    unique rows/*/superseded_paths/*
+    apart rows/*/superseded_paths/* docs/generated/manifest.json
+    columns rows/* ordinal concept_id kind canonical_path
+    row 1 v1-scope markdown docs/spec/flow/v1_scope.md
+    row 2 current-supported-surface markdown docs/spec/core/current_supported_surface.md
+    row 3 v1-release-checklist markdown docs/checklists/v1_0_release_gate.md
+    row 4 artifact-policy markdown docs/release/policy/artifact_policy.md
+    row 5 rc-policy markdown docs/release/policy/rc_process.md
+    row 6 post-v1-promotion markdown docs/release/policy/post_v1_promotion_checklist.md
+    row 7 release-cut-guide markdown docs/release/v1_0/v1_0_release_cut_guide.md
+    row 8 release-handoff markdown docs/release/v1_0/v1_0_final_handoff.md
+    row 9 pre-rc-release-notes markdown docs/release-notes/drafts/v1_0_draft.md
+    row 10 final-release-notes markdown docs/release-notes/v1_0.md
+    row 11 actor-capability-truth json docs/contracts/actors/actor-capability-manifest.v1.json
+    row 12 architecture-truth markdown docs/architecture/execution_kernel_v1.md
+    row 13 security-review markdown docs/audits/security/security-review.md
+    row 14 threat-model markdown docs/audits/security/threat-model.md
+
+record docs/contracts/actors/actor-capability-manifest.v1.json
+    value release_target/primary linux-x64
+    value release_target/full_production_targets/* linux-x64
+    count required_v1_capabilities/* 14
+    stands required_v1_capabilities/* docs/release/v1_0/v1_0_scope_decisions.md
+    count required_final_reports/* 16
+    stands required_final_reports/* docs/release/v1_0/v1_0_scope_decisions.md
+
+section the manifest names documented targets, symbols, builtins and features
+
+record docs/generated/manifest.json
+    known targets/*/triple targets --format=json
+    stands runtime_abi/actors_supported_targets/* docs/spec/runtime/actors.md
+    stands runtime_abi/actors_required_symbols/* docs/spec/runtime/runtime_abi.md
+    stands runtime_abi/time_required_symbols/* docs/spec/runtime/runtime_abi.md
+    stands runtime_abi/surface_required_symbols/* docs/spec/runtime/runtime_abi.md
+    stands runtime_abi/actors_program_glue_symbols/* docs/spec/runtime/runtime_abi.md
+    stands builtins/*[unsafe_policy=always|conditional]/name docs/spec/runtime/unsafe.md
+    unique features/*/id
+    filled features/*/id
+    filled features/*/name
+    filled features/*/scope
+    filled features/*/stability
+    filled features/*/docs
+    filled features/*[status=current]/since
+    among features/*/status {feature states}
+    files features/*/docs/*
+    item features/*[id=cli.core][status=current]
+    item features/*[id=language.flow][status=current]
+    item features/*[id=language.generics-mvp][status=current]
+    holds statically monomorphized
+    holds no runtime generic values or dynamic dispatch
+    holds generic structs
+    holds future/post-v1
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/flow/flow_syntax_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=language.protocol-conformance-mvp][status=current]
+    holds checked statically
+    holds generic requirement signature shape
+    holds no witness tables
+    holds dynamic dispatch remain post-v1
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/flow/flow_syntax_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=language.callable-mvp][status=current]
+    item features/*[id=language.callable-level1][status=current]
+    item features/*[id=targets.wasm-artifact-preflight][status=current]
+    item features/*[id=stdlib.experimental-mirrors][status=current]
+    item features/*[id=language.enum-payload-match][status=current]
+    holds positional enum payload constructors
+    holds match/catch/if-let
+    holds exhaustive unguarded enum match/catch
+    holds nested destructuring patterns
+    holds guard expansion remain future/post-v1
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/flow/flow_syntax_v1.md
+    holds docs/spec/flow/v0_3_scope.md
+    item features/*[id=language.protocol-bound-generics-static][status=current]
+    holds validated statically during monomorphization
+    holds same-module and cross-module impl conformance
+    holds visibility diagnostics
+    holds calling protocol requirements through generic bounds
+    holds specializes to a concrete call
+    holds static calls do not use witness tables or dynamic dispatch
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/flow/v0_3_scope.md
+    holds docs/spec/flow/flow_syntax_v1.md
+    item features/*[id=language.ownership-markers-mvp][status=current]
+    holds conservative borrow/inout/consume marker checks
+    holds use-after-consume
+    holds borrow escape diagnostics
+    holds not a full SSA lifetime solver
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/runtime/ownership_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=language.resource-lifetime-mvp][status=current]
+    holds conservative resource finalization checks
+    holds task handles
+    holds island handles
+    holds double-use
+    holds ambiguous provenance
+    holds not a full SSA lifetime solver
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/runtime/ownership_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=actors.task-transfer-safety][status=current]
+    holds conservative actor/task ownership transfer checks
+    holds worker entrypoints
+    holds use-after-transfer diagnostics
+    holds conservative local MVP
+    holds distributed actors
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/runtime/ownership_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=language.lifetime-ssa][status=current]
+    holds production SSA-like local lifetime join analysis
+    holds ownership consume state
+    holds resource finalization state
+    holds maybe-consumed diagnostics
+    holds richer interprocedural lifetime proofs
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/runtime/ownership_v1.md
+    holds docs/spec/flow/v1_scope.md
+    item features/*[id=safety.production-core][status=current]
+    holds production local safety model
+    holds Memory Production Core v1
+    holds validate-island-proof
+    holds --islands-debug sanitizer smoke
+    holds island-proof-fuzz-summary
+    holds leak/resource finalization evidence
+    holds integrated Memory/Islands/Surface release gate
+    holds memory-islands-surface-production-manifest.json
+    holds artifact-hashes.json
+    holds no Memory 100% claim
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/runtime/ownership_v1.md
+    holds docs/spec/runtime/effects_capabilities_privacy_v1.md
+    holds docs/spec/runtime/unsafe.md
+    holds docs/spec/memory/memory_report_schema_v1.md
+    holds docs/spec/memory/islands.md
+    holds docs/design/memory/memory_production_core_v1.md
+    holds docs/design/memory/memory_cost_model.md
+    holds docs/audits/memory/islands/memory-fuzz-oracle-v1.md
+    holds docs/audits/memory/production/memory-production-core-v1-final.md
+    holds docs/audits/memory/production/memory-production-core-v1-artifact-map.md
+    holds docs/audits/memory/production/memory-production-core-v1-nonclaims.md
+    holds docs/release/surface/memory_islands_surface_scope.md
+    item features/*[id=language.callable-level2][status=current]
+    item features/*[id=ui.metadata-v1][status=current]
+    item features/*[id=wasm.runtime-execution][status=current]
+    item features/*[id=actors.distributed-runtime][status=current]
+    holds tetra.actor.production_foundation.v1
+    holds actor-runtime-foundation-linux-x64-gate.sh
+    holds non-Linux distributed
+    holds distributed zero-copy
+    holds cluster membership
+    holds reconnect/retry production
+    holds formal race proof
+    holds docs/design/actor_region_transfer.md
+    holds docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md
+    holds docs/checklists/actors_linux_smoke.md
+    holds docs/checklists/actors_platform_smoke.md
+    item features/*[id=ui.native-runtime][status=current]
+    holds production Linux-x64 native UI runtime path
+    holds native runtime widget instances
+    holds click/activate events
+    holds state and widget updates
+    holds tetra.ui.native-runtime.v1 smoke evidence
+    holds metadata-only
+    holds web-only
+    holds native-shell sidecar-only
+    holds macOS/Windows
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/ui/ui_v1.md
+    holds docs/user/surface/wasm_ui_guide.md
+    item features/*[id=ui.platform-runtime][status=experimental]
+    holds tetra.ui.platform-runtime.v1
+    holds full-platform UI runtime promotion gate
+    holds real Windows/macOS target-host reports
+    holds not production until
+    holds metadata-only
+    holds runtime-less
+    holds startup_failure
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/ui/ui_v1.md
+    holds docs/user/surface/wasm_ui_guide.md
+    item features/*[id=language.full-v1-guarantees][status=planned]
+    item features/*[id=eco.distributed-network][status=post-v1]
+    item features/*[id=language.full-first-class-callables][status=current]
+    item features/*[id=ui.surface-block-system][status=experimental]
+    holds Block-first
+    holds core Surface primitive
+    holds recipes/compatibility
+    holds tetra.surface.block-system.gate.v1
+    holds block_system.memory_budget
+    holds reports/surface-block/p18-budget
+    holds same-commit target evidence
+    holds not production support
+    holds no production Block claim
+    holds docs/spec/core/current_supported_surface.md
+    holds docs/spec/surface/surface_v1.md
+    holds docs/user/surface/surface_guide.md
+    holds docs/user/reference/examples_index.md
+    holds docs/release/surface/surface_v1_release_contract.md
+    holds docs/release/surface/surface_v1_release_notes.md
+    holds docs/release/surface/surface_v1_release_audit.md
+    item features/*[id=compiler.ram-contracts][status=current]
+    holds RAM Contract Compiler report evidence
+    holds tetra.ram-contract-report.v1
+    holds tetra.memory-grade-report.v1
+    holds tetra.proof-store-summary.v1
+    holds tetra.validation-pipeline-coverage.v1
+    holds heap-blockers.json
+    holds copy-blockers.json
+    holds ram-contract-fuzz-oracle.json
+    holds --emit-ram-contract-report
+    holds --fail-if-heap
+    holds --fail-if-copy
+    holds --fail-if-unbounded
+    holds --memory-budget
+    holds --ram-contract
+    holds TETRA4100
+    holds validate-ram-contract-release
+    holds ram-contract-linux-x64-smoke.sh
+    holds no zero heap for all programs claim
+    holds no zero-copy for all programs claim
+    holds no full formal proof claim
+    holds no all-target RAM parity claim
+    holds docs/design/ram_contract_compiler.md
+    holds docs/spec/memory/ram_contract_report_schema.md
+    holds docs/user/platform/ram_contracts.md
+    holds docs/audits/memory/ram-raw/ram-contract-compiler-readiness.md
+    holds docs/audits/memory/ram-raw/ram-contract-compiler-handoff.md
+
+section release documents make no claim without evidence
+
+document README.md
+    with docs/release/v1_0/v1_0_scope_decisions.md
+    with docs/spec/core/current_supported_surface.md
+    with docs/spec/memory/islands.md
+    with docs/spec/surface/surface_v1.md
+    with docs/spec/flow/v0_2_scope.md
+    with docs/spec/policy/v1_feature_status.md
+    with docs/spec/flow/v1_scope.md
+    with docs/user/platform/async_actors_guide.md
+    with docs/user/platform/eco_package_guide.md
+    with docs/user/reference/examples_index.md
+    with docs/user/start/getting_started.md
+    with docs/user/start/language_tour.md
+    with docs/user/platform/ownership_effects_guide.md
+    with docs/user/platform/standard_library_guide.md
+    with docs/user/surface/surface_guide.md
+    with docs/user/start/troubleshooting.md
+    with docs/user/surface/wasm_ui_guide.md
+    with docs/release/surface/memory_islands_surface_scope.md
+    never {broad claims} unless {denials}
+    never {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    never current & v0.3.0
+    never current & v0.6
+    never v0.1.2
+    never ready for v1.0
+
+document docs/spec/core/current_supported_surface.md
+    with docs/spec/surface/surface_v1.md
+    with docs/release/surface/surface_v1_release_contract.md
+    with docs/release/surface/surface_v1_release_notes.md
+    with docs/release/surface/surface_v1_release_audit.md
+    with docs/user/reference/examples_index.md
+    with docs/user/surface/surface_guide.md
+    with docs/user/surface/surface_cookbook.md
+    with docs/user/surface/surface_morph_recipe_cookbook.md
+    lacks /tmp/
+    exact bash scripts/release/surface/release-gate.sh
+    has unsupported
+    has macos
+    has windows
+    has wasm32-wasi
+    never macos surface | windows surface & {promotion} unless {surface limits}
+    never wasm32-wasi & surface & {promotion} unless {surface denials}
+    never cross-platform & surface & {promotion} unless {surface denials}
+    never gpu & {promotion} unless {surface denials}
+    never native widget* | platform widget* & {promotion} unless {surface denials}
+    never rich text & {promotion} unless {surface denials}
+    never screen-reader* | screen reader* | at-spi & {promotion} unless {surface denials}
+    never dom ui | html ui & {promotion} unless {surface denials}
+    never react & {promotion} unless {surface denials}
+    never metadata-only & production accessibility unless {surface limits}
+    never dom ui & surface model unless {surface limits}
+    never core primitive | core surface primitive & {widgets} unless {block only}
+    never user js | user javascript & allowed | may use | can use
+    never final current claim
+
+document docs/spec/core/current_supported_surface.md
+    with docs/spec/surface/surface_v1.md
+    with docs/release/surface/surface_v1_release_contract.md
+    with docs/release/surface/surface_v1_release_notes.md
+    with docs/release/surface/surface_v1_release_audit.md
+    with docs/user/reference/examples_index.md
+    with docs/user/surface/surface_guide.md
+    with docs/user/surface/surface_cookbook.md
+    each PROD_STABLE_SCOPED
+    each BETA_TARGET_HOST
+    each EXPERIMENTAL
+    each UNSUPPORTED
+    each NONCLAIM
+    each bash scripts/release/surface/product-gate.sh
+
+document README.md
+    with docs/spec/core/current_supported_surface.md
+    with docs/spec/memory/islands.md
+    with docs/release/surface/memory_islands_surface_scope.md
+    never {platform claims} unless {denials}
+    has memory/islands/surface scoped release truth
+    has memory-islands-surface-production-gate.sh
+    has validate-memory-islands-surface-production
+    has validate-island-proof
+    has --islands-debug
+    has islands-debug-smoke.json
+    has island-proof-verifier.json
+    has island-proof-fuzz-summary.json
+    has memory-islands-surface-production-manifest.json
+    has artifact-hashes.json
+    has leak/resource finalization evidence
+    has surface-v1-linux-web
+    has no memory 100% claim
+    has no arbitrary unsafe external pointer safety
+    has no full formal proof
+    has no full target parity
+    has no all-target surface claim
+    has no production object memory claim
+    has no production persistent memory claim
+    has not a clean release-candidate checkout claim
+
+document docs/audits/memory/islands/memory-islands-surface-final-production-readiness.md
+    never {audit claims} unless {denials}
+    has memory/islands/surface final production readiness audit
+    has git head:
+    has dirty working tree
+    has memory verdict: `prod_stable_scoped`
+    has islands verdict: `prod_stable_scoped`
+    has surface verdict: `prod_stable_scoped`
+    has integrated verdict: `prod_stable_scoped`
+    has go test -buildvcs=false ./tools/internal/repocmd/verify-docs -run
+    has 'final|production|audit|overclaim' -count=1
+    has git diff --check
+    has git status --short
+    has go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has reports/mis-ideal/p13/integrated
+    has reports/mis-ideal/p15/docs-manifest-overclaim.md
+    has changed files
+    has .github/workflows/ci.yml
+    has docs/generated/manifest.json
+    has docs/release/surface/memory_islands_surface_scope.md
+    has scripts/release/post_v0_4/memory-islands-surface-production-gate.sh
+    has tools/internal/repocmd/validate-island-proof
+    has tools/internal/repocmd/validate-memory-islands-surface-production
+    has residual risks
+    has remote github actions
+    has tools/internal/repocmd/dump-project
+    has tools/validators/postv04prod
+    has no memory 100% claim
+    has no arbitrary unsafe external pointer safety
+    has no full formal proof
+    has no full target parity
+    has no all-target surface claim
+    hex 40
+    hex 64
+
+document docs/audits/memory/islands/memory-islands-final-production-readiness.md
+    never {audit claims} unless {denials}
+    has memory/islands final production readiness audit
+    has git head:
+    has working tree:
+    has dirty working tree
+    has memory verdict: `prod_stable_scoped`
+    has islands verdict: `prod_stable_scoped`
+    has integrated gate verdict: `prod_stable_scoped`
+    has memory/islands scope:
+    has integrated gate scope:
+    has ## command log
+    has git status --short
+    has git rev-parse head
+    has go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1
+    has go test -race -buildvcs=false ./compiler/runtime/islandkernel ./compiler/ir/memoryfacts
+    has ./compiler/ir/memoryfacts_test ./compiler/sema/semantics ./compiler/ir/plir
+    has ./compiler/ir/validation ./cli/internal/actornet -count=1
+    has memory-production-linux-x64-smoke.sh --report-dir
+    has reports/memory-islands-ideal/final/memory-production
+    has memory-islands-surface-production-gate.sh --report-dir
+    has reports/memory-islands-ideal/final/integrated
+    has go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+    has go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has git diff --check
+    has ## artifact log
+    has reports/memory-islands-ideal/final/memory-production
+    has reports/memory-islands-ideal/final/integrated
+    has reports/memory-islands-ideal/final/artifact-sha256.txt
+    has ## artifact hashes
+    has ## residual risks
+    has remote github actions
+    has ## nonclaims
+    has no memory 100% claim
+    has no arbitrary unsafe external pointer safety
+    has no full formal proof
+    has no full target parity
+    has no production actor runtime
+    has no official benchmark result
+    has not a clean release-candidate checkout claim
+    hex 40
+    hex 64
+
+document docs/audits/memory/islands/memory-islands-final-production-handoff.md
+    never {handoff claims} unless {denials}
+    has memory/islands final production audit and actor handoff
+    has final verdict: `prod_stable_scoped`
+    has memory/islands baseline:
+    has docs/audits/memory/islands/memory-islands-final-production-readiness.md
+    has reports/memory-islands-ideal/final/artifact-sha256.txt
+    has actor handoff readiness:
+    has actor phase may start
+    has separate actor runtime production foundation plan
+    has actor runtime production status:
+    has not started in this plan
+    has actor phase preconditions:
+    has production actor gate must prove
+    has scheduler
+    has mailbox backpressure
+    has message exhaustion/reclamation
+    has race-safety
+    has cross-target distributed runtime gates
+    has structured concurrency
+    has fake-evidence rejection
+    has docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md
+    has memisl-p10
+    has memory-boundary handoff evidence
+    has benchmark preconditions:
+    has tier 0/tier 1
+    has measured evidence
+    has no official benchmark result
+    has no performance superiority
+    has no c++/rust parity
+    has no measured speed comparison
+    has nonclaims:
+    has no production actor runtime
+    has no actor production gate passed
+    has no `prod_ready_proven` claim
+
+document docs/spec/runtime/actors.md
+    with docs/user/platform/async_actors_guide.md
+    with docs/design/actor_region_transfer.md
+    with docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md
+    with docs/audits/runtime/actors/actor-runtime-production-foundation-final.md
+    with docs/checklists/actors_linux_smoke.md
+    with docs/checklists/actors_platform_smoke.md
+    never {actor claims} unless {actor denials}
+    has Actor runtime foundation scoped release truth
+    has tetra.actor.production_foundation.v1
+    has scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh
+    has .github/workflows/ci.yml
+    has .github/workflows/release-packages.yml
+    has reports/actor-runtime-foundation/final/actor-runtime-foundation-manifest.json
+    has reports/actor-runtime-foundation/final/artifact-hashes.json
+    has distributed-actors-linux-x64/distributed-actors-linux-x64.json
+    has parallel-production-linux-x64/parallel-production-linux-x64.json
+    has subordinate to current same-commit actor foundation gates
+    has no full Erlang/OTP actor runtime claim
+    has no cluster membership or reconnect/retry production claim
+    has no non-Linux distributed actor runtime support claim
+    has no distributed zero-copy pointer or region transfer claim
+    has no formal race proof claim
+    has no benchmark superiority, no C++/Rust parity, and no official benchmark claim
+    has Distributed Runtime Target Matrix
+    has Current evidence
+    has Promotion requirement
+    has Target: linux-x64 Distributed actor runtime status: current scoped
+    has Target: macos-x64 Distributed actor runtime status: unsupported / nonclaim
+    has Target: windows-x64 Distributed actor runtime status: unsupported / nonclaim
+    has Target: wasm32-wasi Distributed actor runtime status: unsupported / nonclaim
+    has Target: wasm32-web Distributed actor runtime status: unsupported / nonclaim
+
+document docs/backend/wasm_backend_plan.md
+    exact Status: current
+    exact Phase 0: Target contract
+    exact Phase 1: WASM IR emitter
+    exact Phase 2: WASI runner
+    exact Phase 3: Web runtime
+    exact Phase 4: v1.0 release gate
+    exact go run ./tools/cmd/repo validate-targets
+    exact bash scripts/release/gate.sh
+    exact wasmtime
+    exact browser automation
+    exact `wasm32-wasi`
+    exact ./tetra smoke --target wasm32-wasi --run=false
+    exact `wasm32-web`
+    exact ./tetra smoke --target wasm32-web --run=false
+
+section library documents describe the network, memory and RAM contracts
+
+document docs/spec/core/current_supported_surface.md
+    has TechEmpower-compatible web stack
+    has no production HTTP server, full HTTP header/body
+    has parser, full event-loop abstraction, io_uring path, per-core worker runtime
+    has `lib.core.net` now provides executable linux-x64 TCP socket
+    has open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close helpers
+    has `SO_REUSEPORT` and `TCP_NODELAY` helpers
+    has plus epoll
+    has create/add-read/add-read-write/mod-read/mod-read-write/delete/wait-one
+    has wait-one-into readiness flag helpers
+    has `SOCK_NONBLOCK`/`SOCK_CLOEXEC`
+    has `EPOLLIN`/`EPOLLOUT`/`EPOLLERR`/`EPOLLHUP` predicates
+    has `lib.core.http` now provides
+    has executable HTTP/1.1 String and byte-buffer
+    has request-line routing, byte-buffer request-head framing
+    has response byte-buffer helpers
+    has `lib.core.json` provides executable JSON
+    has Database clients and service frameworks are separate packages
+    has `lib.core.net` event-loop/socket-option expansion
+
+document lib/core/io/net.tetra
+    has Stable core Linux TCP networking helpers
+    has Runtime boundary: real linux-x64 TCP socket client/server helpers
+    has socket/bind/connect/listen/accept4/read/recv/write/send/epoll/fcntl/setsockopt/close
+    has syscalls
+    has event-loop abstractions
+    has outside this current surface
+
+document docs/spec/standard_library/stdlib.md
+    has `lib.core.net`
+    has `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice
+    has open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close
+    has `SO_REUSEPORT` and `TCP_NODELAY` helpers
+    has plus epoll
+    has create/add-read/add-read-write/mod-read/mod-read-write/delete/wait-one
+    has wait-one-into readiness flag helpers
+    has `SOCK_NONBLOCK`/`SOCK_CLOEXEC`
+    has `EPOLLIN`/`EPOLLOUT`/`EPOLLERR`/`EPOLLHUP` predicates
+    has Full event-loop abstractions
+    has `lib.core.networking` Runtime Boundary
+    has `lib.core.networking` remains endpoint policy only
+    has `lib.core.http`
+    has `lib.core.json`
+    has Database clients and service frameworks are separate packages
+    has HTTP/1.1 String and byte-buffer request-line routing, byte-buffer request-head framing, and
+    has response byte-buffer serialization helpers live in `lib.core.http`
+    has `func route_tech_empower_bytes(request: []u8, request_len: Int) -> Int`
+    has `func request_head_len_bytes(request: []u8, request_len: Int) -> Int`
+    has not an alias for sockets
+    has does not open sockets
+
+document docs/user/platform/standard_library_guide.md
+    has Linux TCP socket client/server I/O helpers
+    has `net.socket_tcp4(io_cap)`
+    has `net.connect_tcp4_loopback(fd, port, io_cap)`
+    has `net.read(fd, buffer, start, count, io_cap)`
+    has `net.recv(fd, buffer, start, count, io_cap)`
+    has `net.send(fd, buffer, start, count, io_cap)`
+    has `net.accept_nonblocking(fd, io_cap)`
+    has `net.set_reuseport(fd, io_cap)`
+    has `net.set_tcp_nodelay(fd, io_cap)`
+    has `net.epoll_ctl_add_read_write(epfd, fd, io_cap)`
+    has `net.epoll_ctl_mod_read(epfd, fd, io_cap)`
+    has `net.epoll_ctl_mod_read_write(epfd, fd, io_cap)`
+    has `net.epoll_ctl_delete(epfd, fd, io_cap)`
+    has `net.epoll_wait_one(epfd, timeout_ms, io_cap)`
+    has `net.epoll_wait_one_into(epfd, event, timeout_ms, io_cap)`
+    has `net.epoll_event_readable(flags)`
+    has `net.epoll_event_hung_up(flags)`
+    has `lib.core.net` is a stable linux-x64 TCP socket client/server I/O slice
+    has Networking Runtime Boundary
+    has `lib.core.networking` remains endpoint policy only
+    has `lib.core.net`
+    has `lib.core.http`
+    has `lib.core.json`
+    has Database clients and service frameworks are separate packages
+    has HTTP String and byte-buffer request-line routing, request-head framing, and response
+    has byte-buffer helpers
+    has `http.route_tech_empower_bytes(buffer, length)`
+    has `http.request_head_len_bytes(buffer, length)`
+    has TechEmpower-compatible web stack
+
+document lib/core/io/networking.tetra
+    has Runtime boundary: endpoint policy only
+    has does not perform socket, TCP, DNS, HTTP request, PostgreSQL, or database I/O
+    has Real socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close helpers
+    has SO_REUSEPORT/TCP_NODELAY helpers
+    has epoll add/mod/delete plus wait-one
+    has fd/readiness flag capture and predicates live in
+    has `lib.core.net`
+    has `lib.core.http`
+    has `lib.core.json`
+    has Database clients
+
+document docs/spec/runtime/runtime_abi.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Linux-x64 Memory Production ABI
+    has `core.alloc_bytes(size: i32) -> ptr`
+    has `core.cap_mem() -> cap.mem`
+    has `core.ptr_add(ptr, offset: i32, mem: cap.mem) -> ptr`
+    has `core.load_u8(ptr, mem: cap.mem) -> u8`
+    has `core.store_u8(ptr, value: u8, mem: cap.mem) -> u8`
+    has invalid allocation sizes
+    has allocator failure semantics
+    has runtime bounds diagnostics
+    has negative `core.ptr_add` offsets
+    has allocation-base `core.ptr_add` upper bounds
+    has allocation-base `core.store_i32` width bounds
+    has allocation-base `core.store_ptr` width bounds
+    has negative `memcpy_u8` and `memset_u8` lengths
+    has no cross-target memory production claim
+
+document docs/spec/runtime/ownership_v1.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Extension
+    has heap, slices, structs, closures
+    has borrow escape
+    has actor/task transfer
+    has conservative rejection
+    has `TETRA2101`
+    has `TETRA2102`
+
+document docs/spec/runtime/unsafe.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Contract Boundary
+    has `cap.mem` authorizes the raw operation
+    has does not prove pointer validity or bounds
+    has runtime bounds diagnostics
+    has negative `core.ptr_add` offsets
+    has allocation-base `core.ptr_add` upper bounds
+    has allocation-base `core.store_i32` width bounds
+    has allocation-base `core.store_ptr` width bounds
+    has `memcpy_u8`
+    has `memset_u8`
+    has negative `memcpy_u8` and `memset_u8` lengths
+    has invalid allocation sizes
+
+document docs/spec/runtime/capabilities.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Boundary
+    has `cap.mem` is permission, not provenance
+    has raw memory access
+    has runtime bounds diagnostics
+    has pointer validity
+
+document docs/spec/standard_library/stdlib.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has `lib.core.memory` Production Boundary
+    has `memcpy_u8`
+    has `memset_u8`
+    has does not allocate
+    has does not perform bounds checks
+    has Memory Production Core
+
+document docs/user/platform/standard_library_guide.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Writing Raw Memory Safely
+    has `cap.mem` is not ownership
+    has check sizes before calling
+    has Memory Production Core
+    has runtime bounds diagnostics
+    has negative `core.ptr_add` offsets
+    has `core.borrow_raw`
+    has `raw.Layout` validates positive byte and alignment values
+    has Provider-backed allocation, actual free, and recoverable owner-return execution remain
+    has closed until V1-023I
+    has negative `memcpy_u8` and `memset_u8` lengths
+
+document lib/core/memory/memory.tetra
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Core boundary
+    has `cap.mem` authorizes raw byte access
+    has caller owns pointer validity and bounds
+    has func memset_u8
+    has func memcpy_u8
+
+document docs/audits/memory/islands/memory-target-capability-matrix.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Target: linux-x64 Build: yes Lower: yes Run: yes Raw diagnostics: yes Region lowering:
+    has yes/partial Alignment semantics: yes Claim level: production/host_runtime
+    has Target: linux-x86 Build: yes Lower: yes Run: no/host-dependent Raw diagnostics: partial
+    has Region lowering: partial Alignment semantics: partial Claim level: build_lower_only
+    has Target: linux-x32 Build: yes Lower: yes Run: no/host-dependent Raw diagnostics: partial
+    has Region lowering: partial Alignment semantics: special Claim level: build_lower_only
+    has Target: macos-x64 Build: yes Lower: yes Run: host-required Raw diagnostics: host-required
+    has Region lowering: host-required Alignment semantics: host-required Claim level:
+    has build_lower_only unless run
+    has Target: windows-x64 Build: yes Lower: yes Run: host-required Raw diagnostics: host-required
+    has Region lowering: host-required Alignment semantics: host-required Claim level:
+    has build_lower_only unless run
+    has Target: wasm32-wasi Build: yes Lower: yes Run: runner-smoke if available Raw diagnostics:
+    has safe-only Region lowering: limited Alignment semantics: wasm rules Claim level:
+    has artifact/runtime tiered
+    has Target: wasm32-web Build: yes Lower: yes Run: browser-smoke if available Raw diagnostics:
+    has safe-only Region lowering: limited Alignment semantics: wasm rules Claim level:
+    has artifact/runtime tiered
+    has no cross-target memory production claim without target evidence
+
+document docs/design/memory/memory_cost_model.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Cost Model
+    has zero_cost_proven
+    has dynamic_check_required
+    has instrumentation_only
+    has unsupported_rejected
+    has conservative_fallback
+    has normal build does not run heavy validators at runtime
+    has report generation is optional and artifact-only
+    has unsafe_unknown may be checked, trapped, or conservative, but never optimized as trusted
+    has `cost_class`
+    has `normal_build_check`
+
+document docs/audits/memory/islands/memory-fuzz-oracle-v1.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Fuzz Oracle v1
+    has tetra.memory-fuzz.oracle.v1
+    has checker reject expected
+    has runtime trap expected
+    has compiled output equals interpreter/reference expected
+    has compiler crash is bug
+    has miscompile is bug
+    has unsafe_unknown optimized as safe is bug
+    has report validation failure is bug
+    has Tier 1 short CI smoke
+    has Tier 2 nightly fuzz
+    has Tier 3 release-blocking focused memory fuzz
+    has no safe metadata mutation
+    has no borrowed escape
+    has no unsafe_unknown -> safe_known
+    has no removed bounds check without proof id
+    has no stack/region storage if escape exists
+    has reports validate against MemoryFactGraph
+    has reports/memory-fuzz-short
+
+document docs/audits/memory/production/memory-production-core-v1-final.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Core v1 Final Audit
+    has MPC-0
+    has MPC-16
+    has implemented
+    has implemented_narrow
+    has validated
+    has conservative
+    has rejected
+    has future
+    has explicit_non_goal
+    has MemoryFactGraph
+    has reports are projections
+    has docs/audits/memory/production/memory-production-core-v1-artifact-map.md
+    has docs/audits/memory/production/memory-production-core-v1-nonclaims.md
+
+document docs/audits/memory/production/memory-production-core-v1-artifact-map.md
+    never {broad claims} | {memory products} unless {denials}
+    never {memory kinds} & {product words} unless {denials}
+    has Memory Production Core v1 Artifact Map
+    has reports/memory-production-core-v1/test-all-quick
+    has summary.json
+    has summary.md
+    has scripts/ci/test-all.sh --quick --keep-going
+    has reports/memory-fuzz-short/mpc15/memory-fuzz-oracle.json
+    has reports/memory-production-core-v1/mpc8/memory-production-linux-x64.json
+    has reports/memory-production-core-v1/mpc9/memory-production-linux-x64.json
+
+document docs/audits/memory/production/memory-production-core-v1-nonclaims.md
+    has Memory Production Core v1 Nonclaims
+    has perfect memory in all possible programs
+    has full Rust-like borrow checker parity
+    has full FFI lifetime system
+    has safety for arbitrary unsafe external pointers
+    has full derived-pointer provenance for every raw address
+    has full production actor runtime
+    has full target runtime parity
+    has production object memory
+    has production persistent memory
+    has fastest language
+    has official benchmark result
+
+document docs/architecture/memory_language_api_v1.md
+    exact pub opaque affine raw.Allocator
+    exact pub opaque move_only raw.Allocation
+    exact pub record raw.Layout
+    exact pub enum raw.FreeResult
+    exact core.memrt_allocator
+    exact core.allocate_raw
+    exact core.borrow_raw
+    exact core.free_raw
+    exact adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634
+    exact ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867
+    exact b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e
+
+document docs/architecture/memory_callabi_raw_bounds_successor_v1.md
+    exact Status: `DECIDED`
+    exact Predecessor hidden-call-ABI SHA-256
+    exact raw_bounds_identity|source_parameter_index_plus_flattened_value_slot
+    exact raw_bounds_order|canonical_parameter_then_value_slot_order_after_memory_binding_before_
+    exact a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064
+    exact no compatibility adapter
+
+document docs/user/platform/standard_library_guide.md
+    exact core.memrt_allocator
+    exact core.allocate_raw
+    exact core.borrow_raw
+    exact raw.Layout(bytes: 4, alignment: 4)
+    exact raw.Allocation
+    exact deterministic implicit CFG cleanup
+    lacks core.alloc_bytes
+    lacks core.__alloc_bytes_internal
+
+document docs/user/standard_library_guide.md
+    exact core.memrt_allocator
+    exact core.allocate_raw
+    exact core.borrow_raw
+    exact raw.Layout(bytes: 4, alignment: 4)
+    exact raw.Allocation
+    exact deterministic implicit CFG cleanup
+    lacks core.alloc_bytes
+    lacks core.__alloc_bytes_internal
+
+document lib/core/io/io.tetra
+    exact core.memrt_allocator
+    exact core.allocate_raw
+    exact core.borrow_raw
+    exact raw.Layout(bytes: 4, alignment: 4)
+    exact raw.Allocation
+    lacks core.alloc_bytes
+    lacks core.__alloc_bytes_internal
+
+document docs/design/ram_contract_compiler.md
+    never {ram claims} unless {ram denials}
+    lacks validate-ram-contract-release --report=
+    lacks validate-ram-contract-release --report reports/
+    has RAM Contract Compiler
+    has tetra.ram-contract-report.v1
+    has tetra.memory-grade-report.v1
+    has tetra.proof-store-summary.v1
+    has tetra.validation-pipeline-coverage.v1
+    has compiler-owned facts
+    has MemoryFactGraph
+    has AllocPlan
+    has ProofStore
+    has heap-blockers.json
+    has copy-blockers.json
+    has TETRA4100
+    has no zero heap for all programs claim
+
+document docs/spec/memory/ram_contract_report_schema.md
+    never {ram claims} unless {ram denials}
+    lacks validate-ram-contract-release --report=
+    lacks validate-ram-contract-release --report reports/
+    has RAM Contract Report Schema
+    has tetra.ram-contract-report.v1
+    has tetra.memory-grade-report.v1
+    has tetra.proof-store-summary.v1
+    has tetra.validation-pipeline-coverage.v1
+    has tetra.ram-blockers.v1
+    has ram-contract-fuzz-oracle.json
+    has validate-ram-contract-report
+    has validate-memory-grade-report
+    has validate-proof-store-summary
+    has validate-validation-pipeline-coverage
+    has validate-heap-blockers
+    has validate-copy-blockers
+    has validate-ram-contract-fuzz-oracle
+
+document docs/user/platform/ram_contracts.md
+    never {ram claims} unless {ram denials}
+    lacks validate-ram-contract-release --report=
+    lacks validate-ram-contract-release --report reports/
+    has Using RAM Contracts
+    has --emit-ram-contract-report
+    has --fail-if-heap
+    has --fail-if-copy
+    has --fail-if-unbounded
+    has --memory-budget
+    has --ram-contract
+    has TETRA4100
+    has validate-ram-contract-release
+    has no zero-copy for all programs claim
+
+document docs/audits/memory/ram-raw/ram-contract-compiler-readiness.md
+    never {ram claims} unless {ram denials}
+    lacks validate-ram-contract-release --report=
+    lacks validate-ram-contract-release --report reports/
+    has RAM Contract Compiler Readiness Audit
+    has Git head:
+    has Working tree:
+    has dirty working tree
+    has Verdict: `SCOPED_READY`
+    has scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh
+    has .github/workflows/ci.yml
+    has .github/workflows/release-packages.yml
+    has go test -buildvcs=false
+    has go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+    has git diff --check
+    has reports/ram-contract-release
+    has no full formal proof claim
+
+document docs/audits/memory/ram-raw/ram-contract-compiler-handoff.md
+    never {ram claims} unless {ram denials}
+    lacks validate-ram-contract-release --report=
+    lacks validate-ram-contract-release --report reports/
+    has RAM Contract Compiler Handoff
+    has Release gate:
+    has scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh
+    has CI job:
+    has ram-contract-release-readiness-linux
+    has Package workflow:
+    has ram-contract-linux-x64
+    has Required artifacts:
+    has ram-contract-report.json
+    has memory-grade-report.json
+    has proof-store-summary.json
+    has validation-pipeline-coverage.json
+    has heap-blockers.json
+    has copy-blockers.json
+    has ram-contract-fuzz-oracle.json
+    has no all-target RAM parity claim
+
+section the example index lists the required examples
+
+document docs/user/reference/examples_index.md
+    exact `examples/cli/smoke/basic/hello.tetra`
+    exact `examples/cli/flow/flow_hello.tetra`
+    exact `examples/cli/smoke/scalars/bool_smoke.tetra`
+    exact `examples/cli/smoke/control/for_range_smoke.tetra`
+    exact `examples/cli/smoke/control/for_collection_smoke.tetra`
+    exact `examples/cli/smoke/control/loop_control_smoke.tetra`
+    exact `examples/cli/smoke/scalars/const_smoke.tetra`
+    exact `examples/cli/smoke/scalars/const_bool_smoke.tetra`
+    exact `examples/cli/smoke/scalars/local_const_smoke.tetra`
+    exact `examples/cli/smoke/scalars/compound_assignment_smoke.tetra`
+    exact `examples/cli/smoke/types/enum_match_smoke.tetra`
+    exact `examples/cli/smoke/types/enum_exhaustive_match_smoke.tetra`
+    exact `examples/cli/smoke/types/optional_smoke.tetra`
+    exact `examples/cli/smoke/types/optional_match_smoke.tetra`
+    exact `examples/cli/smoke/errors/typed_errors_smoke.tetra`
+    exact `examples/cli/smoke/language/generic_smoke.tetra`
+    exact `examples/cli/smoke/language/generic_struct_smoke.tetra`
+    exact `examples/cli/smoke/language/protocol_impl_smoke.tetra`
+    exact `examples/cli/smoke/language/extension_smoke.tetra`
+    exact `examples/cli/memory/ownership/ownership_smoke.tetra`
+    exact `examples/actors/async/async_smoke.tetra`
+    exact `examples/actors/tasks/task_smoke.tetra`
+    exact `examples/actors/actors_pingpong.tetra`
+    exact `examples/cli/memory/islands/islands_hello.tetra`
+    exact `examples/cli/memory/islands/islands_i32.tetra`
+    exact `examples/cli/memory/islands/islands_overflow.tetra`
+    exact `examples/cli/memory/raw/cap_mem_smoke.tetra`
+    exact `examples/cli/memory/raw/mmio_smoke.tetra`
+    exact `examples/cli/memory/raw/memset_smoke.tetra`
+    exact `examples/apps/ui/ui_web_smoke.tetra`
+    exact `examples/apps/ui/ui_native_shell_smoke.tetra`
+    exact `examples/cli/projects/hello_t4/src/main.t4`
+    exact `examples/cli/projects/dogfood_wasi/src/main.tetra`
+    exact `examples/cli/projects/dogfood_web_ui/src/main.tetra`
+    exact `examples/cli/projects/dogfood_cli/src/main.tetra`
+    exact `examples/cli/projects/dogfood_actor_task/src/main.tetra`
+    exact `examples/cli/projects/eco_dogfood/src/main.tetra`
+    exact ### Basic language examples (`V020-0701..0705`)
+    exact ### Control-flow examples (`V020-0706..0710`)
+    exact ### Const and assignment examples (`V020-0711..0715`)
+    exact ### Enum/match examples (`V020-0716..0720`)
+    exact ### Optional/error examples (`V020-0721..0725`)
+    exact ### Generic/protocol/extension examples (`V020-0726..0730`)
+    exact ### Safety/runtime examples (`V020-0731..0735`)
+    exact ### Memory/capability examples (`V020-0736..0740`)
+    exact ### UI/WASM examples (`V020-0741..0745`)
+    exact ### Project dogfood examples (`V020-0746..0750`)
+    exact ## Epic 14 Verification Commands
+    exact ## Troubleshooting Notes (Epic 14)
+    has regression
+
+section library modules have comments, effects, examples and guide records
+library lib/core
+    with packages/tetra-surface/lib/core
+    guide docs/user/platform/standard_library_guide.md
+    mirrors lib/experimental
+    versioned surface_headless_host_v2 surface_headless_v2 surface_host_runtime_v2
+    versioned surface_host_v2 surface_inspector_v2 surface_presenter_v2
+    versioned surface_presenter_vulkan_v2 text_document_v1 text_history_v1 text_snapshot_v1
+    versioned task_payload_v1 typed_actor_v1 typed_send_v1
+
+section examples of the specifications compile
+code README.md
+code docs/spec

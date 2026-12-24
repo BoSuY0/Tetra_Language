@@ -166,6 +166,11 @@ Full and stabilization modes then save the CLI report of the same tests as
 `tetra-test-report.json` and check its structure. The independent ABI, atomic and fuzz
 suites still run through `test.sh`.
 
+The `docs verification` stage of these modes runs the
+[documentation check](../../tools/native_docs/README.md) in the test core. It replaced the Go
+command `verify-docs`, whose closed lists refuse new modules of the library. The Surface, actor and
+memory release gates still call that command, because the tests of the Go tree pin their text.
+
 The older verifier compares a run with the declarations that the frozen Go parser finds:
 
 ```sh
