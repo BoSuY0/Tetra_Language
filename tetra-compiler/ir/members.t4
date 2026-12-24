@@ -1042,6 +1042,27 @@ uses io:
         i += 1
     return id
 
+// The result of a call has no leases that name its slices. The release that
+// follows sees another name of such a slice, but not a window into it.
+func end_windows(id: Int, leased: Int, t: Int) -> Int
+uses io:
+    var i = sym.dependent(id, 0)
+    while i != 0:
+        if sym.view(65536 + i) != 0 && !leases.references(i, leased) && lent_part(i, id, t):
+            places.consume(i, 0, t)
+        i = sym.dependent(id, i)
+    return id
+
+// Whether this binding has a loan of the part of its owner at this token.
+func lent_part(slot: Int, id: Int, t: Int) -> Bool
+uses io:
+    var i = places.next_loan(slot, 0)
+    while i != 0:
+        if places.lent_by(places.loan_at(i), id, sym.token(id), t):
+            return true
+        i = places.next_loan(slot, i)
+    return false
+
 pub func drop(id: Int, t: Int) -> Bool
 uses io:
     if sym.ordinal(id) != 0:
@@ -1105,6 +1126,7 @@ uses io:
         return false
     leases.verify(t)
     staged_sources(id)
+    let leased = leases.value()
     leases.finalize(t, places.TRANSFER)
     // Record leases already invalidate their matching projections. An
     // erased environment also owns the views returned by its callback.
@@ -1117,6 +1139,8 @@ uses io:
         // This release happens now, so no matched payload can outlive it.
         mode = ir.RETIRE
         sym.revoke_views(id, t)
+    else:
+        end_windows(id, leased, t)
     emit(id, ty, offset, mode)
     retire_sources(id)
     ir.emit(ir.IMM, 0, 0)

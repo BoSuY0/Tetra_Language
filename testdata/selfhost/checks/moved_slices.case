@@ -574,3 +574,30 @@ $ tetra check main.t4
 . refuse collection element must be restored before moving collection
 ~ main.t4|var ready = 1|list[0] = "new".copy()
 . run
+= a window into the result of a call
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(7)
++     let w = v.a.window(0, 5)
++     drop(v)
++     let next = pair(9)
++     return w[0] as Int + next.a.len
+. refuse use after move: local 'w' has no disjoint-owner proof
+~ main.t4|drop(v)|drop(v.a)
+. refuse use after move: local 'w' has no disjoint-owner proof
+~ main.t4|drop(v.a)|drop(v.b)
+~ main.t4|next.a.len|next.a.len - 107
+. run
+. common
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let v = pair(7)
++     let w = v.a.window(0, 5)
++     defer:
++         print(w)
++     drop(v)
++     return 0
+. refuse deferred cleanup would use a moved value
