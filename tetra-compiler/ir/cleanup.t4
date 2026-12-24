@@ -135,7 +135,9 @@ uses io:
 func emit_one(index: Int) -> Int
 uses io:
     let base = ir.pc()
+    // The copy brings the guards and holes of its instructions.
     let charging = ir.charged(false)
+    let regional = ir.sites(false)
     var i = starts[index]
     while i < starts[index + 1]:
         let op = ops[i] as Int
@@ -148,6 +150,7 @@ uses io:
         ir.emit(op, arg, detail)
         i += 1
     ir.charged(charging)
+    ir.sites(regional)
     return ir.pc()
 
 pub func emit(mark0: Int) -> Int

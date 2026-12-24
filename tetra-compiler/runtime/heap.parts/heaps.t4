@@ -335,6 +335,10 @@ uses mem:
 // for the next thread. All other memory goes back to the system.
 pub func heap_leave() -> Int
 uses io, mem:
+    // A thread ends after its last region. The count can stay above zero after a pause
+    // that ended on another thread, and no block looks at it without a region.
+    if active_arena() != 0usize:
+        return fault(2011)
     for bin in 0..<45:
         if bin_of(bin) == bin:
             for kind in 0..<2:

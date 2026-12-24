@@ -6,6 +6,7 @@
 // ```
 module lib.core.string
 
+import lib.core.collections.storage as backing
 import lib.core.string.decimal_float as decimal_float
 import lib.core.string.utf8 as utf8
 
@@ -108,7 +109,7 @@ pub func valid_text(text: borrow String) -> Bool:
 
 pub func concat(left: borrow String, right: borrow String) -> TextResult
 uses alloc, mem:
-    if right.len > 2147483647 - left.len:
+    if right.len > 2147483647 - left.len || !backing.arena_fits(left.len + right.len, 1):
         return invalid_text(TOO_LONG)
     if !valid_text(left) || !valid_text(right):
         return invalid_text(INVALID_UTF8)
@@ -383,7 +384,7 @@ uses alloc, mem:
     if invalid_utf8_at(replacement) >= 0:
         return invalid_text(INVALID_UTF8)
     let size = replaced_size(input, pattern, replacement.len)
-    if size > 2147483647i64:
+    if size > 2147483647i64 || !backing.arena_fits(size as Int, 1):
         return invalid_text(TOO_LONG)
     let changed = replace_valid(input, pattern, replacement, size as Int)
     return TextResult(value: changed, status: 0)

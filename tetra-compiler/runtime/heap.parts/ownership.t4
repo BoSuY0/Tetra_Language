@@ -48,7 +48,7 @@ uses io, mem:
        has(state_of(at), EXPORTED) || state_of(at) & SHARES != 0usize ||
        object_epoch >= 0xffffffffu64 as usize:
         return 0usize
-    let meta = owned(96usize)
+    let meta = reserve(96usize, 0usize)
     if meta == 0usize:
         return 0usize
     let row = meta + 16usize

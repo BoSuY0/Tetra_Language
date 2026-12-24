@@ -78,6 +78,7 @@ var required: [512]Int
 var heap_unit: Int
 var process_heap: Bool
 var thread_heaps: Bool
+var regional_heap: Bool
 var counter_unit: Int
 var buffer_pool: Int
 var fault_unit: Int
@@ -205,12 +206,14 @@ pub func late_modules() -> Int:
         mask |= 8
     if thread_heaps:
         mask |= 16
+    if regional_heap:
+        mask |= 32
     return mask
 
 pub func revalidate(mask: Int) -> Int
 uses io:
     if mask & 1 != 0:
-        allocator(mask & 2 != 0, mask & 16 != 0)
+        allocator(mask & 2 != 0, mask & 16 != 0, mask & 32 != 0)
     if mask & 4 != 0:
         faults(mask & 8 != 0)
     return 0
@@ -1681,9 +1684,9 @@ uses io:
         var reactor_part = 0
         var wait_part = 0
         if process:
-            more = 16
+            more = 17
         else if blocks:
-            more = 3
+            more = 4
         else if handler:
             more = 1
         else if unit == actors:
@@ -1706,14 +1709,21 @@ uses io:
             editor.codec(false)
         while more > 0:
             var source: Int = 0
-            if blocks && more == 1:
-                let units_pin = "1c0baa6af1f71e600fc679805773e13c85e7918fd15e00d841796f137c87f4c5"
+            let last_block = blocks && (more == 17 || more == 4 && !process)
+            if last_block && regional_heap:
+                let arena_pin = "14d21dbf0f15bf7c104cb22f903003a264866607683b2aec90f74f7888aa375a"
+                source = host.verified("tetra-compiler/runtime/heap.parts/arena.t4", arena_pin)
+            else if last_block:
+                let plain_pin = "460a0fc6ea5eaf2b3dac4b897aea394162ba4c31d89d6d5147101c059f6bff2d"
+                source = host.verified("tetra-compiler/runtime/heap.parts/plain.t4", plain_pin)
+            else if blocks && more == 1:
+                let units_pin = "5b05fa9936de27116ca31b1134d6e4b73671b7d70dd0d1e982b6b773fb795c6a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "c918a9bd188f69986d01b9618b4c144300239f2260c1ab16f62cdff99fc71f09"
+                let rows_pin = "f49c43dc0b7b8f1cf2814d3157fb868555cb3d12000fe57e593ed06961423360"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
-                let each_pin = "dacaae2de89a33c77ddd68207e1bc58244edaecf4d93a3718866984896d1ab5b"
+                let each_pin = "8c1fdb02b1db9cf79f14c307932650386cb46ca4c8fb0ab8b0d11dee092efdba"
                 source = host.verified("tetra-compiler/runtime/heap.parts/heaps.t4", each_pin)
             else if blocks && more == 3:
                 let lone_pin = "d6d01baa24a89c04027200824d69895bce3cdf8214bd021f71e63ead06a48ef6"
@@ -1722,7 +1732,7 @@ uses io:
                 let sums_pin = "83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/ledger.t4", sums_pin)
             else if process && more == 4:
-                let v2_pin = "ecdffe80e9920c42bbbdfb0b5b5aef494632ed06b045cb2f83fdc57f17093cbb"
+                let v2_pin = "d5d0c15b5fb8cc02c0b40526aa94b80bcc257516fbb17fe59760c32d99956b25"
                 source = host.verified("tetra-compiler/runtime/heap.parts/process.t4", v2_pin)
             else if process && more == 5:
                 let tls_pin = "43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90"
@@ -1741,7 +1751,7 @@ uses io:
                 let memrt_part = "tetra-compiler/runtime/heap.parts/domains.t4"
                 source = host.verified(memrt_part, memrt_pin)
             else if process && more == 9:
-                let ext_pin = "5f762fd468893bd633ee2e7365ba7f2bee3668d16821b980113750e6f2633f33"
+                let ext_pin = "a753f958b278e60149e796fede6f30f2949382e3b46567e43385d7cf05090a8d"
                 let ext_part = "tetra-compiler/runtime/heap.parts/ownership.t4"
                 source = host.verified(ext_part, ext_pin)
             else if process && more == 10:
@@ -1869,16 +1879,17 @@ uses io:
 
 // Resolve this compiler-owned leaf only after checking the application. The
 // heap module has no imports, no global initializer and no dynamic allocations.
-pub func allocator(process: Bool, several: Bool) -> Int
+pub func allocator(process: Bool, several: Bool, regional: Bool) -> Int
 uses io:
     sym.enter(0)
     process_heap = process
     thread_heaps = several
+    regional_heap = regional
     unit = total
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "686c9e3ca5f96fbf91cab553fabbafebe0e5522a8ec8ef708b05032195bfd542"
+    let heap_pin = "cc9f9d2739e963b5c182024ebb9a38de74c4526209b2848e074653274d89a883"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

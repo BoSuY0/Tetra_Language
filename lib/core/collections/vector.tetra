@@ -203,6 +203,8 @@ uses alloc, mem:
         return false
     if heap.len == heap.items.len:
         let size = storage.capacity_for(heap.items.len, heap.len + 1, MAX_CAPACITY)
+        if !storage.arena_fits(size, storage.element_bytes<T>()):
+            return false
         heap_grow<T>(heap, size)
     heap.items[heap.len] = value
     order.sift_up<T>(heap.items, heap.len, heap.less)

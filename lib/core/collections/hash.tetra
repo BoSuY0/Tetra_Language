@@ -199,6 +199,8 @@ uses alloc, mem:
         return false
     if size == current:
         return true
+    if !storage.arena_fits(size, STRIDE * 4):
+        return false
     return grow<K, V>(map, size)
 
 pub func insert<K, V>(map: inout HashMap<K, V>, key: K, value: V) -> Bool

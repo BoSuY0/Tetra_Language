@@ -403,7 +403,8 @@ uses mem:
     let span = item & ~WHOLE
     if item & WHOLE != WHOLE:
         return word(span, SLOT)
-    if word(span, BIN) == 45usize:
+    // A large block, or a chunk of an arena.
+    if word(span, BIN) >= 45usize:
         return word(span, EXTENT)
     return (word(span, CARVED) * word(span, SLOT) + PAGE - 1usize) & ~(PAGE - 1usize)
 
@@ -439,7 +440,7 @@ uses io, mem:
     let span = item & ~WHOLE
     let index = item & WHOLE
     if index == WHOLE:
-        if visiting && !paged(word(span, BIN) as Int):
+        if visiting && (!paged(word(span, BIN) as Int) || arena_span(span)):
             return hollow(span)
         return close_span(span)
     let size = word(span, SLOT)

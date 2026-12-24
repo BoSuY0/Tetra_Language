@@ -23,6 +23,12 @@ var exposed: Bool
 var cache_lines: Bool
 var serial: Bool
 var local_heaps: Bool
+var arena_used: Bool
+var lasting: Bool
+
+pub func outlasting() -> Bool:
+    return lasting
+var arena_ids: [4]Int
 var validate_id: Int
 var locate_id: Int
 var grow_id: Int
@@ -188,10 +194,32 @@ pub func cancel_heap() -> Int:
 pub func rest_heap() -> Int:
     return rest_id
 
+// The program has the statement `arena` and every thread knows its own book. In any
+// other program the same blocks come from the heap.
+pub func arenas() -> Bool:
+    return arena_used
+
+// Functions that keep memory of a caller pause its region while they run.
+pub func keeps(id: Int) -> Bool
+uses io:
+    return arena_used && ir.keeps(id)
+
+pub const ARENA_OPEN: Int = 0
+pub const ARENA_CLOSE: Int = 1
+pub const ARENA_LEFT: Int = 2
+pub const ARENA_FITS: Int = 3
+
+pub func arena(i: Int) -> Int:
+    return arena_ids[i]
+
 // Only this compiler can give a new thread its heap. A thread made by foreign code,
 // by linked objects or by assembly shares one heap with the others, behind a lock.
+// Without any thread one heap serves a program that only makes system calls.
 func one_heap_each() -> Bool:
-    if !process_heap() || serial || interfaces.memory() || host.large_model():
+    if !process_heap() || interfaces.memory() || host.large_model():
+        arena_used = false
+        return false
+    if serial && !arena_used:
         return false
     var threads = false
     var caller = 0
@@ -205,6 +233,7 @@ func one_heap_each() -> Bool:
         if tag == ir.FOREIGN || tag == ir.IMPORT || tag == ir.C_INDIRECT || tag == ir.C_ENTRY ||
            tag == ir.ASSEMBLY || tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE ||
            tag == ir.SYSTEM && ir.arg(i) == -1 && !sym.unit_is(sym.owner(caller), "lib.sys.linux"):
+            arena_used = false
             return false
         i += 1
     return threads
@@ -239,6 +268,10 @@ pub func region_scope(head: Int) -> Bool:
 
 pub func site(i: Int) -> Bool:
     implicit = extended_id != 0 && lifetime.extended(i)
+    // The function that owns internal bytes can live longer than a region.
+    lasting = arena_used && ir.op(i) == ir.NEW && i + 1 < ir.pc() &&
+        ir.arg(i + 1) == ir.INTERNAL_BYTES &&
+        (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION)
     return implicit
 
 pub func allocation(local: Bool, internal: Bool) -> Int:
@@ -395,6 +428,12 @@ uses io:
             ir.patch(i, members.LEAVE)
         if tag == ir.COLLECTION && ir.arg(i) / 16 == 7 && !host.legacy():
             released = true
+        if tag == ir.BARRIER && ir.arg(i) == ir.ARENA_OPEN && host.standalone_linux() &&
+           !host.legacy():
+            arena_used = true
+            aggregates = true
+            released = true
+            pooled = true
         if tag == ir.COLLECTION && ir.arg(i) == members.ENVIRONMENT ||
            tag == ir.ENCLOSE && ir.aux(i) == 2:
             closures = true
@@ -475,6 +514,11 @@ uses io:
 
 pub func bind(unit: Int) -> Int
 uses io:
+    if arena_used:
+        arena_ids[ARENA_OPEN] = root(unit, "arena_open")
+        arena_ids[ARENA_CLOSE] = root(unit, "arena_close")
+        arena_ids[ARENA_LEFT] = root(unit, "arena_left")
+        arena_ids[ARENA_FITS] = root(unit, "arena_fits")
     if process_heap():
         bind_quick(unit)
         bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())

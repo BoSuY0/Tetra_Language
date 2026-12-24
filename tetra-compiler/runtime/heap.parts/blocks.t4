@@ -156,6 +156,8 @@ uses io, mem:
 
 pub func owned(bytes: usize) -> usize
 uses io, mem:
+    if active_arena() != 0usize:
+        return arena_take(bytes)
     return reserve(bytes, 0usize)
 
 // Give an unlinked slot back after all checks. The next owner of these bytes
@@ -208,6 +210,8 @@ uses mem:
         return 0usize
     let distance = data - word(span, LEAD) - word(span, BASE)
     let index = slot_index(span, distance)
+    if arena_span(span):
+        return arena_lookup(span, data)
     if index >= word(span, CARVED) || index * word(span, SLOT) != distance ||
        !has(state_of(data - BLOCK), OCCUPIED):
         return 0usize
@@ -222,7 +226,7 @@ uses mem:
         return false
     let index = slot_index(span, probe0 - word(span, BASE))
     if index >= word(span, CARVED):
-        return false
+        return arena_span(span) && arena_covers(span, probe0, start, bytes)
     let data = slot_data(span, index)
     let state = state_of(data - BLOCK)
     let total = word(data - BLOCK, 0isize)
@@ -278,7 +282,11 @@ uses io, mem:
             return 1
         return 0
     let span = span_of(data)
+    if arena_span(span):
+        return arena_give(span, data, total, state)
     if word(span, OWNER) != book:
+        if has(state, INSIDE):
+            return 0
         return visit(span, data, bytes, state)
     return finish_release(span, data, bytes, state)
 
@@ -289,6 +297,8 @@ uses io, mem:
        word(data - LINKS, 2isize) != 0usize:
         if unlink_member(data) == 0:
             return 0
+    if has(state, INSIDE) && !arena_unlink(data, total):
+        return 0
     let claimed = has(state, CLAIMED)
     let wide = has(state, WIDE)
     if claimed && wide:
@@ -367,7 +377,7 @@ uses io, mem:
 func harmless(state: usize) -> Bool:
     if !has(state, OCCUPIED):
         return true
-    if has(state, REGION):
+    if has(state, REGION) || has(state, INSIDE):
         return state & SHARES == 0usize && !has(state, LENT) && !has(state, EXPORTED)
     return !has(state, CLAIMED)
 

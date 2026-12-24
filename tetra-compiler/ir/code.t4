@@ -174,6 +174,17 @@ pub const FRAME_SLICE: Int = 106
 pub const UNWIND: Int = 107
 // Ordered with memory operations. The low bits request read and write fences.
 pub const BARRIER: Int = 108
+// Barriers of the statement `arena`. The next instruction of a pause runs outside of
+// the region. The others replace the value on top of the operand stack. The last one
+// takes a count and an element size and leaves a Bool.
+pub const ARENA_PAUSE: Int = 64
+pub const ARENA_OPEN: Int = 65
+pub const ARENA_CLOSE: Int = 66
+pub const ARENA_LEFT: Int = 67
+pub const ARENA_FITS: Int = 68
+// Notes of the frontend in a hole. No backend sees them as an instruction.
+pub const ARENA_SITE: Int = 69
+pub const ARENA_KEEPS: Int = 70
 // Positive handles select bytes in ir.assembly_data. The allocator intrinsic
 // has no source bytes: the backend expands it at the final instruction site.
 // Both forms carry their net change in evaluation stack depth in aux.
@@ -199,6 +210,7 @@ pub const CHARGE: Int = 107
 pub const GUARD_SIZE: Int = 5
 // PANIC operand for the scalar trap of an exhausted budget with live owners.
 pub const EXHAUSTED: Int = 1
+var regional: Bool
 var charging: Bool
 var custody: Bool
 
@@ -370,6 +382,8 @@ uses io:
         return host.fail("unknown IR instruction kind")
     if charging && costs(tag):
         charge()
+    if regional && pausable(tag):
+        emit(0, ARENA_SITE, 0)
     if count >= 1048576:
         return host.fail("instruction arena exhausted")
     if tag == CALL || tag == FUNCTION || tag == THREAD || tag == C_ENTRY:
@@ -393,6 +407,39 @@ uses io:
         extra[i] = widths.machine(detail)
     count += 1
     return i
+
+// Inside of an arena every instruction that can take memory or run other code has a
+// hole directly in front of it. The hole can become a pause later.
+pub func sites(active: Bool) -> Bool:
+    let previous = regional
+    regional = active
+    return previous
+
+pub func pausable(tag: Int) -> Bool:
+    return tag == CALL || tag == DYNAMIC || tag == STRING_COPY || tag == SLICE_COPY ||
+        tag == TEXT_WINDOW || tag == NEW
+
+// The hole of the last instruction, or zero.
+pub func site() -> Int:
+    if count > 1 && pausable(op(count - 1)) && op(count - 2) == 0 &&
+       arg(count - 2) == ARENA_SITE:
+        return count - 2
+    return 0
+
+// Functions that keep memory of their caller. They run outside of every arena.
+var keepers: ptr
+
+pub func keep(id: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if keepers == nil:
+        keepers = column.reserve(65536)
+    return column.write(keepers, id, id)
+
+pub func keeps(id: Int) -> Bool
+uses io:
+    let nil: ptr = 0
+    return keepers != nil && column.read(keepers, id) != 0
 
 pub func erase(i: Int) -> Int:
     ops[i] = 0u8

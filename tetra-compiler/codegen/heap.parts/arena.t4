@@ -1,0 +1,218 @@
+// Machine code for the regions of the statement `arena`. A pause only counts, so a
+// function that runs outside of the region costs two instructions more. Offsets are
+// those of runtime/heap.parts/arena.t4.
+module codegen.heap
+
+import ir.code as ir
+
+const ARENA: Int = 46
+const ACTIVE_ARENA: Int = 3800
+const PAUSES: Int = 3808
+const HOME: Int = 8
+const CURSOR: Int = 24
+const END: Int = 32
+const BITS: Int = 128
+const FIRST_PAYLOAD: Int = 672
+
+// Add one to the pauses of this thread, or take one away. No register changes.
+func count_pause(done: Bool) -> Int:
+    var mode = 0x04
+    if done:
+        mode = 0x0c
+    if plan.local():
+        bin.byte0(0x65)
+        bin.triple(0x48, 0xff, mode)
+        bin.byte0(0x25)
+        return bin.word(PAUSES)
+    bin.byte0(0x50)
+    global(LOAD, AX, plan.cell(plan.BOOK))
+    step(AX, PAUSES, done)
+    return bin.byte0(0x58)
+
+pub func pause(done: Bool) -> Int:
+    if !plan.arenas():
+        return bin.pos()
+    return count_pause(done)
+
+// The operand is on top of the stack and the result replaces it. The registers of an
+// interval stay as they are.
+pub func region(kind: Int, fail: Int) -> Int:
+    if !plan.arenas():
+        return absent(kind)
+    if kind == ir.ARENA_FITS:
+        bin.byte0(0x5a)
+    bin.byte0(0x58)
+    bin.triple(0x56, 0x51, 0x53)
+    bin.pair(0x41, 0x50)
+    bin.pair(0x41, 0x51)
+    bin.pair(0x41, 0x52)
+    bin.pair(0x41, 0x53)
+    if kind == ir.ARENA_OPEN:
+        bin.byte0(0x50)
+        invoke(plan.arena(plan.ARENA_OPEN), 1, fail)
+    else if kind == ir.ARENA_CLOSE:
+        bin.byte0(0x50)
+        invoke(plan.arena(plan.ARENA_CLOSE), 1, fail)
+    else if kind == ir.ARENA_LEFT:
+        call(plan.arena(plan.ARENA_LEFT), 0, fail)
+    else:
+        bin.pair(0x50, 0x52)
+        call(plan.arena(plan.ARENA_FITS), 2, fail)
+    bin.pair(0x41, 0x5b)
+    bin.pair(0x41, 0x5a)
+    bin.pair(0x41, 0x59)
+    bin.pair(0x41, 0x58)
+    bin.triple(0x5b, 0x59, 0x5e)
+    return bin.byte0(0x50)
+
+// All checks of the statement hold, but its blocks come from the heap.
+func absent(kind: Int) -> Int:
+    if kind == ir.ARENA_LEFT:
+        bin.pair(0x48, 0xc7)
+        bin.pair(0x04, 0x24)
+        return bin.word(2147483647)
+    if kind == ir.ARENA_FITS:
+        bin.byte0(0x58)
+        bin.pair(0x48, 0xc7)
+        bin.pair(0x04, 0x24)
+        return bin.word(1)
+    return bin.pos()
+
+// Take a block of a small class from the active region of the book in r11.
+func take_region() -> Int:
+    memory(LOAD, R10, R11, ACTIVE_ARENA)
+    registers(0x85, R10, R10)
+    let unpaused = ahead(EQUAL)
+    against(R11, PAUSES, 0)
+    let paused = ahead(UNEQUAL)
+    phase()
+    memory(LOAD, DX, SP, 8)
+    constant(7, DX, 17)
+    miss(BELOW)
+    constant(7, DX, 3600)
+    miss(ABOVE)
+    memory(LOAD, AX, R10, CURSOR)
+    memory(LEA, CX, DX, 31)
+    constant(4, CX, -16)
+    registers(0x01, AX, CX)
+    memory(COMPARE, CX, R10, END)
+    miss(ABOVE)
+    memory(STORE, CX, R10, CURSOR)
+    memory(STORE, DX, AX, 0)
+    wide(R8, 0, OCCUPIED)
+    memory(STORE, R8, AX, 8)
+    memory(LEA, DI, AX, 32)
+    chunk_bit(0xab)
+    constant(0, AX, 16)
+    bin.byte0(0xc3)
+    here(unpaused)
+    return here(paused)
+
+// Set, clear or test the bit of the payload in rdi. The base of the chunk is then in
+// rdi and the number of the bit in rcx.
+func chunk_bit(op: Int) -> Int:
+    bin.triple(0x0f, 0xb7, 0xcf)
+    shift(5, CX, 4)
+    constant(4, DI, -65536)
+    bin.byte0(0x48)
+    bin.pair(0x0f, op)
+    return operand(CX, DI, BITS)
+
+// Release the payload in rcx of the chunk with the record in rdx. The state must be
+// exactly that of a private block.
+func give_region(retiring: Bool) -> Int:
+    registers(STORE, CX, DI)
+    registers(STORE, CX, SI)
+    memory(LOAD, AX, DX, BASE)
+    registers(0x29, AX, CX)
+    constant(7, CX, FIRST_PAYLOAD)
+    miss(BELOW)
+    bin.triple(0xf6, 0xc1, 15)
+    miss(UNEQUAL)
+    chunk_bit(0xa3)
+    miss(ABOVE_EQUAL)
+    if retiring:
+        memory(LOAD, R10, SI, TOTAL)
+        constant(5, R10, 16)
+        miss(NOT_ABOVE)
+    else:
+        memory(LOAD, R10, SP, 8)
+        registers(0x85, R10, R10)
+        miss(EQUAL)
+        memory(LEA, AX, R10, 16)
+        memory(COMPARE, AX, SI, TOTAL)
+        miss(UNEQUAL)
+    wide(AX, 0, OCCUPIED)
+    bin.pair(0x31, 0xd2)
+    if plan.local():
+        bin.byte0(0xf0)
+        bin.triple(0x48, 0x0f, 0xb1)
+        operand(DX, SI, FLAGS)
+        miss(UNEQUAL)
+    else:
+        memory(COMPARE, AX, SI, FLAGS)
+        miss(UNEQUAL)
+    if retiring:
+        memory(LOAD, AX, SP, 8)
+        memory(STORE, DX, AX, 0)
+    bin.byte0(0x48)
+    bin.pair(0x0f, 0xb3)
+    operand(CX, DI, BITS)
+    memory(LEA, DX, SI, TOTAL)
+    memory(LEA, CX, R10, 47)
+    constant(4, CX, -16)
+    memory(LOAD, R8, DI, HOME)
+    bin.byte0(0x48)
+    bin.triple(0x8d, 0x04, 0x0a)
+    memory(COMPARE, AX, R8, CURSOR)
+    let inner = ahead(UNEQUAL)
+    memory(STORE, DX, R8, CURSOR)
+    here(inner)
+    registers(STORE, DX, DI)
+    clear(false)
+    bin.byte0(0xb8)
+    bin.word(1)
+    return bin.byte0(0xc3)
+
+// The payload of the chunk in rdx that holds the address in rcx. The nearest set bit
+// at or below it leads there. Leaves the payload in rdi. Keeps rcx and rsi.
+func near() -> Int:
+    memory(LOAD, DI, DX, BASE)
+    registers(STORE, CX, R8)
+    registers(0x29, DI, R8)
+    constant(7, R8, FIRST_PAYLOAD)
+    miss(BELOW)
+    registers(STORE, CX, R10)
+    shift(5, R8, 4)
+    registers(STORE, R8, R9)
+    shift(5, R9, 6)
+    registers(STORE, R8, CX)
+    bin.pair(0xf7, 0xd1)
+    chunk_word()
+    bin.triple(0x48, 0xd3, 0xe2)
+    constant(4, R8, -64)
+    registers(0x85, DX, DX)
+    let found = ahead(UNEQUAL)
+    bin.pair(0x31, 0xc9)
+    let again = bin.pos()
+    constant(5, R9, 1)
+    miss(BELOW)
+    constant(5, R8, 64)
+    chunk_word()
+    registers(0x85, DX, DX)
+    bin.pair(0x74, again - bin.pos() - 2)
+    here(found)
+    bin.byte0(0x48)
+    bin.triple(0x0f, 0xbd, 0xc2)
+    bin.triple(0x83, 0xe1, 63)
+    registers(0x29, CX, AX)
+    registers(0x01, R8, AX)
+    shift(4, AX, 4)
+    registers(0x01, AX, DI)
+    return registers(STORE, R10, CX)
+
+// rdx = the word of bits with the number in r9.
+func chunk_word() -> Int:
+    bin.pair(0x4a, 0x8b)
+    bin.pair(0x94, 0xcf)
+    return bin.word(BITS)

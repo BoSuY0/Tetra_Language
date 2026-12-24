@@ -232,6 +232,8 @@ uses io, mem:
         if worker_attach_v2(1usize, process_pair[0], 0usize, 0usize, 1usize, output) != 0usize:
             return 0
     main_tls = attached[0]
+    if !arena_ready():
+        return 0
     return resume_host()
 
 func add(base: usize, offset: Int, n: usize) -> usize
@@ -312,6 +314,8 @@ uses io, mem:
 // A block without a lexical home that a nested scope can release. It gets links.
 pub func region_acquire(total: usize) -> usize
 uses io, mem:
+    if active_arena() != 0usize:
+        return claim(total, 1usize)
     if region_ticket == ~0usize:
         return 0usize
     let descriptor = claim(total, 1usize)
@@ -325,7 +329,7 @@ uses io, mem:
 pub func process_acquire(total: usize) -> usize
 uses io, mem:
     let descriptor = claim(total, 0usize)
-    if descriptor != 0usize:
+    if descriptor != 0usize && active_arena() == 0usize:
         let at = descriptor + 16usize - BLOCK
         mark_state(at, state_of(at) | flag(REGION))
     return descriptor
@@ -334,6 +338,8 @@ func claim(total: usize, kind: usize) -> usize
 uses io, mem:
     if total < 16usize || !valid_process():
         return 0usize
+    if active_arena() != 0usize:
+        return arena_take(total)
     let bytes = total - 16usize
     if several():
         if bytes != 0usize && !lease(bytes):
@@ -354,6 +360,8 @@ uses io, mem:
         return 0
     if byte_head != 0usize && byte_leave(0usize) == 0:
         return fatal()
+    if active_arena() != 0usize || !drop_scratch():
+        return fault(2011)
     if trim_v1() != 0i64 || load(root, 152) != 0usize || load(root, 160) != 0usize:
         return fault(2011)
     deserted = still_running()

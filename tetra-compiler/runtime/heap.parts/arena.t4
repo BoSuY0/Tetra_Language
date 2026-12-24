@@ -1,0 +1,312 @@
+// Regions of one thread for the statement `arena(limit)`. While a region is active
+// every counted block of the thread comes from its chunks. A chunk is a 64 KiB span
+// with a bin of its own, so the page map finds it. Its header holds one bit for each
+// 16 bytes, which marks the payload of a live block. A pointer to anything else is
+// refused as in the block heap. A block above 32 KiB keeps a mapping of its own.
+// The end of the region gives everything back at once. Only its own thread takes or
+// releases memory here. The machine code in codegen/heap.parts/arena.t4 uses the
+// same words.
+module runtime.heap
+
+const CHUNKS: usize = 46usize
+const BUSY: usize = 7usize
+// The word of the book that names the active region. Zero sends blocks to the heap.
+const ACTIVE_ARENA: Int = 475
+// How many pauses are open. Each one sends blocks to the heap until it ends.
+const PAUSES: Int = 476
+// A block above 32 KiB that belongs to a region.
+const INSIDE: usize = 6usize
+
+// Words of every chunk, then the bits. The first chunk of a region also has the
+// words of the region. An address of that chunk names the region.
+const OLDER_CHUNK: isize = 0isize
+const HOME: isize = 1isize
+const FILLED: isize = 2isize
+const CURSOR: isize = 3isize
+const END: isize = 4isize
+const NEWEST: isize = 5isize
+const ALLOWED: isize = 6isize
+const SPENT: isize = 7isize
+const LARGE: isize = 8isize
+const OUTER: isize = 9isize
+const REFUSED: isize = 10isize
+const OUTER_PAUSES: isize = 11isize
+const BITS: isize = 16isize
+const CHUNK_HEAD: usize = 640usize
+
+func active_arena() -> usize
+uses mem:
+    if note(PAUSES) != 0usize:
+        return 0usize
+    return note(ACTIVE_ARENA)
+
+// The generated code reads and changes the words of the book without a check.
+func arena_ready() -> Bool
+uses io, mem:
+    return open_map()
+
+func arena_span(span: usize) -> Bool
+uses mem:
+    return word(span, BIN) == CHUNKS
+
+// An idle span serves as a chunk, and an idle chunk as a span. Both hold only zeros.
+func open_chunk_of(older: usize) -> usize
+uses io, mem:
+    if !open_map():
+        return 0usize
+    if several():
+        if !lease(UNIT):
+            return 0usize
+    else if load(root, LIVE) >= load(root, MAX_OWNERS) ||
+       UNIT > load(root, MAX_BYTES) - load(root, LOGICAL):
+        return 0usize
+    var span = revive(CHUNKS as Int, 0usize)
+    if span == 0usize:
+        span = open_span(UNIT)
+        if span == 0usize:
+            return 0usize
+        shape(span, CHUNKS as Int, 0usize)
+    set(span, USED, 1usize)
+    set(span, STATE, BUSY)
+    let base = word(span, BASE)
+    set(base, OLDER_CHUNK, older)
+    owner_event(0, UNIT)
+    core.heap_event(1, UNIT, base)
+    return base
+
+// Only used bytes can differ from zero.
+func close_chunk(base: usize, stop: usize) -> Bool
+uses io, mem:
+    let span = span_of(base)
+    owner_event(1, UNIT)
+    set(span, USED, 0usize)
+    set(span, STATE, IDLE)
+    wipe(base, stop)
+    let done = keep(span | WHOLE)
+    owner_event(2, UNIT)
+    core.heap_event(4, UNIT, base)
+    return done
+
+pub func arena_open(limit: usize) -> usize
+uses io, mem:
+    if !valid_process():
+        return 0usize
+    let base = open_chunk_of(0usize)
+    if base == 0usize:
+        return 0usize
+    set(base, HOME, base)
+    set(base, CURSOR, base + CHUNK_HEAD)
+    set(base, END, base + UNIT)
+    set(base, NEWEST, base)
+    set(base, ALLOWED, limit)
+    set(base, OUTER, note(ACTIVE_ARENA))
+    set(base, OUTER_PAUSES, note(PAUSES))
+    record_note(PAUSES, 0usize)
+    record_note(ACTIVE_ARENA, base)
+    return base
+
+func arena_grow(home: usize) -> Bool
+uses io, mem:
+    let old = word(home, NEWEST)
+    let base = open_chunk_of(old)
+    if base == 0usize:
+        return false
+    set(old, FILLED, word(home, CURSOR))
+    set(home, SPENT, word(home, SPENT) + word(home, CURSOR) - old - CHUNK_HEAD)
+    set(base, HOME, home)
+    set(home, CURSOR, base + CHUNK_HEAD)
+    set(home, END, base + UNIT)
+    return set(home, NEWEST, base) != 0
+
+func arena_mark(data: usize, live: Bool) -> Int
+uses mem:
+    let base = data & ~(UNIT - 1usize)
+    let index = data - base >> 4usize
+    let at = BITS + (index >> 6usize) as isize
+    let bit = 1usize << (index & 63usize)
+    if live:
+        return set(base, at, word(base, at) | bit)
+    return set(base, at, word(base, at) & ~bit)
+
+func arena_extent(total: usize) -> usize:
+    if total <= 32usize:
+        return 48usize
+    return (total + 31usize) & ~15usize
+
+// Payloads above 3584 bytes start at a multiple of 64 bytes, as in the block heap.
+func arena_place(cursor0: usize, total: usize) -> usize:
+    if total > 3600usize:
+        return (cursor0 + BLOCK + 63usize & ~63usize) - BLOCK
+    return cursor0
+
+// The result is the descriptor, as from reserve. Zero means that no memory is left.
+func arena_take(total: usize) -> usize
+uses io, mem:
+    let home = note(ACTIVE_ARENA)
+    if total > 32784usize:
+        return arena_single(home, total)
+    let size = arena_extent(total)
+    var at = arena_place(word(home, CURSOR), total)
+    if at + size > word(home, END):
+        if !arena_grow(home):
+            return 0usize
+        at = arena_place(word(home, CURSOR), total)
+    set(home, CURSOR, at + size)
+    set(at, 0isize, total)
+    mark_state(at, flag(OCCUPIED))
+    arena_mark(at + BLOCK, true)
+    return at + 16usize
+
+func arena_single(home: usize, total: usize) -> usize
+uses io, mem:
+    record_note(PAUSES, 1usize)
+    let descriptor = claim(total, 1usize)
+    record_note(PAUSES, 0usize)
+    if descriptor == 0usize:
+        return 0usize
+    let data = descriptor + 16usize
+    mark_state(data - BLOCK, state_of(data - BLOCK) | flag(INSIDE))
+    let older = word(home, LARGE)
+    set(data - LINKS, 0isize, older)
+    set(data - LINKS, 1isize, 0usize)
+    set(data - LINKS, 2isize, home)
+    if older != 0usize:
+        set(older - LINKS, 1isize, data)
+    set(home, LARGE, data)
+    set(home, SPENT, word(home, SPENT) + total)
+    return descriptor
+
+// Take a large block out of the list of its region before its release.
+func arena_unlink(data: usize, total: usize) -> Bool
+uses mem:
+    let older = word(data - LINKS, 0isize)
+    let newer = word(data - LINKS, 1isize)
+    let home = word(data - LINKS, 2isize)
+    if newer == 0usize:
+        if word(home, LARGE) != data:
+            return false
+        set(home, LARGE, older)
+    else:
+        set(newer - LINKS, 0isize, older)
+    if older != 0usize:
+        set(older - LINKS, 1isize, newer)
+    return set(home, SPENT, word(home, SPENT) - total) != 0
+
+func arena_lookup(span: usize, data: usize) -> usize
+uses mem:
+    let distance = data - word(span, BASE)
+    if distance & 15usize != 0usize || distance < CHUNK_HEAD + BLOCK || distance >= UNIT:
+        return 0usize
+    let index = distance >> 4usize
+    let bits = word(word(span, BASE), BITS + (index >> 6usize) as isize)
+    if bits >> (index & 63usize) & 1usize == 0usize || !has(state_of(data - BLOCK), OCCUPIED):
+        return 0usize
+    return data - BLOCK
+
+// The payload with the nearest set bit at or below an address, or zero.
+func arena_near(span: usize, at: usize) -> usize
+uses mem:
+    let base = word(span, BASE)
+    let index = at - base >> 4usize
+    var row = (index >> 6usize) as isize
+    var bits = word(base, BITS + row) << (63usize - (index & 63usize))
+    if bits != 0usize:
+        return base + (index - 63usize + highest(bits) << 4usize)
+    while row > 0isize:
+        row -= 1isize
+        bits = word(base, BITS + row)
+        if bits != 0usize:
+            return base + (((row as usize << 6usize) + highest(bits)) << 4usize)
+    return 0usize
+
+func highest(mask: usize) -> usize:
+    var i = 63usize
+    while mask >> i == 0usize:
+        i -= 1usize
+    return i
+
+// A change of the state by an exchange also proves that the bytes stayed alive
+// between the reads: a wiped block has no state.
+func arena_covers(span: usize, probe0: usize, start: usize, bytes: usize) -> Bool
+uses mem:
+    if probe0 - word(span, BASE) < CHUNK_HEAD:
+        return false
+    let data = arena_near(span, probe0)
+    if data == 0usize:
+        return false
+    let state = state_of(data - BLOCK)
+    let total = word(data - BLOCK, 0isize)
+    if !has(state, OCCUPIED) || start < data || total < 16usize || total > UNIT ||
+       !steady(span, data - BLOCK, state):
+        return false
+    let extent = total - 16usize
+    return bytes <= extent && start - data <= extent - bytes
+
+// All checks of the caller are done. Only the thread of the region may release.
+// The payload is zero at once. The last block also returns its place.
+func arena_give(span: usize, data: usize, total: usize, state: usize) -> Int
+uses io, mem:
+    if word(span, OWNER) != book || !end_block(data - BLOCK, state, total):
+        return 0
+    if deserted:
+        return mark_state(data - BLOCK, 0usize)
+    arena_mark(data, false)
+    let start = data - BLOCK
+    let stop = start + arena_extent(total)
+    wipe(start, stop)
+    let home = word(word(span, BASE), HOME)
+    if stop == word(home, CURSOR):
+        set(home, CURSOR, start)
+    return 1
+
+pub func arena_close(home: usize) -> Int
+uses io, mem:
+    let span = span_of(home)
+    if span == 0usize || !arena_span(span) || word(span, OWNER) != book ||
+       word(home, HOME) != home || word(span, STATE) != BUSY:
+        return 0
+    while word(home, LARGE) != 0usize:
+        let data = word(home, LARGE)
+        let state = state_of(data - BLOCK)
+        let total = word(data - BLOCK, 0isize)
+        if state & SHARES != 0usize:
+            mark_state(data - BLOCK, state & ~SHARES)
+        if dismiss(data, total - 16usize) == 0 || word(home, LARGE) == data:
+            return 0
+    record_note(ACTIVE_ARENA, word(home, OUTER))
+    record_note(PAUSES, word(home, OUTER_PAUSES))
+    var base = word(home, NEWEST)
+    set(base, FILLED, word(home, CURSOR))
+    while base != 0usize:
+        let older = word(base, OLDER_CHUNK)
+        if !close_chunk(base, word(base, FILLED)):
+            return 0
+        base = older
+    return 1
+
+// The bytes that the budget still has. A refused request keeps the result negative.
+pub func arena_left() -> isize
+uses mem:
+    let home = active_arena()
+    if home == 0usize:
+        return 2147483647isize
+    let used = word(home, SPENT) + word(home, CURSOR) - word(home, NEWEST) - CHUNK_HEAD
+    let left = word(home, ALLOWED) as isize - used as isize
+    if word(home, REFUSED) != 0usize && left >= 0isize:
+        return -1isize
+    if left < -2147483648isize:
+        return -2147483648isize
+    return left
+
+// A collection asks before it grows. One means that the request fits.
+pub func arena_fits(count: usize, size: usize) -> Int
+uses mem:
+    let home = active_arena()
+    if home == 0usize:
+        return 1
+    let bytes = count * size
+    let left = arena_left()
+    if left >= 0isize && bytes <= left as usize:
+        return 1
+    set(home, REFUSED, 1usize)
+    return 0

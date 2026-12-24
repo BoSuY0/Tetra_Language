@@ -4,8 +4,9 @@
 # program calls Linux through the public library instead, and always runs the portable hash.
 ( program
 : assemble.sh
-+ # assemble.sh CHECKOUT TEST [UNUSED]: write main.t4 with the provider and the program TEST.
-+ # A program has the part for one heap or the part for a heap of each thread.
++ # assemble.sh CHECKOUT TEST [UNUSED [ARENAS]]: write main.t4 with the provider and the
++ # program TEST. A program has the part for one heap or the part for a heap of each thread,
++ # and the part with arenas or the part without them.
 + export PATH=/usr/bin LC_ALL=C
 + calls=
 + for n in {0..6}; do
@@ -19,13 +20,14 @@
 + done
 + heap=$1/tetra-compiler/runtime/heap
 + unused=$heap.parts/${3:-heaps.t4}
-+ test -f "$unused"
++ without=$heap.parts/${4:-arena.t4}
++ test -f "$unused" -a -f "$without"
 + sed -zE "$calls" "$1/tetra-compiler/runtime/telemetry.t4" |
 +   sed 's/^module runtime\.telemetry$/module metrics\nimport lib.sys.linux as linux/' >metrics.t4
 + {
 +   printf 'module app\nimport lib.sys.linux as linux\nimport metrics as metrics\n'
 +   for part in "$heap.t4" "$heap".parts/*.t4; do
-+     [ "$part" = "$unused" ] || sed '$a\' "$part"
++     [ "$part" = "$unused" ] || [ "$part" = "$without" ] || sed '$a\' "$part"
 +   done |
 +     sed -zE "$calls" | sed -E -f local.sed
 +   cat "$2"
@@ -84,6 +86,15 @@ q main.t4 core.heap_
 % MODE -O0 -O3
 $ tetra build {MODE} -I @/. main.t4 -o run
 $ run
+%
+= the same block checks with the part for arenas
+. program
+$ /usr/bin/bash -e assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in heaps.t4 plain.t4
+q main.t4 core.heap_
+% MODE -O0 -O3
+$ tetra build {MODE} -I @/. main.t4 -o run
+$ run
+o snapshot
 %
 = a fault ends the process with its number
 . program

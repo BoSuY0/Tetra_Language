@@ -1,0 +1,89 @@
+// Every request builds its text in an arena of its own. The end of the block gives the
+// memory back in one step, so the program needs as much memory for many requests as for
+// a few. Run: ./tetra run examples/cli/memory/arena/requests.t4
+module requests
+
+import lib.core.collections.owned_hash as table
+import lib.core.collections.vector as vector
+import lib.core.string as text
+import lib.sys.linux as linux
+
+const BUDGET: Int = 1048576
+
+struct Visit:
+    name: String
+    count: Int
+
+struct Service:
+    visits: table.HashMap<String, Int>
+
+var usage: [18]i64
+
+// The most memory that the process ever held, in KiB.
+func peak() -> Int
+uses io, mem:
+    unsafe:
+        linux.syscall2(98u64, 0u64, usage.ptr as u64)
+    return usage[4] as Int
+
+func add(out: inout text.StringBuf, part: borrow String) -> Bool
+uses alloc, mem:
+    if text.capacity(out) - out.len < part.len:
+        out = text.copy_with_capacity(out, out.len + part.len)
+    return text.push_str(out, part)
+
+func render(visits: borrow vector.Vec<Visit>) -> String
+uses alloc, mem:
+    var out = text.new()
+    add(out, "[")
+    for visit in vector.as_slice<Visit>(visits):
+        add(out, "\"")
+        add(out, visit.name)
+        add(out, "\",")
+    add(out, "null]")
+    return text.to_string(out).value
+
+// Return the length of the answer, or -1 if the request needs more than its budget.
+func handle(service: inout Service, name: borrow String, id: Int) -> Int
+uses alloc, mem:
+    arena(BUDGET):
+        var visits = vector.new<Visit>()
+        for i in 0..<40:
+            vector.push<Visit>(visits, Visit(name: "visitor " + name, count: id + i))
+        let body = render(visits)
+        // This entry outlives the request, so the call and the copy use the heap.
+        table.insert<String, Int>(service.visits, table.entry<String, Int>(name.copy(), id))
+        if core.arena_left() < 0:
+            return -1
+        return body.len
+    return -1
+
+func serve(service: inout Service, count: Int) -> i64
+uses alloc, mem:
+    var bytes = 0i64
+    for i in 0..<count:
+        let name = match i % 3:
+        case 0:
+            "Ada"
+        case 1:
+            "Grace"
+        case _:
+            "Barbara"
+        bytes += handle(service, name, i) as i64
+    return bytes
+
+func main() -> Int
+uses alloc, io, mem:
+    var service = Service(visits: table.new<String, Int>())
+    let first = serve(service, 1000)
+    let early = peak()
+    let rest = serve(service, 99000)
+    let late = peak()
+    if table.len<String, Int>(service.visits) != 3 || first <= 0i64 || rest <= first * 98i64:
+        print("a request failed\n")
+        return 1
+    if late > early + 64:
+        print("memory grows with the number of requests\n")
+        return 2
+    print("100000 requests, one arena each: memory stays constant\n")
+    return 0

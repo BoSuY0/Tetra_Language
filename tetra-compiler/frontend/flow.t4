@@ -203,6 +203,7 @@ uses io:
 func element(t: Int, ty: Int) -> Int
 uses io:
     leases.verify(t)
+    let holder = sym.lookup(sym.owner(sym.current()), t)
     if expr.inline_record(ty):
         // An inline array has fixed storage. Compute its checked address once;
         // calls in its index cannot replace a backing slice.
@@ -231,6 +232,7 @@ uses io:
         let mark = sensitive.source()
         let input = lex.at()
         expr.convert(t, record, assignment_value(operation, lex.col(t), record))
+        regions.assigned(holder, input, record)
         destruction.transfer(input, record, 0)
         sensitive.escape(t, mark, record)
         if lex.assignment(operation):
@@ -274,6 +276,8 @@ uses io:
         views.restore(0)
     expr.callback_type(item)
     sym.compatible(t, item, expr.parse(1))
+    regions.assigned(holder, source, item)
+    let filled = ir.pc()
     if cell != 0 && sym.slice(item):
         slots.transfer(t, source, item)
     destruction.transfer(source, item, 0)
@@ -283,7 +287,9 @@ uses io:
             views.claim_record(source)
         loans.release(mark0)
         slots.publish(t)
-        return members.store(cell, source, item)
+        let stored = members.store(cell, source, item)
+        regions.boxed(holder, filled)
+        return stored
     return expr.index_op(ir.PUT, layout, ty)
 
 // Check the operand of a compound operation before checking its result.
@@ -449,6 +455,7 @@ uses io:
         if places.guard_slot(id) != 0 && sym.record(target):
             views.adopt(views.TEXTS)
         let actual_field = assignment_value(operation, lex.col(t), target)
+        regions.assigned(id, from, target)
         views.adopt(adopting)
         let wrapped = actual_field == 3 && target != 3 && places.guard_slot(id) != 0 &&
             destruction.move_text(from)
@@ -498,6 +505,7 @@ uses io:
         let previous_record = leases.value()
         views.restore(0)
         expr.convert(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, source0, ty)
         destruction.transfer(source0, ty, id)
         views.destination(id, ty, t)
         if previous_record == 0 || previous_record != leases.value():
@@ -524,6 +532,7 @@ uses io:
         let live = places.movable(id) && !places.reinitializing(id)
         views.restore(0)
         sym.compatible(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, assigned, ty)
         // Reading an inout slice and assigning the same descriptor back
         // does not replace its backing. Never retire the live allocation.
         if table && sym.inout_slice(id) && !slots.managed(ty) && lex.at() == assigned + 1 &&
@@ -563,7 +572,9 @@ uses io:
         if sym.inout_binding(id) || sym.kind(id) != 5:
             return lex.ownership(t, "only a local island can be replaced")
         lex.need("=")
+        let handle = lex.at()
         sym.compatible(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, handle, ty)
         regions.rebind(id, ty)
         leases.bind(id, ty)
         places.replace(id, t)
@@ -589,6 +600,7 @@ uses io:
             expr.place(id)
     let start = lex.at()
     let actual = assignment_value(op, lex.col(t), ty)
+    regions.assigned(id, start, ty)
     sensitive.escape(t, previous, ty)
     if lex.eq(op, "=") && !expr.implicit_integer(start, ty, actual):
         sym.compatible(t, ty, actual)
@@ -685,6 +697,7 @@ uses io:
     let matched_source = leases.value()
     var ways = 0
     var merged: Int = 0
+    var results = 0
     // Both aligned arms and a single indented group are valid. The first
     // arm determines the margin; a dedented case belongs to an outer match.
     let margin = lex.col(lex.at())
@@ -741,6 +754,7 @@ uses io:
             let actual = value(lex.col(start), result)
             if result == 0:
                 result = actual
+            results = regions.arm(start, actual, results)
             expr.convert(start, result, actual)
             merged = leases.combine(merged, start)
             constraints.check_alias(result, 0, start, lex.at())
@@ -785,6 +799,8 @@ uses io:
         cleanup.leave(error_scope)
     if expected < 0:
         return stops
+    if lex.eq(t - 1, "match"):
+        regions.joined(t - 1, results)
     ir.emit(ir.LOCAL, output, 0)
     return result
 
@@ -1149,6 +1165,27 @@ uses io:
     sym.scope(mark)
     return stops
 
+// Every block that the body takes from the heap ends with the body. The handle lies
+// in the frame, so each way out of the block closes the region.
+func arena_body(t: Int, indent: Int) -> Int
+uses io:
+    sym.require(t, 10)
+    lex.need("(")
+    sym.compatible(lex.at(), 1, expr.parse(1))
+    lex.need(")")
+    lex.open_block()
+    let mark = sym.depth()
+    let deferred = cleanup.mark()
+    regions.open_arena()
+    regions.enter_arena(t)
+    let stops = block(indent)
+    if stops != 1:
+        cleanup.emit(deferred)
+    regions.leave_arena()
+    cleanup.leave(deferred)
+    sym.scope(mark)
+    return stops
+
 // Only the pinned allocator and scheduler may update counters. The arguments
 // are side-effect-free. Erase the complete call when telemetry is disabled.
 func metric(actor0: Bool) -> Int
@@ -1197,6 +1234,7 @@ uses io:
     views.restore(0)
     leases.set(0)
     let t = lex.at()
+    regions.start_statement()
     ir.mark(lex.line(t))
     let owner = sym.owner(sym.current())
     if owner != 0 && lex.eq(t, "core") && lex.eq(t + 1, "."):
@@ -1264,6 +1302,7 @@ uses io:
             if sym.int32_like(target):
                 expr.convert(error_start, target, failure)
                 failure = target
+        regions.leave_function(error_start, failure)
         leases.escape(t, failure, false)
         views.throwing(t, failure)
         raw.lifetime(t, 0, failure)
@@ -1286,6 +1325,7 @@ uses io:
             let source = sensitive.source()
             expr.callback_type(ty)
             let actual = value(indent, ty)
+            regions.leave_function(start, actual)
             if !sym.borrowed_result(sym.current()):
                 slots.take(start, actual)
             leases.escape(t, ty, true)
@@ -1328,6 +1368,9 @@ uses io:
         return 1
     if lex.accept("island"):
         return island_body(indent)
+    if lex.eq(t, "arena") && regions.opens(t + 1):
+        lex.take()
+        return arena_body(t, indent)
     if lex.accept("unsafe"):
         manifest.foreign(t)
         lex.open_block()
@@ -1389,6 +1432,7 @@ uses io:
         if lex.kind(at) != 1 || lex.eq(at, "true") || lex.eq(at, "false") || lex.eq(at, "none"):
             return lex.syntax(at, "expected statement")
         let ends = statement(lex.col(at))
+        regions.finish_statement()
         if stops != 1 && ends == 1:
             stops = 1
             unreachable = places.checkpoint()
@@ -1600,6 +1644,7 @@ uses io:
     roots.verify()
     environments.verify()
     closures.resolve()
+    regions.verify_arenas()
     if sensitive.needs_analysis():
         provenance.protect()
     ir.trim_queue(keep)
@@ -1613,8 +1658,8 @@ uses io:
     let first = ir.pc()
     let uses_heap = allocator.plan(catalog.execution() != 0)
     if uses_heap:
-        let several = allocator.local()
-        allocator.bind(catalog.allocator(allocator.process_heap(), several))
+        let process = allocator.process_heap()
+        allocator.bind(catalog.allocator(process, allocator.local(), allocator.arenas()))
     if catalog.telemetry_unit() != 0:
         allocator.observe(actors.routine(catalog.telemetry_unit(), "flush"))
         if host.memory_holders():

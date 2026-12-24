@@ -167,6 +167,8 @@ pub func reserve(own: Bool, fail: Int) -> Int:
     return storage(own, false, fail)
 
 pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
+    if plan.outlasting():
+        pause(false)
     bin.triple(0x56, 0x51, 0x53)
     bin.pair(0x41, 0x50)
     bin.pair(0x41, 0x51)
@@ -187,7 +189,10 @@ pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
     bin.pair(0x41, 0x59)
     bin.pair(0x41, 0x58)
     bin.triple(0x5b, 0x59, 0x5e)
-    return bin.triple(0x48, 0x89, 0xc7)
+    bin.triple(0x48, 0x89, 0xc7)
+    if plan.outlasting():
+        pause(true)
+    return bin.pos()
 
 // On a normal exit, keep the program's status across provider teardown.
 // Failure during startup or teardown is never a successful application exit.

@@ -195,7 +195,8 @@ uses io:
             depth -= 1
             if ir.aux(i) == 1:
                 depth -= 1
-        if tag == ir.ISLAND_TAKE || tag == ir.ISLAND_CLOSE:
+        if tag == ir.ISLAND_TAKE || tag == ir.ISLAND_CLOSE ||
+           tag == ir.BARRIER && ir.arg(i) == ir.ARENA_FITS:
             depth -= 1
         if tag == ir.SAVE || tag == ir.STORE || tag == ir.RET || tag == ir.POP:
             depth -= 1

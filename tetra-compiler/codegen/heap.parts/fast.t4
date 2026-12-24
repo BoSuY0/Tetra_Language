@@ -71,6 +71,7 @@ const TAIL: Int = 200
 const PARKED: Int = 208
 const AFTER: Int = 216
 const QUEUED: Int = 224
+const UNIT: Int = 65536
 // The private words and links in front of a payload.
 const TOTAL: Int = -32
 const FLAGS: Int = -24
@@ -230,6 +231,12 @@ func own(reg: Int) -> Int:
 // The slot is taken from the current span of the class. A slot is zero except for
 // its first word, so the value needs no clearing.
 func take(flags: Int, linked: Bool) -> Int:
+    if plan.arenas():
+        if plan.local():
+            own(R11)
+        else:
+            global(LOAD, R11, plan.cell(plan.BOOK))
+        take_region()
     memory(LOAD, CX, SP, 8)
     constant(5, CX, 17)
     miss(BELOW)
@@ -336,7 +343,7 @@ func record() -> Int:
 // Find the slot of the payload in rcx through the page map. Only then read its
 // private words. Leaves the span in rdx. With a heap for each thread, r11 holds the
 // book of the owner: this thread, or a foreign one that only a lock holder accepts.
-func slot(foreign: Bool) -> Int:
+func slot(foreign: Bool, retiring: Bool) -> Int:
     record()
     if foreign:
         own(AX)
@@ -353,8 +360,11 @@ func slot(foreign: Bool) -> Int:
         own(R11)
         memory(COMPARE, R11, DX, OWNER)
         miss(UNEQUAL)
+        regional(retiring)
         against(DX, BIN, 32)
         miss(ABOVE)
+    else:
+        regional(retiring)
     registers(STORE, CX, AX)
     memory(SUB, AX, DX, LEAD)
     memory(SUB, AX, DX, BASE)
@@ -370,6 +380,15 @@ func slot(foreign: Bool) -> Int:
     operand(DI, DX, SLOT)
     registers(0x39, AX, DI)
     return miss(UNEQUAL)
+
+// The span in rdx can be a chunk of an arena. Then the rest of the code does not run.
+func regional(retiring: Bool) -> Int:
+    if !plan.arenas():
+        return 0
+    against(DX, BIN, ARENA)
+    let other = ahead(UNEQUAL)
+    give_region(retiring)
+    return here(other)
 
 // Clear rcx bytes at rdi, a multiple of 16 at an aligned address.
 func clear(large: Bool) -> Int:
@@ -413,7 +432,7 @@ func find(retiring: Bool, foreign: Bool) -> Int:
         constant(0, CX, 8)
     else:
         memory(LOAD, CX, SP, 16)
-    slot(foreign)
+    slot(foreign, retiring)
     if retiring:
         memory(LOAD, R10, CX, TOTAL)
         constant(5, R10, 16)
@@ -688,6 +707,17 @@ func within(offset: Bool, foreign: Bool) -> Int:
         own(R11)
         memory(COMPARE, R11, DX, OWNER)
         miss(UNEQUAL)
+    var ready = 0
+    if plan.arenas():
+        against(DX, BIN, ARENA)
+        let other = ahead(UNEQUAL)
+        near()
+        // No block of a chunk is longer than its slot would be.
+        wide(R11, UNIT, 0)
+        bin.byte0(0xe9)
+        ready = bin.word(0)
+        here(other)
+    if plan.local() && !foreign:
         against(DX, BIN, 32)
         miss(ABOVE)
     registers(STORE, CX, DI)
@@ -703,6 +733,10 @@ func within(offset: Bool, foreign: Bool) -> Int:
     operand(DI, DX, SLOT)
     memory(ADD, DI, DX, LEAD)
     memory(ADD, DI, DX, BASE)
+    memory(LOAD, R11, DX, SLOT)
+    memory(SUB, R11, DX, LEAD)
+    if ready != 0:
+        here(ready)
     registers(0x29, DI, CX)
     miss(BELOW)
     memory(LOAD, R9, DI, FLAGS)
@@ -712,9 +746,7 @@ func within(offset: Bool, foreign: Bool) -> Int:
     memory(LOAD, R10, DI, TOTAL)
     constant(5, R10, 16)
     miss(BELOW)
-    memory(LOAD, AX, DX, SLOT)
-    memory(SUB, AX, DX, LEAD)
-    registers(0x39, AX, R10)
+    registers(0x39, R11, R10)
     miss(ABOVE)
     memory(COMPARE, R9, DI, FLAGS)
     miss(UNEQUAL)

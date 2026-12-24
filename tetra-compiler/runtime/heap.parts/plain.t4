@@ -1,0 +1,28 @@
+// A program without the statement `arena`. The same names in arena.t4 serve the others.
+module runtime.heap
+
+const INSIDE: usize = 6usize
+
+func active_arena() -> usize:
+    return 0usize
+
+func arena_ready() -> Bool:
+    return true
+
+func arena_span(span: usize) -> Bool:
+    return false
+
+func arena_take(total: usize) -> usize:
+    return 0usize
+
+func arena_unlink(data: usize, total: usize) -> Bool:
+    return false
+
+func arena_lookup(span: usize, data: usize) -> usize:
+    return 0usize
+
+func arena_covers(span: usize, probe0: usize, start: usize, bytes: usize) -> Bool:
+    return false
+
+func arena_give(span: usize, data: usize, total: usize, state: usize) -> Int:
+    return 0

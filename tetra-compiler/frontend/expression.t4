@@ -236,6 +236,8 @@ uses io:
         sym.revoke_views(id, t)
     if sensitive.borrowed(id) || sensitive.contains(ty, 0) != 0:
         return lex.confidential(t, "privacy storage cannot be passed inout")
+    if !lex.eq(lex.at(), "."):
+        islands.change(id, t, ty, writeback)
     if lex.accept("."):
         if !sym.record(ty):
             return lex.syntax(t, "expected a mutable record")
@@ -256,6 +258,7 @@ uses io:
             offset += sym.offset(item - 32, member)
             item = sym.argtype(item - 32, member)
         leases.finish(t, item)
+        islands.change(id, t, item, writeback)
         loans.member(id, t, 2, mark, offset, item)
         places.expire(id, t, sym.depth(), t)
         check_store(t, id, item)
@@ -475,6 +478,7 @@ uses io:
     var column: Int = 1
     var tree: Int = 0
     let pending = cleanup.mark()
+    islands.begin_call(t)
     if n != 0:
         lex.need("(")
         while i <= n:
@@ -489,6 +493,7 @@ uses io:
             let prior = views.argument()
             callback_type(expected)
             let ty = parse(1)
+            islands.argument(start, lex.at(), ty, 0)
             if !implicit_integer(start, expected, ty):
                 convert(t, expected, ty)
             if sym.slice(ty) && leases.value() == 0:
@@ -518,6 +523,7 @@ uses io:
         column += 1
     leases.set(tree)
     cleanup.commit(pending)
+    islands.finish_call(t, id, true)
     return construct(id + 32)
 
 pub func implicit_integer(start: Int, ty: Int, actual: Int) -> Bool
@@ -675,6 +681,8 @@ uses io:
     if !forward && !indirect && sym.asynchronous(id) != (awaiting != 0):
         return lex.error(t, "async calls must be awaited")
     let suspend = awaiting == 1 && !forward
+    if suspend || sym.asynchronous(id):
+        islands.suspends(t)
     awaiting = 0
     if sym.kind(id) == 9 || sym.kind(id) == 7 && lex.eq(lex.at(), "<"):
         id = catalog.specialize(id)
@@ -731,6 +739,7 @@ uses io:
     let mark = loans.mark()
     let transfers = places.checkpoint()
     let first_arg = lex.at()
+    islands.begin_call(t)
     let pending = cleanup.mark()
     var first_stop = first_arg
     var second_arg = first_arg
@@ -752,6 +761,9 @@ uses io:
         while lex.eq(self_start, "(") && lex.eq(self_stop - 1, ")"):
             self_start += 1
             self_stop -= 1
+        if lex.kind(self_start) == 1 && mode0 == 2:
+            islands.remember_keeper(sym.lookup(sym.owner(sym.current()), self_start), self_type)
+        islands.argument(self_start, self_stop, self_type, mode0)
         propagated = leases.flow(propagated, id, 0, mode0, self_start)
         handles = leases.argument(handles, id, 0, mode0, self_start)
         if lex.kind(self_start) == 1 && self_start + 1 == self_stop:
@@ -984,6 +996,7 @@ uses io:
         if sym.kind(id) == 7:
             gen.match_types(env, expected, ty)
             expected = gen.substitute(expected, env)
+        islands.argument(start, lex.at(), ty, mode)
         if mode != 2 && implicit_integer(start, expected, ty):
             ty = expected
         // A direct capture-free function literal has a plain code
@@ -1041,6 +1054,7 @@ uses io:
     if sym.kind(id) == 6:
         cleanup.commit(pending)
         views.combine(provenance)
+        islands.finish_call(t, id, true)
         return construct(id + 32)
     leases.result(t, id, dynamic)
     views.result(provenance, id, dynamic, suspend)
@@ -1089,8 +1103,9 @@ uses io:
         // The list of memory holders follows the frames from here to the caller.
         ir.emit(ir.REF, 0, 0)
         ir.emit(ir.CALL, actors.routine(catalog.telemetry_unit(), "note"), 3)
-    else:
+    else if !islands.budget_check(id):
         ir.emit(ir.CALL, id, i)
+    islands.finish_call(t, id, false)
     if sym.view_result(id):
         ir.emit(ir.FIELD, 1, 1)
     cleanup.commit(pending)
@@ -1408,6 +1423,7 @@ uses io:
     let worker = sym.lookup(unit, name)
     threads.entry(worker, name)
     call(name, worker, false)
+    islands.handed()
     lex.need(")")
     ir.rewind(ir.pc() - 1)
     ir.emit(ir.THREAD, worker, sym.size(worker))
@@ -1538,7 +1554,9 @@ uses io:
         sym.compatible(t, 24, parse(1))
         lex.need(",")
         let outer = views.argument()
+        let sent = lex.at()
         let value = parse(1)
+        islands.leave_function(sent, value)
         views.send(t)
         let constructed = ir.op(ir.pc() - 1) == ir.RECORD
         views.restore(outer)
@@ -2364,6 +2382,11 @@ uses io:
                 return surface.registry()
             if lex.prefix(t, "fiber_") && actors.builtin(t):
                 return actor_call(t)
+    if lex.eq(t, "arena_left"):
+        lex.need("(")
+        lex.need(")")
+        islands.budget_left()
+        return 1
     if lex.eq(t, "i64_from_i32"):
         return checked_integer(t, 1, 5)
     if lex.eq(t, "i64_from_u32"):
@@ -3038,7 +3061,9 @@ func propagate(t: Int) -> Int
 uses io:
     if places.in_cleanup():
         return lex.error(t, "cannot propagate errors from defer")
+    let first = lex.at()
     let ty = checked_call()
+    islands.thrown(first, ty)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
@@ -3169,6 +3194,7 @@ uses io:
             return lex.error(t, "use 'try await' for async typed-error propagation")
         if awaiting != 0 || !sym.asynchronous(sym.current()):
             return lex.error(t, "await requires async context")
+        islands.suspends(t)
         awaiting = 1
         var result = primary(false)
         if awaiting == 1 && sym.callable(result) && lex.eq(lex.at(), "("):
@@ -3647,6 +3673,7 @@ uses io:
         if sym.callable(ty) && (lex.eq(t, "(") || closures.trailing(t)):
             let pending = cleanup.mark()
             members.lend_callback(ty - 65568, ty)
+            islands.calls(receiver, ty)
             ty = call(t, ty - 65568, true)
             cleanup.commit(pending)
             // A scalar use is complete. A later operand owns its own
@@ -3752,6 +3779,7 @@ uses io:
                 return lex.error(t, "invalid cast")
             ir.emit(ir.CAST, target, 0)
             ty = constraints.remember(target)
+    islands.covers(receiver)
     return ty
 
 // Keep a single scalar fallback for every target. Save both evaluated
@@ -3984,6 +4012,7 @@ uses io:
                 views.text_copy()
                 leases.set(0)
                 members.concatenate()
+                islands.fresh(resource_start)
                 continue
             let reversed = left == 9 && variants.optional(right)
             if rank == 3 && (reversed || variants.optional(left) && right == 9):
