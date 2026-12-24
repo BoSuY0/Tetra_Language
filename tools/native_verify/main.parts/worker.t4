@@ -410,7 +410,8 @@ uses io:
         state = finish(pid0, limit * 1000, log_out)
     leftover = stop_children()
     if watching:
-        if state < TIMED_OUT && memory_was_full():
+        let full = memory_was_full()
+        if state < TIMED_OUT && full:
             state = MOVED
         measure_work()
         save_weight(row, held_most)
@@ -661,18 +662,31 @@ uses io:
     files.close(live)
     return code
 
-// One attempt from an empty private directory. An attempt that needs too much memory
-// says nothing about the test, so it starts again on the disk.
-func run_once(row: Int) -> Int
+// The tests of one source file run together, so they need their job.
+func attempt_kind(row: Int, job: Int) -> Int
+uses io:
+    if kinds[row] == SOURCE:
+        return attempt_source(row, job)
+    return attempt(row)
+
+// One attempt from an empty private directory. An attempt that needs too much memory, or
+// that failed while the memory was short, says nothing about the test. It starts again on
+// the disk.
+func run_once(row: Int, job: Int) -> Int
 uses io:
     make_work(row)
-    let code = attempt(row)
-    if code != MOVED:
+    let code = attempt_kind(row, job)
+    let short = code == FAILED && memory_was_short()
+    if code != MOVED && !short:
         return settle(row, code)
     let at = bin.pos()
     bin.raw("note: ")
     s.emit(names[row])
-    bin.raw(" needs more memory for its files than is free; it starts again on the disk\n")
+    if short:
+        bin.raw(" failed while the memory for files was short")
+    else:
+        bin.raw(" needs more memory for its files than is free")
+    bin.raw("; it starts again on the disk\n")
     flush(2, at)
     save_weight(row, held_most * 2)
     if settle(row, PASSED) != PASSED:
@@ -683,7 +697,7 @@ uses io:
         return FAILED
     make_work(row)
     restarted = begin
-    return settle(row, attempt(row))
+    return settle(row, attempt_kind(row, job))
 
 var restarted: i64
 
@@ -708,8 +722,12 @@ uses io:
     var why = 0
     if !prepare(row):
         return result(FAILED, row, 0, reason)
+    // The limit of a row applies to each repeat. The core wrote some data before.
+    var written = 0i64
     for i in 0..<options.repeat:
-        let now = run_once(row)
+        let before = disk_bytes()
+        let now = run_once(row, job_number)
+        written = larger(written, (disk_bytes() - before) / 1024i64)
         if restarted != 0i64:
             // The discarded attempt is no part of the time.
             first = restarted
@@ -735,16 +753,16 @@ uses io:
         // A rule wanted to skip this test. A second failure refutes the rule.
         log_out = job_file(".more.out")
         log_err = job_file(".more.err")
-        if run_once(row) == FAILED:
+        if run_once(row, job_number) == FAILED:
             refute(row)
         else:
             why = s.join(why, "; ", lit("passed on the second attempt"))
     count_disk(1)
     let allowed = field_number(row, "writes", 0)
     if code == PASSED && allowed != 0 && held_most >= 0 &&
-       used_disk - used_copies > allowed as i64 * 1024i64:
+       written > allowed as i64 * 1024i64:
         code = FAILED
-        why = s.join(numbered("wrote ", ((used_disk - used_copies) / 1024i64) as Int, ""),
+        why = s.join(numbered("wrote ", (written / 1024i64) as Int, ""),
             " MiB to the disk; its limit is ", decimal(allowed as i64))
         why = cat(why, " MiB")
     if code == PASSED && kinds[row] != GO && !has_field(row, "live") && !options.fault:
@@ -766,7 +784,15 @@ uses io:
     if claim_dir == 0 || !in_folder(work, claim_dir):
         rename_to(work, kept)
         return kept
-    copy_tree(work, kept, 0)
+    let missing = copy_tree(work, kept, 0)
+    if missing != 0:
+        let at = bin.pos()
+        bin.raw("note: ")
+        bin.number(missing)
+        bin.raw(" files or directories could not be copied to ")
+        s.emit(kept)
+        bin.byte0(10)
+        flush(2, at)
     return kept
 
 func record_pass(row: Int) -> Int

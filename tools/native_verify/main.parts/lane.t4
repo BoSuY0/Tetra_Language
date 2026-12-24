@@ -5,6 +5,7 @@ module main
 // the copy with the number of its test slot. A run builds in a copy v/baseN that it locks.
 // NAME.index describes the files, NAME.user the last checkout, and NAME.busy exists while
 // nobody knows the state: a test runs, or it changed a file, or somebody killed the run.
+// NAME.image names the image that a build copy holds.
 var lane: Int
 var lane_view: Int
 
@@ -50,11 +51,30 @@ uses io:
                 continue
             if lock(cat(path, ".lock"), false, false) >= 0:
                 lane = path
-                sync_lane(false, 0)
-                unlink_at(-100, cat(lane, ".busy"), false)
                 base = lane
+                if pass == 0 && holds_image():
+                    return base
+                sync_lane(false, 0)
+                create_file(cat(lane, ".image"), s.text(image_mark()))
+                unlink_at(-100, cat(lane, ".busy"), false)
                 return base
     return broken("too many runs at once", 0)
+
+// The image and the identity of the index that describes it. Every change of the copy also
+// changes the index, even by a core that does not know this mark.
+func image_mark() -> Int
+uses io:
+    if !stat_at(-100, cat(lane, ".index")):
+        return 0
+    let identity = s.join(decimal(inode()), " ", decimal(changed_at()))
+    return s.join(image_digest, " ", identity)
+
+// A run without a new edit need not even read the index.
+func holds_image() -> Bool
+uses io:
+    let mark = cat(lane, ".image")
+    return exists(mark) && paths.bounded(mark, 256) == image_mark() &&
+        !exists(cat(lane, ".busy")) && same_boot(cat(lane, ".user"))
 
 // Bring the lane to the state of the image. The stat columns of the table then
 // describe the lane, and rows outside the view have a negative size. The mark stays

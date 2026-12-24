@@ -6,6 +6,8 @@ module main
 const CLAIMS: Int = 64
 // Without a record a test reserves this much. A record exists above it.
 const USUAL_MIB: Int = 256
+// Reservations leave this much of the file system free.
+const SPARE_MIB: Int = 512
 
 // Zero: the store is in memory itself, or this host has no usable tmpfs.
 var memory_root: Int
@@ -21,6 +23,8 @@ var held_most: Int
 var next_look: i64
 var next_walk: i64
 var used_then: Int
+// The least free space of the file system in MiB while the test ran.
+var least_free: Int
 
 func file_system(path: Int) -> i64
 uses io:
@@ -47,10 +51,8 @@ uses io:
 func open_memory() -> Int
 uses io:
     memory_root = 0
-    if in_memory(root):
-        return 0
     var dir = setting("TETRA_VERIFY_RAM")
-    if s.is(dir, "off"):
+    if s.is(dir, "off") || dir == 0 && in_memory(root):
         return 0
     if dir == 0:
         dir = numbered("/dev/shm/tetra-verify-", linux.syscall0(107u64) as Int, "")
@@ -102,7 +104,7 @@ uses io:
 func memory_room() -> Int
 uses io:
     let low = floor_mib("TETRA_VERIFY_FREE_MEMORY_GIB", 2048) + 1024
-    var room = least((available_mib() - low) / 2, free_mib(memory_root) - 512)
+    var room = least((available_mib() - low) / 2, free_mib(memory_root) - SPARE_MIB)
     let given = setting("TETRA_VERIFY_RAM_MIB")
     if given != 0:
         room = least(room, number_option(given, 0, 0, 16777216))
@@ -280,11 +282,56 @@ uses io:
                 sum += facts[8] * 512i64
     return sum
 
+// A deleted file stays in memory while a process of the test holds it open, but no name
+// leads to it. Only the control group names all processes. The mark of a file is its number.
+var open_files: [1024]i64
+
+func deleted_bytes() -> i64
+uses io:
+    if test_group == 0 || !stat_at(-100, claim_dir):
+        return 0i64
+    let device = facts[0]
+    var data = w.allocate(65536)
+    defer:
+        w.close(data)
+    let n = files.read(-100, s.text(cat(test_group, "/cgroup.procs")), data)
+    let list = w.view(data, 0, most(n, 0))
+    var sum = 0i64
+    var count = 0
+    var at = 0
+    while at < list.len:
+        let end = lines.end(list, at)
+        let pid = s.intern(paths.slice(list, at, end))
+        at = end + 1
+        let dir = files.directory(-100, s.text(s.join(lit("/proc/"), "", cat(pid, "/fd"))), false)
+        if dir < 0:
+            continue
+        entries.start(0)
+        while count < 1024 && entries.try_advance(dir, 0) > 0:
+            let name = entries.name(0)
+            unsafe:
+                // This follows the link of the descriptor to the file.
+                if linux.syscall4(262u64, dir as u64, name.data as u64, facts.ptr as u64,
+                   0u64) != 0i64:
+                    continue
+            if facts[0] != device || facts[2] != 0i64 || file_mode() >> 12 != 8:
+                continue
+            // Processes share open files.
+            open_files[count] = inode()
+            var first = 0
+            while open_files[first] != inode():
+                first += 1
+            if first == count:
+                sum += facts[8] * 512i64
+                count += 1
+        files.close(dir)
+    return sum
+
 func measure_work() -> Int
 uses io:
     let dir = files.directory(-100, s.text(work), false)
     if dir >= 0:
-        held_now = (tree_bytes(dir, 0) / 1048576i64) as Int
+        held_now = ((tree_bytes(dir, 0) + deleted_bytes()) / 1048576i64) as Int
         files.close(dir)
     held_most = most(held_most, held_now)
     return held_now
@@ -297,6 +344,7 @@ uses io:
     next_walk = 0i64
     if watching:
         used_then = free_mib(memory_root)
+        least_free = used_then
     return held_now
 
 // Must the running test leave the memory? The free space of the file system tells at once
@@ -308,6 +356,7 @@ uses io:
         return false
     next_look = now + 100000000i64
     let space = free_mib(memory_root)
+    least_free = least(least_free, space)
     let possible = held_now + most(0, used_then - space)
     if now >= next_walk || possible > claim_mib * 3 / 4:
         used_then = space
@@ -326,7 +375,22 @@ uses io:
 // A write may have failed for lack of space, whatever the test made of it.
 func memory_was_full() -> Bool
 uses io:
-    return watching && free_mib(memory_root) < 64
+    least_free = least(least_free, free_mib(memory_root))
+    return watching && least_free < 64
+
+// Can lack of space be the reason of a failure? All reservations together leave SPARE_MIB
+// free. With less, another program fills the file system, and a large write can fail
+// although some space is left. A test can also ask for more than there is and say so.
+func memory_was_short() -> Bool
+uses io:
+    return watching && (least_free < SPARE_MIB || says_full(log_out) || says_full(log_err))
+
+func says_full(path: Int) -> Bool
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    return find(w.view(data, 0, loaded), w.text_view("No space left on device"), 0) >= 0
 
 func weight_file(row: Int) -> Int
 uses io:
@@ -350,28 +414,44 @@ uses io:
     return publish(path, s.text(decimal(wanted as i64)))
 
 // Copy a tree to another file system. Holes stay holes. Sockets and pipes have no content.
+// Return the number of entries that could not be copied.
 func copy_tree(from: Int, to: Int, level: Int) -> Int
 uses io:
-    let dir = files.directory(-100, s.text(from), false)
+    if level >= 64 || !stat_at(-100, from):
+        return 1
+    let mode = file_mode() & 4095
+    var dir = files.directory(-100, s.text(from), false)
     if dir < 0:
-        return 0
+        // The test took the permission away. The copy gets the same mode.
+        change_mode(from, 448)
+        dir = files.directory(-100, s.text(from), false)
+    if dir < 0:
+        return 1
     files.close(folder(to))
-    var count = 0
+    var missing = 0
     entries.start(level)
-    while entries.try_advance(dir, level) > 0:
+    while true:
+        let found = entries.try_advance(dir, level)
+        if found <= 0:
+            if found < 0:
+                missing += 1
+            break
         let name = s.intern(entries.name(level))
         let source = s.join(from, "/", name)
         let target = s.join(to, "/", name)
         let kind = entries.kind(level)
-        if kind == 4 && level < 62:
-            count += copy_tree(source, target, level + 1)
+        var done = true
+        if kind == 4:
+            missing += copy_tree(source, target, level + 1)
         else if kind == 10:
-            make_link(link_target(-100, source), -100, target)
+            done = make_link(link_target(-100, source), -100, target)
         else if kind == 8:
-            copy_sparse(source, target)
-            count += 1
+            done = copy_sparse(source, target)
+        if !done:
+            missing += 1
     files.close(dir)
-    return count
+    change_mode(to, mode)
+    return missing
 
 func copy_sparse(from: Int, to: Int) -> Bool
 uses io:

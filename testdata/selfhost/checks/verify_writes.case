@@ -12,6 +12,7 @@
 : repo/tools/native_verify/tests.entries
 + writes group:small 1
 + writes group:heavy 1
++ writes group:within 1
 +
 + family bash
 +     bare
@@ -56,6 +57,24 @@
 +     writes 1
 +     run /usr/bin/bash heavy.sh {home}/limited
 +
++ command within
++     as bash
++     groups within
++     writes 1
++     run /usr/bin/bash heavy.sh {home}/within 600000
++
++ command hidden
++     as bash
++     run /usr/bin/bash hidden.sh {work} {home}
++
++ command wants
++     as bash
++     run /usr/bin/bash wants.sh {work} {home}/go 300M
++
++ command demands
++     as bash
++     run /usr/bin/bash wants.sh {work} {home}/repo 3000M
++
 + command reads
 +     as bash
 +     run /usr/bin/bash reads.sh
@@ -85,9 +104,22 @@
 + truncate -s 1T $1/holes
 + mkdir $1/sub
 + ln -s ../left.txt $1/sub/link
++ mkdir -p $1/closed/in $1/$(printf 'd/%.0s' {1..70})
++ echo hidden evidence >$1/closed/in/file
++ chmod 000 $1/closed
 + exit 1
 : repo/heavy.sh
-+ head -c 3000000 /dev/urandom >$1
++ head -c ${2:-3000000} /dev/urandom >$1
+: repo/hidden.sh
++ echo start >>$2/starts
++ exec 3>$1/x
++ rm $1/x
++ fallocate -l 600M /dev/fd/3
++ sleep 1
+: repo/wants.sh
++ echo x >$1/file
++ while ! [ -e $2 ]; do sleep 0.05; done
++ fallocate -l $3 $1/big || { rm -f $1/big; exit 1; }
 : repo/reads.sh
 + cat input.txt
 : repo/damages.sh
@@ -147,6 +179,18 @@ T ok      large
 T starts 4
 T 400 MiB of files in memory
 T left 0
+= a deleted file that a test holds open counts too
+. checkout
+: session
++ . ./setup.sh
++ $verify run hidden 2>&1
++ echo "starts $(wc -l <starts)"
++ $verify show last
+$ /usr/bin/bash session {verify} {dir}
+n 1 needs more memory for its files than is free; it starts again on the disk
+T ok      hidden
+T starts 2
+T on the disk for lack of memory
 = all runs share one budget
 . checkout
 : session
@@ -236,15 +280,22 @@ T after the next run: left 0
 . checkout
 : session
 + . ./setup.sh
-+ $verify run breaks
++ $verify run breaks 2>&1
 + cd store/runs/*/0.work
 + cat sub/link
++ stat -c "mode %a" closed
++ chmod 700 closed
++ cat closed/in/file
 + stat -c "size %s" holes
 + echo "blocks $(($(stat -c %b holes) < 100))"
++ rm -r d
 + echo "left $(left)"
 $ /usr/bin/bash session {verify} {dir}
+T note: 1 files or directories could not be copied to 
 T FAIL    breaks
 T evidence
+T mode 0
+T hidden evidence
 T size 1099511627776
 T blocks 1
 T left 0
@@ -272,6 +323,17 @@ T status 1
 T fail  group:heavy
 T written per run
 ^ 3\.0 MB  0 MiB  (heavy|limited)
+= a limit of written data applies to each repeat
+. checkout
+: session
++ . ./setup.sh
++ $verify run within --repeat=3
++ $verify run group:within --fresh --repeat=3
+$ /usr/bin/bash session {verify} {dir}
+^ ok      within .*
+^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
+^ ok      within .*
+^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
 = a damaged or abandoned copy is repaired without a new one
 . checkout
 : session
@@ -296,7 +358,7 @@ T FAIL    damages
 T changed its input
 T ok      reads
 ^ pass  reads  [^\n]* wrote 0\.[0-9] MB
-T breaks.sh damages.sh heavy.sh holds.sh input.txt large.sh long.sh other.txt
+T breaks.sh damages.sh heavy.sh hidden.sh holds.sh input.txt large.sh long.sh other.txt
 T ok      reads
 T ok      where
 T copies 2
@@ -336,3 +398,23 @@ $ /usr/bin/unshare -Urm /usr/bin/bash session {verify} {dir}
 T starts again on the disk
 T ok      holds
 T ok      where
+= a failure for lack of space in memory decides nothing
+. checkout
+: session
++ export PATH=/usr/bin HOME=$2
++ mkdir ram
++ mount -t tmpfs -o size=1000M,mode=700 tmpfs $2/ram
++ export TETRA_VERIFY_RAM=$2/ram
++ $1 $2/store $2/repo run demands 2>&1
++ $1 $2/store $2/repo run wants 2>&1 &
++ until [ -e ram/1/w/file ]; do sleep 0.02; done
++ fallocate -l 800M ram/others
++ touch go
++ wait
++ $1 $2/store $2/repo show last
+$ /usr/bin/unshare -Urm /usr/bin/bash session {verify} {dir}
+T demands failed while the memory for files was short; it starts again on the disk
+T ok      demands
+T wants failed while the memory for files was short; it starts again on the disk
+T ok      wants
+T on the disk for lack of memory

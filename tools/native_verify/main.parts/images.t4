@@ -191,6 +191,7 @@ uses io:
         unlink_at(-100, stale_path[i], false)
         remove_tree(-100, copy, 0)
         unlink_at(-100, cat(copy, ".user"), false)
+        unlink_at(-100, cat(copy, ".image"), false)
         removed += 1
     return removed
 

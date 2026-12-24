@@ -107,7 +107,7 @@ passes `./package/TestName` to `scripts/ci/verify run`.
 | `env NAME=VALUE`, `inherit NAME` | the environment beyond the defaults |
 | `exit` | the expected exit status |
 | `limit`, `cost` | time limit and first estimate in seconds |
-| `writes` | MiB that the test may write to the disk |
+| `writes` | MiB that the test may write to the disk in each repeat |
 | `disk REASON` | the private directory must lie on a real disk, not in memory |
 | `inputs` | the only files that the test may see; the default is the whole copy |
 | `place SOURCE [TARGET]` | copy a file into the private directory and run there |
@@ -181,14 +181,19 @@ disk. The private directory of a test is therefore `/dev/shm/tetra-verify-UID/N/
   256 MiB, or what it needed last time. Without room it works on the disk.
 - Ten times per second the core looks whether a test outgrows its reservation. If no more memory is
   free, the core discards the attempt, says so, and starts the test again on the disk. It does the
-  same if the file system in memory was full. The discarded attempt never decides.
+  same if the file system in memory was full, and after a failure if less than 512 MiB of it were
+  free or the output says `No space left on device`. The discarded attempt never decides.
+- A deleted file counts while a process holds it open, if the user manager gives the test a control
+  group. A deleted file that is only mapped does not count.
 - A row that needs `fsync`, reflinks or another property of a real file system says `disk REASON`.
-- A failed test keeps its directory: the core copies it to the record of the run on the disk.
+- A failed test keeps its directory: the core copies it to the record of the run on the disk. It
+  says how many entries it could not copy, for example below 64 nested directories.
 - The kernel frees the lock of a killed run. A janitor process, the end of every run and the start
   of the next one remove directories without a lock.
 
 `TETRA_VERIFY_RAM` names another tmpfs directory with mode 0700, or is `off`. `TETRA_VERIFY_RAM_MIB`
-lowers the common budget. If the store itself lies in memory, tests work in the store.
+lowers the common budget. If the store itself lies in memory, tests work in the store, unless
+`TETRA_VERIFY_RAM` names a directory.
 
 The written bytes are those that the processes handed to a disk, before compression. A short-lived
 file may count although it never arrives. The kernel does not bill the metadata of btrfs to a

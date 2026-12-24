@@ -50,12 +50,22 @@ uses io:
     arg(path)
     return env("PATH", 0)
 
-func run_source_once(row: Int) -> Int
+// Status 1 with a report leaves the reason empty: the report names the failed tests.
+func attempt_source(row: Int, job: Int) -> Int
 uses io:
-    source_command(0)
+    reason = 0
+    source_command(job)
     let status = execute(row, lane, field_number(row, "limit", 60))
-    reason = numbered("exit status ", status, "")
-    return status
+    if status == MOVED:
+        return MOVED
+    if status == 0:
+        return PASSED
+    if status > 1:
+        reason = numbered("the test command ended with status ", status, "")
+        let detail = first_line_of(log_err)
+        if detail != 0:
+            reason = s.join(reason, ": ", detail)
+    return FAILED
 
 func run_source(job: Int) -> Int
 uses io:
@@ -63,29 +73,22 @@ uses io:
     let count = job_to[job] - job_from[job]
     log_out = job_file(".out")
     log_err = job_file(".err")
-    make_work(first)
-    source_command(job)
-    let begin = clock.now()
-    let limit = field_number(first, "limit", 60)
-    var ok = true
+    disk_place = 0
+    var begin = clock.now()
+    var code = PASSED
     for i in 0..<options.repeat:
-        let status = execute(first, lane, limit)
-        ok = status == 0
-        if status > 1:
-            reason = numbered("the test command ended with status ", status, "")
-            let detail = first_line_of(log_err)
-            if detail != 0:
-                reason = s.join(reason, ": ", detail)
-            settle(first, FAILED)
-            return source_failed(job, FAILED, reason, elapsed(begin))
-        if !ok:
+        code = run_once(first, job)
+        if restarted != 0i64:
+            begin = restarted
+            restarted = 0i64
+        if code != PASSED:
             break
     let ms = elapsed(begin)
+    if code != PASSED && reason != 0:
+        return source_failed(job, code, reason, ms)
     var text = load(log_out)
     let body = s.intern(w.view(text, 0, loaded))
     w.close(text)
-    if settle(first, PASSED) != PASSED:
-        return source_failed(job, FAILED, reason, ms)
     var d = structured.parse(body)
     defer:
         doc.close(d)

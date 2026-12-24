@@ -52,6 +52,11 @@ func signed(v: w.View) -> i64:
         return 0i64 - parsed(paths.slice(v, 1, v.len))
     return parsed(v)
 
+func larger(a: i64, b: i64) -> i64:
+    if a > b:
+        return a
+    return b
+
 func natural(id: Int) -> Int
 uses io:
     let n = parsed(s.text(id))

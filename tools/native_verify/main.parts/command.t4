@@ -515,10 +515,11 @@ uses io:
         if limit_name[i] != selectors[0]:
             continue
         let used = (total - run_copies - copied as i64 * COPY_KIB) / 1024i64
-        if used <= limit_mib[i] as i64:
+        // Every repeat may write that much.
+        let allowed = limit_mib[i] as i64 * options.repeat as i64
+        if used <= allowed:
             return 0
-        var why = s.join(decimal(used), " MiB written to the disk; the limit is ", decimal(
-            limit_mib[i] as i64))
+        var why = s.join(decimal(used), " MiB written to the disk; the limit is ", decimal(allowed))
         why = cat(why, " MiB")
         if left_memory || memory_root == 0:
             let at = bin.pos()

@@ -231,13 +231,7 @@ uses io, link:
     sync_lane(true, group_path(0))
     log_out = job_file(".out")
     log_err = job_file(".err")
-    make_work(row)
-    var code = 0
-    if kinds[row] == SOURCE:
-        code = run_source_once(row)
-    else:
-        code = attempt(row)
-    if code != 0:
+    if run_once(row, 0) != PASSED:
         show_tail(log_err)
         return refuse("the test does not pass under observation", reason)
     save_coverage(row)
