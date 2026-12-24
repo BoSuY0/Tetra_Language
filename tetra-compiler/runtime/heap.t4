@@ -299,6 +299,11 @@ uses mem:
             return 0usize
     return at
 
+func lend(at: usize) -> Bool
+uses mem:
+    let state = state_of(at)
+    return has(state, OCCUPIED) && change_state(at, state, state | flag(LENT))
+
 // The first three words hold the sequence and a readable empty slice.
 // Each of the 64 reusable rows holds ticket, scope, control, data and type.
 // The allocator lock covers the entire operation, including publication.
@@ -326,8 +331,12 @@ uses mem:
         while i < 64:
             let row = base.offset((3 + i * 5) as isize)
             if row.read() == 0usize:
-                mark_state(left, state_of(left) | flag(LENT))
-                mark_state(right, state_of(right) | flag(LENT))
+                // The owner of a block can release it without the lock.
+                if !lend(left):
+                    return 0usize
+                if !lend(right):
+                    change_state(left, state_of(left), state_of(left) & ~flag(LENT))
+                    return 0usize
                 let ticket = next | i as usize
                 row.offset(1isize).write(scope)
                 row.offset(2isize).write(control)
@@ -368,7 +377,7 @@ uses mem:
                         let at = lookup(row.offset(j).read() + 8usize)
                         if at == 0usize:
                             return 0
-                        mark_state(at, state_of(at) & ~flag(LENT))
+                        change_state(at, state_of(at), state_of(at) & ~flag(LENT))
                         j += 1isize
                     row.write(0usize)
             i += 1
@@ -384,9 +393,9 @@ uses mem:
         return 0usize
     let state = state_of(at)
     if has(state, LENT) || has(state, EXPORTED) || state & SHARES == SHARES ||
-       word(at, 0isize) < 16usize || word(descriptor, 0isize) != data:
+       word(at, 0isize) < 16usize || word(descriptor, 0isize) != data ||
+       !change_state(at, state, state + 1usize):
         return 0usize
-    mark_state(at, state + 1usize)
     return descriptor
 
 // The compiler supplies an exclusive local, record field or collection cell.

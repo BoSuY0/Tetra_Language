@@ -11,7 +11,6 @@ import { evaluate, stage2, work } from './cli.mjs';
 const dir = mkdtempSync(join(work, 'memory-runtime-'));
 const base = 'tetra-compiler/runtime/heap';
 const parts = readdirSync(base + '.parts').filter(f => f.endsWith('.t4')).sort();
-const sources = [base + '.t4', ...parts.map(f => join(base + '.parts', f))];
 function publicCalls(code) {
   return code.replace(/core\.heap_syscall\((\d+)([^()]*)\)/g, (_, number, tail) => {
     const args = tail.split(',').slice(1).map(a => ', (' + a.trim() + ') as u64');
@@ -21,13 +20,16 @@ function publicCalls(code) {
 const telemetry = publicCalls(readFileSync('tetra-compiler/runtime/telemetry.t4', 'utf8'))
   .replace('module runtime.telemetry', 'module metrics\nimport lib.sys.linux as linux');
 writeFileSync(join(dir, 'metrics.t4'), telemetry);
-const provider = publicCalls(sources.map(f => readFileSync(f, 'utf8')).join('\n'))
+// A program has the part for one heap or the part for a heap of each thread.
+const variant = unused => publicCalls([base + '.t4', ...parts.filter(f => f !== unused)
+  .map(f => join(base + '.parts', f))].map(f => readFileSync(f, 'utf8')).join('\n'))
   .replace(/^module runtime\.heap$/gm, '')
   // Always exercise the full portable hash in the unprivileged caller.
   .replace(/^ +at = core\.heap_blocks\(.*\)$/m, '')
   .replaceAll('core.heap_cas(', 'compare_control(')
   .replaceAll('core.heap_event(', 'metrics.heap_event(')
   .replaceAll('core.owner_event(', 'owner_event(');
+const provider = variant('heaps.t4');
 assert(!provider.includes('core.heap_'));
 const test = readFileSync(new URL('./memory_runtime.t4.in', import.meta.url), 'utf8');
 const source = join(dir, 'main.t4');
@@ -62,6 +64,19 @@ for (const mode of ['-O0', '-O3']) {
   const lengths = [0, 8, 56, 64, 160, 192, 256, 512, 576];
   const sums = lengths.map(n => createHash('sha256').update(Buffer.alloc(n)).digest());
   assert.deepEqual(r.stdout.subarray(bytes), Buffer.concat(sums));
+}
+// The same block checks and the steps of several threads on a heap for each of them.
+const heaps = variant('single.t4');
+assert(!heaps.includes('core.heap_'));
+const shared = test.slice(0, test.indexOf('// One heap for the whole program:'));
+const each = readFileSync(new URL('./memory_heaps.t4.in', import.meta.url), 'utf8');
+writeFileSync(source, imports + heaps + '\n' + shared + each);
+for (const mode of ['-O0', '-O3']) {
+  const path = join(dir, 'heaps' + mode);
+  evaluate(stage2, ['build', mode, '-I', '.', source, '-o', path]);
+  const r = spawnSync(path, [], { env: { PATH: '' }, timeout: 20000 });
+  assert.ifError(r.error);
+  assert.equal(r.status, 0, 'heaps ' + mode + ': ' + r.stderr);
 }
 // A failed provenance check cannot return a recoverable allocation error.
 const setup = `    let d = load(root, HANDLE)
@@ -104,4 +119,4 @@ for (const [code, body, prefix = setup] of [
   assert.equal(r.status, 70, body + ': ' + r.stderr);
   assert.match(String(r.stderr), new RegExp('^tetra: fatal memory MEMRT' + code + ' [a-z_]+\\n$'));
 }
-console.log('Memory runtime: TLS, domains, ownership, V4 snapshots, seals and faults passed.');
+console.log('Memory runtime: TLS, domains, ownership, V4 snapshots, seals, thread heaps and faults passed.');

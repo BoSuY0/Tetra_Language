@@ -173,13 +173,15 @@ uses io, mem:
     if bin == 45:
         stop = data + usable_bytes(total - 16usize)
         set(span, USED, 0usize)
-        if word(span, EXTENT) > LARGEST_KEPT:
+        if resting || word(span, EXTENT) > LARGEST_KEPT:
             mark_state(data - BLOCK, 0usize)
             return close_span(span)
         wipe(base, (stop + 15usize) & ~15usize)
         set(span, STATE, IDLE)
         return keep(span | WHOLE)
     wipe(data - lead, stop)
+    if visiting && !paged(bin):
+        return park(span, data)
     let live = word(span, USED) - 1usize
     set(span, USED, live)
     let state = word(span, STATE)
@@ -222,9 +224,13 @@ uses mem:
     if index >= word(span, CARVED):
         return false
     let data = slot_data(span, index)
-    if !has(state_of(data - BLOCK), OCCUPIED) || start < data:
+    let state = state_of(data - BLOCK)
+    let total = word(data - BLOCK, 0isize)
+    // Another thread can release the block now. Then its first word is no size.
+    if !has(state, OCCUPIED) || start < data || total < 16usize ||
+       total - 16usize > word(span, SLOT) - word(span, LEAD) || !steady(data - BLOCK, state):
         return false
-    let extent = word(data - BLOCK, 0isize) - 16usize
+    let extent = total - 16usize
     return bytes <= extent && start - data <= extent - bytes
 
 // A shared pointer may refer to an interior word. Verify the whole range
@@ -268,8 +274,17 @@ uses io, mem:
     if total != bytes + 16usize || has(state, LENT) || has(state, EXPORTED):
         return 0
     if state & SHARES != 0usize:
-        return mark_state(at, state - 1usize)
+        if change_state(at, state, state - 1usize):
+            return 1
+        return 0
     let span = span_of(data)
+    if word(span, OWNER) != book:
+        return visit(span, data, bytes, state)
+    return finish_release(span, data, bytes, state)
+
+func finish_release(span: usize, data: usize, bytes: usize, state: usize) -> Int
+uses io, mem:
+    let total = bytes + 16usize
     if has(state, REGION) && word(span, KIND) != 0usize &&
        word(data - LINKS, 2isize) != 0usize:
         if unlink_member(data) == 0:
@@ -280,7 +295,7 @@ uses io, mem:
         core.owner_event(5, bytes)
     else if claimed:
         core.owner_event(1, bytes)
-    if !recycle(span, data, total):
+    if !end_block(data - BLOCK, state, total) || !recycle(span, data, total):
         return 0
     if claimed && wide:
         core.owner_event(6, bytes)
@@ -359,7 +374,8 @@ uses io, mem:
             while word(span, USED) != 0usize && index < word(span, CARVED):
                 let data = slot_data(span, index)
                 let state = state_of(data - BLOCK)
-                if has(state, OCCUPIED) && has(state, REGION) && !release_member(data):
+                if has(state, OCCUPIED) && has(state, REGION) && !release_member(data) &&
+                   (!several() || !deserted || state_of(data - BLOCK) == state):
                     return false
                 index += 1usize
             span += RECORD_BYTES

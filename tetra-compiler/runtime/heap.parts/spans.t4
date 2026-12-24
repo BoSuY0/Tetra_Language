@@ -10,12 +10,13 @@ const UNIT: usize = 65536usize
 // the ring of kept memory. A small program touches one page of each table.
 const ROOT_WORDS: usize = 32768usize
 const LEAF_WORDS: usize = 65536usize
-const BOOK_WORDS: usize = 384usize
+const BOOK_WORDS: usize = 1024usize
 const CHUNK_WORDS: usize = 8192usize
 
 // Words of a span record. Its address leaves room for a slot number in the ring.
-const RECORD_BYTES: usize = 128usize
-const RECORD_WORDS: Int = 16
+// The last quarter is written by other threads, so it has a cache line of its own.
+const RECORD_BYTES: usize = 256usize
+const RECORD_WORDS: Int = 32
 const BASE: isize = 0isize
 const SLOT: isize = 1isize
 const LEAD: isize = 2isize
@@ -23,15 +24,17 @@ const SCALE: isize = 3isize
 const FREE: isize = 4isize
 const USED: isize = 5isize
 const CARVED: isize = 6isize
-const LIMIT: isize = 7isize
+// The book of the heap that made the span. Only its thread takes slots from it.
+const OWNER: isize = 7isize
 const BIN: isize = 8isize
 const KIND: isize = 9isize
 const STATE: isize = 10isize
-const NEXT: isize = 11isize
-const PRIOR: isize = 12isize
-const EXTENT: isize = 13isize
-const HOT: isize = 14isize
-const COLD: isize = 15isize
+const LIMIT: isize = 11isize
+const EXTENT: isize = 12isize
+const NEXT: isize = 13isize
+const PRIOR: isize = 14isize
+const HOT: isize = 16isize
+const COLD: isize = 17isize
 
 // A partial span is linked in its bin and has room. A full one has no list.
 const CURRENT: usize = 1usize
@@ -53,7 +56,9 @@ const MARK: Int = 368
 const TOP: Int = 369
 const KEPT: Int = 370
 const HELD: Int = 371
-const RING: Int = 8576
+const SELF: Int = 372
+const SPARE: Int = 373
+const RING: Int = 384
 const RING_SIZE: Int = 64
 
 // Freed memory that later allocations can use without a system call. Above this
@@ -68,10 +73,12 @@ var book: usize
 var leaves: usize
 var chunks: usize
 var next_record: usize
-var spare_record: usize
 var ceiling: usize
 var closed: Bool
 var deserted: Bool
+// The book belongs to another thread that still runs, or to one that has ended.
+var visiting: Bool
+var resting: Bool
 
 func word(at: usize, i: isize) -> usize
 uses mem:
@@ -105,7 +112,7 @@ uses io:
     return core.heap_syscall(11, base, bytes) == 0i64
 
 func first_bytes() -> usize:
-    let words = ROOT_WORDS + LEAF_WORDS + BOOK_WORDS + CHUNK_WORDS + RING_SIZE as usize
+    let words = ROOT_WORDS + LEAF_WORDS + BOOK_WORDS + CHUNK_WORDS
     return words * sizeof(usize) as usize
 
 func chunk_bytes() -> usize:
@@ -133,6 +140,7 @@ uses io, mem:
     map = base
     book = base + (ROOT_WORDS + LEAF_WORDS) * sizeof(usize) as usize
     ceiling = base & ~(UNIT - 1usize)
+    record_note(SELF, book)
     return open_chunk(book + BOOK_WORDS * sizeof(usize) as usize, chunk_bytes()) != 0
 
 // The record of the span that holds an address, or zero. The two shifts also
@@ -206,9 +214,10 @@ uses io:
 
 func take_record() -> usize
 uses io, mem:
-    var at = spare_record
+    // A record never moves to another heap: its thread can read it without the lock.
+    var at = note(SPARE)
     if at != 0usize:
-        spare_record = word(at, NEXT)
+        record_note(SPARE, word(at, NEXT))
         set(at, NEXT, 0usize)
         return at
     if next_record == chunks + word(chunks, 1isize):
@@ -225,9 +234,8 @@ func drop_record(span: usize) -> Int
 uses mem:
     for i in 0..<RECORD_WORDS:
         set(span, i as isize, 0usize)
-    set(span, NEXT, spare_record)
-    spare_record = span
-    return 1
+    set(span, NEXT, note(SPARE))
+    return record_note(SPARE, span)
 
 func open_span(bytes: usize) -> usize
 uses io, mem:
@@ -242,6 +250,7 @@ uses io, mem:
         return 0usize
     set(span, BASE, base)
     set(span, EXTENT, bytes)
+    set(span, OWNER, book)
     if !bind_units(base, bytes, span):
         close_span(span)
         return 0usize
@@ -423,10 +432,15 @@ uses mem:
 // Give the oldest kept item back to the system.
 func evict() -> Bool
 uses io, mem:
-    let item = forget(0)
+    return discard(forget(0))
+
+func discard(item: usize) -> Bool
+uses io, mem:
     let span = item & ~WHOLE
     let index = item & WHOLE
     if index == WHOLE:
+        if visiting && !paged(word(span, BIN) as Int):
+            return hollow(span)
         return close_span(span)
     let size = word(span, SLOT)
     let start = word(span, BASE) + index * size
@@ -449,6 +463,8 @@ uses io, mem:
 
 func keep(item: usize) -> Bool
 uses io, mem:
+    if resting:
+        return discard(item)
     let bytes = weight(item)
     while note(KEPT) as Int == RING_SIZE || note(HELD) + bytes > KEEP:
         if !evict():
@@ -547,6 +563,8 @@ uses io, mem:
                 return true
             at += RECORD_BYTES
         chunk = word(chunk, 0isize)
+    if !close_books():
+        return false
     let base = map
     let first = book + BOOK_WORDS * sizeof(usize) as usize
     var last = chunks

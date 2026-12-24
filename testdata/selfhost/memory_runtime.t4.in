@@ -446,7 +446,7 @@ uses io, mem:
                 return -2
             if bin == 45 && !empty_words(word(span, BASE), word(span, BASE) + size):
                 return -3
-    if live != word(span, USED):
+    if live != word(span, USED) - parked_slots(span):
         return -4
     var vacant = 0usize
     if bin == 45:
@@ -463,10 +463,21 @@ uses io, mem:
                 return -6
             vacant += 1usize
             at = load(at - BLOCK, 0)
+        at = first_parked(span)
+        var parked = 0usize
+        while at != 0usize && parked <= carved:
+            if lookup(at) != 0usize || span_of(at) != span:
+                return -11
+            parked += 1usize
+            at = load(at - BLOCK, 0)
+        if parked != parked_slots(span):
+            return -12
+        vacant += parked
     if vacant + live != carved:
         return -7
-    if state == PARTIAL && (live == 0usize || live == word(span, LIMIT)) && !paged(bin) ||
-       state == FULL && live != word(span, LIMIT) || state == IDLE && live != 0usize ||
+    let used = word(span, USED)
+    if state == PARTIAL && (live == 0usize || used == word(span, LIMIT)) && !paged(bin) ||
+       state == FULL && used != word(span, LIMIT) || state == IDLE && live != 0usize ||
        state == SINGLE && live != 1usize:
         return -8
     return live as Int
@@ -569,7 +580,7 @@ uses io, mem:
             bytes -= n
             tally_model(size_class(n), n, false)
             tally_model(46, n, false)
-        if load(root, LIVE) != live as usize || load(root, LOGICAL) != bytes:
+        if live_blocks() != live as usize || live_bytes() != bytes:
             return 106
         if step % 200 == 0 && audit() != live:
             return 107
@@ -584,7 +595,7 @@ uses io, mem:
     for row in 0..<47:
         if !counters_hold(row, earlier[row]):
             return 128
-    if audit() != 0 || load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+    if audit() != 0 || live_blocks() != 0usize || live_bytes() != 0usize:
         return 109
     return 0
 
@@ -644,7 +655,7 @@ uses io, mem:
     for i in 0..<4095:
         if release(data, 40usize) != 1:
             return 113
-    if load(root, LIVE) != 1usize || release(data, 39usize) != 0:
+    if live_blocks() != 1usize || release(data, 39usize) != 0:
         return 114
     let at = data - BLOCK
     let state = state_of(at)
@@ -692,6 +703,7 @@ func check_limits() -> Int
 uses io, mem:
     let owners = load(root, MAX_OWNERS)
     let bytes = load(root, MAX_BYTES)
+    forget_lease()
     put(root, MAX_OWNERS, 2usize)
     put(root, MAX_BYTES, 1000usize)
     let a = acquire(16usize + 600usize)
@@ -704,7 +716,7 @@ uses io, mem:
     if acquire(17usize) != 0usize || release(b + 16usize, 400usize) != 1:
         return 120
     put(root, MAX_OWNERS, owners)
-    if release(a + 16usize, 600usize) != 1 || load(root, LIVE) != 0usize || audit() != 0:
+    if release(a + 16usize, 600usize) != 1 || live_blocks() != 0usize || audit() != 0:
         return 121
     return 0
 
@@ -775,6 +787,24 @@ uses io, mem:
     if limits != 0:
         return limits
     return check_return(p)
+
+// One heap for the whole program: the root counts its blocks.
+func parked_slots(span: usize) -> usize:
+    return 0usize
+
+func first_parked(span: usize) -> usize:
+    return 0usize
+
+func live_blocks() -> usize
+uses mem:
+    return load(root, LIVE)
+
+func live_bytes() -> usize
+uses mem:
+    return load(root, LOGICAL)
+
+func forget_lease() -> Int:
+    return 0
 
 func main() -> Int
 uses io, mem:

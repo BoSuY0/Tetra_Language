@@ -1,5 +1,7 @@
 // Native stack ABI adapters for the Tetra heap. Only the threads-capable
 // path needs a lock. The word at +0 is disjoint from the worker counters.
+// With a heap for each thread, GS holds the address of its book. The routines in
+// heap.parts/fast.t4 then run without the lock and take it only for a miss.
 module codegen.heap
 
 import ir.allocator as plan
@@ -9,6 +11,8 @@ import link.image as bin
 import sema.symbols as sym
 
 var scoped: Bool
+var enter_at: Int
+var leave_at: Int
 
 pub func scope(local: Bool) -> Bool:
     scoped = local
@@ -34,10 +38,109 @@ func unlock() -> Int:
     bin.pair(0x89, 0x15)
     return links.data(sym.storage())
 
+// The lock of the slow path, as a routine. The holder works on its own heap and
+// first collects what other threads released. A waiting thread lets others run.
+func gates() -> Int:
+    bin.byte0(0xe9)
+    let skip = bin.word(0)
+    enter_at = bin.pos()
+    bin.byte0(0xb9)
+    bin.word(100)
+    let again = bin.pos()
+    bin.byte0(0xb8)
+    bin.word(1)
+    bin.pair(0x87, 5)
+    links.data(sym.storage())
+    bin.pair(0x85, 0xc0)
+    let taken = ahead(EQUAL)
+    let wait = bin.pos()
+    bin.pair(0xf3, 0x90)
+    bin.pair(0xff, 0xc9)
+    let long = ahead(EQUAL)
+    bin.pair(0x8b, 5)
+    links.data(sym.storage())
+    bin.pair(0x85, 0xc0)
+    bin.pair(0x75, wait - bin.pos() - 2)
+    bin.pair(0xeb, again - bin.pos() - 2)
+    here(long)
+    bin.byte0(0xb8)
+    bin.word(24)
+    bin.pair(0x0f, 0x05)
+    bin.byte0(0xe9)
+    links.relative(enter_at)
+    here(taken)
+    own(AX)
+    global(STORE, AX, plan.cell(plan.BOOK))
+    global(STORE, AX, plan.cell(plan.HOLDER))
+    memory(LOAD, CX, AX, QUEUE)
+    memory(0x0b, CX, AX, MAIL_OWNERS)
+    let clean = ahead(EQUAL)
+    bin.byte0(0xe8)
+    links.fix(sym.value(plan.collect()))
+    here(clean)
+    bin.byte0(0xc3)
+    leave_at = bin.pos()
+    bin.pair(0x31, 0xd2)
+    global(STORE, DX, plan.cell(plan.HOLDER))
+    bin.pair(0x89, 0x15)
+    links.data(sym.storage())
+    bin.byte0(0xc3)
+    here(skip)
+    return enter_at
+
+func gate(at: Int) -> Int:
+    bin.byte0(0xe8)
+    return links.relative(at)
+
+// Point GS at the book in rsi. Without a heap the thread cannot run.
+func bind_thread() -> Int:
+    bin.byte0(0xbf)
+    bin.word(0x1001)
+    bin.byte0(0xb8)
+    bin.word(158)
+    bin.pair(0x0f, 0x05)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0x74, 12)
+    return refuse()
+
+func refuse() -> Int:
+    bin.byte0(0xbf)
+    bin.word(70)
+    bin.byte0(0xb8)
+    bin.word(231)
+    return bin.pair(0x0f, 0x05)
+
+// Leaves the book for a new thread in rax, or zero.
+pub func thread_heap(fail: Int) -> Int:
+    return call(plan.thread_heap(), 0, fail)
+
+// The new thread starts with the GS of its parent. Its book is in rsi.
+pub func enter_thread() -> Int:
+    return bind_thread()
+
+// The system refused the thread. Its book is on the stack.
+pub func cancel_thread(fail: Int) -> Int:
+    return call(plan.cancel_heap(), 1, fail)
+
+pub func leave_thread(fail: Int) -> Int:
+    return call(plan.rest_heap(), 0, fail)
+
 pub func call(id: Int, n: Int, fail: Int) -> Int:
     if id == 0:
         bin.byte0(0xe9)
         return links.relative(fail)
+    if plan.local():
+        let locked = !quick(id)
+        if locked:
+            gate(enter_at)
+        bin.byte0(0xe8)
+        links.fix(sym.value(id))
+        if n != 0:
+            bin.triple(0x48, 0x83, 0xc4)
+            bin.byte0(n * 8)
+        if locked:
+            gate(leave_at)
+        return id
     lock()
     bin.byte0(0xe8)
     links.fix(sym.value(id))
@@ -88,18 +191,30 @@ pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
 pub func lifecycle(id: Int) -> Int:
     if id == 0:
         return bin.pos()
+    let ending = plan.local() && id == plan.shutdown()
     bin.byte0(0x50)
-    lock()
+    if ending:
+        gate(enter_at)
+    else:
+        lock()
     bin.byte0(0xe8)
     links.fix(sym.value(id))
-    unlock()
+    if ending:
+        gate(leave_at)
+    else:
+        unlock()
     bin.triple(0x48, 0x85, 0xc0)
     bin.pair(0x75, 12)
-    bin.byte0(0xbf)
-    bin.word(70)
-    bin.byte0(0xb8)
-    bin.word(231)
-    bin.pair(0x0f, 0x05)
+    refuse()
+    if plan.local() && !ending:
+        gates()
+        bin.byte0(0xe8)
+        links.fix(sym.value(plan.first_heap()))
+        bin.triple(0x48, 0x89, 0xc6)
+        bin.triple(0x48, 0x85, 0xc0)
+        bin.pair(0x75, 12)
+        refuse()
+        bind_thread()
     return bin.byte0(0x58)
 
 pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:

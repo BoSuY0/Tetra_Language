@@ -77,6 +77,7 @@ var interpolation_unit: Int
 var required: [512]Int
 var heap_unit: Int
 var process_heap: Bool
+var thread_heaps: Bool
 var counter_unit: Int
 var fault_unit: Int
 var signal_part: Bool
@@ -196,12 +197,14 @@ pub func late_modules() -> Int:
         mask |= 4
     if signal_part:
         mask |= 8
+    if thread_heaps:
+        mask |= 16
     return mask
 
 pub func revalidate(mask: Int) -> Int
 uses io:
     if mask & 1 != 0:
-        allocator(mask & 2 != 0)
+        allocator(mask & 2 != 0, mask & 16 != 0)
     if mask & 4 != 0:
         faults(mask & 8 != 0)
     return 0
@@ -1669,9 +1672,9 @@ uses io:
         var reactor_part = 0
         var wait_part = 0
         if process:
-            more = 15
+            more = 16
         else if blocks:
-            more = 2
+            more = 3
         else if handler:
             more = 1
         else if unit == actors:
@@ -1695,58 +1698,64 @@ uses io:
         while more > 0:
             var source: Int = 0
             if blocks && more == 1:
-                let units_pin = "0da8af4cf4826ec7494789fcf6cefc9e40d10a57f859895bcd14f39811551d23"
+                let units_pin = "c750aad35771648f815982d27aa58e779d3bc2b4f1ec3b75ba7a826265441a07"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "e15e898814237dc244181434b856390958e2ca68f00ff51a741735b9b8a74f64"
+                let rows_pin = "58c69555f8925c6ed5301effa992a3c1833993c0b63f28d73771389800f2ce75"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
-            else if process && more == 15:
-                let sums_pin = "13f416eab6926433cae9794d17d6bd62cd77ac1005378adb69d9b6ed81e72afb"
+            else if blocks && more == 3 && thread_heaps:
+                let each_pin = "b4ad273537cea4910c5618eee7c839028e0d98c3a8ce45937d88bf9aaab5baed"
+                source = host.verified("tetra-compiler/runtime/heap.parts/heaps.t4", each_pin)
+            else if blocks && more == 3:
+                let lone_pin = "ea580ca2f05bc83460b726028dff93a2052c3e0b786a2644755a91049aedb494"
+                source = host.verified("tetra-compiler/runtime/heap.parts/single.t4", lone_pin)
+            else if process && more == 16:
+                let sums_pin = "83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/ledger.t4", sums_pin)
-            else if process && more == 3:
-                let v2_pin = "27a7154d5d30130d94430cbb47af473325a4e06cb291e840acf31f9726318fbc"
-                source = host.verified("tetra-compiler/runtime/heap.parts/process.t4", v2_pin)
             else if process && more == 4:
+                let v2_pin = "ecdffe80e9920c42bbbdfb0b5b5aef494632ed06b045cb2f83fdc57f17093cbb"
+                source = host.verified("tetra-compiler/runtime/heap.parts/process.t4", v2_pin)
+            else if process && more == 5:
                 let tls_pin = "43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90"
                 let tls_part = "tetra-compiler/runtime/heap.parts/workers.t4"
                 source = host.verified(tls_part, tls_pin)
-            else if process && more == 5:
+            else if process && more == 6:
                 let sysops_pin = "ae5c5774be14a6f33f63004e738e136b2ffd673c4c1fb8e7eb9b36025f8a3c70"
                 let sysops_part = "tetra-compiler/runtime/heap.parts/system.t4"
                 source = host.verified(sysops_part, sysops_pin)
-            else if process && more == 6:
+            else if process && more == 7:
                 let auth_pin = "0884ce1d549b875748e7112fe25370698117930826a856faf0581d64057be97b"
                 let auth_part = "tetra-compiler/runtime/heap.parts/authority.t4"
                 source = host.verified(auth_part, auth_pin)
-            else if process && more == 7:
+            else if process && more == 8:
                 let memrt_pin = "0d3626ecfdf1555e929881284999d3707acc59c2a5e905671c8fa5ed13fd1eb7"
                 let memrt_part = "tetra-compiler/runtime/heap.parts/domains.t4"
                 source = host.verified(memrt_part, memrt_pin)
-            else if process && more == 8:
+            else if process && more == 9:
                 let ext_pin = "5f762fd468893bd633ee2e7365ba7f2bee3668d16821b980113750e6f2633f33"
                 let ext_part = "tetra-compiler/runtime/heap.parts/ownership.t4"
                 source = host.verified(ext_part, ext_pin)
-            else if process && more == 9:
+            else if process && more == 10:
                 let v4_pin = "b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e"
                 let v4_part = "tetra-compiler/runtime/heap.parts/snapshot.t4"
                 source = host.verified(v4_part, v4_pin)
-            else if process && more == 10:
+            else if process && more == 11:
                 let proof_pin = "c374e384b79c757bdc066d5d71f8264ec53dbfa6c865aeed03ac1e4cef5abe1e"
                 let proof_part = "tetra-compiler/runtime/heap.parts/sha256.t4"
                 source = host.verified(proof_part, proof_pin)
-            else if process && more == 11:
+            else if process && more == 12:
                 let abi0_pin = "f795e199594cc6129cc3a3d5385db5551dac9c94b2bae939101b2d6316422861"
                 let abi0_part = "tetra-compiler/runtime/heap.parts/contract.t4"
                 source = host.verified(abi0_part, abi0_pin)
-            else if process && more == 12:
+            else if process && more == 13:
                 let plan0_pin = "b4792bbd5555fa5a55626ae380f02ee710b4f13f8d249d4fadda623ca19a1488"
                 let plan0_part = "tetra-compiler/runtime/heap.parts/freeze.t4"
                 source = host.verified(plan0_part, plan0_pin)
-            else if process && more == 13:
+            else if process && more == 14:
                 let seal_pin = "f7fa0ec0644da9a478c821aa0515cd116d7d4d84c8bea1c7e712702dbc227558"
                 let seal_part = "tetra-compiler/runtime/heap.parts/shutdown.t4"
                 source = host.verified(seal_part, seal_pin)
-            else if process && more == 14:
+            else if process && more == 15:
                 let post_pin = "39632781ef836c9d0074c041e4b3f5925b849b55a6540dd2686609e9f3f28b95"
                 let post_part = "tetra-compiler/runtime/heap.parts/evidence.t4"
                 source = host.verified(post_part, post_pin)
@@ -1845,15 +1854,16 @@ uses io:
 
 // Resolve this compiler-owned leaf only after checking the application. The
 // heap module has no imports, no global initializer and no dynamic allocations.
-pub func allocator(process: Bool) -> Int
+pub func allocator(process: Bool, several: Bool) -> Int
 uses io:
     sym.enter(0)
     process_heap = process
+    thread_heaps = several
     unit = total
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "41ca504e081e1c559c6b4e4763ea8f02270104fe0a8490cfba92a09392da5cfd"
+    let heap_pin = "ad992f25fb02477e7fdb7d83ae11ecf1969a05da037b4af946a6e0de72ce5468"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

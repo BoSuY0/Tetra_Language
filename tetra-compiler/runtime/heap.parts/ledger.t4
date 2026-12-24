@@ -11,6 +11,8 @@ uses io, mem:
     // Imported blocks retain the exporting allocator's class padding.
     if op >= 5:
         return account(main_tls, op - 4, bytes, usable_bytes(bytes))
+    if several():
+        return count_owner(op, bytes)
     let row = size_class(bytes) * ROW_WORDS
     if op == 0:
         add(root, LIVE, 1usize)
@@ -82,6 +84,8 @@ func settle() -> Int
 uses io, mem:
     if map == 0usize:
         return 0
+    if several():
+        return settle_books()
     let base = root + COUNTERS as usize
     let worker = main_counters()
     for i in 0..<CLASS_COUNT:

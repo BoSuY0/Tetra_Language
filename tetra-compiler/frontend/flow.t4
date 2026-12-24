@@ -1602,7 +1602,8 @@ uses io:
     let first = ir.pc()
     let uses_heap = allocator.plan(catalog.execution() != 0)
     if uses_heap:
-        allocator.bind(catalog.allocator(allocator.process_heap()))
+        let several = allocator.local()
+        allocator.bind(catalog.allocator(allocator.process_heap(), several))
     if catalog.telemetry_unit() != 0:
         allocator.observe(actors.routine(catalog.telemetry_unit(), "flush"))
     let handler = faults.select(uses_heap && !host.legacy())

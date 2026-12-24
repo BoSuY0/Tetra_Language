@@ -1,0 +1,46 @@
+// A program with one heap. The lock, if there is one, covers every call, so no
+// other thread can change a block during a check. The same names in heaps.t4
+// serve programs in which each thread has a heap of its own.
+module runtime.heap
+
+func several() -> Bool:
+    return false
+
+func change_state(at: usize, before: usize, after: usize) -> Bool
+uses mem:
+    return mark_state(at, after) != 0
+
+// The wipe that follows clears the state together with the slot.
+func end_block(at: usize, state: usize, total: usize) -> Bool:
+    return true
+
+func steady(at: usize, state: usize) -> Bool:
+    return true
+
+func visit(span: usize, data: usize, bytes: usize, state: usize) -> Int:
+    return 0
+
+func park(span: usize, data: usize) -> Bool:
+    return false
+
+func hollow(span: usize) -> Bool:
+    return false
+
+func close_books() -> Bool:
+    return true
+
+func still_running() -> Bool
+uses mem:
+    return working()
+
+func balanced() -> Bool:
+    return false
+
+func lease(bytes: usize) -> Bool:
+    return false
+
+func count_owner(op: Int, bytes: usize) -> Int:
+    return 0
+
+func settle_books() -> Int:
+    return 0

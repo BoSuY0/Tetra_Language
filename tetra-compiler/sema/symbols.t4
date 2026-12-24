@@ -1468,6 +1468,14 @@ pub func unit_name(unit: Int, start: Int, end: Int) -> Int:
     unit_sizes[unit] = end - start
     return unit
 
+pub func unit_is(unit: Int, name: borrow String) -> Bool:
+    if unit_sizes[unit] != name.len:
+        return false
+    for i in 0..<name.len:
+        if host.byte_at(unit_starts[unit] + i) != name[i] as Int:
+            return false
+    return true
+
 func private_field(id: Int, t: Int) -> Int
 uses io:
     let start = image.pos()

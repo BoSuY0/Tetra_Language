@@ -335,7 +335,10 @@ uses io, mem:
     if total < 16usize || !valid_process():
         return 0usize
     let bytes = total - 16usize
-    if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
+    if several():
+        if bytes != 0usize && !lease(bytes):
+            return 0usize
+    else if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
        bytes > load(root, MAX_BYTES) - load(root, LOGICAL)):
         return 0usize
     let descriptor = reserve(total, kind)
@@ -353,11 +356,19 @@ uses io, mem:
         return fatal()
     if trim_v1() != 0i64 || load(root, 152) != 0usize || load(root, 160) != 0usize:
         return fault(2011)
-    deserted = working()
+    deserted = still_running()
     if region_leave(0usize) == 0 || !leave_process():
         return fault(2011)
-    if load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+    var level = load(root, LIVE) == 0usize && load(root, LOGICAL) == 0usize
+    if several():
+        level = balanced()
+    if !level:
         return fault(2011)
+    // A running thread reads the root and its own heap without the lock. All
+    // memory stays until the process ends, and nothing can check moving counters.
+    if several() && deserted:
+        closed = true
+        return 1
     settle()
     let data = root + COUNTERS as usize
     if load(root, LIVE) != load(data, 32) || load(root, LOGICAL) != load(data, 0) ||

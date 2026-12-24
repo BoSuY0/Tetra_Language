@@ -51,6 +51,18 @@ const LEVEL: Int = 16
 const CREST: Int = 24
 const CHOSEN: Int = 32
 const TOP: Int = 2952
+// The book of a heap for one thread, as in runtime/heap.parts/heaps.t4.
+const SELF: Int = 2976
+const OWNERS: Int = 3584
+const BYTES: Int = 3592
+const OWNER_ROOM: Int = 3600
+const BYTE_ROOM: Int = 3608
+const OWNER_FLOOR: Int = 3616
+const BYTE_FLOOR: Int = 3624
+const QUEUE: Int = 3712
+const MAIL_OWNERS: Int = 3720
+const OWNER: Int = 56
+const PARKED: Int = 208
 // The private words and links in front of a payload.
 const TOTAL: Int = -32
 const FLAGS: Int = -24
@@ -197,6 +209,13 @@ func class_row() -> Int:
     here(smallest)
     return shift(4, AX, 6)
 
+// The book of this thread, from its first words at GS.
+func own(reg: Int) -> Int:
+    bin.byte0(0x65)
+    bin.pair(0x48 | reg >> 3 << 2, LOAD)
+    bin.pair((reg & 7) << 3 | 4, 0x25)
+    return bin.word(SELF)
+
 // The slot is taken from the current span of the class. A slot is zero except for
 // its first word, so the value needs no clearing.
 func take(flags: Int, linked: Bool) -> Int:
@@ -208,17 +227,28 @@ func take(flags: Int, linked: Bool) -> Int:
     memory(LEA, R10, CX, 1)
     if flags & CLAIMED != 0:
         process()
-        memory(LOAD, R9, SI, LIVE)
-        memory(COMPARE, R9, SI, MAX_OWNERS)
-        miss(ABOVE_EQUAL)
-        memory(LOAD, R8, SI, LOGICAL)
-        memory(LOAD, AX, SI, MAX_BYTES)
+        if plan.local():
+            own(R11)
+            memory(LOAD, R9, R11, OWNERS)
+            memory(COMPARE, R9, R11, OWNER_ROOM)
+            miss(ABOVE_EQUAL)
+            memory(LOAD, R8, R11, BYTES)
+            memory(LOAD, AX, R11, BYTE_ROOM)
+        else:
+            memory(LOAD, R9, SI, LIVE)
+            memory(COMPARE, R9, SI, MAX_OWNERS)
+            miss(ABOVE_EQUAL)
+            memory(LOAD, R8, SI, LOGICAL)
+            memory(LOAD, AX, SI, MAX_BYTES)
         registers(0x29, R8, AX)
         registers(0x39, AX, R10)
         miss(ABOVE)
     class_row()
-    global(LOAD, R11, plan.cell(plan.BOOK))
-    miss_empty(R11)
+    if plan.local():
+        own(R11)
+    else:
+        global(LOAD, R11, plan.cell(plan.BOOK))
+        miss_empty(R11)
     registers(STORE, R11, DI)
     registers(0x01, AX, DI)
     var chosen = CHOSEN
@@ -255,9 +285,13 @@ func take(flags: Int, linked: Bool) -> Int:
 
 // Count one more owner of r10 bytes in the root, the book in r11 and the row in rdi.
 func charge() -> Int:
-    step(SI, LIVE, false)
     registers(0x01, R10, R8)
-    memory(STORE, R8, SI, LOGICAL)
+    if plan.local():
+        step(R11, OWNERS, false)
+        memory(STORE, R8, R11, BYTES)
+    else:
+        step(SI, LIVE, false)
+        memory(STORE, R8, SI, LOGICAL)
     memory(COMPARE, R8, R11, TOP)
     let under = ahead(NOT_ABOVE)
     memory(STORE, R8, R11, TOP)
@@ -288,6 +322,14 @@ func slot() -> Int:
     bin.pair(0x48, LOAD)
     bin.pair(0x14, 0xc7)
     miss_empty(DX)
+    if plan.local():
+        // Another owner can change the record, and a large block can leave at any
+        // time. Nothing else is read then. Only this thread reuses its records.
+        own(R11)
+        memory(COMPARE, R11, DX, OWNER)
+        miss(UNEQUAL)
+        against(DX, BIN, 32)
+        miss(ABOVE)
     registers(STORE, CX, AX)
     memory(SUB, AX, DX, LEAD)
     memory(SUB, AX, DX, BASE)
@@ -329,10 +371,8 @@ func clear(large: Bool) -> Int:
         here(big)
     return bin.pos()
 
-// A release and a retirement differ only in the source of address and size. The
-// state must be exactly a private or a claimed block, perhaps in a region: every
-// share, loan, token and imported block belongs to the routine.
-func give(retiring: Bool) -> Int:
+// Leave the block in rcx, its span in rdx, its size in r10 and its state in r9.
+func find(retiring: Bool) -> Int:
     if retiring:
         memory(LOAD, AX, SP, 8)
         memory(LOAD, CX, AX, 0)
@@ -360,7 +400,15 @@ func give(retiring: Bool) -> Int:
     registers(0x21, R9, AX)
     wide(R8, 0, OCCUPIED)
     registers(0x39, R8, AX)
-    miss(UNEQUAL)
+    return miss(UNEQUAL)
+
+// A release and a retirement differ only in the source of address and size. The
+// state must be exactly a private or a claimed block, perhaps in a region: every
+// share, loan, token and imported block belongs to the routine.
+func give(retiring: Bool) -> Int:
+    find(retiring)
+    if plan.local():
+        return give_own(retiring)
     against(DX, BIN, 32)
     miss(ABOVE)
     against(DX, STATE, 1)
@@ -410,6 +458,75 @@ func give(retiring: Bool) -> Int:
     step(R9, USED, true)
     return finish(true)
 
+// The release of a block of this thread. One exchange ends its live state, so a
+// release by another thread cannot also succeed. A partial span is counted last and
+// with a second exchange: from then on its last parked slot lets others empty it.
+func give_own(retiring: Bool) -> Int:
+    against(DX, STATE, 1)
+    let current = ahead(EQUAL)
+    against(DX, STATE, 2)
+    miss(UNEQUAL)
+    memory(LOAD, AX, DX, USED)
+    constant(5, AX, 1)
+    memory(COMPARE, AX, DX, PARKED)
+    miss(EQUAL)
+    here(current)
+    registers(0x85, R9, R9)
+    let private0 = ahead(NOT_NEGATIVE)
+    memory(LOAD, AX, R11, OWNERS)
+    memory(COMPARE, AX, R11, OWNER_FLOOR)
+    miss(NOT_ABOVE)
+    memory(LOAD, R8, R11, BYTES)
+    registers(0x29, R10, R8)
+    miss(BELOW)
+    memory(COMPARE, R8, R11, BYTE_FLOOR)
+    miss(BELOW)
+    here(private0)
+    registers(STORE, R9, AX)
+    bin.pair(0x31, 0xff)
+    bin.byte0(0xf0)
+    bin.triple(0x48, 0x0f, 0xb1)
+    operand(DI, CX, FLAGS)
+    miss(UNEQUAL)
+    if retiring:
+        memory(LOAD, AX, SP, 8)
+        memory(STORE, DI, AX, 0)
+    registers(STORE, CX, SI)
+    registers(0x85, R9, R9)
+    registers(STORE, DX, R9)
+    let uncounted = ahead(NOT_NEGATIVE)
+    step(R11, OWNERS, true)
+    memory(STORE, R8, R11, BYTES)
+    memory(LEA, CX, R10, -1)
+    class_row()
+    registers(0x01, R11, AX)
+    step(AX, GIVEN, false)
+    memory(0x29, R10, AX, LEVEL)
+    here(uncounted)
+    registers(STORE, SI, DI)
+    memory(SUB, DI, R9, LEAD)
+    memory(LOAD, CX, R9, SLOT)
+    clear(false)
+    memory(LOAD, AX, R9, FREE)
+    memory(STORE, AX, SI, TOTAL)
+    memory(STORE, SI, R9, FREE)
+    against(R9, STATE, 1)
+    let shared = ahead(UNEQUAL)
+    step(R9, USED, true)
+    bin.byte0(0xb8)
+    bin.word(1)
+    bin.byte0(0xc3)
+    here(shared)
+    bin.byte0(0xf0)
+    step(R9, USED, true)
+    memory(LOAD, AX, R9, USED)
+    memory(COMPARE, AX, R9, PARKED)
+    let busy = ahead(UNEQUAL)
+    gate(enter_at)
+    gate(leave_at)
+    here(busy)
+    return finish(true)
+
 // Take a linked block out of its region. The last check comes before any store.
 func unlink() -> Int:
     against(DX, KIND, 0)
@@ -454,15 +571,52 @@ func wipe() -> Int:
     clear(true)
     return finish(true)
 
+// Builds with a count of every heap event and plain builds use the Tetra code alone.
+func shortened() -> Bool:
+    return plan.process_heap() && !host.large_model() && host.optimize() && plan.flush() == 0
+
+// Routines that need no lock before the call. A miss takes it.
+func quick(id: Int) -> Bool:
+    return shortened() && (id == plan.quick(plan.ACQUIRE) || id == plan.quick(plan.OWNED) ||
+        id == plan.quick(plan.PROCESS_ACQUIRE) || id == plan.quick(plan.RELEASE) ||
+        id == plan.quick(plan.RETIRE))
+
+// The body that follows runs under the lock. A caller that has it already is a
+// routine of the heap. For any other caller take it and pass the same arguments.
+func fallback(id: Int) -> Int:
+    var n = 1
+    if id == plan.quick(plan.RELEASE):
+        n = 2
+    own(AX)
+    global(COMPARE, AX, plan.cell(plan.HOLDER))
+    let inside = ahead(EQUAL)
+    gate(enter_at)
+    for i in 0..<n:
+        bin.triple(0xff, 0x74, 0x24)
+        bin.byte0(n * 8)
+    bin.byte0(0xe8)
+    let body = bin.word(0)
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.byte0(n * 8)
+    gate(leave_at)
+    bin.byte0(0xc3)
+    here(inside)
+    return here(body)
+
 pub func shorten(id: Int) -> Int:
     if !plan.process_heap() || host.large_model():
         return 0
     missed = 0
     if id == plan.quick(plan.WIPE):
         return wipe()
-    // A count of every heap event and a plain build use the Tetra code alone.
-    if !host.optimize() || plan.flush() != 0:
+    if !shortened():
         return 0
+    let start = shorten_common(id)
+    if plan.local() && quick(id):
+        fallback(id)
+    return start
+
+func shorten_common(id: Int) -> Int:
     if id == plan.quick(plan.ACQUIRE):
         return take(CLAIMED, false)
     if id == plan.quick(plan.PROCESS_ACQUIRE):

@@ -2,6 +2,7 @@
 // next ticket and joined flag. Only the scope owner mutates the list or reclaims stacks.
 module codegen.threads
 
+import codegen.abi as machine
 import codegen.channels as channels
 import codegen.fault_abi as fault
 import codegen.heap as heap
@@ -84,20 +85,45 @@ pub func checkpoint() -> Int:
 // The pinned scheduler supplies a guarded, empty stack and a stable tid
 // word. Child code never returns through the parent's Tetra stack frame.
 pub func actor_worker() -> Int:
+    // The new thread finds its heap in r9. Without one the start fails with ENOMEM.
+    var no_book = 0
+    if plan.local():
+        heap.thread_heap(0)
+        bin.triple(0x49, 0x89, 0xc1)
     bin.pair(0x5a, 0x5e)
     bin.pair(0x41, 0x58)
+    if plan.local():
+        bin.triple(0x48, 0xc7, 0xc0)
+        bin.word(-12)
+        bin.triple(0x4d, 0x85, 0xc9)
+        no_book = branch(0x84)
     bin.triple(0x49, 0x89, 0xd2)
     bin.byte0(0xbf)
     bin.word(CLONE_FLAGS)
     syscall(56)
     bin.triple(0x48, 0x85, 0xc0)
     let parent = branch(0x85)
+    if plan.local():
+        bin.triple(0x4c, 0x89, 0xce)
+        heap.enter_thread()
     fault.child(false)
     bin.triple(0x41, 0xff, 0xd0)
     bin.pair(0x89, 0xc7)
+    if plan.local():
+        bin.byte0(0x57)
+        heap.leave_thread(0)
+        bin.byte0(0x5f)
     syscall(60)
     bin.pair(0x0f, 0x0b)
     bind(parent)
+    if plan.local():
+        bin.triple(0x48, 0x85, 0xc0)
+        let started = branch(0x89)
+        bin.triple(0x50, 0x41, 0x51)
+        heap.cancel_thread(0)
+        bin.byte0(0x58)
+        bind(started)
+        bind(no_book)
     return bin.byte0(0x50)
 
 func ticket(count: Int, fail: Int) -> Int:
@@ -137,6 +163,15 @@ uses io:
     bin.byte0(0x3d)
     bin.word(host.workers())
     let no_slot = branch(0x87)
+    // The result word of the ticket carries the heap until the thread has it.
+    var no_heap = 0
+    if plan.local():
+        bin.byte0(0x53)
+        heap.thread_heap(fail)
+        bin.byte0(0x5b)
+        machine.mem(0x89, 0, 3, 32)
+        bin.triple(0x48, 0x85, 0xc0)
+        no_heap = branch(0x84)
     // Reserve a stack with an inaccessible guard page. No executable mapping.
     bin.triple(0x31, 0xff, 0xbe)
     bin.word(STACK + PAGE + fault.thread_bytes())
@@ -195,6 +230,11 @@ uses io:
     syscall(56)
     let refused = positive()
     let parent = branch(0x85)
+    if plan.local():
+        machine.mem(0x8b, 6, 3, 32)
+        bin.pair(0x31, 0xc0)
+        machine.mem(0x89, 0, 3, 32)
+        heap.enter_thread()
     fault.child(true)
     bin.byte0(0xe8)
     links.fix(sym.value(id))
@@ -203,12 +243,25 @@ uses io:
     bin.word(count * 8)
     bin.triple(0x48, 0x89, 0x43)
     bin.byte0(32)
+    if plan.local():
+        heap.leave_thread(fail)
     bin.pair(0x31, 0xff)
     syscall(60)
     bind(no_slot)
     bind(no_stack)
     bind(no_access)
     bind(refused)
+    if plan.local():
+        machine.mem(0x8b, 0, 3, 32)
+        bin.triple(0x48, 0x85, 0xc0)
+        let unused = branch(0x84)
+        bin.pair(0x53, 0x50)
+        heap.cancel_thread(fail)
+        bin.byte0(0x5b)
+        bin.pair(0x31, 0xc0)
+        machine.mem(0x89, 0, 3, 32)
+        bind(unused)
+        bind(no_heap)
     // A refused admission has a joinable error but holds no worker.
     counter(8, true)
     bin.triple(0x48, 0xc7, 0x43)
