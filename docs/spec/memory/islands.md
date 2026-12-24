@@ -63,6 +63,50 @@ uses alloc, capability, islands, mem:
     return 0
 ```
 
+## Arena statement
+
+`arena(limit):` opens a region of the ordinary heap for one block. It needs no handle, and every
+type works in it. `limit` is an `Int`, the budget in bytes. The word is a keyword only in this
+form, so a function named `arena` stays legal.
+
+```tetra
+func handle(service: inout Service, name: borrow String) -> Int
+uses alloc, mem:
+    arena(1048576):
+        let body = render(service.rows, name)
+        service.last_name = name.copy()
+        return respond(service, body)
+    return 500
+```
+
+1. Every heap allocation of the thread belongs to the innermost open region. This includes the
+   functions that the block calls. A thread that starts in the block uses the heap.
+2. An outer place is a binding from before the block, an `inout` parameter, a global, a result or
+   an error. A type that holds memory goes there only from a constant, another outer place, a
+   copy, a join, a call that is given no owner of the region, or a constructor, `match` or
+   optional of such values. A region binding that is passed as `inout` counts as given.
+3. The operation that makes such a value runs outside of the region, on the heap. So does a call
+   that takes an outer place as `inout`, and a call that can throw an error with memory.
+4. A function keeps memory if it stores an owner in a global, sends it, starts a thread, calls
+   foreign code, or gives an owner to a function that does. It runs outside of every region and
+   accepts no owner of one.
+5. `await`, a receive and every call that can suspend are compile errors in the block.
+6. Regions nest. What leaves the inner one goes to the heap, never to the outer region.
+
+The budget does not stop a program. A library operation that can refuse does so if its request
+does not fit, and other allocations continue. `core.arena_left()` returns the lowest value so far:
+the bytes left, or a negative number after an overrun or a refusal. In a call that runs outside,
+and without an arena, it returns 2147483647.
+
+The checks of the heap hold for every block of a region: `release` refuses a wrong size, a wrong
+address and a second release with status 70, and a checked access must stay in one live block. A
+released block is wiped at once. A region takes chunks of 64 KiB, and a block above 32 KiB has a
+mapping of its own. Each thread keeps one empty chunk, so a region that fits in it needs no system
+call. Memory reports count a chunk as one owner, the place of the statement.
+
+Regions exist on Linux x64 with the current memory runtime. Programs with foreign code, imported
+objects or assembly, and other targets, apply the same rules and use the plain heap.
+
 ## Owner arena
 
 The Island owner arena contains 65,536 fixed rows. Each row is 128 bytes and

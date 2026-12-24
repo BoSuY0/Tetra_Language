@@ -402,7 +402,7 @@ The supported block headers are:
 - top-level `capsule`, `struct`, `enum`, `protocol`, `extension`, `impl`, `state`, `view`, `actor`,
   `closure`, `property`, `test`, and `func` declarations;
 - statement-level `if`, `else if`, `else`, `if let`, `else if let`, `while`, `for`, `match`, `case`,
-  `unsafe`, `island`, and UI `command` blocks;
+  `unsafe`, `island`, `arena`, and UI `command` blocks;
 - closure literals in expression positions (capture forms are constrained by callable MVP
   diagnostics).
 
@@ -801,6 +801,19 @@ func main() -> Int:
         return core.load_i32(p, mem)
     return 0
 ```
+
+Arenas. `arena` is a keyword only before a parenthesis whose closing mark has a colon after it:
+
+```tetra
+func handle(name: borrow String) -> Int
+uses alloc, mem:
+    arena(1048576):
+        let line = "hello " + name.copy()
+        return line.len
+    return 0
+```
+
+The [island memory contract](../memory/islands.md#arena-statement) has the rules of the block.
 
 ## Surface Aliases
 

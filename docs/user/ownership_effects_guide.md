@@ -17,6 +17,39 @@ Use diagnostics from `./tetra check <file>` as the source of truth. If a rule is
 documented here but not covered by tests and release evidence, it remains a
 future blocker rather than a user guarantee.
 
+## Arenas
+
+A request handler often builds many small values and needs none of them after its answer.
+`arena(limit):` gives all of them back in one step at the end of the block, and memory stays
+constant over any number of requests. Functions that you call from the block need no change.
+
+```tetra
+func handle(service: inout Service, name: borrow String) -> Int
+uses alloc, mem:
+    arena(1048576):
+        let body = render(service.rows, name)       // all its texts and rows stay inside
+        service.last_name = name + "!"              // made on the heap, outside of the arena
+        if core.arena_left() < 0:
+            return 503                              // the request used up its budget
+        return send(body)
+    return 500
+```
+
+- A value that holds memory leaves the block only as a constant, a `.copy()`, a text join, a call
+  or a constructor that takes no owner from the block. The compiler refuses anything else:
+  `region value cannot escape; use .copy()`. Numbers and other scalars are free.
+- `limit` is a budget in bytes. `vector.push`, the maps, the heaps and `text.concat` refuse to
+  grow past it. Code that cannot refuse, for example a text join, continues.
+  `core.arena_left()` is negative from the first refusal or overrun to the end of the block.
+  Outside of an arena it is 2147483647.
+- A function that keeps memory, for example in a global, runs outside of the arena. It takes no
+  owner from the block: pass `text.copy()`.
+- Destructors, `defer` and errors run as always, before the memory goes back.
+- An arena cannot contain `await` or a wait for a message.
+
+[examples/cli/memory/arena/requests.t4](../../examples/cli/memory/arena/requests.t4) handles
+100000 requests this way and checks that its memory stays constant.
+
 ## Effects And Capabilities
 
 Effects describe observable operations such as IO, allocation, memory access,
