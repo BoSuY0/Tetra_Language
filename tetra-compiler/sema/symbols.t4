@@ -80,7 +80,7 @@ const SHARES_TEXT: u8 = 2
 const LENDS_SLICE: u8 = 4
 var text_lenders: [65536]u8
 var view_state: [4096]Int
-var provenance: [4096]u16
+var provenance: [4096]u32
 var dependents: [4096]u16
 var borrowed_slot: [16384]u16
 var borrowed_token: [16384]Int
@@ -1272,18 +1272,21 @@ func borrowing(ty: Int, depth0: Int) -> Bool:
             return true
     return false
 
-// Whether the path at this token selects a String, a closure or a record
-// with one. A number next to a String stays usable when the text is gone.
-func names_storage(root0: Int, t: Int) -> Bool:
+// Whether the path at this token selects a String, a slice, a closure or a
+// record with one. A number next to a String stays usable when the text is gone.
+func names_storage(root0: Int, t: Int) -> Bool
+uses io:
     var ty = root0
     var p = t + 1
     while record(ty) && lex.eq(p, "."):
-        let index = field_index(ty - 32, p + 1)
-        if index < 0:
+        var index = field_index(ty - 32, p + 1)
+        if lex.kind(p + 1) == 2:
+            index = lex.number(p + 1)
+        if index < 0 || index >= size(ty - 32):
             break
         ty = argtype(ty - 32, index)
         p += 2
-    return borrowing(ty, 0)
+    return borrowing(ty, 0) || flat_slice(ty) || record(ty) && carries_view(ty, 0)
 
 pub func require_live(id: Int, t: Int) -> Int
 uses io:
@@ -1629,7 +1632,7 @@ pub func source_flags(id: Int) -> Int:
     return provenance[id - 65536] as Int
 
 pub func track_source(id: Int, state: Int) -> Int:
-    provenance[id - 65536] = (source_flags(id) | state) as u16
+    provenance[id - 65536] = (source_flags(id) | state) as u32
     return id
 
 pub func producer(id: Int) -> Int:
@@ -1662,7 +1665,7 @@ uses io:
     attach(id, 0)
     direct[live] = 0u8
     view_state[live] = 0
-    provenance[live] = 0u16
+    provenance[live] = 0u32
     callback_targets[live + 65536] = 0
     producers[live] = 0
     dependents[live] = 0u16

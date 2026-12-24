@@ -134,7 +134,7 @@ uses io:
     for i in 0..<sym.size(id):
         let part = sym.argtype(id, i)
         if sym.mode(id, i) == 2 && !views.plain_result(part) &&
-           (mode == 0 || views.holding(ty) && views.holding(part)):
+           (mode == 0 || views.tracked(ty) && views.tracked(part)):
             return 0
     let result = sym.typ(id)
     var callee = 0

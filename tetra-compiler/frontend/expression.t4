@@ -913,9 +913,11 @@ uses io:
                 mode = 3
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
+            let kept = sym.kind(id) == 6 && sym.slice(ty) && views.destroys(id, index)
             if adopting != 0 && sym.kind(id) == 6 &&
                (ty == 3 && destruction.move_text(start) ||
-               adopting == views.OWNERS && destruction.move_slice(start, ty)):
+               adopting == views.OWNERS && destruction.move_slice(start, ty)) ||
+               kept && destruction.move_slice(start, ty):
                 views.extract(ty)
             if mode == 3 && sym.callable(ty):
                 views.check_argument(start, ty, id)
@@ -982,6 +984,9 @@ uses io:
             let owner = views.argument_source(parent_view, 0, ty)
             if owner != 0:
                 return argument_error(start, owner, mode, id, index, t, dynamic)
+            // The callee leaves the storage of a record without a flag alone.
+            if mode == 3 && members.supported() && !members.unflagged(ty):
+                views.consumed_argument(parent_view, ty, start)
         views.pass(parent_view, index, ty, mode, id)
         views.finish(parent_view, start, ty, mode, literal, id)
         if i == 0:

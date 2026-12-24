@@ -294,6 +294,7 @@ uses io:
     sensitive.escape(t, origin, item)
     if cell != 0:
         if sym.record(item) && leases.region() == 0:
+            views.given(0, item, source)
             views.claim_record(source)
         loans.release(mark0)
         slots.publish(t)
@@ -484,6 +485,8 @@ uses io:
         if target == 3 && places.guard_slot(id) != 0 && destruction.move_text(from):
             views.extract(target)
         views.destination(id, target, t)
+        if sym.slice(target) && views.destroys(owner, field):
+            views.given(0, target, from)
         views.renewed(id, t, slots.contains(target, 0) ||
             sym.inout_binding(id) && views.callable(target, 0) && !views.retains(id) ||
             places.guard_slot(id) != 0 && members.leaves(target, 0) != 0)
@@ -1155,6 +1158,7 @@ uses io:
             if layout != 3 && !sym.slice(layout):
                 return lex.syntax(name,
                     "for collection requires array, slice, or string; use a range for integers")
+            views.whole_items(name)
         collection = sym.reserve(8)
         element = expr.element_type(source)
         ir.emit(ir.SAVE, collection, 0)
@@ -1218,6 +1222,8 @@ uses io:
         if owner != 0:
             views.lend(owner, 0)
         views.attach(binding, element)
+        if sym.managed_collection(layout):
+            views.element(binding, element)
     let nesting = places.loop_scope(mark)
     finish_loop(indent, end, prior, chain, lex.at(), runs)
     places.loop_scope(nesting)

@@ -41,6 +41,7 @@ const CAPTURE_INPUT: Int = 16384
 const REPEATED: Int = 32768
 // The binding is another name for a String that has an owner already.
 const ALIASED_TEXT: Int = 8192
+const ELEMENT: Int = 262144
 // The expression flag of the same bit marks a value of `.borrow()`.
 const LENT: Int = 16384
 const PAUSED: Int = 65536
@@ -563,6 +564,8 @@ uses io:
         check_argument(t, ty, callee)
     if !literal && mode == 3 && sym.slice(ty) && sources & (INPUT | loans.BORROWED) != 0:
         return lex.ownership(t, "cannot consume a borrowed slice")
+    if !literal && mode == 3 && sym.record(ty) && sources & loans.BORROWED != 0 && contains(ty, 0):
+        return lex.ownership(t, "borrowed value cannot be consumed; use .copy()")
     if !literal && mode == 3 && callable(ty, 0) && sources & loans.BORROWED != 0:
         return lex.ownership(t, "cannot transfer a borrowed callback")
     if !literal && mode == 3 && sym.record(ty) && sources & ENVIRONMENT != 0:
@@ -587,6 +590,38 @@ uses io:
 
 pub func capture(id: Int) -> Int:
     return sym.set_view(id, loans.BORROWED)
+
+// The variable of a loop names an element that the collection still owns. The
+// loans of text follow a String already.
+// The inputs are those of the collection. A store into the collection ends
+// the element, and the next iteration binds the variable again.
+pub func element(id: Int, ty: Int) -> Int
+uses io:
+    if ty == 3:
+        return sym.track_source(id, ALIASED_TEXT)
+    if !contains(ty, 0):
+        return id
+    for i in 0..<sources >> INPUT_SHIFT:
+        sym.depend(id, inputs[i])
+    sym.track_source(id, ELEMENT)
+    return capture(id)
+
+// A loop reads every element, so none may be missing.
+pub func whole_items(t: Int) -> Int
+uses io:
+    for i in 0..<sources >> INPUT_SHIFT:
+        if sym.managed_collection(sym.typ(inputs[i])):
+            places.complete(inputs[i], t)
+    return t
+
+// Whether only loop variables name elements of this collection.
+pub func only_elements(id: Int) -> Bool:
+    var i = sym.dependent(id, 0)
+    while i != 0:
+        if sym.source_flags(65536 + i) & ELEMENT == 0:
+            return false
+        i = sym.dependent(id, i)
+    return true
 
 // Only a destructor owns the storage of its inout receiver. Moving a field
 // consumes that path, including all uses through an enclosing record.

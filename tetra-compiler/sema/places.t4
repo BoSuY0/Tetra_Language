@@ -797,7 +797,7 @@ uses io:
         if text && lends && !lex.eq(end(t), "="):
             var k = heads[slot] as Int
             while k != 0 && !(reasons[k] == RESTORE as u8 && covers(paths[k], -16384)):
-                if reasons[k] == ENDED as u8:
+                if reasons[k] == ENDED as u8 && given_part(slot, k, t):
                     writeback.outlived(loan_at(k), t)
                 k = previous[k] as Int
         let cause = blocked(slot, t)
@@ -1143,6 +1143,44 @@ uses io:
                 record(slot, -16384 - last, ENDED, t)
             i = next
     return owner
+
+// Another owner took this part of the storage of a binding, if the condition
+// holds. The binding still names it, and so does every other loan of it.
+pub func give(id: Int, loan: Int, condition: Int, limit: Int, t: Int) -> Int
+uses io:
+    release(id, writeback.lender_name(loan), writeback.lent_path(loan), limit, t,
+        writeback.fact_of(condition))
+    lends = true
+    let last = writeback.loan(id, writeback.lender_name(loan), writeback.lent_path(loan),
+        condition)
+    for h in 0..<count:
+        if held[h] as Int == id - 65536 && note(TEXT_HELD + h) != 0 &&
+           (!registering || h < prior) && shares(last, held_path[h]):
+            writeback.outlived(last, held_path[h])
+    return record(id - 65536, -16384 - last, ENDED, t)
+
+// Whether a loan of a binding shares storage with the path at this token.
+pub func shares(loan: Int, t: Int) -> Bool
+uses io:
+    let part = writeback.lent_path(loan)
+    return part == 0 || part > 0 && overlaps(part, t) && !apart(part, t)
+
+// Whether a read at this token still sees the part that a binding gave away.
+func given_part(slot: Int, at: Int, t: Int) -> Bool
+uses io:
+    let loan = loan_at(at)
+    let part = writeback.lent_path(loan)
+    if writeback.lender(loan) != 65536 + slot:
+        return true
+    if part > 0 && (!overlaps(part, t) || apart(part, t)) || blocked(slot, t) != 0:
+        return false
+    var i = heads[slot] as Int
+    while i != 0 && i != at:
+        if reasons[i] == RESTORE as u8 && paths[i] > 0 &&
+           (covers(paths[i], t) || part > 0 && covers(paths[i], part)):
+            return false
+        i = previous[i] as Int
+    return true
 
 // Report a loan that the next iteration still uses. The owner ended in
 // this one, or it ends early in the next, before the read of the loan.

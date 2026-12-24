@@ -1,0 +1,444 @@
+# A slice has one owner. Another name of its storage ends when a callee, an element, a global, a
+# closure or a value with a destructor takes that storage over. Programs that ran into freed
+# memory or into a second release stay refused, and the legal ones run without growth.
+( common
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ struct Pair:
++     a: []u8
++     b: []u8
++
++ struct Named:
++     name: String
++     pair: Pair
++
++ struct Guard:
++     data: []u8
++     tag: Int
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let data = self.data
++         drop(data)
++
++ impl Guard: Drop
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(100)
++     v[0] = (i & 63) as u8
++     v[99] = v[0]
++     return v
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(a: bytes(i), b: bytes(i + 1))
++
++ func sum(v: borrow Pair) -> Int:
++     return v.a[0] as Int + v.b[99] as Int
++
++ func eat(v: consume Pair) -> Int:
++     return sum(v)
++
++ func eat_bytes(v: consume []u8) -> Int:
++     return v[0] as Int
+)
+( run
+$ tetra run -O0 main.t4
+"
+$ tetra run -O2 main.t4
+"
+$ tetra run -O3 main.t4
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= two names of one record
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     let w = v
++     eat(w)
++     return sum(v)
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     let w = v
++     if v.a.len == 100:
++         eat(w)
++     return sum(v)
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     for i in 0..<2:
++         let w = v
++         eat(w)
++     return 0
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = Named(name: "a name", pair: pair(1))
++     let w = v.pair
++     eat(w)
++     return sum(v.pair)
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = (3, pair(1))
++     let w = v.1
++     eat(w)
++     return sum(v.1)
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var n = 0
++     let v = pair(1)
++     let w = v
++     defer:
++         n = sum(v)
++     eat(w)
++     return n
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func keep(v: Pair) -> Pair:
++     return v
++
++ func pass(v: Pair) -> Pair:
++     return keep(v)
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     let w = pass(v)
++     eat(w)
++     return sum(v)
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ var last: Pair?
++
++ func join(v: []u8) -> Pair
++ uses alloc, mem:
++     return Pair(a: v, b: bytes(2))
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = bytes(1)
++     last = join(v)
++     return v[0] as Int
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func join(v: []u8) -> Pair
++ uses alloc, mem:
++     return Pair(a: v, b: bytes(2))
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(1)
++     let v = bytes(1)
++     list[0] = join(v)
++     return v[0] as Int
+. refuse use after the storage of 'v' ended; use .copy()
+. common
++
++ func join(v: []u8) -> Pair
++ uses alloc, mem:
++     return Pair(a: v, b: bytes(2))
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = bytes(1)
++     let r = join(v)
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return sum(r) + x
++     return f(1) + v[0] as Int
+. refuse use after the storage of 'v' ended; use .copy()
+= a value of the caller, an element, a window and one call
+. common
++
++ func take(v: Pair) -> Int:
++     return eat(v)
++
++ func main() -> Int
++ uses alloc, mem:
++     return take(pair(1))
+. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. common
++
++ func take(v: (Int, Pair)) -> Int:
++     return eat_bytes(v.1.a)
++
++ func main() -> Int
++ uses alloc, mem:
++     return take((1, pair(1)))
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ func hold(v: Pair) -> Call
++ uses alloc, mem:
++     return fn(x: Int) -> Int uses alloc, mem:
++         return sum(v) + x
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     let f = hold(v)
++     return f(1)
+. refuse borrowed local 'v' cannot escape via function capture
+. common
++
++ func part(v: borrow Named) -> borrow Pair:
++     return v.pair
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = Named(name: "a name", pair: pair(1))
++     let w = part(v)
++     return eat(w)
+. refuse borrowed value cannot be consumed; use .copy()
+. common
++
++ func both(v: Pair, a: consume []u8) -> Int:
++     return sum(v) + a[0] as Int
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     return both(v, v.a)
+. refuse cannot consume 'v.a': an earlier argument still names it; use .copy()
+. common
++
++ func front(v: []u8) -> Pair
++ uses alloc, mem:
++     return Pair(a: v.window(0, 10), b: bytes(2))
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = bytes(1)
++     let w = front(v)
++     return eat(w)
+. refuse cannot move the value: it has a window into 'v'; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(1)
++     list[0] = pair(1)
++     return eat_bytes(list[0].a)
+. refuse cannot move the value: it has storage of an element of 'list'; use .copy()
+. common
++
++ func last(i: Int) -> []u8
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(1)
++     list[0] = pair(i)
++     return list[0].b
++
++ func main() -> Int
++ uses alloc, mem:
++     return last(1)[0] as Int
+. refuse the result names storage of 'list', which ends here; use .copy()
+= the variable of a loop
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(2)
++     list[0] = pair(1)
++     list[1] = pair(2)
++     var n = 0
++     for v in list:
++         list[0] = pair(3)
++         n += sum(v)
++     return n
+. refuse use after move: cannot use consumed value 'v'
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(2)
++     list[0] = pair(1)
++     list[1] = pair(2)
++     var n = 0
++     for v in list:
++         n += eat(v)
++     return n
+. refuse cannot move the value: it has storage of an element of 'list'; use .copy()
+. common
++
++ func loops(i: Int) -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Pair>(2)
++     list[0] = pair(1)
++     list[1] = pair(2)
++     let first = list[0]
++     var n = sum(first)
++     for v in list:
++         n += sum(v)
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     return loops(1)
+. refuse collection element must be restored before moving collection
+= a value with a destructor
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = Guard(data: bytes(1), tag: 1)
++     return eat_bytes(v.data)
+. refuse cannot move 'v.data' out of a value with a destructor; use .copy()
+. common
++
++ func inner(i: Int) -> []u8
++ uses alloc, mem:
++     let v = Guard(data: bytes(i), tag: 1)
++     return v.data
++
++ func main() -> Int
++ uses alloc, mem:
++     return inner(1)[0] as Int
+. refuse cannot move 'v.data' out of a value with a destructor; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = Guard(data: bytes(1), tag: 1)
++     return eat(Pair(a: v.data, b: bytes(2)))
+. refuse cannot move 'v.data' out of a value with a destructor; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = Guard(data: bytes(1), tag: 1)
++     var w = Guard(data: bytes(2), tag: 2)
++     w.data = v.data
++     return 0
+. refuse cannot move the value: it has storage of 'v', which its destructor ends; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = bytes(1)
++     let w = Guard(data: v, tag: 2)
++     return v[0] as Int
+. refuse use after move: cannot use consumed value 'v'
+. common
++
++ func wrap(v: Pair) -> Int:
++     let w = Guard(data: v.a, tag: 2)
++     return w.tag
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = pair(1)
++     return wrap(v)
+. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+= programs that stay
+. common
++
++ func keep(v: Pair) -> Pair:
++     return v
++
++ func fresh(v: Pair) -> Pair
++ uses alloc, mem:
++     return pair(v.a[0] as Int)
++
++ func flag(i: Int) -> Int throws Int:
++     if i & 1 == 0:
++         throw 3
++     return 1
++
++ func between(i: Int) -> Int throws Int
++ uses alloc, mem:
++     let v = pair(i)
++     let w = v
++     let n = try flag(i)
++     return eat(w) + n
++
++ func shared(i: Int) -> Int
++ uses alloc, mem:
++     let a = bytes(i)
++     let v = Pair(a: a, b: bytes(i))
++     let w = Pair(a: a, b: bytes(i))
++     return sum(v) + sum(w)
++
++ func round(i: Int) -> Int
++ uses alloc, mem:
++     var v = pair(i)
++     var n = sum(keep(v))
++     for k in 0..<3:
++         let w = v
++         n += eat(w)
++         v = pair(i + k)
++     let other = fresh(v)
++     n += eat(other) + sum(v)
++     let last = v
++     if i & 1 == 0:
++         n += eat(last)
++     else:
++         n += sum(v)
++     let whole = Named(name: "a name", pair: pair(i))
++     let part = whole.pair
++     n += eat(part) + whole.name.len
++     var list = core.collection_new<Pair>(2)
++     list[0] = pair(i)
++     list[1] = pair(i + 1)
++     let kept = list[0]
++     list[0] = list[1]
++     list[1] = kept
++     var at = 0
++     for item in list:
++         list[at] = pair(sum(item) & 31)
++         at += 1
++     for item in list:
++         n += sum(item)
++     var more = vec.new<Pair>()
++     vec.push<Pair>(more, pair(i))
++     if let item = vec.get<Pair>(more, 0):
++         n += sum(item)
++     let data = bytes(i)
++     var guard0 = Guard(data: data, tag: 1)
++     guard0.data = bytes(i + 1)
++     let owner = pair(i)
++     let guard1 = Guard(data: owner.a, tag: 1)
++     n += guard1.tag + owner.b[0] as Int + shared(i)
++     return n + catch between(i):
++     case _:
++         2
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var n = 0
++     for i in 0..<9000:
++         n = (n * 31 + round(i)) & 65535
++     if n != 50956:
++         print("a wrong sum\n")
++         return 1
++     return 0
+. run

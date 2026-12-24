@@ -754,6 +754,10 @@ book unproven_values
     groups self-check language
     limit 300
 
+book moved_slices
+    groups self-check language
+    limit 300
+
 book record_slices
     groups self-check language
     limit 300

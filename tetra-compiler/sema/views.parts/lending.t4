@@ -51,7 +51,21 @@ pub func captured_locals() -> Int:
     return captures
 
 pub func holding(ty: Int) -> Bool:
+    return tracked(ty) || slicing(ty)
+
+// Only the loans follow the parts of this type.
+pub func tracked(ty: Int) -> Bool:
     return ty == 3 || sym.callable(ty) || sym.record(ty) && (textual(ty, 0) || callable(ty, 0))
+
+func slicing(ty: Int) -> Bool:
+    return sym.flat_slice(ty) || sym.record(ty) && sym.carries_view(ty, 0)
+
+// The leases of slices follow every part of this type, and know better than a
+// loan which part of a record names which owner.
+func leased(ty: Int) -> Bool:
+    if sym.managed_collection(ty) && !sym.record(ty):
+        return !tracked(sym.item(ty))
+    return slicing(ty) && !tracked(ty)
 
 func push(loan: Int, stamp: Int) -> Int
 uses io:
@@ -97,6 +111,8 @@ uses io:
 // The path of such a loan. Where the record can outlive the binding, the
 // record keeps the storage and the guard of the binding is cleared.
 const SLICES: Int = -1
+// The path of a loan by a call whose result has a window into its argument.
+const WINDOW: Int = -2
 
 func lend_slices(id: Int) -> Int
 uses io:
@@ -174,7 +190,7 @@ uses io:
 func retiring(id: Int) -> Bool
 uses io:
     let ty = sym.typ(id)
-    return sym.record(ty) && textual(ty, 0)
+    return sym.record(ty) && textual(ty, 0) || slicing(ty) && !tracked(ty)
 
 // A read names the storage of the binding, or what the binding itself names.
 pub func lend(id: Int, t: Int) -> Int
@@ -191,8 +207,6 @@ uses io:
             if sheltered(places.loan_at(i)):
                 push(places.loan_at(i), 0)
             i = places.next_loan(id - 65536, i)
-    if sym.flat_slice(ty):
-        return id
     if holding(ty):
         var i = places.next_loan(id - 65536, 0)
         while i != 0:
@@ -273,6 +287,8 @@ uses io:
         else if owning(owner):
             writeback.claim(writeback.lent_under(loan), t, writeback.lender_name(loan),
                 writeback.CAPTURED)
+        else if slicing(sym.typ(id)):
+            give(loan, t)
         i = places.next_loan(id - 65536, i)
     return id
 
@@ -290,6 +306,86 @@ uses io:
         i = after(i)
     return id
 
+// The value of the expression gets an owner that no binding of this function
+// can see, such as a consumer, an element or a global. Every other name of
+// its slices ends here. A lent argument has nothing to give away.
+pub func given(before: Int, ty: Int, t: Int) -> Int
+uses io:
+    if !slicing(ty):
+        return t
+    var i = carried
+    while i != 0 && i != before:
+        give(column.read(lists, i), t)
+        i = after(i)
+    return t
+
+func give(loan: Int, t: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    if writeback.lent_path(loan) == WINDOW:
+        return writeback.claim(writeback.lent_under(loan), t, writeback.lender_name(loan),
+            writeback.WINDOWED)
+    if sheltered(loan) || sym.typ(owner) == 3 || places.gone(owner - 65536):
+        return t
+    let condition = writeback.lent_under(loan)
+    if gen.destructor(sym.typ(owner)) != 0:
+        return writeback.claim(condition, t, writeback.lender_name(loan), writeback.DESTROYED)
+    if sym.managed_collection(sym.typ(owner)):
+        return writeback.claim(condition, t, writeback.lender_name(loan), writeback.ELEMENT)
+    if owner <= captures && (owner - 65537 >= sym.size(sym.current()) || parameter(owner)):
+        return writeback.claim(condition, t, writeback.lender_name(loan), writeback.GIVEN)
+    return places.give(owner, loan, condition, sym.depth(), t)
+
+// Whether the destructor of this type moves the field out of its value. Then
+// the constructor takes the storage of its argument over.
+pub func destroys(owner: Int, field: Int) -> Bool
+uses io:
+    let id = gen.destructor(owner + 32)
+    if id == 0:
+        return false
+    let record = sym.record(sym.argtype(owner, field))
+    let value = sym.argname(id, 0)
+    var t = sym.body(id)
+    while lex.kind(t) != 0 && (t == sym.body(id) || lex.line(t) == lex.line(t - 1) ||
+       lex.col(t) > sym.margin(id)):
+        if lex.eq(t, "=") && lex.same(t + 1, value) && lex.eq(t + 2, ".") &&
+           lex.same(t + 3, sym.argname(owner, field)) && (record || !lex.eq(t + 4, ".")):
+            return true
+        t += 1
+    return false
+
+// An argument that its callee consumes. A leaf of a record with slices of more
+// than one owner does not tell which of them it names, and the leases follow a
+// slice that a binding names.
+pub func consumed_argument(before: u64, ty: Int, t: Int) -> Int
+uses io:
+    var root = t
+    var stop = lex.at()
+    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+        root += 1
+        stop -= 1
+    if sym.local_name(root) && loans.path_to(root, stop):
+        let id = sym.local_id(root)
+        var k = list(before)
+        while slicing(ty) && k != 0:
+            let loan = column.read(lists, k)
+            if writeback.lender(loan) == id && places.shares(loan, root):
+                return lex.named_owner(t, root, stop - 1, "cannot consume '",
+                    "': an earlier argument still names it; use .copy()")
+            k = after(k)
+        if sym.slice(ty):
+            return t
+        if root + 1 < stop:
+            var owner = 0
+            var i = carried
+            while i != 0 && i != list(before):
+                let next = writeback.lender(column.read(lists, i))
+                if owner != 0 && next != owner:
+                    return t
+                owner = next
+                i = after(i)
+    return given(list(before), ty, t)
+
 // The value takes the storage of its owner over.
 pub func moved_out(id: Int, path: Int) -> Int
 uses io:
@@ -306,6 +402,7 @@ uses io:
     handed = 0
     if id <= 65536:
         give_up(0, 0)
+        given(0, ty, lex.at() - 1)
     if id <= 65536 || !carries(ty):
         return id
     if from != 0 && from != id:
@@ -388,7 +485,7 @@ uses io:
 // The storage that this path of the owner names is gone.
 pub func ended(id: Int, path: Int, t: Int) -> Int
 uses io:
-    if id > 65536:
+    if id > 65536 && !leased(sym.typ(id)):
         places.release(id, sym.token(id), path, sym.depth(), t, 0)
     return id
 
@@ -398,7 +495,7 @@ uses io:
 pub func renewed(id: Int, t: Int, certain: Bool) -> Int
 uses io:
     ending(id, t, t, certain)
-    if certain || ending_site != 0:
+    if (certain || ending_site != 0) && !leased(sym.typ(id)):
         renewing = id
         renewing_at = t
     return id
@@ -425,7 +522,7 @@ uses io:
 // one end, and the caller must own a closure that the call releases.
 pub func exchanged(id: Int, callee: Int, index: Int, t: Int, ty: Int, dynamic: Bool) -> Int
 uses io:
-    if id <= 65536 || !holding(ty):
+    if id <= 65536 || !tracked(ty):
         return id
     if dynamic:
         signature(callee)
@@ -489,9 +586,15 @@ uses io:
     if places.lending():
         for slot in mark + 1..<sym.depth() + 1:
             let id = 65536 + slot
-            if places.arm_of(id) == 0 && owning(id):
+            if places.arm_of(id) == 0 && owning(id) && !leased(sym.typ(id)):
                 places.release(id, sym.token(id), 0, mark, t, 0)
     return mark
+
+// The loan as it is if the result has a window into this argument.
+func window_of(loan: Int, key: Int) -> Int
+uses io:
+    return writeback.loan(writeback.lender(loan), writeback.lender_name(loan), WINDOW,
+        writeback.under(writeback.windowed(key), writeback.lent_under(loan)))
 
 // Remember which parameter the loans of one argument belong to.
 pub func pass(before: u64, index: Int, ty: Int, mode: Int, callee: Int) -> Int
@@ -499,6 +602,8 @@ uses io:
     let first = carried
     let stop = list(before)
     if sym.kind(callee) == 6:
+        if slicing(ty) && destroys(callee, index):
+            given(stop, ty, lex.at() - 1)
         return keep_loans(stop, ty)
     carried = stop
     if sheltering && (mode == 3 || stored(callee, ty, mode)):
@@ -511,14 +616,16 @@ uses io:
         return ty
     // A callee cannot return a borrowed argument, except in a borrowed result.
     let result = (mode == 0 || sym.borrowed_result(callee)) &&
-        (!holding(ty) || sym.carries_view(ty, 0))
+        (!tracked(ty) || sym.carries_view(ty, 0))
     var i = first
     while i != 0 && i != stop:
         let loan = column.read(lists, i)
-        if holding(ty):
+        if tracked(ty) || slicing(ty) && !sheltered(loan):
             push(loan, index)
         if sheltering && result && sheltered(loan):
             push(loan, WHOLE)
+            if slicing(ty) && writeback.lent_path(loan) != WINDOW:
+                push(window_of(loan, parameter_key(callee, index)), WHOLE)
         i = after(i)
     return ty
 
@@ -528,7 +635,7 @@ func stored(callee: Int, ty: Int, mode: Int) -> Bool:
         return false
     if sym.kind(callee) == 18 || sym.kind(callee) == sym.C_CALLBACK || sym.asynchronous(callee):
         return true
-    if mode == 1 || holding(ty) && !sym.carries_view(ty, 0):
+    if mode == 1 || tracked(ty) && !sym.carries_view(ty, 0):
         return false
     for i in 0..<sym.size(callee):
         if sym.mode(callee, i) == 2 && stores(sym.argtype(callee, i)):
@@ -591,7 +698,7 @@ uses io:
             give_up(0, first)
             carried = first
         let whole = own && (mode == 0 || sym.borrowed_result(id)) &&
-            (sym.carries_view(sym.argtype(id, 0), 0) || !holding(sym.argtype(id, 0)))
+            (sym.carries_view(sym.argtype(id, 0), 0) || !tracked(sym.argtype(id, 0)))
         var k = last
         var inside = false
         while stores(sym.typ(id)) && k != 0 && k != first:
@@ -616,6 +723,8 @@ uses io:
         let condition = writeback.under(key, writeback.lent_under(loan))
         push(writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
             writeback.lent_path(loan), condition), 0)
+        if slicing(sym.typ(id)):
+            push(window_of(loan, key), 0)
         i = after(i)
     return id
 
@@ -631,11 +740,19 @@ uses io:
         let owner = writeback.lender(loan)
         let condition = writeback.lent_under(loan)
         let index = owner - 65537
-        if sheltered(loan):
+        if writeback.lent_path(loan) == WINDOW || slicing(ty) && explicit_borrow():
+            if index < sym.size(id) && sym.mode(id, index) != 3:
+                writeback.hand_out(writeback.windowed(parameter_key(id, index)), condition)
+        if sheltered(loan) || writeback.lent_path(loan) == WINDOW:
             i = after(i)
             continue
         if owning(owner):
-            writeback.claim(condition, t, writeback.lender_name(loan), writeback.RETURNED)
+            // The leases judge a slice, except what a destructor ends and
+            // what a function has borrowed from a local record.
+            let lent = sym.typ(owner)
+            if !leased(lent) || sym.managed_collection(lent) || gen.destructor(lent) != 0 ||
+               explicit_borrow() && index >= sym.size(id):
+                writeback.claim(condition, t, writeback.lender_name(loan), writeback.RETURNED)
         else if index < sym.size(id):
             if sym.mode(id, index) != 3:
                 writeback.hand_out(parameter_key(id, index), condition)
