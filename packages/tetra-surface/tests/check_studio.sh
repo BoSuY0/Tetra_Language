@@ -240,6 +240,13 @@ export XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/cache" TMPDIR="$work/tm
 export TETRA_VERIFY_IMAGE_ROOT="$root" TETRA_VERIFY_CACHE_ROOT="$work/compiler"
 export MESA_SHADER_CACHE_DISABLE=true __GL_SHADER_DISK_CACHE=0 RUST_LOG=niri=info NO_COLOR=1
 unset WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET
+# The memory limit includes the pages of the Vulkan driver. The NVIDIA driver alone maps about
+# 200 MiB and can never pass. Use the Intel driver, if the system has it, when no driver is
+# chosen or when the desktop session chose NVIDIA for all programs.
+intel=/usr/share/vulkan/icd.d/intel_icd.json
+case "${VK_DRIVER_FILES:-${VK_ICD_FILENAMES:-}}" in
+    '' | *nvidia*) if [[ -f "$intel" ]]; then export VK_DRIVER_FILES="$intel"; fi ;;
+esac
 
 export window_title="Tetra Studio"
 source=examples/apps/tetra_studio/main.t4

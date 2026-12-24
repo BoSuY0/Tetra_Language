@@ -6,8 +6,8 @@ $ tetra build --target riscv{BITS}-freestanding @/testdata/selfhost/{NAME}.t4 -I
 $ /usr/bin/qemu-system-riscv{BITS} -M virt -bios none -m 128M -nodefaults -display none \
   -serial stdio -semihosting-config enable=on,target=native -kernel image
 )
+= boards with 32 and 64 bits
 % BITS 32 64
-= a board with {BITS} bits
 . board {BITS} firmware
 _ (^|\n)embedded arithmetic passed\s*$
 . board {BITS} virt_uart

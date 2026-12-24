@@ -116,20 +116,12 @@ To test the smaller Levels application without a Vulkan driver:
 VK_DRIVER_FILES=/dev/null bash packages/tetra-surface/tests/check_studio.sh --levels
 ```
 
-To run the memory check with the Intel Vulkan driver on a multi-GPU Linux system:
+On a system with several Vulkan drivers the check uses the Intel driver, because the pages of the
+NVIDIA driver alone exceed the limit. Set `VK_DRIVER_FILES` to choose a different driver.
 
-```sh
-VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json \
-    bash packages/tetra-surface/tests/check_studio.sh
-```
-
-The `TestStudioUsesBrowserHost` test checks Wasm imports, fractional resize, pixels,
-text input, and controls in headless Chromium.
-`TestStudioAdaptiveInteraction` checks touch, keyboard navigation, browser accessibility
-roles, clipboard responses, undo, contrast, idle redraws and lens pixels. `TestStudioTodex`
-runs the browser checks on the materialized bundle.
-`TestStudioFirefoxFallback` checks Firefox with WebGPU disabled. To check WebGL2 in
-addition to Canvas2D, run the test on a display with `TETRA_STUDIO_FIREFOX_HEADED=1`.
+`scripts/dev/verify run native_studio` checks the browser build in headless Chromium: pixels, input,
+resizing, touch and keyboard interaction, the clipboard and the loss of the GPU. It also opens the
+Linux build in a private window with a software Vulkan driver.
 
 ## Rendering measurements
 
