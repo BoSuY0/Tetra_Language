@@ -1064,3 +1064,154 @@ $ tetra check main.t4
 +         return 3
 +     return w.age - 6
 . run
+= a String that a global or the caller names as well
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     last = v
++     return eat(Kept(name: v, data: core.make_u8(4)))
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     let w = v
++     last = w
++     return eat(Kept(name: v, data: core.make_u8(4)))
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let v = mk()
++     record = User(name: v, age: v.len)
++     return finish(v)
+. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func put(k: inout String) -> Int
++ uses alloc, mem:
++     let v = mk()
++     k = v
++     return eat(Kept(name: v, data: core.make_u8(4)))
++
++ func main() -> Int
++ uses alloc, mem:
++     var k = mk()
++     return put(k) + k.len
+. refuse cannot consume borrowed storage; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = mk()
++     last = v
++     if last.len == 3:
++         v = mk()
++     return finish(v)
+. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. common
++
++ struct Kept:
++     name: String
++     data: []u8
++
++ var last: String = "none"
++ var record: User
++
++ func eat(v: consume Kept) -> Int:
++     return v.name.len + v.data.len
++
++ func finish(s: consume String) -> Int:
++     return s.len
++
++ func choose(i: Int) -> Int
++ uses alloc, mem:
++     let v = mk()
++     if i & 1 == 0:
++         last = v
++         return v.len
++     return eat(Kept(name: v, data: core.make_u8(4)))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = mk()
++     last = v
++     v = bb()
++     var n = finish(v)
++     let w = mk()
++     record = User(name: w.copy(), age: w.len)
++     n += eat(Kept(name: w, data: core.make_u8(4)))
++     n += choose(0) + choose(1)
++     if bad(last) || bad(record.name):
++         return 3
++     return n - 88
+. run

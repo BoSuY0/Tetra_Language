@@ -27,6 +27,7 @@ const WATCH: Int = 15
 pub const RESET: Int = 16
 const LEND: Int = 17
 const ENDED: Int = 18
+const SHARED: Int = 19
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -98,6 +99,8 @@ const END_TOKEN: Int = 40960
 const END_FACT: Int = 49152
 // The fact that a function value of this binding has an environment.
 const CARRIES: Int = 57344
+// The first variable of a String with more than one name.
+const FIRST_NAME: Int = 1507328
 var end_count: Int
 var lends: Bool
 var dead: Bool
@@ -142,6 +145,7 @@ uses io:
     touched[slot] = 0
     set_note(TEXT_TOUCHED + slot, 0)
     set_note(CARRIES + slot, 0)
+    set_note(FIRST_NAME + slot, 0)
     if t == repeated_name:
         unstable[slot] = 1u8
     heads[slot] = 0u16
@@ -1166,6 +1170,34 @@ uses io:
         return id
     return record(id - 65536, path, RESTORE, path)
 
+// A String that a global or the caller names as well has no single owner. It
+// keeps its state until the variable gets a new value. A second name of the
+// same String leads to the first one.
+pub func name_text(id: Int, source: Int) -> Int
+uses io:
+    var first = 0
+    if source > 65536 && source != id:
+        first = source - 65536
+        if note(FIRST_NAME + first) != 0:
+            first = note(FIRST_NAME + first)
+    return set_note(FIRST_NAME + id - 65536, first)
+
+pub func share_text(id: Int, t: Int) -> Int
+uses io:
+    var slot = id - 65536
+    while slot > 0:
+        record(slot, -16384, SHARED, t)
+        slot = note(FIRST_NAME + slot)
+    return id
+
+pub func shares_text(id: Int) -> Bool:
+    var i = heads[id - 65536] as Int
+    while i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == SHARED as u8:
+            return true
+        i = previous[i] as Int
+    return false
+
 // Whether the owner has got a new value for this part since the last binding
 // with the loan. The value of the loan has no other name then.
 pub func replaced(owner: Int, loan: Int) -> Bool
@@ -1311,7 +1343,7 @@ uses io:
             let moved = lex.eq(t, "break") && (reasons[i] == CONSUMED as u8 ||
                 reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
             let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
-                reasons[i] == ENDED as u8
+                reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8
             if slot > repeated || !moved && !kept || restored(i):
                 continue
         else:

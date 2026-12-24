@@ -131,7 +131,7 @@ pub func adopts() -> Int:
     return adopting
 
 pub func shared_text(id: Int) -> Bool:
-    return sym.source_flags(id) & ALIASED_TEXT != 0
+    return sym.source_flags(id) & ALIASED_TEXT != 0 || places.shares_text(id)
 
 pub func parameter(id: Int) -> Bool:
     return id <= 65536 + sym.size(sym.current()) && sym.mode(sym.current(), id - 65537) != 3
@@ -295,7 +295,7 @@ pub func textual(ty: Int, depth: Int) -> Bool:
 pub func sole_text(id: Int) -> Bool:
     if id <= 65536 || sym.view(id) != 0 || sym.origin(id) != 0 || places.payload_base(id) != 0:
         return false
-    return !parameter(id) && sym.source_flags(id) & ALIASED_TEXT == 0
+    return !parameter(id) && !shared_text(id)
 
 pub func callable(ty: Int, depth: Int) -> Bool:
     if sym.callable(ty) || depth > 32:
@@ -390,6 +390,9 @@ uses io:
     sources = sources | (sym.source_flags(id) & FLAGS & ~(CAPTURE_INPUT | ALIASED_TEXT))
     if ty == 3 && sym.kind(id) == 1:
         literal()
+    if ty == 3 && id > 65536 && text_count < 16:
+        text_names[text_count] = id
+        text_count += 1
     let state = sym.view(id)
     if state != 0:
         sources = sources | state
@@ -841,6 +844,30 @@ uses io:
     diagnostic.mark(2102)
     return lex.detail(t, "borrowed ", bin.tail(start))
 
+// The Strings that the expression has read. The result of a call names none.
+var text_names: [16]Int
+var text_count: Int
+
+pub func name_mark() -> Int:
+    return text_count
+
+pub func forget_names(mark: Int) -> Int:
+    text_count = mark
+    return mark
+
+// Follow a String into a global or an argument of the caller.
+func name_text(id: Int, ty: Int) -> Int
+uses io:
+    if id > 65536 && !sym.inout_binding(id):
+        if ty == 3 && text_count > 0 && sources & LOCAL != 0:
+            return places.name_text(id, text_names[0])
+        return places.name_text(id, 0)
+    for i in 0..<text_count:
+        let from = text_names[i]
+        if from != id && sources & LOCAL != 0 && !constant_text(from):
+            places.share_text(from, lex.at() - 1)
+    return id
+
 pub func bind(id: Int, ty: Int) -> Int
 uses io:
     if !carries(ty):
@@ -851,6 +878,8 @@ uses io:
         site = lex.at() - 1
     if sources & GLOBAL != 0:
         return lex.ownership(sym.token(id), "process root cannot escape via a local alias")
+    if textual(ty, 0):
+        name_text(id, ty)
     if id > 65536 && sources & (LITERAL | COPIED_TEXT) != 0 && contains(ty, 0):
         sym.track_source(id, sources & (LITERAL | COPIED_TEXT))
     if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
