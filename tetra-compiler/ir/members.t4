@@ -938,7 +938,8 @@ uses io:
             i += 1
     return id
 
-// The next owner releases this String, so no producer can keep it.
+// The next owner releases this String, so no producer can keep it. Without a
+// token the next owner takes a copy then.
 pub func require_text(t: Int) -> Int
 uses io:
     ir.emit(ir.IMM, t, ir.REQUIRE_TEXT)

@@ -3052,6 +3052,8 @@ uses io:
     if foreign:
         ir.emit(ir.STRING_COPY, 3, 0)
         leases.set(0)
+    else:
+        members.require_text(0)
     views.restore(before)
     return foreign
 
