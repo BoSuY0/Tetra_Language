@@ -106,7 +106,7 @@ The cache holds complete results. After a successful build it stores the sources
 linked image in one checksummed `.units` file per entry and command. A check stores the
 sources only. The next run resolves imports, validates locks and reads all sources as usual.
 It returns the stored result if nothing changed: every source byte, path and module part,
-the command, the compiler, the target, the libraries and the selected runtime modules. For
+the command, the compiler, the target and the selected runtime modules. For
 a closed source graph the compiler decides this before it reads the declarations. After any
 change it works as with `--no-incremental` and stores the new result. It never reuses single
 functions, so an edit costs the same as a clean build plus one write of the cache file.
@@ -374,7 +374,6 @@ That driver checks parity and reports timing misses without requiring the new co
 
 On the [recorded Linux host](../../docs/plans/2026-12-19-tetra-backend.md#native-acceptance),
 the 52,097-line fixture had 51,424 synthetic lines. Over 20 leaf edits, p95 was 1155.125 ms
-to a checked result and 29.156 ms for the focused test alone. On the edited module, each
-build checked two bodies and reused 1600. Full hashing made a warm build of this small
-client slower than a clean compile. The driver also runs both
+to a checked result and 29.156 ms for the focused test alone. That compiler still reused
+single functions, so these times are history. The driver also runs both
 versions of a record decoder before and after changing the allowed copies from four to five.

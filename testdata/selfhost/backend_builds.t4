@@ -59,7 +59,7 @@ uses io:
         let rc = linux.syscall5(316u64, cwd as u64, a.data as u64, cwd as u64, b.data as u64, 1u64)
         return t.require(rc == 0i64, "project generation isolation failed")
 
-// Linux x64 getrusage(RUSAGE_CHILDREN) includes the reaped hash worker.
+// Linux x64 getrusage(RUSAGE_CHILDREN) includes the reaped compiler processes.
 func resources() -> i64
 uses io:
     unsafe:

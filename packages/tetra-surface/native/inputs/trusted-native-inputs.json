@@ -25,10 +25,6 @@
     "path": "LICENSE",
     "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
-  "source": {
-    "path": "runtime/selfhost/surface_v2_linux_x64.tetra",
-    "sha256": "d6c88ffb2bac9884784bf8690b577607a2b41d352df36e9c79819d37cc78b8ed"
-  },
   "text_bridge": {
     "path": "packages/tetra-surface/native/surface_v2_text_linux_x64.c",
     "sha256": "847aa42bb11654aaa9c0db9c0b9436eefde81e51d35ff13b4d68915fb3baef8a"

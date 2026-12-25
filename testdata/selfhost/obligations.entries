@@ -12852,8 +12852,8 @@ p repository/lib/core/wire.tetra @/lib/core/wire.tetra
 $ ./repository/tetra doctor
 ? 1
 > Tetra doctor: fail
-> runtime/selfhost/actor_scheduler.tetra: fail (missing)
-> runtime/selfhost/actors_sysv.tetra: fail (missing)
+> tetra-compiler/runtime/actors.t4: fail (missing)
+> runtime/selfhost/fault_linux_x64.tetra: fail (missing)
 > examples/cli/flow/flow_hello.tetra: fail (missing)
 > docs/generated/manifest.json: fail (missing)
 

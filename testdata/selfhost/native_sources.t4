@@ -60,7 +60,7 @@ uses io, link:
             formatted(s.intern(sources.path(i)))
             count += 1
     t.log("formatted examples, library and runtime", count)
-    t.require(count >= 850, "incomplete format corpus")
+    t.require(count >= 840, "incomplete format corpus")
     return formatted(s.literal("examples/apps/ai_control/main.t4"))
 
 func surface(path: borrow String, reject: Bool) -> Int

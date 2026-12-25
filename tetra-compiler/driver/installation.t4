@@ -15,7 +15,7 @@ import runtime.actor_symbols as actor_api
 import runtime.host as host
 import runtime.targets as targets
 
-var required: [30]Int
+var required: [29]Int
 var matched: [32]Bool
 
 pub func register() -> Int
@@ -25,14 +25,13 @@ uses io:
     while index < actor_api.STATUS:
         required[index] = str.intern(actor_api.name(index))
         index += 1
-    required[23] = str.literal("__tetra_actor_clock_init")
-    required[24] = str.literal("__tetra_actor_clock_read")
-    required[25] = str.literal("__tetra_actor_clock_stop")
-    required[26] = str.literal("__tetra_actor_scheduler_loop")
-    required[27] = str.literal("linux-x64")
-    required[28] = str.literal("macos-x64")
-    required[29] = str.literal("windows-x64")
-    return 30
+    required[23] = str.literal("__tetra_report_failure")
+    required[24] = str.literal("__tetra_privacy_token_current_v1")
+    required[25] = str.literal("__tetra_privacy_token_consume_v1")
+    required[26] = str.literal("linux-x64")
+    required[27] = str.literal("macos-x64")
+    required[28] = str.literal("windows-x64")
+    return 29
 
 pub func exported(path: Int, first: Int, end: Int) -> Bool
 uses io:
@@ -132,7 +131,10 @@ uses io:
     return result
 
 func verify_formats(
-    d: borrow data.Document, catalog: borrow data.Document, a: Int, after: Int
+    d: borrow data.Document,
+    catalog: borrow data.Document,
+    a: Int,
+    after: Int
 ) -> Int
 uses io:
     var i: Int = 1
@@ -155,6 +157,6 @@ uses io:
     let abi = data.field(d, 0, "runtime_abi")
     if abi < 0 || !strings(d, data.field(d, abi, "actors_required_symbols"), 0, 18) ||
        !strings(d, data.field(d, abi, "time_required_symbols"), 18, 23) ||
-       !strings(d, data.field(d, abi, "actors_supported_targets"), 27, 30) || !triples(d):
+       !strings(d, data.field(d, abi, "actors_supported_targets"), 26, 29) || !triples(d):
         return 0
     return formats(d)

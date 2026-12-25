@@ -4,7 +4,7 @@ This document defines the ABI contract between a compiled Tetra program and a li
 
 It is primarily used by:
 
-- the embedded self-host actors runtime (`runtime/selfhost/actors_*.tetra`)
+- the embedded self-host actors runtime (`tetra-compiler/runtime/actors.t4`)
 - the built-in actors runtime of the compiler (`--runtime=builtin`)
 - `tetra build --runtime-object <path.tobj>` (runtime override)
 - `tetra build --link-object <path.tobj>` (additional TOBJ libraries)

@@ -203,22 +203,20 @@ uses io:
         return add("standard library", false, str.literal("missing or corrupt compiler bundle"))
     add("repo root", true, root)
     check_path(root, "lib/core/base/math.tetra")
-    let shared = check_path(root, "runtime/selfhost/actor_scheduler.tetra")
-    let linux = check_path(root, "runtime/selfhost/actor_scheduler_linux_x64.tetra")
-    let apple = check_path(root, "runtime/selfhost/actor_scheduler_macos_x64.tetra")
-    let sysv = check_path(root, "runtime/selfhost/actors_sysv.tetra")
-    let win = check_path(root, "runtime/selfhost/actors_win64.tetra")
+    check_path(root, "tetra-compiler/runtime/toolchain.index")
+    check_path(root, "tetra-compiler/runtime/heap.t4")
+    check_path(root, "tetra-compiler/runtime/actors.t4")
+    let faults = check_path(root, "runtime/selfhost/fault_linux_x64.tetra")
+    let tokens = check_path(root, "runtime/selfhost/privacy_token_linux_x64.tetra")
     check_path(root, "examples/cli/flow/flow_hello.tetra")
     let path = check_path(root, "docs/generated/manifest.json")
     installation.register()
     if paths.kind(path) == 8:
         manifest(path)
     source_files(root)
-    if !installation.exported(shared, 26, 27) || !installation.exported(linux, 23, 26) ||
-       !installation.exported(apple, 23, 26) || !installation.exported(sysv, 0, 23) ||
-       !installation.exported(win, 0, 23):
+    if !installation.exported(faults, 23, 24) || !installation.exported(tokens, 24, 26):
         return add("runtime exports", false, str.literal("missing runtime export"))
-    return add("runtime exports", true, str.literal("5 files, 53 exported symbols"))
+    return add("runtime exports", true, str.literal("2 files, 3 exported symbols"))
 
 func status(ok: Bool) -> String:
     if ok:

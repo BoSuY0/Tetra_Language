@@ -147449,202 +147449,34 @@ NTestFormatSourceExamplesAreIdempotent
 ?1 (eq (piece o8039.1 $197 i3) $7994)
 !d $7995
 !d $7996
-?1 (eq (piece o8041.1 $197 i0) $7997)
-!r $7998 i0
-?0 (not (eq o8042.0 i0))
-!m $7999
-!m $7999
-!w $8000 o8042.1 i420
-!x $4 $7999 $5 i0 $6 $7 $204
-?0 (not (eq o8046.0 i0))
-!m $8001
-!m $8001
-!w $8002 o8046.1 i420
-!x $4 $8001 $5 i0 $6 $7 $204
-?0 (not (eq o8050.0 i0))
-?0 (not (eq o8050.1 o8046.1))
-?1 (eq (piece o8041.1 $197 i1) $8003)
-!r $8004 i0
-?0 (not (eq o8051.0 i0))
-!m $8005
-!m $8005
-!w $8006 o8051.1 i420
-!x $4 $8005 $5 i0 $6 $7 $204
-?0 (not (eq o8055.0 i0))
-!m $8007
-!m $8007
-!w $8008 o8055.1 i420
-!x $4 $8007 $5 i0 $6 $7 $204
-?0 (not (eq o8059.0 i0))
-?0 (not (eq o8059.1 o8055.1))
-?1 (eq (piece o8041.1 $197 i2) $8009)
-!r $8010 i0
-?0 (not (eq o8060.0 i0))
-!m $8011
-!m $8012
-!w $8013 o8060.1 i420
-!x $4 $8011 $5 i0 $6 $7 $8014
-?0 (not (eq o8064.0 i0))
-!m $8015
-!m $8016
-!w $8017 o8064.1 i420
-!x $4 $8015 $5 i0 $6 $7 $8014
-?0 (not (eq o8068.0 i0))
-?0 (not (eq o8068.1 o8064.1))
-?1 (eq (piece o8041.1 $197 i3) $8018)
-!r $8019 i0
-?0 (not (eq o8069.0 i0))
-!m $8020
-!m $8020
-!w $8021 o8069.1 i420
-!x $4 $8020 $5 i0 $6 $7 $204
-?0 (not (eq o8073.0 i0))
-!m $8022
-!m $8022
-!w $8023 o8073.1 i420
-!x $4 $8022 $5 i0 $6 $7 $204
-?0 (not (eq o8077.0 i0))
-?0 (not (eq o8077.1 o8073.1))
-?1 (eq (piece o8041.1 $197 i4) $8024)
-!r $8025 i0
-?0 (not (eq o8078.0 i0))
-!m $8026
-!m $8026
-!w $8027 o8078.1 i420
-!x $4 $8026 $5 i0 $6 $7 $204
-?0 (not (eq o8082.0 i0))
-!m $8028
-!m $8028
-!w $8029 o8082.1 i420
-!x $4 $8028 $5 i0 $6 $7 $204
-?0 (not (eq o8086.0 i0))
-?0 (not (eq o8086.1 o8082.1))
-?1 (eq (piece o8041.1 $197 i5) $8030)
-!r $8031 i0
-?0 (not (eq o8087.0 i0))
-!m $8032
-!m $8033
-!w $8034 o8087.1 i420
-!x $4 $8032 $5 i0 $6 $7 $8035
-?0 (not (eq o8091.0 i0))
-!m $8036
-!m $8037
-!w $8038 o8091.1 i420
-!x $4 $8036 $5 i0 $6 $7 $8035
-?0 (not (eq o8095.0 i0))
-?0 (not (eq o8095.1 o8091.1))
-?1 (eq (piece o8041.1 $197 i6) $8039)
-!r $8040 i0
-?0 (not (eq o8096.0 i0))
-!m $8041
-!m $8042
-!w $8043 o8096.1 i420
-!x $4 $8041 $5 i0 $6 $7 $8044
-?0 (not (eq o8100.0 i0))
-!m $8045
-!m $8046
-!w $8047 o8100.1 i420
-!x $4 $8045 $5 i0 $6 $7 $8044
-?0 (not (eq o8104.0 i0))
-?0 (not (eq o8104.1 o8100.1))
-?1 (eq (piece o8041.1 $197 i7) $8048)
-!r $8049 i0
-?0 (not (eq o8105.0 i0))
-!m $8050
-!m $8051
-!w $8052 o8105.1 i420
-!x $4 $8050 $5 i0 $6 $7 $8053
-?0 (not (eq o8109.0 i0))
-!m $8054
-!m $8055
-!w $8056 o8109.1 i420
-!x $4 $8054 $5 i0 $6 $7 $8053
-?0 (not (eq o8113.0 i0))
-?0 (not (eq o8113.1 o8109.1))
-?1 (eq (piece o8041.1 $197 i8) $8057)
-!r $8058 i0
-?0 (not (eq o8114.0 i0))
-!m $8059
-!m $8060
-!w $8061 o8114.1 i420
-!x $4 $8059 $5 i0 $6 $7 $8062
-?0 (not (eq o8118.0 i0))
-!m $8063
-!m $8064
-!w $8065 o8118.1 i420
-!x $4 $8063 $5 i0 $6 $7 $8062
-?0 (not (eq o8122.0 i0))
-?0 (not (eq o8122.1 o8118.1))
-?1 (eq (piece o8041.1 $197 i9) $8066)
-!r $8067 i0
-?0 (not (eq o8123.0 i0))
-!m $8068
-!m $8069
-!w $8070 o8123.1 i420
-!x $4 $8068 $5 i0 $6 $7 $8071
-?0 (not (eq o8127.0 i0))
-!m $8072
-!m $8073
-!w $8074 o8127.1 i420
-!x $4 $8072 $5 i0 $6 $7 $8071
-?0 (not (eq o8131.0 i0))
-?0 (not (eq o8131.1 o8127.1))
-?1 (eq (piece o8041.1 $197 i10) $8075)
+?1 (eq (piece o8041.1 $197 i0) $8075)
 !r $8076 i0
-?0 (not (eq o8132.0 i0))
+?0 (not (eq o8042.0 i0))
 !m $8077
 !m $8078
-!w $8079 o8132.1 i420
+!w $8079 o8042.1 i420
 !x $4 $8077 $5 i0 $6 $7 $8080
-?0 (not (eq o8136.0 i0))
+?0 (not (eq o8046.0 i0))
 !m $8081
 !m $8082
-!w $8083 o8136.1 i420
+!w $8083 o8046.1 i420
 !x $4 $8081 $5 i0 $6 $7 $8080
-?0 (not (eq o8140.0 i0))
-?0 (not (eq o8140.1 o8136.1))
-?1 (eq (piece o8041.1 $197 i11) $8084)
+?0 (not (eq o8050.0 i0))
+?0 (not (eq o8050.1 o8046.1))
+?1 (eq (piece o8041.1 $197 i1) $8084)
 !r $8085 i0
-?0 (not (eq o8141.0 i0))
+?0 (not (eq o8051.0 i0))
 !m $8086
 !m $8087
-!w $8088 o8141.1 i420
+!w $8088 o8051.1 i420
 !x $4 $8086 $5 i0 $6 $7 $8089
-?0 (not (eq o8145.0 i0))
+?0 (not (eq o8055.0 i0))
 !m $8090
 !m $8091
-!w $8092 o8145.1 i420
+!w $8092 o8055.1 i420
 !x $4 $8090 $5 i0 $6 $7 $8089
-?0 (not (eq o8149.0 i0))
-?0 (not (eq o8149.1 o8145.1))
-?1 (eq (piece o8041.1 $197 i12) $8093)
-!r $8094 i0
-?0 (not (eq o8150.0 i0))
-!m $8095
-!m $8096
-!w $8097 o8150.1 i420
-!x $4 $8095 $5 i0 $6 $7 $8098
-?0 (not (eq o8154.0 i0))
-!m $8099
-!m $8100
-!w $8101 o8154.1 i420
-!x $4 $8099 $5 i0 $6 $7 $8098
-?0 (not (eq o8158.0 i0))
-?0 (not (eq o8158.1 o8154.1))
-?1 (eq (piece o8041.1 $197 i13) $8102)
-!r $8103 i0
-?0 (not (eq o8159.0 i0))
-!m $8104
-!m $8105
-!w $8106 o8159.1 i420
-!x $4 $8104 $5 i0 $6 $7 $8107
-?0 (not (eq o8163.0 i0))
-!m $8108
-!m $8109
-!w $8110 o8163.1 i420
-!x $4 $8108 $5 i0 $6 $7 $8107
-?0 (not (eq o8167.0 i0))
-?0 (not (eq o8167.1 o8163.1))
+?0 (not (eq o8059.0 i0))
+?0 (not (eq o8059.1 o8055.1))
 NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/examples/actors/actor_sleep_ping
 + pong.tetra
 NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/examples/actors/actors_decl_spaw
@@ -149221,34 +149053,10 @@ NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/lib/experimental/io/n
 + etra
 NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/lib/experimental/memory/memory.t
 + etra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actor_compact_f
-+ utures.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actor_monitor_l
-+ inux_x64.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actor_scheduler
-+ .tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actor_scheduler
-+ _linux_x64.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actor_scheduler
-+ _macos_x64.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actors_i386.tet
-+ ra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actors_poc_sysv
-+ .tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actors_poc_win6
-+ 4.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actors_sysv.tet
-+ ra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/actors_win64.te
-+ tra
 NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/fault_linux_x64
 + .tetra
 NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/privacy_token_l
 + inux_x64.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/surface_v2_linu
-+ x_x64.tetra
-NTestPlan250FormatRepresentativeCorpusIsIdempotent/%{REPO}/runtime/selfhost/time_ilp32.tetr
-+ a
 NTestPlan250FormatRepresentativeCorpusIsIdempotent
 :TestPlan250FormatBlankLineNormalizationAndNestedComments
 @compiler/tests/frontend/format_test.go:1601

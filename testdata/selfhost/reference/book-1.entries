@@ -25940,7 +25940,7 @@ H47afe81edbe2c3b78972798ab1c814744fd47e5c73a0bd11c38f2fecef9960fd
 =
 +build-only targets|
 =
-+runtime/selfhost/actor_scheduler.tetra|
++tetra-compiler/runtime/toolchain.index|
 =
 +docs/generated/manifest.json|
 =
@@ -213881,116 +213881,18 @@ ETestRemoteMonitorNodeLossClosesActiveAndZeroTokenDifferentlyV1
 WTestRemoteMonitorTwoProcessRuntimeV1
 Fcompiler/runtime/actorsrt/runtime_source_parity_test.go
 H737a91eca67b5ff478a5ffc495b6345fcfd494addaa476b2ed1a78b83546d6f9
-=
-+%{REPO}/compiler/runtime/actorsrt/__rt|
-=
-+%{REPO}/compiler/runtime/actorsrt/AGENTS.md|
-=
-+%{REPO}/compiler/runtime/__rt|
-=
-+%{REPO}/compiler/runtime/AGENTS.md|
-=
-+%{REPO}/compiler/__rt|
-=
-+%{REPO}/compiler/AGENTS.md|
-=
-+%{REPO}/__rt|
-=
-+%{REPO}/AGENTS.md|
-=
-+%{REPO}/runtime/selfhost/actors_sysv.tetra|
-=
-+%{REPO}/runtime/selfhost/actors_i386.tetra|
-=
-+%{REPO}/runtime/selfhost/actors_win64.tetra|
-=
-+%{REPO}/runtime/selfhost/actor_scheduler.tetra|
-=
--|
-=
-+%{REPO}/runtime/selfhost/actors_poc_sysv.tetra|
-=
-+actors_poc|
-=
-+%{REPO}/runtime/selfhost/actors_poc_win64.tetra|
-%30-32 selfhostrt.CompatibilityActors compiler/runtime/actorsrt/runtime_source_parity_test.
-+ go
-%42-44 selfhostrt.Scheduler compiler/runtime/actorsrt/runtime_source_parity_test.go
-%73-79 source file compiler_build_runtime.go compiler/runtime/actorsrt/runtime_source_parit
-+ y_test.go
+%13-13 reviewed: only inspects the actor sources of the Go runtime, which left the reposito
++ ry compiler/runtime/actorsrt/runtime_source_parity_test.go
+%48-48 reviewed: only inspects the actor sources of the Go runtime, which left the reposito
++ ry compiler/runtime/actorsrt/runtime_source_parity_test.go
 :TestEmbeddedActorRuntimeUsesCanonicalSources
 @compiler/runtime/actorsrt/runtime_source_parity_test.go:13
-!s $0 i1
-?0 (eq o1.0 i0)
-!s $1 i1
-?0 (eq o2.0 i0)
-!s $2 i1
-?0 (eq o3.0 i0)
-!s $3 i1
-?0 (eq o4.0 i0)
-!s $4 i1
-?0 (eq o5.0 i0)
-!s $5 i1
-?0 (eq o6.0 i0)
-!s $6 i1
-?0 (eq o7.0 i0)
-!s $7 i1
-?1 (eq o8.0 i0)
-!d $6
-!r $8 i0
-?0 (not (eq o10.0 i0))
-!r $8 i0
-?0 (not (eq o11.0 i0))
-!r $9 i0
-?0 (not (eq o12.0 i0))
-!r $10 i0
-?0 (not (eq o13.0 i0))
-!r $11 i0
-?0 (not (eq o14.0 i0))
-?1 (contains o14.1 $12)
-?0 (eq (len (slice o14.1 (add (index o14.1 $12) i1) (len o14.1))) i0)
 ~0
-~1
-NTestEmbeddedActorRuntimeUsesCanonicalSources/linux-x32
-NTestEmbeddedActorRuntimeUsesCanonicalSources/macos-x64
-NTestEmbeddedActorRuntimeUsesCanonicalSources/linux-x86
-NTestEmbeddedActorRuntimeUsesCanonicalSources/windows-x64
-NTestEmbeddedActorRuntimeUsesCanonicalSources
+WTestEmbeddedActorRuntimeUsesCanonicalSources
 :TestActorRuntimePOCSourcesRemainHistoricalReferences
 @compiler/runtime/actorsrt/runtime_source_parity_test.go:48
-!s $0 i1
-?0 (eq o1.0 i0)
-!s $1 i1
-?0 (eq o2.0 i0)
-!s $2 i1
-?0 (eq o3.0 i0)
-!s $3 i1
-?0 (eq o4.0 i0)
-!s $4 i1
-?0 (eq o5.0 i0)
-!s $5 i1
-?0 (eq o6.0 i0)
-!s $6 i1
-?0 (eq o7.0 i0)
-!s $7 i1
-?1 (eq o8.0 i0)
-!r $13 i0
-?0 (not (eq o9.0 i0))
-?0 (not (contains o9.1 $14))
-!r $15 i0
-?0 (not (eq o10.0 i0))
-?0 (not (contains o10.1 $14))
-~2
-NTestActorRuntimePOCSourcesRemainHistoricalReferences/runtime/selfhost/actors_poc_sysv.tetr
-+ a
-NTestActorRuntimePOCSourcesRemainHistoricalReferences/runtime/selfhost/actors_poc_win64.tet
-+ ra
-ETestActorRuntimePOCSourcesRemainHistoricalReferences/compiler/driver/compiler_build_runtim
-+ e.go
-LTestActorRuntimePOCSourcesRemainHistoricalReferences/compiler/runtime/actorsrt/actorsrt_co
-+ re.go
-LTestActorRuntimePOCSourcesRemainHistoricalReferences/runtime/selfhost/source.go
-NTestActorRuntimePOCSourcesRemainHistoricalReferences
+~1
+WTestActorRuntimePOCSourcesRemainHistoricalReferences
 Fcompiler/runtime/actorsrt/scheduler_queue_test.go
 H2aa109a262fde36593280c28ce6e1146f07d49f458eccb53098281dd8a6729a4
 =

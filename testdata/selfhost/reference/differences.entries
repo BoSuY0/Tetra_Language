@@ -3266,6 +3266,13 @@
 @TestRemoteMonitorTwoProcessRuntimeV1
 ~opt-in test of a Go generator or package of the reference backend, not of a command or a 
 + program
+:compiler/runtime/actorsrt/runtime_source_parity_test.go
+@TestActorRuntimePOCSourcesRemainHistoricalReferences
+~inspects only the actor sources of the Go runtime, which left the repository; native_examples
++  and native_actor_net run actor programs
+@TestEmbeddedActorRuntimeUsesCanonicalSources
+~inspects only the actor sources of the Go runtime, which left the repository; native_examples
++  and native_actor_net run actor programs
 :compiler/runtime/actorsrt/send_typed_owned_linux_amd64_test.go
 @TestSendTypedOwnedNativeReverseOrderV2
 ~compares machine code of the Go actor runtime with a private Go model; native_examples

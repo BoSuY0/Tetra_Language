@@ -509,16 +509,15 @@ Frozen Island images retain their separate entry and link contract.
 
 ### Native scheduler and platform adapters
 
-`runtime/selfhost/actor_scheduler.tetra` defines the Linux x64 scheduler and the macOS x64
-local actor and async scheduler. The compiler embeds it with the matching adapter. The ABI supplies
-context switches, stack mappings, mailbox primitives, and worker entry points. On Linux,
-workers attach to the selected `memrt` allocator through that ABI. Each worker uses the allocator
-bound to its runtime domain.
+`tetra-compiler/runtime/actors.t4` defines the scheduler. The compiler embeds it and adds the parts
+from `tetra-compiler/runtime/actors.parts` that the target needs: `workers.t4` for parallel workers
+on Linux x64, `reactor.t4` and `descriptors.t4` for descriptors on Linux, `desktop.t4` for Windows
+x64 and macOS x64, and `futures.t4` for async functions. These directories have the only copies.
+On Linux, workers attach to the selected `memrt` allocator. Each worker uses the allocator bound to
+its runtime domain.
 
-The `auto` and `builtin` modes use this runtime. On the same targets, `selfhost` still checks its
-historical feature limits and uses the same scheduler for programs in its native scope. The old
-SysV, i386, and Win64 adapters support compatibility builds on Linux x32, Linux x86, Windows x64,
-and the older macOS task surface. The runtime source directory has the only copies of these files.
+The `auto` and `builtin` modes use this runtime. `selfhost` still checks its historical feature
+limits and uses the same scheduler for programs in its native scope.
 
 Future extensions:
 
