@@ -8,6 +8,9 @@ test core:
 scripts/dev/verify run source_rules
 ```
 
+It judges what belongs to the repository: tracked files and new files that no `.gitignore` names.
+Without `.git`, as in the private copy of a test, every file belongs to it.
+
 [rules.entries](rules.entries) holds one rule per line:
 
 | Row | Meaning |

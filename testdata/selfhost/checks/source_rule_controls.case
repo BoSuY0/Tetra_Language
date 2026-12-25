@@ -83,6 +83,58 @@ $ {rules} rules.entries
 ! src/gone.t4: exception for a file that is not checked
 - src/a.t4
 
+= only files of the repository are judged
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ refuse .go
++ long src/old.t4 1
++ long src/gone.t4 1
++ long src/made.t4 1
++ workflows .github/workflows
++ runner ubuntu-24.04
+: .gitignore
++ src/made.t4
++ *.go
++ local.yml
+: src/deep/.gitignore
++ /parser.t4
+: src/deep/parser.t4
++ 123456789012345678901
+: src/made.t4
++ 123456789012345678901
+: src/main.go
++ package main
+: src/old.t4
++ 123456789012345678901
+: src/gone.t4
++ 123456789012345678901
+: src/kept.t4
++ 123456789012345678901
+: .github/workflows/ci.yml
++ jobs:
+: .github/workflows/local.yml
++ runs-on: windows-latest
+$ /usr/bin/git init -q
+$ /usr/bin/git add -f rules.entries src/old.t4 src/gone.t4 src/kept.t4
+e src/gone.t4
+: src/new.t4
++ 123456789012345678901
+. check 1
+! src/kept.t4:1: too many long lines: 1, permitted 0
+! src/new.t4:1: too many long lines: 1, permitted 0
+! src/gone.t4: exception for a file that is not checked
+! src/made.t4: exception for a file that is not checked
+- src/old.t4
+- src/deep
+- src/main.go
+- local.yml
+: .git/index
++ damaged
+. check 1
+! git cannot list the files:
+
 = a guarded call stands only where a row permits it
 : src/core/a.t4
 + open(1) open(2)

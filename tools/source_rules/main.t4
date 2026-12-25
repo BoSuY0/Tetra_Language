@@ -3,12 +3,15 @@
 // Usage: source_rules RULES, from the root of the repository. README.md describes the rows.
 module main
 
+import driver.invoke as invoke
 import driver.lines as lines
 import driver.paths as paths
 import driver.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import link.image as bin
+import link.tool as tool
+import runtime.column as col
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
@@ -41,6 +44,9 @@ var actions: [64]Int
 var action_count: Int
 var runner: Int
 var workflows: Int
+// The files of the repository, if Git can tell them.
+var listed: Bool
+var member: col.Table
 
 func need(ok: Bool, message: borrow String) -> Int
 uses io:
@@ -285,6 +291,33 @@ uses io:
             return true
     return false
 
+// Only what belongs to the repository is judged: tracked files, and new files that no
+// .gitignore names. Without .git, as in the copy of a test, every file belongs to it.
+func list_repository() -> Int
+uses io:
+    if paths.kind(s.intern(w.text_view(".git"))) == 0:
+        return 0
+    listed = true
+    tool.git()
+    tool.arg("ls-files")
+    tool.arg("-z")
+    tool.arg("--cached")
+    tool.arg("--others")
+    tool.arg("--exclude-standard")
+    if invoke.exact(0, 60) != 0:
+        return host.failure("git cannot list the files: ", s.text(invoke.stderr()))
+    let names = s.text(invoke.text())
+    var from = 0
+    for i in 0..<names.len:
+        if w.view_byte(names, i) == 0:
+            col.put(member, s.intern(paths.slice(names, from, i)), 1)
+            from = i + 1
+    return from
+
+func belongs(path: Int) -> Bool
+uses io:
+    return !listed || col.at(member, path) != 0
+
 func walk(fd: Int, path: Int, level: Int) -> Int
 uses io:
     if fd < 0:
@@ -297,6 +330,8 @@ uses io:
         if kind == 4:
             if !skip(leaf):
                 walk(files.directory(fd, leaf, false), id, level + 1)
+            continue
+        if !belongs(id):
             continue
         for i in 0..<refused_count:
             let tail = s.text(refused[i])
@@ -386,8 +421,9 @@ uses io:
     entries.start(0)
     while entries.advance(fd, 0):
         let leaf = entries.name(0)
-        if files.ends(leaf, ".yml") || files.ends(leaf, ".yaml"):
-            check_workflow(fd, leaf, paths.join(workflows, s.intern(leaf)))
+        let path = paths.join(workflows, s.intern(leaf))
+        if belongs(path) && (files.ends(leaf, ".yml") || files.ends(leaf, ".yaml")):
+            check_workflow(fd, leaf, path)
             count += 1
     linux.close(fd as i64)
     if count == 0:
@@ -402,6 +438,7 @@ uses io:
     if name >= end || host.next_arg(name) != end:
         return host.usage_error("source_rules RULES")
     read_rules(s.intern(host.argument_view(name)))
+    list_repository()
     for i in 0..<root_count:
         walk(files.directory(-100, s.text(roots[i]), false), roots[i], 0)
     for i in 0..<allowed_count:
