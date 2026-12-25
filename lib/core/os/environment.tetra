@@ -59,7 +59,7 @@ func put_c_text(buffer: inout wire.Buffer, at: Int, value: borrow String) -> Boo
 
 // Copy a variable into the caller's buffer, including its final NUL. Return the
 // number of bytes before that NUL. Leave the buffer unchanged on error.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read(name: borrow String, output: inout wire.Buffer, offset: Int, capacity: Int) -> Int
 uses io, link:
     let label = wire.text_view(name)
@@ -90,7 +90,7 @@ uses io, link:
     return TOO_LONG
 
 // Arguments include a final NUL. The value may be empty.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func set(name: borrow String, value: borrow String) -> Int
 uses io, link:
     let label = wire.text_view(name)
@@ -109,7 +109,7 @@ uses io, link:
     return 0
 
 // Accept plain UTF-8 text. The variable belongs to the current process.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func set_env(name: borrow String, value: borrow String) -> Int
 uses io, link:
     let checked = check_text_key(name)
@@ -139,7 +139,7 @@ uses io, link:
 
 // Accept a plain name and validate the value as UTF-8. On error, leave output unchanged.
 // On success, copy the value and its final NUL. Return the byte count before the NUL.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func env(name: borrow String, output: inout wire.Buffer, offset: Int, capacity: Int) -> Int
 uses io, link:
     let checked = check_text_key(name)
@@ -158,7 +158,7 @@ uses io, link:
     wire.close(label)
     return status
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func unset(name: borrow String) -> Int
 uses io, link:
     let label = wire.text_view(name)

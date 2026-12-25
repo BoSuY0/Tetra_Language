@@ -1195,7 +1195,7 @@ uses io:
             ir.share_candidate()
         if places.list_flags(id) != 0:
             return emit_unflagged(id, ty, offset, REPLACE)
-        if kept && (sym.inout_binding(id) || !lends_new(sym.current())):
+        if kept:
             return emit(id, ty, offset, ends)
         emit(id, ty, offset, REPLACE)
     return id

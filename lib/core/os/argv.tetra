@@ -10,7 +10,7 @@ module lib.core.os.argv
 import lib.core.os as os
 
 // Compatibility entry point for the owned UTF-8 argument list.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv", memory_runtime = "v2")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv", memory_runtime = "v2")
 pub func arguments() -> []String
 uses alloc, io, mem:
     return os.args()

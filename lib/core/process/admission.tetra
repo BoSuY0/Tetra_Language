@@ -28,7 +28,7 @@ uses io:
     let exe = "/proc/self/exe\x00"
     unsafe:
         let p = scratch as *mut i64
-        if linux.syscall2(4u64, exe.ptr as u64, p.offset(2isize) as u64) != 0i64:
+        if linux.syscall2(4u64, exe.ptr as usize as u64, p.offset(2isize) as usize as u64) != 0i64:
             return -linux.EIO
         p.write(MAGIC as i64)
         p.offset(1isize).write(slots as i64)
@@ -60,9 +60,9 @@ uses io:
         lock.offset(1isize).write(0i64)
         lock.offset(2isize).write(1i64)
         lock.offset(3isize).write(0i64)
-        var rc = linux.syscall3(72u64, fd as u64, 6u64, lock as u64)
+        var rc = linux.syscall3(72u64, fd as u64, 6u64, lock as usize as u64)
         while rc == -4i64:
-            rc = linux.syscall3(72u64, fd as u64, 6u64, lock as u64)
+            rc = linux.syscall3(72u64, fd as u64, 6u64, lock as usize as u64)
         if rc == -11i64 || rc == -13i64:
             return BUSY
         return rc as Int
@@ -77,16 +77,17 @@ uses io:
         if linux.syscall3(72u64, fd as u64, 1034u64, 0u64) == 15i64:
             unsafe:
                 let p = scratch as *mut i64
-                var n = linux.syscall4(17u64, fd as u64, p as u64, 32u64, 0u64)
+                var n = linux.syscall4(17u64, fd as u64, p as usize as u64, 32u64, 0u64)
                 while n == -4i64:
-                    n = linux.syscall4(17u64, fd as u64, p as u64, 32u64, 0u64)
+                    n = linux.syscall4(17u64, fd as u64, p as usize as u64, 32u64, 0u64)
                 if n == 32i64 && p.read() == MAGIC as i64:
                     let slots = p.offset(1isize).read()
                     if slots < 1i64 || slots > 2i64:
                         return -linux.EINVAL
                     if !compiler:
                         let stat = p.offset(4isize)
-                        if linux.syscall2(4u64, executable as u64, stat as u64) != 0i64 ||
+                        if linux.syscall2(4u64, executable as usize as u64,
+                           stat as usize as u64) != 0i64 ||
                            stat.read() != p.offset(2isize).read() ||
                            stat.offset(1isize).read() != p.offset(3isize).read():
                             return 0

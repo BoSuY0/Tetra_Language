@@ -23,7 +23,7 @@ func span(width: Int, fail: Int) -> Int:
 // Only inline literals are outside the allocator contract.
 pub func forget_literal() -> Int:
     ops.constant(0)
-    bin.triple(0x8b, 0x0c, 0x24) // ecx = cell
+    bin.triple(0x8b, 0xc, 0x24) // ecx = cell
     bin.pair(0x8b, 0x11)
     bin.pair(0x29, 0xc2) // edx = value - image base
     bin.pair(0x81, 0xfa)
@@ -31,6 +31,26 @@ pub func forget_literal() -> Int:
     bin.pair(0x73, 6)
     bin.pair(0xc7, 1)
     return bin.word(0)
+
+// The number one in eax is no address.
+func result(fail: Int) -> Int:
+    bin.triple(0x83, 0xf8, 1)
+    ops.guard(0x84, fail)
+    return ops.word(0)
+
+// Program text has no owner.
+func keep(text: Int, fail: Int) -> Int:
+    ops.constant(0)
+    bin.triple(0x8b, 0x14, 0x24) // edx = value
+    bin.pair(0x29, 0xc2) // edx = value - image base
+    bin.pair(0x81, 0xfa)
+    links.image_size()
+    let skip = ops.branch(0x82)
+    ops.immediate(0)
+    ops.immediate(text)
+    heap.call(plan.keep(), 2)
+    result(fail)
+    return ops.bind(skip)
 
 func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     ops.take(2)
@@ -74,6 +94,15 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     let width = ir.slot_width(encoded)
     if detail == ir.SHARE || detail == ir.PIN:
         return heap.share(detail - ir.SHARE, fail)
+    if detail == ir.KEEP_LIST:
+        return keep(0, fail)
+    if detail == ir.KEEP || detail == ir.KEEP_TEXT:
+        return keep(detail - ir.KEEP, fail)
+    if detail == ir.LAST_OWNER:
+        heap.call(plan.last_owner(), 1)
+        return result(fail)
+    if detail == ir.RETIRE_PART:
+        return heap.retire_part(fail)
     if op == 8 || op == 9:
         if detail == ir.INTERNAL_BYTES:
             return heap.descriptor(plan.byte_owner(), fail)
@@ -105,8 +134,8 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     span(width, fail)
     if detail == ir.CELL || detail == ir.LIVE_CELL:
         if detail == ir.LIVE_CELL:
-            bin.pair(0x8b, 0x08)
-            bin.triple(0x0b, 0x48, 4)
+            bin.pair(0x8b, 0x8)
+            bin.triple(0xb, 0x48, 4)
             ops.guard(0x84, fail)
         return ops.word(0)
     if op == 5:

@@ -25,3 +25,7 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 option.handled 0 14
 > 0 broken
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointer.slice.text 0 46
 > 0 broken
+= the stories of one kind on 32 bits
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-x86 8 record.slice.text 0 99
+> 0 growing
+> 0 broken

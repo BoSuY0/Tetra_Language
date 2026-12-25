@@ -92,7 +92,7 @@ uses io:
             err_fd.write(linux.PollFD(fd: process.stderr(child), events: 1, revents: 0))
             proc_fd.write(linux.PollFD(fd: identity, events: 1, revents: 0))
             in_fd.write(linux.PollFD(fd: process.stdin(child), events: 4, revents: 0))
-            let ready = linux.syscall3(7u64, fds as u64, 4u64, (deadline - time) as u64)
+            let ready = linux.syscall3(7u64, fds as usize as u64, 4u64, (deadline - time) as u64)
             if ready == -linux.EINTR as i64:
                 continue
             if ready < 0i64:

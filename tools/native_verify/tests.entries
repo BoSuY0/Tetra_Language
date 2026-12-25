@@ -631,6 +631,11 @@ book value_owners
     groups self-check language
     limit 180
 
+book library_io
+    groups quick
+    groups self-check native
+    limit 60
+
 book part_names
     groups self-check language
     limit 180

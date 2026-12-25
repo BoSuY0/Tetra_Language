@@ -60,7 +60,7 @@ uses io:
 func flaggable(ty: Int) -> Bool
 uses io:
     list_count = 0
-    if counts(ty) || !supported() || host.ilp32() || host.tsir() || leases.region() != 0 ||
+    if counts(ty) || !supported() || host.tsir() || leases.region() != 0 ||
        !slots.contains(ty, 0) || !sym.record(ty) && !sym.slice(ty) || leaves(ty, 0) <= 0 ||
        sym.island_fields(ty) != 0 || unflagged(ty) || gen.destroys(ty):
         return false

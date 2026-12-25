@@ -72,7 +72,7 @@ func append(list: inout Addresses, info: AddrInfo, port: Int) -> Bool:
 
 // Close a successful result once. The port is separate from the NUL-terminated host.
 // If numeric is true, require an IP literal and do not query DNS or the hosts file.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func resolve_bytes(node: wire.View, port: Int, numeric: Bool) -> Addresses
 uses io, link:
     if port < 0 || port > 65535 || node.len > 254 || !wire.c_string(node):
@@ -129,7 +129,7 @@ uses io, link:
             return failed(NO_ADDRESS)
         return list
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func resolve(node: borrow String, port: Int, numeric: Bool) -> Addresses
 uses io, link:
     return resolve_bytes(wire.text_view(node), port, numeric)

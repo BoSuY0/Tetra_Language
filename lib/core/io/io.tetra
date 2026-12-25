@@ -37,7 +37,7 @@ pub func stdout() -> i64:
 pub func stderr() -> i64:
     return 2i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read(fd: i64, output: inout []u8, start: Int, count: Int) -> i64
 uses io, mem:
     if start < 0 || start > output.len || count < 0 || count > output.len - start:
@@ -51,7 +51,7 @@ uses io, mem:
             status = linux.read(fd, address, count as usize)
         return status
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write(fd: i64, input: borrow []u8, start: Int, count: Int) -> i64
 uses io, mem:
     if start < 0 || start > input.len || count < 0 || count > input.len - start:
@@ -66,7 +66,7 @@ uses io, mem:
         return status
 
 // Write exactly count bytes, or return a negative Linux errno.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write_all(fd: i64, input: borrow []u8, start: Int, count: Int) -> i64
 uses io, mem:
     if start < 0 || start > input.len || count < 0 || count > input.len - start:
@@ -81,7 +81,7 @@ uses io, mem:
         done = done + written as Int
     return count as i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write_text(fd: i64, text: borrow String) -> i64
 uses io:
     var done: Int = 0

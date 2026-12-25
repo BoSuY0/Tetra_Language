@@ -331,7 +331,8 @@ uses mem:
 // Each of the 64 reusable rows holds ticket, scope, control, data and type.
 // The allocator lock covers the entire operation, including publication.
 pub func channel_open(token: usize, control: usize, slots: usize, kind: usize,
-                      stride: usize, table: usize) -> usize
+                      stride: usize,
+                      table: usize) -> usize
 uses mem:
     let scope = scope_find(token)
     if scope == 0usize:
@@ -469,7 +470,7 @@ uses io, mem:
     unsafe:
         let count = ((descriptor - 8usize) as *mut u32).read() as usize
         set(block, 0isize, count)
-        set(block, 1isize, start)
+        set(block + 8usize, 0isize, start)
         if count != 0usize:
             let base = around(start)
             while base != 0usize:
@@ -477,7 +478,7 @@ uses io, mem:
                 if has(shares, LENT) || has(shares, EXPORTED):
                     break
                 if shares & SHARES == SHARES || change_state(base, shares, shares + 1usize):
-                    set(block, 2isize, base)
+                    set(block + 16usize, 0isize, base)
                     break
     let at = block - 16usize
     var state = state_of(at)

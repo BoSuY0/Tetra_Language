@@ -1,4 +1,5 @@
-// Direct Linux x86-64 system calls. Results preserve Linux's negative errno.
+// Direct Linux system calls of x64 and i386. Results preserve Linux's negative errno.
+// The numbers are those of x64 everywhere. i386 translates them.
 module lib.sys.linux
 
 pub repr(C) struct PollFD:
@@ -176,167 +177,638 @@ uses io:
         )
     return answer
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func openat(dir: i64, path: *const u8, flags: u64, mode: u32) -> i64
 uses io:
     unsafe:
-        return syscall4(257u64, dir as u64, path as u64, flags, mode as u64)
+        return syscall4(257u64, dir as u64, path as usize as u64, flags, mode as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+// The i386 numbers of the x64 system calls that take the same arguments. The calls with times
+// take 64-bit seconds on both. `translated` handles the rest, and a call without a number fails.
+@cfg(target_os = "linux", target_arch = "x86")
+func number32(number: u64) -> i32:
+    match number as Int:
+    case 0:
+        return 3
+    case 1:
+        return 4
+    case 2:
+        return 5
+    case 3:
+        return 6
+    case 7:
+        return 168
+    case 10:
+        return 125
+    case 11:
+        return 91
+    case 14:
+        return 175
+    case 16:
+        return 54
+    case 19:
+        return 145
+    case 20:
+        return 146
+    case 21:
+        return 33
+    case 22:
+        return 42
+    case 24:
+        return 158
+    case 28:
+        return 219
+    case 32:
+        return 41
+    case 33:
+        return 63
+    case 39:
+        return 20
+    case 41:
+        return 359
+    case 42:
+        return 362
+    case 43:
+        return 364
+    case 44:
+        return 369
+    case 45:
+        return 371
+    case 46:
+        return 370
+    case 47:
+        return 372
+    case 48:
+        return 373
+    case 49:
+        return 361
+    case 50:
+        return 363
+    case 51:
+        return 367
+    case 52:
+        return 368
+    case 53:
+        return 360
+    case 59:
+        return 11
+    case 60:
+        return 1
+    case 61:
+        return 114
+    case 62:
+        return 37
+    case 73:
+        return 143
+    case 74:
+        return 118
+    case 75:
+        return 148
+    case 79:
+        return 183
+    case 80:
+        return 12
+    case 81:
+        return 133
+    case 82:
+        return 38
+    case 83:
+        return 39
+    case 84:
+        return 40
+    case 85:
+        return 8
+    case 86:
+        return 9
+    case 87:
+        return 10
+    case 88:
+        return 83
+    case 89:
+        return 85
+    case 90:
+        return 15
+    case 91:
+        return 94
+    case 95:
+        return 60
+    case 102:
+        return 199
+    case 104:
+        return 200
+    case 107:
+        return 201
+    case 108:
+        return 202
+    case 109:
+        return 57
+    case 110:
+        return 64
+    case 112:
+        return 66
+    case 124:
+        return 147
+    case 157:
+        return 172
+    case 186:
+        return 224
+    case 200:
+        return 238
+    case 202:
+        return 422
+    case 203:
+        return 241
+    case 204:
+        return 242
+    case 217:
+        return 220
+    case 228:
+        return 403
+    case 230:
+        return 407
+    case 231:
+        return 252
+    case 232:
+        return 256
+    case 233:
+        return 255
+    case 257:
+        return 295
+    case 258:
+        return 296
+    case 263:
+        return 301
+    case 264:
+        return 302
+    case 265:
+        return 303
+    case 267:
+        return 305
+    case 269:
+        return 307
+    case 273:
+        return 311
+    case 281:
+        return 319
+    case 283:
+        return 322
+    case 285:
+        return 324
+    case 286:
+        return 411
+    case 287:
+        return 410
+    case 288:
+        return 364
+    case 290:
+        return 328
+    case 291:
+        return 329
+    case 292:
+        return 330
+    case 293:
+        return 331
+    case 302:
+        return 340
+    case 316:
+        return 353
+    case 318:
+        return 355
+    case 319:
+        return 356
+    case 322:
+        return 358
+    case 332:
+        return 383
+    case 424:
+        return 424
+    case 425:
+        return 425
+    case 426:
+        return 426
+    case 427:
+        return 427
+    case 434:
+        return 434
+    case 435:
+        return 435
+    case 436:
+        return 436
+    case 437:
+        return 437
+    case 439:
+        return 439
+    case _:
+        return -1
+
+// An address can lie above 2 GiB. Only the last 4095 values are errors.
+@cfg(target_os = "linux", target_arch = "x86")
+func result32(answer: u32) -> i64:
+    if answer > 0xfffff000u32:
+        return answer as i64 - 4294967296i64
+    return answer as i64
+
+@cfg(target_os = "linux", target_arch = "x86")
+func enter32(code: i32, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64
+uses io:
+    var answer: u32 = 0u32
+    unsafe:
+        asm(
+            "int 0x80",
+            in("eax", code),
+            in("ebx", a1 as u32),
+            in("ecx", a2 as u32),
+            in("edx", a3 as u32),
+            in("esi", a4 as u32),
+            in("edi", a5 as u32),
+            in("ebp", a6 as u32),
+            lateout("eax", answer),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    return result32(answer)
+
+@cfg(target_os = "linux", target_arch = "x86")
+func call32(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64
+uses io:
+    let code = number32(number)
+    if code < 0:
+        return translated(number as Int, a1, a2, a3, a4, a5, a6)
+    return enter32(code, a1, a2, a3, a4, a5, a6)
+
+// The calls whose arguments or structures differ. The caller passes the layout of x64, which is
+// the larger one, so its own memory also holds the layout of i386 during the call.
+@cfg(target_os = "linux", target_arch = "x86")
+func translated(number: Int, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64
+uses io:
+    let high = 32u64
+    match number:
+    case 4:
+        return stat32(195, a1, a2)
+    case 5:
+        return stat32(197, a1, a2)
+    case 6:
+        return stat32(196, a1, a2)
+    case 8:
+        // i386 has no register pair for the answer.
+        if a2 as i64 != a2 as i32 as i64:
+            return -75i64
+        return enter32(19, a1, a2, a3, 0u64, 0u64, 0u64)
+    case 9:
+        // A file offset counts pages.
+        if a6 & 4095u64 != 0u64:
+            return -22i64
+        return enter32(192, a1, a2, a3, a4, a5, a6 >> 12u64)
+    case 13:
+        return sigaction32(a1, a2, a3, a4)
+    case 17:
+        return enter32(180, a1, a2, a3, a4, a4 >> high, 0u64)
+    case 18:
+        return enter32(181, a1, a2, a3, a4, a4 >> high, 0u64)
+    case 35:
+        return enter32(407, 0u64, 0u64, a1, a2, 0u64, 0u64)
+    case 54:
+        return enter32(366, a1, a2, timed32(a2, a3), a4, a5, 0u64)
+    case 55:
+        return enter32(365, a1, a2, timed32(a2, a3), a4, a5, 0u64)
+    case 56:
+        return enter32(120, a1, a2, a3, a5, a4, 0u64)
+    case 72:
+        return fcntl32(a1, a2, a3)
+    case 76:
+        return enter32(193, a1, a2, a2 >> high, 0u64, 0u64, 0u64)
+    case 77:
+        return enter32(194, a1, a2, a2 >> high, 0u64, 0u64, 0u64)
+    case 247:
+        return waitid32(a1, a2, a3, a4, a5)
+    case _:
+        return -38i64
+
+// SO_RCVTIMEO and SO_SNDTIMEO have a second number for 64-bit seconds.
+@cfg(target_os = "linux", target_arch = "x86")
+func timed32(level: u64, option: u64) -> u64:
+    if level == 1u64 && (option == 20u64 || option == 21u64):
+        return option + 46u64
+    return option
+
+@cfg(target_os = "linux", target_arch = "x86")
+func stat32(code: i32, target: u64, status: u64) -> i64
+uses io:
+    let answer = enter32(code, target, status, 0u64, 0u64, 0u64, 0u64)
+    if answer != 0i64:
+        return answer
+    unsafe:
+        let to = status as usize as *mut u64
+        let from = status as usize as *mut u32
+        let rights = from.offset(4isize).read()
+        let links = from.offset(5isize).read()
+        let user = from.offset(6isize).read()
+        let group = from.offset(7isize).read()
+        let special = join32(from, 8)
+        let size = join32(from, 11)
+        let block = from.offset(13isize).read()
+        let blocks = join32(from, 14)
+        let accessed = from.offset(16isize).read()
+        let accessed_part = from.offset(17isize).read()
+        let modified = from.offset(18isize).read()
+        let modified_part = from.offset(19isize).read()
+        let changed = from.offset(20isize).read()
+        let changed_part = from.offset(21isize).read()
+        to.offset(1isize).write(join32(from, 22))
+        to.offset(2isize).write(links as u64)
+        from.offset(6isize).write(rights)
+        from.offset(7isize).write(user)
+        to.offset(4isize).write(group as u64)
+        to.offset(5isize).write(special)
+        to.offset(6isize).write(size)
+        to.offset(7isize).write(block as u64)
+        to.offset(8isize).write(blocks)
+        to.offset(9isize).write(accessed as u64)
+        to.offset(10isize).write(accessed_part as u64)
+        to.offset(11isize).write(modified as u64)
+        to.offset(12isize).write(modified_part as u64)
+        to.offset(13isize).write(changed as u64)
+        to.offset(14isize).write(changed_part as u64)
+        for i in 15..<18:
+            to.offset(i as isize).write(0u64)
+    return 0i64
+
+@cfg(target_os = "linux", target_arch = "x86")
+func join32(words: *mut u32, index: Int) -> u64
+uses io:
+    unsafe:
+        let low = words.offset(index as isize).read() as u64
+        return low | words.offset((index + 1) as isize).read() as u64 << 32u64
+
+// The handler, the flags and the restorer have half the size. The signal mask has the same.
+@cfg(target_os = "linux", target_arch = "x86")
+func sigaction32(signal: u64, action: u64, old: u64, size: u64) -> i64
+uses io:
+    if action != 0u64:
+        narrow_action(action)
+    let answer = enter32(174, signal, action, old, size, 0u64, 0u64)
+    if action != 0u64:
+        widen_action(action)
+    if old != 0u64 && old != action && answer == 0i64:
+        widen_action(old)
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x86")
+func narrow_action(address: u64) -> Int
+uses io:
+    unsafe:
+        let words = address as usize as *mut u32
+        for i in 1..<5:
+            var from = i * 2
+            if i == 4:
+                from = 7
+            words.offset(i as isize).write(words.offset(from as isize).read())
+    return 0
+
+@cfg(target_os = "linux", target_arch = "x86")
+func widen_action(address: u64) -> Int
+uses io:
+    unsafe:
+        let words = address as usize as *mut u32
+        let wide = address as usize as *mut u64
+        let mask = join32(words, 3)
+        let restorer = words.offset(2isize).read()
+        let flags = words.offset(1isize).read()
+        let handler = words.read()
+        wide.write(handler as u64)
+        wide.offset(1isize).write(flags as u64)
+        wide.offset(2isize).write(restorer as u64)
+        wide.offset(3isize).write(mask)
+    return 0
+
+// Only the calls for locks take a structure.
+@cfg(target_os = "linux", target_arch = "x86")
+func fcntl32(fd: u64, command: u64, argument: u64) -> i64
+uses io:
+    var code = command
+    if command >= 5u64 && command <= 7u64:
+        code = command + 7u64
+    else if command < 36u64 || command > 38u64:
+        return enter32(221, fd, command, argument, 0u64, 0u64, 0u64)
+    unsafe:
+        let words = argument as usize as *mut u32
+        let wide = argument as usize as *mut u64
+        for i in 1..<6:
+            words.offset(i as isize).write(words.offset((i + 1) as isize).read())
+        let answer = enter32(221, fd, code, argument, 0u64, 0u64, 0u64)
+        let owner = words.offset(5isize).read()
+        let count = join32(words, 3)
+        let start = join32(words, 1)
+        wide.offset(1isize).write(start)
+        wide.offset(2isize).write(count)
+        wide.offset(3isize).write(owner as u64)
+        return answer
+
+@cfg(target_os = "linux", target_arch = "x86")
+func waitid32(kind: u64, id: u64, info: u64, options0: u64, usage: u64) -> i64
+uses io:
+    if usage != 0u64:
+        return -22i64
+    let answer = enter32(284, kind, id, info, options0, 0u64, 0u64)
+    if answer == 0i64 && info != 0u64:
+        unsafe:
+            // The fields of the process start one word later.
+            let words = info as usize as *mut u32
+            for i in 0..<5:
+                let at = 8 - i
+                words.offset(at as isize).write(words.offset((at - 1) as isize).read())
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall0(number: u64) -> i64
+uses io:
+    return call32(number, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall1(number: u64, a1: u64) -> i64
+uses io:
+    return call32(number, a1, 0u64, 0u64, 0u64, 0u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall2(number: u64, a1: u64, a2: u64) -> i64
+uses io:
+    return call32(number, a1, a2, 0u64, 0u64, 0u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall3(number: u64, a1: u64, a2: u64, a3: u64) -> i64
+uses io:
+    return call32(number, a1, a2, a3, 0u64, 0u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall4(number: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64
+uses io:
+    return call32(number, a1, a2, a3, a4, 0u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall5(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64
+uses io:
+    return call32(number, a1, a2, a3, a4, a5, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x86")
+pub func syscall6(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64
+uses io:
+    return call32(number, a1, a2, a3, a4, a5, a6)
+
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close(fd: i64) -> i64
 uses io:
     unsafe:
         return syscall1(3u64, fd as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read(fd: i64, buf: *mut u8, size: usize) -> i64
 uses io:
     unsafe:
-        return syscall3(0u64, fd as u64, buf as u64, size as u64)
+        return syscall3(0u64, fd as u64, buf as usize as u64, size as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write(fd: i64, buf: *const u8, size: usize) -> i64
 uses io:
     unsafe:
-        return syscall3(1u64, fd as u64, buf as u64, size as u64)
+        return syscall3(1u64, fd as u64, buf as usize as u64, size as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func lseek(fd: i64, offset: i64, whence: Int) -> i64
 uses io:
     unsafe:
         return syscall3(8u64, fd as u64, offset as u64, whence as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func fsync(fd: i64) -> i64
 uses io:
     unsafe:
         return syscall1(74u64, fd as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func getdents64(fd: i64, buf: *mut u8, size: usize) -> i64
 uses io:
     unsafe:
-        return syscall3(217u64, fd as u64, buf as u64, size as u64)
+        return syscall3(217u64, fd as u64, buf as usize as u64, size as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func ioctl(fd: i64, request: u64, arg: usize) -> i64
 uses io:
     unsafe:
         return syscall3(16u64, fd as u64, request, arg as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func mmap(address: usize, size: usize, prot: u64, flags: u64, fd: i64, offset: u64) -> i64
 uses io:
     unsafe:
         return syscall6(9u64, address as u64, size as u64, prot, flags, fd as u64, offset)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func munmap(address: usize, size: usize) -> i64
 uses io:
     unsafe:
         return syscall2(11u64, address as u64, size as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func pread(fd: i64, buf: *mut u8, size: usize, offset: u64) -> i64
 uses io:
     unsafe:
-        return syscall4(17u64, fd as u64, buf as u64, size as u64, offset)
+        return syscall4(17u64, fd as u64, buf as usize as u64, size as u64, offset)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func pwrite(fd: i64, buf: *const u8, size: usize, offset: u64) -> i64
 uses io:
     unsafe:
-        return syscall4(18u64, fd as u64, buf as u64, size as u64, offset)
+        return syscall4(18u64, fd as u64, buf as usize as u64, size as u64, offset)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func poll(fds: *mut PollFD, count: u32, timeout: i32) -> i64
 uses io:
     unsafe:
-        return syscall3(7u64, fds as u64, count as u64, timeout as u64)
+        return syscall3(7u64, fds as usize as u64, count as u64, timeout as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func clock_gettime(clock: u64, timespec: *mut u8) -> i64
 uses io:
     unsafe:
-        return syscall2(228u64, clock, timespec as u64)
+        return syscall2(228u64, clock, timespec as usize as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func epoll_create(flags: u32) -> i64
 uses io:
     unsafe:
         return syscall1(291u64, flags as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func epoll_ctl(epfd: i64, operation: i32, fd: i64, event: *const EpollEvent) -> i64
 uses io:
     unsafe:
-        return syscall4(233u64, epfd as u64, operation as u64, fd as u64, event as u64)
+        return syscall4(233u64, epfd as u64, operation as u64, fd as u64, event as usize as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func epoll_wait(epfd: i64, events: *mut EpollEvent, count: i32, timeout: i32) -> i64
 uses io:
     unsafe:
-        return syscall4(232u64, epfd as u64, events as u64, count as u64, timeout as u64)
+        return syscall4(232u64, epfd as u64, events as usize as u64, count as u64, timeout as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func eventfd(initial: u32, flags: u32) -> i64
 uses io:
     unsafe:
         return syscall2(290u64, initial as u64, flags as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func memfd_create(name: *const u8, flags: u32) -> i64
 uses io:
     unsafe:
-        return syscall2(319u64, name as u64, flags as u64)
+        return syscall2(319u64, name as usize as u64, flags as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_open_control() -> i64
 uses io:
     let path = "/dev/vfio/vfio\x00"
     unsafe:
         return openat(AT_FDCWD as i64, path.ptr as *const u8, (O_RDWR | O_CLOEXEC) as u64, 0u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_open_group(path: *const u8) -> i64
 uses io:
     return openat(AT_FDCWD as i64, path, (O_RDWR | O_CLOEXEC) as u64, 0u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_api_version(control: i64) -> i64
 uses io:
     return ioctl(control, 0x3b64u64, 0usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_check_extension(control: i64, extension: usize) -> i64
 uses io:
     return ioctl(control, 0x3b65u64, extension)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_set_iommu(control: i64, iommu: usize) -> i64
 uses io:
     return ioctl(control, 0x3b66u64, iommu)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_group_status(group: i64, status_out: *mut VfioGroupStatus) -> i64
 uses io:
     unsafe:
         status_out.write(VfioGroupStatus(argsz: 8u32, flags: 0u32))
         return ioctl(group, 0x3b67u64, status_out as usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_set_container(group: i64, control: *const i32) -> i64
 uses io:
     unsafe:
         return ioctl(group, 0x3b68u64, control as usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_device_fd(group: i64, device: *const u8) -> i64
 uses io:
     unsafe:
         return ioctl(group, 0x3b6au64, device as usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_map_dma(control: i64, mapping: *mut VfioDmaMap) -> i64
 uses io:
     unsafe:
@@ -352,7 +824,7 @@ uses io:
         )
         return ioctl(control, 0x3b71u64, mapping as usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func vfio_unmap_dma(control: i64, mapping: *mut VfioDmaUnmap) -> i64
 uses io:
     unsafe:
@@ -362,12 +834,12 @@ uses io:
         )
         return ioctl(control, 0x3b72u64, mapping as usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func uio_open(path: *const u8) -> i64
 uses io:
     return openat(AT_FDCWD as i64, path, (O_RDWR | O_CLOEXEC) as u64, 0u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func uio_map(fd: i64, map_index: u32, size: usize) -> i64
 uses io:
     return mmap(
@@ -379,38 +851,38 @@ uses io:
         map_index as u64 * 4096u64
     )
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func uio_interrupt_count(fd: i64, count: *mut u32) -> i64
 uses io:
     unsafe:
         return read(fd, count as *mut u8, 4usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func uio_interrupt_control(fd: i64, enable: *const u32) -> i64
 uses io:
     unsafe:
         return write(fd, enable as *const u8, 4usize)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func pci_config_open(path: *const u8, flags: u64) -> i64
 uses io:
     return openat(AT_FDCWD as i64, path, flags | O_CLOEXEC as u64, 0u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func pci_config_read(fd: i64, buf: *mut u8, size: usize, offset: u32) -> i64
 uses io:
     if offset > 4096u32 || size > (4096u32 - offset) as usize:
         return -22i64
     return pread(fd, buf, size, offset as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func pci_config_write(fd: i64, buf: *const u8, size: usize, offset: u32) -> i64
 uses io:
     if offset > 4096u32 || size > (4096u32 - offset) as usize:
         return -22i64
     return pwrite(fd, buf, size, offset as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 // Returns a page-aligned virtual address. VFIO still must pin and map it.
 pub func dma_alloc_pages(size: usize) -> i64
 uses io:
@@ -425,7 +897,7 @@ uses io:
         0u64
     )
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func dma_free_pages(address: usize, size: usize) -> i64
 uses io:
     return munmap(address, size)

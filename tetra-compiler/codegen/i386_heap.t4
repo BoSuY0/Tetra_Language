@@ -12,7 +12,8 @@ pub func scope(local: Bool) -> Bool:
     scoped = local
     return local
 
-func invoke(id: Int, args: Int, fail: Int) -> Int:
+// The result is in eax.
+pub func call(id: Int, args: Int) -> Int:
     if !plan.sequential():
         ops.data(sym.storage())
         bin.pair(0x89, 0xc7)
@@ -31,6 +32,10 @@ func invoke(id: Int, args: Int, fail: Int) -> Int:
         bin.pair(0xc7, 0)
         bin.word(0)
         bin.pair(0x89, 0xf8)
+    return id
+
+func invoke(id: Int, args: Int, fail: Int) -> Int:
+    call(id, args)
     bin.pair(0x85, 0xc0)
     return ops.guard(0x84, fail)
 
@@ -80,6 +85,10 @@ pub func locate(width: Int, move: Bool, fail: Int) -> Int:
 pub func descriptor(id: Int, fail: Int) -> Int:
     invoke(id, 1, fail)
     return ops.word(0)
+
+pub func retire_part(fail: Int) -> Int:
+    invoke(plan.retire_part(), 1, fail)
+    return ops.zero()
 
 pub func retire(op: Int, fail: Int) -> Int:
     if op == 9:

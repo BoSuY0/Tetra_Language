@@ -94,16 +94,16 @@ have more than one owner. The heap counts the owners of each of them.
   stay valid, also in a loop.
 - **A callee with `inout`.** It can keep the old value of the argument, hand it on, or replace it
   again. The caller frees the old value when nobody has it any more.
-- **A `borrow` result.** The caller gets a share of the String or of the value, so a function can
-  give a copy of its parameter new parts and lend that. A borrowed slice, like `borrow []u8`, has
-  no share: a slice that the function made itself stays in memory until the process ends. Return
-  such a slice without `borrow`.
+- **A `borrow` result.** The caller gets a share of the String, the slice or the value, so a
+  function can give a copy of its parameter new parts and lend that. A function that returns only
+  a parameter, a field of it or a `window`, `prefix` or `suffix` of these lends the slice without
+  a share, which costs nothing.
 - **Values with a destructor.** They keep their single owner. A payload that you took from such a
   value, or a String payload, ends with it: the compiler refuses to read the payload after the value
   was moved or dropped. After `let z = x`, a payload of `x` with a destructor belongs to `z`. You
   can still read it by its name, but you cannot move it.
-- **Other targets.** The 32-bit targets free a value only if the compiler can prove its owner. A
-  part that two owners could have stays in memory there until the process ends.
+- **Other targets.** These rules hold on Linux x64 and x86. Programs for Windows, macOS,
+  ARM and WebAssembly keep their memory until the process ends.
 
 ## Arenas
 

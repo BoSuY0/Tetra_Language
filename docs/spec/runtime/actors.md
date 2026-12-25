@@ -237,7 +237,7 @@ reclamation and false readiness are forbidden.
   reactor also handles SIGINT and SIGTERM, exiting with status 130 or 143 respectively. Use
   `--deterministic-clock` with `tetra build` or `tetra run` to advance a virtual clock
   instead. Tests that check exact logical deadlines use this option.
-- On the standalone Linux x64 reactor, the primary actor can call `core.shutdown_fd(cap)`
+- On the standalone Linux reactor (x64 or x86), the primary actor can call `core.shutdown_fd(cap)`
   once to opt into graceful shutdown. The runtime still owns the signal mask and signalfd.
   The first SIGINT or SIGTERM makes the returned nonblocking eventfd readable. Its counter
   is the signal number. The caller owns that descriptor. Close it after removing its watch.

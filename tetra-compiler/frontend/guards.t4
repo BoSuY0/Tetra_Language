@@ -34,6 +34,7 @@ uses io:
 func matches(value: wire.View, name: borrow String) -> Bool:
     return bin.compare(value, wire.text_view(name)) == 0
 
+// A value can name alternatives: "x64 | x86".
 func enabled(axis: Int, t: Int, futures: Bool) -> Bool
 uses io:
     if lex.kind(t) != 3:
@@ -45,6 +46,20 @@ uses io:
         return false
     let value = bin.tail(start)
     bin.rewind(start)
+    var hit = false
+    var from = 0
+    for i in 0..<value.len + 1:
+        if i < value.len && (i + 2 >= value.len || i == 0 || wire.view_byte(value, i) != 32 ||
+           wire.view_byte(value, i + 1) != 124 || wire.view_byte(value, i + 2) != 32):
+            continue
+        unsafe:
+            let word = wire.View(data: value.data.offset(from as isize), len: i - from)
+            hit = selects(axis, t, word, futures) || hit
+        from = i + 3
+    return hit
+
+func selects(axis: Int, t: Int, value: wire.View, futures: Bool) -> Bool
+uses io:
     let id = host.target_id()
     if axis == 1:
         return matches(value, arch.system(id))

@@ -45,7 +45,7 @@ uses io, mem:
             return 0
         var old = core.atomic_exchange_i32_acquire(word, CONTENDED, memory)
         while old != FREE:
-            let status = syscall.wait(word as u64, CONTENDED)
+            let status = syscall.wait(word as usize as u64, CONTENDED)
             if status != 0:
                 return status
             old = core.atomic_exchange_i32_acquire(word, CONTENDED, memory)
@@ -66,7 +66,7 @@ uses io, mem:
         if old == FREE:
             return -linux.EINVAL
         if old == CONTENDED:
-            let status = syscall.wake(word as u64, 1)
+            let status = syscall.wake(word as usize as u64, 1)
             if status < 0:
                 return status
         return 0
@@ -93,7 +93,7 @@ uses io, mem:
     unsafe:
         // Validate alignment and the full word before giving its address to Linux.
         core.atomic_load_i32_acquire(word, memory)
-        return syscall.wait(word as u64, expected)
+        return syscall.wait(word as usize as u64, expected)
 
 // Publish a change to the condition protected by the gate.
 pub func notify(state: borrow []u8, memory: cap.mem) -> Int
@@ -114,7 +114,7 @@ uses io, mem:
         return -linux.EINVAL
     unsafe:
         core.atomic_fetch_add_i32_release(word, 1, memory)
-        let status = syscall.wake(word as u64, count)
+        let status = syscall.wake(word as usize as u64, count)
         if status < 0:
             return status
         return 0

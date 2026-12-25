@@ -17,6 +17,7 @@ import codegen.library as library
 import codegen.owner as owner
 import codegen.storage as storage
 import codegen.x86_atomic as atomic
+import frontend.actor as actors
 import frontend.attributes as attrs
 import frontend.lexer as lex
 import ir.allocator as plan
@@ -24,6 +25,7 @@ import ir.code as ir
 import ir.scalar_trap as scalar
 import ir.assembly_data as assembly_data
 import lib.core.wire as wire
+import link.dynamic as dynamic
 import link.fixups as links
 import link.image as bin
 import link.linux32 as elf
@@ -123,6 +125,8 @@ uses io:
         return ops.word(0)
     if tag == ir.CALL || tag == ir.DYNAMIC || tag == ir.INVOKE:
         return invoke(tag, a, b)
+    if tag == ir.SWITCH && a == 2:
+        return threads.helper()
     if tag == ir.SWITCH:
         return linux.switch_context(a != 0)
     if tag >= ir.SCOPE && tag <= ir.CLOSE:
@@ -215,10 +219,20 @@ uses io:
     else if host.object():
         tobj.begin()
     else:
-        place.export_reject_imports()
+        size = dynamic.inherit(linux.reserve_clock(size))
+        if !dynamic.inherits():
+            place.export_reject_imports()
         elf.header(size)
+        abi.keep_environment()
         arena.initialize()
         objects.initialize()
+        linux.start_clock()
+        if actors.reactor_entry() != 0:
+            // The scheduler gives the main program a stack with a guard page.
+            ops.immediate(0)
+            ops.immediate(131072)
+            ops.call(actors.reactor_entry())
+            bin.pair(0x89, 0xc4)
         ops.call(sym.entry())
         linux.exit()
     bounds = bin.pos()

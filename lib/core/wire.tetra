@@ -105,7 +105,7 @@ uses io:
 // The new bytes are zero. A buffer of up to 4096 bytes is aligned to the next power of two,
 // at least 64, and shares its pages with others. A larger one has its own pages.
 // Close each successful buffer once. Do not copy an open buffer.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func allocate(size: Int) -> Buffer
 uses io:
     let nil: ptr = 0
@@ -117,15 +117,15 @@ uses io:
             return Buffer(base: nil, size: 0, status: block as Int)
         note(block as usize, size)
         unsafe:
-            return Buffer(base: block as ptr, size: size, status: 0)
+            return Buffer(base: block as usize as ptr, size: size, status: 0)
     let result = map(size as usize)
     if result < 0i64:
         return Buffer(base: nil, size: 0, status: result as Int)
     note(result as usize, size)
     unsafe:
-        return Buffer(base: result as ptr, size: size, status: 0)
+        return Buffer(base: result as usize as ptr, size: size, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close(buffer: inout Buffer) -> Int
 uses io:
     let nil: ptr = 0

@@ -91,7 +91,7 @@ pub func descriptor(stream: borrow TcpStream) -> Int:
 
 // Explicit opt-in for standalone network processes using foreign TLS writes.
 // Libraries must not silently change the application's signal dispositions.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func ignore_sigpipe() -> Bool
 uses io:
     var scratch = wire.allocate(32)
@@ -102,7 +102,7 @@ uses io:
     unsafe:
         let action = wire.write_ptr(scratch, 0, 32) as *mut u64
         action.write(1u64)
-        return linux.syscall4(13u64, 13u64, action as u64, 0u64, 8u64) == 0i64
+        return linux.syscall4(13u64, 13u64, action as usize as u64, 0u64, 8u64) == 0i64
 
 pub func listener_descriptor(listener: borrow TcpListener) -> Int:
     return listener.fd
@@ -112,17 +112,17 @@ pub func take_listener(listener: inout TcpListener) -> TcpListener:
     listener = TcpListener(fd: -1, status: -linux.EINVAL)
     return owned
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func nonblocking(stream: borrow TcpStream) -> Int
 uses io:
     return set_nonblocking(stream.fd)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func nonblocking_listener(listener: borrow TcpListener) -> Int
 uses io:
     return set_nonblocking(listener.fd)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func set_nonblocking(descriptor: Int) -> Int
 uses io:
     unsafe:
@@ -194,7 +194,7 @@ func encode_address(address: SocketAddr, scratch: inout wire.Buffer) -> Int:
         scope.write(address.scope)
         return 28
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func set_timeout(fd: Int, scratch: inout wire.Buffer, timeout_ms: Int) -> Int
 uses io:
     unsafe:
@@ -203,7 +203,7 @@ uses io:
         address.write(timeout_ms as i64 / 1000i64)
         let micros = address.offset(1isize)
         micros.write(timeout_ms as i64 % 1000i64 * 1000i64)
-        let base = address as u64
+        let base = address as usize as u64
         let recv = linux.syscall5(
             54u64,
             fd as u64,
@@ -224,7 +224,7 @@ uses io:
         )
         return sent as Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func open_socket(family: Int, kind: Int, scratch: inout wire.Buffer, timeout_ms: Int) -> Int
 uses io:
     unsafe:
@@ -238,7 +238,7 @@ uses io:
             return result
         return fd
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func bind_or_connect(fd: Int, address: wire.View, connect: Bool) -> Int
 uses io:
     var call: u64 = 49u64
@@ -246,14 +246,15 @@ uses io:
         call = 42u64
     unsafe:
         // Do not retry EINTR on a socket with an in-flight connect.
-        return linux.syscall3(call, fd as u64, address.data as u64, address.len as u64) as Int
+        return linux.syscall3(call, fd as u64, address.data as usize as u64,
+            address.len as u64) as Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func listen_fd(fd: Int, backlog: Int) -> Int
 uses io:
     return linux.syscall2(50u64, fd as u64, backlog as u64) as Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func reuse_address(fd: Int, scratch: inout wire.Buffer) -> Int
 uses io:
     unsafe:
@@ -261,35 +262,35 @@ uses io:
         value.write(1)
         let option = SO_REUSEADDR as u64
         let level = SOL_SOCKET as u64
-        return linux.syscall5(54u64, fd as u64, level, option, value as u64, 4u64) as Int
+        return linux.syscall5(54u64, fd as u64, level, option, value as usize as u64, 4u64) as Int
 
 // TCP_NODELAY. Send each message at once instead of waiting for a delayed ACK.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func prompt(stream: borrow TcpStream) -> Int
 uses io:
     return undelayed(stream.fd)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func undelayed(fd: Int) -> Int
 uses io:
     let on = "\x01\x00\x00\x00"
     unsafe:
-        return linux.syscall5(54u64, fd as u64, 6u64, 1u64, on.ptr as u64, 4u64) as Int
+        return linux.syscall5(54u64, fd as u64, 6u64, 1u64, on.ptr as usize as u64, 4u64) as Int
 
 // A positive timeout applies to each blocking socket operation. Zero disables it.
 // Read and write report -EAGAIN if an operation times out without transferring data.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func tcp_connect(address: SocketAddr, timeout_ms: Int) -> TcpStream
 uses io:
     return connect_inet(address, timeout_ms, false)
 
 // CONNECTING owns a live descriptor. Wait for writability, then finish_connect.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func begin_connect(address: SocketAddr) -> TcpStream
 uses io:
     return connect_inet(address, 0, true)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func connect_inet(address: SocketAddr, timeout_ms: Int, pending: Bool) -> TcpStream
 uses io:
     if !valid_address(address) || address.port == 0 || timeout_ms < 0:
@@ -316,7 +317,7 @@ uses io:
 
 // SO_ERROR is destructive. Preserve the terminal error and close the failed
 // socket. A premature check can see zero before a peer is actually attached.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func finish_connect(stream: inout TcpStream) -> Int
 uses io:
     if stream.status != CONNECTING || stream.fd < 0:
@@ -331,12 +332,14 @@ uses io:
             let value = wire.write_ptr(work, 0, 28) as *mut i32
             let size = wire.write_ptr(work, 28, 4) as *mut u32
             size.write(4u32)
-            status = linux.syscall5(55u64, fd, 1u64, 4u64, value as u64, size as u64) as Int
+            status = linux.syscall5(55u64, fd, 1u64, 4u64, value as usize as u64,
+                size as usize as u64) as Int
             if status == 0:
                 status = -value.read()
                 if status == 0:
                     size.write(28u32)
-                    status = linux.syscall3(52u64, fd, value as u64, size as u64) as Int
+                    status = linux.syscall3(52u64, fd, value as usize as u64,
+                        size as usize as u64) as Int
                     if status == -107:
                         return CONNECTING
     if status != 0:
@@ -345,7 +348,7 @@ uses io:
     return status
 
 // Accepted sockets inherit TCP_NODELAY, so a response in two writes is not held.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func tcp_listen(address: SocketAddr, backlog: Int, timeout_ms: Int) -> TcpListener
 uses io:
     if !valid_address(address) || backlog <= 0 || timeout_ms < 0:
@@ -371,13 +374,13 @@ uses io:
         return TcpListener(fd: -1, status: status)
     return TcpListener(fd: fd, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func accept(listener: borrow TcpListener) -> TcpStream
 uses io:
     return accept_flags(listener, SOCK_CLOEXEC as u64)
 
 // Both the accept operation and the returned socket must be nonblocking.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func try_accept(listener: borrow TcpListener) -> TcpStream
 uses io:
     let status = nonblocking_listener(listener)
@@ -397,7 +400,7 @@ pub func accept_retry(status: Int) -> Int:
         return 1
     return status
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func accept_flags(listener: borrow TcpListener, flags: u64) -> TcpStream
 uses io:
     unsafe:
@@ -408,7 +411,7 @@ uses io:
             return failed_stream(fd as Int)
         return TcpStream(fd: fd as Int, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func local_port(listener: borrow TcpListener) -> Int
 uses io:
     var scratch = wire.allocate(INET_WORK)
@@ -421,19 +424,20 @@ uses io:
         return result.status
     return result.address.port
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func local_address(fd: Int, scratch: inout wire.Buffer) -> AddressResult
 uses io:
     unsafe:
         let address = wire.write_ptr(scratch, 0, 28)
         let length = wire.write_ptr(scratch, 28, 4) as *mut u32
         length.write(28u32)
-        let status = linux.syscall3(51u64, fd as u64, address as u64, length as u64)
+        let status = linux.syscall3(51u64, fd as u64, address as usize as u64,
+            length as usize as u64)
         if status < 0i64:
             return invalid_address(status as Int)
         return from_native_address(wire.view(scratch, 0, length.read() as Int))
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close(stream: inout TcpStream) -> Int
 uses io:
     let fd = stream.fd
@@ -443,7 +447,7 @@ uses io:
         return 0
     return linux.close(fd as i64) as Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close_listener(listener: inout TcpListener) -> Int
 uses io:
     let fd = listener.fd
@@ -453,7 +457,7 @@ uses io:
         return 0
     return linux.close(fd as i64) as Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read(stream: borrow TcpStream, buffer: inout wire.Buffer, at: Int, count: Int) -> Int
 uses io:
     if !wire.fits(buffer, at, count):
@@ -465,7 +469,7 @@ uses io:
     return result as Int
 
 // True only if nothing is waiting: no byte, no EOF and no socket error.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func quiet(stream: borrow TcpStream) -> Bool
 uses io:
     var byte = wire.allocate(1)
@@ -475,14 +479,14 @@ uses io:
         return false
     unsafe:
         // MSG_PEEK with MSG_DONTWAIT.
-        let at = wire.write_ptr(byte, 0, 1) as u64
+        let at = wire.write_ptr(byte, 0, 1) as usize as u64
         let fd = stream.fd as u64
         var n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
         while n == -linux.EINTR as i64:
             n = linux.syscall6(45u64, fd, at, 1u64, 0x42u64, 0u64, 0u64)
         return n == -linux.EAGAIN as i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write(stream: borrow TcpStream, buffer: borrow wire.Buffer, at: Int, count: Int) -> Int
 uses io:
     if !wire.fits(buffer, at, count):
@@ -493,7 +497,7 @@ uses io:
         var result = linux.syscall6(
             44u64,
             stream.fd as u64,
-            address as u64,
+            address as usize as u64,
             count as u64,
             flags,
             0u64,
@@ -503,7 +507,7 @@ uses io:
             result = linux.syscall6(
                 44u64,
                 stream.fd as u64,
-                address as u64,
+                address as usize as u64,
                 count as u64,
                 flags,
                 0u64,
@@ -518,7 +522,7 @@ func failed_udp(status: Int) -> UdpSocket:
     return UdpSocket(fd: -1, family: 0, work: wire.empty(), status: status)
 
 // A bound socket retains one address buffer for all calls. Do not copy the socket.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_bind(address: SocketAddr, timeout_ms: Int) -> UdpSocket
 uses io:
     if !valid_address(address) || timeout_ms < 0:
@@ -538,7 +542,7 @@ uses io:
         return failed_udp(bound)
     return UdpSocket(fd: fd, family: address.family, work: work, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_close(socket: inout UdpSocket) -> Int
 uses io:
     let fd = socket.fd
@@ -555,12 +559,12 @@ uses io:
 pub func udp_descriptor(socket: borrow UdpSocket) -> Int:
     return socket.fd
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_nonblocking(socket: borrow UdpSocket) -> Int
 uses io:
     return set_nonblocking(socket.fd)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_local_address(socket: inout UdpSocket) -> AddressResult
 uses io:
     if socket.status != 0:
@@ -568,7 +572,7 @@ uses io:
     return local_address(socket.fd, socket.work)
 
 // Send one datagram. A zero-length datagram is valid.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_send_to(
     socket: inout UdpSocket,
     remote: SocketAddr,
@@ -585,8 +589,8 @@ uses io:
         return -linux.EINVAL
     let size = encode_address(remote, socket.work)
     unsafe:
-        let input = wire.read_ptr(buffer, at, count) as u64
-        let target = wire.read_ptr(socket.work, 0, size) as u64
+        let input = wire.read_ptr(buffer, at, count) as usize as u64
+        let target = wire.read_ptr(socket.work, 0, size) as usize as u64
         let fd = socket.fd as u64
         var sent = linux.syscall6(44u64, fd, input, count as u64, 0u64, target, size as u64)
         while sent == -linux.EINTR as i64:
@@ -597,7 +601,7 @@ func failed_packet(status: Int) -> Packet:
     return Packet(from: ipv4(0u32, -1), copied: 0, length: 0, status: status)
 
 // Receive one datagram. length is the wire length; copied can be smaller.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func udp_recv_from(
     socket: inout UdpSocket,
     buffer: inout wire.Buffer,
@@ -610,12 +614,12 @@ uses io:
     if !wire.fits(buffer, at, capacity):
         return failed_packet(-linux.EINVAL)
     unsafe:
-        let output = wire.write_ptr(buffer, at, capacity) as u64
-        let source = wire.write_ptr(socket.work, 0, 28) as u64
+        let output = wire.write_ptr(buffer, at, capacity) as usize as u64
+        let source = wire.write_ptr(socket.work, 0, 28) as usize as u64
         let size = wire.write_ptr(socket.work, 28, 4) as *mut u32
         let fd = socket.fd as u64
         let maximum = capacity as u64
-        let length_out = size as u64
+        let length_out = size as usize as u64
         let flags = MSG_TRUNC as u64
         var received: i64 = -linux.EINTR as i64
         while received == -linux.EINTR as i64:
@@ -631,7 +635,7 @@ uses io:
             copied = capacity
         return Packet(from: parsed.address, copied: copied, length: received as Int, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func open_unix(name: wire.View, backlog: Int, timeout_ms: Int, listen: Bool, kind: Int) -> Int
 uses io:
     if name.len > UNIX_PATH_BYTES || !wire.c_string(name) || timeout_ms < 0:
@@ -660,7 +664,7 @@ uses io:
 
 // The pathname must include a final NUL. Binding never replaces an existing entry.
 // The caller owns the pathname cleanup, including if listen fails after bind succeeds.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func unix_listen(path: borrow String, backlog: Int, timeout_ms: Int) -> UnixListener
 uses io:
     let fd = open_unix(wire.text_view(path), backlog, timeout_ms, true, SOCK_STREAM)
@@ -668,19 +672,19 @@ uses io:
         return TcpListener(fd: -1, status: fd)
     return TcpListener(fd: fd, status: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func unix_connect(path: borrow String, timeout_ms: Int) -> UnixStream
 uses io:
     return connect_local(path, timeout_ms, SOCK_STREAM)
 
 // On Linux a full Unix listen queue returns EAGAIN, not an in-flight
 // connection. The caller can retry with a new socket inside its budget.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func begin_unix(path: borrow String) -> UnixStream
 uses io:
     return connect_local(path, 0, SOCK_STREAM | SOCK_NONBLOCK)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func connect_local(path: borrow String, timeout_ms: Int, kind: Int) -> UnixStream
 uses io:
     let fd = open_unix(wire.text_view(path), 0, timeout_ms, false, kind)

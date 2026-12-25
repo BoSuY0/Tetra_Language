@@ -1,0 +1,185 @@
+// Files, times, sockets and programs through the standard library. Every target that offers
+// these modules runs it, because the structures of the kernel differ between the targets.
+module main
+
+import lib.core.time as time
+import lib.core.fs as fs
+import lib.core.net.socket as net
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+func path(text: borrow String) -> []u8
+uses alloc, mem:
+    var bytes = core.make_u8(text.len)
+    for i in 0..<text.len:
+        bytes[i] = text[i]
+    return bytes
+
+func files() -> Int
+uses alloc, io, mem:
+    let name = path("library_io.data\x00")
+    let other = path("library_io.other\x00")
+    var data = core.make_u8(9000)
+    for i in 0..<data.len:
+        data[i] = (i % 251) as u8
+    if fs.write_file(name, data) != 9000i64 && fs.read_file(name, data) != 9000i64:
+        return 11
+    var file = fs.open(name)
+    let about = fs.metadata(file)
+    if about.status != 0i64 || about.size != 9000u64 || about.mode & 0xf000 != 0x8000:
+        return 12
+    if fs.seek(file, 8192i64, 0) != 8192i64:
+        return 13
+    var part = core.make_u8(100)
+    if fs.read(file, part, 0, 100) != 100i64 || part[0] as Int != 8192 % 251:
+        return 14
+    if fs.mmap_read(file, 4100i64, part) != 100 || part[7] as Int != 4107 % 251:
+        return 15
+    unsafe:
+        let fd = file.descriptor
+        if linux.pread(fd, part.ptr, 50usize, 5000u64) != 50i64 || part[3] as Int != 5003 % 251:
+            return 16
+        if linux.pread(fd, part.ptr, 50usize, 0x100000000u64) != 0i64:
+            return 17
+        // The old status call reports the size at its x64 place.
+        var status = core.make_u8(144)
+        let words = status.ptr as *mut u64
+        if linux.syscall2(5u64, fd as u64, words as usize as u64) != 0i64:
+            return 18
+        if words.offset(6isize).read() != 9000u64 || words.offset(1isize).read() != about.inode:
+            return 19
+        let rights = words.offset(3isize).read() & 0xffffffffu64
+        if rights as Int != about.mode || words.offset(2isize).read() != 1u64:
+            return 20
+        // A shared lock on the whole file is free and can go again.
+        var lock = core.make_u8(32)
+        let fields = lock.ptr as *mut u64
+        let begin = fields.offset(1isize)
+        begin.write(5u64)
+        fields.offset(2isize).write(7u64)
+        if linux.syscall3(72u64, fd as u64, 37u64, fields as usize as u64) != 0i64:
+            return 21
+        if begin.read() != 5u64 || fields.offset(2isize).read() != 7u64:
+            return 22
+    if fs.close(file) != 0i64 || fs.copy(name, other) != 9000i64 && !fs.exists(other):
+        return 23
+    if fs.rename(other, name) != 0i64 || fs.exists(other) || !fs.exists(name):
+        return 24
+    var found = 0
+    var cursor = fs.open_dir(path(".\x00"))
+    var names = core.make_u8(4096)
+    while true:
+        let entry = fs.next_entry(cursor, names)
+        if entry.status < 0:
+            return 25
+        if entry.status == 0:
+            break
+        if entry.length == 15 && names[entry.start + 11] == 100u8:
+            found += 1
+    fs.close_dir(cursor)
+    if found != 1 || fs.remove_file(name) != 0i64 || fs.exists(name):
+        return 26
+    return 0
+
+func times() -> Int
+uses alloc, io, mem:
+    return catch measured():
+    case time.ClockError.system(code):
+        code
+    case time.ClockError.invalid_duration:
+        33
+
+func measured() -> Int throws time.ClockError
+uses alloc, io, mem:
+    let start = try time.instant_now()
+    let now = try time.system_time_now()
+    if now.unix_seconds < 1700000000i64 || now.unix_seconds > 4000000000i64:
+        return 31
+    try time.sleep(time.Duration(seconds: 0i64, nanoseconds: 20000000))
+    let end = try time.instant_now()
+    let passed = (end.seconds - start.seconds) * 1000i64 +
+        (end.nanoseconds - start.nanoseconds) as i64 / 1000000i64
+    if passed < 19i64 || passed > 5000i64:
+        return 32
+    return 0
+
+func sockets() -> Int
+uses io:
+    var bytes = wire.allocate(64)
+    var listener = net.tcp_listen(net.loopback4(0), 8, 100)
+    var client = net.tcp_connect(net.loopback4(net.local_port(listener)), 2000)
+    var server = net.accept(listener)
+    if listener.status != 0 || client.status != 0 || server.status != 0:
+        return 41
+    if !wire.put_text(bytes, 0, "hello") || net.write(client, bytes, 0, 5) != 5:
+        return 42
+    if net.read(server, bytes, 10, 20) != 5 || wire.byte_at(bytes, 14) != 111:
+        return 43
+    // Nobody waits in the queue, so the timeout of the listener ends this call.
+    var nobody = net.accept(listener)
+    if nobody.status >= 0:
+        return 44
+    net.close(client)
+    if net.read(server, bytes, 0, 5) != 0:
+        return 45
+    net.close(server)
+    net.close_listener(listener)
+    var left = net.udp_bind(net.loopback4(0), 1000)
+    var right = net.udp_bind(net.loopback6(0), 1000)
+    let address = net.udp_local_address(left)
+    if address.status != 0 || net.udp_send_to(left, address.address, bytes, 10, 5) != 5:
+        return 46
+    let packet = net.udp_recv_from(left, bytes, 30, 20)
+    if packet.length != 5 || !net.same_address(packet.from, address.address):
+        return 47
+    net.udp_close(left)
+    net.udp_close(right)
+    wire.close(bytes)
+    if !net.ignore_sigpipe():
+        return 48
+    return 0
+
+func programs() -> Int
+uses io, link:
+    var out = wire.allocate(256)
+    var err = wire.allocate(256)
+    var command = process.command("/bin/sh")
+    process.arg(command, "-c")
+    process.arg(command, "echo $WORD; echo no >&2; exit 7")
+    process.env(command, "WORD", "yes")
+    let result = capture.output(command, out, err, 5000)
+    if result.status != 0 || result.exit.code != 7 || result.stdout_len != 4:
+        return 51
+    if wire.byte_at(out, 2) != 115 || result.stderr_len != 3:
+        return 52
+    var slow = process.command("/bin/sleep")
+    process.arg(slow, "60")
+    var child = process.spawn(slow, 0)
+    if process.kill(child, 15) != 0:
+        return 53
+    let ended = process.wait(child)
+    if ended.signal != 15:
+        return 54
+    var missing = process.command("/nonexistent/program")
+    let failed = capture.output(missing, out, err, 5000)
+    if failed.status != -2:
+        return 55
+    process.close_command(command)
+    process.close_command(slow)
+    process.close_command(missing)
+    wire.close(out)
+    wire.close(err)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    var status = files()
+    if status == 0:
+        status = times()
+    if status == 0:
+        status = sockets()
+    if status == 0:
+        status = programs()
+    return status

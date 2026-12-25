@@ -145,3 +145,27 @@ $ spans
   pending raw_bytes rebinding rebind_views repeated_bytes returns rotations snapshots temporary
 . runs testdata/selfhost/lifetime_cases/{NAME}.t4 0
 %
+= a target guard with alternatives
+: main.t4
++ @cfg(target_os = "windows | linux", target_abi = "sysv | i386-sysv")
++ func width() -> Int:
++     return word()
++
++ @cfg(target_abi = "win64 | aapcs64")
++ func width() -> Int:
++     return 1
++
++ @cfg(target_arch = "x86")
++ func word() -> Int:
++     return 32
++
++ @cfg(target_arch = "x64 | arm64")
++ func word() -> Int:
++     return 64
++
++ func main() -> Int:
++     return width()
+. build program linux-x86 exe main.t4
+. ends program 32
+. build program linux-x64 exe main.t4
+. ends program 64

@@ -10,6 +10,7 @@ import frontend.constants as constants
 import frontend.interfaces as interfaces
 import frontend.lexer as lex
 import ir.code as ir
+import link.dynamic as dynamic
 import link.fixups as links
 import link.image as bin
 import link.reloc as rel
@@ -97,8 +98,21 @@ func receive(result: Int) -> Int:
         return bin.triple(floating.real(result), 0x1c, 0x24)
     return ops.narrow(result)
 
+// The stack of a new process holds the number of arguments, the arguments, an empty word and
+// then the environment. This is the first code of the image.
+pub func keep_environment() -> Int:
+    if !dynamic.inherits():
+        return 0
+    bin.triple(0x8b, 0xc, 0x24)
+    bin.word(0x88c4c8d)
+    ops.data(dynamic.cell())
+    return bin.pair(0x89, 8)
+
 pub func invoke(id: Int, count: Int, indirect: Bool) -> Int
 uses io:
+    if sym.kind(id) == sym.C_STATIC && dynamic.inherits():
+        ops.data(dynamic.cell())
+        return ops.word(0)
     if sym.kind(id) == sym.C_STATIC:
         ops.anchor()
         links.imported(id)

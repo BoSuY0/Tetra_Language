@@ -1,7 +1,7 @@
 module lib.core.wire
 
 // Return the value found. The word has the new value if that is the old one.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_arch = "x64")
 func swap(word: *mut u64, old: u64, new: u64) -> u64
 uses io:
     var seen: u64 = 0u64
@@ -15,6 +15,25 @@ uses io:
             options(nostack, volatile)
         )
     return seen
+
+@cfg(target_os = "linux", target_arch = "x86")
+func swap(word: *mut u64, old: u64, new: u64) -> u64
+uses io:
+    var low: u32 = 0u32
+    var high: u32 = 0u32
+    unsafe:
+        asm(
+            "lock cmpxchg8b [esi]",
+            in("esi", word),
+            in("eax", old as u32),
+            in("edx", (old >> 32u64) as u32),
+            in("ebx", new as u32),
+            in("ecx", (new >> 32u64) as u32),
+            lateout("eax", low),
+            lateout("edx", high),
+            options(nostack, volatile)
+        )
+    return high as u64 << 32u64 | low as u64
 
 func rank(size: Int) -> Int:
     var result: Int = 0
@@ -41,12 +60,12 @@ func lowest(bit: u64) -> Int:
     let table = "01`2iaL3mjbZVMA4ngkTec[F]WQNHB<5o_hKlYU@fSdE\\PG;^JX?RDO:I>C9=876"
     return table[(bit * 0x3f79d71b4cb0a89u64 >> 58u64) as Int] as Int - 48
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func claim(chunk: u64, rank: Int) -> usize
 uses io:
     let groups = 64 >> rank
     unsafe:
-        let head = chunk as *mut u64
+        let head = chunk as usize as *mut u64
         let first = head.offset(FIRST as isize)
         let start = __method.read(first) as Int
         var group = start
@@ -70,7 +89,7 @@ uses io:
     return 0usize
 
 // Private zeroed memory, or a negative Linux status.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func map(size: usize) -> i64
 uses io:
     let protection = (linux.PROT_READ | linux.PROT_WRITE) as u64
@@ -78,7 +97,7 @@ uses io:
     return linux.mmap(0usize, size, protection, flags, -1i64, 0u64)
 
 // Map one aligned chunk. A mapping next to the last chunk is already aligned.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func map_chunk() -> i64
 uses io:
     let chunk = CHUNK as usize
@@ -97,18 +116,18 @@ uses io:
     return base as i64
 
 // Join the ring after the given chunk, or start the ring.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func join(chunk: u64, after: u64, ring: *mut u64) -> void
 uses io:
     unsafe:
-        let next = chunk as *mut u64
+        let next = chunk as usize as *mut u64
         var place = after
         if place == 0u64:
             next.write(chunk)
             place = swap(ring, 0u64, chunk)
             if place == 0u64:
                 return
-        let link = place as *mut u64
+        let link = place as usize as *mut u64
         var old = __method.read(link)
         while true:
             next.write(old)
@@ -119,7 +138,7 @@ uses io:
         ring.write(chunk)
 
 // A block address, or a negative Linux status.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func take(size: Int) -> i64
 uses io:
     let kind = rank(size)
@@ -136,7 +155,7 @@ uses io:
                     place.write(chunk)
                 return block as i64
             last = chunk
-            let link = chunk as *const u64
+            let link = chunk as usize as *const u64
             chunk = __method.read(link)
             if chunk == start:
                 break
@@ -144,7 +163,7 @@ uses io:
         let fresh = map_chunk()
         if fresh < 0i64:
             return fresh
-        let head = fresh as *mut u64
+        let head = fresh as usize as *mut u64
         let blocks = head.offset(TAKEN as isize)
         blocks.write(reserved(kind, 0))
         let own = claim(fresh as u64, kind)
@@ -153,7 +172,7 @@ uses io:
 
 // Keep the pages of the group that became free last. Return those of the one before,
 // unless one of its blocks is in use again.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func rest(word: u64, rank: Int) -> void
 uses io:
     unsafe:
@@ -176,14 +195,14 @@ uses io:
         if from >= end:
             return
         let unused = reserved(rank, group)
-        let target = old as *mut u64
+        let target = old as usize as *mut u64
         if swap(target, unused, ~0u64) == unused:
             let bytes = (end - from) as u64
             linux.syscall3(MADVISE as u64, from as u64, bytes, MADV_DONTNEED as u64)
             target.write(unused)
 
 // Return the block of an open buffer. Refuse a block that is free already.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func give(base: usize, size: Int) -> Int
 uses io:
     let kind = rank(size)
@@ -215,12 +234,12 @@ uses io:
         if (group as u64) < __method.read(first):
             first.write(group as u64)
         if old & ~bit == reserved(kind, group):
-            rest(word as u64, kind)
+            rest(word as usize as u64, kind)
     return 0
 
 // Like `allocate`, for a large buffer that is needed often and for a short time. It takes one
 // that `retire` kept, so a loop of requests does not map and unmap memory each time.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func lend(size: Int) -> Buffer
 uses io:
     let nil: ptr = 0
@@ -239,7 +258,7 @@ uses io:
 
 // Close a large buffer and keep its memory for `lend`. The bytes from `used` on must still be
 // zero, as `lend` returned them. The bytes before are cleared here.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func retire(buffer: inout Buffer, used: Int) -> Int
 uses io:
     let nil: ptr = 0

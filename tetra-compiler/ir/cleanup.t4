@@ -109,7 +109,7 @@ uses io:
             ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
         let ty = sym.typ(id)
         if (ty == 3 || sym.flat_slice(ty)) && !wrapped && dropping == 0 &&
-           host.managed_memory() && !host.ilp32() && !host.tsir():
+           host.managed_memory() && !host.tsir():
             // Nobody owns the value until its next place takes it.
             ir.emit(ir.COLLECTION, ir.GIVEN, 1)
     arm(id, 0)

@@ -1690,14 +1690,6 @@ pub func set_result_rule(id: Int, rule: Int) -> Int:
     returns_view[id] = rule as u8
     return rule
 
-// Borrowing the backing does not extend the life of a callee's local
-// descriptor. Give its length and data pointer a home in the caller.
-pub func view_result(id: Int) -> Bool:
-    // TOBJ consumers share the producer's fixed one-word wire ABI,
-    // including indirect calls whose target can come from either side.
-    return borrowed_result(id) && slice(typ(id)) && kind(id) != 18 && kind(id) != C_CALLBACK &&
-        host.managed_memory() && host.external_files() == 0
-
 pub func parameter_base(id: Int) -> Int:
     var base = size(id) + 1
     if record(typ(id)) || view_result(id):
@@ -1729,7 +1721,7 @@ pub func shares_text(id: Int) -> Bool:
     return text_lenders[id] & SHARES_TEXT != 0
 
 pub func own_text(id: Int) -> Int:
-    text_lenders[id] = text_lenders[id] & LENDS_SLICE
+    text_lenders[id] = text_lenders[id] & ~(LENDS_TEXT | SHARES_TEXT)
     return id
 
 pub func lends_text(id: Int) -> Bool:

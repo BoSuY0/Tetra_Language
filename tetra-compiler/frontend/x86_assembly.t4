@@ -100,7 +100,10 @@ uses io:
 func bind(i: Int, alias: Int) -> Int
 uses io:
     let reg = alias >> 2
-    if !regs.allowed(alias) || host.i386() && widths[i] == 0 && reg > 3:
+    // The sixth argument of a Linux call on i386 is in ebp.
+    let sixth = alias == 22 && host.i386() && modes[i] == INPUT &&
+        lex.eq(template, "\"int 0x80\"")
+    if !regs.allowed(alias) && !sixth || host.i386() && widths[i] == 0 && reg > 3:
         return lex.error(names[i], "invalid asm register")
     let bit = 1 << reg
     if modes[i] & INPUT != 0:
@@ -229,6 +232,11 @@ uses io:
         bin.pair(0xf, 0xa2)
     else if lex.eq(template, "\"xgetbv\""):
         bin.triple(0xf, 0x1, 0xd0)
+    else if host.i386() && lex.eq(template, "\"int 0x80\""):
+        bin.pair(0xcd, 0x80)
+    else if host.i386() && lex.eq(template, "\"lock cmpxchg8b [esi]\""):
+        bin.pair(0xf0, 0xf)
+        bin.pair(0xc7, 0xe)
     if bin.pos() != start:
         let encoded = data.store(bin.tail(start))
         bin.rewind(start)
@@ -261,7 +269,9 @@ uses io:
     return handle
 
 func saved(r: Int) -> Bool:
-    return r == 3 || r == 6 || r == 7 || r >= 12 && !host.i386()
+    if host.i386():
+        return r == 3 || r >= 5
+    return r == 3 || r == 6 || r == 7 || r >= 12
 
 // All Tetra evaluation slots are eight bytes, including those on i386.
 // The saved-register area is private to the wrapper. Reuse input slots for
@@ -279,11 +289,13 @@ func wrap(code: wire.View) -> Int:
         top = -skip
         skip = 0
     var word = 8
+    var registers = 16
     if host.i386():
         word = 4
+        registers = 8
     var below = 0
     var reg = 0
-    while reg < 16:
+    while reg < registers:
         if saved(reg):
             if reg >= 8:
                 bin.byte0(0x41)

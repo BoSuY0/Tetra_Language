@@ -55551,7 +55551,7 @@ NTestX86SingleActorRuntimeBuildsAndRunsWhenHostSupportsI386
 !m $0
 !w $47 $39 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $45 $35 $36 $11 $48 $47
+!x $3 $4 $5 i0 $6 $7 $8 $45 $35 $36 $10 $11 $48 $47
 ?0 (not (eq o3.0 i0))
 !r $48 i0
 ?0 (not (eq o4.0 i0))
@@ -105562,6 +105562,8 @@ Hea25302fae7985d1410f71cee242e35de605a0e4431b9e2272f6d4f5e0eb7a37
 +builtin|
 =
 +%{ROOT}/t1/time-x32-builtin|
+=
++--deterministic-clock|
 %139-139 skip: host cannot execute target binary %{ROOT}/t1/task-multi-spawn-x32: fork/exec
 + : exec format error compiler/driver/task_runtime_helpers_test.go
 %139-139 skip: host cannot execute target binary %{ROOT}/t1/typed-task-multi-spawn-x32: for
@@ -105597,7 +105599,7 @@ NTestX32ExecutableBuildsAutoSelfHostTimeRuntime
 !m $0
 !w $15 $16 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $12 $18 $15
+!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $83 $12 $18 $15
 ?0 (not (eq o3.0 i0))
 !r $18 i0
 ?0 (not (eq o4.0 i0))
@@ -105746,7 +105748,7 @@ NTestX86SingleTaskGroupRuntimeBuildsSelfHostRuntime
 !m $0
 !w $42 $43 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $12 $44 $42
+!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $83 $12 $44 $42
 ?0 (not (eq o3.0 i0))
 !r $44 i0
 ?0 (not (eq o4.0 i0))
@@ -105765,7 +105767,7 @@ NTestX86MultiSpawnTaskRuntimeBuildsSelfHostRuntime
 !m $0
 !w $45 $46 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $12 $47 $45
+!x $3 $4 $5 i0 $6 $7 $8 $17 $10 $11 $83 $12 $47 $45
 ?0 (not (eq o3.0 i0))
 !r $47 i0
 ?0 (not (eq o4.0 i0))

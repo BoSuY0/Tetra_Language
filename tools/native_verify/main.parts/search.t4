@@ -17,6 +17,15 @@ var search_kinds: Int
 var search_failures: Int = 3
 var search_levels: [3]Int
 var level_count: Int
+// Another target than that of this machine, or zero. This machine must run its programs.
+var search_target: Int
+
+func target_option() -> Int
+uses io:
+    if search_target != 0:
+        option("--target")
+        arg(search_target)
+    return search_target
 var show_refused: Bool
 var search_frame: Int
 var kept_dir: Int
@@ -80,6 +89,8 @@ uses io:
             compiler = own_path(rest(id, 9))
         else if starts(id, "checking="):
             checker = own_path(rest(id, 9))
+        else if starts(id, "target="):
+            search_target = rest(id, 7)
         else if s.is(id, "refused"):
             show_refused = true
         else if (s.is(id, "-O0") || s.is(id, "-O2") || s.is(id, "-O3")) && level_count < 3:
@@ -477,7 +488,8 @@ uses io:
         bin.raw(" kinds=")
         bin.append(drawn)
     for i in 1..<selector_count:
-        if starts(selectors[i], "compiler=") || starts(selectors[i], "checking="):
+        if starts(selectors[i], "compiler=") || starts(selectors[i], "checking=") ||
+           starts(selectors[i], "target="):
             bin.byte0(32)
             s.emit(selectors[i])
     bin.byte0(10)
@@ -751,6 +763,8 @@ uses io, link:
     if options.plan_only:
         return show_case()
     kept_dir = s.join(cat(root, "/kept/"), "", place_name())
+    if search_target != 0:
+        kept_dir = s.join(kept_dir, ".", search_target)
     if given != 0:
         compiler = given
         kept_dir = s.join(kept_dir, ".", short_hash(hash(s.text(given)), 8))

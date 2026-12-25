@@ -36,6 +36,8 @@ uses io:
         return 125
     if n == 11:
         return 91
+    if n == 14:
+        return 175
     if n == 28:
         return 219
     if n == 55:
@@ -46,8 +48,23 @@ uses io:
         return 201
     if n == 110:
         return 64
+    if n == 186:
+        return 224
+    // The futex, the timer and the clock take 64-bit seconds.
+    if n == 202:
+        return 422
+    if n == 204:
+        return 242
     if n == 231:
         return 252
+    if n == 232 || n == 233:
+        return 488 - n
+    if n == 283:
+        return 322
+    if n == 286:
+        return 411
+    if n >= 289 && n <= 291:
+        return n + 38
     return host.fail("unsupported Linux i386 system call")
 
 func system(number: Int, count: Int) -> Int
@@ -134,6 +151,87 @@ func now(fail: Int) -> Int:
     bin.pair(0xf7, 0xf1)
     return bin.pair(1, 0xf0)
 
+// The start of the process: 64-bit seconds and nanoseconds.
+var origin: Int
+
+pub func reserve_clock(size: Int) -> Int:
+    if !host.linux_reactor():
+        return size
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.NOW:
+            origin = size + 7 & -8
+            return origin + 16
+    return size
+
+func sample() -> Int:
+    bin.pair(0x89, 0xc1)
+    ops.move(3, 1)
+    return syscall(403)
+
+pub func start_clock() -> Int:
+    if origin == 0:
+        return 0
+    ops.data(origin)
+    return sample()
+
+// EDX:EAX holds the milliseconds since the start.
+func elapsed(fail: Int) -> Int:
+    ops.adjust(-16)
+    bin.pair(0x89, 0xe0)
+    sample()
+    bin.pair(0x85, 0xc0)
+    ops.guard(0x88, fail)
+    ops.data(origin)
+    bin.pair(0x89, 0xc1)
+    bin.triple(0x8b, 0x34, 0x24) // esi = seconds
+    bin.pair(0x8b, 0x44)
+    bin.pair(0x24, 8) // eax = nanoseconds
+    ops.adjust(16)
+    bin.pair(0x2b, 0x31)
+    bin.triple(0x2b, 0x41, 8)
+    let same = ops.branch(0x83)
+    bin.byte0(5)
+    bin.word(1000000000)
+    bin.byte0(0x4e)
+    ops.bind(same)
+    bin.pair(0x31, 0xd2)
+    ops.move(1, 1000000)
+    bin.pair(0xf7, 0xf1)
+    bin.pair(0x89, 0xc7)
+    ops.move(0, 1000)
+    bin.pair(0xf7, 0xe6)
+    bin.pair(1, 0xf8)
+    return bin.triple(0x83, 0xd2, 0)
+
+// Project onto [0, 2147483646) like the 64-bit reactor.
+func public_time(fail: Int) -> Int:
+    elapsed(fail)
+    ops.move(1, 2147483646)
+    bin.pair(0xf7, 0xf1)
+    bin.pair(0x89, 0xd0)
+    bin.pair(0x89, 0xca)
+    ops.take(1)
+    bin.pair(0x85, 0xc9)
+    let immediate = ops.branch(0x8e)
+    bin.pair(0x81, 0xf9)
+    bin.word(1073741822)
+    let large = ops.branch(0x83)
+    bin.pair(0x8d, 0x44)
+    bin.pair(8, 1)
+    bin.pair(0x39, 0xd0)
+    let within = ops.branch(0x82)
+    // Subtract the period; advance an exact zero by one tick.
+    bin.pair(0x29, 0xd0)
+    bin.triple(0x83, 0xf8, 1)
+    bin.triple(0x83, 0xd0, 0)
+    let wrapped = ops.jump()
+    ops.bind(large)
+    bin.pair(0x89, 0xd0)
+    ops.bind(immediate)
+    ops.bind(within)
+    ops.bind(wrapped)
+    return ops.narrow(1)
+
 func wait_fd(fail: Int) -> Int:
     ops.take(0)
     bin.triple(0x83, 0xf8, 1)
@@ -176,7 +274,7 @@ uses io:
         ops.take(1)
         bin.triple(0x8b, 0x51, -8)
         if tag == ir.SLICE_OUTPUT:
-            bin.pair(0x8b, 0x09)
+            bin.pair(0x8b, 0x9)
         ops.move(3, 1)
         syscall(4)
         return ops.narrow(1)
@@ -184,6 +282,12 @@ uses io:
         return test_selector(trap)
     if tag == ir.EXISTS:
         return exists()
+    if tag == ir.NOW && origin != 0:
+        if a != 2:
+            return public_time(trap)
+        ops.adjust(8)
+        elapsed(trap)
+        return ops.push()
     if tag == ir.NOW:
         now(trap)
         ops.take(1)

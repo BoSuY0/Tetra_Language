@@ -145,10 +145,12 @@ $ tetra run -O3 bounds.t4
 "
 $ tetra run -O3 --actor-workers=2 bounds.t4
 "
+$ tetra run -O3 --target=linux-x86 bounds.t4
+"
 ~ bounds.t4|2147483646|2147483647
 $ tetra run -O3 --deterministic-clock bounds.t4
 "
-$ tetra run -O3 --target=linux-x86 bounds.t4
+$ tetra run -O3 --target=linux-x86 --deterministic-clock bounds.t4
 "
 : bounds.t4
 + module bounds

@@ -45,10 +45,10 @@ uses io, link:
     var cc = t.build("wait", true, false)
     t.arg(cc, "--linker")
     t.arg(cc, "cc")
-    t.compile(cc, source, "standalone Linux x64 reactor")
+    t.compile(cc, source, "standalone Linux reactor")
     var simulated = t.build("wait", true, false)
     t.arg(simulated, "--deterministic-clock")
-    t.compile(simulated, source, "standalone Linux x64 reactor")
+    t.compile(simulated, source, "standalone Linux reactor")
     let original = paths.read(source)
     t.write("wrong.t4", t.replace(original, "core.shutdown_fd(cap)",
         str.literal("core.shutdown_fd(1)")))

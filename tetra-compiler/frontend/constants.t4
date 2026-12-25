@@ -6,6 +6,7 @@ import frontend.attributes as attrs
 import frontend.lexer as lex
 import frontend.mutations as mutations
 import ir.code as ir
+import ir.dynamic as witness
 import ir.members as members
 import runtime.host as host
 import sema.roots as roots
@@ -92,7 +93,7 @@ uses io:
         if sym.typ(variable) == 3:
             ir.emit(ir.TEXT, values[i], 0)
         else if sym.callable(sym.typ(variable)):
-            ir.emit(ir.FUNCTION, values[i], 0)
+            ir.emit(ir.FUNCTION, witness.entry(values[i]), 0)
         else:
             ir.emit(ir.IMM, values[i], sym.typ(variable))
         ir.emit(ir.STORE, sym.value(variable), 0)

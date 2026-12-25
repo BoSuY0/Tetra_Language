@@ -166,7 +166,7 @@ uses io:
         else if sym.callable(sym.typ(id)):
             if address == 0:
                 return lex.error(sym.token(id), "uninitialized global function address")
-            ir.emit(ir.FUNCTION, address, 0)
+            ir.emit(ir.FUNCTION, witness.entry(address), 0)
         else:
             ir.emit(ir.IMM, address, 0)
     if kind == 19:
@@ -727,6 +727,8 @@ uses io:
     var fresh_parts = 0
     var receiver_mode = 0
     var id = library(source, source, "monitor_refused")
+    if dynamic:
+        id = witness.entry(id)
     if host.kernel() && attrs.interrupt(id):
         return lex.error(t, "interrupt handlers are not ordinary functions")
     let forward = awaiting == 1 && !sym.asynchronous(id) && sym.future(sym.typ(id))
@@ -1224,6 +1226,8 @@ uses io:
        (dynamic || !slots.bound_call(t)):
         return lex.ownership(t,
             "owned backing result requires a checked constructor that initializes a local")
+    // A slice result can need a place, and the ownership rules decide which one.
+    members.lends(id)
     if sym.island_result(id):
         islands.destination(t, sym.result_headers(id))
         i += 1
@@ -2754,7 +2758,7 @@ uses io:
         return 1
     if lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks"):
         if !host.linux_reactor():
-            return lex.error(t, "requires the standalone Linux x64 reactor")
+            return lex.error(t, "requires the standalone Linux reactor")
         sym.require(t, 65)
         lex.need("(")
         sym.compatible(t, 18, parse(1))
@@ -3721,7 +3725,7 @@ uses io:
         while i < sym.size(id):
             constraints.callback(sym.key(id, i), name)
             i += 1
-        ir.emit(ir.FUNCTION, id, 0)
+        ir.emit(ir.FUNCTION, witness.entry(id), 0)
         return 65568 + id
     if sym.kind(id) == 18 ||
        sym.kind(id) == 3 ||

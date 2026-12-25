@@ -59,7 +59,7 @@ pub func unix_time(seconds: i64, nanoseconds: Int) -> SystemTime?:
         return none
     return SystemTime(unix_seconds: seconds, nanoseconds: nanoseconds)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func read_clock(clock: u64) -> ClockReading
 uses alloc, io, mem:
     var storage = core.make_u8(16)
@@ -70,7 +70,7 @@ uses alloc, io, mem:
         let value = SystemTime(unix_seconds: parts.read(), nanoseconds: nanos)
         return ClockReading(time: value, status: status)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func instant_now() -> MonotonicInstant throws ClockError
 uses alloc, io, mem:
     let reading = read_clock(1u64)
@@ -79,7 +79,7 @@ uses alloc, io, mem:
     let value = reading.time
     return MonotonicInstant(seconds: value.unix_seconds, nanoseconds: value.nanoseconds)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func system_time_now() -> SystemTime throws ClockError
 uses alloc, io, mem:
     let reading = read_clock(0u64)
@@ -87,7 +87,7 @@ uses alloc, io, mem:
         throw ClockError.system(-reading.status as Int)
     return reading.time
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func nanosleep(delay: Duration) -> i64
 uses alloc, io, mem:
     var storage = core.make_u8(16)
@@ -96,13 +96,13 @@ uses alloc, io, mem:
         parts.write(delay.seconds)
         let fraction = parts.offset(1isize)
         fraction.write(delay.nanoseconds as i64)
-        let address = storage.ptr as u64
+        let address = storage.ptr as usize as u64
         var status = linux.syscall2(35u64, address, address)
         while status == -linux.EINTR as i64:
             status = linux.syscall2(35u64, address, address)
         return status
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func sleep(delay: Duration) -> Int throws ClockError
 uses alloc, io, mem:
     if delay.seconds < 0i64 || delay.nanoseconds < 0 || delay.nanoseconds >= 1000000000:
@@ -113,7 +113,7 @@ uses alloc, io, mem:
     return 0
 
 // Write YYYY-MM-DDTHH:MM:SS[.nnnnnnnnn]Z. Return -1 without writing on error.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func format_iso8601(utc: SystemTime, output: inout []u8) -> Int
 uses mem:
     let date = calendar.from_unix(utc.unix_seconds)

@@ -6,14 +6,14 @@ module ir.members
 
 pub func counts(ty: Int) -> Bool
 uses io:
-    return supported() && !host.ilp32() && !host.tsir() && (sym.record(ty) || sym.slice(ty)) &&
+    return supported() && !host.tsir() && (sym.record(ty) || sym.slice(ty)) &&
         !sym.flat_slice(ty) && leaves(ty, 0) > 0 && sym.island_fields(ty) == 0 &&
         gen.destructor(ty) == 0 && sensitive.payload(ty) == 0
 
 // The same for a value whose own destructor ends its storage. Such a value has one owner.
 pub func ends_parts(ty: Int) -> Bool
 uses io:
-    return supported() && !host.ilp32() && !host.tsir() && sym.record(ty) &&
+    return supported() && !host.tsir() && sym.record(ty) &&
         gen.destructor(ty) != 0 && !sym.affine_editor(ty) && !sym.overlay(ty - 32) &&
         sym.island_fields(ty) == 0
 
@@ -276,9 +276,6 @@ uses io:
         return 0
     // The end of the function wipes what declassify has made, so the name takes no share or copy.
     if !home && ir.op(last) != ir.RECORD && sensitive.borrowed(id):
-        return 0
-    // The caller would borrow what this name keeps, and it ends with the function.
-    if !home && lends_new(sym.current()) && views.borrowed_input():
         return 0
     if !home:
         if sym.record(ty):

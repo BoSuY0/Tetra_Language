@@ -285,7 +285,7 @@ uses io:
         return no_pipe(0)
     unsafe:
         let addresses = wire.write_ptr(launch, 0, 8) as *mut i32
-        let status = linux.syscall2(293u64, addresses as u64, linux.O_CLOEXEC as u64)
+        let status = linux.syscall2(293u64, addresses as usize as u64, linux.O_CLOEXEC as u64)
         if status < 0i64:
             return no_pipe(status as Int)
         let source = shift_fd(addresses.read())
@@ -337,10 +337,10 @@ uses io:
         for i in 0..<4:
             words.offset(i as isize).write(0i64)
         // rt_sigaction(SIGPIPE, SIG_DFL), then rt_sigprocmask(SIG_SETMASK, none).
-        let action = linux.syscall4(13u64, 13u64, scratch as u64, 0u64, 8u64)
+        let action = linux.syscall4(13u64, 13u64, scratch as usize as u64, 0u64, 8u64)
         if action != 0i64:
             return action as Int
-        return linux.syscall4(14u64, 2u64, scratch as u64, 0u64, 8u64) as Int
+        return linux.syscall4(14u64, 2u64, scratch as usize as u64, 0u64, 8u64) as Int
 
 func exec_child(
     launch: inout wire.Buffer,
@@ -374,7 +374,8 @@ uses io:
             if status >= 0:
                 status = default_signals(scratch)
             if status >= 0:
-                status = linux.syscall3(59u64, exe as u64, argv as u64, envp as u64) as Int
+                status = linux.syscall3(59u64, exe as usize as u64, argv as usize as u64,
+                    envp as usize as u64) as Int
         let payload = wire.write_ptr(launch, 0, 4) as *mut i32
         payload.write(status)
         let bytes = payload as *const u8
@@ -389,7 +390,7 @@ uses io:
     unsafe:
         // waitid(P_PIDFD, fd, siginfo, WEXITED, NULL).
         let data = wire.write_ptr(info, 0, 128) as *mut i32
-        let address = data as u64
+        let address = data as usize as u64
         var result = linux.syscall5(247u64, 3u64, identity as u64, address, 4u64, 0u64)
         while result == -linux.EINTR as i64:
             result = linux.syscall5(247u64, 3u64, identity as u64, address, 4u64, 0u64)
@@ -409,7 +410,7 @@ func fork_with_identity(launch: inout wire.Buffer) -> Int
 uses io:
     unsafe:
         // CLONE_PIDFD | SIGCHLD with the existing stack and a private address space.
-        let identity = wire.write_ptr(launch, 8, 4) as u64
+        let identity = wire.write_ptr(launch, 8, 4) as usize as u64
         return linux.syscall5(56u64, 0x1011u64, 0u64, identity, 0u64, 0u64) as Int
 
 func report_error(launch: inout wire.Buffer, pipe: Pipe) -> Int

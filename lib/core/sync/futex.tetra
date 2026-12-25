@@ -53,12 +53,12 @@ uses link:
 pub func wait(word: *mut i32, value: Int) -> Int
 uses io:
     unsafe:
-        return syscall.wait(word as u64, value)
+        return syscall.wait(word as usize as u64, value)
 
 pub func wake(word: *mut i32, count: Int) -> Int
 uses io:
     unsafe:
-        return syscall.wake(word as u64, count)
+        return syscall.wake(word as usize as u64, count)
 
 func waiters(word: *mut i32) -> *mut i32:
     unsafe:

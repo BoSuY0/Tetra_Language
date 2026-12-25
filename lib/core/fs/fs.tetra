@@ -48,7 +48,7 @@ pub struct Mapping:
     pub len: Int
     pub status: Int
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub extension File:
     func read(self: inout File, output: inout []u8, start: Int, count: Int) -> i64
     uses io, mem:
@@ -60,13 +60,13 @@ pub extension File:
     uses io:
         return seek(self, offset, whence)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 impl File: io.Reader
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 impl File: io.Writer
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 impl File: io.Seeker
 
 const O_NONBLOCK: Int = 0x800
@@ -127,7 +127,7 @@ uses alloc, mem:
             j = j + 1
     return path
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func open_at(directory: i64, path: borrow []u8, flags: i32, mode: u32) -> File
 uses io, mem:
     if !valid_c_path(path):
@@ -140,23 +140,23 @@ uses io, mem:
             descriptor = linux.openat(directory, address, options, mode)
         return File(descriptor: descriptor)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func open_options(path: borrow []u8, flags: i32, mode: u32) -> File
 uses io, mem:
     return open_at(linux.AT_FDCWD as i64, path, flags, mode)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func open(path: borrow []u8) -> File
 uses io, mem:
     return open_options(path, linux.O_RDONLY, 0u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func create(path: borrow []u8) -> File
 uses io, mem:
     let flags = linux.O_WRONLY | linux.O_CREAT | linux.O_TRUNC
     return open_options(path, flags, 0x1b6u32)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close(file: inout File) -> i64
 uses io:
     let descriptor = file.descriptor
@@ -166,22 +166,22 @@ uses io:
     // Linux releases the descriptor even if close reports EINTR. Do not retry.
     return linux.close(descriptor)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read(file: borrow File, output: inout []u8, start: Int, count: Int) -> i64
 uses io, mem:
     return io.read(file.descriptor, output, start, count)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write(file: borrow File, input: borrow []u8, start: Int, count: Int) -> i64
 uses io, mem:
     return io.write(file.descriptor, input, start, count)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func seek(file: borrow File, offset: i64, whence: Int) -> i64
 uses io:
     return linux.lseek(file.descriptor, offset, whence)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func sync_all(file: borrow File) -> i64
 uses io:
     var status = linux.fsync(file.descriptor)
@@ -189,13 +189,13 @@ uses io:
         status = linux.fsync(file.descriptor)
     return status
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write_all(file: borrow File, input: borrow []u8) -> i64
 uses io, mem:
     return io.write_all(file.descriptor, input, 0, input.len)
 
 // Read to EOF. Leave one extra byte in output to detect streams above its limit.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read_all(file: borrow File, output: inout []u8) -> i64
 uses io, mem:
     if output.len == 0:
@@ -211,7 +211,7 @@ uses io, mem:
     // The extra byte distinguishes a full buffer from a truncated stream.
     return -27i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read_file(path: borrow []u8, output: inout []u8) -> i64
 uses io, mem:
     var file = open(path)
@@ -224,7 +224,7 @@ uses io, mem:
     return total
 
 // Read a bounded file as UTF-8. Status is the byte count or a negative errno.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read_to_string(path: borrow []u8, limit: Int) -> TextFile
 uses alloc, io, mem:
     if limit < 0 || limit == 2147483647:
@@ -239,7 +239,7 @@ uses alloc, io, mem:
         return TextFile(status: -84i64, text: text)
     return TextFile(status: size, text: text)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func write_file(path: borrow []u8, input: borrow []u8) -> i64
 uses io, mem:
     var file = create(path)
@@ -251,7 +251,7 @@ uses io, mem:
         return closed
     return total
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func copy_contents(source: borrow File, target: borrow File, bytes: inout []u8) -> i64
 uses io, mem:
     var truncated = linux.syscall2(77u64, target.descriptor as u64, 0u64)
@@ -274,7 +274,7 @@ uses io, mem:
         total = total + written
     return -linux.EIO as i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func copy_buffered(source: borrow File, target: borrow File) -> i64
 uses alloc, io, mem:
     var block = core.make_u8(COPY_BLOCK_BYTES)
@@ -282,7 +282,7 @@ uses alloc, io, mem:
 
 // Copy a regular file and return the byte count. Refuse a symlink destination
 // and same-inode copies. If I/O fails after truncation, the destination may be partial.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func copy(source: borrow []u8, destination: borrow []u8) -> i64
 uses alloc, io, mem:
     var from = open_options(source, linux.O_RDONLY | O_NONBLOCK, 0u32)
@@ -317,37 +317,38 @@ uses alloc, io, mem:
     return total
 
 // Check whether the named file exists without opening it. Follow symbolic links.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func exists(path: borrow []u8) -> Bool
 uses io, mem:
     if !valid_c_path(path):
         return false
     unsafe:
-        return linux.syscall3(269u64, linux.AT_FDCWD as u64, path.ptr as u64, 0u64) == 0i64
+        return linux.syscall3(269u64, linux.AT_FDCWD as u64, path.ptr as usize as u64, 0u64) == 0i64
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func remove_file(path: borrow []u8) -> i64
 uses io, mem:
     if !valid_c_path(path):
         return -linux.EINVAL as i64
     unsafe:
-        return linux.syscall3(263u64, linux.AT_FDCWD as u64, path.ptr as u64, 0u64)
+        return linux.syscall3(263u64, linux.AT_FDCWD as u64, path.ptr as usize as u64, 0u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func rename(old_path: borrow []u8, new_path: borrow []u8) -> i64
 uses io, mem:
     if !valid_c_path(old_path) || !valid_c_path(new_path):
         return -linux.EINVAL as i64
     unsafe:
         let at_cwd = linux.AT_FDCWD as u64
-        return linux.syscall4(264u64, at_cwd, old_path.ptr as u64, at_cwd, new_path.ptr as u64)
+        return linux.syscall4(264u64, at_cwd, old_path.ptr as usize as u64, at_cwd,
+            new_path.ptr as usize as u64)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func mkdir_prefix(path: *const u8, mode: u32) -> i64
 uses io:
     let cwd = linux.AT_FDCWD as i64
     unsafe:
-        let result = linux.syscall3(258u64, cwd as u64, path as u64, mode as u64)
+        let result = linux.syscall3(258u64, cwd as u64, path as usize as u64, mode as u64)
         if result != -17i64:
             return result
         // O_PATH avoids requiring read permission on a directory that already exists.
@@ -360,7 +361,7 @@ uses io:
         return linux.close(fd)
 
 // Create missing directories. The caller's terminated path is unchanged on return.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func create_dir_all(path: inout []u8, mode: u32) -> i64
 uses io, mem:
     if !valid_c_path(path):
@@ -387,7 +388,7 @@ func empty_mapping(status: Int) -> Mapping:
 
 // Map a private read-only window. The file must not be truncated while it is mapped.
 // Closing the file does not invalidate a mapping. Close each nonempty mapping once.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func map_read_only(file: borrow File, offset: i64, length: Int) -> Mapping
 uses alloc, io, mem:
     if offset < 0i64 || length < 0:
@@ -418,7 +419,7 @@ uses alloc, io, mem:
         return empty_mapping(address as Int)
     unsafe:
         return Mapping(
-            address: address as ptr,
+            address: address as usize as ptr,
             mapped_bytes: mapped_bytes,
             skip: skip,
             len: length,
@@ -440,7 +441,7 @@ pub func mapped_view(mapping: borrow Mapping, start: Int, length: Int) -> wire.V
         let base = mapping.address as *const u8
         return wire.View(data: base.offset((start + mapping.skip) as isize), len: length)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func unmap(mapping: inout Mapping) -> Int
 uses io:
     if mapping.mapped_bytes > 0:
@@ -451,7 +452,7 @@ uses io:
     mapping = empty_mapping(-9)
     return 0
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func mmap_read(file: borrow File, offset: i64, output: inout []u8) -> Int
 uses alloc, io, mem:
     var mapping = map_read_only(file, offset, output.len)
@@ -468,24 +469,24 @@ uses alloc, io, mem:
         return result
     return output.len
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func read_dir(file: File) -> DirCursor:
     return DirCursor(file: file, offset: 0, length: 0)
 
 // A cursor opened by pathname owns its descriptor. Close it with close_dir.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func open_dir(path: borrow []u8) -> DirCursor
 uses io, mem:
     return read_dir(open_options(path, linux.O_RDONLY | linux.O_DIRECTORY, 0u32))
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func close_dir(cursor: inout DirCursor) -> i64
 uses io:
     cursor.offset = 0
     cursor.length = 0
     return close(cursor.file)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func refill(cursor: inout DirCursor, buffer: inout []u8) -> Int
 uses io, mem:
     unsafe:
@@ -498,7 +499,7 @@ uses io, mem:
         cursor.length = count as Int
         return cursor.length
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func next_entry(cursor: inout DirCursor, buffer: inout []u8) -> DirEntry
 uses io, mem:
     if cursor.offset < 0 || cursor.length > buffer.len:
@@ -530,7 +531,7 @@ uses io, mem:
             return DirEntry(status: 1, start: start, length: length, kind: buffer[offset + 18])
     return DirEntry(status: -5, start: 0, length: 0, kind: 0)
 
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 pub func metadata(file: borrow File) -> Metadata
 uses alloc, io, mem:
     let name = "\x00"
@@ -539,10 +540,10 @@ uses alloc, io, mem:
         let result = linux.syscall5(
             332u64,
             file.descriptor as u64,
-            name.ptr as u64,
+            name.ptr as usize as u64,
             0x1000u64,
             STAT_FIELDS as u64,
-            stat.ptr as u64
+            stat.ptr as usize as u64
         )
         if result < 0i64:
             return invalid_metadata(result)

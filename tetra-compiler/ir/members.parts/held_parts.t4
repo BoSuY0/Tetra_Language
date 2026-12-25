@@ -249,7 +249,7 @@ func bare(ty: Int) -> Bool:
 
 pub func counting() -> Bool
 uses io:
-    return supported() && !host.ilp32() && !host.tsir()
+    return supported() && !host.tsir()
 
 // Nobody owns the bare value on the stack until its next place takes it.
 func give() -> Int
@@ -648,8 +648,11 @@ uses io:
 // The same for one part of the value that moves.
 pub func keeps_payload(id: Int, ty: Int) -> Bool
 uses io:
-    if !counting() || !counts(ty) || gen.destroys(ty):
+    if !counting() || !bare(ty) && !counts(ty) || gen.destroys(ty):
         return false
+    // Another name of the part can read it after the move.
+    if lends_later(id):
+        return true
     for slot in id - 65536 + 1..<sym.depth() + 1:
         if payload_of(65536 + slot, id) && used_later(65536 + slot):
             return true

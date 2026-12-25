@@ -645,7 +645,8 @@ uses io:
         mark_set(set_at(0), USED)
     if detail == ir.GIVEN || ir.keeping(i) && detail != ir.KEEP_LIST &&
        ir.op(i + 1) != ir.SETFIELD && ir.op(i + 1) != ir.POP &&
-       (detail == ir.KEEP_TEXT || ir.aux(i + 1) == 0 || ir.op(i + 1) == ir.CALL):
+       (detail == ir.KEEP_TEXT || ir.aux(i + 1) == 0 || ir.op(i + 1) == ir.CALL ||
+       ir.op(i + 1) == ir.RET):
         make_object(i, 1, true)
         if detail == ir.GIVEN:
             mark_set(set_at(0), USED)

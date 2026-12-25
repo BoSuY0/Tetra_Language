@@ -1102,6 +1102,8 @@ uses io:
     patterns.subject(source, stop)
     patterns.owned_by(parent + owner)
     patterns.part_of(source, stop)
+    // The loans tell who owns the payload. Values of the else block must not say more about it.
+    views.restore(0)
     views.set_loans(subject_loans)
     patterns.optional(ty - 32, slot, name)
     views.payload(sym.depth() - 1, parent)
@@ -1972,6 +1974,7 @@ uses io:
     var id = ir.next_function()
     while id != 0:
         manifest.activate(sym.owner(id))
+        members.lends(id)
         sym.enter(id)
         leases.enter(id)
         views.enter(id)

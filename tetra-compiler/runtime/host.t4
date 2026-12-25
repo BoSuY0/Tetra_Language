@@ -478,8 +478,8 @@ pub func workers() -> Int:
     return n - 1
 
 pub func deterministic_clock() -> Bool:
-    // The ILP32 time ABI is logical, except when waiting on another process.
-    return logical_clock != 0 || ilp32() && !kernel() && !realtime_io
+    // Without a reactor the ILP32 time is logical, except when waiting on another process.
+    return logical_clock != 0 || ilp32() && !kernel() && !realtime_io && !linux_reactor()
 
 pub func external_clock() -> Bool:
     realtime_io = true
@@ -499,11 +499,12 @@ pub func actor_slots() -> Int:
 pub func parallel_actors() -> Bool:
     if worker_limit != 0:
         return worker_limit > 1 && target_id() == 1 && logical_clock == 0
-    return linux_reactor() && !legacy() && actor_slots() > 1
+    return target_id() == 1 && linux_reactor() && !legacy() && actor_slots() > 1
 
 pub func linux_reactor() -> Bool:
-    return target_id() == 1 && logical_clock == 0 && representation == 0 &&
-        !has_provider() && !system_link() && !sandboxed()
+    return (target_id() == 1 || i386() && !kernel() && !object() && !relocatable()) &&
+        logical_clock == 0 && representation == 0 && !has_provider() && !system_link() &&
+        !sandboxed()
 
 // A structured unit uses the same process ABI as its direct build. Foreign
 // hosts and the sandbox own their signal dispositions and failure protocol.
@@ -2527,7 +2528,8 @@ uses io:
         return fail("worker count exceeds the actor limit")
     if worker_limit > 1 && logical_clock != 0:
         return fail("parallel actors require a monotonic clock")
-    if clock_offset != 0i64 && (command != 1 || !linux_reactor() || kernel() || mesh()):
+    let placed = target_id() == 1 && linux_reactor() && !kernel() && !mesh()
+    if clock_offset != 0i64 && (command != 1 || !placed):
         return fail("clock offset requires a standalone Linux x64 reactor build")
     if materializing() && (roots != 0 || representation != 0):
         return fail("materialize requires one signed Todex and a target")

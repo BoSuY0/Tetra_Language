@@ -98,7 +98,7 @@ pub func encode_memory(text: wire.View) -> Bool:
     if rex != 0x40:
         bin.byte0(rex)
     if locked:
-        bin.byte0(0x0f)
+        bin.byte0(0xf)
     bin.pair(opcode, ((reg & 7) << 3) | (base & 7))
     return true
 
@@ -118,7 +118,7 @@ func decode_memory(code: wire.View) -> Bool:
         rex = first & 15
         at += 1
     if locked:
-        if wire.view_byte(code, at) != 0x0f:
+        if wire.view_byte(code, at) != 0xf:
             return false
         at += 1
     if at + 2 != code.len:
@@ -266,7 +266,8 @@ func prefix(op: wire.View) -> Bool:
         files.equal(op, "bnd") || has(op, "rex")
 
 func instruction(t: Int, line: wire.View, options: Int, allowed: Int,
-                 marks: inout wire.Buffer, size: Int) -> Int
+                 marks: inout wire.Buffer,
+                 size: Int) -> Int
 uses io:
     var start = skip(line, 0)
     var stop = end(line, start)
@@ -290,8 +291,9 @@ uses io:
         if host.thunk() && has(op, "ret"):
             return lex.error(t, "kernel code contains a plain return in a return-thunk build")
         return operands(t, op, args, options, allowed)
-    if files.equal(op, "syscall"):
-        if host.i386() || options & regs.C_ABI == 0 ||
+    let gate = host.i386() && files.equal(op, "int") && files.equal(args, "0x80")
+    if gate || files.equal(op, "syscall"):
+        if host.i386() && !gate || options & regs.C_ABI == 0 ||
            options & (regs.NOMEM | regs.PRESERVE) != 0:
             return lex.error(t, "syscall requires clobber_abi(\"C\") and memory and flags")
         sym.require(t, 1)
@@ -310,7 +312,8 @@ uses io:
     return operands(t, op, args, options, allowed)
 
 func decode(t: Int, line: wire.View, code: wire.View, offset: Int, options: Int,
-            allowed: Int, marks: inout wire.Buffer) -> Int
+            allowed: Int,
+            marks: inout wire.Buffer) -> Int
 uses io:
     let start = skip(line, 0)
     let stop = end(line, start)
@@ -348,12 +351,20 @@ uses io:
     var marks = wire.allocate(code.len + 1)
     defer:
         wire.close(marks)
-    if wire.view_byte(code, 0) == 0x0f:
+    if wire.view_byte(code, 0) == 0xf:
         let next = wire.view_byte(code, 1)
         if code.len == 2 && next == 0xa2:
             return instruction(t, wire.text_view("cpuid"), options, allowed, marks, code.len)
-        if code.len == 3 && next == 0x01 && wire.view_byte(code, 2) == 0xd0:
+        if code.len == 3 && next == 0x1 && wire.view_byte(code, 2) == 0xd0:
             return instruction(t, wire.text_view("xgetbv"), options, allowed, marks, code.len)
+    if host.i386() && code.len == 2 && wire.view_byte(code, 0) == 0xcd &&
+       wire.view_byte(code, 1) == 0x80:
+        return instruction(t, wire.text_view("int 0x80"), options, allowed, marks, code.len)
+    if host.i386() && code.len == 4 && wire.view_byte(code, 0) == 0xf0 &&
+       wire.view_byte(code, 1) == 0xf && wire.view_byte(code, 2) == 0xc7 &&
+       wire.view_byte(code, 3) == 0xe:
+        let line = wire.text_view("lock cmpxchg8b [esi]")
+        return instruction(t, line, options, allowed, marks, code.len)
     let start = bin.pos()
     if decode_memory(code):
         let result = instruction(t, bin.tail(start), options, allowed, marks, code.len)

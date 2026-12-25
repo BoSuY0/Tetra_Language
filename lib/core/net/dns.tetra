@@ -43,7 +43,7 @@ uses io:
     if host.len < 1 || host.len > 253:
         return INVALID
     unsafe:
-        let id = wire.write_ptr(data, 0, 2) as u64
+        let id = wire.write_ptr(data, 0, 2) as usize as u64
         if linux.syscall3(318u64, id, 2u64, 1u64) != 2i64:
             return -linux.EIO
     wire.put_u16be(data, 2, 256u16)

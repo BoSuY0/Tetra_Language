@@ -107,6 +107,7 @@ operation that may fail by definition, so every trap is an error of the compiler
   of them, and `--plan` prints it without a run. `cases=N` limits the number of programs.
 - `kinds=slice.text,bytes` chooses the owned values; the names stand in
   [kinds.txt](../../testdata/selfhost/shapes/kinds.txt). `-O0`, `-O2` and `-O3` choose levels.
+- `target=linux-x86` builds 32-bit programs. It takes any target whose programs run here.
 - `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
   helps after a change of the pieces.
 - A normal heap does not notice every second release. If the compiler accepts the hidden option

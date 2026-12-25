@@ -76,8 +76,8 @@ uses io:
         time.write(2i64)
         let micros = time.offset(1isize)
         micros.write(0i64)
-        return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as u64, 16u64) == 0i64 &&
-            linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as u64, 16u64) == 0i64
+        return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as usize as u64, 16u64) == 0i64 &&
+            linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as usize as u64, 16u64) == 0i64
 
 func transfer(
     ctx: borrow tls.Context,

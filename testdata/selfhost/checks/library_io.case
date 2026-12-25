@@ -1,0 +1,6 @@
+# Files, locks, times, sockets and programs through the standard library on both hosted widths.
+= the library agrees with the kernel about every structure
+% TARGET linux-x64 linux-x86
+$ tetra build -O2 --target {TARGET} -I @/. -o run @/testdata/selfhost/library_io.t4
+$ run
+%

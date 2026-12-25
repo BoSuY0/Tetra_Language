@@ -13,6 +13,23 @@ import link.image as bin
 import runtime.host as host
 import sema.symbols as sym
 
+// The scheduler starts its helper thread on a stack of its own and learns its number.
+pub func helper() -> Int:
+    ops.take(2)
+    ops.take(1)
+    ops.take(6)
+    ops.move(3, workers.CLONE_FLAGS)
+    bin.pair(0x89, 0xd7)
+    linux.syscall(120)
+    bin.pair(0x85, 0xc0)
+    let parent = ops.branch(0x85)
+    bin.pair(0xff, 0xd6)
+    bin.pair(0x89, 0xc3)
+    linux.syscall(1)
+    bin.pair(0xf, 0xb)
+    ops.bind(parent)
+    return ops.narrow(1)
+
 func arguments(id: Int, count: Int) -> Int
 uses io:
     let frame = workers.frame_size(id, count)

@@ -36,39 +36,19 @@ uses io:
     var ty = sym.typ(id)
     if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
         ty = sym.argtype(ty - 32, 1)
-    return (ty == 3 || counts(ty)) && !gen.destroys(ty) && !sym.view_result(id)
-
-// Whether this function lends a slice that can be its own. The caller gets only the length and
-// the address of a slice, not the block to release, so nobody may end that block.
-func lends_new(id: Int) -> Bool
-uses io:
-    return id > 0 && sym.view_result(id) && renames(id)
-
-// Whether the body returns anything but a path that starts at a parameter.
-func renames(id: Int) -> Bool
-uses io:
-    var t = sym.body(id)
-    if t == 0:
+    if !bare(ty) && !counts(ty) || gen.destroys(ty):
         return false
-    if lex.eq(t - 1, "="):
-        return !names_parameter(id, t)
-    while lex.kind(t) != 0 && lex.col(t) > sym.margin(id):
-        if lex.eq(t, "return") && !names_parameter(id, t + 1):
-            return true
-        t += 1
-    return false
+    // Nobody can put a new list in the place of a borrowed one if its elements have owners.
+    if !sym.slice(sym.typ(id)):
+        return true
+    // An object file has no release of memory and lends every list.
+    return bare(ty) && host.external_files() == 0 && !sym.choose_view(id)
 
-func names_parameter(id: Int, first: Int) -> Bool
+// A function value calls a function that lends a window. Its caller expects a share.
+pub func share_view(ty: Int) -> Int
 uses io:
-    var found = false
-    for i in 0..<sym.size(id):
-        found = found || lex.same(first, sym.argname(id, i))
-    var t = first + 1
-    while lex.kind(t) != 0 && lex.line(t) == lex.line(first) && !lex.eq(t, "}"):
-        if lex.eq(t, "(") && !lex.eq(t - 1, "borrow"):
-            return false
-        t += 1
-    return found
+    needed = true
+    return take_share(ty)
 
 // The caller owns the result of such a call. An island owns what it has made itself.
 pub func take_result(ty: Int) -> Int
@@ -79,8 +59,8 @@ uses io:
         ir.emit(ir.LOCAL, cell, 0)
         return ty
     if bare(ty):
-        // A borrowed result still needs to know its parameter.
-        if !sym.borrowed_result(sym.current()):
+        // A borrowed result still needs to know its parameter, and a list its lender.
+        if ty == 3 && !sym.borrowed_result(sym.current()):
             views.extract(ty)
         give()
     return ty

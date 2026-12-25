@@ -633,7 +633,7 @@ step 5
         {block 2}
 
 step 10 j=count
-    for {j} in 0..<{2|3|9}:
+    for {j} in 0..<{2|3|5}:
         {block 4 +j}
 
 step 4 l=name

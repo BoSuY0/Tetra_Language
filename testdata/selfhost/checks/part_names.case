@@ -80,6 +80,13 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( narrow
+% LEVEL O0 O2
+$ tetra build -{LEVEL} --target linux-x86 -I @/. -o narrow main.t4
+$ narrow
+"
+%
+)
 ( refuse TEXT
 $ tetra run -O0 main.t4
 ? 1
@@ -2251,6 +2258,222 @@ $ tetra run -O0 main.t4
 +     return n - want(i) * 3
 ~ main.t4|func main() -> Int\nuses alloc|func main() -> Int\nuses actors, alloc
 . run
+= a borrowed list that can be new gives its caller a share
+. common
++
++ struct Rec:
++     bytes: []u8
++     names: []String
++
++ func small(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[0] = i as u8
++     return v
++
++ // Every second result is a new list.
++ func renewed(x: borrow []u8, i: Int) -> borrow []u8
++ uses alloc, mem:
++     var y = x
++     if i & 1 == 1:
++         y = small(i)
++     return y
++
++ func field(x: borrow Rec, i: Int) -> borrow []u8
++ uses alloc, mem:
++     var y = x
++     if i & 1 == 1:
++         y.bytes = small(i)
++     return y.bytes
++
++ // These return only a part of an argument, so their result has no owner.
++ func inner(x: borrow []u8, i: Int) -> borrow []u8:
++     let y = x.window(1, 9)
++     if i & 2 == 2:
++         return x.window(1, 3)
++     return y.prefix(3)
++
++ func names(x: borrow Rec, i: Int) -> borrow []String:
++     if i & 1 == 1:
++         return x.names.window(0, 2)
++     return x.names
++
++ func through(x: borrow []u8, i: Int, f: fn(borrow []u8, Int) -> borrow []u8 uses alloc, mem) -> Int
++ uses alloc, mem:
++     return f(x, i).len
++
++ func listed(x: borrow Rec, i: Int, f: fn(borrow Rec, Int) -> borrow []String uses alloc, mem) -> Int
++ uses alloc, mem:
++     return f(x, i)[1].len
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let base = small(7)
++     let words: []String = [text(i), "two"]
++     let r = Rec(bytes: small(9), names: words)
++     var a = renewed(base, i)
++     let b = field(r, i)
++     if a.len + b.len + inner(a, i).len != 83 || base[0] != 7 || r.bytes[0] != 9:
++         return 1
++     if i & 1 == 1 && (a[0] as Int != i & 255 || b[0] as Int != i & 255):
++         return 2
++     a = renewed(base, i + 1)
++     let f = renewed
++     let g = inner
++     let c = f(base, i)
++     let d = g(base, i)
++     if c.len + d.len + a.len != 83 || inner(renewed(base, i), i).len != 3:
++         return 3
++     let k = a.len
++     let h = fn(xs: borrow []u8, i: Int) -> borrow []u8:
++         return xs.prefix(2 + k - k)
++     if h(base, i).len != 2:
++         return 5
++     if through(base, i, renewed) + through(base, i, inner) + listed(r, i, names) != 46:
++         return 4
++     return names(r, i)[0].len - text(i).len
+. run
+. narrow
+= such a list lives as long as its names
+: main.t4
++ struct Rec:
++     bytes: []u8
++     n: Int
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[0] = i as u8
++     return v
++
++ func renewed(x: borrow []u8, i: Int) -> borrow []u8
++ uses alloc, mem:
++     var y = x
++     if i & 1 == 1:
++         y = bytes(i)
++     return y
++
++ func field(x: borrow Rec, i: Int) -> borrow []u8
++ uses alloc, mem:
++     var y = x
++     if i & 1 == 1:
++         y.bytes = bytes(i)
++     return y.bytes
++
++
++ func churn(i: Int) -> Int
++ uses alloc, mem:
++     var s = 0
++     for k in 0..<3:
++         let z = core.make_u8(40)
++         s += z[0] as Int + z.len
++     return s - 120
++
++ func outer(x: borrow []u8, i: Int) -> borrow []u8
++ uses alloc, mem:
++     var b = x
++     if i & 1 == 1:
++         let a = renewed(x, i)
++         b = a
++     return b
++
++ func other(x: borrow []u8, i: Int) -> borrow []u8
++ uses alloc, mem:
++     let a = renewed(x, i)
++     let w = a
++     return w
++
++ struct Keep:
++     bytes: []u8
++
++ func store(k: inout Keep, x: borrow []u8, i: Int) -> Int
++ uses alloc, mem:
++     let a = renewed(x, i)
++     k.bytes = a.copy()
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     let base = bytes(0)
++     var k = Keep(bytes: bytes(3))
++     var last = renewed(base, 0)
++     var old = renewed(base, 0)
++     for i in 0..<30000:
++         let want = (i & 1) * (i & 255)
++         var b = renewed(base, 0)
++         if i & 3 != 0:
++             let a = renewed(base, i)
++             b = a
++         churn(i)
++         if b[0] as Int != want:
++             return 1
++         let c = outer(base, i)
++         let d = other(base, i)
++         churn(i)
++         if c[0] as Int != want || d[0] as Int != want:
++             return 2
++         old = last
++         last = renewed(old, i)
++         churn(i)
++         if i & 1 == 1 && last[0] as Int != want || old.len != 40:
++             return 3
++         store(k, base, i)
++         churn(i)
++         if k.bytes[0] as Int != want:
++             return 4
++         let r = Rec(bytes: renewed(base, i), n: 1)
++         let q = r.bytes
++         churn(i)
++         if q[0] as Int != want:
++             return 5
++         var n = 0
++         for v in renewed(base, i):
++             n += v as Int
++             churn(i)
++         if n != want:
++             return 6
++     return base[0] as Int
+. run
+. narrow
+= a dynamic method lends a window
+: main.t4
++ protocol Source:
++     func part(self: Self, x: borrow []u8, i: Int) -> borrow []u8
++
++ struct Window:
++     n: Int
++
++ struct Fresh:
++     n: Int
++
++ extension Window:
++     func part(self: Window, x: borrow []u8, i: Int) -> borrow []u8:
++         return x.window(1, 3)
++
++ extension Fresh:
++     func part(self: Fresh, x: borrow []u8, i: Int) -> borrow []u8:
++         return x
++
++ impl Window: Source
++ impl Fresh: Source
++
++ var backing: [2]i32
++
++ func lengths(x: borrow []u8, i: Int, a: dyn Source, b: dyn Source) -> Int:
++     let c = a.part(x, i)
++     return c.len + b.part(x, i).len
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     unsafe:
++         let w = backing.ptr as *mut Window
++         let f = backing.ptr as *mut Fresh
++         for i in 0..<300000:
++             if lengths(v, i, w as dyn Source, f as dyn Source) != 43:
++                 return 1
++     return 0
+. run
 = many returns of a large record share one buffer
 : main.t4
 + struct Row:
@@ -2380,3 +2603,157 @@ $ tetra run -O0 main.t4
 $ tetra build -{LEVEL} -o run main.t4
 $ /usr/bin/prlimit --stack=65536 run
 %
+= a part that a callee consumes stays with its other name
+. common
++
++ struct Lists:
++     first: []u8
++     all: [][]u8
++
++ func lists(i: Int) -> Lists
++ uses alloc, mem:
++     var all = core.collection_new<[]u8>(2)
++     all[0] = bytes(i)
++     all[1] = bytes(i + 1)
++     return Lists(first: bytes(i), all: all)
++
++ func back(v: consume []u8) -> []u8:
++     return v
++
++ func gone(v: consume []u8) -> Int:
++     return v[0] as Int
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let whole = lists(i)
++     let part = whole.first
++     var n = gone(back(whole.first)) - want(i)
++     let next = bytes(i + 1)
++     stir()
++     n += (part[0] as Int) - want(i) + part.len - 30
++     return n + (next[0] as Int) - want(i + 1)
+. run
+. narrow
+= a list or a record that a callee consumes stays with its other name
+. common
++
++ struct Row:
++     tag: Int
++     value: []u8?
++
++ struct Rows:
++     row: Row
++     lists: [][]u8
++     more: []Row
++
++ func list(i: Int) -> [][]u8
++ uses alloc, mem:
++     var all = core.collection_new<[]u8>(2)
++     all[0] = bytes(i)
++     all[1] = bytes(i + 1)
++     return all
++
++ func rows(i: Int) -> Rows
++ uses alloc, mem:
++     var more = core.collection_new<Row>(1)
++     more[0] = Row(tag: i, value: bytes(i))
++     return Rows(row: Row(tag: i, value: bytes(i)), lists: list(i), more: more)
++
++ func mark(r: borrow Row) -> Int:
++     if let v = r.value:
++         return v[0] as Int
++     return 0
++
++ func seen(r: consume Row) -> Int
++ uses alloc, mem:
++     return mark(r)
++
++ func back(v: consume [][]u8) -> [][]u8
++ uses alloc, mem:
++     return v
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let whole = rows(i)
++     let row = whole.row
++     var n = seen(whole.row) - want(i)
++     let next = bytes(i + 1)
++     stir()
++     n += mark(row) - want(i) + (next[0] as Int) - want(i + 1)
++     let other = rows(i)
++     let lists = other.lists
++     var taken = back(other.lists)
++     taken = list(i + 2)
++     stir()
++     return n + (lists[1][0] as Int) - want(i + 1) + (taken[0][0] as Int) - want(i + 2)
+. run
+. narrow
+= guard let keeps the owner of its payload whatever its else block does
+. common
++
++ func maybe(i: Int) -> String?
++ uses alloc, mem:
++     if i & 4 == 4:
++         return none
++     return text(i)
++
++ func opened(i: Int) -> String
++ uses alloc, mem:
++     guard let first = maybe(i) else:
++         return "none"
++     let second = first
++     stir()
++     eat(second)
++     return "some"
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return opened(i).len - 4
+. refuse cannot consume 'second': its storage belongs to another owner
+~ main.t4|eat(second)|look(second)
+. run
+. narrow
+= guard let on a part of a parameter leaves the part with its owner
+. common
++
++ struct Held:
++     list: []u8?
++     name: String?
++
++ func taken(b: borrow Held) -> []u8
++ uses alloc, mem:
++     guard let v = b.list else:
++         return bytes(0)
++     return v
++
++ func eaten(b: borrow Held) -> Int
++ uses alloc, mem:
++     guard let v = b.name else:
++         return 0
++     return eat(v)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let b = Held(list: bytes(i), name: text(i))
++     var n = (taken(b)[0] as Int) + eaten(b) - 2 * want(i)
++     let other = bytes(i + 1)
++     stir()
++     if let v = b.list:
++         n += (v[0] as Int) - want(i)
++     if let name = b.name:
++         n += look(name) - want(i)
++     return n + (other[0] as Int) - want(i + 1)
+. run
+. narrow
+= a function literal that returns a part of its argument gives it no lasting owner
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let base = bytes(i)
++     let part = fn(x: borrow []u8) -> borrow []u8:
++         return x.prefix(2)
++     let head = part(base)
++     return (head[0] as Int) + part(base).len - want(i) - 2
+. run
+. narrow
