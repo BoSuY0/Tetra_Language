@@ -3,6 +3,7 @@
 module codegen.float
 
 import frontend.lexer as lex
+import ir.code as ir
 import link.image as bin
 import sema.symbols as sym
 
@@ -11,7 +12,8 @@ func prefix(ty: Int) -> Int:
         return bin.byte0(0xf3)
     return bin.byte0(0xf2)
 
-func load(ty: Int, reg: Int) -> Int:
+// XMM0 takes its bits from RAX, and XMM1 from RCX.
+pub func load(ty: Int, reg: Int) -> Int:
     bin.byte0(0x66)
     if ty == sym.F64:
         bin.byte0(0x48)
@@ -24,16 +26,114 @@ func finish(ty: Int) -> Int:
     bin.triple(0xf, 0x7e, 0xc0)
     return bin.byte0(0x50)
 
-pub func negate(ty: Int) -> Int:
+// Clear the sign bit with BTR or complement it with BTC.
+func sign(ty: Int, bits: Int) -> Int:
     bin.byte0(0x58)
     if ty == sym.F64:
         bin.byte0(0x48)
-    bin.triple(0xf, 0xba, 0xf8)
+    bin.triple(0xf, 0xba, bits)
     if ty == sym.F64:
         bin.byte0(63)
     else:
         bin.byte0(31)
     return bin.byte0(0x50)
+
+pub func negate(ty: Int) -> Int:
+    return sign(ty, 0xf8)
+
+// Load or store the value on top of the stack without its address in a register.
+func top(ty: Int, op: Int, reg: Int) -> Int:
+    prefix(ty)
+    bin.triple(0xf, op, 4 + reg * 8)
+    return bin.byte0(0x24)
+
+func unordered(ty: Int, reg: Int) -> Int:
+    if ty == sym.F64:
+        bin.byte0(0x66)
+    return bin.triple(0xf, 0x2e, 0xc0 + reg * 9)
+
+func near(condition: Int) -> Int:
+    bin.pair(condition, 0)
+    return bin.pos()
+
+func land(at: Int) -> Int:
+    return bin.put(at - 1, bin.pos() - at)
+
+// XMM1 = the root of XMM0.
+pub func root(ty: Int) -> Int:
+    prefix(ty)
+    bin.triple(0xf, 0x51, 0xc8)
+    unordered(ty, 1)
+    let number = near(0x7b)
+    // The processor makes a negative NaN from a negative number and quiets a signaling NaN.
+    bin.triple(0xf, 0x28, 0xc8)
+    unordered(ty, 0)
+    let same = near(0x7a)
+    if ty == sym.F64:
+        bin.pair(0x48, 0xb9)
+        bin.word(0)
+        bin.word(0x7ff80000)
+    else:
+        bin.byte0(0xb9)
+        bin.word(0x7fc00000)
+    load(ty, 1)
+    land(same)
+    return land(number)
+
+pub func push_root(ty: Int) -> Int:
+    bin.triple(0xf, 0x28, 0xc1)
+    return finish(ty)
+
+// XMM1 = the largest number below one half, with the sign of the value on top of the stack.
+// Its sum with a tie rounds to the next integer, and no smaller fraction reaches it.
+func half(ty: Int) -> Int:
+    if ty == sym.F64:
+        bin.triple(0x48, 0x8b, 4)
+        bin.byte0(0x24)
+        bin.triple(0x48, 0xc1, 0xe8)
+        bin.byte0(63)
+        bin.triple(0x48, 0xc1, 0xe0)
+        bin.byte0(63)
+        bin.pair(0x48, 0xb9)
+        bin.word(-1)
+        bin.word(0x3fdfffff)
+        bin.byte0(0x48)
+    else:
+        bin.triple(0x8b, 4, 0x24)
+        bin.byte0(0x25)
+        bin.word(-2147483648)
+        bin.byte0(0xb9)
+        bin.word(0x3effffff)
+    bin.pair(0x9, 0xc1)
+    return load(ty, 1)
+
+pub func unary(operation: Int, ty: Int) -> Int:
+    if operation == ir.MAGNITUDE:
+        return sign(ty, 0xf0)
+    if operation == ir.ROOT:
+        bin.byte0(0x58)
+        load(ty, 0)
+        root(ty)
+        return push_root(ty)
+    top(ty, 0x10, 0)
+    unordered(ty, 0)
+    let same = near(0x7a)
+    var mode = 0xb
+    if operation == ir.FLOOR:
+        mode = 9
+    else if operation == ir.CEILING:
+        mode = 0xa
+    else if operation == ir.ROUND:
+        half(ty)
+        prefix(ty)
+        bin.triple(0xf, 0x58, 0xc1)
+    bin.triple(0x66, 0xf, 0x3a)
+    if ty == sym.F64:
+        bin.triple(0xb, 0xc0, mode)
+    else:
+        bin.triple(0xa, 0xc0, mode)
+    top(ty, 0x11, 0)
+    return land(same)
 
 func compare(t: Int, ty: Int) -> Int:
     if ty == sym.F64:
@@ -63,6 +163,15 @@ pub func binary(t: Int, ty: Int) -> Int:
     bin.pair(0x59, 0x58)
     load(ty, 0)
     load(ty, 1)
+    return combine(t, ty)
+
+// The right operand is in XMM1, and only the left one is on the stack.
+pub func binary_right(t: Int, ty: Int) -> Int:
+    bin.byte0(0x58)
+    load(ty, 0)
+    return combine(t, ty)
+
+func combine(t: Int, ty: Int) -> Int:
     if lex.precedence(t) <= 4:
         return compare(t, ty)
     prefix(ty)

@@ -864,7 +864,7 @@ uses io:
         if kind & PLACE != 0:
             return push(OBJECT | VIEW, s, UNKNOWN)
         return push(ALIEN, 0, UNKNOWN)
-    if op == ir.LENGTH || op == ir.TAG || op == ir.NEG || op == ir.NOT ||
+    if op == ir.LENGTH || op == ir.TAG || op == ir.NEG || op == ir.NOT || op == ir.REAL ||
        op == ir.COMPLEMENT || op == ir.SWAP || op == ir.COUNT_BITS || op == ir.ALIGN_WORD ||
        ir.output(op):
         return scalar_step(1)

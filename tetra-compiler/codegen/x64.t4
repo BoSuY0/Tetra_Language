@@ -626,7 +626,7 @@ uses io:
     if tag == 0:
         return 0
     if host.no_sse():
-        let math = tag == ir.CAST || tag == ir.NEG || tag == ir.BINARY
+        let math = tag == ir.CAST || tag == ir.NEG || tag == ir.BINARY || tag == ir.REAL
         if tag == ir.CAST && sym.floating(a) || math && sym.floating(b):
             return host.fail("floating-point operations conflict with --no-sse")
     if tag == ir.RUN_TEST:
@@ -982,6 +982,8 @@ uses io:
         bin.byte0(a - 1)
         bin.triple(0x48, 0x83, 0xe0)
         return bin.pair(-a, 0x50)
+    if tag == ir.REAL:
+        return floating.unary(a, b)
     if tag == ir.COUNT_BITS:
         return count_bits(a, b)
     if tag == ir.ROTATE:
@@ -1216,6 +1218,31 @@ func leaf_start(id: Int, arity: Int) -> Int:
             return 0
         i += 1
     return 0
+
+// A root takes a local from its home, and the next operation takes the root from its register.
+// Return the next instruction, or the same one without a match.
+func root(pc: Int) -> Int
+uses io:
+    var at = pc
+    if ir.op(pc) == ir.LOCAL:
+        at += 1
+        if at >= ir.pc() || stack.targeted(at):
+            return pc
+    if ir.op(at) != ir.REAL || ir.arg(at) != ir.ROOT || host.no_sse():
+        return pc
+    let ty = ir.aux(at)
+    if at > pc:
+        fast.load(ir.arg(pc))
+    else:
+        bin.byte0(0x58)
+    floating.load(ty, 0)
+    floating.root(ty)
+    at += 1
+    if at < ir.pc() && ir.op(at) == ir.BINARY && ir.aux(at) == ty && !stack.targeted(at):
+        floating.binary_right(ir.arg(at), ty)
+        return at + 1
+    floating.push_root(ty)
+    return at
 
 func inline_leaf(pc: Int, caller: Int) -> Bool
 uses io:
@@ -1517,6 +1544,10 @@ uses io:
                !stack.targeted(i + 1) && ir.aux(i + 1) == sym.size(sym.element(ir.arg(i)) - 32):
                 instruction(ir.ROW, ir.arg(i), ir.arg(i + 1))
                 i += 2
+                continue
+            let rooted = root(i)
+            if rooted > i:
+                i = rooted
                 continue
             if ir.op(i) == ir.LOCAL && linear.home(0) != 0 && !scoped && !byte_scope && !paused:
                 let after = forward(i, caller)

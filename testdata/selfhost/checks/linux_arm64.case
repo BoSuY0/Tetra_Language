@@ -41,6 +41,7 @@ $ /usr/bin/qemu-aarch64 ./program
 ^ ^Tetra cross-platform CLI OK\s*$
 . build examples/cli/numerics/scalar_arithmetic.tetra -O3
 . build examples/cli/stdlib/math_real.tetra -O3
+. build testdata/selfhost/real_functions.t4 -O3
 = the same memory after many builds and drops of each kind
 . build testdata/selfhost/constant_memory.t4 -O2
 " texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\n

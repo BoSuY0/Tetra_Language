@@ -1,5 +1,8 @@
 // Floating-point arithmetic and rounding.
 // Effects: none
+// The compiler replaces a call of abs, floor, ceil, trunc, round and sqrt by an instruction if
+// the target has one. The functions here give the same bits. They serve function values and x64
+// processors without SSE4.1.
 // ```tetra doctest
 // func sample() -> f64:
 //     return lib.core.math.real.abs_f64(-3.0)
@@ -10,11 +13,7 @@ import lib.core.math.exponential as exponential
 import lib.core.math.trigonometry as trig
 
 pub func abs_f64(value: f64) -> f64:
-    if value == 0.0:
-        return 0.0
-    if value < 0.0:
-        return 0.0 - value
-    return value
+    return core.f64_from_bits(core.f64_bits(value) & 0x7fffffffffffffffu64)
 
 pub func min_f64(a: f64, b: f64) -> f64:
     if b != b || a < b:
@@ -59,6 +58,16 @@ pub func ceil_f64(value: f64) -> f64:
         return value * 0.0
     return whole
 
+pub func trunc_f64(value: f64) -> f64:
+    if value == 0.0 || value != value || value <= -4503599627370496.0:
+        return value
+    if value >= 4503599627370496.0:
+        return value
+    let whole = value as i64 as f64
+    if whole == 0.0:
+        return value * 0.0
+    return whole
+
 // Round halfway cases away from zero. Preserve the sign of a zero result.
 pub func round_f64(value: f64) -> f64:
     if value == 0.0 || value != value || value <= -4503599627370496.0:
@@ -75,36 +84,38 @@ pub func round_f64(value: f64) -> f64:
         return value * 0.0
     return whole
 
+// The correctly rounded square root. The root of a negative number is the positive quiet NaN.
 pub func sqrt_f64(value: f64) -> f64:
     if value < 0.0:
-        let zero = value - value
-        return zero / zero
+        return core.f64_from_bits(0x7ff8000000000000u64)
     if value == 0.0 || value != value || value > 1.7976931348623157e308:
         return value
-    // Scale by even powers of two, so the output scaling is exact.
-    var fraction = value
-    var scale: f64 = 1.0
-    while fraction < 0.00000000023283064365386962890625:
-        fraction = fraction * 4294967296.0
-        scale = scale * 0.0000152587890625
-    while fraction >= 4294967296.0:
-        fraction = fraction * 0.00000000023283064365386962890625
-        scale = scale * 65536.0
-    while fraction < 1.0:
-        fraction = fraction * 4.0
-        scale = scale * 0.5
-    while fraction >= 4.0:
-        fraction = fraction * 0.25
-        scale = scale * 2.0
-    var guess = (fraction + 1.0) * 0.5
-    var step: Int = 0
-    while step < 6:
+    var bits = core.f64_bits(value)
+    var exponent = (bits >> 52) as Int - 1023
+    if exponent == -1023:
+        bits = core.f64_bits(value * 18014398509481984.0)
+        exponent = (bits >> 52) as Int - 1077
+    let odd = exponent & 1
+    let mantissa = bits & 0xfffffffffffffu64 | 0x10000000000000u64
+    // Four Newton steps in [1, 4) leave an error of a few units in the last place.
+    let fraction = core.f64_from_bits((odd + 1022) as u64 * 0x10000000000000u64 + mantissa)
+    var guess = fraction * 0.3333333333333333 + 0.7
+    for _ in 0..<4:
         guess = (guess + fraction / guess) * 0.5
-        step = step + 1
-    return guess * scale
+    var root = (guess * 4503599627370496.0) as u64
+    // The rest n - root * root is small, so its low 64 bits are enough. The nearest root has a
+    // rest above -root and up to root, and a rest never lies halfway.
+    var rest = ((mantissa << 52 + odd) - root * root) as i64
+    while rest > root as i64:
+        rest = rest - (2u64 * root + 1u64) as i64
+        root = root + 1u64
+    while rest <= 0i64 - root as i64:
+        rest = rest + (2u64 * root - 1u64) as i64
+        root = root - 1u64
+    return core.f64_from_bits(((exponent - odd) / 2 + 1022) as u64 * 0x10000000000000u64 + root)
 
 pub func abs_f32(value: f32) -> f32:
-    return abs_f64(value as f64) as f32
+    return core.f32_from_bits(core.f32_bits(value) & 0x7fffffffu32)
 
 pub func min_f32(a: f32, b: f32) -> f32:
     return min_f64(a as f64, b as f64) as f32
@@ -116,15 +127,28 @@ pub func clamp_f32(value: f32, lo: f32, hi: f32) -> f32:
     return clamp_f64(value as f64, lo as f64, hi as f64) as f32
 
 pub func floor_f32(value: f32) -> f32:
+    if value != value:
+        return value
     return floor_f64(value as f64) as f32
 
 pub func ceil_f32(value: f32) -> f32:
+    if value != value:
+        return value
     return ceil_f64(value as f64) as f32
 
+pub func trunc_f32(value: f32) -> f32:
+    if value != value:
+        return value
+    return trunc_f64(value as f64) as f32
+
 pub func round_f32(value: f32) -> f32:
+    if value != value:
+        return value
     return round_f64(value as f64) as f32
 
 pub func sqrt_f32(value: f32) -> f32:
+    if value != value:
+        return value
     return sqrt_f64(value as f64) as f32
 
 pub func exp_f64(value: f64) -> f64:

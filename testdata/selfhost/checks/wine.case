@@ -43,6 +43,8 @@ _ ^tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\r?\n$
 . says target windows-x64
 . build shared.exe @/examples/cli/platforms/shared_cli.t4 -O3
 . says shared Tetra cross-platform CLI OK
+. build real.exe @/testdata/selfhost/real_functions.t4 -O3
+. wine real
 $ tetra materialize @/examples/cli/todex_portable/app.tdx --target windows-x64 -o bundle.exe
 . says bundle Portable Todex OK
 . build platform.exe @/examples/cli/platforms/windows_native.t4 -O3

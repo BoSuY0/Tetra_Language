@@ -1125,6 +1125,12 @@ and `f64` without a system math library. It reduces large trigonometric argument
 with a fixed-point approximation of `2/pi`. `lib.core.math` provides integer square
 roots rounded down and integer powers that report overflow.
 
+In `lib.core.math.real`, `sqrt` is correctly rounded and `floor`, `ceil`, `trunc` and `round` are
+exact. `round` moves a tie away from zero. All targets give the same bits: a NaN argument comes
+back unchanged, the root of a negative number is the positive quiet NaN, and `abs` clears the
+sign bit. The compiler uses the instruction of the processor if the target has one. On x64 the
+rounding functions need `--cpu=sse4.1` or a higher tier for this.
+
 `lib.core.string.parse_f64` accepts a decimal significand, an optional sign, and an
 optional decimal exponent. It rounds to the nearest binary64 value with ties to even.
 It rejects malformed text, non-finite literals, and overflow. It preserves the sign

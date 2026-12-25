@@ -159,7 +159,7 @@ uses io:
             return host.fail("networking requires Linux")
         return net.generate(tag, a, b)
     if tag == ir.CAST && sym.floating(a) || (tag == ir.CAST || tag == ir.NEG ||
-       tag == ir.BINARY) && sym.floating(b):
+       tag == ir.BINARY || tag == ir.REAL) && sym.floating(b):
         return floating.generate(tag, a, b)
     if tag == ir.BINARY:
         return ops.lower(tag, a, b, scalar_fail)

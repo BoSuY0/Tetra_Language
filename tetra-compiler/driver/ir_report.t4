@@ -173,6 +173,8 @@ func opcode(tag: Int) -> String:
         return "run_test"
     if tag == ir.COUNT_BITS:
         return "count_bits"
+    if tag == ir.REAL:
+        return "real"
     if tag == ir.REPLACE_SLICE:
         return "replace_slice"
     if tag == ir.COLLECTION:

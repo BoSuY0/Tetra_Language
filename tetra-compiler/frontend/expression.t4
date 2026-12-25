@@ -1263,6 +1263,8 @@ uses io:
         ir.emit(ir.DYNAMIC, id, i)
     else if i == 4 && catalog.native_blocks(id):
         ir.emit(ir.X86_TEMPLATE, ir.DIGEST_BLOCKS_TEMPLATE, -3)
+    else if catalog.real_operation(id) != 0:
+        ir.emit(ir.REAL, catalog.real_operation(id), sym.typ(id))
     else if host.memory_holders() && lex.eq(sym.token(id), "note") &&
        catalog.imported(sym.owner(id), "lib.core.wire"):
         // The list of memory holders follows the frames from here to the caller.

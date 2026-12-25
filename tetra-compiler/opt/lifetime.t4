@@ -77,7 +77,8 @@ func signature(id: Int) -> Bool:
 func local_op(tag: Int) -> Bool:
     if tag <= ir.SAVE || tag >= ir.INDEX && tag <= ir.BINARY:
         return true
-    if tag == ir.INC || tag == ir.LESS || tag == ir.WIDE || tag == ir.COMPLEMENT:
+    if tag == ir.INC || tag == ir.LESS || tag == ir.WIDE || tag == ir.COMPLEMENT ||
+       tag == ir.REAL:
         return true
     if tag == ir.FRAME_SLICE || tag == ir.BUFFER:
         return true

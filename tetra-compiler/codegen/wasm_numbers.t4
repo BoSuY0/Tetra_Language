@@ -2,6 +2,7 @@
 module codegen.wasm_numbers
 
 import frontend.lexer as lex
+import ir.code as ir
 import link.image as bin
 import link.wasm as out
 import sema.symbols as sym
@@ -37,6 +38,65 @@ pub func negative(ty: Int) -> Int:
     else:
         bin.byte0(0x9a)
     return encode(ty)
+
+// An f64 constant from its high and low word, or an f32 constant.
+func constant(ty: Int, high: Int, low: Int, single: Int) -> Int:
+    if ty == sym.F32:
+        bin.byte0(0x43)
+        return bin.word(single)
+    bin.byte0(0x44)
+    bin.word(low)
+    return bin.word(high)
+
+func instruction(ty: Int, double: Int, single: Int) -> Int:
+    if ty == sym.F32:
+        return bin.byte0(single)
+    return bin.byte0(double)
+
+func operand(ty: Int) -> Int:
+    recall()
+    return decode(ty)
+
+// WebAssembly leaves the bits of a NaN result open. Select the operand or a constant instead.
+pub func unary(operation: Int, ty: Int) -> Int:
+    if operation == ir.MAGNITUDE:
+        decode(ty)
+        instruction(ty, 0x99, 0x8b)
+        return encode(ty)
+    remember()
+    decode(ty)
+    if operation == ir.ROOT:
+        instruction(ty, 0x9f, 0x91)
+        encode(ty)
+        constant(ty, 0x7ff80000, 0, 0x7fc00000)
+        encode(ty)
+        recall()
+        operand(ty)
+        constant(ty, 0, 0, 0)
+        instruction(ty, 0x63, 0x5d)
+        bin.byte0(0x1b)
+        operand(ty)
+        constant(ty, 0, 0, 0)
+        instruction(ty, 0x66, 0x60)
+        return bin.byte0(0x1b)
+    if operation == ir.FLOOR:
+        instruction(ty, 0x9c, 0x8e)
+    else if operation == ir.CEILING:
+        instruction(ty, 0x9b, 0x8d)
+    else:
+        if operation == ir.ROUND:
+            // Add the largest number below one half, with the sign of the operand.
+            constant(ty, 0x3fdfffff, -1, 0x3effffff)
+            operand(ty)
+            instruction(ty, 0xa6, 0x98)
+            instruction(ty, 0xa0, 0x92)
+        instruction(ty, 0x9d, 0x8f)
+    encode(ty)
+    recall()
+    operand(ty)
+    operand(ty)
+    instruction(ty, 0x61, 0x5b)
+    return bin.byte0(0x1b)
 
 pub func binary(t: Int, ty: Int) -> Int
 uses io:

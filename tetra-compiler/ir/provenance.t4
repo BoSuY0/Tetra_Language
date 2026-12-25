@@ -354,7 +354,7 @@ uses io:
     if tag == ir.CAST:
         note(id, UNKNOWN | OUTPUT)
         return 0
-    if tag == ir.LENGTH || tag == ir.FIELD || tag == ir.NEG || tag == ir.NOT:
+    if tag == ir.LENGTH || tag == ir.FIELD || tag == ir.NEG || tag == ir.NOT || tag == ir.REAL:
         return 0
     if tag == ir.DEREF || tag == ir.COMPLEMENT || tag == ir.DATA || tag == ir.NEW:
         return 0

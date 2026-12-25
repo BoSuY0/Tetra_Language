@@ -139,7 +139,7 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
             if above < 2:
                 return 0
         else if op == ir.CAST || op == ir.NEG || op == ir.COMPLEMENT || op == ir.NOT ||
-           op == ir.DEREF || op == ir.FIELD || op == ir.COPY:
+           op == ir.DEREF || op == ir.FIELD || op == ir.COPY || op == ir.REAL:
             if above < 1:
                 return 0
         else if op == ir.RECORD:

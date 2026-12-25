@@ -735,6 +735,10 @@ uses io:
         out.i64(-1)
         bin.byte0(0x85)
         narrow(a)
+    else if op == ir.REAL:
+        dest -= 1
+        value(dest)
+        numbers.unary(a, b)
     else if op == ir.COUNT_BITS:
         dest -= 1
         value(dest)

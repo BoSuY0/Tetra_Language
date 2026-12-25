@@ -160,6 +160,77 @@ uses io:
     ops.bind(saturated)
     return ops.bind(valid)
 
+// A changed precision or rounding mode holds for one operation only. With 53
+// bits FSQRT rounds once, as SSE2 does. The baseline x87 needs no check of the processor.
+func unary(operation: Int, ty: Int) -> Int:
+    var last = 7
+    if ty == sym.F32:
+        last = 3
+    if operation == ir.MAGNITUDE:
+        bin.triple(0x80, 0x64, 0x24)
+        return bin.pair(last, 0x7f)
+    // Compare zero with the value. The zero flag covers both zeros and a NaN: they stay.
+    bin.triple(real(ty), 4, 0x24)
+    bin.pair(0xd9, 0xee)
+    bin.pair(0xda, 0xe9)
+    bin.triple(0xdf, 0xe0, 0x9e)
+    let same = ops.branch(0x84)
+    var negative = 0
+    if operation == ir.ROOT:
+        negative = ops.branch(0x83)
+    if operation == ir.ROUND:
+        // One half with the sign of the value. PUSH, FLD and LEA keep the flags.
+        ops.immediate(0x3f000000)
+        bin.triple(0xd9, 4, 0x24)
+        bin.triple(0x8d, 0x64, 0x24)
+        bin.byte0(4)
+        bin.pair(0x72, 2)
+        bin.pair(0xd9, 0xe0)
+    ops.immediate(0)
+    bin.triple(0xd9, 0x3c, 0x24)
+    bin.triple(0x8b, 4, 0x24)
+    if operation == ir.ROOT:
+        bin.byte0(0x25)
+        bin.word(~0x100)
+    else:
+        bin.byte0(0xd)
+        if operation == ir.FLOOR:
+            bin.word(0x400)
+        else if operation == ir.CEILING:
+            bin.word(0x800)
+        else:
+            bin.word(0xc00)
+    bin.byte0(0x50)
+    bin.triple(0xd9, 0x2c, 0x24)
+    if operation == ir.ROUND:
+        // The sum has more than 53 bits and rounds toward zero, so it reaches no other integer.
+        bin.triple(real(ty) - 1, 0x44, 0x24)
+    else:
+        bin.triple(real(ty), 0x44, 0x24)
+    bin.byte0(8)
+    if operation == ir.ROOT:
+        bin.pair(0xd9, 0xfa)
+    else:
+        bin.pair(0xd9, 0xfc)
+    bin.triple(real(ty), 0x5c, 0x24)
+    bin.byte0(8)
+    bin.triple(0xd9, 0x6c, 0x24)
+    bin.byte0(4)
+    ops.adjust(8)
+    if operation == ir.ROOT:
+        let done = ops.jump()
+        ops.bind(negative)
+        bin.triple(0xc7, 4, 0x24)
+        if ty == sym.F32:
+            bin.word(0x7fc00000)
+        else:
+            bin.word(0)
+            bin.triple(0xc7, 0x44, 0x24)
+            bin.byte0(4)
+            bin.word(0x7ff80000)
+        ops.bind(done)
+    return ops.bind(same)
+
 pub func generate(tag: Int, a: Int, b: Int) -> Int
 uses io:
     if tag == ir.NEG:
@@ -167,6 +238,8 @@ uses io:
         if b == sym.F64:
             return bin.pair(7, 0x80)
         return bin.pair(3, 0x80)
+    if tag == ir.REAL:
+        return unary(a, b)
     if tag == ir.BINARY:
         return binary(a, b)
     if !sym.floating(b):

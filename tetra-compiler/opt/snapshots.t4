@@ -79,7 +79,8 @@ func local(op: Int) -> Bool:
         return true
     if op >= ir.RECORD && op <= ir.FUNCTION || op >= ir.COMPLEMENT && op <= ir.TAG:
         return true
-    return op == ir.ZERO || op == ir.UNWIND || op == ir.OUTPUT || op == ir.BUFFER
+    return op == ir.ZERO || op == ir.UNWIND || op == ir.OUTPUT || op == ir.BUFFER ||
+        op == ir.REAL
 
 pub func helper(id: Int, depth: Int) -> Bool:
     if depth > 32 || id <= 0 || sym.asynchronous(id):

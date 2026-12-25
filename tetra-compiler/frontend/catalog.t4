@@ -5,6 +5,7 @@ import frontend.lexer as lex
 import frontend.guards as guards
 import frontend.interfaces as interfaces
 import frontend.actor as actor_api
+import ir.code as ir
 import ir.outcome as outcome
 import ir.dynamic as dynamic
 import ir.members as members_ir
@@ -24,6 +25,7 @@ import frontend.services as links
 import frontend.shader as shader
 import lib.core.wire as wire
 import runtime.analysis as analysis
+import runtime.cpu as cpu
 import runtime.host as host
 import runtime.resident as resident
 import runtime.digest as digest
@@ -102,6 +104,31 @@ pub func native_blocks(id: Int) -> Bool:
     return digest_module != 0 && sym.owner(id) == digest_module &&
         sym.owner(sym.current()) == digest_module && files(digest_module) == 1 &&
         lex.eq(sym.token(id), "native_blocks")
+
+// The operation of a function of lib.core.math.real if the processor has it as an instruction.
+// The library keeps the same results in software: for function values and for an x64 target
+// without SSE4.1, which has no instruction for rounding.
+pub func real_operation(id: Int) -> Int:
+    if sym.size(id) != 1 || !sym.floating(sym.typ(id)):
+        return 0
+    if !imported(sym.owner(id), "lib.core.math.real") || files(sym.owner(id)) != 1:
+        return 0
+    let t = sym.token(id)
+    if lex.prefix(t, "abs_f"):
+        return ir.MAGNITUDE
+    if lex.prefix(t, "sqrt_f"):
+        return ir.ROOT
+    if !host.arm64() && !host.wasm() && !host.i386() && host.isa() < cpu.SSE41:
+        return 0
+    if lex.prefix(t, "floor_f"):
+        return ir.FLOOR
+    if lex.prefix(t, "ceil_f"):
+        return ir.CEILING
+    if lex.prefix(t, "trunc_f"):
+        return ir.TRUNCATE
+    if lex.prefix(t, "round_f"):
+        return ir.ROUND
+    return 0
 
 pub func c_representation(id: Int) -> Bool:
     return c_repr[id] != 0

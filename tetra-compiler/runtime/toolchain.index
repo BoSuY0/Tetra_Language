@@ -264,7 +264,7 @@ lib/core/json/stream.tetra
 lib/core/json/value.tetra
 00006151 5e9ea4f731b2f92369074cc736300a10dd345b86b8c4449108564b939cf61070
 lib/core/math/exponential.tetra
-00004638 cb028cc053a7707192ab1c3a509f2a391ca47865e695f1634ac7f7c8d580921f
+00005995 f719441955041fc22336cd95349177890e40eeebb557a2f5b98f1a1fb6c6350e
 lib/core/math/real.tetra
 00007390 3026aa65769a21cc2194afcca4145f6d2a4629c743a9b2fbbcbf630b6dd38dc8
 lib/core/math/trigonometry.tetra
@@ -644,7 +644,7 @@ tetra-compiler/runtime/heap.parts/workers.t4
 tetra-compiler/runtime/heap.t4
 00015428 53f9dedb2cfe10547ab8443e6580293f9369f5f34d834388565b93b6924cc1f2
 tetra-compiler/runtime/holders.t4
-00009696 bdeb0864497145454f4f8046e5c914922685c2bfaf141bcc6e83d336b980d480
+00009696 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62
 tetra-compiler/runtime/library.index
 00022225 5ec88617912ba968b03d57c5102f3fc8237e9b1d245ddccff1aa288f6c1ca51d
 tetra-compiler/runtime/standard.index

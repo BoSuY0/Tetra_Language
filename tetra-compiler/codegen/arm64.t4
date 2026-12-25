@@ -133,6 +133,33 @@ func packed(ty: Int) -> Int:
         emit(0x1e260000u32)
     return push(0)
 
+func real_unary(operation: Int, ty: Int) -> Int:
+    pop(0)
+    if operation == ir.MAGNITUDE:
+        if ty == sym.F64:
+            emit(0x9240f800u32) // and x0, x0, #0x7fffffffffffffff
+        else:
+            emit(0x12007800u32) // and w0, w0, #0x7fffffff
+        return push(0)
+    var opcode = 0x1e21c001u32 // fsqrt
+    if operation == ir.FLOOR:
+        opcode = 0x1e254001u32 // frintm
+    else if operation == ir.CEILING:
+        opcode = 0x1e24c001u32 // frintp
+    else if operation == ir.TRUNCATE:
+        opcode = 0x1e25c001u32 // frintz
+    else if operation == ir.ROUND:
+        opcode = 0x1e264001u32 // frinta
+    unpack(ty, 0)
+    emit(opcode | precision(ty))
+    if ty == sym.F64:
+        emit(0x9e660021u32) // fmov x1, d1
+    else:
+        emit(0x1e260021u32) // fmov w1, s1
+    emit(0x1e202000u32 | precision(ty)) // fcmp d0, d0
+    emit(0x9a816000u32) // csel x0, x0, x1, vs
+    return push(0)
+
 func real_binary(t: Int, ty: Int) -> Int
 uses io:
     unpack(ty, 0)
@@ -753,6 +780,8 @@ uses io:
                 emit(0x2a004000u32)
             emit(0x1ac12c00u32)
         return narrow(a)
+    if tag == ir.REAL:
+        return real_unary(a, b)
     if tag == ir.COUNT_BITS:
         return count_bits(a, b)
     if tag == ir.SWAP:

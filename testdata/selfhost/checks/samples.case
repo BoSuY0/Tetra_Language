@@ -189,6 +189,30 @@ $ /usr/bin/objdump -D -b binary -m i386:x86-64 program
 . lanes --no-sse
 - paddd
 - movdqu
+= square roots and rounding as instructions and in software
+( rounding TARGET FLAGS
+$ tetra build -I @/. --target {TARGET} {FLAGS} @/testdata/selfhost/real_functions.t4 -o program
+)
+( listed
+$ /usr/bin/objdump -D -b binary -m i386:x86-64 program
+^ \bsqrtsd\b
+^ \bsqrtss\b
+)
+% LEVEL -O0 -O3
+. rounding linux-x64 {LEVEL}
+$ program
+. listed
+- roundsd
+. rounding linux-x64 {LEVEL} --cpu=sse4.1
+$ program
+. listed
+^ \broundsd\b
+^ \broundss\b
+%
+# This kernel may refuse x32 programs.
+. rounding linux-x32 -O3
+. listed
+- roundsd
 = format and interfaces
 $ tetra fmt --check @/tetra-compiler/main.t4
 $ tetra fmt --check @/testdata/selfhost/ownership.t4

@@ -21,6 +21,7 @@ r guest/output.txt
 % NAME numerics/scalar_arithmetic stdlib/math_real flow/core_values
 . wasi 0 examples/cli/{NAME}.tetra
 %
+. wasi 0 testdata/selfhost/real_functions.t4
 = the same memory after a million builds and drops of each kind
 $ tetra run -O2 --target wasm32-wasi @/testdata/selfhost/constant_memory.t4
 " texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n

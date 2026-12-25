@@ -63,7 +63,7 @@ uses io:
         cursor = host.verified("tetra-compiler/runtime/standard.index", extra)
         separator = 10
     else:
-        let pin = "bdeb0864497145454f4f8046e5c914922685c2bfaf141bcc6e83d336b980d480"
+        let pin = "d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
         cursor = host.verified("tetra-compiler/runtime/library.index", pin)
     limit = host.length() - 1
     while cursor < limit:

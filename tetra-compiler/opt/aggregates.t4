@@ -1635,7 +1635,7 @@ uses io:
             return false
         if op != ir.FIELD && op != ir.CAST && op != ir.NEG && op != ir.BINARY && op != ir.CALL &&
            op != ir.LENGTH && op != ir.DEREF && op != ir.RECORD && op != ir.COPY &&
-           op != ir.INDEX && op != ir.SAVE:
+           op != ir.INDEX && op != ir.SAVE && op != ir.REAL:
             return false
         if (op == ir.BINARY || op == ir.INDEX) && stack.height(at) < base + 2:
             return false

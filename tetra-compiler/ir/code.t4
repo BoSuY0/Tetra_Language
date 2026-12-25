@@ -239,6 +239,17 @@ pub const DIGEST_BLOCKS_TEMPLATE: Int = -1
 // A separately compiled await yields to the consumer's scheduler. Arguments
 // stay on the evaluation stack until the call that follows the handoff.
 pub const AWAIT_TURN: Int = 110
+// A function of lib.core.math.real as an instruction. The operand names it, and the detail is
+// the floating type. Every target gives the same bits: a NaN operand comes back unchanged, and
+// the root of a negative number is the positive quiet NaN.
+pub const REAL: Int = 111
+pub const MAGNITUDE: Int = 1
+pub const ROOT: Int = 2
+pub const FLOOR: Int = 3
+pub const CEILING: Int = 4
+pub const TRUNCATE: Int = 5
+// To the nearest integer. A tie goes away from zero.
+pub const ROUND: Int = 6
 var ops: [1048576]u8
 var args: [1048576]Int
 var extra: [1048576]Int
@@ -415,7 +426,8 @@ func costs(tag: Int) -> Bool:
         return true
     if tag == READPTR || tag == WRITEPTR || tag == OFFSET || tag == SWITCH || tag == ATOMIC:
         return true
-    return tag == ISLAND_OPEN || tag == RAW_ALLOC || tag == RUN_TEST
+    // A budget counts the call, whether the target has the instruction or not.
+    return tag == ISLAND_OPEN || tag == RAW_ALLOC || tag == RUN_TEST || tag == REAL
 
 pub func charge() -> Int
 uses io:
@@ -430,7 +442,7 @@ pub func emit(tag: Int, operand: Int, detail: Int) -> Int
 uses io:
     // Zero reserves a patch site. Reject unknown operations before the
     // byte conversion can turn them into a valid instruction or a hole.
-    if tag < 0 || tag > AWAIT_TURN:
+    if tag < 0 || tag > REAL:
         return host.fail("unknown IR instruction kind")
     if charging && costs(tag):
         charge()
