@@ -109,11 +109,15 @@ uses io:
         i += 1
     return pending
 
+// A library without open requests only has to exist. Nobody reads it, so its bytes do not count.
 func open_at(root: borrow String, library: borrow String, path: inout wire.Buffer) -> Int
 uses io:
     if !wire.put_text(path, 0, root) || !wire.put_text(path, root.len, library):
         return host.fail("invalid system library path")
-    return files.source(wire.view(path, 0, root.len + library.len))
+    let name = wire.view(path, 0, root.len + library.len)
+    if pending == 0:
+        return files.input(name)
+    return files.source(name)
 
 func open_library(name: borrow String) -> Int
 uses io:

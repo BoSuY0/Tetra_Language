@@ -34,7 +34,7 @@ uses io:
 
 pub func open(server: Bool, root: wire.View) -> Int
 uses io:
-    let dir = files.open(-100, root, 65536)
+    let dir = files.own(-100, root, 65536)
     if dir < 0:
         return host.fail("cannot open control workspace")
     defer:

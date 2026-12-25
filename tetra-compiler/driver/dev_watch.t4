@@ -55,11 +55,11 @@ uses io:
     let digest = cache.hash(file)
     if digest == 0:
         return http.status(404)
-    let dir = files.directory(-100, str.text(cache.directory()), false)
+    let dir = files.own_directory(-100, str.text(cache.directory()), false)
     if dir < 0:
         return http.status(404)
     var body = wire.allocate(67108865)
-    let n = files.read(dir, name, body)
+    let n = files.own_read(dir, name, body)
     linux.close(dir as i64)
     if n < 0:
         return http.status(404)
@@ -99,9 +99,9 @@ uses io:
 func update(p: borrow plan.Plan, dir: Int) -> Int
 uses io:
     let ms = loop0.rebuild(p, dir, -1)
+    cache.monitor()
     if ms < 0:
         return host.message("surface dev rebuild rejected; previous generation remains active\n")
-    cache.monitor()
     report.save(p)
     bin.rewind(0)
     bin.raw("Surface dev generation committed in ")

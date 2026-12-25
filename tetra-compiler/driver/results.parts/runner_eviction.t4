@@ -25,13 +25,13 @@ uses io:
         wire.close(data)
     if files.contents(fd, data) as i64 != size:
         return false
-    let image = wire.view(data, 64, size as Int - 64)
-    return bin.compare(wire.view(data, 0, 64), checksum(id, image)) == 0
+    let content = wire.view(data, 64, size as Int - 64)
+    return bin.compare(wire.view(data, 0, 64), checksum(id, content)) == 0
 
 func retire(at: Int, damaged: Bool) -> Bool
 uses io:
     let id = runner_key(at)
-    let fd = files.open(directory, str.text(id), 2050)
+    let fd = files.own(directory, str.text(id), 2050)
     if fd < 0:
         return false
     var guarded = false
@@ -62,6 +62,7 @@ uses io:
     unsafe:
         if linux.syscall3(263u64, directory as u64, leaf.data as u64, 0u64) != 0i64:
             return false
-    removed += 1
-    reclaimed += entry.bytes
+    if !damaged:
+        removed += 1
+        reclaimed += entry.bytes
     return true

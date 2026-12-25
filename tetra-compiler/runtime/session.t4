@@ -29,21 +29,21 @@ uses io:
 
 func trusted(create: Bool) -> Int
 uses io:
-    let root = files.directory(-100, wire.text_view("."), false)
+    let root = files.own_directory(-100, wire.text_view("."), false)
     if root < 0:
         return -1
     defer:
         files.close(root)
     if !files.project_access(root, false):
         return -1
-    let cache = files.directory(root, wire.text_view(".tetra-incremental"), create)
+    let cache = files.own_directory(root, wire.text_view(".tetra-incremental"), create)
     if cache < 0:
         return -1
     defer:
         files.close(cache)
     if !files.project_access(cache, true):
         return -1
-    let dir = files.directory(cache, wire.text_view("session"), create)
+    let dir = files.own_directory(cache, wire.text_view("session"), create)
     if dir >= 0 && !files.project_access(dir, true):
         files.close(dir)
         return -1
@@ -68,13 +68,13 @@ uses io:
     for i in 0..<suffix.len:
         link[n] = suffix[i]
         n += 1
-    let a = files.input(wire.text_view(own))
+    let a = files.handle(wire.text_view(own))
     if a < 0:
         return false
     defer:
         files.close(a)
     unsafe:
-        let b = files.input(wire.View(data: link.ptr as *const u8, len: n))
+        let b = files.handle(wire.View(data: link.ptr as *const u8, len: n))
         if b < 0:
             return false
         let equal = files.same(a, b)
@@ -346,7 +346,7 @@ uses io:
 func clear(dir: Int) -> Bool
 uses io:
     let name = "units.sock\x00"
-    let fd = files.open(dir, wire.text_view("units.sock"), 2097152)
+    let fd = files.own(dir, wire.text_view("units.sock"), 2097152)
     if fd < 0:
         return fd == -2
     defer:

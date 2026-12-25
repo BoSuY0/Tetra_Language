@@ -1,7 +1,8 @@
 # Rules of source files
 
-`source_rules RULES` checks the length of source lines and the fixed versions in GitHub
-workflows. Run it from the root of the repository, or through the test core:
+`source_rules RULES` checks the length of source lines, the places of guarded texts and the
+fixed versions in GitHub workflows. Run it from the root of the repository, or through the
+test core:
 
 ```sh
 scripts/dev/verify run source_rules
@@ -17,9 +18,16 @@ scripts/dev/verify run source_rules
 | `skip NAME` | Leave out directories with this name. Hidden ones are always left out. |
 | `refuse .EXT` | No file with this ending may exist below the roots. |
 | `long PATH N` | This older file has exactly N long lines. Lower N when lines go away. |
+| `guard DIR TEXT` | Below this directory only a `direct` row permits the text. |
+| `direct PATH N` | This file has exactly N guarded texts. |
 | `workflows DIR` | Check the workflow files of this directory. |
 | `runner LABEL` | The only Linux runner that workflows may use. |
 | `action NAME@REVISION` | An action that workflows may use, with its only revision. |
+
+The guarded texts are the calls that open or examine a file by its name. A compiler module uses
+`open`, `read`, `source`, `input` or `directory` of `runtime/files.t4` for an input, because these
+record it for every cache. It uses `own`, `own_read`, `own_directory`, `open_mode` or `handle` for
+a file that no result depends on. A new direct call needs a row, and its reviewer sees it.
 
 In Markdown files, table rows, code blocks and lines with a web address may be long.
 A container action needs a `sha256` digest. Local actions (`./…`) are free.

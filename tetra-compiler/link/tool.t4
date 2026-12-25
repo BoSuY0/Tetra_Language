@@ -9,6 +9,7 @@ import link.image as bin
 import link.product as product
 import runtime.files as files
 import runtime.host as host
+import runtime.input_log as inputs
 import runtime.process as process
 import runtime.stream as stream
 
@@ -16,7 +17,6 @@ var bytes: [32768]u8
 var arguments: [524]Int
 var count: Int
 var used: Int
-var info: [48]Int
 var limits: [4]Int
 var isolated_git: Bool
 var members: [32]Int
@@ -70,16 +70,46 @@ pub func arg(value: borrow String) -> Int
 uses io:
     return option(value, wire.text_view(""))
 
+// A file that only the system tool reads is an input too.
+func hand_over(path: *const u8, kind: Int) -> Bool
+uses io:
+    let fd = inputs.open(-100, path, 2048)
+    if fd < 0:
+        return false
+    defer:
+        files.close(fd)
+    if files.kind(fd) != kind:
+        return false
+    if kind == 8:
+        inputs.entrust(fd)
+    return true
+
+// Whether the tool goes on to the next directory. It takes the first one with a library file.
+pub func passes(dir: wire.View, name: wire.View) -> Bool
+uses io:
+    var found = dir.len == 0
+    for i in 0..<2:
+        let start = bin.pos()
+        bin.append(dir)
+        bin.raw("/lib")
+        bin.append(name)
+        if i == 0:
+            bin.raw(".so")
+        else:
+            bin.raw(".a")
+        bin.byte0(0)
+        found = found || hand_over(bin.tail(start).data, 8)
+        bin.rewind(start)
+    return !found
+
 pub func operand(path: wire.View, directory: Bool) -> Int
 uses io:
     // The CLI parser gives us a terminated argv field, not a source slice.
-    var kind = 0x8000
+    var kind = 8
     if directory:
-        kind = 0x4000
-    unsafe:
-        let stat = info.ptr as *mut i32
-        if linux.syscall2(4u64, path.data as u64, stat as u64) != 0i64 || info[6] & 0xf000 != kind:
-            return host.fail("invalid system linker input")
+        kind = 4
+    if !hand_over(path.data, kind):
+        return host.fail("invalid system linker input")
     if wire.view_byte(path, 0) == 47:
         return option("", path)
     // A name beginning with '-' or '@' must stay a filename.

@@ -30,7 +30,7 @@ uses io, link:
         unsafe:
             let rc = linux.syscall3(203u64, 0u64, 128u64, mask.ptr as u64)
             t.require(rc == 0i64, "cannot pin load")
-    let fd = files.open(-100, str.text(paths.child(dir, label)), 193)
+    let fd = files.own(-100, str.text(paths.child(dir, label)), 193)
     t.require(fd > 2, "cannot create log")
     process.redirect(fd, 1)
     process.redirect(fd, 2)

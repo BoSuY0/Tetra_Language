@@ -11,16 +11,11 @@ import ir.suite as suite
 import link.mesh as mesh
 import link.objects as objects
 import runtime.host as host
+import runtime.input_log as inputs
 import runtime.resident as resident
 import runtime.process as process
 
 var builders: [4]Int
-
-func local_graph() -> Bool:
-    for m in 1..<(catalog.module_count() + 1):
-        if links.member(m):
-            return false
-    return true
 
 // Fork only after resolving and authorizing the root. Siblings get independent
 // copies of every compiler arena, including the target-specific symbol tables.
@@ -43,6 +38,7 @@ uses io:
         while n < process.compiler_limit(host.jobs()) && i < count:
             let pid = process.fork()
             if pid == 0:
+                inputs.part()
                 host.configure(manifest.platform_at(i))
                 return true
             builders[n] = pid
@@ -62,6 +58,8 @@ uses io:
     let started = host.tick()
     if initial < 0:
         host.select_cache()
+        if driver.unchanged():
+            return 0
     var capsule = initial
     var injected = false
     var source: Int = -1
@@ -77,11 +75,6 @@ uses io:
                 catalog.require_scheduler()
                 if catalog.pending():
                     continue
-            // All sources have been opened through the ordinary resolver.
-            // A closed graph can now prove its declarations are unchanged.
-            if initial < 0 && !turns && local_graph() && driver.unchanged_sources():
-                host.took(2, started)
-                return driver.publish_unchanged()
             if context.test_count() != 0:
                 catalog.package_root(context.test_id(0))
                 var member = 1
@@ -139,7 +132,7 @@ uses io:
                 context.remember_entry()
             if host.history() && !host.writing():
                 return history.run(host.kind())
-            if !configure():
+            if !configure() || driver.unchanged():
                 return 0
             capsule = -1
         else:

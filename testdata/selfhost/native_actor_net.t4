@@ -261,7 +261,7 @@ func spawn(exe: Int, fd: Int, nested: Bool) -> Int
 uses io:
     // The test process creates the socket and is the direct parent of the node.
     t.write("stdout", 0)
-    let log = files.open(-100, s.text(out_path()), 1)
+    let log = files.own(-100, s.text(out_path()), 1)
     let child = process.fork_program()
     if child == 0:
         if log >= 0:

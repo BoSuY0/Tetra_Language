@@ -161,7 +161,7 @@ uses io:
             continue
         if entries.kind(0) != 8:
             return miss("unexpected runner file type")
-        let fd = files.open(directory, name, 2097152)
+        let fd = files.own(directory, name, 2097152)
         if fd < 0:
             return miss("runner disappeared during inventory")
         let entry = files.cache_entry(fd)

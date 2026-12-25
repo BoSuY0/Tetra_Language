@@ -13,7 +13,7 @@ uses io:
     t.enter(t.open("pressure", 2))
     defer:
         t.close()
-    let fd = files.open(-100, wire.text_view("data"), 193)
+    let fd = files.own(-100, wire.text_view("data"), 193)
     t.require(fd >= 0, "cannot open contention fixture")
     var page = wire.allocate(16384)
     t.require(page.status == 0, "allocation failed")

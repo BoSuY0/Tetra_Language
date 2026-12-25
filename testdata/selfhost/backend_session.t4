@@ -136,8 +136,20 @@ uses io, link:
     compare(7, false)
     server_check()
     let warm = server_check()
-    t.require(t.occurrences(warm, " sources_reused=1 imports_reused=1") == 2 &&
-        t.occurrences(warm, "path=unchanged ") == 1, "lost parsed dependency graph")
+    t.require(t.occurrences(warm, "sources_reused=") == 0 &&
+        t.occurrences(warm, "path=unchanged ") == 1, "read the sources of an unchanged result")
+    // The tokens of the request before the unchanged one are still there.
+    let leaf = t.read("leaf.t4")
+    t.write("leaf.t4", t.replace(leaf, "return 7", str.literal("return 8")))
+    let edited = server_check()
+    t.require(t.occurrences(edited, " sources_reused=1 imports_reused=1") == 2 &&
+        t.occurrences(edited, "miss=source ") == 1, "lost parsed dependency graph")
+    t.write("leaf.t4", leaf)
+    // A new part of a module appears in a directory that did not exist.
+    t.put("value.parts/more.t4", "module value\nfunc wrong() -> Int:\n    return true\n")
+    compare(-1, false)
+    t.put("value.parts/more.t4", "module value\nfunc unused() -> Int:\n    return 1\n")
+    compare(7, false)
     // Shift the first token of an unchanged document, and introduce a
     // spelling in the entry that was previously unique to the dependency.
     let original = t.read("main.t4")
@@ -147,8 +159,8 @@ uses io, link:
     compare(7, false)
     let modified = str.literal("let score = v.number()\n    return score + 2")
     t.write("main.t4", t.replace(original, "return v.number()", modified))
-    compare(9, false)
     let shifted = server_check()
+    compare(9, false)
     t.require(t.occurrences(shifted, "leaf sources_reused=1 ") == 1 &&
         t.occurrences(shifted, " repeated_names=") > 0, "lost local word bindings")
     t.write("main.t4", original)
@@ -162,8 +174,8 @@ uses io, link:
     compare(12, false)
     let shadow = str.literal("let BB = 5\n    let Aa = 3\n    return v.number() + BB - Aa")
     t.write("main.t4", t.replace(original, "return v.number()", shadow))
-    compare(14, false)
     let rebound = server_check()
+    compare(14, false)
     t.require(t.occurrences(rebound, "leaf sources_reused=1 ") == 1 &&
         t.occurrences(rebound, " repeated_names=") > 0, "no collision replay")
     t.write("main.t4", original)

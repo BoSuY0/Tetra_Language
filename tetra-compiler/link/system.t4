@@ -24,6 +24,9 @@ uses io:
                 return host.fail("invalid native library name")
             j += 1
         tool.option("-l", name)
+        var k = 0
+        while tool.passes(host.link_argument(2, k), name):
+            k += 1
         i += 1
     return i
 

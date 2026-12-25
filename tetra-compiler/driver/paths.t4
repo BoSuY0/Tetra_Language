@@ -197,7 +197,7 @@ uses io:
     var base = "."
     if wire.view_byte(s, 0) == 47:
         base = "/"
-    let initial = files.directory(-100, wire.text_view(base), false)
+    let initial = files.own_directory(-100, wire.text_view(base), false)
     if initial < 0 || exclusive && (id == 0 || str.is(id, ".") || str.is(id, "/")):
         if initial >= 0:
             files.close(initial)

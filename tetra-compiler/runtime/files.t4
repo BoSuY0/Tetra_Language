@@ -1,4 +1,9 @@
 // Local CLI files. Descriptor-relative I/O does not follow a final symbolic link.
+//
+// The function that opens a file says what the file is. open, input, source, read and directory
+// open inputs: the input log records them, and a cached result counts only while they stay the
+// same. open_mode, own, own_read, own_directory and handle open files that no result depends
+// on: outputs, caches, /proc, devices and sockets.
 module runtime.files
 
 import lib.core.wire as wire
@@ -53,6 +58,16 @@ uses io:
 
 pub func open(parent: Int, path: wire.View, flags: Int) -> Int
 uses io:
+    // The flags that write or create.
+    if flags & 67 != 0:
+        return host.fail("an input is only read; open an output with files.own")
+    if !copy_name(path):
+        return -1
+    unsafe:
+        return inputs.open(parent, filename.ptr as *const u8, flags | 655360)
+
+pub func own(parent: Int, path: wire.View, flags: Int) -> Int
+uses io:
     return open_mode(parent, path, flags, 384)
 
 pub func open_mode(parent: Int, path: wire.View, flags: Int, mode: Int) -> Int
@@ -69,8 +84,15 @@ uses io:
     if !copy_name(path):
         return -1
     unsafe:
-        let name = filename.ptr as *const u8
-        return linux.openat(-100i64, name, 2621440u64, 0u32) as Int
+        return inputs.open(-100, filename.ptr as *const u8, 2097152)
+
+// The same for a file that only has to be compared with another descriptor.
+pub func handle(path: wire.View) -> Int
+uses io:
+    if !copy_name(path):
+        return -1
+    unsafe:
+        return linux.openat(-100i64, filename.ptr as *const u8, 2621440u64, 0u32) as Int
 
 // Only an explicitly selected source may be a symlink. Reopen the checked
 // regular file, never a second resolution of a mutable path. Directory
@@ -84,7 +106,8 @@ uses io:
         linux.close(fd as i64)
     if kind(fd) != 8:
         return -1
-    return linux.openat(-100i64, inputs.descriptor(fd), 524288u64, 0u32) as Int
+    let file = linux.openat(-100i64, inputs.descriptor(fd), 524288u64, 0u32) as Int
+    return inputs.reopened(fd, file)
 
 pub func private_file(path: wire.View) -> Int
 uses io:
@@ -96,7 +119,14 @@ uses io:
 // Leave a byte of headroom to distinguish a full read from truncation.
 pub func read(parent: Int, name: wire.View, buffer: inout wire.Buffer) -> Int
 uses io:
-    let fd = open(parent, name, 2048)
+    return finish_read(open(parent, name, 2048), buffer)
+
+pub func own_read(parent: Int, name: wire.View, buffer: inout wire.Buffer) -> Int
+uses io:
+    return finish_read(own(parent, name, 2048), buffer)
+
+func finish_read(fd: Int, buffer: inout wire.Buffer) -> Int
+uses io:
     if fd < 0:
         return fd
     defer:
@@ -117,13 +147,21 @@ uses io:
         if got < 0:
             return -1
         if got == 0:
+            if inputs.known(fd):
+                inputs.observe(fd, wire.view(buffer, 0, n))
             return n
         n += got
     return -1
 
 pub func directory(parent: Int, name: wire.View, create: Bool) -> Int
 uses io:
-    let fd = open(parent, name, 65536)
+    if create:
+        return own_directory(parent, name, true)
+    return open(parent, name, 65536)
+
+pub func own_directory(parent: Int, name: wire.View, create: Bool) -> Int
+uses io:
+    let fd = own(parent, name, 65536)
     if fd != -2 || !create:
         return fd
     unsafe:
@@ -131,7 +169,7 @@ uses io:
         let rc = linux.syscall3(258u64, parent as u64, target as u64, 448u64)
         if rc != 0i64 && rc != -17i64:
             return rc as Int
-    return open(parent, name, 65536)
+    return own(parent, name, 65536)
 
 pub func create_dir(parent: Int, name: wire.View) -> Int
 uses io:
@@ -141,7 +179,7 @@ uses io:
         let target = filename.ptr as *const u8
         if linux.syscall3(258u64, parent as u64, target as u64, 493u64) != 0i64:
             return host.fail("cannot create directory; destination must not exist")
-    let fd = directory(parent, name, false)
+    let fd = own_directory(parent, name, false)
     if fd < 0:
         return host.fail("cannot open new directory")
     return fd
@@ -188,15 +226,16 @@ pub func basename(s: wire.View) -> wire.View:
         n -= 1
     return suffix(s, n)
 
+// The directory of an output.
 pub func parent_dir(s: wire.View) -> Int
 uses io:
     let leaf = basename(s)
     if leaf.len == s.len:
-        return directory(-100, wire.text_view("."), false)
+        return own_directory(-100, wire.text_view("."), false)
     var end = s.len - leaf.len
     while end > 1 && wire.view_byte(s, end - 1) == 47:
         end -= 1
-    return directory(-100, wire.View(data: s.data, len: end), false)
+    return own_directory(-100, wire.View(data: s.data, len: end), false)
 
 func stat(fd: Int, base: Int) -> Bool
 uses io:
@@ -365,7 +404,7 @@ func install(
 uses io:
     if !wire.c_string(tmp):
         return -1
-    let fd = open(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    let fd = own(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
     if fd < 0:
         return fd
     var ok = true
@@ -441,7 +480,7 @@ uses io:
 func publish_units(parent: Int, tmp: wire.View, leaf: wire.View, data: wire.View,
     replace: Bool) -> Int
 uses io:
-    let fd = open(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    let fd = own(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
     if fd < 0:
         return fd
     let ok = stream.send(fd, data)
@@ -478,7 +517,7 @@ uses io:
     defer:
         linux.syscall2(73u64, parent as u64, 8u64)
     let name = wire.View(data: leaf.data, len: leaf.len - 1)
-    let old = open(parent, name, 2048)
+    let old = own(parent, name, 2048)
     if old >= 0:
         let owned = owned_file(old)
         close(old)

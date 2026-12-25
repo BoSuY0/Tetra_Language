@@ -42,7 +42,7 @@ uses io:
 
 func input(fd: Int, path: wire.View) -> Bool
 uses io:
-    let source = files.input(path)
+    let source = files.handle(path)
     if source < 0:
         return false
     let same = files.same(source, fd)
@@ -57,7 +57,7 @@ uses io:
 
 func existing(dir: Int, name: wire.View, companion: Bool) -> Int
 uses io:
-    let item = files.open(dir, name, 2097152)
+    let item = files.own(dir, name, 2097152)
     if item == -2:
         return item
     if item < 0 || files.output_mode(item) < 0:
@@ -66,7 +66,7 @@ uses io:
         if host.kind() == 6:
             return host.usage_error("output must differ from input and compiler")
         return host.fail("output must differ from input and compiler")
-    let fd = files.open(dir, name, 2048)
+    let fd = files.own(dir, name, 2048)
     if fd < 0 || !files.same(fd, item) || !marked(fd):
         return reject(companion)
     linux.close(item as i64)
@@ -112,7 +112,7 @@ uses io:
     if dir < 0:
         return host.fail("cannot open output directory")
     let name = files.basename(path)
-    let fd = files.open(dir, name, 2048)
+    let fd = files.own(dir, name, 2048)
     if fd >= 0:
         if marked(fd) && files.current(dir, name.data):
             unsafe:

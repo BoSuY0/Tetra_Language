@@ -1,7 +1,10 @@
-// Fingerprint the exact module fragments the frontend loaded. Cache only the
-// executable, never a test outcome. The parent owns the inventory digest table.
+// Cache only the executable, never a test outcome. The key names the request. The file holds
+// the list of all inputs of the executable, and each use compares the list with the live files.
+// The parent owns the inventory digest table.
 module driver.results
 
+// The checksum and the size of the list.
+const HEADER: Int = 68
 var hashes: ptr
 var compiler: Int
 var key: Int
@@ -29,7 +32,6 @@ uses io:
         else:
             host.message("test cache: cannot identify compiler; bypassing runner cache\n")
     return 0
-
 
 var runner_cache: Bool
 
@@ -94,32 +96,15 @@ func frame(value: wire.View) -> Int:
 func identify() -> Int
 uses io:
     let mark = bin.pos()
-    bin.raw("tetra.test.runner.v3")
+    bin.raw("tetra.test.runner.v4")
     str.emit(compiler)
-    bin.append(inputs())
     bin.word(host.target_id())
     bin.word(host.variant())
+    bin.word(host.isa())
     frame(files.current_dir())
     frame(sources.path(file))
-    // Bind resolved paths as well as bytes, including inputs outside the
-    // selected file. Embedded sources are covered by inputs() and the compiler.
-    bin.word(log.end() - log.first())
-    var i = log.first()
-    while i < log.end():
-        frame(log.value(i))
-        i += 1
-    bin.word(catalog.module_count())
-    i = 1
-    while i <= catalog.module_count():
-        frame(catalog.module_request(i))
-        var edge = sym.first_import(i)
-        while edge != 0:
-            bin.word(sym.import_target(edge))
-            edge = sym.next_import(edge)
-        bin.word(0)
-        i += 1
     bin.word(suite.size())
-    i = 0
+    var i = 0
     while i < suite.size():
         if i == 0 || suite.source(i - 1) != suite.source(i):
             bin.word(-1)
@@ -137,13 +122,13 @@ uses io:
     key = str.intern(digest.hex(bin.tail(mark)))
     return bin.rewind(mark)
 
-// Bind the checksum to the selection too: a valid image under the wrong
+// Bind the checksum to the selection too: a valid runner under the wrong
 // filename must not run. Publication uses the private cache's writer lock.
-func checksum(id: Int, image: wire.View) -> wire.View
+func checksum(id: Int, content: wire.View) -> wire.View
 uses io:
     let mark = bin.pos()
     str.emit(id)
-    bin.append(digest.bytes(image))
+    bin.append(digest.bytes(content))
     let hash = digest.hex(bin.tail(mark))
     bin.rewind(mark)
     return hash
@@ -183,7 +168,7 @@ uses io:
         return miss("cannot lock runner cache for reading")
     defer:
         linux.syscall2(73u64, directory as u64, 8u64)
-    let fd = files.open(directory, str.text(key), 2048)
+    let fd = files.own(directory, str.text(key), 2048)
     if fd < 0:
         if fd != -2:
             return miss("cannot open runner")
@@ -204,20 +189,27 @@ uses io:
     if n < 0 || n as i64 != entry.bytes ||
        !files.cache_current(directory, str.terminated(key).data):
         return miss("runner changed or read failed")
-    if n <= 64:
+    if n <= HEADER:
         repair = entry.mode == 384
         publishable = repair
         return miss("invalid runner size")
-    let image = wire.view(data, 64, n - 64)
-    if bin.compare(wire.view(data, 0, 64), checksum(key, image)) != 0:
+    let size = cost_word(data, 64, 4) as Int
+    if bin.compare(wire.view(data, 0, 64), checksum(key, wire.view(data, 64, n - 64))) != 0 ||
+       size < 0 || size >= n - HEADER:
         repair = entry.mode == 384
         publishable = repair
         return miss("runner checksum mismatch")
+    if !log.current(wire.view(data, HEADER, size)):
+        repair = entry.mode == 384
+        publishable = repair
+        if !repair:
+            miss("read-only runner has other inputs")
+        return false
     if entry.mode == 384 && expired(entry.modified):
         publishable = true
         return miss("runner expired")
     let out = host.create()
-    stream.write(out, image)
+    stream.write(out, wire.view(data, HEADER + size, n - HEADER - size))
     host.retain(out)
     reused = true
     return true
@@ -228,11 +220,16 @@ uses io:
         return 0
     defer:
         linux.close(directory as i64)
+    // The linker opened its libraries after the lookup.
+    if !log.cache_ready():
+        miss("incomplete inputs; skipping reuse")
+        return 0
+    let list = log.view()
     let fd = host.retained()
     if linux.lseek(fd as i64, 0i64, 0) != 0i64:
         return 0
     // Leave room for the checksum and publication name in the image buffer.
-    var data = wire.allocate(16777216 - 128)
+    var data = wire.allocate(16777216 - 256)
     defer:
         wire.close(data)
     let n = files.contents(fd, data)
@@ -243,11 +240,19 @@ uses io:
     if !runner_lock(true) || !cache.current_directory(directory, "test-runners"):
         miss("cannot lock private runner cache for publication")
         return 0
-    if !make_room(n + 64):
+    if n + list.len > 16777216 - 256:
+        miss("cannot keep runner within the image limit")
+        return 0
+    if !make_room(HEADER + list.len + n):
         return bin.rewind(0)
-    let image = wire.view(data, 0, n)
-    bin.append(checksum(key, image))
-    bin.append(image)
+    // The key keeps the place of the checksum.
+    str.emit(key)
+    bin.word(list.len)
+    bin.append(list)
+    bin.append(wire.view(data, 0, n))
+    let sum = checksum(key, bin.tail(64))
+    for i in 0..<64:
+        bin.put(i, wire.view_byte(sum, i))
     let payload = bin.view()
     let at = bin.pos()
     bin.raw(".tetra-runner-")

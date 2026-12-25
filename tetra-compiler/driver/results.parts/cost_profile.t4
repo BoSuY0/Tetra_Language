@@ -2,7 +2,7 @@
 // checksummed snapshot per slot. A collision replaces history, not inputs.
 module driver.results
 
-const COST_LIMIT: Int = 4194304
+const COST_LIMIT: Int = 8388608
 const COST_HEADER: Int = 144
 var cost_directory: Int = -1
 var cost_id: Int
@@ -13,8 +13,9 @@ var cost_valid: Bool
 var cost_complete: Bool
 var cost_rows: ptr
 var cost_cases: Bool
-var cost_inputs: ptr
-var cost_paths: ptr
+// The distinct entries of all workers: a mark for each text, and the texts in order.
+var cost_known: ptr
+var cost_entries: ptr
 var cost_count: Int
 var cost_bytes: Int
 
@@ -51,7 +52,7 @@ uses io:
 func profile_key() -> Int
 uses io:
     bin.rewind(0)
-    bin.raw("tetra.schedule.v1")
+    bin.raw("tetra.schedule.v2")
     str.emit(compiler)
     frame(files.current_dir())
     bin.word(host.target_id())
@@ -68,10 +69,12 @@ uses io:
         for i in 0..<suite.size():
             bin.word(suite.source(i))
             bin.word(suite.ordinal(i))
-        var j = log.first()
-        while j < log.end():
-            frame(log.value(j))
-            j += 1
+        let list = log.view()
+        var at = 0
+        while at < list.len:
+            frame(log.name(list, at))
+            bin.append(log.hash(list, at))
+            at = log.next(list, at)
     cost_id = str.intern(digest.hex(bin.view()))
     bin.rewind(0)
     bin.raw("cost-v1-")
@@ -81,10 +84,10 @@ uses io:
     cost_leaf = str.capture(0)
     return cost_id
 
-func cost_word(data: borrow wire.Buffer, offset: Int) -> i64:
+func cost_word(data: borrow wire.Buffer, offset: Int, size: Int) -> i64:
     var result = 0i64
-    for i in 0..<8:
-        result = result << 8 | wire.byte_at(data, offset + 7 - i) as i64
+    for i in 0..<size:
+        result = result << 8 | wire.byte_at(data, offset + size - 1 - i) as i64
     return result
 
 func put_cost(value: i64) -> Int:
@@ -98,18 +101,18 @@ uses io:
        bin.compare(digest.hex(wire.view(data, 0, n - 64)), wire.view(data, n - 64, 64)) != 0 ||
        bin.compare(str.text(cost_id), wire.view(data, 0, 64)) != 0 ||
        bin.compare(str.text(direct_hash), wire.view(data, 64, 64)) != 0 ||
-       cost_word(data, 136) != cost_total as i64:
+       cost_word(data, 136, 8) != cost_total as i64:
         return false
     let now = clock.wall()
-    let created = cost_word(data, 128)
+    let created = cost_word(data, 128, 8)
     if created <= 0i64 || created > now || now - created > 604800000000000i64:
         return false
-    if !cost_dependencies(data, end, n - 64, false):
+    if !cost_cases && !log.current(wire.view(data, end, n - 64 - end)):
         return false
     for i in 0..<cost_total:
         let at = COST_HEADER + i * 16
-        let duration = cost_word(data, at)
-        let memory = cost_word(data, at + 8)
+        let duration = cost_word(data, at, 8)
+        let memory = cost_word(data, at + 8, 8)
         if !valid_measurement(duration, memory):
             return false
         table.store(cost_rows, i * 4, duration)
@@ -133,9 +136,9 @@ uses io:
     profile_key()
     cost_complete = true
     if !single:
-        cost_inputs = table.reserve(1048577)
-        cost_paths = table.reserve(65536)
-    let fd = files.open(cost_directory, str.text(cost_leaf), 2048)
+        cost_known = table.reserve(1048577)
+        cost_entries = table.reserve(65536)
+    let fd = files.own(cost_directory, str.text(cost_leaf), 2048)
     if fd == -2:
         return 0
     if fd < 0:
@@ -190,7 +193,7 @@ uses io:
     if !cache.current_directory(cost_directory, "test-schedules") ||
        linux.syscall2(73u64, cost_directory as u64, 6u64) != 0i64:
         return false
-    let existing = files.open(cost_directory, str.text(cost_leaf), 2048)
+    let existing = files.own(cost_directory, str.text(cost_leaf), 2048)
     if existing != -2:
         if existing < 0:
             return false
@@ -230,9 +233,6 @@ uses io:
         put_cost(duration)
         put_cost(peak)
     for i in 0..<cost_count:
-        let id = table.read(cost_paths, i)
-        str.emit(id)
-        bin.byte0(0)
-        str.emit(table.read(cost_inputs, id))
+        str.emit(table.read(cost_entries, i))
     bin.append(digest.hex(bin.view()))
     return commit_costs()

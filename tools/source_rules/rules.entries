@@ -40,6 +40,40 @@ skip target
 # Go is not part of this repository.
 refuse .go
 
+# Every input of the compiler is opened by runtime.files or runtime.input_log, which record it, so
+# that no cache can miss it. These are the direct calls that open or examine a file by its name:
+# openat, open, stat, lstat, access, readlink, newfstatat, readlinkat, faccessat, statx, openat2.
+# Only the two modules, /proc, outputs, private caches and tools that keep no result need them.
+guard tetra-compiler linux.openat(
+guard tetra-compiler (2u64,
+guard tetra-compiler (4u64,
+guard tetra-compiler (6u64,
+guard tetra-compiler (21u64,
+guard tetra-compiler (89u64,
+guard tetra-compiler (257u64,
+guard tetra-compiler (262u64,
+guard tetra-compiler (267u64,
+guard tetra-compiler (269u64,
+guard tetra-compiler (332u64,
+guard tetra-compiler (437u64,
+direct tetra-compiler/driver/actor_node.t4 1
+direct tetra-compiler/driver/materialized_store.t4 1
+direct tetra-compiler/driver/performance_input.t4 1
+direct tetra-compiler/driver/release_package.t4 1
+direct tetra-compiler/driver/runner.t4 1
+direct tetra-compiler/driver/target_process.t4 1
+direct tetra-compiler/driver/temporary.t4 1
+direct tetra-compiler/driver/web_host.t4 2
+direct tetra-compiler/driver/web_runner.t4 1
+direct tetra-compiler/runtime/bundle.t4 2
+direct tetra-compiler/runtime/children.t4 1
+direct tetra-compiler/runtime/cpu.t4 1
+direct tetra-compiler/runtime/digest.t4 1
+direct tetra-compiler/runtime/files.t4 7
+direct tetra-compiler/runtime/generated.t4 1
+direct tetra-compiler/runtime/host.t4 3
+direct tetra-compiler/runtime/input_log.t4 8
+
 workflows .github/workflows
 runner ubuntu-24.04
 action actions/attest@a1948c3f048ba23858d222213b7c278aabede763

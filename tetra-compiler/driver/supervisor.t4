@@ -156,7 +156,7 @@ uses io:
         bin.raw("/proc/")
         bin.number(pids[i])
         bin.raw("/status")
-        let n = files.read(-100, bin.tail(mark), buf)
+        let n = files.own_read(-100, bin.tail(mark), buf)
         bin.rewind(mark)
         bin.raw("{\"Name\":\"")
         service(i)

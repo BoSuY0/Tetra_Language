@@ -1,0 +1,236 @@
+# A result counts only while every file that was opened for it is the same: also files that the
+# linker opens late, and places where a file would be found first. The compiler runs in a private
+# root with a system library of the test. The program and its tests run there too.
+( root
+: probe.c
++ int probe(void) { return VALUE; }
+: other.c
++ int unrelated(void) { return 1; }
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libatomic.so.1 -DVALUE=1 -o one.so probe.c
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libatomic.so.1 -DVALUE=2 -o two.so probe.c
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libatomic.so.1 -o none.so other.c
+: private.sh
++ # private.sh COMPILER ARGUMENT...: run a program in a root with only its own libraries.
++ export PATH=/usr/bin
++ compiler=$1
++ shift
++ libc= loader=
++ while read -r name arrow path _; do
++   case $name in
++   libc.so.6) libc=$(realpath "$path") ;;
++   /*ld-linux*) loader=$(realpath "$name") ;;
++   esac
++ done < <(ldd /usr/bin/env)
++ mkdir -p root/{lib64,usr/lib,usr/lib64,lib/x86_64-linux-gnu,tmp,work,dev,proc}
++ touch root/usr/lib/libc.so.6 root/lib64/ld-linux-x86-64.so.2 root/tetra
++ exec bwrap --die-with-parent --bind root / --dev /dev --proc /proc \
++   --ro-bind "$libc" /usr/lib/libc.so.6 --ro-bind "$loader" /lib64/ld-linux-x86-64.so.2 \
++   --ro-bind "$compiler" /tetra --bind "$PWD/work" /work --chdir /work --clearenv \
++   --setenv LD_LIBRARY_PATH /usr/lib64:/usr/lib --setenv XDG_CACHE_HOME /work/cache "$@"
+: work/main.t4
++ module main
++ extern "C":
++     func probe() -> c_int
++
++ func main() -> Int uses link:
++     unsafe:
++         if probe() == 2:
++             return 2
++     return 1
+: work/probe_test.t4
++ extern "C":
++     func getppid() -> c_int
++
++ func parent() -> Int uses link:
++     unsafe:
++         if getppid() == 0:
++             return 0
++     return 1
++
++ test "the library answers":
++     expect parent() == 1
+$ /usr/bin/mkdir -p root/usr/lib root/usr/lib64
+. library one usr/lib
+)
+( library NAME DIR
+$ /usr/bin/cp {NAME}.so new
+$ /usr/bin/mv new root/{DIR}/libatomic.so.1
+)
+( build WHY
+$ /usr/bin/bash private.sh {compiler} /tetra build --incremental-profile -l atomic -o main main.t4
+_ {WHY}
+)
+( program CODE
+$ /usr/bin/bash private.sh {compiler} /work/main
+? {CODE}
+)
+( refused REASON
+$ /usr/bin/bash private.sh {compiler} /tetra build -l atomic -o main main.t4
+? 1
+_ {REASON}
+)
+( test CODE HITS
+$ /usr/bin/bash private.sh {compiler} /tetra test --test-cache --timings probe_test.t4
+? {CODE}
+_ cache_hits={HITS}
+)
+= a build follows the library of the system
+. root
+. build miss=empty
+. program 1
+. build path=unchanged
+. library one usr/lib
+. build path=unchanged
+. library two usr/lib
+. build miss=source
+. program 2
+. build path=unchanged
+. library none usr/lib
+. refused unresolved
+. library two usr/lib
+. build path=unchanged
+$ /usr/bin/rm root/usr/lib/libatomic.so.1
+. refused missing
+. library two usr/lib
+. build path=unchanged
+= a library in an earlier directory wins
+. root
+. build miss=empty
+. library two usr/lib64
+. build miss=source
+. program 2
+. build path=unchanged
+. library none lib/x86_64-linux-gnu
+. refused unresolved
+$ /usr/bin/rm root/lib/x86_64-linux-gnu/libatomic.so.1
+. build path=unchanged
+$ /usr/bin/rm root/usr/lib64/libatomic.so.1
+. build miss=source
+. program 1
+= a test runner follows the library of the system
+. root
+. test 0 0
+. test 0 1
+# The linker finds this library first. The loader only finds the real one.
+$ /usr/bin/cp one.so root/lib/x86_64-linux-gnu/libc.so.6
+$ /usr/bin/bash private.sh {compiler} /tetra test --test-cache probe_test.t4
+? 1
+_ unresolved
+$ /usr/bin/rm root/lib/x86_64-linux-gnu/libc.so.6
+. test 0 1
+$ /usr/bin/bash -c "/usr/bin/cp $(/usr/bin/ldd /usr/bin/env | /usr/bin/grep -o '/[^ ]*libc.so.6') \
+  root/lib/x86_64-linux-gnu/libc.so.6"
+. test 0 0
+. test 0 1
+$ /usr/bin/bash -c "echo >>root/lib/x86_64-linux-gnu/libc.so.6"
+. test 0 0
+$ /usr/bin/rm root/lib/x86_64-linux-gnu/libc.so.6
+. test 0 0
+= a watched program starts again for another library
+. root
+: wait.sh
++ # wait.sh TEXT N: wait until the log holds the text N times.
++ export PATH=/usr/bin
++ for ((i = 0; i < 250; i++)); do
++     [ "$(grep -c -- "$1" log)" -ge "$2" ] && exit 0
++     sleep 0.02
++ done
++ cat log >&2
++ exit 1
+: serve.sh
++ echo "watch $$"
++ exec /usr/bin/bash private.sh "$1" /tetra run --watch -l atomic main.t4 >log 2>&1
+s /usr/bin/bash serve.sh {compiler}
+( wait TEXT N
+$ /usr/bin/bash wait.sh "{TEXT}" {N}
+)
+. wait started 1
+# The program names the library, so another build of it gives the same executable.
+. library two usr/lib
+. wait unchanged 1
+$ /usr/bin/rm root/usr/lib/libatomic.so.1
+. wait failed 1
+. library one usr/lib
+. wait unchanged 2
+. library two usr/lib64
+. wait unchanged 3
+. library none lib/x86_64-linux-gnu
+. wait failed 2
+( roots
+: main.t4
++ module main
++ import value as v
++ func main() -> Int:
++     return v.answer()
++
++ test "the first module answers":
++     expect v.answer() == 3
+: second/value.t4
++ module value
++ pub func answer() -> Int:
++     return 3
+$ /usr/bin/mkdir first
+)
+( first
+: first/value.t4
++ module value
++ pub func answer() -> Int:
++     return 4
+)
+( command WHY ARGS
+$ tetra {ARGS} --incremental-profile -I first -I second main.t4
+_ {WHY}
+)
+= a module in an earlier import root wins in a build
+. roots
+. command miss=empty build -o main
+. command path=unchanged build -o main
+. first
+. command miss=source build -o main
+$ main
+? 4
+. command path=unchanged build -o main
+$ /usr/bin/rm first/value.t4
+. command miss=source build -o main
+$ main
+? 3
+= a check sees an earlier module, a new part and a new Capsule
+. roots
+. command miss=empty check --incremental kept
+. command path=unchanged check --incremental kept
+. first
+. command miss=source check --incremental kept
+. command path=unchanged check --incremental kept
+: first/value.parts/more.t4
++ module value
++ func wrong() -> Int:
++     return true
+( stale REASON
+$ tetra check --incremental kept -I first -I second main.t4
+? 1
+_ {REASON}
+)
+. stale mismatch
+$ /usr/bin/rm -r first/value.parts
+. command path=unchanged check --incremental kept
+: Capsule.t4
++ manifest
+. stale Capsule
+= a test sees an earlier module
+. roots
+( test CODE HITS
+& XDG_CACHE_HOME={dir}/cache
+$ tetra test --test-cache --timings -I first -I second main.t4
+? {CODE}
+_ cache_hits={HITS}
+)
+. test 0 0
+. test 0 1
+. first
+. test 1 0
+. test 1 1
+$ /usr/bin/rm first/value.t4
+. test 0 0

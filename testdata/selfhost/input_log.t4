@@ -1,0 +1,191 @@
+// The record of inputs on real files: which later states count as the same, and which do not.
+// The files change within the ticks of the clock, so their times alone prove nothing here.
+module input_log
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.entries as entries
+import runtime.files as files
+import runtime.input_log as log
+import runtime.process as process
+import runtime.stream as stream
+
+var times: [4]i64
+
+func name(text: borrow String) -> w.View
+uses io:
+    return s.text(t.path_in(text))
+
+func same(why: borrow String) -> Int
+uses io:
+    return t.require(log.current(log.view()), why)
+
+func other(why: borrow String) -> Int
+uses io:
+    return t.require(!log.current(log.view()), why)
+
+// The helpers of the other tests read a file before they replace it. That would be an input.
+func put(path: borrow String, text: borrow String) -> Int
+uses io:
+    let fd = files.open_mode(-100, name(path), 577, 384)
+    t.require(fd >= 0, path)
+    stream.write(fd, w.text_view(text))
+    return files.close(fd)
+
+func folder(path: borrow String) -> Int
+uses io:
+    return files.close(files.own_directory(-100, name(path), true))
+
+func consume(path: borrow String) -> Int
+uses io:
+    var data = w.allocate(64)
+    let n = files.read(-100, name(path), data)
+    w.close(data)
+    return n
+
+func remove(path: borrow String, how: Int) -> Int
+uses io:
+    let file = s.terminated(t.path_in(path))
+    let cwd = -100
+    unsafe:
+        t.require(linux.syscall3(263u64, cwd as u64, file.data as u64, how as u64) == 0i64, path)
+    return 0
+
+// Same size, same modification time, other bytes. Only the change time or the bytes can tell.
+func disguise(path: borrow String, text: borrow String) -> Int
+uses io:
+    let file = s.terminated(t.path_in(path))
+    let cwd = -100
+    put(path, text)
+    unsafe:
+        let p = times.ptr as u64
+        t.require(linux.syscall4(280u64, cwd as u64, file.data as u64, p, 0u64) == 0i64, "times")
+    return 0
+
+func contents() -> Int
+uses io:
+    disguise("one", "first")
+    t.require(consume ("one") == 5, "cannot read a file")
+    same("an unchanged file")
+    disguise("one", "other")
+    other("other bytes with the old size and time")
+    disguise("one", "first")
+    same("the old bytes in a new state")
+    remove("one", 0)
+    other("a removed file")
+    disguise("one", "first")
+    return same("a file that came back")
+
+func absence() -> Int
+uses io:
+    t.require(consume ("two") == -2 && paths.kind(t.path_in("folder")) == 0, "expected no file")
+    same("a missing file")
+    put("two", "")
+    other("a new file")
+    remove("two", 0)
+    folder("folder")
+    put("folder/item", "")
+    other("a new directory")
+    remove("folder/item", 0)
+    remove("folder", 512)
+    return same("missing files again")
+
+func listing() -> Int
+uses io:
+    folder("list")
+    put("list/a", "1")
+    put("list/b", "1")
+    let dir = files.directory(-100, name("list"), false)
+    entries.start(0)
+    var n = 0
+    while entries.advance(dir, 0):
+        n += 1
+    files.close(dir)
+    t.require(n == 2, "wrong directory")
+    put("list/b", "2")
+    same("a file that nobody read")
+    put("list/c", "1")
+    other("a new name in a directory")
+    remove("list/c", 0)
+    same("the old names")
+    remove("list/b", 0)
+    other("a missing name")
+    put("list/b", "1")
+    return same("all names again")
+
+func links() -> Int
+uses io:
+    put("target", "same")
+    put("twin", "same")
+    let place = t.path_in("link")
+    for i in 0..<2:
+        var text = "target\x00"
+        if i == 1:
+            text = "twin\x00\x00\x00"
+            remove("link", 0)
+        unsafe:
+            let link = s.terminated(place).data as u64
+            t.require(linux.syscall2(88u64, text.ptr as u64, link) == 0i64, "no link")
+        if i == 0:
+            let fd = files.source(s.text(place))
+            log.resolve(fd)
+            files.close(fd)
+    return other("a link to another file with the same bytes")
+
+func watcher() -> Int
+uses io:
+    let list = log.view()
+    t.require(log.refresh(list) && !log.refresh(list), "a changed input counts once")
+    put("one", "later")
+    return t.require(log.refresh(list) && !log.refresh(list), "a later change counts once")
+
+// A helper process writes into the same list. A second read of other bytes spoils the record.
+func helpers() -> Int
+uses io:
+    let before = log.view().len
+    let child = process.fork()
+    if child == 0:
+        consume ("target")
+        linux.syscall1(231u64, 0u64)
+    process.wait(child, true)
+    t.require(log.view().len > before && log.cache_ready(), "a helper lost its input")
+    let fd = files.open(-100, name("twin"), 0)
+    var data = w.allocate(64)
+    files.contents(fd, data)
+    put("twin", "else")
+    linux.lseek(fd as i64, 0i64, 0)
+    files.contents(fd, data)
+    files.close(fd)
+    w.close(data)
+    return t.require(!log.cache_ready(), "two states of one file in one result")
+
+// Neither a private file nor a name below its directory is an input.
+func private0() -> Int
+uses io:
+    let before = log.view().len
+    let dir = files.own_directory(-100, name("cache"), true)
+    files.close(files.open(dir, w.text_view("entry"), 0))
+    files.close(files.handle(name("one")))
+    files.close(dir)
+    return t.require(log.view().len == before, "recorded a private file")
+
+func main() -> Int
+uses io:
+    t.enter(t.open("input_log", 2))
+    defer:
+        t.close()
+    times[0] = 1700000000i64
+    times[2] = 1700000000i64
+    log.begin()
+    contents()
+    absence()
+    listing()
+    private0()
+    links()
+    watcher()
+    helpers()
+    print("PASS contents, absence, listings, links, watchers, helpers and private files\n")
+    return 0

@@ -1,5 +1,5 @@
-// One process-local generation. A warm hit requires the complete input
-// closure and every cached artifact to still match the recorded digests.
+// One process-local generation. A warm hit requires that all inputs are the same
+// and that every cached artifact still matches the recorded digests.
 module driver.dev_cache
 
 import driver.content as content
@@ -9,14 +9,14 @@ import driver.spelling as str
 import driver.structured as doc
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import runtime.digest as sha
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
+import runtime.input_log as log
 
-var inputs: [4096]Int
-var digests: [4096]Int
-var count: Int
+// All inputs of the last build, also of a failed one: it depends on nothing else.
+var space: wire.Buffer
+var used: Int
 var names: [16]Int
 var hashes: [16]Int
 var modes: [16]Int
@@ -27,26 +27,62 @@ var slots0: Int
 var schema0: Int
 var notify: Int = -1
 var recheck: Bool
+var raced: Bool
+// Watches up to this number belong to directories of files that were read.
+var near: Int
 var notified: Bool
 
-// Directory watches also cover editors which replace a file by rename.
-// Missing inotify support falls back to comparing content at each tick.
+func inputs() -> wire.View:
+    return wire.view(space, 0, used)
+
+func watch(path: wire.View) -> Int
+uses io:
+    let name = str.terminated(str.intern(path))
+    unsafe:
+        return linux.syscall3(254u64, notify as u64, name.data as u64, 0xfceu64) as Int
+
+// A directory reports editors that replace a file by rename. The file itself reports writes
+// through a link into another directory. A missing file appears in its nearest directory.
+func follow(list: wire.View, at: Int) -> Int
+uses io:
+    let name = log.name(list, at)
+    var end = name.len
+    var own = 0
+    if log.present(list, at):
+        own = watch(name)
+        if own < 0:
+            return own
+    var id = -2
+    while (id == -2 || id == -20) && end > 1:
+        end -= 1
+        while end > 1 && wire.view_byte(name, end) != 47:
+            end -= 1
+        id = watch(paths.slice(name, 0, end))
+    if id >= 0 && own > id:
+        return own
+    return id
+
+// Missing inotify support falls back to comparing the inputs at each tick.
 pub func monitor() -> Int
 uses io:
     // Close the interval between validating the source and adding watches.
     recheck = true
+    near = 0
     if notify >= 0:
         linux.close(notify as i64)
     notify = linux.syscall1(294u64, 526336u64) as Int
-    var i = 0
-    while notify >= 0 && i < count:
-        let dir = str.terminated(paths.parent(inputs[i]))
-        unsafe:
-            let rc = linux.syscall3(254u64, notify as u64, dir.data as u64, 0x0fceu64)
-            if rc < 0i64:
-                linux.close(notify as i64)
-                notify = -1
-        i += 1
+    let list = inputs()
+    for pass in 0..<2:
+        var at = 0
+        while notify >= 0 && at < list.len:
+            if log.consumed(list, at) == (pass == 0):
+                let id = follow(list, at)
+                if id < 0:
+                    linux.close(notify as i64)
+                    notify = -1
+                else if pass == 0 && id > near:
+                    near = id
+            at = log.next(list, at)
     return notify
 
 pub func events(buffer: inout wire.Buffer) -> Bool
@@ -59,16 +95,28 @@ uses io:
     recheck = false
     var i = 0
     while i < 32:
-        let n = linux.read(notify as i64, data0, 32768usize)
-        if n == -11i64:
+        let n = linux.read(notify as i64, data0, 32768usize) as Int
+        if n == -11:
             break
-        if n <= 0i64:
+        if n <= 0:
             return true
         found = true
-        notified = true
+        var at = 0
+        while at < n:
+            // A watch, a mask, a cookie, the size of the name and the name.
+            notified = notified || number(buffer, at) <= near
+            at += 16 + number(buffer, at + 12)
         i += 1
     return found
 
+func number(buffer: borrow wire.Buffer, at: Int) -> Int:
+    var value = 0
+    for i in 0..<4:
+        value = value << 8 | wire.byte_at(buffer, at + 3 - i)
+    return value
+
+// Whether something happened near a file that was read. Tools of the system can fail because
+// of a file that only they opened.
 pub func received() -> Bool:
     return notified
 
@@ -105,21 +153,9 @@ uses io:
     if require_same && schema0 != candidate:
         data.close(d)
         return -1
-    let list = doc.array(d, 0, "inputs")
-    let end = data.token(d, list).next
-    var i = list + 1
-    var pending = 2048
-    while i < end:
-        if i + 1 >= end || pending >= 4096:
-            return host.fail("invalid dependency closure")
-        inputs[pending] = doc.text(d, i)
-        digests[pending] = doc.text(d, i + 1)
-        pending += 1
-        i += 2
-    if pending == 2048:
-        return host.fail("empty dependency closure")
-    if compare(2048, pending):
-        // A save raced compilation. Retry against the previous closure.
+    if log.refresh(inputs()):
+        // A save raced compilation. Build again, even if nothing else is saved.
+        raced = true
         recheck = true
         data.close(d)
         return -2
@@ -127,78 +163,30 @@ uses io:
     slots0 = data.integer(d, 0, "state_slots")
     schema0 = candidate
     data.close(d)
-    return activate(pending)
+    return used
 
-func activate(pending: Int) -> Int:
-    count = pending - 2048
-    var i = 0
-    while i < count:
-        inputs[i] = inputs[i + 2048]
-        digests[i] = digests[i + 2048]
-        i += 1
-    return count
-
-func add(pending: Int, name: Int, hash0: Int) -> Int
+// The worker is gone. Its list is complete, also if it failed.
+pub func track(journal: Int) -> Int
 uses io:
-    var i = 2048
-    while i < pending:
-        if inputs[i] == name:
-            return pending
-        i += 1
-    if pending >= 4096:
-        return host.fail("too many watched files")
-    inputs[pending] = name
-    digests[pending] = hash0
-    return pending + 1
-
-// A failed worker may not have reached all imports. Retain the previous
-// closure in that case, replacing hashes for files that were read again.
-pub func track(bytes: wire.View, root: Int, success: Bool) -> Int
-uses io:
-    var pending = 2048
-    var i = 0
-    while i < bytes.len:
-        let start = i
-        while i < bytes.len && wire.view_byte(bytes, i) != 0:
-            i += 1
-        if i == start || i > bytes.len - 65:
-            if success:
-                return host.fail("incomplete dependency journal")
-            break
-        let name = str.intern(paths.slice(bytes, start, i))
-        let h = str.intern(paths.slice(bytes, i + 1, i + 65))
-        pending = add(pending, name, h)
-        i += 65
-    if !success:
-        i = 0
-        while i < count:
-            pending = add(pending, inputs[i], digests[i])
-            i += 1
-        pending = add(pending, root, 0)
-    if pending == 2048:
-        return host.fail("missing watch inputs")
-    return activate(pending)
-
-func compare(start: Int, end: Int) -> Bool
-uses io:
-    var buffer = wire.allocate(16777217)
-    var i = start
-    var dirty = false
-    while i < end:
-        let n = files.read(-100, str.text(inputs[i]), buffer)
-        var actual = 0
-        if n >= 0:
-            actual = str.intern(sha.hex(wire.view(buffer, 0, n)))
-        if actual != digests[i]:
-            dirty = true
-            digests[i] = actual
-        i += 1
-    wire.close(buffer)
-    return dirty
+    var fresh = wire.allocate(log.SPACE)
+    let n = log.journaled(journal, fresh).len
+    linux.close(journal as i64)
+    if n == 0:
+        // It never started.
+        wire.close(fresh)
+        return used
+    if used != 0:
+        wire.close(space)
+    space = fresh
+    used = n
+    raced = false
+    return used
 
 pub func changed() -> Bool
 uses io:
-    return compare(0, count)
+    let again = raced
+    raced = false
+    return log.refresh(inputs()) || again
 
 // Only the compiler's private staging directory supplies names and hashes.
 // Never learn new routes from a previous live directory.
@@ -206,7 +194,7 @@ pub func adopt(dir: Int, dest: Int) -> Int
 uses io:
     cache = dest
     total = 0
-    let fd = files.directory(-100, str.text(dir), false)
+    let fd = files.own_directory(-100, str.text(dir), false)
     if fd < 0:
         return host.fail("missing Surface artifacts")
     entries.start(0)
@@ -227,7 +215,7 @@ uses io:
 
 func current(fd: Int, i: Int) -> Int
 uses io:
-    let f = files.open(fd, str.text(names[i]), 2048)
+    let f = files.own(fd, str.text(names[i]), 2048)
     if f < 0:
         return host.fail("missing live generation artifact")
     let mode = files.snapshot(f)
@@ -238,11 +226,15 @@ uses io:
     return mode
 
 func copy(
-    src: Int, dst: Int, name: Int, data0: inout wire.Buffer, live: Bool
+    src: Int,
+    dst: Int,
+    name: Int,
+    data0: inout wire.Buffer,
+    live: Bool
 ) -> Int
 uses io:
     let leaf = str.text(name)
-    let f = files.open(src, leaf, 2048)
+    let f = files.own(src, leaf, 2048)
     if f < 0:
         return host.fail("missing candidate generation artifact")
     let mode = files.permissions(f)
@@ -262,8 +254,8 @@ uses io:
 
 pub func transfer(from: Int, into: Int, live: Bool) -> Int
 uses io:
-    let src = files.directory(-100, str.text(from), false)
-    let dst = files.directory(-100, str.text(into), false)
+    let src = files.own_directory(-100, str.text(from), false)
+    let dst = files.own_directory(-100, str.text(into), false)
     if src < 0 || dst < 0:
         return host.fail("cannot open Surface generation directories")
     var buffer = wire.allocate(67108865)

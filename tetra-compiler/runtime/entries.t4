@@ -6,6 +6,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import runtime.files as files
 import runtime.host as host
+import runtime.input_log as inputs
 
 var block: [524288]u8
 var cursor: [64]Int
@@ -67,6 +68,9 @@ uses io:
                     continue
                 if got < 0:
                     return -1
+                unsafe:
+                    let start0 = __method.offset(block.ptr as *const u8, base as isize)
+                    inputs.listed(dir, wire.View(data: start0, len: got))
                 if got == 0:
                     return 0
                 limit[level] = base + got
@@ -92,7 +96,7 @@ uses io:
         types[level] = block[at + 18] as Int
         if types[level] == 0:
             // Some filesystems do not supply d_type; use O_PATH | O_NOFOLLOW.
-            let fd = files.open(dir, entry, 0x200000)
+            let fd = files.own(dir, entry, 0x200000)
             if fd < 0:
                 return -5
             types[level] = files.kind(fd)

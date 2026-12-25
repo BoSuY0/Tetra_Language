@@ -16,7 +16,7 @@ uses io:
     let file = wire.text_view(name)
     var fd = files.open_mode(dir, file, 193, 384)
     if fd == -17:
-        fd = files.open(dir, file, 513)
+        fd = files.own(dir, file, 513)
     require(fd >= 0 && files.kind(fd) == 8, "cannot open worker input")
     stream.write(fd, data)
     return require(linux.close(fd as i64) == 0i64, "cannot finish worker input")

@@ -1,4 +1,5 @@
-// Check the length of source lines and the fixed versions in GitHub workflows.
+// Check the length of source lines, the places of guarded texts and the fixed versions in GitHub
+// workflows.
 // Usage: source_rules RULES, from the root of the repository. README.md describes the rows.
 module main
 
@@ -26,11 +27,16 @@ var skipped: [64]Int
 var skipped_count: Int
 var roots: [64]Int
 var root_count: Int
-// Files with older long lines, the permitted number and whether the file was seen.
+// Files with older long lines or with guarded texts: the permitted number and
+// whether the file was seen.
 var allowed: [1024]Int
 var allowance: [1024]Int
+var direct: [1024]Bool
 var used: [1024]Bool
 var allowed_count: Int
+var guarded: Int
+var guards: [16]Int
+var guard_count: Int
 var actions: [64]Int
 var action_count: Int
 var runner: Int
@@ -106,13 +112,22 @@ uses io:
         need(skipped_count < 64, "too many skipped directories")
         skipped[skipped_count] = value
         skipped_count += 1
-    else if s.is(key, "long"):
+    else if s.is(key, "guard"):
+        need(guard_count < 16, "too many guarded texts")
+        need(guarded == 0 || guarded == value, "guarded texts need one directory")
+        guarded = value
+        guards[guard_count] = word(line, at)
+        need(guards[guard_count] != 0, "expected a guarded text")
+        guard_count += 1
+    else if s.is(key, "long") || s.is(key, "direct"):
         need(allowed_count < 1024, "too many exceptions")
         allowed[allowed_count] = value
         allowance[allowed_count] = decimal(word(line, at))
         need(allowance[allowed_count] > 0, "an exception needs a positive number")
+        direct[allowed_count] = s.is(key, "direct")
         for i in 0..<allowed_count:
-            need(allowed[i] != value, "a second exception for one file")
+            need(allowed[i] != value || direct[i] != direct[allowed_count],
+                "a second exception for one file")
         allowed_count += 1
     else if s.is(key, "workflows"):
         workflows = value
@@ -217,20 +232,48 @@ uses io:
             long += 1
             if first == 0:
                 first = number
-    var permitted = 0
+    let permitted = permission(path, false)
+    if long > permitted:
+        finding(path, first, "too many long lines: ", balance(long, permitted))
+    else if long < permitted:
+        finding(path, 0, "fewer long lines than the rule, lower it: ", balance(long, permitted))
+    return check_guards(text, path)
+
+func permission(path: Int, guard: Bool) -> Int:
     for i in 0..<allowed_count:
-        if allowed[i] == path:
-            permitted = allowance[i]
+        if allowed[i] == path && direct[i] == guard:
             used[i] = true
-    if long != permitted:
-        let mark = bin.pos()
-        bin.number(long)
-        bin.raw(", permitted ")
-        bin.number(permitted)
-        let detail = s.capture(mark)
-        if long > permitted:
-            return finding(path, first, "too many long lines: ", s.text(detail))
-        return finding(path, 0, "fewer long lines than the rule, lower it: ", s.text(detail))
+            return allowance[i]
+    return 0
+
+func balance(count: Int, permitted: Int) -> w.View
+uses io:
+    let mark = bin.pos()
+    bin.number(count)
+    bin.raw(", permitted ")
+    bin.number(permitted)
+    return s.text(s.capture(mark))
+
+// Some calls belong to few places. Any other place needs a decision, so its number must match.
+func check_guards(text: w.View, path: Int) -> Int
+uses io:
+    let name = s.text(path)
+    let dir = s.text(guarded)
+    if guarded == 0 || name.len <= dir.len || w.view_byte(name, dir.len) != 47 ||
+       find(name, dir, 0) != 0:
+        return 0
+    var count = 0
+    for i in 0..<guard_count:
+        var at = find(text, s.text(guards[i]), 0)
+        while at >= 0:
+            count += 1
+            at = find(text, s.text(guards[i]), at + 1)
+    let permitted = permission(path, true)
+    if count > permitted:
+        return finding(path, 0, "too many guarded calls: ", balance(count, permitted))
+    if count < permitted:
+        return finding(path, 0, "fewer guarded calls than the rule, lower it: ",
+            balance(count, permitted))
     return 0
 
 func skip(leaf: w.View) -> Bool

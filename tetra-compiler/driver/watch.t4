@@ -5,13 +5,11 @@ module driver.watch
 
 import driver.content as content
 import driver.dev_cache as cache
-import driver.paths as paths
 import driver.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.tool as tool
 import runtime.control as control
-import runtime.files as files
 import runtime.host as host
 import runtime.input_log as log
 import runtime.process as process
@@ -57,14 +55,9 @@ uses io:
     last = file.hash
     return host.message("watch: started new executable\n")
 
-func observe(journal: Int, root: Int, success: Bool) -> Bool
+func observe(journal: Int) -> Bool
 uses io:
-    var buffer = wire.allocate(1050630)
-    let n = files.contents(tool.rewind(journal), buffer)
-    if n < 0:
-        host.fail("watch: invalid dependency journal")
-    cache.track(wire.view(buffer, 0, n), root, success)
-    wire.close(buffer)
+    cache.track(journal)
     cache.monitor()
     // Reject a successful but stale build, even if no further save arrives.
     return cache.changed()
@@ -83,9 +76,6 @@ uses io:
 pub func start() -> Int
 uses io:
     str.start()
-    var root = paths.absolute(str.intern(host.input_path()))
-    if paths.kind(root) == 4:
-        root = paths.capsule(root)
     let signals = stop.intercept()
     var events = wire.allocate(32768)
     while !control.poll(signals, 0):
@@ -104,8 +94,7 @@ uses io:
         let result = finished(worker, signals, channel)
         if result < 0:
             break
-        let stale = observe(journal, root, result == 0)
-        linux.close(journal as i64)
+        let stale = observe(journal)
         var same = false
         if result != 0:
             host.message("watch: build failed; waiting for changes\n")

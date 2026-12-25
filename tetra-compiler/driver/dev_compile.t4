@@ -4,6 +4,7 @@ module driver.dev_compile
 
 import driver.build_sources as sources
 import driver.context as context
+import driver.dev_cache as cache
 import driver.dev_plan as plan
 import driver.pipeline as pipeline
 import driver.spelling as str
@@ -55,23 +56,17 @@ uses io:
     schema.emit(false)
     json.key("modules")
     modules()
-    json.key("inputs")
-    json.array()
-    var i = log.first()
-    while i < log.end():
-        json.item()
-        json.quoted(log.value(i))
-        i += 1
-    json.close()
     json.close()
     return bin.send(fd)
 
-func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int) -> Int
+func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int, journal: Int) -> Int
 uses io:
     host.reset_document()
     host.begin_args()
     host.push_arg(wire.text_view("build"))
     host.push_arg(wire.text_view("--diagnostics=json"))
+    // The modules and the schema of the state come from the compilation itself.
+    host.push_arg(wire.text_view("--no-incremental"))
     host.push_arg(wire.text_view("--target"))
     host.push_arg(str.text(p.target))
     host.push_arg(wire.text_view("-o"))
@@ -79,7 +74,7 @@ uses io:
     host.push_arg(str.text(p.input))
     if host.options() != 1:
         return host.fail("invalid internal compiler command")
-    log.begin()
+    log.journal(journal)
     var i = 0
     while i + 2 <= step:
         if plan.file(i) != 0:
@@ -97,13 +92,15 @@ uses io:
 pub func build(p: borrow plan.Plan, dest: Int, step: Int) -> Bool
 uses io:
     let capture = process.memory()
+    let journal = process.memory()
     let pid = process.fork()
     if pid == 0:
         process.redirect(capture, 2)
         linux.syscall1(37u64, 60u64)
-        let status = compile(p, dest, step, capture)
+        let status = compile(p, dest, step, capture, journal)
         linux.syscall1(231u64, status as u64)
     let code = process.wait(pid, true)
+    cache.track(journal)
     var buf = wire.allocate(4194304)
     let n = files.contents(tool.rewind(capture), buf)
     linux.close(capture as i64)

@@ -831,23 +831,17 @@ uses io:
     if uncached || incremental_at != 0 || argument_view(index).len == 0:
         return fail("expected one incremental directory")
     incremental_at = index
-    return log.for_result()
+    return log.for_cache()
 
-// A complete receipt is emitted only after the normal check succeeds. The last
-// empty path terminates the NUL-delimited path/digest pairs.
+// A complete receipt is emitted only after the normal check succeeds.
 pub func checked_inputs() -> Bool
 uses io:
     if !check_inputs:
         return false
     if !log.cache_ready():
         fail("incomplete compiler input log")
-    stream.write(1, wire.text_view("tetra-inputs-v1\x00"))
-    var i = log.first()
-    while i < log.end():
-        stream.write(1, log.value(i))
-        stream.write(1, wire.text_view("\x00"))
-        i += 1
-    stream.write(1, wire.text_view("\x00"))
+    stream.write(1, wire.text_view(log.RECEIPT))
+    stream.write(1, log.view())
     return true
 
 pub func kind() -> Int:
@@ -1794,7 +1788,7 @@ uses io:
             session_requested = argument(index, "--incremental-daemon")
             if !uncached:
                 incremental_at = -1
-                log.for_result()
+                log.for_cache()
             index = next_arg(index)
             continue
         if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):
@@ -2560,8 +2554,8 @@ uses io:
         return -1
     path[bucket(prefix, "Capsule.t4")] = 0
     unsafe:
-        let fd = linux.openat(-100i64, path.ptr as *const u8, 133120u64, 0u32)
-        if fd >= 0i64:
+        let fd = log.open(-100, path.ptr as *const u8, 133120)
+        if fd >= 0:
             locate_file(path_view(), wire.text_view(""))
         var i = prefix
         while i <= path_size:
@@ -2570,12 +2564,12 @@ uses io:
             else:
                 path[i] = arguments[program + i]
             i += 1
-        if fd == -2i64:
+        if fd == -2:
             return -1
-        if fd < 0i64:
+        if fd < 0:
             return fail("cannot read adjacent Capsule.t4")
         adjacent = true
-        return fd as Int
+        return fd
 
 pub func discovering() -> Bool:
     return adjacent
@@ -2594,10 +2588,10 @@ pub func matches_entry(start: Int, end: Int) -> Bool:
 pub func manifest() -> Int
 uses io:
     unsafe:
-        let dir = linux.openat(-100i64, path.ptr as *const u8, 65536u64, 0u32)
-        if dir < 0i64:
+        let dir = log.open(-100, path.ptr as *const u8, 65536)
+        if dir < 0:
             return nearby()
-        linux.close(dir)
+        linux.close(dir as i64)
     if materializing():
         return fail("materialize requires one signed file")
     if path_size == 0 || path_size >= 4080:
@@ -2650,10 +2644,10 @@ uses io:
                 -externals[index] as isize), len: 1)
     else:
         input = argument_view(externals[index])
-    let fd = linux.openat(-100i64, input.data, 0u64, 0u32)
-    if fd < 0i64:
+    let fd = log.open(-100, input.data, 0)
+    if fd < 0:
         return fail("cannot open TOBJ input")
-    return read_source(fd as Int)
+    return read_source(fd)
 
 pub func reading_interface() -> Bool:
     return interface_file
@@ -2663,10 +2657,10 @@ uses io:
     if runtime_object == 0:
         return fail("privacy broker runtime object is required for consent/token use")
     let input = argument_view(runtime_object)
-    let fd = linux.openat(-100i64, input.data, 0u64, 0u32)
-    if fd < 0i64:
+    let fd = log.open(-100, input.data, 0)
+    if fd < 0:
         return fail("cannot open runtime object")
-    return read_source(fd as Int)
+    return read_source(fd)
 
 // Append a linker input to the bounded source arena. Only the script is tokenized.
 pub func link_input(script: Bool) -> Int
@@ -2675,10 +2669,10 @@ uses io:
     if script:
         arg = script_path
     let input = argument_view(arg)
-    let fd = linux.openat(-100i64, input.data, 0u64, 0u32)
-    if fd < 0i64:
+    let fd = log.open(-100, input.data, 0)
+    if fd < 0:
         return fail("cannot open linker input")
-    return read_source(fd as Int)
+    return read_source(fd)
 
 pub func entry(first: Int, last: Int) -> Int
 uses io:
@@ -2873,10 +2867,10 @@ pub func editor_source() -> Int:
 
 // Default standard library lookup walks the source ancestors. Explicit -I roots take
 // precedence and restrict this search. Never resolve a relative user import this way.
-func open_module() -> i64
+func open_module() -> Int
 uses io:
     unsafe:
-        return linux.openat(-100i64, module_path.ptr as *const u8, 0u64, 0u32)
+        return log.open(-100, module_path.ptr as *const u8, 0)
 
 func open_below(dir: Int) -> Int
 uses io:
@@ -2889,7 +2883,7 @@ uses io:
         j += 1
         i += 1
     module_path[i] = 0
-    return open_module() as Int
+    return open_module()
 
 // Only digest-checked compiler resources can use this path. An application
 // with its own -I list must not need to add the compiler's implementation
@@ -3102,9 +3096,9 @@ uses io:
         i += 1
     module_path[n + i] = 0
     let fd = open_module()
-    if fd < 0i64:
+    if fd < 0:
         return fail("cannot open dependency Capsule.t4")
-    return read_source(fd as Int)
+    return read_source(fd)
 
 func from_root(id: Int) -> Int
 uses io:
@@ -3117,7 +3111,7 @@ uses io:
         n += 1
         j += 1
     module_path[n] = 0
-    return open_module() as Int
+    return open_module()
 
 func package_module() -> Int
 uses io:
@@ -3161,8 +3155,8 @@ uses io:
             return fail("module search path too long")
         module_path[n] = 0
         let fd = open_module()
-        if fd >= 0i64:
-            return fd as Int
+        if fd >= 0:
+            return fd
         i += 1
     // compiler_source must try the compiler's own pinned files before
     // falling back to implicit source ancestors. A historical lib/ can
@@ -3175,7 +3169,7 @@ func candidate(allow_roots: Bool) -> Int
 uses io:
     resolved = 0
     unsafe:
-        let fd = linux.openat(-100i64, path.ptr as *const u8, 0u64, 0u32) as Int
+        let fd = log.open(-100, path.ptr as *const u8, 0)
         if fd >= 0 || !allow_roots:
             return fd
         if fd == -2 && analysis.workspace():

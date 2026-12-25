@@ -163,7 +163,7 @@ uses io:
 // Compare the locked refs with the exact snapshot used to select the revision.
 pub func point(before: wire.View, after: wire.View, scratch: inout wire.Buffer) -> Bool
 uses io:
-    let lock = files.open(directory, wire.text_view("refs.lock"), 193)
+    let lock = files.own(directory, wire.text_view("refs.lock"), 193)
     if lock < 0:
         return false
     let n = refs(scratch)

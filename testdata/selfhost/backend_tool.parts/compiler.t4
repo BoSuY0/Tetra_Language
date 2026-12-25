@@ -7,7 +7,7 @@ var padding: [1]u8
 // and nanosecond timestamps so only a content check can see the replacement.
 pub func replace_image() -> Int
 uses io:
-    let fd = files.open(-100, str.text(path_in("compiler")), 2)
+    let fd = files.own(-100, str.text(path_in("compiler")), 2)
     require(fd >= 0, "cannot reopen private compiler")
     defer:
         files.close(fd)

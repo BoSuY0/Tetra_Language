@@ -15,12 +15,23 @@ pub func result_cache() -> Bool:
     return command == 1 && saving() && standalone_linux() && ordinary() && !cpu_receipt() &&
         build_manifest() == 0 && !evidence()
 
-// Builds cache in the project by default. The log has to start before the first source is
-// read. A bare check does not open a cache.
+// Builds cache in the project by default. A bare check does not open a cache.
+func kept() -> Bool:
+    return incremental_at == 0 && !uncached && command == 1 && result_cache()
+
+// The log has to start before the first input is opened. Only the manifest shows whether the
+// result is really kept.
+pub func open_log() -> Int
+uses io:
+    if kept():
+        return log.for_cache()
+    return 0
+
 pub func select_cache() -> Int:
-    if incremental_at == 0 && !uncached && command == 1 && result_cache():
+    if kept():
         incremental_at = -1
-        log.for_result()
+    if incremental_at == 0 && command == 1:
+        log.stop()
     return incremental_at
 
 // Name the running compiler by its file: device, inode, size and both times. Every new or

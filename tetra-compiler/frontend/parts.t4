@@ -8,6 +8,7 @@ import link.image as bin
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
+import runtime.input_log as inputs
 
 var path: [4096]u8
 var names: [65536]u8
@@ -162,7 +163,7 @@ uses io:
             path[stem + i] = suffix[i]
             i += 1
         path[stem + i] = 0
-        directory = linux.openat(-100i64, path.ptr as *const u8, 0x30000u64, 0u32) as Int
+        directory = inputs.open(-100, path.ptr as *const u8, 0x30000)
         if directory == -2:
             return 0
         if directory < 0:
@@ -180,8 +181,8 @@ uses io:
     var start: Int = 0
     unsafe:
         let name = __method.offset(names.ptr as *const u8, offsets[current] as isize)
-        let fd = linux.openat(directory as i64, name, 0x20800u64, 0u32)
-        if fd < 0i64:
+        let fd = inputs.open(directory, name, 0x20800)
+        if fd < 0:
             return host.fail("cannot open module part")
         var n: Int = 0
         while path[n] != 0:
@@ -192,7 +193,7 @@ uses io:
         let base = wire.View(data: path.ptr as *const u8, len: n)
         let leaf = wire.View(data: name, len: len0)
         host.locate_file(base, leaf)
-        start = host.read_module(fd as Int)
+        start = host.read_module(fd)
     current += 1
     if current == count:
         linux.close(directory as i64)

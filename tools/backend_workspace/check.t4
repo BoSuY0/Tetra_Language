@@ -177,33 +177,27 @@ uses io:
     bin.rewind(start)
     return shape
 
-func field_end(start: Int, limit: Int) -> Int:
-    var i = start
-    while i < limit && wire.byte_at(proof, i) != 0:
-        i += 1
-    return i
-
-func validate(start: Int, end: Int, recheck: Bool) -> Bool
+// Every input has to be the same, and every file that was read has to be in an inventory.
+func validate(start: Int, end: Int) -> Bool
 uses io:
-    let magic = "tetra-inputs-v1\x00"
-    if end - start < magic.len + 1 || !wire.equals_text(proof, start, magic):
+    let first = start + inputs.RECEIPT.len
+    if end <= first || !wire.equals_text(proof, start, inputs.RECEIPT):
         return false
-    var i = start + magic.len
+    let list = wire.view(proof, first, end - first)
     known = 0
-    while i < end - 1:
-        let z = field_end(i, end)
-        if z <= i || z - i > 4095 || z + 66 >= end || wire.byte_at(proof, z + 65) != 0:
+    var at = 0
+    while at < list.len:
+        let next = inputs.next(list, at)
+        if next < 0:
             return false
-        let name = str.intern(wire.view(proof, i, z - i))
-        let index = find(name)
-        if index < 0 || hashes[index] == 0 ||
-           bin.compare(str.text(hashes[index]), wire.view(proof, z + 1, 64)) != 0:
-            return false
-        if recheck && content.file(name).hash != hashes[index]:
-            return false
-        known += 1
-        i = z + 66
-    return known > 0 && i == end - 1 && wire.byte_at(proof, i) == 0
+        if inputs.consumed(list, at):
+            let index = find(paths.clean(inputs.name(list, at)))
+            if index < 0:
+                return false
+            if hashes[index] != 0:
+                known += 1
+        at = next
+    return known > 0 && inputs.current(list)
 
 func read(leaf: Int, key: Int) -> Bool
 uses io:
@@ -217,7 +211,7 @@ uses io:
     let n = files.contents(fd, proof)
     return n > 96 && bin.compare(wire.view(proof, 32, 64), str.text(key)) == 0 &&
         bin.compare(wire.view(proof, 0, 32), sha.bytes(wire.view(proof, 32, n - 32))) == 0 &&
-        validate(96, n, false)
+        validate(96, n)
 
 func store(leaf: Int, key: Int, n: Int) -> Int
 uses io:
@@ -255,7 +249,7 @@ uses io, link:
     if run.exit.code != 0:
         stream.write(1, wire.view(proof, 0, run.stdout_len))
         return run.exit.code
-    require(validate(0, run.stdout_len, true), "untracked or changing compiler input")
+    require(validate(0, run.stdout_len), "untracked or changing compiler input")
     if run.stderr_len == 0:
         store(leaf, key, run.stdout_len)
     return 0

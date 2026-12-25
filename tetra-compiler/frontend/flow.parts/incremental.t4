@@ -1,25 +1,22 @@
-// Keep the complete result of a successful build or check. It counts only for the same compiler,
-// command, resolved paths and source bytes. After any change the compiler works as without a
-// cache: it never reuses a part of a result, so no pass has to know about the cache.
+// Keep the complete result of a successful build or check together with the list of all inputs
+// that were opened for it. It counts only for the same compiler and command, and only while every
+// input on the list is the same. This is decided before a source is read. After any change the
+// compiler works as without a cache: it never reuses a part of a result, so no pass has to know
+// about the cache.
 module frontend.flow
 
 const LIMIT: Int = 16777216
-// Checksum of the rest, digest of the context, digest of the layout, then the four sizes.
-const LAYOUT: Int = 64
-const SIZES: Int = 96
-const HEADER: Int = 112
+// Checksum of the rest, digest of the context, then the sizes of the list and the image.
+const SIZES: Int = 64
+const HEADER: Int = 72
 var directory: Int = -1
 var generation: Int
 var stats: Int
 var old_result: wire.Buffer
 var old_size: Int
 var context: Int
-var layout_key: Int
-var sources: Int
-var modules: Int
 var image_size: Int
 var cache_state: Int
-var unavailable: Bool
 var memory_generation: Bool
 const EMPTY: Int = 1
 const DAMAGED: Int = 2
@@ -76,7 +73,7 @@ func store_bytes(target: *mut u8, data: wire.View) -> Int:
 
 func disk_generation() -> Int
 uses io:
-    let fd = files.open(directory, str.text(generation), 2048)
+    let fd = files.own(directory, str.text(generation), 2048)
     if fd < 0:
         return -1
     cache_state = DAMAGED
@@ -135,15 +132,16 @@ uses io:
             stats = str.capture(at)
     return stats
 
-// The sources and their paths are compared separately. This digest covers the other inputs.
+// All that selects a result and is no file.
 func context_key() -> Int
 uses io:
     let at = bin.pos()
-    bin.raw("tetra-result-v10")
+    bin.raw("tetra-result-v11")
     key_field(host.image_identity())
     key_field(files.executable())
     key_field(files.current_dir())
     bin.word(host.target_id())
+    bin.word(host.isa())
     var pos = 0
     while pos < host.end_args():
         let next = host.next_arg(pos)
@@ -155,32 +153,10 @@ uses io:
             continue
         key_field(host.argument_view(pos))
         pos = next
-    var i = inputs.first()
-    while i < inputs.end():
-        let name = inputs.value(i)
-        if !inputs.source(name):
-            key_field(name)
-            key_field(inputs.value(i + 1))
-        i += 2
     return snapshot(at)
-
-func layout() -> Int
-uses io:
-    let start = bin.pos()
-    bin.word(modules)
-    for m in 1..<(modules + 1):
-        key_field(catalog.module_request(m))
-        bin.word(catalog.files(m))
-        for i in 0..<catalog.files(m):
-            let data = catalog.unit_source(m, i)
-            bin.word(catalog.unit_offset(m, i))
-            bin.word(data.len)
-            key_field(inputs.origin(data))
-    return snapshot(start)
 
 func decline_cache() -> Int
 uses io:
-    unavailable = true
     if host.force_units():
         return host.fail("project cache unavailable")
     return host.profile_counters(wire.text_view("incremental bypass: project cache unavailable\n"))
@@ -192,20 +168,20 @@ uses io:
         if host.force_units():
             return host.fail("--incremental-force requires --incremental")
         return 0
-    if !host.result_cache() || analysis.active() || !inputs.cache_ready() || ui.present() ||
+    if !host.result_cache() || analysis.active() || !inputs.cache_ready() ||
        bin.pos() != 0:
         if host.force_units():
             return host.fail("incremental cache unavailable for this configuration")
         return host.bypass()
     if host.project_cache():
-        let parent = files.directory(-100, wire.text_view("."), false)
+        let parent = files.own_directory(-100, wire.text_view("."), false)
         if parent < 0:
             return decline_cache()
         let trusted = files.project_access(parent, false)
         files.close(parent)
         if !trusted:
             return decline_cache()
-    directory = files.directory(-100, path, true)
+    directory = files.own_directory(-100, path, true)
     if directory < 0 || !files.owned_directory(directory, true) ||
        host.project_cache() && !files.project_access(directory, true):
         if directory >= 0:
@@ -225,8 +201,7 @@ uses io:
     names()
     return 0
 
-// Every comparison reads the live inputs. The checksum comes last, because only a result that
-// is about to be used needs it.
+// The checksum comes last, because only a result that is about to be used needs it.
 func matches() -> Bool
 uses io:
     if !load():
@@ -235,9 +210,7 @@ uses io:
     if !equal_bytes(wire.view(old_result, 32, 32), str.text(context)):
         return false
     cache_state = SOURCE
-    if size_at(0) != sources || size_at(2) != modules ||
-       !equal_bytes(wire.view(old_result, LAYOUT, 32), str.text(layout_key)) ||
-       !equal_bytes(wire.view(old_result, HEADER, sources), host.view(0, sources)):
+    if !inputs.current(wire.view(old_result, HEADER, size_at(0))):
         return false
     cache_state = DAMAGED
     let sum = sha.bytes(wire.view(old_result, 32, old_size - 32))
@@ -246,40 +219,19 @@ uses io:
     if host.force_units():
         cache_state = FORCED
         return false
-    // A build reads and authenticates the runtime modules that its analysis selected late.
-    catalog.revalidate(size_at(3))
     cache_state = UNCHANGED
     return true
 
-func lookup() -> Bool
+pub func unchanged() -> Bool
 uses io:
-    if unavailable || cache_state != 0:
-        return cache_state == UNCHANGED
     open_cache()
     if directory < 0:
-        unavailable = true
         return false
     let checking = sha.now()
-    sources = host.length()
-    modules = catalog.module_count()
     context = context_key()
-    layout_key = layout()
     let same = matches()
     sha.elapsed(5, checking)
     return same
-
-// All sources have been opened through the ordinary resolver. A closed graph without modules
-// of the runtime can prove that nothing changed before the declarations are read.
-pub func unchanged_sources() -> Bool
-uses io:
-    for m in 1..<(catalog.module_count() + 1):
-        if catalog.runtime_provider(m) || interfaces.imported(m):
-            return false
-    return lookup()
-
-pub func begin_incremental() -> Bool
-uses io:
-    return !roots.pending_storage_error() && lookup()
 
 // Borrow the verified tail until finish_incremental closes the generation.
 pub func linked_image() -> wire.View:
@@ -300,11 +252,12 @@ uses io:
 
 func save_result() -> Int
 uses io:
+    let list = inputs.view()
     var image = wire.text_view("")
     if !host.check_program():
         image = bin.view()
-    let n = HEADER + sources + image.len
-    if n > LIMIT || ui.present() || catalog.telemetry_unit() != 0:
+    let n = HEADER + list.len + image.len
+    if n > LIMIT || !inputs.cache_ready() || ui.present() || catalog.telemetry_unit() != 0:
         return 0
     var fresh = wire.allocate(n)
     if fresh.status != 0:
@@ -312,13 +265,10 @@ uses io:
     defer:
         wire.close(fresh)
     wire.put_view(fresh, 32, str.text(context))
-    wire.put_view(fresh, LAYOUT, str.text(layout_key))
-    wire.put_u32be(fresh, SIZES, sources as u32)
+    wire.put_u32be(fresh, SIZES, list.len as u32)
     wire.put_u32be(fresh, SIZES + 4, image.len as u32)
-    wire.put_u32be(fresh, SIZES + 8, modules as u32)
-    wire.put_u32be(fresh, SIZES + 12, catalog.late_modules() as u32)
-    store_bytes(wire.write_ptr(fresh, HEADER, sources), host.view(0, sources))
-    store_bytes(wire.write_ptr(fresh, HEADER + sources, image.len), image)
+    store_bytes(wire.write_ptr(fresh, HEADER, list.len), list)
+    store_bytes(wire.write_ptr(fresh, HEADER + list.len, image.len), image)
     wire.put_view(fresh, 0, sha.bytes(wire.view(fresh, 32, n - 32)))
     if memory_generation && session.save(wire.view(fresh, 0, n)):
         return 0
@@ -328,7 +278,7 @@ uses io:
 
 func stats_changed(data: wire.View) -> Bool
 uses io:
-    let fd = files.open(directory, str.text(stats), 2048)
+    let fd = files.own(directory, str.text(stats), 2048)
     if fd < 0:
         return true
     defer:

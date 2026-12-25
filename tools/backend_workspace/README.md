@@ -84,16 +84,16 @@ the client's output streams and creation mask. It reads the live inputs, checks
 locks, resolves imports and validates the current generation. The listener does
 not retain request descriptors or symbol pointers between calls.
 
-One build and one check generation survive client exit. Each has up to 16 MiB for its
-result and 16 MiB of source, token and import data. A spare pair stages the next
-generation. Successful workers replace the previous slot of that kind. Failed workers
-cannot promote partial state. Oversize documents are scanned normally. An exact source
-match permits restoring a parsed token stream; the first occurrence of each name is
-interned against the new graph. A repeated identifier can refer back to that occurrence
-in the same exact document. The `repeated_names` counter records those references. A
-different document always rebuilds its own identifiers. Import hints must match the
-current path. Checks, generated code and links are never taken from an older source.
-`storage=daemon` identifies the generation source, including an empty slot.
+One build and one check generation survive client exit. Each has up to 16 MiB for its result
+and 16 MiB of source, token and import data. A spare pair stages the next generation.
+Successful workers replace the previous slot of that kind. Failed workers cannot promote
+partial state. An unchanged result reads no source and keeps the tokens. Oversize documents
+are scanned normally. An exact source match permits restoring a parsed token stream; the
+first occurrence of each name is interned against the new graph. A repeated identifier can
+refer back to that occurrence in the same exact document. The `repeated_names` counter
+records those references. A different document always rebuilds its own identifiers. Import
+hints must match the current path. Checks, generated code and links are never taken from an
+older source. `storage=daemon` identifies the generation source, including an empty slot.
 `sources_reused` and `imports_reused` count restored documents and import paths.
 
 If the server refuses the request or is unavailable before admission, the client
@@ -102,14 +102,29 @@ is an error. Check the output before retrying. A worker checks for cancellation
 between modules and before publication. Publication already in progress can finish.
 Choose only one cache mode.
 
-The cache holds complete results. After a successful build it stores the sources and the
-linked image in one checksummed `.units` file per entry and command. A check stores the
-sources only. The next run resolves imports, validates locks and reads all sources as usual.
-It returns the stored result if nothing changed: every source byte, path and module part,
-the command, the compiler, the target and the selected runtime modules. For
-a closed source graph the compiler decides this before it reads the declarations. After any
-change it works as with `--no-incremental` and stores the new result. It never reuses single
-functions, so an edit costs the same as a clean build plus one write of the cache file.
+The cache holds complete results. After a successful build it stores the linked image and
+the list of all inputs in one checksummed `.units` file per entry and command. A check stores
+the list only. The next run compares every entry of the list and returns the stored result if
+the command, the compiler, the target and all inputs are the same. This happens before a
+source is read. After any change the compiler works as with `--no-incremental` and stores the
+new result. It never reuses single functions, so an edit costs the same as a clean build plus
+one write of the cache file.
+
+An input is every file that the compiler opened for the result, whatever it is: a source, a
+Capsule, a lock, an object, a runtime module or a library that only the linker reads. A name
+that did not exist is an input too, because a file there would have been found first. So is a
+directory whose names were listed. `runtime/input_log.t4` keeps this one list for builds,
+checks, the daemon, test runners, test schedules, watchers, receipts and signed programs.
+`runtime/files.t4` records an input when it opens it. Files that are no inputs, such as
+outputs, caches and `/proc`, have their own functions there. The
+[source rules](../source_rules/README.md) count every other call that opens a file.
+
+An entry holds the device, inode, size, modification time and change time of the file before
+it was read, and the SHA-256 of the bytes that were read. An equal state proves equal bytes,
+because programs cannot set the change time. Then the comparison costs one system call. If
+the state differs, or if the file changed less than two seconds before the build, the bytes
+decide. A program that writes through a memory mapping can change bytes before the file system
+updates the times. Close such writers before a build.
 
 The compiler is identified by the device, inode, size and times of its executable. A copy
 or a rebuilt compiler starts with a miss. The daemon also checks each client's live image.
@@ -162,15 +177,15 @@ cache directory. For example:
     "$work/check-cache" api/src/main.t4 api/src/front.t4
 ```
 
-Each changed entry runs an ordinary native check. Its `check --check-inputs` receipt
-starts with `tetra-inputs-v1`, followed by absolute source names and hex SHA-256 values
-in compiler read order. NUL terminates each field; an empty name ends the list. No receipt
-on a failed check. The driver also verifies compiler and checker contents, target, flags,
-workspace membership, modes, interfaces, locks, package store and runtime
-files. Source hashes cover private implementations, exported signatures, effects and
+Each changed entry runs an ordinary native check. Its `check --check-inputs` receipt starts
+with `tetra-inputs-v2` and a NUL byte. The list of inputs follows, in the form of
+`runtime/input_log.t4`. No receipt on a failed check. The driver compares every entry of the
+list and refuses a file outside its inventory. It also verifies compiler and checker
+contents, target, flags, workspace membership, modes, interfaces, locks, package store and
+runtime files. The inputs cover private implementations, exported signatures, effects and
 generic bodies. New files and metadata changes conservatively recheck every entry. An edit
-to an existing source rechecks every entry that read it. No cached executable
-or test result substitutes for an execution.
+to an existing source rechecks every entry that read it. No cached executable or test result
+substitutes for an execution.
 
 Use an owner-only cache on a trusted local filesystem. Never import proofs from other
 machines. A checksum detects accidental changes; a same-user writer is inside the trust

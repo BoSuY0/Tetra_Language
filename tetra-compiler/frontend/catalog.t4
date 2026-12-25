@@ -220,32 +220,6 @@ pub func standalone_shader(offset: Int) -> Int
 uses io:
     return shader.standalone(offset)
 
-// A cached link still resolves and authenticates late-selected providers.
-// The bits describe the exact lanes used by the successful live analysis.
-pub func late_modules() -> Int:
-    var mask = 0
-    if heap_unit != 0:
-        mask |= 1
-    if process_heap:
-        mask |= 2
-    if fault_unit != 0:
-        mask |= 4
-    if signal_part:
-        mask |= 8
-    if thread_heaps:
-        mask |= 16
-    if regional_heap:
-        mask |= 32
-    return mask
-
-pub func revalidate(mask: Int) -> Int
-uses io:
-    if mask & 1 != 0:
-        allocator(mask & 2 != 0, mask & 16 != 0, mask & 32 != 0)
-    if mask & 4 != 0:
-        faults(mask & 8 != 0)
-    return 0
-
 pub func gate() -> Int:
     return token_gate
 

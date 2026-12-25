@@ -97,8 +97,6 @@ uses io:
         log.begin()
     else if (host.test_option(11) != 0 || scheduled) && !cases.listing() && host.cacheable_test():
         log.for_cache()
-        if file_costs:
-            log.journal(journals[slot])
     var member = first
     results.select_file(selected[member], slot)
     while member < end:
@@ -437,6 +435,7 @@ uses io:
     table.store(metrics, base + 3, eligible0)
     table.store(metrics, base + 4, first_diagnostic)
     if file_costs && !interrupted_costs && log.cache_ready():
+        stream.write(journals[lane], log.view())
         table.store(metrics, base + TRACKED, 1i64)
     if inline_file && status == 0:
         if host.test_option(10) != 0:

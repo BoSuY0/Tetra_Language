@@ -41,7 +41,7 @@ func decimal(s: wire.View, begin: Int, end: Int) -> i64:
 
 func memory(fd: Int, file: borrow String, key: borrow String, buf: inout wire.Buffer) -> i64
 uses io:
-    let n = files.read(fd, wire.text_view(file), buf)
+    let n = files.own_read(fd, wire.text_view(file), buf)
     return kib(buf, n, key) * 1024i64
 
 pub func kib(buf: borrow wire.Buffer, n: Int, key: borrow String) -> i64:
@@ -65,7 +65,7 @@ pub func kib(buf: borrow wire.Buffer, n: Int, key: borrow String) -> i64:
 // whitespace and parentheses. Start counting fields after the final ')'.
 func member(fd: Int, group: Int, buf: inout wire.Buffer) -> Bool
 uses io:
-    let n = files.read(fd, wire.text_view("stat"), buf)
+    let n = files.own_read(fd, wire.text_view("stat"), buf)
     if n <= 0:
         return false
     let s = wire.view(buf, 0, n)
@@ -145,7 +145,7 @@ uses io:
 
 pub func sample(group: Int, buf: inout wire.Buffer) -> Int
 uses io:
-    let root = files.directory(-100, wire.text_view("/proc"), false)
+    let root = files.own_directory(-100, wire.text_view("/proc"), false)
     if root < 0:
         return host.fail("cannot open procfs")
     defer:
@@ -170,7 +170,7 @@ uses io:
         let name = entries.name(0)
         let pid = decimal(name, 0, name.len) as Int
         if pid > 0:
-            let fd = files.directory(root, name, false)
+            let fd = files.own_directory(root, name, false)
             if fd >= 0:
                 if member(fd, group, buf):
                     count += 1

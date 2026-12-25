@@ -85,7 +85,7 @@ uses io:
     if linux.syscall2(109u64, 0u64, 0u64) != 0i64:
         return host.fail("cannot create measurement process group")
     let fd = process.copy(file)
-    let null0 = files.open(-100, wire.text_view("/dev/null"), 2)
+    let null0 = files.own(-100, wire.text_view("/dev/null"), 2)
     if null0 < 0:
         return host.fail("cannot isolate target I/O")
     let high = process.copy(null0)

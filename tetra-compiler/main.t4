@@ -57,6 +57,7 @@ uses alloc, io, islands, mem:
             return format.source()
         catalog.register(host.editor_source())
     else:
+        host.open_log()
         if !context.prepare():
             if context.test_count() != 0:
                 return host.fail("test package lost its Capsule")

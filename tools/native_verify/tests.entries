@@ -128,6 +128,12 @@ suite backend_project_cache
     limit 1800
     pass private project cache, clean flag, collision, damage, fallback and writers
 
+suite input_log
+    groups quick
+    groups native-ci
+    limit 60
+    pass contents, absence, listings, links, watchers, helpers and private files
+
 suite backend_check_cache
     groups quick
     groups native-ci
@@ -963,6 +969,12 @@ book todex_run
     limit 180
     arg seed={seed}
     needs bwrap openssl
+
+book all_inputs
+    groups quick
+    groups self-check packages
+    limit 180
+    needs cc bwrap ldd
 
 book watch
     groups quick

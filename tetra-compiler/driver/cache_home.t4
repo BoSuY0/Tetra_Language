@@ -65,14 +65,14 @@ uses io:
         linux.close(fd as i64)
     if !files.owned_directory(fd, false):
         return -1
-    return files.directory(fd, wire.text_view(name), true)
+    return files.own_directory(fd, wire.text_view(name), true)
 
 pub func current_directory(fd: Int, name: borrow String) -> Bool
 uses io:
     if !files.owned_directory(fd, true) || !writable_area(location):
         return false
     let path = paths.child(location, name)
-    let check = files.directory(-100, str.text(path), false)
+    let check = files.own_directory(-100, str.text(path), false)
     if check < 0:
         return false
     let same = files.same(fd, check)
@@ -104,7 +104,7 @@ uses io:
     if create:
         fd = paths.directories(path, false)
     else:
-        fd = files.directory(-100, str.text(path), false)
+        fd = files.own_directory(-100, str.text(path), false)
         if fd == -2:
             return -1
     if fd < 0 || !files.owned_directory(fd, false):

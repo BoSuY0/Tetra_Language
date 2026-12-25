@@ -83,6 +83,37 @@ $ {rules} rules.entries
 ! src/gone.t4: exception for a file that is not checked
 - src/a.t4
 
+= a guarded call stands only where a row permits it
+: src/core/a.t4
++ open(1) open(2)
+: src/core/b.t4
++ open(1)
+: src/core/c.t4
++ short
+: src/core.t4
++ open(1)
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ guard src/core open(
++ guard src/core stat(
++ direct src/core/b.t4 1
+. check 1
+! src/core/a.t4: too many guarded calls: 2, permitted 0
+- src/core/b.t4
+- src/core/c.t4
+- src/core.t4
+: rules.entries
++ width 20
++ root src
++ ending .t4
++ guard src/core open(
++ direct src/core/a.t4 2
++ direct src/core/b.t4 2
+. check 1
+! src/core/b.t4: fewer guarded calls than the rule, lower it: 1, permitted 2
+
 = workflows use fixed runners, actions and containers
 . rules
 : src/a.t4

@@ -120,9 +120,11 @@ pub func commit() -> Int:
         units[key] = units[2]
         units[2] = old
         sizes[key] = n
-    let other = parsed[key]
-    parsed[key] = parsed[2]
-    parsed[2] = other
+    // An unchanged result reads no source. The tokens of the request before it stay.
+    if get(parsed[2]) != 0:
+        let other = parsed[key]
+        parsed[key] = parsed[2]
+        parsed[2] = other
     return n
 
 func copy(dst: *mut u8, src: *const u8, n: Int) -> Int:

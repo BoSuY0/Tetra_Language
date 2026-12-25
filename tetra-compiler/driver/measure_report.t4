@@ -44,7 +44,7 @@ uses io:
     var buf = wire.allocate(65537)
     defer:
         wire.close(buf)
-    let n = files.read(-100, wire.text_view("/proc/self/auxv"), buf)
+    let n = files.own_read(-100, wire.text_view("/proc/self/auxv"), buf)
     if n <= 0 || n % 16 != 0:
         return host.fail("missing Linux auxiliary vector")
     unsafe:
@@ -72,8 +72,13 @@ uses io:
     let release = paths.bounded(str.literal("/proc/sys/kernel/osrelease"), 255)
     let kernel = str.intern(lines.trim(str.text(release)))
     var id = Identity(compiler: name, sampler: sampler.hash, requested: flags.value("executable"),
-        resolved: exe, runtime_path: exe, build: content.hash(str.text(build)), kernel: kernel,
-        cpu: cpu.hash, page: 0, ticks: 0)
+        resolved: exe,
+        runtime_path: exe,
+        build: content.hash(str.text(build)),
+        kernel: kernel,
+        cpu: cpu.hash,
+        page: 0,
+        ticks: 0)
     clock_info(id)
     argc = flags.size()
     var i: Int = 0
@@ -147,8 +152,11 @@ uses io:
     return json.close()
 
 pub func emit(
-    id: borrow Identity, release: borrow pkg.Package, build: borrow record.Build,
-    r: borrow sampling.Run, w: borrow spec.Work
+    id: borrow Identity,
+    release: borrow pkg.Package,
+    build: borrow record.Build,
+    r: borrow sampling.Run,
+    w: borrow spec.Work
 ) -> Int
 uses io:
     json.object()

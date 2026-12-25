@@ -13,7 +13,7 @@ var count: Int
 
 func read(buffer: inout wire.Buffer) -> Int
 uses io:
-    let n = files.read(-100, wire.text_view("/proc/self/environ"), buffer)
+    let n = files.own_read(-100, wire.text_view("/proc/self/environ"), buffer)
     if n < 0:
         return host.fail("cannot read compiler settings")
     return n
